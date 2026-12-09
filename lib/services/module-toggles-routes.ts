@@ -174,6 +174,12 @@ export const ROUTE_OWNER_ALIASES: RouteOwnerRule[] = [
   { moduleId: "prevention", submoduleHref: "/prevencion/casos-reservados", prefix: "/api/prevencion/karin" },
   { moduleId: "prevention", submoduleHref: "/prevencion/cphs", prefix: "/api/prevencion/cphs" },
   { moduleId: "prevention", submoduleHref: "/prevencion/departamento", prefix: "/api/prevencion/departamento" },
+  // Tanda 3: sustancias y lodos tienen ítem propio; el riesgo grave e inminente
+  // cuelga del plan de emergencia (art. 19 inc. final DS 44). Izaje y calor van
+  // bajo /api/prevencion/permisos y /api/prevencion/higiene.
+  { moduleId: "prevention", submoduleHref: "/prevencion/sustancias", prefix: "/api/prevencion/sustancias" },
+  { moduleId: "prevention", submoduleHref: "/prevencion/emergencias", prefix: "/api/prevencion/riesgo-inminente" },
+  { moduleId: "prevention", submoduleHref: "/prevencion/emergencias", prefix: "/prevencion/riesgo-inminente" },
   { moduleId: "prevention", submoduleHref: "/prevencion/indicadores-material-ambiental", prefix: "/api/prevencion/indicadores-material-ambiental" },
   { moduleId: "prevention", submoduleHref: "/prevencion/indicadores", prefix: "/api/prevencion/indicadores" },
   // Auditorías e inspecciones comparten estos endpoints. El owner exacto se
@@ -285,4 +291,8 @@ export const PERMISSION_TARGET_OVERRIDES: Array<{ test: (permission: string) => 
   { test: (permission) => permission.startsWith("prevention:privacy:"), href: "/prevencion/privacidad" },
   { test: (permission) => permission.startsWith("prevention:reserved_case:"), href: "/prevencion/casos-reservados" },
   { test: (permission) => permission.startsWith("prevention:department:"), href: "/prevencion/departamento" },
+  { test: (permission) => permission.startsWith("prevention:lifting:"), href: "/prevencion/permisos" },
+  { test: (permission) => permission.startsWith("prevention:substances:"), href: "/prevencion/sustancias" },
+  { test: (permission) => permission.startsWith("prevention:heat:"), href: "/prevencion/higiene" },
+  { test: (permission) => permission.startsWith("prevention:imminent_risk:"), href: "/prevencion/emergencias" },
 ]

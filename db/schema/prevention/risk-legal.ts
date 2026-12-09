@@ -289,6 +289,12 @@ export const preventionRiskMapLayouts = pgTable("prevention_risk_map_layouts", {
   imageMimeType: text("image_mime_type").notNull(),
   status: text("status").notNull().default("active"),
   version: integer("version").notNull().default(1),
+  /**
+   * RIE-10/RIE-11 (Tanda 3): versión sellada de la MIPER sobre la que se armó
+   * el mapa. Sin FK para no cruzar imports con `miper.ts`; las versiones son
+   * inmutables (trigger) y nunca se borran. Nula en los mapas anteriores.
+   */
+  miperVersionId: text("miper_version_id"),
   createdByUserId: text("created_by_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),

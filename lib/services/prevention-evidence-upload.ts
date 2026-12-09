@@ -37,6 +37,13 @@ import {
   createCphsEvidencePath,
   createExpertEvidencePath,
   createPdtpEvalEvidencePath,
+  createLiftingEvidencePath,
+  createSubstancesEvidencePath,
+  createHeatEvidencePath,
+  createEngagementEvidencePath,
+  createOccupationalHealthEvidencePath,
+  createEmergencyEvidencePath,
+  createEquipmentEvidencePath,
   resolveCampaignEvidenceDir,
   resolveCapaEvidenceDir,
   resolveCgrdEvidenceDir,
@@ -50,6 +57,13 @@ import {
   resolveCphsEvidenceDir,
   resolveExpertEvidenceDir,
   resolvePdtpEvalEvidenceDir,
+  resolveLiftingEvidenceDir,
+  resolveSubstancesEvidenceDir,
+  resolveHeatEvidenceDir,
+  resolveEngagementEvidenceDir,
+  resolveOccupationalHealthEvidenceDir,
+  resolveEmergencyEvidenceDir,
+  resolveEquipmentEvidenceDir,
   resolveStorageFile,
 } from "@/lib/storage/config"
 
@@ -59,6 +73,7 @@ export const PREVENTION_EVIDENCE_MAX_FILE_SIZE = 25 * 1024 * 1024
 export type PreventionEvidenceDomain =
   | "campaign" | "cgrd" | "hygiene" | "capa" | "miper" | "signature" | "course" | "riohs" | "indicators"
   | "karin" | "cphs" | "expert" | "pdtp_eval"
+  | "lifting" | "substances" | "heat" | "engagement" | "occupational_health" | "emergency" | "equipment"
 
 /* Función y no constante: así los resolutores se leen al subir y no al cargar el
  * módulo. Un test que simula `@/lib/storage/config` con sólo lo que usa ya no
@@ -84,6 +99,15 @@ const domains = () => ({
   cphs: { dir: resolveCphsEvidenceDir, toPath: createCphsEvidencePath },
   expert: { dir: resolveExpertEvidenceDir, toPath: createExpertEvidencePath },
   pdtp_eval: { dir: resolvePdtpEvalEvidenceDir, toPath: createPdtpEvalEvidencePath },
+  /* Tanda 3: izaje, sustancias y lodos, calor, actas de fiscalización y
+   * coordinación, salud ocupacional (OAL, art. 69, DIEP), emergencias y paros de equipo. */
+  lifting: { dir: resolveLiftingEvidenceDir, toPath: createLiftingEvidencePath },
+  substances: { dir: resolveSubstancesEvidenceDir, toPath: createSubstancesEvidencePath },
+  heat: { dir: resolveHeatEvidenceDir, toPath: createHeatEvidencePath },
+  engagement: { dir: resolveEngagementEvidenceDir, toPath: createEngagementEvidencePath },
+  occupational_health: { dir: resolveOccupationalHealthEvidenceDir, toPath: createOccupationalHealthEvidencePath },
+  emergency: { dir: resolveEmergencyEvidenceDir, toPath: createEmergencyEvidencePath },
+  equipment: { dir: resolveEquipmentEvidenceDir, toPath: createEquipmentEvidencePath },
 }) as const
 
 export class PreventionEvidenceError extends Error {

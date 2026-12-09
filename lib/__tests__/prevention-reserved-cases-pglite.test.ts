@@ -298,6 +298,10 @@ describe("etapas del caso", () => {
     await expect(step(created.id, "cierre", "2026-04-01")).rejects.toThrow(/Antes de cerrar/)
     await step(created.id, "inicio_investigacion", "2026-03-11")
     expect((await summary(created.id))?.stage).toBe("investigacion_interna")
+    // Tanda 3: la fecha del inicio queda guardada, no sólo el cambio de estado.
+    const [started] = await inMemoryDb.select({ at: schema.preventionReservedCases.investigationStartedAt })
+      .from(schema.preventionReservedCases).where(eq(schema.preventionReservedCases.id, created.id))
+    expect(started?.at).not.toBeNull()
     await expect(step(created.id, "derivacion_it", "2026-03-12")).rejects.toThrow(/investiga internamente/)
     await step(created.id, "informe_dt", "2026-04-01")
     expect((await summary(created.id))?.stage).toBe("informe_dt")

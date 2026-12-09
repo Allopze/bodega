@@ -140,3 +140,21 @@ describe("listAlcoholTests", () => {
     expect(await listAlcoholTests([])).toEqual([])
   })
 })
+
+describe("controles rechazados (PRG-09)", () => {
+  it("no cuentan en la serie: no midieron nada", async () => {
+    await inMemoryDb.insert(schema.alcoholTests).values({
+      id: "alc-trend-rechazado",
+      worksiteId: WS_B,
+      performedByUserId: USER,
+      testedPersonName: "Tercero rechazado",
+      shift: "dia",
+      performedAt: "2026-11-15T14:00:00.000Z",
+      result: "negativo",
+      consent: "rechazado",
+      selectionMethod: "sorteo",
+    })
+    const rows = byMonth(await summarizeAlcoholTestsByMonth([WS_B], { since: SINCE }))
+    expect(rows["2026-11"]).toBeUndefined()
+  })
+})

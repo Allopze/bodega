@@ -87,6 +87,8 @@ export const preventionIncidentPeople = pgTable("prevention_incident_people", {
   displayLabel: text("display_label").notNull(),
   employerName: text("employer_name").notNull(),
   sex: text("sex"),
+  /** INC-05 (Tanda 3): cargo tal como estaba al registrar a la persona. */
+  positionSnapshot: text("position_snapshot"),
   relationshipType: text("relationship_type").notNull(),
   absenceAtLeastNormalShift: boolean("absence_at_least_normal_shift").notNull().default(false),
   absenceDays: integer("absence_days").notNull().default(0),

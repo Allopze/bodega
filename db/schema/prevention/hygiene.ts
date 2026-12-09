@@ -18,6 +18,8 @@ export const preventionExposureAgents = pgTable("prevention_exposure_agents", {
   unit:               text("unit").notNull(),
   permissibleLimit:   numeric("permissible_limit", { precision: 14, scale: 4 }),
   actionLevelFactor:  numeric("action_level_factor", { precision: 5, scale: 4 }).notNull().default("0.5"),
+  /** RIE-18 (Tanda 3): nivel de acción escrito en la unidad del agente; si está, manda sobre el factor. */
+  actionLevelValue:   numeric("action_level_value", { precision: 14, scale: 4 }),
   limitBasis:         text("limit_basis").notNull(),
   surveillanceProtocol: text("surveillance_protocol"),
   isActive:           boolean("is_active").notNull().default(true),
@@ -30,6 +32,7 @@ export const preventionExposureAgents = pgTable("prevention_exposure_agents", {
   check("prevention_exposure_agent_basis_valid", sql`length(${table.limitBasis}) >= 5`),
   check("prevention_exposure_agent_action_factor_valid", sql`${table.actionLevelFactor} > 0 AND ${table.actionLevelFactor} <= 1`),
   check("prevention_exposure_agent_limit_positive", sql`${table.permissibleLimit} IS NULL OR ${table.permissibleLimit} > 0`),
+  check("prevention_exposure_agent_action_value_positive", sql`${table.actionLevelValue} IS NULL OR ${table.actionLevelValue} > 0`),
 ])
 
 /* ── Grupo de exposición similar (GES) ────────────────────────────────────

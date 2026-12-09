@@ -24,6 +24,13 @@ const KARIN_EVIDENCE_PREFIX = "storage/karin-evidence/"
 const CPHS_EVIDENCE_PREFIX = "storage/cphs-evidence/"
 const EXPERT_EVIDENCE_PREFIX = "storage/expert-evidence/"
 const PDTP_EVAL_EVIDENCE_PREFIX = "storage/pdtp-eval-evidence/"
+const LIFTING_EVIDENCE_PREFIX = "storage/lifting-evidence/"
+const SUBSTANCES_EVIDENCE_PREFIX = "storage/substances-evidence/"
+const HEAT_EVIDENCE_PREFIX = "storage/heat-evidence/"
+const ENGAGEMENT_EVIDENCE_PREFIX = "storage/engagement-evidence/"
+const OCCUPATIONAL_HEALTH_EVIDENCE_PREFIX = "storage/occupational-health-evidence/"
+const EMERGENCY_EVIDENCE_PREFIX = "storage/emergency-evidence/"
+const EQUIPMENT_EVIDENCE_PREFIX = "storage/equipment-evidence/"
 const RISK_MAP_PREFIX = "storage/risk-map/"
 const FUEL_IMPORT_PREFIX = "storage/imports/"
 const FUEL_TAE_EVIDENCE_PREFIX = "storage/fuel-tae/"
@@ -550,6 +557,46 @@ export const resolveExpertEvidenceFile = expertEvidence.resolveFile
 export const resolvePdtpEvalEvidenceDir = pdtpEvalEvidence.resolveDir
 export const createPdtpEvalEvidencePath = pdtpEvalEvidence.createPath
 export const resolvePdtpEvalEvidenceFile = pdtpEvalEvidence.resolveFile
+
+/* ── Tanda 3 del plan normativo ──────────────────────────────────────────────
+ * `lifting`: certificado de un accesorio de izaje y respaldo del plan de izaje.
+ * `substances`: HDS de una sustancia, constancia de entrega (art. 31 DS 298) y
+ * autorización sanitaria de un generador de lodos (DS 4/2009).
+ * `heat`: evidencia de las obligaciones a-d del art. 98 bis DS 594.
+ * `engagement`: acta de fiscalización o de coordinación (arts. 20 y 70 DS 44).
+ * `occupational_health`: respaldo de una solicitud al organismo administrador,
+ * de un traslado de puesto (art. 69 DS 44) o de la DIEP.
+ * `emergency`: difusión del plan y registro de un simulacro (art. 19 DS 44).
+ * `equipment`: respaldo de un paro «No operar» o de su liberación. */
+const liftingEvidence = evidenceDomainPaths(LIFTING_EVIDENCE_PREFIX, "lifting-evidence", "lifting evidence")
+const substancesEvidence = evidenceDomainPaths(SUBSTANCES_EVIDENCE_PREFIX, "substances-evidence", "substances evidence")
+const heatEvidence = evidenceDomainPaths(HEAT_EVIDENCE_PREFIX, "heat-evidence", "heat evidence")
+const engagementEvidence = evidenceDomainPaths(ENGAGEMENT_EVIDENCE_PREFIX, "engagement-evidence", "engagement evidence")
+const occupationalHealthEvidence = evidenceDomainPaths(OCCUPATIONAL_HEALTH_EVIDENCE_PREFIX, "occupational-health-evidence", "occupational health evidence")
+const emergencyEvidence = evidenceDomainPaths(EMERGENCY_EVIDENCE_PREFIX, "emergency-evidence", "emergency evidence")
+const equipmentEvidence = evidenceDomainPaths(EQUIPMENT_EVIDENCE_PREFIX, "equipment-evidence", "equipment evidence")
+
+export const resolveLiftingEvidenceDir = liftingEvidence.resolveDir
+export const createLiftingEvidencePath = liftingEvidence.createPath
+export const resolveLiftingEvidenceFile = liftingEvidence.resolveFile
+export const resolveSubstancesEvidenceDir = substancesEvidence.resolveDir
+export const createSubstancesEvidencePath = substancesEvidence.createPath
+export const resolveSubstancesEvidenceFile = substancesEvidence.resolveFile
+export const resolveHeatEvidenceDir = heatEvidence.resolveDir
+export const createHeatEvidencePath = heatEvidence.createPath
+export const resolveHeatEvidenceFile = heatEvidence.resolveFile
+export const resolveEngagementEvidenceDir = engagementEvidence.resolveDir
+export const createEngagementEvidencePath = engagementEvidence.createPath
+export const resolveEngagementEvidenceFile = engagementEvidence.resolveFile
+export const resolveOccupationalHealthEvidenceDir = occupationalHealthEvidence.resolveDir
+export const createOccupationalHealthEvidencePath = occupationalHealthEvidence.createPath
+export const resolveOccupationalHealthEvidenceFile = occupationalHealthEvidence.resolveFile
+export const resolveEmergencyEvidenceDir = emergencyEvidence.resolveDir
+export const createEmergencyEvidencePath = emergencyEvidence.createPath
+export const resolveEmergencyEvidenceFile = emergencyEvidence.resolveFile
+export const resolveEquipmentEvidenceDir = equipmentEvidence.resolveDir
+export const createEquipmentEvidencePath = equipmentEvidence.createPath
+export const resolveEquipmentEvidenceFile = equipmentEvidence.resolveFile
 
 /* ── Evidencia de las casillas de alcotest ────────────────────────────────
  * Mismo contrato que capacitación y simulacros. Cuelga de la casilla y no del

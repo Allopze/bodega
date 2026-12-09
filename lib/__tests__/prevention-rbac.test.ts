@@ -97,6 +97,11 @@ describe("prevention module RBAC", () => {
       "prevention:risk_information:record",
       "prevention:reserved_case:report",
       "prevention:department:manage",
+      "prevention:lifting:manage",
+      "prevention:substances:view",
+      "prevention:substances:manage",
+      "prevention:heat:manage",
+      "prevention:imminent_risk:declare",
       "prevention:sign_own_work",
     ]
     for (const permission of expected) {
@@ -301,6 +306,14 @@ describe("prevention module RBAC", () => {
     expect(rolesFor("prevention:reserved_case:report")).toContain("mecanico")
     expect(rolesFor("prevention:reserved_case:report")).toContain("supervisor_terreno")
     expect(rolesFor("prevention:department:manage").sort()).toEqual(["administrador", "jefa_chome", "prevencionista"])
+    // Tanda 3: el riesgo grave e inminente lo declara quien está en terreno; sustancias las mantiene prevención.
+    expect(rolesFor("prevention:imminent_risk:declare")).toContain("supervisor_terreno")
+    expect(rolesFor("prevention:imminent_risk:declare")).toContain("jefe_mantencion")
+    expect(rolesFor("prevention:imminent_risk:declare")).not.toContain("secretaria")
+    expect(rolesFor("prevention:substances:manage").sort()).toEqual(["admin_contrato", "administrador", "jefa_chome", "prevencionista", "prevencionista_faena"])
+    expect(rolesFor("prevention:substances:view")).toContain("jefe_mantencion")
+    expect(rolesFor("prevention:lifting:manage")).toContain("jefe_terreno")
+    expect(rolesFor("prevention:heat:manage")).toContain("jefe_terreno")
     expect(rolesFor("prevention:privacy:manage_requests").sort()).toEqual(["administrador", "jefa_chome"])
     expect(rolesFor("prevention:privacy:export_subject")).toEqual(["administrador"])
   })

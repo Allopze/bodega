@@ -59,7 +59,7 @@ beforeEach(async () => {
   await inMemoryDb.insert(schema.users).values({ id: USER_ID, name: "Prevencionista", email: "sex@example.test", hashedPassword: "x" })
   await inMemoryDb.insert(schema.worksites).values({ id: WS_ID, name: "Faena Sexo", code: "FSEX", isActive: true })
   await inMemoryDb.insert(schema.workers).values([
-    { id: "wrk-mujer", firstName: "Rosa", lastName: "Díaz", worksiteId: WS_ID, sex: "female" },
+    { id: "wrk-mujer", firstName: "Rosa", lastName: "Díaz", worksiteId: WS_ID, sex: "female", position: "Operadora de grúa" },
     { id: "wrk-sin-dato", firstName: "Juan", lastName: "Soto", worksiteId: WS_ID },
   ])
 })
@@ -96,6 +96,8 @@ describe("sexo del trabajador en el incidente", () => {
   it("copia el sexo del padrón a la persona vinculada", async () => {
     const [person] = await reportWith([{ workerId: "wrk-mujer" }], "sub-sex-copia")
     expect(person?.sex).toBe("female")
+    // Tanda 3 (2-F): el cargo del padrón queda congelado al registrar a la persona.
+    expect(person?.positionSnapshot).toBe("Operadora de grúa")
   })
 
   it("lo que declara el reporte prevalece sobre el padrón", async () => {

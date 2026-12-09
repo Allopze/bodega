@@ -5,6 +5,7 @@ import { workers, worksites } from "../worksites"
 import { products } from "../products"
 import { fuelVehicles } from "../fuel-vehicles"
 import { preventionCapaActions } from "./capa"
+import { preventionRiskEntries } from "./risk-legal"
 
 /* ── Plan de emergencia por faena ─────────────────────────────────────────
  * DS 44 arts. 18-19: cada faena requiere un plan de emergencia vigente,
@@ -25,6 +26,10 @@ export const preventionEmergencyPlans = pgTable("prevention_emergency_plans", {
   description:     text("description"),
   approvedByUserId: text("approved_by_user_id").references(() => users.id, { onDelete: "restrict" }),
   approvedAt:      timestamp("approved_at", { withTimezone: true, mode: "string" }),
+  /** RIE-14 (Tanda 3): difusión del plan aprobado (fecha, medio y respaldo). */
+  diffusedOn:      text("diffused_on"),
+  diffusionMedium: text("diffusion_medium"),
+  diffusionEvidencePath: text("diffusion_evidence_path"),
   createdByUserId: text("created_by_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
   /** Números de actividad PDTP (campo `n`) que los simulacros de este plan
    * acreditan al completarse. Null = no vinculado al PDTP. */
@@ -70,9 +75,14 @@ export const preventionEmergencyScenarios = pgTable("prevention_emergency_scenar
   title:             text("title").notNull(),
   description:       text("description"),
   responseProcedure: text("response_procedure").notNull(),
+  /** RIE-12 (Tanda 3): riesgo de la MIPER que origina el escenario y su valor de la magnitud (VEP = P × C). */
+  riskEntryId:       text("risk_entry_id"),
+  vep:               integer("vep"),
   createdAt:         timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 }, (table) => [
+  foreignKey({ columns: [table.riskEntryId], foreignColumns: [preventionRiskEntries.id], name: "emergency_scenario_risk_entry_id_fk" }).onDelete("set null"),
   index("prevention_emergency_scenario_plan_idx").on(table.planId),
+  check("prevention_emergency_scenario_vep_valid", sql`${table.vep} IS NULL OR ${table.vep} IN (1, 2, 4, 8, 16)`),
 ])
 
 /* ── Organigrama de emergencia ─────────────────────────────────────────────
@@ -241,10 +251,15 @@ export const preventionEmergencyContacts = pgTable("prevention_emergency_contact
   name:      text("name").notNull(),
   org:       text("org").notNull(),
   role:      text("role"),
+  /** RIE-13 (Tanda 3): rol tipificado (`mandante_coordinador`, …) sin romper el `role` libre. */
+  roleCode:  text("role_code"),
+  /** Última vez que se intercambió el plan con ese contacto (coordinación con el mandante). */
+  lastPlanExchangeOn: text("last_plan_exchange_on"),
   phone:     text("phone").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 }, (table) => [
   index("prevention_emergency_contact_plan_idx").on(table.planId),
+  check("prevention_emergency_contact_role_code_valid", sql`${table.roleCode} IS NULL OR ${table.roleCode} IN ('mandante_coordinador', 'organismo_administrador', 'bomberos', 'carabineros', 'samu', 'seremi', 'inspeccion_trabajo', 'otro')`),
 ])
 
 /* ── Simulacros ─────────────────────────────────────────────────────────────
@@ -264,6 +279,10 @@ export const preventionEmergencyDrills = pgTable("prevention_emergency_drills", 
   durationMinutes:   integer("duration_minutes"),
   evacuationSeconds: integer("evacuation_seconds"),
   observations:      text("observations"),
+  /** RIE-30 (Tanda 3): participantes y si simuló una emergencia real (art. 19 DS 44). */
+  participantsCount: integer("participants_count"),
+  participants:      jsonb("participants").$type<Array<{ workerId: string | null; name: string }>>(),
+  simulatesRealEmergency: boolean("simulates_real_emergency").notNull().default(false),
   outcome:           text("outcome"),
   capaActionId:      text("capa_action_id").references(() => preventionCapaActions.id, { onDelete: "set null" }),
   /*

@@ -1893,6 +1893,8 @@ export const pdtpAnnualEvaluations = pgTable("pdtp_annual_evaluations", {
   expertId:           text("expert_id").references(() => preventionExperts.id, { onDelete: "set null" }),
   signedByUserId:     text("signed_by_user_id").references(() => users.id, { onDelete: "restrict" }),
   signedAt:           timestamp("signed_at", { withTimezone: true, mode: "string" }),
+  /** Tanda 3: respaldo firmado en papel (antes en `indicators_snapshot.signedBackup`). */
+  signedBackupPath:   text("signed_backup_path"),
   createdByUserId:    text("created_by_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
   createdAt:          timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   updatedAt:          timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),

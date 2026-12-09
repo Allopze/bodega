@@ -76,6 +76,9 @@ export const SIGNATURE_CAPTURE_PERMISSIONS = [
   "prevention:alcotest:register",
   "prevention:cphs:manage",
   "deliveries:create",
+  // Tanda 3: cierre de inspección y liberación del «No operar» de un equipo.
+  "prevention:inspections:execute",
+  "prevention:inspections:review",
 ] as const
 
 /**

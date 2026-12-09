@@ -48,6 +48,10 @@ export const EMERGENCY_SCENARIO_TYPES = [
   "volcamiento",
   "exposicion",
   "rescate",
+  // Tanda 3 (RIE-13): escenarios mínimos de Chome. Mismos códigos que siembra la 0419.
+  "calor_extremo",
+  "accidente_vehicular_ruta",
+  "emergencia_faena_mandante",
 ] as const
 
 export type EmergencyScenarioType = (typeof EMERGENCY_SCENARIO_TYPES)[number]
@@ -73,6 +77,9 @@ export const EMERGENCY_SCENARIO_TYPE_LABELS: Record<EmergencyScenarioType, strin
   volcamiento: "Volcamiento",
   exposicion: "Exposición",
   rescate: "Rescate",
+  calor_extremo: "Calor extremo (art. 98 bis DS 594)",
+  accidente_vehicular_ruta: "Accidente vehicular en ruta",
+  emergencia_faena_mandante: "Emergencia en la faena del mandante",
 }
 
 /**

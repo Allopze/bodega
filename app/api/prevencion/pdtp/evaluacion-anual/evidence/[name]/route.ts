@@ -11,7 +11,7 @@ export const runtime = "nodejs"
 
 import { type NextRequest, NextResponse } from "next/server"
 import { promises as fs } from "node:fs"
-import { sql } from "drizzle-orm"
+import { eq, or, sql } from "drizzle-orm"
 import { auth } from "@/lib/auth/auth"
 import { can } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
@@ -41,7 +41,10 @@ export async function GET(
   try {
     const storedPath = `${PREFIX}${name}`
     const [found] = await db.select({ id: pdtpAnnualEvaluations.id }).from(pdtpAnnualEvaluations)
-      .where(sql`${pdtpAnnualEvaluations.indicatorsSnapshot} -> 'signedBackup' ->> 'path' = ${storedPath}`)
+      .where(or(
+        eq(pdtpAnnualEvaluations.signedBackupPath, storedPath),
+        sql`${pdtpAnnualEvaluations.indicatorsSnapshot} -> 'signedBackup' ->> 'path' = ${storedPath}`,
+      ))
       .limit(1)
     if (!found) return NextResponse.json({ error: "Evidencia no encontrada" }, { status: 404 })
 

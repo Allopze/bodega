@@ -372,6 +372,18 @@ describe("module-toggles service", () => {
         .toEqual({ moduleId: "prevention", submoduleHref: "/prevencion/casos-reservados" })
       expect(resolveModuleRoute("/prevencion/departamento"))
         .toEqual({ moduleId: "prevention", submoduleHref: "/prevencion/departamento" })
+      // Tanda 3: sustancias con ítem propio; calor bajo Higiene; riesgo grave e
+      // inminente bajo el plan de emergencia; izaje bajo Permisos.
+      expect(resolveModuleRoute("/prevencion/sustancias"))
+        .toEqual({ moduleId: "prevention", submoduleHref: "/prevencion/sustancias" })
+      expect(resolveModuleRoute("/api/prevencion/sustancias/evidence"))
+        .toEqual({ moduleId: "prevention", submoduleHref: "/prevencion/sustancias" })
+      expect(resolveModuleRoute("/prevencion/higiene/calor"))
+        .toEqual({ moduleId: "prevention", submoduleHref: "/prevencion/higiene" })
+      expect(resolveModuleRoute("/prevencion/riesgo-inminente"))
+        .toEqual({ moduleId: "prevention", submoduleHref: "/prevencion/emergencias" })
+      expect(resolveModuleRoute("/prevencion/permisos/izaje"))
+        .toEqual({ moduleId: "prevention", submoduleHref: "/prevencion/permisos" })
       expect(resolveModuleRoute("/prevencion/carpeta"))
         .toEqual({ moduleId: "prevention", submoduleHref: "/prevencion/documentacion" })
       expect(resolveModuleRoute("/api/prevencion/carpeta/zip"))

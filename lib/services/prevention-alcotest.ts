@@ -390,6 +390,7 @@ export async function listAlcoholTests(scope: WorksiteScope, worksiteId?: string
  * - **Mes civil chileno** (`AT TIME ZONE 'America/Santiago'`): un control del 31
  *   de agosto a las 22:00 es de agosto aunque en UTC ya sea septiembre.
  * - `since` (`YYYY-MM-DD`) acota la ventana en SQL.
+ * - Los controles rechazados (`consent = 'rechazado'`) quedan fuera.
  */
 export async function summarizeAlcoholTestsByMonth(
   scope: WorksiteScope,
@@ -408,6 +409,9 @@ export async function summarizeAlcoholTestsByMonth(
       options.worksiteId ? eq(alcoholTests.worksiteId, options.worksiteId) : undefined,
       scope === "all" ? undefined : inArray(alcoholTests.worksiteId, scope),
       sql`(${alcoholTests.performedAt} AT TIME ZONE 'America/Santiago')::date >= ${options.since}`,
+      // PRG-09: un control rechazado se guarda con resultado `negativo` (el CHECK no
+      // admite otro valor) pero no midió nada: no cuenta como control ni como negativo.
+      sql`${alcoholTests.consent} IS DISTINCT FROM 'rechazado'`,
     ))
     .groupBy(month)
     .orderBy(month)

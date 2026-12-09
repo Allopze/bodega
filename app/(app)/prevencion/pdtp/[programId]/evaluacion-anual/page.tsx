@@ -68,7 +68,7 @@ export default async function PdtpAnnualEvaluationPage({ params }: PageProps) {
     ? (evaluation.objectives as EvaluationObjectiveRow[])
     : (suggestion?.objectives ?? [])
   const initialImprovements: EvaluationImprovementRow[] = evaluation ? (evaluation.improvements as EvaluationImprovementRow[]) : []
-  const backupPath = frozen?.signedBackup?.path ?? null
+  const backupPath = evaluation?.signedBackupPath ?? frozen?.signedBackup?.path ?? null
 
   return (
     <PageContainer>

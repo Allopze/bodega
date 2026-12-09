@@ -128,6 +128,11 @@ export const preventionModule = {
     "prevention:risk_information:view",
     "prevention:risk_information:record",
     "prevention:department:manage",
+    "prevention:lifting:manage",
+    "prevention:substances:view",
+    "prevention:substances:manage",
+    "prevention:heat:manage",
+    "prevention:imminent_risk:declare",
     "prevention:sign_own_work",
   ] as const,
 
@@ -278,6 +283,11 @@ export const preventionModule = {
     "prevention:risk_information:view": { id: "p-prev-riskinfo-view", description: "Ver los registros de información de riesgos laborales (art. 15 DS 44) de las personas de la faena" },
     "prevention:risk_information:record": { id: "p-prev-riskinfo-record", description: "Registrar la información de riesgos laborales (art. 15 DS 44) con la firma de la persona trabajadora" },
     "prevention:department:manage": { id: "p-prev-department-manage", description: "Registrar el experto en prevención y el perfil preventivo de la empresa (organismo administrador, cotización adicional, representante legal)" },
+    "prevention:lifting:manage": { id: "p-prev-lifting-manage", description: "Registrar el plan de izaje de un permiso y los accesorios de izaje con su certificación, vencimiento e inspecciones" },
+    "prevention:substances:view": { id: "p-prev-substances-view", description: "Ver el catálogo de sustancias peligrosas con su HDS, las constancias de entrega de HDS y los generadores de lodos" },
+    "prevention:substances:manage": { id: "p-prev-substances-manage", description: "Registrar sustancias peligrosas (HDS, clase y N° ONU), constancias de entrega de HDS (art. 31 DS 298) y generadores de lodos con su autorización sanitaria (DS 4/2009)" },
+    "prevention:heat:manage": { id: "p-prev-heat-manage", description: "Registrar el plan de calor de la faena y el registro diario de alertas de la Dirección Meteorológica y SENAPRED (art. 98 bis DS 594)" },
+    "prevention:imminent_risk:declare": { id: "p-prev-imminent-declare", description: "Declarar un riesgo grave e inminente: interrumpir la labor y dejar registro para Prevención, el CPHS y el mandante (art. 184 bis CT; art. 18 DS 44)" },
     /**
      * La única excepción a la segregación por actor de todo el módulo, y por
      * eso vive sola al final en vez de mezclada con los permisos de su flujo.
@@ -566,6 +576,25 @@ export const preventionModule = {
           iconName: "Heartbeat",
           group: "En terreno",
           permissions: ["prevention:hygiene:view"],
+          children: [
+            {
+              // Art. 98 bis DS 594 (desde el 16-01-2026): plan de calor por
+              // faena y registro diario de alertas. Ruta anidada: la gobierna el
+              // interruptor de Higiene, no uno propio.
+              label: "Calor",
+              href: "/prevencion/higiene/calor",
+              permissions: ["prevention:hygiene:view"],
+            },
+          ],
+        },
+        {
+          // DS 57/2019 (HDS y etiqueta SGA), art. 31 DS 298 (constancia de
+          // entrega de la HDS al transportar) y DS 4/2009 (lodos).
+          label: "Sustancias y lodos",
+          href: "/prevencion/sustancias",
+          iconName: "Flask",
+          group: "En terreno",
+          permissions: ["prevention:substances:view"],
         },
 
         // ── Seguimiento ─────────────────────────────────────────────────────
@@ -1346,6 +1375,49 @@ export const preventionModule = {
     { roleSlug: "prevencionista",         permission: "prevention:department:manage" },
     { roleSlug: "administrador",          permission: "prevention:department:manage" },
     { roleSlug: "jefa_chome",             permission: "prevention:department:manage" },
+    /* Tanda 3 del plan normativo. Izaje: lo registra quien solicita o verifica permisos en faena. */
+    { roleSlug: "prevencionista",         permission: "prevention:lifting:manage" },
+    { roleSlug: "prevencionista_faena",   permission: "prevention:lifting:manage" },
+    { roleSlug: "admin_contrato",         permission: "prevention:lifting:manage" },
+    { roleSlug: "jefe_terreno",           permission: "prevention:lifting:manage" },
+    { roleSlug: "jefa_chome",             permission: "prevention:lifting:manage" },
+    { roleSlug: "administrador",          permission: "prevention:lifting:manage" },
+    /* Sustancias y lodos: lo ven también el taller (mantención) y el CPHS; lo mantiene prevención. */
+    { roleSlug: "prevencionista",         permission: "prevention:substances:view" },
+    { roleSlug: "prevencionista_faena",   permission: "prevention:substances:view" },
+    { roleSlug: "admin_contrato",         permission: "prevention:substances:view" },
+    { roleSlug: "jefe_terreno",           permission: "prevention:substances:view" },
+    { roleSlug: "supervisor_terreno",     permission: "prevention:substances:view" },
+    { roleSlug: "jefe_mantencion",        permission: "prevention:substances:view" },
+    { roleSlug: "supervisor_mantencion",  permission: "prevention:substances:view" },
+    { roleSlug: "cphs",                   permission: "prevention:substances:view" },
+    { roleSlug: "jefa_chome",             permission: "prevention:substances:view" },
+    { roleSlug: "administrador",          permission: "prevention:substances:view" },
+    { roleSlug: "prevencionista",         permission: "prevention:substances:manage" },
+    { roleSlug: "prevencionista_faena",   permission: "prevention:substances:manage" },
+    { roleSlug: "admin_contrato",         permission: "prevention:substances:manage" },
+    { roleSlug: "jefa_chome",             permission: "prevention:substances:manage" },
+    { roleSlug: "administrador",          permission: "prevention:substances:manage" },
+    /* Calor: el registro diario de alertas se lleva en faena (98 bis a); el plan lo arma prevención. */
+    { roleSlug: "prevencionista",         permission: "prevention:heat:manage" },
+    { roleSlug: "prevencionista_faena",   permission: "prevention:heat:manage" },
+    { roleSlug: "admin_contrato",         permission: "prevention:heat:manage" },
+    { roleSlug: "jefe_terreno",           permission: "prevention:heat:manage" },
+    { roleSlug: "jefa_chome",             permission: "prevention:heat:manage" },
+    { roleSlug: "administrador",          permission: "prevention:heat:manage" },
+    /* Riesgo grave e inminente: grant amplio a quien está en terreno. Interrumpir es un derecho
+     * de toda persona trabajadora (art. 184 bis CT); el registro lo hace su jefatura o prevención. */
+    { roleSlug: "administrador",          permission: "prevention:imminent_risk:declare" },
+    { roleSlug: "jefa_chome",             permission: "prevention:imminent_risk:declare" },
+    { roleSlug: "prevencionista",         permission: "prevention:imminent_risk:declare" },
+    { roleSlug: "prevencionista_faena",   permission: "prevention:imminent_risk:declare" },
+    { roleSlug: "admin_contrato",         permission: "prevention:imminent_risk:declare" },
+    { roleSlug: "jefe_terreno",           permission: "prevention:imminent_risk:declare" },
+    { roleSlug: "supervisor_terreno",     permission: "prevention:imminent_risk:declare" },
+    { roleSlug: "conductor_lider",        permission: "prevention:imminent_risk:declare" },
+    { roleSlug: "cphs",                   permission: "prevention:imminent_risk:declare" },
+    { roleSlug: "jefe_mantencion",        permission: "prevention:imminent_risk:declare" },
+    { roleSlug: "supervisor_mantencion",  permission: "prevention:imminent_risk:declare" },
     { roleSlug: "prevencionista",       permission: "prevention:sign_own_work" },
   ],
 } as const satisfies ModuleManifest

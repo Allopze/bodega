@@ -1,7 +1,8 @@
 import { relations, sql } from "drizzle-orm"
-import { boolean, check, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
+import { boolean, check, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
 import { users } from "../users"
 import { workers, worksites } from "../worksites"
+import { sstDocuments } from "./library"
 import { preventionRiskEntries } from "./risk-legal"
 
 /* ── Tipos de permiso configurables ───────────────────────────────────────
@@ -35,6 +36,13 @@ export const preventionPermitTypes = pgTable("prevention_permit_types", {
   measurementCalibrationValidityDays: integer("measurement_calibration_validity_days"),
   maxDurationHours:       integer("max_duration_hours").notNull().default(12),
   legalBasis:             text("legal_basis").notNull(),
+  /**
+   * CTL-14 (Tanda 3): familia del trabajo crítico, para saber qué exige el tipo
+   * (izaje pide plan de izaje) y para cargar los tipos de Chome una sola vez.
+   */
+  category:               text("category").notNull().default("otro"),
+  /** Controles mínimos del tipo: se copian como controles obligatorios al crear el permiso. */
+  minimumControls:        jsonb("minimum_controls").$type<string[]>().notNull().default([]),
   isActive:               boolean("is_active").notNull().default(true),
   createdByUserId:        text("created_by_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
   createdAt:              timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
@@ -50,6 +58,7 @@ export const preventionPermitTypes = pgTable("prevention_permit_types", {
   // CHECK que no se satisface al migrar.
   check("prevention_permit_type_calibration_validity", sql`${table.measurementCalibrationValidityDays} IS NULL OR ${table.measurementCalibrationValidityDays} > 0`),
   check("prevention_permit_type_basis_valid", sql`length(${table.legalBasis}) >= 5`),
+  check("prevention_permit_type_category_valid", sql`${table.category} IN ('altura', 'caliente', 'confinado', 'bloqueo', 'izaje', 'otro')`),
 ])
 
 /* ── Permiso de trabajo ───────────────────────────────────────────────────
@@ -70,6 +79,8 @@ export const preventionWorkPermits = pgTable("prevention_work_permits", {
   taskDescription:       text("task_description").notNull(),
   location:              text("location").notNull(),
   riskEntryId:           text("risk_entry_id").references(() => preventionRiskEntries.id, { onDelete: "set null" }),
+  /** CTL-15 (Tanda 3): PTS vigente de la tarea. Los riesgos de la MIPER van en `prevention_permit_risk_links`. */
+  ptsDocumentId:         text("pts_document_id").references(() => sstDocuments.id, { onDelete: "set null" }),
   supervisorUserId:      text("supervisor_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
   plannedStartAt:        timestamp("planned_start_at", { withTimezone: true, mode: "string" }).notNull(),
   plannedEndAt:          timestamp("planned_end_at", { withTimezone: true, mode: "string" }).notNull(),
@@ -218,6 +229,21 @@ export const preventionJsaSteps = pgTable("prevention_jsa_steps", {
   check("prevention_jsa_residual_valid", sql`${table.residualRisk} IN ('low', 'medium', 'high', 'critical')`),
 ])
 
+
+/* ── Riesgos de la MIPER que controla el permiso (CTL-15, Tanda 3) ─────────
+ * `riskEntryId` admitía uno solo; un permiso de trabajo crítico suele cubrir
+ * varios peligros de la misma tarea. `riskEntryId` queda como el principal.
+ */
+export const preventionPermitRiskLinks = pgTable("prevention_permit_risk_links", {
+  permitId:    text("permit_id").notNull(),
+  riskEntryId: text("risk_entry_id").notNull(),
+  createdAt:   timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.permitId, table.riskEntryId] }),
+  foreignKey({ columns: [table.permitId], foreignColumns: [preventionWorkPermits.id], name: "permit_risk_link_permit_id_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.riskEntryId], foreignColumns: [preventionRiskEntries.id], name: "permit_risk_link_risk_entry_id_fk" }).onDelete("cascade"),
+  index("prevention_permit_risk_links_entry_idx").on(table.riskEntryId),
+])
 
 /* ── Relations ────────────────────────────────────────────────────────────── */
 export const preventionWorkPermitsRelations = relations(preventionWorkPermits, ({ one, many }) => ({

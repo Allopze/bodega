@@ -34,6 +34,7 @@ import {
   preventionIncidentFollowups,
   preventionRiskReviewTriggers,
   users,
+  workerPositions,
   workers,
   worksites,
 } from "@/db/schema"
@@ -604,10 +605,17 @@ async function findIncidentForMutation(client: IncidentClient, incidentId: strin
 }
 
 async function assertWorkerScope(client: IncidentClient, workerId: string, worksiteId: string) {
-  const [worker] = await client.select({ id: workers.id, sex: workers.sex }).from(workers)
+  const [worker] = await client.select({
+    id: workers.id,
+    sex: workers.sex,
+    positionName: workerPositions.name,
+    legacyPosition: workers.position,
+  }).from(workers)
+    .leftJoin(workerPositions, eq(workerPositions.id, workers.positionId))
     .where(and(eq(workers.id, workerId), eq(workers.worksiteId, worksiteId), eq(workers.isActive, true))).limit(1)
   if (!worker) throw new Error("La persona vinculada no pertenece a la faena o está inactiva.")
-  return worker
+  // 2-F: el cargo se congela al registrar a la persona (el padrón cambia después).
+  return { id: worker.id, sex: worker.sex, position: worker.positionName ?? worker.legacyPosition ?? null }
 }
 
 /**
@@ -713,10 +721,12 @@ export async function reportPreventionIncident(args: {
     // desagregación de indicadores ya informados. Lo que declare el reporte
     // prevalece sobre el padrón.
     const workerSexById = new Map<string, string | null>()
+    const workerPositionById = new Map<string, string | null>()
     for (const person of input.people) {
       if (!person.workerId) continue
       const worker = await assertWorkerScope(tx, person.workerId, input.worksiteId)
       workerSexById.set(worker.id, worker.sex)
+      workerPositionById.set(worker.id, worker.position)
     }
 
     const now = nowIso()
@@ -836,6 +846,7 @@ export async function reportPreventionIncident(args: {
         displayLabel: personInput.displayLabel,
         employerName: personInput.employerName,
         sex: personInput.sex ?? (personInput.workerId ? workerSexById.get(personInput.workerId) : null) ?? null,
+        positionSnapshot: personInput.workerId ? workerPositionById.get(personInput.workerId) ?? null : null,
         relationshipType: personInput.relationshipType,
         absenceAtLeastNormalShift: personInput.absenceAtLeastNormalShift,
         absenceDays: personInput.absenceDays,
@@ -1372,7 +1383,12 @@ export async function savePreventionIncidentPeople(args: { input: unknown; acces
     let updated = 0
     for (const personInput of input.people) {
       let workerSex: string | null = null
-      if (personInput.workerId) workerSex = (await assertWorkerScope(tx, personInput.workerId, incident.worksiteId)).sex
+      let workerPosition: string | null = null
+      if (personInput.workerId) {
+        const worker = await assertWorkerScope(tx, personInput.workerId, incident.worksiteId)
+        workerSex = worker.sex
+        workerPosition = worker.position
+      }
       const sex = personInput.sex ?? workerSex ?? null
       if (personInput.personId) {
         const [current] = await tx.select().from(preventionIncidentPeople)
@@ -1386,8 +1402,11 @@ export async function savePreventionIncidentPeople(args: { input: unknown; acces
           (current.workerId ?? null) !== (personInput.workerId ?? null) ? "workerId" : null,
         ].filter((field): field is string => field !== null)
         if (changed.length === 0) continue
+        const workerChanged = (current.workerId ?? null) !== (personInput.workerId ?? null)
         await tx.update(preventionIncidentPeople).set({
           workerId: personInput.workerId ?? null,
+          // El cargo congelado sólo cambia si cambia la persona vinculada.
+          ...(workerChanged ? { positionSnapshot: workerPosition } : {}),
           displayLabel: personInput.displayLabel,
           employerName: personInput.employerName,
           sex,
@@ -1413,6 +1432,7 @@ export async function savePreventionIncidentPeople(args: { input: unknown; acces
           displayLabel: personInput.displayLabel,
           employerName: personInput.employerName,
           sex,
+          positionSnapshot: workerPosition,
           relationshipType: personInput.relationshipType,
           createdAt: now,
           updatedAt: now,

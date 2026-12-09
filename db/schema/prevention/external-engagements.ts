@@ -57,6 +57,8 @@ export const preventionExternalEngagements = pgTable("prevention_external_engage
   inspectorName:   text("inspector_name"),
   actDate:         text("act_date"),
   complianceDueOn: text("compliance_due_on"),
+  /** INC-20 (Tanda 3): archivo del acta de fiscalización (dominio de evidencia `engagement`). */
+  actEvidencePath: text("act_evidence_path"),
   closedAt:    timestamp("closed_at", { withTimezone: true, mode: "string" }),
   closedByUserId: text("closed_by_user_id").references(() => users.id, { onDelete: "restrict" }),
   createdByUserId: text("created_by_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),

@@ -63,6 +63,8 @@ export const preventionReservedCases = pgTable("prevention_reserved_cases", {
   derivationDueAt:      timestamp("derivation_due_at", { withTimezone: true, mode: "string" }),
   derivedToDtAt:        timestamp("derived_to_dt_at", { withTimezone: true, mode: "string" }),
   investigationDueAt:   timestamp("investigation_due_at", { withTimezone: true, mode: "string" }),
+  /** Tanda 3: cuándo empezó la investigación interna («Registrar inicio»). */
+  investigationStartedAt: timestamp("investigation_started_at", { withTimezone: true, mode: "string" }),
   reportSentToDtAt:     timestamp("report_sent_to_dt_at", { withTimezone: true, mode: "string" }),
   protectiveMeasuresAt: timestamp("protective_measures_at", { withTimezone: true, mode: "string" }),
   closedAt:             timestamp("closed_at", { withTimezone: true, mode: "string" }),

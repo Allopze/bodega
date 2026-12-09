@@ -337,6 +337,8 @@ export async function savePdtpAnnualEvaluation(
       conclusions: input.conclusions,
       improvements: input.improvements,
       expertId: expert?.id ?? null,
+      // Tanda 3: la ruta vive en su columna; el jsonb conserva `attachedAt`.
+      signedBackupPath: indicators.signedBackup?.path ?? existing?.signedBackupPath ?? null,
       updatedAt: now,
     }
     let saved: PdtpAnnualEvaluation

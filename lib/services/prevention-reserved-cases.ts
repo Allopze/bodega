@@ -442,6 +442,7 @@ export type ReservedCaseListRow = {
   derivationDueAt: string | null
   investigationDueAt: string | null
   derivedToDtAt: string | null
+  investigationStartedAt: string | null
   reportSentToDtAt: string | null
   protectiveMeasuresAt: string | null
   closedAt: string | null
@@ -460,6 +461,7 @@ const listColumns = {
   derivationDueAt: preventionReservedCases.derivationDueAt,
   investigationDueAt: preventionReservedCases.investigationDueAt,
   derivedToDtAt: preventionReservedCases.derivedToDtAt,
+  investigationStartedAt: preventionReservedCases.investigationStartedAt,
   reportSentToDtAt: preventionReservedCases.reportSentToDtAt,
   protectiveMeasuresAt: preventionReservedCases.protectiveMeasuresAt,
   closedAt: preventionReservedCases.closedAt,
@@ -602,7 +604,7 @@ export async function recordReservedCaseStep(args: {
       case "inicio_investigacion":
         if (row.derivedToDtAt) throw new ReservedCaseError("La denuncia se derivó a la Inspección del Trabajo: no se investiga internamente.")
         if (row.status === "en_investigacion") throw new ReservedCaseError("La investigación interna ya está iniciada.")
-        patch = { status: "en_investigacion" }
+        patch = { status: "en_investigacion", investigationStartedAt: at }
         break
       case "medidas_resguardo":
         if (row.protectiveMeasuresAt) throw new ReservedCaseError("Las medidas de resguardo ya están registradas.")
