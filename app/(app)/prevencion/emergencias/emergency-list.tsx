@@ -23,7 +23,7 @@ import {
   emergencyPlanStatusBadgeVariant,
   emergencyScenarioTypeLabel,
 } from "@/lib/prevention/emergency"
-import { formatDateTime } from "@/lib/utils"
+import { formatDate, formatDateTime } from "@/lib/utils"
 import { NewPlanDialog } from "./emergencias-dialogs"
 
 type PlanItem = {
@@ -35,6 +35,10 @@ type PlanItem = {
   scenarios: number
   roles: number
   drills: number
+  /** RIE-13: versión del plan y quién lo aprobó, para verlos sin abrir la ficha. */
+  version?: number
+  approverName?: string | null
+  approvedAt?: string | null
 }
 
 type DrillItem = {
@@ -70,6 +74,13 @@ interface Props {
     resourcesOverdueInspection: number
     resourcesOutOfService: number
   }
+}
+
+/** «Aprobó Ana Pérez · 12-12-2026 · versión 2», o nada si el plan no está aprobado. */
+function approvalSummary(item: PlanItem): string | null {
+  if (item.status !== "approved" || !item.approvedAt) return null
+  const who = item.approverName ? `Aprobó ${item.approverName} · ` : "Aprobado · "
+  return `${who}${formatDate(item.approvedAt)}${item.version ? ` · versión ${item.version}` : ""}`
 }
 
 const PLAN_COLUMNS = [
@@ -226,6 +237,7 @@ export function EmergencyList({ plans, drills, worksites, canManage, plansPagina
                 actions={<Link href={`/prevencion/emergencias/${item.id}`} className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--color-primary-ink)] hover:underline">Ver plan</Link>}
               >
                 <ResponsiveDataListField label="Faena">{item.worksiteName}</ResponsiveDataListField>
+                {approvalSummary(item) && <ResponsiveDataListField label="Aprobación" className="col-span-2">{approvalSummary(item)}</ResponsiveDataListField>}
                 <ResponsiveDataListField label="Escenarios"><span className="font-mono tabular-nums text-[var(--color-text)]">{item.scenarios}</span></ResponsiveDataListField>
                 <ResponsiveDataListField label="Organigrama"><span className="font-mono tabular-nums text-[var(--color-text)]">{item.roles}</span></ResponsiveDataListField>
                 <ResponsiveDataListField label="Simulacros"><span className="font-mono tabular-nums text-[var(--color-text)]">{item.drills}</span></ResponsiveDataListField>
@@ -244,6 +256,7 @@ export function EmergencyList({ plans, drills, worksites, canManage, plansPagina
                 </TableCell>
                 <TableCell>
                   <MetaBadge meta={{ label: EMERGENCY_PLAN_STATUS_LABELS[item.status] ?? item.status, variant: emergencyPlanStatusBadgeVariant(item.status) }} />
+                  {approvalSummary(item) && <span className="mt-1 block text-xs text-[var(--color-text-subtle)]">{approvalSummary(item)}</span>}
                 </TableCell>
                 <TableCell className="text-right font-mono text-sm tabular-nums">{item.scenarios}</TableCell>
                 <TableCell className="text-right font-mono text-sm tabular-nums">{item.roles}</TableCell>

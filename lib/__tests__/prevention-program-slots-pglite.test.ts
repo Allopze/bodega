@@ -234,7 +234,7 @@ describe("la casilla sigue al simulacro que la cumple", () => {
     await service.addEmergencyRole({
       planId: plan.id, roleName: "Jefe de emergencia", assigneeWorkerId: WORKER_ID,
     }, MANAGER)
-    const approved = await service.approveEmergencyPlan({ planId: plan.id, expectedVersion: plan.version }, APPROVER)
+    const approved = await service.approveEmergencyPlan({ planId: plan.id, expectedVersion: plan.version, missingScenariosJustification: "No aplica en la faena de prueba." }, APPROVER)
     const drill = await service.scheduleEmergencyDrill({
       planId: plan.id, scenarioType: "incendio_estructural",
       scheduledFor: new Date(Date.now() - 60_000).toISOString(),

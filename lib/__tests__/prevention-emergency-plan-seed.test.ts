@@ -185,7 +185,13 @@ describe("seedEmergencyPlansForActiveWorksites", () => {
       .where(eq(schema.preventionEmergencyPlans.worksiteId, WS_CON))
 
     // Lo aprueba OTRA persona: el servicio exige que quien firma no sea quien creó.
-    await approveEmergencyPlan({ planId: planCon!.id, expectedVersion: planCon!.version }, {
+    // El sembrado trae las cinco amenazas obligatorias, no los siete escenarios mínimos
+    // de Chome: aprobar así exige la justificación escrita (RIE-12).
+    await approveEmergencyPlan({
+      planId: planCon!.id,
+      expectedVersion: planCon!.version,
+      missingScenariosJustification: "La faena de prueba no opera en ruta ni cerca de bosque.",
+    }, {
       userId: APPROVER,
       scope: { mode: "all", ids: [] },
       permissions: ["prevention:emergency:approve"],

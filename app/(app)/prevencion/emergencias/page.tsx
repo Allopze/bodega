@@ -16,6 +16,7 @@ import { loadProgramSlotCalendar, listCurrentEmergencyPlanIds } from "@/lib/serv
 import { getPdtpOperationalYears } from "@/lib/services/prevention-pdtp"
 import { ProgramComplianceSection } from "@/components/prevention/program-compliance-section"
 import { DEFAULT_SLOT_CALENDAR_WORDING, type SlotCalendarWording } from "@/lib/prevention/slot-compliance-calendar"
+import { DeclareImminentRiskButton } from "@/components/prevention/declare-imminent-risk-button"
 import { NewPlanDialog } from "./emergencias-dialogs"
 import { EmergencyList } from "./emergency-list"
 import { PdtpScheduledActivityPanelServer } from "@/components/prevention/pdtp-scheduled-activity-panel-server"
@@ -41,6 +42,7 @@ export default async function EmergenciasPage({ searchParams }: { searchParams: 
     permissions: session.user.permissions,
   }
   const canManage = session.user.permissions.includes("prevention:emergency:manage")
+  const canDeclareImminentRisk = can(session, "prevention:imminent_risk:declare")
   const raw = await searchParams
   const tab = isEmergencyListTab(raw.tab) ? raw.tab : "plans"
   const quickFilter = resolveEmergencyQuickFilter(tab, raw.vista)
@@ -80,7 +82,12 @@ export default async function EmergenciasPage({ searchParams }: { searchParams: 
         // Layout 5 / A3: vivía en la barra de filtros y sólo en la pestaña
         // Planes. Crear un plan es acción de página: va en el header, en ambas
         // pestañas (un simulacro se programa desde el detalle del plan).
-        actions={canManage && worksites.length > 0 ? <NewPlanDialog worksites={worksites} /> : undefined}
+        actions={(canManage && worksites.length > 0) || canDeclareImminentRisk ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {canDeclareImminentRisk && <DeclareImminentRiskButton variant="secondary" />}
+            {canManage && worksites.length > 0 && <NewPlanDialog worksites={worksites} />}
+          </div>
+        ) : undefined}
       />
       {/* Sin casillas de simulacro (programa sin activar o sin faenas en el alcance) no se dibuja:
         * la lista de abajo ya explica el vacío. */}
@@ -114,6 +121,9 @@ export default async function EmergenciasPage({ searchParams }: { searchParams: 
           scenarios: row.scenarios,
           roles: row.roles,
           drills: row.drills,
+          version: row.plan.version,
+          approverName: row.approverName,
+          approvedAt: row.plan.approvedAt,
         }))}
         drills={drills.map((row) => ({
           id: row.drill.id,

@@ -44,6 +44,7 @@ import { WorkflowBar } from "./workflow-bar"
 import { WorksiteSwitcher } from "./worksite-switcher"
 import { navigateWorkspace, WorkspaceLink } from "./workspace-nav"
 import { InformAffectedPositionsButton } from "@/components/prevention/inform-affected-positions"
+import { DeclareImminentRiskButton } from "@/components/prevention/declare-imminent-risk-button"
 
 /**
  * Espacio de trabajo de la MIPER (spec 2026-10-02 §3–§5): matriz por actividad
@@ -52,13 +53,15 @@ import { InformAffectedPositionsButton } from "@/components/prevention/inform-af
  * (`workspace-nav.tsx`): las filas ya están aquí y un fetch RSC por clic las
  * reiniciaba. Sólo crear, duplicar o borrar riesgos pide datos nuevos.
  */
-export function MiperWorkspaceView({ workspace, history, mode, userId, program, coverage = null, canInformPositions = false }: {
+export function MiperWorkspaceView({ workspace, history, mode, userId, program, coverage = null, canInformPositions = false, canDeclareImminentRisk = false }: {
   workspace: MiperWorkspace; history: HistoryPanelProps["history"]; mode: WorkspaceMode; userId: string
   /**
    * Art. 15 DS 44: con la MIPER vigente, quien registra la información de riesgos
    * puede abrir los registros pendientes de los puestos que describe (lo decide `page.tsx`).
    */
   canInformPositions?: boolean
+  /** RIE-15: acceso a «Declarar riesgo grave e inminente» (`prevention:imminent_risk:declare`, lo decide `page.tsx`). */
+  canDeclareImminentRisk?: boolean
   /**
    * Cobertura de la MIPER respecto de la faena, sus puestos y los relojes de
    * revisión (RIE-01, RIE-02, RIE-09), cargada por `page.tsx`. Sin ella (una
@@ -196,6 +199,7 @@ export function MiperWorkspaceView({ workspace, history, mode, userId, program, 
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <WorksiteSwitcher currentWorksiteId={workspace.matrix.worksiteId} />
+            {canDeclareImminentRisk && <DeclareImminentRiskButton worksiteId={workspace.matrix.worksiteId} variant="secondary" />}
             {view.tab === "programa" && !view.activityId && <ProgramPageActions matrixId={workspace.matrix.id} mode={mode} users={workspace.responsibleOptions} program={program} />}
             {editable && atRoot && (view.tab === "matriz" || view.tab === "resumen") && <Button variant="secondary" onClick={openNewTask}>Nueva tarea</Button>}
             {canInformPositions && atRoot && view.tab === "resumen" && <InformAffectedPositionsButton matrixId={workspace.matrix.id} />}

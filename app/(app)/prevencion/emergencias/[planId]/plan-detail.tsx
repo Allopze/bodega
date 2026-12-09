@@ -10,11 +10,24 @@ import { ProgramSlotList, type ProgramSlotRow } from "@/components/prevention/pr
 import type { PdtpPeriod } from "@/lib/services/pdtp/period"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Combobox } from "@/components/ui/combobox"
+import { Callout } from "@/components/ui/callout"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
+import { EvidenceField } from "@/components/prevention/evidence-field"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { assessDrillCompletion } from "@/lib/prevention/emergency"
 import {
+  EMERGENCY_CONTACT_ROLE_CODES,
+  EMERGENCY_CONTACT_ROLE_LABELS,
+  emergencyContactRoleLabel,
+  MISSING_SCENARIOS_JUSTIFICATION_MIN,
+  PLAN_DIFFUSION_MEDIA,
+  PLAN_DIFFUSION_MEDIUM_LABELS,
+  planDiffusionMediumLabel,
+  type MinimumScenarioCoverage,
+  type PlanDiffusionMedium,
   EMERGENCY_DRILL_OUTCOME_LABELS,
   EMERGENCY_DRILL_STATUS_LABELS,
   EMERGENCY_PLAN_STATUS_LABELS,
@@ -22,9 +35,10 @@ import {
   emergencyScenarioTypeLabel,
   emergencyPlanStatusBadgeVariant,
 } from "@/lib/prevention/emergency"
-import { formatDateTime } from "@/lib/utils"
+import { formatDate, formatDateTime } from "@/lib/utils"
 import {
   addEmergencyContactAction,
+  recordEmergencyPlanDiffusionAction,
   linkResourcesToPlanAction,
   addEmergencyRoleAction,
   addEmergencyScenarioAction,
@@ -39,7 +53,7 @@ import {
 } from "../actions"
 import { Field } from "@/components/ui/field"
 import { useOperation } from "@/lib/hooks/use-operation"
-import { toLocalInputValue } from "@/lib/utils"
+import { todayInChile, toLocalInputValue } from "@/lib/utils"
 import { PdtpActivityPicker, type PdtpActivityPickerOption } from "@/components/prevention/pdtp-activity-picker"
 import { OperationMessage } from "@/components/prevention/operation-message"
 
@@ -53,15 +67,22 @@ interface PlanInfo {
   version: number
   /** Actividades del PDTP que acredita cada simulacro de este plan. */
   pdtpActivityNumbers: number[]
+  /** RIE-13: quién y cuándo aprobó, y la difusión a las personas trabajadoras. */
+  approvedAt: string | null
+  approverName: string | null
+  diffusedOn: string | null
+  diffusionMedium: string | null
+  diffusionEvidencePath: string | null
 }
 
-interface ScenarioInfo { id: string; type: string; typeLabelSnapshot: string; title: string; description: string | null; responseProcedure: string }
+interface ScenarioInfo { id: string; type: string; typeLabelSnapshot: string; title: string; description: string | null; responseProcedure: string; riskLabel: string | null; vep: number | null }
 interface RoleInfo { id: string; roleName: string; assigneeName: string; backupName: string | null }
 interface ResourceInfo { id: string; name: string; kind: string; location: string; serialNumber: string | null; lastInspectedAt: string | null; nextInspectionAt: string | null; expiresAt: string | null; status: string }
-interface ContactInfo { id: string; name: string; org: string; role: string | null; phone: string }
-interface DrillInfo { id: string; scenarioType: string; scenarioTypeLabelSnapshot: string; scheduledFor: string; status: string; outcome: string | null; version: number; activeEvidenceCount: number }
+interface ContactInfo { id: string; name: string; org: string; role: string | null; roleCode: string | null; lastPlanExchangeOn: string | null; phone: string }
+interface DrillInfo { id: string; scenarioType: string; scenarioTypeLabelSnapshot: string; scheduledFor: string; status: string; outcome: string | null; version: number; activeEvidenceCount: number; participantsCount: number | null; simulatesRealEmergency: boolean }
 interface ScenarioTypeOption { code: string; label: string; isActive: boolean }
 interface WorkerOption { id: string; name: string; position: string | null }
+interface RiskOption { id: string; label: string; vep: number | null }
 
 interface Props {
   plan: PlanInfo
@@ -86,21 +107,32 @@ interface Props {
   canExecuteDrill: boolean
   catalogActivities: PdtpActivityPickerOption[]
   catalogActivityIds: string[]
+  /** RIE-12: cuáles de los escenarios mínimos de Chome declara el plan. */
+  minimumCoverage: MinimumScenarioCoverage[]
+  /** Por qué se aprobó sin todos los escenarios mínimos, si fue el caso. */
+  missingScenariosJustification: string | null
+  /** Riesgos de la MIPER vigente de la faena, para vincular un escenario. */
+  riskOptions: RiskOption[]
+  /** «Pueden aprobar…» (Server Component montado por la página). */
+  approvalNote?: React.ReactNode
 }
 
 export function PlanDetail({
   plan, worksiteName, readiness, scenarios, scenarioTypes, roles, resources, linkableResources, contacts, drills, drillSlots, slotYear, activationPeriod,
   eligibleWorkers, assignees, currentUserId, canManage, canApprove, canExecuteDrill,
-  catalogActivities, catalogActivityIds,
+  catalogActivities, catalogActivityIds, minimumCoverage, missingScenariosJustification, riskOptions, approvalNote,
 }: Props) {
   const isDraft = plan.status === "draft"
   const isApproved = plan.status === "approved"
   const canApproveThis = canApprove && isDraft && plan.createdByUserId !== currentUserId
-  const approveOperation = useOperation()
+  const missingScenarios = minimumCoverage.filter((item) => !item.covered)
   const facts = [
     { label: "Estado", value: EMERGENCY_PLAN_STATUS_LABELS[plan.status] ?? plan.status },
     { label: "Faena", value: worksiteName },
     { label: "Código", value: plan.code },
+    // RIE-13: quién aprobó, cuándo y qué versión es.
+    { label: "Aprobación", value: plan.approvedAt ? `${plan.approverName ?? "Aprobado"} · ${formatDate(plan.approvedAt)}` : "Sin aprobar" },
+    { label: "Versión", value: `Versión ${plan.version}` },
     // Sin actividades declaradas, completar un simulacro no acredita nada en el
     // programa anual: el conector es un no-op (EMERGENCIAS-05).
     {
@@ -108,9 +140,6 @@ export function PlanDetail({
       value: catalogActivityIds.length > 0 ? `${catalogActivityIds.length} actividad(es) de catálogo` : plan.pdtpActivityNumbers.length > 0 ? `N° ${plan.pdtpActivityNumbers.join(", ")} (histórico)` : "No acredita",
     },
   ]
-  function approve() {
-    approveOperation.run(() => approveEmergencyPlanAction({ planId: plan.id, expectedVersion: plan.version }))
-  }
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-px overflow-hidden border-y border-[var(--color-border)] bg-[var(--color-border)] md:grid-cols-3">
@@ -144,45 +173,77 @@ export function PlanDetail({
         <div className="flex flex-wrap items-center gap-3">
           <MetaBadge meta={{ label: `${EMERGENCY_PLAN_STATUS_LABELS[plan.status]}`, variant: emergencyPlanStatusBadgeVariant(plan.status) }} />
           {canApproveThis && (
-            <Button size="sm" disabled={!readiness.ready || approveOperation.pending} onClick={approve}>Aprobar plan</Button>
+            <ApprovePlanControl planId={plan.id} version={plan.version} ready={readiness.ready} missing={missingScenarios} />
           )}
           {/* Disponible con el plan aprobado, no sólo en borrador: los simulacros
               sólo existen sobre un plan aprobado, y el cableado al programa
               anual no es contenido del documento congelado. */}
           {canManage && <PdtpActivitiesDialog planId={plan.id} code={plan.code} version={plan.version} current={catalogActivityIds} options={catalogActivities} />}
           {canApprove && <ArchivePlanDialog planId={plan.id} code={plan.code} version={plan.version} />}
-          <OperationMessage operation={approveOperation} />
         </div>
+      )}
+      {/* FR-20: quién puede aprobar. Quien creó el plan no lo aprueba. */}
+      {isDraft && approvalNote}
+
+      <MinimumScenariosCard coverage={minimumCoverage} justification={missingScenariosJustification} isDraft={isDraft} />
+
+      {isApproved && (
+        <DiffusionSection plan={plan} canManage={canManage} />
       )}
 
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold">Escenarios ({scenarios.length})</h2>
-          {canManage && isDraft && <AddScenarioDialog planId={plan.id} scenarioTypes={scenarioTypes} />}
+          {canManage && isDraft && <AddScenarioDialog planId={plan.id} scenarioTypes={scenarioTypes} riskOptions={riskOptions} />}
         </div>
         {scenarios.length === 0 ? (
           <p className="rounded-lg border border-[var(--color-border)] p-4 text-sm text-[var(--color-text-subtle)]">Sin escenarios declarados.</p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Tipo</TableHead>
-                  <TableHead>Título</TableHead>
-                  <TableHead>Procedimiento de respuesta</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {scenarios.map((scenario) => (
-                  <TableRow key={scenario.id}>
-                    <TableCell className="text-sm">{scenario.typeLabelSnapshot || emergencyScenarioTypeLabel(scenario.type)}</TableCell>
-                    <TableCell className="text-sm font-medium">{scenario.title}</TableCell>
-                    <TableCell className="max-w-md text-sm text-[var(--color-text-subtle)]">{scenario.responseProcedure}</TableCell>
+          <>
+            {/* RIE-30: en el teléfono cada escenario es una tarjeta con su procedimiento desplegable. */}
+            <div className="space-y-2 md:hidden">
+              {scenarios.map((scenario) => (
+                <ResponsiveDataListCard
+                  key={scenario.id}
+                  title={scenario.title}
+                  description={scenario.typeLabelSnapshot || emergencyScenarioTypeLabel(scenario.type)}
+                  status={scenario.vep ? <MetaBadge meta={{ label: `VEP ${scenario.vep}`, variant: scenario.vep >= 8 ? "warning" : "outline" }} /> : undefined}
+                >
+                  {scenario.riskLabel && <ResponsiveDataListField label="Riesgo de la MIPER" className="col-span-2">{scenario.riskLabel}</ResponsiveDataListField>}
+                  <div className="col-span-2">
+                    <details>
+                      <summary className="flex min-h-11 cursor-pointer items-center text-xs font-medium text-[var(--color-primary-ink)]">Procedimiento de respuesta</summary>
+                      <p className="whitespace-pre-line pb-2 text-sm text-[var(--color-text-muted)]">{scenario.responseProcedure}</p>
+                    </details>
+                  </div>
+                </ResponsiveDataListCard>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto rounded-lg border border-[var(--color-border)] md:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Tipo</TableHead>
+                    <TableHead>Título</TableHead>
+                    <TableHead>Riesgo de la MIPER</TableHead>
+                    <TableHead className="text-right">VEP</TableHead>
+                    <TableHead>Procedimiento de respuesta</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+                </TableHeader>
+                <TableBody>
+                  {scenarios.map((scenario) => (
+                    <TableRow key={scenario.id}>
+                      <TableCell className="text-sm">{scenario.typeLabelSnapshot || emergencyScenarioTypeLabel(scenario.type)}</TableCell>
+                      <TableCell className="text-sm font-medium">{scenario.title}</TableCell>
+                      <TableCell className="max-w-xs text-sm text-[var(--color-text-subtle)]">{scenario.riskLabel ?? "—"}</TableCell>
+                      <TableCell className="text-right font-mono text-sm tabular-nums">{scenario.vep ?? "—"}</TableCell>
+                      <TableCell className="max-w-md text-sm text-[var(--color-text-subtle)]">{scenario.responseProcedure}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </>
         )}
       </section>
 
@@ -194,26 +255,36 @@ export function PlanDetail({
         {roles.length === 0 ? (
           <p className="rounded-lg border border-[var(--color-border)] p-4 text-sm text-[var(--color-text-subtle)]">Sin roles designados.</p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Rol</TableHead>
-                  <TableHead>Titular</TableHead>
-                  <TableHead>Reemplazo</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {roles.map((role) => (
-                  <TableRow key={role.id}>
-                    <TableCell className="text-sm font-medium">{role.roleName}</TableCell>
-                    <TableCell className="text-sm">{role.assigneeName}</TableCell>
-                    <TableCell className="text-sm text-[var(--color-text-subtle)]">{role.backupName ?? "Sin declarar"}</TableCell>
+          <>
+            <div className="space-y-2 md:hidden">
+              {roles.map((role) => (
+                <ResponsiveDataListCard key={role.id} title={role.roleName}>
+                  <ResponsiveDataListField label="Titular">{role.assigneeName}</ResponsiveDataListField>
+                  <ResponsiveDataListField label="Reemplazo">{role.backupName ?? "Sin declarar"}</ResponsiveDataListField>
+                </ResponsiveDataListCard>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto rounded-lg border border-[var(--color-border)] md:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Rol</TableHead>
+                    <TableHead>Titular</TableHead>
+                    <TableHead>Reemplazo</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+                </TableHeader>
+                <TableBody>
+                  {roles.map((role) => (
+                    <TableRow key={role.id}>
+                      <TableCell className="text-sm font-medium">{role.roleName}</TableCell>
+                      <TableCell className="text-sm">{role.assigneeName}</TableCell>
+                      <TableCell className="text-sm text-[var(--color-text-subtle)]">{role.backupName ?? "Sin declarar"}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </>
         )}
       </section>
 
@@ -225,6 +296,23 @@ export function PlanDetail({
         {resources.length === 0 ? (
           <p className="rounded-lg border border-[var(--color-border)] p-4 text-sm text-[var(--color-text-subtle)]">Sin recursos declarados.</p>
         ) : (
+          <>
+            <div className="space-y-2 md:hidden">
+              {resources.map((resource) => (
+                <ResponsiveDataListCard
+                  key={resource.id}
+                  title={resource.name}
+                  description={resource.kind}
+                  status={<MetaBadge meta={{ label: `${EMERGENCY_RESOURCE_STATUS_LABELS[resource.status] ?? resource.status}`, variant: resource.status === "operational" ? "success" : resource.status === "out_of_service" ? "danger" : "warning" }} />}
+                  actions={canManage ? <EditResourceDialog resource={resource} /> : undefined}
+                >
+                  <ResponsiveDataListField label="Ubicación" className="col-span-2">{resource.location}</ResponsiveDataListField>
+                  <ResponsiveDataListField label="Próxima inspección">{resource.nextInspectionAt ?? "—"}</ResponsiveDataListField>
+                  <ResponsiveDataListField label="Vence">{resource.expiresAt ?? "—"}</ResponsiveDataListField>
+                </ResponsiveDataListCard>
+              ))}
+            </div>
+            <div className="hidden md:block">
           <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
             <Table>
               <TableHeader>
@@ -259,6 +347,8 @@ export function PlanDetail({
               </TableBody>
             </Table>
           </div>
+            </div>
+          </>
         )}
       </section>
 
@@ -270,28 +360,45 @@ export function PlanDetail({
         {contacts.length === 0 ? (
           <p className="rounded-lg border border-[var(--color-border)] p-4 text-sm text-[var(--color-text-subtle)]">Sin contactos registrados.</p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Nombre</TableHead>
-                  <TableHead>Organización</TableHead>
-                  <TableHead>Rol</TableHead>
-                  <TableHead>Teléfono</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {contacts.map((contact) => (
-                  <TableRow key={contact.id}>
-                    <TableCell className="text-sm font-medium">{contact.name}</TableCell>
-                    <TableCell className="text-sm">{contact.org}</TableCell>
-                    <TableCell className="text-sm">{contact.role ?? "—"}</TableCell>
-                    <TableCell className="text-sm tabular-nums">{contact.phone}</TableCell>
+          <>
+            <div className="space-y-2 md:hidden">
+              {contacts.map((contact) => (
+                <ResponsiveDataListCard
+                  key={contact.id}
+                  title={contact.name}
+                  description={emergencyContactRoleLabel(contact.roleCode) ?? contact.role ?? contact.org}
+                  actions={<a href={`tel:${contact.phone.replace(/[^\d+]/g, "")}`} className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--color-primary-ink)] hover:underline">Llamar {contact.phone}</a>}
+                >
+                  <ResponsiveDataListField label="Organización">{contact.org}</ResponsiveDataListField>
+                  {contact.lastPlanExchangeOn && <ResponsiveDataListField label="Último intercambio del plan">{formatDate(contact.lastPlanExchangeOn)}</ResponsiveDataListField>}
+                </ResponsiveDataListCard>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto rounded-lg border border-[var(--color-border)] md:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Nombre</TableHead>
+                    <TableHead>Organización</TableHead>
+                    <TableHead>Rol</TableHead>
+                    <TableHead>Último intercambio del plan</TableHead>
+                    <TableHead>Teléfono</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+                </TableHeader>
+                <TableBody>
+                  {contacts.map((contact) => (
+                    <TableRow key={contact.id}>
+                      <TableCell className="text-sm font-medium">{contact.name}</TableCell>
+                      <TableCell className="text-sm">{contact.org}</TableCell>
+                      <TableCell className="text-sm">{emergencyContactRoleLabel(contact.roleCode) ?? contact.role ?? "—"}</TableCell>
+                      <TableCell className="text-sm tabular-nums">{contact.lastPlanExchangeOn ? formatDate(contact.lastPlanExchangeOn) : "—"}</TableCell>
+                      <TableCell className="text-sm tabular-nums">{contact.phone}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </>
         )}
       </section>
 
@@ -325,6 +432,7 @@ export function PlanDetail({
                   <TableHead>Programado</TableHead>
                   <TableHead>Estado</TableHead>
                   <TableHead>Resultado</TableHead>
+                  <TableHead>Participantes</TableHead>
                   {canExecuteDrill && <TableHead className="text-right">Acción</TableHead>}
                 </TableRow>
               </TableHeader>
@@ -341,11 +449,15 @@ export function PlanDetail({
                         ? <MetaBadge meta={{ label: `${EMERGENCY_DRILL_OUTCOME_LABELS[drill.outcome] ?? drill.outcome}`, variant: drill.outcome === "satisfactory" ? "success" : "warning" }} />
                         : <span className="text-sm text-[var(--color-text-subtle)]">—</span>}
                     </TableCell>
+                    <TableCell className="text-sm tabular-nums">
+                      {drill.participantsCount ?? "—"}
+                      {drill.simulatesRealEmergency && <span className="block text-xs text-[var(--color-text-subtle)]">Simuló una emergencia real</span>}
+                    </TableCell>
                     {canExecuteDrill && (
                       <TableCell className="text-right">
                         {drill.status === "scheduled" && (
                           <div className="flex justify-end gap-2">
-                            <CompleteDrillDialog drill={drill} assignees={assignees} openSlots={drillSlots.filter((slot) => slot.status !== "completed")} />
+                            <CompleteDrillDialog drill={drill} assignees={assignees} workers={eligibleWorkers} openSlots={drillSlots.filter((slot) => slot.status !== "completed")} />
                             <CancelDrillDialog drill={drill} />
                           </div>
                         )}
@@ -367,12 +479,198 @@ export function PlanDetail({
   )
 }
 
+/* ── Aprobación del plan ──────────────────────────────────────────────────────
+ * RIE-12: bloqueo blando. Con todos los escenarios mínimos de Chome el botón
+ * aprueba directo; si falta alguno, abre un diálogo que exige escribir por qué
+ * no aplican en esta faena (queda en la bitácora de la aprobación).
+ */
+
+function ApprovePlanControl({ planId, version, ready, missing }: {
+  planId: string
+  version: number
+  ready: boolean
+  missing: MinimumScenarioCoverage[]
+}) {
+  const [open, setOpen] = React.useState(false)
+  const [justification, setJustification] = React.useState("")
+  const operation = useOperation()
+  function approve(withJustification: string | null) {
+    operation.run(
+      () => approveEmergencyPlanAction({ planId, expectedVersion: version, missingScenariosJustification: withJustification }),
+      () => setOpen(false),
+    )
+  }
+  if (missing.length === 0) {
+    return (
+      <>
+        <Button size="sm" disabled={!ready || operation.pending} onClick={() => approve(null)}>Aprobar plan</Button>
+        <OperationMessage operation={operation} />
+      </>
+    )
+  }
+  return (
+    <Dialog open={open} onOpenChange={(value) => { if (value) { setJustification(""); operation.setMessage("") } setOpen(value) }}>
+      <DialogTrigger asChild><Button size="sm" disabled={!ready}>Aprobar plan</Button></DialogTrigger>
+      <DialogContent>
+        <form
+          onSubmit={(event) => { event.preventDefault(); approve(justification) }}
+          className="space-y-4"
+        >
+          <DialogHeader>
+            <DialogTitle>Aprobar sin todos los escenarios mínimos</DialogTitle>
+            <DialogDescription>
+              Faltan: {missing.map((item) => item.label.toLowerCase()).join(", ")}. Puedes volver y declararlos, o aprobar dejando escrito
+              por qué no aplican en esta faena.
+            </DialogDescription>
+          </DialogHeader>
+          <Field
+            label="No aplica en esta faena porque…"
+            required
+            hint={`Mínimo ${MISSING_SCENARIOS_JUSTIFICATION_MIN} caracteres. Queda registrado con la aprobación.`}
+            error={operation.fieldError("missingScenariosJustification")}
+          >
+            <Textarea value={justification} onChange={(event) => setJustification(event.target.value)} rows={4} maxLength={2000} />
+          </Field>
+          <OperationMessage operation={operation} />
+          <DialogFooter>
+            <Button type="submit" disabled={operation.pending || justification.trim().length < MISSING_SCENARIOS_JUSTIFICATION_MIN}>Aprobar plan</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/* ── Escenarios mínimos de Chome (RIE-12) ─────────────────────────────────── */
+
+function MinimumScenariosCard({ coverage, justification, isDraft }: {
+  coverage: MinimumScenarioCoverage[]
+  justification: string | null
+  isDraft: boolean
+}) {
+  const missing = coverage.filter((item) => !item.covered)
+  return (
+    <section aria-labelledby="minimum-scenarios-title" className="space-y-2">
+      <h2 id="minimum-scenarios-title" className="text-sm font-semibold">
+        Escenarios mínimos de Chome ({coverage.length - missing.length} de {coverage.length})
+      </h2>
+      <ul className="grid gap-1 sm:grid-cols-2">
+        {coverage.map((item) => (
+          <li key={item.code} className="flex items-center gap-2 text-sm">
+            <MetaBadge meta={{ label: item.covered ? "Cubierto" : "Falta", variant: item.covered ? "success" : "warning" }} />
+            <span>{item.label}</span>
+          </li>
+        ))}
+      </ul>
+      {isDraft && missing.length > 0 && (
+        <p className="text-xs text-[var(--color-text-muted)]">
+          Si falta alguno, al aprobar se pide escribir por qué no aplica en la faena. Confirma con Prevención cuáles aplican.
+        </p>
+      )}
+      {!isDraft && justification && (
+        <Callout tone="info">
+          <span className="font-medium">Aprobado sin todos los escenarios mínimos.</span> No aplica en esta faena porque: {justification}
+        </Callout>
+      )}
+    </section>
+  )
+}
+
+/* ── Difusión del plan (RIE-13) ───────────────────────────────────────────── */
+
+function DiffusionSection({ plan, canManage }: { plan: PlanInfo; canManage: boolean }) {
+  const evidenceName = plan.diffusionEvidencePath?.split("/").pop()
+  return (
+    <section aria-labelledby="plan-diffusion-title" className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="plan-diffusion-title" className="text-sm font-semibold">Difusión del plan</h2>
+        {canManage && <PlanDiffusionDialog planId={plan.id} current={plan} />}
+      </div>
+      {plan.diffusedOn ? (
+        <p className="text-sm text-[var(--color-text-muted)]">
+          Difundido el {formatDate(plan.diffusedOn)} · {planDiffusionMediumLabel(plan.diffusionMedium) ?? "medio no indicado"}
+          {evidenceName && (
+            <> · <a href={`/api/prevencion/emergencias/difusion/${evidenceName}`} className="text-[var(--color-primary-ink)] underline-offset-4 hover:underline">Ver respaldo</a></>
+          )}
+        </p>
+      ) : (
+        <p className="rounded-lg border border-[var(--color-border)] p-4 text-sm text-[var(--color-text-subtle)]">
+          El plan todavía no se difunde a las personas trabajadoras. Registra la fecha, el medio y el respaldo (lista de asistencia, correo o foto del panel).
+        </p>
+      )}
+    </section>
+  )
+}
+
+function PlanDiffusionDialog({ planId, current }: { planId: string; current: PlanInfo }) {
+  const [open, setOpen] = React.useState(false)
+  const [diffusedOn, setDiffusedOn] = React.useState("")
+  const [medium, setMedium] = React.useState<PlanDiffusionMedium | "">("")
+  const [evidencePath, setEvidencePath] = React.useState("")
+  const operation = useOperation()
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!diffusedOn) { operation.setMessage("Indica cuándo se difundió el plan.", "error"); return }
+    if (!medium) { operation.setMessage("Elige el medio de difusión.", "error"); return }
+    if (!evidencePath) { operation.setMessage("Adjunta el respaldo de la difusión.", "error"); return }
+    operation.run(
+      () => recordEmergencyPlanDiffusionAction({ planId, diffusedOn, medium, evidencePath }),
+      () => setOpen(false),
+    )
+  }
+  return (
+    <Dialog open={open} onOpenChange={(value) => {
+      if (value) {
+        setDiffusedOn(current.diffusedOn ?? "")
+        setMedium((PLAN_DIFFUSION_MEDIA as readonly string[]).includes(current.diffusionMedium ?? "") ? current.diffusionMedium as PlanDiffusionMedium : "")
+        setEvidencePath("")
+        operation.setMessage("")
+      }
+      setOpen(value)
+    }}>
+      <DialogTrigger asChild><Button size="sm" variant="secondary">{current.diffusedOn ? "Actualizar difusión" : "Registrar difusión"}</Button></DialogTrigger>
+      <DialogContent>
+        <form onSubmit={submit} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>Registrar difusión del plan</DialogTitle>
+            <DialogDescription>Deja constancia de cuándo y cómo se informó el plan a las personas trabajadoras.</DialogDescription>
+          </DialogHeader>
+          <Field label="Fecha de difusión" required error={operation.fieldError("diffusedOn")}>
+            <DatePicker value={diffusedOn} onChange={setDiffusedOn} max={todayInChile()} />
+          </Field>
+          <Field label="Medio" required error={operation.fieldError("medium")}>
+            <Select value={medium} onValueChange={(value) => setMedium(value as PlanDiffusionMedium)}>
+              <SelectTrigger><SelectValue placeholder="Elige el medio" /></SelectTrigger>
+              <SelectContent>{PLAN_DIFFUSION_MEDIA.map((item) => <SelectItem key={item} value={item}>{PLAN_DIFFUSION_MEDIUM_LABELS[item]}</SelectItem>)}</SelectContent>
+            </Select>
+          </Field>
+          <EvidenceField
+            label="Respaldo"
+            helper="Lista de asistencia, correo o foto del panel (PDF o imagen)."
+            uploadUrl="/api/prevencion/emergencias/difusion"
+            value={evidencePath}
+            onChange={setEvidencePath}
+            disabled={operation.pending}
+          />
+          <OperationMessage operation={operation} />
+          <DialogFooter><Button type="submit" disabled={operation.pending}>Guardar</Button></DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 /* ── Alta de escenario ────────────────────────────────────────────────────── */
 
-function AddScenarioDialog({ planId, scenarioTypes }: { planId: string; scenarioTypes: ScenarioTypeOption[] }) {
+function AddScenarioDialog({ planId, scenarioTypes, riskOptions }: { planId: string; scenarioTypes: ScenarioTypeOption[]; riskOptions: RiskOption[] }) {
   const [open, setOpen] = React.useState(false)
   const [type, setType] = React.useState("")
+  const [riskEntryId, setRiskEntryId] = React.useState("")
+  const [vep, setVep] = React.useState("_none")
   const operation = useOperation()
+  // RIE-12: con un riesgo de la MIPER con P y C, el VEP sale de ahí (P × C) y no se teclea.
+  const risk = riskOptions.find((option) => option.id === riskEntryId)
+  const derivedVep = risk?.vep ?? null
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -383,11 +681,13 @@ function AddScenarioDialog({ planId, scenarioTypes }: { planId: string; scenario
       title: form.get("title"),
       description: description || null,
       responseProcedure: form.get("responseProcedure"),
+      riskEntryId: riskEntryId || null,
+      vep: derivedVep ?? (vep === "_none" ? null : Number(vep)),
     }), () => setOpen(false))
   }
   // El diálogo sigue montado tras guardar: parte de cero al abrir.
   return (
-    <Dialog open={open} onOpenChange={(value) => { if (value) setType(""); setOpen(value) }}>
+    <Dialog open={open} onOpenChange={(value) => { if (value) { setType(""); setRiskEntryId(""); setVep("_none") } setOpen(value) }}>
       <DialogTrigger asChild><Button size="sm">Agregar escenario</Button></DialogTrigger>
       <DialogContent>
         <form onSubmit={submit} className="space-y-4">
@@ -402,6 +702,29 @@ function AddScenarioDialog({ planId, scenarioTypes }: { planId: string; scenario
           <Field label="Descripción" hint="Opcional."><Textarea name="description" maxLength={3000} /></Field>
           <Field label="Procedimiento de respuesta" hint="Mínimo 10 caracteres.">
             <Textarea name="responseProcedure" required minLength={10} maxLength={10_000} />
+          </Field>
+          <Field label="Riesgo de la MIPER que origina el escenario" hint="Opcional. Debe ser un riesgo de la MIPER vigente de la faena.">
+            <Combobox
+              options={riskOptions.map((option) => ({ value: option.id, label: option.label }))}
+              value={riskEntryId}
+              onChange={setRiskEntryId}
+              placeholder={riskOptions.length > 0 ? "Buscar riesgo" : "La faena no tiene MIPER vigente"}
+              clearLabel="Sin riesgo vinculado"
+              disabled={riskOptions.length === 0}
+            />
+          </Field>
+          <Field label="VEP (probabilidad × consecuencia)" hint={derivedVep ? "Calculado desde el riesgo de la MIPER." : "Opcional: 1, 2, 4, 8 o 16."}>
+            {derivedVep
+              ? <p className="text-sm font-medium tabular-nums">{derivedVep}</p>
+              : (
+                <Select value={vep} onValueChange={setVep}>
+                  <SelectTrigger><SelectValue placeholder="Sin valorar" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="_none">Sin valorar</SelectItem>
+                    {[1, 2, 4, 8, 16].map((value) => <SelectItem key={value} value={String(value)}>{value}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              )}
           </Field>
           <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Agregar</Button></DialogFooter>
@@ -687,6 +1010,8 @@ function ArchivePlanDialog({ planId, code, version }: { planId: string; code: st
 
 function AddContactDialog({ planId }: { planId: string }) {
   const [open, setOpen] = React.useState(false)
+  const [roleCode, setRoleCode] = React.useState("_none")
+  const [lastExchange, setLastExchange] = React.useState("")
   const operation = useOperation()
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -697,11 +1022,13 @@ function AddContactDialog({ planId }: { planId: string }) {
       name: form.get("name"),
       org: form.get("org"),
       role: role || null,
+      roleCode: roleCode === "_none" ? null : roleCode,
+      lastPlanExchangeOn: lastExchange || null,
       phone: form.get("phone"),
     }), () => setOpen(false))
   }
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(value) => { if (value) { setRoleCode("_none"); setLastExchange("") } setOpen(value) }}>
       <DialogTrigger asChild><Button size="sm">Agregar contacto</Button></DialogTrigger>
       <DialogContent>
         <form onSubmit={submit} className="space-y-4">
@@ -712,8 +1039,20 @@ function AddContactDialog({ planId }: { planId: string }) {
           <Field label="Nombre"><Input name="name" required minLength={2} maxLength={200} /></Field>
           <div className="grid gap-3 md:grid-cols-2">
             <Field label="Organización"><Input name="org" required minLength={2} maxLength={200} /></Field>
-            <Field label="Rol" hint="Opcional."><Input name="role" maxLength={120} /></Field>
+            <Field label="Cargo" hint="Opcional."><Input name="role" maxLength={120} /></Field>
           </div>
+          <Field label="Rol en la emergencia" hint="Opcional. Con el mandante, coordina el intercambio de planes (art. 20 DS 44).">
+            <Select value={roleCode} onValueChange={setRoleCode}>
+              <SelectTrigger><SelectValue placeholder="Sin tipificar" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="_none">Sin tipificar</SelectItem>
+                {EMERGENCY_CONTACT_ROLE_CODES.map((code) => <SelectItem key={code} value={code}>{EMERGENCY_CONTACT_ROLE_LABELS[code]}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label="Último intercambio del plan" hint="Opcional: cuándo se compartió el plan con este contacto." error={operation.fieldError("lastPlanExchangeOn")}>
+            <DatePicker value={lastExchange} onChange={setLastExchange} max={todayInChile()} />
+          </Field>
           <Field label="Teléfono"><Input name="phone" required minLength={3} maxLength={60} /></Field>
           <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending}>Agregar</Button></DialogFooter>
@@ -771,9 +1110,11 @@ const MONTH_LABELS = [
   "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
 ]
 
-function CompleteDrillDialog({ drill, assignees, openSlots }: {
+function CompleteDrillDialog({ drill, assignees, workers, openSlots }: {
   drill: DrillInfo
   assignees: { id: string; name: string }[]
+  /** Dotación de la faena, para nombrar a las personas participantes. */
+  workers: WorkerOption[]
   /** Las casillas del programa que este simulacro podría llenar. */
   openSlots: ProgramSlotRow[]
 }) {
@@ -783,7 +1124,14 @@ function CompleteDrillDialog({ drill, assignees, openSlots }: {
   const [files, setFiles] = React.useState<File[]>([])
   const [outcome, setOutcome] = React.useState<"" | "satisfactory" | "needs_improvement">("")
   const [responsibleUserId, setResponsibleUserId] = React.useState("_none")
+  // RIE-14: quiénes participaron (dotación por id, externos por nombre), cuántos y si simuló una emergencia real.
+  const [participantIds, setParticipantIds] = React.useState<string[]>([])
+  const [externalNames, setExternalNames] = React.useState<string[]>([])
+  const [externalDraft, setExternalDraft] = React.useState("")
+  const [declaredCount, setDeclaredCount] = React.useState("")
+  const [simulatesRealEmergency, setSimulatesRealEmergency] = React.useState(false)
   const operation = useOperation()
+  const namedCount = participantIds.length + externalNames.length
   /* El gate era el checklist de dotación; pasó a ser el acta. La cuenta local
    * incluye los archivos elegidos, que se suben antes de cerrar. */
   const readiness = React.useMemo(() => assessDrillCompletion({
@@ -824,11 +1172,24 @@ function CompleteDrillDialog({ drill, assignees, openSlots }: {
         outcome: outcome || null,
         responsibleUserId: responsibleUserId || null,
         targetDate: targetDate || null,
+        participants: [
+          ...participantIds.map((workerId) => ({ workerId })),
+          ...externalNames.map((name) => ({ workerId: null, name })),
+        ],
+        participantsCount: declaredCount ? Number(declaredCount) : null,
+        simulatesRealEmergency,
       })
     }, () => setOpen(false))
   }
   return (
-    <Dialog open={open} onOpenChange={(value) => { if (value) { setExecutedAt(toLocalInputValue(new Date())); operation.setMessage("") } setOpen(value) }}>
+    <Dialog open={open} onOpenChange={(value) => {
+      if (value) {
+        setExecutedAt(toLocalInputValue(new Date()))
+        setParticipantIds([]); setExternalNames([]); setExternalDraft(""); setDeclaredCount(""); setSimulatesRealEmergency(false)
+        operation.setMessage("")
+      }
+      setOpen(value)
+    }}>
       <DialogTrigger asChild><Button size="sm" variant="secondary">Completar</Button></DialogTrigger>
       <DialogContent>
         <form onSubmit={submit} className="max-h-[75vh] space-y-4 overflow-y-auto">
@@ -891,6 +1252,70 @@ function CompleteDrillDialog({ drill, assignees, openSlots }: {
           <div className="grid gap-3 md:grid-cols-2">
             <Field label="Duración (min)" hint="Opcional." error={operation.fieldError("durationMinutes")}><Input name="durationMinutes" type="number" min={1} /></Field>
             <Field label="Tiempo de evacuación (s)" hint="Opcional." error={operation.fieldError("evacuationSeconds")}><Input name="evacuationSeconds" type="number" min={1} /></Field>
+          </div>
+
+          <div className="space-y-2 rounded-lg border border-[var(--color-border)] p-3">
+            <p className="text-sm font-medium">Personas participantes</p>
+            <Field label="Agregar persona de la dotación" hint="Opcional.">
+              <Combobox
+                options={workers.filter((worker) => !participantIds.includes(worker.id)).map((worker) => ({ value: worker.id, label: worker.name, hint: worker.position ?? undefined }))}
+                value=""
+                onChange={(id) => { if (id) setParticipantIds((current) => [...current, id]) }}
+                placeholder="Buscar persona"
+                disabled={workers.length === 0}
+              />
+            </Field>
+            <div className="flex items-end gap-2">
+              <div className="min-w-0 flex-1">
+                <Field label="Agregar participante externo" hint="Por nombre: mandante, bomberos u otras personas.">
+                  <Input value={externalDraft} onChange={(event) => setExternalDraft(event.target.value)} maxLength={200} />
+                </Field>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={externalDraft.trim().length < 2}
+                onClick={() => { setExternalNames((current) => [...current, externalDraft.trim()]); setExternalDraft("") }}
+              >
+                Agregar
+              </Button>
+            </div>
+            {namedCount > 0 && (
+              <ul className="flex flex-wrap gap-1.5" aria-label="Participantes agregados">
+                {participantIds.map((id) => (
+                  <li key={id}>
+                    <button
+                      type="button"
+                      onClick={() => setParticipantIds((current) => current.filter((item) => item !== id))}
+                      className="inline-flex min-h-11 items-center gap-1 rounded-full border border-[var(--color-border)] px-3 text-xs hover:bg-[var(--color-surface-2)] sm:min-h-0 sm:py-1"
+                      aria-label={`Quitar a ${workers.find((worker) => worker.id === id)?.name ?? "la persona"}`}
+                    >
+                      {workers.find((worker) => worker.id === id)?.name ?? id} ×
+                    </button>
+                  </li>
+                ))}
+                {externalNames.map((name, index) => (
+                  <li key={`${name}-${index}`}>
+                    <button
+                      type="button"
+                      onClick={() => setExternalNames((current) => current.filter((_, position) => position !== index))}
+                      className="inline-flex min-h-11 items-center gap-1 rounded-full border border-[var(--color-border)] px-3 text-xs hover:bg-[var(--color-surface-2)] sm:min-h-0 sm:py-1"
+                      aria-label={`Quitar a ${name}`}
+                    >
+                      {name} (externo) ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Field label="Cantidad de participantes" hint={namedCount > 0 ? `Mínimo ${namedCount}, las personas nombradas. Súmale quienes no nombraste.` : "Opcional: si no nombras a las personas, indica cuántas fueron."} error={operation.fieldError("participantsCount")}>
+              <Input type="number" min={Math.max(1, namedCount)} value={declaredCount} onChange={(event) => setDeclaredCount(event.target.value)} />
+            </Field>
+            <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
+              <input type="checkbox" checked={simulatesRealEmergency} onChange={(event) => setSimulatesRealEmergency(event.target.checked)} />
+              Simuló una emergencia real (art. 19 DS 44)
+            </label>
           </div>
 
           <Field label="Resultado" error={operation.fieldError("outcome")}>

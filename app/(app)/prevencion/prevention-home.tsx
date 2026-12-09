@@ -11,6 +11,7 @@ import { getVisibleAreas } from "@/components/layout/nav-items"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { DashboardGrid } from "@/components/ui/dashboard-grid"
+import { DeclareImminentRiskButton } from "@/components/prevention/declare-imminent-risk-button"
 
 function destinationForHome(item: { href: string; label: string }) {
   if (item.href === "/prevencion/ppa") {
@@ -134,6 +135,10 @@ export async function PreventionHome() {
         title="Inicio de prevención"
         description="Accede al trabajo disponible para tu rol y tus faenas autorizadas."
         breadcrumb={<Breadcrumbs items={[{ label: "Prevención" }]} />}
+        // RIE-15: quien está en terreno declara un riesgo grave e inminente desde el inicio.
+        actions={can(session, "prevention:imminent_risk:declare") && routeIsEnabled("/prevencion/riesgo-inminente", toggleState)
+          ? <DeclareImminentRiskButton />
+          : undefined}
       />
       <DashboardGrid main={attentionSection} aside={modulesSection} />
     </PageContainer>

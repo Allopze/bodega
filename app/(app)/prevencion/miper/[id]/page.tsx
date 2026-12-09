@@ -40,5 +40,5 @@ export default async function MiperWorkspacePage({ params }: { params: Promise<{
   const canInformPositions = workspace.matrix.status === "published"
     && can(session, "prevention:risk_information:record")
     && scopeAllows(access.scope, workspace.matrix.worksiteId)
-  return <MiperWorkspaceView workspace={workspace} history={history} mode={mode} userId={session.user.id} program={program} coverage={coverage} canInformPositions={canInformPositions} />
+  return <MiperWorkspaceView workspace={workspace} history={history} mode={mode} userId={session.user.id} program={program} coverage={coverage} canInformPositions={canInformPositions} canDeclareImminentRisk={can(session, "prevention:imminent_risk:declare")} />
 }

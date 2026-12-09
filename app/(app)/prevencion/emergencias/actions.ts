@@ -19,6 +19,7 @@ import {
   createEmergencyPlan,
   EmergencyDomainError,
   planSchema,
+  recordEmergencyPlanDiffusion,
   remindEmergencyPlanApproval,
   scheduleEmergencyDrill,
   setEmergencyPlanPdtpActivities,
@@ -117,6 +118,13 @@ export async function approveEmergencyPlanAction(input: unknown): Promise<Action
   const guard = await guardPermission("prevention:emergency:approve")
   if (guard.error) return guard.error
   return run(accessFromSession(guard.session), "approveEmergencyPlan", (access) => approveEmergencyPlan(input, access))
+}
+
+/** RIE-13: constancia de la difusión del plan aprobado (fecha, medio y respaldo). */
+export async function recordEmergencyPlanDiffusionAction(input: unknown): Promise<ActionState> {
+  const guard = await guardPermission("prevention:emergency:manage")
+  if (guard.error) return guard.error
+  return run(accessFromSession(guard.session), "recordEmergencyPlanDiffusion", (access) => recordEmergencyPlanDiffusion(input, access))
 }
 
 export async function archiveEmergencyPlanAction(input: unknown): Promise<ActionState> {

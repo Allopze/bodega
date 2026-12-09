@@ -4,13 +4,16 @@ import { db } from "@/db"
 import { listEmergencyDrillSlots, resolveProgramActivationPeriod } from "@/lib/services/prevention-program-slots"
 import { resolveProgramSlotYear } from "@/lib/prevention/program-slots-2026"
 import { getPdtpOperationalYears } from "@/lib/services/prevention-pdtp"
-import { requirePermission } from "@/lib/auth/can"
+import { can, requirePermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
+import { DeclareImminentRiskButton } from "@/components/prevention/declare-imminent-risk-button"
+import { WhoCanApprove } from "@/components/prevention/who-can-approve"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import {
   getEmergencyPlanDetail,
   listEmergencyAssignees,
+  listEmergencyRiskOptions,
   listEmergencyWorkers,
 } from "@/lib/services/prevention-emergency"
 import { listEmergencyScenarioTypes } from "@/lib/services/prevention-emergency-catalog"
@@ -50,7 +53,7 @@ export default async function PlanEmergenciaPage({ params, searchParams }: { par
   // La faena del plan se pasa al servicio, no se filtra después: el tope de la
   // consulta se aplicaba antes del filtro y truncaba dotación arbitrariamente
   // (EMERGENCIAS-11).
-  const [eligibleWorkers, assignees, linkableResources, catalogActivities, bindings, catalogScenarioTypes, drillSlots, activationPeriod, companyProfile] = await Promise.all([
+  const [eligibleWorkers, assignees, linkableResources, catalogActivities, bindings, catalogScenarioTypes, drillSlots, activationPeriod, companyProfile, riskOptions] = await Promise.all([
     canManage || canExecuteDrill ? listEmergencyWorkers(access, detail.plan.worksiteId) : Promise.resolve([]),
     canExecuteDrill ? listEmergencyAssignees(access) : Promise.resolve([]),
     // Inventario de la faena que este plan todavía no declara. El padrón se
@@ -62,6 +65,8 @@ export default async function PlanEmergenciaPage({ params, searchParams }: { par
     listEmergencyDrillSlots(db, [detail.plan.worksiteId], slotYear),
     resolveProgramActivationPeriod(detail.plan.worksiteId, slotYear),
     getPreventionCompanyProfile(),
+    // RIE-12: riesgos de la MIPER vigente, sólo para quien puede agregar escenarios.
+    canManage && detail.plan.status === "draft" ? listEmergencyRiskOptions(detail.plan.worksiteId, access) : Promise.resolve([]),
   ])
 
   const usedScenarioTypes = new Set(detail.scenarios.map((scenario) => scenario.type))
@@ -87,6 +92,10 @@ export default async function PlanEmergenciaPage({ params, searchParams }: { par
           { label: "Plan de emergencia", href: "/prevencion/emergencias" },
           { label: detail.plan.title },
         ]} />}
+        // RIE-15: declarar un riesgo grave e inminente desde el plan de emergencia.
+        actions={can(auth, "prevention:imminent_risk:declare")
+          ? <DeclareImminentRiskButton worksiteId={detail.plan.worksiteId} variant="secondary" />
+          : undefined}
       />
       {/* Trazabilidad: el código aleatorio previo a la serie PE-AAAA-NNNN sigue
           citado en documentos y mensajes ya emitidos. */}
@@ -103,7 +112,23 @@ export default async function PlanEmergenciaPage({ params, searchParams }: { par
           createdByUserId: detail.plan.createdByUserId,
           version: detail.plan.version,
           pdtpActivityNumbers: detail.plan.pdtpActivityNumbers ?? [],
+          approvedAt: detail.plan.approvedAt,
+          approverName: detail.approverName,
+          diffusedOn: detail.plan.diffusedOn,
+          diffusionMedium: detail.plan.diffusionMedium,
+          diffusionEvidencePath: detail.plan.diffusionEvidencePath,
         }}
+        minimumCoverage={detail.minimumCoverage}
+        missingScenariosJustification={detail.missingScenariosJustification}
+        riskOptions={riskOptions}
+        approvalNote={
+          <WhoCanApprove
+            permission="prevention:emergency:approve"
+            worksiteId={detail.plan.worksiteId}
+            currentUserId={auth.user.id}
+            subject="el plan de emergencia"
+          />
+        }
         worksiteName={detail.worksiteName}
         readiness={detail.readiness}
         scenarios={scenarios}
@@ -139,6 +164,8 @@ export default async function PlanEmergenciaPage({ params, searchParams }: { par
           outcome: drill.outcome,
           activeEvidenceCount: drill.activeEvidenceCount,
           version: drill.version,
+          participantsCount: drill.participantsCount,
+          simulatesRealEmergency: drill.simulatesRealEmergency,
         }))}
         eligibleWorkers={eligibleWorkers.map((worker) => ({
           id: worker.id,

@@ -4,6 +4,7 @@ import { z } from "zod"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { db, type DB, type Tx } from "@/db"
 import {
+  auditLog,
   preventionEmergencyContacts,
   preventionEmergencyDrillEvidence,
   preventionEmergencyDrillSlots,
@@ -13,6 +14,8 @@ import {
   preventionEmergencyRoles,
   preventionEmergencyScenarios,
   preventionEmergencyScenarioTypes,
+  preventionRiskEntries,
+  preventionRiskMatrices,
   users,
   workers,
   worksites,
@@ -21,7 +24,19 @@ import type { WorksiteScope } from "@/lib/auth/scope"
 import { recordModuleHistory } from "@/lib/audit"
 import { nextCodeTx } from "@/lib/code-sequences"
 import { nanoid } from "@/lib/id"
-import { assessDrillCompletion, assessPlanReadiness } from "@/lib/prevention/emergency"
+import {
+  assessDrillCompletion,
+  assessMissingScenarios,
+  assessPlanReadiness,
+  EMERGENCY_CONTACT_ROLE_CODES,
+  emergencyContactRoleLabel,
+  minimumScenarioCoverage,
+  PLAN_DIFFUSION_MEDIA,
+  resolveParticipantsCount,
+  VEP_VALUES,
+  vepFromRisk,
+} from "@/lib/prevention/emergency"
+import { claimPreventionEvidenceUpload, PreventionEvidenceError } from "@/lib/services/prevention-evidence-upload"
 import type { EmergencyQuickFilter } from "@/lib/prevention/emergency-list-filters"
 import { DRILL_PDTP_ACTIVITY_NUMBER } from "@/lib/prevention/program-slots-2026"
 import { createCapaActionWithClient } from "@/lib/services/prevention-capa"
@@ -206,6 +221,9 @@ const scenarioSchema = z.object({
   title: z.string().trim().min(3).max(200),
   description: z.string().trim().max(3000).nullable().optional(),
   responseProcedure: z.string().trim().min(10).max(10_000),
+  /** RIE-12: riesgo de la MIPER que origina el escenario y su VEP (P × C). */
+  riskEntryId: z.string().min(1).nullable().optional(),
+  vep: z.number().int().refine((value) => (VEP_VALUES as readonly number[]).includes(value), "El VEP es 1, 2, 4, 8 o 16.").nullable().optional(),
 })
 
 export async function addEmergencyScenario(input: unknown, access: EmergencyAccess) {
@@ -218,6 +236,19 @@ export async function addEmergencyScenario(input: unknown, access: EmergencyAcce
       .limit(1)
     if (!scenarioType?.isActive) throw new EmergencyDomainError("El tipo de escenario no existe o está inactivo.")
 
+    // RIE-12: el VEP sale del riesgo de la MIPER cuando éste tiene probabilidad y
+    // consecuencia; sólo si no los tiene se acepta el que escribió la persona.
+    let vep: number | null = data.vep ?? null
+    if (data.riskEntryId) {
+      const [risk] = await tx.select({ probability: preventionRiskEntries.probability, consequence: preventionRiskEntries.consequence })
+        .from(preventionRiskEntries)
+        .innerJoin(preventionRiskMatrices, eq(preventionRiskEntries.matrixId, preventionRiskMatrices.id))
+        .where(and(eq(preventionRiskEntries.id, data.riskEntryId), eq(preventionRiskMatrices.worksiteId, plan.worksiteId)))
+        .limit(1)
+      if (!risk) throw new EmergencyDomainError("El riesgo de la MIPER no pertenece a la faena del plan.")
+      vep = vepFromRisk(risk.probability, risk.consequence) ?? vep
+    }
+
     const [created] = await tx.insert(preventionEmergencyScenarios).values({
       id: `pemgs-${nanoid()}`,
       planId: data.planId,
@@ -226,6 +257,8 @@ export async function addEmergencyScenario(input: unknown, access: EmergencyAcce
       title: data.title,
       description: data.description ?? null,
       responseProcedure: data.responseProcedure,
+      riskEntryId: data.riskEntryId ?? null,
+      vep,
     }).returning()
     if (!created) throw new Error("No se pudo agregar el escenario.")
     await history(tx, { entityType: "scenario", entityId: created.id, worksiteId: plan.worksiteId, changeType: "added", reason: data.title, afterState: created, actorUserId: access.userId })
@@ -368,7 +401,15 @@ const contactSchema = z.object({
   name: z.string().trim().min(2).max(200),
   org: z.string().trim().min(2).max(200),
   role: z.string().trim().max(120).nullable().optional(),
+  /** RIE-13: rol tipificado (mandante, organismo administrador, bomberos…). */
+  roleCode: z.enum(EMERGENCY_CONTACT_ROLE_CODES).nullable().optional(),
+  /** Última vez que se intercambió el plan con ese contacto (coordinación con el mandante, art. 20 DS 44). */
+  lastPlanExchangeOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   phone: z.string().trim().min(3).max(60),
+}).superRefine((value, ctx) => {
+  if (value.lastPlanExchangeOn && value.lastPlanExchangeOn > todayInChile()) {
+    ctx.addIssue({ code: "custom", path: ["lastPlanExchangeOn"], message: "El intercambio del plan no puede estar en el futuro." })
+  }
 })
 
 export async function addEmergencyContact(input: unknown, access: EmergencyAccess) {
@@ -381,7 +422,9 @@ export async function addEmergencyContact(input: unknown, access: EmergencyAcces
       planId: data.planId,
       name: data.name,
       org: data.org,
-      role: data.role ?? null,
+      role: data.role?.trim() || (data.roleCode && data.roleCode !== "otro" ? emergencyContactRoleLabel(data.roleCode) : null),
+      roleCode: data.roleCode ?? null,
+      lastPlanExchangeOn: data.lastPlanExchangeOn ?? null,
       phone: data.phone,
     }).returning()
     if (!created) throw new Error("No se pudo agregar el contacto.")
@@ -393,6 +436,8 @@ export async function addEmergencyContact(input: unknown, access: EmergencyAcces
 const approvePlanSchema = z.object({
   planId: z.string().min(1),
   expectedVersion: z.number().int().positive(),
+  /** RIE-12: «No aplica en esta faena porque…» cuando faltan escenarios mínimos de Chome. */
+  missingScenariosJustification: z.string().trim().max(2000).nullable().optional(),
 })
 
 /**
@@ -411,14 +456,20 @@ export async function approveEmergencyPlan(input: unknown, access: EmergencyAcce
     if (plan.version !== data.expectedVersion) throw new EmergencyDomainError("El plan cambió mientras lo editabas. Recarga y reintenta.")
     if (plan.status === "approved") throw new EmergencyDomainError("El plan ya está aprobado.")
     if (plan.status === "archived") throw new EmergencyDomainError("Un plan archivado no puede aprobarse.")
-    if (plan.createdByUserId === access.userId) throw new EmergencyDomainError("Quien crea el plan no puede aprobarlo.")
+    if (plan.createdByUserId === access.userId) throw new EmergencyDomainError("Quien crea el plan no puede aprobarlo. Pide a otra persona con el permiso de aprobar planes de emergencia que lo apruebe.")
 
     const [scenarios, roles] = await Promise.all([
-      tx.select({ id: preventionEmergencyScenarios.id }).from(preventionEmergencyScenarios).where(eq(preventionEmergencyScenarios.planId, plan.id)),
+      tx.select({ id: preventionEmergencyScenarios.id, type: preventionEmergencyScenarios.type }).from(preventionEmergencyScenarios).where(eq(preventionEmergencyScenarios.planId, plan.id)),
       tx.select({ id: preventionEmergencyRoles.id }).from(preventionEmergencyRoles).where(eq(preventionEmergencyRoles.planId, plan.id)),
     ])
     const readiness = assessPlanReadiness({ scenarios, roles })
     if (!readiness.ready) throw new EmergencyDomainError(readiness.blockers.join(" "))
+
+    // RIE-12: bloqueo blando. Aprobar sin los escenarios mínimos de Chome exige
+    // dejar por escrito por qué no aplican; la justificación queda en la
+    // bitácora de la aprobación (el plan no tiene columna propia).
+    const coverage = assessMissingScenarios(scenarios.map((scenario) => scenario.type), data.missingScenariosJustification)
+    if (coverage.blocker) throw new EmergencyDomainError(coverage.blocker)
 
     const now = nowIso()
     const [updated] = await tx.update(preventionEmergencyPlans).set({
@@ -432,7 +483,7 @@ export async function approveEmergencyPlan(input: unknown, access: EmergencyAcce
       eq(preventionEmergencyPlans.version, data.expectedVersion),
     )).returning()
     if (!updated) throw new EmergencyDomainError("El plan cambió mientras lo editabas. Recarga y reintenta.")
-    await history(tx, { entityType: "plan", entityId: plan.id, worksiteId: plan.worksiteId, changeType: "approved", reason: "Plan aprobado", beforeState: plan, afterState: updated, actorUserId: access.userId })
+    await history(tx, { entityType: "plan", entityId: plan.id, worksiteId: plan.worksiteId, changeType: "approved", reason: coverage.missing.length > 0 ? `Plan aprobado sin escenarios mínimos: ${data.missingScenariosJustification!.trim()}` : "Plan aprobado", beforeState: plan, afterState: { ...updated, missingScenarios: coverage.missing.map((item) => item.code), missingScenariosJustification: coverage.missing.length > 0 ? data.missingScenariosJustification!.trim() : null }, actorUserId: access.userId })
 
     // N°83 del PDTP ("Plan emergencia por cada amenaza"). La cantidad son los
     // escenarios, no el plan: el programa la planifica por amenaza (D13), y la
@@ -523,6 +574,63 @@ export async function setEmergencyPlanPdtpActivities(input: unknown, access: Eme
     })
     return updated
   })
+}
+
+const diffusionSchema = z.object({
+  planId: z.string().min(1),
+  diffusedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha de difusión inválida."),
+  medium: z.enum(PLAN_DIFFUSION_MEDIA),
+  /** Respaldo subido a la plataforma (dominio `emergency`): lista de asistencia, correo o foto del panel. */
+  evidencePath: z.string().min(1, "Adjunta el respaldo de la difusión."),
+})
+
+/**
+ * Deja constancia de la difusión del plan a las personas trabajadoras (RIE-13;
+ * arts. 15 y 19 DS 44). Sólo un plan aprobado se difunde. No cambia el
+ * contenido congelado del plan, así que no sube la versión: es un registro
+ * sobre el documento, y volver a registrarlo reemplaza la constancia anterior
+ * (la bitácora conserva la previa).
+ */
+export async function recordEmergencyPlanDiffusion(input: unknown, access: EmergencyAccess) {
+  const data = diffusionSchema.parse(input)
+  return db.transaction(async (tx) => {
+    const [plan] = await tx.select().from(preventionEmergencyPlans).where(eq(preventionEmergencyPlans.id, data.planId)).for("update").limit(1)
+    if (!plan) throw new EmergencyDomainError(NOT_FOUND)
+    requireAccess(access, "prevention:emergency:manage", plan.worksiteId)
+    if (plan.status !== "approved") throw new EmergencyDomainError("Sólo un plan aprobado se difunde a las personas trabajadoras.")
+    if (data.diffusedOn > todayInChile()) throw new EmergencyDomainError("La difusión no puede estar en el futuro.")
+    if (plan.approvedAt && data.diffusedOn < todayInChile(new Date(plan.approvedAt))) {
+      throw new EmergencyDomainError("La difusión no puede ser anterior a la aprobación del plan.")
+    }
+    try {
+      if (data.evidencePath !== plan.diffusionEvidencePath) {
+        await claimPreventionEvidenceUpload(tx, { path: data.evidencePath, domain: "emergency", worksiteId: plan.worksiteId, userId: access.userId })
+      }
+    } catch (error) {
+      if (error instanceof PreventionEvidenceError) throw new EmergencyDomainError(error.message)
+      throw error
+    }
+    const [updated] = await tx.update(preventionEmergencyPlans).set({
+      diffusedOn: data.diffusedOn,
+      diffusionMedium: data.medium,
+      diffusionEvidencePath: data.evidencePath,
+      updatedAt: nowIso(),
+    }).where(eq(preventionEmergencyPlans.id, plan.id)).returning()
+    if (!updated) throw new Error("No se pudo registrar la difusión.")
+    await history(tx, { entityType: "plan", entityId: plan.id, worksiteId: plan.worksiteId, changeType: "diffusion_recorded", reason: `Difusión del plan registrada (${data.medium})`, beforeState: plan, afterState: updated, actorUserId: access.userId })
+    return updated
+  })
+}
+
+/** El plan cuyo respaldo de difusión es este archivo, si está dentro del alcance de quien lo pide. */
+export async function getPlanDiffusionEvidenceForDownload(storagePath: string, access: EmergencyAccess) {
+  requireAccess(access, "prevention:emergency:view")
+  const [plan] = await db.select({ id: preventionEmergencyPlans.id, worksiteId: preventionEmergencyPlans.worksiteId })
+    .from(preventionEmergencyPlans)
+    .where(eq(preventionEmergencyPlans.diffusionEvidencePath, storagePath))
+    .limit(1)
+  if (!plan || !scopeAllows(access.scope, plan.worksiteId)) return null
+  return plan
 }
 
 const archivePlanSchema = z.object({
@@ -627,6 +735,18 @@ const completeDrillSchema = z.object({
    * extraordinario —el que se corre después de un incidente— no llena ninguna
    * casilla y no cuenta en el denominador. */
   slotId: z.string().min(1).nullable().optional(),
+  /*
+   * RIE-14 (art. 19 DS 44): quiénes participaron. Personas de la dotación de la
+   * faena (por id: el nombre lo resuelve el servidor) y externos por nombre.
+   * `participantsCount` cubre el simulacro con asistentes que no se nombraron.
+   */
+  participants: z.array(z.object({
+    workerId: z.string().min(1).nullable().optional(),
+    name: z.string().trim().max(200).optional(),
+  })).max(500).optional(),
+  participantsCount: z.number().int().positive().max(100_000).nullable().optional(),
+  /** El simulacro simuló una emergencia real (art. 19 DS 44). */
+  simulatesRealEmergency: z.boolean().optional(),
   responsibleUserId: z.string().min(1).nullable().optional(),
   targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   /*
@@ -918,6 +1038,32 @@ export async function completeEmergencyDrill(input: unknown, access: EmergencyAc
     })
     if (!readiness.ready) throw new EmergencyDomainError(readiness.blockers.join(" "))
 
+    // RIE-14: la nómina se resuelve en el servidor. Una persona de la dotación se
+    // identifica por id (y debe ser de la faena del simulacro); un externo, por nombre.
+    const workerIds = [...new Set((data.participants ?? []).map((item) => item.workerId).filter((id): id is string => Boolean(id)))]
+    const workerRows = workerIds.length > 0
+      ? await tx.select({ id: workers.id, firstName: workers.firstName, lastName: workers.lastName, worksiteId: workers.worksiteId })
+          .from(workers).where(inArray(workers.id, workerIds))
+      : []
+    const workerById = new Map(workerRows.map((worker) => [worker.id, worker]))
+    const participants: Array<{ workerId: string | null; name: string }> = []
+    const seenWorkers = new Set<string>()
+    for (const item of data.participants ?? []) {
+      if (item.workerId) {
+        if (seenWorkers.has(item.workerId)) continue
+        const worker = workerById.get(item.workerId)
+        if (!worker) throw new EmergencyDomainError("Una persona participante no existe.")
+        if (worker.worksiteId !== drill.worksiteId) throw new EmergencyDomainError("Los participantes de dotación deben pertenecer a la faena del simulacro.")
+        seenWorkers.add(item.workerId)
+        participants.push({ workerId: worker.id, name: `${worker.lastName}, ${worker.firstName}` })
+      } else {
+        const name = item.name?.trim()
+        if (!name || name.length < 2) throw new EmergencyDomainError("Cada participante externo necesita un nombre.")
+        participants.push({ workerId: null, name })
+      }
+    }
+    const participantsCount = resolveParticipantsCount(participants, data.participantsCount)
+
     let capaActionId: string | null = null
     if (data.outcome === "needs_improvement") {
       const capa = await createCapaActionWithClient(tx, {
@@ -942,6 +1088,9 @@ export async function completeEmergencyDrill(input: unknown, access: EmergencyAc
       evacuationSeconds: data.evacuationSeconds ?? null,
       observations: data.observations ?? null,
       outcome: data.outcome,
+      participants: participants.length > 0 ? participants : null,
+      participantsCount,
+      simulatesRealEmergency: data.simulatesRealEmergency ?? false,
       capaActionId,
       version: drill.version + 1,
       updatedAt: now,
@@ -1098,12 +1247,14 @@ export async function listEmergencyPlans(access: EmergencyAccess, opts?: { limit
   return db.select({
     plan: preventionEmergencyPlans,
     worksiteName: worksites.name,
+    approverName: users.name,
     scenarios: sql<number>`(SELECT COUNT(*)::int FROM prevention_emergency_scenarios s WHERE s.plan_id = ${preventionEmergencyPlans.id})`,
     roles: sql<number>`(SELECT COUNT(*)::int FROM prevention_emergency_roles r WHERE r.plan_id = ${preventionEmergencyPlans.id})`,
     drills: sql<number>`(SELECT COUNT(*)::int FROM prevention_emergency_drills d WHERE d.plan_id = ${preventionEmergencyPlans.id})`,
   })
     .from(preventionEmergencyPlans)
     .innerJoin(worksites, eq(preventionEmergencyPlans.worksiteId, worksites.id))
+    .leftJoin(users, eq(preventionEmergencyPlans.approvedByUserId, users.id))
     .where(scopeCondition(access.scope, preventionEmergencyPlans.worksiteId))
     .orderBy(asc(worksites.name))
     .limit(limit)
@@ -1126,12 +1277,14 @@ export async function listEmergencyPlansPage(access: EmergencyAccess, opts?: {
     db.select({
       plan: preventionEmergencyPlans,
       worksiteName: worksites.name,
+      approverName: users.name,
       scenarios: sql<number>`(SELECT COUNT(*)::int FROM prevention_emergency_scenarios s WHERE s.plan_id = ${preventionEmergencyPlans.id})`,
       roles: sql<number>`(SELECT COUNT(*)::int FROM prevention_emergency_roles r WHERE r.plan_id = ${preventionEmergencyPlans.id})`,
       drills: sql<number>`(SELECT COUNT(*)::int FROM prevention_emergency_drills d WHERE d.plan_id = ${preventionEmergencyPlans.id})`,
     })
       .from(preventionEmergencyPlans)
       .innerJoin(worksites, eq(preventionEmergencyPlans.worksiteId, worksites.id))
+      .leftJoin(users, eq(preventionEmergencyPlans.approvedByUserId, users.id))
       .where(where)
       .orderBy(asc(worksites.name))
       .limit(limit)
@@ -1201,9 +1354,10 @@ export async function getEmergencyDashboardCounts(access: EmergencyAccess) {
 
 export async function getEmergencyPlanDetail(planId: string, access: EmergencyAccess) {
   requireAccess(access, "prevention:emergency:view")
-  const [row] = await db.select({ plan: preventionEmergencyPlans, worksiteName: worksites.name })
+  const [row] = await db.select({ plan: preventionEmergencyPlans, worksiteName: worksites.name, approverName: users.name })
     .from(preventionEmergencyPlans)
     .innerJoin(worksites, eq(preventionEmergencyPlans.worksiteId, worksites.id))
+    .leftJoin(users, eq(preventionEmergencyPlans.approvedByUserId, users.id))
     .where(eq(preventionEmergencyPlans.id, planId)).limit(1)
   if (!row || !scopeAllows(access.scope, row.plan.worksiteId)) return null
 
@@ -1246,16 +1400,77 @@ export async function getEmergencyPlanDetail(planId: string, access: EmergencyAc
 
   const readiness = assessPlanReadiness({ scenarios, roles })
 
+  // RIE-12: cobertura de los escenarios mínimos, riesgo de la MIPER de cada uno
+  // y la justificación con que se aprobó, si faltaba alguno.
+  const minimumCoverage = minimumScenarioCoverage(scenarios.map((scenario) => scenario.type))
+  const riskIds = [...new Set(scenarios.map((scenario) => scenario.riskEntryId).filter((id): id is string => Boolean(id)))]
+  const riskRows = riskIds.length > 0
+    ? await db.select({ id: preventionRiskEntries.id, hazard: preventionRiskEntries.hazard, hazardCode: preventionRiskEntries.hazardCode, risk: preventionRiskEntries.risk, rowNumber: preventionRiskEntries.rowNumber })
+        .from(preventionRiskEntries).where(inArray(preventionRiskEntries.id, riskIds))
+    : []
+  const riskLabelById = new Map(riskRows.map((risk) => [risk.id, `${risk.rowNumber ? `N° ${risk.rowNumber} · ` : ""}${risk.hazard ?? risk.hazardCode}${risk.risk ? ` → ${risk.risk}` : ""}`]))
+  const missingJustification = row.plan.status === "approved" ? await readMissingScenariosJustification(planId) : null
+
   return {
     plan: row.plan,
     worksiteName: row.worksiteName,
-    scenarios,
+    approverName: row.approverName,
+    minimumCoverage,
+    missingScenariosJustification: missingJustification,
+    scenarios: scenarios.map((scenario) => ({ ...scenario, riskLabel: scenario.riskEntryId ? riskLabelById.get(scenario.riskEntryId) ?? null : null })),
     roles,
     resources,
     contacts,
     drills: drillRows.map((row) => ({ ...row.drill, activeEvidenceCount: row.activeEvidenceCount })),
     readiness,
   }
+}
+
+/**
+ * La justificación escrita al aprobar sin todos los escenarios mínimos. Vive en
+ * la bitácora de la aprobación (el plan no tiene columna propia).
+ */
+async function readMissingScenariosJustification(planId: string): Promise<string | null> {
+  const [row] = await db.select({ newState: auditLog.newState })
+    .from(auditLog)
+    .where(and(
+      eq(auditLog.entityType, "emergency:plan"),
+      eq(auditLog.entityId, planId),
+      sql`${auditLog.newState}::jsonb ->> 'changeType' = 'approved'`,
+    ))
+    .orderBy(desc(auditLog.createdAt))
+    .limit(1)
+  if (!row?.newState) return null
+  try {
+    const state = JSON.parse(row.newState) as { missingScenariosJustification?: string | null }
+    return state.missingScenariosJustification?.trim() || null
+  } catch {
+    return null
+  }
+}
+
+/** Riesgos de la MIPER vigente de la faena del plan, para el selector del escenario. */
+export async function listEmergencyRiskOptions(worksiteId: string, access: EmergencyAccess) {
+  requireAccess(access, "prevention:emergency:view", worksiteId)
+  const rows = await db.select({
+    id: preventionRiskEntries.id,
+    rowNumber: preventionRiskEntries.rowNumber,
+    hazardCode: preventionRiskEntries.hazardCode,
+    hazard: preventionRiskEntries.hazard,
+    risk: preventionRiskEntries.risk,
+    probability: preventionRiskEntries.probability,
+    consequence: preventionRiskEntries.consequence,
+  })
+    .from(preventionRiskEntries)
+    .innerJoin(preventionRiskMatrices, eq(preventionRiskEntries.matrixId, preventionRiskMatrices.id))
+    .where(and(eq(preventionRiskMatrices.worksiteId, worksiteId), eq(preventionRiskMatrices.status, "published")))
+    .orderBy(asc(preventionRiskEntries.rowNumber))
+    .limit(1000)
+  return rows.map((row) => ({
+    id: row.id,
+    label: `${row.rowNumber ? `N° ${row.rowNumber} · ` : ""}${row.hazard ?? row.hazardCode}${row.risk ? ` → ${row.risk}` : ""}`,
+    vep: vepFromRisk(row.probability, row.consequence),
+  }))
 }
 
 /** Faenas visibles para el alcance, para crear planes. */

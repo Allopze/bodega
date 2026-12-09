@@ -319,7 +319,7 @@ describe("el acta del simulacro es obligatoria", () => {
     await addEmergencyRole({
       planId: plan.id, roleName: "Jefe de emergencia", assigneeWorkerId: WORKER_ID,
     }, EMERGENCY_MANAGER)
-    const approved = await approveEmergencyPlan({ planId: plan.id, expectedVersion: plan.version }, EMERGENCY_APPROVER)
+    const approved = await approveEmergencyPlan({ planId: plan.id, expectedVersion: plan.version, missingScenariosJustification: "No aplica en la faena de prueba." }, EMERGENCY_APPROVER)
     await setEmergencyPlanPdtpActivities({
       planId: plan.id, expectedVersion: approved.version, pdtpActivityNumbers: [84],
     }, EMERGENCY_MANAGER)
@@ -380,7 +380,7 @@ describe("cancelEmergencyDrill revoca la N°84", () => {
     await addEmergencyRole({
       planId: plan.id, roleName: "Jefe de emergencia", assigneeWorkerId: WORKER_ID,
     }, EMERGENCY_MANAGER)
-    const approved = await approveEmergencyPlan({ planId: plan.id, expectedVersion: plan.version }, EMERGENCY_APPROVER)
+    const approved = await approveEmergencyPlan({ planId: plan.id, expectedVersion: plan.version, missingScenariosJustification: "No aplica en la faena de prueba." }, EMERGENCY_APPROVER)
     const withActivities = await setEmergencyPlanPdtpActivities({
       planId: plan.id, expectedVersion: approved.version, pdtpActivityNumbers: [84],
     }, EMERGENCY_MANAGER)
@@ -481,7 +481,7 @@ describe("el cableado PDTP de un plan de emergencia", () => {
     await addEmergencyRole({
       planId: plan.id, roleName: "Jefe de emergencia", assigneeWorkerId: WORKER_ID,
     }, EMERGENCY_MANAGER)
-    return approveEmergencyPlan({ planId: plan.id, expectedVersion: plan.version }, EMERGENCY_APPROVER)
+    return approveEmergencyPlan({ planId: plan.id, expectedVersion: plan.version, missingScenariosJustification: "No aplica en la faena de prueba." }, EMERGENCY_APPROVER)
   }
 
   async function identidadPublicada(suffix: string) {

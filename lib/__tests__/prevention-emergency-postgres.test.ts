@@ -154,10 +154,19 @@ describeIf("Emergencias on real PostgreSQL", () => {
     }, MANAGER_WITH_APPROVE)).rejects.toThrow(/no puede aprobarlo/)
   })
 
+  // RIE-12: bloqueo blando. Con un solo escenario faltan seis de los siete mínimos de Chome.
+  it("refuses approval without the Chome minimum scenarios unless the omission is justified in writing", async () => {
+    const service = await import("@/lib/services/prevention-emergency")
+    await expect(service.approveEmergencyPlan({
+      planId, expectedVersion: planVersion,
+    }, APPROVER)).rejects.toThrow(/Faltan escenarios mínimos de Chome/)
+  })
+
   it("approves the plan once scenario and role exist, by someone other than its creator", async () => {
     const service = await import("@/lib/services/prevention-emergency")
     const approved = await service.approveEmergencyPlan({
       planId, expectedVersion: planVersion,
+      missingScenariosJustification: "La faena de prueba no opera en ruta ni cerca de bosque.",
     }, APPROVER)
     planVersion = approved.version
     expect(approved.status).toBe("approved")
