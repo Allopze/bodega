@@ -27,7 +27,7 @@ describe("contrato entre el checklist RIOHS y el gate de publicación", () => {
     const result = assessRiohsCompleteness(partial)
 
     expect(result.complete).toBe(false)
-    expect(result.missing.length).toBe(RIOHS_SECTION_IDS.length - 3)
+    expect(result.missing.length).toBe(result.mandatoryCount - 3)
     for (const section of result.missing) {
       expect(section.title.length).toBeGreaterThan(10)
       expect(section.legalBasis).toContain("DS 44")
@@ -42,5 +42,13 @@ describe("contrato entre el checklist RIOHS y el gate de publicación", () => {
 
     expect(persisted).toEqual(["preambulo", "epp"])
     expect(assessRiohsCompleteness(persisted).complete).toBe(false)
+  })
+
+  it("falta 2 j) (acoso y violencia): el gate no deja publicar y lo nombra", () => {
+    const saved = RIOHS_SECTION_IDS.filter((id) => id !== "protocolos_acoso_violencia")
+    const result = assessRiohsCompleteness(saved)
+
+    expect(result.complete).toBe(false)
+    expect(result.missing.map((section) => section.title).join(" ")).toContain("acoso sexual, laboral y violencia")
   })
 })

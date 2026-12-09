@@ -26,10 +26,11 @@ export const PROGRAM_ACTIVITY_DERIVED_LABELS: Record<string, string> = {
   pending: "Pendiente",
   done: "Realizada",
   overdue: "Atrasada",
+  before_approval: "Anterior a la aprobación",
   cancelled: "Cancelada",
 }
 
-/** Riesgos que el manual de Mutual pide relacionar con el programa. */
+/** Riesgos que el programa del organismo administrador pide relacionar con el programa. */
 export const PROGRAM_RISK_TOPIC_LABELS: Record<string, string> = {
   vial: "Seguridad vial",
   higiene: "Higiene ocupacional",
@@ -39,7 +40,7 @@ export const PROGRAM_RISK_TOPIC_LABELS: Record<string, string> = {
   otro: "Otro",
 }
 
-export type ProgramActivityDerivedStatus = "pending" | "done" | "overdue" | "cancelled"
+export type ProgramActivityDerivedStatus = "pending" | "done" | "overdue" | "before_approval" | "cancelled"
 
 export interface ProgramActivityRow {
   status: string
@@ -67,15 +68,23 @@ export function activityDeadline(activity: ProgramActivityRow, programYear: numb
 /**
  * Una actividad sólo se atrasa cuando su plazo ya pasó y sigue planificada.
  * Realizarla antes de su mes es válido y cuenta como realizada.
+ *
+ * Si el programa se aprobó (`approvedOn`, día en Chile) después de que venciera
+ * el plazo, la actividad no pudo cumplirse dentro del programa: se muestra como
+ * «Anterior a la aprobación» y no cuenta como atrasada. Un programa aprobado en
+ * diciembre no deja enero a noviembre incumplidos.
  */
 export function deriveProgramActivityStatus(
   activity: ProgramActivityRow,
   programYear: number,
   asOf: string,
+  approvedOn?: string | null,
 ): ProgramActivityDerivedStatus {
   if (activity.status === "cancelled") return "cancelled"
   if (activity.status === "done") return "done"
-  return activityDeadline(activity, programYear) < asOf ? "overdue" : "pending"
+  const deadline = activityDeadline(activity, programYear)
+  if (deadline >= asOf) return "pending"
+  return approvedOn && deadline < approvedOn ? "before_approval" : "overdue"
 }
 
 export interface ProgramComplianceSummary {
@@ -85,6 +94,8 @@ export interface ProgramComplianceSummary {
   due: number
   done: number
   overdue: number
+  /** Planificadas cuyo plazo venció antes de aprobar el programa: no cuentan. */
+  beforeApproval: number
   pending: number
   /** `null` mientras ninguna actividad sea exigible todavía. */
   compliancePct: number | null
@@ -98,10 +109,13 @@ export function summarizeProgramCompliance(
   activities: ProgramActivityRow[],
   programYear: number,
   asOf: string,
+  approvedOn?: string | null,
 ): ProgramComplianceSummary {
   const live = activities.filter((activity) => activity.status !== "cancelled")
   const done = live.filter((activity) => activity.status === "done").length
-  const overdue = live.filter((activity) => deriveProgramActivityStatus(activity, programYear, asOf) === "overdue").length
+  const derived = live.map((activity) => deriveProgramActivityStatus(activity, programYear, asOf, approvedOn))
+  const overdue = derived.filter((status) => status === "overdue").length
+  const beforeApproval = derived.filter((status) => status === "before_approval").length
   // Exigible = lo realizado más lo que venció sin realizarse. Una actividad
   // realizada antes de su mes cuenta: se cumplió el compromiso.
   const due = done + overdue
@@ -111,7 +125,8 @@ export function summarizeProgramCompliance(
     due,
     done,
     overdue,
-    pending: live.length - done - overdue,
+    beforeApproval,
+    pending: live.length - done - overdue - beforeApproval,
     compliancePct: due === 0 ? null : Math.round((done / due) * 100),
   }
 }

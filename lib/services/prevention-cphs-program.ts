@@ -512,6 +512,8 @@ export interface ProgramStatus {
   }>
   summary: ProgramComplianceSummary
   asOf: string
+  /** CTL-26: día de aprobación del programa; los meses anteriores no cuentan como atrasados. */
+  approvedOn: string | null
 }
 
 export async function getProgramStatus(programId: string, access: CphsAccess): Promise<ProgramStatus | null> {
@@ -532,6 +534,7 @@ export async function getProgramStatus(programId: string, access: CphsAccess): P
     .orderBy(asc(preventionCommitteeProgramActivities.plannedMonth), asc(preventionCommitteeProgramActivities.createdAt))
 
   const asOf = todayInChile()
+  const approvedOn = context.program.approvedAt ? todayInChile(context.program.approvedAt) : null
   const activities = rows.map((row) => ({
     ...row.activity,
     responsibleName: row.lastName && row.firstName ? `${row.lastName}, ${row.firstName}` : null,
@@ -542,8 +545,9 @@ export async function getProgramStatus(programId: string, access: CphsAccess): P
     committeeName: context.committeeName,
     worksiteId: context.worksiteId,
     activities,
-    summary: summarizeProgramCompliance(activities, context.program.year, asOf),
+    summary: summarizeProgramCompliance(activities, context.program.year, asOf, approvedOn),
     asOf,
+    approvedOn,
   }
 }
 

@@ -11,6 +11,7 @@ import { useOperation } from "@/lib/hooks/use-operation"
 import {
   cancelCommitteeMeetingAction,
   dissolveCommitteeAction,
+  recordCommitteeParityNoteAction,
   replaceCommitteeMemberAction,
   resignCommitteeMemberAction,
 } from "../actions"
@@ -20,6 +21,43 @@ interface WorkerOption {
   id: string
   name: string
   position: string | null
+}
+
+/* ── Justificación de la paridad de género ────────────────────────────────── */
+
+export function ParityNoteDialog({ committeeId, currentNote }: { committeeId: string; currentNote: string | null }) {
+  const [open, setOpen] = React.useState(false)
+  const operation = useOperation()
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    operation.run(() => recordCommitteeParityNoteAction({ committeeId, note: form.get("note") }), () => setOpen(false))
+  }
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="secondary" className="min-h-11 sm:min-h-0">
+          {currentNote ? "Editar justificación" : "Registrar justificación"}
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <form onSubmit={submit} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>Justificación de la paridad de género</DialogTitle>
+            <DialogDescription>
+              Art. 29 DS 44: verificar paridad de género en los titulares. Deja constancia de por qué los titulares de las
+              personas trabajadoras no incluyen un hombre y una mujer. Queda con fecha y con quien la registra.
+            </DialogDescription>
+          </DialogHeader>
+          <Field label="Justificación" htmlFor="parity-note" hint="Mínimo 10 caracteres.">
+            <Textarea id="parity-note" name="note" required minLength={10} maxLength={1000} rows={4} defaultValue={currentNote ?? ""} />
+          </Field>
+          <OperationMessage operation={operation} />
+          <DialogFooter><Button type="submit" disabled={operation.pending}>Guardar justificación</Button></DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
 }
 
 /* ── Disolver comité ──────────────────────────────────────────────────────── */

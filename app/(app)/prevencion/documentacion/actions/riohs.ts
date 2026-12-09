@@ -6,7 +6,7 @@ import { db } from "@/db"
 import { sstDocuments, sstDocumentTypes } from "@/db/schema"
 import { guardPermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
-import { RIOHS_DOCUMENT_TYPE_CODE, RIOHS_SECTION_IDS, type RiohsMetadata } from "@/lib/prevention/riohs"
+import { RIOHS_DOCUMENT_TYPE_CODE, RIOHS_SECTION_IDS, sanitizeRiohsPages, type RiohsMetadata } from "@/lib/prevention/riohs"
 import { updateDocumentMetadata } from "@/lib/services/prevention-documents-library"
 import type { ActionState } from "@/lib/validation/masters"
 import { clientCtx, fail, REVALIDATE } from "./shared"
@@ -25,6 +25,8 @@ import { clientCtx, fail, REVALIDATE } from "./shared"
 export async function setRiohsSectionsAction(input: {
   documentId: string
   sections: string[]
+  /** Página o capítulo del archivo por ítem. */
+  pages?: Record<string, string>
 }): Promise<ActionState> {
   const guard = await guardPermission("prevention:docs:manage")
   if (guard.error) return guard.error
@@ -53,7 +55,7 @@ export async function setRiohsSectionsAction(input: {
 
     const current = (doc.extraMetadata ?? {}) as RiohsMetadata & Record<string, unknown>
     await updateDocumentMetadata({
-      input: { id: input.documentId, extraMetadata: { ...current, riohsSections: sections } },
+      input: { id: input.documentId, extraMetadata: { ...current, riohsSections: sections, riohsSectionPages: sanitizeRiohsPages(input.pages) } },
       ctx: await clientCtx(session),
       scope: resolveWorksiteScope(session),
       permissions: session.user.permissions,

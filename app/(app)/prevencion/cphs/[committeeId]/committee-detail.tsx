@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Textarea } from "@/components/ui/textarea"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import {
   assessQuorum,
@@ -22,6 +23,7 @@ import {
   REPRESENTATION_LABELS,
   SEAT_LABELS,
 } from "@/lib/prevention/cphs"
+import { personSexLabel } from "@/lib/person-sex"
 import { formatDate, formatDateTime, toLocalInputValue } from "@/lib/utils"
 import {
   addCommitteeMemberAction,
@@ -34,6 +36,7 @@ import { useOperation } from "@/lib/hooks/use-operation"
 import {
   CancelMeetingDialog,
   DissolveCommitteeDialog,
+  ParityNoteDialog,
   ReplaceMemberDialog,
   ResignMemberDialog,
 } from "./committee-lifecycle-dialogs"
@@ -61,6 +64,12 @@ interface ParityInfo {
   issues: { kind: string; detail: string }[]
 }
 
+interface ParityNoteInfo {
+  note: string
+  notedAt: string | null
+  notedByName: string | null
+}
+
 interface CadenceInfo {
   monthsWithoutMeeting: number
   overdue: boolean
@@ -74,6 +83,7 @@ interface MemberInfo {
   role: string | null
   status: string
   hasFuero: boolean
+  sex: string | null
   electedOn: string | null
 }
 
@@ -113,6 +123,7 @@ interface Props {
   committee: CommitteeInfo
   worksiteName: string
   parity: ParityInfo
+  parityNote: ParityNoteInfo | null
   mandateExpired: boolean
   cadence: CadenceInfo
   members: MemberInfo[]
@@ -124,7 +135,7 @@ interface Props {
 }
 
 export function CommitteeDetail({
-  committee, worksiteName, parity, mandateExpired, cadence, members, meetings, eligibleWorkers, assignees, commissions, canManage,
+  committee, worksiteName, parity, parityNote, mandateExpired, cadence, members, meetings, eligibleWorkers, assignees, commissions, canManage,
 }: Props) {
   const active = committee.status === "active" && !mandateExpired
   const activeMembers = members.filter((item) => item.status === "active")
@@ -149,10 +160,23 @@ export function CommitteeDetail({
 
       {!parity.valid && (
         <div className="rounded-md border border-[var(--color-warning-line)] bg-[var(--color-surface-2)] p-4 text-sm">
-          <p className="font-medium">El comité no cumple los requisitos de validez:</p>
+          <p className="font-medium">{parity.issues.every((issue) => issue.kind === "gender_parity") ? "Hay un punto de la composición por verificar:" : "El comité no cumple los requisitos de validez:"}</p>
           <ul className="mt-2 list-disc space-y-1 pl-4">
             {parity.issues.map((issue) => <li key={issue.detail}>{issue.detail}</li>)}
           </ul>
+          {canManage && active && parity.issues.some((issue) => issue.kind === "gender_parity") && (
+            <div className="mt-3"><ParityNoteDialog committeeId={committee.id} currentNote={parityNote?.note ?? null} /></div>
+          )}
+        </div>
+      )}
+      {parityNote && (
+        <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4 text-sm">
+          <p className="font-medium">Justificación de la paridad de género (art. 29 DS 44)</p>
+          <p className="mt-1">{parityNote.note}</p>
+          <p className="mt-1 text-xs text-[var(--color-text-subtle)]">
+            {parityNote.notedAt ? `Registrada el ${formatDate(parityNote.notedAt)}` : "Registrada"}{parityNote.notedByName ? ` por ${parityNote.notedByName}` : ""}.
+          </p>
+          {canManage && active && <div className="mt-3"><ParityNoteDialog committeeId={committee.id} currentNote={parityNote.note} /></div>}
         </div>
       )}
 
@@ -174,7 +198,33 @@ export function CommitteeDetail({
             compact
           />
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
+          <>
+          <div className="space-y-3 md:hidden">
+            {members.map((member) => (
+              <ResponsiveDataListCard
+                key={member.id}
+                title={<span className="whitespace-normal break-words">{member.workerName}</span>}
+                description={`${REPRESENTATION_LABELS[member.representation] ?? member.representation} · ${SEAT_LABELS[member.seat] ?? member.seat}`}
+                status={<MetaBadge meta={{ label: `${MEMBER_STATUS_LABELS[member.status] ?? member.status}`, variant: member.status === "active" ? "success" : "outline" }} />}
+                actions={canManage && member.status === "active" ? (
+                  <>
+                    <ReplaceMemberDialog
+                      memberId={member.id}
+                      workerName={member.workerName}
+                      eligibleWorkers={eligibleWorkers}
+                      existingMemberNames={activeMembers.map((m) => m.workerName)}
+                    />
+                    <ResignMemberDialog memberId={member.id} workerName={member.workerName} />
+                  </>
+                ) : undefined}
+              >
+                <ResponsiveDataListField label="Cargo">{member.role ? MEMBER_ROLE_LABELS[member.role] ?? member.role : "—"}</ResponsiveDataListField>
+                <ResponsiveDataListField label="Sexo">{personSexLabel(member.sex)}</ResponsiveDataListField>
+                <ResponsiveDataListField label="Fuero (verificar)">{member.hasFuero ? "Sí" : "No"}</ResponsiveDataListField>
+              </ResponsiveDataListCard>
+            ))}
+          </div>
+          <div className="hidden overflow-x-auto rounded-lg border border-[var(--color-border)] md:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -182,7 +232,8 @@ export function CommitteeDetail({
                   <TableHead>Representación</TableHead>
                   <TableHead>Asiento</TableHead>
                   <TableHead>Cargo</TableHead>
-                  <TableHead>Fuero</TableHead>
+                  <TableHead>Sexo</TableHead>
+                  <TableHead>Fuero (verificar)</TableHead>
                   <TableHead>Estado</TableHead>
                   {canManage && <TableHead className="text-right">Acción</TableHead>}
                 </TableRow>
@@ -194,6 +245,7 @@ export function CommitteeDetail({
                     <TableCell className="text-sm">{REPRESENTATION_LABELS[member.representation] ?? member.representation}</TableCell>
                     <TableCell className="text-sm">{SEAT_LABELS[member.seat] ?? member.seat}</TableCell>
                     <TableCell className="text-sm">{member.role ? MEMBER_ROLE_LABELS[member.role] ?? member.role : "—"}</TableCell>
+                    <TableCell className="text-sm">{personSexLabel(member.sex)}</TableCell>
                     <TableCell className="text-sm">{member.hasFuero ? "Sí" : "No"}</TableCell>
                     <TableCell className="text-sm">
                       <MetaBadge meta={{ label: `${MEMBER_STATUS_LABELS[member.status] ?? member.status}`, variant: member.status === "active" ? "success" : "outline" }} />
@@ -218,6 +270,7 @@ export function CommitteeDetail({
               </TableBody>
             </Table>
           </div>
+          </>
         )}
       </section>
 
@@ -384,7 +437,7 @@ function AddMemberDialog({ committeeId, eligibleWorkers, existingMemberNames }: 
                 <Field label="Cargo" hint="Opcional.">
                   <Select value={role} onValueChange={setRole}><SelectTrigger><SelectValue placeholder="Integrante" /></SelectTrigger><SelectContent><SelectItem value="_none">Integrante</SelectItem><SelectItem value="presidente">Presidente</SelectItem><SelectItem value="secretario">Secretario</SelectItem></SelectContent></Select><input type="hidden" name="role" value={role === "_none" ? "" : role} />
                 </Field>
-                <div className="mt-6"><Checkbox name="hasFuero" label="Tiene fuero sindical" /></div>
+                <div className="mt-6"><Checkbox name="hasFuero" label="Con fuero (verificar con la Dirección del Trabajo)" /></div>
               </div>
               {/* El período del integrante es el mandato del comité (DS 54): no
                   se pide aparte porque no habría regla que lo aplicara. */}

@@ -60,7 +60,7 @@ export default async function ComitePage({ params }: { params: Promise<{ committ
               <Link href={`/prevencion/cphs/${committeeId}/programa`}>Programa de trabajo</Link>
             </Button>
             <Button asChild size="sm" variant="secondary">
-              <Link href={`/prevencion/cphs/${committeeId}/certificacion`}>Certificación Mutual</Link>
+              <Link href={`/prevencion/cphs/${committeeId}/certificacion`}>Certificación del comité</Link>
             </Button>
           </div>
         }
@@ -83,6 +83,7 @@ export default async function ComitePage({ params }: { params: Promise<{ committ
         }}
         worksiteName={status.worksiteName}
         parity={status.parity}
+        parityNote={status.parityNote}
         mandateExpired={status.mandateExpired}
         cadence={status.cadence}
         members={status.members.map((member) => ({
@@ -93,6 +94,7 @@ export default async function ComitePage({ params }: { params: Promise<{ committ
           role: member.role,
           status: member.status,
           hasFuero: member.hasFuero,
+          sex: member.workerSex,
           electedOn: member.electedOn,
         }))}
         meetings={meetings.map((row) => ({

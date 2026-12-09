@@ -58,6 +58,8 @@ interface SelectedProgram {
   version: number
   summary: ProgramComplianceSummary
   asOf: string
+  /** Día (Chile) en que se aprobó el programa; null si aún es borrador. */
+  approvedOn: string | null
   activities: ActivityItem[]
 }
 
@@ -74,6 +76,7 @@ interface Props {
 const DERIVED_BADGE: Record<string, "success" | "danger" | "outline" | "default"> = {
   done: "success",
   overdue: "danger",
+  before_approval: "outline",
   cancelled: "outline",
   pending: "default",
 }
@@ -131,7 +134,7 @@ export function ProgramPanel({ committeeId, committeeActive, programs, selected,
   ]
   const activityRows = selected.activities.map((activity) => ({
     activity,
-    derived: deriveProgramActivityStatus(activity, selected.year, selected.asOf),
+    derived: deriveProgramActivityStatus(activity, selected.year, selected.asOf, selected.approvedOn),
   }))
   const filteredActivities = activityRows.filter(({ derived }) => {
     if (activityFilter === "all") return true

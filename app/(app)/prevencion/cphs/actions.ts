@@ -36,6 +36,7 @@ import {
   dissolveCommittee,
   markAgendaSent,
   markMinutesSentToManagement,
+  recordCommitteeParityNote,
   replaceCommitteeMember,
   resignCommitteeMember,
   scheduleCommitteeMeeting,
@@ -187,7 +188,7 @@ export async function linkActivityToMeetingAction(input: unknown): Promise<Actio
   return run(accessFromSession(guard.session), (access) => linkActivityToMeeting(input, access))
 }
 
-/* ── Certificación Mutual ─────────────────────────────────────────────────── */
+/* ── Certificación del comité ─────────────────────────────────────────────────── */
 
 export async function createCertificationDossierAction(input: unknown): Promise<ActionState> {
   const guard = await guardPermission("prevention:cphs:certify")
@@ -223,6 +224,12 @@ export async function reopenCertificationDossierAction(input: unknown): Promise<
   const guard = await guardPermission("prevention:cphs:certify")
   if (guard.error) return guard.error
   return run(accessFromSession(guard.session), (access) => reopenCertificationDossier(input, access))
+}
+
+export async function recordCommitteeParityNoteAction(input: unknown): Promise<ActionState> {
+  const guard = await guardPermission("prevention:cphs:manage")
+  if (guard.error) return guard.error
+  return run(accessFromSession(guard.session), (access) => recordCommitteeParityNote(input, access))
 }
 
 /* ── Prácticas de madurez (Plata y Oro) ───────────────────────────────────── */

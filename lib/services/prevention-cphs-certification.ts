@@ -1,5 +1,5 @@
 /**
- * Expediente de certificación CPHS de Mutual de Seguridad CChC.
+ * Expediente de certificación CPHS (programa del organismo administrador).
  *
  * Decisión de diseño: los requisitos automáticos se evalúan **en vivo** mientras
  * el expediente está en preparación, y se **congelan** al presentarlo. Una
@@ -7,7 +7,7 @@
  * contenido cambia solo no sirve como evidencia frente a una auditoría.
  *
  * Las brechas no tienen tablero propio: al presentar, cada requisito incumplido
- * abre una acción CAPA con el plazo de 60 días de Mutual, y desde ahí entra en
+ * abre una acción CAPA con el plazo de 60 días del organismo administrador, y desde ahí entra en
  * `/pendientes` por la fuente `capa` que ya existe.
  */
 
@@ -32,6 +32,7 @@ import {
   preventionRiskMapLayouts,
   preventionRiskMapMarkers,
   preventionRiskMatrices,
+  workers,
 } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { assessCommitteeParity, isMandateExpired } from "@/lib/prevention/cphs"
@@ -152,6 +153,7 @@ export async function gatherCertificationEvidence(args: {
     guestRows,
     commissionRows,
     riskMapRows,
+    workerSexRows,
   ] = await Promise.all([
     client.select().from(preventionCommittees)
       .where(eq(preventionCommittees.id, args.committeeId)).limit(1),
@@ -240,7 +242,14 @@ export async function gatherCertificationEvidence(args: {
       .leftJoin(preventionRiskMapMarkers, eq(preventionRiskMapMarkers.layoutId, preventionRiskMapLayouts.id))
       .where(and(eq(preventionRiskMapLayouts.worksiteId, args.worksiteId), eq(preventionRiskMapLayouts.status, "active")))
       .groupBy(preventionRiskMapLayouts.id),
+    // Sexo registrado (`workers.sex`) de los integrantes, para la paridad de
+    // género del art. 29 DS 44.
+    client.select({ memberId: preventionCommitteeMembers.id, sex: workers.sex })
+      .from(preventionCommitteeMembers)
+      .innerJoin(workers, eq(workers.id, preventionCommitteeMembers.workerId))
+      .where(eq(preventionCommitteeMembers.committeeId, args.committeeId)),
   ])
+  const sexByMember = new Map(workerSexRows.map((row) => [row.memberId, row.sex]))
 
   const activeMembers = memberRows.filter((member) => member.status === "active")
   const parity = assessCommitteeParity(memberRows.map((member) => ({
@@ -249,7 +258,14 @@ export async function gatherCertificationEvidence(args: {
     seat: member.seat,
     role: member.role,
     status: member.status,
-  })))
+    sex: sexByMember.get(member.id) ?? null,
+  })), { parityNote: committeeRow?.parityNote ?? null })
+  // Los hallazgos de paridad de género van al final: el detalle que empieza
+  // con «Verificar:» sólo se usa cuando son los únicos abiertos.
+  const parityIssueDetails = [
+    ...parity.issues.filter((issue) => issue.kind !== "gender_parity"),
+    ...parity.issues.filter((issue) => issue.kind === "gender_parity"),
+  ].map((issue) => issue.detail)
   const periodYear = String(args.periodYear)
   const inspectionMonths = new Set<string>()
   const committeeInspectionMonths = new Set<string>()
@@ -298,7 +314,8 @@ export async function gatherCertificationEvidence(args: {
       && !isMandateExpired(committeeRow!.mandateEndsOn, today),
     dtRegisteredOn: committeeRow?.dtRegisteredOn ?? null,
     parityValid: parity.valid,
-    parityIssues: parity.issues.map((issue) => issue.detail),
+    parityIssues: parityIssueDetails,
+    parityNeedsReview: parity.issues.length > 0 && parity.issues.every((issue) => issue.kind === "gender_parity"),
     hasPresident: activeMembers.some((member) => member.role === "presidente"),
     hasSecretary: activeMembers.some((member) => member.role === "secretario"),
     hasFuero: activeMembers.some((member) => member.hasFuero),
@@ -531,7 +548,7 @@ const submitSchema = z.object({
 
 /**
  * Congela el expediente y convierte cada brecha en una acción CAPA con el plazo
- * de 60 días de Mutual. No exige estar al 100%: presentar con brechas conocidas
+ * de 60 días del organismo administrador. No exige estar al 100%: presentar con brechas conocidas
  * y su plan de cierre es exactamente lo que el proceso admite.
  */
 export async function submitCertificationDossier(input: unknown, access: CphsAccess) {
@@ -682,7 +699,7 @@ const auditResultSchema = z.object({
   auditResult: z.string().trim().min(10).max(2000),
 })
 
-/** La certificación de Mutual tiene vigencia anual desde la fecha de auditoría. */
+/** La certificación del organismo administrador tiene vigencia anual desde la fecha de auditoría. */
 export async function recordAuditResult(input: unknown, access: CphsAccess) {
   const data = auditResultSchema.parse(input)
 
@@ -730,7 +747,7 @@ const reopenSchema = z.object({
 })
 
 /**
- * Devuelve a preparación un expediente rechazado. El rechazo de Mutual abre el
+ * Devuelve a preparación un expediente rechazado. El rechazo del organismo administrador abre el
  * ciclo de corrección, no lo cierra: sin esto el expediente quedaba en un
  * callejón sin salida y la única salida era crear otro para el mismo período,
  * que el índice único ya impide.

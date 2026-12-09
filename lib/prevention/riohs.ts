@@ -23,7 +23,7 @@ export interface RiohsSection {
 export const RIOHS_SECTIONS: readonly RiohsSection[] = [
   {
     id: "preambulo",
-    title: "Preámbulo: objetivo, alcance y mención al art. 67 de la ley 16.744",
+    title: "Preámbulo: objetivo, alcance y mención al art. 67 de la ley 16.744 y al art. 154 del Código del Trabajo",
     legalBasis: "DS 44 art. 58 n°1",
     mandatory: true,
   },
@@ -76,6 +76,27 @@ export const RIOHS_SECTIONS: readonly RiohsSection[] = [
     mandatory: true,
   },
   {
+    id: "colaboracion_reconocimiento",
+    title: "Mecanismos de colaboración y reconocimiento",
+    legalBasis: "DS 44 art. 58 n°2 letra i)",
+    mandatory: true,
+  },
+  {
+    id: "protocolos_acoso_violencia",
+    title: "Protocolos de prevención del acoso sexual, laboral y violencia, con procedimiento de investigación y sanción",
+    legalBasis: "DS 44 art. 58 n°2 letra j); art. 154 n°12 del Código del Trabajo",
+    mandatory: true,
+  },
+  {
+    id: "alcohol_drogas",
+    title: "Control de alcohol y drogas: qué se controla, procedimiento, consentimiento y reserva (sólo si el reglamento lo regula)",
+    legalBasis: "Ord. DT 3032/047; art. 154 del Código del Trabajo; art. 59 n°10 DS 44",
+    // Condicional: se exige si la empresa controla alcohol y drogas, pero no hay
+    // una señal limpia de eso (el procedimiento DO-48 vive en el maestro
+    // documental, no en un flag), así que queda recomendado y no bloquea.
+    mandatory: false,
+  },
+  {
     id: "obligaciones",
     title: "Capítulo de obligaciones de las personas trabajadoras",
     legalBasis: "DS 44 art. 59",
@@ -100,6 +121,8 @@ export const RIOHS_SECTION_IDS = RIOHS_SECTIONS.map((section) => section.id)
 /** Estado que se guarda en `sstDocuments.extraMetadata`. */
 export interface RiohsMetadata {
   riohsSections?: string[]
+  /** Página o capítulo del archivo donde está cada ítem (id de sección a texto corto). */
+  riohsSectionPages?: Record<string, string>
   sentToDtOn?: string | null
   sentToSeremiOn?: string | null
 }
@@ -109,6 +132,22 @@ export interface RiohsCompleteness {
   missing: RiohsSection[]
   percent: number
   complete: boolean
+  /** Obligatorios declarados y total de obligatorios, para «N de M». */
+  declaredCount: number
+  mandatoryCount: number
+}
+
+export const RIOHS_PAGE_REF_MAX = 60
+
+/** Limpia las referencias de página: sólo ids conocidos, texto corto, sin vacíos. */
+export function sanitizeRiohsPages(pages: Record<string, string> | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [id, value] of Object.entries(pages ?? {})) {
+    if (!RIOHS_SECTION_IDS.includes(id) || typeof value !== "string") continue
+    const text = value.trim().slice(0, RIOHS_PAGE_REF_MAX)
+    if (text) out[id] = text
+  }
+  return out
 }
 
 /**
@@ -127,6 +166,8 @@ export function assessRiohsCompleteness(checked: readonly string[] | null | unde
     missing,
     percent: mandatory.length === 0 ? 100 : Math.round(((mandatory.length - missing.length) / mandatory.length) * 100),
     complete: missing.length === 0,
+    declaredCount: mandatory.length - missing.length,
+    mandatoryCount: mandatory.length,
   }
 }
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   CERTIFICATION_REQUIREMENTS,
   evaluateLevel,
+  evaluationStatusLabel,
   findRequirement,
   requirementsForLevel,
   summarizeEvaluation,
@@ -49,7 +50,7 @@ describe("catálogo de requisitos", () => {
     expect(new Set(codes).size).toBe(codes.length)
   })
 
-  it("Bronce cubre los requisitos del manual de Mutual", () => {
+  it("Bronce cubre los requisitos del programa del organismo administrador", () => {
     const codes = requirementsForLevel("bronce").map((requirement) => requirement.code)
     expect(codes).toEqual(expect.arrayContaining([
       "committee_constituted", "dt_registered", "parity_valid", "roles_assigned",
@@ -107,6 +108,21 @@ describe("evaluación automática", () => {
       parityValid: false, parityIssues: ["El comité no es paritario: 3 contra 2."],
     }), NO_MANUAL)
     expect(evaluated.find((item) => item.code === "parity_valid")?.detail).toContain("3 contra 2")
+  })
+
+  it("sin paridad de género queda «Verificar» y no «Cumple»", () => {
+    const detail = "Verificar: falta el sexo registrado de al menos un titular de las personas trabajadoras. Art. 29 DS 44: verificar paridad de género en los titulares. Alcance exacto por verificar en LeyChile."
+    const evaluated = evaluateLevel("bronce", compliant({ parityValid: false, parityIssues: [detail], parityNeedsReview: true }), NO_MANUAL)
+    const parity = evaluated.find((item) => item.code === "parity_valid")
+    expect(parity).toMatchObject({ status: "not_met" })
+    expect(evaluationStatusLabel(parity!.status, parity!.detail)).toBe("Verificar")
+  })
+
+  it("con la paridad resuelta (o justificada) el requisito cumple", () => {
+    const evaluated = evaluateLevel("bronce", compliant({ parityValid: true, parityIssues: [] }), NO_MANUAL)
+    const parity = evaluated.find((item) => item.code === "parity_valid")
+    expect(parity).toMatchObject({ status: "met" })
+    expect(evaluationStatusLabel(parity!.status, parity!.detail)).toBe("Cumple")
   })
 
   it("un programa sin actividades no acredita el programa de trabajo", () => {

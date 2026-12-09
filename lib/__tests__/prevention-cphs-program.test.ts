@@ -43,6 +43,15 @@ describe("deriveProgramActivityStatus", () => {
     expect(deriveProgramActivityStatus(planned(8), 2026, "2026-09-01")).toBe("overdue")
   })
 
+  it("un programa aprobado en diciembre no deja enero a noviembre atrasados", () => {
+    for (const month of [1, 5, 11]) {
+      expect(deriveProgramActivityStatus(planned(month), 2026, "2026-12-09", "2026-12-09")).toBe("before_approval")
+    }
+    expect(deriveProgramActivityStatus(planned(12), 2026, "2026-12-09", "2026-12-09")).toBe("pending")
+    // Sin aprobación registrada, el comportamiento anterior no cambia.
+    expect(deriveProgramActivityStatus(planned(1), 2026, "2026-12-09")).toBe("overdue")
+  })
+
   it("realizada y cancelada no dependen de la fecha", () => {
     expect(deriveProgramActivityStatus(done(1), 2026, "2026-12-31")).toBe("done")
     expect(deriveProgramActivityStatus({ status: "cancelled", plannedMonth: 1, dueOn: null }, 2026, "2026-12-31")).toBe("cancelled")
@@ -54,6 +63,11 @@ describe("deriveProgramActivityStatus", () => {
 })
 
 describe("summarizeProgramCompliance", () => {
+  it("las actividades anteriores a la aprobación no cuentan como atrasadas ni exigibles", () => {
+    const summary = summarizeProgramCompliance([planned(1), planned(2), planned(12)], 2026, "2026-12-09", "2026-12-09")
+    expect(summary).toMatchObject({ total: 3, due: 0, overdue: 0, beforeApproval: 2, pending: 1, compliancePct: null })
+  })
+
   it("no reporta cumplimiento mientras nada es exigible", () => {
     const summary = summarizeProgramCompliance([planned(10), planned(11), planned(12)], 2026, "2026-08-13")
     expect(summary).toMatchObject({ total: 3, due: 0, done: 0, overdue: 0, pending: 3, compliancePct: null })

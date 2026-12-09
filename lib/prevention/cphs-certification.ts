@@ -1,7 +1,7 @@
-/* Certificación de Comités Paritarios de Mutual de Seguridad CChC.
+/* Certificación de Comités Paritarios (programa del organismo administrador; no es requisito legal).
  *
  * El catálogo de requisitos vive en código y no en base porque lo fija el
- * manual de Mutual, no el usuario: es el mismo criterio con que las
+ * manual del programa, no el usuario: es el mismo criterio con que las
  * definiciones de checklist viven en `lib/sst/definitions/*.ts`. Cambiar un
  * requisito es un cambio de versión del manual, y como tal se revisa en un
  * diff, no en una pantalla de administración.
@@ -26,13 +26,19 @@ export const DOSSIER_STATUS_LABELS: Record<string, string> = {
   rejected: "Rechazado",
 }
 
+/** «Verificar» no es un estado guardado: es un «No cumple» cuyo detalle pide revisar. */
+export function evaluationStatusLabel(status: string, detail: string | null | undefined): string {
+  if (status === "not_met" && detail?.startsWith("Verificar:")) return "Verificar"
+  return EVALUATION_STATUS_LABELS[status] ?? status
+}
+
 export const EVALUATION_STATUS_LABELS: Record<string, string> = {
   met: "Cumple",
   not_met: "No cumple",
   not_applicable: "No aplica",
 }
 
-/** Plazo que da Mutual para cerrar brechas tras la auditoría. */
+/** Plazo que da el organismo administrador para cerrar brechas tras la auditoría. */
 export const GAP_CLOSURE_DAYS = 60
 
 export interface CertificationEvidence {
@@ -43,6 +49,8 @@ export interface CertificationEvidence {
   /** Paridad de titulares y unicidad de cargos, desde `assessCommitteeParity`. */
   parityValid: boolean
   parityIssues: string[]
+  /** Los únicos hallazgos abiertos son de paridad de género: «Verificar», no «No cumple». */
+  parityNeedsReview?: boolean
   hasPresident: boolean
   hasSecretary: boolean
   hasFuero: boolean
@@ -198,7 +206,7 @@ export const CERTIFICATION_REQUIREMENTS: readonly CertificationRequirement[] = [
     /*
      * Manual desde el 2026-09-19. Se verificaba sola contra la competencia
      * vigente de cada integrante, y ese registro se retiró con el modelo de
-     * capacitación por persona. El requisito de Mutual no cambió —la
+     * capacitación por persona. El requisito del programa no cambió —la
      * orientación se sigue exigiendo—, lo que cambió es que la plataforma ya no
      * puede medirlo, y declararlo manual es preferible a fingir una medición
      * que no existe.

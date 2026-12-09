@@ -57,11 +57,13 @@ export interface CommitteeMemberRow {
   seat: string
   role: string | null
   status: string
+  /** `workers.sex` de la persona; `null` o ausente = nadie lo registró. */
+  sex?: string | null
 }
 
 export interface ParityIssue {
   kind: "no_titulars" | "parity_mismatch" | "missing_role" | "duplicate_role"
-    | "incomplete_legal_composition" | "missing_substitutes"
+    | "incomplete_legal_composition" | "missing_substitutes" | "gender_parity"
   detail: string
 }
 
@@ -101,7 +103,15 @@ export interface CommitteeCompositionAssessment {
  * `legalCompositionComplete = false`, `sessionQuorumValid = true` y
  * `vacanciesPendingReplacement = true`: incumplimiento visible, operación viva.
  */
-export function assessCommitteeParity(members: CommitteeMemberRow[]): CommitteeCompositionAssessment {
+/** Prefijo con que la certificación distingue «Verificar» de «No cumple». */
+export const VERIFY_DETAIL_PREFIX = "Verificar:"
+
+const GENDER_PARITY_RULE = "Art. 29 DS 44: verificar paridad de género en los titulares. Alcance exacto por verificar en LeyChile."
+
+export function assessCommitteeParity(
+  members: CommitteeMemberRow[],
+  options: { parityNote?: string | null } = {},
+): CommitteeCompositionAssessment {
   const active = members.filter((member) => member.status === "active")
   const titulars = active.filter((member) => member.seat === "titular")
   const substitutes = active.filter((member) => member.seat === "suplente")
@@ -135,6 +145,26 @@ export function assessCommitteeParity(members: CommitteeMemberRow[]): CommitteeC
       kind: "missing_substitutes",
       detail: `Falta un suplente por cada titular: ${companySubstitutes} suplente(s) de la empresa para ${companyTitulars} titular(es), y ${workerSubstitutes} para ${workerTitulars}.`,
     })
+  }
+
+  // Paridad de género (art. 29 DS 44): sobre los titulares de las personas
+  // trabajadoras. El alcance exacto no está verificado, por eso el texto lo
+  // dice y, sin dato de sexo, el resultado es «Verificar» y no «Cumple». Una
+  // justificación registrada (`parityNote`) cierra el hallazgo.
+  const workerTitularRows = titulars.filter((member) => member.representation === "workers")
+  const genderJustified = Boolean(options.parityNote?.trim())
+  if (workerTitularRows.length > 0 && !genderJustified) {
+    const hasMale = workerTitularRows.some((member) => member.sex === "male")
+    const hasFemale = workerTitularRows.some((member) => member.sex === "female")
+    const missingSex = workerTitularRows.some((member) => !member.sex)
+    if (!(hasMale && hasFemale)) {
+      issues.push({
+        kind: "gender_parity",
+        detail: missingSex
+          ? `${VERIFY_DETAIL_PREFIX} falta el sexo registrado de al menos un titular de las personas trabajadoras. ${GENDER_PARITY_RULE}`
+          : `${VERIFY_DETAIL_PREFIX} entre los titulares de las personas trabajadoras no hay al menos un hombre y una mujer. ${GENDER_PARITY_RULE}`,
+      })
+    }
   }
 
   for (const role of ["presidente", "secretario"] as const) {

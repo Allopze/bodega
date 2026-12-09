@@ -207,7 +207,7 @@ const dtRegistrationSchema = z.object({
 /**
  * Registro del acta de constitución ante la Dirección del Trabajo. El acta y el
  * comprobante como archivos se adjuntan por Documentación SST; acá queda el
- * dato verificable (fecha y folio) que la certificación Mutual exige.
+ * dato verificable (fecha y folio) que la certificación del comité exige.
  */
 export async function recordCommitteeDtRegistration(input: unknown, access: CphsAccess) {
   const data = dtRegistrationSchema.parse(input)
@@ -229,6 +229,35 @@ export async function recordCommitteeDtRegistration(input: unknown, access: Cphs
     if (!updated) throw new Error(NOT_FOUND)
 
     await history(tx, { entityType: "committee", entityId: updated.id, worksiteId: committee.worksiteId, changeType: "dt_registered", reason: `Registrado ante la DT el ${data.dtRegisteredOn} (${data.dtRegistrationReference})`, beforeState: committee, afterState: updated, actorUserId: access.userId })
+    return updated
+  })
+}
+
+const parityNoteSchema = z.object({
+  committeeId: z.string().min(1),
+  note: z.string().trim().min(10, "Explica la justificación en al menos 10 caracteres.").max(1000),
+})
+
+/**
+ * Justificación de la paridad de género (art. 29 DS 44): deja constancia de por
+ * qué los titulares no incluyen ambos sexos, con fecha y quien la registró. Sin
+ * ella la certificación queda «Verificar».
+ */
+export async function recordCommitteeParityNote(input: unknown, access: CphsAccess) {
+  const data = parityNoteSchema.parse(input)
+  return db.transaction(async (tx) => {
+    const [committee] = await tx.select().from(preventionCommittees)
+      .where(eq(preventionCommittees.id, data.committeeId)).limit(1)
+    if (!committee) throw new Error(NOT_FOUND)
+    requireAccess(access, "prevention:cphs:manage", committee.worksiteId)
+    const [updated] = await tx.update(preventionCommittees).set({
+      parityNote: data.note,
+      parityNotedAt: nowIso(),
+      parityNotedByUserId: access.userId,
+      updatedAt: nowIso(),
+    }).where(eq(preventionCommittees.id, data.committeeId)).returning()
+    if (!updated) throw new Error(NOT_FOUND)
+    await history(tx, { entityType: "committee", entityId: updated.id, worksiteId: committee.worksiteId, changeType: "parity_noted", reason: data.note, beforeState: committee, afterState: updated, actorUserId: access.userId })
     return updated
   })
 }
@@ -587,11 +616,15 @@ export async function getCommitteeStatus(committeeId: string, access: CphsAccess
     .where(eq(preventionCommittees.id, committeeId)).limit(1)
   if (!row || !scopeAllows(access.scope, row.committee.worksiteId)) return null
 
+  const [notedBy] = row.committee.parityNotedByUserId
+    ? await db.select({ name: users.name }).from(users).where(eq(users.id, row.committee.parityNotedByUserId)).limit(1)
+    : []
   const [memberRows, lastClosed] = await Promise.all([
     db.select({
       member: preventionCommitteeMembers,
       workerFirstName: workers.firstName,
       workerLastName: workers.lastName,
+      workerSex: workers.sex,
     })
       .from(preventionCommitteeMembers)
       .innerJoin(workers, eq(preventionCommitteeMembers.workerId, workers.id))
@@ -606,7 +639,7 @@ export async function getCommitteeStatus(committeeId: string, access: CphsAccess
       .orderBy(desc(preventionCommitteeMeetings.heldAt)).limit(1),
   ])
 
-  const members = memberRows.map((item) => ({ ...item.member, workerName: `${item.workerLastName}, ${item.workerFirstName}` }))
+  const members = memberRows.map((item) => ({ ...item.member, workerName: `${item.workerLastName}, ${item.workerFirstName}`, workerSex: item.workerSex }))
 
   return {
     committee: row.committee,
@@ -618,7 +651,11 @@ export async function getCommitteeStatus(committeeId: string, access: CphsAccess
       seat: member.seat,
       role: member.role,
       status: member.status,
-    }))),
+      sex: member.workerSex,
+    })), { parityNote: row.committee.parityNote }),
+    parityNote: row.committee.parityNote
+      ? { note: row.committee.parityNote, notedAt: row.committee.parityNotedAt, notedByName: notedBy?.name ?? null }
+      : null,
     mandateExpired: isMandateExpired(row.committee.mandateEndsOn, todayInChile()),
     cadence: assessMeetingCadence(lastClosed[0]?.heldAt ?? null, nowIso()),
     memberCount: members.filter((member) => member.status === "active").length,

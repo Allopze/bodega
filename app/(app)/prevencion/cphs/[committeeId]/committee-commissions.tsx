@@ -26,7 +26,7 @@ interface MemberOption {
 }
 
 /**
- * Comisiones de trabajo del comité (nivel Plata del manual de Mutual). Cada
+ * Comisiones de trabajo del comité (nivel Plata del programa del organismo administrador). Cada
  * comisión declara su propósito y agrupa integrantes activos; un integrante
  * puede estar en más de una.
  */

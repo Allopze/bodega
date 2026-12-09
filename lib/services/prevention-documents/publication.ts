@@ -95,7 +95,7 @@ function assertRiohsContentComplete(doc: SstDocumentRow, typeCode: string | null
   const completeness = assessRiohsCompleteness(metadata.riohsSections)
   if (!completeness.complete) {
     throw new PreventionDocumentDomainError(
-      `El Reglamento Interno no declara el contenido mínimo del DS 44 art. 58. Falta: ${completeness.missing.map((section) => section.title).join("; ")}.`,
+      `El Reglamento Interno no declara el contenido mínimo del DS 44 art. 58 (incluidas las letras i y j y el art. 154 del Código del Trabajo). Falta: ${completeness.missing.map((section) => section.title).join("; ")}.`,
     )
   }
 }

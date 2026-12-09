@@ -65,6 +65,7 @@ export default async function DocumentDetailPage({ params }: Props) {
     : [undefined]
   const isRiohs = docType?.code === RIOHS_DOCUMENT_TYPE_CODE
   const riohsSections = ((bundle.doc.extraMetadata ?? {}) as RiohsMetadata).riohsSections ?? []
+  const riohsPages = ((bundle.doc.extraMetadata ?? {}) as RiohsMetadata).riohsSectionPages ?? {}
 
   const canManage = can(session, "prevention:docs:manage")
   const canArchive = can(session, "prevention:docs:archive")
@@ -119,7 +120,7 @@ export default async function DocumentDetailPage({ params }: Props) {
         description={currentVersion?.fileName ?? "Archivo sin versión cargada"}
         breadcrumb={<Breadcrumbs items={[
           { label: "Prevención", href: "/prevencion" },
-          { label: "Documentación", href: "/prevencion/documentacion" },
+          { label: "Registro documental", href: "/prevencion/documentacion" },
           { label: bundle.doc.title.slice(0, 48) },
         ]} />}
         actions={(
@@ -139,7 +140,7 @@ export default async function DocumentDetailPage({ params }: Props) {
         )}
       />
       {isRiohs && (
-        <RiohsChecklist documentId={id} currentVersionId={bundle.doc.currentVersionId} sections={riohsSections} canManage={canManage} canDistribute={canDistribute} />
+        <RiohsChecklist documentId={id} currentVersionId={bundle.doc.currentVersionId} sections={riohsSections} pages={riohsPages} canManage={canManage} canDistribute={canDistribute} />
       )}
       {isRiohs && currentVersion?.status === "vigente" && (
         <RiohsRolloutCard

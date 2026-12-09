@@ -23,6 +23,7 @@ import {
   CERTIFICATION_LEVEL_LABELS,
   DOSSIER_STATUS_LABELS,
   EVALUATION_STATUS_LABELS,
+  evaluationStatusLabel,
   GAP_CLOSURE_DAYS,
   type EvaluatedRequirement,
 } from "@/lib/prevention/cphs-certification"
@@ -65,7 +66,7 @@ interface Props {
   canCertify: boolean
 }
 
-const STATUS_BADGE: Record<string, "success" | "danger" | "outline" | "default"> = {
+const STATUS_BADGE: Record<string, "success" | "danger" | "outline" | "default" | "warning"> = {
   met: "success",
   not_met: "danger",
   not_applicable: "outline",
@@ -96,7 +97,7 @@ export function CertificationPanel({ committeeId, dossiers, selected, canCertify
       <EmptyState
         icon={<Certificate size={24} />}
         title="El comité no tiene expediente de certificación"
-        description="El expediente reúne la evidencia que Mutual de Seguridad exige para certificar el comité. La mayor parte se evalúa sola con los datos que ya tiene la plataforma; sólo la comunicación de riesgo grave e inminente se declara a mano."
+        description="El expediente reúne la evidencia del programa de certificación del organismo administrador. No es un requisito legal: confirma con el organismo qué criterios aplica. La mayor parte se evalúa sola con los datos que ya tiene la plataforma; sólo la comunicación de riesgo grave e inminente se declara a mano."
         action={canCertify ? <NewDossierDialog committeeId={committeeId} /> : undefined}
       />
     )
@@ -154,7 +155,7 @@ export function CertificationPanel({ committeeId, dossiers, selected, canCertify
         <h2 className="text-sm font-semibold">Datos administrativos del proceso</h2>
         <div className="grid grid-cols-2 gap-px overflow-hidden border-y border-[var(--color-border)] bg-[var(--color-border)] md:grid-cols-4">
           {[
-            { label: "Adherencia a Mutual", value: selected.adherenceConfirmed ? "Confirmada" : "Sin confirmar" },
+            { label: "Adherencia al programa", value: selected.adherenceConfirmed ? "Confirmada" : "Sin confirmar" },
             { label: "Registro SAGECOP", value: selected.sagecopRegistered ? (selected.sagecopReference ?? "Activo") : "Sin registrar" },
             { label: "Período auditado", value: selected.auditedFrom && selected.auditedTo ? `${formatDate(selected.auditedFrom)} → ${formatDate(selected.auditedTo)}` : "Sin definir" },
             { label: "Cotizaciones Ley 16.744", value: selected.contributionsStatus ?? "Sin declarar" },
@@ -207,7 +208,7 @@ export function CertificationPanel({ committeeId, dossiers, selected, canCertify
                       {requirement.source === "auto" ? "Automático" : "Declarado"}
                     </TableCell>
                     <TableCell>
-                      <MetaBadge meta={{ label: EVALUATION_STATUS_LABELS[requirement.status] ?? requirement.status, variant: STATUS_BADGE[requirement.status] ?? "default" }} />
+                      <MetaBadge meta={{ label: evaluationStatusLabel(requirement.status, requirement.detail), variant: requirement.status === "not_met" && requirement.detail.startsWith("Verificar:") ? "warning" : STATUS_BADGE[requirement.status] ?? "default" }} />
                       <span className="mt-1 block max-w-md text-xs text-[var(--color-text-subtle)]">{requirement.detail}</span>
                       {requirement.evidenceReference && (
                         <span className="mt-1 block max-w-md text-xs text-[var(--color-text-subtle)]">
@@ -318,10 +319,10 @@ function AdministrativeDialog({ dossier }: { dossier: Dossier }) {
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
             <DialogTitle>Datos administrativos del proceso</DialogTitle>
-            <DialogDescription>Condiciones que Mutual exige además del funcionamiento del comité.</DialogDescription>
+            <DialogDescription>Condiciones que el programa del organismo administrador exige además del funcionamiento del comité.</DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
-            <Checkbox name="adherenceConfirmed" label="Chome adherida a Mutual de Seguridad CChC" defaultChecked={dossier.adherenceConfirmed} />
+            <Checkbox name="adherenceConfirmed" label="Chome adherida al programa de certificación del organismo administrador" defaultChecked={dossier.adherenceConfirmed} />
             <Checkbox name="sagecopRegistered" label="Comité con registro activo en SAGECOP" defaultChecked={dossier.sagecopRegistered} />
           </div>
           <Field label="Referencia SAGECOP" hint="Opcional.">
@@ -497,7 +498,7 @@ function AuditResultDialog({ dossier }: { dossier: Dossier }) {
       <DialogContent>
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
-            <DialogTitle>Resultado de la auditoría de Mutual</DialogTitle>
+            <DialogTitle>Resultado de la auditoría del organismo administrador</DialogTitle>
             <DialogDescription>Si certifica, la vigencia queda por un año desde la fecha de auditoría.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-3 md:grid-cols-2">

@@ -27,9 +27,9 @@ function validCommittee(): CommitteeMemberRow[] {
     member({ id: "c1", representation: "company", role: "presidente" }),
     member({ id: "c2", representation: "company" }),
     member({ id: "c3", representation: "company" }),
-    member({ id: "w1", representation: "workers", role: "secretario" }),
-    member({ id: "w2", representation: "workers" }),
-    member({ id: "w3", representation: "workers" }),
+    member({ id: "w1", representation: "workers", role: "secretario", sex: "female" }),
+    member({ id: "w2", representation: "workers", sex: "male" }),
+    member({ id: "w3", representation: "workers", sex: "male" }),
     member({ id: "cs1", representation: "company", seat: "suplente" }),
     member({ id: "cs2", representation: "company", seat: "suplente" }),
     member({ id: "cs3", representation: "company", seat: "suplente" }),
@@ -48,6 +48,26 @@ describe("paridad del comité", () => {
       sessionQuorumValid: true,
       vacanciesPendingReplacement: false,
     })
+  })
+
+  it("sin dato de sexo en un titular de las personas trabajadoras queda «Verificar», no «Cumple»", () => {
+    const members = validCommittee().map((item) => (item.id === "w1" ? { ...item, sex: null } : item)).map((item) => (item.id === "w2" ? { ...item, sex: "male" } : item))
+    const result = assessCommitteeParity(members)
+    const issue = result.issues.find((item) => item.kind === "gender_parity")
+    expect(result.valid).toBe(false)
+    expect(issue?.detail).toMatch(/^Verificar:/)
+    expect(issue?.detail).toContain("Alcance exacto por verificar en LeyChile")
+  })
+
+  it("titulares de las personas trabajadoras de un solo sexo abren gender_parity", () => {
+    const members = validCommittee().map((item) => (item.id === "w1" ? { ...item, sex: "male" } : item))
+    expect(assessCommitteeParity(members).issues.map((item) => item.kind)).toContain("gender_parity")
+  })
+
+  it("la justificación registrada cierra el hallazgo de paridad de género", () => {
+    const members = validCommittee().map((item) => (item.id === "w1" ? { ...item, sex: "male" } : item))
+    expect(assessCommitteeParity(members, { parityNote: "No hay trabajadoras en la faena." }).valid).toBe(true)
+    expect(assessCommitteeParity(members, { parityNote: "   " }).valid).toBe(false)
   })
 
   it("un 2+2 es paritario pero NO tiene composición legal completa", () => {
@@ -151,9 +171,9 @@ describe("quórum de la sesión", () => {
       member({ id: "c1", representation: "company", role: "presidente" }),
       member({ id: "c2", representation: "company" }),
       member({ id: "c3", representation: "company" }),
-      member({ id: "w1", representation: "workers", role: "secretario" }),
-      member({ id: "w2", representation: "workers" }),
-      member({ id: "w3", representation: "workers" }),
+      member({ id: "w1", representation: "workers", role: "secretario", sex: "female" }),
+      member({ id: "w2", representation: "workers", sex: "male" }),
+      member({ id: "w3", representation: "workers", sex: "male" }),
     ]
     const onlyCompany = assessQuorum({ members, attendedMemberIds: ["c1", "c2", "c3"] })
     expect(onlyCompany).toMatchObject({ reached: false, required: 3, effective: 3 })
@@ -185,9 +205,9 @@ describe("quórum de la sesión", () => {
       member({ id: "c1", representation: "company", role: "presidente" }),
       member({ id: "c2", representation: "company" }),
       member({ id: "c3", representation: "company" }),
-      member({ id: "w1", representation: "workers", role: "secretario" }),
-      member({ id: "w2", representation: "workers" }),
-      member({ id: "w3", representation: "workers" }),
+      member({ id: "w1", representation: "workers", role: "secretario", sex: "female" }),
+      member({ id: "w2", representation: "workers", sex: "male" }),
+      member({ id: "w3", representation: "workers", sex: "male" }),
     ]
     const minimo = assessQuorum({ members, attendedMemberIds: ["c1", "w1"] })
     expect(minimo.effective).toBe(2)

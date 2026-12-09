@@ -11,7 +11,7 @@ import {
 } from "@/lib/services/prevention-cphs-certification"
 import { CertificationHeaderActions, CertificationPanel } from "./certification-panel"
 
-export const metadata: Metadata = { title: "Certificación CPHS Mutual" }
+export const metadata: Metadata = { title: "Certificación del comité (programa del organismo administrador)" }
 
 export default async function CertificacionPage({ params, searchParams }: {
   params: Promise<{ committeeId: string }>
@@ -64,7 +64,7 @@ export default async function CertificacionPage({ params, searchParams }: {
   return (
     <PageContainer>
       <PageHeader
-        title="Certificación CPHS Mutual"
+        title="Certificación del comité (programa del organismo administrador)"
         description={`${status.committee.name} · ${status.worksiteName}`}
         actions={canCertify ? <CertificationHeaderActions committeeId={committeeId} selected={selectedView} /> : undefined}
         breadcrumb={<Breadcrumbs items={[

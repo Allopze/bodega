@@ -54,6 +54,7 @@ export default async function ProgramaComitePage({ params, searchParams }: {
     version: selected.program.version,
     summary: selected.summary,
     asOf: selected.asOf,
+    approvedOn: selected.approvedOn,
     activities: selected.activities.map((activity) => ({
       id: activity.id,
       title: activity.title,
