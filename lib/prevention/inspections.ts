@@ -205,6 +205,15 @@ export interface CapaTargets {
 /** Plazos históricos del módulo: el default mientras nadie configure otra cosa. */
 export const DEFAULT_CAPA_TARGETS: CapaTargets = { critical: 3, high: 7, medium: 15, low: 30 }
 
+/** Rango aceptado por los cuatro plazos: ni 0 (nace vencida) ni más de un año. */
+export const CAPA_TARGET_DAYS_MIN = 1
+export const CAPA_TARGET_DAYS_MAX = 365
+
+/** 0 = escala en cuanto la acción está vencida; 90 días = sólo lo muy atrasado. */
+export const CAPA_ESCALATION_DAYS_DEFAULT = 3
+export const CAPA_ESCALATION_DAYS_MIN = 0
+export const CAPA_ESCALATION_DAYS_MAX = 90
+
 /**
  * Prioridad, plazo y respuesta de terreno de la CAPA derivada.
  *

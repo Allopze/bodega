@@ -14,12 +14,20 @@
  * que nazcan después, no las que ya tienen fecha comprometida — reescribir un
  * plazo ya informado al responsable sería cambiarle la meta a mitad de camino.
  *
- * El default y el tipo viven en `lib/prevention/inspections.ts` junto a
+ * El default, los rangos y el tipo viven en `lib/prevention/inspections.ts` junto a
  * `capaPriorityForCriticality`: ese módulo lo importa el cliente y no puede
  * arrastrar `@/db`.
  */
 import { db } from "@/db"
-import { DEFAULT_CAPA_TARGETS, type CapaTargets } from "@/lib/prevention/inspections"
+import {
+  CAPA_ESCALATION_DAYS_DEFAULT,
+  CAPA_ESCALATION_DAYS_MAX,
+  CAPA_ESCALATION_DAYS_MIN,
+  CAPA_TARGET_DAYS_MAX,
+  CAPA_TARGET_DAYS_MIN,
+  DEFAULT_CAPA_TARGETS,
+  type CapaTargets,
+} from "@/lib/prevention/inspections"
 import {
   getNumberSetting,
   updateSettings,
@@ -29,14 +37,16 @@ import {
 } from "./core"
 import { SETTING_KEYS } from "./keys"
 
-/** Rango aceptado por los cuatro plazos: ni 0 (nace vencida) ni más de un año. */
-export const CAPA_TARGET_DAYS_MIN = 1
-export const CAPA_TARGET_DAYS_MAX = 365
+// Los rangos se reexportan para el código de servidor; el formulario de cliente
+// los toma de `lib/prevention/inspections.ts` directo.
+export {
+  CAPA_ESCALATION_DAYS_DEFAULT,
+  CAPA_ESCALATION_DAYS_MAX,
+  CAPA_ESCALATION_DAYS_MIN,
+  CAPA_TARGET_DAYS_MAX,
+  CAPA_TARGET_DAYS_MIN,
+}
 
-/** 0 = escala en cuanto la acción está vencida; 90 días = sólo lo muy atrasado. */
-export const CAPA_ESCALATION_DAYS_DEFAULT = 3
-export const CAPA_ESCALATION_DAYS_MIN = 0
-export const CAPA_ESCALATION_DAYS_MAX = 90
 
 /** Lo que se audita como grupo: `lib/settings/core.ts` firma la fila con esto. */
 export const PREVENTION_SETTINGS_ENTITY_TYPE = "prevention_settings"

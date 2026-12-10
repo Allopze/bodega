@@ -14,8 +14,9 @@ import {
   CAPA_ESCALATION_DAYS_MIN,
   CAPA_TARGET_DAYS_MAX,
   CAPA_TARGET_DAYS_MIN,
-  type CapaTargetField,
-} from "@/lib/settings/prevention"
+} from "@/lib/prevention/inspections"
+// Sólo el tipo: `lib/settings/prevention` importa `@/db` y no puede entrar al bundle del cliente.
+import type { CapaTargetField } from "@/lib/settings/prevention"
 import { savePreventionCapaSettingsAction } from "./actions"
 
 /** Lo que la page lee de la base; el formulario sólo lo pinta. */
