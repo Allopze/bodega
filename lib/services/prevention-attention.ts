@@ -23,13 +23,14 @@ import {
 } from "@/db/schema"
 import { adminContratoLabel } from "@/lib/prevention/admin-contrato-label"
 import { assessMeetingCadence, isMandateExpired } from "@/lib/prevention/cphs"
+import { DIFFERENTIATED_MEASURE_MIN } from "@/lib/prevention/miper/entry-extras"
 import { MINSAL_PROTOCOL_LABELS } from "@/lib/prevention/minsal-protocols"
 import { capaPrioridad } from "@/lib/services/pdtp/capa-view"
 import { formatDate, todayInChile } from "@/lib/utils"
 
 export type PreventionAttentionItem = {
   id: string
-  kind: "action" | "evaluation" | "ppa" | "inspection" | "cphs" | "protocol" | "emergency_resource" | "miper" | "legal"
+  kind: "action" | "evaluation" | "ppa" | "inspection" | "cphs" | "protocol" | "emergency_resource" | "miper" | "legal" | "health" | "substances"
   title: string
   detail: string
   worksiteName: string
@@ -428,7 +429,54 @@ async function miperAttentionItems(
     })
   }
 
+  items.push(...await sensitiveGroupAttentionItems(scope, limit))
   return items
+}
+
+/**
+ * RIE-06: riesgos con grupos sensibles expuestos (embarazo y lactancia entre
+ * ellos, que es la exposición femenina que la MIPER registra) sin medida
+ * diferenciada. El formulario ya exige la medida al guardar, así que esto sólo
+ * sale con datos anteriores o importados. Una fila por faena, con la cifra.
+ */
+async function sensitiveGroupAttentionItems(
+  scope: (column: typeof worksites.id) => ReturnType<typeof inArray> | undefined,
+  limit: number,
+): Promise<PreventionAttentionItem[]> {
+  const rows = await db.select({
+    id: preventionRiskEntries.id,
+    matrixId: preventionRiskEntries.matrixId,
+    groups: preventionRiskEntries.sensitiveGroups,
+    worksiteName: worksites.name,
+  })
+    .from(preventionRiskEntries)
+    .innerJoin(preventionRiskMatrices, eq(preventionRiskMatrices.id, preventionRiskEntries.matrixId))
+    .innerJoin(worksites, eq(preventionRiskMatrices.worksiteId, worksites.id))
+    .where(and(
+      scope(worksites.id),
+      ne(preventionRiskMatrices.status, "superseded"),
+      sql`coalesce(array_length(${preventionRiskEntries.sensitiveGroups}, 1), 0) > 0`,
+      sql`length(btrim(coalesce(${preventionRiskEntries.differentiatedMeasure}, ''))) < ${DIFFERENTIATED_MEASURE_MIN}`,
+    ))
+    .orderBy(asc(preventionRiskEntries.matrixId), asc(preventionRiskEntries.rowNumber))
+    .limit(limit * 10)
+  const byWorksite = new Map<string, { count: number; female: number; first: (typeof rows)[number] }>()
+  for (const row of rows) {
+    const current = byWorksite.get(row.worksiteName) ?? { count: 0, female: 0, first: row }
+    current.count += 1
+    if (row.groups.includes("embarazo_lactancia")) current.female += 1
+    byWorksite.set(row.worksiteName, current)
+  }
+  return [...byWorksite.entries()].map(([worksiteName, info]) => ({
+    id: `miper_sensitive:${info.first.matrixId}:${info.first.id}`,
+    kind: "miper" as const,
+    title: `${info.count === 1 ? "1 riesgo con grupos sensibles sin medida diferenciada" : `${info.count} riesgos con grupos sensibles sin medida diferenciada`}`,
+    detail: `${info.female > 0 ? `${info.female} con exposición femenina (embarazo o lactancia). ` : ""}Describe la medida para cada grupo; las tasas por sexo están en Indicadores, «Tasas por sexo».`,
+    worksiteName,
+    dueDate: null,
+    href: `/prevencion/miper/${info.first.matrixId}?fila=${info.first.id}`,
+    tone: "warning" as const,
+  }))
 }
 
 /**

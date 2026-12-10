@@ -1,10 +1,17 @@
 import Link from "next/link"
+import { formatDate } from "@/lib/utils"
 import { redirect } from "next/navigation"
 import { CaretRight } from "@phosphor-icons/react/dist/ssr"
 import { can, requireAuth } from "@/lib/auth/can"
-import { resolveWorksiteScope } from "@/lib/auth/scope"
+import { resolveWorksiteScope, serviceWorksiteScope } from "@/lib/auth/scope"
 import { getPreventionAttention, type PreventionAttentionItem } from "@/lib/services/prevention-attention"
 import { countWorkersWithoutRiskInformation } from "@/lib/services/prevention-risk-information"
+import { buildHealthExpiringAttentionItems, listHealthRecordsExpiring } from "@/lib/services/prevention-health"
+import { listMiperSealedWithoutDiffusion } from "@/lib/services/miper/diffusion"
+import { listSubstanceReminders } from "@/lib/services/prevention-substances"
+import { inArray } from "drizzle-orm"
+import { db } from "@/db"
+import { worksites } from "@/db/schema"
 import { inspectionQueueStatuses } from "@/lib/services/operational-work-queue"
 import { getNavigationToggleState, routeIsEnabled } from "@/lib/services/module-toggles"
 import { getVisibleAreas } from "@/components/layout/nav-items"
@@ -74,7 +81,48 @@ export async function PreventionHome() {
         tone: "danger",
       }]
     : []
-  const attention = [...riskInformationItem, ...baseAttention]
+  // Cierre normativo: fuentes que viven en su propio servicio y piden su propio
+  // permiso (los servicios devuelven [] sin él). Salud sólo trae conteos por
+  // faena, nunca nombres ni diagnósticos (PER-12).
+  const permissions = session.user.permissions ?? []
+  const [healthRows, sealedWithoutDiffusion, substanceReminders] = await Promise.all([
+    routeIsEnabled("/prevencion/higiene", toggleState)
+      ? listHealthRecordsExpiring(30, { scope, permissions })
+      : Promise.resolve([]),
+    can(session, "prevention:risk:view") && routeIsEnabled("/prevencion/miper", toggleState)
+      ? listMiperSealedWithoutDiffusion({ userId: session.user.id, scope, permissions })
+      : Promise.resolve([]),
+    routeIsEnabled("/prevencion/sustancias", toggleState)
+      ? listSubstanceReminders({ userId: session.user.id, scope: serviceWorksiteScope(session), permissions })
+      : Promise.resolve([]),
+  ])
+  const substanceWorksiteIds = [...new Set(substanceReminders.flatMap((item) => item.worksiteId ? [item.worksiteId] : []))]
+  const substanceWorksiteNames = new Map(substanceWorksiteIds.length === 0 ? [] : (await db.select({ id: worksites.id, name: worksites.name })
+    .from(worksites).where(inArray(worksites.id, substanceWorksiteIds))).map((row) => [row.id, row.name] as const))
+  const closingItems: PreventionAttentionItem[] = [
+    ...buildHealthExpiringAttentionItems(healthRows),
+    ...sealedWithoutDiffusion.map((row) => ({
+      id: `miper-diffusion:${row.matrixId}:${row.versionNumber}`,
+      kind: "miper" as const,
+      title: `MIPER v${row.versionNumber} sellada sin difusión`,
+      detail: `Sellada el ${formatDate(row.approvedAt)} y sin registro de difusión a las personas trabajadoras ni al CPHS.`,
+      worksiteName: row.worksiteName,
+      dueDate: null,
+      href: `/prevencion/miper/${row.matrixId}`,
+      tone: "warning" as const,
+    })),
+    ...substanceReminders.map((item) => ({
+      id: item.id,
+      kind: "substances" as const,
+      title: item.title,
+      detail: item.detail,
+      worksiteName: item.worksiteId ? substanceWorksiteNames.get(item.worksiteId) ?? "Faena" : "Todas las faenas",
+      dueDate: item.dueDate,
+      href: item.href,
+      tone: item.tone,
+    })),
+  ].filter((item) => routeIsEnabled(item.href, toggleState))
+  const attention = [...riskInformationItem, ...closingItems, ...baseAttention]
 
   // I-11 (auditoría UI/UX 2026-08-25): "Atención requerida" —la única sección
   // accionable— aparecía DESPUÉS de una lista de 22 módulos que ya duplica el

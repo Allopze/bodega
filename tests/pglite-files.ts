@@ -329,6 +329,10 @@ export const pgliteTestFiles = [
   "lib/__tests__/prevention-cphs-deliveries-pglite.test.ts",
   "lib/__tests__/prevention-t3-contracts-pglite.test.ts",
   "lib/__tests__/prevention-lifting-pglite.test.ts",
+  "lib/__tests__/prevention-folios-pglite.test.ts",
+  "lib/__tests__/prevention-line-b-pglite.test.ts",
+  "lib/__tests__/prevention-cierre-f-pglite.test.ts",
+  "lib/__tests__/pdtp-cierre-linea-e.test.ts",
   "lib/__tests__/prevention-cphs-governance-pglite.test.ts",
   "lib/__tests__/prevention-department-pglite.test.ts",
   "lib/__tests__/prevention-reserved-cases-pglite.test.ts",
@@ -350,6 +354,7 @@ export const pgliteTestFiles = [
   "lib/__tests__/prevention-hygiene-pdtp-accreditation.test.ts",
   "lib/__tests__/prevention-heat-occupational-pglite.test.ts",
   "lib/__tests__/prevention-health-privacy-pglite.test.ts",
+  "lib/__tests__/prevention-health-expiring-pglite.test.ts",
   // N°50: el saneamiento de las exenciones previas antes del CHECK de motivo.
   "lib/__tests__/prevention-surveillance-exempt-migration.test.ts",
   "lib/__tests__/pdtp-occurrence-gap-obligation.test.ts",
