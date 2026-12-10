@@ -1,4 +1,5 @@
 import { REPORTE_EQUIPOS_FILAS } from "@/lib/sst/definitions/reporte-equipos-sections"
+import type { PaperHeaderRead } from "./header-read"
 
 /**
  * Lo puro de la lectura del «Reporte de Equipos» en papel: los tipos, la
@@ -59,6 +60,12 @@ export interface PaperReadResult {
   } | null
   /** Aviso para la persona («No se reconoció la tabla; marca a mano»). */
   warning: string | null
+  /**
+   * Lo manuscrito del encabezado (fecha, equipo, turno, horómetros). Lo escribe
+   * después la lectura en segundo plano (`paper-header-reads.ts`); falta en las
+   * páginas que nadie ha leído todavía o subidas con el lector apagado.
+   */
+  header?: PaperHeaderRead | null
 }
 
 export const EMPTY_READ: PaperReadResult = {

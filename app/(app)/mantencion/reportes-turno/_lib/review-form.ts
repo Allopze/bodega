@@ -1,7 +1,9 @@
 import { sectionAppliesToVehicleType } from "@/lib/prevention/inspections"
 import { REPORTE_EQUIPOS_SECTIONS } from "@/lib/sst/definitions/reporte-equipos-sections"
 import { proposedResult } from "@/lib/services/inspection-forms/paper-read"
+import type { HeaderSuggestion } from "@/lib/services/inspection-forms/header-read"
 import type {
+  IntakeHeaderReview,
   IntakeMarkResult,
   IntakePageReview,
   IntakeVehicleHints,
@@ -168,16 +170,18 @@ export function initialMarks(extraction: IntakePageReview["extraction"]): Record
 export function initialFormState(review: IntakePageReview, date: string): ReviewFormState {
   const { extraction, page } = review
   const firmas = extraction.ink?.firmas
+  // Lo manuscrito que leyó la máquina (si ya terminó): equipo, turno y horómetros llegan propuestos.
+  const suggestion = review.header?.suggestion
   return {
-    vehicleId: "",
+    vehicleId: suggestion?.vehicleId && review.vehicles.some((vehicle) => vehicle.id === suggestion.vehicleId) ? suggestion.vehicleId : "",
     date,
     folio: extraction.folio ?? page.folio ?? "",
-    turno: "",
+    turno: suggestion?.turno ?? "",
     area: "",
     operadorEntrante: "",
     operadorSaliente: "",
-    horometroInicio: "",
-    horometroTermino: "",
+    horometroInicio: suggestion?.horometroInicio ?? "",
+    horometroTermino: suggestion?.horometroTermino ?? "",
     marks: initialMarks(extraction),
     controlMantencion: {},
     observaciones: "",
@@ -187,6 +191,52 @@ export function initialFormState(review: IntakePageReview, date: string): Review
     firmas: { entrante: firmas?.entrante ?? false, saliente: firmas?.saliente ?? false, supervisor: firmas?.supervisor ?? false },
     supervisorName: "",
   }
+}
+
+/**
+ * Lo leído del encabezado cuando la lectura termina con la pantalla ya abierta: completa sólo lo que
+ * la persona no tocó (campo vacío y, para la fecha, la misma con que se abrió). Nunca pisa lo tecleado.
+ */
+export function applyHeaderSuggestion(
+  state: ReviewFormState,
+  suggestion: HeaderSuggestion,
+  options: { openedDate: string; vehicleIds: readonly string[] },
+): ReviewFormState {
+  const next = { ...state }
+  if (!next.vehicleId && suggestion.vehicleId && options.vehicleIds.includes(suggestion.vehicleId)) next.vehicleId = suggestion.vehicleId
+  if (next.date === options.openedDate && suggestion.date) next.date = suggestion.date
+  if (!next.turno.trim() && suggestion.turno) next.turno = suggestion.turno
+  if (!next.horometroInicio.trim() && suggestion.horometroInicio) next.horometroInicio = suggestion.horometroInicio
+  if (!next.horometroTermino.trim() && suggestion.horometroTermino) next.horometroTermino = suggestion.horometroTermino
+  return next
+}
+
+/** Campo del formulario ↔ campo del encabezado leído. */
+const HEADER_FIELD_OF = {
+  vehicleId: { read: "equipo", suggested: "vehicleId" },
+  date: { read: "fecha", suggested: "date" },
+  turno: { read: "turno", suggested: "turno" },
+  horometroInicio: { read: "inicio", suggested: "horometroInicio" },
+  horometroTermino: { read: "termino", suggested: "horometroTermino" },
+} as const
+
+/**
+ * El aviso bajo un campo del encabezado según lo leído: si el valor es el propuesto, que se confirme
+ * con la foto; si se leyó algo pero no calzó (equipo de otra faena, fecha fuera de rango, horómetro
+ * que no cuadra), qué se leyó, para que la persona lo busque en la foto. `undefined` = nada que decir.
+ */
+export function headerFieldNote(
+  field: keyof typeof HEADER_FIELD_OF,
+  value: string,
+  header: IntakeHeaderReview | undefined,
+): string | undefined {
+  if (!header || header.view !== "done") return undefined
+  const { read, suggested } = HEADER_FIELD_OF[field]
+  const proposal = header.suggestion[suggested]
+  if (proposal && value === proposal) return "Leído del papel: confírmalo con la foto."
+  const raw = header.read?.[read]?.trim()
+  if (!proposal && raw) return `Se leyó «${raw.slice(0, 30)}», pero no calza: revísalo en la foto.`
+  return undefined
 }
 
 export function markOf(state: Pick<ReviewFormState, "marks">, itemId: string): MarkState {

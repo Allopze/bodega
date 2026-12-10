@@ -184,6 +184,11 @@ services:
       - BACKUP_ENCRYPTION_PASSPHRASE=${BACKUP_ENCRYPTION_PASSPHRASE:-}
       - BACKUP_SCRIPTS_PATH=${BACKUP_SCRIPTS_PATH:-}
       - NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA=${NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA:-}
+      # Lector LOCAL de la letra de los Reportes de turno (servicio `lector-manuscrito`).
+      # Vacío = apagado: las páginas se cargan igual y el encabezado se teclea.
+      # Encendido: PAPER_READER_URL=http://lector-manuscrito:8080 (docs/deploy/LECTOR_MANUSCRITO.md).
+      - PAPER_READER_URL=${PAPER_READER_URL:-}
+      - PAPER_READER_TIMEOUT_MS=${PAPER_READER_TIMEOUT_MS:-}
     volumes:
       - bodega-storage:/data/storage
       # Destino local de los respaldos: volumen nombrado por defecto, o bind
@@ -293,6 +298,13 @@ services:
       - ONWAY_CAPTCHA_SOLVER=${ONWAY_CAPTCHA_SOLVER:-false}
       - ONWAY_CAPTCHA_PROFILE_DIR=${ONWAY_CAPTCHA_PROFILE_DIR:-/data/onway-profile}
       - ONWAY_VISION_MODEL_PATH=${ONWAY_VISION_MODEL_PATH:-/data/onway-models/recaptcha_cls.onnx}
+      # Lector de letra manuscrita: el restore lo deja encendido o apagado como estaba.
+      - PAPER_READER_URL=${PAPER_READER_URL:-}
+      - PAPER_READER_TIMEOUT_MS=${PAPER_READER_TIMEOUT_MS:-}
+      - PAPER_READER_THREADS=${PAPER_READER_THREADS:-}
+      - PAPER_READER_MEM_LIMIT=${PAPER_READER_MEM_LIMIT:-}
+      - PAPER_READER_MODEL=${PAPER_READER_MODEL:-}
+      - PAPER_READER_MMPROJ=${PAPER_READER_MMPROJ:-}
       # Wialon: mismo respaldo del .env que la app (el token guardado en la
       # plataforma va cifrado en system_settings, dentro del dump).
       - WIALON_BASE_URL=${WIALON_BASE_URL:-https://hst-api.wialon.com}
@@ -1419,6 +1431,65 @@ services:
     volumes:
       - bodega-onway-models:/data/onway-models
 
+  # Lector LOCAL de letra manuscrita de los Reportes de turno (2026-12-10):
+  # llama.cpp sirviendo Qwen3-VL-2B (Apache-2.0) sólo dentro de la red de
+  # Compose, sin puertos publicados y con `--offline`: las fotos de los papeles
+  # no salen del servidor. La app le manda el encabezado de cada página después
+  # de la subida, de a una (~20 s por página con 4 núcleos, ~3,6 GB de RAM).
+  #
+  # No va en el deploy: se instala el modelo una vez y se levanta a mano.
+  #   docker compose run --rm install-paper-reader-model
+  #   docker compose --profile lector up -d lector-manuscrito
+  #   (y PAPER_READER_URL=http://lector-manuscrito:8080 en el .env de `app`)
+  #
+  # El modelo es configurable (PAPER_READER_MODEL / PAPER_READER_MMPROJ, archivos
+  # del volumen), pero cambiarlo obliga a volver a medir contra las
+  # transcripciones antes de usarlo. Las banderas son las de la medición.
+  lector-manuscrito:
+    profiles: ["lector"]
+    image: ghcr.io/ggml-org/llama.cpp:server-b13151
+    restart: unless-stopped
+    command:
+      - --model
+      - /models/${PAPER_READER_MODEL:-Qwen3VL-2B-Instruct-Q4_K_M.gguf}
+      - --mmproj
+      - /models/${PAPER_READER_MMPROJ:-mmproj-Qwen3VL-2B-Instruct-F16.gguf}
+      - --offline
+      - --no-webui
+      - --ctx-size
+      - "4096"
+      # Una petición a la vez: la app lee las páginas en fila.
+      - --parallel
+      - "1"
+      - --threads
+      - "${PAPER_READER_THREADS:-4}"
+      # Sin esto llama.cpp usa el mínimo del modelo y una página tarda ~8 veces más.
+      - --image-min-tokens
+      - "64"
+      - --temp
+      - "0"
+      - --cache-ram
+      - "0"
+      - --flash-attn
+      - auto
+    volumes:
+      - bodega-paper-reader-models:/models:ro
+    mem_limit: ${PAPER_READER_MEM_LIMIT:-5g}
+    # El healthcheck viene en la imagen (curl a /health en :8080).
+
+  # One-shot MANUAL: descarga el modelo del lector (≈1,9 GB) al volumen y
+  # verifica el sha256 de cada archivo. Se corre una vez por host.
+  #
+  #   docker compose run --rm install-paper-reader-model
+  install-paper-reader-model:
+    image: ghcr.io/${GITHUB_REPOSITORY:-chome/bodega}:${IMAGE_TAG:-latest}
+    restart: "no"
+    entrypoint: ["node", "scripts/install-paper-reader-model.mjs"]
+    environment:
+      - PAPER_READER_MODELS_DIR=/models
+    volumes:
+      - bodega-paper-reader-models:/models
+
   # One-shot de sólo lectura: qué sesión de Auth0 tiene guardada el scraper de
   # OnWay y desde cuándo. Perderla obliga a resolver el primer CAPTCHA otra vez,
   # así que se consulta antes de cualquier rotación manual.
@@ -1471,3 +1542,6 @@ volumes:
   # Modelo ONNX del clasificador de captchas (AGPL-3.0). Se llena con
   # `docker compose run --rm install-onway-vision-model`.
   bodega-onway-models:
+  # Modelo GGUF del lector de letra manuscrita (Qwen3-VL-2B, Apache-2.0). Se
+  # llena con `docker compose run --rm install-paper-reader-model`.
+  bodega-paper-reader-models:

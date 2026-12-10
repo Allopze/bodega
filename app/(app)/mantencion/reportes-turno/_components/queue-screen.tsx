@@ -54,9 +54,7 @@ function PageRow({ page, showWorksite, status }: { page: IntakePageSummary; show
         </div>
         {notices.length > 0 && (
           <div className="flex shrink-0 flex-wrap justify-end gap-1">
-            {notices.map((notice) => notice.tone === "danger"
-              ? <Badge key={notice.key} variant="danger">{notice.label}</Badge>
-              : <Badge key={notice.key} variant="warning">{notice.label}</Badge>)}
+            {notices.map((notice) => <Badge key={notice.key} variant={notice.tone}>{notice.label}</Badge>)}
           </div>
         )}
       </Link>

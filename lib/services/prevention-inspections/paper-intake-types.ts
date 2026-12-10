@@ -1,4 +1,5 @@
 import type { PaperReadResult } from "@/lib/services/inspection-forms/paper-read"
+import type { HeaderReadView, HeaderSuggestion, HeaderValues } from "@/lib/services/inspection-forms/header-read"
 
 /**
  * Contrato de la carga de «Reporte de Equipos» en papel (2026-12-09).
@@ -34,6 +35,8 @@ export interface IntakePageSummary {
   fallaRows: number
   /** Filas que la persona debe decidir mirando la foto (sin propuesta). */
   undecidedRows: number
+  /** Estado de la lectura de lo manuscrito del encabezado. */
+  headerRead: HeaderReadView
   uploadedAt: string
   uploadedByName: string | null
   /** Registrada: la ejecución creada o completada. */
@@ -75,9 +78,21 @@ export interface IntakeVehicleHints {
   lastMeter: { value: string; date: string } | null
 }
 
+/** Lo manuscrito del encabezado, para la revisión. */
+export interface IntakeHeaderReview {
+  view: HeaderReadView
+  /** Propuesta para el formulario; con `view !== "done"`, todo en `null`. */
+  suggestion: HeaderSuggestion
+  /** Lo transcrito, sin los campos que no traen tinta: para decir «en el papel parece decir…». */
+  read: HeaderValues | null
+}
+
 /** Todo lo que necesita la pantalla de revisión de una página. */
 export interface IntakePageReview {
   page: IntakePageSummary
+  /** El día con que se calcularon los programados: `?fecha=`, la leída del papel, la sugerida u hoy. */
+  date: string
+  header: IntakeHeaderReview
   /** URL de la imagen de la página (ruta autenticada). */
   imageUrl: string
   extraction: PaperReadResult

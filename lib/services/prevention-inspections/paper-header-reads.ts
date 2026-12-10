@@ -1,0 +1,176 @@
+import { and, asc, eq, sql } from "drizzle-orm"
+import { after } from "next/server"
+import { db } from "@/db"
+import { preventionInspectionIntakePages } from "@/db/schema"
+import { withCronLock } from "@/lib/services/cron-lock"
+import { prepareHeader, FIELD_INK_THRESHOLD } from "@/lib/services/inspection-forms/header-fields"
+import {
+  HEADER_FIELDS,
+  HEADER_READ_MAX_ATTEMPTS,
+  HEADER_READ_STALE_MINUTES,
+  HEADER_READER_VERSION,
+  type HeaderField,
+  type PaperHeaderRead,
+} from "@/lib/services/inspection-forms/header-read"
+import {
+  paperReaderHealthy,
+  paperReaderUrl,
+  transcribeHeaderMosaic,
+} from "@/lib/services/inspection-forms/paper-reader-client"
+import { readBuffer } from "@/lib/storage/helpers"
+import { resolveInspectionEvidenceFile } from "@/lib/storage/config"
+import { logger } from "@/lib/logger"
+
+/* ── Lectura de lo manuscrito del encabezado, en segundo plano (2026-12-10) ──
+ * Una página tarda ~20 s en el lector local, así que no se lee en la subida:
+ * la subida deja la página PENDIENTE y esto la lee después, de a una (el
+ * servidor del modelo atiende una petición a la vez). Lo leído queda en
+ * `extraction.header` de la página; la propuesta para el formulario se arma al
+ * abrir la revisión (`suggestFromHeader`), porque depende de la flota y de los
+ * horómetros conocidos de ese momento.
+ *
+ * Quién la dispara: la subida (`after()` de la ruta) y la cola y la revisión al
+ * abrirse, por si el lector estaba caído al subir. Un candado de Postgres
+ * (`withCronLock`, sin bitácora) deja una sola corrida a la vez en todo el
+ * servidor; cada página se toma con `FOR UPDATE SKIP LOCKED`.
+ */
+
+const JOB_NAME = "paper-header-reads"
+/** Una lectura que quedó «leyendo» más que esto murió con el proceso: se vuelve a tomar. */
+const STALE_READING_MINUTES = HEADER_READ_STALE_MINUTES
+/** Espera antes de reintentar una página que falló. */
+const RETRY_AFTER_MINUTES = 5
+
+type HeaderJson = PaperHeaderRead
+
+function headerState(previous: Partial<HeaderJson> | null, patch: Partial<HeaderJson>): HeaderJson {
+  return {
+    readerVersion: HEADER_READER_VERSION,
+    attempts: previous?.attempts ?? 0,
+    status: "queued",
+    ...previous,
+    ...patch,
+    updatedAt: new Date().toISOString(),
+  }
+}
+
+async function writeHeader(pageId: string, header: HeaderJson): Promise<void> {
+  // Sólo la clave `header`: el resto de la lectura (marcas, folio) no se toca.
+  await db.update(preventionInspectionIntakePages)
+    .set({ extraction: sql`jsonb_set(${preventionInspectionIntakePages.extraction}, '{header}', ${JSON.stringify(header)}::jsonb)` })
+    .where(eq(preventionInspectionIntakePages.id, pageId))
+}
+
+/** Condición SQL: páginas pendientes cuyo encabezado espera lectura (o reintento). */
+const NEEDS_READ = sql`(
+  ${preventionInspectionIntakePages.extraction}->'header' IS NULL
+  OR ${preventionInspectionIntakePages.extraction}->'header'->>'status' = 'queued'
+  OR (
+    ${preventionInspectionIntakePages.extraction}->'header'->>'status' IN ('reading', 'failed')
+    AND coalesce((${preventionInspectionIntakePages.extraction}->'header'->>'attempts')::int, 0) < ${HEADER_READ_MAX_ATTEMPTS}
+    AND (${preventionInspectionIntakePages.extraction}->'header'->>'updatedAt')::timestamptz < now() - CASE
+      WHEN ${preventionInspectionIntakePages.extraction}->'header'->>'status' = 'reading'
+        THEN ${sql.raw(`interval '${STALE_READING_MINUTES} minutes'`)}
+      ELSE ${sql.raw(`interval '${RETRY_AFTER_MINUTES} minutes'`)}
+    END
+  )
+)`
+
+/** Toma la próxima página por leer y la marca «leyendo» (suma un intento). */
+async function claimNextPage(): Promise<{ id: string; path: string; header: HeaderJson } | null> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select({
+      id: preventionInspectionIntakePages.id,
+      path: preventionInspectionIntakePages.path,
+      header: sql<Partial<HeaderJson> | null>`${preventionInspectionIntakePages.extraction}->'header'`,
+    })
+      .from(preventionInspectionIntakePages)
+      .where(and(eq(preventionInspectionIntakePages.status, "pending"), NEEDS_READ))
+      .orderBy(asc(preventionInspectionIntakePages.createdAt), asc(preventionInspectionIntakePages.id))
+      .limit(1)
+      .for("update", { skipLocked: true })
+    if (!row) return null
+    const header = headerState(row.header, { status: "reading", attempts: (row.header?.attempts ?? 0) + 1, error: null })
+    await tx.update(preventionInspectionIntakePages)
+      .set({ extraction: sql`jsonb_set(${preventionInspectionIntakePages.extraction}, '{header}', ${JSON.stringify(header)}::jsonb)` })
+      .where(eq(preventionInspectionIntakePages.id, row.id))
+    return { id: row.id, path: row.path, header }
+  })
+}
+
+/** Lee una página ya tomada y guarda el resultado. Nunca lanza: una página que falla no frena la cola. */
+async function readClaimedPage(url: string, page: { id: string; path: string; header: HeaderJson }): Promise<"done" | "failed"> {
+  try {
+    const absolute = resolveInspectionEvidenceFile(page.path)
+    if (!absolute) throw new Error("Ruta de la página inválida.")
+    const prepared = await prepareHeader(await readBuffer(absolute))
+    if (!prepared) {
+      // Sin tabla no hay encabezado que ubicar: reintentar no cambia nada.
+      await writeHeader(page.id, headerState(page.header, {
+        status: "failed", attempts: HEADER_READ_MAX_ATTEMPTS, error: "No se reconoció la tabla de la página.",
+      }))
+      return "failed"
+    }
+    const ink = Object.fromEntries(HEADER_FIELDS.map((field) => [field, prepared.ink[field] >= FIELD_INK_THRESHOLD])) as Record<HeaderField, boolean>
+    const { values, model, ms } = await transcribeHeaderMosaic(url, prepared.mosaic)
+    await writeHeader(page.id, headerState(page.header, { status: "done", raw: values, ink, model, ms, error: null }))
+    return "done"
+  } catch (error) {
+    logger.warn("[paper-header-reads] no se pudo leer el encabezado", { pageId: page.id, error: error instanceof Error ? error.message : String(error) })
+    await writeHeader(page.id, headerState(page.header, {
+      status: "failed", error: error instanceof Error ? error.message.slice(0, 200) : "Error desconocido",
+    })).catch((writeError) => logger.error("[paper-header-reads] no se pudo guardar la falla", writeError))
+    return "failed"
+  }
+}
+
+export interface DrainResult {
+  read: number
+  failed: number
+  /** Por qué no se leyó nada: lector apagado o sin responder. */
+  skipped?: "disabled" | "unavailable"
+}
+
+/**
+ * Lee todas las páginas que esperan, de a una, hasta vaciar la cola o pasar
+ * `deadlineMs`. Si el lector no responde no toca ninguna página (no gasta
+ * intentos): se reintenta en el próximo disparo.
+ */
+export async function drainPaperHeaderReads(options: { deadlineMs?: number } = {}): Promise<DrainResult> {
+  const url = paperReaderUrl()
+  if (!url) return { read: 0, failed: 0, skipped: "disabled" }
+  if (!(await paperReaderHealthy(url))) return { read: 0, failed: 0, skipped: "unavailable" }
+  const deadline = Date.now() + (options.deadlineMs ?? 30 * 60_000)
+  const result: DrainResult = { read: 0, failed: 0 }
+  while (Date.now() < deadline) {
+    const page = await claimNextPage()
+    if (!page) break
+    const outcome = await readClaimedPage(url, page)
+    if (outcome === "done") result.read++
+    else result.failed++
+  }
+  if (result.read + result.failed > 0) logger.info("[paper-header-reads] corrida", result)
+  return result
+}
+
+/** `true` si el lector está configurado (la app lo encola y muestra su estado). */
+export function paperHeaderReaderEnabled(): boolean {
+  return paperReaderUrl() !== null
+}
+
+/**
+ * Dispara la lectura en segundo plano si hay lector y nadie más la está
+ * corriendo. Vuelve enseguida: la corrida sigue en un `after()` (el servidor la
+ * espera en un apagado ordenado). Fuera de un request (scripts, pruebas) la
+ * corrida sigue igual, sin `after()`.
+ */
+export function kickPaperHeaderReads(): void {
+  if (!paperHeaderReaderEnabled()) return
+  const execution = withCronLock(JOB_NAME, () => drainPaperHeaderReads(), { ledger: false })
+    .then(() => undefined, (error: unknown) => { logger.error("[paper-header-reads] falló la corrida", error) })
+  try {
+    after(() => execution)
+  } catch {
+    // Fuera de un request `after()` lanza; la corrida ya está en marcha.
+  }
+}

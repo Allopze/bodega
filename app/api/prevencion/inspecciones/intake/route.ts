@@ -6,6 +6,7 @@ import { guardPermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { validateFileBuffer, MimeType } from "@/lib/file-validation"
 import { ingestPaperUpload } from "@/lib/services/prevention-inspections"
+import { kickPaperHeaderReads } from "@/lib/services/prevention-inspections/paper-header-reads"
 import type { IngestUploadResult } from "@/lib/services/prevention-inspections/paper-intake-types"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
@@ -95,8 +96,11 @@ export async function POST(request: Request) {
     }
   } catch (err) {
     logger.error("[inspecciones/intake]", err)
-    // Lo ya guardado de los archivos anteriores no se pierde: queda pendiente.
+    // Lo ya guardado de los archivos anteriores no se pierde: queda pendiente (y se lee igual).
+    if (combined.created.length > 0) kickPaperHeaderReads()
     return NextResponse.json({ error: safeActionMessage(err, "Error al subir los reportes."), partial: combined }, { status: 400 })
   }
+  // Lo manuscrito del encabezado se lee después de responder: ~20 s por página en el lector local.
+  if (combined.created.length > 0) kickPaperHeaderReads()
   return NextResponse.json(combined, { status: 201 })
 }

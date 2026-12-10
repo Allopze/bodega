@@ -1,0 +1,129 @@
+# Lector de letra manuscrita (Reportes de turno)
+
+Cuando un supervisor sube las fotos de los Reportes de Equipos en
+**Mantención › Reportes de turno**, la app lee en segundo plano el encabezado
+escrito a mano de cada página (fecha, código del equipo, turno, horómetro de
+inicio y de término) y lo deja propuesto en la pantalla de revisión. La persona
+confirma o corrige mirando la foto; nada se registra sin su confirmación.
+
+Todo pasa dentro del servidor. La app recorta el encabezado y se lo manda al
+servicio `lector-manuscrito` de `docker-compose.yml`: llama.cpp con el modelo
+**Qwen3-VL-2B-Instruct** (Q4_K_M, licencia Apache-2.0). El servicio corre sin
+puertos publicados y con `--offline`, así que las fotos de los reportes no
+salen del servidor y no se usa ninguna API externa.
+
+Con el lector apagado (`PAPER_READER_URL` vacía) la carga funciona igual que
+antes y el encabezado se teclea.
+
+## Lo que se midió (2026-12-10)
+
+Se midió con 56 páginas reales transcritas a mano, con este mismo recorte, el
+mismo modelo y las mismas banderas. Las fotos y las transcripciones no están en
+el repositorio porque tienen datos personales.
+
+| Campo | Propuesto bien | Propuesto mal | Sin proponer |
+| --- | --- | --- | --- |
+| Fecha | 44 | 3 | 9 |
+| Equipo | 53 | 2 | 1 |
+| Turno | 40 | 0 | 16 |
+| Horómetro inicio | 38 | 2 | 16 |
+| Horómetro término | 39 | 1 | 16 |
+
+- Cuando un valor leído no calza, se deja vacío en vez de proponerlo mal. Una
+  fecha fuera de la ventana de 14 días, un equipo que no está en la faena o un
+  horómetro que no cuadra con las lecturas conocidas del equipo quedan vacíos.
+  La pantalla muestra lo que se leyó para que la persona lo revise en la foto.
+- **Turno «B»**: 10 de las 56 páginas dicen «B», y la plantilla sólo tiene
+  Día, Tarde y Noche. Esas páginas quedan sin turno propuesto hasta que la
+  plantilla tenga esa opción. «D» se propone como Día y «N» como Noche.
+- En la máquina de desarrollo (Oracle A1, ARM, 4 núcleos) tarda ~20 s por
+  página y usa ~3,6 GB de RAM. **No se midió en el servidor de producción
+  (x86).**
+- Con la CPU ocupada por otras cosas, tarda bastante más. En la prueba del
+  2026-12-10, `next dev` compilaba en la misma máquina mientras llama.cpp usaba
+  4 hilos en 4 núcleos. Las páginas tardaron entre 36 y 161 s y una pasó el
+  tope de 180 s. Esa página se volvió a intentar sola 5 minutos después y se
+  leyó bien. Si en producción la app y el lector comparten núcleos, prueba
+  `PAPER_READER_THREADS` por debajo del número de núcleos y mide antes de
+  dejarlo así. Eso no se midió.
+
+## Encenderlo
+
+En el servidor, desde la carpeta del compose:
+
+```bash
+# 1. Descargar el modelo (≈1,9 GB) al volumen bodega-paper-reader-models.
+#    Verifica el sha256 de cada archivo; si ya está, no vuelve a bajarlo.
+docker compose run --rm install-paper-reader-model
+
+# 2. Levantar el lector (perfil aparte: el deploy no lo toca).
+docker compose --profile lector up -d lector-manuscrito
+
+# 3. Esperar a que quede healthy (carga el modelo en ~10-30 s).
+docker compose --profile lector ps lector-manuscrito
+```
+
+Después agrega esta línea al `.env` del servidor y recrea `app`:
+
+```bash
+PAPER_READER_URL=http://lector-manuscrito:8080
+```
+
+```bash
+docker compose up -d --no-deps --force-recreate app
+```
+
+Para comprobarlo, sube una página en Reportes de turno. En la cola aparece la
+marca «Leyendo la letra» mientras se lee. Al abrir la página ya leída, los
+campos vienen llenos con la nota «Leído del papel: confírmalo con la foto».
+
+## Apagarlo
+
+Deja `PAPER_READER_URL=` vacía y recrea `app`. Después, si quieres liberar la
+memoria, detén el lector:
+
+```bash
+docker compose --profile lector stop lector-manuscrito
+```
+
+Si el lector se cae o no responde con la URL configurada, las páginas quedan en
+cola sin gastar intentos. La app revisa `/health` antes de tomar páginas y
+vuelve a probar con la siguiente subida o cuando alguien abre la cola o una
+revisión. Mientras tanto, la revisión espera 5 minutos y después pide completar
+el encabezado mirando la foto. Si el lector responde pero falla con una página,
+esa página tiene 3 intentos. Si fallan los 3, la revisión dice «No se pudo leer
+la letra» y el encabezado se teclea.
+
+## Variables
+
+| Variable | Dónde | Por defecto | Para qué |
+| --- | --- | --- | --- |
+| `PAPER_READER_URL` | `app` | vacía (apagado) | URL del servicio. |
+| `PAPER_READER_TIMEOUT_MS` | `app` | `180000` | Tope por página. |
+| `PAPER_READER_THREADS` | `lector-manuscrito` | `4` | Núcleos que usa llama.cpp. |
+| `PAPER_READER_MEM_LIMIT` | `lector-manuscrito` | `5g` | Tope de memoria del contenedor. |
+| `PAPER_READER_MODEL` | `lector-manuscrito` | `Qwen3VL-2B-Instruct-Q4_K_M.gguf` | Archivo del modelo en el volumen. |
+| `PAPER_READER_MMPROJ` | `lector-manuscrito` | `mmproj-Qwen3VL-2B-Instruct-F16.gguf` | Proyector de visión en el volumen. |
+
+## Cambiar de modelo
+
+El modelo se puede cambiar copiando otros GGUF al volumen y usando
+`PAPER_READER_MODEL` / `PAPER_READER_MMPROJ`. **Antes de usarlo, mídelo** contra
+las transcripciones: en la comparación del 2026-12-10, Qwen3.5-4B no fue
+significativamente mejor (83 % contra 80 %, p≈0,23) y GLM-OCR y LightOnOCR
+fueron peores. Cada lectura guarda el nombre del modelo y la versión del
+recorte (`HEADER_READER_VERSION`) junto al resultado. Así se puede saber qué
+modelo leyó cada página.
+
+## Dónde está el código
+
+- `lib/services/inspection-forms/header-fields.ts`: endereza el encabezado,
+  ubica cada campo, mide si tiene tinta y arma el mosaico que se manda al modelo.
+- `lib/services/inspection-forms/paper-reader-client.ts`: la llamada a
+  llama-server (prompt y esquema JSON).
+- `lib/services/inspection-forms/header-read.ts`: normaliza lo leído y decide
+  qué proponer: ventana de fechas, código de equipo más cercano de la flota de
+  la faena, regla del turno y cuadre de horómetros con las lecturas conocidas.
+- `lib/services/prevention-inspections/paper-header-reads.ts`: la cola en
+  segundo plano. Guarda el resultado en `extraction.header` de cada página, sin
+  migración.

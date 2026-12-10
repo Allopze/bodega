@@ -311,6 +311,10 @@ ENV_WHITELIST=(
   # El contenido del perfil (cookies de Auth0) NO se respalda: vive en su propio
   # volumen, fuera de bodega-storage (ver ADR-001, enmienda 2026-11-25).
   ONWAY_CAPTCHA_SOLVER ONWAY_CAPTCHA_PROFILE_DIR ONWAY_VISION_MODEL_PATH
+  # Lector local de letra manuscrita (Reportes de turno): no son secretos, pero un
+  # restore debe dejarlo encendido o apagado como estaba, con el mismo modelo.
+  PAPER_READER_URL PAPER_READER_TIMEOUT_MS
+  PAPER_READER_THREADS PAPER_READER_MEM_LIMIT PAPER_READER_MODEL PAPER_READER_MMPROJ
   # Talana, Copec, VisionLink y Resend: estas variables son el respaldo del servidor.
   # Lo que se guarde desde la plataforma vive cifrado en system_settings (va en el
   # dump) y sólo se abre con DTE_SETTINGS_KEYRING, que también se respalda acá.

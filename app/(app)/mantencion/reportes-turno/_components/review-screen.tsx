@@ -20,11 +20,13 @@ import { registerIntakePageAction } from "../actions"
 import { QUEUE_PATH, pageTitle } from "../_lib/queue"
 import {
   acopladoUsedOnPaper,
+  applyHeaderSuggestion,
   buildRegisterInput,
   controlMantencionItems,
   defaultClosingResult,
   fillUnansweredNormal,
   hasAcopladoColumn,
+  headerFieldNote,
   hintsFor,
   initialFormState,
   markTotals,
@@ -107,6 +109,35 @@ function focusField(key: string) {
 
 const FIELD_ORDER = ["vehicleId", "date", "folio", "turno", "area", "operadorEntrante", "operadorSaliente", "horometroInicio", "horometroTermino", "marks", "firmas"]
 
+/** Cada cuánto se pregunta si terminó la lectura de la letra, y hasta cuándo (una página tarda ~20 s; con cola, más). */
+const HEADER_POLL_MS = 5_000
+const HEADER_POLL_MAX_MS = 5 * 60_000
+
+/**
+ * Mientras la máquina lee la letra del encabezado, refresca la revisión cada pocos segundos. El
+ * refresco no desmonta la pantalla: lo tecleado se conserva y lo leído entra por `applyHeaderSuggestion`.
+ * Devuelve `true` cuando deja de esperar (el lector puede estar caído): la pantalla deja de prometer
+ * que lo leído llega en segundos.
+ */
+function useRefreshWhileReading(active: boolean): boolean {
+  const router = useRouter()
+  const [gaveUp, setGaveUp] = React.useState(false)
+  React.useEffect(() => {
+    if (!active) return
+    const started = Date.now()
+    const timer = window.setInterval(() => {
+      if (Date.now() - started > HEADER_POLL_MAX_MS) {
+        window.clearInterval(timer)
+        setGaveUp(true)
+        return
+      }
+      router.refresh()
+    }, HEADER_POLL_MS)
+    return () => window.clearInterval(timer)
+  }, [active, router])
+  return active && gaveUp
+}
+
 /**
  * Revisión de una página: foto fija a la izquierda, formulario a la derecha (apiladas en móvil).
  * Lo que leyó la máquina llega propuesto; la persona elige equipo y fecha, teclea lo manuscrito,
@@ -127,6 +158,21 @@ export function ReviewScreen({ review, reviewDate }: {
   const [errors, setErrors] = React.useState<Record<string, string>>({})
   const [controlOpen, setControlOpen] = React.useState(extraction.ink?.controlMantencion ?? false)
   const [discardOpen, setDiscardOpen] = React.useState(false)
+
+  // La letra del encabezado se lee en segundo plano: si todavía no termina, se espera y lo leído
+  // completa sólo los campos que sigan sin tocar.
+  const headerView = review.header.view
+  const openedDate = React.useRef(reviewDate)
+  const appliedHeader = React.useRef(headerView === "done")
+  const headerSlow = useRefreshWhileReading(headerView === "pending" && page.status === "pending")
+  React.useEffect(() => {
+    if (headerView !== "done" || appliedHeader.current) return
+    appliedHeader.current = true
+    setState((current) => applyHeaderSuggestion(current, review.header.suggestion, {
+      openedDate: openedDate.current,
+      vehicleIds: vehicles.map((vehicle) => vehicle.id),
+    }))
+  }, [headerView, review.header.suggestion, vehicles])
 
   const sectionVehicleTypes = React.useMemo(() => requirements?.sectionVehicleTypes ?? {}, [requirements])
   const vehicleType = state.vehicleId ? vehicleLabelledType(vehicles, state.vehicleId) : null
@@ -214,6 +260,17 @@ export function ReviewScreen({ review, reviewDate }: {
           </Callout>
         )}
         {extraction.warning && <Callout tone="warning">{extraction.warning}</Callout>}
+        {!readOnly && headerView === "pending" && headerSlow && (
+          <Callout tone="info">La lectura de la letra está tardando: completa el encabezado mirando la foto.</Callout>
+        )}
+        {!readOnly && headerView === "pending" && !headerSlow && (
+          <Callout tone="info" title="Leyendo la letra del encabezado">
+            Equipo, fecha, turno y horómetros llegan propuestos en unos segundos. Puedes empezar: lo leído sólo completa lo que sigas sin tocar.
+          </Callout>
+        )}
+        {!readOnly && headerView === "failed" && (
+          <Callout tone="info">No se pudo leer la letra de esta página: completa el encabezado mirando la foto.</Callout>
+        )}
         {duplicateOf && (
           <Callout tone="warning" title="Posible duplicado">
             El N° impreso ya está en otra página registrada{duplicateOf.runCode ? ` (${duplicateOf.runCode})` : ""}.{" "}
@@ -227,7 +284,12 @@ export function ReviewScreen({ review, reviewDate }: {
             <section className="space-y-3" aria-label="Equipo y fecha">
               <SectionTitle>Equipo y fecha</SectionTitle>
               <div id="rf-vehicleId">
-                <Field label="Equipo" required error={errorFor("vehicleId")} helper={planned.length > 0 ? "Los equipos con reporte programado ese día van primero." : undefined}>
+                <Field
+                  label="Equipo"
+                  required
+                  error={errorFor("vehicleId")}
+                  helper={headerFieldNote("vehicleId", state.vehicleId, review.header) ?? (planned.length > 0 ? "Los equipos con reporte programado ese día van primero." : undefined)}
+                >
                   <div className="space-y-2">
                     {planned.length > 0 && (
                       <div role="group" aria-label="Equipos con reporte programado" className="flex flex-wrap gap-1.5">
@@ -259,7 +321,9 @@ export function ReviewScreen({ review, reviewDate }: {
                     label="Fecha del turno"
                     required
                     error={errorFor("date")}
-                    helper={dateLoading ? "Buscando los reportes programados de ese día…" : page.suggestedDate ? `Sugerida: ${formatDate(page.suggestedDate)}` : undefined}
+                    helper={dateLoading
+                      ? "Buscando los reportes programados de ese día…"
+                      : headerFieldNote("date", state.date, review.header) ?? (page.suggestedDate ? `Sugerida: ${formatDate(page.suggestedDate)}` : undefined)}
                   >
                     <DatePicker value={state.date} onChange={changeDate} ariaLabel="Fecha del turno" />
                   </Field>
@@ -277,7 +341,7 @@ export function ReviewScreen({ review, reviewDate }: {
               <SectionTitle>Turno y operadores</SectionTitle>
               {requirements && requirements.turnoOptions.length > 0 && (
                 <div id="rf-turno">
-                  <Field label="Turno" error={errorFor("turno")}>
+                  <Field label="Turno" error={errorFor("turno")} helper={headerFieldNote("turno", state.turno, review.header)}>
                     <div role="group" aria-label="Turno" className="flex flex-wrap gap-1.5">
                       {requirements.turnoOptions.map((option) => (
                         <Chip key={option.value} active={state.turno === option.value} onClick={() => set("turno", state.turno === option.value ? "" : option.value)}>
@@ -312,7 +376,7 @@ export function ReviewScreen({ review, reviewDate }: {
               <datalist id="rf-operadores">{(selectedHints?.operators ?? []).map((value) => <option key={value} value={value} />)}</datalist>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div id="rf-horometroInicio">
-                  <Field label="Horómetro inicio" error={errorFor("horometroInicio")} helper="Sin separador de miles.">
+                  <Field label="Horómetro inicio" error={errorFor("horometroInicio")} helper={headerFieldNote("horometroInicio", state.horometroInicio, review.header) ?? "Sin separador de miles."}>
                     <Input value={state.horometroInicio} inputMode="decimal" maxLength={12} onChange={(event) => set("horometroInicio", event.target.value)} />
                   </Field>
                   {selectedHints?.lastMeter && (
@@ -332,7 +396,12 @@ export function ReviewScreen({ review, reviewDate }: {
                   )}
                 </div>
                 <div id="rf-horometroTermino">
-                  <Field label="Horómetro término" error={errorFor("horometroTermino")} helper={extraction.ink?.horometroTermino === false ? "El papel no trae el término: déjalo en blanco." : undefined}>
+                  <Field
+                    label="Horómetro término"
+                    error={errorFor("horometroTermino")}
+                    helper={headerFieldNote("horometroTermino", state.horometroTermino, review.header)
+                      ?? (extraction.ink?.horometroTermino === false ? "El papel no trae el término: déjalo en blanco." : undefined)}
+                  >
                     <Input value={state.horometroTermino} inputMode="decimal" maxLength={12} onChange={(event) => set("horometroTermino", event.target.value)} />
                   </Field>
                 </div>

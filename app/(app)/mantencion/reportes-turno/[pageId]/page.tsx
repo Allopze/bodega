@@ -7,7 +7,7 @@ import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import type { InspectionAccess } from "@/lib/services/prevention-inspections"
 import { NOT_FOUND } from "@/lib/services/prevention-inspections-access"
 import { getIntakePageForReview } from "@/lib/services/prevention-inspections/paper-intake"
-import { formatDate, todayInChile } from "@/lib/utils"
+import { formatDate } from "@/lib/utils"
 import { ReviewScreen } from "../_components/review-screen"
 import { QUEUE_PATH, pageTitle } from "../_lib/queue"
 
@@ -49,8 +49,8 @@ export default async function ReviewIntakePage({ params, searchParams }: {
     throw error
   }
 
-  // El mismo día con que el servicio calcula los programados: `?fecha=`, la sugerida de la página u hoy.
-  const reviewDate = date ?? review.page.suggestedDate ?? todayInChile()
+  // El mismo día con que el servicio calculó los programados: `?fecha=`, la leída del papel, la sugerida u hoy.
+  const reviewDate = review.date
 
   return (
     <PageContainer>

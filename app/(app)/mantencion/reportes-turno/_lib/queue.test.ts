@@ -15,6 +15,15 @@ describe("cola", () => {
     expect(pageNotices(summaryOf({ fallaRows: 0, undecidedRows: 0 }))).toEqual([])
   })
 
+  it("mientras se lee la letra del encabezado lo dice, antes de las fallas", () => {
+    expect(pageNotices(summaryOf({ headerRead: "pending", fallaRows: 1, undecidedRows: 0 })).map((n) => [n.label, n.tone])).toEqual([
+      ["Leyendo la letra", "info"], ["1 fila en falla", "danger"],
+    ])
+    for (const headerRead of ["off", "done", "failed"] as const) {
+      expect(pageNotices(summaryOf({ headerRead, fallaRows: 0, undecidedRows: 0 }))).toEqual([])
+    }
+  })
+
   it("la pestaña sin parámetro es Pendientes y un valor desconocido también", () => {
     expect(statusOfTab(undefined)).toBe("pending")
     expect(statusOfTab("registrados")).toBe("registered")

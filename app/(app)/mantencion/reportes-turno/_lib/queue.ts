@@ -31,8 +31,8 @@ export function statusOfTab(value: string | undefined): IntakePageStatus {
 export interface QueueNotice {
   key: string
   label: string
-  /** `danger` sólo para lo que el papel reportó como falla; el resto es un aviso de revisión. */
-  tone: "danger" | "warning"
+  /** `danger` sólo para lo que el papel reportó como falla; `info`, lo que la máquina todavía está leyendo. */
+  tone: "danger" | "warning" | "info"
 }
 
 function countLabel(count: number, one: string, many: string): string {
@@ -40,9 +40,11 @@ function countLabel(count: number, one: string, many: string): string {
 }
 
 /** Los avisos de una página pendiente: lo que conviene saber antes de abrirla. */
-export function pageNotices(page: Pick<IntakePageSummary, "tableFound" | "fallaRows" | "undecidedRows">): QueueNotice[] {
+export function pageNotices(page: Pick<IntakePageSummary, "tableFound" | "fallaRows" | "undecidedRows" | "headerRead">): QueueNotice[] {
   if (!page.tableFound) return [{ key: "table", label: "Tabla no reconocida", tone: "warning" }]
   const notices: QueueNotice[] = []
+  // Equipo, fecha, turno y horómetros llegan propuestos cuando termina la lectura (~20 s por página).
+  if (page.headerRead === "pending") notices.push({ key: "header", label: "Leyendo la letra", tone: "info" })
   if (page.fallaRows > 0) notices.push({ key: "falla", label: countLabel(page.fallaRows, "fila en falla", "filas en falla"), tone: "danger" })
   if (page.undecidedRows > 0) notices.push({ key: "undecided", label: countLabel(page.undecidedRows, "fila por revisar", "filas por revisar"), tone: "warning" })
   return notices

@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest"
 
 import {
   acopladoUsedOnPaper,
+  applyHeaderSuggestion,
   buildRegisterInput,
   defaultClosingResult,
   discardReasonText,
   fillUnansweredNormal,
   hasAcopladoColumn,
+  headerFieldNote,
   initialFormState,
   markTotals,
   meterWarning,
@@ -16,6 +18,8 @@ import {
   visibleMarkIds,
   type ReviewFormState,
 } from "./review-form"
+import { EMPTY_SUGGESTION, type HeaderSuggestion } from "@/lib/services/inspection-forms/header-read"
+import type { IntakeHeaderReview } from "@/lib/services/prevention-inspections/paper-intake-types"
 import { SECTION_VEHICLE_TYPES, readOf, reviewOf } from "./test-fixtures"
 
 function ctxFor(review = reviewOf(), type: string | null = "camion") {
@@ -198,5 +202,43 @@ describe("avisos y motivos", () => {
     expect(discardReasonText("otro", " ")).toBeNull()
     expect(discardReasonText("otro", "hoja de otro equipo")).toBe("Otro: hoja de otro equipo")
     expect(discardReasonText("ilegible", "")).toBe("Ilegible")
+  })
+})
+
+describe("encabezado leído del papel", () => {
+  const suggestion: HeaderSuggestion = { date: "2026-11-13", vehicleId: "v-2", turno: "noche", horometroInicio: "4210", horometroTermino: "4218" }
+  const done = (over: Partial<IntakeHeaderReview> = {}): IntakeHeaderReview => ({
+    view: "done",
+    suggestion,
+    read: { fecha: "13-11", equipo: "kpl 133", turno: "N", inicio: "4210", termino: "4218" },
+    ...over,
+  })
+
+  it("llega propuesto al abrir si la lectura ya terminó; un equipo que no está en la lista no", () => {
+    const state = initialFormState(reviewOf({ header: done() }), "2026-11-13")
+    expect(state).toMatchObject({ vehicleId: "v-2", turno: "noche", horometroInicio: "4210", horometroTermino: "4218", date: "2026-11-13" })
+    const ajeno = initialFormState(reviewOf({ header: done({ suggestion: { ...suggestion, vehicleId: "v-otra-faena" } }) }), "2026-11-13")
+    expect(ajeno.vehicleId).toBe("")
+  })
+
+  it("si termina con la pantalla abierta, completa sólo lo que la persona no tocó", () => {
+    const opened = initialFormState(reviewOf(), "2026-11-14")
+    const touched = { ...opened, turno: "dia", horometroInicio: "4000", date: "2026-11-12" }
+    const next = applyHeaderSuggestion(touched, suggestion, { openedDate: "2026-11-14", vehicleIds: ["v-1", "v-2"] })
+    expect(next).toMatchObject({ vehicleId: "v-2", turno: "dia", horometroInicio: "4000", horometroTermino: "4218", date: "2026-11-12" })
+
+    const untouched = applyHeaderSuggestion(opened, suggestion, { openedDate: "2026-11-14", vehicleIds: ["v-1", "v-2"] })
+    expect(untouched.date).toBe("2026-11-13")
+    expect(applyHeaderSuggestion(opened, EMPTY_SUGGESTION, { openedDate: "2026-11-14", vehicleIds: ["v-1"] })).toEqual(opened)
+    expect(applyHeaderSuggestion(opened, suggestion, { openedDate: "2026-11-14", vehicleIds: ["v-1"] }).vehicleId).toBe("")
+  })
+
+  it("bajo cada campo: confirmar lo propuesto con la foto, o qué se leyó si no calzó", () => {
+    expect(headerFieldNote("turno", "noche", done())).toBe("Leído del papel: confírmalo con la foto.")
+    expect(headerFieldNote("turno", "dia", done())).toBeUndefined()
+    const sinCalzar = done({ suggestion: { ...suggestion, horometroInicio: null } })
+    expect(headerFieldNote("horometroInicio", "", sinCalzar)).toBe("Se leyó «4210», pero no calza: revísalo en la foto.")
+    expect(headerFieldNote("turno", "noche", { view: "pending", suggestion: EMPTY_SUGGESTION, read: null })).toBeUndefined()
+    expect(headerFieldNote("turno", "noche", undefined)).toBeUndefined()
   })
 })

@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto"
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm"
+import { and, asc, desc, eq, gt, gte, inArray, lt, lte, ne, sql } from "drizzle-orm"
 import { db } from "@/db"
 import {
   fuelEquipmentTypes,
+  fuelMeterReadings,
   fuelVehicles,
+  mantEquipmentProfiles,
+  mantRecords,
   preventionInspectionAnswers,
   preventionInspectionIntakePages,
   preventionInspectionRunDocuments,
@@ -31,8 +34,19 @@ import {
   readReporteEquiposPage,
   type PaperReadResult,
 } from "@/lib/services/inspection-forms/read-reporte-equipos"
+import {
+  EMPTY_SUGGESTION,
+  headerReadView,
+  inkGated,
+  resolvePaperDate,
+  suggestFromHeader,
+  type KnownMeterReading,
+} from "@/lib/services/inspection-forms/header-read"
+import { kickPaperHeaderReads, paperHeaderReaderEnabled } from "./paper-header-reads"
+import { effectiveMeterSql } from "@/lib/services/mantencion/unit-sql"
 import type {
   IngestUploadResult,
+  IntakeHeaderReview,
   IntakePageReview,
   IntakePageStatus,
   IntakePageSummary,
@@ -255,6 +269,7 @@ function summarize(
     undecidedRows: extraction.tableFound
       ? camion.filter((entry) => proposedResult(entry.camion) === null).length
       : PAPER_ROW_ITEM_IDS.length,
+    headerRead: headerReadView(extraction.header, paperHeaderReaderEnabled()),
     uploadedAt: row.createdAt,
     uploadedByName: names.uploadedByName,
     run,
@@ -334,8 +349,9 @@ function canonicalVehicleType(slug: string | null, legacyType: string | null): s
  * equipo salen sus operadores y áreas más recientes y la última lectura de
  * horómetro. Una sola consulta por tabla, acotada a los reportes más nuevos.
  */
-async function hintsFor(vehicleIds: string[]): Promise<IntakeVehicleHints[]> {
-  if (vehicleIds.length === 0) return []
+async function hintsFor(vehicleIds: string[]): Promise<{ hints: IntakeVehicleHints[]; readings: Map<string, KnownMeterReading[]> }> {
+  const readings = new Map<string, KnownMeterReading[]>()
+  if (vehicleIds.length === 0) return { hints: [], readings }
   const runs = await db.select({
     id: preventionInspectionRuns.id,
     vehicleId: preventionInspectionRuns.subjectVehicleId,
@@ -350,7 +366,7 @@ async function hintsFor(vehicleIds: string[]): Promise<IntakeVehicleHints[]> {
     ))
     .orderBy(desc(preventionInspectionRuns.scheduledFor), desc(preventionInspectionRuns.createdAt))
     .limit(600)
-  if (runs.length === 0) return vehicleIds.map((vehicleId) => ({ vehicleId, operators: [], areas: [], lastMeter: null }))
+  if (runs.length === 0) return { hints: vehicleIds.map((vehicleId) => ({ vehicleId, operators: [], areas: [], lastMeter: null })), readings }
 
   const answers = await db.select({
     runId: preventionInspectionAnswers.runId,
@@ -382,8 +398,95 @@ async function hintsFor(vehicleIds: string[]): Promise<IntakeVehicleHints[]> {
     if (area && !hint.areas.includes(area) && hint.areas.length < 5) hint.areas.push(area)
     const meter = values.get("horometro_termino") ?? values.get("horometro_inicio")
     if (!hint.lastMeter && meter && run.scheduledFor) hint.lastMeter = { value: meter, date: run.scheduledFor }
+    // Las lecturas de los reportes ya registrados también sirven para validar lo que lee el lector.
+    const own = readings.get(run.vehicleId!) ?? []
+    for (const itemId of ["horometro_inicio", "horometro_termino"]) {
+      const value = Number(values.get(itemId)?.replace(",", "."))
+      if (run.scheduledFor && Number.isFinite(value) && value > 0 && own.length < KNOWN_READINGS_PER_SOURCE) own.push({ value, date: run.scheduledFor })
+    }
+    readings.set(run.vehicleId!, own)
   }
-  return [...hints.values()]
+  return { hints: [...hints.values()], readings }
+}
+
+/** Lecturas por equipo y por fuente que bastan para validar un horómetro leído. */
+const KNOWN_READINGS_PER_SOURCE = 6
+/** Lecturas más lejanas que esto de la fecha del papel no discriminan (la ventana crece 24 h por día). */
+const KNOWN_READINGS_WINDOW_DAYS = 120
+
+function shiftDay(iso: string, days: number): string {
+  const date = new Date(`${iso}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
+}
+
+/**
+ * Horómetros conocidos de los equipos que se miden en horas, alrededor de
+ * `date`: los de los reportes ya registrados (`paperReadings`), los de los
+ * registros de mantención vigentes, la lectura inicial del perfil y el horómetro
+ * de Cat (VisionLink). Sirven para que el lector desempate el código del equipo
+ * y descarte un horómetro mal leído; con los de kilómetros no se valida nada.
+ */
+async function knownHourReadings(
+  vehicleIds: string[],
+  date: string,
+  paperReadings: Map<string, KnownMeterReading[]>,
+): Promise<Map<string, KnownMeterReading[]>> {
+  const known = new Map<string, KnownMeterReading[]>()
+  if (vehicleIds.length === 0) return known
+  const hourRows = await db.select({ id: fuelVehicles.id, initialReading: mantEquipmentProfiles.initialReading, initialDate: mantEquipmentProfiles.initialReadingDate })
+    .from(fuelVehicles)
+    .leftJoin(fuelEquipmentTypes, eq(fuelEquipmentTypes.id, fuelVehicles.equipmentTypeId))
+    .leftJoin(mantEquipmentProfiles, eq(mantEquipmentProfiles.vehicleId, fuelVehicles.id))
+    .where(and(inArray(fuelVehicles.id, vehicleIds), sql`${effectiveMeterSql} = 'hour_meter'`))
+  const hourIds = hourRows.map((row) => row.id)
+  if (hourIds.length === 0) return known
+
+  const from = shiftDay(date, -KNOWN_READINGS_WINDOW_DAYS)
+  const to = shiftDay(date, KNOWN_READINGS_WINDOW_DAYS)
+  const [records, telemetry] = await Promise.all([
+    db.select({ vehicleId: mantRecords.vehicleId, value: mantRecords.reading, date: mantRecords.workDate })
+      .from(mantRecords)
+      .where(and(
+        inArray(mantRecords.vehicleId, hourIds),
+        eq(mantRecords.status, "vigente"),
+        eq(mantRecords.unit, "h"),
+        gte(mantRecords.workDate, from),
+        lte(mantRecords.workDate, to),
+      ))
+      .orderBy(desc(mantRecords.workDate))
+      .limit(KNOWN_READINGS_PER_SOURCE * hourIds.length),
+    // Un valor por día y equipo: se piden los días más cercanos a la fecha, antes y después.
+    db.select({ vehicleId: fuelMeterReadings.vehicleId, value: fuelMeterReadings.value, at: fuelMeterReadings.occurredAt })
+      .from(fuelMeterReadings)
+      .where(and(
+        inArray(fuelMeterReadings.vehicleId, hourIds),
+        eq(fuelMeterReadings.source, "visionlink_api"),
+        eq(fuelMeterReadings.meterType, "hour_meter"),
+        gt(fuelMeterReadings.occurredAt, shiftDay(date, -7)),
+        lt(fuelMeterReadings.occurredAt, shiftDay(date, 8)),
+      ))
+      .limit(16 * hourIds.length),
+  ])
+
+  const push = (vehicleId: string | null, value: number | null, day: string | null) => {
+    if (!vehicleId || value == null || !Number.isFinite(Number(value)) || !day) return
+    const list = known.get(vehicleId) ?? []
+    list.push({ value: Number(value), date: day.slice(0, 10) })
+    known.set(vehicleId, list)
+  }
+  const hourSet = new Set(hourIds)
+  for (const [vehicleId, list] of paperReadings) if (hourSet.has(vehicleId)) for (const reading of list) push(vehicleId, reading.value, reading.date)
+  const perVehicle = new Map<string, number>()
+  for (const record of records) {
+    const count = perVehicle.get(record.vehicleId) ?? 0
+    if (count >= KNOWN_READINGS_PER_SOURCE) continue
+    perVehicle.set(record.vehicleId, count + 1)
+    push(record.vehicleId, record.value, record.date)
+  }
+  for (const row of telemetry) push(row.vehicleId, row.value, row.at)
+  for (const row of hourRows) push(row.id, row.initialReading, row.initialDate)
+  return known
 }
 
 async function nextPendingPage(worksiteId: string, exceptPageId: string): Promise<string | null> {
@@ -413,8 +516,15 @@ export async function getIntakePageForReview(
   if (!page) throw new Error(NOT_FOUND)
   const [stored] = await db.select({ extraction: preventionInspectionIntakePages.extraction })
     .from(preventionInspectionIntakePages).where(eq(preventionInspectionIntakePages.id, pageId)).limit(1)
+  const extraction = (stored?.extraction as PaperReadResult | undefined) ?? EMPTY_READ
 
-  const date = options.date && isRealDate(options.date) ? options.date : (page.suggestedDate ?? todayInChile())
+  // Lo manuscrito del encabezado: la fecha leída (dentro de la ventana) manda sobre la sugerida.
+  const headerView = headerReadView(extraction.header, paperHeaderReaderEnabled())
+  const referenceDate = page.suggestedDate ?? todayInChile()
+  const headerDate = headerView === "done" && extraction.header ? resolvePaperDate(inkGated(extraction.header).fecha, referenceDate) : null
+  const date = options.date && isRealDate(options.date) ? options.date : (headerDate ?? referenceDate)
+  // Si la página espera lectura (el lector estaba caído o nadie la ha disparado), se dispara ahora.
+  if (headerView === "pending" && page.status === "pending") kickPaperHeaderReads()
   const template = await approvedTemplate()
 
   const vehicleRows = await db.select({
@@ -451,7 +561,23 @@ export async function getIntakePageForReview(
   // Primero los que tienen reporte programado ese día: son los que se esperan.
   vehicles.sort((a, b) => Number(b.plannedRunId !== null) - Number(a.plannedRunId !== null))
 
-  const extraction = (stored?.extraction as PaperReadResult | undefined) ?? EMPTY_READ
+  const vehicleIds = vehicles.map((vehicle) => vehicle.id)
+  const { hints, readings: paperReadings } = await hintsFor(vehicleIds)
+  const requirements = template ? requirementsOf(template) : null
+  let header: IntakeHeaderReview = { view: headerView, suggestion: EMPTY_SUGGESTION, read: null }
+  if (headerView === "done" && extraction.header) {
+    const knownReadings = await knownHourReadings(vehicleIds, headerDate ?? referenceDate, paperReadings)
+    header = {
+      view: headerView,
+      read: inkGated(extraction.header),
+      suggestion: suggestFromHeader(extraction.header, {
+        referenceDate,
+        vehicles: vehicles.map((vehicle) => ({ id: vehicle.id, code: vehicle.code })),
+        turnoOptions: requirements?.turnoOptions ?? [],
+        knownReadings,
+      }),
+    }
+  }
 
   // Mismo N° impreso ya registrado en la faena: posible papel subido dos veces.
   let duplicateOf: IntakePageReview["duplicateOf"] = null
@@ -471,11 +597,13 @@ export async function getIntakePageForReview(
 
   return {
     page,
+    date,
+    header,
     imageUrl: `/api/prevencion/inspecciones/intake/${pageId}/imagen`,
     extraction,
-    requirements: template ? requirementsOf(template) : null,
+    requirements,
     vehicles,
-    hints: await hintsFor(vehicles.map((vehicle) => vehicle.id)),
+    hints,
     duplicateOf,
     nextPendingPageId: await nextPendingPage(page.worksiteId, pageId),
   }

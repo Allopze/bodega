@@ -715,6 +715,8 @@ COPY --from=build /app/node_modules/webidl-conversions ./node_modules/webidl-con
 COPY --from=build /app/node_modules/onnxruntime-web ./node_modules/onnxruntime-web
 COPY --from=build /app/node_modules/onnxruntime-common ./node_modules/onnxruntime-common
 COPY --from=build /app/scripts/install-onway-vision-model.mjs ./scripts/install-onway-vision-model.mjs
+# Instalador del modelo del lector de letra manuscrita (one-shot `install-paper-reader-model`).
+COPY --from=build /app/scripts/install-paper-reader-model.mjs ./scripts/install-paper-reader-model.mjs
 COPY --from=build /app/db/migrations ./db/migrations
 COPY --from=build /app/db/seed ./db/seed
 # Standalone migration runner (uses runtime deps only; see scripts/migrate.mjs).
