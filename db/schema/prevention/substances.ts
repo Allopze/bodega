@@ -131,7 +131,7 @@ export const preventionTransportVehicleChecks = pgTable("prevention_transport_ve
   checkedByUserId: text("checked_by_user_id").notNull(),
   checkedAt:       timestamp("checked_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 }, (table) => [
-  foreignKey({ columns: [table.vehicleId], foreignColumns: [fuelVehicles.id], name: "prev_transport_check_vehicle_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.vehicleId], foreignColumns: [fuelVehicles.id], name: "prev_transport_check_vehicle_fk" }).onDelete("restrict"),
   foreignKey({ columns: [table.checkedByUserId], foreignColumns: [users.id], name: "prev_transport_check_user_fk" }).onDelete("restrict"),
 ])
 
