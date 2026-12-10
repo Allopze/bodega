@@ -42,8 +42,9 @@ export function DepartmentProfileForm({ profile, organizations, canEdit }: {
             value={organization}
             onValueChange={setOrganization}
             placeholder="Sin declarar"
+            emptyLabel="Sin declarar"
             disabled={!canEdit}
-            options={[{ value: "", label: "Sin declarar" }, ...organizations]}
+            options={organizations}
           />
         </Field>
         <Field
