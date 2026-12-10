@@ -147,7 +147,7 @@ export function CourseSessionFields({
     <div className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Fecha en que se realizó" htmlFor={`${idPrefix}-date`} required>
-          <DatePicker id={`${idPrefix}-date`} value={draft.startsOn} onChange={(startsOn) => set({ startsOn })} max={today} disabled={disabled} />
+          <DatePicker id={`${idPrefix}-date`} value={draft.startsOn} onChange={(startsOn) => set({ startsOn })} max={today} disabled={disabled} ariaLabel="Fecha en que se realizó" />
         </Field>
         <Field
           label="Duración (minutos)"
