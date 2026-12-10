@@ -69,8 +69,11 @@ export function CasesTable({ cases, canRegister }: { cases: CaseListItem[]; canR
         <ResponsiveDataListCard
           title={<Link href={`/prevencion/casos-reservados/${item.id}`} className="font-mono hover:underline">{item.code}</Link>}
           description={item.worksiteName}
-          status={<MetaBadge meta={{ label: item.stageLabel, variant: "default" }} />}
         >
+          {/* La etapa va como campo y no en `status`: junto al título, una etapa
+              larga («Derivada a la Inspección del Trabajo») recortaba el folio a
+              390 px, y el folio es lo que se dicta para ubicar el caso. */}
+          <ResponsiveDataListField label="Etapa" className="col-span-2"><MetaBadge meta={{ label: item.stageLabel, variant: "default" }} /></ResponsiveDataListField>
           <ResponsiveDataListField label="Recepción">{item.receivedAt ? formatDate(item.receivedAt) : "—"}</ResponsiveDataListField>
           <ResponsiveDataListField label="Plazo de 30 días"><CountdownText item={item} /></ResponsiveDataListField>
           <ResponsiveDataListField label="Qué falta" className="col-span-2"><NextAction item={item} /></ResponsiveDataListField>

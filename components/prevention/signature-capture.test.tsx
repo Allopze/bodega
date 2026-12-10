@@ -12,7 +12,12 @@ vi.mock("@/components/ui/signature-pad", () => ({
   ),
 }))
 
+vi.mock("@/components/prevention/evidence-field", () => ({
+  EvidenceField: ({ label }: { label: string }) => <div>{label}</div>,
+}))
+
 import { SignatureCapture } from "./signature-capture"
+import { SIGNATURE_PRESENCE_NOTICE } from "@/lib/prevention/signatures"
 
 const fetchMock = vi.fn()
 
@@ -72,5 +77,17 @@ describe("SignatureCapture", () => {
     await flush()
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(screen.getByText("Firma guardada")).toBeTruthy()
+  })
+
+  it("el aviso de constancia de presencia acompaña sólo a la firma en pantalla", () => {
+    render(<SignatureCapture name="firma" title="Firma de la persona" defaultSignerName="Juana Pérez" />)
+    expect(screen.getAllByText(SIGNATURE_PRESENCE_NOTICE)).toHaveLength(1)
+    fireEvent.click(screen.getByRole("button", { name: "Firma en papel (escaneo)" }))
+    expect(screen.queryByText(SIGNATURE_PRESENCE_NOTICE)).toBeNull()
+  })
+
+  it("un formulario con varias firmas puede apagar el aviso en cada una", () => {
+    render(<SignatureCapture name="firma" title="Firma de la persona" defaultSignerName="Juana Pérez" showPresenceNotice={false} />)
+    expect(screen.queryByText(SIGNATURE_PRESENCE_NOTICE)).toBeNull()
   })
 })

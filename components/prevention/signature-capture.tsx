@@ -47,6 +47,12 @@ interface SignatureCaptureProps {
   disabled?: boolean
   /** Endpoint que recibe `file` y devuelve `{ path, checksumSha256 }`. */
   uploadUrl?: string
+  /**
+   * Mostrar bajo la firma en pantalla el aviso de que no es firma electrónica
+   * avanzada. Un formulario con varias firmas lo apaga en cada una y lo muestra
+   * una sola vez arriba del bloque.
+   */
+  showPresenceNotice?: boolean
   onChange?: (value: SignatureCaptureValue | null) => void
 }
 
@@ -63,6 +69,7 @@ export function SignatureCapture({
   allowUnable = true,
   disabled = false,
   uploadUrl = "/api/prevencion/firmas",
+  showPresenceNotice = true,
   onChange,
 }: SignatureCaptureProps) {
   const [method, setMethod] = React.useState<SignatureMethod>("pantalla")
@@ -189,7 +196,9 @@ export function SignatureCapture({
       )}
 
       {error && <p role="alert" className="text-sm text-[var(--color-danger-ink)]">{error}</p>}
-      <p className="text-xs text-[var(--color-text-subtle)]">{SIGNATURE_PRESENCE_NOTICE}</p>
+      {showPresenceNotice && method === "pantalla" && (
+        <p className="text-xs text-[var(--color-text-subtle)]">{SIGNATURE_PRESENCE_NOTICE}</p>
+      )}
 
       {value && (
         <>

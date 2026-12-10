@@ -21,7 +21,7 @@ import {
   type CrewCompetenceRow,
   type PermitCategory,
 } from "@/lib/prevention/permits"
-import { formatDate, formatDateTime } from "@/lib/utils"
+import { cn, formatDate, formatDateTime } from "@/lib/utils"
 import {
   acknowledgePermitCrewAction,
   addPermitIsolationAction,
@@ -173,6 +173,18 @@ const TRANSITION_DESCRIPTIONS: Record<string, string> = {
   cancelled: "El permiso queda cancelado con el motivo en el historial.",
 }
 
+/**
+ * La rejilla de datos pinta sus divisiones con el fondo del borde: una fila
+ * incompleta dejaba celdas grises vacías (el peligro MIPER y el PTS son
+ * opcionales y descuadran las 8 fijas). La última celda ocupa lo que falta de
+ * su fila: 2 columnas en móvil, 4 desde `md`. Clases literales para Tailwind.
+ */
+const LAST_FACT_SPAN_MD = ["", "md:col-span-4", "md:col-span-3", "md:col-span-2"] as const
+
+export function lastFactSpan(count: number): string {
+  return cn(count % 2 === 1 && "col-span-2", LAST_FACT_SPAN_MD[count % 4])
+}
+
 function terminalNote(permit: PermitInfo) {
   if (permit.status === "rejected") return { label: "Motivo del rechazo", text: permit.rejectionReason }
   if (permit.status === "suspended") return { label: "Motivo de la suspensión", text: permit.suspensionReason }
@@ -272,7 +284,7 @@ export function PermitDetail({
 
       <div className="grid grid-cols-2 gap-px overflow-hidden border-y border-[var(--color-border)] bg-[var(--color-border)] md:grid-cols-4">
         {facts.map((fact, index) => (
-          <div key={index} className="bg-[var(--color-surface-1)] px-4 py-3">
+          <div key={index} className={cn("bg-[var(--color-surface-1)] px-4 py-3", index === facts.length - 1 && lastFactSpan(facts.length))}>
             <span className="text-eyebrow">{fact.label}</span>
             <span className="mt-1 block text-sm font-medium">{fact.value}</span>
             {fact.hint && <span className="mt-0.5 block text-xs text-[var(--color-text-subtle)]">{fact.hint}</span>}

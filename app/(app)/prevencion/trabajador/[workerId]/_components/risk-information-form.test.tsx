@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
 vi.mock("@/app/(app)/prevencion/informacion-riesgos/actions", () => ({ recordRiskInformationAction: vi.fn() }))
 vi.mock("@/components/prevention/signature-capture", () => ({
-  SignatureCapture: ({ name }: { name: string }) => <div data-testid={`captura-${name}`} />,
+  SignatureCapture: ({ name, showPresenceNotice }: { name: string; showPresenceNotice?: boolean }) => (
+    <div data-testid={`captura-${name}`} data-aviso={String(showPresenceNotice ?? true)} />
+  ),
 }))
 // El diálogo se muestra abierto para poder inspeccionar el formulario.
 vi.mock("@/components/ui/dialog", () => ({
@@ -20,6 +22,7 @@ vi.mock("@/components/ui/dialog", () => ({
 
 import { RiskInformationForm } from "./risk-information-form"
 import type { RiskInfoContent } from "@/lib/prevention/risk-information"
+import { SIGNATURE_PRESENCE_NOTICE } from "@/lib/prevention/signatures"
 
 const content: RiskInfoContent = {
   version: 1,
@@ -44,5 +47,12 @@ describe("RiskInformationForm: firma de la persona", () => {
   it("sin firma en el acta (o «No pudo firmar») se sigue pidiendo", () => {
     render(<RiskInformationForm {...props} pendingRecordId="rir-1" actaSignedOn={null} />)
     expect(screen.getByTestId("captura-firmaTrabajador")).toBeTruthy()
+  })
+
+  it("el aviso de constancia de presencia sale una sola vez, no bajo cada firma", () => {
+    render(<RiskInformationForm {...props} pendingRecordId="rir-1" actaSignedOn={null} />)
+    expect(screen.getAllByText(SIGNATURE_PRESENCE_NOTICE)).toHaveLength(1)
+    expect(screen.getByTestId("captura-firmaTrabajador").dataset.aviso).toBe("false")
+    expect(screen.getByTestId("captura-firmaInformante").dataset.aviso).toBe("false")
   })
 })

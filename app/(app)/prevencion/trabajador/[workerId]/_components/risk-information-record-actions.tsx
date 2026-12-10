@@ -14,7 +14,7 @@ import { SignatureCapture } from "@/components/prevention/signature-capture"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 import { keptValues } from "@/lib/validation/action-values"
 import { toast } from "@/lib/toast"
-import { SIGNATURE_ROLE_LABELS } from "@/lib/prevention/signatures"
+import { SIGNATURE_PRESENCE_NOTICE, SIGNATURE_ROLE_LABELS } from "@/lib/prevention/signatures"
 import {
   completeRiskInformationSignaturesAction,
   voidRiskInformationAction,
@@ -84,11 +84,12 @@ function SignatureDialog({ recordId, workerId, workerName, informerName, missing
           <input type="hidden" name="recordId" value={recordId} />
           <input type="hidden" name="workerId" value={workerId} />
           {state.ok === false && state.message && <Callout tone="danger" role="alert">{state.message}</Callout>}
+          <p className="text-xs text-[var(--color-text-subtle)]">{SIGNATURE_PRESENCE_NOTICE}</p>
           {missingRoles.includes("trabajador") && (
-            <SignatureCapture name="firmaTrabajador" title={`Firma de ${SIGNATURE_ROLE_LABELS.trabajador.toLowerCase()}`} defaultSignerName={workerName} signerNameEditable={false} allowUnable={false} />
+            <SignatureCapture name="firmaTrabajador" title={`Firma de ${SIGNATURE_ROLE_LABELS.trabajador.toLowerCase()}`} defaultSignerName={workerName} signerNameEditable={false} allowUnable={false} showPresenceNotice={false} />
           )}
           {missingRoles.includes("informante") && (
-            <SignatureCapture name="firmaInformante" title={`Firma de ${SIGNATURE_ROLE_LABELS.informante.toLowerCase()}`} defaultSignerName={informerName} allowUnable={false} />
+            <SignatureCapture name="firmaInformante" title={`Firma de ${SIGNATURE_ROLE_LABELS.informante.toLowerCase()}`} defaultSignerName={informerName} allowUnable={false} showPresenceNotice={false} />
           )}
           <div className="flex justify-end gap-2">
             <DialogClose asChild><Button type="button" variant="ghost" disabled={pending}>Cancelar</Button></DialogClose>

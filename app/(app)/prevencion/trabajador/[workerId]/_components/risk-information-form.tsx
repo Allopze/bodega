@@ -193,9 +193,9 @@ export function RiskInformationForm({
                 Ya firmó en el acta de trabajador nuevo ({formatDate(actaSignedOn)}): no hace falta que firme de nuevo.
               </Callout>
             ) : (
-              <SignatureCapture name="firmaTrabajador" title="Firma de la persona trabajadora" defaultSignerName={workerName} signerNameEditable={false} allowUnable />
+              <SignatureCapture name="firmaTrabajador" title="Firma de la persona trabajadora" defaultSignerName={workerName} signerNameEditable={false} allowUnable showPresenceNotice={false} />
             )}
-            <SignatureCapture name="firmaInformante" title="Firma de quien informa" defaultSignerName={informerName} allowUnable />
+            <SignatureCapture name="firmaInformante" title="Firma de quien informa" defaultSignerName={informerName} allowUnable showPresenceNotice={false} />
           </div>
 
           <div className="flex justify-end gap-2">
