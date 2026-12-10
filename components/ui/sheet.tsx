@@ -74,11 +74,13 @@ const SheetContent = React.forwardRef<
       ref={ref}
       className={cn(
         // Position: full-screen on mobile, centered modal on desktop
-        "fixed inset-0 z-50 sm:inset-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2",
+        // Position: full-screen on mobile, centered modal on desktop. Centrado
+        // con `m-auto h-fit` y no con `translate`: ver la nota de DialogContent.
+        "fixed inset-0 z-50 sm:m-auto",
         "w-full sm:w-[calc(100%-2rem)] sm:max-w-lg",
         // Una sola de las dos: con `h` fijo el `max-h` sobra, y si conviven un
         // alto más justo pasado por `className` quedaría recortado por la cota.
-        stableHeight ? "sm:h-[min(85vh,56rem)]" : "sm:max-h-[min(85vh,56rem)]",
+        stableHeight ? "sm:h-[min(85vh,56rem)]" : "sm:h-fit sm:max-h-[min(85vh,56rem)]",
         "bg-[var(--color-surface)]",
         "border-0 sm:border sm:border-[var(--color-border)]",
         "rounded-none sm:rounded-[var(--radius-2xl)]",
@@ -88,8 +90,10 @@ const SheetContent = React.forwardRef<
         "data-[state=open]:animate-in data-[state=closed]:animate-out",
         "data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0",
         "sm:data-[state=open]:zoom-in-95 sm:data-[state=closed]:zoom-out-95",
-        "data-[state=open]:slide-in-from-bottom sm:data-[state=open]:slide-in-from-left-1/2 sm:data-[state=open]:slide-in-from-top-[48%]",
-        "data-[state=closed]:slide-out-to-bottom sm:data-[state=closed]:slide-out-to-left-1/2 sm:data-[state=closed]:slide-out-to-top-[48%]",
+        // En escritorio sólo escala: el `slide-*-left-1/2`/`top-[48%]` de antes
+        // compensaba el `translate` del centrado, que ya no existe.
+        "data-[state=open]:slide-in-from-bottom sm:data-[state=open]:slide-in-from-bottom-0",
+        "data-[state=closed]:slide-out-to-bottom sm:data-[state=closed]:slide-out-to-bottom-0",
         // El sheet desliza una distancia mayor que un menú: 180ms terminaba
         // antes que el ojo rastreara el contenido, sobre todo en móvil donde
         // ocupa la pantalla completa. 220ms con ease-drawer deja la curva

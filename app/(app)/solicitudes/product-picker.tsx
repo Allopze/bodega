@@ -3,6 +3,7 @@
 import * as React from "react"
 import { MagnifyingGlass } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
+import { useAnchoredPopup } from "@/components/ui/use-anchored-popup"
 import { useComboboxListbox } from "@/components/ui/use-combobox-listbox"
 import { groupProductsForPicker, type PickerOption } from "./product-picker.helpers"
 
@@ -119,6 +120,7 @@ export function ProductPicker({
     },
   })
   const { open, listboxId, optionId, activeIndex: safeActiveIndex } = listbox
+  useAnchoredPopup({ open: open && totalOptions > 0, anchorRef: inputRef, popupRef: listboxRef })
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
     if (freeText) {
@@ -199,7 +201,8 @@ export function ProductPicker({
           aria-labelledby={labelId}
           aria-busy={busy || undefined}
           className={cn(
-            "absolute z-20 top-full mt-1 left-0 right-0 max-h-52 overflow-y-auto",
+            // `fixed` y colocada por `useAnchoredPopup` (ver ahí por qué).
+            "fixed z-20 max-h-52 overflow-y-auto",
             "rounded-[var(--radius-xl)] bg-[var(--color-surface)]",
             "shadow-[var(--shadow-md)] py-1",
           )}

@@ -34,7 +34,13 @@
  */
 import { promises as fs } from "node:fs"
 import { db } from "@/db"
-import { preventionInspectionAnswerEvidence, preventionRiskMapLayouts } from "@/db/schema"
+import {
+  preventionInspectionAnswerEvidence,
+  preventionInspectionFindingEvidence,
+  preventionInspectionIntakePages,
+  preventionInspectionRunDocuments,
+  preventionRiskMapLayouts,
+} from "@/db/schema"
 import { resolveInspectionEvidenceDir, resolvePdtpEvidenceDir, resolveRiskMapDir } from "@/lib/storage/config"
 import { logger } from "@/lib/logger"
 import { recordAudit } from "@/lib/audit"
@@ -226,7 +232,18 @@ async function sweepDirectory(args: {
 /**
  * Recolector del directorio `storage/inspection-evidence/` (función #1).
  *
- * Espacio propio, productor único: `prevention_inspection_answer_evidence`.
+ * El directorio tiene CUATRO productores, y el recolector debe contar los
+ * cuatro: un archivo se conserva si cualquiera lo referencia.
+ *   - `prevention_inspection_answer_evidence`: foto de una respuesta.
+ *   - `prevention_inspection_run_documents`: la planilla física del run (también
+ *     la página del papel que adjunta la carga masiva).
+ *   - `prevention_inspection_finding_evidence`: evidencia de un hallazgo.
+ *   - `prevention_inspection_intake_pages`: páginas de la carga masiva de
+ *     reportes en papel, pendientes o descartadas (aún no cuelgan de un run).
+ * Contar sólo la primera tabla habría borrado las planillas y las páginas por
+ * cargar el día que se conectara: hoy nada la invoca (el cron
+ * `pdtp-evidence-gc` barre sólo PDTP y el mapa de riesgos).
+ *
  * Existe porque subir el archivo y guardarlo son operaciones separadas — si el
  * usuario sube una foto y abandona sin guardar, o si el DELETE del conjunto de
  * respuestas (B-02) se lleva la fila por cascada, el archivo queda huérfano.
@@ -241,8 +258,12 @@ export async function cleanupInspectionEvidenceOrphans(
   }
 
   const referenced = new Set<string>()
-  const rows = await db.select({ path: preventionInspectionAnswerEvidence.path })
-    .from(preventionInspectionAnswerEvidence)
+  const rows = [
+    ...await db.select({ path: preventionInspectionAnswerEvidence.path }).from(preventionInspectionAnswerEvidence),
+    ...await db.select({ path: preventionInspectionRunDocuments.path }).from(preventionInspectionRunDocuments),
+    ...await db.select({ path: preventionInspectionFindingEvidence.path }).from(preventionInspectionFindingEvidence),
+    ...await db.select({ path: preventionInspectionIntakePages.path }).from(preventionInspectionIntakePages),
+  ]
   for (const row of rows) {
     const name = row.path.split("/").pop()
     if (name) referenced.add(name)

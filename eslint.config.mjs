@@ -473,6 +473,9 @@ const eslintConfig = defineConfig([
     // desde 1ae474e4; sin esta entrada el pre-commit fallaba con ~160 errores
     // ajenos al cambio y ningún commit podía aterrizar.
     ".claude/worktrees/**",
+    // Igual para los worktrees en `.worktrees/` (2026-12-10: los 20 errores de
+    // `.worktrees/ajustes` tumbaban el pre-commit de otra rama).
+    ".worktrees/**",
     "next-env.d.ts",
     "app_cumplimiento/**",
     // Proyectos externos de referencia; no forman parte de la aplicación.

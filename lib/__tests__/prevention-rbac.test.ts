@@ -454,10 +454,11 @@ describe("prevention module RBAC", () => {
     /* Sube la planilla quien transcribe el reporte físico: el jefe de faena
      * (`jefe_terreno` en RBAC, ver lib/prevention/admin-contrato-label.ts) y el
      * administrador de contrato, que es el otro cargo que lo hace en terreno
-     * (decisión de Prevención, 2026-08-23). Sigue acotado: no lo tiene el
+     * (decisión de Prevención, 2026-08-23), y el supervisor de terreno, que en
+     * Santa Fe es quien lo traspasa (2026-12-09). Sigue acotado: no lo tiene el
      * taller ni quien sólo revisa. */
     // `rolesFor` ordena alfabéticamente, no por declaración.
-    expect(rolesFor("prevention:inspections:ingest")).toEqual(["admin_contrato", "jefe_terreno"])
+    expect(rolesFor("prevention:inspections:ingest")).toEqual(["admin_contrato", "jefe_terreno", "supervisor_terreno"])
     expect(rolesFor("prevention:inspections:ingest")).not.toContain("jefe_mantencion")
     expect(rolesFor("prevention:inspections:ingest")).not.toContain("prevencionista")
   })

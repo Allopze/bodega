@@ -55,6 +55,7 @@ export const DASHBOARD_ITEM = {
  */
 const PLACED_NEXT_TO: ReadonlyMap<string, string> = new Map([
   ["/mantencion/repuestos", "/mantencion/notas-pedido"],
+  ["/mantencion/reportes-turno", "/mantencion/registros"],
 ])
 
 /** Mueve cada ítem de `PLACED_NEXT_TO` justo detrás de su hermano, si ambos están en el área y en el mismo grupo. */

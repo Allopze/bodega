@@ -56,10 +56,14 @@ const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2",
+        // Centrado con `inset-0 m-auto h-fit` (como el <dialog> nativo) y no
+        // con `translate`: un `transform` convierte la caja en el bloque
+        // contenedor de todo `fixed` interior y la lista de un combobox
+        // (`useAnchoredPopup`) volvía a quedar recortada por el `overflow`.
+        "fixed inset-0 z-50 m-auto",
         "w-[calc(100%-2rem)] max-w-lg overflow-y-auto",
         // Una sola de las dos: ver la nota de `stableHeight`.
-        stableHeight ? "h-[min(90dvh,54rem)]" : "max-h-[min(90dvh,54rem)]",
+        stableHeight ? "h-[min(90dvh,54rem)]" : "h-fit max-h-[min(90dvh,54rem)]",
         "bg-[var(--color-surface)] rounded-[var(--radius-2xl)]",
         "shadow-[var(--shadow-lg)]",
         "p-6",

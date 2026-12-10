@@ -7,6 +7,7 @@ const { CHIPAX_SETTING_KEYS } = await import("@/lib/services/billing/chipax-sett
 const { ONWAY_SETTING_KEYS } = await import("@/lib/integrations/onway/onway-settings")
 const { WIALON_SETTINGS } = await import("@/lib/integrations/wialon/wialon-settings")
 const { CLOUDREVE_SETTING_KEYS } = await import("@/lib/services/cloudreve/setting-keys")
+const { PAPER_READER_SETTINGS } = await import("@/lib/services/inspection-forms/paper-reader-settings")
 
 /**
  * El re-cifrado del llavero sólo re-envuelve lo que está en esta lista. Si una
@@ -24,6 +25,8 @@ describe("SHARED_KEYRING_SECRET_KEYS", () => {
       WIALON_SETTINGS.fields.token.key,
       CLOUDREVE_SETTING_KEYS.username,
       CLOUDREVE_SETTING_KEYS.password,
+      PAPER_READER_SETTINGS.fields.anthropicApiKey.key,
+      PAPER_READER_SETTINGS.fields.commandcodeApiKey.key,
     ]) {
       expect(registered.has(key), key).toBe(true)
     }
