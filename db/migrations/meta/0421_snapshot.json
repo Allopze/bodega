@@ -1,5 +1,5 @@
 {
-  "id": "26ec0be5-35d0-48d0-8992-3803d2f532dc",
+  "id": "70d37207-1db7-49a1-b0de-3c32d922228c",
   "prevId": "c0479810-59ed-44e5-96a4-56bfcb237bfd",
   "version": "7",
   "dialect": "postgresql",
@@ -69433,6 +69433,77 @@
           ]
         }
       },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.prevention_transport_vehicle_checks": {
+      "name": "prevention_transport_vehicle_checks",
+      "schema": "",
+      "columns": {
+        "vehicle_id": {
+          "name": "vehicle_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "has_speed_recorder": {
+          "name": "has_speed_recorder",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checked_by_user_id": {
+          "name": "checked_by_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "prev_transport_check_vehicle_fk": {
+          "name": "prev_transport_check_vehicle_fk",
+          "tableFrom": "prevention_transport_vehicle_checks",
+          "tableTo": "fuel_vehicles",
+          "columnsFrom": [
+            "vehicle_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "prev_transport_check_user_fk": {
+          "name": "prev_transport_check_user_fk",
+          "tableFrom": "prevention_transport_vehicle_checks",
+          "tableTo": "users",
+          "columnsFrom": [
+            "checked_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

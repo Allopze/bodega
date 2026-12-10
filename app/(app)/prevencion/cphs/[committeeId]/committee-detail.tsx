@@ -52,7 +52,8 @@ import { CommitteeOrientationSection, type OrientationMember } from "./committee
 import { CommitteeSuggestions, type MeetingSuggestionInfo } from "./committee-suggestions"
 import { CommitteeReceivedDocuments, type DeliveryInfo } from "./committee-received-documents"
 import { CommitteeAgreements, CommitteeFunctionsChecklist, type AgreementInfo } from "./committee-functions"
-import { NEGLIGENCE_DECISION_LABELS, NEGLIGENCE_DECISIONS, type NegligenceDecision } from "@/lib/prevention/cphs"
+import { incidentIdFromTriggerRef, NEGLIGENCE_DECISION_LABELS, NEGLIGENCE_DECISIONS, type NegligenceDecision } from "@/lib/prevention/cphs"
+import { EvidenceField } from "@/components/prevention/evidence-field"
 import { OptionSelect } from "@/components/ui/option-select"
 import { EXTRAORDINARY_MEETING_REASON_LABEL, type ExtraordinaryMeetingReason } from "@/lib/prevention/cphs-deliveries"
 import { nanoid } from "@/lib/id"
@@ -118,6 +119,10 @@ interface MeetingInfo {
   agendaSentAt: string | null
   sentToManagementAt: string | null
   extraordinaryReason: string | null
+  /** Gatillo de la reunión, p. ej. `incident:<id>`: prellena el incidente del pronunciamiento. */
+  triggerRef?: string | null
+  /** CTL-09: la reunión es posterior al corte y exige el acta firmada al cerrarse. */
+  requiresSignedMinutes?: boolean
   version: number
 }
 
@@ -544,6 +549,8 @@ function CloseMeetingDialog({ meeting, members, assignees }: {
   const [excuses, setExcuses] = React.useState<Record<string, string>>({})
   const [agreements, setAgreements] = React.useState<AgreementDraft[]>([])
   const [rulings, setRulings] = React.useState<RulingDraft[]>([])
+  const [signedMinutesPath, setSignedMinutesPath] = React.useState("")
+  const incidentId = incidentIdFromTriggerRef(meeting.triggerRef)
   const operation = useOperation()
   // Aquí no hay `id` de integrante disponible por fuera de `members`, así que la
   // vista previa de quórum usa exactamente los mismos datos que verá el
@@ -567,6 +574,7 @@ function CloseMeetingDialog({ meeting, members, assignees }: {
       expectedVersion: meeting.version,
       heldAt: new Date(heldAt).toISOString(),
       minutes: form.get("minutes"),
+      minutesPath: signedMinutesPath || null,
       attendedMemberIds: [...attended],
       excuses: Object.entries(excuses).filter(([, reason]) => reason.trim()).map(([memberId, reason]) => ({ memberId, reason })),
       agreements: agreements.filter((item) => item.description.trim()).map((item) => ({
@@ -577,6 +585,7 @@ function CloseMeetingDialog({ meeting, members, assignees }: {
         targetDate: item.targetDate,
       })),
       negligenceRulings: rulings.filter((item) => item.subject.trim()).map((item) => ({
+        incidentId,
         subject: item.subject,
         decision: item.decision,
         note: item.note.trim() || null,
@@ -635,6 +644,15 @@ function CloseMeetingDialog({ meeting, members, assignees }: {
               ))}
             </div>
           </div>
+
+          <EvidenceField
+            label="Acta firmada"
+            helper={meeting.requiresSignedMinutes ? "Obligatoria: escaneo del acta firmada, o la impresa y firmada. PDF o imagen." : "PDF o imagen del acta firmada. Opcional en reuniones anteriores."}
+            uploadUrl="/api/prevencion/cphs/evidence"
+            value={signedMinutesPath}
+            onChange={setSignedMinutesPath}
+            disabled={operation.pending}
+          />
 
           <Field label="Acta" hint="Mínimo 20 caracteres.">
             <Textarea name="minutes" required minLength={20} maxLength={20_000} />
@@ -699,7 +717,7 @@ function CloseMeetingDialog({ meeting, members, assignees }: {
                   <span className="text-sm font-medium">Pronunciamiento {index + 1}</span>
                   <Button type="button" variant="ghost" size="sm" onClick={() => setRulings((current) => current.filter((_, i) => i !== index))}>Quitar</Button>
                 </div>
-                <Field label="Accidente o evento" htmlFor={`cphs-ruling-subject-${item.id}`} hint="Por ejemplo, el código del incidente.">
+                <Field label="Accidente o evento" htmlFor={`cphs-ruling-subject-${item.id}`} hint={incidentId ? "Queda vinculado al incidente que convocó esta reunión." : "Por ejemplo, el código del incidente."}>
                   <Input id={`cphs-ruling-subject-${item.id}`} value={item.subject} minLength={3} maxLength={300}
                     onChange={(event) => setRulings((current) => current.map((r, i) => i === index ? { ...r, subject: event.target.value } : r))} />
                 </Field>
@@ -717,7 +735,7 @@ function CloseMeetingDialog({ meeting, members, assignees }: {
           </div>
 
           <OperationMessage operation={operation} />
-          <DialogFooter><Button type="submit" disabled={operation.pending || !quorum.reached}>Cerrar acta</Button></DialogFooter>
+          <DialogFooter><Button type="submit" disabled={operation.pending || !quorum.reached || (Boolean(meeting.requiresSignedMinutes) && !signedMinutesPath)}>Cerrar acta</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

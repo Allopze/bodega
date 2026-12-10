@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm"
-import { check, foreignKey, index, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
+import { boolean, check, foreignKey, index, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
+import { fuelVehicles } from "../fuel-vehicles"
 import { products } from "../products"
 import { users } from "../users"
 import { workerPositions } from "../worker-positions"
@@ -116,6 +117,22 @@ export const preventionWasteRecords = pgTable("prevention_waste_records", {
 }, (table) => [
   index("prevention_waste_records_worksite_idx").on(table.worksiteId, table.removedOn),
   check("prevention_waste_records_class_valid", sql`${table.hazardClass} IN ('toxicidad', 'inflamabilidad', 'reactividad', 'corrosividad', 'otra')`),
+])
+
+/**
+ * RIE-17: control DS 298 de los equipos que transportan sustancias peligrosas
+ * que la flota no registra (tacógrafo u otro registrador de velocidad y
+ * distancia). Tabla propia de Prevención: no escribe `fuel_vehicles`.
+ */
+export const preventionTransportVehicleChecks = pgTable("prevention_transport_vehicle_checks", {
+  vehicleId:       text("vehicle_id").primaryKey(),
+  hasSpeedRecorder: boolean("has_speed_recorder").notNull(),
+  notes:           text("notes"),
+  checkedByUserId: text("checked_by_user_id").notNull(),
+  checkedAt:       timestamp("checked_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [
+  foreignKey({ columns: [table.vehicleId], foreignColumns: [fuelVehicles.id], name: "prev_transport_check_vehicle_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.checkedByUserId], foreignColumns: [users.id], name: "prev_transport_check_user_fk" }).onDelete("restrict"),
 ])
 
 export type PreventionWasteRecord = typeof preventionWasteRecords.$inferSelect

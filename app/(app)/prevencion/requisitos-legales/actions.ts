@@ -16,6 +16,7 @@ import {
   transitionLegalRequirement,
   type RiskLegalAccess,
 } from "@/lib/services/prevention-risk-legal"
+import { loadBaseLegalRequirements } from "@/lib/services/prevention-legal-base-requirements"
 import type { ActionState } from "@/lib/validation/prevention"
 
 const REVALIDATE = "/prevencion/requisitos-legales"
@@ -78,4 +79,23 @@ export async function assessLegalComplianceAction(input: unknown): Promise<Actio
   const guard = await guardPermission("prevention:legal:assess")
   if (guard.error) return guard.error
   return run(accessFromSession(guard.session), (access) => assessLegalCompliance(input, access))
+}
+
+/** GOB-13: carga el catálogo base de requisitos por artículo, como borradores. Idempotente. */
+export async function loadBaseLegalRequirementsAction(): Promise<ActionState> {
+  const guard = await guardPermission("prevention:legal:assess")
+  if (guard.error) return guard.error
+  const access = accessFromSession(guard.session)
+  try {
+    const result = await loadBaseLegalRequirements(access)
+    revalidatePath(REVALIDATE)
+    return {
+      ok: true,
+      message: result.created === 0
+        ? "El catálogo base ya estaba cargado."
+        : `${result.created} requisito(s) cargado(s) como borrador; ${result.skipped} ya existían. Revísalos y apruébalos para publicarlos.`,
+    }
+  } catch (error) {
+    return fail(error)
+  }
 }

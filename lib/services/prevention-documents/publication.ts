@@ -102,6 +102,29 @@ function assertRiohsContentComplete(doc: SstDocumentRow, typeCode: string | null
   }
 }
 
+/**
+ * GOB-26: una versión de PTS creada desde este corte no se publica si le faltan
+ * secciones obligatorias (como el RIOHS). Las versiones anteriores siguen
+ * pudiendo publicarse: sólo se advierte en la auditoría.
+ */
+export const PTS_SECTIONS_GATE_FROM = "2026-12-11"
+
+function assertPtsContentComplete(doc: SstDocumentRow, version: SstDocumentVersionRow, typeCode: string | null, riskLinkCount: number) {
+  if (typeCode !== PTS_DOCUMENT_TYPE_CODE) return
+  if (version.createdAt.slice(0, 10) < PTS_SECTIONS_GATE_FROM) return
+  const metadata = (doc.extraMetadata ?? {}) as PtsMetadata
+  const content = assessDocumentSections(PTS_DOCUMENT_TYPE_CODE, {
+    checked: metadata.ptsSections,
+    notApplicable: metadata.ptsSectionsNotApplicable,
+    derived: riskLinkCount > 0 ? ["riesgos_medidas"] : [],
+  })
+  if (content && !content.complete) {
+    throw new PreventionDocumentDomainError(
+      `El procedimiento de trabajo seguro no declara su contenido mínimo (arts. 9, 10, 13 y 15 del DS 44). Falta: ${content.missing.map((section) => section.title).join("; ")}. Decláralo en la ficha del documento, en «Contenido mínimo», y vuelve a publicar.`,
+    )
+  }
+}
+
 /** Contenido mínimo declarado del PTS, para la auditoría de la publicación. */
 function summarizePtsContent(doc: SstDocumentRow, riskLinkCount: number): Record<string, unknown> {
   const metadata = (doc.extraMetadata ?? {}) as PtsMetadata
@@ -146,10 +169,10 @@ export async function makeDocumentVersionCurrent(tx: Tx, args: {
 
   assertRiohsContentComplete(doc, typeCode)
 
-  // GOB-26: el contenido mínimo del PTS sólo advierte (no hay formato legal
-  // fijo; es la lista de lo que el procedimiento debe traer). Se deja la cuenta
-  // en la auditoría de la publicación y la ficha la muestra.
+  // GOB-26: las versiones nuevas del PTS no se publican sin su contenido
+  // mínimo; las anteriores sólo dejan la cuenta en la auditoría.
   const ptsRiskLinkCount = typeCode === PTS_DOCUMENT_TYPE_CODE ? await countPtsRiskLinks(tx, doc.id) : 0
+  assertPtsContentComplete(doc, version, typeCode, ptsRiskLinkCount)
   const ptsContent = typeCode === PTS_DOCUMENT_TYPE_CODE ? summarizePtsContent(doc, ptsRiskLinkCount) : null
 
   const previousVersionId = doc.currentVersionId

@@ -14,6 +14,7 @@ import {
   type PtsMetadata,
 } from "@/lib/prevention/document-sections"
 import { updateDocumentMetadata } from "@/lib/services/prevention-documents-library"
+import { setPtsEquipment } from "@/lib/services/prevention-documents/pts-equipment"
 import { addPtsRiskLinks, removePtsRiskLink } from "@/lib/services/prevention-documents/pts-risks"
 import type { ActionState } from "@/lib/validation/masters"
 import { clientCtx, fail, REVALIDATE } from "../../actions/shared"
@@ -124,6 +125,27 @@ export async function removePtsRiskAction(input: { documentId: string; riskEntry
     })
     revalidateDocument(input.documentId)
     return { ok: true, message: removed ? "Riesgo quitado." : "Ese riesgo ya no estaba declarado." }
+  } catch (e) {
+    return fail(e)
+  }
+}
+
+/** GOB-26: equipo o máquina de la flota al que aplica el PTS. Sólo lee flota. */
+export async function setPtsEquipmentAction(input: { documentId: string; vehicleId: string | null }): Promise<ActionState> {
+  const guard = await guardPermission("prevention:docs:manage")
+  if (guard.error) return guard.error
+  const session = guard.session
+  if (!input?.documentId) return { ok: false, message: "Documento requerido." }
+  try {
+    await setPtsEquipment({
+      documentId: input.documentId,
+      vehicleId: input.vehicleId || null,
+      ctx: await clientCtx(session),
+      scope: resolveWorksiteScope(session),
+      permissions: session.user.permissions,
+    })
+    revalidateDocument(input.documentId)
+    return { ok: true, message: input.vehicleId ? "Equipo del procedimiento actualizado." : "Equipo del procedimiento quitado." }
   } catch (e) {
     return fail(e)
   }

@@ -23,8 +23,8 @@ import { setPtsSectionsAction } from "./actions/pts"
  * (página o capítulo del archivo); la plataforma no guarda el contenido.
  *
  * La sección de riesgos sale de la tarjeta «Riesgos que controla». Sustancias y
- * manual del fabricante admiten «No aplica» con su motivo. Publicar con ítems
- * faltantes se permite: sólo se advierte.
+ * manual del fabricante admiten «No aplica» con su motivo. Las versiones
+ * nuevas no se publican con ítems obligatorios faltantes (GOB-26).
  */
 export function PtsSectionsCard({ documentId, sections, pages = {}, notApplicable = {}, riskLinkCount, published, canManage }: {
   documentId: string
@@ -86,7 +86,7 @@ export function PtsSectionsCard({ documentId, sections, pages = {}, notApplicabl
       {published && !completeness.complete && (
         <Callout tone="warning" className="mt-3" title="Publicado con contenido mínimo incompleto">
           Falta declarar: {completeness.missing.map((section) => section.title.split(":")[0]).join("; ")}.
-          La publicación no se bloquea, pero un procedimiento sin ese contenido es difícil de defender en una fiscalización.
+          Las versiones nuevas no se pueden publicar sin ese contenido; esta ya estaba publicada y un procedimiento sin él es difícil de defender en una fiscalización.
         </Callout>
       )}
 

@@ -2,9 +2,17 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Field } from "@/components/ui/field"
+import { RowActions } from "@/components/ui/row-actions"
+import { Textarea } from "@/components/ui/textarea"
+import { OperationMessage } from "@/components/prevention/operation-message"
+import { useOperation } from "@/lib/hooks/use-operation"
+import { transitionWorkPermitAction } from "./actions"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -47,6 +55,8 @@ type PermitItem = {
   plannedEndAt: string
   extendedUntilAt: string | null
   suspensionReason: string | null
+  /** Versión del permiso, para la transición «Detener trabajo» desde la lista. */
+  version: number
   worksiteId: string
   worksiteName: string
   typeName: string
@@ -59,6 +69,8 @@ interface Props {
   permits: PermitItem[]
   canManage: boolean
   canRequest: boolean
+  /** `prevention:permits:suspend`: ofrece «Detener trabajo» en las tarjetas de un permiso activo. */
+  canSuspend?: boolean
   types: PermitTypeItem[]
   worksites: { id: string; name: string }[]
   workers: WorkerOption[]
@@ -82,7 +94,9 @@ const COLUMNS = [
 
 const ATTENTION_VIEW = "atencion"
 
-export function WorkPermitList({ permits, canManage, canRequest, types, worksites, workers, supervisors, ptsOptions = [] }: Props) {
+export function WorkPermitList({ permits, canManage, canRequest, canSuspend = false, types, worksites, workers, supervisors, ptsOptions = [] }: Props) {
+  const router = useRouter()
+  const [stopping, setStopping] = React.useState<PermitItem | null>(null)
   const { getFilter, setFilters, clearFilters: clearUrlFilters } = useUrlFilters()
   const status = getFilter("status") || "all"
   const worksite = getFilter("worksite") || "all"
@@ -199,6 +213,15 @@ export function WorkPermitList({ permits, canManage, canRequest, types, worksite
             <ResponsiveDataListCard
               title={<Link href={`/prevencion/permisos/${item.id}`} className="font-mono hover:underline">{item.code}</Link>}
               description={item.taskDescription}
+              actions={(
+                <RowActions
+                  label={`permiso ${item.code}`}
+                  actions={[
+                    { label: "Abrir permiso", onSelect: () => router.push(`/prevencion/permisos/${item.id}`) },
+                    { label: "Detener trabajo", tone: "danger", hidden: !(canSuspend && item.status === "active"), onSelect: () => setStopping(item) },
+                  ]}
+                />
+              )}
               status={
                 <span className="flex flex-wrap items-center gap-1.5">
                   <MetaBadge meta={permitStatusMeta(item)} />
@@ -254,6 +277,40 @@ export function WorkPermitList({ permits, canManage, canRequest, types, worksite
           )
         }}
       />
+      <StopWorkDialog permit={stopping} onClose={() => setStopping(null)} onDone={() => router.refresh()} />
     </div>
+  )
+}
+
+/** «Detener trabajo»: la transición `suspended` con su motivo, sin salir de la lista (CTL-24). */
+function StopWorkDialog({ permit, onClose, onDone }: { permit: PermitItem | null; onClose: () => void; onDone: () => void }) {
+  const operation = useOperation()
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!permit) return
+    const form = new FormData(event.currentTarget)
+    operation.run(() => transitionWorkPermitAction({
+      permitId: permit.id,
+      toStatus: "suspended",
+      reason: form.get("reason"),
+      expectedVersion: permit.version,
+    }), () => { onClose(); onDone() })
+  }
+  return (
+    <Dialog open={permit !== null} onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent>
+        <form onSubmit={submit} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>Detener trabajo · {permit?.code}</DialogTitle>
+            <DialogDescription>Detiene el trabajo en el acto. Se reactiva desde la ficha del permiso.</DialogDescription>
+          </DialogHeader>
+          <Field label="Motivo" hint="Mínimo 10 caracteres.">
+            <Textarea name="reason" required minLength={10} maxLength={3000} />
+          </Field>
+          <OperationMessage operation={operation} />
+          <DialogFooter><Button type="submit" variant="destructive" className="min-h-11 sm:min-h-0" disabled={operation.pending}>Detener trabajo</Button></DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }

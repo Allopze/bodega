@@ -16,6 +16,8 @@ import {
   retireSubstance,
   saveSludgeGenerator,
   saveSubstance,
+  saveWasteRecord,
+  setTransportVehicleRecorder,
   type SubstancesAccess,
 } from "@/lib/services/prevention-substances"
 import { SDS_STATE_LABEL, hazardClassLabel } from "@/lib/prevention/substances"
@@ -47,6 +49,7 @@ function revalidate() {
 
 const SUBSTANCE_KEPT = ["name", "productId", "sdsIssuedOn", "sdsVersion", "unNumber", "storage", "incompatibilities", "riskEntryId"] as const
 const DELIVERY_KEPT = ["substanceId", "worksiteId", "deliveredOn", "tripOrClient", "documentType", "documentNumber"] as const
+const WASTE_KEPT = ["worksiteId", "wasteName", "hazardClass", "quantity", "unit", "generatedOn", "removedOn", "carrierName", "destinationName", "sidrepReference", "notes"] as const
 const GENERATOR_KEPT = ["name", "worksiteId", "sludgeClass", "authorizationNumber", "authorizationExpiresOn"] as const
 
 export async function saveSubstanceAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -134,6 +137,46 @@ export async function retireSludgeGeneratorAction(_prev: ActionState, formData: 
     return { ok: true, message: "Generador retirado." }
   } catch (e) {
     return withKeptValues(actionErrorResult(e, "No se pudo retirar el generador."), formData, ["reason"])
+  }
+}
+
+/** RIE-17: registro de residuos peligrosos (DS 148/2003). Una fila por retiro. */
+export async function saveWasteRecordAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const { session, error } = await guardPermission(SUBSTANCES_MANAGE_PERMISSION)
+  if (error || !session) return error ?? { ok: false, message: "Sesión no disponible." }
+  try {
+    await saveWasteRecord({
+      id: text(formData, "id") || undefined,
+      worksiteId: text(formData, "worksiteId"),
+      wasteName: text(formData, "wasteName"),
+      hazardClass: text(formData, "hazardClass"),
+      quantity: text(formData, "quantity"),
+      unit: text(formData, "unit"),
+      generatedOn: text(formData, "generatedOn"),
+      removedOn: text(formData, "removedOn"),
+      carrierName: text(formData, "carrierName"),
+      destinationName: text(formData, "destinationName"),
+      sidrepReference: text(formData, "sidrepReference"),
+      evidencePath: text(formData, "evidencePath"),
+      notes: text(formData, "notes"),
+    }, accessFrom(session))
+    revalidate()
+    return { ok: true, message: text(formData, "id") ? "Registro de residuo actualizado." : "Residuo registrado." }
+  } catch (e) {
+    return withKeptValues(actionErrorResult(e, "No se pudo guardar el residuo."), formData, WASTE_KEPT)
+  }
+}
+
+/** Control DS 298: si el equipo lleva registrador de velocidad y distancia. */
+export async function setTransportVehicleRecorderAction(input: { vehicleId: string; hasSpeedRecorder: boolean }): Promise<ActionState> {
+  const { session, error } = await guardPermission(SUBSTANCES_MANAGE_PERMISSION)
+  if (error || !session) return error ?? { ok: false, message: "Sesión no disponible." }
+  try {
+    await setTransportVehicleRecorder(input, accessFrom(session))
+    revalidate()
+    return { ok: true, message: input.hasSpeedRecorder ? "Registrador anotado." : "Anotado: sin registrador." }
+  } catch (e) {
+    return actionErrorResult(e, "No se pudo guardar el control del registrador.")
   }
 }
 

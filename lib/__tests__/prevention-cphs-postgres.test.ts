@@ -32,6 +32,15 @@ function getDb() {
   return testDb
 }
 
+/** CTL-09: las reuniones creadas desde el corte exigen el acta firmada: se sube y se pasa su ruta. */
+async function uploadSignedMinutes(name: string) {
+  const path = `storage/cphs-evidence/${name}.pdf`
+  await getDb().insert(schema.preventionEvidenceUploads).values({
+    path, domain: "cphs", uploadedByUserId: "cp-manager", worksiteId: null, sha256: "b".repeat(64), sizeBytes: 10, mimeType: "application/pdf", createdAt: new Date().toISOString(),
+  }).onConflictDoNothing()
+  return path
+}
+
 describeIf("CPHS y gobernanza on real PostgreSQL", () => {
   let committeeId = ""
   let meetingId = ""
@@ -167,6 +176,7 @@ describeIf("CPHS y gobernanza on real PostgreSQL", () => {
     const closed = await service.closeCommitteeMeeting({
       meetingId, expectedVersion: meetingVersion, heldAt: "2026-08-10T14:00:00.000Z",
       minutes: "Se revisaron los incidentes del período y se acordaron medidas con responsable y plazo.",
+      minutesPath: await uploadSignedMinutes("acta-firmada-1"),
       attendedMemberIds: [memberIds.c1!, memberIds.w1!, memberIds.w2!],
       excuses: [{ memberId: memberIds.c2!, reason: "Con licencia médica en la fecha de la sesión." }],
       agreements: [
@@ -285,6 +295,7 @@ describeIf("CPHS y gobernanza on real PostgreSQL", () => {
     const closed = await service.closeCommitteeMeeting({
       meetingId: secondMeetingId, expectedVersion: secondMeetingVersion, heldAt: "2026-08-12T14:00:00.000Z",
       minutes: "Se revisó el avance de los acuerdos anteriores y el programa anual del comité.",
+      minutesPath: await uploadSignedMinutes("acta-firmada-2"),
       attendedMemberIds: [memberIds.c1!, memberIds.c2b!, memberIds.w1!, memberIds.w2!],
     }, MANAGER)
     expect(closed.quorum.reached).toBe(true)

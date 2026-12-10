@@ -16,6 +16,7 @@ import { SubmitButton } from "@/components/ui/submit-button"
 import { Textarea } from "@/components/ui/textarea"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 import { SDS_AGE_NOTICE, UN_NUMBER_HELP } from "@/lib/prevention/substances"
+import { WASTE_BASIS } from "@/lib/prevention/waste-transport"
 import { toast } from "@/lib/toast"
 import { keptValues } from "@/lib/validation/action-values"
 import type { ActionState } from "@/lib/validation/masters"
@@ -25,6 +26,7 @@ import {
   retireSubstanceAction,
   saveSludgeGeneratorAction,
   saveSubstanceAction,
+  saveWasteRecordAction,
 } from "./actions"
 
 type Option = { value: string; label: string }
@@ -342,6 +344,105 @@ export function SludgeGeneratorDialog({ generator, worksites, classes, trigger }
           />
           <div className="flex justify-end">
             <SubmitButton label="Guardar" loadingLabel="Guardando…" pending={pending} disabled={!sludgeClass} className="min-h-11 sm:min-h-0" />
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+export interface WasteFormValue {
+  id: string
+  worksiteId: string
+  wasteName: string
+  hazardClass: string
+  quantity: string
+  unit: string
+  generatedOn: string | null
+  removedOn: string | null
+  carrierName: string | null
+  destinationName: string | null
+  sidrepReference: string | null
+  evidencePath: string | null
+  notes: string | null
+}
+
+/** Registro de un residuo peligroso y su retiro (RIE-17, DS 148/2003). */
+export function WasteRecordDialog({ record, worksites, hazardClasses, units, trigger }: {
+  record?: WasteFormValue
+  worksites: Option[]
+  hazardClasses: Option[]
+  units: Option[]
+  trigger?: React.ReactNode
+}) {
+  const [open, setOpen] = React.useState(false)
+  const [state, action, pending, fieldError] = useFormAction(saveWasteRecordAction, { keep: ["wasteName", "quantity", "carrierName", "destinationName", "sidrepReference", "notes"] })
+  const kept = keptValues(state)
+  const [worksiteId, setWorksiteId] = React.useState(record?.worksiteId ?? "")
+  const [hazardClass, setHazardClass] = React.useState(record?.hazardClass ?? "")
+  const [unit, setUnit] = React.useState(record?.unit ?? "")
+  const [path, setPath] = React.useState(record?.evidencePath ?? "")
+  useDialogResult(state, () => setOpen(false), "Residuo registrado.")
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        {trigger ?? <Button type="button" variant="primary" className="min-h-11 sm:min-h-0">Registrar residuo</Button>}
+      </DialogTrigger>
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{record ? `Editar ${record.wasteName}` : "Registrar residuo peligroso"}</DialogTitle>
+          <DialogDescription>{WASTE_BASIS}</DialogDescription>
+        </DialogHeader>
+        <form action={action} className="space-y-4">
+          {state.ok === false && state.message && <Callout tone="danger" role="alert">{state.message}</Callout>}
+          {record && <input type="hidden" name="id" value={record.id} />}
+          <div className="grid gap-4 md:grid-cols-2">
+            <Field label="Faena" required error={fieldError("worksiteId")}>
+              <OptionSelect name="worksiteId" value={worksiteId} onValueChange={setWorksiteId} placeholder="Selecciona" options={worksites} />
+            </Field>
+            <Field label="Residuo" required error={fieldError("wasteName")}>
+              <Input name="wasteName" required maxLength={200} defaultValue={kept("wasteName") ?? record?.wasteName ?? ""} />
+            </Field>
+            <Field label="Característica de peligrosidad" required error={fieldError("hazardClass")}>
+              <OptionSelect name="hazardClass" value={hazardClass} onValueChange={setHazardClass} placeholder="Selecciona" options={hazardClasses} />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Cantidad" required error={fieldError("quantity")}>
+                <Input name="quantity" inputMode="decimal" required maxLength={40} defaultValue={kept("quantity") ?? record?.quantity ?? ""} />
+              </Field>
+              <Field label="Unidad" required error={fieldError("unit")}>
+                <OptionSelect name="unit" value={unit} onValueChange={setUnit} placeholder="Selecciona" options={units} />
+              </Field>
+            </div>
+            <Field label="Generado el" error={fieldError("generatedOn")}>
+              <DatePicker name="generatedOn" defaultValue={kept("generatedOn") ?? record?.generatedOn ?? ""} />
+            </Field>
+            <Field label="Retirado el" helper="Déjalo vacío mientras siga almacenado." error={fieldError("removedOn")}>
+              <DatePicker name="removedOn" defaultValue={kept("removedOn") ?? record?.removedOn ?? ""} />
+            </Field>
+            <Field label="Transportista" error={fieldError("carrierName")}>
+              <Input name="carrierName" maxLength={200} defaultValue={kept("carrierName") ?? record?.carrierName ?? ""} />
+            </Field>
+            <Field label="Destinatario autorizado" error={fieldError("destinationName")}>
+              <Input name="destinationName" maxLength={200} defaultValue={kept("destinationName") ?? record?.destinationName ?? ""} />
+            </Field>
+            <Field label="N° de declaración SIDREP" error={fieldError("sidrepReference")}>
+              <Input name="sidrepReference" maxLength={100} defaultValue={kept("sidrepReference") ?? record?.sidrepReference ?? ""} />
+            </Field>
+          </div>
+          <Field label="Observaciones" error={fieldError("notes")}>
+            <Textarea name="notes" maxLength={1000} defaultValue={kept("notes") ?? record?.notes ?? ""} />
+          </Field>
+          <input type="hidden" name="evidencePath" value={path} />
+          <EvidenceField
+            label="Comprobante de retiro (archivo)"
+            helper="Guía, manifiesto o declaración. PDF o imagen."
+            uploadUrl="/api/prevencion/sustancias/evidence"
+            value={path}
+            onChange={setPath}
+          />
+          <div className="flex justify-end">
+            <SubmitButton label="Guardar" loadingLabel="Guardando…" pending={pending} disabled={!worksiteId || !hazardClass || !unit} className="min-h-11 sm:min-h-0" />
           </div>
         </form>
       </DialogContent>

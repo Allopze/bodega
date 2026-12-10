@@ -36,24 +36,41 @@ import {
   listSdsDeliveries,
   listSludgeGenerators,
   listSubstances,
+  listTransportVehicles,
+  listWasteRecords,
   sludgeAttention,
   type SludgeGeneratorRow,
   type SubstancesAccess,
 } from "@/lib/services/prevention-substances"
+import {
+  TRANSPORT_VEHICLE_BASIS,
+  TRANSPORT_VERDICT_LABEL,
+  WASTE_BASIS,
+  WASTE_HAZARD_LABEL,
+  WASTE_UNIT_LABEL,
+  wasteRecordGaps,
+} from "@/lib/prevention/waste-transport"
 import { formatDate, todayInChile } from "@/lib/utils"
 import { ExportSubstancesButton } from "./export-substances-button"
-import { RetireDialog, SdsDeliveryDialog, SludgeGeneratorDialog, SubstanceDialog } from "./substances-dialogs"
+import { RetireDialog, SdsDeliveryDialog, SludgeGeneratorDialog, SubstanceDialog, WasteRecordDialog } from "./substances-dialogs"
+import { RecorderControl } from "./recorder-control"
 
 export const metadata: Metadata = { title: "Sustancias y lodos" }
 
-type View = "sustancias" | "entregas" | "lodos"
-const VIEWS: readonly View[] = ["sustancias", "entregas", "lodos"]
+type View = "sustancias" | "entregas" | "lodos" | "residuos" | "transporte"
+const VIEWS: readonly View[] = ["sustancias", "entregas", "lodos", "residuos", "transporte"]
 
 const AUTH_VARIANT = { vigente: "success", por_vencer: "warning", vencido: "danger", sin_autorizacion: "danger", sin_fecha: "neutral" } as const
 
 function authorizationBadge(row: SludgeGeneratorRow) {
   const state = row.authorization.state
   return <MetaBadge meta={{ label: SLUDGE_AUTHORIZATION_LABEL[state], variant: AUTH_VARIANT[state] }} />
+}
+
+
+/** Estado del registrador como lo espera el control (`null` = sin anotar). */
+function recorderValue(state: string): boolean | null {
+  return state === "con_registrador" ? true : state === "sin_registrador" ? false : null
 }
 
 export default async function SustanciasPage({ searchParams }: { searchParams: Promise<{ vista?: string; sustancia?: string }> }) {
@@ -72,12 +89,14 @@ export default async function SustanciasPage({ searchParams }: { searchParams: P
   }
   const today = todayInChile()
 
-  const [substances, generators, deliveries, options, worksiteRows] = await Promise.all([
+  const [substances, generators, deliveries, options, worksiteRows, wasteRecords, transportVehicles] = await Promise.all([
     listSubstances(access),
     listSludgeGenerators(access, { today }),
     listSdsDeliveries(access, { substanceId: view === "entregas" ? query.sustancia || undefined : undefined }),
     canManage ? getSubstanceFormOptions() : Promise.resolve(null),
     db.select({ id: worksites.id, name: worksites.name }).from(worksites).where(eq(worksites.isActive, true)).orderBy(asc(worksites.name)),
+    view === "residuos" ? listWasteRecords(access) : Promise.resolve([]),
+    view === "transporte" ? listTransportVehicles(access) : Promise.resolve([]),
   ])
   const visibleWorksites = access.scope === "all" ? worksiteRows : worksiteRows.filter((w) => (access.scope as string[]).includes(w.id))
   const worksiteOptions = visibleWorksites.map((w) => ({ value: w.id, label: w.name }))
@@ -92,6 +111,9 @@ export default async function SustanciasPage({ searchParams }: { searchParams: P
     risks: options.risks.map((r) => ({ value: r.id, label: r.label, hint: r.worksiteName })),
   }
 
+  const wasteHazardOptions = Object.entries(WASTE_HAZARD_LABEL).map(([value, label]) => ({ value, label }))
+  const wasteUnitOptions = Object.entries(WASTE_UNIT_LABEL).map(([value, label]) => ({ value, label }))
+
   const actions = canManage && formOptions ? (
     view === "sustancias" ? (
       <div className="flex flex-wrap gap-2">
@@ -105,7 +127,9 @@ export default async function SustanciasPage({ searchParams }: { searchParams: P
         documentTypes={Object.entries(SDS_DOCUMENT_TYPE_LABEL).map(([value, label]) => ({ value, label }))}
         today={today}
       />
-    ) : (
+    ) : view === "residuos" ? (
+      <WasteRecordDialog worksites={worksiteOptions} hazardClasses={wasteHazardOptions} units={wasteUnitOptions} />
+    ) : view === "transporte" ? undefined : (
       <SludgeGeneratorDialog worksites={worksiteOptions} classes={Object.entries(SLUDGE_CLASS_LABEL).map(([value, label]) => ({ value, label }))} />
     )
   ) : view === "sustancias" ? <ExportSubstancesButton /> : undefined
@@ -116,7 +140,7 @@ export default async function SustanciasPage({ searchParams }: { searchParams: P
     <PageContainer>
       <PageHeader
         title="Sustancias y lodos"
-        description="Hojas de datos de seguridad, entrega de la hoja al transportar y generadores de lodos sanitarios."
+        description="Hojas de datos de seguridad, entrega de la hoja al transportar, generadores de lodos, residuos peligrosos y vehículos de transporte."
         breadcrumb={<Breadcrumbs items={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Prevención", href: "/prevencion" },
@@ -133,6 +157,8 @@ export default async function SustanciasPage({ searchParams }: { searchParams: P
           { key: "sustancias", label: `Sustancias (${substances.length})`, active: view === "sustancias", href: "/prevencion/sustancias" },
           { key: "entregas", label: "Entregas de HDS", active: view === "entregas", href: "/prevencion/sustancias?vista=entregas" },
           { key: "lodos", label: `Lodos (${generators.length})`, active: view === "lodos", href: "/prevencion/sustancias?vista=lodos" },
+          { key: "residuos", label: "Residuos peligrosos", active: view === "residuos", href: "/prevencion/sustancias?vista=residuos" },
+          { key: "transporte", label: "Vehículos de transporte", active: view === "transporte", href: "/prevencion/sustancias?vista=transporte" },
         ]}
       />
 
@@ -400,6 +426,158 @@ export default async function SustanciasPage({ searchParams }: { searchParams: P
                     <ResponsiveDataListField label="Clase">{SLUDGE_CLASS_LABEL[g.sludgeClass as keyof typeof SLUDGE_CLASS_LABEL] ?? g.sludgeClass}</ResponsiveDataListField>
                     <ResponsiveDataListField label="Autorización">{g.authorizationNumber ?? "Sin número"}</ResponsiveDataListField>
                     <ResponsiveDataListField label="Vencimiento">{g.authorizationExpiresOn ? formatDate(g.authorizationExpiresOn) : "—"}</ResponsiveDataListField>
+                  </ResponsiveDataListCard>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {view === "residuos" && (
+        <div className="space-y-4">
+          <p className="text-sm text-[var(--color-text-muted)]">{WASTE_BASIS}</p>
+          {wasteRecords.length === 0 ? (
+            <EmptyState
+              title="Aún no hay residuos registrados"
+              description="Registra cada retiro de residuos peligrosos del taller con su transportista, destinatario autorizado y declaración SIDREP."
+              action={canManage ? <WasteRecordDialog worksites={worksiteOptions} hazardClasses={wasteHazardOptions} units={wasteUnitOptions} /> : undefined}
+            />
+          ) : (
+            <>
+              <div className="hidden md:block">
+                <TableRoot>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Residuo</TableHead>
+                        <TableHead>Peligrosidad</TableHead>
+                        <TableHead>Cantidad</TableHead>
+                        <TableHead>Retiro</TableHead>
+                        <TableHead>Destino</TableHead>
+                        {canManage && <TableHead><span className="sr-only">Acciones</span></TableHead>}
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {wasteRecords.map((w) => {
+                        const gaps = wasteRecordGaps(w)
+                        return (
+                          <TableRow key={w.id}>
+                            <TableCell className="font-medium">{w.wasteName}<span className="block text-xs font-normal text-[var(--color-text-subtle)]">{w.worksiteName}</span></TableCell>
+                            <TableCell>{WASTE_HAZARD_LABEL[w.hazardClass as keyof typeof WASTE_HAZARD_LABEL] ?? w.hazardClass}</TableCell>
+                            <TableCell className="tabular-nums">{w.quantity} {WASTE_UNIT_LABEL[w.unit as keyof typeof WASTE_UNIT_LABEL] ?? w.unit}</TableCell>
+                            <TableCell>
+                              {w.removedOn ? formatDate(w.removedOn) : <MetaBadge meta={{ label: "Almacenado", variant: "info" }} />}
+                              {w.evidencePath && <span className="block text-xs"><a className="underline" href={substanceEvidenceUrl(w.evidencePath) ?? "#"} target="_blank" rel="noreferrer">Ver comprobante</a></span>}
+                            </TableCell>
+                            <TableCell className="text-sm">
+                              {w.destinationName ?? "—"}
+                              {w.sidrepReference && <span className="block text-xs text-[var(--color-text-subtle)]">SIDREP {w.sidrepReference}</span>}
+                              {gaps.length > 0 && <span className="block text-xs text-[var(--color-warning-ink)]">Falta: {gaps.join(", ")}</span>}
+                            </TableCell>
+                            {canManage && (
+                              <TableCell>
+                                <div className="flex justify-end">
+                                  <WasteRecordDialog
+                                    worksites={worksiteOptions}
+                                    hazardClasses={wasteHazardOptions}
+                                    units={wasteUnitOptions}
+                                    record={{ id: w.id, worksiteId: w.worksiteId, wasteName: w.wasteName, hazardClass: w.hazardClass, quantity: w.quantity, unit: w.unit, generatedOn: w.generatedOn, removedOn: w.removedOn, carrierName: w.carrierName, destinationName: w.destinationName, sidrepReference: w.sidrepReference, evidencePath: w.evidencePath, notes: w.notes }}
+                                    trigger={<Button type="button" variant="ghost" size="sm" aria-label={`Editar ${w.wasteName}`}>Editar</Button>}
+                                  />
+                                </div>
+                              </TableCell>
+                            )}
+                          </TableRow>
+                        )
+                      })}
+                    </TableBody>
+                  </Table>
+                </TableRoot>
+              </div>
+              <div className="space-y-3 md:hidden">
+                {wasteRecords.map((w) => {
+                  const gaps = wasteRecordGaps(w)
+                  return (
+                    <ResponsiveDataListCard
+                      key={w.id}
+                      title={w.wasteName}
+                      description={w.worksiteName}
+                      status={w.removedOn ? <MetaBadge meta={{ label: `Retirado ${formatDate(w.removedOn)}`, variant: "success" }} /> : <MetaBadge meta={{ label: "Almacenado", variant: "info" }} />}
+                      actions={canManage ? (
+                        <WasteRecordDialog
+                          worksites={worksiteOptions}
+                          hazardClasses={wasteHazardOptions}
+                          units={wasteUnitOptions}
+                          record={{ id: w.id, worksiteId: w.worksiteId, wasteName: w.wasteName, hazardClass: w.hazardClass, quantity: w.quantity, unit: w.unit, generatedOn: w.generatedOn, removedOn: w.removedOn, carrierName: w.carrierName, destinationName: w.destinationName, sidrepReference: w.sidrepReference, evidencePath: w.evidencePath, notes: w.notes }}
+                          trigger={<Button type="button" variant="ghost" size="sm" className="min-h-11" aria-label={`Editar ${w.wasteName}`}>Editar</Button>}
+                        />
+                      ) : undefined}
+                    >
+                      <ResponsiveDataListField label="Peligrosidad">{WASTE_HAZARD_LABEL[w.hazardClass as keyof typeof WASTE_HAZARD_LABEL] ?? w.hazardClass}</ResponsiveDataListField>
+                      <ResponsiveDataListField label="Cantidad">{w.quantity} {WASTE_UNIT_LABEL[w.unit as keyof typeof WASTE_UNIT_LABEL] ?? w.unit}</ResponsiveDataListField>
+                      <ResponsiveDataListField label="Destino">{w.destinationName ?? "—"}</ResponsiveDataListField>
+                      {gaps.length > 0 && <ResponsiveDataListField label="Falta">{gaps.join(", ")}</ResponsiveDataListField>}
+                    </ResponsiveDataListCard>
+                  )
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {view === "transporte" && (
+        <div className="space-y-4">
+          <p className="text-sm text-[var(--color-text-muted)]">{TRANSPORT_VEHICLE_BASIS}</p>
+          <p className="text-xs text-[var(--color-text-subtle)]">Se leen de la flota los equipos de carretera activos. La antigüedad sale del año de fabricación; el registrador de velocidad y distancia todavía no se lleva en la flota, por eso queda «por completar».</p>
+          {transportVehicles.length === 0 ? (
+            <EmptyState title="Sin vehículos de transporte" description="No hay equipos de carretera activos en tus faenas. Se cargan desde Flota." />
+          ) : (
+            <>
+              <div className="hidden md:block">
+                <TableRoot>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Equipo</TableHead>
+                        <TableHead>Faena</TableHead>
+                        <TableHead>Año</TableHead>
+                        <TableHead>Antigüedad</TableHead>
+                        <TableHead>Control DS 298</TableHead>
+                        {canManage && <TableHead>Registrador</TableHead>}
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {transportVehicles.map((v) => (
+                        <TableRow key={v.id}>
+                          <TableCell className="font-medium">{v.label}<span className="block text-xs font-normal text-[var(--color-text-subtle)]">{v.plate} · {v.type}</span></TableCell>
+                          <TableCell>{v.worksiteName}</TableCell>
+                          <TableCell className="tabular-nums">{v.year ?? "—"}</TableCell>
+                          <TableCell className="tabular-nums">{v.assessment.ageYears === null ? "—" : `${v.assessment.ageYears} años`}</TableCell>
+                          <TableCell>
+                            <MetaBadge meta={{ label: TRANSPORT_VERDICT_LABEL[v.assessment.verdict], variant: v.assessment.verdict === "cumple" ? "success" : v.assessment.verdict === "no_cumple" ? "danger" : "warning" }} />
+                            {v.assessment.problems.length > 0 && <span className="mt-1 block text-xs text-[var(--color-text-subtle)]">{v.assessment.problems.join(" ")}</span>}
+                          </TableCell>
+                          {canManage && <TableCell><RecorderControl vehicleId={v.id} vehicleLabel={v.label} hasRecorder={recorderValue(v.assessment.recorder)} /></TableCell>}
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableRoot>
+              </div>
+              <div className="space-y-3 md:hidden">
+                {transportVehicles.map((v) => (
+                  <ResponsiveDataListCard
+                    key={v.id}
+                    title={v.label}
+                    description={`${v.plate} · ${v.worksiteName}`}
+                    status={<MetaBadge meta={{ label: TRANSPORT_VERDICT_LABEL[v.assessment.verdict], variant: v.assessment.verdict === "cumple" ? "success" : v.assessment.verdict === "no_cumple" ? "danger" : "warning" }} />}
+                  >
+                    <ResponsiveDataListField label="Año">{v.year ?? "—"}</ResponsiveDataListField>
+                    <ResponsiveDataListField label="Antigüedad">{v.assessment.ageYears === null ? "—" : `${v.assessment.ageYears} años`}</ResponsiveDataListField>
+                    {v.assessment.problems.length > 0 && <ResponsiveDataListField label="Pendiente" className="col-span-2">{v.assessment.problems.join(" ")}</ResponsiveDataListField>}
+                    {canManage && <ResponsiveDataListField label="Registrador" className="col-span-2"><RecorderControl vehicleId={v.id} vehicleLabel={v.label} hasRecorder={recorderValue(v.assessment.recorder)} /></ResponsiveDataListField>}
                   </ResponsiveDataListCard>
                 ))}
               </div>

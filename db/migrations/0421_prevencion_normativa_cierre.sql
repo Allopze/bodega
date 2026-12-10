@@ -1,3 +1,11 @@
+CREATE TABLE "prevention_transport_vehicle_checks" (
+	"vehicle_id" text PRIMARY KEY NOT NULL,
+	"has_speed_recorder" boolean NOT NULL,
+	"notes" text,
+	"checked_by_user_id" text NOT NULL,
+	"checked_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "prevention_waste_records" (
 	"id" text PRIMARY KEY NOT NULL,
 	"worksite_id" text NOT NULL,
@@ -41,6 +49,8 @@ ALTER TABLE "prevention_committee_elections" ADD COLUMN "convened_on" text;--> s
 ALTER TABLE "prevention_committee_elections" ADD COLUMN "modality" text;--> statement-breakpoint
 ALTER TABLE "prevention_committee_elections" ADD COLUMN "employer_designation" jsonb;--> statement-breakpoint
 ALTER TABLE "prevention_committee_meetings" ADD COLUMN "minutes_path" text;--> statement-breakpoint
+ALTER TABLE "prevention_transport_vehicle_checks" ADD CONSTRAINT "prev_transport_check_vehicle_fk" FOREIGN KEY ("vehicle_id") REFERENCES "public"."fuel_vehicles"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "prevention_transport_vehicle_checks" ADD CONSTRAINT "prev_transport_check_user_fk" FOREIGN KEY ("checked_by_user_id") REFERENCES "public"."users"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "prevention_waste_records" ADD CONSTRAINT "prevention_waste_records_worksite_id_worksites_id_fk" FOREIGN KEY ("worksite_id") REFERENCES "public"."worksites"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "prevention_waste_records" ADD CONSTRAINT "prevention_waste_records_created_by_user_id_users_id_fk" FOREIGN KEY ("created_by_user_id") REFERENCES "public"."users"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "prevention_waste_records_worksite_idx" ON "prevention_waste_records" USING btree ("worksite_id","removed_on");--> statement-breakpoint

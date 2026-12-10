@@ -42,6 +42,11 @@ export function addMonthsToPlainDate(plainDate: string, months: number): string 
   return `${targetYear}-${String(targetMonth + 1).padStart(2, "0")}-${String(targetDay).padStart(2, "0")}`
 }
 
+/** Fecha límite del mandato de un comité constituido en `constitutedOn`: 2 años calendario. */
+export function maxMandateEndsOn(constitutedOn: string): string {
+  return addMonthsToPlainDate(constitutedOn, 24)
+}
+
 /** Vencimiento del registro del acta en la DT: 15 días hábiles después de la elección (feriados de Chile). */
 export function dtRegistrationDueOn(heldOn: string): string {
   assertPlainDate(heldOn)

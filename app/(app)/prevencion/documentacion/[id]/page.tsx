@@ -18,6 +18,8 @@ import {RiohsFilingCard} from "./riohs-filing-card"
 import {RiohsDocumentProvider} from "./riohs-document-context"
 import {PtsRisksCard} from "./pts-risks-card"
 import {PtsSectionsCard} from "./pts-sections-card"
+import {PtsEquipmentCard} from "./pts-equipment-card"
+import {getPtsEquipmentLabel, listPtsEquipmentOptions} from "@/lib/services/prevention-documents/pts-equipment"
 import {getPtsRiskStatus, listLinkableRisks, listPtsRiskLinks} from "@/lib/services/prevention-documents/pts-risks"
 import {PTS_DOCUMENT_TYPE_CODE, type PtsMetadata} from "@/lib/prevention/document-sections"
 import {getRiohsFilingView} from "@/lib/services/prevention-riohs-filings"
@@ -116,7 +118,9 @@ export default async function DocumentDetailPage({ params }: Props) {
         getPtsRiskStatus(id),
         listPtsRiskLinks(id),
         canManage && bundle.doc.status !== "archivado" ? listLinkableRisks(id, scope) : Promise.resolve([]),
-      ]).then(([status, links, linkable]) => ({ status, links, linkable }))
+        canManage && bundle.doc.status !== "archivado" ? listPtsEquipmentOptions(scope) : Promise.resolve([]),
+        getPtsEquipmentLabel(bundle.doc.equipmentVehicleId ?? null),
+      ]).then(([status, links, linkable, equipmentOptions, equipmentLabel]) => ({ status, links, linkable, equipmentOptions, equipmentLabel }))
     : null
 
   // N°18: entrega de la versión vigente del RIOHS a la dotación, por faena.
@@ -174,6 +178,13 @@ export default async function DocumentDetailPage({ params }: Props) {
             linkable={ptsView.linkable}
             canManage={canManage && bundle.doc.status !== "archivado"}
             corporate={!bundle.doc.worksiteId}
+          />
+          <PtsEquipmentCard
+            documentId={id}
+            vehicleId={bundle.doc.equipmentVehicleId ?? null}
+            currentLabel={ptsView.equipmentLabel}
+            options={ptsView.equipmentOptions}
+            canManage={canManage && bundle.doc.status !== "archivado"}
           />
           <PtsSectionsCard
             documentId={id}

@@ -117,6 +117,7 @@ export default async function PermisosPage() {
           plannedEndAt: row.permit.plannedEndAt,
           extendedUntilAt: row.permit.extendedUntilAt,
           suspensionReason: row.permit.suspensionReason,
+          version: row.permit.version,
           worksiteId: row.permit.worksiteId,
           worksiteName: row.worksiteName,
           typeName: row.typeName,
@@ -126,6 +127,7 @@ export default async function PermisosPage() {
         }))}
         canManage={canManage}
         canRequest={canRequest}
+        canSuspend={session.user.permissions.includes("prevention:permits:suspend")}
         types={activeTypes}
         worksites={worksites}
         workers={workerOptions}

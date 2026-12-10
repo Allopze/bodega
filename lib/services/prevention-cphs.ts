@@ -16,6 +16,7 @@ import {
   preventionCommittees,
   preventionCourseAttendees,
   preventionCourseSessions,
+  preventionIncidents,
   preventionManagementReviews,
   preventionSignatures,
   users,
@@ -47,13 +48,22 @@ import { getUserIdsWithPermission } from "@/lib/services/notification-targeting"
 import { onCphsCommitteeConstituted, onManagementReviewClosed } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import { onPreventiveOrganizationSatisfied } from "@/lib/services/pdtp-adapters/preventive-organization-connector"
 import { recordPdtpFulfillmentRevocation } from "@/lib/services/pdtp/fulfillment"
-import { codeYear, todayInChile } from "@/lib/utils"
+import { addDaysToPlainDate, codeYear, todayInChile } from "@/lib/utils"
 import {
   assessDtRegistration,
   dtRegistrationDueOn,
+  maxMandateEndsOn,
   validateElectionResults,
 } from "@/lib/prevention/cphs-election"
-import { formatNegligenceAgreement, NEGLIGENCE_DECISIONS } from "@/lib/prevention/cphs"
+import {
+  CPHS_SIGNED_MINUTES_PATH,
+  ELECTION_CONVENING_DAYS,
+  ELECTION_MODALITIES,
+  formatNegligenceAgreement,
+  incidentIdFromTriggerRef,
+  meetingRequiresSignedMinutes,
+  NEGLIGENCE_DECISIONS,
+} from "@/lib/prevention/cphs"
 import { signatureCaptureSchema } from "@/lib/prevention/signatures"
 import { claimPreventionEvidenceUpload } from "@/lib/services/prevention-evidence-upload"
 import { captureSignature } from "@/lib/services/prevention-signatures"
@@ -85,6 +95,8 @@ const committeeSchema = z.object({
 }).superRefine((value, ctx) => {
   if (value.mandateEndsOn <= value.constitutedOn) {
     ctx.addIssue({ code: "custom", path: ["mandateEndsOn"], message: "El término del mandato debe ser posterior a la constitución." })
+  } else if (value.mandateEndsOn > maxMandateEndsOn(value.constitutedOn)) {
+    ctx.addIssue({ code: "custom", path: ["mandateEndsOn"], message: `El mandato dura 2 años: el término no puede pasar del ${maxMandateEndsOn(value.constitutedOn)}. Verificar el artículo en LeyChile.` })
   }
 })
 
@@ -283,6 +295,14 @@ export async function recordCommitteeDtRegistration(input: unknown, access: Cphs
 const electionSchema = z.object({
   committeeId: z.string().min(1),
   heldOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  /** CTL-06: convocatoria (15 días de anticipación), modalidad y designación patronal. */
+  convenedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  modality: z.enum(ELECTION_MODALITIES).nullable().optional(),
+  employerDesignation: z.array(z.object({
+    name: z.string().trim().min(3).max(200),
+    seat: z.enum(["titular", "suplente"]),
+    userId: z.string().min(1).nullable().optional(),
+  })).max(12).nullable().optional(),
   /** Acta de la elección: archivo subido al dominio `cphs`. Obligatoria. */
   minutesPath: z.string().regex(/^storage\/cphs-evidence\/[A-Za-z0-9_-]+\.[a-z0-9]+$/, "Sube el acta de la elección."),
   eligibleVoters: z.number().int().min(1, "Indica cuántas personas estaban habilitadas para votar."),
@@ -308,6 +328,12 @@ export async function recordCommitteeElection(input: unknown, access: CphsAccess
   })
   if (problem) throw new Error(problem)
   if (data.heldOn > todayInChile()) throw new Error("La elección no puede tener fecha futura.")
+  if (data.convenedOn) {
+    if (data.convenedOn > data.heldOn) throw new Error("La convocatoria no puede ser posterior a la elección.")
+    if (data.convenedOn > addDaysToPlainDate(data.heldOn, -ELECTION_CONVENING_DAYS)) {
+      throw new Error(`La convocatoria debe hacerse con ${ELECTION_CONVENING_DAYS} días de anticipación a la elección (arts. 26-27 DS 44).`)
+    }
+  }
 
   return db.transaction(async (tx) => {
     const [committee] = await tx.select().from(preventionCommittees)
@@ -332,6 +358,11 @@ export async function recordCommitteeElection(input: unknown, access: CphsAccess
       id: `cphse-${nanoid()}`,
       committeeId: committee.id,
       heldOn: data.heldOn,
+      convenedOn: data.convenedOn ?? null,
+      modality: data.modality ?? null,
+      employerDesignation: data.employerDesignation?.length
+        ? data.employerDesignation.map((row) => ({ name: row.name, seat: row.seat, userId: row.userId ?? null }))
+        : null,
       minutesPath: data.minutesPath,
       eligibleVoters: data.eligibleVoters,
       votesCast: data.votesCast,
@@ -996,7 +1027,11 @@ const closeMeetingSchema = z.object({
    * comité decide si la hubo. Quedan como acuerdo tipificado del acta, sin CAPA:
    * es una decisión, no una acción.
    */
+  /** CTL-09: acta firmada (dominio `cphs`). Obligatoria en reuniones creadas desde el corte. */
+  minutesPath: z.string().regex(CPHS_SIGNED_MINUTES_PATH, "Sube el acta firmada.").nullable().optional(),
   negligenceRulings: z.array(z.object({
+    /** CTL-11: incidente sobre el que se pronuncia el comité. */
+    incidentId: z.string().min(1).nullable().optional(),
     subject: z.string().trim().min(3).max(300),
     decision: z.enum(NEGLIGENCE_DECISIONS),
     note: z.string().trim().max(2000).nullable().optional(),
@@ -1108,6 +1143,15 @@ export async function closeCommitteeMeeting(input: unknown, access: CphsAccess) 
       })))
     }
 
+    const needsSignedMinutes = meetingRequiresSignedMinutes(row.meeting.createdAt)
+    if (needsSignedMinutes && !data.minutesPath) {
+      throw new Error("Falta el acta firmada. Sube el escaneo del acta (o la impresa y firmada) para cerrar la sesión.")
+    }
+
+    if (data.minutesPath) {
+      await claimPreventionEvidenceUpload(tx, { path: data.minutesPath, domain: "cphs", worksiteId: row.committee.worksiteId, userId: access.userId })
+    }
+
     const now = nowIso()
     if (data.attendedMemberIds.length > 0) {
       await tx.update(preventionCommitteeAttendance).set({ attended: true })
@@ -1147,11 +1191,20 @@ export async function closeCommitteeMeeting(input: unknown, access: CphsAccess) 
     }
 
     for (const ruling of data.negligenceRulings) {
+      // CTL-11: el incidente viene del pronunciamiento o, si falta, del gatillo
+      // de la reunión (`incident:<id>`). Un id inexistente se rechaza.
+      const incidentId = ruling.incidentId ?? incidentIdFromTriggerRef(row.meeting.triggerRef)
+      if (incidentId) {
+        const [incident] = await tx.select({ id: preventionIncidents.id }).from(preventionIncidents)
+          .where(eq(preventionIncidents.id, incidentId)).limit(1)
+        if (!incident) throw new Error("El incidente del pronunciamiento no existe.")
+      }
       await tx.insert(preventionCommitteeAgreements).values({
         id: `cphsag-${nanoid()}`,
         meetingId: row.meeting.id,
         description: formatNegligenceAgreement(ruling),
         capaActionId: null,
+        incidentId,
       })
     }
 
@@ -1159,6 +1212,7 @@ export async function closeCommitteeMeeting(input: unknown, access: CphsAccess) 
       status: "closed",
       heldAt: data.heldAt,
       minutes: data.minutes,
+      minutesPath: data.minutesPath ?? row.meeting.minutesPath,
       quorumReached: true,
       closedByUserId: access.userId,
       closedAt: now,
@@ -1605,6 +1659,30 @@ export async function getCommitteeSideData(committeeId: string, access: CphsAcce
       .orderBy(desc(preventionCommitteeMeetings.scheduledFor), asc(preventionCommitteeAgreements.createdAt)),
   ])
   return { elections, deliveries, suggestions, agreements }
+}
+
+/**
+ * CTL-11: pronunciamientos del comité sobre negligencia inexcusable ligados a un
+ * incidente. Sin permiso de ver CPHS o con la faena fuera de alcance devuelve
+ * una lista vacía: la ficha del incidente no debe romperse por esto.
+ */
+export async function listIncidentCphsRulings(incidentId: string, access: CphsAccess) {
+  if (!access.permissions.includes("prevention:cphs:view")) return []
+  const rows = await db.select({
+    id: preventionCommitteeAgreements.id,
+    description: preventionCommitteeAgreements.description,
+    meetingId: preventionCommitteeMeetings.id,
+    meetingCode: preventionCommitteeMeetings.code,
+    heldAt: preventionCommitteeMeetings.heldAt,
+    committeeName: preventionCommittees.name,
+    worksiteId: preventionCommittees.worksiteId,
+  })
+    .from(preventionCommitteeAgreements)
+    .innerJoin(preventionCommitteeMeetings, eq(preventionCommitteeMeetings.id, preventionCommitteeAgreements.meetingId))
+    .innerJoin(preventionCommittees, eq(preventionCommittees.id, preventionCommitteeMeetings.committeeId))
+    .where(eq(preventionCommitteeAgreements.incidentId, incidentId))
+    .orderBy(desc(preventionCommitteeAgreements.createdAt))
+  return rows.filter((row) => scopeAllows(access.scope, row.worksiteId))
 }
 
 /** Acta imprimible de una sesión: comité, asistentes, acuerdos con responsable y plazo, y firmas. */

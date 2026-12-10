@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { MetaBadge } from "@/components/states/state-badge"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { PreventionTerm } from "@/components/prevention/prevention-term"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Button } from "@/components/ui/button"
@@ -158,7 +159,7 @@ const TRANSITION_LABELS: Record<string, string> = {
   approved: "Aprobar",
   rejected: "Rechazar",
   active: "Habilitar",
-  suspended: "Suspender",
+  suspended: "Detener trabajo",
   closed: "Cerrar",
   cancelled: "Cancelar",
 }
@@ -235,7 +236,9 @@ export function PermitDetail({
   ]
   // La acción positiva pesa más que las destructivas: «Aprobar» es primario y
   // rechazar/cancelar bajan a `secondary` con confirmación en su diálogo.
+  // En un permiso activo la acción que importa es parar el trabajo: «Detener trabajo» es la primaria.
   const positiveTransition = transitions.find((toStatus) => toStatus === "approved" || toStatus === "active")
+    ?? (permit.status === "active" ? transitions.find((toStatus) => toStatus === "suspended") : undefined)
   const orderedTransitions = [
     ...(positiveTransition ? [positiveTransition] : []),
     ...transitions.filter((toStatus) => toStatus !== positiveTransition),
@@ -447,7 +450,22 @@ export function PermitDetail({
         {measurements.length === 0 ? (
           <p className="rounded-lg border border-[var(--color-border)] p-4 text-sm text-[var(--color-text-subtle)]">Sin mediciones registradas.</p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
+          <>
+          <div className="space-y-2 md:hidden">
+            {measurements.map((item) => (
+              <ResponsiveDataListCard
+                key={item.id}
+                title={item.parameter}
+                description={item.equipmentTag}
+                status={<MetaBadge meta={{ label: item.withinRange ? "En rango" : "Fuera de rango", variant: item.withinRange ? "success" : "danger" }} />}
+              >
+                <ResponsiveDataListField label="Valor"><span className="font-mono tabular-nums text-[var(--color-text)]">{item.value} {item.unit}</span></ResponsiveDataListField>
+                <ResponsiveDataListField label="Rango aceptable"><span className="tabular-nums">{item.acceptableMin ?? "—"} – {item.acceptableMax ?? "—"}</span></ResponsiveDataListField>
+                <ResponsiveDataListField label="Tomada">{formatDateTime(item.takenAt)}</ResponsiveDataListField>
+              </ResponsiveDataListCard>
+            ))}
+          </div>
+          <div className="hidden overflow-x-auto rounded-lg border border-[var(--color-border)] md:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -477,6 +495,7 @@ export function PermitDetail({
               </TableBody>
             </Table>
           </div>
+          </>
         )}
       </section>
 

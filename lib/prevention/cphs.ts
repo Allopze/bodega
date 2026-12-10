@@ -369,3 +369,44 @@ export function formatNegligenceAgreement(args: { decision: NegligenceDecision; 
 export function isNegligenceAgreement(description: string): boolean {
   return description.startsWith(NEGLIGENCE_AGREEMENT_PREFIX)
 }
+
+/* ── CTL-09: acta firmada al cerrar ───────────────────────────────────────────
+ * Las reuniones creadas desde este corte exigen el acta firmada (escaneo o
+ * impresa y firmada) al cerrarse. Las anteriores conservan el cierre de antes.
+ */
+export const CPHS_SIGNED_MINUTES_REQUIRED_FROM = "2026-12-11"
+
+export const CPHS_SIGNED_MINUTES_PATH = /^storage\/cphs-evidence\/[A-Za-z0-9_-]+\.[a-z0-9]+$/
+
+/** `createdAt` es un instante ISO; el corte se mide por día calendario en UTC. */
+export function meetingRequiresSignedMinutes(createdAt: string): boolean {
+  return createdAt.slice(0, 10) >= CPHS_SIGNED_MINUTES_REQUIRED_FROM
+}
+
+/* ── CTL-11: pronunciamiento ligado al incidente ──────────────────────────── */
+
+const INCIDENT_TRIGGER_REF = /^incident:(.+)$/
+
+/** Id del incidente que gatilló la reunión (`triggerRef` = `incident:<id>`), o `null`. */
+export function incidentIdFromTriggerRef(triggerRef: string | null | undefined): string | null {
+  const match = triggerRef ? INCIDENT_TRIGGER_REF.exec(triggerRef.trim()) : null
+  return match?.[1]?.trim() || null
+}
+
+/* ── CTL-06: mandato del comité ───────────────────────────────────────────────
+ * La skill de prevención dice «Mandato de 2 años» (§7.16) sin citar el artículo:
+ * el artículo exacto queda por verificar en LeyChile.
+ */
+export const CPHS_MANDATE_MONTHS = 24
+export const CPHS_MANDATE_BASIS = "El mandato dura 2 años. Verificar el artículo del DS 44 en LeyChile."
+
+export const ELECTION_MODALITIES = ["presencial", "electronica", "mixta"] as const
+export type ElectionModality = (typeof ELECTION_MODALITIES)[number]
+export const ELECTION_MODALITY_LABELS: Record<ElectionModality, string> = {
+  presencial: "Presencial",
+  electronica: "Electrónica",
+  mixta: "Mixta",
+}
+
+/** Anticipación mínima de la convocatoria a elección (arts. 26-27 DS 44, §7.16 de la skill). */
+export const ELECTION_CONVENING_DAYS = 15

@@ -27,6 +27,7 @@ import {
   approveLegalApplicabilityAction,
   assessLegalComplianceAction,
   createLegalRequirementDraftAction,
+  loadBaseLegalRequirementsAction,
   proposeLegalApplicabilityAction,
   transitionLegalRequirementAction,
 } from "./actions"
@@ -82,7 +83,17 @@ function ResponsibleSelect({ responsibles, value, onChange }: { responsibles: Re
 }
 
 export function LegalRequirementsHeaderActions({ canAssess, canExport }: { canAssess: boolean; canExport: boolean }) {
-  return <div className="flex gap-2">{canExport && <ExportLink href="/api/prevencion/requisitos-legales/export" />}{canAssess && <CreateRequirementDialog />}</div>
+  return <div className="flex gap-2">{canExport && <ExportLink href="/api/prevencion/requisitos-legales/export" />}{canAssess && <LoadBaseRequirementsButton />}{canAssess && <CreateRequirementDialog />}</div>
+}
+
+/** «Cargar requisitos base»: catálogo por artículo del DS 44, Ley 16.744, DS 594 y DS 76, como borradores. */
+function LoadBaseRequirementsButton() {
+  const operation = useOperation({ feedback: "toast" })
+  return (
+    <Button type="button" variant="secondary" disabled={operation.pending} onClick={() => operation.run(() => loadBaseLegalRequirementsAction())}>
+      Cargar requisitos base
+    </Button>
+  )
 }
 
 function CreateRequirementDialog() {

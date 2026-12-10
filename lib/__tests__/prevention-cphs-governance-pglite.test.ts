@@ -230,6 +230,7 @@ describe("acta: entrega a la gerencia y negligencia inexcusable", () => {
     expect(Date.parse(heldAt)).toBeLessThan(Date.now())
     const result = await cphs.closeCommitteeMeeting({
       meetingId: meeting.id, expectedVersion: meeting.version, heldAt, minutes: "Se revisaron los incidentes del mes y se tomaron acuerdos.",
+      minutesPath: await upload("acta-firmada-cierre.pdf"),
       attendedMemberIds: [company.id, workers.id],
       negligenceRulings: [{ subject: "Incidente EV-2026-0001", decision: "no_hubo", note: "Falla del equipo" }],
     }, ACCESS)
@@ -267,5 +268,104 @@ describe("alcance", () => {
   it("sin permiso de gestión no registra nada", async () => {
     const viewer = { ...ACCESS, permissions: ["prevention:cphs:view"] }
     await expect(cphs.registerCommitteeDelivery({ committeeId: "c-1", kind: "otro", title: "Documento", deliveredOn: todayInChile(), receivedByName: "Ana Pérez" }, viewer)).rejects.toThrow()
+  })
+})
+
+describe("cierre normativo: mandato, asistente de elección, acta firmada y pronunciamiento con incidente", () => {
+  it("CTL-06: el mandato no pasa de 2 años desde la constitución", async () => {
+    await expect(cphs.constituteCommittee({
+      worksiteId: "ws-2", name: "CPHS Faena B", constitutedOn: "2026-03-01", mandateEndsOn: "2028-03-02",
+    }, ACCESS)).rejects.toThrow(/2 años/)
+    const ok = await cphs.constituteCommittee({
+      worksiteId: "ws-2", name: "CPHS Faena B", constitutedOn: "2026-03-01", mandateEndsOn: "2028-03-01",
+    }, ACCESS)
+    expect(ok.mandateEndsOn).toBe("2028-03-01")
+  })
+
+  it("CTL-06: la elección guarda convocatoria, modalidad y designación patronal; la convocatoria exige 15 días", async () => {
+    const minutesPath = await upload("acta-eleccion-asistente.pdf")
+    const base = {
+      committeeId: "c-1", heldOn: "2026-03-20", minutesPath, eligibleVoters: 30, votesCast: 25,
+      results: [{ workerId: "w-1", votes: 12, seat: "titular" as const }],
+    }
+    await expect(cphs.recordCommitteeElection({ ...base, convenedOn: "2026-03-10", modality: "presencial" }, ACCESS)).rejects.toThrow(/15 días de anticipación/)
+    const election = await cphs.recordCommitteeElection({
+      ...base, convenedOn: "2026-03-05", modality: "mixta",
+      employerDesignation: [{ name: "Gerente de Operaciones", seat: "titular" }, { name: "Jefa de Taller", seat: "suplente" }],
+    }, ACCESS)
+    expect(election).toMatchObject({ convenedOn: "2026-03-05", modality: "mixta" })
+    expect(election.employerDesignation).toEqual([
+      { name: "Gerente de Operaciones", seat: "titular", userId: null },
+      { name: "Jefa de Taller", seat: "suplente", userId: null },
+    ])
+    await expect(cphs.recordCommitteeElection({ ...base, convenedOn: "2026-03-05", modality: "telepatica" as never }, ACCESS)).rejects.toThrow()
+  })
+
+  async function quorumMembers() {
+    const company = await cphs.addCommitteeMember({ committeeId: "c-1", workerId: "w-1", representation: "company", seat: "titular" }, ACCESS)
+    const workers = await cphs.addCommitteeMember({ committeeId: "c-1", workerId: "w-2", representation: "workers", seat: "titular" }, ACCESS)
+    return [company.id, workers.id]
+  }
+  const HELD_AT = "2026-06-10T15:30:00.000Z"
+  const MINUTES = "Se revisaron los incidentes del mes y se tomaron acuerdos."
+
+  it("CTL-09: cerrar sin acta firmada se rechaza y con ella queda guardada", async () => {
+    const attended = await quorumMembers()
+    const meeting = await cphs.scheduleCommitteeMeeting({ committeeId: "c-1", meetingType: "ordinary", scheduledFor: "2026-06-10T15:00:00.000Z", agenda: "Sesión ordinaria de junio" }, ACCESS)
+    // El corte se fija por la fecha de creación: una reunión creada ahora es posterior.
+    await inMemoryDb.update(schema.preventionCommitteeMeetings).set({ createdAt: "2027-01-05T12:00:00.000Z" }).where(eq(schema.preventionCommitteeMeetings.id, meeting.id))
+    const input = { meetingId: meeting.id, expectedVersion: meeting.version, heldAt: HELD_AT, minutes: MINUTES, attendedMemberIds: attended }
+
+    await expect(cphs.closeCommitteeMeeting(input, ACCESS)).rejects.toThrow(/acta firmada/)
+    // Un archivo que no pasó por la subida no vale.
+    await expect(cphs.closeCommitteeMeeting({ ...input, minutesPath: "storage/cphs-evidence/inventada.pdf" }, ACCESS)).rejects.toThrow(/subido a la plataforma/)
+
+    const minutesPath = await upload("acta-firmada-ctl09.pdf")
+    const closed = await cphs.closeCommitteeMeeting({ ...input, minutesPath }, ACCESS)
+    expect(closed.meeting).toMatchObject({ status: "closed", minutesPath })
+  })
+
+  it("CTL-09: una reunión anterior al corte se cierra como antes, sin acta firmada", async () => {
+    const attended = await quorumMembers()
+    const meeting = await cphs.scheduleCommitteeMeeting({ committeeId: "c-1", meetingType: "ordinary", scheduledFor: "2026-06-10T15:00:00.000Z", agenda: "Sesión ordinaria de junio" }, ACCESS)
+    await inMemoryDb.update(schema.preventionCommitteeMeetings).set({ createdAt: "2026-06-01T12:00:00.000Z" }).where(eq(schema.preventionCommitteeMeetings.id, meeting.id))
+    const closed = await cphs.closeCommitteeMeeting({
+      meetingId: meeting.id, expectedVersion: meeting.version, heldAt: HELD_AT, minutes: MINUTES, attendedMemberIds: attended,
+    }, ACCESS)
+    expect(closed.meeting).toMatchObject({ status: "closed", minutesPath: null })
+  })
+
+  it("CTL-11: el pronunciamiento guarda el incidente de la reunión y la ficha lo lee", async () => {
+    const attended = await quorumMembers()
+    const incidentAccess = { ctx: { userId: "u-prev" }, scope: { mode: "all" as const, ids: [] as [] }, permissions: ["prevention:incidents:view", "prevention:incidents:report"] }
+    const reported = await reportPreventionIncident({
+      input: {
+        clientSubmissionId: "inc-ctl11", worksiteId: "ws-1", companyName: "Chome", eventType: "work_accident" as const,
+        occurredAt: "2026-06-09T12:00:00.000Z", knownAt: "2026-06-09T12:30:00.000Z", location: "Frente de trabajo",
+        initialNarrative: "Caída de altura con lesión grave de una persona trabajadora.", actualSeverity: "serious" as const,
+        potentialSeverity: "high" as const, operationsSuspended: true, evacuated: false, isFatalOrSerious: true,
+        immediateMeasures: "Se suspendió la faena y se evacuó a la persona.", people: [],
+      },
+      access: incidentAccess as never,
+    })
+    const incidentId = reported.incident.id
+    const meeting = await cphs.scheduleCommitteeMeeting({
+      committeeId: "c-1", meetingType: "extraordinary", scheduledFor: "2026-06-10T15:00:00.000Z", agenda: "Accidente grave del 9 de junio",
+      extraordinaryReason: "accidente_grave", triggerRef: `incident:${incidentId}`,
+    }, ACCESS)
+    await inMemoryDb.update(schema.preventionCommitteeMeetings).set({ createdAt: "2026-06-01T12:00:00.000Z" }).where(eq(schema.preventionCommitteeMeetings.id, meeting.id))
+    await cphs.closeCommitteeMeeting({
+      meetingId: meeting.id, expectedVersion: meeting.version, heldAt: HELD_AT, minutes: MINUTES, attendedMemberIds: attended,
+      negligenceRulings: [{ subject: "Caída de altura", decision: "no_hubo", note: "Falla del arnés" }],
+    }, ACCESS)
+
+    const [agreement] = await inMemoryDb.select().from(schema.preventionCommitteeAgreements)
+    expect(agreement!.incidentId).toBe(incidentId)
+    const rulings = await cphs.listIncidentCphsRulings(incidentId, ACCESS)
+    expect(rulings).toHaveLength(1)
+    expect(rulings[0]).toMatchObject({ meetingId: meeting.id, committeeName: "CPHS Faena A" })
+    // Sin permiso de CPHS o fuera de alcance, la ficha no ve nada.
+    expect(await cphs.listIncidentCphsRulings(incidentId, { ...ACCESS, permissions: [] })).toEqual([])
+    expect(await cphs.listIncidentCphsRulings(incidentId, { ...ACCESS, scope: { mode: "some", ids: ["ws-2"] } })).toEqual([])
   })
 })

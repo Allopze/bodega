@@ -16,6 +16,7 @@ import {
   listOrientationSessionsByWorker,
 } from "@/lib/services/prevention-cphs"
 import { listDocumentsForEntity } from "@/lib/services/prevention-documents/links"
+import { meetingRequiresSignedMinutes } from "@/lib/prevention/cphs"
 import { CommitteeDetail } from "./committee-detail"
 import { CommitteeDocuments } from "./committee-documents"
 
@@ -122,6 +123,8 @@ export default async function ComitePage({ params }: { params: Promise<{ committ
           agendaSentAt: row.meeting.agendaSentAt,
           sentToManagementAt: row.meeting.sentToManagementAt,
           extraordinaryReason: row.meeting.extraordinaryReason,
+          triggerRef: row.meeting.triggerRef,
+          requiresSignedMinutes: meetingRequiresSignedMinutes(row.meeting.createdAt),
           version: row.meeting.version,
         }))}
         eligibleWorkers={eligibleWorkers.map((worker) => ({

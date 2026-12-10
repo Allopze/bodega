@@ -11,7 +11,10 @@ import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db, type DB, type Tx } from "@/db"
 import {
+  fuelVehicles,
   preventionEvidenceUploads,
+  preventionWasteRecords,
+  preventionTransportVehicleChecks,
   preventionHazardousSubstances,
   preventionRiskEntries,
   preventionRiskMatrices,
@@ -36,7 +39,15 @@ import {
   type SdsState,
   type SludgeAuthorizationStatus,
 } from "@/lib/prevention/substances"
-import { todayInChile } from "@/lib/utils"
+import {
+  TRANSPORT_VEHICLE_TYPE_PATTERN,
+  WASTE_HAZARD_CLASSES,
+  WASTE_UNITS,
+  assessTransportVehicle,
+  type SubstanceReminder,
+  type TransportVehicleAssessment,
+} from "@/lib/prevention/waste-transport"
+import { codeYear, todayInChile } from "@/lib/utils"
 
 type Client = DB | Tx
 
@@ -503,4 +514,246 @@ export function sludgeAttention(rows: readonly SludgeGeneratorRow[]): { expired:
     expiring: live.filter((r) => r.authorization.state === "por_vencer"),
     missing: live.filter((r) => r.authorization.state === "sin_autorizacion"),
   }
+}
+
+
+// ── Recordatorios para «Atención requerida» (RIE-17) ─────────────────────
+
+/**
+ * Recordatorios de Sustancias y lodos: autorizaciones sanitarias de lodos
+ * vencidas, por vencer o ausentes, y sustancias vigentes sin hoja de datos (HDS).
+ * La HDS no «vence»: ninguna norma respaldada fija su antigüedad (ver
+ * `SDS_AGE_NOTICE`), así que el recordatorio es por ausencia, no por fecha.
+ *
+ * Función pura de lectura: la línea de «Atención requerida»
+ * (`prevention-attention.ts`) la cablea y la traduce a su propio ítem.
+ */
+export async function listSubstanceReminders(access: SubstancesAccess, today: string = todayInChile()): Promise<SubstanceReminder[]> {
+  if (!access.permissions.includes(SUBSTANCES_VIEW_PERMISSION)) return []
+  const [generators, substances] = await Promise.all([
+    listSludgeGenerators(access, { today }),
+    listSubstances(access),
+  ])
+  const reminders: SubstanceReminder[] = []
+  const { expired, expiring, missing } = sludgeAttention(generators)
+  for (const row of expired) {
+    reminders.push({
+      id: `sludge-expired:${row.id}`, kind: "lodo_autorizacion", tone: "danger", worksiteId: row.worksiteId,
+      title: `Autorización sanitaria vencida: ${row.name}`,
+      detail: "No cargues lodos de este generador hasta contar con su autorización sanitaria vigente (art. 16 DS 4/2009).",
+      dueDate: row.authorizationExpiresOn, href: "/prevencion/sustancias?vista=lodos",
+    })
+  }
+  for (const row of missing) {
+    reminders.push({
+      id: `sludge-missing:${row.id}`, kind: "lodo_autorizacion", tone: "danger", worksiteId: row.worksiteId,
+      title: `Generador sin autorización sanitaria: ${row.name}`,
+      detail: "Antes de cargar se exige la clase del lodo y la autorización sanitaria vigente (DS 4/2009).",
+      dueDate: null, href: "/prevencion/sustancias?vista=lodos",
+    })
+  }
+  for (const row of expiring) {
+    reminders.push({
+      id: `sludge-expiring:${row.id}`, kind: "lodo_autorizacion", tone: "warning", worksiteId: row.worksiteId,
+      title: `Autorización sanitaria por vencer: ${row.name}`,
+      detail: "Pide la renovación al generador antes del vencimiento.",
+      dueDate: row.authorizationExpiresOn, href: "/prevencion/sustancias?vista=lodos",
+    })
+  }
+  for (const row of substances.filter((item) => item.sdsState === "sin_hds")) {
+    reminders.push({
+      id: `hds-missing:${row.id}`, kind: "hds_faltante", tone: "warning", worksiteId: null,
+      title: `Sustancia sin hoja de datos de seguridad: ${row.name}`,
+      detail: "La HDS en formato SGA (DS 57/2019) debe estar disponible en el puesto y trasladarse a la información de riesgos (art. 15 N°4 DS 44).",
+      dueDate: null, href: "/prevencion/sustancias",
+    })
+  }
+  return reminders
+}
+
+// ── Vehículo de transporte de sustancias peligrosas (DS 298) ─────────────
+
+export interface TransportVehicleRow {
+  id: string
+  label: string
+  plate: string
+  type: string
+  year: number | null
+  worksiteId: string
+  worksiteName: string
+  assessment: TransportVehicleAssessment
+}
+
+/**
+ * Lectura de la declaración de registrador de velocidad y distancia por equipo.
+ * La flota no lo lleva todavía (ver el informe del cierre): hasta que exista su
+ * columna, todos quedan «sin informar» y el veredicto es «por completar».
+ */
+async function readRecorderFlags(vehicleIds: readonly string[]): Promise<Map<string, boolean>> {
+  if (vehicleIds.length === 0) return new Map()
+  const rows = await db.select({ vehicleId: preventionTransportVehicleChecks.vehicleId, has: preventionTransportVehicleChecks.hasSpeedRecorder })
+    .from(preventionTransportVehicleChecks)
+    .where(inArray(preventionTransportVehicleChecks.vehicleId, [...vehicleIds]))
+  return new Map(rows.map((row) => [row.vehicleId, row.has]))
+}
+
+const recorderCheckSchema = z.object({
+  vehicleId: z.string().trim().min(1, "Falta el equipo."),
+  hasSpeedRecorder: z.boolean(),
+  notes: z.string().trim().max(500).nullable().optional(),
+})
+
+/**
+ * Registra si el equipo lleva tacógrafo u otro registrador de velocidad y
+ * distancia (control DS 298). Escribe sólo la tabla de Prevención: la flota no
+ * se toca. Un equipo fuera de las faenas visibles se rechaza.
+ */
+export async function setTransportVehicleRecorder(input: unknown, access: SubstancesAccess) {
+  requireManage(access)
+  const data = recorderCheckSchema.parse(input)
+  const [vehicle] = await db.select({ id: fuelVehicles.id, worksiteId: fuelVehicles.worksiteId })
+    .from(fuelVehicles).where(eq(fuelVehicles.id, data.vehicleId)).limit(1)
+  if (!vehicle) throw new SubstancesError("El equipo no existe.")
+  if (!worksiteVisible(access.scope, vehicle.worksiteId)) throw new SubstancesError("El equipo es de una faena fuera de tu alcance.")
+  const now = new Date().toISOString()
+  await db.transaction(async (tx) => {
+    const [previous] = await tx.select({ has: preventionTransportVehicleChecks.hasSpeedRecorder })
+      .from(preventionTransportVehicleChecks).where(eq(preventionTransportVehicleChecks.vehicleId, data.vehicleId)).limit(1)
+    await tx.insert(preventionTransportVehicleChecks).values({
+      vehicleId: data.vehicleId, hasSpeedRecorder: data.hasSpeedRecorder, notes: data.notes ?? null,
+      checkedByUserId: access.userId, checkedAt: now,
+    }).onConflictDoUpdate({
+      target: preventionTransportVehicleChecks.vehicleId,
+      set: { hasSpeedRecorder: data.hasSpeedRecorder, notes: data.notes ?? null, checkedByUserId: access.userId, checkedAt: now },
+    })
+    await recordAudit({
+      userId: access.userId, userEmail: access.userEmail, action: previous ? "update" : "create",
+      entityType: "prevention_transport_vehicle_check", entityId: data.vehicleId,
+      oldState: previous ? { hasSpeedRecorder: previous.has } : undefined,
+      newState: { hasSpeedRecorder: data.hasSpeedRecorder }, worksiteId: vehicle.worksiteId,
+    }, tx)
+  })
+}
+
+/** Equipos de carretera activos de las faenas visibles, con su control DS 298. Sólo lee `fuel_vehicles`. */
+export async function listTransportVehicles(access: SubstancesAccess, options: { currentYear?: number } = {}): Promise<TransportVehicleRow[]> {
+  if (!access.permissions.includes(SUBSTANCES_VIEW_PERMISSION)) throw new SubstancesError("No tienes permiso para esta operación.")
+  if (access.scope !== "all" && access.scope.length === 0) return []
+  const rows = await db.select({
+    id: fuelVehicles.id, code: fuelVehicles.code, plate: fuelVehicles.plate, type: fuelVehicles.type, year: fuelVehicles.year,
+    worksiteId: fuelVehicles.worksiteId, worksiteName: worksites.name,
+  }).from(fuelVehicles)
+    .innerJoin(worksites, eq(worksites.id, fuelVehicles.worksiteId))
+    .where(access.scope === "all"
+      ? eq(fuelVehicles.isActive, true)
+      : and(eq(fuelVehicles.isActive, true), inArray(fuelVehicles.worksiteId, access.scope)))
+    .orderBy(asc(fuelVehicles.code), asc(fuelVehicles.plate))
+  const road = rows.filter((row) => TRANSPORT_VEHICLE_TYPE_PATTERN.test(row.type))
+  const recorders = await readRecorderFlags(road.map((row) => row.id))
+  const currentYear = options.currentYear ?? codeYear()
+  return road.map((row) => ({
+    id: row.id, label: row.code ?? row.plate, plate: row.plate, type: row.type, year: row.year,
+    worksiteId: row.worksiteId, worksiteName: row.worksiteName,
+    assessment: assessTransportVehicle({ year: row.year, hasRecorder: recorders.get(row.id) ?? null, currentYear }),
+  }))
+}
+
+// ── Residuos peligrosos (DS 148/2003) ────────────────────────────────────
+
+export interface WasteRecordRow {
+  id: string
+  worksiteId: string
+  worksiteName: string
+  wasteName: string
+  hazardClass: string
+  quantity: string
+  unit: string
+  generatedOn: string | null
+  removedOn: string | null
+  carrierName: string | null
+  destinationName: string | null
+  sidrepReference: string | null
+  evidencePath: string | null
+  notes: string | null
+}
+
+export async function listWasteRecords(access: SubstancesAccess): Promise<WasteRecordRow[]> {
+  if (!access.permissions.includes(SUBSTANCES_VIEW_PERMISSION)) throw new SubstancesError("No tienes permiso para esta operación.")
+  if (access.scope !== "all" && access.scope.length === 0) return []
+  const rows = await db.select({ record: preventionWasteRecords, worksiteName: worksites.name })
+    .from(preventionWasteRecords)
+    .innerJoin(worksites, eq(worksites.id, preventionWasteRecords.worksiteId))
+    .where(access.scope === "all" ? undefined : inArray(preventionWasteRecords.worksiteId, access.scope))
+    .orderBy(desc(preventionWasteRecords.removedOn), desc(preventionWasteRecords.createdAt))
+  return rows.map(({ record, worksiteName }) => ({
+    id: record.id, worksiteId: record.worksiteId, worksiteName, wasteName: record.wasteName, hazardClass: record.hazardClass,
+    quantity: record.quantity, unit: record.unit, generatedOn: record.generatedOn, removedOn: record.removedOn,
+    carrierName: record.carrierName, destinationName: record.destinationName, sidrepReference: record.sidrepReference,
+    evidencePath: record.evidencePath, notes: record.notes,
+  }))
+}
+
+const wasteSchema = z.object({
+  id: z.string().trim().optional(),
+  worksiteId: z.string().trim().min(1, "Elige la faena."),
+  wasteName: z.string().trim().min(3, "Escribe el residuo (por ejemplo, aceite usado).").max(200),
+  hazardClass: z.enum(WASTE_HAZARD_CLASSES, { message: "Elige la característica de peligrosidad." }),
+  quantity: z.string().trim().min(1, "Indica la cantidad.").max(40).refine((value) => Number.isFinite(Number(value.replace(",", "."))) && Number(value.replace(",", ".")) > 0, "La cantidad debe ser un número mayor que cero."),
+  unit: z.enum(WASTE_UNITS, { message: "Elige la unidad." }),
+  generatedOn: optionalDate,
+  removedOn: optionalDate,
+  carrierName: optionalText(200),
+  destinationName: optionalText(200),
+  sidrepReference: optionalText(100),
+  evidencePath: optionalText(500),
+  notes: optionalText(1000),
+})
+
+/** Crea o corrige un registro de residuo peligroso. El retiro no puede preceder a la generación ni ser futuro. */
+export async function saveWasteRecord(input: unknown, access: SubstancesAccess): Promise<{ id: string }> {
+  requireManage(access)
+  const parsed = wasteSchema.safeParse(input)
+  if (!parsed.success) throw new SubstancesError(parsed.error.issues[0]?.message ?? "Revisa los datos del residuo.")
+  const data = { ...parsed.data, quantity: parsed.data.quantity.replace(",", ".") }
+  const today = todayInChile()
+  if (data.generatedOn && data.generatedOn > today) throw new SubstancesError("La fecha de generación no puede ser futura.")
+  if (data.removedOn && data.removedOn > today) throw new SubstancesError("La fecha de retiro no puede ser futura.")
+  if (data.generatedOn && data.removedOn && data.removedOn < data.generatedOn) throw new SubstancesError("El retiro no puede ser anterior a la generación.")
+  if (!worksiteVisible(access.scope, data.worksiteId)) throw new SubstancesError("La faena está fuera de tu alcance.")
+
+  return db.transaction(async (tx) => {
+    const [worksite] = await tx.select({ id: worksites.id }).from(worksites).where(eq(worksites.id, data.worksiteId)).limit(1)
+    if (!worksite) throw new SubstancesError("La faena no existe.")
+    const now = new Date().toISOString()
+    if (data.id) {
+      const [current] = await tx.select().from(preventionWasteRecords).where(eq(preventionWasteRecords.id, data.id)).for("update").limit(1)
+      if (!current) throw new SubstancesError("El registro no existe.")
+      if (!worksiteVisible(access.scope, current.worksiteId)) throw new SubstancesError("El registro es de una faena fuera de tu alcance.")
+      await assertEvidence(tx, data.evidencePath, current.evidencePath, access.userId)
+      await tx.update(preventionWasteRecords).set({
+        worksiteId: data.worksiteId, wasteName: data.wasteName, hazardClass: data.hazardClass, quantity: data.quantity, unit: data.unit,
+        generatedOn: data.generatedOn, removedOn: data.removedOn, carrierName: data.carrierName, destinationName: data.destinationName,
+        sidrepReference: data.sidrepReference, evidencePath: data.evidencePath, notes: data.notes, updatedAt: now,
+      }).where(eq(preventionWasteRecords.id, data.id))
+      await recordAudit({
+        userId: access.userId, userEmail: access.userEmail, action: "update", entityType: "prevention_waste_record", entityId: data.id,
+        oldState: { removedOn: current.removedOn, sidrepReference: current.sidrepReference },
+        newState: { removedOn: data.removedOn, sidrepReference: data.sidrepReference }, worksiteId: data.worksiteId,
+      }, tx)
+      return { id: data.id }
+    }
+    const id = `waste-${nanoid()}`
+    await assertEvidence(tx, data.evidencePath, null, access.userId)
+    await tx.insert(preventionWasteRecords).values({
+      id, worksiteId: data.worksiteId, wasteName: data.wasteName, hazardClass: data.hazardClass, quantity: data.quantity, unit: data.unit,
+      generatedOn: data.generatedOn, removedOn: data.removedOn, carrierName: data.carrierName, destinationName: data.destinationName,
+      sidrepReference: data.sidrepReference, evidencePath: data.evidencePath, notes: data.notes,
+      createdByUserId: access.userId, createdAt: now, updatedAt: now,
+    })
+    await recordAudit({
+      userId: access.userId, userEmail: access.userEmail, action: "create", entityType: "prevention_waste_record", entityId: id,
+      newState: { wasteName: data.wasteName, hazardClass: data.hazardClass, quantity: data.quantity, unit: data.unit }, worksiteId: data.worksiteId,
+    }, tx)
+    return { id }
+  })
 }

@@ -13,8 +13,15 @@ import { EvidenceField } from "@/components/prevention/evidence-field"
 import { OperationMessage } from "@/components/prevention/operation-message"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { DT_REGISTRATION_LEGAL_BASIS, type DtRegistrationAssessment } from "@/lib/prevention/cphs-election"
-import { SEAT_LABELS } from "@/lib/prevention/cphs"
-import { formatDate, todayInChile } from "@/lib/utils"
+import {
+  CPHS_MANDATE_BASIS,
+  ELECTION_CONVENING_DAYS,
+  ELECTION_MODALITIES,
+  ELECTION_MODALITY_LABELS,
+  SEAT_LABELS,
+  type ElectionModality,
+} from "@/lib/prevention/cphs"
+import { addDaysToPlainDate, formatDate, todayInChile } from "@/lib/utils"
 import { recordCommitteeDtRegistrationAction, recordCommitteeElectionAction } from "../actions"
 
 const EVIDENCE_URL = "/api/prevencion/cphs/evidence"
@@ -118,83 +125,165 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 }
 
 interface ResultDraft { key: number; workerId: string; votes: string; seat: "titular" | "suplente" }
+interface DesignationDraft { key: number; name: string; seat: "titular" | "suplente" }
 
+const WIZARD_STEPS = ["Convocatoria", "Votación y acta", "Designación patronal", "Constitución"] as const
+
+/**
+ * Asistente de la elección (CTL-06): convocatoria y modalidad, votación y acta,
+ * designación de los representantes de la empresa y constitución. Cada paso
+ * valida lo suyo antes de avanzar; el registro se envía una sola vez al final.
+ */
 function ElectionDialog({ committeeId, eligibleWorkers }: { committeeId: string; eligibleWorkers: WorkerOption[] }) {
   const [open, setOpen] = React.useState(false)
+  const [step, setStep] = React.useState(0)
+  const [convenedOn, setConvenedOn] = React.useState("")
+  const [modality, setModality] = React.useState<ElectionModality>("presencial")
   const [heldOn, setHeldOn] = React.useState("")
   const [minutesPath, setMinutesPath] = React.useState("")
   const [eligibleVoters, setEligibleVoters] = React.useState("")
   const [votesCast, setVotesCast] = React.useState("")
   const [rows, setRows] = React.useState<ResultDraft[]>([{ key: 1, workerId: "", votes: "", seat: "titular" }])
+  const [designation, setDesignation] = React.useState<DesignationDraft[]>([{ key: 1, name: "", seat: "titular" }])
   const nextKey = React.useRef(2)
   const operation = useOperation()
 
-  const ready = heldOn !== "" && minutesPath !== "" && Number(eligibleVoters) >= 1 && votesCast !== "" && rows.length > 0 && rows.every((row) => row.workerId && row.votes !== "")
+  const convening = convenedOn !== "" && heldOn !== "" && convenedOn <= addDaysToPlainDate(heldOn, -ELECTION_CONVENING_DAYS)
+  const step1Ready = heldOn !== "" && convenedOn !== "" && convening
+  const step2Ready = minutesPath !== "" && Number(eligibleVoters) >= 1 && votesCast !== "" && rows.length > 0 && rows.every((row) => row.workerId && row.votes !== "")
+  const stepReady = [step1Ready, step2Ready, true, step1Ready && step2Ready][step] ?? false
+
   function patch(key: number, change: Partial<ResultDraft>) {
     setRows((current) => current.map((row) => (row.key === key ? { ...row, ...change } : row)))
   }
+  function patchDesignation(key: number, change: Partial<DesignationDraft>) {
+    setDesignation((current) => current.map((row) => (row.key === key ? { ...row, ...change } : row)))
+  }
   function submit(event: React.FormEvent) {
     event.preventDefault()
+    if (step < WIZARD_STEPS.length - 1) {
+      if (stepReady) setStep(step + 1)
+      return
+    }
     operation.run(() => recordCommitteeElectionAction({
       committeeId,
       heldOn,
+      convenedOn,
+      modality,
+      employerDesignation: designation.filter((row) => row.name.trim().length >= 3).map((row) => ({ name: row.name.trim(), seat: row.seat })),
       minutesPath,
       eligibleVoters: Number(eligibleVoters),
       votesCast: Number(votesCast),
       results: rows.map((row) => ({ workerId: row.workerId, votes: Number(row.votes), seat: row.seat })),
-    }), () => setOpen(false))
+    }), () => { setOpen(false); setStep(0) })
   }
+  const last = step === WIZARD_STEPS.length - 1
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(value) => { setOpen(value); if (!value) setStep(0) }}>
       <DialogTrigger asChild><Button size="sm" variant="secondary" className="min-h-11 sm:min-h-0">Registrar elección</Button></DialogTrigger>
       <DialogContent>
         <form onSubmit={submit} className="max-h-[75vh] space-y-4 overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Registrar elección</DialogTitle>
             <DialogDescription>
-              Votación de las personas trabajadoras. Con la fecha se calcula el plazo para registrar el acta en la DT: 15 días hábiles desde la elección.
+              Paso {step + 1} de {WIZARD_STEPS.length}: {WIZARD_STEPS[step]}. Con la fecha de la elección se calcula el plazo para registrar el acta en la DT: 15 días hábiles.
             </DialogDescription>
           </DialogHeader>
-          <Field label="Fecha de la elección" htmlFor="cphs-election-date" required><DatePicker id="cphs-election-date" value={heldOn} onChange={setHeldOn} max={todayInChile()} /></Field>
-          <EvidenceField label="Acta de la elección" helper="PDF o imagen. Es obligatoria." uploadUrl={EVIDENCE_URL} value={minutesPath} onChange={setMinutesPath} disabled={operation.pending} />
-          <div className="grid gap-3 md:grid-cols-2">
-            <Field label="Personas habilitadas para votar" htmlFor="cphs-election-eligible" required>
-              <Input id="cphs-election-eligible" type="number" inputMode="numeric" min={1} value={eligibleVoters} onChange={(event) => setEligibleVoters(event.target.value)} />
-            </Field>
-            <Field label="Votos emitidos" htmlFor="cphs-election-votes" required>
-              <Input id="cphs-election-votes" type="number" inputMode="numeric" min={0} value={votesCast} onChange={(event) => setVotesCast(event.target.value)} />
-            </Field>
-          </div>
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium">Resultados por persona</span>
-              <Button type="button" variant="secondary" size="sm" className="min-h-11 sm:min-h-0" onClick={() => { setRows((current) => [...current, { key: nextKey.current++, workerId: "", votes: "", seat: "titular" }]) }}>Agregar persona</Button>
+
+          {step === 0 && (
+            <div className="space-y-3">
+              <Field label="Fecha de la elección" htmlFor="cphs-election-date" required><DatePicker id="cphs-election-date" value={heldOn} onChange={setHeldOn} max={todayInChile()} /></Field>
+              <Field label="Convocada el" htmlFor="cphs-election-convened" required hint={`La convocatoria se hace con ${ELECTION_CONVENING_DAYS} días de anticipación (arts. 26-27 DS 44).`}
+                error={convenedOn && heldOn && !convening ? `Debe ser al menos ${ELECTION_CONVENING_DAYS} días antes de la elección.` : undefined}>
+                <DatePicker id="cphs-election-convened" value={convenedOn} onChange={setConvenedOn} max={heldOn || todayInChile()} />
+              </Field>
+              <Field label="Modalidad de la votación" htmlFor="cphs-election-modality" hint="Voto secreto y directo, presencial o electrónico.">
+                <OptionSelect id="cphs-election-modality" value={modality} onValueChange={(value) => setModality(value as ElectionModality)}
+                  options={ELECTION_MODALITIES.map((value) => ({ value, label: ELECTION_MODALITY_LABELS[value] }))} />
+              </Field>
             </div>
-            {rows.map((row, index) => (
-              <div key={row.key} className="grid gap-2 rounded-lg border border-[var(--color-border)] p-3 md:grid-cols-[1fr_6rem_8rem_auto]">
-                <Field label={`Persona ${index + 1}`} htmlFor={`cphs-election-person-${row.key}`}>
-                  <OptionSelect
-                    id={`cphs-election-person-${row.key}`}
-                    value={row.workerId}
-                    onValueChange={(value) => patch(row.key, { workerId: value })}
-                    placeholder="Elige a la persona"
-                    options={eligibleWorkers.map((worker) => ({ value: worker.id, label: worker.name, disabled: rows.some((other) => other.key !== row.key && other.workerId === worker.id) }))}
-                  />
+          )}
+
+          {step === 1 && (
+            <div className="space-y-3">
+              <EvidenceField label="Acta de la elección" helper="PDF o imagen. Es obligatoria." uploadUrl={EVIDENCE_URL} value={minutesPath} onChange={setMinutesPath} disabled={operation.pending} />
+              <div className="grid gap-3 md:grid-cols-2">
+                <Field label="Personas habilitadas para votar" htmlFor="cphs-election-eligible" required>
+                  <Input id="cphs-election-eligible" type="number" inputMode="numeric" min={1} value={eligibleVoters} onChange={(event) => setEligibleVoters(event.target.value)} />
                 </Field>
-                <Field label="Votos" htmlFor={`cphs-election-count-${row.key}`}>
-                  <Input id={`cphs-election-count-${row.key}`} type="number" inputMode="numeric" min={0} value={row.votes} onChange={(event) => patch(row.key, { votes: event.target.value })} />
+                <Field label="Votos emitidos" htmlFor="cphs-election-votes" required>
+                  <Input id="cphs-election-votes" type="number" inputMode="numeric" min={0} value={votesCast} onChange={(event) => setVotesCast(event.target.value)} />
                 </Field>
-                <Field label="Asiento" htmlFor={`cphs-election-seat-${row.key}`}>
-                  <OptionSelect id={`cphs-election-seat-${row.key}`} value={row.seat} onValueChange={(value) => patch(row.key, { seat: value as "titular" | "suplente" })} options={[{ value: "titular", label: "Titular" }, { value: "suplente", label: "Suplente" }]} />
-                </Field>
-                {rows.length > 1 && (
-                  <div className="flex items-end"><Button type="button" variant="ghost" size="sm" className="min-h-11 sm:min-h-0" onClick={() => setRows((current) => current.filter((other) => other.key !== row.key))}>Quitar</Button></div>
-                )}
               </div>
-            ))}
-          </div>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium">Resultados por persona</span>
+                  <Button type="button" variant="secondary" size="sm" className="min-h-11 sm:min-h-0" onClick={() => { setRows((current) => [...current, { key: nextKey.current++, workerId: "", votes: "", seat: "titular" }]) }}>Agregar persona</Button>
+                </div>
+                {rows.map((row, index) => (
+                  <div key={row.key} className="grid gap-2 rounded-lg border border-[var(--color-border)] p-3 md:grid-cols-[1fr_6rem_8rem_auto]">
+                    <Field label={`Persona ${index + 1}`} htmlFor={`cphs-election-person-${row.key}`}>
+                      <OptionSelect
+                        id={`cphs-election-person-${row.key}`}
+                        value={row.workerId}
+                        onValueChange={(value) => patch(row.key, { workerId: value })}
+                        options={eligibleWorkers.map((worker) => ({ value: worker.id, label: worker.name }))}
+                        placeholder="Selecciona"
+                      />
+                    </Field>
+                    <Field label="Votos" htmlFor={`cphs-election-count-${row.key}`}>
+                      <Input id={`cphs-election-count-${row.key}`} type="number" inputMode="numeric" min={0} value={row.votes} onChange={(event) => patch(row.key, { votes: event.target.value })} />
+                    </Field>
+                    <Field label="Asiento" htmlFor={`cphs-election-seat-${row.key}`}>
+                      <OptionSelect id={`cphs-election-seat-${row.key}`} value={row.seat} onValueChange={(value) => patch(row.key, { seat: value as "titular" | "suplente" })} options={[{ value: "titular", label: "Titular" }, { value: "suplente", label: "Suplente" }]} />
+                    </Field>
+                    {rows.length > 1 && (
+                      <div className="flex items-end"><Button type="button" variant="ghost" size="sm" className="min-h-11 sm:min-h-0" onClick={() => setRows((current) => current.filter((other) => other.key !== row.key))}>Quitar</Button></div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium">Representantes de la empresa</span>
+                <Button type="button" variant="secondary" size="sm" className="min-h-11 sm:min-h-0" onClick={() => setDesignation((current) => [...current, { key: nextKey.current++, name: "", seat: "titular" }])}>Agregar persona</Button>
+              </div>
+              <p className="text-xs text-[var(--color-text-subtle)]">La empresa designa 3 titulares y 3 suplentes (art. 25 DS 44). Puedes completarlo después.</p>
+              {designation.map((row, index) => (
+                <div key={row.key} className="grid gap-2 rounded-lg border border-[var(--color-border)] p-3 md:grid-cols-[1fr_8rem_auto]">
+                  <Field label={`Nombre ${index + 1}`} htmlFor={`cphs-designation-name-${row.key}`}>
+                    <Input id={`cphs-designation-name-${row.key}`} value={row.name} maxLength={200} onChange={(event) => patchDesignation(row.key, { name: event.target.value })} />
+                  </Field>
+                  <Field label="Asiento" htmlFor={`cphs-designation-seat-${row.key}`}>
+                    <OptionSelect id={`cphs-designation-seat-${row.key}`} value={row.seat} onValueChange={(value) => patchDesignation(row.key, { seat: value as "titular" | "suplente" })} options={[{ value: "titular", label: "Titular" }, { value: "suplente", label: "Suplente" }]} />
+                  </Field>
+                  {designation.length > 1 && (
+                    <div className="flex items-end"><Button type="button" variant="ghost" size="sm" className="min-h-11 sm:min-h-0" onClick={() => setDesignation((current) => current.filter((other) => other.key !== row.key))}>Quitar</Button></div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {step === 3 && (
+            <dl className="grid gap-2 text-sm">
+              <div><dt className="text-xs text-[var(--color-text-subtle)]">Elección</dt><dd>{formatDate(heldOn)} · {ELECTION_MODALITY_LABELS[modality]} · convocada el {formatDate(convenedOn)}</dd></div>
+              <div><dt className="text-xs text-[var(--color-text-subtle)]">Votación</dt><dd>{votesCast} votos de {eligibleVoters} habilitados · {rows.length} persona(s) electa(s)</dd></div>
+              <div><dt className="text-xs text-[var(--color-text-subtle)]">Representantes de la empresa</dt><dd>{designation.filter((row) => row.name.trim().length >= 3).length} designado(s)</dd></div>
+              <div><dt className="text-xs text-[var(--color-text-subtle)]">Mandato</dt><dd>{CPHS_MANDATE_BASIS}</dd></div>
+              <div><dt className="text-xs text-[var(--color-text-subtle)]">Registro en la DT</dt><dd>{DT_REGISTRATION_LEGAL_BASIS}</dd></div>
+            </dl>
+          )}
+
           <OperationMessage operation={operation} />
-          <DialogFooter><Button type="submit" className="min-h-11 sm:min-h-0" disabled={operation.pending || !ready}>Registrar elección</Button></DialogFooter>
+          <DialogFooter>
+            {step > 0 && <Button type="button" variant="ghost" className="min-h-11 sm:min-h-0" onClick={() => setStep(step - 1)} disabled={operation.pending}>Atrás</Button>}
+            <Button type="submit" className="min-h-11 sm:min-h-0" disabled={operation.pending || !stepReady}>{last ? "Registrar elección" : "Siguiente"}</Button>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

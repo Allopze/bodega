@@ -59,7 +59,7 @@ beforeEach(async () => {
   })
   /* GOB-10 (Tanda 2): designar un Delegado exige el acta de la asamblea, subida
    * por quien designa al dominio `cphs`. */
-  await inMemoryDb.insert(schema.preventionEvidenceUploads).values([1, 2, 3, 4].map((n) => ({
+  await inMemoryDb.insert(schema.preventionEvidenceUploads).values([1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({
     path: `storage/cphs-evidence/acta-${n}.pdf`, domain: "cphs", uploadedByUserId: "u-cphs", worksiteId: null,
     sha256: "a".repeat(64), sizeBytes: 10, mimeType: "application/pdf", createdAt: new Date().toISOString(),
   })))
@@ -284,6 +284,7 @@ describe("las 12 sesiones ordinarias mensuales (Task 10)", () => {
     await closeCommitteeMeeting({
       meetingId: meeting.id, expectedVersion: meeting.version, heldAt: "2026-08-10T14:00:00.000Z",
       minutes: "Se revisaron las condiciones de trabajo y se acordó reforzar la señalización del patio.",
+      minutesPath: "storage/cphs-evidence/acta-5.pdf",
       attendedMemberIds: ["cphsm-1", companyMember.id],
     }, MANAGER)
 
@@ -319,6 +320,7 @@ describe("las 12 sesiones ordinarias mensuales (Task 10)", () => {
     await closeCommitteeMeeting({
       meetingId: first.id, expectedVersion: first.version, heldAt: "2026-08-10T14:00:00.000Z",
       minutes: "Primera acta de agosto, cerrada con quórum y un acuerdo de seguimiento.",
+      minutesPath: "storage/cphs-evidence/acta-6.pdf",
       attendedMemberIds: ["cphsm-1", companyMember.id],
     }, MANAGER)
 
@@ -332,6 +334,7 @@ describe("las 12 sesiones ordinarias mensuales (Task 10)", () => {
     await expect(closeCommitteeMeeting({
       meetingId: second.id, expectedVersion: second.version, heldAt: "2026-08-20T14:00:00.000Z",
       minutes: "Segunda acta de agosto, extraordinaria, cerrada sin problemas.",
+      minutesPath: "storage/cphs-evidence/acta-7.pdf",
       attendedMemberIds: ["cphsm-1", companyMember.id],
     }, MANAGER)).resolves.toMatchObject({ meeting: { status: "closed" } })
 
