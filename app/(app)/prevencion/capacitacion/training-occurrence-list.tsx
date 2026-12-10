@@ -47,7 +47,7 @@ import {
   emptyCourseSessionDraft,
   type CourseSessionDraft,
 } from "./course-session-fields"
-import { TRAINING_STATUS_TABS } from "./training-view"
+import { TRAINING_STATUS_TABS, TRAINING_TYPE_OPTIONS, splitCharlasByCatalog } from "./training-view"
 import { Card } from "@/components/ui/card"
 
 interface Props {
@@ -64,6 +64,8 @@ interface Props {
   selectedWorksiteId: string
   /** El mes que el calendario de cumplimiento filtra (1–12), o `null` si se ven todos. */
   selectedMonth: number | null
+  /** PER-17: el filtro «Tipo» (`?tipo=`): sólo capacitaciones o sólo campañas; `null` = ambas. */
+  selectedType?: "course" | "campaign" | null
   /** «Programa anual 2026 · versión 1». */
   programLabel: string
   /**
@@ -198,6 +200,7 @@ export function TrainingOccurrenceList({
   selectedYear,
   selectedWorksiteId,
   selectedMonth,
+  selectedType = null,
   programLabel,
   hasProgram,
   canRecord,
@@ -240,6 +243,8 @@ export function TrainingOccurrenceList({
     setDialogOpen(true)
   }, [])
 
+  const { others, charlas } = React.useMemo(() => splitCharlasByCatalog(rows), [rows])
+
   const tabs = TRAINING_STATUS_TABS.map((tab) => ({
     value: tab.value,
     label: tab.label,
@@ -269,6 +274,23 @@ export function TrainingOccurrenceList({
               <SelectItem key={worksite.id} value={worksite.id} textValue={worksite.name}>
                 {worksite.name}
               </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          value={TRAINING_TYPE_OPTIONS.find((option) => option.itemType === selectedType)?.value ?? "all"}
+          onValueChange={(value) => navigate((params) => {
+            if (value === "all") params.delete("tipo")
+            else params.set("tipo", value)
+          })}
+        >
+          <SelectTrigger id="training-type-filter" aria-label="Filtrar por tipo" className="h-9 min-w-[11rem] text-sm">
+            <SelectValue placeholder="Todos los tipos">{TRAINING_TYPE_OPTIONS.find((option) => option.itemType === selectedType)?.label ?? "Todos los tipos"}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todos los tipos</SelectItem>
+            {TRAINING_TYPE_OPTIONS.map((option) => (
+              <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
             ))}
           </SelectContent>
         </Select>
@@ -316,15 +338,26 @@ export function TrainingOccurrenceList({
           showAllHref={showAllHref}
         />
       ) : (
-        <div className="grid gap-2.5 xl:grid-cols-2">
-          {rows.map((row) => (
-            <TrainingOccurrenceCard
-              key={row.id}
-              row={row}
-              canRecord={canRecord}
-              activationPeriod={activationByWorksite[row.worksiteId] ?? null}
-              onAction={openDialog}
-            />
+        <div className="flex flex-col gap-4">
+          {others.length > 0 && (
+            <div className="grid gap-2.5 xl:grid-cols-2">
+              {others.map((row) => (
+                <TrainingOccurrenceCard key={row.id} row={row} canRecord={canRecord} activationPeriod={activationByWorksite[row.worksiteId] ?? null} onAction={openDialog} />
+              ))}
+            </div>
+          )}
+          {/* PER-17: cada charla semanal del catálogo (CAP-22 a CAP-26) en su propio bloque. */}
+          {charlas.map((group) => (
+            <section key={group.code} aria-labelledby={`charla-${group.code}`} className="flex flex-col gap-2.5">
+              <h2 id={`charla-${group.code}`} className="text-sm font-semibold text-[var(--color-text)]">
+                {group.label} <span className="font-normal text-[var(--color-text-muted)]">· {group.code} · {group.rows.length} {group.rows.length === 1 ? "casilla" : "casillas"} en esta página</span>
+              </h2>
+              <div className="grid gap-2.5 xl:grid-cols-2">
+                {group.rows.map((row) => (
+                  <TrainingOccurrenceCard key={row.id} row={row} canRecord={canRecord} activationPeriod={activationByWorksite[row.worksiteId] ?? null} onAction={openDialog} />
+                ))}
+              </div>
+            </section>
           ))}
         </div>
       )}

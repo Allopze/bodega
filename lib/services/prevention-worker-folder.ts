@@ -8,9 +8,11 @@
  * tiene el permiso de ese bloque.
  *
  * La carpeta de habilitación sólo enlaza lo que existe fuera de Prevención: la
- * licencia de conducir vive en Flota (`/flota/conductores`). Los exámenes
- * ocupacionales son datos de salud reservados (acceso restringido) y NO se
- * copian aquí.
+ * licencia de conducir vive en Flota (`/flota/conductores`). De la salud lee
+ * únicamente tipo, vigencia y estado apto (`prevention_health_records`) y la
+ * fecha de los controles de vigilancia (`prevention_surveillance_enrollments`),
+ * con `prevention:health:view_restrictions` y la faena en el alcance; el
+ * diagnóstico y el payload clínico nunca salen de su módulo.
  */
 import { and, desc, eq, isNull } from "drizzle-orm"
 import type { Session } from "next-auth"
@@ -26,6 +28,7 @@ import { buildPreventiveStrip, type StripItem } from "@/lib/prevention/worker-fi
 import { DRIVER_STATUS_LABEL } from "@/lib/validation/driver-licenses"
 import { getDriverRosterRow } from "@/lib/services/driver-licenses"
 import { listEppCoverageGaps } from "@/lib/services/prevention-epp"
+import { getWorkerHealthHabilitation, HEALTH_FITNESS_LABELS, HEALTH_RECORD_TYPE_LABELS, HEALTH_VALIDITY_LABELS, type WorkerHealthHabilitation } from "@/lib/services/prevention-health"
 import { getWorkerTrainingStatus, type WorkerTrainingStatus } from "@/lib/services/prevention-courses"
 import { listSignaturesBySubject } from "@/lib/services/prevention-signatures"
 import { listRiskInformationForWorker, type RiskInformationListItem } from "@/lib/services/prevention-risk-information"
@@ -55,6 +58,8 @@ export interface WorkerPreventiveFile {
   deliveries: WorkerEppDeliveryLine[] | null
   /** `null` = sin permiso para ver licencias. */
   license: DriverRosterRow | null
+  /** PER-12: aptitud y exámenes (tipo, vigencia, estado apto; sin diagnóstico). `null` = sin permiso de salud. */
+  health: WorkerHealthHabilitation | null
 }
 
 function eppAccess(session: Session) {
@@ -110,12 +115,16 @@ export async function getWorkerPreventiveFile(session: Session, workerId: string
   const canDeliveries = canEpp || can(session, "deliveries:view")
   const canLicenses = can(session, "flota:manage_licenses")
 
-  const [riskInformation, training, gaps, eppDeliveries, license] = await Promise.all([
+  const canHealth = can(session, "prevention:health:view_restrictions")
+  const [riskInformation, training, gaps, eppDeliveries, license, health] = await Promise.all([
     canRisk ? listRiskInformationForWorker(workerId, access) : Promise.resolve(null),
     canTraining ? getWorkerTrainingStatus(workerId, access, { recentLimit: 200 }) : Promise.resolve(null),
     canEpp ? listEppCoverageGaps(access, { workerId }) : Promise.resolve(null),
     canDeliveries ? listWorkerEppDeliveries(workerId) : Promise.resolve(null),
     canLicenses ? getDriverRosterRow(session, workerId) : Promise.resolve(null),
+    canHealth
+      ? getWorkerHealthHabilitation(workerId, { ctx: { userId: session.user.id, userEmail: session.user.email ?? undefined }, scope: resolveWorksiteScope(session), permissions: session.user.permissions ?? [] })
+      : Promise.resolve(null),
   ])
 
   const strip = buildPreventiveStrip({
@@ -142,7 +151,29 @@ export async function getWorkerPreventiveFile(session: Session, workerId: string
     gaps,
     deliveries: eppDeliveries,
     license,
+    health,
   }
+}
+
+/** Filas de la hoja «Habilitación» para salud: sólo tipo, estado apto y vigencia. */
+function healthHabilitationRows(health: WorkerHealthHabilitation | null): string[][] {
+  const where = "Vigilancia de la salud (acceso restringido)"
+  if (!health) return [["Exámenes ocupacionales y aptitud", "Sin acceso: son datos de salud reservados", "", where]]
+  const rows = [
+    ...health.records.map((record) => [
+      HEALTH_RECORD_TYPE_LABELS[record.recordType],
+      `${HEALTH_FITNESS_LABELS[record.fitnessStatus] ?? record.fitnessStatus} · ${HEALTH_VALIDITY_LABELS[record.validity]}`,
+      record.validUntil ? formatDate(record.validUntil) : "",
+      where,
+    ]),
+    ...health.surveillance.map((control) => [
+      "Control de vigilancia pendiente",
+      HEALTH_VALIDITY_LABELS[control.validity],
+      formatDate(control.dueOn),
+      where,
+    ]),
+  ]
+  return rows.length > 0 ? rows : [["Exámenes ocupacionales y aptitud", "Sin registros", "", where]]
 }
 
 const NO_ACCESS_ROW = [["Sin acceso", "Tu perfil no ve este registro."]]
@@ -232,7 +263,7 @@ export function workerFolderSheets(file: WorkerPreventiveFile) {
             "Flota › Conductores",
           ]
           : ["Licencia de conducir", "Sin acceso o sin licencia registrada", "", "Flota › Conductores"],
-        ["Exámenes ocupacionales", "No se copian a esta carpeta: son datos de salud reservados", "", "Vigilancia de la salud (acceso restringido)"],
+        ...healthHabilitationRows(file.health),
         ["Documentos de ingreso (contrato, examen preocupacional, certificación de competencias)", "Se acreditan hoy como Cumple / No cumple en el acta de ingreso, sin adjuntos ni vigencia", "", "Prevención › Evaluaciones"],
       ],
     },

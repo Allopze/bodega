@@ -3,20 +3,25 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { Card } from "@/components/ui/card"
 import { DRIVER_LICENSE_CLASS_INFO, DRIVER_STATUS_LABEL } from "@/lib/validation/driver-licenses"
 import type { DriverRosterRow } from "@/lib/services/driver-licenses-contract"
+import { HEALTH_FITNESS_LABELS, HEALTH_RECORD_TYPE_LABELS, HEALTH_VALIDITY_LABELS, type HealthValidity, type WorkerHealthHabilitation } from "@/lib/services/prevention-health"
 import { formatDate } from "@/lib/utils"
 
+const HEALTH_VARIANT: Record<HealthValidity, "success" | "warning" | "danger" | "neutral"> = { vigente: "success", por_vencer: "warning", vencido: "danger", sin_vigencia: "neutral" }
 const LICENSE_VARIANT = { vigente: "success", por_vencer: "warning", sin_fecha: "warning", vencida: "danger", sin_licencia: "danger", clase_insuficiente: "danger" } as const
 
 /**
  * PER-12: carpeta de habilitación de la persona. NO guarda datos propios: enlaza
  * a donde ya viven. La licencia de conducir se mantiene en Flota
  * (`/flota/conductores`); los exámenes ocupacionales son datos de salud
- * reservados, de acceso restringido, y no se copian ni se muestran acá; y los documentos de ingreso se acreditan
+ * reservados: acá se lee sólo tipo, vigencia y estado apto (nunca el diagnóstico) y
+ * sólo con el permiso de salud; y los documentos de ingreso se acreditan
  * hoy como Cumple / No cumple en el acta de ingreso, sin adjuntos ni vigencia.
  */
-export function HabilitationCard({ workerId, license, canViewLicenses, canViewEvaluations }: {
+export function HabilitationCard({ workerId, license, health, canViewLicenses, canViewEvaluations }: {
   workerId: string
   license: DriverRosterRow | null
+  /** `null` = el perfil no tiene el permiso de salud. */
+  health: WorkerHealthHabilitation | null
   canViewLicenses: boolean
   canViewEvaluations: boolean
 }) {
@@ -51,9 +56,30 @@ export function HabilitationCard({ workerId, license, canViewLicenses, canViewEv
         </div>
         <div>
           <dt className="text-sm font-medium text-[var(--color-text)]">Exámenes ocupacionales</dt>
-          <dd className="mt-1 text-xs text-[var(--color-text-muted)]">
-            Son datos de salud reservados, de acceso restringido: no se copian ni se muestran en esta carpeta. Quien tiene el permiso de vigilancia de la salud ve la aptitud y las restricciones en su módulo.
-          </dd>
+          {!health ? (
+            <dd className="mt-1 text-xs text-[var(--color-text-muted)]">
+              Son datos de salud reservados: tu perfil no los ve. Quien tiene el permiso de vigilancia de la salud ve la aptitud y la vigencia aquí.
+            </dd>
+          ) : health.records.length === 0 && health.surveillance.length === 0 ? (
+            <dd className="mt-1 text-xs text-[var(--color-text-muted)]">No hay examen ocupacional ni aptitud registrados para esta persona.</dd>
+          ) : (
+            <>
+              {health.records.map((record) => (
+                <dd key={record.id} className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--color-text-muted)]">
+                  <span>{HEALTH_RECORD_TYPE_LABELS[record.recordType]}: {HEALTH_FITNESS_LABELS[record.fitnessStatus] ?? record.fitnessStatus}</span>
+                  <MetaBadge meta={{ label: HEALTH_VALIDITY_LABELS[record.validity], variant: HEALTH_VARIANT[record.validity] }} />
+                  {record.validUntil && <span>hasta el {formatDate(record.validUntil)}</span>}
+                </dd>
+              ))}
+              {health.surveillance.map((control) => (
+                <dd key={control.id} className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--color-text-muted)]">
+                  <span>Control de vigilancia el {formatDate(control.dueOn)}</span>
+                  <MetaBadge meta={{ label: HEALTH_VALIDITY_LABELS[control.validity], variant: HEALTH_VARIANT[control.validity] }} />
+                </dd>
+              ))}
+              <dd className="mt-1 text-xs text-[var(--color-text-muted)]">Sólo tipo, vigencia y estado apto: el diagnóstico no sale de Vigilancia de la salud.</dd>
+            </>
+          )}
         </div>
         <div>
           <dt className="text-sm font-medium text-[var(--color-text)]">Documentos de ingreso</dt>

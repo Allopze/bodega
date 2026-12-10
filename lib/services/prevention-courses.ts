@@ -39,6 +39,7 @@ import {
   type CourseStatus,
 } from "@/lib/prevention/courses"
 import { validateRut, cleanRut } from "@/lib/rut"
+import { onEppCourseSessionClosed } from "@/lib/services/pdtp-adapters/epp-training-accreditation-connector"
 import { claimPreventionEvidenceUpload } from "@/lib/services/prevention-evidence-upload"
 import {
   recordTrainingOccurrenceStatus,
@@ -238,7 +239,10 @@ export async function createCourseSession(rawInput: unknown, access: CourseAcces
   const input = createCourseSessionSchema.parse(rawInput)
   requirePermission(access, "prevention:training:record", input.worksiteId)
   validateSessionShape(input)
-  return db.transaction((tx) => insertSessionTx(tx, access, input))
+  const created = await db.transaction((tx) => insertSessionTx(tx, access, input))
+  // PER-10/11: la asistencia a una sesión de EPP de 60 min o más acredita la N°63 por persona.
+  if (input.kind === "epp_art13") await onEppCourseSessionClosed(created.id)
+  return created
 }
 
 /** Tipo de sesión que corresponde a una actividad del catálogo anual (CAP-03 es la de EPP). */

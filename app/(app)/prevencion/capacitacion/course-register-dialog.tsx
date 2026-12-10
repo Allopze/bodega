@@ -14,6 +14,8 @@ import {
   ART16_TOPICS,
   ART16_TOPICS_NOTE,
   COURSE_KIND_LABELS,
+  EPP_MIN_MINUTES,
+  formatMinutes,
   type CourseKind,
 } from "@/lib/prevention/courses"
 import { createCourseSessionAction } from "./actions"
@@ -122,6 +124,11 @@ function RegisterForm({ worksites, defaultWorksiteId, onClose }: {
         <Field label="Nombre del curso o módulo" htmlFor="course-title" required>
           <Input id="course-title" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={200} disabled={operation.pending} />
         </Field>
+        {kind === "epp_art13" && (
+          <p className="text-xs text-[var(--color-text-muted)]">
+            Quien asiste a una sesión de EPP de {formatMinutes(EPP_MIN_MINUTES)} o más queda acreditado por persona en la actividad N°63 / CAP-03 del programa preventivo (una vez por año, sin duplicar la casilla del acta de ingreso). Si la sesión es la ocurrencia CAP-03 de la faena, regístrala con «Marcar hecha» en el calendario: ahí se acredita la faena.
+          </p>
+        )}
         {kind === "curso_art16" && (
           <>
             <Checkbox

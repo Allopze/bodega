@@ -70,7 +70,7 @@
 | **60** | Capacitación en Control de Derrames | Anual | PRF | Módulo de capacitación correspondiente | Actividad PDTP; no está mapeada al catálogo anual controlado 2026 |
 | **61** | Entrega de boletín o circular preventiva | Mensual | PRF / Supervisor | `/prevencion/constancias` | Constancia con registro de entrega |
 | **62** | Verificación de entrega de EPP obligatorio | Mensual | PRF / Bodega | `/prevencion/epp-preventivo` | Registro de entrega de EPP a dotación |
-| **63** | Capacitación sobre uso correcto de EPP, reposición y eliminación | A demanda | PRF | `/prevencion/capacitacion` | Ocurrencias CAP-03 del catálogo anual, con evidencia |
+| **63** | Capacitación sobre uso correcto de EPP, reposición y eliminación | A demanda | PRF | `/prevencion/capacitacion` | Ocurrencias CAP-03 del catálogo anual, con evidencia; y por persona: asistencia a sesiones de EPP (art. 13) de 60 min o más, o casilla de capacitación de EPP del acta de ingreso (una vez por persona y año) |
 | **64** | Inspección de señalética y protecciones | Mensual | PRF | `/prevencion/inspecciones` | Ejecución de pauta de señalética |
 | **65** | Inspección general de inicio de temporada | Anual | PRF | `/prevencion/inspecciones` | Ejecución de pauta de arranque de faena |
 | **66** | Reporte inmediato de incidente | Por evento | JT / PRF / Sup | `/prevencion/incidentes` | Creación del reporte inicial (< 5 min) |

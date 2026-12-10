@@ -53,3 +53,52 @@ export function programVersionLabel(year: number, catalogVersion: string): strin
   const version = /-v(\d+)$/.exec(catalogVersion)?.[1]
   return version ? `Programa anual ${year} · versión ${version}` : `Programa anual ${year}`
 }
+
+/**
+ * PER-17: el filtro «Tipo» de la lista. `?tipo=` vacío o desconocido no filtra.
+ * Es el mismo contrato en servidor (página) y cliente (el `Select`).
+ */
+export const TRAINING_TYPE_OPTIONS = [
+  { value: "curso", itemType: "course", label: "Capacitaciones" },
+  { value: "campana", itemType: "campaign", label: "Campañas" },
+] as const
+
+export function parseTrainingTypeParam(raw: string | string[] | undefined): "course" | "campaign" | undefined {
+  const value = Array.isArray(raw) ? raw[0] : raw
+  return TRAINING_TYPE_OPTIONS.find((option) => option.value === value)?.itemType
+}
+
+/** «charla 2 de 5» → 2; el resto del catálogo no es una charla. */
+const CHARLA_PATTERN = /\(charla (\d+) de (\d+)\)\s*$/i
+
+export interface CatalogGroup<T> {
+  code: string
+  /** «Charla 2 de 5» para las charlas de seguridad (N°38); el código para el resto. */
+  label: string
+  rows: T[]
+}
+
+/**
+ * PER-17: las cinco charlas semanales (CAP-22 a CAP-26) llenaban la lista con
+ * cientos de tarjetas casi idénticas. Se separan en un bloque por charla del
+ * catálogo; todo lo demás queda en su orden, sin agrupar. Conserva el orden del
+ * servidor dentro de cada bloque.
+ */
+export function splitCharlasByCatalog<T extends { code: string; title: string; pdtpActivityNumbers: number[] }>(rows: readonly T[]): {
+  others: T[]
+  charlas: CatalogGroup<T>[]
+} {
+  const others: T[] = []
+  const groups = new Map<string, CatalogGroup<T>>()
+  for (const row of rows) {
+    const match = row.pdtpActivityNumbers.includes(38) ? CHARLA_PATTERN.exec(row.title) : null
+    if (!match) {
+      others.push(row)
+      continue
+    }
+    const group = groups.get(row.code) ?? { code: row.code, label: `Charla ${match[1]} de ${match[2]}`, rows: [] }
+    group.rows.push(row)
+    groups.set(row.code, group)
+  }
+  return { others, charlas: [...groups.values()].sort((a, b) => a.code.localeCompare(b.code)) }
+}

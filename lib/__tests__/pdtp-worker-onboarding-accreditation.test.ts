@@ -131,6 +131,8 @@ beforeEach(async () => {
   await inMemoryDb.delete(schema.preventionRiskInformationRecords)
   await inMemoryDb.delete(schema.sstResponses)
   await inMemoryDb.delete(schema.sstEvaluations)
+  await inMemoryDb.delete(schema.preventionCourseAttendees)
+  await inMemoryDb.delete(schema.preventionCourseSessions)
   await inMemoryDb.delete(schema.workers)
   await inMemoryDb.delete(schema.worksites)
   await inMemoryDb.delete(schema.users)
@@ -180,7 +182,12 @@ describe("El acta de trabajador nuevo acredita al cerrarse", () => {
 
     await closeEvaluation(EVAL_ID, { evaluationId: EVAL_ID }, "all")
 
-    for (const n of [18, 23, 63]) {
+    // La N°63 comparte clave con la sesión de EPP (una persona, un año).
+    const eppRows = await executionsFor(63)
+    expect(eppRows).toHaveLength(1)
+    expect(eppRows[0]).toMatchObject({ sourceType: "capacitacion", sourceId: `epp-persona:${WORKER_ID}:${PROGRAM_YEAR}`, obligationId: null })
+
+    for (const n of [18, 23]) {
       const rows = await executionsFor(n)
       expect(rows, `N°${n}`).toHaveLength(1)
       expect(rows[0], `N°${n}`).toMatchObject({
@@ -284,6 +291,37 @@ describe("El acta de trabajador nuevo acredita al cerrarse", () => {
 
     expect(closed.estado).toBe("cerrado")
     expect(await inMemoryDb.select().from(schema.pdtpExecutions)).toHaveLength(0)
+  })
+})
+
+describe("N°63 por persona: sesión epp_art13 de 60 min o más (PER-10/11)", () => {
+  const sessionBase = {
+    worksiteId: WS_ID, kind: "epp_art13" as const, title: "Uso, reposición y eliminación de EPP",
+    startsOn: `${PROGRAM_YEAR}-04-02`, facilitatorName: "Ana Prevención", facilitatorRut: "11.111.111-1",
+  }
+  const access = { userId: USER_ID, scope: { mode: "all" as const, ids: [] as [] }, permissions: ["prevention:training:view", "prevention:training:record"] }
+
+  it("60 min acreditan la N°63 de la persona", async () => {
+    const { createCourseSession } = await import("@/lib/services/prevention-courses")
+    await createCourseSession({ ...sessionBase, durationMinutes: 60, attendees: [{ workerId: WORKER_ID }] }, access)
+    const rows = await executionsFor(63)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ sourceType: "capacitacion", sourceId: `epp-persona:${WORKER_ID}:${PROGRAM_YEAR}`, worksiteId: WS_ID })
+  })
+
+  it("menos de 60 min no acreditan", async () => {
+    const { createCourseSession } = await import("@/lib/services/prevention-courses")
+    await createCourseSession({ ...sessionBase, durationMinutes: 45, attendees: [{ workerId: WORKER_ID }] }, access)
+    expect(await executionsFor(63)).toHaveLength(0)
+  })
+
+  it("la casilla del acta y la sesión no acreditan dos veces a la misma persona", async () => {
+    const { createCourseSession } = await import("@/lib/services/prevention-courses")
+    await answerAll()
+    await closeEvaluation(EVAL_ID, { evaluationId: EVAL_ID }, "all")
+    expect(await executionsFor(63)).toHaveLength(1)
+    await createCourseSession({ ...sessionBase, durationMinutes: 90, attendees: [{ workerId: WORKER_ID }] }, access)
+    expect(await executionsFor(63)).toHaveLength(1)
   })
 })
 

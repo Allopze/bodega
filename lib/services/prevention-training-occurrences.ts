@@ -513,6 +513,8 @@ export interface TrainingOccurrencePageFilters {
   status?: TrainingOccurrenceStatusFilter
   /** Texto libre sobre código, título, faena y público. */
   search?: string
+  /** PER-17: sólo capacitaciones (`course`) o sólo campañas (`campaign`). Sin valor, ambas. */
+  itemType?: "course" | "campaign"
   /**
    * Desde cuándo exige el programa a CADA faena (`resolveProgramActivationPeriods`).
    * Una faena sin entrada, o con `null`, se exige desde el comienzo del año, igual
@@ -675,6 +677,7 @@ export async function listTrainingOccurrencesPage(
     filters.includeInactiveWorksites ? undefined : eq(worksites.isActive, true),
     filters.worksiteId ? eq(worksites.id, filters.worksiteId) : undefined,
     filters.month ? eq(preventionTrainingOccurrences.scheduledMonth, filters.month) : undefined,
+    filters.itemType ? eq(preventionTrainingCatalogItems.itemType, filters.itemType) : undefined,
     textSearchSql(filters.search ?? "", [
       preventionTrainingCatalogItems.code,
       preventionTrainingCatalogItems.title,

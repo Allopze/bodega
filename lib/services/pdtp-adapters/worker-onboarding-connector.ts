@@ -24,6 +24,7 @@ import { recordPdtpTriggerEvent } from "@/lib/services/pdtp/trigger-events"
 import { logger } from "@/lib/logger"
 import { reportSubjectObligation } from "./obligation-kit"
 import { workerSubjectKey } from "./worker-lifecycle-connector"
+import { accreditWorkerEppTraining, EPP_TRAINING_ACTIVITY_NUMBER } from "./epp-training-accreditation-connector"
 
 /**
  * Ítem del acta → actividad del PDTP que cierra.
@@ -201,7 +202,9 @@ export async function onWorkerOnboardingClosed(input: {
   const activityNumbers = onboardingActivityNumbers(input)
   if (activityNumbers.length === 0) return
 
-  const direct = activityNumbers.filter((n) => !OBLIGATION_ACTIVITY_NUMBERS.has(n))
+  // La N°63 se acredita por persona y año, con la misma clave que la asistencia a una
+  // sesión `epp_art13` ≥ 60 min: acta y sesión no se suman (PER-10/11).
+  const direct = activityNumbers.filter((n) => !OBLIGATION_ACTIVITY_NUMBERS.has(n) && n !== EPP_TRAINING_ACTIVITY_NUMBER)
   const byObligation = activityNumbers.filter((n) => OBLIGATION_ACTIVITY_NUMBERS.has(n))
   const occurredAt = occurredAtFromChileDate(input.fechaEvaluacion)
 
@@ -222,6 +225,17 @@ export async function onWorkerOnboardingClosed(input: {
         fechaEvaluacion: input.fechaEvaluacion,
         accreditedItems: direct,
       },
+    })
+  }
+
+  if (activityNumbers.includes(EPP_TRAINING_ACTIVITY_NUMBER)) {
+    await accreditWorkerEppTraining({
+      workerId: input.workerId,
+      worksiteId: input.worksiteId,
+      plainDate: input.fechaEvaluacion,
+      evidenceRef: `Acta de trabajador nuevo cerrada: ${input.evaluationId}`,
+      origin: "acta",
+      refId: input.evaluationId,
     })
   }
 

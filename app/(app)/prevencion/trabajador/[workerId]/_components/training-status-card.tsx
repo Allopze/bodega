@@ -103,6 +103,9 @@ export async function TrainingStatusCard({ workerId }: TrainingStatusCardProps) 
               ? `Última el ${formatDate(epp.lastOn)}; el refuerzo anual toca el ${dateText(epp.refreshDueOn)}.`
               : `Sin una capacitación de EPP de al menos ${formatMinutes(EPP_MIN_MINUTES)} registrada.`}
           </dd>
+          <dd className="mt-1 text-xs text-[var(--color-text-muted)]">
+            Una sesión de EPP de {formatMinutes(EPP_MIN_MINUTES)} o más a la que asistió la persona cuenta para la actividad N°63 del programa preventivo, una vez por año, aunque también conste la casilla del acta de ingreso.
+          </dd>
         </div>
       </dl>
 

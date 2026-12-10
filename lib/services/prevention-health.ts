@@ -1,10 +1,12 @@
-import { and, eq } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
 import {
   preventionHealthClinicalPayloads,
   preventionHealthRecords,
   preventionSensitiveAccessAudit,
+  preventionSurveillanceEnrollments,
+  worksites,
   workers,
 } from "@/db/schema"
 import type { WorksiteScope } from "@/lib/auth/scope"
@@ -14,6 +16,7 @@ import {
   encryptPreventionPayload,
 } from "@/lib/security/prevention-field-encryption"
 import type { RequestContext } from "@/lib/services/prevention-documents/utils"
+import { addDaysToPlainDate, formatDate, todayInChile } from "@/lib/utils"
 
 const healthRecordCreateSchema = z.object({
   workerId: z.string().min(1),
@@ -250,4 +253,212 @@ export async function getPreventionClinicalPayload<T = Record<string, unknown>>(
     })
     throw error
   }
+}
+
+// ── Carpeta de habilitación y «Atención requerida» (PER-12) ───────────────────
+
+/** Sólo estos dos tipos hablan de si la persona puede trabajar: la vigilancia y la exposición son de higiene. */
+const HABILITATION_RECORD_TYPES = ["aptitud", "examen_ocupacional"] as const
+export const HEALTH_EXPIRING_DEFAULT_DAYS = 30
+const HEALTH_VIEW_PERMISSION = "prevention:health:view_restrictions"
+
+export type HealthValidity = "vigente" | "por_vencer" | "vencido" | "sin_vigencia"
+
+export const HEALTH_RECORD_TYPE_LABELS: Record<(typeof HABILITATION_RECORD_TYPES)[number], string> = {
+  aptitud: "Aptitud para el cargo",
+  examen_ocupacional: "Examen ocupacional",
+}
+
+export const HEALTH_FITNESS_LABELS: Record<string, string> = {
+  pendiente: "Pendiente",
+  apto: "Apto",
+  apto_con_restricciones: "Apto con restricciones",
+  no_apto: "No apto",
+}
+
+export const HEALTH_VALIDITY_LABELS: Record<HealthValidity, string> = {
+  vigente: "Vigente",
+  por_vencer: "Por vencer",
+  vencido: "Vencido",
+  sin_vigencia: "Sin fecha de vigencia",
+}
+
+/** Puro: la vigencia de un documento de salud a una fecha, con ventana de aviso. */
+export function classifyHealthValidity(validUntil: string | null, today: string, days = HEALTH_EXPIRING_DEFAULT_DAYS): HealthValidity {
+  if (!validUntil) return "sin_vigencia"
+  if (validUntil < today) return "vencido"
+  return validUntil <= addDaysToPlainDate(today, days) ? "por_vencer" : "vigente"
+}
+
+export interface WorkerHealthHabilitationRecord {
+  id: string
+  recordType: (typeof HABILITATION_RECORD_TYPES)[number]
+  fitnessStatus: string
+  validUntil: string | null
+  validity: HealthValidity
+}
+
+export interface WorkerHealthHabilitation {
+  records: WorkerHealthHabilitationRecord[]
+  /** Controles de vigilancia pendientes (`dueOn`). Sólo la fecha: nada del diagnóstico. */
+  surveillance: Array<{ id: string; dueOn: string; status: string; validity: HealthValidity }>
+}
+
+interface HabilitationAccess {
+  ctx: RequestContext
+  scope: WorksiteScope
+  permissions: readonly string[]
+}
+
+/**
+ * Lo que la «Carpeta de habilitación» muestra de la salud de una persona: tipo,
+ * vigencia y estado apto. NUNCA el diagnóstico ni el payload clínico (que sigue
+ * cifrado y con su propio permiso). Exige `prevention:health:view_restrictions` y
+ * la faena en el alcance; quien no los tiene recibe `null` y la tarjeta dice «Sin
+ * acceso». Cada lectura concedida deja su fila en `prevention_sensitive_access_audit`.
+ */
+export async function getWorkerHealthHabilitation(
+  workerId: string,
+  access: HabilitationAccess,
+  options: { today?: string; days?: number } = {},
+): Promise<WorkerHealthHabilitation | null> {
+  if (!hasPermission(access.permissions, HEALTH_VIEW_PERMISSION)) return null
+  const [worker] = await db.select({ id: workers.id, worksiteId: workers.worksiteId }).from(workers).where(eq(workers.id, workerId)).limit(1)
+  if (!worker || !scopeAllows(access.scope, worker.worksiteId)) return null
+
+  const today = options.today ?? todayInChile()
+  const days = options.days ?? HEALTH_EXPIRING_DEFAULT_DAYS
+  const rows = await db.select().from(preventionHealthRecords)
+    .where(and(
+      eq(preventionHealthRecords.workerId, workerId),
+      eq(preventionHealthRecords.status, "vigente"),
+      inArray(preventionHealthRecords.recordType, [...HABILITATION_RECORD_TYPES]),
+    ))
+    .orderBy(desc(preventionHealthRecords.validUntil), desc(preventionHealthRecords.createdAt))
+  // El registro más reciente de cada tipo es el que habilita; los anteriores son historia.
+  const latest = new Map<string, (typeof rows)[number]>()
+  for (const row of rows) if (!latest.has(row.recordType)) latest.set(row.recordType, row)
+  const records = [...latest.values()].map((row): WorkerHealthHabilitationRecord => ({
+    id: row.id,
+    recordType: row.recordType as WorkerHealthHabilitationRecord["recordType"],
+    fitnessStatus: row.fitnessStatus,
+    validUntil: row.validUntil,
+    validity: classifyHealthValidity(row.validUntil, today, days),
+  }))
+
+  const enrollments = await db.select({
+    id: preventionSurveillanceEnrollments.id,
+    dueOn: preventionSurveillanceEnrollments.dueOn,
+    status: preventionSurveillanceEnrollments.status,
+  }).from(preventionSurveillanceEnrollments)
+    .where(and(
+      eq(preventionSurveillanceEnrollments.workerId, workerId),
+      inArray(preventionSurveillanceEnrollments.status, ["pending", "summoned"]),
+    ))
+    .orderBy(asc(preventionSurveillanceEnrollments.dueOn))
+  const surveillance = enrollments.map((row) => ({ ...row, validity: classifyHealthValidity(row.dueOn, today, days) }))
+
+  const now = new Date().toISOString()
+  if (records.length > 0) {
+    await db.insert(preventionSensitiveAccessAudit).values(records.map((record) => ({
+      id: `psa-${nanoid()}`,
+      domain: "health",
+      entityId: record.id,
+      subjectWorkerId: workerId,
+      worksiteId: worker.worksiteId,
+      actorUserId: access.ctx.userId,
+      action: "read_restrictions",
+      purpose: "carpeta_habilitacion",
+      outcome: "granted",
+      ip: access.ctx.ip ?? null,
+      userAgent: access.ctx.userAgent ?? null,
+      createdAt: now,
+    })))
+  }
+  return { records, surveillance }
+}
+
+export interface ExpiringHealthRecord {
+  id: string
+  workerId: string
+  worksiteId: string
+  worksiteName: string
+  recordType: string
+  validUntil: string
+  validity: HealthValidity
+}
+
+/**
+ * Documentos de salud (aptitud y examen ocupacional vigentes) que vencen dentro
+ * de `days` o ya vencieron, dentro del alcance. Sólo devuelve identificadores,
+ * tipo y fecha: sin nombre de la persona ni datos clínicos. Sin
+ * `prevention:health:view_restrictions` devuelve `[]`.
+ */
+export async function listHealthRecordsExpiring(
+  days: number,
+  access: { scope: WorksiteScope; permissions: readonly string[] },
+  options: { today?: string } = {},
+): Promise<ExpiringHealthRecord[]> {
+  if (!hasPermission(access.permissions, HEALTH_VIEW_PERMISSION)) return []
+  if (access.scope.mode === "none") return []
+  const today = options.today ?? todayInChile()
+  const limit = addDaysToPlainDate(today, days)
+  const rows = await db.select({
+    id: preventionHealthRecords.id,
+    workerId: preventionHealthRecords.workerId,
+    worksiteId: preventionHealthRecords.worksiteId,
+    worksiteName: worksites.name,
+    recordType: preventionHealthRecords.recordType,
+    validUntil: preventionHealthRecords.validUntil,
+    createdAt: preventionHealthRecords.createdAt,
+  })
+    .from(preventionHealthRecords)
+    .innerJoin(workers, eq(preventionHealthRecords.workerId, workers.id))
+    .innerJoin(worksites, eq(preventionHealthRecords.worksiteId, worksites.id))
+    .where(and(
+      eq(preventionHealthRecords.status, "vigente"),
+      eq(workers.isActive, true),
+      inArray(preventionHealthRecords.recordType, [...HABILITATION_RECORD_TYPES]),
+      isNotNull(preventionHealthRecords.validUntil),
+      access.scope.mode === "some" ? inArray(preventionHealthRecords.worksiteId, access.scope.ids.length > 0 ? access.scope.ids : ["__none__"]) : sql`true`,
+    ))
+    .orderBy(desc(preventionHealthRecords.validUntil), desc(preventionHealthRecords.createdAt))
+  // Un registro posterior del mismo tipo reemplaza al anterior: sólo cuenta el último de cada persona y tipo.
+  const seen = new Set<string>()
+  const result: ExpiringHealthRecord[] = []
+  for (const row of rows) {
+    const key = `${row.workerId}:${row.recordType}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    if (!row.validUntil || row.validUntil > limit) continue
+    result.push({
+      id: row.id, workerId: row.workerId, worksiteId: row.worksiteId, worksiteName: row.worksiteName,
+      recordType: row.recordType, validUntil: row.validUntil, validity: classifyHealthValidity(row.validUntil, today, days),
+    })
+  }
+  return result.sort((a, b) => a.validUntil.localeCompare(b.validUntil))
+}
+
+/**
+ * El ítem «Exámenes por vencer (30 días)» de «Atención requerida», uno por faena
+ * y sólo con el conteo (nada nominativo en el tablero). Lo cablea
+ * `prevention-attention.ts`: llamar con `listHealthRecordsExpiring(30, …)`.
+ */
+export function buildHealthExpiringAttentionItems(rows: readonly ExpiringHealthRecord[], days = HEALTH_EXPIRING_DEFAULT_DAYS) {
+  const byWorksite = new Map<string, ExpiringHealthRecord[]>()
+  for (const row of rows) byWorksite.set(row.worksiteId, [...(byWorksite.get(row.worksiteId) ?? []), row])
+  return [...byWorksite.entries()].map(([worksiteId, list]) => {
+    const overdue = list.filter((row) => row.validity === "vencido").length
+    const earliest = list.reduce((min, row) => (row.validUntil < min ? row.validUntil : min), list[0]!.validUntil)
+    return {
+      id: `health:${worksiteId}:expiring`,
+      kind: "health" as const,
+      title: `Exámenes por vencer (${days} días)`,
+      detail: `${list.length} ${list.length === 1 ? "documento" : "documentos"} de salud ocupacional${overdue > 0 ? `, ${overdue} ya vencido${overdue === 1 ? "" : "s"}` : ""}. El más próximo vence el ${formatDate(earliest)}.`,
+      worksiteName: list[0]!.worksiteName,
+      dueDate: earliest,
+      href: "/prevencion/higiene/programas",
+      tone: overdue > 0 ? ("danger" as const) : ("warning" as const),
+    }
+  })
 }

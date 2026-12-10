@@ -23,7 +23,7 @@ import { TrainingOccurrenceList } from "./training-occurrence-list"
 import { CourseGapsSection } from "./course-gaps-section"
 import { CourseRegisterDialog } from "./course-register-dialog"
 import { trainingCatalogVersionForYear } from "@/lib/prevention/training-occurrences-catalog"
-import { TRAINING_ALL_STATUS_PARAM, parseTrainingStatusParam, programVersionLabel } from "./training-view"
+import { TRAINING_ALL_STATUS_PARAM, parseTrainingStatusParam, parseTrainingTypeParam, programVersionLabel } from "./training-view"
 import { PdtpScheduledActivityPanelServer } from "@/components/prevention/pdtp-scheduled-activity-panel-server"
 import { cardSurface } from "@/components/ui/card"
 
@@ -76,6 +76,7 @@ export default async function CapacitacionPage({
   // `?mes=` es el mes que el usuario eligió en el calendario de cumplimiento.
   const month = parseCalendarMonth(params?.mes)
   const search = (first(params?.q) ?? "").trim().slice(0, MAX_SEARCH_LENGTH)
+  const itemType = parseTrainingTypeParam(params?.tipo)
   const exportParams = new URLSearchParams({ year: String(year) })
   if (worksiteId) exportParams.set("faena", worksiteId)
 
@@ -118,6 +119,7 @@ export default async function CapacitacionPage({
     month,
     status,
     search: search || undefined,
+    itemType,
     activationByWorksite,
     today,
     limit: DEFAULT_PAGE_SIZE,
@@ -198,6 +200,7 @@ export default async function CapacitacionPage({
         selectedYear={year}
         selectedWorksiteId={worksiteId}
         selectedMonth={month}
+        selectedType={itemType ?? null}
         hasProgram={complianceSlots.length > 0}
         programLabel={programVersionLabel(year, trainingCatalogVersionForYear(year))}
         canRecord={canRecord}

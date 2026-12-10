@@ -456,3 +456,18 @@ describe("countTrainingOccurrencesByStatus", () => {
     await expect(countTrainingOccurrencesByStatus(access(ALL, []), { year: YEAR })).rejects.toThrow(/fuera de alcance/)
   })
 })
+
+describe("filtro «Tipo» (PER-17)", () => {
+  it("separa capacitaciones y campañas, y los contadores acompañan al filtro", async () => {
+    await seedTraining(WS_A)
+    const all = await pageOf({ status: "all", worksiteId: WS_A })
+    const courses = await pageOf({ status: "all", worksiteId: WS_A, itemType: "course" })
+    const campaigns = await pageOf({ status: "all", worksiteId: WS_A, itemType: "campaign" })
+    expect(courses.rows.length).toBeGreaterThan(0)
+    expect(campaigns.rows.length).toBeGreaterThan(0)
+    expect(courses.rows.every((row) => row.itemType === "course")).toBe(true)
+    expect(campaigns.rows.every((row) => row.itemType === "campaign")).toBe(true)
+    expect(courses.total + campaigns.total).toBe(all.total)
+    expect(courses.counts.all).toBe(courses.total)
+  })
+})

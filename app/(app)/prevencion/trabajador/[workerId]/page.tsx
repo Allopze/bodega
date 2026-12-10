@@ -146,6 +146,7 @@ export default async function WorkerEvaluationsPage({ params }: Props) {
         <HabilitationCard
           workerId={worker.id}
           license={preventiveFile.license}
+          health={preventiveFile.health}
           canViewLicenses={can(session, "flota:manage_licenses")}
           canViewEvaluations={canAny(session, "sst:view", "sst:evaluate_acompanamiento")}
         />
