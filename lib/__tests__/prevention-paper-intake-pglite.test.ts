@@ -296,7 +296,7 @@ describe("carga masiva del Reporte de Equipos en papel", () => {
    * detiene el equipo: pudo repararse hace semanas. El de hoy sí lo detiene. */
   it("una falla vital en un papel antiguo queda como hallazgo sin paro; la de hoy abre el paro", async () => {
     const section = REPORTE_EQUIPOS.sections.find((entry) => entry.id === "estado_camion")!
-    const vital = section.items.find((item) => isVitalItem({ ...item, sectionId: section.id, itemId: item.id }))!
+    const vital = section.items.find((item) => isVitalItem(item))!
     expect(vital).toBeDefined()
     const marks = COMMON_ROWS.map((itemId) => ({ itemId, result: itemId === vital.id ? "non_conforming" as const : "conforming" as const, comment: itemId === vital.id ? "falla" : null }))
     await testDb.insert(schema.fuelVehicles).values([
