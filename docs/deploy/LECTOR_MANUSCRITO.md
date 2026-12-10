@@ -12,8 +12,8 @@ servicio `lector-manuscrito` de `docker-compose.yml`: llama.cpp con el modelo
 puertos publicados y con `--offline`, así que las fotos de los reportes no
 salen del servidor y no se usa ninguna API externa.
 
-Con el lector apagado (`PAPER_READER_URL` vacía) la carga funciona igual que
-antes y el encabezado se teclea.
+`deploy:prod` lo instala y lo levanta solo. Con el lector apagado o sin
+responder, la carga funciona igual que antes y el encabezado se teclea.
 
 ## Lo que se midió (2026-12-10)
 
@@ -47,63 +47,80 @@ el repositorio porque tienen datos personales.
   `PAPER_READER_THREADS` por debajo del número de núcleos y mide antes de
   dejarlo así. Eso no se midió.
 
-## Encenderlo
+## Lo instala el deploy
 
-En el servidor, desde la carpeta del compose:
+`npm run deploy:prod` lo deja andando sin pasos a mano. Al final, después de
+que la app y el respaldo quedan arriba, el paso «Lector de letra manuscrita»
+hace esto en el servidor:
+
+1. Lee `PAPER_READER_URL` del `.env`. Si vale `off` (o apunta a otro lector),
+   no hace nada.
+2. Si el lector no está corriendo, revisa que el servidor tenga al menos
+   4,5 GB de memoria disponible (`PAPER_READER_MIN_FREE_MB`). Si no los tiene,
+   no lo levanta: mejor sin lector que producción sin memoria.
+3. Corre `install-paper-reader-model`. La primera vez baja el modelo
+   (≈1,9 GB) de Hugging Face y verifica el sha256 de cada archivo. Las veces
+   siguientes termina en segundos.
+4. Levanta `lector-manuscrito`. La imagen de llama.cpp está fijada por digest.
+   Si no cambió nada, no la recrea ni recarga el modelo.
+5. Espera hasta 3 minutos a que la app vea el lector en `/health`.
+
+Ese paso nunca revierte la release ni pone el deploy en rojo, porque la app no
+depende del lector. Si algo falla, el deploy termina con un **AVISO** que dice
+qué pasó, y el próximo deploy lo reintenta. El primer deploy tarda unos minutos
+más por la descarga, y el servidor tiene que llegar a `huggingface.co` y a
+`ghcr.io`.
+
+`deploy:dev` no lo levanta: el entorno de pruebas comparte la máquina con
+producción y dos lectores serían ~7 GB de RAM. Si hace falta probarlo ahí, usa
+`DEV_PAPER_READER=1 npm run deploy:dev`, que exige igual la memoria disponible.
+
+La app apunta por defecto al servicio local (`http://lector-manuscrito:8080`).
+Si no responde, se comporta como apagada: no marca «Leyendo la letra» y el
+encabezado se teclea. Cuando el lector vuelve, la próxima subida, o abrir la
+cola o una revisión, lee las páginas pendientes.
+
+Para comprobarlo después del deploy, sube una página en Reportes de turno. En
+la cola aparece la marca «Leyendo la letra» mientras se lee. Al abrir la página
+ya leída, los campos vienen llenos con la nota «Leído del papel: confírmalo con
+la foto».
+
+A mano, desde la carpeta del compose en el servidor:
 
 ```bash
-# 1. Descargar el modelo (≈1,9 GB) al volumen bodega-paper-reader-models.
-#    Verifica el sha256 de cada archivo; si ya está, no vuelve a bajarlo.
-docker compose run --rm install-paper-reader-model
-
-# 2. Levantar el lector (perfil aparte: el deploy no lo toca).
+docker compose --profile lector run --rm install-paper-reader-model
 docker compose --profile lector up -d lector-manuscrito
-
-# 3. Esperar a que quede healthy (carga el modelo en ~10-30 s).
-docker compose --profile lector ps lector-manuscrito
+docker compose --profile lector logs --tail=50 lector-manuscrito
 ```
-
-Después agrega esta línea al `.env` del servidor y recrea `app`:
-
-```bash
-PAPER_READER_URL=http://lector-manuscrito:8080
-```
-
-```bash
-docker compose up -d --no-deps --force-recreate app
-```
-
-Para comprobarlo, sube una página en Reportes de turno. En la cola aparece la
-marca «Leyendo la letra» mientras se lee. Al abrir la página ya leída, los
-campos vienen llenos con la nota «Leído del papel: confírmalo con la foto».
 
 ## Apagarlo
 
-Deja `PAPER_READER_URL=` vacía y recrea `app`. Después, si quieres liberar la
-memoria, detén el lector:
+Pon `PAPER_READER_URL=off` en el `.env` del servidor y recrea `app`. No lo dejes
+vacío: el respaldo no guarda variables vacías, y un restore lo volvería a
+encender. Con `off`, el deploy tampoco lo levanta. Para liberar la memoria:
 
 ```bash
 docker compose --profile lector stop lector-manuscrito
 ```
 
-Si el lector se cae o no responde con la URL configurada, las páginas quedan en
-cola sin gastar intentos. La app revisa `/health` antes de tomar páginas y
-vuelve a probar con la siguiente subida o cuando alguien abre la cola o una
-revisión. Mientras tanto, la revisión espera 5 minutos y después pide completar
-el encabezado mirando la foto. Si el lector responde pero falla con una página,
-esa página tiene 3 intentos. Si fallan los 3, la revisión dice «No se pudo leer
-la letra» y el encabezado se teclea.
+Si el lector se cae, las páginas quedan en cola sin gastar intentos. Si responde
+pero falla con una página, esa página tiene 3 intentos. Si fallan los 3, la
+revisión dice «No se pudo leer la letra» y el encabezado se teclea. Si una
+lectura tarda más de 5 minutos, la revisión deja de esperar y pide completar el
+encabezado mirando la foto.
 
 ## Variables
 
 | Variable | Dónde | Por defecto | Para qué |
 | --- | --- | --- | --- |
-| `PAPER_READER_URL` | `app` | vacía (apagado) | URL del servicio. |
+| `PAPER_READER_URL` | `app` | `http://lector-manuscrito:8080` | URL del servicio; `off` lo apaga. |
 | `PAPER_READER_TIMEOUT_MS` | `app` | `180000` | Tope por página. |
 | `PAPER_READER_THREADS` | `lector-manuscrito` | `4` | Núcleos que usa llama.cpp. |
 | `PAPER_READER_MEM_LIMIT` | `lector-manuscrito` | `5g` | Tope de memoria del contenedor. |
 | `PAPER_READER_MODEL` | `lector-manuscrito` | `Qwen3VL-2B-Instruct-Q4_K_M.gguf` | Archivo del modelo en el volumen. |
 | `PAPER_READER_MMPROJ` | `lector-manuscrito` | `mmproj-Qwen3VL-2B-Instruct-F16.gguf` | Proyector de visión en el volumen. |
+| `PAPER_READER_MIN_FREE_MB` | quien corre el deploy | `4608` | Memoria disponible que exige el deploy para levantarlo. |
+| `DEV_PAPER_READER` | quien corre `deploy:dev` | `0` | `1` lo levanta también en dev. |
 
 ## Cambiar de modelo
 

@@ -103,8 +103,50 @@ pasada, al revisar el caso del lector caído. Sin él, el texto seguía prometie
 La guía de encendido recomienda medir en producción y probar menos hilos si la app comparte
 núcleos.
 
+## Encendido automático en el deploy (segunda pasada, mismo día)
+
+A pedido del usuario, encenderlo ya no tiene pasos a mano:
+
+- `deploy:prod` tiene un paso nuevo al final, `deploy_paper_reader`, que va
+  después de desarmar el rollback y del respaldo programado. El paso:
+  - respeta `PAPER_READER_URL=off` (o una URL de otro lector);
+  - exige 4,5 GB de memoria disponible si el lector no corre;
+  - instala el modelo, levanta el servicio sin forzar la recreación y espera a
+    que la app lo vea.
+  Si algo falla termina con un AVISO, sin revertir ni poner la release en rojo.
+- `deploy:dev` no lo levanta por defecto (`DEV_PAPER_READER=1` sí), porque
+  comparte la máquina con producción.
+- La app apunta por defecto al servicio local. Si no responde, se comporta como
+  apagada: no marca «Leyendo la letra» y vuelve a disparar la lectura al abrir
+  la cola o una revisión.
+- El estado de la respuesta se recuerda 30 s y la pregunta tiene un tope de
+  1,5 s.
+- El apagado explícito es `off`, porque el respaldo no guarda variables vacías.
+- La imagen de llama.cpp quedó fijada por digest: el índice multiarquitectura
+  medido, con sha256 `a43fd2e2…` verificado contra el índice guardado.
+- El instalador anota la verificación en `<archivo>.sha256`. Probado con los
+  GGUF reales: la primera corrida tardó 9,2 s y la segunda 0,08 s.
+
+Verificación de esta pasada:
+
+- Vitest:
+  - `deploy-workflow`, 8 casos nuevos. Corren la función real del deploy con el
+    servidor simulado: camino feliz, URL explícita, dev/`off`/otro lector, sin
+    memoria, ya corriendo, instalación fallida y lector mudo, además de la
+    posición en el script y del compose. Al invertir el chequeo de memoria a
+    propósito, 2 de ellos fallan.
+  - Cliente (`off` y tope propio de `/health`), reglas y pantalla: 151 en verde
+    en total.
+- PGlite 20/20. El lector caído ahora se ve como apagado, se vuelve a disparar
+  y, cuando vuelve, la página aparece esperando lectura.
+- `docker compose config` con los perfiles `lector` y `backup` resuelve sin
+  errores.
+- El deploy real no se corrió: lo corre el usuario.
+
 ## No verificado
 
+- **El paso del deploy no se ejecutó contra el servidor real**, sólo con el servidor simulado. Se
+  verá en el próximo `deploy:prod`: el primero tarda unos minutos más por la descarga.
 - **La imagen Docker de llama.cpp (`ghcr.io/ggml-org/llama.cpp:server-b13151`) no se bajó ni se
   probó.** El modo automático negó el `docker pull`. La verificación usó el mismo `llama-server`
   como binario local, con los mismos GGUF y las mismas banderas. Antes de encenderlo en

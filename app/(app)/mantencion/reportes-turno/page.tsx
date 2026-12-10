@@ -5,6 +5,7 @@ import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { listInspectionWorksites, type InspectionAccess } from "@/lib/services/prevention-inspections"
 import { listIntakePages } from "@/lib/services/prevention-inspections/paper-intake"
 import { kickPaperHeaderReads } from "@/lib/services/prevention-inspections/paper-header-reads"
+import { headerReadWanted } from "@/lib/services/inspection-forms/header-read"
 import { QueueScreen } from "./_components/queue-screen"
 import { statusOfTab, tabCounts } from "./_lib/queue"
 
@@ -37,8 +38,8 @@ export default async function ReportesTurnoPage({ searchParams }: { searchParams
     listInspectionWorksites(access).catch(() => []),
   ])
   const pages = allPages.filter((page) => page.status === status)
-  // Páginas cuya letra no se ha leído (el lector estaba caído al subir): se dispara la lectura ahora.
-  if (allPages.some((page) => page.status === "pending" && page.headerRead === "pending")) kickPaperHeaderReads()
+  // Páginas cuya letra no se ha leído (el lector estaba caído al subir o recién volvió): se dispara la lectura.
+  if (allPages.some((page) => page.status === "pending" && headerReadWanted(page.headerRead))) kickPaperHeaderReads()
   const fallbackWorksites = Array.from(new Map(allPages.map((page) => [page.worksiteId, { id: page.worksiteId, name: page.worksiteName }])).values())
 
   return (

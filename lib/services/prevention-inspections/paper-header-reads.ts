@@ -139,7 +139,9 @@ export interface DrainResult {
 export async function drainPaperHeaderReads(options: { deadlineMs?: number } = {}): Promise<DrainResult> {
   const url = paperReaderUrl()
   if (!url) return { read: 0, failed: 0, skipped: "disabled" }
-  if (!(await paperReaderHealthy(url))) return { read: 0, failed: 0, skipped: "unavailable" }
+  const healthy = await paperReaderHealthy(url)
+  rememberAvailability(healthy)
+  if (!healthy) return { read: 0, failed: 0, skipped: "unavailable" }
   const deadline = Date.now() + (options.deadlineMs ?? 30 * 60_000)
   const result: DrainResult = { read: 0, failed: 0 }
   while (Date.now() < deadline) {
@@ -153,9 +155,43 @@ export async function drainPaperHeaderReads(options: { deadlineMs?: number } = {
   return result
 }
 
-/** `true` si el lector está configurado (la app lo encola y muestra su estado). */
+/** `true` si el lector está configurado (aunque no responda): vale la pena dispararlo. */
 export function paperHeaderReaderEnabled(): boolean {
   return paperReaderUrl() !== null
+}
+
+/*
+ * El compose apunta la app al lector local por defecto, pero el servicio puede
+ * no estar (el deploy no lo levantó por memoria, falló la descarga del modelo,
+ * se cayó). Para la pantalla, «encendido» es que responda: si no, las páginas
+ * se ven como con el lector apagado (se teclea) en vez de quedar «Leyendo la
+ * letra» para siempre. Lo que llegó a leerse se sigue mostrando igual.
+ */
+const AVAILABILITY_TTL_MS = 30_000
+/** Corto: se pregunta al armar la cola o la revisión, no puede demorarlas. */
+const AVAILABILITY_TIMEOUT_MS = 1_500
+let availability: { checkedAt: number; ok: boolean } | null = null
+let availabilityCheck: Promise<boolean> | null = null
+
+function rememberAvailability(ok: boolean) {
+  availability = { checkedAt: Date.now(), ok }
+}
+
+/** `true` si el lector está configurado y respondió en los últimos 30 s. */
+export async function paperHeaderReaderAvailable(): Promise<boolean> {
+  const url = paperReaderUrl()
+  if (!url) return false
+  if (availability && Date.now() - availability.checkedAt < AVAILABILITY_TTL_MS) return availability.ok
+  availabilityCheck ??= paperReaderHealthy(url, AVAILABILITY_TIMEOUT_MS)
+    .then((ok) => { rememberAvailability(ok); return ok })
+    .finally(() => { availabilityCheck = null })
+  return availabilityCheck
+}
+
+/** Olvida la última respuesta del lector (pruebas). */
+export function forgetPaperReaderAvailability(): void {
+  availability = null
+  availabilityCheck = null
 }
 
 /**

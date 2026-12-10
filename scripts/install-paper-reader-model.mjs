@@ -11,13 +11,17 @@
  * el sha256 de cada uno: un binario que cambió sin que nadie lo midiera no se
  * acepta.
  *
+ * Lo corre `deploy:prod` en cada deploy antes de levantar el lector: la primera
+ * vez descarga ≈1,9 GB; después, si los archivos no cambiaron, termina sin
+ * volver a leerlos (la verificación queda anotada en `<archivo>.sha256`).
+ *
  * Uso (host o contenedor):
  *   node scripts/install-paper-reader-model.mjs
- *   docker compose run --rm install-paper-reader-model
+ *   docker compose --profile lector run --rm install-paper-reader-model
  */
 
 import { createHash } from "node:crypto"
-import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs"
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { Readable, Transform } from "node:stream"
 import { pipeline } from "node:stream/promises"
 import { join, resolve } from "node:path"
@@ -50,15 +54,32 @@ async function sha256De(ruta) {
   return hash.digest("hex")
 }
 
+/** La verificación anotada sigue valiendo si el archivo no se tocó después de anotarla. */
+function verificadoAntes(ruta, archivo) {
+  const marca = `${ruta}.sha256`
+  if (!existsSync(marca)) return false
+  return readFileSync(marca, "utf8").trim() === archivo.sha256 && statSync(marca).mtimeMs >= statSync(ruta).mtimeMs
+}
+
+function anotarVerificado(ruta, archivo) {
+  writeFileSync(`${ruta}.sha256`, `${archivo.sha256}\n`, { mode: 0o644 })
+}
+
 async function instalar(archivo) {
   const ruta = join(DESTINO, archivo.name)
   if (existsSync(ruta) && statSync(ruta).size === archivo.size) {
-    if ((await sha256De(ruta)) === archivo.sha256) {
+    if (verificadoAntes(ruta, archivo)) {
       log(`ya instalado: ${archivo.name}`)
+      return
+    }
+    if ((await sha256De(ruta)) === archivo.sha256) {
+      anotarVerificado(ruta, archivo)
+      log(`ya instalado (verificado): ${archivo.name}`)
       return
     }
     log(`${archivo.name} no coincide con el sha256 esperado; se vuelve a descargar`)
   }
+  rmSync(`${ruta}.sha256`, { force: true })
 
   log(`descargando ${archivo.name} (${(archivo.size / 1024 / 1024).toFixed(0)} MB)…`)
   const respuesta = await fetch(`${REPO}/${archivo.name}`)
@@ -79,6 +100,7 @@ async function instalar(archivo) {
     const obtenido = hash.digest("hex")
     if (obtenido !== archivo.sha256) throw new Error(`${archivo.name}: sha256 ${obtenido} no es el esperado ${archivo.sha256}`)
     renameSync(temporal, ruta)
+    anotarVerificado(ruta, archivo)
   } catch (error) {
     rmSync(temporal, { force: true })
     throw error
@@ -89,7 +111,7 @@ async function instalar(archivo) {
 async function main() {
   mkdirSync(DESTINO, { recursive: true })
   for (const archivo of FILES) await instalar(archivo)
-  log(`listo en ${DESTINO}. Levanta el lector con: docker compose --profile lector up -d lector-manuscrito`)
+  log(`listo en ${DESTINO}`)
 }
 
 main().catch((error) => {

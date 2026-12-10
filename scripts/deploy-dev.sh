@@ -9,6 +9,7 @@ set -euo pipefail
 #         DEV_SSH_KEY=~/.ssh/otra_llave npm run deploy:dev
 #         DEV_IMAGE=ghcr.io/allopze/bodega-dev:dev npm run deploy:dev
 #         DEV_APP_PORT=3001 npm run deploy:dev
+#         DEV_PAPER_READER=1 npm run deploy:dev          # también el lector de letra
 #
 # Dev corre en el mismo host que producción pero en un proyecto Compose
 # separado: /srv/plataforma-dev, con su propio .env, volúmenes, puerto
@@ -47,6 +48,10 @@ else
   export SKIP_PUBLIC_SMOKE=1
 fi
 export DEPLOY_LABEL="dev"
+# El lector de letra manuscrita (~3,6 GB de RAM) no se levanta en dev: comparte
+# la máquina con producción y no debe quitarle memoria a su lector ni a su app.
+# DEV_PAPER_READER=1 lo levanta igual (el deploy sigue exigiendo memoria libre).
+export PAPER_READER_DEPLOY="${DEV_PAPER_READER:-0}"
 
 # Evita que un DEV_DIR mal escrito reemplace el compose de producción.
 if [ "${PROD_DIR%/}" = "/srv/plataforma" ]; then

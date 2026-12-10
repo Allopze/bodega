@@ -3,18 +3,23 @@ import type { HeaderValues } from "./header-read"
 /**
  * Cliente del lector de letra manuscrita LOCAL: un `llama-server` (llama.cpp)
  * con Qwen3-VL-2B que corre como servicio aparte en la misma red de Docker
- * (`lector-manuscrito` en docker-compose.yml). Decisión del usuario
- * (2026-12-09/10): nada sale del servidor, sin APIs externas.
+ * (`lector-manuscrito` en docker-compose.yml, que el deploy instala y levanta).
+ * Decisión del usuario (2026-12-09/10): nada sale del servidor, sin APIs externas.
  *
- * `PAPER_READER_URL` vacía = lector apagado: las páginas se cargan igual y lo
- * manuscrito se teclea, como antes. El modelo lo decide el servicio (los
+ * `PAPER_READER_URL` sin valor u `off` = lector apagado: las páginas se cargan
+ * igual y lo manuscrito se teclea, como antes. El compose la fija por defecto
+ * en el servicio local; `off` es el apagado explícito (un valor vacío no
+ * sobrevive al respaldo del .env). El modelo lo decide el servicio (los
  * archivos GGUF que monta), no la app: cambiarlo no toca este código, pero sí
  * obliga a volver a medir contra las transcripciones.
  */
 
+const OFF_VALUES = new Set(["off", "false", "0", "no", "apagado"])
+
 export function paperReaderUrl(): string | null {
   const url = process.env.PAPER_READER_URL?.trim()
-  return url ? url.replace(/\/+$/, "") : null
+  if (!url || OFF_VALUES.has(url.toLowerCase())) return null
+  return url.replace(/\/+$/, "")
 }
 
 /** Tope de una lectura. En la A1 de Oracle (4 núcleos) una página tarda ~20 s; con la CPU ocupada, hasta ~45 s. */
@@ -22,9 +27,9 @@ const READ_TIMEOUT_MS = Number(process.env.PAPER_READER_TIMEOUT_MS) || 180_000
 const HEALTH_TIMEOUT_MS = 5_000
 
 /** `true` si el servidor responde y tiene el modelo cargado (`/health` da 503 mientras carga). */
-export async function paperReaderHealthy(url: string): Promise<boolean> {
+export async function paperReaderHealthy(url: string, timeoutMs = HEALTH_TIMEOUT_MS): Promise<boolean> {
   try {
-    const response = await fetch(`${url}/health`, { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS), cache: "no-store" })
+    const response = await fetch(`${url}/health`, { signal: AbortSignal.timeout(timeoutMs), cache: "no-store" })
     return response.ok
   } catch {
     return false

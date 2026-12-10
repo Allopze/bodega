@@ -57,7 +57,7 @@ vi.mock("@/lib/services/cron-lock", async (importOriginal) => ({
 }))
 
 import { getIntakePageForReview, ingestPaperUpload } from "@/lib/services/prevention-inspections"
-import { drainPaperHeaderReads } from "@/lib/services/prevention-inspections/paper-header-reads"
+import { drainPaperHeaderReads, forgetPaperReaderAvailability } from "@/lib/services/prevention-inspections/paper-header-reads"
 
 const worksiteId = "ws-header"
 const userId = "user-header"
@@ -121,6 +121,7 @@ describe("lectura del encabezado manuscrito en segundo plano", () => {
   })
 
   beforeEach(() => {
+    forgetPaperReaderAvailability()
     vi.stubEnv("PAPER_READER_URL", READER_URL)
     reader.healthy.mockResolvedValue(true)
     reader.prepareHeader.mockResolvedValue({ mosaic: Buffer.from("mosaico"), ink: INKED })
@@ -180,7 +181,7 @@ describe("lectura del encabezado manuscrito en segundo plano", () => {
     expect(review.header.read).toMatchObject({ inicio: "7205", turno: null })
   })
 
-  it("con el lector caído no toca las páginas; la revisión espera y vuelve a disparar la lectura", async () => {
+  it("con el lector caído no toca las páginas, se ve como apagado y la revisión vuelve a disparar la lectura", async () => {
     const pageId = await upload(3)
     reader.healthy.mockResolvedValue(false)
 
@@ -188,18 +189,27 @@ describe("lectura del encabezado manuscrito en segundo plano", () => {
     expect(await storedHeader(pageId)).toBeNull()
     expect(reader.prepareHeader).not.toHaveBeenCalled()
 
-    const review = await getIntakePageForReview(pageId, access)
-    expect(review.header.view).toBe("pending")
-    expect(reader.cronLock).toHaveBeenCalledWith("paper-header-reads", expect.any(Function), { ledger: false })
-  })
-
-  it("sin lector configurado no hay nada pendiente ni se dispara nada", async () => {
-    vi.stubEnv("PAPER_READER_URL", "")
-    const pageId = await upload(4)
-    expect(await drainPaperHeaderReads()).toEqual({ read: 0, failed: 0, skipped: "disabled" })
+    // No queda «Leyendo la letra» para siempre: se teclea, y si el lector vuelve, se lee.
     const review = await getIntakePageForReview(pageId, access)
     expect(review.header.view).toBe("off")
+    expect(reader.cronLock).toHaveBeenCalledWith("paper-header-reads", expect.any(Function), { ledger: false })
+
+    // Volvió: pasada la memoria de 30 s, la página aparece esperando lectura.
+    reader.healthy.mockResolvedValue(true)
+    forgetPaperReaderAvailability()
+    expect((await getIntakePageForReview(pageId, access)).header.view).toBe("pending")
+  })
+
+  it("sin lector configurado o con `off` no hay nada pendiente ni se dispara nada", async () => {
+    for (const [seed, value] of [[4, ""], [8, "off"]] as const) {
+      vi.stubEnv("PAPER_READER_URL", value)
+      const pageId = await upload(seed)
+      expect(await drainPaperHeaderReads()).toEqual({ read: 0, failed: 0, skipped: "disabled" })
+      const review = await getIntakePageForReview(pageId, access)
+      expect(review.header.view).toBe("off")
+    }
     expect(reader.cronLock).not.toHaveBeenCalled()
+    expect(reader.healthy).not.toHaveBeenCalled()
   })
 
   it("una falla se reintenta pasados unos minutos, hasta tres intentos", async () => {

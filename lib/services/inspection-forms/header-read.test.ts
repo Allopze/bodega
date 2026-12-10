@@ -11,6 +11,7 @@ import {
   HEADER_READER_VERSION,
   codeKey,
   headerReadView,
+  headerReadWanted,
   inkGated,
   meterFits,
   normEquipo,
@@ -170,6 +171,13 @@ describe("estado de la lectura para la pantalla", () => {
     expect(headerReadView(null, true, now)).toBe("pending")
     expect(headerReadView(header({ status: "reading", attempts: 1 }), true, now)).toBe("pending")
     expect(headerReadView(header({ status: "failed", attempts: HEADER_READ_MAX_ATTEMPTS - 1 }), true, now)).toBe("pending")
+  })
+
+  it("se vuelve a disparar la lectura si espera o si el lector no respondía; no si ya terminó", () => {
+    expect(headerReadWanted("pending")).toBe(true)
+    expect(headerReadWanted("off")).toBe(true)
+    expect(headerReadWanted("done")).toBe(false)
+    expect(headerReadWanted("failed")).toBe(false)
   })
 
   it("sin intentos falla, salvo una última lectura que sigue viva", () => {

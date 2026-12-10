@@ -184,10 +184,11 @@ services:
       - BACKUP_ENCRYPTION_PASSPHRASE=${BACKUP_ENCRYPTION_PASSPHRASE:-}
       - BACKUP_SCRIPTS_PATH=${BACKUP_SCRIPTS_PATH:-}
       - NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA=${NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA:-}
-      # Lector LOCAL de la letra de los Reportes de turno (servicio `lector-manuscrito`).
-      # Vacío = apagado: las páginas se cargan igual y el encabezado se teclea.
-      # Encendido: PAPER_READER_URL=http://lector-manuscrito:8080 (docs/deploy/LECTOR_MANUSCRITO.md).
-      - PAPER_READER_URL=${PAPER_READER_URL:-}
+      # Lector LOCAL de la letra de los Reportes de turno (servicio `lector-manuscrito`,
+      # que el deploy instala y levanta). Por defecto, el servicio local; `off` lo apaga
+      # (las páginas se cargan igual y el encabezado se teclea). Si el servicio no
+      # responde, la app se comporta como apagada. Ver docs/deploy/LECTOR_MANUSCRITO.md.
+      - PAPER_READER_URL=${PAPER_READER_URL:-http://lector-manuscrito:8080}
       - PAPER_READER_TIMEOUT_MS=${PAPER_READER_TIMEOUT_MS:-}
     volumes:
       - bodega-storage:/data/storage
@@ -299,7 +300,7 @@ services:
       - ONWAY_CAPTCHA_PROFILE_DIR=${ONWAY_CAPTCHA_PROFILE_DIR:-/data/onway-profile}
       - ONWAY_VISION_MODEL_PATH=${ONWAY_VISION_MODEL_PATH:-/data/onway-models/recaptcha_cls.onnx}
       # Lector de letra manuscrita: el restore lo deja encendido o apagado como estaba.
-      - PAPER_READER_URL=${PAPER_READER_URL:-}
+      - PAPER_READER_URL=${PAPER_READER_URL:-http://lector-manuscrito:8080}
       - PAPER_READER_TIMEOUT_MS=${PAPER_READER_TIMEOUT_MS:-}
       - PAPER_READER_THREADS=${PAPER_READER_THREADS:-}
       - PAPER_READER_MEM_LIMIT=${PAPER_READER_MEM_LIMIT:-}
@@ -1437,17 +1438,20 @@ services:
   # no salen del servidor. La app le manda el encabezado de cada página después
   # de la subida, de a una (~20 s por página con 4 núcleos, ~3,6 GB de RAM).
   #
-  # No va en el deploy: se instala el modelo una vez y se levanta a mano.
-  #   docker compose run --rm install-paper-reader-model
-  #   docker compose --profile lector up -d lector-manuscrito
-  #   (y PAPER_READER_URL=http://lector-manuscrito:8080 en el .env de `app`)
+  # Lo instala y levanta `deploy:prod` al final (deploy_paper_reader en
+  # scripts/deploy-prod.sh): baja el modelo si falta, mira que haya memoria y
+  # espera a que la app lo vea. Bajo el perfil `lector` para que ningún otro
+  # `up` lo cree sin esos chequeos. `deploy:dev` no lo levanta (comparte la
+  # máquina con producción). `PAPER_READER_URL=off` en el .env lo deja apagado.
   #
   # El modelo es configurable (PAPER_READER_MODEL / PAPER_READER_MMPROJ, archivos
   # del volumen), pero cambiarlo obliga a volver a medir contra las
   # transcripciones antes de usarlo. Las banderas son las de la medición.
   lector-manuscrito:
     profiles: ["lector"]
-    image: ghcr.io/ggml-org/llama.cpp:server-b13151
+    # Fijada por digest (índice multiarquitectura medido el 2026-12-10): el deploy
+    # la baja solo y una etiqueta de terceros puede moverse.
+    image: ghcr.io/ggml-org/llama.cpp:server-b13151@sha256:a43fd2e2f8bb0caf7cf5ba80cbd017e4ba350ee72cfa91dcde8777b6950b444b
     restart: unless-stopped
     command:
       - --model
@@ -1475,13 +1479,18 @@ services:
     volumes:
       - bodega-paper-reader-models:/models:ro
     mem_limit: ${PAPER_READER_MEM_LIMIT:-5g}
+    # Trabajo de fondo: si la CPU no alcanza para los dos, la app va primero
+    # (la mitad del peso por defecto). Una lectura lenta se reintenta sola.
+    cpu_shares: 512
     # El healthcheck viene en la imagen (curl a /health en :8080).
 
-  # One-shot MANUAL: descarga el modelo del lector (≈1,9 GB) al volumen y
-  # verifica el sha256 de cada archivo. Se corre una vez por host.
+  # One-shot: descarga el modelo del lector (≈1,9 GB) al volumen y verifica el
+  # sha256 de cada archivo. Lo corre el deploy antes de levantar el lector; si
+  # ya está, termina en segundos. A mano:
   #
-  #   docker compose run --rm install-paper-reader-model
+  #   docker compose --profile lector run --rm install-paper-reader-model
   install-paper-reader-model:
+    profiles: ["lector"]
     image: ghcr.io/${GITHUB_REPOSITORY:-chome/bodega}:${IMAGE_TAG:-latest}
     restart: "no"
     entrypoint: ["node", "scripts/install-paper-reader-model.mjs"]

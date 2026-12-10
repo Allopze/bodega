@@ -37,12 +37,13 @@ import {
 import {
   EMPTY_SUGGESTION,
   headerReadView,
+  headerReadWanted,
   inkGated,
   resolvePaperDate,
   suggestFromHeader,
   type KnownMeterReading,
 } from "@/lib/services/inspection-forms/header-read"
-import { kickPaperHeaderReads, paperHeaderReaderEnabled } from "./paper-header-reads"
+import { kickPaperHeaderReads, paperHeaderReaderAvailable } from "./paper-header-reads"
 import { effectiveMeterSql } from "@/lib/services/mantencion/unit-sql"
 import type {
   IngestUploadResult,
@@ -251,6 +252,7 @@ function summarize(
   row: PageRow,
   names: { worksiteName: string; uploadedByName: string | null },
   run: IntakePageSummary["run"],
+  readerAvailable: boolean,
 ): IntakePageSummary {
   const extraction = row.extraction as PaperReadResult
   const camion = extraction.tableFound ? extraction.rows : []
@@ -269,7 +271,7 @@ function summarize(
     undecidedRows: extraction.tableFound
       ? camion.filter((entry) => proposedResult(entry.camion) === null).length
       : PAPER_ROW_ITEM_IDS.length,
-    headerRead: headerReadView(extraction.header, paperHeaderReaderEnabled()),
+    headerRead: headerReadView(extraction.header, readerAvailable),
     uploadedAt: row.createdAt,
     uploadedByName: names.uploadedByName,
     run,
@@ -294,11 +296,12 @@ async function selectSummaries(access: InspectionAccess, where: ReturnType<typeo
     .leftJoin(preventionInspectionRuns, eq(preventionInspectionRuns.id, preventionInspectionIntakePages.runId))
     .where(and(where, scopeCondition(access.scope, preventionInspectionIntakePages.worksiteId)))
     .orderBy(asc(preventionInspectionIntakePages.createdAt), asc(preventionInspectionIntakePages.id))
-  const rows = limit ? await query.limit(limit) : await query
+  const [rows, readerAvailable] = await Promise.all([limit ? query.limit(limit) : query, paperHeaderReaderAvailable()])
   return rows.map((row) => summarize(
     row.page,
     { worksiteName: row.worksiteName, uploadedByName: row.uploadedByName },
     row.runId ? { id: row.runId, code: row.runCode!, subjectLabel: row.runSubject, scheduledFor: row.runScheduledFor } : null,
+    readerAvailable,
   ))
 }
 
@@ -519,12 +522,12 @@ export async function getIntakePageForReview(
   const extraction = (stored?.extraction as PaperReadResult | undefined) ?? EMPTY_READ
 
   // Lo manuscrito del encabezado: la fecha leída (dentro de la ventana) manda sobre la sugerida.
-  const headerView = headerReadView(extraction.header, paperHeaderReaderEnabled())
+  const headerView = page.headerRead
   const referenceDate = page.suggestedDate ?? todayInChile()
   const headerDate = headerView === "done" && extraction.header ? resolvePaperDate(inkGated(extraction.header).fecha, referenceDate) : null
   const date = options.date && isRealDate(options.date) ? options.date : (headerDate ?? referenceDate)
-  // Si la página espera lectura (el lector estaba caído o nadie la ha disparado), se dispara ahora.
-  if (headerView === "pending" && page.status === "pending") kickPaperHeaderReads()
+  // Si la página espera lectura (o el lector no respondía y quizá ya volvió), se dispara ahora.
+  if (page.status === "pending" && headerReadWanted(headerView)) kickPaperHeaderReads()
   const template = await approvedTemplate()
 
   const vehicleRows = await db.select({

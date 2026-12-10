@@ -20,11 +20,11 @@ afterEach(() => {
 })
 
 describe("configuración", () => {
-  it("vacía apaga el lector; la barra final no importa", () => {
-    vi.stubEnv("PAPER_READER_URL", "")
-    expect(paperReaderUrl()).toBeNull()
-    vi.stubEnv("PAPER_READER_URL", "  ")
-    expect(paperReaderUrl()).toBeNull()
+  it("vacía u `off` apaga el lector; la barra final no importa", () => {
+    for (const off of ["", "  ", "off", "OFF", "false", "0", "apagado"]) {
+      vi.stubEnv("PAPER_READER_URL", off)
+      expect(paperReaderUrl(), off).toBeNull()
+    }
     vi.stubEnv("PAPER_READER_URL", `${URL}/`)
     expect(paperReaderUrl()).toBe(URL)
   })
@@ -38,6 +38,14 @@ describe("configuración", () => {
     expect(await paperReaderHealthy(URL)).toBe(false)
     expect(await paperReaderHealthy(URL)).toBe(false)
     expect(fetchMock).toHaveBeenCalledWith(`${URL}/health`, expect.objectContaining({ cache: "no-store" }))
+  })
+
+  it("/health acepta un tope propio (la cola y la revisión no esperan 5 s)", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout")
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status: 200 })))
+    await paperReaderHealthy(URL, 1_500)
+    expect(timeout).toHaveBeenCalledWith(1_500)
+    timeout.mockRestore()
   })
 })
 

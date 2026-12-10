@@ -57,10 +57,19 @@ export interface PaperHeaderRead {
 
 /**
  * Lo que la pantalla muestra de la lectura de una página: `off` = lector apagado
- * y nada leído · `pending` = en cola, leyendo o por reintentar · `done` ·
- * `failed` = sin intentos ni lectura viva.
+ * o sin responder, y nada leído · `pending` = en cola, leyendo o por reintentar ·
+ * `done` · `failed` = sin intentos ni lectura viva.
  */
 export type HeaderReadView = "off" | "pending" | "done" | "failed"
+
+/**
+ * `true` si la página todavía puede leerse: espera turno, o el lector no
+ * respondía y quizá ya volvió. Disparar la lectura es barato (si no hay lector,
+ * no hace nada), así que la cola y la revisión la disparan en esos dos casos.
+ */
+export function headerReadWanted(view: HeaderReadView): boolean {
+  return view === "pending" || view === "off"
+}
 
 export function headerReadView(header: PaperHeaderRead | null | undefined, enabled: boolean, now = Date.now()): HeaderReadView {
   if (header?.status === "done") return "done"
