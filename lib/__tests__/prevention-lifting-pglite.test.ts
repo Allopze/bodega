@@ -132,6 +132,23 @@ describe("compuerta de habilitación", () => {
   })
 })
 
+describe("compuerta dentro de la transacción (T3-4)", () => {
+  it("un accesorio retirado hace fallar la compuerta con lock y la transacción se revierte", async () => {
+    const permitId = await nuevoPermiso()
+    const { id: accessoryId } = await nuevoAccesorio("ES-TX-1")
+    await service.saveLiftingPlan(planInput(permitId, { accessoryIds: [accessoryId] }), ADMIN)
+    await expect(testDb.transaction((tx) => service.assertLiftingPlanReady(permitId, tx, { lock: true }))).resolves.toBeUndefined()
+
+    await service.retireLiftingAccessory({ accessoryId, reason: "Fin de vida útil" }, ADMIN)
+    await expect(testDb.transaction(async (tx) => {
+      await service.assertLiftingPlanReady(permitId, tx, { lock: true })
+    })).rejects.toBeInstanceOf(service.LiftingPlanIncompleteError)
+    expect(await service.getLiftingPlanGaps(permitId)).toEqual(
+      expect.arrayContaining([expect.stringContaining("ES-TX-1")]),
+    )
+  })
+})
+
 describe("plan de izaje", () => {
   it("actualiza el plan existente, sube la versión y reemplaza los accesorios", async () => {
     const permitId = await nuevoPermiso()

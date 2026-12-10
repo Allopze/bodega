@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache"
 import { actionErrorResult } from "@/lib/actions/action-error-result"
 import { z, ZodError } from "zod"
 import { guardAuth, guardPermission } from "@/lib/auth/can"
-import { resolveWorksiteScope } from "@/lib/auth/scope"
+import { resolveWorksiteScope, serviceWorksiteScope } from "@/lib/auth/scope"
 import {
   submitPdtpProgramForReview,
   approvePdtpProgramJdpr,
@@ -52,7 +52,11 @@ function fail(error: unknown): ActionState {
   return actionErrorResult(error, "No se pudo completar la acción. Intenta nuevamente.")
 }
 
-async function activatePdtpIfAllStepsApproved(programId: string, userId: string): Promise<void> {
+async function activatePdtpIfAllStepsApproved(
+  programId: string,
+  userId: string,
+  visibleWorksiteIds: "all" | readonly string[],
+): Promise<void> {
   const program = await getPdtpProgram(programId)
   if (!program || program.status !== "in_review" || !program.contentDigest) return
   try {
@@ -60,7 +64,7 @@ async function activatePdtpIfAllStepsApproved(programId: string, userId: string)
   } catch {
     return
   }
-  await activatePdtpProgram(programId, userId)
+  await activatePdtpProgram(programId, userId, { visibleWorksiteIds })
   // Las planillas RE-36 del programa vigente se arman y suben después de responder.
   await scheduleGeneratedDocumentDrain(userId)
   // Al activar hay que retomar lo que quedó en el libro mientras el programa
@@ -93,7 +97,10 @@ export async function submitPdtpProgramForReviewAction(
   const guard = await guardPermission("prevention:pdtp:submit_review")
   if (guard.error) return guard.error
   try {
-    await submitPdtpProgramForReview(programId, guard.session.user.id, { minimumContentReasons })
+    await submitPdtpProgramForReview(programId, guard.session.user.id, {
+      minimumContentReasons,
+      visibleWorksiteIds: serviceWorksiteScope(guard.session),
+    })
     revalidatePath(REVALIDATE)
     revalidatePath(`${REVALIDATE}/${programId}`)
     return { ok: true }
@@ -121,7 +128,7 @@ export async function decidePdtpApprovalStepAction(input: unknown): Promise<Acti
       ...legalDeclarationSchema.parse(input),
     })
     if (parsed.decision === "approved") {
-      await activatePdtpIfAllStepsApproved(parsed.programId, authGuard.session.user.id)
+      await activatePdtpIfAllStepsApproved(parsed.programId, authGuard.session.user.id, serviceWorksiteScope(authGuard.session))
     }
     revalidatePath(REVALIDATE)
     revalidatePath(`${REVALIDATE}/${parsed.programId}`)
@@ -153,7 +160,7 @@ export async function signPdtpProgramLegalAction(
   const session = guard.session
   try {
     await signPdtpProgramLegal(programId, session.user.id, legalDeclarationSchema.parse(declaration ?? {}))
-    await activatePdtpIfAllStepsApproved(programId, session.user.id)
+    await activatePdtpIfAllStepsApproved(programId, session.user.id, serviceWorksiteScope(session))
     revalidatePath(REVALIDATE)
     return { ok: true }
   } catch (e) {
@@ -166,7 +173,7 @@ export async function activatePdtpProgramAction(programId: string): Promise<Acti
   if (guard.error) return guard.error
   const session = guard.session
   try {
-    const activated = await activatePdtpProgram(programId, session.user.id)
+    const activated = await activatePdtpProgram(programId, session.user.id, { visibleWorksiteIds: serviceWorksiteScope(session) })
     await scheduleGeneratedDocumentDrain(session.user.id)
     // Ver el comentario en `activatePdtpIfAllStepsApproved`: mismo motivo,
     // mismo candado propio. El programa ya quedó `active`, así que un fallo

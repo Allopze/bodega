@@ -341,7 +341,11 @@ export async function getPdtpCoverageReport(
 export async function submitPdtpProgramForReview(
   programId: string,
   userId: string,
-  options: { minimumContentReasons?: Record<string, string> } = {},
+  options: {
+    minimumContentReasons?: Record<string, string>
+    /** T1-9: faenas visibles para quien envía; el mensaje de la MIPER no nombra las demás. */
+    visibleWorksiteIds?: "all" | readonly string[]
+  } = {},
 ) {
   return db.transaction(async (tx) => {
     const [program] = await tx.select().from(pdtpPrograms).where(eq(pdtpPrograms.id, programId)).limit(1)
@@ -367,7 +371,7 @@ export async function submitPdtpProgramForReview(
     if (firstCoverageBlocker) throw new Error(firstCoverageBlocker)
     // PRG-01 (art. 8 inc. 1 DS 44): sin MIPER vigente o con riesgos Importantes
     // e Intolerables sin medida vinculada a una actividad, no se envía.
-    const miperBlockers = await getPdtpMiperGateBlockers(programId, tx)
+    const miperBlockers = await getPdtpMiperGateBlockers(programId, tx, options.visibleWorksiteIds ?? "all")
     if (miperBlockers.length > 0) throw new Error(miperBlockers.join(" "))
 
     const steps = await ensureDefaultPdtpApprovalSteps(programId, tx)
@@ -488,7 +492,12 @@ export async function rejectPdtpProgram(programId: string, userId: string, reaso
   return rejectPdtpApprovalStep(programId, step.code, userId, reason)
 }
 
-export async function activatePdtpProgram(programId: string, userId: string) {
+export async function activatePdtpProgram(
+  programId: string,
+  userId: string,
+  /** T1-9: faenas visibles para quien activa; el mensaje de la MIPER no nombra las demás. */
+  options: { visibleWorksiteIds?: "all" | readonly string[] } = {},
+) {
   const activated = await db.transaction(async (tx) => {
     const [program] = await tx.select().from(pdtpPrograms).where(eq(pdtpPrograms.id, programId)).limit(1)
     if (!program) throw new Error("Programa PDTP no encontrado.")
@@ -511,7 +520,7 @@ export async function activatePdtpProgram(programId: string, userId: string) {
     if (firstCoverageBlocker) throw new Error(firstCoverageBlocker)
     // PRG-01: la misma compuerta de la MIPER vigente que al enviar a revisión;
     // rige para activaciones nuevas (un programa ya activo no se desactiva).
-    const miperBlockers = await getPdtpMiperGateBlockers(programId, tx)
+    const miperBlockers = await getPdtpMiperGateBlockers(programId, tx, options.visibleWorksiteIds ?? "all")
     if (miperBlockers.length > 0) throw new Error(miperBlockers.join(" "))
     // La carpeta ya está firmada, pero un tipo pudo desactivarse después de
     // enviar a revisión: activar así dejaría la N°19 imposible de acreditar.

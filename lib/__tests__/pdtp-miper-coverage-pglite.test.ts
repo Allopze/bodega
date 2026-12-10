@@ -172,6 +172,36 @@ describe("compuerta de la MIPER vigente al enviar a revisión (PRG-01)", () => {
     expect(hidden.join(" ")).not.toContain("Faena Uno")
   })
 
+  it("T1-9: el mensaje de envío con alcance acotado no nombra faenas ajenas", async () => {
+    await seedPublishedMiper(inMemoryDb, WS_ID, { risks: [{ key: "B", ...IMPORTANT_RISK }] })
+
+    const hidden = await submitPdtpProgramForReview(PROGRAM_ID, ELABORADOR, { visibleWorksiteIds: [WS_2] }).catch((e: Error) => e)
+    expect(hidden).toBeInstanceOf(Error)
+    expect((hidden as Error).message).toMatch(/fuera de tu alcance/)
+    expect((hidden as Error).message).not.toContain("Peligro B")
+    expect((hidden as Error).message).not.toContain("Faena Uno")
+
+    const own = await submitPdtpProgramForReview(PROGRAM_ID, ELABORADOR, { visibleWorksiteIds: [WS_ID] }).catch((e: Error) => e)
+    expect((own as Error).message).toContain("«Peligro B» (Faena Uno)")
+  })
+
+  it("T1-9: la activación tampoco nombra faenas ajenas", async () => {
+    const { entries } = await seedPublishedMiper(inMemoryDb, WS_ID, { risks: [{ key: "A", ...INTOLERABLE_RISK }] })
+    await link(entries[0]!.controlIds[0]!)
+    await submitPdtpProgramForReview(PROGRAM_ID, ELABORADOR)
+    await approvePdtpProgramJdpr(PROGRAM_ID, JDPR)
+    await signPdtpProgramLegal(PROGRAM_ID, LEGAL, LEGAL_DECLARATION)
+    // Una MIPER nueva y sin cubrir aparece antes de activar.
+    await inMemoryDb.insert(schema.worksites).values({ id: WS_2, name: "Faena Dos", code: "F2", isActive: true })
+    await seedPublishedMiper(inMemoryDb, WS_2, { risks: [{ key: "Z", ...IMPORTANT_RISK }] })
+
+    const err = await activatePdtpProgram(PROGRAM_ID, JDPR, { visibleWorksiteIds: [WS_ID] }).catch((e: Error) => e)
+    expect(err).toBeInstanceOf(Error)
+    expect((err as Error).message).toMatch(/fuera de tu alcance/)
+    expect((err as Error).message).not.toContain("Peligro Z")
+    expect((err as Error).message).not.toContain("Faena Dos")
+  })
+
   it("cobertura total: deja enviar, firmar y activar", async () => {
     const { entries } = await seedPublishedMiper(inMemoryDb, WS_ID, {
       risks: [{ key: "A", ...INTOLERABLE_RISK }, { key: "B", ...IMPORTANT_RISK, controls: 2 }],

@@ -62,6 +62,8 @@ vi.mock("@/lib/auth/can", () => ({
 }))
 vi.mock("@/lib/auth/scope", () => ({
   resolveWorksiteScope: mockResolveWorksiteScope,
+  // T1-9: las acciones del ciclo de vida pasan las faenas visibles al servicio.
+  serviceWorksiteScope: () => "all",
 }))
 vi.mock("@/lib/services/prevention-pdtp", () => ({
   markPdtpExecution: vi.fn(async () => undefined),
@@ -176,7 +178,7 @@ describe("Program lifecycle actions", () => {
     const res = await submitPdtpProgramForReviewAction("prog-1")
     expect(res.ok).toBe(true)
     expect(mockGuardPermission).toHaveBeenCalledWith("prevention:pdtp:submit_review")
-    expect(mockSubmitPdtpProgramForReview).toHaveBeenCalledWith("prog-1", "user-1", { minimumContentReasons: undefined })
+    expect(mockSubmitPdtpProgramForReview).toHaveBeenCalledWith("prog-1", "user-1", { minimumContentReasons: undefined, visibleWorksiteIds: "all" })
   })
 
   it("decide un paso configurable usando el permiso registrado en ese paso", async () => {
@@ -196,7 +198,7 @@ describe("Program lifecycle actions", () => {
     const reasons = { epp_art13: "La faena no entrega EPP propios: lo hace el mandante." }
     const res = await submitPdtpProgramForReviewAction("prog-1", reasons)
     expect(res.ok).toBe(true)
-    expect(mockSubmitPdtpProgramForReview).toHaveBeenCalledWith("prog-1", "user-1", { minimumContentReasons: reasons })
+    expect(mockSubmitPdtpProgramForReview).toHaveBeenCalledWith("prog-1", "user-1", { minimumContentReasons: reasons, visibleWorksiteIds: "all" })
   })
 
   it("PRG-02: la decisión del paso legal lleva la declaración del representante legal", async () => {
@@ -250,7 +252,7 @@ describe("Program lifecycle actions", () => {
     const res = await signPdtpProgramLegalAction("prog-1")
     expect(res.ok).toBe(true)
     expect(mockSignPdtpProgramLegal).toHaveBeenCalledWith("prog-1", "user-1", {})
-    expect(mockActivatePdtpProgram).toHaveBeenCalledWith("prog-1", "user-1")
+    expect(mockActivatePdtpProgram).toHaveBeenCalledWith("prog-1", "user-1", { visibleWorksiteIds: "all" })
   })
 
   it("signPdtpProgramLegalAction NO activa si aún faltan pasos requeridos", async () => {
@@ -265,7 +267,7 @@ describe("Program lifecycle actions", () => {
     const res = await activatePdtpProgramAction("prog-1")
     expect(res.ok).toBe(true)
     expect(mockGuardPermission).toHaveBeenCalledWith("prevention:pdtp:activate")
-    expect(mockActivatePdtpProgram).toHaveBeenCalledWith("prog-1", "user-1")
+    expect(mockActivatePdtpProgram).toHaveBeenCalledWith("prog-1", "user-1", { visibleWorksiteIds: "all" })
   })
 
   // T6: la activación vale aunque falle un paso posterior; la acción lo dice.

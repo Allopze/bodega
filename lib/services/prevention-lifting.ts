@@ -93,19 +93,31 @@ function serviceScope(scope: WorksiteScope): string[] | "all" {
 
 /* ── Plan y compuerta ──────────────────────────────────────────────────── */
 
-export async function getLiftingPlanForPermit(permitId: string, client: Client = db): Promise<PreventionLiftingPlan | null> {
-  const [row] = await client.select().from(preventionLiftingPlans).where(eq(preventionLiftingPlans.permitId, permitId)).limit(1)
+export async function getLiftingPlanForPermit(
+  permitId: string,
+  client: Client = db,
+  /** T3-4: `FOR UPDATE` sobre el plan; sólo tiene sentido dentro de una transacción. */
+  options: { lock?: boolean } = {},
+): Promise<PreventionLiftingPlan | null> {
+  const query = client.select().from(preventionLiftingPlans).where(eq(preventionLiftingPlans.permitId, permitId)).limit(1)
+  const [row] = await (options.lock ? query.for("update") : query)
   return row ?? null
 }
 
 /** Accesorios del plan, con su estado y certificado. */
-export async function getLiftingPlanAccessories(planId: string, client: Client = db): Promise<PreventionLiftingAccessory[]> {
-  const rows = await client
+export async function getLiftingPlanAccessories(
+  planId: string,
+  client: Client = db,
+  /** T3-4: `FOR UPDATE` sobre los accesorios; sólo dentro de una transacción. */
+  options: { lock?: boolean } = {},
+): Promise<PreventionLiftingAccessory[]> {
+  const query = client
     .select({ accessory: preventionLiftingAccessories })
     .from(preventionLiftingPlanAccessories)
     .innerJoin(preventionLiftingAccessories, eq(preventionLiftingAccessories.id, preventionLiftingPlanAccessories.accessoryId))
     .where(eq(preventionLiftingPlanAccessories.planId, planId))
     .orderBy(asc(preventionLiftingAccessories.identifier))
+  const rows = await (options.lock ? query.for("update", { of: preventionLiftingAccessories }) : query)
   return rows.map((row) => row.accessory)
 }
 
@@ -114,17 +126,30 @@ export async function getLiftingPlanAccessories(planId: string, client: Client =
  * de la tabla, sin operador o rigger, y accesorios del plan vencidos o no
  * operativos. Frases en minúscula y sin punto final.
  */
-export async function getLiftingPlanGaps(permitId: string, client: Client = db): Promise<string[]> {
-  const plan = await getLiftingPlanForPermit(permitId, client)
-  const accessories = plan ? await getLiftingPlanAccessories(plan.id, client) : []
+export async function getLiftingPlanGaps(
+  permitId: string,
+  client: Client = db,
+  /**
+   * T3-4: con `lock` el plan y sus accesorios se leen `FOR UPDATE`, de modo que
+   * retirar o vencer un accesorio en paralelo espera a que termine la
+   * habilitación (o la habilitación ve el cambio). Sólo con `client` = tx.
+   */
+  options: { lock?: boolean } = {},
+): Promise<string[]> {
+  const plan = await getLiftingPlanForPermit(permitId, client, options)
+  const accessories = plan ? await getLiftingPlanAccessories(plan.id, client, options) : []
   // Sólo un equipo de la flota con fecha de certificación vencida bloquea; sin dato se verifica a mano.
   const crane = plan?.craneIdentifier ? await getCraneCertification(plan.craneIdentifier, client) : null
   return computeLiftingGaps({ plan, accessories, today: todayInChile(), craneCertificationExpiresOn: crane?.expiresOn ?? null })
 }
 
 /** Compuerta de habilitación. Lanza `LiftingPlanIncompleteError` con la lista de lo que falta. */
-export async function assertLiftingPlanReady(permitId: string, client: Client = db): Promise<void> {
-  const gaps = await getLiftingPlanGaps(permitId, client)
+export async function assertLiftingPlanReady(
+  permitId: string,
+  client: Client = db,
+  options: { lock?: boolean } = {},
+): Promise<void> {
+  const gaps = await getLiftingPlanGaps(permitId, client, options)
   if (gaps.length > 0) throw new LiftingPlanIncompleteError(gaps)
 }
 

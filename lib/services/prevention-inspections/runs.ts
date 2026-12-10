@@ -796,9 +796,15 @@ export async function completeInspectionRun(input: unknown, access: InspectionAc
 
     /* CTL-02: una falla vital en un run con equipo lo deja en «No operar» en este
      * mismo guardado. Idempotente: con un paro ya abierto el segundo hallazgo se
-     * suma a ese paro y no se vuelve a avisar. */
+     * suma a ese paro y no se vuelve a avisar.
+     *
+     * T3-10: con `holdPolicy: "finding_only"` (reportes en papel cargados tarde)
+     * no se abre paro, y por tanto tampoco sale el aviso de paro (que cuelga de
+     * `equipmentHold`). El hallazgo derivado de arriba se conserva igual. El aviso
+     * «Equipo con falla grave» de `deriveInspectionFinding…` es otro acto, de una
+     * persona que deriva el hallazgo a CAPA/OT, y no depende de esta política. */
     let equipmentHold: { id: string; vehicleId: string; worksiteId: string | null; reason: string; vehicleLabel: string } | null = null
-    if (run.subjectVehicleId) {
+    if (run.subjectVehicleId && (options.holdPolicy ?? "open") === "open") {
       const failures = findVitalFailures(items, answers)
       const first = failures[0]
       if (first) {

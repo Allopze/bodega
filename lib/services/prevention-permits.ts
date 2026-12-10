@@ -224,25 +224,34 @@ export async function createPermitType(input: unknown, access: PermitAccess) {
   requireAccess(access, "prevention:permits:manage")
   const data = permitTypeSchema.parse(input)
   const extra = permitTypeExtraSchema.parse(input)
-  const [created] = await db.insert(preventionPermitTypes).values({
-    id: `pmtype-${nanoid()}`,
-    code: data.code,
-    name: data.name,
-    description: data.description ?? null,
-    requiresIsolation: data.requiresIsolation,
-    requiresMeasurement: data.requiresMeasurement,
-    requiresJsa: data.requiresJsa,
-    requiresCrewAcknowledgement: data.requiresCrewAcknowledgement,
-    measurementValidityMinutes: data.measurementValidityMinutes ?? null,
-    measurementCalibrationValidityDays: data.measurementCalibrationValidityDays ?? null,
-    maxDurationHours: data.maxDurationHours,
-    legalBasis: data.legalBasis,
-    category: extra.category,
-    minimumControls: extra.minimumControls,
-    createdByUserId: access.userId,
-  }).returning()
-  if (!created) throw new Error("No se pudo crear el tipo de permiso.")
-  return created
+  return db.transaction(async (tx) => {
+    const [created] = await tx.insert(preventionPermitTypes).values({
+      id: `pmtype-${nanoid()}`,
+      code: data.code,
+      name: data.name,
+      description: data.description ?? null,
+      requiresIsolation: data.requiresIsolation,
+      requiresMeasurement: data.requiresMeasurement,
+      requiresJsa: data.requiresJsa,
+      requiresCrewAcknowledgement: data.requiresCrewAcknowledgement,
+      measurementValidityMinutes: data.measurementValidityMinutes ?? null,
+      measurementCalibrationValidityDays: data.measurementCalibrationValidityDays ?? null,
+      maxDurationHours: data.maxDurationHours,
+      legalBasis: data.legalBasis,
+      category: extra.category,
+      minimumControls: extra.minimumControls,
+      createdByUserId: access.userId,
+    }).returning()
+    if (!created) throw new Error("No se pudo crear el tipo de permiso.")
+    // Como en `seedChomePermitTypes`: el alta del catálogo deja auditoría en la
+    // misma transacción.
+    await recordAudit({
+      userId: access.userId, action: "create", entityType: "prevention_permit_type", entityId: created.id, entityCode: created.code,
+      newState: { code: created.code, name: created.name, category: created.category },
+      reason: "Alta de tipo de permiso.",
+    }, tx)
+    return created
+  })
 }
 
 /**
@@ -780,7 +789,7 @@ export async function transitionWorkPermit(input: unknown, access: PermitAccess)
         .where(eq(preventionPermitTypes.id, permit.permitTypeId)).limit(1)
       if (type?.category === "izaje") {
         try {
-          await assertLiftingPlanReady(permit.id, tx)
+          await assertLiftingPlanReady(permit.id, tx, { lock: true })
           // La licencia del operador también se relee aquí: pudo cambiar el operador o vencerse.
           const { crew } = await resolveCrewEligibility(tx, permit.id)
           const competence = await getPermitCrewCompetence(

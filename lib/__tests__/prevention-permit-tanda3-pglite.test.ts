@@ -15,7 +15,7 @@
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import type { DB } from "@/db"
@@ -233,7 +233,7 @@ describe("CTL-15 · cargar tipos de Chome", () => {
     await expect(service.updatePermitTypeCategory({ permitTypeId: legacy.id, category: "caliente" }, { ...SOLICITANTE, permissions: TODOS.filter((p) => p !== "prevention:permits:manage") })).rejects.toThrow()
     const updated = await service.updatePermitTypeCategory({ permitTypeId: legacy.id, category: "caliente", minimumControls: ["Extintor al alcance"] }, APROBADOR)
     expect(updated).toMatchObject({ category: "caliente", minimumControls: ["Extintor al alcance"] })
-    const audits = await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, legacy.id))
+    const audits = await testDb.select().from(schema.auditLog).where(and(eq(schema.auditLog.entityId, legacy.id), eq(schema.auditLog.action, "update")))
     expect(audits).toHaveLength(1)
     expect(JSON.parse(audits[0]!.oldState!)).toMatchObject({ category: "otro" })
     await expect(service.updatePermitTypeCategory({ permitTypeId: "no-existe", category: "caliente" }, APROBADOR)).rejects.toThrow(/no existe/)
@@ -246,6 +246,10 @@ describe("CTL-15 · cargar tipos de Chome", () => {
     }, APROBADOR)
     expect(created.category).toBe("caliente")
     expect(created.minimumControls).toEqual(["Extintor al alcance"])
+    // El alta del catálogo deja auditoría (como la carga de tipos de Chome).
+    const audits = await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, created.id))
+    expect(audits).toHaveLength(1)
+    expect(audits[0]).toMatchObject({ action: "create", entityType: "prevention_permit_type", entityCode: "MAN-T3P", userId: APROBADOR.userId })
     const sinCategoria = await service.createPermitType({ code: "OTRO-T3P", name: "Otro tipo", legalBasis: "DS 44, arts. 9-10" }, APROBADOR)
     expect(sinCategoria.category).toBe("otro")
   })

@@ -156,6 +156,24 @@ describe("CTL-02 · una falla vital deja el equipo en «No operar»", () => {
     expect(detail?.equipmentHold?.runCode).toBe(run.code)
   })
 
+  it("T3-10: con holdPolicy finding_only el hallazgo queda pero no hay paro ni aviso de paro", async () => {
+    const run = await runFor("veh-d")
+    const detail = await getInspectionRunDetail(run.id, execAccess)
+    createNotifications.mockClear()
+    const done = await completeInspectionRun(
+      { runId: run.id, expectedVersion: detail!.run.version, answers: answersWith(["frenos"]) },
+      execAccess,
+      { holdPolicy: "finding_only" },
+    )
+    expect(done.equipmentHold).toBeNull()
+    expect(await getOpenEquipmentHold("veh-d")).toBeNull()
+    expect(await testDb.select().from(schema.preventionEquipmentHolds).where(eq(schema.preventionEquipmentHolds.vehicleId, "veh-d"))).toHaveLength(0)
+    const findings = await testDb.select().from(schema.preventionInspectionFindings).where(eq(schema.preventionInspectionFindings.runId, run.id))
+    expect(findings.length).toBeGreaterThan(0)
+    const titles = createNotifications.mock.calls.map(([, input]) => String((input as { title: string }).title))
+    expect(titles.some((title) => title.startsWith("NO OPERAR"))).toBe(false)
+  })
+
   it("una segunda falla vital del mismo equipo se suma al mismo paro y no vuelve a avisar", async () => {
     const before = await testDb.select().from(schema.preventionEquipmentHolds).where(eq(schema.preventionEquipmentHolds.vehicleId, "veh-a"))
     createNotifications.mockClear()
