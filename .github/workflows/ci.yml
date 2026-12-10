@@ -267,6 +267,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
+      # El esquema completo retiene ~13.000 locks al migrar desde cero y más al resetearlo
+      # con DROP SCHEMA public CASCADE (las suites *-postgres comparten bodega_e2e). El
+      # default de postgres:16 (64 x 100 conexiones) ya no alcanza desde las 0416-0420:
+      # «out of shared memory / increase max_locks_per_transaction». Medido 2026-12-09.
+      - name: Raise Postgres lock table
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "ALTER SYSTEM SET max_locks_per_transaction = 256"
+          docker restart ${{ job.services.postgres.id }}
+          for i in $(seq 1 30); do docker exec ${{ job.services.postgres.id }} pg_isready -U postgres -h 127.0.0.1 && break; sleep 2; done
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -tAc "SHOW max_locks_per_transaction" | grep -qx 256
+
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -442,6 +453,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
+      # El esquema completo retiene ~13.000 locks al migrar desde cero y más al resetearlo
+      # con DROP SCHEMA public CASCADE (las suites *-postgres comparten bodega_e2e). El
+      # default de postgres:16 (64 x 100 conexiones) ya no alcanza desde las 0416-0420:
+      # «out of shared memory / increase max_locks_per_transaction». Medido 2026-12-09.
+      - name: Raise Postgres lock table
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "ALTER SYSTEM SET max_locks_per_transaction = 256"
+          docker restart ${{ job.services.postgres.id }}
+          for i in $(seq 1 30); do docker exec ${{ job.services.postgres.id }} pg_isready -U postgres -h 127.0.0.1 && break; sleep 2; done
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -tAc "SHOW max_locks_per_transaction" | grep -qx 256
+
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -534,6 +556,17 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      # El esquema completo retiene ~13.000 locks al migrar desde cero y más al resetearlo
+      # con DROP SCHEMA public CASCADE (las suites *-postgres comparten bodega_e2e). El
+      # default de postgres:16 (64 x 100 conexiones) ya no alcanza desde las 0416-0420:
+      # «out of shared memory / increase max_locks_per_transaction». Medido 2026-12-09.
+      - name: Raise Postgres lock table
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "ALTER SYSTEM SET max_locks_per_transaction = 256"
+          docker restart ${{ job.services.postgres.id }}
+          for i in $(seq 1 30); do docker exec ${{ job.services.postgres.id }} pg_isready -U postgres -h 127.0.0.1 && break; sleep 2; done
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -tAc "SHOW max_locks_per_transaction" | grep -qx 256
 
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6

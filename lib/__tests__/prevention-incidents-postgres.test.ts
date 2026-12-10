@@ -12,6 +12,7 @@ import { migrate } from "drizzle-orm/postgres-js/migrator"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { eq, sql } from "drizzle-orm"
 import * as schema from "@/db/schema"
+import { isImmediateNoticeType } from "@/lib/prevention/incidents"
 import {
   assertSafeDestructiveDatabase,
   getDatabaseNameFromUrl,
@@ -264,7 +265,9 @@ describeIf("canonical incident workflow on real PostgreSQL", () => {
       adherentNumber: null, worksiteName: "Faena incidentes", siteRepresentativeUserId: null, siteRepresentativeName: "Administrador de contrato",
       headcountTotal: 4, headcountMale: 4, headcountFemale: 0, headcountOther: 0, participationSummary: "", consultationEvidenceReference: "",
     }, riskAuthor)
-    const entry = await entriesSvc.saveMiperEntry({ matrixId, values: { activity: "Clasificación de residuos", task: "Operar línea de clasificación", position: "Operador de línea", riskFactorId: "riskfactor-mecanico", hazard: "Contacto con zona de riesgo por barrera insuficiente", risk: "Atrapamiento", probableDamage: "Lesión grave con tiempo perdido", probability: 2, consequence: 4, controlledStatus: "partial", isRoutine: true } }, riskAuthor)
+    // La versión republicada ya incorpora la barrera: el riesgo queda controlado y con su residual
+    // (RIE-03/RIE-04). Un Importante «parcial» exigiría además vincular la medida al PDTP.
+    const entry = await entriesSvc.saveMiperEntry({ matrixId, values: { activity: "Clasificación de residuos", task: "Operar línea de clasificación", position: "Operador de línea", riskFactorId: "riskfactor-mecanico", hazard: "Contacto con zona de riesgo por barrera insuficiente", risk: "Atrapamiento", probableDamage: "Lesión grave con tiempo perdido", probability: 2, consequence: 4, residualProbability: 1, residualConsequence: 4, controlledStatus: "yes", isRoutine: true } }, riskAuthor)
     await entriesSvc.saveMiperControl({ matrixId, entryId: entry.id, values: { hierarchy: "engineering", description: "Barrera física con enclavamiento en la línea", responsibleName: "Jefatura de operaciones", dueDate: "2026-09-30" } }, riskAuthor)
     let [m] = await getDb().select().from(schema.preventionRiskMatrices).where(eq(schema.preventionRiskMatrices.id, matrixId))
     await workflow.submitMiperForReview({ matrixId, expectedVersion: m!.version }, riskAuthor)
@@ -388,7 +391,12 @@ describeIf("canonical incident workflow on real PostgreSQL", () => {
     expect(lanes.find((lane) => lane.notificationType === "restart_authorization")).toMatchObject({ status: "authorized" })
     expect(lanes.filter((lane) => lane.notificationType !== "restart_authorization").every((lane) => lane.evidenceReference)).toBe(true)
     // These historical test timestamps are intentionally late; closure must not erase that fact.
-    expect(lanes.filter((lane) => lane.notificationType !== "restart_authorization").every((lane) => lane.escalatedAt)).toBe(true)
+    // INC-22: DT y SEREMI son avisos inmediatos sin plazo en horas; nunca quedan «fuera de plazo»
+    // al registrarse (su alerta interna la marca el barrido de 60 min, que este test no corre).
+    const deadlineLanes = lanes.filter((lane) => lane.notificationType !== "restart_authorization" && !isImmediateNoticeType(lane.notificationType))
+    expect(deadlineLanes.length).toBeGreaterThan(0)
+    expect(deadlineLanes.every((lane) => lane.escalatedAt)).toBe(true)
+    expect(lanes.filter((lane) => isImmediateNoticeType(lane.notificationType)).every((lane) => lane.escalatedAt === null)).toBe(true)
     const history = await getDb().select().from(schema.preventionIncidentHistory)
       .where(eq(schema.preventionIncidentHistory.incidentId, incidentId))
     expect(history.map((item) => item.changeType)).toEqual(expect.arrayContaining(["reported", "triage", "investigation", "capa", "notification", "restart", "closure"]))
