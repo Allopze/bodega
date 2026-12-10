@@ -1,7 +1,7 @@
 /**
  * Avisos del módulo de Combustible, con el vocabulario del rediseño
  * («estado de cuenta», no «cartola» ni «cuenta corriente»):
- * - estados de cuenta que vencen pronto (dentro de 5 días);
+ * - estados de cuenta que vencen pronto (dentro de `fuel.statement.warning_days`);
  * - estados de cuenta vencidos;
  * - cargas del mes pasado que todavía no están en ningún estado de cuenta.
  */
@@ -16,6 +16,7 @@ import { chileDateParts, todayInChile, addDaysToPlainDate, formatCLP, formatDate
 import { FUEL_PATHS, fuelStatementHref } from "@/lib/combustibles/routes"
 import { accountableFuelLoadsWhere } from "@/lib/combustibles/load-status"
 import { fuelMonthLabel, statementPendingAmount } from "@/lib/combustibles/calculations"
+import { getFuelStatementWarningDays } from "@/lib/settings/fuel"
 
 /**
  * Mes anterior a `year`-`month` (mes 1-based) como "YYYY-MM".
@@ -61,13 +62,17 @@ export async function checkFuelStatementNotifications(): Promise<FuelStatementNo
   // `toISOString()` ya está en el día siguiente y un estado de cuenta que vence hoy
   // se notificaba VENCIDO con horas de anticipación.
   const today = todayInChile()
-  const fiveDaysFromNow = addDaysToPlainDate(today, 5)
+  // Días de anticipación configurables (`fuel.statement.warning_days`, 5 por
+  // defecto): el aviso de «vence pronto» y la definición de «pronto» son el
+  // mismo número para que la pantalla y el aviso no se contradigan.
+  const warningDays = await getFuelStatementWarningDays()
+  const soonDeadline = addDaysToPlainDate(today, warningDays)
 
   // Find open/partial statements due soon or overdue
   const dueSoon = await db.query.fuelMonthlyStatements.findMany({
     where: and(
       sql`${fuelMonthlyStatements.status} IN ('open', 'partial')`,
-      lte(fuelMonthlyStatements.dueDate, fiveDaysFromNow),
+      lte(fuelMonthlyStatements.dueDate, soonDeadline),
       sql`${fuelMonthlyStatements.dueDate} >= ${today}`,
     ),
     with: { supplier: true },

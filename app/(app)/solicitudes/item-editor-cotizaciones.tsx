@@ -28,7 +28,11 @@ interface Props {
   onUpdate: (patch: Partial<ItemRow>) => void
 }
 
-const DEFAULT_RULE_HINT = "Mínimo 3 cotizaciones, o menos con una justificación en Notas generales. Cada archivo necesita proveedor y monto."
+/**
+ * Respaldo si el formulario no manda `ruleHint` (siempre lo hace). Sin número:
+ * el mínimo se configura en `/admin/parametros/compras` y un «3» fijo mentiría.
+ */
+const DEFAULT_RULE_HINT = "Se exige un mínimo de cotizaciones, o menos con una justificación en Notas generales. Cada archivo necesita proveedor y monto."
 
 export function ItemEditorCotizaciones({ item, requestType, maxFileSizeMb, readOnly, suppliers, ruleHint, notice, onUpdate }: Props) {
   const fileInputRef = React.useRef<HTMLInputElement>(null)

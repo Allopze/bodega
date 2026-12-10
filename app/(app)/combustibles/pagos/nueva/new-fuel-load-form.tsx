@@ -17,7 +17,7 @@ import { Textarea } from "@/components/ui/textarea"
 
 import { keptValues } from "@/lib/validation/action-values"
 import { toast } from "@/lib/toast"
-import { formatCLP } from "@/lib/utils"
+import { formatCLP, formatPercent } from "@/lib/utils"
 import { SERVICE_TYPE_LABELS } from "../invoice-params"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 
@@ -35,10 +35,22 @@ const PRODUCTS = [
 
 /**
  * Alta de una carga facturada. Los montos salen de los litros y el neto con las
- * mismas tasas de IEC que usa el servidor (`autoCalc`), así que lo que se ve
- * aquí es lo que se guarda. Al guardar, la acción redirige a «Pagos › Facturas».
+ * mismas tasas que usa el servidor, así que lo que se ve aquí es lo que se
+ * guarda. Las tres (IEC fijo, IEC variable e IVA) llegan por props resueltas
+ * para **hoy** con `getCurrentTaxContext()`; al guardar, la acción las recalcula
+ * con la fecha que se haya elegido en el formulario.
  */
-export function NewFuelLoadForm({ data, rates }: { data: NewFuelLoadData; rates: { iecFixedRate: number | null; iecVariableRate: number | null } }) {
+export function NewFuelLoadForm({
+  data,
+  rates,
+}: {
+  data: NewFuelLoadData
+  /**
+   * Tasas vigentes hoy. `ivaRate` es opcional para no romper a quien no la
+   * conozca: sin ella el cálculo cae al 19 % histórico.
+   */
+  rates: { iecFixedRate: number | null; iecVariableRate: number | null; ivaRate?: number }
+}) {
   const router = useRouter()
   const [state, formAction, isPending] = useFormAction(createFuelLoadAction, {
     initialState: { ok: false, message: "" },
@@ -49,16 +61,19 @@ export function NewFuelLoadForm({ data, rates }: { data: NewFuelLoadData; rates:
   const [vehicleId, setVehicleId] = useState("")
   const [litersText, setLitersText] = useState("")
   const [baseText, setBaseText] = useState("")
-  // Derivado en render: los montos son función pura de litros y neto, así que los
-  // inputs ocultos que viajan al servidor salen correctos en el primer render. Las
-  // tasas de IEC vienen del servidor (las mismas que `actions-module/loads.ts`
-  // lee de system_settings con autoCalc).
+  // Derivado en render: los montos son función pura de litros, neto y tasas, así
+  // que los inputs ocultos que viajan al servidor salen correctos en el primer
+  // render. Las tasas vienen del servidor, resueltas para hoy con las vigencias
+  // de `setting_rate_versions` (las mismas que `actions-module/loads.ts` usa con
+  // `autoCalc`, pero allí con la fecha de la carga).
   const { iecFixed, iecVariable, iecTotal, ivaAmount, totalAmount } = calculateFuelAmounts({
     liters: Number(litersText) || 0,
     baseAmount: Number(baseText) || 0,
     iecFixedRate: rates.iecFixedRate,
     iecVariableRate: rates.iecVariableRate,
+    ivaRate: rates.ivaRate,
   })
+  const ivaRate = rates.ivaRate ?? 0.19
   // En éxito, createFuelLoadAction redirige desde el servidor: este efecto sólo
   // muestra los errores (nunca llega a observar `ok: true`).
   useEffect(() => {
@@ -191,7 +206,7 @@ export function NewFuelLoadForm({ data, rates }: { data: NewFuelLoadData; rates:
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-[var(--radius-lg)] bg-[var(--color-surface-2)] p-4 text-sm md:grid-cols-4">
             <div><dt className="text-xs text-[var(--color-text-subtle)]"><FuelTerm term="IEC">IEC</FuelTerm> fijo</dt><dd className="font-mono tabular-nums">{formatCLP(iecFixed)}</dd></div>
             <div><dt className="text-xs text-[var(--color-text-subtle)]"><FuelTerm term="IEC">IEC</FuelTerm> variable</dt><dd className="font-mono tabular-nums">{formatCLP(iecVariable)}</dd></div>
-            <div><dt className="text-xs text-[var(--color-text-subtle)]"><FuelTerm term="IVA">IVA</FuelTerm> (19 %)</dt><dd className="font-mono tabular-nums">{formatCLP(ivaAmount)}</dd></div>
+            <div><dt className="text-xs text-[var(--color-text-subtle)]"><FuelTerm term="IVA">IVA</FuelTerm> ({formatPercent(ivaRate * 100, 2)})</dt><dd className="font-mono tabular-nums">{formatCLP(ivaAmount)}</dd></div>
             <div><dt className="text-xs font-semibold text-[var(--color-text)]">Total</dt><dd className="font-mono text-base font-semibold tabular-nums">{formatCLP(totalAmount)}</dd></div>
           </dl>
           <p className="text-xs text-[var(--color-text-muted)]">

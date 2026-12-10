@@ -19,7 +19,9 @@ import {
   addDays,
   capaPriorityForCriticality,
   criticalityBadgeVariant,
+  DEFAULT_CAPA_TARGETS,
   FINDING_CRITICALITY_LABELS,
+  type CapaTargets,
 } from "@/lib/prevention/inspections"
 import { formatDate, todayInChile } from "@/lib/utils"
 import { createFindingCapaAction } from "../../actions"
@@ -36,12 +38,21 @@ import type { FindingInfo } from "./types"
  * pintar ninguno), que es como lo usan la lista de hallazgos y el diálogo de
  * revisión: ahí hay un solo `CapaDialog` y no uno por fila o por bloqueo, y el
  * de la revisión vive fuera del `<form>` de la revisión.
+ *
+ * `capaTargets` son los plazos configurados en `/admin/parametros/prevencion`.
+ * Los baja el servidor por props porque este componente es de cliente y no
+ * puede leer la base: sin esto la vista previa prometía 3/7/15/30 días mientras
+ * el servidor guardaba la fecha del ajuste vigente, y el diálogo mentía justo
+ * en el dato que el responsable usa para planificar. Sin prop cae al default
+ * histórico, que es también el del servidor cuando nadie configuró nada.
  */
-export function CapaDialog({ finding, assignees, subjectIsVehicle = false, open, onOpenChange, trigger }: {
+export function CapaDialog({ finding, assignees, subjectIsVehicle = false, capaTargets = DEFAULT_CAPA_TARGETS, open, onOpenChange, trigger }: {
   finding: FindingInfo
   assignees: { id: string; name: string }[]
   /** El sujeto de la inspección es un equipo: derivar abre además una OT en Mantención. */
   subjectIsVehicle?: boolean
+  /** Plazos por criticidad vigentes, leídos por el servidor. */
+  capaTargets?: CapaTargets
   open?: boolean
   onOpenChange?: (open: boolean) => void
   /** Botón que lo abre. `null` no pinta ninguno (modo controlado). */
@@ -50,7 +61,7 @@ export function CapaDialog({ finding, assignees, subjectIsVehicle = false, open,
   const [innerOpen, setInnerOpen] = React.useState(false)
   const [responsibleUserId, setResponsibleUserId] = React.useState("")
   const operation = useOperation()
-  const capaRule = capaPriorityForCriticality(finding.criticality)
+  const capaRule = capaPriorityForCriticality(finding.criticality, capaTargets)
   const targetDate = addDays(todayInChile(), capaRule.dueInDays)
   const isOpen = open ?? innerOpen
 

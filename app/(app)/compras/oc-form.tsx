@@ -30,6 +30,7 @@ export function OcForm({
   initialItemIds,
   canCreateSparePart = false,
   unitLabels,
+  taxRate,
 }: {
   suppliers:    SupplierOption[]
   worksites:    WorksiteOption[]
@@ -40,8 +41,13 @@ export function OcForm({
   canCreateSparePart?: boolean
   /** Código → rótulo del catálogo de unidades («bidon» → «Bidón»). */
   unitLabels?: UnitLabels
+  /**
+   * IVA vigente como factor (0,19 = 19 %), resuelto en el servidor con la fecha
+   * de la orden. Sólo atraviesa el formulario: el cálculo lo hace `useOcForm`.
+   */
+  taxRate?: number
 }) {
-  const f = useOcForm({ suppliers, worksites, pendingItems, initialWorksiteId, initialItemIds })
+  const f = useOcForm({ suppliers, worksites, pendingItems, initialWorksiteId, initialItemIds, taxRate })
 
   return (
     <form action={f.action} className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_21rem]">

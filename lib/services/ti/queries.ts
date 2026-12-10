@@ -8,6 +8,9 @@ import {
 } from "@/db/schema"
 import { todayInChile } from "@/lib/utils"
 import { repairStuckSql } from "./repair-age"
+import { warrantyWindowEndDate } from "./warranty"
+import { licenseRenewalWindowEndDate } from "./license-renewal"
+import { getTiAlertSettings, getTiSlaSettings } from "@/lib/settings/ti"
 import { licenseScopeCondition } from "./licenses"
 import type { TiWorksiteScope } from "./scope"
 
@@ -52,6 +55,12 @@ export async function getTiDashboardCounts(
   // tile "Activos" enlaza al inventario y ambos deben decir el mismo número.
   const activeAssetWhere = and(assetWhere, sql`${itAssets.status} NOT IN ${RETIRED_STATUSES}`)
   const today = todayInChile()
+  // Garantías y licencias: el borde de cada ventana sale de su módulo (antes era
+  // `(fecha::date + 30)::text`, copiado en cinco archivos). Los 30/60/90 del
+  // tablero son ventanas de reporte; el umbral de aviso configurable vive en
+  // `lib/settings/ti.ts` y lo aplican el cron y la tarjeta «Atención hoy».
+  const alertSettings = await getTiAlertSettings()
+  const warrantyEnd = (days: number) => warrantyWindowEndDate(days, today)
 
   const [assets, tickets, warranties, licenses, maintenance, assignments] = await Promise.all([
     db.select({
@@ -73,15 +82,15 @@ export async function getTiDashboardCounts(
     // Garantías solo del parque vigente: una garantía por vencer de un activo
     // ya dado de baja no es accionable, y las alertas del cron ya lo excluyen.
     db.select({
-      w30: sql<number>`count(*) filter (where ${itAssets.warrantyEndDate} IS NOT NULL AND ${itAssets.warrantyEndDate} >= ${today} AND ${itAssets.warrantyEndDate} <= (${today}::date + 30)::text)::int`,
-      w60: sql<number>`count(*) filter (where ${itAssets.warrantyEndDate} IS NOT NULL AND ${itAssets.warrantyEndDate} >= ${today} AND ${itAssets.warrantyEndDate} <= (${today}::date + 60)::text)::int`,
-      w90: sql<number>`count(*) filter (where ${itAssets.warrantyEndDate} IS NOT NULL AND ${itAssets.warrantyEndDate} >= ${today} AND ${itAssets.warrantyEndDate} <= (${today}::date + 90)::text)::int`,
+      w30: sql<number>`count(*) filter (where ${itAssets.warrantyEndDate} IS NOT NULL AND ${itAssets.warrantyEndDate} >= ${today} AND ${itAssets.warrantyEndDate} <= ${warrantyEnd(30)})::int`,
+      w60: sql<number>`count(*) filter (where ${itAssets.warrantyEndDate} IS NOT NULL AND ${itAssets.warrantyEndDate} >= ${today} AND ${itAssets.warrantyEndDate} <= ${warrantyEnd(60)})::int`,
+      w90: sql<number>`count(*) filter (where ${itAssets.warrantyEndDate} IS NOT NULL AND ${itAssets.warrantyEndDate} >= ${today} AND ${itAssets.warrantyEndDate} <= ${warrantyEnd(90)})::int`,
     }).from(itAssets).where(activeAssetWhere),
 
     // Las licencias no tienen clave de faena propia: se acotan por las faenas
     // de sus asignaciones vigentes, igual que `listLicenses`.
     db.select({
-      renewing14: sql<number>`count(*) filter (where ${itLicenses.renewalDate} IS NOT NULL AND ${itLicenses.renewalDate} <= (${today}::date + 14)::text AND ${itLicenses.isActive})::int`,
+      renewing14: sql<number>`count(*) filter (where ${itLicenses.renewalDate} IS NOT NULL AND ${itLicenses.renewalDate} <= ${licenseRenewalWindowEndDate(alertSettings.licenseDays, today)} AND ${itLicenses.isActive})::int`,
     }).from(itLicenses).where(licenseScopeCondition(worksiteIds)),
 
     db.select({
@@ -266,14 +275,22 @@ function toItem(meta: Omit<TiAttentionItem, "total" | "byWorksite">, rows: RawBr
 }
 
 const OPEN_TICKET_STATUSES = sql`('nuevo', 'asignado', 'en_diagnostico', 'en_progreso', 'esperando_usuario', 'esperando_proveedor')`
-/** Mismos 24 h de aviso que `ticketSlaStage` (TICKET_SLA_WARNING_HOURS). */
-const TICKET_WARNING_INTERVAL = sql`interval '24 hours'`
+
+/** «3 horas» / «1 hora», para los rótulos que incluyen el umbral configurado. */
+function hoursLabel(hours: number): string {
+  return hours === 1 ? "1 hora" : `${hours} horas`
+}
 
 /**
  * Pendientes reales del módulo, cada uno con su desglose por faena y el
  * listado filtrado donde se resuelven. El alcance se aplica por la columna de
  * faena propia de cada entidad (`worksiteScopeSqlFor`): un rol acotado nunca ve
  * un conteo de una faena ajena. Solo devuelve filas con conteo > 0.
+ *
+ * Los umbrales de cada aviso salen del ajuste (`lib/settings/ti.ts`); los
+ * rótulos los dicen con el valor vigente, no con el default. La anticipación de
+ * «por vencer» es la misma de `ticketSlaStage`, ahora como intervalo SQL
+ * parametrizado en vez del `interval '24 hours'` fijo.
  */
 export async function getTiAttentionItems(
   scope: TiWorksiteScope,
@@ -281,6 +298,9 @@ export async function getTiAttentionItems(
 ): Promise<TiAttentionItem[]> {
   const today = todayInChile()
   const nowIso = now.toISOString()
+  const [alertSettings, sla] = await Promise.all([getTiAlertSettings(), getTiSlaSettings()])
+  const warrantyEnd = warrantyWindowEndDate(alertSettings.warrantyDays, today)
+  const licenseEnd = licenseRenewalWindowEndDate(alertSettings.licenseDays, today)
 
   const assetScope = worksiteScopeSqlFor(scope, itAssets.worksiteId)
   const assignmentScope = worksiteScopeSqlFor(scope, itAssetAssignments.worksiteId)
@@ -328,7 +348,7 @@ export async function getTiAttentionItems(
     ticketBase().where(and(
       sql`${itTickets.status} IN ${OPEN_TICKET_STATUSES}`, ticketScope,
       sql`${itTickets.dueAt} >= ${nowIso}::timestamptz`,
-      sql`${itTickets.dueAt} <= ${nowIso}::timestamptz + ${TICKET_WARNING_INTERVAL}`,
+      sql`${itTickets.dueAt} <= ${nowIso}::timestamptz + make_interval(hours => ${sla.warningHours}::int)`,
     )).groupBy(worksites.name),
 
     db.select({ name: worksites.name, total: countBy })
@@ -337,7 +357,7 @@ export async function getTiAttentionItems(
       .where(and(
         liveParkAsset,
         sql`${itAssets.warrantyEndDate} >= ${today}`,
-        sql`${itAssets.warrantyEndDate} <= (${today}::date + 30)::text`,
+        sql`${itAssets.warrantyEndDate} <= ${warrantyEnd}`,
       )).groupBy(worksites.name),
 
     // Las licencias no tienen faena propia: se acotan por las de sus
@@ -347,7 +367,7 @@ export async function getTiAttentionItems(
       .where(and(
         licenseScopeCondition(scope),
         eq(itLicenses.isActive, true),
-        sql`${itLicenses.renewalDate} <= (${today}::date + 14)::text`,
+        sql`${itLicenses.renewalDate} <= ${licenseEnd}`,
       )),
 
     db.select({ name: worksites.name, total: sql<number>`count(distinct ${workers.id})::int` })
@@ -376,7 +396,7 @@ export async function getTiAttentionItems(
       .where(and(
         liveAsset,
         eq(itAssets.status, "en_reparacion"),
-        repairStuckSql(),
+        repairStuckSql(alertSettings.repairDays),
       )).groupBy(worksites.name),
   ])
 
@@ -384,12 +404,12 @@ export async function getTiAttentionItems(
     toItem({ key: "acuse", label: "Actas sin acuse de recibo", hint: "Registra el acuse o declara que no hubo", href: "/ti/asignaciones?acuse=pendiente" }, unsigned),
     toItem({ key: "prestamos", label: "Préstamos vencidos", hint: "Pide la devolución o renueva el plazo", href: "/ti/asignaciones?prestamo=vencido" }, overdueLoans),
     toItem({ key: "tickets-vencidos", label: "Tickets fuera de plazo", hint: "Ya pasó el plazo de atención", href: "/ti/tickets?vencimiento=vencido" }, overdueTickets),
-    toItem({ key: "tickets-por-vencer", label: "Tickets que vencen en 24 horas", hint: "Atiéndelos antes de que se atrasen", href: "/ti/tickets?vencimiento=por_vencer" }, dueSoonTickets),
-    toItem({ key: "garantias", label: "Garantías que vencen en 30 días", hint: "Reclama o cotiza reemplazo a tiempo", href: "/ti/garantias?ventana=expiring_30" }, warranties),
+    toItem({ key: "tickets-por-vencer", label: `Tickets que vencen en ${hoursLabel(sla.warningHours)}`, hint: "Atiéndelos antes de que se atrasen", href: "/ti/tickets?vencimiento=por_vencer" }, dueSoonTickets),
+    toItem({ key: "garantias", label: `Garantías que vencen en ${alertSettings.warrantyDays} días`, hint: "Reclama o cotiza reemplazo a tiempo", href: "/ti/garantias?ventana=expiring_30" }, warranties),
     toItem({ key: "licencias", label: "Licencias por renovar o vencidas", hint: "Confirma la renovación con el responsable", href: "/ti/licencias?renovacion=proxima" }, licenses),
     toItem({ key: "accesos-inactivos", label: "Ex trabajadores con accesos activos", hint: "Revoca los accesos que siguen abiertos", href: "/ti/accesos?revision=inactivos" }, inactiveAccess),
     toItem({ key: "egresos", label: "Egresos con tareas pendientes", hint: "Completa la lista de egreso", href: "/ti/accesos?vista=ingreso-egreso" }, offboardings),
-    toItem({ key: "reparaciones", label: "Equipos en reparación hace más de 14 días", hint: "Pregunta al proveedor o da de baja", href: "/ti/activos?estado=en_reparacion&reparacion=demorada" }, longRepairs),
+    toItem({ key: "reparaciones", label: `Equipos en reparación hace más de ${alertSettings.repairDays} días`, hint: "Pregunta al proveedor o da de baja", href: "/ti/activos?estado=en_reparacion&reparacion=demorada" }, longRepairs),
   ]
   return items.filter((item) => item.total > 0)
 }

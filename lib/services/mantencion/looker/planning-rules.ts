@@ -12,19 +12,29 @@ import type { PlanningRow, PlanningState } from "./types"
 
 export type PlanningTone = "ok" | "warn" | "danger" | "muted"
 
-/** Rojo vencido, ámbar dentro del 15 % de la base, verde el resto. */
-export function remainingTone(row: { remaining: number | null; base: number | null }): PlanningTone {
+/**
+ * Rojo vencido, ámbar dentro del umbral de «Próxima» de la base, verde el resto. El umbral es un ajuste
+ * (`mant.next_threshold_pct`), no una constante: se recibe como fracción (0,15 = 15 %) con el valor por
+ * defecto de `NEXT_THRESHOLD`, para no repetir el número en la pantalla, el Excel y la tira de cifras.
+ */
+export function remainingTone(
+  row: { remaining: number | null; base: number | null },
+  nextThreshold: number = NEXT_THRESHOLD,
+): PlanningTone {
   if (row.remaining == null) return "muted"
   if (row.remaining <= 0) return "danger"
-  if (row.base && row.remaining <= row.base * NEXT_THRESHOLD) return "warn"
+  if (row.base && row.remaining <= row.base * nextThreshold) return "warn"
   return "ok"
 }
 
 const STATE_OF_TONE = { danger: "vencida", warn: "proxima", ok: "al_dia", muted: "sin_dato" } as const satisfies Record<PlanningTone, PlanningState>
 
 /** El estado de la tira de cifras de una fila (`estado=`): sale del mismo semáforo de faltantes. */
-export function planningStateOf(row: Pick<PlanningRow, "remaining" | "base">): PlanningState {
-  return STATE_OF_TONE[remainingTone(row)]
+export function planningStateOf(
+  row: Pick<PlanningRow, "remaining" | "base">,
+  nextThreshold: number = NEXT_THRESHOLD,
+): PlanningState {
+  return STATE_OF_TONE[remainingTone(row, nextThreshold)]
 }
 
 /** El estado de UN equipo, en singular (la tira de cifras habla de «Vencidas», la fila dice «Vencida»). */

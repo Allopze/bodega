@@ -8,6 +8,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { auth } from "@/lib/auth/auth"
 import { canExportReportType, isReportType } from "@/lib/reports/export-permissions"
 import { buildXlsxBuffer, getReportData, type ExportFilters } from "@/lib/reports/export"
+import { getExportMaxRows } from "@/lib/services/system-settings"
 import { recordAudit } from "@/lib/audit"
 import { DteCodEmpMissingError } from "@/lib/services/dte-portal/require-cod-emp"
 import { logger } from "@/lib/logger"
@@ -17,8 +18,6 @@ import { encodeContentDisposition } from "@/lib/utils"
 const TYPE_AUDIT_ENTITY: Record<string, string> = {
   facturacion_cobranza: "billing_cobranza",
 }
-
-const MAX_EXPORT_ROWS = 10_000
 
 export async function GET(req: NextRequest) {
   const session = await auth()
@@ -53,7 +52,10 @@ export async function GET(req: NextRequest) {
   if (req.nextUrl.searchParams.get("factura") === "pendiente") filters.invoicePending = true
 
   try {
-    const report = await getReportData(tipo, session, filters, MAX_EXPORT_ROWS)
+    // El tope sale del ajuste `ops.export.max_rows` en cada petición: la
+    // constante local de 10.000 dejó de ser la fuente (WS7, 2026-12).
+    const maxRows = await getExportMaxRows()
+    const report = await getReportData(tipo, session, filters, maxRows)
 
     const auditEntityType = TYPE_AUDIT_ENTITY[tipo]
     if (auditEntityType) {
@@ -68,7 +70,7 @@ export async function GET(req: NextRequest) {
     }
 
     /**
-     * REP-001 y REP-002 (auditoría 2026-09-14): el truncado a `MAX_EXPORT_ROWS`
+     * REP-001 y REP-002 (auditoría 2026-09-14): el truncado al tope de filas
      * sólo viajaba en la cabecera `X-Row-Limit-Applied`, que el enlace de
      * descarga no lee —el archivo salía incompleto sin decirlo—, y el centro de
      * reportes era el único exportador que no adjuntaba la hoja de metadatos
@@ -83,7 +85,7 @@ export async function GET(req: NextRequest) {
       filters,
       from: from ?? null,
       to: to ?? null,
-      rowLimit: MAX_EXPORT_ROWS,
+      rowLimit: maxRows,
     })
     const headers: Record<string, string> = {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

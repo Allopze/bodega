@@ -44,6 +44,8 @@ import { MINSAL_PROTOCOL_LABELS } from "@/lib/prevention/minsal-protocols"
 import { effectiveRiskLevel } from "@/lib/prevention/risk-levels"
 import { isCriticalWithoutControl } from "@/lib/prevention/miper/critical-control"
 import { createCapaActionWithClient, type CapaStatus } from "@/lib/services/prevention-capa"
+import { getCapaTargets } from "@/lib/settings/prevention"
+import type { SettingsClient } from "@/lib/settings/core"
 import { addDaysToPlainDate, formatDate, todayInChile } from "@/lib/utils"
 import {
   legalApplicabilityApprovalSchema,
@@ -393,7 +395,13 @@ export async function verifyRiskControl(input: unknown, access: RiskLegalAccess)
       if (row.control.isCritical) {
         // La prioridad de la CAPA sale del nivel efectivo (clasificación RE-04;
         // residual sólo en filas legacy).
-        const { priority, dueInDays } = capaPriorityForCriticality(effectiveRiskLevel(row.entry) ?? "medium")
+        //
+        // Los días salen del ajuste `prevention.capa.target_days_*` y se leen con
+        // `tx`: esta función ya está dentro de una transacción y abrir otra
+        // conexión contra PGlite cuelga. Sin ajuste configurado el resultado es
+        // el mismo de siempre (3/7/15/30).
+        const capaTargets = await getCapaTargets(tx as unknown as SettingsClient)
+        const { priority, dueInDays } = capaPriorityForCriticality(effectiveRiskLevel(row.entry) ?? "medium", capaTargets)
         await createCapaActionWithClient(tx, {
           sourceType: "risk",
           sourceId: row.control.id,

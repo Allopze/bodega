@@ -80,7 +80,7 @@ import { nanoid } from "@/lib/id"
 import { loadXlsxTolerant } from "@/lib/reports/xlsx-normalize"
 import { cleanRut, validateRut } from "@/lib/rut"
 import { writeDriverLicense } from "@/lib/services/driver-licenses"
-import { getFleetAdminSettings } from "@/lib/services/system-settings"
+import { NEW_VEHICLE_OPERATIONAL_STATUS } from "@/lib/services/system-settings"
 import {
   addWorkerPositionAlias, bulkAssignWorkerPosition, createWorkerPosition, recordWorkerPositionChange,
   LICENSE_REQUIRING_CAPABILITY_CODES, replaceWorkerPositionCapabilities, resolveWorkerPosition, updateWorkerPosition,
@@ -674,7 +674,7 @@ async function runPlateCorrections(ctx: Ctx) {
 
 async function runVehicles(ctx: Ctx, machines: MachineRow[]) {
   ctx.step = STEP.vehicles
-  const [types, vehicles, settings] = await Promise.all([db.select().from(fuelEquipmentTypes), db.select().from(fuelVehicles), getFleetAdminSettings()])
+  const [types, vehicles] = await Promise.all([db.select().from(fuelEquipmentTypes), db.select().from(fuelVehicles)])
   const typeBySlug = new Map(types.map((type) => [type.slug, type]))
   const byPlate = withPlateCorrections(new Map(vehicles.map((vehicle) => [plateMatchKey(vehicle.plate), vehicle])))
   const detailsByPlate = new Map(Object.entries(NEW_VEHICLE_DETAILS).map(([plate, details]) => [plateMatchKey(plate), details]))
@@ -706,7 +706,7 @@ async function runVehicles(ctx: Ctx, machines: MachineRow[]) {
     }
 
     const existing = byPlate.get(key)
-    if (!existing) await createVehicle(ctx, m, worksite, typeBySlug, detailsByPlate.get(key) ?? null, settings.defaultVehicleStatus)
+    if (!existing) await createVehicle(ctx, m, worksite, typeBySlug, detailsByPlate.get(key) ?? null, NEW_VEHICLE_OPERATIONAL_STATUS)
     else {
       if (!existing.isActive) ctx.note({ kind: "inactivo", item: m.plate, detail: "el equipo está inactivo en Chome; se actualiza pero sigue inactivo" })
       await moveVehicle(ctx, m, existing, worksite)

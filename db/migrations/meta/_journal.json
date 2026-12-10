@@ -2913,6 +2913,13 @@
       "when": 1796756860896,
       "tag": "0415_next_document_code_concurrente",
       "breakpoints": true
+    },
+    {
+      "idx": 416,
+      "version": "7",
+      "when": 1796929695333,
+      "tag": "0416_next_scarlet_spider",
+      "breakpoints": true
     }
   ]
 }

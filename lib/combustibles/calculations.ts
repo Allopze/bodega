@@ -4,9 +4,15 @@ import { MONTH_NAMES, formatCLP, formatDate, formatDateRelative, formatPercent }
  * Cálculos de impuestos para combustibles (Chile).
  *
  * IEC = Impuesto Especial al Consumo.
- * - IEC Fijo: tasa fija por litro (configurable en system_settings: "fuel:iec_fixed_rate")
- * - IEC Variable: tasa variable por litro (configurable en system_settings: "fuel:iec_variable_rate")
- * - IVA: 19% sobre base afecta
+ * - IEC Fijo: CLP por litro (`setting_rate_versions` › `fuel.iec_fixed`)
+ * - IEC Variable: CLP por litro (`setting_rate_versions` › `fuel.iec_variable`)
+ * - IVA: sobre la base afecta (`setting_rate_versions` › `tax.iva`)
+ *
+ * Las tres tasas tienen vigencia por fecha y las resuelve el servidor
+ * (`lib/settings/taxes.ts` › `getIecAt`/`getIvaAt`) para la **fecha de la
+ * carga**. Esta función es pura a propósito —la usa también el formulario de
+ * cliente— y por eso las recibe como argumento; el `0.19` de `ivaRate` es sólo
+ * el último recurso de una vista previa que todavía no conoce la fecha.
  *
  * Los usuarios pueden override cualquier valor calculado.
  */
@@ -16,7 +22,7 @@ export interface FuelCalculationInput {
   baseAmount: number
   iecFixedRate?: number | null    // CLP/litro. null = no configurado
   iecVariableRate?: number | null // CLP/litro. null = no configurado
-  ivaRate?: number                // default 0.19
+  ivaRate?: number                // default 0.19 (fallback sin vigencia)
 }
 
 export interface FuelCalculationResult {

@@ -24,13 +24,20 @@ import { createTicketAction } from "./actions"
 import { useFocusFirstInvalid } from "./use-focus-first-invalid"
 import { IT_TICKET_CATEGORIES, IT_TICKET_PRIORITIES } from "@/lib/validation/ti"
 import { IT_TICKET_CATEGORY_META, IT_TICKET_PRIORITY_META } from "@/lib/services/ti/constants"
-import { TICKET_SLA_HOURS, formatTicketSpan, type TiTicketPriority } from "@/lib/services/ti/ticket-sla"
+import { DEFAULT_TICKET_SLA_HOURS, formatTicketSpan, type TiTicketPriority } from "@/lib/services/ti/ticket-sla"
 
 interface TicketSheetProps {
   trigger: React.ReactNode
   workers: { id: string; name: string; lastName: string; worksiteId?: string }[]
   worksites: { id: string; name: string }[]
   assets?: { id: string; code: string; typeName: string; worksiteId?: string | null }[]
+  /**
+   * Horas de SLA vigentes (`ti.sla.hours_*`), leídas por el server component
+   * con `getTiSlaSettings()`. El cliente no consulta la base: si la prop falta,
+   * el plazo que se muestra es el default histórico, que es exactamente lo que
+   * mostraba antes de que el SLA fuera configurable.
+   */
+  hours?: Record<TiTicketPriority, number>
 }
 
 /** Cuándo corresponde cada prioridad, para que quien reporta elija sin adivinar. */
@@ -41,21 +48,24 @@ const PRIORITY_GUIDE: Record<string, string> = {
   baja: "Consulta o mejora sin urgencia.",
 }
 
-function slaSpan(priority: string): string {
-  return formatTicketSpan(TICKET_SLA_HOURS[priority as TiTicketPriority] * 3_600_000)
+function slaSpan(priority: string, hours: Record<TiTicketPriority, number>): string {
+  const configured = hours[priority as TiTicketPriority]
+    ?? hours.normal
+    ?? DEFAULT_TICKET_SLA_HOURS[priority as TiTicketPriority]
+    ?? DEFAULT_TICKET_SLA_HOURS.normal
+  return formatTicketSpan(configured * 3_600_000)
 }
 
 /**
  * CTA del encabezado. El botón se construye acá, en el cliente, y no lo recibe
  * la página: ver la nota de `SheetTrigger` en `@/components/ui/sheet`.
  */
-export function TicketCta({ workers, worksites, assets = [] }: Omit<TicketSheetProps, "trigger">) {
+export function TicketCta({ hours = DEFAULT_TICKET_SLA_HOURS, ...formProps }: Omit<TicketSheetProps, "trigger">) {
   return (
     <TicketSheet
       trigger={<Button><Plus size={14} className="mr-1.5" /> Nuevo ticket</Button>}
-      workers={workers}
-      worksites={worksites}
-      assets={assets}
+      hours={hours}
+      {...formProps}
     />
   )
 }
@@ -75,7 +85,7 @@ export function TicketSheet({ trigger, ...formProps }: TicketSheetProps) {
   )
 }
 
-function TicketForm({ workers, worksites, assets = [], onDone }: Omit<TicketSheetProps, "trigger"> & { onDone: () => void }) {
+function TicketForm({ workers, worksites, assets = [], hours = DEFAULT_TICKET_SLA_HOURS, onDone }: Omit<TicketSheetProps, "trigger"> & { onDone: () => void }) {
   const router = useRouter()
   const formRef = React.useRef<HTMLFormElement>(null)
   // Sin categoría preseleccionada: «Hardware» por defecto sesgaba los reportes
@@ -95,7 +105,7 @@ function TicketForm({ workers, worksites, assets = [], onDone }: Omit<TicketShee
       const ticketId = String(result.data?.ticketId ?? "")
       const created = String(result.data?.priority ?? "normal")
       toast.success(result.message ?? "Ticket creado", {
-        description: `Plazo de atención: ${slaSpan(created)}.`,
+        description: `Plazo de atención: ${slaSpan(created, hours)}.`,
         action: ticketId
           ? { label: "Ver ticket", onClick: () => router.push(`/ti/tickets/${ticketId}`) }
           : undefined,
@@ -172,7 +182,7 @@ function TicketForm({ workers, worksites, assets = [], onDone }: Omit<TicketShee
               label="Prioridad"
               required
               error={state.fieldErrors?.priority?.[0]}
-              helper={`${PRIORITY_GUIDE[priority] ?? ""} Plazo de atención: ${slaSpan(priority)}.`.trim()}
+              helper={`${PRIORITY_GUIDE[priority] ?? ""} Plazo de atención: ${slaSpan(priority, hours)}.`.trim()}
             >
               <Select name="priority" value={priority} onValueChange={setPriority}>
                 <SelectTrigger aria-label="Prioridad">
@@ -181,7 +191,7 @@ function TicketForm({ workers, worksites, assets = [], onDone }: Omit<TicketShee
                 <SelectContent>
                   {IT_TICKET_PRIORITIES.map((p) => (
                     <SelectItem key={p} value={p}>
-                      {IT_TICKET_PRIORITY_META[p]?.label ?? p} · atención en {slaSpan(p)}
+                      {IT_TICKET_PRIORITY_META[p]?.label ?? p} · atención en {slaSpan(p, hours)}
                     </SelectItem>
                   ))}
                 </SelectContent>

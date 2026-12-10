@@ -19,6 +19,7 @@ export function useOcForm({
   pendingItems,
   initialWorksiteId,
   initialItemIds = EMPTY_ITEM_IDS,
+  taxRate,
 }: {
   suppliers:    SupplierOption[]
   worksites:    WorksiteOption[]
@@ -32,6 +33,13 @@ export function useOcForm({
    * (auditoría UI/UX 2026-07-29, A-06).
    */
   initialItemIds?: string[]
+  /**
+   * IVA vigente como factor (0,19 = 19 %), resuelto en el servidor con
+   * `getIvaAt(fecha)`: el navegador no puede leer `setting_rate_versions`. La
+   * vista previa de totales usa esta misma tasa, así que lo que se ve al armar
+   * la OC es lo que el servidor va a guardar. Sin ella cae al default histórico.
+   */
+  taxRate?: number
 }) {
   const [supplierId,   setSupplierId]   = React.useState<string>("")
   const [worksiteId,   setWorksiteId]   = React.useState<string>(initialWorksiteId ?? worksites[0]?.id ?? "")
@@ -296,7 +304,7 @@ export function useOcForm({
       itemSupplierOverrideId:  itemSuppliers[i.id],
     }))
 
-  const totals = computeOrderTotals(includedItems)
+  const totals = computeOrderTotals(includedItems, { taxRate })
   const supplierGroupCount = new Set(includedItems.flatMap((i) => i.targetSupplierId ? [i.targetSupplierId] : [])).size
 
   const itemsJson = JSON.stringify(

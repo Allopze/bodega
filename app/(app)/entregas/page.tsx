@@ -35,6 +35,7 @@ import { DeliveryFilters } from "./delivery-filters"
 import { deliveryHistorySearchSql, readDeliverySearch } from "./history-search"
 import { getProductAttributesByIds } from "@/lib/services/product-sizes"
 import { getDeliverableEppItems } from "@/lib/services/epp-pending-delivery"
+import { getWarehouseBackdatingDays } from "@/lib/settings/warehouse"
 import { PendingEppStrip } from "./pending-epp-strip"
 
 export const metadata: Metadata = { title: "Entregas" }
@@ -52,6 +53,10 @@ export default async function Page({
   const canViewTraceability = session.user.permissions.includes("warehouse:view_traceability")
   const canCreateDelivery = session.user.permissions.includes("deliveries:create")
   const canVoidDelivery = session.user.permissions.includes("deliveries:void")
+  // Plazo de retroactividad administrativo (`warehouse.delivery_backdating_days`):
+  // el formulario pinta el mínimo del selector y el aviso, y el servicio vuelve a
+  // validar contra el mismo valor. Se lee en el servidor; el cliente lo recibe por props.
+  const backdatingDays = await getWarehouseBackdatingDays()
 
   const sp = await searchParams
   const requestedWorksiteId = typeof sp.faena === "string" ? sp.faena : ""
@@ -342,6 +347,7 @@ export default async function Page({
                 workers={workerOptions}
                 stockProducts={stockProducts}
                 today={todayInChile()}
+                backdatingDays={backdatingDays}
                 initialSourceWorksiteId={initialWorksiteId}
                 initialProductId={initialProductId}
                 initialRequestItemId={initialDeliverable?.requestItemId}

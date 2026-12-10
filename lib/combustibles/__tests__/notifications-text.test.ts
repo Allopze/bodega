@@ -13,7 +13,17 @@ const mockUnassignedCount = vi.hoisted(() => vi.fn())
 vi.mock("@/db", () => ({
   db: {
     query: { fuelMonthlyStatements: { findMany: mockFindMany } },
-    select: () => ({ from: () => ({ where: mockUnassignedCount }) }),
+    // La consulta de cargas sin asignar se espera directo sobre `where`; la
+    // lectura de `fuel.statement.warning_days` encadena `.limit(1)`. El mismo
+    // thenable responde a las dos formas.
+    select: () => ({
+      from: () => ({
+        where: (...args: unknown[]) => {
+          const pending = mockUnassignedCount(...args)
+          return Object.assign(Promise.resolve(pending), { limit: () => pending })
+        },
+      }),
+    }),
   },
 }))
 vi.mock("@/lib/services/notifications", () => ({ notifyManyUser: mockNotify }))

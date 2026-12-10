@@ -174,6 +174,53 @@ export async function getOperationalSettings(
   return settings
 }
 
+/**
+ * Un solo parámetro `ops.*` con su default y su rango, sin leer el bloque
+ * entero. Es lo que necesitan los consumidores de verdad —una ruta de export,
+ * la subida de evidencia, un cron—: leer diez claves para usar una es una
+ * consulta por cada clave a cambio de nada.
+ *
+ * `readSystemSetting` ya degrada a `null` ante una base caída, así que una
+ * lectura fallida deja el default y no tumba la ruta que lo consulta.
+ */
+async function getOpsNumber(
+  key: keyof typeof OPS_VALIDATION,
+  client: SettingsClient = db,
+): Promise<number> {
+  const range = OPS_VALIDATION[key]
+  const raw = await readSystemSetting(OPS_SETTING_KEYS[key], client)
+  const parsed = parseIntStrict(raw, DEFAULT_OPS_SETTINGS[key])
+  if (parsed < range.min) return range.min
+  if (parsed > range.max) return range.max
+  return parsed
+}
+
+/**
+ * `ops.export.max_rows`: tope de filas de un archivo exportado.
+ *
+ * Es la única fuente del tope para Reportes, Stock y Kardex (antes cada ruta
+ * llevaba su propio `MAX_EXPORT_ROWS = 10_000`): cambiar el ajuste en
+ * Parámetros operativos cambia lo que bajan los tres.
+ */
+export async function getExportMaxRows(client: SettingsClient = db): Promise<number> {
+  return getOpsNumber("exportMaxRows", client)
+}
+
+/** `ops.pdtp.evidence_max_mb`: tamaño máximo de una evidencia PDTP, en MB. */
+export async function getPdtpEvidenceMaxMb(client: SettingsClient = db): Promise<number> {
+  return getOpsNumber("pdtpEvidenceMaxMb", client)
+}
+
+/** `ops.pdtp.evidence_retention_days`: días que se conserva una evidencia PDTP. */
+export async function getPdtpEvidenceRetentionDays(client: SettingsClient = db): Promise<number> {
+  return getOpsNumber("pdtpEvidenceRetentionDays", client)
+}
+
+/** `ops.notifications.retention_days`: días que se conserva una notificación leída. */
+export async function getNotificationRetentionDays(client: SettingsClient = db): Promise<number> {
+  return getOpsNumber("notificationRetentionDays", client)
+}
+
 export interface AuditActor {
   userId: string
   userEmail?: string
@@ -344,25 +391,31 @@ export async function updatePdfEngineSettings(
 
 export interface FleetAdminSettings {
   warningDays: number
-  defaultVehicleStatus: string
-}
-
-const DEFAULT_FLEET_ADMIN_SETTINGS: FleetAdminSettings = {
-  warningDays: 30,
-  defaultVehicleStatus: "operativo",
 }
 
 /**
- * Un equipo nuevo nace operativo: el estado lo marca la OT en taller, así que la clave
- * `fleet.default_vehicle_status` ya no se lee (2026-12-02). Los scripts que dan de alta equipos reciben
- * `operativo` y no pueden crear un equipo en mantención sin OT.
+ * Estado operativo con el que nace todo equipo. No es un ajuste editable y no
+ * sale de `system_settings`: un equipo nuevo entra a operar y el estado lo
+ * cambia la OT en taller (decisión 2026-12-02). La clave
+ * `fleet.default_vehicle_status` se retiró con el interface y el default: los
+ * scripts de alta de una sola vez usan esta constante y no pueden crear un
+ * equipo en mantención sin OT.
+ */
+export const NEW_VEHICLE_OPERATIONAL_STATUS = "operativo"
+
+const DEFAULT_FLEET_ADMIN_SETTINGS: FleetAdminSettings = {
+  warningDays: 30,
+}
+
+/**
+ * Ajustes de Flota que sí se editan. El estado por defecto de un equipo no está
+ * aquí: ver `NEW_VEHICLE_OPERATIONAL_STATUS`.
  */
 export async function getFleetAdminSettings(client: SettingsClient = db): Promise<FleetAdminSettings> {
   const warnRaw = await readSystemSetting("fleet.document.warning_days", client)
   const warningParsed = parseIntStrict(warnRaw, DEFAULT_FLEET_ADMIN_SETTINGS.warningDays)
   return {
     warningDays: warningParsed >= 1 && warningParsed <= 365 ? warningParsed : DEFAULT_FLEET_ADMIN_SETTINGS.warningDays,
-    defaultVehicleStatus: DEFAULT_FLEET_ADMIN_SETTINGS.defaultVehicleStatus,
   }
 }
 

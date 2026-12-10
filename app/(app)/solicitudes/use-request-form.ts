@@ -237,7 +237,7 @@ const NO_SPARE_PARTS: SparePartOption[] = []
 export function useRequestForm({
   worksites, products, workers, editRequest,
   userPermissions = [], initialRequestType, prefillItems, initialWorksiteId,
-  vehicles = [], initialUrgency, quotationThresholdClp, attachedQuotationTotals,
+  vehicles = [], initialUrgency, quotationThresholdClp, servicesQuotationThresholdClp, quotationMinCount, attachedQuotationTotals,
   spareParts = NO_SPARE_PARTS,
 }: {
   worksites: WorksiteOption[]; products: ProductOption[]; suppliers: SupplierOption[]; workers?: WorkerOption[]
@@ -259,6 +259,13 @@ export function useRequestForm({
   initialUrgency?: string
   /** Umbral de cotizaciones de repuestos (Parámetros operativos); `null`/ausente = regla legada. */
   quotationThresholdClp?: number | null
+  /**
+   * Umbral de cotizaciones de servicios (`/admin/parametros/compras`). `0`/ausente
+   * = el monto nunca exime, que es la conducta histórica de servicios.
+   */
+  servicesQuotationThresholdClp?: number | null
+  /** Cotizaciones exigidas para enviar sin justificación (`purchasing.quotation.min_count`). */
+  quotationMinCount?: number
   /** Totales de las cotizaciones ya guardadas en el borrador (ficha de la solicitud). */
   attachedQuotationTotals?: number[]
 }) {
@@ -820,11 +827,17 @@ export function useRequestForm({
   const urgencyLabel = URGENCY_OPTS.find((o) => o.value === urgency)?.label ?? urgency
   const worksiteLabel = worksites.find((w) => w.id === worksiteId)?.name ?? "Sin faena"
   const missingItems = buildRequestSummaryIssues({
-    worksiteId, requiredDate, items, requestType, notes, products, urgency, vehicles, quotationThresholdClp, attachedQuotationTotals,
+    worksiteId, requiredDate, items, requestType, notes, products, urgency, vehicles,
+    quotationThresholdClp, servicesQuotationThresholdClp, quotationMinCount, attachedQuotationTotals,
   })
   // La misma regla que el panel de pendientes, para avisar bajo las cotizaciones del ítem.
-  const quotationState = evaluateRequestQuotations({ items, requestType, notes, urgency, vehicles, quotationThresholdClp, attachedQuotationTotals })
-  const quotationRule = isQuotation ? quotationRuleHint(requestType, quotationState?.thresholdClp ?? null) : ""
+  const quotationState = evaluateRequestQuotations({
+    items, requestType, notes, urgency, vehicles, quotationThresholdClp,
+    servicesQuotationThresholdClp, quotationMinCount, attachedQuotationTotals,
+  })
+  const quotationRule = isQuotation
+    ? quotationRuleHint(requestType, quotationState?.thresholdClp ?? null, quotationMinCount)
+    : ""
   const quotationNotice = quotationState?.message ?? null
   const statusLabel = editRequest ? requestStatusLabel(editRequest.status) : "Borrador"
   const submitMessage = submitState.message

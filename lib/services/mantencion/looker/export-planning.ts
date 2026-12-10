@@ -38,7 +38,15 @@ function observation(row: PlanningRow): string | null {
   return parts.length > 0 ? parts.join("; ") : null
 }
 
-export function planningSheet(rows: readonly PlanningRow[], unit: MantUnit): ReportSheet {
+/**
+ * `nextThreshold` es el umbral de «Próxima» como fracción (0,15 = 15 %): el ajuste `mant.next_threshold_pct`.
+ * Sin él, el estado de la hoja sale con el valor por defecto de `NEXT_THRESHOLD`.
+ */
+export function planningSheet(
+  rows: readonly PlanningRow[],
+  unit: MantUnit,
+  nextThreshold: number = NEXT_THRESHOLD,
+): ReportSheet {
   const symbol = unit === "km" ? "km" : "h"
   // Las lecturas de un horómetro pueden traer decimales; las de un odómetro y los intervalos de la pauta, no.
   const decimals = unit === "h" ? "#,##0.0" : "#,##0"
@@ -59,7 +67,7 @@ export function planningSheet(rows: readonly PlanningRow[], unit: MantUnit): Rep
     excelPlainDate(row.estimatedDate),
     row.dailyUsage,
     // Sin cálculo, la causa de la pantalla («Sin pauta», «Sin lecturas»…), no un «Sin dato» genérico (UI-PAN-4).
-    row.remaining == null ? (EQUIPMENT_STATE_LABEL[row.state as keyof typeof EQUIPMENT_STATE_LABEL] ?? "Sin cálculo") : STATE[remainingTone(row)],
+    row.remaining == null ? (EQUIPMENT_STATE_LABEL[row.state as keyof typeof EQUIPMENT_STATE_LABEL] ?? "Sin cálculo") : STATE[remainingTone(row, nextThreshold)],
     observation(row),
   ])
   return {
@@ -87,14 +95,20 @@ export function planningSheet(rows: readonly PlanningRow[], unit: MantUnit): Rep
 /** Las notas de lectura de la pantalla (y la de la selección por equipo) para la hoja «Filtros». */
 /**
  * `undated`: cuántas próximas no tienen fecha estimada y quedan fuera de un rango (`PlanningTabData.undated`). Sin él,
- * la nota dice la regla sin el número.
+ * la nota dice la regla sin el número. `nextThreshold` (fracción) es el umbral de «Próxima» configurado: la nota tiene
+ * que citar el mismo número con que la hoja rotula el estado.
  */
-export function planningNotes(cross: ResolvedCrossFilters, unit: MantUnit, undated?: number): string[] {
+export function planningNotes(
+  cross: ResolvedCrossFilters,
+  unit: MantUnit,
+  undated?: number,
+  nextThreshold: number = NEXT_THRESHOLD,
+): string[] {
   const symbol = unit === "km" ? "km" : "horas"
   const notes = [
     "La pendiente se hace siempre: la próxima mantención es el hito siguiente al que cubrió la última, aunque se haya hecho tarde o antes. Si jefatura decidió hacer el hito siguiente al pendiente (un salto), la columna «Observación» lo indica con su motivo.",
     `«Tocaba a los» es el hito de la pauta que correspondía a la última mantención (guardado al firmarla); «Se hizo a los», la lectura real de ese día. «¿A tiempo?» dice la diferencia en ${symbol} entre ambos puntos; hasta el 1 % del intervalo cuenta como a tiempo. Si el hito está por confirmar, ambas columnas dicen «Por confirmar» hasta que jefatura lo resuelva.`,
-    `«Faltan» = próxima − lectura actual (cero o negativo: vencida). «Estado» sigue el semáforo de la pantalla: Vencida (faltan 0 o menos), Próxima (faltan hasta el ${Math.round(NEXT_THRESHOLD * 100)} % del intervalo base) y Al día. Filas ordenadas por lo que falta: lo vencido primero.`,
+    `«Faltan» = próxima − lectura actual (cero o negativo: vencida). «Estado» sigue el semáforo de la pantalla: Vencida (faltan 0 o menos), Próxima (faltan hasta el ${Math.round(nextThreshold * 100)} % del intervalo base) y Al día. Filas ordenadas por lo que falta: lo vencido primero.`,
     "La fecha estimada usa el uso diario de los últimos 30 días (lecturas oficiales del equipo). Es una referencia: no cambia el estado. Sin lecturas suficientes, sin uso o con un uso poco creíble queda vacía y la observación dice por qué.",
     "Una celda vacía es un dato que no existe, no un cero (p. ej. un equipo sin lectura, sin pauta o sin mantención).",
     `Con un rango de fechas, las vencidas entran siempre. Las próximas sin fecha estimada no entran${undated === undefined ? "" : ` (son ${undated})`}.`,

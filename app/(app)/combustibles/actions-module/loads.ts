@@ -13,7 +13,7 @@ import {
   updateFuelLoadSchema,
 } from "@/lib/combustibles/validation"
 import { calculateFuelAmounts } from "@/lib/combustibles/calculations"
-import { getFuelIecRates } from "@/lib/services/system-settings"
+import { documentDay, getIecAt, getIvaAt } from "@/lib/settings/taxes"
 import { recordAudit } from "@/lib/audit"
 import {
   DELETABLE_FUEL_LOAD_STATUSES,
@@ -147,6 +147,12 @@ export async function createFuelLoadAction(
   const baseAmount = Number(formData.get("baseAmount") ?? 0)
   const autoCalc = formData.get("autoCalc") === "true"
 
+  // La fecha se lee ANTES de calcular: el IEC y el IVA de una carga son los
+  // vigentes el día en que ocurrió, no los de hoy. Una factura de marzo cargada
+  // en diciembre se liquida con las tasas de marzo (auditoría de impuestos).
+  const loadDate = String(formData.get("loadDate") ?? "")
+  const month = loadDate.substring(0, 7)
+
   let iecFixed = Number(formData.get("iecFixed") ?? 0)
   let iecVariable = Number(formData.get("iecVariable") ?? 0)
   let iecTotal = Number(formData.get("iecTotal") ?? 0)
@@ -154,13 +160,18 @@ export async function createFuelLoadAction(
   let totalAmount = Number(formData.get("totalAmount") ?? 0)
 
   if (autoCalc) {
-    const rates = await getFuelIecRates()
+    // `documentDay` cae a hoy con una fecha vacía o inválida en vez de lanzar:
+    // la validación del formulario es la que puede rechazar el dato, no el
+    // cálculo.
+    const taxDay = documentDay(loadDate)
+    const [iec, ivaRate] = await Promise.all([getIecAt(taxDay), getIvaAt(taxDay)])
 
     const calc = calculateFuelAmounts({
       liters,
       baseAmount,
-      iecFixedRate: rates.iecFixedRate,
-      iecVariableRate: rates.iecVariableRate,
+      iecFixedRate: iec.fixed,
+      iecVariableRate: iec.variable,
+      ivaRate,
     })
 
     iecFixed = calc.iecFixed
@@ -169,9 +180,6 @@ export async function createFuelLoadAction(
     ivaAmount = calc.ivaAmount
     totalAmount = calc.totalAmount
   }
-
-  const loadDate = String(formData.get("loadDate") ?? "")
-  const month = loadDate.substring(0, 7)
 
   const parsed = createFuelLoadSchema.safeParse({
     loadDate,
@@ -342,12 +350,17 @@ export async function updateFuelLoadAction(
 
   const iecUntouched = iecFixed === Number(existing.iecFixed) && iecVariable === Number(existing.iecVariable)
   if (liters !== Number(existing.liters) && iecUntouched) {
-    const rates = await getFuelIecRates()
+    // Misma regla que en el alta: el recálculo usa las tasas de la fecha de la
+    // carga (`loadDate`, que puede venir cambiada en este mismo formulario), no
+    // las de hoy.
+    const taxDay = documentDay(loadDate)
+    const [iec, ivaRate] = await Promise.all([getIecAt(taxDay), getIvaAt(taxDay)])
     const calc = calculateFuelAmounts({
       liters,
       baseAmount,
-      iecFixedRate: rates.iecFixedRate,
-      iecVariableRate: rates.iecVariableRate,
+      iecFixedRate: iec.fixed,
+      iecVariableRate: iec.variable,
+      ivaRate,
     })
     iecFixed = calc.iecFixed
     iecVariable = calc.iecVariable

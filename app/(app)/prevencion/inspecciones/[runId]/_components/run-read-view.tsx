@@ -34,7 +34,7 @@ import { SourceFormViewer } from "./source-form"
 export function RunReadView({ model }: { model: RunViewModel }) {
   const {
     run, sections, findings, documents, closingAct, physicalSourceRequired, reviewBlocked, showFindings, channel,
-    drafts, canCurrentUserReview, currentUserId, assignees, canExecute,
+    drafts, canCurrentUserReview, currentUserId, assignees, canExecute, capaTargets,
   } = model
   const [reviewOpen, setReviewOpen] = React.useState(false)
   const openReview = React.useCallback(() => setReviewOpen(true), [])
@@ -97,6 +97,7 @@ export function RunReadView({ model }: { model: RunViewModel }) {
           version={channel.version}
           assignees={assignees}
           canExecute={canExecute}
+          capaTargets={capaTargets}
           open={reviewOpen}
           onOpenChange={setReviewOpen}
         />

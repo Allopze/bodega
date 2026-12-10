@@ -11,8 +11,9 @@ import { codeYear, escapeLikePattern } from "@/lib/utils"
 import { IT_TICKET_UNASSIGN, itTicketNextStatuses } from "@/lib/validation/ti"
 import { isValidReason, reasonRequiredMessage } from "@/lib/validation/reason-thresholds"
 import {
-  computeTicketDueAt, TICKET_SLA_WARNING_HOURS, DEFAULT_TICKET_ORDER, type TicketOrder,
+  computeTicketDueAt, DEFAULT_TICKET_ORDER, DEFAULT_TICKET_SLA_WARNING_HOURS, type TicketOrder,
 } from "./ticket-sla"
+import { getTiSlaSettings } from "@/lib/settings/ti"
 
 
 const OPEN_STATUSES = ["nuevo", "asignado", "en_diagnostico", "en_progreso", "esperando_usuario", "esperando_proveedor"]
@@ -78,6 +79,13 @@ export async function createTicket(
 
     const code = await nextCodeTx(tx, "INC", codeYear())
 
+    // El compromiso se fija al crear con las horas VIGENTES del ajuste
+    // (`ti.sla.hours_*`). Se leen con `tx`: abrir otra conexión contra PGlite
+    // (una sola) dentro de esta transacción cuelga la creación entera. Un
+    // `dueAt` ya guardado no se recalcula nunca: cambiar el SLA afecta a los
+    // tickets nuevos, no al histórico.
+    const sla = await getTiSlaSettings(tx)
+
     await tx.insert(itTickets).values({
       id,
       code,
@@ -89,7 +97,7 @@ export async function createTicket(
       // TIT-001: la prioridad no gobernaba ningún plazo. El compromiso se fija
       // al crear —igual que en Soporte— para que el contador exista desde el
       // primer minuto y no dependa de que alguien mire la lista.
-      dueAt: computeTicketDueAt(input.priority),
+      dueAt: computeTicketDueAt(input.priority, undefined, sla.hours),
       requesterUserId: actor.userId,
       workerId: input.workerId || null,
       worksiteId: input.worksiteId,
@@ -503,7 +511,7 @@ export interface TicketListFilters {
   assigneeUserId?: string
   /** Solo tickets sin responsable (`?asignado=sin_asignar`). */
   unassigned?: boolean
-  /** Vencidos o por vencer (24 h); solo mira tickets abiertos. */
+  /** Vencidos o por vencer (según `ti.sla.warning_hours`); solo mira tickets abiertos. */
   due?: "vencido" | "por_vencer"
   requesterUserId?: string
   /** Sólo los que requieren la atención de quien mira (`ticketAttentionCondition`). */
@@ -515,8 +523,13 @@ export interface TicketListFilters {
 /**
  * Condiciones comunes a la lista y a los contadores. `skipStatus` es para las
  * pastillas: deben contar cada estado respetando todos los demás filtros.
+ *
+ * `warningHours` es la anticipación configurada de «por vencer»; si no llega,
+ * se lee el ajuste (`ti.sla.warning_hours`). La consulta y la pastilla tienen
+ * que usar el mismo número que `ticketSlaStage`, o el filtro «por vencer»
+ * mostraría tickets que la ficha pinta como «en plazo».
  */
-function ticketConditions(filters: TicketListFilters, skipStatus = false): SQL[] {
+async function ticketConditions(filters: TicketListFilters, skipStatus = false, warningHours?: number): Promise<SQL[]> {
   const conditions: SQL[] = []
   if (!skipStatus && filters.status) conditions.push(eq(itTickets.status, filters.status))
   if (filters.priority) conditions.push(eq(itTickets.priority, filters.priority))
@@ -530,9 +543,10 @@ function ticketConditions(filters: TicketListFilters, skipStatus = false): SQL[]
   if (filters.attention) conditions.push(ticketAttentionCondition(filters.attention))
   if (filters.scope) conditions.push(filters.scope)
   if (filters.due) {
+    const hours = warningHours ?? (await getTiSlaSettings()).warningHours
     const now = new Date()
     const nowIso = now.toISOString()
-    const warnIso = new Date(now.getTime() + TICKET_SLA_WARNING_HOURS * 3_600_000).toISOString()
+    const warnIso = new Date(now.getTime() + hours * 3_600_000).toISOString()
     conditions.push(inArray(itTickets.status, OPEN_STATUSES))
     conditions.push(filters.due === "vencido"
       ? sql`${itTickets.dueAt} < ${nowIso}::timestamptz`
@@ -558,10 +572,10 @@ function ticketConditions(filters: TicketListFilters, skipStatus = false): SQL[]
   return conditions
 }
 
-function ticketOrderBy(order: TicketOrder): SQL[] {
+function ticketOrderBy(order: TicketOrder, warningHours: number = DEFAULT_TICKET_SLA_WARNING_HOURS) {
   const now = new Date()
   const nowIso = now.toISOString()
-  const warnIso = new Date(now.getTime() + TICKET_SLA_WARNING_HOURS * 3_600_000).toISOString()
+  const warnIso = new Date(now.getTime() + warningHours * 3_600_000).toISOString()
   // Resueltos y cerrados siempre al final: no hay nada que atender en ellos.
   const closedLast = sql`CASE WHEN ${itTickets.status} IN ('resuelto', 'cerrado') THEN 1 ELSE 0 END`
   const stage = sql`CASE
@@ -585,8 +599,14 @@ export async function listTickets(
   filters: TicketListFilters,
   page?: { limit: number; offset: number },
   order: TicketOrder = DEFAULT_TICKET_ORDER,
+  /** Para pruebas y llamadores que ya leyeron el ajuste; si falta se lee aquí. */
+  warningHours?: number,
 ) {
-  const conditions = ticketConditions(filters)
+  // El orden «urgencia» y el filtro de vencimiento pintan el mismo tramo: se
+  // lee el ajuste una sola vez cuando alguno de los dos lo necesita.
+  const needHours = filters.due !== undefined || order === DEFAULT_TICKET_ORDER
+  const hours = warningHours ?? (needHours ? (await getTiSlaSettings()).warningHours : undefined)
+  const conditions = await ticketConditions(filters, false, hours)
   const query = db
     .select({
       id: itTickets.id,
@@ -614,13 +634,13 @@ export async function listTickets(
     .innerJoin(worksites, eq(itTickets.worksiteId, worksites.id))
     .leftJoin(itAssets, eq(itTickets.assetId, itAssets.id))
     .where(conditions.length ? and(...conditions) : undefined)
-    .orderBy(...ticketOrderBy(order))
+    .orderBy(...ticketOrderBy(order, hours))
   return page ? query.limit(page.limit).offset(page.offset) : query
 }
 
 /** Total de filas que devuelve `listTickets` con estos filtros (para paginar en el servidor). */
 export async function countTickets(filters: TicketListFilters): Promise<number> {
-  const conditions = ticketConditions(filters)
+  const conditions = await ticketConditions(filters)
   const [row] = await db
     .select({ total: sql<number>`count(*)::int` })
     .from(itTickets)
@@ -642,7 +662,7 @@ export async function countTickets(filters: TicketListFilters): Promise<number> 
 export async function countTicketsByStatus(
   filters: Omit<TicketListFilters, "status">,
 ): Promise<Record<string, number>> {
-  const conditions = ticketConditions(filters, true)
+  const conditions = await ticketConditions(filters, true)
   const rows = await db
     .select({ status: itTickets.status, total: sql<number>`count(*)::int` })
     .from(itTickets)

@@ -17,6 +17,7 @@ import { db } from "@/db"
 import { purchaseOrderItems, purchaseOrders } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { computeLineSubtotal, computeOrderTotals } from "@/lib/order-totals"
+import { documentDay, getIvaAt } from "@/lib/settings/taxes"
 
 export interface RecordOrderItemCostInput {
   purchaseOrderItemId: string
@@ -92,7 +93,11 @@ export async function recordOrderItemCost(
         ne(purchaseOrderItems.status, "cancelled"),
       ))
 
-    const totals = computeOrderTotals(liveLines)
+    // Registrar el costo real recalcula los totales de la OC, pero con el IVA de
+    // la fecha del documento —su emisión o, si aún no se emitió, su creación—:
+    // una vigencia posterior no puede mover el total de una orden ya emitida.
+    const taxRate = await getIvaAt(documentDay(order.issuedAt, order.createdAt), tx)
+    const totals = computeOrderTotals(liveLines, { taxRate })
     await tx
       .update(purchaseOrders)
       .set({

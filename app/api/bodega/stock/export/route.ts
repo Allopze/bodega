@@ -7,10 +7,9 @@ import { type NextRequest, NextResponse } from "next/server"
 import { auth } from "@/lib/auth/auth"
 import { can } from "@/lib/auth/can"
 import { getStockExport } from "@/lib/services/stock"
+import { getExportMaxRows } from "@/lib/services/system-settings"
 import { logger } from "@/lib/logger"
 import { encodeContentDisposition } from "@/lib/utils"
-
-const MAX_EXPORT_ROWS = 10_000
 
 export async function GET(req: NextRequest) {
   const session = await auth()
@@ -27,10 +26,12 @@ export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams.get("q")?.trim().slice(0, 200) || undefined
 
   try {
+    // Tope del ajuste `ops.export.max_rows`, no una constante local (WS7).
+    const maxRows = await getExportMaxRows()
     const { buffer, filename, truncated } = await getStockExport(
       session,
       { worksiteId, q },
-      MAX_EXPORT_ROWS,
+      maxRows,
     )
 
     return new NextResponse(buffer, {

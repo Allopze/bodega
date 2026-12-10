@@ -30,7 +30,7 @@ export default async function OpsSettingsPage() {
     <PageContainer width="form">
       <PageHeader
         title="Parámetros operativos"
-        description="Ajustes avanzados que gobiernan la bodega de origen, exportaciones, retención de notificaciones, límites de adjuntos y el motor de generación de PDF."
+        description="Ajustes avanzados que gobiernan la bodega de origen, las exportaciones, los límites de adjuntos, los motores de PDF y los jobs de retención de notificaciones y evidencia PDTP."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },

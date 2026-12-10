@@ -5,6 +5,7 @@ import {
   assessRunReview,
   capaPriorityForCriticality,
   criticalityFromDanoPotencial,
+  DEFAULT_CAPA_TARGETS,
   deriveFindings,
   effectiveRequiredItems,
   fieldKindAcceptsPartial,
@@ -412,6 +413,34 @@ describe("detención inmediata separada del plazo administrativo", () => {
   it("el plazo crece a medida que baja la criticidad", () => {
     const days = ["critical", "high", "medium", "low"].map((c) => capaPriorityForCriticality(c).dueInDays)
     expect(days).toEqual([...days].sort((a, b) => a - b))
+  })
+
+  // WS4 (ajustes de negocio): el plazo es una política de la organización, no
+  // una constante. La función pura recibe los días configurados; sin argumento
+  // conserva el default histórico para no cambiar nada donde nadie configuró.
+  it("usa los plazos configurados que recibe por argumento", () => {
+    const custom = { critical: 1, high: 5, medium: 10, low: 45 }
+    expect(capaPriorityForCriticality("critical", custom).dueInDays).toBe(1)
+    expect(capaPriorityForCriticality("high", custom).dueInDays).toBe(5)
+    expect(capaPriorityForCriticality("medium", custom).dueInDays).toBe(10)
+    expect(capaPriorityForCriticality("low", custom).dueInDays).toBe(45)
+  })
+
+  it("sin argumento (o con una criticidad desconocida) sigue el default 3/7/15/30", () => {
+    expect(capaPriorityForCriticality("critical").dueInDays).toBe(DEFAULT_CAPA_TARGETS.critical)
+    expect(capaPriorityForCriticality("high").dueInDays).toBe(DEFAULT_CAPA_TARGETS.high)
+    expect(capaPriorityForCriticality("medium").dueInDays).toBe(DEFAULT_CAPA_TARGETS.medium)
+    expect(capaPriorityForCriticality("low").dueInDays).toBe(DEFAULT_CAPA_TARGETS.low)
+    // Cualquier valor no listado cae a media, con el plazo configurado de media.
+    expect(capaPriorityForCriticality("desconocida", { critical: 1, high: 2, medium: 9, low: 10 }).dueInDays).toBe(9)
+  })
+
+  it("`requiresImmediateStop` no depende del plazo configurado", () => {
+    const custom = { critical: 30, high: 1, medium: 1, low: 1 }
+    expect(capaPriorityForCriticality("critical", custom).requiresImmediateStop).toBe(true)
+    for (const criticality of ["high", "medium", "low"]) {
+      expect(capaPriorityForCriticality(criticality, custom).requiresImmediateStop).toBe(false)
+    }
   })
 })
 

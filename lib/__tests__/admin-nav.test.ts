@@ -78,12 +78,13 @@ describe("getAdminAreas", () => {
     expect(fleet?.href).toBe("/admin/flota-catalogos")
   })
 
-  it("returns all 7 categories, in order, with a full admin permission set", () => {
+  it("returns all 8 categories, in order, with a full admin permission set", () => {
     const areas = getAdminAreas(sessionWithPermissions(ALL_ADMIN_PERMISSIONS))
 
     expect(areas.map((area) => area.id)).toEqual([
       "catalogos",
       "plataforma",
+      "parametros-negocio",
       "personas",
       "comunicaciones",
       "activos",
@@ -93,6 +94,7 @@ describe("getAdminAreas", () => {
     expect(areas.map((area) => area.label)).toEqual([
       "Catálogos",
       "Configuración de plataforma",
+      "Parámetros de negocio",
       "Personas y acceso",
       "Comunicaciones e integraciones",
       "Activos operativos",

@@ -58,7 +58,7 @@ import { recordAudit } from "@/lib/audit"
 import { fuelEquipmentTypeSchema, fuelEquipmentTypeSlug } from "@/lib/combustibles/validation"
 import { nanoid } from "@/lib/id"
 import { plateMatchKey } from "@/lib/combustibles/xlsx-utils"
-import { getFleetAdminSettings } from "@/lib/services/system-settings"
+import { NEW_VEHICLE_OPERATIONAL_STATUS } from "@/lib/services/system-settings"
 import { createWorksiteTx } from "@/lib/services/worksite-create"
 import { setWorksiteActive } from "@/lib/services/worksite-lifecycle"
 
@@ -287,7 +287,7 @@ async function runVehicleRegistrations(apply: boolean, actor: Actor, report: Rep
     .from(fuelVehicles).innerJoin(worksites, eq(worksites.id, fuelVehicles.worksiteId))
   const existingByPlate = new Map(existing.map((row) => [plateMatchKey(row.plate), row.worksite]))
   const types = await db.select().from(fuelEquipmentTypes).where(inArray(fuelEquipmentTypes.slug, ["camion", "tracto", "camioneta", "minibus", "casa-rodante"]))
-  const { defaultVehicleStatus } = await getFleetAdminSettings()
+  const defaultVehicleStatus = NEW_VEHICLE_OPERATIONAL_STATUS
   for (const plan of VEHICLES) {
     const action = `alta ${plan.code ?? "sin código"} en «${plan.worksite}»`
     // Un vehículo que ya existe no se mueve: su faena pudo decidirla alguien. Si

@@ -16,6 +16,7 @@ import {
 import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
 import { computeLineSubtotal, computeOrderTotals } from "@/lib/order-totals"
+import { documentDay, getIvaAt } from "@/lib/settings/taxes"
 import { invoicePriceEvidence, setProductSupplierPriceTx } from "@/lib/services/product-supplier-prices"
 import {
   formatInvoiceReconciliationIssues,
@@ -207,6 +208,10 @@ export async function acceptPurchaseOrderInvoiceReconciliation(
         worksiteId: purchaseOrders.worksiteId,
         supplierId: purchaseOrders.supplierId,
         status: purchaseOrders.status,
+        // Fecha del documento: con ella se resuelve el IVA que corresponde a
+        // esta OC al recalcular sus totales (ver `applyPendingCostsTx`).
+        issuedAt: purchaseOrders.issuedAt,
+        createdAt: purchaseOrders.createdAt,
       })
       .from(purchaseOrders)
       .where(eq(purchaseOrders.id, input.purchaseOrderId))
@@ -237,7 +242,15 @@ export async function acceptPurchaseOrderInvoiceReconciliation(
       throw new Error("No se puede aceptar la conciliación mientras la cantidad facturada exceda lo recibido del proveedor")
     }
 
-    await applyPendingCostsTx(tx, order.id, input.pendingCosts ?? [], input.userId, input.userEmail, order.code)
+    await applyPendingCostsTx(
+      tx,
+      order.id,
+      input.pendingCosts ?? [],
+      input.userId,
+      input.userEmail,
+      order.code,
+      documentDay(order.issuedAt, order.createdAt),
+    )
     const catalogUpdates = await applyCatalogPricesTx(tx, {
       orderId: order.id,
       supplierId: order.supplierId,
@@ -289,6 +302,8 @@ async function applyPendingCostsTx(
   userId: string,
   userEmail: string | undefined,
   orderCode: string,
+  /** Fecha del documento de la OC: gobierna el IVA del recálculo. */
+  orderDate: string,
 ) {
   if (selections.length === 0) return
   const orderItemIds = [...new Set(selections.map((selection) => selection.purchaseOrderItemId))]
@@ -356,7 +371,8 @@ async function applyPendingCostsTx(
       eq(purchaseOrderItems.purchaseOrderId, orderId),
       ne(purchaseOrderItems.status, "cancelled"),
     ))
-  const totals = computeOrderTotals(liveLines)
+  const taxRate = await getIvaAt(orderDate, tx)
+  const totals = computeOrderTotals(liveLines, { taxRate })
   await tx.update(purchaseOrders).set({
     netAmount: totals.netAmount,
     taxAmount: totals.taxAmount,

@@ -6,6 +6,7 @@ import {
   createNotifications,
   getUserIdsWithPermissionForWorksite,
 } from "@/lib/services/notifications"
+import { getCapaEscalationDays } from "@/lib/settings/prevention"
 import { todayInChile } from "@/lib/utils"
 
 export interface CapaReminderResult {
@@ -50,6 +51,12 @@ export async function runPreventionCapaReminders(): Promise<CapaReminderResult> 
   // lleva. En UTC, entre las 20:00 y medianoche una acción que vence hoy se
   // notificaba como atrasada.
   const today = todayInChile()
+  // Desde cuántos días de atraso escala. Es un ajuste de negocio
+  // (`prevention.capa.escalation_days`, 0–90, default 3): 0 escala apenas la
+  // acción vence; 90 sólo deja escalar lo muy atrasado. La prioridad alta y
+  // crítica siguen escalando siempre, sin importar el día — la regla no se
+  // mezcla con el umbral configurable.
+  const escalationDays = await getCapaEscalationDays()
   const notified = new Set<string>()
   let assignedActions = 0
   let overdueActions = 0
@@ -120,7 +127,7 @@ export async function runPreventionCapaReminders(): Promise<CapaReminderResult> 
         dedupeKey: `capa-overdue:${action.id}:${action.targetDate}:owner`,
       })
 
-      if (overdueDays >= 3 || action.priority === "high" || action.priority === "critical") {
+      if (overdueDays >= escalationDays || action.priority === "high" || action.priority === "critical") {
         const escalation = closeByWs.get(action.worksiteId) ?? []
         escalation.forEach((id) => notified.add(id))
         await createNotifications(escalation, {

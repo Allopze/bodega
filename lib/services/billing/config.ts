@@ -14,6 +14,7 @@ import {
   readSettingsGroup,
   type SettingSource,
 } from "@/lib/services/encrypted-settings"
+import { getBillingMatchSettings } from "@/lib/settings/billing"
 
 /* ── Sincronización de ventas (FacturaEnLínea) ───────────────────────────── */
 
@@ -201,6 +202,17 @@ export function readReconciliationConfig(): ReconciliationConfig {
     amountToleranceClp: parsePositiveInt(process.env.BILLING_MATCH_AMOUNT_TOLERANCE_CLP, 1000),
     dateWindowDays: parsePositiveInt(process.env.BILLING_MATCH_DATE_WINDOW_DAYS, 60),
   }
+}
+
+/**
+ * Configuración vigente de la conciliación: lo guardado desde Facturación ›
+ * Sincronización gana y el `.env` es el respaldo, clave por clave. Es la que usa
+ * el motor de sugerencias (`reconciliation.ts`); `readReconciliationConfig`
+ * queda como la lectura de entorno, sin BD, para scripts y respaldo.
+ */
+export async function loadReconciliationConfig(): Promise<ReconciliationConfig> {
+  const env = readReconciliationConfig()
+  return getBillingMatchSettings(env)
 }
 
 /* ── Antigüedad de deuda ─────────────────────────────────────────────────── */

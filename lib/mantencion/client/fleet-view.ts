@@ -1,7 +1,7 @@
 import type { CatalogEquipment, MantCatalog } from "../contracts"
 import { nameKey } from "../normalize"
 import { currentReading, daysBetween } from "../readings"
-import { equipmentStatus, newerPreventive, WORKSHOP_UPDATE_DAYS, type PreventiveRef } from "../status"
+import { equipmentStatus, newerPreventive, NEXT_THRESHOLD, WORKSHOP_UPDATE_DAYS, type PreventiveRef } from "../status"
 import type { MantEquipmentStatus, MantReading, MantScheduleSnapshot } from "../types"
 import { todayInChile } from "@/lib/utils"
 import { equipmentFromWorkOrder, recordApplies } from "./ot-model"
@@ -89,7 +89,18 @@ export function schedulesById(catalog: MantCatalog | null | undefined): Map<stri
   return new Map((catalog?.schedules ?? []).map((schedule) => [schedule.id, schedule]))
 }
 
-export function buildRow(eq: CatalogEquipment, schedule: MantScheduleSnapshot | null, queue: readonly QueueRecordItem[], worksiteIds: ReadonlySet<string>): FleetRow {
+/**
+ * `nextThreshold` es el umbral de «Próxima» como fracción (0,15 = 15 %), el ajuste `mant.next_threshold_pct`. El
+ * teléfono no lee la base: lo recibe de quien arma las filas y, sin él, cae al valor por defecto de `NEXT_THRESHOLD`
+ * para que una versión vieja del catálogo no cambie el semáforo.
+ */
+export function buildRow(
+  eq: CatalogEquipment,
+  schedule: MantScheduleSnapshot | null,
+  queue: readonly QueueRecordItem[],
+  worksiteIds: ReadonlySet<string>,
+  nextThreshold: number = NEXT_THRESHOLD,
+): FleetRow {
   const mine = queue.filter((item) => item.summary.vehicleId === eq.id)
   const initial: MantReading | null = eq.initialReading ? { value: eq.initialReading.value, date: eq.initialReading.date, source: "Lectura inicial" } : null
   const readings: MantReading[] = eq.readings.map((reading) => ({ value: reading.value, date: reading.date, source: reading.source }))
@@ -111,7 +122,7 @@ export function buildRow(eq: CatalogEquipment, schedule: MantScheduleSnapshot | 
   }
 
   const status: MantEquipmentStatus = mine.length > 0 && schedule
-    ? equipmentStatus({ retired: false, intervals: schedule.intervals, cyclic: schedule.cyclic, readings, initial, lastPreventive, coveredMilestone: chain.covered, milestoneUnresolved: chain.unresolved })
+    ? equipmentStatus({ retired: false, intervals: schedule.intervals, cyclic: schedule.cyclic, readings, initial, lastPreventive, coveredMilestone: chain.covered, milestoneUnresolved: chain.unresolved }, { nextThreshold })
     : {
         state: eq.state,
         currentReading: currentReading(readings, initial),
@@ -125,12 +136,16 @@ export function buildRow(eq: CatalogEquipment, schedule: MantScheduleSnapshot | 
   return { eq, schedule, status, readings, initial, recentPreventives, chain, mine: worksiteIds.has(eq.worksiteId) }
 }
 
-export function buildRows(stored: StoredCatalog | null, queue: readonly QueueItem[]): FleetRow[] {
+export function buildRows(
+  stored: StoredCatalog | null,
+  queue: readonly QueueItem[],
+  nextThreshold: number = NEXT_THRESHOLD,
+): FleetRow[] {
   if (!stored) return []
   const schedules = schedulesById(stored.catalog)
   const worksiteIds = new Set(stored.catalog.user.worksiteIds)
   const local = localRecords(queue, stored.catalog)
-  return allEquipment(stored).map((eq) => buildRow(eq, eq.scheduleId ? schedules.get(eq.scheduleId) ?? null : null, local, worksiteIds))
+  return allEquipment(stored).map((eq) => buildRow(eq, eq.scheduleId ? schedules.get(eq.scheduleId) ?? null : null, local, worksiteIds, nextThreshold))
 }
 
 /** «KA-140 · SGCP-84», o sólo el código cuando el equipo no tiene patente propia. */

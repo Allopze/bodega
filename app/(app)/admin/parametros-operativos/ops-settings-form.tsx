@@ -90,11 +90,14 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
         </Field>
       </Section>
 
-      <Section title="Exportaciones" description="Tope de filas por archivo al exportar listados.">
+      <Section
+      title="Exportaciones"
+        description="Tope de filas por archivo al exportar listados. Lo aplican la ruta de Reportes y los Excel de Stock y Kardex; la exportación de facturas emitidas conserva su propio tope de 5.000 filas porque pagina la consulta de a 200."
+      >
         <Field
         label="Máximo de filas por exportación"
           htmlFor="exportMaxRows"
-          helper={`Predeterminado: ${defaults.exportMaxRows}. Rango permitido: 100 a 100.000.`}
+          helper={`Predeterminado: ${defaults.exportMaxRows}. Rango permitido: 100 a 100.000. Al superarlo, el archivo se corta y queda avisado en su hoja de metadatos.`}
           error={state.fieldErrors?.exportMaxRows?.[0]}
         >
           <Input
@@ -192,7 +195,10 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
         </Field>
       </Section>
 
-      <Section title="Notificaciones" description="Cuánto tiempo se conservan las notificaciones leídas antes de purga.">
+      <Section
+      title="Notificaciones"
+        description="Cuánto tiempo se conservan las notificaciones leídas antes de purga. La purga corre sola todos los días (job «notifications-retention»); las notificaciones sin leer nunca se borran por antigüedad."
+      >
         <Field
         label="Retención (días)"
           htmlFor="notificationRetentionDays"
@@ -232,12 +238,15 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
         </Field>
       </Section>
 
-      <Section title="Evidencias PDTP" description="Tamaño máximo y retención de las fotos asociadas a las ejecuciones PDTP.">
+      <Section
+      title="Evidencias PDTP"
+        description="Tamaño máximo y retención de las fotos asociadas a las ejecuciones PDTP. La retención la revisa un job mensual: en modo de prueba sólo informa, y nunca borra evidencia vinculada a una ejecución, CAPA u ocurrencia, menos aún si el caso sigue abierto."
+      >
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field
           label="Foto máxima (MB)"
             htmlFor="pdtpEvidenceMaxMb"
-            helper={`Predeterminado: ${defaults.pdtpEvidenceMaxMb}. Rango: 1 a 100 MB.`}
+            helper={`Predeterminado: ${defaults.pdtpEvidenceMaxMb}. Rango: 1 a 100 MB. La subida rechaza el archivo sobre este tamaño y el mensaje muestra este mismo valor.`}
             error={state.fieldErrors?.pdtpEvidenceMaxMb?.[0]}
           >
             <Input
@@ -254,7 +263,7 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
           <Field
           label="Retención (días)"
             htmlFor="pdtpEvidenceRetentionDays"
-            helper={`Predeterminado: ${defaults.pdtpEvidenceRetentionDays}. Rango: 30 a 3.650 días.`}
+            helper={`Predeterminado: ${defaults.pdtpEvidenceRetentionDays}. Rango: 30 a 3.650 días. El borrado real de archivos no vinculados exige además la variable de servidor PDTP_EVIDENCE_RETENTION_DELETE=true; sin ella, la corrida mensual queda en el informe.`}
             error={state.fieldErrors?.pdtpEvidenceRetentionDays?.[0]}
           >
             <Input

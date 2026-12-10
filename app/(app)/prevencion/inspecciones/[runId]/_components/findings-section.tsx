@@ -20,7 +20,7 @@ import type { FindingInfo } from "./types"
 
 export type FindingsSectionModel = Pick<
   RunViewModel,
-  "run" | "findings" | "assignees" | "canExecute" | "canReview" | "canRequestRecharge"
+  "run" | "findings" | "assignees" | "canExecute" | "canReview" | "canRequestRecharge" | "capaTargets"
 >
 
 /** Qué acciones corresponden a un hallazgo, según el estado de la ejecución y los permisos de quien mira. */
@@ -93,7 +93,7 @@ function FindingActions({ finding, model, onAction, className }: {
  * si se monta (`showFindings`).
  */
 export function FindingsSection({ model }: { model: FindingsSectionModel }) {
-  const { run, findings, assignees, canRequestRecharge } = model
+  const { run, findings, assignees, canRequestRecharge, capaTargets } = model
   const [capaId, setCapaId] = React.useState<string | null>(null)
   const [closeId, setCloseId] = React.useState<string | null>(null)
   const byId = (id: string | null) => (id ? findings.find((item) => item.id === id) : undefined)
@@ -183,6 +183,7 @@ export function FindingsSection({ model }: { model: FindingsSectionModel }) {
           key={capaFinding.id}
           finding={capaFinding}
           assignees={assignees}
+          capaTargets={capaTargets}
           subjectIsVehicle={!!run.subjectVehicleId}
           open
           onOpenChange={(next) => { if (!next) setCapaId(null) }}

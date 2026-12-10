@@ -9,6 +9,7 @@ import { recordAudit } from "@/lib/audit"
 import { todayInChile } from "@/lib/utils"
 import { assertTiGlobalAccess, type TiWorksiteScope } from "./scope"
 import { licenseScopeCondition } from "./licenses"
+import { warrantyWindowEndDate } from "./warranty"
 
 export interface CreateSupplierLinkInput {
   supplierId: string
@@ -195,11 +196,13 @@ export async function listAssetsByWarranty(filters: {
   if (filters.supplierId) conditions.push(eq(itAssets.supplierId, filters.supplierId))
   if (filters.scope) conditions.push(filters.scope)
 
-  const today = sql`${todayInChile()}`
+  const today = todayInChile()
   if (filters.window === "active") conditions.push(sql`${itAssets.warrantyEndDate} >= ${today}`)
-  if (filters.window === "expiring_30") conditions.push(sql`${itAssets.warrantyEndDate} >= ${today} AND ${itAssets.warrantyEndDate} <= (${today}::date + 30)::text`)
-  if (filters.window === "expiring_60") conditions.push(sql`${itAssets.warrantyEndDate} >= ${today} AND ${itAssets.warrantyEndDate} <= (${today}::date + 60)::text`)
-  if (filters.window === "expiring_90") conditions.push(sql`${itAssets.warrantyEndDate} >= ${today} AND ${itAssets.warrantyEndDate} <= (${today}::date + 90)::text`)
+  // Ventanas de reporte 30/60/90: el borde sale de la misma función que el
+  // cron y el inventario (`warrantyWindowEndDate`), no de un literal por caso.
+  if (filters.window === "expiring_30") conditions.push(sql`${itAssets.warrantyEndDate} >= ${today} AND ${itAssets.warrantyEndDate} <= ${warrantyWindowEndDate(30, today)}`)
+  if (filters.window === "expiring_60") conditions.push(sql`${itAssets.warrantyEndDate} >= ${today} AND ${itAssets.warrantyEndDate} <= ${warrantyWindowEndDate(60, today)}`)
+  if (filters.window === "expiring_90") conditions.push(sql`${itAssets.warrantyEndDate} >= ${today} AND ${itAssets.warrantyEndDate} <= ${warrantyWindowEndDate(90, today)}`)
   if (filters.window === "expired") conditions.push(sql`${itAssets.warrantyEndDate} < ${today}`)
 
   return db

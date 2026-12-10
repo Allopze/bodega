@@ -44,7 +44,7 @@ import { matchVehicle, plateKey } from "@/lib/mantencion/equipment-identity"
 import { nameKey } from "@/lib/mantencion/normalize"
 import { nanoid } from "@/lib/id"
 import { classifyFleetOwnerName, createFleetOwnerTx } from "@/lib/services/fleet-owners"
-import { getFleetAdminSettings } from "@/lib/services/system-settings"
+import { NEW_VEHICLE_OPERATIONAL_STATUS } from "@/lib/services/system-settings"
 import { readInventoryOwners, type InventoryOwnerRow } from "./apply-trinorma-maestros"
 
 const REASON = "Alta de equipos del consolidado de mantención que faltaban en la flota (Trinorma, 2026-11-21)"
@@ -112,7 +112,7 @@ export async function applyTrinormaEquiposFaltantes(options: { actorEmail: strin
   if (!actorRow) throw new Error(`No hay un usuario activo con el correo ${options.actorEmail}: la bitácora necesita un responsable.`)
   const actor: Actor = { userId: actorRow.id, email: actorRow.email }
   const report: EquiposReport = { outcomes: [], skipped: SKIPPED_EQUIPMENT }
-  const { defaultVehicleStatus } = await getFleetAdminSettings()
+  const defaultVehicleStatus = NEW_VEHICLE_OPERATIONAL_STATUS
   try {
     await db.transaction(async (tx) => {
       const sites = new Map((await tx.select({ id: worksites.id, code: worksites.code, name: worksites.name }).from(worksites)).map((site) => [site.code, site]))

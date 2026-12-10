@@ -60,16 +60,23 @@ export async function markAllNotificationsRead(userId: string): Promise<void> {
 }
 
 /**
- * Delete read notifications older than `days` (default 90).
- * Call periodically from a cron job or admin action.
+ * Delete read notifications older than `days` (default 90) and return how many
+ * rows were removed.
+ *
+ * `days` lo decide `ops.notifications.retention_days`: lo pasan tanto la purga
+ * manual de /admin/notificaciones como el cron `notifications-retention`.
+ * Devuelve el conteo para que la corrida del cron informe algo distinto de
+ * «no falló».
  */
-export async function cleanupOldNotifications(days = 90): Promise<void> {
+export async function cleanupOldNotifications(days = 90): Promise<number> {
   const cutoff = new Date()
   cutoff.setDate(cutoff.getDate() - days)
 
-  await db
+  const deleted = await db
     .delete(notifications)
     .where(and(eq(notifications.isRead, true), sql`${notifications.createdAt} < ${cutoff.toISOString()}`))
+    .returning({ id: notifications.id })
+  return deleted.length
 }
 
 export interface AdminNotificationRow extends NotificationRow {

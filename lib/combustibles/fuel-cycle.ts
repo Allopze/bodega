@@ -10,14 +10,24 @@ import { worksiteScopeSql } from "@/lib/auth/scope"
 import { MAX_FUTURE_SKEW_MS } from "@/lib/combustibles/field-load-rules"
 import { accountableFuelLoadsWhere } from "@/lib/combustibles/load-status"
 import type { TankDailyFlow } from "@/lib/combustibles/tank-level"
+import {
+  DEFAULT_FUEL_CYCLE_NORMAL_PCT,
+  DEFAULT_FUEL_CYCLE_WARNING_PCT,
+  getFuelCycleThresholds,
+  type FuelCycleThresholds,
+  type ResolvedFuelCycleThresholds,
+} from "@/lib/settings/fuel"
 
-/** ponytail: Umbral máximo de diferencia porcentual considerado "normal" en el
- *  semáforo del ciclo. Pendiente de hacer configurable por faena (sección 12). */
-export const CYCLE_DIFF_NORMAL_PCT = 2
+/**
+ * Umbral global por defecto. El valor efectivo vive en el ajuste
+ * (`fuel.cycle.normal_pct`) y, por faena, en `worksite_fuel_settings`; estas
+ * constantes son el default documentado y el respaldo de las funciones puras
+ * cuando nadie pasa tolerancia.
+ */
+export const CYCLE_DIFF_NORMAL_PCT = DEFAULT_FUEL_CYCLE_NORMAL_PCT
 
-/** ponytail: Umbral máximo de diferencia porcentual considerado "advertencia"
- *  (por encima = crítico). Pendiente de hacer configurable por faena (sección 12). */
-export const CYCLE_DIFF_WARNING_PCT = 5
+/** Umbral global de advertencia por defecto (sobre esto = crítico). */
+export const CYCLE_DIFF_WARNING_PCT = DEFAULT_FUEL_CYCLE_WARNING_PCT
 
 export const fuelCycleMovementSchema = z.object({
   eventType: z.enum(["received", "transfer", "tank_delivery", "direct_delivery"]),
@@ -176,11 +186,32 @@ export function compareCycleAmounts(left: CycleAmount | null, right: CycleAmount
 
 export type DifferenceSeverity = "normal" | "warning" | "critical" | "unavailable"
 
-export function differenceSeverity(difference: CycleDifference): DifferenceSeverity {
+/**
+ * `true` cuando `magnitude` no supera el umbral. El epsilon cubre el error de
+ * coma flotante del porcentaje: `(103 − 100) / 100 × 100` da
+ * `3.0000000000000027`, y sin margen un 3 % contra un umbral de 3 % saldría
+ * «advertencia» por una millonésima.
+ */
+const withinPct = (magnitude: number, limit: number) => magnitude <= limit + 1e-9
+
+/**
+ * Semáforo de la diferencia de ciclo.
+ *
+ * `thresholds` llega resuelto desde el servidor (global o de la faena); sin él
+ * se usan los globales por defecto, que es lo que necesitan las pruebas puras y
+ * cualquier llamador que todavía no consulte el ajuste.
+ */
+export function differenceSeverity(
+  difference: CycleDifference,
+  thresholds: FuelCycleThresholds = {
+    normalPct: CYCLE_DIFF_NORMAL_PCT,
+    warningPct: CYCLE_DIFF_WARNING_PCT,
+  },
+): DifferenceSeverity {
   if (difference.status === "unavailable" || difference.percent === null) return "unavailable"
   const magnitude = Math.abs(difference.percent)
-  if (magnitude <= CYCLE_DIFF_NORMAL_PCT) return "normal"
-  if (magnitude <= CYCLE_DIFF_WARNING_PCT) return "warning"
+  if (withinPct(magnitude, thresholds.normalPct)) return "normal"
+  if (withinPct(magnitude, thresholds.warningPct)) return "warning"
   return "critical"
 }
 
@@ -207,6 +238,10 @@ const chileBefore = (column: AnyPgColumn, from: string) =>
   sql`(${column} at time zone 'America/Santiago')::date < ${from.slice(0, 10)}::date`
 
 export async function getFuelCycleComparison(session: Session, filters: { worksiteId?: string; productId?: string; from: string; to: string }) {
+  // La tolerancia se resuelve acá, no en la pantalla: es la misma que decide el
+  // semáforo y la que la vista muestra. Sin faena en el filtro se usa el par
+  // global; con faena, su fila (si existe) o el global para lo que herede.
+  const thresholds: ResolvedFuelCycleThresholds = await getFuelCycleThresholds(filters.worksiteId)
   const movementWhere = and(chileDayRange(fuelCycleMovements.occurredAt, filters.from, filters.to), filters.worksiteId ? eq(fuelCycleMovements.worksiteId, filters.worksiteId) : undefined, filters.productId ? eq(fuelCycleMovements.productId, filters.productId) : undefined, worksiteScopeSql(session, fuelCycleMovements.worksiteId))
   const registeredWhere = and(accountableFuelLoadsWhere(), gte(fuelLoads.loadDate, filters.from.slice(0, 10)), lte(fuelLoads.loadDate, filters.to.slice(0, 10)), filters.worksiteId ? eq(fuelLoads.worksiteId, filters.worksiteId) : undefined, filters.productId ? eq(fuelLoads.productId, filters.productId) : undefined, worksiteScopeSql(session, fuelLoads.worksiteId))
   // La PWA es la fuente real de lo entregado desde la estanque: registra litros,
@@ -233,7 +268,7 @@ export async function getFuelCycleComparison(session: Session, filters: { worksi
   // tile mostraba «Registrado 0 L» como si no hubiera registrado nada. Se llama
   // por lo que es —la pantalla la rotula «Facturado»— y con cero filas se
   // devuelve `null` para que la etapa diga «sin registros» en vez de un 0 falso.
-  return { received, registered, delivered, differences: { receivedVsRegistered: compareCycleAmounts(received, registered), receivedVsDelivered: compareCycleAmounts(received, delivered) } }
+  return { received, registered, delivered, differences: { receivedVsRegistered: compareCycleAmounts(received, registered), receivedVsDelivered: compareCycleAmounts(received, delivered) }, thresholds }
 }
 
 export interface FuelStorageBalance {

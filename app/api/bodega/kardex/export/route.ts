@@ -7,10 +7,9 @@ import { type NextRequest, NextResponse } from "next/server"
 import { auth } from "@/lib/auth/auth"
 import { can } from "@/lib/auth/can"
 import { getKardexExport } from "@/lib/services/stock"
+import { getExportMaxRows } from "@/lib/services/system-settings"
 import { logger } from "@/lib/logger"
 import { encodeContentDisposition } from "@/lib/utils"
-
-const MAX_EXPORT_ROWS = 10_000
 
 /** Mismo criterio que `parseListParams`: lo que no sea `YYYY-MM-DD` se descarta
  *  en vez de viajar crudo a la consulta. */
@@ -39,10 +38,12 @@ export async function GET(req: NextRequest) {
   const type = req.nextUrl.searchParams.get("tipo") || undefined
 
   try {
+    // Tope del ajuste `ops.export.max_rows`, no una constante local (WS7).
+    const maxRows = await getExportMaxRows()
     const { buffer, filename, truncated } = await getKardexExport(
       session,
       { worksiteId, productId, from, to, q, type },
-      MAX_EXPORT_ROWS,
+      maxRows,
     )
 
     return new NextResponse(buffer, {

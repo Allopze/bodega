@@ -81,6 +81,7 @@ export function DeliveryForm({
   workers,
   stockProducts,
   today,
+  backdatingDays = MAX_DELIVERY_BACKDATING_DAYS,
   initialSourceWorksiteId,
   initialProductId,
   initialRequestItemId,
@@ -92,6 +93,12 @@ export function DeliveryForm({
   stockProducts: DeliveryStockProductOption[]
   /** Hoy en hora de Chile, calculado en el servidor: no depende del reloj del navegador. */
   today: string
+  /**
+   * Días de retroactividad admitidos (`warehouse.delivery_backdating_days`),
+   * leídos en el servidor. El default es el documentado, para los llamadores
+   * que no consultan el ajuste.
+   */
+  backdatingDays?: number
   initialSourceWorksiteId?: string
   initialProductId?: string
   /** "Entregar" desde EPP por entregar: la línea que se agregue lleva este vínculo. */
@@ -135,14 +142,14 @@ export function DeliveryForm({
   // El éxito se atiende aquí y no en un efecto: el padre pasa `onSuccess` en
   // línea, y un efecto que dependiera de él se re-disparaba (toast y refresh
   // duplicados) mientras el sheet anima su cierre.
-  // El mismo id en cada reintento hasta que el servidor confirma: si la señal se cayó después de guardar, el
+  // El mismo id en cada reintento hasta que el servidor responde OK: si la señal se cayó después de guardar, el
   // reintento devuelve la entrega ya registrada en vez de descontar el stock otra vez.
   const submission = useClientSubmissionId()
   const [state, action] = useFormAction<FormActionState>(async (prev, formData) => {
     submission.stamp(formData)
     const result = await registerWorkerDeliveryAction(prev, formData)
     if (result.ok && result.message) {
-      // Confirmada: el formulario queda abierto para otra entrega, que es otro envío.
+      // Guardada: el formulario queda abierto para otra entrega, que es otro envío.
       submission.rotate()
       toast.success(result.message)
       router.refresh()
@@ -377,7 +384,7 @@ export function DeliveryForm({
           required
           // ENT-003 (auditoría 2026-09-14): decía "cualquier fecha pasada", y
           // era literal: una entrega podía fecharse en un período ya informado.
-          helper={`Por defecto hoy. Se admite hasta ${MAX_DELIVERY_BACKDATING_DAYS} días de retroactividad (desde el ${earliestDeliveryDate(today)}).`}
+          helper={`Por defecto hoy. Se admite hasta ${backdatingDays} ${backdatingDays === 1 ? "día" : "días"} de retroactividad (desde el ${earliestDeliveryDate(today, backdatingDays)}).`}
           error={state.fieldErrors?.deliveredAt?.[0]}
         >
           <DatePicker
@@ -388,7 +395,7 @@ export function DeliveryForm({
             ariaLabel="Fecha de entrega"
             value={deliveredAt}
             onChange={setDeliveredAt}
-            min={earliestDeliveryDate(today)}
+            min={earliestDeliveryDate(today, backdatingDays)}
             max={today}
             error={Boolean(state.fieldErrors?.deliveredAt?.[0])}
           />

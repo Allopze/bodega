@@ -278,7 +278,7 @@ describe("evaluateRequestQuotations", () => {
     expect(evaluateRequestQuotations({ items: [item], requestType: "repuestos", quotationThresholdClp: 500_000 }))
       .toEqual({ thresholdClp: 500_000, message: null })
     expect(evaluateRequestQuotations({ items: [item], requestType: "servicios", quotationThresholdClp: 500_000 }))
-      .toEqual({ thresholdClp: null, message: quotationRequirementMessage("needs_quotation", null) })
+      .toEqual({ thresholdClp: 0, message: quotationRequirementMessage("needs_quotation", 0) })
   })
 })
 

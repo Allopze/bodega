@@ -506,6 +506,15 @@ services:
         45 6 * * * CRON_SECRET="$$CRON_SECRET" node /app/scripts/cron-runner.mjs prevention-miper-daily-sweep >/proc/1/fd/1 2>&1
         # Plazos de documentos de flota, revisiones de MIPER y derechos del titular.
         55 6 * * * CRON_SECRET="$$CRON_SECRET" node /app/scripts/cron-runner.mjs deadline-reminders >/proc/1/fd/1 2>&1
+        # Compras — OC con fecha estimada de entrega vencida y aún abierta.
+        10 7 * * * CRON_SECRET="$$CRON_SECRET" node /app/scripts/cron-runner.mjs purchase-orders-overdue >/proc/1/fd/1 2>&1
+        # Notificaciones — purga de las leídas según ops.notifications.retention_days.
+        # Desfasada del resto de los barridos de la madrugada.
+        50 4 * * * CRON_SECRET="$$CRON_SECRET" node /app/scripts/cron-runner.mjs notifications-retention >/proc/1/fd/1 2>&1
+        # Evidencia PDTP — retención mensual: reporta vencidas y sólo borra las
+        # no vinculadas si PDTP_EVIDENCE_RETENTION_DELETE=true. Corre en modo
+        # seguro por defecto, igual que el GC de huérfanos.
+        20 5 1 * * CRON_SECRET="$$CRON_SECRET" node /app/scripts/cron-runner.mjs pdtp-evidence-retention >/proc/1/fd/1 2>&1
         # Incidentes — cada hora: el carril de notificación avisa en la ventana
         # de 6 h previa al plazo legal, y una corrida diaria la saltaría entera.
         10 * * * * CRON_SECRET="$$CRON_SECRET" node /app/scripts/cron-runner.mjs prevention-incident-reminders >/proc/1/fd/1 2>&1

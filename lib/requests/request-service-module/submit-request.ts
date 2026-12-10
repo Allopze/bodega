@@ -4,6 +4,7 @@ import { fuelVehicles, purchaseRequests, purchaseRequestItems } from "@/db/schem
 import { recordAudit, recordStatusChange } from "@/lib/audit"
 import { submitItemTx } from "@/lib/services/item-state"
 import { getOperationalSettings } from "@/lib/services/system-settings"
+import { getQuotationRules } from "@/lib/settings/purchasing"
 import { inactiveRequestProductsMessage } from "../inactive-request-products"
 import {
   estimatedRequestTotal,
@@ -74,16 +75,21 @@ export async function submitRequest(
     if (inactiveMessage) throw new Error(inactiveMessage)
 
     /*
-     * Regla única de cotizaciones (`quotation-requirement.ts`). Sin ninguna
-     * cotización la solicitud sólo nace con salida si es de repuestos y está
-     * bajo el umbral (o va por la vía rápida): se aprueba con
-     * `approveWithoutQuotation`. En servicios `thresholdClp` es null y rige la
-     * regla de siempre: aprobar sólo ocurre al seleccionar una ganadora, y
-     * adjuntarlas exige estado 'draft', al que ya no se vuelve.
+     * Regla única de cotizaciones (`quotation-requirement.ts`), con los ajustes
+     * de negocio leídos DENTRO de esta transacción y con su `tx`: la lectura
+     * tiene que ver lo mismo que la escritura (y con PGlite de una sola conexión,
+     * leer con `db` aquí colgaría). El umbral de repuestos sigue viviendo en
+     * Parámetros operativos; el de servicios y el mínimo de cotizaciones son
+     * claves nuevas (`lib/settings/purchasing.ts`).
      */
-    const thresholdClp = config.requestType === "repuestos"
+    const quotationRules = await getQuotationRules(tx)
+    const isRepuestos = config.requestType === "repuestos"
+    // La vía rápida es sólo de repuestos: en servicios el umbral puede eximir,
+    // pero ni la OT vinculada ni el equipo detenido rebajan las cotizaciones.
+    const allowFastPath = isRepuestos
+    const thresholdClp = isRepuestos
       ? (await getOperationalSettings(tx)).repuestosQuotationThresholdClp
-      : null
+      : quotationRules.servicesThresholdClp
 
     // La OT vinculada se valida al guardar el borrador, pero puede haberse
     // cerrado o anulado desde entonces: la vía rápida cuelga de que siga abierta.
@@ -128,17 +134,20 @@ export async function submitRequest(
     if (!skipsQuotationRule) {
       // Vía rápida: una OT vinculada, o un equipo que no está operativo. Por ítem:
       // una línea de vía rápida no exime a las demás (`fastPathCoversRequest`).
-      // Sólo se consulta la flota cuando la respuesta puede cambiar algo.
+      // Sólo se consulta la flota cuando la respuesta puede cambiar algo (sólo
+      // repuestos: en servicios la vía rápida no existe).
       const nonOperationalVehicles = new Set<string>()
-      const vehicleIds = [...new Set(items.flatMap((item) => (item.vehicleId && !item.workOrderId ? [item.vehicleId] : [])))]
-      if (thresholdClp !== null && vehicleIds.length > 0) {
+      const vehicleIds = allowFastPath
+        ? [...new Set(items.flatMap((item) => (item.vehicleId && !item.workOrderId ? [item.vehicleId] : [])))]
+        : []
+      if (vehicleIds.length > 0) {
         const vehicles = await tx
           .select({ id: fuelVehicles.id, operationalStatus: fuelVehicles.operationalStatus })
           .from(fuelVehicles)
           .where(inArray(fuelVehicles.id, vehicleIds))
         for (const vehicle of vehicles) if (vehicle.operationalStatus !== "operativo") nonOperationalVehicles.add(vehicle.id)
       }
-      const fastPathEligible = fastPathCoversRequest(items.map((item) => ({
+      const fastPathEligible = allowFastPath && fastPathCoversRequest(items.map((item) => ({
         quantity: item.quantity,
         estimatedUnitPrice: item.estimatedUnitPrice,
         fastPath: !!item.workOrderId || (!!item.vehicleId && nonOperationalVehicles.has(item.vehicleId)),
@@ -148,11 +157,13 @@ export async function submitRequest(
         quotationTotals: quotations.map((quotation) => Number(quotation.totalAmount)),
         estimatedTotal: estimatedRequestTotal(items),
         thresholdClp,
+        minQuotations: quotationRules.minCount,
+        allowFastPath,
         urgency: request.urgency,
         fastPathEligible,
         hasJustification: !!request.notes?.trim(),
       })
-      if (!verdict.ok) throw new Error(quotationRequirementMessage(verdict.reason, thresholdClp))
+      if (!verdict.ok) throw new Error(quotationRequirementMessage(verdict.reason, thresholdClp, quotationRules.minCount))
     }
 
     for (const item of items) {
@@ -183,7 +194,15 @@ export async function submitRequest(
       entityId:   input.requestId,
       entityCode: request.code,
       oldState:   { status: request.status },
-      newState:   { status: "submitted", quotationCount: quotations.length, ...(skipsQuotationRule ? { quotationRuleSkipped: true } : {}) },
+      newState:   {
+        status: "submitted",
+        quotationCount: quotations.length,
+        // La regla que dejó pasar la solicitud queda en la traza: sin estos dos
+        // números, un cambio posterior del ajuste haría inexplicable el envío.
+        quotationMinCount: quotationRules.minCount,
+        quotationThresholdClp: thresholdClp,
+        ...(skipsQuotationRule ? { quotationRuleSkipped: true } : {}),
+      },
     }, tx)
   })
 }

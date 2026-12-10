@@ -9,6 +9,7 @@ import { nanoid } from "@/lib/id"
 import { nextCodeTx } from "@/lib/code-sequences"
 import { recordAudit } from "@/lib/audit"
 import { computeLineSubtotal, computeOrderTotals } from "@/lib/order-totals"
+import { documentDay, getIvaAt } from "@/lib/settings/taxes"
 import { addItemToPurchaseOrderTx } from "../item-state"
 import { lockRequestsForRollupTx } from "../item-state-module/rollup"
 import { getActiveOrderedQuantityTx, PURCHASE_COVERAGE_EPSILON } from "./purchasable-coverage"
@@ -228,6 +229,13 @@ export async function createOrdersBySupplier(input: CreateOrdersBySupplierInput)
       }
     }
 
+    // El IVA de una OC se congela con la tasa de su fecha de emisión (o de
+    // creación, que es la de hoy al nacer): una vigencia futura no puede
+    // reescribir los totales de una orden ya emitida. Se lee dentro de la
+    // transacción con `tx` — PGlite tiene una sola conexión.
+    const documentDate = documentDay(now)
+    const taxRate = await getIvaAt(documentDate, tx)
+
     for (const orderInput of input.orders) {
       const [activeSupplier] = await tx
         .select({ id: suppliers.id })
@@ -407,7 +415,7 @@ export async function createOrdersBySupplier(input: CreateOrdersBySupplierInput)
       }
 
       const code    = await nextCodeTx(tx, "OC", year)
-      const totals  = computeOrderTotals(orderInput.items)
+      const totals  = computeOrderTotals(orderInput.items, { taxRate })
       orderIds.push(orderId)
 
       const costCenterId = sourceItems[0]!.costCenterId

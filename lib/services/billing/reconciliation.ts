@@ -30,7 +30,7 @@ import { db } from "@/db"
 import { billingBankTransactions, billingInvoicePayments, billingInvoices } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { cleanRut } from "@/lib/rut"
-import { readReconciliationConfig } from "./config"
+import { loadReconciliationConfig } from "./config"
 import { absAmount, addAmounts, amountsWithinTolerance, compareAmounts, sumAmounts } from "./money"
 import { daysOverdue, recomputeInvoicePaymentStatus, recordInvoiceEvent, type PaymentStatusSnapshot } from "./invoices"
 
@@ -235,7 +235,9 @@ export async function generatePaymentSuggestions(
   options: { direction?: "sale" | "purchase"; limit?: number } = {},
 ): Promise<SuggestionRunResult> {
   const direction = options.direction ?? "sale"
-  const config = readReconciliationConfig()
+  // Tolerancia y ventana vigentes: lo guardado en Facturación › Sincronización,
+  // con el `.env` como respaldo (`loadReconciliationConfig`).
+  const config = await loadReconciliationConfig()
 
   const invoiceRows = await db
     .select({

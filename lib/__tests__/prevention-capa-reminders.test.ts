@@ -18,7 +18,10 @@ function selectRows(rows: unknown[]) {
   mockSelect.mockReturnValue({
     from: vi.fn().mockReturnValue({
       where: vi.fn().mockReturnValue({
+        // La consulta de CAPA encadena `orderBy().limit()`; la lectura de
+        // ajustes encadena `limit()` directo sobre `where()`.
         orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }),
+        limit: vi.fn().mockResolvedValue([]),
       }),
     }),
   })
