@@ -28,6 +28,7 @@ import {
   saveSubstanceAction,
   saveWasteRecordAction,
 } from "./actions"
+import { SIDREP_VERIFY_TEXT } from "./sidrep-verify-note"
 
 type Option = { value: string; label: string }
 
@@ -426,7 +427,7 @@ export function WasteRecordDialog({ record, worksites, hazardClasses, units, tri
             <Field label="Destinatario autorizado" error={fieldError("destinationName")}>
               <Input name="destinationName" maxLength={200} defaultValue={kept("destinationName") ?? record?.destinationName ?? ""} />
             </Field>
-            <Field label="N° de declaración SIDREP" error={fieldError("sidrepReference")}>
+            <Field label="N° de declaración SIDREP" hint={`Verificar: ${SIDREP_VERIFY_TEXT}`} error={fieldError("sidrepReference")}>
               <Input name="sidrepReference" maxLength={100} defaultValue={kept("sidrepReference") ?? record?.sidrepReference ?? ""} />
             </Field>
           </div>

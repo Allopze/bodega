@@ -66,6 +66,13 @@ export async function setPdtpProgramWorksites(
    * contradicen.
    */
   appliesToAllWorksites?: boolean,
+  /**
+   * PRG-16: transacción abierta de quien llama. El alta del programa elige sus
+   * faenas en el mismo acto: si esto falla, el programa recién creado no debe
+   * quedar a medias, así que corre dentro de la transacción del alta en vez de
+   * abrir la suya.
+   */
+  client?: Tx,
 ): Promise<PdtpProgramWorksite[]> {
   const uniqueIds = [...new Set(worksiteIds)]
   if (scope !== undefined && scope !== "all") {
@@ -73,7 +80,7 @@ export async function setPdtpProgramWorksites(
   }
   const now = new Date().toISOString()
 
-  return db.transaction(async (tx) => {
+  const run = async (tx: Tx) => {
     await tx.execute(sql`SELECT id FROM ${pdtpPrograms} WHERE id = ${programId} FOR UPDATE`)
     const [program] = await tx.select().from(pdtpPrograms).where(eq(pdtpPrograms.id, programId)).limit(1)
     if (!program) throw new Error("Programa PDTP no encontrado.")
@@ -122,7 +129,8 @@ export async function setPdtpProgramWorksites(
       tx,
     )
     return rows
-  })
+  }
+  return client ? run(client) : db.transaction(run)
 }
 
 /**

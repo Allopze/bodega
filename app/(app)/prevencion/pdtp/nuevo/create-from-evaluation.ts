@@ -13,7 +13,7 @@ import type { ActionState } from "@/lib/validation/prevention"
 import { pdtpProgramCreateSchema } from "@/lib/validation/prevention"
 import { formatDate } from "@/lib/utils"
 import { evaluationImprovementObjectiveName } from "./evaluation-improvements"
-import { applyNewProgramWorksites } from "./new-program-worksites"
+import { readNewProgramWorksiteIds } from "./new-program-worksites"
 
 const REVALIDATE = "/prevencion/pdtp"
 
@@ -42,12 +42,16 @@ export async function createPdtpProgramFromEvaluationAction(
       origin: formData.get("origin") || undefined,
       sourceProgramId: formData.get("sourceProgramId") || undefined,
     })
+    // PRG-16: las faenas elegidas se aplican en la transacción que crea el programa.
+    const worksiteScope = resolveWorksiteScope(session)
+    const worksiteIds = readNewProgramWorksiteIds(formData)
     const result = await createAnnualPdtpProgram({
       year: parsed.year,
       userId: session.user.id,
       source: parsed.origin === "previous_program" && parsed.sourceProgramId
         ? { kind: "previous_program", programId: parsed.sourceProgramId }
         : parsed.origin === "base" ? { kind: "base" } : undefined,
+      ...(worksiteIds.length > 0 ? { worksiteIds, worksiteScope: worksiteScope.mode === "all" ? "all" as const : worksiteScope.ids } : {}),
     })
     if (!result.created) {
       return {
@@ -57,8 +61,6 @@ export async function createPdtpProgramFromEvaluationAction(
       }
     }
     programId = result.programId
-    const worksiteScope = resolveWorksiteScope(session)
-    await applyNewProgramWorksites(programId, formData, session.user.id, worksiteScope.mode === "all" ? "all" : worksiteScope.ids)
 
     const picked = formData.getAll("improvement").map((value) => Number(value)).filter((value) => Number.isInteger(value) && value >= 0)
     const fromProgramId = String(formData.get("fromEvaluationProgramId") ?? "")

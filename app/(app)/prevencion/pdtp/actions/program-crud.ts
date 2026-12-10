@@ -6,7 +6,7 @@ import { redirect } from "next/navigation"
 import { ZodError } from "zod"
 import { guardPermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
-import { applyNewProgramWorksites } from "../nuevo/new-program-worksites"
+import { readNewProgramWorksiteIds } from "../nuevo/new-program-worksites"
 import {
   createAnnualPdtpProgram,
   createPdtpRevision,
@@ -59,12 +59,17 @@ export async function createPdtpProgramAction(
       origin: formData.get("origin") || undefined,
       sourceProgramId: formData.get("sourceProgramId") || undefined,
     })
+    // PRG-16: las faenas elegidas viajan al servicio y se aplican en la misma transacción
+    // que crea el programa; si no se pueden aplicar, el programa tampoco se crea.
+    const worksiteScope = resolveWorksiteScope(session)
+    const worksiteIds = readNewProgramWorksiteIds(formData)
     const result = await createAnnualPdtpProgram({
       year: parsed.year,
       userId: session.user.id,
       source: parsed.origin === "previous_program" && parsed.sourceProgramId
         ? { kind: "previous_program", programId: parsed.sourceProgramId }
         : parsed.origin === "base" ? { kind: "base" } : undefined,
+      ...(worksiteIds.length > 0 ? { worksiteIds, worksiteScope: worksiteScope.mode === "all" ? "all" as const : worksiteScope.ids } : {}),
     })
     // PREV-C03.1: si el año ya existía no se crea otro ni se reemplaza; se
     // avisa en vez de redirigir en silencio a un programa que quizá se creó
@@ -77,9 +82,6 @@ export async function createPdtpProgramAction(
       }
     }
     programId = result.programId
-    // PRG-16: faenas elegidas en el alta.
-    const worksiteScope = resolveWorksiteScope(session)
-    await applyNewProgramWorksites(programId, formData, session.user.id, worksiteScope.mode === "all" ? "all" : worksiteScope.ids)
   } catch (e) {
     return fail(e)
   }

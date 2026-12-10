@@ -1,17 +1,19 @@
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import * as schema from "@/db/schema"
 import type { IncidentAccess } from "@/lib/services/prevention-incidents"
+import { codeYear } from "@/lib/utils"
 
 /*
  * Alta del reporte (INC-02, INC-03, INC-23, INC-25): un criterio de grave sin
  * lesión aparente trata el evento como grave; la suspensión deja hora y
  * responsable; el aviso telefónico declarado queda con el alta; y un alta que
- * falla antes de insertar no consume folio EV.
+ * falla antes de insertar no consume folio EV, y un reenvío que pierde la
+ * carrera por la clave de sincronización tampoco deja un hueco.
  */
 
 const pg = new PGlite()
@@ -207,5 +209,67 @@ describe("folio EV sin huecos (INC-25)", () => {
     const second = await report({})
     const n = (code: string) => Number(code.split("-").at(-1))
     expect(n(second.incident.code)).toBe(n(first.incident.code) + 1)
+  })
+
+  /** Último folio EV del año del contador transaccional (0 si todavía no hay fila). */
+  async function counterLast() {
+    const [row] = await inMemoryDb.select().from(schema.preventionFolioCounters)
+      .where(and(eq(schema.preventionFolioCounters.prefix, "EV"), eq(schema.preventionFolioCounters.year, codeYear())))
+    return row?.last ?? 0
+  }
+
+  /**
+   * Hace que la PRIMERA lectura de la próxima transacción —la comprobación de
+   * reenvío— no vea nada, como le pasa al segundo de dos envíos simultáneos que
+   * leyó antes de que el primero confirmara. Todo lo demás (el folio, el insert
+   * que no hace nada, la relectura) corre de verdad contra la base: PGlite tiene
+   * una sola conexión y no puede intercalar dos transacciones.
+   */
+  function loseFirstReplayCheck() {
+    const runTransaction = inMemoryDb.transaction.bind(inMemoryDb)
+    const noRows: unknown = new Proxy({}, {
+      get: (_target, key) => (key === "then" ? (resolve: (rows: unknown[]) => void) => resolve([]) : () => noRows),
+    })
+    return vi.spyOn(inMemoryDb, "transaction").mockImplementationOnce(((callback: (tx: unknown) => unknown, config?: unknown) =>
+      runTransaction(async (tx) => {
+        let blind = true
+        const blindTx = new Proxy(tx, {
+          get(target, key) {
+            if (key === "select" && blind) {
+              blind = false
+              return () => noRows
+            }
+            const value: unknown = Reflect.get(target, key)
+            return typeof value === "function" ? value.bind(target) : value
+          },
+        })
+        return callback(blindTx)
+      }, config as never)) as never)
+  }
+
+  it("un reenvío que pierde la carrera por la clave de sincronización devuelve al ganador sin dejar un hueco", async () => {
+    const { reportPreventionIncident } = await import("@/lib/services/prevention-incidents")
+    const input = baseInput({ clientSubmissionId: "sub-carrera-reenvio-1" })
+    const winner = await reportPreventionIncident({ access, input })
+    expect(winner.idempotentReplay).toBe(false)
+    const before = await counterLast()
+
+    const spy = loseFirstReplayCheck()
+    try {
+      const raced = await reportPreventionIncident({ access, input })
+      expect(raced.idempotentReplay).toBe(true)
+      expect(raced.incident.id).toBe(winner.incident.id)
+      expect(raced.incident.code).toBe(winner.incident.code)
+    } finally {
+      spy.mockRestore()
+    }
+
+    // El folio que el perdedor tomó volvió con el rollback: ni el contador avanzó ni hay otro incidente.
+    expect(await counterLast()).toBe(before)
+    expect(await codes()).toEqual([winner.incident.code])
+    // Y la serie sigue sin saltos.
+    const next = await report({})
+    const n = (code: string) => Number(code.split("-").at(-1))
+    expect(n(next.incident.code)).toBe(n(winner.incident.code) + 1)
   })
 })

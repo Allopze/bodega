@@ -232,7 +232,8 @@ describe("recordRiskInformation", () => {
 
     await inMemoryDb.delete(schema.preventionSignatures)
     await inMemoryDb.delete(schema.preventionRiskInformationRecords)
-    await inMemoryDb.update(schema.talanaContracts).set({ startsOn: "2026-12-09" })
+    // Un inicio siempre futuro: la entrega de hoy queda antes, cualquiera sea la fecha del reloj.
+    await inMemoryDb.update(schema.talanaContracts).set({ startsOn: "2099-12-31" })
     await service.recordRiskInformation(baseInput(), ACCESS)
     const [onTime] = await service.listRiskInformationForWorker("w-1", ACCESS)
     expect(onTime?.timing).toBe("a_tiempo")

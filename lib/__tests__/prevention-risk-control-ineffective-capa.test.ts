@@ -200,4 +200,27 @@ describe("E2E-005 — un control crítico ineficaz abre acción correctiva", () 
     const [upload] = await testDb.select().from(schema.preventionEvidenceUploads).where(eq(schema.preventionEvidenceUploads.path, PATH))
     expect(upload!.worksiteId).toBe(WS)
   })
+
+  it("RIE-24: una verificación sin archivo nuevo conserva la evidencia de la anterior", async () => {
+    const { controlId } = await seedControl({ isCritical: false, residualLevel: "medium", hazardCode: "FILE-02" })
+    const PATH = "storage/miper-evidence/verificacion-rie24-conserva.pdf"
+    await testDb.insert(schema.preventionEvidenceUploads).values({
+      path: PATH, domain: "miper", mimeType: "application/pdf", sizeBytes: 10,
+      sha256: "d".repeat(64), uploadedByUserId: VERIFICADOR, createdAt: new Date().toISOString(),
+    })
+    const first = await verifyRiskControl({
+      controlId, expectedVersion: 1, effectivenessStatus: "effective", evidenceReference: "acta-rie24-primera",
+      verificationNote: "Se comprobó el resguardo en terreno.", evidenceUploadId: PATH,
+    }, VERIFICA)
+    expect(first.verificationEvidencePath).toBe(PATH)
+
+    // La segunda verificación no trae archivo: el anterior no se borra.
+    const second = await verifyRiskControl({
+      controlId, expectedVersion: first.version, effectivenessStatus: "effective", evidenceReference: "acta-rie24-segunda",
+      verificationNote: "Segunda comprobación, sin archivo nuevo.",
+    }, VERIFICA)
+    expect(second.verificationEvidencePath).toBe(PATH)
+    const [stored] = await testDb.select().from(schema.preventionRiskControls).where(eq(schema.preventionRiskControls.id, controlId))
+    expect(stored!.verificationEvidencePath).toBe(PATH)
+  })
 })

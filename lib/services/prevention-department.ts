@@ -45,6 +45,7 @@ import {
 } from "@/lib/services/system-settings"
 import { chileDateParts, todayInChile } from "@/lib/utils"
 import { getSignedPdtpEvaluationForYear } from "@/lib/services/pdtp/annual-evaluation"
+import { getPdtpClosureCalendarData } from "@/lib/services/pdtp/closure-calendar"
 import { getActivePdtpProgram } from "@/lib/services/pdtp/lifecycle"
 import { listPdtpPeriodClosures } from "@/lib/services/pdtp/period-closures"
 import { listPdtpProgramOperatingWorksiteIds } from "@/lib/services/pdtp/worksites"
@@ -351,8 +352,11 @@ export async function deactivateExpert(input: unknown, access: DepartmentAccess)
  * - `unsigned`: el mes está cerrado y falta la firma del experto.
  * - `pending`: el mes ya terminó y la faena no lo ha cerrado.
  * - `upcoming`: el mes en curso o futuro; todavía no corresponde cerrarlo.
+ * - `not_applicable`: el programa aún no le exigía el mes a esa faena (anterior a la
+ *   activación del programa o a la incorporación de la faena, o posterior a su baja) y no
+ *   tiene cierre: no es deuda ni cuenta en «N de M». Si el mes se cerró igual, manda el cierre.
  */
-export type ExpertReportWorksiteState = "signed" | "unsigned" | "pending" | "upcoming"
+export type ExpertReportWorksiteState = "signed" | "unsigned" | "pending" | "upcoming" | "not_applicable"
 
 export interface ExpertReportWorksiteRow {
   worksiteId: string
@@ -368,7 +372,7 @@ export interface ExpertReportMonthRow {
   month: number
   /** Faenas con el informe del mes firmado por el experto. */
   signed: number
-  /** Faenas en las que opera el programa (dentro del alcance de quien consulta). */
+  /** Faenas a las que el programa les exige el mes (dentro del alcance de quien consulta). */
   total: number
   worksites: ExpertReportWorksiteRow[]
 }
@@ -400,6 +404,32 @@ export interface ExpertReports {
  * M» sólo de sus faenas. Sin programa vigente en el año, los meses vienen
  * vacíos y `programId` es `null`.
  */
+/**
+ * Un cierre por (mes, faena). Aunque el índice único del programa lo impide, la selección no
+ * puede depender del orden en que llegan las filas: construir el mapa con `new Map(entries)`
+ * deja la ÚLTIMA fila, y como el listado viene del más reciente al más antiguo se quedaba con
+ * el más antiguo. Gana el actualizado más recientemente y, a igualdad, la versión mayor.
+ */
+export function latestClosureByCell<T extends { month: number; worksiteId: string; updatedAt: string; version: number }>(
+  closures: readonly T[],
+): Map<string, T> {
+  const instant = (value: string) => {
+    const time = Date.parse(value)
+    return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time
+  }
+  const byCell = new Map<string, T>()
+  for (const closure of closures) {
+    const key = `${closure.month}:${closure.worksiteId}`
+    const current = byCell.get(key)
+    if (!current
+      || instant(closure.updatedAt) > instant(current.updatedAt)
+      || (instant(closure.updatedAt) === instant(current.updatedAt) && closure.version > current.version)) {
+      byCell.set(key, closure)
+    }
+  }
+  return byCell
+}
+
 export async function listExpertReports(year: number, scope: WorksiteScope): Promise<ExpertReports> {
   const signedEvaluation = await getSignedPdtpEvaluationForYear(year)
   const annual: ExpertAnnualReport = { evaluationId: null, programId: null, signedAt: null, expertName: null }
@@ -425,7 +455,11 @@ export async function listExpertReports(year: number, scope: WorksiteScope): Pro
     : []
   const closures = (await listPdtpPeriodClosures(program.id, scope))
     .filter((closure) => closure.year === year && closure.status === "closed")
-  const closureByKey = new Map(closures.map((closure) => [`${closure.month}:${closure.worksiteId}`, closure]))
+  const closureByKey = latestClosureByCell(closures)
+  // Desde cuándo se le exige el cierre a cada faena: la misma regla del calendario de cierres y
+  // del cierre anual (activación del programa o incorporación de la faena, lo que ocurra después).
+  const calendar = await getPdtpClosureCalendarData(program.id, scope)
+  const exigibleRange = new Map((calendar?.worksites ?? []).map((worksite) => [worksite.id, worksite]))
 
   const now = chileDateParts()
   const months: ExpertReportMonthRow[] = Array.from({ length: 12 }, (_, index) => {
@@ -434,8 +468,12 @@ export async function listExpertReports(year: number, scope: WorksiteScope): Pro
     const over = year < now.year || (year === now.year && month < now.month)
     const rows: ExpertReportWorksiteRow[] = names.map((worksite) => {
       const closure = closureByKey.get(`${month}:${worksite.id}`)
+      const range = exigibleRange.get(worksite.id)
+      // Sin dato de exigibilidad (nunca ocurre con un programa activado) se exige el año completo.
+      const exigible = !range || (month >= range.firstMonth && month <= range.lastMonth)
       const state: ExpertReportWorksiteState = closure
         ? (closure.expertSignedAt ? "signed" : "unsigned")
+        : !exigible ? "not_applicable"
         : over ? "pending" : "upcoming"
       return {
         worksiteId: worksite.id,
@@ -447,7 +485,12 @@ export async function listExpertReports(year: number, scope: WorksiteScope): Pro
         deliveredToCphsAt: closure?.deliveredToCphsAt ?? null,
       }
     })
-    return { month, signed: rows.filter((row) => row.state === "signed").length, total: rows.length, worksites: rows }
+    return {
+      month,
+      signed: rows.filter((row) => row.state === "signed").length,
+      total: rows.filter((row) => row.state !== "not_applicable").length,
+      worksites: rows,
+    }
   })
   return { year, programId: program.id, programVersion: program.version, months, annual }
 }

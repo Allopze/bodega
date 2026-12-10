@@ -14,11 +14,12 @@ import {
   workers as schemaWorkers,
 } from "@/db/schema"
 import { countOf } from "@/lib/utils"
-import { addPdtpChangeLogEntry, assertPdtpProgramEditableState, isUniqueViolation, pdtpProgramId } from "./helpers"
+import { addPdtpChangeLogEntry, assertPdtpProgramEditableState, isUniqueViolation, pdtpProgramId, type WorksiteScope } from "./helpers"
 import { ensureDefaultPdtpApprovalSteps } from "./approval-flow"
 import { copyPdtpProgramContent, type PdtpProgramCopyReport } from "./program-copy"
 import { remapPdtpDateToYear } from "./retirement"
 import { getCurrentPdtpBase2026Version, getPdtpTemplateVersion, instantiatePdtpTemplateVersion } from "./templates"
+import { setPdtpProgramWorksites } from "./worksites"
 
 type LegacyPdtpProgramCreateInput = {
   year: number; title: string; userId: string; copySheetsFromProgramId?: string; templateVersionId?: string; revisionFromProgramId?: string; appliesToAllWorksites?: boolean
@@ -154,9 +155,23 @@ export async function createAnnualPdtpProgram(input: {
    * elegible más reciente; sin ninguno, la Base preventiva 2026.
    */
   source?: PdtpAnnualProgramSource
+  /**
+   * PRG-16: faenas elegidas en el alta. Se aplican DENTRO de la transacción que crea el programa:
+   * si no se pueden aplicar (alcance sin permiso, faena inactiva), el programa tampoco se crea.
+   * Sin faenas, el programa conserva el alcance de su origen. Con un año que ya tenía programa
+   * (`created: false`) no se toca nada.
+   */
+  worksiteIds?: string[]
+  /** Alcance de quien crea; cambiar la cobertura exige alcance global (ver `setPdtpProgramWorksites`). */
+  worksiteScope?: WorksiteScope
 }): Promise<CreateAnnualPdtpProgramResult> {
   if (!Number.isInteger(input.year) || input.year < 2024 || input.year > 2100) {
     throw new Error("El año del programa debe estar entre 2024 y 2100.")
+  }
+  const chosenWorksiteIds = [...new Set(input.worksiteIds ?? [])]
+  const applyChosenWorksites = async (tx: Tx, programId: string) => {
+    if (chosenWorksiteIds.length === 0) return
+    await setPdtpProgramWorksites(programId, chosenWorksiteIds, input.userId, input.worksiteScope, undefined, tx)
   }
 
   const existingResult = (existing: ProgramRow): CreateAnnualPdtpProgramResult => ({
@@ -248,6 +263,7 @@ export async function createAnnualPdtpProgram(input: {
         `Programa anual creado copiando ${sourceProgram.year} v${sourceProgram.version}: ${describePdtpCopyReport(copyReport)}`,
         tx,
       )
+      await applyChosenWorksites(tx, program.id)
       return { programId: program.id, program, created: true, baseVersionId: sourceProgram.sourceTemplateVersionId, copyReport }
     }
 
@@ -300,6 +316,7 @@ export async function createAnnualPdtpProgram(input: {
         + (skipped > 0 ? ` ${countOf(skipped, "referencia omitida", "referencias omitidas")} por apuntar a registros que ya no existen.` : ""),
       tx,
     )
+    await applyChosenWorksites(tx, program.id)
     return { programId: program.id, program, created: true, baseVersionId: base.version.id }
   })
 

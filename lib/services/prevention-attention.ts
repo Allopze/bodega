@@ -429,7 +429,7 @@ async function miperAttentionItems(
     })
   }
 
-  items.push(...await sensitiveGroupAttentionItems(scope, limit))
+  items.push(...await sensitiveGroupAttentionItems(scope))
   return items
 }
 
@@ -438,43 +438,45 @@ async function miperAttentionItems(
  * ellos, que es la exposición femenina que la MIPER registra) sin medida
  * diferenciada. El formulario ya exige la medida al guardar, así que esto sólo
  * sale con datos anteriores o importados. Una fila por faena, con la cifra.
+ *
+ * Las cifras son un COUNT por faena en la base, no un recuento de las primeras
+ * N filas (con `limit * 10` la cifra se quedaba corta apenas había más). Cuenta
+ * sólo la MIPER vigente (`published`): un borrador todavía se está elaborando, y
+ * la regla ya le bloquea el envío; una reemplazada ya no rige.
  */
 async function sensitiveGroupAttentionItems(
   scope: (column: typeof worksites.id) => ReturnType<typeof inArray> | undefined,
-  limit: number,
 ): Promise<PreventionAttentionItem[]> {
+  const entryId = preventionRiskEntries.id
+  const matrixId = preventionRiskEntries.matrixId
+  const rowNumber = preventionRiskEntries.rowNumber
   const rows = await db.select({
-    id: preventionRiskEntries.id,
-    matrixId: preventionRiskEntries.matrixId,
-    groups: preventionRiskEntries.sensitiveGroups,
     worksiteName: worksites.name,
+    count: sql<number>`count(*)::int`,
+    female: sql<number>`(count(*) filter (where 'embarazo_lactancia' = any(${preventionRiskEntries.sensitiveGroups})))::int`,
+    // La primera fila de la faena (misma que daba el orden por MIPER y número de fila): el enlace del aviso.
+    firstId: sql<string>`(array_agg(${entryId} order by ${matrixId}, ${rowNumber}))[1]`,
+    firstMatrixId: sql<string>`(array_agg(${matrixId} order by ${matrixId}, ${rowNumber}))[1]`,
   })
     .from(preventionRiskEntries)
     .innerJoin(preventionRiskMatrices, eq(preventionRiskMatrices.id, preventionRiskEntries.matrixId))
     .innerJoin(worksites, eq(preventionRiskMatrices.worksiteId, worksites.id))
     .where(and(
       scope(worksites.id),
-      ne(preventionRiskMatrices.status, "superseded"),
+      eq(preventionRiskMatrices.status, "published"),
       sql`coalesce(array_length(${preventionRiskEntries.sensitiveGroups}, 1), 0) > 0`,
       sql`length(btrim(coalesce(${preventionRiskEntries.differentiatedMeasure}, ''))) < ${DIFFERENTIATED_MEASURE_MIN}`,
     ))
-    .orderBy(asc(preventionRiskEntries.matrixId), asc(preventionRiskEntries.rowNumber))
-    .limit(limit * 10)
-  const byWorksite = new Map<string, { count: number; female: number; first: (typeof rows)[number] }>()
-  for (const row of rows) {
-    const current = byWorksite.get(row.worksiteName) ?? { count: 0, female: 0, first: row }
-    current.count += 1
-    if (row.groups.includes("embarazo_lactancia")) current.female += 1
-    byWorksite.set(row.worksiteName, current)
-  }
-  return [...byWorksite.entries()].map(([worksiteName, info]) => ({
-    id: `miper_sensitive:${info.first.matrixId}:${info.first.id}`,
+    .groupBy(worksites.id, worksites.name)
+    .orderBy(asc(worksites.name))
+  return rows.map((info) => ({
+    id: `miper_sensitive:${info.firstMatrixId}:${info.firstId}`,
     kind: "miper" as const,
     title: `${info.count === 1 ? "1 riesgo con grupos sensibles sin medida diferenciada" : `${info.count} riesgos con grupos sensibles sin medida diferenciada`}`,
     detail: `${info.female > 0 ? `${info.female} con exposición femenina (embarazo o lactancia). ` : ""}Describe la medida para cada grupo; las tasas por sexo están en Indicadores, «Tasas por sexo».`,
-    worksiteName,
+    worksiteName: info.worksiteName,
     dueDate: null,
-    href: `/prevencion/miper/${info.first.matrixId}?fila=${info.first.id}`,
+    href: `/prevencion/miper/${info.firstMatrixId}?fila=${info.firstId}`,
     tone: "warning" as const,
   }))
 }

@@ -53,6 +53,7 @@ import {
 import { formatDate, todayInChile } from "@/lib/utils"
 import { ExportSubstancesButton } from "./export-substances-button"
 import { RetireDialog, SdsDeliveryDialog, SludgeGeneratorDialog, SubstanceDialog, WasteRecordDialog } from "./substances-dialogs"
+import { SidrepVerifyNote } from "./sidrep-verify-note"
 import { RecorderControl } from "./recorder-control"
 
 export const metadata: Metadata = { title: "Sustancias y lodos" }
@@ -437,6 +438,7 @@ export default async function SustanciasPage({ searchParams }: { searchParams: P
       {view === "residuos" && (
         <div className="space-y-4">
           <p className="text-sm text-[var(--color-text-muted)]">{WASTE_BASIS}</p>
+          <SidrepVerifyNote />
           {wasteRecords.length === 0 ? (
             <EmptyState
               title="Aún no hay residuos registrados"

@@ -164,6 +164,30 @@ describe("flujo MIPER de extremo a extremo (servicio)", () => {
     expect(rounds.map((r) => r.stage).sort()).toEqual(["legal_rrhh", "legal_rrhh", "technical"])
   })
 
+  it("FR-02: si tras la devolución de Legal y RRHH cambia un dato técnico, el reenvío abre ronda técnica", async () => {
+    const { id, entryId } = await completeMatrix(2037)
+    let m = await matrixRow(id)
+    await wf.submitMiperForReview({ matrixId: id, expectedVersion: m.version }, author)
+    m = await matrixRow(id)
+    await wf.approveMiperTechnicalReview({ matrixId: id, expectedVersion: m.version }, jefa)
+    m = await matrixRow(id)
+    await wf.requestMiperCorrections({ matrixId: id, expectedVersion: m.version, comment: "Revisar el riesgo antes de aprobar." }, legal)
+    m = await matrixRow(id)
+    expect(m.reviewState).toBe("observed")
+
+    // La corrección toca un dato que la técnica sí aprobó: la probabilidad cambia la clasificación.
+    const [row] = await testDb.select().from(schema.preventionRiskEntries).where(eq(schema.preventionRiskEntries.id, entryId))
+    await entries.saveMiperEntry({ matrixId: id, entryId, expectedVersion: row!.version, values: { probability: 1 } }, author)
+    await wf.submitMiperForReview({ matrixId: id, expectedVersion: m.version }, author)
+
+    // No vuelve directo a Legal y RRHH: la técnica no ha visto el dato nuevo.
+    expect((await matrixRow(id)).reviewState).toBe("in_review")
+    const rounds = await testDb.select().from(schema.preventionRiskReviewRounds).where(eq(schema.preventionRiskReviewRounds.matrixId, id))
+    expect(rounds.map((r) => r.stage).sort()).toEqual(["legal_rrhh", "technical", "technical"])
+    const open = rounds.filter((r) => r.decision === null)
+    expect(open.map((r) => r.stage)).toEqual(["technical"])
+  })
+
   it("FR-02: se puede devolver con un motivo general, sin observación abierta", async () => {
     const { id } = await completeMatrix(2031)
     let m = await matrixRow(id)

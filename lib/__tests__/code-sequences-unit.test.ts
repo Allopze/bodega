@@ -86,3 +86,42 @@ describe("setCodeSequenceNextValue — FOL-001", () => {
     expect(mockExecute).not.toHaveBeenCalled()
   })
 })
+
+/**
+ * B2: EV sale de `prevention_folio_counters` desde INC-25. Su `code_seq_ev_<año>`
+ * sigue existiendo en la base pero ya no rige ningún folio: listarla y dejar
+ * corregirla hacía creer que se movía el siguiente EV-AAAA-NNNN.
+ */
+describe("series con contador transaccional (EV) fuera de la administración de secuencias — B2", () => {
+  beforeEach(() => vi.resetAllMocks())
+
+  it("no lista code_seq_ev_<año>, pero sí el resto de las series", async () => {
+    mockExecute.mockResolvedValueOnce([
+      { prefix: "AJU", year: "2026", next_value: "4" },
+      { prefix: "EV", year: "2026", next_value: "9" },
+      { prefix: "EV", year: "2027", next_value: "1" },
+      { prefix: "OC", year: "2026", next_value: "2" },
+    ])
+    const { listCodeSequences } = await import("@/lib/code-sequences")
+
+    const rows = await listCodeSequences()
+
+    expect(rows.map((row) => `${row.prefix}-${row.year}`)).toEqual(["AJU-2026", "OC-2026"])
+  })
+
+  it("rechaza corregir EV antes de tocar la base, con el motivo", async () => {
+    const { setCodeSequenceNextValue } = await import("@/lib/code-sequences")
+
+    await expect(setCodeSequenceNextValue({ prefix: "EV", year: 2026, nextValue: 50 }))
+      .rejects.toThrow("La serie EV no se corrige desde Folios operativos")
+    // Ni el piso ni el setval: no hay consulta alguna.
+    expect(mockExecute).not.toHaveBeenCalled()
+  })
+
+  it("EV ya no está en el registro de series de documentos de las secuencias nativas", async () => {
+    const { highestEmittedCodeSeq } = await import("@/lib/code-sequences")
+
+    await expect(highestEmittedCodeSeq("EV", 2026)).rejects.toThrow("No hay una serie de documentos registrada para el prefijo EV")
+    expect(mockExecute).not.toHaveBeenCalled()
+  })
+})

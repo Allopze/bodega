@@ -10,8 +10,10 @@
  *   conserva el código previo en `legacy_code` y deja cada secuencia nativa en
  *   su máximo, de modo que el siguiente folio sea max + 1;
  * - la parte de datos es idempotente: reaplicarla no cambia nada;
- * - los servicios emiten desde esas secuencias (y el reintento offline de un
- *   incidente no quema número);
+ * - INSP emite desde su secuencia nativa. EV, en cambio, desde el contador
+ *   transaccional `prevention_folio_counters` (INC-25), cuyo piso es el mayor
+ *   folio ya emitido del año; el reintento offline de un incidente no quema
+ *   número;
  * - el buscador de la bandeja de inspecciones encuentra por el código anterior.
  *
  * PGlite del arnés reemplaza `next_document_code` por una versión sobre la tabla
@@ -280,30 +282,37 @@ describe("migración 0380: renumeración de los códigos aleatorios", () => {
   })
 })
 
+/** Un reporte válido de incidente; sólo cambia la clave de sincronización. */
+function incidentPayload(clientSubmissionId: string) {
+  return {
+    clientSubmissionId,
+    worksiteId: WS_ID,
+    companyName: "Chome",
+    eventType: "dangerous_incident" as const,
+    occurredAt: "2026-08-10T12:00:00.000Z",
+    knownAt: "2026-08-10T12:30:00.000Z",
+    location: "Frente de trabajo",
+    initialNarrative: "Relato de prueba para la serie correlativa de incidentes.",
+    actualSeverity: "none" as const,
+    potentialSeverity: "low" as const,
+    operationsSuspended: false,
+    evacuated: false,
+    isFatalOrSerious: false,
+    people: [],
+  }
+}
+
 describe("emisión desde los servicios", () => {
   it("un incidente nuevo toma el siguiente EV-AAAA-NNNN del año civil chileno y los reintentos no queman folio", async () => {
     const year = codeYear()
-    const maxByYear: Record<number, number> = { 2024: 1, 2025: 1, 2026: 3, 2027: 4 }
-    // Se consumieron folios arriba: EV 2026 hasta el 4 y EV 2027 hasta el 5.
-    const consumed: Record<number, number> = { 2026: 4, 2027: 5 }
-    const base = consumed[year] ?? maxByYear[year] ?? 0
+    // EV ya no sale de la SEQUENCE nativa sino de `prevention_folio_counters` (INC-25), con el mayor
+    // folio EMITIDO del año como piso. Los `nextCodeTx("EV", …)` de arriba consumieron la secuencia
+    // nativa sin emitir ningún documento (hasta 0004 en 2026 y 0005 en 2027), así que no cuentan: el
+    // siguiente folio es el mayor código que ya existe en la tabla + 1.
+    const emittedByYear: Record<number, number> = { 2024: 1, 2025: 1, 2026: 3, 2027: 4 }
+    const base = emittedByYear[year] ?? 0
 
-    const payload = {
-      clientSubmissionId: "offline-correlativo-001",
-      worksiteId: WS_ID,
-      companyName: "Chome",
-      eventType: "dangerous_incident" as const,
-      occurredAt: "2026-08-10T12:00:00.000Z",
-      knownAt: "2026-08-10T12:30:00.000Z",
-      location: "Frente de trabajo",
-      initialNarrative: "Relato de prueba para la serie correlativa de incidentes.",
-      actualSeverity: "none" as const,
-      potentialSeverity: "low" as const,
-      operationsSuspended: false,
-      evacuated: false,
-      isFatalOrSerious: false,
-      people: [],
-    }
+    const payload = incidentPayload("offline-correlativo-001")
 
     const first = await reportPreventionIncident({ input: payload, access: INCIDENT_ACCESS })
     expect(first.idempotentReplay).toBe(false)
@@ -321,6 +330,22 @@ describe("emisión desde los servicios", () => {
       access: INCIDENT_ACCESS,
     })
     expect(second.incident.code).toBe(`EV-${year}-${pad(base + 2)}`)
+  })
+
+  it("un folio EV emitido por encima del contador (la imagen anterior, un rollback) no traba el alta", async () => {
+    const year = codeYear()
+    // Lo que deja la imagen anterior durante el deploy: sigue sacando EV de la SEQUENCE nativa y emite
+    // códigos que el contador de la imagen nueva no conoce. Sin piso, el siguiente alta repetía un
+    // número ya usado, el único de `code` la rechazaba y cada intento posterior chocaba igual.
+    const old = 20
+    await testDb.insert(schema.preventionIncidents).values(
+      incidentRow("inc-imagen-anterior", `EV-${year}-${pad(old)}`, "2026-08-11T15:00:00.000Z"),
+    )
+
+    const first = await reportPreventionIncident({ input: incidentPayload("offline-correlativo-003"), access: INCIDENT_ACCESS })
+    expect(first.incident.code).toBe(`EV-${year}-${pad(old + 1)}`)
+    const second = await reportPreventionIncident({ input: incidentPayload("offline-correlativo-004"), access: INCIDENT_ACCESS })
+    expect(second.incident.code).toBe(`EV-${year}-${pad(old + 2)}`)
   })
 
   it("una inspección nueva toma el siguiente INSP-AAAA-NNNN y se encuentra también por su código anterior", async () => {
@@ -347,9 +372,13 @@ describe("emisión desde los servicios", () => {
     expect(foundByNew.map((row) => row.run.id)).toContain("run-1")
   })
 
-  it("las series EV e INSP están registradas para el control de folios", async () => {
+  it("INSP está registrada para el control de folios; EV salió de la administración de secuencias nativas", async () => {
     const { highestEmittedCodeSeq } = await import("@/lib/code-sequences")
-    expect(await highestEmittedCodeSeq("EV", 2026)).toBeGreaterThanOrEqual(3)
+    const { isPreventionFolioPrefix } = await import("@/lib/services/prevention-folios")
     expect(await highestEmittedCodeSeq("INSP", 2025)).toBeGreaterThanOrEqual(1)
+    // EV lleva su propio contador con piso (`prevention_folio_counters`): `code_seq_ev_<año>` ya no rige,
+    // así que corregirla desde «Folios operativos» no movería ningún folio real.
+    expect(isPreventionFolioPrefix("EV")).toBe(true)
+    await expect(highestEmittedCodeSeq("EV", 2026)).rejects.toThrow("No hay una serie de documentos registrada para el prefijo EV")
   })
 })

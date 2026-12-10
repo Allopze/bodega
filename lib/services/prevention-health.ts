@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
 import {
@@ -6,10 +6,11 @@ import {
   preventionHealthRecords,
   preventionSensitiveAccessAudit,
   preventionSurveillanceEnrollments,
+  preventionSurveillancePrograms,
   worksites,
   workers,
 } from "@/db/schema"
-import type { WorksiteScope } from "@/lib/auth/scope"
+import { worksiteScopeSqlFor, type WorksiteScope } from "@/lib/auth/scope"
 import { nanoid } from "@/lib/id"
 import {
   decryptPreventionPayload,
@@ -290,6 +291,36 @@ export function classifyHealthValidity(validUntil: string | null, today: string,
   return validUntil <= addDaysToPlainDate(today, days) ? "por_vencer" : "vigente"
 }
 
+/**
+ * Cómo se audita lo leído: una consulta de pantalla (`read_restrictions`) o la
+ * salida de los datos en un archivo (`export`, la «Exportar carpeta» en Excel
+ * del art. 72 DS 44). La auditoría de accesos sensibles distingue las dos.
+ */
+export type HealthHabilitationAuditAction = "read_restrictions" | "export"
+
+/** `worksiteScopeSqlFor` pide `"all"` o la lista de faenas; `none` es la lista vacía (cero filas). */
+function scopeIds(scope: WorksiteScope): string[] | "all" {
+  return scope.mode === "all" ? "all" : scope.ids
+}
+
+/**
+ * Qué es «el último» registro de un tipo: el que se CARGÓ más recientemente, no
+ * el que vence más tarde. Ordenar por `valid_until` DESC ponía primero a los
+ * registros SIN fecha (Postgres ordena los NULL primero en DESC): un «pendiente»
+ * antiguo sin vigencia tapaba al «apto» posterior con fecha, y la carpeta mostraba
+ * una aptitud que ya no rige. Ante empate de carga (una importación) gana el que
+ * tiene fecha de vencimiento y luego el id, para que el resultado sea estable.
+ * La vigencia se CLASIFICA después, sobre el registro ya elegido.
+ *
+ * Es la misma regla para la carpeta de la persona y para «Atención requerida»:
+ * no pueden discrepar sobre cuál registro rige.
+ */
+const LATEST_HEALTH_RECORD_ORDER = [
+  desc(preventionHealthRecords.createdAt),
+  sql`${preventionHealthRecords.validUntil} DESC NULLS LAST`,
+  desc(preventionHealthRecords.id),
+]
+
 export interface WorkerHealthHabilitationRecord {
   id: string
   recordType: (typeof HABILITATION_RECORD_TYPES)[number]
@@ -313,32 +344,53 @@ interface HabilitationAccess {
 /**
  * Lo que la «Carpeta de habilitación» muestra de la salud de una persona: tipo,
  * vigencia y estado apto. NUNCA el diagnóstico ni el payload clínico (que sigue
- * cifrado y con su propio permiso). Exige `prevention:health:view_restrictions` y
- * la faena en el alcance; quien no los tiene recibe `null` y la tarjeta dice «Sin
- * acceso». Cada lectura concedida deja su fila en `prevention_sensitive_access_audit`.
+ * cifrado y con su propio permiso). Exige `prevention:health:view_restrictions`.
+ *
+ * El alcance se aplica a la faena de CADA registro (y a la del programa de cada
+ * control de vigilancia), igual que `getPreventionHealthRestriction`, y no a la
+ * faena actual de la persona: quien fue trasladado conserva registros emitidos en
+ * su faena anterior, y una sesión con alcance sólo sobre la nueva no debe leerlos
+ * —ni la auditoría atribuirlos a una faena que no es la suya—. «El último» de cada
+ * tipo se elige entre lo que la sesión puede ver.
+ *
+ * Devuelve `null` («Sin acceso») si falta el permiso, la persona no existe, o la
+ * sesión no ve nada de ella y tampoco alcanza su faena actual.
+ *
+ * Cada lectura concedida deja su fila en `prevention_sensitive_access_audit`, con
+ * la faena del registro o del control: una por registro y una por control (basta
+ * con que haya sólo controles). `options.auditAction` es `export` cuando los datos
+ * salen en un archivo.
  */
 export async function getWorkerHealthHabilitation(
   workerId: string,
   access: HabilitationAccess,
-  options: { today?: string; days?: number } = {},
+  options: { today?: string; days?: number; auditAction?: HealthHabilitationAuditAction } = {},
 ): Promise<WorkerHealthHabilitation | null> {
   if (!hasPermission(access.permissions, HEALTH_VIEW_PERMISSION)) return null
   const [worker] = await db.select({ id: workers.id, worksiteId: workers.worksiteId }).from(workers).where(eq(workers.id, workerId)).limit(1)
-  if (!worker || !scopeAllows(access.scope, worker.worksiteId)) return null
+  if (!worker) return null
 
   const today = options.today ?? todayInChile()
   const days = options.days ?? HEALTH_EXPIRING_DEFAULT_DAYS
+  const scope = scopeIds(access.scope)
   const rows = await db.select().from(preventionHealthRecords)
     .where(and(
       eq(preventionHealthRecords.workerId, workerId),
       eq(preventionHealthRecords.status, "vigente"),
       inArray(preventionHealthRecords.recordType, [...HABILITATION_RECORD_TYPES]),
+      worksiteScopeSqlFor(scope, preventionHealthRecords.worksiteId),
     ))
-    .orderBy(desc(preventionHealthRecords.validUntil), desc(preventionHealthRecords.createdAt))
+    .orderBy(...LATEST_HEALTH_RECORD_ORDER)
   // El registro más reciente de cada tipo es el que habilita; los anteriores son historia.
   const latest = new Map<string, (typeof rows)[number]>()
   for (const row of rows) if (!latest.has(row.recordType)) latest.set(row.recordType, row)
-  const records = [...latest.values()].map((row): WorkerHealthHabilitationRecord => ({
+  // En el orden fijo de los tipos: así la carpeta y el Excel no dependen de cuál se cargó primero.
+  const current: Array<(typeof rows)[number]> = []
+  for (const type of HABILITATION_RECORD_TYPES) {
+    const row = latest.get(type)
+    if (row) current.push(row)
+  }
+  const records = current.map((row): WorkerHealthHabilitationRecord => ({
     id: row.id,
     recordType: row.recordType as WorkerHealthHabilitationRecord["recordType"],
     fitnessStatus: row.fitnessStatus,
@@ -346,28 +398,39 @@ export async function getWorkerHealthHabilitation(
     validity: classifyHealthValidity(row.validUntil, today, days),
   }))
 
-  const enrollments = await db.select({
+  const controls = await db.select({
     id: preventionSurveillanceEnrollments.id,
     dueOn: preventionSurveillanceEnrollments.dueOn,
     status: preventionSurveillanceEnrollments.status,
+    worksiteId: preventionSurveillancePrograms.worksiteId,
   }).from(preventionSurveillanceEnrollments)
+    .innerJoin(preventionSurveillancePrograms, eq(preventionSurveillanceEnrollments.programId, preventionSurveillancePrograms.id))
     .where(and(
       eq(preventionSurveillanceEnrollments.workerId, workerId),
       inArray(preventionSurveillanceEnrollments.status, ["pending", "summoned"]),
+      worksiteScopeSqlFor(scope, preventionSurveillancePrograms.worksiteId),
     ))
     .orderBy(asc(preventionSurveillanceEnrollments.dueOn))
-  const surveillance = enrollments.map((row) => ({ ...row, validity: classifyHealthValidity(row.dueOn, today, days) }))
+  const surveillance = controls.map(({ id, dueOn, status }) => ({ id, dueOn, status, validity: classifyHealthValidity(dueOn, today, days) }))
 
-  const now = new Date().toISOString()
-  if (records.length > 0) {
-    await db.insert(preventionSensitiveAccessAudit).values(records.map((record) => ({
+  // Sin nada visible y con la persona fuera del alcance, la sesión no tiene relación con ella: «Sin acceso».
+  if (records.length === 0 && surveillance.length === 0 && !scopeAllows(access.scope, worker.worksiteId)) return null
+
+  const reads = [
+    ...current.map((row) => ({ entityId: row.id, worksiteId: row.worksiteId })),
+    ...controls.map((row) => ({ entityId: row.id, worksiteId: row.worksiteId })),
+  ]
+  if (reads.length > 0) {
+    const now = new Date().toISOString()
+    await db.insert(preventionSensitiveAccessAudit).values(reads.map((read) => ({
       id: `psa-${nanoid()}`,
       domain: "health",
-      entityId: record.id,
+      entityId: read.entityId,
       subjectWorkerId: workerId,
-      worksiteId: worker.worksiteId,
+      // La faena de lo leído, no la actual de la persona: la auditoría por faena atribuye el acceso a quien es dueño del dato.
+      worksiteId: read.worksiteId,
       actorUserId: access.ctx.userId,
-      action: "read_restrictions",
+      action: options.auditAction ?? "read_restrictions",
       purpose: "carpeta_habilitacion",
       outcome: "granted",
       ip: access.ctx.ip ?? null,
@@ -393,6 +456,11 @@ export interface ExpiringHealthRecord {
  * de `days` o ya vencieron, dentro del alcance. Sólo devuelve identificadores,
  * tipo y fecha: sin nombre de la persona ni datos clínicos. Sin
  * `prevention:health:view_restrictions` devuelve `[]`.
+ *
+ * Sólo cuenta el ÚLTIMO registro de cada persona y tipo (el mismo criterio que la
+ * carpeta de habilitación, `LATEST_HEALTH_RECORD_ORDER`), y el último se elige
+ * ANTES de mirar la fecha: un registro posterior sin vigencia, o con una fecha
+ * lejana, reemplaza al que vencía pronto y éste deja de avisar.
  */
 export async function listHealthRecordsExpiring(
   days: number,
@@ -410,7 +478,6 @@ export async function listHealthRecordsExpiring(
     worksiteName: worksites.name,
     recordType: preventionHealthRecords.recordType,
     validUntil: preventionHealthRecords.validUntil,
-    createdAt: preventionHealthRecords.createdAt,
   })
     .from(preventionHealthRecords)
     .innerJoin(workers, eq(preventionHealthRecords.workerId, workers.id))
@@ -419,11 +486,11 @@ export async function listHealthRecordsExpiring(
       eq(preventionHealthRecords.status, "vigente"),
       eq(workers.isActive, true),
       inArray(preventionHealthRecords.recordType, [...HABILITATION_RECORD_TYPES]),
-      isNotNull(preventionHealthRecords.validUntil),
-      access.scope.mode === "some" ? inArray(preventionHealthRecords.worksiteId, access.scope.ids.length > 0 ? access.scope.ids : ["__none__"]) : sql`true`,
+      worksiteScopeSqlFor(scopeIds(access.scope), preventionHealthRecords.worksiteId),
     ))
-    .orderBy(desc(preventionHealthRecords.validUntil), desc(preventionHealthRecords.createdAt))
-  // Un registro posterior del mismo tipo reemplaza al anterior: sólo cuenta el último de cada persona y tipo.
+    .orderBy(...LATEST_HEALTH_RECORD_ORDER)
+  // Un registro posterior del mismo tipo reemplaza al anterior: sólo cuenta el último de cada persona y tipo,
+  // con o sin fecha; recién entonces se descarta el que no vence pronto.
   const seen = new Set<string>()
   const result: ExpiringHealthRecord[] = []
   for (const row of rows) {

@@ -74,6 +74,8 @@ describe("trabajadores export/import — alcance de faena", () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     await inMemoryDb.delete(schema.auditLog)
+    // Crear una persona deja pendiente su información de riesgos (art. 15 DS 44), firmada por el actor.
+    await inMemoryDb.delete(schema.preventionRiskInformationRecords)
     await inMemoryDb.delete(schema.users)
     await inMemoryDb.delete(schema.workerCapabilityOverrides)
     await truncateImmutableTable(inMemoryDb, "worker_position_history")

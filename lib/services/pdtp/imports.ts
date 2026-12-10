@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import ExcelJS from "exceljs"
-import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
 import {
   pdtpActivities,
@@ -190,9 +190,12 @@ export async function stagePdtpXlsxImport(input: {
   // por el control de cambios: se abre (o se reutiliza) la revisión v+1 en
   // borrador y el archivo se prepara contra ella. Lo vigente queda intacto
   // hasta que la revisión se apruebe y se active.
-  let program = requestedProgram
-  let revision: PdtpImportPreview["revision"]
-  if (requestedProgram.status === "active") {
+  //
+  // Orden: primero se descartan los duplicados y se lee y valida el archivo; la
+  // revisión se crea al final, cuando el archivo demostró ser válido. Una
+  // planilla corrupta no deja una revisión v+1 vacía colgando del programa.
+  const targetsRevision = requestedProgram.status === "active"
+  if (targetsRevision) {
     // Un archivo idéntico al ya aplicado en el programa vigente no trae
     // cambios: se avisa antes de abrir una revisión vacía.
     const [alreadyApplied] = await db.select({ id: pdtpImportBatches.id }).from(pdtpImportBatches).where(and(
@@ -203,32 +206,61 @@ export async function stagePdtpXlsxImport(input: {
     if (alreadyApplied) {
       throw new Error(`Este archivo ya está cargado en el programa ${requestedProgram.year} v${requestedProgram.version}; no hay cambios que revisar.`)
     }
-    const created = await createPdtpRevision({ sourceProgramId: requestedProgram.id, userId: input.userId })
-    program = created.program
-    revision = { programId: program.id, version: program.version, sourceProgramId: requestedProgram.id }
+    // La revisión abierta (si ya existe) también cuenta para el duplicado. Sólo se
+    // consulta: `createPdtpRevision` la reutiliza más abajo en vez de abrir otra.
+    const [openRevision] = await db.select().from(pdtpPrograms).where(and(
+      eq(pdtpPrograms.year, requestedProgram.year),
+      eq(pdtpPrograms.sourceProgramId, requestedProgram.id),
+      inArray(pdtpPrograms.status, ["draft", "in_review"]),
+    )).orderBy(desc(pdtpPrograms.version)).limit(1)
+    if (openRevision) {
+      const sameFile = await db.select().from(pdtpImportBatches).where(and(
+        eq(pdtpImportBatches.programId, openRevision.id),
+        eq(pdtpImportBatches.sourceChecksumSha256, checksumSha256),
+        inArray(pdtpImportBatches.status, ["staged", "applied"]),
+      ))
+      // Un preview pendiente se devuelve tal cual (misma respuesta que antes de FR-10).
+      const pendingPreview = sameFile.find((batch) => batch.status === "staged")
+      if (pendingPreview) {
+        const stored = pendingPreview.previewJson as StoredPreview
+        return { batch: pendingPreview, preview: { ...stored.summary, status: pendingPreview.status } }
+      }
+      // Los lotes aplicados con `clonedFromProgramId` son los que la copia heredó del
+      // programa activo, no una carga de esta revisión: sólo cuenta uno aplicado aquí.
+      if (sameFile.some((batch) => !(batch.metadataJson as { clonedFromProgramId?: unknown } | null)?.clonedFromProgramId)) {
+        throw new Error(`Este archivo ya está cargado en la revisión v${openRevision.version}; no hay cambios que revisar.`)
+      }
+      assertPdtpProgramEditableState(openRevision)
+    }
+  } else {
+    const [existingBatch] = await db.select().from(pdtpImportBatches)
+      .where(and(
+        eq(pdtpImportBatches.programId, requestedProgram.id),
+        eq(pdtpImportBatches.sourceChecksumSha256, checksumSha256),
+        ne(pdtpImportBatches.status, "cancelled"),
+      ))
+      .limit(1)
+    if (existingBatch) {
+      const stored = existingBatch.previewJson as StoredPreview
+      return { batch: existingBatch, preview: { ...stored.summary, status: existingBatch.status } }
+    }
+    assertPdtpProgramEditableState(requestedProgram)
   }
-  const targetProgramId = program.id
-  const [existingBatch] = await db.select().from(pdtpImportBatches)
-    .where(and(
-      eq(pdtpImportBatches.programId, targetProgramId),
-      eq(pdtpImportBatches.sourceChecksumSha256, checksumSha256),
-      // En una revisión, los lotes aplicados son los que la copia heredó del
-      // programa activo: no son una carga de esta revisión, así que no la
-      // detienen. Sólo cuenta un preview pendiente.
-      revision ? eq(pdtpImportBatches.status, "staged") : ne(pdtpImportBatches.status, "cancelled"),
-    ))
-    .limit(1)
-  if (existingBatch) {
-    const stored = existingBatch.previewJson as StoredPreview
-    return { batch: existingBatch, preview: { ...stored.summary, status: existingBatch.status } }
-  }
-
-  assertPdtpProgramEditableState(program)
 
   const workbook = new ExcelJS.Workbook()
   await workbook.xlsx.load(input.bytes as never)
   validateLoadedWorkbook(workbook)
   const catalog = extractPdtpCatalogFromWorkbook(workbook)
+
+  let program = requestedProgram
+  let revision: PdtpImportPreview["revision"]
+  if (targetsRevision) {
+    const created = await createPdtpRevision({ sourceProgramId: requestedProgram.id, userId: input.userId })
+    program = created.program
+    revision = { programId: program.id, version: program.version, sourceProgramId: requestedProgram.id }
+    assertPdtpProgramEditableState(program)
+  }
+  const targetProgramId = program.id
   const catalogRevisions = await db.select({
     id: pdtpCatalogActivities.id,
     code: pdtpCatalogActivities.code,

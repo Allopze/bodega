@@ -172,6 +172,9 @@ export const ROUTE_OWNER_ALIASES: RouteOwnerRule[] = [
   { moduleId: "prevention", submoduleHref: "/prevencion/casos-reservados", prefix: "/api/prevencion/casos-reservados" },
   // Tanda 2: respaldo de la difusión semestral (Ley Karin), evidencia del CPHS y del Delegado, y del experto.
   { moduleId: "prevention", submoduleHref: "/prevencion/casos-reservados", prefix: "/api/prevencion/karin" },
+  // Subida y descarga del acta de coordinación con contratistas (art. 20 DS 44): apagar
+  // Coordinación cierra el endpoint y el permiso a la vez.
+  { moduleId: "prevention", submoduleHref: "/prevencion/coordinacion", prefix: "/api/prevencion/coordinacion" },
   { moduleId: "prevention", submoduleHref: "/prevencion/cphs", prefix: "/api/prevencion/cphs" },
   { moduleId: "prevention", submoduleHref: "/prevencion/departamento", prefix: "/api/prevencion/departamento" },
   // Tanda 3: sustancias y lodos tienen ítem propio; el riesgo grave e inminente

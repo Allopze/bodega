@@ -907,6 +907,7 @@ const routeTargets: RouteTarget[] = [
   { slug: "prevencion-miper", path: "/prevencion/miper", auth: true },
   { slug: "prevencion-miper-detalle", path: "/prevencion/miper/risk-matrix-audit-1", auth: true, notes: "Espacio de trabajo de la MIPER faena Mininco (matriz legacy sembrada): resumen, matriz y programa." },
   { slug: "prevencion-miper-control", path: "/prevencion/miper/controles/risk-control-audit-1", auth: true },
+  { slug: "prevencion-miper-puesto-impreso", path: "/prevencion/miper/risk-matrix-audit-1/puesto/mecanico", auth: true, captureView: false, notes: "Fixture pendiente: la información por puesto se arma desde la última versión sellada de la MIPER (prevention_risk_matrix_versions con ronda y snapshot que produce el flujo de aprobación), y la matriz sembrada es legacy, sin versión: hoy responde el not-found." },
   { slug: "prevencion-cgrd-mapa", path: "/prevencion/cgrd/mapa", auth: true, notes: "Mapa de riesgos: instrumento propio del DS 44 art. 62, alojado en CGRD desde el 2026-09-22." },
   { slug: "prevencion-requisitos-legales", path: "/prevencion/requisitos-legales", auth: true },
   { slug: "prevencion-requisito-legal", path: "/prevencion/requisitos-legales/legal-requirement-audit-1", auth: true },

@@ -613,6 +613,31 @@ describe("Program CRUD actions", () => {
     expect(mockCreateAnnualPdtpProgram).toHaveBeenLastCalledWith({ year: 2027, userId: "user-1", source: { kind: "base" } })
   })
 
+  it("PRG-16: las faenas elegidas viajan al servicio y no se aplican después de crear el programa", async () => {
+    const fd = makeFormData({ year: "2026" })
+    fd.append("worksiteId", "ws-a")
+    fd.append("worksiteId", "ws-b")
+    fd.append("worksiteId", "ws-a")
+    await expect(createPdtpProgramAction(null, fd)).rejects.toThrow("REDIRECT:")
+    expect(mockCreateAnnualPdtpProgram).toHaveBeenCalledWith({
+      year: 2026, userId: "user-1", source: undefined, worksiteIds: ["ws-a", "ws-b"], worksiteScope: "all",
+    })
+    // Con alcance parcial el servicio recibe esa lista y es él quien rechaza (todo o nada).
+    mockResolveWorksiteScope.mockReturnValue({ mode: "some", ids: ["ws-a"] } as never)
+    await expect(createPdtpProgramAction(null, fd)).rejects.toThrow("REDIRECT:")
+    expect(mockCreateAnnualPdtpProgram).toHaveBeenLastCalledWith(expect.objectContaining({ worksiteScope: ["ws-a"] }))
+  })
+
+  it("PRG-16: si el servicio no puede aplicar las faenas informa el motivo y no redirige", async () => {
+    mockCreateAnnualPdtpProgram.mockRejectedValueOnce(new Error("Se requiere alcance global de faenas para modificar la cobertura del programa."))
+    const fd = makeFormData({ year: "2026" })
+    fd.append("worksiteId", "ws-a")
+    const res = await createPdtpProgramAction(null, fd)
+    expect(res.ok).toBe(false)
+    expect(res.message).toMatch(/alcance global/)
+    expect(mockRedirect).not.toHaveBeenCalled()
+  })
+
   it("rechaza copiar sin indicar qué programa", async () => {
     const res = await createPdtpProgramAction(null, makeFormData({ year: "2027", origin: "previous_program" }))
     expect(res.ok).toBe(false)

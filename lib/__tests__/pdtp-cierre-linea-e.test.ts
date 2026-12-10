@@ -187,7 +187,65 @@ describe("PRG-16 · faenas elegidas en el alta", () => {
   })
 })
 
+describe("PRG-16 · el alta del programa con faenas es todo o nada", () => {
+  /** Programa del año anterior, activo: el origen de la copia anual. */
+  async function previousYearSource() {
+    const { program } = await programWithActivity(YEAR - 1)
+    await inMemoryDb.update(schema.pdtpPrograms)
+      .set({ status: "active", activatedAt: `${YEAR - 1}-01-05T12:00:00.000Z` })
+      .where(eq(schema.pdtpPrograms.id, program.id))
+    return { kind: "previous_program" as const, programId: program.id }
+  }
+  const programsOfYear = () => inMemoryDb.select().from(schema.pdtpPrograms).where(eq(schema.pdtpPrograms.year, YEAR))
+
+  it("las faenas elegidas se aplican en la misma transacción que crea el programa", async () => {
+    const { createAnnualPdtpProgram, listPdtpProgramWorksites } = await import("@/lib/services/prevention-pdtp")
+    const source = await previousYearSource()
+    const result = await createAnnualPdtpProgram({
+      year: YEAR, userId: "user-1", source, worksiteIds: ["ws-a", "ws-c", "ws-a"], worksiteScope: "all",
+    })
+    expect(result.created).toBe(true)
+    expect((await listPdtpProgramWorksites(result.programId)).map((row) => row.worksiteId).sort()).toEqual(["ws-a", "ws-c"])
+    const log = await inMemoryDb.select().from(schema.pdtpChangeLog).where(eq(schema.pdtpChangeLog.programId, result.programId))
+    expect(log.some((entry) => entry.section === "worksites")).toBe(true)
+  })
+
+  it("si las faenas no se pueden aplicar, el programa tampoco se crea (antes quedaba a medias)", async () => {
+    const { createAnnualPdtpProgram } = await import("@/lib/services/prevention-pdtp")
+    const source = await previousYearSource()
+
+    // Alcance parcial: cambiar la cobertura exige alcance global.
+    await expect(createAnnualPdtpProgram({ year: YEAR, userId: "user-1", source, worksiteIds: ["ws-a"], worksiteScope: ["ws-a"] }))
+      .rejects.toThrow(/alcance global/)
+    expect(await programsOfYear()).toHaveLength(0)
+
+    // Una faena que no existe: falla el alta completa, no sólo la membresía.
+    await expect(createAnnualPdtpProgram({ year: YEAR, userId: "user-1", source, worksiteIds: ["ws-a", "ws-inexistente"], worksiteScope: "all" }))
+      .rejects.toThrow(/no existen o están inactivas/)
+    expect(await programsOfYear()).toHaveLength(0)
+
+    // Reintentando con faenas válidas el año sigue libre y el alta funciona.
+    const retry = await createAnnualPdtpProgram({ year: YEAR, userId: "user-1", source, worksiteIds: ["ws-b"], worksiteScope: "all" })
+    expect(retry.created).toBe(true)
+  })
+
+  it("sin faenas elegidas el programa conserva el alcance de su origen", async () => {
+    const { createAnnualPdtpProgram, listPdtpProgramWorksites } = await import("@/lib/services/prevention-pdtp")
+    const source = await previousYearSource()
+    const result = await createAnnualPdtpProgram({ year: YEAR, userId: "user-1", source })
+    expect(result.created).toBe(true)
+    expect(await listPdtpProgramWorksites(result.programId)).toHaveLength(0)
+  })
+})
+
 describe("GOB-04 · listExpertReports", () => {
+  /** Programa 2025 activado a inicios de 2025 y faenas que ya existían: todo el año 2025 es exigible. */
+  async function activateFromJanuary2025(programId: string) {
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "active", activatedAt: "2025-01-01T12:00:00.000Z" })
+      .where(eq(schema.pdtpPrograms.id, programId))
+    await inMemoryDb.update(schema.worksites).set({ createdAt: "2024-01-01T12:00:00.000Z" })
+  }
+
   async function closure(programId: string, worksiteId: string, year: number, month: number, expertId: string | null) {
     const now = new Date().toISOString()
     await inMemoryDb.insert(schema.pdtpPeriodClosures).values({
@@ -202,7 +260,7 @@ describe("GOB-04 · listExpertReports", () => {
   it("cuenta «N de M faenas firmadas» por mes y distingue cerrado sin firma, sin cerrar y futuro", async () => {
     const { listExpertReports } = await import("@/lib/services/prevention-department")
     const { program } = await programWithActivity(2025)
-    await activate(program.id)
+    await activateFromJanuary2025(program.id)
     const now = new Date().toISOString()
     await inMemoryDb.insert(schema.preventionExperts).values({
       id: "expert-1", fullName: "Experta Uno", category: "profesional", contractKind: "planta",
@@ -246,7 +304,7 @@ describe("GOB-04 · listExpertReports", () => {
   it("la fila anual sale de la evaluación anual firmada del año", async () => {
     const { listExpertReports } = await import("@/lib/services/prevention-department")
     const { program } = await programWithActivity(2025)
-    await activate(program.id)
+    await activateFromJanuary2025(program.id)
     const now = new Date().toISOString()
     await inMemoryDb.insert(schema.preventionExperts).values({
       id: "expert-2", fullName: "Experto Dos", category: "profesional", contractKind: "planta",
@@ -260,5 +318,66 @@ describe("GOB-04 · listExpertReports", () => {
     const reports = await listExpertReports(2025, "all")
     expect(reports.annual).toMatchObject({ evaluationId: "eval-2025", programId: program.id, expertName: "Experto Dos" })
     expect(reports.annual.signedAt).not.toBeNull()
+  })
+
+  it("los meses anteriores a la activación del programa salen «No aplica», no «pendiente», y no cuentan en «N de M»", async () => {
+    const { listExpertReports } = await import("@/lib/services/prevention-department")
+    const { program } = await programWithActivity(2025)
+    // Activado a mediados de abril: enero a marzo no se le exigían a nadie.
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "active", activatedAt: "2025-04-15T12:00:00.000Z" })
+      .where(eq(schema.pdtpPrograms.id, program.id))
+    await inMemoryDb.update(schema.worksites).set({ createdAt: "2024-01-01T12:00:00.000Z" })
+    const now = new Date().toISOString()
+    await inMemoryDb.insert(schema.preventionExperts).values({
+      id: "expert-3", fullName: "Experta Tres", category: "profesional", contractKind: "planta",
+      validFrom: "2025-01-01", createdByUserId: "user-1", createdAt: now, updatedAt: now,
+    })
+    // Un cierre de febrero, aunque no se exigiera, se ve: manda el cierre.
+    await closure(program.id, "ws-a", 2025, 2, "expert-3")
+
+    const reports = await listExpertReports(2025, "all")
+    expect(reports.months[0]!.worksites.every((row) => row.state === "not_applicable")).toBe(true)
+    expect(reports.months[0]).toMatchObject({ signed: 0, total: 0 })
+    expect(reports.months[1]!.worksites.map((row) => `${row.worksiteId}:${row.state}`).sort())
+      .toEqual(["ws-a:signed", "ws-b:not_applicable", "ws-c:not_applicable"])
+    expect(reports.months[1]).toMatchObject({ signed: 1, total: 1 })
+    // Desde el mes de activación sí se exige: 2025 ya terminó, así que lo no cerrado está pendiente.
+    expect(reports.months[3]!.worksites.every((row) => row.state === "pending")).toBe(true)
+    expect(reports.months[3]).toMatchObject({ signed: 0, total: 3 })
+  })
+
+  it("una faena incorporada a mitad de año no debe los meses anteriores a su incorporación", async () => {
+    const { listExpertReports } = await import("@/lib/services/prevention-department")
+    const { program } = await programWithActivity(2025)
+    await activateFromJanuary2025(program.id)
+    await inMemoryDb.insert(schema.pdtpProgramWorksites).values([
+      { id: "pw-a", programId: program.id, worksiteId: "ws-a", isActive: true, addedByUserId: "user-1", addedAt: "2025-01-01T12:00:00.000Z" },
+      { id: "pw-b", programId: program.id, worksiteId: "ws-b", isActive: true, addedByUserId: "user-1", addedAt: "2025-07-10T12:00:00.000Z" },
+    ])
+    const reports = await listExpertReports(2025, "all")
+    const state = (month: number, worksiteId: string) => reports.months[month - 1]!.worksites.find((row) => row.worksiteId === worksiteId)!.state
+    expect(state(3, "ws-a")).toBe("pending")
+    expect(state(3, "ws-b")).toBe("not_applicable")
+    expect(state(6, "ws-b")).toBe("not_applicable")
+    expect(state(7, "ws-b")).toBe("pending")
+    expect(reports.months[2]).toMatchObject({ signed: 0, total: 1 })
+    expect(reports.months[7]).toMatchObject({ signed: 0, total: 2 })
+  })
+
+  it("si un mes y una faena trajeran varios cierres, queda el más reciente (no el más antiguo)", async () => {
+    const { latestClosureByCell } = await import("@/lib/services/prevention-department")
+    const row = (id: string, updatedAt: string, version: number, worksiteId = "ws-a") => ({ id, month: 3, worksiteId, updatedAt, version })
+    const older = row("viejo", "2025-04-01T10:00:00.000Z", 1)
+    const newer = row("nuevo", "2025-05-01T10:00:00.000Z", 2)
+    // El listado llega del más reciente al más antiguo: el último en insertarse no puede ganar.
+    expect(latestClosureByCell([newer, older]).get("3:ws-a")?.id).toBe("nuevo")
+    expect(latestClosureByCell([older, newer]).get("3:ws-a")?.id).toBe("nuevo")
+    // Mismo instante: la versión mayor.
+    const sameInstant = row("v3", "2025-05-01T10:00:00.000Z", 3)
+    expect(latestClosureByCell([sameInstant, newer]).get("3:ws-a")?.id).toBe("v3")
+    // Postgres devuelve `+00` y no `Z`: se compara por instante, no por texto.
+    expect(latestClosureByCell([row("pg", "2025-05-01 11:00:00+00", 1), newer]).get("3:ws-a")?.id).toBe("pg")
+    // Otra faena no se mezcla.
+    expect(latestClosureByCell([newer, row("otra", "2020-01-01T00:00:00.000Z", 1, "ws-b")]).size).toBe(2)
   })
 })

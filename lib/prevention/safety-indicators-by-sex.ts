@@ -129,7 +129,18 @@ function round2(value: number) {
 
 // ── Tasas por sexo ────────────────────────────────────────────────────────
 
+/**
+ * Una fila de `safety_indicator_denominators`: UNA faena en UN mes. Las faenas del
+ * mismo mes son filas distintas y se suman (ver `buildSexRates`).
+ */
 export interface SexDenominatorMonth {
+  /** Mes del denominador, 1 a 12. Sin él no se puede agrupar por mes. */
+  month: number
+  /**
+   * Estado del denominador (`draft`, `pending_review`, `approved`, `rejected`).
+   * `rejected` no es dato: queda fuera, igual que en el motor canónico.
+   */
+  status: string
   workerCountFemale: number | null
   workerCountMale: number | null
   workedHoursFemale: number | null
@@ -148,9 +159,14 @@ export interface SexRateRow {
   sex: "female" | "male"
   /** Accidentes del trabajo incluidos en tasas (personas lesionadas). */
   cases: number
-  /** Dotación promedio de los meses con dato por sexo. */
+  /**
+   * Dotación promedio mensual: la SUMA de las faenas de cada mes, promediada sobre
+   * los meses con dato por sexo. `null` si ningún mes tiene dato.
+   */
   workerAverage: number | null
+  /** Horas de todas las faenas y meses no rechazados (una fila sin horas aporta 0). */
   workedHours: number
+  /** Meses distintos con dotación por sexo en al menos una faena (no filas faena-mes). */
   monthsWithData: number
   accidentabilityRate: number | null
   frequencyRate: number | null
@@ -162,14 +178,41 @@ export interface SexRateRow {
  * Tasas por sexo del año. Mismas fórmulas del tablero: accidentabilidad =
  * casos / dotación promedio × 100; frecuencia = casos / horas × 1.000.000.
  * Sólo cuentan los accidentes del trabajo incluidos en tasas.
+ *
+ * El denominador se arma como en el motor canónico
+ * (`calculateCanonicalIndicatorPeriod`):
+ * - Un denominador `rejected` no es dato: ni su dotación ni sus horas cuentan, y
+ *   un mes con sólo filas rechazadas no es un mes con dato.
+ * - La dotación de un mes es la SUMA de sus faenas, y el promedio se saca sobre
+ *   los MESES con dato. Promediar las filas faena-mes (lo que hacía antes)
+ *   dividía por el número de filas en vez del de meses: con dos faenas la
+ *   dotación salía a la mitad, la tasa de accidentabilidad al doble y un grupo
+ *   de seis personas se rotulaba «grupo pequeño».
+ *
+ * Una faena sin cifras por sexo en un mes no aporta dotación a ese mes (no se
+ * inventa un cero); las faenas que sí las tienen se suman igual.
  */
 export function buildSexRates(denominators: SexDenominatorMonth[], cases: SexCaseRow[]): SexRateRow[] {
+  const counted = denominators.filter((item) => item.status !== "rejected")
+  for (const item of counted) {
+    // La base garantiza 1 a 12; un mes ausente agruparía todas las filas en una sola.
+    if (!Number.isInteger(item.month) || item.month < 1 || item.month > 12) {
+      throw new Error(`Denominador por sexo sin un mes válido (${String(item.month)}): sin el mes no se puede sumar la dotación de las faenas.`)
+    }
+  }
   return (["female", "male"] as const).map((sex) => {
     const key = sex === "female" ? "Female" : "Male"
-    const withData = denominators.filter((item) => item[`workerCount${key}`] != null)
-    const workerSum = withData.reduce((total, item) => total + (item[`workerCount${key}`] ?? 0), 0)
-    const workedHours = denominators.reduce((total, item) => total + (item[`workedHours${key}`] ?? 0), 0)
-    const workerAverage = withData.length > 0 ? workerSum / withData.length : null
+    const workersByMonth = new Map<number, number>()
+    let workedHours = 0
+    for (const item of counted) {
+      const workers = item[`workerCount${key}`]
+      if (workers != null) workersByMonth.set(item.month, (workersByMonth.get(item.month) ?? 0) + workers)
+      workedHours += item[`workedHours${key}`] ?? 0
+    }
+    const monthsWithData = workersByMonth.size
+    let workerSum = 0
+    for (const monthly of workersByMonth.values()) workerSum += monthly
+    const workerAverage = monthsWithData > 0 ? workerSum / monthsWithData : null
     const count = cases.filter((row) => row.sexApplies && row.sex === sex && row.eventType === "work_accident" && row.inclusionStatus === "included").length
     const smallGroup = workerAverage !== null && workerAverage < SMALL_GROUP_THRESHOLD
     const calculable = !smallGroup
@@ -178,7 +221,7 @@ export function buildSexRates(denominators: SexDenominatorMonth[], cases: SexCas
       cases: count,
       workerAverage,
       workedHours,
-      monthsWithData: withData.length,
+      monthsWithData,
       accidentabilityRate: calculable && workerAverage && workerAverage > 0 ? (count / workerAverage) * 100 : null,
       frequencyRate: calculable && workedHours > 0 ? (count / workedHours) * 1_000_000 : null,
       smallGroup,

@@ -182,11 +182,48 @@ describe("GOB-06: denominadores por sexo desde Talana", () => {
   it("las tasas por sexo rotulan el grupo pequeño en vez de publicar la tasa", async () => {
     const { buildSexRates } = await import("@/lib/prevention/safety-indicators-by-sex")
     const rates = buildSexRates(
-      [{ workerCountFemale: 3, workerCountMale: 40, workedHoursFemale: 500, workedHoursMale: 7000 }],
+      [{ month: 12, status: "approved", workerCountFemale: 3, workerCountMale: 40, workedHoursFemale: 500, workedHoursMale: 7000 }],
       [{ sex: "female", eventType: "work_accident", inclusionStatus: "included", sexApplies: true }, { sex: "male", eventType: "work_accident", inclusionStatus: "included", sexApplies: true }],
     )
     expect(rates.find((row) => row.sex === "female")).toMatchObject({ smallGroup: true, accidentabilityRate: null, frequencyRate: null })
     expect(rates.find((row) => row.sex === "male")?.accidentabilityRate).toBeCloseTo(2.5, 5)
+  })
+
+  // El tablero pasa a `buildSexRates` las filas de la tabla tal cual (con su mes y su
+  // estado): la suma por mes y la exclusión de lo rechazado dependen de esos dos campos.
+  it("el tablero del año suma las faenas de cada mes y deja fuera el denominador rechazado", async () => {
+    type DenominatorInsert = typeof schema.safetyIndicatorDenominators.$inferInsert
+    const stamp = "2026-12-01T12:00:00.000Z"
+    const denominatorRow = (id: string, worksiteId: string, month: number, extra: Partial<DenominatorInsert>): DenominatorInsert => ({
+      id, worksiteId, year: 2026, month, workerCount: 0, workedHours: 0,
+      sourceType: "rrhh", sourceReference: "Nómina", status: "draft", reconciliationStatus: "pending",
+      createdByUserId: USER_ID, updatedByUserId: USER_ID, createdAt: stamp, updatedAt: stamp,
+      ...extra,
+    })
+    await inMemoryDb.insert(schema.worksites).values({ id: "ws-lb-2", name: "Faena B2", code: "FLB2", isActive: true })
+    await inMemoryDb.insert(schema.safetyIndicatorDenominators).values([
+      // Enero, dos faenas: mujeres 3 + 4 = 7; hombres 25 + 27 = 52.
+      denominatorRow("sid-gob06-a-1", WS_ID, 1, { workerCount: 28, workedHours: 3500, workerCountFemale: 3, workerCountMale: 25, workedHoursFemale: 500, workedHoursMale: 3000 }),
+      denominatorRow("sid-gob06-b-1", "ws-lb-2", 1, { workerCount: 31, workedHours: 4000, workerCountFemale: 4, workerCountMale: 27, workedHoursFemale: 600, workedHoursMale: 3400 }),
+      // Febrero rechazado: no es dato, aunque esté en la tabla.
+      denominatorRow("sid-gob06-a-2", WS_ID, 2, { workerCount: 100, workedHours: 20_000, status: "rejected", workerCountFemale: 50, workerCountMale: 50, workedHoursFemale: 10_000, workedHoursMale: 10_000 }),
+      // Marzo aprobado, una sola faena.
+      denominatorRow("sid-gob06-a-3", WS_ID, 3, {
+        workerCount: 26, workedHours: 1600, workerCountFemale: 6, workerCountMale: 20, workedHoursFemale: 400, workedHoursMale: 1200,
+        status: "approved", reconciliationStatus: "matched", evidenceReference: "Folio 3", approvedByUserId: USER_ID, approvedAt: stamp,
+      }),
+    ])
+    const { getCanonicalSafetyIndicatorYear } = await import("@/lib/services/prevention-indicadores")
+
+    const view = await getCanonicalSafetyIndicatorYear(2026, { mode: "all", ids: [] })
+
+    // La pantalla de denominadores sigue mostrando las cuatro filas, la rechazada incluida.
+    expect(view.denominators).toHaveLength(4)
+    const female = view.sexRates?.find((row) => row.sex === "female")
+    const male = view.sexRates?.find((row) => row.sex === "male")
+    // Mujeres: enero 7 y marzo 6 → 6,5 sobre 2 meses (no (3+4+50+6)/4); horas sin febrero.
+    expect(female).toMatchObject({ workerAverage: 6.5, monthsWithData: 2, workedHours: 1500, smallGroup: false, cases: 0 })
+    expect(male).toMatchObject({ workerAverage: 36, monthsWithData: 2, workedHours: 7600, smallGroup: false, cases: 0 })
   })
 })
 

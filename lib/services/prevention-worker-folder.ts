@@ -28,7 +28,7 @@ import { buildPreventiveStrip, type StripItem } from "@/lib/prevention/worker-fi
 import { DRIVER_STATUS_LABEL } from "@/lib/validation/driver-licenses"
 import { getDriverRosterRow } from "@/lib/services/driver-licenses"
 import { listEppCoverageGaps } from "@/lib/services/prevention-epp"
-import { getWorkerHealthHabilitation, HEALTH_FITNESS_LABELS, HEALTH_RECORD_TYPE_LABELS, HEALTH_VALIDITY_LABELS, type WorkerHealthHabilitation } from "@/lib/services/prevention-health"
+import { getWorkerHealthHabilitation, HEALTH_FITNESS_LABELS, HEALTH_RECORD_TYPE_LABELS, HEALTH_VALIDITY_LABELS, type HealthHabilitationAuditAction, type WorkerHealthHabilitation } from "@/lib/services/prevention-health"
 import { getWorkerTrainingStatus, type WorkerTrainingStatus } from "@/lib/services/prevention-courses"
 import { listSignaturesBySubject } from "@/lib/services/prevention-signatures"
 import { listRiskInformationForWorker, type RiskInformationListItem } from "@/lib/services/prevention-risk-information"
@@ -100,8 +100,16 @@ async function listWorkerEppDeliveries(workerId: string, limit = 200): Promise<W
 /**
  * La ficha de una persona, con los bloques que la sesión puede ver. `null` si la
  * persona no existe o su faena queda fuera del alcance.
+ *
+ * `healthAuditAction` es cómo se audita la lectura de salud: `export` cuando la
+ * ficha sale en el Excel de «Exportar carpeta» (por omisión, una consulta de
+ * pantalla).
  */
-export async function getWorkerPreventiveFile(session: Session, workerId: string): Promise<WorkerPreventiveFile | null> {
+export async function getWorkerPreventiveFile(
+  session: Session,
+  workerId: string,
+  options: { healthAuditAction?: HealthHabilitationAuditAction } = {},
+): Promise<WorkerPreventiveFile | null> {
   const [row] = await db.select({
     id: workers.id, firstName: workers.firstName, lastName: workers.lastName, rut: workers.rut, position: workers.position,
     worksiteId: workers.worksiteId, worksiteName: worksites.name,
@@ -123,7 +131,11 @@ export async function getWorkerPreventiveFile(session: Session, workerId: string
     canDeliveries ? listWorkerEppDeliveries(workerId) : Promise.resolve(null),
     canLicenses ? getDriverRosterRow(session, workerId) : Promise.resolve(null),
     canHealth
-      ? getWorkerHealthHabilitation(workerId, { ctx: { userId: session.user.id, userEmail: session.user.email ?? undefined }, scope: resolveWorksiteScope(session), permissions: session.user.permissions ?? [] })
+      ? getWorkerHealthHabilitation(
+        workerId,
+        { ctx: { userId: session.user.id, userEmail: session.user.email ?? undefined }, scope: resolveWorksiteScope(session), permissions: session.user.permissions ?? [] },
+        { auditAction: options.healthAuditAction },
+      )
       : Promise.resolve(null),
   ])
 

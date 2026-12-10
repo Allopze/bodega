@@ -21,6 +21,7 @@
  */
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
+import { eq } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import type { Session } from "next-auth"
@@ -232,6 +233,52 @@ describe("atención de Prevención — tipo MIPER", () => {
     const listed = new Set(items.filter((item) => item.id.startsWith("miper_entry:")).map((item) => item.id.slice("miper_entry:".length)))
     expect(rejected.size).toBeGreaterThan(0)
     expect([...listed].sort()).toEqual([...rejected].sort())
+  })
+})
+
+describe("atención de Prevención — RIE-06, grupos sensibles sin medida diferenciada", () => {
+  const WS_SENS = "ws-miper-sens"
+  const base = { methodologyId: "m-miper", methodologySnapshot: {}, revisionReason: "Elaboración inicial.", participationSummary: "", consultationEvidenceReference: "", createdByUserId: "u-exec" }
+
+  it("cuenta con un COUNT real y sólo la MIPER vigente: ni los borradores ni el tope de filas leídas", async () => {
+    await testDb.insert(schema.worksites).values({ id: WS_SENS, name: "Faena grupos sensibles", code: "MIPER-SENS" })
+    await testDb.insert(schema.preventionRiskMatrices).values([
+      { ...base, id: "mx-sens-pub", worksiteId: WS_SENS, matrixVersion: 1, title: "MIPER 2026 vigente", period: 2026, status: "published", reviewState: "none", reviewedByUserId: "u-exec", approvedByUserId: "u-exec", publishedByUserId: "u-exec", publishedAt: new Date().toISOString() },
+      { ...base, id: "mx-sens-draft", worksiteId: WS_SENS, matrixVersion: 2, title: "MIPER 2027 borrador", period: 2027, status: "draft", reviewState: "none" },
+    ])
+    // 12 filas de la vigente (6 con exposición femenina), una con la medida ya escrita y 5 del borrador.
+    const published = Array.from({ length: 12 }, (_, index) => ({
+      id: `entry-sens-pub-${index + 1}`, matrixId: "mx-sens-pub", rowNumber: index + 1, hazardCode: `SEN-${index + 1}`, risk: `Riesgo ${index + 1}`,
+      sensitiveGroups: index < 6 ? ["embarazo_lactancia"] : ["menores_18"],
+    }))
+    const covered = { id: "entry-sens-pub-medida", matrixId: "mx-sens-pub", rowNumber: 13, hazardCode: "SEN-13", risk: "Riesgo con medida", sensitiveGroups: ["discapacidad"], differentiatedMeasure: "Rotación de puesto y apoyo de un segundo operador." }
+    const drafts = Array.from({ length: 5 }, (_, index) => ({
+      id: `entry-sens-draft-${index + 1}`, matrixId: "mx-sens-draft", rowNumber: index + 1, hazardCode: `SED-${index + 1}`, risk: `Borrador ${index + 1}`, sensitiveGroups: ["embarazo_lactancia"],
+    }))
+    await testDb.insert(schema.preventionRiskEntries).values([...published, covered, ...drafts])
+
+    // `limit: 1`: antes se leían `limit * 10` = 10 filas y la cifra se quedaba en 10 en vez de 12.
+    const items = await getPreventionAttention({
+      worksiteIds: [WS_SENS], includeActions: false, includeEvaluations: false, includePpa: false, includeMiper: true, limit: 1,
+    })
+    const sensitive = items.filter((item) => item.id.startsWith("miper_sensitive:"))
+    expect(sensitive).toHaveLength(1)
+    expect(sensitive[0]).toMatchObject({
+      title: "12 riesgos con grupos sensibles sin medida diferenciada",
+      worksiteName: "Faena grupos sensibles",
+      id: "miper_sensitive:mx-sens-pub:entry-sens-pub-1",
+      href: "/prevencion/miper/mx-sens-pub?fila=entry-sens-pub-1",
+    })
+    expect(sensitive[0]!.detail).toContain("6 con exposición femenina")
+  })
+
+  it("una faena cuyos únicos casos están en un borrador no tiene fila", async () => {
+    await testDb.update(schema.preventionRiskEntries).set({ differentiatedMeasure: "Medida diferenciada ya descrita para el grupo." })
+      .where(eq(schema.preventionRiskEntries.matrixId, "mx-sens-pub"))
+    const items = await getPreventionAttention({
+      worksiteIds: [WS_SENS], includeActions: false, includeEvaluations: false, includePpa: false, includeMiper: true, limit: 50,
+    })
+    expect(items.some((item) => item.id.startsWith("miper_sensitive:"))).toBe(false)
   })
 })
 

@@ -350,7 +350,8 @@ export async function verifyRiskControl(input: unknown, access: RiskLegalAccess)
       status,
       effectivenessStatus: data.effectivenessStatus,
       evidenceReference: data.evidenceReference,
-      verificationEvidencePath: data.evidenceUploadId ?? null,
+      // Sin archivo nuevo se conserva el de la verificación anterior: guardar `null` lo borraba.
+      verificationEvidencePath: data.evidenceUploadId ?? row.control.verificationEvidencePath,
       lastVerifiedByUserId: access.userId,
       lastVerifiedAt: now,
       version: row.control.version + 1,

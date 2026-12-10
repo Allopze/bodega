@@ -11,18 +11,22 @@ const STATE_META: Record<ExpertReportWorksiteState, StateMetaInput> = {
   unsigned: { label: "Cerrado sin firma", variant: "warning" },
   pending: { label: "Sin cerrar", variant: "danger" },
   upcoming: { label: "Aún no corresponde", variant: "outline" },
+  not_applicable: { label: "No aplica", variant: "outline" },
 }
 
 /** «3 de 5 faenas firmadas»; sin faenas en el programa, lo dice. */
 function monthSummary(row: ExpertReportMonthRow): string {
+  if (row.total === 0 && row.worksites.length > 0) return "El programa aún no exigía este mes"
   if (row.total === 0) return "Sin faenas en el programa"
   return `${row.signed} de ${row.total} ${row.total === 1 ? "faena firmada" : "faenas firmadas"}`
 }
 
 function monthBadge(row: ExpertReportMonthRow): StateMetaInput {
-  if (row.total === 0) return { label: "Sin faenas", variant: "outline" }
+  // Sin faena a la que se le exija el mes: no hay faenas, o todas son anteriores al inicio del programa.
+  if (row.total === 0) return row.worksites.length > 0 ? { label: "No aplica", variant: "outline" } : { label: "Sin faenas", variant: "outline" }
   if (row.signed === row.total) return { label: "Completo", variant: "success" }
-  if (row.worksites.every((worksite) => worksite.state === "upcoming")) return { label: "Aún no corresponde", variant: "outline" }
+  const applicable = row.worksites.filter((worksite) => worksite.state !== "not_applicable")
+  if (applicable.every((worksite) => worksite.state === "upcoming")) return { label: "Aún no corresponde", variant: "outline" }
   if (row.worksites.some((worksite) => worksite.state === "pending")) return { label: "Incompleto", variant: "danger" }
   return { label: "Falta firma", variant: "warning" }
 }

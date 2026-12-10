@@ -3795,6 +3795,62 @@ describe("prevention PDTP service", () => {
     expect(log.some((entry) => entry.section === "import:apply" && (entry.note ?? "").includes("pendiente de aprobación"))).toBe(true)
   })
 
+  it("FR-10: una planilla que no se puede leer no abre la revisión v+1 del programa activo", async () => {
+    const { createLegacyPdtpProgramForTests, stagePdtpXlsxImport } = await import("@/lib/services/prevention-pdtp")
+    const program = await createLegacyPdtpProgramForTests({ year: 2026, title: "Programa activo con planilla rota", userId: "user-1" })
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "active", activatedAt: new Date().toISOString() })
+      .where(eq(schema.pdtpPrograms.id, program.id))
+    // Un .xlsx válido como archivo, pero sin la hoja «General» del PDTP.
+    const workbook = new ExcelJS.Workbook()
+    workbook.addWorksheet("Otra hoja")
+    const bytes = new Uint8Array(await workbook.xlsx.writeBuffer())
+
+    await expect(stagePdtpXlsxImport({
+      programId: program.id, bytes, fileName: "sin-hoja-general.xlsx",
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", userId: "user-1",
+    })).rejects.toThrow(/No se encontro la hoja/)
+    // Antes la revisión se creaba primero: quedaba una v2 vacía colgando de un programa que no cambió.
+    expect(await inMemoryDb.select().from(schema.pdtpPrograms).where(eq(schema.pdtpPrograms.year, 2026))).toHaveLength(1)
+  })
+
+  it("FR-10: la revisión abierta se reutiliza y cuenta para el archivo duplicado", async () => {
+    const { readFile } = await import("node:fs/promises")
+    const { applyPdtpImportBatch, createLegacyPdtpProgramForTests, stagePdtpXlsxImport } = await import("@/lib/services/prevention-pdtp")
+    const program = await createLegacyPdtpProgramForTests({ year: 2026, title: "Programa activo con revisión abierta", userId: "user-1" })
+    const bytes = await readFile(path.resolve(process.cwd(), PDTP_2026_SOURCE.repoPath))
+    const input = { bytes, fileName: "PROGRAMA_ACTIVIDADES_DEFINITIVO.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", userId: "user-1" }
+    const first = await stagePdtpXlsxImport({ ...input, programId: program.id })
+    await applyPdtpImportBatch({ batchId: first.batch.id, userId: "user-1", scope: ["ws-1"] })
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "active", activatedAt: new Date().toISOString() })
+      .where(eq(schema.pdtpPrograms.id, program.id))
+    // El lote del programa vigente ya no es «el mismo archivo»: así la carga llega a la revisión.
+    await inMemoryDb.update(schema.pdtpImportBatches).set({ sourceChecksumSha256: "f".repeat(64) })
+      .where(eq(schema.pdtpImportBatches.id, first.batch.id))
+    const programsOfYear = async () => inMemoryDb.select().from(schema.pdtpPrograms).where(eq(schema.pdtpPrograms.year, 2026))
+
+    const staged = await stagePdtpXlsxImport({ ...input, programId: program.id })
+    expect(staged.preview.revision).toMatchObject({ version: 2 })
+    expect(await programsOfYear()).toHaveLength(2)
+
+    // El mismo archivo, con el preview aún pendiente en la revisión: devuelve ese preview, no abre una v3.
+    const again = await stagePdtpXlsxImport({ ...input, programId: program.id })
+    expect(again.batch.id).toBe(staged.batch.id)
+    expect(await programsOfYear()).toHaveLength(2)
+
+    // Una carga nueva (otro checksum) entra a la MISMA revisión abierta.
+    await inMemoryDb.update(schema.pdtpImportBatches).set({ sourceChecksumSha256: "e".repeat(64) })
+      .where(eq(schema.pdtpImportBatches.id, staged.batch.id))
+    const second = await stagePdtpXlsxImport({ ...input, programId: program.id })
+    expect(second.batch.id).not.toBe(staged.batch.id)
+    expect(second.batch.programId).toBe(staged.batch.programId)
+    expect(await programsOfYear()).toHaveLength(2)
+
+    // Ya aplicado en la revisión abierta: el archivo no trae cambios y se dice, sin abrir otra.
+    await applyPdtpImportBatch({ batchId: second.batch.id, userId: "user-1", scope: ["ws-1"] })
+    await expect(stagePdtpXlsxImport({ ...input, programId: program.id })).rejects.toThrow(/ya está cargado en la revisión v2/)
+    expect(await programsOfYear()).toHaveLength(2)
+  })
+
   it("preserves declared document identities and links them only through explicit reconciliation", async () => {
     const { createLegacyPdtpProgramForTests, getPdtpDocumentMetadata, reconcilePdtpDeclaredActor } = await import("@/lib/services/prevention-pdtp")
     const { computePdtpProgramContentDigest } = await import("@/lib/services/pdtp/content-digest")

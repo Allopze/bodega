@@ -3,6 +3,7 @@
 import * as React from "react"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
+import { ClearableDatePicker } from "@/components/ui/clearable-date-picker"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Field } from "@/components/ui/field"
@@ -148,8 +149,10 @@ function ElectionDialog({ committeeId, eligibleWorkers }: { committeeId: string;
   const nextKey = React.useRef(2)
   const operation = useOperation()
 
-  const convening = convenedOn !== "" && heldOn !== "" && convenedOn <= addDaysToPlainDate(heldOn, -ELECTION_CONVENING_DAYS)
-  const step1Ready = heldOn !== "" && convenedOn !== "" && convening
+  // La convocatoria es opcional (el servicio acepta nulo): sin fecha no se valida nada; con fecha,
+  // debe ser al menos ELECTION_CONVENING_DAYS días antes de la elección.
+  const convening = convenedOn === "" || (heldOn !== "" && convenedOn <= addDaysToPlainDate(heldOn, -ELECTION_CONVENING_DAYS))
+  const step1Ready = heldOn !== "" && convening
   const step2Ready = minutesPath !== "" && Number(eligibleVoters) >= 1 && votesCast !== "" && rows.length > 0 && rows.every((row) => row.workerId && row.votes !== "")
   const stepReady = [step1Ready, step2Ready, true, step1Ready && step2Ready][step] ?? false
 
@@ -168,7 +171,7 @@ function ElectionDialog({ committeeId, eligibleWorkers }: { committeeId: string;
     operation.run(() => recordCommitteeElectionAction({
       committeeId,
       heldOn,
-      convenedOn,
+      convenedOn: convenedOn || null,
       modality,
       employerDesignation: designation.filter((row) => row.name.trim().length >= 3).map((row) => ({ name: row.name.trim(), seat: row.seat })),
       minutesPath,
@@ -181,7 +184,7 @@ function ElectionDialog({ committeeId, eligibleWorkers }: { committeeId: string;
   return (
     <Dialog open={open} onOpenChange={(value) => { setOpen(value); if (!value) setStep(0) }}>
       <DialogTrigger asChild><Button size="sm" variant="secondary" className="min-h-11 sm:min-h-0">Registrar elección</Button></DialogTrigger>
-      <DialogContent>
+      <DialogContent className="h-[min(90dvh,40rem)] max-w-2xl" stableHeight>
         <form onSubmit={submit} className="max-h-[75vh] space-y-4 overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Registrar elección</DialogTitle>
@@ -193,9 +196,9 @@ function ElectionDialog({ committeeId, eligibleWorkers }: { committeeId: string;
           {step === 0 && (
             <div className="space-y-3">
               <Field label="Fecha de la elección" htmlFor="cphs-election-date" required><DatePicker id="cphs-election-date" value={heldOn} onChange={setHeldOn} max={todayInChile()} /></Field>
-              <Field label="Convocada el" htmlFor="cphs-election-convened" required hint={`La convocatoria se hace con ${ELECTION_CONVENING_DAYS} días de anticipación (arts. 26-27 DS 44).`}
+              <Field label="Convocada el" htmlFor="cphs-election-convened" hint={`Opcional. La convocatoria se hace con ${ELECTION_CONVENING_DAYS} días de anticipación (arts. 26-27 DS 44).`}
                 error={convenedOn && heldOn && !convening ? `Debe ser al menos ${ELECTION_CONVENING_DAYS} días antes de la elección.` : undefined}>
-                <DatePicker id="cphs-election-convened" value={convenedOn} onChange={setConvenedOn} max={heldOn || todayInChile()} />
+                <ClearableDatePicker id="cphs-election-convened" value={convenedOn} onChange={setConvenedOn} max={heldOn || todayInChile()} />
               </Field>
               <Field label="Modalidad de la votación" htmlFor="cphs-election-modality" hint="Voto secreto y directo, presencial o electrónico.">
                 <OptionSelect id="cphs-election-modality" value={modality} onValueChange={(value) => setModality(value as ElectionModality)}
@@ -271,7 +274,7 @@ function ElectionDialog({ committeeId, eligibleWorkers }: { committeeId: string;
 
           {step === 3 && (
             <dl className="grid gap-2 text-sm">
-              <div><dt className="text-xs text-[var(--color-text-subtle)]">Elección</dt><dd>{formatDate(heldOn)} · {ELECTION_MODALITY_LABELS[modality]} · convocada el {formatDate(convenedOn)}</dd></div>
+              <div><dt className="text-xs text-[var(--color-text-subtle)]">Elección</dt><dd>{formatDate(heldOn)} · {ELECTION_MODALITY_LABELS[modality]} · {convenedOn ? `convocada el ${formatDate(convenedOn)}` : "sin fecha de convocatoria"}</dd></div>
               <div><dt className="text-xs text-[var(--color-text-subtle)]">Votación</dt><dd>{votesCast} votos de {eligibleVoters} habilitados · {rows.length} persona(s) electa(s)</dd></div>
               <div><dt className="text-xs text-[var(--color-text-subtle)]">Representantes de la empresa</dt><dd>{designation.filter((row) => row.name.trim().length >= 3).length} designado(s)</dd></div>
               <div><dt className="text-xs text-[var(--color-text-subtle)]">Mandato</dt><dd>{CPHS_MANDATE_BASIS}</dd></div>

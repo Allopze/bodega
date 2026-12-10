@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm"
 import type { DB } from "@/db"
 import { db } from "@/db"
 import { generateCode, isContinuousCodePrefix } from "@/lib/id"
+import { isPreventionFolioPrefix } from "@/lib/services/prevention-folios"
 
 type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0]
 
@@ -60,6 +61,12 @@ export async function nextCodeTx(tx: Tx | DB, prefix: string, year = new Date().
  *
  * `pg_sequences.last_value` es NULL mientras la secuencia no se haya usado, de
  * ahí el COALESCE: el próximo folio es 1.
+ *
+ * Las series que llevan contador transaccional (hoy EV, INC-25) NO se listan:
+ * su `code_seq_ev_<año>` sigue existiendo en la base pero ya no rige ningún
+ * folio, y ofrecer corregirla daba la falsa impresión de mover el siguiente
+ * EV-AAAA-NNNN. Ese contador no se desincroniza —se ajusta solo al mayor folio
+ * emitido (`nextPreventionFolioTx`)—, así que no hay nada que corregir a mano.
  */
 export async function listCodeSequences() {
   const result = await db.execute(sql`
@@ -72,13 +79,15 @@ export async function listCodeSequences() {
        AND sequencename LIKE 'code\\_seq\\_%'
      ORDER BY 1, 2
   `)
-  return driverRows<{ prefix: string; year: number | string; next_value: number | string }>(result).map((row) => ({
-    prefix: row.prefix,
-    year: Number(row.year),
-    nextValue: Number(row.next_value),
-    // Una SEQUENCE nativa no registra cuándo se tocó; la lista lo pinta como "—".
-    updatedAt: "",
-  }))
+  return driverRows<{ prefix: string; year: number | string; next_value: number | string }>(result)
+    .filter((row) => !isPreventionFolioPrefix(row.prefix))
+    .map((row) => ({
+      prefix: row.prefix,
+      year: Number(row.year),
+      nextValue: Number(row.next_value),
+      // Una SEQUENCE nativa no registra cuándo se tocó; la lista lo pinta como "—".
+      updatedAt: "",
+    }))
 }
 
 /**
@@ -94,6 +103,10 @@ export async function listCodeSequences() {
  * El registro existe porque el piso de la serie no se puede leer de la
  * secuencia (que es justo lo que se está corrigiendo) sino de los documentos ya
  * emitidos. Cada prefijo que pase por `nextCodeTx` debe aparecer aquí.
+ *
+ * EV NO está: desde INC-25 sale de `prevention_folio_counters`
+ * (`lib/services/prevention-folios.ts`), que lleva su propio piso, y su
+ * `code_seq_ev_<año>` ya no rige nada.
  */
 const CODE_SERIES_TABLES: Record<string, string> = {
   OC:  "purchase_orders",
@@ -115,8 +128,6 @@ const CODE_SERIES_TABLES: Record<string, string> = {
   CTR: "contracts",
   ACT: "it_asset_assignments",
   INC: "it_tickets",
-  // Incidentes de prevención (EV, "Evento"): INC ya es la serie de tickets de TI.
-  EV:   "prevention_incidents",
   INSP: "prevention_inspection_runs",
   // Resto de las familias de prevención (migración 0381): antes llevaban un
   // sufijo aleatorio, ahora PREFIJO-AAAA-NNNN por año civil chileno.
@@ -182,6 +193,16 @@ export async function setCodeSequenceNextValue(input: {
   nextValue: number
 }): Promise<{ before: number; after: number }> {
   if (input.nextValue < 1) throw new Error("El siguiente folio debe ser mayor o igual a 1")
+
+  // Antes que cualquier lectura: sobre una serie con contador transaccional el
+  // `setval` movería una SEQUENCE que no emite nada, y la respuesta («Serie
+  // corregida») sería falsa.
+  if (isPreventionFolioPrefix(input.prefix)) {
+    throw new Error(
+      `La serie ${input.prefix} no se corrige desde Folios operativos: sus folios salen de un contador `
+      + "de Prevención que parte siempre del mayor folio ya emitido, así que no se desincroniza.",
+    )
+  }
 
   /*
    * FOL-001: la serie no puede retroceder por debajo de lo ya emitido. El piso

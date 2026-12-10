@@ -107,20 +107,27 @@ export async function submitMiperForReview(input: unknown, access: MiperAccess) 
     const roundId = `riskround-${nanoid()}`
     /* FR-02: si la última devolución vino de Legal y RRHH y la revisión técnica ya está
      * aprobada (sin observaciones técnicas abiertas), el reenvío vuelve directo a esa
-     * etapa: repetir la ronda técnica no aporta nada y alarga el trámite. */
+     * etapa: repetir la ronda técnica no aporta nada y alarga el trámite. Sólo si lo que
+     * se reenvía es lo que Prevención aprobó: la foto de la ronda técnica aprobada contra
+     * la matriz de hoy. Si algún dato cambió desde entonces (encabezado, filas, medidas),
+     * la técnica no lo ha visto y abre ronda técnica como antes: de otro modo la ronda de
+     * Legal y RRHH sellaría una versión que nadie revisó técnicamente. */
     let backToLegal = false
     if (matrix.reviewState === "observed") {
       const [lastReturned] = await tx.select({ stage: preventionRiskReviewRounds.stage }).from(preventionRiskReviewRounds)
         .where(and(eq(preventionRiskReviewRounds.matrixId, matrix.id), eq(preventionRiskReviewRounds.decision, "observed")))
         .orderBy(desc(preventionRiskReviewRounds.roundNumber)).limit(1)
       if (lastReturned?.stage === "legal_rrhh") {
-        const [approvedTechnical] = await tx.select({ id: preventionRiskReviewRounds.id }).from(preventionRiskReviewRounds).where(and(
+        const [approvedTechnical] = await tx.select({ snapshot: preventionRiskReviewRounds.snapshot }).from(preventionRiskReviewRounds).where(and(
           eq(preventionRiskReviewRounds.matrixId, matrix.id), eq(preventionRiskReviewRounds.stage, "technical"), eq(preventionRiskReviewRounds.decision, "approved"),
-        )).limit(1)
+        )).orderBy(desc(preventionRiskReviewRounds.roundNumber)).limit(1)
+        // Una foto ilegible no se puede comparar: sin certeza de que no cambió, se repite la técnica.
+        const approvedSnapshot = readMiperSnapshot(approvedTechnical?.snapshot)
+        const technicalUnchanged = approvedSnapshot !== null && !diffSnapshots(approvedSnapshot, snapshot).hasChanges
         const openTechnical = await countObservations(tx, and(
           eq(preventionRiskObservations.matrixId, matrix.id), eq(preventionRiskObservations.stage, "technical"), eq(preventionRiskObservations.status, "open"),
         ))
-        backToLegal = Boolean(approvedTechnical) && openTechnical === 0
+        backToLegal = technicalUnchanged && openTechnical === 0
       }
     }
     await tx.insert(preventionRiskReviewRounds).values({

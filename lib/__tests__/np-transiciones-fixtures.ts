@@ -8,7 +8,7 @@ import type { DB, Tx } from "@/db"
 import type { MantEquipmentSnapshot } from "@/db/schema"
 import type { SyncPartsNote } from "@/lib/mantencion/contracts"
 import { getUserRbacById } from "@/lib/auth/rbac"
-import { SYSTEM_ROLE_PERMISSIONS, SYSTEM_ROLES } from "@/lib/auth/system-rbac"
+import { SYSTEM_PERMISSIONS, SYSTEM_ROLE_PERMISSIONS, SYSTEM_ROLES } from "@/lib/auth/system-rbac"
 import { createPartsNote } from "@/lib/services/mantencion/parts-notes/create-manual"
 import { createPartsNoteFromDevice } from "@/lib/services/mantencion/parts-notes/create"
 import { linkNoteItemsToRequestTx, unlinkNoteItemsFromRequestTx } from "@/lib/services/mantencion/parts-notes/request-link"
@@ -61,9 +61,15 @@ export async function setupDatabase(): Promise<void> {
 async function seedAprobador(): Promise<void> {
   const role = SYSTEM_ROLES.find((entry) => entry.name === "aprobador_np")!
   await testDb.insert(schema.roles).values(role).onConflictDoNothing()
-  await testDb.insert(schema.rolePermissions)
-    .values(SYSTEM_ROLE_PERMISSIONS.filter((grant) => grant.roleId === role.id))
+  const grants = SYSTEM_ROLE_PERMISSIONS.filter((grant) => grant.roleId === role.id)
+  /* El rol trae grants de otros módulos (p. ej. denunciar en Casos reservados,
+   * que tiene todo rol): se siembran sus permisos del catálogo para que la FK
+   * no dependa de qué sembró antes cada archivo. */
+  const grantedIds = new Set(grants.map((grant) => grant.permissionId))
+  await testDb.insert(schema.permissions)
+    .values(SYSTEM_PERMISSIONS.filter((permission) => grantedIds.has(permission.id)))
     .onConflictDoNothing()
+  await testDb.insert(schema.rolePermissions).values(grants).onConflictDoNothing()
   await testDb.insert(schema.users).values({
     id: APROBADOR_ID, name: "Alexis Morales", email: `${APROBADOR_ID}@chome.test`, hashedPassword: "hash",
     isActive: true, createdAt: NOW, updatedAt: NOW,

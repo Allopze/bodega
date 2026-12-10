@@ -724,6 +724,36 @@ async function updateNotificationAssignment(client: IncidentClient, args: {
   }).where(eq(preventionIncidentNotifications.incidentId, args.incidentId))
 }
 
+/**
+ * Otro reenvío de la misma clave de sincronización ganó la carrera por el insert
+ * (ver `reportPreventionIncident`). Se lanza DENTRO de la transacción para
+ * revertirla —y con ella el folio que había tomado— y se atrapa FUERA, donde se
+ * devuelve el alta ganadora como un reenvío idempotente más. Devolverla desde
+ * dentro confirmaba la transacción con el contador ya incrementado: un número
+ * consumido sin incidente, un hueco en una serie que se cita en documentos.
+ */
+class IncidentReplayRace extends Error {
+  constructor(readonly replay: { incident: IncidentRow; idempotentReplay: boolean }) {
+    super("Reenvío concurrente de la misma clave de sincronización.")
+    this.name = "IncidentReplayRace"
+  }
+}
+
+/** Corre la transacción del alta; si terminó en `IncidentReplayRace` (ya revertida), entrega el alta ganadora. */
+async function unlessReplayRace<T>(run: () => Promise<T>) {
+  try {
+    return await run()
+  } catch (error) {
+    // Los drivers pueden envolver lo que lanza el callback de una transacción: se mira la cadena de `cause`.
+    let current: unknown = error
+    for (let depth = 0; current && depth < 5; depth++) {
+      if (current instanceof IncidentReplayRace) return current.replay
+      current = (current as { cause?: unknown }).cause
+    }
+    throw error
+  }
+}
+
 export async function reportPreventionIncident(args: {
   input: unknown
   access: IncidentAccess
@@ -750,7 +780,7 @@ export async function reportPreventionIncident(args: {
     ? { at: input.phoneNoticeAt, channel: input.phoneNoticeChannel ?? "telefono" }
     : null
 
-  const result = await db.transaction(async (tx) => {
+  const result = await unlessReplayRace(() => db.transaction(async (tx) => {
     // El sexo del padrón se copia al vincular: queda fijado en el incidente
     // como estaba el día del evento, y corregir después la ficha no mueve la
     // desagregación de indicadores ya informados. Lo que declare el reporte
@@ -770,8 +800,11 @@ export async function reportPreventionIncident(args: {
     const incidentId = `inc-${nanoid()}`
 
     /* Un reintento offline reenvía la misma clave de sincronización. Se resuelve
-     * ANTES de reservar folio: `nextval` no se revierte, así que cada reintento
-     * quemaría un EV-AAAA-NNNN de una serie que se cita en documentos. */
+     * ANTES de reservar folio para no tocar la fila del contador, que serializa
+     * todas las altas del año, en cada reintento. Si dos reenvíos de la misma
+     * clave corren a la vez y ambos pasan esta lectura, el que pierde el insert
+     * revierte su transacción entera (más abajo) y el folio que tomó vuelve al
+     * contador: no deja hueco. */
     const replayOf = async () => {
       const [existing] = await tx.select().from(preventionIncidents)
         .where(eq(preventionIncidents.clientSubmissionId, input.clientSubmissionId)).limit(1)
@@ -847,12 +880,13 @@ export async function reportPreventionIncident(args: {
     }).onConflictDoNothing({ target: preventionIncidents.clientSubmissionId }).returning()
 
     if (!created) {
-      // Carrera: otro reintento insertó entre la lectura y este insert. Se
-      // devuelve el alta ganadora; el folio tomado aquí se revierte con esta
-      // transacción al no escribir nada, así que no deja hueco.
+      // Carrera: otro reintento insertó entre la lectura y este insert. El folio
+      // ya se tomó arriba, y devolver el alta ganadora desde aquí CONFIRMARÍA la
+      // transacción con el contador incrementado (un hueco). Se lanza para que
+      // se revierta —contador incluido— y `unlessReplayRace` la entrega afuera.
       const raced = await replayOf()
       if (!raced) throw new Error("La clave de sincronización ya fue utilizada por otro reporte.")
-      return raced
+      throw new IncidentReplayRace(raced)
     }
 
     if (args.fromPublicReport) {
@@ -942,7 +976,7 @@ export async function reportPreventionIncident(args: {
     // `phoneNotice`: aviso telefónico declarado en el alta (hora y medio). No se
     // escribe en los carriles aquí; quien los gestiona lo copia desde este valor.
     return { incident: created, idempotentReplay: false, phoneNotice }
-  })
+  }))
 
   // Auto-acreditación PDTP: Actividades 66, 67 siempre; 68-75,77,78 filtradas
   // por tipo de evento/severidad (fuera de la transacción).
