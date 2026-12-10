@@ -23,6 +23,7 @@ import {
 } from "./denominator-labels"
 import {
   approveSafetyIndicatorDenominatorAction,
+  previewDenominatorsBySexAction,
   saveSafetyIndicatorDenominatorAction,
 } from "./actions"
 
@@ -34,6 +35,11 @@ export interface DenominatorRow {
   id: string
   workerCount: number
   workedHours: number
+  workerCountFemale?: number | null
+  workerCountMale?: number | null
+  workedHoursFemale?: number | null
+  workedHoursMale?: number | null
+  bySexSource?: string | null
   sourceType: string
   sourceReference: string
   evidenceReference: string | null
@@ -89,6 +95,16 @@ export function IndicatorDenominatorDialog({ worksiteId, year, month, denominato
   // un texto libre: se muestra como referencia hasta que se suba el archivo.
   const [evidencePath, setEvidencePath] = useState(denominator?.evidenceReference ?? "")
   const [pendingIntent, setPendingIntent] = useState<PendingIntent | null>(null)
+  // GOB-06: cifras por sexo. Vacío = el servidor las precarga desde Talana al guardar.
+  const text = (value: number | null | undefined) => (value == null ? "" : String(value))
+  const [bySex, setBySex] = useState({
+    workerCountFemale: text(denominator?.workerCountFemale),
+    workerCountMale: text(denominator?.workerCountMale),
+    workedHoursFemale: text(denominator?.workedHoursFemale),
+    workedHoursMale: text(denominator?.workedHoursMale),
+  })
+  const [bySexSource, setBySexSource] = useState<"talana" | "manual" | null>((denominator?.bySexSource as "talana" | "manual" | null | undefined) ?? null)
+  const [bySexNote, setBySexNote] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({})
   const formRef = useRef<HTMLFormElement>(null)
 
@@ -119,6 +135,11 @@ export function IndicatorDenominatorDialog({ worksiteId, year, month, denominato
         month,
         workerCount: Number(formData.get("workerCount") ?? 0),
         workedHours: Number(formData.get("workedHours") ?? 0),
+        workerCountFemale: bySex.workerCountFemale === "" ? null : Number(bySex.workerCountFemale),
+        workerCountMale: bySex.workerCountMale === "" ? null : Number(bySex.workerCountMale),
+        workedHoursFemale: bySex.workedHoursFemale === "" ? null : Number(bySex.workedHoursFemale),
+        workedHoursMale: bySex.workedHoursMale === "" ? null : Number(bySex.workedHoursMale),
+        bySexSource,
         sourceType,
         sourceReference: formData.get("sourceReference"),
         evidenceReference: evidencePath,
@@ -146,6 +167,34 @@ export function IndicatorDenominatorDialog({ worksiteId, year, month, denominato
         toast.error(result.message ?? "No se pudo guardar el denominador")
       }
     })
+  }
+
+  function preloadBySex() {
+    const hoursInput = formRef.current?.elements.namedItem("workedHours")
+    const hours = hoursInput instanceof HTMLInputElement ? Number(hoursInput.value) : Number.NaN
+    startTransition(async () => {
+      const result = await previewDenominatorsBySexAction({ worksiteId, year, month, workedHours: Number.isFinite(hours) && hours > 0 ? hours : null })
+      if (!result.ok) { toast.error(result.message); return }
+      if (result.workerCountFemale + result.workerCountMale === 0) {
+        setBySexNote("Talana no tiene contratos vigentes con sexo para esta faena y mes: ingresa las cifras a mano.")
+        return
+      }
+      setBySex({
+        workerCountFemale: String(result.workerCountFemale),
+        workerCountMale: String(result.workerCountMale),
+        workedHoursFemale: text(result.workedHoursFemale),
+        workedHoursMale: text(result.workedHoursMale),
+      })
+      setBySexSource("talana")
+      setDirty(true)
+      setBySexNote(`Precargado desde Talana (${result.totalCount} personas con contrato vigente${result.unspecifiedCount > 0 ? `, ${result.unspecifiedCount} sin sexo registrado` : ""}). Puedes editar las cifras.${result.workedHoursFemale == null ? " Ingresa las horas del mes para prorratear las horas por sexo." : ""}`)
+    })
+  }
+
+  function editBySex(field: keyof typeof bySex, value: string) {
+    setBySex((current) => ({ ...current, [field]: value }))
+    setBySexSource("manual")
+    setDirty(true)
   }
 
   function save(formData: FormData) {
@@ -275,6 +324,31 @@ export function IndicatorDenominatorDialog({ worksiteId, year, month, denominato
             <Field label="Horas trabajadas" htmlFor={fieldId("hours")} required error={err("workedHours")} helper="HH del mes. Un mes con accidentes y 0 horas no podrá cerrarse.">
               <Input id={fieldId("hours")} name="workedHours" type="number" min={0} step="0.01" required defaultValue={denominator?.workedHours ?? ""} error={!!err("workedHours")} />
             </Field>
+
+            <fieldset className="md:col-span-2 space-y-2 rounded-lg border border-[var(--color-border)] p-3">
+              <legend className="px-1 text-sm font-medium">Dotación y horas por sexo (art. 73 DS 44)</legend>
+              <p className="text-xs text-[var(--color-text-muted)]">
+                Si las dejas vacías, al guardar se precargan desde los contratos vigentes de Talana{bySexSource ? ` (procedencia: ${bySexSource === "talana" ? "Talana" : "manual"})` : ""}. Un grupo de menos de 5 personas no publica tasa (Verificar).
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Mujeres: dotación" htmlFor={fieldId("workers-f")} error={err("workerCountFemale")}>
+                  <Input id={fieldId("workers-f")} type="number" min={0} step="1" value={bySex.workerCountFemale} onChange={(event) => editBySex("workerCountFemale", event.target.value)} />
+                </Field>
+                <Field label="Hombres: dotación" htmlFor={fieldId("workers-m")} error={err("workerCountMale")}>
+                  <Input id={fieldId("workers-m")} type="number" min={0} step="1" value={bySex.workerCountMale} onChange={(event) => editBySex("workerCountMale", event.target.value)} />
+                </Field>
+                <Field label="Mujeres: horas" htmlFor={fieldId("hours-f")} error={err("workedHoursFemale")}>
+                  <Input id={fieldId("hours-f")} type="number" min={0} step="0.01" value={bySex.workedHoursFemale} onChange={(event) => editBySex("workedHoursFemale", event.target.value)} />
+                </Field>
+                <Field label="Hombres: horas" htmlFor={fieldId("hours-m")} error={err("workedHoursMale")}>
+                  <Input id={fieldId("hours-m")} type="number" min={0} step="0.01" value={bySex.workedHoursMale} onChange={(event) => editBySex("workedHoursMale", event.target.value)} />
+                </Field>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button type="button" size="sm" variant="secondary" disabled={pending} onClick={preloadBySex}>Precargar desde Talana</Button>
+                {bySexNote && <p role="status" className="text-xs text-[var(--color-text-muted)]">{bySexNote}</p>}
+              </div>
+            </fieldset>
 
             <Field label="Procedencia" htmlFor={fieldId("source-type")} required error={err("sourceType")}>
               <Select value={sourceType} onValueChange={(value) => { setSourceType(value); setDirty(true); clearFieldError("sourceType") }}>

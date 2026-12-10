@@ -9,6 +9,7 @@ import {
   approveSafetyIndicatorDenominator,
   upsertSafetyIndicatorDenominator,
   closeSafetyIndicatorPeriod,
+  previewDenominatorsBySex,
   SafetyIndicatorDomainError,
 } from "@/lib/services/prevention-indicadores"
 import {
@@ -90,5 +91,40 @@ export async function approveSafetyIndicatorDenominatorAction(input: unknown): P
     return { ok: true }
   } catch (e) {
     return fail(e)
+  }
+}
+
+export type DenominatorsBySexPreview = {
+  ok: true
+  workerCountFemale: number
+  workerCountMale: number
+  workedHoursFemale: number | null
+  workedHoursMale: number | null
+  unspecifiedCount: number
+  totalCount: number
+} | { ok: false; message: string }
+
+/** GOB-06: cifras por sexo desde Talana para precargar el formulario; no guarda nada. */
+export async function previewDenominatorsBySexAction(input: { worksiteId: string; year: number; month: number; workedHours?: number | null }): Promise<DenominatorsBySexPreview> {
+  const guard = await guardPermission("prevention:indicadores:manage")
+  if (guard.error) return { ok: false, message: guard.error.message ?? "Sin permiso." }
+  try {
+    const result = await previewDenominatorsBySex(input, {
+      userId: guard.session.user.id,
+      scope: resolveWorksiteScope(guard.session),
+      permissions: guard.session.user.permissions,
+    })
+    return {
+      ok: true,
+      workerCountFemale: result.female.workerCount,
+      workerCountMale: result.male.workerCount,
+      workedHoursFemale: result.female.workedHours,
+      workedHoursMale: result.male.workedHours,
+      unspecifiedCount: result.unspecifiedCount,
+      totalCount: result.totalCount,
+    }
+  } catch (e) {
+    const failed = fail(e)
+    return { ok: false, message: failed.message ?? "No se pudo calcular." }
   }
 }

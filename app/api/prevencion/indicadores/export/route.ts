@@ -13,6 +13,7 @@ import { sanitizeCell as safe } from "@/lib/reports/export-module/excel-builder"
 import { getArt73Register, getCanonicalSafetyIndicatorYear } from "@/lib/services/prevention-indicadores"
 import { INCIDENT_EVENT_LABELS, INCIDENT_SEVERITY_LABELS, incidentStatusLabel } from "@/lib/prevention/incidents"
 import { buildArt73SexSummary } from "@/lib/prevention/safety-indicators-calc"
+import { SMALL_GROUP_NOTE } from "@/lib/prevention/safety-indicators-by-sex"
 import { PERSON_SEX_LABELS, isPersonSex } from "@/lib/person-sex"
 import { encodeContentDisposition } from "@/lib/utils"
 
@@ -124,6 +125,9 @@ export async function GET(request: NextRequest) {
       { header: "Estado", key: "status", width: 16 }, { header: "Conciliación", key: "reconciliation", width: 16 },
       { header: "Aprobador", key: "approver", width: 24 }, { header: "Fecha aprobación", key: "approvedAt", width: 22 },
       { header: "Versión", key: "version", width: 10 },
+      { header: "Dotación mujeres", key: "workersF", width: 16 }, { header: "Dotación hombres", key: "workersM", width: 16 },
+      { header: "Horas mujeres", key: "hoursF", width: 14 }, { header: "Horas hombres", key: "hoursM", width: 14 },
+      { header: "Procedencia por sexo", key: "bySexSource", width: 20 },
     ]
     view.denominators.forEach((item) => denominators.addRow({
       worksite: item.worksiteId, period: `${String(item.month).padStart(2, "0")}/${item.year}`,
@@ -131,6 +135,9 @@ export async function GET(request: NextRequest) {
       source: safe(item.sourceReference), evidence: safe(item.evidenceReference), checksum: safe(item.evidenceChecksumSha256),
       status: item.status, reconciliation: item.reconciliationStatus, approver: item.approvedByUserId ?? "",
       approvedAt: item.approvedAt ?? "", version: item.version,
+      workersF: item.workerCountFemale ?? "", workersM: item.workerCountMale ?? "",
+      hoursF: item.workedHoursFemale ?? "", hoursM: item.workedHoursMale ?? "",
+      bySexSource: item.bySexSource === "talana" ? "Talana" : item.bySexSource === "manual" ? "Manual" : "",
     }))
     styleHeader(denominators)
 
@@ -212,8 +219,29 @@ export async function GET(request: NextRequest) {
       cases: item.cases, absence: item.absenceDays, charge: item.chargeDays,
       note: item.sex === "unspecified" ? "Completa el sexo en la ficha del incidente para sacar a estas personas de esta categoría." : "",
     })
-    bySex.addRow({ type: "Tasas por sexo", sex: "No calculables", note: "Frecuencia y gravedad por sexo exigen dotación y horas trabajadas por sexo, que la plataforma aún no registra." })
     styleHeader(bySex)
+
+    // GOB-06: tasas por sexo (art. 73). Un grupo de menos de 5 personas no publica la tasa.
+    const sexRates = workbook.addWorksheet("Tasas por sexo")
+    sexRates.columns = [
+      { header: "Sexo", key: "sex", width: 16 }, { header: "Accidentes incluidos", key: "cases", width: 20 },
+      { header: "Dotación promedio", key: "workers", width: 18 }, { header: "Horas trabajadas", key: "hours", width: 18 },
+      { header: "Meses con dato", key: "months", width: 14 },
+      { header: "Tasa accidentabilidad", key: "accidentability", width: 22 }, { header: "Tasa frecuencia", key: "frequency", width: 18 },
+      { header: "Nota", key: "note", width: 80 },
+    ]
+    for (const item of view.sexRates ?? []) sexRates.addRow({
+      sex: sexCell(item.sex),
+      cases: item.smallGroup ? "Grupo pequeño" : item.cases,
+      workers: item.workerAverage === null ? "Sin dato" : Number(item.workerAverage.toFixed(1)),
+      hours: item.workedHours, months: item.monthsWithData,
+      accidentability: item.smallGroup ? "Grupo pequeño · Verificar" : displayRate(item.accidentabilityRate),
+      frequency: item.smallGroup ? "Grupo pequeño · Verificar" : displayRate(item.frequencyRate),
+      note: item.workerAverage === null
+        ? "Sin dotación por sexo cargada: registra o precarga desde Talana en Denominadores."
+        : item.smallGroup ? SMALL_GROUP_NOTE : `Accidentabilidad: ${FORMULAS.accidentability}. Frecuencia: ${FORMULAS.frequency}.`,
+    })
+    styleHeader(sexRates)
 
     await addExportMetadataSheet(workbook, session, { rowCount: groups.length * 12 + art73.length, from: `Enero ${year}`, to: `Diciembre ${year}` })
     await recordAudit({

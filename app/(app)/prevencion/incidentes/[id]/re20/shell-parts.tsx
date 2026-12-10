@@ -5,7 +5,8 @@ import { CheckCircle, Circle, Clock, WarningCircle } from "@phosphor-icons/react
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
 import { cn, formatDateTime } from "@/lib/utils"
-import { re20RelativeTime } from "./deadlines"
+import { hasOverdueNotice } from "@/lib/prevention/incidents"
+import { re20RelativeTime, type Re20DeadlineState } from "./deadlines"
 import type { Re20StageView } from "./stages"
 import type { Re20SaveStatus, Re20WorkspaceApi } from "./use-re20-workspace"
 import { cardSurface } from "@/components/ui/card"
@@ -56,6 +57,15 @@ function ownerOf(ws: Re20WorkspaceApi, stage: Re20StageView) {
 }
 
 /**
+ * INC-18: «Siguiente paso» y «Plazo crítico» de la ficha usan el mismo cálculo de
+ * atraso. Un aviso legal atrasado (`hasOverdueNotice`) vuelve urgente la tarjeta
+ * aunque el plazo interno de la etapa siga en orden.
+ */
+export function re20NextStepUrgency(deadlineState: Re20DeadlineState | null | undefined, noticeOverdue: boolean) {
+  return { urgent: noticeOverdue || deadlineState === "overdue" || deadlineState === "soon", noticeOverdue }
+}
+
+/**
  * La única acción esperada ahora: qué etapa, quién y cuándo vence. Naranja
  * (signal) sólo cuando el plazo está por vencer o vencido.
  */
@@ -69,7 +79,7 @@ export function Re20NextStep({ ws, views }: { ws: Re20WorkspaceApi; views: Re20S
       </div>
     )
   }
-  const urgent = next.deadlineState === "overdue" || next.deadlineState === "soon"
+  const { urgent, noticeOverdue } = re20NextStepUrgency(next.deadlineState, hasOverdueNotice(ws.notifications, ws.now))
   const owner = ownerOf(ws, next)
   const firstMissing = next.progress.missing[0]
   const onStage = ws.stage === next.id
@@ -89,6 +99,11 @@ export function Re20NextStep({ ws, views }: { ws: Re20WorkspaceApi; views: Re20S
           Siguiente paso: {next.number}. {next.title}
         </h3>
         <p className="text-sm text-[var(--color-text-muted)]">{description}</p>
+        {noticeOverdue && (
+          <p className="flex items-center gap-1.5 text-sm font-medium text-[var(--color-signal-ink)]">
+            <Clock aria-hidden weight="bold" className="size-4 shrink-0" />Hay un aviso a la autoridad atrasado: revisa «Avisos legales» en la ficha.
+          </p>
+        )}
         <dl className="flex flex-wrap gap-x-5 gap-y-1 text-xs">
           {owner && (
             <div className="flex gap-1"><dt className="text-[var(--color-text-subtle)]">Quién:</dt><dd className="font-medium text-[var(--color-text)]">{owner}</dd></div>

@@ -29,6 +29,7 @@ import { putRe20OfflineDraft } from "@/lib/prevention/re20-offline-drafts"
 import { cardSurface } from "@/components/ui/card"
 import { EmergencyCallCard } from "@/components/prevention/emergency-call-card"
 import { SERIOUS_CRITERIA, meetsSeriousCriteria, type SeriousCriteria } from "@/lib/prevention/incidents"
+import { IMMEDIATE_MEASURE_OPTIONS, isImmediateMeasureChecked, toggleImmediateMeasure } from "./immediate-measures"
 import { IncidentPeopleFields, newPersonDraft, personDraftsToPayload, validatePersonDrafts, type PersonDraft, type RosterWorker } from "./incident-people-fields"
 
 interface WorksiteOption {
@@ -96,6 +97,7 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
   const [actualSeverity, setActualSeverity] = useState<OfflineIncidentReport["actualSeverity"]>("none")
   const [potentialSeverity, setPotentialSeverity] = useState<OfflineIncidentReport["potentialSeverity"]>("low")
   const [operationsSuspended, setOperationsSuspended] = useState(false)
+  const [immediateMeasures, setImmediateMeasures] = useState("")
   const [evacuated, setEvacuated] = useState(false)
   const [hasPerson, setHasPerson] = useState(false)
   const [people, setPeople] = useState<PersonDraft[]>([])
@@ -256,6 +258,7 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
           // Sin limpiar, el formulario lleno invita a reenviar y el
           // `clientSubmissionId` se regenera en cada envío: entraría duplicado.
           form.reset()
+          setImmediateMeasures("")
           setPeople([])
           setHasPerson(false)
           toast.success(offlineOnly
@@ -270,6 +273,7 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
             return
           }
           form.reset()
+          setImmediateMeasures("")
           setPeople([])
           setHasPerson(false)
           toast.success(result.message)
@@ -288,6 +292,7 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
           await queueIncidentReport(userId, { ...payload, offlineSync: true })
           await refreshLocalQueue().catch(() => {})
           form.reset()
+          setImmediateMeasures("")
           setPeople([])
           setHasPerson(false)
           toast.warning("La red falló: el reporte quedó guardado en este equipo y se enviará solo al volver la conexión.")
@@ -467,8 +472,21 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
           helper={gravesOSerio ? "Obligatorio para grave o fatal." : undefined}
           className="md:col-span-2"
         >
-          <Textarea id="incident-measures" name="immediateMeasures" rows={3} required={gravesOSerio} placeholder="Primeros auxilios, aislamiento, contención, detención u otras medidas" />
+          <Textarea id="incident-measures" name="immediateMeasures" rows={3} required={gravesOSerio} value={immediateMeasures} onChange={(event) => setImmediateMeasures(event.target.value)} placeholder="Primeros auxilios, aislamiento, contención, detención u otras medidas" />
         </Field>
+        <div role="group" aria-label="Atajos de medidas tomadas" className="flex flex-wrap gap-x-4 gap-y-1 md:col-span-2">
+          {IMMEDIATE_MEASURE_OPTIONS.map((option) => (
+            <Checkbox
+              key={option.key}
+              label={option.label}
+              checked={isImmediateMeasureChecked(immediateMeasures, option.key)}
+              onChange={(event) => {
+                setImmediateMeasures((current) => toggleImmediateMeasure(current, option.key, event.target.checked))
+                if (option.key === "worksite_suspended" && event.target.checked) setOperationsSuspended(true)
+              }}
+            />
+          ))}
+        </div>
         <Checkbox label="Operación suspendida" checked={operationsSuspended} onChange={(event) => setOperationsSuspended(event.target.checked)} />
         <Checkbox label="Hubo evacuación" checked={evacuated} onChange={(event) => setEvacuated(event.target.checked)} />
       </section>

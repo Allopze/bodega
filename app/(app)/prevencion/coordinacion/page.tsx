@@ -63,6 +63,7 @@ export default async function CoordinacionPage() {
           receivedInfoTypes: row.engagement.receivedInfoTypes,
           inspectorName: row.engagement.inspectorName,
           actDate: row.engagement.actDate,
+          actEvidencePath: row.engagement.actEvidencePath,
           complianceDueOn: row.engagement.complianceDueOn,
           closedAt: row.engagement.closedAt,
           version: row.engagement.version,

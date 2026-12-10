@@ -72,6 +72,9 @@ export default async function EngagementDetailPage({ params }: { params: Promise
           <div><dt className="text-eyebrow">Dirección</dt><dd className="mt-1">{ENGAGEMENT_DIRECTION_LABELS[engagement.direction] ?? engagement.direction}</dd></div>
         )}
         {engagement.officialReference && <div><dt className="text-eyebrow">Acta / resolución</dt><dd className="mt-1">{engagement.officialReference}{engagement.actDate ? ` del ${formatDate(engagement.actDate)}` : ""}</dd></div>}
+        {engagement.actEvidencePath && (
+          <div><dt className="text-eyebrow">Archivo del acta</dt><dd className="mt-1"><a className="underline" href={`/api/prevencion/coordinacion/evidence/${encodeURIComponent(engagement.actEvidencePath.split("/").pop() ?? "")}`} target="_blank" rel="noreferrer">Abrir acta</a></dd></div>
+        )}
         {engagement.inspectorName && <div><dt className="text-eyebrow">Funcionario</dt><dd className="mt-1">{engagement.inspectorName}</dd></div>}
         {engagement.complianceDueOn && <div><dt className="text-eyebrow">Plazo para cumplir</dt><dd className="mt-1">{formatDate(engagement.complianceDueOn)}</dd></div>}
         <div><dt className="text-eyebrow">Registrada por</dt><dd className="mt-1">{createdByName}</dd></div>

@@ -37,6 +37,12 @@ export const safetyIndicatorDenominatorSchema = z.object({
   month: z.coerce.number().int().min(1).max(12),
   workerCount: z.coerce.number({ message: "Indica la dotación del mes." }).int("La dotación se expresa en personas enteras.").min(0, "La dotación no puede ser negativa."),
   workedHours: z.coerce.number({ message: "Indica las horas trabajadas." }).min(0, "Las horas no pueden ser negativas."),
+  // GOB-06: dotación y horas por sexo. Sin ellos, el servicio los precarga desde Talana.
+  workerCountFemale: z.coerce.number().int("La dotación se expresa en personas enteras.").min(0).nullable().optional(),
+  workerCountMale: z.coerce.number().int("La dotación se expresa en personas enteras.").min(0).nullable().optional(),
+  workedHoursFemale: z.coerce.number().min(0).nullable().optional(),
+  workedHoursMale: z.coerce.number().min(0).nullable().optional(),
+  bySexSource: z.enum(["talana", "manual"]).nullable().optional(),
   sourceType: z.enum(["rrhh", "xlsx_import", "manual", "other_system"]),
   sourceReference: z.string().trim().min(3, "Identifica la fuente con al menos 3 caracteres.").max(1000),
   evidenceReference: z.string().trim().min(3, "Identifica la evidencia con al menos 3 caracteres.").max(4000),

@@ -15,6 +15,7 @@ import { nanoid } from "@/lib/id"
 import { codeYear } from "@/lib/utils"
 import { COORDINATION_INFO_TYPES, engagementMeasureKey, normalizeEngagementExtras } from "@/lib/prevention/external-engagements"
 import { onExternalEngagementClosed } from "@/lib/services/pdtp-adapters/external-engagement-accreditation-connector"
+import { claimPreventionEvidenceUpload } from "@/lib/services/prevention-evidence-upload"
 import { createCapaActionWithClient } from "@/lib/services/prevention-capa"
 import { getUserIdsWithPermission } from "@/lib/services/notification-targeting"
 import {
@@ -93,15 +94,22 @@ const engagementExtrasSchema = z.object({
   inspectorName: z.string().trim().max(200).optional().nullable(),
   actDate: z.string().regex(ISO_DATE, "Fecha del acta inválida (YYYY-MM-DD).").optional().nullable().or(z.literal("")),
   complianceDueOn: z.string().regex(ISO_DATE, "Plazo de cumplimiento inválido (YYYY-MM-DD).").optional().nullable().or(z.literal("")),
+  /** INC-20: archivo del acta, subido antes por `/api/prevencion/coordinacion/evidence`. Sólo fiscalización y visita. */
+  actEvidencePath: z.string().trim().max(500).optional().nullable().or(z.literal("")),
 })
 
 export async function createExternalEngagement(input: unknown, access: EngagementAccess) {
   const data = externalEngagementCreateSchema.parse(input)
-  const extras = normalizeEngagementExtras(data.kind, data.occurredOn, engagementExtrasSchema.parse(input))
+  const rawExtras = engagementExtrasSchema.parse(input)
+  const extras = normalizeEngagementExtras(data.kind, data.occurredOn, rawExtras)
   if (!extras.ok) throw new Error(extras.message)
+  const actEvidencePath = data.kind !== "coordinacion" ? rawExtras.actEvidencePath?.trim() || null : null
   requireAccess(access, "prevention:engagement:manage", data.worksiteId)
 
   return db.transaction(async (tx) => {
+    if (actEvidencePath) {
+      await claimPreventionEvidenceUpload(tx, { path: actEvidencePath, domain: "engagement", worksiteId: data.worksiteId, userId: access.userId })
+    }
     const code = await createCode(tx, data.kind)
     const [created] = await tx.insert(preventionExternalEngagements).values({
       id: `peng-${nanoid()}`,
@@ -122,6 +130,7 @@ export async function createExternalEngagement(input: unknown, access: Engagemen
       inspectorName: extras.value.inspectorName,
       actDate: extras.value.actDate,
       complianceDueOn: extras.value.complianceDueOn,
+      actEvidencePath,
       createdByUserId: access.userId,
     }).returning()
     if (!created) throw new Error("No se pudo registrar la interacción externa.")

@@ -160,7 +160,7 @@ export function CanonicalIndicatorsDashboard({ view, currentYear, canManage, can
               <div className="rounded-lg border border-[var(--color-border)] p-4">
                 <h3 className="font-medium">Lesionados por sexo</h3>
                 <div className="mt-3 flex flex-wrap gap-4 text-sm">{sexItems.map((item) => <p key={item.sex}><span className="text-[var(--color-text-subtle)]">{sexBreakdownLabel(item.sex)}:</span> {item.suppressed ? "Oculto por grupo pequeño (<5)" : item.value}</p>)}</div>
-                <p className="mt-2 text-xs text-[var(--color-text-subtle)]">Las tasas por sexo no se calculan: exigen dotación y horas trabajadas por sexo, que la plataforma aún no registra. El detalle de cada accidente por sexo está en la hoja «Registro art. 73» del Excel.</p>
+                <p className="mt-2 text-xs text-[var(--color-text-subtle)]">Las tasas por sexo están más abajo («Tasas por sexo») y salen de la dotación y las horas por sexo de cada denominador. El detalle de cada accidente por sexo está en la hoja «Registro art. 73» del Excel.</p>
                 {Number(unregistered) > 0 && <p className="mt-2 text-sm"><Link href="/prevencion/incidentes?sinSexo=1" className="font-medium text-[var(--color-primary-ink)] hover:underline">Registrar el sexo de las personas sin dato</Link></p>}
               </div>
             )
@@ -181,6 +181,44 @@ export function CanonicalIndicatorsDashboard({ view, currentYear, canManage, can
           <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]"><Table><TableHeader><TableRow><TableHead>Mes</TableHead><TableHead>Estado</TableHead><TableHead className="text-right">HH anterior → actual</TableHead><TableHead className="text-right">Accidentes anterior → actual</TableHead><TableHead className="text-right">Días anterior → ausencia+cargo</TableHead></TableRow></TableHeader><TableBody>{group.monthly.map((item, index) => { const comparison = item.legacyComparison; return <TableRow key={MONTHS[index]}><TableCell>{MONTHS[index]}</TableCell><TableCell><MetaBadge meta={{ label: comparison.status === "match" ? "Cuadra" : comparison.status === "difference" ? "Diferencia" : "Sin datos anteriores", variant: comparison.status === "match" ? "success" : comparison.status === "difference" ? "warning" : "default" }} /></TableCell><TableCell className="text-right font-mono tabular-nums">{comparison.legacy?.horasHombre ?? "—"} → {comparison.derived.horasHombre}</TableCell><TableCell className="text-right font-mono tabular-nums">{comparison.legacy?.accConTiempoPerdido ?? "—"} → {comparison.derived.accConTiempoPerdido}</TableCell><TableCell className="text-right font-mono tabular-nums">{comparison.legacy?.diasPerdidos ?? "—"} → {comparison.derived.diasPerdidos}</TableCell></TableRow> })}</TableBody></Table></div>
         </TabsContent>
       </Tabs>
+      {view.sexRates && view.sexRates.length > 0 && (
+        <section id="por-sexo" aria-labelledby="por-sexo-title" className="space-y-2">
+          <h2 id="por-sexo-title" className="text-base font-semibold">Tasas por sexo · {view.year}</h2>
+          <p className="text-xs text-[var(--color-text-muted)]">
+            Accidentes del trabajo incluidos en tasas, sobre la dotación y las horas por sexo de los meses con dato (todas las faenas visibles). Un grupo de menos de 5 personas no publica tasa: Verificar ese umbral con Prevención.
+          </p>
+          <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
+            <Table>
+              <TableHeader><TableRow><TableHead>Sexo</TableHead><TableHead className="text-right">Accidentes</TableHead><TableHead className="text-right">Dotación promedio</TableHead><TableHead className="text-right">Horas</TableHead><TableHead className="text-right">Accidentabilidad</TableHead><TableHead className="text-right">Frecuencia</TableHead></TableRow></TableHeader>
+              <TableBody>
+                {view.sexRates.map((item) => (
+                  <TableRow key={item.sex}>
+                    <TableCell>{personSexLabel(item.sex)}</TableCell>
+                    {item.workerAverage === null ? (
+                      <TableCell colSpan={5} className="text-[var(--color-text-subtle)]">Sin dotación por sexo cargada: registra o precarga desde Talana en «Denominadores».</TableCell>
+                    ) : item.smallGroup ? (
+                      <>
+                        <TableCell className="text-right text-[var(--color-text-subtle)]">—</TableCell>
+                        <TableCell className="text-right font-mono tabular-nums">{item.workerAverage.toLocaleString("es-CL", { maximumFractionDigits: 1 })}</TableCell>
+                        <TableCell className="text-right font-mono tabular-nums">{item.workedHours.toLocaleString("es-CL")}</TableCell>
+                        <TableCell colSpan={2} className="text-right"><MetaBadge meta={{ label: "Grupo pequeño · Verificar", variant: "warning" }} /></TableCell>
+                      </>
+                    ) : (
+                      <>
+                        <TableCell className="text-right font-mono tabular-nums">{item.cases}</TableCell>
+                        <TableCell className="text-right font-mono tabular-nums">{item.workerAverage.toLocaleString("es-CL", { maximumFractionDigits: 1 })}</TableCell>
+                        <TableCell className="text-right font-mono tabular-nums">{item.workedHours.toLocaleString("es-CL")}</TableCell>
+                        <TableCell className="text-right font-mono tabular-nums">{rateCell(item.accidentabilityRate)}</TableCell>
+                        <TableCell className="text-right font-mono tabular-nums">{rateCell(item.frequencyRate)}</TableCell>
+                      </>
+                    )}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </section>
+      )}
       {editingMonth !== null && !selectedIsTotal && (
         <IndicatorDenominatorDialog
           key={editingMonth}

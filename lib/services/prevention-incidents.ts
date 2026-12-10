@@ -61,7 +61,7 @@ import {
   type IncidentClient,
 } from "@/lib/services/prevention-incident-access"
 import { recordModuleHistory } from "@/lib/audit"
-import { nextCodeTx } from "@/lib/code-sequences"
+import { nextPreventionFolioTx } from "@/lib/services/prevention-folios"
 import { nanoid } from "@/lib/id"
 import {
   decryptPreventionPayload,
@@ -73,7 +73,8 @@ import { createNotifications, getUserIdsWithPermissionForWorksite } from "@/lib/
 import { onSafetyIndicatorPeriodReopened } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import { invalidateClosedIndicatorPeriodWithClient, type ReopenedPeriodRevocation } from "@/lib/services/prevention-indicadores"
 import { createRiskReviewTriggerWithClient } from "@/lib/services/prevention-risk-legal"
-import { addDaysToPlainDate, codeYear, todayInChile } from "@/lib/utils"
+import { addDaysToPlainDate, chileDateParts, codeYear, todayInChile } from "@/lib/utils"
+import { loadWorkStart } from "@/lib/services/prevention-risk-information-triggers"
 import { enqueueGeneratedDocumentTx } from "@/lib/services/generated-documents/enqueue"
 import { PERSON_SEX_VALUES } from "@/lib/person-sex"
 import {
@@ -614,7 +615,20 @@ async function findIncidentForMutation(client: IncidentClient, incidentId: strin
   return incident
 }
 
-async function assertWorkerScope(client: IncidentClient, workerId: string, worksiteId: string) {
+/**
+ * INC-05: meses completos entre el inicio de labores y el día del evento (hora
+ * de Chile). Nulo sin fecha de inicio o si el evento es anterior a ella.
+ */
+export function seniorityMonthsAt(startsOn: string | null, occurredAt: string): number | null {
+  if (!startsOn) return null
+  const start = /^(\d{4})-(\d{2})-(\d{2})/.exec(startsOn)
+  if (!start) return null
+  const event = chileDateParts(occurredAt)
+  const months = (event.year - Number(start[1])) * 12 + (event.month - Number(start[2])) - (event.day < Number(start[3]) ? 1 : 0)
+  return months < 0 ? null : months
+}
+
+async function assertWorkerScope(client: IncidentClient, workerId: string, worksiteId: string, occurredAt?: string) {
   const [worker] = await client.select({
     id: workers.id,
     sex: workers.sex,
@@ -624,8 +638,15 @@ async function assertWorkerScope(client: IncidentClient, workerId: string, works
     .leftJoin(workerPositions, eq(workerPositions.id, workers.positionId))
     .where(and(eq(workers.id, workerId), eq(workers.worksiteId, worksiteId), eq(workers.isActive, true))).limit(1)
   if (!worker) throw new Error("La persona vinculada no pertenece a la faena o está inactiva.")
+  // INC-05: la antigüedad también se congela al registrar (contrato de Talana; sin él queda vacía).
+  const workStart = occurredAt ? await loadWorkStart(client, worker.id, null) : null
   // 2-F: el cargo se congela al registrar a la persona (el padrón cambia después).
-  return { id: worker.id, sex: worker.sex, position: worker.positionName ?? worker.legacyPosition ?? null }
+  return {
+    id: worker.id,
+    sex: worker.sex,
+    position: worker.positionName ?? worker.legacyPosition ?? null,
+    seniorityMonths: occurredAt ? seniorityMonthsAt(workStart?.date ?? null, occurredAt) : null,
+  }
 }
 
 /**
@@ -736,11 +757,13 @@ export async function reportPreventionIncident(args: {
     // prevalece sobre el padrón.
     const workerSexById = new Map<string, string | null>()
     const workerPositionById = new Map<string, string | null>()
+    const workerSeniorityById = new Map<string, number | null>()
     for (const person of input.people) {
       if (!person.workerId) continue
-      const worker = await assertWorkerScope(tx, person.workerId, input.worksiteId)
+      const worker = await assertWorkerScope(tx, person.workerId, input.worksiteId, input.occurredAt)
       workerSexById.set(worker.id, worker.sex)
       workerPositionById.set(worker.id, worker.position)
+      workerSeniorityById.set(worker.id, worker.seniorityMonths)
     }
 
     const now = nowIso()
@@ -761,11 +784,10 @@ export async function reportPreventionIncident(args: {
     const replayed = await replayOf()
     if (replayed) return replayed
 
-    /* Todo lo que puede fallar sin depender del insert se comprueba ANTES de
-     * tomar folio. La serie EV es una secuencia de Postgres (`next_document_code`
-     * → `nextval`), que por diseño NO se revierte con el rollback: tomar el folio
-     * dentro de la transacción no lo devuelve. Por eso se toma lo más tarde
-     * posible, y un alta fallida por reporte del buzón ya triado no lo consume. */
+    /* Todo lo que puede fallar sin depender del insert se comprueba antes de
+     * tomar folio por orden, aunque ya no es indispensable: la serie EV vive en
+     * `prevention_folio_counters` (INC-25) y su incremento va dentro de esta
+     * transacción, así que un alta que falla y se revierte no consume número. */
     if (args.fromPublicReport) {
       const [pendingReport] = await tx.select({ id: preventionIncidentPublicReports.id }).from(preventionIncidentPublicReports)
         .where(and(
@@ -788,7 +810,7 @@ export async function reportPreventionIncident(args: {
     }
 
     // Serie correlativa por año (EV-2026-0001). INC ya es la de los tickets de TI.
-    const code = await nextCodeTx(tx, "EV", codeYear())
+    const code = await nextPreventionFolioTx(tx, "EV", codeYear())
     const [created] = await tx.insert(preventionIncidents).values({
       id: incidentId,
       code,
@@ -825,8 +847,9 @@ export async function reportPreventionIncident(args: {
     }).onConflictDoNothing({ target: preventionIncidents.clientSubmissionId }).returning()
 
     if (!created) {
-      // Carrera: otro reintento insertó entre la lectura y este insert (aquí sí
-      // se consumió un folio; es el único camino que deja un hueco).
+      // Carrera: otro reintento insertó entre la lectura y este insert. Se
+      // devuelve el alta ganadora; el folio tomado aquí se revierte con esta
+      // transacción al no escribir nada, así que no deja hueco.
       const raced = await replayOf()
       if (!raced) throw new Error("La clave de sincronización ya fue utilizada por otro reporte.")
       return raced
@@ -861,6 +884,7 @@ export async function reportPreventionIncident(args: {
         employerName: personInput.employerName,
         sex: personInput.sex ?? (personInput.workerId ? workerSexById.get(personInput.workerId) : null) ?? null,
         positionSnapshot: personInput.workerId ? workerPositionById.get(personInput.workerId) ?? null : null,
+        seniorityMonths: personInput.workerId ? workerSeniorityById.get(personInput.workerId) ?? null : null,
         relationshipType: personInput.relationshipType,
         absenceAtLeastNormalShift: personInput.absenceAtLeastNormalShift,
         absenceDays: personInput.absenceDays,
@@ -1417,10 +1441,12 @@ export async function savePreventionIncidentPeople(args: { input: unknown; acces
     for (const personInput of input.people) {
       let workerSex: string | null = null
       let workerPosition: string | null = null
+      let workerSeniority: number | null = null
       if (personInput.workerId) {
-        const worker = await assertWorkerScope(tx, personInput.workerId, incident.worksiteId)
+        const worker = await assertWorkerScope(tx, personInput.workerId, incident.worksiteId, incident.occurredAt)
         workerSex = worker.sex
         workerPosition = worker.position
+        workerSeniority = worker.seniorityMonths
       }
       const sex = personInput.sex ?? workerSex ?? null
       if (personInput.personId) {
@@ -1439,7 +1465,7 @@ export async function savePreventionIncidentPeople(args: { input: unknown; acces
         await tx.update(preventionIncidentPeople).set({
           workerId: personInput.workerId ?? null,
           // El cargo congelado sólo cambia si cambia la persona vinculada.
-          ...(workerChanged ? { positionSnapshot: workerPosition } : {}),
+          ...(workerChanged ? { positionSnapshot: workerPosition, seniorityMonths: workerSeniority } : {}),
           displayLabel: personInput.displayLabel,
           employerName: personInput.employerName,
           sex,
@@ -1466,6 +1492,7 @@ export async function savePreventionIncidentPeople(args: { input: unknown; acces
           employerName: personInput.employerName,
           sex,
           positionSnapshot: workerPosition,
+          seniorityMonths: workerSeniority,
           relationshipType: personInput.relationshipType,
           createdAt: now,
           updatedAt: now,
@@ -1607,13 +1634,26 @@ export async function triagePreventionIncident(args: {
   return updated
 }
 
+/**
+ * INC-05: los incidentes reportados desde este instante no se cierran con
+ * personas sin sexo registrado (registro del art. 73 DS 44). Los anteriores
+ * siguen cerrándose, con el pendiente visible en la bandeja.
+ */
+export const SEX_REQUIRED_EFFECTIVE_AT = "2026-12-11T00:00:00-03:00"
+
+export function sexRequiredForClosure(incidentCreatedAt: string | null | undefined) {
+  return !!incidentCreatedAt && new Date(incidentCreatedAt).getTime() >= new Date(SEX_REQUIRED_EFFECTIVE_AT).getTime()
+}
+
 async function getClosureFacts(client: IncidentClient, incidentId: string) {
-  const [investigations, notifications, capa] = await Promise.all([
+  const [investigations, notifications, capa, peopleWithoutSex] = await Promise.all([
     client.select().from(preventionIncidentInvestigations).where(eq(preventionIncidentInvestigations.incidentId, incidentId)),
     client.select().from(preventionIncidentNotifications).where(eq(preventionIncidentNotifications.incidentId, incidentId)),
     client.select().from(preventionCapaActions).where(and(eq(preventionCapaActions.sourceType, "incident"), eq(preventionCapaActions.sourceId, incidentId))),
+    client.select({ id: preventionIncidentPeople.id }).from(preventionIncidentPeople)
+      .where(and(eq(preventionIncidentPeople.incidentId, incidentId), isNull(preventionIncidentPeople.sex))),
   ])
-  return { investigation: investigations[0] ?? null, notifications, capa }
+  return { investigation: investigations[0] ?? null, notifications, capa, peopleWithoutSexCount: peopleWithoutSex.length }
 }
 
 export function assertIncidentTransition(args: {
@@ -1634,6 +1674,9 @@ export function assertIncidentTransition(args: {
   actorUserId: string
   capaStatuses: readonly string[]
   notificationLanes: ReadonlyArray<{ notificationType: string; status: string; evidenceReference: string | null }>
+  /** INC-05: personas del incidente sin sexo registrado y fecha de creación del incidente. */
+  peopleWithoutSexCount?: number
+  incidentCreatedAt?: string | null
 }) {
   const from = args.incident.status as IncidentStatus
   if (!TRANSITIONS[from]?.includes(args.toStatus)) throw new Error(`Transición de incidente inválida: ${from} → ${args.toStatus}.`)
@@ -1653,6 +1696,10 @@ export function assertIncidentTransition(args: {
   if (args.toStatus === "closed") {
     if (incidentRequiresInvestigation(args.incident) && !args.investigationCompleted) throw new Error("No se puede cerrar sin investigación completada.")
     if (args.capaStatuses.some((status) => status !== "closed")) throw new Error("Todas las acciones CAPA deben estar cerradas.")
+    if ((args.peopleWithoutSexCount ?? 0) > 0 && sexRequiredForClosure(args.incidentCreatedAt)) {
+      const count = args.peopleWithoutSexCount ?? 0
+      throw new Error(`No se puede cerrar: ${count === 1 ? "una persona del incidente no tiene" : `${count} personas del incidente no tienen`} sexo registrado (registro art. 73 DS 44). Edita las personas del incidente, indica el sexo y vuelve a cerrar.`)
+    }
     // El aviso al mandante es opcional de verdad: ni bloquea el cierre ni exige
     // evidencia mientras no se haya enviado. Una vez enviado, `recordPreventionIncidentNotification`
     // ya exigió su evidencia.
@@ -1704,6 +1751,8 @@ export async function transitionPreventionIncident(args: {
       actorUserId: args.access.ctx.userId,
       capaStatuses: facts.capa.map((item) => item.status),
       notificationLanes: facts.notifications,
+      peopleWithoutSexCount: facts.peopleWithoutSexCount,
+      incidentCreatedAt: incident.createdAt,
     })
     const now = nowIso()
     const [updated] = await tx.update(preventionIncidents).set({

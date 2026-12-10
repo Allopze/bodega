@@ -13,6 +13,8 @@ import {
   safetyIndicatorPeriods,
   safetyIndicatorSnapshots,
   safetyIndicators,
+  talanaContracts,
+  talanaWorkerLinks,
   workerPositions,
   workers,
   worksites,
@@ -20,6 +22,13 @@ import {
 import { recordModuleHistory } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
 import { claimPreventionEvidenceUpload, PreventionEvidenceError } from "@/lib/services/prevention-evidence-upload"
+import {
+  buildSexRates,
+  computeDenominatorsBySex as computeDenominatorsBySexPure,
+  type DenominatorsBySex,
+  type SexRateRow,
+} from "@/lib/prevention/safety-indicators-by-sex"
+import { isPersonSex } from "@/lib/person-sex"
 import { INCIDENT_EVENT_LABELS, INCIDENT_SEVERITY_LABELS } from "@/lib/prevention/incidents"
 import { onSafetyIndicatorPeriodClosed, onSafetyIndicatorPeriodReopened } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import type { WorksiteScope } from "@/lib/auth/scope"
@@ -85,6 +94,8 @@ export interface CanonicalIndicatorYearView {
   denominators: Array<typeof safetyIndicatorDenominators.$inferSelect>
   closedPeriods: Array<typeof safetyIndicatorPeriods.$inferSelect>
   snapshots: Array<typeof safetyIndicatorSnapshots.$inferSelect>
+  /** GOB-06: tasas del año por sexo (todas las faenas visibles). */
+  sexRates?: SexRateRow[]
 }
 
 /**
@@ -377,7 +388,49 @@ export async function getCanonicalSafetyIndicatorYear(year: number, scope: Works
     getSafetyIndicatorPeriods(year, effectiveScope),
     db.select().from(safetyIndicatorSnapshots).where(and(eq(safetyIndicatorSnapshots.year, year), scopeFilter(effectiveScope, safetyIndicatorSnapshots.worksiteId))).orderBy(asc(safetyIndicatorSnapshots.createdAt)),
   ])
-  return { year, groups, denominators, closedPeriods, snapshots }
+  const sexRates = buildSexRates(denominators, await getArt73Register(year, effectiveScope))
+  return { year, groups, denominators, closedPeriods, snapshots, sexRates }
+}
+
+/**
+ * GOB-06: dotación y horas por sexo de una faena en un mes, desde los contratos
+ * de Talana vigentes (`talana_contracts` por `talana_worker_links`). Cuenta a
+ * quien tuvo contrato vigente algún día del mes; el sexo es el del padrón y, a
+ * falta de él, el del contrato. Si se entrega `workedHours`, se prorratean por
+ * los días-persona de cada sexo. El resultado es una precarga: se puede editar.
+ */
+export async function computeDenominatorsBySex(
+  worksiteId: string,
+  year: number,
+  month: number,
+  workedHours?: number | null,
+  client: IndicatorClient = db,
+): Promise<DenominatorsBySex> {
+  const rows = await client.select({
+    workerId: workers.id,
+    sex: workers.sex,
+    startsOn: talanaContracts.startsOn,
+    hiredOn: talanaContracts.hiredOn,
+    endsOn: talanaContracts.endsOn,
+    listedActive: talanaContracts.listedActive,
+    finiquitado: talanaContracts.finiquitado,
+    contractSex: talanaContracts.sex,
+  }).from(workers)
+    .innerJoin(talanaWorkerLinks, eq(talanaWorkerLinks.workerId, workers.id))
+    .innerJoin(talanaContracts, eq(talanaContracts.rut, talanaWorkerLinks.rut))
+    .where(eq(workers.worksiteId, worksiteId))
+  const byWorker = new Map<string, { workerId: string; sex: (typeof rows)[number]["sex"]; contracts: Array<{ startsOn: string | null; endsOn: string | null; listedActive: boolean; finiquitado: boolean; sex: string | null }> }>()
+  for (const row of rows) {
+    const entry = byWorker.get(row.workerId) ?? { workerId: row.workerId, sex: row.sex, contracts: [] }
+    entry.contracts.push({ startsOn: row.startsOn ?? row.hiredOn, endsOn: row.endsOn, listedActive: row.listedActive, finiquitado: row.finiquitado, sex: row.contractSex })
+    byWorker.set(row.workerId, entry)
+  }
+  return computeDenominatorsBySexPure(
+    [...byWorker.values()].map((item) => ({ ...item, sex: isPersonSex(item.sex) ? item.sex : null })),
+    year,
+    month,
+    workedHours,
+  )
 }
 
 /**
@@ -682,6 +735,30 @@ export async function upsertSafetyIndicatorDenominator(input: unknown, access: I
         throw error
       }
     }
+    // GOB-06: sin cifras por sexo en la entrada, se precargan desde Talana; si
+    // vienen (editadas o tecleadas), mandan y la procedencia es manual.
+    const sexInput = [data.workerCountFemale, data.workerCountMale, data.workedHoursFemale, data.workedHoursMale]
+    const bySex = sexInput.every((value) => value == null)
+      ? await (async () => {
+        const computed = await computeDenominatorsBySex(data.worksiteId, data.year, data.month, data.workedHours, tx)
+        const found = computed.female.workerCount + computed.male.workerCount > 0
+        return found
+          ? {
+            workerCountFemale: computed.female.workerCount,
+            workerCountMale: computed.male.workerCount,
+            workedHoursFemale: computed.female.workedHours,
+            workedHoursMale: computed.male.workedHours,
+            bySexSource: "talana" as const,
+          }
+          : { workerCountFemale: null, workerCountMale: null, workedHoursFemale: null, workedHoursMale: null, bySexSource: null }
+      })()
+      : {
+        workerCountFemale: data.workerCountFemale ?? null,
+        workerCountMale: data.workerCountMale ?? null,
+        workedHoursFemale: data.workedHoursFemale ?? null,
+        workedHoursMale: data.workedHoursMale ?? null,
+        bySexSource: data.bySexSource ?? "manual",
+      }
     const now = new Date().toISOString()
     const status = data.submitForReview ? "pending_review" : "draft"
     const id = existing?.id ?? denominatorId(data.worksiteId, data.year, data.month)
@@ -692,6 +769,7 @@ export async function upsertSafetyIndicatorDenominator(input: unknown, access: I
       month: data.month,
       workerCount: data.workerCount,
       workedHours: data.workedHours,
+      ...bySex,
       sourceType: data.sourceType,
       sourceReference: data.sourceReference,
       evidenceReference: data.evidenceReference,
@@ -709,6 +787,7 @@ export async function upsertSafetyIndicatorDenominator(input: unknown, access: I
       set: {
         workerCount: data.workerCount,
         workedHours: data.workedHours,
+        ...bySex,
         sourceType: data.sourceType,
         sourceReference: data.sourceReference,
         evidenceReference: data.evidenceReference,
@@ -741,6 +820,18 @@ export async function upsertSafetyIndicatorDenominator(input: unknown, access: I
   // efecto la acreditación de la N°7 de ese mes.
   if (revocation) await onSafetyIndicatorPeriodReopened(revocation)
   return result
+}
+
+/** Precarga del formulario de denominador (GOB-06): lo que Talana dice para la faena y el mes, con control de alcance. */
+export async function previewDenominatorsBySex(
+  input: { worksiteId: string; year: number; month: number; workedHours?: number | null },
+  access: IndicatorAccess,
+) {
+  requireIndicatorAccess(access, "prevention:indicadores:manage", input.worksiteId)
+  if (!Number.isInteger(input.year) || input.year < 2024 || input.year > 2100 || !Number.isInteger(input.month) || input.month < 1 || input.month > 12) {
+    throw new SafetyIndicatorDomainError("Período inválido.")
+  }
+  return computeDenominatorsBySex(input.worksiteId, input.year, input.month, input.workedHours ?? null)
 }
 
 export async function approveSafetyIndicatorDenominator(input: unknown, access: IndicatorAccess) {

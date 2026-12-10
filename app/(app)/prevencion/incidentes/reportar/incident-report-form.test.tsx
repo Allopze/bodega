@@ -223,6 +223,19 @@ describe("IncidentReportForm", () => {
     expect((screen.getByRole("checkbox", { name: "Operación suspendida" }) as HTMLInputElement).checked).toBe(true)
   })
 
+  it("FR-25: las casillas rápidas escriben las medidas inmediatas y marcar «Faena suspendida» suspende la operación", async () => {
+    renderForm()
+    const measures = screen.getByLabelText(/Medidas inmediatas/) as HTMLTextAreaElement
+    fireEvent.click(screen.getByRole("checkbox", { name: "Primeros auxilios" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Faena suspendida" }))
+    expect(measures.value).toContain("primeros auxilios")
+    expect(measures.value).toContain("Faena suspendida.")
+    expect(measures.value.trim().length).toBeGreaterThanOrEqual(10)
+    expect((screen.getByRole("checkbox", { name: "Operación suspendida" }) as HTMLInputElement).checked).toBe(true)
+    fireEvent.click(screen.getByRole("checkbox", { name: "Primeros auxilios" }))
+    expect(measures.value).not.toContain("primeros auxilios")
+  })
+
   it("sin gravedad ni criterios no muestra la tarjeta de emergencia", () => {
     renderForm()
     expect(screen.queryByRole("link", { name: /Llamar al 600 42 000 22/ })).toBeNull()

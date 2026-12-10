@@ -12,6 +12,7 @@ import { DatePicker } from "@/components/ui/date-picker"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Field } from "@/components/ui/field"
+import { EvidenceField } from "@/components/prevention/evidence-field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
@@ -48,6 +49,7 @@ interface EngagementRow {
   receivedInfoTypes: string[] | null
   inspectorName: string | null
   actDate: string | null
+  actEvidencePath?: string | null
   complianceDueOn: string | null
   closedAt: string | null
   version: number
@@ -214,6 +216,9 @@ export function EngagementsWorkbench({ engagements, worksites, responsibles, can
                       {row.officialReference && (
                         <span className="block text-xs text-[var(--color-text-muted)]">
                           Acta {row.officialReference}{row.actDate ? ` del ${formatDate(row.actDate)}` : ""}
+                          {row.actEvidencePath && (
+                            <> · <a className="underline" href={`/api/prevencion/coordinacion/evidence/${encodeURIComponent(row.actEvidencePath.split("/").pop() ?? "")}`} target="_blank" rel="noreferrer">Ver archivo</a></>
+                          )}
                         </span>
                       )}
                       {row.infoTypes?.length ? (
@@ -311,6 +316,7 @@ function CreateEngagementDialog({ open, onOpenChange, worksites }: {
   const [occurredOn, setOccurredOn] = React.useState("")
   const [actDate, setActDate] = React.useState("")
   const [complianceDueOn, setComplianceDueOn] = React.useState("")
+  const [actEvidencePath, setActEvidencePath] = React.useState("")
   const [delivered, setDelivered] = React.useState<string[]>([])
   const [received, setReceived] = React.useState<string[]>([])
   const isCoordination = kind === "coordinacion"
@@ -340,6 +346,7 @@ function CreateEngagementDialog({ open, onOpenChange, worksites }: {
       inspectorName: isCoordination ? undefined : form.get("inspectorName"),
       actDate: isCoordination ? undefined : actDate,
       complianceDueOn: isCoordination ? undefined : complianceDueOn,
+      actEvidencePath: isCoordination ? undefined : actEvidencePath || undefined,
     }), () => {
       onOpenChange(false)
       // El diálogo no se desmonta al cerrarse: sin esto, la siguiente
@@ -348,6 +355,7 @@ function CreateEngagementDialog({ open, onOpenChange, worksites }: {
       setCounterpartyType("mandante")
       setOccurredOn("")
       setActDate("")
+      setActEvidencePath("")
       setComplianceDueOn("")
       setDelivered([])
       setReceived([])
@@ -409,6 +417,14 @@ function CreateEngagementDialog({ open, onOpenChange, worksites }: {
             <>
               <Field label="Funcionario que fiscaliza"><Input name="inspectorName" required minLength={3} /></Field>
               <Field label="Fecha del acta"><DatePicker name="actDate" value={actDate} onChange={setActDate} /></Field>
+              <EvidenceField
+                label="Archivo del acta (opcional)"
+                helper="PDF o imagen del acta o resolución. Queda como evidencia legal de la fiscalización."
+                uploadUrl="/api/prevencion/coordinacion/evidence"
+                value={actEvidencePath}
+                onChange={setActEvidencePath}
+                disabled={!worksiteId}
+              />
               <Field label="Plazo fijado para cumplir" hint="Si el acta prescribe medidas, la fecha límite para cumplirlas. Avisamos cuando se acerca.">
                 <DatePicker name="complianceDueOn" value={complianceDueOn} onChange={setComplianceDueOn} />
               </Field>

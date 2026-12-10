@@ -46,6 +46,10 @@ describe("GET /api/prevencion/indicadores/export", () => {
         annual: { ...result(1), startMonth: 1, endMonth: 12 },
       }],
       denominators: [], closedPeriods: [], snapshots: [],
+      sexRates: [
+        { sex: "female", cases: 1, workerAverage: 12, workedHours: 20_000, monthsWithData: 3, accidentabilityRate: 8.33, frequencyRate: 50, smallGroup: false },
+        { sex: "male", cases: 0, workerAverage: 3, workedHours: 5_000, monthsWithData: 3, accidentabilityRate: null, frequencyRate: null, smallGroup: true },
+      ],
     })
   })
 
@@ -90,7 +94,11 @@ describe("GET /api/prevencion/indicadores/export", () => {
     const rows = bySex.getSheetValues().filter(Boolean) as unknown[][]
     const unregistered = rows.find((row) => row[1] === "Accidente del trabajo" && row[2] === "Sin sexo registrado")
     expect(unregistered?.[3]).toBe(1)
-    expect(rows.some((row) => row[2] === "No calculables")).toBe(true)
+    // GOB-06: las tasas por sexo ya se calculan; un grupo de menos de 5 personas sale rotulado «Verificar».
+    const sexRates = workbook.getWorksheet("Tasas por sexo")!
+    const rateRows = sexRates.getSheetValues().filter(Boolean) as unknown[][]
+    expect(rateRows.find((row) => row[1] === "Mujer")?.[6]).toBe(8.33)
+    expect(rateRows.find((row) => row[1] === "Hombre")?.[6]).toBe("Grupo pequeño · Verificar")
     const monthly = workbook.getWorksheet("Resultados mensuales")
     expect(monthly?.getCell("J2").value).toBe("No calculable")
     expect(String(monthly?.getCell("D2").value)).toContain("1.000.000")
