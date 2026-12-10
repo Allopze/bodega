@@ -315,6 +315,9 @@ ENV_WHITELIST=(
   # restore debe dejarlo encendido o apagado como estaba, con el mismo modelo.
   PAPER_READER_URL PAPER_READER_TIMEOUT_MS
   PAPER_READER_THREADS PAPER_READER_MEM_LIMIT PAPER_READER_MODEL PAPER_READER_MMPROJ
+  # Lector externo: respaldo del .env (lo guardado en la plataforma va cifrado en el dump).
+  PAPER_READER_PROVIDER PAPER_READER_AI_MODEL PAPER_READER_EFFORT
+  PAPER_READER_ANTHROPIC_API_KEY PAPER_READER_COMMANDCODE_API_KEY
   # Talana, Copec, VisionLink y Resend: estas variables son el respaldo del servidor.
   # Lo que se guarde desde la plataforma vive cifrado en system_settings (va en el
   # dump) y sólo se abre con DTE_SETTINGS_KEYRING, que también se respalda acá.

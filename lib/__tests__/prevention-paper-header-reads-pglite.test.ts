@@ -20,6 +20,7 @@ import type { WorksiteScope } from "@/lib/auth/scope"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { REPORTE_EQUIPOS } from "@/lib/sst/definitions/reporte-equipos"
 import type { PaperHeaderRead } from "@/lib/services/inspection-forms/header-read"
+import { PaperReaderError } from "@/lib/services/inspection-forms/paper-reader-client"
 
 const storageDir = mkdtempSync(path.join(tmpdir(), "paper-header-"))
 process.env.STORAGE_PATH = storageDir
@@ -147,9 +148,9 @@ describe("lectura del encabezado manuscrito en segundo plano", () => {
     })
 
     expect(await drainPaperHeaderReads()).toEqual({ read: 1, failed: 0 })
-    expect(reader.transcribe).toHaveBeenCalledWith(READER_URL, Buffer.from("mosaico"))
+    expect(reader.transcribe).toHaveBeenCalledWith({ provider: "local", url: READER_URL }, Buffer.from("mosaico"))
     expect(await storedHeader(pageId)).toMatchObject({
-      status: "done", attempts: 1, model: "Qwen3VL-2B-Instruct-Q4_K_M.gguf", ms: 19_000, error: null,
+      status: "done", attempts: 1, provider: "local", model: "Qwen3VL-2B-Instruct-Q4_K_M.gguf", ms: 19_000, error: null,
       raw: { fecha: "1-12-26", equipo: "h 13", turno: "N", inicio: "1205", termino: "1213" },
       ink: { fecha: true, equipo: true, turno: true, inicio: true, termino: true },
     })
@@ -192,7 +193,7 @@ describe("lectura del encabezado manuscrito en segundo plano", () => {
     // No queda «Leyendo la letra» para siempre: se teclea, y si el lector vuelve, se lee.
     const review = await getIntakePageForReview(pageId, access)
     expect(review.header.view).toBe("off")
-    expect(reader.cronLock).toHaveBeenCalledWith("paper-header-reads", expect.any(Function), { ledger: false })
+    await vi.waitFor(() => expect(reader.cronLock).toHaveBeenCalledWith("paper-header-reads", expect.any(Function), { ledger: false }))
 
     // Volvió: pasada la memoria de 30 s, la página aparece esperando lectura.
     reader.healthy.mockResolvedValue(true)
@@ -208,6 +209,8 @@ describe("lectura del encabezado manuscrito en segundo plano", () => {
       const review = await getIntakePageForReview(pageId, access)
       expect(review.header.view).toBe("off")
     }
+    // El disparo consulta la configuración en segundo plano: se le da tiempo antes de afirmar que no pidió el candado.
+    await new Promise((resolve) => setTimeout(resolve, 50))
     expect(reader.cronLock).not.toHaveBeenCalled()
     expect(reader.healthy).not.toHaveBeenCalled()
   })
@@ -231,6 +234,21 @@ describe("lectura del encabezado manuscrito en segundo plano", () => {
     await ageHeader(pageId, 60)
     expect(await drainPaperHeaderReads()).toEqual({ read: 0, failed: 0 })
     expect((await getIntakePageForReview(pageId, access)).header.view).toBe("failed")
+  })
+
+  it("un proveedor externo que no atiende devuelve la página a la cola sin gastar intento, con tope", async () => {
+    const pageId = await upload(9)
+    reader.transcribe.mockRejectedValue(new PaperReaderError("La API de Anthropic limitó las consultas.", true))
+
+    // Tres veces vuelve a la cola sin gastar intento, y la corrida se detiene en la primera.
+    for (const deferred of [1, 2, 3]) {
+      expect(await drainPaperHeaderReads()).toEqual({ read: 0, failed: 0, skipped: "unavailable" })
+      expect(await storedHeader(pageId)).toMatchObject({ status: "queued", attempts: 0, deferred })
+      forgetPaperReaderAvailability()
+    }
+    // La cuarta cuenta como una falla común: una página no puede trabar la cola para siempre.
+    expect(await drainPaperHeaderReads()).toEqual({ read: 0, failed: 1 })
+    expect(await storedHeader(pageId)).toMatchObject({ status: "failed", attempts: 1, deferred: 3 })
   })
 
   it("una lectura que quedó a medias (el proceso cayó) se vuelve a tomar pasados diez minutos", async () => {

@@ -13,10 +13,11 @@ import {
   type PaperHeaderRead,
 } from "@/lib/services/inspection-forms/header-read"
 import {
+  PaperReaderError,
   paperReaderHealthy,
-  paperReaderUrl,
   transcribeHeaderMosaic,
 } from "@/lib/services/inspection-forms/paper-reader-client"
+import { loadPaperReaderSettings, type PaperReaderConfig } from "@/lib/services/inspection-forms/paper-reader-settings"
 import { readBuffer } from "@/lib/storage/helpers"
 import { resolveInspectionEvidenceFile } from "@/lib/storage/config"
 import { logger } from "@/lib/logger"
@@ -40,6 +41,8 @@ const JOB_NAME = "paper-header-reads"
 const STALE_READING_MINUTES = HEADER_READ_STALE_MINUTES
 /** Espera antes de reintentar una página que falló. */
 const RETRY_AFTER_MINUTES = 5
+/** Veces que una página vuelve a la cola sin gastar intento porque el proveedor externo no atendía. */
+const MAX_DEFERRALS = 3
 
 type HeaderJson = PaperHeaderRead
 
@@ -98,8 +101,12 @@ async function claimNextPage(): Promise<{ id: string; path: string; header: Head
   })
 }
 
-/** Lee una página ya tomada y guarda el resultado. Nunca lanza: una página que falla no frena la cola. */
-async function readClaimedPage(url: string, page: { id: string; path: string; header: HeaderJson }): Promise<"done" | "failed"> {
+/**
+ * Lee una página ya tomada y guarda el resultado. Nunca lanza: una página que
+ * falla no frena la cola. `unavailable`: el proveedor no atendía (red, 429,
+ * 5xx); la página vuelve a la cola con el intento devuelto y la corrida para.
+ */
+async function readClaimedPage(config: PaperReaderConfig, page: { id: string; path: string; header: HeaderJson }): Promise<"done" | "failed" | "unavailable"> {
   try {
     const absolute = resolveInspectionEvidenceFile(page.path)
     if (!absolute) throw new Error("Ruta de la página inválida.")
@@ -112,10 +119,19 @@ async function readClaimedPage(url: string, page: { id: string; path: string; he
       return "failed"
     }
     const ink = Object.fromEntries(HEADER_FIELDS.map((field) => [field, prepared.ink[field] >= FIELD_INK_THRESHOLD])) as Record<HeaderField, boolean>
-    const { values, model, ms } = await transcribeHeaderMosaic(url, prepared.mosaic)
-    await writeHeader(page.id, headerState(page.header, { status: "done", raw: values, ink, model, ms, error: null }))
+    const { values, model, ms } = await transcribeHeaderMosaic(config, prepared.mosaic)
+    await writeHeader(page.id, headerState(page.header, { status: "done", raw: values, ink, provider: config.provider, model, ms, error: null }))
     return "done"
   } catch (error) {
+    // Con tope: una página que siempre hace fallar al proveedor no puede trabar la cola.
+    const deferred = page.header.deferred ?? 0
+    if (error instanceof PaperReaderError && error.transient && deferred < MAX_DEFERRALS) {
+      logger.warn("[paper-header-reads] el lector no atendió; la página vuelve a la cola", { pageId: page.id, error: error.message })
+      await writeHeader(page.id, headerState(page.header, {
+        status: "queued", attempts: Math.max(0, page.header.attempts - 1), deferred: deferred + 1, error: error.message.slice(0, 200),
+      })).catch((writeError) => logger.error("[paper-header-reads] no se pudo devolver la página a la cola", writeError))
+      return "unavailable"
+    }
     logger.warn("[paper-header-reads] no se pudo leer el encabezado", { pageId: page.id, error: error instanceof Error ? error.message : String(error) })
     await writeHeader(page.id, headerState(page.header, {
       status: "failed", error: error instanceof Error ? error.message.slice(0, 200) : "Error desconocido",
@@ -137,9 +153,9 @@ export interface DrainResult {
  * intentos): se reintenta en el próximo disparo.
  */
 export async function drainPaperHeaderReads(options: { deadlineMs?: number } = {}): Promise<DrainResult> {
-  const url = paperReaderUrl()
-  if (!url) return { read: 0, failed: 0, skipped: "disabled" }
-  const healthy = await paperReaderHealthy(url)
+  const { config } = await loadPaperReaderSettings()
+  if (!config) return { read: 0, failed: 0, skipped: "disabled" }
+  const healthy = await paperReaderHealthy(config)
   rememberAvailability(healthy)
   if (!healthy) return { read: 0, failed: 0, skipped: "unavailable" }
   const deadline = Date.now() + (options.deadlineMs ?? 30 * 60_000)
@@ -147,17 +163,17 @@ export async function drainPaperHeaderReads(options: { deadlineMs?: number } = {
   while (Date.now() < deadline) {
     const page = await claimNextPage()
     if (!page) break
-    const outcome = await readClaimedPage(url, page)
+    const outcome = await readClaimedPage(config, page)
+    if (outcome === "unavailable") {
+      rememberAvailability(false)
+      result.skipped = "unavailable"
+      break
+    }
     if (outcome === "done") result.read++
     else result.failed++
   }
   if (result.read + result.failed > 0) logger.info("[paper-header-reads] corrida", result)
   return result
-}
-
-/** `true` si el lector está configurado (aunque no responda): vale la pena dispararlo. */
-export function paperHeaderReaderEnabled(): boolean {
-  return paperReaderUrl() !== null
 }
 
 /*
@@ -179,10 +195,10 @@ function rememberAvailability(ok: boolean) {
 
 /** `true` si el lector está configurado y respondió en los últimos 30 s. */
 export async function paperHeaderReaderAvailable(): Promise<boolean> {
-  const url = paperReaderUrl()
-  if (!url) return false
+  const { config } = await loadPaperReaderSettings()
+  if (!config) return false
   if (availability && Date.now() - availability.checkedAt < AVAILABILITY_TTL_MS) return availability.ok
-  availabilityCheck ??= paperReaderHealthy(url, AVAILABILITY_TIMEOUT_MS)
+  availabilityCheck ??= paperReaderHealthy(config, AVAILABILITY_TIMEOUT_MS)
     .then((ok) => { rememberAvailability(ok); return ok })
     .finally(() => { availabilityCheck = null })
   return availabilityCheck
@@ -201,8 +217,11 @@ export function forgetPaperReaderAvailability(): void {
  * corrida sigue igual, sin `after()`.
  */
 export function kickPaperHeaderReads(): void {
-  if (!paperHeaderReaderEnabled()) return
-  const execution = withCronLock(JOB_NAME, () => drainPaperHeaderReads(), { ledger: false })
+  // La configuración vive en la BD: se consulta ya dentro del segundo plano, y
+  // sin lector encendido ni se pide el candado.
+  const execution = Promise.resolve()
+    .then(() => loadPaperReaderSettings())
+    .then(({ config }) => config ? withCronLock(JOB_NAME, () => drainPaperHeaderReads(), { ledger: false }) : undefined)
     .then(() => undefined, (error: unknown) => { logger.error("[paper-header-reads] falló la corrida", error) })
   try {
     after(() => execution)

@@ -2,9 +2,10 @@
  * Lo manuscrito del encabezado del «Reporte de Equipos» en papel: fecha, código
  * de equipo, turno y horómetros de inicio y término.
  *
- * Lo lee un modelo de visión LOCAL (Qwen3-VL-2B en llama.cpp, decisión del
- * usuario 2026-12-10: nada sale del servidor) en segundo plano, después de la
- * subida (`paper-header-reads.ts`). Acá vive lo puro: los tipos de lo guardado,
+ * Lo lee un modelo de visión en segundo plano, después de la subida
+ * (`paper-header-reads.ts`): por omisión el LOCAL (Qwen3-VL-2B en llama.cpp,
+ * nada sale del servidor); desde el 2026-12-10 también la API de Anthropic o
+ * Command Code, a elección del administrador (`paper-reader-settings.ts`). Acá vive lo puro: los tipos de lo guardado,
  * la normalización y la propuesta para el formulario. Sin `sharp` ni servidor,
  * porque la pantalla de revisión también lo importa.
  *
@@ -43,7 +44,9 @@ export interface PaperHeaderRead {
   /** Instante ISO del último cambio de estado. */
   updatedAt: string
   readerVersion: string
-  /** El modelo que respondió (lo informa el servidor local). */
+  /** Quién leyó: `local`, `anthropic` o `commandcode` (ausente = local, antes del 2026-12-10). */
+  provider?: string | null
+  /** El modelo que respondió (lo informa el proveedor). */
   model?: string | null
   /** Milisegundos de la lectura. */
   ms?: number | null
@@ -51,6 +54,8 @@ export interface PaperHeaderRead {
   raw?: HeaderValues | null
   /** Campos con trazo según el detector de tinta. Uno sin tinta no se le cree al modelo. */
   ink?: Record<HeaderField, boolean> | null
+  /** Veces que el proveedor externo no atendió y la página volvió a la cola sin gastar intento. */
+  deferred?: number
   /** Por qué falló (texto para el registro, no para la pantalla). */
   error?: string | null
 }

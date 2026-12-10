@@ -11,6 +11,7 @@ import { StageTabs, type StageTab } from "@/components/ui/stage-tabs"
 import { formatDate } from "@/lib/utils"
 import type { IntakePageStatus, IntakePageSummary } from "@/lib/services/prevention-inspections/paper-intake-types"
 import { QUEUE_TABS, pageImageUrl, pageNotices, pageTitle, reviewHref } from "../_lib/queue"
+import { ReaderSettingsDialog, type ReaderSettingsView } from "./reader-settings-dialog"
 import { UploadDialog } from "./upload-dialog"
 
 /** Cuántas filas se pintan por pestaña: la cola de pendientes es corta y las otras dos crecen sin tope. */
@@ -75,12 +76,14 @@ const EMPTY_COPY: Record<IntakePageStatus, { title: string; description: string 
  * La cola de «Reportes de turno»: lo que se subió del papel, en tres pestañas. Pendientes abre la lista
  * (es el trabajo por hacer); «Subir reportes» es la acción primaria de la página.
  */
-export function QueueScreen({ pages, status, counts, worksites }: {
+export function QueueScreen({ pages, status, counts, worksites, readerSettings = null }: {
   /** Las páginas de la pestaña activa. */
   pages: IntakePageSummary[]
   status: IntakePageStatus
   counts: Record<IntakePageStatus, number>
   worksites: { id: string; name: string }[]
+  /** Sólo para `admin:config`: quién lee la letra del encabezado. */
+  readerSettings?: ReaderSettingsView | null
 }) {
   const [uploadOpen, setUploadOpen] = React.useState(false)
   const tabs: StageTab[] = QUEUE_TABS.map((tab) => ({
@@ -98,7 +101,12 @@ export function QueueScreen({ pages, status, counts, worksites }: {
       <PageHeader
         title="Reportes de turno"
         description="Los reportes de equipo en papel, subidos y listos para registrar."
-        actions={<Button type="button" variant="primary" onClick={() => setUploadOpen(true)}>Subir reportes</Button>}
+        actions={(
+          <div className="flex flex-wrap items-center gap-2">
+            {readerSettings && <ReaderSettingsDialog settings={readerSettings} />}
+            <Button type="button" variant="primary" onClick={() => setUploadOpen(true)}>Subir reportes</Button>
+          </div>
+        )}
       />
       <div className="space-y-3">
         <StageTabs tabs={tabs} ariaLabel="Estado de las páginas" param="estado" historyMode="replace" />

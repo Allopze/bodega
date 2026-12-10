@@ -39,6 +39,9 @@ export const SHARED_KEYRING_SECRET_KEYS = [
   "combustibles.copec.password",
   // Resend (lib/services/smtp-settings.ts)
   "email.resend.api_key",
+  // Lector de letra de Reportes de turno (lib/services/inspection-forms/paper-reader-settings.ts)
+  "mantencion.paper_reader.anthropic_api_key",
+  "mantencion.paper_reader.commandcode_api_key",
 ] as const
 
 export type SharedKeyringSecretKey = typeof SHARED_KEYRING_SECRET_KEYS[number]

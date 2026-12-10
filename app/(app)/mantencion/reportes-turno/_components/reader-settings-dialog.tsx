@@ -1,0 +1,192 @@
+"use client"
+
+import * as React from "react"
+import { SecretSettingField, SETTING_SOURCE_LABELS } from "@/components/admin/secret-setting-field"
+import { IntegrationSettingsDialog } from "@/components/admin/integration-settings-dialog"
+import { Callout } from "@/components/ui/callout"
+import { Combobox } from "@/components/ui/combobox"
+import { Field } from "@/components/ui/field"
+import { OptionSelect } from "@/components/ui/option-select"
+import {
+  ANTHROPIC_READER_MODELS,
+  COMMANDCODE_READER_MODELS,
+  DEFAULT_READER_MODEL,
+  PAPER_READER_EFFORT_LABEL,
+  PAPER_READER_EFFORTS,
+  PAPER_READER_PROVIDER_LABEL,
+  PAPER_READER_PROVIDERS,
+  type PaperReaderModelOption,
+  type PaperReaderProvider,
+} from "@/lib/services/inspection-forms/paper-reader-options"
+import type { PaperReaderAdminStatus } from "@/lib/services/inspection-forms/paper-reader-settings"
+import { clearPaperReaderSettingsAction, savePaperReaderSettingsAction, testPaperReaderAction } from "../actions"
+
+export interface ReaderSettingsView {
+  status: PaperReaderAdminStatus
+  provider: PaperReaderProvider
+  enabled: boolean
+  model: string
+  effort: string
+  /** URL del lector local según el `.env`; `null` si el servidor no tiene. */
+  localUrl: string | null
+  /** Catálogo vivo de Command Code (con la llave guardada); `null` si no se pudo leer. */
+  commandCodeModels: PaperReaderModelOption[] | null
+}
+
+const PROVIDER_HINT: Record<PaperReaderProvider, string> = {
+  local: "Qwen3-VL-2B en el servidor. Nada sale de la plataforma; unos 20 s por página.",
+  anthropic: "Claude por la API de Anthropic, con la llave de la cuenta de la empresa.",
+  commandcode: "Los modelos de la cuenta de Command Code (Claude, GPT, Gemini, Qwen…).",
+}
+
+/** «Del servidor (.env)» o «Guardado en la plataforma» tras la ayuda, si el valor vino de alguno. */
+function withOrigin(status: PaperReaderAdminStatus, field: "provider" | "model" | "effort", hint?: string): string | undefined {
+  const source = status.fields[field]?.source
+  const origin = source && source !== "missing" ? `${SETTING_SOURCE_LABELS[source]}.` : ""
+  return [hint, origin].filter(Boolean).join(" ") || undefined
+}
+
+/**
+ * «Lector de letra» de Reportes de turno: quién lee lo manuscrito del
+ * encabezado, con qué modelo y cuánto razona. Sólo lo ve quien tiene
+ * `admin:config` (las acciones lo vuelven a exigir). Las llaves no vuelven al
+ * navegador: el campo parte vacío y vacío conserva la guardada.
+ */
+export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsView }) {
+  const { status } = settings
+  const [provider, setProvider] = React.useState<PaperReaderProvider>(settings.provider)
+  const [models, setModels] = React.useState<Record<"anthropic" | "commandcode", string>>({
+    anthropic: settings.provider === "anthropic" ? settings.model : DEFAULT_READER_MODEL.anthropic,
+    commandcode: settings.provider === "commandcode" ? settings.model : DEFAULT_READER_MODEL.commandcode,
+  })
+  const [effort, setEffort] = React.useState(settings.effort)
+
+  const commandCodeOptions = React.useMemo(() => {
+    const live = settings.commandCodeModels ?? []
+    const known = new Map(COMMANDCODE_READER_MODELS.map((model) => [model.id, model]))
+    // Los de imagen conocidos primero; luego el resto del catálogo vivo.
+    const rest = live.filter((model) => !known.has(model.id))
+    return [...COMMANDCODE_READER_MODELS, ...rest].map((model) => ({ value: model.id, label: model.label, hint: model.id }))
+  }, [settings.commandCodeModels])
+
+  const external = provider !== "local"
+  const externalNote = external && (
+    <Callout tone="info">
+      Con un proveedor externo sale de la plataforma sólo el recorte del encabezado (fecha, equipo, turno y horómetros),
+      no la página. Cada página se cobra a la cuenta del proveedor. Las reglas que validan lo leído se midieron con el
+      modelo local: con otro modelo conviene revisar las primeras propuestas con la foto.
+    </Callout>
+  )
+
+  return (
+    <IntegrationSettingsDialog
+      idPrefix="lector"
+      providerName="el lector de letra"
+      triggerLabel="Lector de letra"
+      description="Quién lee lo escrito a mano en el encabezado de cada reporte (fecha, equipo, turno y horómetros) para proponerlo en la revisión."
+      canStoreSecrets={status.canStoreSecrets}
+      withoutKeyringNote="El proveedor, el modelo y el interruptor sí se pueden guardar; las llaves de Anthropic y Command Code no."
+      hasStoredSettings={status.hasStoredSettings}
+      syncEnabled={settings.enabled}
+      syncLabel="Lectura automática"
+      syncDescription="Lee cada página al subirla, en segundo plano. Apagada, el encabezado se teclea mirando la foto."
+      saveAction={savePaperReaderSettingsAction}
+      clearAction={clearPaperReaderSettingsAction}
+      testAction={testPaperReaderAction}
+    >
+      <Field label="Quién lee" htmlFor="lector-provider" helper={withOrigin(status, "provider", PROVIDER_HINT[provider])}>
+        <OptionSelect
+          id="lector-provider"
+          name="provider"
+          value={provider}
+          onValueChange={(value) => setProvider(value as PaperReaderProvider)}
+          options={PAPER_READER_PROVIDERS.map((value) => ({ value, label: PAPER_READER_PROVIDER_LABEL[value] }))}
+        />
+      </Field>
+
+      {provider === "local" && (
+        <p className="text-xs text-[var(--color-text-muted)]">
+          {settings.localUrl
+            ? <>Servidor local: <span className="font-mono">{settings.localUrl}</span> (del .env). El modelo lo fijan los archivos que monta el servicio.</>
+            : "Este servidor no tiene lector local (PAPER_READER_URL apagado o vacío): con esta opción las páginas se teclean."}
+        </p>
+      )}
+
+      {provider === "anthropic" && (
+        <>
+          <Field label="Modelo" htmlFor="lector-model-anthropic" helper={withOrigin(status, "model", ANTHROPIC_READER_MODELS.find((model) => model.id === models.anthropic)?.hint)}>
+            <OptionSelect
+              id="lector-model-anthropic"
+              name="model"
+              value={models.anthropic}
+              onValueChange={(value) => setModels((current) => ({ ...current, anthropic: value }))}
+              options={ANTHROPIC_READER_MODELS.map((model) => ({ value: model.id, label: model.label }))}
+            />
+          </Field>
+          <SecretSettingField
+            id="lector-anthropic-key"
+            name="anthropicApiKey"
+            label="Llave de la API de Anthropic"
+            type="password"
+            status={status.fields.anthropicApiKey}
+            clearName="clearAnthropicApiKey"
+            disabled={!status.canStoreSecrets}
+            placeholder="sk-ant-…"
+          />
+        </>
+      )}
+
+      {provider === "commandcode" && (
+        <>
+          <Field
+            label="Modelo"
+            htmlFor="lector-model-commandcode"
+            helper={withOrigin(status, "model", settings.commandCodeModels
+              ? "Primero los que leen imágenes; puedes buscar cualquiera del catálogo de la cuenta."
+              : "Modelos con imágenes. Con la llave guardada aparece el catálogo completo de la cuenta.")}
+          >
+            <Combobox
+              id="lector-model-commandcode"
+              options={commandCodeOptions}
+              value={models.commandcode}
+              onChange={(value) => setModels((current) => ({ ...current, commandcode: value }))}
+              placeholder="Buscar modelo…"
+              allowCustomValue
+              maxVisible={200}
+            />
+          </Field>
+          <input type="hidden" name="model" value={models.commandcode} />
+          <SecretSettingField
+            id="lector-commandcode-key"
+            name="commandcodeApiKey"
+            label="Llave de Command Code"
+            type="password"
+            status={status.fields.commandcodeApiKey}
+            clearName="clearCommandcodeApiKey"
+            disabled={!status.canStoreSecrets}
+          />
+        </>
+      )}
+
+      {external && (
+        <Field
+          label="Razonamiento"
+          htmlFor="lector-effort"
+          helper={withOrigin(status, "effort", "Más razonamiento puede leer mejor la letra difícil, pero tarda y cuesta más.")}
+        >
+          <OptionSelect
+            id="lector-effort"
+            name="effort"
+            value={effort}
+            onValueChange={setEffort}
+            emptyLabel={PAPER_READER_EFFORT_LABEL[""]}
+            options={PAPER_READER_EFFORTS.filter(Boolean).map((value) => ({ value, label: PAPER_READER_EFFORT_LABEL[value] }))}
+          />
+        </Field>
+      )}
+      {!external && <input type="hidden" name="effort" value={effort} />}
+
+      {externalNote}
+    </IntegrationSettingsDialog>
+  )
+}

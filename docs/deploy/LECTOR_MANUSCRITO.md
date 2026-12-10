@@ -6,11 +6,12 @@ escrito a mano de cada página (fecha, código del equipo, turno, horómetro de
 inicio y de término) y lo deja propuesto en la pantalla de revisión. La persona
 confirma o corrige mirando la foto; nada se registra sin su confirmación.
 
-Todo pasa dentro del servidor. La app recorta el encabezado y se lo manda al
-servicio `lector-manuscrito` de `docker-compose.yml`: llama.cpp con el modelo
-**Qwen3-VL-2B-Instruct** (Q4_K_M, licencia Apache-2.0). El servicio corre sin
-puertos publicados y con `--offline`, así que las fotos de los reportes no
-salen del servidor y no se usa ninguna API externa.
+Por omisión todo pasa dentro del servidor. La app recorta el encabezado y se lo
+manda al servicio `lector-manuscrito` de `docker-compose.yml`: llama.cpp con el
+modelo **Qwen3-VL-2B-Instruct** (Q4_K_M, licencia Apache-2.0). El servicio corre
+sin puertos publicados y con `--offline`, así que las fotos de los reportes no
+salen del servidor. Desde el 2026-12-10, la administración puede elegir otro
+lector (ver «Elegir quién lee»).
 
 `deploy:prod` lo instala y lo levanta solo. Con el lector apagado o sin
 responder, la carga funciona igual que antes y el encabezado se teclea.
@@ -93,6 +94,56 @@ docker compose --profile lector up -d lector-manuscrito
 docker compose --profile lector logs --tail=50 lector-manuscrito
 ```
 
+## Elegir quién lee
+
+En **Mantención › Reportes de turno › Lector de letra** (botón visible sólo con
+`admin:config`, que también exigen las acciones) se elige:
+
+- **Quién lee**: el modelo local (el de siempre), la **API de Anthropic** o
+  **Command Code** (su Provider API, `https://api.commandcode.ai/provider`).
+- **Modelo**: Claude Opus 5.5 / Sonnet 5.5 / Haiku 5.5 / Fable 5.2 con
+  Anthropic. Con Command Code, una lista de modelos con imágenes más el
+  catálogo vivo de la cuenta (`/v1/models`), con búsqueda. Los modelos Claude
+  (y los que el catálogo marque así) van por `/messages` con el SDK de
+  Anthropic; el resto por `/chat/completions`.
+- **Razonamiento**: el del modelo, o bajo/medio/alto/muy alto/máximo
+  (`output_config.effort` en Anthropic; `reasoning_effort` en
+  `/chat/completions`).
+- **Lectura automática**: el interruptor de siempre.
+
+También se puede configurar en el `.env` del servidor (tabla de «Variables»).
+Como en las demás integraciones, **lo guardado en la plataforma gana** y el
+`.env` rige en cada campo que nadie haya guardado. El diálogo dice de dónde
+viene cada valor. Guardar sin cambiar nada no copia el `.env` a la plataforma.
+Un valor del `.env` se cambia en la pantalla guardando otro, no dejándolo
+vacío: vacío conserva lo vigente.
+
+Las llaves guardadas en la plataforma se cifran con el llavero de la app
+(`DTE_SETTINGS_KEYRING`) y nunca vuelven al navegador; la auditoría dice qué llave cambió, nunca su
+valor. Sin llavero no se pueden guardar llaves. «Restaurar la configuración del
+servidor» borra todo lo guardado y vuelve el lector local.
+
+**Qué sale del servidor** con un lector externo: sólo el mosaico del
+encabezado (los cinco renglones recortados), nunca la página completa. Cada
+página se cobra a la cuenta del proveedor.
+
+«Probar conexión» no lee ninguna página. Con Anthropic consulta el modelo
+(`/v1/models/<id>`). Con Command Code revisa el catálogo y manda una consulta
+de una palabra, porque el catálogo es público y responde aunque la llave sea
+falsa.
+
+Si un proveedor externo no atiende (red, 429, 5xx), la página vuelve a la cola
+sin gastar intento y la corrida se detiene. Después de 3 aplazamientos, la
+falla cuenta como intento, para que una página no trabe la cola.
+
+**Las reglas que validan lo leído se calibraron con Qwen3-VL-2B.** Con otro
+modelo, mídelo contra las transcripciones antes de confiar en las propuestas
+(ver «Cambiar de modelo»). Cada lectura guarda `provider` y `model`.
+
+Si se elige un lector externo, el servicio local sigue corriendo y ocupando
+memoria. Para liberarla, pon `PAPER_READER_URL=off` (el lector externo no
+depende de esa URL) y detén el servicio como se indica abajo.
+
 ## Apagarlo
 
 Pon `PAPER_READER_URL=off` en el `.env` del servidor y recrea `app`. No lo dejes
@@ -119,6 +170,11 @@ encabezado mirando la foto.
 | `PAPER_READER_MEM_LIMIT` | `lector-manuscrito` | `5g` | Tope de memoria del contenedor. |
 | `PAPER_READER_MODEL` | `lector-manuscrito` | `Qwen3VL-2B-Instruct-Q4_K_M.gguf` | Archivo del modelo en el volumen. |
 | `PAPER_READER_MMPROJ` | `lector-manuscrito` | `mmproj-Qwen3VL-2B-Instruct-F16.gguf` | Proyector de visión en el volumen. |
+| `PAPER_READER_PROVIDER` | `app` | (vacío = `local`) | `local`, `anthropic` o `commandcode`. |
+| `PAPER_READER_AI_MODEL` | `app` | `claude-opus-5-5` | Modelo del lector externo. No confundir con `PAPER_READER_MODEL` (el GGUF local). |
+| `PAPER_READER_EFFORT` | `app` | (vacío = el del modelo) | `low`, `medium`, `high`, `xhigh` o `max`. |
+| `PAPER_READER_ANTHROPIC_API_KEY` | `app` | — | Llave de la API de Anthropic. |
+| `PAPER_READER_COMMANDCODE_API_KEY` | `app` | — | Llave de Command Code. |
 | `PAPER_READER_MIN_FREE_MB` | quien corre el deploy | `4608` | Memoria disponible que exige el deploy para levantarlo. |
 | `DEV_PAPER_READER` | quien corre `deploy:dev` | `0` | `1` lo levanta también en dev. |
 
@@ -136,8 +192,11 @@ modelo leyó cada página.
 
 - `lib/services/inspection-forms/header-fields.ts`: endereza el encabezado,
   ubica cada campo, mide si tiene tinta y arma el mosaico que se manda al modelo.
-- `lib/services/inspection-forms/paper-reader-client.ts`: la llamada a
-  llama-server (prompt y esquema JSON).
+- `lib/services/inspection-forms/paper-reader-client.ts`: la llamada a cada
+  proveedor (prompt, esquema JSON, rutas de Command Code y «Probar conexión»).
+- `lib/services/inspection-forms/paper-reader-settings.ts` y
+  `paper-reader-options.ts`: la configuración guardada y las opciones de la
+  pantalla.
 - `lib/services/inspection-forms/header-read.ts`: normaliza lo leído y decide
   qué proponer: ventana de fechas, código de equipo más cercano de la flota de
   la faena, regla del turno y cuadre de horómetros con las lecturas conocidas.
