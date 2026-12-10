@@ -22,7 +22,13 @@ const BADGE: Record<DifferenceSeverity, { label: string; variant: "success" | "w
   unavailable: { label: "Sin comparar", variant: "neutral" },
 }
 
-export const severityBadge = (difference: CycleDifference) => BADGE[differenceSeverity(difference)]
+/**
+ * El semáforo con la tolerancia vigente. `thresholds` viene resuelto del
+ * servidor (global o de la faena) en el resultado de `getFuelCycleComparison`:
+ * ésta es la única forma de que el tile y la tabla usen el mismo criterio.
+ */
+export const severityBadge = (difference: CycleDifference, thresholds?: { normalPct: number; warningPct: number }) =>
+  BADGE[differenceSeverity(difference, thresholds)]
 
 /**
  * El valor de una etapa, o «Sin registros»: nunca un 0 inventado. Lleva el mismo formato que la frase

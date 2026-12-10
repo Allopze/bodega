@@ -164,7 +164,16 @@ export function formatMoney(amount: number, currency = "CLP"): string {
   return amount < 0 ? `-${formatted}` : formatted
 }
 
-/** Tasa de IVA configurada (`TAX_RATE`, default 0,19). */
+/**
+ * Tasa de IVA de respaldo (`TAX_RATE` del entorno, default 0,19).
+ *
+ * Es el **fallback**, no la fuente: el IVA tiene vigencias por fecha
+ * (`setting_rate_versions`) y el valor aplicable a un documento se resuelve con
+ * `getBillingTaxRate(date)` de `./tax-rate`. Esta función se queda porque este
+ * módulo es aritmética pura y lo importan componentes de cliente (gráficos,
+ * diálogo de propuestas): traer `@/db` acá rompería esos bundles. Sirve además
+ * como último recurso para fechas anteriores a la primera vigencia registrada.
+ */
 export function taxRate(): number {
   const parsed = Number(process.env.TAX_RATE)
   return Number.isFinite(parsed) && parsed >= 0 && parsed < 1 ? parsed : 0.19

@@ -8,6 +8,16 @@ import { canAccessWorksite, requirePermission } from "@/lib/auth/can"
 import { approveItem, bulkApproveItems, rejectItem } from "@/lib/services/item-state"
 import { logger } from "@/lib/logger"
 import { revalidateOperationalViews } from "@/lib/services/operational-cache"
+import {
+  approvalTierDeniedMessage,
+  approvalTierRangeLabel,
+  assertApprovalAllowed,
+  listApprovalTiers,
+  recordApprovalTierAudit,
+  tierForAmount,
+  type ApprovalDecision,
+  type ApprovalTier,
+} from "@/lib/settings/approvals"
 import type { ActionState } from "@/lib/validation/operations"
 import { canApproveEpp, DISPATCH_DECIDER_ROLES } from "./roles"
 import { safeActionMessage } from "@/lib/action-error"
@@ -20,6 +30,49 @@ const REVALIDATE = "/aprobaciones"
 
 function getRoleContext(roles: string[]): string {
   return roles[0] ?? "unknown"
+}
+
+/** Monto de un ítem: cantidad (la aprobada, si se modificó) × precio estimado. */
+function itemAmountClp(
+  item: { quantity: number; estimatedUnitPrice: number | null },
+  modifiedQty?: number,
+): number | null {
+  const price = item.estimatedUnitPrice
+  const quantity = modifiedQty ?? item.quantity
+  if (price === null || !Number.isFinite(price) || !Number.isFinite(quantity)) return null
+  return Math.round(quantity * price)
+}
+
+/**
+ * Deja constancia en la bitácora de qué tramo de la matriz gobernó —o no pudo
+ * gobernar— la aprobación. Vive en `lib/settings/approvals.ts` para que la
+ * aprobación individual, la masiva y la adjudicación de cotización digan lo
+ * mismo en la traza.
+ */
+function auditApprovalTier(
+  session: { user: { id: string; email?: string | null } },
+  input: {
+    entityId: string
+    entityCode?: string | null
+    requestId: string
+    worksiteId: string
+    requestType: string
+    amountClp: number | null
+    blocked?: boolean
+  },
+  decision: ApprovalDecision,
+): Promise<void> {
+  return recordApprovalTierAudit(
+    { userId: session.user.id, userEmail: session.user.email ?? undefined },
+    input,
+    decision,
+  )
+}
+
+/** Mensaje del rechazo, con el rango del tramo para que se entienda por qué. */
+function tierBlockedMessage(decision: ApprovalDecision): string {
+  const range = decision.tier ? ` (${approvalTierRangeLabel(decision.tier)})` : ""
+  return `${decision.message ?? "Este monto exige un permiso de aprobación adicional."}${range}`
 }
 
 // ── Approve item ──────────────────────────────────────────────────────────────
@@ -66,6 +119,28 @@ export async function approveItemAction(
       return { ok: false, message: `La cantidad modificada no puede superar la cantidad solicitada (${itemBefore.quantity})` }
     }
 
+    /*
+     * Matriz de aprobación por monto (`/admin/parametros/compras`). El permiso
+     * del flujo ya se exigió arriba; esto suma el del tramo vigente. Sin tramos
+     * configurados no cambia nada, y si el ítem no tiene precio estimado no se
+     * inventa un rechazo: se conserva el permiso actual y la bitácora deja
+     * `approvalTier: "unknown"`.
+     */
+    const amountClp = itemAmountClp(itemBefore, modifiedQty)
+    const decision = await assertApprovalAllowed(session, itemBefore.request.requestType, amountClp)
+    if (!decision.allowed) {
+      await auditApprovalTier(session, {
+        entityId: itemBefore.id,
+        entityCode: itemBefore.request.code ?? null,
+        requestId: itemBefore.request.id,
+        worksiteId: itemBefore.request.worksiteId,
+        requestType: itemBefore.request.requestType,
+        amountClp,
+        blocked: true,
+      }, decision)
+      return { ok: false, message: tierBlockedMessage(decision) }
+    }
+
     // El aviso al solicitante sale del servicio, uno por solicitud y sólo
     // cuando ya no le quedan ítems por revisar (requester-approval-notify.ts).
     await approveItem(itemId, session.user.id, {
@@ -75,6 +150,14 @@ export async function approveItemAction(
       roleContext:  getRoleContext(session.user.roles),
       approverName: session.user.name ?? session.user.email ?? undefined,
     })
+    await auditApprovalTier(session, {
+      entityId: itemBefore.id,
+      entityCode: itemBefore.request.code ?? null,
+      requestId: itemBefore.request.id,
+      worksiteId: itemBefore.request.worksiteId,
+      requestType: itemBefore.request.requestType,
+      amountClp,
+    }, decision)
     revalidateOperationalViews([REVALIDATE, `/solicitudes/${itemBefore.request.id}`])
 
     return { ok: true, message: "Ítem aprobado" }
@@ -159,7 +242,9 @@ export async function bulkApproveRequestAction(
 
   const scopedItems = await db.query.purchaseRequestItems.findMany({
     where: inArray(purchaseRequestItems.id, uniqueItemIds),
-    with: { request: { columns: { worksiteId: true, requestType: true } } },
+    // `id` y `code` los necesita la auditoría del tramo; sin ellos la bitácora
+    // de un rechazo no decía a qué solicitud pertenecía el ítem.
+    with: { request: { columns: { id: true, code: true, worksiteId: true, requestType: true } } },
   })
   if (scopedItems.length !== uniqueItemIds.length) {
     return { ok: false, message: "Uno o más ítems ya no están disponibles para aprobar" }
@@ -170,6 +255,67 @@ export async function bulkApproveRequestAction(
     || ["repuestos", "servicios"].includes(item.request.requestType),
   )) {
     return { ok: false, message: "No tienes permiso para aprobar todos los ítems seleccionados" }
+  }
+
+  /*
+   * Matriz de aprobación por monto. Los tramos se leen una vez para toda la
+   * tanda (hasta 200 ítems): resolverla ítem por ítem serían 200 consultas a la
+   * misma tabla. Un ítem cuyo precio no se conoce no bloquea la tanda —se
+   * conserva el permiso actual— pero deja una fila de auditoría `tier: "unknown"`
+   * si hay matriz configurada para su tipo.
+   */
+  const activeTiers = (await listApprovalTiers()).filter((tier) => tier.active)
+  const blocked: { item: (typeof scopedItems)[number]; amountClp: number; tier: ApprovalTier; message: string }[] = []
+  const unknownAmountItems: (typeof scopedItems)[number][] = []
+  if (activeTiers.length > 0) {
+    const permissions = new Set(session.user.permissions)
+    for (const item of scopedItems) {
+      const requestType = item.request.requestType
+      const amountClp = itemAmountClp(item)
+      if (amountClp === null) {
+        if (activeTiers.some((tier) => tier.requestType === requestType || tier.requestType === "*")) unknownAmountItems.push(item)
+        continue
+      }
+      const tier = tierForAmount(activeTiers, requestType, amountClp)
+      if (tier && !permissions.has(tier.requiredPermission as (typeof session.user.permissions)[number])) {
+        blocked.push({ item, amountClp, tier, message: approvalTierDeniedMessage(requestType, amountClp, tier) })
+      }
+    }
+  }
+  if (blocked.length > 0) {
+    for (const entry of blocked) {
+      await auditApprovalTier(session, {
+        entityId: entry.item.id,
+        entityCode: entry.item.request.code ?? null,
+        requestId: entry.item.request.id,
+        worksiteId: entry.item.request.worksiteId,
+        requestType: entry.item.request.requestType,
+        amountClp: entry.amountClp,
+        blocked: true,
+      }, { allowed: false, tier: entry.tier, auditTier: entry.tier.id, message: entry.message })
+    }
+    return {
+      ok: false,
+      message: blocked.length === 1
+        ? blocked[0]!.message
+        : `${blocked.length} ítems de la selección superan tu tramo de aprobación. ${blocked[0]!.message}`,
+    }
+  }
+  if (unknownAmountItems.length > 0) {
+    await recordAudit({
+      userId: session.user.id,
+      userEmail: session.user.email ?? undefined,
+      action: "update",
+      entityType: "purchase_request_item",
+      entityId: "batch",
+      // `unknown`: hay matriz para el tipo, pero el precio del ítem no permite
+      // resolver el tramo. La aprobación siguió con el permiso de siempre.
+      newState: {
+        approvalTier: "unknown",
+        itemCount: unknownAmountItems.length,
+        requestIds: [...new Set(unknownAmountItems.map((item) => item.request.id))],
+      },
+    })
   }
 
   let approved: number

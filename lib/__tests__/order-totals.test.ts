@@ -123,6 +123,30 @@ describe("computeOrderTotals", () => {
   })
 })
 
+describe("computeOrderTotals — tasa de IVA explícita", () => {
+  it("usa la tasa recibida en vez del default del entorno", () => {
+    const result = computeOrderTotals([{ quantity: 1, unitPrice: 100_000 }], { taxRate: 0.21 })
+    expect(result.netAmount).toBe(100_000)
+    expect(result.taxAmount).toBe(21_000)
+    expect(result.totalAmount).toBe(121_000)
+  })
+
+  it("un IVA de 0 deja el total en el neto", () => {
+    const result = computeOrderTotals([{ quantity: 2, unitPrice: 5_000 }], { taxRate: 0 })
+    expect(result.netAmount).toBe(10_000)
+    expect(result.taxAmount).toBe(0)
+    expect(result.totalAmount).toBe(10_000)
+  })
+
+  it("sin tasa, o con una tasa inválida, sigue usando el 19 % de siempre", () => {
+    const sinTasa = computeOrderTotals([{ quantity: 1, unitPrice: 100_000 }])
+    expect(sinTasa.taxAmount).toBe(19_000)
+
+    const conNaN = computeOrderTotals([{ quantity: 1, unitPrice: 100_000 }], { taxRate: Number.NaN })
+    expect(conNaN).toEqual(sinTasa)
+  })
+})
+
 describe("computeLineSubtotal", () => {
   it("devuelve null mientras el costo siga pendiente", () => {
     expect(computeLineSubtotal(3, null)).toBeNull()

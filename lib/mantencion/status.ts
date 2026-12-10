@@ -8,8 +8,20 @@ import type { MantEquipmentState, MantEquipmentStatus, MantPreventiveSummary, Ma
  * y 11). Todo recibe sólo registros VIGENTES.
  */
 
-/** Umbral de «Próxima»: falta ≤ 15 % del intervalo base. */
+/**
+ * Umbral de «Próxima» por defecto: falta ≤ 15 % del intervalo base.
+ *
+ * Es el valor de respaldo de `equipmentStatus` cuando el llamador no pasa el
+ * ajuste `mant.next_threshold_pct` (`lib/settings/maintenance.ts`). Los
+ * servicios de servidor lo leen y lo pasan; el cliente lo recibe por props.
+ */
 export const NEXT_THRESHOLD = 0.15
+
+/** Opciones del cálculo. `nextThreshold` es una fracción: 0,15 = 15 % del intervalo base. */
+export interface StatusOptions {
+  /** Umbral de «Próxima» como fracción del intervalo base. Por defecto, `NEXT_THRESHOLD`. */
+  nextThreshold?: number
+}
 
 export interface StatusInput {
   retired: boolean
@@ -55,9 +67,10 @@ export function newerPreventive<T extends { date: string; reading: number }>(a: 
  * - sin ninguna preventiva: si la lectura todavía no llega al primer servicio (equipo nuevo), la
  *   próxima es la base; si ya pasó, el estado es `sin_preventiva` y no se calcula la próxima. Antes
  *   se suponía (piso(lectura / base) + 1) × base, un «al día» sin respaldo (Trinorma, 2026-11-21);
- * - falta = próxima − lectura; vencida si ≤ 0, próxima si ≤ 15 % de la base.
+ * - falta = próxima − lectura; vencida si ≤ 0, próxima si ≤ el umbral de la base
+ *   (`options.nextThreshold`, 15 % por defecto: el ajuste `mant.next_threshold_pct`).
  */
-export function equipmentStatus(input: StatusInput): MantEquipmentStatus {
+export function equipmentStatus(input: StatusInput, options: StatusOptions = {}): MantEquipmentStatus {
   const current = currentReading(input.readings, input.initial)
   const empty = { currentReading: current, nextReading: null, remaining: null, nextIntervalValue: null, lastPreventive: input.lastPreventive }
   if (input.retired) return { state: "baja", ...empty }
@@ -81,7 +94,8 @@ export function equipmentStatus(input: StatusInput): MantEquipmentStatus {
     nextIntervalValue = legacyPointForReading(input.intervals, nextReading, input.cyclic).intervalValue
   }
   const remaining = nextReading - current.value
-  const state: MantEquipmentState = remaining <= 0 ? "vencida" : remaining <= base * NEXT_THRESHOLD ? "proxima" : "al_dia"
+  const threshold = options.nextThreshold ?? NEXT_THRESHOLD
+  const state: MantEquipmentState = remaining <= 0 ? "vencida" : remaining <= base * threshold ? "proxima" : "al_dia"
   return {
     state,
     currentReading: current,

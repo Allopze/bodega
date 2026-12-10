@@ -9,6 +9,7 @@ import { todayInChile } from "@/lib/utils"
 import { getCurrentScheduleSnapshots } from "./schedule-versions"
 import { effectiveMeterSql } from "./unit-sql"
 import { equipmentStatus, newerPreventive, WORKSHOP_UPDATE_DAYS, workshopState, type WorkshopState } from "@/lib/mantencion/status"
+import { getMantNextThreshold } from "@/lib/settings/maintenance"
 import type { MantEquipmentFeature } from "@/lib/mantencion/features"
 import type { MantEquipmentStatus, MantPreventiveSummary, MantReading, MantUnit } from "@/lib/mantencion/types"
 import { mergeLatestGpsByVehicle } from "@/lib/integrations/fleet-gps/merge-latest"
@@ -135,6 +136,10 @@ export function scopeFilter(scope: MantWorksiteScope): SQL | undefined {
 export async function loadFleet(options: LoadFleetOptions): Promise<FleetRow[]> {
   const today = options.today ?? todayInChile()
   const perEquipment = options.readingsPerEquipment ?? 12
+  // El umbral de «Próxima» es un ajuste de negocio (`mant.next_threshold_pct`), no una constante:
+  // el Panel, la lista, la ficha y las exportaciones tienen que decir lo mismo que la pantalla de
+  // parámetros. Se lee una vez por consulta y se pasa a la función pura.
+  const nextThreshold = await getMantNextThreshold()
   const base = await db
     .select({
       vehicleId: fuelVehicles.id,
@@ -314,7 +319,7 @@ export async function loadFleet(options: LoadFleetOptions): Promise<FleetRow[]> 
       lastPreventive: last,
       coveredMilestone: covered,
       milestoneUnresolved: unresolved,
-    })
+    }, { nextThreshold })
     const gps = gpsByVehicle.get(row.vehicleId)
     const gpsValue = unit === "km" ? (gps?.odometer ?? null) : (gps?.hourMeter ?? null)
     const gpsAt = unit === "km" ? (gps?.odometerAt ?? null) : (gps?.hourMeterAt ?? null)
@@ -336,7 +341,7 @@ export async function loadFleet(options: LoadFleetOptions): Promise<FleetRow[]> 
           lastPreventive: last,
           coveredMilestone: covered,
           milestoneUnresolved: unresolved,
-        })
+        }, { nextThreshold })
       : null
     rows.push({
       vehicleId: row.vehicleId,

@@ -79,6 +79,13 @@ interface RequestFormProps {
    * ausente = regla legada de 3 cotizaciones, sin exención por monto.
    */
   quotationThresholdClp?: number | null
+  /**
+   * Umbral de cotizaciones de servicios en CLP (`/admin/parametros/compras`).
+   * `0` o ausente = el monto nunca exime (conducta histórica de servicios).
+   */
+  servicesQuotationThresholdClp?: number | null
+  /** Cotizaciones exigidas para enviar sin justificación (`purchasing.quotation.min_count`). */
+  quotationMinCount?: number
   /** Totales de las cotizaciones ya guardadas en el borrador; los pasa la ficha de la solicitud. */
   attachedQuotationTotals?: number[]
 }
@@ -418,6 +425,8 @@ export function RequestForm({
   initialUrgency,
   vehicles,
   quotationThresholdClp,
+  servicesQuotationThresholdClp,
+  quotationMinCount,
   attachedQuotationTotals,
 }: RequestFormProps) {
   const form = useRequestForm({
@@ -435,6 +444,8 @@ export function RequestForm({
     initialUrgency,
     vehicles,
     quotationThresholdClp,
+    servicesQuotationThresholdClp,
+    quotationMinCount,
     attachedQuotationTotals,
   })
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false)

@@ -1,21 +1,26 @@
 import { and, inArray, sql, type SQLWrapper } from "drizzle-orm"
-import { eq } from "drizzle-orm"
 import type { Session } from "next-auth"
-import { systemSettings } from "@/db/schema"
-import { db } from "@/db"
 import { isGlobalRole, visibleWorksiteIds } from "@/lib/auth/scope"
 import { todayInChile, trailingDaysRange } from "@/lib/utils"
+import {
+  DEFAULT_ANALYTICS_SETTINGS,
+  getAnalyticsSettings,
+  type AnalyticsSettings,
+} from "@/lib/settings/analytics"
 import type { AnalyticsFilters, SpendByMonthRow, WorksiteSpendRow, VehicleCostRow } from "./types"
 
 export const ACTIVE_ORDER_STATUSES = ["sent", "partially_office_received", "office_received", "partially_received", "received", "closed"]
 
 export const REQUEST_TYPE_LABELS: Record<string, string> = { epp: "EPP", stock: "Stock", mantencion: "Mantención", otro: "Otros", repuestos: "Repuestos", servicios: "Servicios" }
 
-export interface AnalyticsAlertThresholds {
-  vehicleMonthlyAnomalyAmount: number; supplierConcentrationPct: number; eppRecurringDeliveryCount: number
-}
+export type AnalyticsAlertThresholds = AnalyticsSettings
 
-export const DEFAULT_ALERT_THRESHOLDS: AnalyticsAlertThresholds = { vehicleMonthlyAnomalyAmount: 5_000_000, supplierConcentrationPct: 60, eppRecurringDeliveryCount: 3 }
+/**
+ * Defaults de los tres umbrales. La fuente es `lib/settings/analytics.ts`
+ * (rangos, claves y defaults); acá se conserva el alias que ya importaba el
+ * tablero.
+ */
+export const DEFAULT_ALERT_THRESHOLDS: AnalyticsAlertThresholds = DEFAULT_ANALYTICS_SETTINGS
 
 /**
  * Sin fechas, los últimos 30 días hasta HOY (día civil de Chile): un rango más ancho
@@ -211,24 +216,18 @@ export function daysAgo(date: Date, days: number) {
 export function parsePlainDate(value: string) { const [y, m, d] = value.split("-").map(Number); return new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1) }
 export function pad2(value: number) { return String(value).padStart(2, "0") }
 
+/**
+ * Umbrales de alerta del tablero. Delegados a `lib/settings/analytics.ts`, que
+ * es la única fuente de claves, rangos y defaults: el parser local de antes
+ * rechazaba el `0` del monto aunque el contrato lo permite (0 = sin filtro por
+ * monto). Un fallo de lectura no rompe el tablero: cae a los defaults.
+ */
 export async function getAnalyticsAlertThresholds(): Promise<AnalyticsAlertThresholds> {
   try {
-    const rows = await Promise.all([
-      db.query.systemSettings.findFirst({ where: eq(systemSettings.key, "analytics:vehicle_monthly_anomaly_amount") }),
-      db.query.systemSettings.findFirst({ where: eq(systemSettings.key, "analytics:supplier_concentration_pct") }),
-      db.query.systemSettings.findFirst({ where: eq(systemSettings.key, "analytics:epp_recurring_delivery_count") }),
-    ])
-    return {
-      vehicleMonthlyAnomalyAmount: positiveNumber(rows[0]?.value, DEFAULT_ALERT_THRESHOLDS.vehicleMonthlyAnomalyAmount),
-      supplierConcentrationPct: positiveNumber(rows[1]?.value, DEFAULT_ALERT_THRESHOLDS.supplierConcentrationPct),
-      eppRecurringDeliveryCount: positiveNumber(rows[2]?.value, DEFAULT_ALERT_THRESHOLDS.eppRecurringDeliveryCount),
-    }
-  } catch { return DEFAULT_ALERT_THRESHOLDS }
-}
-
-function positiveNumber(value: string | undefined, fallback: number) {
-  const parsed = Number(value)
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+    return await getAnalyticsSettings()
+  } catch {
+    return DEFAULT_ANALYTICS_SETTINGS
+  }
 }
 
 export function buildDataGaps(vehicleCosts: VehicleCostRow[]) {

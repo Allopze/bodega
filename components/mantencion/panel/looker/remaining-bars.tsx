@@ -58,7 +58,7 @@ export function remainingGeometry(row: Pick<PlanningRow, "remaining" | "base">, 
  * «Avance hacia la próxima mantención»: una fila por equipo, de lo más vencido a lo más lejano (las filas ya llegan
  * ordenadas por lo que falta). La barra es lo RECORRIDO del intervalo (cuanto más larga, menos falta); la línea oscura
  * es «cuando toca»; a su izquierda se llena la parte del intervalo ya recorrida, con una marca en el umbral de «próxima»
- * (85 %), y lo vencido sigue a su derecha en rojo, proporcional al
+ * (el 85 % con el 15 % por defecto), y lo vencido sigue a su derecha en rojo, proporcional al
  * mayor vencido entre las filas dibujadas. La cifra dice siempre cuánto falta o cuánto lleva vencida; la fecha estimada
  * va en el nombre accesible y en el `title`, no en la fila, para que sea de una sola línea como la de «¿a tiempo?».
  * Cada fila es un `FilterToggle` (`x_equipo`): el teclado filtra igual que el mouse, y el gráfico ignora ese filtro
@@ -72,6 +72,7 @@ export function RemainingBars({
   emptyAction,
   limit,
   viewAllHref,
+  nextThreshold = NEXT_THRESHOLD,
 }: {
   rows: readonly PlanningRow[]
   unit: MantUnit
@@ -83,6 +84,11 @@ export function RemainingBars({
   limit?: number
   /** Enlace «Ver todos» a la tabla completa, cuando `limit` deja filas fuera. */
   viewAllHref?: string
+  /**
+   * Umbral de «Próxima» como fracción del intervalo base (0,15 = 15 %), el ajuste `mant.next_threshold_pct` que el
+   * server component lee y pasa. Mueve la marca del umbral y el tono de cada fila.
+   */
+  nextThreshold?: number
 }) {
   const all = remainingBarRows(rows)
   if (all.length === 0) {
@@ -98,7 +104,7 @@ export function RemainingBars({
   return (
     <div role="group" aria-label="Avance hacia la próxima mantención por equipo" className={BAR_GROUP_CLASS}>
       {shown.map((row) => {
-        const tone = TONE[remainingTone(row)]
+        const tone = TONE[remainingTone(row, nextThreshold)]
         const text = remainingText(row.remaining!, unit)!
         const estimate = estimateLine(row)
         const name = vehicleIdentityParts({ code: row.code, plate: row.plate }).primary
@@ -138,7 +144,7 @@ export function RemainingBars({
                 style={{ left: `${DUE_AT}%`, width: `${overdue}%`, ...BAR_FILL.danger }}
               />
             )}
-            <span aria-hidden title={`${Math.round((1 - NEXT_THRESHOLD) * 100)} % del intervalo`} className="absolute -inset-y-0.5 w-px bg-[var(--color-text-muted)]" style={{ left: `${(1 - NEXT_THRESHOLD) * DUE_AT}%` }} />
+            <span aria-hidden title={`${Math.round((1 - nextThreshold) * 100)} % del intervalo`} className="absolute -inset-y-0.5 w-px bg-[var(--color-text-muted)]" style={{ left: `${(1 - nextThreshold) * DUE_AT}%` }} />
             <span aria-hidden title="Cuando toca" className="absolute -inset-y-1 w-0.5 rounded-full bg-[var(--color-text)]" style={{ left: `calc(${DUE_AT}% - 1px)` }} />
           </BarRow>
         )

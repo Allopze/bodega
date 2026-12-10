@@ -55,6 +55,8 @@ import { signatureCaptureSchema } from "@/lib/prevention/signatures"
 import { captureSignature, voidSignature } from "@/lib/services/prevention-signatures"
 import { getHoldFindingOfRun, getOpenEquipmentHold, notifyEquipmentHold, openEquipmentHold } from "@/lib/services/prevention-equipment-holds"
 import { vehicleLabel } from "@/lib/fleet-vehicle-label"
+import { getCapaTargets } from "@/lib/settings/prevention"
+import type { SettingsClient } from "@/lib/settings/core"
 import { createWorkOrderWithClient, notifyWorkOrderCreated } from "@/lib/services/mantencion/work-orders/create"
 import type { ChecklistDefinition } from "@/lib/sst/types"
 import { onInspectionCompleted } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
@@ -1036,7 +1038,12 @@ export async function createFindingCapa(input: unknown, access: InspectionAccess
       throw new Error("La inspección ya fue revisada y cerrada: reábrela para derivar un hallazgo a CAPA.")
     }
 
-    const { priority, dueInDays, requiresImmediateStop } = capaPriorityForCriticality(row.finding.criticality)
+    // Plazo configurado en `/admin/parametros/prevencion`. Se lee dentro de la
+    // transacción con `tx`: abrir otra conexión contra PGlite (una sola) cuelga.
+    // El `targetDate` resultante queda persistido y no se recalcula si el
+    // ajuste cambia después.
+    const capaTargets = await getCapaTargets(tx as unknown as SettingsClient)
+    const { priority, dueInDays, requiresImmediateStop } = capaPriorityForCriticality(row.finding.criticality, capaTargets)
     const capa = await createCapaActionWithClient(tx, {
       sourceType: "inspection",
       sourceId: row.run.id,

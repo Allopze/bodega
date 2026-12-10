@@ -58,6 +58,24 @@ export const ADMIN_AREAS: AreaNode[] = [
     ],
   },
   {
+    // Parámetros de negocio: políticas que cambian sin release y que no son
+    // catálogos. Los ajustes técnicos siguen en «Parámetros operativos».
+    id:       "parametros-negocio",
+    label:    "Parámetros de negocio",
+    iconName: "GearSix",
+    order:    25,
+    items: [
+      { label: "Impuestos (IVA/IEC)",       href: "/admin/parametros/impuestos",  iconName: "Receipt",       permissions: ["admin:config"] },
+      { label: "Compras y aprobaciones",    href: "/admin/parametros/compras",    iconName: "ShoppingCart",  permissions: ["admin:ops_settings"] },
+      { label: "Días de aviso",             href: "/admin/parametros/alertas",    iconName: "EnvelopeSimple", permissions: ["admin:ops_settings"] },
+      { label: "Mantención",                href: "/admin/parametros/mantencion", iconName: "Wrench",        permissions: ["admin:ops_settings"] },
+      { label: "Prevención (CAPA)",         href: "/admin/parametros/prevencion", iconName: "ShieldCheck",   permissions: ["admin:ops_settings"] },
+      { label: "TI (SLA y avisos)",         href: "/admin/parametros/ti",         iconName: "Laptop",        permissions: ["admin:ops_settings"] },
+      { label: "Analítica",                 href: "/admin/parametros/analitica",  iconName: "ChartBar",      permissions: ["admin:ops_settings"] },
+      { label: "Bodega y entregas",         href: "/admin/parametros/bodega",     iconName: "Package",       permissions: ["admin:ops_settings"] },
+    ],
+  },
+  {
     id:       "personas",
     label:    "Personas y acceso",
     iconName: "Users",

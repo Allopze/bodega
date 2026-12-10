@@ -25,6 +25,7 @@ import { SPARE_PART_FORBIDDEN_MESSAGE } from "@/lib/services/stock-reservations"
 import { inTransitDeliveryWarning, readInTransitToWorksite, type InTransitDeliveryLine } from "@/lib/services/dispatch-in-transit"
 import { codeYear, todayInChile } from "@/lib/utils"
 import { backdatedDeliveryMessage, earliestDeliveryDate } from "@/lib/validation/operations"
+import { getWarehouseBackdatingDays } from "@/lib/settings/warehouse"
 import { isUniqueViolation } from "@/lib/action-error"
 import { CLIENT_SUBMISSION_MISMATCH_MESSAGE } from "@/lib/services/client-submission"
 import { captureSignature } from "@/lib/services/prevention-signatures"
@@ -274,17 +275,23 @@ export async function registerWorkerStockDeliveryOnce(
    * ENT-003 (auditoría 2026-09-14): la cota de retroactividad no puede vivir
    * sólo en el zod de la action. Este servicio lo llaman también la importación
    * y los scripts, y ya repite aquí las demás invariantes de negocio (producto
-   * activo, cantidad entera de EPP, pertenencia a la faena). La fecha futura ya
-   * la cubría el esquema; la fecha demasiado antigua no la cubría nadie.
+   * activo, cantidad entera de EPP, pertenencia a la faena).
+   *
+   * El plazo es un ajuste (`warehouse.delivery_backdating_days`) y se lee acá,
+   * en el servidor: los llamadores que no pasan por el formulario (importación,
+   * scripts) también quedan sujetos al valor vigente.
    */
   const initialLoad = input.initialLoad === true
   // FR-14: la carga inicial no tiene tope hacia atrás (el historial real es
-  // anterior a los 90 días), pero sigue sin poder fecharse en el futuro.
+  // anterior al plazo de retroactividad), pero sigue sin poder fecharse en el futuro.
   if (initialLoad && input.deliveredAt && input.deliveredAt > today) {
     throw new Error("La carga inicial no puede tener fecha futura")
   }
-  if (!initialLoad && input.deliveredAt && input.deliveredAt < earliestDeliveryDate(today)) {
-    throw new Error(backdatedDeliveryMessage(today))
+  if (!initialLoad && input.deliveredAt) {
+    const backdatingDays = await getWarehouseBackdatingDays()
+    if (input.deliveredAt < earliestDeliveryDate(today, backdatingDays)) {
+      throw new Error(backdatedDeliveryMessage(today, backdatingDays))
+    }
   }
   // La fecha civil retroactiva se ancla al mediodía UTC (08:00–09:00 en Chile):
   // con T00:00:00Z el timestamp cae en las 20:00 del día anterior chileno y

@@ -23,6 +23,8 @@ import { getProductAttributesByIds, getRequestItemAttributesByIds } from "@/lib/
 import { formatVariantProductName } from "@/lib/products/variant-grouping"
 import { REPUESTO_ATTRIBUTE_NAMES } from "@/lib/validation/repuestos"
 import { vehicleLabel } from "@/lib/services/fleet"
+import { getIvaAt } from "@/lib/settings/taxes"
+import { todayInChile } from "@/lib/utils"
 
 /** Tope del selector de ítems; +1 en la consulta para detectar que hay más. */
 const PICKER_ITEM_LIMIT = 500
@@ -280,6 +282,12 @@ export default async function NuevaOcPage({
       ? [requestedItemId]
       : []
 
+  // El IVA de la OC que se está armando: la orden nace hoy, así que su fecha de
+  // documento es hoy. El servidor vuelve a resolverlo al crear
+  // (`purchase-orders-create.ts`); acá sólo se pasa para que la vista previa de
+  // totales muestre la misma cifra que se va a guardar.
+  const taxRate = await getIvaAt(todayInChile())
+
   return (
     <PageContainer width="workbench">
       <PageHeader
@@ -307,6 +315,7 @@ export default async function NuevaOcPage({
         initialItemIds={initialItemIds}
         canCreateSparePart={can(session, "repuestos:catalog")}
         unitLabels={PRODUCT_UNIT_LABELS}
+        taxRate={taxRate}
       />
     </PageContainer>
   )

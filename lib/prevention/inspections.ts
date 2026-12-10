@@ -188,23 +188,49 @@ export function criticalityFromDanoPotencial(dano: string | null | undefined): "
 }
 
 /**
+ * Plazos (días) para cerrar la CAPA de un hallazgo, por criticidad.
+ *
+ * Los valores viven en `system_settings` (`prevention.capa.target_days_*`) y
+ * los lee `getCapaTargets()` en `lib/settings/prevention.ts`; acá queda el
+ * default puro porque esta función la importa también el cliente
+ * (`finding-dialogs.tsx`) y no puede arrastrar la base al bundle del navegador.
+ */
+export interface CapaTargets {
+  critical: number
+  high: number
+  medium: number
+  low: number
+}
+
+/** Plazos históricos del módulo: el default mientras nadie configure otra cosa. */
+export const DEFAULT_CAPA_TARGETS: CapaTargets = { critical: 3, high: 7, medium: 15, low: 30 }
+
+/**
  * Prioridad, plazo y respuesta de terreno de la CAPA derivada.
  *
  * `requiresImmediateStop` separa dos cosas que no son la misma: detener la
  * tarea en el acto —respuesta inmediata por definición— y el plazo
  * administrativo para cerrar la acción con evidencia. Expresar la urgencia
  * como un plazo de cero días sólo produce acciones vencidas al nacer.
+ *
+ * `targets` es el plazo configurado por criticidad. Va como argumento con
+ * default en vez de leerse de la base: el servidor es quien lo lee y lo pasa
+ * (`runs.ts`, `prevention-risk-legal.ts`), y el diálogo de derivación lo recibe
+ * por prop para que su vista previa diga la misma fecha que se va a guardar.
  */
-export function capaPriorityForCriticality(criticality: string): {
+export function capaPriorityForCriticality(
+  criticality: string,
+  targets: CapaTargets = DEFAULT_CAPA_TARGETS,
+): {
   priority: "low" | "medium" | "high" | "critical"
   dueInDays: number
   requiresImmediateStop: boolean
 } {
   switch (criticality) {
-    case "critical": return { priority: "critical", dueInDays: 3, requiresImmediateStop: true }
-    case "high": return { priority: "high", dueInDays: 7, requiresImmediateStop: false }
-    case "low": return { priority: "low", dueInDays: 30, requiresImmediateStop: false }
-    default: return { priority: "medium", dueInDays: 15, requiresImmediateStop: false }
+    case "critical": return { priority: "critical", dueInDays: targets.critical, requiresImmediateStop: true }
+    case "high": return { priority: "high", dueInDays: targets.high, requiresImmediateStop: false }
+    case "low": return { priority: "low", dueInDays: targets.low, requiresImmediateStop: false }
+    default: return { priority: "medium", dueInDays: targets.medium, requiresImmediateStop: false }
   }
 }
 

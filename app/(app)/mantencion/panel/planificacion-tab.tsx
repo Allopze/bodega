@@ -7,7 +7,7 @@ import { CrossFilterBars } from "@/components/mantencion/panel/looker/cross-filt
 import { PlanningSummary } from "@/components/mantencion/panel/looker/planning-summary"
 import { PlanningTable } from "@/components/mantencion/panel/looker/planning-tables"
 import { RemainingBars, remainingBarRows } from "@/components/mantencion/panel/looker/remaining-bars"
-import { NEXT_THRESHOLD } from "@/lib/mantencion/status"
+import { getMantNextThreshold } from "@/lib/settings/maintenance"
 import { plural } from "@/lib/mantencion/format"
 import { layoutChartGrid } from "@/lib/indicators/chart-layout"
 import type { MantViewer } from "@/lib/services/mantencion/access"
@@ -66,7 +66,7 @@ export async function PlanificacionTab({
 }) {
   const { filters, cross, options } = context
   const unit = filters.unit
-  const data = await loadPlanningTabData(viewer, context)
+  const [data, nextThreshold] = await Promise.all([loadPlanningTabData(viewer, context), getMantNextThreshold()])
   const selectedId = cross.equipment?.id ?? null
   const today = todayInChile()
   const unitLabel = unit === "km" ? "por kilómetros" : "por horas"
@@ -77,9 +77,9 @@ export async function PlanificacionTab({
   const clearAction = clearHref ? <ClearFiltersAction href={clearHref} /> : undefined
   // Los que se dibujan sin fecha estimada se cuentan aquí una vez, en vez de repetirlo fila por fila.
   const undatedDrawn = remainingBarRows(data.rows).slice(0, TOP_EQUIPMENT).filter((row) => !row.estimatedDate).length
-  // Una línea: la leyenda de la barra. Los equipos sin pauta o lectura ya están en la tira de cifras («Sin próxima calculada»); la fecha
-  // estimada está en el nombre y el `title` de cada fila, y sólo se avisa de los que no la tienen.
-  const remainingDescription = `La barra es lo recorrido del intervalo: cuanto más larga, menos falta. La línea marca cuando toca, la marca el ${Math.round((1 - NEXT_THRESHOLD) * 100)} % y lo vencido sigue a la derecha.${undatedDrawn > 0 ? ` ${plural(undatedDrawn, "equipo sin fecha estimada", "equipos sin fecha estimada")}.` : ""}`
+  // Una línea: la leyenda de la barra. El umbral de «Próxima» es el ajuste `mant.next_threshold_pct`, no un 15 % fijo:
+  // la marca de la barra y esta frase tienen que decir el mismo número (se configura en /admin/parametros/mantencion).
+  const remainingDescription = `La barra es lo recorrido del intervalo: cuanto más larga, menos falta. La línea marca cuando toca, la marca el ${Math.round((1 - nextThreshold) * 100)} % y lo vencido sigue a la derecha.${undatedDrawn > 0 ? ` ${plural(undatedDrawn, "equipo sin fecha estimada", "equipos sin fecha estimada")}.` : ""}`
   const emptyTitle = filters.planningState && data.counts.total > 0
     ? `Ningún equipo está en estado «${PLANNING_STATE_LABEL[filters.planningState]}»`
     : `Sin equipos ${unitLabel} con estos filtros`
@@ -97,7 +97,7 @@ export async function PlanificacionTab({
 
   return (
     <div className="flex flex-col gap-5">
-      <PlanningSummary counts={data.counts} unit={unit} />
+      <PlanningSummary counts={data.counts} unit={unit} nextThreshold={nextThreshold} />
 
       <DashboardSection
         id="planificacion-faltan"
@@ -117,6 +117,7 @@ export async function PlanificacionTab({
                   emptyAction={clearAction}
                   limit={TOP_EQUIPMENT}
                   viewAllHref={DETAIL_ANCHOR}
+                  nextThreshold={nextThreshold}
                 />
               </ChartFrame>
             </ChartSlot>

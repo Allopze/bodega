@@ -16,6 +16,7 @@ export const NOTIFICATION_TYPE_LABELS: Record<string, string> = {
   request_item_shortfall: "Ítem de solicitud recortado",
   oc_created: "Orden de compra creada",
   oc_sent: "Orden de compra enviada",
+  purchase_order_overdue: "Orden de compra atrasada",
   receipt_done: "Recepción registrada",
   dispatch_done: "Guía de despacho cerrada",
   // PPA

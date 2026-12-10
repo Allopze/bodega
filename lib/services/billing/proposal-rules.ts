@@ -10,7 +10,7 @@
  * cifra que el usuario ve y la que se guarda se separen con el tiempo.
  */
 
-import { addAmounts, applyTaxRate, multiplyAmount, sumAmounts, taxRate } from "./money"
+import { addAmounts, applyTaxRate, multiplyAmount, sumAmounts, taxRate as fallbackTaxRate } from "./money"
 import { proposalStatusLabel } from "./labels"
 
 export type ProposalStatus =
@@ -140,15 +140,24 @@ export interface ProposalTotals {
 /**
  * Recalcula los totales desde los ítems con aritmética exacta.
  * El IVA solo se aplica sobre la parte afecta.
+ *
+ * La tasa entra como argumento con default: el IVA tiene vigencia por fecha
+ * (`lib/settings/taxes.ts`) y esta función también corre en el navegador, donde
+ * no hay base que consultar. El servidor pasa `getBillingTaxRate(fecha)`
+ * (`./tax-rate`); el formulario usa el mismo valor recibido por props para que
+ * la vista previa y lo guardado no se separen.
  */
-export function computeProposalTotals(items: readonly ProposalItemInput[]): ProposalTotals {
+export function computeProposalTotals(
+  items: readonly ProposalItemInput[],
+  options?: { taxRate?: number },
+): ProposalTotals {
   const affectedNet = sumAmounts(
     items.filter((item) => !item.isExempt).map((item) => multiplyAmount(item.unitPrice, item.quantity)),
   )
   const exempt = sumAmounts(
     items.filter((item) => item.isExempt).map((item) => multiplyAmount(item.unitPrice, item.quantity)),
   )
-  const tax = applyTaxRate(affectedNet, taxRate())
+  const tax = applyTaxRate(affectedNet, options?.taxRate ?? fallbackTaxRate())
   return {
     net: addAmounts(affectedNet, exempt),
     tax,

@@ -1,6 +1,6 @@
 {
-  "id": "c0479810-59ed-44e5-96a4-56bfcb237bfd",
-  "prevId": "4982cc7c-9ff0-4110-a4af-86bf4654ba3e",
+  "id": "4982cc7c-9ff0-4110-a4af-86bf4654ba3e",
+  "prevId": "e931b491-6f65-4bf3-901d-724665afb337",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -39539,29 +39539,11 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
-        },
-        "removed_at": {
-          "name": "removed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "removed_by_user_id": {
-          "name": "removed_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "removal_reason": {
-          "name": "removal_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
-        "prevention_reserved_case_member_active_unique": {
-          "name": "prevention_reserved_case_member_active_unique",
+        "prevention_reserved_case_member_unique": {
+          "name": "prevention_reserved_case_member_unique",
           "columns": [
             {
               "expression": "case_id",
@@ -39577,7 +39559,6 @@
             }
           ],
           "isUnique": true,
-          "where": "\"prevention_reserved_case_members\".\"removed_at\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -39637,19 +39618,6 @@
           ],
           "onDelete": "restrict",
           "onUpdate": "no action"
-        },
-        "prevention_reserved_case_members_removed_by_user_id_users_id_fk": {
-          "name": "prevention_reserved_case_members_removed_by_user_id_users_id_fk",
-          "tableFrom": "prevention_reserved_case_members",
-          "tableTo": "users",
-          "columnsFrom": [
-            "removed_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -39659,10 +39627,6 @@
         "prevention_reserved_case_member_role_valid": {
           "name": "prevention_reserved_case_member_role_valid",
           "value": "\"prevention_reserved_case_members\".\"member_role\" IN ('investigador', 'revisor', 'custodio')"
-        },
-        "prevention_reserved_case_member_removal_consistent": {
-          "name": "prevention_reserved_case_member_removal_consistent",
-          "value": "(\"prevention_reserved_case_members\".\"removed_at\" IS NULL) = (\"prevention_reserved_case_members\".\"removed_by_user_id\" IS NULL) AND (\"prevention_reserved_case_members\".\"removed_at\" IS NULL OR length(\"prevention_reserved_case_members\".\"removal_reason\") >= 5)"
         }
       },
       "isRLSEnabled": false
@@ -66939,18 +66903,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "pdtp_accreditation_status": {
-          "name": "pdtp_accreditation_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pdtp_accreditation_checked_at": {
-          "name": "pdtp_accreditation_checked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "voided_at": {
           "name": "voided_at",
           "type": "timestamp with time zone",
@@ -67200,10 +67152,6 @@
         "prevention_risk_info_void_consistent": {
           "name": "prevention_risk_info_void_consistent",
           "value": "(\"prevention_risk_info_records\".\"status\" = 'anulado') = (\"prevention_risk_info_records\".\"voided_at\" IS NOT NULL)"
-        },
-        "prevention_risk_info_pdtp_status_valid": {
-          "name": "prevention_risk_info_pdtp_status_valid",
-          "value": "\"prevention_risk_info_records\".\"pdtp_accreditation_status\" IS NULL OR \"prevention_risk_info_records\".\"pdtp_accreditation_status\" IN ('acreditada', 'sin_obligacion', 'error')"
         }
       },
       "isRLSEnabled": false
@@ -67320,18 +67268,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "client_ip": {
-          "name": "client_ip",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "user_agent": {
-          "name": "user_agent",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -67340,22 +67276,6 @@
         }
       },
       "indexes": {
-        "prevention_signatures_image_active_unique": {
-          "name": "prevention_signatures_image_active_unique",
-          "columns": [
-            {
-              "expression": "image_path",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"prevention_signatures\".\"image_path\" IS NOT NULL AND \"prevention_signatures\".\"voided_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "prevention_signatures_subject_idx": {
           "name": "prevention_signatures_subject_idx",
           "columns": [
@@ -88238,6 +88158,278 @@
         "prevention_inspection_intake_page_size_valid": {
           "name": "prevention_inspection_intake_page_size_valid",
           "value": "\"prevention_inspection_intake_pages\".\"file_size\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.approval_tiers": {
+      "name": "approval_tiers",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "request_type": {
+          "name": "request_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "min_amount_clp": {
+          "name": "min_amount_clp",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "max_amount_clp": {
+          "name": "max_amount_clp",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "required_permission": {
+          "name": "required_permission",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "approval_tiers_request_type_active_idx": {
+          "name": "approval_tiers_request_type_active_idx",
+          "columns": [
+            {
+              "expression": "request_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "active",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "min_amount_clp",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "approval_tiers_request_type_nonempty": {
+          "name": "approval_tiers_request_type_nonempty",
+          "value": "length(trim(\"approval_tiers\".\"request_type\")) > 0"
+        },
+        "approval_tiers_required_permission_nonempty": {
+          "name": "approval_tiers_required_permission_nonempty",
+          "value": "length(trim(\"approval_tiers\".\"required_permission\")) > 0"
+        },
+        "approval_tiers_min_amount_non_negative": {
+          "name": "approval_tiers_min_amount_non_negative",
+          "value": "\"approval_tiers\".\"min_amount_clp\" >= 0"
+        },
+        "approval_tiers_max_amount_range": {
+          "name": "approval_tiers_max_amount_range",
+          "value": "\"approval_tiers\".\"max_amount_clp\" IS NULL OR \"approval_tiers\".\"max_amount_clp\" >= \"approval_tiers\".\"min_amount_clp\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.setting_rate_versions": {
+      "name": "setting_rate_versions",
+      "schema": "",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "effective_from": {
+          "name": "effective_from",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "numeric(14, 4)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_email": {
+          "name": "created_by_email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "setting_rate_versions_created_by_users_id_fk": {
+          "name": "setting_rate_versions_created_by_users_id_fk",
+          "tableFrom": "setting_rate_versions",
+          "tableTo": "users",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "setting_rate_versions_pk": {
+          "name": "setting_rate_versions_pk",
+          "columns": [
+            "key",
+            "effective_from"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "setting_rate_versions_value_non_negative": {
+          "name": "setting_rate_versions_value_non_negative",
+          "value": "\"setting_rate_versions\".\"value\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.worksite_fuel_settings": {
+      "name": "worksite_fuel_settings",
+      "schema": "",
+      "columns": {
+        "worksite_id": {
+          "name": "worksite_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "cycle_normal_pct": {
+          "name": "cycle_normal_pct",
+          "type": "numeric(5, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cycle_warning_pct": {
+          "name": "cycle_warning_pct",
+          "type": "numeric(5, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "worksite_fuel_settings_worksite_id_worksites_id_fk": {
+          "name": "worksite_fuel_settings_worksite_id_worksites_id_fk",
+          "tableFrom": "worksite_fuel_settings",
+          "tableTo": "worksites",
+          "columnsFrom": [
+            "worksite_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "worksite_fuel_settings_updated_by_users_id_fk": {
+          "name": "worksite_fuel_settings_updated_by_users_id_fk",
+          "tableFrom": "worksite_fuel_settings",
+          "tableTo": "users",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "worksite_fuel_settings_cycle_normal_range": {
+          "name": "worksite_fuel_settings_cycle_normal_range",
+          "value": "\"worksite_fuel_settings\".\"cycle_normal_pct\" IS NULL OR \"worksite_fuel_settings\".\"cycle_normal_pct\" >= 0"
+        },
+        "worksite_fuel_settings_cycle_warning_range": {
+          "name": "worksite_fuel_settings_cycle_warning_range",
+          "value": "\"worksite_fuel_settings\".\"cycle_warning_pct\" IS NULL OR \"worksite_fuel_settings\".\"cycle_warning_pct\" >= 0"
         }
       },
       "isRLSEnabled": false

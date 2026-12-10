@@ -8,6 +8,7 @@ import { expiryState, type ExpiryState } from "@/lib/expiry"
 import type { MilestoneInfo } from "@/lib/mantencion/milestone-text"
 import type { MilestoneBasis } from "@/lib/mantencion/milestones"
 import { workshopState } from "@/lib/mantencion/status"
+import { ALERTS_DEFAULTS, getMaintenanceDocumentWarningDays } from "@/lib/settings/alerts"
 import type { MantExecutorKind, MantRecordKind, MantRecordStatus, MantReview, MantUnit } from "@/lib/mantencion/types"
 import { OT_OPEN_STATUSES, OT_PERMISSIONS, type OtStatus } from "@/lib/mantencion/work-order-states"
 import { todayInChile } from "@/lib/utils"
@@ -163,15 +164,27 @@ export async function loadLifeRows(
 
 // ── Seguro ───────────────────────────────────────────────────────────────────
 
-/** Días antes del vencimiento desde los que se avisa «por vencer». */
-export const INSURANCE_WARNING_DAYS = 30
+/**
+ * Días de aviso del seguro por defecto. El valor EFECTIVO es el ajuste
+ * `alerts.maintenance_document_warning_days` (`lib/settings/alerts.ts`), que se
+ * edita en `/admin/parametros/alertas`; esta constante sólo es el respaldo que
+ * usan la función pura y la tarjeta de cliente cuando nadie les pasa el valor.
+ */
+export const INSURANCE_WARNING_DAYS = ALERTS_DEFAULTS.maintenanceDocumentWarningDays
 
 /** Los cuatro estados son los de `lib/expiry.ts`: un vencimiento se lee igual en flota, licencias y mantención. */
 export type InsuranceState = ExpiryState
 
-/** `today` es `todayInChile()` del llamador: la función queda pura. Delega en `expiryState` (`lib/expiry.ts`). */
-export function insuranceState(expiresAt: string | null, today: string): { state: InsuranceState; days: number | null } {
-  const { state, days } = expiryState(expiresAt, today, INSURANCE_WARNING_DAYS)
+/**
+ * `today` es `todayInChile()` del llamador y `warningDays` el ajuste de días de aviso: la función queda pura.
+ * Delega en `expiryState` (`lib/expiry.ts`).
+ */
+export function insuranceState(
+  expiresAt: string | null,
+  today: string,
+  warningDays: number = INSURANCE_WARNING_DAYS,
+): { state: InsuranceState; days: number | null } {
+  const { state, days } = expiryState(expiresAt, today, warningDays)
   return { state, days }
 }
 
@@ -217,7 +230,8 @@ export async function loadEquipmentInsurance(vehicleId: string): Promise<Equipme
   // El vencimiento canónico es la columna de la ficha de flota; el del documento vigente sólo la suple si está vacía.
   const fromDocument = docs.find((doc) => doc.status === "current" && doc.expiresAt)?.expiresAt ?? null
   const effective = expiresAt ?? fromDocument
-  const { state, days } = insuranceState(effective, todayInChile())
+  const warningDays = await getMaintenanceDocumentWarningDays()
+  const { state, days } = insuranceState(effective, todayInChile(), warningDays)
   return {
     policyNumber,
     expiresAt: effective,

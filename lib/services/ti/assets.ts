@@ -10,7 +10,9 @@ import { nanoid } from "@/lib/id"
 import { recordAudit, recordStatusChange } from "@/lib/audit"
 import { appendAssetHistory } from "./history"
 import { assertTiWorksiteAccess, type TiWorksiteScope } from "./scope"
-import { repairStuckSql } from "./repair-age"
+import { repairStuckSql, REPAIR_STUCK_DAYS } from "./repair-age"
+import { warrantyWindowEndDate } from "./warranty"
+import { getTiRepairStuckDays } from "@/lib/settings/ti"
 import { MANUAL_ASSET_STATUSES } from "@/lib/validation/ti"
 import { todayInChile, escapeLikePattern } from "@/lib/utils"
 
@@ -398,7 +400,7 @@ export interface AssetListFilters {
    * no había forma de responderla desde el inventario.
    */
   minAgeYears?: number
-  /** Solo equipos que llevan más de `REPAIR_STUCK_DAYS` en reparación. */
+  /** Solo equipos que llevan más de `ti.alerts.repair_days` (14 por defecto) en reparación. */
   repairStuck?: boolean
   search?: string
   scope?: SQL | undefined
@@ -409,7 +411,7 @@ export interface AssetListFilters {
 }
 
 /** Predicado compartido por `listAssets` y `countAssets`. */
-function buildAssetConditions(filters: AssetListFilters): SQL[] {
+function buildAssetConditions(filters: AssetListFilters, repairStuckDays: number = REPAIR_STUCK_DAYS): SQL[] {
   const conditions: SQL[] = [isNull(itAssets.deletedAt)]
   if (!filters.includeRetired) {
     conditions.push(notInArray(itAssets.status, [...IT_RETIRED_STATUSES]))
@@ -421,14 +423,16 @@ function buildAssetConditions(filters: AssetListFilters): SQL[] {
   if (filters.supplierId) conditions.push(eq(itAssets.supplierId, filters.supplierId))
   if (filters.scope) conditions.push(filters.scope)
   if (filters.repairStuck) {
-    conditions.push(sql`${itAssets.status} = 'en_reparacion' AND ${repairStuckSql()}`)
+    conditions.push(sql`${itAssets.status} = 'en_reparacion' AND ${repairStuckSql(repairStuckDays)}`)
   }
 
   const today = todayInChile()
   if (filters.warrantyWindow === "active") conditions.push(sql`${itAssets.warrantyEndDate} IS NOT NULL AND ${itAssets.warrantyEndDate} >= ${today}`)
-  if (filters.warrantyWindow === "expiring_30") conditions.push(sql`${itAssets.warrantyEndDate} IS NOT NULL AND ${itAssets.warrantyEndDate} >= ${today} AND ${itAssets.warrantyEndDate} <= (${today}::date + 30)::text`)
-  if (filters.warrantyWindow === "expiring_60") conditions.push(sql`${itAssets.warrantyEndDate} IS NOT NULL AND ${itAssets.warrantyEndDate} >= ${today} AND ${itAssets.warrantyEndDate} <= (${today}::date + 60)::text`)
-  if (filters.warrantyWindow === "expiring_90") conditions.push(sql`${itAssets.warrantyEndDate} IS NOT NULL AND ${itAssets.warrantyEndDate} >= ${today} AND ${itAssets.warrantyEndDate} <= (${today}::date + 90)::text`)
+  // Las ventanas 30/60/90 son tramos de reporte del inventario; el borde sale
+  // de `warrantyWindowEndDate` (una sola fuente, sin `(fecha::date + N)::text`).
+  if (filters.warrantyWindow === "expiring_30") conditions.push(sql`${itAssets.warrantyEndDate} IS NOT NULL AND ${itAssets.warrantyEndDate} >= ${today} AND ${itAssets.warrantyEndDate} <= ${warrantyWindowEndDate(30, today)}`)
+  if (filters.warrantyWindow === "expiring_60") conditions.push(sql`${itAssets.warrantyEndDate} IS NOT NULL AND ${itAssets.warrantyEndDate} >= ${today} AND ${itAssets.warrantyEndDate} <= ${warrantyWindowEndDate(60, today)}`)
+  if (filters.warrantyWindow === "expiring_90") conditions.push(sql`${itAssets.warrantyEndDate} IS NOT NULL AND ${itAssets.warrantyEndDate} >= ${today} AND ${itAssets.warrantyEndDate} <= ${warrantyWindowEndDate(90, today)}`)
   if (filters.warrantyWindow === "expired") conditions.push(sql`${itAssets.warrantyEndDate} IS NOT NULL AND ${itAssets.warrantyEndDate} < ${today}`)
   if (filters.warrantyWindow === "none") conditions.push(sql`${itAssets.warrantyEndDate} IS NULL`)
   if (filters.maxAgeYears) conditions.push(sql`${itAssets.purchaseDate} IS NOT NULL AND ${itAssets.purchaseDate}::date >= (${today}::date - make_interval(years => ${filters.maxAgeYears}::int))`)
@@ -480,7 +484,10 @@ function assetOrderBy(order: AssetOrder | undefined) {
 }
 
 export async function listAssets(filters: AssetListFilters) {
-  const conditions = buildAssetConditions(filters)
+  // El filtro «reparación demorada» tiene que usar los mismos días que la
+  // tarjeta «Atención hoy» y el cron; sólo se lee el ajuste si el filtro está.
+  const repairStuckDays = filters.repairStuck ? await getTiRepairStuckDays() : REPAIR_STUCK_DAYS
+  const conditions = buildAssetConditions(filters, repairStuckDays)
 
   // Los tres agregados salen de dos subconsultas agrupadas (una por tabla), no
   // de tres correlacionadas por fila: con 2.000 activos y 30.000 mantenciones,
@@ -545,10 +552,13 @@ export async function listAssets(filters: AssetListFilters) {
 }
 
 export async function countAssets(filters: AssetListFilters): Promise<number> {
+  // Mismo umbral que la lista: si `count` y `list` leyeran distinto, la página
+  // diría «12 resultados» y pintaría otra cantidad de filas.
+  const repairStuckDays = filters.repairStuck ? await getTiRepairStuckDays() : REPAIR_STUCK_DAYS
   const [row] = await db
     .select({ total: sql<number>`count(*)::int` })
     .from(itAssets)
-    .where(and(...buildAssetConditions(filters)))
+    .where(and(...buildAssetConditions(filters, repairStuckDays)))
   return row?.total ?? 0
 }
 

@@ -24,6 +24,8 @@ export function DeliveryFormSheet(props: {
   workers: DeliveryWorkerOption[]
   stockProducts: DeliveryStockProductOption[]
   today: string
+  /** Días de retroactividad del ajuste de Bodega, leídos en el servidor. */
+  backdatingDays?: number
   initialSourceWorksiteId?: string
   initialProductId?: string
   initialRequestItemId?: string

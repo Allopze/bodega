@@ -18,6 +18,7 @@ import { isDeleteBlockingItemStatus, isRequestDeletable } from "@/lib/services/r
 import { requestHasIssuedOrder } from "@/lib/services/requests-delete"
 import { QUOTATION_TYPES } from "@/lib/request-types"
 import { getOperationalSettings, getPdfMaxSizeMb } from "@/lib/services/system-settings"
+import { getQuotationRules } from "@/lib/settings/purchasing"
 import { listVehicleOptionsForRequests } from "@/lib/services/request-vehicle-options"
 import { listSpareParts } from "@/lib/services/spare-parts-catalog"
 import { buildSparePartOptions, sparePartFacts } from "../spare-part-options"
@@ -209,7 +210,7 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
     ? or(eq(products.isSparePart, false), inArray(products.id, referencedProductIds))
     : eq(products.isSparePart, false)
 
-  const [allWorksites, allProducts, allAttrs, productSupplierRows, timelineEvents, approvalDecisionRows, allSuppliers, maxFileSizeMb, editableWorkers, operationalSettings, vehicleOptions, allEquipment, catalogSpareParts] = await Promise.all([
+  const [allWorksites, allProducts, allAttrs, productSupplierRows, timelineEvents, approvalDecisionRows, allSuppliers, maxFileSizeMb, editableWorkers, operationalSettings, quotationRules, vehicleOptions, allEquipment, catalogSpareParts] = await Promise.all([
     db.select().from(worksites).where(eq(worksites.isActive, true)).orderBy(asc(worksites.name)),
     canLoadItemEditOptions
       ? db.select().from(products).where(and(
@@ -294,6 +295,9 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
           .orderBy(asc(workers.lastName), asc(workers.firstName))
       : Promise.resolve([]),
     getOperationalSettings(),
+    // La misma regla de cotizaciones que el envío: el borrador de la ficha avisa
+    // con el mínimo y el umbral de servicios configurados, no con los históricos.
+    getQuotationRules(),
     // El selector de flota sólo se ofrece mientras el borrador se puede editar.
     canEditItems && isQuotation ? listVehicleOptionsForRequests(session) : Promise.resolve([]),
     canLoadItemEditOptions
@@ -611,6 +615,8 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
           equipment={equipmentOptions}
           vehicles={vehicleOptions}
           quotationThresholdClp={operationalSettings.repuestosQuotationThresholdClp}
+          servicesQuotationThresholdClp={quotationRules.servicesThresholdClp}
+          quotationMinCount={quotationRules.minCount}
           attachedQuotationTotals={quotations.filter((quotation) => quotation.status === "pending").map((quotation) => quotation.totalAmount)}
           editableItemIds={editableRequestItemIds}
           editRequest={editRequest}

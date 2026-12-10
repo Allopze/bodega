@@ -7,7 +7,7 @@ import { requirePermission } from "@/lib/auth/can"
 import { worksiteScopeSql } from "@/lib/auth/scope"
 import { assertFuelCostAccess } from "@/lib/operational-control/capabilities"
 import { FUEL_PATHS } from "@/lib/combustibles/routes"
-import { getFuelIecRates } from "@/lib/services/system-settings"
+import { getCurrentTaxContext } from "@/lib/settings/taxes"
 import { FuelBreadcrumbs } from "@/components/combustibles/fuel-breadcrumbs"
 import { FuelHeaderActions } from "@/components/combustibles/fuel-header-actions"
 import { PageContainer } from "@/components/ui/page-container"
@@ -31,14 +31,17 @@ export default async function NuevaFacturaPage() {
   // Sólo equipos y proveedores activos, y faenas dentro del alcance de la sesión:
   // el servidor no rechaza una carga contra un equipo desactivado ni contra una
   // faena ajena, así que el formulario no debe ofrecerlos.
-  const [vehicles, suppliers, worksitesList, rates] = await Promise.all([
+  const [vehicles, suppliers, worksitesList, taxes] = await Promise.all([
     db.query.fuelVehicles.findMany({
       where: and(eq(fuelVehicles.isActive, true), worksiteScopeSql(session, fuelVehicles.worksiteId)),
       orderBy: [fuelVehicles.plate],
     }),
     db.query.fuelSuppliers.findMany({ where: eq(fuelSuppliers.isActive, true), orderBy: [fuelSuppliers.name] }),
     db.query.worksites.findMany({ where: worksiteScopeSql(session, worksites.id), orderBy: [worksites.name] }),
-    getFuelIecRates(),
+    // La vista previa se calcula con lo vigente hoy: la fecha de la carga aún no
+    // está elegida. Al guardar, `createFuelLoadAction` recalcula con la fecha
+    // del formulario y sobrescribe estos montos.
+    getCurrentTaxContext(),
   ])
 
   return (
@@ -55,7 +58,11 @@ export default async function NuevaFacturaPage() {
           suppliers: suppliers.map((s) => ({ id: s.id, name: s.name })),
           worksites: worksitesList.map((w) => ({ id: w.id, name: w.name })),
         }}
-        rates={rates}
+        rates={{
+          iecFixedRate: taxes.iecFixed.value,
+          iecVariableRate: taxes.iecVariable.value,
+          ivaRate: taxes.iva.value,
+        }}
       />
     </PageContainer>
   )

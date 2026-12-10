@@ -51,12 +51,19 @@ import {
   getUserIdsWithPermissionForWorksite,
 } from "@/lib/services/notification-targeting"
 import { getFleetAdminSettings } from "@/lib/services/system-settings"
+import { ALERTS_DEFAULTS, getAlertsSettings } from "@/lib/settings/alerts"
 import { addDaysToPlainDate, formatDate, todayInChile } from "@/lib/utils"
 import { formatLicenseClassList } from "@/lib/validation/driver-licenses"
 import { expiringDocuments } from "@/lib/validation/fleet-documents"
 
-/** Cuánto antes se avisa. Un mes para un trámite legal es margen de gestión. */
-export const DEADLINE_WARNING_DAYS = 30
+/**
+ * Días de aviso por defecto de riesgo y privacidad. El valor EFECTIVO son los
+ * ajustes `alerts.risk_review_warning_days` y `alerts.privacy_request_warning_days`
+ * (`lib/settings/alerts.ts`), que se editan en `/admin/parametros/alertas`. Un
+ * mes para un trámite legal es un margen de gestión, no una regla: por eso es
+ * configurable.
+ */
+export const DEADLINE_WARNING_DAYS = ALERTS_DEFAULTS.riskReviewWarningDays
 
 export interface DeadlineReminderResult {
   fleetDocuments: number
@@ -288,9 +295,9 @@ async function remindDriverLicenses(today: string, warningDays: number): Promise
 
 /* ── MIP-001 · revisiones de la matriz de riesgos ────────────────────────── */
 
-async function remindRiskReviews(today: string): Promise<{ examined: number; deliveries: number }> {
+async function remindRiskReviews(today: string, warningDays: number): Promise<{ examined: number; deliveries: number }> {
   // `dueAt` es una fecha civil: «hoy» y la ventana se miden en días de Chile.
-  const horizon = addDaysToPlainDate(today, DEADLINE_WARNING_DAYS)
+  const horizon = addDaysToPlainDate(today, warningDays)
 
   const rows = await db
     .select({
@@ -329,8 +336,8 @@ async function remindRiskReviews(today: string): Promise<{ examined: number; del
 
 /* ── PRI-001 · solicitudes de derechos del titular ───────────────────────── */
 
-async function remindPrivacyRequests(now: Date): Promise<{ examined: number; deliveries: number }> {
-  const horizonIso = plusDays(now, DEADLINE_WARNING_DAYS).toISOString()
+async function remindPrivacyRequests(now: Date, warningDays: number): Promise<{ examined: number; deliveries: number }> {
+  const horizonIso = plusDays(now, warningDays).toISOString()
   const nowIso = now.toISOString()
 
   const rows = await db
@@ -387,15 +394,16 @@ async function remindPrivacyRequests(now: Date): Promise<{ examined: number; del
  */
 export async function runDeadlineReminders(now = new Date()): Promise<DeadlineReminderResult> {
   const today = todayInChile(now)
-  // La ventana de flota y de licencias es el ajuste `fleet.document.warning_days`
-  // (el mismo que usan la lista de Flota y el Panel operacional); riesgo y
-  // privacidad conservan sus 30 días.
-  const { warningDays } = await getFleetAdminSettings()
+  // Dos familias de ajustes, a propósito: la ventana de documentos y licencias de
+  // flota es `fleet.document.warning_days` (el mismo número que usan la lista de
+  // Flota y el Panel operacional, editado en `/admin/flota-catalogos`), y riesgo y
+  // privacidad tienen la suya (`alerts.*`, en `/admin/parametros/alertas`).
+  const [{ warningDays }, alerts] = await Promise.all([getFleetAdminSettings(), getAlertsSettings()])
   const [fleet, drivers, risk, privacy] = await Promise.all([
     remindFleetDocuments(today, warningDays),
     remindDriverLicenses(today, warningDays),
-    remindRiskReviews(today),
-    remindPrivacyRequests(now),
+    remindRiskReviews(today, alerts.riskReviewWarningDays),
+    remindPrivacyRequests(now, alerts.privacyRequestWarningDays),
   ])
   return {
     fleetDocuments: fleet.examined,

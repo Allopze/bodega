@@ -4,13 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LookerContext, PlanningData, PlanningRow } from "@/lib/services/mantencion/looker/types"
 import type { MantViewer } from "@/lib/services/mantencion/access"
 
-const data = vi.hoisted(() => ({ load: vi.fn(), search: { current: "pestana=planificacion" } }))
+const data = vi.hoisted(() => ({ load: vi.fn(), search: { current: "pestana=planificacion" }, nextThreshold: 0.15 }))
 vi.mock("next/navigation", () => ({
   usePathname: () => "/mantencion/panel",
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(data.search.current),
 }))
 vi.mock("@/lib/services/mantencion/looker/work-data", () => ({ loadPlanningTabData: data.load }))
+// El umbral de «Próxima» es el ajuste `mant.next_threshold_pct`: el server component lo lee y lo pasa a la tira de
+// cifras y a las barras. Aquí se fija para no depender de la base; una prueba lo mueve para ver el texto cambiar.
+vi.mock("@/lib/settings/maintenance", () => ({ getMantNextThreshold: async () => data.nextThreshold }))
 
 import { PlanificacionTab } from "./planificacion-tab"
 
@@ -46,6 +49,7 @@ async function renderTab(context = contextOf()) {
 beforeEach(() => {
   data.load.mockReset()
   data.search.current = "pestana=planificacion"
+  data.nextThreshold = 0.15
 })
 afterEach(cleanup)
 
@@ -89,6 +93,15 @@ describe("pestaña Planificación · secciones", () => {
     expect(screen.getByText("La barra es lo recorrido del intervalo: cuanto más larga, menos falta. La línea marca cuando toca, la marca el 85 % y lo vencido sigue a la derecha.")).toBeTruthy()
     expect(screen.getByRole("heading", { level: 2, name: "¿Cuánto le falta a cada equipo?" }).className).toContain("sr-only")
     expect(screen.queryByText(/Clic en un equipo lo filtra/)).toBeNull()
+  })
+
+  it("el umbral de «Próxima» sale del ajuste, no de un 15 % fijo (WS3)", async () => {
+    data.nextThreshold = 0.2
+    data.load.mockResolvedValue(planning([planningRow()]))
+    await renderTab()
+    expect(screen.getByText("La barra es lo recorrido del intervalo: cuanto más larga, menos falta. La línea marca cuando toca, la marca el 80 % y lo vencido sigue a la derecha.")).toBeTruthy()
+    const strip = within(document.querySelector("[data-planning-summary]") as HTMLElement)
+    expect(strip.getByText("dentro del 20 % final")).toBeTruthy()
   })
 
   it("la tira de cifras filtra por estado con enlaces que reemplazan y marca la vigente", async () => {

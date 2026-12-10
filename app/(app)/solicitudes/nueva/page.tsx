@@ -7,6 +7,7 @@ import { and, eq, asc, desc } from "drizzle-orm"
 import { can, canAccessWorksite, requireAuth } from "@/lib/auth/can"
 import { buildPrefill } from "./prefill"
 import { getOperationalSettings, getPdfMaxSizeMb } from "@/lib/services/system-settings"
+import { getQuotationRules } from "@/lib/settings/purchasing"
 import { listVehicleOptionsForRequests } from "@/lib/services/request-vehicle-options"
 import { listSpareParts } from "@/lib/services/spare-parts-catalog"
 import { buildSparePartOptions, prefillPriceForPart } from "../spare-part-options"
@@ -61,7 +62,7 @@ export default async function NuevaSolicitudPage({
   // El catálogo de repuestos sólo sirve al buscador de «Solicitud de repuestos».
   const canPickSpareParts = can(session, "repuestos:create")
 
-  const [allWorksites, allProducts, allAttrs, productSupplierRows, allSuppliers, allWorkers, allEquipment, maxFileSizeMb, vehicleOptions, operationalSettings] = await Promise.all([
+  const [allWorksites, allProducts, allAttrs, productSupplierRows, allSuppliers, allWorkers, allEquipment, maxFileSizeMb, vehicleOptions, operationalSettings, quotationRules] = await Promise.all([
     db.select().from(worksites)
       .where(eq(worksites.isActive, true))
       .orderBy(asc(worksites.name)),
@@ -98,6 +99,9 @@ export default async function NuevaSolicitudPage({
     getPdfMaxSizeMb(),
     canPickFleetVehicle ? listVehicleOptionsForRequests(session) : Promise.resolve([]),
     getOperationalSettings(),
+    // La regla de cotizaciones que el cliente usa para avisar antes; el envío
+    // la vuelve a leer en el servidor con el `tx` de su transacción.
+    getQuotationRules(),
   ])
 
   // Scope worksites to the user's assignments
@@ -293,6 +297,8 @@ export default async function NuevaSolicitudPage({
         equipment={equipmentOptions}
         vehicles={vehicleOptions}
         quotationThresholdClp={operationalSettings.repuestosQuotationThresholdClp}
+        servicesQuotationThresholdClp={quotationRules.servicesThresholdClp}
+        quotationMinCount={quotationRules.minCount}
         maxFileSizeMb={maxFileSizeMb}
         userRoles={session.user.roles}
         userPermissions={session.user.permissions}

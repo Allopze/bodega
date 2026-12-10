@@ -82,6 +82,10 @@ export type NotificationType =
   // `receipt_done` cuando su ítem llegaba —completo— a oficina o a faena.
   | "request_item_shortfall"
   | "dispatch_done"
+  // OC atrasada (2026-12): el proveedor no entregó en la fecha estimada y la
+  // orden sigue abierta. Un aviso por OC y por día a quien ve las compras de la
+  // faena; ver `lib/services/purchasing-module/oc-overdue.ts`.
+  | "purchase_order_overdue"
   | "ppa_stopped"
   | "ppa_pending_review"
   | "ppa_authorized"

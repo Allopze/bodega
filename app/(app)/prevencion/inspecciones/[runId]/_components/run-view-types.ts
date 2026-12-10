@@ -1,5 +1,6 @@
 import type {
   assessRunCompletion,
+  CapaTargets,
   ClosingActSpec,
   InspectionItemSpec,
   summarizeCompliance,
@@ -83,6 +84,12 @@ export interface RunViewModel {
   pdtpReviewActivityNumbers: number[]
   /** Reporte de Equipos: el papel es el insumo que el jefe de faena transcribe. */
   physicalSourceRequired: boolean
+  /**
+   * Plazos CAPA configurados (`/admin/parametros/prevencion`), leídos por el
+   * server component. Bajan por props para que la vista previa del diálogo de
+   * derivación diga la misma fecha que el servidor va a guardar.
+   */
+  capaTargets: CapaTargets
 
   /* ── Permisos ──────────────────────────────────────────────────────────── */
   canExecute: boolean

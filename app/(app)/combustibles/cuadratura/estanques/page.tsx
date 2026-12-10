@@ -17,7 +17,7 @@ import { SectionNav } from "@/components/ui/section-nav"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { FuelBreadcrumbs } from "@/components/combustibles/fuel-breadcrumbs"
 import { FuelHeaderActions } from "@/components/combustibles/fuel-header-actions"
-import { getFuelCycleComparison, getFuelStorageBalances, getFuelStorageDailyFlows, listFuelCycleMovements, type CycleStage } from "@/lib/combustibles/fuel-cycle"
+import { getFuelCycleComparison, getFuelStorageBalances, getFuelStorageDailyFlows, listFuelCycleMovements, CYCLE_DIFF_NORMAL_PCT, CYCLE_DIFF_WARNING_PCT, type CycleStage } from "@/lib/combustibles/fuel-cycle"
 import { toChileInstantRange, toDateRange } from "@/lib/combustibles/period/adapters"
 import { fuelPeriodSearchParams } from "@/lib/combustibles/period/parse"
 import { resolveFuelPeriodForPage } from "@/lib/combustibles/period/server"
@@ -44,6 +44,9 @@ const MOVEMENTS_ANCHOR = "#movimientos"
 const CYCLE_FALLBACK = {
   received: null, registered: null, delivered: null,
   differences: { receivedVsRegistered: { status: "unavailable" as const, absolute: null, percent: null }, receivedVsDelivered: { status: "unavailable" as const, absolute: null, percent: null } },
+  // La lectura de la cuadratura cayó: el respaldo usa el par global documentado y
+  // no pinta un semáforo con una tolerancia inventada por la faena.
+  thresholds: { normalPct: CYCLE_DIFF_NORMAL_PCT, warningPct: CYCLE_DIFF_WARNING_PCT, source: "global" as const, worksiteId: null },
 }
 
 export default async function CuadraturaEstanquesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -90,7 +93,7 @@ export default async function CuadraturaEstanquesPage({ searchParams }: { search
 
   const data = comparison.data
   const phrase = `en ${period.inLabel}`
-  const severity = severityBadge(data.differences.receivedVsDelivered)
+  const severity = severityBadge(data.differences.receivedVsDelivered, data.thresholds)
   const difference = data.differences.receivedVsDelivered
   const receivedHref = `${hrefWith(PATH, sp, { etapa: "received", pagina: null })}${MOVEMENTS_ANCHOR}`
   const deliveredHref = `${hrefWith(PATH, sp, { etapa: "delivered", pagina: null })}${MOVEMENTS_ANCHOR}`
@@ -125,6 +128,13 @@ export default async function CuadraturaEstanquesPage({ searchParams }: { search
       ) : (
         <div className="space-y-8">
           <p className="max-w-3xl text-base text-[var(--color-text)]" data-testid="estanques-answer">{cycleAnswer(data, phrase)}</p>
+          {/* La tolerancia con la que se juzgó la diferencia, para que no haya
+              que adivinar por qué un 4 % salió «advertencia» en esta faena. */}
+          <p className="text-xs text-[var(--color-text-muted)]" data-testid="estanques-tolerancia">
+            Tolerancia {data.thresholds.source === "worksite" ? "de esta faena" : "global"}: normal hasta{" "}
+            {formatQty(data.thresholds.normalPct, undefined, { maximumFractionDigits: 2 })} % y advertencia hasta{" "}
+            {formatQty(data.thresholds.warningPct, undefined, { maximumFractionDigits: 2 })} %.
+          </p>
 
           {/* Cuatro tiles (regla A1), cada uno lleva a su subconjunto: las tres etapas físicas y la diferencia que importa, recibido − entregado. */}
           <section aria-label="Etapas del ciclo y diferencia" className="grid grid-cols-2 gap-3 lg:grid-cols-4">

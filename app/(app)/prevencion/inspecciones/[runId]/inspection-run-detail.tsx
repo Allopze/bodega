@@ -3,9 +3,11 @@
 import * as React from "react"
 import {
   assessRunCompletion,
+  DEFAULT_CAPA_TARGETS,
   effectiveRequiredItems,
   reviewerIsExecutorOfRecord,
   summarizeCompliance,
+  type CapaTargets,
   type ClosingActSpec,
   type InspectionItemSpec,
 } from "@/lib/prevention/inspections"
@@ -78,6 +80,8 @@ interface Props {
   equipmentHold?: EquipmentHoldInfo | null
   /** Nombre de quien mira, para precargar la firma de la liberación. */
   currentUserName?: string
+  /** Plazos CAPA vigentes, leídos por la page: la vista previa del diálogo los usa. */
+  capaTargets?: CapaTargets
 }
 
 export function InspectionRunDetail({
@@ -90,6 +94,9 @@ export function InspectionRunDetail({
   physicalSourceRequired,
   equipmentHold = null,
   currentUserName = "",
+  // Sin prop cae al default histórico (3/7/15/30), que es también el del
+  // servidor cuando nadie configuró nada: el modelo siempre lleva valor.
+  capaTargets = DEFAULT_CAPA_TARGETS,
 }: Props) {
   const editable = canExecute && ["planned", "in_progress"].includes(run.status)
   const items: InspectionItemSpec[] = React.useMemo(
@@ -193,7 +200,7 @@ export function InspectionRunDetail({
     sections, items, answers, findings, documents, closingAct,
     recordsDeviations, recordsPreventiveActions, deviationCatalog, isUnplannedInspection,
     participants, currentUserId, assignees, reviewers,
-    pdtpActivityNumbers, pdtpReviewActivityNumbers, physicalSourceRequired,
+    pdtpActivityNumbers, pdtpReviewActivityNumbers, physicalSourceRequired, capaTargets,
     canExecute, canReview, canManage, canRequestRecharge, canIngest,
     editable, canCurrentUserReview, reviewBlocked, selfReviewBlocked, showMobileActionBar, showFindings,
     inspectionDraft, drafts, closing, coords, channel, geo,

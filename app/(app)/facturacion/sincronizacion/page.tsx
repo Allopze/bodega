@@ -7,7 +7,7 @@ import { getAllBillingProviders, isProviderEnabled } from "@/lib/services/billin
 import type { BillingProviderCapabilities } from "@/lib/services/billing/providers/types"
 import { deriveProviderStatus, readStoredHealth } from "@/lib/services/billing/health"
 import { listRecentSyncRuns, getLastSuccessfulRuns, todayIso } from "@/lib/services/billing/queries"
-import { loadSalesSyncConfig, readSalesSyncAdminStatus } from "@/lib/services/billing/config"
+import { loadSalesSyncConfig, loadReconciliationConfig, readSalesSyncAdminStatus } from "@/lib/services/billing/config"
 import { readChipaxAdminStatus } from "@/lib/services/billing/chipax-settings"
 import {
   formatDateTime,
@@ -19,10 +19,13 @@ import {
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { MetaBadge } from "@/components/states/state-badge"
+import { formatCLP } from "@/lib/utils"
 import { SyncControls } from "./sync-controls"
 import { ProviderHealthButton } from "./provider-health-button"
 import { ChipaxSettingsDialog } from "./chipax-settings-dialog"
 import { SalesSyncSettingsDialog } from "./sales-sync-settings-dialog"
+import { ReconciliationSettingsDialog } from "./reconciliation-settings-dialog"
+import { DEFAULT_BILLING_MATCH_SETTINGS } from "@/lib/settings/billing"
 import { Table, TableBody, TableHeader, TableRoot } from "@/components/ui/table"
 
 export const dynamic = "force-dynamic"
@@ -64,7 +67,7 @@ export default async function BillingSyncPage() {
     provider.id === "chipax",   // se muestra aunque aún no declare capacidades
   )
 
-  const [stored, configured, enabled, runs, lastSuccess, chipaxStatus, salesConfig, salesStatus] = await Promise.all([
+  const [stored, configured, enabled, runs, lastSuccess, chipaxStatus, salesConfig, salesStatus, reconciliation] = await Promise.all([
     readStoredHealth(syncProviders.map((provider) => provider.id)),
     Promise.all(syncProviders.map((provider) => provider.isConfigured())),
     // `isProviderEnabled` consulta `system_settings` desde que Chipax se puede
@@ -77,6 +80,9 @@ export default async function BillingSyncPage() {
     // una variable de entorno que se lea sin esperar.
     loadSalesSyncConfig(),
     readSalesSyncAdminStatus(),
+    // Conciliación de pagos: lo guardado, con el `.env` como respaldo. Es la
+    // misma lectura que usa el motor de sugerencias.
+    loadReconciliationConfig(),
   ])
 
   const lastSuccessMap = new Map(lastSuccess.map((row) => [`${row.provider}:${row.scope}`, row.finishedAt]))
@@ -179,6 +185,29 @@ export default async function BillingSyncPage() {
           <Info size={13} className="mt-0.5 shrink-0" aria-hidden />
           Las facturas también pueden cargarse a mano o importando su XML, sin depender de ningún
           proveedor externo. Esa vía siempre está disponible y no aparece acá porque no se sincroniza.
+        </p>
+      </section>
+
+      {/* ── Conciliación de pagos ────────────────────────────────────────────
+          El motor de sugerencias compara montos y fechas con estos valores. No
+          son del proveedor: son del criterio con que la plataforma propone un
+          pago, así que viven acá, junto a la sincronización que trae los datos. */}
+      <section aria-labelledby="conciliacion-titulo" className="space-y-2">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 id="conciliacion-titulo" className="text-sm font-semibold text-[var(--color-text)]">
+              Conciliación de pagos
+            </h2>
+            <p className="mt-1 max-w-3xl text-xs text-[var(--color-text-muted)]">
+              Con qué tolerancia de monto y qué ventana de fechas el motor propone que un movimiento
+              bancario corresponde a una factura. Propone: confirmar el pago siempre lo decide una persona.
+            </p>
+          </div>
+          <ReconciliationSettingsDialog current={reconciliation} defaults={DEFAULT_BILLING_MATCH_SETTINGS} />
+        </div>
+        <p className="text-xs text-[var(--color-text-subtle)]" data-testid="billing-reconciliation-current">
+          Tolerancia vigente: {formatCLP(reconciliation.amountToleranceClp)} · Ventana: {reconciliation.dateWindowDays}{" "}
+          {reconciliation.dateWindowDays === 1 ? "día" : "días"} alrededor del vencimiento.
         </p>
       </section>
 

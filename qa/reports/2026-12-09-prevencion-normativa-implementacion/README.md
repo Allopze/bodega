@@ -62,7 +62,7 @@ Los 11 críticos quedan resueltos en el código. Tres dependen además de un pas
 
 Opus verificó sin hallazgos que la 0421 es aditiva, que el backfill es correcto, que los locks de T3-4 no forman ciclo y que las rutas nuevas tienen permiso, alcance y control de traversal.
 
-Seis migraciones en total. Al fusionar con `main` (2026-12-10) se corrieron un número detrás de la `0416_optimal_malice` de la carga en lote: hoy son `0417_prevencion_normativa_t0` a `0421_prevencion_normativa_correcciones` y la `0422_prevencion_normativa_cierre`. Más abajo, «0416…0421» de las tandas se lee como «0417…0422». Permisos: 318 en total, 130 de Prevención (el conteo es el de las cuatro tandas; el cierre no se recontó).
+Seis migraciones en total. Al fusionar con `main` (2026-12-10) quedaron detrás de la `0416_optimal_malice` (carga en lote) y de la `0417_strong_professor_monster` (ajustes configurables): hoy son `0418_prevencion_normativa_t0` a `0422_prevencion_normativa_correcciones` y la `0423_prevencion_normativa_cierre`. Más abajo, «0416…0421» de las tandas se lee como «0418…0423». Permisos: 318 en total, 130 de Prevención (el conteo es el de las cuatro tandas; el cierre no se recontó).
 
 Notas de cada integración y pedidos cruzados entre líneas: [`notas-integracion.md`](notas-integracion.md).
 
@@ -73,7 +73,7 @@ Notas de cada integración y pedidos cruzados entre líneas: [`notas-integracion
 | Puerta | Resultado |
 |---|---|
 | `npm run typecheck` (heap 8192 MB) y `npm run lint` | Verde |
-| `npm run db:verify-migrations` | 422 entradas hasta la 0421, checksums OK; `drizzle-kit generate` sin diferencias. Tras fusionar con `main` y renumerar: 423 entradas hasta la 0422, sin diferencias |
+| `npm run db:verify-migrations` | 422 entradas hasta la 0421, checksums OK; `drizzle-kit generate` sin diferencias. Tras fusionar con `main` y renumerar: 424 entradas hasta la 0423, sin diferencias |
 | `npm run test:fast` | 26.994 pasan y 4 fallas, ya corregidas: `stableHeight` del asistente del CPHS, impreso por puesto en el inventario de capturas y PRG-16 (coincidió con una edición en curso; pasa). **No se volvió a correr completo.** |
 | PGlite (`vitest.pglite.config.ts`) | 7.152 pasan y 19 archivos en rojo, ya corregidos y vueltos a correr en verde (276 tests). Causas: fixture NP sin el permiso de Casos reservados (de una tanda anterior, 60f9fc51d), fecha fija vencida (2026-12-09) en `prevention-risk-information`, limpieza de `trabajadores-scope`, ruta de evidencia de coordinación sin dueño de módulo y un test de GOB-06 corrido durante la edición. **No se volvió a correr completo.** |
 | Suites Postgres (:55432, de a una) | `incidents-concurrency` 1/1, incidents 4/4, permits 22/22, cphs 20/20, indicators 4/4, risk-legal 10/10 (ver nota), privacy 6/6, code-sequences 2/2, `pdtp-revision-window-concurrency` 1/1 |
@@ -171,17 +171,17 @@ Tests: `signature-capture.test.tsx`, `risk-information-form.test.tsx` y el nuevo
 ## 6. Pasos de deploy (los corre el usuario)
 
 **Nuevos con el cierre:**
-- **Migración 0422** (antes 0421; aditiva), con el servicio `migrate`. Su SQL final hace el backfill de `prevention_folio_counters` (EV por año = mayor emitido), y el contador toma piso en el mayor EV emitido en cada alta, así que la ventana del deploy no lo traba.
+- **Migración 0423** (antes 0421; aditiva), con el servicio `migrate`. Su SQL final hace el backfill de `prevention_folio_counters` (EV por año = mayor emitido), y el contador toma piso en el mayor EV emitido en cada alta, así que la ventana del deploy no lo traba.
 - **Cortes con fecha fija 2026-12-11:** `SEX_REQUIRED_EFFECTIVE_AT` (sexo obligatorio al cerrar un incidente), `CPHS_SIGNED_MINUTES_REQUIRED_FROM` (acta firmada del CPHS) y `PTS_SECTIONS_GATE_FROM` (secciones del PTS). Ajustarlos al día real del deploy si se despliega después, junto con `ACK_REQUIREMENT_EFFECTIVE_AT`.
 - **Catálogo legal base (GOB-13):** no es paso de deploy. Se carga con «Cargar requisitos base» en `/prevencion/requisitos-legales` (idempotente; deja borradores para aprobar).
-- **`max_locks_per_transaction`:** confirmarlo en prod. Con 0417 a 0422 el reset de esquema completo supera el valor por defecto; en una migración incremental no aplica, pero conviene confirmarlo.
-- **Integración con `feat/reporte-equipos-carga-lote` (hecha 2026-12-10):** `main` ya traía su `0416_optimal_malice`; las seis migraciones de esta rama pasaron a 0417–0422 sin regenerarlas (llevan SQL de datos a mano), los snapshots incorporan la tabla de la 0416 y la t0 recibió un `when` posterior al de la 0416 para que drizzle no la salte. `paper-intake.ts` pasa `holdPolicyForInspectionDate(final del día del papel)` a `completeInspectionRun`: un papel de más de 48 h deja el hallazgo sin paro ni aviso (test en `prevention-paper-intake-pglite.test.ts`).
+- **`max_locks_per_transaction`:** confirmarlo en prod. Con 0418 a 0423 el reset de esquema completo supera el valor por defecto; en una migración incremental no aplica, pero conviene confirmarlo.
+- **Integración con `feat/reporte-equipos-carga-lote` (hecha 2026-12-10):** `main` ya traía su `0416_optimal_malice`; las seis migraciones de esta rama pasaron a 0418–0423 sin regenerarlas (llevan SQL de datos a mano), detrás también de la `0417_strong_professor_monster` de los ajustes configurables; los snapshots incorporan las tablas de la 0416 y la 0417, y la t0 recibió un `when` posterior al de la 0417 para que drizzle no la salte. `paper-intake.ts` pasa `holdPolicyForInspectionDate(final del día del papel)` a `completeInspectionRun`: un papel de más de 48 h deja el hallazgo sin paro ni aviso (test en `prevention-paper-intake-pglite.test.ts`).
 
-**De las cuatro tandas** (los pasos 1 a 3 abarcan ahora la 0417 a la 0422):
+**De las cuatro tandas** (los pasos 1 a 3 abarcan ahora la 0418 a la 0423):
 
 1. **Choque de la 0416: resuelto** al fusionar (ver arriba).
-2. **`ACK_REQUIREMENT_EFFECTIVE_AT`** (`lib/services/prevention-documents/integrity.ts:363`) dice hoy 2026-12-10. Hay que fijarla al día real en que se aplique la 0417. Es el corte desde el que el PTS exige acuse: una versión anterior sin distribución se marca como «alto», y no como crítico, en la integridad documental. Con una fecha más temprana que el deploy, los PTS ya publicados aparecerían como críticos.
-3. **Migraciones 0417 a 0421** con el servicio `migrate` de docker-compose. El SQL de datos va dentro y es idempotente (textos DS 54, acuse del PTS, etiqueta del paso legal, factores del art. 7, escenarios y tipos de permiso).
+2. **`ACK_REQUIREMENT_EFFECTIVE_AT`** (`lib/services/prevention-documents/integrity.ts:363`) dice hoy 2026-12-10. Hay que fijarla al día real en que se aplique la 0418. Es el corte desde el que el PTS exige acuse: una versión anterior sin distribución se marca como «alto», y no como crítico, en la integridad documental. Con una fecha más temprana que el deploy, los PTS ya publicados aparecerían como críticos.
+3. **Migraciones 0418 a 0422** con el servicio `migrate` de docker-compose. El SQL de datos va dentro y es idempotente (textos DS 54, acuse del PTS, etiqueta del paso legal, factores del art. 7, escenarios y tipos de permiso).
 4. **`db:sync-rbac`**, que el deploy ya corre. `prevention:reserved_case:view` e `investigate` no tienen grant por defecto: hay que asignarlos a mano (por ejemplo, a Legal y RRHH), o las denuncias de Ley Karin quedan sin quien las vea.
 5. **Perfil preventivo** en «Departamento de Prevención»: organismo administrador, cotización, representante legal, dotación y teléfono de Prevención. Sin el teléfono, la tarjeta de emergencia no muestra «Llamar a Prevención».
 6. **Plantillas de inspección:** importar y aprobar `chequeo_rapido_preuso` y las cuatro `preuso_*`. Para las plantillas ya aprobadas que citan el DS 40:

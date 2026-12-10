@@ -7,6 +7,7 @@ import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { getInspectionRunDetail, listInspectionReviewers } from "@/lib/services/prevention-inspections"
 import { listWorksiteAssignableUsers } from "@/lib/services/prevention-capa"
 import { closingActFromDefinition, reviewerIsExecutorOfRecord } from "@/lib/prevention/inspections"
+import { getCapaTargets } from "@/lib/settings/prevention"
 import type { ChecklistDefinition } from "@/lib/sst/types"
 import { InspectionRunDetail } from "./inspection-run-detail"
 import type { RunInfo } from "./_components/types"
@@ -70,6 +71,10 @@ export default async function InspeccionPage({ params }: { params: Promise<{ run
   const definition = detail.definitionSnapshot as unknown as ChecklistDefinition
   const canReview = auth.user.permissions.includes("prevention:inspections:review")
   const canManage = auth.user.permissions.includes("prevention:inspections:manage")
+  // Plazos de la CAPA derivada (`/admin/parametros/prevencion`). El servidor los
+  // lee y los pasa como props: el diálogo de derivación es un componente de
+  // cliente y su vista previa tiene que decir la misma fecha que se va a guardar.
+  const capaTargets = await getCapaTargets()
   // Acta PDF, Reabrir y Cancelar son del registro, no de la lista de ítems: van en
   // el encabezado de la página (regla 5 de AGENTS.md), en captura y en lectura.
   const recordActions = recordActionsAvailability(detail.run.status, { canReview, canManage })
@@ -221,6 +226,7 @@ export default async function InspeccionPage({ params }: { params: Promise<{ run
             }
           : null}
         currentUserName={auth.user.name ?? ""}
+        capaTargets={capaTargets}
       />
     </PageContainer>
   )

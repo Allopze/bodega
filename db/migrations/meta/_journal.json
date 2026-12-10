@@ -2924,43 +2924,50 @@
     {
       "idx": 417,
       "version": "7",
-      "when": 1796836639651,
-      "tag": "0417_prevencion_normativa_t0",
+      "when": 1796940606404,
+      "tag": "0417_strong_professor_monster",
       "breakpoints": true
     },
     {
       "idx": 418,
       "version": "7",
-      "when": 1796838976642,
-      "tag": "0418_prevencion_normativa_t1",
+      "when": 1796940607404,
+      "tag": "0418_prevencion_normativa_t0",
       "breakpoints": true
     },
     {
       "idx": 419,
       "version": "7",
-      "when": 1796842640771,
-      "tag": "0419_prevencion_normativa_t2",
+      "when": 1796942944395,
+      "tag": "0419_prevencion_normativa_t1",
       "breakpoints": true
     },
     {
       "idx": 420,
       "version": "7",
-      "when": 1796853636451,
-      "tag": "0420_prevencion_normativa_t3",
+      "when": 1796946608524,
+      "tag": "0420_prevencion_normativa_t2",
       "breakpoints": true
     },
     {
       "idx": 421,
       "version": "7",
-      "when": 1796857460369,
-      "tag": "0421_prevencion_normativa_correcciones",
+      "when": 1796957604204,
+      "tag": "0421_prevencion_normativa_t3",
       "breakpoints": true
     },
     {
       "idx": 422,
       "version": "7",
-      "when": 1796912860316,
-      "tag": "0422_prevencion_normativa_cierre",
+      "when": 1796961428122,
+      "tag": "0422_prevencion_normativa_correcciones",
+      "breakpoints": true
+    },
+    {
+      "idx": 423,
+      "version": "7",
+      "when": 1797016828069,
+      "tag": "0423_prevencion_normativa_cierre",
       "breakpoints": true
     }
   ]

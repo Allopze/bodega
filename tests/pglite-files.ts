@@ -854,4 +854,17 @@ export const pgliteTestFiles = [
   "lib/__tests__/equipment-telematics-pglite.test.ts",
   // Normalización de marcas de la flota (2026-12): reglas, fusión de marcas duplicadas del catálogo, simulación e idempotencia.
   "lib/__tests__/fleet-brands-2026-12-pglite.test.ts",
+  // Ajustes de negocio (fundación): lectura/escritura/auditoría sobre system_settings.
+  "lib/__tests__/settings-core-pglite.test.ts",
+  // Ajustes de negocio (fundación): vigencias de IVA/IEC y protección del histórico.
+  "lib/__tests__/setting-rate-versions-pglite.test.ts",
+  // Ajustes de negocio (frentes paralelos).
+  "lib/__tests__/ajustes-bodega-facturacion-pglite.test.ts",
+  "lib/__tests__/ajustes-fuel-pglite.test.ts",
+  "lib/__tests__/ajustes-maintenance-pglite.test.ts",
+  "lib/__tests__/ajustes-ops-pglite.test.ts",
+  "lib/__tests__/ajustes-prevention-pglite.test.ts",
+  "lib/__tests__/ajustes-purchasing-pglite.test.ts",
+  "lib/__tests__/ajustes-taxes-pglite.test.ts",
+  "lib/__tests__/ajustes-ti-pglite.test.ts",
 ]

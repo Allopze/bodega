@@ -32,7 +32,7 @@ export function FleetAdminSettings({ warningDays }: FleetAdminSettingsProps) {
     <Card className="mt-6 p-5">
       <h2 className="mb-1 text-sm font-semibold">Parámetros administrativos</h2>
       <p className="mb-4 text-xs text-[var(--color-text-muted)]">
-        Define los valores predeterminados y las reglas para los recordatorios de documentos.
+        Reglas de los recordatorios de los documentos de la flota, que también usa el barrido diario de vencimientos.
       </p>
       {state.message && !state.ok && (
         <div className="mb-3 rounded-[var(--radius)] border border-[var(--color-danger)] bg-[var(--color-surface-2)] p-3 text-sm text-[var(--color-danger)]">

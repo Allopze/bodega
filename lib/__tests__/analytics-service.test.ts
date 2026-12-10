@@ -39,6 +39,22 @@ vi.mock("@/lib/auth/scope", () => ({
   visibleWorksiteIds: vi.fn(),
 }))
 
+// Los umbrales del tablero viven en `system_settings`; el test mide las
+// consultas del tablero, no las tres lecturas del ajuste. Se fijan en los
+// defaults para que el conteo de `select` siga siendo el del servicio.
+vi.mock("@/lib/settings/analytics", () => ({
+  DEFAULT_ANALYTICS_SETTINGS: {
+    vehicleMonthlyAnomalyAmount: 5_000_000,
+    supplierConcentrationPct: 60,
+    eppRecurringDeliveryCount: 3,
+  },
+  getAnalyticsSettings: vi.fn(async () => ({
+    vehicleMonthlyAnomalyAmount: 5_000_000,
+    supplierConcentrationPct: 60,
+    eppRecurringDeliveryCount: 3,
+  })),
+}))
+
 import { getAnalyticsDashboard, getPurchasingFinancialSummary, normalizeAnalyticsFilters } from "@/lib/services/analytics"
 import { isGlobalRole, visibleWorksiteIds } from "@/lib/auth/scope"
 import { buildDataGaps } from "@/lib/services/analytics-module/helpers"

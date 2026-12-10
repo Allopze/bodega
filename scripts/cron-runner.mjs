@@ -247,6 +247,26 @@ const JOBS = Object.freeze({
     kind: "sync",
     codePrefix: "DEADLINE_REMINDERS_",
   },
+  // Ajustes de negocio (2026-12): OC atrasada, purga de notificaciones y
+  // retención de evidencia PDTP. Los tres usan el contrato sync estándar.
+  "purchase-orders-overdue": {
+    url: "http://app:3000/api/cron/purchase-orders-overdue",
+    timeoutMs: 2 * 60 * 1_000,
+    kind: "sync",
+    codePrefix: "PURCHASE_ORDERS_OVERDUE_",
+  },
+  "notifications-retention": {
+    url: "http://app:3000/api/cron/notifications-retention",
+    timeoutMs: 2 * 60 * 1_000,
+    kind: "sync",
+    codePrefix: "NOTIFICATIONS_CRON_",
+  },
+  "pdtp-evidence-retention": {
+    url: "http://app:3000/api/cron/pdtp-evidence-retention",
+    timeoutMs: 5 * 60 * 1_000,
+    kind: "sync",
+    codePrefix: "PREVENTION_CRON_",
+  },
 })
 
 // Mapa de sufijos: cada job combina esto con su propio `codePrefix`, así que

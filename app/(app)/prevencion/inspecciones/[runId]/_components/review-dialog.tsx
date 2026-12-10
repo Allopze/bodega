@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
 import { assessRunReview } from "@/lib/prevention/inspections"
+import type { CapaTargets } from "@/lib/prevention/inspections"
 import { reviewInspectionRunAction } from "../../actions"
 import { Field } from "@/components/ui/field"
 import { useOperation } from "@/lib/hooks/use-operation"
@@ -52,7 +53,7 @@ export function reviewActionLabel(review: { allowed: boolean; blockers: readonly
  * lo abren el botón de la cabecera (escritorio) y el de la barra fija (teléfono).
  * Antes cada uno montaba el suyo, con su propio estado y su propio comentario.
  */
-export function ReviewDialog({ run, findings, currentUserId, version, assignees, canExecute, open, onOpenChange }: {
+export function ReviewDialog({ run, findings, currentUserId, version, assignees, canExecute, capaTargets, open, onOpenChange }: {
   run: RunInfo
   findings: FindingInfo[]
   currentUserId: string
@@ -61,6 +62,8 @@ export function ReviewDialog({ run, findings, currentUserId, version, assignees,
   /** I-07: para poder derivar a CAPA sin salir del diálogo de revisión. */
   assignees: { id: string; name: string }[]
   canExecute: boolean
+  /** Plazos CAPA vigentes (server component): la vista previa del diálogo los respeta. */
+  capaTargets?: CapaTargets
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -136,6 +139,7 @@ export function ReviewDialog({ run, findings, currentUserId, version, assignees,
             key={capaFinding.id}
             finding={capaFinding}
             assignees={assignees}
+            capaTargets={capaTargets}
             subjectIsVehicle={!!run.subjectVehicleId}
             open
             onOpenChange={(next) => { if (!next) setCapaFindingId(null) }}

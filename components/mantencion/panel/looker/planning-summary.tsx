@@ -16,11 +16,11 @@ interface SummaryCell {
   stat: Omit<SummaryStat, "href" | "hint">
 }
 
-function cells(counts: PlanningData["counts"], unit: MantUnit): SummaryCell[] {
+function cells(counts: PlanningData["counts"], unit: MantUnit, nextThreshold: number): SummaryCell[] {
   return [
     { key: "total", state: null, stat: { key: "total", label: "Equipos controlados", value: counts.total, valueKind: "number", secondary: unit === "km" ? "por kilómetros" : "por horas" } },
     { key: "vencida", state: "vencida", stat: { key: "vencida", label: "Vencidas", value: counts.vencida, tone: "danger", secondary: "superaron la próxima" } },
-    { key: "proxima", state: "proxima", stat: { key: "proxima", label: "Próximas", value: counts.proxima, tone: "signal", secondary: `dentro del ${Math.round(NEXT_THRESHOLD * 100)} % final` } },
+    { key: "proxima", state: "proxima", stat: { key: "proxima", label: "Próximas", value: counts.proxima, tone: "signal", secondary: `dentro del ${Math.round(nextThreshold * 100)} % final` } },
     { key: "al_dia", state: "al_dia", stat: { key: "al_dia", label: "Al día", value: counts.al_dia, secondary: "con margen" } },
     // Más largo que lo que cabe al lado de la cifra: la tira lo pasa al `title`.
     { key: "sin_dato", state: "sin_dato", stat: { key: "sin_dato", label: "Sin próxima calculada", value: counts.sin_dato, secondary: "sin pauta, lectura o preventiva" } },
@@ -32,14 +32,22 @@ function cells(counts: PlanningData["counts"], unit: MantUnit): SummaryCell[] {
  * `replace` y sin mover el scroll, y un segundo clic sobre la vigente la quita. «Equipos controlados» quita el
  * filtro. La vigente se marca con `aria-current`, el fondo y la palabra «filtrando» (el color no va solo). Las
  * cifras cuentan con todos los demás filtros (faena, equipo, frecuencia, fechas), no con el estado.
+ *
+ * `nextThreshold` es el umbral de «Próxima» como fracción (0,15 = 15 %), el ajuste `mant.next_threshold_pct` que el
+ * server component lee y pasa: la cifra «Próximas» no puede citar un porcentaje que ya no es el que usa el equipo.
  */
-export function PlanningSummary({ counts, unit }: { counts: PlanningData["counts"]; unit: MantUnit }) {
+export function PlanningSummary({ counts, unit, nextThreshold = NEXT_THRESHOLD }: {
+  counts: PlanningData["counts"]
+  unit: MantUnit
+  /** Umbral de «Próxima» como fracción del intervalo base; por defecto, 0,15. */
+  nextThreshold?: number
+}) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const current = React.useMemo(() => new URLSearchParams(Array.from(searchParams.entries())), [searchParams])
   const activeState = current.get("estado")
 
-  const items = cells(counts, unit)
+  const items = cells(counts, unit, nextThreshold)
   // Un `estado=` que no es de ninguna cifra no marca ninguna (tampoco «Equipos controlados»).
   const activeKey = items.find(({ state }) => (state === null ? !activeState : activeState === state))?.key ?? null
   const stats: SummaryStat[] = items.map(({ state, stat }) => ({

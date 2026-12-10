@@ -20,29 +20,55 @@
  *
  * Es, por lo tanto, un **valor por defecto pendiente de confirmación** por
  * quien define el servicio de TI. Está aquí, con nombre y en un solo lugar,
- * precisamente para que cambiarlo sea una línea y no una cacería. No se llevó a
- * `system_settings` porque los ajustes operativos de ese módulo son números
- * sueltos (`OPS_SETTING_KEYS`), no un mapa de cuatro valores, y montar la
- * pantalla de administración para esto excedía el hallazgo.
+ * precisamente para que cambiarlo sea una línea y no una cacería.
+ *
+ * ── Ajustes configurables (2026-12) ────────────────────────────────────────
+ * Las cuatro horas, la anticipación del aviso y el umbral de «ticket estancado»
+ * se editan en `/admin/parametros/ti` (`lib/settings/ti.ts`). Este módulo sigue
+ * siendo puro —sin `@/db`— porque lo importan componentes de cliente: las
+ * funciones reciben el mapa y las horas como parámetro opcional cuyo default es
+ * justamente el que estaba hardcodeado acá. Un llamador que aún no pasa el
+ * valor configurado ve la misma escala de siempre; uno que sí, ve la vigente.
  */
 
 export type TiTicketPriority = "baja" | "normal" | "alta" | "critica"
 
-/** Horas de compromiso por prioridad. Ver la nota de arriba sobre su origen. */
-export const TICKET_SLA_HOURS: Record<TiTicketPriority, number> = {
+/** Prioridades en orden de urgencia (la más urgente primero). */
+export const TICKET_PRIORITIES: readonly TiTicketPriority[] = ["critica", "alta", "normal", "baja"]
+
+/**
+ * Horas de compromiso por prioridad: el default histórico del módulo. La
+ * pantalla de parámetros (`lib/settings/ti.ts`) parte de este mismo mapa.
+ */
+export const DEFAULT_TICKET_SLA_HOURS: Record<TiTicketPriority, number> = {
   critica: 24,
   alta: 48,
   normal: 5 * 24,
   baja: 10 * 24,
 }
 
-/** Cuánto antes del vencimiento se avisa «por vencer». Igual que en Soporte. */
-export const TICKET_SLA_WARNING_HOURS = 24
+/**
+ * Alias del default. Se conserva porque medio módulo (y su prueba) lo importa
+ * con este nombre; la fuente sigue siendo `DEFAULT_TICKET_SLA_HOURS`.
+ */
+export const TICKET_SLA_HOURS = DEFAULT_TICKET_SLA_HOURS
+
+/** Cuánto antes del vencimiento se avisa «por vencer» (default de Soporte). */
+export const DEFAULT_TICKET_SLA_WARNING_HOURS = 24
+
+/** Alias del default, por compatibilidad de imports. */
+export const TICKET_SLA_WARNING_HOURS = DEFAULT_TICKET_SLA_WARNING_HOURS
+
+/**
+ * Días sin actualización para considerar estancado un ticket abierto. Es el
+ * umbral del aviso `ti_ticket_stale` y el default de `ti.alerts.stale_ticket_days`.
+ */
+export const TICKET_STALE_DAYS = 5
 
 const HOUR_MS = 60 * 60 * 1000
 
 function normalizePriority(priority: string | null | undefined): TiTicketPriority {
-  return priority && priority in TICKET_SLA_HOURS
+  return priority && priority in DEFAULT_TICKET_SLA_HOURS
     ? (priority as TiTicketPriority)
     // Una prioridad desconocida (dato viejo o roto) recibe el plazo de
     // 'normal': degradar a "sin plazo" sería volver al defecto que TIT-001
@@ -50,12 +76,25 @@ function normalizePriority(priority: string | null | undefined): TiTicketPriorit
     : "normal"
 }
 
-/** Vencimiento comprometido de un ticket, en ISO, a partir de su prioridad. */
+/** Horas configuradas de una prioridad, con el default como red de seguridad. */
+function hoursFor(priority: string | null | undefined, hoursMap: Record<TiTicketPriority, number>): number {
+  const normalized = normalizePriority(priority)
+  return hoursMap[normalized] ?? hoursMap.normal ?? DEFAULT_TICKET_SLA_HOURS[normalized]
+}
+
+/**
+ * Vencimiento comprometido de un ticket, en ISO, a partir de su prioridad.
+ *
+ * `hoursMap` permite que la creación use las horas vigentes del ajuste
+ * (`lib/settings/ti.ts`). Sin él, la escala es la histórica: un `dueAt` ya
+ * guardado no cambia nunca porque este cálculo sólo corre al crear.
+ */
 export function computeTicketDueAt(
   priority: string | null | undefined,
   fromIso: string = new Date().toISOString(),
+  hoursMap: Record<TiTicketPriority, number> = DEFAULT_TICKET_SLA_HOURS,
 ): string {
-  const hours = TICKET_SLA_HOURS[normalizePriority(priority)]
+  const hours = hoursFor(priority, hoursMap)
   return new Date(new Date(fromIso).getTime() + hours * HOUR_MS).toISOString()
 }
 
@@ -65,15 +104,19 @@ export type TicketSlaStage = "on_track" | "due_soon" | "overdue"
  * En qué tramo del compromiso está un ticket. `null` en `dueAt` es un ticket
  * anterior a la migración: no se inventa un vencimiento retroactivo, se declara
  * que no tiene plazo.
+ *
+ * `warningHours` es la anticipación de «por vencer» configurada; su default es
+ * el mismo que usa el aviso del cron.
  */
 export function ticketSlaStage(
   dueAt: string | null | undefined,
   now: Date = new Date(),
+  warningHours: number = DEFAULT_TICKET_SLA_WARNING_HOURS,
 ): TicketSlaStage | null {
   if (!dueAt) return null
   const due = new Date(dueAt).getTime()
   if (due < now.getTime()) return "overdue"
-  if (due <= now.getTime() + TICKET_SLA_WARNING_HOURS * HOUR_MS) return "due_soon"
+  if (due <= now.getTime() + warningHours * HOUR_MS) return "due_soon"
   return "on_track"
 }
 
@@ -121,10 +164,13 @@ export interface TicketDueInfo {
  * decir que algo sigue corriendo cuando el trabajo terminó—, así que se
  * contrasta cuándo se resolvió con lo comprometido: dentro o fuera de plazo.
  * Sin fecha de resolución (cerrado antes de que se guardara) no se adivina.
+ *
+ * `warningHours` es la misma anticipación configurada que usa `ticketSlaStage`.
  */
 export function ticketDueInfo(
   ticket: { status: string; dueAt: string | null | undefined; resolvedAt?: string | null },
   now: Date = new Date(),
+  warningHours: number = DEFAULT_TICKET_SLA_WARNING_HOURS,
 ): TicketDueInfo | null {
   if (!ticket.dueAt) return null
   const due = new Date(ticket.dueAt).getTime()
@@ -132,7 +178,7 @@ export function ticketDueInfo(
     if (!ticket.resolvedAt) return null
     return { kind: new Date(ticket.resolvedAt).getTime() <= due ? "met" : "missed", span: null }
   }
-  const stage = ticketSlaStage(ticket.dueAt, now)
+  const stage = ticketSlaStage(ticket.dueAt, now, warningHours)
   if (!stage) return null
   return { kind: stage, span: formatTicketSpan(due - now.getTime()) }
 }

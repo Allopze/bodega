@@ -16,6 +16,7 @@ import { excelDateTime } from "@/lib/reports/excel-dates"
 import { todayInChile } from "@/lib/utils"
 import { getProductAttributesByIds } from "@/lib/services/product-sizes"
 import { getIncomingWithoutStock, getStockAvailability } from "@/lib/services/stock-availability"
+import { getExportMaxRows } from "@/lib/services/system-settings"
 import { loadSpareStockLevels, stockLevelKey } from "@/lib/services/bodega-spare-stock"
 import { mantRecordOfMovement } from "@/lib/services/stock-mant-reference"
 
@@ -28,12 +29,18 @@ export interface StockExportFilters {
 /**
  * Build an Excel buffer with the current stock for the given session's scope.
  * Respects RBAC worksite visibility.
+ *
+ * `maxRows` es el tope efectivo. La ruta de export lo lee del ajuste
+ * `ops.export.max_rows`; sin él, se consulta el mismo ajuste aquí y no una
+ * constante paralela: la planilla no puede cortar en un número distinto del
+ * que promete la pantalla de Parámetros operativos.
  */
 export async function getStockExport(
   session: Session | null,
   filters: StockExportFilters = {},
-  maxRows = 10_000,
+  maxRows?: number,
 ): Promise<{ buffer: ArrayBuffer; filename: string; truncated: boolean }> {
+  const limitRows = maxRows ?? await getExportMaxRows()
   const wsScope = isGlobalRole(session)
     ? undefined
     : (() => {
@@ -69,10 +76,10 @@ export async function getStockExport(
     // las faenas cerradas: un movimiento pasado es información válida.
     .where(and(wsScope, wsFilter, searchFilter, eq(worksites.isActive, true)))
     .orderBy(worksites.name, products.name)
-    .limit(maxRows + 1)
+    .limit(limitRows + 1)
 
-  const truncated = rows.length > maxRows
-  const limited = truncated ? rows.slice(0, maxRows) : rows
+  const truncated = rows.length > limitRows
+  const limited = truncated ? rows.slice(0, limitRows) : rows
   // Los repuestos también entran: tienen stock por faena (ADR mantención 0001).
   const availabilityRows = await getStockAvailability(session, { worksiteId: filters.worksiteId })
   // Lo pedido para una faena que nunca tuvo el producto: la pantalla lo
@@ -171,12 +178,16 @@ export interface KardexExportFilters {
 /**
  * Build an Excel buffer with the inventory movement history (kardex)
  * for the given session's scope. Respects RBAC worksite visibility.
+ *
+ * Mismo contrato que `getStockExport`: el tope viene del ajuste
+ * `ops.export.max_rows` y no de una constante local.
  */
 export async function getKardexExport(
   session: Session | null,
   filters: KardexExportFilters = {},
-  maxRows = 10_000,
+  maxRows?: number,
 ): Promise<{ buffer: ArrayBuffer; filename: string; truncated: boolean }> {
+  const limitRows = maxRows ?? await getExportMaxRows()
   const wsScope = isGlobalRole(session)
     ? undefined
     : (() => {
@@ -237,10 +248,10 @@ export async function getKardexExport(
     .leftJoin(mantWorkOrders, eq(mantWorkOrders.id, mantRecords.workOrderId))
     .where(and(wsScope, wsFilter, prodFilter, periodFilter, typeFilter, searchFilter))
     .orderBy(sql`${inventoryMovements.performedAt} DESC`)
-    .limit(maxRows + 1)
+    .limit(limitRows + 1)
 
-  const truncated = rows.length > maxRows
-  const limited = truncated ? rows.slice(0, maxRows) : rows
+  const truncated = rows.length > limitRows
+  const limited = truncated ? rows.slice(0, limitRows) : rows
   const sizeById = await getProductAttributesByIds(limited.map((r) => r.productId))
 
   const report: ReportData = {

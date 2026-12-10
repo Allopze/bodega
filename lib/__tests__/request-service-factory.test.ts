@@ -57,6 +57,13 @@ vi.mock("@/lib/services/system-settings", async (importOriginal) => ({
   getOperationalSettings: (...args: unknown[]) => mockGetOperationalSettings(...args),
 }))
 
+// La regla de cotizaciones también se lee dentro de la transacción de envío.
+// Acá se fija en los defaults para no depender del mock de `select().limit()`.
+const mockGetQuotationRules = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/settings/purchasing", () => ({
+  getQuotationRules: (...args: unknown[]) => mockGetQuotationRules(...args),
+}))
+
 // ── Helper: build chain mock ─────────────────────────────────────────────────
 
 function _chainMock(result: unknown = []) {
@@ -140,6 +147,7 @@ let svc: ReturnType<typeof createRequestService>
 beforeEach(() => {
   vi.clearAllMocks()
   mockGetOperationalSettings.mockResolvedValue({ repuestosQuotationThresholdClp: 500_000 })
+  mockGetQuotationRules.mockResolvedValue({ minCount: 3, servicesThresholdClp: 0 })
   svc = createRequestService(config)
 })
 

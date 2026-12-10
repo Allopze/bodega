@@ -14,11 +14,10 @@ import { QUOTATION_EXTENSION_BY_MIME } from "@/lib/storage/quotation-content-typ
 import { validateFileBuffer, MimeType } from "@/lib/file-validation"
 import { mkdirp, removeFile, writeBuffer } from "@/lib/storage/helpers"
 import { recordPdtpEvidenceUpload } from "@/lib/services/pdtp/evidence-uploads"
+import { getPdtpEvidenceMaxMb } from "@/lib/services/system-settings"
 import { createPdtpEvidencePath, resolvePdtpEvidenceDir, resolveStorageFile } from "@/lib/storage/config"
 import { logger } from "@/lib/logger"
 import { createHash } from "node:crypto"
-
-const MAX_FILE_SIZE = 25 * 1024 * 1024
 
 /**
  * POST /api/prevencion/pdtp/evidence
@@ -46,6 +45,11 @@ const MAX_FILE_SIZE = 25 * 1024 * 1024
  * que permite a `assertPdtpEvidenceLinkable` decidir de quién es un archivo que
  * todavía no referencia ninguna fila. Si el registro falla, el archivo se borra
  * y la subida responde 500: un archivo sin dueño no se podría vincular.
+ *
+ * WS7 (2026-12): el tamaño máximo ya no es la constante de 25 MB de este
+ * archivo sino `ops.pdtp.evidence_max_mb`, que se lee en cada petición para que
+ * el límite configurado en Parámetros operativos sea el que rechaza y el que
+ * aparece en el mensaje de error.
  */
 export async function POST(request: Request) {
   const guard = await guardAnyPermission(["prevention:pdtp:execute", "prevention:constancias:execute"])
@@ -92,9 +96,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: message }, { status: 403 })
   }
 
-  if (file.size > MAX_FILE_SIZE) {
+  // El tope es el ajuste `ops.pdtp.evidence_max_mb`, leído en cada petición:
+  // una constante de 25 MB aquí hacía que la pantalla de Parámetros operativos
+  // prometiera un límite que la subida no aplicaba (WS7, 2026-12).
+  const maxMb = await getPdtpEvidenceMaxMb()
+  const maxBytes = maxMb * 1024 * 1024
+  if (file.size > maxBytes) {
     return NextResponse.json({
-      error: `El archivo supera el máximo permitido de ${Math.round(MAX_FILE_SIZE / 1024 / 1024)} MB.`,
+      error: `El archivo supera el máximo permitido de ${maxMb} MB.`,
     }, { status: 400 })
   }
 

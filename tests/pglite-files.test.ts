@@ -14,7 +14,10 @@ import { describe, expect, it } from "vitest"
 import { pgliteTestFiles } from "./pglite-files"
 
 const root = path.resolve(__dirname, "..")
-const SKIP_DIRS = new Set(["node_modules", ".git", ".next", ".claude", ".tmp", "coverage", "playwright-report", "test-results"])
+// `.worktrees` son copias completas del repo para sesiones paralelas: si no se
+// excluyen, este barrido encuentra las suites PGlite de la copia y las denuncia
+// como no registradas. El lint ya ignora ese directorio por la misma razón.
+const SKIP_DIRS = new Set(["node_modules", ".git", ".next", ".claude", ".worktrees", ".tmp", "coverage", "playwright-report", "test-results"])
 
 function testFiles(dir: string, found: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

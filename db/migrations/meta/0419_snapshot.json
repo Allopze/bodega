@@ -1,6 +1,6 @@
 {
-  "id": "e931b491-6f65-4bf3-901d-724665afb337",
-  "prevId": "6727d132-1f15-4ad6-8c6c-3037f0b09764",
+  "id": "6727d132-1f15-4ad6-8c6c-3037f0b09764",
+  "prevId": "2107022a-ceca-4ec0-8ab8-5f4807308334",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6719,13 +6719,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "initial_load": {
-          "name": "initial_load",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "notes": {
           "name": "notes",
@@ -28486,190 +28479,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.pdtp_annual_evaluations": {
-      "name": "pdtp_annual_evaluations",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "program_id": {
-          "name": "program_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "year": {
-          "name": "year",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "objectives": {
-          "name": "objectives",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "indicators_snapshot": {
-          "name": "indicators_snapshot",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "conclusions": {
-          "name": "conclusions",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "improvements": {
-          "name": "improvements",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "expert_id": {
-          "name": "expert_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "signed_by_user_id": {
-          "name": "signed_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "signed_at": {
-          "name": "signed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by_user_id": {
-          "name": "created_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "pdtp_annual_evaluations_program_year_unique": {
-          "name": "pdtp_annual_evaluations_program_year_unique",
-          "columns": [
-            {
-              "expression": "program_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "year",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "pdtp_annual_evaluations_program_id_pdtp_programs_id_fk": {
-          "name": "pdtp_annual_evaluations_program_id_pdtp_programs_id_fk",
-          "tableFrom": "pdtp_annual_evaluations",
-          "tableTo": "pdtp_programs",
-          "columnsFrom": [
-            "program_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "pdtp_annual_evaluations_expert_id_prevention_experts_id_fk": {
-          "name": "pdtp_annual_evaluations_expert_id_prevention_experts_id_fk",
-          "tableFrom": "pdtp_annual_evaluations",
-          "tableTo": "prevention_experts",
-          "columnsFrom": [
-            "expert_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "pdtp_annual_evaluations_signed_by_user_id_users_id_fk": {
-          "name": "pdtp_annual_evaluations_signed_by_user_id_users_id_fk",
-          "tableFrom": "pdtp_annual_evaluations",
-          "tableTo": "users",
-          "columnsFrom": [
-            "signed_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "pdtp_annual_evaluations_created_by_user_id_users_id_fk": {
-          "name": "pdtp_annual_evaluations_created_by_user_id_users_id_fk",
-          "tableFrom": "pdtp_annual_evaluations",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "pdtp_annual_evaluations_year_check": {
-          "name": "pdtp_annual_evaluations_year_check",
-          "value": "\"pdtp_annual_evaluations\".\"year\" BETWEEN 2024 AND 2100"
-        },
-        "pdtp_annual_evaluations_conclusions_check": {
-          "name": "pdtp_annual_evaluations_conclusions_check",
-          "value": "length(trim(\"pdtp_annual_evaluations\".\"conclusions\")) >= 20"
-        },
-        "pdtp_annual_evaluations_signature_check": {
-          "name": "pdtp_annual_evaluations_signature_check",
-          "value": "(\"pdtp_annual_evaluations\".\"signed_at\" IS NULL) = (\"pdtp_annual_evaluations\".\"signed_by_user_id\" IS NULL)"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.pdtp_approval_decisions": {
       "name": "pdtp_approval_decisions",
       "schema": "",
@@ -32338,24 +32147,6 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
-        "expert_id": {
-          "name": "expert_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expert_signed_at": {
-          "name": "expert_signed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delivered_to_cphs_at": {
-          "name": "delivered_to_cphs_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -32483,29 +32274,12 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
-        },
-        "pdtp_period_closures_expert_id_prevention_experts_id_fk": {
-          "name": "pdtp_period_closures_expert_id_prevention_experts_id_fk",
-          "tableFrom": "pdtp_period_closures",
-          "tableTo": "prevention_experts",
-          "columnsFrom": [
-            "expert_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "pdtp_period_closures_expert_signature_check": {
-          "name": "pdtp_period_closures_expert_signature_check",
-          "value": "\"pdtp_period_closures\".\"expert_signed_at\" IS NULL OR \"pdtp_period_closures\".\"expert_id\" IS NOT NULL"
-        },
         "pdtp_period_closures_year_check": {
           "name": "pdtp_period_closures_year_check",
           "value": "\"pdtp_period_closures\".\"year\" BETWEEN 2024 AND 2100"
@@ -38754,107 +38528,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.prevention_karin_channel_notices": {
-      "name": "prevention_karin_channel_notices",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "period": {
-          "name": "period",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "noticed_on": {
-          "name": "noticed_on",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "medium": {
-          "name": "medium",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "evidence_path": {
-          "name": "evidence_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "notes": {
-          "name": "notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by_user_id": {
-          "name": "created_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "prevention_karin_channel_notices_period_unique": {
-          "name": "prevention_karin_channel_notices_period_unique",
-          "columns": [
-            {
-              "expression": "period",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "prevention_karin_channel_notices_created_by_user_id_users_id_fk": {
-          "name": "prevention_karin_channel_notices_created_by_user_id_users_id_fk",
-          "tableFrom": "prevention_karin_channel_notices",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "prevention_karin_channel_notices_period_valid": {
-          "name": "prevention_karin_channel_notices_period_valid",
-          "value": "\"prevention_karin_channel_notices\".\"period\" ~ '^[0-9]{4}-S[12]$'"
-        },
-        "prevention_karin_channel_notices_medium_valid": {
-          "name": "prevention_karin_channel_notices_medium_valid",
-          "value": "\"prevention_karin_channel_notices\".\"medium\" IN ('correo', 'intranet', 'diario_mural', 'reunion', 'otro')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.prevention_privacy_deliveries": {
       "name": "prevention_privacy_deliveries",
       "schema": "",
@@ -39869,54 +39542,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "received_at": {
-          "name": "received_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "channel": {
-          "name": "channel",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "derivation_due_at": {
-          "name": "derivation_due_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "derived_to_dt_at": {
-          "name": "derived_to_dt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "investigation_due_at": {
-          "name": "investigation_due_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "report_sent_to_dt_at": {
-          "name": "report_sent_to_dt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "protective_measures_at": {
-          "name": "protective_measures_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "closed_at": {
-          "name": "closed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_by_user_id": {
           "name": "created_by_user_id",
           "type": "text",
@@ -39948,21 +39573,6 @@
             },
             {
               "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "prevention_reserved_case_investigation_due_idx": {
-          "name": "prevention_reserved_case_investigation_due_idx",
-          "columns": [
-            {
-              "expression": "investigation_due_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -40014,10 +39624,6 @@
       },
       "policies": {},
       "checkConstraints": {
-        "prevention_reserved_case_channel_valid": {
-          "name": "prevention_reserved_case_channel_valid",
-          "value": "\"prevention_reserved_cases\".\"channel\" IS NULL OR \"prevention_reserved_cases\".\"channel\" IN ('presencial', 'correo', 'formulario', 'telefono', 'otro')"
-        },
         "prevention_reserved_case_category_valid": {
           "name": "prevention_reserved_case_category_valid",
           "value": "\"prevention_reserved_cases\".\"category\" IN ('ley_karin', 'denuncia_reservada', 'investigacion_interna')"
@@ -46541,19 +46147,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "sensitive_groups": {
-          "name": "sensitive_groups",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "differentiated_measure": {
-          "name": "differentiated_measure",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "special_methodology_reference": {
           "name": "special_methodology_reference",
           "type": "text",
@@ -48984,127 +48577,6 @@
           "tableTo": "worksites",
           "columnsFrom": [
             "worksite_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.sst_document_risk_links": {
-      "name": "sst_document_risk_links",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "document_id": {
-          "name": "document_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "risk_entry_id": {
-          "name": "risk_entry_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by_user_id": {
-          "name": "created_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "sst_document_risk_links_unique": {
-          "name": "sst_document_risk_links_unique",
-          "columns": [
-            {
-              "expression": "document_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "risk_entry_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "sst_document_risk_links_entry_idx": {
-          "name": "sst_document_risk_links_entry_idx",
-          "columns": [
-            {
-              "expression": "risk_entry_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "sst_document_risk_links_document_id_sst_documents_id_fk": {
-          "name": "sst_document_risk_links_document_id_sst_documents_id_fk",
-          "tableFrom": "sst_document_risk_links",
-          "tableTo": "sst_documents",
-          "columnsFrom": [
-            "document_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "sst_document_risk_links_created_by_user_id_users_id_fk": {
-          "name": "sst_document_risk_links_created_by_user_id_users_id_fk",
-          "tableFrom": "sst_document_risk_links",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "sst_doc_risk_link_entry_fk": {
-          "name": "sst_doc_risk_link_entry_fk",
-          "tableFrom": "sst_document_risk_links",
-          "tableTo": "prevention_risk_entries",
-          "columnsFrom": [
-            "risk_entry_id"
           ],
           "columnsTo": [
             "id"
@@ -55413,484 +54885,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.prevention_committee_document_deliveries": {
-      "name": "prevention_committee_document_deliveries",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "committee_id": {
-          "name": "committee_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ref_type": {
-          "name": "ref_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ref_id": {
-          "name": "ref_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "delivered_on": {
-          "name": "delivered_on",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "received_by_name": {
-          "name": "received_by_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "notes": {
-          "name": "notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by_user_id": {
-          "name": "created_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "prevention_committee_deliveries_committee_idx": {
-          "name": "prevention_committee_deliveries_committee_idx",
-          "columns": [
-            {
-              "expression": "committee_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "delivered_on",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "prevention_committee_deliveries_ref_unique": {
-          "name": "prevention_committee_deliveries_ref_unique",
-          "columns": [
-            {
-              "expression": "committee_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "ref_type",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "ref_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"prevention_committee_document_deliveries\".\"ref_id\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "cphs_delivery_committee_fk": {
-          "name": "cphs_delivery_committee_fk",
-          "tableFrom": "prevention_committee_document_deliveries",
-          "tableTo": "prevention_committees",
-          "columnsFrom": [
-            "committee_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "cphs_delivery_creator_fk": {
-          "name": "cphs_delivery_creator_fk",
-          "tableFrom": "prevention_committee_document_deliveries",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "prevention_committee_deliveries_kind_valid": {
-          "name": "prevention_committee_deliveries_kind_valid",
-          "value": "\"prevention_committee_document_deliveries\".\"kind\" IN ('miper', 'programa', 'pts', 'riohs', 'informe_mensual', 'acta', 'otro')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.prevention_committee_elections": {
-      "name": "prevention_committee_elections",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "committee_id": {
-          "name": "committee_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "held_on": {
-          "name": "held_on",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "minutes_path": {
-          "name": "minutes_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "eligible_voters": {
-          "name": "eligible_voters",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "votes_cast": {
-          "name": "votes_cast",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "results": {
-          "name": "results",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "dt_registration_due_on": {
-          "name": "dt_registration_due_on",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "dt_registered_on": {
-          "name": "dt_registered_on",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "dt_reference": {
-          "name": "dt_reference",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by_user_id": {
-          "name": "created_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "prevention_committee_elections_committee_idx": {
-          "name": "prevention_committee_elections_committee_idx",
-          "columns": [
-            {
-              "expression": "committee_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "held_on",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "prevention_committee_elections_created_by_user_id_users_id_fk": {
-          "name": "prevention_committee_elections_created_by_user_id_users_id_fk",
-          "tableFrom": "prevention_committee_elections",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "cphs_election_committee_fk": {
-          "name": "cphs_election_committee_fk",
-          "tableFrom": "prevention_committee_elections",
-          "tableTo": "prevention_committees",
-          "columnsFrom": [
-            "committee_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "prevention_committee_elections_votes_valid": {
-          "name": "prevention_committee_elections_votes_valid",
-          "value": "\"prevention_committee_elections\".\"votes_cast\" IS NULL OR \"prevention_committee_elections\".\"eligible_voters\" IS NULL OR (\"prevention_committee_elections\".\"votes_cast\" >= 0 AND \"prevention_committee_elections\".\"votes_cast\" <= \"prevention_committee_elections\".\"eligible_voters\")"
-        },
-        "prevention_committee_elections_dt_valid": {
-          "name": "prevention_committee_elections_dt_valid",
-          "value": "\"prevention_committee_elections\".\"dt_registered_on\" IS NULL OR length(trim(coalesce(\"prevention_committee_elections\".\"dt_reference\", ''))) >= 3"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.prevention_committee_meeting_suggestions": {
-      "name": "prevention_committee_meeting_suggestions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "committee_id": {
-          "name": "committee_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "worksite_id": {
-          "name": "worksite_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_ref": {
-          "name": "source_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "resolved_meeting_id": {
-          "name": "resolved_meeting_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "dismissed_at": {
-          "name": "dismissed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "dismissed_by_user_id": {
-          "name": "dismissed_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "dismiss_reason": {
-          "name": "dismiss_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "prevention_committee_suggestions_source_unique": {
-          "name": "prevention_committee_suggestions_source_unique",
-          "columns": [
-            {
-              "expression": "committee_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "source_ref",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "cphs_suggestion_committee_fk": {
-          "name": "cphs_suggestion_committee_fk",
-          "tableFrom": "prevention_committee_meeting_suggestions",
-          "tableTo": "prevention_committees",
-          "columnsFrom": [
-            "committee_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "cphs_suggestion_worksite_fk": {
-          "name": "cphs_suggestion_worksite_fk",
-          "tableFrom": "prevention_committee_meeting_suggestions",
-          "tableTo": "worksites",
-          "columnsFrom": [
-            "worksite_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "cphs_suggestion_meeting_fk": {
-          "name": "cphs_suggestion_meeting_fk",
-          "tableFrom": "prevention_committee_meeting_suggestions",
-          "tableTo": "prevention_committee_meetings",
-          "columnsFrom": [
-            "resolved_meeting_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "cphs_suggestion_dismisser_fk": {
-          "name": "cphs_suggestion_dismisser_fk",
-          "tableFrom": "prevention_committee_meeting_suggestions",
-          "tableTo": "users",
-          "columnsFrom": [
-            "dismissed_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "prevention_committee_suggestions_reason_valid": {
-          "name": "prevention_committee_suggestions_reason_valid",
-          "value": "\"prevention_committee_meeting_suggestions\".\"reason\" IN ('accidente_grave', 'accidente_fatal', 'riesgo_grave_inminente', 'peticion_conjunta')"
-        },
-        "prevention_committee_suggestions_dismiss_valid": {
-          "name": "prevention_committee_suggestions_dismiss_valid",
-          "value": "(\"prevention_committee_meeting_suggestions\".\"dismissed_at\" IS NULL AND \"prevention_committee_meeting_suggestions\".\"dismiss_reason\" IS NULL) OR (\"prevention_committee_meeting_suggestions\".\"dismissed_at\" IS NOT NULL AND length(trim(\"prevention_committee_meeting_suggestions\".\"dismiss_reason\")) >= 5)"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.prevention_committee_meetings": {
       "name": "prevention_committee_meetings",
       "schema": "",
@@ -55953,18 +54947,6 @@
         "sent_to_management_at": {
           "name": "sent_to_management_at",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "extraordinary_reason": {
-          "name": "extraordinary_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "trigger_ref": {
-          "name": "trigger_ref",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -56185,18 +55167,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "orientation_course_on": {
-          "name": "orientation_course_on",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "orientation_course_path": {
-          "name": "orientation_course_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "status": {
           "name": "status",
@@ -57199,12 +56169,6 @@
         "ended_at": {
           "name": "ended_at",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "assembly_minutes_path": {
-          "name": "assembly_minutes_path",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -61637,30 +60601,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "received_info_types": {
-          "name": "received_info_types",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "inspector_name": {
-          "name": "inspector_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "act_date": {
-          "name": "act_date",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "compliance_due_on": {
-          "name": "compliance_due_on",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "closed_at": {
           "name": "closed_at",
           "type": "timestamp with time zone",
@@ -62277,12 +61217,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "position_id": {
-          "name": "position_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "preferred_family_id": {
           "name": "preferred_family_id",
           "type": "text",
@@ -62407,19 +61341,6 @@
           "tableTo": "prevention_risk_entries",
           "columnsFrom": [
             "risk_entry_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "prevention_epp_requirements_position_id_worker_positions_id_fk": {
-          "name": "prevention_epp_requirements_position_id_worker_positions_id_fk",
-          "tableFrom": "prevention_epp_requirements",
-          "tableTo": "worker_positions",
-          "columnsFrom": [
-            "position_id"
           ],
           "columnsTo": [
             "id"
@@ -62881,36 +61802,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "selection_method": {
-          "name": "selection_method",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "consent": {
-          "name": "consent",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "numeric_result": {
-          "name": "numeric_result",
-          "type": "numeric(6, 3)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "result_unit": {
-          "name": "result_unit",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "riohs_version_id": {
-          "name": "riohs_version_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -63001,19 +61892,6 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
-        },
-        "alcohol_tests_riohs_version_id_sst_document_versions_id_fk": {
-          "name": "alcohol_tests_riohs_version_id_sst_document_versions_id_fk",
-          "tableFrom": "alcohol_tests",
-          "tableTo": "sst_document_versions",
-          "columnsFrom": [
-            "riohs_version_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -63023,22 +61901,6 @@
         "alcohol_tests_result_valid": {
           "name": "alcohol_tests_result_valid",
           "value": "\"alcohol_tests\".\"result\" IN ('negativo', 'positivo')"
-        },
-        "alcohol_tests_selection_method_valid": {
-          "name": "alcohol_tests_selection_method_valid",
-          "value": "\"alcohol_tests\".\"selection_method\" IS NULL OR \"alcohol_tests\".\"selection_method\" IN ('sorteo', 'sospecha_fundada', 'programado')"
-        },
-        "alcohol_tests_consent_valid": {
-          "name": "alcohol_tests_consent_valid",
-          "value": "\"alcohol_tests\".\"consent\" IS NULL OR \"alcohol_tests\".\"consent\" IN ('otorgado', 'rechazado')"
-        },
-        "alcohol_tests_numeric_result_valid": {
-          "name": "alcohol_tests_numeric_result_valid",
-          "value": "\"alcohol_tests\".\"numeric_result\" IS NULL OR (\"alcohol_tests\".\"numeric_result\" >= 0 AND \"alcohol_tests\".\"result_unit\" IS NOT NULL)"
-        },
-        "alcohol_tests_result_unit_valid": {
-          "name": "alcohol_tests_result_unit_valid",
-          "value": "\"alcohol_tests\".\"result_unit\" IS NULL OR \"alcohol_tests\".\"result_unit\" IN ('mg_l', 'g_l')"
         },
         "alcohol_tests_subject_valid": {
           "name": "alcohol_tests_subject_valid",
@@ -64950,7 +63812,7 @@
       "checkConstraints": {
         "prevention_evidence_uploads_domain_check": {
           "name": "prevention_evidence_uploads_domain_check",
-          "value": "\"prevention_evidence_uploads\".\"domain\" IN ('campaign', 'cgrd', 'hygiene', 'capa', 'miper', 'signature', 'course', 'riohs', 'indicators', 'karin', 'cphs', 'expert', 'pdtp_eval')"
+          "value": "\"prevention_evidence_uploads\".\"domain\" IN ('campaign', 'cgrd', 'hygiene', 'capa', 'miper', 'signature', 'course', 'riohs', 'indicators')"
         },
         "prevention_evidence_uploads_sha256_check": {
           "name": "prevention_evidence_uploads_sha256_check",
@@ -67181,208 +66043,6 @@
         "prevention_signatures_void_consistent": {
           "name": "prevention_signatures_void_consistent",
           "value": "(\"prevention_signatures\".\"voided_at\" IS NULL) = (\"prevention_signatures\".\"voided_by_user_id\" IS NULL)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.prevention_experts": {
-      "name": "prevention_experts",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "worker_id": {
-          "name": "worker_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "full_name": {
-          "name": "full_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rut": {
-          "name": "rut",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "seremi_registration": {
-          "name": "seremi_registration",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "seremi_registration_path": {
-          "name": "seremi_registration_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "category": {
-          "name": "category",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "weekly_hours": {
-          "name": "weekly_hours",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "contract_kind": {
-          "name": "contract_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "transitory_art1": {
-          "name": "transitory_art1",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "valid_from": {
-          "name": "valid_from",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "valid_to": {
-          "name": "valid_to",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "is_active": {
-          "name": "is_active",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "created_by_user_id": {
-          "name": "created_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "prevention_experts_active_idx": {
-          "name": "prevention_experts_active_idx",
-          "columns": [
-            {
-              "expression": "is_active",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "valid_from",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "prevention_experts_user_id_users_id_fk": {
-          "name": "prevention_experts_user_id_users_id_fk",
-          "tableFrom": "prevention_experts",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "prevention_experts_worker_id_workers_id_fk": {
-          "name": "prevention_experts_worker_id_workers_id_fk",
-          "tableFrom": "prevention_experts",
-          "tableTo": "workers",
-          "columnsFrom": [
-            "worker_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "prevention_experts_created_by_user_id_users_id_fk": {
-          "name": "prevention_experts_created_by_user_id_users_id_fk",
-          "tableFrom": "prevention_experts",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "prevention_experts_name_valid": {
-          "name": "prevention_experts_name_valid",
-          "value": "length(trim(\"prevention_experts\".\"full_name\")) >= 3"
-        },
-        "prevention_experts_category_valid": {
-          "name": "prevention_experts_category_valid",
-          "value": "\"prevention_experts\".\"category\" IN ('tecnico', 'profesional')"
-        },
-        "prevention_experts_contract_valid": {
-          "name": "prevention_experts_contract_valid",
-          "value": "\"prevention_experts\".\"contract_kind\" IN ('planta', 'honorarios', 'externo')"
-        },
-        "prevention_experts_hours_valid": {
-          "name": "prevention_experts_hours_valid",
-          "value": "\"prevention_experts\".\"weekly_hours\" IS NULL OR (\"prevention_experts\".\"weekly_hours\" > 0 AND \"prevention_experts\".\"weekly_hours\" <= 60)"
-        },
-        "prevention_experts_validity_valid": {
-          "name": "prevention_experts_validity_valid",
-          "value": "\"prevention_experts\".\"valid_to\" IS NULL OR \"prevention_experts\".\"valid_to\" >= \"prevention_experts\".\"valid_from\""
         }
       },
       "isRLSEnabled": false
@@ -85461,6 +84121,278 @@
         "prevention_inspection_intake_page_size_valid": {
           "name": "prevention_inspection_intake_page_size_valid",
           "value": "\"prevention_inspection_intake_pages\".\"file_size\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.approval_tiers": {
+      "name": "approval_tiers",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "request_type": {
+          "name": "request_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "min_amount_clp": {
+          "name": "min_amount_clp",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "max_amount_clp": {
+          "name": "max_amount_clp",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "required_permission": {
+          "name": "required_permission",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "approval_tiers_request_type_active_idx": {
+          "name": "approval_tiers_request_type_active_idx",
+          "columns": [
+            {
+              "expression": "request_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "active",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "min_amount_clp",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "approval_tiers_request_type_nonempty": {
+          "name": "approval_tiers_request_type_nonempty",
+          "value": "length(trim(\"approval_tiers\".\"request_type\")) > 0"
+        },
+        "approval_tiers_required_permission_nonempty": {
+          "name": "approval_tiers_required_permission_nonempty",
+          "value": "length(trim(\"approval_tiers\".\"required_permission\")) > 0"
+        },
+        "approval_tiers_min_amount_non_negative": {
+          "name": "approval_tiers_min_amount_non_negative",
+          "value": "\"approval_tiers\".\"min_amount_clp\" >= 0"
+        },
+        "approval_tiers_max_amount_range": {
+          "name": "approval_tiers_max_amount_range",
+          "value": "\"approval_tiers\".\"max_amount_clp\" IS NULL OR \"approval_tiers\".\"max_amount_clp\" >= \"approval_tiers\".\"min_amount_clp\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.setting_rate_versions": {
+      "name": "setting_rate_versions",
+      "schema": "",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "effective_from": {
+          "name": "effective_from",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "numeric(14, 4)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_email": {
+          "name": "created_by_email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "setting_rate_versions_created_by_users_id_fk": {
+          "name": "setting_rate_versions_created_by_users_id_fk",
+          "tableFrom": "setting_rate_versions",
+          "tableTo": "users",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "setting_rate_versions_pk": {
+          "name": "setting_rate_versions_pk",
+          "columns": [
+            "key",
+            "effective_from"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "setting_rate_versions_value_non_negative": {
+          "name": "setting_rate_versions_value_non_negative",
+          "value": "\"setting_rate_versions\".\"value\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.worksite_fuel_settings": {
+      "name": "worksite_fuel_settings",
+      "schema": "",
+      "columns": {
+        "worksite_id": {
+          "name": "worksite_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "cycle_normal_pct": {
+          "name": "cycle_normal_pct",
+          "type": "numeric(5, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cycle_warning_pct": {
+          "name": "cycle_warning_pct",
+          "type": "numeric(5, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "worksite_fuel_settings_worksite_id_worksites_id_fk": {
+          "name": "worksite_fuel_settings_worksite_id_worksites_id_fk",
+          "tableFrom": "worksite_fuel_settings",
+          "tableTo": "worksites",
+          "columnsFrom": [
+            "worksite_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "worksite_fuel_settings_updated_by_users_id_fk": {
+          "name": "worksite_fuel_settings_updated_by_users_id_fk",
+          "tableFrom": "worksite_fuel_settings",
+          "tableTo": "users",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "worksite_fuel_settings_cycle_normal_range": {
+          "name": "worksite_fuel_settings_cycle_normal_range",
+          "value": "\"worksite_fuel_settings\".\"cycle_normal_pct\" IS NULL OR \"worksite_fuel_settings\".\"cycle_normal_pct\" >= 0"
+        },
+        "worksite_fuel_settings_cycle_warning_range": {
+          "name": "worksite_fuel_settings_cycle_warning_range",
+          "value": "\"worksite_fuel_settings\".\"cycle_warning_pct\" IS NULL OR \"worksite_fuel_settings\".\"cycle_warning_pct\" >= 0"
         }
       },
       "isRLSEnabled": false

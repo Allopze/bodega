@@ -268,12 +268,10 @@ export const workerDeliverySchema = z.object({
  * fechada en un período ya informado —y acreditar allí la actividad N°62 del
  * PDTP, porque el servicio usa esa misma fecha como `occurredAt`—.
  *
- * ⚠️ **Valor por defecto pendiente de confirmación.** La auditoría constata el
- * vacío pero no declara cuál es el plazo aceptable, y no corresponde inventarlo
- * en silencio: 90 días es un tope operacional prudente —cubre holgadamente el
- * rezago normal de un comprobante en papel— que Prevención y Administración
- * deben confirmar o cambiar. Está aquí, con nombre y en un solo sitio, para que
- * cambiarlo sea una línea y no una búsqueda.
+ * El plazo ya no es una constante cerrada: se administra en
+ * `warehouse.delivery_backdating_days` (Bodega) y llega acá como argumento. Este
+ * valor es el **default documentado** (y el respaldo de los esquemas puros, que
+ * no leen la BD).
  *
  * Lo que este tope **no** decide: si una entrega retroactiva debe acreditar en
  * el período del hecho o en el de su registro. Eso sigue igual (acredita en el
@@ -283,20 +281,34 @@ export const workerDeliverySchema = z.object({
  */
 export const MAX_DELIVERY_BACKDATING_DAYS = 90
 
-/** La fecha civil chilena más antigua que admite una entrega registrada hoy. */
-export function earliestDeliveryDate(today: string = todayInChile()): string {
-  return addDaysToPlainDate(today, -MAX_DELIVERY_BACKDATING_DAYS)
+/**
+ * La fecha civil chilena más antigua que admite una entrega registrada hoy.
+ * `maxDays` viene del ajuste (`getWarehouseBackdatingDays`); no se lee la BD
+ * aquí para que la validación siga siendo pura y probable sin Postgres.
+ */
+export function earliestDeliveryDate(
+  today: string = todayInChile(),
+  maxDays: number = MAX_DELIVERY_BACKDATING_DAYS,
+): string {
+  return addDaysToPlainDate(today, -maxDays)
 }
 
 /**
  * Accionable a propósito: decir "fecha inválida" deja al bodeguero sin saber
  * qué hacer con un comprobante de hace un año que sí existe.
+ *
+ * No remite a un ajuste inexistente: el plazo está en Administración ›
+ * Parámetros de negocio › Bodega y eso es lo que dice el mensaje.
  */
-export function backdatedDeliveryMessage(today: string = todayInChile()): string {
-  return `La entrega no puede fecharse antes del ${earliestDeliveryDate(today)} `
-    + `(${MAX_DELIVERY_BACKDATING_DAYS} días de retroactividad). `
+export function backdatedDeliveryMessage(
+  today: string = todayInChile(),
+  maxDays: number = MAX_DELIVERY_BACKDATING_DAYS,
+): string {
+  const unit = maxDays === 1 ? "día" : "días"
+  return `La entrega no puede fecharse antes del ${earliestDeliveryDate(today, maxDays)} `
+    + `(${maxDays} ${unit} de retroactividad). `
     + "Si el comprobante es más antiguo, regístralo con una fecha dentro del plazo "
-    + "y explica el desfase en las notas, o pide a Administración que confirme el plazo."
+    + "y explica el desfase en las notas; el plazo se cambia en Administración › Parámetros de negocio › Bodega."
 }
 
 // ── Physical stock delivery to worker ───────────────────────────────────────
@@ -313,64 +325,76 @@ export const workerStockDeliveryItemSchema = z.object({
   ...eppReturnFields,
 })
 
-export const workerStockDeliverySchema = z.object({
-  sourceWorksiteId: z.string().min(1, "Selecciona la bodega de origen"),
-  workerId: z.string().min(1, "Selecciona un trabajador"),
-  // Fecha operacional del comprobante. Opcional: ausente ⇒ hoy. Nunca futura, y
-  // con la retroactividad acotada por `MAX_DELIVERY_BACKDATING_DAYS`.
-  deliveredAt: z.string()
-    .refine(isRealIsoDate, "Fecha de entrega inválida")
-    .refine((value) => value <= todayInChile(), "La entrega no puede tener fecha futura")
-    // `superRefine` y no `refine`: el mensaje nombra la fecha del borde, que se
-    // calcula al validar y no al cargar el módulo (un servidor vive más de un
-    // día).
-    .superRefine((value, ctx) => {
-      const today = todayInChile()
-      if (value >= earliestDeliveryDate(today)) return
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: backdatedDeliveryMessage(today) })
-    })
-    .optional(),
-  receiverName: z.string().trim().max(120).nullable().optional().or(z.literal("")),
-  notes: z.string().trim().max(500).nullable().optional().or(z.literal("")),
-  items: z.array(workerStockDeliveryItemSchema)
-    .min(1, "Agrega al menos un producto")
-    .max(50, "Máximo 50 productos por entrega"),
-}).superRefine((data, context) => {
-  const productIds = new Set<string>()
-  const requestItemIds = new Set<string>()
-
-  data.items.forEach((item, index) => {
-    // ENT-002: la coherencia del canje se comprueba por línea y con la ruta de
-    // la línea, para que el error aterrice en el campo que lo causó.
-    for (const issue of eppReturnIssues(item)) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["items", index, issue.path],
-        message: issue.message,
+/**
+ * Schemas de la entrega a trabajador con el plazo de retroactividad recibido.
+ *
+ * Es una fábrica y no una constante porque el plazo es un ajuste
+ * (`warehouse.delivery_backdating_days`): el servidor lo lee y construye el
+ * esquema con ese máximo. `workerStockDeliverySchema` queda como la instancia
+ * con el default, la que usan los llamadores que todavía no leen el ajuste.
+ */
+export function workerStockDeliverySchemaWithMax(maxDays: number = MAX_DELIVERY_BACKDATING_DAYS) {
+  return z.object({
+    sourceWorksiteId: z.string().min(1, "Selecciona la bodega de origen"),
+    workerId: z.string().min(1, "Selecciona un trabajador"),
+    // Fecha operacional del comprobante. Opcional: ausente ⇒ hoy. Nunca futura, y
+    // con la retroactividad acotada por el máximo recibido.
+    deliveredAt: z.string()
+      .refine(isRealIsoDate, "Fecha de entrega inválida")
+      .refine((value) => value <= todayInChile(), "La entrega no puede tener fecha futura")
+      // `superRefine` y no `refine`: el mensaje nombra la fecha del borde, que se
+      // calcula al validar y no al cargar el módulo (un servidor vive más de un
+      // día).
+      .superRefine((value, ctx) => {
+        const today = todayInChile()
+        if (value >= earliestDeliveryDate(today, maxDays)) return
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: backdatedDeliveryMessage(today, maxDays) })
       })
-    }
+      .optional(),
+    receiverName: z.string().trim().max(120).nullable().optional().or(z.literal("")),
+    notes: z.string().trim().max(500).nullable().optional().or(z.literal("")),
+    items: z.array(workerStockDeliveryItemSchema)
+      .min(1, "Agrega al menos un producto")
+      .max(50, "Máximo 50 productos por entrega"),
+  }).superRefine((data, context) => {
+    const productIds = new Set<string>()
+    const requestItemIds = new Set<string>()
 
-    if (productIds.has(item.productId)) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["items", index, "productId"],
-        message: "No repitas un producto en la entrega",
-      })
-    }
-    productIds.add(item.productId)
-
-    if (item.requestItemId) {
-      if (requestItemIds.has(item.requestItemId)) {
+    data.items.forEach((item, index) => {
+      // ENT-002: la coherencia del canje se comprueba por línea y con la ruta de
+      // la línea, para que el error aterrice en el campo que lo causó.
+      for (const issue of eppReturnIssues(item)) {
         context.addIssue({
           code: z.ZodIssueCode.custom,
-          path: ["items", index, "requestItemId"],
-          message: "No repitas un ítem de solicitud en la entrega",
+          path: ["items", index, issue.path],
+          message: issue.message,
         })
       }
-      requestItemIds.add(item.requestItemId)
-    }
+
+      if (productIds.has(item.productId)) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["items", index, "productId"],
+          message: "No repitas un producto en la entrega",
+        })
+      }
+      productIds.add(item.productId)
+
+      if (item.requestItemId) {
+        if (requestItemIds.has(item.requestItemId)) {
+          context.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["items", index, "requestItemId"],
+            message: "No repitas un ítem de solicitud en la entrega",
+          })
+        }
+        requestItemIds.add(item.requestItemId)
+      }
+    })
   })
-})
+}
+
+export const workerStockDeliverySchema = workerStockDeliverySchemaWithMax(MAX_DELIVERY_BACKDATING_DAYS)
 
 // ── Stock adjust ────────────────────────────────────────────────────────────
 export const adjustStockSchema = z.object({
