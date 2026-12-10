@@ -1,6 +1,6 @@
 # Ronda de correcciones tras la revisión final (2026-12-09)
 
-Revisiones de origen: `revision-T0.md`, `revision-T1.md`, `revision-T2.md`, `revision-T3.md`, `revision-opus-integridad.md` (este directorio).
+Revisiones de origen: `revision-T0.md`, `revision-T1.md`, `revision-T2.md`, `revision-T3.md` y `revision-opus-integridad.md`, en [`revisiones/`](revisiones/). Son de sólo lectura y anteriores a las correcciones: los hallazgos que citan ya pueden estar resueltos.
 
 ## Sesión principal
 
