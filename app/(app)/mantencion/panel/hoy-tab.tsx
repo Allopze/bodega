@@ -78,6 +78,8 @@ export interface HoyScope {
 export interface HoyFlags {
   canViewOrders: boolean
   canViewInspections: boolean
+  /** Puede cargar el papel del turno (`prevention:inspections:ingest`): el Panel enlaza a «Reportes de turno». */
+  canIngestReports?: boolean
 }
 
 export function hoyFlags(session: Session): HoyFlags {
@@ -85,6 +87,7 @@ export function hoyFlags(session: Session): HoyFlags {
     canViewOrders: can(session, "mant:ot:view_worksite") || can(session, "mant:ot:view_all"),
     // Los reportes de turno son de Inspecciones de Prevención: sin ese permiso no se leen ni se dibujan (UI-PAN-39).
     canViewInspections: can(session, "prevention:inspections:view"),
+    canIngestReports: can(session, "prevention:inspections:ingest"),
   }
 }
 
@@ -428,7 +431,7 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
                   <MaintenanceWorkSection {...trinorma} summary={work?.summary ?? null} includesOrders={work?.includesOrders ?? flags.canViewOrders} />
                   {byFleet && <PautasSection {...common} pautas={pautas} records={records} outOfService={outOfService} ranking={ranking} showRanking={flags.canViewOrders} />}
                   <FormsIndicatorsSection {...trinorma} compliance={compliance} findings={findings} />
-                  {byFleet && flags.canViewInspections && <ReporteEquiposSection {...common} data={reporte} canViewInspections={flags.canViewInspections} />}
+                  {byFleet && flags.canViewInspections && <ReporteEquiposSection {...common} data={reporte} canViewInspections={flags.canViewInspections} canIngestReports={flags.canIngestReports} />}
                 </div>
               </>
             )}

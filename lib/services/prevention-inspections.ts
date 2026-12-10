@@ -89,3 +89,11 @@ export {
 export { remindInspectionReview, remindTemplateApproval } from "./prevention-inspections/reminders"
 
 export { listUnclassifiedDeviationsFor, registerDeviation, removeDeviation } from "./prevention-inspections/deviations"
+
+export {
+  ingestPaperUpload,
+  listIntakePages,
+  getIntakePageForReview,
+  registerIntakePage,
+  discardIntakePage,
+} from "./prevention-inspections/paper-intake"

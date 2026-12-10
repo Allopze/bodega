@@ -48,7 +48,7 @@ Por grupo:
 | Folio EV con huecos (INC-25 / FR-30) | Resuelto | `nextPreventionFolioTx` y `prevention_folio_counters` (0421). Piso en el mayor EV emitido; envío doble con rollback sin hueco; `/admin/folios` ya no ofrece EV (506359868). |
 | T3-4 (carrera al habilitar un permiso de izaje) | Resuelto | `FOR UPDATE` sobre el plan y los accesorios en `assertLiftingPlanReady`; la revisión de Opus no encontró ciclos de locks. |
 | `createPermitType` sin auditoría | Resuelto | Transacción más `recordAudit`. |
-| T3-10 (paros en la carga en lote) | Parcial | La política existe: `holdPolicy` en `completeInspectionRun` (`finding_only` deja el hallazgo sin paro ni aviso) y `holdPolicyForInspectionDate()` (reporte de 48 h o menos: paro y aviso). Falta el uso en `paper-intake.ts`, que vive en `feat/reporte-equipos-carga-lote`: se aplica al fusionar ambas ramas. |
+| T3-10 (paros en la carga en lote) | Resuelto | `holdPolicy` en `completeInspectionRun` (`finding_only` deja el hallazgo sin paro ni aviso) y `holdPolicyForInspectionDate()` (48 h o menos: paro y aviso). Al fusionar con `main` (2026-12-10), `paper-intake.ts` la aplica con el final del día del papel; test PGlite: papel antiguo sin paro, papel de hoy con paro. |
 | Choque de la 0416 con la otra rama | Abierto | La rama que se fusione segunda regenera su 0416 en adelante (la 0421 de esta rama también se renumera si entra segunda). |
 
 **Defectos vecinos que el cierre no corrige.** (a) `listExpertReports` sólo lee cierres del programa activo (GOB-04); (b) «Intolerable/Importante sin medida» en Atención requerida incluye borradores de MIPER; (c) el aviso «Equipo con falla grave» al derivar a CAPA no se suprime en lote (el hallazgo no tiene marca).

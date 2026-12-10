@@ -314,6 +314,8 @@ describe("sidebar navigation", () => {
       // Notas de pedido (UI-NAV-1, `PLACED_NEXT_TO`).
       ["Mantención", "Catálogo de repuestos"],
       ["Mantención", "Registros firmados"],
+      // Carga del papel del turno: declarada por Prevención (permiso `ingest`) y puesta junto a Registros firmados (`PLACED_NEXT_TO`).
+      ["Mantención", "Reportes de turno"],
       // El Historial vive bajo `/mantencion/registros/historicos`: con ítem propio no se confunde con Registros firmados.
       ["Mantención", "Historial de mantenciones"],
       ["Mantención", "Equipos"],
@@ -422,10 +424,22 @@ describe("sidebar navigation", () => {
       expect(hrefsCon(todosMenos("mantencion_equipos"))).toContain("/mantencion/repuestos")
     })
 
-    it("el Historial de mantenciones va justo después de Registros firmados y pide los permisos de su página", () => {
+    it("Reportes de turno va justo después de Registros firmados y lo ve quien puede cargar el papel", () => {
       const items = mantencionItems()
       const labels = items.map((item) => item.label)
-      expect(labels.indexOf("Historial de mantenciones")).toBe(labels.indexOf("Registros firmados") + 1)
+      expect(labels.indexOf("Reportes de turno")).toBe(labels.indexOf("Registros firmados") + 1)
+      const reportes = items.find((item) => item.label === "Reportes de turno")
+      expect(reportes?.href).toBe("/mantencion/reportes-turno")
+      expect(reportes?.permissions).toEqual(["prevention:inspections:ingest"])
+      expect(NAV_ICONS[reportes!.iconName]).toBeDefined()
+      expect(labelsOf(withPermissions(["prevention:inspections:ingest"]))).toContain("Reportes de turno")
+      expect(labelsOf(withPermissions(["mant:records:view_all"]))).not.toContain("Reportes de turno")
+    })
+
+    it("el Historial de mantenciones va después de Registros firmados (con Reportes de turno entre ambos) y pide los permisos de su página", () => {
+      const items = mantencionItems()
+      const labels = items.map((item) => item.label)
+      expect(labels.indexOf("Historial de mantenciones")).toBe(labels.indexOf("Reportes de turno") + 1)
       const historial = items.find((item) => item.label === "Historial de mantenciones")
       expect(historial?.href).toBe("/mantencion/registros/historicos")
       expect(historial?.permissions).toEqual(["mant:records:view_worksite", "mant:records:view_all"])

@@ -1,5 +1,5 @@
 {
-  "id": "2107022a-ceca-4ec0-8ab8-5f4807308334",
+  "id": "41a3691c-34c0-4013-a890-31fe99348cd4",
   "prevId": "a16dbdba-8f83-4806-a7e0-3f267af9ac5c",
   "version": "7",
   "dialect": "postgresql",
@@ -42435,30 +42435,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "channel": {
-          "name": "channel",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "notified_by_name": {
-          "name": "notified_by_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "received_by_name": {
-          "name": "received_by_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "registered_at": {
-          "name": "registered_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "evidence_reference": {
           "name": "evidence_reference",
           "type": "text",
@@ -42626,11 +42602,7 @@
       "checkConstraints": {
         "prevention_incident_notification_type_valid": {
           "name": "prevention_incident_notification_type_valid",
-          "value": "\"prevention_incident_notifications\".\"notification_type\" IN ('diat', 'diep', 'fatal_dt', 'fatal_seremi', 'restart_authorization', 'mandante')"
-        },
-        "prevention_incident_notification_channel_valid": {
-          "name": "prevention_incident_notification_channel_valid",
-          "value": "\"prevention_incident_notifications\".\"channel\" IS NULL OR \"prevention_incident_notifications\".\"channel\" IN ('telefono', 'portal', 'correo', 'presencial', 'otro')"
+          "value": "\"prevention_incident_notifications\".\"notification_type\" IN ('diat', 'diep', 'fatal_dt', 'fatal_seremi', 'restart_authorization')"
         },
         "prevention_incident_notification_status_valid": {
           "name": "prevention_incident_notification_status_valid",
@@ -43676,24 +43648,6 @@
           "notNull": true,
           "default": false
         },
-        "suspended_at": {
-          "name": "suspended_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "suspended_by_user_id": {
-          "name": "suspended_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "suspended_by_name": {
-          "name": "suspended_by_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "evacuated": {
           "name": "evacuated",
           "type": "boolean",
@@ -43707,12 +43661,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "serious_criteria": {
-          "name": "serious_criteria",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         },
         "source": {
           "name": "source",
@@ -43844,19 +43792,6 @@
           "tableTo": "users",
           "columnsFrom": [
             "reported_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "prevention_incidents_suspended_by_user_id_users_id_fk": {
-          "name": "prevention_incidents_suspended_by_user_id_users_id_fk",
-          "tableFrom": "prevention_incidents",
-          "tableTo": "users",
-          "columnsFrom": [
-            "suspended_by_user_id"
           ],
           "columnsTo": [
             "id"
@@ -52456,6 +52391,252 @@
       },
       "isRLSEnabled": false
     },
+    "public.prevention_inspection_intake_pages": {
+      "name": "prevention_inspection_intake_pages",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "worksite_id": {
+          "name": "worksite_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "template_code": {
+          "name": "template_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'reporte_equipos'"
+        },
+        "batch_id": {
+          "name": "batch_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_file_name": {
+          "name": "source_file_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "page_number": {
+          "name": "page_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mime_type": {
+          "name": "mime_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_size": {
+          "name": "file_size",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "checksum_sha256": {
+          "name": "checksum_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "extraction": {
+          "name": "extraction",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "suggested_date": {
+          "name": "suggested_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "discarded_reason": {
+          "name": "discarded_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "uploaded_by_user_id": {
+          "name": "uploaded_by_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "registered_by_user_id": {
+          "name": "registered_by_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "registered_at": {
+          "name": "registered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "prevention_inspection_intake_page_checksum_uq": {
+          "name": "prevention_inspection_intake_page_checksum_uq",
+          "columns": [
+            {
+              "expression": "worksite_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "checksum_sha256",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"prevention_inspection_intake_pages\".\"status\" <> 'discarded'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "prevention_inspection_intake_page_queue_idx": {
+          "name": "prevention_inspection_intake_page_queue_idx",
+          "columns": [
+            {
+              "expression": "worksite_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "pii_page_worksite_fk": {
+          "name": "pii_page_worksite_fk",
+          "tableFrom": "prevention_inspection_intake_pages",
+          "tableTo": "worksites",
+          "columnsFrom": [
+            "worksite_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "pii_page_run_fk": {
+          "name": "pii_page_run_fk",
+          "tableFrom": "prevention_inspection_intake_pages",
+          "tableTo": "prevention_inspection_runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "pii_page_uploader_fk": {
+          "name": "pii_page_uploader_fk",
+          "tableFrom": "prevention_inspection_intake_pages",
+          "tableTo": "users",
+          "columnsFrom": [
+            "uploaded_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "pii_page_registrar_fk": {
+          "name": "pii_page_registrar_fk",
+          "tableFrom": "prevention_inspection_intake_pages",
+          "tableTo": "users",
+          "columnsFrom": [
+            "registered_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "prevention_inspection_intake_page_status_valid": {
+          "name": "prevention_inspection_intake_page_status_valid",
+          "value": "\"prevention_inspection_intake_pages\".\"status\" IN ('pending', 'registered', 'discarded')"
+        },
+        "prevention_inspection_intake_page_checksum_valid": {
+          "name": "prevention_inspection_intake_page_checksum_valid",
+          "value": "length(\"prevention_inspection_intake_pages\".\"checksum_sha256\") = 64"
+        },
+        "prevention_inspection_intake_page_size_valid": {
+          "name": "prevention_inspection_intake_page_size_valid",
+          "value": "\"prevention_inspection_intake_pages\".\"file_size\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.prevention_inspection_programs": {
       "name": "prevention_inspection_programs",
       "schema": "",
@@ -55739,24 +55920,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "parity_note": {
-          "name": "parity_note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "parity_noted_at": {
-          "name": "parity_noted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "parity_noted_by_user_id": {
-          "name": "parity_noted_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "dissolved_reason": {
           "name": "dissolved_reason",
           "type": "text",
@@ -55822,19 +55985,6 @@
           "tableTo": "worksites",
           "columnsFrom": [
             "worksite_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "prevention_committees_parity_noted_by_user_id_users_id_fk": {
-          "name": "prevention_committees_parity_noted_by_user_id_users_id_fk",
-          "tableFrom": "prevention_committees",
-          "tableTo": "users",
-          "columnsFrom": [
-            "parity_noted_by_user_id"
           ],
           "columnsTo": [
             "id"

@@ -347,6 +347,8 @@ describe("module-toggles service", () => {
       expect(resolveModuleRoute("/mantencion/ir")).toEqual({ moduleId: "mantencion_equipos", submoduleHref: undefined })
       expect(resolveModuleRoute("/mantencion/registros/historicos/importar")).toEqual({ moduleId: "mantencion_equipos", submoduleHref: "/mantencion/registros/historicos" })
       expect(resolveModuleRoute("/mantencion/registros/rec-1")).toEqual({ moduleId: "mantencion_equipos", submoduleHref: "/mantencion/registros" })
+      // Reportes de turno es de Prevención (permiso `ingest`) aunque viva bajo `/mantencion`: su interruptor es el de Prevención.
+      expect(resolveModuleRoute("/mantencion/reportes-turno/inspg-1")).toEqual({ moduleId: "prevention", submoduleHref: "/mantencion/reportes-turno" })
       // La app del mecánico salió del menú (PWA aparte): su ruta, su login y su
       // sincronización siguen bajo el interruptor de Mantención de equipos.
       expect(resolveModuleRoute("/m/mantencion")).toEqual({ moduleId: "mantencion_equipos", submoduleHref: "/mantencion/registros" })

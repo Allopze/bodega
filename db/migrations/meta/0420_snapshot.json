@@ -1,6 +1,6 @@
 {
-  "id": "c0479810-59ed-44e5-96a4-56bfcb237bfd",
-  "prevId": "4982cc7c-9ff0-4110-a4af-86bf4654ba3e",
+  "id": "4982cc7c-9ff0-4110-a4af-86bf4654ba3e",
+  "prevId": "e931b491-6f65-4bf3-901d-724665afb337",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -39539,29 +39539,11 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
-        },
-        "removed_at": {
-          "name": "removed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "removed_by_user_id": {
-          "name": "removed_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "removal_reason": {
-          "name": "removal_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
-        "prevention_reserved_case_member_active_unique": {
-          "name": "prevention_reserved_case_member_active_unique",
+        "prevention_reserved_case_member_unique": {
+          "name": "prevention_reserved_case_member_unique",
           "columns": [
             {
               "expression": "case_id",
@@ -39577,7 +39559,6 @@
             }
           ],
           "isUnique": true,
-          "where": "\"prevention_reserved_case_members\".\"removed_at\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -39637,19 +39618,6 @@
           ],
           "onDelete": "restrict",
           "onUpdate": "no action"
-        },
-        "prevention_reserved_case_members_removed_by_user_id_users_id_fk": {
-          "name": "prevention_reserved_case_members_removed_by_user_id_users_id_fk",
-          "tableFrom": "prevention_reserved_case_members",
-          "tableTo": "users",
-          "columnsFrom": [
-            "removed_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -39659,10 +39627,6 @@
         "prevention_reserved_case_member_role_valid": {
           "name": "prevention_reserved_case_member_role_valid",
           "value": "\"prevention_reserved_case_members\".\"member_role\" IN ('investigador', 'revisor', 'custodio')"
-        },
-        "prevention_reserved_case_member_removal_consistent": {
-          "name": "prevention_reserved_case_member_removal_consistent",
-          "value": "(\"prevention_reserved_case_members\".\"removed_at\" IS NULL) = (\"prevention_reserved_case_members\".\"removed_by_user_id\" IS NULL) AND (\"prevention_reserved_case_members\".\"removed_at\" IS NULL OR length(\"prevention_reserved_case_members\".\"removal_reason\") >= 5)"
         }
       },
       "isRLSEnabled": false
@@ -66939,18 +66903,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "pdtp_accreditation_status": {
-          "name": "pdtp_accreditation_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pdtp_accreditation_checked_at": {
-          "name": "pdtp_accreditation_checked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "voided_at": {
           "name": "voided_at",
           "type": "timestamp with time zone",
@@ -67200,10 +67152,6 @@
         "prevention_risk_info_void_consistent": {
           "name": "prevention_risk_info_void_consistent",
           "value": "(\"prevention_risk_info_records\".\"status\" = 'anulado') = (\"prevention_risk_info_records\".\"voided_at\" IS NOT NULL)"
-        },
-        "prevention_risk_info_pdtp_status_valid": {
-          "name": "prevention_risk_info_pdtp_status_valid",
-          "value": "\"prevention_risk_info_records\".\"pdtp_accreditation_status\" IS NULL OR \"prevention_risk_info_records\".\"pdtp_accreditation_status\" IN ('acreditada', 'sin_obligacion', 'error')"
         }
       },
       "isRLSEnabled": false
@@ -67320,18 +67268,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "client_ip": {
-          "name": "client_ip",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "user_agent": {
-          "name": "user_agent",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -67340,22 +67276,6 @@
         }
       },
       "indexes": {
-        "prevention_signatures_image_active_unique": {
-          "name": "prevention_signatures_image_active_unique",
-          "columns": [
-            {
-              "expression": "image_path",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"prevention_signatures\".\"image_path\" IS NOT NULL AND \"prevention_signatures\".\"voided_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "prevention_signatures_subject_idx": {
           "name": "prevention_signatures_subject_idx",
           "columns": [
@@ -87994,6 +87914,252 @@
       },
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.prevention_inspection_intake_pages": {
+      "name": "prevention_inspection_intake_pages",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "worksite_id": {
+          "name": "worksite_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "template_code": {
+          "name": "template_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'reporte_equipos'"
+        },
+        "batch_id": {
+          "name": "batch_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_file_name": {
+          "name": "source_file_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "page_number": {
+          "name": "page_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mime_type": {
+          "name": "mime_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_size": {
+          "name": "file_size",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "checksum_sha256": {
+          "name": "checksum_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "extraction": {
+          "name": "extraction",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "suggested_date": {
+          "name": "suggested_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "discarded_reason": {
+          "name": "discarded_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "uploaded_by_user_id": {
+          "name": "uploaded_by_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "registered_by_user_id": {
+          "name": "registered_by_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "registered_at": {
+          "name": "registered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "prevention_inspection_intake_page_checksum_uq": {
+          "name": "prevention_inspection_intake_page_checksum_uq",
+          "columns": [
+            {
+              "expression": "worksite_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "checksum_sha256",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"prevention_inspection_intake_pages\".\"status\" <> 'discarded'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "prevention_inspection_intake_page_queue_idx": {
+          "name": "prevention_inspection_intake_page_queue_idx",
+          "columns": [
+            {
+              "expression": "worksite_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "pii_page_worksite_fk": {
+          "name": "pii_page_worksite_fk",
+          "tableFrom": "prevention_inspection_intake_pages",
+          "tableTo": "worksites",
+          "columnsFrom": [
+            "worksite_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "pii_page_run_fk": {
+          "name": "pii_page_run_fk",
+          "tableFrom": "prevention_inspection_intake_pages",
+          "tableTo": "prevention_inspection_runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "pii_page_uploader_fk": {
+          "name": "pii_page_uploader_fk",
+          "tableFrom": "prevention_inspection_intake_pages",
+          "tableTo": "users",
+          "columnsFrom": [
+            "uploaded_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "pii_page_registrar_fk": {
+          "name": "pii_page_registrar_fk",
+          "tableFrom": "prevention_inspection_intake_pages",
+          "tableTo": "users",
+          "columnsFrom": [
+            "registered_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "prevention_inspection_intake_page_status_valid": {
+          "name": "prevention_inspection_intake_page_status_valid",
+          "value": "\"prevention_inspection_intake_pages\".\"status\" IN ('pending', 'registered', 'discarded')"
+        },
+        "prevention_inspection_intake_page_checksum_valid": {
+          "name": "prevention_inspection_intake_page_checksum_valid",
+          "value": "length(\"prevention_inspection_intake_pages\".\"checksum_sha256\") = 64"
+        },
+        "prevention_inspection_intake_page_size_valid": {
+          "name": "prevention_inspection_intake_page_size_valid",
+          "value": "\"prevention_inspection_intake_pages\".\"file_size\" > 0"
+        }
+      },
       "isRLSEnabled": false
     }
   },

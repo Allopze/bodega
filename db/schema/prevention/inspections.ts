@@ -460,6 +460,56 @@ export const preventionInspectionRunDocuments = pgTable("prevention_inspection_r
   check("prevention_inspection_run_document_checksum_valid", sql`${table.checksumSha256} IS NULL OR length(${table.checksumSha256}) = 64`),
 ])
 
+/**
+ * Páginas de la carga masiva de «Reporte de Equipos» en papel (2026-12-09).
+ *
+ * El supervisor sube el PDF de CamScanner del día; cada página queda aquí como
+ * PENDIENTE con su lectura local, y una persona la revisa y la registra como la
+ * ejecución del equipo y día (`run_id`). Es una cola de trabajo, no evidencia
+ * firmada: la evidencia es el documento del run, que apunta al mismo archivo.
+ *
+ * El índice único parcial impide cargar dos veces la misma imagen en una faena
+ * sin bloquear la recarga de una página descartada.
+ */
+export const preventionInspectionIntakePages = pgTable("prevention_inspection_intake_pages", {
+  id:                 text("id").primaryKey(),
+  worksiteId:         text("worksite_id").notNull(),
+  templateCode:       text("template_code").notNull().default("reporte_equipos"),
+  /** Una subida (uno o varios archivos) comparte lote. */
+  batchId:            text("batch_id").notNull(),
+  sourceFileName:     text("source_file_name"),
+  pageNumber:         integer("page_number").notNull(),
+  /** Ruta relativa bajo `storage/inspection-evidence/`, nunca el nombre original. */
+  path:               text("path").notNull(),
+  mimeType:           text("mime_type").notNull(),
+  fileSize:           integer("file_size").notNull(),
+  checksumSha256:     text("checksum_sha256").notNull(),
+  /** `PaperReadResult` del lector local. */
+  extraction:         jsonb("extraction").notNull(),
+  /** yyyy-mm-dd: la del nombre del archivo, la indicada al subir o la de hoy. */
+  suggestedDate:      text("suggested_date"),
+  status:             text("status").notNull().default("pending"),
+  runId:              text("run_id"),
+  discardedReason:    text("discarded_reason"),
+  uploadedByUserId:   text("uploaded_by_user_id"),
+  registeredByUserId: text("registered_by_user_id"),
+  registeredAt:       timestamp("registered_at", { withTimezone: true, mode: "string" }),
+  createdAt:          timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [
+  // Nombres explícitos: los autogenerados superan los 63 caracteres de Postgres.
+  foreignKey({ columns: [table.worksiteId], foreignColumns: [worksites.id], name: "pii_page_worksite_fk" }),
+  foreignKey({ columns: [table.runId], foreignColumns: [preventionInspectionRuns.id], name: "pii_page_run_fk" }).onDelete("set null"),
+  foreignKey({ columns: [table.uploadedByUserId], foreignColumns: [users.id], name: "pii_page_uploader_fk" }).onDelete("set null"),
+  foreignKey({ columns: [table.registeredByUserId], foreignColumns: [users.id], name: "pii_page_registrar_fk" }).onDelete("set null"),
+  uniqueIndex("prevention_inspection_intake_page_checksum_uq")
+    .on(table.worksiteId, table.checksumSha256)
+    .where(sql`${table.status} <> 'discarded'`),
+  index("prevention_inspection_intake_page_queue_idx").on(table.worksiteId, table.status, table.createdAt),
+  check("prevention_inspection_intake_page_status_valid", sql`${table.status} IN ('pending', 'registered', 'discarded')`),
+  check("prevention_inspection_intake_page_checksum_valid", sql`length(${table.checksumSha256}) = 64`),
+  check("prevention_inspection_intake_page_size_valid", sql`${table.fileSize} > 0`),
+])
+
 /** Personas que participaron en una inspección no planeada. */
 export const preventionInspectionRunParticipants = pgTable("prevention_inspection_run_participants", {
   id:               text("id").primaryKey(),
@@ -649,3 +699,4 @@ export type PreventionInspectionFinding = typeof preventionInspectionFindings.$i
 export type PreventionDeviationEntry = typeof preventionDeviationCatalog.$inferSelect
 export type PreventionTemplateDeviation = typeof preventionTemplateDeviations.$inferSelect
 export type PreventionInspectionRunDocument = typeof preventionInspectionRunDocuments.$inferSelect
+export type PreventionInspectionIntakePage = typeof preventionInspectionIntakePages.$inferSelect

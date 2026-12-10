@@ -1,6 +1,6 @@
 {
-  "id": "70d37207-1db7-49a1-b0de-3c32d922228c",
-  "prevId": "c0479810-59ed-44e5-96a4-56bfcb237bfd",
+  "id": "c0479810-59ed-44e5-96a4-56bfcb237bfd",
+  "prevId": "4982cc7c-9ff0-4110-a4af-86bf4654ba3e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -36857,12 +36857,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "equipment_vehicle_id": {
-          "name": "equipment_vehicle_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "status": {
           "name": "status",
           "type": "text",
@@ -37120,19 +37114,6 @@
           "onDelete": "set null",
           "onUpdate": "no action"
         },
-        "sst_documents_equipment_vehicle_id_fuel_vehicles_id_fk": {
-          "name": "sst_documents_equipment_vehicle_id_fuel_vehicles_id_fk",
-          "tableFrom": "sst_documents",
-          "tableTo": "fuel_vehicles",
-          "columnsFrom": [
-            "equipment_vehicle_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
         "sst_documents_responsible_user_id_users_id_fk": {
           "name": "sst_documents_responsible_user_id_users_id_fk",
           "tableFrom": "sst_documents",
@@ -37244,36 +37225,6 @@
           "type": "numeric(14, 2)",
           "primaryKey": false,
           "notNull": true
-        },
-        "worker_count_female": {
-          "name": "worker_count_female",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "worker_count_male": {
-          "name": "worker_count_male",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "worked_hours_female": {
-          "name": "worked_hours_female",
-          "type": "numeric(14, 2)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "worked_hours_male": {
-          "name": "worked_hours_male",
-          "type": "numeric(14, 2)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "by_sex_source": {
-          "name": "by_sex_source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "source_type": {
           "name": "source_type",
@@ -37482,14 +37433,6 @@
         "safety_indicator_denominator_values_check": {
           "name": "safety_indicator_denominator_values_check",
           "value": "\"safety_indicator_denominators\".\"worker_count\" >= 0 AND \"safety_indicator_denominators\".\"worked_hours\" >= 0"
-        },
-        "safety_indicator_denominator_by_sex_source_check": {
-          "name": "safety_indicator_denominator_by_sex_source_check",
-          "value": "\"safety_indicator_denominators\".\"by_sex_source\" IS NULL OR \"safety_indicator_denominators\".\"by_sex_source\" IN ('talana', 'manual')"
-        },
-        "safety_indicator_denominator_by_sex_values_check": {
-          "name": "safety_indicator_denominator_by_sex_values_check",
-          "value": "coalesce(\"safety_indicator_denominators\".\"worker_count_female\", 0) >= 0 AND coalesce(\"safety_indicator_denominators\".\"worker_count_male\", 0) >= 0 AND coalesce(\"safety_indicator_denominators\".\"worked_hours_female\", 0) >= 0 AND coalesce(\"safety_indicator_denominators\".\"worked_hours_male\", 0) >= 0"
         },
         "safety_indicator_denominator_source_check": {
           "name": "safety_indicator_denominator_source_check",
@@ -43224,12 +43167,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "seniority_months": {
-          "name": "seniority_months",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "relationship_type": {
           "name": "relationship_type",
           "type": "text",
@@ -46359,12 +46296,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "verification_evidence_path": {
-          "name": "verification_evidence_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "last_verified_by_user_id": {
           "name": "last_verified_by_user_id",
           "type": "text",
@@ -46677,18 +46608,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "isp_risk_code": {
-          "name": "isp_risk_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "risk_kind": {
-          "name": "risk_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "special_methodology_reference": {
           "name": "special_methodology_reference",
           "type": "text",
@@ -46978,10 +46897,6 @@
         "prevention_risk_entries_row_number_positive": {
           "name": "prevention_risk_entries_row_number_positive",
           "value": "\"prevention_risk_entries\".\"row_number\" IS NULL OR \"prevention_risk_entries\".\"row_number\" >= 1"
-        },
-        "prevention_risk_entries_risk_kind_valid": {
-          "name": "prevention_risk_entries_risk_kind_valid",
-          "value": "\"prevention_risk_entries\".\"risk_kind\" IS NULL OR \"prevention_risk_entries\".\"risk_kind\" IN ('seguridad', 'higienico', 'emergencia', 'psicosocial')"
         }
       },
       "isRLSEnabled": false
@@ -55272,12 +55187,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "incident_id": {
-          "name": "incident_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -55299,21 +55208,6 @@
           "columns": [
             {
               "expression": "meeting_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "prevention_committee_agreement_incident_idx": {
-          "name": "prevention_committee_agreement_incident_idx",
-          "columns": [
-            {
-              "expression": "incident_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -55345,19 +55239,6 @@
           "tableTo": "prevention_capa_actions",
           "columnsFrom": [
             "capa_action_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "cphs_agreement_incident_fk": {
-          "name": "cphs_agreement_incident_fk",
-          "tableFrom": "prevention_committee_agreements",
-          "tableTo": "prevention_incidents",
-          "columnsFrom": [
-            "incident_id"
           ],
           "columnsTo": [
             "id"
@@ -55902,24 +55783,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "convened_on": {
-          "name": "convened_on",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "modality": {
-          "name": "modality",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "employer_designation": {
-          "name": "employer_designation",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "minutes_path": {
           "name": "minutes_path",
           "type": "text",
@@ -56042,10 +55905,6 @@
         "prevention_committee_elections_votes_valid": {
           "name": "prevention_committee_elections_votes_valid",
           "value": "\"prevention_committee_elections\".\"votes_cast\" IS NULL OR \"prevention_committee_elections\".\"eligible_voters\" IS NULL OR (\"prevention_committee_elections\".\"votes_cast\" >= 0 AND \"prevention_committee_elections\".\"votes_cast\" <= \"prevention_committee_elections\".\"eligible_voters\")"
-        },
-        "prevention_committee_elections_modality_valid": {
-          "name": "prevention_committee_elections_modality_valid",
-          "value": "\"prevention_committee_elections\".\"modality\" IS NULL OR \"prevention_committee_elections\".\"modality\" IN ('presencial', 'electronica', 'mixta')"
         },
         "prevention_committee_elections_dt_valid": {
           "name": "prevention_committee_elections_dt_valid",
@@ -56291,12 +56150,6 @@
         },
         "minutes": {
           "name": "minutes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "minutes_path": {
-          "name": "minutes_path",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -69438,242 +69291,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.prevention_transport_vehicle_checks": {
-      "name": "prevention_transport_vehicle_checks",
-      "schema": "",
-      "columns": {
-        "vehicle_id": {
-          "name": "vehicle_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "has_speed_recorder": {
-          "name": "has_speed_recorder",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "notes": {
-          "name": "notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "checked_by_user_id": {
-          "name": "checked_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "checked_at": {
-          "name": "checked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "prev_transport_check_vehicle_fk": {
-          "name": "prev_transport_check_vehicle_fk",
-          "tableFrom": "prevention_transport_vehicle_checks",
-          "tableTo": "fuel_vehicles",
-          "columnsFrom": [
-            "vehicle_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "prev_transport_check_user_fk": {
-          "name": "prev_transport_check_user_fk",
-          "tableFrom": "prevention_transport_vehicle_checks",
-          "tableTo": "users",
-          "columnsFrom": [
-            "checked_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.prevention_waste_records": {
-      "name": "prevention_waste_records",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "worksite_id": {
-          "name": "worksite_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "waste_name": {
-          "name": "waste_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "hazard_class": {
-          "name": "hazard_class",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "quantity": {
-          "name": "quantity",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "unit": {
-          "name": "unit",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "generated_on": {
-          "name": "generated_on",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "removed_on": {
-          "name": "removed_on",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "carrier_name": {
-          "name": "carrier_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "destination_name": {
-          "name": "destination_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sidrep_reference": {
-          "name": "sidrep_reference",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "evidence_path": {
-          "name": "evidence_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "notes": {
-          "name": "notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by_user_id": {
-          "name": "created_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "prevention_waste_records_worksite_idx": {
-          "name": "prevention_waste_records_worksite_idx",
-          "columns": [
-            {
-              "expression": "worksite_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "removed_on",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "prevention_waste_records_worksite_id_worksites_id_fk": {
-          "name": "prevention_waste_records_worksite_id_worksites_id_fk",
-          "tableFrom": "prevention_waste_records",
-          "tableTo": "worksites",
-          "columnsFrom": [
-            "worksite_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "prevention_waste_records_created_by_user_id_users_id_fk": {
-          "name": "prevention_waste_records_created_by_user_id_users_id_fk",
-          "tableFrom": "prevention_waste_records",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "prevention_waste_records_class_valid": {
-          "name": "prevention_waste_records_class_valid",
-          "value": "\"prevention_waste_records\".\"hazard_class\" IN ('toxicidad', 'inflamabilidad', 'reactividad', 'corrosividad', 'otra')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.prevention_imminent_risk_events": {
       "name": "prevention_imminent_risk_events",
       "schema": "",
@@ -70543,51 +70160,6 @@
         "prevention_position_transfers_reason_valid": {
           "name": "prevention_position_transfers_reason_valid",
           "value": "length(trim(\"prevention_position_transfers\".\"reason\")) >= 10"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.prevention_folio_counters": {
-      "name": "prevention_folio_counters",
-      "schema": "",
-      "columns": {
-        "prefix": {
-          "name": "prefix",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "year": {
-          "name": "year",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last": {
-          "name": "last",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "prevention_folio_counters_pk": {
-          "name": "prevention_folio_counters_pk",
-          "columns": [
-            "prefix",
-            "year"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "prevention_folio_counters_last_nonneg": {
-          "name": "prevention_folio_counters_last_nonneg",
-          "value": "\"prevention_folio_counters\".\"last\" >= 0"
         }
       },
       "isRLSEnabled": false
@@ -88422,6 +87994,252 @@
       },
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.prevention_inspection_intake_pages": {
+      "name": "prevention_inspection_intake_pages",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "worksite_id": {
+          "name": "worksite_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "template_code": {
+          "name": "template_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'reporte_equipos'"
+        },
+        "batch_id": {
+          "name": "batch_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_file_name": {
+          "name": "source_file_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "page_number": {
+          "name": "page_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mime_type": {
+          "name": "mime_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_size": {
+          "name": "file_size",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "checksum_sha256": {
+          "name": "checksum_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "extraction": {
+          "name": "extraction",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "suggested_date": {
+          "name": "suggested_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "discarded_reason": {
+          "name": "discarded_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "uploaded_by_user_id": {
+          "name": "uploaded_by_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "registered_by_user_id": {
+          "name": "registered_by_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "registered_at": {
+          "name": "registered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "prevention_inspection_intake_page_checksum_uq": {
+          "name": "prevention_inspection_intake_page_checksum_uq",
+          "columns": [
+            {
+              "expression": "worksite_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "checksum_sha256",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"prevention_inspection_intake_pages\".\"status\" <> 'discarded'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "prevention_inspection_intake_page_queue_idx": {
+          "name": "prevention_inspection_intake_page_queue_idx",
+          "columns": [
+            {
+              "expression": "worksite_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "pii_page_worksite_fk": {
+          "name": "pii_page_worksite_fk",
+          "tableFrom": "prevention_inspection_intake_pages",
+          "tableTo": "worksites",
+          "columnsFrom": [
+            "worksite_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "pii_page_run_fk": {
+          "name": "pii_page_run_fk",
+          "tableFrom": "prevention_inspection_intake_pages",
+          "tableTo": "prevention_inspection_runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "pii_page_uploader_fk": {
+          "name": "pii_page_uploader_fk",
+          "tableFrom": "prevention_inspection_intake_pages",
+          "tableTo": "users",
+          "columnsFrom": [
+            "uploaded_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "pii_page_registrar_fk": {
+          "name": "pii_page_registrar_fk",
+          "tableFrom": "prevention_inspection_intake_pages",
+          "tableTo": "users",
+          "columnsFrom": [
+            "registered_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "prevention_inspection_intake_page_status_valid": {
+          "name": "prevention_inspection_intake_page_status_valid",
+          "value": "\"prevention_inspection_intake_pages\".\"status\" IN ('pending', 'registered', 'discarded')"
+        },
+        "prevention_inspection_intake_page_checksum_valid": {
+          "name": "prevention_inspection_intake_page_checksum_valid",
+          "value": "length(\"prevention_inspection_intake_pages\".\"checksum_sha256\") = 64"
+        },
+        "prevention_inspection_intake_page_size_valid": {
+          "name": "prevention_inspection_intake_page_size_valid",
+          "value": "\"prevention_inspection_intake_pages\".\"file_size\" > 0"
+        }
+      },
       "isRLSEnabled": false
     }
   },

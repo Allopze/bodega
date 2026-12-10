@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest"
+import {
+  EMPTY_TOTALS, addUploadFailure, addUploadResult, isCleanUpload, pageNotices, pageTitle, statusOfTab, tabCounts, uploadFileProblem, uploadSummary,
+} from "./queue"
+import { summaryOf } from "./test-fixtures"
+
+describe("cola", () => {
+  it("avisa la tabla no reconocida y nada más", () => {
+    expect(pageNotices(summaryOf({ tableFound: false, fallaRows: 2, undecidedRows: 5 })).map((n) => n.label)).toEqual(["Tabla no reconocida"])
+  })
+
+  it("dice fallas y filas por revisar en singular y plural", () => {
+    expect(pageNotices(summaryOf({ fallaRows: 1, undecidedRows: 3 })).map((n) => n.label)).toEqual(["1 fila en falla", "3 filas por revisar"])
+    expect(pageNotices(summaryOf({ fallaRows: 0, undecidedRows: 1 })).map((n) => n.label)).toEqual(["1 fila por revisar"])
+    expect(pageNotices(summaryOf({ fallaRows: 0, undecidedRows: 0 }))).toEqual([])
+  })
+
+  it("mientras se lee la letra del encabezado lo dice, antes de las fallas", () => {
+    expect(pageNotices(summaryOf({ headerRead: "pending", fallaRows: 1, undecidedRows: 0 })).map((n) => [n.label, n.tone])).toEqual([
+      ["Leyendo la letra", "info"], ["1 fila en falla", "danger"],
+    ])
+    for (const headerRead of ["off", "done", "failed"] as const) {
+      expect(pageNotices(summaryOf({ headerRead, fallaRows: 0, undecidedRows: 0 }))).toEqual([])
+    }
+  })
+
+  it("la pestaña sin parámetro es Pendientes y un valor desconocido también", () => {
+    expect(statusOfTab(undefined)).toBe("pending")
+    expect(statusOfTab("registrados")).toBe("registered")
+    expect(statusOfTab("descartados")).toBe("discarded")
+    expect(statusOfTab("otra")).toBe("pending")
+  })
+
+  it("cuenta por estado y titula con archivo y página", () => {
+    expect(tabCounts([{ status: "pending" }, { status: "pending" }, { status: "registered" }])).toEqual({ pending: 2, registered: 1, discarded: 0 })
+    expect(pageTitle({ sourceFileName: "a.pdf", pageNumber: 3 })).toBe("a.pdf · pág. 3")
+    expect(pageTitle({ sourceFileName: null, pageNumber: 1 })).toBe("Archivo sin nombre · pág. 1")
+  })
+})
+
+describe("subida", () => {
+  it("rechaza lo que no es PDF/JPG/PNG y lo que pasa del máximo", () => {
+    expect(uploadFileProblem({ name: "a.pdf", type: "application/pdf", size: 1000 })).toBeNull()
+    expect(uploadFileProblem({ name: "foto.JPG", type: "", size: 1000 })).toBeNull()
+    expect(uploadFileProblem({ name: "a.docx", type: "application/msword", size: 1000 })).toMatch(/no es un PDF/)
+    expect(uploadFileProblem({ name: "a.pdf", type: "application/pdf", size: 26 * 1024 * 1024 })).toMatch(/25 MB/)
+    expect(uploadFileProblem({ name: "a.pdf", type: "application/pdf", size: 0 })).toMatch(/vacío/)
+  })
+
+  it("acumula el resultado de cada archivo y resume", () => {
+    let totals = addUploadResult(EMPTY_TOTALS, "a.pdf", { batchId: "b1", created: [summaryOf({ id: "p1" }), summaryOf({ id: "p2" })], duplicates: [{ pageNumber: 3, existingPageId: "x" }], failed: [] })
+    expect(isCleanUpload(totals)).toBe(false)
+    totals = addUploadFailure(totals, "b.pdf", "No se pudo leer")
+    expect(uploadSummary(totals)).toBe("2 páginas nuevas, 1 duplicada, 1 con error")
+    expect(isCleanUpload(addUploadResult(EMPTY_TOTALS, "a.pdf", { batchId: "b", created: [summaryOf()], duplicates: [], failed: [] }))).toBe(true)
+  })
+})

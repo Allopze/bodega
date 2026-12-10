@@ -386,6 +386,10 @@ export const pgliteTestFiles = [
   "lib/__tests__/prevention-inspection-scheduler-sundays-pglite.test.ts",
   // Reporte de Equipos v03: secciones por tipo de equipo, horómetro y firmas del papel por el servicio real.
   "lib/__tests__/prevention-inspection-vehicle-sections-pglite.test.ts",
+  // Carga masiva del Reporte de Equipos en papel: subida, duplicados, registro y descarte.
+  "lib/__tests__/prevention-paper-intake-pglite.test.ts",
+  // Lectura en segundo plano de lo manuscrito del encabezado (cola, reintentos y propuesta).
+  "lib/__tests__/prevention-paper-header-reads-pglite.test.ts",
   // Inspecciones, Ola 1: captura (códigos de error, filas idénticas, evidencia), bandeja (KPI y
   // total bajo filtros), exports Excel (fechas de Chile, etiquetas, Anexo 15) y catálogo
   // (versiones, fuente oficial, tipo por defecto, rollback).
