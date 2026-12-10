@@ -193,13 +193,33 @@ export async function agregarMedida(page: Page, valores: { tipo?: string; descri
 }
 
 /**
+ * RIE-04: el riesgo residual (P y C tras las medidas) se registra en el paso «Medidas de
+ * control» y lo exigen Importante e Intolerable. Las dos escalas se guardan juntas, así que
+ * la segunda elección dispara el guardado que espera `guardado`.
+ */
+export async function registrarResidual(page: Page, valores: { probabilidad: string | RegExp; consecuencia: string | RegExp }) {
+  await irAPaso(page, "Medidas de control")
+  await guardado(page, async () => {
+    await elegir(page, "Probabilidad residual", valores.probabilidad)
+    await elegir(page, "Consecuencia residual", valores.consecuencia)
+  })
+}
+
+/**
  * Desde la matriz (la estructura): abre un riesgo por su N° y su peligro, a
  * través del buscador de la matriz. La búsqueda queda en la URL (`buscar=`), así
  * que «atrás» vuelve a la matriz filtrada.
  */
 export async function abrirRiesgo(page: Page, numero: number, peligro: string) {
-  await page.getByLabel("Buscar en la matriz", { exact: true }).fill(peligro)
-  await page.getByRole("link", { name: `Riesgo #${numero}: ${peligro}`, exact: true }).click()
+  const buscar = page.getByLabel("Buscar en la matriz", { exact: true })
+  const enlace = page.getByRole("link", { name: `Riesgo #${numero}: ${peligro}`, exact: true })
+  // Un texto escrito antes de hidratar se pierde y el filtro no se aplica: se reescribe hasta ver el riesgo.
+  await expect(async () => {
+    await buscar.fill("")
+    await buscar.fill(peligro)
+    await expect(enlace).toBeVisible({ timeout: 3_000 })
+  }).toPass({ timeout: 30_000 })
+  await enlace.click()
   await expect(page).toHaveURL(/fila=/)
   await expect(page.getByRole("heading", { level: 2, name: peligro })).toBeVisible()
 }

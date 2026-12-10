@@ -82,7 +82,7 @@ async function reportarEvento(page: Page, opciones: OpcionesReporte): Promise<st
   await page.goto("/prevencion/incidentes/reportar")
   await expectPageTitle(page, "Reportar incidente")
   await page.waitForLoadState("networkidle").catch(() => undefined)
-  await page.getByLabel("Faena").click()
+  await page.getByRole("combobox", { name: "Faena", exact: true }).click()
   await page.getByRole("option", { name: /Faena E2E/ }).click()
   await page.locator('input[name="companyName"]').fill("Constructora E2E Ltda.")
   await page.getByLabel("Tipo de evento").click()
@@ -124,6 +124,13 @@ async function abrirCaso(page: Page, id: string, params: { etapa?: string; propo
   await page.goto(`/prevencion/incidentes/${id}${sufijo}`)
   await expect(page.getByRole("heading", { level: 2, name: /^Investigación EV-/ })).toBeVisible({ timeout: 30_000 })
   await page.waitForLoadState("networkidle").catch(() => undefined)
+  // `networkidle` no basta con el servidor cargado: el expediente es un componente de cliente y lo que se
+  // escribe o se pulsa antes de que hidrate se pierde (llegó «fe de Terreno» por «Jefe de Terreno»). React deja
+  // su fibra en los nodos que ya hidrató: se espera a verla en el expediente.
+  await page.waitForFunction(() => {
+    const nodo = document.querySelector("section[aria-labelledby=re20-title]")
+    return nodo !== null && Object.keys(nodo).some((clave) => clave.startsWith("__reactFiber"))
+  }, undefined, { timeout: 15_000 }).catch(() => undefined)
 }
 
 const navegacionDeEtapas = (page: Page) => page.getByRole("navigation", { name: "Etapas del protocolo" })
@@ -334,7 +341,7 @@ test.describe("Prevención — Incidentes y denuncias RE-20", () => {
     // y la fecha/hora de ocurrencia y de conocimiento vienen pre-llenadas. Los
     // tres campos que este spec llenaba —`shortDescription`, `detailedDescription`
     // y `exactLocation`— no existen en ninguna parte del código.
-    await page.getByLabel("Faena").click()
+    await page.getByRole("combobox", { name: "Faena", exact: true }).click()
     await page.getByRole("option", { name: /Faena E2E/ }).click()
     await page.locator('input[name="companyName"]').fill("Constructora E2E Ltda.")
     await page.locator('input[name="location"]').fill(lugar)
@@ -357,8 +364,11 @@ test.describe("Prevención — Incidentes y denuncias RE-20", () => {
     await expect(fila).toBeVisible({ timeout: 30_000 })
 
     // 5. Abrir detalle del incidente
-    await fila.getByRole("link").first().click()
-    await expect(page).toHaveURL(/\/prevencion\/incidentes\/[^/?]+$/, { timeout: 30_000 })
+    // Un clic dado antes de que hidrate la bandeja puede no navegar: se repite hasta llegar al detalle.
+    await expect(async () => {
+      if (!/\/prevencion\/incidentes\/[^/?]+$/.test(page.url())) await fila.getByRole("link").first().click()
+      await expect(page).toHaveURL(/\/prevencion\/incidentes\/[^/?]+$/, { timeout: 4_000 })
+    }).toPass({ timeout: 30_000 })
     await expect(textoVisible(page, descripcion)).not.toHaveCount(0)
 
     // 6. Exportar Excel
@@ -1431,7 +1441,7 @@ test.describe("RE-20 — DIAT", () => {
     await expect(dato("Fecha y hora")).toHaveText(/\d{1,2}.*\d{4}.*\d{1,2}:\d{2}/)
     await expect(dato("Plazo legal")).not.toHaveText("—")
     await expect(carrilDiat).toContainText("Enviada", { timeout: 30_000 })
-    await expect(carrilDiat).toContainText(`Evidencia: ${folio}`)
+    await expect(carrilDiat).toContainText(`Folio o referencia: ${folio}`)
 
     // Persistió: recargar conserva la presentación y la tarea de la DIAT figura completa.
     await abrirCaso(page, id, { etapa: "diat", proposito: PROPOSITO })

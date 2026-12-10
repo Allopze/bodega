@@ -29,9 +29,13 @@ test.describe("Prevención — Información de riesgos (art. 15) con firma", () 
     const first = page.getByRole("link", { name: /Registrar/i }).first()
     await expect(first).toBeVisible({ timeout: 30_000 })
     await first.click()
-    await page.getByRole("button", { name: /Registrar información/i }).click()
+    await page.waitForLoadState("networkidle").catch(() => undefined)
+    // La ficha abre el registro desde «Nuevo registro» (o «Completar firma» si ya hay uno pendiente).
+    await page.getByRole("button", { name: /Nuevo registro|Completar firma/ }).first().click()
+    const dialog = page.getByRole("dialog", { name: /Información de riesgos laborales de/ })
+    await dialog.getByRole("button", { name: "Registrar información", exact: true }).click()
     // Sin marcar nada el formulario no se envía y dice qué falta.
-    await expect(page.getByText(/Marca|Falta/i).first()).toBeVisible()
+    await expect(dialog.getByRole("alert").filter({ hasText: /Marca los cuatro contenidos|Falta/ })).toBeVisible()
   })
 
   test("el inicio de Prevención muestra el contador de personas sin información", async ({ page }) => {

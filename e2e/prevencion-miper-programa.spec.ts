@@ -1,8 +1,6 @@
 import { test, expect, request, type Browser, type BrowserContext, type Page } from "@playwright/test"
 import { anioEnChile, expectPageTitle, finDeMesEnChile, login, pickCurrentMonthDate, textoVisible, MINIMAL_PNG } from "./helpers"
-import {
-  abrirGenerador, agregarMedida, cabecera, crearTarea, elegir, elegirOpcion, escribir, guardado, irAPaso, nivel, volverALaTarea,
-} from "./miper-helpers"
+import { abrirGenerador, agregarMedida, cabecera, crearTarea, elegir, elegirOpcion, escribir, guardado, irAPaso, nivel, volverALaTarea, registrarResidual } from "./miper-helpers"
 
 /**
  * E2E MIPER F2 — el Programa de Trabajo Preventivo RE-04.1 (Task 9, Step 2 del
@@ -67,9 +65,13 @@ const estado = (page: Page, label: string | RegExp) => page.getByRole("banner").
  * `region` «Actividad N° 1».
  */
 async function abrirActividad(page: Page) {
-  await page.getByRole("link", { name: "Abrir el detalle de la actividad N° 1", exact: true }).click()
+  const enlace = page.getByRole("link", { name: "Abrir el detalle de la actividad N° 1", exact: true })
   const detalle = page.getByRole("region", { name: ACTIVITY_DESC, exact: true })
-  await expect(detalle).toBeVisible()
+  // La navegación del panel es `pushState`: un clic dado antes de que la página termine de hidratar no la dispara. Se repite hasta ver el detalle.
+  await expect(async () => {
+    if (!(await detalle.isVisible())) await enlace.click()
+    await expect(detalle).toBeVisible({ timeout: 3_000 })
+  }).toPass({ timeout: 30_000 })
   return detalle
 }
 
@@ -114,6 +116,8 @@ test("la prevencionista arma la matriz, el envío se bloquea sin medida vinculad
   await irAPaso(page, "Medidas de control")
   await guardado(page, () => elegir(page, "¿Está controlado el riesgo?", "Parcialmente"))
   await agregarMedida(page, { tipo: "III. Controles de ingeniería", descripcion: MEASURE_1, responsable: "Supervisor de turno" })
+  // RIE-04: un Intolerable pide el riesgo residual (lo que queda tras la medida) para enviarse.
+  await registrarResidual(page, { probabilidad: /^1 · Baja/, consecuencia: /^2 · Media/ })
 
   // Riesgo #2: Tolerable (P×C 1×2), con una medida que se parece a la del #1.
   await crearTarea(page, { actividad: "Mantención del sistema de descarga", tarea: "Mantención preventiva", puesto: "Técnico mecánico", peligro: "Partes móviles" })

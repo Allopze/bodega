@@ -1,8 +1,6 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test"
 import { expectPageTitle, listRecord, login, pickCurrentMonthDate, textoVisible, MINIMAL_PNG } from "./helpers"
-import {
-  abrirGenerador, abrirRiesgo, agregarMedida, cabecera, crearTarea, elegir, elegirOpcion, escribir, guardado, irAPaso, nivel, volverALaTarea,
-} from "./miper-helpers"
+import { abrirGenerador, abrirRiesgo, agregarMedida, cabecera, crearTarea, elegir, elegirOpcion, escribir, guardado, irAPaso, nivel, volverALaTarea, registrarResidual } from "./miper-helpers"
 
 /**
  * E2E MIPER — el **escenario completo del §12** (Task 8 de la Parte IV del
@@ -107,9 +105,13 @@ const estado = (page: Page, label: string | RegExp) => page.getByRole("banner").
  * `region` «Actividad N° 1».
  */
 async function abrirActividad(page: Page) {
-  await page.getByRole("link", { name: "Abrir el detalle de la actividad N° 1", exact: true }).click()
+  const enlace = page.getByRole("link", { name: "Abrir el detalle de la actividad N° 1", exact: true })
   const detalle = page.getByRole("region", { name: ACTIVITY_DESC, exact: true })
-  await expect(detalle).toBeVisible()
+  // La navegación del panel es `pushState`: un clic dado antes de que la página termine de hidratar no la dispara. Se repite hasta ver el detalle.
+  await expect(async () => {
+    if (!(await detalle.isVisible())) await enlace.click()
+    await expect(detalle).toBeVisible({ timeout: 3_000 })
+  }).toPass({ timeout: 30_000 })
   return detalle
 }
 
@@ -173,6 +175,8 @@ test("pasos 1–7: la prevencionista crea la MIPER, la completa, genera el progr
   await irAPaso(page, "Medidas de control")
   await guardado(page, () => elegir(page, "¿Está controlado el riesgo?", "Parcialmente"))
   await agregarMedida(page, { tipo: "III. Controles de ingeniería", descripcion: MEASURE_1, responsable: "Supervisor de turno" })
+  // RIE-04: un Intolerable pide el riesgo residual (lo que queda tras la medida) para enviarse.
+  await registrarResidual(page, { probabilidad: /^1 · Baja/, consecuencia: /^2 · Media/ })
 
   await crearTarea(page, { actividad: "Mantención del sistema de descarga", tarea: "Mantención preventiva", puesto: "Técnico mecánico", peligro: "Partes móviles" })
   await escribir(page, "Riesgo", "Golpe en la mano")
@@ -281,7 +285,13 @@ test("pasos 8–9: la Jefa observa, la prevencionista corrige y reenvía, la Jef
   // Paso 9: la prevencionista responde, reevalúa P y reenvía.
   const prev = await as(browser, "prev.faena@e2e.chome.cl")
   await prev.goto(`${miperUrl}?tab=revision`)
-  await prev.getByLabel("Tu respuesta").fill("Se reevaluó la probabilidad: el tránsito en la correa es ocasional.")
+  // Lo escrito antes de que hidrate la pestaña queda en el DOM pero no en el estado: «Responder» sigue deshabilitado y reescribir el mismo texto no
+  // dispara el cambio. Se vacía y se vuelve a escribir hasta que se habilita.
+  await expect(async () => {
+    await prev.getByLabel("Tu respuesta").fill("")
+    await prev.getByLabel("Tu respuesta").fill("Se reevaluó la probabilidad: el tránsito en la correa es ocasional.")
+    await expect(prev.getByRole("button", { name: "Responder" })).toBeEnabled({ timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
   await prev.getByRole("button", { name: "Responder" }).click()
   await prev.getByRole("tab", { name: /Riesgos/ }).click()
   await abrirRiesgo(prev, 1, "Correa en movimiento")

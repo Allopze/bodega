@@ -12,6 +12,7 @@ import { SYSTEM_PERMISSIONS } from "../lib/auth/system-rbac"
 import { seedMantencionE2E } from "./fixtures/mantencion-setup"
 import { seedRepuestosCatalogoE2E } from "./fixtures/repuestos-catalogo-setup"
 import { INSPECCION_EXTINTORES } from "../lib/sst/definitions/inspeccion-extintores"
+import { residualColumns } from "../lib/prevention/miper/entry-extras"
 import {
   assertSafeDestructiveDatabase,
   getDatabaseNameFromUrl,
@@ -3413,6 +3414,8 @@ async function main() {
     processId: "riskproc-revision-e2e", taskId: "risktask-revision-e2e", positionId: "riskpos-revision-e2e", riskFactorId,
     hazard, risk, probableDamage, isRoutine: true, exposedFemale: 0, exposedMale: 2, exposedOther: 0,
     probability, consequence, controlledStatus: index === 1 ? "partial" : "yes", version: 1, createdAt: now, updatedAt: now,
+    // RIE-04: los dos Importantes (filas 1 y 3) traen el riesgo residual que se exige para enviar a revisión.
+    ...(index === 1 ? {} : residualColumns(1, 2)),
   })))
   await db.insert(schema.preventionRiskControls).values([
     {

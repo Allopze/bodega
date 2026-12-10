@@ -89,6 +89,8 @@ test.describe("PDTP — Ciclo de vida y aprobaciones", () => {
   // que rompería ese otro test según el orden de ejecución.
   test("aprobar una ejecución pendiente la remueve de la lista", async ({ page }) => {
     await page.goto("/prevencion/pdtp/aprobaciones")
+    // Los botones son un form action y un onClick: antes de hidratar el clic no hace nada.
+    await page.waitForLoadState("networkidle").catch(() => undefined)
 
     const approveButton = page.getByRole("button", { name: "Aprobar ejecución Jul semana 2" })
     await expect(approveButton).toBeVisible()
@@ -103,6 +105,7 @@ test.describe("PDTP — Ciclo de vida y aprobaciones", () => {
 
   test("rechazar una ejecución pendiente con motivo la remueve de la lista", async ({ page }) => {
     await page.goto("/prevencion/pdtp/aprobaciones")
+    await page.waitForLoadState("networkidle").catch(() => undefined)
 
     await page.getByRole("button", { name: "Rechazar ejecución Jul semana 3" }).click()
     await expect(page.getByRole("dialog", { name: "Rechazar ejecución" })).toBeVisible()

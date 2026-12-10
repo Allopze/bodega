@@ -1,8 +1,6 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test"
 import { expectPageTitle, login, textoVisible } from "./helpers"
-import {
-  abrirGenerador, abrirRiesgo, agregarMedida, cabecera, crearTarea, elegir, elegirOpcion, escribir, guardado, irAPaso, nivel, volverALaTarea,
-} from "./miper-helpers"
+import { abrirGenerador, abrirRiesgo, agregarMedida, cabecera, crearTarea, elegir, elegirOpcion, escribir, guardado, irAPaso, nivel, volverALaTarea, registrarResidual } from "./miper-helpers"
 
 /**
  * E2E MIPER F1 — pasos 1–5, 7–10, 16 y 17 del §12 del spec 2026-09-30.
@@ -99,6 +97,8 @@ test("la prevencionista crea la MIPER, la completa y la envía a revisión", asy
 
   // Medida con jerarquía, responsable y plazo.
   await agregarMedida(page, { tipo: "III. Controles de ingeniería", descripcion: "Topes de descarga y señalero en pendiente", responsable: "Supervisor de turno" })
+  // RIE-04: un Intolerable pide el riesgo residual (lo que queda tras la medida) para enviarse.
+  await registrarResidual(page, { probabilidad: /^1 · Baja/, consecuencia: /^2 · Media/ })
   await volverALaTarea(page)
 
   // Envío (paso 7). La recarga relee el servidor: además de tirar el estado
@@ -166,7 +166,13 @@ test("la Jefa observa el riesgo y la prevencionista corrige y reenvía", async (
 
   const prev = await as(browser, "prev.faena@e2e.chome.cl")
   await prev.goto(`${miperUrl}?tab=revision`)
-  await prev.getByLabel("Tu respuesta").fill("Se reevaluó la probabilidad: el tránsito en pendiente es ocasional.")
+  // Lo escrito antes de que hidrate la pestaña queda en el DOM pero no en el estado: «Responder» sigue deshabilitado y reescribir el mismo texto no
+  // dispara el cambio. Se vacía y se vuelve a escribir hasta que se habilita.
+  await expect(async () => {
+    await prev.getByLabel("Tu respuesta").fill("")
+    await prev.getByLabel("Tu respuesta").fill("Se reevaluó la probabilidad: el tránsito en pendiente es ocasional.")
+    await expect(prev.getByRole("button", { name: "Responder" })).toBeEnabled({ timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
   await prev.getByRole("button", { name: "Responder" }).click()
   await prev.getByRole("tab", { name: /Riesgos/ }).click()
   await abrirRiesgo(prev, 1, "Camión en pendiente")

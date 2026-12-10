@@ -21,7 +21,8 @@ test.describe("Prevención — Curso del art. 16 y capacitación por persona", (
   test("la tabla de personas sin curso o con curso vencido se muestra con su Excel", async ({ page }) => {
     await page.goto("/prevencion/capacitacion")
     await expectPageTitle(page, /Campañas y capacitación/i)
-    const section = page.getByRole("region", { name: "Personas sin curso o con curso vencido" })
+    // La tarjeta (<section>) y el contenedor con scroll de su tabla comparten el nombre: la tarjeta es la primera.
+    const section = page.getByRole("region", { name: "Personas sin curso o con curso vencido" }).first()
     await expect(section).toBeVisible({ timeout: 30_000 })
     await expect(section.getByRole("button", { name: /Exportar Excel/ })).toBeVisible()
   })
@@ -55,6 +56,6 @@ test.describe("Prevención — Curso del art. 16 y capacitación por persona", (
     await link.click()
     await expect(page.getByRole("region", { name: "Capacitación" })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText("Curso de prevención (art. 16)")).toBeVisible()
-    await expect(page.getByText("Capacitación de EPP (art. 13)")).toBeVisible()
+    await expect(page.getByText("Capacitación de EPP (art. 13)", { exact: true })).toBeVisible()
   })
 })

@@ -249,7 +249,7 @@ test("«Medidas detectadas» en Chromium: nada bloquea, la «sin pista» va prim
     await page.getByRole("option", { name: opcion, exact: true }).click()
   }
   /**
-   * Con el teclado: Enter abre el selector (el foco cae en «Buscar en opciones»), End va a «V.»,
+   * Con el teclado: Enter abre el selector (sin buscador: son 5 opciones), End va a «V.»,
    * con `subir` ↑ va a «IV.», y `tecla` lo elige. Radix mueve el foco de End y ↑ con un
    * `setTimeout`: cada tecla espera el foco de la anterior. Después, ningún selector puede quedar
    * abierto: antes de la corrección de la Task 10, el clic que el navegador sintetiza con Enter
@@ -258,7 +258,8 @@ test("«Medidas detectadas» en Chromium: nada bloquea, la «sin pista» va prim
   const elegirConTeclado = async (frase: string, tecla: "Enter" | " ", subir = false) => {
     await tipo(frase).focus()
     await page.keyboard.press("Enter")
-    await expect(page.getByRole("textbox", { name: "Buscar en opciones", exact: true })).toBeFocused()
+    // Con 5 opciones el selector no trae buscador interno (UIUX-46: sólo desde 8): el foco queda en la lista.
+    await expect(page.getByRole("listbox")).toBeVisible()
     await page.keyboard.press("End")
     await expect(page.getByRole("option", { name: "V. Elementos de protección personal", exact: true })).toBeFocused()
     if (subir) {

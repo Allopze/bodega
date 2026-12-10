@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test"
+import { test, expect, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test"
 import { expectPageTitle, login } from "./helpers"
 import { cabecera } from "./miper-helpers"
 
@@ -24,6 +24,18 @@ import { cabecera } from "./miper-helpers"
 const PERIOD = "2031"
 const contexts: BrowserContext[] = []
 let miperUrl = ""
+
+/**
+ * Abre el desplegable de un faltante de la cobertura. Un clic antes de hidratar puede dejarlo cerrado
+ * (la tarjeta se vuelve a pintar), así que se repite hasta ver lo que debe mostrar.
+ */
+async function abrirFaltantes(page: Page, fila: string, esperado: Locator) {
+  const resumen = page.getByRole("region", { name: "Cobertura de la MIPER" }).getByText(fila)
+  await expect(async () => {
+    if (!(await esperado.isVisible())) await resumen.click()
+    await expect(esperado).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
+}
 
 async function admin(browser: Browser): Promise<Page> {
   const context = await browser.newContext()
@@ -73,8 +85,9 @@ test("Inicio trae «Cobertura de la MIPER» y crear la tarea de Calor desde ahí
   await expect(tarjeta).toBeVisible()
   // Sin ninguna fila de Calor, ese factor falta y se puede crear su tarea.
   await expect(tarjeta.getByText("Factores del art. 7 sin ninguna fila")).toBeVisible()
-  await tarjeta.getByText("Factores del art. 7 sin ninguna fila").click()
-  await tarjeta.getByRole("button", { name: "Crear la tarea: Calor", exact: true }).click()
+  const crearCalor = tarjeta.getByRole("button", { name: "Crear la tarea: Calor", exact: true })
+  await abrirFaltantes(page, "Factores del art. 7 sin ninguna fila", crearCalor)
+  await crearCalor.click()
   const plantilla = page.getByRole("dialog", { name: "Nueva tarea" })
   await expect(plantilla.getByText(/Plantilla «Todos los puestos» \(referencia de Chome\)/)).toBeVisible()
   await expect(plantilla.getByRole("combobox", { name: "Primer peligro", exact: true })).toHaveValue("Exposición a calor")
@@ -83,7 +96,12 @@ test("Inicio trae «Cobertura de la MIPER» y crear la tarea de Calor desde ahí
 
   // La fila nueva ya trae el factor Calor: deja de faltar.
   await page.goto(`${miperUrl}?tab=resumen`)
-  await page.getByRole("region", { name: "Cobertura de la MIPER" }).getByText("Factores del art. 7 sin ninguna fila").click()
+  const filaFactores = page.getByRole("region", { name: "Cobertura de la MIPER" }).locator("summary").filter({ hasText: "Factores del art. 7 sin ninguna fila" })
+  await expect(filaFactores).toBeVisible()
+  // Antes faltaban 5 (todos); con la fila de Calor creada falta uno menos.
+  const faltan = Number((await filaFactores.innerText()).match(/Faltan (\d+)/)?.[1] ?? "NaN")
+  expect(faltan).toBeLessThan(5)
+  await filaFactores.click()
   await expect(page.getByRole("button", { name: "Crear la tarea: Calor", exact: true })).toHaveCount(0)
 })
 
@@ -91,8 +109,11 @@ test("Riesgos suma «Por puesto» y un borrador no declara «Vigente hasta»", a
   test.skip(!miperUrl, "depende de la MIPER del primer test")
   const page = await admin(browser)
   await page.goto(`${miperUrl}?tab=matriz`)
-  await page.getByRole("button", { name: "Por puesto", exact: true }).click()
-  await expect(page).toHaveURL(/vista=puesto/)
+  // El conmutador navega con `pushState`: un clic antes de hidratar no cambia la URL, así que se repite.
+  await expect(async () => {
+    if (!/vista=puesto/.test(page.url())) await page.getByRole("button", { name: "Por puesto", exact: true }).click()
+    await expect(page).toHaveURL(/vista=puesto/, { timeout: 3_000 })
+  }).toPass({ timeout: 30_000 })
   await expect(page.getByRole("heading", { level: 3, name: "Mecánico E2E" })).toBeVisible()
   await expect(page.getByRole("heading", { level: 3, name: "Cargos de la nómina sin evaluar" })).toBeVisible()
   // El borrador aún no tiene vigencia: el encabezado no la inventa.

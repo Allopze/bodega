@@ -99,10 +99,16 @@ test.describe("Prevención — Chequeo rápido preuso y «No operar»", () => {
 
   test("en una inspección «Cancelar inspección» no es un botón suelto", async ({ page }) => {
     await page.goto("/prevencion/inspecciones")
-    const first = page.locator("a[href^='/prevencion/inspecciones/']").filter({ hasText: /INSP-/ }).first()
-    test.skip(!(await first.count()), "No hay inspecciones en la base e2e.")
-    await first.click()
-    // Un toque accidental descartaría el trabajo: vive en el menú de acciones.
+    // Por rol: la lista pinta tarjetas y tabla a la vez y `locator()` devuelve primero el nodo oculto en escritorio.
+    const first = page.getByRole("link", { name: /^INSP-/ }).first()
+    await expect(first).toBeVisible({ timeout: 30_000 })
+    // Un clic dado antes de que hidrate la lista puede no navegar: se repite hasta llegar a la inspección.
+    const enInspeccion = /\/prevencion\/inspecciones\/(?!nueva)[^/?]+$/
+    await expect(async () => {
+      if (!enInspeccion.test(page.url())) await first.click()
+      await expect(page).toHaveURL(enInspeccion, { timeout: 4_000 })
+    }).toPass({ timeout: 30_000 })
+    // Un toque accidental descartaría el trabajo: vive en el menú de acciones, nunca como botón suelto.
     await expect(page.getByRole("button", { name: "Cancelar inspección", exact: true })).toHaveCount(0)
   })
 })

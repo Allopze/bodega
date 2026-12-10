@@ -20,7 +20,7 @@ test.describe("PDTP — evaluación anual", () => {
     await page.goto(EVALUATION_URL)
     await expect(page.getByRole("heading", { name: /Evaluación anual/ }).first()).toBeVisible()
 
-    const conclusions = page.getByLabel("Conclusiones")
+    const conclusions = page.getByRole("textbox", { name: "Conclusiones" })
     if (await conclusions.count() > 0) {
       await conclusions.fill("corto")
       await page.getByRole("button", { name: /Firmar evaluación/ }).click()
@@ -31,7 +31,7 @@ test.describe("PDTP — evaluación anual", () => {
     }
 
     await expect(page.getByText(/Evaluación firmada/).first()).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByLabel("Conclusiones")).toHaveCount(0)
+    await expect(page.getByRole("textbox", { name: "Conclusiones" })).toHaveCount(0)
     await expect(page.getByRole("link", { name: /Crear el programa 2025/ })).toBeVisible()
   })
 })

@@ -50,7 +50,9 @@ test.describe("Prevención — CPHS: ciclo de vida del comité", () => {
     await dialog.locator("form").evaluate((el) => (el as HTMLFormElement).requestSubmit())
     await expect(page.locator('[role="dialog"]')).not.toBeVisible({ timeout: 30_000 })
 
-    await expect(page.getByRole("row", { name: /Trabajador, E2E|E2E, Trabajador/ })).toBeVisible()
+    // «Curso de orientación de los integrantes» (2-B) también lista a la persona: se acota a la sección Integrantes.
+    const integrantes = page.locator("section").filter({ has: page.getByRole("heading", { level: 2, name: /^Integrantes/ }) })
+    await expect(integrantes.getByRole("row", { name: /Trabajador, E2E|E2E, Trabajador/ })).toBeVisible()
   })
 
   test("cancelar una sesión convocada la deja fuera del cierre de acta", async ({ page }) => {

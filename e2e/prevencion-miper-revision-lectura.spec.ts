@@ -102,8 +102,11 @@ async function recorrerImportantes(page: Page) {
   await page.goto(`${REV}?tab=revision`)
   const recorrido = page.getByRole("region", { name: "Recorrer la MIPER", exact: true })
   await expect(recorrido).toBeVisible()
-  await recorrido.getByRole("link", { name: /^Importantes e Intolerables \(2\)$/ }).click()
-  await expect(page).toHaveURL(/fila=/)
+  // Navegación por `pushState`: un clic antes de hidratar no la dispara, así que se repite hasta que la URL trae la fila.
+  await expect(async () => {
+    if (!/fila=/.test(page.url())) await recorrido.getByRole("link", { name: /^Importantes e Intolerables \(2\)$/ }).click()
+    await expect(page).toHaveURL(/fila=/, { timeout: 3_000 })
+  }).toPass({ timeout: 30_000 })
   await expect(page.getByRole("heading", { level: 2, name: PELIGRO_1 })).toBeVisible()
   const params = new URL(page.url()).searchParams
   for (const clave of ["fila", "paso", "tab"]) params.delete(clave)
@@ -158,8 +161,12 @@ test("la Jefa recorre los Importantes con «Siguiente del filtro», observa un r
   // En Revisión, la observación nombra su riesgo con un enlace que abre el paso Seguimiento.
   await jefa.goto(`${REV}?tab=revision`)
   await expect(jefa.getByRole("region", { name: "Recorrer la MIPER", exact: true }).getByRole("link", { name: /^Observados \(1\)$/ })).toBeVisible()
-  await jefa.getByRole("link", { name: new RegExp(PELIGRO_1) }).click()
-  await expect(jefa).toHaveURL(/fila=[^&]+&paso=seguimiento|paso=seguimiento&fila=/)
+  const alSeguimiento = /fila=[^&]+&paso=seguimiento|paso=seguimiento&fila=/
+  // Navegación por `pushState`: un clic antes de hidratar no cambia la URL, así que se repite.
+  await expect(async () => {
+    if (!alSeguimiento.test(jefa.url())) await jefa.getByRole("link", { name: new RegExp(PELIGRO_1) }).click()
+    await expect(jefa).toHaveURL(alSeguimiento, { timeout: 3_000 })
+  }).toPass({ timeout: 30_000 })
   await expect(jefa.getByRole("heading", { level: 2, name: PELIGRO_1 })).toBeVisible()
 
   // Una observación abierta impide aprobar: se devuelve (la aprobación es dos pruebas más abajo).
@@ -174,7 +181,13 @@ test("la Jefa recorre los Importantes con «Siguiente del filtro», observa un r
 test("el admin responde la observación y reenvía; la Jefa aprueba la revisión técnica", async ({ browser }) => {
   const admin = await as(browser)
   await admin.goto(`${REV}?tab=revision`)
-  await admin.getByLabel("Tu respuesta").fill("La frecuencia de revisión es mensual y consta en la medida existente.")
+  // Lo escrito antes de que hidrate la pestaña queda en el DOM pero no en el estado: reescribir el mismo texto no dispara el cambio,
+  // así que se vacía y se vuelve a escribir hasta que «Responder» se habilita.
+  await expect(async () => {
+    await admin.getByLabel("Tu respuesta").fill("")
+    await admin.getByLabel("Tu respuesta").fill("La frecuencia de revisión es mensual y consta en la medida existente.")
+    await expect(admin.getByRole("button", { name: "Responder", exact: true })).toBeEnabled({ timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
   await admin.getByRole("button", { name: "Responder", exact: true }).click()
   // Reenviar exige todas las observaciones respondidas: un clic antes de que la respuesta
   // quede guardada cae sobre el botón todavía inactivo y no envía nada (la traza del
