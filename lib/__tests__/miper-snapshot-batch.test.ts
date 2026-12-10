@@ -98,17 +98,17 @@ async function legacyBuildMiperSnapshot(client: Client, matrixId: string): Promi
   }
 }
 
-const CLAVES_TANDA_2 = ["residualProbability", "residualConsequence", "sensitiveGroups", "differentiatedMeasure"]
+const CLAVES_TANDA_2 = ["residualProbability", "residualConsequence", "sensitiveGroups", "differentiatedMeasure", "ispRiskCode", "riskKind"]
 
 /**
  * La foto sin las claves que se agregaron después: las dos de la Fase C al final
- * de cada medida y las cuatro de la Tanda 2 al final de cada fila. Quitar claves no mueve las demás.
+ * de cada medida y las seis de la Tanda 2 (con RIE-05) al final de cada fila. Quitar claves no mueve las demás.
  */
 function sinClavesFaseC(snapshot: MiperSnapshot): MiperSnapshot {
   return {
     ...snapshot,
     entries: snapshot.entries.map(({
-      residualProbability: _rp, residualConsequence: _rc, sensitiveGroups: _sg, differentiatedMeasure: _dm, ...entry
+      residualProbability: _rp, residualConsequence: _rc, sensitiveGroups: _sg, differentiatedMeasure: _dm, ispRiskCode: _isp, riskKind: _rk, ...entry
     }) => ({
       ...entry,
       controls: entry.controls.map(({ isExisting: _existing, verificationFrequency: _frequency, ...control }) => control),
@@ -158,7 +158,7 @@ describe("fotos del MIPER en lote (Fase B)", () => {
       for (const control of after.entries.flatMap((entry) => entry.controls)) {
         expect(Object.keys(control).slice(-2)).toEqual(["isExisting", "verificationFrequency"])
       }
-      for (const entry of after.entries) expect(Object.keys(entry).slice(-4)).toEqual(CLAVES_TANDA_2)
+      for (const entry of after.entries) expect(Object.keys(entry).slice(-6)).toEqual(CLAVES_TANDA_2)
     }
   })
 

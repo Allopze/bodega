@@ -30,7 +30,7 @@ vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: 
 
 await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
 
-const { getMiperDiffusion, linkDiffusionDocumentToMiperVersion, recordMiperCommitteeDelivery } = await import("@/lib/services/miper/diffusion")
+const { getMiperDiffusion, linkDiffusionDocumentToMiperVersion, listMiperSealedWithoutDiffusion, recordMiperCommitteeDelivery } = await import("@/lib/services/miper/diffusion")
 const { seedPublishedMiper } = await import("@/lib/testing/pdtp-miper-fixture")
 
 afterAll(async () => {
@@ -129,6 +129,19 @@ describe("difusión de la MIPER atada a la versión sellada (RIE-08)", () => {
     const audits = await inMemoryDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, d("doc-antes")))
     expect(audits).toHaveLength(1)
     expect(audits[0]).toMatchObject({ userId: USER, action: "update", entityType: "sst_document" })
+  })
+
+  it("la alerta del Inicio lista la MIPER sellada sin difusión y se apaga con un documento de ésta", async () => {
+    const mine = async () => (await listMiperSealedWithoutDiffusion(access, { now: new Date("2026-07-01T00:00:00.000Z") })).filter((row) => row.matrixId === matrixId)
+    expect(await mine()).toEqual([expect.objectContaining({ matrixId, worksiteName: "Faena Norte", versionNumber: 1 })])
+    // Dentro de la gracia (3 días) todavía no avisa.
+    expect((await listMiperSealedWithoutDiffusion(access, { now: new Date("2026-06-11T00:00:00.000Z") })).filter((row) => row.matrixId === matrixId)).toEqual([])
+    // Un documento anterior a sellar no cuenta.
+    await insertDiffusionDoc(d("doc-antes"), "2026-05-01T12:00:00.000Z")
+    expect(await mine()).toHaveLength(1)
+    await insertDiffusionDoc(d("doc-despues"), "2026-06-20T12:00:00.000Z")
+    expect(await mine()).toEqual([])
+    await expect(listMiperSealedWithoutDiffusion({ ...access, permissions: [] })).rejects.toThrow()
   })
 
   it("no ata un documento de otra faena ni uno que no es de difusión", async () => {

@@ -76,6 +76,9 @@ export async function toColumns(client: Client, worksiteId: string, values: Mipe
   if ("controlledStatus" in values) out.controlledStatus = values.controlledStatus ?? null
   // RIE-04: el residual se evalúa con la misma metodología (P × C) y alimenta `residual_level`, que lee el mapa de calor.
   if ("residualProbability" in values || "residualConsequence" in values) Object.assign(out, residualColumns(values.residualProbability ?? null, values.residualConsequence ?? null))
+  // RIE-05: código ISP y tipo de riesgo (texto vacío = sin dato).
+  if ("ispRiskCode" in values) out.ispRiskCode = values.ispRiskCode?.trim() || null
+  if ("riskKind" in values) out.riskKind = values.riskKind ?? null
   // RIE-06: los grupos sensibles y la medida diferenciada; sin grupos no hay medida que guardar.
   if ("sensitiveGroups" in values) {
     out.sensitiveGroups = values.sensitiveGroups ?? []

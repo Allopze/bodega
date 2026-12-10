@@ -47,7 +47,7 @@ import { nanoid } from "@/lib/id"
 import { riskFactorKey } from "@/lib/prevention/miper/factor-suggestion"
 import { cleanMiperName, normalizeMiperName } from "@/lib/prevention/miper/names"
 import {
-  isEmptyRe04Row, parseRe04Matrix, RE04_COLUMNS, RE04_SHEET_NAME, riskImportStatus,
+  isEmptyRe04Row, parseRe04Matrix, RE04_COLUMNS, RE04_EXTRA_COLUMNS, RE04_SHEET_NAME, riskImportStatus,
   type Re04ColumnLabel, type Re04Normalized, type RiskImportIssue, type RiskImportRowStatus,
 } from "@/lib/prevention/miper/re04-import"
 import { isScaleValue, type RiskClassification } from "@/lib/prevention/miper/methodology"
@@ -173,7 +173,7 @@ async function readRe04Sheet(bytes: Buffer) {
   const sheet = workbook.worksheets.find((candidate) => normalizeMiperName(candidate.name) === wanted) ?? workbook.worksheets[0]
   if (!sheet) throw new RiskLegalDomainError("El archivo no tiene ninguna hoja de cálculo.")
 
-  const width = RE04_COLUMNS.length
+  const width = RE04_COLUMNS.length + RE04_EXTRA_COLUMNS.length
   const lastRow = sheet.rowCount ?? 0
   const rowValues = (rowNumber: number): unknown[] => {
     const row = sheet.getRow(rowNumber)
@@ -662,6 +662,9 @@ async function entryColumns(
     probability: values.probability,
     consequence: values.consequence,
     controlledStatus: values.controlledStatus,
+    // RIE-05: sólo si el archivo trae las columnas; el valor ilegible de tipo queda sin tipo.
+    ispRiskCode: values.ispRiskCode ?? null,
+    riskKind: values.riskKind ?? null,
     riskFactorId,
     sourceRowNumber: trace.rowNumber,
     sourceOriginal: trace.original,

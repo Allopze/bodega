@@ -34,6 +34,7 @@ import {
   preventionTrainingOccurrences,
   worksites,
 } from "@/db/schema"
+import { claimPreventionEvidenceUpload } from "@/lib/services/prevention-evidence-upload"
 import { assertActiveUsers, requireAccess, scopeAllows, scopeCondition, sha256, type MiperAccess } from "@/lib/services/miper/shared"
 import { recordModuleHistory } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
@@ -338,12 +339,18 @@ export async function verifyRiskControl(input: unknown, access: RiskLegalAccess)
       }
     }
 
+    /* RIE-24: el archivo (opcional) se reclama para la faena de la matriz dentro de la
+     * transacción: sólo un archivo subido por quien verifica, con dominio `miper`. */
+    if (data.evidenceUploadId) {
+      await claimPreventionEvidenceUpload(tx, { path: data.evidenceUploadId, domain: "miper", worksiteId: row.matrix.worksiteId, userId: access.userId })
+    }
     const now = new Date().toISOString()
     const status = data.effectivenessStatus === "effective" ? "verified" : "ineffective"
     const [updated] = await tx.update(preventionRiskControls).set({
       status,
       effectivenessStatus: data.effectivenessStatus,
       evidenceReference: data.evidenceReference,
+      verificationEvidencePath: data.evidenceUploadId ?? null,
       lastVerifiedByUserId: access.userId,
       lastVerifiedAt: now,
       version: row.control.version + 1,

@@ -6,6 +6,7 @@ import { DetailItem } from "@/components/ui/detail-item"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
+import { ISP_RISK_CODE_MAX, RISK_KINDS, RISK_KIND_LABEL, type MiperEntryExtras } from "@/lib/prevention/miper/entry-extras"
 import type { MiperEntryValues } from "@/lib/validation/prevention-module/miper"
 import type { RiskEditorData, StepProps } from "./types"
 
@@ -21,14 +22,14 @@ const EXAMPLE: Partial<Record<TextField, string>> = {
 const ROUTINE = [{ value: "yes", title: "Rutinaria" }, { value: "no", title: "No rutinaria" }] as const
 
 export function IdentificationStep({ entry, data, editable, autosave, issues }: StepProps) {
-  const commit = (values: MiperEntryValues) => { void autosave.commit(entry, values) }
+  const commit = (values: MiperEntryValues & MiperEntryExtras) => { void autosave.commit(entry, values) }
   const missing = (field: string) => issues.find((issue) => issue.severity === "error" && issue.field === field)?.message
   const id = (field: string) => `${entry.id}-${field}`
 
   if (!editable) {
     return (
       <dl className="grid gap-3 sm:grid-cols-2">
-        {([["Factor de riesgo", entry.riskFactor], ["Rutinaria", entry.isRoutine === null ? null : entry.isRoutine ? "Rutinaria" : "No rutinaria"], ["Peligro", entry.hazard], ["Riesgo", entry.risk], ["Daño probable", entry.probableDamage], ["Actividad", entry.activity], ["Tarea", entry.task], ["Puesto de trabajo", entry.position], ["Lugar específico", entry.location], ["Expuestos F / M / Otro", `${entry.exposedFemale} / ${entry.exposedMale} / ${entry.exposedOther}`]] as const).map(([label, value]) => (
+        {([["Factor de riesgo", entry.riskFactor], ["Rutinaria", entry.isRoutine === null ? null : entry.isRoutine ? "Rutinaria" : "No rutinaria"], ["Tipo de riesgo", entry.riskKind ? RISK_KIND_LABEL[entry.riskKind] : null], ["Código ISP", entry.ispRiskCode], ["Peligro", entry.hazard], ["Riesgo", entry.risk], ["Daño probable", entry.probableDamage], ["Actividad", entry.activity], ["Tarea", entry.task], ["Puesto de trabajo", entry.position], ["Lugar específico", entry.location], ["Expuestos F / M / Otro", `${entry.exposedFemale} / ${entry.exposedMale} / ${entry.exposedOther}`]] as const).map(([label, value]) => (
           <DetailItem key={label} label={label} value={value ?? "—"} layout="stacked" />
         ))}
       </dl>
@@ -67,6 +68,16 @@ export function IdentificationStep({ entry, data, editable, autosave, issues }: 
             <ChoiceCardGroup label="¿Es una tarea rutinaria?" className="sm:grid-cols-2" options={[...ROUTINE]} value={entry.isRoutine === null ? null : entry.isRoutine ? "yes" : "no"} onChange={(value) => commit({ isRoutine: value === "yes" })} />
             {autosave.fieldError(entry.id, "isRoutine") && <p role="alert" className="text-sm text-[var(--color-danger-ink)]">{autosave.fieldError(entry.id, "isRoutine")}</p>}
           </div>
+          <Field label="Tipo de riesgo" error={autosave.fieldError(entry.id, "riskKind")} helper="Seguridad, higiénico, emergencia o psicosocial.">
+            <OptionSelect aria-label="Tipo de riesgo" emptyLabel="Sin tipo" options={RISK_KINDS.map((kind) => ({ value: kind, label: RISK_KIND_LABEL[kind] }))} value={entry.riskKind ?? ""} onValueChange={(value) => commit({ riskKind: (value || null) as MiperEntryExtras["riskKind"] })} />
+          </Field>
+          <Field label="Código ISP" htmlFor={id("ispRiskCode")} error={autosave.fieldError(entry.id, "ispRiskCode")} helper="Código del riesgo en la guía del ISP (opcional).">
+            <Input id={id("ispRiskCode")} maxLength={ISP_RISK_CODE_MAX} defaultValue={entry.ispRiskCode ?? ""} key={`isp-${entry.ispRiskCode ?? ""}`}
+              onBlur={(event) => {
+                const value = event.target.value.trim()
+                if (value !== (entry.ispRiskCode ?? "")) commit({ ispRiskCode: value || null })
+              }} />
+          </Field>
           {text("hazard", "Peligro")}
           {text("risk", "Riesgo")}
           <div className="md:col-span-2">{text("probableDamage", "Daño probable")}</div>

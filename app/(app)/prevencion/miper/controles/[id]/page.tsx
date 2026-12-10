@@ -12,6 +12,7 @@ import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Button } from "@/components/ui/button"
 import { DetailItem } from "@/components/ui/detail-item"
 import { PageContainer } from "@/components/ui/page-container"
+import { miperEvidenceHref } from "@/lib/prevention/miper/evidence-url"
 import { formatDateTime } from "@/lib/utils"
 import { VerifyControlForm } from "./verify-control-form"
 import { Card } from "@/components/ui/card"
@@ -91,6 +92,9 @@ export default async function RiskControlDetailPage({ params }: { params: Promis
           <h2 id="control-evidence-title" className="text-h3">Evidencia de la verificación</h2>
           <p className="text-sm text-[var(--color-text-muted)]">Este registro respalda que la medida se comprobó. La evidencia de una ejecución del programa demuestra que una actividad se realizó; son comprobaciones distintas.</p>
           <p className="break-words rounded-xl bg-[var(--color-surface-2)] p-4 text-sm">{detail.control.evidenceReference ?? "Todavía no hay una referencia de evidencia registrada."}</p>
+          {detail.control.verificationEvidencePath && miperEvidenceHref(detail.control.verificationEvidencePath) && (
+            <a href={miperEvidenceHref(detail.control.verificationEvidencePath)!} target="_blank" rel="noopener noreferrer" className="inline-block text-sm font-medium text-[var(--color-primary)] underline-offset-2 hover:underline">Abrir el archivo de la verificación</a>
+          )}
           {detail.control.evidenceReference && <p className="text-xs text-[var(--color-text-muted)]">La referencia se conserva tal como fue registrada. Consulta el acta, foto o checklist indicado con la persona que verificó la medida.</p>}
         </section>
         <section className="space-y-2" aria-labelledby="control-pdtp-title">

@@ -4,7 +4,7 @@ import {
   preventionRiskPositions, preventionRiskProcesses, preventionRiskReviewRounds, preventionRiskTasks,
 } from "@/db/schema"
 import { isScaleValue, type MiperScaleValue, type RiskClassification } from "@/lib/prevention/miper/methodology"
-import type { SensitiveGroup } from "@/lib/prevention/miper/entry-extras"
+import type { RiskKind, SensitiveGroup } from "@/lib/prevention/miper/entry-extras"
 import type { ControlHierarchy, ControlledStatus, MiperSnapshot } from "@/lib/prevention/miper/snapshot"
 import { RiskLegalDomainError } from "@/lib/services/prevention-risk-legal-errors"
 import { type Client, sha256 } from "./shared"
@@ -129,6 +129,9 @@ function snapshotOf(matrix: MatrixRow, rows: readonly EntryRow[], controlsByEntr
       residualConsequence: residualScale(entry.residualDimensions, "consequence"),
       sensitiveGroups: (entry.sensitiveGroups ?? []) as SensitiveGroup[],
       differentiatedMeasure: entry.differentiatedMeasure,
+      // RIE-05, al final por la misma razón.
+      ispRiskCode: entry.ispRiskCode,
+      riskKind: entry.riskKind as RiskKind | null,
     })),
   }
 }

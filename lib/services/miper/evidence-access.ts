@@ -12,7 +12,7 @@
  */
 import { and, eq, inArray } from "drizzle-orm"
 import {
-  preventionEvidenceUploads, preventionRiskOccurrenceEvidence, preventionRiskProgramActions,
+  preventionEvidenceUploads, preventionRiskControls, preventionRiskEntries, preventionRiskMatrices, preventionRiskOccurrenceEvidence, preventionRiskProgramActions,
   preventionRiskProgramOccurrenceRecords, preventionRiskProgramOccurrences, preventionRiskPrograms,
 } from "@/db/schema"
 import type { WorksiteScope } from "@/lib/auth/scope"
@@ -47,5 +47,30 @@ export async function findMiperEvidenceForDownload(client: Client, storedPath: s
       scope.mode === "all" ? undefined : inArray(preventionRiskPrograms.worksiteId, scope.ids),
     ))
     .limit(1)
-  return row ?? null
+  if (row) return row
+  return findControlVerificationEvidence(client, storedPath, scope)
+}
+
+/**
+ * RIE-24: el archivo de la última verificación de un control de la MIPER
+ * (`verification_evidence_path`), de una faena del alcance de quien pide.
+ */
+async function findControlVerificationEvidence(client: Client, storedPath: string, scope: WorksiteScope): Promise<MiperEvidenceFile | null> {
+  const [row] = await client.select({
+    storedPath: preventionRiskControls.verificationEvidencePath,
+    mimeType: preventionEvidenceUploads.mimeType,
+  }).from(preventionRiskControls)
+    .innerJoin(preventionRiskEntries, eq(preventionRiskEntries.id, preventionRiskControls.riskEntryId))
+    .innerJoin(preventionRiskMatrices, eq(preventionRiskMatrices.id, preventionRiskEntries.matrixId))
+    .leftJoin(preventionEvidenceUploads, and(
+      eq(preventionEvidenceUploads.path, preventionRiskControls.verificationEvidencePath),
+      eq(preventionEvidenceUploads.domain, "miper"),
+    ))
+    .where(and(
+      eq(preventionRiskControls.verificationEvidencePath, storedPath),
+      scope.mode === "all" ? undefined : inArray(preventionRiskMatrices.worksiteId, scope.ids),
+    ))
+    .limit(1)
+  if (!row?.storedPath) return null
+  return { storedPath: row.storedPath, mimeType: row.mimeType, withdrawnAt: null, recordVoidedAt: null }
 }

@@ -179,4 +179,25 @@ describe("E2E-005 — un control crítico ineficaz abre acción correctiva", () 
     expect(new Set(capas.map((item) => item.sourceItemId))).toHaveLength(2)
     expect(capas.every((item) => item.priority === "high")).toBe(true)
   })
+
+  it("RIE-24: la verificación guarda el archivo y lo reclama para la faena; una ruta ajena se rechaza", async () => {
+    const { controlId } = await seedControl({ isCritical: false, residualLevel: "medium", hazardCode: "FILE-01" })
+    const PATH = "storage/miper-evidence/verificacion-rie24.pdf"
+    await testDb.insert(schema.preventionEvidenceUploads).values({
+      path: PATH, domain: "miper", mimeType: "application/pdf", sizeBytes: 10,
+      sha256: "c".repeat(64), uploadedByUserId: VERIFICADOR, createdAt: new Date().toISOString(),
+    })
+    // Un archivo que nunca se subió por la plataforma no sirve de evidencia.
+    await expect(verifyRiskControl({
+      controlId, expectedVersion: 1, effectivenessStatus: "effective", evidenceReference: "acta-rie24",
+      verificationNote: "Se comprobó el resguardo en terreno.", evidenceUploadId: "storage/miper-evidence/inventado.pdf",
+    }, VERIFICA)).rejects.toThrow(/archivo subido a la plataforma/)
+    const verified = await verifyRiskControl({
+      controlId, expectedVersion: 1, effectivenessStatus: "effective", evidenceReference: "acta-rie24",
+      verificationNote: "Se comprobó el resguardo en terreno.", evidenceUploadId: PATH,
+    }, VERIFICA)
+    expect(verified.verificationEvidencePath).toBe(PATH)
+    const [upload] = await testDb.select().from(schema.preventionEvidenceUploads).where(eq(schema.preventionEvidenceUploads.path, PATH))
+    expect(upload!.worksiteId).toBe(WS)
+  })
 })

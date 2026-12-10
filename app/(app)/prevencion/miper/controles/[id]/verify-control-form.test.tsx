@@ -19,7 +19,7 @@ function open(conflicted: boolean, canOverride: boolean) {
 describe("Verificación de una medida", () => {
   it("explica la referencia y mantiene la segregación cuando no se autoriza una excepción", () => {
     const dialog = open(true, false)
-    expect(within(dialog).getByText(/Aquí se registra la referencia, no se adjunta un archivo/)).toBeTruthy()
+    expect(within(dialog).getByText(/adjúntalo abajo/)).toBeTruthy()
     expect(within(dialog).getByRole("textbox", { name: /Excepción a la segregación/ })).toBeDisabled()
     expect(within(dialog).getByRole("button", { name: "Registrar verificación" })).toBeDisabled()
     expect(mocks.verify).not.toHaveBeenCalled()

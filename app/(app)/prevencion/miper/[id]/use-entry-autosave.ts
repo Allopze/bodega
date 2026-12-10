@@ -3,8 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { applyEntryValues, revertEntryFields } from "@/lib/prevention/miper/entry-values"
 import type { MiperEntrySnapshot } from "@/lib/prevention/miper/snapshot"
-import type { MiperEntryValues } from "@/lib/validation/prevention-module/miper"
 import { useRowSaver } from "./use-row-saver"
+import type { MiperEntryExtras } from "@/lib/prevention/miper/entry-extras"
+import type { MiperEntryValues as BaseEntryValues } from "@/lib/validation/prevention-module/miper"
+
+/** Lo que el editor guarda: los valores del RE-04 más los de las tandas (residual, sensibles, RIE-05). */
+type MiperEntryValues = BaseEntryValues & MiperEntryExtras
 
 export type SaveStatus = { state: "idle" | "saving" | "saved" | "error"; savedAt: number | null; message: string | null }
 export type EntryAutosave = {

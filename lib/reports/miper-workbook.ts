@@ -36,12 +36,14 @@ import ExcelJS from "exceljs"
 import { sanitizeCell as safe } from "@/lib/reports/export-module/excel-builder"
 import { CLASSIFICATION_CRITERIA, CLASSIFICATION_LABEL, CONSEQUENCE_LEVELS, MIPER_METHODOLOGY_CITATION, PROBABILITY_LEVELS, RISK_CLASSIFICATIONS } from "@/lib/prevention/miper/methodology"
 import type { ProgramProgress } from "@/lib/prevention/miper/progress"
+import { RISK_KIND_LABEL } from "@/lib/prevention/miper/entry-extras"
 import { existingDeadlineText } from "@/lib/prevention/miper/re04-measures"
 import type { ProgramScheduleKind } from "@/lib/prevention/miper/schedule"
 import { CONTROL_HIERARCHY_LABEL, CONTROLLED_STATUS_LABEL, type MiperSnapshot } from "@/lib/prevention/miper/snapshot"
 import { getProgramWorkspace, type ProgramActionView, type ProgramWorkspace } from "@/lib/services/miper/program-queries"
 import type { getMiperVersion } from "@/lib/services/miper/queries"
 import type { MiperAccess } from "@/lib/services/miper/shared"
+import { getPreventionCompanyProfile } from "@/lib/services/system-settings"
 import { formatDate } from "@/lib/utils"
 
 export type MiperVersionDetail = Awaited<ReturnType<typeof getMiperVersion>>
@@ -73,6 +75,22 @@ export type MiperWorkbookOptions = {
    * llamador; este módulo nunca lee la base. Sólo se usa con `liveState`.
    */
   liveSnapshot?: MiperSnapshot
+  /**
+   * RIE-25 / FR-01: representante legal del membrete, del perfil preventivo de la
+   * empresa (`prevention_company_profile`). Si se omite, el libro lo lee del perfil
+   * vigente; `null` lo deja sin línea (tests). El administrador de contrato sigue
+   * saliendo del encabezado de la foto (`siteRepresentativeName`): es otra persona.
+   */
+  legalRepresentative?: { name: string; rut: string } | null
+}
+
+async function readLegalRepresentative(): Promise<{ name: string; rut: string } | null> {
+  try {
+    const profile = await getPreventionCompanyProfile()
+    return profile.legalRepresentativeName ? { name: profile.legalRepresentativeName, rut: profile.legalRepresentativeRut } : null
+  } catch {
+    return null
+  }
 }
 
 export function miperFilenameBase(detail: MiperVersionDetail, options: { liveState?: boolean } = {}) {
@@ -267,6 +285,7 @@ export async function buildMiperWorkbook(detail: MiperVersionDetail, program?: P
   const liveState = options.liveState === true
   const snapshot = liveState && options.liveSnapshot ? options.liveSnapshot : (detail.version.snapshot as MiperSnapshot)
   const h = snapshot.header
+  const legalRepresentative = options.legalRepresentative === undefined ? await readLegalRepresentative() : options.legalRepresentative
   const programWorkspace = program === undefined ? await readLiveProgram(detail.version.matrixId) : program
   const workbook = new ExcelJS.Workbook()
   workbook.creator = "Plataforma CHOME"
@@ -274,7 +293,7 @@ export async function buildMiperWorkbook(detail: MiperVersionDetail, program?: P
   const sheet = workbook.addWorksheet("RE-04 IPER", {
     pageSetup: { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: "12:13" },
   })
-  sheet.mergeCells("A1:U1")
+  sheet.mergeCells("A1:W1")
   sheet.getCell("A1").value = liveState
     ? `Matriz de Identificación de Peligros y Evaluación de Riesgos (IPER) — ${LIVE_LEGEND}`
     : "Matriz de Identificación de Peligros y Evaluación de Riesgos (IPER)"
@@ -290,6 +309,8 @@ export async function buildMiperWorkbook(detail: MiperVersionDetail, program?: P
     ["REPRESENTANTE DE LA EMPRESA EN LA FAENA (ADMINISTRADOR DE CONTRATO)", safe(h.siteRepresentativeName ?? ""), "N° TRABAJADORES (TOTAL / H / M / OTRO)", `${h.headcountTotal ?? ""} / ${h.headcountMale ?? ""} / ${h.headcountFemale ?? ""} / ${h.headcountOther ?? ""}`],
     ["NOMBRE QUIEN ELABORÓ", safe(detail.version.elaboratedByName), "NOMBRE QUIEN REVISÓ", safe(detail.version.technicalReviewerName)],
     ["NOMBRE QUIEN APROBÓ (LEGAL Y RRHH)", safe(detail.version.approverName), "FECHA DE APROBACIÓN", formatDate(detail.version.approvedAt)],
+    // RIE-25: el representante legal es el de la empresa (perfil preventivo), no el de la faena.
+    ...(legalRepresentative ? [["REPRESENTANTE LEGAL DE LA EMPRESA", safe([legalRepresentative.name, legalRepresentative.rut].filter(Boolean).join(" · ")), "", ""] as [string, ExcelJS.CellValue, string, ExcelJS.CellValue]] : []),
   ]
   headerRows.forEach(([labelA, valueA, labelB, valueB], index) => {
     const row = sheet.getRow(3 + index)
@@ -299,12 +320,12 @@ export async function buildMiperWorkbook(detail: MiperVersionDetail, program?: P
   })
 
   const top = sheet.getRow(12)
-  const labels = ["N°", "ACTIVIDAD", "TAREA", "PUESTO DE TRABAJO", "LUGAR DE TRABAJO ESPECÍFICO", "N° DE TRABAJADORES", "", "", "FACTORES DE RIESGO", "RUTINARIA / NO RUTINARIA", "PELIGRO", "RIESGO", "DAÑO PROBABLE", "EVALUACIÓN DEL RIESGO", "", "", "", "MEDIDA DE CONTROL", "¿ESTÁ CONTROLADO EL RIESGO?", "RESPONSABLE", "PLAZOS"]
+  const labels = ["N°", "ACTIVIDAD", "TAREA", "PUESTO DE TRABAJO", "LUGAR DE TRABAJO ESPECÍFICO", "N° DE TRABAJADORES", "", "", "FACTORES DE RIESGO", "RUTINARIA / NO RUTINARIA", "PELIGRO", "RIESGO", "DAÑO PROBABLE", "EVALUACIÓN DEL RIESGO", "", "", "", "MEDIDA DE CONTROL", "¿ESTÁ CONTROLADO EL RIESGO?", "RESPONSABLE", "PLAZOS", "CÓDIGO ISP", "TIPO DE RIESGO"]
   labels.forEach((label, index) => { top.getCell(index + 1).value = label })
   const sub = sheet.getRow(13)
   ;[[6, "F"], [7, "M"], [8, "OTRO"], [14, "PROBABILIDAD"], [15, "CONSECUENCIA"], [16, "MR"], [17, "CLASIFICACIÓN DEL RIESGO"]].forEach(([col, label]) => { sub.getCell(col as number).value = label as string })
   sheet.mergeCells("F12:H12"); sheet.mergeCells("N12:Q12")
-  for (const col of [1, 2, 3, 4, 5, 9, 10, 11, 12, 13, 18, 19, 20, 21]) sheet.mergeCells(12, col, 13, col)
+  for (const col of [1, 2, 3, 4, 5, 9, 10, 11, 12, 13, 18, 19, 20, 21, 22, 23]) sheet.mergeCells(12, col, 13, col)
   headerStyle(top); headerStyle(sub)
 
   for (const entry of snapshot.entries) {
@@ -333,6 +354,8 @@ export async function buildMiperWorkbook(detail: MiperVersionDetail, program?: P
       entry.probability ?? "", entry.consequence ?? "", entry.magnitude ?? "",
       entry.classification ? CLASSIFICATION_LABEL[entry.classification].toUpperCase() : "",
       safe(measures), entry.controlledStatus ? CONTROLLED_STATUS_LABEL[entry.controlledStatus] : "", safe(responsible), safe(deadlines),
+      // RIE-05: columnas 22 y 23; el importador las lee si están.
+      safe(entry.ispRiskCode ?? ""), entry.riskKind ? RISK_KIND_LABEL[entry.riskKind] : "",
     ])
     row.alignment = { vertical: "top", wrapText: true }
     if (entry.classification) {
@@ -341,7 +364,7 @@ export async function buildMiperWorkbook(detail: MiperVersionDetail, program?: P
       cell.font = { bold: true, color: { argb: entry.classification === "intolerable" ? "FFFFFFFF" : "FF000000" } }
     }
   }
-  const widths = [5, 22, 22, 20, 20, 5, 5, 6, 16, 13, 28, 24, 26, 8, 8, 6, 14, 48, 14, 20, 12]
+  const widths = [5, 22, 22, 20, 20, 5, 5, 6, 16, 13, 28, 24, 26, 8, 8, 6, 14, 48, 14, 20, 12, 14, 14]
   widths.forEach((width, index) => { sheet.getColumn(index + 1).width = width })
   sheet.views = [{ state: "frozen", xSplit: 3, ySplit: 13 }]
 

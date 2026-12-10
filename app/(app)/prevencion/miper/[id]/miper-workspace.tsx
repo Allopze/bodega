@@ -255,7 +255,7 @@ export function MiperWorkspaceView({ workspace, history, mode, userId, program, 
                 onTogglePending={() => setFilter("completitud", filters.onlyIncomplete ? null : "pendientes")} />
               <MatrixView presentation={presentation} onPresentationChange={(next) => navigateWorkspace(hrefToMatrixPresentation(pathname, searchParams, next), "replace")} matrixId={workspace.matrix.id} tree={tree} filtered={filtered} editable={editable} incomplete={incomplete} observed={observedEntryIds} changes={changes} issuesByEntry={entryIssues} bulk={bulk}
                 onNewTask={openNewTask}
-                positionView={coverage ? <PositionView matrixId={workspace.matrix.id} rows={rows} positions={coverage.positions} editable={editable} /> : undefined}
+                positionView={coverage ? <PositionView matrixId={workspace.matrix.id} rows={rows} positions={coverage.positions} editable={editable} printable={workspace.matrix.status === "published"} /> : undefined}
                 onClearFilters={() => setFilters(Object.fromEntries(MATRIX_FILTER_KEYS.map((key) => [key, null])))}
                 toolbar={({ filtered: isFiltered }) => (
                   <MatrixFiltersBar filters={filters} riskFactors={workspace.riskFactors} hasBaseline={baseline !== null} filtered={isFiltered} />

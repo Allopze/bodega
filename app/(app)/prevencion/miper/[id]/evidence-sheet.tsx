@@ -10,10 +10,10 @@ import { FileInput } from "@/components/ui/file-input"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { useOperation } from "@/lib/hooks/use-operation"
-import { miperEvidenceHref } from "@/lib/prevention/miper/evidence-url"
+import { MIPER_EVIDENCE_UPLOAD_URL, miperEvidenceHref } from "@/lib/prevention/miper/evidence-url"
 import type { ProgramEvidenceView } from "@/lib/services/miper/program-queries"
 import { formatDateTime } from "@/lib/utils"
-import { addOccurrenceEvidenceAction, uploadProgramEvidenceAction, withdrawOccurrenceEvidenceAction } from "../actions"
+import { addOccurrenceEvidenceAction, withdrawOccurrenceEvidenceAction } from "../actions"
 import { OperationMessage } from "@/components/prevention/operation-message"
 
 /** Tipos que admite la evidencia del programa (§7.6): PDF, JPEG, PNG, Word y Excel. */
@@ -40,10 +40,10 @@ function evidenceLabel(item: OccurrenceEvidenceView) {
  * El archivo se sube **al elegirlo** y no al enviar el formulario: así el error
  * —tipo real del archivo o tamaño— aparece en su propio campo y no arrastra el
  * registro de la ocurrencia que lo acompaña. Es el mismo contrato de
- * `EvidenceField` (el archivo se sube con `fetch` y viaja la ruta `storage/…`),
- * servido por una Server Action en vez de una ruta de API: la evidencia del
- * programa no tiene endpoint propio, y crearlo quedaba fuera del alcance de la
- * pestaña.
+ * `EvidenceField` (el archivo se sube con `fetch` a `MIPER_EVIDENCE_UPLOAD_URL` y
+ * viaja la ruta `storage/…`). Si la subida falla por la red, no desmonta el
+ * diálogo: lo tecleado se conserva. Acepta además Word y Excel (§7.6), por eso no
+ * reutiliza `EvidenceField`, que sólo admite PDF e imágenes.
  */
 export function EvidenceUploadField({
   label,
@@ -70,10 +70,11 @@ export function EvidenceUploadField({
     try {
       const body = new FormData()
       body.set("file", file)
-      const result = await uploadProgramEvidenceAction(body)
-      const path = result.data?.path
-      if (!result.ok || typeof path !== "string") {
-        setError(result.message ?? "No se pudo subir el archivo.")
+      const response = await fetch(MIPER_EVIDENCE_UPLOAD_URL, { method: "POST", body })
+      const json = await response.json().catch(() => ({})) as { path?: unknown; error?: unknown; message?: unknown }
+      const path = json.path
+      if (!response.ok || typeof path !== "string") {
+        setError(typeof json.error === "string" ? json.error : typeof json.message === "string" ? json.message : "No se pudo subir el archivo.")
         return
       }
       setUploadedName(file.name)

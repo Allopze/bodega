@@ -29,10 +29,11 @@ import {
   sstDocumentDistributionTargets,
   sstDocuments,
   sstDocumentTypes,
+  worksites,
 } from "@/db/schema"
 import { RiskLegalDomainError } from "@/lib/services/prevention-risk-legal-errors"
 import { activeCommitteeForWorksite, recordCommitteeDeliveries } from "@/lib/services/prevention-cphs-deliveries"
-import { requireAccess, scopeAllows, type MiperAccess } from "./shared"
+import { requireAccess, scopeAllows, scopeCondition, type MiperAccess } from "./shared"
 
 export const MIPER_DIFFUSION_TYPE_CODE = "MIPER-DIF"
 export const MIPER_VERSION_DELIVERY_REF = "miper_version"
@@ -250,4 +251,71 @@ export async function linkDiffusionDocumentToMiperVersion(
     oldState: { miperVersionId: current.miperVersionId ?? null },
     newState: { miperVersionId: sealed.id, miperVersionNumber: sealed.versionNumber, matrixId: input.matrixId },
   })
+}
+
+export type MiperSealedWithoutDiffusion = {
+  matrixId: string
+  worksiteId: string
+  worksiteName: string
+  versionNumber: number
+  approvedAt: string
+}
+
+/**
+ * RIE-08, alerta del Inicio «MIPER vN sellada sin difusión»: las MIPER vigentes del
+ * alcance cuya última versión sellada lleva más de `graceDays` días y no tiene un
+ * documento `MIPER-DIF` atado (por marca o, sin marca, cargado después de sellarla).
+ * Sólo lectura; la línea principal la cablea en `prevention-attention.ts`.
+ */
+export async function listMiperSealedWithoutDiffusion(
+  access: MiperAccess,
+  options: { graceDays?: number; now?: Date } = {},
+): Promise<MiperSealedWithoutDiffusion[]> {
+  requireAccess(access, "prevention:risk:view")
+  const graceMs = (options.graceDays ?? 3) * 86_400_000
+  const nowMs = (options.now ?? new Date()).getTime()
+  const matrices = await db
+    .select({ id: preventionRiskMatrices.id, worksiteId: preventionRiskMatrices.worksiteId, worksiteName: worksites.name })
+    .from(preventionRiskMatrices)
+    .innerJoin(worksites, eq(worksites.id, preventionRiskMatrices.worksiteId))
+    .where(and(
+      eq(preventionRiskMatrices.status, "published"),
+      eq(preventionRiskMatrices.isLegacy, false),
+      scopeCondition(access.scope, preventionRiskMatrices.worksiteId),
+    ))
+  if (matrices.length === 0) return []
+  const versions = await db
+    .select({
+      id: preventionRiskMatrixVersions.id, matrixId: preventionRiskMatrixVersions.matrixId,
+      versionNumber: preventionRiskMatrixVersions.versionNumber, approvedAt: preventionRiskMatrixVersions.approvedAt,
+    })
+    .from(preventionRiskMatrixVersions)
+    .where(inArray(preventionRiskMatrixVersions.matrixId, matrices.map((matrix) => matrix.id)))
+    .orderBy(desc(preventionRiskMatrixVersions.versionNumber))
+  const latest = new Map<string, (typeof versions)[number]>()
+  for (const version of versions) if (!latest.has(version.matrixId)) latest.set(version.matrixId, version)
+
+  const docs = await db
+    .select({ worksiteId: sstDocuments.worksiteId, createdAt: sstDocuments.createdAt, extraMetadata: sstDocuments.extraMetadata })
+    .from(sstDocuments)
+    .innerJoin(sstDocumentTypes, eq(sstDocumentTypes.id, sstDocuments.typeId))
+    .where(and(
+      eq(sstDocumentTypes.code, MIPER_DIFFUSION_TYPE_CODE),
+      inArray(sstDocuments.worksiteId, matrices.map((matrix) => matrix.worksiteId)),
+      ne(sstDocuments.status, "archivado"),
+    ))
+
+  const out: MiperSealedWithoutDiffusion[] = []
+  for (const matrix of matrices) {
+    const sealed = latest.get(matrix.id)
+    if (!sealed || nowMs - new Date(sealed.approvedAt).getTime() < graceMs) continue
+    const diffused = docs.some((doc) => {
+      if (doc.worksiteId !== matrix.worksiteId) return false
+      const marked = (doc.extraMetadata as { miperVersionId?: unknown } | null)?.miperVersionId
+      if (typeof marked === "string" && marked.length > 0) return marked === sealed.id
+      return new Date(doc.createdAt).getTime() >= new Date(sealed.approvedAt).getTime()
+    })
+    if (!diffused) out.push({ matrixId: matrix.id, worksiteId: matrix.worksiteId, worksiteName: matrix.worksiteName, versionNumber: sealed.versionNumber, approvedAt: sealed.approvedAt })
+  }
+  return out.sort((a, b) => a.approvedAt.localeCompare(b.approvedAt))
 }

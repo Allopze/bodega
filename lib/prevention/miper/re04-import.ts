@@ -27,6 +27,7 @@
  */
 import { createHash } from "node:crypto"
 import { classify, isScaleValue, magnitudeOf, type RiskClassification } from "./methodology"
+import { ISP_RISK_CODE_MAX, parseRiskKind, type RiskKind } from "./entry-extras"
 import { normalizeMiperName } from "./names"
 
 /** Nombre de la hoja del formato real. */
@@ -60,6 +61,13 @@ export const RE04_COLUMNS = [
   "RESPONSABLE",
   "PLAZOS",
 ] as const
+
+/**
+ * RIE-05: columnas 22 y 23, opcionales, que agrega el libro que exporta la plataforma
+ * (el RE-04 real tiene 21). Van aparte de `RE04_COLUMNS` para que la lectura de un
+ * archivo sin ellas siga igual y su huella (`original`) no cambie.
+ */
+export const RE04_EXTRA_COLUMNS = ["CÓDIGO ISP", "TIPO DE RIESGO"] as const
 
 export type Re04ColumnLabel = (typeof RE04_COLUMNS)[number]
 
@@ -110,6 +118,9 @@ export type Re04Normalized = {
   measures: string | null
   responsible: string | null
   deadlines: string | null
+  /** RIE-05: código ISP del riesgo y tipo de riesgo (columnas 22 y 23, opcionales). */
+  ispRiskCode?: string | null
+  riskKind?: RiskKind | null
 }
 
 export type ParsedRe04Row = {
@@ -271,6 +282,8 @@ export function parseRe04Matrix(matrix: Re04CellMatrix, options: Re04ParseOption
 function parseRe04Row(cells: readonly unknown[], rowNumber: number, knownFactors: ReadonlySet<string>): ParsedRe04Row {
   const original: Record<string, unknown> = {}
   RE04_COLUMNS.forEach((label, index) => { original[label] = cells[index] ?? null })
+  // Las dos columnas de RIE-05 sólo entran a `original` si traen algo: un archivo sin ellas conserva su huella.
+  RE04_EXTRA_COLUMNS.forEach((label, index) => { const value = cells[RE04_COLUMNS.length + index] ?? null; if (textOf(value) !== null) original[label] = value })
 
   const probabilityRaw = cells[13] ?? null
   const consequenceRaw = cells[14] ?? null
@@ -348,6 +361,8 @@ function parseRe04Row(cells: readonly unknown[], rowNumber: number, knownFactors
     measures: textOf(cells[17]),
     responsible: textOf(cells[19]),
     deadlines: textOf(cells[20]),
+    ispRiskCode: textOf(cells[21])?.slice(0, ISP_RISK_CODE_MAX) ?? null,
+    riskKind: parseRiskKind(cells[22]),
   }
 
   return { rowNumber, original, normalized, issues, fingerprintSha256: sha256(original) }

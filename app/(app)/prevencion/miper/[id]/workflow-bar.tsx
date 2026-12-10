@@ -58,7 +58,7 @@ export function WorkflowBar({ workspace, mode, issues, openObservations, onOpenE
         </Button>
       )}
       {mode.canReviewTechnical && <>
-        <Button variant="secondary" onClick={() => setDialog("return")} disabled={openObservations === 0} title={openObservations === 0 ? "Registra al menos una observación antes de devolverla: el servidor la exige." : undefined}>Devolver con observaciones</Button>
+        <Button variant="secondary" onClick={() => setDialog("return")}>Devolver con observaciones</Button>
         <Button onClick={() => setDialog("approveTechnical")} disabled={openObservations > 0} title={openObservations > 0 ? "Hay observaciones abiertas: devuelve la MIPER o resuélvelas." : undefined}>Aprobar revisión técnica</Button>
       </>}
       {mode.canApproveLegal && <>
@@ -109,7 +109,7 @@ export function WorkflowBar({ workspace, mode, issues, openObservations, onOpenE
       </Dialog>
 
       <ConfirmDialog open={dialog === "return"} onOpenChange={(open) => { if (!open) close() }} title="Devolver con observaciones"
-        description={`La MIPER vuelve a la prevencionista con ${countOf(openObservations, "observación abierta", "observaciones abiertas")}.`} confirmLabel="Devolver" variant="warning"
+        description={openObservations === 0 ? "La MIPER vuelve a la prevencionista con el motivo general que escribas; no hay observaciones por fila." : `La MIPER vuelve a la prevencionista con ${countOf(openObservations, "observación abierta", "observaciones abiertas")}.`} confirmLabel="Devolver" variant="warning"
         reasonLabel="Comentario para la prevencionista" loading={operation.pending}
         onConfirm={(reason) => operation.run(() => returnMiperAction({ ...base, comment: reason }), close)} />
       <ConfirmDialog open={dialog === "approveTechnical"} onOpenChange={(open) => { if (!open) close() }} title="Aprobar revisión técnica"

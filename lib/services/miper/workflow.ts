@@ -105,20 +105,38 @@ export async function submitMiperForReview(input: unknown, access: MiperAccess) 
     }
     const now = nowIso()
     const roundId = `riskround-${nanoid()}`
+    /* FR-02: si la última devolución vino de Legal y RRHH y la revisión técnica ya está
+     * aprobada (sin observaciones técnicas abiertas), el reenvío vuelve directo a esa
+     * etapa: repetir la ronda técnica no aporta nada y alarga el trámite. */
+    let backToLegal = false
+    if (matrix.reviewState === "observed") {
+      const [lastReturned] = await tx.select({ stage: preventionRiskReviewRounds.stage }).from(preventionRiskReviewRounds)
+        .where(and(eq(preventionRiskReviewRounds.matrixId, matrix.id), eq(preventionRiskReviewRounds.decision, "observed")))
+        .orderBy(desc(preventionRiskReviewRounds.roundNumber)).limit(1)
+      if (lastReturned?.stage === "legal_rrhh") {
+        const [approvedTechnical] = await tx.select({ id: preventionRiskReviewRounds.id }).from(preventionRiskReviewRounds).where(and(
+          eq(preventionRiskReviewRounds.matrixId, matrix.id), eq(preventionRiskReviewRounds.stage, "technical"), eq(preventionRiskReviewRounds.decision, "approved"),
+        )).limit(1)
+        const openTechnical = await countObservations(tx, and(
+          eq(preventionRiskObservations.matrixId, matrix.id), eq(preventionRiskObservations.stage, "technical"), eq(preventionRiskObservations.status, "open"),
+        ))
+        backToLegal = Boolean(approvedTechnical) && openTechnical === 0
+      }
+    }
     await tx.insert(preventionRiskReviewRounds).values({
-      id: roundId, matrixId: matrix.id, roundNumber: await nextRoundNumber(tx, matrix.id), stage: "technical",
+      id: roundId, matrixId: matrix.id, roundNumber: await nextRoundNumber(tx, matrix.id), stage: backToLegal ? "legal_rrhh" : "technical",
       snapshot, snapshotSha256: snapshotSha(snapshot), submittedByUserId: access.userId, submittedAt: now,
     })
-    await setReviewState(tx, matrix, "in_review", now)
-    await miperHistory(tx, { matrixId: matrix.id, worksiteId: matrix.worksiteId, object: "round", objectId: roundId, changeType: "submitted", reason: data.comment ?? null, after: { entryCount: snapshot.entries.length }, actorUserId: access.userId, actingAs: "prevention:risk:edit" })
-    return { roundId, worksiteId: matrix.worksiteId, matrixTitle: matrix.title }
+    await setReviewState(tx, matrix, backToLegal ? "pending_approval" : "in_review", now)
+    await miperHistory(tx, { matrixId: matrix.id, worksiteId: matrix.worksiteId, object: "round", objectId: roundId, changeType: "submitted", reason: data.comment ?? null, after: { entryCount: snapshot.entries.length, stage: backToLegal ? "legal_rrhh" : "technical" }, actorUserId: access.userId, actingAs: "prevention:risk:edit" })
+    return { roundId, worksiteId: matrix.worksiteId, matrixTitle: matrix.title, reviewState: backToLegal ? "pending_approval" as const : "in_review" as const }
   })
 
   /* §9.1: «enviado → siguiente responsable». Después del COMMIT y fuera del
    * callback, porque los destinatarios se resuelven con la conexión global. */
   notifyMiperReviewStep({
     matrixId: data.matrixId, worksiteId: submitted.worksiteId, matrixTitle: submitted.matrixTitle,
-    reviewState: "in_review", returned: false, actorUserId: access.userId, roundId: submitted.roundId,
+    reviewState: submitted.reviewState, returned: false, actorUserId: access.userId, roundId: submitted.roundId,
   })
   return { roundId: submitted.roundId }
 }
@@ -145,7 +163,7 @@ export async function returnMiperWithObservations(input: unknown, access: MiperA
     if (!round || round.stage !== "technical") throw new RiskLegalDomainError("No hay una ronda de revisión técnica abierta; recarga la MIPER.")
     assertNotSubmitter(access, round.submittedByUserId, "Quien envió la MIPER no puede revisarla.")
     const open = await countObservations(tx, and(eq(preventionRiskObservations.roundId, round.id), eq(preventionRiskObservations.status, "open")))
-    if (open === 0) throw new RiskLegalDomainError("Registra al menos una observación antes de devolver la MIPER.")
+    /* FR-02: el motivo general (obligatorio en el esquema) basta; no exige una observación abierta. */
     const now = nowIso()
     await tx.update(preventionRiskReviewRounds).set({ decision: "observed", decidedByUserId: access.userId, decidedAt: now, decisionComment: data.comment }).where(eq(preventionRiskReviewRounds.id, round.id))
     await setReviewState(tx, matrix, "observed", now)
@@ -200,8 +218,6 @@ export async function requestMiperCorrections(input: unknown, access: MiperAcces
     const round = await openRound(tx, matrix.id)
     if (!round || round.stage !== "legal_rrhh") throw new RiskLegalDomainError("No hay una aprobación Legal y RRHH pendiente; recarga la MIPER.")
     assertNotSubmitter(access, round.submittedByUserId, "Quien elaboró la MIPER no puede aprobarla.")
-    const open = await countObservations(tx, and(eq(preventionRiskObservations.roundId, round.id), eq(preventionRiskObservations.status, "open")))
-    if (open === 0) throw new RiskLegalDomainError("Registra al menos una observación antes de solicitar correcciones.")
     const now = nowIso()
     await tx.update(preventionRiskReviewRounds).set({ decision: "observed", decidedByUserId: access.userId, decidedAt: now, decisionComment: data.comment }).where(eq(preventionRiskReviewRounds.id, round.id))
     await setReviewState(tx, matrix, "observed", now)

@@ -7,6 +7,9 @@ export const MIPER_EVIDENCE_PATH_PREFIX = "storage/miper-evidence/"
 
 const EVIDENCE_ROUTE = "/api/prevencion/miper/evidence"
 
+/** Ruta POST de subida de evidencia de la MIPER (ejecución del programa y verificación de controles). */
+export const MIPER_EVIDENCE_UPLOAD_URL = EVIDENCE_ROUTE
+
 /**
  * Enlace a la evidencia, o `null` si la ruta guardada no es de la carpeta de
  * MIPER (una subida de otro dominio nunca se sirve por esta ruta). Con

@@ -66,6 +66,16 @@ describe("parser puro del RE-04 IPER", () => {
     expect(rows[4]!.rowNumber).toBe(19)
   })
 
+  it("RIE-05: lee el código ISP y el tipo de riesgo de las columnas 22 y 23, y sin ellas no cambia la huella", () => {
+    const base = sheetRow({ hazard: "Ruido", routine: "R", probability: 1, consequence: 1 })
+    const [plain] = parse([base])
+    const [withExtras] = parse([[...base, " S-12 ", "Higiénico"]])
+    expect(withExtras!.normalized).toMatchObject({ ispRiskCode: "S-12", riskKind: "higienico" })
+    expect(plain!.normalized).toMatchObject({ ispRiskCode: null, riskKind: null })
+    expect(plain!.original).not.toHaveProperty("CÓDIGO ISP")
+    expect(parse([[...base, null, "algo raro"]])[0]!.normalized.riskKind).toBeNull()
+  })
+
   it("RUTINARIA / NO RUTINARIA también abreviadas «R» y «NR», como las escribe el RE-04 de Cholguán", () => {
     const rows = parse([
       sheetRow({ hazard: "Ruido", routine: "R", probability: 1, consequence: 1 }),

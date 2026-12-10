@@ -89,6 +89,8 @@ export const riskControlVerificationSchema = z.object({
   effectivenessStatus: z.enum(["effective", "ineffective"]),
   evidenceReference: z.string().trim().min(5).max(3000),
   verificationNote: z.string().trim().min(5).max(3000),
+  /** RIE-24: ruta `storage/…` del archivo subido por `/api/prevencion/miper/evidence` (opcional). */
+  evidenceUploadId: z.string().trim().min(1).max(500).nullish(),
   segregationExceptionReason: z.string().trim().max(2000).optional(),
 })
 

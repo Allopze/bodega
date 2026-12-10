@@ -10,6 +10,8 @@ import { OptionSelect } from "@/components/ui/option-select"
 import { Textarea } from "@/components/ui/textarea"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { verifyRiskControlAction } from "../../actions"
+import { EvidenceField } from "@/components/prevention/evidence-field"
+import { MIPER_EVIDENCE_UPLOAD_URL } from "@/lib/prevention/miper/evidence-url"
 import { OperationMessage } from "@/components/prevention/operation-message"
 
 /**
@@ -29,6 +31,7 @@ export function VerifyControlForm({ controlId, expectedVersion, conflicted, canO
 }) {
   const [open, setOpen] = useState(false)
   const [effectivenessStatus, setEffectivenessStatus] = useState("effective")
+  const [evidencePath, setEvidencePath] = useState("")
   const router = useRouter()
   /* Con `feedback: "message"` y un `onSuccess` que cierra el diálogo, el éxito no
   * lo veía nadie y la ficha seguía mostrando el estado viejo hasta recargar a
@@ -44,6 +47,7 @@ export function VerifyControlForm({ controlId, expectedVersion, conflicted, canO
       effectivenessStatus,
       evidenceReference: values.get("evidenceReference"),
       verificationNote: values.get("verificationNote"),
+      evidenceUploadId: evidencePath || null,
       segregationExceptionReason: String(values.get("segregationExceptionReason") ?? "") || undefined,
     }), () => setOpen(false))
   }
@@ -67,9 +71,17 @@ export function VerifyControlForm({ controlId, expectedVersion, conflicted, canO
               ]}
             />
           </Field>
-          <Field label="Referencia de evidencia" htmlFor="control-evidence" hint="Indica cómo localizar el acta, foto o checklist que respalda esta comprobación (nombre, fecha y ubicación). Aquí se registra la referencia, no se adjunta un archivo.">
+          <Field label="Referencia de evidencia" htmlFor="control-evidence" hint="Indica cómo localizar el acta, foto o checklist que respalda esta comprobación (nombre, fecha y ubicación). Si tienes el archivo, adjúntalo abajo.">
             <Input id="control-evidence" name="evidenceReference" required minLength={5} maxLength={3000} />
           </Field>
+          <EvidenceField
+            label="Archivo de evidencia (opcional)"
+            helper="PDF o imagen, hasta 25 MB. Queda ligado a esta verificación."
+            uploadUrl={MIPER_EVIDENCE_UPLOAD_URL}
+            value={evidencePath}
+            onChange={setEvidencePath}
+            disabled={operation.pending}
+          />
           <p className="text-sm text-[var(--color-text-muted)]">Esta verificación comprueba la eficacia de la medida. Registrar que una actividad del programa se hizo no reemplaza esta comprobación.</p>
           <Field label="Qué se verificó" htmlFor="control-note">
             <Textarea id="control-note" name="verificationNote" required minLength={5} maxLength={3000} />

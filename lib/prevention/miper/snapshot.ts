@@ -6,7 +6,7 @@
  * ronda anterior" y de "cambios pendientes de revisión".
  */
 import type { MiperScaleValue, RiskClassification } from "./methodology"
-import type { SensitiveGroup } from "./entry-extras"
+import type { RiskKind, SensitiveGroup } from "./entry-extras"
 
 export type ControlHierarchy = "elimination" | "substitution" | "engineering" | "administrative" | "ppe"
 export type ControlledStatus = "yes" | "partial" | "no"
@@ -42,6 +42,9 @@ export type MiperEntrySnapshot = {
   residualConsequence?: MiperScaleValue | null
   sensitiveGroups?: SensitiveGroup[]
   differentiatedMeasure?: string | null
+  /** RIE-05: código ISP y tipo de riesgo; ausentes en fotos selladas antes. */
+  ispRiskCode?: string | null
+  riskKind?: RiskKind | null
 }
 
 export type MiperHeaderSnapshot = {
@@ -95,7 +98,7 @@ const ENTRY_FIELDS = [
 ] as const
 
 /** Los de la Tanda 2: ausentes en fotos antiguas, así que se comparan normalizados. */
-const EXTRA_ENTRY_FIELDS = ["residualProbability", "residualConsequence", "sensitiveGroups", "differentiatedMeasure"] as const
+const EXTRA_ENTRY_FIELDS = ["residualProbability", "residualConsequence", "sensitiveGroups", "differentiatedMeasure", "ispRiskCode", "riskKind"] as const
 
 /** Ausente = `null` / sin grupos: una foto antigua frente a una nueva vacía no es un cambio. */
 function extraFieldKey(entry: MiperEntrySnapshot, field: typeof EXTRA_ENTRY_FIELDS[number]): string | number | null {
@@ -111,6 +114,7 @@ export const ENTRY_FIELD_LABEL: Record<string, string> = {
   magnitude: "MR", classification: "Clasificación", controlledStatus: "¿Está controlado?", controls: "Medidas de control",
   residualProbability: "Probabilidad residual", residualConsequence: "Consecuencia residual",
   sensitiveGroups: "Grupos sensibles", differentiatedMeasure: "Medida diferenciada",
+  ispRiskCode: "Código ISP del riesgo", riskKind: "Tipo de riesgo",
 }
 
 export const HEADER_FIELD_LABEL: Record<keyof MiperHeaderSnapshot, string> = {

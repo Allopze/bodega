@@ -160,6 +160,14 @@ describe("riesgo residual y personas sensibles (Tanda 2, RIE-04 y RIE-06)", () =
     expect(await rowOf(entry.id)).toMatchObject({ residualScore: null, residualLevel: null, residualDimensions: null })
   })
 
+  it("RIE-05: guarda el código ISP y el tipo de riesgo, y rechaza un tipo desconocido", async () => {
+    const entry = await svc.saveMiperEntry({ matrixId, values: { hazard: "Ruido", ispRiskCode: " HIG-07 ", riskKind: "higienico" } }, author)
+    expect(await rowOf(entry.id)).toMatchObject({ ispRiskCode: "HIG-07", riskKind: "higienico" })
+    await svc.saveMiperEntry({ matrixId, entryId: entry.id, expectedVersion: entry.version, values: { ispRiskCode: "", riskKind: null } }, author)
+    expect(await rowOf(entry.id)).toMatchObject({ ispRiskCode: null, riskKind: null })
+    await expect(svc.saveMiperEntry({ matrixId, values: { hazard: "X", riskKind: "otro" } } as never, author)).rejects.toThrow(/Tipo de riesgo no reconocido/)
+  })
+
   it("rechaza un residual a medias o fuera de escala", async () => {
     const entry = await svc.saveMiperEntry({ matrixId, values: { hazard: "Residual a medias" } }, author)
     await expect(svc.saveMiperEntry({ matrixId, entryId: entry.id, expectedVersion: entry.version, values: { residualProbability: 2 } }, author)).rejects.toThrow(/probabilidad y la consecuencia residuales juntas/)

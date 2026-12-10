@@ -76,9 +76,6 @@ describe("flujo MIPER de extremo a extremo (servicio)", () => {
 
     // La autora no puede revisar su propio envío aunque tenga el permiso.
     await expect(wf.approveMiperTechnicalReview({ matrixId: id, expectedVersion: m.version }, { ...author, permissions: [...author.permissions, "prevention:risk:review"] })).rejects.toThrow(/Quien envió la MIPER no puede revisarla/)
-    // Devolver sin observaciones no se puede.
-    await expect(wf.returnMiperWithObservations({ matrixId: id, expectedVersion: m.version, comment: "Faltan ajustes en la evaluación." }, jefa)).rejects.toThrow(/al menos una observación/)
-
     const { id: obsId } = await obs.addMiperObservation({ matrixId: id, entryId, body: "Revisar consecuencia: el daño probable indica severidad alta." }, jefa)
     await wf.returnMiperWithObservations({ matrixId: id, expectedVersion: m.version, comment: "Revisar la consecuencia del riesgo #1." }, jefa)
     m = await matrixRow(id)
@@ -159,6 +156,23 @@ describe("flujo MIPER de extremo a extremo (servicio)", () => {
     expect(m.reviewState).toBe("observed")
     const [o] = await testDb.select().from(schema.preventionRiskObservations).where(and(eq(schema.preventionRiskObservations.matrixId, id), eq(schema.preventionRiskObservations.stage, "legal_rrhh")))
     await obs.respondMiperObservation({ observationId: o!.id, response: "Responsable asignado: supervisor de turno." }, author)
+    await wf.submitMiperForReview({ matrixId: id, expectedVersion: m.version }, author)
+    // FR-02: la revisión técnica ya está aprobada y Legal no tocó ítems técnicos: el reenvío
+    // vuelve directo a Legal y RRHH, sin abrir otra ronda técnica.
+    expect((await matrixRow(id)).reviewState).toBe("pending_approval")
+    const rounds = await testDb.select().from(schema.preventionRiskReviewRounds).where(eq(schema.preventionRiskReviewRounds.matrixId, id))
+    expect(rounds.map((r) => r.stage).sort()).toEqual(["legal_rrhh", "legal_rrhh", "technical"])
+  })
+
+  it("FR-02: se puede devolver con un motivo general, sin observación abierta", async () => {
+    const { id } = await completeMatrix(2031)
+    let m = await matrixRow(id)
+    await wf.submitMiperForReview({ matrixId: id, expectedVersion: m.version }, author)
+    m = await matrixRow(id)
+    await wf.returnMiperWithObservations({ matrixId: id, expectedVersion: m.version, comment: "Falta coherencia general entre las medidas." }, jefa)
+    m = await matrixRow(id)
+    expect(m.reviewState).toBe("observed")
+    // Devuelta por la etapa técnica: el reenvío vuelve a la revisión técnica.
     await wf.submitMiperForReview({ matrixId: id, expectedVersion: m.version }, author)
     expect((await matrixRow(id)).reviewState).toBe("in_review")
   })

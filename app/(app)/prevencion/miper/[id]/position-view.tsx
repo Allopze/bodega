@@ -42,11 +42,13 @@ function groupByPosition(rows: readonly MiperEntrySnapshot[]): Group[] {
  * El diccionario de puestos es de la faena: asociar un puesto vale para todas
  * sus MIPER. Un puesto apunta a un solo cargo.
  */
-export function PositionView({ matrixId, rows, positions, editable }: {
+export function PositionView({ matrixId, rows, positions, editable, printable = false }: {
   matrixId: string
   rows: readonly MiperEntrySnapshot[]
   positions: MiperPositionsView
   editable: boolean
+  /** RIE-08: la MIPER tiene una versión sellada, así que hay un impreso por puesto que ofrecer. */
+  printable?: boolean
 }) {
   const pathname = usePathname()
   const params = useSearchParams()
@@ -94,6 +96,12 @@ export function PositionView({ matrixId, rows, positions, editable }: {
                     </p>
                   ))}
                 </div>
+                {printable && group.key !== "__sin_puesto" && (
+                  <a href={`/prevencion/miper/${matrixId}/puesto/${encodeURIComponent(group.key)}`} target="_blank" rel="noopener noreferrer"
+                    className="mt-2 inline-flex min-h-11 items-center text-xs font-medium text-[var(--color-primary-ink)] underline-offset-2 hover:underline sm:min-h-0">
+                    Imprimir información del puesto
+                  </a>
+                )}
                 <details className="group mt-2">
                   <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 text-xs font-medium text-[var(--color-primary-ink)] sm:min-h-0">
                     Ver los riesgos <CaretDown size={12} aria-hidden className="transition-transform group-open:rotate-180" />

@@ -108,6 +108,24 @@ const alignedSnapshot: MiperSnapshot = {
 const alignedDetail = { ...detail, version: { ...detail.version, snapshot: alignedSnapshot } } as MiperVersionDetail
 
 describe("libro RE-04 de una versión sellada de la MIPER", () => {
+  it("RIE-25: el membrete lleva el representante legal del perfil, aparte del administrador de contrato", async () => {
+    const workbook = await buildMiperWorkbook(detail, null, { legalRepresentative: { name: "Rosa Legal", rut: "11.111.111-1" } })
+    const sheet = workbook.getWorksheet("RE-04 IPER")!
+    expect(sheet.getCell("A11").value).toBe("REPRESENTANTE LEGAL DE LA EMPRESA")
+    expect(sheet.getCell("D11").value).toBe("Rosa Legal · 11.111.111-1")
+    expect(sheet.getCell("D8").value).toBe("Ana Representante")
+  })
+
+  it("RIE-05: el libro trae el código ISP y el tipo de riesgo en las columnas 22 y 23", async () => {
+    const withKind = { ...detail, version: { ...detail.version, snapshot: { ...(detail.version.snapshot as MiperSnapshot), entries: (detail.version.snapshot as MiperSnapshot).entries.map((entry) => ({ ...entry, ispRiskCode: "S-12", riskKind: "seguridad" as const })) } } } as MiperVersionDetail
+    const workbook = await buildMiperWorkbook(withKind, null, { legalRepresentative: null })
+    const sheet = workbook.getWorksheet("RE-04 IPER")!
+    expect(sheet.getCell(12, 22).value).toBe("CÓDIGO ISP")
+    expect(sheet.getCell(12, 23).value).toBe("TIPO DE RIESGO")
+    expect(sheet.getCell(14, 22).value).toBe("S-12")
+    expect(sheet.getCell(14, 23).value).toBe("Seguridad")
+  })
+
   it("arma las cuatro hojas y el encabezado de la versión aprobada", async () => {
     const workbook = await buildMiperWorkbook(detail, null)
     expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual(["RE-04 IPER", "Modificaciones", "Criterios de Evaluación IPER", "Programa de Trabajo"])
