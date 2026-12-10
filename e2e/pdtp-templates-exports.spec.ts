@@ -38,21 +38,15 @@ test.describe("PDTP — Dashboard, plantillas e importación/exportación", () =
     await expect(listHeading.or(programHeading)).toBeVisible()
   })
 
-  test("la página de plantillas carga correctamente", async ({ page }) => {
+  /* UIUX-12 (8dd19ddeb): «Crear programa» sólo se ofrece si el año operativo aún no
+   * tiene programa; con uno existente el formulario sólo respondería que ya existe.
+   * El fixture trae `pdtp-prog-e2e` activo para 2026, así que aquí no debe aparecer.
+   * La creación misma la cubre el alta en `/prevencion/pdtp/nuevo`. */
+  test("la página de plantillas carga y no ofrece crear un programa que ya existe", async ({ page }) => {
     await page.goto("/prevencion/pdtp/plantillas")
 
-    // Page header
     await expect(page.getByRole("heading", { name: "Plantillas de programas preventivos" })).toBeVisible()
-
-    // Action button to create program
-    await expect(page.getByRole("link", { name: "Crear programa" })).toBeVisible()
-  })
-
-  test("el botón de crear programa desde plantillas redirige a /prevencion/pdtp/nuevo", async ({ page }) => {
-    await page.goto("/prevencion/pdtp/plantillas")
-
-    await page.getByRole("link", { name: "Crear programa" }).click()
-    await expect(page).toHaveURL("/prevencion/pdtp/nuevo")
+    await expect(page.getByRole("link", { name: "Crear programa" })).toHaveCount(0)
   })
 
   /**
@@ -116,16 +110,18 @@ test.describe("PDTP — Dashboard, plantillas e importación/exportación", () =
 
   test("el programa ofrece el RE-36 a la vista y 'Exportar planilla plana'", async ({ page }) => {
     await page.goto("/prevencion/pdtp/pdtp-prog-e2e")
-    await page.getByRole("button", { name: "Más acciones" }).click()
+
+    // PRG-15: el RE-36 va a la vista, fuera del menú. Se mira antes de abrirlo: el menú
+    // abierto deja el resto de la página fuera del árbol de accesibilidad.
+    const re36Link = page.getByRole("link", { name: /RE-36/ })
+    await expect(re36Link).toBeVisible()
+    await expect(re36Link).toHaveAttribute("href", /formato=re36/)
 
     // `DropdownMenuItem asChild` clona el rol "menuitem" sobre el propio `<a>`,
     // así que el locator de rol ya es el anchor: se afirma `href` directamente.
-    const re36Link = page.getByRole("link", { name: /RE-36/ })
+    await page.getByRole("button", { name: "Más acciones" }).click()
     const planoLink = page.getByRole("menuitem", { name: "Exportar planilla plana" })
-    await expect(re36Link).toBeVisible()
     await expect(planoLink).toBeVisible()
-
-    await expect(re36Link).toHaveAttribute("href", /formato=re36/)
     await expect(planoLink).toHaveAttribute("href", /formato=plano/)
   })
 })

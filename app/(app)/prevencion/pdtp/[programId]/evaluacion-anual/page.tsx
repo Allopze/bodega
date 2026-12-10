@@ -62,7 +62,12 @@ export default async function PdtpAnnualEvaluationPage({ params }: PageProps) {
   const evaluation = evaluationView?.evaluation ?? null
   const signed = Boolean(evaluation?.signedAt)
   const frozen = evaluation?.indicatorsSnapshot as Partial<PdtpEvaluationIndicatorsSnapshot> | undefined
-  const indicators = (signed || (frozen?.worksites && frozen.worksites.length > 0) ? frozen : suggestion?.indicators) as PdtpEvaluationIndicatorsSnapshot | undefined
+  // El snapshot vive en jsonb y puede venir incompleto (datos anteriores o cargados a mano). Sin
+  // `worksites` no se trata como congelado: firmada, no muestra indicadores; abierta, usa los de hoy.
+  const frozenComplete = Array.isArray(frozen?.worksites)
+  const indicators = (frozenComplete && (signed || frozen!.worksites!.length > 0)
+    ? frozen
+    : signed ? undefined : suggestion?.indicators) as PdtpEvaluationIndicatorsSnapshot | undefined
 
   const initialObjectives: EvaluationObjectiveRow[] = evaluation
     ? (evaluation.objectives as EvaluationObjectiveRow[])

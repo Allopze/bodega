@@ -75,10 +75,10 @@ test.describe("PDTP — Ciclo de vida y aprobaciones", () => {
     })
 
     await page.goto("/prevencion/pdtp/pdtp-prog-e2e")
-    await page.getByRole("button", { name: "Más acciones" }).click()
-    // Task 1.7: el ítem único "Exportar programa" se separó en dos formatos
-    // explícitos (RE-36 por defecto, planilla plana conservada).
+    // PRG-15: el RE-36 va a la vista, fuera del menú. Se mira antes de abrirlo: el menú
+    // abierto deja el resto de la página fuera del árbol de accesibilidad.
     await expect(page.getByRole("link", { name: /RE-36/ })).toBeVisible()
+    await page.getByRole("button", { name: "Más acciones" }).click()
     await expect(page.getByRole("menuitem", { name: "Exportar planilla plana" })).toBeVisible()
     expect(hydrationErrors).toEqual([])
   })
