@@ -624,6 +624,21 @@ export const preventionModule = {
         },
       ],
     },
+    {
+      // Carga de los «Reporte de Equipos» en papel (2026-12-09). Vive en Mantención (Control operacional)
+      // porque quien la usa es el supervisor de faena, pero la declara Prevención: el permiso y el motor
+      // de inspecciones son suyos. `PLACED_NEXT_TO` lo deja junto a «Registros firmados».
+      areaId: "control-operacional",
+      items: [
+        {
+          label: "Reportes de turno",
+          href: "/mantencion/reportes-turno",
+          iconName: "Upload",
+          group: "Mantención",
+          permissions: ["prevention:inspections:ingest"],
+        },
+      ],
+    },
   ],
 
   defaultGrants: [
@@ -1129,6 +1144,10 @@ export const preventionModule = {
      * supervisor de faena, bajo el nombre de quien lo hizo. Sin `ingest` no
      * podía adjuntar el papel que respalda lo que digita. */
     { roleSlug: "admin_contrato",       permission: "prevention:inspections:ingest" },
+    /* El supervisor de terreno también traspasa el reporte de uso diario
+     * (Santa Fe lo lleva el supervisor): con `execute` y sin `ingest`
+     * transcribía sin poder adjuntar el papel que lo respalda (2026-12-09). */
+    { roleSlug: "supervisor_terreno",   permission: "prevention:inspections:ingest" },
     { roleSlug: "prevencionista_faena", permission: "prevention:inspections:view" },
     { roleSlug: "prevencionista_faena", permission: "prevention:inspections:manage" },
     { roleSlug: "admin_contrato", permission: "prevention:inspections:manage" },

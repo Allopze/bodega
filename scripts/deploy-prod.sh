@@ -32,7 +32,9 @@ set -euo pipefail
 # -> dato de cursos/planes/campañas -> catálogo de inspecciones
 # -> datos demo (solo deploy:dev) -> recreate app
 # then cron containers ->
-# authenticated smoke check -> prune -> smoke público por el túnel.
+# authenticated smoke check -> prune -> smoke público por el túnel
+# -> respaldo programado -> lector de letra manuscrita (modelo y servicio; no
+# revierte ni pone en rojo la release).
 # ─────────────────────────────────────────────────────────────────────────────
 
 PROD_SSH="${PROD_SSH:-allopze@ssh.portalchome.cl}"
@@ -60,6 +62,16 @@ APP_HOST_PORT="${APP_HOST_PORT:-3000}"
 ALLOW_NON_MAIN_BRANCH="${ALLOW_NON_MAIN_BRANCH:-}"
 # deploy:dev permite desplegar el árbol de trabajo sin commitear; producción no.
 ALLOW_DIRTY_TREE="${ALLOW_DIRTY_TREE:-}"
+# Lector local de letra manuscrita (Reportes de turno): este deploy baja el
+# modelo y levanta `lector-manuscrito`. deploy-dev.sh lo apaga por defecto:
+# dev comparte la máquina con producción y dos lectores son ~7 GB de RAM.
+PAPER_READER_DEPLOY="${PAPER_READER_DEPLOY:-1}"
+# Memoria disponible que exige para levantarlo cuando no está corriendo: usa
+# ~3,6 GB y su tope es 5 GB (mem_limit). Mejor sin lector que prod sin memoria.
+PAPER_READER_MIN_FREE_MB="${PAPER_READER_MIN_FREE_MB:-4608}"
+# Espera a que la app lo vea: cargar el modelo toma ~10-30 s.
+PAPER_READER_READY_ATTEMPTS="${PAPER_READER_READY_ATTEMPTS:-36}"
+PAPER_READER_READY_SLEEP="${PAPER_READER_READY_SLEEP:-5}"
 DEPLOY_STARTED_SECONDS=$SECONDS
 
 format_duration() {
@@ -955,6 +967,79 @@ if ! run_timed "Verificando el respaldo programado" check_backup_scheduler; then
   echo "         ls -ld \"\$BACKUP_HOST_PATH\"   # debe ser 1001:1001 (sudo chown 1001:1001 ...)"
   echo "       No se hace rollback: la aplicación no depende del scheduler."
   exit 1
+fi
+
+# Lector local de letra manuscrita (Reportes de turno, 2026-12-10). Va al final
+# y fuera del rollback: la app no depende de él (si no responde, el encabezado
+# se teclea como antes), así que nada de esto revierte ni pone en rojo una
+# release sana. Devuelve 0 si quedó listo o se omitió a propósito, y 1 si lo
+# intentó y no quedó, con el motivo.
+deploy_paper_reader() {
+  if [ "$PAPER_READER_DEPLOY" != "1" ]; then
+    echo "    omitido en $DEPLOY_LABEL (PAPER_READER_DEPLOY=${PAPER_READER_DEPLOY:-vacío})"
+    return 0
+  fi
+  local url
+  url="$(prod_env_value PAPER_READER_URL)"
+  case "$(printf '%s' "$url" | tr '[:upper:]' '[:lower:]')" in
+    off|false|0|no|apagado)
+      echo "    apagado en el .env del servidor (PAPER_READER_URL=$url)"
+      return 0
+      ;;
+    ""|*lector-manuscrito*) ;;
+    *)
+      echo "    PAPER_READER_URL apunta a otro lector ($url): no se levanta el local"
+      return 0
+      ;;
+  esac
+
+  # Ya corriendo, su memoria ya está tomada; si no, que quepa sin ahogar a prod.
+  local running free_mb
+  running="$(run_in_prod docker compose --profile lector ps -q --status running lector-manuscrito | tr -d '\r')"
+  if [ -z "$running" ]; then
+    free_mb="$(prod_sh "awk '/^MemAvailable:/ {print int(\$2 / 1024)}' /proc/meminfo" | tr -d '\r')"
+    if ! [ "${free_mb:-0}" -ge "$PAPER_READER_MIN_FREE_MB" ] 2>/dev/null; then
+      echo "    el servidor tiene ${free_mb:-?} MB disponibles y el lector pide $PAPER_READER_MIN_FREE_MB: no se levanta"
+      return 1
+    fi
+  fi
+
+  # La primera vez baja ≈1,9 GB de huggingface.co; después sólo confirma.
+  if ! run_in_prod docker compose --profile lector run --rm install-paper-reader-model; then
+    echo "    no se pudo instalar el modelo (¿el servidor llega a huggingface.co?)"
+    return 1
+  fi
+  # Sin --force-recreate: si nada cambió no recarga el modelo.
+  if ! run_in_prod docker compose --profile lector up -d lector-manuscrito; then
+    echo "    no se pudo levantar lector-manuscrito (¿el servidor llega a ghcr.io?)"
+    return 1
+  fi
+  # Lo que importa es que la APP lo vea, con la URL que la app tiene.
+  local attempt
+  for attempt in $(seq 1 "$PAPER_READER_READY_ATTEMPTS"); do
+    if run_in_prod docker compose exec -T app node -e '
+      const url = process.env.PAPER_READER_URL
+      if (!url) process.exit(1)
+      fetch(url.replace(/\/+$/, "") + "/health", { signal: AbortSignal.timeout(5000) })
+        .then((response) => process.exit(response.ok ? 0 : 1), () => process.exit(1))
+    '; then
+      echo "    la app ve el lector (intento $attempt)"
+      return 0
+    fi
+    sleep "$PAPER_READER_READY_SLEEP"
+  done
+  echo "    lector-manuscrito no respondió a la app en $((PAPER_READER_READY_ATTEMPTS * PAPER_READER_READY_SLEEP)) s"
+  return 1
+}
+
+if ! run_timed "Lector de letra manuscrita (modelo y servicio)" deploy_paper_reader; then
+  echo
+  echo "AVISO: la release quedó arriba, pero el lector de letra manuscrita no."
+  echo "       Las páginas se cargan igual y el encabezado se teclea. Revisa en el servidor:"
+  echo "         docker compose --profile lector logs --tail=50 lector-manuscrito"
+  echo "       El próximo deploy lo reintenta; a mano:"
+  echo "         docker compose --profile lector run --rm install-paper-reader-model"
+  echo "         docker compose --profile lector up -d lector-manuscrito"
 fi
 
 echo

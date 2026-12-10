@@ -1,0 +1,68 @@
+/**
+ * Las opciones del lector de letra que también usa la pantalla (proveedores,
+ * modelos, niveles de razonamiento). Sin BD ni secretos: el diálogo, que es de
+ * cliente, lo importa; lo de servidor vive en `paper-reader-settings.ts`.
+ */
+
+export const PAPER_READER_PROVIDERS = ["local", "anthropic", "commandcode"] as const
+export type PaperReaderProvider = (typeof PAPER_READER_PROVIDERS)[number]
+
+export const PAPER_READER_PROVIDER_LABEL: Record<PaperReaderProvider, string> = {
+  local: "Modelo local",
+  anthropic: "API de Anthropic",
+  commandcode: "Command Code",
+}
+
+/** Razonamiento: `""` deja el del modelo. Los cinco niveles son los de la API de Anthropic. */
+export const PAPER_READER_EFFORTS = ["", "low", "medium", "high", "xhigh", "max"] as const
+export type PaperReaderEffort = (typeof PAPER_READER_EFFORTS)[number]
+
+export const PAPER_READER_EFFORT_LABEL: Record<PaperReaderEffort, string> = {
+  "": "El del modelo",
+  low: "Bajo",
+  medium: "Medio",
+  high: "Alto",
+  xhigh: "Muy alto",
+  max: "Máximo",
+}
+
+export interface PaperReaderModelOption {
+  id: string
+  label: string
+  hint?: string
+}
+
+/** Modelos de Anthropic que leen imágenes y aceptan `effort`. */
+export const ANTHROPIC_READER_MODELS: readonly PaperReaderModelOption[] = [
+  { id: "claude-opus-5-5", label: "Claude Opus 5.5", hint: "US$4 / US$20 por millón de tokens" },
+  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", hint: "US$2 / US$10 por millón de tokens" },
+  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", hint: "US$0,10 / US$0,50 por millón de tokens" },
+  { id: "claude-fable-5-2", label: "Claude Fable 5.2", hint: "US$8 / US$40 por millón de tokens" },
+]
+
+/**
+ * Modelos de Command Code con imágenes (según su `--list-models` del
+ * 2026-12-10). Es la lista de partida: con la llave guardada la pantalla trae
+ * el catálogo vivo de `/provider/v1/models`.
+ */
+export const COMMANDCODE_READER_MODELS: readonly PaperReaderModelOption[] = [
+  ...ANTHROPIC_READER_MODELS,
+  { id: "gpt-6.1-terra", label: "GPT-6.1 Terra" },
+  { id: "google/gemini-3.8-flash", label: "Gemini 3.8 Flash" },
+  { id: "google/gemini-4-argon", label: "Gemini 4 Argon" },
+  { id: "deepseek/deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash" },
+  { id: "moonshotai/kimi-k2.6", label: "Kimi K2.6" },
+  { id: "qwen/qwen3.8-27b", label: "Qwen 3.8 27B" },
+  { id: "nvidia/nemotron-3.5-super-vl", label: "Nemotron 3.5 Super VL" },
+  { id: "xiaomi/mimo-v2.6-flash", label: "MiMo V2.6 Flash" },
+]
+
+export const DEFAULT_READER_MODEL: Record<Exclude<PaperReaderProvider, "local">, string> = {
+  anthropic: "claude-opus-5-5",
+  commandcode: "claude-opus-5-5",
+}
+
+export const isPaperReaderProvider = (value: string): value is PaperReaderProvider =>
+  (PAPER_READER_PROVIDERS as readonly string[]).includes(value)
+export const isPaperReaderEffort = (value: string): value is PaperReaderEffort =>
+  (PAPER_READER_EFFORTS as readonly string[]).includes(value)

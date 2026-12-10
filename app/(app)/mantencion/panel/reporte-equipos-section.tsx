@@ -44,11 +44,14 @@ function equipmentLabel(code: string, plate: string): string {
 export function ReporteEquiposSection({
   data,
   canViewInspections,
+  canIngestReports = false,
   ...common
 }: Common & {
   /** `null` = la consulta falló (la página ya lo dijo). */
   data: ReporteEquiposIndicators | null
   canViewInspections: boolean
+  /** Quien puede cargar el papel del turno (`prevention:inspections:ingest`) ve el enlace a «Reportes de turno». */
+  canIngestReports?: boolean
 }) {
   if (!canViewInspections || !data || !data.hasRuns) return null
 
@@ -56,7 +59,10 @@ export function ReporteEquiposSection({
   const faena = common.worksiteId ?? undefined
   const reportsHref = canViewInspections ? withParams(INSPECTIONS, { q: REPORTE_EQUIPOS_TEMPLATE_NAME, faena }) : undefined
   const failuresHref = canViewInspections ? withParams(INSPECTIONS, { q: REPORTE_EQUIPOS_TEMPLATE_NAME, vista: "open_findings", faena }) : undefined
-  const links = reportsHref ? [{ label: "Reportes en Inspecciones", href: reportsHref }] : []
+  const links = [
+    ...(reportsHref ? [{ label: "Reportes en Inspecciones", href: reportsHref }] : []),
+    ...(canIngestReports ? [{ label: "Cargar reportes de turno", href: "/mantencion/reportes-turno" }] : []),
+  ]
 
   const noData = coverage.expected === 0 && failures.total === 0 && bySystem.length === 0
   if (noData) {

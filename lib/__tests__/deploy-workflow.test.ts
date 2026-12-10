@@ -144,6 +144,65 @@ function shipHarness(scenario: ShipScenario) {
   return spawnSync("bash", ["-c", source], { encoding: "utf8", timeout: 20_000 })
 }
 
+type PaperReaderScenario = {
+  deploy?: string
+  url?: string
+  running?: boolean
+  freeMb?: number
+  installOk?: boolean
+  /** Intento en que la app empieza a ver el lector; 0 = nunca. */
+  healthyAt?: number
+}
+
+// Corre el `deploy_paper_reader` REAL con el servidor reemplazado por stubs que
+// registran cada llamada.
+function paperReaderHarness(scenario: PaperReaderScenario) {
+  const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
+  const { deploy = "1", url = "", running = false, freeMb = 8000, installOk = true, healthyAt = 1 } = scenario
+  const source = [
+    "set -u -o pipefail",
+    'LOG="$(mktemp)"',
+    'STATE="$(mktemp -d)"',
+    `PAPER_READER_DEPLOY='${deploy}'`,
+    "DEPLOY_LABEL=producción",
+    "PAPER_READER_MIN_FREE_MB=4608",
+    "PAPER_READER_READY_ATTEMPTS=3",
+    "PAPER_READER_READY_SLEEP=0",
+    `prod_env_value() { [ "$1" = PAPER_READER_URL ] && printf '%s\\n' '${url}'; return 0; }`,
+    `prod_sh() {
+  echo "prod_sh $1" >> "$LOG"
+  case "$1" in *MemAvailable*) echo ${freeMb} ;; esac
+}`,
+    `run_in_prod() {
+  echo "run_in_prod $*" >> "$LOG"
+  case "$*" in
+    *"ps -q --status running lector-manuscrito"*) ${running ? "echo c0ffee" : "true"} ;;
+    *"run --rm install-paper-reader-model"*) return ${installOk ? 0 : 1} ;;
+    *"up -d lector-manuscrito"*) return 0 ;;
+    *"exec -T app node"*)
+      n=$(( $(cat "$STATE/n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STATE/n"
+      [ ${healthyAt} -gt 0 ] && [ "$n" -ge ${healthyAt} ] ;;
+  esac
+}`,
+    deployFunction(deployScript, "deploy_paper_reader"),
+    "(set -e; deploy_paper_reader)",
+    'echo "status=$?"',
+    'echo "--- LOG"; cat "$LOG"',
+  ].join("\n\n")
+  const result = spawnSync("bash", ["-c", source], { encoding: "utf8", timeout: 20_000 })
+  const [out = "", log = ""] = result.stdout.split("--- LOG")
+  const calls = log.split("\n").filter(Boolean)
+  return {
+    status: Number(/status=(\d+)/.exec(out)?.[1] ?? -1),
+    out,
+    installs: calls.filter((call) => call.includes("install-paper-reader-model")).length,
+    ups: calls.filter((call) => call.includes("up -d lector-manuscrito")).length,
+    probes: calls.filter((call) => call.includes("exec -T app node")).length,
+    memoryChecks: calls.filter((call) => call.includes("MemAvailable")).length,
+    calls,
+  }
+}
+
 describe("deploy workflow", () => {
   // 2026-11-30: `.github/workflows/deploy.yml` se borró. En toda su historia no
   // completó un despliegue (fallaba hasta agosto y después salía `skipped` por el
@@ -767,6 +826,89 @@ exit $?
     expect(disarmed).toBeGreaterThan(-1)
     expect(deployScript.indexOf('run_timed "Levantando el respaldo programado')).toBeGreaterThan(disarmed)
     expect(deployScript).toMatch(/if ! run_timed "Verificando el respaldo programado" check_backup_scheduler; then[\s\S]*?exit 1\n\s*fi/)
+  })
+
+  describe("lector de letra manuscrita (2026-12-10)", () => {
+    it("baja el modelo, levanta el servicio y espera a que la app lo vea", () => {
+      const run = paperReaderHarness({ healthyAt: 2 })
+      expect(run.status).toBe(0)
+      expect(run.memoryChecks).toBe(1)
+      expect(run.installs).toBe(1)
+      expect(run.ups).toBe(1)
+      expect(run.probes).toBe(2)
+      const install = run.calls.findIndex((call) => call.includes("install-paper-reader-model"))
+      const up = run.calls.findIndex((call) => call.includes("up -d lector-manuscrito"))
+      expect(install).toBeGreaterThan(-1)
+      expect(up).toBeGreaterThan(install)
+      expect(run.calls[install]).toContain("docker compose --profile lector run --rm install-paper-reader-model")
+      // Sin --force-recreate: un deploy sin cambios no recarga el modelo.
+      expect(run.calls[up]).not.toContain("--force-recreate")
+    })
+
+    it("también con la URL del servicio local escrita en el .env", () => {
+      expect(paperReaderHarness({ url: "http://lector-manuscrito:8080" }).ups).toBe(1)
+    })
+
+    it("no lo toca en dev, con `off` en el .env ni si la app apunta a otro lector", () => {
+      for (const scenario of [{ deploy: "0" }, { deploy: "" }, { url: "off" }, { url: "OFF" }, { url: "http://otro-host:8080" }]) {
+        const run = paperReaderHarness(scenario)
+        expect(run.status, JSON.stringify(scenario)).toBe(0)
+        expect(run.installs + run.ups + run.probes, JSON.stringify(scenario)).toBe(0)
+      }
+    })
+
+    it("sin memoria disponible no lo levanta y avisa; si ya corre, no vuelve a medirla", () => {
+      const sinMemoria = paperReaderHarness({ freeMb: 3000 })
+      expect(sinMemoria.status).toBe(1)
+      expect(sinMemoria.installs + sinMemoria.ups).toBe(0)
+      expect(sinMemoria.out).toContain("3000 MB disponibles")
+
+      const corriendo = paperReaderHarness({ running: true, freeMb: 100 })
+      expect(corriendo.status).toBe(0)
+      expect(corriendo.memoryChecks).toBe(0)
+      expect(corriendo.ups).toBe(1)
+    })
+
+    it("si el modelo no se instala no levanta el servicio; si la app no lo ve, falla tras los intentos", () => {
+      const sinModelo = paperReaderHarness({ installOk: false })
+      expect(sinModelo.status).toBe(1)
+      expect(sinModelo.ups).toBe(0)
+
+      const mudo = paperReaderHarness({ healthyAt: 0 })
+      expect(mudo.status).toBe(1)
+      expect(mudo.probes).toBe(3)
+      expect(mudo.out).toContain("no respondió a la app")
+    })
+
+    it("corre después de desarmar el rollback y del respaldo, y nunca pone la release en rojo", () => {
+      const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
+      const step = deployScript.indexOf('run_timed "Lector de letra manuscrita (modelo y servicio)" deploy_paper_reader')
+      expect(step).toBeGreaterThan(deployScript.indexOf("ROLLBACK_ARMED=0"))
+      expect(step).toBeGreaterThan(deployScript.indexOf('run_timed "Verificando el respaldo programado"'))
+      const block = deployScript.match(/if ! run_timed "Lector de letra manuscrita[\s\S]*?\nfi\n/)?.[0]
+      expect(block).toBeDefined()
+      expect(block).toContain("AVISO")
+      expect(block).not.toMatch(/exit 1|rollback_release/)
+    })
+
+    it("dev no lo levanta por defecto: comparte la máquina con producción", () => {
+      const devScript = readFileSync(path.join(repoRoot, "scripts/deploy-dev.sh"), "utf8")
+      expect(devScript).toContain('export PAPER_READER_DEPLOY="${DEV_PAPER_READER:-0}"')
+      const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
+      expect(deployScript).toContain('PAPER_READER_DEPLOY="${PAPER_READER_DEPLOY:-1}"')
+    })
+
+    it("el compose deja el lector bajo su perfil, con la imagen fijada y la app apuntándole por defecto", () => {
+      const compose = readFileSync(path.join(repoRoot, "docker-compose.yml"), "utf8")
+      const service = (name: string) => compose.match(new RegExp(`\\n  ${name}:\\n([\\s\\S]*?)(?=\\n  [a-z][a-z-]*:\\n|$)`))?.[0] ?? ""
+      const lector = service("lector-manuscrito")
+      expect(lector).toContain('profiles: ["lector"]')
+      expect(lector).toMatch(/image: ghcr\.io\/ggml-org\/llama\.cpp:server-b\d+@sha256:[0-9a-f]{64}/)
+      expect(lector).toContain("bodega-paper-reader-models:/models:ro")
+      expect(lector).not.toMatch(/\n    ports:/)
+      expect(service("install-paper-reader-model")).toContain('profiles: ["lector"]')
+      expect(appServiceFromCompose(compose)).toContain("- PAPER_READER_URL=${PAPER_READER_URL:-http://lector-manuscrito:8080}")
+    })
   })
 
   it("trae gpg y deja /data/backups escribible por nextjs en la imagen", () => {
