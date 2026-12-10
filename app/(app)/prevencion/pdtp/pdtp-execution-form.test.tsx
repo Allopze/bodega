@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 const mockMarkPdtpExecutionFormAction = vi.hoisted(() => vi.fn(async () => ({ ok: true })))
+const mockMarkDeclarative = vi.hoisted(() => vi.fn(async () => ({ ok: true, message: "Actividad marcada como declarativa." })))
 const mockToast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 
 vi.mock("./actions", () => ({
   markPdtpExecutionFormAction: mockMarkPdtpExecutionFormAction,
+  markPdtpActivityDeclarativeAction: mockMarkDeclarative,
 }))
 vi.mock("@/lib/toast", () => ({ toast: mockToast }))
 
@@ -53,6 +55,34 @@ describe("PdtpExecutionForm", () => {
     render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2026} />)
     fireEvent.click(screen.getByRole("button", { name: "Registrar" }))
     expect(screen.getByText(/sin un archivo la actividad no se puede declarar realizada/i)).toBeTruthy()
+  })
+
+  it("FR-06: «Marcar como declarativa» sólo se ofrece a quien gestiona el programa y pide un motivo", async () => {
+    const { unmount } = render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2026} />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }))
+    expect(screen.queryByRole("button", { name: "Marcar como declarativa" })).toBeNull()
+    unmount()
+    cleanup()
+
+    render(<PdtpExecutionForm activityId="act-9" worksiteId="ws-1" year={2026} canMarkDeclarative />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }))
+    fireEvent.click(screen.getByRole("button", { name: "Marcar como declarativa" }))
+    const confirm = screen.getByRole("button", { name: "Confirmar" })
+    expect(confirm).toBeDisabled()
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "El respaldo está en el sistema del mandante" } })
+    expect(confirm).toBeEnabled()
+    fireEvent.click(confirm)
+    await waitFor(() => expect(mockMarkDeclarative).toHaveBeenCalledWith("act-9", "El respaldo está en el sistema del mandante"))
+  })
+
+  it("FR-06: una actividad ya declarativa, o una constancia con requisito, no ofrece marcarla", () => {
+    render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2026} canMarkDeclarative manualEvidencePolicy="declaration_allowed" />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }))
+    expect(screen.queryByRole("button", { name: "Marcar como declarativa" })).toBeNull()
+    cleanup()
+    render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2026} canMarkDeclarative mechanism="constancia" evidenceRequirement="Constancia firmada" />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }))
+    expect(screen.queryByRole("button", { name: "Marcar como declarativa" })).toBeNull()
   })
 
   it("con la excepción declarada explica que basta una observación escrita", () => {

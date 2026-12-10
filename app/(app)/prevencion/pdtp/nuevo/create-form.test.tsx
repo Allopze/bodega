@@ -99,5 +99,36 @@ describe("PdtpCreateProgramForm", () => {
     expect(region).toHaveTextContent("Sin MIPER vigente")
     expect(screen.getByRole("link", { name: "Crear la MIPER" })).toHaveAttribute("href", "/prevencion/miper")
   })
+  it("PRG-16: con alcance global ofrece elegir las faenas del programa y envía las marcadas", () => {
+    const miper = [
+      { worksiteId: "ws-1", worksiteName: "Faena Uno", matrixId: "m1", matrixLabel: "MIPER 2026 v2", validFrom: "2026-11-30" },
+      { worksiteId: "ws-2", worksiteName: "Faena Dos", matrixId: null, matrixLabel: "Sin MIPER vigente", validFrom: null },
+    ]
+    const { container, rerender } = render(<PdtpCreateProgramForm suggestedYear={2027} existingPrograms={[]} copyCandidates={[CANDIDATE_2026]} baseRevision={BASE} currentMiper={miper} />)
+    expect(container.querySelectorAll('input[type="checkbox"][name="worksiteId"]')).toHaveLength(0)
+
+    rerender(<PdtpCreateProgramForm suggestedYear={2027} existingPrograms={[]} copyCandidates={[CANDIDATE_2026]} baseRevision={BASE} currentMiper={miper} canChooseWorksites />)
+    const boxes = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"][name="worksiteId"]')
+    expect(boxes).toHaveLength(2)
+    expect(Array.from(boxes).map((box) => box.value)).toEqual(["ws-1", "ws-2"])
+    expect(screen.getByRole("checkbox", { name: "Faena Uno" })).toBeDefined()
+  })
+
+  it("PRG-16: si el año elegido ya tiene programa, ofrece crear el siguiente año libre", () => {
+    render(<PdtpCreateProgramForm
+      suggestedYear={2027}
+      existingPrograms={[
+        { year: 2027, id: "pdtp-2027-v1", version: 1, status: "draft", creationMode: "program_copy" },
+        { year: 2028, id: "pdtp-2028-v1", version: 1, status: "draft", creationMode: "program_copy" },
+      ]}
+      copyCandidates={[CANDIDATE_2026]}
+      baseRevision={BASE}
+    />)
+    // La página sugiere un año libre; si la persona escribe uno ocupado, el aviso lo dice y propone el siguiente.
+    fireEvent.change(screen.getByLabelText("Año del programa"), { target: { value: "2027" } })
+    fireEvent.click(screen.getByRole("button", { name: "Crear el programa 2029" }))
+    expect(screen.getByLabelText("Año del programa")).toHaveValue(2029)
+    expect(screen.getByRole("button", { name: "Crear programa anual" })).toBeEnabled()
+  })
 })
 

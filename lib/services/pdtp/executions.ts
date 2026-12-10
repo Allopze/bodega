@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, or, sql } from "driz
 import { db, type Tx } from "@/db"
 import { pdtpActivities, pdtpActivityWorksiteAssignees, pdtpActivityWorksiteExclusions, pdtpExecutionDeviations, pdtpExecutions, pdtpChangeLog, pdtpObligations, pdtpPrograms, worksites } from "@/db/schema"
 import { pdtpExecutionId } from "./helpers"
-import { addPdtpChangeLogEntry, assertWorksiteAccess, pdtpCellLockKey } from "./helpers"
+import { addPdtpChangeLogEntry, assertPdtpProgramEditableState, assertWorksiteAccess, pdtpCellLockKey } from "./helpers"
 import type { WorksiteScope } from "./helpers"
 import { assertPdtpWorksiteCanOperateProgram } from "./worksites"
 import { pdtpExecutionSchema } from "@/lib/validation/prevention"
@@ -18,6 +18,7 @@ import { todayInChile } from "@/lib/utils"
 import { assertPdtpCellNotInFuture } from "./period"
 import { PDTP_REASON_MIN_LENGTH } from "@/lib/prevention/pdtp"
 import { hashPdtpEvidenceFiles } from "./evidence-files"
+import { createPdtpRevision } from "./programs"
 import { assertPdtpEvidenceLinkable } from "./evidence-references"
 import { assertPdtpActorMayRegister, type PdtpRegistrationActor } from "./registration-authority"
 import {
@@ -388,6 +389,87 @@ export async function markPdtpExecution(
       after: pdtpExecutionHistorySnapshot(row),
     })
     return row
+  })
+}
+
+/**
+ * FR-06: «Marcar como declarativa». Una actividad cuya evidencia vive fuera de
+ * la plataforma admite declararse con una observación en vez de un archivo
+ * (`manual_evidence_policy = declaration_allowed`, regla PREV-B02).
+ *
+ * La política forma parte del compromiso firmado del programa (huella de
+ * contenido, versión de esquema 20): cambiarla sobre un programa activo
+ * dejaría la huella en deriva. Por eso en un programa activo el cambio se
+ * escribe en la revisión en borrador (control de cambios) y rige cuando ésta
+ * se apruebe y se active. En un borrador se aplica directo. Siempre queda en
+ * el control de cambios con quién, cuándo y por qué.
+ */
+export async function markPdtpActivityDeclarative(input: { activityId: string; reason: string; userId: string }) {
+  const reason = input.reason.trim()
+  if (reason.length < PDTP_REASON_MIN_LENGTH) {
+    throw new Error(`Indica el motivo (al menos ${PDTP_REASON_MIN_LENGTH} caracteres): por qué la evidencia de esta actividad vive fuera de la plataforma.`)
+  }
+  const [activity] = await db.select({
+    id: pdtpActivities.id,
+    programId: pdtpActivities.programId,
+    n: pdtpActivities.n,
+    mechanism: pdtpActivities.mechanism,
+    evidenceRequirement: pdtpActivities.evidenceRequirement,
+    manualEvidencePolicy: pdtpActivities.manualEvidencePolicy,
+  }).from(pdtpActivities).where(eq(pdtpActivities.id, input.activityId)).limit(1)
+  if (!activity) throw new Error("Actividad PDTP no encontrada.")
+  if (activity.mechanism === "constancia" && activity.evidenceRequirement?.trim()) {
+    throw new Error("Una constancia que declara su requisito de evidencia siempre exige un archivo: no puede marcarse como declarativa.")
+  }
+  if (activity.manualEvidencePolicy === "declaration_allowed") {
+    return { programId: activity.programId, activityId: activity.id, changed: false as const, revisionVersion: null }
+  }
+  const [source] = await db.select().from(pdtpPrograms).where(eq(pdtpPrograms.id, activity.programId)).limit(1)
+  if (!source) throw new Error("Programa PDTP no encontrado.")
+
+  let targetProgram = source
+  let targetActivityId = activity.id
+  if (source.status === "active") {
+    const revision = await createPdtpRevision({ sourceProgramId: source.id, userId: input.userId })
+    targetProgram = revision.program
+    const [copy] = await db.select({ id: pdtpActivities.id }).from(pdtpActivities)
+      .where(and(eq(pdtpActivities.programId, targetProgram.id), eq(pdtpActivities.n, activity.n))).limit(1)
+    if (!copy) throw new Error(`La actividad N°${activity.n} no existe en la revisión v${targetProgram.version}.`)
+    targetActivityId = copy.id
+  }
+
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT id FROM ${pdtpPrograms} WHERE id = ${targetProgram.id} FOR UPDATE`)
+    const [locked] = await tx.select().from(pdtpPrograms).where(eq(pdtpPrograms.id, targetProgram.id)).limit(1)
+    if (!locked) throw new Error("Programa PDTP no encontrado.")
+    assertPdtpProgramEditableState(locked)
+    const now = new Date().toISOString()
+    const [updated] = await tx.update(pdtpActivities)
+      .set({ manualEvidencePolicy: "declaration_allowed", updatedAt: now })
+      .where(eq(pdtpActivities.id, targetActivityId))
+      .returning({ id: pdtpActivities.id })
+    if (!updated) throw new Error("No se pudo actualizar la actividad.")
+    await addPdtpChangeLogEntry(
+      locked.id, locked.version, input.userId, `activity:${activity.n}:manual_evidence_policy`,
+      { manualEvidencePolicy: activity.manualEvidencePolicy },
+      { manualEvidencePolicy: "declaration_allowed", reason },
+      `Actividad ${activity.n} marcada como declarativa: admite una observación en lugar de un archivo. Motivo: ${reason}`,
+      tx,
+    )
+    await recordOperationalActivity({
+      eventType: "pdtp.activity_marked_declarative",
+      module: "pdtp",
+      entityType: "pdtp_activity",
+      entityId: targetActivityId,
+      actorUserId: input.userId,
+      payload: { programId: locked.id, activityNumber: activity.n, reason },
+    }, tx)
+    return {
+      programId: locked.id,
+      activityId: targetActivityId,
+      changed: true as const,
+      revisionVersion: source.status === "active" ? locked.version : null,
+    }
   })
 }
 

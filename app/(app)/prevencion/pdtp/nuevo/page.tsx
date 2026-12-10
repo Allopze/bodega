@@ -28,6 +28,7 @@ export default async function PdtpCreateProgramPage({ searchParams }: { searchPa
     listCurrentMiperByWorksite(scope.mode === "all" ? "all" : scope.mode === "some" ? scope.ids : []),
   ])
   const existingYearSet = new Set(existingPrograms.map((program) => program.year))
+  // PRG-16: si el año en curso ya tiene programa, se sugiere el siguiente libre.
   let suggestedYear = codeYear()
   while (existingYearSet.has(suggestedYear)) suggestedYear++
   // PRG-05: `?desdeEvaluacion=<programId>` ofrece las medidas de mejora de la
@@ -67,6 +68,8 @@ export default async function PdtpCreateProgramPage({ searchParams }: { searchPa
         improvementsOffer={improvementsOffer}
         createFromEvaluationAction={createPdtpProgramFromEvaluationAction}
         currentMiper={currentMiper}
+        // Cambiar la cobertura del programa exige alcance global.
+        canChooseWorksites={scope.mode === "all"}
         baseRevision={base ? {
           version: base.version.version,
           activityCount: Array.isArray(snapshot?.activities) ? snapshot.activities.length : 0,

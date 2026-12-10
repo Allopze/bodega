@@ -8,6 +8,7 @@ import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableRoot } from "@/components/ui/table"
 import { can, requireAnyPermission } from "@/lib/auth/can"
+import { resolveWorksiteScope } from "@/lib/auth/scope"
 import {
   ART_55_VERIFY_NOTICE,
   CPHS_MIN_HEADCOUNT_EXCLUSIVE,
@@ -16,12 +17,14 @@ import {
 import {
   DEPARTMENT_MANAGE_PERMISSION,
   getDepartmentSummary,
+  listExpertReports,
 } from "@/lib/services/prevention-department"
 import { EXPERT_CATEGORY_LABEL, EXPERT_CONTRACT_LABEL } from "@/lib/services/prevention-experts"
 import { ADMIN_ORGANIZATIONS, ADMIN_ORGANIZATION_LABEL } from "@/lib/services/system-settings"
-import { formatDate, formatQty, todayInChile } from "@/lib/utils"
+import { codeYear, formatDate, formatQty, todayInChile } from "@/lib/utils"
 import { DepartmentProfileForm } from "./department-profile-form"
 import { EndExpertDialog, RegisterExpertDialog } from "./expert-actions"
+import { ExpertReportsSection } from "./expert-reports-section"
 
 export const metadata: Metadata = { title: "Departamento de Prevención" }
 
@@ -41,6 +44,12 @@ export default async function DepartamentoPage() {
     permissions: session.user.permissions,
   })
   const { activeExpert, structure, headcount, profile } = summary
+  // GOB-04: informes del experto del año, acotados a las faenas de quien consulta.
+  const worksiteScope = resolveWorksiteScope(session)
+  const expertReports = await listExpertReports(
+    codeYear(),
+    worksiteScope.mode === "all" ? "all" : worksiteScope.mode === "some" ? worksiteScope.ids : [],
+  )
   const today = todayInChile()
 
   const department = structure.find((row) => row.id === "department")
@@ -225,6 +234,8 @@ export default async function DepartamentoPage() {
             </details>
           )}
         </section>
+
+        <ExpertReportsSection reports={expertReports} canOpenProgram={can(session, "prevention:pdtp:view")} />
 
         <section className="space-y-3" aria-labelledby="dep-profile">
           <h2 id="dep-profile" className="text-sm font-semibold">Perfil preventivo de la empresa</h2>

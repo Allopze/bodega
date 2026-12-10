@@ -5,6 +5,7 @@ import { redirect } from "next/navigation"
 import { ZodError } from "zod"
 import { actionErrorResult } from "@/lib/actions/action-error-result"
 import { guardPermission } from "@/lib/auth/can"
+import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { logger } from "@/lib/logger"
 import { getPdtpAnnualEvaluation } from "@/lib/services/pdtp/annual-evaluation"
 import { createAnnualPdtpProgram, upsertPdtpObjective } from "@/lib/services/prevention-pdtp"
@@ -12,6 +13,7 @@ import type { ActionState } from "@/lib/validation/prevention"
 import { pdtpProgramCreateSchema } from "@/lib/validation/prevention"
 import { formatDate } from "@/lib/utils"
 import { evaluationImprovementObjectiveName } from "./evaluation-improvements"
+import { applyNewProgramWorksites } from "./new-program-worksites"
 
 const REVALIDATE = "/prevencion/pdtp"
 
@@ -55,6 +57,8 @@ export async function createPdtpProgramFromEvaluationAction(
       }
     }
     programId = result.programId
+    const worksiteScope = resolveWorksiteScope(session)
+    await applyNewProgramWorksites(programId, formData, session.user.id, worksiteScope.mode === "all" ? "all" : worksiteScope.ids)
 
     const picked = formData.getAll("improvement").map((value) => Number(value)).filter((value) => Number.isInteger(value) && value >= 0)
     const fromProgramId = String(formData.get("fromEvaluationProgramId") ?? "")

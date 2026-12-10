@@ -5,6 +5,8 @@ import { actionErrorResult } from "@/lib/actions/action-error-result"
 import { redirect } from "next/navigation"
 import { ZodError } from "zod"
 import { guardPermission } from "@/lib/auth/can"
+import { resolveWorksiteScope } from "@/lib/auth/scope"
+import { applyNewProgramWorksites } from "../nuevo/new-program-worksites"
 import {
   createAnnualPdtpProgram,
   createPdtpRevision,
@@ -75,6 +77,9 @@ export async function createPdtpProgramAction(
       }
     }
     programId = result.programId
+    // PRG-16: faenas elegidas en el alta.
+    const worksiteScope = resolveWorksiteScope(session)
+    await applyNewProgramWorksites(programId, formData, session.user.id, worksiteScope.mode === "all" ? "all" : worksiteScope.ids)
   } catch (e) {
     return fail(e)
   }

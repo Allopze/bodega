@@ -49,6 +49,8 @@ export type ImportPreview = {
   blockingErrors: string[]
   /** Filas sin identidad publicada: bloquean el lote hasta resolverlas. */
   catalogCandidates?: Array<{ catalogActivityId: string; activityNumber: number }>
+  /** FR-10: el programa estaba activo; el lote va contra esta revisión en borrador. */
+  revision?: { programId: string; version: number; sourceProgramId: string }
 }
 
 export type ImportExcelSectionProps = {
@@ -131,7 +133,9 @@ export function ImportExcelSection({ programId, visibleWorksites, catalogActivit
         const json = await res.json()
         setState({ ok: true, message: json.message })
         setPreview(null)
-        router.refresh()
+        // FR-10: lo cargado vive en la revisión, no en el programa activo.
+        if (preview.revision) router.push(`/prevencion/pdtp/${preview.revision.programId}`)
+        else router.refresh()
       }
     } catch {
       setState({ ok: false, message: "Error de red al aplicar el lote." })
@@ -219,6 +223,12 @@ export function ImportExcelSection({ programId, visibleWorksites, catalogActivit
             </div>
             <MetaBadge meta={{ label: "Sin aplicar", variant: "info" }} />
           </div>
+          {preview.revision && (
+            <Callout tone="info" className="text-xs">
+              El programa vigente está aprobado y no se modifica. Esta carga crea una modificación: se aplica sobre la revisión v{preview.revision.version} (borrador) y
+              rige cuando se apruebe y se active. Las actividades nuevas o cambiadas ({preview.counts.creates} altas · {preview.counts.updates} actualizaciones) se revisan allí.
+            </Callout>
+          )}
           <dl className="grid gap-3 text-sm sm:grid-cols-3 lg:grid-cols-6">
             {[
               ["Actividades", preview.counts.activities],
@@ -320,7 +330,7 @@ export function ImportExcelSection({ programId, visibleWorksites, catalogActivit
               <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => { setConfirmCancel(true); setState(null) }}>Cancelar preview</Button>
             )}
             <Button type="button" size="sm" disabled={pending || preview.blockingErrors.length > 0 || pendingCandidates.length > 0 || (preview.counts.executedCells > 0 && (!worksiteId || !acceptMissingEvidence || acceptanceReason.trim().length < 10))} onClick={handleApply}>
-              {pending ? "Aplicando..." : "Aplicar lote"}
+              {pending ? "Aplicando..." : preview.revision ? "Cargar en la revisión" : "Aplicar lote"}
             </Button>
           </div>
         </Card>

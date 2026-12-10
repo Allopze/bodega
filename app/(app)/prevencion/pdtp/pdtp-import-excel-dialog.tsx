@@ -58,7 +58,7 @@ export function PdtpImportExcelDialog({
           <DialogTitle>Importar programa desde Excel</DialogTitle>
           <DialogDescription>
             Carga un archivo <code className="rounded bg-[var(--color-surface-2)] px-1 py-0.5 text-2xs">.xlsx</code> con la estructura del programa de trabajo preventivo SG-SST
-            (hojas <em>PDTP GENERAL</em>, <em>CPHS</em>, <em>PRF y Adm. de contrato</em>, etc.). El programa no se modifica hasta que confirmes el preview.
+            (hojas <em>PDTP GENERAL</em>, <em>CPHS</em>, <em>PRF y Adm. de contrato</em>, etc.). El programa no se modifica hasta que confirmes el preview. Si el programa ya está activo, la carga crea una revisión en borrador que debe aprobarse antes de regir.
           </DialogDescription>
         </DialogHeader>
         <ImportExcelSection programId={programId} visibleWorksites={visibleWorksites} catalogActivities={catalogActivities} />

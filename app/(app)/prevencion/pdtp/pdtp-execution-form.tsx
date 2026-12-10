@@ -15,7 +15,9 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { PencilSimple } from "@phosphor-icons/react"
-import { markPdtpExecutionFormAction } from "./actions"
+import { markPdtpActivityDeclarativeAction, markPdtpExecutionFormAction } from "./actions"
+import { Textarea } from "@/components/ui/textarea"
+import { useOperation } from "@/lib/hooks/use-operation"
 import { currentPdtpPeriod, isPdtpCellInFuture, type PdtpPeriod } from "@/lib/services/pdtp/period"
 import { codeYear, MONTH_LABELS } from "@/lib/utils"
 
@@ -52,12 +54,18 @@ type PdtpExecutionFormProps = {
   manualEvidencePolicy?: string | null
   /** PRV-08: semanas ya aprobadas por debajo de lo planificado. */
   partialApprovedCells?: Array<{ month: number; week: number; executed: number; planned: number }>
+  /**
+   * FR-06: quien gestiona el programa (`prevention:pdtp:program:manage`) puede
+   * marcar la actividad como declarativa desde aquí. La acción del servidor
+   * vuelve a exigir el permiso; esta bandera sólo decide si se ofrece.
+   */
+  canMarkDeclarative?: boolean
 }
 
 /** Mismo tope que `POST /api/prevencion/pdtp/evidence`. */
 const MAX_EVIDENCE_BYTES = 25 * 1024 * 1024
 
-export function PdtpExecutionForm({ activityId, activityN, activityName, worksiteId, year, defaultMonth, defaultWeek, effectiveFrom, evidenceRequirement, mechanism, manualEvidencePolicy, partialApprovedCells = [] }: PdtpExecutionFormProps) {
+export function PdtpExecutionForm({ activityId, activityN, activityName, worksiteId, year, defaultMonth, defaultWeek, effectiveFrom, evidenceRequirement, mechanism, manualEvidencePolicy, partialApprovedCells = [], canMarkDeclarative = false }: PdtpExecutionFormProps) {
   const fileInputRef = React.useRef<HTMLInputElement>(null)
   const [open, setOpen] = React.useState(false)
   const programYear = year ?? codeYear()
@@ -129,6 +137,9 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
     null,
   )
   const [pending, startTransition] = React.useTransition()
+  const declarative = useOperation({ feedback: "toast" })
+  const [declarativeOpen, setDeclarativeOpen] = React.useState(false)
+  const [declarativeReason, setDeclarativeReason] = React.useState("")
   const partialCell = partialApprovedCells.find((cell) => String(cell.month) === selectedMonth && String(cell.week) === selectedWeek)
   // PREV-B02 (ver `markPdtpExecution`): declarar una cantidad exige un
   // archivo, salvo la excepción declarada en la actividad —y una `constancia`
@@ -139,6 +150,10 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
   const observationLabel = declarationAllowed
     ? "Observación (obligatoria si no adjuntas un archivo)"
     : "Observación (no reemplaza al archivo)"
+  // Una constancia con requisito declarado siempre exige archivo (PREV-B02).
+  const canOfferDeclarative = canMarkDeclarative
+    && !declarationAllowed
+    && !(evidenceRequirement && mechanism === "constancia")
   const evidenceHelp = declarationAllowed
     ? "Si la evidencia está fuera de la plataforma, basta una observación escrita que diga dónde está."
     : "Adjunta una foto o un PDF: sin un archivo la actividad no se puede declarar realizada."
@@ -271,6 +286,52 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
               accept="image/jpeg,image/png,application/pdf"
             />
           </Field>
+
+          {canOfferDeclarative && (
+            <div className="rounded-md border border-[var(--color-border)] p-3 text-xs">
+              {!declarativeOpen ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[var(--color-text-muted)]">
+                    ¿La evidencia de esta actividad vive fuera de la plataforma?
+                  </span>
+                  <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-0" onClick={() => setDeclarativeOpen(true)}>
+                    Marcar como declarativa
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <Field label="Motivo" htmlFor="exec-declarative-reason" hint="Queda en el control de cambios del programa. Con el programa activo el cambio se escribe en la revisión en borrador y rige al aprobarla.">
+                    <Textarea
+                      id="exec-declarative-reason"
+                      rows={2}
+                      value={declarativeReason}
+                      onChange={(event) => setDeclarativeReason(event.target.value)}
+                      placeholder="Ej.: el respaldo está en el sistema del mandante"
+                    />
+                  </Field>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-0" disabled={declarative.pending} onClick={() => { setDeclarativeOpen(false); setDeclarativeReason("") }}>
+                      Volver
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="min-h-11 sm:min-h-0"
+                      loading={declarative.pending}
+                      disabled={declarativeReason.trim().length < 10}
+                      onClick={() => declarative.run(
+                        () => markPdtpActivityDeclarativeAction(activityId, declarativeReason),
+                        () => { setDeclarativeOpen(false); setDeclarativeReason("") },
+                      )}
+                    >
+                      Confirmar
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {state && !state.ok && state.message && (
             <p className="text-xs text-[var(--color-danger)]" role="alert">

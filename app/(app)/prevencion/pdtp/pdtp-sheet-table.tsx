@@ -563,6 +563,7 @@ export function PdtpSheetTable({
                                   evidenceRequirement={activity.evidenceRequirement}
                                   mechanism={activity.mechanism}
                                   manualEvidencePolicy={activity.manualEvidencePolicy}
+                                  canMarkDeclarative={canManageProgram}
                                   partialApprovedCells={partialApprovedCellsFor(activity)}
                                 />}
                                 {canManageProgram && <PdtpOverrideForm
@@ -771,6 +772,7 @@ export function PdtpSheetTable({
                                   evidenceRequirement={activity.evidenceRequirement}
                                   mechanism={activity.mechanism}
                                   manualEvidencePolicy={activity.manualEvidencePolicy}
+                                  canMarkDeclarative={canManageProgram}
                                   partialApprovedCells={partialApprovedCellsFor(activity)}
                                 />}
                                 {canManageProgram && <PdtpOverrideForm

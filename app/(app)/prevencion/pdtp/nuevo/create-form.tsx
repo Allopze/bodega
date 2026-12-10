@@ -58,6 +58,8 @@ export function PdtpCreateProgramForm(props: {
   copyCandidates: PdtpCopyCandidate[]
   baseRevision: BaseRevision
   currentMiper?: PdtpCurrentMiper[]
+  /** PRG-16: ofrecer elegir las faenas del programa en el alta (alcance global). */
+  canChooseWorksites?: boolean
   /** PRG-05: medidas de mejora de la evaluación anual firmada, para confirmar una por una. */
   improvementsOffer?: EvaluationImprovementsOffer | null
   /** Acción que además crea como objetivos las medidas confirmadas (se pasa desde la página). */
@@ -74,6 +76,7 @@ function PdtpCreateProgramFields({
   copyCandidates,
   baseRevision,
   currentMiper = [],
+  canChooseWorksites = false,
   improvementsOffer = null,
   createFromEvaluationAction,
 }: {
@@ -82,6 +85,7 @@ function PdtpCreateProgramFields({
   copyCandidates: PdtpCopyCandidate[]
   baseRevision: BaseRevision
   currentMiper?: PdtpCurrentMiper[]
+  canChooseWorksites?: boolean
   improvementsOffer?: EvaluationImprovementsOffer | null
   createFromEvaluationAction?: typeof createPdtpProgramAction
 }) {
@@ -101,6 +105,12 @@ function PdtpCreateProgramFields({
     : chosenOrigin === "previous_program" && candidate
       ? "previous_program"
       : candidate ? "previous_program" : "base"
+  // PRG-16: el siguiente año sin programa, para salir de un año ya ocupado.
+  const nextFreeYear = (() => {
+    let candidateYear = Math.max(year, suggestedYear) + 1
+    while (existingPrograms.some((program) => program.year === candidateYear)) candidateYear++
+    return candidateYear
+  })()
   const canCreate = !existing && (origin === "previous_program" ? Boolean(candidate) : Boolean(baseRevision))
   return (
     <form action={formAction} className={cn(cardSurface("floating"), "space-y-6 p-5 sm:p-6")}>
@@ -128,10 +138,22 @@ function PdtpCreateProgramFields({
           <p className="mt-1 text-xs text-[var(--color-text-muted)]">
             El programa se elabora o actualiza a partir de la MIPER, dentro de los 30 días corridos desde su confección o actualización (art. 8 del DS 44). Para enviarlo a revisión, cada faena debe tener su MIPER vigente.
           </p>
+          {canChooseWorksites && (
+            <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+              Marca las faenas en las que opera el programa. Sin ninguna marcada se conserva el alcance del programa de origen; puedes ajustarlo después en el borrador.
+            </p>
+          )}
           <ul className="mt-2 divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)] text-sm">
             {currentMiper.map((item) => (
               <li key={item.worksiteId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                <span className="min-w-0 font-medium text-[var(--color-text)]">{item.worksiteName}</span>
+                {canChooseWorksites ? (
+                  <label className="flex min-h-11 min-w-0 items-center gap-3 font-medium text-[var(--color-text)] sm:min-h-0">
+                    <input type="checkbox" name="worksiteId" value={item.worksiteId} className="size-5 sm:size-4" />
+                    {item.worksiteName}
+                  </label>
+                ) : (
+                  <span className="min-w-0 font-medium text-[var(--color-text)]">{item.worksiteName}</span>
+                )}
                 {item.matrixId ? (
                   <span className="text-[var(--color-text-muted)]">
                     {item.matrixLabel}
@@ -187,9 +209,18 @@ function PdtpCreateProgramFields({
             Versión v{existing.version}, {pdtpProgramStatusLabel(existing.status).toLowerCase()},{" "}
             {CREATION_MODE_LABEL[existing.creationMode] ?? "creado anteriormente"}. No se crea otro para el mismo año: lo que falta se resuelve dentro de ese programa.
           </p>
-          <Link className="mt-2 inline-flex font-medium text-[var(--color-primary-ink)] hover:underline" href={`/prevencion/pdtp/${existing.id}`}>
-            {existing.status === "active" ? `Abrir el programa ${year}` : `Abrir el programa ${year} (v${existing.version})`}
-          </Link>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <Link className="inline-flex min-h-11 items-center font-medium text-[var(--color-primary-ink)] hover:underline sm:min-h-0" href={`/prevencion/pdtp/${existing.id}`}>
+              {existing.status === "active" ? `Abrir el programa ${year}` : `Abrir el programa ${year} (v${existing.version})`}
+            </Link>
+            <button
+              type="button"
+              className="inline-flex min-h-11 items-center font-medium text-[var(--color-primary-ink)] hover:underline sm:min-h-0"
+              onClick={() => setYear(nextFreeYear)}
+            >
+              Crear el programa {nextFreeYear}
+            </button>
+          </div>
         </Callout>
       ) : (
         <section aria-labelledby="origin-heading" className="border-t border-[var(--color-border)] pt-4">

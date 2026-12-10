@@ -8,6 +8,7 @@ import {
   assertPdtpActivityMechanism,
   rejectPdtpExecution,
   markPdtpExecution,
+  markPdtpActivityDeclarative,
 } from "@/lib/services/prevention-pdtp"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { pdtpRegistrationActorFromSession } from "@/lib/auth/pdtp-registration"
@@ -88,6 +89,30 @@ export async function markPdtpExecutionAction(formData: FormData): Promise<Actio
 
 export async function markPdtpExecutionFormAction(formData: FormData): Promise<ActionState> {
   return markPdtpExecutionAction(formData)
+}
+
+/**
+ * FR-06: «Marcar como declarativa». Cambia la política de evidencia de la
+ * actividad, que es parte del compromiso firmado del programa; por eso exige
+ * el permiso de gestionar el programa y, en un programa activo, el servicio lo
+ * escribe en la revisión en borrador.
+ */
+export async function markPdtpActivityDeclarativeAction(activityId: string, reason: string): Promise<ActionState> {
+  const guard = await guardPermission("prevention:pdtp:program:manage")
+  if (guard.error) return guard.error
+  try {
+    const result = await markPdtpActivityDeclarative({ activityId, reason, userId: guard.session.user.id })
+    revalidateOperationalViews([REVALIDATE, "/prevencion/constancias"])
+    if (!result.changed) return { ok: true, message: "La actividad ya era declarativa." }
+    return {
+      ok: true,
+      message: result.revisionVersion
+        ? `Marcada en la revisión v${result.revisionVersion} (borrador): rige cuando se apruebe y se active. El programa vigente no cambia.`
+        : "Actividad marcada como declarativa.",
+    }
+  } catch (e) {
+    return fail(e)
+  }
 }
 
 export async function approvePdtpExecutionAction(executionId: string, reason?: string): Promise<ActionState> {

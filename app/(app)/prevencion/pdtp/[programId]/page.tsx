@@ -28,7 +28,7 @@ import { getCompanyProfile } from "@/lib/services/system-settings"
 import { loadPdtpVersionWindow } from "@/lib/services/pdtp/version-window"
 import { Callout } from "@/components/ui/callout"
 import { listCatalogActivities } from "@/lib/services/pdtp/catalog-activities"
-import { countPdtpChangeLog, getPendingPdtpApprovalsForView, getPdtpChangeLog, listAccessiblePdtpProgramWorksites, listPdtpProgramWorksites } from "@/lib/services/pdtp"
+import { countPdtpChangeLog, getPendingPdtpApprovalsForView, getPdtpChangeLog, getPdtpProgramCounters, listAccessiblePdtpProgramWorksites, listPdtpProgramWorksites } from "@/lib/services/pdtp"
 import { ServerPagination } from "@/components/ui/server-pagination"
 import { buildPaginationHref, resolvePagination } from "@/lib/pagination"
 import { PageContainer } from "@/components/ui/page-container"
@@ -67,7 +67,6 @@ import { programDiffusionGaps } from "@/lib/prevention/pdtp/program-diffusion"
 import { WhoCanApprove } from "@/components/prevention/who-can-approve"
 import { getActiveExpert } from "@/lib/services/prevention-experts"
 import { countPdtpExecutionsAwaitingApproval, getPdtpPeriodCloseBlockers } from "@/lib/services/pdtp/period-closures"
-import { getPdtpActivityCounts, pdtpActivityCountsLabel } from "@/lib/services/pdtp/management-report"
 import { listPdtpProgramVersionHistory } from "@/lib/services/pdtp/program-history"
 import { buildPdtpChangeLogView } from "@/lib/services/pdtp/change-log-view"
 import { PDTP_EXPERT_REGISTRY_HREF, PDTP_NO_EXPERT_NOTICE } from "@/lib/services/pdtp/period-closure-notice"
@@ -205,12 +204,12 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
   // misma función que el reporte de gestión. PRG-18: versiones y firmas.
   const closeNow = chileDateParts(new Date())
   const defaultCloseMonth = closeNow.month === 1 ? 12 : closeNow.month - 1
-  const [expert, closeBlockers, activityCounts, versionHistory, awaitingApproval] = await Promise.all([
+  const [expert, closeBlockers, programCounters, versionHistory, awaitingApproval] = await Promise.all([
     canOfferClose ? getActiveExpert() : Promise.resolve(null),
     canOfferClose && selectedWorksiteId
       ? getPdtpPeriodCloseBlockers({ programId, worksiteId: selectedWorksiteId, year: program.year, month: defaultCloseMonth })
       : Promise.resolve([]),
-    getPdtpActivityCounts(programId),
+    getPdtpProgramCounters(programId),
     listPdtpProgramVersionHistory(programId),
     selectedWorksiteId && (program.status === "active" || acceptsLateWork)
       ? countPdtpExecutionsAwaitingApproval(programId, [selectedWorksiteId])
@@ -273,7 +272,7 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
     <PageContainer>
       <PageHeader
         title={program.title}
-        description={`Programa anual de Trabajo Preventivo ${program.year} · ${pdtpActivityCountsLabel(activityCounts)}`}
+        description={`Programa anual de Trabajo Preventivo ${program.year} · ${programCounters.label}`}
         breadcrumb={
           <Breadcrumbs items={[
             { label: "Inicio", href: "/dashboard" },
@@ -288,7 +287,7 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
             {/* Botón visible de importación: solo en borrador y con permiso de
                 gestión. Antes este flujo estaba escondido tras Editar → Revisión
                 → "Vistas avanzadas", y el usuario no lo encontraba. */}
-            {canManageProgram && program.status === "draft" && (
+            {canManageProgram && (program.status === "draft" || program.status === "active") && (
               <PdtpImportExcelDialog
                 programId={programId}
                 visibleWorksites={worksites}

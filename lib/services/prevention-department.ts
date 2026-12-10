@@ -14,7 +14,7 @@
  * vigentes cerrando la designación anterior al registrar la nueva.
  */
 
-import { and, desc, eq, gte, isNull, or, sql } from "drizzle-orm"
+import { and, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
 import { preventionEvidenceUploads, preventionExperts, workers, worksites, type PreventionExpert } from "@/db/schema"
@@ -43,7 +43,12 @@ import {
   setPreventionCompanyProfile,
   type PreventionCompanyProfile,
 } from "@/lib/services/system-settings"
-import { todayInChile } from "@/lib/utils"
+import { chileDateParts, todayInChile } from "@/lib/utils"
+import { getSignedPdtpEvaluationForYear } from "@/lib/services/pdtp/annual-evaluation"
+import { getActivePdtpProgram } from "@/lib/services/pdtp/lifecycle"
+import { listPdtpPeriodClosures } from "@/lib/services/pdtp/period-closures"
+import { listPdtpProgramOperatingWorksiteIds } from "@/lib/services/pdtp/worksites"
+import type { WorksiteScope } from "@/lib/services/pdtp/helpers"
 
 export const DEPARTMENT_MANAGE_PERMISSION = "prevention:department:manage"
 export const DEPARTMENT_VIEW_PERMISSIONS = ["prevention:cphs:view", DEPARTMENT_MANAGE_PERMISSION] as const
@@ -335,4 +340,114 @@ export async function deactivateExpert(input: unknown, access: DepartmentAccess)
     }, tx)
     return updated
   })
+}
+
+
+/* ── Informes del experto (GOB-04) ────────────────────────────────────────── */
+
+/**
+ * Estado de un informe mensual de una faena:
+ * - `signed`: el mes está cerrado y el experto lo firmó.
+ * - `unsigned`: el mes está cerrado y falta la firma del experto.
+ * - `pending`: el mes ya terminó y la faena no lo ha cerrado.
+ * - `upcoming`: el mes en curso o futuro; todavía no corresponde cerrarlo.
+ */
+export type ExpertReportWorksiteState = "signed" | "unsigned" | "pending" | "upcoming"
+
+export interface ExpertReportWorksiteRow {
+  worksiteId: string
+  worksiteName: string
+  state: ExpertReportWorksiteState
+  closureId: string | null
+  signedAt: string | null
+  expertName: string | null
+  deliveredToCphsAt: string | null
+}
+
+export interface ExpertReportMonthRow {
+  month: number
+  /** Faenas con el informe del mes firmado por el experto. */
+  signed: number
+  /** Faenas en las que opera el programa (dentro del alcance de quien consulta). */
+  total: number
+  worksites: ExpertReportWorksiteRow[]
+}
+
+export interface ExpertAnnualReport {
+  /** Evaluación anual del programa del año (art. 14 DS 44), firmada. `null` si aún no. */
+  evaluationId: string | null
+  programId: string | null
+  signedAt: string | null
+  expertName: string | null
+}
+
+export interface ExpertReports {
+  year: number
+  programId: string | null
+  programVersion: number | null
+  months: ExpertReportMonthRow[]
+  annual: ExpertAnnualReport
+}
+
+/**
+ * Informes del experto del año: una fila por mes (1 a 12) del programa
+ * vigente con «N de M faenas firmadas», el detalle por faena y el informe
+ * anual (la evaluación anual firmada del año). Reutiliza
+ * `listPdtpPeriodClosures`, así que el cierre, la firma y la entrega al CPHS
+ * salen de la misma fuente que la pantalla de cierres del programa.
+ *
+ * `scope` acota las faenas contadas: una persona con alcance parcial ve «N de
+ * M» sólo de sus faenas. Sin programa vigente en el año, los meses vienen
+ * vacíos y `programId` es `null`.
+ */
+export async function listExpertReports(year: number, scope: WorksiteScope): Promise<ExpertReports> {
+  const signedEvaluation = await getSignedPdtpEvaluationForYear(year)
+  const annual: ExpertAnnualReport = { evaluationId: null, programId: null, signedAt: null, expertName: null }
+  if (signedEvaluation) {
+    const [expert] = signedEvaluation.expertId
+      ? await db.select({ fullName: preventionExperts.fullName }).from(preventionExperts)
+        .where(eq(preventionExperts.id, signedEvaluation.expertId)).limit(1)
+      : []
+    annual.evaluationId = signedEvaluation.id
+    annual.programId = signedEvaluation.programId
+    annual.signedAt = signedEvaluation.signedAt
+    annual.expertName = expert?.fullName ?? null
+  }
+
+  const program = await getActivePdtpProgram(year)
+  if (!program) return { year, programId: null, programVersion: null, months: [], annual }
+
+  const operatingIds = await listPdtpProgramOperatingWorksiteIds(program.id)
+  const inScope = scope === "all" ? operatingIds : operatingIds.filter((id) => scope.includes(id))
+  const names = inScope.length > 0
+    ? await db.select({ id: worksites.id, name: worksites.name }).from(worksites)
+      .where(inArray(worksites.id, inScope)).orderBy(worksites.name)
+    : []
+  const closures = (await listPdtpPeriodClosures(program.id, scope))
+    .filter((closure) => closure.year === year && closure.status === "closed")
+  const closureByKey = new Map(closures.map((closure) => [`${closure.month}:${closure.worksiteId}`, closure]))
+
+  const now = chileDateParts()
+  const months: ExpertReportMonthRow[] = Array.from({ length: 12 }, (_, index) => {
+    const month = index + 1
+    // Un mes sólo se puede cerrar cuando ya terminó.
+    const over = year < now.year || (year === now.year && month < now.month)
+    const rows: ExpertReportWorksiteRow[] = names.map((worksite) => {
+      const closure = closureByKey.get(`${month}:${worksite.id}`)
+      const state: ExpertReportWorksiteState = closure
+        ? (closure.expertSignedAt ? "signed" : "unsigned")
+        : over ? "pending" : "upcoming"
+      return {
+        worksiteId: worksite.id,
+        worksiteName: worksite.name,
+        state,
+        closureId: closure?.id ?? null,
+        signedAt: closure?.expertSignedAt ?? null,
+        expertName: closure?.expertName ?? null,
+        deliveredToCphsAt: closure?.deliveredToCphsAt ?? null,
+      }
+    })
+    return { month, signed: rows.filter((row) => row.state === "signed").length, total: rows.length, worksites: rows }
+  })
+  return { year, programId: program.id, programVersion: program.version, months, annual }
 }

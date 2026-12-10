@@ -140,7 +140,7 @@ export {
 } from "./approval-flow"
 export type { PdtpApprovalStepInput, PdtpApprovalSegregationRule } from "./approval-flow"
 export { getPdtpAggregatedSheetViewByProgram, getPdtpSheetView, getPdtpSheetViewByProgram, buildPdtpExport } from "./sheets"
-export { markPdtpExecution, approvePdtpExecution, rejectPdtpExecution, listPendingPdtpExecutions, getPendingPdtpApprovalsForView, getPdtpChangeLog, countPdtpChangeLog } from "./executions"
+export { markPdtpExecution, markPdtpActivityDeclarative, approvePdtpExecution, rejectPdtpExecution, listPendingPdtpExecutions, getPendingPdtpApprovalsForView, getPdtpChangeLog, countPdtpChangeLog } from "./executions"
 export {
   getPdtpComplianceIndicators, getPdtpComplianceIndicatorsForScope, getPdtpComplianceByCategoryForScope,
   effectiveApprovedExecutionsByCell,
@@ -276,6 +276,21 @@ export { addFollowup, listFollowups, listVencidas } from "./followups"
 
 export type { PdtpIntegralCompliance, PdtpIntegralComplianceAxes } from "./compliance"
 export { getPdtpComplianceWithIntegral, getPdtpIntegralCompliance, getPdtpIntegralComplianceForScope } from "./compliance"
+
+import { getPdtpActivityCounts, pdtpActivityCountsLabel, type PdtpActivityCounts } from "./management-report"
+
+/**
+ * PRG-17: cifras de un programa, con una sola fuente. La ficha del programa
+ * (y cualquier pantalla que muestre «cuántas actividades tiene») lee de aquí:
+ * `total` incluye las retiradas, `current` no, y `label` es la línea ya
+ * redactada («87 actividades: 82 vigentes, 5 retiradas»).
+ */
+export type PdtpProgramCounters = PdtpActivityCounts & { label: string }
+
+export async function getPdtpProgramCounters(programId: string): Promise<PdtpProgramCounters> {
+  const counts = await getPdtpActivityCounts(programId)
+  return { ...counts, label: pdtpActivityCountsLabel(counts) }
+}
 
 export type { PdtpManagementReport, PdtpManagementReportFilters, PdtpManagementReportActivityRow } from "./management-report"
 export { getPdtpManagementReport, resolveActivePdtpProgramId } from "./management-report"

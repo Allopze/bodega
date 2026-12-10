@@ -3748,6 +3748,53 @@ describe("prevention PDTP service", () => {
     expect(batchAfterFailure[0]?.status).toBe("applied")
   })
 
+  it("FR-10: con el programa activo la carga crea una revisión pendiente y no toca lo aprobado", async () => {
+    const { readFile } = await import("node:fs/promises")
+    const { applyPdtpImportBatch, createLegacyPdtpProgramForTests, stagePdtpXlsxImport } = await import("@/lib/services/prevention-pdtp")
+    const program = await createLegacyPdtpProgramForTests({ year: 2026, title: "Programa activo con carga", userId: "user-1" })
+    const bytes = await readFile(path.resolve(process.cwd(), PDTP_2026_SOURCE.repoPath))
+    const input = { bytes, fileName: "PROGRAMA_ACTIVIDADES_DEFINITIVO.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", userId: "user-1" }
+
+    // Estado de partida: el programa quedó cargado, aprobado y activo.
+    const first = await stagePdtpXlsxImport({ ...input, programId: program.id })
+    await applyPdtpImportBatch({ batchId: first.batch.id, userId: "user-1", scope: ["ws-1"] })
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "active", activatedAt: new Date().toISOString() })
+      .where(eq(schema.pdtpPrograms.id, program.id))
+    // Lo aprobado diverge de la planilla en la actividad 6: la carga la debe «cambiar» sólo en la revisión.
+    await inMemoryDb.update(schema.pdtpActivities).set({ activity: "Actividad seis aprobada" })
+      .where(and(eq(schema.pdtpActivities.programId, program.id), eq(schema.pdtpActivities.n, 6)))
+
+    // El mismo archivo no trae cambios: se dice, y no se abre una revisión vacía.
+    await expect(stagePdtpXlsxImport({ ...input, programId: program.id })).rejects.toThrow(/ya está cargado en el programa 2026 v1/)
+    expect(await inMemoryDb.select().from(schema.pdtpPrograms).where(eq(schema.pdtpPrograms.year, 2026))).toHaveLength(1)
+    // Con otro archivo (aquí, otro checksum para el lote ya aplicado) sí se prepara.
+    await inMemoryDb.update(schema.pdtpImportBatches).set({ sourceChecksumSha256: "f".repeat(64) })
+      .where(eq(schema.pdtpImportBatches.id, first.batch.id))
+
+    const staged = await stagePdtpXlsxImport({ ...input, programId: program.id })
+    expect(staged.preview.revision).toMatchObject({ version: 2, sourceProgramId: program.id })
+    expect(staged.preview.counts.updates).toBeGreaterThanOrEqual(1)
+    expect(staged.batch.programId).toBe(staged.preview.revision!.programId)
+    expect(staged.preview.warnings.some((warning) => warning.includes("está activo y no se modifica"))).toBe(true)
+
+    const applied = await applyPdtpImportBatch({ batchId: staged.batch.id, userId: "user-1", scope: ["ws-1"] })
+    expect(applied).toMatchObject({ activityCount: 87, importedExecutionCount: 0 })
+
+    const activity6 = async (programId: string) => (await inMemoryDb.select().from(schema.pdtpActivities)
+      .where(and(eq(schema.pdtpActivities.programId, programId), eq(schema.pdtpActivities.n, 6))))[0]!.activity
+    expect(await activity6(program.id)).toBe("Actividad seis aprobada")
+    expect(await activity6(staged.preview.revision!.programId)).not.toBe("Actividad seis aprobada")
+    const [active, revision] = await Promise.all([
+      inMemoryDb.select().from(schema.pdtpPrograms).where(eq(schema.pdtpPrograms.id, program.id)).then((rows) => rows[0]!),
+      inMemoryDb.select().from(schema.pdtpPrograms).where(eq(schema.pdtpPrograms.id, staged.preview.revision!.programId)).then((rows) => rows[0]!),
+    ])
+    expect(active.status).toBe("active")
+    // La revisión conserva su linaje: la aprobación compara contra el programa activo.
+    expect(revision).toMatchObject({ status: "draft", version: 2, sourceProgramId: program.id, creationMode: "program_copy" })
+    const log = await inMemoryDb.select().from(schema.pdtpChangeLog).where(eq(schema.pdtpChangeLog.programId, revision.id))
+    expect(log.some((entry) => entry.section === "import:apply" && (entry.note ?? "").includes("pendiente de aprobación"))).toBe(true)
+  })
+
   it("preserves declared document identities and links them only through explicit reconciliation", async () => {
     const { createLegacyPdtpProgramForTests, getPdtpDocumentMetadata, reconcilePdtpDeclaredActor } = await import("@/lib/services/prevention-pdtp")
     const { computePdtpProgramContentDigest } = await import("@/lib/services/pdtp/content-digest")

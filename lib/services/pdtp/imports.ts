@@ -34,6 +34,7 @@ import { PDTP_2026_GENERAL_SHEET_NAME } from "@/lib/services/prevention-pdtp-cat
 import { PDTP_2026_PROGRAM_SOURCE } from "@/lib/services/pdtp-adapters/contract-2026"
 import { collectResponsibleCatalog, displayNameForActivity } from "@/lib/services/pdtp-adapters/responsible-catalog-2026"
 import { writePdtpActivityContent } from "./activity-content"
+import { createPdtpRevision } from "./programs"
 import { pdtpExecutionHistorySnapshot, recordPdtpExecutionHistory } from "./execution-history"
 import {
   addPdtpChangeLogEntry,
@@ -98,6 +99,12 @@ export type PdtpImportPreview = {
    * ataba el bloqueo a la redacción del mensaje.
    */
   catalogCandidates: Array<{ catalogActivityId: string; activityNumber: number }>
+  /**
+   * FR-10: con el programa activo la carga no toca lo aprobado. El lote se
+   * prepara y se aplica sobre la revisión (borrador) que el control de cambios
+   * ya sabe aprobar y activar; aquí viene a cuál.
+   */
+  revision?: { programId: string; version: number; sourceProgramId: string }
 }
 
 type StoredPreview = {
@@ -177,11 +184,38 @@ export async function stagePdtpXlsxImport(input: {
     buffer,
   })
   const checksumSha256 = createHash("sha256").update(input.bytes).digest("hex")
+  const [requestedProgram] = await db.select().from(pdtpPrograms).where(eq(pdtpPrograms.id, input.programId)).limit(1)
+  if (!requestedProgram) throw new Error("Programa PDTP no encontrado.")
+  // FR-10: un programa activo ya está aprobado y no se edita. La carga pasa
+  // por el control de cambios: se abre (o se reutiliza) la revisión v+1 en
+  // borrador y el archivo se prepara contra ella. Lo vigente queda intacto
+  // hasta que la revisión se apruebe y se active.
+  let program = requestedProgram
+  let revision: PdtpImportPreview["revision"]
+  if (requestedProgram.status === "active") {
+    // Un archivo idéntico al ya aplicado en el programa vigente no trae
+    // cambios: se avisa antes de abrir una revisión vacía.
+    const [alreadyApplied] = await db.select({ id: pdtpImportBatches.id }).from(pdtpImportBatches).where(and(
+      eq(pdtpImportBatches.programId, requestedProgram.id),
+      eq(pdtpImportBatches.sourceChecksumSha256, checksumSha256),
+      eq(pdtpImportBatches.status, "applied"),
+    )).limit(1)
+    if (alreadyApplied) {
+      throw new Error(`Este archivo ya está cargado en el programa ${requestedProgram.year} v${requestedProgram.version}; no hay cambios que revisar.`)
+    }
+    const created = await createPdtpRevision({ sourceProgramId: requestedProgram.id, userId: input.userId })
+    program = created.program
+    revision = { programId: program.id, version: program.version, sourceProgramId: requestedProgram.id }
+  }
+  const targetProgramId = program.id
   const [existingBatch] = await db.select().from(pdtpImportBatches)
     .where(and(
-      eq(pdtpImportBatches.programId, input.programId),
+      eq(pdtpImportBatches.programId, targetProgramId),
       eq(pdtpImportBatches.sourceChecksumSha256, checksumSha256),
-      ne(pdtpImportBatches.status, "cancelled"),
+      // En una revisión, los lotes aplicados son los que la copia heredó del
+      // programa activo: no son una carga de esta revisión, así que no la
+      // detienen. Sólo cuenta un preview pendiente.
+      revision ? eq(pdtpImportBatches.status, "staged") : ne(pdtpImportBatches.status, "cancelled"),
     ))
     .limit(1)
   if (existingBatch) {
@@ -189,8 +223,6 @@ export async function stagePdtpXlsxImport(input: {
     return { batch: existingBatch, preview: { ...stored.summary, status: existingBatch.status } }
   }
 
-  const [program] = await db.select().from(pdtpPrograms).where(eq(pdtpPrograms.id, input.programId)).limit(1)
-  if (!program) throw new Error("Programa PDTP no encontrado.")
   assertPdtpProgramEditableState(program)
 
   const workbook = new ExcelJS.Workbook()
@@ -205,7 +237,7 @@ export async function stagePdtpXlsxImport(input: {
     description: pdtpCatalogActivityRevisions.description,
     executionGuidance: pdtpCatalogActivityRevisions.executionGuidance,
   }).from(pdtpCatalogActivities).innerJoin(pdtpCatalogActivityRevisions, eq(pdtpCatalogActivityRevisions.catalogActivityId, pdtpCatalogActivities.id))
-  const existingActivities = await db.select().from(pdtpActivities).where(eq(pdtpActivities.programId, input.programId))
+  const existingActivities = await db.select().from(pdtpActivities).where(eq(pdtpActivities.programId, targetProgramId))
   const existingByNumber = new Map(existingActivities.map((activity) => [activity.n, activity]))
   const importedExistingIds = existingActivities
     .filter((activity) => catalog.activities.some((candidate) => candidate.n === activity.n))
@@ -257,7 +289,9 @@ export async function stagePdtpXlsxImport(input: {
   const viewMembershipsAdded = [...incomingMembershipKeys].filter((key) => !existingMembershipKeys.has(key)).length
   const viewMembershipsRemoved = [...existingMembershipKeys].filter((key) => !incomingMembershipKeys.has(key)).length
   const plannedCells = catalog.activities.flatMap((activity) => activity.schedule)
-  const executions = catalog.importedExecutions ?? []
+  // En una revisión no se migran celdas E: las ejecuciones pertenecen a la
+  // versión activa y la revisión nace sin ellas (ver `copyPdtpProgramContent`).
+  const executions = revision ? [] : (catalog.importedExecutions ?? [])
   const scheduleClassificationsPending = catalog.activities.filter((activity) => activity.schedule.length === 0).length
   const warnings = [...(catalog.warnings ?? [])]
   const blockingErrors: string[] = []
@@ -305,6 +339,15 @@ export async function stagePdtpXlsxImport(input: {
       "Quedarán pendientes de clasificar; no se asumirá automáticamente que son a demanda.",
     )
   }
+  if (revision) {
+    warnings.push(
+      `El programa ${requestedProgram.year} v${requestedProgram.version} está activo y no se modifica: la carga se prepara sobre la revisión v${revision.version} (borrador). ` +
+      "Los cambios rigen sólo cuando esa revisión se apruebe y se active.",
+    )
+    if ((catalog.importedExecutions ?? []).length > 0) {
+      warnings.push("Las celdas E del archivo no se migran a una revisión: las ejecuciones ya registradas siguen en la versión activa.")
+    }
+  }
   if (executions.length > 0) warnings.push(`${countOf(executions.length, "celda E", "celdas E")} ${executions.length === 1 ? "requiere" : "requieren"} seleccionar una faena y aceptar su migración sin evidencia adjunta.`)
   const batchId = `pdtp-import-${nanoid()}`
   const summary: PdtpImportPreview = {
@@ -341,12 +384,13 @@ export async function stagePdtpXlsxImport(input: {
     warnings,
     blockingErrors,
     catalogCandidates,
+    ...(revision ? { revision } : {}),
   }
   const now = new Date().toISOString()
   const [batch] = await db.transaction(async (tx) => {
     const [created] = await tx.insert(pdtpImportBatches).values({
       id: batchId,
-      programId: input.programId,
+      programId: targetProgramId,
       status: "staged",
       sourceFileName: input.fileName,
       sourceMimeType: input.mimeType,
@@ -408,9 +452,11 @@ export async function stagePdtpXlsxImport(input: {
       })),
     ]
     await tx.insert(pdtpImportRows).values(rows)
-    await addPdtpChangeLogEntry(input.programId, program.version, input.userId, "import:stage", null, {
+    await addPdtpChangeLogEntry(targetProgramId, program.version, input.userId, "import:stage", null, {
       batchId, checksumSha256, counts: summary.counts,
-    }, "Archivo Excel analizado y guardado en staging; el programa no fue modificado.", tx)
+    }, revision
+      ? `Archivo Excel analizado contra la revisión v${program.version}; el programa activo no fue modificado.`
+      : "Archivo Excel analizado y guardado en staging; el programa no fue modificado.", tx)
     return [created]
   })
   return { batch: batch!, preview: summary }
@@ -540,7 +586,8 @@ export async function applyPdtpImportBatch(input: {
     .from(pdtpCatalogActivities).where(inArray(pdtpCatalogActivities.id, mappedCatalogIds)) : []
   const mappedStatus = new Map(mappedCatalog.map((activity) => [activity.id, activity.status]))
   const unresolvedCatalog = mappedCatalogIds.filter((id) => mappedStatus.get(id) !== "active")
-  const executions = stored.catalog.importedExecutions ?? []
+  // FR-10: sobre una revisión no se migran celdas E (ver `stagePdtpXlsxImport`).
+  const executions = stored.summary.revision ? [] : (stored.catalog.importedExecutions ?? [])
   if (input.worksiteId) {
     if (input.scope !== "all" && !input.scope.includes(input.worksiteId)) {
       throw new Error("No tienes esa faena autorizada. Elige una de tus faenas asignadas.")
@@ -697,7 +744,8 @@ export async function applyPdtpImportBatch(input: {
     if (membershipRows.length > 0) await tx.insert(pdtpSheetActivities).values(membershipRows)
 
     let executionCount = 0
-    for (const execution of executions) {
+    const importedExecutions = stored.summary.revision ? [] : executions
+    for (const execution of importedExecutions) {
       const activityId = activityIdByNumber.get(execution.activityNumber)
       if (!activityId || !input.worksiteId) continue
       const [conflict] = await tx.select().from(pdtpExecutions).where(and(
@@ -753,11 +801,16 @@ export async function applyPdtpImportBatch(input: {
     }
     const isOfficialBase2026 = program.year === 2026
       && batch.sourceChecksumSha256 === PDTP_2026_PROGRAM_SOURCE.sha256
-    await tx.update(pdtpPrograms).set({
+    // Una revisión conserva su linaje (programa de origen y versión de
+    // contenido): el control de cambios compara contra él al aprobarla.
+    const lineage = stored.summary.revision ? {} : {
       creationMode: isOfficialBase2026 ? "base_2026" : "xlsx_import",
       sourceProgramId: null,
       sourceContentVersion: null,
       sourceTemplateVersionId: null,
+    }
+    await tx.update(pdtpPrograms).set({
+      ...lineage,
       documentCode: metadata?.documentCode ?? null,
       indicatorName: metadata?.indicatorObjective ?? null,
       indicatorType: metadata?.indicatorType ?? null,
@@ -766,6 +819,7 @@ export async function applyPdtpImportBatch(input: {
       indicatorPeriodicity: metadata?.indicatorPeriodicity ?? null,
       measurementOwner: metadata?.measurementOwner ?? null,
       sourceMetadataJson: {
+        ...(stored.summary.revision ? (program.sourceMetadataJson as Record<string, unknown>) : {}),
         ...(metadata ?? {}),
         source: {
           fileName: batch.sourceFileName,
@@ -796,7 +850,9 @@ export async function applyPdtpImportBatch(input: {
       appliedAt: now,
       updatedAt: now,
     }).where(and(eq(pdtpImportBatches.id, batch.id), ne(pdtpImportBatches.status, "applied")))
-    await addPdtpChangeLogEntry(batch.programId, program.version, input.userId, "import:apply", null, applyResult, "Lote Excel aplicado atómicamente desde staging.", tx)
+    await addPdtpChangeLogEntry(batch.programId, program.version, input.userId, "import:apply", null, applyResult, stored.summary.revision
+      ? `Lote Excel aplicado a la revisión v${program.version}; queda pendiente de aprobación y activación. El programa activo no cambió.`
+      : "Lote Excel aplicado atómicamente desde staging.", tx)
     return applyResult
   })
   return result
