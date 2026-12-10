@@ -3,6 +3,7 @@
 import * as React from "react"
 import { CaretDown, Check, MagnifyingGlass, X } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
+import { useAnchoredPopup } from "./use-anchored-popup"
 import { useComboboxListbox } from "./use-combobox-listbox"
 
 export interface ComboboxOption {
@@ -113,6 +114,8 @@ export function Combobox({
     },
   })
 
+  useAnchoredPopup({ open: listbox.open && rows.length > 0, anchorRef: inputRef, popupRef: listboxRef })
+
   // La fila activa (la elegida al abrir, o la que marcan las flechas) siempre a
   // la vista. Se mueve sólo el scroll del listbox: `scrollIntoView` también
   // desplazaría el diálogo que lo contiene.
@@ -202,7 +205,9 @@ export function Combobox({
           id={listbox.listboxId}
           ref={listboxRef}
           role="listbox"
-          className="absolute z-20 top-full mt-1 left-0 right-0 max-h-52 overflow-y-auto rounded-(--radius-xl) bg-(--color-surface) shadow-(--shadow-md) py-1"
+          // `fixed` y colocada por `useAnchoredPopup`: `absolute` la recortaba
+          // el Dialog o Sheet que la contiene.
+          className="fixed z-20 max-h-52 overflow-y-auto rounded-(--radius-xl) bg-(--color-surface) shadow-(--shadow-md) py-1"
         >
           {rows.map((row, index) => (
             <li

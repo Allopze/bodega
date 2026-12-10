@@ -143,7 +143,9 @@ describe("API de Anthropic", () => {
 
   it("llave rechazada, negativa y respuesta cortada fallan sin aplazar; el límite de consultas aplaza", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }, 401)))
-    await expect(transcribeHeaderMosaic(ANTHROPIC, Buffer.from("x"))).rejects.toMatchObject({ message: "La API de Anthropic rechazó la llave.", transient: false })
+    await expect(transcribeHeaderMosaic(ANTHROPIC, Buffer.from("x"))).rejects.toMatchObject({ message: "La API de Anthropic rechazó la llave (invalid x-api-key).", transient: false })
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply({ type: "error", error: { type: "authentication_error", message: "bad key sk-ant-api03-abcdefghijkl" } }, 401)))
+    await expect(transcribeHeaderMosaic(ANTHROPIC, Buffer.from("x"))).rejects.toMatchObject({ message: "La API de Anthropic rechazó la llave (bad key …)." })
 
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(anthropicReply("", { content: [], stop_reason: "refusal" })))
     await expect(transcribeHeaderMosaic(ANTHROPIC, Buffer.from("x"))).rejects.toThrow(/se negó/)
@@ -271,7 +273,7 @@ describe("Command Code", () => {
     vi.stubGlobal("fetch", vi.fn()
       .mockResolvedValueOnce(reply({ data: [] }))
       .mockResolvedValueOnce(reply({ type: "error", error: { type: "authentication_error", message: "bad key" } }, 401)))
-    await expect(testPaperReader(CMD_CLAUDE)).rejects.toThrow("Command Code rechazó la llave.")
+    await expect(testPaperReader(CMD_CLAUDE)).rejects.toThrow("Command Code rechazó la llave (bad key).")
   })
 })
 

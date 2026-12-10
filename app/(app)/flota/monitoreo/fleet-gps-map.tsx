@@ -35,32 +35,25 @@ const POINT_KNOWN_STROKE = "var(--color-surface)"
 const CLUSTER_TEXT = "var(--color-primary-foreground)"
 
 /**
- * `oklch()` → `rgb()`. MapLibre 6 no entiende el espacio de color de los tokens
- * (`oklch(0.415 0.098 166)`) y el navegador devuelve el valor computado en ese
- * mismo espacio, así que hay que convertirlo antes de dárselo.
+ * Color CSS cualquiera → `rgb()`. MapLibre sólo entiende hex, `rgb()` y `hsl()`,
+ * y el valor del token no llega en un único espacio: en `next dev` es el
+ * `oklch()` de `globals.css`, pero el build de producción (Lightning CSS) lo
+ * reescribe a `lab()`. Antes se convertía sólo `oklch()` a mano y en producción
+ * la capa recibía `lab(...)`, MapLibre la rechazaba y no se veía ningún punto.
+ * Se le pide al navegador que pinte un píxel con el color y se lee el resultado.
  */
-function oklchToRgb(value: string): string | null {
-  const match = /^oklch\(\s*([\d.]+%?)\s+([\d.]+)\s+([\d.]+)(?:deg)?\s*(?:\/\s*[\d.]+%?\s*)?\)$/i.exec(value.trim())
-  if (!match) return null
-  const lightness = match[1]!.endsWith("%") ? Number.parseFloat(match[1]!) / 100 : Number.parseFloat(match[1]!)
-  const chroma = Number.parseFloat(match[2]!)
-  const hue = (Number.parseFloat(match[3]!) * Math.PI) / 180
-  const a = chroma * Math.cos(hue)
-  const b = chroma * Math.sin(hue)
-  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3
-  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3
-  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3
-  const linear = [
-    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
-  ]
-  const channel = (input: number) => {
-    const clamped = Math.min(1, Math.max(0, input))
-    const encoded = clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * clamped ** (1 / 2.4) - 0.055
-    return Math.round(encoded * 255)
-  }
-  return `rgb(${linear.map(channel).join(", ")})`
+function toRgb(value: string): string | null {
+  if (!CSS.supports("color", value)) return null
+  const canvas = document.createElement("canvas")
+  canvas.width = 1
+  canvas.height = 1
+  const context = canvas.getContext("2d", { willReadFrequently: true })
+  if (!context) return null
+  context.fillStyle = "#000"
+  context.fillStyle = value
+  context.fillRect(0, 0, 1, 1)
+  const [r, g, b] = context.getImageData(0, 0, 1, 1).data
+  return `rgb(${r}, ${g}, ${b})`
 }
 
 /** Valor real de un token del tema, listo para MapLibre. `null` si no está definido. */
@@ -68,7 +61,7 @@ function resolveToken(token: string): string | null {
   if (typeof document === "undefined") return null
   const raw = getComputedStyle(document.documentElement).getPropertyValue(token.replace(/^var\(|\)$/g, "")).trim()
   if (!raw) return null
-  return oklchToRgb(raw) ?? raw
+  return toRgb(raw)
 }
 
 /**

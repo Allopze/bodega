@@ -244,9 +244,17 @@ async function anthropicMessages(
   return { values: parseReaderContent(text), model: message.model }
 }
 
+/** El motivo que da la API (p. ej. «invalid x-api-key»), sin nada que parezca una llave. */
+function apiReason(error: InstanceType<typeof Anthropic.APIError>): string {
+  const body = error.error as { error?: { message?: unknown } } | undefined
+  const message = typeof body?.error?.message === "string" ? body.error.message : ""
+  const clean = message.replace(/\b(sk|cc)[-_][\w-]{8,}/gi, "…").trim().slice(0, 160)
+  return clean ? ` (${clean})` : ""
+}
+
 function anthropicError(label: string, error: unknown): PaperReaderError {
-  if (error instanceof Anthropic.AuthenticationError) return new PaperReaderError(`${label} rechazó la llave.`)
-  if (error instanceof Anthropic.PermissionDeniedError) return new PaperReaderError(`${label} no permite usar este modelo con la llave.`)
+  if (error instanceof Anthropic.AuthenticationError) return new PaperReaderError(`${label} rechazó la llave${apiReason(error)}.`)
+  if (error instanceof Anthropic.PermissionDeniedError) return new PaperReaderError(`${label} no permite usar este modelo con la llave${apiReason(error)}.`)
   if (error instanceof Anthropic.NotFoundError) return new PaperReaderError(`${label} no conoce el modelo.`)
   if (error instanceof Anthropic.RateLimitError) return new PaperReaderError(`${label} limitó las consultas.`, true)
   if (error instanceof Anthropic.APIConnectionTimeoutError) return new PaperReaderError(`${label} no respondió a tiempo.`, true)
