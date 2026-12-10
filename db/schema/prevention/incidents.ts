@@ -89,6 +89,8 @@ export const preventionIncidentPeople = pgTable("prevention_incident_people", {
   sex: text("sex"),
   /** INC-05 (Tanda 3): cargo tal como estaba al registrar a la persona. */
   positionSnapshot: text("position_snapshot"),
+  /** INC-05: antigüedad en meses al momento del evento (contrato Talana o alta). */
+  seniorityMonths: integer("seniority_months"),
   relationshipType: text("relationship_type").notNull(),
   absenceAtLeastNormalShift: boolean("absence_at_least_normal_shift").notNull().default(false),
   absenceDays: integer("absence_days").notNull().default(0),

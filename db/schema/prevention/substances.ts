@@ -91,6 +91,34 @@ export const preventionSludgeGenerators = pgTable("prevention_sludge_generators"
   check("prevention_sludge_generators_status_valid", sql`${table.status} IN ('vigente', 'retirado')`),
 ])
 
+/**
+ * RIE-17: registro de residuos peligrosos (DS 148/2003 MINSAL). Una fila por
+ * retiro; el N° de declaración SIDREP queda como referencia.
+ */
+export const preventionWasteRecords = pgTable("prevention_waste_records", {
+  id:              text("id").primaryKey(),
+  worksiteId:      text("worksite_id").notNull().references(() => worksites.id, { onDelete: "restrict" }),
+  wasteName:       text("waste_name").notNull(),
+  /** Característica de peligrosidad (DS 148 art. 11): toxicidad, inflamabilidad, reactividad, corrosividad. */
+  hazardClass:     text("hazard_class").notNull(),
+  quantity:        text("quantity").notNull(),
+  unit:            text("unit").notNull(),
+  generatedOn:     text("generated_on"),
+  removedOn:       text("removed_on"),
+  carrierName:     text("carrier_name"),
+  destinationName: text("destination_name"),
+  sidrepReference: text("sidrep_reference"),
+  evidencePath:    text("evidence_path"),
+  notes:           text("notes"),
+  createdByUserId: text("created_by_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  createdAt:       timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  updatedAt:       timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [
+  index("prevention_waste_records_worksite_idx").on(table.worksiteId, table.removedOn),
+  check("prevention_waste_records_class_valid", sql`${table.hazardClass} IN ('toxicidad', 'inflamabilidad', 'reactividad', 'corrosividad', 'otra')`),
+])
+
+export type PreventionWasteRecord = typeof preventionWasteRecords.$inferSelect
 export type PreventionHazardousSubstance = typeof preventionHazardousSubstances.$inferSelect
 export type PreventionSdsDelivery = typeof preventionSdsDeliveries.$inferSelect
 export type PreventionSludgeGenerator = typeof preventionSludgeGenerators.$inferSelect

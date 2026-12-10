@@ -67,6 +67,7 @@ import { resolveRunDefinition } from "./epp-rows"
 import { getRunVehicleType } from "./run-vehicle"
 import { transitionInspectionRun } from "./transitions"
 import { InspectionRunError } from "./errors"
+import type { CompleteInspectionRunOptions } from "@/lib/prevention/equipment-holds"
 
 /* ── Ejecución ────────────────────────────────────────────────────────────── */
 
@@ -471,7 +472,7 @@ export async function saveInspectionAnswers(input: unknown, access: InspectionAc
  * Declara la inspección ejecutada: valida obligatorios, calcula cumplimiento y
  * materializa un hallazgo por cada incumplimiento con su criticidad derivada.
  */
-export async function completeInspectionRun(input: unknown, access: InspectionAccess) {
+export async function completeInspectionRun(input: unknown, access: InspectionAccess, options: CompleteInspectionRunOptions = {}) {
   const data = z.object({
     runId: z.string().min(1),
     expectedVersion: z.number().int().positive(),

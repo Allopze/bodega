@@ -237,6 +237,9 @@ export const preventionRiskEntries = pgTable("prevention_risk_entries", {
   /** RIE-05 (Tanda 2): grupos especialmente sensibles expuestos y la medida diferenciada para ellos. */
   sensitiveGroups: text("sensitive_groups").array().notNull().default(sql`'{}'::text[]`),
   differentiatedMeasure: text("differentiated_measure"),
+  /** RIE-05: código del riesgo según la guía del ISP (Res. Ex. E668/2025) y su tipo. */
+  ispRiskCode: text("isp_risk_code"),
+  riskKind: text("risk_kind"),
   specialMethodologyReference: text("special_methodology_reference"),
   inherentDimensions: jsonb("inherent_dimensions"),
   inherentScore: numeric("inherent_score", { precision: 12, scale: 4, mode: "number" }),
@@ -273,6 +276,7 @@ export const preventionRiskEntries = pgTable("prevention_risk_entries", {
   check("prevention_risk_entries_controlled_valid", sql`${table.controlledStatus} IS NULL OR ${table.controlledStatus} IN ('yes', 'partial', 'no')`),
   check("prevention_risk_entries_exposed_non_negative", sql`${table.exposedFemale} >= 0 AND ${table.exposedMale} >= 0 AND ${table.exposedOther} >= 0`),
   check("prevention_risk_entries_row_number_positive", sql`${table.rowNumber} IS NULL OR ${table.rowNumber} >= 1`),
+  check("prevention_risk_entries_risk_kind_valid", sql`${table.riskKind} IS NULL OR ${table.riskKind} IN ('seguridad', 'higienico', 'emergencia', 'psicosocial')`),
 ])
 
 /* ── Mapa de riesgos espacial ─────────────────────────────────────────────
@@ -334,6 +338,8 @@ export const preventionRiskControls = pgTable("prevention_risk_controls", {
   dueDate: text("due_date"),
   status: text("status").notNull().default("proposed"),
   evidenceReference: text("evidence_reference"),
+  /** RIE-24: archivo de la última verificación (storage/prevention-evidence/miper/…). */
+  verificationEvidencePath: text("verification_evidence_path"),
   lastVerifiedByUserId: text("last_verified_by_user_id").references(() => users.id),
   lastVerifiedAt: timestamp("last_verified_at", { withTimezone: true, mode: "string" }),
   effectivenessStatus: text("effectiveness_status").notNull().default("not_assessed"),

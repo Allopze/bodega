@@ -3,6 +3,7 @@ import { boolean, check, index, integer, jsonb, text, timestamp, uniqueIndex } f
 import { pgTable, type AnyPgColumn } from "drizzle-orm/pg-core"
 import { users } from "../users"
 import { workers, worksites } from "../worksites"
+import { fuelVehicles } from "../fuel-vehicles"
 
 export const sstDocumentCategories = pgTable("sst_document_categories", {
   slug:        text("slug").primaryKey(),
@@ -107,6 +108,8 @@ export const sstDocuments = pgTable("sst_documents", {
   title:            text("title").notNull(),
   description:      text("description"),
   worksiteId:       text("worksite_id").references(() => worksites.id, { onDelete: "set null" }),
+  /** GOB-26: equipo o máquina de la flota al que aplica el PTS (sólo lectura de flota). */
+  equipmentVehicleId: text("equipment_vehicle_id").references(() => fuelVehicles.id, { onDelete: "set null" }),
   status:           text("status").notNull().default("borrador"),
   confidentiality:  text("confidentiality").notNull().default("publico_interno"),
   dataClass:         text("data_class").notNull().default("operational"),

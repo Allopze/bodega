@@ -3,6 +3,7 @@ import { boolean, check, foreignKey, index, integer, jsonb, pgTable, text, times
 import { users } from "../users"
 import { workers, worksites } from "../worksites"
 import { preventionCapaActions } from "./capa"
+import { preventionIncidents } from "./incidents"
 
 /* ── Comité Paritario por centro de trabajo ───────────────────────────────
  * El DS 44 exige consulta y participación, y comité donde corresponda. El
@@ -199,6 +200,8 @@ export const preventionCommitteeMeetings = pgTable("prevention_committee_meeting
   extraordinaryReason: text("extraordinary_reason"),
   triggerRef:      text("trigger_ref"),
   minutes:         text("minutes"),
+  /** CTL-09: acta firmada (escaneo o impresa firmada), exigida al cerrar reuniones nuevas. */
+  minutesPath:     text("minutes_path"),
   status:          text("status").notNull().default("scheduled"),
   quorumReached:   boolean("quorum_reached").notNull().default(false),
   closedByUserId:  text("closed_by_user_id").references(() => users.id, { onDelete: "restrict" }),
@@ -286,10 +289,14 @@ export const preventionCommitteeAgreements = pgTable("prevention_committee_agree
   meetingId:      text("meeting_id").notNull().references(() => preventionCommitteeMeetings.id, { onDelete: "cascade" }),
   description:    text("description").notNull(),
   capaActionId:   text("capa_action_id").references(() => preventionCapaActions.id, { onDelete: "set null" }),
+  /** CTL-11: incidente sobre el que el comité se pronunció (negligencia inexcusable). */
+  incidentId:     text("incident_id"),
   createdAt:      timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   updatedAt:      timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 }, (table) => [
   index("prevention_committee_agreement_meeting_idx").on(table.meetingId),
+  foreignKey({ columns: [table.incidentId], foreignColumns: [preventionIncidents.id], name: "cphs_agreement_incident_fk" }).onDelete("set null"),
+  index("prevention_committee_agreement_incident_idx").on(table.incidentId),
 ])
 
 /* ── Revisión por la dirección ────────────────────────────────────────────
@@ -468,6 +475,10 @@ export const preventionCommitteeElections = pgTable("prevention_committee_electi
   id:                  text("id").primaryKey(),
   committeeId:         text("committee_id").notNull(),
   heldOn:              text("held_on").notNull(),
+  /** CTL-06: convocatoria, modalidad y designación patronal del asistente de constitución. */
+  convenedOn:          text("convened_on"),
+  modality:            text("modality"),
+  employerDesignation: jsonb("employer_designation").$type<Array<{ name: string; seat: "titular" | "suplente"; userId?: string | null }>>(),
   minutesPath:         text("minutes_path"),
   eligibleVoters:      integer("eligible_voters"),
   votesCast:           integer("votes_cast"),
@@ -483,6 +494,7 @@ export const preventionCommitteeElections = pgTable("prevention_committee_electi
   foreignKey({ columns: [table.committeeId], foreignColumns: [preventionCommittees.id], name: "cphs_election_committee_fk" }).onDelete("cascade"),
   index("prevention_committee_elections_committee_idx").on(table.committeeId, table.heldOn),
   check("prevention_committee_elections_votes_valid", sql`${table.votesCast} IS NULL OR ${table.eligibleVoters} IS NULL OR (${table.votesCast} >= 0 AND ${table.votesCast} <= ${table.eligibleVoters})`),
+  check("prevention_committee_elections_modality_valid", sql`${table.modality} IS NULL OR ${table.modality} IN ('presencial', 'electronica', 'mixta')`),
   check("prevention_committee_elections_dt_valid", sql`${table.dtRegisteredOn} IS NULL OR length(trim(coalesce(${table.dtReference}, ''))) >= 3`),
 ])
 
