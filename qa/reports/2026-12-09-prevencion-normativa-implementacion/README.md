@@ -68,10 +68,17 @@ Build de producción de la rama (standalone, puerto 3131) contra `bodega_capture
 - **Lista de casos reservados:** en la E2E, el clic en el folio parecía no navegar. Con un clic real sobre el enlace visible navega bien a 1440 y a 390 px. La falla era del locator del spec, que tomaba primero el enlace oculto de la tarjeta móvil.
 - **Firma en pantalla con puntero táctil emulado** (390 px, `hasTouch`), en «Registrar información de riesgos» de `/prevencion/trabajador/qa-wk-007`: el trazo cambia el lienzo de «sin firmar» a «firmado», `touch-action: none` evita el desplazamiento y la firma se autoguarda («Firma guardada»). Sin errores de consola. Capturas `firma-tactil-antes.png` y `firma-tactil-despues.png`.
 
-**Observaciones cosméticas de la pasada (sin corregir):**
-- En el diálogo del art. 15, «La firma en pantalla deja constancia de que la persona estuvo presente…» aparece dos veces: una arriba del formulario y otra bajo cada firma. Conviene dejar sólo la de cada `SignatureCapture`.
-- En la ficha del permiso de izaje, la fila «Peligro MIPER de origen» deja tres celdas vacías en gris en la grilla de datos.
-- En «Casos reservados» a 390 px, el folio del caso se corta («RES-2026-Z3C…») cuando la etapa es larga («Derivada a la Inspección del Trabajo»).
+**Observaciones cosméticas de la pasada (corregidas el 2026-12-10 en 474fc0eff):**
+- En el diálogo del art. 15, «La firma en pantalla deja constancia de que la persona estuvo presente…» salía arriba del formulario y otra vez bajo cada firma. Ahora acompaña sólo a la firma en pantalla, y los diálogos con dos firmas («Registrar información» y «Completar firma») lo muestran una vez.
+- En la ficha del permiso de izaje, la fila «Peligro MIPER de origen» dejaba tres celdas vacías en gris en la grilla de datos. Ahora la última celda ocupa lo que falta de su fila.
+- En «Casos reservados» a 390 px, el folio del caso se cortaba («RES-2026-Z3C…») cuando la etapa era larga («Derivada a la Inspección del Trabajo»). La etapa pasó a ser un campo de la tarjeta y el folio queda entero.
+
+Verificado con la build de 474fc0eff sobre `bodega_capture_e2e`, a 1440 y 390 px y sin errores de consola:
+- el aviso sale 1 vez en cada diálogo;
+- la última fila de la grilla cubre todo el ancho (1128 de 1128 px y 358 de 358 px);
+- ninguno de los 3 folios se recorta.
+
+Tests: `signature-capture.test.tsx`, `risk-information-form.test.tsx` y el nuevo `permit-detail-grid.test.ts`, 15 de 15. Capturas en `audit/screenshots/prevencion-2026-12-10-cosmeticos/`.
 
 ## 5. Decisiones
 
