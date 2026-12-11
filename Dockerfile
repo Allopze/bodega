@@ -51,11 +51,16 @@ EXPOSE 3001
 CMD ["npm", "run", "dev"]
 
 
-# ── Production build helper ──
+# ── Base de las etapas que ejecutan Node para producción ──
 # Nativo: corre en la máquina que compila, sea cual sea el destino. Al final,
 # scripts/retarget-native-modules.mjs deja los paquetes nativos del standalone
 # en la arquitectura de destino.
-FROM --platform=$BUILDPLATFORM node:22.13-alpine AS build
+#
+# De aquí salen dos etapas hermanas, `bundles` y `build`, que BuildKit corre en
+# paralelo: los ~30 bundles de esbuild y el armado de los archivos sueltos de
+# la imagen ya no esperan a `next build` (medido el 2026-12-10: ~2 min de
+# esbuild y ~3,5 min de COPY sueltos, todos en serie detrás del build).
+FROM --platform=$BUILDPLATFORM node:22.13-alpine AS build-base
 
 WORKDIR /app
 
@@ -70,40 +75,13 @@ RUN --mount=type=cache,id=chome-npm,target=/root/.npm,sharing=locked \
 
 COPY . .
 
-# Lo mismo que en `dev`: el OCR no descarga idiomas en una petición.
-RUN mkdir -p /app/tessdata && \
-    cp node_modules/@tesseract.js-data/spa/4.0.0_best_int/spa.traineddata.gz /app/tessdata/spa.traineddata.gz && \
-    cp node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz /app/tessdata/eng.traineddata.gz
 
-# DATABASE_URL must be set for db/index.ts module evaluation during
-# `next build` page-data collection.  The build never opens a real
-# connection (all routes using @/db are force-dynamic), so a placeholder
-# URL is safe here.  The real DATABASE_URL is injected at runtime only.
-# `scripts/deploy-prod.sh` corre `npm run typecheck` antes de invocar el build y
-# pasa este ARG en 1, así que repetir `tsc` dentro de la imagen sólo agregaría
-# ~1 GB al pico de memoria y ~32 s. Por defecto viene vacío: un `docker build`
-# a mano sigue verificando tipos, como antes.
-ARG BODEGA_BUILD_SKIP_TYPECHECK=
-# DSN de Sentry del navegador: Next lo inlinea en los chunks de cliente y en la
-# CSP (connect-src) durante el build, así que tiene que llegar aquí y no en
-# runtime. Vacío = imagen sin telemetría de cliente. Lo pasa deploy-prod.sh.
-ARG NEXT_PUBLIC_SENTRY_DSN=
-# El estilo del mapa GPS también se inlinea en el bundle cliente durante el
-# build. La URL es pública; sólo usar claves públicas restringidas por dominio.
-ARG NEXT_PUBLIC_MAP_STYLE_URL=
-# Sha corto del commit que se despliega (lo pasa deploy-prod.sh). next.config.ts
-# lo incrusta como versión del build en el servidor y en las apps del teléfono
-# (`lib/build-info.ts`). Va justo antes del build para no invalidar la caché de
-# las capas anteriores en cada commit.
-ARG BODEGA_BUILD_SHA=
-RUN --mount=type=cache,id=chome-next,target=/app/.next/cache,sharing=locked \
-    NODE_OPTIONS=--max-old-space-size=8192 \
-    BODEGA_BUILD_SKIP_TYPECHECK="$BODEGA_BUILD_SKIP_TYPECHECK" \
-    BODEGA_BUILD_SHA="$BODEGA_BUILD_SHA" \
-    BODEGA_BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    NEXT_PUBLIC_SENTRY_DSN="$NEXT_PUBLIC_SENTRY_DSN" \
-    NEXT_PUBLIC_MAP_STYLE_URL="$NEXT_PUBLIC_MAP_STYLE_URL" \
-    DATABASE_URL=postgres://build:build@localhost:5432/build npm run build
+# ── One-shots y archivos sueltos de la imagen prod ──
+# Cada bundle sigue siendo su propio RUN (las pruebas reconstruyen cada uno con
+# su comando exacto). Al final, todo lo que `prod` trae además del standalone
+# queda en /out con su ruta definitiva y `prod` lo copia con un solo COPY: cada
+# COPY suelto costaba ~3,5 s de capa aunque copiara 50 KB.
+FROM build-base AS bundles
 
 # Bundle the RBAC synchronizer while its TypeScript sources, path aliases and
 # build tools are still available. The slim runtime image receives only this
@@ -641,6 +619,152 @@ RUN ./node_modules/.bin/esbuild scripts/backfill-epp-logo.ts \
     --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/backfill-epp-logo.mjs
 
+# Tesseract launches a child Node worker. Its runtime-only image decoders and
+# fetch helpers are not statically visible to Next's file tracer, so copy the
+# worker's dependency closure explicitly into the standalone image.
+# onnxruntime-*: clasificador del CAPTCHA de OnWay. Se importa dinámicamente
+# (junto a `sharp`) sólo cuando Auth0 pide el desafío, así que el trazado de Next
+# no lo ve y sin esto el solver caería siempre en `ONWAY_CAPTCHA_UNAVAILABLE`.
+# Corre en WASM: `onnxruntime-node` no sirve aquí, publica binarios glibc y esta
+# imagen es musl.
+# drizzle-orm y postgres: el tracer de Next sólo copia lo que ve importado y
+# puede omitir `drizzle-orm/postgres-js/migrator`, que usa sólo migrate.mjs. Se
+# superponen los paquetes completos para que el migrador siempre resuelva.
+RUN mkdir -p /out/node_modules && cp -a \
+    node_modules/bmp-js \
+    node_modules/is-electron \
+    node_modules/is-url \
+    node_modules/node-fetch \
+    node_modules/regenerator-runtime \
+    node_modules/wasm-feature-detect \
+    node_modules/zlibjs \
+    node_modules/whatwg-url \
+    node_modules/tr46 \
+    node_modules/webidl-conversions \
+    node_modules/onnxruntime-web \
+    node_modules/onnxruntime-common \
+    node_modules/drizzle-orm \
+    node_modules/postgres \
+    /out/node_modules/
+
+# El resto de los archivos sueltos, con su ruta final bajo /out:
+# - tessdata: el OCR de facturas nunca descarga idiomas en una petición (lo
+#   mismo que en `dev`).
+# - migraciones, semillas y el migrador standalone (scripts/migrate.mjs usa sólo
+#   dependencias de runtime).
+# - cron-runner.mjs: el servicio cron usa este runner HTTP acotado en vez de un
+#   wget en línea. Next standalone no traza scripts que sólo invoca Compose.
+# - instaladores de modelos (OnWay y lector de letra manuscrita).
+# - scripts de respaldo (orquestador, verificación, storage, scheduler),
+#   ejecutables.
+# - los bundles de arriba. Un bundle que falte hace fallar el `cp` y el build:
+#   nunca llega a producción una imagen a la que le falte un paso del deploy.
+RUN mkdir -p /out/tessdata /out/db /out/scripts && \
+    cp node_modules/@tesseract.js-data/spa/4.0.0_best_int/spa.traineddata.gz /out/tessdata/spa.traineddata.gz && \
+    cp node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz /out/tessdata/eng.traineddata.gz && \
+    cp -a public /out/public && \
+    cp -a db/migrations db/seed /out/db/ && \
+    chmod 755 /out/public /out/db/migrations /out/db/seed && \
+    cp -a \
+    scripts/install-onway-vision-model.mjs \
+    scripts/install-paper-reader-model.mjs \
+    scripts/migrate.mjs \
+    scripts/migration-preflight.mjs \
+    scripts/cron-runner.mjs \
+    scripts/backup-orchestrator.sh \
+    scripts/backup-pg.sh \
+    scripts/backup-verify.sh \
+    scripts/backup-storage.sh \
+    scripts/restore-all.sh \
+    scripts/catastrophic-restore.sh \
+    scripts/backup-scheduler.sh \
+    /tmp/sync-rbac.mjs \
+    /tmp/reconcile-epp-delivery-scale.mjs \
+    /tmp/seed-pdtp-inspection-templates.mjs \
+    /tmp/apply-sst-document-taxonomy.mjs \
+    /tmp/seed-emergency-plans.cjs \
+    /tmp/preflight-pdtp-accreditation-wiring.mjs \
+    /tmp/approve-pdtp-inspection-templates.mjs \
+    /tmp/resign-pdtp-inspection-templates.mjs \
+    /tmp/apply-pdtp-catalog-decisions.mjs \
+    /tmp/apply-pdtp-worksite-scope.mjs \
+    /tmp/apply-pdtp-program-data.mjs \
+    /tmp/apply-pdtp-mechanisms.mjs \
+    /tmp/apply-pdtp-objectives.mjs \
+    /tmp/apply-pdtp-demand-slas.mjs \
+    /tmp/apply-pdtp-legal-folder.mjs \
+    /tmp/reconcile-pdtp-fulfillment-events.cjs \
+    /tmp/revert-pdtp-revoked-approvals.mjs \
+    /tmp/apply-pdtp-unverified-approvals.mjs \
+    /tmp/invoice-reconciliation/preflight-purchase-invoice-reconciliation.mjs \
+    /tmp/invoice-reconciliation/backfill-purchase-invoice-reconciliation.mjs \
+    /tmp/invoice-reconciliation/rollback-purchase-invoice-reconciliation-statuses.mjs \
+    /tmp/backfill-dte-order-refs.mjs \
+    /tmp/reparse-dte-order-refs.mjs \
+    /tmp/migrate-sst-to-cloudreve.cjs \
+    /tmp/download-sst-documents.mjs \
+    /tmp/upload-backup-cloudreve.cjs \
+    /tmp/download-backup-cloudreve.cjs \
+    /tmp/fuel/backfill-fuel-meter-readings.mjs \
+    /tmp/fuel/seed-fuel-anomaly-rules.mjs \
+    /tmp/fuel/backfill-fuel-equipment-loads.mjs \
+    /tmp/fuel/backfill-mant-milestones.mjs \
+    /tmp/preflight-fuel-integrations.mjs \
+    /tmp/normalize-epp-skus.mjs \
+    /tmp/reconcile-request-status.mjs \
+    /tmp/seed-size-catalog.mjs \
+    /tmp/seed-mantencion.cjs \
+    /tmp/apply-mantencion-correcciones.cjs \
+    /tmp/ensure-prevention-program-slots.mjs \
+    /tmp/backfill-cphs-mandatory-sessions.mjs \
+    /tmp/backfill-re20-statements.mjs \
+    /tmp/reconcile-epp-duplicate-sizes.mjs \
+    /tmp/backfill-epp-clothing-sizes.mjs \
+    /tmp/backfill-epp-size-ranges.mjs \
+    /tmp/backfill-epp-logo.mjs \
+    /out/scripts/ && \
+    chmod +x /out/scripts/backup-*.sh /out/scripts/restore-all.sh /out/scripts/catastrophic-restore.sh
+
+
+# ── Production build helper: sólo `next build` ──
+FROM build-base AS build
+
+# DATABASE_URL must be set for db/index.ts module evaluation during
+# `next build` page-data collection.  The build never opens a real
+# connection (all routes using @/db are force-dynamic), so a placeholder
+# URL is safe here.  The real DATABASE_URL is injected at runtime only.
+# `scripts/deploy-prod.sh` corre `npm run typecheck` antes de invocar el build y
+# pasa este ARG en 1, así que repetir `tsc` dentro de la imagen sólo agregaría
+# ~1 GB al pico de memoria y ~32 s. Por defecto viene vacío: un `docker build`
+# a mano sigue verificando tipos, como antes.
+ARG BODEGA_BUILD_SKIP_TYPECHECK=
+# DSN de Sentry del navegador: Next lo inlinea en los chunks de cliente y en la
+# CSP (connect-src) durante el build, así que tiene que llegar aquí y no en
+# runtime. Vacío = imagen sin telemetría de cliente. Lo pasa deploy-prod.sh.
+ARG NEXT_PUBLIC_SENTRY_DSN=
+# El estilo del mapa GPS también se inlinea en el bundle cliente durante el
+# build. La URL es pública; sólo usar claves públicas restringidas por dominio.
+ARG NEXT_PUBLIC_MAP_STYLE_URL=
+# Sha corto del commit que se despliega (lo pasa deploy-prod.sh). next.config.ts
+# lo incrusta como versión del build en el servidor y en las apps del teléfono
+# (`lib/build-info.ts`). Va justo antes del build para no invalidar la caché de
+# las capas anteriores en cada commit.
+ARG BODEGA_BUILD_SHA=
+# Dentro de BuildKit el guardián de recursos no aporta: su lock vive en el
+# contenedor y ya lo tomó deploy-prod.sh afuera. Lo único que dejaba eran
+# `cpus: 3` y `nice 10`, pensados para una máquina compartida con producción.
+# El heap ya lo fija NODE_OPTIONS; los workers de page data van en 8.
+RUN --mount=type=cache,id=chome-next,target=/app/.next/cache,sharing=locked \
+    BODEGA_RESOURCE_GUARD=0 \
+    BODEGA_BUILD_WORKERS=8 \
+    NODE_OPTIONS=--max-old-space-size=8192 \
+    BODEGA_BUILD_SKIP_TYPECHECK="$BODEGA_BUILD_SKIP_TYPECHECK" \
+    BODEGA_BUILD_SHA="$BODEGA_BUILD_SHA" \
+    BODEGA_BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    NEXT_PUBLIC_SENTRY_DSN="$NEXT_PUBLIC_SENTRY_DSN" \
+    NEXT_PUBLIC_MAP_STYLE_URL="$NEXT_PUBLIC_MAP_STYLE_URL" \
+    DATABASE_URL=postgres://build:build@localhost:5432/build npm run build
+
 # Los paquetes nativos que el tracer de Next copió al standalone (sharp, canvas)
 # son los de la máquina que compila. Si el destino es otra arquitectura, se
 # cambian por los suyos, con la versión y el hash del lockfile. La etapa falla
@@ -690,104 +814,14 @@ RUN apk add --no-cache \
 ENV PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium-browser
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
-# Copy standalone output from the stage that actually runs `next build`.
+# Copy standalone output from the stage that actually runs `next build`, y
+# encima todo lo que armó `bundles` en /out (paquetes extra, migraciones,
+# scripts, tessdata, public). El orden importa: /out/node_modules se superpone
+# al node_modules del standalone.
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
-COPY --from=build /app/public ./public
-COPY --from=build /app/tessdata ./tessdata
-# Tesseract launches a child Node worker. Its runtime-only image decoders and
-# fetch helpers are not statically visible to Next's file tracer, so copy the
-# worker's dependency closure explicitly into the standalone image.
-COPY --from=build /app/node_modules/bmp-js ./node_modules/bmp-js
-COPY --from=build /app/node_modules/is-electron ./node_modules/is-electron
-COPY --from=build /app/node_modules/is-url ./node_modules/is-url
-COPY --from=build /app/node_modules/node-fetch ./node_modules/node-fetch
-COPY --from=build /app/node_modules/regenerator-runtime ./node_modules/regenerator-runtime
-COPY --from=build /app/node_modules/wasm-feature-detect ./node_modules/wasm-feature-detect
-COPY --from=build /app/node_modules/zlibjs ./node_modules/zlibjs
-COPY --from=build /app/node_modules/whatwg-url ./node_modules/whatwg-url
-COPY --from=build /app/node_modules/tr46 ./node_modules/tr46
-COPY --from=build /app/node_modules/webidl-conversions ./node_modules/webidl-conversions
-# Clasificador del CAPTCHA de OnWay. Se importa dinámicamente (junto a `sharp`)
-# sólo cuando Auth0 pide el desafío, así que el trazado de Next no lo ve y sin
-# esto el solver caería siempre en `ONWAY_CAPTCHA_UNAVAILABLE`. Corre en WASM:
-# `onnxruntime-node` no sirve aquí, publica binarios glibc y esta imagen es musl.
-COPY --from=build /app/node_modules/onnxruntime-web ./node_modules/onnxruntime-web
-COPY --from=build /app/node_modules/onnxruntime-common ./node_modules/onnxruntime-common
-COPY --from=build /app/scripts/install-onway-vision-model.mjs ./scripts/install-onway-vision-model.mjs
-# Instalador del modelo del lector de letra manuscrita (one-shot `install-paper-reader-model`).
-COPY --from=build /app/scripts/install-paper-reader-model.mjs ./scripts/install-paper-reader-model.mjs
-COPY --from=build /app/db/migrations ./db/migrations
-COPY --from=build /app/db/seed ./db/seed
-# Standalone migration runner (uses runtime deps only; see scripts/migrate.mjs).
-COPY --from=build /app/scripts/migrate.mjs ./scripts/migrate.mjs
-COPY --from=build /app/scripts/migration-preflight.mjs ./scripts/migration-preflight.mjs
-# Next's standalone tracer only copies the files it sees imported, which can omit
-# the `drizzle-orm/postgres-js/migrator` submodule used solely by migrate.mjs.
-# Overlay the full packages so the migration runner always resolves.
-COPY --from=build /app/node_modules/drizzle-orm ./node_modules/drizzle-orm
-COPY --from=build /app/node_modules/postgres ./node_modules/postgres
+COPY --from=bundles /out/ ./
 
-COPY --from=build /tmp/sync-rbac.mjs ./scripts/sync-rbac.mjs
-COPY --from=build /tmp/reconcile-epp-delivery-scale.mjs ./scripts/reconcile-epp-delivery-scale.mjs
-COPY --from=build /tmp/seed-pdtp-inspection-templates.mjs ./scripts/seed-pdtp-inspection-templates.mjs
-COPY --from=build /tmp/apply-sst-document-taxonomy.mjs ./scripts/apply-sst-document-taxonomy.mjs
-COPY --from=build /tmp/seed-emergency-plans.cjs ./scripts/seed-emergency-plans.cjs
-COPY --from=build /tmp/preflight-pdtp-accreditation-wiring.mjs ./scripts/preflight-pdtp-accreditation-wiring.mjs
-COPY --from=build /tmp/approve-pdtp-inspection-templates.mjs ./scripts/approve-pdtp-inspection-templates.mjs
-COPY --from=build /tmp/resign-pdtp-inspection-templates.mjs ./scripts/resign-pdtp-inspection-templates.mjs
-COPY --from=build /tmp/apply-pdtp-catalog-decisions.mjs ./scripts/apply-pdtp-catalog-decisions.mjs
-COPY --from=build /tmp/apply-pdtp-worksite-scope.mjs ./scripts/apply-pdtp-worksite-scope.mjs
-COPY --from=build /tmp/apply-pdtp-program-data.mjs ./scripts/apply-pdtp-program-data.mjs
-COPY --from=build /tmp/apply-pdtp-mechanisms.mjs ./scripts/apply-pdtp-mechanisms.mjs
-COPY --from=build /tmp/apply-pdtp-objectives.mjs ./scripts/apply-pdtp-objectives.mjs
-COPY --from=build /tmp/apply-pdtp-demand-slas.mjs ./scripts/apply-pdtp-demand-slas.mjs
-COPY --from=build /tmp/apply-pdtp-legal-folder.mjs ./scripts/apply-pdtp-legal-folder.mjs
-COPY --from=build /tmp/reconcile-pdtp-fulfillment-events.cjs ./scripts/reconcile-pdtp-fulfillment-events.cjs
-COPY --from=build /tmp/revert-pdtp-revoked-approvals.mjs ./scripts/revert-pdtp-revoked-approvals.mjs
-COPY --from=build /tmp/apply-pdtp-unverified-approvals.mjs ./scripts/apply-pdtp-unverified-approvals.mjs
-COPY --from=build /tmp/invoice-reconciliation/preflight-purchase-invoice-reconciliation.mjs ./scripts/preflight-purchase-invoice-reconciliation.mjs
-COPY --from=build /tmp/invoice-reconciliation/backfill-purchase-invoice-reconciliation.mjs ./scripts/backfill-purchase-invoice-reconciliation.mjs
-COPY --from=build /tmp/invoice-reconciliation/rollback-purchase-invoice-reconciliation-statuses.mjs ./scripts/rollback-purchase-invoice-reconciliation-statuses.mjs
-COPY --from=build /tmp/backfill-dte-order-refs.mjs ./scripts/backfill-dte-order-refs.mjs
-COPY --from=build /tmp/reparse-dte-order-refs.mjs ./scripts/reparse-dte-order-refs.mjs
-COPY --from=build /tmp/migrate-sst-to-cloudreve.cjs ./scripts/migrate-sst-to-cloudreve.cjs
-COPY --from=build /tmp/download-sst-documents.mjs ./scripts/download-sst-documents.mjs
-COPY --from=build /tmp/upload-backup-cloudreve.cjs ./scripts/upload-backup-cloudreve.cjs
-COPY --from=build /tmp/download-backup-cloudreve.cjs ./scripts/download-backup-cloudreve.cjs
-COPY --from=build /tmp/fuel/backfill-fuel-meter-readings.mjs ./scripts/backfill-fuel-meter-readings.mjs
-COPY --from=build /tmp/fuel/seed-fuel-anomaly-rules.mjs ./scripts/seed-fuel-anomaly-rules.mjs
-COPY --from=build /tmp/fuel/backfill-fuel-equipment-loads.mjs ./scripts/backfill-fuel-equipment-loads.mjs
-COPY --from=build /tmp/fuel/backfill-mant-milestones.mjs ./scripts/backfill-mant-milestones.mjs
-COPY --from=build /tmp/preflight-fuel-integrations.mjs ./scripts/preflight-fuel-integrations.mjs
-COPY --from=build /tmp/normalize-epp-skus.mjs ./scripts/normalize-epp-skus.mjs
-COPY --from=build /tmp/reconcile-request-status.mjs ./scripts/reconcile-request-status.mjs
-COPY --from=build /tmp/seed-size-catalog.mjs ./scripts/seed-size-catalog.mjs
-COPY --from=build /tmp/seed-mantencion.cjs ./scripts/seed-mantencion.cjs
-COPY --from=build /tmp/apply-mantencion-correcciones.cjs ./scripts/apply-mantencion-correcciones.cjs
-COPY --from=build /tmp/ensure-prevention-program-slots.mjs ./scripts/ensure-prevention-program-slots.mjs
-COPY --from=build /tmp/backfill-cphs-mandatory-sessions.mjs ./scripts/backfill-cphs-mandatory-sessions.mjs
-COPY --from=build /tmp/backfill-re20-statements.mjs ./scripts/backfill-re20-statements.mjs
-COPY --from=build /tmp/reconcile-epp-duplicate-sizes.mjs ./scripts/reconcile-epp-duplicate-sizes.mjs
-COPY --from=build /tmp/backfill-epp-clothing-sizes.mjs ./scripts/backfill-epp-clothing-sizes.mjs
-COPY --from=build /tmp/backfill-epp-size-ranges.mjs ./scripts/backfill-epp-size-ranges.mjs
-COPY --from=build /tmp/backfill-epp-logo.mjs ./scripts/backfill-epp-logo.mjs
-# Cron service uses this bounded internal HTTP runner instead of an inline
-# wget command. It is copied explicitly because Next standalone does not trace
-# scripts invoked only by Compose.
-COPY --from=build /app/scripts/cron-runner.mjs ./scripts/cron-runner.mjs
-
-# Backup scripts (orquestador, verificación, storage, scheduler)
-COPY scripts/backup-orchestrator.sh  ./scripts/backup-orchestrator.sh
-COPY scripts/backup-pg.sh            ./scripts/backup-pg.sh
-COPY scripts/backup-verify.sh       ./scripts/backup-verify.sh
-COPY scripts/backup-storage.sh      ./scripts/backup-storage.sh
-COPY scripts/restore-all.sh         ./scripts/restore-all.sh
-COPY scripts/catastrophic-restore.sh ./scripts/catastrophic-restore.sh
-COPY scripts/backup-scheduler.sh    ./scripts/backup-scheduler.sh
-
-# Make scripts executable
-RUN chmod +x ./scripts/backup-*.sh ./scripts/restore-all.sh ./scripts/catastrophic-restore.sh
 
 # Ensure storage + the Next.js ISR/prerender cache dirs exist and are writable.
 # The standalone output copies .next/static but not a cache dir; at runtime the

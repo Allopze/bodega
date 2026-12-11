@@ -48,6 +48,16 @@ function cronServiceFromCompose(compose: string): string {
   return cronService
 }
 
+/**
+ * La imagen prod lleva `<archivo>` en ./scripts: la etapa `bundles` lo junta en
+ * /out/scripts con un solo `cp` (que falla si falta) y `prod` copia /out entero.
+ */
+function shipsToScripts(dockerfile: string, file: string): boolean {
+  const assemble = dockerfile.replace(/\\\n/g, "").split("\n").find((line) => line.startsWith("RUN mkdir -p /out/tessdata"))
+  return Boolean(assemble?.includes(` ${file} `) && assemble.includes(" /out/scripts/ "))
+    && dockerfile.includes("COPY --from=bundles /out/ ./")
+}
+
 function deployFunction(script: string, name: string): string {
   const source = script.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}`, "m"))?.[0]
   if (!source) throw new Error(`No se encontró ${name} en scripts/deploy-prod.sh`)
@@ -250,7 +260,7 @@ describe("deploy workflow", () => {
     expect(dockerfile).toMatch(/^# syntax=docker\/dockerfile:1/)
     expect(dockerfile).toContain("type=cache,id=chome-npm,target=/root/.npm,sharing=locked")
     expect(dockerfile).toContain("type=cache,id=chome-next,target=/app/.next/cache,sharing=locked")
-    expect(dockerfile).toContain("COPY scripts/backup-pg.sh")
+    expect(shipsToScripts(dockerfile, "scripts/backup-pg.sh")).toBe(true)
     for (const ignoredPath of ["docs/", ".venv/", ".vitest-reports/", "artifacts/", "storage/", "*.tsbuildinfo"]) {
       expect(dockerignore).toContain(ignoredPath)
     }
@@ -261,10 +271,10 @@ describe("deploy workflow", () => {
 
     expect(deployScript).toContain('BUILDER="${BUILDER:-chome-prod}"')
     expect(deployScript).toContain('docker buildx inspect "$BUILDER" --bootstrap')
-    expect(deployScript).toContain('docker buildx build --builder "$BUILDER" --target prod --tag "$IMAGE" --load --progress=plain')
+    expect(deployScript).toContain('docker buildx build --builder "$BUILDER" --target prod --tag "$IMAGE" --output type=docker,compression=uncompressed --progress=plain')
     // El chequeo de tipos corre como paso propio del deploy, así que la imagen
     // no vuelve a correr `tsc` dentro de `next build` (ver el ARG del Dockerfile).
-    expect(deployScript).toContain("run_timed \"Chequeo de tipos (previo a construir la imagen)\" npm run typecheck")
+    expect(deployScript).toContain("run_timed \"Chequeo de tipos (previo a construir la imagen)\" env BODEGA_TSC_CHECKERS=\"${BODEGA_TSC_CHECKERS:-2}\" npm run typecheck")
     expect(deployScript).toContain("--build-arg BODEGA_BUILD_SKIP_TYPECHECK=1")
     expect(deployScript).toContain("run_timed")
     expect(deployScript).not.toContain('if "$@"; then')
@@ -350,8 +360,8 @@ if image_platform_matches img linux/amd64; then echo "sin-imagen=pasa"; else ech
       }
 
       expect(deployScript).toContain('prod_arch="$(prod_run uname -m')
-      expect(deployScript).toMatch(/--target prod --tag "\$IMAGE" --load --progress=plain \\\n {2}--platform "\$TARGET_PLATFORM" \\/)
-      expect(deployScript).toContain('--target dev --tag "$SEED_DEV_IMAGE" --load --progress=plain --platform "$TARGET_PLATFORM" .')
+      expect(deployScript).toMatch(/--target prod --tag "\$IMAGE" --output type=docker,compression=uncompressed --progress=plain \\\n {2}--platform "\$TARGET_PLATFORM" \\/)
+      expect(deployScript).toContain('--target dev --tag "$SEED_DEV_IMAGE" --output type=docker,compression=uncompressed --progress=plain --platform "$TARGET_PLATFORM" .')
       // El builder se revisa antes de sincronizar el compose y volcar la base.
       expect(at('builder_supports_platform "$builder_info" "$TARGET_PLATFORM"')).toBeLessThan(
         at('echo "==> Syncing versioned Docker Compose definition"'),
@@ -447,7 +457,7 @@ if image_platform_matches img linux/amd64; then echo "sin-imagen=pasa"; else ech
       expect(build, script).toContain("--external:postgres")
       // Sin el COPY el bundle se queda en la etapa de build y el paso del
       // deploy falla con "module not found" recién en producción.
-      expect(dockerfile, script).toContain(`COPY --from=build /tmp/${script}.mjs ./scripts/${script}.mjs`)
+      expect(shipsToScripts(dockerfile, `/tmp/${script}.mjs`), script).toBe(true)
     }
   })
 
@@ -485,7 +495,7 @@ if image_platform_matches img linux/amd64; then echo "sin-imagen=pasa"; else ech
     expect(build).toBeDefined()
     expect(build).toContain("--external:drizzle-orm")
     expect(build).toContain("--external:postgres")
-    expect(dockerfile).toContain(`COPY --from=build /tmp/${script}.mjs ./scripts/${script}.mjs`)
+    expect(shipsToScripts(dockerfile, `/tmp/${script}.mjs`)).toBe(true)
 
     // Camino del servidor: `deploy-prod.sh` corre el servicio `migrate`.
     const migrateCommand = compose.match(/command: \["sh", "-c", "node scripts\/migrate\.mjs[^\]]*\]/)?.[0]
@@ -516,7 +526,7 @@ if image_platform_matches img linux/amd64; then echo "sin-imagen=pasa"; else ech
     expect(build).toBeDefined()
     expect(build).toContain("--external:drizzle-orm")
     expect(build).toContain("--external:postgres")
-    expect(dockerfile).toContain(`COPY --from=build /tmp/${script}.mjs ./scripts/${script}.mjs`)
+    expect(shipsToScripts(dockerfile, `/tmp/${script}.mjs`)).toBe(true)
 
     expect(packageJson.scripts["db:backfill-cphs-sessions"]).toContain(`scripts/${script}.ts`)
   })
@@ -560,7 +570,7 @@ if image_platform_matches img linux/amd64; then echo "sin-imagen=pasa"; else ech
 
     expect(build).toBeDefined()
     expect(build).toContain("--format=cjs")
-    expect(dockerfile).toContain("/tmp/reconcile-pdtp-fulfillment-events.cjs ./scripts/reconcile-pdtp-fulfillment-events.cjs")
+    expect(shipsToScripts(dockerfile, "/tmp/reconcile-pdtp-fulfillment-events.cjs")).toBe(true)
     expect(compose).toContain('command: ["node", "scripts/reconcile-pdtp-fulfillment-events.cjs"]')
   })
 
@@ -580,7 +590,7 @@ if image_platform_matches img linux/amd64; then echo "sin-imagen=pasa"; else ech
     expect(build).toBeDefined()
     expect(build).toContain("--external:drizzle-orm")
     expect(build).toContain("--external:postgres")
-    expect(dockerfile).toContain("COPY --from=build /tmp/revert-pdtp-revoked-approvals.mjs ./scripts/revert-pdtp-revoked-approvals.mjs")
+    expect(shipsToScripts(dockerfile, "/tmp/revert-pdtp-revoked-approvals.mjs")).toBe(true)
 
     const service = compose.match(/\n {2}revert-pdtp-revoked-approvals:\n[\s\S]*?command: \[[^\]]*\]/)?.[0]
     expect(service).toBeDefined()
@@ -604,7 +614,7 @@ if image_platform_matches img linux/amd64; then echo "sin-imagen=pasa"; else ech
     expect(build).toBeDefined()
     expect(build).toContain("--external:drizzle-orm")
     expect(build).toContain("--external:postgres")
-    expect(dockerfile).toContain("COPY --from=build /tmp/apply-pdtp-unverified-approvals.mjs ./scripts/apply-pdtp-unverified-approvals.mjs")
+    expect(shipsToScripts(dockerfile, "/tmp/apply-pdtp-unverified-approvals.mjs")).toBe(true)
 
     const service = compose.match(/\n {2}apply-pdtp-unverified-approvals:\n[\s\S]*?command: \[[^\]]*\]/)?.[0]
     expect(service).toBeDefined()
@@ -622,7 +632,7 @@ if image_platform_matches img linux/amd64; then echo "sin-imagen=pasa"; else ech
 
     expect(build).toBeDefined()
     expect(build).toContain("--format=cjs")
-    expect(dockerfile).toContain("/tmp/migrate-sst-to-cloudreve.cjs ./scripts/migrate-sst-to-cloudreve.cjs")
+    expect(shipsToScripts(dockerfile, "/tmp/migrate-sst-to-cloudreve.cjs")).toBe(true)
     expect(compose).toContain('command: ["node", "scripts/migrate-sst-to-cloudreve.cjs"]')
   })
 
@@ -635,7 +645,7 @@ if image_platform_matches img linux/amd64; then echo "sin-imagen=pasa"; else ech
 
     expect(build).toBeDefined()
     expect(build).toContain("--format=cjs")
-    expect(dockerfile).toContain("/tmp/seed-emergency-plans.cjs ./scripts/seed-emergency-plans.cjs")
+    expect(shipsToScripts(dockerfile, "/tmp/seed-emergency-plans.cjs")).toBe(true)
     expect(compose).toContain('command: ["node", "scripts/seed-emergency-plans.cjs"]')
   })
 
@@ -722,7 +732,7 @@ exit $?
     expect(cronService).toContain('interval: 5m')
     expect(cronService).not.toContain("DTE_SETTINGS_KEYRING=")
     expect(cronService).not.toContain("DTE_PORTAL_CLAVE=")
-    expect(dockerfile).toContain("COPY --from=build /app/scripts/cron-runner.mjs")
+    expect(shipsToScripts(dockerfile, "scripts/cron-runner.mjs")).toBe(true)
   })
 
   // PREV-C04: un job declarado en el runner que nadie agenda es un job que no
@@ -949,7 +959,10 @@ exit $?
 
     // Las etapas que corren npm, next build y esbuild son nativas.
     expect(stage("deps-target")).toMatch(/^FROM --platform=\$BUILDPLATFORM node:\S+ AS deps-target$/m)
-    expect(stage("build")).toMatch(/^FROM --platform=\$BUILDPLATFORM node:\S+ AS build$/m)
+    expect(stage("build-base")).toMatch(/^FROM --platform=\$BUILDPLATFORM node:\S+ AS build-base$/m)
+    // `bundles` y `build` salen de `build-base`: nativas y en paralelo.
+    expect(stage("bundles")).toMatch(/^FROM build-base AS bundles$/m)
+    expect(stage("build")).toMatch(/^FROM build-base AS build$/m)
     expect(dockerfile).not.toContain("FROM dev AS build")
     // `deps-target` resuelve los binarios del destino sin ejecutarlos.
     expect(stage("deps-target")).toContain('npm ci --include=dev --ignore-scripts --os=linux --libc=musl --cpu="$cpu"')
@@ -962,10 +975,10 @@ exit $?
       }
     }
     expect(stage("dev")).toContain("COPY --from=deps-target /app/node_modules ./node_modules")
-    // El standalone se cambia a la arquitectura de destino después del último bundle.
+    // El standalone se cambia a la arquitectura de destino después de compilarlo.
     const build = stage("build")
     const retarget = build.indexOf('node scripts/retarget-native-modules.mjs --root .next/standalone --target-arch "$TARGETARCH"')
-    expect(retarget).toBeGreaterThan(build.lastIndexOf("--outfile="))
+    expect(retarget).toBeGreaterThan(build.indexOf("npm run build"))
     expect(build.lastIndexOf("ARG TARGETARCH", retarget)).toBeGreaterThan(build.indexOf("npm run build"))
     // Y la imagen final revisa que ningún binario nativo sea de otra máquina.
     expect(stage("prod")).toContain("binarios de otra arquitectura en la imagen")
@@ -982,7 +995,8 @@ exit $?
     // El migrador sólo necesita los .sql y el journal, que siguen entrando.
     expect(dockerignore).not.toMatch(/^[^#\n]*(_journal|\*\.sql|db\/migrations\/?$)/m)
     expect(migrate).not.toMatch(/snapshot/)
-    expect(dockerfile).toContain("COPY --from=build /app/db/migrations ./db/migrations")
+    expect(dockerfile).toContain("cp -a db/migrations db/seed /out/db/")
+    expect(dockerfile).toContain("COPY --from=bundles /out/ ./")
     for (const heavy of ["/referencia-resolver-onway", "/*.xlsx", "/tools"]) {
       expect(dockerignore).toContain(heavy)
     }

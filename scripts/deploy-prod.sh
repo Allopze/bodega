@@ -263,7 +263,10 @@ fi
 # se detiene sin haber etiquetado el rollback ni volcado la base. Además deja de
 # correr dentro de `next build` (ver el ARG del Dockerfile), donde compartía el
 # proceso —y el pico de memoria— con la compilación de webpack.
-run_timed "Chequeo de tipos (previo a construir la imagen)" npm run typecheck
+# Dos checkers: medido en el VPS (28 núcleos, 23 GB) el 2026-12-11, 1 → 53 s,
+# 2 → 35 s con ~7,9 GB, 4 → 29 s pero ~9,7 GB, demasiado junto a plataforma-dev.
+# BODEGA_TSC_CHECKERS=1 vuelve al de siempre.
+run_timed "Chequeo de tipos (previo a construir la imagen)" env BODEGA_TSC_CHECKERS="${BODEGA_TSC_CHECKERS:-2}" npm run typecheck
 
 echo "==> Verifying persistent BuildKit builder ($BUILDER)"
 if ! builder_info="$(docker buildx inspect "$BUILDER" --bootstrap)"; then
@@ -487,7 +490,11 @@ fi
 # El build pasa por el guardián de recursos para tomar su lock: `next build`
 # corre dentro de BuildKit con 8 GB de heap, y sin el lock otra sesión podía
 # lanzar vitest o un typecheck encima justo en ese momento.
-run_timed "Building image from $(pwd) (main)" bash scripts/run-resource-guard.sh docker buildx build --builder "$BUILDER" --target prod --tag "$IMAGE" --load --progress=plain \
+# `--output type=docker` es lo mismo que `--load`, pero sin comprimir: con gzip
+# BuildKit pasaba ~2,5 min comprimiendo 2,2 GB en un hilo para que dockerd lo
+# descomprimiera al cargar (medido el 2026-12-10). El envío a prod comprime por
+# su cuenta (docker push o `gzip -1`), así que no viaja nada más grande.
+run_timed "Building image from $(pwd) (main)" bash scripts/run-resource-guard.sh docker buildx build --builder "$BUILDER" --target prod --tag "$IMAGE" --output type=docker,compression=uncompressed --progress=plain \
   --platform "$TARGET_PLATFORM" \
   --build-arg BODEGA_BUILD_SKIP_TYPECHECK=1 \
   --build-arg NEXT_PUBLIC_SENTRY_DSN="$PROD_SENTRY_PUBLIC_DSN" \
@@ -632,7 +639,7 @@ run_timed "Enviando la imagen a $PROD_SSH" ship_image_to_prod
 # Se construye y envía sólo en deploy:dev; deploy:prod no entra a esta rama.
 SEED_DEV_IMAGE="${IMAGE}-seed-dev"
 if [ "${DEPLOY_LABEL:-}" = "dev" ] && [ "${PROD_DIR%/}" != "/srv/plataforma" ]; then
-  run_timed "Building seed-dev image" bash scripts/run-resource-guard.sh docker buildx build --builder "$BUILDER" --target dev --tag "$SEED_DEV_IMAGE" --load --progress=plain --platform "$TARGET_PLATFORM" .
+  run_timed "Building seed-dev image" bash scripts/run-resource-guard.sh docker buildx build --builder "$BUILDER" --target dev --tag "$SEED_DEV_IMAGE" --output type=docker,compression=uncompressed --progress=plain --platform "$TARGET_PLATFORM" .
   image_platform_matches "$SEED_DEV_IMAGE" "$TARGET_PLATFORM"
   run_timed "Enviando la imagen seed-dev a $PROD_SSH" ship_image_to_prod "$SEED_DEV_IMAGE"
 fi
