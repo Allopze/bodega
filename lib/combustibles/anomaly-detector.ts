@@ -26,8 +26,8 @@ import { notPersonalUseOnDaySql, personalUseDaysInSql } from "@/lib/fleet/person
 import { operationPerformanceTaintedByPersonalUseSql } from "@/lib/combustibles/personal-use-fuel-sql"
 import { stayWorksiteOnIsoTextDaySql } from "./control/queries/field-filters"
 import { DEFAULT_OUTLIER_THRESHOLD_STDDEVS, MIN_CONCLUSIVE_SAMPLE, flagOutliers } from "./performance-statistics"
-import { buildFuelVariationCandidates, candidateTouchesCutoff, fuelVariationProductLabel } from "./fuel-variation"
-import { configOf, elapsedDays, maxMeterRatePerDayOf, readEqTypeOverride } from "./meter-series"
+import { buildFuelVariationCandidates, candidateTouchesCutoff, fuelVariationCaseText, isFuelPeriodOpen } from "./fuel-variation"
+import { configOf, elapsedDays, maxMeterRatePerDayOf, readEqTypeOverride, returnsToSeries } from "./meter-series"
 
 /** Sigue exportada desde acá (la importa su prueba); la definición vive con las demás reglas puras de medidor. */
 export { configOf }
@@ -460,6 +460,7 @@ const detectSharpConsumptionChange: DetectorFn = async (rule) => {
     id: fuelConsumptionRecords.id,
     vehicleId: fuelConsumptionRecords.vehicleId,
     periodoDesde: fuelConsumptionRecords.periodoDesde,
+    periodoHasta: fuelConsumptionRecords.periodoHasta,
     cantidad: fuelConsumptionRecords.cantidadUnidad,
     fuente: fuelConsumptionRecords.fuente,
     createdAt: fuelConsumptionRecords.createdAt,
@@ -510,9 +511,12 @@ const detectSharpConsumptionChange: DetectorFn = async (rule) => {
     ))
   const activeLegacyReferences = new Set(activeLegacyCases.map((row) => row.referenceEntityId).filter((value): value is string => !!value))
 
+  const today = todayInChile()
   for (const candidate of variation.candidates) {
-    const { previous: prev, current: curr, changePct: pct, thresholdPct, product } = candidate
+    const { previous: prev, current: curr } = candidate
     if (!candidateTouchesCutoff(candidate, scanFromMs)) continue
+    // El mes en curso se evalúa cuando cierra: hasta entonces su consumo es parcial.
+    if (isFuelPeriodOpen(curr.periodoHasta, today)) continue
     if (touchedByPersonalUse.has(prev.id) || touchedByPersonalUse.has(curr.id)) continue
     scanned++
     const legacyReference = `${curr.vehicleId}:${curr.periodoDesde}`
@@ -527,8 +531,7 @@ const detectSharpConsumptionChange: DetectorFn = async (rule) => {
         worksiteId: curr.worksiteId ?? undefined, vehicleId: curr.vehicleId,
         // Singular, como los otros detectores: `fuelLogEntityType()` no emite el plural.
         referenceEntityType: "fuel_consumption_record", referenceEntityId: curr.id,
-        description: `Consumo de ${fuelVariationProductLabel(product)} varió ${formatPercent(Math.round(pct), 0)} respecto al período anterior (${Number(curr.cantidad).toLocaleString("es-CL")} L vs ${Number(prev.cantidad).toLocaleString("es-CL")} L).`,
-        observedValue: `+${Math.round(pct)}%`, expectedValue: `< ${thresholdPct}%`,
+        ...fuelVariationCaseText(candidate, (pct) => formatPercent(pct, 0)),
       })
       if (outcome.wasCreated) created++; else skipped++
     } catch { failed++ }
@@ -746,16 +749,16 @@ function consecutiveMeterPairs<T>(
   rows: T[],
   seriesKey: (row: T) => string | null,
   getValue: (row: T) => number | null,
-): Array<{ prev: T; curr: T }> {
+): Array<{ prev2?: T; prev: T; curr: T }> {
   const bySeries = new Map<string, T[]>()
   for (const row of rows) {
     const key = seriesKey(row)
     if (!key || getValue(row) == null) continue
     bySeries.set(key, [...(bySeries.get(key) ?? []), row])
   }
-  const pairs: Array<{ prev: T; curr: T }> = []
+  const pairs: Array<{ prev2?: T; prev: T; curr: T }> = []
   for (const [, group] of bySeries) {
-    for (let i = 1; i < group.length; i++) pairs.push({ prev: group[i - 1]!, curr: group[i]! })
+    for (let i = 1; i < group.length; i++) pairs.push({ prev2: group[i - 2], prev: group[i - 1]!, curr: group[i]! })
   }
   return pairs
 }
@@ -859,8 +862,15 @@ function makeRegressiveMeterDetector(meterType: "km" | "hora"): DetectorFn {
     // de su odómetro es un cambio de equipo o de calibración, no un error de
     // tipeo, y además escribe una fila por hora que llenaba el tope de filas.
     const readings = await meterReadingRows(meterType, page.ids)
-    for (const { prev, curr } of providerReadingPairs(readings)
+    // Si la lectura anterior fue un salto imposible, el caso es de ella (lo abre la regla de
+    // salto): la que vuelve a la serie no abre otro. Sólo con esa regla activa.
+    const jumpRule = await activeRule("salto_medidor_implausible")
+    for (const { prev2, prev, curr } of providerReadingPairs(readings)
       .filter(({ prev, curr }) => curr.value < prev.value)) {
+      if (jumpRule && returnsToSeries(prev2, prev, curr, maxMeterRatePerDayOf(jumpRule, meterType, curr.equipmentTypeSlug ?? undefined)) === "after_high") {
+        skipped++
+        continue
+      }
       scanned++
       try {
         const outcome = await createAnomalyCase({
@@ -883,6 +893,13 @@ function makeRegressiveMeterDetector(meterType: "km" | "hora"): DetectorFn {
       cursor: page.cursor,
     }
   }
+}
+
+/** La regla activa con ese código, o `null`: una regla apagada no abre el caso que otra le deja. */
+async function activeRule(code: string) {
+  const [row] = await db.select({ config: fuelAnomalyRules.config }).from(fuelAnomalyRules)
+    .where(and(eq(fuelAnomalyRules.code, code), eq(fuelAnomalyRules.isActive, true))).limit(1)
+  return row ?? null
 }
 
 /** Serie del detalle de Copec (lo tecleado en el surtidor) para un tipo de medidor, ya ordenada. */
@@ -920,7 +937,7 @@ async function meterReadingRows(meterType: "km" | "hora", vehicleIds: readonly s
 
 type MeterReadingRow = Awaited<ReturnType<typeof meterReadingRows>>[number]
 
-function providerReadingPairs(rows: MeterReadingRow[]): Array<{ prev: MeterReadingRow; curr: MeterReadingRow }> {
+function providerReadingPairs(rows: MeterReadingRow[]): Array<{ prev2?: MeterReadingRow; prev: MeterReadingRow; curr: MeterReadingRow }> {
   return consecutiveMeterPairs(rows, (row) => `${row.vehicleId}::${row.source}`, (row) => row.value)
 }
 
@@ -945,13 +962,19 @@ const detectImplausibleMeterJump: DetectorFn = async (rule) => {
   for (const meterType of ["km", "hora"] as const) {
     const readings = await meterReadingRows(meterType, page.ids)
     truncated = truncated || readings.length >= BATCH_SCAN_ROW_LIMIT
-    for (const { prev, curr } of providerReadingPairs(readings)) {
+    // La lectura anterior bajó y la regla regresiva ya la marcó: la que vuelve a la serie no abre otro caso.
+    const regressiveRule = await activeRule(meterType === "hora" ? "horometro_regresivo" : "kilometraje_regresivo")
+    for (const { prev2, prev, curr } of providerReadingPairs(readings)) {
       const delta = curr.value - prev.value
       if (delta <= 0) continue   // el retroceso es asunto de la regla regresiva
       const days = elapsedDays(prev.occurredAt, curr.occurredAt)
       const rate = delta / days
       const maxPerDay = maxMeterRatePerDayOf(rule, meterType, curr.equipmentTypeSlug ?? undefined)
       if (rate <= maxPerDay) continue
+      if (regressiveRule && returnsToSeries(prev2, prev, curr, maxPerDay) === "after_low") {
+        skipped++
+        continue
+      }
 
       scanned++
       try {

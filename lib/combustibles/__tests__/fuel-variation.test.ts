@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { buildFuelVariationCandidates, candidateTouchesCutoff, formatFuelVariationReconciliationReport, reconcileLegacyVariationCases } from "../fuel-variation"
+import { buildFuelVariationCandidates, candidateTouchesCutoff, formatFuelVariationReconciliationReport, fuelVariationCaseText, isFuelPeriodOpen, reconcileLegacyVariationCases } from "../fuel-variation"
 
 const record = (input: {
   id: string
@@ -106,5 +106,25 @@ describe("serie y conciliación histórica de variaciones de combustible", () =>
     expect(report).toContain("no modifica casos, estados ni registros")
     expect(report).not.toContain("ABC123")
     expect(report).not.toContain("fuel-consumption-row-id")
+  })
+})
+
+describe("período abierto y sentido del cambio (casos de prod 2026-12-11)", () => {
+  it("el mes en curso no se evalúa hasta que pasa su último día", () => {
+    expect(isFuelPeriodOpen("2026-12-31", "2026-12-11")).toBe(true)
+    expect(isFuelPeriodOpen("2026-12-31", "2026-12-31")).toBe(true)
+    expect(isFuelPeriodOpen("2026-11-30", "2026-12-01")).toBe(false)
+    expect(isFuelPeriodOpen(null, "2026-12-01")).toBe(true)
+  })
+
+  it("una caída se dice «bajó» con signo menos; una subida, «subió» con signo más", () => {
+    const base = { product: "diesel" as const, thresholdPct: 50 }
+    const prev = { id: "a", vehicleId: "v", periodoDesde: "2026-11-01", cantidad: 430, fuente: null, createdAt: "", updatedAt: "" }
+    const fall = fuelVariationCaseText({ ...base, previous: prev, current: { ...prev, id: "b", cantidad: 56 }, changePct: 86.98 }, (pct) => `${pct}%`)
+    expect(fall.observedValue).toBe("-87%")
+    expect(fall.description).toMatch(/^Consumo de Diesel bajó 87% respecto al período anterior/)
+    const rise = fuelVariationCaseText({ ...base, previous: prev, current: { ...prev, id: "b", cantidad: 860 }, changePct: 100 }, (pct) => `${pct}%`)
+    expect(rise.observedValue).toBe("+100%")
+    expect(rise.description).toContain("subió")
   })
 })

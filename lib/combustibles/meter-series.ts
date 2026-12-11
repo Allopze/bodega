@@ -39,6 +39,28 @@ export function elapsedDays(from: string, to: string): number {
   return Math.max(1, Math.round(ms / 86_400_000))
 }
 
+export interface MeterPoint { value: number; occurredAt: string }
+
+/**
+ * ¿`curr` es la lectura que VUELVE a la serie después de una `prev` mal tecleada? Un tecleo
+ * errado abría dos casos: uno en la lectura errada y otro en la siguiente, que estaba bien
+ * (en prod, 2026-12-11, ~140 errores daban 315 casos). El caso es de la lectura errada:
+ *
+ * - `after_low`: `prev` bajó respecto de `prev2` (la regla regresiva ya la marcó) y `curr`
+ *   retoma la serie desde `prev2` a un ritmo posible → el «salto» de `curr` no es un caso.
+ * - `after_high`: `prev` subió desde `prev2` a un ritmo imposible (el salto ya la marcó) y
+ *   `curr` cae entre `prev2` y `prev` → la «regresión» de `curr` no es un caso.
+ *
+ * Sin `prev2` no hay con qué comparar: `null`, y cada regla decide como siempre.
+ */
+export function returnsToSeries(prev2: MeterPoint | undefined, prev: MeterPoint, curr: MeterPoint, maxPerDay: number): "after_low" | "after_high" | null {
+  if (!prev2) return null
+  const plausible = (from: MeterPoint, to: MeterPoint) => (to.value - from.value) / elapsedDays(from.occurredAt, to.occurredAt) <= maxPerDay
+  if (prev.value < prev2.value && curr.value >= prev2.value && plausible(prev2, curr)) return "after_low"
+  if (prev.value > prev2.value && !plausible(prev2, prev) && curr.value >= prev2.value && curr.value < prev.value) return "after_high"
+  return null
+}
+
 /**
  * Techo de avance diario del medidor. `maxKmPerDay` para odómetro y
  * `maxHoursPerDay` para horómetro, ambos con override por tipo de equipo.

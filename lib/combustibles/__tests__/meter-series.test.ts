@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { elapsedDays, maxMeterRatePerDayOf, meterSeriesAdvance, meterSeriesCoversPeriod, meterSeriesSegments, segmentTouchesExcludedDay, type MeterSeriesPoint } from "../meter-series"
+import { elapsedDays, maxMeterRatePerDayOf, meterSeriesAdvance, meterSeriesCoversPeriod, meterSeriesSegments, returnsToSeries, segmentTouchesExcludedDay, type MeterSeriesPoint } from "../meter-series"
 
 /**
  * El recorrido de un equipo en una ventana (Flota) se calcula con las mismas
@@ -239,5 +239,33 @@ describe("meterSeriesAdvance · días de uso personal excluidos", () => {
     const [inside, leaving] = meterSeriesSegments([at(1_000, 5), at(1_200, 10), at(1_300, 11)], KM_CEILING)
     expect(segmentTouchesExcludedDay(inside!, personal)).toBe(true)
     expect(segmentTouchesExcludedDay(leaving!, personal)).toBe(false)
+  })
+})
+
+describe("returnsToSeries: un tecleo errado abre un solo caso", () => {
+  const at = (value: number, day: number) => ({ value, occurredAt: `2026-10-${String(day).padStart(2, "0")}T12:00:00Z` })
+
+  it("tras una lectura baja (279.942 → 7.835 → 281.419), la que vuelve no es un salto", () => {
+    expect(returnsToSeries(at(279_942, 1), at(7_835, 5), at(281_419, 10), 1_500)).toBe("after_low")
+  })
+
+  it("tras una lectura alta (153.423 → 1.534.230 → 154.141), la que vuelve no es una regresión", () => {
+    expect(returnsToSeries(at(153_423, 1), at(1_534_230, 5), at(154_141, 10), 1_500)).toBe("after_high")
+  })
+
+  it("un cambio de medidor sostenido sigue siendo caso", () => {
+    expect(returnsToSeries(at(300_457, 1), at(3_970, 5), at(6_308, 10), 1_500)).toBeNull()
+  })
+
+  it("si la vuelta también es imposible, se marca igual", () => {
+    expect(returnsToSeries(at(100_000, 1), at(10_000, 2), at(900_000, 3), 1_500)).toBeNull()
+  })
+
+  it("una subida posible seguida de una baja es una regresión real", () => {
+    expect(returnsToSeries(at(100_000, 1), at(101_000, 5), at(100_500, 10), 1_500)).toBeNull()
+  })
+
+  it("sin lectura previa a la anterior no hay con qué comparar", () => {
+    expect(returnsToSeries(undefined, at(7_835, 5), at(281_419, 10), 1_500)).toBeNull()
   })
 })

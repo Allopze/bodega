@@ -6,6 +6,8 @@ export interface FuelVariationRecord {
   id: string
   vehicleId: string
   periodoDesde: string
+  /** Último día del período (`YYYY-MM-DD`). Sin él no se sabe si el período ya cerró. */
+  periodoHasta?: string | null
   cantidad: number
   fuente: string | null
   worksiteId?: string | null
@@ -97,6 +99,28 @@ export function buildFuelVariationCandidates(
   }
   ambiguousPeriods.sort((a, b) => a.vehicleId.localeCompare(b.vehicleId) || a.periodoDesde.localeCompare(b.periodoDesde))
   return { candidates, unclassifiedRecords, ambiguousPeriods }
+}
+
+/**
+ * ¿El período todavía corre? Copec reescribe el mes en curso cada día: compararlo con un mes
+ * completo da una «caída» del 90 % que nadie vio (52 casos así en prod, 2026-12-11). Sólo se
+ * evalúa un período cuyo último día ya pasó en Chile.
+ */
+export function isFuelPeriodOpen(periodoHasta: string | null | undefined, today: string): boolean {
+  return !periodoHasta || periodoHasta.slice(0, 10) >= today
+}
+
+/** Texto y valor observado del caso, con el sentido del cambio (antes decía «+87 %» de una caída). */
+export function fuelVariationCaseText(candidate: FuelVariationCandidate, formatPct: (pct: number) => string): { description: string; observedValue: string; expectedValue: string } {
+  const { previous, current, product, changePct, thresholdPct } = candidate
+  const pct = Math.round(changePct)
+  const rose = current.cantidad >= previous.cantidad
+  const liters = (value: number) => `${Number(value).toLocaleString("es-CL")} L`
+  return {
+    description: `Consumo de ${fuelVariationProductLabel(product)} ${rose ? "subió" : "bajó"} ${formatPct(pct)} respecto al período anterior (${liters(current.cantidad)} vs ${liters(previous.cantidad)}).`,
+    observedValue: `${rose ? "+" : "-"}${pct}%`,
+    expectedValue: `< ${thresholdPct}%`,
+  }
 }
 
 export function candidateTouchesCutoff(candidate: FuelVariationCandidate, cutoffMs: number): boolean {
