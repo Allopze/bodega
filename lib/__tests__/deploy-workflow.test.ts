@@ -933,6 +933,9 @@ exit $?
     // backup-scheduler corre con HOME=/app: sin este homedir gpg no arranca.
     expect(prodStage).toMatch(/chown nextjs:nodejs [^\n]*\/app\/\.gnupg/)
     expect(prodStage).toContain("chmod 700 /app/.gnupg")
+    // install-paper-reader-model corre como nextjs y escribe en este volumen.
+    expect(prodStage).toMatch(/mkdir -p [^\n]* \/models /)
+    expect(prodStage).toMatch(/chown nextjs:nodejs [^\n]* \/models /)
   })
 
   it("refuses an automatic legacy rollback after encrypted-only cutover or an unknown cutover state", () => {

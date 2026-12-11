@@ -837,11 +837,16 @@ COPY --from=bundles /out/ ./
 # /data/onway-profile y /data/onway-models: idéntico, y sin esto el solver de
 # captchas fallaba con EACCES al escribir el modelo y la sesión de Auth0
 # (medido en producción el 2026-11-25: `open ...recaptcha_cls.onnx.parcial`).
+# /models: el volumen bodega-paper-reader-models del lector de letra manuscrita.
+# Mismo caso: sin el directorio en la imagen el volumen nace de root y el
+# instalador (que corre como nextjs) muere con EACCES al abrir el `.parcial`
+# (medido en el deploy del 2026-12-11). Un volumen ya creado pero vacío también
+# toma este dueño al montarse.
 # /app/.gnupg: backup-scheduler corre con HOME=/app (de root) y gpg aborta si no
 # puede crear su homedir —"can't create directory '/app/.gnupg'"—, así que el
 # snapshot cifrado fallaba aun con gnupg instalado.
-RUN mkdir -p /app/storage /app/.next/cache /data/storage /data/backups /data/onway-profile /data/onway-models /app/backups /app/.gnupg && \
-    chown nextjs:nodejs /app/storage /data/storage /data/backups /data/onway-profile /data/onway-models /app/backups /app/.gnupg && \
+RUN mkdir -p /app/storage /app/.next/cache /data/storage /data/backups /data/onway-profile /data/onway-models /models /app/backups /app/.gnupg && \
+    chown nextjs:nodejs /app/storage /data/storage /data/backups /data/onway-profile /data/onway-models /models /app/backups /app/.gnupg && \
     chmod 700 /app/.gnupg /data/onway-profile && \
     chown -R nextjs:nodejs /app/.next/cache
 
