@@ -21,15 +21,20 @@
  *   mismo recálculo de serie que la edición del padrón, re-rotula sus lecturas Copec (agosto a noviembre quedaron
  *   como horas y una resincronización sólo toca el período abierto) y descarta sus casos de «salto» por horas.
  *
+ * - `duplicados-medidor`: un tecleo errado en el surtidor abría dos casos (el de la lectura errada y el de la
+ *   siguiente, que vuelve a la serie). Descarta el segundo con la misma regla del detector corregido
+ *   (`returnsToSeries`, aafaad34b), y sólo si el caso de la lectura errada sigue abierto: el error queda en la bandeja.
+ *
  * Simulación por defecto. Idempotente: lo ya cerrado o borrado no vuelve a aparecer.
  *
- *   npx tsx scripts/close-fuel-case-noise-2026-12.ts --actor-email <correo> --tanda legacy|periodo-abierto|ka-83 [--apply]
+ *   npx tsx scripts/close-fuel-case-noise-2026-12.ts --actor-email <correo> --tanda legacy|periodo-abierto|ka-83|duplicados-medidor [--apply]
  */
 import { pathToFileURL } from "node:url"
 import { and, eq, inArray, sql } from "drizzle-orm"
 import type { Session } from "next-auth"
 import { db } from "@/db"
-import { fuelAnomalyCases, fuelAnomalyComments, fuelMeterReadings, fuelVehicles, users } from "@/db/schema"
+import { fuelAnomalyCases, fuelAnomalyComments, fuelAnomalyRules, fuelEquipmentTypes, fuelMeterReadings, fuelVehicles, users } from "@/db/schema"
+import { maxMeterRatePerDayOf, returnsToSeries } from "@/lib/combustibles/meter-series"
 import { recordAudit } from "@/lib/audit"
 import { closeAnomalyCases } from "@/lib/combustibles/anomaly-cases"
 import { lockVehicleSeries, recomputeVehicles } from "@/lib/combustibles/control/projection-series"
@@ -41,7 +46,63 @@ const OPEN_PERIOD_REASON = "Detectado con el mes en curso: comparaba un mes a me
 
 const KA83_REASON = "KA-83 se mide en kilómetros: el catálogo de Combustible decía horómetro desde una edición del 2026-11-25 y Copec sigue la serie del odómetro (~450 km por carga). Con km el avance es posible. (Revisión 2026-12-11)"
 
-type Tanda = "legacy" | "periodo-abierto" | "ka-83"
+const DUPLICATE_REASON = "Segundo caso de un mismo tecleo: esta lectura vuelve a la serie; el error es la lectura anterior, cuyo caso sigue abierto. (Revisión 2026-12-11)"
+
+type Tanda = "legacy" | "periodo-abierto" | "ka-83" | "duplicados-medidor"
+
+const REGRESSIVE = { km: "kilometraje_regresivo", hora: "horometro_regresivo" } as const
+const JUMP = "salto_medidor_implausible"
+
+async function closeMeterDuplicates(actor: { id: string; email: string | null }, apply: boolean) {
+  const rules = await db.select({ code: fuelAnomalyRules.code, config: fuelAnomalyRules.config }).from(fuelAnomalyRules).where(eq(fuelAnomalyRules.isActive, true))
+  const jumpRule = rules.find((rule) => rule.code === JUMP)
+  if (!jumpRule) throw new Error("La regla de salto no está activa: sin ella no hay umbral. No se escribió nada.")
+  const active = new Set(rules.map((rule) => rule.code))
+
+  const open = await db.select({ id: fuelAnomalyCases.id, ruleCode: fuelAnomalyCases.ruleCode, readingId: fuelAnomalyCases.referenceEntityId, status: fuelAnomalyCases.status, assigneeId: fuelAnomalyCases.assigneeId })
+    .from(fuelAnomalyCases)
+    .where(and(eq(fuelAnomalyCases.status, "open"), eq(fuelAnomalyCases.referenceEntityType, "fuel_meter_reading"), inArray(fuelAnomalyCases.ruleCode, [JUMP, REGRESSIVE.km, REGRESSIVE.hora])))
+  const openByReading = new Map<string, string[]>()
+  for (const row of open) if (row.readingId) openByReading.set(row.readingId, [...(openByReading.get(row.readingId) ?? []), row.ruleCode])
+
+  const readings = await db.select({ id: fuelMeterReadings.id, vehicleId: fuelMeterReadings.vehicleId, meterType: fuelMeterReadings.meterType, value: fuelMeterReadings.value, occurredAt: fuelMeterReadings.occurredAt, slug: fuelEquipmentTypes.slug })
+    .from(fuelMeterReadings)
+    .innerJoin(fuelVehicles, eq(fuelVehicles.id, fuelMeterReadings.vehicleId))
+    .leftJoin(fuelEquipmentTypes, eq(fuelEquipmentTypes.id, fuelVehicles.equipmentTypeId))
+    .where(and(eq(fuelMeterReadings.source, "copec_tct"), inArray(fuelMeterReadings.vehicleId, sql`(select vehicle_id from fuel_anomaly_cases where status = 'open' and reference_entity_type = 'fuel_meter_reading')`)))
+    .orderBy(fuelMeterReadings.vehicleId, fuelMeterReadings.meterType, fuelMeterReadings.occurredAt)
+
+  // La serie del detector: por equipo y medidor, en orden. Cada lectura con sus dos anteriores.
+  const context = new Map<string, { prev2?: typeof readings[number]; prev: typeof readings[number]; curr: typeof readings[number] }>()
+  for (let i = 1; i < readings.length; i++) {
+    const curr = readings[i]!, prev = readings[i - 1]!, prev2 = readings[i - 2]
+    if (prev.vehicleId !== curr.vehicleId || prev.meterType !== curr.meterType) continue
+    context.set(curr.id, { prev2: prev2 && prev2.vehicleId === curr.vehicleId && prev2.meterType === curr.meterType ? prev2 : undefined, prev, curr })
+  }
+
+  const duplicates = new Map<string, Array<{ id: string; status: "open"; assigneeId: string | null }>>()
+  for (const row of open) {
+    const found = row.readingId ? context.get(row.readingId) : undefined
+    if (!found) continue
+    const meter = found.curr.meterType === "hour_meter" ? "hora" : "km"
+    const point = (r: typeof readings[number]) => ({ value: Number(r.value), occurredAt: String(r.occurredAt) })
+    const verdict = returnsToSeries(found.prev2 && point(found.prev2), point(found.prev), point(found.curr), maxMeterRatePerDayOf(jumpRule, meter, found.curr.slug ?? undefined))
+    // El caso de la lectura errada (la anterior) tiene que seguir abierto: si no, este es el único rastro del error.
+    const errorRule = verdict === "after_low" ? REGRESSIVE[meter] : verdict === "after_high" ? JUMP : null
+    const isDuplicate = (row.ruleCode === JUMP && verdict === "after_low") || (row.ruleCode === REGRESSIVE[meter] && verdict === "after_high")
+    if (!isDuplicate || !errorRule || !active.has(errorRule) || !(openByReading.get(found.prev.id) ?? []).includes(errorRule)) continue
+    duplicates.set(row.ruleCode, [...(duplicates.get(row.ruleCode) ?? []), { id: row.id, status: "open", assigneeId: row.assigneeId }])
+  }
+
+  const byRule = Object.fromEntries([...duplicates].map(([code, cases]) => [code, cases.length]))
+  let closed = 0
+  if (apply) {
+    for (const cases of duplicates.values()) {
+      closed += (await closeAnomalyCases(serviceSession(actor), { cases, status: "dismissed", resolution: DUPLICATE_REASON })).closed
+    }
+  }
+  return { tanda: "duplicados-medidor" as const, found: [...duplicates.values()].reduce((n, cases) => n + cases.length, 0), byRule, closed }
+}
 
 class DryRunRollback extends Error {}
 
@@ -94,6 +155,7 @@ export async function closeFuelVariationNoise(options: { actorEmail: string; tan
   if (!actorRow) throw new Error(`No hay un usuario activo con el correo ${options.actorEmail}: la bitácora necesita un responsable.`)
 
   if (options.tanda === "ka-83") return fixKa83(actorRow, options.apply ?? false)
+  if (options.tanda === "duplicados-medidor") return closeMeterDuplicates(actorRow, options.apply ?? false)
 
   if (options.tanda === "legacy") {
     const rows = await db.select({ id: fuelAnomalyCases.id, status: fuelAnomalyCases.status, assigneeId: fuelAnomalyCases.assigneeId })
@@ -149,7 +211,7 @@ async function main() {
   const tanda = (arg("tanda") ?? process.env.CLOSE_ARGS_TANDA) as Tanda | undefined
   const apply = process.argv.includes("--apply") || process.env.CLOSE_ARGS_APPLY === "1"
   if (!actorEmail || (tanda !== "legacy" && tanda !== "periodo-abierto" && tanda !== "ka-83")) {
-    throw new Error("Uso: --actor-email <correo> --tanda legacy|periodo-abierto|ka-83 [--apply]")
+    throw new Error("Uso: --actor-email <correo> --tanda legacy|periodo-abierto|ka-83|duplicados-medidor [--apply]")
   }
   const result = await closeFuelVariationNoise({ actorEmail, tanda, apply })
   console.log(JSON.stringify({ ...result, mode: apply ? "aplicado" : "simulación" }))
