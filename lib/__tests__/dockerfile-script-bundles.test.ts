@@ -26,11 +26,13 @@ const esbuildCommands = instructions
   .map((line) => /^RUN (\.\/node_modules\/\.bin\/esbuild .*)$/.exec(line)?.[1])
   .filter((command): command is string => Boolean(command))
 
-/** Paquetes que la etapa `prod` copia explícitamente a su `node_modules`. */
-const shippedPackages = new Set(instructions.flatMap((line) => {
-  const match = /^COPY --from=build \/app\/node_modules\/(\S+) \.\/node_modules\/\S+$/.exec(line)
-  return match ? [match[1]!] : []
-}))
+/**
+ * Paquetes que la imagen `prod` trae explícitamente en su `node_modules`: la
+ * etapa `bundles` los junta en /out/node_modules y `prod` copia /out entero.
+ */
+const shippedPackages = new Set(instructions
+  .filter((line) => line.startsWith("RUN ") && line.includes(" /out/node_modules/"))
+  .flatMap((line) => [...line.matchAll(/ node_modules\/((?:@[^\s/]+\/)?[^\s/]+)(?=\s)/g)].map((match) => match[1]!)))
 
 const builtins = new Set(builtinModules)
 
@@ -47,6 +49,7 @@ describe("bundles de scripts del Dockerfile", () => {
     expect(esbuildCommands.length).toBeGreaterThan(10)
     expect(shippedPackages).toContain("drizzle-orm")
     expect(shippedPackages).toContain("postgres")
+    expect(dockerfile).toContain("COPY --from=bundles /out/ ./")
   })
 
   it.each(esbuildCommands.map((command, index) => [index, command] as const))(
