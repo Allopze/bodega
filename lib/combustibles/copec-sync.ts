@@ -863,6 +863,9 @@ async function importCopecPeriod(
     // § 9.3 (decisión 2026-11-05): el agregado de una patente reasignada a mitad
     // de mes se reparte por día con el detalle de transacciones. Sólo con un
     // archivo sano: con correcciones o filas inválidas el detalle está en duda.
+    // Por `plateMatchKey`: la fila validada trae la patente compacta («KXZD19»)
+    // y el archivo la trae con guion («KXZD-19»). Con la patente cruda de llave,
+    // el agregado repartido quedaba `pending` en el ledger (prod, nov-2026).
     const daySplits = new Map<string, DaySplitPart[]>()
     if (hasEventDetail && correctionReviewRows.length === 0 && eventValidation.rejected.length === 0 && validation.rejected.length === 0) {
       for (const row of parsed.rows) {
@@ -873,7 +876,7 @@ async function importCopecPeriod(
           transactions: (parsed.transactions ?? []).filter((transaction) => plateMatchKey(transaction.plate) === plate),
           resolveOnDay: (day) => resolveVehicle(row.patente, day, day),
         })
-        if (split.ok) daySplits.set(row.patente, split.parts)
+        if (split.ok) daySplits.set(plate, split.parts)
         else notes.push(`${productLabel}: ${row.patente} no se repartió por día (${split.reason})`)
       }
     }
@@ -886,7 +889,7 @@ async function importCopecPeriod(
       if (!vehicle && input.plate && !resolveVehicle.inFleet(input.plate)) return { excluded: NOT_IN_FLEET }
       // Repartido por día: los litros los cuentan las transacciones (cada una con
       // la faena de su día) y los lotes por faena; el agregado ya no está pendiente.
-      const parts = !vehicle && input.plate ? daySplits.get(input.plate) : undefined
+      const parts = !vehicle && input.plate ? daySplits.get(plateMatchKey(input.plate)) : undefined
       if (parts) return { excluded: { code: SPLIT_BY_DAY_CODE, message: `Repartido por día entre ${parts.length === 1 ? "1 faena" : `${parts.length} faenas`} según la asignación de cada carga` } }
       return { worksiteId: vehicle?.worksiteId, vehicleId: vehicle?.id, productId: fuelProductIdForLegacy(input.product) }
     }, { sourceFileId })
@@ -947,7 +950,7 @@ async function importCopecPeriod(
       // Fuera de la flota: no es consumo propio, así que no bloquea la limpieza.
       if (!vehicle && !resolveVehicle.inFleet(row.patente)) continue
       if (!vehicle) {
-        const parts = daySplits.get(row.patente)
+        const parts = daySplits.get(plateMatchKey(row.patente))
         if (parts) {
           for (const part of parts) {
             const partRow: ParsedConsumptionRow = {

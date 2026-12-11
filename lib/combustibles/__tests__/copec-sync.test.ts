@@ -895,16 +895,16 @@ describe("syncCopecReportPeriod", () => {
   })
 
   it("§ 9.3: reparte por día el total de una patente reasignada a mitad de mes", async () => {
-    // KAA11 estuvo en W1 hasta el 14-feb y en W2 desde el 15-feb: el agregado
+    // KA-AA11 estuvo en W1 hasta el 14-feb y en W2 desde el 15-feb: el agregado
     // del mes no es de ninguna de las dos. Cada carga va a la faena de su día.
     const { recordFuelProviderValidation } = await import("../fuel-provider-ledger")
-    mockVehiclesFindMany.mockResolvedValue([{ id: "v-kaa", plate: "KAA11", worksiteId: "W2" }])
+    mockVehiclesFindMany.mockResolvedValue([{ id: "v-kaa", plate: "KA-AA11", worksiteId: "W2" }])
     mockMappingsFindMany.mockResolvedValue([
-      { externalKey: "KAA11", vehicleId: "v-kaa", worksiteId: "W1", effectiveFrom: "2026-01-01", effectiveTo: "2026-02-14", isActive: false, version: 1 },
-      { externalKey: "KAA11", vehicleId: "v-kaa", worksiteId: "W2", effectiveFrom: "2026-02-15", effectiveTo: null, isActive: true, version: 2 },
+      { externalKey: "KAAA11", vehicleId: "v-kaa", worksiteId: "W1", effectiveFrom: "2026-01-01", effectiveTo: "2026-02-14", isActive: false, version: 1 },
+      { externalKey: "KAAA11", vehicleId: "v-kaa", worksiteId: "W2", effectiveFrom: "2026-02-15", effectiveTo: null, isActive: true, version: 2 },
     ])
     const transaction = (day: string, liters: number, amount: number, ref: string) => ({
-      rowIndex: 1, sourceRef: ref, sourceDate: day, occurredAt: `${day}T12:00:00.000Z`, plate: "KAA11", cardNumber: null,
+      rowIndex: 1, sourceRef: ref, sourceDate: day, occurredAt: `${day}T12:00:00.000Z`, plate: "KA-AA11", cardNumber: null,
       product: "diesel", liters, unitPrice: null, amount, station: null, rawPayload: {},
     })
     mockDownloadCopecReports.mockResolvedValue([
@@ -912,7 +912,7 @@ describe("syncCopecReportPeriod", () => {
       { product: "bluemax", unavailable: true, reason: "no_records" },
     ])
     mockParseCopecDetail.mockReturnValue({
-      rows: [{ rowIndex: 1, patente: "KAA11", numeroTarjetas: 1, numeroTransacciones: 3, cantidadUnidad: 100, monto: 120000, rendimientoPromedio: 3, rawRow: {} }],
+      rows: [{ rowIndex: 1, patente: "KA-AA11", numeroTarjetas: 1, numeroTransacciones: 3, cantidadUnidad: 100, monto: 120000, rendimientoPromedio: 3, rawRow: {} }],
       errors: [], duplicates: [], detail: [],
       transactions: [transaction("2026-02-05", 40, 48000, "g-1"), transaction("2026-02-20", 35, 42000, "g-2"), transaction("2026-02-25", 25, 30000, "g-3")],
     })
@@ -927,9 +927,11 @@ describe("syncCopecReportPeriod", () => {
       { worksiteId: "W2", vehicleId: "v-kaa", cantidadUnidad: 60, monto: 72000 },
     ])
     expect(result.pendingPlates).toEqual([])
-    // El agregado del ledger queda resuelto por el reparto, no pendiente.
+    // El agregado del ledger queda resuelto por el reparto, no pendiente. La
+    // fila validada trae la patente compacta (`plateMatchKey`), sin el guion del
+    // archivo: con esa forma no encontraba el reparto (prod, nov-2026).
     const projectionResolve = vi.mocked(recordFuelProviderValidation).mock.calls[0]![2]!
-    expect(projectionResolve({ plate: "KAA11", sourceDate: "2026-02-01", periodEnd: "2026-02-28" } as never))
+    expect(projectionResolve({ plate: "KAAA11", sourceDate: "2026-02-01", periodEnd: "2026-02-28" } as never))
       .toMatchObject({ excluded: { code: "split_by_day" } })
   })
 
