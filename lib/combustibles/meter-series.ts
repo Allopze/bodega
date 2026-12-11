@@ -42,23 +42,36 @@ export function elapsedDays(from: string, to: string): number {
 export interface MeterPoint { value: number; occurredAt: string }
 
 /**
- * ¿`curr` es la lectura que VUELVE a la serie después de una `prev` mal tecleada? Un tecleo
- * errado abría dos casos: uno en la lectura errada y otro en la siguiente, que estaba bien
- * (en prod, 2026-12-11, ~140 errores daban 315 casos). El caso es de la lectura errada:
+ * ¿El retroceso o salto entre `series[i - 1]` y `series[i]` es culpa de la ANTERIOR? Un tecleo errado
+ * en el surtidor hacía que la lectura siguiente, que estaba bien, pareciera un retroceso o un salto, y
+ * el caso caía sobre ella (prod, 2026-12-11: ~140 tecleos daban 315 casos, y tras limpiar quedaban ~20
+ * casos sobre lecturas correctas). Comparar sólo con la vecina no basta: la referencia es la serie.
  *
- * - `after_low`: `prev` bajó respecto de `prev2` (la regla regresiva ya la marcó) y `curr`
- *   retoma la serie desde `prev2` a un ritmo posible → el «salto» de `curr` no es un caso.
- * - `after_high`: `prev` subió desde `prev2` a un ritmo imposible (el salto ya la marcó) y
- *   `curr` cae entre `prev2` y `prev` → la «regresión» de `curr` no es un caso.
+ * `series[i]` está en la serie si encaja con la última lectura distinta antes de la anterior (`anchor`:
+ * se saltan las filas repetidas del mismo tecleo, Copec manda a veces dos por transacción) y con la
+ * siguiente distinta (`next`), sin bajar y a un ritmo posible. Entonces:
  *
- * Sin `prev2` no hay con qué comparar: `null`, y cada regla decide como siempre.
+ * - `"high"`: la anterior quedó por encima (también sobre `next`, o con un salto imposible desde
+ *   `anchor` si no hay siguiente) → el retroceso de `series[i]` no es un caso; el error es la anterior.
+ * - `"low"`: la anterior quedó por debajo de `anchor` → el salto de `series[i]` no es un caso.
+ *
+ * Un cambio de medidor real no encaja con `anchor` (la serie sigue desde el valor bajo): `null`, y la
+ * regla abre su caso como siempre. Sin `anchor` ni `next` no hay con qué juzgar: `null`.
  */
-export function returnsToSeries(prev2: MeterPoint | undefined, prev: MeterPoint, curr: MeterPoint, maxPerDay: number): "after_low" | "after_high" | null {
-  if (!prev2) return null
-  const plausible = (from: MeterPoint, to: MeterPoint) => (to.value - from.value) / elapsedDays(from.occurredAt, to.occurredAt) <= maxPerDay
-  if (prev.value < prev2.value && curr.value >= prev2.value && plausible(prev2, curr)) return "after_low"
-  if (prev.value > prev2.value && !plausible(prev2, prev) && curr.value >= prev2.value && curr.value < prev.value) return "after_high"
-  return null
+export function prevOutOfSeries(series: readonly MeterPoint[], i: number, maxPerDay: number): "high" | "low" | null {
+  const prev = series[i - 1], curr = series[i]
+  if (!prev || !curr || prev.value === curr.value) return null
+  let a = i - 2
+  while (a >= 0 && series[a]!.value === prev.value) a--
+  let n = i + 1
+  while (n < series.length && series[n]!.value === curr.value) n++
+  const anchor = a >= 0 ? series[a] : undefined
+  const next = series[n]
+  const fits = (from: MeterPoint, to: MeterPoint) =>
+    to.value >= from.value && (to.value - from.value) / elapsedDays(from.occurredAt, to.occurredAt) <= maxPerDay
+  if ((!anchor && !next) || (anchor && !fits(anchor, curr)) || (next && !fits(curr, next))) return null
+  if (prev.value > curr.value) return (next ? prev.value > next.value : !fits(anchor!, prev)) ? "high" : null
+  return anchor && prev.value < anchor.value ? "low" : null
 }
 
 /**

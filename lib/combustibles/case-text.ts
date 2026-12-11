@@ -56,6 +56,15 @@ export function regressiveReadingText(input: {
   return `Lectura ${METER_LABEL[input.meter]} ${where}${station}: ${meterReadingText(input.reading, input.meter)}, menor que la carga anterior (${meterReadingText(input.previous, input.meter)}).`
 }
 
+/**
+ * Lectura por encima de la serie: la carga siguiente marcó menos y la serie sigue desde ella. El
+ * error es esta lectura, no el «retroceso» de la siguiente (regla `kilometraje_regresivo`).
+ */
+export function outOfSeriesReadingText(input: { meter: CaseMeter; plate: string; reading: number; next: number; station?: string | null }): string {
+  const station = input.station === undefined ? "" : ` en ${input.station ? stationNameText(input.station) : "estación no informada"}`
+  return `Lectura ${METER_LABEL[input.meter]} de la carga de ${input.plate}${station}: ${meterReadingText(input.reading, input.meter)}, por encima de la serie (la carga siguiente marcó ${meterReadingText(input.next, input.meter)} y la serie sigue desde ahí).`
+}
+
 /** Salto de medidor imposible para el equipo (regla `salto_medidor_implausible`). */
 export function meterJumpText(input: { meter: CaseMeter; plate: string; delta: number; days: number; ratePerDay: number }): string {
   const unit = METER_UNIT[input.meter]

@@ -174,3 +174,22 @@ describe("anomalías: la faena del caso es la del evento, no la actual del equip
     expect(found!.worksiteId).toBe(wsB)
   })
 })
+
+describe("medidor de Copec: el caso cae en la lectura errada, no en la que vuelve a la serie", () => {
+  it("una subida posible pero errada (6.201 → 7.484 → 6.344 → 6.448) abre el caso en 7.484", async () => {
+    const vehicleId = await seedVehicle({ plate: `KMS${nanoid().slice(0, 3).toUpperCase()}1` })
+    const ids = [nanoid(), nanoid(), nanoid(), nanoid()]
+    const values = [6_201, 7_484, 6_344, 6_448]
+    await inMemoryDb.insert(schema.fuelMeterReadings).values(values.map((value, i) => ({
+      id: ids[i]!, vehicleId, plate: "TEST", source: "copec_tct", sourceRef: nanoid(), meterType: "odometer",
+      value, occurredAt: `2026-11-${20 + i * 2}T13:00:00.000Z`,
+    })))
+
+    await runAllBatchRules()
+
+    const { cases } = await getAnomalyCases({ ruleCode: "kilometraje_regresivo" }, TEST_SESSION)
+    const onSeries = cases.filter((c) => c.referenceEntityType === "fuel_meter_reading" && ids.includes(c.referenceEntityId ?? ""))
+    expect(onSeries.map((c) => c.referenceEntityId)).toEqual([ids[1]])
+    expect(onSeries[0]!.description).toContain("por encima de la serie")
+  })
+})

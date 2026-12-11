@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { elapsedDays, maxMeterRatePerDayOf, meterSeriesAdvance, meterSeriesCoversPeriod, meterSeriesSegments, returnsToSeries, segmentTouchesExcludedDay, type MeterSeriesPoint } from "../meter-series"
+import { elapsedDays, maxMeterRatePerDayOf, meterSeriesAdvance, meterSeriesCoversPeriod, meterSeriesSegments, prevOutOfSeries, segmentTouchesExcludedDay, type MeterSeriesPoint } from "../meter-series"
 
 /**
  * El recorrido de un equipo en una ventana (Flota) se calcula con las mismas
@@ -242,30 +242,46 @@ describe("meterSeriesAdvance · días de uso personal excluidos", () => {
   })
 })
 
-describe("returnsToSeries: un tecleo errado abre un solo caso", () => {
-  const at = (value: number, day: number) => ({ value, occurredAt: `2026-10-${String(day).padStart(2, "0")}T12:00:00Z` })
+describe("prevOutOfSeries: el caso cae en la lectura errada, no en la que sigue", () => {
+  // Series reales de Copec en prod (2026-12-11); el índice es el de la lectura que el detector objetaba.
+  const serie = (...values: number[]) => values.map((value, i) => ({ value, occurredAt: `2026-10-${String(i * 3 + 1).padStart(2, "0")}T12:00:00Z` }))
+  const juzga = (values: number[], i: number) => prevOutOfSeries(serie(...values), i, 1_500)
 
-  it("tras una lectura baja (279.942 → 7.835 → 281.419), la que vuelve no es un salto", () => {
-    expect(returnsToSeries(at(279_942, 1), at(7_835, 5), at(281_419, 10), 1_500)).toBe("after_low")
+  it("subida posible pero errada (KA-106: 6.201 → 7.484 → 6.344 → 6.448): el error es la anterior", () => {
+    expect(juzga([6_201, 7_484, 6_344, 6_448], 2)).toBe("high")
   })
 
-  it("tras una lectura alta (153.423 → 1.534.230 → 154.141), la que vuelve no es una regresión", () => {
-    expect(returnsToSeries(at(153_423, 1), at(1_534_230, 5), at(154_141, 10), 1_500)).toBe("after_high")
+  it("tecleo errado al empezar la serie (CA-100: 300.457 → 3.970 → 6.308)", () => {
+    expect(juzga([300_457, 3_970, 6_308, 7_191], 1)).toBe("high")
   })
 
-  it("un cambio de medidor sostenido sigue siendo caso", () => {
-    expect(returnsToSeries(at(300_457, 1), at(3_970, 5), at(6_308, 10), 1_500)).toBeNull()
+  it("tecleo bajo repetido en dos filas (KA-137: 148.473 → 14.872 ×2 → 149.491)", () => {
+    expect(juzga([148_473, 14_872, 14_872, 149_491, 150_049], 3)).toBe("low")
   })
 
-  it("si la vuelta también es imposible, se marca igual", () => {
-    expect(returnsToSeries(at(100_000, 1), at(10_000, 2), at(900_000, 3), 1_500)).toBeNull()
+  it("tecleo bajo tres cargas seguidas (KA-134: 279.942 → 7.835 ×3 → 281.419)", () => {
+    expect(juzga([279_942, 7_835, 7_835, 7_835, 281_419, 281_730], 4)).toBe("low")
   })
 
-  it("una subida posible seguida de una baja es una regresión real", () => {
-    expect(returnsToSeries(at(100_000, 1), at(101_000, 5), at(100_500, 10), 1_500)).toBeNull()
+  it("cambio de medidor real (CA-95: 344.984 → 1 → 288.254 → 288.689) sigue siendo caso", () => {
+    expect(juzga([344_234, 344_984, 1, 288_254, 288_689], 2)).toBeNull()
+    expect(juzga([344_234, 344_984, 1, 288_254, 288_689], 3)).toBeNull()
   })
 
-  it("sin lectura previa a la anterior no hay con qué comparar", () => {
-    expect(returnsToSeries(undefined, at(7_835, 5), at(281_419, 10), 1_500)).toBeNull()
+  it("medidor nuevo que sigue desde cero (KA-119: 278.418 → 233 → 260) sigue siendo caso", () => {
+    expect(juzga([278_177, 278_418, 233, 260, 295], 2)).toBeNull()
+  })
+
+  it("si la anterior también encaja con la siguiente, no se sabe cuál falla: caso como siempre", () => {
+    expect(juzga([100_000, 101_000, 100_500, 101_500], 2)).toBeNull()
+  })
+
+  it("lectura final sin siguiente: sólo con un salto imposible de la anterior", () => {
+    expect(juzga([35_976, 36_061, 36_056], 2)).toBeNull()
+    expect(juzga([153_423, 1_534_230, 154_141], 2)).toBe("high")
+  })
+
+  it("sin nada antes ni después no hay con qué juzgar", () => {
+    expect(juzga([7_835, 281_419], 1)).toBeNull()
   })
 })

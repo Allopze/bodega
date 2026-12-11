@@ -15,7 +15,7 @@ import {
 } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { formatPercent, todayInChile } from "@/lib/utils"
-import { meterJumpText, regressiveReadingText } from "./case-text"
+import { meterJumpText, outOfSeriesReadingText, regressiveReadingText } from "./case-text"
 import { createAnomalyCase, type AnomalySeverity } from "./anomaly-cases"
 import { detectCorruptEvidence, getReusedEvidence } from "./evidence-management"
 import { fuelOperationOccurredAtSql } from "./fuel-log"
@@ -27,7 +27,7 @@ import { operationPerformanceTaintedByPersonalUseSql } from "@/lib/combustibles/
 import { stayWorksiteOnIsoTextDaySql } from "./control/queries/field-filters"
 import { DEFAULT_OUTLIER_THRESHOLD_STDDEVS, MIN_CONCLUSIVE_SAMPLE, flagOutliers } from "./performance-statistics"
 import { buildFuelVariationCandidates, candidateTouchesCutoff, fuelVariationCaseText, isFuelPeriodOpen } from "./fuel-variation"
-import { configOf, elapsedDays, maxMeterRatePerDayOf, readEqTypeOverride, returnsToSeries } from "./meter-series"
+import { configOf, elapsedDays, maxMeterRatePerDayOf, readEqTypeOverride, prevOutOfSeries } from "./meter-series"
 
 /** Sigue exportada desde acá (la importa su prueba); la definición vive con las demás reglas puras de medidor. */
 export { configOf }
@@ -749,16 +749,16 @@ function consecutiveMeterPairs<T>(
   rows: T[],
   seriesKey: (row: T) => string | null,
   getValue: (row: T) => number | null,
-): Array<{ prev2?: T; prev: T; curr: T }> {
+): Array<{ series: T[]; index: number; prev: T; curr: T }> {
   const bySeries = new Map<string, T[]>()
   for (const row of rows) {
     const key = seriesKey(row)
     if (!key || getValue(row) == null) continue
     bySeries.set(key, [...(bySeries.get(key) ?? []), row])
   }
-  const pairs: Array<{ prev2?: T; prev: T; curr: T }> = []
+  const pairs: Array<{ series: T[]; index: number; prev: T; curr: T }> = []
   for (const [, group] of bySeries) {
-    for (let i = 1; i < group.length; i++) pairs.push({ prev2: group[i - 2], prev: group[i - 1]!, curr: group[i]! })
+    for (let i = 1; i < group.length; i++) pairs.push({ series: group, index: i, prev: group[i - 1]!, curr: group[i]! })
   }
   return pairs
 }
@@ -862,13 +862,29 @@ function makeRegressiveMeterDetector(meterType: "km" | "hora"): DetectorFn {
     // de su odómetro es un cambio de equipo o de calibración, no un error de
     // tipeo, y además escribe una fila por hora que llenaba el tope de filas.
     const readings = await meterReadingRows(meterType, page.ids)
-    // Si la lectura anterior fue un salto imposible, el caso es de ella (lo abre la regla de
-    // salto): la que vuelve a la serie no abre otro. Sólo con esa regla activa.
+    // Si la que está fuera de la serie es la ANTERIOR (quedó arriba), el caso es de ella: la que
+    // vuelve a la serie no abre nada. Lo abre la regla de salto cuando la subida fue imposible;
+    // si fue posible (7.484 entre 6.201 y 6.344) o esa regla está apagada, lo abre esta.
     const jumpRule = await activeRule("salto_medidor_implausible")
-    for (const { prev2, prev, curr } of providerReadingPairs(readings)
+    for (const { series, index, prev, curr } of providerReadingPairs(readings)
       .filter(({ prev, curr }) => curr.value < prev.value)) {
-      if (jumpRule && returnsToSeries(prev2, prev, curr, maxMeterRatePerDayOf(jumpRule, meterType, curr.equipmentTypeSlug ?? undefined)) === "after_high") {
+      const maxPerDay = maxMeterRatePerDayOf(jumpRule ?? rule, meterType, curr.equipmentTypeSlug ?? undefined)
+      if (prevOutOfSeries(series, index, maxPerDay) === "high") {
         skipped++
+        const before = series[index - 2]
+        const jumpFlagsPrev = jumpRule && before && prev.value > before.value
+          && (prev.value - before.value) / elapsedDays(before.occurredAt, prev.occurredAt) > maxPerDay
+        if (jumpFlagsPrev) continue
+        try {
+          const outcome = await createAnomalyCase({
+            ruleId: rule.id, ruleCode, severity: severityOf(rule, "high"),
+            worksiteId: prev.worksiteId ?? undefined, vehicleId: prev.vehicleId ?? undefined,
+            referenceEntityType: "fuel_meter_reading", referenceEntityId: prev.id,
+            description: outOfSeriesReadingText({ meter: meterType, plate: prev.plate, reading: prev.value, next: curr.value, station: prev.stationName ?? null }),
+            observedValue: String(prev.value), expectedValue: `≤ ${curr.value}`,
+          })
+          if (outcome.wasCreated) created++
+        } catch { failed++ }
         continue
       }
       scanned++
@@ -937,7 +953,7 @@ async function meterReadingRows(meterType: "km" | "hora", vehicleIds: readonly s
 
 type MeterReadingRow = Awaited<ReturnType<typeof meterReadingRows>>[number]
 
-function providerReadingPairs(rows: MeterReadingRow[]): Array<{ prev2?: MeterReadingRow; prev: MeterReadingRow; curr: MeterReadingRow }> {
+function providerReadingPairs(rows: MeterReadingRow[]): Array<{ series: MeterReadingRow[]; index: number; prev: MeterReadingRow; curr: MeterReadingRow }> {
   return consecutiveMeterPairs(rows, (row) => `${row.vehicleId}::${row.source}`, (row) => row.value)
 }
 
@@ -964,14 +980,14 @@ const detectImplausibleMeterJump: DetectorFn = async (rule) => {
     truncated = truncated || readings.length >= BATCH_SCAN_ROW_LIMIT
     // La lectura anterior bajó y la regla regresiva ya la marcó: la que vuelve a la serie no abre otro caso.
     const regressiveRule = await activeRule(meterType === "hora" ? "horometro_regresivo" : "kilometraje_regresivo")
-    for (const { prev2, prev, curr } of providerReadingPairs(readings)) {
+    for (const { series, index, prev, curr } of providerReadingPairs(readings)) {
       const delta = curr.value - prev.value
       if (delta <= 0) continue   // el retroceso es asunto de la regla regresiva
       const days = elapsedDays(prev.occurredAt, curr.occurredAt)
       const rate = delta / days
       const maxPerDay = maxMeterRatePerDayOf(rule, meterType, curr.equipmentTypeSlug ?? undefined)
       if (rate <= maxPerDay) continue
-      if (regressiveRule && returnsToSeries(prev2, prev, curr, maxPerDay) === "after_low") {
+      if (regressiveRule && prevOutOfSeries(series, index, maxPerDay) === "low") {
         skipped++
         continue
       }
