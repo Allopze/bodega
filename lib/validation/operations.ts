@@ -293,6 +293,15 @@ export function earliestDeliveryDate(
   return addDaysToPlainDate(today, -maxDays)
 }
 
+/** La carga inicial (no descuenta stock) sólo para lo anterior al plazo de retroactividad. */
+export function initialLoadWithinWindowMessage(
+  today: string = todayInChile(),
+  maxDays: number = MAX_DELIVERY_BACKDATING_DAYS,
+): string {
+  return `La carga inicial no descuenta stock y es sólo para entregas anteriores al ${earliestDeliveryDate(today, maxDays)}. `
+    + "Para esta fecha registra una entrega normal; si el trabajador no está para firmar, elige «Firma en papel» o «No pudo firmar»."
+}
+
 /**
  * Accionable a propósito: decir "fecha inválida" deja al bodeguero sin saber
  * qué hacer con un comprobante de hace un año que sí existe.

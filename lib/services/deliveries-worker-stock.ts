@@ -24,7 +24,7 @@ import { applyMovementTx } from "@/lib/services/stock"
 import { SPARE_PART_FORBIDDEN_MESSAGE } from "@/lib/services/stock-reservations"
 import { inTransitDeliveryWarning, readInTransitToWorksite, type InTransitDeliveryLine } from "@/lib/services/dispatch-in-transit"
 import { codeYear, todayInChile } from "@/lib/utils"
-import { backdatedDeliveryMessage, earliestDeliveryDate } from "@/lib/validation/operations"
+import { backdatedDeliveryMessage, earliestDeliveryDate, initialLoadWithinWindowMessage } from "@/lib/validation/operations"
 import { getWarehouseBackdatingDays } from "@/lib/settings/warehouse"
 import { isUniqueViolation } from "@/lib/action-error"
 import { CLIENT_SUBMISSION_MISMATCH_MESSAGE } from "@/lib/services/client-submission"
@@ -287,8 +287,17 @@ export async function registerWorkerStockDeliveryOnce(
   if (initialLoad && input.deliveredAt && input.deliveredAt > today) {
     throw new Error("La carga inicial no puede tener fecha futura")
   }
+  const backdatingDays = await getWarehouseBackdatingDays()
+  /*
+   * La carga inicial no descuenta stock. Dentro del plazo de retroactividad la
+   * entrega normal sí puede registrarse —con firma en papel o «no pudo firmar»
+   * si el trabajador ya no está—, así que ahí la carga inicial sólo sirve para
+   * saltarse el kardex: 2026-12-11, ENT-2026-0292/0294/0295/0296 en Biodiversa.
+   */
+  if (initialLoad && (input.deliveredAt ?? today) >= earliestDeliveryDate(today, backdatingDays)) {
+    throw new Error(initialLoadWithinWindowMessage(today, backdatingDays))
+  }
   if (!initialLoad && input.deliveredAt) {
-    const backdatingDays = await getWarehouseBackdatingDays()
     if (input.deliveredAt < earliestDeliveryDate(today, backdatingDays)) {
       throw new Error(backdatedDeliveryMessage(today, backdatingDays))
     }

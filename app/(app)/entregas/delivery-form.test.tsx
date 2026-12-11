@@ -70,6 +70,7 @@ afterEach(cleanup)
 
 import { DeliveryForm } from "./delivery-form"
 import { earliestDeliveryDate } from "@/lib/validation/operations"
+import { addDaysToPlainDate } from "@/lib/utils"
 
 describe("DeliveryForm", () => {
   it("usa cantidades enteras para EPP y rechaza una fracción antes de agregarla", () => {
@@ -776,7 +777,7 @@ describe("DeliveryForm — firma de la persona y carga inicial (PER-09, FR-14)",
     expect(screen.getByTestId("delivery-date-picker")).toHaveAttribute("min", earliestDeliveryDate("2026-08-31"))
   })
 
-  it("con permiso, «Carga inicial» quita el tope de fecha y la firma", async () => {
+  it("con permiso, «Carga inicial» quita la firma y sólo admite fechas anteriores al plazo", async () => {
     deliveryAdvisoriesAction.mockResolvedValue({ ok: true, canInitialLoad: true, messages: [], trainingPending: false })
     render(<DeliveryForm {...baseProps} />)
     const box = await screen.findByLabelText(/Carga inicial/)
@@ -785,6 +786,9 @@ describe("DeliveryForm — firma de la persona y carga inicial (PER-09, FR-14)",
     fireEvent.click(box)
     expect(screen.queryByText("Firma de la persona que recibe")).toBeNull()
     expect(screen.getByTestId("delivery-date-picker")).not.toHaveAttribute("min")
+    // No descuenta stock: sólo fechas anteriores al plazo de una entrega normal.
+    expect(screen.getByTestId("delivery-date-picker")).toHaveAttribute("max", addDaysToPlainDate(earliestDeliveryDate("2026-08-31"), -1))
+    expect(screen.getByText(/No descuenta stock/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Registrar entrega" })).not.toBeDisabled()
     expect(document.querySelector<HTMLInputElement>('input[type="hidden"][name="initialLoad"]')!.value).toBe("on")
   })

@@ -273,6 +273,17 @@ describe("carga inicial (FR-14)", () => {
     const s = await deliveryScenario()
     await expect(registerWorkerStockDelivery({ ...baseDelivery(s), deliveredAt: addDaysToPlainDate(todayInChile(), 2), initialLoad: true })).rejects.toThrow(/futura/)
   })
+
+  // 2026-12-11: cuatro entregas de dos días atrás entraron como carga inicial
+  // para saltarse la firma y no rebajaron stock en Biodiversa.
+  it("no se acepta dentro del plazo de retroactividad (ahí va una entrega normal, que descuenta)", async () => {
+    const s = await deliveryScenario()
+    for (const deliveredAt of [addDaysToPlainDate(todayInChile(), -2), undefined]) {
+      await expect(registerWorkerStockDelivery({ ...baseDelivery(s), deliveredAt, initialLoad: true })).rejects.toThrow(/no descuenta stock/)
+    }
+    const [stock] = await inMemoryDb.select().from(schema.worksiteStock).where(eq(schema.worksiteStock.productId, s.productId))
+    expect(Number(stock?.quantity)).toBe(20)
+  })
 })
 
 describe("avisos de la entrega (PER-09, PER-10)", () => {

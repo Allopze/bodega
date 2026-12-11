@@ -28,7 +28,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Callout } from "@/components/ui/callout"
 import { SignatureCapture } from "@/components/prevention/signature-capture"
-import { formatQty, quantityStep } from "@/lib/utils"
+import { addDaysToPlainDate, formatQty, quantityStep } from "@/lib/utils"
 import { buildWorkerSearchText } from "./worker-search"
 import { buildDeliveryStockGroups, requiresSizeChoice } from "./delivery-size-options"
 import { earliestDeliveryDate, MAX_DELIVERY_BACKDATING_DAYS } from "@/lib/validation/operations"
@@ -413,7 +413,7 @@ export function DeliveryForm({
           // ENT-003 (auditoría 2026-09-14): decía "cualquier fecha pasada", y
           // era literal: una entrega podía fecharse en un período ya informado.
           helper={initialLoad
-            ? "Carga inicial: usa la fecha real del papel, sin tope hacia atrás."
+            ? `Carga inicial: la fecha real del papel, anterior al ${earliestDeliveryDate(today, backdatingDays)}.`
             : `Por defecto hoy. Se admite hasta ${backdatingDays} ${backdatingDays === 1 ? "día" : "días"} de retroactividad (desde el ${earliestDeliveryDate(today, backdatingDays)}).`}
           error={state.fieldErrors?.deliveredAt?.[0]}
         >
@@ -426,7 +426,7 @@ export function DeliveryForm({
             value={deliveredAt}
             onChange={setDeliveredAt}
             min={initialLoad ? undefined : earliestDeliveryDate(today, backdatingDays)}
-            max={today}
+            max={initialLoad ? addDaysToPlainDate(earliestDeliveryDate(today, backdatingDays), -1) : today}
             error={Boolean(state.fieldErrors?.deliveredAt?.[0])}
           />
         </Field>
@@ -684,7 +684,7 @@ export function DeliveryForm({
           <Checkbox
             checked={initialLoad}
             onChange={(event) => setInitialLoad(event.target.checked)}
-            label="Carga inicial (historial anterior a la plataforma): sin tope de fecha y sin firma"
+            label={`Carga inicial: entrega anterior al ${earliestDeliveryDate(today, backdatingDays)}, no descuenta stock`}
           />
           <input type="hidden" name="initialLoad" value={initialLoad ? "on" : ""} />
         </div>
@@ -692,7 +692,7 @@ export function DeliveryForm({
 
       {initialLoad ? (
         <Callout tone="info">
-          La entrega queda marcada como «Carga inicial». El respaldo es el papel histórico firmado: súbelo como comprobante.
+          No descuenta stock: es sólo para entregas anteriores a la plataforma, con el papel histórico firmado como comprobante. Si la entrega es reciente y el trabajador no está para firmar, desmarca esta casilla y elige «Firma en papel» o «No pudo firmar».
         </Callout>
       ) : linesIncludeEpp && (
         <div>
