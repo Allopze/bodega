@@ -134,9 +134,13 @@ describe("fila de Copec en «Fuentes de datos»", () => {
     expect(screen.queryByText(/\bTCT\b|\bTAE\b/)).not.toBeInTheDocument()
   })
 
-  it("con cargas pendientes ofrece ir a vincular las patentes en «Por revisar»", () => {
-    render(<CopecSyncStatus source={source} initialStatus={{ ...status, pending: 28, lastRunMonth: "2026-10-01" }} initialStartOptions={startOptions} />)
-    expect(screen.getByRole("link", { name: "Ver patentes sin vincular" })).toHaveAttribute("href", "/combustibles/revisar?tipo=patente")
+  // Las cargas pendientes de Copec no se importan: «Por revisar» no las ve y el
+  // enlace llevaba a una bandeja vacía. Se nombran en el aviso.
+  it("con cargas pendientes nombra las patentes en el aviso y no manda a «Por revisar»", () => {
+    render(<CopecSyncStatus source={source} initialStatus={{ ...status, pending: 11, lastRunMonth: "2026-10-01", pendingItems: [{ kind: "plate", label: "AB-CD12", loads: 11 }] }} initialStartOptions={startOptions} />)
+    expect(screen.getByText(/11 cargas de/)).toBeInTheDocument()
+    expect(screen.getByText("AB-CD12")).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Ver patentes sin vincular" })).toBeNull()
   })
 
   it("sin pendientes no ofrece ese enlace, y el botón de exportar sólo aparece si se le pasa", () => {

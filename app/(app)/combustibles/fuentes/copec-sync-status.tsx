@@ -1,7 +1,6 @@
 "use client"
 
 import { Fragment, useReducer, useTransition, useCallback, useState, type FormEvent, type ReactNode } from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ArrowsClockwise, PencilSimple } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
@@ -9,7 +8,6 @@ import { DatePicker } from "@/components/ui/date-picker"
 import { toast } from "@/lib/toast"
 import { reportBoundaryError } from "@/lib/observability/sentry-client"
 import type { FuelSourceStatus } from "@/lib/combustibles/sources-status"
-import { fuelInboxHref } from "@/lib/combustibles/routes"
 import { COPEC_CHANNEL_SHORT_LABELS } from "@/lib/combustibles/source-labels"
 import { Progress } from "@/components/ui/progress"
 import { SourceRow } from "./source-row"
@@ -305,19 +303,13 @@ export function CopecSyncStatus({ source, initialStatus, initialStartOptions, qu
   const selectedCoverage = status.coverage.find((item) => item.channel === emptyConfirmation.channel && item.product === emptyConfirmation.product)
   const canConfirmEmpty = selectedCoverage?.canConfirmEmpty ?? false
 
-  const unlinkedHref = fuelInboxHref({ tipo: "patente" })
-
   const actions = (
     <>
       <Button type="button" variant="secondary" size="sm" onClick={sync} disabled={buttonDisabled}>
         <ArrowsClockwise className={`mr-1.5 h-3.5 w-3.5 ${isActiveSync ? "animate-spin" : ""}`} aria-hidden />
         {isActiveSync ? "Actualizando…" : "Actualizar ahora"}
       </Button>
-      {status.pending > 0 ? (
-        <Button asChild variant="ghost" size="sm">
-          <Link href={unlinkedHref}>Ver patentes sin vincular</Link>
-        </Button>
-      ) : null}
+      {/* ponytail: sin enlace a «Por revisar»: estas cargas quedan en el ledger del proveedor sin importar y la bandeja sólo ve cargas importadas; el aviso de abajo ya nombra cada patente. */}
       {status.lastRunStatus === "running" ? <p role="status" className="basis-full text-xs text-[var(--color-warning-ink)]">Copec mantiene una corrida abierta. Espera a que cierre antes de intentar otra sincronización.</p> : null}
       {progress ? (
         <div className="basis-full" role="status">
