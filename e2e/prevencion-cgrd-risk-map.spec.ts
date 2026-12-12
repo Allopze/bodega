@@ -68,15 +68,19 @@ test.describe("Prevención — CGRD: mapa de riesgos espacial", () => {
     await markerDialog.locator("form").evaluate((el) => (el as HTMLFormElement).requestSubmit())
     await expect(page.locator('[role="dialog"]')).not.toBeVisible({ timeout: 30_000 })
 
-    await expect(page.getByText("Planta principal E2E (1 marcador)")).toBeVisible({ timeout: 15_000 })
+    // El marcador es un botón sobre el plano; su nombre accesible lo publica
+    // `aria-label`. El contador «(N marcador)» que esperaba este test ya no
+    // existe en la UI.
+    const marcador = page.getByRole("button", { name: /Marcador de riesgo: Caída de altura E2E/ })
+    await expect(marcador).toBeVisible({ timeout: 15_000 })
 
     // Quitar el marcador: clic sobre el punto ubicado, abre el detalle.
-    await page.locator('button[title*="Caída de altura E2E"]').click()
+    await marcador.click()
     const detailDialog = page.getByRole("dialog", { name: "Caída de altura E2E" })
     await detailDialog.getByRole("button", { name: "Quitar marcador" }).click()
     await expect(page.locator('[role="dialog"]')).not.toBeVisible({ timeout: 30_000 })
 
-    await expect(page.getByText("Planta principal E2E (0 marcadores)")).toBeVisible({ timeout: 15_000 })
+    await expect(marcador).toHaveCount(0, { timeout: 15_000 })
   })
 })
 
