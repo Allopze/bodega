@@ -269,7 +269,16 @@ test.describe("Nota de pedido · ciclo completo", () => {
 
     // Compras arma la OC —cataloga la línea libre— y la emite.
     await selectRadixById(page, "supplierId", "Proveedor E2E")
-    const catalogar = page.getByRole("button", { name: "Catalogar", exact: true })
+    /* El selector de ítems de la OC lista TODO lo pendiente de la faena, no sólo
+     * lo de esta solicitud (`/compras/nueva`), así que «Catalogar» se repite una
+     * vez por cada línea en texto libre de cualquier otra solicitud —otras specs
+     * dejan las suyas—. Se ancla a la casilla de la línea de esta nota, cuyo
+     * nombre lleva el texto único de la corrida, y se sube al contenedor de la
+     * fila: `<input>` → `<label>` → línea. */
+    const catalogar = page
+      .getByRole("checkbox", { name: `Incluir ${LIBRE_CICLO}` })
+      .locator("xpath=../..")
+      .getByRole("button", { name: "Catalogar", exact: true })
     await expect(catalogar).toHaveCount(1)
     await catalogar.click()
     const hoja = page.getByRole("dialog", { name: "Catalogar repuesto" })

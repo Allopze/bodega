@@ -230,7 +230,10 @@ describe("fuel cycle read model (PostgreSQL integration)", () => {
   })
   it("sin etapa «Consumido»: ninguna fuente la mide y el resultado no la declara", async () => {
     const result = await getFuelCycleComparison(globalSession(), { worksiteId: worksiteA, from, to })
-    expect(Object.keys(result).sort()).toEqual(["delivered", "differences", "received", "registered"])
+    expect(Object.keys(result).sort()).toEqual(["delivered", "differences", "received", "registered", "thresholds"])
+    // `thresholds` no es una etapa: es la tolerancia con la que la pantalla pinta el semáforo.
+    // Sin ajuste de la faena ni global guardados, rige el par por defecto.
+    expect(result.thresholds).toMatchObject({ normalPct: 2, warningPct: 5, source: "global", worksiteId: worksiteA })
   })
 
   it("el período en días civiles (como lo pasa la pantalla) cuenta igual que los instantes ISO", async () => {

@@ -34,6 +34,11 @@ test.describe("Entregas — comprobante firmado", () => {
     await page.route("**/entregas/del-e2e/print/pdf", (route) => route.fulfill({ status: 503 }))
     await page.getByRole("button", { name: "Descargar PDF" }).click()
 
-    await expect(page.getByRole("status")).toHaveText(/No se pudo generar el PDF \(Error 503\)\. Intenta nuevamente\./)
+    // El fallo se anuncia como alerta (`role="alert"` en `components/documents/print-trigger.tsx`,
+    // la barra compartida por las cinco hojas de impresión: UIUX-138): un error de la acción
+    // es asertivo, no el «status» cortés de una tarea en curso. Se filtra por el texto porque
+    // la página también trae el anunciador de rutas de Next, que es un `alert` vacío.
+    await expect(page.getByRole("alert").filter({ hasText: /No se pudo generar el PDF/ }))
+      .toHaveText(/No se pudo generar el PDF \(Error 503\)\. Intenta nuevamente\./)
   })
 })

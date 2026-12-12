@@ -163,6 +163,9 @@ const MENU_DEL_AREA: ReadonlyArray<{ grupo: string; destinos: readonly DestinoDe
       // Junto a Notas de pedido desde 2026-11-29 (UI-NAV-1); sigue siendo del módulo `repuestos`.
       { href: "/mantencion/repuestos", nombre: "Catálogo de repuestos" },
       { href: "/mantencion/registros", nombre: empiezaCon("Registros firmados") },
+      // Carga de los «Reporte de Equipos» en papel (2026-12-09): la declara Prevención
+      // (`prevention:inspections:ingest`) y `PLACED_NEXT_TO` la deja junto a Registros firmados.
+      { href: "/mantencion/reportes-turno", nombre: "Reportes de turno" },
       // Ítem propio desde 2026-11-26: antes el Historial marcaba «Registros firmados».
       { href: "/mantencion/registros/historicos", nombre: "Historial de mantenciones" },
       { href: "/mantencion/equipos", nombre: "Equipos" },

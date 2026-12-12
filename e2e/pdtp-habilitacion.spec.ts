@@ -67,11 +67,18 @@ test.describe("PDTP — habilitar actividades", () => {
   test("el chip de vista filtra y lo anuncia por lector de pantalla", async ({ page }) => {
     await page.goto("/prevencion/pdtp/pdtp-prog-e2e/habilitacion")
 
-    // `isVisible()` no espera: justo después de `goto` la bandeja aún no pintó y el test se
-    // saltaba solo («El fixture no tiene actividades pendientes») sin verificar nada. El
-    // fixture sí las trae (el escenario de «la explicación del grupo» exige más de una fila),
-    // así que el chip tiene que aparecer: se espera y, si no está, el test falla.
-    const chip = page.getByRole("button", { name: /No acreditan/ })
+    // Los chips son las vistas rápidas de la bandeja (`QUICK_VIEWS` en
+    // `activity-readiness-workbench.tsx`): «Todas», «Frenan la firma», «Quedan
+    // fuera del cálculo» y «Las respalda un tercero». El rótulo «No acreditan»
+    // era el de una versión anterior del componente y ya no existe; el chip que
+    // filtra por `vista=pending` es «Quedan fuera del cálculo». A diferencia de
+    // los chips de estado del tablero, éstos se pintan aunque su conteo sea 0:
+    // pulsarlos es cómo se confirma que no hay nada en esa vista.
+    //
+    // `isVisible()` no espera: justo después de `goto` la bandeja aún no pintó y
+    // el test se saltaba solo. El fixture sí trae actividades, así que el chip
+    // tiene que aparecer: se espera y, si no está, el test falla.
+    const chip = page.getByRole("button", { name: /^Quedan fuera del cálculo/ })
     await expect(chip).toBeVisible()
 
     await chip.click()

@@ -16,8 +16,12 @@ test.describe("PDTP — Plan de acción y hallazgos", () => {
   test("la página del plan de acción carga el encabezado correctamente", async ({ page }) => {
     await page.goto("/prevencion/pdtp/acciones")
 
-    // Page header
-    await expect(page.getByRole("heading", { name: "Medidas del programa" })).toBeVisible()
+    // Page header. La pantalla se llama «Acciones por hallazgo»: el plan de
+    // acción del programa son las acciones que nacen de hallazgos de sus
+    // actividades (las medidas por riesgo de la MIPER viven en Cobertura
+    // MIPER y legal). «Medidas del programa» era el nombre anterior y ya no
+    // existe como encabezado en ninguna parte de la página.
+    await expect(page.getByRole("heading", { level: 1, name: "Acciones por hallazgo" })).toBeVisible()
   })
 
   test("el plan de acción muestra la tabla de acciones o el estado de programa no activo", async ({ page }) => {

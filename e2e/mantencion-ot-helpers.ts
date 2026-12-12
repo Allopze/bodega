@@ -22,9 +22,17 @@ export async function crearOtComoJefatura(
 ): Promise<OtCreada> {
   await entrarPlataforma(page, JEFE)
   await page.goto("/mantencion/ot")
-  await page.getByRole("button", { name: /^(Nueva orden|Crear la primera orden)$/ }).first().click()
+  /* El disparador de la hoja es un botón controlado por React (`NewWorkOrderCta`):
+   * si el clic llega antes de que la página hidrate, no pasa nada —el `goto` ya
+   * volvió y el handler todavía no existe— y la hoja no se abre. Se reintenta la
+   * apertura hasta verla (patrón `openLatestDraft` de `helpers.ts`); si ya está
+   * abierta no se vuelve a pulsar, que el disparador es un interruptor. */
+  const disparador = page.getByRole("button", { name: /^(Nueva orden|Crear la primera orden)$/ }).first()
   const hoja = page.getByRole("dialog", { name: "Nueva orden de trabajo" })
-  await expect(hoja).toBeVisible()
+  await expect(async () => {
+    if (!(await hoja.isVisible())) await disparador.click()
+    await expect(hoja).toBeVisible({ timeout: 5_000 })
+  }).toPass({ timeout: 60_000 })
   await hoja.locator("#ot-equipo").click()
   await hoja.locator("#ot-equipo").fill(opciones.equipo)
   await page.getByRole("option", { name: new RegExp(esc(opciones.equipo)) }).first().click()

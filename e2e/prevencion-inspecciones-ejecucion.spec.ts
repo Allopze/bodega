@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test"
 import { MINIMAL_PNG, abrirComentarioInspeccion, confirmarDeclararEjecutada, crearInspeccion as crearInspeccionE2E, grupoDeResultado, login, responderItemInspeccion, textoVisible, campoInspeccion } from "./helpers"
 import { esperarGuardado } from "./inspecciones-captura-helpers"
+import { firmarActaCompleta } from "./signature-helpers"
 
 /**
  * E2E: ejecución de una inspección, de alta a acta firmada
@@ -54,12 +55,17 @@ async function responderTodo(page: Page, incumple?: string) {
   }
 }
 
-/** El acta que declara la plantilla: resultado + las dos firmas obligatorias. */
+/**
+ * El acta que declara la plantilla: resultado + las dos firmas obligatorias.
+ *
+ * Las firmas ya no son un campo de texto con el nombre (`Firma de
+ * prevencionista`): el acta se firma en el lienzo de `SignatureCapture`, una
+ * por rol, y el nombre va en su propio campo dentro del bloque de la firma.
+ */
 async function firmarActa(page: Page, resultado = "Con observaciones") {
   await page.getByLabel("Resultado del acta").click()
   await page.getByRole("option", { name: resultado, exact: true }).click()
-  await page.getByLabel("Firma de prevencionista").fill("Admin E2E")
-  await page.getByLabel("Firma de supervisor").fill("Comprador E2E")
+  await firmarActaCompleta(page)
 }
 
 /** La cabecera de trabajo: faena, sujeto, avance, estado de guardado y las acciones del teléfono. */

@@ -34,7 +34,12 @@ test.describe("Documentos A4 — lectura móvil y descarga", () => {
       await page.route(document.pdfPath, (route) => route.fulfill({ status: 503 }))
       await page.getByRole("button", { name: "Descargar PDF" }).click()
 
-      await expect(page.getByRole("status")).toHaveText(/No se pudo generar el PDF \(Error 503\)\. Intenta nuevamente\./)
+      // El fallo se anuncia como `alert` y no como `status`: es un error, no una cortesía, y
+      // `PrintTrigger` unificó las cinco hojas de impresión en el rol que interrumpe
+      // (UIUX-138). Se filtra por texto porque el anunciador de rutas de Next también
+      // publica un `alert` vacío.
+      await expect(page.getByRole("alert").filter({ hasText: /No se pudo generar el PDF/ }))
+        .toHaveText(/No se pudo generar el PDF \(Error 503\)\. Intenta nuevamente\./)
     })
   }
 })

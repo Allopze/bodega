@@ -34,8 +34,16 @@ test.describe("Prevención — CGRD: mapa de riesgos espacial", () => {
 
     // El CTA del estado vacío: el del header lee la faena de la URL, que el
     // selector actualiza con `router.replace` y podría ir un render atrás.
-    await page.locator("#main-content").getByRole("button", { name: "Cargar plano" }).click()
-    const uploadDialog = page.getByRole("dialog", { name: "Cargar plano de riesgos" })
+    //
+    // Se acepta también «Reemplazar plano»: un reintento de CI —o una corrida
+    // anterior— corre con el plano ya cargado, y entonces el estado vacío y su
+    // CTA no existen. El escenario sigue siendo el mismo: subir el plano de la
+    // faena que se está mirando (subir de nuevo archiva el anterior).
+    const cargarPlano = page.locator("#main-content").getByRole("button", { name: "Cargar plano" })
+    const reemplazarPlano = page.getByRole("button", { name: "Reemplazar plano" })
+    await expect(cargarPlano.or(reemplazarPlano)).toHaveCount(1, { timeout: 15_000 })
+    await cargarPlano.or(reemplazarPlano).click()
+    const uploadDialog = page.getByRole("dialog", { name: /^(Cargar|Reemplazar) plano de riesgos$/ })
     await uploadDialog.getByRole("textbox", { name: "Título" }).fill("Planta principal E2E")
     await page.locator("#riskmap-file").setInputFiles({
       name: "plano-e2e.png",

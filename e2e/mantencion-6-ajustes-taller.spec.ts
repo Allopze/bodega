@@ -1,4 +1,5 @@
 import { devices, expect, test, webkit, chromium, type Browser, type BrowserContext, type Page } from "@playwright/test"
+import { existsSync } from "node:fs"
 import { withSql } from "./mantencion-3-helpers"
 import { abrirDatosDeLaOrden, campoLectura, definirPin, entrar, jpeg, nuevoContexto, registrarDesdeLaOt } from "./mantencion-app-helpers"
 import { abrirOtEnApp, crearOtsEnContextoPropio, registrarIngresoEnApp, type OtCreada } from "./mantencion-ot-helpers"
@@ -209,11 +210,27 @@ test.describe("Ajustes de taller (reunión 2026-12-11)", () => {
   })
 })
 
+/** ¿Está el binario del motor en esta máquina? `executablePath()` no lo verifica. */
+function motorInstalado(motor: { executablePath: () => string }): boolean {
+  try { return existsSync(motor.executablePath()) } catch { return false }
+}
+
 /**
  * P0-2: en un teléfono la hoja del historial (y el detalle de un trabajo, con fotos) se desplaza; sin botón ni gesto de atrás
- * (iPhone con la app en inicio) la salida tiene que quedar a la vista. Se prueba en WebKit (iPhone 13) y en Chromium (Pixel 7).
+ * (iPhone con la app en inicio) la salida tiene que quedar a la vista. Se prueba en los motores que estén instalados.
+ *
+ * `playwright.config.ts` lo dice explícitamente: **el CI instala sólo chromium** (`npx playwright install-deps chromium`;
+ * los proyectos móviles de allí se activan con `E2E_MOBILE_BROWSERS=1` justamente por eso). Lanzar webkit a mano sin su
+ * binario no prueba nada: muere en `browserType.launch` con «Executable doesn't exist», un fallo del arnés y no de la app.
+ * Por eso el escenario se genera por motor presente en la máquina —en local con webkit instalado vuelve a cubrir Safari—
+ * en vez de fallar en el CI por un navegador que nadie descargó.
  */
-for (const [nombre, motor, dispositivo] of [["iPhone 13 · WebKit", webkit, devices["iPhone 13"]], ["Pixel 7 · Chromium", chromium, devices["Pixel 7"]]] as const) {
+const MOTORES_MOVILES = ([
+  ["iPhone 13 · WebKit", webkit, devices["iPhone 13"]],
+  ["Pixel 7 · Chromium", chromium, devices["Pixel 7"]],
+] as const).filter(([, motor]) => motorInstalado(motor))
+
+for (const [nombre, motor, dispositivo] of MOTORES_MOVILES) {
   test(`7 · ${nombre}: desde el historial se vuelve al inicio con un toque, aun con el detalle desplazado`, async ({ baseURL }) => {
     test.skip(!equipo.code, "Depende de la correctiva del escenario 3")
     const navegador = await motor.launch()

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test"
 import { crearInspeccion as crearInspeccionE2E, login, responderItemInspeccion, textoVisible } from "./helpers"
 import { esperarGuardado } from "./inspecciones-captura-helpers"
+import { firmarActaCompleta } from "./signature-helpers"
 
 /**
  * E2E Spec: Sincronización y Resiliencia Offline de Inspecciones.
@@ -29,8 +30,9 @@ async function prepararCierre(page: Page, incumple: string, resultadoActa: strin
   }
   await page.getByLabel("Resultado del acta").click()
   await page.getByRole("option", { name: resultadoActa, exact: true }).click()
-  await page.getByLabel("Firma de prevencionista").fill("Prevencionista Terreno E2E")
-  await page.getByLabel("Firma de supervisor").fill("Supervisor Terreno E2E")
+  // El acta se firma en su lienzo, una firma por rol; el nombre de quien firma va
+  // en el campo del propio bloque.
+  await firmarActaCompleta(page, { prevencionista: "Prevencionista Terreno E2E", supervisor: "Supervisor Terreno E2E" })
   // Lo último ya está en el servidor: así el único envío pendiente al cortar la red es el cierre.
   await esperarGuardado(page)
 }

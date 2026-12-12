@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test"
 import { confirmarDeclararEjecutada, crearInspeccion as crearInspeccionE2E, expectPageTitle, login, responderItemInspeccion, textoVisible } from "./helpers"
+import { firmarActaCompleta } from "./signature-helpers"
 
 /**
  * E2E Spec: Flujo Integral Multimódulo de Inspecciones SST.
@@ -41,10 +42,9 @@ test.describe("Inspecciones — Flujo Integral y Trazabilidad CAPA / PDTP", () =
 
     await page.getByLabel("Resultado del acta").click()
     await page.getByRole("option", { name: "Con observaciones", exact: true }).click()
-    // El nombre accesible del campo es su `aria-label` ("Firma de <rol>"), no
-    // el texto visible de la etiqueta ("Firma: <rol>").
-    await page.getByLabel("Firma de prevencionista").fill("Admin E2E")
-    await page.getByLabel("Firma de supervisor").fill("Comprador E2E")
+    // El acta se firma en el lienzo de `SignatureCapture`, una firma por rol: el
+    // nombre va en su campo y el trazo es lo que la registra.
+    await firmarActaCompleta(page)
 
     await page.getByRole("button", { name: "Declarar ejecutada" }).click()
     await confirmarDeclararEjecutada(page)

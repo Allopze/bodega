@@ -80,8 +80,17 @@ test.describe("PDTP — el contexto sobrevive la ida y la vuelta", () => {
     const atrasadas = grupo.getByRole("button", { name: /^Atrasadas/ })
     await expect(atrasadas).toHaveAttribute("aria-pressed", "true")
 
-    // Y el complemento: una pestaña que no viene en la URL no puede estar activa.
-    await expect(grupo.getByRole("button", { name: /^Ejecutadas/ })).toHaveAttribute("aria-pressed", "false")
+    /* Y el complemento: una pestaña que no viene en la URL no puede estar activa.
+     *
+     * No se nombra «Ejecutadas»: `PdtpActivitySummary` no pinta los chips en cero
+     * —una pestaña vacía no es un destino, y sus conteos no se suman a «Todas»—,
+     * así que en un mes sin ejecuciones ese botón no existe y la aserción se
+     * quedaría sin nada que medir (era el fallo: `element(s) not found`). Lo que
+     * sí vale siempre, y es el criterio, es que el ÚNICO chip marcado sea el que
+     * trae la URL. */
+    const marcados = grupo.getByRole("button", { pressed: true })
+    await expect(marcados).toHaveCount(1)
+    await expect(marcados).toHaveText(/^Atrasadas/)
   })
 
   test("un parámetro fuera de whitelist no rompe la pantalla ni se aplica", async ({ page }) => {

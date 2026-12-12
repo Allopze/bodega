@@ -106,6 +106,11 @@ beforeAll(async () => {
   ])
 
   await insertCorrective("cho-c", { workTypes: ["Mecánico", "Soldadura"], hours: 5, inWorkshop: true, workshopEntryDate: daysAgo(10), workshopReason: "Falla de la bomba de agua" })
+  // Cambio de aceite con litros por componente (formato 2 del historial).
+  await testDb.insert(schema.mantRecordOilChanges).values([
+    { id: "oil-1", recordId: "cho-c", vehicleId: IDS.truckCho, workDate: daysAgo(10), oilId: IDS.oilMotor, component: "Motor", liters: 32.5 },
+    { id: "oil-2", recordId: "cho-c", vehicleId: IDS.truckCho, workDate: daysAgo(10), oilId: IDS.oilTrans, component: "Transmisión", liters: 40 },
+  ])
   await testDb.insert(schema.mantRecordJobs).values([
     { id: "job-1", recordId: "cho-c", workTypeId: IDS.wtMec, workTypeName: "Mecánico", hours: 3, noParts: false, sortOrder: 0 },
     { id: "job-2", recordId: "cho-c", workTypeId: IDS.wtSold, workTypeName: "Soldadura", hours: 2, noParts: true, sortOrder: 1 },
@@ -164,7 +169,8 @@ describe("historial: contenido y privacidad", () => {
     const body = await loadAppHistory(await viewerOf(IDS.mecBio))
     const all = Object.values(body.byVehicle).flat()
     expect(Object.keys(body).sort()).toEqual(["byVehicle", "generatedAt", "version"])
-    const baseKeys = ["corrective", "executorKind", "executorName", "folio", "id", "itemsDone", "itemsFlagged", "kind", "notes", "photos", "reading", "schedule", "unit", "vehicleId", "workDate", "workOrderFolio", "worksiteName"]
+    // `oilChanges` (formato 2) es informativo —componente y litros—, no una marca de supervisión.
+    const baseKeys = ["corrective", "executorKind", "executorName", "folio", "id", "itemsDone", "itemsFlagged", "kind", "notes", "oilChanges", "photos", "reading", "schedule", "unit", "vehicleId", "workDate", "workOrderFolio", "worksiteName"]
     for (const record of all) expect(Object.keys(record).sort()).toEqual(baseKeys)
     const corrective = all.find((record) => record.corrective)?.corrective
     expect(Object.keys(corrective ?? {}).sort()).toEqual(["description", "hours", "jobs", "stillInWorkshop", "workTypes", "workshopEntryDate", "workshopExitDate"])
@@ -184,6 +190,8 @@ describe("historial: contenido y privacidad", () => {
     ])
     expect(record.schedule).toEqual({ name: "Camiones y tractos", intervalValue: 10_000 })
     expect(record.corrective).toBeNull()
+    // Sin cambio de aceite el campo existe igual: la app no distingue «no hay» de «no vino».
+    expect(record.oilChanges).toEqual([])
   })
 
   it("correctiva: trabajos con repuestos, taller con salida y OT enlazada", async () => {
@@ -191,6 +199,8 @@ describe("historial: contenido y privacidad", () => {
     const exited = cho.find((item) => item.id === "cho-c") as AppHistoryRecord
     expect(exited.schedule).toBeNull()
     expect(exited.itemsDone).toBe(0)
+    // Cambio de aceite con litros por componente, en el orden del componente.
+    expect(exited.oilChanges).toEqual([{ component: "Motor", liters: 32.5 }, { component: "Transmisión", liters: 40 }])
     expect(exited.corrective).toEqual({
       description: "Cambio de bomba de agua",
       hours: 5,
@@ -216,7 +226,9 @@ describe("historial: versión", () => {
     const first = await historyVersion()
     expect(first).toMatch(/^[0-9a-f]{32}$/)
     expect(await historyVersion()).toBe(first)
-    expect(HISTORY_FORMAT).toBe(1)
+    // 2: el historial pasó a traer el cambio de aceite con litros por componente.
+    // Subir el formato invalida a propósito el historial guardado en los teléfonos.
+    expect(HISTORY_FORMAT).toBe(2)
     expect((await loadAppHistory(await viewerOf(IDS.mecBio))).version).toBe(first)
     expect((await loadAppHistory(await viewerOf(IDS.jefe))).version).toBe(first)
 

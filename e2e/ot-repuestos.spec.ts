@@ -58,6 +58,26 @@ async function equipoDePrueba(): Promise<{ code: string; plate: string }> {
   })
 }
 
+/**
+ * Abre la ficha de una OT desde la lista.
+ *
+ * La lista resuelve su pestaña por script (sin `?estado=` redirige a una con
+ * pestaña), y esa navegación del cliente puede pisar el `goto` siguiente: el
+ * documento nunca se reemplaza y Playwright lo reporta como
+ * `page.goto: net::ERR_ABORTED` con la lista todavía en pantalla —no un defecto
+ * de la ficha—. Se reintenta la navegación hasta ver la ficha servida, que es el
+ * patrón con el que este arnés resuelve esa ventana en `openLatestDraft`.
+ */
+async function abrirFichaOt(page: Page, id: string) {
+  await expect(async () => {
+    await page.goto(`/mantencion/ot/${id}`)
+    // El h1 de la ficha empieza con el folio; el del esqueleto de carga
+    // («Orden de trabajo») no, así que este locator no resuelve hasta que la
+    // ficha está servida.
+    await expect(page.getByRole("heading", { level: 1, name: /^OT-/ })).toBeVisible({ timeout: 5_000 })
+  }).toPass({ timeout: 60_000 })
+}
+
 test.describe("OT · repuestos pedidos", () => {
   test.beforeAll(async () => {
     equipo = await equipoDePrueba()
@@ -107,7 +127,7 @@ test.describe("OT · repuestos pedidos", () => {
 
     // El borrador queda vinculado: la OT lo lista, pero un borrador todavía no es
     // un pedido y no la deja «esperando repuesto» (decisión 2026-11-07).
-    await page.goto(`/mantencion/ot/${otId}`)
+    await abrirFichaOt(page, otId)
     await expect(textoVisible(page, REPUESTO)).toBeVisible({ timeout: 30_000 })
     await expect(page.getByRole("heading", { name: "Solicitudes de compra" })).toBeVisible()
     await expect(textoVisible(page, /^REP-/).first()).toBeVisible()
@@ -117,7 +137,7 @@ test.describe("OT · repuestos pedidos", () => {
     // Enviado a aprobación (bajo el umbral basta el precio estimado), sí espera.
     // Se abre la solicitud desde la propia OT: la jefatura ve TODAS las de
     // repuestos, y «el último borrador» de la lista puede ser el de otro test.
-    await page.goto(`/mantencion/ot/${otId}`)
+    await abrirFichaOt(page, otId)
     await textoVisible(page, /^REP-/).first().click()
     await expect(page).toHaveURL(/\/solicitudes\/(?!nueva)[^/?]+$/, { timeout: 30_000 })
     await expect(textoVisible(page, REPUESTO).first()).toBeVisible({ timeout: 30_000 })
@@ -139,7 +159,7 @@ test.describe("OT · repuestos pedidos", () => {
     expect(otId, "depende del test anterior").not.toBe("")
     await cerrarSesion(page)
     await entrarPlataforma(page, MECANICO)
-    await page.goto(`/mantencion/ot/${otId}`)
+    await abrirFichaOt(page, otId)
     await expect(page.getByRole("heading", { level: 1, name: new RegExp(`^${folio}`) })).toBeVisible()
     await expect(page.getByRole("heading", { name: "Solicitudes de compra" })).toBeVisible()
     const masAcciones = page.getByRole("button", { name: "Más acciones" })

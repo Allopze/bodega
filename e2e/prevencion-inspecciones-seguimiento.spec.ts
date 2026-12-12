@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test"
+import { test, expect, type Page } from "@playwright/test"
 import { expectPageTitle, login, textoVisible } from "./helpers"
 
 /**
@@ -15,6 +15,17 @@ import { expectPageTitle, login, textoVisible } from "./helpers"
 const RUTA = "/prevencion/inspecciones/seguimiento"
 const EXPORTAR = "/api/prevencion/inspecciones/seguimiento/export"
 
+/**
+ * La tabla, por su marca y no por su nombre accesible.
+ *
+ * `TableRegion` sólo se anuncia como landmark —`role="region"` y el nombre «Tabla con
+ * desplazamiento horizontal»— cuando la tabla **desborda** de verdad: con 3–4 tablas por
+ * pantalla, tenerlo fijo repetía el mismo landmark y metía en el orden de Tab una región que
+ * no desplazaba nada (UIUX-144). Buscarlo era, por tanto, exigir exactamente lo que estos
+ * escenarios comprueban que no ocurre a 1024 y 1280 px. `data-table-scroll` está siempre.
+ */
+const tabla = (page: Page) => page.locator("[data-table-scroll]")
+
 test.describe("Inspecciones — seguimiento de hallazgos", () => {
   test.beforeEach(async ({ page }) => {
     await login(page)
@@ -24,13 +35,13 @@ test.describe("Inspecciones — seguimiento de hallazgos", () => {
     await page.goto(RUTA)
     await expectPageTitle(page, "Seguimiento de inspecciones")
 
-    const tabla = page.getByRole("region", { name: "Tabla con desplazamiento horizontal" })
-    await expect(tabla).toBeVisible({ timeout: 30_000 })
+    const tablaHallazgos = tabla(page)
+    await expect(tablaHallazgos).toBeVisible({ timeout: 30_000 })
     for (const columna of ["Hallazgo", "Faena / sujeto", "Acción correctiva", "Plazo", "Estado"]) {
-      await expect(tabla.getByRole("columnheader", { name: new RegExp(columna) })).toBeVisible()
+      await expect(tablaHallazgos.getByRole("columnheader", { name: new RegExp(columna) })).toBeVisible()
     }
 
-    const fila = tabla.getByRole("row").filter({ hasText: "INSP-E2E-0003" })
+    const fila = tablaHallazgos.getByRole("row").filter({ hasText: "INSP-E2E-0003" })
     await expect(fila).toHaveCount(1)
     // El hallazgo es el enlace a su inspección, y el estado se dice una sola vez.
     await expect(fila.getByRole("link").first()).toHaveAttribute("href", "/prevencion/inspecciones/insp-e2e-bloqueada")
@@ -76,7 +87,7 @@ test.describe("Inspecciones — seguimiento de hallazgos", () => {
 
     await expect(page).toHaveURL(/[?&]q=INSP-E2E-0003/, { timeout: 30_000 })
     await expect(page.getByRole("link", { name: "Exportar Excel" })).toHaveAttribute("href", `${EXPORTAR}?q=INSP-E2E-0003`)
-    const filas = page.getByRole("region", { name: "Tabla con desplazamiento horizontal" }).getByRole("row")
+    const filas = tabla(page).getByRole("row")
     // Encabezado y la única fila de esa inspección.
     await expect(filas).toHaveCount(2, { timeout: 30_000 })
     await expect(filas.nth(1)).toContainText("INSP-E2E-0003")
@@ -86,18 +97,21 @@ test.describe("Inspecciones — seguimiento de hallazgos", () => {
     test(`a ${ancho} px la tabla cabe en su región, sin scroll horizontal`, async ({ page }) => {
       await page.setViewportSize({ width: ancho, height: 800 })
       await page.goto(RUTA)
-      const tabla = page.getByRole("region", { name: "Tabla con desplazamiento horizontal" })
-      await expect(tabla).toBeVisible({ timeout: 30_000 })
-      await expect(tabla.getByRole("row").nth(1)).toBeVisible()
+      const tablaHallazgos = tabla(page)
+      await expect(tablaHallazgos).toBeVisible({ timeout: 30_000 })
+      await expect(tablaHallazgos.getByRole("row").nth(1)).toBeVisible()
 
-      const medidas = await tabla.evaluate((el) => ({ visible: el.clientWidth, contenido: el.scrollWidth }))
+      const medidas = await tablaHallazgos.evaluate((el) => ({ visible: el.clientWidth, contenido: el.scrollWidth }))
       expect(medidas.contenido, "la tabla desborda su región").toBeLessThanOrEqual(medidas.visible)
+      // UIUX-144: sin desborde horizontal la región no se anuncia como tal ni es parada de
+      // Tab. Es la otra cara de la misma afirmación y la que se perdía al buscar el landmark.
+      await expect(tablaHallazgos).not.toHaveAttribute("aria-label", "Tabla con desplazamiento horizontal")
       const pagina = await page.evaluate(() => ({ ancho: document.documentElement.clientWidth, contenido: document.documentElement.scrollWidth }))
       expect(pagina.contenido, "la página desborda").toBeLessThanOrEqual(pagina.ancho)
       // «Plazo» y «Estado» son las columnas que se perdían tras el scroll.
-      const marco = (await tabla.boundingBox())!
+      const marco = (await tablaHallazgos.boundingBox())!
       for (const nombre of ["Plazo", "Estado"]) {
-        const caja = (await tabla.getByRole("columnheader", { name: new RegExp(nombre) }).boundingBox())!
+        const caja = (await tablaHallazgos.getByRole("columnheader", { name: new RegExp(nombre) }).boundingBox())!
         expect(caja.x + caja.width, `«${nombre}» se sale de la región`).toBeLessThanOrEqual(marco.x + marco.width + 1)
       }
     })
