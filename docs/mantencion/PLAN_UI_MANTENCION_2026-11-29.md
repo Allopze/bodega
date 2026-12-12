@@ -1,6 +1,6 @@
 # Plan de implementación — Auditoría UI de Mantención (2026-11-28)
 
-Informe: `AUDITORIA_UI_MANTENCION_2026-11-28.md` (269 hallazgos). Mockup: `MOCKUP_MANTENCION_2026-11-28.html`. Rama de trabajo: `ui/mantencion-2026-11-29`, desde `main` 52442405c. Sin push, sin merge a `main` y sin despliegue sin aprobación explícita.
+Informe: `docs/audits/AUDITORIA_UI_MANTENCION_2026-11-28.md` (269 hallazgos). Mockup: `docs/mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html`. Rama de trabajo: `ui/mantencion-2026-11-29`, desde `main` 52442405c. Sin push, sin merge a `main` y sin despliegue sin aprobación explícita.
 
 ## 1. Alcance aprobado (respuesta del usuario, 2026-11-29)
 

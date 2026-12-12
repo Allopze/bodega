@@ -25,7 +25,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** quien escribe un código de un vehículo que ya existe (la página y «Agregar equipos» lo invitan: «Si ya está en la flota, se incorpora sin duplicarlo») no ve el vehículo existente ni qué se va a cambiar. Los datos del formulario ganan sobre el padrón compartido con Flota, Combustible, GPS y Copec (código, patente, tipo, marca, modelo, año) y, si la faena elegida difiere, el equipo se traslada con el motivo «Incorporación a Mantención de equipos». Un código tecleado con patente de otro vehículo incorpora ese vehículo y le cambia el código. El mensaje del servicio se pierde por el `redirect` y el toast dice «creado». El importador sí lo prohíbe (`equipment-import.ts:164-176`, «la planilla no cambia el tipo / la patente / la faena») y «Incorporar desde la flota» conserva la marca; sólo este formulario pisa. Queda rastro en el historial del equipo y en auditoría, pero nadie lo ve. Es Critical porque la UI induce a guardar un dato errado sobre el padrón compartido; antes de corregir, revisar `mant_equipment_history` con resumen «Equipo incorporado a la mantención desde la flota · …».
 - **Corrección:** (1) al salir del campo «Código interno» (y «Patente») consultar si calza con un vehículo de la flota y mostrar un `Callout` «KA-115 ya está en la flota (Santa Fe · Camión · DZTH-66). Se incorporará a Mantención; sus datos de flota no cambian.» con los campos de identidad y la faena bloqueados y el enlace «Trasladar equipos»; (2) en el servicio, para `origin: "create"` aplicar el mismo `fleetConflicts` del importador (rechazar si tipo/patente/faena/código difieren) en vez de sobrescribir; (3) `redirect` con `?incorporado=1` y toast «KA-115 ya estaba en la flota: se incorporó a Mantención.» Pregunta cerrada: «¿Al incorporar por «Nuevo equipo» un vehículo que difiere de la flota debe rechazarse como en la importación (recomendado) o puede trasladarse/sobrescribirse como hoy?»
 - **Fuera de UI:** servidor — `applyCreate`/`resolveEquipment` (conflictos con la flota) y `createEquipmentAction` (parámetro del redirect). Sin esquema ni permisos.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-1](MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-1)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-1](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-1)
 
 ## High
 
@@ -45,7 +45,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** un equipo vencido por la lectura oficial pero sin lecturas en los últimos 30 días (justo el que nadie está actualizando) desaparece de la tabla, de los dos gráficos y del conteo «Vencidas» en cuanto se pulsa «Próximos 7/30/90 días». La jefatura lee «3 vencidas» y hay 6: planifica sin los más atrasados. El rótulo del atajo promete lo contrario. Con «Próximos 7 días» la tira pasó de 5 vencidas y 20 próximas a 0 y 2 (tarea «qué preventivas vencen esta semana»): también se pierden casi todas las próximas.
 - **Corrección:** con `dateField === "proxima"`, aceptar siempre las filas con `remaining <= 0` aunque `estimatedDate` sea `null`; las demás filas sin fecha (sin lecturas o sin pauta) no entran, pero la tira debe decir «N equipos sin fecha estimada no entran en este rango» (texto bajo la tira, sólo con rango activo). Agregar el caso `remaining: -500, estimatedDate: null` a `planning.test.ts`. Si no se corrige de inmediato, el rótulo del grupo debe decir «Atajos (sólo equipos con fecha estimada)». Pregunta cerrada: «¿Las vencidas y próximas sin fecha estimada entran siempre a los atajos (A) o se separan en una fila «Sin fecha estimada (N)» bajo la tabla (B)?»
 - **Fuera de UI:** servidor — `matchesDateRange` y `buildPlanningData` (conteo de excluidos).
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-1](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-1)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-1](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-1)
 
 ### UI-OT-10 — «Fecha y hora de ingreso/salida/recepción» no queda asociada al control: el nombre accesible es «Fecha» y «Hora»
 - **Severidad · Categoría · Tamaño:** High · Error · M
@@ -77,7 +77,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** Aceptar una nota la manda sola a compra (D30), así que el estado normal después de «Aceptar y enviar a compra» es `en_compra`, y ahí el encabezado ofrece sólo «Anular nota». La persona abre el diálogo, escribe un motivo de 5 letras, confirma y recién ahí lee que debe anular antes la solicitud (que el diálogo no enlaza ni nombra). Lo mismo con `recibida_parcial` y con cualquier nota que tenga una línea «desde stock». Una nota aceptada por error no se puede deshacer desde su propia ficha y el botón induce a creer que sí.
 - **Corrección:** que `getPartsNote` calcule el impedimento (línea apartada del stock o compra viva, el mismo `assertNoteCanBeVoided` en modo lectura) y lo entregue junto a `actions`; la UI muestra «Anular nota» deshabilitado con el motivo visible bajo el botón: «Tiene una compra en curso (SOL-0123): anula esa solicitud primero» con el código como enlace a `/solicitudes/<id>` (o a la reserva a liberar en la OT). Mínimo: que `description` del diálogo `anular` diga el requisito antes de pedir el motivo. Pregunta de producto: ¿«Anular nota» con compra viva debe anular él mismo la solicitud (A) o seguir exigiendo hacerlo antes en Solicitudes (B)?
 - **Fuera de UI:** servidor — `getPartsNote`/`allowedNoteActions` reciben el hecho «reserva o compra viva» (hoy el test fija `en_compra → ["anular"]`).
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-1](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-1)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-1](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-1)
 
 ### UI-NP-2 — `parseQty` lee «1.500» como 1,5 mientras el formulario de nueva nota y la PWA lo leen como 1.500
 - **Severidad · Categoría · Tamaño:** High · Bug · S
@@ -105,7 +105,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** marcar «Dado de baja» y «Guardar cambios» deja inactivo el vehículo en Flota (estado «Inactivo»), sale de los selectores de Combustible y OT, y nadie confirma. La jefatura de mantención cree que «saca el equipo de la app» y puede apagar sin querer un camión que Operaciones sigue usando. Un teléfono sin señal con un registro en cola de ese equipo tampoco recibe aviso. Reactivar existe (radio «Activo») pero no se dice.
 - **Corrección:** al guardar con `retired` cambiando de false a true, abrir `ConfirmDialog variant="destructive"` con título «¿Dar de baja KA-115?» y texto «El vehículo queda inactivo en toda la plataforma (Flota, Combustible, órdenes de trabajo y app del mecánico). Sus registros se conservan. Puedes reactivarlo desde esta misma pantalla.» y el motivo ya escrito a la vista. Cambiar el helper de `eq-retiredReason` al mismo texto corto. Pregunta cerrada: «¿La baja desde Mantención debe desactivar el vehículo en toda la plataforma (hoy) o sólo en Mantención?» (si es B, toca servidor: separar `mant_equipment_profiles` de `fuel_vehicles.is_active`.)
 - **Fuera de UI:** ninguno para el diálogo y el texto; servidor sólo si se decide B.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-1](MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-1)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-1](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-1)
 
 ### UI-APP-1 (EQ-5) — Teclear una lectura de 5 o más dígitos deja el campo en «Lectura inválida» (regresión de un arreglo previo)
 - **Severidad · Categoría · Tamaño:** High · Bug · M
@@ -170,7 +170,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** El motivo es obligatorio para guardar un «No realizado» y es el único campo de texto de la app cuyo borde se pierde con sol (WCAG 1.4.11 pide 3:1 al límite de un campo; sólo tiene ese borde y un placeholder gris). Los botones sin marcar de los segmentos y los chips tampoco se distinguen del fondo `--bg` (1,47:1) aunque su texto sí cumple.
 - **Corrección:** `.mot .inp { border-color: var(--ord); }` (`--ord` `#8a4b00` ya existe, mide 6,80:1 y hoy no se usa) o quitar la regla y dejar el `var(--gr)` del campo (con un acento naranja de 4 px a la izquierda si se quiere conservar la señal); los bordes de `.btns`, `.chip`, `.seg button`, `.tri button`, `.dbtn`, `.ivchips button` y `.pinpad button` pasan de `#c9cfcc` a `var(--mu)` (`#64696e`: 5,54:1 sobre blanco, 5,15:1 sobre `--bg`). Sin cambios de layout.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-10](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-10)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-10](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-10)
 
 ### UI-APP-37 — En dos hojas de la app el botón principal queda aplastado a 19 px y su texto se sale del botón («Enviar pedido», «Registrar salida de taller»)
 - **Severidad · Categoría · Tamaño:** High · Bug · S
@@ -185,7 +185,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la acción que cierra el pedido de repuestos y la que registra la salida del equipo son las más difíciles de tocar de la pantalla (19 px contra los 52–56 px que pide `docs/mantencion/ESPECIFICACION.md:134`) y con guantes se falla; además parecen deshabilitadas o rotas.
 - **Corrección:** en `mant-app.css`, `.sheet > * { flex-shrink: 0; }` (la misma regla de `.body > *`) o, más acotado, `.btnp { flex-shrink: 0; min-height: 56px }`.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-37](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-37)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-37](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-37)
 
 ### UI-TRV-14 — El selector de fecha compartido no se puede usar con teclado: al abrir el calendario el foco se queda en el botón y las flechas no mueven nada
 - **Severidad · Categoría · Tamaño:** High · Error · M
@@ -218,7 +218,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** hoy es 28-11. Un mecánico cierra una pauta en la app el 26-11: «Hoy › Registros preventivos del período» la cuenta, pero «Preventivo» marca «Pautas cerradas 0» y «Sin pautas en el período», y la ficha del equipo no la muestra. Los registros nativos del 22 al 30 de noviembre quedan fuera de esas dos pestañas para siempre (los formularios los cubre el histórico sólo si alguien los importa). «Desde el corte» no dice qué corte ni qué fecha, y Preventivo no menciona la regla en ninguna parte.
 - **Corrección:** en la nota de Correctivo y bajo la pregunta de Preventivo, texto final: «Hasta el 30-11-2026 cuentan los formularios importados; desde el 01-12-2026, los registros firmados en la plataforma. Un registro firmado antes de esa fecha se ve en Registros, no aquí.» (usar `FORMS_LAST_COUNTED_DATE` y `FORMS_CUTOVER_DATE` con `formatDate`, como `trinorma-sections.tsx:84-89`). Mostrarla sólo si el período toca noviembre o antes.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-2](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-2)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-2](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-2)
 
 ### UI-PAN-3 — La fecha estimada de Planificación nunca usa el GPS aunque la pantalla, el Excel y el informe de reajuste dicen que sí
 - **Severidad · Categoría · Tamaño:** Medium · Bug · L
@@ -252,7 +252,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** un camión con pauta, 180.000 km y ninguna preventiva registrada (probablemente el más atrasado) aparece como «Sin pauta» en «Próxima a los», «Sin dato» en «Estado» y dentro de «Sin pauta o lectura» en la tira; «Hoy» y «Equipos» lo llaman «Sin información de preventiva». Quien lee la tira cree que falta cargar la pauta, cuando falta la preventiva de partida. Además cae fuera de cualquier filtro de fechas (UI-PAN-1). La causa real sólo aparece al pasar el cursor sobre la celda y, en un teléfono, nunca.
 - **Corrección:** en la tabla y en la tarjeta móvil mostrar `EQUIPMENT_STATE_LABEL[row.state]` en «Estado» y «Próxima a los» («Sin información de preventiva», «Sin lecturas», «Sin pauta»); renombrar la cifra de la tira y el chip a «Sin cálculo» con `secondary` «sin pauta, lectura o preventiva»; corregir el `title` de «Faltan» a «Sin pauta, sin lectura o sin preventiva».
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-4](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-4)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-4](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-4)
 
 ### UI-PAN-5 — «Saber qué preventivas vencen esta semana» no tiene un camino directo: no hay «Esta semana», «Próximas» no es una ventana de tiempo y hay que repetirlo por unidad
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · L
@@ -267,7 +267,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** camino real: Panel › Planificación › «Próximos 7 días» (3 pasos) y recién ahí hay una tabla que mezcla lo vencido hace meses con lo que vence esta semana; para separarlas hay que ordenar «Fecha estimada» e ignorar las filas «desde ≈…», o fijar a mano un rango hoy…hoy+6 en `PeriodControl`. «Próximas» sirve de poco como respuesta: un equipo de uso intenso puede vencer en 3 días y figurar «Al día». Camiones (km) y máquinas (h) son pestañas de unidad: hay que repetir todo con «Por horas». «Hoy» no muestra ninguna cifra de preventivas vencidas ni próximas (sólo el gráfico «Estado de las pautas hoy», que enlaza a Equipos sin ventana de fechas).
 - **Corrección:** agregar a `upcomingPresets` «Esta semana» (de hoy a hoy + 6) y a los atajos un «Sin vencidas» (o un segundo clic en «Vencidas» de la tira que las excluya) para ver sólo lo que vence en el rango. Pregunta cerrada: «¿«Esta semana» son los próximos 7 días corridos (A) o la semana calendario lunes a domingo (B)?». Pregunta cerrada para «Hoy»: «¿Se agrega «Vencen en 7 días» (km y horas juntas, con enlace a Planificación filtrada) como cuarta cifra de la franja en lugar de «Notas de pedido por resolver» (A) o queda sólo el preset en Planificación (B)?» La opción A toca servidor (`loadPautaState`).
 - **Fuera de UI:** ninguno para el preset; servidor para la cifra de «Hoy» (suma de ambas unidades en `loadPautaState`).
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-5](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-5)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-5](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-5)
 
 ### UI-PAN-6 — «¿Se hizo a tiempo?» mide contra el múltiplo del intervalo más cercano: un servicio hecho más de medio intervalo tarde sale como «antes» y en verde
 - **Severidad · Categoría · Tamaño:** Medium · Bug · L
@@ -296,7 +296,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** una OT correctiva cerrada sin horas propias pero con un registro firmado de 6 h muestra «6 h» en Correctivo y «sin horas» en «Hoy» («N trabajos sin ellas»). Con el mismo período y faena las dos pestañas suman distinto y se llaman distinto.
 - **Corrección:** una sola regla (la de Correctivo, con el respaldo del registro) en `maintenance-work.ts`, y un solo nombre: «Horas hombre» en ambas pestañas (texto de la cifra de Correctivo: «Horas hombre», `secondary` «Las que declara cada trabajo»).
 - **Fuera de UI:** servidor — `loadMaintenanceWork` (mismo `coalesce` que la unión).
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-7](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-7)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-7](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-7)
 
 ### UI-PAN-8 — Tres cifras de «tiempo parado» en la misma pantalla, con bases distintas y sin explicar la diferencia
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · S
@@ -311,7 +311,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** para enero, una OT que entró el 20-01 y sigue en taller hoy aporta ~300 días a «Días en taller» de enero, mientras «Días fuera de servicio» de enero cuenta sólo 11. El jefe ve «Días en taller 412» y «Días fuera de servicio 86,5» para el mismo período y no sabe cuál usar para disponibilidad.
 - **Corrección:** acotar «Días en taller» al período (`min(salida u hoy, período.hasta)`) o renombrarlo «Días en taller de los trabajos que ingresaron» y dejar en el `secondary` de «Días fuera de servicio» «Es la medida de disponibilidad: sólo cuenta los días dentro del período». Pregunta cerrada: «¿Se acota «Días en taller» al período (A) o se conserva y se rotula por ingreso (B)?»
 - **Fuera de UI:** ninguno para B; servidor para A (`maintenance-work.ts`).
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-8](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-8)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-8](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-8)
 
 ### UI-PAN-9 — Las tiras de cifras no son accionables en Correctivo, Preventivo y buena parte de «Hoy», y la de Planificación trae 5 cifras (A1)
 - **Severidad · Categoría · Tamaño:** Medium · Error · L
@@ -326,7 +326,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** «Sin foto de respaldo» (naranja) y «Pautas con fotos incompletas» (rojo) son exactamente lo que se quiere ver como lista y no hacen nada al pulsarlas; en Planificación la quinta cifra («Equipos controlados») sólo sirve para quitar el filtro de estado, que ya quitan el chip y un segundo clic.
 - **Corrección:** enlazar cada cifra a su subconjunto: «Trabajos correctivos» → Historial de mantenciones con `tipo=correctiva`, período y faena; «Pautas cerradas» → Registros con `tipo=P`; «Sin foto…» y «fotos incompletas» → filtro cruzado nuevo `x_foto=sin` (servidor). En Planificación, quitar «Equipos controlados» como celda (su total pasa al `secondary` de la tira o al `caption` de la tabla).
 - **Fuera de UI:** servidor para `x_foto` (parámetro nuevo en `filters.ts`, `corrective-union.ts` y `preventive-checks.ts`).
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-9](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-9)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-9](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-9)
 
 ### UI-PAN-10 — La barra de filtros de Planificación muestra 7 controles sin «Más filtros (N)» (A2)
 - **Severidad · Categoría · Tamaño:** Medium · Error · M
@@ -339,7 +339,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** siete grupos en tres filas antes del primer dato; el tablero «tiene que pasar el test de los 5 segundos» y aquí lo primero que se ve son controles. Correctivo y Preventivo cumplen con 5.
 - **Corrección:** pasar «Frecuencia» y el par «Filtrar por fecha de» + «Entre estas fechas» a `FilterToolbar overflowFilters` con `activeCount` (frecuencia + fechas activas), título de la hoja «Más filtros de planificación»; dejar visibles Unidad, Atajos, Faena y Equipo.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-10](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-10)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-10](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-10)
 
 ### UI-PAN-11 — «Horas y registros por equipo» no tiene alternativa en datos: las píldoras no traen las cifras y ningún gráfico de las tres pestañas ofrece «Ver datos»
 - **Severidad · Categoría · Tamaño:** Medium · Error · M
@@ -353,7 +353,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** quien no ve el dibujo oye «Horas y registros por equipo» y una lista de patentes sin una sola cifra; el número exacto sólo está en el tooltip del puntero. Los gráficos de «Hoy» sí traen «Ver datos» con descarga a Excel; los de las otras tres pestañas, no.
 - **Corrección:** en `CorrectivePanel` y `PreventivePanel` (componentes de servidor) agregar `ChartDataTable` bajo cada gráfico (`caption` «Horas y registros por equipo», encabezados «Equipo», «Horas», «Registros»; mensual: «Mes», «Trabajos»/«Cumplimiento», «Pautas») con `excel={{ permission: "mant:export" }}` cuando `can(session,"mant:export")`, y poner la cifra en la píldora del combinado («HJKL-12 · 38,5 h · 6 registros»).
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-11](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-11)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-11](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-11)
 
 ### UI-PAN-12 — «Hoy» y las otras tres pestañas implementan faena, período y equipo con controles y lugares distintos; al cambiar de pestaña se pierde el equipo y una faena múltiple se vuelve «todas»
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · L
@@ -368,7 +368,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el período salta de la barra superior al pozo; el equipo elegido en «Hoy» desaparece al abrir Correctivo sin aviso; dos faenas elegidas en Planificación y un clic en «Hoy» vuelven a «Todas las faenas». «Hoy» tiene una sola faena, las demás varias.
 - **Corrección:** una sola barra de filtros para las cuatro pestañas (`LookerFilterBar` también en «Hoy», sin las partes que «Hoy» no usa) y `tabHref` que lleve `equipo`; mientras tanto, en «Hoy» tomar la primera faena de la lista (`requested.split(",")[0]`) y mostrar un aviso «Hoy mira una sola faena».
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-12](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-12)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-12](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-12)
 
 ### UI-PAN-13 — Al filtrar o hacer clic en un gráfico no hay ninguna señal visual de que el servidor está recalculando
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · M
@@ -382,7 +382,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** pulsar un equipo, un mes o «Próximos 7 días» no cambia nada en pantalla durante 1–3 s; la persona repite el clic y lo deshace (cada clic sobre la selección vigente la quita).
 - **Corrección:** una prop `pending` compartida (contexto de `LookerFilterBar`/`useCrossFilter`) que baje la opacidad de `.mant-looker` a `opacity-60` con `transition-opacity` y deshabilite `pointer-events` mientras dure la transición; `aria-busy` en el contenedor de datos.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-13](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-13)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-13](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-13)
 
 ### UI-PAN-14 — Planificación antepone tres capas de texto fijo y repite las mismas frases (IA-slop)
 - **Severidad · Categoría · Tamaño:** Medium · IA-slop · S
@@ -399,7 +399,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** antes de la primera fila se leen ≈12 líneas de explicación, dos veces la regla de la «próxima» y dos veces «sin período»; la tira de cifras queda bajo el fold en un portátil de 768 px de alto.
 - **Corrección:** borrar el `<p>` de `planificacion-tab.tsx:86-88` y el `note` de la tabla (`:127`); dejar la pregunta de `TAB_QUESTION` y mover «La próxima = punto en que tocaba + intervalo base» a la `description` de «Faltantes para la próxima mantención» y la del lápiz al `title` del ícono; quitar la descripción de las dos `PanelSection` (el `h2` ya es la pregunta).
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-14](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-14)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-14](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-14)
 
 ### UI-PAN-15 — «Cumplimiento por faena y mecánico» ordena por menor % sin mostrar cuántas pautas hay detrás (el `n` sólo está en el `title`)
 - **Severidad · Categoría · Tamaño:** Medium · Error · S
@@ -412,7 +412,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** un mecánico con una pauta mal cerrada (0 %) aparece al tope sobre otro con 40 pautas al 62 %; en móvil y con teclado no hay forma de ver el tamaño de la muestra. Se juzga a una persona con un `n` de 1.
 - **Corrección:** texto visible «62 % · 40 pautas» (`format` de `CrossFilterBars`) y, bajo 3 pautas, «Pocas pautas» en lugar del %, ordenándolas al final. Pregunta cerrada: «¿Desde cuántas pautas se muestra el % (3 o 5)?»
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-15](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-15)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-15](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-15)
 
 ### UI-PAN-16 — Las columnas de lectura de la tabla de Planificación y su tarjeta móvil no dicen km ni horas
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · S
@@ -428,7 +428,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** «Lectura actual 12.345» y «Próxima a los 14.000» no dicen km u horas; el selector de unidad queda arriba, fuera de vista al bajar a la tabla, y la tarjeta móvil («Tocaba / se hizo 400.000 / 414.394») tampoco.
 - **Corrección:** encabezados «Tocaba a los (km)», «Se hizo a los (km)», «Lectura actual (km)», «Próxima a los (km)» con `symbol`, y la unidad en cada `dd` de la tarjeta móvil; mostrar el `h3` «Detalle por equipo · kilómetros» en lugar de dejarlo `sr-only`.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-16](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-16)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-16](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-16)
 
 ### UI-PAN-17 — La paleta de marca existe en tres versiones con valores distintos: las barras del Panel usan `--mant-green`/`--mant-orange` (hex; el naranja mide 2,06:1), el color ignora el tono y ni DESIGN.md ni la guarda de gráficos las cubren
 - **Severidad · Categoría · Tamaño:** Medium · Error · M
@@ -445,7 +445,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** En el mismo bloque «¿Se cumplen las pautas?», «Cumplimiento por mes» pinta en `--color-primary` (#005c3f) y «Cumplimiento por faena y mecánico» en #27894d: dos verdes lado a lado. En Planificación el gráfico «Faltan» pinta «bien» en `#005c3f` y «alerta» en café `#773100`, y «¿Se hizo a tiempo?» pinta «bien» en `#27894d` y «tarde» en naranja `#f39200`. Una mantención atrasada «rojo más tarde» (`timingTone` = danger) se dibuja del mismo naranja claro que una atrasada 1 %, con la cifra en rojo al lado. Nadie puede decir cuál es «el verde de Chome» al tocar un estilo, y ningún test lo detecta.
 - **Corrección:** Pregunta cerrada: «¿Las barras del Panel y la app salen de los tokens (A: ok = `CHART_COLORS.brand`, warn = `var(--color-signal-ink)`, danger = `CHART_COLORS.danger`, mapeados por `item.tone`; `.mant-looker` y `.mant` pasan a alias de los tokens) o se mantiene la paleta del mockup (B: `--mant-*` y `.mant` declaradas en DESIGN.md como excepción documentada con sus valores, naranja subido a ≥3:1 y `--am` corregido a `#ffd51e`)?» Con A: `cross-filter-bars.tsx:83-86` elige el color por `item.tone`, `compliance-bar.tsx:22` usa `var(--color-chart-1)`, `--mant-green` → `var(--color-chart-1)`, `--mant-orange` → `var(--color-signal)` (con el borde `--color-signal-ink` que ya tiene), `--mant-bg` → `var(--color-surface-2)`, se borra el bloque `.mant-looker` y el texto de `planificacion-tab.tsx:102` pasa a «Verde: a tiempo o antes. Ámbar: algo tarde. Rojo: muy tarde.». En ambos casos: borrar los seis tokens sin uso, actualizar `ESPECIFICACION.md` §14 (pide «correctiva #f39200» y «Próxima #c99a00», que el módulo no implementa) y cubrir la paleta con test (ver UI-TRV-13). Otros módulos: `CrossFilterBars` y `ComplianceBar` sólo los usa el Panel.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-17](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-17)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-17](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-17)
 
 ### UI-PAN-18 (PAN4-1) — Pulsar la patente de un equipo trasladado fija su faena ACTUAL y deja en cero lo hecho en la anterior
 - **Severidad · Categoría · Tamaño:** Medium · Bug · S
@@ -478,7 +478,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** «Hoy» muestra la barra «Pacífico 12 días» y su enlace lleva a `?faena=<Pacífico>`; la página lo ignora y muestra todas las faenas con el título «todas las faenas». Pacífico y Fábrica de Puertas se cerraron el 25-11 y tienen historial.
 - **Corrección:** ofrecer en el selector las inactivas con historial, rotuladas «(inactiva)», como hace el Historial (`loadHistoryWorksites`).
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-20](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-20)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-20](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-20)
 
 ### UI-PAN-21 (PAN4-5) — «Checklist de pauta (formularios)» de «Hoy» no aplica el corte del 01-12 y promedia el porcentaje declarado
 - **Severidad · Categoría · Tamaño:** Medium · Bug · L
@@ -504,7 +504,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el mecánico ve un «Exportar Excel» que sólo le devuelve «No tienes permisos…». Control que no hace nada para su rol.
 - **Corrección:** `{can(session, "mant:export") && <OtExportButton filters={exportFilters} />}` en `page.tsx:120`; si no queda ninguna acción en `actions`, el `div` contenedor tampoco se dibuja.
 - **Fuera de UI:** ninguno (el servidor ya valida; es sólo la visibilidad).
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-1](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-1)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-1](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-1)
 
 ### UI-OT-2 — Tras un conflicto de versión, once acciones reenvían con la versión nueva y pisan sin mostrar el cambio; «Editar orden» y «Corregir tipo de acción» sí la congelan
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · M
@@ -522,7 +522,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** dos sesiones sobre la misma OT: A recibe «cambió en otra sesión», la página se refresca detrás del modal y, al volver a pulsar, la acción pasa con la versión nueva sin que A haya visto qué hizo B (p. ej. B ya asignó al mecánico X y A reasigna a Y). La política además es contradictoria dentro de la misma pantalla: dos diálogos protegen contra eso a propósito y el resto no. El texto «Recarga antes de continuar» pide recargar algo que la app ya refrescó.
 - **Corrección:** decidir una sola política. Propuesta: congelar `expectedVersion` al abrir en `useOtAction` (como ya hacen Editar y Corregir) y, ante el conflicto, mostrar dentro del diálogo «La orden cambió mientras la tenías abierta. Cierra este cuadro y vuelve a abrirlo para ver lo nuevo.» con un botón «Cerrar y ver los cambios»; acotar la expresión regular a `otra sesi[oó]n` (hoy `cambi[oó]` también dispara el refresco con cualquier mensaje que contenga «cambio»).
 - **Fuera de UI:** ninguno (el texto de `STALE_MESSAGE` en servidor puede alinearse después, opcional).
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-2](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-2)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-2](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-2)
 
 ### UI-OT-3 (OT4-11) — «Rechazar» y «Reabrir» no dicen que borran salida, recepción y conformidad, que el equipo vuelve a «En mantención» ni que lo reservado se liberó y no vuelve
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · S
@@ -540,7 +540,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** Quien rechaza o reabre cree que sólo cambia la etiqueta de estado. En realidad se borran de la orden la fecha de salida y las dos recepciones (sólo quedan en el movimiento), el equipo vuelve a figurar en mantención en Flota, el mecánico tendrá que volver a registrar el trabajo y la salida, y los repuestos que tenía reservados ya no están y nadie le dice por qué. Un rechazo en «Por conformidad» borra además la recepción que ya había dado otra persona.
 - **Corrección:** Descripción de Rechazar: «La orden vuelve a «En taller» con el mismo mecánico, que verá tu motivo. Se borran la salida de taller y las recepciones registradas (quedan en los movimientos), el equipo vuelve a figurar en mantención y habrá que registrar de nuevo el trabajo y la salida.» Reabrir: «La orden cerrada vuelve a «En taller». Se borran la salida, la recepción y la conformidad (quedan en los movimientos), el equipo vuelve a figurar en mantención y lo reservado se liberó al cerrar y no se vuelve a reservar: pídelo de nuevo.» Ambos sin «se deshace», porque no se deshace: hay que repetir las etapas.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-3](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-3)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-3](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-3)
 
 ### UI-OT-4 — «Dar conformidad» no avisa que acredita la acción correctiva (CAPA) y cierra el hallazgo; ese aviso vive como párrafo permanente en el aside
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · S
@@ -557,7 +557,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** al dar la conformidad se escribe evidencia en Prevención (acredita la CAPA) y se cierra el hallazgo, un efecto en otro módulo que la persona no ve en el momento de decidir; sólo lo lee, si baja hasta el aside, antes de pulsar. Anular sí lo dice en su diálogo: el mismo dato se trata distinto según la acción.
 - **Corrección:** pasar `hasInspectionCapa` a `ReceiptDialog` y, en `mode="conform"`, mostrar un `Callout tone="info"`: «Nació de un hallazgo de inspección: al dar la conformidad se acredita su acción correctiva (CAPA) y el hallazgo se cierra.»; borrar el párrafo permanente de `ot-aside.tsx:156`.
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-4](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-4)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-4](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-4)
 
 ### UI-OT-5 — Enter en cualquier campo de una línea de «Nueva orden» o «Editar orden» crea o guarda la orden sin terminar de llenarla
 - **Severidad · Categoría · Tamaño:** Medium · Bug · S
@@ -593,7 +593,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** Un clic fuera del modal o un Esc accidental borra la descripción, hasta 24 líneas de trabajos y las observaciones de una orden nueva (en «Editar orden», los cambios), y lo mismo con el texto de la salida o el motivo de un rechazo; reabrir «Nueva orden» además reinicia los valores. El registro desde el PC, en cambio, avisa, y la app del mecánico también protege el cierre con cambios (`components/mantencion/app/ot-sheet.tsx`, `parts-note-sheet.tsx`).
 - **Corrección:** mismo patrón del registro: `onInteractOutside={(e) => e.preventDefault()}` y, al cerrar con valores distintos de `initialValues(props)` / `toFormValues(request)`, `ConfirmDialog` «¿Descartar los cambios?» — «Lo que escribiste se pierde.» (confirmar «Descartar», cancelar «Seguir editando»). En `FinishDialog` y `ReasonDialog`, igual si hay texto escrito.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-6](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-6)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-6](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-6)
 
 ### UI-OT-7 — «Días en taller» muestra «—» en el detalle y en el impreso de una OT que está en taller, mientras la lista dice «3 días»
 - **Severidad · Categoría · Tamaño:** Medium · Bug · S
@@ -611,7 +611,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la misma etiqueta «Días en taller» dice «3 días» en la lista y «—» en el detalle de esa misma orden mientras el equipo sigue en taller, que es justo cuando importa. En el impreso, el bloque «Resultado» dice «· 3 días en taller» y la grilla de abajo «—».
 - **Corrección:** en detalle e impreso, `value={detail.status === "en_ejecucion" ? `${daysText(detail)} (sigue en taller)` : daysStoppedText(detail.daysStopped)}`; extraer una sola función de texto de días (hoy hay `daysText` en `ot-table.tsx`, `daysStoppedText` en `ot-labels.ts` y el `plural` local del impreso).
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-7](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-7)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-7](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-7)
 
 ### UI-OT-8 — Lecturas del equipo sin unidad visible: el Avance dice «Kilómetro 120.500» y los campos de lectura no llevan unidad
 - **Severidad · Categoría · Tamaño:** Medium · Error · S
@@ -630,7 +630,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** «Kilómetro 120.500» se lee como un punto kilométrico, no como un odómetro. En el ingreso y el registro, el campo numérico no dice km ni h; con un equipo sin lecturas previas no hay ninguna unidad a la vista (ESPECIFICACION §14: «unidades siempre visibles»).
 - **Corrección:** Avance: `Odómetro ${formatReading(entry.odometer, "km")}` y `Horómetro ${formatReading(entry.hourmeter, "h")}` (`formatReading` ya agrega la unidad). Campos: mostrar la unidad junto al valor (sufijo «km»/«h» dentro del `Field`, o en la etiqueta: «Odómetro al ingresar (km)», «Horómetro actual (h)»).
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-8](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-8)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-8](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-8)
 
 ### UI-OT-9 — «Revisar y firmar» del registro desde el PC no avisa que, al firmar, el registro no se puede editar (la app del mecánico sí)
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · S
@@ -646,7 +646,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el registro firmado es un documento inmutable con folio (ESPECIFICACION §9, §8.13: sólo se anula). Desde el PC no hay constancia de que firmar es definitivo ni de a nombre de quién se firma, y el mismo flujo en el teléfono sí lo dice.
 - **Corrección:** bajo el resumen de `RecordStepRevisar`, `<p className="text-sm text-[var(--color-text-muted)]">Firmas como {userName}. Después de guardar no se puede editar.</p>`.
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-9](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-9)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-9](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-9)
 
 ### UI-OT-11 (OT4-5, OTN-7) — «Tipo de acción» sin definir tiene tres o cuatro nombres («Sin clasificar», «No informado», «Sin definir») y una correctiva deducida de la casilla se lee como declarada
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · S
@@ -662,7 +662,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** una OT sin tipo dice «Tipo de acción: Correctiva» en la ficha y el PDF; el diálogo de corrección de esa misma OT dice «Sin definir» y el historial «Correctiva → No informado». Quien clasifica no sabe si «Correctiva» es lo que alguien declaró o lo que adivinó la casilla, y el Panel la cuenta como correctiva. El filtro «Tipo» y la leyenda del Panel y del Historial hablan de «Sin clasificar».
 - **Corrección:** Un solo nombre en ficha, formulario y diálogo; en la ficha, rotular lo deducido: «Correctiva (según la casilla Reparación)». Pregunta cerrada: «¿«Sin clasificar» en toda la pantalla, el Panel y el Historial, y «No informado» sólo en el Excel de OT (A, así lo pidió Trinorma para las OT anteriores), o «No informado» en todas partes (B: `ACTION_TYPE_LABELS.sin_clasificar = "No informado"` y se borran `actionTypeText` y `ACTION_TYPE_LABELS_EXPORT`)?»
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-11](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-11)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-11](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-11)
 
 ### UI-OT-12 (OT4-1) — El aviso «Esta orden fue devuelta» muestra el motivo viejo tras una reapertura y sigue visible cuando la OT ya volvió a «Por recibir»
 - **Severidad · Categoría · Tamaño:** Medium · Bug · S
@@ -676,7 +676,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** una OT rechazada con el motivo A, corregida, cerrada y reabierta con el motivo B dice «Motivo: A»; y una OT reabierta sin rechazo previo no muestra aviso. Con la OT ya terminada de nuevo («Por recibir», «Por conformidad») sigue diciendo «fue devuelta una vez», como si todavía hubiera algo que corregir.
 - **Corrección:** buscar el último evento `rejected` o `reopened`, con su rótulo (`otEventLabel`), y mostrar el aviso sólo con `detail.status === "en_ejecucion"`, igual que `lastRejection` del teléfono.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-12](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-12)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-12](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-12)
 
 ### UI-OT-13 (NAV-8, OTN-8) — «Por asignar» y «Asignadas» dibujan 3 a 5 de 9 columnas vacías o repetidas, no muestran cuándo se pidió ni quién, y la lista no muestra ni filtra el tipo de acción
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · M
@@ -691,7 +691,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** En la pestaña donde se decide a quién asignar, «Estado» repite «Por asignar» en todas las filas, «Mecánico» dice «Sin asignar» y tres columnas dicen «—»: hay que barrer columnas vacías para encontrar folio, equipo y tipo. No se ve cuánto lleva esperando cada pedido ni quién lo pidió, y tampoco se pueden ver ni filtrar correctivas contra preventivas (el Panel sí las separa).
 - **Corrección:** `OtTable` recibe `tab`: en «Por asignar» y «Asignadas» omite Ingreso, Entrega estimada y Días en taller (y Estado y Mecánico en «Por asignar»); en «Por asignar» muestra «Pedida el», «Hace» (días) y «Solicitante»; en el resto de las pestañas queda como está. Agregar «Tipo de acción» como columna y como filtro en «Más filtros» (el filtro es opcional y toca `work-orders/query.ts`).
 - **Fuera de UI:** ninguno para las columnas (la fila ya trae los datos); servidor sólo para el filtro por tipo de acción (`work-orders/query.ts`), opcional.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-13](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-13)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-13](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-13)
 
 ### UI-OT-18 (UI-3) — El detalle de la OT dibuja bloques vacíos con texto de relleno: «Trabajos anexos» y «Mantenciones solicitadas» («No hay líneas en esta lista.»), «Repuestos» («Sin solicitudes de compra»), «Observaciones», «Registros y origen» y filas «—»
 - **Severidad · Categoría · Tamaño:** Medium · IA-slop · S
@@ -708,7 +708,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** En el navegador el relleno ocupa más de un tercio del alto de la página y el scroll para revisar el estado real se duplica; la acción que sí importa («Registrar trabajo», «Registrar salida») queda arriba. Una reparación pura muestra una tarjeta de mantenciones con el título largo del talonario y «No hay líneas en esta lista.»; el anexo con Reparación sin ítems hace lo mismo y todas las OT sin observaciones muestran una tarjeta con «Sin observaciones.». Son tarjetas de relleno que no deciden nada y alargan la página (la solicitud ya dice qué pidió en «Datos de la orden»).
 - **Corrección:** `if (items.length === 0) return null` en la sección de ítems (para anexo y mantención, sin condición por tipo) y `if (!detail.observations) return null` en `OtObservationsSection`; «Repuestos» se pliega a una línea «Sin compras ni consumos» con el botón «Solicitar compra» en `actions` (`ot-sections.tsx:315,398`); en el lateral se omite «Todavía no hay registros enlazados…» cuando no hay registros (`ot-aside.tsx:120`; el cómo se firman ya lo dice «Registrar trabajo») y las filas con «—» de «Datos de la orden» no se dibujan.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-18](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-18)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-18](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-18)
 
 ### UI-NP-3 — Al cambiar de pestaña queda el «Estado» exacto de la anterior y la pestaña sale vacía aunque su cifra sea mayor que 0
 - **Severidad · Categoría · Tamaño:** Medium · Bug · S
@@ -738,7 +738,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** en «En compra», «En recepción» y «Cerradas» toda fila lee «0 de 3»: es siempre cero por construcción, no informa nada y además se confunde con «aún no llega nada». Quien mira «En recepción» necesita saber cuánto falta por llegar, que es justo lo que no se muestra. Además «2 de 3» no dice de qué es el 3 sin leer el encabezado.
 - **Corrección:** en las pestañas distintas de «Por revisar» cambiar la columna por «Líneas» con el total («3 líneas», mono tabular) o, mejor, por «Llegó» (líneas llegadas de las esperadas) usando un conteo que ya calcula el servicio; en «Por revisar» dejar «Líneas pendientes» con el texto «2 de 3 pendientes». Una sola definición de columnas por pestaña en `parts-notes-table.tsx`.
 - **Fuera de UI:** ninguno para el total (`totalLines` ya viene); si se elige «Llegó», servidor: `listPartsNotes` entrega las llegadas por nota.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-4](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-4)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-4](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-4)
 
 ### UI-NP-5 — «Por conciliar» no tiene dónde buscar: el código promete la barra superior y esa barra está apagada en la ruta
 - **Severidad · Categoría · Tamaño:** Medium · Faltante · L
@@ -754,7 +754,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la pestaña, que paga 50 filas por página, no tiene ningún campo para buscar un folio de registro, una OT o un repuesto; el `searchKeys` del `DataTable` y su texto de vacío «Ningún repuesto coincide con la búsqueda» son inalcanzables. Con más de una página, conciliar un registro concreto obliga a paginar a mano.
 - **Corrección:** dibujar en «Por conciliar» el mismo `FilterSearchInput param="q"` rotulado («Buscar por registro, orden o repuesto») y filtrar en servidor; quitar `searchKeys` y el comentario que lo atribuye a la barra superior.
 - **Fuera de UI:** servidor — `listPendingConciliation` acepta `q` (registro, OT, faena, producto) y lo aplica antes de paginar.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-5](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-5)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-5](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-5)
 
 ### UI-NP-6 (NAV-3) — La misma acción se llama «Sacar de bodega» (y «apartear») en el lote y «Reservar de bodega» en la ficha
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · S
@@ -768,7 +768,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** es la misma decisión (apartar stock de la faena para la OT, sin movimiento de kárdex: ADR D8) con dos nombres; «sacada de bodega» además se lee como entrega física, y la ficha y el mecánico dicen «Reservado». Quien resuelve en lote no sabe si lo que hizo coincide con el botón de la ficha.
 - **Corrección:** unificar en «Reservar de bodega»: botón del lote «Reservar de bodega», titular «2 líneas reservadas de bodega.», `DONE.bodega = ["reservada de bodega", "reservadas de bodega"]` (en el cliente y en `bulk-actions.ts`), título de la descripción de rechazo «no se compran ni se reservan de la bodega». Actualizar `bulk-lines-bar.test.tsx` y los textos de resultado del lote (`bulk-lines.ts:78,83`).
 - **Fuera de UI:** ninguno (el texto de la acción del lote está en `bulk-actions.ts`, capa de UI).
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-6](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-6)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-6](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-6)
 
 ### UI-NP-7 — Dos botones casi iguales en cada línea («Enviar a compra» y «Comprar») y, con una sola línea, las mismas salidas repetidas en la cabecera y en la línea: siete acciones
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · M
@@ -782,7 +782,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** en la misma fila de acciones conviven un botón que compra ya (sin confirmación, por decisión del usuario) y otro que sólo abre un borrador de solicitud para editarlo; por el rótulo no se distinguen y quien busca «comprar» presiona el segundo, queda en un formulario de solicitud y deja la línea pendiente creyendo que la envió. Con una sola línea, además, puede rechazar toda la nota queriendo rechazar una línea.
 - **Corrección:** dejar «Enviar a compra» como único rótulo de la acción inmediata y renombrar el otro a su resultado: «Armar solicitud…» (con `title`: «Abre la solicitud con esta línea para completarla antes de enviar»); mostrarlo `variant="ghost"`. Pregunta cerrada: ¿«Comprar» (revisar antes de enviar) sigue ofreciéndose a quien resuelve (A) o queda sólo para `mant:np:purchase` (B)? Con una sola línea pendiente, ocultar los botones de la línea y dejar los de la cabecera; con varias, dejar «Aceptar y enviar a compra» en la cabecera y renombrar los de la línea a «Enviar esta línea a compra» y «Rechazar esta línea», con «Comprar» (o «Armar solicitud…») en un menú «Más». Pregunta cerrada: «¿Con una sola línea pendiente se ocultan los botones de la línea y quedan los de la cabecera (A) o conviven con los nombres «Enviar esta línea a compra» y «Rechazar esta línea» (B)?»
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-7](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-7)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-7](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-7)
 
 ### UI-NP-8 — La misma cola se llama «Por revisar», «por resolver» y «Pendiente»
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · L
@@ -796,7 +796,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el Panel dice «por resolver» y el clic aterriza en una pestaña que dice «Por revisar»; «Mis pendientes» dice «Pendiente / Resolver nota». Son el mismo conjunto de notas con tres verbos, y «revisar» (mirar) no es lo que hace jefatura (resolver líneas), así que la cifra del Panel no se reconoce al llegar.
 - **Corrección:** un solo nombre, «Por resolver»: `INBOX_TAB_LABELS.por_revisar = "Por resolver"` (el valor de URL `por_revisar` no cambia), vacío «No hay notas por resolver», y el rótulo de la cola `statusLabel` «Por resolver»; actualizar D14 del ADR y los comentarios de `inbox.ts`/`list-filters.ts`.
 - **Fuera de UI:** servidor (opcional) — `statusLabel` de `notesBranch` en `work-queue-sources.ts:302` es texto generado en SQL.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-8](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-8)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-8](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-8)
 
 ### UI-NP-9 — Cantidades de la ficha de OT, de los diálogos de reserva/liberación y de «Por conciliar» sin unidad, y donde la hay sale el código crudo
 - **Severidad · Categoría · Tamaño:** Medium · Error · L
@@ -812,7 +812,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** «Reservado: 20», «12 libres en Santa Fe» o «Descontar ahora» sobre «× 5» no dicen si son litros, metros o unidades: quien reserva, libera o concilia decide una cantidad sin ver su unidad. Donde sí aparece, sale `bidon` (sin tilde ni plural) en vez de «2 bidones»; el listado de la OT y las cifras de la reserva ni siquiera usan la fuente mono con tabulares.
 - **Corrección:** usar `formatQty(n, unit)` en todos esos sitios dentro de un `<span className="font-mono tabular-nums whitespace-nowrap">` (cifra+unidad no se parten), y pasar `part.unit`/`line.unit`/`option.unit`; en la PWA, la misma regla con el rótulo de unidad (`unitLabel`) en `ot-parts-section.tsx:25` y `my-notes-sheet.tsx:28`. Extraer una sola función (`quantityWithUnit`) que los reemplace.
 - **Fuera de UI:** servidor — `PendingConciliationRow` (`lib/services/mantencion/parts/types.ts:291`) y `listPendingConciliation` agregan `unit`.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-9](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-9)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-9](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-9)
 
 ### UI-NP-10 — Una línea con llegada parcial se ve terminada: cadena toda «hecha» e insignia verde «Reservado»
 - **Severidad · Categoría · Tamaño:** Medium · Bug · S
@@ -826,7 +826,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** pidió 5, llegaron 2 y se usaron 2 → la cadena dice «Llegó 2/5 → Usado 2/2» con los cuatro pasos en «hecho», sin paso actual en negrita, y la insignia es verde «Reservado»; la PWA marca la misma línea como incompleta («Llegó 2 de 5», tono info). La jefatura ve cerrado un pedido al que le faltan 3 y puede dejar de perseguir la compra.
 - **Corrección:** en `lineProgress` exigir `arrived >= quantity` en ambos modos (`complete = arrived > 0 && arrived >= line.quantity && (!usage || used >= arrived)`) para que «Llegó 2/5» quede como paso actual; y que `stageMeta` devuelva «Llegó una parte» (`variant: "info"`) cuando `line.arrived < line.quantity`. Agregar el caso `quantity 5, arrived 2, used 2` a `parts-notes-inbox.test.tsx` (hoy sólo cubre 2/2).
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-10](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-10)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-10](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-10)
 
 ### UI-NP-11 — Desde la OT en el PC no se puede pedir repuestos con una nota: sólo «Solicitar compra», y `/nueva?ot=` no tiene ningún enlace que lo use
 - **Severidad · Categoría · Tamaño:** Medium · Faltante · M
@@ -840,7 +840,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la sección «Repuestos» de la OT ofrece únicamente la vía directa de compra («solicítalo desde aquí»), que se salta la nota de pedido y con ella la opción de reservar de la bodega de la faena que el ADR define como primera salida (D2). Quien tiene `mant:np:create` y no `repuestos:create` no ve ningún camino para pedir desde la OT. El soporte de `?ot=` de la página nueva quedó huérfano.
 - **Corrección:** agregar en `OtPartsRequestsSection` (acción de la `SectionCard` y en el vacío) un botón «Pedir repuestos» → `/mantencion/notas-pedido/nueva?ot=<id>` visible con `mant:np:create` y OT abierta, y reescribir el vacío: «Pide repuestos con una nota: jefatura los reserva de la bodega o los compra.» dejando «Solicitar compra» como secundario. Pregunta cerrada: ¿«Pedir repuestos» (nota) y «Solicitar compra» conviven en la OT (A) o la compra directa queda sólo en Solicitudes (B)?
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-11](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-11)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-11](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-11)
 
 ### UI-NP-12 — «Exportar Excel» de la bandeja abre un diálogo sin ningún control
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · M
@@ -853,7 +853,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** un clic abre un modal que sólo repite lo que va a pasar y exige un segundo clic en «Descargar» (con un ícono de embudo); los filtros ya están en la URL de la página. Es un paso de más frente a `ExportLink` (descarga GET, mismo rótulo «Exportar Excel», ícono `EXPORT_ICON`, `secondary`) que el repo fija para este caso (`app/(app)/AGENTS.md`, A6).
 - **Corrección:** cambiar a `ExportLink href={`/api/mantencion/notas-pedido/export?${query}`}` armando el query con `exportParamsOf`; la descripción de lo que trae el archivo («una fila por línea… el historial va en otra hoja») pasa a `aria-label`/`title` del enlace.
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-12](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-12)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-12](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-12)
 
 ### UI-NP-13 — El estado de una nota de pedido se nombra, se pinta y se dibuja distinto en la app, la bandeja, la ficha del equipo, la ficha de la OT y el Excel
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · L
@@ -874,7 +874,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** El mecánico ve su nota «Anulada» en rojo y «Llegó una parte»; jefatura la ve «Anulada» gris y «Recibida parcial» (y así sale en el Excel, donde la línea «Pedido» se llama «Pendiente»). La línea que jefatura marca «Reservado» el mecánico la ve «Llegó 2 de 5»: al hablar por teléfono no se entienden. Dentro de jefatura la misma nota aparece en tres formas (`NoteStatusBadge`, `Badge` suelto, texto plano sin tono): «Cerrada» es verde en la bandeja y gris plana en la OT; «Recibida parcial» (algo falta) sale verde de éxito; «Aceptada» y «En gestión» están en la pestaña de trabajo de jefatura pero van en azul de «espera de terceros», mientras el comentario del mapa dice que lo que espera a jefatura va en naranja.
 - **Corrección:** Mover `NOTE_STATUS_TEXT`/`NOTE_STATUS_TONE` a `lib/mantencion/` (módulo puro, junto a `contracts.ts`) y que la app derive su `STATE_TEXT` de ahí; `equipment-parts-card.tsx:34` y `ot-parts-overview.tsx:87` pasan a `<NoteStatusBadge status={note.status} />`; ajustar el mapa (`cerrada` y `anulada` neutros, `recibida_parcial` `warning`); `RESOLUTION_TEXT` del Excel igual a `STAGE_TEXT` (Pedido / En compra / Reservado / Rechazado), sin paréntesis de rol. Preguntas cerradas: «¿«Recibida parcial» (A, igual que jefatura) o «Llegó una parte» (B, lenguaje del taller) en la app y en la web?»; «¿«Anulada» en gris (A) o en rojo (B) en ambas?»; «¿«En gestión» y «Aceptada» (líneas aún pendientes) pasan a naranja como «Enviada» (A) o se queda el azul y se corrige el comentario del mapa (B)?»
 - **Fuera de UI:** servidor — el texto del Excel (`RESOLUTION_TEXT` en `lib/services/mantencion/parts-notes/export.ts:41`) y su import desde `components/`.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-13](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-13)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-13](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-13)
 
 ### UI-NP-14 (NP4-5) — Anular una recepción o una guía después de liberar a mano parte de la reserva falla con «Ya se usó en una orden de trabajo» sin que nada se haya usado
 - **Severidad · Categoría · Tamaño:** Medium · Bug · L
@@ -904,7 +904,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** al leer la OT, un rechazo de una línea se lee como resolución de la nota entera y una reserva no dice qué se reservó; hay que abrir la nota para saberlo.
 - **Corrección:** etiquetas «Línea reservada», «Línea rechazada», «Línea enviada a compra» según el `changeSet`, con «2 × Filtro de combustible» y el código de la nota como enlace en la línea de detalle del evento.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-15](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-15)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-15](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-15)
 
 ### UI-NP-35 — «Enviada», «Urgente» y «Equipo detenido» comparten la misma píldora naranja, y en la cola «Por resolver» la columna «Estado» repite lo que ya dice la pestaña
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · M
@@ -920,7 +920,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** quien resuelve notas no ve de un vistazo cuál exige acción inmediata (equipo detenido) frente a una nota recién enviada: las cuatro se ven iguales. Dentro de la pestaña «Por resolver», la columna «Estado» repite la palabra de la pestaña o dice «Enviada», que el supervisor lee como otra cola. Contradice DESIGN.md (naranja = pendiente, urgencia sólo cuando hay acción real) y la regla A5 (una dimensión, una representación).
 - **Corrección:** separar prioridad de estado. La prioridad («Equipo detenido», «Urgente») va con su propia forma junto al código de la nota —ícono `AlertTriangle` de lucide más texto en `text-[var(--color-danger-ink)]` para «Equipo detenido» y en `text-[var(--color-signal-ink)]` para «Urgente», sin píldora—; el estado dentro de una cola va en tono `neutral` (cambiar `enviada: "signal"` a `"neutral"` en `NOTE_STATUS_TONE`), y el naranja queda sólo para el contador de la pestaña. En la pestaña «Por resolver» la columna «Estado» se renombra «Etapa» y dice en qué punto está la nota («Enviada», «Aceptada»), nunca el nombre de la cola. Pregunta cerrada: ¿la prioridad va junto al código (A, recomendado) o en una columna «Prioridad» propia (B)?
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-35](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-35)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-35](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-35)
 
 ### UI-REG-1 — «Volver a la lista» desde la pestaña «Todos» cae en «Por revisar» y pierde la página
 - **Severidad · Categoría · Tamaño:** Medium · Bug · S
@@ -971,7 +971,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el diálogo desaparece y la única señal es que la insignia de la cabecera cambia a «Observado» tras la revalidación. Con conexión lenta se puede creer que no se envió y reenviar, dejando dos observaciones iguales para el mecánico.
 - **Corrección:** en el `onSuccess` agregar `toast.success(result.message ?? "Observación enviada al mecánico.")`.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-3](MOCKUP_MANTENCION_2026-11-28.html#UI-REG-3)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-3](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REG-3)
 
 ### UI-REG-4 — La selección por lote deja elegir registros propios que el servidor va a saltar
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · L
@@ -986,7 +986,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** «Seleccionar todos los de esta página» y la casilla de cada fila incluyen lo que la persona firmó o ejecutó. La barra dice «Marcar 12 como revisados» y el toast informa después «10 marcados; 2 los firmaste o ejecutaste tú». El conteo del botón no es el real.
 - **Corrección:** pasar el id de la sesión al proveedor y no dibujar casilla ni contar los registros con `registeredById === sesión`. Eso cubre el caso común (firma propia); cubrir también «ejecutó» exige `executorUserId` en `RecordListRow`.
 - **Fuera de UI:** servidor (opcional): `records-query.ts` debe devolver `executorUserId` por fila para cubrir el caso «ejecutó»
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-4](MOCKUP_MANTENCION_2026-11-28.html#UI-REG-4)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-4](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REG-4)
 
 ### UI-REG-5 — El diálogo de «Anular» no dice que los repuestos vuelven a la bodega
 - **Severidad · Categoría · Tamaño:** Medium · Faltante · S
@@ -999,7 +999,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** quien anula una correctiva con repuestos descontados de bodega no sabe que se genera un ingreso de stock (ni que la anulación se rechaza si la faena de la bodega está cerrada). Anula por un error de lectura y mueve inventario sin saberlo.
 - **Corrección:** agregar al texto «Si el registro descontó repuestos de la bodega, vuelven al stock.» (sin condicionar, el diálogo no conoce el dato). Mantener «No se puede deshacer.».
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-5](MOCKUP_MANTENCION_2026-11-28.html#UI-REG-5)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-5](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REG-5)
 
 ### UI-REG-6 — El estado «por revisar» de un registro dice «Pendiente» en el Excel y «Por revisar» en pantalla
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · S
@@ -1022,7 +1022,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** tras un traslado, el supervisor de destino ve en «Por revisar» (y en la cifra del Panel) registros de la faena de origen, los selecciona con «Seleccionar todos» y el lote falla en parte con un mensaje que no explica la causa; en el detalle el botón no aparece.
 - **Corrección:** exponer `canAct` en `RecordListRow` (misma regla `canActOnRecord`), excluir esas filas de la selección y de `loadRecordReviewCounts`, y mostrarlas con «De otra faena: sólo lectura».
 - **Fuera de UI:** servidor — `records-query.ts` (`listRecords`, `loadRecordReviewCounts`)
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-7](MOCKUP_MANTENCION_2026-11-28.html#UI-REG-7)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-7](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REG-7)
 
 ### UI-REG-8 (UI4-4) — Registros firmados y el Historial dicen «Todas las faenas» a quien sólo ve las suyas
 - **Severidad · Categoría · Tamaño:** Medium · Error · S
@@ -1031,7 +1031,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** quien tiene alcance limitado lee que ve la empresa entera, contra la regla escrita en `lib/auth/worksite-label.ts:6-8`.
 - **Corrección:** pasar `allWorksitesLabel={allWorksitesLabel(equipmentScope(viewer) === "all")}` desde `registros/page.tsx` y `historicos/page.tsx` como ya hacen Equipos y OT.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-8](MOCKUP_MANTENCION_2026-11-28.html#UI-REG-8)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-8](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REG-8)
 
 ### UI-REG-24 — En Registros firmados la columna «Estado» dice «Cerrada» para una correctiva cuya OT sigue «Por recibir»
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · S
@@ -1047,7 +1047,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** jefatura lee «Cerrada» como «la OT está cerrada» y deja de mirar una orden que aún espera recepción o conformidad.
 - **Corrección:** renombrar la rama sin taller de las correctivas a «Fuera de taller» (el equipo ya salió) y el encabezado de la columna a «Resultado»; no reusar palabras del ciclo de la OT («Cerrada», «Por recibir»). La misma función `RecordState` pinta la tarjeta móvil.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-24](MOCKUP_MANTENCION_2026-11-28.html#UI-REG-24)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-24](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REG-24)
 
 ### UI-HIS-1 — La columna «Lectura» del Historial muestra el número crudo del formulario, sin unidad ni separador
 - **Severidad · Categoría · Tamaño:** Medium · Error · L
@@ -1062,7 +1062,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** en la misma columna conviven «40.312 km» (registro), «12.345 km · 1.234 h» (OT) y «14568» o «0» (formulario). Sin unidad no se sabe si 5400 son km o h, y un «0» (dato no informado) se lee como lectura real. Es la regla de unidad km/h visible de la especificación §14.
 - **Corrección:** al armar la fila del historial, si el texto es numérico, formatearlo con `formatReading(valor, unidad del equipo)` (unidad de `effectiveUnitSql` del equipo vinculado) y mostrar «—» para «0» o vacío; si el equipo no está vinculado o el texto no es numérico, dejar el texto original con la nota «sin unidad».
 - **Fuera de UI:** servidor: `maintenance-work.ts` (`loadHistoricalRows`) debe resolver la unidad del equipo y normalizar `readingText`
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-1](MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-1)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-1](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-1)
 
 ### UI-HIS-2 — La cifra de trabajos aparece tres veces seguidas en el Historial (A5)
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · S
@@ -1077,7 +1077,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** «N trabajos del … al …», el tile «Trabajos N» y la pestaña «Todos (N)» dicen lo mismo en menos de 300 px. La regla A5 y el propio comentario de `HistorySummary` («los conteos por tipo no se repiten aquí») piden una sola representación; con un filtro de tipo activo, «Todos (N)» además difiere de las otras dos y confunde.
 - **Corrección:** quitar el tile «Trabajos» de la tira (quedan «Horas hombre» y «Días en taller») y dejar la frase de arriba, que también cubre la vista «Equipos por mes».
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-2](MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-2)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-2](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-2)
 
 ### UI-HIS-3 (NAV-18) — El Historial apila tres controles segmentados (vista, tipo, agrupar) más cinco filtros y dos acciones antes de la primera fila, y «Agrupar» repite lo que ya hace la matriz «Equipos por mes»
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · L
@@ -1093,7 +1093,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** hay cuatro formas de cortar el mismo conjunto por equipo y mes (matriz, agrupar por equipo, agrupar por mes, filtro de equipo por enlace). La persona no sabe cuál usar, y «Agrupar» con paginación reparte un equipo entre páginas (el encabezado debe aclarar «en esta página»). Son tres niveles de control antes de la primera fila; la regla A5 («una dimensión, una representación») pide un solo control por dimensión.
 - **Corrección:** Pregunta cerrada: «¿(A) quitar «Agrupar» y dejar la matriz «Equipos por mes» como única vista agregada, con la tabla ordenable; o (B) fundir vista y agrupación en un solo control «Ver como: Lista | Por equipo | Por mes | Equipos por mes»?» En ambos casos, mover el tipo de acción (Todos + cuatro tipos) a «Más filtros», de modo que quede un solo control segmentado antes de la primera fila.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-3](MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-3)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-3](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-3)
 
 ### UI-HIS-4 — El período del Historial es un `Select` de tres opciones, contra la regla de período
 - **Severidad · Categoría · Tamaño:** Medium · Error · M
@@ -1107,7 +1107,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el mismo gesto («cuánto hacia atrás») se hace con un `SegmentedControl` en el Panel, con un `Select` en el Historial y con dos fechas sueltas en Registros. El `Select` esconde las opciones y al elegir «Rango de fechas» aparecen dos pickers que desplazan la barra.
 - **Corrección:** ¿A o B? (A) Historial con `SegmentedControl` «12 meses | Todo | Rango» más los dos `DatePicker` cuando es rango, y Registros con `PeriodControl mode="range"` en `PageHeader.actions`; (B) declarar una excepción por escrito en `DESIGN.md` para filtros de fecha de listas. Hoy no hay ninguna de las dos.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-4](MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-4)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-4](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-4)
 
 ### UI-HIS-5 — Si falla la importación del historial, el mensaje de error se pierde en un toast
 - **Severidad · Categoría · Tamaño:** Medium · Bug · S
@@ -1121,7 +1121,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el `Callout` de error de la línea 159 es código muerto. Un fallo como «No se pudo importar. No se guardaron cambios.» dura unos segundos en un toast, el panel vuelve a la vista previa con «Importar respuestas de formularios» habilitado y la persona puede reintentar sin haber leído el motivo, sobre una carga de hasta 10.000 filas.
 - **Corrección:** usar `useOperation()` (modo mensaje) para `commit` y llamar `toast.success` en su `onSuccess`, para que el `Callout` persistente funcione; o quitar el `Callout` y mostrar `commit.message` bajo el botón.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-5](MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-5)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-5](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-5)
 
 ### UI-HIS-6 — Identificar equipo y faena de una respuesta es definitivo y el formulario no lo dice
 - **Severidad · Categoría · Tamaño:** Medium · Faltante · L
@@ -1135,7 +1135,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** al guardar, el trabajo pasa a contar en el historial del equipo y en el Panel, y no existe camino en pantalla para corregir un equipo equivocado (el servicio rechaza cualquier cambio posterior). El botón «Guardar» y el aviso no dicen que es definitivo, y «conciliar» es de las acciones con consecuencias que el estándar pide confirmar.
 - **Corrección:** ¿A o B? (A) agregar al aviso «Una vez guardado, no se puede cambiar desde la plataforma.» y un `ConfirmDialog` con el equipo y la faena elegidos y el verbo «Identificar»; (B) permitir re-identificar con motivo y bitácora (toca servidor).
 - **Fuera de UI:** servidor (sólo en B): `historical-import.ts` `linkHistoricalRecord` debe aceptar un cambio con motivo
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-6](MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-6)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-6](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-6)
 
 ### UI-HIS-15 — «Ver todo el historial de este equipo» abre un Historial vacío porque los registros firmados cuentan desde el 01-12-2026; la pantalla promete lo contrario y no lo explica
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · S
@@ -1152,7 +1152,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** en la tarea «todo lo que se le hizo a un equipo el mes pasado» la ruta natural —ficha, «Ver todo el historial»— termina en cero trabajos para un equipo con 12 registros firmados, dos de ellos de noviembre; la persona concluye que el equipo no se mantuvo. La salida real es Registros firmados con filtro de equipo y fechas (5 clics más) o el listado sin período de la ficha. Es la misma regla de corte que UI-PAN-2 describe para el Panel.
 - **Corrección:** hasta el corte, un aviso fijo sobre la tabla (con `equipo` o con un período que toque antes del 01-12): «Los registros firmados en la plataforma cuentan desde el 01-12-2026. Antes de esa fecha están en Registros firmados.» con enlace a `/mantencion/registros?equipo=…` (fechas con `FORMS_CUTOVER_DATE` y `formatDate`, como en UI-PAN-2); y la descripción: «Todo lo que se le hizo a los equipos: formularios anteriores y órdenes de trabajo; desde el 01-12-2026 también los registros firmados.» Pregunta cerrada: «¿El Historial de un equipo (`?equipo=`) cuenta lo mismo que la ficha, con los registros firmados anteriores al 01-12-2026 (A, toca servidor: usar `mode: "timeline"` con `equipo`), o sólo se avisa la diferencia (B)?»
 - **Fuera de UI:** ninguno con B (la regla del corte es intencional y está documentada); servidor sólo con A.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-15](MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-15)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-15](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-15)
 
 ### UI-EQ-2 (UI4-3, EQ-18) — «Incorporar desde la flota» depende del buscador de la barra superior, pero la barra lo oculta en esa ruta
 - **Severidad · Categoría · Tamaño:** Medium · Bug · S
@@ -1168,7 +1168,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el patrón también calza `/mantencion/equipos/incorporar`, así que no hay caja de búsqueda y `searchQuery` queda siempre vacío. Con decenas de vehículos por incorporar sólo se puede filtrar por faena y recorrer la tabla a ojo; el mensaje vacío menciona una búsqueda que no existe. Lo único que cae es el tiempo, pero es la tarea de la pantalla.
 - **Corrección:** en `top-bar.tsx` cambiar el patrón a `/^\/mantencion\/equipos\/(?!incorporar$)[^/]+$/` y actualizar su comentario («Importar» y la ficha). Otro módulo afectado: ninguno (sólo esa regex). Agregar `expect(hidesShellSearch("/mantencion/equipos/incorporar")).toBe(false)` en `components/layout/top-bar-own-search.test.ts` (hoy no cubre `/mantencion/equipos/*`). Alternativa: darle al panel su propio buscador rotulado «Código, patente o tipo».
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-2](MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-2)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-2](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-2)
 
 ### UI-EQ-3 — Los filtros de «Equipos» muestran 7 controles a la vez sin «Más filtros (N)»
 - **Severidad · Categoría · Tamaño:** Medium · Error · M
@@ -1183,7 +1183,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** A2 pide 4-6 primarios y el resto tras «Más filtros (N)». En 1280 px la barra ocupa dos filas y en 390 px siete controles apilados empujan la lista bajo el pliegue. «Estimación GPS» además repite la dimensión de estado de «Mantención» (A5).
 - **Corrección:** dejar primarios faena, tipo, pauta y «Mantención»; pasar «Estimación GPS», «En taller» y «Mostrar dados de baja» a `overflowFilters` de `FilterToolbar` con `activeCount` y `overflowTitle="Más filtros de equipos"`; los chips actuales ya existen. Otro módulo afectado: ninguno (prop existente de `FilterToolbar`).
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-3](MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-3)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-3](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-3)
 
 ### UI-EQ-4 (EQ4-2) — «Sin lecturas» no dice qué falta ni cómo salir, y «Falta completar» no los cuenta
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · S
@@ -1192,7 +1192,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** los camiones que pasaron a horas quedan «Sin lecturas» con tres rayas y nadie les dice que falta la lectura inicial en «Editar plan de mantención» ni cuántos son; no se pueden planificar.
 - **Corrección:** en la ficha: «Falta la lectura inicial. Cárgala en «Editar plan de mantención» o espera la primera firma.»; en «Falta completar» una línea «N equipos sin lecturas» con enlace a `?estado=sin_lecturas`.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-4](MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-4)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-4](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-4)
 
 ### UI-EQ-5 (EQ4-4) — «Falta completar» dice «Sólo falta su marca y su pauta» incluso para vehículos bloqueados que no se pueden incorporar
 - **Severidad · Categoría · Tamaño:** Medium · Error · S
@@ -1201,7 +1201,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el aviso promete algo falso para esos vehículos; en «Incorporar desde la flota» aparecen deshabilitados con «asígnalo en Vehículos» sin enlace al vehículo.
 - **Corrección:** contar `!blocker` en «Sólo falta su marca y su pauta», decir aparte «N necesitan arreglo en Flota» y enlazar cada bloqueo a `/flota/<id>`.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-5](MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-5)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-5](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-5)
 
 ### UI-EQ-6 (EQ4-3) — La importación de equipos no dice en qué unidad quedará cada uno: «Listas» dice «kilómetros» para camiones que nacen en horas
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · M
@@ -1210,7 +1210,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** quien carga un camión con 250.000 (km) cree que queda en kilómetros; nace en horas y la lectura inicial queda 250.000 h sin aviso.
 - **Corrección:** columna «Se medirá en» en la vista previa de cada fila (con la unidad efectiva) y un aviso cuando la lectura no es razonable para esa unidad; en «Listas», rotular el tipo con la unidad efectiva.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-6](MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-6)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-6](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-6)
 
 ### UI-EQ-14 — En «Incorporar desde la flota» el marcado de móvil mete un `<p>` dentro de una `<dl>` y el lector de pantalla no anuncia por qué el vehículo no se puede incorporar
 - **Severidad · Categoría · Tamaño:** Medium · Error · S
@@ -1240,7 +1240,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la tarjeta dice «23 órdenes» y el enlace «Ver todas» muestra las 3 abiertas; las cerradas (lo que se le hizo el mes pasado) quedan fuera sin aviso. Además `q=KA-1` trae también KA-10…KA-19: mezcla OT de otros equipos en la lista de «este» equipo.
 - **Corrección:** usar el parámetro exacto `equipo=${vehicleId}` (ya existe en `OT_FILTER_PARAMS`) en vez de `q`, pasar `vehicleId` a `EquipmentLifeSection` y rotular según lo que abre: «Ver las abiertas en la lista de órdenes» (`estado=abiertas`) más, si hay cerradas, «Ver las cerradas» (`estado=cerrada`). Pregunta cerrada: «¿Dos enlaces (abiertas y cerradas) o uno solo a la pestaña con más órdenes?»
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-2](MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-2)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-2](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-2)
 
 ### UI-FIC-3 — «Incorporar a Mantención» desde la ficha lleva a la lista general sin el vehículo elegido
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · M
@@ -1253,7 +1253,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la persona viene de la ficha de un vehículo concreto, pulsa el botón y cae en una tabla con todos los vehículos pendientes, donde debe volver a encontrarlo, marcarlo y completar marca y pauta (y, por UI-EQ-2, sin buscador). Es la doble digitación que esa pantalla decía evitar.
 - **Corrección:** enlazar a `/mantencion/equipos/incorporar?vehiculo=${ctx.vehicle.id}`; la página lee `searchParams.vehiculo` y el panel arranca con ese vehículo marcado, la lista filtrada a él (con «Ver todos los pendientes») y el foco en su marca. Tras incorporar, volver a la ficha.
 - **Fuera de UI:** ninguno (la página y el panel; sin servicio).
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-3](MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-3)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-3](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-3)
 
 ### UI-FIC-4 — «Desde hoy» en «Días en taller» de una OT ya terminada el mismo día
 - **Severidad · Categoría · Tamaño:** Medium · Bug · S
@@ -1269,7 +1269,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** una reparación de un día de hace tres semanas (cerrada, con salida) se lee «Desde hoy», como si el equipo hubiera entrado hoy y siguiera allí; justo la OT que se busca al preguntar «qué se le hizo el mes pasado». La línea de tiempo ya evita esto con «nada si salió el mismo día» (`equipment-timeline.tsx:22-29`).
 - **Corrección:** `row.workshopExitAt ? (days === 0 ? "Mismo día" : plural(days, "día", "días")) : (days === 0 ? "Desde hoy" : plural(...))`. Aplicar el mismo cambio a `ot-table.tsx:29` (superficie OT).
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-4](MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-4)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-4](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-4)
 
 ### UI-FIC-5 — El foco se pierde al abrir y al cerrar «Editar plan de mantención»
 - **Severidad · Categoría · Tamaño:** Medium · Error · S
@@ -1297,7 +1297,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el camino es ficha → bajar bajo 6 tarjetas → leer 10 trabajos agrupados por año → «Ver todo el historial de este equipo» (periodo «todo») → cambiar el período a mano. Si el equipo tiene más de 10 trabajos, nada dice que la lista está cortada, y si hubo 14 el mes pasado la tarjeta enseña 10 mezclados con otros meses. Arriba hay dos «Historial» parecidos («Historial de cambios» de la ficha y «Historial de mantenciones») con peso visual distinto.
 - **Corrección:** (a) en la cabecera de la tarjeta, enlaces «Mes pasado» y «Últimos 3 meses» con `historyHref(base, { vehicleId, period: "personalizado", from, to, view: "historial" })`; (b) pie «Mostrando 10 de {timeline.total}» cuando haya más (el dato ya viaja en `timeline.total`); (c) subir la tarjeta sobre «Notas de pedido y repuestos usados» o anclarla desde la cabecera. Pregunta cerrada: «¿Mover «Historial de mantenciones» a la columna principal (L) o dejarlo abajo con (a) y (b) (S)?»
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-6](MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-6)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-6](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-6)
 
 ### UI-FIC-7 (UIN-1) — La cabecera de la ficha junta hasta 5 botones y tres puertas de edición para el mismo equipo
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · M
@@ -1312,7 +1312,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** «Crear orden de trabajo» (la tarea de todos los días) compite con cuatro secundarios; para cambiar un dato del equipo hay que adivinar entre «Editar plan de mantención» (pauta, lectura, baja), «Editar vehículo» (identidad) y «Propietario y ubicación», y la faena no se cambia en ninguno (se dice sólo dentro de los diálogos). A 390 px los botones envuelven en tres filas. En el teléfono la cabecera ocupa tres filas antes de las pestañas (medida del 26-11); la regla A2 de `app/(app)/AGENTS.md` pide una acción principal.
 - **Corrección:** Agrupar las tres ediciones en un único menú «Editar» (`DropdownMenu`: «Plan de mantención», «Datos del vehículo», «Propietario y ubicación», «Trasladar de faena» sólo con `flota:transfer`). Pregunta cerrada: «¿Quedan visibles «Crear orden de trabajo» y «Exportar Excel» (A) o sólo «Crear orden de trabajo» y el resto en «Más acciones», como la ficha de la OT (B)?» Otro módulo afectado: `app/(app)/flota/[id]/_ficha/ficha-chrome.tsx` lo comparten las pestañas Resumen, Flota y Combustible.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-7](MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-7)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-7](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-7)
 
 ### UI-FIC-14 — Dos enlaces de la ficha del equipo (folio de la nota y de su OT) miden 16 px de alto (axe target-size, serious)
 - **Severidad · Categoría · Tamaño:** Medium · Error · S
@@ -1372,7 +1372,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** en una misma pantalla, «Agregar ítem en Frenos», columna «Actividad», tarjeta «Actividades por intervalo» y contador «12 ítems». Quien lee la lista («41 actividades») no sabe que son los «ítems» que el mecánico marca en el teléfono.
 - **Corrección:** una sola palabra, «ítem», en jefatura: «Ítems por intervalo», columna «Ítem», «Ítems» en la lista, «Esta pauta aún no tiene ítems», placeholder «Nombre del ítem en {sistema}», «Primer ítem del sistema».
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-3](MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-3)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-3](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-3)
 
 ### UI-REP-1 (UI4-12) — La ficha del repuesto muestra el filtro «Filtrar en esta página…» de la barra superior sin ninguna lista que filtrar
 - **Severidad · Categoría · Tamaño:** Medium · Error · S
@@ -1385,7 +1385,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la barra superior ofrece un campo de filtro (y el atajo `/`) en una ficha cuyo contenido no responde a él; escribir no hace nada. Es el mismo defecto que el TRV-04 del informe del 2026-10-05 y que el patrón de «ficha del equipo» ya resolvió.
 - **Corrección:** agregar `/^\/mantencion\/repuestos\/[^/]+$/` a `OWN_SEARCH_PATTERNS` en `top-bar.tsx` (con su comentario: «la ficha de un repuesto no tiene lista que la shell pueda filtrar»).
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REP-1](MOCKUP_MANTENCION_2026-11-28.html#UI-REP-1)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REP-1](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REP-1)
 
 ### UI-IMP-1 — «Descargar PDF» de la orden de trabajo y del registro firmado es un enlace plano: sin estado de carga ni de error mientras Chromium genera el documento
 - **Severidad · Categoría · Tamaño:** Medium · Faltante · M
@@ -1400,7 +1400,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** Al pulsar no pasa nada visible durante varios segundos, la persona vuelve a pulsar y se renderizan (y se auditan) varios PDF. Si el servidor responde 403/404/502, `download` convierte el texto de error («No se pudo generar el PDF de la orden/del registro») en un archivo fallido del navegador o en una pestaña con texto, sin mensaje en pantalla ni forma de reintentar.
 - **Corrección:** Un botón de cliente con `Button loading` que haga `fetch(pdfHref)`, muestre «Generando…», descargue el `blob` o `toast.error("No se pudo generar el PDF. Inténtalo de nuevo.")` (o el mensaje del servidor) y se desactive mientras corre, siguiendo el patrón de `app/(print)/entregas/[id]/print/print-trigger.tsx:9-27`. Una sola pieza compartida para el PDF de la OT, el del registro, el informe y `PanelPdfLink`.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-1](MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-1)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-1](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-1)
 
 ### UI-APP-4 (APP4-8) — «No pudimos abrir la app» no tiene «Reintentar» y puede mostrar el mensaje crudo del servidor, y «Preparando la app…» no tiene salida si falla la lectura local
 - **Severidad · Categoría · Tamaño:** Medium · Faltante · S
@@ -1414,7 +1414,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** Si la plataforma contestó con 5xx al abrir (mensaje «La plataforma no respondió bien. Intenta de nuevo en unos minutos.») o IndexedDB falla, la persona queda en una pantalla sin botón. En una PWA instalada no hay barra del navegador ni botón de recargar: tiene que cerrar y volver a abrir la app. «Necesitas señal para entrar» y «Acceso revocado» sí traen botón; este estado no. Si la lectura local falla después del arranque, «Preparando la app…» se queda para siempre sin mensaje.
 - **Corrección:** Pasar `action` a `Broken`: botón «Reintentar» (`window.location.reload()`, mismo estilo que `NeedSignal`). En `useDeviceData` registrar el error en estado y, pasados unos segundos sin datos, mostrar `Broken` con «No pudimos leer los datos de este teléfono.» y el mismo botón. El texto del cuerpo debe ser fijo y en español, no el mensaje crudo de la respuesta.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-4](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-4)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-4](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-4)
 
 ### UI-APP-5 — El estado «pendiente de envío» se llama de cuatro maneras en la app del mecánico («En el teléfono», «Sin enviar», «Por enviar», «hay cambios sin enviar») y el rechazo también cambia de nombre
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · S
@@ -1428,7 +1428,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** En el inicio, el mismo registro dice «Con señal · 2 registros por enviar» arriba y «En el teléfono» abajo; una OT dice «Sin enviar» y una nota de pedido «Por enviar». Para alguien que lee poco, parecen estados distintos y no sabe si «En el teléfono» ya llegó.
 - **Corrección:** Un solo vocabulario con una constante compartida: pendiente, enviando = «Enviando…», enviado = «Enviado», necesita sesión = «Falta entrar», rechazado = «Rechazado» (y la sección «Por corregir» sólo para los registros que se corrigen); `RECENT_STATE_LABEL.pending`, el `dtag` de OT (`ot-lists.tsx:42`), los textos de `ot-sheet.tsx:166,225`, `parts-notes-model.ts:70,86` y `DoneScreen` leen la misma constante (la explicación «Está guardado en el teléfono. Se enviará solo…» queda). Pregunta cerrada: «¿«Por enviar» (A: ya lo dicen el resumen del inicio y «Mis notas») o «Sin enviar» (B: con el ícono de reloj del `.pill.pend`) como única palabra para lo pendiente?»
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-5](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-5)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-5](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-5)
 
 ### UI-APP-6 — Un envío que reintenta por falla de la plataforma se ve igual que uno recién guardado: no hay estado «Reintentando» ni motivo
 - **Severidad · Categoría · Tamaño:** Medium · Faltante · M
@@ -1443,7 +1443,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** Si la plataforma falla (5xx, límite de peticiones), la cola reintenta con espera creciente hasta 15 minutos y la persona ve «Con señal · 1 registro por enviar» sin ninguna pista de que está fallando; recién a las 24 h aparece el aviso amarillo. Un mecánico que quiere irse de la faena no sabe si esperar o buscar señal. El motivo (`lastError`) sólo lo ve TI en el heartbeat.
 - **Corrección:** Agregar al modelo de «Mis últimos registros» un estado «Reintentando» cuando `status === "pending" && attempts > 0 && lastError`, con la pastilla «Reintentando» y, en `SignalLine`, «Con señal · la plataforma no responde, se reintenta solo». En `DoneScreen`, mismo texto en vez de «cuando vuelva la señal» si hay señal.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-6](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-6)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-6](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-6)
 
 ### UI-APP-7 — «Ver ese registro» de la preventiva repetida abre una página de jefatura, que para un registro ajeno da 404 y saca de la app
 - **Severidad · Categoría · Tamaño:** Medium · Bug · M
@@ -1456,7 +1456,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** El aviso «Ya hay una preventiva parecida» es precisamente el momento en que el mecánico necesita ver qué se hizo. El enlace abre el escritorio de la plataforma fuera del alcance de la PWA (`scope: /m/mantencion`), y si la preventiva la hizo otro mecánico (lo habitual) muestra un 404. Quien lo toca pierde su lugar en el flujo.
 - **Corrección:** Quitar el enlace y abrir ese registro dentro de la app con `RecordDetailBody` en una hoja, buscándolo en `useFleetHistory().byVehicle[row.eq.id]` por `analysis.duplicate.id` (ya está en el teléfono y funciona sin señal); si no está en el historial, no mostrar el enlace. Texto del botón: «Ver ese registro».
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-7](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-7)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-7](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-7)
 
 ### UI-APP-8 — En «¿Qué vas a corregir?» cerrar el diálogo (Esc o tocar fuera) elige «Preventiva» y abre un registro
 - **Severidad · Categoría · Tamaño:** Medium · Bug · S
@@ -1469,7 +1469,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** Es una elección entre dos opciones iguales, pero se modela como «confirmar/cancelar». Tocar el fondo oscuro, Esc, o Enter con el foco inicial (que cae en «Preventiva») crea un registro preventivo de corrección sin que la persona haya elegido. Si era una correctiva, firma un registro del tipo equivocado o pierde un minuto en volver.
 - **Corrección:** Que cerrar no elija nada: ocultar el fondo clicable y Esc para este diálogo, y rotular los dos botones como elecciones iguales (`dbtn` ambos, «Preventiva» y «Correctiva») más un «Cancelar» aparte que vuelva al inicio sin abrir nada. Puede resolverse con un `ChoiceDialog` de tres salidas junto a `SaveOrDiscardDialog` en `dialog.tsx`.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-8](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-8)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-8](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-8)
 
 ### UI-APP-9 — Los estados de la OT y de las notas en la app del mecánico usan hex sueltos y otro tono que en jefatura («Por recibir» verde, «Cerrada» gris), tres rojos para el mismo significado y un comentario que dice lo contrario del código
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · S
@@ -1487,7 +1487,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** «Por recibir» es ámbar (pide acción) en jefatura y verde (tranquilo) en el teléfono; «Cerrada» es verde en jefatura y gris en el teléfono; «Asignada» y «Por conformidad» son grises en jefatura y verdes en el teléfono. El verde significa «terminado» en un lado y «en curso» en el otro, y el comentario del mapa afirma que `trabajo_terminado` es ámbar. Un cambio de tono de «rechazado» o «en espera» exige tocar cinco archivos y los colores de error no coinciden entre sí.
 - **Corrección:** Pregunta cerrada: «¿El teléfono sigue los tonos de jefatura (A: `trabajo_terminado` ámbar, `cerrada` verde, `asignada`/`recepcionada` gris) o jefatura sigue la lógica del teléfono (B: sólo `en_ejecucion` ámbar, el resto verde suave y `cerrada` gris)?» Con A, derivar `TAG_STYLE` de `OT_STATUS_TONES` (un solo mapa tono → clase `.dtag`) en vez de hex sueltos; con B, corregir el comentario y `OT_STATUS_TONES`. En ambos casos, definir en `.mant` `--rj`, `--rjt`, `--pn`, `--pnt` (rechazo y pendiente, fondo y texto), usarlos en CSS y en los dos mapas TSX (clases `.dtag.warn/.dtag.bad`), unificar `--err` y el rojo de botón y borrar `--ort`, `--ord`, `--gl`.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-9](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-9)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-9](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-9)
 
 ### UI-APP-11 (APP4-2) — «Crear registro corregido» no lleva la OT: el borrador nace sin vínculo y la OT no se puede terminar
 - **Severidad · Categoría · Tamaño:** Medium · Bug · L
@@ -1542,7 +1542,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** una OT con 1,25 h hombre dice «1,25 h» en su ficha y «1,3 h» en el Historial y en el equipo; 1,15 h se ve «1,1 h». Quien suma horas por equipo en pantalla obtiene un total distinto del Excel (que escribe el número exacto) y de la ficha de la OT.
 - **Corrección:** en `lib/mantencion/format.ts` usar `maximumFractionDigits: 2` para `formatHours` (la app mide en pasos de 0,5, no cambia) y reemplazar `laborHoursText` por `formatHours` (conservando el `—` de `null`). Un solo formateador de horas para las cinco superficies. Otros módulos: `lib/mantencion/format.ts` es sólo de Mantención.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-1](MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-1)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-1](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-1)
 
 ### UI-TRV-2 — El mismo equipo se nombra de seis maneras entre Panel, Registros, Historial, OT, Equipos y Repuestos; sólo OT (escritorio) y Equipos (escritorio) usan `VehicleIdentity`
 - **Severidad · Categoría · Tamaño:** Medium · Error · L
@@ -1563,7 +1563,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** El mismo camión sale «SGCP-84 / KA-140 · Faena» en el Panel, «KA-140 / Camión · SGCP-84» en OT y Equipos (escritorio), «KA-140 · SGCP-84» en Registros e Historial, «KA-91 · KBTP-42» en una línea sans en la ficha del repuesto y «KA-115 DZTH-66», «KA-115 / DZTH-66» o «KA-115 / Camión · Scania» en tres vistas de Equipos. Una fila no se cruza de un vistazo con una OT o con un aviso que nombra códigos; en la tabla de Preventivo ordenar por «Equipo» ordena por código mientras la celda muestra la patente, así que la columna parece desordenada. Registros no muestra el tipo de equipo y desde la OT hay que volver a Equipos y buscar el código para ver estado y lecturas. La jefatura recibe códigos («KA-142») en la app y en las OT y patentes («SJFC-34») en el Panel: para cruzar un camión del gráfico con su OT tiene que abrir la ficha, que es lo que el docblock de `VehicleIdentity` (`components/fleet/vehicle-identity.tsx:3-12`) dice haber corregido en la auditoría 2026-11-13 (T3).
 - **Corrección:** Pregunta cerrada: «¿Código primero con `VehicleIdentity` como Equipos y OT (A, regla de `components/AGENTS.md`) o patente primero en el Panel como el mockup aprobado del Looker (B, con la excepción declarada en DESIGN.md y en `components/AGENTS.md`)?» Con A: `EquipmentCell` compone `VehicleIdentity code plate type href` (código mono primero, «Tipo · patente» debajo, `href` a la ficha o al historial) y los rótulos de gráficos usan `vehicleIdentityParts().primary`; Registros: `<VehicleIdentity code={equipment.code} plate={equipment.noPlate ? "Sin patente" : equipment.plate} type={equipment.type} />` (el snapshot ya trae `type`); Historial: lo mismo, para lo cual `MaintenanceHistoryRow` debe traer `vehicleCode`, `vehiclePlate` y `vehicleType`; OT: `OtTable` móvil y escritorio con `VehicleIdentity` y `href={vehicleFichaHref(row.vehicleId, "mantencion")}` sólo para quien puede abrir la ficha (mismo criterio de `VEHICLE_FICHA_AREA_PERMISSIONS.mantencion`; `mecanico` no), y `OtHeaderSection` con `DetailItem label="Equipo"` + `VehicleIdentity` enlazado; Equipos: `VehicleIdentity` en la tarjeta móvil (con `plate={row.noPlate ? "Sin patente" : …}`), en la columna «Equipo» del panel de incorporar (quitando el `<div>` de patente) y en la fila de «Asignar equipos» (sin `href`); Repuestos: reemplazar `vehicleLabelOf`/`VehicleName`/`LineVehicle` por `<VehicleIdentity code plate type={[brand, model]} href={access.vehicleHref?.(id)} />` en la tabla y en las tarjetas móviles y borrar `vehicleLabelOf`. En cualquier caso, `sortValue` de `preventive-tables.tsx:17` debe ser lo que se muestra primero (`row.plate || row.code` si se elige B). Con B hay que cambiar la regla y `VehicleIdentity` para todo Mantención.
 - **Fuera de UI:** servidor (sólo Historial): `lib/services/mantencion/maintenance-work.ts` debe entregar código, patente y tipo por fila.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-2](MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-2)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-2](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-2)
 
 ### UI-TRV-3 — Siete `loading.tsx` de Mantención (Órdenes de trabajo, Registros, Notas de pedido) no usan `PageContainer`: el esqueleto sale sin margen ni ancho máximo y salta al cargar
 - **Severidad · Categoría · Tamaño:** Medium · Error · S
@@ -1581,7 +1581,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** Al navegar a esas pantallas el esqueleto ocupa el ancho completo del pozo, sin los 32 px laterales (el título móvil queda pegado al borde), y al resolver la página el contenido se encoge y se mueve (en `nueva` y en las fichas, a 896/1408 px). No reserva el alto de pestañas y filtros (Notas de pedido). Además, `SkeletonPage` no lleva `aria-busy` ni nombre (los otros `loading` del módulo lo ponen a mano). Es el defecto de la regla 3 de `app/AGENTS.md` («ALWAYS wrap content with PageContainer»); `equipos`, `pautas`, `catalogos`, `repuestos` y `panel` sí la cumplen.
 - **Corrección:** Envolver cada `loading.tsx` con `<PageContainer>` del mismo `width` que su página (`wide` en las listas, `workbench` en `[id]`, `form` en `nueva`); en Notas de pedido, un `Skeleton` de 36 px para las pestañas y otro para la barra de filtros antes de las filas, como `panel/loading.tsx`; y agregar `aria-busy="true"` y `role="status"` con `<span className="sr-only">Cargando…</span>` dentro de `SkeletonPage` (primitiva compartida: `components/ui/skeleton.tsx:37-45`, 160 usos en la plataforma; sólo suma atributos). Una corrección sólo en `SkeletonPage` no basta (no conoce el ancho): el `PageContainer` se pone en cada ruta.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-3](MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-3)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-3](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-3)
 
 ### UI-TRV-4 — Sólo el Panel tiene `error.tsx`: OT, Notas de pedido y Catálogo caen al error global («Volver al inicio»), y la app del mecánico y los impresos caen al `global-error` genérico que no dice que el trabajo está guardado
 - **Severidad · Categoría · Tamaño:** Medium · Faltante · M
@@ -1596,7 +1596,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** Si falla la consulta de la lista o del detalle de OT, de Notas de pedido o del Catálogo de repuestos, la persona sale a «Algo salió mal» con salida a Inicio en vez de volver a su pantalla de trabajo diario (el detalle no ofrece «Ir a la lista»). En la app del mecánico, si un registro viejo del IndexedDB rompe un render, ve una página en blanco con tipografía del sistema, sin los estilos `.mant` y sin saber que su borrador y su cola de envío siguen en el teléfono; un mecánico en terreno puede borrar los datos del sitio por miedo a perder el trabajo. Un impreso con error muestra «Error inesperado» dentro del PDF descargado.
 - **Corrección:** `app/(app)/mantencion/ot/error.tsx` con el patrón de `panel/error.tsx` (título «No se pudieron cargar las órdenes de trabajo», «Intentar de nuevo», «Reportar» y «Ir a Órdenes de trabajo» → `/mantencion/ot`); `app/(app)/mantencion/notas-pedido/error.tsx` y `repuestos/error.tsx` con el mismo patrón («Volver a Notas de pedido» / «Volver al Catálogo de repuestos»); `app/(mecanico)/error.tsx` (con `.mant`, `Splash`, mensaje «No pudimos mostrar esta pantalla. Lo que registraste sigue guardado en este teléfono.» y botones «Reintentar» y «Salir al inicio de la app») y `app/(print)/error.tsx` (mensaje breve y «Reintentar»), ambos con `reportBoundaryError`. No cambia el comportamiento del servidor.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-4](MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-4)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-4](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-4)
 
 ### UI-TRV-5 — Dos formateadores de «lo que falta» dan textos distintos para la misma cifra: «pasada por 312 km» / «Vencida por 312 km» / «Vencida por 0 km»
 - **Severidad · Categoría · Tamaño:** Medium · Poco intuitivo · S
@@ -1610,7 +1610,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el equipo con 312 km de atraso dice «pasada por 312 km» en su ficha y en el teléfono y «Vencida por 312 km» en el Panel; con la lectura justo en el hito, la ficha dice «ya corresponde» y el Panel «Vencida por 0 km», aunque el estado de ambos es «Vencida».
 - **Corrección:** que el Panel use `remainingText`/`formatReading` de `lib/mantencion/format.ts` (borrar `symbolOf` y la copia) y unificar el texto: «faltan N km» / «pasada por N km» / «ya corresponde». Si se prefiere «Vencida por», cambiarlo en los dos lados.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-5](MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-5)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-5](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-5)
 
 ### UI-TRV-6 (TRV-10) — Doce archivos de código de Mantención superan el techo de 500 líneas (el mayor, `maintenance-work.ts`, 904) y `ot-action-dialogs.tsx` junta ocho diálogos mientras `OtActions` recibe ~30 props con datos repetidos
 - **Severidad · Categoría · Tamaño:** Medium · Error · L
@@ -1644,7 +1644,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** los días 26–31 y 1–6 que rellenan la cuadrícula se leen mal con baja visión y son clicables: se puede elegir «27 de octubre» creyendo estar en noviembre. WCAG 1.4.3 (AA).
 - **Corrección:** quitar `showOutsideDays` (`fixedWeeks` ya está en `:150`, así que la cuadrícula conserva su alto) o, si se mantienen, `outside: "text-[var(--color-text-muted)]"` en lugar de `opacity-35` (hoy el texto y su fondo mezclan al 35 %). Primitiva compartida (tamaño M): la usan los mismos módulos de UI-TRV-14 (Prevención (42), Mantención (11), TI (9), Combustibles (9), Flota (7), Facturación (3), Bodega (3), Compras (2), Admin (2) y, de a uno, Solicitudes, Seguimiento, Recepción, Entregas, Contratos y `ExportDialog`); el cambio se ve en todos sus calendarios.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-15](MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-15)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-15](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-15)
 
 ### UI-TRV-16 — El breadcrumb de la barra superior se corta sin elipsis cuando la página tiene 4 o más acciones («Pane», «Ma», «Órdenes de trab»)
 - **Severidad · Categoría · Tamaño:** Medium · Error · M
@@ -1661,7 +1661,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el breadcrumb es la única forma de saber dónde se está y volver («Equipos», «Órdenes de trabajo»); queda ilegible justo en las pantallas con más acciones (ficha: Crear orden, Exportar, Editar plan, Propietario y ubicación, Editar vehículo).
 - **Corrección:** dar al contenedor del breadcrumb `shrink-0 max-w-[40%]` y `truncate` a cada tramo (`[&_a]:truncate`, `[&_span]:truncate`) para que la elipsis sea real; y cuando `actions` tenga más de 3 hijos, mover las secundarias a un menú «Más acciones» (como ya hace la OT) o a una segunda fila. En la ficha eso es lo que propone UI-FIC-7 (un menú «Editar» con «Propietario y ubicación» y «Editar vehículo»). Primitiva compartida (tamaño M): `top-bar.tsx` dibuja el breadcrumb de todas las pantallas que pasan `breadcrumb` a `PageHeader` (Prevención, Admin, Combustibles, Mantención, TI, Flota, Facturación, Bodega, Compras, Soporte, Solicitudes, Recepción, Seguimiento, Entregas, Aprobaciones…); medir una página de Prevención con tres acciones antes de fijar el 40 %.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-16](MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-16)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-16](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-16)
 
 ### UI-TRV-17 — Tras cerrar con Esc un diálogo con un campo enfocado al abrir (Rechazar/Reabrir OT, Observar registro, Rechazar/Anular nota) o los de la ficha del equipo, el foco cae en `<body>`
 - **Severidad · Categoría · Tamaño:** Medium · Error · M
@@ -1695,7 +1695,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el catálogo de repuestos (de uso diario de compras y de la jefatura al pedir) queda al final del grupo, debajo de un bloque de tres sub-ítems de configuración siempre abierto, y a su lado hay otro «Catálogos de mantención»: dos «catálogo» con significados distintos a una pantalla de distancia.
 - **Corrección:** mover la entrada «Catálogo de repuestos» al manifiesto de `mantencion_equipos` antes de «Configuración» (con `permissions: ["repuestos:catalog"]`) o registrarla dentro de «Configuración» como cuarto hijo. Pregunta cerrada: ¿«Catálogo de repuestos» va junto a Notas de pedido (A) o dentro de Configuración (B)? Renombrar «Catálogos de mantención» a «Marcas, talleres y tipos» evita la confusión en ambos casos.
 - **Fuera de UI:** permisos/paridad — `modules/*/manifest.ts` y `lib/services/module-toggles-routes.ts:240` (el prefijo `/mantencion/repuestos` pertenece al módulo `repuestos`; si el ítem cambia de manifiesto el interruptor debe seguir siendo el de `repuestos`).
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NAV-1](MOCKUP_MANTENCION_2026-11-28.html#UI-NAV-1)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NAV-1](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NAV-1)
 
 ### UI-NAV-2 (UI4-7, PER-5) — `/mantencion` manda a «Prohibido» a quien sólo tiene Notas de pedido, Catálogo de repuestos o ejecución de OT, aunque el menú se las muestra
 - **Severidad · Categoría · Tamaño:** Low · Bug · L
@@ -1725,7 +1725,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** en el navegador pasa con el rol principal y con «Registros firmados», no sólo con el supervisor de notas: dos cifras para la misma palabra, y la jefatura cree que faltan registros o que el número del menú está atrasado. Si la jefatura global está activa, un supervisor con `mant:np:manage` ve el contador naranja «Por revisar 7» (le dice «trabajo tuyo») y el menú sin número; para quien compra (`purchase`) el número es un subconjunto de la pestaña por diseño (D34). Las tres cifras del menú (OT, Notas, Registros) siguen «Mis pendientes», no las pestañas. El comportamiento está documentado, pero la pantalla no lo explica.
 - **Corrección:** no tocar el cálculo; en la pestaña, rotular el naranja sólo cuando la cifra coincide con lo propio, o sumar `title`/`aria-label` en el número del menú («3 notas por resolver que te tocan a ti»; en Registros, «76 de los 81 registros por revisar son tuyos», o rotular el menú «Por revisar (tuyos)»). Pregunta cerrada: ¿el supervisor debe ver el naranja en «Por revisar» (A) o sólo la jefatura que tiene las notas asignadas (B)?
 - **Fuera de UI:** servidor — la pestaña necesitaría conocer las faenas «propias» de la sesión (`resolveOwnership`).
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NAV-3](MOCKUP_MANTENCION_2026-11-28.html#UI-NAV-3)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NAV-3](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NAV-3)
 
 ### UI-PAN-22 — Si una consulta de Planificación, Correctivo o Preventivo falla, cae el Panel entero sin degradar por bloque
 - **Severidad · Categoría · Tamaño:** Low · Faltante · M
@@ -1738,7 +1738,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** una sola consulta caída (p. ej. la matriz de checklist) reemplaza pestañas, filtros y los datos que sí cargaron por un mensaje genérico; desde `error.tsx` sólo se puede reintentar o ir a Equipos, no a otra pestaña del Panel.
 - **Corrección:** envolver cada cargador en `Suspense` + `ErrorBoundary` por sección (o `track` como en «Hoy») y mostrar en su celda «No se pudo cargar esta sección. Intentar de nuevo» con botón que haga `router.refresh()`.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-22](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-22)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-22](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-22)
 
 ### UI-PAN-23 — El Excel de Planificación anota «La última mantención queda fuera del período elegido» aunque esa pestaña no tiene período, y la hoja «Filtros» omite el período que sí aplicó
 - **Severidad · Categoría · Tamaño:** Low · Bug · L
@@ -1781,7 +1781,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** una faena cerrada (hay 2 desde el 25-11) o un equipo dado de baja en un enlace antiguo aparece como un chip «Faena: 7b3f9c…» que no se entiende.
 - **Corrección:** `displayValue` «Faena inactiva» / «Equipo inactivo» cuando el id no está entre las opciones.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-25](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-25)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-25](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-25)
 
 ### UI-PAN-26 — `loading.tsx` reserva sólo el esqueleto de «Hoy» para las cuatro pestañas
 - **Severidad · Categoría · Tamaño:** Low · Mejora · S
@@ -1794,7 +1794,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** al abrir un enlace a Planificación, Correctivo o Preventivo aparece la franja de «Hoy» y dos secciones, y al llegar el contenido la página salta (pestañas, barra de filtros, pozo gris).
 - **Corrección:** agregar un `Skeleton` de la tira de pestañas (`h-11`) y de la barra de filtros (`h-9`) y dejar la franja `h-14` sólo cuando no haya `pestana`; como `loading.tsx` no lee `searchParams`, basta con un esqueleto neutro de tira de pestañas + filtros + una sección.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-26](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-26)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-26](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-26)
 
 ### UI-PAN-27 — «Exportar Excel» de «Hoy» queda deshabilitado con el motivo sólo en `title`
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -1806,7 +1806,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** mientras los gráficos cargan (chunk de recharts) el botón aparece apagado y, en táctil o con teclado, el motivo nunca se ve; se lee como «no tengo permiso».
 - **Corrección:** con `tables.length === 0` mostrar el botón con `loading` y rótulo «Exportar Excel» (preparando) y, pasado el montaje, `aria-describedby` a un texto `sr-only` + el mismo mensaje visible bajo el botón en `text-xs`.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-27](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-27)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-27](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-27)
 
 ### UI-PAN-28 — La matriz de checklist muestra «8 pautas» sin decir cuántas hay en el período
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -1819,7 +1819,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** «8 pautas» junto a «Pautas cerradas 120» se lee como una contradicción; no hay forma de ver las otras 112 más que filtrando.
 - **Corrección:** texto «Las últimas 8 de 120 pautas del período · 42 ítems» con el total de `summary.total`.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-28](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-28)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-28](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-28)
 
 ### UI-PAN-29 — Las patentes del eje de «Horas y registros por equipo» se superponen en un teléfono de 360 a 520 px
 - **Severidad · Categoría · Tamaño:** Low · Bug · S
@@ -1833,7 +1833,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** las patentes se montan unas sobre otras y no se leen; hay que ir a las píldoras de abajo para saber qué barra es cuál.
 - **Corrección:** `interval="preserveStartEnd"` con `minTickGap={8}` y `angle={-35}`, o subir el umbral de `DenseChart` a un `useMediaQuery("(max-width: 640px)")` propio para este gráfico.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-29](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-29)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-29](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-29)
 
 ### UI-PAN-30 — «Equipos con correctivo, de N controlados» puede mostrar un numerador mayor que N
 - **Severidad · Categoría · Tamaño:** Low · Bug · L
@@ -1846,7 +1846,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** si dos equipos con correctivo en el período se dieron de baja después, la tira dice «Equipos con correctivo 41, de 39 controlados».
 - **Corrección:** calcular el denominador sobre los equipos de la unión o restringir el numerador a `fuelVehicles.isActive`; si es lo segundo, decirlo en el `secondary` («activos»).
 - **Fuera de UI:** servidor — `loadCorrectiveStats` (conteo con `isActive`) si se elige restringir el numerador.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-30](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-30)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-30](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-30)
 
 ### UI-PAN-31 — Los estados vacíos de las tablas y gráficos de las tres pestañas no traen acción (A4)
 - **Severidad · Categoría · Tamaño:** Low · Faltante · S
@@ -1859,7 +1859,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el vacío aparece justo cuando hay filtros activos y el texto manda a «probar con otro período» sin un botón; hay que subir a la barra a buscar «Borrar filtros».
 - **Corrección:** `action` con `<Button variant="secondary" onClick={…}>Borrar filtros</Button>` (el mismo `clearFiltersHref` de la barra) en los tres `EmptyState` y en `DataTable emptyAction`; en los `<p>` de los gráficos, el mismo enlace «Borrar filtros» cuando hay chips activos.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-31](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-31)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-31](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-31)
 
 ### UI-PAN-32 — Planificación reimplementa `DashboardSection` con un `PanelSection` propio y las otras pestañas usan el compartido
 - **Severidad · Categoría · Tamaño:** Low · IA-slop · S
@@ -1898,7 +1898,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la celda de 8,5 rem crece a 6–7 líneas y rompe la altura de la tira; las cláusulas repiten lo que el gráfico «Estado de las pautas hoy» ya dice con cifra.
 - **Corrección:** `secondary` «N de M equipos con pauta · hoy»; las cláusulas de sin lecturas y sin preventiva ya están en el gráfico de al lado y la de preventiva declarada, en su nota.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-34](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-34)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-34](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-34)
 
 ### UI-PAN-35 — El pozo gris `.mant-looker` existe sólo en tres de las cuatro pestañas y suma una superficie con relleno sobre el panel del tablero
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -1910,7 +1910,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** «Hoy» es blanco a ras y las otras tres pestañas son una caja gris con 20 px de relleno que reduce 40 px el ancho útil de los gráficos y deja la barra de pestañas fuera del pozo y los filtros dentro; cambiar de pestaña cambia el fondo de toda la pantalla.
 - **Corrección:** quitar el pozo (con UI-PAN-17 ya no hay `--mant-bg`) y poner la barra de filtros sobre el fondo del lienzo, como en «Hoy».
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-35](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-35)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-35](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-35)
 
 ### UI-PAN-36 (NAV-2) — Los meses del eje de «Trabajos de mantención por tipo» se pisan con 12 barras
 - **Severidad · Categoría · Tamaño:** Low · Bug · S
@@ -1920,7 +1920,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** «dic 2025ene 2026feb 2026…» sin separación (visto el 26-11 y reproducido el 28-11 en el Historial); el eje de tiempo del gráfico no se lee sin pasar el cursor.
 - **Corrección:** `interval="preserveStartEnd"` con `minTickGap={12}` y el año sólo en enero («ene 26»), o rotar las etiquetas.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-36](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-36)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-36](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-36)
 
 ### UI-PAN-37 (PAN-5) — La franja «Hoy» pinta «Registros por revisar» en tono de alerta a quien no puede revisar
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -1929,7 +1929,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** quien ve el Panel sólo para leer (sin `mant:records:review`) ve en naranja un pendiente que no le corresponde.
 - **Corrección:** `tone` sólo con el permiso; sin él, la cifra en tono neutro y sin enlace a la pestaña de revisión.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-37](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-37)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-37](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-37)
 
 ### UI-PAN-38 (PANN-12) — El Excel de «Hoy» no valida el orden ni el tope del rango
 - **Severidad · Categoría · Tamaño:** Low · Bug · L
@@ -1972,7 +1972,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** dos palabras iguales una al lado de otra; el enlace no dice qué hace (abre las 21 OT abiertas) y un lector de pantalla anuncia dos «Órdenes de trabajo» seguidas.
 - **Corrección:** etiquetas de acción: «Ver las 21 abiertas» (con el conteo `open` que la sección ya calcula) y «Ver equipos»; en la sección de equipos, el segundo enlace «Ver órdenes abiertas».
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-45](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-45)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-45](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-45)
 
 ### UI-OT-14 (OTN-10) — Ingreso, salida, recepción y conformidad permiten elegir fechas futuras o anteriores a la etapa previa; el servidor las rechaza al final y la app del mecánico las bloquea
 - **Severidad · Categoría · Tamaño:** Low · Mejora · S
@@ -1989,7 +1989,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el calendario ofrece mañana o el mes que viene y el error llega recién al enviar, en el pie del diálogo y no junto al campo; en la recepción tampoco se acota contra la salida (el servidor rechaza «anterior a la salida»).
 - **Corrección:** `max={chileNowLocal()}` en los cuatro `DateTimePicker`; en Recepción y Conformidad pasar la fecha de salida/recepción como `min`; y mostrar el error del servidor del campo con `error=` en el `Field`.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-14](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-14)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-14](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-14)
 
 ### UI-OT-15 — En «Nueva orden», los errores del intento anterior reaparecen sobre el formulario nuevo al reabrirlo
 - **Severidad · Categoría · Tamaño:** Low · Bug · S
@@ -2020,7 +2020,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** con 40 órdenes en taller y ninguna por asignar, la pantalla dice «No hay órdenes por asignar» y propone «Crear la primera orden», que es falso.
 - **Corrección:** `triggerLabel={Object.values(list.counts).some((n) => n > 0) ? "Nueva orden" : "Crear la primera orden"}`.
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-16](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-16)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-16](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-16)
 
 ### UI-OT-17 — Dos párrafos permanentes sobre la tabla en «Cerradas» y en «Abiertas»
 - **Severidad · Categoría · Tamaño:** Low · IA-slop · S
@@ -2033,7 +2033,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** cada visita a «Cerradas» empuja la tabla con una frase que sólo sirve a quien busca un trabajo antiguo; el aviso de «abiertas» es una vista sin pestaña activa descrita con prosa en lugar de un filtro.
 - **Corrección:** «Cerradas»: mover el enlace al `EmptyState` de la pestaña y a «Más…» del encabezado («Historial de mantenciones», `Button variant="ghost"`). «Abiertas»: un chip removible «Estado: todas las abiertas» con «Ver por estado» como quitar, en la barra de filtros.
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-17](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-17)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-17](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-17)
 
 ### UI-OT-19 — Aside de la OT: íconos decorativos en cada movimiento, párrafos de ayuda permanentes y mapas escritos a mano para tipo y estado del registro
 - **Severidad · Categoría · Tamaño:** Low · IA-slop · S
@@ -2048,7 +2048,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** cada movimiento lleva dos íconos que repiten lo que ya dice el texto (hora, nombre) y un punto de línea de tiempo; el estado del registro enlazado (anulado) es un texto en minúscula sin el vocabulario de insignias de la plataforma.
 - **Corrección:** quitar `Clock`/`User`; vacío de registros: «Sin registros firmados.»; estado del registro con `StateBadge`/`MetaBadge` de la plataforma («Anulado»); reutilizar `KIND_TEXT` (o `recordKindText`) en lugar del ternario; el párrafo de la línea 156 pasa al diálogo de conformidad (ver UI-OT-4).
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-19](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-19)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-19](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-19)
 
 ### UI-OT-20 — «Anular» se puede cerrar con la operación en curso; los demás diálogos lo impiden
 - **Severidad · Categoría · Tamaño:** Low · Bug · S
@@ -2078,7 +2078,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el mismo error aparece como toast y como línea roja dentro del `TopBar` (las acciones se montan ahí en escritorio), que crece de alto y empuja el título; ambos anuncian con `role="alert"`.
 - **Corrección:** `useOperation({ feedback: "toast" })` para `unassignOp` y borrar la línea de `:289`.
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-21](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-21)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-21](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-21)
 
 ### UI-OT-22 — La ayuda de «Corregir ingreso» manda a «Cambiar fecha estimada», que no existe; la acción se llama «Cambiar entrega estimada»
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -2093,7 +2093,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** quien busca el ítem con el nombre del helper no lo encuentra en «Más acciones» (vocabulario contradictorio).
 - **Corrección:** texto «Para cambiarla usa «Cambiar entrega estimada» en «Más acciones»: lleva un motivo y queda en el historial.»
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-22](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-22)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-22](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-22)
 
 ### UI-OT-23 — `key={index}` en tres listas con botón «Quitar»: se pierde el foco y se reutiliza el DOM de otra línea
 - **Severidad · Categoría · Tamaño:** Low · Bug · S
@@ -2123,7 +2123,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la persona llena fecha, trabajo y horas, envía y recién entonces sabe que faltaban ítems o el registro; tiene que cerrar el diálogo y abrir «Marcar ítems». El mensaje del servidor es claro pero llega tarde.
 - **Corrección:** pasar `pendingItems` y `needsLinkedRecord` a `FinishDialog`; si hay faltantes, reemplazar la descripción por «Antes de terminar: marca los N ítems pendientes (botón «Marcar ítems») y registra el trabajo (botón «Registrar trabajo»).» y desactivar «Registrar salida» con ese motivo visible.
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-24](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-24)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-24](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-24)
 
 ### UI-OT-25 — En el registro desde el PC, conductores, aceite y trabajos son obligatorios pero no llevan la marca de obligatorio
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -2137,7 +2137,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la persona sólo descubre al pulsar «Continuar» que faltaba un conductor, el aceite (o «No se cambió aceite») o un trabajo (ESPECIFICACION §8.9: todo obligatorio).
 - **Corrección:** `required` en el `Field` de conductores y en las leyendas «Cambio de aceite» y «Trabajos realizados» (asterisco como en `Field`).
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-25](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-25)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-25](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-25)
 
 ### UI-OT-26 — Duplicados y comentario huérfano en el código de OT
 - **Severidad · Categoría · Tamaño:** Low · IA-slop · S
@@ -2163,7 +2163,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** una OT cerrada hace un mes dice que «la recepción y la conformidad las da esa faena», cosa que ya no aplica.
 - **Corrección:** `|| detail.status === "cerrada" || detail.status === "anulada"` en la condición.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-27](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-27)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-27](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-27)
 
 ### UI-OT-28 (UI-2) — La etapa de ingreso lee «Taller interno (interno)»
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -2172,7 +2172,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el mismo concepto dicho dos veces; el externo lee «Taller Pérez (externo)».
 - **Corrección:** mostrar sólo `workshopName` cuando es interno y `${name} (externo)` en el otro caso.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-28](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-28)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-28](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-28)
 
 ### UI-OT-29 (UI4-16) — Las pestañas vacías «En taller», «Por recibir», «Por conformidad» y «Cerradas» no ofrecen salida
 - **Severidad · Categoría · Tamaño:** Low · Faltante · S
@@ -2181,7 +2181,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el estado vacío cuenta qué pasaría pero no lleva a ningún lado (regla A4: vacío con CTA real).
 - **Corrección:** `<Button asChild variant="secondary"><Link href="/mantencion/ot?estado=abiertas">Ver todas las abiertas</Link></Button>` en las pestañas restantes.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-29](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-29)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-29](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-29)
 
 ### UI-OT-30 (OTN-9) — «Movimientos» no nombra al mecánico asignado ni la etapa del rechazo
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · L
@@ -2190,7 +2190,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** «Mecánico asignado» sin nombre y «Rechazada» sin decir si fue en la recepción o en la conformidad.
 - **Corrección:** resolver los nombres al cargar los eventos y mostrar «Asignada a Juan Pérez» y «Rechazada en la conformidad».
 - **Fuera de UI:** servidor — `work-orders/query.ts` (el evento debe traer el nombre del asignado)
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-30](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-30)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-30](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-30)
 
 ### UI-OT-31 (OTN-14) — Anular una OT no avisa a la jefatura de mantención
 - **Severidad · Categoría · Tamaño:** Low · Faltante · L
@@ -2213,7 +2213,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** al corregir un ingreso, el diálogo promete un cambio de estado que no ocurre; el comentario engaña a quien toque la regla.
 - **Corrección:** descripción con `correcting`: «Corrige los datos del ingreso; el estado de la orden no cambia.»; reescribir el comentario («el servidor repite la regla»).
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-32](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-32)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-32](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-32)
 
 ### UI-OT-34 — El estado vacío de la lista de OT con filtros repite el botón de limpiar y habla de un período que no está filtrado
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -2228,7 +2228,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** tres controles para lo mismo y una sugerencia sobre un período que no se tocó; la persona no sabe cuál de los botones es el «bueno».
 - **Corrección:** el vacío filtrado dice «Ninguna orden coincide con «zzzzqq»» (o con el resumen de los filtros activos) y deja un solo botón «Quitar los filtros»; sin la sugerencia de «otro período» cuando no hay período activo; la barra se queda con los chips removibles. Es el mismo `emptyCopy` de UI-OT-16 y UI-OT-29 (vacíos sin filtros): resolverlos en un solo cambio.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-34](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-34)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-34](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-34)
 
 ### UI-OT-35 — En el móvil cada tarjeta de OT termina en un botón «Ver la OT» de ancho completo que dobla el alto de la lista
 - **Severidad · Categoría · Tamaño:** Low · IA-slop · S
@@ -2243,7 +2243,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la mitad del alto de cada tarjeta es el botón; la lista se recorre con el doble de scroll. `ResponsiveDataListCard` ya espera que el título sea el enlace (`[&>a]:block [&>a]:truncate`) y así lo hace el Catálogo de repuestos (`spare-parts-catalog-view.tsx:235`).
 - **Corrección:** en `OtTable`, pasar el folio como `<Link href=… className="inline-flex min-h-11 items-center font-mono text-sm font-semibold">` en `title` y quitar `actions`. Pregunta cerrada: «¿El folio es el enlace de la tarjeta de OT (A) o se mantiene el botón «Ver la OT» como en Registros y Notas, cuyas tarjetas llevan casillas de selección (B)?»
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-35](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-35)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-35](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-35)
 
 ### UI-NP-16 — Liberar una reserva no refresca el número del menú ni «Mis pendientes»
 - **Severidad · Categoría · Tamaño:** Low · Bug · L
@@ -2270,7 +2270,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** bajo 1024 px no hay ninguna cifra de urgentes ni forma rápida de filtrarlas (queda el selector «Toda urgencia»); el cuerpo no «cubre los breakpoints menores» como promete el contrato del componente. Un jefe en terreno con el teléfono no ve cuántas notas urgentes tiene abiertas.
 - **Corrección:** renderizar `<HeaderSignals …/>` también en el cuerpo bajo `lg` (`<div className="mb-3 lg:hidden">`) o mover el chip a `actions`; corregir el comentario («xl+» ya es «lg+»).
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-17](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-17)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-17](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-17)
 
 ### UI-NP-18 — El vacío de «Por revisar» propone «Ver órdenes de trabajo», que no es lo que esa persona debe hacer
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -2283,7 +2283,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** con la bandeja al día el único botón lleva a otra pantalla (a secretaría sin permisos de OT le da «Prohibido»); la persona que sí puede pedir (`mant:np:create`) no tiene el atajo natural «Nueva nota». Un vacío «bueno» no necesita un CTA ajeno.
 - **Corrección:** con `canCreate`, `action` = «Nueva nota» (`/mantencion/notas-pedido/nueva`); sin `canCreate`, sin acción (el texto explica cuándo aparece una nota); ofrecer «Ver órdenes de trabajo» sólo si `can(session, "mant:ot:view_worksite")`.
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-18](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-18)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-18](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-18)
 
 ### UI-NP-19 — Casillas y «2 de 3» de la tarjeta móvil de la bandeja miden 24 px
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -2296,7 +2296,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** en el teléfono, que es donde la tarjeta reemplaza a la tabla, elegir líneas para el lote y desplegarlas exige acertar a una franja de 24 px (con la barra del lote pegada abajo); el resto de los controles de la misma pantalla miden 44 px (`h-11` en los filtros). 24 px cumple el mínimo AA pero no la regla de 44 px del módulo.
 - **Corrección:** en la variante `card` (y en `NoteLinesList`) subir a `min-h-11` (`className="min-h-11 sm:min-h-6"` por prop del `Checkbox` o un envoltorio) y `LinesToggle` a `min-h-11 sm:min-h-6`.
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-19](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-19)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-19](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-19)
 
 ### UI-NP-20 — La flecha del historial usa `aria-label="a"` en un `span`
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -2320,7 +2320,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el DESIGN dice que el mono es para datos y «nunca rótulos ni insignias»; aquí las palabras del paso salen en Geist Mono y compiten con las cifras que sí lo merecen.
 - **Corrección:** `<span>{word}</span>` en sans y sólo la cifra en `<span className="font-mono tabular-nums">`; `lineProgress` devuelve `{ label, figure }` (o partir el texto en el componente).
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-21](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-21)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-21](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-21)
 
 ### UI-NP-22 — Los diálogos dicen «el mecánico» aunque la nota pueda ser de jefatura o de una faena sin OT
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -2333,7 +2333,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** desde 2026-11-27 una nota la puede crear cualquiera con `mant:np:create` (PC, sin OT, supervisor o jefatura), y el texto asegura que «el mecánico» verá el motivo o la reserva. El rechazo en lote ya dice «Quien las pidió»; el de una línea no.
 - **Corrección:** «Quien la pidió verá tu motivo» en `note-line-actions.tsx:173` y «y queda disponible para quien ejecuta la orden» en :73; el helper de :81 usa «Quien pidió «…»».
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-22](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-22)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-22](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-22)
 
 ### UI-NP-23 — La ficha de la nota dice tres veces quién pide, la OT y la faena, y rellena filas con «Sin OT», «Sin equipo» y «Sin comentario»
 - **Severidad · Categoría · Tamaño:** Low · IA-slop · S
@@ -2349,7 +2349,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** tres lugares dicen quién y cuándo y tres filas dicen «sin». El solicitante aparece dos veces («Pide» y «Pedida por», con verbos distintos), la OT y la faena van en la descripción de la cabecera y otra vez en «Datos de la nota», y la última acción se repite en el Historial; la ficha pierde espacio y su jerarquía (A5: una dimensión, una representación).
 - **Corrección:** quitar `description` del `PageHeader` o dejar sólo la OT; eliminar «Pedida por» (ya está en la línea de personas) y mantener «Creada el …» si hace falta; dejar «Última acción» sólo en la línea de personas; omitir las filas «Equipo» y «Comentario» cuando no tienen valor (`parts-note-detail.tsx:173,186`) y la de «Orden de trabajo» cuando es «Sin OT» y la cabecera ya lo dice.
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-23](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-23)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-23](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-23)
 
 ### UI-NP-24 — Formulario «Nueva nota»: ayudas permanentes repetidas en cada línea y descripciones que repiten el título
 - **Severidad · Categoría · Tamaño:** Low · IA-slop · S
@@ -2363,7 +2363,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** con tres repuestos la pantalla muestra seis párrafos de ayuda idénticos que nadie vuelve a leer, empuja «Agregar repuesto» fuera de la vista y la descripción de la sección repite su título.
 - **Corrección:** dejar la ayuda del buscador sólo en la primera línea (o en el `placeholder` «Busca en el catálogo o describe el repuesto…») y la de «Cargo a» como `title`/`placeholder`; descripción de la sección «Hasta 20 por nota.» o quitarla.
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-24](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-24)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-24](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-24)
 
 ### UI-NP-25 — La nota creada en el PC nunca puede marcar «Equipo detenido»; la PWA sí
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · L
@@ -2377,7 +2377,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** «Equipo detenido» (insignia naranja en la bandeja, prioridad alta de la cola) sólo existe para notas de la PWA con OT; una nota del PC para un equipo detenido sale como «Urgente» y con prioridad normal en «Mis pendientes». Tres criterios distintos para el mismo hecho (web, PWA con OT, PWA sin OT).
 - **Corrección:** en el formulario web, con una OT elegida mostrar el mismo interruptor «El equipo está detenido esperando esto» (y sin OT «Es urgente»), igual que la PWA. Pregunta cerrada: ¿«detenido» se pregunta sólo con OT, como en la PWA (A), o también sin OT para el equipo del cargo (B)?
 - **Fuera de UI:** servidor — `createPartsNote` (`create-manual.ts`) acepta `equipmentStopped` en vez de fijarlo en `false`.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-25](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-25)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-25](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-25)
 
 ### UI-NP-26 — La PWA sólo admite cantidades enteras desde 1; el PC admite decimales
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -2390,7 +2390,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** un mecánico que necesita medio metro de manguera o 0,5 L de refrigerante no puede escribirlo (el teclado no tiene coma y el mínimo es 1); el catálogo ofrece unidades fraccionarias (metro, litro, kg) y el PC acepta 2 decimales, así que la misma nota se pide distinto según desde dónde.
 - **Corrección:** cuando la unidad de la línea admite fracción (`!requiresWholeQuantity(unit)` y `quantityStep(unit)`, ya existen en `lib/utils.ts:31,105`), `inputMode="decimal"`, permitir coma y paso 0,5; entero sólo para las demás. Pregunta cerrada: ¿se habilitan decimales en la PWA para metro/litro/kg (A) o se mantiene entero y se pide en la unidad menor (B)?
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-26](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-26)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-26](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-26)
 
 ### UI-NP-27 (NP4-13) — La antigüedad de una nota cuenta desde que llegó al servidor, no desde que se pidió
 - **Severidad · Categoría · Tamaño:** Low · Mejora · L
@@ -2417,7 +2417,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** quien arma un rol no sabe qué otorga el permiso.
 - **Corrección:** «Exportar registros, órdenes de trabajo, equipos, pautas, el historial y el Panel de mantención (Excel y PDF)».
 - **Fuera de UI:** permisos — sólo el texto del manifiesto; sin cambio de grants
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-29](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-29)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-29](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-29)
 
 ### UI-NP-33 — Una nota con líneas por resolver cae en la pestaña «Por revisar» pero su insignia dice «En gestión»; las pestañas se renombraron en la fase 2 y las insignias no
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -2432,7 +2432,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la misma nota está «En gestión» según la insignia y «Por revisar» según la pestaña; el mecánico y la jefatura hablan de etapas distintas.
 - **Corrección:** decidir una sola lista de rótulos para insignia, pestaña y app, junto con UI-NP-8 (nombre de la cola) y UI-NP-13 (rótulos y tonos de los estados). Pregunta cerrada: «¿«En gestión» pasa a llamarse como su pestaña (A: «Por revisar», o «Por resolver» si se aplica UI-NP-8) en la insignia y en la app, o la pestaña vuelve a llamarse «En gestión» (B)?»
 - **Fuera de UI:** ninguno (el Excel de notas importa `NOTE_STATUS_TEXT`: cambiar el rótulo lo cambia también allí)
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-33](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-33)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-33](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-33)
 
 ### UI-NP-34 — La franja «Antigüedad en este estado» ocupa 200 px para repetir la columna «En este estado» cuando todas las notas son de hoy
 - **Severidad · Categoría · Tamaño:** Low · IA-slop · S
@@ -2446,7 +2446,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** empuja la tabla 200 px hacia abajo cuando no decide nada (A5: una dimensión, una representación); sólo sirve cuando hay notas de 7 días o más.
 - **Corrección:** mostrarla sólo si alguna nota lleva 3 días o más en su estado; si no, una línea «Ninguna nota lleva más de 2 días en su estado.» con el mismo `aria-live` que hoy tiene el resumen.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-34](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-34)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-34](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-34)
 
 ### UI-REG-9 — Las tarjetas móviles de Registros saltan del `h1` al `h3`
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -2484,7 +2484,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** en la cabecera del escritorio los dos botones quedan con 4 px de diferencia de alto.
 - **Corrección:** `size="sm"` en ambos botones.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-11](MOCKUP_MANTENCION_2026-11-28.html#UI-REG-11)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-11](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REG-11)
 
 ### UI-REG-12 — Descripciones de `PageHeader` que repiten el título o se pasan del largo
 - **Severidad · Categoría · Tamaño:** Low · IA-slop · S
@@ -2499,7 +2499,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la primera no agrega nada al título; la segunda se corta en el TopBar (2 líneas de ~72 caracteres) y se vuelve a leer dos líneas más abajo.
 - **Corrección:** Registros: «Revisa, observa o anula lo que firmaron los mecánicos.» (o quitarla). Importar: «Sube el Excel de respuestas de Google Forms.» y dejar el detalle sólo en la tarjeta 1.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-12](MOCKUP_MANTENCION_2026-11-28.html#UI-REG-12)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-12](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REG-12)
 
 ### UI-REG-13 (REG-15) — El titular de la tira de indicadores de Registros repite el contador de la pestaña activa y cambia de cifra con ella: en «Por revisar» parece el total y es el de la pestaña
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -2514,7 +2514,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** En «Por revisar» se lee «12 registros vigentes del 03-11 al 25-11» justo sobre «Por revisar 12»; el mismo titular en «Todos» dice «93», y el rango es el mínimo y el máximo de ese subconjunto. El comentario de la página afirma lo contrario («el total vive en el titular y la revisión en las pestañas»).
 - **Corrección:** Pregunta cerrada: «¿El titular cuenta el total sin el filtro de revisión (A: indicadores con `{ ...query.filters, review: undefined }`, como `loadRecordReviewCounts`, que es lo que dice el comentario de la página) o sólo dice el rango de fechas, «Del 01-11-2026 al 28-11-2026» (B)?»
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-13](MOCKUP_MANTENCION_2026-11-28.html#UI-REG-13)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-13](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REG-13)
 
 ### UI-REG-14 — «Firmado en el teléfono» y «Registrado por» se muestran en dos tarjetas del detalle
 - **Severidad · Categoría · Tamaño:** Low · IA-slop · S
@@ -2527,7 +2527,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el mismo nombre y la misma hora aparecen dos veces en la pantalla, la segunda en una tarjeta propia que no agrega nada (en pantalla no hay firma que dibujar).
 - **Corrección:** quitar la tarjeta «Firma del mecánico» y dejar «Registrado por» y «Firmado en el teléfono» en «Datos del registro» (la hoja impresa conserva su bloque de firmas).
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-14](MOCKUP_MANTENCION_2026-11-28.html#UI-REG-14)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-14](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REG-14)
 
 ### UI-REG-15 — «Realizados N de M» cuenta los «No aplica» en M
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -2540,7 +2540,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** un sistema con 5 ítems (3 realizados, 2 no aplican) dice «3 de 5» y parece incompleto aunque no falte nada; uno con todo «No aplica» dice «0 de 5».
 - **Corrección:** `{groupDone} de {groupDone + notDone}` (aplicables) y dejar los «No aplica» en la columna «Detalle», como ya ocurre.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-15](MOCKUP_MANTENCION_2026-11-28.html#UI-REG-15)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-15](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REG-15)
 
 ### UI-REG-16 — La casilla de selección mide 16 px y en el teléfono queda en la esquina de la tarjeta
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -2562,7 +2562,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la persona cree que los filtros no corren hasta pulsar el botón, y quien lo pulsa dos veces o lo olvida no sabe qué es lo cierto.
 - **Corrección:** rotular «Listo» (o «Cerrar»). Afecta a las 16 pantallas que usan `overflowFilters` (Registros, Notas de pedido, Pendientes, Bodega, Combustibles, TI, Prevención); `e2e/pdtp-objetivos.spec.ts:67` busca el rótulo actual.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-17](MOCKUP_MANTENCION_2026-11-28.html#UI-REG-17)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-17](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REG-17)
 
 ### UI-REG-18 (REG4-10) — Textos de Registros que sólo hablan del teléfono aunque ya hay registros hechos desde el PC
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -2571,7 +2571,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** un registro firmado desde el PC o por un taller externo dice «Firmado en el teléfono» y «Firma del mecánico».
 - **Corrección:** «Firmado el», «Firma» y «Todos» en el filtro («Quién hizo el trabajo»); quitar «su teléfono los sincroniza» del vacío.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-18](MOCKUP_MANTENCION_2026-11-28.html#UI-REG-18)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-18](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REG-18)
 
 ### UI-REG-19 (REG-6) — La OT del registro es texto, no enlace
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -2580,7 +2580,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** para pasar del registro a su orden hay que copiar el folio y buscarlo.
 - **Corrección:** `value={<Link href={`/mantencion/ot/${workOrderId}`}>…</Link>}` cuando quien mira puede abrirla (el `canOpen` ya existe en `linkedRecords`).
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-19](MOCKUP_MANTENCION_2026-11-28.html#UI-REG-19)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-19](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REG-19)
 
 ### UI-REG-20 (REG4-7) — «Crear registro corregido» sólo existe en el diálogo posterior a anular y se pierde al cerrarlo
 - **Severidad · Categoría · Tamaño:** Low · Faltante · S
@@ -2589,7 +2589,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** si jefatura cierra el diálogo, el registro anulado queda sin camino visible a su corrección.
 - **Corrección:** mostrar el enlace en la ficha de todo registro anulado sin corrección.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-20](MOCKUP_MANTENCION_2026-11-28.html#UI-REG-20)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-20](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REG-20)
 
 ### UI-REG-21 (REG-5) — El lote «Marcar como revisados» no distingue registros con alertas ni observados sin respuesta
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -2598,7 +2598,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** «Seleccionar todos» en «Por revisar» revisa también los de salto de lectura o fuera de faena sin que la barra diga cuántos son.
 - **Corrección:** contar en la barra «N con alertas, M observados» y pedir confirmación si el lote los incluye.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-21](MOCKUP_MANTENCION_2026-11-28.html#UI-REG-21)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-21](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REG-21)
 
 ### UI-REG-22 (REGN-12) — Ordenar Registros por lectura mezcla kilómetros y horas
 - **Severidad · Categoría · Tamaño:** Low · Bug · L
@@ -2620,7 +2620,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** «Fecha», «Equipo», «Tipo», «Días en taller» y «Horas hombre» parecen títulos planos hasta pasar el puntero; con «Agrupar» activo se vuelven texto sin explicar por qué.
 - **Corrección:** mismo tratamiento que Registros (`CaretUpDown` inactivo, texto `sr-only`) y, con agrupación, un `title` en la cabecera: «El orden lo define la agrupación».
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-7](MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-7)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-7](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-7)
 
 ### UI-HIS-8 — «Rango de fechas» parte en 01-01-2000 y «Hasta» acepta fechas futuras
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -2634,7 +2634,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** al pasar de «Todo el historial» a «Rango de fechas» el filtro «Desde» muestra 01-01-2000 y el chip dice «Desde: 01-01-2000». Una fecha «Hasta» futura se acepta y el servidor la cambia a hoy sin avisar.
 - **Corrección:** al elegir rango desde «Todo», precargar `monthStart(hoy, -11)` y pasar `max={hoy}` al «Hasta» (`todayInChile()`).
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-8](MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-8)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-8](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-8)
 
 ### UI-HIS-9 — El Historial explica de dónde salen las cifras cuatro veces
 - **Severidad · Categoría · Tamaño:** Low · IA-slop · S
@@ -2648,7 +2648,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la misma explicación de fuentes y fechas de corte aparece en la cabecera, en un desplegable y en los dos gráficos; hay que leerla cuatro veces para notar que dice lo mismo.
 - **Corrección:** dejar la descripción de cabecera y el «Qué cuenta»; en los gráficos conservar sólo el alcance («Todas las faenas») y llevar la fuente a «Ver datos».
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-9](MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-9)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-9](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-9)
 
 ### UI-HIS-10 — Los gráficos del período abren desplegados y empujan la lista bajo el pliegue
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -2662,7 +2662,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la pantalla es una lista (A3), pero la tabla empieza más abajo del primer pantallazo y el pliegue no se recuerda: hay que cerrarlo en cada visita.
 - **Corrección:** abrirlos sólo cuando no hay filtros activos, o recordar el estado en `localStorage` (con `try/catch`).
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-10](MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-10)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-10](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-10)
 
 ### UI-HIS-11 — El estado vacío de la hoja de vida no ofrece ninguna acción
 - **Severidad · Categoría · Tamaño:** Low · Faltante · S
@@ -2675,7 +2675,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** quien llega sin trabajos no tiene un paso siguiente.
 - **Corrección:** ¿A o B? (A) «Ver respuestas de formularios de este equipo» hacia `?vista=formularios&equipo=<id>` para quien puede verlas; (B) «Registrar mantención» hacia `/mantencion/ot/nueva` para quien puede crear OT.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-11](MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-11)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-11](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-11)
 
 ### UI-HIS-12 — Al abrir un trabajo del Historial no hay forma de volver a la lista con sus filtros
 - **Severidad · Categoría · Tamaño:** Low · Mejora · M
@@ -2690,7 +2690,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** quien filtra por faena y tipo, abre un trabajo y vuelve por el migas cae en los últimos 12 meses sin filtros y debe rehacerlos.
 - **Corrección:** llevar la consulta de la lista en `?lista=` (como Registros) y usarla en el migas y en un «Volver a la lista».
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-12](MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-12)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-12](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-12)
 
 ### UI-HIS-13 (REG4-8) — Las faenas cerradas se rotulan «(cerrada)» en el Historial y «(inactiva)» en Registros
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -2699,7 +2699,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** dos nombres para lo mismo en dos filtros contiguos.
 - **Corrección:** «(inactiva)» en los dos, que es el rótulo de la plataforma.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-13](MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-13)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-13](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-13)
 
 ### UI-HIS-16 — El chip del filtro de equipo dice «Equipo: El elegido» cuando el equipo no tiene trabajos en el período
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -2715,7 +2715,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el filtro activo no dice qué equipo es; con el resultado vacío (UI-HIS-15) no hay forma de comprobar que se filtró KA-142.
 - **Corrección:** resolver el equipo por id con `resolvePanelEquipment(viewer, undefined, params.vehicleId)` (`lib/services/mantencion/maintenance-work.ts:733`, la que ya usa el Panel; devuelve `label` «código · patente» sólo dentro del alcance) y pasar ese `label` como `vehicleLabel`; así el chip dice «Equipo: KA-142 · SJFC-34» aunque no haya filas.
 - **Fuera de UI:** ninguno (se reutiliza un servicio existente)
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-16](MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-16)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-16](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-HIS-16)
 
 ### UI-EQ-7 — Estados vacíos de Equipos y de la ficha explican acciones que quien mira no puede hacer y no dicen a quién pedirlas
 - **Severidad · Categoría · Tamaño:** Low · Faltante · S
@@ -2728,7 +2728,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la supervisión lee «Agrega equipos uno a uno…» sin botón ni responsable; en la ficha el aviso «Este vehículo no está en el plan de mantención» queda sin salida (A4 pide qué significa, qué hacer y CTA real).
 - **Corrección:** sin permiso, descripción «Los equipos los agrega la jefatura de mantención. Pídele que incorpore este vehículo.» (y en Equipos «Todavía no hay equipos en la mantención de tu faena. Pídele a la jefatura que los agregue.»).
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-7](MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-7)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-7](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-7)
 
 ### UI-EQ-8 — «Incorporar desde la flota»: las filas bloqueadas dicen «corrígelo en Vehículos» sin enlace y los errores por fila no se ven
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -2742,7 +2742,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** para arreglar un código o patente hay que salir, ir a Vehículos y encontrar de nuevo el equipo. Con 100+ filas, «3 equipos marcados no tienen marca» aparece arriba y las filas en rojo quedan lejos, sin saber cuáles.
 - **Corrección:** en la celda y la tarjeta bloqueadas, enlace «Corregir en Vehículos» a `vehicleFichaHref(item.vehicleId, "flota")`; al fallar `submit`, `scrollIntoView` y foco en el primer campo de marca con error, y rótulo `aria-invalid`. Quitar los espacios sobrantes de la línea 213.
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-8](MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-8)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-8](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-8)
 
 ### UI-EQ-9 — Párrafos de ayuda permanentes, descripciones de relleno e íconos que repiten el tono en Equipos, ficha y Pautas
 - **Severidad · Categoría · Tamaño:** Low · IA-slop · S
@@ -2758,7 +2758,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** ruido que repite el título o dice lo evidente; en el editor de pautas hay cinco párrafos de ayuda fijos (matriz, reglas por marca, intervalos, «Agregar sistema», borrador) que se leen una vez y quedan para siempre; «Importar equipos» apila tres tarjetas numeradas con descripción más un `Callout` de pregunta.
 - **Corrección:** quitar «Los campos con * son obligatorios», «Elige una vía.», la descripción de «Notas de pedido…», el pie «Incluye formularios…» y `labels.purpose` (queda la del `PageHeader`); pasar la ayuda de la matriz, las reglas por marca y los intervalos a un `Tooltip`/`<details>` junto al título; quitar `icon={<Info>}` de los `Callout` warning; en «Importar», un solo `SectionCard` con los tres pasos en línea.
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-9](MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-9)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-9](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-9)
 
 ### UI-EQ-10 (EQ4-5) — Incorporar un vehículo crea la marca nueva aunque la fila falle después
 - **Severidad · Categoría · Tamaño:** Low · Bug · L
@@ -2785,7 +2785,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** cuatro rótulos para una dimensión.
 - **Corrección:** «Todos» con el aria-label «Estado de mantención» y chip, columna y Excel con el mismo nombre.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-12](MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-12)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-12](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-EQ-12)
 
 ### UI-FIC-8 — La cifra y su unidad pueden partirse en dos líneas: «Diferencia» e «Intervalo que toca» de la ficha y «faltan 986 / km» de la app
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -2800,7 +2800,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** las otras dos cifras de la tarjeta sí van en `NoBreak`; estas dos pueden quedar «faltan 141 / km» en dos líneas. En la app queda una línea que dice «faltan 986» sin unidad: el mecánico no sabe si son km u horas hasta leer la línea siguiente. `formatReading` usa espacio normal, así que cada consumidor tiene que acordarse de `whitespace-nowrap`.
 - **Corrección:** envolver ambos valores en `<NoBreak>`. Mejor en la raíz: `formatReading`/`remainingText`/`dueText` con espacio de no ruptura (U+00A0) entre la cifra y la unidad y entre «faltan»/«pasada por» y la cifra; lo usan todos los módulos de Mantención y los PDF/Excel (revisar pruebas que comparan «40.312 km»).
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-8](MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-8)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-8](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-8)
 
 ### UI-FIC-9 — «Historial de cambios» pinta hasta 100 entradas desplegadas y no avisa del tope
 - **Severidad · Categoría · Tamaño:** Low · Mejora · S
@@ -2813,7 +2813,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** un equipo con importaciones y ediciones empuja «Compras vinculadas» y «Seguro» muy abajo, y desde la 101 las entradas desaparecen sin decirlo. La tarjeta de repuestos de la misma ficha ya resolvió esto con `FoldedRows` («Mostrar N más»).
 - **Corrección:** mostrar las 5 más recientes y el resto tras «Mostrar N más» (mismo `FoldedRows`) y, si hay 100, «Mostrando las últimas 100.»
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-9](MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-9)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-9](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-9)
 
 ### UI-FIC-10 — «Crear orden de trabajo» es más alto que los demás botones de la cabecera
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -2826,7 +2826,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** 4 px de diferencia en la fila de acciones (el CTA principal queda desalineado). Cada otra cabecera de Mantención usa `size="sm"`.
 - **Corrección:** `size="sm"` en el `Button` del trigger de `NewWorkOrderCta`. Otro módulo afectado: `/mantencion/ot` usa el mismo componente (queda coherente con su cabecera).
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-10](MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-10)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-10](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-10)
 
 ### UI-FIC-11 — El resumen de mantenciones firmadas dice «40 h de taller» para las horas hombre
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -2840,7 +2840,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el mismo dato es «horas hombre» en el Historial y la línea de tiempo y «h de taller» aquí, donde la columna vecina «En taller» cuenta días; se lee como tiempo detenido.
 - **Corrección:** «40 h hombre» (y la columna «Horas» como «Horas hombre»).
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-11](MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-11)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-11](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-FIC-11)
 
 ### UI-FIC-12 — La ficha carga todos los equipos asignables para elegir uno y lee el mismo perfil dos veces
 - **Severidad · Categoría · Tamaño:** Low · Mejora · L
@@ -2867,7 +2867,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el diálogo no dice que la pauta no se puede recuperar desde la plataforma ni que sus equipos pierden la asignación para siempre (hay que asignar de nuevo uno por uno). El número excluye los equipos dados de baja que el servidor sí desasigna, así que el mensaje final puede decir otra cifra.
 - **Corrección:** agregar «No se puede deshacer desde la plataforma: para recuperarla habría que crearla de nuevo y volver a asignar los equipos.» y dar la cifra con la misma definición del servidor.
 - **Fuera de UI:** ninguno (la cifra exacta sí puede pedir `ScheduleEditorModel.equipment.total` sin filtrar activos: servidor menor).
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-4](MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-4)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-4](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-4)
 
 ### UI-PAU-5 — La barra de borrador y la matriz suponen un alto y un ancho fijos que no se cumplen en anchos medios
 - **Severidad · Categoría · Tamaño:** Low · Bug · S
@@ -2881,7 +2881,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** desde `md` el texto «N cambios sin publicar. El teléfono y los equipos siguen con la versión…» comparte fila con dos botones; en 768-1000 px envuelve y la barra supera los 56 px, de modo que el encabezado fijo de la matriz (`top-14`) queda parcialmente tapado. Sin `overflow` desde `md`, una pauta de 5 intervalos (5×96 + 96 + 160 = 736 px) desborda el ancho útil de 704 px en 768 px y aparece scroll horizontal de la página.
 - **Corrección:** medir el alto real de la barra (`ResizeObserver` que fije una variable `--draft-bar-h` usada por `top-[var(--draft-bar-h)]`) o fijar el texto en una línea (`truncate`) para que 56 px sea verdad; en la matriz usar `overflow-x-auto` también en `md` hasta `lg`. Confirmar con captura a 768 y 1024 px antes de cambiar.
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-5](MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-5)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-5](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-5)
 
 ### UI-PAU-6 — «Asignar equipos» y «Editar plan» se cierran con cambios sin avisar
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -2894,7 +2894,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** marcar 40 equipos de a uno y pulsar Esc o «Cancelar» por error pierde todo sin aviso; el pie ya calcula `summary` (n agregados, m cambian) y podría decirlo.
 - **Corrección:** si la selección difiere de `initial`, `ConfirmDialog` «¿Descartar la selección? Se pierden {n} cambios sin guardar.» al cerrar; igual en el plan con valores distintos de `initial`.
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-6](MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-6)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-6](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-6)
 
 ### UI-PAU-7 — La columna «Intervalos» de la lista de pautas muestra cifras sin unidad
 - **Severidad · Categoría · Tamaño:** Low · Mejora · S
@@ -2907,7 +2907,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** «10.000 · 20.000 · 40.000» y «Kilómetros» viven en columnas separadas; al ordenar por «Intervalos» se mezclan km y h. La matriz y las fichas sí dicen «40.000 km».
 - **Corrección:** `{row.intervals.map((v) => formatReading(v, row.unit)).join(" · ")}` con `whitespace-nowrap` por tramo y quitar la columna «Unidad» (o dejarla sólo para ordenar).
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-7](MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-7)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-7](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-7)
 
 ### UI-PAU-8 — Dos definiciones de «equipos sin pauta»: el aviso de Pautas no coincide con la lista a la que enlaza
 - **Severidad · Categoría · Tamaño:** Low · Bug · L
@@ -2942,7 +2942,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** Quien quita un intervalo cree que ya dejó a los equipos sin esa mantención; en realidad el cambio queda en el borrador hasta publicar.
 - **Corrección:** «Cuando publiques la versión N+1, N equipos dejarán de tener la mantención de {intervalo}.»
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-10](MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-10)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-10](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAU-10)
 
 ### UI-CAT-1 (EQ4-9) — «Renombrar» promete «Cambia en todo lo que ya la usa» y no es cierto para los aceites ni para lo ya firmado
 - **Severidad · Categoría · Tamaño:** Low · Bug · S
@@ -2955,7 +2955,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** renombrar «15W40» a «15W-40» deja los registros anteriores con el nombre viejo y las dos grafías conviven en el Excel y los filtros; los documentos firmados conservan su snapshot (regla del módulo). Quien renombró cree haber corregido todo.
 - **Corrección:** texto por catálogo: aceites «Sólo cambia lo que se elija de ahora en adelante; los registros ya hechos conservan el nombre anterior.» y para los demás «Cambia en las listas y en lo que enlaza a esta entrada; los documentos ya firmados conservan el nombre con que se firmaron.» (agregar `renameNote` a `CATALOG_LABELS`).
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-CAT-1](MOCKUP_MANTENCION_2026-11-28.html#UI-CAT-1)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-CAT-1](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-CAT-1)
 
 ### UI-CAT-2 (EQ-7) — Renombrar una marca no actualiza `fuel_vehicles.brand`
 - **Severidad · Categoría · Tamaño:** Low · Bug · L
@@ -2978,7 +2978,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** quien desconecta un teléfono perdido corta además el otro teléfono y la sesión web de esa persona, y sólo se entera al leer el diálogo. Además la tarjeta muestra nombre y correo pero no la faena, así que con dos «Juan Pérez» o un mecánico que cambió de faena no se sabe a quién se revoca.
 - **Corrección:** rotular el botón «Desconectar» y el título del diálogo «Desconectar a {persona}» con la primera frase «Se cerrarán todas sus sesiones, no sólo este teléfono.»; agregar a `DevicePersonGroup` las faenas (`worksiteNames`) y mostrarlas bajo el correo (toca `listDeviceCredentials`, servidor menor).
 - **Fuera de UI:** servidor: `listDeviceCredentials` agrega las faenas del usuario (sin esquema ni permisos).
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-DIS-1](MOCKUP_MANTENCION_2026-11-28.html#UI-DIS-1)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-DIS-1](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-DIS-1)
 
 ### UI-DIS-2 (UI4-6) — «App del mecánico» valida el interruptor del submódulo Equipos
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -3000,7 +3000,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la descripción del encabezado enumera dos columnas de la tabla, y la de «Comprado para» repite el título con otras palabras; en la barra superior (que reserva dos líneas para «qué es esto») no aportan nada.
 - **Corrección:** quitar ambas descripciones (la lista y la ficha se explican por sus columnas y su cabecera con N° de parte/marca/SKU).
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REP-2](MOCKUP_MANTENCION_2026-11-28.html#UI-REP-2)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REP-2](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REP-2)
 
 ### UI-IMP-2 — El impreso, la app y el Excel de la OT usan otro vocabulario que la pantalla para las mismas etapas y datos («Recepción en faena»/«Conformidad», «SÍ/NO», «Fec. estimada entrega», «Salida taller»)
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · L
@@ -3020,7 +3020,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** Quien cruza el PDF con la pantalla (o con el Excel y la PWA) ve dos o tres nombres para la misma etapa y dato: «Conformidad» en pantalla y pestaña «Por conformidad», «Recepción en faena» en el papel y en el bloque «Resultado»; «Sí/No» frente a «SÍ/NO»; «Entrega estimada» frente a «Fec. estimada entrega» (abreviatura sin `title`); «Salida de taller» frente a «Salida taller».
 - **Corrección:** Preguntas cerradas para producto: «¿«Conformidad en faena» (como la pantalla, con «(Recepción en faena)» entre paréntesis en el recuadro del talonario) o «Recepción en faena» también en pantalla?» y «¿«SÍ/NO» sólo en el impreso, si el talonario de papel lo exige (A), o «Sí/No» en caja de oración en todas partes (B)?». Mientras tanto, usar `nextStepText` de `ot-sections.tsx` en el impreso, «Entrega estimada» y «Salida de taller» en el impreso, la app y el Excel, y quitar «Fec.».
 - **Fuera de UI:** servidor (sólo el texto del Excel): `lib/services/mantencion/work-orders/export.ts:149`.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-2](MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-2)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-2](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-2)
 
 ### UI-IMP-3 — El impreso reimplementa `plural`, `daysBetween`, el siguiente paso y el plazo en lugar de reutilizar los de la pantalla
 - **Severidad · Categoría · Tamaño:** Low · IA-slop · S
@@ -3048,7 +3048,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** con el mecánico que firma lo suyo (lo común) el mismo nombre sale en tres celdas. Las dos secciones «Observaciones…» se confunden (una es de la jefatura, otra del mecánico) y la segunda no coincide con la pantalla.
 - **Corrección:** mostrar «Autoría» sólo si `executorKind !== "yo"` (como la pantalla, `record-sections.tsx:117`) y titular «Notas del mecánico».
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-4](MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-4)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-4](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-4)
 
 ### UI-IMP-5 — La hoja del registro pierde unidades y datos que la pantalla sí muestra
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -3062,7 +3062,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** «Días en taller: 3» sin unidad (la regla pide cifra más unidad) y la hoja firmada omite que el teléfono declaró estar sin señal, dato que explica una diferencia entre firma y recepción.
 - **Corrección:** `plural(…, "día", "días")` en la hoja y agregar `offlineSince` como segunda línea del ítem «Recibido en la plataforma».
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-5](MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-5)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-5](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-5)
 
 ### UI-IMP-6 — En la hoja del registro el encabezado de un sistema puede quedar solo al final de la página
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -3089,7 +3089,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** en el mismo documento el total sale «2.195» y la fila de una faena «1234»; con el consolidado (2.195 trabajos) una faena supera los 1.000.
 - **Corrección:** `formatQty(...)` en todas las celdas numéricas de las tablas.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-7](MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-7)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-7](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-IMP-7)
 
 ### UI-IMP-8 — El impreso de la OT desborda la página de 8 a 38 px en pantallas angostas
 - **Severidad · Categoría · Tamaño:** Low · Bug · S
@@ -3129,7 +3129,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** La persona ve «PASO 3/5» y una barrita, pero no «Pauta», «Fotos» ni «Revisar»; el PC sí nombra el paso. El título fijo «Nueva preventiva» no cambia en todo el flujo. El texto en mayúsculas contradice la excepción documentada de `DESIGN.md`.
 - **Corrección:** Texto «Paso 3 de 5 · Pauta» con los nombres del paso (reusar `STEP_TITLES` del sheet del PC extrayéndolo a `lib/mantencion/client/flow-types.ts`), en una segunda línea bajo la barra para que no desborde a 360 px; tamaño ≥14 px (ver UI-APP-21).
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-15](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-15)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-15](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-15)
 
 ### UI-APP-16 — Si el equipo ya no está en la lista del teléfono, «Continuar» y «Firmar y guardar» no hacen nada visible
 - **Severidad · Categoría · Tamaño:** Low · Bug · S
@@ -3144,7 +3144,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** El cuerpo explica y ofrece «Elegir otro equipo», pero el botón grande de abajo, la acción que el dedo busca, queda activo y sin efecto. Parece que la app se colgó.
 - **Corrección:** Con `!row` y paso distinto de «equipo», cambiar el botón del pie a «Elegir otro equipo» con la misma acción del cuerpo (o «Volver al inicio» si hay OT) y quitar el botón duplicado del cuerpo.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-16](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-16)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-16](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-16)
 
 ### UI-APP-17 — Listas vacías sin explicación en «Trabajo» (otro mecánico, taller, tipos de trabajo) y conductores recortados a 6 sin aviso
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -3158,7 +3158,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** Con «Otro mecánico» y sin otros mecánicos en la faena, la persona ve un selector que sólo dice «Elige…»; el PC le explica por qué no hay opciones. Si jefatura no configuró tipos de trabajo, el paso queda sin nada que tocar y el error aparece recién al «Continuar». Con apellidos frecuentes («González»), sólo ve 6 conductores y no sabe que hay más.
 - **Corrección:** En los selectores vacíos mostrar la misma frase del PC bajo el campo («No hay otros mecánicos con la app en estas faenas.», «No hay talleres externos cargados.», «No hay tipos de trabajo. Avisa a tu jefatura.»); en conductores, cuando `matches.length > 6`, «Hay más: escribe más letras del apellido.»
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-17](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-17)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-17](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-17)
 
 ### UI-APP-18 — Los campos de texto de la app no tienen `maxLength` (el PC sí) y, al pasarse, el aviso sale en inglés al pie
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -3185,7 +3185,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** Tras 5 errores el aviso dice «Espera 30 s» una vez y queda fijo; el teclado sigue aceptando dígitos, cada intento vuelve a calcular el bloqueo y la persona no sabe cuándo puede volver a probar (el aviso se queda aunque ya haya pasado el tiempo).
 - **Corrección:** Guardar `lockedUntil` en el estado de la hoja, poner `disabled` al `PinPad` hasta esa hora, y mostrar «Bloqueado. Podrás intentar de nuevo en 0:25» con un `setInterval` de 1 s que se limpia al vencer.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-19](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-19)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-19](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-19)
 
 ### UI-APP-20 — «Olvidé mi PIN» y «Entrar con otra cuenta» cierran la sesión al primer toque sin decir que pedirán la contraseña
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -3198,7 +3198,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** Sin registros pendientes, tocar «Olvidé mi PIN» (un enlace de 15 px junto a «Elegir otra cuenta») cierra la sesión de la plataforma y manda al login. Un mecánico que no recuerda su contraseña queda fuera sin haberlo sabido. No se pierde nada guardado, pero no se avisa qué va a pasar.
 - **Corrección:** Mostrar siempre, bajo los botones, «Para crear un PIN nuevo entras otra vez con tu correo y contraseña.» y, en «Entrar con otra cuenta», la misma aclaración. No hace falta diálogo (no hay datos que se pierdan).
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-20](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-20)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-20](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-20)
 
 ### UI-APP-21 — Estados clave y los tres botones de la pauta están bajo el mínimo de 15 px que la propia PWA declara
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -3213,7 +3213,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** Con sol y guantes, «Vencida/Próxima», el estado de envío («Enviado», «Rechazado»), la faena de un equipo de otra faena (11 px) y los tres botones del trabajo central de la pauta se leen peor que el resto de la app, justo donde la persona decide.
 - **Corrección:** `.dtag`, `.pill`, `.stepn` y `.stamp` a 14 px; `.eqrow .f` y `.ivchips small` a 14 px; `.cap` a 13 px con `font-weight: 600`; `.tri button` a 15 px (verificar a 320 px que «No realizado» no parte en dos líneas; si parte, bajar el relleno lateral a 2 px).
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-21](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-21)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-21](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-21)
 
 ### UI-APP-22 — «Repetir foto» no muestra anillo de foco con teclado
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -3226,7 +3226,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** El input real es `.sr` (1 px recortado): al navegar con Tab sobre «Repetir foto» el foco cae en un elemento invisible y no se ve dónde está (WCAG 2.4.7).
 - **Corrección:** `.mant label:focus-within` con el mismo anillo (`outline: 3px solid var(--gi); outline-offset: 2px`) en `mant-app.css`, o `label.btns:focus-within`.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-22](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-22)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-22](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-22)
 
 ### UI-APP-23 — El botón «Ver» de la contraseña tiene el nombre accesible «Mostrar texto»
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -3251,7 +3251,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** Para cerrar la hoja de una OT (muy larga: datos, ítems, repuestos, cinco botones) hay que bajar hasta «Cerrar» al final o acertar al fondo oscuro de ~60 px. Las hojas estables miden como máximo 544 px aunque el teléfono tenga 844 px: el formulario de ingreso a taller (8 campos) se desplaza dentro de una caja chica con 300 px sin usar.
 - **Corrección:** Un botón «Cerrar» de 44 px en la cabecera de `Sheet` (junto al título, que llama a `requestClose`), y `.sheet-stable { height: min(92%, 44rem); }`.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-24](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-24)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-24](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-24)
 
 ### UI-APP-25 — `overscroll-behavior: none` está en `.mant`, que no desplaza: el pull-to-refresh puede recargar la app a mitad del registro
 - **Severidad · Categoría · Tamaño:** Low · Bug · S
@@ -3278,7 +3278,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** El mensaje muestra «de esta ot» y, si un impedimento trae un folio o código, también lo deforma.
 - **Corrección:** Bajar sólo la primera letra: `` `${text.charAt(0).toLowerCase()}${text.slice(1)}` ``.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-26](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-26)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-26](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-26)
 
 ### UI-APP-27 — «Revisar» de la correctiva repite el mismo trabajo en tres filas
 - **Severidad · Categoría · Tamaño:** Low · IA-slop · S
@@ -3293,7 +3293,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** Los nombres de los tipos salen dos veces y las horas dos veces, y «Trabajo»/«Trabajos» sólo se distinguen por una «s». Son tres botones «Cambiar» al mismo paso. La pantalla de revisión, que debería leerse de un vistazo, se alarga: doce filas y once botones «Cambiar» para revisar un registro de tres datos, y el scroll esconde «Firmar y guardar».
 - **Corrección:** Quitar la fila «Trabajo» (el tipo ya está en «Trabajos») y fundir «Horas» en una línea «Total: 3,5 h» bajo «Trabajos»; un solo «Cambiar» para ese bloque.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-27](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-27)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-27](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-27)
 
 ### UI-APP-28 (APP4-4) — El reloj del teléfono mal puesto no se detecta hasta que el servidor rechaza
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · M
@@ -3302,7 +3302,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** con la fecha adelantada, el mecánico firma, la firma queda «Por corregir» y las fotos quedan selladas con la hora equivocada; se entera al sincronizar.
 - **Corrección:** guardar el desfase medido al arrancar y avisar en el inicio y al firmar «La hora de tu teléfono va N minutos adelantada».
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-28](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-28)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-28](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-28)
 
 ### UI-APP-29 (APP4-9) — «Equipos al…» no se actualiza cuando el catálogo no cambió
 - **Severidad · Categoría · Tamaño:** Low · Bug · S
@@ -3329,7 +3329,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** un toque equivocado pierde la foto de evidencia y, con el teléfono sin señal, a veces no se puede volver a sacar.
 - **Corrección:** confirmar con el diálogo de la app o dejar un «Deshacer» de 5 s antes de liberar.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-31](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-31)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-31](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-31)
 
 ### UI-APP-32 (APP-11) — Las observaciones responden «Escribe tu respuesta.» ante cualquier error de validación
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -3338,7 +3338,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** una respuesta demasiado larga dice «Escribe tu respuesta» aunque esté escrita.
 - **Corrección:** usar `parsed.error.issues[0].message` traducido o un mensaje por causa («Máximo 2.000 letras»).
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-32](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-32)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-32](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-32)
 
 ### UI-APP-33 (APPN-12) — Los resultados de la búsqueda de conductores están en un `role="status"` que se anuncia con cada tecla
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -3356,7 +3356,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el mecánico no sabe que jefatura lo desconectó y vuelve a entrar sin hacer la pregunta correcta.
 - **Corrección:** distinguir en el 401 «credencial revocada» de «sesión vencida» y mostrar `Revoked`.
 - **Fuera de UI:** servidor — `device-credentials.ts` / respuesta de `/api/mantencion/sync/*`
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-34](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-34)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-34](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-34)
 
 ### UI-APP-35 — La tarjeta «Repuesto de bodega» de la app lleva una franja lateral de 4 px
 - **Severidad · Categoría · Tamaño:** Low · IA-slop · S
@@ -3365,7 +3365,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** acento lateral decorativo y un `#fff` suelto sobre una tarjeta que ya tiene borde.
 - **Corrección:** quitar `border-left` (el estado ya va en la insignia) y `background: var(--bg)`.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-35](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-35)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-35](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-35)
 
 ### UI-APP-38 — La hoja «Pedir repuestos» pide un «Cargo» sin decir a qué se carga, y el PC lo dice distinto («Cargo a»)
 - **Severidad · Categoría · Tamaño:** Low · Poco intuitivo · S
@@ -3381,7 +3381,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** un mecánico puede dejar «Sin cargo» o elegir el equipo equivocado sin saber que el gasto se imputa; en Mantención «cargo» no es una palabra de taller y el PC explica lo que el teléfono calla.
 - **Corrección:** rotular «Cargo a» con `hint="opcional"` y la ayuda del PC, «El equipo o el centro de costo al que se imputa.», bajo el campo (una línea `.fnote`, no un párrafo largo). Pregunta cerrada: «¿La app usa «Cargo a» con la ayuda del PC (A) o «¿Para qué equipo es?» (B, sólo si se quitan los centros de costo del teléfono)?»
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-38](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-38)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-38](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-38)
 
 ### UI-TRV-7 — Lógica y textos duplicados entre la app del mecánico y jefatura (validación de lectura, filas de «Revisar», formularios del registro, etiquetas de OT, ternarios de unidad) y una capa invertida: el servicio de exportación importa de `components/`
 - **Severidad · Categoría · Tamaño:** Low · IA-slop · M
@@ -3414,7 +3414,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** las columnas «Lectura» y «Horas hombre» no alinean los dígitos y la misma lectura se ve distinta en Registros (mono) y en el Historial (sans).
 - **Corrección:** usar `TableCellNum` (alineada a la derecha, mono, `tabular-nums`) para «Lectura» y «Horas hombre» en `history-table.tsx` y `forms-responses-view.tsx`, y `font-mono tabular-nums` en las tarjetas móviles.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-8](MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-8)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-8](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-8)
 
 ### UI-TRV-9 — Las insignias naranjas sueltas pierden el aro de 1,5 px que `MetaBadge` da a `signal`, y una nota se pinta con `Badge` en vez del wrapper del dominio
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -3429,7 +3429,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** en una misma fila, «En taller · 3 días» (con aro) y «Urgente» u «Observado» (sin aro) son el mismo naranja de «pendiente» con dos acabados; «Urgente» está escrito a mano en tres archivos.
 - **Corrección:** mover el aro a `Badge variant="signal"` (una línea en `badge.tsx`, y quitar la clase duplicada de `StateBadge`/`MetaBadge`), o pasar los siete usos a `MetaBadge`. Otros módulos: `Badge variant="signal"` lo usan todos los módulos con «pendiente»; el aro les llegaría igual que a los que pasan por `StateBadge`.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-9](MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-9)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-9](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-9)
 
 ### UI-TRV-10 — «Exportar PDF» del Panel es un enlace de descarga armado a mano en vez de `ExportLink`
 - **Severidad · Categoría · Tamaño:** Low · Error · S
@@ -3444,7 +3444,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el botón puede divergir del «Exportar Excel» de al lado (ícono, margen, estado de foco) si alguien toca la primitiva.
 - **Corrección:** `<ExportLink href={…} label="Exportar PDF" ariaLabel="Exportar PDF: informe del Panel de mantención de esta faena y período" />`; el ícono sigue siendo `EXPORT_ICON` (pregunta cerrada: «¿ícono genérico de exportar (A) o `FilePdf` (B)?»; con B se agrega la prop `icon` a `ExportLink`, que usan Prevención, Combustibles y Flota).
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-10](MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-10)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-10](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-10)
 
 ### UI-TRV-11 — La unidad km/h se elige con cuatro controles distintos y las opciones están copiadas en cinco archivos
 - **Severidad · Categoría · Tamaño:** Low · Mejora · S
@@ -3458,7 +3458,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la misma decisión («¿en qué se mide este equipo?») es un desplegable en el alta, radios en la pauta y un conmutador en el Panel, con rótulos «Kilómetros», «Por kilómetros» y `unitName()`.
 - **Corrección:** exportar `UNIT_OPTIONS` (y `unitLabel`) desde `lib/mantencion/format.ts` y que las cuatro pantallas lo lean; la pauta pasa a `SegmentedControl` o a `OptionSelect` dentro de `Field`.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-11](MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-11)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-11](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-11)
 
 ### UI-TRV-18 — La página «Sin permisos suficientes» ofrece «Ver mis solicitudes» (una acción de Compras) y deja el filtro «Filtrar en esta página…» sobre una página sin contenido
 - **Severidad · Categoría · Tamaño:** Low · IA-slop · S
@@ -3474,7 +3474,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** dos salidas que no llevan a ningún lado útil para quien intentaba entrar a Mantención; el filtro invita a escribir donde no hay nada.
 - **Corrección:** dejar sólo «Volver al panel» en la rama sin `returnPath` (con `returnPath` la página ya ofrece «Volver a <sección>») y agregar `/^\/forbidden$/` a `OWN_SEARCH_PATTERNS` de `top-bar.tsx` con su comentario («la página de acceso denegado no tiene lista que la shell pueda filtrar»); mismo patrón que UI-REP-1 y UI-EQ-2. Alcance: la página y el buscador son de toda la plataforma (cualquier módulo que redirija a `/forbidden`), no sólo de Mantención.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-18](MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-18)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-18](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-18)
 
 ## Informational
 
@@ -3485,7 +3485,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la ficha dice «Última lectura 4.869 h (10-11)» y «faltan 231 h» mientras su línea de tiempo muestra el ingreso de la OT del 25-11 con 4.933 h.
 - **Corrección:** ¿el ingreso a taller actualiza la última lectura del equipo (A) o la ficha dice «Lectura de ingreso a taller: 4.933 h (25-11)» aparte (B)?
 - **Fuera de UI:** servidor — `fleet.ts` y `readings.ts` si se elige A
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NAV-4](MOCKUP_MANTENCION_2026-11-28.html#UI-NAV-4)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NAV-4](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NAV-4)
 
 ### UI-PAN-41 — El mapa de pestañas que circulaba está obsoleto; la compatibilidad `camiones|maquinas` vive en tres sitios y dos comentarios siguen diciendo «Camiones y Máquinas»
 - **Severidad · Categoría · Tamaño:** Informational · Mejora · S
@@ -3513,7 +3513,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** en «Hoy» un ranking se ve como recharts y en las otras pestañas como barras CSS de otro verde, con otra altura de fila (30 px contra 24 px) y otro tipo de rótulo; no hay forma de que una mejora de `BarRankingChart` llegue al Panel.
 - **Corrección:** extender `BarRankingChart` con `selectedKey` y `onSelect` (`replace` + `scroll:false`) y usarlo en Correctivo y Preventivo; `RemainingBars` queda aparte porque es un `BulletBar`. Pregunta cerrada: «¿Se extiende `BarRankingChart` (A) o se declara `CrossFilterBars` como la primitiva de filtros cruzados en `DESIGN.md` (B)?» Primitiva compartida: `BarRankingChart` la usan además «Hoy» y los tableros de Combustible y Flota.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-42](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-42)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-42](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-42)
 
 ### UI-PAN-43 — El Excel de «Hoy» exporta las filas que manda el navegador; el de las otras tres pestañas las vuelve a consultar en el servidor
 - **Severidad · Categoría · Tamaño:** Informational · Mejora · L
@@ -3540,7 +3540,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** con 142 equipos son tres listas de ~142 filas, dos de ellas en cajas con scroll interno dentro de una pantalla que ya hace scroll; el ojo no distingue el top crítico.
 - **Corrección:** limitar los dos gráficos a los 15 equipos más críticos con `limit` y un pie «15 de 142; ordena por magnitud» (ya soportado por `CrossFilterBars`), y dejar la tabla como detalle completo. Pregunta cerrada: «¿Los dos gráficos muestran los 15 más críticos (A) o todos los equipos (B)?»
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-44](MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-44)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-44](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-PAN-44)
 
 ### UI-OT-33 — Los filtros «Pedida desde / Pedida hasta» son dos `DatePicker` sueltos; el Panel del mismo módulo usa `PeriodControl` en modo rango
 - **Severidad · Categoría · Tamaño:** Informational · Mejora · M
@@ -3553,7 +3553,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** sin defecto funcional (cotas cruzadas, `router.replace` con `scroll:false`, un chip por extremo). Contradicción entre la regla A6 (período con `PeriodControl`) y el uso de primitivas de fecha sueltas que el encargo también admite; decide producto.
 - **Corrección:** pregunta cerrada «¿Un `PeriodControl mode="range"` con un solo chip «Pedida entre … y …», o se mantienen los dos `DatePicker`?».
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-33](MOCKUP_MANTENCION_2026-11-28.html#UI-OT-33)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-OT-33](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-OT-33)
 
 ### UI-OT-36 — Llevar una OT de solicitada a cerrada exige 24 clics y dos personas, y la jefatura debe correr el asistente de cuatro pasos del mecánico
 - **Severidad · Categoría · Tamaño:** Informational · Mejora · L
@@ -3589,7 +3589,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** un clic escribe un egreso de kárdex (`egreso_mantencion`) sobre el stock de la faena; en esa fila no se dice cuánto stock queda tras el descuento ni que no se deshace desde esta pantalla. La regla de «sin confirmaciones rutinarias» del usuario apunta a otras acciones; esta cambia inventario real.
 - **Corrección:** pregunta cerrada: ¿se mantiene el clic directo y sólo se agrega la consecuencia en el botón («Descontar 3 de 12 libres»; `title`: «Baja el stock de la faena; se corrige con un ajuste») (A), o se agrega un `ConfirmDialog` sólo cuando lo libre ahora no alcanza la cantidad (B)? Recomendación: A (el usuario pidió no poner confirmaciones en acciones rutinarias; sólo en lo destructivo).
 - **Fuera de UI:** ninguno.
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-31](MOCKUP_MANTENCION_2026-11-28.html#UI-NP-31)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-NP-31](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-NP-31)
 
 ### UI-NP-32 — Código repetido en la bandeja: detección de «otra persona resolvió» por texto en cuatro sitios, `DONE` y estados escritos dos veces
 - **Severidad · Categoría · Tamaño:** Informational · IA-slop · L
@@ -3612,7 +3612,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** el mismo gesto se ve distinto entre dos pantallas contiguas; no hay regla que diga cuál usar.
 - **Corrección:** ¿A o B? (A) usar `overflowFilters` también en el Historial; (B) declarar en `app/(app)/AGENTS.md` que ambos son válidos y cuándo usar cada uno.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-23](MOCKUP_MANTENCION_2026-11-28.html#UI-REG-23)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-REG-23](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-REG-23)
 
 ### UI-HIS-14 — Un componente del Historial importa gráficos desde una ruta de `app/`
 - **Severidad · Categoría · Tamaño:** Informational · IA-slop · S
@@ -3673,7 +3673,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** Si el navegador deniega la persistencia (típico de Safari en iPhone sin instalar la app, o poco espacio), registros y fotos sin enviar quedan expuestos a que el sistema los borre, y nadie lo sabe: ni el mecánico ni TI.
 - **Corrección:** Guardar el resultado en `meta` y, si es `false`, mostrar bajo «Con señal» la línea «Instala la app para que tus registros no se borren» (reusar `InstallPrompt`) e incluirlo en el heartbeat a TI.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-36](MOCKUP_MANTENCION_2026-11-28.html#UI-APP-36)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-APP-36](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-APP-36)
 
 ### UI-TRV-12 — La app del mecánico usa peso 700 en unas 30 declaraciones y texto de 11–13 px, sin excepción declarada, contra la regla de 400–600 y el «texto 15–17 px» de su propia cabecera
 - **Severidad · Categoría · Tamaño:** Informational · Mejora · M
@@ -3689,7 +3689,7 @@ Hallazgos: 269 — Critical 1 · High 11 · Medium 99 · Low 140 · Informationa
 - **Impacto concreto:** la regla del repo y la excepción escrita se contradicen (DESIGN.md dice que rige la tipografía de la plataforma y la app usa 700 en botones, etiquetas y mensajes de error); los estados de OT (`.dtag`) y los títulos de sección, que son lo que el mecánico lee al sol, son lo más pequeño de la pantalla.
 - **Corrección:** pregunta cerrada: «¿se declara en DESIGN.md que la app admite 700 y piso de 13 px (A) o se baja a 600 y se sube `.dtag`, `.pill` y `.cap` a 14–15 px (B)?» Con A, agregar la excepción en DESIGN.md § Grupos de layout; con B, un `sed` de `700` → `600` en las dos hojas y subir las tres clases.
 - **Fuera de UI:** ninguno
-- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-12](MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-12)
+- **Mockup:** [MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-12](../mantencion/referencias/MOCKUP_MANTENCION_2026-11-28.html#UI-TRV-12)
 
 ### UI-TRV-13 — Las guardas de UI no cubren la paleta del Panel ni la de la app, los modales por pasos, el paralelismo teléfono/jefatura ni las fichas dinámicas de Mantención
 - **Severidad · Categoría · Tamaño:** Informational · Faltante · M

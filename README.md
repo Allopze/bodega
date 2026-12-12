@@ -81,6 +81,7 @@ Hace falta implementar:
 
 | Documento | Contenido |
 |---|---|
+| [docs/README.md](docs/README.md) | Índice de auditorías, planes, ADR y referencias por dominio |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Stack técnico, BD, ciclo de vida, RBAC, patrones |
 | [DESIGN.md](DESIGN.md) | Sistema de tokens, diseño visual, accesibilidad |
 | [STYLING.md](STYLING.md) | Guía de estilos y reglas de layout |

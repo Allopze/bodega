@@ -40,7 +40,7 @@ sobrevive para navegación, permisos y seed (ver [AGENTS.md](AGENTS.md)).
 El sistema conserva un **registry modular** para navegación, permisos declarados
 y grants por defecto. La implementación viva del negocio está en `lib/` y
 `app/(app)/**/actions.ts`; la migración de la lógica a módulos está **pausada**
-(ver [ADR 0001](docs/adr/0001-monolito-modular.md) y `modules/README.md`).
+(ver [`modules/README.md`](modules/README.md)).
 
 Las únicas partes vivas del scaffolding son `modules/registry.ts`,
 `modules/permissions.ts`, `modules/manifest-types.ts` y los

@@ -17,7 +17,7 @@ import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import ExcelJS from "exceljs"
 
-const SOURCE = "docs/prevención/SGI Chome_2026/7 Apoyo/DO-11 Información Documentada/RE-08 LISTADO MAESTRO DE INFORMACIÓN DOCUMENTADA.xlsx"
+const SOURCE = "docs/archivo-prevencion/SGI Chome_2026/7 Apoyo/DO-11 Información Documentada/RE-08 LISTADO MAESTRO DE INFORMACIÓN DOCUMENTADA.xlsx"
 
 /** El serial de Excel a `YYYY-MM-DD`. Epoch 1899-12-30, como todo el resto del repo. */
 function excelSerialToIso(value: unknown): string | null {

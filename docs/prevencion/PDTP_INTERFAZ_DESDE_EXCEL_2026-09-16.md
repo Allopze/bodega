@@ -9,7 +9,7 @@
 
 | Archivo | Rol | Hojas |
 |---|---|---|
-| `docs/prevención/SGI Chome_2026/8 Operación/5_SST_Preparación y Respuesta a Emergencias/Documentos SST DS44/DO-43 GS-SST 2026/PROGRAMA DE TRABAJO PREVENTIVO SG-SST 2026.xlsx` | **Versión controlada del SGI (documento RE-36).** Base del análisis. | `PDTP GENERAL`, `CPHS`, `PRF Y Adm. de contrato`, `Sup, JT`, `PRF`, `Adm. de contrato`, `Subgerente operaciones y mant.`, `Capacitación y Campañas` |
+| `docs/archivo-prevencion/SGI Chome_2026/8 Operación/5_SST_Preparación y Respuesta a Emergencias/Documentos SST DS44/DO-43 GS-SST 2026/PROGRAMA DE TRABAJO PREVENTIVO SG-SST 2026.xlsx` | **Versión controlada del SGI (documento RE-36).** Base del análisis. | `PDTP GENERAL`, `CPHS`, `PRF Y Adm. de contrato`, `Sup, JT`, `PRF`, `Adm. de contrato`, `Subgerente operaciones y mant.`, `Capacitación y Campañas` |
 | `docs/Prevención Grúas/Informe mensual/2026/CUMPLIMIENTO CHOME/02..06/PROGRAMA DE TRABAJO PREVENTIVO SG-SST 2026 (…).xlsx` | Copias mensuales de una faena con ejecución real cargada (feb–jun 2026). Se usaron para ver **cómo se llena** el programa en la práctica. | Mismas hojas, sin `Capacitación y Campañas`; 84 actividades (faltan 13, 27, 29, 31 y 42) |
 | `docs/Prevención Biodiversa/…/PROGRAMA POR CARGO/PROGRAMA DE TRABAJO PREVENTIVO SG-SST 2026 POR CARGO SUPERVISOR Y PREVENCION.xlsx` | Variante **por persona**: una hoja por trabajador con nombre y apellido. | `SUPERVISOR FRANCISCO AMESTICA`, `PREVENCION MARIA JOSE MARTINEZ` |
 | Copias en Cholguán, Cabrero/Masisa, Biodiversa, DIEGO | Confirman que **cada faena mantiene su propia copia** del mismo formato. | Variantes con 1, 7 u 8 hojas |
