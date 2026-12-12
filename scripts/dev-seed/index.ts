@@ -21,6 +21,7 @@ import { seedPdtp } from "./pdtp"
 import { seedPrevencion } from "./prevencion"
 import { seedTi } from "./ti"
 import { seedGaps } from "./gaps"
+import { seedResto } from "./resto"
 
 type SeedModule = {
   key: string
@@ -39,6 +40,7 @@ const MODULES: readonly SeedModule[] = [
   { key: "pdtp", label: "PDTP", run: seedPdtp },
   { key: "prevencion", label: "Prevención", run: seedPrevencion },
   { key: "completar", label: "Completar módulos", run: seedGaps },
+  { key: "resto", label: "Resto de la plataforma", run: seedResto },
 ]
 
 function parseList(value: string | undefined): Set<string> | null {

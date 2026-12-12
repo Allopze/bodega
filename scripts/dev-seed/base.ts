@@ -224,7 +224,7 @@ async function main() {
     const worksite = WORKSITES[index % WORKSITES.length]!
     return {
       id: `dev-veh-${String(index + 1).padStart(2, "0")}`,
-      plate: `DEMO${String(index + 10).padStart(2, "0")}`,
+      plate: `BCDF-${String(index + 10).padStart(2, "0")}`,
       code: `EQ-DEMO-${String(index + 1).padStart(3, "0")}`,
       type: type.name,
       equipmentTypeId: type.id,
