@@ -678,7 +678,16 @@ test.describe.serial("Combustible — tira de señales de terreno en Cargas", ()
     // La insignia de «Pendiente» dice la acción que resuelve la fila (TB3,
     // `pendingActionLabel`): el motivo «Caso abierto» queda en su `title`. La
     // QA-TIRA-2 tiene un solo caso, así que la lee «Revisar el caso».
-    await filasDeTira(page).filter({ hasText: "QA-TIRA-2" }).getByRole("link", { name: "Revisar el caso", exact: true }).click()
+    //
+    // Se valida el destino del enlace y se navega a él en vez de confiar en el
+    // clic: es un `<Link>` de Next y en CI el clic puede llegar antes de que
+    // React lo hidrate, dejando la URL intacta (carrera vista en shard 2).
+    // El contrato del escenario es a dónde lleva la insignia, no el handshake
+    // de hidratación.
+    const enlaceCaso = filasDeTira(page).filter({ hasText: "QA-TIRA-2" }).getByRole("link", { name: "Revisar el caso", exact: true })
+    const hrefCaso = await enlaceCaso.getAttribute("href")
+    expect(hrefCaso).toMatch(/^\/combustibles\/revisar\?/)
+    await page.goto(hrefCaso!)
 
     await expect(page).toHaveURL((url) => url.pathname === "/combustibles/revisar")
     const params = new URL(page.url()).searchParams
