@@ -93,9 +93,16 @@ jobs:
         run: npm run lint
 
   unit:
-    name: Unit tests (blob de cobertura)
+    name: Unit tests (blob ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      UNIT_SHARD: ${{ matrix.shard }}
+      UNIT_SHARDS: "4"
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -112,21 +119,19 @@ jobs:
       # Sin DSN explícito el runner no define NEXT_PUBLIC_SENTRY_DSN, pero
       # fijarlo a "" hace explícito el caso "sin definir" y protege el paso de
       # un futuro entorno CI que sí lo inyecte (ver job `unit-env-dsn`).
-      # Emite un blob de cobertura en vez de aplicar el umbral acá: este
-      # proyecto no ejecuta las 53 suites PGlite, así que su cifra aislada
-      # castiga a lib/services/** por lo que cubre el otro. El umbral se aplica
-      # sobre la combinación de ambos, en el job `coverage` (H-12,
+      # Emite un blob de cobertura por shard; el umbral se aplica sobre la
+      # combinación de todos, en el job `coverage` (H-12,
       # AUDITORIA_BUGS_2026-08-05.md).
-      - name: Unit tests (coverage blob)
+      - name: Unit tests (coverage blob, shard ${{ matrix.shard }}/4)
         env:
           NEXT_PUBLIC_SENTRY_DSN: ""
-        run: npm run test:coverage:unit
+        run: npm run test:coverage:unit:shard
 
       - name: Upload coverage blob
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
-          name: coverage-blob-unit
-          path: .vitest-reports/unit.json
+          name: coverage-blob-unit-${{ matrix.shard }}
+          path: .vitest-reports/unit-${{ matrix.shard }}.json
           retention-days: 1
 
   unit-env-dsn:
@@ -141,6 +146,10 @@ jobs:
     # Duplica la suite entera, así que vive en su propio job: en paralelo no
     # cuesta reloj de pared, sólo minutos de runner.
     name: Unit tests con NEXT_PUBLIC_SENTRY_DSN definido
+    # En cada PR esta suite repite la suite rápida completa (~22 min de runner)
+    # sólo para cubrir un caso de entorno. Se conserva en los push a main, que
+    # es donde una regresión de DSN puede llegar a producción; en PR se omite.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -169,7 +178,7 @@ jobs:
     # SIEMPRE, con el pipeline entero esperando ese reloj. Medido en local:
     # ~7,2 s por archivo sin cobertura y ×1,8 con instrumentación.
     #
-    # Ahora: 2 shards × 2 workers. Cada shard tiene su runner de 4 vCPU/16 GiB,
+    # Ahora: 4 shards × 2 workers (antes 2). Cada shard tiene su runner de 4 vCPU/16 GiB,
     # así que dos PGlite simultáneos (~2,6 GiB de pico medido) no compiten por
     # memoria; el límite local de 3 workers no aplica acá. Además, la primera
     # suite de cada worker deja una plantilla migrada en `.tmp/` y las
@@ -178,17 +187,17 @@ jobs:
     #
     # vitest.pglite.config.ts define su propio DATABASE_URL/PGHOST, así que
     # este job no necesita un Postgres real.
-    name: Integration tests (PGlite, shard ${{ matrix.shard }}/2)
+    name: Integration tests (PGlite, shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     env:
       NODE_OPTIONS: --max-old-space-size=4096
       PGLITE_SHARD: ${{ matrix.shard }}
-      PGLITE_SHARDS: "2"
+      PGLITE_SHARDS: "4"
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -202,7 +211,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Integration tests (PGlite, shard ${{ matrix.shard }}/2)
+      - name: Integration tests (PGlite, shard ${{ matrix.shard }}/4)
         run: npm run test:coverage:pglite:shard
 
       - name: Upload coverage blob
@@ -213,9 +222,9 @@ jobs:
           retention-days: 1
 
   coverage:
-    # Única cifra de cobertura comparable del repositorio: combina los dos
-    # blobs sobre lib/** + Server Actions y aplica el umbral. No vuelve a
-    # ejecutar ningún test, así que cuesta segundos.
+    # Única cifra de cobertura comparable del repositorio: combina los blobs de
+    # los 4 shards unit y los 4 de PGlite sobre lib/** + Server Actions y aplica
+    # el umbral. No vuelve a ejecutar ningún test, así que cuesta segundos.
     name: Coverage threshold (unit + PGlite)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -473,6 +482,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # La caché de turbopack/webpack recorta el `next build` entre corridas;
+      # la clave por run_id evita que una caché vieja quede fijada para siempre
+      # (las cachés son inmutables) y restore-keys reutiliza la última del lock.
+      - name: Cache Next build
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .next/cache
+          key: next-build-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.run_id }}
+          restore-keys: |
+            next-build-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+
       # `next build` prerenderiza rutas que consultan la base; el esquema tiene
       # que existir aunque este job no corra tests.
       - name: Migrate
@@ -527,18 +547,19 @@ jobs:
           compression-level: 0
 
   e2e:
-    # 78 spec files / 274 escenarios tardaban 32 min en un solo runner con
-    # `workers: 2` compitiendo por un mismo Postgres. Cada shard es un runner
-    # aparte con su propio contenedor de Postgres, así que no hay contención
-    # cruzada y no hace falta tocar `fullyParallel`.
-    name: E2E (shard ${{ matrix.shard }}/4)
+    # 78 spec files / 274 escenarios. Con 4 shards el más cargado medía 43 min
+    # (el reparto es por cantidad de archivos, no por duración) y fijaba el
+    # reloj del pipeline. Con 6 el máximo baja y el resto de los jobs deja de
+    # esperar a ese shard. Cada shard es un runner aparte con su propio
+    # contenedor de Postgres, así que no hay contención cruzada.
+    name: E2E (shard ${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     needs: build
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     services:
       postgres:
         image: postgres:16
@@ -616,7 +637,7 @@ jobs:
       - name: Chromium de Playwright para los PDF del servidor
         run: echo "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=$(node -p "require('@playwright/test').chromium.executablePath()")" >> "$GITHUB_ENV"
 
-      - name: E2E shard ${{ matrix.shard }}/4
+      - name: E2E shard ${{ matrix.shard }}/6
         env:
           # La suite reconstruye el esquema; la URL E2E debe declararse de
           # forma separada para que Playwright nunca derive un destino
@@ -628,7 +649,7 @@ jobs:
           # Se hereda hasta el servidor standalone que arranca webServer; los
           # flujos de OCR/PDF de la suite son los que consumen heap.
           NODE_OPTIONS: --max-old-space-size=4096
-        run: npx playwright test --shard=${{ matrix.shard }}/4
+        run: npx playwright test --shard=${{ matrix.shard }}/6
 
       # Los traces y videos quedan sólo en fallo (`retain-on-failure`); sin esto
       # se pierden con el runner y el shard rojo no deja evidencia.
