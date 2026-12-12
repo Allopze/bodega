@@ -823,7 +823,11 @@ run_timed "Diagnóstico del cableado de acreditación del PDTP" run_in_prod dock
 # quedaron pending/error en pdtp_fulfillment_events — un hecho ocurrido con el
 # programa en borrador o un mapeo que se acaba de corregir en los pasos
 # anteriores. Idempotente; nunca aborta el deploy por su cuenta.
-run_timed "Reconciliando eventos de cumplimiento pendientes del PDTP" run_in_prod docker compose run --rm reconcile-pdtp-fulfillment-events
+# En segundo plano (`-d`): con el programa sin activar reintenta y falla evento
+# por evento, y bloqueaba el deploy 1m31s (2026-12-11). El cron diario
+# `pdtp-daily-reconcile` hace lo mismo, así que su resumen ya no sale en este
+# log: lo que siga pendiente queda en pdtp_fulfillment_events con su error.
+run_timed "Reconciliando eventos de cumplimiento pendientes del PDTP (en segundo plano)" run_in_prod docker compose run -d --rm reconcile-pdtp-fulfillment-events
 
 # Datos de demostración: sólo en dev. `deploy:dev` fija DEPLOY_LABEL=dev y
 # un PROD_DIR distinto de /srv/plataforma; `deploy:prod` usa el path de

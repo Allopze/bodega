@@ -34,10 +34,9 @@ function devSteps(): { npmScript: string; composeService: string }[] {
   }))
 }
 
-/** Posición del primer `docker compose run --rm <servicio>` en el deploy. */
+/** Posición del primer `docker compose run [-d] --rm <servicio>` en el deploy. */
 function deployPositionOf(service: string): number {
-  const index = deployScript.indexOf(`docker compose run --rm ${service}\n`)
-  return index === -1 ? deployScript.indexOf(`docker compose run --rm ${service} `) : index
+  return deployScript.search(new RegExp(`docker compose run (?:-d )?--rm ${service}[\\n ]`))
 }
 
 describe("paridad de los pasos de dato del PDTP entre dev y producción", () => {
