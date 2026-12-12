@@ -23,7 +23,7 @@ export interface LineState {
   productId: string | null; unit: string
 }
 export interface LineErrors { description?: string; quantity?: string }
-export interface FormErrors { lines: Record<number, LineErrors>; general?: string }
+export interface FormErrors { lines: Record<number, LineErrors>; general?: string; worksite?: string }
 
 export const QUANTITY_MAX_DIGITS = 6
 export const blankLine = (key: number): LineState => ({ key, quantity: "1", description: "", partNumber: "", partOpen: false, productId: null, unit: "unidad" })

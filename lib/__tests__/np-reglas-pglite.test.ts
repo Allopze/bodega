@@ -98,7 +98,7 @@ type Created = { noteId: string; code: string; itemIds: string[] }
 /** Crea una NP por el servicio (como la manda el teléfono). Por omisión, dos líneas de 2 unidades. */
 async function createNote(workOrderId: string, lines: Line[] = [{ description: "Filtro de aceite", quantity: 2 }, { description: "Aceite hidráulico", quantity: 2 }], overrides: Partial<SyncPartsNote> = {}): Promise<Created> {
   const body: SyncPartsNote = {
-    id: crypto.randomUUID(), workOrderId, deviceId: crypto.randomUUID(), appVersion: "test", createdAt: new Date().toISOString(),
+    id: crypto.randomUUID(), destination: "faena", workOrderId, deviceId: crypto.randomUUID(), appVersion: "test", createdAt: new Date().toISOString(),
     equipmentStopped: true, notes: "Se cortó en faena",
     lines: lines.map((line) => ({ description: line.description, quantity: line.quantity, unitOfMeasure: "unidad", partNumber: null, productId: null })),
     ...overrides,

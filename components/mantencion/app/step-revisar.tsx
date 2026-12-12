@@ -100,7 +100,6 @@ export function StepRevisar({ draft, row, onChange }: { draft: FlowDraft; row: F
         {draft.workOrderId
           ? <><dt>Orden de trabajo</dt><dd><span className="mono nw" style={{ fontSize: 15 }}>{findWorkOrder(catalog, draft.workOrderId)?.folio ?? "Enlazada"}</span></dd></>
           : <Row label="En taller" step={at("trabajo")} onChange={onChange}>{draft.inWorkshop ? `Sí, desde ${formatDate(draft.workshopEntryDate)}. ${draft.workshopReason.trim()}` : "No"}</Row>}
-        <Row label="Conductores" step={at("trabajo")} onChange={onChange}>{names(draft.driverIds, catalog?.drivers ?? []).join(", ")}</Row>
         <Row label="Fotos" step={at("fotos")} onChange={onChange}>{draft.photos.correctiva.length}</Row>
       </dl>
     </>

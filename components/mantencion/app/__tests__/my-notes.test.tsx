@@ -60,7 +60,7 @@ describe("hoja «Mis notas»", () => {
     const first = within(sheet().getByRole("region", { name: "NP-2026-0101" }))
     expect(first.getByText("Llegó una parte")).toBeTruthy()
     expect(first.getByText("Urgente")).toBeTruthy()
-    expect(first.getByText("Sin OT · Biodiversa")).toBeTruthy()
+    expect(first.getByText("Taller · Biodiversa")).toBeTruthy()
     expect(first.getByText("Llegó 2 de 5")).toBeTruthy()
     expect(first.getByText("En compra")).toBeTruthy()
     expect(first.getByText("hoy 14:00")).toBeTruthy()

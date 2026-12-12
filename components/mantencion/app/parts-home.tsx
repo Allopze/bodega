@@ -2,29 +2,38 @@
 
 import { useMemo, useState } from "react"
 import { buildMyNotes, splitMyNotes } from "@/lib/mantencion/client/parts-notes-model"
-import { useAppData } from "./app-context"
+import { canRequestWorkshopSupplies } from "@/lib/mantencion/client/parts-request-model"
+import { useAppActions, useAppData } from "./app-context"
 import { MyNotesSheet } from "./my-notes-sheet"
+import { PartsNoteSheet } from "./parts-note-sheet"
 
 /**
- * «Repuestos» del inicio: sólo «Mis notas», con las notas de pedido que pidió esta persona, también las que aún están en el
- * teléfono. Desde 2026-12-02 una nota de pedido nace de una OT (ADR 0001, D35): se pide desde la orden, no desde el inicio.
- * Las notas sin OT que ya existían se siguen viendo aquí. Sin notas no ocupa lugar.
+ * «Repuestos» del inicio: «Insumos para el taller» (destino taller, sin OT: soldadura, discos, herramientas; 2026-12-11) y
+ * «Mis notas», con las notas de pedido que pidió esta persona, también las que aún están en el teléfono. Los repuestos de un
+ * equipo se piden desde su OT (destino faena, ADR 0001 D35). Sin permiso ni notas no ocupa lugar.
  */
 export function PartsHomeSection() {
   const { account, stored, queue } = useAppData()
+  const { toast } = useAppActions()
+  const [asking, setAsking] = useState(false)
   const [listing, setListing] = useState(false)
   const catalog = stored?.catalog
   const notes = useMemo(() => buildMyNotes(catalog, queue, account.userId), [catalog, queue, account.userId])
+  const canAsk = canRequestWorkshopSupplies(catalog)
   const inProgress = splitMyNotes(notes).open.length
-  if (notes.length === 0) return null
+  if (!canAsk && notes.length === 0) return null
   return (
     <section className="sect" aria-labelledby="h-repuestos">
       <div className="cap" id="h-repuestos">Repuestos</div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 10 }}>
-        <button type="button" className="btns wide" aria-haspopup="dialog" onClick={() => setListing(true)}>
-          Mis notas{inProgress > 0 ? ` (${inProgress})` : ""}
-        </button>
+      <div style={{ display: "grid", gridTemplateColumns: canAsk && notes.length > 0 ? "1fr 1fr" : "1fr", gap: 10 }}>
+        {canAsk ? <button type="button" className="btns wide" aria-haspopup="dialog" onClick={() => setAsking(true)}>Insumos para el taller</button> : null}
+        {notes.length > 0 ? (
+          <button type="button" className="btns wide" aria-haspopup="dialog" onClick={() => setListing(true)}>
+            Mis notas{inProgress > 0 ? ` (${inProgress})` : ""}
+          </button>
+        ) : null}
       </div>
+      {asking ? <PartsNoteSheet onClose={() => setAsking(false)} onSaved={() => { setAsking(false); toast("Pedido guardado en el teléfono. Se envía cuando haya señal.") }} /> : null}
       {listing ? <MyNotesSheet notes={notes} onClose={() => setListing(false)} /> : null}
     </section>
   )

@@ -177,10 +177,10 @@ describe("«Pedir repuestos» sin OT: cargo, faena y payload", () => {
     expect(parsed.lines[2]).not.toHaveProperty("chargeCostCenterId")
   })
 
-  it("con OT es EXACTAMENTE el pedido de siempre: sin faena, sin urgencia y sin claves de cargo", () => {
+  it("con OT es el pedido de siempre (destino «faena»): sin faena, sin urgencia y sin claves de cargo", () => {
     const input = partsNoteInput({ ...base, workOrderId: "ot-1", equipmentStopped: true, urgent: true, worksiteId: "ws-bio", lines: [{ description: "Filtro de aceite", quantity: 2, partNumber: "", charge: NO_CHARGE }] })
     expect(input).toEqual({
-      id: UUID(1), workOrderId: "ot-1", deviceId: UUID(900), appVersion: "test", createdAt: "2026-10-28T15:00:00.000Z", equipmentStopped: true, notes: null,
+      id: UUID(1), destination: "faena", workOrderId: "ot-1", deviceId: UUID(900), appVersion: "test", createdAt: "2026-10-28T15:00:00.000Z", equipmentStopped: true, notes: null,
       lines: [{ description: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad", partNumber: null, productId: null }],
     })
     expect(partsNoteSchema.safeParse(input).success).toBe(true)

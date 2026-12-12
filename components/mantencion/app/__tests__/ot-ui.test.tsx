@@ -158,12 +158,12 @@ describe("hoja de la OT: el paso que toca", () => {
     renderSheet(views(base).mine[0]!, base)
     const foot = bar()
     expect(foot?.querySelectorAll("button")).toHaveLength(1)
-    expect(foot?.textContent).toBe("Marcar ítems Sí / No (2)")
+    expect(foot?.textContent).toContain("Revisar trabajos realizados (2)")
     const more = within(screen.getByRole("region", { name: "Más acciones" }))
     expect(more.getAllByRole("button").map((button) => button.textContent)).toEqual([
       "Registrar correctiva", "Registrar preventiva", "Cambiar entrega estimada", "Registrar salida de taller", "Pedir repuestos",
     ])
-    expect(screen.getAllByRole("button", { name: /^Marcar ítems/ })).toHaveLength(1)
+    expect(screen.getAllByRole("button", { name: /^Revisar trabajos realizados/ })).toHaveLength(1)
   })
 
   it("arriba lo pedido y la entrega; los demás datos van plegados en «Datos de la orden»", () => {
@@ -269,7 +269,7 @@ describe("hoja de la OT", () => {
   it("ítems: marca Sí/No, agrega uno del taller y guarda una sola operación", async () => {
     const base = stored([workOrder({ status: "en_ejecucion", entry: ENTRY })])
     renderSheet(views(base).mine[0]!, base)
-    click(/Marcar ítems Sí \/ No \(2\)/)
+    click(/Revisar trabajos realizados \(2\)/)
     const first = screen.getByRole("group", { name: "Cambiar manguera de freno" })
     fireEvent.click(within(first).getByRole("button", { name: "Sí" }))
     const second = screen.getByRole("group", { name: "Cambio de aceite" })
@@ -292,7 +292,7 @@ describe("hoja de la OT", () => {
     const items = Array.from({ length: 12 }, (_, i) => ({ id: `m${i}`, kind: "mantencion" as const, origin: "solicitud" as const, description: `Ítem ${i + 1}`, done: null, note: null }))
     const base = stored([workOrder({ status: "en_ejecucion", entry: ENTRY, items })])
     renderSheet(views(base).mine[0]!, base)
-    click(/Marcar ítems Sí \/ No/)
+    click(/Revisar trabajos realizados/)
     expect(screen.getByText("Llegaste al máximo de 12 ítems en esta lista.")).toBeTruthy()
   })
 
@@ -319,10 +319,10 @@ describe("hoja de la OT", () => {
     const blocked = stored([workOrder({ status: "en_ejecucion", entry: ENTRY })])
     const first = renderSheet(views(blocked).mine[0]!, blocked)
     click("Registrar salida de taller")
-    expect(screen.getByText("Faltan 2 ítems por marcar con Sí o No")).toBeTruthy()
+    expect(screen.getByText("Faltan revisar 2 trabajos: márcalos como hecho o no hecho")).toBeTruthy()
     expect(screen.getByText("Registra al menos una correctiva o preventiva de esta OT")).toBeTruthy()
     click("Registrar salida y avisar")
-    expect(await screen.findByText(/Todavía no puedes registrar la salida: faltan 2 ítems por marcar/)).toBeTruthy()
+    expect(await screen.findByText(/Todavía no puedes registrar la salida: faltan revisar 2 trabajos/)).toBeTruthy()
     expect(await queued()).toHaveLength(0)
     expect(first.bag.syncNow).not.toHaveBeenCalled()
     cleanup()

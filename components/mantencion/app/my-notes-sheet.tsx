@@ -32,10 +32,10 @@ function LineRow({ line }: { line: MyNoteLine }) {
   )
 }
 
-/** Sin OT: la faena; con OT: el equipo y su folio. */
+/** Sin OT (insumos del taller, o un pedido antiguo): la faena; con OT: el equipo y su folio. */
 function whereOf(note: MyNote): string {
   if (note.workOrderFolio) return [note.equipment, note.workOrderFolio].filter(Boolean).join(" · ")
-  return note.worksiteName ? `Sin OT · ${note.worksiteName}` : "Sin OT"
+  return note.worksiteName ? `Taller · ${note.worksiteName}` : "Taller · sin OT"
 }
 
 /** El avance de lo pedido: «Llegó 1 de 3 repuestos». Las líneas rechazadas no se esperan, no cuentan. */

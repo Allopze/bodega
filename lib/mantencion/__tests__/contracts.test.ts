@@ -76,12 +76,15 @@ describe("regla 9 · correctiva obligatoria (lo que el contrato exige)", () => {
     expect(correctiveRecordSchema.safeParse({ ...corrective, jobs: [job("wt-1", 40), job("wt-2", 32.5)] }).success).toBe(false)
   })
 
-  it("al menos un trabajo, una descripción de 5 caracteres y un conductor", () => {
+  it("al menos un trabajo y una descripción de 5 caracteres; el conductor ya no se exige (2026-12-11)", () => {
     expect(correctiveRecordSchema.safeParse({ ...corrective, jobs: [] }).success).toBe(false)
     expect(correctiveRecordSchema.safeParse({ ...corrective, description: "Rota" }).success).toBe(false)
     expect(correctiveRecordSchema.safeParse({ ...corrective, description: "  Rota " }).success).toBe(false)
     expect(correctiveRecordSchema.safeParse({ ...corrective, description: "Rotas" }).success).toBe(true)
-    expect(correctiveRecordSchema.safeParse({ ...corrective, driverIds: [] }).success).toBe(false)
+    expect(correctiveRecordSchema.safeParse({ ...corrective, driverIds: [] }).success).toBe(true)
+    const { driverIds: _omitted, ...withoutDrivers } = corrective
+    const parsed = correctiveRecordSchema.safeParse(withoutDrivers)
+    expect(parsed.success && parsed.data.driverIds).toEqual([])
   })
 
   it("quién hizo el trabajo: otro mecánico exige su usuario y un taller externo, el taller", () => {

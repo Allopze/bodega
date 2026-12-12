@@ -319,6 +319,35 @@ describe("registro correctivo", () => {
     success(await createRecord(await corrective(IDS.mecBio, { oilIds: [], noOilChange: true, jobs: [job(IDS.wtMec, 2, { parts: [], noParts: true })] }), ctx))
   })
 
+  it("sin conductor (2026-12-11): la correctiva se guarda igual, sin filas de conductores", async () => {
+    const ctx = await contextOf(IDS.mecBio)
+    const input = await corrective(IDS.mecBio, { driverIds: [] })
+    success(await createRecord(input, ctx))
+    expect(await testDb.select().from(schema.mantRecordDrivers).where(eq(schema.mantRecordDrivers.recordId, input.id))).toEqual([])
+  })
+
+  it("cambio de aceite: un evento por componente con sus litros; los litros deben calzar con lo marcado", async () => {
+    const ctx = await contextOf(IDS.mecBio)
+    const input = await corrective(IDS.mecBio, {
+      oilIds: [IDS.oilTrans, IDS.oilMotor], oilChanges: [{ oilId: IDS.oilTrans, liters: 40 }, { oilId: IDS.oilMotor, liters: 32.5 }],
+    })
+    success(await createRecord(input, ctx))
+    const events = await testDb.select().from(schema.mantRecordOilChanges).where(eq(schema.mantRecordOilChanges.recordId, input.id)).orderBy(asc(schema.mantRecordOilChanges.component))
+    expect(events.map((row) => [row.component, row.liters, row.vehicleId, row.workDate])).toEqual([
+      ["Motor", 32.5, IDS.truckBio, input.workDate],
+      ["Transmisión", 40, IDS.truckBio, input.workDate],
+    ])
+
+    // Faltan los litros de un componente marcado, o vienen de uno no marcado: rechazo, sin escribir.
+    expect(failure(await createRecord(await corrective(IDS.mecBio, { oilIds: [IDS.oilTrans, IDS.oilMotor], oilChanges: [{ oilId: IDS.oilTrans, liters: 40 }] }), ctx)).field).toBe("oilChanges")
+    expect(failure(await createRecord(await corrective(IDS.mecBio, { oilIds: [IDS.oilMotor], oilChanges: [{ oilId: IDS.oilTrans, liters: 40 }] }), ctx)).field).toBe("oilChanges")
+    // Un teléfono viejo (sin `oilChanges`) sigue registrando el cambio, sin litros.
+    const old = await corrective(IDS.mecBio)
+    success(await createRecord(old, ctx))
+    const [legacy] = await testDb.select().from(schema.mantRecordOilChanges).where(eq(schema.mantRecordOilChanges.recordId, old.id))
+    expect(legacy).toMatchObject({ component: "Motor", liters: null })
+  })
+
   it("repuestos por trabajo: cada uno lleva repuestos o «No se usaron», nunca ambos ni ninguno", async () => {
     const ctx = await contextOf(IDS.mecBio)
     const sinNada = job(IDS.wtMec, 2, { parts: [], noParts: false })

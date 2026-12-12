@@ -110,6 +110,8 @@ export function sanitizeDraft(raw: unknown, options: NewNoteOptions): NoteDraft 
   const opId = typeof raw.clientOpId === "string" ? raw.clientOpId : ""
   return {
     clientOpId: opId.length >= 8 && opId.length <= 64 ? opId : "",
+    // Sólo `taller` se guarda explícito: un borrador de antes (sin destino) sigue siendo de faena.
+    ...(raw.destination === "taller" ? { destination: "taller" as const } : {}),
     worksiteId,
     workOrderId,
     urgent: raw.urgent === true,

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { buildRows } from "../fleet-view"
 import { flowReducer, photosLostOnPick, type FlowAction } from "../flow"
 import { newDraft, type FlowDraft } from "../flow-types"
-import { staleChoices, staleMessage, validateAll, validateStep, type FlowCtx } from "../flow-validate"
+import { oilLitersOf, staleChoices, staleMessage, validateAll, validateStep, type FlowCtx } from "../flow-validate"
 import { UUID, equipment, storedCatalog } from "./fixtures"
 
 const ROW = buildRows(storedCatalog("u-1", [equipment()]), [])[0] ?? null
@@ -58,12 +58,10 @@ describe("APP-3: lo elegido que ya no está en el catálogo", () => {
     expect(validateStep({ ...valid(), driverIds: ["x"] }, "trabajo", { ...ctx, catalog: null })).toEqual({})
   })
 
-  it("un conductor desactivado se detecta antes de firmar, con el nombre si quedó guardado", () => {
+  it("el conductor ya no se pide (2026-12-11): uno desactivado en un borrador viejo no bloquea la firma", () => {
     const draft: FlowDraft = { ...valid(), driverIds: ["d-1", "d-9"], idNames: { "d-9": "PEREZ" } }
-    expect(validateStep(draft, "trabajo", ctx).drivers).toBe("Quita “PEREZ”: ya no está disponible.")
-    expect(validateAll(draft, ["trabajo"], ctx)?.errors.drivers).toBeTruthy()
-    const anonymous = { ...draft, idNames: undefined }
-    expect(validateStep(anonymous, "trabajo", ctx).drivers).toBe("Quita un conductor que ya no está disponible.")
+    expect(validateStep(draft, "trabajo", ctx).drivers).toBeUndefined()
+    expect(validateStep({ ...valid(), driverIds: [] }, "trabajo", ctx)).toEqual({})
   })
 
   it("quitarlo (el chip «Ya no disponible · quitar») deja el borrador firmable", () => {
@@ -95,3 +93,23 @@ describe("APP-3: lo elegido que ya no está en el catálogo", () => {
   })
 })
 
+
+describe("P0-3 · litros del cambio de aceite (2026-12-11)", () => {
+  const withOil = (liters: string | undefined): FlowDraft => ({
+    ...valid(), noOilChange: false, oilIds: ["o-1"], idNames: { "o-1": "Motor" }, ...(liters === undefined ? {} : { oilLiters: { "o-1": liters } }),
+  })
+
+  it("cada componente marcado exige litros mayores que cero; con coma decimal también vale", () => {
+    expect(validateStep(withOil(undefined), "trabajo", ctx).oil).toBe("Indica los litros de Motor (mayor que cero).")
+    expect(validateStep(withOil("0"), "trabajo", ctx).oil).toBeTruthy()
+    expect(validateStep(withOil("abc"), "trabajo", ctx).oil).toBeTruthy()
+    expect(validateStep(withOil("6000"), "trabajo", ctx).oil).toBeTruthy()
+    expect(validateStep(withOil("32,5"), "trabajo", ctx).oil).toBeUndefined()
+    expect(oilLitersOf(withOil("32,5"), "o-1")).toBe(32.5)
+    expect(oilLitersOf(withOil("200"), "o-1")).toBe(200)
+  })
+
+  it("«No se cambió aceite» no pide litros", () => {
+    expect(validateStep({ ...valid(), oilLiters: { "o-1": "" } }, "trabajo", ctx).oil).toBeUndefined()
+  })
+})

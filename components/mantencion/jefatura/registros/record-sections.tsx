@@ -332,15 +332,14 @@ export function CorrectiveSections({ detail, workOrder }: { detail: RecordDetail
         )}
       </SectionCard>
 
-      <SectionCard title="Conductores de las últimas 24 h">
-        {corrective.drivers.length === 0 ? (
-          <p className="text-sm text-[var(--color-text-muted)]">Sin conductores declarados.</p>
-        ) : (
+      {/* El conductor dejó de pedirse el 2026-12-11: sólo los registros de antes lo traen. */}
+      {corrective.drivers.length > 0 && (
+        <SectionCard title="Conductores de las últimas 24 h">
           <ul className="flex flex-wrap gap-2">
             {corrective.drivers.map((name) => <li key={name}><Badge variant="outline" size="lg">{name}</Badge></li>)}
           </ul>
-        )}
-      </SectionCard>
+        </SectionCard>
+      )}
     </>
   )
 }

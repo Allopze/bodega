@@ -123,9 +123,14 @@ export const correctiveRecordSchema = z.object({
   jobs: z.array(correctiveJobSchema).min(1, "Agrega al menos un trabajo.").max(MANT_MAX_JOBS)
     .refine((jobs) => new Set(jobs.map((job) => job.workTypeId)).size === jobs.length, "No repitas el mismo tipo de trabajo.")
     .refine((jobs) => jobs.reduce((sum, job) => sum + job.hours, 0) <= MANT_JOB_HOURS_MAX, "El total de horas no puede pasar de 72."),
-  /** Vacío sólo si `noOilChange`. */
+  /** Componentes cuyo aceite se cambió (catálogo «aceites»: Motor, Transmisión, Corona, Hidráulico). Vacío sólo si `noOilChange`. */
   oilIds: z.array(id),
   noOilChange: z.boolean(),
+  /**
+   * Litros por componente cambiado (2026-12-11). La app nueva lo manda siempre que hay `oilIds`, uno por componente; un teléfono
+   * viejo no lo trae y el cambio queda registrado sin litros. El servidor exige que calce con `oilIds`.
+   */
+  oilChanges: z.array(z.object({ oilId: id, liters: z.number().positive("Los litros deben ser mayores que cero.").max(5000, "Revisa los litros: más de 5.000 L.") })).max(20).optional(),
   executor: correctiveExecutorSchema,
   description: z.string().trim().min(5, "Describe el trabajo realizado.").max(4000),
   inWorkshop: z.boolean(),
@@ -133,7 +138,12 @@ export const correctiveRecordSchema = z.object({
   /** Por qué sigue en taller; obligatorio (≥ 5 caracteres) si `inWorkshop`. */
   workshopReason: z.string().trim().max(1000).nullable(),
   workOrder: z.string().trim().max(60).nullable(),
-  driverIds: z.array(id).min(1, "Agrega al menos un conductor.").max(20),
+  /**
+   * Conductores de las últimas 24 h. Opcional desde 2026-12-11 (reunión con el jefe de taller): es un dato operacional que no
+   * aporta a la mantención y bloqueaba registrar equipos que rotan de faena. La app nueva manda `[]`; un teléfono viejo puede
+   * mandar los que eligió y se guardan como siempre (`mant_record_drivers`).
+   */
+  driverIds: z.array(id).max(20).default([]),
 })
 
 export const syncRecordSchema = z.discriminatedUnion("kind", [preventiveRecordSchema, correctiveRecordSchema])

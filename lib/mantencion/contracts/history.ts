@@ -40,6 +40,11 @@ export interface AppHistoryRecord {
   /** Preventiva: cuántos ítems quedaron «R» (realizados) y los demás con su motivo. */
   itemsDone: number
   itemsFlagged: Array<{ group: string; name: string; value: Exclude<MantItemValue, "R">; reason: string | null }>
+  /**
+   * Cambios de aceite por componente (2026-12-11), de una correctiva o una preventiva: componente y litros (`null` en los registros
+   * de antes, que no los pedían). Opcional: un historial guardado antes en el teléfono no lo trae.
+   */
+  oilChanges?: Array<{ component: string; liters: number | null }>
   /** Correctiva. */
   corrective: {
     description: string

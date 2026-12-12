@@ -3,7 +3,7 @@ import { boolean, check, foreignKey, index, integer, jsonb, numeric, pgTable, pr
 import { fuelVehicles } from "./fuel-vehicles"
 import { users } from "./users"
 import { worksites } from "./worksites"
-import { mantDrivers, mantWorkTypes, mantWorkshops } from "./mantencion-catalogs"
+import { mantDrivers, mantOils, mantWorkTypes, mantWorkshops } from "./mantencion-catalogs"
 import { mantSchedules } from "./mantencion-schedules"
 import { mantWorkOrders } from "./mantencion-work-orders"
 import { mantPartsAllocations } from "./mantencion-parts"
@@ -282,6 +282,31 @@ export const mantRecordParts = pgTable("mant_record_parts", {
     OR (${table.stockStatus} = 'sin_movimiento' AND ${table.source} = 'stock' AND ${table.inventoryMovementId} IS NULL AND ${table.reversalMovementId} IS NULL
       AND char_length(trim(coalesce(${table.stockNote}, ''))) >= 5)
   `),
+])
+
+/**
+ * Cambio de aceite de un componente (2026-12-11, reunión con el jefe de taller): un evento por componente cambiado en un registro
+ * (Motor, Transmisión, Corona, Hidráulico: el catálogo `mant_oils`), con sus litros. No importa si el registro es preventivo o
+ * correctivo: una caja reparada que se rellena, o 200 L de hidráulico tras cortarse un flexible, cuentan igual. Equipo y fecha
+ * van copiados del registro firmado para sumar litros por equipo, componente y período sin unir todo el registro; la lectura, el
+ * mecánico y la OT se leen del registro (`record_id`). Es INFORMATIVO: no cubre hitos de la pauta (el hito cubre una preventiva completa, `lib/mantencion/milestones.ts`).
+ * `liters` es nulo sólo en registros de teléfonos anteriores a este cambio, que declaraban el componente sin litros.
+ */
+export const mantRecordOilChanges = pgTable("mant_record_oil_changes", {
+  id:        text("id").primaryKey(),
+  recordId:  text("record_id").notNull().references(() => mantRecords.id, { onDelete: "cascade" }),
+  vehicleId: text("vehicle_id").notNull().references(() => fuelVehicles.id, { onDelete: "restrict" }),
+  /** `YYYY-MM-DD`: la fecha del trabajo del registro. */
+  workDate:  text("work_date").notNull(),
+  oilId:     text("oil_id").notNull().references(() => mantOils.id, { onDelete: "restrict" }),
+  /** Snapshot del nombre del componente al firmar. */
+  component: text("component").notNull(),
+  liters:    numeric("liters", { precision: 8, scale: 2, mode: "number" }),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("mant_record_oil_changes_record_oil_unique").on(table.recordId, table.oilId),
+  index("mant_record_oil_changes_vehicle_date_idx").on(table.vehicleId, table.workDate),
+  check("mant_record_oil_changes_liters_valid", sql`${table.liters} IS NULL OR (${table.liters} > 0 AND ${table.liters} <= 5000)`),
 ])
 
 export const mantRecordDrivers = pgTable("mant_record_drivers", {

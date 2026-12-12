@@ -7,7 +7,7 @@ import { toSparePartOption } from "@/app/(app)/solicitudes/spare-part-options"
 import { actionErrorResult } from "@/lib/actions/action-error-result"
 import { guardAnyPermission } from "@/lib/auth/can"
 import { logger } from "@/lib/logger"
-import { MANT_PARTS_NOTE_MAX_LINES } from "@/lib/mantencion/contracts"
+import { MANT_PARTS_NOTE_MAX_LINES, PARTS_NOTE_DESTINATIONS } from "@/lib/mantencion/contracts"
 import { viewerFromSession } from "@/lib/services/mantencion/access"
 import { createPartsNote } from "@/lib/services/mantencion/parts-notes/create-manual"
 import { revalidateQueueOfNote } from "@/lib/services/mantencion/queue-revalidation"
@@ -42,8 +42,9 @@ const lineSchema = z.object({
 const createSchema = z.object({
   clientOpId: z.string({ message: "Identificador de operación inválido." }).trim().min(8, "Identificador de operación inválido.").max(64),
   worksiteId: z.string({ message: "Elige la faena." }).trim().min(1, "Elige la faena.").max(64),
-  /** Una NP nace de una OT (ADR 0001, D35, 2026-12-02): sin ella no hay alta. */
-  workOrderId: z.string({ message: "Elige la orden de trabajo." }).trim().min(1, "Elige la orden de trabajo.").max(64),
+  /** `faena` (exige OT, ADR 0001 D35) o `taller` (insumos del taller, OT opcional). La regla la vuelve a aplicar el servicio. */
+  destination: z.enum(PARTS_NOTE_DESTINATIONS).default("faena"),
+  workOrderId: z.string().trim().max(64).nullish(),
   urgent: z.boolean(),
   /** «El equipo está detenido esperando esto» (con OT). Sin declararlo aquí, Zod lo quitaba y la nota quedaba sin urgencia (B1). */
   equipmentStopped: z.boolean().optional(),

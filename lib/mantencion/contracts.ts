@@ -74,12 +74,15 @@ export {
   MANT_PARTS_NOTE_MAX_LINES,
   NOTE_NEEDS_WORK_ORDER,
   PARTS_NOTE_CLOSED_STATUSES,
+  PARTS_NOTE_DESTINATIONS,
+  PARTS_NOTE_DESTINATION_LABELS,
   PARTS_NOTE_STATUSES,
   isPartsNoteOpen,
   partsNoteLineSchema,
   partsNoteSchema,
 } from "./contracts/parts-notes"
 export type {
+  PartsNoteDestination,
   PartsNoteLineStage,
   PartsNoteStatus,
   SyncPartsNote,

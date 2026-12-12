@@ -147,7 +147,7 @@ export function recordApplies(item: QueueRecordItem, catalog: Pick<MantCatalog, 
 }
 
 function describeUnmarked(count: number): string {
-  return `${count === 1 ? "Falta 1 ítem" : `Faltan ${count} ítems`} por marcar con Sí o No`
+  return `${count === 1 ? "Falta revisar 1 trabajo" : `Faltan revisar ${count} trabajos`}: márcalos como hecho o no hecho`
 }
 
 /** Aplica una operación a la OT si su estado todavía la admite; si no, la deja igual. */

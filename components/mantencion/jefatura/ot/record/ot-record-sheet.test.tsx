@@ -42,11 +42,8 @@ async function fillCorrective(sheet: ReturnType<typeof within>) {
   fireEvent.click(sheet.getByRole("checkbox", { name: "No se usaron repuestos" }))
   fireEvent.click(sheet.getByRole("checkbox", { name: "No se cambió aceite" }))
   fireEvent.change(sheet.getByRole("textbox", { name: /Trabajo realizado/ }), { target: { value: "Cambio de manguera hidráulica" } })
-  const drivers = sheet.getByRole("combobox", { name: /Conductores de las últimas 24 h/ })
-  fireEvent.focus(drivers)
-  fireEvent.change(drivers, { target: { value: "AEDO" } })
-  fireEvent.mouseDown(await sheet.findByRole("option", { name: "AEDO POLANCO JOSE A." }))
-  expect(sheet.getByRole("button", { name: "Quitar a AEDO POLANCO JOSE A." })).toBeTruthy()
+  // El conductor ya no se pide (2026-12-11).
+  expect(sheet.queryByRole("combobox", { name: /Conductores de las últimas 24 h/ })).toBeNull()
   fireEvent.click(sheet.getByRole("button", { name: "Continuar a fotos" }))
   expect(await sheet.findByText(/Paso 3 de 4 · Fotos/)).toBeTruthy()
 }
@@ -90,7 +87,7 @@ describe("OtRecordSheet: registrar la correctiva de la OT desde el PC", () => {
     const record = JSON.parse(String(data.get("record")))
     expect(record).toMatchObject({
       kind: "C", vehicleId: "veh-1", reading: 120_100, workOrderId: "ot-1", inWorkshop: false, workOrder: null,
-      noOilChange: true, oilIds: [], driverIds: ["dr-1"], executor: { kind: "yo" },
+      noOilChange: true, oilIds: [], driverIds: [], executor: { kind: "yo" },
       jobs: [{ workTypeId: "wt-mec", hours: 1, noParts: true, parts: [] }],
     })
     expect(record.photos).toHaveLength(1)
@@ -275,10 +272,6 @@ describe("OtRecordSheet: repuestos reservados para la OT (chips «Disponibles pa
   async function finish(sheet: ReturnType<typeof within>) {
     fireEvent.click(sheet.getByRole("checkbox", { name: "No se cambió aceite" }))
     fireEvent.change(sheet.getByRole("textbox", { name: /Trabajo realizado/ }), { target: { value: "Cambio de filtro y correa" } })
-    const drivers = sheet.getByRole("combobox", { name: /Conductores de las últimas 24 h/ })
-    fireEvent.focus(drivers)
-    fireEvent.change(drivers, { target: { value: "AEDO" } })
-    fireEvent.mouseDown(await sheet.findByRole("option", { name: "AEDO POLANCO JOSE A." }))
     fireEvent.click(sheet.getByRole("button", { name: "Continuar a fotos" }))
     expect(await sheet.findByText(/Paso 3 de 4 · Fotos/)).toBeTruthy()
     fireEvent.change(sheet.getByLabelText("Agregar foto del trabajo"), { target: { files: [photo()] } })

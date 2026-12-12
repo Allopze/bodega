@@ -11,8 +11,19 @@ import { id, isoDateTime, uuid } from "./primitives"
 
 export const MANT_PARTS_NOTE_MAX_LINES = 20
 
-/** Lo que se contesta a quien crea una NP sin OT (ADR 0001, D35, 2026-12-02): la web, el teléfono y el formulario dicen lo mismo. */
-export const NOTE_NEEDS_WORK_ORDER = "Una nota de pedido nace de una orden de trabajo: elige la OT del equipo."
+/**
+ * Lo que se contesta a quien crea una NP con destino «faena» sin OT (ADR 0001, D35, 2026-12-02; destino «taller» desde
+ * 2026-12-11): la web, el teléfono y el formulario dicen lo mismo.
+ */
+export const NOTE_NEEDS_WORK_ORDER = "Una nota para un equipo de faena necesita su orden de trabajo: elige la OT del equipo, o marca el destino «Taller» si son insumos del taller."
+
+/**
+ * Destino de la NP (2026-12-11): `faena` = para un equipo o una reparación (exige OT, como siempre); `taller` = insumos o
+ * stock del taller (soldadura, discos, herramientas), con OT opcional. Un teléfono viejo no lo manda y vale `faena`.
+ */
+export const PARTS_NOTE_DESTINATIONS = ["faena", "taller"] as const
+export type PartsNoteDestination = (typeof PARTS_NOTE_DESTINATIONS)[number]
+export const PARTS_NOTE_DESTINATION_LABELS: Record<PartsNoteDestination, string> = { faena: "Faena", taller: "Taller" }
 
 export const partsNoteLineSchema = z.object({
   description: z.string().trim().min(3, "Describe el repuesto (al menos 3 letras).").max(300),
@@ -42,6 +53,7 @@ export type SyncPartsNoteLine = z.infer<typeof partsNoteLineSchema>
  */
 export const partsNoteSchema = z.object({
   id: uuid,
+  destination: z.enum(PARTS_NOTE_DESTINATIONS).default("faena"),
   workOrderId: id.nullish(),
   worksiteId: id.nullish(),
   deviceId: uuid,

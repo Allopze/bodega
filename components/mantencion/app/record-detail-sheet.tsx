@@ -1,7 +1,7 @@
 "use client"
 
 import type { ReactNode } from "react"
-import { formatHours, formatReading, ITEM_VALUE_LABEL, PHOTO_KIND_LABEL, plural, recordKindText } from "@/lib/mantencion/format"
+import { formatHours, formatReading, ITEM_VALUE_LABEL, oilChangeText, PHOTO_KIND_LABEL, plural, recordKindText } from "@/lib/mantencion/format"
 import { equipmentLabel } from "@/lib/mantencion/client/fleet-view"
 import type { AppHistoryPhoto, AppHistoryRecord } from "@/lib/mantencion/contracts"
 import { formatDate } from "@/lib/utils"
@@ -131,6 +131,12 @@ export function RecordDetailBody({ record }: { record: AppHistoryRecord }) {
         <Row label="Ejecutó">{executorLabel(record)}</Row>
         {record.workOrderFolio ? <Row label="Orden de trabajo"><span className="mono nw" style={{ fontSize: 15 }}>{record.workOrderFolio}</span></Row> : null}
       </dl>
+      {record.oilChanges && record.oilChanges.length > 0 ? (
+        <div className="card">
+          <div className="cap">Cambio de aceite</div>
+          <p style={{ margin: "8px 0 0", fontSize: 16, lineHeight: 1.4 }}>{record.oilChanges.map(oilChangeText).join(" · ")}</p>
+        </div>
+      ) : null}
       {record.kind === "P" ? <PreventiveBody record={record} /> : null}
       {record.corrective ? <CorrectiveBody corrective={record.corrective} /> : null}
       {record.notes ? (

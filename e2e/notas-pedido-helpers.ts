@@ -253,8 +253,8 @@ export async function registrarCorrectivaDesdeOt(
     await app.getByRole("checkbox", { name: "No se usaron repuestos" }).check()
   }
 
-  await app.getByLabel(/Conductores de las últimas 24 h/).fill("a")
-  await app.getByRole("group", { name: "Conductores encontrados" }).getByRole("button").first().click()
+  // El conductor ya no se pide (2026-12-11).
+  await expect(app.getByLabel(/Conductores de las últimas 24 h/)).toHaveCount(0)
   // Con una OT, ella lleva el taller: un chip con su folio reemplaza a «¿sigue en taller?».
   await expect(app.getByRole("group", { name: "Orden de trabajo" }).getByText(folio)).toBeVisible()
   await app.getByRole("button", { name: "Continuar a fotos", exact: true }).click()

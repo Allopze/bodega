@@ -356,7 +356,7 @@ describe("registro firmado", () => {
     expect(stepsFor("C")[draft.step]).toBe("trabajo")
     draft = run(draft, ctx, { type: "next", env })
     // «Trabajo» ya no exige fotos: eso se pide en «Fotos».
-    expect(Object.keys(draft.errors).sort()).toEqual(["description", "drivers", "oil", "workTypes", "workshop"])
+    expect(Object.keys(draft.errors).sort()).toEqual(["description", "oil", "workTypes", "workshop"])
     draft = run(draft, ctx,
       { type: "jobAdd", workTypeId: "t-1" }, { type: "jobNoParts", workTypeId: "t-1", noParts: true }, { type: "noOilChange" },
       { type: "patch", patch: { description: "Cambio de manguera", inWorkshop: true, workshopReason: "Espera un repuesto" } },

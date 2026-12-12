@@ -33,7 +33,7 @@ const ACTION_LABEL: Record<WorkOrderOpRequest["action"], string> = {
   items: "Marcas de ítems",
   finish: "Registrar salida",
 }
-const TITLES: Record<Mode, string | null> = { main: null, entry: "Ingreso a taller", estimate: "Entrega estimada", items: "Ítems de la OT", finish: "Registrar salida de taller", record: "Registrar el trabajo" }
+const TITLES: Record<Mode, string | null> = { main: null, entry: "Ingreso a taller", estimate: "Entrega estimada", items: "Revisar trabajos realizados", finish: "Registrar salida de taller", record: "Registrar el trabajo" }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -228,20 +228,22 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
   const direct = enabled.length === 1 ? enabled[0]?.kind ?? null : null
 
   const step = otNextStep(view)
-  const itemsLabel = `Marcar ítems Sí / No${view.unmarked > 0 ? ` (${view.unmarked})` : ""}`
+  // «Revisar trabajos realizados» (antes «Marcar ítems Sí / No», que en voz alta sonaba a «marcar ídem»; 2026-12-11).
+  const itemsLabel = `Revisar trabajos realizados${view.unmarked > 0 ? ` (${view.unmarked})` : ""}`
+  const itemsHint = "Marca cada trabajo como hecho o no hecho antes de registrar la salida."
   const recordWork = () => { if (direct) onRegister(direct, view); else go("record") }
-  const primary = step === "start" ? { label: "Registrar ingreso a taller", onClick: () => go("entry") }
+  const primary: { label: string; onClick: () => void; hint?: string } | null = step === "start" ? { label: "Registrar ingreso a taller", onClick: () => go("entry") }
     : step === "record" ? { label: direct ? RECORD_LABEL[direct] : "Registrar el trabajo", onClick: recordWork }
-    : step === "items" ? { label: itemsLabel, onClick: () => go("items") }
+    : step === "items" ? { label: itemsLabel, onClick: () => go("items"), hint: itemsHint }
     : step === "finish" ? { label: "Registrar salida de taller", onClick: () => go("finish") }
     : null
 
   // Lo demás que se puede hacer en esta etapa, sin competir con la principal. Nada de lo de antes deja de estar.
-  const secondary: { label: string; onClick: () => void }[] = []
+  const secondary: { label: string; onClick: () => void; hint?: string }[] = []
   if (flags.canWork) {
     // Otro registro después del primero; mientras falta el primero, la principal ya lo ofrece.
     if (step !== "record") for (const option of enabled) secondary.push({ label: RECORD_LABEL[option.kind], onClick: () => onRegister(option.kind, view) })
-    if (step !== "items") secondary.push({ label: itemsLabel, onClick: () => go("items") })
+    if (step !== "items") secondary.push({ label: itemsLabel, onClick: () => go("items"), hint: itemsHint })
     secondary.push({ label: "Cambiar entrega estimada", onClick: () => go("estimate") })
     if (step !== "finish") secondary.push({ label: "Registrar salida de taller", onClick: () => go("finish") })
   }
@@ -250,7 +252,7 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
   const hasMore = secondary.length > 0 || askParts
   // Al pie, a mano del pulgar: la acción de la etapa o, al elegir el registro, las dos opciones con el mismo peso.
   const footer = mode === "main" && primary
-    ? <button type="button" className="btnp" onClick={primary.onClick}>{primary.label}</button>
+    ? <>{primary.hint ? <p className="hint" style={{ margin: 0 }}>{primary.hint}</p> : null}<button type="button" className="btnp" onClick={primary.onClick}>{primary.label}</button></>
     : mode === "record"
       ? <>{enabled.map((option) => <button key={option.kind} type="button" className="btns wide" onClick={() => onRegister(option.kind, view)}>{RECORD_LABEL[option.kind]}</button>)}</>
       : null
@@ -259,7 +261,7 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
     <Sheet title={title} onClose={onClose} stable footer={footer}>
       {mode === "entry" ? <OtEntryForm view={view} saving={op.saving} error={op.error} onSubmit={(body) => { void run(body, "Ingreso registrado.") }} onBack={() => go("main")} /> : null}
       {mode === "estimate" ? <EstimateForm view={view} saving={op.saving} error={op.error} onSubmit={(body) => { void run(body, "Entrega estimada actualizada.") }} onBack={() => go("main")} /> : null}
-      {mode === "items" ? <OtItemsEditor view={view} saving={op.saving} error={op.error} onSubmit={(body) => { void run(body, "Ítems guardados.") }} onBack={() => go("main")} /> : null}
+      {mode === "items" ? <OtItemsEditor view={view} saving={op.saving} error={op.error} onSubmit={(body) => { void run(body, "Trabajos revisados guardados.") }} onBack={() => go("main")} /> : null}
       {mode === "finish" ? <FinishForm view={view} saving={op.saving} error={op.error} onSubmit={(body) => { void run(body, "Salida registrada.") }} onBack={() => go("main")} /> : null}
       {mode === "record" ? (
         <>
@@ -302,7 +304,7 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
 
           {ot.items.length > 0 ? (
             <div className="card">
-              <div className="cap" style={{ marginBottom: 8 }}>Ítems pedidos{flags.canWork ? ` · ${view.unmarked === 0 ? "todos marcados" : `${view.unmarked} sin marcar`}` : ""}</div>
+              <div className="cap" style={{ marginBottom: 8 }}>Trabajos pedidos{flags.canWork ? ` · ${view.unmarked === 0 ? "todos revisados" : `${view.unmarked} sin revisar`}` : ""}</div>
               {(["anexo", "mantencion"] as OtItemKind[]).map((kind) => {
                 const items = ot.items.filter((item) => item.kind === kind)
                 if (items.length === 0) return null
@@ -359,7 +361,12 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
           {hasMore ? (
             <section className="sect" aria-labelledby={`ot-mas-${ot.id}`}>
               <div className="cap" id={`ot-mas-${ot.id}`}>Más acciones</div>
-              {secondary.map((action) => <button key={action.label} type="button" className="btns wide" onClick={action.onClick}>{action.label}</button>)}
+              {secondary.map((action) => (
+                <div key={action.label} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <button type="button" className="btns wide" onClick={action.onClick}>{action.label}</button>
+                  {action.hint ? <p className="hint" style={{ margin: 0 }}>{action.hint}</p> : null}
+                </div>
+              ))}
               {askParts ? <OtPartsSection view={view} /> : null}
               {flags.canWork && noSchedule ? <p className="hint" style={{ marginTop: 0 }}>La preventiva no está disponible: el equipo no tiene pauta.</p> : null}
             </section>

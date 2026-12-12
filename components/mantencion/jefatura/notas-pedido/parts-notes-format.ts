@@ -114,7 +114,7 @@ export const PARTS_NOTES_VIEW_PERMISSIONS: Permission[] = ["mant:np:view_worksit
  * estado exacto —uno de los nueve— DENTRO de la pestaña; `urgencia`, `urgente` o `normal` (`urgente=1` es un atajo de `urgencia=urgente`);
  * `antiguedad`, el tramo de días en el estado actual (lo elige el gráfico); `desde`/`hasta`, el día en que se creó la nota.
  */
-export const NOTE_FILTER_PARAMS = ["faena", "q", "situacion", "urgencia", "urgente", "antiguedad", "desde", "hasta", "solicitante", "equipo", "articulo"] as const
+export const NOTE_FILTER_PARAMS = ["faena", "q", "situacion", "urgencia", "urgente", "destino", "antiguedad", "desde", "hasta", "solicitante", "equipo", "articulo"] as const
 
 /**
  * Los estados exactos que la barra ofrece para afinar DENTRO de cada pestaña (`TAB_CONDITIONS`). «En compra» no ofrece
@@ -149,6 +149,7 @@ export function parsePartsNoteFilters(raw: RawSearchParams): PartsNoteFilterSet 
   const requester = first(raw, "solicitante")
   const equipment = first(raw, "equipo")
   const article = first(raw, "articulo")
+  const destino = first(raw, "destino")
   return {
     ...(worksiteId ? { worksiteId } : {}),
     ...(q ? { q } : {}),
@@ -160,12 +161,13 @@ export function parsePartsNoteFilters(raw: RawSearchParams): PartsNoteFilterSet 
     ...(requester ? { requester } : {}),
     ...(equipment ? { equipment } : {}),
     ...(article ? { article } : {}),
+    ...(destino === "faena" || destino === "taller" ? { destination: destino } : {}),
   }
 }
 
-/** Cuántos filtros de «Más filtros» hay activos (estado exacto, solicitante, equipo y repuesto): lo que dice el contador del botón. */
+/** Cuántos filtros de «Más filtros» hay activos (estado exacto, destino, solicitante, equipo y repuesto): lo que dice el contador del botón. */
 export function advancedFilterCount(filters: PartsNoteFilterSet): number {
-  return [filters.status, filters.requester, filters.equipment, filters.article].filter(Boolean).length
+  return [filters.status, filters.destination, filters.requester, filters.equipment, filters.article].filter(Boolean).length
 }
 
 /**

@@ -32,7 +32,7 @@ const HOURS_READINGS = { readings: [{ value: 7501, date: "2026-11-10", source: "
 const BUTTONS = ["Registrar ingreso", "Registrar trabajo", "Registrar salida", "Recibir equipo", "Dar conformidad", "Asignar"]
 
 const MENU = [
-  "Reasignar", "Desasignar", "Marcar ítems", "Editar orden", "Corregir tipo de acción", "Cambiar entrega estimada", "Corregir ingreso",
+  "Reasignar", "Desasignar", "Revisar trabajos realizados", "Editar orden", "Corregir tipo de acción", "Cambiar entrega estimada", "Corregir ingreso",
   "Registrar otra correctiva", "Registrar otra preventiva", "Solicitud de compra", "Rechazar", "Reabrir", "Anular",
 ]
 

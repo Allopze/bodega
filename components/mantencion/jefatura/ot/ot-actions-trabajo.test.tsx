@@ -117,7 +117,7 @@ describe("OtActions: registrar el trabajo de la OT desde el PC", () => {
   it("sin el registro que exige la salida, «Registrar trabajo» es la acción de la etapa y la salida queda secundaria", async () => {
     render(<OtActions {...props({ allowedTransitions: ["finish"], canEditExecution: true, needsLinkedRecord: true, recordForm: otRecordForm() })} />)
     expect(visibleButtons()).toEqual(["Registrar trabajo", "Registrar salida"])
-    expect(openMenu()).toContain("Marcar ítems")
+    expect(openMenu()).toContain("Revisar trabajos realizados")
     expect(variantOf("Registrar trabajo")).not.toEqual(variantOf("Registrar salida"))
     expect(openMenu()).not.toContain("Registrar otra correctiva")
     // OT sólo de reparación: abre la correctiva directo.
@@ -179,7 +179,7 @@ describe("OtActions: cambios de la revisión de UI (2026-11-29)", () => {
     render(<OtActions {...props({ allowedTransitions: ["finish"], canEditExecution: true })} />)
     fireEvent.click(screen.getByRole("button", { name: "Registrar salida" }))
     const dialog = within(await screen.findByRole("dialog"))
-    expect(dialog.getByText("Antes de terminar: marca el ítem pendiente (en «Más acciones» › «Marcar ítems»).")).toBeTruthy()
+    expect(dialog.getByText("Antes de terminar: marca el ítem pendiente (en «Más acciones» › «Revisar trabajos realizados»).")).toBeTruthy()
     expect((dialog.getByRole("button", { name: "Registrar salida" }) as HTMLButtonElement).disabled).toBe(true)
   })
 
@@ -200,9 +200,9 @@ describe("OtActions: foco al quitar la última línea agregada (UI-OT-23)", () =
   beforeEach(() => vi.clearAllMocks())
   afterEach(cleanup)
 
-  it("en «Marcar ítems», quitar la última línea agregada deja el foco en «Agregar ítem de taller»", async () => {
+  it("en «Revisar trabajos realizados», quitar la última línea agregada deja el foco en «Agregar ítem de taller»", async () => {
     render(<OtActions {...props({ allowedTransitions: ["finish"], canEditExecution: true })} />)
-    chooseFromMenu("Marcar ítems")
+    chooseFromMenu("Revisar trabajos realizados")
     const dialog = within(await screen.findByRole("dialog"))
     fireEvent.click(dialog.getByRole("button", { name: "Agregar ítem de taller" }))
     fireEvent.click(dialog.getByRole("button", { name: "Quitar" }))

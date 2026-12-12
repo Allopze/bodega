@@ -1,27 +1,21 @@
 "use client"
 
 import * as React from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Plus } from "@phosphor-icons/react"
 import { createPartsNoteAction } from "@/app/(app)/mantencion/notas-pedido/nueva/actions"
 import { SectionCard } from "@/components/mantencion/jefatura/shared/section-card"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
-import { Checkbox } from "@/components/ui/checkbox"
-import { Combobox } from "@/components/ui/combobox"
-import { Field } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
-import { OptionSelect } from "@/components/ui/option-select"
-import { Textarea } from "@/components/ui/textarea"
 import { useOperation } from "@/lib/hooks/use-operation"
 import type { NewNoteOptions } from "@/lib/services/mantencion/parts-notes/new-note-options"
 import { toast } from "@/lib/toast"
 import { formatDateTime } from "@/lib/utils"
 import {
-  buildNoteInput, changeWorkOrder, changeWorksite, defaultCharge, hasContent, newClientOpId, newDraft, newLine, pruneBlankLines,
-  validateDraft, vehicleLabel, NEW_NOTE_MAX_LINES, NEW_NOTE_NOTES_MAX, type DraftLine, type NoteDraft,
+  buildNoteInput, defaultCharge, hasContent, newClientOpId, newDraft, newLine, pruneBlankLines,
+  validateDraft, vehicleLabel, NEW_NOTE_MAX_LINES, type DraftLine, type NoteDraft,
 } from "./new-note-draft"
+import { NewNoteHeader } from "./new-note-header"
 import { NewNoteLineEditor } from "./new-note-line-editor"
 import { clearDraft, readDraft, writeDraft } from "./new-note-storage"
 
@@ -35,7 +29,7 @@ function blockEnterSubmit(event: React.KeyboardEvent<HTMLFormElement>) {
 }
 
 /**
- * «Nueva nota de pedido» desde el PC (R15): faena, la OT del equipo (obligatoria: una nota nace de una OT), detenido, observación y las líneas del pedido. Pensada para
+ * «Nueva nota de pedido» desde el PC (R15): destino (faena o taller), faena, la OT del equipo (obligatoria con destino faena), detenido o urgente, observación y las líneas del pedido. Pensada para
  * una conexión inestable y para el celular:
  *
  * - Lo escrito se guarda en el equipo en cada cambio (`new-note-storage.ts`) y se restaura al volver; se borra sólo al crearse
@@ -92,7 +86,6 @@ export function NewNoteForm({ userId, options, initial }: {
     focusLine.current = null
   }, [draft.lines])
 
-  const set = (patch: Partial<NoteDraft>) => setDraft((current) => ({ ...current, ...patch }))
   const updateLine = (key: string, patch: Partial<DraftLine>) =>
     setDraft((current) => ({ ...current, lines: current.lines.map((line) => (line.key === key ? { ...line, ...patch } : line)) }))
 
@@ -140,11 +133,6 @@ export function NewNoteForm({ userId, options, initial }: {
     )
   }
 
-  const worksiteOptions = React.useMemo(() => options.worksites.map((item) => ({ value: item.id, label: item.name })), [options.worksites])
-  const orderOptions = React.useMemo(
-    () => options.workOrders.filter((item) => item.worksiteId === draft.worksiteId).map((item) => ({ value: item.id, label: item.folio, hint: item.equipment })),
-    [options.workOrders, draft.worksiteId],
-  )
   const chargeOptions = React.useMemo(() => [
     ...options.vehicles.filter((item) => item.worksiteId === draft.worksiteId).map((item) => ({ value: `v:${item.id}`, label: vehicleLabel(item), hint: item.typeName })),
     ...options.costCenters.filter((item) => item.worksiteId === draft.worksiteId).map((item) => ({ value: `c:${item.id}`, label: `Centro de costo · ${item.name}`, hint: item.code })),
@@ -165,7 +153,6 @@ export function NewNoteForm({ userId, options, initial }: {
     return at(field)
   }
   const hasClientErrors = Object.keys(clientErrors).length > 0
-  const singleWorksite = options.worksites.length === 1
   const busy = op.pending || done
 
   return (
@@ -179,67 +166,7 @@ export function NewNoteForm({ userId, options, initial }: {
         </Callout>
       )}
 
-      <SectionCard title="Datos de la nota">
-        <div className="flex flex-col gap-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Faena" required htmlFor="np-faena" error={error("worksiteId")} helper={singleWorksite ? "Es la única faena de tu alcance." : undefined}>
-              {singleWorksite ? (
-                <Input id="np-faena" value={options.worksites[0]!.name} readOnly />
-              ) : (
-                <OptionSelect
-                  id="np-faena"
-                  options={worksiteOptions}
-                  value={draft.worksiteId}
-                  placeholder="Elige la faena"
-                  onValueChange={(worksiteId) => setDraft((current) => changeWorksite(current, worksiteId, options))}
-                />
-              )}
-            </Field>
-            <Field
-              label="Orden de trabajo"
-              required
-              htmlFor="np-orden"
-              error={error("workOrderId")}
-              helper={draft.worksiteId && orderOptions.length === 0 ? "No hay órdenes abiertas en esta faena: abre una OT para pedir repuestos." : "Una nota de pedido nace de la OT del equipo que la necesita."}
-            >
-              <Combobox
-                id="np-orden"
-                options={orderOptions}
-                value={draft.workOrderId}
-                onChange={(workOrderId) => setDraft((current) => changeWorkOrder(current, workOrderId, options))}
-                placeholder="Busca por folio o equipo"
-                disabled={!draft.worksiteId}
-              />
-              {/* Sin OT abiertas el formulario no puede avanzar: el aviso lleva a crear la orden que falta (UIUX-226). */}
-              {draft.worksiteId && orderOptions.length === 0 && (
-                <Link href="/mantencion/ot" className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-[var(--color-primary-ink)] underline underline-offset-2 sm:min-h-0">
-                  Abrir una orden de trabajo
-                </Link>
-              )}
-            </Field>
-          </div>
-          {/* Con OT (siempre) se pregunta si el equipo está detenido (lo mismo que en la app, UI-NP-25). */}
-          <div>
-            <Checkbox
-              id="np-detenido"
-              label="El equipo está detenido esperando esto"
-              aria-describedby="np-detenido-ayuda"
-              checked={draft.equipmentStopped === true}
-              onChange={(event) => set({ equipmentStopped: event.target.checked })}
-            />
-            <p id="np-detenido-ayuda" className="ml-6 text-xs text-(--color-text-subtle)">Márcala si el equipo no puede seguir trabajando sin estos repuestos.</p>
-          </div>
-          <Field label="Observación (opcional)" htmlFor="np-observacion" error={error("notes")}>
-            <Textarea
-              id="np-observacion"
-              rows={3}
-              maxLength={NEW_NOTE_NOTES_MAX}
-              value={draft.notes}
-              onChange={(event) => set({ notes: event.target.value })}
-            />
-          </Field>
-        </div>
-      </SectionCard>
+      <NewNoteHeader draft={draft} options={options} setDraft={setDraft} error={error} />
 
       <SectionCard title="Repuestos" description={`Hasta ${NEW_NOTE_MAX_LINES} por nota.`}>
         <ol className="flex flex-col gap-3">

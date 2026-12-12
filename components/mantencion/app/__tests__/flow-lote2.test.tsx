@@ -89,13 +89,10 @@ describe("APP-3: lo elegido que ya no está disponible", () => {
     jobs: [{ workTypeId: "t-1", hours: 1, noParts: true, parts: [] }], noOilChange: false, ...patch,
   })
 
-  it("el conductor desactivado se dibuja como «Ya no disponible · quitar» y se puede quitar", () => {
+  it("el conductor ya no se pide (2026-12-11): ni el campo ni un chip de uno desactivado", () => {
     render(<Harness initial={corrective({ driverIds: ["d-9"], idNames: { "d-9": "PEREZ" } })} data={dataFor(stored())} step="trabajo" />)
-    const chip = screen.getByRole("button", { name: "Quitar “PEREZ”: ya no está disponible" })
-    expect(chip.textContent).toContain("Ya no disponible · quitar")
-    fireEvent.click(chip)
-    expect(state().drivers).toEqual([])
-    expect(screen.queryByRole("button", { name: /ya no está disponible/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /PEREZ/ })).toBeNull()
+    expect(screen.queryByLabelText(/Conductores/)).toBeNull()
   })
 
   it("el aceite desactivado también sale con su chip, sin nombre guardado dice «un aceite»", () => {

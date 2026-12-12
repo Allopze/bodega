@@ -277,7 +277,7 @@ export function OtActions(props: OtActionsProps) {
               <DropdownMenuItem onSelect={() => setDialog("assign")}>{props.assignedToUserId ? "Reasignar" : "Asignar"}</DropdownMenuItem>
             )}
             {allowed.has("unassign") && <DropdownMenuItem onSelect={unassign}>Desasignar</DropdownMenuItem>}
-            {editExecution && <DropdownMenuItem onSelect={() => setDialog("items")}>Marcar ítems</DropdownMenuItem>}
+            {editExecution && <DropdownMenuItem onSelect={() => setDialog("items")}>Revisar trabajos realizados</DropdownMenuItem>}
             {props.canEditRequest && <DropdownMenuItem onSelect={() => setDialog("edit")}>Editar orden</DropdownMenuItem>}
             {showReclassify && <DropdownMenuItem onSelect={() => setDialog("reclassify")}>Corregir tipo de acción</DropdownMenuItem>}
             {editExecution && <DropdownMenuItem onSelect={() => setDialog("estimate")}>Cambiar entrega estimada</DropdownMenuItem>}

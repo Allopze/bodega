@@ -214,7 +214,6 @@ export function RecordStepRevisar({ draft, dispatch, row, catalogs, folio, userN
         <Row label="Hecho por" onChange={go("trabajo")}>{who}</Row>
         <Row label="Aceite" onChange={go("trabajo")}>{draft.noOilChange ? "No se cambió" : names(draft.oilIds, catalogs.oils).join(", ")}</Row>
         <Row label="Detalle" onChange={go("trabajo")}>{draft.description}</Row>
-        <Row label="Conductores" onChange={go("trabajo")}>{names(draft.driverIds, catalogs.drivers).join(", ")}</Row>
         <Row label="Fotos" onChange={go("fotos")}>{draft.photos.correctiva.length}</Row>
       </dl>
       <SignNote userName={userName} />

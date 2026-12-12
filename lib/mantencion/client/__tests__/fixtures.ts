@@ -167,7 +167,7 @@ export function partsNoteItem(n: number, overrides: { workOrderId?: string; auth
   return newPartsNoteItem({
     authorUserId: overrides.authorUserId ?? "u-1",
     payload: {
-      id: UUID(700 + n), workOrderId, deviceId: UUID(900), appVersion: "test", createdAt, equipmentStopped: overrides.equipmentStopped ?? false, notes: null,
+      id: UUID(700 + n), destination: "faena", workOrderId, deviceId: UUID(900), appVersion: "test", createdAt, equipmentStopped: overrides.equipmentStopped ?? false, notes: null,
       lines: overrides.lines ?? [{ description: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad", partNumber: null, productId: null }],
     },
     summary: { workOrderId, folio: "OT-BIO-0001", equipmentCode: "KA-140", equipmentPlate: "SGCP-84" },
@@ -180,7 +180,7 @@ export function freePartsNoteItem(n: number, overrides: { worksiteId?: string; w
   return newPartsNoteItem({
     authorUserId: overrides.authorUserId ?? "u-1",
     payload: {
-      id: UUID(800 + n), worksiteId: overrides.worksiteId ?? "ws-bio", deviceId: UUID(900), appVersion: "test", createdAt,
+      id: UUID(800 + n), destination: "taller", worksiteId: overrides.worksiteId ?? "ws-bio", deviceId: UUID(900), appVersion: "test", createdAt,
       equipmentStopped: false, urgent: overrides.urgent ?? false, notes: overrides.notes ?? null,
       lines: overrides.lines ?? [{ description: "Rodamiento 6205", quantity: 4, unitOfMeasure: "unidad", partNumber: null, productId: null }],
     },
