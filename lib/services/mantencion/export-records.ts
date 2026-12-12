@@ -3,7 +3,7 @@ import { alias } from "drizzle-orm/pg-core"
 import type { Session } from "next-auth"
 import { db } from "@/db"
 import {
-  mantRecordCorrectives, mantRecordDrivers, mantRecordItems, mantRecordJobs, mantRecordMilestones, mantRecordParts, mantRecordVoids, mantRecords,
+  mantRecordCorrectives, mantRecordDrivers, mantRecordItems, mantRecordJobs, mantRecordMilestones, mantRecordOilChanges, mantRecordParts, mantRecordVoids, mantRecords,
   mantWorkshopUpdates, users, worksites,
 } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
@@ -98,7 +98,7 @@ export async function exportRecords(input: {
   const ids = kept.map((row) => row.record.id)
   const today = todayInChile()
 
-  const [items, jobs, parts, drivers, updates] = await Promise.all([
+  const [items, jobs, parts, drivers, updates, oilChanges] = await Promise.all([
     db.select().from(mantRecordItems).where(inArray(mantRecordItems.recordId, ids))
       .orderBy(asc(mantRecordItems.recordId), asc(mantRecordItems.sortOrder), asc(mantRecordItems.itemName)),
     db.select().from(mantRecordJobs).where(inArray(mantRecordJobs.recordId, ids))
@@ -111,7 +111,10 @@ export async function exportRecords(input: {
       .from(mantWorkshopUpdates).innerJoin(users, eq(users.id, mantWorkshopUpdates.userId))
       .where(inArray(mantWorkshopUpdates.recordId, ids))
       .orderBy(asc(mantWorkshopUpdates.recordId), asc(mantWorkshopUpdates.createdAt)),
+    db.select().from(mantRecordOilChanges).where(inArray(mantRecordOilChanges.recordId, ids))
+      .orderBy(asc(mantRecordOilChanges.recordId), asc(mantRecordOilChanges.component)),
   ])
+  const recordById = new Map(kept.map((row) => [row.record.id, row.record]))
 
   const meta = new Map(kept.map((row) => [row.record.id, {
     folio: row.record.folio ?? "",
@@ -242,6 +245,20 @@ export async function exportRecords(input: {
         part.quantity, part.description,
       ]),
       columnFormats: leadFormats,
+    },
+    {
+      // Litros por equipo, componente y fecha (2026-12-11): para justificar el aceite comprado (un tambor) con su consumo. Con los
+      // filtros de fecha y faena de la exportación sale el consumo del período. Sin litros: registros de antes de pedirlos.
+      worksheetName: "Cambios de aceite",
+      headers: [...leadHeaders, "Componente", "Litros", "Lectura", "Unidad", "Hecho por", "Tipo de registro"],
+      rows: oilChanges.map((change) => {
+        const record = recordById.get(change.recordId)
+        return [
+          ...lead(change.recordId), change.component, change.liters, record?.reading ?? null, record?.unit ?? "",
+          record?.executorName ?? "", record ? KIND_LABEL[record.kind as MantRecordKind] : "",
+        ]
+      }),
+      columnFormats: { ...leadFormats, 6: "#,##0.00", 7: "#,##0" },
     },
     {
       worksheetName: "Conductores",

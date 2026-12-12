@@ -1,7 +1,8 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { startFakeWebdav, type FakeWebdav } from "./fixtures/fake-webdav"
 import { listRecord, login, selectRadixById } from "./helpers"
+import { bloqueDeFirma, trazarFirma } from "./signature-helpers"
 
 /**
  * Documentos generados → Cloudreve (decisión del 2026-09-24).
@@ -47,6 +48,20 @@ async function setArchive(page: Page, enabled: boolean) {
   await expect(page.getByText(enabled ? /Archivado encendido/ : /El archivado está apagado/).first()).toBeVisible({ timeout: 15_000 })
 }
 
+/**
+ * La entrega de EPP pide la firma de quien recibe (PER-09): sin ella «Registrar
+ * entrega» queda deshabilitado y el `click` espera para siempre. Se firma como
+ * una persona —el trazo del lienzo de `SignatureCapture`, con el nombre ya
+ * precargado con el del trabajador—, con el helper compartido que usan los
+ * escenarios de entregas e inspecciones (`e2e/signature-helpers.ts`).
+ */
+async function firmarEntrega(page: Page, sheet: Locator) {
+  await trazarFirma(page, bloqueDeFirma(page, "Firma de la persona que recibe"))
+  // La firma se sube sola al terminar el trazo, y el envío se habilita con ella:
+  // es el único requisito del formulario que este escenario no cumplía.
+  await expect(sheet.getByRole("button", { name: "Registrar entrega" })).toBeEnabled({ timeout: 30_000 })
+}
+
 async function registerEppDelivery(page: Page, receiver: string) {
   await page.goto("/entregas")
   const sheet = page.getByRole("dialog", { name: "Registrar entrega" })
@@ -59,6 +74,7 @@ async function registerEppDelivery(page: Page, receiver: string) {
   await selectRadixById(page, "deliveryProduct", new RegExp(PRODUCTO))
   await page.locator("#deliveryPendingQuantity").fill("1")
   await page.getByRole("button", { name: "Agregar" }).click()
+  await firmarEntrega(page, sheet)
   await page.locator("#deliveryReceiverName").fill(receiver)
   await sheet.getByRole("button", { name: "Registrar entrega" }).click()
   await expect(sheet).toBeHidden({ timeout: 30_000 })

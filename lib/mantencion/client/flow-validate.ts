@@ -9,6 +9,12 @@ import { analyzeLecture } from "./flow-lecture"
 export { analyzeLecture, type LectureAnalysis, type MilestoneAnalysis } from "./flow-lecture"
 import { totalHours, type FlowDraft, type FlowErrors, type FlowPart, type FlowStep } from "./flow-types"
 
+/** Litros escritos para un componente: número mayor que cero y hasta 5.000, con coma o punto. `null` si falta o no es válido. */
+export function oilLitersOf(draft: Pick<FlowDraft, "oilLiters">, oilId: string): number | null {
+  const value = parseLocaleNumber((draft.oilLiters?.[oilId] ?? "").trim())
+  return typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 5000 ? Math.round(value * 100) / 100 : null
+}
+
 /**
  * Validación por paso y análisis de la lectura. Todo puro: la misma lógica
  * decide si «Continuar» se habilita, qué avisos se muestran y qué se firma.
@@ -63,7 +69,6 @@ export function staleChoices(draft: FlowDraft, lists: FlowCatalogLists | null | 
   if (draft.executorKind === "otro_mecanico" && draft.executorUserId && staleIds([draft.executorUserId], lists.mechanics).length > 0) out.push(named("mechanic", draft.executorUserId))
   if (draft.executorKind === "externo" && draft.executorWorkshopId && staleIds([draft.executorWorkshopId], lists.workshops).length > 0) out.push(named("workshop", draft.executorWorkshopId))
   if (!draft.noOilChange) for (const id of staleIds(draft.oilIds, lists.oils)) out.push(named("oil", id))
-  for (const id of staleIds(draft.driverIds, lists.drivers)) out.push(named("driver", id))
   return out
 }
 
@@ -172,12 +177,14 @@ function validateTrabajo(draft: FlowDraft, ctx: FlowCtx, errors: FlowErrors): vo
   const goneExecutor = staleOf("mechanic") ?? staleOf("workshop")
   if (goneExecutor) errors.executor = staleMessage(goneExecutor)
   if (!draft.noOilChange && draft.oilIds.length === 0) errors.oil = "Marca qué aceite se cambió, o «No se cambió aceite»."
+  // Litros por componente (2026-12-11): obligatorios, numéricos y positivos, como los exige el servidor.
+  if (!draft.noOilChange && !errors.oil) {
+    const missing = draft.oilIds.find((oilId) => oilLitersOf(draft, oilId) === null)
+    if (missing) errors.oil = `Indica los litros de ${draft.idNames?.[missing] ?? "cada componente"} (mayor que cero).`
+  }
   const goneOil = staleOf("oil")
   if (goneOil) errors.oil = staleMessage(goneOil)
   if (draft.description.trim().length < MIN_DESCRIPTION) errors.description = "Describe el trabajo realizado."
-  if (draft.driverIds.length === 0) errors.drivers = "Agrega al menos un conductor."
-  const goneDriver = staleOf("driver")
-  if (goneDriver) errors.drivers = staleMessage(goneDriver)
   // Con una OT, el taller lo lleva la OT (ingreso y salida): no se pregunta de nuevo.
   if (draft.workOrderId) return
   if (draft.inWorkshop === null) errors.workshop = "Indica si el equipo sigue en taller."

@@ -4,7 +4,7 @@
  * Tests cover:
  *  - Rate-limit error surfaced on login (email_rate_limited)
  *  - Double-receipt guard (409 / disabled Receive button after first receipt)
- *  - Invalid reset token returns 404
+ *  - Invalid reset token shows the app's own "enlace no disponible" screen
  *  - Expired invite token rejected on register
  *  - Unauthenticated access redirects to /login
  */
@@ -46,10 +46,20 @@ test("login: shows rate-limit message after repeated failures", async ({ page })
 
 // ── Invalid / expired reset token ─────────────────────────────────────────────
 
-test("password reset: invalid token shows 404", async ({ page }) => {
+test("password reset: un enlace vencido muestra la salida propia, no un 404", async ({ page }) => {
   const response = await page.goto("/recuperar/0000000000000000000000000000000000000000000000000000000000000000")
-  // Next.js notFound() responds with 404
-  expect(response?.status()).toBe(404)
+  /* UIUX-77: un token inválido ya no cae en el 404 en inglés de Next. La
+   * pantalla lo explica en español y ofrece la salida, y el 200 es deliberado:
+   * es una página de la aplicación —no un error del servidor— y el enlace
+   * guardado en el correo de la persona sigue llevando a algo legible.
+   * Lo que no puede pasar es que ese token habilite cambiar la contraseña. */
+  expect(response?.status()).toBe(200)
+  await expect(page.getByRole("heading", { name: "Enlace no disponible" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "El enlace venció o ya se usó" })).toBeVisible()
+  await expect(page.getByRole("link", { name: "Pedir otro enlace" })).toHaveAttribute("href", "/recuperar")
+  await expect(page.getByRole("link", { name: "Volver a iniciar sesión" })).toHaveAttribute("href", "/login")
+  // Sin formulario: no hay contraseña que escribir con un token que no vale.
+  await expect(page.getByLabel("Nueva contraseña", { exact: true })).toHaveCount(0)
 })
 
 // ── Unauthenticated redirect ───────────────────────────────────────────────────

@@ -82,6 +82,6 @@ describe("«Repuestos» en el inicio", () => {
     fireEvent.click(screen.getByRole("button", { name: "Mis notas (1)" }))
     const sheet = within(screen.getByRole("dialog", { name: "Mis notas" }))
     expect(sheet.getByText("Por enviar", { selector: ".dtag" })).toBeTruthy()
-    expect(sheet.getByText("Sin OT · Biodiversa")).toBeTruthy()
+    expect(sheet.getByText("Taller · Biodiversa")).toBeTruthy()
   })
 })

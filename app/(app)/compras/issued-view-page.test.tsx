@@ -98,7 +98,11 @@ vi.mock("@/components/ui/server-list-filters", () => ({
   ServerListFilters: () => null,
   hasServerListFilters: () => false,
 }))
-vi.mock("@/components/ui/server-pagination", () => ({ ServerPagination: () => null }))
+vi.mock("@/components/ui/server-pagination", () => ({
+  // Se pinta un `<nav>` con el nombre recibido (y el genérico por omisión, como
+  // el componente real) para poder leer el landmark que anuncia cada lista.
+  ServerPagination: ({ ariaLabel }: { ariaLabel?: string }) => <nav aria-label={ariaLabel ?? "Paginación"} />,
+}))
 vi.mock("./compras-actions", () => ({
   ComprasActions: ({ exportHref }: { exportHref?: string | null }) => {
     state.exportHref = exportHref ?? null
@@ -209,5 +213,27 @@ describe("Compras · vista «Emitidas en el período» (UIUX-08)", () => {
     // Sin período, pero con la vista abierta: es la salida de un vacío por
     // ventana y no la bandeja (que es otra población).
     expect(widen.getAttribute("href")).toBe("/compras?estado=emitidas")
+  })
+})
+
+describe("Compras · los dos paginadores de la pantalla (a11y)", () => {
+  // La bandeja tiene dos listas paginadas —la cola de solicitudes que esperan OC
+  // y el registro de OC—, cada una con su propio parámetro (`pendientes` y
+  // `page`). Dos `<nav aria-label="Paginación">` son el mismo landmark para quien
+  // navega por regiones con un lector de pantalla, y tampoco se distinguen al
+  // automatizar: cada uno lleva el nombre de su lista.
+  it("cada lista nombra su paginador y ninguna queda con el «Paginación» por omisión", async () => {
+    await renderPage()
+
+    expect(screen.getByRole("navigation", { name: "Paginación de pendientes de orden de compra" })).toBeDefined()
+    expect(screen.getByRole("navigation", { name: "Paginación de órdenes de compra" })).toBeDefined()
+    expect(screen.queryAllByRole("navigation", { name: "Paginación" })).toHaveLength(0)
+  })
+
+  it("la vista de emitidas no monta la cola de solicitudes, así que su único paginador es el de las OC", async () => {
+    await renderPage({ estado: "emitidas", desde: "2026-11-04", hasta: "2026-12-03" })
+
+    expect(screen.queryByRole("navigation", { name: "Paginación de pendientes de orden de compra" })).toBeNull()
+    expect(screen.getByRole("navigation", { name: "Paginación de órdenes de compra" })).toBeDefined()
   })
 })

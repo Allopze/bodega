@@ -64,6 +64,7 @@ const ERRORS_CLEARED_BY: Partial<Record<keyof FlowDraft, string[]>> = {
   notes: ["notes"],
   jobs: ["workTypes", "hours"],
   oilIds: ["oil"],
+  oilLiters: ["oil"],
   noOilChange: ["oil"],
   executorKind: ["executor"],
   executorUserId: ["executor"],

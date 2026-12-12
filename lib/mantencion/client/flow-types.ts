@@ -116,6 +116,8 @@ export interface FlowDraft {
   jobs: FlowJob[]
   oilIds: string[]
   noOilChange: boolean
+  /** Litros escritos por componente cambiado (id del aceite → texto, admite coma). Opcional: un borrador viejo no lo trae. */
+  oilLiters?: Record<string, string>
   executorKind: MantExecutorKind
   executorUserId: string
   executorWorkshopId: string

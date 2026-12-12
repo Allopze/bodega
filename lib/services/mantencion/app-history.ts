@@ -5,6 +5,7 @@ import { db } from "@/db"
 import {
   fuelEquipmentTypes, fuelVehicles, mantEquipmentProfiles, mantRecordCorrectives, mantRecordItems, mantRecordJobs,
   mantRecordParts, mantRecordPhotos, mantRecords, mantWorkOrders, mantWorkshopUpdates, worksites,
+  mantRecordOilChanges,
 } from "@/db/schema"
 import { HISTORY_PER_EQUIPMENT, type AppHistory, type AppHistoryPhoto, type AppHistoryRecord } from "@/lib/mantencion/contracts"
 import { workshopState } from "@/lib/mantencion/status"
@@ -34,7 +35,7 @@ import { groupJobs } from "./records-jobs"
  */
 
 /** Súbelo cuando cambie la FORMA de la respuesta: invalida el historial guardado en los teléfonos. */
-export const HISTORY_FORMAT = 1
+export const HISTORY_FORMAT = 2
 
 const PHOTO_RANK: Record<MantPhotoKind, number> = { filtros: 0, sticker: 1, correctiva: 2 }
 
@@ -107,7 +108,7 @@ export async function loadAppHistory(_viewer: MantViewer, knownVersion?: string)
   const preventiveIds = selected.filter((row) => row.record.kind === "P").map((row) => row.record.id)
   const correctiveIds = selected.filter((row) => row.record.kind === "C").map((row) => row.record.id)
 
-  const [items, correctives, jobs, parts, updates, photos] = await Promise.all([
+  const [items, correctives, jobs, parts, updates, photos, oilChanges] = await Promise.all([
     preventiveIds.length
       ? db.select({
         recordId: mantRecordItems.recordId, groupName: mantRecordItems.groupName, itemName: mantRecordItems.itemName,
@@ -139,7 +140,10 @@ export async function loadAppHistory(_viewer: MantViewer, knownVersion?: string)
       id: mantRecordPhotos.id, recordId: mantRecordPhotos.recordId, kind: mantRecordPhotos.kind, width: mantRecordPhotos.width,
       height: mantRecordPhotos.height, sortOrder: mantRecordPhotos.sortOrder, receivedAt: mantRecordPhotos.receivedAt,
     }).from(mantRecordPhotos).where(inArray(mantRecordPhotos.recordId, ids)),
+    db.select({ recordId: mantRecordOilChanges.recordId, component: mantRecordOilChanges.component, liters: mantRecordOilChanges.liters })
+      .from(mantRecordOilChanges).where(inArray(mantRecordOilChanges.recordId, ids)).orderBy(asc(mantRecordOilChanges.recordId), asc(mantRecordOilChanges.component)),
   ])
+  const oilByRecord = groupById(oilChanges, (row) => row.recordId)
 
   const itemsByRecord = groupById(items, (row) => row.recordId)
   const correctiveByRecord = new Map(correctives.map((row) => [row.recordId, row]))
@@ -196,6 +200,7 @@ export async function loadAppHistory(_viewer: MantViewer, knownVersion?: string)
       executorName: record.executorName,
       workOrderFolio,
       notes: record.notes,
+      oilChanges: (oilByRecord.get(record.id) ?? []).map((change) => ({ component: change.component, liters: change.liters })),
       schedule: record.kind === "P" && record.scheduleNameSnapshot && record.intervalValue != null
         ? { name: record.scheduleNameSnapshot, intervalValue: record.intervalValue }
         : null,

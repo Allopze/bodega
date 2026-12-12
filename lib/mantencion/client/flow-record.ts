@@ -4,7 +4,7 @@ import { checklistFor } from "../schedule"
 import type { MantItemValue, MantPhotoKind, MantScheduleSnapshot } from "../types"
 import type { FleetRow } from "./fleet-view"
 import { draftPhotoIds, newDraft, partStockFields, stepsFor, type FlowDraft, type FlowStep } from "./flow-types"
-import { analyzeLecture, invalidPart, partQuantityMessage, parseQuantity, partsFilled } from "./flow-validate"
+import { analyzeLecture, invalidPart, oilLitersOf, partQuantityMessage, parseQuantity, partsFilled } from "./flow-validate"
 import { getPhoto } from "./photo-store"
 import type { QueueRecordItem, RecordSummary } from "./types"
 
@@ -118,6 +118,8 @@ export function buildRecord(draft: FlowDraft, input: SignInput): BuiltRecord {
       })),
       oilIds: draft.noOilChange ? [] : draft.oilIds,
       noOilChange: draft.noOilChange,
+      // Un evento por componente, con sus litros (2026-12-11). La validación del paso ya exige litros válidos en cada uno.
+      oilChanges: draft.noOilChange ? [] : draft.oilIds.map((oilId) => ({ oilId, liters: oilLitersOf(draft, oilId) ?? 0 })),
       executor: draft.executorKind === "yo"
         ? { kind: "yo" }
         : draft.executorKind === "otro_mecanico"
@@ -128,7 +130,8 @@ export function buildRecord(draft: FlowDraft, input: SignInput): BuiltRecord {
       workshopEntryDate: inWorkshop ? draft.workshopEntryDate : null,
       workshopReason: inWorkshop ? draft.workshopReason.trim() : null,
       workOrder: linked ? null : draft.workOrder.trim() || null,
-      driverIds: draft.driverIds,
+      // El conductor ya no se pregunta (2026-12-11): un borrador viejo que lo traía no lo envía.
+      driverIds: [],
     }
   }
 
@@ -260,6 +263,7 @@ export function draftFromRejected(item: QueueRecordItem, row: FleetRow, now: Dat
     })),
     oilIds: payload.oilIds,
     noOilChange: payload.noOilChange,
+    oilLiters: Object.fromEntries((payload.oilChanges ?? []).map((change) => [change.oilId, String(change.liters).replace(".", ",")])),
     executorKind: payload.executor.kind,
     executorUserId: payload.executor.kind === "otro_mecanico" ? payload.executor.userId : "",
     executorWorkshopId: payload.executor.kind === "externo" ? payload.executor.workshopId : "",

@@ -200,6 +200,65 @@ describe("una nota nace de una OT", () => {
   })
 })
 
+describe("destino «taller»: insumos del taller sin OT (2026-12-11)", () => {
+  const destinationOf = async (noteId: string) =>
+    (await testDb.select({ destination: schema.mantPartsNotes.destination, workOrderId: schema.mantPartsNotes.workOrderId, vehicleId: schema.mantPartsNotes.vehicleId })
+      .from(schema.mantPartsNotes).where(eq(schema.mantPartsNotes.id, noteId)))[0]!
+
+  it("el teléfono crea una nota de taller sin OT, con su folio, en la faena elegida y sin equipo; y se aprueba", async () => {
+    const result = await create.createPartsNoteFromDevice(
+      phoneNote({ destination: "taller", workOrderId: null, worksiteId: IDS.wsBio, urgent: true }),
+      await contextOf(IDS.mecBio),
+    )
+    expect(result.status).toBe(200)
+    if (!result.body.ok) throw new Error(result.body.message)
+    expect(result.body.code).toMatch(/^NP-\d{4}-\d{4}$/)
+    expect(await destinationOf(result.body.noteId)).toEqual({ destination: "taller", workOrderId: null, vehicleId: null })
+
+    const accepted = await transitions.acceptPartsNote(await viewerOf(APROBADOR_ID), { noteId: result.body.noteId })
+    expect(accepted.ok, accepted.ok ? "" : accepted.message).toBe(true)
+    expect(await expectInvariant(result.body.noteId)).toBe("aceptada")
+    const detail = await query.getPartsNote(await viewerOf(IDS.jefe), result.body.noteId)
+    expect(detail).toMatchObject({ destination: "taller", workOrderId: null, urgent: true })
+  })
+
+  it("la web crea una nota de taller sin OT; sin faena se rechaza", async () => {
+    const created = await manual.createPartsNote(await viewerOf(IDS.jefe), {
+      clientOpId: opId(), destination: "taller", worksiteId: IDS.wsBio, workOrderId: null, urgent: false,
+      lines: [{ description: "Disco de corte 4,5", quantity: 10, unitOfMeasure: "unidad" }],
+    })
+    expect(created.ok, created.ok ? "" : created.message).toBe(true)
+    if (created.ok) expect((await destinationOf(created.noteId)).destination).toBe("taller")
+
+    const before = await countNotes()
+    const noSite = await create.createPartsNoteFromDevice(phoneNote({ destination: "taller", workOrderId: null, worksiteId: null }), await contextOf(IDS.mecBio))
+    expect(noSite.status).toBe(422)
+    expect(noSite.body).toMatchObject({ ok: false, field: "worksiteId" })
+    expect(await countNotes()).toBe(before)
+  })
+
+  it("una faena fuera del alcance no recibe la nota de taller", async () => {
+    const result = await create.createPartsNoteFromDevice(phoneNote({ destination: "taller", workOrderId: null, worksiteId: IDS.wsCho }), await contextOf(IDS.mecBio))
+    expect(result.status).toBe(403)
+  })
+
+  it("con destino faena y sin OT sigue el rechazo; un teléfono viejo (sin destino) es de faena; la base admite taller sin OT", async () => {
+    const legacyPhone = { ...phoneNote({ workOrderId: OT_ID }) } as Record<string, unknown>
+    delete legacyPhone.destination
+    const parsed = (await import("@/lib/mantencion/contracts")).partsNoteSchema.parse(legacyPhone)
+    expect(parsed.destination).toBe("faena")
+    await testDb.insert(schema.mantPartsNotes).values(noteValues({ legacyWithoutWorkOrder: false, destination: "taller" }))
+    await expectDbError(
+      () => testDb.insert(schema.mantPartsNotes).values(noteValues({ legacyWithoutWorkOrder: false, destination: "faena" })),
+      /mant_parts_notes_work_order_required/,
+    )
+    await expectDbError(
+      () => testDb.insert(schema.mantPartsNotes).values(noteValues({ legacyWithoutWorkOrder: true, destination: "bodega" })),
+      /mant_parts_notes_destination_valid/,
+    )
+  })
+})
+
 describe("aprobar la nota", () => {
   it("sin mant:np:approve no se acepta, y con el rol aprobador sí, con actor y fecha en el historial", async () => {
     const note = await phoneOtNote()

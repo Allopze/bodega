@@ -55,6 +55,12 @@ export const mantPartsNotes = pgTable("mant_parts_notes", {
    * este esquema): desde entonces, toda NP nueva tiene OT o folio de origen (las importadas del ERP).
    */
   legacyWithoutWorkOrder: boolean("legacy_without_work_order").notNull().default(false),
+  /**
+   * Destino del pedido (2026-12-11): `faena` (para un equipo o una reparación: exige OT) o `taller` (insumos o stock del
+   * taller: soldadura, discos, herramientas; la OT es opcional). Las notas anteriores quedan en `faena`. La migración 0424
+   * reemplaza el CHECK `mant_parts_notes_work_order_required` (SQL custom) para admitir `taller` sin OT.
+   */
+  destination:       text("destination").notNull().default("faena"),
   /** «El equipo está detenido»: lo que manda el teléfono. Se conserva tal cual. */
   equipmentStopped:  boolean("equipment_stopped").notNull().default(false),
   /** Urgencia que fija quien crea la NP (sin OT también); backfill: `urgent = equipment_stopped`. */
@@ -75,6 +81,7 @@ export const mantPartsNotes = pgTable("mant_parts_notes", {
   uniqueIndex("mant_parts_notes_external_ref_unique").on(table.externalRef),
   index("mant_parts_notes_work_order_idx").on(table.workOrderId),
   index("mant_parts_notes_worksite_status_idx").on(table.worksiteId, table.status),
+  check("mant_parts_notes_destination_valid", sql`${table.destination} IN ('faena', 'taller')`),
   check("mant_parts_notes_status_valid", sql`${table.status} IN (${PARTS_NOTE_STATUS_SQL})`),
   check("mant_parts_notes_notes_valid", sql`${table.notes} IS NULL OR char_length(${table.notes}) <= 500`),
   // Con OT hay equipo: una OT sin equipo no existe, y una NP sin OT puede no tener equipo.

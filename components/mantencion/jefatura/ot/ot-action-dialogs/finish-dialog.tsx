@@ -22,7 +22,7 @@ import { chileNowLocal, isoToChileLocal } from "./ot-clock"
 export function exitBlockers(pendingItems: number, needsLinkedRecord: boolean): string | null {
   const parts: string[] = []
   if (pendingItems > 0) {
-    parts.push(pendingItems === 1 ? "marca el ítem pendiente (en «Más acciones» › «Marcar ítems»)" : `marca los ${pendingItems} ítems pendientes (en «Más acciones» › «Marcar ítems»)`)
+    parts.push(pendingItems === 1 ? "marca el ítem pendiente (en «Más acciones» › «Revisar trabajos realizados»)" : `marca los ${pendingItems} ítems pendientes (en «Más acciones» › «Revisar trabajos realizados»)`)
   }
   if (needsLinkedRecord) parts.push("registra el trabajo (botón «Registrar trabajo»)")
   return parts.length ? `Antes de terminar: ${parts.join(" y ")}.` : null

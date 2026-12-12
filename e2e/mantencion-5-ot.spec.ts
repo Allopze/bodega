@@ -147,8 +147,8 @@ test.describe("Orden de trabajo (OT)", () => {
     await app.getByRole("button", { name: "No se cambió aceite", exact: true }).click()
     await app.getByLabel("Trabajo realizado").fill(descripcion)
     await app.getByRole("checkbox", { name: "No se usaron repuestos" }).check()
-    await app.getByLabel(/Conductores de las últimas 24 h/).fill("a")
-    await app.getByRole("group", { name: "Conductores encontrados" }).getByRole("button").first().click()
+    // El conductor ya no se pide (2026-12-11).
+    await expect(app.getByLabel(/Conductores de las últimas 24 h/)).toHaveCount(0)
     // Con una OT, ella lleva el taller: un chip con su folio reemplaza a «¿sigue en taller?».
     await expect(app.getByRole("group", { name: "Orden de trabajo" }).getByText(folio)).toBeVisible()
     await expect(app.getByText("¿El equipo sigue en taller?")).toHaveCount(0)
@@ -315,12 +315,12 @@ test.describe("Orden de trabajo (OT)", () => {
     await expect(hoja.getByRole("button", { name: "Registrar ingreso a taller", exact: true })).toHaveCount(0)
 
     // Marca los ítems: el de reparación SÍ, el de mantención NO (con motivo).
-    await hoja.getByRole("button", { name: /^Marcar ítems Sí \/ No/ }).click()
+    await hoja.getByRole("button", { name: /^Revisar trabajos realizados/ }).click()
     await hoja.getByRole("group", { name: ITEM_ANEXO }).getByRole("button", { name: "Sí", exact: true }).click()
     await hoja.getByRole("group", { name: ITEM_MANTENCION }).getByRole("button", { name: "No", exact: true }).click()
     await hoja.getByLabel(new RegExp(`Motivo de «${ITEM_MANTENCION}»`)).fill("QA_ Faltó el filtro")
     await hoja.getByRole("button", { name: "Guardar marcas", exact: true }).click()
-    await expect(hoja.getByText("todos marcados")).toBeVisible({ timeout: 30_000 })
+    await expect(hoja.getByText("todos revisados")).toBeVisible({ timeout: 30_000 })
 
     // Terminar sin trabajo registrado: la app dice qué falta antes de enviar nada.
     await hoja.getByRole("button", { name: /^Registrar salida de taller/ }).click()
@@ -400,9 +400,8 @@ test.describe("Orden de trabajo (OT)", () => {
     await hoja.getByRole("checkbox", { name: "No se usaron repuestos", exact: true }).check()
     await hoja.getByRole("checkbox", { name: "No se cambió aceite", exact: true }).check()
     await hoja.getByLabel("Trabajo realizado").fill("QA_ Se apretaron las mangueras y se limpió el equipo")
-    await hoja.getByRole("combobox", { name: /Conductores de las últimas 24 h/ }).fill("a")
-    await page.getByRole("option").first().click()
-    await expect(hoja.getByRole("list", { name: "Conductores elegidos" }).getByRole("button")).toHaveCount(1)
+    // El conductor ya no se pide (2026-12-11).
+    await expect(hoja.getByRole("combobox", { name: /Conductores de las últimas 24 h/ })).toHaveCount(0)
     // Con una OT, ella lleva el taller: no se pregunta si el equipo sigue en taller.
     await expect(hoja.getByText("¿El equipo sigue en taller?")).toHaveCount(0)
     await hoja.getByRole("button", { name: "Continuar a fotos", exact: true }).click()

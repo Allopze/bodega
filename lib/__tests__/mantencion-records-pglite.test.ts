@@ -582,11 +582,13 @@ describe("libro de Excel de registros", () => {
     return { outcome, workbook }
   }
 
-  it("trae las seis hojas más los metadatos, con fechas de tipo fecha y números de tipo número", async () => {
+  it("trae las siete hojas más los metadatos, con fechas de tipo fecha y números de tipo número", async () => {
     const { outcome, workbook } = await workbookOf(IDS.jefe)
     expect(outcome.ok).toBe(true)
+    // «Cambios de aceite» (2026-12-11) va entre Repuestos y Conductores: litros por componente, para justificar el aceite
+    // comprado con el consumo del período. El Excel de E2E (`mantencion-2-jefatura`) lista las mismas ocho hojas.
     expect(workbook!.worksheets.map((sheet) => sheet.name)).toEqual([
-      "Registros", "Ítems de preventivas", "Trabajos", "Repuestos", "Conductores", "Actualizaciones de taller", "Metadatos",
+      "Registros", "Ítems de preventivas", "Trabajos", "Repuestos", "Cambios de aceite", "Conductores", "Actualizaciones de taller", "Metadatos",
     ])
     const sheet = workbook!.getWorksheet("Registros")!
     const headers = (sheet.getRow(1).values as unknown[]).slice(1)

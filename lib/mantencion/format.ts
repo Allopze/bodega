@@ -229,3 +229,8 @@ export function executorText(input: {
   if (input.executorKind === "externo") return `${input.executorName} (taller externo) · registrado por ${input.registeredByName}`
   return `Registrado por ${input.registeredByName} en nombre de ${input.executorName}`
 }
+
+/** «Transmisión 40 L» o, sin litros (registro de antes de 2026-12-11), sólo «Transmisión». */
+export function oilChangeText(change: { component: string; liters: number | null }): string {
+  return change.liters != null ? `${change.component} ${formatNumber(change.liters)} L` : change.component
+}

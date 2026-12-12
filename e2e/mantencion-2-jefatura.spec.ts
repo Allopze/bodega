@@ -416,7 +416,7 @@ test("registros: el Excel trae sus cinco hojas, fechas reales y la autoría «en
   const { workbook, filename } = await download(page, "Exportar Excel")
   expect(filename).toMatch(/^registros-mantencion-\d{4}-\d{2}-\d{2}\.xlsx$/)
   expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual(expect.arrayContaining([
-    "Registros", "Ítems de preventivas", "Trabajos", "Repuestos", "Conductores", "Actualizaciones de taller", "Metadatos",
+    "Registros", "Ítems de preventivas", "Trabajos", "Repuestos", "Cambios de aceite", "Conductores", "Actualizaciones de taller", "Metadatos",
   ]))
 
   const sheet = workbook.getWorksheet("Registros")!

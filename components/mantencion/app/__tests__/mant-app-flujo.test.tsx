@@ -100,8 +100,8 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     click("No se cambió aceite")
     fireEvent.change(screen.getByLabelText("Trabajo realizado"), { target: { value: "Cambio de manguera" } })
     fireEvent.click(screen.getByRole("checkbox", { name: "No se usaron repuestos" }))
-    fireEvent.change(screen.getByLabelText(/Conductores de las últimas 24 h/), { target: { value: "a" } })
-    fireEvent.click(within(await screen.findByRole("group", { name: "Conductores encontrados" })).getAllByRole("button")[0]!)
+    // El conductor ya no se pide (2026-12-11).
+    expect(screen.queryByLabelText(/Conductores de las últimas 24 h/)).toBeNull()
     click("Continuar a fotos")
 
     // Paso 4 · Fotos: se exige al menos una, con el aviso en el paso.

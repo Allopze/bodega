@@ -273,10 +273,13 @@ function Corrective({ detail }: { detail: RecordDetail }) {
           </table>
         )}
       </section>
-      <section>
-        <h2>Conductores de las últimas 24 h</h2>
-        <p className="note">{corrective.drivers.join(" · ") || "—"}</p>
-      </section>
+      {/* El conductor dejó de pedirse el 2026-12-11: sólo los registros de antes lo traen. */}
+      {corrective.drivers.length > 0 && (
+        <section>
+          <h2>Conductores de las últimas 24 h</h2>
+          <p className="note">{corrective.drivers.join(" · ")}</p>
+        </section>
+      )}
     </>
   )
 }

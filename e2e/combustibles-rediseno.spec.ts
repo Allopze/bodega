@@ -128,7 +128,11 @@ test.describe("Combustible — QR impresos", () => {
   test("el QR con la ruta vieja /tae/acceso abre el formulario en terreno", async ({ page }) => {
     await page.goto(`/tae/acceso/${LEGACY_ACCESS_TOKEN}`)
     await expect(page).toHaveURL(/\/tae$/, { timeout: 20_000 })
-    await expect(page.getByRole("heading", { name: "Carga TAE" })).toBeVisible()
+    // El h1 del formulario público es «Carga de combustible» (auditoría UI/UX
+    // 2026-12-06, `17c5a5e76`); «Escanea el QR TAE» es la pantalla de quien no
+    // tiene acceso configurado, así que este encabezado prueba que el token
+    // viejo sí activó el formulario.
+    await expect(page.getByRole("heading", { name: "Carga de combustible" })).toBeVisible()
   })
 })
 
@@ -671,7 +675,19 @@ test.describe.serial("Combustible — tira de señales de terreno en Cargas", ()
   test("«Caso abierto» lleva a los casos de ESA carga, no a todos", async ({ page }) => {
     await login(page)
     await page.goto(TIRA_URL)
-    await filasDeTira(page).filter({ hasText: "QA-TIRA-2" }).getByRole("link", { name: "Caso abierto", exact: true }).click()
+    // La insignia de «Pendiente» dice la acción que resuelve la fila (TB3,
+    // `pendingActionLabel`): el motivo «Caso abierto» queda en su `title`. La
+    // QA-TIRA-2 tiene un solo caso, así que la lee «Revisar el caso».
+    //
+    // Se valida el destino del enlace y se navega a él en vez de confiar en el
+    // clic: es un `<Link>` de Next y en CI el clic puede llegar antes de que
+    // React lo hidrate, dejando la URL intacta (carrera vista en shard 2).
+    // El contrato del escenario es a dónde lleva la insignia, no el handshake
+    // de hidratación.
+    const enlaceCaso = filasDeTira(page).filter({ hasText: "QA-TIRA-2" }).getByRole("link", { name: "Revisar el caso", exact: true })
+    const hrefCaso = await enlaceCaso.getAttribute("href")
+    expect(hrefCaso).toMatch(/^\/combustibles\/revisar\?/)
+    await page.goto(hrefCaso!)
 
     await expect(page).toHaveURL((url) => url.pathname === "/combustibles/revisar")
     const params = new URL(page.url()).searchParams

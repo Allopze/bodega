@@ -117,6 +117,7 @@
     "test:watch": "bash scripts/run-resource-guard.sh vitest",
     "test:coverage": "bash scripts/run-resource-guard.sh vitest run --coverage",
     "test:coverage:unit": "bash scripts/run-resource-guard.sh vitest run --coverage --reporter=blob --reporter=default --outputFile.blob=.vitest-reports/unit.json",
+    "test:coverage:unit:shard": "bash scripts/run-resource-guard.sh vitest run --coverage --reporter=blob --reporter=default --outputFile.blob=.vitest-reports/unit-${UNIT_SHARD}.json --shard=${UNIT_SHARD}/${UNIT_SHARDS}",
     "test:coverage:pglite": "bash scripts/run-resource-guard.sh vitest run --config vitest.pglite.config.ts --coverage --reporter=blob --reporter=default --outputFile.blob=.vitest-reports/pglite.json",
     "test:coverage:pglite:shard": "bash scripts/run-resource-guard.sh vitest run --config vitest.pglite.config.ts --coverage --reporter=blob --reporter=default --outputFile.blob=.vitest-reports/pglite-${PGLITE_SHARD}.json --shard=${PGLITE_SHARD}/${PGLITE_SHARDS} --fileParallelism --maxWorkers=${PGLITE_WORKERS:-2}",
     "test:coverage:merge": "bash scripts/run-resource-guard.sh vitest --config vitest.merged.config.ts --mergeReports=.vitest-reports --coverage",

@@ -224,6 +224,7 @@ export async function listPartsNotes(viewer: MantViewer, filters: PartsNoteListF
       requestedByName: sql<string>`coalesce(${requestedBy.name}, ${mantPartsNotes.requestedByName}, '')`,
       equipmentStopped: mantPartsNotes.equipmentStopped,
       urgent: mantPartsNotes.urgent,
+      destination: mantPartsNotes.destination,
       totalLines: totalLinesSql,
       createdAt: mantPartsNotes.createdAt,
     })
@@ -253,6 +254,7 @@ export async function listPartsNotes(viewer: MantViewer, filters: PartsNoteListF
       equipmentCode: row.equipmentCode ?? "",
       equipmentPlate: row.equipmentPlate ?? "",
       status: row.status as PartsNoteStatus,
+      destination: row.destination === "taller" ? "taller" : "faena",
       statusSince: iso(row.statusSince),
       ageDays: Number(row.ageDays),
       requestedByName: row.requestedByName ?? "",

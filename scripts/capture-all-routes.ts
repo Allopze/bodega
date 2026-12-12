@@ -16,6 +16,7 @@ import { SYSTEM_PERMISSIONS } from "@/lib/auth/system-rbac"
 import { legacyFuelRedirect, type LegacyFuelRoute } from "@/lib/combustibles/legacy-redirects"
 import { chileDateParts } from "@/lib/utils"
 import { REPORTE_EQUIPOS } from "@/lib/sst/definitions/reporte-equipos"
+import { REPORTE_EQUIPOS_FILAS } from "@/lib/sst/definitions/reporte-equipos-sections"
 import {
   assertSafeDestructiveDatabase,
   getDatabaseNameFromUrl,
@@ -733,6 +734,12 @@ const routeTargets: RouteTarget[] = [
   { slug: "mantencion-ot-detalle", path: "/mantencion/ot/mant-ot-audit-1", auth: true },
   { slug: "mantencion-ot-print", path: "/mantencion/ot/mant-ot-audit-1/print", auth: true },
   { slug: "mantencion-nota-pedido-detalle", path: "/mantencion/notas-pedido/mant-np-audit-1", auth: true },
+  /* Revisión de una página del Reporte de Equipos en papel. La página es
+   * dinámica y su fixture se siembra en este mismo script (cola de carga de
+   * inspecciones, más abajo), no en la cola: la tabla vacía dejaría la captura
+   * en el not-found y el inventario de rutas sólo admite un destino declarado a
+   * mano para un patrón `[id]`. */
+  { slug: "mantencion-reporte-turno-detalle", path: "/mantencion/reportes-turno/intake-page-audit-1", auth: true, notes: "Página del talonario pendiente de revisar: foto de la planilla, lectura propuesta y formulario de registro." },
   { slug: "mantencion-equipos", path: "/mantencion/equipos", auth: true },
   { slug: "mantencion-equipo-detalle-legacy", path: "/mantencion/equipos/fuel-veh-audit-1", auth: true, allowedPaths: ["/flota/fuel-veh-audit-1/mantencion"], captureView: false, notes: "Compatibilidad: redirige a la pestaña Mantención de la ficha del vehículo." },
   { slug: "mantencion-equipo-ficha", path: "/flota/fuel-veh-audit-1/mantencion", auth: true },
@@ -1044,7 +1051,7 @@ const seedCoverage: CaptureSeedArea[] = [
   { section: "dte", fixtures: ["documento conciliado con factura de OC", "documento sin vínculo interno", "nota de crédito recibida", "corrida de sincronización con conciliación parcial"] },
   { section: "analitica", fixtures: ["compras", "combustible", "flota", "EPP"] },
   { section: "flota", fixtures: ["vehículos activos", "cargas de combustible"] },
-  { section: "mantencion", fixtures: ["panel con indicadores", "registro preventivo con su PDF", "trabajo del historial de formularios con equipo y faena vinculados", "equipo con perfil y pauta", "pauta con matriz", "credencial de dispositivo", "repuesto de catálogo con N° de parte"] },
+  { section: "mantencion", fixtures: ["panel con indicadores", "registro preventivo con su PDF", "trabajo del historial de formularios con equipo y faena vinculados", "equipo con perfil y pauta", "pauta con matriz", "credencial de dispositivo", "repuesto de catálogo con N° de parte", "página del Reporte de Equipos en papel pendiente de revisar"] },
   { section: "ti", fixtures: ["activo asignado con acta de custodia", "ticket TI abierto asociado a activo", "activo disponible con garantía vigente", "activo con garantía vencida y reparación costosa", "garantía por vencer dentro de 30 días", "licencia con asignaciones a trabajador y equipo", "mantención correctiva con costo alto", "mantención preventiva", "baja de activo autorizada", "sistemas de acceso con trabajador activo y suspendido", "checklist de alta con tareas pendientes", "proveedor TI con vínculo de reparación y de venta"] },
   { section: "combustibles", fixtures: ["cargas de combustible", "lote de consumos con registros asociados y sin asociar", "lote de log operacional con faena pendiente de asociar", "carga TAE con resultado público", "lote TAE histórico con carga observada y rechazo", "vehículos de combustible", "proveedores de combustible", "cuentas corrientes", "reportes mensuales"] },
   { section: "repuestos", fixtures: ["solicitud de repuestos", "ítem libre", "cotización pendiente"] },
@@ -3018,6 +3025,61 @@ async function prepareDatabase(captureDbUrl: string) {
         { sectionId: "identificacion", itemId: "folio_papel", result: "03101", confidence: 0.98 },
       ],
     },
+    uploadedByUserId: "user-audit-jefa",
+    createdAt: now,
+  })
+
+  /*
+   * Cola del Reporte de Equipos en papel: una página pendiente de revisar.
+   *
+   * `/mantencion/reportes-turno/[pageId]` es dinámica, así que el inventario de
+   * rutas exige un destino declarado a mano y no la da por cubierta con su
+   * página hermana (la cola). Sin esta fila la captura fotografía el not-found.
+   * La lectura se siembra con las 25 filas del talonario —una falla incluida—
+   * para que la revisión muestre sus propuestas en vez de un formulario vacío, y
+   * la foto es la misma planilla servible que consume el historial.
+   */
+  await db.insert(schema.preventionInspectionIntakePages).values({
+    id: "intake-page-audit-1",
+    worksiteId,
+    templateCode: REPORTE_EQUIPOS.code,
+    batchId: "capture-intake-batch-00001",
+    sourceFileName: "reporte-equipos-03102.pdf",
+    pageNumber: 1,
+    path: `storage/inspection-evidence/${equipmentReportStorageName}`,
+    mimeType: "image/png",
+    fileSize: fs.statSync(path.join(equipmentReportDir, equipmentReportStorageName)).size,
+    // Del archivo servido: la columna exige 64 hex y la unicidad corre por faena.
+    checksumSha256: crypto.createHash("sha256")
+      .update(fs.readFileSync(path.join(equipmentReportDir, equipmentReportStorageName)))
+      .digest("hex"),
+    extraction: {
+      readerVersion: "captura/reporte-equipos-2026-12-11",
+      tableFound: true,
+      rows: REPORTE_EQUIPOS_FILAS.map((item, rowIndex) => ({
+        rowIndex,
+        itemId: item.id,
+        camion: { mark: rowIndex === 4 ? "falla" : rowIndex < 8 ? "normal" : "blank", confidence: 1 },
+        acoplado: { mark: "blank", confidence: 1 },
+      })),
+      ink: {
+        observaciones: true,
+        solucionado: false,
+        controlMantencion: true,
+        horometroTermino: true,
+        firmas: { entrante: true, saliente: true, supervisor: false },
+      },
+      folio: "03102",
+      regions: {
+        header: { x0: 0, y0: 0, x1: 1, y1: 0.2 },
+        table: { x0: 0, y0: 0.2, x1: 1, y1: 0.7 },
+        observaciones: { x0: 0, y0: 0.7, x1: 1, y1: 0.85 },
+        firmas: { x0: 0, y0: 0.85, x1: 1, y1: 1 },
+      },
+      warning: null,
+    },
+    suggestedDate: "2026-06-12",
+    status: "pending",
     uploadedByUserId: "user-audit-jefa",
     createdAt: now,
   })

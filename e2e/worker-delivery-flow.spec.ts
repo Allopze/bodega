@@ -1,6 +1,7 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { listRecord, login, pickCurrentMonthDate, selectRadixById } from "./helpers"
+import { bloqueDeFirma, trazarFirma } from "./signature-helpers"
 
 /**
  * Entregas a trabajador, contra el formulario actual.
@@ -36,14 +37,27 @@ async function abrirFormulario(page: Page) {
   return sheet
 }
 
-/** Elige producto y cantidad, y agrega la línea. */
-async function agregarLinea(page: Page, cantidad: string) {
+/**
+ * Elige producto y cantidad, agrega la línea y firma la entrega.
+ *
+ * Con un EPP en la línea, el envío exige la firma de quien recibe (Tanda 2 del
+ * plan normativo): `SignatureCapture` deja la firma en `firmaTrabajador` y sin
+ * ella «Registrar entrega» queda deshabilitado. El nombre viene precargado con
+ * el del trabajador elegido, así que lo único que falta es el trazo.
+ */
+async function agregarLinea(page: Page, sheet: Locator, cantidad: string) {
   await selectRadixById(page, "deliveryProduct", new RegExp(PRODUCTO))
   await page.locator("#deliveryPendingQuantity").fill(cantidad)
   await page.getByRole("button", { name: "Agregar" }).click()
+
+  await trazarFirma(page, bloqueDeFirma(page, "Firma de la persona que recibe"))
+  // Que el envío se habilite es la señal de que la firma quedó registrada: es la
+  // única condición del botón que el escenario todavía no cumplía. La firma se sube
+  // sola al terminar el trazo, de ahí el margen.
+  await expect(sheet.getByRole("button", { name: "Registrar entrega" })).toBeEnabled({ timeout: 30_000 })
 }
 
-function enviar(sheet: ReturnType<Page["getByRole"]>) {
+function enviar(sheet: Locator) {
   return sheet.getByRole("button", { name: "Registrar entrega" }).click()
 }
 
@@ -73,7 +87,7 @@ test("entregas: no deja agregar más de lo que hay en la bodega", async ({ page 
 
 test("entregas: rechaza comprobante con formato no permitido", async ({ page }) => {
   const sheet = await abrirFormulario(page)
-  await agregarLinea(page, "1")
+  await agregarLinea(page, sheet, "1")
 
   await page.locator("#deliveryProofFile").setInputFiles({
     name: "comprobante-e2e.txt",
@@ -87,7 +101,7 @@ test("entregas: rechaza comprobante con formato no permitido", async ({ page }) 
 
 test("entregas: registra comprobante y permite descargarlo", async ({ page }) => {
   const sheet = await abrirFormulario(page)
-  await agregarLinea(page, "1")
+  await agregarLinea(page, sheet, "1")
 
   await page.locator("#deliveryReceiverName").fill("Receptor adjunto E2E")
   await page.locator("#deliveryProofFile").setInputFiles({
@@ -114,7 +128,7 @@ test("entregas: registra comprobante y permite descargarlo", async ({ page }) =>
 
 test("entregas: registra EPP a trabajador y descuenta de la bodega", async ({ page }) => {
   const sheet = await abrirFormulario(page)
-  await agregarLinea(page, "2")
+  await agregarLinea(page, sheet, "2")
 
   await page.locator("#deliveryReceiverName").fill("Supervisor E2E")
   await enviar(sheet)
@@ -140,7 +154,7 @@ function ultimoDiaHabilAnterior(): string {
 
 test("entregas: registra con fecha retroactiva y el comprobante queda con esa fecha", async ({ page }) => {
   const sheet = await abrirFormulario(page)
-  await agregarLinea(page, "1")
+  await agregarLinea(page, sheet, "1")
 
   const fecha = ultimoDiaHabilAnterior()
   await pickCurrentMonthDate(page, /Fecha de entrega/, fecha)

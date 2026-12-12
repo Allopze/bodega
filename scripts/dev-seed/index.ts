@@ -20,6 +20,12 @@ import { seedOperaciones } from "./operaciones"
 import { seedPdtp } from "./pdtp"
 import { seedPrevencion } from "./prevencion"
 import { seedTi } from "./ti"
+import { seedGaps } from "./gaps"
+import { seedResto } from "./resto"
+import { seedComites } from "./resto-comites"
+import { seedPrevencionOperativa } from "./resto-prevencion"
+import { seedFlotaResto } from "./resto-flota"
+import { seedPdtpResto } from "./resto-pdtp"
 
 type SeedModule = {
   key: string
@@ -37,6 +43,12 @@ const MODULES: readonly SeedModule[] = [
   { key: "miper", label: "MIPER", run: seedMiper },
   { key: "pdtp", label: "PDTP", run: seedPdtp },
   { key: "prevencion", label: "Prevención", run: seedPrevencion },
+  { key: "completar", label: "Completar módulos", run: seedGaps },
+  { key: "resto", label: "Resto de la plataforma", run: seedResto },
+  { key: "comites", label: "Comités y GRD", run: seedComites },
+  { key: "prevencion-operativa", label: "Prevención operativa", run: seedPrevencionOperativa },
+  { key: "flota-resto", label: "Flota y otros", run: seedFlotaResto },
+  { key: "pdtp-resto", label: "PDTP y compras", run: seedPdtpResto },
 ]
 
 function parseList(value: string | undefined): Set<string> | null {

@@ -1,4 +1,4 @@
-import { MANT_PARTS_NOTE_MAX_LINES, NOTE_NEEDS_WORK_ORDER } from "@/lib/mantencion/contracts"
+import { MANT_PARTS_NOTE_MAX_LINES, NOTE_NEEDS_WORK_ORDER, type PartsNoteDestination } from "@/lib/mantencion/contracts"
 import { parseQuantity, quantityIssue, type QuantityIssue } from "@/lib/mantencion/quantity"
 import type { NewNoteOptions, NewNoteVehicle } from "@/lib/services/mantencion/parts-notes/new-note-options"
 
@@ -46,6 +46,8 @@ export interface DraftLine {
 export interface NoteDraft {
   /** Una por borrador, conservada en cada reintento: el servidor la usa para no duplicar. */
   clientOpId: string
+  /** `faena` (exige OT) o `taller` (insumos del taller, OT opcional). Opcional: los borradores de antes no lo traen y valen `faena`. */
+  destination?: PartsNoteDestination
   worksiteId: string
   workOrderId: string
   urgent: boolean
@@ -58,9 +60,10 @@ export interface NoteDraft {
 /** Lo que recibe la acción de servidor (`createPartsNoteAction`). */
 export interface NewNoteInput {
   clientOpId: string
+  destination: PartsNoteDestination
   worksiteId: string
-  /** Una NP nace de una OT (ADR 0001, D35, 2026-12-02): siempre viene. */
-  workOrderId: string
+  /** Obligatoria con destino `faena` (ADR 0001, D35); con `taller`, null si no hay. */
+  workOrderId: string | null
   urgent: boolean
   equipmentStopped: boolean
   notes: string | null
@@ -180,7 +183,7 @@ const QUANTITY_MESSAGE: Record<QuantityIssue, string> = {
 export function validateDraft(draft: NoteDraft): Record<string, string> {
   const errors: Record<string, string> = {}
   if (!draft.worksiteId) errors.worksiteId = "Elige la faena."
-  if (!draft.workOrderId) errors.workOrderId = NOTE_NEEDS_WORK_ORDER
+  if (!draft.workOrderId && destinationOf(draft) === "faena") errors.workOrderId = NOTE_NEEDS_WORK_ORDER
   if (draft.lines.length === 0 || draft.lines.every(isBlankLine)) errors.lines = "Agrega al menos un repuesto."
   draft.lines.forEach((line, index) => {
     if (line.description.trim().length < 3) errors[`lines.${index}.description`] = "Describe el repuesto (al menos 3 letras)."
@@ -191,15 +194,19 @@ export function validateDraft(draft: NoteDraft): Record<string, string> {
   return errors
 }
 
+/** El destino del borrador: los de antes de 2026-12-11 no lo traen y son de faena. */
+export const destinationOf = (draft: Pick<NoteDraft, "destination">): PartsNoteDestination => draft.destination ?? "faena"
+
 /** El borrador tal como lo recibe el servidor. Quien lo llama ya validó (`validateDraft`) y quitó las líneas vacías. */
 export function buildNoteInput(draft: NoteDraft): NewNoteInput {
   return {
     clientOpId: draft.clientOpId,
+    destination: destinationOf(draft),
     worksiteId: draft.worksiteId,
-    workOrderId: draft.workOrderId,
-    // Con OT (siempre) la pregunta es «detenido» (la app lo llama igual) y «detenido» también es urgente (B1).
-    urgent: draft.equipmentStopped === true,
-    equipmentStopped: draft.equipmentStopped === true,
+    workOrderId: draft.workOrderId || null,
+    // Con OT la pregunta es «detenido» (la app lo llama igual) y «detenido» también es urgente (B1). Sin OT (taller), «Es urgente».
+    urgent: draft.workOrderId ? draft.equipmentStopped === true : draft.urgent,
+    equipmentStopped: draft.workOrderId ? draft.equipmentStopped === true : false,
     notes: draft.notes.trim() || null,
     lines: draft.lines.map((line) => ({
       description: line.description.trim(),

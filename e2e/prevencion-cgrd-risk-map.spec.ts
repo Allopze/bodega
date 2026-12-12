@@ -34,8 +34,16 @@ test.describe("Prevención — CGRD: mapa de riesgos espacial", () => {
 
     // El CTA del estado vacío: el del header lee la faena de la URL, que el
     // selector actualiza con `router.replace` y podría ir un render atrás.
-    await page.locator("#main-content").getByRole("button", { name: "Cargar plano" }).click()
-    const uploadDialog = page.getByRole("dialog", { name: "Cargar plano de riesgos" })
+    //
+    // Se acepta también «Reemplazar plano»: un reintento de CI —o una corrida
+    // anterior— corre con el plano ya cargado, y entonces el estado vacío y su
+    // CTA no existen. El escenario sigue siendo el mismo: subir el plano de la
+    // faena que se está mirando (subir de nuevo archiva el anterior).
+    const cargarPlano = page.locator("#main-content").getByRole("button", { name: "Cargar plano" })
+    const reemplazarPlano = page.getByRole("button", { name: "Reemplazar plano" })
+    await expect(cargarPlano.or(reemplazarPlano)).toHaveCount(1, { timeout: 15_000 })
+    await cargarPlano.or(reemplazarPlano).click()
+    const uploadDialog = page.getByRole("dialog", { name: /^(Cargar|Reemplazar) plano de riesgos$/ })
     await uploadDialog.getByRole("textbox", { name: "Título" }).fill("Planta principal E2E")
     await page.locator("#riskmap-file").setInputFiles({
       name: "plano-e2e.png",
@@ -60,15 +68,19 @@ test.describe("Prevención — CGRD: mapa de riesgos espacial", () => {
     await markerDialog.locator("form").evaluate((el) => (el as HTMLFormElement).requestSubmit())
     await expect(page.locator('[role="dialog"]')).not.toBeVisible({ timeout: 30_000 })
 
-    await expect(page.getByText("Planta principal E2E (1 marcador)")).toBeVisible({ timeout: 15_000 })
+    // El marcador es un botón sobre el plano; su nombre accesible lo publica
+    // `aria-label`. El contador «(N marcador)» que esperaba este test ya no
+    // existe en la UI.
+    const marcador = page.getByRole("button", { name: /Marcador de riesgo: Caída de altura E2E/ })
+    await expect(marcador).toBeVisible({ timeout: 15_000 })
 
     // Quitar el marcador: clic sobre el punto ubicado, abre el detalle.
-    await page.locator('button[title*="Caída de altura E2E"]').click()
+    await marcador.click()
     const detailDialog = page.getByRole("dialog", { name: "Caída de altura E2E" })
     await detailDialog.getByRole("button", { name: "Quitar marcador" }).click()
     await expect(page.locator('[role="dialog"]')).not.toBeVisible({ timeout: 30_000 })
 
-    await expect(page.getByText("Planta principal E2E (0 marcadores)")).toBeVisible({ timeout: 15_000 })
+    await expect(marcador).toHaveCount(0, { timeout: 15_000 })
   })
 })
 

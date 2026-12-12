@@ -16,12 +16,15 @@ export default defineConfig({
   test: {
     environment: "node",
     include:     ["**/*.test.ts", "**/*.test.tsx"],
-    // Los worktrees de sesión (`.claude/worktrees/**`) son copias completas
-    // del repo, con su propio `node_modules`. Sin excluirlos, vitest corre
-    // cada test dos o tres veces y los de React fallan con
+    // Los worktrees de sesión (`.claude/worktrees/**` y `.worktrees/**`) son
+    // copias completas del repo, con su propio `node_modules`. Sin excluirlos,
+    // vitest corre cada test dos o tres veces y los de React fallan con
     // «Cannot read properties of null (reading 'useState')», porque se carga
-    // una segunda copia de React desde el `node_modules` del worktree.
-    exclude:     [...pgliteTestFiles, "**/node_modules/**", ".next", ".tmp", ".claude/worktrees/**", "referencia-resolver-onway/**"],
+    // una segunda copia de React desde el `node_modules` del worktree. Además
+    // el resultado local deja de ser comparable con CI, donde el worktree no
+    // existe: un archivo arreglado en esta rama seguía fallando por la copia de
+    // otra rama.
+    exclude:     [...pgliteTestFiles, "**/node_modules/**", ".next", ".tmp", ".claude/worktrees/**", ".worktrees/**", "referencia-resolver-onway/**"],
     setupFiles:  ["./components/__tests__/setup.ts"],
     env: {
       DATABASE_URL: "postgres:///bodega_test",

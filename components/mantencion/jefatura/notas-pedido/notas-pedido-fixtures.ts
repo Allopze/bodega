@@ -11,7 +11,7 @@ export function noteRow(overrides: Partial<PartsNoteListRow> = {}): PartsNoteLis
       { id: "i1", description: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad" },
       { id: "i2", description: "Correa", quantity: 1, unitOfMeasure: "unidad" },
     ],
-    createdAt: "2026-11-20T15:00:00.000Z", urgent: false, ...overrides,
+    createdAt: "2026-11-20T15:00:00.000Z", urgent: false, destination: "faena", ...overrides,
   }
 }
 

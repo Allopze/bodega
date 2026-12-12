@@ -2,13 +2,14 @@ import { and, asc, desc, eq, lt, ne, or } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { db } from "@/db"
 import {
-  fuelEquipmentTypes, fuelVehicles, mantEquipmentProfiles, mantRecordCorrectives, mantRecordDrivers, mantRecordItems, mantRecordMilestones, mantRecordObservations,
+  fuelEquipmentTypes, fuelVehicles, mantEquipmentProfiles, mantRecordCorrectives, mantRecordDrivers, mantRecordItems, mantRecordMilestones, mantRecordObservations, mantRecordOilChanges,
   mantRecordPhotos, mantRecordVoids, mantRecords, mantWorkshopUpdates, users, worksites,
   type MantEquipmentSnapshot,
 } from "@/db/schema"
 import type { MantEquipmentFeature, MantFeaturesAlert } from "@/lib/mantencion/features"
 import type { MilestoneInfo } from "@/lib/mantencion/milestone-text"
 import { candidateMilestones, type MilestoneBasis } from "@/lib/mantencion/milestones"
+import { oilChangeText } from "@/lib/mantencion/format"
 import { readingBounds } from "@/lib/mantencion/readings"
 import { workshopState, type WorkshopState } from "@/lib/mantencion/status"
 import type {
@@ -281,6 +282,10 @@ export async function loadRecordDetail(viewer: MantViewer, id: string): Promise<
   }
 
   const correctiveRow = corrective[0]
+  // Litros de cada componente cambiado (2026-12-11): «Transmisión 40 L»; los registros de antes quedan sólo con el componente.
+  const oilChanges = correctiveRow
+    ? await db.select({ component: mantRecordOilChanges.component, liters: mantRecordOilChanges.liters }).from(mantRecordOilChanges).where(eq(mantRecordOilChanges.recordId, record.id))
+    : []
   const orderedPhotos = photos
     .map((photo) => ({ ...photo, kind: photo.kind as MantPhotoKind }))
     .sort((a, b) => PHOTO_RANK[a.kind] - PHOTO_RANK[b.kind] || a.sortOrder - b.sortOrder || a.receivedAt.localeCompare(b.receivedAt))
@@ -346,7 +351,7 @@ export async function loadRecordDetail(viewer: MantViewer, id: string): Promise<
     corrective: correctiveRow
       ? {
         workTypes: correctiveRow.workTypes,
-        oils: correctiveRow.oils,
+        oils: correctiveRow.oils.map((name) => oilChangeText({ component: name, liters: oilChanges.find((change) => change.component === name)?.liters ?? null })),
         description: correctiveRow.description,
         hours: correctiveRow.hours,
         inWorkshop: correctiveRow.inWorkshop,

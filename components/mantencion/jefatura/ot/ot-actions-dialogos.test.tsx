@@ -300,7 +300,7 @@ describe("OtActions: diálogos y envío con expectedVersion", () => {
   it("marcar ítems: sólo envía lo que cambió y agrega ítems de taller", async () => {
     actions.markWorkOrderItemsAction.mockResolvedValue({ ok: true, data: { version: 5, status: "en_ejecucion" } })
     render(<OtActions {...props({ allowedTransitions: ["finish"], canEditExecution: true })} />)
-    chooseFromMenu("Marcar ítems")
+    chooseFromMenu("Revisar trabajos realizados")
     const dialog = within(await screen.findByRole("dialog"))
     const submit = dialog.getByRole("button", { name: "Guardar marcas" }) as HTMLButtonElement
     expect(submit.disabled).toBe(true)

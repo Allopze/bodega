@@ -87,6 +87,8 @@ export interface CorrectivePlan {
   /** Nombres (snapshot), no ids: un catálogo editado después no cambia el documento firmado. */
   workTypes: string[]
   oils: string[]
+  /** Un evento por componente (`mant_record_oil_changes`): litros nulos si el teléfono no los mandó (versión anterior). */
+  oilChanges: Array<{ oilId: string; component: string; liters: number | null }>
   description: string
   /** Verdadero sólo si ningún trabajo usó repuestos. */
   noParts: boolean

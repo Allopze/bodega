@@ -72,7 +72,9 @@ test.describe("TAE — flujo público completo", () => {
     test.setTimeout(120_000)
     await page.goto(`/tae/access/${accessToken}`)
     await expect(page).toHaveURL(/\/tae$/, { timeout: 20_000 })
-    await expect(page.getByRole("heading", { name: "Carga TAE" })).toBeVisible()
+    // «Carga de combustible» y no «Carga TAE»: el h1 lo renombró la revisión UI/UX de
+    // Combustibles para que el formulario diga qué se está cargando.
+    await expect(page.getByRole("heading", { name: "Carga de combustible" })).toBeVisible()
 
     await fillTaeForm(page, "101.5")
     await page.getByRole("button", { name: "Enviar carga" }).click()
@@ -80,7 +82,7 @@ test.describe("TAE — flujo público completo", () => {
     await expect(page.getByRole("heading", { name: "Carga registrada" })).toBeVisible()
     await page.getByRole("link", { name: "Registrar otra carga con el acceso guardado" }).click()
     await expect(page).toHaveURL(/\/tae$/, { timeout: 20_000 })
-    await expect(page.getByRole("heading", { name: "Carga TAE" })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Carga de combustible" })).toBeVisible()
     await fillTaeForm(page, "102.5")
     await context.setOffline(true)
     // La cola guarda las cuatro fotos como `Blob`. En el WebKit que Playwright
@@ -89,7 +91,10 @@ test.describe("TAE — flujo público completo", () => {
     // mediría la aplicación. Ver `blobStorageWorks`.
     test.skip(!await blobStorageWorks(page), "Con la red simulada apagada este navegador no puede releer un Blob: el escenario no mide la aplicación.")
     await page.getByRole("button", { name: "Enviar carga" }).click()
-    await expect(page.getByText(/1 pendiente/)).toBeVisible({ timeout: 15_000 })
+    // La cola del dispositivo se anuncia como región propia («Cargas sin enviar») y dice
+    // cuántas esperan; ya no es el contador gris «N pendiente» del encabezado (UIUX-88).
+    await expect(page.getByRole("region", { name: "Cargas sin enviar" })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText(/^1 carga sin enviar$/)).toBeVisible({ timeout: 15_000 })
     await context.setOffline(false)
 
     const databaseUrl = process.env.E2E_DATABASE_URL ?? process.env.DATABASE_URL
@@ -109,7 +114,7 @@ test.describe("TAE — flujo público completo", () => {
         `
         return row
       }, { timeout: 45_000 }).toEqual({ submissions: 2, evidence: 8 })
-      await expect(page.getByText(/1 pendiente/)).not.toBeVisible({ timeout: 20_000 })
+      await expect(page.getByRole("region", { name: "Cargas sin enviar" })).toHaveCount(0, { timeout: 20_000 })
     } finally { await sql.end() }
   })
 })

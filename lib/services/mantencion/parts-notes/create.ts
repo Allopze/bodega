@@ -1,11 +1,11 @@
 import { eq } from "drizzle-orm"
 import { db, type Tx } from "@/db"
-import { fuelVehicles, mantPartsNoteItems, mantPartsNotes, mantWorkOrderEvents, mantWorkOrders } from "@/db/schema"
+import { fuelVehicles, mantPartsNoteItems, mantPartsNotes, mantWorkOrderEvents, mantWorkOrders, worksites } from "@/db/schema"
 import { isUniqueViolation } from "@/lib/action-error"
 import { recordAudit } from "@/lib/audit"
 import { nextCodeTx } from "@/lib/code-sequences"
 import { nanoid } from "@/lib/id"
-import { NOTE_NEEDS_WORK_ORDER, type SyncPartsNote, type SyncPartsNoteResponse } from "@/lib/mantencion/contracts"
+import { NOTE_NEEDS_WORK_ORDER, type PartsNoteDestination, type SyncPartsNote, type SyncPartsNoteResponse } from "@/lib/mantencion/contracts"
 import { OT_PERMISSIONS, OT_STATUS_LABELS, isOtStatus } from "@/lib/mantencion/work-order-states"
 import { notifyAfterCommit } from "@/lib/services/notification-create"
 import { roundQty } from "@/lib/services/stock-reservations"
@@ -22,8 +22,9 @@ import { insertNoteEventTx } from "./set-status"
  * Alta de una nota de pedido (NP) desde el teléfono (`POST /api/mantencion/sync/notas-pedido`, ADR mantención 0001). El alta
  * desde la web es `create-manual.ts`, que usa las mismas comprobaciones de aquí.
  *
- * Una NP NACE DE UNA OT (ADR 0001, D35, 2026-12-02): sin `workOrderId` se rechaza antes de tocar nada. La faena es la de la OT
- * y el equipo el de la OT. Las líneas pueden traer cargo (equipo o centro de costo de esa faena) y proveedor sugerido,
+ * Con destino `faena` (lo de siempre) la NP NACE DE UNA OT (ADR 0001, D35, 2026-12-02): sin `workOrderId` se rechaza antes de
+ * tocar nada; la faena es la de la OT y el equipo el de la OT. Con destino `taller` (2026-12-11: insumos o stock del taller)
+ * la OT es opcional: sin ella, la faena la elige quien pide entre las de su alcance y no hay equipo. Las líneas pueden traer cargo (equipo o centro de costo de esa faena) y proveedor sugerido,
  * opcionales: los teléfonos viejos no los mandan. `urgent`, si viene, manda; si no, vale `equipmentStopped`. Las notas sin OT
  * que ya existían (y las importadas del ERP) no se tocan: se leen, no se crean así.
  *
@@ -143,11 +144,32 @@ export async function targetOfWorkOrderTx(tx: Tx, viewer: MantViewer, workOrderI
   }
 }
 
+/** Sin OT (destino `taller`): la faena que elige quien pide, existente, activa y dentro de su alcance. */
+export async function targetOfWorksiteTx(tx: Tx, viewer: MantViewer, worksiteId: string): Promise<NoteTarget> {
+  const [worksite] = await tx.select({ id: worksites.id, name: worksites.name, isActive: worksites.isActive }).from(worksites).where(eq(worksites.id, worksiteId)).limit(1)
+  if (!worksite) return { refusal: { status: 422, message: "Esa faena no existe.", field: "worksiteId" } }
+  if (!worksite.isActive) return { refusal: { status: 422, message: "Esa faena está cerrada: elige una faena activa.", field: "worksiteId" } }
+  if (!inWorksiteScope(viewer, worksite.id)) return { refusal: { status: 403, message: "Esa faena no es de tu alcance.", field: "worksiteId" } }
+  return { workOrderId: null, vehicleId: null, worksiteId: worksite.id, workOrderFolio: null, equipment: `Taller · ${worksite.name}` }
+}
+
+/**
+ * La regla del destino, antes de tocar nada: `faena` exige OT; `taller` sin OT exige la faena. Devuelve el rechazo o null.
+ * La comparten el teléfono y la web.
+ */
+export function destinationIssue(input: { destination: PartsNoteDestination; workOrderId?: string | null; worksiteId?: string | null }): NoteRejection | null {
+  if (input.workOrderId) return null
+  if (input.destination === "faena") return { status: 422, message: NOTE_NEEDS_WORK_ORDER, field: "workOrderId" }
+  if (!input.worksiteId) return { status: 422, message: "Elige la faena del taller que pide los insumos.", field: "worksiteId" }
+  return null
+}
+
 /** Escribe la NP, sus líneas, su evento `creada`, el evento de la OT (si la hay) y la auditoría. Dentro de la transacción. */
 export async function insertPartsNoteTx(tx: Tx, input: {
   viewer: MantViewer
   deviceId: string | null
   clientOpId: string
+  destination: PartsNoteDestination
   target: Extract<NoteTarget, { worksiteId: string }>
   lines: ReadonlyArray<NoteLineInput & { unitOfMeasure: string }>
   equipmentStopped: boolean
@@ -167,6 +189,7 @@ export async function insertPartsNoteTx(tx: Tx, input: {
     requestedByUserId: input.viewer.userId,
     deviceId: input.deviceId,
     clientOpId: input.clientOpId,
+    destination: input.destination,
     equipmentStopped: input.equipmentStopped,
     urgent: input.urgent,
     notes: input.notes,
@@ -208,7 +231,7 @@ export async function insertPartsNoteTx(tx: Tx, input: {
     entityType: "mant_parts_note",
     entityId: noteId,
     entityCode: code,
-    newState: { workOrderId: target.workOrderId, workOrderFolio: target.workOrderFolio, lines: input.lines.length, equipmentStopped: input.equipmentStopped, urgent: input.urgent },
+    newState: { destination: input.destination, workOrderId: target.workOrderId, workOrderFolio: target.workOrderFolio, lines: input.lines.length, equipmentStopped: input.equipmentStopped, urgent: input.urgent },
     worksiteId: target.worksiteId,
   }, tx)
   return { noteId, code, now }
@@ -220,21 +243,27 @@ async function createInTransaction(tx: Tx, payload: SyncPartsNote, context: Sync
   const raced = await findAppliedNote(tx, payload.id)
   if (raced) return { outcome: appliedOutcome(payload, raced, viewer.userId) }
 
-  if (!payload.workOrderId) return { outcome: refuse(422, NOTE_NEEDS_WORK_ORDER, "workOrderId") }
-  const target = await targetOfWorkOrderTx(tx, viewer, payload.workOrderId)
+  const issue = destinationIssue(payload)
+  if (issue) return { outcome: refuse(issue.status, issue.message, issue.field) }
+  const target = payload.workOrderId
+    ? await targetOfWorkOrderTx(tx, viewer, payload.workOrderId)
+    : await targetOfWorksiteTx(tx, viewer, payload.worksiteId ?? "")
   if ("refusal" in target) return { outcome: refuse(target.refusal.status, target.refusal.message, target.refusal.field) }
 
   const invalid = await findLineIssueTx(tx, payload.lines, target.worksiteId)
   if (invalid) return { outcome: refuse(422, invalid.message, invalid.field) }
 
-  const urgent = payload.urgent ?? payload.equipmentStopped
+  // Sin OT no hay equipo que esté detenido: sólo cuenta la urgencia que marca quien pide.
+  const equipmentStopped = payload.workOrderId ? payload.equipmentStopped : false
+  const urgent = payload.urgent ?? equipmentStopped
   const written = await insertPartsNoteTx(tx, {
     viewer,
     deviceId: context.deviceId,
     clientOpId: payload.id,
+    destination: payload.destination,
     target,
     lines: payload.lines,
-    equipmentStopped: payload.equipmentStopped,
+    equipmentStopped,
     urgent,
     notes: payload.notes || null,
   })
@@ -246,7 +275,7 @@ async function createInTransaction(tx: Tx, payload: SyncPartsNote, context: Sync
       workOrderFolio: target.workOrderFolio,
       worksiteId: target.worksiteId,
       lineCount: payload.lines.length,
-      equipmentStopped: payload.equipmentStopped,
+      equipmentStopped,
       urgent,
       equipment: target.equipment,
       actorUserId: viewer.userId,
@@ -266,7 +295,8 @@ export async function createPartsNoteFromDevice(payload: SyncPartsNote, context:
   // NP ya aplicada (incluso de antes de 2026-12-02, sin OT) sigue dando su folio y la cola del teléfono la da por entregada.
   const already = await findAppliedNote(db, payload.id)
   if (already) return appliedOutcome(payload, already, viewer.userId)
-  if (!payload.workOrderId) return refuse(422, NOTE_NEEDS_WORK_ORDER, "workOrderId")
+  const issue = destinationIssue(payload)
+  if (issue) return refuse(issue.status, issue.message, issue.field)
 
   let vehicleId: string | null = null
   if (payload.workOrderId) {

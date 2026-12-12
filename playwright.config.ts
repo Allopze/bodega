@@ -53,7 +53,7 @@ export default defineConfig({
   // local runs stay at 0 so a real failure is never hidden while iterating.
   retries: process.env.CI ? 1 : 0,
   // 1 worker en CI y 1 por defecto en el servidor local. Con la suite ya
-  // shardeada en 4 runners, un worker por shard SIGUE dando más paralelismo
+  // shardeada en 6 runners, un worker por shard SIGUE dando más paralelismo
   // total que el job único
   // original (4 tests concurrentes contra 2), y a cambio cada test deja de
   // competir por CPU con un segundo navegador, el servidor Next y Postgres en la

@@ -97,6 +97,8 @@ export type PartsNoteFilterSet = {
   status?: PartsNoteStatus
   /** `true`: sólo urgentes; `false`: sólo normales. */
   urgent?: boolean
+  /** Destino del pedido: `faena` (equipo/reparación) o `taller` (insumos del taller). */
+  destination?: "faena" | "taller"
   /** Rango de creación, días civiles `YYYY-MM-DD` en hora de Chile, ambos inclusivos. */
   from?: string
   to?: string
@@ -146,6 +148,8 @@ export type PartsNoteListRow = {
   equipmentStopped: boolean
   /** Urgencia que fijó quien creó la NP (`urgent`). */
   urgent: boolean
+  /** `faena` (equipo/reparación) o `taller` (insumos del taller). */
+  destination: "faena" | "taller"
   /**
    * Líneas pendientes de la nota (resolución `pendiente`), en el orden de la nota. SÓLO se llenan en la pestaña `por_revisar`
    * (ahí es donde se deciden); en las demás pestañas viene `[]` aunque la nota tenga líneas.

@@ -127,7 +127,7 @@ async function makeProduct(name: string, unit = "unidad", extra: { isSparePart?:
 
 function noteBody(workOrderId: string, overrides: Partial<SyncPartsNote> = {}): SyncPartsNote {
   return {
-    id: crypto.randomUUID(), workOrderId, deviceId: crypto.randomUUID(), appVersion: "test", createdAt: new Date().toISOString(),
+    id: crypto.randomUUID(), destination: "faena", workOrderId, deviceId: crypto.randomUUID(), appVersion: "test", createdAt: new Date().toISOString(),
     equipmentStopped: true, notes: "Se cortó en faena",
     lines: [
       { description: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad", partNumber: "FA-1", productId: null },

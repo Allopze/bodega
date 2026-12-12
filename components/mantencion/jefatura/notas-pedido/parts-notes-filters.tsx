@@ -5,6 +5,7 @@ import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { OptionSelect } from "@/components/ui/option-select"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
+import { PARTS_NOTE_DESTINATION_LABELS, PARTS_NOTE_DESTINATIONS } from "@/lib/mantencion/contracts"
 import { noteAgeBucketLabel } from "@/lib/mantencion/parts-notes-age"
 import { formatDate } from "@/lib/utils"
 import {
@@ -60,6 +61,7 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
     add("desde", "Creada desde", from, from ? formatDate(from) : undefined, true)
     add("hasta", "Creada hasta", to, to ? formatDate(to) : undefined, true)
     add("situacion", "Estado", filters.status, filters.status ? NOTE_STATUS_TEXT[filters.status] : undefined, statusInChips)
+    add("destino", "Destino", filters.destination, filters.destination ? PARTS_NOTE_DESTINATION_LABELS[filters.destination] : undefined)
     add("solicitante", "Solicitante", filters.requester)
     add("equipo", "Equipo", filters.equipment)
     add("articulo", "Repuesto", filters.article)
@@ -72,7 +74,7 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
       onRemoveChip={(key) => (key === "urgencia" ? setFilters({ urgencia: null, urgente: null }) : setFilter(key, null))}
       onClearAll={() => setFilters(Object.fromEntries(NOTE_FILTER_PARAMS.map((key) => [key, null])))}
       overflowTitle="Más filtros de las notas"
-      overflowDescription="Afina por estado, solicitante, equipo o repuesto."
+      overflowDescription="Afina por estado, destino, solicitante, equipo o repuesto."
       overflowFilters={onConciliation ? undefined : (
         <>
           {statusOptions.length > 0 && (
@@ -85,6 +87,14 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
               onValueChange={(value) => setFilter("situacion", value)}
             />
           )}
+          <OptionSelect
+            aria-label="Filtrar por destino"
+            className={BAR_SELECT_CLASS}
+            emptyLabel="Faena y taller"
+            options={PARTS_NOTE_DESTINATIONS.map((value) => ({ value, label: PARTS_NOTE_DESTINATION_LABELS[value] }))}
+            value={filters.destination ?? ""}
+            onValueChange={(value) => setFilter("destino", value)}
+          />
           <FilterSearchInput param="solicitante" pageKeys={["pagina"]} placeholder="Solicitante" ariaLabel="Filtrar por solicitante" className={SHEET_INPUT_CLASS} />
           <FilterSearchInput param="equipo" pageKeys={["pagina"]} placeholder="Equipo: código, patente o cargo" ariaLabel="Filtrar por equipo" className={SHEET_INPUT_CLASS} />
           <FilterSearchInput param="articulo" pageKeys={["pagina"]} placeholder="Repuesto: texto, N° de parte o producto" ariaLabel="Filtrar por repuesto" className={SHEET_INPUT_CLASS} />

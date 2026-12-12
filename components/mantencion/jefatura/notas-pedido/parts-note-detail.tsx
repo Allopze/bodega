@@ -196,6 +196,7 @@ export function PartsNoteDetailView({ note, buyHref, canOpenWorkOrder, canOpenRe
               </span>
             )}
           />
+          <DetailItem layout="stacked" label="Destino" value={note.destination === "taller" ? "Taller (insumos o stock del taller)" : "Faena (equipo o reparación)"} />
           <DetailItem
             layout="stacked"
             label="Orden de trabajo"

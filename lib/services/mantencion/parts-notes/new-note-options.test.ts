@@ -22,6 +22,9 @@ vi.mock("@/db", () => {
   return { db: { select: chain } }
 })
 
+// La última lectura de cada equipo con OT la da `loadFleet` (probado aparte): aquí, sin lecturas.
+vi.mock("../fleet", () => ({ loadFleet: vi.fn(async () => []) }))
+
 const { loadNewNoteOptions } = await import("./new-note-options")
 
 const dialect = new PgDialect()
@@ -59,7 +62,7 @@ describe("loadNewNoteOptions", () => {
     ])
     // Un centro de costo sin faena no se puede usar de cargo: el alta lo rechazaría.
     expect(options.costCenters).toEqual([{ id: "cc-1", worksiteId: "ws-1", code: "CC-1", name: "Taller" }])
-    expect(options.workOrders).toEqual([{ id: "ot-1", worksiteId: "ws-1", vehicleId: "v-1", folio: "OT-0001", equipment: "KA-135 · Camión" }])
+    expect(options.workOrders).toEqual([{ id: "ot-1", worksiteId: "ws-1", vehicleId: "v-1", folio: "OT-0001", equipment: "KA-135 · Camión", lastReading: null, entryReading: null }])
     expect(options.suppliers).toEqual([{ id: "sup-1", name: "Repuestos Sur", rut: "76.000.000-1" }])
   })
 

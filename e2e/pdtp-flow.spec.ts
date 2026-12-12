@@ -27,6 +27,10 @@ test.describe("PDTP — Creación y edición de programas", () => {
 
   test("si el año ya existe lo dice y enlaza al existente sin duplicarlo", async ({ page }) => {
     await page.goto("/prevencion/pdtp/nuevo")
+    // El enlace al programa existente lleva la versión cuando ese programa NO
+    // está vigente («Abrir el programa 2027 (v1)», `create-form.tsx`): el 2027
+    // del fixture es un borrador, así que el rótulo exacto sin versión no existe.
+    const abrirExistente = page.getByRole("link", { name: /^Abrir el programa 2027\b/ })
     // El aviso lo decide el cliente al detectar que el año ya existe, o sea que
     // depende del `onChange` de React: si el `fill` llega antes de hidratar, el
     // valor queda en el DOM pero el handler nunca corre. Se reintenta el cambio
@@ -35,11 +39,11 @@ test.describe("PDTP — Creación y edición de programas", () => {
     await expect.poll(async () => {
       await page.getByLabel("Año del programa").fill("2026")
       await page.getByLabel("Año del programa").fill("2027")
-      return page.getByRole("link", { name: "Abrir el programa 2027", exact: true }).count()
+      return abrirExistente.count()
     }, { timeout: 45_000 }).toBeGreaterThan(0)
     await expect(page.getByText("El programa 2027 ya existe")).toBeVisible()
     await expect(page.getByRole("button", { name: "Crear programa anual" })).toHaveCount(0)
-    await page.getByRole("link", { name: "Abrir el programa 2027", exact: true }).click()
+    await abrirExistente.click()
     await expect(page).toHaveURL(/\/prevencion\/pdtp\/pdtp-draft-e2e$/, { timeout: 15_000 })
   })
 

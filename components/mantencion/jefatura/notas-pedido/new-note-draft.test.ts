@@ -113,6 +113,7 @@ describe("validación y envío", () => {
     }
     expect(buildNoteInput(draft)).toEqual({
       clientOpId: "op-12345678",
+      destination: "faena",
       worksiteId: "ws-1",
       workOrderId: "ot-1",
       // Con OT la pregunta es «equipo detenido», no «urgente» (UI-NP-25): lo urgente de un borrador con OT no se envía.
@@ -145,5 +146,23 @@ describe("detenido con OT, y sin OT no hay alta (ADR 0001, D35)", () => {
   it("con OT y sin equipo detenido, la nota no es urgente aunque el borrador lo tuviera marcado", () => {
     const input = buildNoteInput({ ...newDraft(OPTIONS, { workOrderId: "ot-1" }), clientOpId: "op-12345678", urgent: true, equipmentStopped: false, lines: [{ ...newLine("l1"), description: "Correa" }] })
     expect(input).toMatchObject({ urgent: false, equipmentStopped: false })
+  })
+})
+
+describe("destino del pedido (2026-12-11)", () => {
+  const filled = (patch: Partial<NoteDraft>): NoteDraft => ({
+    ...newDraft(OPTIONS, {}), worksiteId: "ws-1", clientOpId: "op-12345678",
+    lines: [{ ...newLine("l1"), description: "Disco de corte", quantity: "10" }], ...patch,
+  })
+
+  it("faena sin OT se rechaza con el mensaje del servidor; taller sin OT pasa", () => {
+    expect(validateDraft(filled({})).workOrderId).toBe(NOTE_NEEDS_WORK_ORDER)
+    expect(validateDraft(filled({ destination: "taller" }))).toEqual({})
+  })
+
+  it("taller sin OT viaja sin OT, con su urgencia y sin «equipo detenido»", () => {
+    expect(buildNoteInput(filled({ destination: "taller", urgent: true, equipmentStopped: true }))).toMatchObject({
+      destination: "taller", workOrderId: null, urgent: true, equipmentStopped: false,
+    })
   })
 })

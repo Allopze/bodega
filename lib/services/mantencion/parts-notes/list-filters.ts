@@ -85,6 +85,7 @@ export function noteFilterConditions(viewer: MantViewer, filters: PartsNoteFilte
   const conditions: SQL[] = [noteVisibilitySql(noteVisibility(viewer))]
   if (filters.worksiteId) conditions.push(eq(mantPartsNotes.worksiteId, filters.worksiteId))
   if (filters.urgent !== undefined) conditions.push(eq(mantPartsNotes.urgent, filters.urgent))
+  if (filters.destination) conditions.push(eq(mantPartsNotes.destination, filters.destination))
   if (filters.age) conditions.push(noteAgeFilterSql(filters.age, options.today ?? todayInChile()))
   if (filters.from) conditions.push(sql`${CHILE_DAY} >= ${filters.from}::date`)
   if (filters.to) conditions.push(sql`${CHILE_DAY} <= ${filters.to}::date`)

@@ -385,7 +385,7 @@ export default async function ComprasPage({
             createdCount={createdCount}
             noPendingItems={noPendingItems}
           />
-          <ServerPagination pagination={pendingPagination} hrefForPage={pendingPageHref} />
+          <ServerPagination pagination={pendingPagination} hrefForPage={pendingPageHref} ariaLabel="Paginación de pendientes de orden de compra" />
         </>
       )}
 
@@ -417,7 +417,10 @@ export default async function ComprasPage({
           issuedMatches={issuedMatches}
           issuedView={issuedView}
         />
-        <ServerPagination pagination={pagination} hrefForPage={pageHref} />
+        {/* Las dos listas paginadas de la pantalla —la cola de solicitudes sin OC
+            y el registro de OC— llevan su propio nombre: dos `<nav>` llamados
+            «Paginación» son un landmark ambiguo para quien navega por regiones. */}
+        <ServerPagination pagination={pagination} hrefForPage={pageHref} ariaLabel="Paginación de órdenes de compra" />
       </div>
     </PageContainer>
   )

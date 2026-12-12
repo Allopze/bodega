@@ -4,6 +4,8 @@ import type { Session } from "next-auth"
 import * as schema from "@/db/schema"
 import type { Tx } from "@/db"
 import { todayInChile } from "@/lib/utils"
+import { QUOTATION_RULES_DEFAULTS } from "@/lib/settings/purchasing"
+import { DEFAULT_OPS_SETTINGS } from "@/lib/services/system-settings"
 import {
   IDS,
   legacyNote,
@@ -153,11 +155,18 @@ describe("auditoría, aviso y justificación", () => {
   it("el envío que omite la regla de cotización lo deja en la auditoría; el de una solicitud normal, no", async () => {
     const note = await legacyNote([{ description: "Filtro de aceite" }])
     const sent = await sendPartsNoteLinesToPurchase(await jefe(), { noteId: note.noteId, origin: "aceptar" })
-    expect(await submittedAudit(sent.requestId)).toEqual([{ status: "submitted", quotationCount: 0, quotationRuleSkipped: true }])
+    // La traza deja también los dos números del ajuste con que se envió (mínimo de cotizaciones y umbral en CLP): si el
+    // ajuste cambia después, el envío de antes sigue siendo explicable. Sin `system_settings` guardado valen los defaults.
+    const appliedRule = {
+      quotationMinCount: QUOTATION_RULES_DEFAULTS.minCount,
+      quotationThresholdClp: DEFAULT_OPS_SETTINGS.repuestosQuotationThresholdClp,
+    }
+    expect(await submittedAudit(sent.requestId))
+      .toEqual([{ status: "submitted", quotationCount: 0, ...appliedRule, quotationRuleSkipped: true }])
 
     const manualId = await persistRepuestoDraft(await jefe(), draft([{ description: "Abrazadera", estimatedUnitPrice: 10_000 }]))
     await submitRepuestoRequest({ requestId: manualId, userId: IDS.jefe })
-    expect(await submittedAudit(manualId)).toEqual([{ status: "submitted", quotationCount: 0 }])
+    expect(await submittedAudit(manualId)).toEqual([{ status: "submitted", quotationCount: 0, ...appliedRule }])
   })
 
   it("la justificación dice «aceptada» sólo al aceptar; por línea o en lote dice «enviada a compra»", async () => {

@@ -1,7 +1,7 @@
 import { and, eq, isNull, or, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
 import {
-  mantRecordCorrectives, mantRecordDrivers, mantRecordItems, mantRecordJobs, mantRecordMilestones, mantRecordParts, mantRecordPhotos, mantRecords,
+  mantRecordCorrectives, mantRecordDrivers, mantRecordItems, mantRecordJobs, mantRecordMilestones, mantRecordOilChanges, mantRecordParts, mantRecordPhotos, mantRecords,
   mantWorkOrderEvents, mantWorkOrders,
   type MantEquipmentSnapshot,
 } from "@/db/schema"
@@ -381,9 +381,19 @@ async function insertRecord(
       }
     }))
     if (partRows.length) await tx.insert(mantRecordParts).values(partRows)
-    await tx.insert(mantRecordDrivers).values(corrective.drivers.map((driver) => ({
-      recordId: input.id, driverId: driver.id, driverName: driver.name,
-    })))
+    // El conductor es opcional desde 2026-12-11: sin conductores no hay filas (Drizzle no admite un `values([])`).
+    if (corrective.drivers.length > 0) {
+      await tx.insert(mantRecordDrivers).values(corrective.drivers.map((driver) => ({
+        recordId: input.id, driverId: driver.id, driverName: driver.name,
+      })))
+    }
+    // Un evento por componente cuyo aceite se cambió, con sus litros: el historial y el consumo por equipo y período lo leen de aquí.
+    if (corrective.oilChanges.length > 0) {
+      await tx.insert(mantRecordOilChanges).values(corrective.oilChanges.map((change) => ({
+        id: nanoid(), recordId: input.id, vehicleId: vehicle.vehicleId, workDate: input.workDate,
+        oilId: change.oilId, component: change.component, liters: change.liters,
+      })))
+    }
   }
   if (workOrder) {
     await tx.insert(mantWorkOrderEvents).values({

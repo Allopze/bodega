@@ -4,7 +4,6 @@ import * as React from "react"
 import { Minus, Plus, X } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Combobox } from "@/components/ui/combobox"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
@@ -127,7 +126,7 @@ function JobCard({ job, name, error, dispatch, stock }: { job: FlowJob; name: st
 
 /**
  * Trabajo de la correctiva: trabajos (cada uno con sus horas y repuestos),
- * quién lo hizo, aceite, descripción y conductores. Con la OT no se pregunta si
+ * quién lo hizo, aceite y descripción (el conductor ya no se pide, 2026-12-11). Con la OT no se pregunta si
  * el equipo queda en taller ni el Nº de OT en papel: el taller lo lleva la OT.
  */
 export function RecordStepTrabajo({ draft, dispatch, row, catalogs, folio, availableParts = [] }: {
@@ -143,8 +142,6 @@ export function RecordStepTrabajo({ draft, dispatch, row, catalogs, folio, avail
   const nameOf = (id: string) => catalogs.workTypes.find((type) => type.id === id)?.name ?? "Trabajo"
   const available = catalogs.workTypes.filter((type) => !draft.jobs.some((job) => job.workTypeId === type.id))
   const total = totalHours(draft.jobs)
-  const chosenDrivers = draft.driverIds.map((id) => catalogs.drivers.find((driver) => driver.id === id)).filter((driver): driver is Named => !!driver)
-  const driverOptions = catalogs.drivers.filter((driver) => !draft.driverIds.includes(driver.id)).map((driver) => ({ value: driver.id, label: driver.name }))
 
   // Un clic en un chip agrega la línea de bodega (o suma 1 a la que ya hay) sin pasar de lo reservado.
   const stock: StockAids = {
@@ -208,9 +205,16 @@ export function RecordStepTrabajo({ draft, dispatch, row, catalogs, folio, avail
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-semibold">Cambio de aceite <span className="ml-0.5 text-[var(--color-danger)]" aria-hidden>*</span> <span className="font-normal text-[var(--color-text-muted)]">· puedes marcar varios</span></legend>
         {catalogs.oils.map((oil) => (
-          <Checkbox key={oil.id} label={oil.name} checked={draft.oilIds.includes(oil.id)} onChange={() => dispatch({ type: "toggleId", field: "oilIds", id: oil.id })} />
+          <Checkbox key={oil.id} label={oil.name} checked={draft.oilIds.includes(oil.id)} onChange={() => dispatch({ type: "toggleId", field: "oilIds", id: oil.id, name: oil.name })} />
         ))}
         <Checkbox label="No se cambió aceite" checked={draft.noOilChange} onChange={() => dispatch({ type: "noOilChange" })} />
+        {/* Litros por componente cambiado (2026-12-11): obligatorios, como en la app. */}
+        {catalogs.oils.filter((oil) => draft.oilIds.includes(oil.id)).map((oil) => (
+          <Field key={oil.id} label={`Litros de ${oil.name.toLowerCase()}`} htmlFor={`ot-rec-litros-${oil.id}`} required>
+            <Input id={`ot-rec-litros-${oil.id}`} inputMode="decimal" autoComplete="off" className="max-w-40" value={draft.oilLiters?.[oil.id] ?? ""}
+              onChange={(event) => dispatch({ type: "patch", patch: { oilLiters: { ...draft.oilLiters, [oil.id]: event.target.value.replace(/[^\d,.]/g, "").slice(0, 8) } } })} />
+          </Field>
+        ))}
         <ErrorText message={errors.oil} />
       </fieldset>
 
@@ -219,24 +223,6 @@ export function RecordStepTrabajo({ draft, dispatch, row, catalogs, folio, avail
           onChange={(event) => dispatch({ type: "patch", patch: { description: event.target.value } })} />
       </Field>
 
-      <div className="flex flex-col gap-2">
-        <Field label="Conductores de las últimas 24 h" htmlFor="ot-rec-drivers" required helper="Todos los que usaron el equipo." error={errors.drivers}>
-          <Combobox id="ot-rec-drivers" options={driverOptions} value="" placeholder="Busca por apellido"
-            onChange={(value) => { if (value) dispatch({ type: "toggleId", field: "driverIds", id: value }) }} />
-        </Field>
-        {chosenDrivers.length > 0 && (
-          <ul aria-label="Conductores elegidos" className="flex flex-wrap gap-2">
-            {chosenDrivers.map((driver) => (
-              <li key={driver.id}>
-                <Button type="button" size="sm" variant="secondary" aria-label={`Quitar a ${driver.name}`}
-                  onClick={() => dispatch({ type: "toggleId", field: "driverIds", id: driver.id })}>
-                  {driver.name} <X className="h-3.5 w-3.5" aria-hidden />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
 
       <p className="text-xs text-[var(--color-text-muted)]">
         Este trabajo queda enlazado a <span className="font-mono font-semibold text-[var(--color-text)]">{folio}</span>. El ingreso y la salida de taller se registran en la OT.

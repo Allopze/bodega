@@ -141,7 +141,7 @@ export const opId = () => `op-tr-${++opSeq}-${crypto.randomUUID()}`
 /** Nota desde el teléfono: con OT (lo de siempre) o sin OT (`worksiteId`). */
 export function phoneNote(overrides: Partial<SyncPartsNote> = {}): SyncPartsNote {
   return {
-    id: crypto.randomUUID(), workOrderId: OT_ID, deviceId: crypto.randomUUID(), appVersion: "test", createdAt: NOW,
+    id: crypto.randomUUID(), destination: "faena", workOrderId: OT_ID, deviceId: crypto.randomUUID(), appVersion: "test", createdAt: NOW,
     equipmentStopped: false, notes: null,
     lines: [
       { description: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad", partNumber: "FA-1", productId: null },

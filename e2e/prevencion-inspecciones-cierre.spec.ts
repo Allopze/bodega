@@ -42,14 +42,36 @@ async function abrir(page: Page, runId: string, codigo: string) {
  *
  * `exact: true` en los dos: «Cancelar» es prefijo de «Cancelar inspección», y «Cerrar» lo es
  * de «Cerrar hallazgo» y de la aspa del diálogo.
+ *
+ * `abrir` es para los disparadores que ya no son un botón suelto en la página: «Cancelar
+ * inspección» vive en el menú «⋯» del registro (CTL-25), así que hay que abrirlo primero.
  */
-async function confirmarConMotivo(page: Page, disparador: string, motivo: string, dentroDe: Locator = page.locator("body")) {
+async function confirmarConMotivo(
+  page: Page,
+  disparador: string,
+  motivo: string,
+  opciones: { dentroDe?: Locator; abrir?: () => Promise<void> } = {},
+) {
   expect(motivo.length).toBeGreaterThanOrEqual(MOTIVO_MIN)
-  await dentroDe.getByRole("button", { name: disparador, exact: true }).click()
+  if (opciones.abrir) await opciones.abrir()
+  else await (opciones.dentroDe ?? page.locator("body")).getByRole("button", { name: disparador, exact: true }).click()
   const dialog = page.getByRole("dialog")
   await dialog.getByLabel(/^Motivo/).fill(motivo)
   await dialog.getByRole("button", { name: disparador, exact: true }).click()
   await expect(page.locator('[role="dialog"]')).not.toBeVisible({ timeout: 30_000 })
+}
+
+/**
+ * CTL-25: cancelar descarta el trabajo, así que no es un botón al lado del título —un toque
+ * accidental lo activaría— sino el último ítem, en rojo, del menú «⋯» del registro.
+ */
+function cancelarInspeccionConMotivo(page: Page, codigo: string, motivo: string) {
+  return confirmarConMotivo(page, "Cancelar inspección", motivo, {
+    abrir: async () => {
+      await page.getByRole("button", { name: `Acciones de inspección ${codigo}` }).click()
+      await page.getByRole("menuitem", { name: "Cancelar inspección", exact: true }).click()
+    },
+  })
 }
 
 test.describe("Inspecciones — revisión independiente y cierre", () => {
@@ -198,7 +220,7 @@ test.describe("Inspecciones — revisión independiente y cierre", () => {
       page,
       "Cerrar hallazgo",
       "Sello repuesto y verificado por el supervisor de turno.",
-      hallazgo,
+      { dentroDe: hallazgo },
     )
 
     await page.reload()
@@ -215,7 +237,7 @@ test.describe("Inspecciones — revisión independiente y cierre", () => {
     await abrir(page, "insp-e2e-cancelar", "INSP-E2E-0001")
     await expect(page.getByText("Pendiente de ejecución", { exact: true }).filter({ visible: true }).first()).toBeVisible()
 
-    await confirmarConMotivo(page, "Cancelar inspección", "La faena retiró el extintor de bodega antes de inspeccionarlo.")
+    await cancelarInspeccionConMotivo(page, "INSP-E2E-0001", "La faena retiró el extintor de bodega antes de inspeccionarlo.")
 
     await page.reload()
     await expect(page.getByText("Cancelada", { exact: true }).filter({ visible: true }).first()).toBeVisible({ timeout: 15_000 })

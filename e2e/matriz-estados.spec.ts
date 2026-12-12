@@ -55,7 +55,12 @@ test.describe("Estados — error recuperable", () => {
     await page.getByRole("button", { name: "Descargar PDF" }).click()
 
     // El estado se anuncia en una live region: un lector de pantalla se entera.
-    const estado = page.getByRole("status")
+    // Es `role="alert"` (assertive) y no `role="status"`: un fallo que deja al
+    // usuario sin su documento no espera el turno del lector. `PrintTrigger`
+    // unificó las cinco copias que había de esta barra — sólo una usaba `alert`
+    // — en la variante correcta (UIUX-138). Se filtra por el texto porque la
+    // página también trae el anunciador de rutas de Next, que es un `alert` vacío.
+    const estado = page.getByRole("alert").filter({ hasText: /No se pudo generar el PDF/ })
     await expect(estado).toContainText(/No se pudo generar el PDF \(Error 503\)/)
     // Y el control vuelve a estar disponible: el error es recuperable.
     await expect(page.getByRole("button", { name: "Descargar PDF" })).toBeEnabled()

@@ -9,7 +9,8 @@ import { findAppUsers } from "./sync-app-users"
 /**
  * Reglas de una correctiva (§8-9) que el servidor revalida: catálogos
  * existentes y activos, exclusiones «no se cambió aceite» / «no se usaron
- * repuestos», ejecutor, fecha de ingreso a taller y conductores.
+ * repuestos», litros por componente de aceite, ejecutor, fecha de ingreso a taller y
+ * conductores (opcionales desde 2026-12-11).
  */
 
 const HOURS_WARNING_OVER = 12
@@ -29,6 +30,8 @@ export async function validateCorrective(
   if (!input.noOilChange && input.oilIds.length === 0) {
     return reject("Marca el aceite que se cambió o «No se cambió aceite».", "oilIds")
   }
+  const oilCheck = checkOilChanges(input)
+  if (oilCheck) return oilCheck
   const jobsCheck = checkJobs(input)
   if (jobsCheck) return jobsCheck
   const sourceCheck = checkPartSources(input)
@@ -71,6 +74,11 @@ export async function validateCorrective(
       corrective: {
         workTypes: workTypes as string[],
         oils: oils as string[],
+        oilChanges: oilIds.map((oilId, index) => ({
+          oilId,
+          component: oils[index] as string,
+          liters: input.oilChanges?.find((change) => change.oilId === oilId)?.liters ?? null,
+        })),
         description: input.description,
         noParts: input.jobs.every((job) => job.noParts),
         hours: totalHours,
@@ -89,6 +97,22 @@ export async function validateCorrective(
       },
     },
   }
+}
+
+/**
+ * Litros del cambio de aceite (2026-12-11): si vienen (app nueva), uno por componente marcado, sin repetir ni sobrar. Si no vienen
+ * (teléfono viejo) se acepta: el cambio queda sin litros. Con «No se cambió aceite» no puede venir ninguno.
+ */
+function checkOilChanges(input: SyncCorrectiveRecord): RecordFailure | null {
+  const changes = input.oilChanges
+  if (!changes) return null
+  if (input.noOilChange && changes.length > 0) return reject("«No se cambió aceite» no puede ir con litros de aceite.", "oilChanges")
+  const marked = new Set(input.oilIds)
+  const given = changes.map((change) => change.oilId)
+  if (new Set(given).size !== given.length) return reject("Indica los litros de cada componente una sola vez.", "oilChanges")
+  if (given.some((oilId) => !marked.has(oilId))) return reject("Hay litros de un componente que no marcaste como cambiado.", "oilChanges")
+  if ([...marked].some((oilId) => !given.includes(oilId))) return reject("Indica cuántos litros se pusieron en cada componente.", "oilChanges")
+  return null
 }
 
 /**

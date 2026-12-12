@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
-import { login, selectRadixById, pickCurrentMonthDate } from "./helpers"
+import { login, selectRadixById, pickCurrentMonthDate, textoVisible } from "./helpers"
 
 /**
  * Servicios sin precio previo, de punta a punta sobre la app real.
@@ -11,8 +11,15 @@ import { login, selectRadixById, pickCurrentMonthDate } from "./helpers"
 
 const VACUNA = "Vacuna"
 const MONOGAS = "Mantención de monogás"
-/** Código que no está en el registro: la solicitud tiene que darlo de alta. */
-const EQUIPO_NUEVO = "000998877E2E"
+/**
+ * Código que no está en el registro: la solicitud tiene que darlo de alta.
+ *
+ * Lleva la marca de la corrida porque el escenario **crea** ese equipo: con un
+ * código fijo, el reintento de CI (o una segunda corrida sobre la misma base) lo
+ * encontraba ya en el catálogo, el aviso cambiaba a «Ya está en el catálogo» y el
+ * fallo se mudaba de línea sin que nada estuviera mal.
+ */
+const EQUIPO_NUEVO = `00099887${Date.now().toString(36).toUpperCase().slice(-4)}`
 
 async function pickProduct(page: Page, name: string) {
   await page.getByPlaceholder("Buscar en catálogo o escribir producto...").fill(name)
@@ -138,5 +145,8 @@ test("solicitar, aprobar y comprar servicios con costo pendiente, y registrar el
   await expect(page.getByText(/Costo registrado el .* por /).last()).toBeVisible({ timeout: 15_000 })
   await expect(page.getByText("Servicios con costo pendiente")).toHaveCount(0)
   // 45.000 × 1,19: el neto ahora incluye el servicio que nació sin precio.
-  await expect(page.getByText("$53.550").last()).toBeVisible()
+  // Por visibilidad y no `.last()`: la ficha dibuja los totales dos veces —el rail del
+  // escritorio, que va primero en el DOM, y la tarjeta del teléfono, oculta sobre `md`—,
+  // así que la última copia es siempre la que no se ve.
+  await expect(textoVisible(page, "$53.550").first()).toBeVisible()
 })

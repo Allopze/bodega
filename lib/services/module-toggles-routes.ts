@@ -202,6 +202,11 @@ export const ROUTE_OWNER_ALIASES: RouteOwnerRule[] = [
   { moduleId: "admin", submoduleHref: "/admin", prefix: "/api/cron/backup-report" },
   // Documentos generados → Cloudreve: se configura en Administración › Almacenamiento.
   { moduleId: "admin", submoduleHref: "/admin", prefix: "/api/cron/generated-documents-archive" },
+  // Purga de notificaciones leídas: el plazo se configura en Administración › Notificaciones.
+  { moduleId: "admin", submoduleHref: "/admin", prefix: "/api/cron/notifications-retention" },
+  // Aviso diario de OC atrasadas: el handler ya consulta `/compras`, pero sin esta entrada la
+  // ruta del cron quedaba fuera del inventario y el toggle no la alcanzaba por sí mismo.
+  { moduleId: "purchasing", submoduleHref: "/compras", prefix: "/api/cron/purchase-orders-overdue" },
   { moduleId: "billing", submoduleHref: "/facturacion/sincronizacion", prefix: "/api/cron/billing-sales-sync" },
   { moduleId: "billing", submoduleHref: "/facturacion/sincronizacion", prefix: "/api/cron/chipax-sync" },
   { moduleId: "admin", submoduleHref: "/admin", prefix: "/api/cron/dte-portal-sync" },
@@ -241,6 +246,8 @@ export const ROUTE_OWNER_ALIASES: RouteOwnerRule[] = [
   { moduleId: "analytics", submoduleHref: "/analitica", prefix: "/api/cron/operational-metric-snapshots" },
   { moduleId: "analytics", submoduleHref: "/analitica", prefix: "/api/cron/operational-snapshot-health" },
   { moduleId: "prevention", submoduleHref: "/prevencion/pdtp", prefix: "/api/cron/pdtp-evidence-gc" },
+  // Retención mensual de la evidencia del PDTP: mismo dueño que el GC de huérfanos.
+  { moduleId: "prevention", submoduleHref: "/prevencion/pdtp", prefix: "/api/cron/pdtp-evidence-retention" },
   { moduleId: "prevention", submoduleHref: "/prevencion/pdtp", prefix: "/api/cron/pdtp-evidence-integrity" },
   { moduleId: "prevention", submoduleHref: "/prevencion/pdtp", prefix: "/api/cron/pdtp-weekly-reminders" },
   { moduleId: "prevention", submoduleHref: "/prevencion/pdtp", prefix: "/api/cron/pdtp-daily-reconcile" },

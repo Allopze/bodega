@@ -3,18 +3,19 @@ import { z } from "zod"
 import { db, type Tx } from "@/db"
 import { mantWorkOrders } from "@/db/schema"
 import { isUniqueViolation } from "@/lib/action-error"
-import { MANT_PARTS_NOTE_MAX_LINES, NOTE_NEEDS_WORK_ORDER } from "@/lib/mantencion/contracts"
+import { MANT_PARTS_NOTE_MAX_LINES, PARTS_NOTE_DESTINATIONS } from "@/lib/mantencion/contracts"
 import { notifyAfterCommit } from "@/lib/services/notification-create"
 import type { MantViewer } from "../access"
 import { lockVehicle } from "../work-orders/core"
 import { NP_PERMISSIONS } from "./access"
-import { appliedConflict, findAppliedNote, insertPartsNoteTx, targetOfWorkOrderTx, type NoteTarget } from "./create"
+import { appliedConflict, destinationIssue, findAppliedNote, insertPartsNoteTx, targetOfWorkOrderTx, targetOfWorksiteTx, type NoteTarget } from "./create"
 import { findLineIssueTx } from "./create-lines"
 import { notifyPartsNoteCreated, type PartsNoteCreatedNotice } from "./notifications"
 
 /**
- * Alta de una nota de pedido (NP) desde la WEB. Una NP NACE DE UNA OT (ADR 0001, D35, 2026-12-02): la faena es la de la
- * OT, el equipo el de la OT y el cargo de cada línea se elige entre los de esa faena. Las notas sin OT de antes se leen,
+ * Alta de una nota de pedido (NP) desde la WEB. Con destino `faena` una NP NACE DE UNA OT (ADR 0001, D35, 2026-12-02): la
+ * faena es la de la OT, el equipo el de la OT y el cargo de cada línea se elige entre los de esa faena. Con destino `taller`
+ * (2026-12-11) la OT es opcional: sin ella, la faena elegida (de su alcance) y sin equipo. La regla es `destinationIssue`. Las notas sin OT de antes se leen,
  * no se crean así. Mismas reglas de equipo, cargo y proveedor que el teléfono (`create.ts`), y mismo evento `creada`.
  *
  * - Permiso: `mant:np:create`. Quien pide debe ser el asignado a la OT o administrar las OT con la faena en su alcance
@@ -41,7 +42,9 @@ const lineSchema = z.object({
 const inputSchema = z.object({
   clientOpId: z.string().trim().min(8, "Identificador de operación inválido.").max(64),
   worksiteId: idText,
-  workOrderId: z.string().trim().min(1, NOTE_NEEDS_WORK_ORDER).max(64),
+  destination: z.enum(PARTS_NOTE_DESTINATIONS).default("faena"),
+  // Vacío = sin OT: la regla del destino (`destinationIssue`) dice si eso se acepta.
+  workOrderId: z.string().trim().max(64).nullish().transform((value) => value || null),
   urgent: z.boolean(),
   /** «El equipo está detenido esperando esto»: sólo tiene sentido con una OT (UI-NP-25); sin OT se ignora. */
   equipmentStopped: z.boolean().optional(),
@@ -54,8 +57,10 @@ export interface CreatePartsNoteInput {
   clientOpId: string
   /** Faena de la NP. Debe ser la de la OT. */
   worksiteId: string
-  /** La OT del equipo: una NP nace de una OT (D35). */
-  workOrderId: string
+  /** `faena` (exige OT) o `taller` (OT opcional). Sin él, `faena`. */
+  destination?: "faena" | "taller"
+  /** La OT del equipo: obligatoria con destino `faena` (D35); opcional con `taller`. */
+  workOrderId?: string | null
   urgent: boolean
   /** Con OT, el equipo detenido esperando el repuesto; sin OT no aplica y queda en `false`. */
   equipmentStopped?: boolean
@@ -82,24 +87,30 @@ type Attempt =
   | { kind: "created"; noteId: string; code: string; notice: PartsNoteCreatedNotice }
 
 async function createAttempt(tx: Tx, viewer: MantViewer, data: z.infer<typeof inputSchema>): Promise<Attempt> {
-  const workOrderId = data.workOrderId
-  const [head] = await tx.select({ vehicleId: mantWorkOrders.vehicleId }).from(mantWorkOrders).where(eq(mantWorkOrders.id, workOrderId)).limit(1)
-  if (!head) return { kind: "refused", message: "Esa orden de trabajo no existe.", field: "workOrderId" }
-  await lockVehicle(tx, head.vehicleId)
-  const target: NoteTarget = await targetOfWorkOrderTx(tx, viewer, workOrderId)
+  const workOrderId = data.workOrderId ?? null
+  let target: NoteTarget
+  if (workOrderId) {
+    const [head] = await tx.select({ vehicleId: mantWorkOrders.vehicleId }).from(mantWorkOrders).where(eq(mantWorkOrders.id, workOrderId)).limit(1)
+    if (!head) return { kind: "refused", message: "Esa orden de trabajo no existe.", field: "workOrderId" }
+    await lockVehicle(tx, head.vehicleId)
+    target = await targetOfWorkOrderTx(tx, viewer, workOrderId)
+  } else {
+    target = await targetOfWorksiteTx(tx, viewer, data.worksiteId)
+  }
   if ("refusal" in target) return { kind: "refused", message: target.refusal.message, field: target.refusal.field }
   if (target.worksiteId !== data.worksiteId) {
     return { kind: "refused", message: "La faena elegida no es la de la orden de trabajo.", field: "worksiteId" }
   }
 
   const invalid = await findLineIssueTx(tx, data.lines, target.worksiteId)
-  const equipmentStopped = data.equipmentStopped === true
+  const equipmentStopped = data.equipmentStopped === true && workOrderId !== null
   if (invalid) return { kind: "refused", message: invalid.message, field: invalid.field }
 
   const written = await insertPartsNoteTx(tx, {
     viewer,
     deviceId: null,
     clientOpId: data.clientOpId,
+    destination: data.destination,
     target,
     lines: data.lines.map((line) => ({ ...line, unitOfMeasure: line.unitOfMeasure, partNumber: line.partNumber ?? null })),
     // «Equipo detenido» se pregunta sólo con OT, como en la app (UI-NP-25); sin OT la urgencia es la que marca quien pide.
@@ -137,7 +148,9 @@ export async function createPartsNote(viewer: MantViewer, input: CreatePartsNote
     return { ok: false, message: issue?.message ?? "Revisa los datos de la nota.", ...(issue?.path.length ? { field: issue.path.join(".") } : {}) }
   }
   const data = parsed.data
-  const workOrderId = data.workOrderId
+  const workOrderId = data.workOrderId ?? null
+  const issue = destinationIssue(data)
+  if (issue) return { ok: false, message: issue.message, ...(issue.field ? { field: issue.field } : {}) }
 
   // Reenvío (el formulario se mandó dos veces): la misma NP, sin tocar nada.
   const applied = await findAppliedNote(db, data.clientOpId)

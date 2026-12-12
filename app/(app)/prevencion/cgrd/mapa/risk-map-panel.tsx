@@ -431,11 +431,17 @@ function PlaceMarkerDialog({ layoutId, point, entries, noMiper, onClose }: {
             />
           </Field>
           <div className="grid grid-cols-2 gap-3">
+            {/* `step="any"` y no `0.5`: la posición del clic sobre el plano se
+                calcula con dos decimales (`handleClick`), así que cualquier punto
+                que no cayera en múltiplos de medio punto quedaba con
+                `stepMismatch` y el navegador bloqueaba el envío del formulario
+                sin decir nada útil —»ubica un riesgo» y el botón «Ubicar» no
+                hacía nada—. El valor sigue acotado por `min`/`max` (0–100). */}
             <Field label="Posición horizontal (%)" htmlFor="riskmap-x" hint="0 es el borde izquierdo.">
-              <Input id="riskmap-x" type="number" inputMode="decimal" min={0} max={100} step={0.5} value={xPct} onChange={(event) => setXPct(event.target.value)} />
+              <Input id="riskmap-x" type="number" inputMode="decimal" min={0} max={100} step="any" value={xPct} onChange={(event) => setXPct(event.target.value)} />
             </Field>
             <Field label="Posición vertical (%)" htmlFor="riskmap-y" hint="0 es el borde superior.">
-              <Input id="riskmap-y" type="number" inputMode="decimal" min={0} max={100} step={0.5} value={yPct} onChange={(event) => setYPct(event.target.value)} />
+              <Input id="riskmap-y" type="number" inputMode="decimal" min={0} max={100} step="any" value={yPct} onChange={(event) => setYPct(event.target.value)} />
             </Field>
           </div>
           <Field label="Etiqueta" hint="Opcional. Ej. Bodega 3.">

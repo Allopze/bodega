@@ -190,6 +190,9 @@ describe("/prevencion/capacitacion · el contrato de la URL", () => {
     expect(props.clearFiltersHref).toBe("/prevencion/capacitacion?faena=ws-1&year=2026")
     expect(props.showAllHref).toBe("/prevencion/capacitacion?faena=ws-1&year=2026&estado=todas")
     expect(isValidElement(props.pagination)).toBe(true)
+    // La pantalla tiene dos listas paginadas (las actividades y «personas sin
+    // curso»): el landmark de la lista se nombra para no repetir «Paginación».
+    expect((props.pagination as { props: { ariaLabel?: string } }).props.ariaLabel).toBe("Paginación de actividades")
   })
 
   it("`hasProgram` lo decide el alcance completo, no la página: una página vacía con casillas sigue siendo «hay programa»", async () => {

@@ -385,7 +385,7 @@ describe("exportación a Excel (R16)", () => {
     // n1 (1) + n2 (1) + n3 (2) + importada (1) + n5 (1) + n6 (1) + n7 (1) = 8 líneas.
     expect(rows).toHaveLength(8)
     const header = (workbook.getWorksheet("Notas de pedido")!.getRow(1).values as string[]).slice(1)
-    expect(header.slice(0, 12)).toEqual(["Nota", "Referencia externa", "Faena", "Solicitante", "OT", "Equipo de la nota", "Urgente", "Equipo detenido", "Observación", "Estado actual", "En este estado desde", "Creada"])
+    expect(header.slice(0, 13)).toEqual(["Nota", "Referencia externa", "Faena", "Solicitante", "Destino", "OT", "Equipo de la nota", "Urgente", "Equipo detenido", "Observación", "Estado actual", "En este estado desde", "Creada"])
     expect(header).toEqual(expect.arrayContaining(["Descripción", "N° de parte", "Artículo del catálogo", "Cantidad", "Unidad", "Cargo", "Proveedor sugerido", "Resolución", "Llegó a la faena", "Solicitud de compra", "OC", "Proveedor de la OC"]))
 
     const code = async (noteId: string) => (await testDb.select({ code: schema.mantPartsNotes.code }).from(schema.mantPartsNotes).where(eq(schema.mantPartsNotes.id, noteId)))[0]!.code
@@ -395,7 +395,7 @@ describe("exportación a Excel (R16)", () => {
       Nota: await code(board.n1.noteId), Faena: "Biodiversa", Solicitante: "Alexis Morales", OT: "Sin OT", Urgente: "Sí", "Estado actual": "Aceptada", Cargo: "KA-135", Resolución: "Pedido", "Llegó a la faena": 0,
     })
     expect(byDescription("Guantes de cuero")).toMatchObject({ "Estado actual": "En espera", "Motivo de la espera": "Falta cotizar con el proveedor", Cargo: "Taller Biodiversa", "Proveedor sugerido": "Repuestos Tr" })
-    expect(byDescription("Filtro de aceite")).toMatchObject({ OT: "OT-TR-1", "Equipo de la nota": "KA-135", "Equipo detenido": "Sí", Solicitante: "Javier Roa", "N° de parte": "FA-1", Cantidad: 2 })
+    expect(byDescription("Filtro de aceite")).toMatchObject({ Destino: "Faena", OT: "OT-TR-1", "Equipo de la nota": "KA-135", "Equipo detenido": "Sí", Solicitante: "Javier Roa", "N° de parte": "FA-1", Cantidad: 2 })
     expect(byDescription("Aceite hidráulico")).toMatchObject({ Unidad: "litro", Cantidad: 20 })
     expect(byDescription("Rodamiento 6205")).toMatchObject({ "Referencia externa": "CHOME-900", Solicitante: "Taller Biodiversa", Cargo: "CR43-51-52", OT: "Sin OT" })
     // La resolución usa el rótulo de la etapa en pantalla («Rechazado»), no el del estado de la nota («Rechazada»).

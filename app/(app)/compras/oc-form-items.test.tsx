@@ -102,6 +102,26 @@ describe("OcFormItems — Catalogar", () => {
     expect(screen.getByRole("button", { name: "Catalogar" })).toBeTruthy()
   })
 
+  it("con varias líneas, cada «Catalogar» queda dentro del contenedor de la suya", () => {
+    // El selector de ítems de la OC lista TODO lo pendiente de la faena, y el
+    // rótulo se repite por línea. El e2e ancla el botón a la casilla de su línea
+    // (`Incluir <nombre>`) porque ahí no hay un `row` ni un nombre accesible que
+    // distinga un «Catalogar» de otro: esa relación —casilla → `<label>` →
+    // contenedor de la fila, con el botón adentro— es lo que se fija aquí.
+    const libre = repuesto({ id: "libre", productName: "QA_ Correa sin catalogar" })
+    const otra = repuesto({ id: "otra", productName: "QA_ Otra línea libre" })
+    renderItems([libre, otra], [], { onLinkPart, onUnlinkPart: onLinkPart })
+
+    const botones = screen.getAllByRole("button", { name: "Catalogar" })
+    expect(botones).toHaveLength(2)
+    for (const [indice, item] of [libre, otra].entries()) {
+      const casilla = screen.getByRole("checkbox", { name: `Incluir ${item.productName}` })
+      const fila = casilla.parentElement?.parentElement
+      expect(fila?.contains(botones[indice]!)).toBe(true)
+      expect(fila?.contains(botones[(indice + 1) % 2]!)).toBe(false)
+    }
+  })
+
   it("no lo ofrece en otros tipos de solicitud, en servicios ni donde la página no lo habilita", () => {
     const { unmount } = renderItems([makeItem({ requestType: "epp" }), repuesto({ id: "s", isService: true })], [], { onLinkPart })
     expect(screen.queryByRole("button", { name: "Catalogar" })).toBeNull()

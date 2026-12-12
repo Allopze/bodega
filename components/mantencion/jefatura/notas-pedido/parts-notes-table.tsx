@@ -64,14 +64,23 @@ function NoteFlags({ row }: { row: PartsNoteListRow }) {
   )
 }
 
-/** La orden de la nota, o «Sin OT» con el cargo de sus líneas (a qué equipo o centro de costo se imputa): sin OT no hay otro dato que la ubique. */
+/**
+ * La orden de la nota, o «Taller» / «Sin OT» con el cargo de sus líneas (a qué equipo o centro de costo se imputa): sin OT no hay
+ * otro dato que la ubique. Una nota de taller con OT lleva el rótulo «Taller» bajo su folio, para distinguir el destino.
+ */
 function WorkOrderOrCharge({ row }: { row: PartsNoteListRow }) {
+  const taller = row.destination === "taller"
   if (row.workOrderId) {
-    return <Link href={`/mantencion/ot/${row.workOrderId}`} aria-label={`Ver la OT ${row.workOrderFolio}`} className={OT_LINK}>{row.workOrderFolio}</Link>
+    return (
+      <span className="flex flex-col items-start gap-0.5">
+        <Link href={`/mantencion/ot/${row.workOrderId}`} aria-label={`Ver la OT ${row.workOrderFolio}`} className={OT_LINK}>{row.workOrderFolio}</Link>
+        {taller && <span className={QUIET}>Taller</span>}
+      </span>
+    )
   }
   return (
     <span className="flex flex-col items-start gap-0.5">
-      <span className={QUIET}>Sin OT</span>
+      <span className={QUIET}>{taller ? "Taller · sin OT" : "Sin OT"}</span>
       {row.charges.length > 0 && <span className={QUIET} title={row.charges.join(", ")}>Cargo: {chargesText(row.charges)}</span>}
     </span>
   )

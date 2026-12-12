@@ -3,6 +3,7 @@ import { db } from "@/db"
 import { costCenters, fuelEquipmentTypes, fuelVehicles, mantWorkOrders, suppliers, worksites } from "@/db/schema"
 import { OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
 import type { MantViewer } from "../access"
+import { loadFleet } from "../fleet"
 import { equipmentLabel } from "../work-orders/core"
 
 /**
@@ -21,7 +22,13 @@ export const NEW_NOTE_MAX_WORK_ORDERS = 400
 export interface NewNoteWorksite { id: string; name: string }
 export interface NewNoteVehicle { id: string; worksiteId: string; code: string; plate: string; typeName: string }
 export interface NewNoteCostCenter { id: string; worksiteId: string; code: string; name: string }
-export interface NewNoteWorkOrder { id: string; worksiteId: string; vehicleId: string; folio: string; equipment: string }
+export interface NewNoteWorkOrder {
+  id: string; worksiteId: string; vehicleId: string; folio: string; equipment: string
+  /** Última lectura vigente del equipo (la misma que usa el estado de su pauta), para mostrarla junto a la OT. */
+  lastReading?: { value: number; unit: "km" | "h"; date: string } | null
+  /** Lectura del ingreso a taller de la OT (la más fresca mientras no haya registro firmado). */
+  entryReading?: { value: number; unit: "km" | "h" } | null
+}
 export interface NewNoteSupplier { id: string; name: string; rut: string | null }
 
 export interface NewNoteOptions {
@@ -68,6 +75,8 @@ export async function loadNewNoteOptions(viewer: MantViewer): Promise<NewNoteOpt
         folio: mantWorkOrders.folio,
         snapshot: mantWorkOrders.equipmentSnapshot,
         assignedToUserId: mantWorkOrders.assignedToUserId,
+        entryOdometer: mantWorkOrders.entryOdometer,
+        entryHourmeter: mantWorkOrders.entryHourmeter,
       })
       .from(mantWorkOrders)
       .where(and(
@@ -85,11 +94,17 @@ export async function loadNewNoteOptions(viewer: MantViewer): Promise<NewNoteOpt
       .orderBy(asc(suppliers.name)),
   ])
 
+  // La última lectura de cada equipo con OT ofrecida: la misma regla del estado de la pauta (`loadFleet`), sólo de esos equipos.
+  const orderVehicleIds = [...new Set(orderRows.map((row) => row.vehicleId))]
+  const fleet = orderVehicleIds.length > 0 ? await loadFleet({ scope: "all", vehicleIds: orderVehicleIds, readingsPerEquipment: 1 }) : []
+  const readingOf = new Map(fleet.map((row) => [row.vehicleId, row.status.currentReading ? { value: row.status.currentReading.value, unit: row.unit, date: row.status.currentReading.date } : null]))
+
   return {
     worksites: scoped,
     vehicles: vehicleRows.map((row) => ({ id: row.id, worksiteId: row.worksiteId, code: row.code ?? row.plate, plate: row.plate, typeName: row.typeName })),
     costCenters: costCenterRows.flatMap((row) => (row.worksiteId ? [{ id: row.id, worksiteId: row.worksiteId, code: row.code, name: row.name }] : [])),
-    workOrders: orderRows.map((row) => ({ id: row.id, worksiteId: row.worksiteId, vehicleId: row.vehicleId, folio: row.folio, equipment: equipmentLabel(row.snapshot) })),
+    workOrders: orderRows.map((row) => ({ id: row.id, worksiteId: row.worksiteId, vehicleId: row.vehicleId, folio: row.folio, equipment: equipmentLabel(row.snapshot), lastReading: readingOf.get(row.vehicleId) ?? null,
+      entryReading: row.entryOdometer != null ? { value: Number(row.entryOdometer), unit: "km" as const } : row.entryHourmeter != null ? { value: Number(row.entryHourmeter), unit: "h" as const } : null })),
     suppliers: supplierRows,
   }
 }

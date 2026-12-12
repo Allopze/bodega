@@ -92,6 +92,7 @@ export async function exportPartsNotes(input: { session: Session; filters: Parts
       workOrderFolio: mantWorkOrders.folio,
       equipmentCode: fuelVehicles.code,
       urgent: mantPartsNotes.urgent,
+      destination: mantPartsNotes.destination,
       equipmentStopped: mantPartsNotes.equipmentStopped,
       notes: mantPartsNotes.notes,
       createdAt: mantPartsNotes.createdAt,
@@ -172,6 +173,7 @@ export async function exportPartsNotes(input: { session: Session; filters: Parts
       note.externalRef ?? "",
       note.worksiteName,
       note.requestedByName ?? note.importedByName ?? "",
+      note.destination === "taller" ? "Taller" : "Faena",
       note.workOrderFolio ?? "Sin OT",
       note.equipmentCode ?? "",
       yesNo(note.urgent),
@@ -201,7 +203,7 @@ export async function exportPartsNotes(input: { session: Session; filters: Parts
 
   const dateColumns = [10, 11, ...PARTS_NOTE_STATUSES.map((_, index) => 27 + index)]
   const headers = [
-    "Nota", "Referencia externa", "Faena", "Solicitante", "OT", "Equipo de la nota", "Urgente", "Equipo detenido", "Observación", "Estado actual", "En este estado desde", "Creada",
+    "Nota", "Referencia externa", "Faena", "Solicitante", "Destino", "OT", "Equipo de la nota", "Urgente", "Equipo detenido", "Observación", "Estado actual", "En este estado desde", "Creada",
     "Descripción", "N° de parte", "Artículo del catálogo", "Cantidad", "Unidad", "Cargo", "Proveedor sugerido", "Resolución", "Motivo de la resolución", "Llegó a la faena",
     "Solicitud de compra", "OC", "Proveedor de la OC", "Motivo de la espera", "Motivo de la anulación",
     ...PARTS_NOTE_STATUSES.map((reachedStatus) => `${statusText(reachedStatus)} el`),

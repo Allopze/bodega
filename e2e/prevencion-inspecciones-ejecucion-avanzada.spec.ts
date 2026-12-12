@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test"
 import { MINIMAL_PNG, abrirComentarioInspeccion, campoInspeccion, confirmarDeclararEjecutada, crearInspeccion as crearInspeccionE2E, login, responderItemInspeccion, textoVisible } from "./helpers"
+import { firmarActaCompleta } from "./signature-helpers"
 
 /**
  * E2E Spec: Ejecución Avanzada de Inspecciones SST.
@@ -110,11 +111,13 @@ test.describe("Inspecciones — Ejecución avanzada y validaciones de campo", ()
     /* Llenar el acta. Las opciones y los roles que firman los declara la
      * plantilla, no el formulario: extintores ofrece Operativo / Con
      * observaciones / No operativo, y declara `hasRestrictions: false`, así que
-     * el campo de restricciones NO se renderiza para este instrumento. */
+     * el campo de restricciones NO se renderiza para este instrumento.
+     *
+     * Las firmas se dibujan en su lienzo (`SignatureCapture`): el nombre va en
+     * el campo del bloque y el trazo es lo que registra la firma. */
     await page.getByLabel("Resultado del acta").click()
     await page.getByRole("option", { name: "No operativo / requiere recarga", exact: true }).click()
-    await page.getByLabel("Firma de prevencionista").fill("Prevencionista E2E")
-    await page.getByLabel("Firma de supervisor").fill("Supervisor Turno E2E")
+    await firmarActaCompleta(page, { prevencionista: "Prevencionista E2E", supervisor: "Supervisor Turno E2E" })
 
     // Ahora sí se habilita el cierre
     await page.getByRole("button", { name: "Declarar ejecutada" }).click()

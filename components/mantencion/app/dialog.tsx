@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react"
 import { createPortal } from "react-dom"
+import { IconChevronLeft } from "./icons"
 import { FieldError } from "./ui"
 
 /**
@@ -341,6 +342,11 @@ export interface SheetProps {
   title: string
   children: ReactNode
   onClose: () => void
+  /**
+   * «‹ Volver» en la cabecera fija (P0-2, 2026-12-11): en el iPhone con la app instalada no hay botón ni gesto de atrás, así
+   * que una vista interna de la hoja (el detalle dentro del historial) necesita su salida a la vista aunque se desplace.
+   */
+  back?: { label: string; onClick: () => void }
   /** Elemento donde cae el foco al abrir; por defecto el primero que se pueda tocar. */
   initialFocus?: RefObject<HTMLElement | null>
   /**
@@ -389,7 +395,7 @@ export function useSheetDirty(dirty: boolean) {
 }
 
 /** Hoja inferior: para tareas cortas que no justifican cambiar de pantalla. */
-export function Sheet({ title, children, onClose, initialFocus, stable = false, dirty = false, footer }: SheetProps) {
+export function Sheet({ title, children, onClose, back, initialFocus, stable = false, dirty = false, footer }: SheetProps) {
   const titleId = useId()
   const panel = useRef<HTMLDivElement>(null)
   const [registered, setRegistered] = useState<ReadonlySet<string>>(() => new Set())
@@ -431,8 +437,12 @@ export function Sheet({ title, children, onClose, initialFocus, stable = false, 
   }, [])
   const guard = useMemo(() => ({ setDirty, confirmThen }), [setDirty, confirmThen])
   const requestClose = useCallback(() => confirmThen(onClose), [confirmThen, onClose])
-  // «Atrás» con cambios sin guardar: la pregunta sale y la hoja se queda abierta debajo (UI-APP-2).
+  const backRef = useRef(back)
+  useEffect(() => { backRef.current = back })
+  // «Atrás» con cambios sin guardar: la pregunta sale y la hoja se queda abierta debajo (UI-APP-2). Con una vista interna
+  // («‹ Volver» en la cabecera), el «atrás» del teléfono vuelve ahí y la hoja sigue abierta.
   const backFromHistory = useCallback(() => {
+    if (backRef.current) { backRef.current.onClick(); return true }
     const dirtyNow = dirtyRef.current
     requestClose()
     return dirtyNow
@@ -443,8 +453,12 @@ export function Sheet({ title, children, onClose, initialFocus, stable = false, 
     <Portal>
       <div className="sheetbg" inert={asking ? true : undefined} onClick={(event) => { if (event.target === event.currentTarget) requestClose() }}>
         <div ref={panel} className={["sheet", stable ? "sheet-stable" : "", footer ? "has-foot" : ""].filter(Boolean).join(" ")} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
+          {/* Cabecera fija (`.sheet-head` es sticky): «Cerrar» y «‹ Volver» quedan a la vista aunque la hoja se desplace. */}
           <div className="sheet-head">
-            <h2 className="h2" id={titleId} style={{ fontSize: 22 }}>{title}</h2>
+            <div style={{ minWidth: 0 }}>
+              {back ? <button type="button" className="sheet-back" onClick={back.onClick}><IconChevronLeft />{back.label}</button> : null}
+              <h2 className="h2" id={titleId} style={{ fontSize: 22 }}>{title}</h2>
+            </div>
             <button type="button" className="sheet-close" onClick={requestClose}>Cerrar</button>
           </div>
           <SheetGuardContext.Provider value={guard}>
