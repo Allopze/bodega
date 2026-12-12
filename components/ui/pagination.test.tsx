@@ -70,3 +70,31 @@ describe("ServerPagination en móvil", () => {
     for (const n of [1, 4, 6, 20]) expectClasses(screen.getByRole("link", { name: `Ir a página ${n}` }), HIDDEN_ON_MOBILE)
   })
 })
+
+/**
+ * Nombre del landmark: una pantalla puede mostrar dos listas paginadas —es el
+ * caso de `/prevencion/capacitacion`, con las actividades y las personas sin
+ * curso— y dos `<nav aria-label="Paginación">` son indistinguibles al navegar
+ * por regiones con un lector de pantalla. Por eso el nombre es configurable.
+ */
+describe("ServerPagination · nombre del landmark", () => {
+  const pagination = { page: 1, totalItems: 400, totalPages: 20, offset: 0, limit: 20, from: 1, to: 20 }
+
+  it("sin `ariaLabel` conserva «Paginación», el nombre del resto de las pantallas", () => {
+    render(<ServerPagination pagination={pagination} hrefForPage={(p) => `/x?page=${p}`} />)
+    expect(screen.getByRole("navigation", { name: "Paginación" })).toBeDefined()
+  })
+
+  it("dos paginaciones en la misma pantalla se distinguen por su nombre", () => {
+    render(
+      <>
+        <ServerPagination pagination={pagination} hrefForPage={(p) => `/x?page=${p}`} ariaLabel="Paginación de actividades" />
+        <ServerPagination pagination={pagination} hrefForPage={(p) => `/y?pagina_curso=${p}`} ariaLabel="Paginación de personas sin curso" />
+      </>,
+    )
+    expect(screen.getByRole("navigation", { name: "Paginación de actividades" })).toBeDefined()
+    expect(screen.getByRole("navigation", { name: "Paginación de personas sin curso" })).toBeDefined()
+    // Ninguno de los dos quedó con el nombre genérico: no hay ambigüedad.
+    expect(screen.queryAllByRole("navigation", { name: "Paginación" })).toHaveLength(0)
+  })
+})

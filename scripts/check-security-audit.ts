@@ -28,7 +28,20 @@ export type AuditAllowlistEntry = {
   reviewBy: string
 }
 
-export const AUDIT_ALLOWLIST: readonly AuditAllowlistEntry[] = []
+export const AUDIT_ALLOWLIST: readonly AuditAllowlistEntry[] = [
+  {
+    ghsaId: "GHSA-2756-j7rr-9464",
+    reason:
+      "unzipper <=0.12.4 sólo lo usa la API de streaming de ExcelJS (WorkbookReader). El repo nunca llama a ExcelJS.stream: lee y escribe con Workbook.xlsx (JSZip + archiver), y el guardrail de main() falla si aparece un uso de streaming. Actualizar a 0.12.5 deja un require estático de @aws-sdk/client-s3 que esbuild no resuelve en los bundles del Dockerfile.",
+    reviewBy: "2027-06-30",
+  },
+  {
+    ghsaId: "GHSA-c6wh-w8c3-cv3g",
+    reason:
+      "glob (ReDoS) entra por exceljs -> archiver -> archiver-utils/zip-stream, que sólo se ejecuta al escribir XLSX por streaming (WorkbookWriter). El repo no usa esa API; el mismo guardrail de main() lo verifica.",
+    reviewBy: "2027-06-30",
+  },
+]
 
 type AuditVulnerability = {
   severity: string
@@ -114,8 +127,33 @@ function runNpmAudit(): AuditReport {
   }
 }
 
+/**
+ * Guardrail de las entradas anteriores: si el repo empieza a usar el streaming
+ * de ExcelJS, la ruta vulnerable de `unzipper`/`glob` deja de ser inalcanzable y
+ * el allowlist ya no se sostiene.
+ */
+function streamingUsers(): string[] {
+  try {
+    const out = execFileSync(
+      "git",
+      ["grep", "-nE", "ExcelJS\\.stream|WorkbookReader|WorkbookWriter", "--", "*.ts", "*.tsx"],
+      { encoding: "utf8" },
+    )
+    return out.split("\n").filter((line) => line && !line.startsWith("scripts/check-security-audit.ts:"))
+  } catch {
+    return []
+  }
+}
+
 function main() {
   const today = new Date().toISOString().slice(0, 10)
+
+  const streaming = streamingUsers()
+  if (streaming.length > 0) {
+    console.error("El allowlist de exceljs/unzipper ya no aplica: el repo usa el streaming de ExcelJS.")
+    for (const line of streaming) console.error(`- ${line}`)
+    process.exit(1)
+  }
 
   const expired = findExpiredAllowlistEntries(today)
   if (expired.length > 0) {

@@ -152,7 +152,10 @@ test.describe.serial("Capacitación — lista paginada en el servidor (UX-01)", 
 
     // Sembradas hay cientos de casillas pendientes: la página está llena y no más.
     await expect(cardMenus(page)).toHaveCount(PAGE_SIZE)
-    const pagination = page.getByRole("navigation", { name: "Paginación", exact: true })
+    // La pantalla tiene dos listas paginadas (las actividades y, más abajo, las
+    // personas sin curso): el landmark se nombra por lo que pagina, no por el
+    // widget. Así el locator no depende de que la otra lista no esté paginada.
+    const pagination = page.getByRole("navigation", { name: "Paginación de actividades", exact: true })
     await expect(pagination).toBeVisible()
 
     expect(await tabCount(page, "Todas")).toBeGreaterThan(PAGE_SIZE)

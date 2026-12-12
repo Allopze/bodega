@@ -209,11 +209,14 @@ export default async function CapacitacionPage({
         showAllHref={viewHref({ faena: worksiteId, mes: month, estado: TRAINING_ALL_STATUS_PARAM })}
         // Se arma en el servidor: `hrefForPage` es una función y no cruza al
         // cliente. Los enlaces conservan los filtros y usan `scroll={false}`.
+        // `CourseGapsSection` pagina además su propia lista en la misma
+        // pantalla: cada landmark lleva su nombre para no confundirse.
         pagination={
           <ServerPagination
             pagination={pagination}
             hrefForPage={(page) => buildPaginationHref(BASE_PATH, params ?? {}, page)}
             className={cardSurface("floating")}
+            ariaLabel="Paginación de actividades"
           />
         }
       />

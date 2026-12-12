@@ -8,15 +8,28 @@ type ServerPaginationProps = {
   pagination: PaginationState
   hrefForPage: (page: number) => string
   className?: string
+  /**
+   * Nombre accesible del landmark. Cuando una pantalla muestra **dos** listas
+   * paginadas (p. ej. `/prevencion/capacitacion`: las actividades y las personas
+   * sin curso) cada una necesita su propio nombre: dos `<nav>` llamados
+   * «Paginación» son un landmark ambiguo para quien navega por regiones con un
+   * lector de pantalla, y tampoco se pueden distinguir al automatizar.
+   */
+  ariaLabel?: string
 }
 
-export const ServerPagination = memo(function ServerPagination({ pagination, hrefForPage, className }: ServerPaginationProps) {
+export const ServerPagination = memo(function ServerPagination({
+  pagination,
+  hrefForPage,
+  className,
+  ariaLabel = "Paginación",
+}: ServerPaginationProps) {
   if (pagination.totalPages <= 1) return null
 
   return (
     <nav
       className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-[var(--color-border)] px-4 py-3", className)}
-      aria-label="Paginación"
+      aria-label={ariaLabel}
     >
       <p className="text-xs text-[var(--color-text-subtle)]">
         <span className="font-mono tabular-nums">{pagination.from}</span>

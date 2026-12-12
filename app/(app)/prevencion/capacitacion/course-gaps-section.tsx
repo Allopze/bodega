@@ -128,7 +128,13 @@ export async function CourseGapsSection({
               </TableBody>
             </Table>
           </TableRoot>
-          <ServerPagination pagination={pagination} hrefForPage={(next) => buildPaginationHref(BASE_PATH, params, next, PAGE_PARAM)} />
+          {/* Esta pantalla ya tiene otra paginación (la lista de actividades): el
+            * landmark dice cuál pagina para no repetir «Paginación» dos veces. */}
+          <ServerPagination
+            pagination={pagination}
+            hrefForPage={(next) => buildPaginationHref(BASE_PATH, params, next, PAGE_PARAM)}
+            ariaLabel="Paginación de personas sin curso"
+          />
         </>
       )}
     </Card>

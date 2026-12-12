@@ -10,7 +10,7 @@
  *  6. Happy path for approve, reject, return
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 const mockRequirePermission = vi.hoisted(() => vi.fn())
 const mockCanAccessWorksite = vi.hoisted(() => vi.fn((_session?: unknown, _worksiteId?: string) => true))
@@ -21,6 +21,7 @@ const mockFindFirstItem = vi.hoisted(() => vi.fn())
 const mockFindManyItems = vi.hoisted(() => vi.fn())
 const mockFindFirstRequest = vi.hoisted(() => vi.fn())
 const mockDbUpdate = vi.hoisted(() => vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn() })) })))
+const mockDbSelect = vi.hoisted(() => vi.fn())
 const mockNotifyAfterCommit = vi.hoisted(() => vi.fn((fn: () => Promise<unknown>) => fn()))
 const mockNotifySafe = vi.hoisted(() => vi.fn())
 const mockRecordAudit = vi.hoisted(() => vi.fn())
@@ -47,6 +48,9 @@ vi.mock("@/db", () => ({
     },
     update: mockDbUpdate,
     transaction: mockTransaction,
+    // `lib/settings/approvals.ts` lee `approval_tiers` con `db.select()`; sin
+    // esta entrada el mock no representaba al cliente real (ver abajo).
+    select: mockDbSelect,
   },
 }))
 vi.mock("@/lib/services/item-state", () => ({
@@ -84,6 +88,54 @@ mockTransaction.mockImplementation(async (run: (tx: unknown) => Promise<unknown>
     update: mockDbUpdate,
   }),
 )
+
+/**
+ * Matriz de aprobación por monto (`approval_tiers`, /admin/parametros/compras).
+ *
+ * Desde que la matriz existe, `approveItemAction` y `bulkApproveRequestAction`
+ * consultan `assertApprovalAllowed`/`listApprovalTiers`, que leen la tabla con
+ * `db.select()` encadenando `from`/`where`/`orderBy`/`limit`. El mock de `@/db`
+ * sólo modelaba `query`/`update`/`transaction`, así que cada aprobación moría
+ * con «client.select is not a function»: en la acción individual el error caía
+ * en el `catch` y devolvía `{ ok: false }`, y en la masiva reventaba antes del
+ * `try`. Ninguna de esas pruebas estaba mirando una regresión del flujo, sino un
+ * mock incompleto.
+ *
+ * La tabla vacía es la conducta documentada (`lib/settings/approvals.ts`): sin
+ * tramos configurados la matriz no opina y se conserva el permiso del flujo, que
+ * es justo lo que ejercitan las pruebas de aprobación. `mockApprovalTierRows`
+ * permite, además, fijar el caso contrario: un monto que cae en un tramo.
+ */
+let mockApprovalTierRows: unknown[] = []
+
+function approvalTierSelectChain() {
+  const chain = {
+    from: () => chain,
+    where: () => chain,
+    orderBy: () => chain,
+    limit: () => Promise.resolve(mockApprovalTierRows),
+    then: (onOk: (value: unknown) => unknown, onErr?: (reason: unknown) => unknown) =>
+      Promise.resolve(mockApprovalTierRows).then(onOk, onErr),
+  }
+  return chain
+}
+
+mockDbSelect.mockImplementation(() => approvalTierSelectChain())
+
+function makeTier(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "tier-1",
+    // `*` es el comodín: aplica a cualquier tipo de solicitud.
+    requestType: "*",
+    minAmountClp: 0,
+    maxAmountClp: null,
+    requiredPermission: "repuestos:approve",
+    active: true,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    ...overrides,
+  }
+}
 
 const prevState: ActionState = { ok: false, message: "" }
 
@@ -379,6 +431,67 @@ describe("approveItemAction: modifiedQty cap", () => {
     mockRequirePermission.mockResolvedValueOnce(makeSession())
     mockFindFirstItem.mockResolvedValueOnce({ ...makeItemBefore(), quantity: 5 })
     const res = await approveItemAction(prevState, makeFormData({ modifiedQty: "3", reason: "motivo" }))
+    expect(res.ok).toBe(true)
+    expect(mockApproveItem).toHaveBeenCalled()
+  })
+})
+
+// ── Matriz de aprobación por monto (approval_tiers) ──────────────────────────
+// El permiso del flujo no basta sobre cierto monto: `/admin/parametros/compras`
+// declara tramos con un permiso propio. Estas pruebas fijan que la aprobación
+// individual los respete en vez de saltárselos.
+
+describe("approveItemAction: matriz de aprobación por monto", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockFindFirstItem.mockReset()
+    mockApprovalTierRows = []
+  })
+
+  afterEach(() => {
+    mockApprovalTierRows = []
+  })
+
+  /** Ítem con precio estimado: sin monto la matriz no puede resolver tramo. */
+  function makePricedItem(estimatedUnitPrice: number | null) {
+    return {
+      ...makeItemBefore(),
+      quantity: 10,
+      estimatedUnitPrice,
+      request: { ...makeItemBefore().request, requestType: "otro" },
+    }
+  }
+
+  it("bloquea el ítem cuyo monto cae en un tramo que exige otro permiso", async () => {
+    mockApprovalTierRows = [makeTier()]
+    mockRequirePermission.mockResolvedValueOnce(makeSession())
+    mockFindFirstItem.mockResolvedValueOnce(makePricedItem(50_000))
+
+    const res = await approveItemAction(prevState, makeFormData())
+
+    expect(res.ok).toBe(false)
+    expect(res.message).toContain("exige el permiso")
+    expect(mockApproveItem).not.toHaveBeenCalled()
+  })
+
+  it("aprueba cuando la persona tiene el permiso que exige el tramo", async () => {
+    mockApprovalTierRows = [makeTier()]
+    mockRequirePermission.mockResolvedValueOnce(makeSession({ permissions: ["approvals:approve", "repuestos:approve"] }))
+    mockFindFirstItem.mockResolvedValueOnce(makePricedItem(50_000))
+
+    const res = await approveItemAction(prevState, makeFormData())
+
+    expect(res.ok).toBe(true)
+    expect(mockApproveItem).toHaveBeenCalled()
+  })
+
+  it("no bloquea un ítem sin precio estimado: sin monto no hay tramo", async () => {
+    mockApprovalTierRows = [makeTier()]
+    mockRequirePermission.mockResolvedValueOnce(makeSession())
+    mockFindFirstItem.mockResolvedValueOnce(makePricedItem(null))
+
+    const res = await approveItemAction(prevState, makeFormData())
+
     expect(res.ok).toBe(true)
     expect(mockApproveItem).toHaveBeenCalled()
   })

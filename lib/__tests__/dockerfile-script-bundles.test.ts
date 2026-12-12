@@ -41,6 +41,14 @@ function packageName(specifier: string): string {
   return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]!
 }
 
+/**
+ * Sondas opcionales que algunos paquetes hacen con `require` dentro de un
+ * `try/catch` (`encoding` de `node-fetch` y la ruta dev de
+ * `@img/sharp-libvips-dev` en `sharp`). Si no están, el `catch` las absorbe;
+ * no son paquetes de runtime y no rompen el deploy.
+ */
+const OPTIONAL_RUNTIME_PROBES = new Set(["encoding", "@img/sharp-libvips-dev"])
+
 const workDir = mkdtempSync(path.join(tmpdir(), "dockerfile-bundles-"))
 afterAll(() => rmSync(workDir, { recursive: true, force: true }))
 
@@ -70,6 +78,7 @@ describe("bundles de scripts del Dockerfile", () => {
           if (!imported.external) continue
           const spec = imported.path.replace(/^node:/, "")
           if (imported.path.startsWith("node:") || builtins.has(spec) || builtins.has(packageName(spec))) continue
+          if (OPTIONAL_RUNTIME_PROBES.has(packageName(spec))) continue
           if (!shippedPackages.has(packageName(spec))) missing.add(packageName(spec))
         }
       }
