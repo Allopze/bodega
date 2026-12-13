@@ -41,7 +41,7 @@ async function pickIds(context: SeedContext, table: string, prefix: string, limi
 }
 
 export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
-  const { db, sql, apply, today, log } = context
+  const { db, sql, apply, today, log, actor } = context
   const notes: string[] = []
   let inserted = 0
   let skipped = 0
@@ -96,9 +96,9 @@ export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
       reading: 10_000 + index * 500,
       unit: profile.unit === "h" ? ("h" as const) : ("km" as const),
       workDate: iso(daysAgo(today, 10 + index * 4)).slice(0, 10),
-      registeredBy: "dev-mecanico",
+      registeredBy: actor("dev-mecanico"),
       executorKind: "otro_mecanico" as const,
-      executorUserId: "dev-mecanico",
+      executorUserId: actor("dev-mecanico"),
       executorName: "Mecánico (dev)",
       signedAt: iso(daysAgo(today, 10 + index * 4)),
       scheduleId: profile.schedule_id,
@@ -183,13 +183,13 @@ export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
   inserted += await updateIds(
     context,
     "billing_invoice_payments",
-    "verification_status = 'confirmed', confirmed_by = 'dev-sec', confirmed_at = now(), matched_by = 'user'",
+    `verification_status = 'confirmed', confirmed_by = '${actor("dev-sec")}', confirmed_at = now(), matched_by = 'user'`,
     payments.slice(0, 4),
   )
   inserted += await updateIds(
     context,
     "billing_invoice_payments",
-    "verification_status = 'rejected', rejected_by = 'dev-sec', rejected_at = now(), rejection_reason = 'Pago no identificado'",
+    `verification_status = 'rejected', rejected_by = '${actor("dev-sec")}', rejected_at = now(), rejection_reason = 'Pago no identificado'`,
     payments.slice(4, 6),
   )
 
@@ -220,7 +220,7 @@ export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
   inserted += await updateIds(
     context,
     "fleet_vehicle_documents",
-    "status = 'voided', voided_at = now(), voided_by = 'dev-jefe-mant', void_reason = 'Documento reemplazado en demostración'",
+    `status = 'voided', voided_at = now(), voided_by = '${actor("dev-jefe-mant")}', void_reason = 'Documento reemplazado en demostración'`,
     documents.slice(5, 8),
   )
 
@@ -228,7 +228,7 @@ export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
   inserted += await updateIds(
     context,
     "prevention_campaigns",
-    "status = 'done', completed_at = now(), completed_by_user_id = 'dev-prev', evidence_url = '/demo/campana.pdf', held_on = '2026-12-01'",
+    `status = 'done', completed_at = now(), completed_by_user_id = '${actor("dev-prev")}', evidence_url = '/demo/campana.pdf', held_on = '2026-12-01'`,
     campaigns,
   )
 
@@ -237,7 +237,7 @@ export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
   inserted += await updateIds(
     context,
     "sst_document_distribution_targets",
-    "status = 'exento', exempted_by_user_id = 'dev-prev', exempted_at = now(), exemption_reason = 'Exento de demostración', exemption_medium = 'correo_electronico', exemption_evidence_path = '/demo/exencion.pdf'",
+    `status = 'exento', exempted_by_user_id = '${actor("dev-prev")}', exempted_at = now(), exemption_reason = 'Exento de demostración', exemption_medium = 'correo_electronico', exemption_evidence_path = '/demo/exencion.pdf'`,
     distribution.slice(3, 5),
   )
 
@@ -254,13 +254,13 @@ export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
   inserted += await updateIds(
     context,
     "mant_work_orders",
-    "status = 'asignada', assigned_to_user_id = 'dev-mecanico', assigned_by_user_id = 'dev-jefe-mant', assigned_at = now()",
+    `status = 'asignada', assigned_to_user_id = '${actor("dev-mecanico")}', assigned_by_user_id = '${actor("dev-jefe-mant")}', assigned_at = now()`,
     pendingOrders.slice(0, 4),
   )
   inserted += await updateIds(
     context,
     "mant_work_orders",
-    "status = 'anulada', voided_at = now(), voided_by_user_id = 'dev-jefe-mant', void_reason = 'Orden anulada en demostración'",
+    `status = 'anulada', voided_at = now(), voided_by_user_id = '${actor("dev-jefe-mant")}', void_reason = 'Orden anulada en demostración'`,
     pendingOrders.slice(4, 6),
   )
 
@@ -288,7 +288,7 @@ export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
   inserted += await updateIds(
     context,
     "prevention_alcotest_slots",
-    "status = 'not_applicable', not_applicable_at = now(), not_applicable_by_user_id = 'dev-prev', not_applicable_reason = 'Casilla no aplicable en demostración'",
+    `status = 'not_applicable', not_applicable_at = now(), not_applicable_by_user_id = '${actor("dev-prev")}', not_applicable_reason = 'Casilla no aplicable en demostración'`,
     slots.slice(8, 13),
   )
   const controlSlots = (await sql<{ id: string }[]>`
@@ -301,7 +301,7 @@ export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
     inserted += await updateIds(
       context,
       "prevention_alcotest_slots",
-      `status = 'completed', test_id = '${testId}', completed_at = now(), completed_by_user_id = 'dev-prev'`,
+      `status = 'completed', test_id = '${testId}', completed_at = now(), completed_by_user_id = '${actor("dev-prev")}'`,
       [slotId],
     )
   }
@@ -359,7 +359,7 @@ export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
   `).map((row) => row.id)
   for (const [index, recordId] of voidable.entries()) {
     inserted += (await sql.unsafe(
-      "insert into mant_record_voids (id, record_id, reason, user_id) values ($1, $2, $3, 'dev-jefe-mant') on conflict (id) do nothing",
+      `insert into mant_record_voids (id, record_id, reason, user_id) values ($1, $2, $3, '${actor("dev-jefe-mant")}') on conflict (id) do nothing`,
       [`dev-mant-void-${index + 1}`, recordId, "Registro anulado en demostración por error de digitación"] as never[],
     )).count ?? 0
   }
@@ -419,7 +419,7 @@ BEGIN
   ) AS t(prefix,tbl) LOOP
     yr := CASE WHEN r.prefix IN ('SOL','GDI') THEN 0 ELSE 2026 END;
     pat := CASE WHEN yr = 0 THEN r.prefix || '-%' ELSE r.prefix || '-' || yr || '-%' END;
-    EXECUTE format($f$SELECT COALESCE(MAX(NULLIF(regexp_replace(code, '^.*-', ''), '')::bigint), 0) FROM %I WHERE code LIKE %L$f$, r.tbl, pat) INTO v_max;
+    EXECUTE format($f$SELECT COALESCE(MAX(NULLIF(regexp_replace(code, '^.*-', ''), '')::bigint), 0) FROM %I WHERE code LIKE %L AND code ~ '-[0-9]+$'$f$, r.tbl, pat) INTO v_max;
     IF v_max > 0 THEN
       PERFORM next_document_code(r.prefix, yr);
       seq := 'code_seq_' || lower(r.prefix) || '_' || yr::text;
