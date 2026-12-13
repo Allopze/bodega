@@ -26,6 +26,7 @@ import { seedComites } from "./resto-comites"
 import { seedPrevencionOperativa } from "./resto-prevencion"
 import { seedFlotaResto } from "./resto-flota"
 import { seedPdtpResto } from "./resto-pdtp"
+import { seedVariantes } from "./variantes"
 
 type SeedModule = {
   key: string
@@ -49,6 +50,7 @@ const MODULES: readonly SeedModule[] = [
   { key: "prevencion-operativa", label: "Prevención operativa", run: seedPrevencionOperativa },
   { key: "flota-resto", label: "Flota y otros", run: seedFlotaResto },
   { key: "pdtp-resto", label: "PDTP y compras", run: seedPdtpResto },
+  { key: "variantes", label: "Variantes de negocio", run: seedVariantes },
 ]
 
 function parseList(value: string | undefined): Set<string> | null {

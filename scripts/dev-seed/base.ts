@@ -17,6 +17,7 @@ import { drizzle } from "drizzle-orm/postgres-js"
 import * as schema from "../../db/schema"
 import { assertDevSeedTarget, formatDevSeedTarget } from "./guard"
 import { int, mulberry32, pick } from "./shared"
+import { computeRutDv } from "../../lib/rut"
 
 const FIRST_NAMES = [
   "Ana", "Bruno", "Carla", "Diego", "Elena", "Felipe", "Gabriela", "Hugo",
@@ -74,9 +75,9 @@ const FUEL_SUPPLIERS = [
 const VEHICLE_BRANDS = ["Volvo", "Scania", "Caterpillar", "Toyota", "Komatsu", "Mercedes-Benz"] as const
 
 function rut(index: number): string {
-  const body = 10_000_000 + index * 7
-  const formatted = body.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".")
-  return `${formatted}-${index % 2 === 0 ? "K" : "9"}`
+  const body = String(10_000_000 + index * 7)
+  const formatted = body.replace(/\B(?=(\d{3})+(?!\d))/g, ".")
+  return `${formatted}-${computeRutDv(body)}`
 }
 
 async function main() {
