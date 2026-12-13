@@ -11,3 +11,10 @@ describe("etiquetas de tipo de notificación (UIUX-33)", () => {
     expect(notificationTypeLabel("nuevo_aviso_de_prueba")).toBe("Nuevo aviso de prueba")
   })
 })
+
+describe("tipos de aviso de B-AV", () => {
+  it("tienen etiqueta propia", () => {
+    expect(notificationTypeLabel("mant_record_observed")).toBe("Registro observado")
+    expect(notificationTypeLabel("request_item_stock_covered")).toBe("Línea cubierta con stock")
+  })
+})

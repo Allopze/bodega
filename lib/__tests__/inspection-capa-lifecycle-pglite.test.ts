@@ -25,7 +25,7 @@ vi.mock("@/lib/services/notification-targeting", () => ({
   getUserIdsWithPermissionForWorksite: vi.fn(async () => []),
 }))
 
-vi.mock("@/lib/services/notifications", () => ({ createNotifications: vi.fn() }))
+vi.mock("@/lib/services/notifications", () => ({ createNotifications: vi.fn(), notifyManyUser: vi.fn() }))
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))

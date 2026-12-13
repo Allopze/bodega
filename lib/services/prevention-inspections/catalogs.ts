@@ -251,7 +251,7 @@ export async function listInspectionAssignees(access: InspectionAccess): Promise
  * Quién puede cerrar esta inspección en esta faena (I-08, auditoría UI/UX
  * 2026-08-25).
  *
- * Misma lista que ya resuelve `notifySafely("pendiente de revisión")` al
+ * Misma lista que ya resuelve el aviso «pendiente de revisión» al
  * completar — se expone para lectura porque la pantalla que bloquea el cierre
  * ("Tú ejecutaste esta inspección…") nombraba el problema sin decir a quién
  * pedirle la revisión. Que la pantalla y la notificación automática lean la
