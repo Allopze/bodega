@@ -163,10 +163,16 @@ describe("operational work queue and activity", () => {
     await inMemoryDb.insert(schema.purchaseRequestItems).values({
       id: isolatedItemId, requestId: isolatedRequestId, quantity: 1, unitOfMeasure: "unidad", status: "requested", createdAt: now, updatedAt: now,
     })
+    // CQ-1: la solicitud enviada es una sola fila de aprobación (no una «Revisar» más para quien la envió);
+    // el segundo pendiente de esta persona es un borrador propio.
+    await inMemoryDb.insert(schema.purchaseRequests).values({
+      id: nanoid(), code: `${isolatedRequestCode}-B`, worksiteId: isolatedWorksiteId, requesterId: assignerId,
+      status: "draft", requiredDate: "2026-07-24", createdAt: now, updatedAt: now,
+    })
     const scopedViewer = {
       user: {
         ...assignerSession.user,
-        permissions: ["requests:view_all", "approvals:approve"],
+        permissions: ["requests:view_all", "requests:create", "approvals:approve"],
         worksiteIds: [isolatedWorksiteId],
         isGlobal: false,
       },
@@ -214,7 +220,7 @@ describe("operational work queue and activity", () => {
     await expect(getOperationalWorkQueue(scopedViewer, { quick: "overdue" })).resolves.toMatchObject({ total: 2 })
     await expect(getOperationalWorkQueue(scopedViewer, { module: "aprobaciones" })).resolves.toMatchObject({
       total: 1,
-      items: [{ sourceId: isolatedItemId, sourceDueAt: "2026-07-24", assignee: null }],
+      items: [{ sourceId: isolatedRequestId, sourceDueAt: "2026-07-24", assignee: null }],
     })
     await expect(getOperationalWorkQueue(scopedViewer, { q: "sin coincidencia" })).resolves.toMatchObject({ total: 0 })
     await expect(getOperationalWorkQueue(scopedViewer, { q: isolatedRequestCode })).resolves.toMatchObject({ total: 2 })
@@ -223,7 +229,7 @@ describe("operational work queue and activity", () => {
       user: {
         ...scopedViewer.user,
         permissions: [
-          "requests:view_all", "approvals:approve", "purchasing:create_order", "purchasing:send_order",
+          "requests:view_all", "requests:create", "approvals:approve", "purchasing:create_order", "purchasing:send_order",
           "receiving:register_office", "receiving:register_faena", "deliveries:create",
           "prevention:pdtp:view", "prevention:capa:view", "prevention:inspections:view", "prevention:docs:view",
           "ppa:view", "sst:view",
@@ -321,7 +327,7 @@ describe("operational work queue and activity", () => {
     const sourceIds = new Set(queue.items.map((i) => i.sourceId))
 
     for (const c of cases) {
-      expect(sourceIds.has(c.itemId), `${c.requestType}/${c.status}/${c.itemStatus}`).toBe(c.visible)
+      expect(sourceIds.has(c.requestId), `${c.requestType}/${c.status}/${c.itemStatus}`).toBe(c.visible)
     }
 
     // Y ninguna etiqueta cruda del inglés se filtra a la UI.

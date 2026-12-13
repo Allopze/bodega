@@ -133,6 +133,7 @@ export const pgliteTestFiles = [
   "lib/__tests__/pend-003-cta-seguimiento-sst.test.ts",
   "lib/__tests__/operational-work-queue-capa-duplicada.test.ts",
   "lib/__tests__/operational-work-queue-row-identity.test.ts",
+  "lib/__tests__/operational-work-queue-mias-pglite.test.ts",
   // MIPER F3 (§9.1): el tipo MIPER en la cola «Mi trabajo» —ocurrencias vencidas
   // y matrices esperando firma— y en la atención de Prevención.
   "lib/__tests__/miper-work-queue.test.ts",

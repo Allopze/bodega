@@ -118,6 +118,7 @@ export function WorkQueueWorkbench({ result }: WorkQueueWorkbenchProps) {
   // Una sola lectura por render: todas las filas comparan contra la misma fecha.
   const today = chileToday()
   const activeQuick = searchParams.get("quick") ?? "all"
+  const activeView = searchParams.get("vista") === "equipo" ? "team" : "mine"
   const activeFilters = ["q", "module", "faena", "estado", "priority", "quick"].filter((key) => {
     const value = searchParams.get(key)
     return value && value !== "all"
@@ -182,6 +183,22 @@ export function WorkQueueWorkbench({ result }: WorkQueueWorkbenchProps) {
         {/* Lupa, no embudo: el embudo significa filtrar y este botón busca. */}
         <Button type="submit" variant="secondary" size="sm"><MagnifyingGlass size={14} />Buscar</Button>
       </form>
+
+      {/* «Mías» es la vista por defecto (D1): lo asignado a otra persona queda a un clic, en «Del equipo». */}
+      <div className="flex flex-wrap gap-1" role="group" aria-label="De quién son los pendientes">
+        {([["mine", `Mías (${result.summary.viewMine})`, null], ["team", `Del equipo (+${result.summary.otherCount})`, "equipo"]] as const).map(([value, label, param]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={activeView === value}
+            onClick={() => update({ vista: param })}
+            className={cn(
+              "flex h-9 shrink-0 items-center rounded-[var(--radius)] border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]",
+              activeView === value ? "border-[var(--color-primary)] bg-[var(--color-primary-tint)] text-[var(--color-primary-ink)]" : "border-[var(--color-border)] text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)]",
+            )}
+          >{label}</button>
+        ))}
+      </div>
 
       <div className="flex flex-wrap gap-1 pb-1" aria-label="Vistas rápidas de pendientes">
         {QUICK_FILTERS.map(([value, label]) => {

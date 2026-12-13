@@ -20,6 +20,23 @@
  * completar.
  */
 
+/**
+ * Convención de la cola (B-COLA).
+ *
+ * - **Una fuente, un archivo.** Las fuentes nuevas viven en `lib/services/operational-work-queue-<fuente>.ts`
+ *   y en `operational-work-queue.ts` sólo agregan una línea `add()`.
+ * - **Permiso por fila.** La rama se abre con el permiso de la ACCIÓN (este catálogo), y quien arma la fuente
+ *   calcula booleanos desde `session.user.permissions` y los usa dentro del SQL (`miper` con o sin ejecución,
+ *   inspecciones por estado). Una fila sólo existe si esa sesión puede completarla.
+ * - **Una fila por tarea.** `source_type:source_id:action_key` es único: una solicitud con diez ítems por
+ *   aprobar es UNA fila, y quien envió la solicitud no la ve como pendiente suya.
+ * - **«Mías» y «Del equipo».** El trabajo de EJECUCIÓN con dueño nominal ajeno se oculta en «Mías»
+ *   (`teamRowSql`, en `operational-work-queue.ts`); revisar, verificar o aprobar nunca lo hace.
+ *
+ * `work-queue-eligibility-guard.test.ts` vigila que cada fuente declarada tenga su permiso y que el aviso
+ * y la cola no se separen.
+ */
+
 /** Las ramas de la cola cuya elegibilidad no se resolvía por la acción. */
 export type WorkQueueSource =
   | "pdtp"
@@ -37,6 +54,7 @@ export type WorkQueueSource =
   | "mant_ot_execute"
   | "mant_np"
   | "mant_review"
+  | "solicitud_borrador"
 
 /**
  * El permiso que exige de verdad el destino de la CTA de cada rama. Cada uno
@@ -133,6 +151,8 @@ export const WORK_QUEUE_ACTION_PERMISSIONS: Record<WorkQueueSource, readonly str
   mant_ot_execute: ["mant:ot:execute"],
   mant_np: ["mant:np:manage"],
   mant_review: ["mant:records:review"],
+  // «Completar solicitud»: terminar y enviar un borrador propio (`submit.ts`, `requests:create`).
+  solicitud_borrador: ["requests:create"],
 }
 
 /**
