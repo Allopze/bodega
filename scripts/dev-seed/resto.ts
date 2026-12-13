@@ -41,7 +41,7 @@ const SKIP = new Set([
 
 /** Catálogo y fichas de mantención a partir de los vehículos sintéticos. */
 export async function seedMantencionSintetica(context: SeedContext): Promise<SeedResult> {
-  const { db, apply, log } = context
+  const { db, apply, log, actors } = context
   const notes: string[] = []
 
   const [worksites, vehicles] = await Promise.all([
@@ -140,7 +140,7 @@ export async function seedMantencionSintetica(context: SeedContext): Promise<See
     return { domain: "resto", inserted: 0, skipped: data.equipos.length, notes: ["Mantención planificada."] }
   }
 
-  const report = await seedMantencion(db as unknown as Parameters<typeof seedMantencion>[0], data, { actorUserId: "dev-admin" })
+  const report = await seedMantencion(db as unknown as Parameters<typeof seedMantencion>[0], data, { actorUserId: actors.adminUserId })
   notes.push(`mantención: ${report.equipment.profilesCreated} fichas creadas, ${report.schedules.length} pautas`)
   notes.push(`equipos: ${report.equipment.created} creados, ${report.equipment.existing} existentes, ${report.equipment.skipped.length} omitidos`)
   for (const skipped of report.equipment.skipped.slice(0, 3)) notes.push(`${skipped.code}: ${skipped.reason}`)
