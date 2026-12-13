@@ -680,6 +680,13 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
     LEFT(${purchaseRequests.requiredDate}::text, 10) AS source_due_at,
     ${emptyAssignee} AS native_assignee_user_id, ${emptyAssignee} AS native_assignee_name`
 
+  // El borrador se completa con el permiso de SU tipo de solicitud, no con uno genérico.
+  const canSubmitDraft = (permission: string) => session.user.permissions.includes(permission)
+  const draftTypeAllowed = sql`(
+    (${purchaseRequests.requestType} = 'repuestos' AND ${canSubmitDraft("repuestos:submit")})
+    OR (${purchaseRequests.requestType} = 'servicios' AND ${canSubmitDraft("servicios:submit")})
+    OR (${purchaseRequests.requestType} NOT IN ('repuestos', 'servicios') AND ${canSubmitDraft("requests:create")})
+  )`
   if (canActOnQueueSource(session.user.permissions, "solicitud_borrador")) add("solicitudes", sql`
     SELECT 'purchase_request'::text AS source_type, ${purchaseRequests.id} AS source_id, 'complete'::text AS action_key,
       'solicitudes'::text AS module, ${purchaseRequests.code} AS code, ${requestTitle("Completar")} AS title,
@@ -692,6 +699,7 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
     WHERE ${inScope(purchaseRequests.worksiteId)}
       AND ${purchaseRequests.requesterId} = ${session.user.id}
       AND ${purchaseRequests.status} = 'draft'
+      AND ${draftTypeAllowed}
   `)
 
   const itemTitle = sql`COALESCE(${products.name}, ${purchaseRequestItems.productNameFree}, 'Ítem solicitado')`
@@ -1619,12 +1627,13 @@ function quickFilterSql(quick: OperationalQuickFilter, session: Session): SQL | 
  */
 function teamRowSql(session: Session, assigneeColumn: "assignee_user_id" | "native_assignee_user_id"): SQL {
   const assignee = sql.raw(assigneeColumn)
-  return sql`(${assignee} IS NOT NULL AND ${assignee} <> ${session.user.id} AND (
+  // COALESCE: un `status` nulo no debe sacar la fila de «Mías» y de «Del equipo» a la vez (NOT NULL).
+  return sql`COALESCE(${assignee} IS NOT NULL AND ${assignee} <> ${session.user.id} AND (
     (source_type = 'capa' AND status IN ('pending', 'in_progress', 'reopened'))
     OR (source_type = 'inspection' AND action_key = 'execute')
     OR (source_type = 'sst_document' AND action_key = 'renew')
     OR source_type IN ('miper_occurrence', 'pdtp_activity', 'pdtp_scheduled_instance', 'pdtp_obligation')
-  ))`
+  ), false)`
 }
 
 /** Filtros explícitos, sin el chip rápido: la base de los contadores. */

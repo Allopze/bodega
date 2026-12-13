@@ -283,7 +283,11 @@ export function WorkQueueWorkbench({ result }: WorkQueueWorkbenchProps) {
       )}
 
       {result.items.length === 0 ? (
+        activeView === "mine" && activeFilters === 0 && result.summary.otherCount > 0 ? (
+        <EmptyState compact title="No tienes pendientes propios" description={`Hay ${result.summary.otherCount} asignados a otras personas del equipo.`} action={<Button type="button" size="sm" onClick={() => update({ vista: "equipo" })}>Ver los del equipo</Button>} />
+      ) : (
         <EmptyState compact title="No hay pendientes con estos filtros" description="Cambia o limpia los filtros para revisar otras acciones disponibles." action={activeFilters > 0 ? <Button type="button" size="sm" onClick={() => router.replace(pathname)}>Limpiar filtros</Button> : undefined} />
+      )
       ) : (
         <>
           {/* A-21: la tabla tiene `min-w-[980px]`, así que en 390px las columnas

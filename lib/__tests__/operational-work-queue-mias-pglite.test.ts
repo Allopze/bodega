@@ -45,6 +45,7 @@ describe("cola operacional — una fila por solicitud y vista «Mías»", () => 
     // Solicitud enviada por mí con tres ítems por decidir, y un borrador mío.
     await inMemoryDb.insert(schema.purchaseRequests).values([
       { id: "req-env", code: "SOL-ENV", worksiteId: ws, requesterId: me, requestType: "epp", status: "submitted", createdAt: now, updatedAt: now },
+      { id: "req-rep", code: "SOL-REP", worksiteId: ws, requesterId: me, requestType: "repuestos", status: "draft", createdAt: now, updatedAt: now },
       { id: "req-bor", code: "SOL-BOR", worksiteId: ws, requesterId: me, requestType: "epp", status: "draft", createdAt: now, updatedAt: now },
     ])
     await inMemoryDb.insert(schema.purchaseRequestItems).values([0, 1, 2].map((n) => ({
@@ -66,6 +67,13 @@ describe("cola operacional — una fila por solicitud y vista «Mías»", () => 
   it("quien envió la solicitud no la ve como pendiente: sólo ve su borrador", async () => {
     const result = await getOperationalWorkQueue(session(me, ["requests:view_own", "requests:create"]), { module: "solicitudes" })
     expect(result.items.map((i) => [i.sourceId, i.actionKey])).toEqual([["req-bor", "complete"]])
+  })
+
+  it("el borrador se completa con el permiso de su tipo: repuestos pide repuestos:submit", async () => {
+    const ids = async (permissions: string[]) =>
+      (await getOperationalWorkQueue(session(me, permissions), { module: "solicitudes" })).items.map((i) => i.sourceId)
+    expect(await ids(["requests:view_own", "repuestos:submit"])).toEqual(["req-rep"])
+    expect((await ids(["requests:view_own", "requests:create", "repuestos:submit"])).sort()).toEqual(["req-bor", "req-rep"])
   })
 
   it("quien aprueba ve UNA fila por solicitud, aunque tenga tres ítems por decidir", async () => {

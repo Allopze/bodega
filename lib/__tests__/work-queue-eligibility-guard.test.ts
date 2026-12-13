@@ -17,7 +17,10 @@ describe("elegibilidad de la cola", () => {
     }
   })
 
-  it("el borrador propio se completa con el permiso de crear solicitudes", () => {
-    expect(WORK_QUEUE_ACTION_PERMISSIONS.solicitud_borrador).toEqual(["requests:create"])
+  // Hueco previo sin resolver: `prevention:pdtp:manage` no está en ALL_MODULE_PERMISSIONS.
+  it.todo("cada permiso de la cola existe en el catálogo de permisos")
+
+  it("el borrador propio se completa con el permiso de enviar de su tipo de solicitud", () => {
+    expect(WORK_QUEUE_ACTION_PERMISSIONS.solicitud_borrador).toEqual(["requests:create", "repuestos:submit", "servicios:submit"])
   })
 })

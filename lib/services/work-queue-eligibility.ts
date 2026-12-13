@@ -151,8 +151,9 @@ export const WORK_QUEUE_ACTION_PERMISSIONS: Record<WorkQueueSource, readonly str
   mant_ot_execute: ["mant:ot:execute"],
   mant_np: ["mant:np:manage"],
   mant_review: ["mant:records:review"],
-  // «Completar solicitud»: terminar y enviar un borrador propio (`submit.ts`, `requests:create`).
-  solicitud_borrador: ["requests:create"],
+  // «Completar solicitud»: terminar y enviar un borrador propio. El permiso depende del tipo
+  // (`lib/request-types.ts`): repuestos y servicios usan su `:submit`; EPP y otros, `requests:create`.
+  solicitud_borrador: ["requests:create", "repuestos:submit", "servicios:submit"],
 }
 
 /**
