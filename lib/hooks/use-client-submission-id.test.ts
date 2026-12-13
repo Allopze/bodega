@@ -35,6 +35,27 @@ describe("useClientSubmissionId", () => {
   })
 })
 
+describe("useClientSubmissionId peek/adopt", () => {
+  it("peek es null hasta estampar; adopt retoma el id de un borrador y rotate lo suelta", () => {
+    const { result } = renderHook(() => useClientSubmissionId())
+    expect(result.current.peek()).toBeNull()
+    result.current.adopt("abcdefghij1234567890")
+    expect(stamped(result.current)).toBe("abcdefghij1234567890")
+    expect(result.current.peek()).toBe("abcdefghij1234567890")
+    result.current.rotate()
+    expect(result.current.peek()).toBeNull()
+  })
+
+  it("adopt ignora un id malformado y no pisa el que ya está en uso", () => {
+    const { result } = renderHook(() => useClientSubmissionId())
+    result.current.adopt("'; drop")
+    expect(result.current.peek()).toBeNull()
+    const first = stamped(result.current)
+    result.current.adopt("abcdefghij1234567890")
+    expect(result.current.peek()).toBe(first)
+  })
+})
+
 describe("readClientSubmissionId", () => {
   it("descarta lo que no tiene la forma esperada", () => {
     expect(readClientSubmissionId(null)).toBeNull()
