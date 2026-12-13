@@ -1,5 +1,6 @@
 import { notifyManyUser, type CreateNotificationInput } from "@/lib/services/notification-create"
 import { resolveAppConnections } from "@/lib/services/notification-channels"
+import { logger } from "@/lib/logger"
 
 /**
  * Aviso de traspaso: a quien tiene la app del mecánico le llega con el enlace de la
@@ -16,7 +17,11 @@ export async function notifyHandoff(
   if (ids.length === 0) return
   const { appHref, appOnlyFor, ...base } = input
   const candidates = appOnlyFor ? ids.filter((id) => appOnlyFor.includes(id)) : ids
-  const inApp = await resolveAppConnections(candidates).catch(() => new Set<string>())
+  // Si la lectura falla, todos reciben el enlace de PC: el aviso no se pierde, pero queda en el log.
+  const inApp = await resolveAppConnections(candidates).catch((error: unknown) => {
+    logger.error("[notifications] notifyHandoff: no se pudo leer qué destinatarios tienen la app; se envía el enlace de PC", error)
+    return new Set<string>()
+  })
   const toApp = ids.filter((id) => inApp.has(id))
   const toPc = ids.filter((id) => !inApp.has(id))
   if (toApp.length > 0) await notifyManyUser(toApp, { ...base, entityHref: appHref })

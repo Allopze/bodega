@@ -36,7 +36,7 @@ export interface LocalDraftScope {
 }
 
 /** Nombres de campo que nunca se guardan: credenciales, firmas, tokens y claves. */
-const FORBIDDEN_FIELD = /token|signature|firma|password|contrase|secret|clave|csrf|clientsubmissionid/i
+const FORBIDDEN_FIELD = /token|signature|firma|password|contrase|secret(?!ari)|clave|csrf|clientsubmissionid/i
 
 function storageOf(mode: LocalDraftMode = "local"): Storage | null {
   try {

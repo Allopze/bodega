@@ -45,6 +45,11 @@ describe("local-form-draft", () => {
     expect(values).toEqual({ nota: "ok", pass: false })
   })
 
+  it("conserva campos de negocio que solo se parecen a un secreto (secretario del comité)", () => {
+    expect(sanitizeDraftValues({ secretarioId: "w-1", secretaria: "Ana", clientSecret: "x", secret_key: "y" }))
+      .toEqual({ secretarioId: "w-1", secretaria: "Ana" })
+  })
+
   it("modo session usa sessionStorage y no deja nada en localStorage", () => {
     writeLocalFormDraft("pub", { mode: "session", userId: null }, { a: "x" })
     expect(localStorage.length).toBe(0)
