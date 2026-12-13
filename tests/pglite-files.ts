@@ -247,6 +247,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/module-toggles.test.ts",
   "lib/__tests__/tae-import-ledger-scope.test.ts",
   "lib/__tests__/notification-permission-targeting.test.ts",
+  // B-AV: app conectada, dueños de la faena y permisos múltiples para los avisos de traspaso.
+  "lib/__tests__/notification-channels-pglite.test.ts",
   "lib/__tests__/notification-service.test.ts",
   "lib/__tests__/operational-assignments.test.ts",
   "lib/__tests__/pending-purchase-queue.test.ts",

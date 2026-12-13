@@ -31,7 +31,10 @@ vi.mock("@/lib/services/notification-targeting", () => ({
   getUserIdsWithPermission: vi.fn(async () => []),
   getUserIdsWithPermissionForWorksite: vi.fn(async () => ["u-jefe"]),
 }))
-vi.mock("@/lib/services/notifications", () => ({ createNotifications: (...args: unknown[]) => createNotifications(...args) }))
+vi.mock("@/lib/services/notifications", () => ({
+  createNotifications: (...args: unknown[]) => createNotifications(...args),
+  notifyManyUser: (...args: unknown[]) => createNotifications(...args),
+}))
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 
 await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
