@@ -6,6 +6,7 @@ const exportRecordAction = vi.fn()
 const downloaded = vi.fn()
 const observeRecordAction = vi.hoisted(() => vi.fn())
 const markReviewedAction = vi.hoisted(() => vi.fn())
+const requestVoidRecordAction = vi.hoisted(() => vi.fn())
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }))
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }))
@@ -13,6 +14,7 @@ vi.mock("@/app/(app)/mantencion/registros/[id]/actions", () => ({
   exportRecordAction: (...args: unknown[]) => exportRecordAction(...args),
   markRecordReviewedAction: (...args: unknown[]) => markReviewedAction(...args),
   observeRecordAction,
+  requestVoidRecordAction,
   voidRecordAction: vi.fn(),
 }))
 vi.mock("@/lib/toast", () => ({ toast: toastMock }))
@@ -93,6 +95,44 @@ describe("RecordActions: observar", () => {
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(trigger))
+  })
+})
+
+describe("RecordActions: pedir la anulación (AR-10)", () => {
+  it("quien no puede anular pero sí pedirlo ve «Pedir anulación» y no «Anular»", () => {
+    render(<RecordActions {...BASE} canRequestVoid />)
+    expect(screen.getByRole("button", { name: "Pedir anulación" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Anular" })).toBeNull()
+  })
+  it("quien puede anular ve «Anular» y no el pedido; sin ninguno de los dos, ninguno", () => {
+    const { unmount } = render(<RecordActions {...BASE} canVoid canRequestVoid />)
+    expect(screen.getByRole("button", { name: "Anular" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Pedir anulación" })).toBeNull()
+    unmount()
+    render(<RecordActions {...BASE} />)
+    expect(screen.queryByRole("button", { name: "Pedir anulación" })).toBeNull()
+  })
+  it("un registro anulado ya no se puede pedir anular", () => {
+    render(<RecordActions {...BASE} status="anulado" canRequestVoid />)
+    expect(screen.queryByRole("button", { name: "Pedir anulación" })).toBeNull()
+  })
+  it("el pedido va con el motivo y avisa con el mensaje del servidor", async () => {
+    requestVoidRecordAction.mockResolvedValue({ ok: true, message: "Pedido de anulación enviado (MP-BIO-0001)." })
+    render(<RecordActions {...BASE} canRequestVoid />)
+    fireEvent.click(screen.getByRole("button", { name: "Pedir anulación" }))
+    fireEvent.change(screen.getByLabelText(/¿Por qué debe anularse\?/), { target: { value: "Es un duplicado del anterior" } })
+    fireEvent.click(screen.getByRole("button", { name: "Enviar pedido" }))
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Pedido de anulación enviado (MP-BIO-0001)."))
+    expect(requestVoidRecordAction).toHaveBeenCalledWith({ recordId: "rec-1", reason: "Es un duplicado del anterior" })
+  })
+  it("si el servidor lo rechaza, el motivo se lee en el diálogo y no se cierra", async () => {
+    requestVoidRecordAction.mockResolvedValue({ ok: false, message: "No encontramos ese registro." })
+    render(<RecordActions {...BASE} canRequestVoid />)
+    fireEvent.click(screen.getByRole("button", { name: "Pedir anulación" }))
+    fireEvent.change(screen.getByLabelText(/¿Por qué debe anularse\?/), { target: { value: "Es un duplicado del anterior" } })
+    fireEvent.click(screen.getByRole("button", { name: "Enviar pedido" }))
+    expect(await screen.findByText("No encontramos ese registro.")).toBeTruthy()
+    expect(toastMock.success).not.toHaveBeenCalled()
   })
 })
 

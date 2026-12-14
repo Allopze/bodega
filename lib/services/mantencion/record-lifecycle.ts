@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
-import { mantRecordObservations, mantRecords, mantRecordVoids, mantWorkOrders } from "@/db/schema"
+import { auditLog, mantRecordObservations, mantRecords, mantRecordVoids, mantWorkOrders } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
@@ -11,6 +11,7 @@ import { REASON_MAX_LENGTH, REASON_MIN_LENGTH } from "@/lib/validation/reason-th
 import { canActOnRecord, canObserveRecord, hasMantPermission, recordVisibility, type MantViewer } from "./access"
 import { reverseRecordPartsTx } from "./parts"
 import { pdfRevision, pdfStorageName } from "./record-pdf"
+import { dispatchRecordNotifications, planRecordNotice, type RecordLifecycleResult, type RecordNotificationPlan } from "./record-notifications"
 import type { MantActionResult } from "./result"
 
 /**
@@ -22,6 +23,10 @@ import type { MantActionResult } from "./result"
  * valida permiso y alcance en el servidor y deja su rastro en la bitácora.
  * Quien llama (la server action de jefatura, el endpoint de sync) sólo reenvía:
  * ocultar un botón nunca es el control.
+ *
+ * Avisos: anular, observar, responder y pedir la anulación avisan a quien corresponde (`record-notifications.ts`).
+ * Cada función arma el plan DENTRO de la transacción, lo envía ella misma DESPUÉS del commit y lo devuelve en `notify`
+ * (el contrato de `reopenWorkOrder`): quien la llama no despacha nada; sólo `withoutNotify` si el resultado va al cliente.
  */
 
 const NOT_FOUND = "No encontramos ese registro."
@@ -43,6 +48,8 @@ interface LockedRecord {
   workOrderId: string | null
   /** PDF archivado de la revisión vigente (su nombre puede llevar huella). */
   pdfStorageKey: string | null
+  /** El equipo como se firmó: el código y el tipo que nombran al registro en los avisos. */
+  equipmentSnapshot: { code: string; type: string }
 }
 
 async function lockRecord(tx: Tx, recordId: string): Promise<LockedRecord | null> {
@@ -57,6 +64,7 @@ async function lockRecord(tx: Tx, recordId: string): Promise<LockedRecord | null
       executorUserId: mantRecords.executorUserId,
       workOrderId: mantRecords.workOrderId,
       pdfStorageKey: mantRecords.pdfStorageKey,
+      equipmentSnapshot: mantRecords.equipmentSnapshot,
     })
     .from(mantRecords)
     .where(eq(mantRecords.id, recordId))
@@ -148,7 +156,7 @@ async function closeOpenObservations(tx: Tx, recordIds: readonly string[], userI
 }
 
 /** Anular (regla 13): sólo jefatura, con motivo; el registro sigue visible y se excluye de lecturas y estados. */
-export async function voidRecord(input: { recordId: string; reason: string; viewer: MantViewer }): Promise<MantActionResult> {
+export async function voidRecord(input: { recordId: string; reason: string; viewer: MantViewer }): Promise<RecordLifecycleResult> {
   const { viewer } = input
   if (!hasMantPermission(viewer, "mant:records:void")) return { ok: false, message: "No tienes permiso para anular registros." }
   const reason = input.reason.trim()
@@ -158,6 +166,7 @@ export async function voidRecord(input: { recordId: string; reason: string; view
   // Los PDF archivados que dejan de valer se borran sólo cuando la anulación ya se confirmó (REG-6): si la
   // transacción falla, la fila sigue nombrándolos y no deben haber desaparecido.
   let obsoletePdfs: Array<string | null> = []
+  const notify: RecordNotificationPlan[] = []
   const result = await db.transaction(async (tx): Promise<MantActionResult> => {
     const record = await lockRecord(tx, input.recordId)
     if (!record || !canActOnRecord(recordVisibility(viewer), record)) return { ok: false, message: NOT_FOUND }
@@ -190,28 +199,34 @@ export async function voidRecord(input: { recordId: string; reason: string; view
       newState: { status: "anulado", ...(stock.reversed + stock.closedPending > 0 ? { stock: { reversed: stock.reversed, closedPending: stock.closedPending } } : {}) },
       reason,
     }, tx)
+    // Al mecánico que firmó o ejecutó el trabajo: el registro anulado ya no cuenta y puede que haya que rehacerlo.
+    notify.push(planRecordNotice("voided", record, viewer.userId, { detail: reason }))
     return { ok: true, message: `Registro ${label(record)} anulado.` }
   })
+  if (!result.ok) return result
   // El archivo de la revisión anterior ya no lo nombra la fila: se borra (best effort; la descarga lo regenera igual).
-  if (result.ok) await removePdfFiles(obsoletePdfs)
-  return result
+  await removePdfFiles(obsoletePdfs)
+  dispatchRecordNotifications(notify)
+  return { ...result, notify }
 }
 
 /** Observar (regla 14): supervisión en su faena, jefatura en todo su alcance. El registro queda «observado». */
-export async function observeRecord(input: { recordId: string; text: string; viewer: MantViewer }): Promise<MantActionResult> {
+export async function observeRecord(input: { recordId: string; text: string; viewer: MantViewer }): Promise<RecordLifecycleResult> {
   const { viewer } = input
   if (!hasMantPermission(viewer, "mant:records:observe")) return { ok: false, message: "No tienes permiso para observar registros." }
   const text = input.text.trim()
   if (text.length < 3) return { ok: false, field: "text", message: "Escribe la observación (al menos 3 letras)." }
   if (text.length > 2000) return { ok: false, field: "text", message: "La observación es demasiado larga (máximo 2.000 letras)." }
 
-  return db.transaction(async (tx): Promise<MantActionResult> => {
+  const notify: RecordNotificationPlan[] = []
+  const result = await db.transaction(async (tx): Promise<MantActionResult> => {
     const record = await lockRecord(tx, input.recordId)
     // Observar exige además poder LEER el registro, como anular o marcar revisado (auditoría 2026-11-11).
     if (!record || !canObserveRecord(viewer, record) || !canActOnRecord(recordVisibility(viewer), record)) return { ok: false, message: NOT_FOUND }
     if (record.status === "anulado") return { ok: false, message: `El registro ${label(record)} está anulado: ya no admite observaciones.` }
 
-    await tx.insert(mantRecordObservations).values({ id: nanoid(), recordId: record.id, text, userId: viewer.userId })
+    const observationId = nanoid()
+    await tx.insert(mantRecordObservations).values({ id: observationId, recordId: record.id, text, userId: viewer.userId })
     await tx.update(mantRecords).set({ review: "observado", updatedAt: sql`now()` }).where(eq(mantRecords.id, record.id))
     await recordAudit({
       userId: viewer.userId,
@@ -225,8 +240,13 @@ export async function observeRecord(input: { recordId: string; text: string; vie
       newState: { review: "observado", observation: text },
       reason: text,
     }, tx)
+    // Al mecánico, con el enlace a su app: antes se enteraba sólo si abría el inicio de la app.
+    notify.push(planRecordNotice("observed", record, viewer.userId, { observationId, detail: text }))
     return { ok: true, message: `Observación enviada al mecánico (${label(record)}).` }
   })
+  if (!result.ok) return result
+  dispatchRecordNotifications(notify)
+  return { ...result, notify }
 }
 
 /**
@@ -356,16 +376,18 @@ export async function markRecordsReviewed(input: { recordIds: readonly string[];
  * trabajo, y una sola vez. La respuesta queda en la bitácora; el estado de
  * revisión no cambia: lo cierra jefatura con «revisado».
  */
-export async function replyObservation(input: { observationId: string; response: string; userId: string }): Promise<MantActionResult> {
+export async function replyObservation(input: { observationId: string; response: string; userId: string }): Promise<RecordLifecycleResult> {
   const response = input.response.trim()
   if (response.length < 2) return { ok: false, field: "response", message: "Escribe tu respuesta." }
   if (response.length > 2000) return { ok: false, field: "response", message: "La respuesta es demasiado larga (máximo 2.000 letras)." }
 
-  return db.transaction(async (tx): Promise<MantActionResult> => {
+  const notify: RecordNotificationPlan[] = []
+  const result = await db.transaction(async (tx): Promise<MantActionResult> => {
     const [observation] = await tx
       .select({
         id: mantRecordObservations.id,
         recordId: mantRecordObservations.recordId,
+        observerUserId: mantRecordObservations.userId,
         response: mantRecordObservations.response,
         respondedBy: mantRecordObservations.respondedBy,
       })
@@ -398,6 +420,61 @@ export async function replyObservation(input: { observationId: string; response:
       oldState: { response: null },
       newState: { response },
     }, tx)
+    // A quien observó: antes tenía que abrir la pestaña «Observados» para saber si ya le contestaron.
+    notify.push(planRecordNotice("replied", record, input.userId, { observationId: observation.id, observerUserId: observation.observerUserId, detail: response }))
     return { ok: true, message: "Respuesta enviada." }
   })
+  if (!result.ok || notify.length === 0) return result
+  dispatchRecordNotifications(notify)
+  return { ...result, notify }
+}
+
+/** Entidad de la bitácora del pedido de anulación: una fila por quien lo pide y por registro. */
+export const VOID_REQUEST_ENTITY = "mant_record_void_request"
+
+/**
+ * Pedir la anulación (AR-10, decisión D15): la supervisión de faena puede observar y revisar pero no anular —anular
+ * devuelve stock e invalida el PDF—, así que en vez de escribirle al jefe «pide» desde el propio registro. No cambia el
+ * registro: deja el pedido con su motivo en la bitácora y avisa a quien anula en esa faena (`mant_records_void`). Lo
+ * que anula, anula con `voidRecord`, con su propio permiso. Quien ya puede anular no necesita pedirlo: se le dice.
+ *
+ * Mismo alcance que observar (`mant:records:observe` sobre su faena o su alcance global) y el mismo motivo mínimo que la
+ * anulación. Pedir dos veces el mismo registro no repite el aviso ni la fila de bitácora.
+ */
+export async function requestVoidRecord(input: { recordId: string; reason: string; viewer: MantViewer }): Promise<RecordLifecycleResult> {
+  const { viewer } = input
+  if (!hasMantPermission(viewer, "mant:records:observe")) return { ok: false, message: "No tienes permiso para pedir la anulación de registros." }
+  if (hasMantPermission(viewer, "mant:records:void")) return { ok: false, message: "Puedes anular el registro tú mismo: usa «Anular»." }
+  const reason = input.reason.trim()
+  if (reason.length < REASON_MIN_LENGTH) return { ok: false, field: "reason", message: `Escribe por qué debe anularse (al menos ${REASON_MIN_LENGTH} caracteres).` }
+  if (reason.length > REASON_MAX_LENGTH) return { ok: false, field: "reason", message: `El motivo es demasiado largo (máximo ${REASON_MAX_LENGTH} caracteres).` }
+
+  const notify: RecordNotificationPlan[] = []
+  const result = await db.transaction(async (tx): Promise<MantActionResult> => {
+    const record = await lockRecord(tx, input.recordId)
+    if (!record || !canObserveRecord(viewer, record) || !canActOnRecord(recordVisibility(viewer), record)) return { ok: false, message: NOT_FOUND }
+    if (record.status === "anulado") return { ok: false, message: `El registro ${label(record)} ya estaba anulado.` }
+    // Con el registro bloqueado, dos pedidos del mismo usuario se serializan: el segundo ve la fila del primero.
+    const [already] = await tx.select({ id: auditLog.id }).from(auditLog).where(and(
+      eq(auditLog.entityType, VOID_REQUEST_ENTITY), eq(auditLog.entityId, record.id), eq(auditLog.userId, viewer.userId),
+    )).limit(1)
+    if (already) return { ok: true, message: `Ya pediste anular ${label(record)}: avisamos a quien anula en la faena.` }
+
+    await recordAudit({
+      userId: viewer.userId,
+      userEmail: viewer.email ?? undefined,
+      action: "create",
+      entityType: VOID_REQUEST_ENTITY,
+      entityId: record.id,
+      entityCode: record.folio ?? undefined,
+      worksiteId: record.worksiteId,
+      newState: { status: record.status, review: record.review },
+      reason,
+    }, tx)
+    notify.push(planRecordNotice("void_requested", record, viewer.userId, { detail: reason }))
+    return { ok: true, message: `Pedido de anulación enviado (${label(record)}).` }
+  })
+  if (!result.ok || notify.length === 0) return result
+  dispatchRecordNotifications(notify)
+  return { ...result, notify }
 }

@@ -88,6 +88,7 @@ export const NOTIFICATION_TYPE_LABELS: Record<string, string> = {
   mant_record_observed: "Registro observado",
   mant_record_replied: "Observación respondida",
   mant_record_voided: "Registro anulado",
+  mant_record_void_requested: "Anulación de registro solicitada",
   mant_np_status: "Estado de nota de pedido",
   mant_sync_rejected: "Registro rechazado al sincronizar",
   mant_correction_requested: "Corrección solicitada",

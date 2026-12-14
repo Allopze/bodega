@@ -24,11 +24,12 @@ const ALERT_LINK = "inline-flex min-h-11 items-center font-medium underline unde
  * (la foto, las lecturas) o al registro que la explica. Todo es texto visible:
  * nada vive sólo en un `title`.
  */
-export function RecordAlerts({ detail, canConfirmMilestone = false }: { detail: RecordDetail; canConfirmMilestone?: boolean }) {
+export function RecordAlerts({ detail, canConfirmMilestone = false, canVoid = true, canRequestVoid = false }: { detail: RecordDetail; canConfirmMilestone?: boolean; canVoid?: boolean; canRequestVoid?: boolean }) {
   // «Confirmar hito» va en el mismo aviso que lo pide (antes estaba dos tarjetas más abajo, en «Hito»). La regla de
   // quién puede es la de siempre: `mant:schedules:manage` y actuar sobre el registro, y el servidor la vuelve a pedir.
   const confirmHere = canConfirmMilestone && detail.status === "vigente" && detail.milestone?.basis === "por_confirmar" && detail.milestoneCandidates.length > 0
-  const tags = recordAlertTags(detail, { canConfirmMilestone: confirmHere })
+  // Las alertas que piden anular le hablan a quien puede: quien no puede (la supervisión) lee «pide al jefe…» (AR-10, D15).
+  const tags = recordAlertTags(detail, { canConfirmMilestone: confirmHere, canVoid, canRequestVoid })
   if (tags.length === 0) return null
   return (
     <Callout

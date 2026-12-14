@@ -45,6 +45,28 @@ describe("alertas de un registro", () => {
     }
   })
 
+  it("a quien no puede anular le manda a la jefatura en vez de decirle «anúlalo» (AR-10)", () => {
+    const withAlerts = { ...clean, sinOrdenTrabajo: true, outOfWorksite: true, duplicateOf: { id: "rec-1", folio: "MP-BIO-0001" } }
+    const actions = (options?: Parameters<typeof recordAlertTags>[1]) => Object.fromEntries(recordAlertTags(withAlerts, options).map((tag) => [tag.key, tag.action]))
+    // Por omisión (el PDF, la lista) y con permiso: el texto de siempre.
+    for (const options of [undefined, { canVoid: true }]) {
+      const text = actions(options)
+      expect(text.workOrder).toContain("anúlalo y que lo registren de nuevo")
+      expect(text.outside).toContain("anula el registro")
+      expect(text.duplicate).toBe("Si es el mismo trabajo, anula uno de los dos.")
+    }
+    // Sin permiso y sin el botón: sólo manda a la jefatura.
+    const sin = actions({ canVoid: false })
+    expect(sin.workOrder).toContain("pide al jefe de mantención que lo anule y que lo registren de nuevo")
+    expect(sin.outside).toContain("pide al jefe de mantención que lo anule.")
+    expect(sin.duplicate).toBe("Si es el mismo trabajo, pide al jefe de mantención que anule uno de los dos.")
+    // Con el botón «Pedir anulación» a mano, lo nombra.
+    const pide = actions({ canVoid: false, canRequestVoid: true })
+    expect(pide.outside).toContain("pide al jefe de mantención que lo anule con «Pedir anulación»")
+    expect(pide.duplicate).toContain("anule uno de los dos con «Pedir anulación»")
+    for (const text of [sin, pide]) expect(Object.values(text).join(" ")).not.toMatch(/anúlalo|anula el registro|anula uno/)
+  })
+
   it("una pauta sin motivo lo dice y pide el motivo", () => {
     const [tag] = recordAlertTags({ ...clean, schedule: { name: "P", version: 1, intervalValue: 20_000, suggestedIntervalValue: 40_000, manualReason: null } })
     expect(tag!.message).toContain("Motivo: sin motivo registrado.")

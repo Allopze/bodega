@@ -1,0 +1,27 @@
+import { describe, expect, it, vi } from "vitest"
+
+vi.mock("@/db", () => ({ db: {} }))
+
+const { planRecordNotice, withoutNotify } = await import("./record-notifications")
+
+const record = {
+  id: "rec-1", folio: "MC-BIO-0001", worksiteId: "ws-bio", registeredBy: "u-firma", executorUserId: "u-ejecuta",
+  equipmentSnapshot: { code: "KA-135", type: "Camión" },
+}
+
+describe("avisos del registro firmado: el plan", () => {
+  it("quien firmó y quien ejecutó son los destinatarios del mecánico, sin repetirse", () => {
+    expect(planRecordNotice("observed", record, "u-sup", { observationId: "obs-1", detail: "Falta la foto" })).toEqual({
+      event: "observed", recordId: "rec-1", folio: "MC-BIO-0001", worksiteId: "ws-bio", actorUserId: "u-sup",
+      authorUserIds: ["u-firma", "u-ejecuta"], equipment: "KA-135 · Camión", observationId: "obs-1", detail: "Falta la foto",
+    })
+    expect(planRecordNotice("voided", { ...record, executorUserId: "u-firma" }, "u-jefe").authorUserIds).toEqual(["u-firma"])
+    expect(planRecordNotice("voided", { ...record, executorUserId: null }, "u-jefe").authorUserIds).toEqual(["u-firma"])
+  })
+
+  it("el resultado que sale al cliente no lleva los avisos (traen ids de personas)", () => {
+    const plan = planRecordNotice("voided", record, "u-jefe")
+    expect(withoutNotify({ ok: true, message: "Registro MC-BIO-0001 anulado.", notify: [plan] })).toEqual({ ok: true, message: "Registro MC-BIO-0001 anulado." })
+    expect(withoutNotify({ ok: false, message: "No encontramos ese registro." })).toEqual({ ok: false, message: "No encontramos ese registro." })
+  })
+})
