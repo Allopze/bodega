@@ -20,7 +20,6 @@ import {
   KARIN_MANUAL_CHANNELS,
   KARIN_NOTICE_MEDIUMS,
   KARIN_REPORT_KINDS,
-  KARIN_STEPS,
   karinCaseStage,
   karinDeadlineInstants,
   karinSemesterOf,
