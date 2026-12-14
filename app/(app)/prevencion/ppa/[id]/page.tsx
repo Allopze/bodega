@@ -97,7 +97,10 @@ export default async function PpaDetailPage({
       scope,
       permissions: session.user.permissions,
       viewerUserId: session.user.id,
-    }).catch(() => null) // quien sólo ve sus CAPA no ve la de este PPA si no es el responsable
+    }).catch((error: unknown) => {
+      if (error instanceof Error && error.message.includes("fuera de alcance")) return null
+      throw error
+    }) // quien sólo ve sus CAPA no ve la de este PPA si no es el responsable
     : null
 
   const answers = ppa.answersJson as PpaAnswers

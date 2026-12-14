@@ -60,6 +60,7 @@ describe("POST /api/prevencion/capa/evidence", () => {
       actionId: "capa-ajena",
       scope: { mode: "some", ids: ["ws-1"] },
       permissions: session.user.permissions,
+      viewerUserId: session.user.id,
     })
     expect(mockWriteBuffer).not.toHaveBeenCalled()
   })
