@@ -110,8 +110,8 @@ const GENDER_PARITY_RULE = "Art. 29 DS 44: paridad de género en los titulares."
 
 /** Texto para mostrar: «Verificar:» es la marca interna con que la certificación distingue el estado; quien lee no la necesita. */
 export function parityIssueMessage(detail: string): string {
-  if (!detail.startsWith(VERIFY_DETAIL_PREFIX)) return detail
-  const rest = detail.slice(VERIFY_DETAIL_PREFIX.length).trim()
+  if (!detail.includes(VERIFY_DETAIL_PREFIX)) return detail
+  const rest = detail.replaceAll(VERIFY_DETAIL_PREFIX, "").replace(/\s+/g, " ").trim()
   return rest.charAt(0).toUpperCase() + rest.slice(1)
 }
 

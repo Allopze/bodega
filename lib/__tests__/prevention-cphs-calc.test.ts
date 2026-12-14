@@ -130,6 +130,12 @@ describe("paridad del comité", () => {
     members[1] = { ...members[1]!, role: "presidente" }
     expect(assessCommitteeParity(members).issues.some((issue) => issue.kind === "duplicate_role")).toBe(true)
   })
+describe("parityIssueMessage", () => {
+  it("quita «Verificar:» también a mitad del texto", () => {
+    expect(parityIssueMessage("Faltan suplentes. Verificar: paridad de género.")).toBe("Faltan suplentes. paridad de género.")
+    expect(parityIssueMessage("Verificar: paridad de género.")).toBe("Paridad de género.")
+  })
+})
 })
 
 describe("quórum de la sesión", () => {

@@ -260,7 +260,7 @@ export function CommitteeDetail({
               >
                 <ResponsiveDataListField label="Cargo">{member.role ? MEMBER_ROLE_LABELS[member.role] ?? member.role : "—"}</ResponsiveDataListField>
                 <ResponsiveDataListField label="Sexo">{personSexLabel(member.sex)}</ResponsiveDataListField>
-                <ResponsiveDataListField label="Fuero (verificar)">{member.hasFuero ? "Sí" : "No"}</ResponsiveDataListField>
+                <ResponsiveDataListField label="Fuero">{member.hasFuero ? "Sí" : "No"}</ResponsiveDataListField>
               </ResponsiveDataListCard>
             ))}
           </div>
@@ -273,7 +273,7 @@ export function CommitteeDetail({
                   <TableHead>Asiento</TableHead>
                   <TableHead>Cargo</TableHead>
                   <TableHead>Sexo</TableHead>
-                  <TableHead>Fuero (verificar)</TableHead>
+                  <TableHead>Fuero</TableHead>
                   <TableHead>Estado</TableHead>
                   {canManage && <TableHead className="text-right">Acción</TableHead>}
                 </TableRow>

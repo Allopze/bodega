@@ -72,7 +72,7 @@ export default async function ComitePage({ params }: { params: Promise<{ committ
         breadcrumb={<Breadcrumbs items={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Prevención" },
-          { label: "CPHS", href: "/prevencion/cphs" },
+          { label: "Comités paritarios", href: "/prevencion/cphs" },
           { label: status.committee.name },
         ]} />}
       />

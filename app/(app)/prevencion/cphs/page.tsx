@@ -96,7 +96,7 @@ export default async function CphsPage({
         breadcrumb={<Breadcrumbs items={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Prevención", href: "/prevencion" },
-          { label: "CPHS" },
+          { label: "Comités paritarios" },
         ]} />}
         actions={<CphsCreateButton worksites={worksites} initialWorksiteId={initialWorksiteId} canManage={canManage} canReview={canReview} />}
       />

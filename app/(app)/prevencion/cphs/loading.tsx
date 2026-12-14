@@ -10,7 +10,7 @@ export default function Loading() {
         breadcrumb={
           <Breadcrumbs items={[
             { label: "Prevención", href: "/prevencion" },
-            { label: "CPHS" },
+            { label: "Comités paritarios" },
           ]} />
         }
       />
