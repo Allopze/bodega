@@ -41,6 +41,13 @@ import { DASHBOARD_GLOSSARY } from "../dashboard-glossary"
  */
 const COMPLIANCE_THRESHOLDS = { good: 80, warn: 50 } as const
 
+/** «A», «A y B», «A, B y 2 más»: una lista corta de nombres que no se corta en silencio. */
+function formatNames(names: readonly string[], shown = 3): string {
+  if (names.length <= shown) return names.length > 1 ? `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}` : (names[0] ?? "")
+  const rest = names.length - shown
+  return `${names.slice(0, shown).join(", ")} y ${rest} más`
+}
+
 export async function PreventionSection({ session, worksiteScope, worksiteIds, currentYear }: DomainSectionsProps) {
   const permissions = session.user.permissions
   const has = (permission: string) => permissions.includes(permission)
@@ -114,20 +121,30 @@ export async function PreventionSection({ session, worksiteScope, worksiteIds, c
     .filter((row) => row.total > 0)
     .map((row) => ({ key: row.key, label: row.label, value: pct(row.covered, row.total), detail: `${row.covered} de ${row.total}`, href: PORTFOLIO_PATH }))
 
-  // Sin plan (`percent` null) la faena cuenta 0 %, igual que antes: es el
-  // comportamiento histórico del ranking y no se reinterpreta acá.
-  const pdtpRows: RankedListItem[] = (pdtpByWorksite?.perWorksite ?? [])
+  // A11 (PD-1): una faena sin actividades planificadas ("0 de 0") no tiene un 0 % de cumplimiento, no tiene
+  // plan. Contarla como 0 % la mandaba a la cabeza del ranking de «peor primero» y mezclaba lo que no se mide
+  // con lo que se incumple. Sale del ranking y se nombra aparte, en gris, debajo de él.
+  const pdtpEntries = (pdtpByWorksite?.perWorksite ?? [])
     .filter((entry) => entry.indicators !== null)
     .map((entry) => ({
+      worksiteId: entry.worksiteId,
+      name: worksiteNames.get(entry.worksiteId) ?? entry.worksiteId,
+      annual: entry.indicators!.annual,
+    }))
+  const pdtpUnplanned = pdtpEntries.filter((entry) => entry.annual.planned === 0).map((entry) => entry.name)
+  const pdtpRows: RankedListItem[] = pdtpEntries
+    .filter((entry) => entry.annual.planned > 0)
+    .map((entry) => ({
       key: entry.worksiteId,
-      label: worksiteNames.get(entry.worksiteId) ?? entry.worksiteId,
-      value: Math.round((entry.indicators!.annual.percent ?? 0) * 100),
-      detail: `${entry.indicators!.annual.executed} de ${entry.indicators!.annual.planned}`,
+      label: entry.name,
+      value: Math.round((entry.annual.percent ?? 0) * 100),
+      detail: `${entry.annual.executed} de ${entry.annual.planned}`,
       // La ficha del programa ya acepta `?faena=`: la fila lleva al detalle de esa faena.
       href: `/prevencion/pdtp?anio=${pdtpYear}&faena=${entry.worksiteId}`,
     }))
-  // Todas en 0 %: un ranking de barras vacías no compara nada (A4).
-  const pdtpAllZero = pdtpRows.length > 0 && pdtpRows.every((row) => row.value === 0)
+  // Todas en 0 %: un ranking de barras vacías no compara nada (A4). Sin ninguna faena con plan tampoco hay
+  // qué comparar, y el estado vacío lo dice con esas palabras en vez de afirmar que nadie avanzó.
+  const pdtpAllZero = pdtpRows.every((row) => row.value === 0)
   // Aprobadores con pendientes van directo a la bandeja; el resto, a las actividades.
   const pdtpEmptyAction = canApprovePdtp && pdtpPending > 0
     ? { label: `Revisar las ${pdtpPending} por aprobar`, href: "/prevencion/pdtp/aprobaciones" }
@@ -148,7 +165,7 @@ export async function PreventionSection({ session, worksiteScope, worksiteIds, c
     { kind: "one", present: sstPoints.length > 0 },
     { kind: "one", present: matrixRows.length > 0 },
     { kind: "wide", present: materialEnvPoints.length > 0 },
-    { kind: "one", present: pdtpRows.length > 0 },
+    { kind: "one", present: pdtpEntries.length > 0 },
   ])
 
   return (
@@ -261,7 +278,7 @@ export async function PreventionSection({ session, worksiteScope, worksiteIds, c
             </ChartSlot>
           )}
           {materialEnvPoints.length > 0 && <ChartSlot span={materialSpan ?? "wide"}><MaterialEnvironmentalChart data={materialEnvPoints} /></ChartSlot>}
-          {pdtpRows.length > 0 && (
+          {pdtpEntries.length > 0 && (
             /* Una columna, junto a la cobertura MIPER: como lista ya no necesita
                el ancho de un gráfico de barras, y a ancho completo dejaba a la
                cobertura sola en su fila con media fila vacía. */
@@ -271,8 +288,10 @@ export async function PreventionSection({ session, worksiteScope, worksiteIds, c
                   <EmptyState
                     compact align="start" as="p" className="px-0 py-2"
                     icon={<ChartBar size={20} />}
-                    title={`Ninguna faena tiene avance acreditado en ${pdtpYear}`}
-                    description={`La comparación aparece cuando al menos una faena valide actividades del programa.${pdtpPending > 0 ? ` Hoy hay ${pdtpPending} ${pdtpPending === 1 ? "actividad esperando" : "actividades esperando"} aprobación.` : ""}`}
+                    title={pdtpRows.length === 0 ? `Ninguna faena tiene actividades planificadas en ${pdtpYear}` : `Ninguna faena tiene avance acreditado en ${pdtpYear}`}
+                    description={pdtpRows.length === 0
+                      ? "La comparación aparece cuando el programa planifica actividades para al menos una faena."
+                      : `La comparación aparece cuando al menos una faena valide actividades del programa.${pdtpPending > 0 ? ` Hoy hay ${pdtpPending} ${pdtpPending === 1 ? "actividad esperando" : "actividades esperando"} aprobación.` : ""}`}
                     action={<Button asChild size="sm"><Link href={pdtpEmptyAction.href}>{pdtpEmptyAction.label}</Link></Button>}
                   />
                 ) : (
@@ -283,6 +302,12 @@ export async function PreventionSection({ session, worksiteScope, worksiteIds, c
                     // (`slice(-8)`) dejaba fuera a la faena que más atención pedía.
                     moreHref={`/prevencion/pdtp?anio=${pdtpYear}`}
                   />
+                )}
+                {pdtpUnplanned.length > 0 && (
+                  // Gris y sin barra: no es un incumplimiento, es una faena a la que el programa no le planificó nada.
+                  <p className="mt-2 text-xs text-[var(--color-text-muted)]" data-testid="pdtp-unplanned">
+                    Sin plan en {pdtpYear}: {formatNames(pdtpUnplanned)}.
+                  </p>
                 )}
               </ChartFrame>
             </ChartSlot>
