@@ -507,7 +507,7 @@ function AddMemberDialog({ committeeId, eligibleWorkers, existingMemberNames }: 
                 <Field label="Cargo" hint="Opcional.">
                   <Select value={role} onValueChange={setRole}><SelectTrigger><SelectValue placeholder="Integrante" /></SelectTrigger><SelectContent><SelectItem value="_none">Integrante</SelectItem><SelectItem value="presidente">Presidente</SelectItem><SelectItem value="secretario">Secretario</SelectItem></SelectContent></Select><input type="hidden" name="role" value={role === "_none" ? "" : role} />
                 </Field>
-                <div className="mt-6"><Checkbox name="hasFuero" label="Con fuero (verificar con la Dirección del Trabajo)" /></div>
+                <div className="mt-6"><Checkbox name="hasFuero" label="Con fuero" /></div>
               </div>
               {/* El período del integrante es el mandato del comité (DS 54): no
                   se pide aparte porque no habría regla que lo aplicara. */}

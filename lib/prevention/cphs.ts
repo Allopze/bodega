@@ -108,11 +108,22 @@ export const VERIFY_DETAIL_PREFIX = "Verificar:"
 
 const GENDER_PARITY_RULE = "Art. 29 DS 44: paridad de género en los titulares."
 
-/** Texto para mostrar: «Verificar:» es la marca interna con que la certificación distingue el estado; quien lee no la necesita. */
+/**
+ * Texto para mostrar: «Verificar:» es la marca interna con que la certificación
+ * distingue el estado; quien lee no la necesita. Se quita en cualquier posición
+ * (el detalle de «Composición» junta varios hallazgos con un espacio) y la
+ * frase que seguía a la marca arranca con mayúscula.
+ */
 export function parityIssueMessage(detail: string): string {
   if (!detail.includes(VERIFY_DETAIL_PREFIX)) return detail
-  const rest = detail.replaceAll(VERIFY_DETAIL_PREFIX, "").replace(/\s+/g, " ").trim()
-  return rest.charAt(0).toUpperCase() + rest.slice(1)
+  return detail
+    .split(VERIFY_DETAIL_PREFIX)
+    .map((part, index) => {
+      const text = part.replace(/\s+/g, " ").trim()
+      return index === 0 ? text : text.charAt(0).toLocaleUpperCase("es-CL") + text.slice(1)
+    })
+    .filter(Boolean)
+    .join(" ")
 }
 
 export function assessCommitteeParity(

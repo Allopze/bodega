@@ -45,7 +45,7 @@ export function ParityNoteDialog({ committeeId, currentNote }: { committeeId: st
           <DialogHeader>
             <DialogTitle>Justificación de la paridad de género</DialogTitle>
             <DialogDescription>
-              Art. 29 DS 44: verificar paridad de género en los titulares. Deja constancia de por qué los titulares de las
+              Art. 29 DS 44: paridad de género entre los titulares. Deja constancia de por qué los titulares de las
               personas trabajadoras no incluyen un hombre y una mujer. Queda con fecha y con quien la registra.
             </DialogDescription>
           </DialogHeader>

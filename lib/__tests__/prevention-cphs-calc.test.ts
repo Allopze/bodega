@@ -130,12 +130,21 @@ describe("paridad del comité", () => {
     members[1] = { ...members[1]!, role: "presidente" }
     expect(assessCommitteeParity(members).issues.some((issue) => issue.kind === "duplicate_role")).toBe(true)
   })
-describe("parityIssueMessage", () => {
-  it("quita «Verificar:» también a mitad del texto", () => {
-    expect(parityIssueMessage("Faltan suplentes. Verificar: paridad de género.")).toBe("Faltan suplentes. paridad de género.")
-    expect(parityIssueMessage("Verificar: paridad de género.")).toBe("Paridad de género.")
-  })
 })
+
+describe("parityIssueMessage", () => {
+  it("quita «Verificar:» al inicio y deja la frase con mayúscula", () => {
+    expect(parityIssueMessage("Verificar: falta el sexo registrado. Art. 29 DS 44.")).toBe("Falta el sexo registrado. Art. 29 DS 44.")
+  })
+
+  it("lo quita también a mitad del texto (hallazgos de varios tipos juntos)", () => {
+    expect(parityIssueMessage("Falta un suplente por cada titular. Verificar: no hay un hombre y una mujer. Art. 29 DS 44."))
+      .toBe("Falta un suplente por cada titular. No hay un hombre y una mujer. Art. 29 DS 44.")
+  })
+
+  it("sin la marca devuelve el texto tal cual", () => {
+    expect(parityIssueMessage("El comité no tiene presidente designado.")).toBe("El comité no tiene presidente designado.")
+  })
 })
 
 describe("quórum de la sesión", () => {

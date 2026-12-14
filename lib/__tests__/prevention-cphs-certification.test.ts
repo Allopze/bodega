@@ -111,7 +111,7 @@ describe("evaluación automática", () => {
   })
 
   it("sin paridad de género queda «Verificar» y no «Cumple»", () => {
-    const detail = "Verificar: falta el sexo registrado de al menos un titular de las personas trabajadoras. Art. 29 DS 44: verificar paridad de género en los titulares. Alcance exacto por verificar en LeyChile."
+    const detail = "Verificar: falta el sexo registrado de al menos un titular de las personas trabajadoras. Art. 29 DS 44: paridad de género entre los titulares."
     const evaluated = evaluateLevel("bronce", compliant({ parityValid: false, parityIssues: [detail], parityNeedsReview: true }), NO_MANUAL)
     const parity = evaluated.find((item) => item.code === "parity_valid")
     expect(parity).toMatchObject({ status: "not_met" })
