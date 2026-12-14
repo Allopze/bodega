@@ -204,3 +204,14 @@ export function capaVerificationConflict(args: {
   if (!args.permissions.includes("prevention:capa:override_segregation")) return "blocked"
   return (args.segregationExceptionReason?.trim().length ?? 0) < 10 ? "needs_reason" : null
 }
+
+/**
+ * Quién ve solo lo suyo (AR-6): el que tiene `capa:view` y puede completar pero no
+ * gestiona, verifica, cierra ni concilia (el jefe de terreno). Ve y completa las CAPA donde es
+ * el responsable; las demás de su faena no existen para él.
+ */
+export function capaViewIsOwnOnly(permissions: readonly string[]): boolean {
+  if (!permissions.includes("prevention:capa:complete")) return false
+  return !["manage", "verify", "close", "reconcile", "override_segregation"]
+    .some((name) => permissions.includes(`prevention:capa:${name}`))
+}

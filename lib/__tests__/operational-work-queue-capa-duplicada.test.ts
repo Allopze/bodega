@@ -170,4 +170,29 @@ describe("cola operacional — la acción del PDTP no se cuenta dos veces", () =
       .set({ status: "pending" })
       .where(eq(schema.preventionCapaActions.id, capaId))
   })
+
+  // RBAC-1: jefe_terreno recibe capa:complete; la cola solo le muestra las suyas.
+  it("quien solo completa (jefe de terreno) ve en la cola sus CAPA y no las ajenas", async () => {
+    await inMemoryDb.insert(schema.users).values({
+      id: "user-otro", name: "Otro", email: "otro@chome.cl",
+      hashedPassword: "hash", isActive: true, createdAt: now, updatedAt: now,
+    })
+    await inMemoryDb.insert(schema.preventionCapaActions).values({
+      id: "capa-ajena", code: "CAPA-DUP-002", sourceType: "inspection", sourceId: "x",
+      sourceItemId: "x-1", worksiteId,
+      finding: "Otro hallazgo", actionDescription: "Otra acción",
+      responsibleUserId: "user-otro", responsibleSnapshot: "x", responsibleRole: "x",
+      priority: "high", targetDate: `${year}-12-31`, status: "pending",
+      evidenceRequired: true, createdByUserId: userId, createdAt: now, updatedAt: now,
+    })
+    const jt = makeSession(["prevention:capa:view", "prevention:capa:complete"])
+    // «Del equipo» (view: team) es donde se vería la ajena si la rama no la filtrara.
+    const enEquipo = async (session: Session) =>
+      (await getOperationalWorkQueue(session, { view: "team" })).items.filter((item) => item.sourceType === "capa")
+    expect((await enEquipo(jt)).map((i) => i.sourceId)).toEqual([capaId])
+    expect(await getOperationalWorkCount(jt)).toBe(1)
+    // quien gestiona sigue viendo todas
+    expect(await enEquipo(makeSession(CAPA_ACTOR))).toHaveLength(2)
+    await inMemoryDb.delete(schema.preventionCapaActions).where(eq(schema.preventionCapaActions.id, "capa-ajena"))
+  })
 })

@@ -310,6 +310,10 @@ describe("auth bootstrap service", () => {
     for (const addition of additions) {
       expect(grants.some((grant) => grant.roleId === addition.roleId && grant.permissionId === addition.permissionId), addition.key).toBe(true)
     }
+    // Segregación: el jefe de terreno no gestiona, verifica ni cierra CAPA.
+    for (const name of ["manage", "verify", "close"]) {
+      expect(grants.some((grant) => grant.roleId === "rol-jt" && grant.permissionId === `p-prev-capa-${name}`), name).toBe(false)
+    }
   })
 
   it("las altas de repuestos para mantención no tocan la aprobación", () => {
