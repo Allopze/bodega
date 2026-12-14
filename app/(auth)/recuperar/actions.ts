@@ -1,5 +1,6 @@
 "use server"
 
+import { validRecoveryOrigin } from "@/lib/auth/recovery-origin"
 import { requestPasswordReset } from "@/lib/services/password-reset"
 import { resolveTrustedClientIp } from "@/lib/security/login-rate-limit-ip"
 import type { ActionState } from "@/lib/validation/masters"
@@ -31,7 +32,8 @@ export async function forgotPasswordAction(
   }
 
   // Always succeeds to prevent user enumeration
-  await requestPasswordReset(email)
+  // M11: el origen (lista blanca) viaja en el enlace del correo para que la recuperación no saque a quien viene de la app.
+  await requestPasswordReset(email, { origin: validRecoveryOrigin(formData.get("origen")) })
   await recordFailure(key) // count each request (not a "failure", just rate tracking)
 
   return {

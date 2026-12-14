@@ -9,11 +9,12 @@ import { Callout } from "@/components/ui/callout"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
+import { recoveryLoginHref, type RecoveryOrigin } from "@/lib/auth/recovery-origin"
 import { resetPasswordAction } from "./actions"
 
 const initialState = { ok: false as boolean, message: undefined as string | undefined }
 
-export function ResetPasswordForm({ token }: { token: string }) {
+export function ResetPasswordForm({ token, origin = null }: { token: string; origin?: RecoveryOrigin | null }) {
   const [state, formAction, isPending] = useFormAction(resetPasswordAction, { initialState: initialState })
 
   if (state.ok) {
@@ -22,7 +23,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
         <CheckCircle size={40} weight="fill" className="text-success" />
         <p className="text-center text-sm text-text-subtle">{state.message}</p>
         <Link
-          href="/login"
+          href={recoveryLoginHref(origin)}
           className="mt-2 text-sm font-medium text-[var(--color-primary-ink)] hover:underline"
         >
           Ir al inicio de sesión

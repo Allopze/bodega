@@ -50,4 +50,9 @@ describe("AppLogin (login propio de la app del mecánico)", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Escribe tu correo y tu contraseña.")
     expect(signIn).not.toHaveBeenCalled()
   })
+
+  it("«¿Olvidaste tu contraseña?» abre la recuperación con el origen de la app, para volver a ella (M11)", () => {
+    render(<AppLogin />)
+    expect(screen.getByRole("link", { name: "¿Olvidaste tu contraseña?" }).getAttribute("href")).toBe("/recuperar?origen=mantencion")
+  })
 })

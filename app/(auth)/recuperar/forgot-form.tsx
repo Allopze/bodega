@@ -9,11 +9,12 @@ import { Callout } from "@/components/ui/callout"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
+import { recoveryLoginHref, type RecoveryOrigin } from "@/lib/auth/recovery-origin"
 import { forgotPasswordAction } from "./actions"
 
 const initialState = { ok: false as boolean, message: undefined as string | undefined }
 
-export function ForgotPasswordForm() {
+export function ForgotPasswordForm({ origin = null }: { origin?: RecoveryOrigin | null } = {}) {
   const [state, formAction, isPending] = useFormAction(forgotPasswordAction, { initialState: initialState })
 
   if (state.ok) {
@@ -22,7 +23,7 @@ export function ForgotPasswordForm() {
         <CheckCircle size={40} weight="fill" className="text-success" />
         <p className="text-center text-sm text-text-subtle">{state.message}</p>
         <Link
-          href="/login"
+          href={recoveryLoginHref(origin)}
           className="mt-2 text-sm text-[var(--color-primary-ink)] hover:underline"
         >
           Volver al inicio de sesión
@@ -33,6 +34,7 @@ export function ForgotPasswordForm() {
 
   return (
     <form action={formAction} noValidate>
+      {origin ? <input type="hidden" name="origen" value={origin} /> : null}
       <FieldGroup>
         <Field
           label="Correo electrónico"

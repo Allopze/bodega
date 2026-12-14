@@ -77,6 +77,30 @@ describe("useLogin hook", () => {
     expect(mutationResult).toEqual({ ok: true })
   })
 
+  it("sin callbackUrl entra por «/», que decide el aterrizaje por permisos (M10)", async () => {
+    signInMock.mockResolvedValue({ ok: true, error: null } as never)
+    mockGet.mockReturnValue(null)
+
+    const { result } = renderHook(() => useLogin(), { wrapper: createWrapper() })
+    await act(async () => {
+      await result.current.mutateAsync({ email: "mecanico@example.com", password: "password123" })
+    })
+
+    expect(mockPush).toHaveBeenCalledWith("/")
+  })
+
+  it("con un callbackUrl explícito, ese destino manda", async () => {
+    signInMock.mockResolvedValue({ ok: true, error: null } as never)
+    mockGet.mockReturnValue("/mantencion/ot")
+
+    const { result } = renderHook(() => useLogin(), { wrapper: createWrapper() })
+    await act(async () => {
+      await result.current.mutateAsync({ email: "a@example.com", password: "password123" })
+    })
+
+    expect(mockPush).toHaveBeenCalledWith("/mantencion/ot")
+  })
+
   it("maps ip_rate_limited error correctly", async () => {
     signInMock.mockResolvedValue({ ok: false, error: "ip_rate_limited" } as never)
 

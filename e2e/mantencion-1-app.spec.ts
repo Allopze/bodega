@@ -914,6 +914,47 @@ test.describe("Pauta a usar", () => {
   })
 })
 
+test.describe("Aterrizaje y recuperación de la clave (M10, M11)", () => {
+  test("el mecánico que entra por el login de la plataforma cae en su app, y «Ir a la plataforma» abre el tablero sin rebotar", async ({ browser }) => {
+    const contexto = await nuevoContexto(browser, { width: 390, height: 844 })
+    try {
+      const pagina = await contexto.newPage()
+      // Login de escritorio sin `callbackUrl`: pasa por «/», que lo manda a su app (no al tablero de PC).
+      await login(pagina, MEC1)
+      await expect(pagina).toHaveURL(/\/m\/mantencion$/, { timeout: 30_000 })
+      // «/» con la sesión viva también.
+      await pagina.goto("/")
+      await expect(pagina).toHaveURL(/\/m\/mantencion$/, { timeout: 30_000 })
+      // El tablero sigue siendo accesible: la redirección no vive en /dashboard.
+      await pagina.goto("/dashboard")
+      await expect(pagina).toHaveURL(/\/dashboard$/)
+      await expect(pagina.getByRole("heading", { level: 1 })).toBeVisible()
+    } finally {
+      await contexto.close()
+    }
+  })
+
+  test("«¿Olvidaste tu contraseña?» de la app recupera la clave sin salir de ella: cada salida vuelve al ingreso de la app", async ({ browser }) => {
+    const contexto = await nuevoContexto(browser, { width: 390, height: 844 })
+    try {
+      const pagina = await contexto.newPage()
+      await pagina.goto("/m/mantencion/entrar")
+      await pagina.getByRole("link", { name: "¿Olvidaste tu contraseña?", exact: true }).click()
+      await expect(pagina).toHaveURL(/\/recuperar\?origen=mantencion$/)
+      await expect(pagina.getByRole("link", { name: /Volver al inicio de sesión/ })).toHaveAttribute("href", "/m/mantencion/entrar")
+      // Un enlace de recuperación inválido (con el origen) ofrece pedir otro y volver, dentro de la app.
+      await pagina.goto(`/recuperar/${"0".repeat(64)}?origen=mantencion`)
+      await expect(pagina.getByRole("link", { name: "Pedir otro enlace", exact: true })).toHaveAttribute("href", "/recuperar?origen=mantencion")
+      await expect(pagina.getByRole("link", { name: "Volver a iniciar sesión", exact: true })).toHaveAttribute("href", "/m/mantencion/entrar")
+      // Un origen que no está en la lista blanca cae al login de la plataforma.
+      await pagina.goto("/recuperar?origen=https://ejemplo.cl")
+      await expect(pagina.getByRole("link", { name: /Volver al inicio de sesión/ })).toHaveAttribute("href", "/login")
+    } finally {
+      await contexto.close()
+    }
+  })
+})
+
 test.describe("Limpieza", () => {
   test("9 · la jefatura anula las OT de la spec: los equipos vuelven a «Operativo» para las demás", async ({ browser }) => {
     test.skip(!ots.a, "Depende del escenario 1")

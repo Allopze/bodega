@@ -103,6 +103,23 @@ describe("recuperación de contraseña", () => {
       expect(rows[0]!.tokenHash).not.toContain(raw)
     })
 
+    /** M11: quien pide la recuperación desde la app del mecánico vuelve a ella: el enlace lleva el origen. */
+    it("con origen de la app del mecánico, el enlace del correo lo conserva y sigue siendo un token válido", async () => {
+      await requestPasswordReset("juan@test.cl", { origin: "mantencion" })
+
+      expect(sentEmails.at(-1)!.text).toMatch(/http:\/\/localhost:3001\/recuperar\/[0-9a-f]{64}\?origen=mantencion\b/)
+      expect((await validateResetToken(tokenFromLastEmail())).valid).toBe(true)
+    })
+
+    it("sin origen (o con uno inválido) el enlace queda como siempre, sin parámetros", async () => {
+      await requestPasswordReset("juan@test.cl")
+      expect(sentEmails.at(-1)!.text).toMatch(/\/recuperar\/[0-9a-f]{64}\n/)
+      expect(sentEmails.at(-1)!.text).not.toContain("origen=")
+
+      await requestPasswordReset("juan@test.cl", { origin: null })
+      expect(sentEmails.at(-1)!.text).not.toContain("origen=")
+    })
+
     it("pedirlo dos veces deja un solo enlace vivo: el anterior muere", async () => {
       await requestPasswordReset("juan@test.cl")
       const primero = tokenFromLastEmail()
