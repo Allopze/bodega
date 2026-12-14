@@ -5,10 +5,8 @@ import Link from "next/link"
 import { signIn } from "next-auth/react"
 import { authErrorMessage, GENERIC_LOGIN_ERROR } from "@/lib/hooks/use-login"
 import { normalizePassword } from "@/lib/auth/password-policy"
+import { mantAppOtHref, MANT_APP_PATH } from "@/lib/mantencion/app-links"
 import { IconAlert } from "./icons"
-
-/** A dónde vuelve siempre: la app, nunca el escritorio de la plataforma. */
-const APP_PATH = "/m/mantencion"
 
 /**
  * Login propio de la app del mecánico. Es la misma cuenta y la misma
@@ -19,7 +17,7 @@ const APP_PATH = "/m/mantencion"
  * Al entrar recarga la app entera (no navega dentro de la página): así la app
  * arranca limpia con la sesión nueva y el documento queda bajo el service worker.
  */
-export function AppLogin() {
+export function AppLogin({ ot = null }: { /** OT (UUID ya validado en el servidor) a la que vuelve al entrar. */ ot?: string | null } = {}) {
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
@@ -38,8 +36,7 @@ export function AppLogin() {
       const result = await signIn("credentials", { email, password, redirect: false })
       if (result?.error) { setError(authErrorMessage(result.error)); setPending(false); return }
       // Recarga entera a propósito (ver el comentario del componente).
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- recarga entera a propósito
-      window.location.assign(APP_PATH)
+      window.location.assign(mantAppOtHref(ot, MANT_APP_PATH))
     } catch {
       setError(navigator.onLine ? GENERIC_LOGIN_ERROR : "Necesitas señal para entrar la primera vez en este teléfono.")
       setPending(false)

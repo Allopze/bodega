@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { MANT_SIN_OT_MESSAGE, type AppHistoryRecord } from "@/lib/mantencion/contracts"
 import { plural } from "@/lib/mantencion/format"
 import { discardDraft } from "@/lib/mantencion/client/drafts"
@@ -26,6 +26,7 @@ import { PartsHomeSection } from "./parts-home"
 import { RecordDetailSheet } from "./record-detail-sheet"
 import { useDrafts } from "./use-drafts"
 import { useGreeting } from "./use-greeting"
+import { useOtLink } from "./use-ot-link"
 import { useFleetHistory } from "./use-history"
 import { Banner, firstName, initials } from "./ui"
 import { WorkshopSheet } from "./workshop-sheet"
@@ -116,6 +117,22 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
     const row = rows.find((entry) => entry.eq.id === vehicleId)
     return row ? equipmentLabel(row.eq) : null
   }
+
+  // `?ot=<uuid>`: abre esa OT. Si aún no está en el catálogo del teléfono, se refresca una vez y se reintenta (AV-2 g).
+  const { otId: linkedOt, clear: clearOtLink } = useOtLink()
+  const [otRefreshed, setOtRefreshed] = useState(false)
+  const otRefreshing = useRef(false)
+  useEffect(() => {
+    if (!linkedOt || !stored) return
+    if (otViews.mine.some((view) => view.ot.id === linkedOt)) { setOpenOt(linkedOt); clearOtLink(); return }
+    if (otRefreshed) { toast("Esa OT no está en tu lista. Actualiza o avisa a tu supervisor."); clearOtLink(); return }
+    if (otRefreshing.current) return
+    otRefreshing.current = true
+    // Sin señal no hay qué refrescar: se reintenta con lo que hay (y se avisa).
+    void (online ? refreshCatalog() : Promise.resolve()).finally(() => setOtRefreshed(true))
+    // `clearOtLink` cambia en cada render; la apertura depende sólo del enlace y del catálogo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedOt, stored, otViews, otRefreshed])
 
   const start = (kind: "P" | "C", vehicleId: string | null = null, workOrderId: string | null = null) => onStart(kind, vehicleId, workOrderId)
   /** «Registrar correctiva / preventiva» desde una OT: el equipo es el de la OT. */

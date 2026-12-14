@@ -34,6 +34,16 @@ describe("AppLogin (login propio de la app del mecánico)", () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/m/mantencion"))
   })
 
+  it("con una OT en el enlace, al entrar vuelve a esa OT", async () => {
+    signIn.mockResolvedValue({ ok: true })
+    const assign = vi.fn()
+    vi.stubGlobal("location", { ...window.location, assign })
+    const ot = "11111111-1111-4111-8111-111111111111"
+    render(<AppLogin ot={ot} />)
+    fill("mecanico@chome.cl", "buena")
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(`/m/mantencion?ot=${ot}`))
+  })
+
   it("sin correo o contraseña no llama al servidor", () => {
     render(<AppLogin />)
     fireEvent.click(screen.getByRole("button", { name: "Entrar" }))

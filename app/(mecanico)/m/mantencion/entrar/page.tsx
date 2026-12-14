@@ -3,6 +3,7 @@ import { redirect } from "next/navigation"
 import { auth } from "@/lib/auth/auth"
 import { can } from "@/lib/auth/can"
 import { isRouteOperational } from "@/lib/services/module-toggles"
+import { mantAppOtHref, validOtParam } from "@/lib/mantencion/app-links"
 import { AppLogin } from "@/components/mantencion/app/app-login"
 import { InstallPrompt } from "@/components/mantencion/app/install-prompt"
 import { MANT_APP_METADATA, MANT_APP_VIEWPORT } from "../app-metadata"
@@ -18,7 +19,8 @@ export const viewport: Viewport = MANT_APP_VIEWPORT
  * dato. Vive dentro del alcance del service worker (`/m/mantencion`), así que la
  * app instalada nunca salta al login de escritorio de la plataforma.
  */
-export default async function MantencionLoginPage() {
+export default async function MantencionLoginPage({ searchParams }: { searchParams?: Promise<{ ot?: string | string[] }> } = {}) {
+  const ot = validOtParam((await searchParams)?.ot)
   // Al ser pública, el proxy no aplica el interruptor del módulo: se pregunta aquí.
   if (!(await isRouteOperational("/m/mantencion"))) {
     return (
@@ -37,7 +39,7 @@ export default async function MantencionLoginPage() {
   }
 
   const session = await auth()
-  if (session && can(session, "mant:app:use")) redirect("/m/mantencion")
+  if (session && can(session, "mant:app:use")) redirect(mantAppOtHref(ot))
 
   return (
     <div className="mant-shell">
@@ -53,7 +55,7 @@ export default async function MantencionLoginPage() {
             </p>
           </div>
           <InstallPrompt />
-          <AppLogin />
+          <AppLogin ot={ot} />
         </div>
       </div>
     </div>

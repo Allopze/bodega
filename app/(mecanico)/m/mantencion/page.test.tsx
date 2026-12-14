@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vitest"
 const { requirePermission } = vi.hoisted(() => ({ requirePermission: vi.fn() }))
 
 vi.mock("@/lib/auth/can", () => ({ requirePermission }))
-vi.mock("next/navigation", () => ({ redirect: vi.fn() }))
+const { redirect } = vi.hoisted(() => ({ redirect: vi.fn() }))
+vi.mock("next/navigation", () => ({ redirect }))
 // Más de 40 caracteres: la página y la ruta de versión deben recortar igual.
 const { BUILD_ID_LARGO } = vi.hoisted(() => ({ BUILD_ID_LARGO: "2026-12-02T10:00:00Z-0123456789abcdef0123456789abcdef" }))
 vi.mock("@/lib/build-info", () => ({ BUILD_ID: BUILD_ID_LARGO }))
@@ -53,5 +54,26 @@ describe("la versión que entrega la página y la que publica el servidor (actua
     const element = await MantencionAppPage() as unknown as { props: { appVersion?: string } }
     const response = await getPublishedVersion(new Request("http://localhost/api/mantencion/sync/version", { headers: { authorization: "Bearer t" } }))
     expect((await response.json() as { version: string }).version).toBe(element.props.appVersion)
+  })
+})
+
+describe("enlace profundo ?ot= al entrar", () => {
+  const OT = "11111111-1111-4111-8111-111111111111"
+  async function redirigeA(ot: string | string[] | undefined) {
+    redirect.mockClear()
+    requirePermission.mockRejectedValueOnce(new Error("sin sesión"))
+    redirect.mockImplementationOnce(() => { throw new Error("NEXT_REDIRECT") }) // el real corta la ejecución
+    await MantencionAppPage({ searchParams: Promise.resolve({ ot }) }).catch(() => {})
+    return redirect.mock.calls[0]?.[0]
+  }
+
+  it("un ?ot= válido se conserva hacia el login", async () => {
+    expect(await redirigeA(OT)).toBe(`/m/mantencion/entrar?ot=${OT}`)
+  })
+
+  it("basura se descarta", async () => {
+    expect(await redirigeA("x' or 1=1")).toBe("/m/mantencion/entrar")
+    expect(await redirigeA([OT, OT])).toBe("/m/mantencion/entrar")
+    expect(await redirigeA(undefined)).toBe("/m/mantencion/entrar")
   })
 })
