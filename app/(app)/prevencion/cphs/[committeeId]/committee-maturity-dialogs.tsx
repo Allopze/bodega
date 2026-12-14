@@ -7,7 +7,7 @@ import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { useOperation } from "@/lib/hooks/use-operation"
-import { addMeetingGuestAction, markAgendaSentAction, markMinutesSentToManagementAction } from "../actions"
+import { addMeetingGuestAction, markMinutesSentToManagementAction } from "../actions"
 import { OperationMessage } from "@/components/prevention/operation-message"
 import { SignatureCapture } from "@/components/prevention/signature-capture"
 import type { SignatureCaptureInput } from "@/lib/prevention/signatures"
@@ -16,20 +16,6 @@ interface WorkerOption {
   id: string
   name: string
   position: string | null
-}
-
-/* ── Tabla previa (Plata) ─────────────────────────────────────────────────── */
-
-export function MarkAgendaSentButton({ meetingId }: { meetingId: string }) {
-  const operation = useOperation()
-  return (
-    <Button
-      size="sm" variant="ghost" disabled={operation.pending}
-      onClick={() => operation.run(() => markAgendaSentAction({ meetingId }))}
-    >
-      Marcar tabla enviada
-    </Button>
-  )
 }
 
 /* ── Entrega del acta a la gerencia (FUF 36: los acuerdos se comunican por escrito) ── */
@@ -62,8 +48,15 @@ export function MarkMinutesSentButton({ meetingId }: { meetingId: string }) {
 
 /* ── Invitado no integrante (Plata) ───────────────────────────────────────── */
 
-export function AddGuestDialog({ meetingId, eligibleWorkers }: { meetingId: string; eligibleWorkers: WorkerOption[] }) {
-  const [open, setOpen] = React.useState(false)
+/**
+ * Invitado a una sesión. Sin botón propio (CPHS-3, TB4): la fila de la sesión lo ofrece en su menú «⋯» y lo abre con `open`.
+ */
+export function AddGuestDialog({ meetingId, eligibleWorkers, open, onOpenChange }: {
+  meetingId: string
+  eligibleWorkers: WorkerOption[]
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   const [mode, setMode] = React.useState<"worker" | "external">("worker")
   const [workerId, setWorkerId] = React.useState("")
   const operation = useOperation()
@@ -75,11 +68,10 @@ export function AddGuestDialog({ meetingId, eligibleWorkers }: { meetingId: stri
       meetingId,
       workerId: mode === "worker" ? workerId : null,
       guestName: mode === "external" ? guestName : null,
-    }), () => { setOpen(false); setWorkerId("") })
+    }), () => { onOpenChange(false); setWorkerId("") })
   }
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><Button size="sm" variant="ghost">Agregar invitado</Button></DialogTrigger>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>

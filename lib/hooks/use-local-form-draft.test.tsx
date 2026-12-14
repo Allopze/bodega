@@ -47,4 +47,11 @@ describe("LocalDraftNotice", () => {
     rerender(<LocalDraftNotice status="idle" />)
     expect(screen.queryByRole("status")).toBeNull()
   })
+
+  it("en escritorio dice «este equipo» y no «este teléfono»", () => {
+    const { rerender } = render(<LocalDraftNotice status="saved" savedAt="2026-12-13T15:00:00Z" place="este equipo" />)
+    expect(screen.getByRole("status").textContent).toMatch(/Guardado en este equipo.*Aún no se envió/)
+    rerender(<LocalDraftNotice status="unavailable" place="este equipo" />)
+    expect(screen.getByRole("status").textContent).toMatch(/No se pudo guardar en este equipo/)
+  })
 })

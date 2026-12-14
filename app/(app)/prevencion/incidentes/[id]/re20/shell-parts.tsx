@@ -72,6 +72,16 @@ export function re20NextStepUrgency(deadlineState: Re20DeadlineState | null | un
  * La única acción esperada ahora: qué etapa, quién y cuándo vence. Naranja
  * (signal) sólo cuando el plazo está por vencer o vencido.
  */
+/**
+ * «Falta: …» del siguiente paso (IR-14, F77). Sólo baja a minúscula la primera letra de cada dato: pasar el rótulo entero por
+ * `toLowerCase()` convertía en minúscula el nombre de la persona que lleva el rótulo («…(prueba auditoria testigo uno)»).
+ */
+export function re20MissingSentence(missing: ReadonlyArray<{ label: string }>): string {
+  const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
+  const shown = missing.slice(0, 2).map((item) => lowerFirst(item.label)).join(" y ")
+  return `Falta: ${shown}${missing.length > 2 ? ` y ${missing.length - 2} más` : ""}.`
+}
+
 export function Re20NextStep({ ws, views }: { ws: Re20WorkspaceApi; views: Re20StageView[] }) {
   const next = views.find((view) => view.applicable && view.status !== "done")
   if (!next) {
@@ -86,9 +96,7 @@ export function Re20NextStep({ ws, views }: { ws: Re20WorkspaceApi; views: Re20S
   const owner = ownerOf(ws, next)
   const firstMissing = next.progress.missing[0]
   const onStage = ws.stage === next.id
-  const description = firstMissing
-    ? `Falta: ${next.progress.missing.slice(0, 2).map((item) => item.label.toLowerCase()).join(" y ")}${next.progress.missing.length > 2 ? ` y ${next.progress.missing.length - 2} más` : ""}.`
-    : next.summary
+  const description = firstMissing ? re20MissingSentence(next.progress.missing) : next.summary
   return (
     <section
       aria-labelledby="re20-next-step-title"

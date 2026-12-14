@@ -42,6 +42,7 @@ import {
   recordCommitteeElection,
   recordCommitteeParityNote,
   recordMemberOrientationCourse,
+  recordHeldCommitteeMeeting,
   registerCommitteeDelivery,
   replaceCommitteeMember,
   resignCommitteeMember,
@@ -70,10 +71,11 @@ const CPHS_UNIQUE_MESSAGES: Record<string, string> = {
   prevention_committee_commission_member_unique: "Ese integrante ya integra esta comisión.",
 }
 
-// La autorización se resuelve en cada acción, no dentro de este helper.
-async function run(access: CphsAccess, operation: (access: CphsAccess) => Promise<unknown>): Promise<ActionState> {
+// La autorización se resuelve en cada acción, no dentro de este helper. `payload` deja pasar al cliente lo que el servicio devolvió
+// y la pantalla necesita (PV-9b: a quién se avisó de la convocatoria), sin mezclar la fila entera en la respuesta.
+async function run<T>(access: CphsAccess, operation: (access: CphsAccess) => Promise<T>, payload?: (result: T) => Record<string, unknown>): Promise<ActionState> {
   try {
-    await operation(access)
+    const result = await operation(access)
     revalidatePath(BASE)
     // Sin esto un integrante o una sesión recién guardada sigue mostrando el
     // valor anterior al volver al detalle, porque la ruta dinámica no la
@@ -81,7 +83,7 @@ async function run(access: CphsAccess, operation: (access: CphsAccess) => Promis
     revalidatePath(`${BASE}/[committeeId]`, "page")
     revalidatePath(`${BASE}/[committeeId]/programa`, "page")
     revalidatePath(`${BASE}/[committeeId]/certificacion`, "page")
-    return { ok: true }
+    return payload ? { ok: true, data: payload(result) } : { ok: true }
   } catch (error) {
     if (error instanceof ZodError) return actionErrorResult(error, "Revisa los campos marcados.")
     return actionErrorResult(error, "No se pudo completar la operación.", { unique: CPHS_UNIQUE_MESSAGES })
@@ -103,13 +105,28 @@ export async function addCommitteeMemberAction(input: unknown): Promise<ActionSt
 export async function scheduleCommitteeMeetingAction(input: unknown): Promise<ActionState> {
   const guard = await guardPermission("prevention:cphs:manage")
   if (guard.error) return guard.error
-  return run(accessFromSession(guard.session), (access) => scheduleCommitteeMeeting(input, access))
+  return run(accessFromSession(guard.session), (access) => scheduleCommitteeMeeting(input, access), (meeting) => ({
+    notified: meeting.notified,
+    withoutAccount: meeting.withoutAccount,
+    ...(meeting.noticeFailed ? { noticeFailed: true } : {}),
+  }))
 }
 
 export async function closeCommitteeMeetingAction(input: unknown): Promise<ActionState> {
   const guard = await guardPermission("prevention:cphs:manage")
   if (guard.error) return guard.error
-  return run(accessFromSession(guard.session), (access) => closeCommitteeMeeting(input, access))
+  return run(accessFromSession(guard.session), (access) => closeCommitteeMeeting(input, access), (result) => ({ postAccident: result.postAccident }))
+}
+
+/** CPHS-5: convocar y cerrar el acta de una sesión que ya ocurrió, en un solo paso. No avisa a nadie: no se convoca a una sesión pasada. */
+export async function recordHeldCommitteeMeetingAction(input: unknown): Promise<ActionState> {
+  const guard = await guardPermission("prevention:cphs:manage")
+  if (guard.error) return guard.error
+  return run(accessFromSession(guard.session), (access) => recordHeldCommitteeMeeting(input, access), (result) => ({
+    meetingId: result.meeting.id,
+    code: result.meeting.code,
+    postAccident: result.postAccident,
+  }))
 }
 
 export async function createManagementReviewAction(input: unknown): Promise<ActionState> {

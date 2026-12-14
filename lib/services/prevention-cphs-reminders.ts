@@ -1,8 +1,9 @@
-import { and, eq, inArray, isNull, max } from "drizzle-orm"
+import { and, eq, inArray, isNull, max, sql } from "drizzle-orm"
 import { logger } from "@/lib/logger"
 import { db } from "@/db"
 import {
   preventionCommitteeElections,
+  preventionCommitteeMeetingSuggestions,
   preventionCommitteeMeetings,
   preventionCommitteeProgramActivities,
   preventionCommitteePrograms,
@@ -11,13 +12,15 @@ import {
 import { assessMeetingCadence, isMandateExpired } from "@/lib/prevention/cphs"
 import { activityDeadline } from "@/lib/prevention/cphs-program"
 import { assessDtRegistration } from "@/lib/prevention/cphs-election"
+import { EXTRAORDINARY_MEETING_REASON_LABEL, type ExtraordinaryMeetingReason } from "@/lib/prevention/cphs-deliveries"
 import { expireLapsedCommittees } from "@/lib/services/prevention-cphs"
+import { resolveWorksiteOwners } from "@/lib/services/notification-owners"
 import { sweepPreventiveOrganizationObligations } from "@/lib/services/pdtp-adapters/preventive-organization-connector"
 import {
   createNotifications,
   getUserIdsWithPermissionForWorksite,
 } from "@/lib/services/notifications"
-import { todayInChile } from "@/lib/utils"
+import { formatDate, todayInChile } from "@/lib/utils"
 
 export interface CphsReminderResult {
   expiredCommittees: number
@@ -26,6 +29,10 @@ export interface CphsReminderResult {
   overdueActivities: number
   /** Actas de elección sin registrar en la DT a 5 o 1 día hábil del plazo, o ya vencidas. */
   dtRegistrationWarnings: number
+  /** Sesiones convocadas cuya acta sigue sin cerrarse a 3 o 7 días de su fecha (PV-10, F58). */
+  minutesReminders: number
+  /** Reuniones extraordinarias sin citar ni descartar a 3 o 7 días de nacer la sugerencia (PV-10, F47). */
+  suggestionReminders: number
   notifiedUsers: number
   /**
    * Obligaciones de la N°11 abiertas por el barrido de organización preventiva:
@@ -38,6 +45,19 @@ export interface CphsReminderResult {
 
 /** Registro del acta en la DT (art. 36 DS 44): avisa a 5 y a 1 día hábil del vencimiento, y todos los días hábiles de atraso, por mes. */
 const DT_REGISTRATION_WARNING_BUSINESS_DAYS = [5, 1] as const
+
+/** Una sesión sin acta o una reunión extraordinaria sin decidir recuerda a los 3 y a los 7 días (PV-10). */
+const PENDING_REMINDER_DAYS = [3, 7] as const
+
+/** El umbral más alto que ya se cruzó: a 5 días avisa «3», a 12 avisa «7». Cada umbral se avisa una sola vez. */
+export function selectPendingReminderThreshold(daysPending: number): 3 | 7 | null {
+  return [...PENDING_REMINDER_DAYS].reverse().find((days) => daysPending >= days) ?? null
+}
+
+/** Días corridos entre dos fechas civiles `YYYY-MM-DD`. */
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
+}
 
 /** Avisos escalonados: a 60, 30 y 7 días el mensaje cambia y el dedupe también. */
 const MANDATE_WARNING_DAYS = [60, 30, 7] as const
@@ -88,9 +108,11 @@ export async function runPreventionCphsReminders(): Promise<CphsReminderResult> 
   let cadenceWarnings = 0
   let overdueActivities = 0
   let dtRegistrationWarnings = 0
+  let minutesReminders = 0
+  let suggestionReminders = 0
 
   if (committees.length === 0) {
-    return { expiredCommittees: expired, mandateWarnings, cadenceWarnings, overdueActivities, dtRegistrationWarnings, notifiedUsers: 0, preventiveOrganization, errors }
+    return { expiredCommittees: expired, mandateWarnings, cadenceWarnings, overdueActivities, dtRegistrationWarnings, minutesReminders, suggestionReminders, notifiedUsers: 0, preventiveOrganization, errors }
   }
 
   const committeeIds = committees.map((row) => row.id)
@@ -237,12 +259,104 @@ export async function runPreventionCphsReminders(): Promise<CphsReminderResult> 
     }
   }
 
+  // PV-10: lo que la cola de «Mis pendientes» ya muestra (`operational-work-queue-cphs.ts`) recuerda también por aviso a los 3 y
+  // a los 7 días. A quien convoca el comité (`cphs_manage`: local primero), con la misma `dedupeKey` por umbral.
+  const [pendingMinutes, pendingSuggestions] = await Promise.all([
+    db.select({
+      id: preventionCommitteeMeetings.id,
+      code: preventionCommitteeMeetings.code,
+      committeeId: preventionCommitteeMeetings.committeeId,
+      // El día de Chile de la sesión, calculado en la base: el texto de un instante cambia con la zona del proceso.
+      scheduledOn: sql<string>`to_char(${preventionCommitteeMeetings.scheduledFor} at time zone 'America/Santiago', 'YYYY-MM-DD')`,
+    })
+      .from(preventionCommitteeMeetings)
+      .where(and(
+        inArray(preventionCommitteeMeetings.committeeId, committeeIds),
+        eq(preventionCommitteeMeetings.status, "scheduled"),
+        sql`${preventionCommitteeMeetings.scheduledFor} <= now()`,
+      )),
+    db.select({
+      id: preventionCommitteeMeetingSuggestions.id,
+      committeeId: preventionCommitteeMeetingSuggestions.committeeId,
+      reason: preventionCommitteeMeetingSuggestions.reason,
+      createdOn: sql<string>`to_char(${preventionCommitteeMeetingSuggestions.createdAt} at time zone 'America/Santiago', 'YYYY-MM-DD')`,
+    })
+      .from(preventionCommitteeMeetingSuggestions)
+      .where(and(
+        inArray(preventionCommitteeMeetingSuggestions.committeeId, committeeIds),
+        isNull(preventionCommitteeMeetingSuggestions.resolvedMeetingId),
+        isNull(preventionCommitteeMeetingSuggestions.dismissedAt),
+      )),
+  ])
+  const ownersByWorksite = new Map<string, Promise<string[]>>()
+  const ownersOf = (worksiteId: string) => {
+    let owners = ownersByWorksite.get(worksiteId)
+    if (!owners) { owners = resolveWorksiteOwners("cphs_manage", worksiteId); ownersByWorksite.set(worksiteId, owners) }
+    return owners
+  }
+
+  for (const row of pendingMinutes) {
+    try {
+      const committee = committeeById.get(row.committeeId)
+      if (!committee) continue
+      const daysPending = daysBetween(row.scheduledOn, today)
+      const threshold = selectPendingReminderThreshold(daysPending)
+      if (threshold === null) continue
+      const recipients = await ownersOf(committee.worksiteId)
+      if (recipients.length === 0) continue
+
+      minutesReminders++
+      recipients.forEach((id) => notified.add(id))
+      await createNotifications(recipients, {
+        type: "system_alert",
+        title: `Falta cerrar el acta de la sesión ${row.code} del ${formatDate(row.scheduledOn)}`,
+        body: `La sesión se convocó para esa fecha y su acta sigue sin cerrarse (${daysPending} días). Ciérrala con la asistencia y los acuerdos, o cancela la convocatoria si no se realizó (art. 39 DS 44).`,
+        entityType: "prevention_committee_meeting",
+        entityId: row.id,
+        entityHref: `/prevencion/cphs/${committee.id}#sesiones`,
+        dedupeKey: `cphs-minutes-due:${row.id}:${threshold}`,
+      })
+    } catch (error) {
+      errors++
+      logger.error("[prevention-cphs-reminders] entidad omitida por error", error)
+    }
+  }
+
+  for (const row of pendingSuggestions) {
+    try {
+      const committee = committeeById.get(row.committeeId)
+      if (!committee) continue
+      const daysPending = daysBetween(row.createdOn, today)
+      const threshold = selectPendingReminderThreshold(daysPending)
+      if (threshold === null) continue
+      const recipients = await ownersOf(committee.worksiteId)
+      if (recipients.length === 0) continue
+
+      suggestionReminders++
+      recipients.forEach((id) => notified.add(id))
+      await createNotifications(recipients, {
+        type: "system_alert",
+        title: `Reunión extraordinaria sin decidir: ${EXTRAORDINARY_MEETING_REASON_LABEL[row.reason as ExtraordinaryMeetingReason] ?? row.reason}`,
+        body: `Hace ${daysPending} días que el comité debe citarla o descartarla con motivo (art. 39 DS 44).`,
+        entityType: "prevention_committee",
+        entityId: committee.id,
+        entityHref: `/prevencion/cphs/${committee.id}#reuniones-pendientes`,
+        dedupeKey: `cphs-suggestion-due:${row.id}:${threshold}`,
+      })
+    } catch (error) {
+      errors++
+      logger.error("[prevention-cphs-reminders] entidad omitida por error", error)
+    }
+  }
+
   return {
     expiredCommittees: expired,
     mandateWarnings,
     cadenceWarnings,
     overdueActivities,
     dtRegistrationWarnings,
+    minutesReminders,
+    suggestionReminders,
     notifiedUsers: notified.size,
     preventiveOrganization,
     errors

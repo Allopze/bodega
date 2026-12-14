@@ -197,8 +197,17 @@ export function ReplaceMemberDialog({ memberId, workerName, eligibleWorkers, exi
 
 /* ── Cancelar sesión ──────────────────────────────────────────────────────── */
 
-export function CancelMeetingDialog({ meetingId, code, version }: { meetingId: string; code: string; version: number }) {
-  const [open, setOpen] = React.useState(false)
+/**
+ * Cancelar una convocatoria. Sin botón propio (CPHS-3, TB4): la fila de la sesión lo ofrece en su menú «⋯» y lo abre con
+ * `open`, así que el cuadro vive fuera del menú y no se desmonta cuando éste se cierra.
+ */
+export function CancelMeetingDialog({ meetingId, code, version, open, onOpenChange }: {
+  meetingId: string
+  code: string
+  version: number
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   const operation = useOperation()
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -207,11 +216,10 @@ export function CancelMeetingDialog({ meetingId, code, version }: { meetingId: s
       meetingId,
       expectedVersion: version,
       reason: form.get("reason"),
-    }), () => setOpen(false))
+    }), () => onOpenChange(false))
   }
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><Button size="sm" variant="ghost">Cancelar</Button></DialogTrigger>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>

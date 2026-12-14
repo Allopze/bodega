@@ -369,3 +369,26 @@ describe("cierre normativo: mandato, asistente de elección, acta firmada y pron
     expect(await cphs.listIncidentCphsRulings(incidentId, { ...ACCESS, scope: { mode: "some", ids: ["ws-2"] } })).toEqual([])
   })
 })
+
+describe("IR-14 (F77): los rechazos del acta hablan de negocio", () => {
+  const closing = (agreements: unknown[]) => ({
+    meetingId: "no-importa", expectedVersion: 1, heldAt: "2026-06-10T15:30:00.000Z",
+    minutes: "Se revisaron los incidentes del mes y se tomaron acuerdos.", agreements,
+  })
+
+  it("un acuerdo sin plazo dice qué falta y no «Cadena inválida: debe coincidir con el patrón»", async () => {
+    const attempt = cphs.closeCommitteeMeeting(closing([{ description: "Reforzar la señalética", actionDescription: "Instalar letreros", targetDate: "" }]), ACCESS)
+    await expect(attempt).rejects.toThrow(/Indica el plazo del acuerdo/)
+    await expect(attempt).rejects.not.toThrow(/patr[oó]n|pattern/i)
+  })
+
+  it("un plazo que no existe en el calendario también se rechaza con el mismo texto", async () => {
+    await expect(cphs.closeCommitteeMeeting(closing([{ description: "Reforzar la señalética", actionDescription: "Instalar letreros", targetDate: "2026-02-31" }]), ACCESS))
+      .rejects.toThrow(/Indica el plazo del acuerdo/)
+  })
+
+  it("las demás fechas del comité dicen cuál falta", async () => {
+    await expect(cphs.constituteCommittee({ worksiteId: "ws-2", name: "CPHS Faena B", constitutedOn: "", mandateEndsOn: "2028-03-01" }, ACCESS))
+      .rejects.toThrow(/Indica la fecha de constitución del comité/)
+  })
+})

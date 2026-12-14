@@ -21,14 +21,19 @@ test.describe("Prevención — CPHS: madurez Plata y Oro", () => {
 
   test("marcar tabla enviada deja constancia de haberla enviado antes de sesionar", async ({ page }) => {
     const row = page.getByRole("row", { name: /CPHS-E2E-AGENDA/ })
-    await row.getByRole("button", { name: "Marcar tabla enviada" }).click()
+    // CPHS-3: la fila tiene una acción principal («Cerrar acta») y lo demás va en el menú «⋯».
+    await row.getByRole("button", { name: /^Acciones de sesión/ }).click()
+    await page.getByRole("menuitem", { name: "Marcar tabla enviada" }).click()
     await expect(row.getByText("Tabla enviada previamente")).toBeVisible({ timeout: 15_000 })
-    await expect(row.getByRole("button", { name: "Marcar tabla enviada" })).toHaveCount(0)
+    await row.getByRole("button", { name: /^Acciones de sesión/ }).click()
+    await expect(page.getByRole("menuitem", { name: "Marcar tabla enviada" })).toHaveCount(0)
+    await page.keyboard.press("Escape")
   })
 
   test("agregar invitado no integrante a una sesión convocada", async ({ page }) => {
     const row = page.getByRole("row", { name: /CPHS-E2E-AGENDA/ })
-    await row.getByRole("button", { name: "Agregar invitado" }).click()
+    await row.getByRole("button", { name: /^Acciones de sesión/ }).click()
+    await page.getByRole("menuitem", { name: "Agregar invitado" }).click()
 
     const dialog = page.getByRole("dialog", { name: "Agregar invitado" })
     // "Origen" ya parte en "Trabajador de la faena" (primera opción); sólo

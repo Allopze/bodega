@@ -46,6 +46,8 @@ export type WorkQueueSource =
   | "ppa"
   | "sst"
   | "cphs"
+  | "cphs_minutes"
+  | "cphs_extraordinary"
   | "pago_compra"
   | "miper"
   | "mant_ot_assign"
@@ -98,6 +100,10 @@ export const WORK_QUEUE_ACTION_PERMISSIONS: Record<WorkQueueSource, readonly str
   // «Convocar sesión» / «Revisar mandato» / «Cerrar actividad» →
   // app/(app)/prevencion/cphs/actions.ts
   cphs: ["prevention:cphs:manage"],
+  // «Cerrar acta» de la sesión que ya pasó (PV-10, F58) y «Citar reunión» extraordinaria por decidir (F47): son actos del
+  // comité, de quien convoca y cierra el acta, no de quien sólo ve el comité. El mismo permiso reparte los avisos (`cphs_manage`).
+  cphs_minutes: ["prevention:cphs:manage"],
+  cphs_extraordinary: ["prevention:cphs:manage"],
   /*
    * `E2E-004`: el pago de una factura de proveedor. La rama nace ya con el
    * permiso de la acción y no con un `:view`, por la razón que documenta la
