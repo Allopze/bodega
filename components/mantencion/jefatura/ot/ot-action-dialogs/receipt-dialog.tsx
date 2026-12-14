@@ -1,7 +1,9 @@
 "use client"
 
 import * as React from "react"
+import { useRouter } from "next/navigation"
 import { receiveWorkOrderAction, conformWorkOrderAction } from "@/app/(app)/mantencion/ot/[id]/actions"
+import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { DateTimePicker } from "@/components/ui/date-time-picker"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -35,6 +37,7 @@ export function ReceiptDialog({
    */
   blockers?: readonly ClosureBlockerItem[]
 }) {
+  const router = useRouter()
   const frozen = useFrozenBase(base)
   const [at, setAt] = React.useState(chileNowLocal)
   const [name, setName] = React.useState(defaultName)
@@ -73,7 +76,11 @@ export function ReceiptDialog({
                     <li key={blocker.text}>{blocker.text} <span className="font-medium">Lo resuelve {blocker.owner}.</span></li>
                   ))}
                 </ul>
-                <p className="mt-2">Cuando lo resuelvan, vuelve a abrir este cuadro.</p>
+                {/* Lo que falta viene del servidor al cargar la ficha: «Actualizar» la vuelve a leer, con el cuadro abierto, y si ya no falta nada se habilita. */}
+                <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span>Cuando lo resuelvan, actualiza para verlo.</span>
+                  <Button type="button" variant="secondary" size="sm" onClick={() => router.refresh()}>Actualizar</Button>
+                </p>
               </Callout>
             )}
             {conform && hasInspectionCapa && (

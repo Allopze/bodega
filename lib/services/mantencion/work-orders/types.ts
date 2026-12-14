@@ -206,6 +206,11 @@ export interface WorkOrderDetail extends WorkOrderListRow {
    * (`pendingPartsNotesBlockers`). Sólo se leen con el trabajo terminado (`trabajo_terminado` y `recepcionada`); vacío en otro caso.
    */
   pendingNotes?: PendingNoteLine[]
+  /**
+   * Cuántas son. `pendingNotes` trae el detalle (código de la nota y descripción de la línea) sólo a quien ve las notas de pedido
+   * (`PARTS_NOTES_VIEW_PERMISSIONS`); a los demás les llega vacío y esta cuenta.
+   */
+  pendingNotesCount?: number
   /** Días calendario entre el ingreso y la salida del taller; null mientras falte alguno de los dos. */
   daysStopped: number | null
   requestedByUserId: string

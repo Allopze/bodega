@@ -155,7 +155,7 @@ export function requestShownAbove(detail: Pick<WorkOrderDetail, "repair" | "repa
 export function OtHeaderSection({ detail, equipmentHref = null }: { detail: WorkOrderDetail; equipmentHref?: string | null }) {
   const days = daysInWorkshopDetailText(detail)
   // Lo que falta para cerrar y quién lo resuelve (F36): lo del trabajo y las líneas de notas de pedido sin recibir.
-  const blockers = closureBlockerItems({ work: detail.closureBlockers, mechanicName: detail.assignedToName, notes: detail.pendingNotes ?? [] })
+  const blockers = closureBlockerItems({ work: detail.closureBlockers, mechanicName: detail.assignedToName, notes: detail.pendingNotes ?? [], notesCount: detail.pendingNotesCount })
   return (
     <PhoneFoldCard title="Datos de la orden" startFolded={requestShownAbove(detail)}>
       <dl className={GRID}>

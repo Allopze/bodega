@@ -158,7 +158,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
             exitAt={detail.exit?.exitAt ?? null}
             receivedAt={detail.reception?.receivedAt ?? null}
             availableParts={partsOverview?.available}
-            closureBlockers={closureBlockerItems({ work: detail.closureBlockers, mechanicName: detail.assignedToName, notes: detail.pendingNotes ?? [] })}
+            closureBlockers={closureBlockerItems({ work: detail.closureBlockers, mechanicName: detail.assignedToName, notes: detail.pendingNotes ?? [], notesCount: detail.pendingNotesCount })}
             request={{
               equipmentLabel: equipmentText(detail),
               worksiteId: detail.worksiteId,
