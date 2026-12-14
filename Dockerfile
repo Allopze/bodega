@@ -7,6 +7,13 @@
 # QEMU se cuelga o se cae (medido el 2026-12-07 con QEMU 8.2 y 10.2). En la
 # plataforma de destino sólo corren apk y comandos de shell, que la emulación
 # sí aguanta. Ver docs/deploy/COMPILAR_DESDE_ORACLE_A1.md.
+#
+# Desde 2026-12-14 el deploy compila en un Mac SIN Docker:
+# scripts/build-image-artifacts.mjs corre los RUN de `bundles`, `build` y
+# `deps-target` fuera de Docker (con `/tmp/` y `/out/` en carpetas de trabajo), y
+# el servidor arma `prod` (o `dev`) reemplazando esas etapas con
+# `--build-context build=… --build-context bundles=…`. Por eso esas etapas no
+# pueden depender de nada que no sea su contexto y sus propios RUN.
 
 # ── Dependencias de la plataforma de DESTINO, resueltas sin emular ──
 # npm elige los binarios opcionales (sharp, canvas, esbuild, swc) según --cpu y
@@ -850,13 +857,16 @@ RUN mkdir -p /app/storage /app/.next/cache /data/storage /data/backups /data/onw
     chmod 700 /app/.gnupg /data/onway-profile && \
     chown -R nextjs:nodejs /app/.next/cache
 
-# Red final: la etapa `build` corre en la máquina que compila, así que un
-# binario nativo podría llegar de otra arquitectura por cualquier COPY. Ningún
-# `.node` ni `.so` ELF de /app puede ser de una máquina distinta a la de esta
-# imagen. Sólo shell: aquí no se ejecuta Node (ver la cabecera del archivo).
+# Red final: la etapa `build` corre en la máquina que compila (o, desde un Mac,
+# fuera de Docker y llega por `--build-context`), así que un binario nativo
+# podría llegar de otra arquitectura por cualquier COPY. Ningún `.node` ni `.so`
+# ELF de /app puede ser de una máquina distinta a la de esta imagen, y un
+# `.node` que ni siquiera es ELF (el Mach-O de macOS) o un `.dylib` tampoco
+# corre aquí. Sólo shell: aquí no se ejecuta Node (ver la cabecera del archivo).
 RUN case "$(uname -m)" in x86_64) want=3e00 ;; aarch64) want=b700 ;; *) echo "arquitectura sin verificar: $(uname -m)" >&2; exit 1 ;; esac && \
-    bad="$(find /app -type f \( -name '*.node' -o -name '*.so' -o -name '*.so.*' \) | while read -r f; do \
-      [ "$(od -An -N4 -tx1 "$f" | tr -d ' \n')" = 7f454c46 ] || continue; \
+    bad="$(find /app -type f \( -name '*.node' -o -name '*.so' -o -name '*.so.*' -o -name '*.dylib' \) | while read -r f; do \
+      case "$f" in *.dylib) echo "$f"; continue ;; esac; \
+      if [ "$(od -An -N4 -tx1 "$f" | tr -d ' \n')" != 7f454c46 ]; then case "$f" in *.node) echo "$f" ;; esac; continue; fi; \
       [ "$(od -An -j18 -N2 -tx1 "$f" | tr -d ' \n')" = "$want" ] || echo "$f"; \
     done)" && \
     if [ -n "$bad" ]; then echo "binarios de otra arquitectura en la imagen:" >&2; echo "$bad" >&2; exit 1; fi

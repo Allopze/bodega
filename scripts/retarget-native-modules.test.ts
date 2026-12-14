@@ -4,11 +4,13 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import {
-  counterpartName,
   elfMachine,
-  findForeignElf,
+  findForeignBinaries,
   findPlatformPackages,
+  fitsPlatform,
+  isMachO,
   planReplacements,
+  platformStem,
 } from "./retarget-native-modules.mjs"
 
 const script = path.join(process.cwd(), "scripts/retarget-native-modules.mjs")
@@ -42,15 +44,29 @@ function writeElf(file: string, machine: number) {
 const X64 = 0x3e
 const ARM64 = 0xb7
 
+const LINUX_ARM64 = { os: "linux", cpu: "arm64" }
+const DARWIN_ARM64 = { os: "darwin", cpu: "arm64" }
+const MUSL_X64 = { os: "linux", cpu: "x64", libc: "musl" }
+
 describe("retarget-native-modules", () => {
-  it("nombra el par de otra arquitectura sólo en el segmento de CPU", () => {
-    expect(counterpartName("@img/sharp-linuxmusl-arm64", "arm64", "x64")).toBe("@img/sharp-linuxmusl-x64")
-    expect(counterpartName("@img/sharp-libvips-linuxmusl-arm64", "arm64", "x64")).toBe("@img/sharp-libvips-linuxmusl-x64")
-    expect(counterpartName("@napi-rs/canvas-linux-arm64-musl", "arm64", "x64")).toBe("@napi-rs/canvas-linux-x64-musl")
-    expect(counterpartName("@napi-rs/canvas-linux-x64-gnu", "x64", "arm64")).toBe("@napi-rs/canvas-linux-arm64-gnu")
-    expect(counterpartName("@esbuild/linux-arm64", "arm64", "x64")).toBe("@esbuild/linux-x64")
-    expect(counterpartName("@img/sharp-wasm32", "arm64", "x64")).toBeNull()
-    expect(counterpartName("notarm64thing", "arm64", "x64")).toBeNull()
+  it("reconoce pares por el nombre sin sus segmentos de plataforma", () => {
+    expect(platformStem("@img/sharp-linuxmusl-arm64")).toBe("@img/sharp")
+    expect(platformStem("@img/sharp-darwin-arm64")).toBe("@img/sharp")
+    expect(platformStem("@img/sharp-libvips-darwin-arm64")).toBe("@img/sharp-libvips")
+    expect(platformStem("@img/sharp-libvips-linuxmusl-x64")).toBe("@img/sharp-libvips")
+    expect(platformStem("@napi-rs/canvas-linux-x64-musl")).toBe("@napi-rs/canvas")
+    expect(platformStem("@napi-rs/canvas-darwin-arm64")).toBe("@napi-rs/canvas")
+    expect(platformStem("@esbuild/linux-arm64")).toBe("@esbuild/")
+  })
+
+  it("decide si un paquete corre en linux musl por os, cpu y libc (o por su nombre)", () => {
+    expect(fitsPlatform("@img/sharp-linuxmusl-x64", { os: ["linux"], cpu: ["x64"], libc: ["musl"] }, MUSL_X64)).toBe(true)
+    expect(fitsPlatform("@img/sharp-linux-x64", { os: ["linux"], cpu: ["x64"], libc: ["glibc"] }, MUSL_X64)).toBe(false)
+    expect(fitsPlatform("@img/sharp-darwin-arm64", { os: ["darwin"], cpu: ["arm64"] }, MUSL_X64)).toBe(false)
+    // canvas no declara libc: lo dice el nombre.
+    expect(fitsPlatform("@napi-rs/canvas-linux-x64-musl", { os: ["linux"], cpu: ["x64"] }, MUSL_X64)).toBe(true)
+    expect(fitsPlatform("@napi-rs/canvas-linux-x64-gnu", { os: ["linux"], cpu: ["x64"] }, MUSL_X64)).toBe(false)
+    expect(fitsPlatform("multi", { cpu: ["x64", "arm64"] }, MUSL_X64)).toBe(true)
   })
 
   it("encuentra paquetes de plataforma con scope y anidados, sin los que no declaran cpu", () => {
@@ -78,11 +94,13 @@ describe("retarget-native-modules", () => {
       { dir: `${nm}/multi`, name: "multi", version: "1.0.0", cpu: ["x64", "arm64"] },
     ]
     const lock = {
-      "node_modules/@img/sharp-linuxmusl-x64": { version: "0.35.5", integrity: "sha512-sharp" },
-      "node_modules/@napi-rs/canvas-linux-x64-musl": { version: "1.0.3", integrity: "sha512-canvas" },
+      "node_modules/@img/sharp-linuxmusl-x64": { version: "0.35.5", integrity: "sha512-sharp", os: ["linux"], cpu: ["x64"], libc: ["musl"] },
+      "node_modules/@img/sharp-linux-x64": { version: "0.35.5", integrity: "sha512-glibc", os: ["linux"], cpu: ["x64"], libc: ["glibc"] },
+      "node_modules/@napi-rs/canvas-linux-x64-musl": { version: "1.0.3", integrity: "sha512-canvas", os: ["linux"], cpu: ["x64"] },
+      "node_modules/@napi-rs/canvas-linux-x64-gnu": { version: "1.0.3", integrity: "sha512-gnu", os: ["linux"], cpu: ["x64"] },
     }
 
-    expect(planReplacements(packages, lock, "arm64", "x64")).toEqual([
+    expect(planReplacements(packages, lock, LINUX_ARM64, MUSL_X64)).toEqual([
       {
         from: "@img/sharp-linuxmusl-arm64",
         fromDir: `${nm}/@img/sharp-linuxmusl-arm64`,
@@ -100,16 +118,65 @@ describe("retarget-native-modules", () => {
         integrity: "sha512-canvas",
       },
     ])
-    // Misma arquitectura: nada que cambiar.
-    expect(planReplacements(packages, lock, "x64", "x64")).toEqual([])
+    // Misma plataforma: nada que cambiar.
+    expect(planReplacements(packages, lock, LINUX_ARM64, { os: "linux", cpu: "arm64", libc: "musl" })).toEqual([])
+  })
+
+  it("desde un Mac cambia sharp, libvips y canvas de darwin por los de linux musl", () => {
+    const nm = "/x/node_modules"
+    const packages = [
+      { dir: `${nm}/@img/sharp-darwin-arm64`, name: "@img/sharp-darwin-arm64", version: "0.35.5", os: ["darwin"], cpu: ["arm64"] },
+      { dir: `${nm}/@img/sharp-libvips-darwin-arm64`, name: "@img/sharp-libvips-darwin-arm64", version: "1.3.4", os: ["darwin"], cpu: ["arm64"] },
+      { dir: `${nm}/@napi-rs/canvas-darwin-arm64`, name: "@napi-rs/canvas-darwin-arm64", version: "1.0.3", os: ["darwin"], cpu: ["arm64"] },
+    ]
+    const lock = {
+      "node_modules/@img/sharp-linuxmusl-x64": { version: "0.35.5", integrity: "sha512-a", os: ["linux"], cpu: ["x64"], libc: ["musl"] },
+      "node_modules/@img/sharp-libvips-linuxmusl-x64": { version: "1.3.4", integrity: "sha512-b", os: ["linux"], cpu: ["x64"], libc: ["musl"] },
+      "node_modules/@img/sharp-libvips-linux-x64": { version: "1.3.4", integrity: "sha512-c", os: ["linux"], cpu: ["x64"], libc: ["glibc"] },
+      "node_modules/@napi-rs/canvas-linux-x64-musl": { version: "1.0.3", integrity: "sha512-d", os: ["linux"], cpu: ["x64"] },
+      "node_modules/@napi-rs/canvas-linux-x64-gnu": { version: "1.0.3", integrity: "sha512-e", os: ["linux"], cpu: ["x64"] },
+      "node_modules/sharp/node_modules/@img/sharp-linuxmusl-x64": { version: "9.9.9", integrity: "sha512-anidado", os: ["linux"], cpu: ["x64"] },
+    }
+    expect(planReplacements(packages, lock, DARWIN_ARM64, MUSL_X64).map((step) => `${step.from} -> ${step.to}@${step.version}`)).toEqual([
+      "@img/sharp-darwin-arm64 -> @img/sharp-linuxmusl-x64@0.35.5",
+      "@img/sharp-libvips-darwin-arm64 -> @img/sharp-libvips-linuxmusl-x64@1.3.4",
+      "@napi-rs/canvas-darwin-arm64 -> @napi-rs/canvas-linux-x64-musl@1.0.3",
+    ])
+  })
+
+  it("quita un paquete opcional que sólo existe para la máquina que compila (fsevents)", () => {
+    const packages = [
+      { dir: "/x/node_modules/fsevents", name: "fsevents", version: "2.3.3", cpu: [], os: ["darwin"], lockKey: "node_modules/fsevents" },
+      {
+        dir: "/x/node_modules/playwright/node_modules/fsevents",
+        name: "fsevents",
+        version: "2.3.2",
+        cpu: [],
+        os: ["darwin"],
+        lockKey: "node_modules/playwright/node_modules/fsevents",
+      },
+    ]
+    const lock = {
+      "node_modules/fsevents": { version: "2.3.3", integrity: "sha512-f", os: ["darwin"], optional: true },
+      "node_modules/playwright/node_modules/fsevents": { version: "2.3.2", integrity: "sha512-p", os: ["darwin"], optional: true },
+    }
+    expect(planReplacements(packages, lock, DARWIN_ARM64, MUSL_X64)).toEqual([
+      { from: "fsevents", fromDir: "/x/node_modules/fsevents", to: null },
+      { from: "fsevents", fromDir: "/x/node_modules/playwright/node_modules/fsevents", to: null },
+    ])
+    // Si no es opcional, el destino lo necesitaría: no se quita en silencio.
+    expect(() =>
+      planReplacements(packages, { "node_modules/fsevents": { version: "2.3.3", os: ["darwin"] } }, DARWIN_ARM64, MUSL_X64),
+    ).toThrow(/No hay par linux-x64-musl para fsevents/)
   })
 
   it("falla si el lockfile no trae el par, en vez de dejar un binario que no corre", () => {
     const packages = [{ dir: "/x/node_modules/@img/sharp-linuxmusl-arm64", name: "@img/sharp-linuxmusl-arm64", version: "0.35.5", cpu: ["arm64"] }]
-    expect(() => planReplacements(packages, {}, "arm64", "x64")).toThrow(/No hay par x64 para @img\/sharp-linuxmusl-arm64/)
+    expect(() => planReplacements(packages, {}, LINUX_ARM64, MUSL_X64)).toThrow(/No hay par linux-x64-musl para @img\/sharp-linuxmusl-arm64/)
+    // Sin hash no se puede verificar el tarball: tampoco sirve.
     expect(() =>
-      planReplacements(packages, { "node_modules/@img/sharp-linuxmusl-x64": { version: "0.35.5" } }, "arm64", "x64"),
-    ).toThrow(/No hay par x64/)
+      planReplacements(packages, { "node_modules/@img/sharp-linuxmusl-x64": { version: "0.35.5", os: ["linux"], cpu: ["x64"], libc: ["musl"] } }, LINUX_ARM64, MUSL_X64),
+    ).toThrow(/No hay par linux-x64-musl/)
   })
 
   it("lee la máquina de un ELF y separa los de otra arquitectura", () => {
@@ -123,8 +190,22 @@ describe("retarget-native-modules", () => {
     expect(elfMachine(path.join(root, "a/b/arm.so.1"))).toBe(ARM64)
     expect(elfMachine(path.join(root, "texto.js"))).toBeNull()
     expect(elfMachine(path.join(root, "corto"))).toBeNull()
-    expect(findForeignElf(root, "x64")).toEqual([path.join(root, "a/b/arm.so.1")])
-    expect(findForeignElf(root, "arm64")).toEqual([path.join(root, "a/x64.node")])
+    expect(findForeignBinaries(root, "x64")).toEqual([path.join(root, "a/b/arm.so.1")])
+    expect(findForeignBinaries(root, "arm64")).toEqual([path.join(root, "a/x64.node")])
+  })
+
+  it("marca los binarios de macOS que se colaron en el árbol", () => {
+    const root = sandbox()
+    mkdirSync(path.join(root, "m"), { recursive: true })
+    writeFileSync(path.join(root, "m/sharp.node"), Buffer.from("cffaedfe0c000001", "hex"))
+    writeFileSync(path.join(root, "m/libvips.dylib"), Buffer.from("cafebabe00000002", "hex"))
+    // La misma firma universal abre los .class de Java: fuera de .node/.dylib no cuenta.
+    writeFileSync(path.join(root, "m/Clase.class"), Buffer.from("cafebabe00000034", "hex"))
+    writeElf(path.join(root, "m/ok.node"), X64)
+
+    expect(isMachO(path.join(root, "m/sharp.node"))).toBe(true)
+    expect(isMachO(path.join(root, "m/Clase.class"))).toBe(false)
+    expect(findForeignBinaries(root, "x64").sort()).toEqual([path.join(root, "m/libvips.dylib"), path.join(root, "m/sharp.node")])
   })
 
   describe("de punta a punta (misma arquitectura: sólo revisa)", () => {

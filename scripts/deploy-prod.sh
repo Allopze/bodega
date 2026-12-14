@@ -13,16 +13,20 @@ set -euo pipefail
 # lo que se ensaya en dev es exactamente lo que después corre en prod.
 #
 # Producción vive en OTRA máquina desde 2026-08-28 (antes compartía el daemon
-# Docker con este checkout). La imagen se sigue construyendo acá, sobre `main`,
-# pero ahora viaja por SSH y todo lo que toca prod pasa por `run_in_prod`.
+# Docker con este checkout) y todo lo que toca prod pasa por `run_in_prod`.
+# Desde 2026-12-14 esta máquina es un Mac SIN Docker: Node compila acá
+# (scripts/build-image-artifacts.mjs corre los RUN de las etapas `bundles` y
+# `build` del Dockerfile), lo compilado viaja por rsync y el servidor sólo arma
+# la etapa `prod` del mismo Dockerfile con `--build-context`.
 # El servidor sólo se alcanza por el túnel de Cloudflare: el puerto 22 no está
 # publicado, así que se entra con `cloudflared access ssh` como ProxyCommand.
 # El .env de prod NO viaja en el repo ni lo escribe este script: es estado del
 # servidor. Por eso el compose sincronizado se contrasta contra él (variables
 # exigidas y variables nuevas) y el nombre de imagen se resuelve ALLÁ.
 # Steps: sync compose -> contrastar .env -> resolver nombre de imagen -> tag
-# current image as rollback -> pg_dump -> build (para la arquitectura del
-# servidor) -> verificar plataforma -> ship image -> preflight
+# current image as rollback -> pg_dump -> compilar en esta máquina (para la
+# arquitectura del servidor) -> enviar lo compilado -> armar la imagen en el
+# servidor -> preflight
 # conciliación -> preflight combustible -> migrate -> catálogo de tallas
 # -> conciliar variantes duplicadas por talla -> completar el rango de tallas
 # de ropa EPP -> marcar con logo las prendas EPP ->
@@ -39,13 +43,30 @@ set -euo pipefail
 
 PROD_SSH="${PROD_SSH:-allopze@ssh.portalchome.cl}"
 PROD_DIR="${PROD_DIR:-/srv/plataforma}"
-PROD_SSH_KEY="${PROD_SSH_KEY:-$HOME/.ssh/id_ed25519_migracion}"
+# La llave del túnel: la de la máquina que compilaba antes o la del Mac.
+if [ -z "${PROD_SSH_KEY:-}" ]; then
+  for candidate_key in "$HOME/.ssh/id_ed25519_migracion" "$HOME/.ssh/id_ed25519_chome"; do
+    if [ -f "$candidate_key" ]; then PROD_SSH_KEY="$candidate_key"; break; fi
+  done
+  PROD_SSH_KEY="${PROD_SSH_KEY:-$HOME/.ssh/id_ed25519_migracion}"
+fi
 # Si el operador fija IMAGE a mano, manda; si no, el nombre real lo dicta el
 # Compose de prod (ver "Resolviendo el nombre de imagen" más abajo).
 IMAGE_EXPLICIT="${IMAGE:+1}"
 IMAGE="${IMAGE:-ghcr.io/allopze/bodega:latest}"
 PREV_IMAGE="${IMAGE%:*}:prev"
-BUILDER="${BUILDER:-chome-prod}"
+# Carpeta de trabajo de la compilación local (contexto, node_modules, caché de
+# Turbopack): una por entorno, porque dev y prod compilan con build-args
+# distintos y cada uno conserva su caché.
+BUILD_WORK="${BUILD_WORK:-$HOME/.cache/bodega-deploy/$(basename "${PROD_DIR%/}")}"
+# Adónde llega lo compilado en el servidor, relativo al $HOME de allá. Persiste
+# entre deploys: rsync manda sólo lo que cambió.
+SHIP_DIR="${SHIP_DIR:-.cache/bodega-ship/$(basename "${PROD_DIR%/}")}"
+# deploy:dev además arma la imagen `seed-dev` (etapa `dev`: tsx + fuente).
+BUILD_SEED_DEV=0
+if [ "${DEPLOY_LABEL:-}" = "dev" ] && [ "${PROD_DIR%/}" != "/srv/plataforma" ]; then
+  BUILD_SEED_DEV=1
+fi
 # Salida de emergencia de la puerta del preflight de combustible (ver más abajo).
 SKIP_FUEL_PREFLIGHT_GATE="${SKIP_FUEL_PREFLIGHT_GATE:-}"
 # Lo único que se comprueba desde fuera del servidor: que el túnel publique
@@ -121,7 +142,7 @@ esac
 
 # Con BatchMode el fallo de un binario que falta sale como un error de SSH sin
 # relación aparente. Barato de comprobar acá, caro de diagnosticar allá.
-required_local_tools=(ssh docker curl md5sum)
+required_local_tools=(ssh curl md5sum node npm)
 case " ${prod_ssh_opts[*]} " in
   *cloudflared*) required_local_tools+=(cloudflared) ;;
 esac
@@ -130,11 +151,24 @@ for tool in "${required_local_tools[@]}"; do
     echo "ERROR: falta '$tool' en esta máquina; el deploy lo necesita."
     if [ "$tool" = cloudflared ]; then
       echo "       El servidor sólo se alcanza por el túnel: sin cloudflared no hay SSH."
-      echo "       curl -L https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb -o /tmp/cf.deb && sudo dpkg -i /tmp/cf.deb"
+      echo "       macOS: brew install cloudflared"
     fi
     exit 1
   fi
 done
+
+# rsync 3: el `rsync` de macOS es openrsync, que no entiende todas sus opciones.
+# Se prefiere el de Homebrew aunque /usr/bin vaya antes en el PATH.
+RSYNC_BIN="${RSYNC_BIN:-}"
+if [ -z "$RSYNC_BIN" ]; then
+  for candidate_rsync in /opt/homebrew/bin/rsync /usr/local/bin/rsync rsync; do
+    if command -v "$candidate_rsync" >/dev/null 2>&1; then RSYNC_BIN="$candidate_rsync"; break; fi
+  done
+fi
+if [ -z "$RSYNC_BIN" ] || ! "$RSYNC_BIN" --version 2>/dev/null | head -1 | grep -q 'rsync  *version 3\.'; then
+  echo "ERROR: el deploy necesita rsync 3 en esta máquina (macOS: brew install rsync)."
+  exit 1
+fi
 
 # Un comando suelto en el servidor de producción, sin `cd`.
 prod_run() {
@@ -176,43 +210,17 @@ if [ -n "$dry_run_vars" ]; then
   exit 1
 fi
 
-# La imagen se compila para la arquitectura del SERVIDOR, no la de esta
-# máquina. Desde 2026-12 el desarrollo y la compilación viven en una Ampere A1
-# de Oracle (arm64) y prod sigue en SERVIDOR-CHOME (x86_64): sin `--platform`
-# la imagen saldría arm64 y el primer contenedor de prod moriría con «exec
-# format error». Node compila nativo y sólo la etapa final de la imagen se
-# arma emulada con QEMU (ver la cabecera del Dockerfile y
-# docs/deploy/COMPILAR_DESDE_ORACLE_A1.md). `BUILD_PLATFORM` la fija a mano.
+# Lo compilado acá tiene que correr en la arquitectura del SERVIDOR, no en la
+# de esta máquina: un Mac (darwin/arm64) compila para SERVIDOR-CHOME (x86_64).
+# Node compila nativo y scripts/retarget-native-modules.mjs cambia los paquetes
+# nativos (sharp, canvas…) por los de linux musl de esa arquitectura; el
+# servidor arma la imagen en su propia plataforma. `BUILD_PLATFORM` la fija a mano.
 docker_platform_for_arch() {
   case "$1" in
     x86_64|amd64) echo linux/amd64 ;;
     aarch64|arm64) echo linux/arm64 ;;
     *) return 1 ;;
   esac
-}
-
-# Recibe la salida de `docker buildx inspect` y la plataforma buscada. Un
-# asterisco tras la plataforma (`linux/amd64*`) marca las fijadas a mano en el
-# builder: también valen.
-builder_supports_platform() {
-  local platforms
-  platforms="$(printf '%s\n' "$1" | sed -n 's/^[[:space:]]*Platforms:[[:space:]]*//p' | paste -sd, - | tr -d ' ')"
-  case ",${platforms}," in
-    *",$2,"*|*",$2*,"*) return 0 ;;
-  esac
-  return 1
-}
-
-# Compara SO y arquitectura de la imagen cargada con la plataforma pedida; la
-# variante (`linux/arm64/v8`) no cuenta.
-image_platform_matches() {
-  local actual want
-  actual="$(docker image inspect "$1" --format '{{.Os}}/{{.Architecture}}')" || return 1
-  want="$(printf '%s' "$2" | cut -d/ -f1,2)"
-  if [ "$actual" != "$want" ]; then
-    echo "ERROR: la imagen $1 es $actual y $DEPLOY_LABEL necesita $want; no se envía."
-    return 1
-  fi
 }
 
 prod_arch="$(prod_run uname -m | tr -d '\r')"
@@ -223,11 +231,7 @@ elif ! TARGET_PLATFORM="$(docker_platform_for_arch "$prod_arch")"; then
   echo "       Fija la plataforma a mano: BUILD_PLATFORM=linux/amd64 npm run deploy:prod"
   exit 1
 fi
-local_platform="$(docker_platform_for_arch "$(uname -m)" || echo "linux/$(uname -m)")"
-if [ "$TARGET_PLATFORM" != "$local_platform" ]; then
-  echo "    AVISO: esta máquina es $local_platform y $DEPLOY_LABEL corre en $TARGET_PLATFORM:"
-  echo "    Node compila nativo y sólo la etapa final de la imagen se arma emulada (QEMU)."
-fi
+echo "    se compila en esta máquina ($(uname -s)/$(uname -m)) para $TARGET_PLATFORM (musl); la imagen se arma en el servidor."
 
 branch="$(git rev-parse --abbrev-ref HEAD)"
 if [ "$branch" != "main" ]; then
@@ -268,22 +272,20 @@ fi
 # BODEGA_TSC_CHECKERS=1 vuelve al de siempre.
 run_timed "Chequeo de tipos (previo a construir la imagen)" env BODEGA_TSC_CHECKERS="${BODEGA_TSC_CHECKERS:-2}" npm run typecheck
 
-echo "==> Verifying persistent BuildKit builder ($BUILDER)"
-if ! builder_info="$(docker buildx inspect "$BUILDER" --bootstrap)"; then
-  echo "ERROR: BuildKit builder '$BUILDER' is unavailable. Install docker-buildx-plugin and bootstrap the builder before deploying."
-  exit 1
-fi
-printf '%s\n' "$builder_info"
-# Antes de tocar prod: un builder que no compila para el servidor fallaría
-# recién después del pg_dump y con el compose ya sincronizado.
-if ! builder_supports_platform "$builder_info" "$TARGET_PLATFORM"; then
-  echo "ERROR: el builder '$BUILDER' no compila para $TARGET_PLATFORM."
-  # El de tonistiigi, no el QEMU 8.2 de Ubuntu 24.04 (`qemu-user-static`): con
-  # éste hasta un `node -e` x86 se cuelga sin gastar CPU.
-  echo "       Falta registrar la emulación QEMU en esta máquina y recrear el builder:"
-  echo "         docker run --privileged --rm tonistiigi/binfmt --install ${TARGET_PLATFORM#linux/}"
-  echo "         docker buildx rm $BUILDER && docker buildx create --name $BUILDER --driver docker-container --bootstrap"
-  echo "       Detalle en docs/deploy/COMPILAR_DESDE_ORACLE_A1.md"
+# Antes de tocar prod: lo que la compilación de acá y el armado de allá van a
+# necesitar. Fallaría recién después del pg_dump y con el compose ya sincronizado.
+echo "==> Verificando el Node de esta máquina y docker buildx en el servidor"
+dockerfile_node="$(sed -n 's/^FROM .*node:\([0-9][0-9]*\.[0-9][0-9]*\)-alpine AS build-base.*/\1/p' Dockerfile)"
+case "$(node -v)" in
+  v"$dockerfile_node".*) ;;
+  *)
+    echo "ERROR: el Dockerfile compila con Node $dockerfile_node y esta sesión usa $(node -v)."
+    echo "       En el repo: fnm use (lee .nvmrc)."
+    exit 1
+    ;;
+esac
+if ! prod_run docker buildx version >/dev/null; then
+  echo "ERROR: $PROD_SSH no tiene docker buildx: ahí se arma la imagen."
   exit 1
 fi
 
@@ -487,161 +489,77 @@ if [ -z "$PROD_MAP_STYLE_URL" ]; then
   echo "    AVISO: NEXT_PUBLIC_MAP_STYLE_URL no está en $PROD_DIR/.env; el mapa GPS no se mostrará en producción."
 fi
 
-# El build pasa por el guardián de recursos para tomar su lock: `next build`
-# corre dentro de BuildKit con 8 GB de heap, y sin el lock otra sesión podía
-# lanzar vitest o un typecheck encima justo en ese momento.
-# `--output type=docker` es lo mismo que `--load`, pero sin comprimir: con gzip
-# BuildKit pasaba ~2,5 min comprimiendo 2,2 GB en un hilo para que dockerd lo
-# descomprimiera al cargar (medido el 2026-12-10). El envío a prod comprime por
-# su cuenta (docker push o `gzip -1`), así que no viaja nada más grande.
-run_timed "Building image from $(pwd) (main)" bash scripts/run-resource-guard.sh docker buildx build --builder "$BUILDER" --target prod --tag "$IMAGE" --output type=docker,compression=uncompressed --progress=plain \
-  --platform "$TARGET_PLATFORM" \
+# Se compila ACÁ, sin Docker: scripts/build-image-artifacts.mjs arma el contexto
+# con las reglas de .dockerignore y corre tal cual los RUN de las etapas
+# `bundles` y `build` del Dockerfile (en deploy:dev, también `deps-target`).
+# Pasa por el guardián de recursos para tomar su lock: `next build` usa 8 GB de
+# heap y otra sesión podría lanzar vitest o un typecheck encima.
+SEED_DEV_IMAGE="${IMAGE}-seed-dev"
+seed_dev_flag=""
+if [ "$BUILD_SEED_DEV" = 1 ]; then seed_dev_flag="--target-deps"; fi
+run_timed "Compilando en esta máquina ($(pwd))" bash scripts/run-resource-guard.sh node scripts/build-image-artifacts.mjs \
+  --work "$BUILD_WORK" \
+  --target-arch "${TARGET_PLATFORM#linux/}" \
+  $seed_dev_flag \
   --build-arg BODEGA_BUILD_SKIP_TYPECHECK=1 \
   --build-arg NEXT_PUBLIC_SENTRY_DSN="$PROD_SENTRY_PUBLIC_DSN" \
   --build-arg NEXT_PUBLIC_MAP_STYLE_URL="$PROD_MAP_STYLE_URL" \
-  --build-arg BODEGA_BUILD_SHA="$(git rev-parse --short=12 HEAD)" .
+  --build-arg BODEGA_BUILD_SHA="$(git rev-parse --short=12 HEAD)"
 
-# Una imagen de otra arquitectura llegaría entera al servidor y recién el
-# contenedor de migración la rechazaría. Se corta acá, sin enviar nada.
-echo "==> Verificando que la imagen sea $TARGET_PLATFORM"
-image_platform_matches "$IMAGE" "$TARGET_PLATFORM"
-
-# Prod dejó de compartir el daemon Docker con este checkout, así que la imagen
-# recién construida tiene que viajar. `docker save` mandaba TODAS las capas en
-# cada despliegue (~700 MB, unos 3 min por el túnel), incluida la de Chromium
-# (864 MB sin comprimir) que casi nunca cambia.
-#
-# Ahora viaja por capas: el servidor levanta un registro efímero sólo en su
-# 127.0.0.1, este box lo alcanza por un túnel SSH y `docker push` sube sólo los
-# blobs que el registro no tiene. El volumen del registro conserva las capas de
-# la imagen anterior, que es lo que hace incremental el envío siguiente; el GC
-# del final deja sólo las de la imagen actual. No hay token ni puerto público:
-# el registro muere al terminar el envío.
-#
-# `registry:3`, no `registry:2`: medido el 2026-11-30, el GC con
-# `--delete-untagged` de 2.8.3 borró el manifiesto etiquetado de una imagen OCI
-# y dejó el registro corrupto; 3.0.0 conserva la vigente y borra sólo lo
-# huérfano. Si algo del camino por capas falla, se vuelve a `docker save`.
-# `SHIP_BY_LAYERS=0` lo apaga.
-SHIP_REGISTRY_IMAGE="${SHIP_REGISTRY_IMAGE:-registry:3.0.0}"
-SHIP_REGISTRY_PORT="${SHIP_REGISTRY_PORT:-5055}"
-SHIP_REGISTRY_CONTAINER="${SHIP_REGISTRY_CONTAINER:-bodega-ship-registry}"
-SHIP_REGISTRY_VOLUME="${SHIP_REGISTRY_VOLUME:-bodega-ship-registry}"
-SHIP_TUNNEL_WAIT_SECONDS="${SHIP_TUNNEL_WAIT_SECONDS:-30}"
-
-ship_registry_cleanup() {
-  [ -n "${ship_tunnel_pid:-}" ] && kill "$ship_tunnel_pid" 2>/dev/null && wait "$ship_tunnel_pid" 2>/dev/null
-  ship_tunnel_pid=""
-  [ -n "${ship_local_ref:-}" ] && docker image rm "$ship_local_ref" >/dev/null 2>&1
-  ship_local_ref=""
-  prod_sh "docker rm -f $(printf '%q' "$SHIP_REGISTRY_CONTAINER") >/dev/null 2>&1" || true
-}
-
-# Devuelve distinto de cero ante cualquier falla, sin dejar nada a medias: el
-# llamador cae a `docker save`. Corre como condición de `if`, así que `set -e`
-# no aplica adentro y cada paso se comprueba a mano.
-ship_image_by_layers() {
-  local image="$1"
-  local port="$SHIP_REGISTRY_PORT" name ref media_type attempt
-  name="${image##*/}"
-  name="${name%%:*}"
-  ref="127.0.0.1:$port/ship/$name:current"
-  ship_tunnel_pid=""
-  ship_local_ref=""
-
-  if ! prod_sh "docker rm -f $(printf '%q' "$SHIP_REGISTRY_CONTAINER") >/dev/null 2>&1; docker pull -q $(printf '%q' "$SHIP_REGISTRY_IMAGE") >/dev/null && docker run -d --name $(printf '%q' "$SHIP_REGISTRY_CONTAINER") -p 127.0.0.1:$port:5000 -e REGISTRY_STORAGE_DELETE_ENABLED=true -v $(printf '%q' "$SHIP_REGISTRY_VOLUME"):/var/lib/registry $(printf '%q' "$SHIP_REGISTRY_IMAGE") >/dev/null"; then
-    echo "    no se pudo levantar el registro efímero en el servidor"
-    ship_registry_cleanup
-    return 1
-  fi
-
-  # Conexión propia (ControlPath=none): el túnel vive sólo mientras dura el
-  # push y se corta matando el proceso. Va ANTES de `prod_ssh_opts` porque en
-  # ssh gana el primer valor de cada opción: detrás, el reenvío quedaba
-  # colgado de la conexión maestra y seguía escuchando después del deploy.
-  ssh -o ControlPath=none -o ControlMaster=no -o ExitOnForwardFailure=yes "${prod_ssh_opts[@]}" -N \
-    -L "127.0.0.1:$port:127.0.0.1:$port" "$PROD_SSH" &
-  ship_tunnel_pid=$!
-  for attempt in $(seq 1 "$SHIP_TUNNEL_WAIT_SECONDS"); do
-    curl -sf --max-time 2 "http://127.0.0.1:$port/v2/" >/dev/null 2>&1 && break
-    if ! kill -0 "$ship_tunnel_pid" 2>/dev/null || [ "$attempt" -eq "$SHIP_TUNNEL_WAIT_SECONDS" ]; then
-      echo "    el túnel al registro no respondió (¿el puerto $port local está ocupado?)"
-      ship_registry_cleanup
-      return 1
-    fi
-    sleep 1
+# Lo compilado viaja por rsync a $SHIP_DIR, en el servidor. La carpeta persiste
+# entre deploys, así que sólo viajan los archivos que cambiaron (antes viajaba
+# la imagen: ~700 MB con `docker save`, o las capas nuevas por un registro
+# efímero). El `-e` de rsync admite comillas simples pero no `\`: cada opción de
+# ssh va entre comillas simples (ninguna trae una).
+rsync_ssh_command() {
+  local command="ssh" option
+  for option in "${prod_ssh_opts[@]}"; do
+    command="$command '$option'"
   done
-
-  ship_local_ref="$ref"
-  if ! docker tag "$image" "$ref" || ! docker push --quiet "$ref" >/dev/null; then
-    echo "    falló el docker push al registro efímero"
-    ship_registry_cleanup
-    return 1
-  fi
-  # El GC de abajo sólo es seguro con un manifiesto simple: ante un índice
-  # (atestaciones de buildx) borraría los manifiestos hijos. Si aparece uno,
-  # se omite el GC y el registro conserva todo hasta el próximo envío.
-  media_type="$(curl -sf --max-time 10 \
-    -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
-    "http://127.0.0.1:$port/v2/ship/$name/manifests/current" | sed -n 's/.*"mediaType"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
-  kill "$ship_tunnel_pid" 2>/dev/null && wait "$ship_tunnel_pid" 2>/dev/null
-  ship_tunnel_pid=""
-
-  # El servidor baja la imagen de su propio 127.0.0.1: copia local, sin red.
-  if ! prod_sh "docker pull -q $(printf '%q' "$ref") >/dev/null && docker tag $(printf '%q' "$ref") $(printf '%q' "$image") && docker image rm $(printf '%q' "$ref") >/dev/null"; then
-    echo "    el servidor no pudo bajar la imagen del registro efímero"
-    ship_registry_cleanup
-    return 1
-  fi
-
-  case "$media_type" in
-    application/vnd.oci.image.manifest.v1+json|application/vnd.docker.distribution.manifest.v2+json)
-      prod_sh "docker exec $(printf '%q' "$SHIP_REGISTRY_CONTAINER") registry garbage-collect --delete-untagged /etc/distribution/config.yml >/dev/null 2>&1" \
-        || echo "    AVISO: falló el GC del registro efímero; el próximo envío igual es incremental"
-      ;;
-    *) echo "    AVISO: manifiesto '${media_type:-desconocido}'; se omite el GC del registro efímero" ;;
-  esac
-  ship_registry_cleanup
-  return 0
+  printf '%s' "$command"
 }
 
-ship_image_to_prod() {
-  # Se compara por capas y no por `.Id`: con el almacén de imágenes de
-  # containerd (Docker 29+) el ID se recalcula al cargar, así que una imagen
-  # idéntica aterriza con otro ID y comparar por ID reenviaría todo cada vez.
-  local image="${1:-$IMAGE}"
-  local fingerprint local_layers remote_layers
-  fingerprint='{{range .RootFS.Layers}}{{.}}{{"\n"}}{{end}}'
-  local_layers="$(docker image inspect "$image" --format "$fingerprint" | md5sum)"
-  remote_layers="$(prod_sh "docker image inspect $(printf '%q' "$image") --format $(printf '%q' "$fingerprint") 2>/dev/null | md5sum" | tr -d '\r')"
-  if [ "$local_layers" = "$remote_layers" ]; then
-    echo "    el servidor ya tiene esta imagen; no se reenvía"
-    return 0
-  fi
-  if [ "${SHIP_BY_LAYERS:-1}" != "0" ]; then
-    if ship_image_by_layers "$image"; then
-      remote_layers="$(prod_sh "docker image inspect $(printf '%q' "$image") --format $(printf '%q' "$fingerprint") 2>/dev/null | md5sum" | tr -d '\r')"
-      if [ "$local_layers" = "$remote_layers" ]; then
-        echo "    enviada por capas (sólo los blobs que el servidor no tenía)"
-        return 0
-      fi
-      echo "    AVISO: tras el envío por capas el servidor no tiene las mismas capas; se reenvía entera"
-    else
-      echo "    AVISO: el envío por capas falló; se reenvía la imagen entera"
-    fi
-  fi
-  docker save "$image" | gzip -1 | prod_sh 'gunzip | docker load'
+rsync_to_prod() {
+  "$RSYNC_BIN" -a --delete --compress -e "$(rsync_ssh_command)" "$@"
 }
 
-run_timed "Enviando la imagen a $PROD_SSH" ship_image_to_prod
+ship_build_to_prod() {
+  prod_run mkdir -p "$SHIP_DIR/build/app/.next" "$SHIP_DIR/bundles/out" "$SHIP_DIR/empty"
+  rsync_to_prod "$BUILD_WORK/context/Dockerfile" "$PROD_SSH:$SHIP_DIR/Dockerfile"
+  rsync_to_prod "$BUILD_WORK/context/.next/standalone/" "$PROD_SSH:$SHIP_DIR/build/app/.next/standalone/"
+  rsync_to_prod "$BUILD_WORK/context/.next/static/" "$PROD_SSH:$SHIP_DIR/build/app/.next/static/"
+  rsync_to_prod "$BUILD_WORK/out/" "$PROD_SSH:$SHIP_DIR/bundles/out/"
+}
+
+# La etapa `dev` copia el contexto entero (`COPY . .`) y las dependencias de
+# linux que dejó `deps-target`.
+ship_seed_dev_to_prod() {
+  prod_run mkdir -p "$SHIP_DIR/context" "$SHIP_DIR/deps-target/app"
+  rsync_to_prod --exclude=/node_modules --exclude=/.next "$BUILD_WORK/context/" "$PROD_SSH:$SHIP_DIR/context/"
+  rsync_to_prod "$BUILD_WORK/deps-target/app/node_modules/" "$PROD_SSH:$SHIP_DIR/deps-target/app/node_modules/"
+}
+
+# El servidor arma la etapa pedida del MISMO Dockerfile. `--build-context
+# <etapa>=<carpeta>` reemplaza esa etapa por lo que se compiló acá, así que allá
+# sólo corren apk, adduser y el chequeo de binarios de `prod` (o el apk de
+# `dev`): Node no compila nada en el servidor. `default` es el builder del
+# daemon: la imagen queda cargada sin exportarla.
+build_image_on_prod() {
+  local target="$1" tag="$2" context="$3"
+  shift 3
+  prod_sh "cd $(printf '%q' "$SHIP_DIR") && docker buildx build --builder default --target $(printf '%q' "$target") --tag $(printf '%q' "$tag") --load --progress=plain $* -f Dockerfile $(printf '%q' "$context")"
+}
+
+run_timed "Enviando lo compilado a $PROD_SSH:$SHIP_DIR" ship_build_to_prod
+run_timed "Armando la imagen en $PROD_SSH ($IMAGE)" build_image_on_prod prod "$IMAGE" empty \
+  --build-context build=build --build-context bundles=bundles
 
 # El seed de dev corre desde la etapa `dev` (tsx + fuente, sin `next build`).
-# Se construye y envía sólo en deploy:dev; deploy:prod no entra a esta rama.
-SEED_DEV_IMAGE="${IMAGE}-seed-dev"
-if [ "${DEPLOY_LABEL:-}" = "dev" ] && [ "${PROD_DIR%/}" != "/srv/plataforma" ]; then
-  run_timed "Building seed-dev image" bash scripts/run-resource-guard.sh docker buildx build --builder "$BUILDER" --target dev --tag "$SEED_DEV_IMAGE" --output type=docker,compression=uncompressed --progress=plain --platform "$TARGET_PLATFORM" .
-  image_platform_matches "$SEED_DEV_IMAGE" "$TARGET_PLATFORM"
-  run_timed "Enviando la imagen seed-dev a $PROD_SSH" ship_image_to_prod "$SEED_DEV_IMAGE"
+# Se arma sólo en deploy:dev; deploy:prod no entra a esta rama.
+if [ "$BUILD_SEED_DEV" = 1 ]; then
+  run_timed "Enviando el contexto y las dependencias de seed-dev" ship_seed_dev_to_prod
+  run_timed "Armando la imagen seed-dev en $PROD_SSH" build_image_on_prod dev "$SEED_DEV_IMAGE" context \
+    --build-context deps-target=deps-target
 fi
 
 # Read-only y sin depender de las columnas de proyección, así que corre antes
@@ -913,6 +831,11 @@ echo "Deploy complete ($DEPLOY_LABEL): app and cron use $IMAGE."
 # `prune` sin `-a` sólo borra imágenes sin tag: `:latest` y `:prev` quedan.
 echo "==> Limpiando capas huérfanas en el servidor"
 prod_run docker image prune -f | tail -1
+# La imagen se arma allá: la caché de build del daemon guarda las capas COPY de
+# cada deploy (~600 MB). Se poda lo que no se usó en 3 días; la capa de apk,
+# que se reusa en cada armado, queda. Una poda fallida no tumba la release.
+prod_run docker buildx prune --builder default -f --filter until=72h | tail -1 \
+  || echo "    AVISO: no se pudo podar la caché de build del servidor"
 
 # Lo único que se comprueba desde fuera. Todo el smoke anterior corre DENTRO del
 # servidor, así que no distingue "la release está sana" de "el túnel publica esta
