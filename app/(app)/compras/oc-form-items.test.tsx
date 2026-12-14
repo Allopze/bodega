@@ -92,6 +92,16 @@ describe("OcFormItems — equipo, OT y precio estimado", () => {
   })
 })
 
+describe("OcFormItems — línea sin precio (F67)", () => {
+  it("una línea elegida que queda en $0 lo dice bajo el precio; con precio o siendo servicio, no", () => {
+    const sinPrecio = makeItem({ id: "sin" })
+    const conPrecio = makeItem({ id: "con", estimatedUnitPrice: 5_000 })
+    const servicio = makeItem({ id: "srv", isService: true })
+    renderItems([sinPrecio, conPrecio, servicio], ["sin", "con", "srv"])
+    expect(screen.getAllByText("sin precio: queda en $0")).toHaveLength(1)
+  })
+})
+
 describe("OcFormItems — Catalogar", () => {
   const repuesto = (overrides: Partial<PendingItemOption> = {}) =>
     makeItem({ requestType: "repuestos", requestedPartNumber: "AF-100", ...overrides })

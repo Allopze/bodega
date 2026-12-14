@@ -312,6 +312,9 @@ export function OcFormItems({
                         <span className="text-2xs text-[var(--color-text-subtle)]">{hintSource}</span>
                       ) : item.isService && costPending ? (
                         <span className="text-2xs text-[var(--color-warning-ink)]">se registra después</span>
+                      ) : price === 0 && !item.isService ? (
+                        // F67: sin hint ni precio escrito la línea suma $0 y la orden no lo advertía.
+                        <span className="text-2xs text-[var(--color-warning-ink)]">sin precio: queda en $0</span>
                       ) : null}
                     </div>
                     <div className="flex flex-col gap-1">

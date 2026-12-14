@@ -6,6 +6,7 @@ import { redirect } from "next/navigation"
 import { requirePermission } from "@/lib/auth/can"
 import { serviceWorksiteScope } from "@/lib/auth/scope"
 import { logger } from "@/lib/logger"
+import { omittedGuideLinesNotice } from "@/lib/purchasing/guide-omitted-lines"
 import { revalidateOperationalViews } from "@/lib/services/operational-cache"
 import {
   cancelDispatchGuide,
@@ -155,7 +156,9 @@ export async function prepareAdditionalGuideAction(receiptId: string): Promise<A
       serviceWorksiteScope(session),
     )
     revalidateGuideViews(result.id)
-    return { ok: true, message: `Guía ${result.code} preparada.`, data: { guideId: result.id } }
+    // F67: lo que se pidió en texto libre no viaja en una guía; se dice en el mismo aviso en vez de omitirlo.
+    const omitted = omittedGuideLinesNotice(result.omittedLines)
+    return { ok: true, message: `Guía ${result.code} preparada.${omitted ? ` ${omitted}` : ""}`, data: { guideId: result.id } }
   } catch (error) {
     logger.error("[prepareAdditionalGuideAction]", error)
     return { ok: false, message: safeActionMessage(error, "No se pudo preparar el despacho") }

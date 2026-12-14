@@ -10,10 +10,12 @@ interface OcFormSummaryProps {
   supplierId:          string
   supplierGroupCount:  number
   totals:              { netAmount: number; taxAmount: number; totalAmount: number; pendingCostLines: number }
+  /** F67: líneas que no son servicio y entran sin precio; suman $0 al total. */
+  zeroPriceLines?:     number
 }
 
 export function OcFormSummary({
-  includedItems, worksiteId, supplierId, supplierGroupCount, totals,
+  includedItems, worksiteId, supplierId, supplierGroupCount, totals, zeroPriceLines = 0,
 }: OcFormSummaryProps) {
   // `includedItems.every(...)` sobre una lista vacía es `true`, así que sin ítems
   // ni proveedor el checklist anunciaba "Proveedor: Listo" — justo cuando se lo
@@ -55,6 +57,13 @@ export function OcFormSummary({
           <p className="flex justify-between gap-3 text-xs text-[var(--color-warning-ink)]">
             <span>{countOf(totals.pendingCostLines, "servicio")} con costo pendiente</span>
             <span className="shrink-0">por definir</span>
+          </p>
+        )}
+        {/* Una línea sin precio suma $0: el total es verdadero, pero quien lo lee debe saber que le falta lo que no se escribió. */}
+        {zeroPriceLines > 0 && (
+          <p className="flex justify-between gap-3 text-xs text-[var(--color-warning-ink)]">
+            <span>{countOf(zeroPriceLines, "línea")} sin precio</span>
+            <span className="shrink-0">en $0</span>
           </p>
         )}
       </div>

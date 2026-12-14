@@ -63,6 +63,7 @@ import { compareLockKeys } from "@/lib/stock/lock-order"
 import { isOfficeWorksiteName, OFFICE_WORKSITE_SETTING_KEY } from "@/lib/stock/office-worksite"
 import { getProductAttributesByIds } from "@/lib/services/product-sizes"
 import { formatVariantProductName } from "@/lib/products/variant-grouping"
+import { omittedGuideLinesNotice } from "@/lib/purchasing/guide-omitted-lines"
 import { nextCodeTx } from "@/lib/code-sequences"
 import { recordAudit, recordStatusChange } from "@/lib/audit"
 import { recordOperationalActivity } from "@/lib/services/operational-activity"
@@ -398,10 +399,48 @@ function itemRows(guideId: string, items: DispatchGuideInput["items"]) {
   }))
 }
 
+/**
+ * F67: una línea recibida en oficina que NO entra a la guía de despacho. Una guía sólo lleva productos del catálogo (mueve stock y
+ * el movimiento exige el producto), así que lo que se pidió en texto libre se queda fuera. Antes se omitía sin decirlo: la guía
+ * salía con «1 línea · 4 en total» y la otra línea quedaba «Recibido en oficina» sin que nadie supiera por qué ni qué hacer.
+ */
+export interface OmittedGuideLine {
+  receiptItemId: string
+  name: string
+  quantity: number
+  unitOfMeasure: string
+}
+
+/**
+ * Las líneas de una recepción en oficina que no pueden viajar en guía por no tener producto de catálogo. Es la contraparte exacta
+ * de la unión interna con `products` de `prepareDispatchGuideForOfficeReceiptTx`: lo que esa consulta deja fuera por falta de
+ * producto es lo que esta lista. Los servicios no cuentan: nunca viajan, no son un faltante.
+ */
+export async function listOmittedGuideLines(client: Reader, receiptId: string): Promise<OmittedGuideLine[]> {
+  const rows = await client
+    .select({
+      receiptItemId: receiptItems.id,
+      name: purchaseOrderItems.productNameFree,
+      quantity: receiptItems.quantityReceived,
+      unitOfMeasure: purchaseOrderItems.unitOfMeasure,
+    })
+    .from(receiptItems)
+    .innerJoin(purchaseOrderItems, eq(receiptItems.purchaseOrderItemId, purchaseOrderItems.id))
+    .where(and(
+      eq(receiptItems.receiptId, receiptId),
+      sql`${purchaseOrderItems.productId} IS NULL`,
+      gt(receiptItems.quantityReceived, 0),
+    ))
+    .orderBy(asc(receiptItems.id))
+  return rows.map((row) => ({ ...row, name: row.name?.trim() || "(sin nombre)" }))
+}
+
 export interface PreparedDispatchGuide {
   id: string
   code: string
   itemCount: number
+  /** Las líneas de la recepción que quedaron fuera de la guía por no tener producto de catálogo (F67). */
+  omittedLines: OmittedGuideLine[]
 }
 
 /**
@@ -449,7 +488,8 @@ export async function prepareDispatchGuideForOfficeReceiptTx(
     .from(dispatchGuides)
     .where(and(eq(dispatchGuides.receiptId, input.receiptId), ne(dispatchGuides.status, "cancelled")))
     .limit(1)
-  if (existing) return { ...existing, itemCount: 0 }
+  const omittedLines = await listOmittedGuideLines(tx, input.receiptId)
+  if (existing) return { ...existing, itemCount: 0, omittedLines }
 
   const rows = await tx
     .select({
@@ -528,7 +568,7 @@ export async function prepareDispatchGuideForOfficeReceiptTx(
     },
   }, tx)
 
-  return { id, code, itemCount: rows.length }
+  return { id, code, itemCount: rows.length, omittedLines }
 }
 
 /** Crea otra GDI para el saldo de una recepción que se despacha por partes. */
@@ -576,7 +616,12 @@ export async function prepareAdditionalDispatchGuideForOfficeReceipt(
       ))
       .orderBy(asc(receiptItems.id))
     const activeIds = rows.map((row) => row.receiptItemId)
-    if (activeIds.length === 0) throw new Error("Esta recepción no tiene bienes trasladables")
+    const omittedLines = await listOmittedGuideLines(tx, receiptId)
+    if (activeIds.length === 0) {
+      throw new Error(omittedLines.length > 0
+        ? `Esta recepción no tiene bienes trasladables: ${omittedGuideLinesNotice(omittedLines)}`
+        : "Esta recepción no tiene bienes trasladables")
+    }
 
     const allocated = await tx
       .select({ receiptItemId: dispatchGuideItems.receiptItemId, quantity: sql<number>`coalesce(sum(${dispatchGuideItems.quantity}), 0)` })
@@ -596,7 +641,7 @@ export async function prepareAdditionalDispatchGuideForOfficeReceipt(
       .from(dispatchGuides)
       .where(and(eq(dispatchGuides.receiptId, receiptId), eq(dispatchGuides.status, "draft")))
       .limit(1)
-    if (existingDraft) return { ...existingDraft, itemCount: 0 }
+    if (existingDraft) return { ...existingDraft, itemCount: 0, omittedLines }
 
     const id = nanoid()
     const now = new Date().toISOString()
@@ -615,7 +660,7 @@ export async function prepareAdditionalDispatchGuideForOfficeReceipt(
       userId: actor.userId, userEmail: actor.userEmail, action: "create", entityType: "dispatch_guide", entityId: id, entityCode: code,
       newState: { source: "office_receipt_remainder", receiptId, purchaseOrderId: order.id, itemCount: remaining.length },
     }, tx)
-    return { id, code, itemCount: remaining.length }
+    return { id, code, itemCount: remaining.length, omittedLines }
   })
 }
 

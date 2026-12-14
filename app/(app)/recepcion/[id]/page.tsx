@@ -19,7 +19,8 @@ import {
   TableRow, TableHead, TableCell, TableCellNum,
 } from "@/components/ui/table"
 import { getDocumentChain } from "@/lib/services/document-chain"
-import { listDispatchGuidesForReceipt, officeWorksiteLabel } from "@/lib/services/dispatch-guides"
+import { listDispatchGuidesForReceipt, listOmittedGuideLines, officeWorksiteLabel } from "@/lib/services/dispatch-guides"
+import { omittedGuideLinesNotice } from "@/lib/purchasing/guide-omitted-lines"
 import { DocumentChainStrip } from "@/components/documents/document-chain-strip"
 import { cn, formatCLP, formatDateTime, formatQty, formatWorksiteLabel } from "@/lib/utils"
 import { DetailItem as DetailItemShared } from "@/components/ui/detail-item"
@@ -82,10 +83,12 @@ export default async function RecepcionDetallePage({
       })
     : []
 
-  const [documentChain, acquisitionGuides, officeLabel, linkedInvoices] = await Promise.all([
+  const [documentChain, acquisitionGuides, officeLabel, omittedGuideLines, linkedInvoices] = await Promise.all([
     getDocumentChain(session, { kind: "receipt", id: receipt.id }),
     listDispatchGuidesForReceipt(receipt.id),
     officeWorksiteLabel(),
+    // F67: lo recibido en oficina que no puede viajar en una guía (texto libre, sin producto de catálogo).
+    receipt.locationType === "office" ? listOmittedGuideLines(db, receipt.id) : Promise.resolve([]),
     db
       .select({
         id: purchaseOrderInvoices.id,
@@ -297,6 +300,16 @@ export default async function RecepcionDetallePage({
                   )
                 })}
               </div>
+            )}
+            {/* F67: la guía lleva sólo lo del catálogo; lo pedido en texto libre se dice aquí en vez de quedar «Recibido en oficina» sin explicación. */}
+            {omittedGuideLines.length > 0 && acquisitionGuides.length > 0 && (
+              <p
+                role="status"
+                data-testid="guide-omitted-lines"
+                className="mt-3 rounded-[var(--radius-lg)] border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] px-3 py-2 text-xs text-[var(--color-warning-ink)]"
+              >
+                <span className="font-semibold">Fuera de la guía.</span> {omittedGuideLinesNotice(omittedGuideLines)}
+              </p>
             )}
           </section>
 
