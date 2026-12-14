@@ -147,8 +147,23 @@ const MONEY_PERMISSIONS: readonly Permission[] = ["purchasing:view", "billing:vi
  * (flota, prevención, bodega, terreno…) que no coincidía con ninguna otra
  * superficie.
  */
+const OPS_FIRST: readonly DashboardDomainKey[] = ["flota", "adquisiciones", "bodega", "prevencion", "terreno", "gobernanza", "finanzas"]
 const MONEY_FIRST: readonly DashboardDomainKey[] = ["finanzas", "adquisiciones", "flota", "bodega", "prevencion", "terreno", "gobernanza"]
 const PREVENTION_FIRST: readonly DashboardDomainKey[] = ["prevencion", "terreno", "gobernanza", "adquisiciones", "flota", "bodega", "finanzas"]
+
+/**
+ * Perfil de supervisión operacional (GR-1, decisión D48 del 2026-12-14): quien ve a la vez la flota, el
+ * combustible y las OT de todas las faenas, y no mira plata. Es la subgerencia de operaciones: su trabajo del día
+ * es Control operacional, y el PDTP —que también ve— viene después. Se decide por permiso, no por slug. Con
+ * cualquier permiso de dinero manda `MONEY_FIRST`: la jefatura y el jefe de mantención no cambian.
+ */
+const OPS_OVERSIGHT_PERMISSIONS: readonly Permission[] = ["flota:view", "combustibles:view", "mant:ot:view_all"]
+
+function orderFor(permissions: ReadonlySet<string>): readonly DashboardDomainKey[] {
+  if (MONEY_PERMISSIONS.some((permission) => permissions.has(permission))) return MONEY_FIRST
+  if (OPS_OVERSIGHT_PERMISSIONS.every((permission) => permissions.has(permission))) return OPS_FIRST
+  return PREVENTION_FIRST
+}
 
 function domainIsVisibleForPermissions(domain: DashboardDomain, permissions: ReadonlySet<string>) {
   if (domain.key === "finanzas") {
@@ -177,7 +192,7 @@ export function domainIsVisible(domain: DashboardDomain, permissions: readonly s
  */
 export function orderDashboardDomains(permissions: readonly string[]): DashboardDomain[] {
   const permissionSet = new Set(permissions)
-  const order = MONEY_PERMISSIONS.some((permission) => permissionSet.has(permission)) ? MONEY_FIRST : PREVENTION_FIRST
+  const order = orderFor(permissionSet)
   const domains: DashboardDomain[] = []
 
   for (const key of order) {

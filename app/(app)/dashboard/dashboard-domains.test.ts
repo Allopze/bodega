@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { SYSTEM_PERMISSIONS, SYSTEM_ROLE_PERMISSIONS, SYSTEM_ROLES } from "@/lib/auth/system-rbac"
 import { DASHBOARD_DOMAINS, domainIsVisible, orderDashboardDomains } from "./dashboard-domains"
 
 /**
@@ -144,5 +145,65 @@ describe("dominio Finanzas", () => {
   it("sin ningún permiso de dinero, Finanzas no existe", () => {
     const keys = orderDashboardDomains(["prevention:pdtp:view", "warehouse:view_stock"]).map((d) => d.key)
     expect(keys).not.toContain("finanzas")
+  })
+})
+
+/**
+ * GR-1 (D48, 2026-12-14): la subgerencia de operaciones abre por Control operacional; el resto de los roles de
+ * sistema conserva el orden que tenía. El perfil se decide por permiso (flota + combustible + OT de todas las
+ * faenas, sin dinero), no por el slug del rol.
+ */
+describe("perfil de supervisión operacional (OPS_FIRST)", () => {
+  const SUBGERENCIA = [
+    "flota:view", "combustibles:view", "mant:ot:view_all",
+    "prevention:pdtp:view", "prevention:constancias:view", "operations:view_work",
+  ]
+
+  it("abre por Control operacional y deja el PDTP después", () => {
+    const keys = orderDashboardDomains(SUBGERENCIA).map((domain) => domain.key)
+    expect(keys).toEqual(["flota", "prevencion"])
+  })
+
+  it("necesita los tres permisos: sin uno cae al orden de prevención", () => {
+    for (const faltante of ["flota:view", "combustibles:view", "mant:ot:view_all"]) {
+      const keys = orderDashboardDomains(SUBGERENCIA.filter((permission) => permission !== faltante)).map((domain) => domain.key)
+      expect(keys[0], faltante).toBe("prevencion")
+    }
+  })
+
+  it("un permiso de dinero lo devuelve a MONEY_FIRST", () => {
+    expect(orderDashboardDomains([...SUBGERENCIA, "purchasing:view"]).map((domain) => domain.key)[0]).toBe("finanzas")
+  })
+
+  // No regresión: orden por rol de sistema con los grants por defecto (medido el 2026-12-14 antes de GR-1).
+  const ORDEN_POR_ROL: Record<string, string> = {
+    administrador: "finanzas,adquisiciones,flota,bodega,prevencion,terreno,gobernanza",
+    jefa_chome: "finanzas,adquisiciones,flota,bodega,prevencion,terreno,gobernanza",
+    secretaria: "finanzas,adquisiciones,bodega",
+    prevencionista: "prevencion,terreno,gobernanza,adquisiciones,bodega",
+    solicitante_faena: "adquisiciones,flota,bodega",
+    prevencionista_faena: "prevencion,terreno,gobernanza,adquisiciones,flota,bodega",
+    jefe_mantencion: "finanzas,adquisiciones,flota,bodega,prevencion,terreno",
+    conductor_lider: "",
+    admin_contrato: "finanzas,adquisiciones,flota,bodega,prevencion,terreno,gobernanza",
+    jefe_terreno: "prevencion,terreno,gobernanza,adquisiciones,bodega",
+    supervisor_terreno: "prevencion,terreno,gobernanza,adquisiciones",
+    cphs: "prevencion,terreno,gobernanza,bodega",
+    gerente_legal_rrhh: "prevencion",
+    subgerente_operaciones: "flota,prevencion",
+    mecanico: "",
+    supervisor_mantencion: "adquisiciones",
+    aprobador_np: "",
+    tecnico_ti: "",
+  }
+
+  it("ningún otro rol de sistema cambia de orden", () => {
+    const nombreDe = new Map(SYSTEM_PERMISSIONS.map((permission) => [permission.id, permission.name]))
+    const real: Record<string, string> = {}
+    for (const role of SYSTEM_ROLES) {
+      const permisos = SYSTEM_ROLE_PERMISSIONS.filter((grant) => grant.roleId === role.id).map((grant) => nombreDe.get(grant.permissionId)!)
+      real[role.name] = orderDashboardDomains(permisos).map((domain) => domain.key).join(",")
+    }
+    expect(real).toEqual(ORDEN_POR_ROL)
   })
 })
