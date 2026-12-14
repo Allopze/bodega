@@ -65,6 +65,7 @@ import {
   NEGLIGENCE_DECISIONS,
 } from "@/lib/prevention/cphs"
 import { signatureCaptureSchema } from "@/lib/prevention/signatures"
+import { civilDate, isCivilDate } from "@/lib/validation/dates"
 import { claimPreventionEvidenceUpload } from "@/lib/services/prevention-evidence-upload"
 import { captureSignature } from "@/lib/services/prevention-signatures"
 import {
@@ -89,10 +90,12 @@ export type { CphsAccess }
 const committeeSchema = z.object({
   worksiteId: z.string().min(1),
   name: z.string().trim().min(3).max(200),
-  constitutedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  mandateEndsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  constitutedOn: civilDate("Indica la fecha de constitución del comité."),
+  mandateEndsOn: civilDate("Indica la fecha en que termina el mandato."),
   meetingDayOfMonth: z.number().int().min(1).max(28).nullable().optional(),
 }).superRefine((value, ctx) => {
+  // Con una fecha vacía o inexistente ya salió el aviso del propio campo: comparar o sumar años sobre ella lanzaba «Fecha inválida».
+  if (!isCivilDate(value.constitutedOn) || !isCivilDate(value.mandateEndsOn)) return
   if (value.mandateEndsOn <= value.constitutedOn) {
     ctx.addIssue({ code: "custom", path: ["mandateEndsOn"], message: "El término del mandato debe ser posterior a la constitución." })
   } else if (value.mandateEndsOn > maxMandateEndsOn(value.constitutedOn)) {
@@ -143,7 +146,7 @@ const memberSchema = z.object({
   representation: z.enum(["company", "workers"]),
   seat: z.enum(["titular", "suplente"]),
   role: z.enum(["presidente", "secretario", "integrante"]).nullable().optional(),
-  electedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  electedOn: civilDate("La fecha de elección no es válida.").nullable().optional(),
   hasFuero: z.boolean().default(false),
 })
 
@@ -236,7 +239,7 @@ export async function dissolveCommittee(input: unknown, access: CphsAccess) {
 
 const dtRegistrationSchema = z.object({
   committeeId: z.string().min(1),
-  dtRegisteredOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  dtRegisteredOn: civilDate("Indica la fecha en que se registró el acta en la Dirección del Trabajo."),
   dtRegistrationReference: z.string().trim().min(3).max(200),
 })
 
@@ -294,9 +297,9 @@ export async function recordCommitteeDtRegistration(input: unknown, access: Cphs
 
 const electionSchema = z.object({
   committeeId: z.string().min(1),
-  heldOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  heldOn: civilDate("Indica la fecha de la elección."),
   /** CTL-06: convocatoria (15 días de anticipación), modalidad y designación patronal. */
-  convenedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  convenedOn: civilDate("La fecha de convocatoria no es válida.").nullable().optional(),
   modality: z.enum(ELECTION_MODALITIES).nullable().optional(),
   employerDesignation: z.array(z.object({
     name: z.string().trim().min(3).max(200),
@@ -397,7 +400,7 @@ export async function listCommitteeElections(committeeId: string, access: CphsAc
 
 const orientationSchema = z.object({
   memberId: z.string().min(1),
-  courseOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Indica la fecha del curso."),
+  courseOn: civilDate("Indica la fecha del curso."),
   /** Certificado o constancia del curso: obligatorio. Sin archivo no se marca cumplido. */
   evidencePath: z.string().regex(/^storage\/cphs-evidence\/[A-Za-z0-9_-]+\.[a-z0-9]+$/, "Sube el certificado del curso."),
 })
@@ -549,7 +552,7 @@ const replaceMemberSchema = z.object({
   memberId: z.string().min(1),
   workerId: z.string().min(1),
   reason: z.string().trim().min(10).max(1000),
-  electedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  electedOn: civilDate("La fecha de elección no es válida.").nullable().optional(),
 })
 
 /**
@@ -1020,7 +1023,7 @@ const closeMeetingSchema = z.object({
     actionDescription: z.string().trim().min(3).max(3000),
     responsibleUserId: z.string().min(1).nullable().optional(),
     priority: z.enum(["low", "medium", "high", "critical"]).default("medium"),
-    targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    targetDate: civilDate("Indica el plazo del acuerdo (una fecha)."),
   })).default([]),
   /**
    * Pronunciamientos sobre negligencia inexcusable (art. 47 DS 44; FUF 38): el
@@ -1307,7 +1310,7 @@ const closeReviewSchema = z.object({
     responsibleUserId: z.string().min(1).nullable().optional(),
     worksiteId: z.string().min(1),
     priority: z.enum(["low", "medium", "high", "critical"]).default("medium"),
-    targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    targetDate: civilDate("Indica el plazo de la acción (una fecha)."),
   })).default([]),
 })
 
@@ -1576,7 +1579,7 @@ const deliverySchema = z.object({
   committeeId: z.string().min(1),
   kind: z.enum(COMMITTEE_DELIVERY_KINDS),
   title: z.string().trim().min(3, "Indica qué documento se entregó.").max(300),
-  deliveredOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Indica la fecha de entrega."),
+  deliveredOn: civilDate("Indica la fecha de entrega."),
   receivedByName: z.string().trim().min(3, "Indica quién lo recibió.").max(200),
   notes: z.string().trim().max(1000).nullable().optional(),
   /** Firma opcional de quien recibe en el comité. */

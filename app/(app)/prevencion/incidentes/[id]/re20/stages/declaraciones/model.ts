@@ -74,7 +74,7 @@ export function declarationMissing(declaration: Re20Declaration, index: number):
   const checks: Array<[boolean, string, string]> = [
     [filled(declaration.name), `Nombre de quien declara (${who})`, "name"],
     [filled(declaration.statement), `Relato libre (${who})`, "statement"],
-    [declaration.clauseAccepted === true, `Aceptación de la cláusula (${who})`, "clause"],
+    [declaration.clauseAccepted === true, `Casilla de la cláusula, al final de la tarjeta (${who})`, "clause"],
     [filled(declaration.signedAt), `Fecha de la firma (${who})`, "signedAt"],
   ]
   return checks.filter(([ok]) => !ok).map(([, label, field]) => ({ label, fieldId: declId(declaration, field) }))

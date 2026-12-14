@@ -160,6 +160,16 @@ function onSubmitWith(handler: (formData: FormData) => void) {
 }
 
 
+/** Lo que el servicio exige del triage (`triageSchema`), dicho junto al campo y no como un globo del navegador. */
+function triageFieldErrors(formData: FormData): { immediateMeasures?: string; reason?: string } {
+  const measures = String(formData.get("immediateMeasures") ?? "").trim()
+  const reason = String(formData.get("reason") ?? "").trim()
+  return {
+    ...(measures.length < 3 ? { immediateMeasures: "Describe las medidas inmediatas que se tomaron." } : {}),
+    ...(reason.length < 5 ? { reason: "Escribe el fundamento de la clasificación (al menos 5 caracteres)." } : {}),
+  }
+}
+
 /** Reloj de pantalla: parte de la hora del servidor (sin desajuste de hidratación) y avanza cada minuto. */
 function useClock(renderedAt: string | undefined) {
   const [now, setNow] = useState(() => (renderedAt ? Date.parse(renderedAt) : 0))
@@ -389,6 +399,8 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, transitio
   const [evacuated, setEvacuated] = useState(incident.evacuated)
   const [responsibleId, setResponsibleId] = useState(responsibles.find((user) => user.canSensitive !== false)?.id ?? "unassigned")
   const [restartDate, setRestartDate] = useState("")
+  // IR-14 (F77): sin «Medidas inmediatas» o sin «Fundamento» el guardado del triage no hacía nada visible; ahora lo dice junto al campo.
+  const [triageErrors, setTriageErrors] = useState<{ immediateMeasures?: string; reason?: string }>({})
   const nowMs = useClock(renderedAt)
   // INC-23: desde cuándo está suspendida la operación y quién lo ordenó.
   const [suspendedAt, setSuspendedAt] = useState<string | null>(() => incident.suspendedAt ?? renderedAt ?? null)
@@ -414,26 +426,33 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, transitio
       {incident.status === "reported" && can("prevention:incidents:triage") && (
         <details open className={cn(cardSurface(), "p-4")}>
           <summary className="cursor-pointer font-semibold">Realizar triage (clasificación inicial)</summary>
-          <form className="mt-4 grid gap-4 md:grid-cols-2" onSubmit={onSubmitWith((formData) => run(() => triagePreventionIncidentAction({
-            incidentId: incident.id,
-            expectedVersion: incident.version,
-            actualSeverity,
-            potentialSeverity,
-            isFatalOrSerious: fatalOrSerious || ["serious", "fatal"].includes(actualSeverity),
-            operationsSuspended,
-            suspendedAt: operationsSuspended ? suspendedAt : null,
-            suspendedByName: operationsSuspended ? suspendedBy.trim() || null : null,
-            evacuated,
-            immediateMeasures: String(formData.get("immediateMeasures") ?? ""),
-            notificationResponsibleUserId: responsibleId === "unassigned" ? null : responsibleId,
-            administratorName: String(formData.get("administratorName") ?? "") || null,
-            reason: String(formData.get("reason") ?? ""),
-          })))}>
+          <form noValidate className="mt-4 grid gap-4 md:grid-cols-2" onSubmit={onSubmitWith((formData) => {
+            const errors = triageFieldErrors(formData)
+            setTriageErrors(errors)
+            if (Object.keys(errors).length > 0) return
+            run(() => triagePreventionIncidentAction({
+              incidentId: incident.id,
+              expectedVersion: incident.version,
+              actualSeverity,
+              potentialSeverity,
+              isFatalOrSerious: fatalOrSerious || ["serious", "fatal"].includes(actualSeverity),
+              operationsSuspended,
+              suspendedAt: operationsSuspended ? suspendedAt : null,
+              suspendedByName: operationsSuspended ? suspendedBy.trim() || null : null,
+              evacuated,
+              immediateMeasures: String(formData.get("immediateMeasures") ?? ""),
+              notificationResponsibleUserId: responsibleId === "unassigned" ? null : responsibleId,
+              administratorName: String(formData.get("administratorName") ?? "") || null,
+              reason: String(formData.get("reason") ?? ""),
+            }))
+          })}>
             <div className="space-y-2"><Label htmlFor="triage-actual-severity">Gravedad real</Label><Select value={actualSeverity} onValueChange={setActualSeverity}><SelectTrigger id="triage-actual-severity"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Sin lesión</SelectItem><SelectItem value="minor">Menor</SelectItem><SelectItem value="medical_treatment">Tratamiento médico</SelectItem><SelectItem value="lost_time">Tiempo perdido</SelectItem><SelectItem value="serious">Grave</SelectItem><SelectItem value="fatal">Fatal</SelectItem></SelectContent></Select><p className="text-xs text-[var(--color-text-subtle)]">{INCIDENT_ACTUAL_SEVERITY_HELP[actualSeverity]}</p></div>
             <div className="space-y-2"><Label htmlFor="triage-potential-severity">Gravedad potencial{incident.potentialUnsure && <Badge variant="warning" size="sm" className="ml-2">Potencial sin evaluar</Badge>}</Label><Select value={potentialSeverity} onValueChange={setPotentialSeverity}><SelectTrigger id="triage-potential-severity"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="low">Baja</SelectItem><SelectItem value="medium">Media</SelectItem><SelectItem value="high">Alta</SelectItem><SelectItem value="critical">Crítica</SelectItem><SelectItem value="fatal">Fatal</SelectItem></SelectContent></Select><p className="text-xs text-[var(--color-text-subtle)]">{incident.potentialUnsure ? "Quien reportó no supo clasificarlo; quedó en Baja. Evalúalo tú." : INCIDENT_POTENTIAL_HELP[potentialSeverity]}</p></div>
             <div className="space-y-2"><Label htmlFor="triage-diat-responsible">Responsable DIAT/DIEP</Label><Select value={responsibleId} onValueChange={setResponsibleId}><SelectTrigger id="triage-diat-responsible"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="unassigned">Sin asignar (requiere regularización)</SelectItem>{responsibles.map((user) => <SelectItem key={user.id} value={user.id}>{user.canSensitive === false ? `${user.name} · no puede abrir datos reservados` : user.name}</SelectItem>)}</SelectContent></Select></div>
             <div className="space-y-2"><Label htmlFor="administrator">Organismo administrador</Label><Input id="administrator" name="administratorName" placeholder="Mutualidad / ISL" /></div>
-            <div className="space-y-2 md:col-span-2"><Label htmlFor="triage-measures">Medidas inmediatas</Label><Textarea id="triage-measures" name="immediateMeasures" required defaultValue={incident.immediateMeasures ?? ""} rows={3} /></div>
+            <Field label="Medidas inmediatas" htmlFor="triage-measures" required error={triageErrors.immediateMeasures} className="md:col-span-2">
+              <Textarea id="triage-measures" name="immediateMeasures" required defaultValue={incident.immediateMeasures ?? ""} rows={3} />
+            </Field>
             <Checkbox label="Clasificación fatal/grave" checked={fatalOrSerious} onChange={(event) => setFatalOrSerious(event.target.checked)} />
             <Checkbox label="Operación suspendida" checked={operationsSuspended} onChange={(event) => setOperationsSuspended(event.target.checked)} />
             <Checkbox label="Evacuación" checked={evacuated} onChange={(event) => setEvacuated(event.target.checked)} />
@@ -452,7 +471,9 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, transitio
                 <Field label="Quién ordenó la suspensión" htmlFor="triage-suspended-by"><Input id="triage-suspended-by" value={suspendedBy} onChange={(event) => setSuspendedBy(event.target.value)} maxLength={300} /></Field>
               </div>
             )}
-            <div className="space-y-2 md:col-span-2"><Label htmlFor="triage-reason">Fundamento de clasificación</Label><Input id="triage-reason" name="reason" required minLength={5} /></div>
+            <Field label="Fundamento de clasificación" htmlFor="triage-reason" required error={triageErrors.reason} className="md:col-span-2">
+              <Input id="triage-reason" name="reason" required />
+            </Field>
             <div className="md:col-span-2"><Button type="submit" disabled={pending}>Guardar triage</Button></div>
           </form>
         </details>

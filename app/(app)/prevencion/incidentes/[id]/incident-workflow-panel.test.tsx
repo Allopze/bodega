@@ -321,3 +321,25 @@ describe("IncidentWorkflowPanel — CAPA con responsable, «Avanzar a investigac
     await waitFor(() => expect(actions.transitionPreventionIncidentAction).toHaveBeenCalledWith(expect.objectContaining({ incidentId: "inc-1", toStatus: "under_investigation" })))
   })
 })
+
+describe("IR-14 (F77): triage sin medidas inmediatas o sin fundamento", () => {
+  const reported = { id: "inc-1", status: "reported", version: 3, actualSeverity: "minor", potentialSeverity: "low", isFatalOrSerious: false, operationsSuspended: false, evacuated: false, immediateMeasures: null }
+
+  it("dice qué falta junto al campo y no llama al servidor", async () => {
+    const { container, getByRole, getByText } = renderPanel({ incident: reported, permissions: ["prevention:incidents:triage"] })
+    await act(async () => { getByRole("button", { name: "Guardar triage" }).click() })
+
+    expect(getByText("Describe las medidas inmediatas que se tomaron.")).toBeTruthy()
+    expect(getByText("Escribe el fundamento de la clasificación (al menos 5 caracteres).")).toBeTruthy()
+    expect(actions.triagePreventionIncidentAction).not.toHaveBeenCalled()
+
+    // Completado lo que faltaba, el guardado sale y los avisos se van.
+    fireEvent.change(field(container, "immediateMeasures"), { target: { value: "Se acordonó la zona y se detuvo el trabajo." } })
+    fireEvent.change(field(container, "reason"), { target: { value: "Lesión menor sin tratamiento" } })
+    await act(async () => { getByRole("button", { name: "Guardar triage" }).click() })
+    await waitFor(() => expect(actions.triagePreventionIncidentAction).toHaveBeenCalledTimes(1))
+    expect((actions.triagePreventionIncidentAction.mock.calls as unknown[][])[0]![0]).toMatchObject({
+      incidentId: "inc-1", immediateMeasures: "Se acordonó la zona y se detuvo el trabajo.", reason: "Lesión menor sin tratamiento",
+    })
+  })
+})
