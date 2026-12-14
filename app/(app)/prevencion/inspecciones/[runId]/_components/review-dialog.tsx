@@ -14,7 +14,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { assessRunReview } from "@/lib/prevention/inspections"
 import type { CapaTargets } from "@/lib/prevention/inspections"
-import type { CapaAssignee } from "@/lib/prevention/capa"
+import { inspectionExecutorForCapa, type CapaAssignee } from "@/lib/prevention/capa"
 import { reviewInspectionRunAction } from "../../actions"
 import { Field } from "@/components/ui/field"
 import { useOperation } from "@/lib/hooks/use-operation"
@@ -141,7 +141,7 @@ export function ReviewDialog({ run, findings, currentUserId, version, assignees,
             finding={capaFinding}
             assignees={assignees}
             currentUserId={currentUserId}
-            executorUserId={run.executedByUserId}
+            executorUserId={inspectionExecutorForCapa(run)}
             capaTargets={capaTargets}
             subjectIsVehicle={!!run.subjectVehicleId}
             open

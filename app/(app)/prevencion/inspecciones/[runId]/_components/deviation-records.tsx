@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { inspectionExecutorForCapa } from "@/lib/prevention/capa"
 import { DeviationsPanel, ParticipantsPanel, PreventiveActionsPanel } from "./deviation-panels"
 import type { RunViewModel } from "./run-view-types"
 
@@ -50,7 +51,7 @@ export function RunDeviationRecords({ model }: { model: RunDeviationRecordsModel
         </>
       )}
       {recordsPreventiveActions && (
-        <PreventiveActionsPanel runId={run.id} actions={findings.filter((finding) => finding.origin === "deviation")} assignees={assignees} currentUserId={currentUserId} executorUserId={run.executedByUserId} editable={editable && canExecute} onVersion={channel.applyVersion} />
+        <PreventiveActionsPanel runId={run.id} actions={findings.filter((finding) => finding.origin === "deviation")} assignees={assignees} currentUserId={currentUserId} executorUserId={inspectionExecutorForCapa(run)} editable={editable && canExecute} onVersion={channel.applyVersion} />
       )}
     </>
   )

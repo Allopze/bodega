@@ -372,3 +372,41 @@ describe("CapaDialog — IC-5: responsable sugerido, botón siempre activo y med
     expect(derivar(capa)).toBeEnabled()
   })
 })
+
+/**
+ * IC-5 (S1): con una plantilla `declared_in_form`, `executedByUserId` es quien transcribió y no quien ejecutó la
+ * inspección. Proponerlo como «quien ejecutó la inspección» sería falso: no se propone como ejecutor.
+ */
+describe("ReviewDialog → CapaDialog — IC-5 (S1): ejecutor según la plantilla", () => {
+  const DIGITADOR = { id: TRANSCRIPTOR, name: "Dora Digitadora", canAct: true }
+  const BETO = { id: "user-beto", name: "Beto Soto", canAct: true }
+
+  async function abrirDerivar(executorOfRecord: string) {
+    render(
+      <ReviewHarness
+        run={run({ executorOfRecord })}
+        findings={[finding()]}
+        currentUserId={REVIEWER}
+        assignees={[DIGITADOR, BETO]}
+        canExecute
+      />,
+    )
+    fireEvent.click(screen.getByRole("button", { name: /Revisar y cerrar/ }))
+    const review = await screen.findByRole("dialog", { name: "Revisar y cerrar INS-1" })
+    fireEvent.click(within(review).getByRole("button", { name: "Derivar a CAPA" }))
+    return screen.findByRole("dialog", { name: "Derivar hallazgo a CAPA" })
+  }
+
+  it("con el ejecutor en la plataforma, quien completó la inspección se propone como quien la ejecutó", async () => {
+    const capa = await abrirDerivar("platform_user")
+    expect(within(capa).getByRole("combobox", { name: "Responsable de la CAPA" })).toHaveTextContent("Dora Digitadora")
+    expect(within(capa).getByText(/Sugerido: Dora Digitadora, quien ejecutó la inspección/)).toBeInTheDocument()
+  })
+
+  it("con declared_in_form, el digitador no se propone como ejecutor y, con dos candidatos, no se propone a nadie", async () => {
+    const capa = await abrirDerivar("declared_in_form")
+    expect(within(capa).getByRole("combobox", { name: "Responsable de la CAPA" })).toHaveTextContent("Selecciona responsable")
+    expect(within(capa).queryByText(/quien ejecutó la inspección/)).toBeNull()
+    expect(within(capa).getByText("Falta: elegir un responsable.")).toBeInTheDocument()
+  })
+})

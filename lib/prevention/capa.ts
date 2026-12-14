@@ -302,6 +302,19 @@ export function suggestCapaResponsible(args: {
 }
 
 /**
+ * IC-5: quien ejecutó la inspección, para proponerlo como responsable. Con una plantilla `declared_in_form`,
+ * `executedByUserId` es quien transcribió y no quien ejecutó el acto (misma regla que `reviewerIsExecutorOfRecord`, en
+ * `lib/prevention/inspections.ts`): proponer a un digitador como «quien ejecutó la inspección» sería falso, así que no
+ * hay ejecutor que proponer y la sugerencia cae al único candidato.
+ */
+export function inspectionExecutorForCapa(run: {
+  executedByUserId: string | null
+  executorOfRecord?: string | null
+}): string | null {
+  return run.executorOfRecord === "declared_in_form" ? null : run.executedByUserId
+}
+
+/**
  * Por qué se sugiere a esa persona. Con `preselected` (el formulario ya la trae elegida) agrega que se puede cambiar;
  * sin él, quien lee decide si la usa.
  */
