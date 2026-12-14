@@ -443,24 +443,25 @@ export function useRequestForm({
    * enviar sigue siendo el que decide. La respuesta lleva su llave: una que llega después de
    * cambiar de faena o de producto no se muestra (se descarta al leerla, sin limpiar estado).
    */
-  const glanceProductIds = useMemo(
-    () => [...new Set(items.flatMap((item) => (item.productId ? [item.productId] : [])))].sort(),
-    [items],
-  )
-  const glanceKey = isDraft && !isQuotation && worksiteId && glanceProductIds.length > 0
-    ? `${worksiteId}|${glanceProductIds.join(",")}`
-    : null
+  // La llave es un texto: `items` cambia con cada tecla (cantidad, observación…) y un arreglo nuevo en cada
+  // render volvería a consultar al servidor en cada una. Con la llave sólo se consulta cuando cambia la faena
+  // o el conjunto de productos. Los ids son de nanoid o de catálogo: nunca llevan «|» ni «,».
+  const glanceKey = useMemo(() => {
+    const productIds = [...new Set(items.flatMap((item) => (item.productId ? [item.productId] : [])))].sort()
+    return isDraft && !isQuotation && worksiteId && productIds.length > 0 ? `${worksiteId}|${productIds.join(",")}` : null
+  }, [items, isDraft, isQuotation, worksiteId])
   const [stockGlance, setStockGlance] = useState<{ key: string; worksiteName: string; byProduct: Record<string, number> } | null>(null)
   useEffect(() => {
     if (!glanceKey) return
     let active = true
-    getStockGlanceAction({ worksiteId, productIds: glanceProductIds })
+    const separator = glanceKey.indexOf("|")
+    getStockGlanceAction({ worksiteId: glanceKey.slice(0, separator), productIds: glanceKey.slice(separator + 1).split(",") })
       .then((result) => {
         if (active && result.ok) setStockGlance({ key: glanceKey, worksiteName: result.worksiteName, byProduct: result.byProduct })
       })
       .catch(() => { /* Sólo informa: sin la cifra el formulario sigue igual. */ })
     return () => { active = false }
-  }, [glanceKey, worksiteId, glanceProductIds])
+  }, [glanceKey])
   const currentStockGlance = stockGlance && stockGlance.key === glanceKey ? stockGlance : null
 
   // ── Action-state watchers (toast on error / success) ──
