@@ -12,9 +12,17 @@
  * El reporte necesita señal; la portada del PPA sí abre sin ella. Sin señal el
  * enlace se cambia por el aviso, en vez de mandar al trabajador a una página que
  * no va a cargar.
+ *
+ * Privacidad: en el resultado la dirección de esta página lleva el token del PPA
+ * del trabajador, y el canal de reporte está pensado para que no se pueda
+ * rastrear a quien reporta. Con la política de referente por defecto, ir de una
+ * a otra en el mismo sitio manda la dirección completa (con el token) como
+ * `Referer`. Por eso el enlace es un `<a>` común, no `next/link`: `referrerPolicy`
+ * sólo se respeta en una navegación normal; el cambio de página «suave» de
+ * `next/link` (y su precarga, que corre apenas el enlace entra en pantalla) pide
+ * la página con la dirección de origen aunque el atributo diga lo contrario.
  */
 
-import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { useOnlineStatus } from "@/lib/pwa/use-online-status"
 import { cn } from "@/lib/utils"
@@ -33,7 +41,7 @@ export function ReportIncidentCard({ worksiteId, className }: { worksiteId?: str
       </p>
       {online ? (
         <Button asChild variant="secondary" className="mt-3 w-full">
-          <Link href={href}>Repórtalo aquí</Link>
+          <a href={href} referrerPolicy="no-referrer" rel="noreferrer">Repórtalo aquí</a>
         </Button>
       ) : (
         <p role="status" className="mt-3 text-xs text-[var(--color-text-muted)]">
