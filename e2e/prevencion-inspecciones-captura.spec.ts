@@ -119,7 +119,7 @@ test.describe("Inspecciones — captura: lo mostrado es lo guardado", () => {
     await responderItemInspeccion(page, "Manómetro", "Bueno")
     await page.getByRole("button", { name: "Guardar respuestas" }).click()
 
-    await expect(page.getByText(/Sin conexión\. Tus respuestas quedan guardadas en este dispositivo/)).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText(/Sin conexión\. Tus respuestas están guardadas en este teléfono, aún no se han enviado/)).toBeVisible({ timeout: 30_000 })
     await expect(estadoDeGuardado(page)).toHaveAttribute("data-save-state", "offline")
     // La inspección sigue en pantalla, con lo que se había respondido y con «Guardar» disponible.
     await expect(page.getByText("Algo salió mal")).toHaveCount(0)
@@ -128,7 +128,7 @@ test.describe("Inspecciones — captura: lo mostrado es lo guardado", () => {
 
     await context.setOffline(false)
     await esperarGuardado(page)
-    await expect(page.getByText(/Sin conexión\. Tus respuestas quedan guardadas/)).toHaveCount(0)
+    await expect(page.getByText(/Sin conexión\. Tus respuestas están guardadas en este teléfono/)).toHaveCount(0)
 
     await page.reload()
     await expect(textoVisible(page, "1 de 5 obligatorios")).toBeVisible({ timeout: 15_000 })

@@ -468,11 +468,21 @@ describe("sin conexión (P1-2)", () => {
       await vi.advanceTimersByTimeAsync(100)
     })
 
-    expect(etiquetasDeEstado()).toContain("Sin conexión · se enviará al volver la señal")
-    expect(screen.getByText(/Tus respuestas quedan guardadas en este dispositivo y se enviarán solas al volver la señal/)).toBeInTheDocument()
+    expect(etiquetasDeEstado()).toContain("Sin conexión · guardado en este teléfono, falta enviar")
+    expect(screen.getByText(/Tus respuestas están guardadas en este teléfono, aún no se han enviado/)).toBeInTheDocument()
     // La pantalla sigue en pie, con lo escrito.
     expect(screen.getAllByLabelText("Respuesta de Observaciones")[0]).toHaveValue("Todo en orden")
     expect(readInspectionDrafts(RUN_ID)).toHaveLength(1)
+  })
+
+  it("sin señal y con sólo filas retenidas no dice «Guardado»", async () => {
+    vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(false)
+    await montar({ sections: SECCION_TEXTO_Y_NUMERO })
+    responder("Horómetro", "134.122")
+    await dejarCorrerElDebounce()
+
+    expect(etiquetasDeEstado()).toContain("Sin conexión · respuestas incompletas sólo en este teléfono")
+    expect(etiquetasDeEstado().join(" ")).not.toMatch(/Guardado/)
   })
 
   it("con señal, un fallo de la red se dice «reintentando» y se reintenta con espera", async () => {
