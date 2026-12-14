@@ -49,7 +49,7 @@ export const NOTE_STATUS_DETAIL: Record<PartsNoteStatus, string> = {
   en_compra: "Se están comprando los repuestos.",
   recibida_parcial: "Ya llegó parte de lo pedido.",
   cerrada: "Todo lo pedido llegó a la faena.",
-  rechazada: "Jefatura no aprobó ningún repuesto.",
+  rechazada: "Ningún repuesto sigue en pie: revisa el motivo de cada línea.",
   anulada: "La nota se anuló.",
 }
 

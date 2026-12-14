@@ -213,6 +213,8 @@ export async function unlinkNoteItemsFromRequestTx(tx: Tx, input: {
  */
 export async function rejectUnavailableNoteLinesTx(tx: Tx, input: {
   noteItemIds: readonly string[]
+  /** El ítem de solicitud que no se consigue: entra en la clave del aviso para que un segundo «No se consigue» (tras reabrir) vuelva a avisar. */
+  requestItemId: string
   actor: { userId: string; email?: string | null }
   reason: string
 }): Promise<PartsNoteRejectedNotice[]> {
@@ -233,6 +235,7 @@ export async function rejectUnavailableNoteLinesTx(tx: Tx, input: {
     notices.push({
       noteId: row.noteId, noteItemId: row.itemId, code: row.code, workOrderId: row.workOrderId, description: row.description,
       reason: input.reason, authorUserId: row.authorUserId, actorUserId: input.actor.userId,
+      dedupeKey: `mant-np:${row.itemId}:rejected:${input.requestItemId}`,
     })
   }
   return notices

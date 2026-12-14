@@ -128,7 +128,7 @@ export async function markItemUnavailable(input: UnavailableItemInput): Promise<
 
     // 5. La línea de la nota de pedido que compraba este ítem: rechazada con el motivo, no devuelta a «pendiente».
     noteNotices = item.partsNoteItemId
-      ? await rejectUnavailableNoteLinesTx(tx, { noteItemIds: [item.partsNoteItemId], actor: input.actor, reason })
+      ? await rejectUnavailableNoteLinesTx(tx, { noteItemIds: [item.partsNoteItemId], requestItemId: item.id, actor: input.actor, reason })
       : []
 
     return {
@@ -175,7 +175,7 @@ async function notifyItemUnavailable(input: {
   if (input.noteNotices.length > 0 && !input.actorResolvesNotes) {
     const managers = await resolveWorksiteOwners("np_manage", input.worksiteId, { excludeBeforeLevel: [input.actorUserId] })
     for (const notice of input.noteNotices) {
-      const recipients = managers.filter((id) => id !== notice.authorUserId)
+      const recipients = managers.filter((id) => id !== notice.authorUserId && id !== input.requesterId)
       if (recipients.length === 0) continue
       await notifyManyUser(recipients, {
         type: "mant_np_rejected",
@@ -184,7 +184,7 @@ async function notifyItemUnavailable(input: {
         entityType: "mant_parts_note",
         entityId: notice.noteId,
         entityHref: `/mantencion/notas-pedido/${notice.noteId}`,
-        dedupeKey: `mant-np:${notice.noteItemId}:unavailable`,
+        dedupeKey: `mant-np:${notice.noteItemId}:unavailable:${input.itemId}`,
       })
     }
   }

@@ -29,7 +29,16 @@ const notified = vi.hoisted(() => [] as Notice[])
 const pending = vi.hoisted(() => [] as Promise<unknown>[])
 vi.mock("@/lib/services/notification-create", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/services/notification-create")>()),
-  notifyManyUser: vi.fn(async (userIds: string[], input: Record<string, unknown>) => { notified.push({ userIds, input }) }),
+  // Además de registrarlo, escribe la fila con el índice único (userId, dedupeKey) real: un aviso con clave repetida no llega.
+  notifyManyUser: vi.fn(async (userIds: string[], input: Record<string, unknown>) => {
+    notified.push({ userIds, input })
+    const { notifications } = await import("@/db/schema")
+    const { nanoid } = await import("@/lib/id")
+    await testGlobal.__db!.insert(notifications).values(userIds.map((userId) => ({
+      id: nanoid(), userId, type: String(input.type), title: String(input.title), body: String(input.body ?? ""),
+      dedupeKey: (input.dedupeKey as string | undefined) ?? null,
+    }))).onConflictDoNothing()
+  }),
   notifyAfterCommit: vi.fn((thunk: () => unknown) => { pending.push(Promise.resolve().then(thunk)) }),
 }))
 vi.mock("@/lib/auth/auth", () => ({ auth: vi.fn() }))
@@ -172,6 +181,56 @@ describe("«No se consigue»", () => {
     expect((await line("npi-1")).resolution).toBe("pendiente")
     expect((await line("npi-2")).resolution).toBe("pendiente")
     expect((await note()).status).not.toBe("rechazada")
+  })
+
+  it("tras reabrir la línea y volver a comprarla, un segundo «No se consigue» vuelve a avisar (la clave lleva el ítem de solicitud)", async () => {
+    await run("ri-1")
+    await Promise.all(pending)
+    expect(notified.filter((n) => n.input.type === "mant_np_rejected" && n.userIds[0] === AUTOR)).toHaveLength(1)
+    const firstKeys = notified.map((n) => n.input.dedupeKey)
+    expect(firstKeys).toContain("mant-np:npi-1:rejected:ri-1")
+    expect(firstKeys).toContain("mant-np:npi-1:unavailable:ri-1")
+    // Con la otra línea también rechazada, la nota queda «rechazada» y se puede reabrir.
+    await run("ri-2")
+    await Promise.all(pending)
+
+    const viewer = { userId: JEFE, email: "jefe@example.test", permissions: ["mant:np:view_worksite", "mant:np:manage", "mant:np:reopen"], worksiteIds: [WS], isGlobal: false }
+    expect((await reopenPartsNote(viewer, { noteId: "np-1", reason: "Apareció otro proveedor con el repuesto" })).ok).toBe(true)
+    // Se vuelve a comprar: una solicitud nueva, y la línea en compra otra vez.
+    await inMemoryDb.insert(schema.purchaseRequests).values({
+      id: "req-3", code: "REP-2026-0003", worksiteId: WS, requesterId: APROBADOR, requestType: "repuestos", urgency: "normal", status: "approved",
+      createdAt: now, updatedAt: now,
+    })
+    await inMemoryDb.insert(schema.purchaseRequestItems).values({
+      id: "ri-1c", requestId: "req-3", productNameFree: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad", status: "approved", partsNoteItemId: "npi-1",
+      createdAt: now, updatedAt: now,
+    })
+    await inMemoryDb.update(schema.mantPartsNoteItems).set({ resolution: "en_compra", resolvedByUserId: APROBADOR, resolvedAt: now }).where(eq(schema.mantPartsNoteItems.id, "npi-1"))
+
+    notified.length = 0
+    pending.length = 0
+    await run("ri-1c")
+    await Promise.all(pending)
+    expect(notified.filter((n) => n.input.type === "mant_np_rejected" && n.userIds[0] === AUTOR)).toHaveLength(1)
+    // En la base (con el índice único) el autor tiene los dos avisos de «No se consigue» sobre la misma línea.
+    const stored = await inMemoryDb.select().from(schema.notifications).where(eq(schema.notifications.userId, AUTOR))
+    expect(stored.filter((row) => row.type === "mant_np_rejected" && row.title === "Se rechazó un repuesto de NP-2026-0007" && row.body?.startsWith("Filtro de aceite"))).toHaveLength(2)
+    expect(notified.map((n) => n.input.dedupeKey)).toContain("mant-np:npi-1:rejected:ri-1c")
+    expect(notified.map((n) => n.input.dedupeKey)).toContain("mant-np:npi-1:unavailable:ri-1c")
+  })
+
+  it("el rechazo manual sigue con su clave por línea (un solo aviso por línea)", async () => {
+    const { notifyPartsNoteItemRejected } = await import("@/lib/services/mantencion/parts-notes/notifications")
+    await notifyPartsNoteItemRejected({ noteId: "np-1", noteItemId: "npi-1", code: "NP-2026-0007", workOrderId: null, description: "Filtro", reason: "motivo largo", authorUserId: AUTOR, actorUserId: JEFE })
+    expect(notified.at(-1)!.input.dedupeKey).toBe("mant-np:npi-1:rejected")
+  })
+
+  it("si quien pidió la solicitud es también jefatura, recibe un solo aviso", async () => {
+    await inMemoryDb.update(schema.purchaseRequests).set({ requesterId: JEFE })
+    await run("ri-1")
+    await Promise.all(pending)
+    expect(notified.filter((n) => n.userIds.includes(JEFE))).toHaveLength(1)
+    expect(notified.find((n) => n.userIds.includes(JEFE))!.input.type).toBe("request_rejected")
   })
 
   it("un ítem que no viene de una nota sólo se rechaza, y avisa a quien pidió", async () => {

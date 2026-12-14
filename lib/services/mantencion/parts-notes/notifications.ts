@@ -77,6 +77,8 @@ export interface PartsNoteRejectedNotice {
   /** Quien pidió: el autor de la NP. Null en las importadas: no hay a quién avisar en CHOME. */
   authorUserId: string | null
   actorUserId: string
+  /** Clave de deduplicación propia. Sin ella, una por línea (`mant-np:{línea}:rejected`): un rechazo manual se avisa una sola vez. «No se consigue» la lleva por ítem de solicitud: tras reabrir y volver a comprar, un segundo rechazo vuelve a avisar. */
+  dedupeKey?: string
 }
 
 /** Aviso al autor de la NP de que jefatura rechazó una línea: «Rechazado: {motivo}». */
@@ -89,7 +91,7 @@ export async function notifyPartsNoteItemRejected(notice: PartsNoteRejectedNotic
     entityType: "mant_parts_note",
     entityId: notice.noteId,
     entityHref: notice.workOrderId ? `/mantencion/ot/${notice.workOrderId}` : `/mantencion/notas-pedido/${notice.noteId}`,
-    dedupeKey: `mant-np:${notice.noteItemId}:rejected`,
+    dedupeKey: notice.dedupeKey ?? `mant-np:${notice.noteItemId}:rejected`,
   })
 }
 
@@ -200,7 +202,7 @@ export async function notifyPartsNoteRequestCancelled(notice: PartsNoteRequestCa
     }
     if (notice.notifyManagers) {
       const managers = await resolveWorksiteOwners("np_manage", note.worksiteId, { excludeBeforeLevel: [notice.actorUserId] })
-      const toManagers = managers.filter((id) => id !== note.authorId)
+      const toManagers = managers.filter((id) => id !== note.authorId && id !== request.requesterId)
       if (toManagers.length > 0) {
         await notifyManyUser(toManagers, {
           ...base,

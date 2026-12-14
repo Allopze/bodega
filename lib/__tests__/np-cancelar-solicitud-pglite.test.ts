@@ -153,6 +153,14 @@ describe("la solicitud que compraba una nota", () => {
     expect(forManager.title).toBe("Se canceló la solicitud REP-2026-0001 de NP-2026-0007")
   })
 
+  it("si quien pidió la solicitud es también jefatura, recibe un solo aviso", async () => {
+    await inMemoryDb.update(schema.purchaseRequests).set({ requesterId: JEFE })
+    loginAs(SECRETARIA, ["mant:np:purchase"])
+    expect((await cancel("req-nota")).ok).toBe(true)
+    await Promise.all(pending)
+    expect(notified.filter((n) => n.userIds.includes(JEFE))).toHaveLength(1)
+  })
+
   it("quien aprueba notas la cancela sin permisos de solicitudes; quien sólo las ve, no, y el mensaje dice quién puede", async () => {
     loginAs(OTRO, ["requests:create", "mant:np:view_worksite"])
     const denied = await cancel("req-nota")
