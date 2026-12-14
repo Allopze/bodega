@@ -3,6 +3,7 @@ import { isPublicPath, matchesRoutePrefix } from "@/lib/security/public-paths"
 import { NextResponse } from "next/server"
 import { createCspHeader } from "@/lib/security/csp"
 import { getNavigationToggleState, MODULE_TOGGLE_RECOVERY_PATH, resolveModuleRoute, routeIsEnabled } from "@/lib/services/module-toggles"
+import { validOtParam } from "@/lib/mantencion/app-links"
 import { verifyCronSecret } from "@/lib/security/cron-auth"
 import { isCrossOriginMutation } from "@/lib/security/same-origin"
 
@@ -80,6 +81,9 @@ export default auth(async (req) => {
     const isMechanicApp = matchesRoutePrefix(pathname, "/m/mantencion")
     const loginUrl = new URL(isMechanicApp ? "/m/mantencion/entrar" : "/login", req.url)
     loginUrl.searchParams.set("callbackUrl", pathname)
+    // El enlace profundo a una OT (`?ot=<uuid>`) sobrevive al login de la app del mecánico.
+    const ot = isMechanicApp ? validOtParam(req.nextUrl.searchParams.get("ot")) : null
+    if (ot) loginUrl.searchParams.set("ot", ot)
     return withSecurityHeaders(NextResponse.redirect(loginUrl), csp)
   }
 
