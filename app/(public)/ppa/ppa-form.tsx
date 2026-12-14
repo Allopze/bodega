@@ -70,9 +70,12 @@ function PpaFormInner(props: PpaFormProps & { onRequestNewSubmission: () => void
 
   async function nextStep() {
     if (step === 1) {
+      if (searchingWorker) return // verificación en curso: no es un fallo
       // PPA-3: con el RUT escrito y sin verificar, «Continuar» lo verifica; el éxito ya fija persona y faena.
-      const verifiedNow = !manual && !matchedWorker && !!rutSearch.trim() && online && await handleVerifyRut()
-      if (!verifiedNow) {
+      // Si falla, la verificación ya dijo por qué (aviso): no se repite como error del paso.
+      if (!manual && !matchedWorker && rutSearch.trim() && online) {
+        if (!(await handleVerifyRut())) return document.getElementById("rutSearch")?.focus()
+      } else {
         if (!worksiteId) return showStepError("Selecciona o verifica la faena antes de continuar.", manual ? "worksite" : "rutSearch")
         if (manual ? !workerName.trim() : !matchedWorker) return showStepError("Identifica a la persona que realizará la tarea.", manual ? "wname" : "rutSearch")
       }

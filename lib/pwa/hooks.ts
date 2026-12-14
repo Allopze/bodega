@@ -48,6 +48,14 @@ export const PPA_WORKSITE_KEY = "chome:pwa-worksite:ppa"
 export const PPA_ACCREDITED_KEY = "chome:pwa-accredited:ppa"
 export const PPA_NOT_ACCREDITED_RE = /no acredita la faena/i
 
+/** Olvida el enlace recordado sólo si es el `rejectedToken` que el servidor acaba de rechazar (formato `faena|enlace`). */
+function forgetRejectedPpaAccess(rejectedToken: string | undefined) {
+  try {
+    const stored = localStorage.getItem(PPA_ACCREDITED_KEY)
+    if (rejectedToken && stored?.split("|")[1] === rejectedToken) localStorage.removeItem(PPA_ACCREDITED_KEY)
+  } catch { /* sin almacenamiento */ }
+}
+
 /**
  * Avisa a TI cómo está la cola de PPA de este teléfono. En segundo plano y sin
  * lanzar nunca: ver `heartbeat.ts`. `force` es sólo para la apertura de la app.
@@ -107,9 +115,8 @@ async function syncOne(item: QueuedPpa): Promise<{ ok: boolean; token?: string; 
     // motivo visible, en vez de agotar reintentos en silencio.
     const msg = res.message ?? "Error al sincronizar"
     // D19: el servidor ya no reconoce el enlace recordado; no se vuelve a ofrecer el modo manual con él.
-    if (PPA_NOT_ACCREDITED_RE.test(msg)) {
-      try { localStorage.removeItem(PPA_ACCREDITED_KEY) } catch { /* sin almacenamiento */ }
-    }
+    // Sólo si es el mismo que llevaba este ítem: uno viejo en la cola no debe borrar un enlace nuevo y válido.
+    if (PPA_NOT_ACCREDITED_RE.test(msg)) forgetRejectedPpaAccess((item.payload as { accessToken?: string }).accessToken)
     await updatePpaStatus(item.id, { status: "failed", failureKind: "rejected", attempts: MAX_SYNC_ATTEMPTS, lastError: msg })
     return { ok: false, message: msg }
   } catch (e) {

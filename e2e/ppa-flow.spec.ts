@@ -13,7 +13,7 @@
  * admin con permisos ppa:*).
  */
 import { expect, test, type Page } from "@playwright/test"
-import { continuePpaStep, login, pickCurrentMonthDate, selectRadixById } from "./helpers"
+import { continuePpaStep, login, ppaAccreditedPath, pickCurrentMonthDate, selectRadixById } from "./helpers"
 
 const FAENA = "Faena E2E"
 const RUT = "11111111-1"
@@ -44,9 +44,8 @@ async function checkRequiredControls(page: Page) {
 
 test.describe("PPA Digital — formulario público", () => {
   test("el avance conserva la identificación y exige respuestas críticas cuando corresponde", async ({ page }) => {
-    await page.goto("/ppa")
+    await page.goto(ppaAccreditedPath())
     await page.getByRole("button", { name: "No estoy en la lista" }).click()
-    await selectRadixById(page, "worksite", FAENA)
     await page.locator("#wname").fill("Trabajador PPA E2E")
     await selectRadixById(page, "tipo", "Operador Maquinaria Pesada")
     await continuePpaStep(page)
