@@ -21,6 +21,7 @@ import {
   type SeedContext,
   type SeedResult,
 } from "./shared"
+import { isOfficeWorksiteName, OFFICE_WORKSITE_SETTING_KEY } from "../../lib/stock/office-worksite"
 
 /** UPDATE con lista de ids; el array viaja como un solo parámetro. */
 async function updateIds(context: SeedContext, table: string, set: string, ids: string[]): Promise<number> {
@@ -401,6 +402,20 @@ export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
   `).count ?? 0
 
   inserted += (await sql`delete from email_templates where key like '/%'`).count ?? 0
+
+  // Bodega de origen de los despachos: «Oficina Demo Central» no está entre los
+  // nombres que reconoce el respaldo y despachar fallaba con «No se pudo
+  // determinar la bodega de la oficina» (2026-12-14). Sólo si la base no tiene
+  // ya el ajuste ni una oficina reconocible (el fixture E2E trae la real).
+  const [officeSetting] = await sql`select 1 from system_settings where key = ${OFFICE_WORKSITE_SETTING_KEY}`
+  const activeWorksites = await sql<{ name: string }[]>`select name from worksites where is_active`
+  if (!officeSetting && !activeWorksites.some((worksite) => isOfficeWorksiteName(worksite.name))) {
+    inserted += (await sql`
+      insert into system_settings (key, value, updated_at)
+      select ${OFFICE_WORKSITE_SETTING_KEY}, id, now() from worksites where id = 'dev-ws-08' and is_active
+      on conflict (key) do nothing
+    `).count ?? 0
+  }
 
   await sql.unsafe(`
 DO $$
