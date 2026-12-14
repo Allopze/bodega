@@ -9,7 +9,7 @@ import { partsNoteInput, requestWorksites } from "@/lib/mantencion/client/parts-
 import { formatReading } from "@/lib/mantencion/format"
 import { formatDate } from "@/lib/utils"
 import { enqueueSimple, newPartsNoteItem } from "@/lib/mantencion/client/queue"
-import { buildSparePartIndex, catalogSpareParts } from "@/lib/mantencion/client/spare-part-search"
+import { buildSparePartIndex, catalogSpareParts, equipmentSpareParts } from "@/lib/mantencion/client/spare-part-search"
 import { useAppActions, useAppData } from "./app-context"
 import { Sheet, useSheetDirty, useSheetGuard } from "./dialog"
 import { blankLine, errorsFrom, LineCard, linesDirty, quantityOf, type FormErrors, type LineState } from "./parts-note-form"
@@ -43,6 +43,8 @@ function PartsNoteForm({ view, firstRef, onClose, onSaved }: { view: OtView | nu
   const entryReading = ot?.entry?.odometer != null ? formatReading(ot.entry.odometer, "km") : ot?.entry?.hourmeter != null ? formatReading(ot.entry.hourmeter, "h") : null
   // El catálogo de repuestos se normaliza una vez; sin él (catálogo antiguo o sin permiso) la línea es sólo texto libre.
   const parts = useMemo(() => { const list = catalogSpareParts(catalog); return list.length > 0 ? buildSparePartIndex(list) : null }, [catalog])
+  // Lo ya comprado para el equipo de la OT va primero en la búsqueda (M9); sin OT («Insumos para el taller») no hay equipo.
+  const forEquipment = useMemo(() => equipmentSpareParts(catalog, ot?.vehicleId, parts), [catalog, ot?.vehicleId, parts])
   const nextKey = useRef(2)
   const [lines, setLines] = useState<LineState[]>(() => [blankLine(1)])
   const [focusKey, setFocusKey] = useState<number | null>(null)
@@ -105,7 +107,7 @@ function PartsNoteForm({ view, firstRef, onClose, onSaved }: { view: OtView | nu
         <WorksiteSelect id={siteId} sites={sites} value={worksiteId} error={errors.worksite} onChange={(id) => { setWorksiteId(id); setErrors((current) => ({ ...current, worksite: undefined })) }} />
       )}
       {lines.map((line, index) => (
-        <LineCard key={line.key} line={line} number={index + 1} errors={errors.lines[line.key]} removable={lines.length > 1} firstRef={index === 0 ? firstRef : null} focusNow={line.key === focusKey} parts={parts}
+        <LineCard key={line.key} line={line} number={index + 1} errors={errors.lines[line.key]} removable={lines.length > 1} firstRef={index === 0 ? firstRef : null} focusNow={line.key === focusKey} parts={parts} forEquipment={forEquipment}
           onChange={(patch) => change(line.key, patch)} onRemove={() => setLines((current) => current.filter((entry) => entry.key !== line.key))} />
       ))}
       <button type="button" className="btns wide" style={{ borderStyle: "dashed" }} disabled={full}

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { partsNoteSchema } from "../../contracts"
 import { partsNoteInput } from "../parts-request-model"
 import {
-  buildSparePartIndex, catalogSpareParts, fillFromSparePart, SPARE_PART_MIN_QUERY, SPARE_PART_RESULTS, searchSpareParts, sparePartCodes,
+  buildSparePartIndex, catalogSpareParts, equipmentSpareParts, fillFromSparePart, SPARE_PART_MIN_QUERY, SPARE_PART_RESULTS, searchSpareParts, sparePartCodes,
 } from "../spare-part-search"
 import { UUID, catalog, sparePart } from "./fixtures"
 
@@ -117,5 +117,34 @@ describe("el pedido que arma la app lleva el repuesto del catálogo o texto libr
     }))
     expect(parsed.workOrderId).toBe("ot-1")
     expect(parsed.lines[0]).toMatchObject({ productId: "p-aceite", unitOfMeasure: "unidad" })
+  })
+})
+
+describe("«Para este equipo» (M9): lo ya comprado para el equipo de la OT va primero", () => {
+  const withEquipment = (map: Record<string, string[]> | undefined) => ({ ...catalog(), spareParts: PARTS, ...(map ? { equipmentSpareParts: map } : {}) })
+
+  it("resuelve los ids del equipo contra el catálogo de repuestos, en el orden del servidor, y se salta los que ya no están", () => {
+    const found = equipmentSpareParts(withEquipment({ "veh-1": ["p-aire", "p-desactivado", "p-aceite"] }), "veh-1", index)
+    expect(found?.parts.map((part) => part.name)).toEqual(["Filtro de aire primario", "Filtro de aceite motor"])
+    expect([...found!.ids].sort()).toEqual(["p-aceite", "p-aire"])
+  })
+
+  it("sin equipo, sin compras, sin índice o con un catálogo anterior al formato 17 no hay nada que ofrecer", () => {
+    expect(equipmentSpareParts(withEquipment({ "veh-1": ["p-aire"] }), "veh-2", index)).toBeNull()
+    expect(equipmentSpareParts(withEquipment({ "veh-1": [] }), "veh-1", index)).toBeNull()
+    expect(equipmentSpareParts(withEquipment({ "veh-1": ["p-desactivado"] }), "veh-1", index)).toBeNull()
+    expect(equipmentSpareParts(withEquipment(undefined), "veh-1", index)).toBeNull()
+    expect(equipmentSpareParts(withEquipment({ "veh-1": ["p-aire"] }), null, index)).toBeNull()
+    expect(equipmentSpareParts(withEquipment({ "veh-1": ["p-aire"] }), "veh-1", null)).toBeNull()
+    expect(equipmentSpareParts(null, "veh-1", index)).toBeNull()
+  })
+
+  it("al buscar, los del equipo van antes que los que calzan mejor o sólo alfabéticamente primero; el resto sigue igual", () => {
+    // Sin equipo: «Filtro de aceite» antes que «Filtro de aire» (alfabético).
+    expect(names("filtro")).toEqual(["Filtro de aceite motor", "Filtro de aire primario"])
+    expect(searchSpareParts(index, "filtro", SPARE_PART_RESULTS, new Set(["p-aire"])).results.map((part) => part.name)).toEqual(["Filtro de aire primario", "Filtro de aceite motor"])
+    // Lo que no calza no entra por ser del equipo.
+    expect(searchSpareParts(index, "valvula", SPARE_PART_RESULTS, new Set(["p-aire"])).results.map((part) => part.name)).toEqual(["Válvula solenoide 24V"])
+    expect(searchSpareParts(index, "filtro", SPARE_PART_RESULTS, new Set(["p-aire"])).total).toBe(2)
   })
 })

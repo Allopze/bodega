@@ -126,6 +126,13 @@ export interface MantCatalog {
    */
   spareParts?: CatalogSparePart[]
   /**
+   * Los repuestos que ya se compraron para cada equipo que tiene una OT en la que quien descarga puede pedir repuestos (asignada o en
+   * taller): `vehicleId` → ids de `spareParts`, por nombre. Es lo que la app ofrece primero en «Pedir repuestos» («Para este
+   * equipo»): la misma regla de «se compró para este equipo» del buscador de la web. Sólo con `mant:np:create` y sólo de esos equipos
+   * (no viaja un mapa de toda la flota); opcional: catálogos de formato < 17 no lo traen y la lista parte vacía, como siempre.
+   */
+  equipmentSpareParts?: Record<string, string[]>
+  /**
    * Mis pedidos a la jefatura que siguen abiertos: las OT que pedí y siguen «por asignar» («Esperando OT») y las correcciones que
    * pedí y nadie ha resuelto. Sólo con `mant:ot:execute`. Opcional: catálogos de formato < 13 no lo traen y la app lo lee como `[]`.
    */

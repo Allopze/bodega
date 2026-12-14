@@ -480,8 +480,11 @@ function compactSearch(value: string): string {
  * solicitud o en la de OC. Misma regla que `loadVehicleLinks`, en SQL, para
  * ordenar y filtrar sin traer el historial completo. `excludeRequestId`: las
  * líneas de esa solicitud no cuentan (la que se está convirtiendo en OC).
+ *
+ * Exportada para que el catálogo del teléfono (`mantencion/catalog.ts`, «Para este equipo») use la MISMA regla de «se compró para
+ * este equipo» que el buscador de la web, en vez de copiar la consulta. Se usa como filtro de una consulta sobre `products`.
  */
-function purchasedForVehicleSql(vehicleCondition: SQL, excludeRequestId?: string): SQL {
+export function purchasedForVehicleSql(vehicleCondition: SQL, excludeRequestId?: string): SQL {
   return sql`EXISTS (
     SELECT 1 FROM ${purchaseRequestItems}
     INNER JOIN ${purchaseRequests} ON ${purchaseRequests.id} = ${purchaseRequestItems.requestId}
