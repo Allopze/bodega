@@ -1,6 +1,8 @@
 import { and, eq, ne, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
+import { logger } from "@/lib/logger"
+import { notifyManyUser } from "@/lib/services/notification-create"
 import {
   preventionInspectionFindings,
   preventionInspectionRuns,
@@ -59,10 +61,13 @@ export async function transitionInspectionRun(input: unknown, access: Inspection
   // La acreditación de revisión y su reversión comparten esta transacción. La
   // firma de la inspección y el cumplimiento anual son una única verdad de BD:
   // o se confirman ambos, o ninguno.
+  // Quien la ejecutó, antes de que reabrir lo borre: es a quien se le avisa.
+  let executedBy = null as string | null
   const result = await db.transaction(async (tx) => {
     const [run] = await tx.select().from(preventionInspectionRuns)
       .where(eq(preventionInspectionRuns.id, data.runId)).limit(1)
     if (!run) throw new Error(NOT_FOUND)
+    executedBy = run.executedByUserId
     // El alcance de faena se comprueba siempre; el permiso concreto lo decide
     // la guarda según el destino.
     if (!scopeAllows(access.scope, run.worksiteId)) throw new Error(NOT_FOUND)
@@ -196,6 +201,23 @@ export async function transitionInspectionRun(input: unknown, access: Inspection
     }
     return updated
   })
+
+  // PV-4: la revisión o la reapertura le avisa a quien ejecutó la inspección, con la versión
+  // posterior en la llave (reabrir y volver a revisar es otro aviso).
+  if (executedBy && executedBy !== access.userId && (data.toStatus === "reviewed" || data.toStatus === "in_progress")) {
+    const reviewed = data.toStatus === "reviewed"
+    await notifyManyUser([executedBy], {
+      type: "system_alert",
+      title: reviewed ? `Inspección revisada: ${result.code}` : `Inspección reabierta: ${result.code}`,
+      body: reviewed
+        ? "Quedó revisada y cerrada."
+        : `Se reabrió para que la corrijas${data.reason ? `: ${data.reason}` : ""}.`,
+      entityType: "inspection_run",
+      entityId: result.id,
+      entityHref: `/prevencion/inspecciones/${result.id}`,
+      dedupeKey: `inspection:${reviewed ? "reviewed" : "reopened"}:${result.id}:v${result.version}`,
+    }).catch((error) => logger.error({ err: error }, "[inspections] no se pudo notificar (revisión/reapertura)"))
+  }
 
   return result
 }

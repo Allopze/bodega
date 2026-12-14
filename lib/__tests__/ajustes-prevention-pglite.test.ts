@@ -32,6 +32,11 @@ const testGlobal = globalThis as typeof globalThis & { __db?: DB }
 testGlobal.__db = testDb
 
 vi.mock("@/db", () => ({ get db() { return testGlobal.__db } }))
+// AR-1: el responsable de estas pruebas puede cumplir la CAPA (los permisos reales no se siembran aquí).
+vi.mock("@/lib/services/notification-targeting", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/services/notification-targeting")>()),
+  getUserIdsWithPermissionsForWorksite: async () => ["user-prev-owner"],
+}))
 // El correo no participa de ninguna aserción: sin esto la suite intentaría
 // hablar con el proveedor por cada notificación.
 vi.mock("@/lib/email/smtp", () => ({

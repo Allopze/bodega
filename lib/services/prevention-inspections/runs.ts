@@ -22,6 +22,7 @@ import {
   NOT_FOUND,
   nowIso,
   requireAccess,
+  scopeAllows,
   type Client,
   type InspectionAccess,
 } from "@/lib/services/prevention-inspections-access"
@@ -49,7 +50,8 @@ import {
   type InspectionAnswerInput,
   type InspectionItemSpec,
 } from "@/lib/prevention/inspections"
-import { createCapaActionWithClient } from "@/lib/services/prevention-capa"
+import { assertCapaResponsibleCanAct, createCapaActionWithClient } from "@/lib/services/prevention-capa"
+import { notifyCapaAssigned } from "@/lib/services/prevention-capa-notify"
 import { findVitalFailures, noOperarReason, templateRequiresVehicle } from "@/lib/prevention/inspection-no-operar"
 import { signatureCaptureSchema } from "@/lib/prevention/signatures"
 import { captureSignature, voidSignature } from "@/lib/services/prevention-signatures"
@@ -1006,6 +1008,17 @@ export async function createFindingCapa(input: unknown, access: InspectionAccess
     immediateMeasure: z.string().trim().max(3000).nullable().optional(),
   }).parse(input)
 
+  // AR-1: antes de la transacción (lee con el `db` global). Si el hallazgo no existe, lo dice la transacción.
+  const [target] = await db.select({ worksiteId: preventionInspectionRuns.worksiteId, runId: preventionInspectionRuns.id })
+    .from(preventionInspectionFindings)
+    .innerJoin(preventionInspectionRuns, eq(preventionInspectionFindings.runId, preventionInspectionRuns.id))
+    .where(eq(preventionInspectionFindings.id, data.findingId)).limit(1)
+  if (target && scopeAllows(access.scope, target.worksiteId)) {
+    await assertCapaResponsibleCanAct({
+      responsibleUserId: data.responsibleUserId, worksiteId: target.worksiteId, sourceType: "inspection", sourceId: target.runId,
+    })
+  }
+
   const result = await db.transaction(async (tx) => {
     const [row] = await tx.select({ finding: preventionInspectionFindings, run: preventionInspectionRuns })
       .from(preventionInspectionFindings)
@@ -1124,8 +1137,12 @@ export async function createFindingCapa(input: unknown, access: InspectionAccess
       }
     }
 
-    return { finding: updated, capaId: capa.id, workOrder, workOrderSkipped, run: row.run, criticality: row.finding.criticality }
+    return { finding: updated, capaId: capa.id, capa, workOrder, workOrderSkipped, run: row.run, criticality: row.finding.criticality }
   })
+
+  // PV-4: la CAPA derivada le avisa a su responsable (no a quien la derivó).
+  await notifyCapaAssigned(result.capa, access.userId)
+    .catch((error) => logger.error({ err: error }, "[inspections] no se pudo notificar (CAPA asignada)"))
 
   // Aviso «OT nueva» a la jefatura de mantención: post-commit y sin propagar el
   // error, como el resto. Una notificación caída no puede revertir una

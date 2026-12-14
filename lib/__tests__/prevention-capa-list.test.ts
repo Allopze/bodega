@@ -324,3 +324,44 @@ describe("CAPA pestañas de estado — cuentan con los demás filtros y sin el d
     await expect(tabCounts({}, { ...VIEWER, permissions: [] })).rejects.toThrow()
   })
 })
+
+/**
+ * AR-6: el jefe de terreno (capa:view + capa:complete, sin manage/verify/close) sólo ve y
+ * completa las CAPA donde es el responsable; las demás de su faena no existen para él.
+ */
+describe("CAPA — quien sólo completa ve lo suyo", () => {
+  const JT = {
+    scope: { mode: "some", ids: ["ws-capa-list"] } as WorksiteScope,
+    permissions: ["prevention:capa:view", "prevention:capa:complete"],
+    viewerUserId: "capa-jt",
+  }
+
+  beforeEach(async () => {
+    await inMemoryDb.insert(schema.users).values({ id: "capa-jt", name: "Jefe de terreno", email: "capa-jt@example.test", hashedPassword: "x" })
+    await inMemoryDb.insert(schema.preventionCapaActions).values([
+      capa("jt-mine", { createdAt: "2026-08-09T08:00:00.000Z", responsibleUserId: "capa-jt" }),
+      capa("jt-other", { createdAt: "2026-08-10T08:00:00.000Z", responsibleUserId: "capa-list-user" }),
+    ])
+  })
+
+  it("lista, cuenta y ficha sólo las suyas", async () => {
+    const { getCapaActionBundle, getCapaDashboardCounts, listCapaActionsPage } = await import("@/lib/services/prevention-capa")
+    const page = await listCapaActionsPage({ ...JT, limit: 50 })
+    expect(page.rows.map((row) => row.id)).toEqual(["capa-list-jt-mine"])
+    expect((await getCapaDashboardCounts(JT)).open).toBe(1)
+    await expect(getCapaActionBundle({ actionId: "capa-list-jt-other", ...JT })).rejects.toThrow(/fuera de alcance/)
+    await expect(getCapaActionBundle({ actionId: "capa-list-jt-mine", ...JT })).resolves.toBeTruthy()
+  })
+
+  it("sin saber quién mira no ve ninguna", async () => {
+    const { listCapaActionsPage } = await import("@/lib/services/prevention-capa")
+    const page = await listCapaActionsPage({ ...JT, viewerUserId: undefined })
+    expect(page.rows).toEqual([])
+  })
+
+  it("quien gestiona sigue viendo toda la faena", async () => {
+    const { listCapaActionsPage } = await import("@/lib/services/prevention-capa")
+    const page = await listCapaActionsPage({ ...JT, permissions: [...JT.permissions, "prevention:capa:manage"], limit: 500 })
+    expect(page.rows.map((row) => row.id)).toContain("capa-list-jt-other")
+  })
+})

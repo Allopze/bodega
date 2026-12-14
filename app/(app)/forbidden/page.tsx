@@ -2,6 +2,8 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { PageContainer } from "@/components/ui/page-container"
 import { Button } from "@/components/ui/button"
+import { auth } from "@/lib/auth/auth"
+import { canOpenPath, forbiddenHintRoles } from "@/lib/auth/forbidden-hint"
 import { safeInternalPath, sectionLabelFromPath } from "@/lib/routing/return-path"
 
 export const metadata: Metadata = { title: "Sin acceso" }
@@ -28,6 +30,10 @@ export default async function ForbiddenPage({
 }) {
   const { desde } = await searchParams
   const returnPath = safeInternalPath(desde)
+  // AR-5: qué roles gestionan la pantalla, y no se ofrece «Volver a X» si tampoco se puede abrir X.
+  const session = await auth()
+  const roleLabels = await forbiddenHintRoles(returnPath).catch(() => [])
+  const canReturn = returnPath !== null && canOpenPath(returnPath, session?.user?.permissions ?? [])
 
   return (
     <PageContainer width="form">
@@ -38,9 +44,14 @@ export default async function ForbiddenPage({
           Tu cuenta no autoriza esta vista. Si esperabas llegar aquí, pide a un administrador que
           revise tus roles o el alcance de tus faenas.
         </p>
+        {roleLabels.length > 0 && (
+          <p className="mt-2 max-w-[60ch] text-sub">
+            Esta pantalla la gestionan: {roleLabels.join(", ")}. Pídele el acceso a quien tenga ese rol.
+          </p>
+        )}
 
         <div className="mt-6 flex flex-wrap gap-3">
-          {returnPath ? (
+          {returnPath && canReturn ? (
             <>
               <Button asChild>
                 <Link href={returnPath}>Volver a {sectionLabelFromPath(returnPath)}</Link>
