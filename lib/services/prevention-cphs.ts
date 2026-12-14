@@ -1375,8 +1375,13 @@ const recordHeldMeetingSchema = z.object({
 export async function recordHeldCommitteeMeeting(input: unknown, access: CphsAccess) {
   const data = recordHeldMeetingSchema.parse(input)
   const result = await db.transaction(async (tx) => {
+    // Primer bloqueo de la transacción: serializa los registros de un mismo comité. Sin él, dos envíos concurrentes de la
+    // misma sesión (la señal cayó y la persona reintenta mientras el primero aún corre) pasan los dos el chequeo de duplicado
+    // —es un SELECT— y `nextval` no bloquea: quedaban dos sesiones cerradas iguales y sus CAPA duplicadas. Orden de bloqueos:
+    // comité → archivo del acta (`claimPreventionEvidenceUpload`, FOR UPDATE) → filas del acta. El cierre de un acta ya
+    // convocada nunca toma el bloqueo del comité, así que no hay orden inverso posible.
     const [committee] = await tx.select().from(preventionCommittees)
-      .where(eq(preventionCommittees.id, data.committeeId)).limit(1)
+      .where(eq(preventionCommittees.id, data.committeeId)).for("update").limit(1)
     if (!committee) throw new Error(NOT_FOUND)
     requireAccess(access, "prevention:cphs:manage", committee.worksiteId)
     if (committee.status !== "active") throw new Error("Un comité disuelto o vencido no puede registrar sesiones.")
