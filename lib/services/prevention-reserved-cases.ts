@@ -6,6 +6,7 @@ import {
   preventionEvidenceUploads,
   preventionKarinChannelNotices,
   preventionReservedCaseMembers,
+  preventionReservedCaseStepRecords,
   preventionReservedCaseSubjects,
   preventionReservedCases,
   preventionSensitiveAccessAudit,
@@ -19,7 +20,6 @@ import {
   KARIN_MANUAL_CHANNELS,
   KARIN_NOTICE_MEDIUMS,
   KARIN_REPORT_KINDS,
-  KARIN_STEPS,
   karinCaseStage,
   karinDeadlineInstants,
   karinSemesterOf,
@@ -30,7 +30,7 @@ import {
 } from "@/lib/prevention/karin"
 import { getUserIdsWithPermissionForWorksite } from "@/lib/services/notification-targeting"
 import { notifyManyUser } from "@/lib/services/notification-create"
-import { chileDayStartInstant, todayInChile } from "@/lib/utils"
+import { chileDayStartInstant, formatDate, todayInChile } from "@/lib/utils"
 import {
   decryptPreventionPayload,
   encryptPreventionPayload,
@@ -190,6 +190,8 @@ export async function getPreventionReservedCase<T = Record<string, unknown>>(arg
   scope: WorksiteScope
   permissions: readonly string[]
   purpose: string
+  /** GK-1: suma la constancia escrita de cada etapa (descifrada); es parte del mismo acceso auditado. */
+  includeStepNotes?: boolean
 }) {
   const purpose = validatePurpose(args.purpose)
   const [reservedCase] = await db.select().from(preventionReservedCases)
@@ -223,6 +225,7 @@ export async function getPreventionReservedCase<T = Record<string, unknown>>(arg
       authTag: reservedCase.authTag,
       keyVersion: reservedCase.keyVersion,
     }, `reserved:${reservedCase.id}`)
+    const stepNotes = args.includeStepNotes ? await readStepNotes(reservedCase.id) : undefined
     await auditReservedAccess({
       caseId: reservedCase.id,
       worksiteId: reservedCase.worksiteId,
@@ -230,7 +233,7 @@ export async function getPreventionReservedCase<T = Record<string, unknown>>(arg
       purpose,
       outcome: "granted",
     })
-    return { id: reservedCase.id, code: reservedCase.code, category: reservedCase.category, status: reservedCase.status, payload }
+    return { id: reservedCase.id, code: reservedCase.code, category: reservedCase.category, status: reservedCase.status, payload, ...(stepNotes ? { stepNotes } : {}) }
   } catch (error) {
     await auditReservedAccess({
       caseId: reservedCase.id,
@@ -242,6 +245,33 @@ export async function getPreventionReservedCase<T = Record<string, unknown>>(arg
     })
     throw error
   }
+}
+
+export type ReservedCaseStepNote = {
+  step: KarinStep
+  stepDate: string
+  dtIntakeNumber: string | null
+  /** `null` cuando la etapa no exigía nota o la anuló una supresión. */
+  note: string | null
+  recordedAt: string
+}
+
+/** Constancia por etapa, descifrada. Sólo se llama desde un acceso ya autorizado y auditado. */
+async function readStepNotes(caseId: string): Promise<ReservedCaseStepNote[]> {
+  const rows = await db.select().from(preventionReservedCaseStepRecords)
+    .where(eq(preventionReservedCaseStepRecords.caseId, caseId))
+    .orderBy(asc(preventionReservedCaseStepRecords.recordedAt))
+  return rows.map((row) => ({
+    step: row.step as KarinStep,
+    stepDate: row.stepDate,
+    dtIntakeNumber: row.dtIntakeNumber,
+    note: row.noteEncrypted && row.noteIv && row.noteAuthTag && row.noteKeyVersion
+      ? decryptPreventionPayload<{ nota: string }>({
+          encryptedPayload: row.noteEncrypted, iv: row.noteIv, authTag: row.noteAuthTag, keyVersion: row.noteKeyVersion,
+        }, `reserved-step:${row.id}`).nota
+      : null,
+    recordedAt: row.recordedAt,
+  }))
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -358,16 +388,20 @@ async function insertKarinCase(input: NewKarinCase) {
       createdAt: now,
     })
   })
-  return { id, code }
+  return { id, code, derivationDueAt: deadlines.derivationDueAt }
 }
 
-/** Aviso sin contenido: sólo el código del caso y a dónde ir. */
-async function notifyNewReservedCase(memberUserIds: string[], caseId: string, code: string) {
+/**
+ * Aviso sin contenido: el código del caso, el plazo de 3 días para derivar a la
+ * Inspección del Trabajo y a dónde ir. Llega a quienes pueden investigar el
+ * caso (los miembros), no a quien sólo gestiona privacidad.
+ */
+async function notifyNewReservedCase(memberUserIds: string[], caseId: string, code: string, derivationDueAt: string) {
   if (memberUserIds.length === 0) return
   await notifyManyUser(memberUserIds, {
     type: "system_alert",
     title: `Nueva denuncia reservada ${code}`,
-    body: "Abre el caso en Casos reservados para registrar la derivación a la Inspección del Trabajo o iniciar la investigación.",
+    body: `Plazo para derivar a la Inspección del Trabajo: ${formatDate(plainDay(derivationDueAt))}. Abre el caso en Casos reservados para registrar la derivación o iniciar la investigación.`,
     entityType: "prevention_reserved_case",
     entityId: caseId,
     entityHref: `/prevencion/casos-reservados/${caseId}`,
@@ -430,7 +464,7 @@ export async function reportReservedCase(args: {
     auditPurpose: "denuncia_formulario",
     ctx: args.ctx,
   })
-  await notifyNewReservedCase(investigators, created.id, created.code)
+  await notifyNewReservedCase(investigators, created.id, created.code, created.derivationDueAt)
   if (investigators.length === 0) await notifyOrphanReservedCase(input.worksiteId, created.id, created.code)
   return { id: created.id, code: created.code, noRecipients: investigators.length === 0 }
 }
@@ -469,7 +503,7 @@ export async function registerReceivedReservedCase(args: {
     auditPurpose: "denuncia_registrada_manual",
     ctx: args.ctx,
   })
-  await notifyNewReservedCase(others, created.id, created.code)
+  await notifyNewReservedCase(others, created.id, created.code, created.derivationDueAt)
   return { id: created.id, code: created.code }
 }
 
@@ -540,9 +574,21 @@ export async function listReservedCasesForMember(args: {
   return rows.map(toListRow)
 }
 
-export type MyReservedReport = { id: string; code: string; receivedAt: string | null; stage: KarinStage }
+export type MyReservedReport = {
+  id: string
+  code: string
+  receivedAt: string | null
+  stage: KarinStage
+  /** Etapas ya cumplidas con su fecha (GK-2, D46); sin notas ni nombres. */
+  milestones: Array<{ label: string; date: string }>
+  /** N.º con que la Dirección del Trabajo acusó el ingreso, si se registró. */
+  dtIntakeNumber: string | null
+}
 
-/** «Mis denuncias»: código, fecha de recepción y etapa. Nada del contenido ni de casos ajenos. */
+/**
+ * «Mis denuncias»: código, recepción, etapa, fechas de cada etapa y n.º de ingreso
+ * a la DT. Nada del contenido, de las notas ni de casos ajenos.
+ */
 export async function listMyReservedReports(userId: string): Promise<MyReservedReport[]> {
   const rows = await db.select({
     id: preventionReservedCases.id,
@@ -550,6 +596,8 @@ export async function listMyReservedReports(userId: string): Promise<MyReservedR
     receivedAt: preventionReservedCases.receivedAt,
     status: preventionReservedCases.status,
     derivedToDtAt: preventionReservedCases.derivedToDtAt,
+    investigationStartedAt: preventionReservedCases.investigationStartedAt,
+    protectiveMeasuresAt: preventionReservedCases.protectiveMeasuresAt,
     reportSentToDtAt: preventionReservedCases.reportSentToDtAt,
     closedAt: preventionReservedCases.closedAt,
   }).from(preventionReservedCases)
@@ -559,7 +607,32 @@ export async function listMyReservedReports(userId: string): Promise<MyReservedR
       eq(preventionReservedCases.category, "ley_karin"),
     ))
     .orderBy(desc(preventionReservedCases.createdAt))
-  return rows.map((row) => ({ id: row.id, code: row.code, receivedAt: row.receivedAt, stage: karinCaseStage(row) }))
+  const intake = rows.length
+    ? await db.select({
+        caseId: preventionReservedCaseStepRecords.caseId,
+        number: preventionReservedCaseStepRecords.dtIntakeNumber,
+      }).from(preventionReservedCaseStepRecords).where(and(
+        inArray(preventionReservedCaseStepRecords.caseId, rows.map((row) => row.id)),
+        isNotNull(preventionReservedCaseStepRecords.dtIntakeNumber),
+      )).orderBy(asc(preventionReservedCaseStepRecords.recordedAt))
+    : []
+  // El más reciente de cada caso (informe a la DT si lo hay; si no, el de la derivación).
+  const intakeByCase = new Map(intake.map((entry) => [entry.caseId, entry.number]))
+  return rows.map((row) => ({
+    id: row.id,
+    code: row.code,
+    receivedAt: row.receivedAt,
+    stage: karinCaseStage(row),
+    milestones: ([
+      ["Recibida", row.receivedAt],
+      ["Derivada a la Inspección del Trabajo", row.derivedToDtAt],
+      ["Investigación interna iniciada", row.investigationStartedAt],
+      ["Medidas de resguardo", row.protectiveMeasuresAt],
+      ["Informe enviado a la DT", row.reportSentToDtAt],
+      ["Cerrada", row.closedAt],
+    ] as const).flatMap(([label, date]) => (date ? [{ label, date }] : [])),
+    dtIntakeNumber: intakeByCase.get(row.id) ?? null,
+  }))
 }
 
 /** Metadatos de un caso para su pantalla: sin contenido cifrado. Exige permiso, alcance y membresía. */
@@ -583,12 +656,32 @@ export async function getReservedCaseSummary(args: {
   return toListRow(row)
 }
 
-const stepInputSchema = z.object({
+const STEP_NOTE_MIN = 10
+/** Nota de la etapa: obligatoria en medidas, informe y cierre; opcional en el resto. */
+const requiredNote = z.string().trim().min(STEP_NOTE_MIN, `Escribe qué se hizo (mínimo ${STEP_NOTE_MIN} caracteres).`).max(4000)
+const optionalNote = z.string().trim().max(4000).optional()
+/**
+ * N.º con que la Dirección del Trabajo acusó el ingreso: dato del trámite, no de
+ * personas. Queda en claro (lo lee quien denunció), así que sólo admite un folio
+ * —letras, dígitos, punto, guion y barra, con al menos un dígito—: un nombre o un
+ * dato del caso tecleado ahí escaparía del cifrado que sí cubre la nota.
+ */
+const DT_INTAKE_NUMBER = /^(?=.*\d)[A-Za-z0-9./-]{3,60}$/
+const dtIntakeNumber = z.string().trim()
+  .refine((value) => value === "" || DT_INTAKE_NUMBER.test(value), "Escribe sólo el número del acuse (letras, dígitos, punto, guion o barra).")
+  .optional()
+const stepBase = {
   caseId: z.string().min(1),
-  step: z.enum(KARIN_STEPS),
   /** Fecha del hecho (≤ hoy). `inicio_investigacion` no la guarda: sólo cambia la etapa. */
   date: z.string().regex(PLAIN_DATE, "Indica la fecha."),
-})
+}
+const stepInputSchema = z.discriminatedUnion("step", [
+  z.object({ ...stepBase, step: z.literal("derivacion_it"), note: optionalNote, dtIntakeNumber }),
+  z.object({ ...stepBase, step: z.literal("inicio_investigacion"), note: optionalNote }),
+  z.object({ ...stepBase, step: z.literal("medidas_resguardo"), note: requiredNote }),
+  z.object({ ...stepBase, step: z.literal("informe_dt"), note: requiredNote, dtIntakeNumber }),
+  z.object({ ...stepBase, step: z.literal("cierre"), note: requiredNote }),
+])
 
 /**
  * Registra una etapa del caso: derivación a la IT, inicio de la investigación
@@ -672,6 +765,23 @@ export async function recordReservedCaseStep(args: {
     }
 
     await tx.update(preventionReservedCases).set({ ...patch, updatedAt: now }).where(eq(preventionReservedCases.id, row.id))
+    // GK-1: constancia escrita de la etapa (la nota va cifrada; vive aparte del relato).
+    const recordId = `prcsr-${nanoid()}`
+    const note = input.note?.trim()
+    const encryptedNote = note ? encryptPreventionPayload({ nota: note }, `reserved-step:${recordId}`) : null
+    await tx.insert(preventionReservedCaseStepRecords).values({
+      id: recordId,
+      caseId: row.id,
+      step: input.step,
+      stepDate: input.date,
+      dtIntakeNumber: ("dtIntakeNumber" in input ? input.dtIntakeNumber : undefined) || null,
+      noteEncrypted: encryptedNote?.encryptedPayload ?? null,
+      noteIv: encryptedNote?.iv ?? null,
+      noteAuthTag: encryptedNote?.authTag ?? null,
+      noteKeyVersion: encryptedNote?.keyVersion ?? null,
+      recordedByUserId: args.ctx.userId,
+      recordedAt: now,
+    })
     await tx.insert(preventionSensitiveAccessAudit).values({
       id: `psa-${nanoid()}`, domain: "reserved_case", entityId: row.id, worksiteId: row.worksiteId,
       actorUserId: args.ctx.userId, action: "update", purpose: `etapa_${input.step}:${input.date}`, outcome: "granted",

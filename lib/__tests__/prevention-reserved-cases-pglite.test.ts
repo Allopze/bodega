@@ -169,8 +169,34 @@ describe("denunciar", () => {
     expect(notified[0]!.userIds.sort()).toEqual(["inv-1", "inv-2"])
     const text = JSON.stringify(notified[0]!.input)
     expect(text).toContain(created.code)
+    expect(text).toContain("Plazo para derivar a la Inspección del Trabajo")
     expect(text).not.toContain("jefe de turno")
     expect(text).not.toContain("Jefe de turno X")
+  })
+
+  it("AR-9: Legal (ver + investigar) queda como miembro, ve el caso y recibe el aviso con código y plazo; quien sólo ve, no", async () => {
+    // Legal/RRHH sin permiso nuevo: los `view` + `investigate` que ya existen, concedidos aquí a un usuario.
+    await inMemoryDb.insert(schema.users).values({ id: "legal", name: "legal", email: "legal@example.test", hashedPassword: "x" })
+    await inMemoryDb.insert(schema.worksiteUsers).values({ userId: "legal", worksiteId: "ws-1" })
+    await inMemoryDb.insert(schema.userPermissions).values([
+      { userId: "legal", permissionId: "perm-investigate" },
+      { userId: "legal", permissionId: "perm-view" },
+    ])
+    const created = await report()
+    const members = await membersOf(created.id)
+    expect(members).toContain("legal")
+    expect(members).not.toContain("viewer")
+
+    const rows = await service.listReservedCasesForMember({ userId: "legal", scope: ALL_SCOPE, permissions: [VIEW, INVESTIGATE] })
+    expect(rows.map((row) => row.id)).toEqual([created.id])
+
+    expect(notified).toHaveLength(1)
+    expect(notified[0]!.userIds).toContain("legal")
+    expect(notified[0]!.userIds).not.toContain("viewer")
+    const text = JSON.stringify(notified[0]!.input)
+    expect(text).toContain(created.code)
+    expect(text).toContain("Plazo para derivar a la Inspección del Trabajo")
+    expect(text).not.toContain("jefe de turno")
   })
 
   it("rechaza una faena inactiva, un relato corto y a quien no tiene permiso", async () => {
@@ -251,7 +277,7 @@ describe("quién ve qué", () => {
     await report("viewer")
     const rows = await service.listMyReservedReports("reporter")
     expect(rows).toHaveLength(1)
-    expect(Object.keys(rows[0]!).sort()).toEqual(["code", "id", "receivedAt", "stage"])
+    expect(Object.keys(rows[0]!).sort()).toEqual(["code", "dtIntakeNumber", "id", "milestones", "receivedAt", "stage"])
     expect(rows[0]).toMatchObject({ id: mine.id, stage: "recibida" })
     expect(JSON.stringify(rows)).not.toContain("jefe de turno")
   })
@@ -291,8 +317,11 @@ describe("etapas del caso", () => {
       ctx: ctx("inv-1"), scope: ALL_SCOPE, permissions: [INVESTIGATE],
     })
   }
-  const step = (caseId: string, stepName: string, date: string, userId = "inv-1") =>
-    service.recordReservedCaseStep({ input: { caseId, step: stepName, date }, ctx: ctx(userId), scope: ALL_SCOPE, permissions: [INVESTIGATE] })
+  const step = (caseId: string, stepName: string, date: string, userId = "inv-1", extra: Record<string, unknown> = {}) =>
+    service.recordReservedCaseStep({
+      input: { caseId, step: stepName, date, note: "Se adoptaron las medidas acordadas con el comité.", ...extra },
+      ctx: ctx(userId), scope: ALL_SCOPE, permissions: [INVESTIGATE],
+    })
   const summary = (caseId: string) => service.getReservedCaseSummary({ caseId, userId: "inv-1", scope: ALL_SCOPE, permissions: [INVESTIGATE] })
 
   it("deriva a la IT con fecha, cambia la etapa y deja auditoría sin contenido", async () => {
@@ -326,6 +355,52 @@ describe("etapas del caso", () => {
     expect(closed?.stage).toBe("cerrada")
     expect(closed?.status).toBe("cerrado")
     await expect(step(created.id, "medidas_resguardo", "2026-04-03")).rejects.toThrow(/cerrado/)
+  })
+
+  it("GK-1: la nota es obligatoria en medidas, informe y cierre; va cifrada y sólo se abre con el acceso auditado", async () => {
+    const created = await newCase()
+    const sinNota = (stepName: string) => service.recordReservedCaseStep({
+      input: { caseId: created.id, step: stepName, date: "2026-03-11" }, ctx: ctx("inv-1"), scope: ALL_SCOPE, permissions: [INVESTIGATE],
+    })
+    await expect(sinNota("medidas_resguardo")).rejects.toThrow()
+    await expect(sinNota("cierre")).rejects.toThrow()
+    await sinNota("derivacion_it") // opcional aquí
+    await step(created.id, "medidas_resguardo", "2026-03-11", "inv-1", { note: "Separación de espacios entre las partes." })
+    const [record] = await inMemoryDb.select().from(schema.preventionReservedCaseStepRecords)
+      .where(eq(schema.preventionReservedCaseStepRecords.step, "medidas_resguardo"))
+    expect(record?.noteEncrypted).toBeTruthy()
+    expect(JSON.stringify(record)).not.toContain("Separación")
+    const opened = await service.getPreventionReservedCase({
+      caseId: created.id, ctx: ctx("inv-1"), scope: ALL_SCOPE, permissions: [INVESTIGATE], purpose: "Revisión", includeStepNotes: true,
+    })
+    expect(opened.stepNotes?.find((n) => n.step === "medidas_resguardo")?.note).toBe("Separación de espacios entre las partes.")
+    const sin = await service.getPreventionReservedCase({
+      caseId: created.id, ctx: ctx("inv-1"), scope: ALL_SCOPE, permissions: [INVESTIGATE], purpose: "Revisión",
+    })
+    expect(sin).not.toHaveProperty("stepNotes")
+    // quien no es miembro no obtiene ni el caso ni las notas
+    await expect(service.getPreventionReservedCase({
+      caseId: created.id, ctx: ctx("viewer"), scope: ALL_SCOPE, permissions: [VIEW], purpose: "Curiosidad", includeStepNotes: true,
+    })).rejects.toThrow(/fuera de alcance/)
+  })
+
+  it("GK-2: «Mis denuncias» trae fechas y n.º de ingreso a la DT, sin notas", async () => {
+    const mine = await report("reporter")
+    await step(mine.id, "derivacion_it", new Date().toISOString().slice(0, 10), "inv-1", { dtIntakeNumber: "DT-2026-777", note: "secreto del caso" })
+    const [row] = await service.listMyReservedReports("reporter")
+    expect(row).toMatchObject({ stage: "derivada_it", dtIntakeNumber: "DT-2026-777" })
+    expect(row!.milestones.map((m) => m.label)).toContain("Derivada a la Inspección del Trabajo")
+    expect(JSON.stringify(row)).not.toContain("secreto")
+  })
+
+  it("GK-2: el n.º de ingreso a la DT sólo admite un folio, no un nombre ni un dato del caso", async () => {
+    const created = await newCase()
+    await expect(step(created.id, "derivacion_it", "2026-03-12", "inv-1", { dtIntakeNumber: "Juan Pérez" })).rejects.toThrow(/número del acuse/)
+    await expect(step(created.id, "derivacion_it", "2026-03-12", "inv-1", { dtIntakeNumber: "acoso" })).rejects.toThrow(/número del acuse/)
+    await step(created.id, "derivacion_it", "2026-03-12", "inv-1", { dtIntakeNumber: "2026/12-0345.A" })
+    const [saved] = await inMemoryDb.select().from(schema.preventionReservedCaseStepRecords)
+      .where(eq(schema.preventionReservedCaseStepRecords.step, "derivacion_it"))
+    expect(saved?.dtIntakeNumber).toBe("2026/12-0345.A")
   })
 
   it("las medidas de resguardo se registran una vez", async () => {

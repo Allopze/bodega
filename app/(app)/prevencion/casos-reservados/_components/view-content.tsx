@@ -12,7 +12,9 @@ import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { KARIN_REPORT_KIND_LABELS, type KarinReportKind } from "@/lib/prevention/karin"
+import { KARIN_REPORT_KIND_LABELS, KARIN_STEP_LABELS, type KarinReportKind } from "@/lib/prevention/karin"
+import { formatDate } from "@/lib/utils"
+import type { ReservedCaseStepNote } from "@/lib/services/prevention-reserved-cases"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { readReservedCaseAction } from "../actions"
 
@@ -43,21 +45,24 @@ export function ViewContent({ caseId }: { caseId: string }) {
   const purposeId = React.useId()
   const [purpose, setPurpose] = React.useState("")
   const [payload, setPayload] = React.useState<Record<string, unknown> | null>(null)
+  const [stepNotes, setStepNotes] = React.useState<ReservedCaseStepNote[]>([])
   const { pending, run, message } = useOperation()
 
   function open(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (purpose.trim().length < 3) return
     let received: Record<string, unknown> | null = null
+    let receivedNotes: ReservedCaseStepNote[] = []
     run(
       async () => {
         const result = await readReservedCaseAction({ caseId, purpose: purpose.trim() })
         received = result.ok ? (result.payload ?? null) : null
+        receivedNotes = result.stepNotes ?? []
         return received
           ? { ok: true }
           : { ok: false, message: result.message ?? "No se pudo abrir el caso." }
       },
-      () => setPayload(received),
+      () => { setPayload(received); setStepNotes(receivedNotes) },
     )
   }
 
@@ -76,7 +81,21 @@ export function ViewContent({ caseId }: { caseId: string }) {
             </div>
           ))}
         </dl>
-        <Button type="button" size="sm" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => { setPayload(null); setPurpose("") }}>Ocultar contenido</Button>
+        {stepNotes.length > 0 && (
+          <div className="space-y-2">
+            <h3 className="text-xs font-medium text-[var(--color-text-subtle)]">Constancia por etapa</h3>
+            <ul className="space-y-2">
+              {stepNotes.map((entry) => (
+                <li key={entry.step} className="text-sm text-[var(--color-text)]">
+                  <span className="font-medium">{KARIN_STEP_LABELS[entry.step]}</span> · {formatDate(entry.stepDate)}
+                  {entry.dtIntakeNumber && <span className="text-[var(--color-text-muted)]"> · N.º de ingreso DT {entry.dtIntakeNumber}</span>}
+                  {entry.note && <p className="mt-0.5 whitespace-pre-line text-[var(--color-text-muted)]">{entry.note}</p>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <Button type="button" size="sm" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => { setPayload(null); setStepNotes([]); setPurpose("") }}>Ocultar contenido</Button>
       </div>
     )
   }

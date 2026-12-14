@@ -11,6 +11,7 @@ import {
   preventionPrivacyRequestHistory,
   preventionPrivacyRequests,
   preventionReservedCaseMembers,
+  preventionReservedCaseStepRecords,
   preventionReservedCaseSubjects,
   preventionReservedCases,
   preventionSensitiveAccessAudit,
@@ -277,6 +278,10 @@ export async function executePreventionPrivacyRight(args: {
         await tx.update(preventionReservedCases).set({ ...encrypted, updatedAt: now })
           .where(eq(preventionReservedCases.id, reservedCase.id))
         if (input.operation === "deletion") {
+          // GK-1: las notas por etapa pueden nombrar a la persona; la supresión las anula.
+          await tx.update(preventionReservedCaseStepRecords).set({
+            noteEncrypted: null, noteIv: null, noteAuthTag: null, noteKeyVersion: null,
+          }).where(eq(preventionReservedCaseStepRecords.caseId, reservedCase.id))
           await tx.update(preventionReservedCaseSubjects).set({
             removedByUserId: args.ctx.userId,
             removedAt: now,
@@ -287,6 +292,7 @@ export async function executePreventionPrivacyRight(args: {
         details = {
           payloadReencrypted: true,
           subjectLinkRemoved: input.operation === "deletion",
+          stepNotesAnnulled: input.operation === "deletion",
           contentStoredInAudit: false,
           // PRI-002: lista de cuasi-identificadores que sobrevivieron (nunca su
           // contenido, sólo la etiqueta) para que la revisión posterior sepa

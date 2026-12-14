@@ -35,15 +35,18 @@
  * si la fecha se corrige nace un aviso nuevo, que es lo correcto.
  */
 
-import { and, eq, inArray, isNotNull, lte, sql } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm"
 import { db } from "@/db"
 import {
   fleetVehicleDocuments,
   fuelVehicles,
   preventionPrivacyRequests,
+  preventionReservedCaseMembers,
+  preventionReservedCases,
   preventionRiskReviewTriggers,
   workers,
 } from "@/db/schema"
+import { daysBetween, plainDay } from "@/lib/prevention/karin"
 import { loadDriverRosterForReminders } from "@/lib/services/driver-licenses"
 import { createNotifications } from "@/lib/services/notification-create"
 import {
@@ -70,6 +73,7 @@ export interface DeadlineReminderResult {
   driverLicenses: number
   riskReviews: number
   privacyRequests: number
+  karinDerivations: number
   deliveries: number
 }
 
@@ -384,6 +388,63 @@ async function remindPrivacyRequests(now: Date, warningDays: number): Promise<{ 
   return { examined: rows.length, deliveries }
 }
 
+/* ── Ley Karin · derivación a la IT en 3 días ───────────────────────────── */
+
+/**
+ * Casos Ley Karin aún «recibidos» (sin derivar ni investigar) cuyo plazo de 3
+ * días vence mañana, hoy o ya venció. Avisa a quienes investigan el caso
+ * (miembros activos), con el código y sin ningún dato del relato.
+ */
+async function remindKarinDerivations(now: Date): Promise<{ examined: number; deliveries: number }> {
+  const today = todayInChile(now)
+  const rows = await db
+    .select({
+      id: preventionReservedCases.id,
+      code: preventionReservedCases.code,
+      dueAt: preventionReservedCases.derivationDueAt,
+      userId: preventionReservedCaseMembers.userId,
+    })
+    .from(preventionReservedCases)
+    .innerJoin(preventionReservedCaseMembers, and(
+      eq(preventionReservedCaseMembers.caseId, preventionReservedCases.id),
+      eq(preventionReservedCaseMembers.memberRole, "investigador"),
+      isNull(preventionReservedCaseMembers.removedAt),
+    ))
+    .where(and(
+      eq(preventionReservedCases.category, "ley_karin"),
+      eq(preventionReservedCases.status, "abierto"),
+      isNull(preventionReservedCases.derivedToDtAt),
+      isNull(preventionReservedCases.reportSentToDtAt),
+      isNull(preventionReservedCases.closedAt),
+      isNotNull(preventionReservedCases.derivationDueAt),
+      lte(preventionReservedCases.derivationDueAt, plusDays(now, 1).toISOString()),
+    ))
+
+  const byCase = new Map<string, { code: string; dueAt: string; users: string[] }>()
+  for (const row of rows) {
+    if (!row.dueAt) continue
+    const entry = byCase.get(row.id) ?? { code: row.code, dueAt: row.dueAt, users: [] }
+    entry.users.push(row.userId)
+    byCase.set(row.id, entry)
+  }
+  let deliveries = 0
+  for (const [id, entry] of byCase) {
+    // El plazo se guarda a las 00:00 de Chile del día de vencimiento: ese día aún está en plazo.
+    const vencido = daysBetween(today, plainDay(entry.dueAt)) < 0
+    await createNotifications(entry.users, {
+      type: "system_alert",
+      title: `Denuncia reservada ${entry.code}: derivación a la IT ${vencido ? "vencida" : "por vencer"}`,
+      body: `Plazo de 3 días para derivar a la Inspección del Trabajo: ${formatDate(entry.dueAt)}. Registra la derivación o inicia la investigación interna.`,
+      entityType: "prevention_reserved_case",
+      entityId: id,
+      entityHref: `/prevencion/casos-reservados/${id}`,
+      dedupeKey: `reserved-case-derivation:${id}:${etiqueta(vencido)}`,
+    })
+    deliveries += entry.users.length
+  }
+  return { examined: byCase.size, deliveries }
+}
+
 /**
  * Todos los barridos en una corrida. Van juntos porque son el mismo trabajo
  * —mirar una fecha y avisar— sobre varias tablas, y separarlos en crones habría
@@ -399,17 +460,19 @@ export async function runDeadlineReminders(now = new Date()): Promise<DeadlineRe
   // Flota y el Panel operacional, editado en `/admin/flota-catalogos`), y riesgo y
   // privacidad tienen la suya (`alerts.*`, en `/admin/parametros/alertas`).
   const [{ warningDays }, alerts] = await Promise.all([getFleetAdminSettings(), getAlertsSettings()])
-  const [fleet, drivers, risk, privacy] = await Promise.all([
+  const [fleet, drivers, risk, privacy, karin] = await Promise.all([
     remindFleetDocuments(today, warningDays),
     remindDriverLicenses(today, warningDays),
     remindRiskReviews(today, alerts.riskReviewWarningDays),
     remindPrivacyRequests(now, alerts.privacyRequestWarningDays),
+    remindKarinDerivations(now),
   ])
   return {
     fleetDocuments: fleet.examined,
     driverLicenses: drivers.examined,
     riskReviews: risk.examined,
     privacyRequests: privacy.examined,
-    deliveries: fleet.deliveries + drivers.deliveries + risk.deliveries + privacy.deliveries,
+    karinDerivations: karin.examined,
+    deliveries: fleet.deliveries + drivers.deliveries + risk.deliveries + privacy.deliveries + karin.deliveries,
   }
 }

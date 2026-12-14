@@ -160,17 +160,22 @@ export default async function ReservedCasesPage() {
             ) : (
               <Card className="divide-y divide-[var(--color-border)] overflow-hidden">
                 {mine.map((report) => (
-                  <div key={report.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-                    <div>
+                  <div key={report.id} className="space-y-2 px-4 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="font-mono text-sm font-semibold text-[var(--color-text)]">{report.code}</p>
-                      <p className="text-xs text-[var(--color-text-subtle)]">Recibida el {report.receivedAt ? formatDate(report.receivedAt) : "—"}</p>
+                      <MetaBadge meta={{ label: KARIN_STAGE_LABELS[report.stage], variant: "default" }} />
                     </div>
-                    <MetaBadge meta={{ label: KARIN_STAGE_LABELS[report.stage], variant: "default" }} />
+                    <ul className="space-y-0.5 text-xs text-[var(--color-text-muted)]">
+                      {report.milestones.map((milestone) => (
+                        <li key={milestone.label}>{milestone.label}: {formatDate(milestone.date)}</li>
+                      ))}
+                      {report.dtIntakeNumber && <li>N.º de ingreso en la Dirección del Trabajo: {report.dtIntakeNumber}</li>}
+                    </ul>
                   </div>
                 ))}
               </Card>
             )}
-            <p className="text-xs text-[var(--color-text-muted)]">Aquí ves sólo el N° de caso, la fecha y la etapa. El relato no se muestra a nadie fuera de quienes investigan.</p>
+            <p className="text-xs text-[var(--color-text-muted)]">Aquí ves sólo el N° de caso, la etapa, las fechas y el N° de ingreso en la Dirección del Trabajo. El relato no se muestra a nadie fuera de quienes investigan.</p>
           </section>
         )}
       </div>

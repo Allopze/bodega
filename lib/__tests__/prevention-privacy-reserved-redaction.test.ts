@@ -75,6 +75,7 @@ describe("PRI-002 — supresión en un caso reservado", () => {
   beforeEach(async () => {
     await testDb.delete(schema.preventionSensitiveAccessAudit)
     await testDb.delete(schema.preventionPrivacyRequestExecutions)
+    await testDb.delete(schema.preventionReservedCaseStepRecords)
     await testDb.delete(schema.preventionReservedCaseSubjects)
     await testDb.delete(schema.preventionReservedCaseMembers)
     await testDb.delete(schema.preventionReservedCases)
@@ -174,6 +175,17 @@ describe("PRI-002 — supresión en un caso reservado", () => {
       removedAt: NOW, removedByUserId: "u-investigador", removalReason: "Conflicto de interés",
     }).where(eq(schema.preventionReservedCaseMembers.caseId, "case-pri"))
     await expect(suprimirCon({ resumen: "El denunciante mantiene su versión de los hechos" })).rejects.toThrow(/fuera de alcance/)
+  })
+
+  it("GK-1: la supresión anula las notas por etapa y conserva fecha y n.º de ingreso", async () => {
+    await testDb.insert(schema.preventionReservedCaseStepRecords).values({
+      id: "rsr-1", caseId: "case-pri", step: "informe_dt", stepDate: "2026-09-10", dtIntakeNumber: "DT-123",
+      noteEncrypted: "x", noteIv: "x", noteAuthTag: "x", noteKeyVersion: "v",
+      recordedByUserId: "u-investigador", recordedAt: NOW,
+    })
+    await suprimirCon({ resumen: "El denunciante mantiene su versión de los hechos" })
+    const [record] = await testDb.select().from(schema.preventionReservedCaseStepRecords)
+    expect(record).toMatchObject({ noteEncrypted: null, noteIv: null, noteAuthTag: null, noteKeyVersion: null, dtIntakeNumber: "DT-123" })
   })
 
   it("aplica la supresión cuando el payload no nombra al titular de ninguna forma", async () => {

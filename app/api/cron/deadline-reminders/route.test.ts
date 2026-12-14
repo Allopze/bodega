@@ -38,7 +38,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   process.env.CRON_SECRET = "secreto"
   mocks.verifyCronSecret.mockReturnValue(true)
-  mocks.work.mockResolvedValue({ fleetDocuments: 1, driverLicenses: 1, riskReviews: 1, privacyRequests: 1, deliveries: 4 })
+  mocks.work.mockResolvedValue({ fleetDocuments: 1, driverLicenses: 1, riskReviews: 1, privacyRequests: 1, karinDerivations: 0, deliveries: 4 })
   mocks.withCronLock.mockImplementation(async (_n: string, run: () => Promise<unknown>) => run())
 })
 
