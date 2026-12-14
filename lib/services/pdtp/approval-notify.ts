@@ -19,7 +19,7 @@ import { displayApprovalStepLabel } from "@/lib/prevention/pdtp/approval-step-la
  * escalón nunca coincide con el de este aviso inicial (`<paso>-v<versión>`).
  * Quien hoy no tiene a quién avisar queda en el log, como en el cron.
  */
-type ApprovalStepRow = {
+export type ApprovalStepRow = {
   code: string
   label: string
   stepOrder: number
@@ -60,11 +60,12 @@ export function nextPendingApprovalStep<T extends Pick<ApprovalStepRow, "code" |
 /**
  * Quienes, aunque tengan el permiso del paso, no pueden resolverlo por la
  * segregación configurada. Se sacan de la lista: avisarles sería mandarlos a una
- * acción que el servidor les niega.
+ * acción que el servidor les niega. Es la ÚNICA regla: el aviso (PD-3) y el
+ * «Lo puede hacer» de la pantalla (PD-2, `loadPdtpEmptyReason`) la comparten.
  */
-function segregatedUserIds(
+export function segregatedUserIds(
   step: ApprovalStepRow,
-  args: PdtpPendingApprovalArgs,
+  args: Pick<PdtpPendingApprovalArgs, "program" | "steps" | "decisions">,
 ): Set<string> {
   const blocked = new Set<string>()
   const actorOf = (code: string) => args.decisions.find((item) => item.stepCode === code)?.actorUserId

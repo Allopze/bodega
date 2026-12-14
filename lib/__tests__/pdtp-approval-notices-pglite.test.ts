@@ -235,12 +235,31 @@ describe("PD-2: por qué el programa marca 0", () => {
     expect(tecnico).toMatchObject({ code: "in_review", requiredPermission: "prevention:pdtp:approve" })
     expect(tecnico?.detail).toContain("Falta: el paso «Revisión técnica JDPR».")
     expect(tecnico?.detail).toContain("Jorge Jefatura")
+    // Quien envió el programa a revisión tiene `approve`, pero la segregación (`not_elaborator`) le impide
+    // aprobarlo: no se nombra, igual que PD-3 no le avisa.
+    expect(tecnico?.detail).not.toContain("Elena Elaboradora")
 
     await approvePdtpProgramJdpr(PROGRAM_ID, JDPR)
     const legal = await loadPdtpEmptyReason({ year: PROGRAM_YEAR, program: programa("in_review"), planned: 12, executed: 0, pendingExecutions: 0 })
     expect(legal).toMatchObject({ code: "in_review", requiredPermission: "prevention:pdtp:sign_legal" })
     expect(legal?.detail).toContain("Falta: el paso «Representante legal (Legal y RRHH)».")
     expect(legal?.detail).toContain("Lucía Legal")
+    // `different_from_previous`: quien firmó el paso técnico no puede firmar el legal aunque tenga el permiso.
+    expect(legal?.detail).not.toContain("Jorge Jefatura")
+  })
+
+  it("quien tiene el permiso pero la segregación le impide el paso no cuenta: si es el único, nadie puede", async () => {
+    await submitPdtpProgramForReview(PROGRAM_ID, ELABORADOR)
+    // Elena (quien envió) queda como única titular de `approve`.
+    await inMemoryDb.delete(schema.userRoles).where(eq(schema.userRoles.roleId, "role-n-aprueba"))
+    const reason = await loadPdtpEmptyReason({ year: PROGRAM_YEAR, program: programa("in_review"), planned: 12, executed: 0, pendingExecutions: 0 })
+    expect(reason?.detail).not.toContain("Elena Elaboradora")
+    expect(reason?.detail).not.toContain("Lo puede hacer")
+    expect(reason?.detail).toContain("Hoy nadie puede dar este paso")
+
+    // Coherente con el aviso: el cron de PD-3 tampoco encuentra a quién avisar.
+    await pausa()
+    expect(await avisosPara(ELABORADOR)).toHaveLength(0)
   })
 
   it("si nadie tiene el permiso del paso lo dice", async () => {

@@ -60,6 +60,17 @@ describe("describePdtpEmptyReason", () => {
     expect(reason?.detail).toContain("Hoy nadie tiene el permiso («Firmar el programa como Gerencia Legal y Recursos Humanos»): pídelo a TI.")
   })
 
+  it("si los titulares del permiso están bloqueados por segregación dice que nadie puede dar el paso", () => {
+    const reason = describePdtpEmptyReason({
+      ...base,
+      program: { id: "prog-1", status: "in_review" },
+      nextStep: { label: "el paso «Revisión técnica JDPR»", requiredPermission: "prevention:pdtp:approve" },
+      holders: { names: [], more: 0, permissionDescription: "Aprobar el programa", blockedBySegregation: true },
+    })
+    expect(reason?.detail).toContain("Hoy nadie puede dar este paso")
+    expect(reason?.detail).not.toContain("Lo puede hacer")
+  })
+
   it("rechazado y archivado se distinguen", () => {
     expect(describePdtpEmptyReason({ ...base, program: { id: "p", status: "rejected" } })).toMatchObject({ code: "rejected" })
     expect(describePdtpEmptyReason({ ...base, program: { id: "p", status: "archived" } })).toMatchObject({ code: "archived" })

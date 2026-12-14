@@ -39,7 +39,13 @@ export type PdtpEmptyReasonInput = {
    */
   nextStep: { label: string; requiredPermission: string } | null
   /** Quiénes tienen ese permiso. `null` = no se consultó. */
-  holders: { names: string[]; more: number; permissionDescription: string | null } | null
+  holders: {
+    names: string[]
+    more: number
+    permissionDescription: string | null
+    /** Hay titulares del permiso que la segregación del paso deja fuera (quien elaboró, quien firmó el paso previo). */
+    blockedBySegregation?: boolean
+  } | null
   /**
    * Permisos de quien mira. El enlace «Revisar las pendientes» o «Crear el
    * programa» sólo se ofrece a quien puede abrirlo: mandar a Gerencia a una
@@ -65,6 +71,10 @@ export type PdtpEmptyReason = {
 function whoClause(input: PdtpEmptyReasonInput): string {
   const { holders } = input
   if (!input.nextStep || !holders) return ""
+  if (holders.names.length === 0 && holders.blockedBySegregation) {
+    // Coherente con el aviso (PD-3): quien tiene el permiso pero la segregación le impide firmar no cuenta.
+    return " Hoy nadie puede dar este paso: quienes tienen el permiso elaboraron el programa o ya firmaron el paso anterior. Asigna el permiso a otra persona (pídelo a TI)."
+  }
   if (holders.names.length === 0) {
     const permission = holders.permissionDescription ? ` («${holders.permissionDescription}»)` : ""
     return ` Hoy nadie tiene el permiso${permission}: pídelo a TI.`
