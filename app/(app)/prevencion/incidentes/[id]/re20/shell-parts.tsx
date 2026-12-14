@@ -1,11 +1,14 @@
 "use client"
 
 import * as React from "react"
-import { CheckCircle, Circle, Clock, WarningCircle } from "@phosphor-icons/react"
+import Link from "next/link"
+import { CheckCircle, Circle, Clock, UsersThree, WarningCircle } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
+import { Callout } from "@/components/ui/callout"
 import { Progress } from "@/components/ui/progress"
 import { cn, formatDateTime } from "@/lib/utils"
 import { hasOverdueNotice } from "@/lib/prevention/incidents"
+import { COMMITTEE_PENDING_MEETINGS_HREF } from "./committee-view"
 import { re20RelativeTime, type Re20DeadlineState } from "./deadlines"
 import type { Re20StageView } from "./stages"
 import type { Re20SaveStatus, Re20WorkspaceApi } from "./use-re20-workspace"
@@ -128,6 +131,32 @@ export function Re20NextStep({ ws, views }: { ws: Re20WorkspaceApi; views: Re20S
         ) : null}
       </div>
     </section>
+  )
+}
+
+/* ── La parte del Comité Paritario (IR-9) ─────────────────────────────────── */
+
+/**
+ * El integrante del Comité Paritario abre el expediente en la etapa 7, y este aviso le dice que esa es la suya y
+ * dónde ve los accidentes con la reunión por decidir. Sin él, «Siguiente paso» le proponía la declaración de un
+ * testigo y nada le decía cuál de las siete etapas le tocaba.
+ */
+export function Re20CommitteePart({ ws, view }: { ws: Re20WorkspaceApi; view: Re20StageView }) {
+  return (
+    <Callout tone="info" icon={<UsersThree aria-hidden className="size-4" weight="fill" />} title="Tu parte: reunión post accidente y seguimiento">
+      <p>
+        Como integrante del Comité Paritario, lo tuyo es la etapa {view.number}: la reunión al reintegro de la persona accidentada y la revisión de las medidas.
+        Las etapas anteriores las trabaja el equipo investigador.
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {ws.stage !== view.id && (
+          <Button type="button" size="sm" onClick={() => ws.setStage(view.id)}>Ir a mi parte</Button>
+        )}
+        <Button asChild size="sm" variant="secondary">
+          <Link href={COMMITTEE_PENDING_MEETINGS_HREF}>Ver los accidentes con reunión pendiente</Link>
+        </Button>
+      </div>
+    </Callout>
   )
 }
 

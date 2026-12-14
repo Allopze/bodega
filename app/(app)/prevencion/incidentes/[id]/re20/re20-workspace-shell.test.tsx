@@ -110,6 +110,44 @@ describe("Re20WorkspaceShell", () => {
     expect(opened).toBe(false)
   })
 
+  describe("la parte del Comité Paritario (IR-9, F52)", () => {
+    const committee = (overrides: Partial<Re20WorkspaceProps> = {}) => props({ initialStage: null, committeeView: true, ...overrides })
+
+    it("abre en el seguimiento, dice «Tu parte» y enlaza a las reuniones pendientes", () => {
+      render(<Re20WorkspaceShell {...committee()} />)
+      expect(screen.getByRole("heading", { level: 3, name: /^7\. Seguimiento y eficacia/ })).toBeTruthy()
+      const part = screen.getByText("Tu parte: reunión post accidente y seguimiento").closest("[role=status]")!
+      expect(part.textContent).toContain("etapa 7")
+      expect(part.querySelector("a")?.getAttribute("href")).toBe("/pendientes?module=incidentes&estado=reunion")
+      // Ya está en su etapa: no ofrece ir a ella.
+      expect(screen.queryByRole("button", { name: "Ir a mi parte" })).toBeNull()
+    })
+
+    it("desde otra etapa ofrece volver a su parte", () => {
+      render(<Re20WorkspaceShell {...committee({ initialStage: "declaraciones" })} />)
+      expect(screen.getByRole("heading", { level: 3, name: /^2\. Declaraciones/ })).toBeTruthy()
+      fireEvent.click(screen.getByRole("button", { name: "Ir a mi parte" }))
+      expect(screen.getByRole("heading", { level: 3, name: /^7\. Seguimiento y eficacia/ })).toBeTruthy()
+    })
+
+    it("un `?etapa=` explícito manda sobre la parte del comité", () => {
+      render(<Re20WorkspaceShell {...committee({ initialStage: "diat" })} />)
+      expect(screen.getByRole("heading", { level: 3, name: /^3\. DIAT/ })).toBeTruthy()
+    })
+
+    it("quien no es solo del comité abre en el primer paso pendiente y no ve el rótulo", () => {
+      render(<Re20WorkspaceShell {...props({ initialStage: null })} />)
+      expect(screen.getByRole("heading", { level: 3, name: /^1\. Aviso y preliminar/ })).toBeTruthy()
+      expect(screen.queryByText("Tu parte: reunión post accidente y seguimiento")).toBeNull()
+    })
+
+    it("si el seguimiento no aplica al evento no rotula ni mueve el expediente", () => {
+      render(<Re20WorkspaceShell {...committee({ incident: { ...props().incident, eventType: "commute_accident" } })} />)
+      expect(screen.getByRole("heading", { level: 3, name: /^1\. Aviso y preliminar/ })).toBeTruthy()
+      expect(screen.queryByText("Tu parte: reunión post accidente y seguimiento")).toBeNull()
+    })
+  })
+
   it("con el caso cerrado deja todo en sólo lectura", () => {
     render(<Re20WorkspaceShell {...props({ incident: { ...props().incident, status: "closed" } })} />)
     expect(screen.getByText("Caso cerrado")).toBeTruthy()

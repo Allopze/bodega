@@ -47,6 +47,7 @@ import {
 import { listWorksiteAssignableUsers } from "@/lib/services/prevention-capa"
 import type { Re20PublicData } from "@/lib/services/prevention-incident-re20-schema"
 import { IncidentWorkflowPanel } from "./incident-workflow-panel"
+import { isCommitteeMemberView } from "./re20/committee-view"
 import { Re20WorkspaceShell } from "./re20/re20-workspace-shell"
 import { re20ChangeSummary } from "./re20/workspace-data"
 import { SensitivePersonForm } from "./sensitive-person-form"
@@ -296,6 +297,11 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
           capa={bundle.capa.map((item) => ({ id: item.id, code: item.code, status: item.status }))}
           initialPurpose={query.purpose ?? ""}
           initialStage={query.etapa ?? null}
+          committeeView={isCommitteeMemberView({
+            roles: session.user.roles ?? [],
+            canTriage: can(session, "prevention:incidents:triage"),
+            canReviewQuality: can(session, "prevention:incidents:review_quality"),
+          })}
         />
 
         <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(18rem,0.55fr)]">

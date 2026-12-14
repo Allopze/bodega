@@ -188,6 +188,8 @@ export interface Re20WorkspaceProps {
   initialPurpose: string
   /** Etapa abierta al cargar (`?etapa=`). */
   initialStage?: string | null
+  /** IR-9: integrante del Comité Paritario sin otro rol de trabajo en el caso; el expediente abre en su parte (etapa 7). */
+  committeeView?: boolean
   /** Pantalla pública sin conexión: nada se envía al servidor. */
   offlineOnly?: boolean
   initialLocalDraft?: Re20LocalDraft | null
