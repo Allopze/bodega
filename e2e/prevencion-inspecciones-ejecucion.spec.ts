@@ -203,7 +203,8 @@ test.describe("Inspecciones — ejecución en terreno", () => {
     await expect(retenida).toBeVisible()
     // El pliegue del comentario se abrió solo porque la respuesta exige motivo, y el problema se dice en el ítem.
     await expect(campoInspeccion(page, "Comentario de Certificado CECMEC")).toBeVisible()
-    await expect(textoVisible(page, "Falta el motivo: escribe al menos 3 caracteres.")).toBeVisible()
+    await expect(textoVisible(page, "Motivo obligatorio")).toBeVisible()
+    await expect(page.getByText("Falta el motivo: escribe al menos 3 caracteres.")).toHaveCount(0)
     // Guardar sigue disponible: guarda lo que sí se puede y deja esta fila donde está.
     await expect(page.getByRole("button", { name: "Guardar respuestas" })).toBeEnabled()
 

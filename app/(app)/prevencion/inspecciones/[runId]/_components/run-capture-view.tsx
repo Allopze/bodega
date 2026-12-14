@@ -47,7 +47,7 @@ export function RunCaptureView({ model, currentUserName = "" }: { model: RunView
     run, sections, documents, closingAct, closing, canIngest, physicalSourceRequired, channel, inspectionDraft, drafts, completion, jumpToItem,
   } = model
   const [completeOpen, setCompleteOpen] = React.useState(false)
-  const openComplete = React.useCallback(() => setCompleteOpen(true), [])
+  const openComplete = React.useCallback(() => { channel.markAttempted(); setCompleteOpen(true) }, [channel])
   const stable = useStableCaptureCallbacks(channel)
   const handlers: CaptureHandlers = {
     onUpdate: inspectionDraft.update,

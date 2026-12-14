@@ -50,13 +50,16 @@ export function useNotesDisclosure(needsAttention: boolean) {
 }
 
 /**
- * «Ya lo intentó»: sube al salir del comentario o cuando el guardado rechaza la
- * fila, y NO vuelve a bajar (monótono): un motivo que se corrige y se borra otra
- * vez no debe volver a pintarse como si nada hubiera pasado.
+ * «Ya lo intentó»: sube al salir del comentario o cuando `attemptedAll` lo dice
+ * (la persona pulsó «Guardar» o «Declarar ejecutada», o el servidor rechazó), y
+ * NO vuelve a bajar (monótono): un motivo que se corrige y se borra otra vez no
+ * debe volver a pintarse como si nada hubiera pasado. NO debe alimentarse de la
+ * retención local de la fila: esa ocurre al tocar «Malo», antes de que la
+ * persona pueda escribir el motivo.
  */
-export function useReasonAttempted(rejected: boolean) {
+export function useReasonAttempted(attemptedAll: boolean) {
   const [touched, setTouched] = React.useState(false)
-  if (rejected && !touched) setTouched(true)
+  if (attemptedAll && !touched) setTouched(true)
   const markAttempted = React.useCallback(() => setTouched(true), [])
   return { attempted: touched, markAttempted }
 }

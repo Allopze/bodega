@@ -20,8 +20,11 @@ import type { ItemInfo } from "./types"
 
 /**
  * El texto de problema en línea de un ítem: lo que impide guardar esta respuesta.
- * Si falta el motivo se dice corto (el ítem ya está a la vista); cualquier otro
- * problema de una fila retenida va tal como lo dice el servidor.
+ * Si falta el motivo se dice corto (el ítem ya está a la vista) y SOLO tras un
+ * intento (`reasonProblemTone`); antes no se pinta nada en rojo, ni siquiera el
+ * mensaje largo de la fila retenida (que es ese mismo motivo): el aviso neutro
+ * «Motivo obligatorio» del pliegue basta. Cualquier otro problema de una fila
+ * retenida va tal como lo dice el servidor.
  */
 export function itemProblemText(args: {
   scorable: boolean
@@ -31,7 +34,9 @@ export function itemProblemText(args: {
   /** La persona ya lo intentó (salió del comentario o el guardado lo rechazó): recién ahí «Falta el motivo» es un error. */
   attempted: boolean
 }): string | null {
-  if (args.scorable && reasonProblemTone(args) === "error") return `Falta el motivo: escribe al menos ${ANSWER_COMMENT_MIN_LENGTH} caracteres.`
+  const tone = args.scorable ? reasonProblemTone(args) : "none"
+  if (tone === "error") return `Falta el motivo: escribe al menos ${ANSWER_COMMENT_MIN_LENGTH} caracteres.`
+  if (tone === "pending") return null
   return args.heldProblem
 }
 
@@ -51,6 +56,8 @@ export interface ItemCaptureProps {
   answerId: string | null
   evidence: ItemEvidenceList | undefined
   heldReason: HeldRow["reason"] | null
+  /** La persona intentó guardar o declarar, o el servidor rechazó: «Falta el motivo» pasa a error. NO es la retención local. */
+  attemptedAll?: boolean
   heldProblem: string | null
   /** Error de orden contra otro ítem (horómetro de término menor que el de inicio); no retiene el guardado. */
   valueProblem?: string | null
@@ -71,7 +78,7 @@ export interface ItemCaptureProps {
  * Sin él, teclear en un comentario repintaría todos los demás.
  */
 export const ItemCapture = React.memo(function ItemCapture({
-  item, sectionId, index, required, result, comment, value, needsConfirmation, answerId, evidence, heldReason, heldProblem, valueProblem = null,
+  item, sectionId, index, required, result, comment, value, needsConfirmation, answerId, evidence, heldReason, heldProblem, valueProblem = null, attemptedAll = false,
   onUpdate, onConfirmRead, ensureAnswerId, onEvidenceChange,
 }: ItemCaptureProps) {
   const key = draftKey(sectionId, item.id)
@@ -80,7 +87,7 @@ export const ItemCapture = React.memo(function ItemCapture({
   const serverPhotoCount = evidence?.length ?? 0
   const photoCount = photos.countOf(key, serverPhotoCount)
   const reasonMissing = scorable && reasonIsMissing({ result, comment })
-  const reasonAttempt = useReasonAttempted(heldReason !== null)
+  const reasonAttempt = useReasonAttempted(attemptedAll)
   const attempted = reasonAttempt.attempted
   const problem = itemProblemText({ scorable, result, comment, heldProblem, attempted }) ?? valueProblem
   const problemId = `item-problema-${React.useId()}`

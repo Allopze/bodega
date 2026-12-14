@@ -42,6 +42,7 @@ export interface MatrixRowCaptureProps {
   onConfirmRead: (sectionId: string, itemId: string) => void
   ensureAnswerId: (key: string) => Promise<string>
   onEvidenceChange: (key: string, count: number) => void
+  attemptedAll?: boolean
 }
 
 function sameCell(a: MatrixCellState, b: MatrixCellState): boolean {
@@ -55,7 +56,7 @@ function sameCell(a: MatrixCellState, b: MatrixCellState): boolean {
  * que se compara su contenido: sin esto el `memo` nunca cortaba el repintado.
  */
 function sameRow(prev: MatrixRowCaptureProps, next: MatrixRowCaptureProps): boolean {
-  return prev.sectionId === next.sectionId && prev.index === next.index && prev.rowLabel === next.rowLabel
+  return prev.sectionId === next.sectionId && prev.index === next.index && prev.rowLabel === next.rowLabel && prev.attemptedAll === next.attemptedAll
     && prev.onUpdate === next.onUpdate && prev.onConfirmRead === next.onConfirmRead
     && prev.ensureAnswerId === next.ensureAnswerId && prev.onEvidenceChange === next.onEvidenceChange
     && prev.cells.length === next.cells.length && prev.cells.every((cell, i) => sameCell(cell, next.cells[i]!))
@@ -72,14 +73,14 @@ function sameRow(prev: MatrixRowCaptureProps, next: MatrixRowCaptureProps): bool
  * («Resultado de Casco: usa»): el rótulo visible («Usa») está contenido en él.
  */
 export const MatrixRowCapture = React.memo(function MatrixRowCapture({
-  sectionId, index, rowLabel, cells, onUpdate, onConfirmRead, ensureAnswerId, onEvidenceChange,
+  sectionId, index, rowLabel, cells, onUpdate, onConfirmRead, ensureAnswerId, onEvidenceChange, attemptedAll = false,
 }: MatrixRowCaptureProps) {
   const photos = usePhotoCounts()
   const problemIdBase = React.useId()
   const reasonMissing = cells.some((cell) => fieldKindIsScorable(cell.item.kind) && reasonIsMissing(cell))
   const needsAttention = reasonMissing || cells.some((cell) => cell.heldReason === "unanswer_with_photos")
   const disclosure = useNotesDisclosure(needsAttention)
-  const reasonAttempt = useReasonAttempted(cells.some((cell) => cell.heldReason !== null))
+  const reasonAttempt = useReasonAttempted(attemptedAll)
   const photoCount = cells.reduce(
     (sum, cell) => sum + photos.countOf(draftKey(sectionId, cell.item.id), cell.evidence?.length ?? 0),
     0,

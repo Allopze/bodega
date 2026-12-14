@@ -54,6 +54,12 @@ export interface BulkUndo {
   entries: { key: string; previous: Draft | undefined; applied: Draft }[]
 }
 
+/** ¿Nadie tocó este ítem después de «Todo conforme»? Sólo eso se devuelve con Deshacer. */
+export function bulkEntryIntact(current: Draft | undefined, applied: Draft): boolean {
+  return !!current && current.result === applied.result && current.comment === applied.comment
+    && current.value === applied.value && current.needsConfirmation === applied.needsConfirmation
+}
+
 const EMPTY_DRAFT: Draft = { result: "", comment: "", value: "", needsConfirmation: false }
 
 /** El borrador que corresponde a lo que el servidor ya tiene. */
@@ -253,9 +259,7 @@ export function useInspectionDraft({
     const next = { ...draftsRef.current }
     let restored = 0
     for (const { key, previous, applied } of bulkUndo.entries) {
-      const current = next[key]
-      if (!current || current.result !== applied.result || current.comment !== applied.comment
-        || current.value !== applied.value || current.needsConfirmation !== applied.needsConfirmation) continue
+      if (!bulkEntryIntact(next[key], applied)) continue
       if (previous) next[key] = previous
       else delete next[key]
       restored += 1

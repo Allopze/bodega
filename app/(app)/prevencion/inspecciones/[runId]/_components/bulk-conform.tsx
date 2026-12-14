@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { Button } from "@/components/ui/button"
+import { bulkEntryIntact } from "../_hooks/use-inspection-draft"
 import { bulkConformingTargets } from "./run-view-helpers"
 import type { RunViewModel } from "./run-view-types"
 
@@ -17,7 +18,9 @@ export function BulkConformButtons({ model, sectionId, className }: { model: Bul
   const { sections, drafts, inspectionDraft, channel } = model
   const targets = React.useMemo(() => bulkConformingTargets(sections, drafts, sectionId), [sections, drafts, sectionId])
   const undo = inspectionDraft.bulkUndo
-  const showUndo = undo !== null && undo.scope === (sectionId ?? null)
+  // Deshacer cuenta sólo lo que sigue como se marcó: lo que la persona cambió después no se revierte.
+  const restorable = undo === null ? 0 : undo.entries.filter((entry) => bulkEntryIntact(drafts[entry.key], entry.applied)).length
+  const showUndo = undo !== null && undo.scope === (sectionId ?? null) && restorable > 0
   if (targets.length === 0 && !showUndo) return null
   return (
     <div className={className ?? "flex flex-wrap items-center gap-2"}>
@@ -34,7 +37,7 @@ export function BulkConformButtons({ model, sectionId, className }: { model: Bul
       )}
       {showUndo && (
         <Button type="button" size="sm" variant="ghost" disabled={channel.locked} onClick={() => inspectionDraft.undoBulk()}>
-          Deshacer ({undo.entries.length})
+          Deshacer ({restorable})
         </Button>
       )}
     </div>

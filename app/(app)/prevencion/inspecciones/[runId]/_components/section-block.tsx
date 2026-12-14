@@ -35,6 +35,8 @@ export function SectionBlock({ section, sectionIndex, sectionCount, progress, mo
   handlers: CaptureHandlers
 }) {
   const { drafts, requiredKeys, heldByKey, channel } = model
+  // Intentó guardar/declarar, o el servidor rechazó. La retención local (`held`) NO cuenta: sube al tocar «Malo».
+  const attemptedAll = channel.attempted || channel.captureState.kind === "rejected"
   const blocks = React.useMemo(() => groupSectionItems(section.items), [section.items])
 
   function cellOf(item: ItemInfo): MatrixCellState {
@@ -74,6 +76,7 @@ export function SectionBlock({ section, sectionIndex, sectionCount, progress, mo
                 index={blockIndex + 1}
                 rowLabel={block.rowLabel}
                 cells={block.items.map(cellOf)}
+                attemptedAll={attemptedAll}
                 {...handlers}
               />
             )
@@ -104,6 +107,7 @@ export function SectionBlock({ section, sectionIndex, sectionCount, progress, mo
               heldReason={cell.heldReason}
               heldProblem={cell.heldProblem}
               valueProblem={valueProblem}
+              attemptedAll={attemptedAll}
               {...handlers}
             />
           )

@@ -169,11 +169,26 @@ describe("ItemCapture — comentario y foto plegados", () => {
   })
 
   it("dice el problema en línea y lo enlaza al grupo con aria-describedby", () => {
-    renderItem({ result: "non_conforming", heldReason: "invalid", heldProblem: "x" })
+    renderItem({ result: "non_conforming", heldReason: "invalid", heldProblem: "x", attemptedAll: true })
     const group = screen.getByRole("radiogroup", { name: "Resultado de Casco de seguridad" })
     expect(group).toHaveAccessibleDescription("Falta el motivo: escribe al menos 3 caracteres.")
     const problem = screen.getByText("Falta el motivo: escribe al menos 3 caracteres.")
     expect(problem.className).toContain("text-[var(--color-danger-ink)]")
+  })
+
+  it("una fila retenida por falta de motivo NO pinta ningún error mientras no haya intento (F69)", () => {
+    // La retención local ocurre al tocar «No cumple», con el mensaje largo del servicio: tampoco se pinta.
+    const heldProblem = '"Casco de seguridad": un "No cumple" exige indicar el motivo (mínimo 3 caracteres).'
+    renderItem({ result: "non_conforming", heldReason: "invalid", heldProblem })
+    expect(screen.queryByText(/Falta el motivo/)).toBeNull()
+    expect(screen.queryByText(heldProblem)).toBeNull()
+    expect(screen.getByRole("radiogroup", { name: "Resultado de Casco de seguridad" })).not.toHaveAccessibleDescription()
+    expect(screen.getByText("Motivo obligatorio")).toBeInTheDocument()
+  })
+
+  it("otro problema de una fila retenida (no el motivo) se dice siempre, sin esperar un intento", () => {
+    renderItem({ result: "conforming", heldReason: "invalid", heldProblem: "«Casco»: el texto supera los 2000 caracteres." })
+    expect(screen.getByText("«Casco»: el texto supera los 2000 caracteres.")).toBeInTheDocument()
   })
 
   it("al tocar «No cumple» el motivo se pide en neutro: «Falta el motivo» no aparece antes de intentarlo", () => {
@@ -342,7 +357,7 @@ describe("MatrixRowCapture — una prenda, dos dimensiones", () => {
   })
 
   it("el problema de una dimensión se dice junto a esa dimensión", () => {
-    renderRow([cell(USA), cell(ESTADO, { result: "non_conforming", heldReason: "invalid", heldProblem: "x" })])
+    renderRow([cell(USA), cell(ESTADO, { result: "non_conforming", heldReason: "invalid", heldProblem: "x" })], { attemptedAll: true })
     expect(screen.getByRole("radiogroup", { name: "Resultado de Casco: estado" })).toHaveAccessibleDescription("Falta el motivo: escribe al menos 3 caracteres.")
     expect(screen.getByRole("radiogroup", { name: "Resultado de Casco: usa" })).not.toHaveAccessibleDescription()
   })
