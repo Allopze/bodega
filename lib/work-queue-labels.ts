@@ -76,15 +76,27 @@ export function orderAwaitsReception(order: OrderStageInput): boolean {
 }
 
 /**
- * Lo que `receiving:register_office` / `register_faena` permiten hacer hoy con la OC: sólo una etapa que de verdad
- * espera, y que esa persona puede registrar. Es la condición de todo botón «Registrar recepción».
+ * Una OC vía oficina ya `partially_received` aún puede tener líneas rezagadas por llegar a la oficina:
+ * `rollupOrderReceiptStatus` pasa a ese estado apenas UNA línea tiene algo recibido en faena, y `registerReceipt` sigue
+ * aceptando la etapa de oficina en él. El estado solo no dice si queda saldo, así que los botones lo ofrecen y la página
+ * del formulario decide con las cantidades (`stageHasPending`). La cola NO lo usa: no tiene cantidades y por eso su
+ * tarea «Registrar llegada» sigue exigiendo `orderAwaitsOfficeArrival`.
+ */
+export function orderMayHaveLateOfficeArrival(order: OrderStageInput): boolean {
+  return order.deliveryMode !== "directo_faena" && order.status === "partially_received"
+}
+
+/**
+ * Lo que `receiving:register_office` / `register_faena` permiten hacer hoy con la OC: una etapa que espera (o, vía oficina
+ * ya parcial en faena, una llegada rezagada a la oficina) y que esa persona puede registrar. Es la condición de todo
+ * botón «Registrar recepción».
  */
 export function orderRegistrableReception(
   order: OrderStageInput,
   can: { office: boolean; faena: boolean },
 ): { office: boolean; faena: boolean } {
   return {
-    office: can.office && orderAwaitsOfficeArrival(order),
+    office: can.office && (orderAwaitsOfficeArrival(order) || orderMayHaveLateOfficeArrival(order)),
     faena: can.faena && orderAwaitsFaenaReceipt(order),
   }
 }

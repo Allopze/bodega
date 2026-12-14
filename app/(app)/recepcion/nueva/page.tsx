@@ -183,7 +183,10 @@ export default async function NuevaRecepcionPage({
   // que esta persona puede registrar. Sin esto, quien recibe en faena entraba con la OC recién enviada a la oficina y
   // caía en un formulario cuya única etapa estaba bloqueada.
   const registrable = orderRegistrableReception(order, { office: canOfficeForOrder, faena: canFaena })
-  const officePending = registrable.office && stageHasPending(items, "office", deliveryMode)
+  // Una línea rezagada puede llegar a la oficina cuando la OC ya está `partially_received` (otra línea ya salió a
+  // faena): lo decide el saldo real, no el estado, y el servidor acepta esa etapa.
+  const officeOffered = registrable.office || (canOfficeForOrder && stageHasPending(items, "office", deliveryMode))
+  const officePending = officeOffered && stageHasPending(items, "office", deliveryMode)
   const faenaPending = registrable.faena && !faenaNotice && stageHasPending(items, "faena", deliveryMode)
 
   const header = (
@@ -257,7 +260,7 @@ export default async function NuevaRecepcionPage({
         orderWorksiteName={worksiteName}
         officeName={officeName}
         items={items}
-        canOffice={registrable.office}
+        canOffice={officeOffered}
         canFaena={registrable.faena && !faenaNotice}
         faenaGuideNotice={faenaNotice}
         deliveryMode={deliveryMode}

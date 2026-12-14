@@ -17,6 +17,7 @@ import {
   FAENA_RECEIVABLE_STATUSES,
   DIRECT_FAENA_RECEIVABLE_STATUSES,
   RECEIVABLE_ORDER_STATUSES,
+  orderAwaitsOfficeArrival,
   orderAwaitsReception,
   orderRegistrableReception,
   COMPLETED_RECEIPT_ORDER_STATUSES,
@@ -377,7 +378,11 @@ describe("orderRegistrableReception (F41)", () => {
   it("vía oficina, con algo ya en la oficina sólo queda la faena; con parcial, ambas", () => {
     expect(orderRegistrableReception({ status: "office_received", deliveryMode: "via_oficina" }, both)).toEqual({ office: false, faena: true })
     expect(orderRegistrableReception({ status: "partially_office_received", deliveryMode: "via_oficina" }, both)).toEqual({ office: true, faena: true })
-    expect(orderRegistrableReception({ status: "partially_received", deliveryMode: "via_oficina" }, both)).toEqual({ office: false, faena: true })
+    // Ya parcial en faena puede quedar una línea rezagada por llegar a la oficina: el botón sigue, el formulario decide.
+    expect(orderRegistrableReception({ status: "partially_received", deliveryMode: "via_oficina" }, both)).toEqual({ office: true, faena: true })
+    expect(orderRegistrableReception({ status: "partially_received", deliveryMode: "directo_faena" }, both)).toEqual({ office: false, faena: true })
+    // La cola, sin cantidades, no ofrece «Registrar llegada» en ese estado.
+    expect(orderAwaitsOfficeArrival({ status: "partially_received", deliveryMode: "via_oficina" })).toBe(false)
   })
 
   it("las OC cerradas, canceladas o en borrador no esperan nada", () => {

@@ -55,9 +55,10 @@ const badgeCountsLoader = (tags: string[]) => unstable_cache(
         )
 
     // TRV-01 (auditoría 2026-10-05): "te toca", no "todo lo abierto". Recepción
-    // cuenta las OC con una acción de recepción pendiente. F41: el criterio es
-    // el mismo fragmento SQL que usa la cola de Mis pendientes (`orderAwaits*`),
-    // así que insignia y lista cuentan la misma OC.
+    // cuenta las OC con una acción de recepción pendiente. F41: el criterio de
+    // estado es el mismo fragmento SQL que usa la cola de Mis pendientes
+    // (`orderAwaits*`). No mira permisos de etapa ni guías vivas, así que es el
+    // techo de lo que la cola puede mostrar, no un conteo idéntico por persona.
     const receivingFilter = isGlobal
       ? orderAwaitsReceptionSql
       : and(

@@ -462,7 +462,7 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
   // con la OC recién enviada a la oficina, quien sólo recibe en faena veía el
   // botón y entraba a un formulario cuya única etapa estaba bloqueada («Disponible
   // una vez registrada la llegada a oficina»). Es la condición de la cola de
-  // Mis pendientes (`orderRegistrableReception`).
+  // Mis pendientes (`orderRegistrableReception`), más la llegada rezagada a la oficina de una OC ya parcial en faena.
   const pendingOrder = candidateOrders.find((order) => {
     const registrable = orderRegistrableReception(order, {
       office: can(session, "receiving:register_office"),

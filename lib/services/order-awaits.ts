@@ -9,10 +9,10 @@ import {
 /**
  * El mismo `orderAwaits*` de `lib/work-queue-labels.ts`, escrito como fragmento SQL sobre `purchase_orders` (F41).
  *
- * Lo consumen la rama SQL de la cola de Mis pendientes y el contador «Recepción» del menú: ambos cuentan la misma OC
- * con el mismo criterio porque salen de los mismos conjuntos de estados. Antes la insignia contaba «todo lo recibible»
- * (los cuatro estados, sin mirar la vía) y la cola tenía su propia redacción; la primera divergencia dejaba una
- * insignia con un número que la lista no podía mostrar. Hay una prueba de paridad (`order-awaits-parity-pglite.test.ts`).
+ * Lo consumen la rama SQL de la cola de Mis pendientes y el contador «Recepción» del menú: ambos eligen la OC por el
+ * mismo criterio de estado porque salen de los mismos conjuntos. Antes la insignia contaba «todo lo recibible» (los cuatro
+ * estados, sin mirar la vía). La insignia no mira permisos de etapa ni guías vivas, que la cola sí aplica por fila: es el
+ * techo de la lista, y para quien tiene todos los permisos coinciden (`order-awaits-parity-pglite.test.ts`).
  *
  * La consulta debe traer `purchase_orders` en el FROM.
  */
