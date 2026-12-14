@@ -18,7 +18,7 @@ vi.mock("@/db", () => ({ get db() { return testGlobal.__db } }))
 
 await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
 
-const { resolveAppConnections } = await import("@/lib/services/notification-channels")
+const { resolveAppConnections, resolveAppStates } = await import("@/lib/services/notification-channels")
 const { resolveWorksiteOwners } = await import("@/lib/services/notification-owners")
 const { getUserIdsWithPermissionsForWorksite } = await import("@/lib/services/notification-targeting")
 
@@ -65,6 +65,35 @@ describe("resolveAppConnections", () => {
   it("sólo cuenta credenciales vigentes", async () => {
     expect([...await resolveAppConnections(["mec", "mec-vencido", "mec-revocado", "sin-app"])]).toEqual(["mec"])
     expect((await resolveAppConnections([])).size).toBe(0)
+  })
+})
+
+describe("resolveAppStates (AV-7)", () => {
+  it("dice, por persona, si la app está conectada y cuándo sincronizó por última vez: sale de la misma vigencia que resolveAppConnections", async () => {
+    const used = new Date(Date.now() - 3 * 86_400_000).toISOString()
+    const usedMore = new Date(Date.now() - 86_400_000).toISOString()
+    await inMemoryDb.insert(schema.mantDeviceCredentials).values([
+      { id: "c4", userId: "mec", deviceId: "d2", tokenHash: "h4", expiresAt: future, lastUsedAt: used },
+      { id: "c5", userId: "mec", deviceId: "d3", tokenHash: "h5", expiresAt: future, lastUsedAt: usedMore },
+      // Un teléfono revocado que sincronizó hace poco no cuenta: la orden ya no le llega a esa app.
+      { id: "c6", userId: "mec-revocado", deviceId: "d2", tokenHash: "h6", expiresAt: future, revokedAt: now, lastUsedAt: now },
+    ])
+    const ids = ["mec", "mec-vencido", "mec-revocado", "sin-app"]
+    const states = await resolveAppStates(ids)
+    // Con dos teléfonos vigentes, la última conexión es la más reciente; la de `c1` nunca sincronizó.
+    expect(states.get("mec")).toEqual({ connected: true, lastUsedAt: new Date(usedMore).toISOString() })
+    expect(states.get("mec-vencido")).toEqual({ connected: false, lastUsedAt: null })
+    expect(states.get("mec-revocado")).toEqual({ connected: false, lastUsedAt: null })
+    expect(states.get("sin-app")).toEqual({ connected: false, lastUsedAt: null })
+    // «Conectada» es exactamente lo que dice resolveAppConnections.
+    expect([...await resolveAppConnections(ids)].sort()).toEqual(ids.filter((id) => states.get(id)!.connected).sort())
+    expect((await resolveAppStates([])).size).toBe(0)
+  })
+
+  it("una credencial vigente que todavía no sincronizó está conectada y sin fecha", async () => {
+    await inMemoryDb.insert(schema.users).values(["mec-nuevo"].map(user))
+    await inMemoryDb.insert(schema.mantDeviceCredentials).values({ id: "c7", userId: "mec-nuevo", deviceId: "d", tokenHash: "h7", expiresAt: future })
+    expect((await resolveAppStates(["mec-nuevo"])).get("mec-nuevo")).toEqual({ connected: true, lastUsedAt: null })
   })
 })
 

@@ -2,7 +2,9 @@ import { and, asc, desc, eq, isNull, ne, sql, type SQL } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { db } from "@/db"
 import { products, purchaseOrderItems, purchaseOrders, purchaseRequestItems, purchaseRequests } from "@/db/schema"
+import { PARTS_WAIT_RANK, type PartsWait, type PartsWaitStage } from "@/lib/mantencion/parts-wait"
 import { OT_OPEN_STATUSES, type OtStatus } from "@/lib/mantencion/work-order-states"
+import { todayInChile } from "@/lib/utils"
 import { itemStatusLabel } from "@/lib/work-queue-labels"
 import type { WorkOrderPartsRequest } from "./types"
 
@@ -46,6 +48,35 @@ const DEAD_REQUEST_STATUSES = ["cancelled", "rejected"] as const
 const list = (values: readonly string[]) => sql.join(values.map((value) => sql`${value}`), sql`, `)
 
 /**
+ * La etapa de cada estado de línea pendiente (M4): aprobada o por comprar es «pedido»; con orden de compra emitida o ya en la
+ * oficina, «en compra»; recibida en parte, «llegó una parte». `Record` sobre `PARTS_PENDING_ITEM_STATUSES`: un estado pendiente
+ * nuevo no compila hasta que se le da su etapa.
+ */
+const WAIT_STAGE_OF_ITEM_STATUS: Record<(typeof PARTS_PENDING_ITEM_STATUSES)[number], PartsWaitStage> = {
+  requested: "pedido",
+  approved: "pedido",
+  pending_purchase: "pedido",
+  in_purchase_order: "en_compra",
+  purchased: "en_compra",
+  partially_office_received: "en_compra",
+  office_received: "en_compra",
+  partially_received: "llego_parte",
+}
+
+/**
+ * `FROM … WHERE …` de las líneas de solicitud de esa OT que siguen pendientes. UNA sola definición de «pendiente»: la usan el
+ * `EXISTS` de `partsPendingExistsSql` y las dos cifras que dicen QUÉ espera la OT (`partsPendingRankSql`,
+ * `partsPendingSinceSql`), así que ninguna puede discrepar de la otra.
+ */
+function pendingLinesFrom(workOrderId: AnyPgColumn | SQL): SQL {
+  return sql`FROM ${purchaseRequestItems}
+    INNER JOIN ${purchaseRequests} ON ${purchaseRequests.id} = ${purchaseRequestItems.requestId}
+    WHERE ${purchaseRequestItems.workOrderId} = ${workOrderId}
+      AND ${purchaseRequestItems.status} IN (${list(PARTS_PENDING_ITEM_STATUSES)})
+      AND ${purchaseRequests.status} NOT IN (${list(DEAD_REQUEST_STATUSES)})`
+}
+
+/**
  * `EXISTS` sobre los ítems de solicitud de esa OT que siguen pendientes. Única
  * fuente de «esperando repuesto» para la lista, el panel y el tile de Control
  * operacional. NO mira el estado de la OT: quien lo usa lo combina con «abierta»
@@ -55,13 +86,34 @@ const list = (values: readonly string[]) => sql.join(values.map((value) => sql`$
  * y las cifras pasan `mantWorkOrders.id`.
  */
 export function partsPendingExistsSql(workOrderId: AnyPgColumn | SQL): SQL {
-  return sql`EXISTS (
-    SELECT 1 FROM ${purchaseRequestItems}
-    INNER JOIN ${purchaseRequests} ON ${purchaseRequests.id} = ${purchaseRequestItems.requestId}
-    WHERE ${purchaseRequestItems.workOrderId} = ${workOrderId}
-      AND ${purchaseRequestItems.status} IN (${list(PARTS_PENDING_ITEM_STATUSES)})
-      AND ${purchaseRequests.status} NOT IN (${list(DEAD_REQUEST_STATUSES)})
-  )`
+  return sql`EXISTS (SELECT 1 ${pendingLinesFrom(workOrderId)})`
+}
+
+/**
+ * Etapa de la espera (`PARTS_WAIT_RANK`: 1 pedido, 2 en compra, 3 llegó una parte) de la línea MENOS avanzada de las pendientes;
+ * `NULL` si no hay ninguna. Sobre las mismas líneas que `partsPendingExistsSql`. Quien lo usa lo combina con «abierta».
+ */
+export function partsPendingRankSql(workOrderId: AnyPgColumn | SQL): SQL<number | null> {
+  const cases = sql.join(
+    PARTS_PENDING_ITEM_STATUSES.map((status) => sql`WHEN ${status} THEN ${PARTS_WAIT_RANK[WAIT_STAGE_OF_ITEM_STATUS[status]]}`),
+    sql` `,
+  )
+  // Las columnas van envueltas en su propio `sql`: una columna suelta en la lista de un `select` de una sola tabla se imprime sin su
+  // tabla («status» a secas) y, dentro de esta subconsulta, es ambigua.
+  const itemStatus = sql`${purchaseRequestItems.status}`
+  return sql<number | null>`(SELECT MIN(CASE ${itemStatus} ${cases} END) ${pendingLinesFrom(workOrderId)})`
+}
+
+/** Día civil de Chile (`YYYY-MM-DD`) de la solicitud más antigua que sigue pendiente; `NULL` si no hay ninguna. */
+export function partsPendingSinceSql(workOrderId: AnyPgColumn | SQL): SQL<string | null> {
+  const requestedAt = sql`${purchaseRequests.createdAt}`
+  return sql<string | null>`(SELECT (MIN(${requestedAt}) AT TIME ZONE 'America/Santiago')::date::text ${pendingLinesFrom(workOrderId)})`
+}
+
+/** Une los dos números del SQL en lo que espera la OT; `null` si no hay etapa o fecha. */
+export function partsWaitFromSql(rank: number | null | undefined, since: string | null | undefined): PartsWait | null {
+  const stage = (Object.keys(PARTS_WAIT_RANK) as PartsWaitStage[]).find((key) => PARTS_WAIT_RANK[key] === Number(rank))
+  return stage && since ? { stage, since } : null
 }
 
 /**
@@ -77,6 +129,26 @@ export function isWaitingParts(
   return rows.some((row) =>
     (PARTS_PENDING_ITEM_STATUSES as readonly string[]).includes(row.itemStatus)
     && !(DEAD_REQUEST_STATUSES as readonly string[]).includes(row.requestStatus))
+}
+
+/**
+ * Qué espera la OT, sobre las filas ya leídas: lo mismo que `partsPendingRankSql` y `partsPendingSinceSql`. `null` si no está
+ * esperando (`isWaitingParts`). La etapa es la de la línea menos avanzada de las pendientes; la fecha, la de la solicitud más antigua.
+ */
+export function partsWaitOf(
+  status: OtStatus,
+  rows: ReadonlyArray<Pick<WorkOrderPartsRequest, "itemStatus" | "requestStatus" | "requestedAt">>,
+): PartsWait | null {
+  if (!isWaitingParts(status, rows)) return null
+  let rank = Number.POSITIVE_INFINITY
+  let oldest = Number.POSITIVE_INFINITY
+  for (const row of rows) {
+    if (!(PARTS_PENDING_ITEM_STATUSES as readonly string[]).includes(row.itemStatus)) continue
+    if ((DEAD_REQUEST_STATUSES as readonly string[]).includes(row.requestStatus)) continue
+    rank = Math.min(rank, PARTS_WAIT_RANK[WAIT_STAGE_OF_ITEM_STATUS[row.itemStatus as (typeof PARTS_PENDING_ITEM_STATUSES)[number]]])
+    oldest = Math.min(oldest, new Date(row.requestedAt).getTime())
+  }
+  return partsWaitFromSql(rank, todayInChile(new Date(oldest)))
 }
 
 const iso = (value: string) => new Date(value).toISOString()

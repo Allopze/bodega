@@ -8,6 +8,7 @@ import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { MetaBadge, StateBadge } from "@/components/states/state-badge"
 import { formatNumber, formatReading } from "@/lib/mantencion/format"
+import { closureBlockerItems, closureBlockerLine } from "@/lib/mantencion/parts-notes-closure"
 import { OT_ITEM_KIND_LABELS, type OtItemKind } from "@/lib/mantencion/work-order-states"
 import type { WorkOrderDetail, WorkOrderItemDetail, WorkOrderPartsRequest } from "@/lib/services/mantencion/work-orders/types"
 import { SparePartIdentity, SparePartName, SparePartReference, sparePartIdentity } from "@/components/mantencion/spare-part-reference"
@@ -153,6 +154,8 @@ export function requestShownAbove(detail: Pick<WorkOrderDetail, "repair" | "repa
  */
 export function OtHeaderSection({ detail, equipmentHref = null }: { detail: WorkOrderDetail; equipmentHref?: string | null }) {
   const days = daysInWorkshopDetailText(detail)
+  // Lo que falta para cerrar y quién lo resuelve (F36): lo del trabajo y las líneas de notas de pedido sin recibir.
+  const blockers = closureBlockerItems({ work: detail.closureBlockers, mechanicName: detail.assignedToName, notes: detail.pendingNotes ?? [] })
   return (
     <PhoneFoldCard title="Datos de la orden" startFolded={requestShownAbove(detail)}>
       <dl className={GRID}>
@@ -178,7 +181,7 @@ export function OtHeaderSection({ detail, equipmentHref = null }: { detail: Work
         {detail.executionWorksiteName && <DetailItem layout="stacked" label="Faena de ejecución" value={detail.executionWorksiteName} />}
         {detail.laborHours != null && <DetailItem layout="stacked" label="Horas hombre" value={laborHoursText(detail.laborHours)} mono />}
         {detail.schedule && <DetailItem layout="stacked" label="Pauta y servicio" value={scheduleText(detail) ?? "—"} />}
-        {detail.closureBlockers.length > 0 && <DetailItem layout="stacked" label="Para cerrar" value={detail.closureBlockers.join(" ")} />}
+        {blockers.length > 0 && <DetailItem layout="stacked" label="Para cerrar" value={blockers.map(closureBlockerLine).join(" ")} />}
         {days !== "—" && (
           <DetailItem
             layout="stacked"

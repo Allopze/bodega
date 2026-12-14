@@ -30,6 +30,7 @@ vi.mock("server-only", () => ({}))
 
 const { getUserRbacById } = await import("@/lib/auth/rbac")
 const { getFleetOverview, getFleetVehicleDetail } = await import("@/lib/services/fleet")
+const { listWorkOrders } = await import("@/lib/services/mantencion/work-orders/query")
 const {
   getVehicleWorkOrderMetrics,
   getWorkOrderGlobalMetrics,
@@ -326,6 +327,14 @@ describe("getWorkOrderGlobalMetrics", () => {
     await request("w-req-cho", "approved", [{ item: "w-it-6", workOrderId: "ot-cho", vehicleId: IDS.truckCho, status: "purchased" }])
 
     expect((await getWorkOrderGlobalMetrics("all", { today: TODAY })).waitingParts).toBe(2)
+    // La cifra y lo que la lista dice de cada OT (M4: «Esperando repuestos · …») salen de las mismas líneas: cuántas OT dicen
+    // qué esperan es lo que cuenta el tile.
+    const list = await listWorkOrders({ userId: IDS.jefe, email: null, permissions: ["mant:ot:view_all"], worksiteIds: [], isGlobal: true }, { tab: "abiertas", page: 1, pageSize: 50 })
+    const waiting = list.rows.filter((row) => row.partsWait)
+    expect(waiting.map((row) => row.id).sort()).toEqual(["ot-cho", "ot-ejec"])
+    expect(waiting.find((row) => row.id === "ot-ejec")?.partsWait?.stage).toBe("pedido")
+    expect(waiting.find((row) => row.id === "ot-cho")?.partsWait?.stage).toBe("en_compra")
+    expect(list.rows.filter((row) => row.waitingParts)).toHaveLength(2)
     expect((await getWorkOrderGlobalMetrics([IDS.wsBio], { today: TODAY })).waitingParts).toBe(1)
     expect((await getWorkOrderGlobalMetrics("all", { worksiteId: IDS.wsCho, today: TODAY })).waitingParts).toBe(1)
     // La cifra no toca las demás.

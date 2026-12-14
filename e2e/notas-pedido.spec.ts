@@ -43,12 +43,10 @@ test.setTimeout(240_000)
 const DIAGNOSTICO = "QA_NP Fuga por un sello del circuito hidráulico"
 const TRABAJO_REALIZADO = "QA_NP Se limpió el circuito y se reapretaron las uniones"
 
-/** «Dar conformidad» y confirmar, sin suponer que cierra: devuelve el diálogo, que muestra el motivo si el servidor la rechaza. */
-async function intentarConformidad(page: Page): Promise<Locator> {
+/** Abre «Dar conformidad» sin confirmar: devuelve el diálogo, que lista lo que falta para cerrar y a quién le toca (F36). */
+async function abrirConformidad(page: Page): Promise<Locator> {
   await page.getByRole("button", { name: "Dar conformidad", exact: true }).click()
-  const dialogo = page.getByRole("dialog")
-  await dialogo.getByRole("button", { name: "Dar conformidad", exact: true }).click()
-  return dialogo
+  return page.getByRole("dialog")
 }
 
 test.describe("Notas de pedido de repuestos", () => {
@@ -479,11 +477,13 @@ test.describe("Notas de pedido de repuestos", () => {
     await expect(page.getByText("Falta el diagnóstico de la falla.")).toHaveCount(0)
     await expect(page.getByText("Falta el trabajo realizado.")).toHaveCount(0)
 
-    // Cierre bloqueado · la nota sigue con una línea sin recibir (la de texto libre, sin resolver): el cierre dice cuál y no
-    // la rechaza solo (ADR 0001, D36). La reservada no cuenta: ya está en la faena.
-    const intento = await intentarConformidad(page)
-    await expect(intento.getByRole("alert")).toContainText(`No se puede cerrar la orden ${folio}: tiene 1 línea de nota de pedido sin recibir (${nota.code} «${REPUESTO_LIBRE}», sin resolver).`)
-    await expect(intento.getByRole("alert")).toContainText("Rechaza esas líneas o anula sus notas, con motivo, y luego cierra la orden.")
+    // Cierre bloqueado · la nota sigue con una línea sin recibir (la de texto libre, sin resolver): el cuadro de la conformidad dice cuál
+    // y a quién le toca, y no deja confirmar (F36); el cierre no la rechaza solo (ADR 0001, D36). La reservada no cuenta: ya está en la
+    // faena. El servidor igual lo rechazaría (`assertNoPendingPartsNotesTx`, con su propio mensaje).
+    const intento = await abrirConformidad(page)
+    await expect(intento.getByRole("alert")).toContainText(`Tiene 1 línea de nota de pedido sin recibir (${nota.code} «${REPUESTO_LIBRE}», sin resolver).`)
+    await expect(intento.getByRole("alert")).toContainText("Lo resuelve la jefatura de mantención.")
+    await expect(intento.getByRole("button", { name: "Dar conformidad", exact: true })).toBeDisabled()
     await page.keyboard.press("Escape")
     expect((await estadoOt(folio))?.status).toBe("recepcionada")
     expect((await notaDeLaOt(otId))!.items.map((item) => item.resolution)).toEqual(["desde_stock", "pendiente"])

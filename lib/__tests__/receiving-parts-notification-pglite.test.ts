@@ -59,7 +59,7 @@ const { registerReceipt } = await import("@/lib/services/receiving")
 const { notifyWorkOrderPartsReceived } = await import("@/lib/services/mantencion/work-orders/notifications")
 const { voidReceipt } = await import("@/lib/services/receiving-void")
 const { createSparePartTx } = await import("@/lib/services/spare-parts-catalog")
-const { isWaitingParts, loadWorkOrderPartsRequests, partsPendingExistsSql } = await import("@/lib/services/mantencion/work-orders/parts-requests")
+const { isWaitingParts, loadWorkOrderPartsRequests, partsPendingExistsSql, partsPendingRankSql, partsPendingSinceSql, partsWaitFromSql } = await import("@/lib/services/mantencion/work-orders/parts-requests")
 
 const now = new Date().toISOString()
 let otA = ""
@@ -258,6 +258,14 @@ describe("recepción de repuestos vinculados a una OT", () => {
         .where(eq(schema.mantWorkOrders.id, workOrderId))
       return row?.waiting === true
     }
+    /** Qué espera la OT (M4): sale de las mismas líneas pendientes que `waiting`. */
+    const waitOf = async (workOrderId: string) => {
+      const [row] = await testDb
+        .select({ rank: partsPendingRankSql(schema.mantWorkOrders.id), since: partsPendingSinceSql(schema.mantWorkOrders.id) })
+        .from(schema.mantWorkOrders)
+        .where(eq(schema.mantWorkOrders.id, workOrderId))
+      return partsWaitFromSql(row?.rank, row?.since)
+    }
     const allocationsOf = (workOrderId: string) => testDb.select().from(schema.mantPartsAllocations).where(eq(schema.mantPartsAllocations.workOrderId, workOrderId))
     const officeIdOf = "ws-oficina-p"
     const ensureOffice = () => testDb.insert(schema.worksites).values({
@@ -268,6 +276,8 @@ describe("recepción de repuestos vinculados a una OT", () => {
       const ot = await newWorkOrder()
       const { orderId, ocItemIds } = await seedOrder([{ quantity: 2, workOrderId: ot, productId: sparePartId }])
       expect(await waiting(ot)).toBe(true)
+      // La línea está comprada y nada llegó: «en compra», desde la solicitud de hoy.
+      expect(await waitOf(ot)).toEqual({ stage: "en_compra", since: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
 
       const receiptId = await registerReceipt({
         purchaseOrderId: orderId, receivedBy: IDS.mecBio, stage: "faena", worksiteId: IDS.wsBio,
@@ -287,8 +297,9 @@ describe("recepción de repuestos vinculados a una OT", () => {
       const receiptLines = await testDb.select().from(schema.receiptItems).where(eq(schema.receiptItems.receiptId, receiptId))
       expect(receiptLines).toHaveLength(1)
 
-      // La OT ya no «espera repuesto»: ni por la consulta SQL ni por la regla sobre las filas.
+      // La OT ya no «espera repuesto»: ni por la consulta SQL ni por la regla sobre las filas, y tampoco dice qué espera.
       expect(await waiting(ot)).toBe(false)
+      expect(await waitOf(ot)).toBeNull()
       const rows = await loadWorkOrderPartsRequests(ot)
       expect(rows.map((row) => row.itemStatus)).toEqual(["delivered"])
       expect(isWaitingParts("en_ejecucion", rows)).toBe(false)
@@ -322,6 +333,8 @@ describe("recepción de repuestos vinculados a una OT", () => {
       })
       expect(await itemStatus(ocItemIds[0]!)).toBe("partially_received")
       expect(await waiting(ot)).toBe(true)
+      // Llegó una parte: la espera cambia de «en compra» a «llegó una parte», con la misma fecha de pedido.
+      expect(await waitOf(ot)).toMatchObject({ stage: "llego_parte" })
       expect(Number((await allocationsOf(ot))[0]!.quantity)).toBe(1)
 
       await registerReceipt({
@@ -330,6 +343,7 @@ describe("recepción de repuestos vinculados a una OT", () => {
       })
       expect(await itemStatus(ocItemIds[0]!)).toBe("delivered")
       expect(await waiting(ot)).toBe(false)
+      expect(await waitOf(ot)).toBeNull()
       expect(Number((await allocationsOf(ot))[0]!.quantity)).toBe(4)
       const movements = await movementRows(sparePartId)
       expect(movements).toHaveLength(sparePartBefore + 2)

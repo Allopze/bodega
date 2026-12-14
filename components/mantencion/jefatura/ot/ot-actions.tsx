@@ -19,6 +19,7 @@ import type { WorkOrderDetail, WorkOrderItemDetail } from "@/lib/services/manten
 import type { WorkOrderAvailablePart } from "@/lib/services/mantencion/parts/types"
 import { toast } from "@/lib/toast"
 import { reservedUnusedText, type ReservedUnusedNotice } from "../notas-pedido/reserved-unused"
+import type { ClosureBlockerItem } from "@/lib/mantencion/parts-notes-closure"
 import { EditOtSheet, type OtRequestSnapshot } from "./edit-ot-sheet"
 import {
   AssignDialog, EntryDialog, EstimateDialog, FinishDialog, ItemsDialog, ReasonDialog, ReceiptDialog, ReclassifyDialog, type OtBase,
@@ -104,6 +105,11 @@ export interface OtActionsProps {
   receivedAt?: string | null
   /** Repuestos reservados disponibles: los chips «Disponibles para esta OT» del registro web. */
   availableParts?: WorkOrderAvailablePart[]
+  /**
+   * Lo que falta para cerrar y quién lo resuelve (F36, `closureBlockerItems`): «Dar conformidad» lo lista y queda deshabilitado
+   * mientras falte. Presentación; el servidor vuelve a exigirlo al cerrar.
+   */
+  closureBlockers?: ClosureBlockerItem[]
 }
 
 // La regla vive en `lib/` para que la app del mecánico ofrezca lo mismo que esta ficha.
@@ -367,6 +373,7 @@ export function OtActions(props: OtActionsProps) {
           reservedUnused={props.reservedUnused ?? null}
           hasInspectionCapa={!!props.hasInspectionCapa}
           receivedAt={props.receivedAt ?? null}
+          blockers={props.closureBlockers ?? []}
         />
       )}
       {dialog === "reject" && <ReasonDialog {...dialogProps} mode="reject" />}

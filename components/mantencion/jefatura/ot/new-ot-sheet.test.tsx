@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 Element.prototype.scrollIntoView = function scrollIntoView() {}
+// Radix Select consulta la captura del puntero al abrir con el mouse.
+Element.prototype.hasPointerCapture = () => false
 
 const push = vi.fn()
 const createWorkOrderAction = vi.fn()
@@ -51,6 +53,20 @@ describe("«Nueva orden»", () => {
     unmount()
     render(<NewWorkOrderCta {...BASE} mechanics={[{ id: "u-1", name: "Marta Lillo", worksiteNames: ["Santa Fe"] }]} />)
     expect((await openSheet()).getByText("Mecánico (opcional)")).toBeTruthy()
+  })
+
+  it("al crear la orden ya asignada, cada mecánico dice si tiene la app conectada (AV-7, F9)", async () => {
+    render(<NewWorkOrderCta {...BASE} mechanics={[
+      { id: "u-1", name: "Marta Lillo", worksiteNames: ["Santa Fe"], appState: { connected: false, lastUsedAt: null } },
+      { id: "u-2", name: "Javier Roa", worksiteNames: ["Biodiversa"], appState: { connected: true, lastUsedAt: null } },
+      { id: "u-3", name: "Sin Dato", worksiteNames: [] },
+    ]} />)
+    const sheet = await openSheet()
+    fireEvent.keyDown(sheet.getByRole("combobox", { name: /Mecánico/ }), { key: "Enter" })
+    expect(await screen.findByRole("option", { name: "Marta Lillo · Santa Fe · Sin app conectada" })).toBeTruthy()
+    expect(screen.getByRole("option", { name: "Javier Roa · Biodiversa · App conectada · todavía no sincroniza" })).toBeTruthy()
+    // Sin el dato no se inventa nada.
+    expect(screen.getByRole("option", { name: "Sin Dato" })).toBeTruthy()
   })
 
   it("el administrador de contrato ve a quién queda asignada: el mecánico de la faena del equipo, a elegir si hay varios", async () => {

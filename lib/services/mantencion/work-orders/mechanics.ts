@@ -2,7 +2,9 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
 import { mantWorkOrders, roles, users, userRoles, worksites, worksiteUsers } from "@/db/schema"
 import { isTemporaryAccountExpired } from "@/lib/auth/temporary-account"
+import type { MechanicAppState } from "@/lib/mantencion/app-connection"
 import { OT_OPEN_STATUSES, OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
+import { resolveAppStates } from "../../notification-channels"
 import { userHasPermissionSql } from "../sync-app-users"
 
 /**
@@ -80,6 +82,11 @@ export interface AssignableMechanicOption extends AssignableMechanic {
    * separador, a quienes sólo tienen `mant:ot:execute` por otro rol (jefatura, supervisión, compras). No cambia quién es elegible.
    */
   isMechanicRole: boolean
+  /**
+   * Si tiene la app del mecánico conectada y cuándo sincronizó (AV-7, F9): al asignar, la jefatura sabe si la orden le llega a la app
+   * o sólo por correo. La misma regla de vigencia que decide a dónde abre su aviso (`resolveAppStates`).
+   */
+  appState: MechanicAppState
 }
 
 /**
@@ -90,7 +97,7 @@ export async function listAssignableMechanicsWithWorksites(): Promise<Assignable
   const mechanics = await findAssignableMechanics(db)
   if (mechanics.length === 0) return []
   const ids = mechanics.map((mechanic) => mechanic.id)
-  const [rows, loads, mechanicRoleRows] = await Promise.all([
+  const [rows, loads, mechanicRoleRows, appStates] = await Promise.all([
     db
       .select({ userId: worksiteUsers.userId, worksiteId: worksites.id, name: worksites.name })
       .from(worksiteUsers)
@@ -107,6 +114,7 @@ export async function listAssignableMechanicsWithWorksites(): Promise<Assignable
       .from(userRoles)
       .innerJoin(roles, eq(roles.id, userRoles.roleId))
       .where(and(inArray(userRoles.userId, ids), eq(roles.name, "mecanico"))),
+    resolveAppStates(ids),
   ])
   const mechanicRole = new Set(mechanicRoleRows.map((row) => row.userId))
   const byUser = new Map<string, Array<{ id: string; name: string }>>()
@@ -120,6 +128,7 @@ export async function listAssignableMechanicsWithWorksites(): Promise<Assignable
       worksiteIds: own.map((worksite) => worksite.id),
       openWorkOrders: loadOf.get(mechanic.id) ?? 0,
       isMechanicRole: mechanicRole.has(mechanic.id),
+      appState: appStates.get(mechanic.id) ?? { connected: false, lastUsedAt: null },
     }
   })
 }

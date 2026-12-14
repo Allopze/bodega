@@ -44,6 +44,9 @@ const { createPartsNoteFromDevice } = await import("@/lib/services/mantencion/pa
 const resolver = await import("@/lib/services/mantencion/parts-notes/resolve")
 const query = await import("@/lib/services/mantencion/parts-notes/query")
 const transitions = await import("@/lib/services/mantencion/work-orders/transitions")
+const { loadWorkOrderDetail } = await import("@/lib/services/mantencion/work-orders/query")
+const { pendingPartsNotesBlockers } = await import("@/lib/services/mantencion/parts-notes/close-guard")
+const { pendingNoteLineText } = await import("@/lib/mantencion/parts-notes-closure")
 const { rejectOpenLinesOfWorkOrderTx } = await import("@/lib/services/mantencion/parts-notes/line-rejection")
 const { deriveNoteStatus, allocateUsed, lineAwaitsArrival, recalcNoteStatusTx } = await import("@/lib/services/mantencion/parts-notes/status")
 const parts = await import("@/lib/services/mantencion/parts")
@@ -1196,6 +1199,13 @@ describe("cerrar o anular la OT rechaza las líneas de nota que nadie resolvió"
     expect(message).toContain(note.code)
     expect(message).toContain("Repuesto pendiente")
     expect(message).toContain("Repuesto en compra")
+    // La ficha de la OT dice lo mismo que el servidor rechazó (F36): una sola consulta (`pendingPartsNotesBlockers`), y cada línea
+    // que la ficha anuncia está en el mensaje del servidor con las mismas palabras.
+    const detail = await loadWorkOrderDetail(jefe, OT.endConform1)
+    expect(detail?.status).toBe("recepcionada")
+    expect(detail?.pendingNotes).toEqual(await pendingPartsNotesBlockers(testDb as unknown as Tx, OT.endConform1))
+    expect(detail?.pendingNotes?.map((pending) => pending.description)).toEqual(["Repuesto en compra", "Repuesto pendiente"])
+    for (const pending of detail!.pendingNotes!) expect(message).toContain(pendingNoteLineText(pending))
     // Nada se rechazó por su cuenta: la OT sigue por conformidad y cada línea y la nota están como estaban.
     expect((await testDb.select({ status: schema.mantWorkOrders.status }).from(schema.mantWorkOrders).where(eq(schema.mantWorkOrders.id, OT.endConform1)))[0]!.status).toBe("recepcionada")
     expect(await Promise.all([fromStock, inPurchase, manual, pending].map(itemRow))).toEqual(before)

@@ -98,6 +98,37 @@ describe("OtActions: diálogos y envío con expectedVersion", () => {
     expect(input.faenaReceivedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
   })
 
+  it("dar conformidad con faltantes (F36): los lista con quién los resuelve, no deja confirmar y no llama a la acción", async () => {
+    render(<OtActions {...props({
+      status: "recepcionada", allowedTransitions: ["conform"],
+      closureBlockers: [
+        { text: "Falta el diagnóstico de la falla.", owner: "el mecánico Javier Roa" },
+        { text: "Tiene 1 línea de nota de pedido sin recibir: NP-2026-0003 «Filtro», sin resolver.", owner: "la jefatura de mantención" },
+      ],
+    })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Dar conformidad" }))
+    const dialog = within(await screen.findByRole("dialog"))
+    const alert = dialog.getByRole("alert")
+    expect(alert.textContent).toContain("Todavía no se puede cerrar esta orden")
+    expect(alert.textContent).toContain("Falta el diagnóstico de la falla. Lo resuelve el mecánico Javier Roa.")
+    expect(alert.textContent).toContain("NP-2026-0003 «Filtro», sin resolver. Lo resuelve la jefatura de mantención.")
+    const submit = dialog.getByRole("button", { name: "Dar conformidad" }) as HTMLButtonElement
+    expect(submit.disabled).toBe(true)
+    fireEvent.click(submit)
+    fireEvent.submit(submit.closest("form")!)
+    expect(actions.conformWorkOrderAction).not.toHaveBeenCalled()
+  })
+
+  it("el aviso de faltantes es sólo de la conformidad: «Recibir equipo» no lo lleva", async () => {
+    render(<OtActions {...props({
+      status: "trabajo_terminado", allowedTransitions: ["receive"],
+      closureBlockers: [{ text: "Falta el trabajo realizado.", owner: "el mecánico Javier Roa" }],
+    })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Recibir equipo" }))
+    const dialog = within(await screen.findByRole("dialog"))
+    expect(dialog.queryByText(/Todavía no se puede cerrar/)).toBeNull()
+  })
+
   it("registrar ingreso: sólo pide la lectura de la unidad del equipo, la última conocida y la fecha estimada", async () => {
     actions.startWorkOrderAction.mockResolvedValue({ ok: true, data: { version: 5, status: "en_ejecucion" } })
     render(<OtActions {...props({ status: "asignada", entry: null, allowedTransitions: ["start"], entryReadings: HOURS_READINGS, unit: "h" })} />)

@@ -165,7 +165,7 @@ export type NotificationType =
   | "mant_record_voided"         // registro anulado → el mecánico que lo firmó
   | "mant_record_void_requested" // la supervisión pide anular un registro → quien anula en la faena (mant_records_void)
   | "mant_np_status"             // la nota de pedido cambió de estado → quien la pidió
-  | "mant_sync_rejected"         // la sincronización rechazó un registro → el mecánico
+  | "mant_sync_rejected"         // la sincronización rechazó un envío del teléfono → el mecánico que lo mandó y quien asigna OT en la faena (ot_manage); dedupe `mant-sync-rejected:<clase>:<envío>`
   | "mant_correction_requested"  // piden corregir un registro, el ingreso de una OT o una nota → quien lo corrige en la faena (mant_records_void / ot_manage / np_manage)
   | "request_item_stock_covered" // el stock cubrió una línea de solicitud → quien la pidió
   | "mant_np_request_cancelled"   // se canceló la solicitud que compraba líneas de una nota → quien la pidió, el autor de la nota y, si no es quien resuelve, jefatura

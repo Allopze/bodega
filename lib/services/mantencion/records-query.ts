@@ -182,6 +182,12 @@ export interface RecordListRow {
   /** Correctiva que dejó el equipo en taller y sigue ahí. */
   workshop: { daysStopped: number | null; stale: boolean } | null
   /**
+   * La OT a la que daba el trabajo una correctiva (F63, D30). El taller de un equipo que va con OT lo retiene la ORDEN, no el
+   * registro: el registro dice «no dejó el equipo en taller» y la lista leía «Fuera de taller» con la OT todavía «En taller».
+   * `inWorkshop`: la OT sigue «En taller» (`en_ejecucion`). `null` o ausente: sin OT.
+   */
+  workOrder?: { folio: string; inWorkshop: boolean } | null
+  /**
    * La última observación del registro ya tiene la respuesta del mecánico (`responded_at`, la misma definición de
    * «respondida» que el detalle). Sólo dice algo con la revisión «observado»: distingue lo que espera al mecánico de
    * lo que ya espera a jefatura. Sin observaciones, es `false`.
@@ -274,11 +280,17 @@ export async function listRecords(
     ? await loadWorkshopCases(and(inArray(mantRecords.id, correctiveIds), eq(mantRecords.status, "vigente")))
     : []
   const open = new Map(cases.filter((item) => item.state.inWorkshop).map((item) => [item.recordId, item.state]))
+  // La OT de las correctivas con OT: una consulta por página, sólo de las filas que la necesitan.
+  const orderIds = [...new Set(rows.filter((row) => row.kind === "C" && row.status === "vigente" && row.workOrderId).map((row) => row.workOrderId!))]
+  const orders = orderIds.length
+    ? new Map((await db.select({ id: mantWorkOrders.id, folio: mantWorkOrders.folio, status: mantWorkOrders.status }).from(mantWorkOrders).where(inArray(mantWorkOrders.id, orderIds))).map((order) => [order.id, order]))
+    : new Map<string, { id: string; folio: string; status: string }>()
 
   return {
     total,
     page,
     rows: rows.map((row): RecordListRow => {
+      const order = row.kind === "C" && row.status === "vigente" && row.workOrderId ? orders.get(row.workOrderId) : undefined
       const actor = { registeredBy: row.registeredById, executorUserId: row.executorUserId }
       return {
         id: row.id,
@@ -309,6 +321,7 @@ export async function listRecords(
           withoutWorkOrder: isWithoutWorkOrderAlert({ kind: row.kind, status: row.status, workOrderId: row.workOrderId, receivedAt: row.receivedAt }),
         },
         workshop: open.has(row.id) ? { daysStopped: open.get(row.id)!.daysStopped, stale: open.get(row.id)!.stale } : null,
+        workOrder: order ? { folio: order.folio, inWorkshop: order.status === "en_ejecucion" } : null,
         lastObservationAnswered: row.lastObservationAnswered,
         canAct: canActOnRecord(visibility, { worksiteId: row.worksiteId, ...actor }),
         ownRecord: isOwnRecord(actor, viewer.userId),

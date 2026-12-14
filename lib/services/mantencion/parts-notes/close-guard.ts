@@ -1,8 +1,11 @@
 import { and, asc, eq, inArray } from "drizzle-orm"
 import type { Tx } from "@/db"
 import { mantPartsNoteItems, mantPartsNotes, mantWorkOrders } from "@/db/schema"
+import { closeRefusalMessage, type PendingNoteLine } from "@/lib/mantencion/parts-notes-closure"
 import { refuse } from "../work-orders/core"
 import { OPEN_NOTE_STATUSES } from "./status"
+
+type Reader = Pick<Tx, "select">
 
 /**
  * Regla de cierre de la OT (ADR 0001, D36, 2026-12-02): una OT no se cierra con notas de pedido pendientes de recepción.
@@ -20,13 +23,13 @@ import { OPEN_NOTE_STATUSES } from "./status"
  * esta lectura y el cierre.
  */
 
-/** Hasta cuántas líneas se nombran en el mensaje; el resto se cuenta. */
-const NAMED_LINES = 5
-
-const RESOLUTION_WORD: Record<string, string> = { pendiente: "sin resolver", en_compra: "en compra" }
-
-export async function assertNoPendingPartsNotesTx(tx: Tx, workOrderId: string): Promise<void> {
-  const pending = await tx
+/**
+ * Las líneas pendientes de recepción de esa OT (`PendingNoteLine`, con el código de su nota), en orden de nota y de línea. UNA
+ * consulta: la usan el rechazo del cierre (`assertNoPendingPartsNotesTx`) y la ficha de la OT (`loadWorkOrderDetail`), así que
+ * la pantalla dice exactamente lo que el servidor va a rechazar (F36).
+ */
+export async function pendingPartsNotesBlockers(client: Reader, workOrderId: string): Promise<PendingNoteLine[]> {
+  return client
     .select({ code: mantPartsNotes.code, description: mantPartsNoteItems.description, resolution: mantPartsNoteItems.resolution })
     .from(mantPartsNoteItems)
     .innerJoin(mantPartsNotes, eq(mantPartsNotes.id, mantPartsNoteItems.noteId))
@@ -36,15 +39,12 @@ export async function assertNoPendingPartsNotesTx(tx: Tx, workOrderId: string): 
       inArray(mantPartsNoteItems.resolution, ["pendiente", "en_compra"]),
     ))
     .orderBy(asc(mantPartsNotes.code), asc(mantPartsNoteItems.sortOrder))
+}
+
+export async function assertNoPendingPartsNotesTx(tx: Tx, workOrderId: string): Promise<void> {
+  const pending = await pendingPartsNotesBlockers(tx, workOrderId)
   if (pending.length === 0) return
 
   const [ot] = await tx.select({ folio: mantWorkOrders.folio }).from(mantWorkOrders).where(eq(mantWorkOrders.id, workOrderId)).limit(1)
-  const named = pending.slice(0, NAMED_LINES).map((line) => `${line.code} «${line.description}», ${RESOLUTION_WORD[line.resolution] ?? line.resolution}`)
-  const rest = pending.length - named.length
-  const list = rest > 0 ? `${named.join("; ")}; y ${rest} más` : named.join("; ")
-  const count = pending.length === 1 ? "1 línea de nota de pedido sin recibir" : `${pending.length} líneas de notas de pedido sin recibir`
-  refuse(
-    `No se puede cerrar la orden ${ot?.folio ?? ""}: tiene ${count} (${list}). Rechaza esas líneas o anula sus notas, con motivo, y luego cierra la orden.`,
-    "conflict",
-  )
+  refuse(closeRefusalMessage(ot?.folio ?? "", pending), "conflict")
 }

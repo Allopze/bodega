@@ -73,7 +73,9 @@ export function RecordAlertCell({ row }: { row: Pick<RecordListRow, "status" | "
  *
  * La línea principal dice el resultado del trabajo, nunca el estado de la OT
  * («Cerrada» y «Por recibir» son del ciclo de la orden, UI-REG-24): una correctiva
- * que ya no está en taller dice «Fuera de taller».
+ * que ya no está en taller dice «Fuera de taller». Una correctiva hecha con una OT que
+ * sigue «En taller» dice «En taller · OT-…»: el taller lo retiene la orden y el registro no
+ * lo dice (F63, D30); sin eso, la columna decía «Fuera de taller» con el equipo en taller.
  */
 export function RecordState({ row }: { row: RecordListRow }) {
   if (row.status === "anulado") {
@@ -93,6 +95,8 @@ export function RecordState({ row }: { row: RecordListRow }) {
   } else if (row.workshop) {
     const days = row.workshop.daysStopped
     primary = <span className={ATTENTION}>En taller · {days ? plural(days, "día", "días") : "desde hoy"}</span>
+  } else if (row.workOrder?.inWorkshop) {
+    primary = <span className={ATTENTION}>En taller · {row.workOrder.folio}</span>
   } else {
     primary = <span className={QUIET}>Fuera de taller</span>
   }
@@ -225,7 +229,7 @@ export function RecordsTable({
                   <ExecutorLine row={row} />
                 </ResponsiveDataListField>
                 <ResponsiveDataListField label="Lectura"><span className="whitespace-nowrap font-mono text-sm tabular-nums text-[var(--color-text)]">{formatReading(row.reading, row.unit)}</span></ResponsiveDataListField>
-                <ResponsiveDataListField label="Resultado" className="col-span-2"><RecordState row={row} /></ResponsiveDataListField>
+                <ResponsiveDataListField label="Resultado del trabajo" className="col-span-2"><RecordState row={row} /></ResponsiveDataListField>
               </ResponsiveDataListCard>
             </li>
           )
@@ -245,7 +249,7 @@ export function RecordsTable({
               <TableHead>Tipo</TableHead>
               <TableHead>Hecho por</TableHead>
               {header(SORTABLE.lectura!)}
-              <TableHead>Resultado</TableHead>
+              <TableHead>Resultado del trabajo</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
