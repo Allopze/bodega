@@ -50,6 +50,12 @@ const RETIRED_PERMISSION_NAMES = [
  * reinstala. Sólo para cambios de default decididos; la clave no se reutiliza.
  */
 export const GRANT_ADDITIONS = [
+  // Oleada 2 de fricciones (2026-12-14). Réplica del manifiesto de Prevención: la jefa de Prevención (rol
+  // prevencionista) cierra CAPA (AR-7; verificar ≠ cerrar rige para todos) y Legal y RRHH ve e investiga casos
+  // reservados de la Ley Karin (AR-9; el acceso al contenido sigue exigiendo membresía y propósito).
+  { key: "2026-12-14-rol-prev-p-prev-capa-close", roleId: "rol-prev", permissionId: "p-prev-capa-close" },
+  { key: "2026-12-14-rol-gerente-legal-p-prev-reserved-view", roleId: "rol-gerente-legal", permissionId: "p-prev-reserved-view" },
+  { key: "2026-12-14-rol-gerente-legal-p-prev-reserved-invest", roleId: "rol-gerente-legal", permissionId: "p-prev-reserved-invest" },
   // Oleada 1 de fricciones (decisión del 2026-12-13). Réplica de los manifiestos de Prevención y Operaciones:
   // el jefe de terreno abre y completa SUS CAPA (D11; el filtro por responsable lo pone el servicio), el supervisor de
   // terreno ve y solicita permisos de trabajo y difunde el evento (D13), y el aprobador de notas de pedido abre «Mis pendientes».

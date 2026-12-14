@@ -287,7 +287,7 @@ describe("auth bootstrap service", () => {
   })
 
   // Oleada 1 de fricciones (2026-12-13): los tres roles ya existen en producción, así que el manifiesto no basta.
-  it("jefe de terreno, supervisor de terreno y aprobador de NP reciben sus grants de la Oleada 1 en una BD ya poblada", async () => {
+  it("jefe de terreno, supervisor de terreno, aprobador de NP, jefa de Prevención y Legal reciben sus grants de las Oleadas 1 y 2 en una BD ya poblada", async () => {
     const additions = [
       { key: "2026-12-13-rol-jt-p-prev-capa-view", roleId: "rol-jt", permissionId: "p-prev-capa-view" },
       { key: "2026-12-13-rol-jt-p-prev-capa-complete", roleId: "rol-jt", permissionId: "p-prev-capa-complete" },
@@ -295,6 +295,9 @@ describe("auth bootstrap service", () => {
       { key: "2026-12-13-rol-sup-terreno-p-prev-permit-request", roleId: "rol-sup-terreno", permissionId: "p-prev-permit-request" },
       { key: "2026-12-13-rol-sup-terreno-p-prev-inc-diffuse", roleId: "rol-sup-terreno", permissionId: "p-prev-inc-diffuse" },
       { key: "2026-12-13-rol-aprobador-np-p-ops-view-work", roleId: "rol-aprobador-np", permissionId: "p-ops-view-work" },
+      { key: "2026-12-14-rol-prev-p-prev-capa-close", roleId: "rol-prev", permissionId: "p-prev-capa-close" },
+      { key: "2026-12-14-rol-gerente-legal-p-prev-reserved-view", roleId: "rol-gerente-legal", permissionId: "p-prev-reserved-view" },
+      { key: "2026-12-14-rol-gerente-legal-p-prev-reserved-invest", roleId: "rol-gerente-legal", permissionId: "p-prev-reserved-invest" },
     ]
     for (const addition of additions) {
       expect(GRANT_ADDITIONS).toContainEqual(addition)

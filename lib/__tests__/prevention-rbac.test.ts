@@ -300,8 +300,8 @@ describe("prevention module RBAC", () => {
     expect(rolesFor("prevention:health:view_clinical")).toEqual([])
     expect(rolesFor("prevention:health:upload_clinical")).toEqual([])
     expect(rolesFor("prevention:health:manage_surveillance")).toEqual([])
-    expect(rolesFor("prevention:reserved_case:view")).toEqual([])
-    expect(rolesFor("prevention:reserved_case:investigate")).toEqual([])
+    expect(rolesFor("prevention:reserved_case:view")).toEqual(["gerente_legal_rrhh"])
+    expect(rolesFor("prevention:reserved_case:investigate")).toEqual(["gerente_legal_rrhh"])
     // Denunciar (Ley Karin) sí es de todos: no abre casos ajenos.
     expect(rolesFor("prevention:reserved_case:report")).toContain("mecanico")
     expect(rolesFor("prevention:reserved_case:report")).toContain("supervisor_terreno")
@@ -334,7 +334,7 @@ describe("prevention module RBAC", () => {
     }
     expect(rolesFor("prevention:capa:view")).not.toContain("supervisor_terreno")
     expect(rolesFor("prevention:capa:verify")).toEqual(["administrador", "jefa_chome", "prevencionista"])
-    expect(rolesFor("prevention:capa:close")).toEqual(["administrador", "jefa_chome"])
+    expect(rolesFor("prevention:capa:close")).toEqual(["administrador", "jefa_chome", "prevencionista"])
     // El taller no tiene cuentas: las acciones correctivas de equipos las
     // gestiona Prevención. El jefe de mantención ve la acción que originó su
     // orden de trabajo, pero no la avanza.

@@ -1004,6 +1004,9 @@ export const preventionModule = {
     { roleSlug: "prevencionista",       permission: "prevention:capa:manage" },
     { roleSlug: "prevencionista",       permission: "prevention:capa:complete" },
     { roleSlug: "prevencionista",       permission: "prevention:capa:verify" },
+    /* Jefa de Prevención (decisión 2026-12-14, AR-7): cierra las CAPA que verificó otra persona; la segregación
+     * verificar ≠ cerrar rige para todos. En producción lo aplica `GRANT_ADDITIONS`. */
+    { roleSlug: "prevencionista",       permission: "prevention:capa:close" },
     { roleSlug: "jefa_chome",           permission: "prevention:capa:view" },
     { roleSlug: "jefa_chome",           permission: "prevention:capa:manage" },
     { roleSlug: "jefa_chome",           permission: "prevention:capa:complete" },
@@ -1400,6 +1403,10 @@ export const preventionModule = {
     { roleSlug: "supervisor_mantencion",  permission: "prevention:reserved_case:report" },
     { roleSlug: "aprobador_np",           permission: "prevention:reserved_case:report" },
     { roleSlug: "tecnico_ti",             permission: "prevention:reserved_case:report" },
+    /* Legal y RRHH ve e investiga casos reservados (decisión 2026-12-14, AR-9). Sin propósito de acceso y membresía
+     * del caso no abre nada: el contenido sigue cifrado. En producción lo aplica `GRANT_ADDITIONS`. */
+    { roleSlug: "gerente_legal_rrhh",     permission: "prevention:reserved_case:view" },
+    { roleSlug: "gerente_legal_rrhh",     permission: "prevention:reserved_case:investigate" },
     /* Departamento de Prevención: experto y perfil de la empresa. Lo mantiene prevención. */
     { roleSlug: "prevencionista",         permission: "prevention:department:manage" },
     { roleSlug: "administrador",          permission: "prevention:department:manage" },
