@@ -59,7 +59,8 @@ describe("quien recibe trabajo en la cola puede abrirla", () => {
     const conTrabajo = mantencionGrants
       .filter((grant) => mantencionActions.has(grant.permission))
       .map((grant) => grant.roleSlug)
-    expect([...new Set(conTrabajo)].sort()).toEqual(["admin_contrato", "jefe_mantencion", "mecanico", "supervisor_mantencion"])
+    // El aprobador de notas recibe las «Enviadas» por aprobar (NP-1, F11).
+    expect([...new Set(conTrabajo)].sort()).toEqual(["admin_contrato", "aprobador_np", "jefe_mantencion", "mecanico", "supervisor_mantencion"])
 
     const sinBandeja = [...new Set(conTrabajo)].filter((role) => !seeQueue.has(role)).sort()
     expect(sinBandeja, "estos roles reciben trabajo de Mantención y no pueden abrir /pendientes").toEqual([])

@@ -255,7 +255,7 @@ describe("hallazgo 1 — obligaciones, instancias programadas y seguimiento CAPA
     await inMemoryDb.insert(schema.preventionCapaActions).values({
       id: "capa-link-b2", code: "CAPA-LINK-0003", sourceType: "pdtp", sourceId: "exec-b2",
       worksiteId: WS_B, finding: "Hallazgo", actionDescription: "Acción",
-      targetDate: "2026-12-01", createdByUserId: USER_B, createdAt: now, updatedAt: now,
+      targetDate: "2026-12-01", createdByUserId: USER_B, responsibleUserId: USER_B, createdAt: now, updatedAt: now,
     })
     await expect(addCapaEvidence({
       input: { actionId: "capa-link-b2", expectedVersion: 1, kind: "document", reference: url, checksumSha256: CHECKSUM },

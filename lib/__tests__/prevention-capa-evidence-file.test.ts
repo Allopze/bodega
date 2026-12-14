@@ -64,7 +64,8 @@ async function capaAction(id: string, worksiteId: string, userId: string) {
   await inMemoryDb.insert(schema.preventionCapaActions).values({
     id, code: `CAPA-${id}`, sourceType: "manual", sourceId: id,
     worksiteId, finding: "Hallazgo", actionDescription: "Acción",
-    targetDate: "2026-12-01", createdByUserId: userId, createdAt: now, updatedAt: now,
+    // Quien sube la evidencia es el responsable: con sólo `capa:complete` ve únicamente sus CAPA (AR-6).
+    targetDate: "2026-12-01", createdByUserId: userId, responsibleUserId: userId, createdAt: now, updatedAt: now,
   })
 }
 

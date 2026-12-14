@@ -200,7 +200,8 @@ describe("CAPA-001 — la evidencia que abre la verificación", () => {
   async function capaAbierta() {
     const { capaId } = await seedFindingWithCapa()
     await testDb.update(schema.preventionCapaActions)
-      .set({ status: "in_progress" })
+      // Quien sube la evidencia es el responsable: con `capa:complete` sin gestionar ve sólo sus CAPA (AR-6).
+      .set({ status: "in_progress", responsibleUserId: AUTOR })
       .where(eq(schema.preventionCapaActions.id, capaId))
     const [row] = await testDb.select({ version: schema.preventionCapaActions.version })
       .from(schema.preventionCapaActions).where(eq(schema.preventionCapaActions.id, capaId))

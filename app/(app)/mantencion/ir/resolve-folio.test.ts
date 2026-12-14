@@ -228,8 +228,8 @@ describe("permisos del resolvedor", () => {
   it("cada tipo pide los mismos permisos que la página de su ficha", () => {
     expect(FOLIO_KINDS.ot.permissions).toEqual(["mant:ot:view_worksite", "mant:ot:view_all", "mant:ot:execute"])
     expect(FOLIO_KINDS.registro.permissions).toEqual(["mant:records:view_own", "mant:records:view_worksite", "mant:records:view_all"])
-    // La bandeja y la ficha de las notas también las abren quien compra (`purchase`) y quien ve las suyas (`view_own`).
-    expect(FOLIO_KINDS.nota.permissions).toEqual(["mant:np:view_worksite", "mant:np:manage", "mant:np:purchase", "mant:np:view_own"])
+    // La bandeja y la ficha de las notas también las abren quien compra (`purchase`), quien ve las suyas (`view_own`) y quien aprueba (`approve`, F11).
+    expect(FOLIO_KINDS.nota.permissions).toEqual(["mant:np:view_worksite", "mant:np:manage", "mant:np:purchase", "mant:np:view_own", "mant:np:approve"])
     expect(FOLIO_KINDS.nota.permissions).toEqual(PARTS_NOTES_VIEW_PERMISSIONS)
     expect(FOLIO_VIEW_PERMISSIONS).toEqual([...FOLIO_KINDS.ot.permissions, ...FOLIO_KINDS.registro.permissions, ...FOLIO_KINDS.nota.permissions])
   })
