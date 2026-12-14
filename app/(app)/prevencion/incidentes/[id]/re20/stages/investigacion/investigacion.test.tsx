@@ -140,6 +140,14 @@ describe("etapa Investigación", () => {
     expect(screen.getByRole("button", { name: "Crear CAPA desde esta medida" })).toBeTruthy()
   })
 
+  it("el responsable de una medida sin permiso de CAPA se marca, no se acepta en silencio (AR-2)", () => {
+    render(<Re20WorkspaceShell {...props({
+      ...tree,
+      measures: [{ id: "m1", rootCauseId: "H3", description: "Instalar bloqueo", controlType: "Ingeniería", responsibleUserId: "u1", effectiveness: {} }],
+    }, { people: [{ id: "u1", name: "Ana Pérez", position: "Prevencionista", canCapa: false }, { id: "u2", name: "Luis Rojas", position: "Supervisor", canCapa: true }] })} />)
+    expect(screen.getAllByText("Esta persona no puede cumplir esta tarea: elige a otra.").length).toBeGreaterThan(0)
+  })
+
   it("una medida con CAPA muestra el enlace en vez del botón", () => {
     render(<Re20WorkspaceShell {...props({
       ...tree,

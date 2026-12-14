@@ -39,6 +39,11 @@ export interface Re20Person {
   id: string
   name: string
   position: string | null
+  /** Banderas de capacidad (AR-2): ausentes = sin dato, se ofrece. Quien no puede la etapa no se ofrece o se marca. */
+  canCapa?: boolean
+  canSensitive?: boolean
+  canDiffuse?: boolean
+  canReviewQuality?: boolean
 }
 
 /** Persona registrada en el reporte inicial (accidentado, testigo…), sin datos reservados. */

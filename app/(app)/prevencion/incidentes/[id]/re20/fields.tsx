@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { RE20_ATTACHMENT_ACCEPT_MESSAGE, RE20_ATTACHMENT_LIMITS } from "@/lib/prevention/re20-attachment-limits"
 import { cn, toLocalInputValue } from "@/lib/utils"
 import { useRe20 } from "./use-re20-workspace"
-import type { Re20CatalogOption } from "./types"
+import type { Re20CatalogOption, Re20Person } from "./types"
 import { formatBytes } from "./workspace-data"
 
 /* Primitivas de campo del expediente RE-20, sobre los componentes del sistema
@@ -277,9 +277,13 @@ export function Re20YesNo(props: YesNoProps) {
  * nombre y se ve su cargo; jamás se escribe ni se muestra un ID. Las personas
  * vienen de `ws.people` (las que pueden ver incidentes de la faena).
  */
-export function Re20PersonPicker({ id, label, helper, error, required, disabled, className, value, onChange, excludeIds, clearLabel = "Sin asignar" }: BaseFieldProps & {
+const REQUIRES_FLAG = { capa: "canCapa", sensitive: "canSensitive", diffuse: "canDiffuse", quality: "canReviewQuality" } as const
+
+export function Re20PersonPicker({ id, label, helper, error, required, disabled, className, value, onChange, excludeIds, requires, clearLabel = "Sin asignar" }: BaseFieldProps & {
   value: string | null | undefined
   onChange: (userId: string | null) => void
+  /** Solo se ofrece a quien puede cumplir esa etapa (CAPA, reservado, difusión, calidad). Quien ya estaba elegido sin poder se marca. */
+  requires?: keyof typeof REQUIRES_FLAG
   /** Personas que no pueden elegirse aquí (p. ej. el responsable, al elegir verificador). */
   excludeIds?: ReadonlyArray<string | null | undefined>
   clearLabel?: string
@@ -288,15 +292,18 @@ export function Re20PersonPicker({ id, label, helper, error, required, disabled,
   const excluded = new Set((excludeIds ?? []).filter(Boolean) as string[])
   const current = value ?? ""
   const selected = ws.people.find((person) => person.id === current)
+  const cannot = (person: Re20Person) => Boolean(requires) && person[REQUIRES_FLAG[requires!]] === false
   const options = [
-    ...ws.people.filter((person) => !excluded.has(person.id) || person.id === current).map((person) => ({
+    ...ws.people.filter((person) => (!excluded.has(person.id) && !cannot(person)) || person.id === current).map((person) => ({
       value: person.id,
       label: person.name,
-      hint: person.position ?? undefined,
+      hint: cannot(person) ? "Sin permiso para esta tarea" : person.position ?? undefined,
     })),
     ...(current && !selected ? [{ value: current, label: current === ws.currentUser.id ? ws.currentUser.name : "Persona sin acceso a esta faena" }] : []),
   ]
-  const positionHelper = selected?.position ? `Cargo: ${selected.position}` : undefined
+  const positionHelper = selected && cannot(selected)
+    ? "Esta persona no puede cumplir esta tarea: elige a otra."
+    : selected?.position ? `Cargo: ${selected.position}` : undefined
   return (
     <Field label={label} htmlFor={id} helper={helper ?? positionHelper} error={error} required={required} className={className}>
       <Combobox
