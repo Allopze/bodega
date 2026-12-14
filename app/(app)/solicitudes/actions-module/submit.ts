@@ -15,6 +15,7 @@ import { createSubmittedRequest } from "@/lib/services/requests-draft"
 import { EppStockAvailabilityError } from "@/lib/services/epp-stock-availability"
 import { EppStockConfirmationError, EPP_STOCK_CONFIRMATION_MAX_LENGTH } from "@/lib/services/epp-stock-confirmation"
 import { RequestSubmissionKeyConflictError } from "@/lib/services/requests-draft-create"
+import { notifyWarehouseDeliveryRequest } from "@/lib/services/stock-delivery-request-notify"
 import { persistDraftCore } from "./draft-core"
 import { parseRequestForm } from "./parse-request-form"
 import { revalidateOperationalViews } from "@/lib/services/operational-cache"
@@ -25,6 +26,12 @@ const REVALIDATE = "/solicitudes"
 type DirectSubmission = {
   submissionKey: string
   confirmationToken?: string
+  /**
+   * SRE-4: la persona eligió «Pedir entrega a bodega» en el aviso de stock. Es sólo transporte, como la
+   * clave de envío: no entra en el hash del payload ni cambia lo que se crea. Después de crear la
+   * solicitud, quienes entregan en la faena reciben el aviso para entregar contra ella.
+   */
+  askWarehouseDelivery: boolean
 }
 
 /** Validate transport-only fields that are not part of RequestFormData. */
@@ -39,7 +46,11 @@ function parseDirectSubmission(formData: FormData): { ok: true; submission: Dire
   }
   return {
     ok: true,
-    submission: { submissionKey: rawKey, confirmationToken: typeof rawConfirmation === "string" && rawConfirmation ? rawConfirmation : undefined },
+    submission: {
+      submissionKey: rawKey,
+      confirmationToken: typeof rawConfirmation === "string" && rawConfirmation ? rawConfirmation : undefined,
+      askWarehouseDelivery: formData.get("askWarehouseDelivery") === "1",
+    },
   }
 }
 
@@ -175,7 +186,10 @@ async function createAndSubmit(
 
   let outcome
   try {
-    outcome = await createSubmittedRequest(session.user.id, session.user.email ?? undefined, data, submission)
+    outcome = await createSubmittedRequest(session.user.id, session.user.email ?? undefined, data, {
+      submissionKey: submission.submissionKey,
+      confirmationToken: submission.confirmationToken,
+    })
   } catch (e) {
     logger.error("[submitRequest:create]", e)
     if (e instanceof EppStockAvailabilityError || e instanceof EppStockConfirmationError || e instanceof RequestSubmissionKeyConflictError) {
@@ -206,6 +220,18 @@ async function createAndSubmit(
       actor:     session.user.name ?? session.user.email ?? "Un usuario",
       requestType: data.requestType,
     })
+    // SRE-4: un reintento ya creado (`replayed`) no vuelve a avisar a bodega.
+    if (submission.askWarehouseDelivery) {
+      const { requestId, code } = outcome
+      const actorName = session.user.name ?? session.user.email ?? "Un usuario"
+      notifyAfterCommit(() => notifyWarehouseDeliveryRequest({
+        requestId,
+        requestCode: code,
+        worksiteId: data.worksiteId,
+        actorUserId: session.user.id,
+        actorName,
+      }))
+    }
   }
 
   revalidateOperationalViews([REVALIDATE, `${REVALIDATE}/${outcome.requestId}`])

@@ -838,3 +838,76 @@ describe("ItemEditor — repuestos: buscador del catálogo", () => {
     expect(screen.getByRole("option", { name: /Usar “zzz”/ })).toBeInTheDocument()
   })
 })
+
+describe("ItemEditor — stock a la vista al elegir el producto (SRE-4, M23)", () => {
+  function renderWithStock(stockAvailable: number | null, overrides: Partial<ItemRow> = {}, requestType = "epp") {
+    return render(
+      <ItemEditor
+        item={itemFor(CASCO, { quantity: "2", ...overrides })}
+        idx={0}
+        products={[CASCO]}
+        suppliers={[]}
+        workers={WORKERS}
+        worksiteId="ws-1"
+        stockAvailable={stockAvailable}
+        stockWorksiteName="Faena Norte"
+        readOnly={false}
+        requestType={requestType}
+        maxFileSizeMb={10}
+        onUpdate={vi.fn()}
+        onSelectProduct={vi.fn()}
+        onSelectFreeProduct={vi.fn()}
+        onClearProduct={vi.fn()}
+        onUpdateAttr={vi.fn()}
+        onUpdateWorker={vi.fn()}
+        onRemove={vi.fn()}
+        canRemove={false}
+      />,
+    )
+  }
+
+  it("dice cuánto hay en la bodega de la faena y que alcanza para lo que se pide", () => {
+    renderWithStock(10)
+
+    const note = screen.getByTestId("stock-glance-k-1")
+    expect(note).toHaveTextContent("Hay 10 unidades en la bodega de Faena Norte")
+    expect(note).toHaveTextContent("alcanza para lo que pides")
+  })
+
+  it("dice cuando lo que hay cubre sólo una parte", () => {
+    renderWithStock(1)
+    expect(screen.getByTestId("stock-glance-k-1")).toHaveTextContent("cubre una parte de lo que pides")
+  })
+
+  it("sin una cantidad escrita no compara: sólo dice cuánto hay", () => {
+    renderWithStock(10, { quantity: "" })
+    const note = screen.getByTestId("stock-glance-k-1")
+    expect(note).toHaveTextContent("Hay 10 unidades en la bodega de Faena Norte")
+    expect(note).not.toHaveTextContent("alcanza")
+    expect(note).not.toHaveTextContent("cubre")
+  })
+
+  it("sin stock, o mientras no se sabe, no agrega ruido", () => {
+    renderWithStock(0)
+    expect(screen.queryByTestId("stock-glance-k-1")).toBeNull()
+    cleanup()
+    renderWithStock(null)
+    expect(screen.queryByTestId("stock-glance-k-1")).toBeNull()
+  })
+
+  it("no aparece en consulta, y los tipos con cotización (repuestos y servicios) no lo usan", () => {
+    cleanup()
+    render(
+      <ItemEditor
+        item={itemFor(CASCO)} idx={0} products={[CASCO]} suppliers={[]} workers={WORKERS} worksiteId="ws-1"
+        stockAvailable={10} stockWorksiteName="Faena Norte" readOnly requestType="epp" maxFileSizeMb={10}
+        onUpdate={vi.fn()} onSelectProduct={vi.fn()} onSelectFreeProduct={vi.fn()} onClearProduct={vi.fn()}
+        onUpdateAttr={vi.fn()} onUpdateWorker={vi.fn()} onRemove={vi.fn()} canRemove={false}
+      />,
+    )
+    expect(screen.queryByTestId("stock-glance-k-1")).toBeNull()
+    cleanup()
+    renderWithStock(10, {}, "servicios")
+    expect(screen.queryByTestId("stock-glance-k-1")).toBeNull()
+  })
+})

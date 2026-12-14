@@ -25,6 +25,7 @@ vi.mock("./actions", () => ({
   cancelRequest: vi.fn(async () => INITIAL_STATE),
   deleteRequestAction: vi.fn(async () => INITIAL_STATE),
   getWorkerEppStatusAction: vi.fn(async () => ({ activeRequest: null, lastDelivery: null })),
+  getStockGlanceAction: vi.fn(async () => ({ ok: false, worksiteName: "", byProduct: {} })),
 }))
 
 vi.mock("@/components/ui/submit-button", () => ({

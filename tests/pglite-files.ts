@@ -436,6 +436,10 @@ export const pgliteTestFiles = [
   "lib/__tests__/stock-cover-delivery-pglite.test.ts",
   // SRE-3 (F64/M23): qué solicitudes ofrece Entregas para cerrar con el stock (cobertura total, estados, tipo, alcance).
   "lib/__tests__/stock-cover-candidates-pglite.test.ts",
+  // SRE-4/SRE-10 (M23, D40): el stock a la vista (cantidad agregada, sin bloqueo) y la acción del formulario de solicitudes.
+  "lib/__tests__/stock-glance-pglite.test.ts",
+  // SRE-4 (M23): «Pedir entrega a bodega» avisa a quienes entregan en la faena (deliveries_create), idempotente.
+  "lib/__tests__/stock-delivery-request-notify-pglite.test.ts",
   "lib/__tests__/worker-position-backfill-pglite.test.ts",
   "lib/__tests__/worker-positions-service.test.ts",
   "lib/__tests__/worker-offboarding.test.ts",

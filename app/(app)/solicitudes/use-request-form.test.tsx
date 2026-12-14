@@ -20,6 +20,7 @@ vi.mock("./actions", () => ({
   submitRequest: vi.fn(async () => INITIAL_STATE),
   cancelRequest: vi.fn(async () => INITIAL_STATE),
   deleteRequestAction: vi.fn(async () => INITIAL_STATE),
+  getStockGlanceAction: vi.fn(async () => ({ ok: false, worksiteName: "", byProduct: {} })),
 }))
 
 import { useRequestForm } from "./use-request-form"

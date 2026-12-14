@@ -131,6 +131,46 @@ describeIf("stock movement concurrency on real Postgres", () => {
   })
 
   /*
+   * SRE-4 (M23): el stock a la vista es una lectura SIN bloqueo. Mientras otra transacción tiene la
+   * fila de stock y la faena bloqueadas para escribir (lo que hace un movimiento de bodega en curso),
+   * leer la cantidad no espera: devuelve lo último confirmado. Si alguna vez toma un lock, esto cuelga.
+   */
+  it("el stock a la vista se lee sin esperar los bloqueos de un movimiento en curso (SRE-4)", async () => {
+    const db = getTestDb()
+    await db.delete(schema.inventoryMovements).where(eq(schema.inventoryMovements.worksiteId, "ws-stock-concurrency"))
+    await db
+      .update(schema.worksiteStock)
+      .set({ quantity: 5, updatedAt: new Date().toISOString() })
+      .where(eq(schema.worksiteStock.id, "stock-concurrency-row"))
+    const { readStockGlance, stockGlanceKey } = await import("@/lib/services/stock-glance")
+
+    let releaseWriter!: () => void
+    const writerMayFinish = new Promise<void>((resolve) => { releaseWriter = resolve })
+    let writerHoldsLocks!: () => void
+    const locksHeld = new Promise<void>((resolve) => { writerHoldsLocks = resolve })
+
+    const writer = db.transaction(async (tx) => {
+      await tx.select().from(schema.worksites).where(eq(schema.worksites.id, "ws-stock-concurrency")).for("update")
+      await tx.select().from(schema.worksiteStock).where(eq(schema.worksiteStock.id, "stock-concurrency-row")).for("update")
+      await tx.update(schema.worksiteStock).set({ quantity: 1 }).where(eq(schema.worksiteStock.id, "stock-concurrency-row"))
+      writerHoldsLocks()
+      await writerMayFinish
+    })
+
+    await locksHeld
+    const read = readStockGlance(db, [{ worksiteId: "ws-stock-concurrency", productId: "prod-stock-concurrency" }])
+    const outcome = await Promise.race([
+      read.then(() => "leyó"),
+      new Promise<string>((resolve) => setTimeout(() => resolve("quedó esperando un bloqueo"), 4000)),
+    ])
+    releaseWriter()
+    await writer
+    expect(outcome).toBe("leyó")
+    // Lo que ve es lo último CONFIRMADO (5), no el 1 que la otra transacción aún no confirma.
+    expect((await read).get(stockGlanceKey("ws-stock-concurrency", "prod-stock-concurrency"))).toBe(5)
+  })
+
+  /*
    * SRE-2 (D37): la entrega desde bodega que cubre una solicitud de EPP u otro cambia tres cosas a
    * la vez —el stock, la línea de la solicitud y la solicitud padre—, y dos personas pueden
    * hacerlo a la vez sobre la misma línea (o una entrega y una aprobación). Acá se prueba con

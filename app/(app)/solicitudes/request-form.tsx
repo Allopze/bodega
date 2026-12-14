@@ -176,7 +176,7 @@ function RequestFormHeader({
 function ItemsSection({
   items, requestType, requestTypeLabel: _requestTypeLabel, readOnly, savedId, itemsError,
   products, spareParts, suppliers, workers, equipment, maxFileSizeMb, units,
-  worksiteId, vehicles = [], quotationRule, quotationNotice,
+  worksiteId, vehicles = [], quotationRule, quotationNotice, stockGlance = null,
   editableItemIds = [],
   onAdd, onRemove, onUpdate, onSelectVehicle, onSelectWorkOrder, onSelectProduct, onSelectFreeProduct, onSelectSparePart, onClearProduct, onUpdateAttr, onUpdateWorker,
 }: {
@@ -186,6 +186,8 @@ function ItemsSection({
   equipment?: EquipmentOption[]; maxFileSizeMb: number; units: readonly string[]
   worksiteId: string; vehicles?: VehicleOption[]
   quotationRule?: string; quotationNotice?: string | null
+  /** SRE-4: cuánto hay en la bodega de la faena de cada producto elegido (sólo lo que tiene algo). */
+  stockGlance?: { worksiteName: string; byProduct: Record<string, number> } | null
   onSelectVehicle: (key: string, vehicleId: string) => void; onSelectWorkOrder: (key: string, workOrderId: string) => void
   onAdd: () => void; onRemove: (key: string) => void; onUpdate: (key: string, patch: Partial<ItemRow>) => void
   onSelectProduct: (key: string, pid: string) => void; onSelectFreeProduct: (key: string, name: string) => void
@@ -302,6 +304,8 @@ function ItemsSection({
             <div key={item._key} className="space-y-2">
               <ItemEditor item={item} idx={idx} products={products} spareParts={spareParts} suppliers={suppliers} workers={readOnly && !isEditing ? undefined : workers} equipment={equipment}
                 vehicles={vehicles} worksiteId={worksiteId}
+                stockAvailable={item.productId ? stockGlance?.byProduct[item.productId] ?? null : null}
+                stockWorksiteName={stockGlance?.worksiteName}
                 readOnly={(readOnly && !isEditing) || isSavingItem} requestType={requestType} maxFileSizeMb={maxFileSizeMb}
                 quotationRule={quotationRule} quotationNotice={quotationNotice}
                 onUpdate={(patch) => onUpdate(item._key, patch)}
@@ -450,6 +454,8 @@ export function RequestForm({
   })
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false)
   const stockWarning = form.stockWarning
+  // SRE-4: hay algo que la bodega puede entregar completo: ofrece «Pedir entrega a bodega».
+  const coversSomething = stockWarning?.items.some((item) => item.coverage === "total") ?? false
 
   /**
    * El HTML que manda el servidor ya se ve y se deja escribir antes de que
@@ -495,6 +501,7 @@ export function RequestForm({
         units={units}
         worksiteId={form.worksiteId} vehicles={vehicles}
         quotationRule={form.quotationRule} quotationNotice={form.quotationNotice}
+        stockGlance={form.stockGlance}
         onSelectVehicle={form.selectVehicle} onSelectWorkOrder={form.selectWorkOrder}
         onAdd={form.addItem} onRemove={form.removeItem} onUpdate={form.updateItem}
         onSelectProduct={form.selectProduct} onSelectFreeProduct={form.selectFreeProduct} onSelectSparePart={form.selectSparePart}
@@ -596,7 +603,9 @@ export function RequestForm({
                 <DialogTitle>Hay EPP disponible en bodega</DialogTitle>
                 <DialogDescription>
                   Antes de crear la solicitud, revisa el stock físico disponible en {stockWarning.worksiteName}.
-                  Puedes cancelar para utilizarlo o continuar de forma explícita con la solicitud de compra.
+                  {coversSomething
+                    ? " Puedes pedirle a bodega que lo entregue —si cubre todo lo que pides, la solicitud se cierra sin comprar— o continuar con la compra; no hace falta explicar por qué."
+                    : " Puedes cancelar para utilizarlo o continuar con la solicitud de compra; no hace falta explicar por qué."}
                 </DialogDescription>
               </DialogHeader>
               <ul className="max-h-72 space-y-2 overflow-y-auto" aria-label="EPP con stock disponible">
@@ -634,9 +643,25 @@ export function RequestForm({
                 >
                   Cancelar y volver al formulario
                 </Button>
+                {/* SRE-4: la solicitud se crea igual (es contra ella que bodega entrega y se cierra) y
+                    quienes entregan en la faena reciben el aviso. Sólo si el stock cubre completa alguna
+                    línea: con cobertura parcial no hay nada que cerrar entregando. */}
+                {coversSomething && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    className="w-full sm:w-auto"
+                    loading={form.isSubmitting}
+                    disabled={form.isSubmitting}
+                    onClick={() => form.submitDirectRequest(stockWarning.confirmationToken, { askWarehouseDelivery: true })}
+                  >
+                    Pedir entrega a bodega
+                  </Button>
+                )}
                 <Button
                   type="button"
-                  variant="primary"
+                  variant={coversSomething ? "secondary" : "primary"}
                   size="sm"
                   className="w-full sm:w-auto"
                   loading={form.isSubmitting}

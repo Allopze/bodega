@@ -16,5 +16,6 @@ describe("tipos de aviso de B-AV", () => {
   it("tienen etiqueta propia", () => {
     expect(notificationTypeLabel("mant_record_observed")).toBe("Registro observado")
     expect(notificationTypeLabel("request_item_stock_covered")).toBe("Línea cubierta con stock")
+    expect(notificationTypeLabel("request_stock_delivery_asked")).toBe("Piden una entrega desde bodega")
   })
 })
