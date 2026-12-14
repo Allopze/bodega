@@ -42,4 +42,15 @@ describe("enlace profundo a la OT (?ot=)", () => {
     expect(screen.queryByRole("dialog")).toBeNull()
     await waitFor(() => expect(window.location.search).toBe(""))
   })
+
+  it("la OT aparece sólo tras el refresco (aviso con catálogo viejo): abre el diálogo sin toast", async () => {
+    window.history.replaceState(null, "", `/m/mantencion?ot=${OT}`)
+    const old = withOt()
+    old.workOrders = []
+    installServer({ online: true, catalogSeq: [old, withOt()] })
+    await openAndDefinePin()
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog.textContent).toContain("OT-BIO-0001")
+    expect(screen.queryByText(/Esa OT no está en tu lista/)).toBeNull()
+  })
 })

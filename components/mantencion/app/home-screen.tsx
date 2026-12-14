@@ -120,16 +120,19 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
 
   // `?ot=<uuid>`: abre esa OT. Si aún no está en el catálogo del teléfono, se refresca una vez y se reintenta (AV-2 g).
   const { otId: linkedOt, clear: clearOtLink } = useOtLink()
-  const [otRefreshed, setOtRefreshed] = useState(false)
+  const [otRefresh, setOtRefresh] = useState<{ outcome: string; base: string | null } | null>(null)
   const otRefreshing = useRef(false)
+  // Veredicto «no está» sólo cuando `stored` ya refleja el refresco: `updated` emite `catalog` y la relectura de IndexedDB llega después.
+  const otRefreshed = otRefresh !== null && (otRefresh.outcome !== "updated" || stored?.fetchedAt !== otRefresh.base)
   useEffect(() => {
     if (!linkedOt || !stored) return
     if (otViews.mine.some((view) => view.ot.id === linkedOt)) { setOpenOt(linkedOt); clearOtLink(); return }
     if (otRefreshed) { toast("Esa OT no está en tu lista. Actualiza o avisa a tu supervisor."); clearOtLink(); return }
     if (otRefreshing.current) return
     otRefreshing.current = true
+    const base = stored.fetchedAt
     // Sin señal no hay qué refrescar: se reintenta con lo que hay (y se avisa).
-    void (online ? refreshCatalog() : Promise.resolve()).finally(() => setOtRefreshed(true))
+    void (online ? refreshCatalog() : Promise.resolve("offline")).then((outcome) => setOtRefresh({ outcome, base }), () => setOtRefresh({ outcome: "error", base }))
     // `clearOtLink` cambia en cada render; la apertura depende sólo del enlace y del catálogo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkedOt, stored, otViews, otRefreshed])

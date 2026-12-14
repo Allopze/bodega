@@ -29,7 +29,8 @@ export const CATALOG = {
 export const calls: Array<{ method: string; url: string; auth: string | null; body?: unknown }> = []
 
 /** `recordsDown`: el servidor no recibe registros (503): el registro se queda en la cola, sin enviar, y sus fotos siguen en el teléfono. */
-export function installServer(options: { online: boolean; catalog?: MantCatalog; recordsDown?: boolean }) {
+export function installServer(options: { online: boolean; catalog?: MantCatalog; recordsDown?: boolean; catalogSeq?: MantCatalog[] }) {
+  let mainGets = 0
   Object.defineProperty(navigator, "onLine", { value: options.online, configurable: true })
   vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     const path = String(url)
@@ -43,7 +44,7 @@ export function installServer(options: { online: boolean; catalog?: MantCatalog;
     if (!navigator.onLine) throw new TypeError("Failed to fetch")
     const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } })
     if (path.endsWith("/api/mantencion/dispositivo")) return json({ token: "token-u-1", expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(), user: USER })
-    if (path.includes("/sync/catalogo")) return path.includes("alcance=todos") ? json({ version: "o1", equipment: [] }, 200, { etag: '"o1"' }) : json(options.catalog ?? CATALOG, 200, { etag: '"v1"' })
+    if (path.includes("/sync/catalogo")) return path.includes("alcance=todos") ? json({ version: "o1", equipment: [] }, 200, { etag: '"o1"' }) : json(options.catalogSeq ? options.catalogSeq[Math.min(mainGets, options.catalogSeq.length - 1)] : options.catalog ?? CATALOG, 200, { etag: `"v${++mainGets}"` })
     if (method === "PUT") return new Response(null, { status: 200 })
     if (method === "POST" && path.endsWith("/sync/ot")) {
       const body = JSON.parse(String(init?.body)) as { id: string; workOrderId: string }
