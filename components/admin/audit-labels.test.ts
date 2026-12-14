@@ -13,6 +13,7 @@ describe("etiquetas del log de auditoría (UIUX-33)", () => {
     expect(auditEntityLabel("fleet_operation_shift")).toBe("Turno de operación")
     expect(auditEntityLabel("request_item")).toBe("Ítem de solicitud")
     expect(auditEntityLabel("dispatch_guide")).toBe("Guía de despacho")
+    expect(auditEntityLabel("mant_record_void_request")).toBe("Pedido de anulación de registro")
   })
   it("no imprime una clave desconocida en crudo", () => {
     expect(auditEntityLabel("nueva_tabla_interna")).toBe("Nueva tabla interna")

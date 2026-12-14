@@ -1,7 +1,7 @@
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
 import ExcelJS from "exceljs"
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq, inArray, ne } from "drizzle-orm"
 import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -1078,5 +1078,22 @@ describe("avisos del ciclo del registro (MEC-AV-1, AR-10)", () => {
     await settle()
     expect((await noticesOf("mant_record_void_requested")).length).toBe(before)
     expect(await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityType, VOID_REQUEST_ENTITY))).toHaveLength(1)
+  })
+
+  it("sin nadie que pueda anular, el pedido queda en la bitácora pero el mensaje lo dice con honestidad", async () => {
+    await insertRecord({ id: "rec-av-req2", folio: "MC-BIO-0104", kind: "C", vehicleId: IDS.truckBio, worksiteId: IDS.wsBio, worksiteName: "Biodiversa", unit: "km", registeredBy: IDS.mecBio2, executorUserId: IDS.mecBio, executorName: "Javier Roa", executorKind: "otro_mecanico", snapshotCode: "KA-135", snapshotPlate: "RBYD-98", reading: 11_030, workDate: daysAgo(1) })
+    const supervisor = await viewerOf(IDS.supBio)
+    // Todos los demás dados de baja: nadie activo puede anular.
+    const others = (await testDb.select({ id: schema.users.id, isActive: schema.users.isActive }).from(schema.users)).filter((user) => user.id !== IDS.supBio)
+    await testDb.update(schema.users).set({ isActive: false }).where(ne(schema.users.id, IDS.supBio))
+    try {
+      const outcome = await requestVoidRecord({ recordId: "rec-av-req2", reason: "Es un duplicado del registro MC-BIO-0102", viewer: supervisor })
+      expect(outcome).toMatchObject({ ok: true, message: "Quedó registrado, pero hoy nadie tiene permiso para anular registros: pídeselo a TI." })
+      const again = await requestVoidRecord({ recordId: "rec-av-req2", reason: "Es un duplicado del registro MC-BIO-0102", viewer: supervisor })
+      expect(again).toMatchObject({ ok: true, message: "Ya pediste anular MC-BIO-0104, pero hoy nadie tiene permiso para anular registros: pídeselo a TI." })
+    } finally {
+      for (const user of others) await testDb.update(schema.users).set({ isActive: user.isActive }).where(eq(schema.users.id, user.id))
+    }
+    expect(await testDb.select().from(schema.auditLog).where(and(eq(schema.auditLog.entityType, VOID_REQUEST_ENTITY), eq(schema.auditLog.entityId, "rec-av-req2")))).toHaveLength(1)
   })
 })

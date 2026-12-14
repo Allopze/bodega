@@ -202,6 +202,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   mant_historical_record: "Registro histórico",
   mant_history_export: "Exportación de historial",
   mant_record: "Registro de mantención",
+  mant_record_void_request: "Pedido de anulación de registro",
   mant_record_milestone: "Hito de mantención",
   mant_record_observation: "Observación de registro",
   mant_record_part: "Repuesto de registro",

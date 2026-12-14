@@ -121,6 +121,19 @@ async function activeOf(ids: readonly string[]): Promise<string[]> {
   return ids.filter((id) => active.has(id))
 }
 
+/**
+ * Quién puede anular el registro de `worksiteId`: el nivel más cercano con titulares (`mant_records_void`) y, si ninguno
+ * de ellos está activo, locales y globales juntos. Vacío = hoy nadie tiene ese permiso (o están todos dados de baja).
+ */
+export async function voidRequestRecipients(worksiteId: string, actorUserId: string): Promise<string[]> {
+  for (const mode of [undefined, "all"] as const) {
+    const ids = await resolveWorksiteOwners("mant_records_void", worksiteId, { exclude: [actorUserId], ...(mode ? { mode } : {}) })
+    const active = await activeOf([...new Set(ids)].filter((id) => id !== actorUserId))
+    if (active.length > 0) return active
+  }
+  return []
+}
+
 async function recipients(plan: RecordNotificationPlan): Promise<string[]> {
   let ids: readonly string[]
   switch (plan.event) {
@@ -132,9 +145,9 @@ async function recipients(plan: RecordNotificationPlan): Promise<string[]> {
       ids = plan.observerUserId ? [plan.observerUserId] : []
       break
     case "void_requested":
-      // Quien anula en la faena del registro (regla `mant_records_void`: el nivel más cercano con ese permiso).
-      ids = await resolveWorksiteOwners("mant_records_void", plan.worksiteId, { exclude: [plan.actorUserId] })
-      break
+      // Quien anula en la faena del registro (regla `mant_records_void`: el nivel más cercano con ese permiso, y el global
+      // si nadie activo lo tiene allí).
+      return voidRequestRecipients(plan.worksiteId, plan.actorUserId)
   }
   return activeOf([...new Set(ids)].filter((id) => id !== plan.actorUserId))
 }

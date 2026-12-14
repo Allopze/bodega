@@ -11,7 +11,7 @@ import { REASON_MAX_LENGTH, REASON_MIN_LENGTH } from "@/lib/validation/reason-th
 import { canActOnRecord, canObserveRecord, hasMantPermission, recordVisibility, type MantViewer } from "./access"
 import { reverseRecordPartsTx } from "./parts"
 import { pdfRevision, pdfStorageName } from "./record-pdf"
-import { dispatchRecordNotifications, planRecordNotice, type RecordLifecycleResult, type RecordNotificationPlan } from "./record-notifications"
+import { dispatchRecordNotifications, planRecordNotice, voidRequestRecipients, type RecordLifecycleResult, type RecordNotificationPlan } from "./record-notifications"
 import type { MantActionResult } from "./result"
 
 /**
@@ -450,14 +450,19 @@ export async function requestVoidRecord(input: { recordId: string; reason: strin
   if (reason.length > REASON_MAX_LENGTH) return { ok: false, field: "reason", message: `El motivo es demasiado largo (máximo ${REASON_MAX_LENGTH} caracteres).` }
 
   const notify: RecordNotificationPlan[] = []
-  const result = await db.transaction(async (tx): Promise<MantActionResult> => {
+  // Faena del pedido que quedó (nuevo o ya hecho): con ella se comprueba, ya confirmado, que haya a quién avisar.
+  const request = { worksiteId: null as string | null, label: "", alreadyAsked: false }
+  let result = await db.transaction(async (tx): Promise<MantActionResult> => {
     const record = await lockRecord(tx, input.recordId)
     if (!record || !canObserveRecord(viewer, record) || !canActOnRecord(recordVisibility(viewer), record)) return { ok: false, message: NOT_FOUND }
     if (record.status === "anulado") return { ok: false, message: `El registro ${label(record)} ya estaba anulado.` }
+    request.worksiteId = record.worksiteId
+    request.label = label(record)
     // Con el registro bloqueado, dos pedidos del mismo usuario se serializan: el segundo ve la fila del primero.
     const [already] = await tx.select({ id: auditLog.id }).from(auditLog).where(and(
       eq(auditLog.entityType, VOID_REQUEST_ENTITY), eq(auditLog.entityId, record.id), eq(auditLog.userId, viewer.userId),
     )).limit(1)
+    if (already) request.alreadyAsked = true
     if (already) return { ok: true, message: `Ya pediste anular ${label(record)}: avisamos a quien anula en la faena.` }
 
     await recordAudit({
@@ -474,7 +479,13 @@ export async function requestVoidRecord(input: { recordId: string; reason: strin
     notify.push(planRecordNotice("void_requested", record, viewer.userId, { detail: reason }))
     return { ok: true, message: `Pedido de anulación enviado (${label(record)}).` }
   })
-  if (!result.ok || notify.length === 0) return result
+  if (!result.ok) return result
+  // Sin nadie con permiso de anular, el pedido queda en la bitácora pero no le llega a nadie: se dice, no se promete un aviso.
+  if (request.worksiteId !== null && (await voidRequestRecipients(request.worksiteId, viewer.userId)).length === 0) {
+    const head = request.alreadyAsked ? `Ya pediste anular ${request.label}` : "Quedó registrado"
+    result = { ok: true, message: `${head}, pero hoy nadie tiene permiso para anular registros: pídeselo a TI.` }
+  }
+  if (notify.length === 0) return result
   dispatchRecordNotifications(notify)
   return { ...result, notify }
 }
