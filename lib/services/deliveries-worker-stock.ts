@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm"
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
 import {
   attachments,
@@ -16,12 +16,25 @@ import { recordAudit } from "@/lib/audit"
 import { nextCodeTx } from "@/lib/code-sequences"
 import { nanoid } from "@/lib/id"
 import { getTraceableDeliveryBalance } from "@/lib/services/delivery-eligibility"
-import { deliverItemTx } from "@/lib/services/item-state"
+import {
+  deliverItemFromStockTx,
+  deliverItemTx,
+  isStockCoverableItemStatus,
+  isStockCoverableRequestType,
+  type StockCoverOutcome,
+} from "@/lib/services/item-state"
+import { lockRequestsForRollupTx } from "@/lib/services/item-state-module/rollup"
+import {
+  collectStockCoverNoticesTx,
+  flushStockCoverNotices,
+  type StockCoverNotice,
+} from "@/lib/services/stock-cover-notify"
 import { enqueueGeneratedDocumentTx } from "@/lib/services/generated-documents/enqueue"
 import { onEppDeliveryCompleted } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import { pdtpCatalogActivityIdForLegacyNumber } from "@/lib/services/pdtp-adapters/catalog-activities-2026"
 import { applyMovementTx } from "@/lib/services/stock"
 import { SPARE_PART_FORBIDDEN_MESSAGE } from "@/lib/services/stock-reservations"
+import { toCents } from "@/lib/stock/quantity"
 import { inTransitDeliveryWarning, readInTransitToWorksite, type InTransitDeliveryLine } from "@/lib/services/dispatch-in-transit"
 import { codeYear, todayInChile } from "@/lib/utils"
 import { backdatedDeliveryMessage, earliestDeliveryDate, initialLoadWithinWindowMessage } from "@/lib/validation/operations"
@@ -100,6 +113,12 @@ const PDTP_EPP_DELIVERY_ACTIVITY_NUMBER = 62
 interface TraceableItemState {
   requestItemId: string
   totalDelivered: number
+  /**
+   * SRE-2 (D37): la línea cubre con stock de bodega una solicitud de EPP u otro que aún no se
+   * compra. No hay recepción en faena que la respalde —la respalda el stock que sale—, y la línea
+   * del ítem pasa directo a `delivered` (`deliverItemFromStockTx`).
+   */
+  stockCover: boolean
 }
 
 function normalizeItems(items: WorkerStockDeliveryItemInput[]): WorkerStockDeliveryItemInput[] {
@@ -169,12 +188,17 @@ async function getTraceableItemState(
     .where(eq(purchaseRequestItems.id, item.requestItemId))
     .for("update")
   if (!requestItem) throw new Error("Ítem de solicitud no encontrado")
-  if (![
+  // SRE-2 (D37): una línea de EPP u otro que aún no se compra (por aprobar, aprobada o por
+  // comprar) también se puede entregar contra, si esta entrega la cubre entera.
+  const stockCover = isStockCoverableItemStatus(requestItem.status)
+  if (!stockCover && ![
     "partially_received",
     "received",
     "partially_delivered",
   ].includes(requestItem.status)) {
-    throw new Error("Solo puedes asociar ítems recibidos pendientes de entrega")
+    throw new Error(
+      "Solo puedes asociar ítems recibidos pendientes de entrega, o una solicitud de EPP u otro que todavía no entra a una orden de compra",
+    )
   }
   if (requestItem.productId !== item.productId) {
     throw new Error("El ítem trazable no coincide con el producto")
@@ -202,6 +226,26 @@ async function getTraceableItemState(
     ))
   const alreadyDelivered = previousDeliveries.reduce((sum, delivery) => sum + delivery.quantity, 0)
 
+  if (stockCover) {
+    if (!isStockCoverableRequestType(request.requestType)) {
+      throw new Error(`${request.code} no es una solicitud de EPP u otro: no se puede cubrir con el stock de bodega`)
+    }
+    // Un ítem que todavía no se compra no tiene entregas vigentes. Si las tiene, el dato está
+    // inconsistente y entregar encima duplicaría lo entregado: se aborta, no se corrige en silencio.
+    if (alreadyDelivered > 0) {
+      throw new Error(`${request.code} ya tiene entregas registradas pese a no estar recibida: revisa su trazabilidad antes de entregar`)
+    }
+    // Cobertura TOTAL: una entrega parcial no cierra nada y deja la línea en compra. Lo dice aquí,
+    // antes de mover stock, con las cantidades a la vista.
+    if (toCents(item.quantity) !== toCents(requestItem.quantity)) {
+      throw new Error(
+        `Para cubrir ${request.code} con esta entrega la cantidad debe ser exactamente la pedida (${requestItem.quantity}). `
+        + "Si entregas otra cantidad, no la asocies a la solicitud.",
+      )
+    }
+    return { requestItemId: item.requestItemId, totalDelivered: item.quantity, stockCover: true }
+  }
+
   const [receivedRow] = await tx
     .select({ received: sql<number>`coalesce(sum(${purchaseOrderItems.quantityReceived}), 0)` })
     .from(purchaseOrderItems)
@@ -221,7 +265,32 @@ async function getTraceableItemState(
   return {
     requestItemId: item.requestItemId,
     totalDelivered: alreadyDelivered + item.quantity,
+    stockCover: false,
   }
+}
+
+/**
+ * Bloquea de una vez los ítems de solicitud que la entrega enlaza y después sus solicitudes, en el
+ * orden de la máquina de estados (ítems por id, padres por id: `bulkApproveItems`, `receiveItemTx`).
+ *
+ * Sin esto cada línea tomaba su ítem cuando le tocaba, en el orden de producto con que se
+ * normalizan las líneas: una entrega que cubre dos solicitudes y una aprobación masiva de esas
+ * mismas dos podían esperarse una a la otra y Postgres abortaba una. Con el orden común, se
+ * serializan. Las filas son las mismas que cada línea bloquea después: sólo cambia cuándo.
+ */
+async function lockLinkedRequestItems(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  items: ReadonlyArray<WorkerStockDeliveryItemInput>,
+): Promise<void> {
+  const itemIds = [...new Set(items.flatMap((item) => (item.requestItemId ? [item.requestItemId] : [])))]
+  if (itemIds.length === 0) return
+  const locked = await tx
+    .select({ requestId: purchaseRequestItems.requestId })
+    .from(purchaseRequestItems)
+    .where(inArray(purchaseRequestItems.id, itemIds))
+    .orderBy(asc(purchaseRequestItems.id))
+    .for("update")
+  await lockRequestsForRollupTx(tx, locked.map((row) => row.requestId))
 }
 
 /**
@@ -324,6 +393,9 @@ export async function registerWorkerStockDeliveryOnce(
   let deliveredEpp = false
   let proofStoragePath: string | undefined
   let inTransitWarning: string | null = null
+  // SRE-2: avisos de las solicitudes que esta entrega cubrió con stock. Se resuelven dentro de la
+  // transacción y se emiten después del commit; un reintento ya registrado no deja ninguno.
+  let stockCoverNotices: StockCoverNotice[] = []
 
   const replayOf = await db.transaction(async (tx): Promise<string | null> => {
     const [sourceWorksite, worker] = await Promise.all([
@@ -346,6 +418,9 @@ export async function registerWorkerStockDeliveryOnce(
     // hace fallar al segundo y el `.catch` de abajo lo resuelve igual.
     const replayed = await findDeliverySubmission(tx, input)
     if (replayed) return replayed
+
+    // La carga inicial es historia anterior a la plataforma: no enlaza ni avanza solicitudes.
+    if (!initialLoad) await lockLinkedRequestItems(tx, items)
 
     const targetWorksite = sourceWorksite
 
@@ -400,6 +475,7 @@ export async function registerWorkerStockDeliveryOnce(
     }
 
     const auditItems: Array<Record<string, unknown>> = []
+    const stockCovers: Array<StockCoverOutcome & { deliveryId: string; deliveryCode: string; actorUserId: string; quantity: number }> = []
     // GDI-002: se acumulan acá y se resuelven en UNA consulta después del
     // bucle, ya con las líneas escritas y el stock descontado.
     const inTransitCandidates: Array<{ productId: string; productName: string; quantity: number }> = []
@@ -504,7 +580,16 @@ export async function registerWorkerStockDeliveryOnce(
         })
       }
 
-      if (traceableState) {
+      if (traceableState?.stockCover) {
+        // SRE-2: el stock que sale cubre la solicitud entera; la línea pasa directo a `delivered`.
+        const outcome = await deliverItemFromStockTx(tx, traceableState.requestItemId, input.deliveredBy, {
+          productId: product.id,
+          deliveryCode: code,
+          deliveredQuantity: item.quantity,
+          userEmail: input.userEmail,
+        })
+        stockCovers.push({ ...outcome, deliveryId, deliveryCode: code, actorUserId: input.deliveredBy, quantity: item.quantity })
+      } else if (traceableState) {
         await deliverItemTx(tx, traceableState.requestItemId, input.deliveredBy, {
           userEmail: input.userEmail,
           deliveredQuantity: item.quantity,
@@ -518,6 +603,7 @@ export async function registerWorkerStockDeliveryOnce(
         productId: product.id,
         quantity: item.quantity,
         requestItemId: traceableState?.requestItemId ?? null,
+        ...(traceableState?.stockCover ? { cubreSolicitudConStock: true } : {}),
         ...(returnQuantity
           ? {
             devolucion: {
@@ -530,6 +616,10 @@ export async function registerWorkerStockDeliveryOnce(
           : {}),
       })
     }
+
+    // SRE-2: los datos de los avisos se leen aquí, con la entrega y las líneas ya escritas; los
+    // destinatarios se resuelven y se emiten después del commit.
+    stockCoverNotices = await collectStockCoverNoticesTx(tx, stockCovers)
 
     /*
      * GDI-002: la faena "tiene" lo despachado desde el despacho, no desde el
@@ -631,6 +721,9 @@ export async function registerWorkerStockDeliveryOnce(
   })
 
   if (replayOf) return { deliveryId: replayOf, replayed: true }
+
+  // SRE-2: a quien pidió el EPP (y a Compras, si ya lo tenía en su lista) se les avisa que el stock lo cubrió.
+  flushStockCoverNotices(stockCoverNotices)
 
   // N°62 del PDTP. Va fuera de la transacción y no propaga: la entrega ya está
   // registrada y `recordPdtpFulfillmentEvent` deja el intento en el libro

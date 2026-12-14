@@ -241,6 +241,16 @@ export function OcFormItems({
                       )}
                     </div>
                   ) : null}
+                  {/* SRE-10 (M23, D40): lo que ya hay en bodega, antes de comprar. Sólo la cantidad agregada;
+                      comprar sigue permitido (D38): informa, no frena. */}
+                  {item.stockAvailable != null && item.stockAvailable > 0 && (
+                    <div className="mt-1 text-xs text-[var(--color-info-ink)]" data-testid={`oc-stock-${item.id}`}>
+                      Hay {formatQty(item.stockAvailable, item.unitOfMeasure)} en la bodega de {item.worksiteName}
+                      {item.stockAvailable >= item.quantity
+                        ? " · alcanza para lo aprobado: revisa si basta con entregarlo desde bodega"
+                        : " · cubre una parte de lo aprobado"}
+                    </div>
+                  )}
                   <div className="mt-1 text-xs text-[var(--color-text-muted)]">
                     Aprobado: {formatQty(item.quantity, item.unitOfMeasure)}
                     {item.notes && ` · ${item.notes}`}

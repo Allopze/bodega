@@ -20,6 +20,7 @@ vi.mock("./actions", () => ({
   submitRequest: vi.fn(async () => INITIAL_STATE),
   cancelRequest: vi.fn(async () => INITIAL_STATE),
   deleteRequestAction: vi.fn(async () => INITIAL_STATE),
+  getStockGlanceAction: vi.fn(async () => ({ ok: false, worksiteName: "", byProduct: {} })),
 }))
 
 import { useRequestForm } from "./use-request-form"
@@ -558,5 +559,62 @@ describe("useRequestForm — todos los problemas juntos", () => {
     act(() => result.current.revealIssues())
     expect(document.activeElement).toBe(worksiteField)
     worksiteField.remove()
+  })
+})
+
+describe("useRequestForm — stock a la vista (SRE-4)", () => {
+  const EPP_ITEM_REQUEST = {
+    id: "req-epp", code: "SOL-EPP", worksiteId: "ws-1", requestType: "epp" as const, urgency: "normal",
+    deliveryMode: "via_oficina", requiredDate: "2099-12-01", status: "draft" as const, notes: null,
+    items: [{
+      id: "it-epp", productId: "prod-casco", productNameFree: null, quantity: 2, unitOfMeasure: "unidad", urgency: "normal",
+      suggestedSupplierId: null, supplierHint: null, notes: null, status: "draft", workerId: null, workerName: null,
+      equipmentCode: null, equipmentLabel: null, attributes: [],
+    }],
+  }
+
+  it("consulta la bodega de la faena y devuelve la cifra para la fila del ítem", async () => {
+    const { getStockGlanceAction } = await import("./actions")
+    vi.mocked(getStockGlanceAction).mockReset()
+    vi.mocked(getStockGlanceAction).mockResolvedValue({ ok: true, worksiteName: "Biodiversa", byProduct: { "prod-casco": 10 } })
+
+    const { result } = setup({ initialRequestType: "epp", editRequest: EPP_ITEM_REQUEST })
+
+    await vi.waitFor(() => expect(result.current.stockGlance).toEqual(expect.objectContaining({ worksiteName: "Biodiversa", byProduct: { "prod-casco": 10 } })))
+    expect(getStockGlanceAction).toHaveBeenCalledWith({ worksiteId: "ws-1", productIds: ["prod-casco"] })
+  })
+
+  it("teclear en el ítem (cantidad, observación) no vuelve a consultar: sólo cambiar de faena o de producto", async () => {
+    const { getStockGlanceAction } = await import("./actions")
+    vi.mocked(getStockGlanceAction).mockReset()
+    vi.mocked(getStockGlanceAction).mockResolvedValue({ ok: true, worksiteName: "Biodiversa", byProduct: { "prod-casco": 10 } })
+    const { result } = setup({ initialRequestType: "epp", editRequest: EPP_ITEM_REQUEST })
+    await vi.waitFor(() => expect(result.current.stockGlance).not.toBeNull())
+    const key = result.current.items[0]!._key
+
+    act(() => result.current.updateItem(key, { quantity: "3" }))
+    act(() => result.current.updateItem(key, { quantity: "35" }))
+    act(() => result.current.updateItem(key, { notes: "talla grande" }))
+
+    expect(getStockGlanceAction).toHaveBeenCalledTimes(1)
+
+    // Cambiar de faena sí vuelve a preguntar, y la cifra de la faena anterior se descarta mientras llega la nueva.
+    act(() => result.current.setWorksiteId("ws-2"))
+    expect(result.current.stockGlance).toBeNull()
+    await vi.waitFor(() => expect(getStockGlanceAction).toHaveBeenCalledTimes(2))
+    expect(getStockGlanceAction).toHaveBeenLastCalledWith({ worksiteId: "ws-2", productIds: ["prod-casco"] })
+  })
+
+  it("no consulta en repuestos y servicios (tipos con cotización), ni sin producto elegido", async () => {
+    const { getStockGlanceAction } = await import("./actions")
+    vi.mocked(getStockGlanceAction).mockReset()
+    vi.mocked(getStockGlanceAction).mockResolvedValue({ ok: true, worksiteName: "Biodiversa", byProduct: {} })
+
+    const quotation = setup({ initialRequestType: "repuestos" })
+    const blankEpp = setup({ initialRequestType: "epp" })
+
+    expect(quotation.result.current.stockGlance).toBeNull()
+    expect(blankEpp.result.current.stockGlance).toBeNull()
+    expect(getStockGlanceAction).not.toHaveBeenCalled()
   })
 })

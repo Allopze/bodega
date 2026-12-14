@@ -48,6 +48,8 @@ export interface DeliveryStockProductOption {
 // Definido junto al servicio para que la página, el servicio y otras pantallas
 // (Bodega) lo importen sin ciclos.
 export type { DeliverableEppOption } from "@/lib/services/epp-pending-delivery.types"
+// SRE-3: las solicitudes de EPP u otro que el stock de la bodega cubre enteras.
+export type { StockCoverableRequestItem } from "@/lib/services/stock-cover-candidates.types"
 
 /**
  * FR-14: quién puede marcar una entrega como «Carga inicial» (historial real

@@ -31,6 +31,13 @@ export type ItemStatus =
  * eliminado hoy también dejó de producirse para EPP/otro — ningún tipo puede
  * alcanzarlo ya. `draft` sigue vivo, pero solo lo producen repuestos/servicios
  * (flujo por cotización); EPP/otro nacen directamente `requested`.
+ *
+ * Excepción de cobertura con stock (SRE-2, D37): la entrega desde bodega contra una línea de EPP u
+ * otro en `requested`, `approved` o `pending_purchase`, que la cubre entera, la pasa directo a
+ * `delivered`. Es la única transición que este mapa no describe a propósito: vive en
+ * `./stock-cover` (`deliverItemFromStockTx`), acotada a esos tres orígenes, y se declara en
+ * `./writers`. No se agrega acá porque habilitaría `requested → delivered` para todo el que use
+ * `canTransition`.
  */
 export const ALLOWED_TRANSITIONS: Record<ItemStatus, ItemStatus[]> = {
   draft:              ["requested"],

@@ -36,8 +36,10 @@ import { DeliveryFilters } from "./delivery-filters"
 import { deliveryHistorySearchSql, readDeliverySearch } from "./history-search"
 import { getProductAttributesByIds } from "@/lib/services/product-sizes"
 import { getDeliverableEppItems } from "@/lib/services/epp-pending-delivery"
+import { listStockCoverableRequestItems } from "@/lib/services/stock-cover-candidates"
 import { getWarehouseBackdatingDays } from "@/lib/settings/warehouse"
 import { PendingEppStrip } from "./pending-epp-strip"
+import { StockCoverStrip } from "./stock-cover-strip"
 
 export const metadata: Metadata = { title: "Entregas" }
 
@@ -62,6 +64,9 @@ export default async function Page({
   const sp = await searchParams
   const requestedWorksiteId = typeof sp.faena === "string" ? sp.faena : ""
   const requestedItemId = typeof sp.item === "string" ? sp.item : ""
+  // El aviso «piden una entrega desde bodega» enlaza a la solicitud completa (`?solicitud=`): se abre
+  // el formulario con su primera línea que el stock cubre.
+  const requestedRequestId = typeof sp.solicitud === "string" ? sp.solicitud : ""
   // Enlaces desde Bodega y desde "EPP por entregar": `?nueva=1` abre el
   // formulario y `?producto=` preselecciona la línea si hay stock.
   const requestedProductId = typeof sp.producto === "string" ? sp.producto : ""
@@ -104,7 +109,7 @@ export default async function Page({
 
   const pageHref = (page: number) => buildPaginationHref("/entregas", sp, page)
 
-  const [allWorkers, stockRows, deliverableAll, historyRows] = await Promise.all([
+  const [allWorkers, stockRows, deliverableAll, coverableAll, historyRows] = await Promise.all([
     db
       .select({
         id: workers.id,
@@ -149,6 +154,8 @@ export default async function Page({
         eq(products.isSparePart, false),
       )),
     getDeliverableEppItems({ worksiteIds: allWorksites.map((worksite) => worksite.id) }),
+    // SRE-3: pedidos abiertos que el stock cubre enteros (por aprobar, aprobados o por comprar).
+    listStockCoverableRequestItems({ worksiteIds: allWorksites.map((worksite) => worksite.id) }),
     db
       .select({
         id: deliveries.id,
@@ -216,9 +223,40 @@ export default async function Page({
     ? deliverableAll.filter((item) => item.worksiteId === faena)
     : deliverableAll
 
+  const coverableItems = faena
+    ? coverableAll.filter((item) => item.worksiteId === faena)
+    : coverableAll
+
   const initialDeliverable = requestedItemId
     ? deliverableAll.find((item) => item.requestItemId === requestedItemId)
     : undefined
+  // La línea que el stock cubre y con la que se abre el formulario: la pedida por `?item=`, o la
+  // primera de la solicitud de `?solicitud=`. Cantidad = lo pedido (cerrar exige entregar exacto).
+  const initialCoverable = initialDeliverable
+    ? undefined
+    : requestedItemId
+      ? coverableAll.find((item) => item.requestItemId === requestedItemId)
+      : requestedRequestId
+        ? coverableAll.find((item) => item.requestId === requestedRequestId)
+        : undefined
+  const initialTarget = initialDeliverable
+    ? {
+        worksiteId: initialDeliverable.worksiteId,
+        productId: initialDeliverable.productId,
+        requestItemId: initialDeliverable.requestItemId,
+        quantity: Math.min(initialDeliverable.remainingQuantity, initialDeliverable.stockQuantity),
+        workerId: undefined as string | undefined,
+      }
+    : initialCoverable
+      ? {
+          worksiteId: initialCoverable.worksiteId,
+          productId: initialCoverable.productId,
+          requestItemId: initialCoverable.requestItemId,
+          quantity: initialCoverable.quantity,
+          // Sólo si ese trabajador sigue activo y a la vista: si no, el formulario lo deja elegir.
+          workerId: workerOptions.some((worker) => worker.id === initialCoverable.workerId) ? initialCoverable.workerId ?? undefined : undefined,
+        }
+      : undefined
   // `?producto=` sólo preselecciona si hay stock del producto: en la bodega de
   // `?faena=` cuando viene, o en cualquiera del alcance si es la única.
   const productStockRows = requestedProductId
@@ -230,8 +268,8 @@ export default async function Page({
   // dotación: caer en `stockProducts[0]` elegía una bodega arbitraria (la
   // consulta de stock no lleva ORDER BY) y en la práctica abría en la bodega de
   // oficina, que tiene stock pero no trabajadores de faena.
-  const initialWorksiteId = initialDeliverable?.worksiteId ?? (faena || requestedProductWorksiteId || undefined)
-  const initialProductId = initialDeliverable?.productId
+  const initialWorksiteId = initialTarget?.worksiteId ?? (faena || requestedProductWorksiteId || undefined)
+  const initialProductId = initialTarget?.productId
     ?? (productStockRows.some((row) => row.sourceWorksiteId === initialWorksiteId) ? requestedProductId : undefined)
   const worksiteNameForPending = (id: string) => worksiteNameById.get(id) ?? "Faena"
 
@@ -354,17 +392,19 @@ export default async function Page({
               <DeliveryFormSheet
                 // Un enlace "Entregar" cambia la URL pero no desmonta la página:
                 // la clave remonta el panel para que tome la nueva intención.
-                key={`${initialWorksiteId ?? ""}|${initialProductId ?? ""}|${initialDeliverable?.requestItemId ?? ""}|${openFormRequested ? 1 : 0}`}
+                key={`${initialWorksiteId ?? ""}|${initialProductId ?? ""}|${initialTarget?.requestItemId ?? ""}|${openFormRequested ? 1 : 0}`}
                 worksites={worksiteOptions}
                 workers={workerOptions}
                 stockProducts={stockProducts}
+                coverableItems={coverableAll}
                 today={todayInChile()}
                 backdatingDays={backdatingDays}
                 initialSourceWorksiteId={initialWorksiteId}
                 initialProductId={initialProductId}
-                initialRequestItemId={initialDeliverable?.requestItemId}
-                initialQuantity={initialDeliverable ? Math.min(initialDeliverable.remainingQuantity, initialDeliverable.stockQuantity) : undefined}
-                defaultOpen={openFormRequested || Boolean(initialDeliverable)}
+                initialRequestItemId={initialTarget?.requestItemId}
+                initialQuantity={initialTarget?.quantity}
+                initialWorkerId={initialTarget?.workerId}
+                defaultOpen={openFormRequested || Boolean(initialTarget)}
               />
             )}
             <ExportLink href={faena ? `/api/entregas/export?faena=${encodeURIComponent(faena)}` : "/api/entregas/export"} />
@@ -401,13 +441,22 @@ export default async function Page({
             </div>
           </section>
         ) : (
-          <PendingEppStrip
-            items={deliverableItems.map((item) => ({
-              ...item,
-              worksiteName: worksiteNameForPending(item.worksiteId),
-            }))}
-            canCreate={canCreateDelivery}
-          />
+          <>
+            <StockCoverStrip
+              items={coverableItems.map((item) => ({
+                ...item,
+                worksiteName: worksiteNameForPending(item.worksiteId),
+              }))}
+              canCreate={canCreateDelivery}
+            />
+            <PendingEppStrip
+              items={deliverableItems.map((item) => ({
+                ...item,
+                worksiteName: worksiteNameForPending(item.worksiteId),
+              }))}
+              canCreate={canCreateDelivery}
+            />
+          </>
         )}
 
         {/* ── Historial de entregas ── */}

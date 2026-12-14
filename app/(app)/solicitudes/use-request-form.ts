@@ -13,7 +13,7 @@ import type { ItemRow, ProductOption, SparePartOption, WorksiteOption, SupplierO
 import { nanoid } from "@/lib/id"
 import { QUOTATION_TYPES, visibleRequestTypeOptions } from "@/lib/request-types"
 import type { RequestType } from "@/lib/request-types"
-import { saveDraft, submitRequest, cancelRequest, deleteRequestAction } from "./actions"
+import { saveDraft, submitRequest, cancelRequest, deleteRequestAction, getStockGlanceAction } from "./actions"
 import {
   applyPrefillAttributeValues, blankItemForType, buildAttrsFromProduct, buildRequestSummaryIssues,
   equipmentFromAttributes, evaluateRequestQuotations, parseAttributeOptions, parseEstimatedPrice,
@@ -451,6 +451,34 @@ export function useRequestForm({
    */
   const isQuotation = QUOTATION_TYPES.has(requestType)
 
+  /*
+   * SRE-4 (M23): cuánto hay en la bodega de la faena de los productos que se van eligiendo, a la
+   * vista en la fila del ítem y no sólo en el aviso al enviar (cuando ya se llenó todo). Sólo EPP y
+   * «otro», sólo mientras se edita. Sólo informa: lectura sin bloqueo, y el aviso de stock al
+   * enviar sigue siendo el que decide. La respuesta lleva su llave: una que llega después de
+   * cambiar de faena o de producto no se muestra (se descarta al leerla, sin limpiar estado).
+   */
+  // La llave es un texto: `items` cambia con cada tecla (cantidad, observación…) y un arreglo nuevo en cada
+  // render volvería a consultar al servidor en cada una. Con la llave sólo se consulta cuando cambia la faena
+  // o el conjunto de productos. Los ids son de nanoid o de catálogo: nunca llevan «|» ni «,».
+  const glanceKey = useMemo(() => {
+    const productIds = [...new Set(items.flatMap((item) => (item.productId ? [item.productId] : [])))].sort()
+    return isDraft && !isQuotation && worksiteId && productIds.length > 0 ? `${worksiteId}|${productIds.join(",")}` : null
+  }, [items, isDraft, isQuotation, worksiteId])
+  const [stockGlance, setStockGlance] = useState<{ key: string; worksiteName: string; byProduct: Record<string, number> } | null>(null)
+  useEffect(() => {
+    if (!glanceKey) return
+    let active = true
+    const separator = glanceKey.indexOf("|")
+    getStockGlanceAction({ worksiteId: glanceKey.slice(0, separator), productIds: glanceKey.slice(separator + 1).split(",") })
+      .then((result) => {
+        if (active && result.ok) setStockGlance({ key: glanceKey, worksiteName: result.worksiteName, byProduct: result.byProduct })
+      })
+      .catch(() => { /* Sólo informa: sin la cifra el formulario sigue igual. */ })
+    return () => { active = false }
+  }, [glanceKey])
+  const currentStockGlance = stockGlance && stockGlance.key === glanceKey ? stockGlance : null
+
   // ── Action-state watchers (toast on error / success) ──
   useActionWatchers({ submitState, cancelState, deleteState, router })
 
@@ -757,16 +785,18 @@ export function useRequestForm({
     setStockWarning(warning)
   }, [submitState, directSubmissionSnapshot])
 
-  const buildDirectSubmitFormData = useCallback((confirmationToken?: string) => {
+  const buildDirectSubmitFormData = useCallback((confirmationToken?: string, options?: { askWarehouseDelivery?: boolean }) => {
     const formData = buildDraftFormData()
     formData.set("submissionKey", submissionKey)
     if (confirmationToken) formData.set("eppStockConfirmation", confirmationToken)
+    // SRE-4: sólo transporte (no entra en el hash del envío): avisa a bodega después de crear la solicitud.
+    if (options?.askWarehouseDelivery) formData.set("askWarehouseDelivery", "1")
     return formData
   }, [buildDraftFormData, submissionKey])
 
-  const submitDirectRequest = useCallback((confirmationToken?: string) => {
+  const submitDirectRequest = useCallback((confirmationToken?: string, options?: { askWarehouseDelivery?: boolean }) => {
     submittedSnapshotRef.current = directSubmissionSnapshot
-    startSubmitTransition(() => submitAction(buildDirectSubmitFormData(confirmationToken)))
+    startSubmitTransition(() => submitAction(buildDirectSubmitFormData(confirmationToken, options)))
   }, [buildDirectSubmitFormData, directSubmissionSnapshot, submitAction, startSubmitTransition])
 
   const dismissStockWarning = invalidateStockWarning
@@ -888,7 +918,7 @@ export function useRequestForm({
     requestTypeLabel, urgencyLabel, worksiteLabel, missingItems, statusLabel,
     itemsError, requiredDateError, requiredDateSuggested, worksiteError, visibleIssues, revealIssues,
     submitMessage, submitOk,
-    stockWarning, dismissStockWarning, submitDirectRequest,
+    stockWarning, dismissStockWarning, submitDirectRequest, stockGlance: currentStockGlance,
     canDeleteRequest, canCancelRequest, deleteConfirmOpen, setDeleteConfirmOpen,
     isSaving, isSubmitting, isDeleting, draftPending,
     addItem, removeItem, updateItem, selectProduct, selectSparePart, selectFreeProduct, clearProduct,

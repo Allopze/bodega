@@ -20,6 +20,7 @@ import { ApprovalAgeChart } from "./approval-age-chart"
 import { ApprovalPanel } from "./approval-panel"
 import { approvalAgeDaysSql, approvalAgeFilterSql, loadApprovalAgeCounts } from "./queue-age"
 import { canApproveEpp, canSetDispatch } from "./roles"
+import { readStockGlance, stockGlanceKey } from "@/lib/services/stock-glance"
 import type { ApprovalItem, ApprovalRequest, QuotationPendingRequest } from "./types"
 
 export const metadata: Metadata = { title: "Aprobaciones" }
@@ -204,8 +205,15 @@ export default async function AprobacionesPage({
   const productIds = [...new Set(pendingItems.flatMap((i) => i.productId ? [i.productId] : []))]
   const supplierIds = [...new Set(pendingItems.flatMap((i) => i.suggestedSupplierId ? [i.suggestedSupplierId] : []))]
 
+  // SRE-10: lo que ya hay en la bodega de la faena de cada solicitud, antes de aprobar la compra.
+  const worksiteByRequestId = new Map(visible.map((request) => [request.id, request.worksiteId]))
+  const stockPairs = pendingItems.flatMap((item) => {
+    const worksiteId = worksiteByRequestId.get(item.requestId)
+    return item.productId && worksiteId ? [{ worksiteId, productId: item.productId }] : []
+  })
+
   // Batch load everything else in parallel
-  const [allAttrs, wsRows, requesterRows, productRows, supplierRows] = await Promise.all([
+  const [allAttrs, wsRows, requesterRows, productRows, supplierRows, stockGlance] = await Promise.all([
     pendingItemIds.length > 0
       ? db
           .select({
@@ -242,6 +250,8 @@ export default async function AprobacionesPage({
           .from(suppliers)
           .where(inArray(suppliers.id, supplierIds))
       : Promise.resolve([]),
+
+    readStockGlance(db, stockPairs),
   ])
 
   // Build lookup maps
@@ -279,6 +289,7 @@ export default async function AprobacionesPage({
           attributes:            attrsMap[item.id] ?? [],
           suggestedSupplierName: item.suggestedSupplierId ? supplierMap[item.suggestedSupplierId] : null,
           supplierHint:          item.supplierHint,
+          stockAvailable:        item.productId ? (stockGlance.get(stockGlanceKey(r.worksiteId, item.productId)) || null) : null,
         }
       })
       result.push({

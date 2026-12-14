@@ -167,6 +167,7 @@ export type NotificationType =
   | "mant_sync_rejected"         // la sincronización rechazó un registro → el mecánico
   | "mant_correction_requested"  // piden corregir un registro firmado → el mecánico
   | "request_item_stock_covered" // el stock cubrió una línea de solicitud → quien la pidió
+  | "request_stock_delivery_asked" // piden una entrega desde bodega para cubrir una solicitud → quienes entregan (deliveries:create) en la faena
 
 export const notifications = pgTable("notifications", {
   id:           text("id").primaryKey(),

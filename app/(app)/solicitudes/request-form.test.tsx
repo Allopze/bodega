@@ -20,6 +20,8 @@ vi.mock("./actions", () => ({
   submitRequest: vi.fn(async () => INITIAL_STATE),
   cancelRequest: vi.fn(async () => INITIAL_STATE),
   deleteRequestAction: vi.fn(async () => INITIAL_STATE),
+  // SRE-4: lectura sin bloqueo del stock a la vista; sin cifra el formulario no cambia.
+  getStockGlanceAction: vi.fn(async () => ({ ok: false, worksiteName: "", byProduct: {} })),
 }))
 
 vi.mock("@/components/ui/submit-button", () => ({
@@ -52,13 +54,16 @@ vi.mock("./item-editor", () => ({
     item,
     idx,
     onSelectProduct,
+    stockAvailable,
   }: {
     item: { productName?: string; productNameFree?: string; suggestedSupplierId?: string }
     idx: number
     onSelectProduct: (productId: string) => void
+    stockAvailable?: number | null
   }) => (
     <div data-testid={`item-editor-${idx}`}>
       <span>{item.productName || "Sin producto"}</span>
+      <span data-testid={`item-stock-${idx}`}>{stockAvailable ?? ""}</span>
       <span data-testid={`item-supplier-${idx}`}>{item.suggestedSupplierId ?? ""}</span>
       <button type="button" onClick={() => onSelectProduct("prod-1")}>Elegir casco</button>
       <button type="button" onClick={() => onSelectProduct("prod-3")}>Elegir insumo</button>
@@ -658,6 +663,110 @@ describe("RequestForm", () => {
 
       await vi.waitFor(() => expect(vi.mocked(submitRequest)).toHaveBeenCalledTimes(2))
       expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo consultar el inventario.")
+    })
+
+    // SRE-4 (M23): «Ya llené todo y me dice que hay en bodega; ¿quién me lo da?». El aviso ya no deja
+    // sólo cancelar (y perder lo escrito) o seguir comprando.
+    it("ofrece «Pedir entrega a bodega» cuando el stock cubre entera una línea, y la pide con la misma clave y confirmación", async () => {
+      const { submitRequest } = await import("./actions")
+      vi.mocked(submitRequest).mockResolvedValueOnce(stockWarning).mockResolvedValueOnce(INITIAL_STATE)
+      renderEppForm()
+
+      fireEvent.submit(screen.getByRole("button", { name: "Crear y enviar a aprobación" }).closest("form")!)
+      const dialog = await screen.findByRole("dialog")
+      expect(within(dialog).getByText(/Puedes pedirle a bodega que lo entregue/)).toBeDefined()
+      fireEvent.click(within(dialog).getByRole("button", { name: "Pedir entrega a bodega" }))
+
+      await vi.waitFor(() => expect(vi.mocked(submitRequest)).toHaveBeenCalledTimes(2))
+      const [first, confirmed] = [vi.mocked(submitRequest).mock.calls[0]![1], vi.mocked(submitRequest).mock.calls[1]![1]]
+      expect(confirmed.get("askWarehouseDelivery")).toBe("1")
+      expect(confirmed.get("eppStockConfirmation")).toBe("stock-confirmation-token")
+      expect(confirmed.get("submissionKey")).toBe(first.get("submissionKey"))
+      // El primer envío (el que muestra el aviso) nunca pide la entrega.
+      expect(first.get("askWarehouseDelivery")).toBeNull()
+    })
+
+    it("seguir con la compra sigue permitido, sin motivo, y no pide entrega a bodega (D38)", async () => {
+      const { submitRequest } = await import("./actions")
+      vi.mocked(submitRequest).mockResolvedValueOnce(stockWarning).mockResolvedValueOnce(INITIAL_STATE)
+      renderEppForm()
+
+      fireEvent.submit(screen.getByRole("button", { name: "Crear y enviar a aprobación" }).closest("form")!)
+      const dialog = await screen.findByRole("dialog")
+      expect(within(dialog).queryByRole("textbox")).toBeNull()
+      fireEvent.click(within(dialog).getByRole("button", { name: "Continuar con la solicitud" }))
+
+      await vi.waitFor(() => expect(vi.mocked(submitRequest)).toHaveBeenCalledTimes(2))
+      const confirmed = vi.mocked(submitRequest).mock.calls[1]![1]
+      expect(confirmed.get("eppStockConfirmation")).toBe("stock-confirmation-token")
+      expect(confirmed.get("askWarehouseDelivery")).toBeNull()
+    })
+
+    it("con cobertura sólo parcial no hay nada que cerrar entregando: no ofrece pedir entrega", async () => {
+      const { submitRequest } = await import("./actions")
+      vi.mocked(submitRequest).mockResolvedValueOnce({
+        ...stockWarning,
+        data: { ...stockWarning.data, items: [stockWarning.data.items[1]!] },
+      })
+      renderEppForm()
+
+      fireEvent.submit(screen.getByRole("button", { name: "Crear y enviar a aprobación" }).closest("form")!)
+      const dialog = await screen.findByRole("dialog")
+
+      expect(within(dialog).queryByRole("button", { name: "Pedir entrega a bodega" })).toBeNull()
+      expect(within(dialog).getByRole("button", { name: "Continuar con la solicitud" })).toBeDefined()
+      expect(within(dialog).queryByText(/Puedes pedirle a bodega/)).toBeNull()
+    })
+  })
+
+  describe("stock a la vista al elegir el producto (SRE-4)", () => {
+    it("lee el stock de la faena y de los productos elegidos, y se lo pasa a la fila del ítem", async () => {
+      const { getStockGlanceAction } = await import("./actions")
+      vi.mocked(getStockGlanceAction).mockResolvedValue({ ok: true, worksiteName: "Faena Norte", byProduct: { "prod-1": 10 } })
+      render(
+        <RequestForm
+          worksites={worksites}
+          products={products}
+          suppliers={suppliers}
+          units={["unidad", "par", "caja"]} maxFileSizeMb={10}
+          editRequest={editableEppRequest}
+        />,
+      )
+
+      await vi.waitFor(() => expect(screen.getByTestId("item-stock-0").textContent).toBe("10"))
+      expect(getStockGlanceAction).toHaveBeenCalledWith({ worksiteId: "ws-1", productIds: ["prod-1"] })
+    })
+
+    it("sin la cifra (la lectura falló o no hay nada) la fila queda como siempre", async () => {
+      const { getStockGlanceAction } = await import("./actions")
+      vi.mocked(getStockGlanceAction).mockResolvedValue({ ok: false, worksiteName: "", byProduct: {} })
+      render(
+        <RequestForm
+          worksites={worksites}
+          products={products}
+          suppliers={suppliers}
+          units={["unidad", "par", "caja"]} maxFileSizeMb={10}
+          editRequest={editableEppRequest}
+        />,
+      )
+
+      await vi.waitFor(() => expect(getStockGlanceAction).toHaveBeenCalled())
+      expect(screen.getByTestId("item-stock-0").textContent).toBe("")
+    })
+
+    it("no consulta mientras no hay un producto elegido", async () => {
+      const { getStockGlanceAction } = await import("./actions")
+      render(
+        <RequestForm
+          worksites={worksites}
+          products={products}
+          suppliers={suppliers}
+          units={["unidad", "par", "caja"]} maxFileSizeMb={10}
+        />,
+      )
+
+      expect(screen.getByTestId("item-stock-0").textContent).toBe("")
+      expect(getStockGlanceAction).not.toHaveBeenCalled()
     })
   })
 })

@@ -432,6 +432,14 @@ export const pgliteTestFiles = [
   "lib/__tests__/stock-availability-pglite.test.ts",
   "lib/__tests__/stock-service.test.ts",
   "lib/__tests__/worker-stock-delivery.test.ts",
+  // SRE-2 (D37): entregar desde bodega cierra la solicitud de EPP u otro (cobertura total, anulación, avisos, integridad).
+  "lib/__tests__/stock-cover-delivery-pglite.test.ts",
+  // SRE-3 (F64/M23): qué solicitudes ofrece Entregas para cerrar con el stock (cobertura total, estados, tipo, alcance).
+  "lib/__tests__/stock-cover-candidates-pglite.test.ts",
+  // SRE-4/SRE-10 (M23, D40): el stock a la vista (cantidad agregada, sin bloqueo) y la acción del formulario de solicitudes.
+  "lib/__tests__/stock-glance-pglite.test.ts",
+  // SRE-4 (M23): «Pedir entrega a bodega» avisa a quienes entregan en la faena (deliveries_create), idempotente.
+  "lib/__tests__/stock-delivery-request-notify-pglite.test.ts",
   "lib/__tests__/worker-position-backfill-pglite.test.ts",
   "lib/__tests__/worker-positions-service.test.ts",
   "lib/__tests__/worker-offboarding.test.ts",
@@ -594,6 +602,10 @@ export const pgliteTestFiles = [
   "lib/__tests__/mantencion-photo-gc-pglite.test.ts",
   // Aprobaciones (CHART-030): la edad de la cola en días civiles de Chile — fila, contadores y filtro `?antiguedad=` comparten una sola fórmula SQL.
   "app/(app)/aprobaciones/queue-age-pglite.test.ts",
+  // SRE-10 (M23, D40): el aprobador ve cuánto hay en bodega (sólo la cantidad) antes de aprobar la compra.
+  "app/(app)/aprobaciones/page-stock-pglite.test.ts",
+  // SRE-10 (M23, D40): Compras ve cuánto hay en bodega (sólo la cantidad) antes de armar la OC.
+  "app/(app)/compras/nueva/page-stock-pglite.test.ts",
   // Combustibles › Fuentes (CHART-022): mapa de cobertura por mes (Copec, telemetría, OnWay), alcance por permiso y faena, día civil de Chile.
   "lib/combustibles/__tests__/coverage-matrix-data-pglite.test.ts",
   // CHART-022 (Fase 4): meses sin datos del proveedor o parciales de la ventana de un gráfico de combustible, con alcance por faena.

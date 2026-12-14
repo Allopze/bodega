@@ -19,6 +19,8 @@ import { OcForm } from "../oc-form"
 import type { PendingItemOption, SupplierOption, WorksiteOption } from "../oc-form"
 import Link from "next/link"
 import { getPurchasableCoverage } from "@/lib/services/purchasing-module/purchasable-coverage"
+import { readStockGlance, stockGlanceKey } from "@/lib/services/stock-glance"
+import { isStockCoverableRequestType } from "@/lib/services/item-state-module/stock-cover"
 import { findSheetLinkedItemIds } from "@/lib/services/purchasing-module/spare-part-item-link"
 import { getProductAttributesByIds, getRequestItemAttributesByIds } from "@/lib/services/product-sizes"
 import { formatVariantProductName } from "@/lib/products/variant-grouping"
@@ -170,6 +172,13 @@ export default async function NuevaOcPage({
 
   const reqMap     = Object.fromEntries(requestRows.map((r) => [r.id, r]))
   const productMap = Object.fromEntries(productRows.map((p) => [p.id, p]))
+  // SRE-10: lo que ya hay en la bodega de la faena de cada línea de EPP u otro, antes de comprarla.
+  const stockGlance = await readStockGlance(db, rawItems.flatMap((item) => {
+    const req = reqMap[item.requestId]
+    return item.productId && req && isStockCoverableRequestType(req.requestType)
+      ? [{ worksiteId: req.worksiteId, productId: item.productId }]
+      : []
+  }))
   // El comprador tiene que saber qué talla pedirle al proveedor sin volver a
   // abrir la solicitud.
   const [attributesById, recordedById] = await Promise.all([
@@ -233,6 +242,10 @@ export default async function NuevaOcPage({
         // Catalogar al comprar: la línea de repuesto sin producto se puede vincular
         // al catálogo desde el formulario; con producto, ya lo está.
         requestType:     req.requestType,
+        // La cifra sólo para EPP u otro: el mapa es por faena y producto, y una línea de repuestos del mismo producto no debe heredarla.
+        stockAvailable:  item.productId && isStockCoverableRequestType(req.requestType)
+          ? (stockGlance.get(stockGlanceKey(req.worksiteId, item.productId)) || null)
+          : null,
         vehicleId:       item.vehicleId,
         requestedPartNumber: recordedById.get(item.id)
           ?.find((attribute) => attribute.name === REPUESTO_ATTRIBUTE_NAMES.partNumber)?.value.trim() || null,

@@ -38,6 +38,7 @@ import type {
   DeliveryAdvisoriesResult,
   DeliveryWorkerOption,
   DeliveryWorksiteOption,
+  StockCoverableRequestItem,
 } from "./delivery-form.types"
 
 export type {
@@ -80,6 +81,16 @@ const RETURN_REASON_LABELS: Record<(typeof RETURN_REASONS)[number], string> = {
 /** Valor centinela del selector: el EPP retirado no está en el catálogo. */
 const FREE_RETURN_PRODUCT = "__free"
 
+/** Valor centinela del selector de solicitud: entrega libre, sin cerrar ninguna solicitud. */
+const NO_COVER_REQUEST = "__none"
+
+/** Dónde está hoy la solicitud que se ofrece cerrar, en el vocabulario de quien entrega. */
+const COVER_STATUS_LABEL: Record<StockCoverableRequestItem["status"], string> = {
+  requested: "por aprobar",
+  approved: "aprobada",
+  pending_purchase: "por comprar",
+}
+
 export function DeliveryForm({
   worksites,
   workers,
@@ -90,6 +101,8 @@ export function DeliveryForm({
   initialProductId,
   initialRequestItemId,
   initialQuantity,
+  initialWorkerId,
+  coverableItems = [],
   onSuccess,
 }: {
   worksites: DeliveryWorksiteOption[]
@@ -109,6 +122,13 @@ export function DeliveryForm({
   initialRequestItemId?: string
   /** Saldo sugerido para la línea precargada (ya acotado al stock). */
   initialQuantity?: number
+  /** Trabajador de la solicitud que se entrega desde «Pedidos que el stock cubre»: sólo a él se le entrega contra ella. */
+  initialWorkerId?: string
+  /**
+   * SRE-3: solicitudes de EPP u otro que el stock cubre enteras. Entregar contra una cierra la solicitud
+   * (no se compra lo que ya hay). La lista sólo ofrece: el servidor vuelve a validar al registrar.
+   */
+  coverableItems?: StockCoverableRequestItem[]
   onSuccess?: () => void
 }) {
   const router = useRouter()
@@ -125,7 +145,7 @@ export function DeliveryForm({
     ?? worksites[0]?.id
     ?? ""
   const [sourceWorksiteId, setSourceWorksiteId] = React.useState(defaultSourceWorksiteId)
-  const [workerId, setWorkerId] = React.useState("")
+  const [workerId, setWorkerId] = React.useState(initialWorkerId ?? "")
   const [deliveredAt, setDeliveredAt] = React.useState(today)
   const [pendingProductId, setPendingProductId] = React.useState(initialProductId ?? "")
   const [pendingQuantity, setPendingQuantity] = React.useState(
@@ -140,6 +160,14 @@ export function DeliveryForm({
       ? buildDeliveryStockGroups([preselected])[0]?.key ?? ""
       : ""
   })
+  // La solicitud que esta línea cierra, si el bodeguero la eligió («» = entrega libre). Una línea de
+  // «EPP por entregar» (ya recibido en faena) sigue entrando por `initialRequestItemId`.
+  const initialCoverId = initialRequestItemId
+    && initialProductId
+    && coverableItems.some((candidate) => candidate.requestItemId === initialRequestItemId)
+    ? initialRequestItemId
+    : ""
+  const [pendingCoverId, setPendingCoverId] = React.useState(initialCoverId)
   const [lines, setLines] = React.useState<DeliveryLine[]>([])
   // PER-09: la firma de la persona que recibe es obligatoria, salvo en la carga inicial.
   const [signatureReady, setSignatureReady] = React.useState(false)
@@ -171,6 +199,7 @@ export function DeliveryForm({
       setPendingGroupKey("")
       setPendingProductId("")
       setPendingQuantity("")
+      setPendingCoverId("")
       // Cada entrega es una firma nueva, y la carga inicial se vuelve a marcar a propósito.
       setSignatureKey((current) => current + 1)
       setSignatureReady(false)
@@ -236,12 +265,30 @@ export function DeliveryForm({
   const needsSize = requiresSizeChoice(selectedGroup)
   const selectedPendingProduct = availableStock.find((product) => product.productId === pendingProductId)
   const pendingStep = quantityStep(selectedPendingProduct?.unitOfMeasure)
+  // SRE-3: las solicitudes abiertas de este producto, en esta bodega, que lo que hay en stock cubre
+  // enteras y que se pueden entregar a este trabajador (la pedida para otro no se ofrece). Una ya
+  // agregada a esta entrega no se ofrece otra vez.
+  const coverCandidates = React.useMemo(
+    () => coverableItems.filter((candidate) => (
+      candidate.worksiteId === sourceWorksiteId
+      && candidate.productId === pendingProductId
+      && (!candidate.workerId || candidate.workerId === workerId)
+      && !lines.some((line) => line.requestItemId === candidate.requestItemId)
+    )),
+    [coverableItems, sourceWorksiteId, pendingProductId, workerId, lines],
+  )
+  const selectedCover = coverCandidates.find((candidate) => candidate.requestItemId === pendingCoverId)
+  const coverByRequestItemId = React.useMemo(
+    () => new Map(coverableItems.map((candidate) => [candidate.requestItemId, candidate])),
+    [coverableItems],
+  )
 
   function resetSelection() {
     setLines([])
     setPendingGroupKey("")
     setPendingProductId("")
     setPendingQuantity("")
+    setPendingCoverId("")
   }
 
   function changeSource(nextSourceWorksiteId: string) {
@@ -261,10 +308,30 @@ export function DeliveryForm({
   function changeGroup(nextGroupKey: string) {
     setPendingGroupKey(nextGroupKey)
     setPendingQuantity("")
+    setPendingCoverId("")
     const group = stockGroups.find((candidate) => candidate.key === nextGroupKey)
     setPendingProductId(
       group && !requiresSizeChoice(group) ? group.choices[0]?.productId ?? "" : "",
     )
+  }
+
+  /** Cambiar de variante (talla) cambia de producto: la solicitud elegida era de otro. */
+  function changePendingProduct(nextProductId: string) {
+    setPendingProductId(nextProductId)
+    setPendingQuantity("")
+    setPendingCoverId("")
+  }
+
+  /** Elegir la solicitud que se cierra fija la cantidad: la entrega tiene que ser exactamente lo pedido. */
+  function changeCover(value: string) {
+    if (value === NO_COVER_REQUEST) {
+      setPendingCoverId("")
+      return
+    }
+    const candidate = coverCandidates.find((option) => option.requestItemId === value)
+    if (!candidate) return
+    setPendingCoverId(candidate.requestItemId)
+    setPendingQuantity(String(candidate.quantity))
   }
 
   function changeWorker(nextWorkerId: string) {
@@ -274,6 +341,20 @@ export function DeliveryForm({
     if (worker && worker.worksiteId !== sourceWorksiteId) {
       setSourceWorksiteId(worker.worksiteId)
       resetSelection()
+      return
+    }
+    // Una solicitud pedida para otro trabajador no se puede cerrar con esta entrega: la línea se
+    // quita a la vista (y se dice), en vez de soltarle el vínculo en silencio o dejar que el
+    // servidor la rechace al final.
+    const wrongWorker = lines.filter((line) => {
+      const cover = line.requestItemId ? coverByRequestItemId.get(line.requestItemId) : undefined
+      return cover?.workerId && cover.workerId !== nextWorkerId
+    })
+    if (wrongWorker.length > 0) {
+      setLines((current) => current.filter((line) => !wrongWorker.includes(line)))
+      toast.error(
+        `Se quitó ${wrongWorker.length === 1 ? "una línea" : `${wrongWorker.length} líneas`}: la solicitud que cubría es de otro trabajador.`,
+      )
     }
   }
 
@@ -288,11 +369,20 @@ export function DeliveryForm({
       toast.error(`Stock disponible: ${formatQty(selectedPendingProduct.stockQuantity, selectedPendingProduct.unitOfMeasure)}`)
       return
     }
-    const linkedRequestItemId = initialRequestItemId
-      && selectedPendingProduct.productId === initialProductId
-      && !lines.some((line) => line.requestItemId === initialRequestItemId)
-      ? initialRequestItemId
-      : null
+    // La solicitud elegida manda: cierra con lo pedido, ni más ni menos. Si no hay, el vínculo de
+    // «EPP por entregar» (recibido en faena) sigue como antes.
+    if (selectedCover && quantity !== selectedCover.quantity) {
+      toast.error(`Para cerrar ${selectedCover.requestCode} entrega exactamente ${formatQty(selectedCover.quantity, selectedCover.unitOfMeasure)}`)
+      return
+    }
+    const linkedRequestItemId = selectedCover
+      ? selectedCover.requestItemId
+      : initialRequestItemId
+        && !initialCoverId
+        && selectedPendingProduct.productId === initialProductId
+        && !lines.some((line) => line.requestItemId === initialRequestItemId)
+        ? initialRequestItemId
+        : null
     setLines((current) => [
       ...current,
       {
@@ -310,6 +400,7 @@ export function DeliveryForm({
     setPendingGroupKey("")
     setPendingProductId("")
     setPendingQuantity("")
+    setPendingCoverId("")
   }
 
   function updateLine(productId: string, patch: Partial<DeliveryLine>) {
@@ -347,6 +438,8 @@ export function DeliveryForm({
     const product = availableStock.find((candidate) => candidate.productId === productId)
     setLines((current) => current.map((line) => {
       if (line.productId !== productId) return line
+      // Una línea que cierra una solicitud lleva exactamente lo pedido (el campo no se edita; esto es la red).
+      if (line.requestItemId && coverByRequestItemId.has(line.requestItemId)) return line
       const maxQuantity = product?.stockQuantity ?? line.quantity
       const nextQuantity = Number.isFinite(quantity) ? Math.min(Math.max(quantity, 0), maxQuantity) : 0
       return { ...line, quantity: nextQuantity }
@@ -486,7 +579,7 @@ export function DeliveryForm({
                 ? `Talla habitual ${selectedGroup.habitualSize}: sin stock en esta bodega.`
                 : undefined}
             >
-              <Select value={pendingProductId} onValueChange={setPendingProductId}>
+              <Select value={pendingProductId} onValueChange={changePendingProduct}>
                 <SelectTrigger id="deliveryProductSize">
                   <SelectValue placeholder="Selecciona la variante" />
                 </SelectTrigger>
@@ -521,7 +614,8 @@ export function DeliveryForm({
               max={selectedPendingProduct?.stockQuantity}
               value={pendingQuantity}
               onChange={(event) => setPendingQuantity(event.target.value)}
-              disabled={!selectedPendingProduct}
+              // Cerrar una solicitud exige entregar exactamente lo pedido: la cantidad ya viene fija.
+              disabled={!selectedPendingProduct || Boolean(selectedCover)}
               className="tabular-nums"
             />
           </Field>
@@ -531,6 +625,37 @@ export function DeliveryForm({
           </Button>
         </div>
 
+        {/* SRE-3: lo que hay en bodega puede cerrar un pedido abierto. Sólo se ofrece cuando este
+            producto, en esta bodega y para este trabajador, cubre entera alguna solicitud. */}
+        {coverCandidates.length > 0 && (
+          <div className="mt-3">
+            <Field
+              label="Solicitud que cierra esta entrega"
+              htmlFor="deliveryCoverRequest"
+              helper={selectedCover
+                ? `Entrega exactamente ${formatQty(selectedCover.quantity, selectedCover.unitOfMeasure)} y deja ${selectedCover.requestCode} cubierta: Compras ya no la compra.`
+                : "Hay pedidos abiertos de este producto que el stock cubre completos. Elige uno para cerrarlo con esta entrega, o sigue sin solicitud."}
+            >
+              <Select value={selectedCover?.requestItemId ?? NO_COVER_REQUEST} onValueChange={changeCover}>
+                <SelectTrigger id="deliveryCoverRequest">
+                  <SelectValue placeholder="Entrega libre (sin solicitud)" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_COVER_REQUEST}>Entrega libre (sin solicitud)</SelectItem>
+                  {coverCandidates.map((candidate) => (
+                    <SelectItem key={candidate.requestItemId} value={candidate.requestItemId}>
+                      {candidate.requestCode} · {formatQty(candidate.quantity, candidate.unitOfMeasure)}
+                      {candidate.requesterName ? ` · pedida por ${candidate.requesterName}` : ""}
+                      {candidate.workerName ? ` · para ${candidate.workerName}` : ""}
+                      {` · ${COVER_STATUS_LABEL[candidate.status]}`}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
+        )}
+
         {lines.length === 0 ? (
           <p className="mt-4 rounded-[var(--radius-lg)] border border-dashed border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-3 text-sm text-[var(--color-text-muted)]">
             Agrega uno o más productos con stock para continuar.
@@ -539,6 +664,7 @@ export function DeliveryForm({
           <ul className="mt-4 divide-y divide-[var(--color-border)] overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)]">
             {lines.map((line) => {
               const product = availableStock.find((candidate) => candidate.productId === line.productId)
+              const coveredRequest = line.requestItemId ? coverByRequestItemId.get(line.requestItemId) : undefined
               return (
                 <li key={line.productId} className="px-3 py-3">
                   <div className="flex items-center gap-3">
@@ -554,6 +680,11 @@ export function DeliveryForm({
                     <p className="mt-0.5 text-xs text-[var(--color-text-subtle)]">
                       {product?.productSku ? `${product.productSku} · ` : ""}Disponible: {formatQty(product?.stockQuantity ?? 0, product?.unitOfMeasure ?? "unidad")}
                     </p>
+                    {coveredRequest && (
+                      <p className="mt-0.5 text-xs font-medium text-[var(--color-success-ink)]">
+                        Cierra la solicitud {coveredRequest.requestCode}: Compras ya no la compra.
+                      </p>
+                    )}
                   </div>
                   <Input
                     aria-label={`Cantidad de ${product?.displayName ?? product?.productName ?? line.productId}${product?.sizeLabel ? ` talla ${product.sizeLabel}` : ""}`}
@@ -563,6 +694,8 @@ export function DeliveryForm({
                     max={product?.stockQuantity}
                     value={line.quantity || ""}
                     onChange={(event) => updateLineQuantity(line.productId, event.target.value)}
+                    // Una línea que cierra una solicitud lleva exactamente lo pedido.
+                    disabled={Boolean(coveredRequest)}
                     className="w-24 tabular-nums"
                   />
                   <Button

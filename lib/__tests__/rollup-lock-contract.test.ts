@@ -66,6 +66,9 @@ describe("contrato del lock del rollup (DAT-1)", () => {
       "lib/services/item-state-module/approval.ts",
       "lib/services/item-state-module/purchase-order.ts",
       "lib/services/item-state-module/receiving.ts",
+      // SRE-2: la cobertura con stock cierra la línea (y la reabre al anular la entrega). Mismo orden: ítem y
+      // después padre, antes de mutar; cada función lo toma ella misma.
+      "lib/services/item-state-module/stock-cover.ts",
       "lib/services/purchasing-module/purchase-orders-delete.ts",
       "lib/services/purchasing-module/purchase-orders-status.ts",
       "lib/services/purchasing-module/receiving.ts",

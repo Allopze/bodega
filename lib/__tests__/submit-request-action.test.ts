@@ -39,6 +39,9 @@ vi.mock("@/lib/services/notifications", () => ({
   notifySafe: vi.fn(),
 }))
 vi.mock("@/lib/services/requests-draft", () => ({ createSubmittedRequest: mockCreateSubmitted }))
+// SRE-4: «Pedir entrega a bodega» avisa a quienes entregan; lo que hace ese aviso se prueba aparte (pglite).
+const mockAskWarehouse = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock("@/lib/services/stock-delivery-request-notify", () => ({ notifyWarehouseDeliveryRequest: mockAskWarehouse }))
 vi.mock("@/lib/services/repuestos", () => ({
   submitRepuestoRequest: mockSubmitRepuesto,
   persistRepuestoDraft: mockPersistRepuestoDraft,
@@ -157,6 +160,60 @@ describe("submitRequest — creación directa (EPP/otro)", () => {
 
     expect(redirect).toHaveBeenCalledWith("/solicitudes/req-nueva")
     expect(getUserIdsWithPermission).not.toHaveBeenCalled()
+  })
+
+  describe("«Pedir entrega a bodega» (SRE-4)", () => {
+    it("después de crear la solicitud, avisa a bodega con quién la pidió y a qué faena pertenece", async () => {
+      mockAuthFn.mockResolvedValueOnce(makeSession())
+
+      await expect(submitRequest(prevState, makeCreateFormData({ askWarehouseDelivery: "1", eppStockConfirmation: "token-firmado" })))
+        .rejects.toThrow("NEXT_REDIRECT")
+
+      expect(mockAskWarehouse).toHaveBeenCalledTimes(1)
+      expect(mockAskWarehouse).toHaveBeenCalledWith({
+        requestId: "req-nueva", requestCode: "SOL-2026-0007", worksiteId: "ws-1", actorUserId: "user-1", actorName: "User",
+      })
+      // La marca es sólo transporte: no cambia lo que se crea ni la clave de envío.
+      expect(mockCreateSubmitted).toHaveBeenCalledWith(
+        "user-1", "user@test.cl", expect.objectContaining({ worksiteId: "ws-1" }),
+        { submissionKey: "submission-key-123456", confirmationToken: "token-firmado" },
+      )
+    })
+
+    it("sin la marca (continuar con la compra) no avisa a bodega: seguir comprando no pide motivo ni entrega", async () => {
+      mockAuthFn.mockResolvedValueOnce(makeSession())
+      await expect(submitRequest(prevState, makeCreateFormData())).rejects.toThrow("NEXT_REDIRECT")
+      expect(mockAskWarehouse).not.toHaveBeenCalled()
+    })
+
+    it("un reintento ya creado no vuelve a avisar", async () => {
+      mockAuthFn.mockResolvedValueOnce(makeSession())
+      mockCreateSubmitted.mockResolvedValueOnce({ kind: "created", requestId: "req-nueva", code: "SOL-2026-0007", replayed: true })
+
+      await expect(submitRequest(prevState, makeCreateFormData({ askWarehouseDelivery: "1" }))).rejects.toThrow("NEXT_REDIRECT")
+
+      expect(mockAskWarehouse).not.toHaveBeenCalled()
+    })
+
+    it("si el stock cambió y el servidor vuelve a mostrar el aviso, todavía no se creó nada: no avisa", async () => {
+      mockAuthFn.mockResolvedValueOnce(makeSession())
+      mockCreateSubmitted.mockResolvedValueOnce({
+        kind: "epp-stock-warning", confirmationToken: "nuevo-token", worksiteName: "Faena Norte",
+        items: [{ productId: "p", productName: "Casco", requestedQuantity: 2, availableQuantity: 5, locationName: "Faena Norte", coverage: "total" }],
+      })
+
+      const result = await submitRequest(prevState, makeCreateFormData({ askWarehouseDelivery: "1" }))
+
+      expect(result.ok).toBe(true)
+      expect(redirect).not.toHaveBeenCalled()
+      expect(mockAskWarehouse).not.toHaveBeenCalled()
+    })
+
+    it("una marca distinta de «1» no cuenta", async () => {
+      mockAuthFn.mockResolvedValueOnce(makeSession())
+      await expect(submitRequest(prevState, makeCreateFormData({ askWarehouseDelivery: "true" }))).rejects.toThrow("NEXT_REDIRECT")
+      expect(mockAskWarehouse).not.toHaveBeenCalled()
+    })
   })
 
   it("rechaza a quien no puede crear ese tipo de solicitud", async () => {

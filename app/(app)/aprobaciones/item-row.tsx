@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { CheckCircle, XCircle } from "@phosphor-icons/react"
+import { CheckCircle, Package, XCircle } from "@phosphor-icons/react"
 import { MetaBadge, StateBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -126,6 +126,20 @@ export function ItemRow({
               <span>Para: {formatDate(item.requiredDate)}</span>
             )}
           </div>
+
+          {/* SRE-10 (M23, D40): lo que ya hay en bodega, antes de aprobar la compra. Sólo la cantidad
+              agregada; aprobar la compra sigue permitido (D38): informa, no frena. */}
+          {item.stockAvailable != null && item.stockAvailable > 0 && (
+            <p className="mt-1.5 flex items-start gap-1.5 text-xs text-[var(--color-info-ink)]" data-testid={`approval-stock-${item.id}`}>
+              <Package size={13} aria-hidden className="mt-px shrink-0" />
+              <span>
+                Hay <strong>{formatQty(item.stockAvailable, item.unitOfMeasure)}</strong> en la bodega de la faena
+                {item.stockAvailable >= item.quantity
+                  ? " · alcanza para lo que se pide: antes de comprar, revisa si basta con entregarlo desde bodega"
+                  : " · cubre una parte de lo que se pide"}
+              </span>
+            </p>
+          )}
 
           {item.notes && (
             <p className="mt-1 text-xs text-[var(--color-text-subtle)] leading-snug">

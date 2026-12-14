@@ -33,6 +33,13 @@ export interface ApprovalItem {
   attributes:            ApprovalAttribute[]
   suggestedSupplierName?: string | null
   supplierHint?:         string | null
+  /**
+   * SRE-10 (M23, D40): cuánto hay de este producto en la bodega de la faena de la solicitud, SÓLO la
+   * cantidad agregada (lectura sin bloqueo, `readStockGlance`): el aprobador la ve aunque no tenga
+   * `warehouse:view_stock`, porque no abre ubicación, kárdex ni valor. `null`/ausente = no hay stock
+   * (o el producto no es físico de catálogo): no hay nada que decir.
+   */
+  stockAvailable?:       number | null
 }
 
 export interface ApprovalRequest {
