@@ -160,3 +160,47 @@ export function capaOverdueText(status: string, targetDate: string, today: strin
   if (!Number.isFinite(days) || days <= 0) return null
   return days === 1 ? "plazo vencido hace 1 día" : `plazo vencido hace ${days} días`
 }
+
+export type CapaNextStep = {
+  /** Estado al que lleva el paso. */
+  to: CapaStatus
+  /** Verbo del botón: lo que la persona hace, no el estado que queda. */
+  verb: string
+  /** Permiso que exige ese paso (el mismo que `assertCapaTransition` y la acción). */
+  permission: string
+}
+
+/** Estado → siguiente paso del camino feliz. `closed` y `cancelled` no tienen. */
+const CAPA_NEXT_STEP: Partial<Record<CapaStatus, CapaNextStep>> = {
+  pending: { to: "in_progress", verb: "Iniciar", permission: "prevention:capa:complete" },
+  reopened: { to: "in_progress", verb: "Retomar", permission: "prevention:capa:complete" },
+  in_progress: { to: "pending_verification", verb: "Completar", permission: "prevention:capa:complete" },
+  pending_verification: { to: "verified", verb: "Verificar", permission: "prevention:capa:verify" },
+  verified: { to: "closed", verb: "Cerrar", permission: "prevention:capa:close" },
+}
+
+export function capaNextStep(status: string): CapaNextStep | null {
+  return CAPA_NEXT_STEP[status as CapaStatus] ?? null
+}
+
+/**
+ * Segregación de funciones al verificar: quien creó, es responsable o completó
+ * la acción no la verifica, salvo con el permiso de excepción y un motivo de
+ * 10 caracteres. La PPA se exime (su flujo segrega por permiso, no por persona).
+ * `null` = puede verificar; `blocked` = no tiene el permiso de excepción;
+ * `needs_reason` = lo tiene pero falta el motivo.
+ */
+export function capaVerificationConflict(args: {
+  sourceType?: string
+  creatorUserId: string
+  responsibleUserId?: string | null
+  completedByUserId?: string | null
+  actorUserId: string
+  permissions: readonly string[]
+  segregationExceptionReason?: string
+}): "blocked" | "needs_reason" | null {
+  if (args.sourceType === "ppa") return null
+  if (![args.creatorUserId, args.responsibleUserId, args.completedByUserId].includes(args.actorUserId)) return null
+  if (!args.permissions.includes("prevention:capa:override_segregation")) return "blocked"
+  return (args.segregationExceptionReason?.trim().length ?? 0) < 10 ? "needs_reason" : null
+}

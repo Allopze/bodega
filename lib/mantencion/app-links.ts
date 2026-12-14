@@ -1,4 +1,4 @@
-/** Enlaces a la app del mecánico (`/m/mantencion`). */
+/** Enlaces a la app del mecánico (`/m/mantencion`). Un aviso para quien usa la app debe abrir ahí, no la página de PC. */
 export const MANT_APP_PATH = "/m/mantencion"
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

@@ -85,6 +85,13 @@ export const NOTIFICATION_TYPE_LABELS: Record<string, string> = {
   mant_np_rejected: "Línea de nota de pedido rechazada",
   mant_np_stock_pending: "Nota de pedido sin stock",
   mant_np_arrived: "Nota de pedido recibida en faena",
+  mant_record_observed: "Registro observado",
+  mant_record_replied: "Observación respondida",
+  mant_record_voided: "Registro anulado",
+  mant_np_status: "Estado de nota de pedido",
+  mant_sync_rejected: "Registro rechazado al sincronizar",
+  mant_correction_requested: "Corrección solicitada",
+  request_item_stock_covered: "Línea cubierta con stock",
 }
 
 /** Etiqueta del tipo de aviso. Un valor nuevo se humaniza, no se imprime en crudo. */

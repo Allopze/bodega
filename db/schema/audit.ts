@@ -159,6 +159,14 @@ export type NotificationType =
   | "mant_np_rejected"           // línea rechazada → el mecánico que la pidió
   | "mant_np_stock_pending"      // faltó stock al sincronizar un registro → quienes concilian (mant:np:manage)
   | "mant_np_arrived"           // línea de una NP SIN OT llegó a la faena → quien la pidió (dedupe por recepción y nota)
+  // Avisos por traspaso (B-AV, 2026-12). Sin migración: `type` es texto. Los emiten los paquetes MEC-*/SRE-*.
+  | "mant_record_observed"       // el supervisor observó un registro → el mecánico que lo firmó
+  | "mant_record_replied"        // el mecánico respondió la observación → quien observó
+  | "mant_record_voided"         // registro anulado → el mecánico que lo firmó
+  | "mant_np_status"             // la nota de pedido cambió de estado → quien la pidió
+  | "mant_sync_rejected"         // la sincronización rechazó un registro → el mecánico
+  | "mant_correction_requested"  // piden corregir un registro firmado → el mecánico
+  | "request_item_stock_covered" // el stock cubrió una línea de solicitud → quien la pidió
 
 export const notifications = pgTable("notifications", {
   id:           text("id").primaryKey(),

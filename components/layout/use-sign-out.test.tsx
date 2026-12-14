@@ -75,6 +75,18 @@ describe("useSignOut", () => {
     localStorage.clear()
   })
 
+  it("borra los borradores chome:draft:* de local y session sin tocar claves ajenas", async () => {
+    localStorage.setItem("chome:draft:solicitud:u-1", "{}")
+    sessionStorage.setItem("chome:draft:publico", "{}")
+    localStorage.setItem("chome:otra-cosa", "se queda")
+    const { result } = renderHook(() => useSignOut())
+    await act(async () => { await result.current.handleSignOut() })
+    expect(localStorage.getItem("chome:draft:solicitud:u-1")).toBeNull()
+    expect(sessionStorage.getItem("chome:draft:publico")).toBeNull()
+    expect(localStorage.getItem("chome:otra-cosa")).toBe("se queda")
+    localStorage.clear()
+  })
+
   it("purga los borradores de incidentes y RE-20 antes de cerrar la sesión", async () => {
     const order: string[] = []
     mocks.purgeIncidentOfflineData.mockImplementation(async () => { order.push("incidentes") })
