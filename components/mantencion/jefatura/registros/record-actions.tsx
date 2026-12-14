@@ -16,7 +16,26 @@ import { useLocalStorageState } from "@/lib/hooks/use-local-storage-state"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
 import type { MantRecordStatus, MantReview } from "@/lib/mantencion/types"
-import { exportRecordAction, markRecordReviewedAction, observeRecordAction, requestVoidRecordAction, voidRecordAction } from "@/app/(app)/mantencion/registros/[id]/actions"
+import { exportRecordAction, markRecordReviewedAction, observeRecordAction, requestVoidRecordAction, voidRecordAction, voidRecordAndReopenWorkOrderAction } from "@/app/(app)/mantencion/registros/[id]/actions"
+
+/**
+ * La OT del registro cuando ya salió de taller (MEC-COR-2): anular el registro se rechaza mientras la OT siga fuera, así que «Anular»
+ * pasa a «Anular y reabrir la OT», en un solo diálogo. `transition` dice cómo vuelve (reabrir una cerrada, o devolver una «por recibir»
+ * o «por conformidad»); `canReturn`, si quien mira tiene el permiso de ESE acto (la jefatura reabre y devuelve la recepción, pero la
+ * conformidad la da la administración de contrato). El servidor lo vuelve a exigir.
+ */
+export interface RecordWorkOrderReturn {
+  folio: string
+  transition: "reopen" | "reject_receipt" | "reject_conformity"
+  canReturn: boolean
+}
+
+/** Lo que le pasa a la OT al anular el registro, en palabras de quien lo hace. */
+export function workOrderReturnText({ folio, transition }: Pick<RecordWorkOrderReturn, "folio" | "transition">): string {
+  const where = transition === "reopen" ? "está cerrada" : transition === "reject_receipt" ? "está «Por recibir»" : "está «Por conformidad»"
+  const how = transition === "reopen" ? "Se reabre" : "Se devuelve"
+  return `La OT ${folio} ${where}: ya salió de taller. ${how} y vuelve a «En taller» con su mecánico, y después se anula el registro. El mecánico recibe los dos avisos y registra el trabajo de nuevo.`
+}
 
 export interface RecordActionsProps {
   recordId: string
@@ -37,6 +56,11 @@ export interface RecordActionsProps {
    * `canVoid`.
    */
   canRequestVoid?: boolean
+  /**
+   * La OT del registro, si ya salió de taller: «Anular» se vuelve «Anular y reabrir la OT» (MEC-COR-2). `null` o ausente: la OT está en
+   * taller (o no hay OT) y se anula como siempre.
+   */
+  workOrderReturn?: RecordWorkOrderReturn | null
   /**
   * Adónde lleva «Crear registro corregido» (la app del mecánico, con la OT si la hay). `null` cuando quien mira
    * no puede abrir la app del mecánico: entonces no se ofrece.
@@ -114,7 +138,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
  * (UIUX-105): una «r» pulsada sin querer cerraba observaciones abiertas y pasaba al
  * siguiente registro sin vuelta atrás.
  */
-export function RecordActions({ recordId, folio, status, review, canExport, canObserve, canReview, ownReviewNote = null, canVoid, canRequestVoid = false, correctHref, queue }: RecordActionsProps) {
+export function RecordActions({ recordId, folio, status, review, canExport, canObserve, canReview, ownReviewNote = null, canVoid, canRequestVoid = false, workOrderReturn = null, correctHref, queue }: RecordActionsProps) {
   const router = useRouter()
   const barRef = React.useRef<HTMLDivElement | null>(null)
   const primaryRef = React.useRef<HTMLButtonElement | null>(null)
@@ -304,22 +328,32 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
         </DialogContent>
       </Dialog>
 
+      {/* MEC-COR-2: con la OT ya fuera de taller, la anulación se rechaza; aquí la OT vuelve a taller y el registro se anula en el mismo paso. */}
       <ConfirmDialog
         open={voidOpen}
         onOpenChange={setVoidOpen}
-        title={`Anular ${label}`}
+        title={workOrderReturn ? `Anular ${label} y reabrir la OT` : `Anular ${label}`}
         description="Queda visible como anulado y deja de contar en lecturas, estado de equipos y el Panel. Si el registro descontó repuestos de la bodega, vuelven al stock. No se puede deshacer."
         variant="destructive"
-        confirmLabel="Anular registro"
+        confirmLabel={workOrderReturn ? "Anular y reabrir la OT" : "Anular registro"}
+        confirmDisabled={workOrderReturn !== null && !workOrderReturn.canReturn}
         reasonLabel="Motivo de la anulación"
         reasonPlaceholder="Por ejemplo: se registró en el equipo equivocado."
         loading={voidOp.pending}
         error={voidOp.message}
         onConfirm={(reason) => voidOp.run(
-          () => voidRecordAction({ recordId, reason }),
+          () => (workOrderReturn ? voidRecordAndReopenWorkOrderAction({ recordId, reason }) : voidRecordAction({ recordId, reason })),
           () => { setVoidOpen(false); setAfterVoidOpen(true) },
         )}
-      />
+      >
+        {workOrderReturn ? (
+          <p className="px-1 pb-2 text-sm text-[var(--color-text)]">
+            {workOrderReturn.canReturn
+              ? workOrderReturnText(workOrderReturn)
+              : `La OT ${workOrderReturn.folio} ya salió de taller y tu cuenta no puede devolverla (reabrirla o rechazar la recepción o la conformidad, según su estado). Pídele a quien puede que la devuelva y anula el registro después.`}
+          </p>
+        ) : null}
+      </ConfirmDialog>
 
       {/* AR-10: la supervisión no anula; deja el pedido con su motivo y la jefatura de la faena lo recibe como aviso. */}
       <ConfirmDialog

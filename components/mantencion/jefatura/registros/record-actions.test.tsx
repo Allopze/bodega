@@ -7,6 +7,8 @@ const downloaded = vi.fn()
 const observeRecordAction = vi.hoisted(() => vi.fn())
 const markReviewedAction = vi.hoisted(() => vi.fn())
 const requestVoidRecordAction = vi.hoisted(() => vi.fn())
+const voidRecordAction = vi.hoisted(() => vi.fn())
+const voidAndReopenAction = vi.hoisted(() => vi.fn())
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }))
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }))
@@ -15,13 +17,14 @@ vi.mock("@/app/(app)/mantencion/registros/[id]/actions", () => ({
   markRecordReviewedAction: (...args: unknown[]) => markReviewedAction(...args),
   observeRecordAction,
   requestVoidRecordAction,
-  voidRecordAction: vi.fn(),
+  voidRecordAction,
+  voidRecordAndReopenWorkOrderAction: voidAndReopenAction,
 }))
 vi.mock("@/lib/toast", () => ({ toast: toastMock }))
 // La descarga real crea un <a> con data URI; aquí sólo importa que se pida con el nombre correcto.
 HTMLAnchorElement.prototype.click = function click(this: HTMLAnchorElement) { downloaded(this.download) }
 
-const { RecordActions, isReviewShortcut } = await import("./record-actions")
+const { RecordActions, isReviewShortcut, workOrderReturnText } = await import("./record-actions")
 
 const BASE = {
   recordId: "rec-1", folio: "MP-BIO-0001", status: "vigente" as const, review: "pendiente" as const,
@@ -133,6 +136,70 @@ describe("RecordActions: pedir la anulación (AR-10)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Enviar pedido" }))
     expect(await screen.findByText("No encontramos ese registro.")).toBeTruthy()
     expect(toastMock.success).not.toHaveBeenCalled()
+  })
+})
+
+describe("RecordActions: anular y reabrir la OT (MEC-COR-2)", () => {
+  const voidable = { ...BASE, canVoid: true }
+  const order = (overrides: Partial<{ folio: string; transition: "reopen" | "reject_receipt" | "reject_conformity"; canReturn: boolean }> = {}) =>
+    ({ folio: "OT-BIO-0007", transition: "reopen" as const, canReturn: true, ...overrides })
+
+  it("con la OT en taller (o sin OT) «Anular» es el de siempre: no habla de la OT y llama a la acción de siempre", async () => {
+    voidRecordAction.mockResolvedValue({ ok: true, message: "Registro MP-BIO-0001 anulado." })
+    render(<RecordActions {...voidable} workOrderReturn={null} />)
+    fireEvent.click(screen.getByRole("button", { name: "Anular" }))
+    const dialog = screen.getByRole("dialog")
+    expect(dialog.textContent).toContain("Anular MP-BIO-0001")
+    expect(dialog.textContent).not.toContain("reabrir la OT")
+    fireEvent.change(screen.getByLabelText(/Motivo de la anulación/), { target: { value: "Se registró en el equipo equivocado" } })
+    fireEvent.click(screen.getByRole("button", { name: "Anular registro" }))
+    await waitFor(() => expect(voidRecordAction).toHaveBeenCalledWith({ recordId: "rec-1", reason: "Se registró en el equipo equivocado" }))
+    expect(voidAndReopenAction).not.toHaveBeenCalled()
+  })
+
+  it("con la OT ya fuera de taller es UN diálogo: dice qué le pasa a la OT, y confirma las dos cosas con el mismo motivo", async () => {
+    voidAndReopenAction.mockResolvedValue({ ok: true, message: "La OT OT-BIO-0007 volvió a taller y el registro MP-BIO-0001 quedó anulado." })
+    render(<RecordActions {...voidable} workOrderReturn={order()} />)
+    fireEvent.click(screen.getByRole("button", { name: "Anular" }))
+    const dialog = screen.getByRole("dialog")
+    expect(dialog.textContent).toContain("Anular MP-BIO-0001 y reabrir la OT")
+    expect(dialog.textContent).toContain(workOrderReturnText({ folio: "OT-BIO-0007", transition: "reopen" }))
+    expect(dialog.textContent).toContain("La OT OT-BIO-0007 está cerrada: ya salió de taller. Se reabre y vuelve a «En taller» con su mecánico, y después se anula el registro.")
+    // El botón no se habilita sin motivo (el umbral único del repo).
+    const confirm = screen.getByRole("button", { name: "Anular y reabrir la OT" }) as HTMLButtonElement
+    expect(confirm.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText(/Motivo de la anulación/), { target: { value: "Se registró el odómetro de otro equipo" } })
+    expect(confirm.disabled).toBe(false)
+    fireEvent.click(confirm)
+    await waitFor(() => expect(voidAndReopenAction).toHaveBeenCalledWith({ recordId: "rec-1", reason: "Se registró el odómetro de otro equipo" }))
+    expect(voidRecordAction).not.toHaveBeenCalled()
+    // Y como siempre, después de anular se ofrece crear el registro corregido.
+    expect(await screen.findByText("Registro anulado")).toBeTruthy()
+  })
+
+  it("«por recibir» y «por conformidad» dicen «se devuelve», no «se reabre»", () => {
+    expect(workOrderReturnText({ folio: "OT-BIO-0007", transition: "reject_receipt" })).toContain("está «Por recibir»: ya salió de taller. Se devuelve y vuelve a «En taller»")
+    expect(workOrderReturnText({ folio: "OT-BIO-0007", transition: "reject_conformity" })).toContain("está «Por conformidad»: ya salió de taller. Se devuelve y vuelve a «En taller»")
+  })
+
+  it("quien no puede devolver la OT (la jefatura no da la conformidad) lo lee antes de escribir nada y no puede confirmar", () => {
+    render(<RecordActions {...voidable} workOrderReturn={order({ transition: "reject_conformity", canReturn: false })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Anular" }))
+    const dialog = screen.getByRole("dialog")
+    expect(dialog.textContent).toContain("La OT OT-BIO-0007 ya salió de taller y tu cuenta no puede devolverla")
+    fireEvent.change(screen.getByLabelText(/Motivo de la anulación/), { target: { value: "Se registró el odómetro de otro equipo" } })
+    expect((screen.getByRole("button", { name: "Anular y reabrir la OT" }) as HTMLButtonElement).disabled).toBe(true)
+    expect(voidAndReopenAction).not.toHaveBeenCalled()
+  })
+
+  it("si el servidor rechaza, el motivo se lee dentro del diálogo, que sigue abierto", async () => {
+    voidAndReopenAction.mockResolvedValue({ ok: false, message: "La OT OT-BIO-0007 volvió a taller, pero el registro no se pudo anular: No se pudo devolver el repuesto a la bodega. Anúlalo desde su detalle." })
+    render(<RecordActions {...voidable} workOrderReturn={order()} />)
+    fireEvent.click(screen.getByRole("button", { name: "Anular" }))
+    fireEvent.change(screen.getByLabelText(/Motivo de la anulación/), { target: { value: "Se registró el odómetro de otro equipo" } })
+    fireEvent.click(screen.getByRole("button", { name: "Anular y reabrir la OT" }))
+    expect(await screen.findByText(/volvió a taller, pero el registro no se pudo anular/)).toBeTruthy()
+    expect(screen.queryByText("Registro anulado")).toBeNull()
   })
 })
 

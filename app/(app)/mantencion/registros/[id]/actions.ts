@@ -10,7 +10,9 @@ import { confirmRecordMilestone } from "@/lib/services/mantencion/milestones-con
 import { markRecordReviewed, markRecordsReviewed, observeRecord, requestVoidRecord, voidRecord, type MarkRecordsReviewedResult } from "@/lib/services/mantencion/record-lifecycle"
 import { withoutNotify } from "@/lib/services/mantencion/record-notifications"
 import type { MantActionResult } from "@/lib/services/mantencion/result"
-import { revalidateQueueOfRecords } from "@/lib/services/mantencion/queue-revalidation"
+import { voidRecordAndReopenWorkOrder } from "@/lib/services/mantencion/record-void-reopen"
+import { revalidateQueueOfRecords, revalidateQueueOfWorkOrder } from "@/lib/services/mantencion/queue-revalidation"
+import { actorFromSession } from "@/lib/services/mantencion/work-orders/action-support"
 import { parseRecordFilters } from "@/lib/services/mantencion/records-filters"
 import { reasonSchema } from "@/lib/validation/reason-thresholds"
 
@@ -88,6 +90,32 @@ export async function voidRecordAction(input: { recordId: string; reason: string
   const result = withoutNotify(await voidRecord({ recordId: parsed.data.recordId, reason: parsed.data.reason, viewer: viewerFromSession(guard.session) }))
   if (result.ok) await revalidateRecord(parsed.data.recordId)
   return result
+}
+
+/**
+ * «Anular y reabrir la OT» en un solo diálogo (MEC-COR-2, A5): anular un registro cuya OT ya salió de taller se rechaza, así que aquí la
+ * OT vuelve a taller y después el registro se anula, en dos transacciones en serie. Pide `mant:records:void` EN el servidor; el permiso
+ * de devolver la OT (reabrir, recibir o dar conformidad según su estado) lo exige el servicio sobre ESA OT, y avisa antes de tocar
+ * nada si falta. Se refrescan el registro, la OT y las colas de los dos.
+ */
+export async function voidRecordAndReopenWorkOrderAction(input: { recordId: string; reason: string }): Promise<MantActionResult> {
+  const guard = await guardPermission("mant:records:void", "/mantencion/registros")
+  if (guard.error) return guard.error
+  const parsed = voidSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa el motivo.", field: "reason" }
+  const result = await voidRecordAndReopenWorkOrder({
+    recordId: parsed.data.recordId, reason: parsed.data.reason, viewer: viewerFromSession(guard.session), actor: actorFromSession(guard.session),
+  })
+  // También cuando la OT ya volvió a taller y el registro no se pudo anular: la ficha y las colas tienen que mostrar lo que sí cambió.
+  const reopenedOrder = result.ok ? (result.data.reopened ? result.data.workOrderId : null) : (result.reopened?.workOrderId ?? null)
+  if (result.ok) await revalidateRecord(parsed.data.recordId)
+  if (reopenedOrder) {
+    revalidatePath("/mantencion/ot")
+    revalidatePath(`/mantencion/ot/${reopenedOrder}`)
+    await revalidateQueueOfWorkOrder(reopenedOrder)
+    if (!result.ok) await revalidateRecord(parsed.data.recordId)
+  }
+  return result.ok ? { ok: true, message: result.message } : { ok: false, message: result.message, ...(result.field ? { field: result.field } : {}) }
 }
 
 /**
