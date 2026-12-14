@@ -24,7 +24,7 @@ const item = (overrides: Partial<PendingPurchaseItem> = {}): PendingPurchaseItem
 })
 
 const request = (items: PendingPurchaseItem[]): PendingPurchaseRequest => ({
-  id: "req-1", code: "SOL-0001", status: "approved", urgency: "normal", requestType: "epp", worksiteId: "ws-1",
+  id: "req-1", code: "SOL-0001", status: "approved", urgency: "normal", urgencyReason: null, requestType: "epp", worksiteId: "ws-1",
   worksiteName: "Faena Norte", requesterName: "Marta Pérez", date: "2026-12-01T10:00:00.000Z",
   pendingItemCount: items.filter((candidate) => candidate.stage === "pending_order").length, supplierNames: [], items,
 })

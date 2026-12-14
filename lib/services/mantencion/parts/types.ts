@@ -259,7 +259,8 @@ export type PartsNotePrefill = {
   /** Null: nota sin OT. La solicitud se arma sin OT. */
   workOrderId: string | null
   workOrderFolio: string | null
-  urgency: "high" | "critical"
+  /** Equipo detenido: crítica; urgente: alta; sin marca: normal (`partsNoteUrgency`). */
+  urgency: "normal" | "high" | "critical"
   items: Array<{
     partsNoteItemId: string
     productId: string | null

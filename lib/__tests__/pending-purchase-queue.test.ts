@@ -332,6 +332,39 @@ describe("cola de Compras — solicitudes aprobadas sin OC", () => {
     expect(byId.get("it-veh-c")?.vehicleLabel).toBeNull()
   })
 
+  it("F15: una solicitud de una nota de pedido dice por qué apura; sin nota o sin marca, no dice nada", async () => {
+    const notes = [
+      { id: "np-det", code: "NP-COLA-1", equipmentStopped: true, urgent: true },
+      { id: "np-urg", code: "NP-COLA-2", equipmentStopped: false, urgent: true },
+      { id: "np-rut", code: "NP-COLA-3", equipmentStopped: false, urgent: false },
+    ]
+    await inMemoryDb.insert(schema.mantPartsNotes).values(notes.map((note) => ({
+      ...note, worksiteId: WS, requestedByUserId: USER, destination: "taller", createdAt: now, updatedAt: now,
+    })))
+    await inMemoryDb.insert(schema.mantPartsNoteItems).values(notes.map((note) => ({
+      id: `${note.id}-l1`, noteId: note.id, description: "Filtro", quantity: 1, sortOrder: 0, createdAt: now,
+    })))
+    // Una solicitud por nota, y una que mezcla una línea urgente con una de equipo detenido (manda la más grave).
+    for (const [index, note] of notes.entries()) {
+      await seedRequest(`req-np-${note.id}`, `SOL-COLA-020${index}`, { status: "approved", urgency: note.equipmentStopped ? "critical" : note.urgent ? "high" : "normal" })
+      await seedItem(`it-np-${note.id}`, `req-np-${note.id}`, { status: "approved", name: "Filtro" })
+      await inMemoryDb.update(schema.purchaseRequestItems).set({ partsNoteItemId: `${note.id}-l1` }).where(eq(schema.purchaseRequestItems.id, `it-np-${note.id}`))
+    }
+    await seedRequest("req-np-mix", "SOL-COLA-0230", { status: "approved", urgency: "critical" })
+    await seedItem("it-np-mix-a", "req-np-mix", { status: "approved", name: "Filtro" })
+    await seedItem("it-np-mix-b", "req-np-mix", { status: "approved", name: "Correa", sortOrder: 1 })
+    await inMemoryDb.update(schema.purchaseRequestItems).set({ partsNoteItemId: "np-urg-l1" }).where(eq(schema.purchaseRequestItems.id, "it-np-mix-a"))
+    await inMemoryDb.update(schema.purchaseRequestItems).set({ partsNoteItemId: "np-det-l1" }).where(eq(schema.purchaseRequestItems.id, "it-np-mix-b"))
+
+    const reasonOf = async (code: string) => (await listPendingPurchaseRequests(undefined, { q: code }, { limit: 50, offset: 0 }))[0]!.urgencyReason
+    expect(await reasonOf("SOL-COLA-0200")).toBe("Equipo detenido")
+    expect(await reasonOf("SOL-COLA-0201")).toBe("Urgente")
+    expect(await reasonOf("SOL-COLA-0202")).toBeNull()
+    expect(await reasonOf("SOL-COLA-0230")).toBe("Equipo detenido")
+    // Una solicitud que no viene de una nota no tiene motivo.
+    expect(await reasonOf("SOL-COLA-0010")).toBeNull()
+  })
+
   it("un repuesto de catálogo dice su N° de parte una sola vez, con el rótulo del catálogo", async () => {
     await inMemoryDb.insert(schema.products).values({
       id: "rpt-cola", sku: "RPT-COLA", name: "Filtro de aceite", categoryId: "cat-repuestos",

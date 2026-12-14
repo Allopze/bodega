@@ -33,7 +33,11 @@ export interface RequestServiceInput {
   urgency:        "normal" | "high" | "critical"
   /** Despacho sugerido por el solicitante; la jefatura lo confirma al aprobar. */
   deliveryMode?:  string
-  requiredDate:   string
+  /**
+   * Fecha en que se necesita. Sólo la solicitud que arma «Aceptar y enviar a compra» desde una nota de pedido la deja en `null`
+   * (nadie declaró una: F15); el esquema de los formularios (`lib/validation/*`) sigue exigiéndola.
+   */
+  requiredDate:   string | null
   justification?: string | null
   items:          RequestItemInput[]
 }

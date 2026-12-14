@@ -9,6 +9,7 @@ import { TableRow, TableCell, TableCellNum } from "@/components/ui/table"
 import { StateBadge, MetaBadge, type StateMetaInput } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { PriorityBadge } from "@/components/ui/priority-badge"
+import { urgencyLabel } from "@/lib/urgency-labels"
 import { formatDate, formatQty } from "@/lib/utils"
 import type { PendingPurchaseItem, PendingPurchaseItemStage, PendingPurchaseRequest } from "@/lib/services/purchasing"
 import { UnavailableItemDialog } from "./unavailable-item-dialog"
@@ -33,7 +34,7 @@ const COLUMNS = [
   { key: "date",             label: "Fecha",      sortable: true,  width: "w-28" },
   { key: "requesterName",    label: "Solicita",   sortable: true,  width: "min-w-48" },
   { key: "worksiteName",     label: "Faena",      sortable: true,  width: "min-w-36" },
-  { key: "urgency",          label: "Urgencia",   sortable: true,  width: "w-24" },
+  { key: "urgency",          label: "Urgencia",   sortable: true,  width: "min-w-28" },
   { key: "pendingItemCount", label: "Ítems por comprar", sortable: true, numeric: true, width: "w-32" },
   { key: "supplier",         label: "Proveedor sugerido", sortable: false, width: "min-w-40" },
   { key: "status",           label: "Estado",     sortable: true,  width: "w-32" },
@@ -239,7 +240,13 @@ export function PendingPurchaseList({
                 <TableCell nowrap className="text-xs text-(--color-text-subtle)">{formatDate(request.date)}</TableCell>
                 <TableCell className="text-sm text-(--color-text-muted)">{request.requesterName}</TableCell>
                 <TableCell className="text-sm text-(--color-text-muted)">{request.worksiteName}</TableCell>
-                <TableCell><PriorityBadge priority={request.urgency} size="sm" /></TableCell>
+                <TableCell>
+                  <PriorityBadge priority={request.urgency} size="sm" />
+                  {/* F15: la urgencia sola no distingue un equipo detenido de una urgencia de rutina; el motivo sale de la nota de pedido. */}
+                  {request.urgencyReason && (
+                    <p className="mt-0.5 text-xs text-(--color-text-subtle)" data-testid={`urgency-reason-${request.id}`}>{request.urgencyReason}</p>
+                  )}
+                </TableCell>
                 <TableCellNum className="text-(--color-text)">{request.pendingItemCount}</TableCellNum>
                 <TableCell className="text-sm text-(--color-text-muted)">
                   {request.supplierNames.length > 0 ? request.supplierNames.join(", ") : "—"}
@@ -291,6 +298,12 @@ export function PendingPurchaseList({
                 </dd>
                 <dt className="text-(--color-text-subtle)">Fecha</dt>
                 <dd className="text-right font-mono tabular-nums text-(--color-text)">{formatDate(request.date)}</dd>
+                {request.urgencyReason && (
+                  <>
+                    <dt className="text-(--color-text-subtle)">Urgencia</dt>
+                    <dd className="text-right text-(--color-text)">{urgencyLabel(request.urgency)} · {request.urgencyReason}</dd>
+                  </>
+                )}
               </dl>
               <Button
                 type="button"

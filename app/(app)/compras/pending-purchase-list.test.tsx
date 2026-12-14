@@ -25,7 +25,7 @@ const baseItem = {
   orderCode: null, orderId: null, supplierName: null, vehicleLabel: null, stockAvailable: null,
 }
 const REQUEST: PendingPurchaseRequest = {
-  id: "req-1", code: "REP-2026-0001", status: "approved", urgency: "normal", requestType: "repuestos", worksiteId: "ws-1",
+  id: "req-1", code: "REP-2026-0001", status: "approved", urgency: "normal", urgencyReason: null, requestType: "repuestos", worksiteId: "ws-1",
   worksiteName: "Faena Norte", requesterName: "Aprobador", date: "2026-12-10", pendingItemCount: 1, supplierNames: [],
   items: [
     { ...baseItem, id: "ri-1", stage: "pending_order", fromNote: true },
@@ -78,5 +78,19 @@ describe("PendingPurchaseList — «No se consigue»", () => {
     const dialog = await screen.findByRole("dialog")
     expect(dialog).not.toHaveTextContent("nota de pedido")
     expect(dialog).toHaveTextContent("Quien pidió recibe el aviso con el motivo")
+  })
+})
+
+describe("PendingPurchaseList — motivo de la urgencia (F15)", () => {
+  it("una solicitud de una nota con el equipo detenido dice el motivo bajo la urgencia, en la tabla y en la tarjeta", () => {
+    render(<PendingPurchaseList requests={[{ ...REQUEST, urgency: "critical", urgencyReason: "Equipo detenido" }]} pendingItemCount={1} requestCount={1} canCreate />)
+    expect(screen.getByTestId("urgency-reason-req-1").textContent).toBe("Equipo detenido")
+    expect(screen.getByText("Crítica · Equipo detenido")).toBeTruthy()
+  })
+
+  it("sin motivo (urgencia normal o solicitud que no viene de una nota) no agrega nada", () => {
+    render(<PendingPurchaseList requests={[REQUEST]} pendingItemCount={1} requestCount={1} canCreate />)
+    expect(screen.queryByTestId("urgency-reason-req-1")).toBeNull()
+    expect(screen.queryByText(/Equipo detenido|Urgente/)).toBeNull()
   })
 })

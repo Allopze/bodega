@@ -948,7 +948,7 @@ describe("detalle de la NP: etapa, llegado, usado, compras y libre en la faena",
 })
 
 describe("prellenado de la solicitud de repuestos", () => {
-  it("urgencia crítica con el equipo detenido; sólo las líneas por resolver; exige administrar y alcance", async () => {
+  it("urgencia según la nota (detenido crítica, urgente alta, resto normal); sólo las líneas por resolver; exige administrar y alcance", async () => {
     const jefe = await viewerOf(IDS.jefe)
     const stopped = await createNote(IDS.mecBio, OT.a, {
       lines: [
@@ -975,8 +975,11 @@ describe("prellenado de la solicitud de repuestos", () => {
       { partsNoteItemId: deadBuy, productId: null, description: "Perno", quantity: 8, unitOfMeasure: "unidad", partNumber: null, chargeVehicleId: null, chargeVehicleLabel: null },
     ])
 
-    const calm = await createNote(IDS.mecBio, OT.asig, { equipmentStopped: false })
-    expect((await query.loadPartsNotePrefill(jefe, calm.noteId))?.urgency).toBe("high")
+    // F15: sin equipo detenido ni urgencia marcada la urgencia es normal; sólo «urgente» sube a alta (no a crítica).
+    const calm = await createNote(IDS.mecBio, OT.asig, { equipmentStopped: false, urgent: false })
+    expect((await query.loadPartsNotePrefill(jefe, calm.noteId))?.urgency).toBe("normal")
+    const hurried = await createNote(IDS.mecBio, OT.asig, { equipmentStopped: false, urgent: true })
+    expect((await query.loadPartsNotePrefill(jefe, hurried.noteId))?.urgency).toBe("high")
     expect((await query.loadPartsNotePrefill(jefe, calm.noteId))?.vehicleLabel).toBe("MQ-01")
     expect(await query.loadPartsNotePrefill(await viewerOf(IDS.mecBio), calm.noteId)).toBeNull()
     expect(await query.loadPartsNotePrefill(await viewerOf(IDS.supBio), (await createNote(IDS.mecCho, OT.cho)).noteId)).toBeNull()

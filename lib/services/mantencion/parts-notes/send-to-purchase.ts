@@ -9,7 +9,6 @@ import { deleteRequest } from "@/lib/services/requests-delete"
 import { approveRepuestoWithoutQuotation, persistRepuestoDraft, submitRepuestoRequest } from "@/lib/services/repuestos"
 import { getUserIdsWithPermission, notifyAfterCommit, notifyManyUser } from "@/lib/services/notifications"
 import { listSpareParts } from "@/lib/services/spare-parts-catalog"
-import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { viewerFromSession } from "../access"
 import { inWorksiteScope, NP_PERMISSIONS } from "./access"
 import { assertCanApprove, loadNoteContext, NoteRefusal, NOT_FOUND_NOTE } from "./context"
@@ -72,12 +71,6 @@ async function catalogPrices(productIds: ReadonlyArray<string | null>): Promise<
     if (price != null && price > 0) prices.set(part.id, Math.round(price))
   }
   return prices
-}
-
-/** El formulario de solicitudes no propone fecha: lo crítico se necesita hoy y lo demás, en tres días (nunca en el pasado, hora de Chile). */
-function defaultRequiredDate(urgency: "high" | "critical"): string {
-  const today = todayInChile()
-  return urgency === "critical" ? today : addDaysToPlainDate(today, 3)
 }
 
 async function requestCodeOf(requestId: string): Promise<string> {
@@ -175,7 +168,9 @@ export async function sendPartsNoteLinesToPurchase(
   const requestId = await persistRepuestoDraft(session, {
     worksiteId: requestWorksiteId,
     urgency: prefill.urgency,
-    requiredDate: defaultRequiredDate(prefill.urgency),
+    // F15: nadie declaró una fecha (la nota no la tiene), así que la solicitud no la inventa: con «hoy» una urgencia de rutina
+    // aparecía como vencida y lo detenido no se distinguía. La urgencia y el motivo dicen cuánto apura; la fecha queda vacía.
+    requiredDate: null,
     justification,
     items: lines.map((line, index) => ({
       productId: line.productId,
