@@ -80,7 +80,6 @@ export interface SyncPayloadPeek {
   workOrderId: string | null
   recordId: string | null
   noteId: string | null
-  worksiteId: string | null
   action: string | null
 }
 
@@ -92,7 +91,7 @@ const asRecord = (value: unknown): Record<string, unknown> => (value && typeof v
  */
 export function peekSyncPayload(kind: SyncRejectionKind, raw: unknown): SyncPayloadPeek {
   const body = asRecord(raw)
-  const peek: SyncPayloadPeek = { operationId: asText(body.id), vehicleId: asText(body.vehicleId), workOrderId: asText(body.workOrderId), recordId: asText(body.recordId), noteId: null, worksiteId: asText(body.worksiteId), action: null }
+  const peek: SyncPayloadPeek = { operationId: asText(body.id), vehicleId: asText(body.vehicleId), workOrderId: asText(body.workOrderId), recordId: asText(body.recordId), noteId: null, action: null }
   if (kind === "work_order") peek.action = asText(body.action, 20)
   if (kind === "workshop") peek.action = asText(body.kind, 20)
   if (kind === "request") {
@@ -131,4 +130,9 @@ export interface SyncRejectionRow {
   reviewed: boolean
   reviewedAt: string | null
   reviewedByName: string | null
+  /**
+   * Quien mira puede marcarlo «Revisado»: tiene `mant:ot:manage` Y la faena de la fila es suya (o es un rol global). Ver una fila de otra
+   * faena —por tener `mant:ot:view_all`— no da derecho a revisarla.
+   */
+  canReview: boolean
 }

@@ -117,6 +117,10 @@ describe("OtActions: diálogos y envío con expectedVersion", () => {
     fireEvent.click(submit)
     fireEvent.submit(submit.closest("form")!)
     expect(actions.conformWorkOrderAction).not.toHaveBeenCalled()
+    // Lo que falta lo trajo el servidor al cargar la ficha: «Actualizar» la vuelve a leer, sin cerrar el cuadro.
+    fireEvent.click(dialog.getByRole("button", { name: "Actualizar" }))
+    expect(refresh).toHaveBeenCalled()
+    expect(screen.getByRole("dialog")).toBeTruthy()
   })
 
   it("el aviso de faltantes es sólo de la conformidad: «Recibir equipo» no lo lleva", async () => {

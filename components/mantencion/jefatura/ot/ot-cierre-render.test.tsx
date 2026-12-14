@@ -72,6 +72,14 @@ describe("ficha de la OT: pauta, desviación y cierre", () => {
     )
   })
 
+  it("quien no ve las notas de pedido lee cuántas líneas faltan, sin códigos ni descripciones", () => {
+    render(<OtHeaderSection detail={otDetail({
+      actionType: "correctiva", effectiveActionType: "correctiva", status: "recepcionada", closureBlockers: [],
+      pendingNotes: [], pendingNotesCount: 2,
+    })} />)
+    expect(screen.getByText("Para cerrar").nextElementSibling?.textContent).toBe("Tiene 2 líneas de notas de pedido sin recibir. Lo resuelve la jefatura de mantención.")
+  })
+
   it("sin nada que falte, la ficha no muestra la fila «Para cerrar»", () => {
     render(<OtHeaderSection detail={otDetail({ actionType: "correctiva", effectiveActionType: "correctiva", status: "cerrada", closureBlockers: [] })} />)
     expect(screen.queryByText("Para cerrar")).toBeNull()

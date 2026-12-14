@@ -1206,6 +1206,12 @@ describe("cerrar o anular la OT rechaza las líneas de nota que nadie resolvió"
     expect(detail?.pendingNotes).toEqual(await pendingPartsNotesBlockers(testDb as unknown as Tx, OT.endConform1))
     expect(detail?.pendingNotes?.map((pending) => pending.description)).toEqual(["Repuesto en compra", "Repuesto pendiente"])
     for (const pending of detail!.pendingNotes!) expect(message).toContain(pendingNoteLineText(pending))
+    expect(detail?.pendingNotesCount).toBe(2)
+    // Quien ve la OT pero no puede ver las notas de pedido recibe la cuenta, no los códigos ni las descripciones (S4).
+    const withoutNotes = await loadWorkOrderDetail({ ...jefe, permissions: ["mant:ot:view_all"] }, OT.endConform1)
+    expect(withoutNotes?.pendingNotes).toEqual([])
+    expect(withoutNotes?.pendingNotesCount).toBe(2)
+    expect(JSON.stringify(withoutNotes?.pendingNotes)).not.toContain(note.code)
     // Nada se rechazó por su cuenta: la OT sigue por conformidad y cada línea y la nota están como estaban.
     expect((await testDb.select({ status: schema.mantWorkOrders.status }).from(schema.mantWorkOrders).where(eq(schema.mantWorkOrders.id, OT.endConform1)))[0]!.status).toBe("recepcionada")
     expect(await Promise.all([fromStock, inPurchase, manual, pending].map(itemRow))).toEqual(before)

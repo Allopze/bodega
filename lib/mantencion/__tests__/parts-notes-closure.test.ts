@@ -47,6 +47,14 @@ describe("closureBlockerItems: lo que falta y a quién le toca", () => {
     expect(closureBlockerLine(items[2]!)).toContain("Lo resuelve la jefatura de mantención.")
   })
 
+  it("a quien no ve las notas de pedido se le dice cuántas líneas faltan, sin códigos ni descripciones (S4)", () => {
+    const items = closureBlockerItems({ work: [], mechanicName: "Javier Roa", notes: [], notesCount: 2 })
+    expect(items).toEqual([{ text: "Tiene 2 líneas de notas de pedido sin recibir.", owner: PENDING_NOTES_OWNER }])
+    expect(items[0]!.text).not.toMatch(/NP-|«/)
+    // Con el detalle, el detalle manda; la cuenta no lo duplica.
+    expect(closureBlockerItems({ work: [], mechanicName: null, notes: [line(3)], notesCount: 1 })[0]!.text).toBe("Tiene 1 línea de nota de pedido sin recibir: NP-2026-0003 «Repuesto 3», sin resolver.")
+  })
+
   it("sin mecánico asignado no inventa un nombre; sin faltantes, no hay nada que decir", () => {
     expect(closureBlockerItems({ work: ["Falta el trabajo realizado."], mechanicName: null, notes: [] })).toEqual([{ text: "Falta el trabajo realizado.", owner: "el mecánico" }])
     expect(closureBlockerItems({ work: [], mechanicName: "Javier Roa", notes: [] })).toEqual([])

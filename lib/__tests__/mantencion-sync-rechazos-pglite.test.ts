@@ -50,7 +50,7 @@ const { issueDeviceCredential } = await import("@/lib/services/mantencion/device
 const { setSubmoduleToggle } = await import("@/lib/services/module-toggles")
 const { createWorkOrder } = await import("@/lib/services/mantencion/work-orders/create")
 const transitions = await import("@/lib/services/mantencion/work-orders/transitions")
-const { listSyncRejections, logSyncRejection, reviewSyncRejection } = await import("@/lib/services/mantencion/sync-rejections")
+const { DAILY_ROWS_PER_USER, listSyncRejections, logSyncRejection, recordSyncRejection, reviewSyncRejection, SIN_ID_PREFIX } = await import("@/lib/services/mantencion/sync-rejections")
 const otRoute = await import("@/app/api/mantencion/sync/ot/route")
 const solicitudesRoute = await import("@/app/api/mantencion/sync/solicitudes/route")
 const registrosRoute = await import("@/app/api/mantencion/sync/registros/route")
@@ -80,9 +80,9 @@ async function tokenOf(userId: string) {
 }
 
 const today = new Date().toISOString().slice(0, 10)
-async function assignedOt(mechanic: string = IDS.mecBio) {
+async function assignedOt(mechanic: string = IDS.mecBio, vehicleId: string = IDS.truckBio) {
   const created = await createWorkOrder(await actorOf(IDS.jefe), createWorkOrderSchema.parse({
-    clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: today, requesterName: "Ana Contrato",
+    clientRequestId: crypto.randomUUID(), vehicleId, repair: true, maintenance: false, requestDate: today, requesterName: "Ana Contrato",
     repairDescription: "Fuga de aceite en el motor", observations: null, annexItems: [], maintenanceItems: [], assignedToUserId: null,
   }))
   if (!created.ok) throw new Error(created.message)
@@ -114,8 +114,10 @@ beforeEach(async () => {
   for (const table of [
     schema.mantSyncRejections, schema.mantMechanicRequests, schema.mantRecordPhotos, schema.mantRecords,
     schema.mantWorkOrderEvents, schema.mantWorkOrderItems, schema.mantWorkOrders, schema.mantFolioCounters,
-    schema.notifications, schema.auditLog, schema.rateLimits,
+    schema.notifications, schema.auditLog, schema.rateLimits, schema.mantDeviceCredentials,
   ]) await testDb.delete(table)
+  // Cada prueba parte sin teléfonos conectados: quién tiene la app lo decide la prueba (`tokenOf`).
+  tokens.clear()
   await setSubmoduleToggle("mantencion_equipos", "/mantencion/ot", true, { userId: IDS.jefe })
 })
 
@@ -136,12 +138,50 @@ describe("un rechazo definitivo queda en la plataforma", () => {
     expect(row!.deviceId).toEqual(expect.any(String))
   })
 
-  it("«Avisar a mi jefatura» con un equipo de otra faena: el destino se resuelve en el servidor y queda el campo que falló", async () => {
+  it("«Avisar a mi jefatura» con un equipo de otra faena: la fila queda en la faena del AUTOR (no en la del equipo ajeno) y con el campo que falló", async () => {
     const payload = foreignRequest()
     const response = await solicitudesRoute.POST(jsonRequest(REQUESTS_PATH, await tokenOf(IDS.mecBio), payload))
     expect(response.status).toBe(422)
     const [row] = await rejections()
-    expect(row).toMatchObject({ kind: "request", operationId: payload.id, action: "work_order", vehicleId: IDS.truckCho, worksiteId: IDS.wsCho, workOrderId: null, httpStatus: 422, code: "invalid", field: "vehicleId" })
+    // El equipo es de Cholguán y el mecánico es de Biodiversa: el cuerpo no manda sobre a qué jefatura llega ni dónde se archiva.
+    expect(row).toMatchObject({ kind: "request", operationId: payload.id, action: "work_order", vehicleId: null, worksiteId: IDS.wsBio, workOrderId: null, httpStatus: 422, code: "invalid", field: "vehicleId" })
+  })
+
+  it("la faena no la decide el cuerpo: un `worksiteId` ajeno, una OT o un equipo de otra faena no llevan el rechazo ni el aviso a esa jefatura", async () => {
+    const otCho = await assignedOt(IDS.mecCho, IDS.truckCho)
+    const foreignNote = {
+      id: crypto.randomUUID(), destination: "taller", workOrderId: otCho.id, worksiteId: IDS.wsCho, vehicleId: IDS.truckCho,
+      deviceId: crypto.randomUUID(), appVersion: "test", createdAt: new Date().toISOString(), lines: [],
+    }
+    // Un mecánico de Biodiversa manda un pedido (inválido) que nombra la faena, la OT y el equipo de Cholguán.
+    const response = await otRoute.POST(jsonRequest(OT_PATH, await tokenOf(IDS.mecBio), { ...takeBody(otCho.id), worksiteId: IDS.wsCho, vehicleId: IDS.truckCho }))
+    expect(response.status).toBe(422)
+    const noteResponse = await (await import("@/app/api/mantencion/sync/notas-pedido/route")).POST(jsonRequest("/api/mantencion/sync/notas-pedido", await tokenOf(IDS.mecBio), foreignNote))
+    expect(noteResponse.status).toBe(422)
+    const rows = await rejections()
+    expect(rows).toHaveLength(2)
+    for (const row of rows) {
+      expect(row, row.kind).toMatchObject({ userId: IDS.mecBio, worksiteId: IDS.wsBio, workOrderId: null, vehicleId: null })
+    }
+    await settle()
+    // El aviso de la jefatura va a los dueños de la faena del AUTOR (en Biodiversa nadie local: la jefatura global), nunca a Cholguán.
+    const boss = (await notices()).filter((notice) => notice.userId !== IDS.mecBio)
+    expect(boss.every((notice) => !notice.entityHref?.includes(otCho.id))).toBe(true)
+  })
+
+  it("la OT que el mecánico tiene asignada vale aunque sea de otra faena (la jefatura puede mandársela): el rechazo llega a la jefatura de esa OT", async () => {
+    const otCho = await assignedOt(IDS.mecBio, IDS.truckCho)
+    const payload = takeBody(otCho.id)
+    expect((await otRoute.POST(jsonRequest(OT_PATH, await tokenOf(IDS.mecBio), payload))).status).toBe(422)
+    const [row] = await rejections()
+    expect(row).toMatchObject({ userId: IDS.mecBio, workOrderId: otCho.id, vehicleId: IDS.truckCho, worksiteId: IDS.wsCho })
+  })
+
+  it("un rol global conserva el destino que nombra: no tiene una faena propia a la que volver", async () => {
+    const otCho = await assignedOt(IDS.mecCho, IDS.truckCho)
+    const context = { viewer: await viewerOf(IDS.jefe), userName: "Alexis Morales", deviceId: "dev", credentialId: "cred" }
+    await recordSyncRejection({ kind: "work_order", context, payload: takeBody(otCho.id), status: 422, code: "rejected", message: "No se puede." })
+    expect((await rejections())[0]).toMatchObject({ userId: IDS.jefe, workOrderId: otCho.id, worksiteId: IDS.wsCho })
   })
 
   it("un envío que no pasa el esquema también queda: con el id y el equipo que traía, sin confiar en lo demás", async () => {
@@ -153,11 +193,33 @@ describe("un rechazo definitivo queda en la plataforma", () => {
     expect(row).toMatchObject({ kind: "record", operationId: id, vehicleId: IDS.truckBio, worksiteId: IDS.wsBio, workOrderId: null, httpStatus: 422, code: "invalid" })
   })
 
-  it("un cuerpo que no es JSON se registra sin id y sin destino: cae en la primera faena de quien envía", async () => {
-    const response = await tallerRoute.POST(jsonRequest("/api/mantencion/sync/taller", await tokenOf(IDS.mecBio), "esto no es json"))
+  it("un cuerpo que no es JSON se registra sin destino, en la faena del AUTOR, y los de ese día se juntan en UNA fila (no una por envío)", async () => {
+    const token = await tokenOf(IDS.mecBio)
+    const response = await tallerRoute.POST(jsonRequest("/api/mantencion/sync/taller", token, "esto no es json"))
     expect(response.status).toBe(422)
     const [row] = await rejections()
-    expect(row).toMatchObject({ kind: "workshop", operationId: null, userId: IDS.mecBio, worksiteId: IDS.wsBio, vehicleId: null, workOrderId: null, httpStatus: 422 })
+    expect(row).toMatchObject({ kind: "workshop", operationId: `${SIN_ID_PREFIX}${todayInChile()}`, userId: IDS.mecBio, worksiteId: IDS.wsBio, vehicleId: null, workOrderId: null, httpStatus: 422, attempts: 1 })
+
+    for (let index = 0; index < 5; index++) await tallerRoute.POST(jsonRequest("/api/mantencion/sync/taller", token, `basura ${index}`))
+    const rows = await rejections()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.attempts).toBe(6)
+    // Otra persona o otra clase de envío es otra fila.
+    await tallerRoute.POST(jsonRequest("/api/mantencion/sync/taller", await tokenOf(IDS.mecBio2), "basura"))
+    await solicitudesRoute.POST(jsonRequest(REQUESTS_PATH, token, "basura"))
+    expect(await rejections()).toHaveLength(3)
+  })
+
+  it("quien manda ids al azar para llenar la bandeja topa en el límite diario y el resto se junta en la fila sin id", async () => {
+    const now = new Date().toISOString()
+    await testDb.insert(schema.mantSyncRejections).values(Array.from({ length: DAILY_ROWS_PER_USER }, (_, index) => ({
+      id: `rej-tope-${index}`, kind: "request", operationId: `op-${index}`, userId: IDS.mecBio, worksiteId: IDS.wsBio, httpStatus: 422, code: "invalid", message: "No.", createdAt: now, lastRejectedAt: now,
+    })))
+    await solicitudesRoute.POST(jsonRequest(REQUESTS_PATH, await tokenOf(IDS.mecBio), foreignRequest()))
+    await solicitudesRoute.POST(jsonRequest(REQUESTS_PATH, await tokenOf(IDS.mecBio), foreignRequest()))
+    const rows = (await rejections()).filter((row) => !row.id.startsWith("rej-tope-"))
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ operationId: `${SIN_ID_PREFIX}${todayInChile()}`, attempts: 2 })
   })
 
   it("una foto que el servidor rechaza queda; el 409 «ya existe con otro contenido» no", async () => {
@@ -261,7 +323,7 @@ describe("los avisos", () => {
     const [row] = await rejections()
 
     const mechanic = sent.find((notice) => notice.userId === IDS.mecBio)!
-    const dedupeKey = `mant-sync-rejected:${IDS.mecBio}:work_order:${ot.id}:${todayInChile()}`
+    const dedupeKey = `mant-sync-rejected:${IDS.mecBio}:work_order:take:${ot.id}:${todayInChile()}`
     expect(mechanic).toMatchObject({ entityType: "mant_sync_rejection", entityId: row!.id, entityHref: MANT_APP_PATH, dedupeKey })
     expect(mechanic.title).toBe("La plataforma no aceptó tu envío: Cambio en una orden de trabajo · Tomar la OT")
     expect(mechanic.body).toContain("KA-135")
@@ -287,6 +349,37 @@ describe("los avisos", () => {
     const other = await assignedOt()
     await otRoute.POST(jsonRequest(OT_PATH, token, takeBody(other.id)))
     await vi.waitFor(async () => expect((await notices()).length).toBe(4))
+  })
+
+  it("otra ACCIÓN rechazada sobre la misma OT el mismo día sí es otro aviso: no queda oculta tras el primero (S1)", async () => {
+    const ot = await assignedOt()
+    const token = await tokenOf(IDS.mecBio)
+    await otRoute.POST(jsonRequest(OT_PATH, token, takeBody(ot.id)))
+    await vi.waitFor(async () => expect((await notices()).length).toBe(2))
+    // Una entrega estimada sobre una OT que todavía no está en taller: el servidor la rechaza.
+    const estimate = { id: crypto.randomUUID(), workOrderId: ot.id, action: "estimate", createdAt: new Date().toISOString(), deviceId: crypto.randomUUID(), estimatedDeliveryDate: todayInChile(new Date(Date.now() + 5 * 86_400_000)), reason: null }
+    const response = await otRoute.POST(jsonRequest(OT_PATH, token, estimate))
+    expect(response.status).toBeGreaterThanOrEqual(409)
+    await vi.waitFor(async () => expect((await notices()).length).toBe(4))
+    expect((await rejections()).map((row) => row.action).sort()).toEqual(["estimate", "take"])
+    expect(new Set((await notices()).map((notice) => notice.dedupeKey)).size).toBe(2)
+  })
+
+  it("a quien no tiene la app conectada el aviso no le dice que la use: lleva al PC y le dice que lo resuelva su jefatura (S5)", async () => {
+    // `mecBio2` no tiene credencial de dispositivo: el aviso cae al camino sin app (el mismo que si no se pudo leer si la tiene).
+    const ot = await assignedOt(IDS.mecBio2)
+    const context = { viewer: await viewerOf(IDS.mecBio2), userName: "Deivis González", deviceId: "dev", credentialId: "cred" }
+    await recordSyncRejection({ kind: "work_order", context, payload: takeBody(ot.id), status: 422, code: "rejected", message: "Ya no admite el cambio." })
+    await vi.waitFor(async () => expect((await notices()).length).toBe(2))
+    const mechanic = (await notices()).find((notice) => notice.userId === IDS.mecBio2)!
+    expect(mechanic.entityHref).toBe(`/mantencion/ot/${ot.id}`)
+    expect(mechanic.body).not.toMatch(/app|teléfono/i)
+    expect(mechanic.body).toContain("pídele que lo haga desde el PC")
+    // Con la app, en cambio, abre la app y dice que el envío sigue guardado ahí.
+    const withApp = await solicitudesRoute.POST(jsonRequest(REQUESTS_PATH, await tokenOf(IDS.mecBio), foreignRequest()))
+    expect(withApp.status).toBe(422)
+    await vi.waitFor(async () => expect((await notices()).filter((notice) => notice.userId === IDS.mecBio)).toHaveLength(1))
+    expect((await notices()).find((notice) => notice.userId === IDS.mecBio)!.body).toContain("desde la app")
   })
 
   it("sin OT, a la jefatura se le lleva a la lista de órdenes, donde están los envíos sin revisar", async () => {
@@ -361,6 +454,34 @@ describe("quién ve y quién revisa", () => {
     expect(open.openCount).toBe(2)
     const all = await listSyncRejections(await viewerOf(IDS.jefe))
     expect(all.rows.find((row) => row.id === target!.id)).toMatchObject({ reviewed: true, reviewedByName: "Alexis Morales" })
+  })
+
+  it("ver otras faenas (`mant:ot:view_all`) no da derecho a revisarlas: con manage sólo en su faena, revisar una ajena contesta «no está» y la fila no ofrece revisar (S2)", async () => {
+    const perms = await testDb.select({ id: schema.permissions.id, name: schema.permissions.name }).from(schema.permissions)
+    const grant = (name: string) => perms.find((perm) => perm.name === name)!.id
+    await testDb.insert(schema.userPermissions).values([
+      { userId: IDS.mecCho, permissionId: grant("mant:ot:manage") }, { userId: IDS.mecCho, permissionId: grant("mant:ot:view_all") },
+    ]).onConflictDoNothing()
+    try {
+      const ot = await seedRejections()
+      const local = await viewerOf(IDS.mecCho)
+      expect(local.isGlobal).toBe(false)
+      const seen = await listSyncRejections(local)
+      // Con `view_all` ve las tres filas, pero sólo puede revisar las de su faena (Cholguán).
+      expect(seen.rows).toHaveLength(3)
+      for (const row of seen.rows) expect(row.canReview, `${row.worksiteName} ${row.userName}`).toBe(row.worksiteName === "Cholguán")
+      const [foreign] = (await listSyncRejections(await viewerOf(IDS.jefe), { workOrderId: ot.id })).rows
+      expect(foreign!.worksiteName).toBe("Biodiversa")
+      expect(await reviewSyncRejection(local, foreign!.id)).toMatchObject({ ok: false, message: "Ese envío ya no está." })
+      expect((await rejections()).find((row) => row.id === foreign!.id)!.reviewedAt).toBeNull()
+      // La de su faena sí.
+      const own = seen.rows.find((row) => row.canReview)!
+      expect(await reviewSyncRejection(local, own.id)).toEqual({ ok: true, message: "Marcado como revisado." })
+      // La jefatura global revisa cualquiera, y los listados le dicen que puede.
+      expect((await listSyncRejections(await viewerOf(IDS.jefe))).rows.every((row) => row.canReview)).toBe(true)
+    } finally {
+      await testDb.delete(schema.userPermissions).where(eq(schema.userPermissions.userId, IDS.mecCho))
+    }
   })
 
   it("una jefatura local no revisa lo de otra faena: contesta como si no existiera", async () => {

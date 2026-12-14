@@ -20,6 +20,7 @@ import { closureBlockersOf, closureRulesApply } from "../closure"
 import { linkedRecordState } from "../core"
 import { loadWorkOrderLinkedWork } from "../linked-work"
 import { isWaitingParts, loadWorkOrderPartsRequests, partsWaitOf } from "../parts-requests"
+import { PARTS_NOTES_VIEW_PERMISSIONS } from "@/components/mantencion/jefatura/notas-pedido/parts-notes-format"
 import { pendingPartsNotesBlockers } from "../../parts-notes/close-guard"
 import type { WorkOrderDetail, WorkOrderPartUsed } from "../types"
 import { currentUnitsOf } from "../current-unit"
@@ -175,7 +176,9 @@ export async function loadWorkOrderDetail(viewer: MantViewer, id: string): Promi
       : null,
     closureRules: closureRulesApply(ot),
     closureBlockers,
-    pendingNotes,
+    // El detalle de las líneas (código de nota, descripción) sólo para quien ve las notas de pedido; los demás, la cuenta.
+    pendingNotes: PARTS_NOTES_VIEW_PERMISSIONS.some((permission) => viewer.permissions.includes(permission)) ? pendingNotes : [],
+    pendingNotesCount: pendingNotes.length,
     daysStopped: daysStoppedOf(eventRows, ot),
     requestedByUserId: ot.requestedByUserId,
     requestedByName: nameOf(ot.requestedByUserId) ?? ot.requesterName,

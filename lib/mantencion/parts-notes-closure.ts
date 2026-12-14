@@ -70,13 +70,18 @@ export function closureBlockerItems(input: {
   work: readonly string[]
   /** El mecánico asignado, si lo hay. */
   mechanicName: string | null
-  /** Las líneas de notas de pedido sin recibir. */
+  /** Las líneas de notas de pedido sin recibir, con su detalle. Vacío si quien mira no ve las notas (`notesCount` las cuenta). */
   notes: readonly PendingNoteLine[]
+  /** Cuántas son, sin detalle: lo que se dice a quien no tiene permiso de ver las notas. */
+  notesCount?: number
 }): ClosureBlockerItem[] {
   const mechanic = input.mechanicName ? `el mecánico ${input.mechanicName}` : "el mecánico"
   const items: ClosureBlockerItem[] = input.work.map((text) => ({ text, owner: mechanic }))
-  if (input.notes.length > 0) {
-    items.push({ text: `Tiene ${pendingNotesCountText(input.notes.length)}: ${pendingNotesListText(input.notes)}.`, owner: PENDING_NOTES_OWNER })
+  const total = Math.max(input.notes.length, input.notesCount ?? 0)
+  if (total > 0) {
+    // Con detalle sólo para quien ve las notas: a los demás se les dice cuántas, sin códigos ni descripciones.
+    const detail = input.notes.length > 0 ? `: ${pendingNotesListText(input.notes)}` : ""
+    items.push({ text: `Tiene ${pendingNotesCountText(total)}${detail}.`, owner: PENDING_NOTES_OWNER })
   }
   return items
 }
