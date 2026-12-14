@@ -74,7 +74,8 @@ export async function runPreventionIncidentReminders(now = new Date()): Promise<
       // (status overdue, a la hora de conocerse el evento sin aviso registrado).
       if (!lane.deadlineAt && !isImmediateFatalLane) continue
       const remainingMs = lane.deadlineAt && !isImmediateFatalLane ? new Date(lane.deadlineAt).getTime() - nowMs : Number.POSITIVE_INFINITY
-      const isUpcoming = lane.status === "pending" && remainingMs > 0 && remainingMs <= 6 * 60 * 60 * 1000
+      // Dos tramos antes del plazo (PV-1): a 12 h y a 6 h. Cada uno con su `dedupeKey`.
+      const isUpcoming = lane.status === "pending" && remainingMs > 0 && remainingMs <= 12 * 60 * 60 * 1000
       const isOverdue = lane.status === "overdue" || remainingMs <= 0
       if (!isImmediateFatalLane && !isUpcoming && !isOverdue) continue
 
@@ -100,7 +101,7 @@ export async function runPreventionIncidentReminders(now = new Date()): Promise<
         entityType: "prevention_incident",
         entityId: lane.incidentId,
         entityHref: `/prevencion/incidentes/${lane.incidentId}`,
-        dedupeKey: `incident-notification:${lane.id}:${isImmediateFatalLane ? "immediate" : isOverdue ? `overdue:${day}` : "six-hours"}`,
+        dedupeKey: `incident-notification:${lane.id}:${isImmediateFatalLane ? "immediate" : isOverdue ? `overdue:${day}` : remainingMs <= 6 * 60 * 60 * 1000 ? "six-hours" : "twelve-hours"}`,
       })
 
       // Escalamiento a Jefatura: el aviso inmediato sólo cuando ya pasó la hora

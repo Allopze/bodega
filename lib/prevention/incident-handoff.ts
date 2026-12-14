@@ -1,0 +1,62 @@
+import { RE20_TASK_DEFINITIONS } from "@/lib/prevention/incidents"
+import type { NoticeOwnerRule } from "@/lib/services/notification-owners"
+
+/** Etapas del RE-20 a las que un aviso puede llevar (`?etapa=`). Test de paridad contra `Re20StageId`. */
+export type IncidentHandoffStage = "preliminar" | "declaraciones" | "diat" | "investigacion" | "calidad" | "difusion" | "seguimiento"
+
+/** Las 11 tareas del protocolo (`RE20_TASK_DEFINITIONS`). Test de paridad: una tarea nueva no queda sin dueño. */
+export type Re20TaskId =
+  | "notify" | "preliminary_report" | "witness_statements" | "injured_interview" | "definitive_report"
+  | "quality_review" | "diat" | "diffusion" | "post_accident_meeting" | "accident_followup" | "effectiveness_verification"
+
+interface TaskHandoff {
+  /** Quién ejecuta la tarea: es a quien se avisa cuando le toca. */
+  rule: NoticeOwnerRule
+  stage: IncidentHandoffStage | null
+  /** Lo que se le pide, en su vocabulario. */
+  ask: string
+  /** El comité (D6): se avisa también al responsable nominal, no en lugar de los dueños. */
+  withNominal?: boolean
+}
+
+export const INCIDENT_TASK_HANDOFF: Record<Re20TaskId, TaskHandoff> = {
+  notify: { rule: "incidents_notify", stage: null, ask: "Avisa y resguarda el lugar" },
+  preliminary_report: { rule: "incidents_investigate", stage: "preliminar", ask: "Completa el informe preliminar" },
+  witness_statements: { rule: "incidents_investigate", stage: "declaraciones", ask: "Toma las declaraciones iniciales" },
+  injured_interview: { rule: "incidents_investigate", stage: "declaraciones", ask: "Entrevista a la persona afectada" },
+  definitive_report: { rule: "incidents_investigate", stage: "investigacion", ask: "Completa el informe definitivo" },
+  quality_review: { rule: "incidents_review_quality", stage: "calidad", ask: "Revisa la calidad de la investigación" },
+  diat: { rule: "incidents_notify", stage: "diat", ask: "Prepara y registra la DIAT" },
+  diffusion: { rule: "incidents_diffuse", stage: "difusion", ask: "Difunde el ONE PAGE" },
+  post_accident_meeting: { rule: "cphs_manage", stage: "seguimiento", ask: "Convoca la reunión post accidente", withNominal: true },
+  accident_followup: { rule: "cphs_manage", stage: "seguimiento", ask: "Verifica las medidas (cada 14 días)", withNominal: true },
+  effectiveness_verification: { rule: "incidents_close", stage: "seguimiento", ask: "Verifica la eficacia de las medidas" },
+}
+
+/**
+ * Próxima tarea que le toca a alguien después de `fromTaskId`: la siguiente del protocolo que aplica y sigue
+ * sin completarse. La DIAT queda fuera: ya tiene su propio aviso al asignarla en el triage.
+ */
+export function re20NextTaskAfter(
+  fromTaskId: string,
+  tasks: ReadonlyArray<{ id: string; status?: string }>,
+  applicableIds: ReadonlySet<string>,
+): Re20TaskId | null {
+  const order = RE20_TASK_DEFINITIONS.map((task) => task.id)
+  const from = order.indexOf(fromTaskId)
+  if (from < 0) return null
+  const done = new Set(tasks.filter((task) => task.status === "completed").map((task) => task.id))
+  const next = order.slice(from + 1).find((id) => id !== "diat" && applicableIds.has(id) && !done.has(id))
+  return (next as Re20TaskId | undefined) ?? null
+}
+
+/** De las tareas que este guardado pasó a «completada», la más avanzada del protocolo (la que fija a quién le toca). */
+export function re20LatestNewlyCompleted(
+  tasks: ReadonlyArray<{ id: string; status?: string; completedAt?: string | null }>,
+  alreadyCompleted: ReadonlySet<string>,
+) {
+  const order = RE20_TASK_DEFINITIONS.map((task) => task.id)
+  return tasks
+    .filter((task) => task.status === "completed" && !alreadyCompleted.has(task.id) && order.includes(task.id))
+    .sort((a, b) => order.indexOf(b.id) - order.indexOf(a.id))[0] ?? null
+}

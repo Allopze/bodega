@@ -1,0 +1,198 @@
+import path from "node:path"
+import { PGlite } from "@electric-sql/pglite"
+import { drizzle } from "drizzle-orm/pglite"
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { migratePGlite } from "@/lib/testing/pglite-migrate"
+import * as schema from "@/db/schema"
+import type { IncidentAccess } from "@/lib/services/prevention-incidents"
+
+/*
+ * Avisos de traspaso del evento (PV-1, PV-2, F1, C3): el evento nuevo avisa al triage de la
+ * faena (y a los globales si es grave o fatal, D5); el triage avisa al responsable de la DIAT;
+ * cada entrega del RE-20 avisa a quien sigue, nominal si la tarea tiene responsable.
+ */
+
+const pg = new PGlite()
+const inMemoryDb = drizzle(pg, { schema })
+const testGlobal = globalThis as typeof globalThis & { __db?: typeof inMemoryDb }
+// @ts-expect-error PGlite compatibility
+testGlobal.__db = inMemoryDb
+
+vi.mock("@/db", () => ({
+  get db() {
+    return testGlobal.__db
+  },
+}))
+
+const mocks = vi.hoisted(() => ({
+  createNotifications: vi.fn(async () => {}),
+  resolveWorksiteOwners: vi.fn(async (..._args: unknown[]) => ["u-dueno", "u-actor"]),
+}))
+vi.mock("@/lib/services/notifications", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/services/notifications")>()),
+  createNotifications: mocks.createNotifications,
+}))
+vi.mock("@/lib/services/notification-owners", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/services/notification-owners")>()),
+  resolveWorksiteOwners: mocks.resolveWorksiteOwners,
+}))
+vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
+
+await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
+
+afterAll(async () => {
+  delete testGlobal.__db
+  await pg.close()
+})
+
+const ACTOR = "u-actor"
+const RESP = "u-diat"
+const WS_ID = "ws-handoff-1"
+const OCCURRED_AT = new Date(Date.now() - 60 * 60_000).toISOString()
+const KNOWN_AT = new Date(Date.now() - 50 * 60_000).toISOString()
+
+const access: IncidentAccess = {
+  ctx: { userId: ACTOR },
+  scope: { mode: "all", ids: [] },
+  permissions: ["prevention:incidents:view", "prevention:incidents:report", "prevention:incidents:triage", "prevention:incidents:investigate"],
+}
+
+beforeEach(async () => {
+  mocks.createNotifications.mockClear()
+  mocks.resolveWorksiteOwners.mockClear()
+  await inMemoryDb.delete(schema.auditLog)
+  await inMemoryDb.delete(schema.preventionIncidentNotifications)
+  await inMemoryDb.delete(schema.preventionIncidentRe20Mutations)
+  await inMemoryDb.delete(schema.preventionIncidentRe20Workspaces)
+  await inMemoryDb.delete(schema.preventionIncidentPeople)
+  await inMemoryDb.delete(schema.preventionIncidents)
+  await inMemoryDb.delete(schema.worksites)
+  await inMemoryDb.delete(schema.users)
+  await inMemoryDb.insert(schema.users).values([
+    { id: ACTOR, name: "Quien reporta", email: "actor@example.test", hashedPassword: "x" },
+    { id: RESP, name: "Responsable DIAT", email: "diat@example.test", hashedPassword: "x" },
+  ])
+  await inMemoryDb.insert(schema.worksites).values({ id: WS_ID, name: "Faena traspaso", code: "FHND", isActive: true })
+})
+
+let seq = 0
+async function report(extra: Record<string, unknown> = {}) {
+  const { reportPreventionIncident } = await import("@/lib/services/prevention-incidents")
+  const { incident } = await reportPreventionIncident({
+    access,
+    input: {
+      worksiteId: WS_ID, companyName: "Empresa Test", eventType: "work_accident",
+      occurredAt: OCCURRED_AT, knownAt: KNOWN_AT, location: "Planta",
+      initialNarrative: "Caída desde una plataforma de trabajo.",
+      actualSeverity: "medical_treatment", potentialSeverity: "high", people: [],
+      clientSubmissionId: `sub-handoff-${++seq}`, ...extra,
+    },
+  })
+  return incident
+}
+
+const lastCall = () => mocks.createNotifications.mock.calls.at(-1) as unknown as [string[], { title: string; entityHref: string; dedupeKey: string }]
+
+describe("PV-1: el evento nuevo avisa a Prevención", () => {
+  it("un evento común va al triage de la faena y la notificación, sin el actor", async () => {
+    const incident = await report()
+    await vi.waitFor(() => expect(mocks.createNotifications).toHaveBeenCalledTimes(1))
+    const rules = mocks.resolveWorksiteOwners.mock.calls.map((call) => call[0])
+    expect(rules).toEqual(["incidents_triage", "incidents_notify"])
+    expect(mocks.resolveWorksiteOwners.mock.calls[0]?.[2]).toMatchObject({ exclude: [ACTOR], mode: "local_first" })
+    expect(lastCall()[0]).toEqual(["u-dueno", "u-actor"]) // el filtro del actor lo hace `resolveWorksiteOwners` (probado en notification-owners)
+    expect(lastCall()[1].dedupeKey).toBe(`incident-reported:${incident.id}`)
+  })
+
+  it("un evento grave o fatal suma a los globales (D5)", async () => {
+    await report({ actualSeverity: "serious", potentialSeverity: "critical", isFatalOrSerious: true, operationsSuspended: true, immediateMeasures: "Operación detenida y área aislada." })
+    await vi.waitFor(() => expect(mocks.createNotifications).toHaveBeenCalledTimes(1))
+    expect(mocks.resolveWorksiteOwners.mock.calls[0]?.[2]).toMatchObject({ mode: "all" })
+    expect(lastCall()[1].title).toMatch(/^Evento nuevo/)
+  })
+
+  it("el triage avisa al responsable de la DIAT, con el enlace a esa etapa", async () => {
+    const { triagePreventionIncident } = await import("@/lib/services/prevention-incidents")
+    const incident = await report()
+    await vi.waitFor(() => expect(mocks.createNotifications).toHaveBeenCalledTimes(1))
+    await triagePreventionIncident({
+      access,
+      input: {
+        incidentId: incident.id, expectedVersion: incident.version,
+        actualSeverity: "lost_time", potentialSeverity: "high", isFatalOrSerious: false,
+        operationsSuspended: false, evacuated: false,
+        immediateMeasures: "Atención en mutualidad y área señalizada.",
+        reason: "Clasificación inicial.", notificationResponsibleUserId: RESP,
+      },
+    })
+    await vi.waitFor(() => expect(mocks.createNotifications).toHaveBeenCalledTimes(2))
+    const [recipients, payload] = lastCall()
+    expect(recipients).toEqual([RESP])
+    expect(payload.title).toMatch(/Eres responsable de la DIAT/)
+    expect(payload.entityHref).toBe(`/prevencion/incidentes/${incident.id}?etapa=diat`)
+  })
+})
+
+describe("PV-2: cada entrega del RE-20 avisa a quien sigue", () => {
+  it("completar el informe preliminar le avisa a quien toma las declaraciones, nominal si tiene responsable", async () => {
+    const { savePreventionIncidentRe20Workspace } = await import("@/lib/services/prevention-incidents")
+    const incident = await report()
+    await vi.waitFor(() => expect(mocks.createNotifications).toHaveBeenCalledTimes(1))
+    mocks.resolveWorksiteOwners.mockClear()
+    const completedAt = "2026-12-13T12:00:00.000Z"
+    await savePreventionIncidentRe20Workspace({
+      access,
+      input: {
+        incidentId: incident.id, expectedVersion: 0, mutationId: "handoff-save-0001",
+        data: {
+          methodology: "causal_tree",
+          tasks: [
+            { id: "preliminary_report", sheet: "INV.PRE.ACC", label: "Informe preliminar", status: "completed", completedAt },
+            { id: "witness_statements", sheet: "DECLARACIÓN INDIVIDUAL", label: "Declaraciones iniciales", status: "pending", responsibleUserId: RESP },
+          ],
+        },
+      },
+    })
+    await vi.waitFor(() => expect(mocks.createNotifications).toHaveBeenCalledTimes(2))
+    expect(mocks.resolveWorksiteOwners).toHaveBeenCalledWith("incidents_investigate", WS_ID, expect.objectContaining({ mode: "nominal", nominalUserIds: [RESP] }))
+    const [, payload] = lastCall()
+    expect(payload.entityHref).toBe(`/prevencion/incidentes/${incident.id}?etapa=declaraciones`)
+    expect(payload.dedupeKey).toBe(`re20:${incident.id}:preliminary_report:${completedAt}`)
+
+    // Guardar otra vez sin cambiar el estado de ninguna tarea no avisa de nuevo.
+    await savePreventionIncidentRe20Workspace({
+      access,
+      input: {
+        incidentId: incident.id, expectedVersion: 1, mutationId: "handoff-save-0002",
+        data: {
+          methodology: "causal_tree",
+          tasks: [
+            { id: "preliminary_report", sheet: "INV.PRE.ACC", label: "Informe preliminar", status: "completed", completedAt },
+            { id: "witness_statements", sheet: "DECLARACIÓN INDIVIDUAL", label: "Declaraciones iniciales", status: "in_progress", responsibleUserId: RESP },
+          ],
+        },
+      },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(mocks.createNotifications).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("PV-1: el recordatorio de la DIAT suma un tramo a 12 h", () => {
+  it("con 10 h de plazo avisa con su propia llave, y a 5 h con la de 6 h", async () => {
+    const { runPreventionIncidentReminders } = await import("@/lib/services/prevention-incident-reminders")
+    const incident = await report({ occurredAt: new Date(Date.now() - 15 * 3_600_000).toISOString(), knownAt: new Date(Date.now() - 14 * 3_600_000).toISOString() })
+    await vi.waitFor(() => expect(mocks.createNotifications).toHaveBeenCalledTimes(1))
+    mocks.createNotifications.mockClear()
+    const keys = async (now: Date) => {
+      await runPreventionIncidentReminders(now)
+      return mocks.createNotifications.mock.calls.map((call) => (call as unknown as [string[], { dedupeKey: string }])[1].dedupeKey)
+    }
+    expect(await keys(new Date())).toHaveLength(1)
+    expect(mocks.createNotifications.mock.calls[0]).toBeDefined()
+    expect((await keys(new Date())).every((key) => key.endsWith(":twelve-hours"))).toBe(true)
+    mocks.createNotifications.mockClear()
+    expect((await keys(new Date(Date.now() + 5 * 3_600_000))).every((key) => key.endsWith(":six-hours"))).toBe(true)
+    expect(incident.id).toBeDefined()
+  })
+})

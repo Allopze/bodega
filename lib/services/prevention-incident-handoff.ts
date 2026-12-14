@@ -1,0 +1,120 @@
+import { createNotifications, notifyAfterCommit } from "@/lib/services/notifications"
+import { resolveWorksiteOwners, type NoticeOwnerRule } from "@/lib/services/notification-owners"
+import { INCIDENT_TASK_HANDOFF, type Re20TaskId } from "@/lib/prevention/incident-handoff"
+import { RE20_TASK_DEFINITIONS } from "@/lib/prevention/incidents"
+
+/**
+ * Avisos de traspaso del evento (F1): cada entrega avisa a quien sigue. Siempre después del commit
+ * (`notifyAfterCommit`), con `dedupeKey`, a quien puede actuar según `NOTICE_OWNER_RULES`, y sin el actor.
+ */
+interface IncidentRef { id: string; code: string; worksiteId: string }
+
+const href = (incidentId: string, stage?: string | null) =>
+  `/prevencion/incidentes/${incidentId}${stage ? `?etapa=${stage}` : ""}`
+
+async function ownersOf(rules: readonly NoticeOwnerRule[], worksiteId: string, opts: {
+  exclude: readonly string[]
+  /** Si hay responsable nombrado, va solo a él. */
+  nominal?: readonly (string | null | undefined)[]
+  /** Los responsables nombrados se suman a los dueños. */
+  alsoNominal?: readonly (string | null | undefined)[]
+  mode?: "all" | "local_first"
+}) {
+  const groups = await Promise.all(rules.map((rule) => resolveWorksiteOwners(rule, worksiteId, {
+    exclude: opts.exclude,
+    nominalUserIds: opts.nominal,
+    mode: opts.nominal?.some(Boolean) ? "nominal" : opts.mode,
+  })))
+  const extra = (opts.alsoNominal ?? []).filter((id): id is string => Boolean(id) && !opts.exclude.includes(id as string))
+  return [...new Set([...groups.flat(), ...extra])]
+}
+
+/** Evento nuevo → triage y notificación de la faena; si es grave o fatal (D5), también los globales. */
+export function noticeIncidentReported(incident: IncidentRef & { fatalOrSerious: boolean; unsure: boolean }, actorId: string) {
+  notifyAfterCommit(async () => {
+    const recipients = await ownersOf(["incidents_triage", "incidents_notify"], incident.worksiteId, {
+      exclude: [actorId], mode: incident.fatalOrSerious ? "all" : "local_first",
+    })
+    await createNotifications(recipients, {
+      type: "system_alert",
+      title: incident.unsure ? `Evento por clasificar: ${incident.code}` : `Evento nuevo: ${incident.code}`,
+      body: incident.unsure
+        ? "Quien lo reportó no sabe si es un accidente grave o fatal. Revísalo ahora y, si corresponde, avisa a la Inspección del Trabajo y a la SEREMI de Salud."
+        : incident.fatalOrSerious
+          ? "Evento grave o fatal: clasifícalo ahora y avisa de inmediato a la Inspección del Trabajo y a la SEREMI de Salud."
+          : "Hay un evento nuevo por clasificar. Revísalo y define los avisos legales que corresponden.",
+      entityType: "prevention_incident",
+      entityId: incident.id,
+      entityHref: href(incident.id),
+      dedupeKey: `incident-reported:${incident.id}`,
+    })
+  })
+}
+
+/** El triage asigna al responsable de la DIAT: se le avisa a él, con el enlace a esa etapa. */
+export function noticeDiatResponsible(incident: IncidentRef, responsibleUserId: string | null | undefined, actorId: string) {
+  if (!responsibleUserId || responsibleUserId === actorId) return
+  notifyAfterCommit(() => createNotifications([responsibleUserId], {
+    type: "system_alert",
+    title: `Eres responsable de la DIAT: ${incident.code}`,
+    body: "Prepara y registra la presentación de la DIAT dentro de las 24 h desde que se conoció el evento.",
+    entityType: "prevention_incident",
+    entityId: incident.id,
+    entityHref: href(incident.id, "diat"),
+    dedupeKey: `incident-diat-owner:${incident.id}:${responsibleUserId}`,
+  }))
+}
+
+/** A quien le toca `taskId` del RE-20: nominal si la tarea tiene responsable; el comité suma a su responsable (D6). */
+export function noticeRe20Task(args: {
+  incident: IncidentRef
+  taskId: Re20TaskId
+  tasks: ReadonlyArray<{ id: string; responsibleUserId?: string | null }>
+  actorId: string
+  /** Tarea que se entregó y cuándo: es la llave de la deduplicación. */
+  from: { taskId: string; at: string }
+}) {
+  const { incident, taskId } = args
+  const handoff = INCIDENT_TASK_HANDOFF[taskId]
+  const named = args.tasks.find((task) => task.id === taskId)?.responsibleUserId
+  notifyAfterCommit(async () => {
+    const recipients = await ownersOf([handoff.rule], incident.worksiteId, {
+      exclude: [args.actorId],
+      ...(handoff.withNominal ? { alsoNominal: [named] } : { nominal: [named] }),
+    })
+    const label = RE20_TASK_DEFINITIONS.find((task) => task.id === taskId)?.label ?? taskId
+    await createNotifications(recipients, {
+      type: "system_alert",
+      title: `Te toca en ${incident.code}: ${label}`,
+      body: `${handoff.ask}.`,
+      entityType: "prevention_incident",
+      entityId: incident.id,
+      entityHref: href(incident.id, handoff.stage),
+      dedupeKey: `re20:${incident.id}:${args.from.taskId}:${args.from.at}`,
+    })
+  })
+}
+
+/** El caso pasa a verificación (lo cierra Jefatura) o se cierra (lo sabe el comité y quien lo reportó). */
+export function noticeIncidentStatus(
+  incident: IncidentRef & { status: "pending_verification" | "closed"; reportedByUserId?: string | null },
+  actorId: string,
+) {
+  notifyAfterCommit(async () => {
+    const pending = incident.status === "pending_verification"
+    const recipients = await ownersOf([pending ? "incidents_close" : "cphs_manage"], incident.worksiteId, {
+      exclude: [actorId], ...(pending ? {} : { alsoNominal: [incident.reportedByUserId] }),
+    })
+    await createNotifications(recipients, {
+      type: "system_alert",
+      title: pending ? `Verifica y cierra: ${incident.code}` : `Incidente cerrado: ${incident.code}`,
+      body: pending
+        ? "Las medidas están listas y verificadas. Revisa el expediente y cierra el incidente."
+        : "El expediente quedó cerrado.",
+      entityType: "prevention_incident",
+      entityId: incident.id,
+      entityHref: href(incident.id),
+      dedupeKey: `incident-status:${incident.id}:${incident.status}`,
+    })
+  })
+}

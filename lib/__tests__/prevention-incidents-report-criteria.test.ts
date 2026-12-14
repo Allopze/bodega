@@ -37,6 +37,11 @@ vi.mock("@/lib/services/notifications", async (importOriginal) => ({
   ...notifyMocks,
 }))
 
+vi.mock("@/lib/services/notification-owners", () => ({
+  resolveWorksiteOwners: vi.fn(async (_rule: string, _ws: string, opts: { exclude?: string[] } = {}) =>
+    ["u-crit-1", "u-prevencion"].filter((id) => !opts.exclude?.includes(id))),
+}))
+
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
@@ -117,20 +122,24 @@ describe("criterios de grave en el alta (INC-02)", () => {
     expect(res.incident.seriousCriteria).toEqual({ unsure: true })
   })
 
-  it("«No lo sé» avisa a quienes pueden notificar en la faena (no a quien reporta) una sola vez (H5)", async () => {
+  it("un evento nuevo avisa a Prevención de la faena (no a quien reporta) una sola vez; «No lo sé» lo dice (PV-1, H5)", async () => {
     notifyMocks.createNotifications.mockClear()
     const submission = "sub-unsure-notify-1"
     const res = await report({ clientSubmissionId: submission, seriousCriteria: { unsure: true } })
-    expect(notifyMocks.createNotifications).toHaveBeenCalledTimes(1)
-    const [recipients, payload] = notifyMocks.createNotifications.mock.calls[0] as unknown as [string[], { entityId: string; entityHref: string }]
+    await vi.waitFor(() => expect(notifyMocks.createNotifications).toHaveBeenCalledTimes(1))
+    const [recipients, payload] = notifyMocks.createNotifications.mock.calls[0] as unknown as [string[], { entityId: string; title: string; dedupeKey: string }]
     expect(recipients).toEqual(["u-prevencion"])
     expect(payload.entityId).toBe(res.incident.id)
+    expect(payload.title).toMatch(/por clasificar/)
+    expect(payload.dedupeKey).toBe(`incident-reported:${res.incident.id}`)
     // Reenvío idempotente de la cola offline: no repite el aviso.
     await report({ clientSubmissionId: submission, seriousCriteria: { unsure: true } })
+    await new Promise((resolve) => setTimeout(resolve, 20))
     expect(notifyMocks.createNotifications).toHaveBeenCalledTimes(1)
-    // Sin «No lo sé» no avisa.
+    // Un evento común también avisa (con otro texto).
     await report({})
-    expect(notifyMocks.createNotifications).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(notifyMocks.createNotifications).toHaveBeenCalledTimes(2))
+    expect((notifyMocks.createNotifications.mock.calls[1] as unknown as [string[], { title: string }])[1].title).toMatch(/^Evento nuevo/)
   })
 
   it("en accidente de trayecto los criterios no aplican", async () => {

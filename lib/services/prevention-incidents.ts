@@ -68,8 +68,9 @@ import {
   encryptPreventionPayload,
 } from "@/lib/security/prevention-field-encryption"
 import { createCapaActionWithClient } from "@/lib/services/prevention-capa"
-import { logger } from "@/lib/logger"
-import { createNotifications, getUserIdsWithPermissionForWorksite } from "@/lib/services/notifications"
+import { getUserIdsWithPermissionForWorksite } from "@/lib/services/notifications"
+import { noticeDiatResponsible, noticeIncidentReported, noticeIncidentStatus, noticeRe20Task } from "@/lib/services/prevention-incident-handoff"
+import { re20LatestNewlyCompleted, re20NextTaskAfter, type Re20TaskId } from "@/lib/prevention/incident-handoff"
 import { onSafetyIndicatorPeriodReopened } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import { invalidateClosedIndicatorPeriodWithClient, type ReopenedPeriodRevocation } from "@/lib/services/prevention-indicadores"
 import { createRiskReviewTriggerWithClient } from "@/lib/services/prevention-risk-legal"
@@ -994,23 +995,13 @@ export async function reportPreventionIncident(args: {
     isFatalOrSerious: result.incident.isFatalOrSerious,
   })
 
-  // INC-02: «No lo sé» pide avisar a Prevención ahora. Un reenvío idempotente no repite el aviso.
-  if (!result.idempotentReplay && hasSeriousCriteria && seriousCriteria?.unsure === true) {
-    try {
-      const recipients = (await getUserIdsWithPermissionForWorksite("prevention:incidents:notify", result.incident.worksiteId))
-        .filter((userId) => userId !== args.access.ctx.userId)
-      await createNotifications(recipients, {
-        type: "system_alert",
-        title: `Evento por clasificar: ${result.incident.code}`,
-        body: "Quien lo reportó no sabe si es un accidente grave o fatal. Revísalo ahora y, si corresponde, avisa a la Inspección del Trabajo y a la SEREMI de Salud.",
-        entityType: "prevention_incident",
-        entityId: result.incident.id,
-        entityHref: `/prevencion/incidentes/${result.incident.id}`,
-        dedupeKey: `incident-unsure:${result.incident.id}`,
-      })
-    } catch (error) {
-      logger.error("[prevention-incidents] no se pudo avisar a Prevención del «No lo sé»", error)
-    }
+  // PV-1 (INC-02): un evento nuevo avisa a Prevención de la faena. Un reenvío idempotente no repite el aviso.
+  if (!result.idempotentReplay) {
+    noticeIncidentReported({
+      ...result.incident,
+      fatalOrSerious: result.incident.isFatalOrSerious,
+      unsure: hasSeriousCriteria && seriousCriteria?.unsure === true,
+    }, args.access.ctx.userId)
   }
 
   return result
@@ -1653,6 +1644,11 @@ export async function triagePreventionIncident(args: {
     return updated
   })
 
+  // PV-1: quien quedó de responsable de la DIAT lo sabe ahora, no cuando vence el plazo.
+  if (requiredIncidentNotificationTypes({ eventType: updated.eventType as IncidentEventType, isFatalOrSerious: input.isFatalOrSerious }).includes("diat")) {
+    noticeDiatResponsible(updated, input.notificationResponsibleUserId, args.access.ctx.userId)
+  }
+
   // Reconciliación PDTP best-effort tras el triage (fuera de la transacción,
   // mismo patrón que `onIncidentReported` en `reportPreventionIncident`): si
   // la reclasificación bajó la severidad al punto de que una obligación del
@@ -1834,6 +1830,9 @@ export async function transitionPreventionIncident(args: {
 
   // Auto-acreditación PDTP (Actividad 77: expediente cerrado/archivado), fuera
   // de la transacción para no dejar una ejecución huérfana ante un rollback.
+  if (updated.status === "pending_verification" || updated.status === "closed") {
+    noticeIncidentStatus({ ...updated, status: updated.status }, args.access.ctx.userId)
+  }
   if (updated.status === "closed" && updated.closedAt) {
     await onIncidentClosed({ incidentId: updated.id, worksiteId: updated.worksiteId, closedAt: updated.closedAt, userId: args.access.ctx.userId })
   }
@@ -2399,9 +2398,25 @@ export async function listIncidentRe20Participants(access: IncidentAccess, works
   requireAccess(access, "prevention:incidents:view", worksiteId)
   const ids = await getUserIdsWithPermissionForWorksite("prevention:incidents:view", worksiteId)
   if (ids.length === 0) return []
-  return db.select({ id: users.id, name: users.name, position: workers.position }).from(users)
-    .leftJoin(workers, eq(workers.id, users.workerId))
-    .where(and(inArray(users.id, ids), eq(users.isActive, true))).orderBy(asc(users.name))
+  // Banderas de capacidad (AR-2): quien no puede cumplir una etapa no se ofrece para ella.
+  const [capa, sensitive, diffuse, quality, rows] = await Promise.all([
+    getUserIdsWithPermissionForWorksite("prevention:capa:complete", worksiteId),
+    getUserIdsWithPermissionForWorksite("prevention:incidents:view_sensitive", worksiteId),
+    getUserIdsWithPermissionForWorksite("prevention:incidents:diffuse", worksiteId),
+    getUserIdsWithPermissionForWorksite("prevention:incidents:review_quality", worksiteId),
+    db.select({ id: users.id, name: users.name, position: workers.position }).from(users)
+      .leftJoin(workers, eq(workers.id, users.workerId))
+      .where(and(inArray(users.id, ids), eq(users.isActive, true))).orderBy(asc(users.name)),
+  ])
+  const flag = (holders: string[]) => new Set(holders)
+  const [canCapa, canSensitive, canDiffuse, canReviewQuality] = [flag(capa), flag(sensitive), flag(diffuse), flag(quality)]
+  return rows.map((person) => ({
+    ...person,
+    canCapa: canCapa.has(person.id),
+    canSensitive: canSensitive.has(person.id),
+    canDiffuse: canDiffuse.has(person.id),
+    canReviewQuality: canReviewQuality.has(person.id),
+  }))
 }
 
 /* ── RE-20: Módulo de Investigación y Auto-acreditación PDTP ─────────────── */
@@ -2646,7 +2661,7 @@ export async function savePreventionIncidentRe20Workspace(args: { input: unknown
       const [workspace] = await tx.select().from(preventionIncidentRe20Workspaces)
         .where(eq(preventionIncidentRe20Workspaces.incidentId, incident.id)).limit(1)
       if (!workspace) throw new Error("El guardado idempotente no tiene un expediente RE-20 asociado.")
-      return { incident, workspace, data: null as Re20PublicData | null, idempotentReplay: true as const }
+      return { incident, workspace, data: null as Re20PublicData | null, idempotentReplay: true as const, handoff: null }
     }
     const [existing] = await tx.select().from(preventionIncidentRe20Workspaces)
       .where(eq(preventionIncidentRe20Workspaces.incidentId, incident.id)).limit(1)
@@ -2766,8 +2781,13 @@ export async function savePreventionIncidentRe20Workspace(args: { input: unknown
       access: args.access, incidentId: incident.id, worksiteId: incident.worksiteId,
       purpose: input.sensitive.purpose, outcome: "granted", action: "update", client: tx,
     })
-    return { incident, workspace, data: data as Re20PublicData | null, idempotentReplay: false as const }
+    // PV-2: la entrega más avanzada de este guardado le avisa a quien sigue (solo cuando una tarea cambia a completada).
+    const delivered = re20LatestNewlyCompleted(data.tasks, alreadyCompleted)
+    const nextTask = delivered ? re20NextTaskAfter(delivered.id, data.tasks, applicable) : null
+    const handoff = delivered && nextTask ? { taskId: nextTask, from: { taskId: delivered.id, at: delivered.completedAt ?? now }, tasks: data.tasks } : null
+    return { incident, workspace, data: data as Re20PublicData | null, idempotentReplay: false as const, handoff }
   })
+  if (result.handoff) noticeRe20Task({ incident: result.incident, ...result.handoff, actorId: args.access.ctx.userId })
   // Un reintento (cola offline) no vuelve a acreditar: el primer guardado ya lo hizo.
   if (!result.idempotentReplay && result.data) {
     await syncRe20Milestones({ incident: result.incident, data: result.data, sensitive: input.sensitive, userId: args.access.ctx.userId })
@@ -2806,6 +2826,7 @@ export async function reviewPreventionIncidentRe20Quality(args: { input: unknown
     throw new Error("Registra la observación final de la revisión: es obligatoria salvo en una aprobación sin reparos.")
   }
   const result = await db.transaction(async (tx) => {
+    let handoff: { taskId: Re20TaskId; from: { taskId: string; at: string }; tasks: Array<{ id: string; responsibleUserId?: string | null }> } | null = null
     const incident = await getInvestigableIncident(input.incidentId, args.access, tx)
     requireAccess(args.access, "prevention:incidents:review_quality", incident.worksiteId)
     const [workspace] = await tx.select().from(preventionIncidentRe20Workspaces)
@@ -2861,6 +2882,12 @@ export async function reviewPreventionIncidentRe20Quality(args: { input: unknown
         updatedAt: now,
       }).where(and(eq(preventionIncidentRe20Workspaces.id, workspace.id), eq(preventionIncidentRe20Workspaces.version, workspace.version))).returning({ id: preventionIncidentRe20Workspaces.id })
       if (!bumped) throw new Error("El expediente cambió desde que se abrió la revisión. Recarga y vuelve a revisar.")
+      // PV-2: aprobada, le toca a quien difunde; con correcciones, vuelve al equipo que hace el informe definitivo.
+      const typedTasks = nextTasks as Array<{ id: string; status?: string; responsibleUserId?: string | null }>
+      const target = input.decision === "changes_required"
+        ? "definitive_report"
+        : re20NextTaskAfter("quality_review", typedTasks, new Set(RE20_TASK_DEFINITIONS.map((task) => task.id)))
+      handoff = target ? { taskId: target, from: { taskId, at: now }, tasks: typedTasks } : null
     }
     await appendHistory(tx, {
       incidentId: incident.id, changeType: "investigation", actorUserId: args.access.ctx.userId,
@@ -2873,8 +2900,9 @@ export async function reviewPreventionIncidentRe20Quality(args: { input: unknown
       reason: input.observation ?? "Revisión de calidad RE-20", afterState: { incidentId: incident.id, workspaceVersion: workspace.version },
       actorUserId: args.access.ctx.userId,
     })
-    return { review, worksiteId: incident.worksiteId }
+    return { review, worksiteId: incident.worksiteId, incident, handoff: handoff as typeof handoff }
   })
+  if (result.handoff) noticeRe20Task({ incident: result.incident, ...result.handoff, actorId: args.access.ctx.userId })
   if (isApproval(result.review.decision)) {
     await onIncidentInvestigationCompleted({
       incidentId: result.review.incidentId,
@@ -3219,7 +3247,7 @@ export async function publishOnePageDiffusion(args: {
 }) {
   const input = re20TextSchemas.onePage.parse(args)
   const now = new Date().toISOString()
-  const { incident, created } = await db.transaction(async (tx) => {
+  const { incident, created, handoff } = await db.transaction(async (tx) => {
     const found = await getInvestigableIncident(input.incidentId, args.access, tx)
     // RE-20-13: la difusión va después de la aprobación (ya sea con o sin observaciones).
     const review = await latestRe20Review(tx, found.id)
@@ -3254,8 +3282,11 @@ export async function publishOnePageDiffusion(args: {
       createdByUserId: args.access.ctx.userId,
       createdAt: now,
     }).returning()
-    return { incident: found, created: row }
+    // PV-2: publicada la difusión, el seguimiento (comité y responsable de medida) es lo que sigue.
+    const next = data ? re20NextTaskAfter("diffusion", data.tasks, applicableTaskIds(found, data)) : null
+    return { incident: found, created: row, handoff: next && data ? { taskId: next, from: { taskId: "diffusion", at: now }, tasks: data.tasks } : null }
   })
+  if (handoff) noticeRe20Task({ incident, ...handoff, actorId: args.access.ctx.userId })
 
   // Auto-acreditación PDTP: Actividad 78 (ONE PAGE ≤24h)
   await onIncidentOnePageDiffused({ incidentId: incident.id, worksiteId: incident.worksiteId, diffusedAt: now, userId: args.access.ctx.userId })
