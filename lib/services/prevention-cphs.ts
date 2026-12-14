@@ -986,6 +986,18 @@ export async function scheduleCommitteeMeetingTx(tx: CphsClient, data: MeetingIn
   requireAccess(access, "prevention:cphs:manage", committee.worksiteId)
   if (committee.status !== "active") throw new Error("Un comité disuelto o vencido no puede convocar sesiones.")
 
+  // Una sugerencia ya resuelta o descartada se rechaza ANTES de reservar el folio: el folio es una SEQUENCE nativa y un rechazo
+  // posterior dejaría un hueco en la serie. `resolveMeetingSuggestion` sigue siendo la que decide, de forma atómica.
+  if (data.suggestionId) {
+    const [open] = await tx.select({ id: preventionCommitteeMeetingSuggestions.id }).from(preventionCommitteeMeetingSuggestions).where(and(
+      eq(preventionCommitteeMeetingSuggestions.id, data.suggestionId),
+      eq(preventionCommitteeMeetingSuggestions.committeeId, data.committeeId),
+      isNull(preventionCommitteeMeetingSuggestions.resolvedMeetingId),
+      isNull(preventionCommitteeMeetingSuggestions.dismissedAt),
+    )).limit(1)
+    if (!open) throw new Error("Esa sugerencia ya fue resuelta o descartada.")
+  }
+
   const id = `cphsmt-${nanoid()}`
   // Serie correlativa por año (CPHS-2026-0001), reservada en esta transacción.
   const code = await nextCodeTx(tx, "CPHS", codeYear())
@@ -1101,8 +1113,7 @@ type MinutesRulesInput = Pick<CloseMeetingInput, "heldAt" | "attendedMemberIds" 
 /**
  * Las reglas del acta que sólo LEEN: fecha posterior a la constitución, asistencia de integrantes de este comité, quórum
  * (DS 54 art. 17) y acta firmada (CTL-09). Las comparten el cierre de una sesión convocada y «Registrar sesión realizada»,
- * que las corre ANTES de reservar el folio de la sesión: un acta rechazada por una regla previsible no deja un hueco en la serie
- * CPHS-AAAA-NNNN.
+ * que las corre ANTES de reservar el folio de la sesión (ver `recordHeldCommitteeMeeting`).
  */
 async function assessMinutesRules(tx: CphsClient, committee: typeof preventionCommittees.$inferSelect, data: MinutesRulesInput, meetingCreatedAt: string) {
   // La cota inferior necesita el comité, así que va acá y no en el esquema.
@@ -1149,6 +1160,28 @@ async function assessMinutesRules(tx: CphsClient, committee: typeof preventionCo
   }
 
   return { members, reportedMemberIds, quorum }
+}
+
+/**
+ * CTL-11: el incidente de un pronunciamiento viene del propio pronunciamiento o, si falta, del gatillo de la reunión
+ * (`incident:<id>`). Un id inexistente se rechaza.
+ */
+async function resolveRulingIncidentId(tx: CphsClient, ruling: { incidentId?: string | null }, triggerRef: string | null | undefined) {
+  const incidentId = ruling.incidentId ?? incidentIdFromTriggerRef(triggerRef)
+  if (incidentId) {
+    const [incident] = await tx.select({ id: preventionIncidents.id }).from(preventionIncidents)
+      .where(eq(preventionIncidents.id, incidentId)).limit(1)
+    if (!incident) throw new Error("El incidente del pronunciamiento no existe.")
+  }
+  return incidentId
+}
+
+/** Mismo rechazo que la derivación a CAPA (`assertActiveResponsible`), pero ANTES de reservar folios. */
+async function assertAgreementResponsiblesActive(tx: CphsClient, agreements: ReadonlyArray<{ responsibleUserId?: string | null }>) {
+  const ids = [...new Set(agreements.flatMap((agreement) => agreement.responsibleUserId ? [agreement.responsibleUserId] : []))]
+  if (ids.length === 0) return
+  const active = await tx.select({ id: users.id }).from(users).where(and(inArray(users.id, ids), eq(users.isActive, true)))
+  if (active.length !== ids.length) throw new Error("El responsable no existe o está inactivo.")
 }
 
 /**
@@ -1253,14 +1286,7 @@ export async function closeCommitteeMeetingTx(tx: CphsClient, data: CloseMeeting
   }
 
   for (const ruling of data.negligenceRulings) {
-    // CTL-11: el incidente viene del pronunciamiento o, si falta, del gatillo
-    // de la reunión (`incident:<id>`). Un id inexistente se rechaza.
-    const incidentId = ruling.incidentId ?? incidentIdFromTriggerRef(row.meeting.triggerRef)
-    if (incidentId) {
-      const [incident] = await tx.select({ id: preventionIncidents.id }).from(preventionIncidents)
-        .where(eq(preventionIncidents.id, incidentId)).limit(1)
-      if (!incident) throw new Error("El incidente del pronunciamiento no existe.")
-    }
+    const incidentId = await resolveRulingIncidentId(tx, ruling, row.meeting.triggerRef)
     await tx.insert(preventionCommitteeAgreements).values({
       id: `cphsag-${nanoid()}`,
       meetingId: row.meeting.id,
@@ -1369,8 +1395,12 @@ const recordHeldMeetingSchema = z.object({
  *
  * NO convoca: usa `scheduleCommitteeMeetingTx`, que no avisa a nadie (el aviso lo despacha `scheduleCommitteeMeeting`
  * después del commit). La actividad mandatoria del programa de ese mes se completa dentro de la misma transacción
- * (`closeCommitteeMeetingTx` → `completeProgramActivityWithClient`). Las reglas previsibles del acta (quórum, asistentes,
- * acta firmada) se comprueban antes de reservar el folio: una sesión rechazada no deja un hueco en la serie CPHS-AAAA-NNNN.
+ * (`closeCommitteeMeetingTx` → `completeProgramActivityWithClient`).
+ *
+ * Folios: los de la sesión (CPHS-AAAA-NNNN) y los de cada CAPA salen de SEQUENCE nativas, que no se revierten. Por eso todo lo
+ * que el cierre rechazaría de forma previsible se comprueba antes de reservarlos: quórum, asistentes y acta firmada
+ * (`assessMinutesRules`), el duplicado, el archivo del acta, el incidente de cada pronunciamiento, el responsable de cada acuerdo
+ * y la sugerencia que se resuelve. Lo imprevisto (un error de la base o una caída a mitad de la transacción) sí puede dejar un hueco.
  */
 export async function recordHeldCommitteeMeeting(input: unknown, access: CphsAccess) {
   const data = recordHeldMeetingSchema.parse(input)
@@ -1395,6 +1425,15 @@ export async function recordHeldCommitteeMeeting(input: unknown, access: CphsAcc
       eq(preventionCommitteeMeetings.minutes, data.minutes),
     )).limit(1)
     if (duplicate) throw new Error(`Esta sesión ya quedó registrada como ${duplicate.code}: no se registra dos veces.`)
+
+    // Lo demás que rechazaría el cierre, comprobado ANTES de reservar folios (el de la sesión y el de cada CAPA son SEQUENCE
+    // nativas y no se revierten): el archivo del acta (ajeno o de otra faena; reclamarlo aquí es idempotente para el cierre),
+    // el incidente de cada pronunciamiento y el responsable de cada acuerdo.
+    if (data.minutesPath) {
+      await claimPreventionEvidenceUpload(tx, { path: data.minutesPath, domain: "cphs", worksiteId: committee.worksiteId, userId: access.userId })
+    }
+    for (const ruling of data.negligenceRulings) await resolveRulingIncidentId(tx, ruling, data.triggerRef)
+    await assertAgreementResponsiblesActive(tx, data.agreements)
 
     const { created } = await scheduleCommitteeMeetingTx(tx, {
       committeeId: data.committeeId,

@@ -128,6 +128,33 @@ describeIf("«Registrar sesión realizada» concurrente on real PostgreSQL", () 
       .where(and(eq(schema.preventionCommitteeMeetings.committeeId, "c-hm"), eq(schema.preventionCommitteeMeetings.status, "closed")))
     expect(closed).toHaveLength(3)
   }, 60_000)
+
+  it("las comprobaciones previsibles se rechazan ANTES de reservar folios: ni la sesión ni la CAPA dejan huecos en su serie", async () => {
+    const service = await import("@/lib/services/prevention-cphs")
+    const folioOf = (code: string) => Number(code.slice(-4))
+    const agreement = { description: "Reforzar la señalización", actionDescription: "Instalar letreros", targetDate: "2026-09-09" }
+    const first = await service.recordHeldCommitteeMeeting(held(await upload("acta-gap-0"), { minutes: `${MINUTES} Base de folios.`, agreements: [agreement] }), MANAGER)
+    const [firstCapa] = await getDb().select().from(schema.preventionCapaActions).where(eq(schema.preventionCapaActions.sourceId, first.meeting.id))
+
+    // Un archivo que ya respalda un registro de otra faena, uno que no se subió, un incidente y un responsable inexistentes y una
+    // sugerencia ya resuelta: cada uno rechazaba el cierre DESPUÉS de reservar el folio (SEQUENCE nativa: no se revierte).
+    const now = new Date().toISOString()
+    await getDb().insert(schema.worksites).values({ id: "ws-hm-otra", name: "Faena ajena", code: "HMO", isActive: true, createdAt: now, updatedAt: now })
+    const foreign = await upload("acta-gap-ajena")
+    await getDb().update(schema.preventionEvidenceUploads).set({ worksiteId: "ws-hm-otra", claimedAt: now }).where(eq(schema.preventionEvidenceUploads.path, foreign))
+    const fresh = await upload("acta-gap-1")
+    const attempt = (extra: Record<string, unknown>) => service.recordHeldCommitteeMeeting(held(fresh, { minutes: `${MINUTES} Intento ${Math.random()}.`, ...extra }), MANAGER)
+    await expect(service.recordHeldCommitteeMeeting(held(foreign, { minutes: `${MINUTES} Ajena.` }), MANAGER)).rejects.toThrow(/otra faena/)
+    await expect(attempt({ minutesPath: "storage/cphs-evidence/inventada.pdf" })).rejects.toThrow(/subido a la plataforma/)
+    await expect(attempt({ negligenceRulings: [{ incidentId: "inc-no-existe", subject: "Caída", decision: "no_hubo" }] })).rejects.toThrow(/incidente del pronunciamiento no existe/)
+    await expect(attempt({ agreements: [agreement, { ...agreement, responsibleUserId: "u-no-existe" }] })).rejects.toThrow(/responsable no existe/)
+    await expect(attempt({ meetingType: "extraordinary", extraordinaryReason: "accidente_grave", suggestionId: "sg-no-existe" })).rejects.toThrow(/ya fue resuelta o descartada/)
+
+    const next = await service.recordHeldCommitteeMeeting(held(fresh, { minutes: `${MINUTES} Siguiente.`, agreements: [agreement] }), MANAGER)
+    expect(folioOf(next.meeting.code)).toBe(folioOf(first.meeting.code) + 1)
+    const [nextCapa] = await getDb().select().from(schema.preventionCapaActions).where(eq(schema.preventionCapaActions.sourceId, next.meeting.id))
+    expect(folioOf(nextCapa!.code)).toBe(folioOf(firstCapa!.code) + 1)
+  }, 60_000)
 })
 
 async function resetDatabase(url: string) {
