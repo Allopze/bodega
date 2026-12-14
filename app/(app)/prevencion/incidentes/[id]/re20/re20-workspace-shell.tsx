@@ -70,7 +70,7 @@ export function Re20WorkspaceShell(props: Re20WorkspaceProps) {
               </Button>
             )}
             {!ws.readOnly && (
-              <Button type="button" size="sm" className="hidden md:inline-flex" loading={ws.saving} disabled={!ws.dirty && ws.status !== "error"} onClick={() => void ws.save()}>
+              <Button type="button" size="sm" className="hidden md:inline-flex" loading={ws.saving} disabled={!ws.canSave && ws.status !== "error"} onClick={() => void ws.save()}>
                 {ws.offlineOnly || !ws.online ? "Guardar en este equipo" : "Guardar"}
               </Button>
             )}

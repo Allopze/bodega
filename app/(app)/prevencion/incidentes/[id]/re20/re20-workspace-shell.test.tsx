@@ -146,6 +146,24 @@ describe("Re20WorkspaceShell", () => {
       expect(help).toContain("muerte o lesión grave")
     })
 
+    it("abrirlo para mirar no deja «cambios sin guardar», pero lo precargado se puede guardar", async () => {
+      saveAction.mockResolvedValue({ ok: true, message: "Expediente RE-20 guardado", version: 1 })
+      render(<Re20WorkspaceShell {...fresh()} />)
+      expect(screen.queryByText("Cambios sin guardar")).toBeNull()
+      const guardar = screen.getAllByRole("button", { name: "Guardar" })[0]! as HTMLButtonElement
+      expect(guardar.disabled).toBe(false)
+      await act(async () => { fireEvent.click(guardar) })
+      expect(saveAction).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ preliminary: expect.objectContaining({ managerName: "Ana Pérez" }) }),
+      }))
+    })
+
+    it("al tocar un campo precargado sí avisa", () => {
+      render(<Re20WorkspaceShell {...fresh()} />)
+      fireEvent.change(managerName(), { target: { value: "Juan Soto" } })
+      expect(screen.getAllByText("Cambios sin guardar").length).toBeGreaterThan(0)
+    })
+
     it("no pisa un expediente que ya se guardó", () => {
       render(<Re20WorkspaceShell {...props({ incident: { ...props().incident, narrative: "Relato", potentialSeverity: "high" } })} />)
       expect(managerName().value).toBe("")

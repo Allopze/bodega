@@ -78,6 +78,8 @@ interface State {
   localDirty: boolean
   /** Ids cortos de lo que el preliminar tomó del reporte al abrirse («Viene del reporte»). */
   prefilled: string[]
+  /** Huella de los datos recién precargados: mientras nadie toque nada, abrir el expediente no deja «cambios sin guardar». */
+  prefillJson: string | null
 }
 
 type Action =
@@ -103,6 +105,16 @@ type Action =
 
 function isDirty(state: Pick<State, "data" | "base" | "sensitiveTouched" | "attachments">) {
   return state.sensitiveTouched || state.attachments.length > 0 || stableJson(state.data) !== stableJson(state.base)
+}
+
+/**
+ * Lo que la persona cambió: igual que `isDirty`, pero la precarga intacta no cuenta. Sirve al indicador y a los avisos
+ * («Cambios sin guardar», salir de la página, volvió la señal). Guardar antes de una acción (`ensureSaved`) y la fusión
+ * siguen con `isDirty`, así lo precargado viaja al servidor con el primer guardado.
+ */
+function hasUserChanges(state: Pick<State, "data" | "base" | "sensitiveTouched" | "attachments" | "prefillJson">) {
+  if (!isDirty(state)) return false
+  return state.sensitiveTouched || state.attachments.length > 0 || state.prefillJson === null || stableJson(state.data) !== state.prefillJson
 }
 
 function reducer(state: State, action: Action): State {
@@ -151,6 +163,7 @@ function reducer(state: State, action: Action): State {
         extras: { ...(payload.qualityCriteria ? { qualityCriteria: payload.qualityCriteria } : {}), ...(payload.extras ?? {}) },
         local: { draftExists: true, draftSavedAt: payload.savedAt },
         prefilled: [],
+        prefillJson: null,
       }
       if (payload.conflicts?.length) {
         next = {
@@ -341,6 +354,7 @@ function initialState(props: Re20WorkspaceProps): State {
     data: prefill?.data ?? serverData,
     base: serverData,
     prefilled: prefill?.fields ?? [],
+    prefillJson: prefill ? stableJson(prefill.data) : null,
     version: workspace?.version ?? 0,
     sensitive,
     baseSensitive,
@@ -396,7 +410,7 @@ export function useRe20Workspace(props: Re20WorkspaceProps) {
   const purpose = initialPurpose.trim()
   const readOnly = !permissions.canInvestigate || incident.status === "closed"
   const sensitiveAvailable = permissions.canSensitive && (sensitivePayload !== null || offlineOnly)
-  const dirty = isDirty(state)
+  const dirty = hasUserChanges(state)
   const hasConflicts = state.conflicts.length > 0 || state.sensitiveConflict !== null || state.sensitiveBaseConflict
 
   /* El servidor trae una versión nueva (otra persona guardó): fusión de tres vías. */
@@ -505,7 +519,7 @@ export function useRe20Workspace(props: Re20WorkspaceProps) {
   useEffect(() => {
     const returned = online && !wasOnline.current
     wasOnline.current = online
-    if (returned && !offlineOnly && !readOnly && isDirty(stateRef.current)) {
+    if (returned && !offlineOnly && !readOnly && hasUserChanges(stateRef.current)) {
       toast.info("Volvió la conexión. Guarda el expediente para enviar tus cambios.")
     }
   }, [online, offlineOnly, readOnly])
@@ -757,6 +771,8 @@ export function useRe20Workspace(props: Re20WorkspaceProps) {
     /* Guardado. */
     status,
     dirty,
+    /** Hay algo que el servidor no tiene, incluida la precarga del reporte que nadie ha tocado: habilita «Guardar». */
+    canSave: isDirty(state),
     saving: state.saving,
     errorMessage: state.error,
     lastSavedAt: state.lastSavedAt,
