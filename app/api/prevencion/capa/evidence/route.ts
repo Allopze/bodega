@@ -53,6 +53,7 @@ export async function POST(request: Request) {
       actionId: actionId.trim(),
       scope: resolveWorksiteScope(guard.session),
       permissions: guard.session.user.permissions,
+      viewerUserId: guard.session.user.id,
     })
   } catch (error) {
     // Mismo mensaje para inexistente y ajena: no revela que la CAPA existe.

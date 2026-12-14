@@ -30,6 +30,8 @@ const createNotifications = vi.fn()
 vi.mock("@/lib/services/notification-targeting", () => ({
   getUserIdsWithPermission: vi.fn(async () => []),
   getUserIdsWithPermissionForWorksite: vi.fn(async () => ["u-jefe"]),
+  // AR-1: el responsable de la CAPA derivada puede cumplirla.
+  getUserIdsWithPermissionsForWorksite: vi.fn(async () => ["u-exec"]),
 }))
 vi.mock("@/lib/services/notifications", () => ({
   createNotifications: (...args: unknown[]) => createNotifications(...args),

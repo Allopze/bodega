@@ -1,6 +1,7 @@
 import { eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { permissions, rolePermissions, roles } from "@/db/schema"
+import type { NavItem } from "@/modules/manifest-types"
 import { registry } from "@/modules/registry"
 
 /**
@@ -12,7 +13,7 @@ type NavEntry = { href: string; permissions: readonly string[] }
 
 const NAV_ENTRIES: NavEntry[] = registry.flatMap((module) =>
   (module.nav ?? []).flatMap((section) =>
-    section.items.flatMap((item): NavEntry[] => [
+    section.items.flatMap((item: NavItem): NavEntry[] => [
       { href: item.href, permissions: item.permissions ?? [] },
       ...(item.children ?? []).map((child) => ({ href: child.href, permissions: child.permissions ?? [] })),
     ]),

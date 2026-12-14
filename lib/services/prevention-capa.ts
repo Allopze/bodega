@@ -141,6 +141,18 @@ function assertCapaRowVisible(
   }
 }
 
+/**
+ * Entradas públicas (la pantalla): quien sólo ve lo suyo tampoco mueve la ajena. Los módulos que
+ * transicionan su propia CAPA (PPA, PDTP, cierre de faena) llaman a las variantes `WithClient`
+ * con un acceso propio y no pasan por aquí.
+ */
+async function assertOwnCapaVisibleById(actionId: unknown, permissions: readonly string[], viewerUserId: string | undefined) {
+  if (typeof actionId !== "string" || !capaViewIsOwnOnly(permissions)) return
+  const [row] = await db.select({ responsibleUserId: preventionCapaActions.responsibleUserId })
+    .from(preventionCapaActions).where(eq(preventionCapaActions.id, actionId)).limit(1)
+  if (row) assertCapaRowVisible(row, permissions, viewerUserId)
+}
+
 const capaCreateBaseSchema = z.object({
   sourceType: z.enum(["pdtp", "sst_evaluation", "ppa", "incident", "risk", "legal_requirement", "training", "work_permit", "inspection", "cphs", "emergency", "epp", "external_engagement", "cgrd", "gps_onway", "manual"]),
   sourceId: z.string().min(1).max(200),
@@ -586,6 +598,7 @@ export async function transitionCapaAction(args: {
   permissions: readonly string[]
 }) {
   const input = capaTransitionSchema.parse(args.input)
+  await assertOwnCapaVisibleById(input.actionId, args.permissions, args.ctx.userId)
   const result = await db.transaction(async (tx) => {
     await assertNotPpaDriven(tx, input.actionId)
     const [before] = await tx.select({ status: preventionCapaActions.status }).from(preventionCapaActions)
@@ -724,7 +737,6 @@ export async function transitionCapaActionWithClient(
     if (current.version !== input.expectedVersion) {
       throw new Error("La acción cambió en otra sesión. Recarga antes de continuar.")
     }
-    assertCapaRowVisible(current, access.permissions, access.ctx.userId)
     const evidence = await client.select({ kind: preventionCapaEvidence.kind }).from(preventionCapaEvidence)
       .where(and(
         eq(preventionCapaEvidence.actionId, current.id),
@@ -915,7 +927,6 @@ export async function addCapaEvidenceWithClient(
     const [current] = await client.select().from(preventionCapaActions)
       .where(eq(preventionCapaActions.id, input.actionId)).limit(1)
     if (!current || !scopeAllows(access.scope, current.worksiteId)) throw new Error("Acción CAPA no encontrada o fuera de alcance.")
-    assertCapaRowVisible(current, access.permissions, access.ctx.userId)
     if (current.version !== input.expectedVersion) throw new Error("La acción cambió en otra sesión. Recarga antes de continuar.")
     if (["closed", "cancelled"].includes(current.status)) throw new Error("No se puede agregar evidencia a una acción cerrada o cancelada.")
     // Revisión final 2026-09-27: la descarga PDTP autoriza la evidencia de una
@@ -965,8 +976,10 @@ export async function assertCapaEvidenceUploadAllowed(args: {
   actionId: string
   scope: WorksiteScope
   permissions: readonly string[]
+  viewerUserId?: string
 }) {
   requirePermission(args.permissions, "prevention:capa:complete")
+  await assertOwnCapaVisibleById(args.actionId, args.permissions, args.viewerUserId)
   const [action] = await db.select({ worksiteId: preventionCapaActions.worksiteId, status: preventionCapaActions.status })
     .from(preventionCapaActions).where(eq(preventionCapaActions.id, args.actionId)).limit(1)
   if (!action || !scopeAllows(args.scope, action.worksiteId)) throw new Error("Acción CAPA no encontrada o fuera de alcance.")
@@ -979,6 +992,7 @@ export async function addCapaEvidence(args: {
   scope: WorksiteScope
   permissions: readonly string[]
 }) {
+  await assertOwnCapaVisibleById((args.input as { actionId?: unknown } | null)?.actionId, args.permissions, args.ctx.userId)
   return db.transaction((tx) => addCapaEvidenceWithClient(tx, args.input, args))
 }
 
@@ -1017,6 +1031,7 @@ export async function addCapaFollowup(args: {
   scope: WorksiteScope
   permissions: readonly string[]
 }) {
+  await assertOwnCapaVisibleById((args.input as { actionId?: unknown } | null)?.actionId, args.permissions, args.ctx.userId)
   return db.transaction((tx) => addCapaFollowupWithClient(tx, args.input, args))
 }
 

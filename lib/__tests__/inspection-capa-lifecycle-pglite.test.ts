@@ -23,6 +23,8 @@ vi.mock("@/db", () => ({
 vi.mock("@/lib/services/notification-targeting", () => ({
   getUserIdsWithPermission: vi.fn(async () => []),
   getUserIdsWithPermissionForWorksite: vi.fn(async () => []),
+  // AR-1: el responsable de estas pruebas puede cumplir la CAPA.
+  getUserIdsWithPermissionsForWorksite: vi.fn(async () => ["inspection-maintenance-user"]),
 }))
 
 vi.mock("@/lib/services/notifications", () => ({ createNotifications: vi.fn(), notifyManyUser: vi.fn() }))
