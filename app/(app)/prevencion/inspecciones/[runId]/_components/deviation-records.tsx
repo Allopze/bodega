@@ -6,7 +6,7 @@ import type { RunViewModel } from "./run-view-types"
 
 export type RunDeviationRecordsModel = Pick<
   RunViewModel,
-  | "run" | "findings" | "participants" | "assignees" | "deviationCatalog" | "recordsDeviations" | "recordsPreventiveActions"
+  | "run" | "findings" | "participants" | "assignees" | "currentUserId" | "deviationCatalog" | "recordsDeviations" | "recordsPreventiveActions"
   | "isUnplannedInspection" | "editable" | "canExecute" | "inspectionDraft" | "channel"
 >
 
@@ -19,7 +19,7 @@ export type RunDeviationRecordsModel = Pick<
  */
 export function RunDeviationRecords({ model }: { model: RunDeviationRecordsModel }) {
   const {
-    run, findings, participants, assignees, deviationCatalog, recordsDeviations, recordsPreventiveActions,
+    run, findings, participants, assignees, currentUserId, deviationCatalog, recordsDeviations, recordsPreventiveActions,
     isUnplannedInspection, editable, canExecute, inspectionDraft, channel,
   } = model
   return (
@@ -50,7 +50,7 @@ export function RunDeviationRecords({ model }: { model: RunDeviationRecordsModel
         </>
       )}
       {recordsPreventiveActions && (
-        <PreventiveActionsPanel runId={run.id} actions={findings.filter((finding) => finding.origin === "deviation")} assignees={assignees} editable={editable && canExecute} onVersion={channel.applyVersion} />
+        <PreventiveActionsPanel runId={run.id} actions={findings.filter((finding) => finding.origin === "deviation")} assignees={assignees} currentUserId={currentUserId} executorUserId={run.executedByUserId} editable={editable && canExecute} onVersion={channel.applyVersion} />
       )}
     </>
   )

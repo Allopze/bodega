@@ -8,6 +8,7 @@
  * Los participantes del Anexo 08 se editaban sin que nadie supiera que no estaban
  * guardados: el panel ahora lo dice y lo reporta al padre.
  */
+import * as React from "react"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -26,6 +27,13 @@ vi.mock("../../actions", () => ({
 
 vi.mock("@/lib/toast", () => ({
   toast: { success: toastSuccess, error: vi.fn() },
+}))
+
+// El calendario de Radix no es lo que se prueba acá: se reemplaza por un control nativo que entrega la misma fecha.
+vi.mock("@/components/ui/date-picker", () => ({
+  DatePicker: ({ id, value, onChange }: { id?: string; value?: string; onChange?: (iso: string) => void }) => (
+    <input id={id} aria-label="Fecha de control" value={value ?? ""} onChange={(event) => onChange?.(event.target.value)} />
+  ),
 }))
 
 const { DeviationsPanel, ParticipantsPanel, PreventiveActionsPanel } = await import("./deviation-panels")
@@ -105,19 +113,71 @@ describe("DeviationsPanel", () => {
 })
 
 describe("PreventiveActionsPanel", () => {
+  const ANA = { id: "user-ana", name: "Ana Pérez", canAct: true }
+  const BETO = { id: "user-beto", name: "Beto Soto", canAct: true }
+  const CARO = { id: "user-caro", name: "Caro Díaz", canAct: false }
+
+  async function openPanel(props: Partial<React.ComponentProps<typeof PreventiveActionsPanel>> = {}) {
+    render(<PreventiveActionsPanel runId="run-1" actions={[]} assignees={[ANA]} editable {...props} />)
+    fireEvent.click(screen.getByRole("button", { name: "Agregar acción" }))
+    return screen.findByRole("dialog", { name: "Acción preventiva" })
+  }
+  const crear = (dialog: HTMLElement) => within(dialog).getByRole("button", { name: "Crear acción CAPA" })
+
   it("devuelve la versión nueva al registrar una acción", async () => {
     registerInspectionPreventiveActionAction.mockResolvedValue({ ok: true, data: { version: 6 } })
     const onVersion = vi.fn()
-    render(<PreventiveActionsPanel runId="run-1" actions={[]} assignees={[]} editable onVersion={onVersion} />)
-
-    fireEvent.click(screen.getByRole("button", { name: "Agregar acción" }))
-    const dialog = await screen.findByRole("dialog", { name: "Acción preventiva" })
+    // Un solo candidato posible: el responsable llega propuesto.
+    const dialog = await openPanel({ onVersion })
     fireEvent.change(within(dialog).getByLabelText(/Acción acordada/), { target: { value: "Instalar señalética en el acceso" } })
+    fireEvent.change(within(dialog).getByLabelText("Fecha de control"), { target: { value: "2026-12-30" } })
     fireEvent.submit(dialog.querySelector("form")!)
 
-    await waitFor(() => expect(registerInspectionPreventiveActionAction).toHaveBeenCalledOnce())
+    await waitFor(() => expect(registerInspectionPreventiveActionAction).toHaveBeenCalledWith(expect.objectContaining({
+      runId: "run-1", responsibleUserId: ANA.id, targetDate: "2026-12-30",
+    })))
     await waitFor(() => expect(onVersion).toHaveBeenCalledWith(expect.objectContaining({ data: { version: 6 } })))
     expect(toastSuccess).toHaveBeenCalledWith("Acción preventiva creada en CAPA.")
+  })
+
+  describe("IC-5 (D43): responsable sugerido y botón siempre activo", () => {
+    it("propone a quien ejecutó la inspección si puede cumplirla y no es quien registra", async () => {
+      const dialog = await openPanel({ assignees: [ANA, BETO, CARO], executorUserId: BETO.id, currentUserId: "user-otro" })
+      expect(within(dialog).getByRole("combobox", { name: "Responsable de la acción" })).toHaveTextContent("Beto Soto")
+      expect(within(dialog).getByText(/Sugerido: Beto Soto, quien ejecutó la inspección/)).toBeInTheDocument()
+    })
+
+    it("si quien ejecutó es quien registra, propone al único candidato; con varios, a nadie", async () => {
+      const solo = await openPanel({ assignees: [ANA, CARO], executorUserId: BETO.id, currentUserId: BETO.id })
+      expect(within(solo).getByRole("combobox", { name: "Responsable de la acción" })).toHaveTextContent("Ana Pérez")
+      cleanup()
+      const varios = await openPanel({ assignees: [ANA, BETO, CARO] })
+      expect(within(varios).getByRole("combobox", { name: "Responsable de la acción" })).toHaveTextContent("Selecciona responsable")
+    })
+
+    it("sin responsable ni fecha el botón sigue activo, dice qué falta y, al pulsarlo, lo marca en cada campo sin enviar", async () => {
+      const dialog = await openPanel({ assignees: [ANA, BETO] })
+      expect(crear(dialog)).toBeEnabled()
+      expect(within(dialog).getByText("Falta: responsable y fecha de control.")).toBeInTheDocument()
+      expect(crear(dialog)).toHaveAccessibleDescription("Falta: responsable y fecha de control.")
+      fireEvent.change(within(dialog).getByLabelText(/Acción acordada/), { target: { value: "Instalar señalética en el acceso" } })
+      fireEvent.submit(dialog.querySelector("form")!)
+      expect(await within(dialog).findByText("Elige un responsable.")).toBeInTheDocument()
+      expect(within(dialog).getByText("Indica la fecha de control.")).toBeInTheDocument()
+      expect(registerInspectionPreventiveActionAction).not.toHaveBeenCalled()
+    })
+
+    it("con el responsable propuesto solo falta la fecha, y la dice", async () => {
+      const dialog = await openPanel({ assignees: [ANA] })
+      expect(within(dialog).getByText("Falta: fecha de control.")).toBeInTheDocument()
+      fireEvent.change(within(dialog).getByLabelText("Fecha de control"), { target: { value: "2026-12-30" } })
+      expect(within(dialog).queryByText(/^Falta:/)).toBeNull()
+    })
+
+    it("si nadie puede cumplirla lo dice con el motivo", async () => {
+      const dialog = await openPanel({ assignees: [CARO] })
+      expect(within(dialog).getByText(/Nadie de esta faena puede completar acciones CAPA todavía/)).toBeInTheDocument()
+    })
   })
 })
 

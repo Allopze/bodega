@@ -26,6 +26,7 @@ import { RunCaptureView } from "./_components/run-capture-view"
 import { RunReadView } from "./_components/run-read-view"
 import { NoOperarBanner, type EquipmentHoldInfo } from "./_components/no-operar-banner"
 import { findVitalFailures } from "@/lib/prevention/inspection-no-operar"
+import type { CapaAssignee } from "@/lib/prevention/capa"
 import { publishRunVersion } from "./_components/run-live-version"
 import { draftKey, jumpToItem } from "./_components/run-view-helpers"
 import type { RunViewModel } from "./_components/run-view-types"
@@ -59,7 +60,7 @@ interface Props {
   isUnplannedInspection: boolean
   participants: { id: string; name: string; position: string; userId: string | null }[]
   currentUserId: string
-  assignees: { id: string; name: string }[]
+  assignees: CapaAssignee[]
   /** I-08: quién puede cerrarla en esta faena; se resuelve sólo cuando el bloqueo aplica. */
   reviewers: { id: string; name: string }[]
   canExecute: boolean

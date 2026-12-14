@@ -211,3 +211,49 @@ describe("CapaControls: anticipa lo que el servidor rechaza", () => {
     expect(screen.getByRole("button", { name: "Cerrar CAPA" })).toBeEnabled()
   })
 })
+
+/**
+ * IC-5 (D43): una CAPA sin responsable propone a quien la cumpliría, con un toque para asignarlo. No lo preselecciona:
+ * el mismo estado lo lee «Conciliación histórica» y reasignar al abrir la pantalla sería un cambio que nadie pidió.
+ */
+describe("CapaControls: responsable sugerido (IC-5)", () => {
+  const ANA = { id: "user-ana", name: "Ana Pérez", canAct: true }
+  const CARO = { id: "user-caro", name: "Caro Díaz", canAct: false }
+  const sinResponsable = { ...base, status: "pending" as const, creatorUserId: "user-creador" }
+  const manage = { ...none, manage: true }
+
+  function abrirAsignacion() {
+    fireEvent.click(screen.getByText("Asignación y plazo"))
+  }
+
+  it("propone al único candidato posible y lo asigna con un toque, sin preseleccionarlo", () => {
+    render(<CapaControls action={sinResponsable} users={[ANA, CARO]} permissions={manage} />)
+    abrirAsignacion()
+    expect(screen.getByRole("combobox", { name: "Responsable" })).toHaveTextContent("Sin asignar")
+    expect(screen.getByText("Sugerido: Ana Pérez, la única persona de la faena que puede completar la acción.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Asignar a Ana Pérez" }))
+    expect(screen.getByRole("combobox", { name: "Responsable" })).toHaveTextContent("Ana Pérez")
+    // Ya elegida, la sugerencia se va.
+    expect(screen.queryByRole("button", { name: "Asignar a Ana Pérez" })).toBeNull()
+  })
+
+  it("no se sugiere a quien creó la acción ni cuando ya hay responsable ni cuando hay varios candidatos", () => {
+    const { unmount } = render(<CapaControls action={sinResponsable} users={[{ ...ANA, id: "user-creador" }, CARO]} permissions={manage} />)
+    abrirAsignacion()
+    expect(screen.queryByText(/^Sugerido:/)).toBeNull()
+    unmount()
+    const conResponsable = render(<CapaControls action={{ ...sinResponsable, responsibleUserId: "user-ana" }} users={[ANA, CARO]} permissions={manage} />)
+    abrirAsignacion()
+    expect(screen.queryByText(/^Sugerido:/)).toBeNull()
+    conResponsable.unmount()
+    render(<CapaControls action={sinResponsable} users={[ANA, { ...ANA, id: "user-beto", name: "Beto Soto" }]} permissions={manage} />)
+    abrirAsignacion()
+    expect(screen.queryByText(/^Sugerido:/)).toBeNull()
+  })
+
+  it("si nadie puede cumplirla lo dice con el motivo", () => {
+    render(<CapaControls action={sinResponsable} users={[CARO]} permissions={manage} />)
+    abrirAsignacion()
+    expect(screen.getByText(/Nadie de esta faena puede completar acciones CAPA todavía/)).toBeInTheDocument()
+  })
+})

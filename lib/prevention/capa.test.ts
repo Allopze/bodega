@@ -5,7 +5,9 @@ import {
   CAPA_PRIORITY_LABELS,
   CAPA_RECONCILIATION_LABELS,
   CAPA_SOURCE_LABELS,
+  CAPA_NOBODY_CAN_ACT,
   capaChangeTypeLabel,
+  capaHasAssignee,
   capaNextStep,
   capaCloseConflict,
   capaVerificationConflict,
@@ -15,6 +17,8 @@ import {
   capaReconciliationLabel,
   capaSourceDisplay,
   capaSourceLabel,
+  capaSuggestionText,
+  suggestCapaResponsible,
 } from "./capa"
 import { assertCapaTransition } from "@/lib/services/prevention-capa"
 
@@ -99,5 +103,56 @@ describe("capaCloseConflict (AR-7)", () => {
     expect(capaCloseConflict({ ...base, actorUserId: "x", permissions: [] })).toBeNull()
     expect(capaCloseConflict({ ...base, sourceType: "ppa", permissions: [] })).toBeNull()
     expect(capaCloseConflict({ verifiedByUserId: null, actorUserId: "v", permissions: [] })).toBeNull()
+  })
+})
+
+describe("suggestCapaResponsible (IC-5, D43)", () => {
+  const ana = { id: "ana", name: "Ana Pérez", canAct: true }
+  const beto = { id: "beto", name: "Beto Soto", canAct: true }
+  const caro = { id: "caro", name: "Caro Díaz", canAct: false }
+
+  it("propone a quien ejecutó la inspección si puede cumplirla y no es quien deriva", () => {
+    expect(suggestCapaResponsible({ assignees: [ana, beto], executorUserId: "beto", deriverUserId: "otro" }))
+      .toEqual({ id: "beto", name: "Beto Soto", reason: "executor" })
+  })
+
+  it("el ejecutor que es quien deriva no se propone a sí mismo: cae al único candidato", () => {
+    expect(suggestCapaResponsible({ assignees: [ana, beto], executorUserId: "beto", deriverUserId: "beto" }))
+      .toEqual({ id: "ana", name: "Ana Pérez", reason: "only_candidate" })
+  })
+
+  it("el ejecutor que no puede cumplirla (canAct falso) no se propone", () => {
+    expect(suggestCapaResponsible({ assignees: [ana, caro], executorUserId: "caro" }))
+      .toEqual({ id: "ana", name: "Ana Pérez", reason: "only_candidate" })
+    expect(suggestCapaResponsible({ assignees: [caro], executorUserId: "caro" })).toBeNull()
+  })
+
+  it("sin ejecutor, el único candidato posible; con varios o con ninguno, ninguno", () => {
+    expect(suggestCapaResponsible({ assignees: [ana, caro] })).toEqual({ id: "ana", name: "Ana Pérez", reason: "only_candidate" })
+    expect(suggestCapaResponsible({ assignees: [ana, beto, caro] })).toBeNull()
+    expect(suggestCapaResponsible({ assignees: [caro] })).toBeNull()
+    expect(suggestCapaResponsible({ assignees: [] })).toBeNull()
+  })
+
+  it("quien deriva no cuenta como candidato: si es el único que puede, no se propone nadie", () => {
+    expect(suggestCapaResponsible({ assignees: [ana, caro], deriverUserId: "ana" })).toBeNull()
+  })
+
+  it("canAct ausente se lee como «sí» (los llamadores que no lo calculan no cambian)", () => {
+    expect(suggestCapaResponsible({ assignees: [{ id: "x", name: "X" }] })).toEqual({ id: "x", name: "X", reason: "only_candidate" })
+  })
+
+  it("dice por qué se propone y, si el formulario ya la trae elegida, que se puede cambiar", () => {
+    expect(capaSuggestionText({ id: "beto", name: "Beto Soto", reason: "executor" }))
+      .toBe("Sugerido: Beto Soto, quien ejecutó la inspección. Puedes elegir a otra persona.")
+    expect(capaSuggestionText({ id: "ana", name: "Ana Pérez", reason: "only_candidate" }, false))
+      .toBe("Sugerido: Ana Pérez, la única persona de la faena que puede completar la acción.")
+  })
+
+  it("avisa cuando nadie de la faena puede cumplirla", () => {
+    expect(capaHasAssignee([ana, caro])).toBe(true)
+    expect(capaHasAssignee([caro])).toBe(false)
+    expect(capaHasAssignee([])).toBe(false)
+    expect(CAPA_NOBODY_CAN_ACT).toMatch(/Nadie de esta faena puede completar acciones CAPA/)
   })
 })

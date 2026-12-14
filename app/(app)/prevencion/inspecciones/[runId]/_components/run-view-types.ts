@@ -6,6 +6,7 @@ import type {
   summarizeCompliance,
 } from "@/lib/prevention/inspections"
 import type { summarizeCompletion } from "@/lib/prevention/inspection-capture"
+import type { CapaAssignee } from "@/lib/prevention/capa"
 import type { InspectionDraftApi } from "../_hooks/use-inspection-draft"
 import type { useInspectionSaveChannel } from "../_hooks/use-inspection-save-channel"
 import type { useGeolocation } from "../_hooks/use-geolocation"
@@ -77,7 +78,8 @@ export interface RunViewModel {
   isUnplannedInspection: boolean
   participants: RunParticipantInfo[]
   currentUserId: string
-  assignees: { id: string; name: string }[]
+  /** Quién puede hacerse cargo de una CAPA en la faena; `canAct` dice quién puede cumplirla (AR-1). */
+  assignees: CapaAssignee[]
   /** Quién puede cerrarla en esta faena (I-08). */
   reviewers: { id: string; name: string }[]
   pdtpActivityNumbers: number[]
