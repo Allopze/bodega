@@ -72,6 +72,8 @@ describe("contrato del lock del rollup (DAT-1)", () => {
       "lib/services/purchasing-module/purchase-orders-delete.ts",
       "lib/services/purchasing-module/purchase-orders-status.ts",
       "lib/services/purchasing-module/receiving.ts",
+      // NP-10: «No se consigue» rechaza el ítem y recalcula el padre. Mismo orden: ítem y después padre.
+      "lib/services/purchasing-module/unavailable-items.ts",
       // Caller nuevo: el reconciliador de estados, que corre en el deploy.
       // Lockea el padre y **no** los ítems, porque no los muta: sólo los lee
       // para derivar. Eso no reabre DAT-1 ni puede deadlockear contra los

@@ -143,6 +143,16 @@ export const ITEM_STATUS_WRITERS: readonly ItemStatusWriter[] = [
       + "mismo bloqueo del padre y con la misma decisión registrada. La transición está en el mapa; lo que está "
       + "fuera del módulo es el escritor, igual que en la adjudicación.",
   },
+  {
+    file: "lib/services/purchasing-module/unavailable-items.ts",
+    kind: "undeclared_transition",
+    writes: "approved|pending_purchase → rejected",
+    reason:
+      "NP-10 (A7, D35): «No se consigue» desde Compras rechaza ese ítem (con decisión, historial y auditoría) sin "
+      + "cancelar la solicitud. `pending_purchase → rejected` no está en el mapa, igual que en `cancel-request.ts`; "
+      + "queda acotado a este escritor (permiso `purchasing:create_order`, ítem sin OC vigente) en vez de ampliar el "
+      + "mapa, que lo habilitaría también para `rejectItem`. Orden de locks: ítem y después padre, como `cancelRequest`.",
+  },
 ] as const
 
 /** Los archivos que el guardián espera encontrar escribiendo el estado. */
