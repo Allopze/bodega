@@ -77,7 +77,8 @@ export async function login(page: Page, email = "admin@e2e.chome.cl", password =
     await page.getByLabel("Contraseña", { exact: true }).fill(password)
     await page.getByRole("button", { name: "Ingresar", exact: true }).click()
     try {
-      await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 })
+      // El mecánico de campo (mant app:use + ot:execute sin jefatura) aterriza en su app, no en el tablero (M10).
+      await expect(page).toHaveURL(/\/(dashboard|m\/mantencion)/, { timeout: 15_000 })
       return
     } catch (error) {
       if (attempt === 2) throw error

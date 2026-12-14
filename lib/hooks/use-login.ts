@@ -63,7 +63,9 @@ export function loginErrorKind(message: string): LoginErrorKind {
 export function useLogin() {
   const router       = useRouter()
   const searchParams = useSearchParams()
-  const callbackUrl  = safeInternalPath(searchParams.get("callbackUrl"))
+  // Sin `callbackUrl` entra por `/`, que decide el aterrizaje por permisos: el mecánico de campo va a su app y el resto
+  // al tablero (M10, `lib/auth/field-landing.ts`). Con un destino explícito, ese destino manda.
+  const callbackUrl  = safeInternalPath(searchParams.get("callbackUrl"), "/")
 
   return useMutation({
     mutationFn: async ({ email, password }: LoginInput): Promise<LoginResult> => {

@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import Link from "next/link"
 import { checkPin, setActiveAccount } from "@/lib/mantencion/client/accounts"
 import { queueStats } from "@/lib/mantencion/client/queue"
 import type { DeviceAccount } from "@/lib/mantencion/client/types"
@@ -113,6 +114,12 @@ export function AccountSheet({ onClose, onSwitched, onOtherAccount, onForgotPin 
       )}
       <button type="button" className="btns wide" onClick={onOtherAccount}>Entrar con otra cuenta</button>
       <p className="hint" style={{ margin: 0 }}>Entras con tu correo y contraseña, y agregas a otra persona a este teléfono.</p>
+      {/* M10: el mecánico entra directo a esta app; si necesita la plataforma (pantalla de escritorio), la abre desde aquí. Sin precarga: no se gastan datos del teléfono en una pantalla que quizá nunca abra. */}
+      {online ? (
+        <Link className="btns wide" href="/dashboard" prefetch={false} style={{ color: "inherit", textDecoration: "none" }}>Ir a la plataforma</Link>
+      ) : (
+        <p className="hint" style={{ margin: 0 }}>Para ir a la plataforma necesitas señal.</p>
+      )}
       <button type="button" className="btns wide" onClick={onClose}>Cancelar</button>
     </Sheet>
   )
