@@ -170,6 +170,35 @@ describe("CapaControls: anticipa lo que el servidor rechaza", () => {
     expect(screen.getByRole("button", { name: "Verificar eficacia" })).toBeDisabled()
     fireEvent.change(screen.getByLabelText(/Excepción de segregación/), { target: { value: "Única persona disponible en la faena" } })
     expect(screen.getByRole("button", { name: "Verificar eficacia" })).toBeEnabled()
+    // El campo no desaparece al completar el motivo: se puede seguir editando.
+    expect(screen.getByLabelText(/Excepción de segregación/)).toHaveValue("Única persona disponible en la faena")
+  })
+
+  it("quien verificó y tiene la excepción cierra sólo con el motivo, y el campo se queda mientras lo escribe", () => {
+    render(<CapaControls action={{ ...base, status: "verified", verifiedByUserId: "u1" }} viewerUserId="u1" users={[]} permissions={{ ...none, close: true, overrideSegregation: true }} />)
+    expect(screen.getByRole("button", { name: "Cerrar CAPA" })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText("Excepción de segregación"), { target: { value: "Única persona con el permiso en la faena" } })
+    expect(screen.getByRole("button", { name: "Cerrar CAPA" })).toBeEnabled()
+    expect(screen.getByLabelText("Excepción de segregación")).toBeInTheDocument()
+  })
+
+  it("quien verifica sin poder agregar evidencia sabe a quién le toca", () => {
+    render(<CapaControls action={{ ...base, status: "pending_verification", evidenceRequired: true, evidenceCount: 0 }} viewerUserId="u9" users={[]} permissions={verifier} />)
+    expect(screen.getByRole("button", { name: "Verificar eficacia" })).toBeDisabled()
+    expect(screen.getByText(/quien la ejecuta debe agregarla/)).toBeInTheDocument()
+  })
+
+  it("el formulario de evidencia nace abierto cuando la evidencia exigida falta", () => {
+    const { container, rerender } = render(<CapaControls action={{ ...base, status: "in_progress", evidenceRequired: true, evidenceCount: 0 }} users={[]} permissions={{ ...none, complete: true }} />)
+    const evidence = () => [...container.querySelectorAll("details")].find((item) => item.textContent?.includes("Agregar evidencia"))
+    expect(evidence()).toHaveAttribute("open")
+    rerender(<CapaControls action={{ ...base, status: "in_progress", evidenceRequired: true, evidenceCount: 1 }} users={[]} permissions={{ ...none, complete: true }} />)
+    expect(evidence()).not.toHaveAttribute("open")
+  })
+
+  it("dice cuándo el motivo es obligatorio, para que no se descubra al final", () => {
+    render(<CapaControls action={{ ...base, status: "pending_verification" }} users={[]} permissions={verifier} />)
+    expect(screen.getByText(/Obligatorio al devolver, reabrir o cancelar/)).toBeInTheDocument()
   })
 
   it("quien verificó no puede cerrar; sin permiso de cerrar se dice quién espera el cierre", () => {
