@@ -47,6 +47,9 @@ const SOLO_LECTURA: Record<WorkQueueSource, string> = {
   incident_triage: "prevention:incidents:view",
   incident_work: "prevention:incidents:view",
   incident_meeting: "prevention:cphs:view",
+  // Ver el comité no es convocarlo ni cerrar su acta (PV-10).
+  cphs_minutes: "prevention:cphs:view",
+  cphs_extraordinary: "prevention:cphs:view",
   incident_quality: "prevention:incidents:view",
   incident_notify: "prevention:incidents:view",
   incident_diffuse: "prevention:incidents:view",

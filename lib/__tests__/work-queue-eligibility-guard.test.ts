@@ -35,6 +35,17 @@ describe("elegibilidad de la cola", () => {
     expect(WORK_QUEUE_ACTION_PERMISSIONS.permit_activate).toEqual(["prevention:permits:activate"])
   })
 
+  // PV-10 (F58, F47): la sesión sin acta y la reunión extraordinaria por decidir. El aviso va a `cphs_manage` (el recordatorio
+  // a los 3 y 7 días y el de la sugerencia, PV-9a) y la fila se abre con ese mismo permiso: quien recibe el aviso ve la fila.
+  it("la fila de «Cerrar acta» y la de «Citar reunión» se abren con el permiso de convocar, el mismo que reparte su aviso", () => {
+    expect(NOTICE_OWNER_RULES.cphs_manage.permission).toBe("prevention:cphs:manage")
+    expect(WORK_QUEUE_ACTION_PERMISSIONS.cphs_minutes).toEqual([NOTICE_OWNER_RULES.cphs_manage.permission])
+    expect(WORK_QUEUE_ACTION_PERMISSIONS.cphs_extraordinary).toEqual([NOTICE_OWNER_RULES.cphs_manage.permission])
+    // El aviso de la convocatoria va a quien puede abrir el comité, no a quien lo convoca: otra regla, que la cola no usa.
+    expect(NOTICE_OWNER_RULES.cphs_view.permission).toBe("prevention:cphs:view")
+    expect(queuePermissions.has(NOTICE_OWNER_RULES.cphs_view.permission)).toBe(false)
+  })
+
   // MEC-COR-1: «Corrección pedida». El aviso de cada destino y su fila de la cola se abren con el permiso de SU acto.
   it("la corrección de un registro se abre con quien anula; la de un ingreso y la de una nota, con quien gestiona OT y notas", () => {
     expect(WORK_QUEUE_ACTION_PERMISSIONS.mant_correction_record).toEqual(["mant:records:void"])

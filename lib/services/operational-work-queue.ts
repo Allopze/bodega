@@ -11,6 +11,7 @@ import { incidentsSourceBranches } from "./operational-work-queue-incidents"
 import { ppaSourceBranches } from "./operational-work-queue-ppa"
 import { permitsSourceBranches } from "./operational-work-queue-permisos"
 import { correctionSourceBranches } from "./operational-work-queue-correcciones"
+import { cphsSourceBranches } from "./operational-work-queue-cphs"
 import { capaNextStep } from "@/lib/prevention/capa"
 import {
   EMPTY_OWNERSHIP, hasMyWorkOrderSources, loadMantencionQueueOwnership, mantencionRecordsToReviewWhere, mantencionSourceBranches,
@@ -1521,6 +1522,7 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
   branches.push(...incidentsSourceBranches(session, inScope))
   branches.push(...ppaSourceBranches(session, inScope))
   branches.push(...permitsSourceBranches(session, inScope))
+  branches.push(...cphsSourceBranches(session, inScope))
 
   return branches
 }
