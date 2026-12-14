@@ -397,6 +397,7 @@ export default async function Page({
                 workers={workerOptions}
                 stockProducts={stockProducts}
                 coverableItems={coverableAll}
+                userId={session.user.id}
                 today={todayInChile()}
                 backdatingDays={backdatingDays}
                 initialSourceWorksiteId={initialWorksiteId}

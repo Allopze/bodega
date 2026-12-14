@@ -34,6 +34,8 @@ export function DeliveryFormSheet(props: {
   initialWorkerId?: string
   /** SRE-3: pedidos abiertos que el stock cubre enteros; entregar contra uno lo cierra. */
   coverableItems?: StockCoverableRequestItem[]
+  /** Dueño del borrador local de la entrega (OFF-4). */
+  userId?: string | null
   /** `?nueva=1` o un enlace "Entregar": el panel nace abierto. */
   defaultOpen?: boolean
 }) {
