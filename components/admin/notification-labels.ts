@@ -92,6 +92,7 @@ export const NOTIFICATION_TYPE_LABELS: Record<string, string> = {
   mant_sync_rejected: "Registro rechazado al sincronizar",
   mant_correction_requested: "Corrección solicitada",
   request_item_stock_covered: "Línea cubierta con stock",
+  mant_np_request_cancelled: "Compra de nota de pedido cancelada",
 }
 
 /** Etiqueta del tipo de aviso. Un valor nuevo se humaniza, no se imprime en crudo. */

@@ -98,6 +98,13 @@ export interface EditRequest {
   items:       EditItem[]
   /** Calculado en el servidor: dueño o `requests:delete`, y estado borrable. */
   canDelete?:  boolean
+  /**
+   * Calculado en el servidor (A7): quien puede cancelarla, que incluye a quienes resuelven, compran o aprueban la nota de
+   * pedido de la que nace. Sin este dato el formulario usa la regla general (`requests:create` o `view_all`).
+   */
+  canCancel?:  boolean
+  /** Para quien NO puede cancelarla y la solicitud nace de una nota de pedido: quién sí puede (el botón no se ofrece). */
+  cancelHint?: string | null
 }
 
 export interface EditItem {

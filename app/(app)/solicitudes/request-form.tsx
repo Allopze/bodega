@@ -701,6 +701,7 @@ export function RequestForm({
         )}
 
         {form.readOnly && (
+          <>
           <div className="flex items-center justify-between gap-3 pt-2">
             <p className="text-xs text-text-subtle">Esta solicitud está en estado <strong>{form.statusLabel}</strong> y no puede modificarse.</p>
             <div className="flex items-center gap-1">
@@ -742,6 +743,10 @@ export function RequestForm({
             )}
             </div>
           </div>
+          {!form.canCancelRequest && editRequest?.cancelHint && (
+            <p className="text-xs text-text-subtle">{editRequest.cancelHint}</p>
+          )}
+          </>
         )}
 
         {form.isDraft && (

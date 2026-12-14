@@ -283,7 +283,7 @@ export function useRequestForm({
     ))
   const canCancelRequest = isEdit
     && isRequestCancellable(editRequest.status)
-    && (userPermissions.includes("requests:create") || userPermissions.includes("requests:view_all"))
+    && (editRequest.canCancel ?? (userPermissions.includes("requests:create") || userPermissions.includes("requests:view_all")))
 
   const [draftState, draftAction, draftPending] = useFormAction<FormActionState & { requestId?: string }>(saveDraft, { initialState: INITIAL_STATE })
   const [submitState, submitAction] = useFormAction<ActionState>(submitRequest, { initialState: INITIAL_STATE })

@@ -115,7 +115,7 @@ export async function cancelRequest(
     // solicitud contaría como comprador vivo.
     const noteItemIds = [...new Set(items.flatMap((item) => (item.partsNoteItemId ? [item.partsNoteItemId] : [])))]
     if (noteItemIds.length > 0) {
-      await unlinkNoteItemsFromRequestTx(tx, { noteItemIds, actorUserId: userId })
+      await unlinkNoteItemsFromRequestTx(tx, { noteItemIds, actorUserId: userId, cancelReason: reason, requestCode: request.code })
     }
 
     await recordStatusChange({

@@ -158,13 +158,23 @@ export async function linkNoteItemsToRequestTx(tx: Tx, input: { links: Array<{ n
  * mismo motivo que las líneas pendientes al terminar la OT (NP4-7). Una NP sin OT nunca se
  * rechaza sola por esto: vuelve a pendiente.
  */
-export async function unlinkNoteItemsFromRequestTx(tx: Tx, input: { noteItemIds: string[]; actorUserId: string }): Promise<void> {
+export async function unlinkNoteItemsFromRequestTx(tx: Tx, input: {
+  noteItemIds: string[]
+  actorUserId: string
+  /** Motivo con que se canceló la solicitud: viaja al rastro de la línea (A7: antes se perdía y la línea decía sólo «ya no existe»). */
+  cancelReason?: string
+  requestCode?: string
+}): Promise<void> {
   const itemIds = [...new Set(input.noteItemIds)]
   if (itemIds.length === 0) return
   const rows = (await lockLines(tx, itemIds)).filter((row) => row.resolution === "en_compra" && row.noteStatus !== "anulada")
   if (rows.length === 0) return
 
   const purchases = await loadPurchases(tx, rows.map((row) => row.itemId))
+  const cancelReason = input.cancelReason?.trim()
+  const returnedReason = cancelReason
+    ? `Vuelve a pendiente: se canceló la solicitud${input.requestCode ? ` ${input.requestCode}` : ""} que la compraba. Motivo: ${cancelReason}`
+    : "Vuelve a pendiente: la solicitud que la compraba ya no existe"
   const touched = new Set<string>()
   for (const row of rows) {
     const liveness = (purchases.get(row.itemId) ?? []).map((purchase) => ({ itemStatus: purchase.status, requestStatus: purchase.requestStatus }))
@@ -183,7 +193,7 @@ export async function unlinkNoteItemsFromRequestTx(tx: Tx, input: { noteItemIds:
     await writeTrail(tx, {
       workOrderId: row.workOrderId, worksiteId: row.worksiteId, noteId: row.noteId, code: row.code,
       actor: { userId: input.actorUserId }, action: "update",
-      reason: "Vuelve a pendiente: la solicitud que la compraba ya no existe",
+      reason: returnedReason,
       oldState: { itemId: row.itemId, resolution: "en_compra" },
       changeSet: { itemId: row.itemId, resolution: "pendiente", previousResolution: "en_compra", returned: "vuelve a pendiente" },
     })
