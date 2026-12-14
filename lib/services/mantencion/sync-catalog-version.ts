@@ -6,6 +6,7 @@ import {
   costCenters,
   fuelEquipmentTypes, fuelVehicles, mantBrands, mantDrivers, mantEquipmentProfiles, mantOils, mantRecordObservations,
   mantMechanicRequests, mantPartsAllocations, mantPartsAllocationSources, mantPartsNoteEvents, mantPartsNoteItems, mantPartsNotes, purchaseOrders,
+  purchaseRequestItems, purchaseRequests,
   mantRecordMilestones, mantRecords, mantRecordVoids, mantSchedules, mantScheduleVersions, mantWorkOrderEvents, mantWorkOrderItems, mantWorkOrders, mantWorkshops,
   mantWorkshopUpdates, mantWorkTypes, products, receipts, rolePermissions, userPermissions, userRoles, users, worksites, worksiteUsers,
 } from "@/db/schema"
@@ -60,8 +61,10 @@ import type { MantViewer } from "./access"
 //    corrección (un registro nuevo que la nombra con `corrects_record_id`) sube `mant_records.received_at`. La ventana de 14 días cambia con el
 //    calendario, y `todayInChile()` ya es parte de la huella.
 // 17 (2026-12-14): `equipmentSpareParts` (los repuestos ya comprados para el equipo de cada OT abierta, «Para este equipo» al pedir
-//    repuestos, MEC-APP-3). Sale de las solicitudes y OC emitidas (`purchaseRequestItems`, `purchaseOrderItems`); la huella ya incluye
-//    las OC pendientes (`purchaseOrders`), que es donde una compra nueva entra, y el catálogo cambia a diario (`todayInChile()`).
+//    repuestos, MEC-APP-3). Sale de las solicitudes de un equipo y de sus OC emitidas: las OC pendientes ya eran fuente de la huella
+//    (`purchaseOrders`, por donde entra una compra nueva), y desde este formato también lo son las solicitudes con equipo
+//    (`purchaseRequestItems`, `purchaseRequests`), porque cancelar o rechazar la solicitud saca el repuesto de la lista aunque la OC
+//    siga emitida.
 export const CATALOG_FORMAT = 17
 
 /** Tabla, sus marcas de tiempo y, si el catálogo sólo trae un subconjunto de sus filas, el filtro que lo define. */
@@ -90,6 +93,12 @@ const SOURCES: readonly Source[] = [
   // cualquier otra OC de cualquier faena no obliga a los teléfonos a bajar el catálogo. Una OC que entra o sale del conjunto cambia el
   // conteo o el máximo de `updated_at` (todo cambio de estado lo sella), así que sigue invalidando.
   [purchaseOrders, [purchaseOrders.updatedAt], sql`${purchaseOrders.deletedAt} is null and ${purchaseOrders.status} in (${sql.join(ORDER_PENDING_STATUSES.map((status) => sql`${status}`), sql`, `)})`],
+  // «Para este equipo» (formato 17): una solicitud de repuestos para un equipo que se crea, se cancela o se rechaza mueve la lista aunque la OC
+  // que la compró no cambie. Sólo las líneas con equipo (`vehicle_id`) y las solicitudes que tienen alguna, para que el resto de las
+  // solicitudes (EPP, insumos, servicios: la mayoría) no obligue a los teléfonos a bajar el catálogo. Ambas tablas sellan `updated_at` con
+  // un disparador en cada UPDATE.
+  [purchaseRequestItems, [purchaseRequestItems.updatedAt], sql`${purchaseRequestItems.vehicleId} is not null`],
+  [purchaseRequests, [purchaseRequests.updatedAt], sql`exists (select 1 from ${purchaseRequestItems} where ${purchaseRequestItems.requestId} = ${purchaseRequests.id} and ${purchaseRequestItems.vehicleId} is not null)`],
   [mantPartsAllocations, [mantPartsAllocations.updatedAt]],
   [mantPartsAllocationSources, [mantPartsAllocationSources.createdAt]],
   // «Llegó 2 de 5» de una línea SIN OT sale de lo que la faena recibió de la OC (`quantity_received`): una recepción (o su

@@ -326,15 +326,16 @@ describe("centros de costo, permiso de pedir y huella del catálogo", () => {
 describe("«Para este equipo»: los repuestos ya comprados para el equipo de la OT (M9, formato 17)", () => {
   let seq = 0
   /** Una solicitud para `vehicleId` con el repuesto y la OC que la compra: el caso que `purchasedForVehicleSql` reconoce como «comprado para». */
-  async function purchasedFor(productId: string, vehicleId: string, options: { orderStatus?: string; requestStatus?: string } = {}) {
+  async function purchasedFor(productId: string, vehicleId: string, options: { orderStatus?: string; requestStatus?: string; orderedAt?: string } = {}) {
     seq += 1
     const requestId = `req-m9-${seq}`
     const itemId = `rqi-m9-${seq}`
     const orderId = `oc-m9-${seq}`
     await testDb.insert(schema.purchaseRequests).values({ id: requestId, code: `SOL-M9-${seq}`, worksiteId: IDS.wsBio, requesterId: IDS.jefe, requestType: "repuestos", urgency: "high", status: "submitted" })
     await testDb.insert(schema.purchaseRequestItems).values({ id: itemId, requestId, productId, productNameFree: "Repuesto", quantity: 1, unitOfMeasure: "unidad", status: options.requestStatus ?? "approved", vehicleId })
-    await testDb.insert(schema.purchaseOrders).values({ id: orderId, code: `OC-M9-${seq}`, worksiteId: IDS.wsBio, supplierId: "sup-tr", createdBy: IDS.jefe, status: options.orderStatus ?? "sent", deliveryMode: "directo_faena", createdAt: NOW, updatedAt: NOW })
+    await testDb.insert(schema.purchaseOrders).values({ id: orderId, code: `OC-M9-${seq}`, worksiteId: IDS.wsBio, supplierId: "sup-tr", createdBy: IDS.jefe, status: options.orderStatus ?? "sent", deliveryMode: "directo_faena", createdAt: options.orderedAt ?? NOW, updatedAt: NOW })
     await testDb.insert(schema.purchaseOrderItems).values({ id: `oci-m9-${seq}`, purchaseOrderId: orderId, requestItemId: itemId, productId, quantity: 1, unitOfMeasure: "unidad", sortOrder: 0 })
+    return { requestId, itemId, orderId }
   }
 
   it("trae, del equipo de su OT, los repuestos con una compra emitida; no los de otro equipo ni las compras sin emitir, anuladas o rechazadas", async () => {
@@ -359,6 +360,59 @@ describe("«Para este equipo»: los repuestos ya comprados para el equipo de la 
     expect(catalog.equipmentSpareParts).toEqual({ [IDS.truckBio]: [alsoMine, mine] })
     const known = new Set((catalog.spareParts ?? []).map((part) => part.id))
     expect([alsoMine, mine].every((id) => known.has(id))).toBe(true)
+  })
+
+  it("pasado el tope se quedan los de la compra más reciente para el equipo, y lo que viaja va ordenado por nombre", async () => {
+    const { EQUIPMENT_SPARE_PARTS_LIMIT } = await import("@/lib/services/mantencion/catalog")
+    const total = EQUIPMENT_SPARE_PARTS_LIMIT + 2
+    const ids: string[] = []
+    // «Repuesto 01» es el más antiguo y «Repuesto 42» el más reciente: por nombre se habrían ido los dos últimos, por compra se van los dos primeros.
+    for (let n = 1; n <= total; n += 1) {
+      const product = await makeProduct(`Repuesto ${String(n).padStart(2, "0")}`)
+      ids.push(product)
+      await purchasedFor(product, IDS.truckBio, { orderedAt: new Date(Date.UTC(2026, 9, n, 12)).toISOString() })
+    }
+    const sent = (await catalogOf(IDS.mecBio)).equipmentSpareParts?.[IDS.truckBio] ?? []
+    expect(sent).toHaveLength(EQUIPMENT_SPARE_PARTS_LIMIT)
+    expect(sent).not.toContain(ids[0])
+    expect(sent).not.toContain(ids[1])
+    expect(sent).toContain(ids[total - 1])
+    expect(sent).toEqual(ids.slice(2))
+  })
+
+  it("la huella cambia cuando aparece o desaparece una compra para el equipo, aunque la OC siga emitida", async () => {
+    const viewer = (await contextOf(IDS.mecBio)).viewer
+    const product = await makeProduct("Filtro de aire")
+    const before = await catalogVersion(viewer, "mias")
+
+    const { itemId, requestId } = await purchasedFor(product, IDS.truckBio)
+    const bought = await catalogVersion(viewer, "mias")
+    expect(bought).not.toBe(before)
+    expect((await catalogOf(IDS.mecBio)).equipmentSpareParts).toEqual({ [IDS.truckBio]: [product] })
+
+    // Rechazan la línea de la solicitud: la OC sigue «enviada», pero el repuesto ya no cuenta como comprado para el equipo.
+    await testDb.update(schema.purchaseRequestItems).set({ status: "rejected" }).where(eq(schema.purchaseRequestItems.id, itemId))
+    const lineRejected = await catalogVersion(viewer, "mias")
+    expect(lineRejected).not.toBe(bought)
+    expect((await catalogOf(IDS.mecBio)).equipmentSpareParts).toBeUndefined()
+
+    // Lo mismo si lo que se cancela es la solicitud entera (la línea queda como estaba).
+    await testDb.update(schema.purchaseRequestItems).set({ status: "approved" }).where(eq(schema.purchaseRequestItems.id, itemId))
+    const restored = await catalogVersion(viewer, "mias")
+    expect(restored).not.toBe(lineRejected)
+    expect((await catalogOf(IDS.mecBio)).equipmentSpareParts).toEqual({ [IDS.truckBio]: [product] })
+    await testDb.update(schema.purchaseRequests).set({ status: "cancelled" }).where(eq(schema.purchaseRequests.id, requestId))
+    const requestCancelled = await catalogVersion(viewer, "mias")
+    expect(requestCancelled).not.toBe(restored)
+    expect((await catalogOf(IDS.mecBio)).equipmentSpareParts).toBeUndefined()
+  })
+
+  it("las solicitudes sin equipo (EPP, insumos, servicios) no mueven la huella", async () => {
+    const viewer = (await contextOf(IDS.mecBio)).viewer
+    const before = await catalogVersion(viewer, "mias")
+    await testDb.insert(schema.purchaseRequests).values({ id: "req-sin-equipo", code: "SOL-M9-SE", worksiteId: IDS.wsBio, requesterId: IDS.jefe, requestType: "epp", urgency: "normal", status: "submitted" })
+    await testDb.insert(schema.purchaseRequestItems).values({ id: "rqi-sin-equipo", requestId: "req-sin-equipo", productNameFree: "Guantes", quantity: 4, unitOfMeasure: "unidad", status: "approved" })
+    expect(await catalogVersion(viewer, "mias")).toBe(before)
   })
 
   it("no viaja nada si no hay compras para sus equipos, ni sin permiso de pedir, ni cuando la OT ya no admite pedir repuestos", async () => {

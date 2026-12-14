@@ -78,7 +78,10 @@ test.describe("Notas de pedido de repuestos", () => {
     await expect(hoja).toHaveCount(0)
   }
   const seccionRepuestos = (hoja: Locator) => hoja.getByRole("region", { name: "Repuestos", exact: true })
-  /** Lo que se puede hacer además de la acción de la etapa (la barra de abajo): sin nada pedido, «Pedir repuestos» vive aquí. */
+  /**
+   * Lo que se puede hacer además de la acción de la etapa (la barra de abajo). Con la OT «Asignada» y sin nada pedido, «Pedir repuestos»
+   * vive aquí; con la OT ya en taller va en la barra fija, bajo la acción principal (MEC-APP-1, F7).
+   */
   const masAcciones = (hoja: Locator) => hoja.getByRole("region", { name: "Más acciones", exact: true })
   const filaRepuesto = (hoja: Locator, texto: string) => seccionRepuestos(hoja).getByRole("listitem").filter({ hasText: texto })
 
@@ -172,8 +175,9 @@ test.describe("Notas de pedido de repuestos", () => {
     const sheet = await abrirOtEnApp()
 
     await telefono.setOffline(true)
-    // Aún sin líneas, «Pedir repuestos» está en «Más acciones» (la tarjeta «Repuestos» aparece con la primera).
-    await masAcciones(sheet).getByRole("button", { name: "Pedir repuestos", exact: true }).click()
+    // Con la OT ya en taller (paso 1), «Pedir repuestos» está en la barra fija, bajo la acción principal; no en «Más acciones». La tarjeta
+    // «Repuestos» aparece con la primera línea.
+    await sheet.getByRole("button", { name: "Pedir repuestos", exact: true }).click()
     const pedido = app.getByRole("dialog", { name: "Pedir repuestos", exact: true })
     await expect(pedido).toBeVisible()
 
