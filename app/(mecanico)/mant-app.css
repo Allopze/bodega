@@ -200,6 +200,10 @@ select.inp { padding-right: 8px; }
    queda debajo: la barra está en el flujo (sticky), y `scroll-padding-bottom` hace que un foco con Tab no caiga tapado. */
 .sheet.has-foot { padding-bottom: 0; scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .sheet-foot { position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: 10px; margin: auto -20px 0; padding: 12px 20px calc(12px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--ln); }
+/* Con un segundo botón bajo la principal («Pedir repuestos» con el equipo en taller) la barra mide ~64 px más: el foco con Tab
+   tampoco puede caer tapado y el aviso breve sube para no cubrir ese botón. */
+.sheet.has-foot:has(.sheet-foot > .btnp + .btns) { scroll-padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
+body:has(.sheet-foot > .btnp + .btns) .toast { bottom: calc(160px + env(safe-area-inset-bottom)); }
 /* Horizontal (poca altura): el botón no baja de 52 px y la barra roba menos alto. */
 @media (max-height: 480px) {
   .sheet-foot { padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }

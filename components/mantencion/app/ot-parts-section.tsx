@@ -40,38 +40,56 @@ function PartRow({ line }: { line: OtPartLine }) {
   )
 }
 
-/** La OT tiene algo que mostrar en «Repuestos» (líneas pedidas o un pedido rechazado), no sólo el botón para pedir. */
+/** La OT tiene algo que mostrar en «Repuestos» (líneas pedidas o un pedido rechazado), no sólo el botón para pedir. Sin eso no hay tarjeta. */
 export function hasPartsContent(view: Pick<OtView, "partsLines" | "partsRejected">): boolean {
   return view.partsLines.length > 0 || view.partsRejected.length > 0
 }
 
 /**
- * «Repuestos» de la OT: lo que el mecánico pidió y en qué va (pedido, en compra, llegó, usado o rechazado), con
- * lo que aún está en el teléfono como «por enviar». Con la OT asignada o en ejecución se puede pedir más.
- *
- * Sin nada pedido no hay tarjeta: queda sólo «Pedir repuestos», que la hoja de la OT pone entre sus otras acciones.
+ * El pedido de repuestos de la hoja de la OT: si la hoja de «Pedir repuestos» está abierta y si ya se guardó uno en esta
+ * visita. Lo lleva la hoja de la OT (no la tarjeta) porque «Pedir repuestos» puede estar en dos lugares —la barra fija
+ * mientras el equipo está en taller y la tarjeta o «Más acciones» en el resto de las etapas— y los dos abren la misma hoja.
  */
-export function OtPartsSection({ view }: { view: OtView }) {
-  const heading = useId()
+export function useOtPartsRequest() {
   const [asking, setAsking] = useState(false)
   const [saved, setSaved] = useState(false)
   const { toast } = useAppActions()
+  return {
+    asking,
+    saved,
+    open: () => { setSaved(false); setAsking(true) },
+    close: () => setAsking(false),
+    // El aviso breve además del de la tarjeta: al llegar la primera línea, la tarjeta aparece en otro lugar de la hoja.
+    done: () => { setAsking(false); setSaved(true); toast(SAVED_TEXT) },
+  }
+}
+export type OtPartsRequest = ReturnType<typeof useOtPartsRequest>
+
+/** El botón «Pedir repuestos». Con la OT asignada o en ejecución a esta persona; en otro caso no hay nada que pedir. */
+export function AskPartsButton({ request, className = "btns wide" }: { request: OtPartsRequest; className?: string }) {
+  return <button type="button" className={className} onClick={request.open}>Pedir repuestos</button>
+}
+
+/** La hoja de «Pedir repuestos» de esta OT, abierta mientras `request.asking`. */
+export function OtPartsSheet({ view, request }: { view: OtView; request: OtPartsRequest }) {
+  return request.asking ? <PartsNoteSheet view={view} onClose={request.close} onSaved={request.done} /> : null
+}
+
+/**
+ * «Repuestos» de la OT: lo que el mecánico pidió y en qué va (pedido, en compra, llegó, usado o rechazado), con
+ * lo que aún está en el teléfono como «por enviar». Con la OT asignada o en ejecución se puede pedir más, salvo que la
+ * hoja ya lo ofrezca en su barra fija (`askInFooter`).
+ *
+ * La hoja de la OT la monta sólo cuando hay algo que mostrar (`hasPartsContent` o un pedido recién guardado): sin nada
+ * pedido no hay tarjeta y «Pedir repuestos» queda entre sus otras acciones.
+ */
+export function OtPartsSection({ view, request, askInFooter = false }: { view: OtView; request: OtPartsRequest; askInFooter?: boolean }) {
+  const heading = useId()
   const { partsLines, partsRejected, flags } = view
-  if (!hasPartsContent(view) && !flags.canRequestParts && !saved) return null
-  const ask = flags.canRequestParts ? <button type="button" className="btns wide" onClick={() => { setSaved(false); setAsking(true) }}>Pedir repuestos</button> : null
-  const sheet = asking ? (
-    <PartsNoteSheet
-      view={view}
-      onClose={() => setAsking(false)}
-      // El aviso breve además del de la tarjeta: al llegar la primera línea, la tarjeta aparece en otro lugar de la hoja.
-      onSaved={() => { setAsking(false); setSaved(true); toast(SAVED_TEXT) }}
-    />
-  ) : null
-  if (!hasPartsContent(view) && !saved) return <>{ask}{sheet}</>
   return (
     <section className="card" aria-labelledby={heading} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div className="cap" id={heading}>Repuestos</div>
-      {saved ? <Banner tone="ok">{SAVED_TEXT}</Banner> : null}
+      {request.saved ? <Banner tone="ok">{SAVED_TEXT}</Banner> : null}
       {partsRejected.map((rejected) => (
         <Banner key={rejected.id} action={<button type="button" className="lnk" onClick={() => { void discardRejectedNote(rejected.id) }}>Entendido</button>}>
           <strong>{SYNC_LABEL.rejected}: pedido de repuestos</strong>
@@ -79,8 +97,7 @@ export function OtPartsSection({ view }: { view: OtView }) {
         </Banner>
       ))}
       {partsLines.length > 0 ? <ul className="prlist">{partsLines.map((line) => <PartRow key={line.key} line={line} />)}</ul> : null}
-      {ask}
-      {sheet}
+      {flags.canRequestParts && !askInFooter ? <AskPartsButton request={request} /> : null}
     </section>
   )
 }

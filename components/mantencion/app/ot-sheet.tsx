@@ -20,7 +20,7 @@ import { Sheet, useSheetDirty, useSheetGuard } from "./dialog"
 import { OtEntryForm } from "./ot-entry-form"
 import { OtItemsEditor } from "./ot-items"
 import { entregaVencida, Fold } from "./ot-lists"
-import { hasPartsContent, OtPartsSection } from "./ot-parts-section"
+import { AskPartsButton, hasPartsContent, OtPartsSection, OtPartsSheet, useOtPartsRequest } from "./ot-parts-section"
 import { useOtOp, type OtOpBody } from "./use-ot-op"
 import { Banner, FieldError, Label } from "./ui"
 
@@ -213,6 +213,7 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
   const { toast } = useAppActions()
   // «Pedir corrección» del ingreso (MEC-COR-1): sólo quien tiene la OT asignada y mientras está en taller con su ingreso registrado.
   const correction = useCorrectionState({ type: "entry", id: ot.id })
+  const partsRequest = useOtPartsRequest()
 
   const run = async (body: OtOpBody, done: string, next: Mode = "main") => {
     if (await op.submit(body, done)) setMode(next)
@@ -254,12 +255,17 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
       secondary.push({ label: "Pedir corrección del ingreso", onClick: () => go("correction"), hint: "Si el ingreso quedó mal (la lectura, el taller, la fecha), tu jefatura lo corrige." })
     }
   }
-  const partsInBody = hasPartsContent(view)
-  const askParts = !partsInBody && flags.canRequestParts
+  // «Pedir repuestos» con el equipo en taller va a la vista, como segundo botón bajo la acción principal: un equipo detenido
+  // esperando un repuesto no puede tenerlo escondido al fondo, entre los otros botones de «Más acciones» (F7). En las demás
+  // etapas queda en la tarjeta «Repuestos» o, sin pedidos, en «Más acciones».
+  const askInFooter = flags.canRequestParts && flags.canWork && primary !== null
+  const partsInBody = hasPartsContent(view) || partsRequest.saved
+  const askParts = !partsInBody && flags.canRequestParts && !askInFooter
   const hasMore = secondary.length > 0 || askParts
-  // Al pie, a mano del pulgar: la acción de la etapa o, al elegir el registro, las dos opciones con el mismo peso.
+  // Al pie, a mano del pulgar: la acción de la etapa (y, con el equipo en taller, «Pedir repuestos» bajo ella) o, al elegir
+  // el registro, las dos opciones con el mismo peso.
   const footer = mode === "main" && primary
-    ? <>{primary.hint ? <p className="hint" style={{ margin: 0 }}>{primary.hint}</p> : null}<button type="button" className="btnp" onClick={primary.onClick}>{primary.label}</button></>
+    ? <>{primary.hint ? <p className="hint" style={{ margin: 0 }}>{primary.hint}</p> : null}<button type="button" className="btnp" onClick={primary.onClick}>{primary.label}</button>{askInFooter ? <AskPartsButton request={partsRequest} /> : null}</>
     : mode === "record"
       ? <>{enabled.map((option) => <button key={option.kind} type="button" className="btns wide" onClick={() => onRegister(option.kind, view)}>{RECORD_LABEL[option.kind]}</button>)}</>
       : null
@@ -354,7 +360,7 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
 
           {correction.kind !== "available" && mine && ot.entry ? <CorrectionStatusLine state={correction} /> : null}
 
-          {partsInBody ? <OtPartsSection view={view} /> : null}
+          {partsInBody ? <OtPartsSection view={view} request={partsRequest} askInFooter={askInFooter} /> : null}
 
           {/* Sin nada que hacer (OT por recibir o cerrada), los datos son el contenido: se abren solos. */}
           <Fold id={`ot-datos-${ot.id}`} label="Datos de la orden" defaultOpen={primary === null}>
@@ -383,11 +389,12 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
                   {action.hint ? <p className="hint" style={{ margin: 0 }}>{action.hint}</p> : null}
                 </div>
               ))}
-              {askParts ? <OtPartsSection view={view} /> : null}
+              {askParts ? <AskPartsButton request={partsRequest} /> : null}
               {flags.canWork && noSchedule ? <p className="hint" style={{ marginTop: 0 }}>La preventiva no está disponible: el equipo no tiene pauta.</p> : null}
             </section>
           ) : null}
           <FieldError message={op.error ?? undefined} />
+          <OtPartsSheet view={view} request={partsRequest} />
         </>
       ) : null}
     </Sheet>

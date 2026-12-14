@@ -5,10 +5,11 @@ import { workOrderEntrySchema } from "@/lib/mantencion/contracts"
 import { formatReading, meterName, parseReadingInput, readingFromTyping } from "@/lib/mantencion/format"
 import { checkEntryReading } from "@/lib/mantencion/readings"
 import type { OtView } from "@/lib/mantencion/client/ot-model"
-import { isFuture, nowLocalMax, nowLocalValue } from "@/lib/mantencion/client/ot-time"
+import { DEFAULT_ESTIMATE_DAYS, ESTIMATE_SHORTCUT_DAYS, estimateDay, isFuture, nowLocalMax, nowLocalValue } from "@/lib/mantencion/client/ot-time"
 import { todayInChile } from "@/lib/utils"
 import { useAppData } from "./app-context"
 import { useSheetDirty, useSheetGuard } from "./dialog"
+import { Fold } from "./ot-lists"
 import type { OtOpBody } from "./use-ot-op"
 import { FieldError, Label } from "./ui"
 
@@ -17,9 +18,12 @@ const OTHER = "__otro__"
 type Errors = Partial<Record<"kind" | "workshop" | "entryAt" | "reading" | "estimate", string>>
 
 /**
- * «Ingreso a taller», como en el talonario: taller (interno o externo), encargado,
- * operador, fecha y hora de ingreso, lectura del equipo y entrega estimada.
- * Con la lectura en la unidad del equipo (odómetro o horómetro).
+ * «Ingreso a taller», como en el talonario: taller (interno o externo), fecha y hora de ingreso, lectura del equipo y
+ * entrega estimada; el encargado y el operador, que son opcionales, van plegados en «Más datos». Con la lectura en la
+ * unidad del equipo (odómetro o horómetro).
+ *
+ * La entrega estimada llega con +3 días elegidos y los atajos «Hoy», «+3» y «+7» (D24): no hay que adivinarla ni abrir el
+ * selector de fecha para lo habitual. Precargada no cuenta como cambio sin guardar.
  */
 export function OtEntryForm({ view, saving, error, onSubmit, onBack }: {
   view: OtView
@@ -40,11 +44,14 @@ export function OtEntryForm({ view, saving, error, onSubmit, onBack }: {
   const [initialEntryAt] = useState(nowLocalValue)
   const [entryAt, setEntryAt] = useState(initialEntryAt)
   const [readingText, setReadingText] = useState("")
-  const [estimate, setEstimate] = useState("")
+  // El día de hoy se fija al abrir el formulario: los atajos y la fecha precargada no se mueven si pasa la medianoche.
+  const [today] = useState(() => todayInChile())
+  const [initialEstimate] = useState(() => estimateDay(DEFAULT_ESTIMATE_DAYS, today))
+  const [estimate, setEstimate] = useState(initialEstimate)
   const [errors, setErrors] = useState<Errors>({})
 
   const { confirmThen } = useSheetGuard()
-  useSheetDirty(kind !== null || workshopId !== "" || manager.trim() !== "" || operator !== "" || operatorName.trim() !== "" || entryAt !== initialEntryAt || readingText.trim() !== "" || estimate !== "")
+  useSheetDirty(kind !== null || workshopId !== "" || manager.trim() !== "" || operator !== "" || operatorName.trim() !== "" || entryAt !== initialEntryAt || readingText.trim() !== "" || estimate !== initialEstimate)
 
   const last = row?.status.currentReading ?? null
   const entryDay = entryAt ? todayInChile(new Date(entryAt)) : null
@@ -109,21 +116,6 @@ export function OtEntryForm({ view, saving, error, onSubmit, onBack }: {
         </div>
       ) : null}
       <div>
-        <Label htmlFor="ot-encargado" hint="si lo sabes">Encargado del taller</Label>
-        <input id="ot-encargado" className="inp" value={manager} maxLength={120} autoComplete="off" onChange={(event) => setManager(event.target.value)} />
-      </div>
-      <div>
-        <Label htmlFor="ot-operador" hint="quien trae el equipo">Operador</Label>
-        <select id="ot-operador" className="inp" value={operator} onChange={(event) => setOperator(event.target.value)}>
-          <option value="">Sin indicar</option>
-          {(catalog?.drivers ?? []).map((driver) => <option key={driver.id} value={driver.id}>{driver.name}</option>)}
-          <option value={OTHER}>Otro (escribir el nombre)</option>
-        </select>
-        {operator === OTHER ? (
-          <input className="inp" style={{ marginTop: 8 }} aria-label="Nombre del operador" value={operatorName} maxLength={120} autoComplete="off" onChange={(event) => setOperatorName(event.target.value)} />
-        ) : null}
-      </div>
-      <div>
         <Label htmlFor="ot-ingreso">Fecha y hora de ingreso</Label>
         <input id="ot-ingreso" type="datetime-local" className={errors.entryAt ? "inp bad" : "inp"} value={entryAt} max={nowLocalMax()} aria-invalid={Boolean(errors.entryAt)} onChange={(event) => { setEntryAt(event.target.value); setErrors({}) }} />
         <FieldError message={errors.entryAt} />
@@ -137,9 +129,33 @@ export function OtEntryForm({ view, saving, error, onSubmit, onBack }: {
       </div>
       <div>
         <Label htmlFor="ot-entrega">Entrega estimada</Label>
+        {/* El nombre del grupo no repite «entrega estimada»: el campo de fecha es el único con esa etiqueta. */}
+        <div className="seg" role="group" aria-label="Atajos de plazo" style={{ gridTemplateColumns: `repeat(${ESTIMATE_SHORTCUT_DAYS.length}, 1fr)`, marginBottom: 8 }}>
+          {ESTIMATE_SHORTCUT_DAYS.map((days) => {
+            const day = estimateDay(days, today)
+            return <button key={days} type="button" aria-pressed={estimate === day} onClick={() => { setEstimate(day); setErrors({}) }}>{days === 0 ? "Hoy" : `+${days} días`}</button>
+          })}
+        </div>
         <input id="ot-entrega" type="date" className={errors.estimate ? "inp bad" : "inp"} value={estimate} min={entryDay ?? undefined} aria-invalid={Boolean(errors.estimate)} onChange={(event) => { setEstimate(event.target.value); setErrors({}) }} />
         <FieldError message={errors.estimate} />
       </div>
+      <Fold id={`ot-mas-datos-${ot.id}`} label="Más datos (encargado y operador)">
+        <div>
+          <Label htmlFor="ot-encargado" hint="si lo sabes">Encargado del taller</Label>
+          <input id="ot-encargado" className="inp" value={manager} maxLength={120} autoComplete="off" onChange={(event) => setManager(event.target.value)} />
+        </div>
+        <div>
+          <Label htmlFor="ot-operador" hint="quien trae el equipo">Operador</Label>
+          <select id="ot-operador" className="inp" value={operator} onChange={(event) => setOperator(event.target.value)}>
+            <option value="">Sin indicar</option>
+            {(catalog?.drivers ?? []).map((driver) => <option key={driver.id} value={driver.id}>{driver.name}</option>)}
+            <option value={OTHER}>Otro (escribir el nombre)</option>
+          </select>
+          {operator === OTHER ? (
+            <input className="inp" style={{ marginTop: 8 }} aria-label="Nombre del operador" value={operatorName} maxLength={120} autoComplete="off" onChange={(event) => setOperatorName(event.target.value)} />
+          ) : null}
+        </div>
+      </Fold>
       <FieldError message={error ?? undefined} />
       <button type="button" className="btnp" onClick={submit} disabled={saving}>Registrar ingreso</button>
       <button type="button" className="btns wide" onClick={() => confirmThen(onBack)} disabled={saving}>Volver</button>
