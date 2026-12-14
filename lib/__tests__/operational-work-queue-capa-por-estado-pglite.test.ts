@@ -31,13 +31,13 @@ const session = (id: string, permissions: string[]) => ({
 }) as Session
 
 let seq = 0
-async function addCapa(opts: { status: string; responsible?: string | null; createdBy?: string; completedBy?: string | null; sourceType?: string }) {
+async function addCapa(opts: { status: string; responsible?: string | null; createdBy?: string; completedBy?: string | null; verifiedBy?: string | null; sourceType?: string }) {
   const id = `capa-${++seq}`
   await inMemoryDb.insert(schema.preventionCapaActions).values({
     id, code: `CAPA-EST-${seq}`, sourceType: opts.sourceType ?? "manual", sourceId: `src-${seq}`, worksiteId: ws,
     finding: "Hallazgo", actionDescription: "Acción", responsibleUserId: opts.responsible ?? null,
     priority: "high", targetDate: "2026-12-31", status: opts.status, evidenceRequired: true,
-    createdByUserId: opts.createdBy ?? creador, completedByUserId: opts.completedBy ?? null, createdAt: now, updatedAt: now,
+    createdByUserId: opts.createdBy ?? creador, completedByUserId: opts.completedBy ?? null, verifiedByUserId: opts.verifiedBy ?? null, createdAt: now, updatedAt: now,
   })
   return id
 }
@@ -87,6 +87,17 @@ describe("cola operacional — CAPA por estado (IC-4)", () => {
     expect(byId(verify, ajena)).toBeDefined()
     const conExcepcion = await capas(session(jefa, ["prevention:capa:verify", "prevention:capa:override_segregation"]))
     expect(byId(conExcepcion, propia)).toBeDefined()
+  })
+
+  it("verificar ≠ cerrar (AR-7): quien verificó no ve «Cerrar» de su acción; con la excepción sí; otra persona sí", async () => {
+    const verificadaPorJefa = await addCapa({ status: "verified", verifiedBy: jefa })
+    const verificadaPorOtro = await addCapa({ status: "verified", verifiedBy: otro })
+    const cierra = await capas(session(jefa, ["prevention:capa:close"]))
+    expect(byId(cierra, verificadaPorJefa)).toBeUndefined()
+    expect(byId(cierra, verificadaPorOtro)).toMatchObject({ ctaLabel: "Cerrar" })
+    const conExcepcion = await capas(session(jefa, ["prevention:capa:close", "prevention:capa:override_segregation"]))
+    expect(byId(conExcepcion, verificadaPorJefa)).toBeDefined()
+    expect(byId(await capas(session(otro, ["prevention:capa:close"])), verificadaPorJefa)).toBeDefined()
   })
 
   it("una CAPA de PPA no segrega por persona", async () => {

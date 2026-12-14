@@ -68,7 +68,8 @@ describe("AR-7: verificar ≠ cerrar", () => {
   it("con la excepción existente y un motivo sí puede; sin motivo, no", async () => {
     const capa = await capaVerified("jefa")
     const perms = ["prevention:capa:close", "prevention:capa:override_segregation"]
-    await expect(capa.step("jefa", perms, { toStatus: "closed" }, capa.version)).rejects.toThrow(/distinta de quien verificó/)
+    await expect(capa.step("jefa", perms, { toStatus: "closed" }, capa.version)).rejects.toThrow(/escribe el motivo de la excepción/)
+    await expect(capa.step("jefa", perms, { toStatus: "closed", segregationExceptionReason: "corto" }, capa.version)).rejects.toThrow(/escribe el motivo de la excepción/)
     const closed = await capa.step("jefa", perms, { toStatus: "closed", segregationExceptionReason: "Única persona con el permiso en la faena" }, capa.version)
     expect(closed.status).toBe("closed")
   })

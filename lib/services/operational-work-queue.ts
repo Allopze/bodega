@@ -636,7 +636,9 @@ function capaQueueSource(
       ${capa.sourceType} = 'ppa' OR ${canOverride}
       OR (${capa.createdByUserId} IS DISTINCT FROM ${me} AND ${capa.responsibleUserId} IS DISTINCT FROM ${me}
         AND ${capa.completedByUserId} IS DISTINCT FROM ${me})))
-    OR (${capa.status} = 'verified' AND ${canClose})
+    -- Verificar ≠ cerrar (AR-7): quien verificó no ve «Cerrar» de su propia acción (el servidor se lo negaría), salvo excepción.
+    OR (${capa.status} = 'verified' AND ${canClose} AND (
+      ${capa.sourceType} = 'ppa' OR ${canOverride} OR ${capa.verifiedByUserId} IS DISTINCT FROM ${me}))
   )`
   return sql`
     SELECT 'capa'::text AS source_type, ${capa.id} AS source_id, 'advance'::text AS action_key,

@@ -58,8 +58,8 @@ export default async function CapaDetailPage({ params }: { params: Promise<{ id:
   ])
   // AR-7: una CAPA verificada espera el cierre de alguien que no la verificó: se dice quién.
   const closerNames = bundle.action.status === "verified"
-    ? (await listPermissionHolders({ permission: "prevention:capa:close", worksiteId: bundle.action.worksiteId, excludeUserId: session.user.id }))
-      .holders.filter((holder) => holder.id !== bundle.action.verifiedByUserId).map((holder) => holder.name)
+    ? (await listPermissionHolders({ permission: "prevention:capa:close", worksiteId: bundle.action.worksiteId, excludeUserId: session.user.id, limit: 10 }))
+      .holders.filter((holder) => holder.id !== bundle.action.verifiedByUserId).slice(0, 6).map((holder) => holder.name)
     : []
   const worksiteName = worksites.find((item) => item.id === bundle.action.worksiteId)?.name ?? bundle.action.worksiteId
   const userName = new Map(users.map((item) => [item.id, item.name]))

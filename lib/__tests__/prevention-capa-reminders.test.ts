@@ -3,12 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mockSelect = vi.hoisted(() => vi.fn())
 const mockCreateNotifications = vi.hoisted(() => vi.fn())
 const mockTargets = vi.hoisted(() => vi.fn())
+const mockOwners = vi.hoisted(() => vi.fn())
 
 vi.mock("@/db", () => ({ db: { select: mockSelect } }))
 vi.mock("@/lib/services/notifications", () => ({
   createNotifications: mockCreateNotifications,
   getUserIdsWithPermissionForWorksite: mockTargets,
 }))
+
+vi.mock("@/lib/services/notification-owners", () => ({ resolveWorksiteOwners: mockOwners }))
 
 import { runPreventionCapaReminders } from "@/lib/services/prevention-capa-reminders"
 
@@ -72,16 +75,26 @@ describe("CAPA reminders", () => {
     }))
   })
 
-  it("AR-7: una verificada avisa a quien cierra, sin quien la verificó, con la llave del aviso inmediato", async () => {
-    mockTargets.mockImplementation(async (permission: string) => permission === "prevention:capa:close" ? ["chief-1", "verifier-9"] : [])
+  it("AR-7: una verificada avisa a los dueños del cierre de la faena, sin quien la verificó, con la llave del aviso inmediato", async () => {
+    mockOwners.mockResolvedValue(["chief-1", "verifier-9"])
     selectRows([{
       id: "c3", code: "CAPA-3", worksiteId: "w1", status: "verified",
       targetDate: "2099-01-01", version: 7, priority: "medium", responsibleUserId: null, verifiedByUserId: "verifier-9",
     }])
     const result = await runPreventionCapaReminders()
     expect(result.pendingCloseActions).toBe(1)
+    expect(mockOwners).toHaveBeenCalledWith("capa_close", "w1")
     expect(mockCreateNotifications).toHaveBeenCalledWith(["chief-1"], expect.objectContaining({
-      dedupeKey: "capa-pending-close:c3:v7",
+      title: "CAPA por cerrar: CAPA-3", dedupeKey: "capa-pending-close:c3:v7",
     }))
+  })
+
+  it("AR-7: sin ninguna verificada no se resuelven dueños del cierre", async () => {
+    selectRows([{
+      id: "c4", code: "CAPA-4", worksiteId: "w1", status: "in_progress",
+      targetDate: "2099-01-01", version: 2, priority: "medium", responsibleUserId: null, verifiedByUserId: null,
+    }])
+    await runPreventionCapaReminders()
+    expect(mockOwners).not.toHaveBeenCalled()
   })
 })

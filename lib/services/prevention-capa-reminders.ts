@@ -6,6 +6,7 @@ import {
   createNotifications,
   getUserIdsWithPermissionForWorksite,
 } from "@/lib/services/notifications"
+import { resolveWorksiteOwners } from "@/lib/services/notification-owners"
 import { getCapaEscalationDays } from "@/lib/settings/prevention"
 import { todayInChile } from "@/lib/utils"
 
@@ -70,6 +71,12 @@ export async function runPreventionCapaReminders(): Promise<CapaReminderResult> 
   const verifyByWs = new Map<string, string[]>()
   const closeByWs = new Map<string, string[]>()
   const manageByWs = new Map<string, string[]>()
+  // AR-7: a quien le toca cerrar una verificada es el dueño de la faena (local y luego global), el mismo reparto del
+  // aviso inmediato de la transición; con `getUserIdsWithPermissionForWorksite` el cron avisaría además a los globales.
+  const closeOwnersByWs = new Map<string, string[]>()
+  await Promise.all([...new Set(actions.filter((a) => a.status === "verified").map((a) => a.worksiteId))].map(async (wsId) => {
+    closeOwnersByWs.set(wsId, await resolveWorksiteOwners("capa_close", wsId))
+  }))
   await Promise.all(uniqueWorksiteIds.map(async (wsId) => {
     const [verifiers, closers, managers] = await Promise.all([
       getUserIdsWithPermissionForWorksite("prevention:capa:verify", wsId),
@@ -117,7 +124,7 @@ export async function runPreventionCapaReminders(): Promise<CapaReminderResult> 
       // Misma llave que el aviso inmediato de la transición (`prevention-capa-notify`).
       if (action.status === "verified") {
         pendingCloseActions++
-        const closers = (closeByWs.get(action.worksiteId) ?? []).filter((id) => id !== action.verifiedByUserId)
+        const closers = (closeOwnersByWs.get(action.worksiteId) ?? []).filter((id) => id !== action.verifiedByUserId)
         closers.forEach((id) => notified.add(id))
         await createNotifications(closers, {
           type: "system_alert",

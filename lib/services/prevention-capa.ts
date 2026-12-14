@@ -402,8 +402,12 @@ export function assertCapaTransition(args: {
   if (args.toStatus === "closed" && args.fromStatus !== "verified") {
     throw new Error("Sólo una acción verificada puede cerrarse.")
   }
-  if (args.toStatus === "closed" && capaCloseConflict(args)) {
+  const closeConflict = args.toStatus === "closed" ? capaCloseConflict(args) : null
+  if (closeConflict === "blocked") {
     throw new Error("El cierre debe hacerlo una persona distinta de quien verificó la acción.")
+  }
+  if (closeConflict === "needs_reason") {
+    throw new Error("Verificaste esta acción: para cerrarla tú, escribe el motivo de la excepción de segregación (mín. 10 caracteres).")
   }
 }
 
