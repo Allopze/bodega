@@ -229,7 +229,7 @@ export async function createCapaFromRe20MeasureAction(input: {
     const result = await createCapaFromRe20Measure({ input, access: access(guard.session) })
     refresh(input.incidentId)
     revalidatePath("/prevencion/capa")
-    return { ok: true, message: `CAPA ${result.capa.code} creada y vinculada a la medida`, version: result.workspaceVersion, capaId: result.capa.id }
+    return { ok: true, message: result.reused ? `La CAPA ${result.capa.code} ya existía: quedó vinculada a la medida` : `CAPA ${result.capa.code} creada y vinculada a la medida`, version: result.workspaceVersion, capaId: result.capa.id }
   } catch (error) {
     return fail(error, "No se pudo crear la CAPA desde la medida")
   }

@@ -1,5 +1,7 @@
 import { createNotifications, notifyAfterCommit } from "@/lib/services/notifications"
 import { resolveWorksiteOwners, type NoticeOwnerRule } from "@/lib/services/notification-owners"
+import { loadQueueHolders } from "@/lib/services/mantencion/queue-holders"
+import { SIGN_OWN_WORK_PERMISSION } from "@/lib/services/prevention-signing"
 import { INCIDENT_TASK_HANDOFF, type Re20TaskId } from "@/lib/prevention/incident-handoff"
 import { RE20_TASK_DEFINITIONS } from "@/lib/prevention/incidents"
 
@@ -14,6 +16,8 @@ const href = (incidentId: string, stage?: string | null) =>
 
 async function ownersOf(rules: readonly NoticeOwnerRule[], worksiteId: string, opts: {
   exclude: readonly string[]
+  /** Quien no puede resolver la tarea aunque tenga el permiso: se saca ANTES de elegir nivel (sube al global si era el único local). */
+  excludeBeforeLevel?: readonly string[]
   /** Si hay responsable nombrado, va solo a él. */
   nominal?: readonly (string | null | undefined)[]
   /** Los responsables nombrados se suman a los dueños. */
@@ -22,6 +26,7 @@ async function ownersOf(rules: readonly NoticeOwnerRule[], worksiteId: string, o
 }) {
   const groups = await Promise.all(rules.map((rule) => resolveWorksiteOwners(rule, worksiteId, {
     exclude: opts.exclude,
+    excludeBeforeLevel: opts.excludeBeforeLevel,
     nominalUserIds: opts.nominal,
     mode: opts.nominal?.some(Boolean) ? "nominal" : opts.mode,
   })))
@@ -95,15 +100,28 @@ export function noticeRe20Task(args: {
   })
 }
 
-/** El caso pasa a verificación (lo cierra Jefatura) o se cierra (lo sabe el comité y quien lo reportó). */
+/**
+ * El caso pasa a verificación (lo cierra Jefatura) o se cierra (lo sabe el comité y quien lo reportó).
+ *
+ * D18: quien terminó el informe definitivo y el equipo investigador (`investigationInvolvedUserIds`, los mismos
+ * hechos de la guarda de cierre) no pueden cerrar, salvo con `prevention:sign_own_work`: no reciben «Verifica y
+ * cierra», y si eran los únicos dueños locales el aviso sube al nivel siguiente.
+ */
 export function noticeIncidentStatus(
   incident: IncidentRef & { status: "pending_verification" | "closed"; reportedByUserId?: string | null },
   actorId: string,
+  opts: { investigationInvolvedUserIds?: readonly string[] } = {},
 ) {
   notifyAfterCommit(async () => {
     const pending = incident.status === "pending_verification"
+    const involved = pending ? [...new Set(opts.investigationInvolvedUserIds ?? [])] : []
+    let cannotClose: string[] = []
+    if (involved.length > 0) {
+      const exempt = new Set(((await loadQueueHolders([SIGN_OWN_WORK_PERMISSION])).get(SIGN_OWN_WORK_PERMISSION) ?? []).map((holder) => holder.userId))
+      cannotClose = involved.filter((id) => !exempt.has(id))
+    }
     const recipients = await ownersOf([pending ? "incidents_close" : "cphs_manage"], incident.worksiteId, {
-      exclude: [actorId], ...(pending ? {} : { alsoNominal: [incident.reportedByUserId] }),
+      exclude: [actorId], excludeBeforeLevel: cannotClose, ...(pending ? {} : { alsoNominal: [incident.reportedByUserId] }),
     })
     await createNotifications(recipients, {
       type: "system_alert",

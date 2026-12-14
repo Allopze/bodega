@@ -1495,6 +1495,45 @@ describe("RE-20 v3: reglas del servidor, revisión de calidad, CAPA, difusión y
     await expect(save("inc-f1-capa", 3, { ...baseData, measures: [{ ...measure, capaId: "capa-inexistente" }] })).rejects.toThrow("no existe o no pertenece a este incidente")
   })
 
+  it("IR-4/AR-4: una CAPA creada desde el panel con la medida precargada la deja vinculada, y la medida no se convierte otra vez en CAPA", async () => {
+    const { createCapaFromRe20Measure, createPreventionIncidentCapa } = await import("@/lib/services/prevention-incidents")
+    await incident("inc-ir4-panel")
+    await save("inc-ir4-panel", 0, baseData)
+    const [row] = await inMemoryDb.select().from(schema.preventionIncidents).where(eq(schema.preventionIncidents.id, "inc-ir4-panel"))
+    const fromPanel = (expectedVersion: number) => createPreventionIncidentCapa({
+      input: {
+        incidentId: "inc-ir4-panel", expectedVersion, finding: "Resguardo suelto", actionDescription: "Instalar resguardo fijo con enclavamiento",
+        responsibleUserId: USER_ID, priority: "high", targetDate: "2027-01-15", sourceItemId: "re20-measure:m1",
+      },
+      access: writer,
+    })
+    const created = await fromPanel(row!.version)
+    // El expediente quedó con la medida vinculada (versión +1), igual que al crearla desde la pestaña Investigación.
+    const linked = await storedWorkspace("inc-ir4-panel")
+    expect(linked?.version).toBe(2)
+    expect((linked?.data as { measures: Array<{ capaId: string }> }).measures[0]?.capaId).toBe(created.capa.id)
+    // Ni la pestaña Investigación ni el panel pueden crear una segunda CAPA para la misma medida.
+    await expect(createCapaFromRe20Measure({ input: { incidentId: "inc-ir4-panel", measureId: "m1", expectedWorkspaceVersion: 2 }, access: writer })).rejects.toThrow("ya tiene una CAPA")
+    await expect(fromPanel(created.incident.version)).rejects.toThrow("ya tiene una CAPA")
+    expect(await inMemoryDb.select().from(schema.preventionCapaActions).where(eq(schema.preventionCapaActions.sourceId, "inc-ir4-panel"))).toHaveLength(1)
+  })
+
+  it("IR-4/AR-4: una CAPA anterior que nombra la medida como origen, sin vínculo en el expediente, se reutiliza en vez de duplicarse", async () => {
+    const { createCapaFromRe20Measure } = await import("@/lib/services/prevention-incidents")
+    await incident("inc-ir4-legacy")
+    await save("inc-ir4-legacy", 0, baseData)
+    await inMemoryDb.insert(schema.preventionCapaActions).values({
+      id: "capa-ir4-legacy", code: "CAPA-IR4-L", sourceType: "incident", sourceId: "inc-ir4-legacy", sourceItemId: "re20-measure:m1", worksiteId: WS_ID,
+      finding: "Resguardo suelto", actionDescription: "Instalar resguardo", responsibleUserId: USER_ID, priority: "high",
+      targetDate: "2027-01-15", status: "in_progress", createdByUserId: USER_ID, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    })
+    const reused = await createCapaFromRe20Measure({ input: { incidentId: "inc-ir4-legacy", measureId: "m1", expectedWorkspaceVersion: 1 }, access: writer })
+    expect(reused).toMatchObject({ reused: true, workspaceVersion: 2, measureId: "m1" })
+    expect(reused.capa.id).toBe("capa-ir4-legacy")
+    expect((await storedWorkspace("inc-ir4-legacy"))?.data).toMatchObject({ measures: [{ capaId: "capa-ir4-legacy" }] })
+    expect(await inMemoryDb.select().from(schema.preventionCapaActions).where(eq(schema.preventionCapaActions.sourceId, "inc-ir4-legacy"))).toHaveLength(1)
+  })
+
   it("AR-4: una CAPA manual del incidente sin responsable se rechaza pidiéndolo", async () => {
     const { createPreventionIncidentCapa } = await import("@/lib/services/prevention-incidents")
     await incident("inc-ar4-sin-resp")

@@ -1780,14 +1780,18 @@ export interface IncidentTransitionFacts {
   definitiveReportCompleted?: boolean
 }
 
+/** Quienes no cierran el caso (salvo `sign_own_work`): quien terminó el informe definitivo y el equipo investigador. */
+export function investigationInvolvedUserIds(facts: Pick<IncidentTransitionFacts, "investigationCompletedByUserId" | "investigationTeamUserIds">): string[] {
+  return [...new Set([facts.investigationCompletedByUserId, ...(facts.investigationTeamUserIds ?? [])].filter((id): id is string => Boolean(id)))]
+}
+
 /**
  * D18: quien terminó el informe definitivo y todo integrante del equipo investigador no cierran el caso, salvo
  * la excepción `prevention:sign_own_work`, que se mantiene y deja rastro (INC-002). El revisor de calidad, que por
  * regla está fuera del equipo, sí puede cerrar.
  */
 function closingSigning(args: IncidentTransitionFacts) {
-  const involved = args.investigationCompletedByUserId === args.actorUserId
-    || (args.investigationTeamUserIds ?? []).includes(args.actorUserId)
+  const involved = investigationInvolvedUserIds(args).includes(args.actorUserId)
   return resolveOwnWorkSigning({
     signedByUserId: involved ? args.actorUserId : null,
     actorUserId: args.actorUserId,
@@ -1993,13 +1997,13 @@ export async function transitionPreventionIncident(args: {
   access: IncidentAccess
 }) {
   const input = transitionSchema.parse(args.input)
+  let involvedInInvestigation: string[] = []
   const updated = await db.transaction(async (tx) => {
     const incident = await findIncidentForMutation(tx, input.incidentId)
     requireAccess(args.access, TRANSITION_PERMISSION[input.toStatus], incident.worksiteId)
-    const { ownWorkExceptionUsed } = assertIncidentTransition({
-      ...await loadIncidentTransitionFacts(tx, incident, args.access),
-      toStatus: input.toStatus,
-    })
+    const facts = await loadIncidentTransitionFacts(tx, incident, args.access)
+    involvedInInvestigation = investigationInvolvedUserIds(facts)
+    const { ownWorkExceptionUsed } = assertIncidentTransition({ ...facts, toStatus: input.toStatus })
     const now = nowIso()
     // IR-4: si el expediente RE-20 ya está guardado, «medidas inmediatas» sigue directo a «en investigación».
     // Solo para quien puede investigar: llegar a ese estado exige ese permiso, no el del triage.
@@ -2065,7 +2069,7 @@ export async function transitionPreventionIncident(args: {
   })
 
   if (updated.status === "pending_verification" || updated.status === "closed") {
-    noticeIncidentStatus({ ...updated, status: updated.status }, args.access.ctx.userId)
+    noticeIncidentStatus({ ...updated, status: updated.status }, args.access.ctx.userId, { investigationInvolvedUserIds: involvedInInvestigation })
   }
   // Auto-acreditación PDTP (Actividad 77: expediente cerrado/archivado), fuera
   // de la transacción para no dejar una ejecución huérfana ante un rollback.
@@ -2517,6 +2521,38 @@ async function createIncidentCapaInTx(tx: IncidentClient, args: {
   return { incident: updated, capa }
 }
 
+const RE20_MEASURE_SOURCE_PREFIX = "re20-measure:"
+
+/** La CAPA de este incidente que ya nombra a la medida como origen (`sourceItemId` = `re20-measure:<id>`). */
+async function findCapaOfMeasure(tx: IncidentClient, incidentId: string, measureId: string) {
+  const [row] = await tx.select().from(preventionCapaActions).where(and(
+    eq(preventionCapaActions.sourceType, "incident"),
+    eq(preventionCapaActions.sourceId, incidentId),
+    eq(preventionCapaActions.sourceItemId, `${RE20_MEASURE_SOURCE_PREFIX}${measureId}`),
+  )).orderBy(preventionCapaActions.createdAt).limit(1)
+  return row ?? null
+}
+
+/** Vincula `capaId` en la medida del expediente RE-20 (sube la versión del expediente, como `createCapaFromRe20Measure`). */
+async function linkRe20MeasureCapa(tx: IncidentClient, args: {
+  workspace: typeof preventionIncidentRe20Workspaces.$inferSelect
+  data: Re20PublicData
+  measureId: string
+  capaId: string
+  userId: string
+}) {
+  const linked = args.data.measures.map((item) => item.id === args.measureId ? { ...item, capaId: args.capaId } : item)
+  const [bumped] = await tx.update(preventionIncidentRe20Workspaces).set({
+    data: { ...args.data, measures: linked },
+    version: args.workspace.version + 1,
+    updatedByUserId: args.userId,
+    updatedAt: nowIso(),
+  }).where(and(eq(preventionIncidentRe20Workspaces.id, args.workspace.id), eq(preventionIncidentRe20Workspaces.version, args.workspace.version)))
+    .returning({ version: preventionIncidentRe20Workspaces.version })
+  if (!bumped) throw new Error("Otra persona modificó el expediente RE-20. Recarga para resolver el conflicto.")
+  return bumped.version
+}
+
 export async function createPreventionIncidentCapa(args: {
   input: unknown
   access: IncidentAccess
@@ -2528,7 +2564,21 @@ export async function createPreventionIncidentCapa(args: {
   const result = await db.transaction(async (tx) => {
     const incident = await findIncidentForMutation(tx, input.incidentId)
     requireAccess(args.access, "prevention:incidents:investigate", incident.worksiteId)
-    return createIncidentCapaInTx(tx, { incident, input, userId: args.access.ctx.userId })
+    // AR-4/IR-4: una CAPA que nace de una medida del RE-20 la deja vinculada (`capaId`); una medida ya cubierta no se duplica.
+    const measureId = input.sourceItemId?.startsWith(RE20_MEASURE_SOURCE_PREFIX) ? input.sourceItemId.slice(RE20_MEASURE_SOURCE_PREFIX.length) : null
+    const [workspace] = measureId
+      ? await tx.select().from(preventionIncidentRe20Workspaces).where(eq(preventionIncidentRe20Workspaces.incidentId, incident.id)).for("update").limit(1)
+      : []
+    const workspaceData = workspace ? re20PublicDataSchema.parse(workspace.data) : null
+    const measure = measureId ? workspaceData?.measures.find((item) => item.id === measureId) : undefined
+    if (measureId && (measure?.capaId || await findCapaOfMeasure(tx, incident.id, measureId))) {
+      throw new Error("La medida ya tiene una CAPA vinculada.")
+    }
+    const created = await createIncidentCapaInTx(tx, { incident, input, userId: args.access.ctx.userId })
+    if (workspace && workspaceData && measure) {
+      await linkRe20MeasureCapa(tx, { workspace, data: workspaceData, measureId: measure.id, capaId: created.capa.id, userId: args.access.ctx.userId })
+    }
+    return created
   })
   notifyAfterCommit(() => notifyCapaAssigned(result.capa, args.access.ctx.userId))
   return result
@@ -3338,6 +3388,12 @@ export async function createCapaFromRe20Measure(args: { input: unknown; access: 
     const measure = data.measures.find((item) => item.id === input.measureId)
     if (!measure) throw new Error("La medida no existe en el expediente RE-20.")
     if (measure.capaId) throw new Error("La medida ya tiene una CAPA vinculada.")
+    // Una CAPA creada desde el panel del incidente (o antes del vínculo) que ya nombra a esta medida se reutiliza: se vincula, no se duplica.
+    const existing = await findCapaOfMeasure(tx, incident.id, measure.id)
+    if (existing) {
+      const workspaceVersion = await linkRe20MeasureCapa(tx, { workspace, data, measureId: measure.id, capaId: existing.id, userId: args.access.ctx.userId })
+      return { capa: existing, incident, workspaceVersion, measureId: measure.id, reused: true as const }
+    }
     if (measure.description.trim().length < 3) throw new Error("Describe la medida antes de crear su CAPA.")
     if (!measure.dueAt) throw new Error("La medida necesita una fecha compromiso para crear su CAPA.")
     const rootCause = measure.rootCauseId
@@ -3369,9 +3425,9 @@ export async function createCapaFromRe20Measure(args: { input: unknown; access: 
       updatedAt: now,
     }).where(and(eq(preventionIncidentRe20Workspaces.id, workspace.id), eq(preventionIncidentRe20Workspaces.version, workspace.version))).returning({ version: preventionIncidentRe20Workspaces.version })
     if (!bumped) throw new Error("Otra persona modificó el expediente RE-20. Recarga para resolver el conflicto.")
-    return { capa: created.capa, incident: created.incident, workspaceVersion: bumped.version, measureId: measure.id }
+    return { capa: created.capa, incident: created.incident, workspaceVersion: bumped.version, measureId: measure.id, reused: false as const }
   })
-  notifyAfterCommit(() => notifyCapaAssigned(result.capa, args.access.ctx.userId))
+  if (!result.reused) notifyAfterCommit(() => notifyCapaAssigned(result.capa, args.access.ctx.userId))
   return result
 }
 

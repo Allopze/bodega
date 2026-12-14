@@ -56,7 +56,11 @@ const latestReviewApproves = sql`COALESCE((
   WHERE r.incident_id = ${incident.id} ORDER BY r.reviewed_at DESC LIMIT 1
 ), false)`
 
-type Step = { action: string; title: string; status: string; cta: string; stage?: string; where: SQL; priority?: SQL }
+type Step = {
+  action: string; title: string; status: string; cta: string; stage?: string; where: SQL; priority?: SQL
+  /** D17: la difusión y el seguimiento se registran DESPUÉS del cierre (etapas 6 y 7); las demás excluyen cerrados. */
+  afterClose?: boolean
+}
 
 /** Un paso del expediente: una fila por evento abierto que lo tiene pendiente. */
 function stepBranch(inScope: (column: AnyPgColumn) => SQL, step: Step): OperationalSourceBranch {
@@ -74,7 +78,7 @@ function stepBranch(inScope: (column: AnyPgColumn) => SQL, step: Step): Operatio
         ${step.cta}::text AS cta_label
       FROM ${incident}
       INNER JOIN ${worksites} ON ${worksites.id} = ${incident.worksiteId}
-      WHERE ${inScope(incident.worksiteId)} AND ${incident.status} <> 'closed' AND ${step.where}
+      WHERE ${inScope(incident.worksiteId)} AND ${step.afterClose ? sql`true` : sql`${incident.status} <> 'closed'`} AND ${step.where}
     `,
   }
 }
@@ -112,13 +116,13 @@ export function incidentsSourceBranches(
       // La difusión se prepara cuando la calidad aprobó el informe y nadie la ha marcado todavía.
       stepBranch(inScope, {
         action: "difusion", stage: "difusion", title: "Difundir lo aprendido de", status: "Difusión pendiente",
-        cta: "Preparar difusión",
+        cta: "Preparar difusión", afterClose: true,
         where: sql`${latestReviewApproves} AND ${anyPending(["diffusion"])} AND NOT EXISTS (
           SELECT 1 FROM ${preventionIncidentShiftDiffusions} d WHERE d.incident_id = ${incident.id})`,
       }),
       stepBranch(inScope, {
         action: "seguimiento", stage: "seguimiento", title: "Seguimiento de", status: "Seguimiento pendiente",
-        cta: "Registrar seguimiento",
+        cta: "Registrar seguimiento", afterClose: true,
         where: sql`${taskDone("definitive_report")} AND ${anyPending(["accident_followup", "effectiveness_verification"])}`,
       }),
     )
@@ -177,7 +181,7 @@ export function incidentsSourceBranches(
   }
 
   if (canActOnQueueSource(permissions, "incident_diffuse")) {
-    // La difusión marcada la confirma OTRA persona (`confirmIncidentDiffusion`).
+    // La difusión marcada la confirma OTRA persona (`confirmIncidentDiffusion`), también con el incidente ya cerrado (D17).
     const diffusion = preventionIncidentShiftDiffusions
     branches.push({
       module: "incidentes",
@@ -192,7 +196,7 @@ export function incidentsSourceBranches(
         FROM ${diffusion}
         INNER JOIN ${incident} ON ${incident.id} = ${diffusion.incidentId}
         INNER JOIN ${worksites} ON ${worksites.id} = ${incident.worksiteId}
-        WHERE ${inScope(incident.worksiteId)} AND ${incident.status} <> 'closed'
+        WHERE ${inScope(incident.worksiteId)}
           AND ${diffusion.status} = 'pending_confirmation' AND ${diffusion.markedByUserId} <> ${me}
       `,
     })

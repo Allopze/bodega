@@ -151,6 +151,31 @@ describe("cola operacional — fuente «incidentes» (PV-3)", () => {
     expect(await rows(session(["prevention:incidents:investigate"], me, ["ws-inc-a"]), "ws-inc-a")).toContain(`incident:${aprobado}:difusion`)
   })
 
+  it("D17: difusión y seguimiento se registran DESPUÉS del cierre: el incidente cerrado los sigue ofreciendo, y sin pendientes no aparece", async () => {
+    const reviewApproved = (incidentId: string) => inMemoryDb.insert(schema.preventionIncidentRe20QualityReviews).values({
+      id: `rev-${incidentId}`, incidentId, workspaceVersion: 1, criteria: [], decision: "approved", reviewerUserId: other, reviewedAt: now,
+    })
+    const cerradoConPendientes = await addIncident({ worksiteId: "ws-inc-a", status: "closed", pendingTasks: ["diffusion", "accident_followup", "post_accident_meeting"] })
+    await reviewApproved(cerradoConPendientes)
+    const cerradoMarcado = await addIncident({ worksiteId: "ws-inc-a", status: "closed", pendingTasks: ["diffusion"] })
+    await inMemoryDb.insert(schema.preventionIncidentShiftDiffusions).values({
+      id: "dif-cerrado", incidentId: cerradoMarcado, kind: "shift", summary: "Charla", status: "pending_confirmation", markedByUserId: other, markedAt: now, createdAt: now,
+    })
+    const cerradoLimpio = await addIncident({ worksiteId: "ws-inc-a", status: "closed", pendingTasks: [] })
+
+    const worker = await rows(session(["prevention:incidents:investigate"], me, ["ws-inc-a"]), "ws-inc-a")
+    expect(worker).toContain(`incident:${cerradoConPendientes}:difusion`)
+    expect(worker).toContain(`incident:${cerradoConPendientes}:seguimiento`)
+    // Las demás etapas siguen excluyendo al incidente cerrado.
+    expect(worker).not.toContain(`incident:${cerradoConPendientes}:preliminar`)
+    expect(worker.filter((r) => r.includes(cerradoLimpio))).toEqual([])
+    const diffuser = await rows(session(["prevention:incidents:diffuse"], me, ["ws-inc-a"]), "ws-inc-a")
+    expect(diffuser).toContain("incident_diffusion:dif-cerrado:diffuse")
+    expect(diffuser.filter((r) => r.includes(cerradoLimpio))).toEqual([])
+    const meeting = await rows(session(["prevention:cphs:manage"], me, ["ws-inc-a"]), "ws-inc-a")
+    expect(meeting.filter((r) => r.includes(cerradoConPendientes))).toEqual([])
+  })
+
   it("los carriles legales pendientes llegan a quien registra avisos, salvo la autorización de reinicio", async () => {
     const id = await addIncident({ worksiteId: "ws-inc-b", pendingTasks: [] })
     await inMemoryDb.insert(schema.preventionIncidentNotifications).values([
