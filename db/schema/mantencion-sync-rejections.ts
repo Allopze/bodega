@@ -16,11 +16,12 @@ import { worksites } from "./worksites"
  *
  * `operation_id` es el id que genera el teléfono para ese envío (el del registro, de la operación de OT, de la nota, del pedido,
  * del taller; para una respuesta a una observación, el id de la observación). Reenviar lo mismo y que lo rechacen otra vez no
- * duplica la fila: suma `attempts`. Sin id (el cuerpo no se pudo leer) cada rechazo es una fila.
+ * duplica la fila: suma `attempts`. Sin id (el cuerpo no se pudo leer), o con la persona sobre el tope diario de filas, los envíos del
+ * día se juntan en UNA fila por persona y clase con el id `sin-id:AAAA-MM-DD`: la bitácora no crece con lo que alguien mande.
  *
  * `worksite_id`, `vehicle_id` y `work_order_id` se resuelven en el servidor (nunca se confía en lo que dice el cuerpo): quedan
- * nulos si el cuerpo no los trae o no existen. `worksite_id` es la faena del destino y de ella sale quién decide; sin destino,
- * la primera faena de quien envía.
+ * nulos si el cuerpo no los trae, no existen o no son de una faena de quien envía (ni la OT, nota o registro suyo). `worksite_id` es la
+ * faena del destino y de ella sale quién decide; sin destino válido, la primera faena de quien envía.
  *
  * `reviewed_at` / `reviewed_by_user_id`: la jefatura lo marcó «Revisado» y sale de la lista de pendientes. No se borra nada.
  */

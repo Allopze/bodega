@@ -51,9 +51,13 @@ describe("peekSyncPayload", () => {
     expect(peekSyncPayload("observation", { observationId: "obs1", response: "ok" }).operationId).toBe("obs1")
   })
 
+  it("la faena la decide el servidor: lo que diga el cuerpo de `worksiteId` no se lee", () => {
+    expect(peekSyncPayload("parts_note", { id: "n1", worksiteId: "ws-ajena", destination: "taller" })).not.toHaveProperty("worksiteId")
+  })
+
   it("un cuerpo que no es un objeto, o con campos que no son texto corto, no deja nada", () => {
     for (const raw of [null, undefined, "hola", 5, [], { id: 5, vehicleId: { x: 1 }, workOrderId: "x".repeat(200) }]) {
-      expect(peekSyncPayload("record", raw)).toEqual({ operationId: null, vehicleId: null, workOrderId: null, recordId: null, noteId: null, worksiteId: null, action: null })
+      expect(peekSyncPayload("record", raw)).toEqual({ operationId: null, vehicleId: null, workOrderId: null, recordId: null, noteId: null, action: null })
     }
   })
 })

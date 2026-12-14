@@ -10,6 +10,7 @@ import {
   isRecordableRejection, peekSyncPayload, syncRejectionTitle, SYNC_REJECTION_KINDS, type SyncPayloadPeek, type SyncRejectionKind, type SyncRejectionRow,
 } from "@/lib/mantencion/sync-rejections"
 import { notifyAfterCommit, notifyManyUser } from "@/lib/services/notification-create"
+import { resolveAppConnections } from "@/lib/services/notification-channels"
 import { notifyHandoff } from "@/lib/services/notification-handoff"
 import { resolveWorksiteOwners } from "@/lib/services/notification-owners"
 import { todayInChile } from "@/lib/utils"
@@ -50,57 +51,73 @@ interface Scope {
 
 const equipmentOf = (code: string | null, plate: string | null, type: string | null) => [code || plate, type].filter(Boolean).join(" · ") || null
 
+/** Quien envió, con lo que decide qué destinos del cuerpo valen para él: el resto del cuerpo no manda sobre la faena de la fila. */
+export interface RejectionAuthor {
+  userId: string
+  worksiteIds: readonly string[]
+  isGlobal: boolean
+}
+
 /**
- * El destino del envío, leído de la base: la OT (su faena y su equipo), el registro, el equipo o la faena que dice el cuerpo. Lo que
- * no existe queda nulo (una llave foránea con un id inventado rompería el guardado). Sin destino, la primera faena de quien envía.
+ * El destino del envío, leído de la base: la OT (su faena y su equipo), la nota, el registro o el equipo que dice el cuerpo. El cuerpo
+ * es del teléfono y no manda sobre a QUÉ faena llega el aviso ni dónde queda la fila (MEC-REJ-1, revisión): un destino sólo vale si es de
+ * una faena del autor (o es un rol global) o si el autor está en él (la OT que tiene asignada o pidió, la nota o el registro que firmó,
+ * que la jefatura puede mandarle de otra faena). Lo que no existe o no vale queda nulo; sin destino, la primera faena del autor.
+ * La `faena` que traiga el cuerpo NUNCA se lee.
  */
-export async function resolveScope(peek: SyncPayloadPeek, authorWorksiteIds: readonly string[]): Promise<Scope> {
+export async function resolveScope(peek: SyncPayloadPeek, author: RejectionAuthor): Promise<Scope> {
   const scope: Scope = { worksiteId: null, vehicleId: null, workOrderId: null, equipment: null, workOrderFolio: null }
-  let vehicleId = peek.vehicleId
+  const sees = (worksiteId: string) => author.isGlobal || author.worksiteIds.includes(worksiteId)
+  /** El equipo que viene de un destino que ya valió: se acepta. El que sólo dice el cuerpo vale si es de una faena del autor. */
+  let vehicleId: string | null = null
+  let vehicleTrusted = false
   if (peek.workOrderId) {
     const [ot] = await db
-      .select({ id: mantWorkOrders.id, folio: mantWorkOrders.folio, worksiteId: mantWorkOrders.worksiteId, vehicleId: mantWorkOrders.vehicleId })
+      .select({
+        id: mantWorkOrders.id, folio: mantWorkOrders.folio, worksiteId: mantWorkOrders.worksiteId, vehicleId: mantWorkOrders.vehicleId,
+        assignedToUserId: mantWorkOrders.assignedToUserId, requestedByUserId: mantWorkOrders.requestedByUserId,
+      })
       .from(mantWorkOrders).where(eq(mantWorkOrders.id, peek.workOrderId)).limit(1)
-    if (ot) {
+    if (ot && (sees(ot.worksiteId) || ot.assignedToUserId === author.userId || ot.requestedByUserId === author.userId)) {
       scope.workOrderId = ot.id
       scope.workOrderFolio = ot.folio
       scope.worksiteId = ot.worksiteId
       vehicleId = ot.vehicleId
+      vehicleTrusted = true
     }
   }
   if (!scope.worksiteId && peek.noteId) {
     const [note] = await db
-      .select({ worksiteId: mantPartsNotes.worksiteId, vehicleId: mantPartsNotes.vehicleId })
+      .select({ worksiteId: mantPartsNotes.worksiteId, vehicleId: mantPartsNotes.vehicleId, requestedByUserId: mantPartsNotes.requestedByUserId })
       .from(mantPartsNotes).where(eq(mantPartsNotes.id, peek.noteId)).limit(1)
-    if (note) {
+    if (note && (sees(note.worksiteId) || note.requestedByUserId === author.userId)) {
       scope.worksiteId = note.worksiteId
-      vehicleId ??= note.vehicleId
+      vehicleId = note.vehicleId
+      vehicleTrusted = true
     }
   }
   if (!scope.worksiteId && peek.recordId) {
     const [row] = await db
-      .select({ worksiteId: mantRecords.worksiteId, vehicleId: mantRecords.vehicleId, workOrderId: mantRecords.workOrderId })
+      .select({ worksiteId: mantRecords.worksiteId, vehicleId: mantRecords.vehicleId, registeredBy: mantRecords.registeredBy, executorUserId: mantRecords.executorUserId })
       .from(mantRecords).where(eq(mantRecords.id, peek.recordId)).limit(1)
-    if (row) {
+    if (row && (sees(row.worksiteId) || row.registeredBy === author.userId || row.executorUserId === author.userId)) {
       scope.worksiteId = row.worksiteId
       vehicleId = row.vehicleId
+      vehicleTrusted = true
     }
   }
+  if (!vehicleId) vehicleId = peek.vehicleId
   if (vehicleId) {
     const [vehicle] = await db
       .select({ id: fuelVehicles.id, code: fuelVehicles.code, plate: fuelVehicles.plate, type: fuelVehicles.type, worksiteId: fuelVehicles.worksiteId })
       .from(fuelVehicles).where(eq(fuelVehicles.id, vehicleId)).limit(1)
-    if (vehicle) {
+    if (vehicle && (vehicleTrusted || sees(vehicle.worksiteId))) {
       scope.vehicleId = vehicle.id
       scope.equipment = equipmentOf(vehicle.code, vehicle.plate, vehicle.type)
       scope.worksiteId ??= vehicle.worksiteId
     }
   }
-  if (!scope.worksiteId && peek.worksiteId) {
-    const [site] = await db.select({ id: worksites.id }).from(worksites).where(eq(worksites.id, peek.worksiteId)).limit(1)
-    if (site) scope.worksiteId = site.id
-  }
-  scope.worksiteId ??= authorWorksiteIds[0] ?? null
+  scope.worksiteId ??= author.worksiteIds[0] ?? null
   return scope
 }
 
@@ -115,6 +132,28 @@ export interface SyncRejectionInput {
   field?: string | null
 }
 
+/** Cuántas filas nuevas por persona y día de Chile antes de juntar el resto en una sola (`SIN_ID_PREFIX`): lo normal es un puñado. */
+export const DAILY_ROWS_PER_USER = 200
+
+/** El id que juntan los envíos sin id propio: «sin-id:2026-12-14». Sólo se usa dentro de `operation_id`; la pantalla no lo muestra. */
+export const SIN_ID_PREFIX = "sin-id:"
+
+/**
+ * La clave de idempotencia de la fila. Con el id del teléfono, ése. Sin id (el cuerpo no se pudo leer) —o con la persona ya sobre el
+ * tope diario de filas, que es quien manda ids al azar para llenar la bandeja— todos los de ese día se juntan en UNA fila por persona y
+ * clase (suman `attempts`): la bitácora no crece con lo que alguien mande.
+ */
+async function operationKeyOf(operationId: string | null, userId: string): Promise<string> {
+  const day = todayInChile()
+  const joined = `${SIN_ID_PREFIX}${day}`
+  if (!operationId) return joined
+  const [today] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(mantSyncRejections)
+    .where(and(eq(mantSyncRejections.userId, userId), sql`(${mantSyncRejections.createdAt} AT TIME ZONE 'America/Santiago')::date = ${day}::date`))
+  return (today?.count ?? 0) >= DAILY_ROWS_PER_USER ? joined : operationId
+}
+
 /**
  * Guarda un rechazo y avisa. El mismo envío (mismo teléfono-persona, clase e id) que se vuelve a rechazar no duplica la fila: suma
  * `attempts`, vuelve a «pendiente» si ya estaba revisado y NO vuelve a avisar (la clave de deduplicación del aviso es el envío).
@@ -122,13 +161,13 @@ export interface SyncRejectionInput {
 export async function recordSyncRejection(input: SyncRejectionInput): Promise<{ id: string; attempts: number }> {
   const { context } = input
   const peek = peekSyncPayload(input.kind, input.payload)
-  const scope = await resolveScope(peek, context.viewer.worksiteIds)
+  const scope = await resolveScope(peek, context.viewer)
   const now = new Date().toISOString()
   const message = input.message.trim().slice(0, 1000) || "La plataforma no aceptó el envío."
   const values = {
     id: nanoid(),
     kind: input.kind,
-    operationId: peek.operationId,
+    operationId: await operationKeyOf(peek.operationId, context.viewer.userId),
     userId: context.viewer.userId,
     deviceId: context.deviceId,
     worksiteId: scope.worksiteId,
@@ -187,11 +226,12 @@ function contextLine(input: Pick<NoticeInput, "equipment" | "workOrderFolio">): 
 }
 
 /**
- * La clave de deduplicación de los avisos: UNA por persona, clase de envío, destino (la OT, o el equipo, o «sin destino» si el cuerpo no
- * lo decía) y día de Chile. Los envíos distintos del mismo destino el mismo día se cuentan en la lista, no en otro correo.
+ * La clave de deduplicación de los avisos: UNA por persona, clase de envío, ACCIÓN, destino (la OT, o el equipo, o «sin destino» si el
+ * cuerpo no lo decía) y día de Chile. Otra acción sobre la misma OT (un ingreso rechazado después de una salida) es otro aviso; los envíos
+ * de la misma acción y destino el mismo día se cuentan en la lista, no en otro correo.
  */
-export function noticeKey(input: { userId: string; kind: SyncRejectionKind; workOrderId: string | null; vehicleId: string | null; day: string }): string {
-  return `mant-sync-rejected:${input.userId}:${input.kind}:${input.workOrderId ?? input.vehicleId ?? "sin-destino"}:${input.day}`
+export function noticeKey(input: { userId: string; kind: SyncRejectionKind; action: string | null; workOrderId: string | null; vehicleId: string | null; day: string }): string {
+  return `mant-sync-rejected:${input.userId}:${input.kind}:${input.action ?? "-"}:${input.workOrderId ?? input.vehicleId ?? "sin-destino"}:${input.day}`
 }
 
 /** A la jefatura se le lleva a la OT; sin OT, a la lista de órdenes, donde están los envíos sin revisar. */
@@ -200,22 +240,35 @@ export function jefaturaHref(workOrderId: string | null): string {
 }
 
 async function sendSyncRejectionNotices(input: NoticeInput): Promise<void> {
-  const dedupeKey = noticeKey({ userId: input.userId, kind: input.kind, workOrderId: input.workOrderId, vehicleId: input.vehicleId, day: todayInChile() })
+  const dedupeKey = noticeKey({ userId: input.userId, kind: input.kind, action: input.action, workOrderId: input.workOrderId, vehicleId: input.vehicleId, day: todayInChile() })
   const what = syncRejectionTitle(input.kind, input.action)
   const where = contextLine(input)
   const reason = `«${clip(input.message)}»`
   const base = { type: "mant_sync_rejected" as const, entityType: "mant_sync_rejection", entityId: input.rejectionId, dedupeKey }
 
-  // 1. El mecánico: abre la app, donde el envío sigue guardado para corregirlo o descartarlo.
+  // 1. El mecánico. Con la app conectada, su aviso la abre y el envío sigue guardado ahí para corregirlo o descartarlo. Sin ella (o si no
+  // se pudo saber) el aviso lleva al PC y no le dice que la use: se le manda a pedirle a su jefatura que lo resuelva.
   try {
-    await notifyHandoff([input.userId], {
+    const hasApp = await resolveAppConnections([input.userId]).then((set) => set.has(input.userId)).catch(() => false)
+    const mechanicNotice = {
       ...base,
       title: `La plataforma no aceptó tu envío: ${what}`,
-      body: [where, reason, "Sigue guardado en tu teléfono: corrígelo o descártalo desde la app."].filter(Boolean).join(" · "),
-      entityHref: jefaturaHref(input.workOrderId),
-      appHref: MANT_APP_PATH,
-      appOnlyFor: [input.userId],
-    })
+    }
+    if (hasApp) {
+      await notifyHandoff([input.userId], {
+        ...mechanicNotice,
+        body: [where, reason, "Sigue guardado en tu teléfono: corrígelo o descártalo desde la app."].filter(Boolean).join(" · "),
+        entityHref: jefaturaHref(input.workOrderId),
+        appHref: MANT_APP_PATH,
+        appOnlyFor: [input.userId],
+      })
+    } else {
+      await notifyManyUser([input.userId], {
+        ...mechanicNotice,
+        body: [where, reason, "Tu jefatura ya fue avisada. Si necesitas que se resuelva, pídele que lo haga desde el PC."].filter(Boolean).join(" · "),
+        entityHref: jefaturaHref(input.workOrderId),
+      })
+    }
   } catch (error) {
     logger.error(`[mantencion:sync-rejections] no se pudo avisar al mecánico del rechazo ${input.rejectionId}`, error)
   }
@@ -292,6 +345,12 @@ function visibleSql(viewer: Viewer): SQL {
   return or(...parts)!
 }
 
+/** Revisar un envío rechazado exige `mant:ot:manage` Y la faena de la fila: ver todas las faenas (`view_all`) no da derecho a revisarlas. */
+function canReviewRow(viewer: Viewer, worksiteId: string | null): boolean {
+  if (!canReviewSyncRejections(viewer)) return false
+  return viewer.isGlobal || (worksiteId !== null && viewer.worksiteIds.includes(worksiteId))
+}
+
 const reviewer = alias(users, "sync_rejection_reviewer")
 const sender = alias(users, "sync_rejection_sender")
 
@@ -325,6 +384,7 @@ export async function listSyncRejections(viewer: Viewer, filter: SyncRejectionFi
       vehiclePlate: fuelVehicles.plate,
       vehicleType: fuelVehicles.type,
       workOrderId: mantSyncRejections.workOrderId,
+      worksiteId: mantSyncRejections.worksiteId,
       workOrderFolio: mantWorkOrders.folio,
       createdAt: mantSyncRejections.createdAt,
       lastRejectedAt: mantSyncRejections.lastRejectedAt,
@@ -369,6 +429,7 @@ export async function listSyncRejections(viewer: Viewer, filter: SyncRejectionFi
         reviewed: row.reviewedAt !== null,
         reviewedAt: row.reviewedAt ? new Date(row.reviewedAt).toISOString() : null,
         reviewedByName: row.reviewedByName,
+        canReview: canReviewRow(viewer, row.worksiteId),
       }
     }),
   }
@@ -385,7 +446,8 @@ export async function reviewSyncRejection(viewer: Viewer & { email?: string | nu
     .from(mantSyncRejections)
     .where(and(eq(mantSyncRejections.id, id), visibleSql(viewer)))
     .limit(1)
-  if (!row) return { ok: false, message: "Ese envío ya no está." }
+  // Fuera de su faena contesta como si no existiera: ni siquiera confirma que está.
+  if (!row || !canReviewRow(viewer, row.worksiteId)) return { ok: false, message: "Ese envío ya no está." }
   if (row.reviewedAt) return { ok: true, message: "Ya estaba revisado." }
   const now = new Date().toISOString()
   const updated = await db

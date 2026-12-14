@@ -190,7 +190,7 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
         )}
       />
 
-      <SyncRejectionsCallout rows={syncRejections.rows} openCount={syncRejections.openCount} canReview={canManage} />
+      <SyncRejectionsCallout rows={syncRejections.rows} openCount={syncRejections.openCount} />
 
       <div className="mb-3">
         <Suspense fallback={<div className="h-11 border-b border-[var(--color-border)] sm:h-9" aria-hidden />}>
