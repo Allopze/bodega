@@ -21,6 +21,8 @@ import {
   PERMIT_CATEGORY_LABELS,
   permitStatusMeta,
   permitTransitionReasonRule,
+  stopWorkDescription,
+  SUSPENDED_RESUMED_BY_PREVENTION,
   type CrewCompetenceRow,
   type PermitCategory,
 } from "@/lib/prevention/permits"
@@ -173,7 +175,6 @@ const TRANSITION_DESCRIPTIONS: Record<string, string> = {
   approved: "Habilita a que se registren aislamientos y mediciones en terreno.",
   rejected: "El permiso no continúa. Queda registrado con el motivo.",
   active: "Recalcula la habilitación completa en este momento: controles, aislamientos, mediciones, AST y cuadrilla.",
-  suspended: "Detiene el trabajo en el acto. Se reactiva desde este mismo panel.",
   closed: "No se puede cerrar con aislamientos aplicados sin retirar.",
   cancelled: "El permiso queda cancelado con el motivo en el historial.",
 }
@@ -266,6 +267,9 @@ export function PermitDetail({
           <MetaBadge meta={permitStatusMeta(permit)} size="lg" />
           {openIsolations.length > 0 && <MetaBadge meta={{ label: "LOTO abierto", variant: "warning" }} />}
           {note?.text && <span className="text-sm text-[var(--color-text-subtle)]">{note.label}: {note.text}</span>}
+          {permit.status === "suspended" && !canActivate && (
+            <span className="text-sm font-medium text-[var(--color-text)]">{SUSPENDED_RESUMED_BY_PREVENTION}</span>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           {(permit.status === "approved" || permit.status === "active") && canApprove && (
@@ -276,8 +280,8 @@ export function PermitDetail({
               key={toStatus}
               permit={permit}
               toStatus={toStatus}
-              label={TRANSITION_LABELS[toStatus] ?? toStatus}
-              description={TRANSITION_DESCRIPTIONS[toStatus] ?? ""}
+              label={toStatus === "active" && permit.status === "suspended" ? "Reanudar" : TRANSITION_LABELS[toStatus] ?? toStatus}
+              description={toStatus === "suspended" ? stopWorkDescription(canActivate) : TRANSITION_DESCRIPTIONS[toStatus] ?? ""}
               primary={toStatus === positiveTransition}
               closeNeedsSummary={closeNeedsSummary}
               blockers={

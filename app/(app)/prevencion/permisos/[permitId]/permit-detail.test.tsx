@@ -54,13 +54,14 @@ describe("PermitDetail · motivo solo donde lo exige un control", () => {
     expect(actions.transitionWorkPermitAction).not.toHaveBeenCalled()
   })
 
-  it("habilitar con bloqueos conserva el diálogo; sin bloqueos, desde suspendido, es un clic", () => {
+  it("habilitar con bloqueos conserva el diálogo; sin bloqueos, reanudar desde suspendido es un clic", () => {
     const { unmount } = render(<PermitDetail {...props({ status: "approved", readiness: { allowed: false, blockers: [{ kind: "x", detail: "Falta el acuse" }] } })} />)
     fireEvent.click(screen.getByRole("button", { name: "Habilitar" }))
     expect(within(screen.getByRole("dialog")).getByText("Falta el acuse")).toBeInTheDocument()
     unmount()
+    // Desde suspendido el mismo paso se llama «Reanudar»: la fila de la cola y el botón dicen lo mismo (F83).
     render(<PermitDetail {...props({ status: "suspended" })} />)
-    fireEvent.click(screen.getByRole("button", { name: "Habilitar" }))
+    fireEvent.click(screen.getByRole("button", { name: "Reanudar" }))
     expect(actions.transitionWorkPermitAction).toHaveBeenCalledTimes(1)
   })
 
@@ -72,5 +73,31 @@ describe("PermitDetail · motivo solo donde lo exige un control", () => {
     render(<PermitDetail {...props({ status: "active", closeNeedsSummary: true })} />)
     fireEvent.click(screen.getByRole("button", { name: "Cerrar" }))
     expect(within(screen.getByRole("dialog")).getByLabelText(/Motivo/)).toBeRequired()
+  })
+})
+
+describe("PermitDetail · F83: detener y reanudar según quién puede habilitar", () => {
+  it("quien no habilita lee «Lo reanuda Prevención» al detener, no «se reactiva desde este panel»", () => {
+    render(<PermitDetail {...props({ status: "active", canActivate: false })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Detener trabajo" }))
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).getByText(/Lo reanuda Prevención/)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/este mismo panel/)).toBeNull()
+  })
+
+  it("quien habilita lee que lo reanuda él mismo desde la ficha", () => {
+    render(<PermitDetail {...props({ status: "active", canActivate: true })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Detener trabajo" }))
+    expect(within(screen.getByRole("dialog")).getByText(/Lo reanudas tú desde este mismo panel/)).toBeInTheDocument()
+  })
+
+  it("un permiso detenido le dice a quien no puede reanudarlo quién lo hace; a quien puede, le ofrece «Reanudar»", () => {
+    const { unmount } = render(<PermitDetail {...props({ status: "suspended", canActivate: false })} />)
+    expect(screen.getByText("Detenido. Lo reanuda Prevención.")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Reanudar" })).toBeNull()
+    unmount()
+    render(<PermitDetail {...props({ status: "suspended", canActivate: true })} />)
+    expect(screen.queryByText("Detenido. Lo reanuda Prevención.")).toBeNull()
+    expect(screen.getByRole("button", { name: "Reanudar" })).toBeInTheDocument()
   })
 })

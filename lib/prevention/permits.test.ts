@@ -12,6 +12,8 @@ import {
   PERMIT_CATEGORIES,
   permitCategoryRequiresRiskLink,
   permitTransitionReasonRule,
+  stopWorkDescription,
+  SUSPENDED_RESUMED_BY_PREVENTION,
 } from "./permits"
 
 describe("tipos de permiso de Chome", () => {
@@ -197,5 +199,18 @@ describe("permitTransitionReasonRule (D21)", () => {
   it("cierra sin motivo salvo que haya novedades", () => {
     expect(rule("active", "closed")).toEqual({ required: false, defaultReason: "Cerrado sin novedades" })
     expect(rule("active", "closed", true).required).toBe(true)
+  })
+})
+
+describe("F83: quién reanuda un permiso detenido", () => {
+  it("el diálogo de detener dice la verdad según el permiso de quien lo mira", () => {
+    expect(stopWorkDescription(true)).toMatch(/Lo reanudas tú desde este mismo panel/)
+    expect(stopWorkDescription(false)).toMatch(/Lo reanuda Prevención/)
+    // Quien no habilita no lee «se reactiva desde este mismo panel»: ahí no tiene el botón.
+    expect(stopWorkDescription(false)).not.toMatch(/este mismo panel/)
+  })
+
+  it("quien no puede reanudar ve la nota «Detenido. Lo reanuda Prevención.»", () => {
+    expect(SUSPENDED_RESUMED_BY_PREVENTION).toBe("Detenido. Lo reanuda Prevención.")
   })
 })

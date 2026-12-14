@@ -48,6 +48,9 @@ const SOLO_LECTURA: Record<WorkQueueSource, string> = {
   incident_quality: "prevention:incidents:view",
   incident_notify: "prevention:incidents:view",
   incident_diffuse: "prevention:incidents:view",
+  // Permisos de trabajo (PT-2): ver la lista no es aprobar ni habilitar.
+  permit_approve: "prevention:permits:view",
+  permit_activate: "prevention:permits:view",
   // El borrador propio: ver solicitudes no es poder crearlas ni enviarlas.
   solicitud_borrador: "requests:view_own",
 }

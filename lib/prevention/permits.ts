@@ -96,6 +96,20 @@ export function permitTransitionReasonRule(args: {
   return { required: false, defaultReason: DEFAULT_TRANSITION_REASON[toStatus] ?? null }
 }
 
+/**
+ * F83 (D8): quien reanuda un permiso detenido es quien tiene `permits:activate` (Prevención). El diálogo de «Detener
+ * trabajo» decía «Se reactiva desde este mismo panel» incluso a quien no ve el botón de habilitar: dice la verdad según
+ * el permiso de quien lo mira.
+ */
+export function stopWorkDescription(canActivate: boolean): string {
+  return canActivate
+    ? "Detiene el trabajo en el acto. Lo reanudas tú desde este mismo panel."
+    : "Detiene el trabajo en el acto. Lo reanuda Prevención, a quien se avisa ahora."
+}
+
+/** F83: la nota que ve, en un permiso detenido, quien no puede reanudarlo (no queda solo con un «Cancelar»). */
+export const SUSPENDED_RESUMED_BY_PREVENTION = "Detenido. Lo reanuda Prevención."
+
 /** PT-4: lo que falta para poder crear el permiso, en palabras de quien lo pide. */
 export function permitCreateMissing(args: {
   typeId: string

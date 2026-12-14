@@ -18,7 +18,7 @@ import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
-import { PERMIT_STATUS_LABELS, permitStatusMeta } from "@/lib/prevention/permits"
+import { PERMIT_STATUS_LABELS, permitStatusMeta, stopWorkDescription } from "@/lib/prevention/permits"
 import { permitNeedsAttention } from "@/lib/prevention/permit-list-filters"
 import { cn, formatDateTime } from "@/lib/utils"
 import { NewPermitDialog, PermitTypeDialog, type PtsOptionItem } from "./permit-dialogs"
@@ -71,6 +71,8 @@ interface Props {
   canRequest: boolean
   /** `prevention:permits:suspend`: ofrece «Detener trabajo» en las tarjetas de un permiso activo. */
   canSuspend?: boolean
+  /** `prevention:permits:activate`: quien reanuda un permiso detenido. Cambia lo que dice el diálogo de detener (F83). */
+  canActivate?: boolean
   types: PermitTypeItem[]
   worksites: { id: string; name: string }[]
   workers: WorkerOption[]
@@ -95,7 +97,7 @@ const COLUMNS = [
 
 const ATTENTION_VIEW = "atencion"
 
-export function WorkPermitList({ permits, canManage, canRequest, canSuspend = false, types, worksites, workers, supervisors, currentUserId, ptsOptions = [] }: Props) {
+export function WorkPermitList({ permits, canManage, canRequest, canSuspend = false, canActivate = false, types, worksites, workers, supervisors, currentUserId, ptsOptions = [] }: Props) {
   const router = useRouter()
   const [stopping, setStopping] = React.useState<PermitItem | null>(null)
   const { getFilter, setFilters, clearFilters: clearUrlFilters } = useUrlFilters()
@@ -278,13 +280,13 @@ export function WorkPermitList({ permits, canManage, canRequest, canSuspend = fa
           )
         }}
       />
-      <StopWorkDialog permit={stopping} onClose={() => setStopping(null)} onDone={() => router.refresh()} />
+      <StopWorkDialog permit={stopping} canActivate={canActivate} onClose={() => setStopping(null)} onDone={() => router.refresh()} />
     </div>
   )
 }
 
 /** «Detener trabajo»: la transición `suspended` con su motivo, sin salir de la lista (CTL-24). */
-function StopWorkDialog({ permit, onClose, onDone }: { permit: PermitItem | null; onClose: () => void; onDone: () => void }) {
+function StopWorkDialog({ permit, canActivate, onClose, onDone }: { permit: PermitItem | null; canActivate: boolean; onClose: () => void; onDone: () => void }) {
   const operation = useOperation()
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -303,7 +305,7 @@ function StopWorkDialog({ permit, onClose, onDone }: { permit: PermitItem | null
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
             <DialogTitle>Detener trabajo · {permit?.code}</DialogTitle>
-            <DialogDescription>Detiene el trabajo en el acto. Se reactiva desde la ficha del permiso.</DialogDescription>
+            <DialogDescription>{stopWorkDescription(canActivate)}</DialogDescription>
           </DialogHeader>
           <Field label="Motivo" hint="Mínimo 10 caracteres.">
             <Textarea name="reason" required minLength={10} maxLength={3000} />

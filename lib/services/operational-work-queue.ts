@@ -8,6 +8,7 @@
 import type { Session } from "next-auth"
 import { canActOnQueueSource } from "./work-queue-eligibility"
 import { incidentsSourceBranches } from "./operational-work-queue-incidents"
+import { permitsSourceBranches } from "./operational-work-queue-permisos"
 import { capaNextStep } from "@/lib/prevention/capa"
 import {
   EMPTY_OWNERSHIP, hasMyWorkOrderSources, loadMantencionQueueOwnership, mantencionRecordsToReviewWhere, mantencionSourceBranches,
@@ -1547,6 +1548,7 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
   }
 
   branches.push(...incidentsSourceBranches(session, inScope))
+  branches.push(...permitsSourceBranches(session, inScope))
 
   return branches
 }
@@ -2081,7 +2083,7 @@ export function parseOperationalQueueFilters(input: Record<string, string | stri
     const value = input[key]
     return Array.isArray(value) ? value[0] : value
   }
-  const allowedModules: OperationalModule[] = ["solicitudes", "aprobaciones", "compras", "recepciones", "entregas", "pdtp", "capa", "inspecciones", "documentacion", "ppa", "sst", "cphs", "miper", "incidentes", "mantencion"]
+  const allowedModules: OperationalModule[] = ["solicitudes", "aprobaciones", "compras", "recepciones", "entregas", "pdtp", "capa", "inspecciones", "documentacion", "ppa", "sst", "cphs", "miper", "incidentes", "permisos", "mantencion"]
   const allowedPriorities: WorkPriority[] = ["critical", "high", "normal", "low"]
   // "unassigned" y "mine" ya no tienen chip en /pendientes (decisión de producto
   // 2026-10-05): un ?quick= viejo cae en la vista por defecto, sin error.

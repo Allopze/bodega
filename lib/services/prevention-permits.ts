@@ -148,16 +148,17 @@ type PermitRow = typeof preventionWorkPermits.$inferSelect
  *
  * - Enviar a aprobación → quienes pueden aprobar EN ESA faena. Sin esto el
  *   aprobador descubría el permiso abriendo la bandeja.
- * - Aprobado → solicitante y supervisor: son quienes lo llevan a terreno.
- * - Suspendido → solicitante y supervisor: suspender es detener el trabajo, y
- *   quien está en terreno tiene que saberlo ya. Incluye la suspensión automática
- *   por vencimiento (`actorUserId` nulo).
+ * - Aprobado → quienes pueden habilitarlo (`permits:activate`, D8: Prevención) y, aparte,
+ *   solicitante y supervisor, que lo llevan a terreno pero no lo habilitan: a ellos el aviso
+ *   les dice quién lo habilita, no que lo habiliten ellos (A14).
+ * - Suspendido → lo mismo: solicitante y supervisor saben que el trabajo debe detenerse y
+ *   quienes pueden reanudarlo (F83) reciben su propio aviso. Incluye la suspensión
+ *   automática por vencimiento (`actorUserId` nulo).
  *
  * Nunca se avisa a quien ejecutó el acto: ya lo sabe.
  */
 async function notifyPermitTransition(permit: PermitRow, toStatus: string, actorUserId: string | null) {
-  const exceptActor = (ids: (string | null)[]) =>
-    [...new Set(ids.filter((id): id is string => Boolean(id) && id !== actorUserId))]
+  const exceptActor = (ids: (string | null)[]) => withoutActor(ids, actorUserId)
   const base = {
     type: "system_alert" as const,
     entityType: "work_permit",
@@ -180,21 +181,58 @@ async function notifyPermitTransition(permit: PermitRow, toStatus: string, actor
     })
   }
   if (toStatus === "approved") {
-    await notifyManyUser(exceptActor([permit.requestedByUserId, permit.supervisorUserId]), {
+    const activators = await permitActivators(permit, actorUserId)
+    const carriers = exceptActor([permit.requestedByUserId, permit.supervisorUserId]).filter((id) => !activators.includes(id))
+    await notifyManyUser(carriers, {
       ...base,
       title: "Permiso de trabajo aprobado",
-      body: `${permit.code} · ${permit.location}. Falta habilitarlo en terreno antes de iniciar.`,
+      body: `${permit.code} · ${permit.location}. Aprobado: lo habilita Prevención antes de iniciar.`,
       dedupeKey: `permit:approved:${permit.id}:${permit.version}`,
+    })
+    await notifyManyUser(activators, {
+      ...base,
+      title: "Permiso de trabajo por habilitar",
+      body: `${permit.code} · ${permit.location}: aprobado. Falta habilitarlo (controles, acuses y mediciones) antes de iniciar.`,
+      dedupeKey: `permit:approved-activate:${permit.id}:${permit.version}`,
     })
   }
   if (toStatus === "suspended") {
-    await notifyManyUser(exceptActor([permit.requestedByUserId, permit.supervisorUserId]), {
+    const activators = await permitActivators(permit, actorUserId)
+    const carriers = exceptActor([permit.requestedByUserId, permit.supervisorUserId]).filter((id) => !activators.includes(id))
+    const reason = permit.suspensionReason ?? "sin motivo declarado"
+    await notifyManyUser(carriers, {
       ...base,
       title: "Permiso de trabajo suspendido",
-      body: `${permit.code} · ${permit.location}: ${permit.suspensionReason ?? "sin motivo declarado"}. El trabajo debe detenerse.`,
+      // Por vencimiento (sin actor) no hay reanudación posible: no se promete.
+      body: `${permit.code} · ${permit.location}: ${reason}. El trabajo debe detenerse.${actorUserId === null ? "" : " Lo reanuda Prevención."}`,
       dedupeKey: `permit:suspended:${permit.id}:${permit.version}`,
     })
+    await notifyManyUser(activators, {
+      ...base,
+      title: "Permiso de trabajo detenido",
+      // Un permiso suspendido por vencimiento ya no se puede habilitar (la ventana venció y no se extiende desde
+      // suspendido): decirle a Prevención «reanúdalo» sería mandarla a un bloqueo.
+      body: actorUserId === null
+        ? `${permit.code} · ${permit.location}: venció su ventana autorizada y se detuvo solo. Ya no se puede reanudar: ciérralo o, si el trabajo sigue, pide un permiso nuevo.`
+        : `${permit.code} · ${permit.location}: ${reason}. El trabajo está detenido; reanúdalo desde la ficha cuando se resuelva la causa.`,
+      dedupeKey: `permit:suspended-activate:${permit.id}:${permit.version}`,
+    })
   }
+}
+
+/** Destinatarios sin repetir y sin quien ejecutó el acto: ya lo sabe. */
+function withoutActor(ids: readonly (string | null)[], actorUserId: string | null): string[] {
+  return [...new Set(ids.filter((id): id is string => Boolean(id) && id !== actorUserId))]
+}
+
+/**
+ * Quiénes pueden habilitar o reanudar el permiso en su faena (D8, D3): los titulares locales de `permits:activate` y,
+ * si no hay, los globales (`resolveWorksiteOwners`, la regla de dueño de todos los avisos de traspaso). Quien ejecutó el
+ * acto se saca después de resolver. Un fallo de lectura no tumba la transición ya confirmada: sin destinatarios, no hay aviso.
+ */
+async function permitActivators(permit: PermitRow, actorUserId: string | null): Promise<string[]> {
+  return resolveWorksiteOwners("permit_activate", permit.worksiteId, { exclude: actorUserId ? [actorUserId] : [] })
+    .catch((error) => { logger.error({ err: error }, "[permits] no se pudo resolver quién habilita el permiso"); return [] as string[] })
 }
 
 /* ── Catálogo ─────────────────────────────────────────────────────────────── */

@@ -62,6 +62,8 @@ export type WorkQueueSource =
   | "incident_quality"
   | "incident_notify"
   | "incident_diffuse"
+  | "permit_approve"
+  | "permit_activate"
 
 /**
  * El permiso que exige de verdad el destino de la CTA de cada rama. Cada uno
@@ -174,6 +176,12 @@ export const WORK_QUEUE_ACTION_PERMISSIONS: Record<WorkQueueSource, readonly str
   incident_quality: ["prevention:incidents:review_quality"],
   incident_notify: ["prevention:incidents:notify"],
   incident_diffuse: ["prevention:incidents:diffuse"],
+  /*
+   * Permisos de trabajo (PT-2 + PV-7, A14): aprobar es `permits:approve` y habilitar o reanudar es `permits:activate`
+   * (`TRANSITION_PERMISSION` en `prevention-permits.ts`); ver la lista de permisos (`permits:view`) no es ninguna de las dos.
+   */
+  permit_approve: ["prevention:permits:approve"],
+  permit_activate: ["prevention:permits:activate"],
 }
 
 /**

@@ -141,6 +141,7 @@ export default async function PermisosPage() {
         canManage={canManage}
         canRequest={canRequest}
         canSuspend={session.user.permissions.includes("prevention:permits:suspend")}
+        canActivate={session.user.permissions.includes("prevention:permits:activate")}
         types={activeTypes}
         worksites={worksites}
         workers={workerOptions}

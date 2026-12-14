@@ -24,6 +24,8 @@ export const OPERATIONAL_MODULE_LABELS: Record<OperationalModule, string> = {
   miper:         "MIPER",
   // Eventos y su RE-20: un paso pendiente por fila, a quien puede darlo.
   incidentes:    "Incidentes",
+  // Permiso por aprobar y permiso por habilitar o reanudar: una fila por permiso, a quien puede darlo.
+  permisos:      "Permisos de trabajo",
   // Órdenes de trabajo, notas de pedido y registros por revisar de Mantención:
   // el rótulo nombra el módulo, igual que en el menú.
   mantencion:    "Mantención",

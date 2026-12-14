@@ -265,6 +265,8 @@ describe("#63 — avisos del flujo del permiso", () => {
     const avisos = await avisosPara(SOLICITANTE.userId)
     expect(avisos).toHaveLength(1)
     expect(avisos[0]!.title).toMatch(/aprobado/i)
+    // A14: quien solicita no habilita; el aviso le dice quién lo hace en vez de mandarlo a un botón que no tiene.
+    expect(avisos[0]!.body).toMatch(/lo habilita Prevención/)
   })
 
   it("suspender avisa al solicitante", async () => {
