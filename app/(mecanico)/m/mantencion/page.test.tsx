@@ -20,7 +20,7 @@ import MantencionAppPage from "./page"
 /** La página sólo arma el elemento `<MantApp>`: se mira lo que recibe, sin renderizar. */
 async function sessionUserFor(user: Record<string, unknown>) {
   requirePermission.mockResolvedValueOnce({ user })
-  const element = await MantencionAppPage() as unknown as { props: { sessionUser: Record<string, unknown> } }
+  const element = await MantencionAppPage({ searchParams: Promise.resolve({}) }) as unknown as { props: { sessionUser: Record<string, unknown> } }
   return element.props.sessionUser
 }
 
@@ -45,13 +45,13 @@ describe("entrada de la app del mecánico (APP-1)", () => {
 describe("la versión que entrega la página y la que publica el servidor (actualización automática)", () => {
   it("la página pasa appVersion = BUILD_ID recortado a 40 caracteres", async () => {
     requirePermission.mockResolvedValueOnce({ user: { id: "u-1", name: "Ana Mecánica", email: "ana@example.test" } })
-    const element = await MantencionAppPage() as unknown as { props: { appVersion?: string } }
+    const element = await MantencionAppPage({ searchParams: Promise.resolve({}) }) as unknown as { props: { appVersion?: string } }
     expect(element.props.appVersion).toBe(BUILD_ID_LARGO.slice(0, 40))
   })
 
   it("es EXACTAMENTE lo que responde la ruta de versión", async () => {
     requirePermission.mockResolvedValueOnce({ user: { id: "u-1", name: "Ana Mecánica", email: "ana@example.test" } })
-    const element = await MantencionAppPage() as unknown as { props: { appVersion?: string } }
+    const element = await MantencionAppPage({ searchParams: Promise.resolve({}) }) as unknown as { props: { appVersion?: string } }
     const response = await getPublishedVersion(new Request("http://localhost/api/mantencion/sync/version", { headers: { authorization: "Bearer t" } }))
     expect((await response.json() as { version: string }).version).toBe(element.props.appVersion)
   })

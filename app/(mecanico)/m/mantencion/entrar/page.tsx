@@ -19,8 +19,8 @@ export const viewport: Viewport = MANT_APP_VIEWPORT
  * dato. Vive dentro del alcance del service worker (`/m/mantencion`), así que la
  * app instalada nunca salta al login de escritorio de la plataforma.
  */
-export default async function MantencionLoginPage({ searchParams }: { searchParams?: Promise<{ ot?: string | string[] }> } = {}) {
-  const ot = validOtParam((await searchParams)?.ot)
+export default async function MantencionLoginPage({ searchParams }: { searchParams: Promise<{ ot?: string | string[] }> }) {
+  const ot = validOtParam((await searchParams).ot)
   // Al ser pública, el proxy no aplica el interruptor del módulo: se pregunta aquí.
   if (!(await isRouteOperational("/m/mantencion"))) {
     return (

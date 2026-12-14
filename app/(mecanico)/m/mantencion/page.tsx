@@ -21,14 +21,14 @@ export const viewport: Viewport = MANT_APP_VIEWPORT
  * (la sesión es la de ahora) de uno que salió del caché sin señal (la sesión es
  * la de la última vez que hubo señal y no debe decidir nada).
  */
-export default async function MantencionAppPage({ searchParams }: { searchParams?: Promise<{ ot?: string | string[] }> } = {}) {
+export default async function MantencionAppPage({ searchParams }: { searchParams: Promise<{ ot?: string | string[] }> }) {
   let session
   try {
     session = await requirePermission("mant:app:use")
   } catch {
     // Sin acceso a la app: su propio login lo explica (no el /forbidden de la plataforma).
     // El `?ot=` (sólo UUID) sobrevive al login: el aviso de la OT abre esa OT al entrar.
-    redirect(mantAppOtHref(validOtParam((await searchParams)?.ot), "/m/mantencion/entrar"))
+    redirect(mantAppOtHref(validOtParam((await searchParams).ot), "/m/mantencion/entrar"))
   }
   const { id, name, email, sessionIssuedAt } = session.user
   return (
