@@ -95,6 +95,30 @@ describe("RequestForm — agregar un ítem", () => {
     expect(screen.getByLabelText(/Código del equipo/)).toHaveValue("MG-014")
   })
 
+  it("el ítem nuevo queda arriba del anterior", () => {
+    render(
+      <RequestForm
+        worksites={worksites}
+        products={products}
+        suppliers={[]}
+        units={["unidad", "par", "caja"]} maxFileSizeMb={10}
+        initialRequestType="otro"
+      />,
+    )
+    fireEvent.change(screen.getByPlaceholderText(/Buscar en catálogo/), {
+      target: { value: "Mantención" },
+    })
+    fireEvent.mouseDown(screen.getByRole("option", { name: /Mantención de monogás/ }))
+
+    fireEvent.click(screen.getByRole("button", { name: /Agregar ítem/ }))
+
+    // El único buscador vacío es el del ítem nuevo: debe ir antes que el ya elegido.
+    const searches = screen.getAllByPlaceholderText(/Buscar en catálogo/)
+    expect(searches).toHaveLength(1)
+    const previous = screen.getByLabelText(/Código del equipo/)
+    expect(searches[0].compareDocumentPosition(previous) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   /**
    * `crypto.randomUUID` sólo existe en contextos seguros. Abriendo la plataforma
    * por `http://<ip-del-servidor>` no está, y la llave del ítem nuevo se genera

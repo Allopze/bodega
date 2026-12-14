@@ -534,10 +534,14 @@ export function useRequestForm({
    * boundary desmontaba el formulario y agregar un ítem se veía como si se
    * borraran los datos del anterior. `crypto.getRandomValues` —lo que usa
    * `nanoid`— está disponible en cualquier contexto.
+   *
+   * El ítem nuevo entra ARRIBA de la lista, junto al botón «Agregar ítem»: al
+   * final quedaba fuera de la vista en una solicitud larga. El orden guardado
+   * (`sortOrder`) sale de esta misma posición.
    */
   const addItem = useCallback(() => {
     invalidateStockWarning()
-    setItems((prev) => [...prev, blankItemForType(nanoid(), requestType)])
+    setItems((prev) => [blankItemForType(nanoid(), requestType), ...prev])
   }, [invalidateStockWarning, requestType])
   const removeItem = useCallback((key: string) => {
     invalidateStockWarning()
