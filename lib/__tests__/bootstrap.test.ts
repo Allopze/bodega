@@ -1,7 +1,7 @@
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
-import { and, eq } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { afterAll, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
@@ -316,6 +316,49 @@ describe("auth bootstrap service", () => {
     // Segregación: el jefe de terreno no gestiona, verifica ni cierra CAPA.
     for (const name of ["manage", "verify", "close"]) {
       expect(grants.some((grant) => grant.roleId === "rol-jt" && grant.permissionId === `p-prev-capa-${name}`), name).toBe(false)
+    }
+  })
+
+  /*
+   * Oleada 3 (2026-12-14, D48): la subgerencia de operaciones ve flota, combustible y las OT de todas las faenas;
+   * sin Panel ni compras. El rol existe en producción, así que cada default va además como alta puntual.
+   *
+   * Espejo `flota:export` (decisión tomada aquí): `flota:view` → `flota:export` corre UNA vez por BD y después de las
+   * altas. En una base nueva el subgerente, que ya trae `flota:view` por manifiesto, recibe también la descarga; en
+   * producción la marca del espejo ya está puesta desde 2026-11-15 y NO la recibe. La diferencia es sólo de bases
+   * nuevas (dev, QA) y a favor de ver más, no de menos: el permiso de exportar no se otorga por defecto en producción.
+   */
+  it("la subgerencia de operaciones recibe flota, combustible y OT en una BD ya poblada, y el espejo flota:export no llega a producción", async () => {
+    const additions = [
+      { key: "2026-12-14-rol-subgerente-ops-p-flot-view", roleId: "rol-subgerente-ops", permissionId: "p-flot-view" },
+      { key: "2026-12-14-rol-subgerente-ops-p-fuel-view", roleId: "rol-subgerente-ops", permissionId: "p-fuel-view" },
+      { key: "2026-12-14-rol-subgerente-ops-p-mant-ot-view-all", roleId: "rol-subgerente-ops", permissionId: "p-mant-ot-view-all" },
+    ]
+    for (const addition of additions) {
+      expect(GRANT_ADDITIONS).toContainEqual(addition)
+      expect(SYSTEM_ROLE_PERMISSIONS).toContainEqual(expect.objectContaining({ roleId: addition.roleId, permissionId: addition.permissionId }))
+    }
+    const grantsOf = async () => (await inMemoryDb.select().from(schema.rolePermissions).where(eq(schema.rolePermissions.roleId, "rol-subgerente-ops"))).map((row) => row.permissionId)
+    const mirrorMarker = `rbac:permission-mirror:${PERMISSION_MIRRORS[0].key}`
+
+    // Base nueva: el rol aún no existe (estrena todos sus defaults) y no hay marca del espejo, que copia
+    // `flota:view` a `flota:export`.
+    await ensureSystemRbac()
+    await inMemoryDb.delete(schema.roles).where(eq(schema.roles.id, "rol-subgerente-ops"))
+    await inMemoryDb.delete(schema.systemSettings).where(eq(schema.systemSettings.key, mirrorMarker))
+    await ensureSystemRbac()
+    expect(await grantsOf()).toContain("p-flot-export")
+
+    // Producción antes del deploy: el espejo ya corrió (hay marca) y el rol aún no tiene los tres permisos.
+    await inMemoryDb.delete(schema.rolePermissions).where(and(eq(schema.rolePermissions.roleId, "rol-subgerente-ops"), inArray(schema.rolePermissions.permissionId, ["p-flot-view", "p-fuel-view", "p-mant-ot-view-all", "p-flot-export"])))
+    await inMemoryDb.delete(schema.systemSettings).where(inArray(schema.systemSettings.key, additions.map((addition) => `rbac:grant-addition:${addition.key}`)))
+    await ensureSystemRbac()
+    const granted = await grantsOf()
+    for (const addition of additions) expect(granted, addition.key).toContain(addition.permissionId)
+    expect(granted).not.toContain("p-flot-export")
+    // Sin Panel ni registros de mantención, sin gestión de OT, sin compras ni costos de combustible.
+    for (const denied of ["p-mant-records-all", "p-mant-records-worksite", "p-mant-ot-manage", "p-mant-ot-create", "p-pur-view", "p-fuel-view-costs"]) {
+      expect(granted, denied).not.toContain(denied)
     }
   })
 

@@ -155,6 +155,8 @@ export const combustiblesModule = {
     { roleSlug: "jefa_chome",     permission: "combustibles:approve_flagged" },
     { roleSlug: "jefa_chome",     permission: "combustibles:view_personal" },
     { roleSlug: "jefa_chome",     permission: "combustibles:register_past_load" },
+    // La subgerencia de operaciones ve el combustible (2026-12-14, D48): consumos, sin montos ni cargas.
+    { roleSlug: "subgerente_operaciones", permission: "combustibles:view" },
     { roleSlug: "jefe_mantencion", permission: "combustibles:view" },
     { roleSlug: "jefe_mantencion", permission: "combustibles:create" },
     { roleSlug: "jefe_mantencion", permission: "combustibles:export" },

@@ -50,6 +50,12 @@ const RETIRED_PERMISSION_NAMES = [
  * reinstala. Sólo para cambios de default decididos; la clave no se reutiliza.
  */
 export const GRANT_ADDITIONS = [
+  // Oleada 3 de fricciones (2026-12-14, D48). Réplica de los manifiestos de Flota, Combustibles y Mantención: la
+  // subgerencia de operaciones ve la flota, el combustible y las OT de todas las faenas. Sólo lectura, sin Panel ni
+  // compras. Ojo: `flota:export` NO va aquí; ver `PERMISSION_MIRRORS` (sólo una BD nueva lo recibe por el espejo).
+  { key: "2026-12-14-rol-subgerente-ops-p-flot-view", roleId: "rol-subgerente-ops", permissionId: "p-flot-view" },
+  { key: "2026-12-14-rol-subgerente-ops-p-fuel-view", roleId: "rol-subgerente-ops", permissionId: "p-fuel-view" },
+  { key: "2026-12-14-rol-subgerente-ops-p-mant-ot-view-all", roleId: "rol-subgerente-ops", permissionId: "p-mant-ot-view-all" },
   // Oleada 2 de fricciones (2026-12-14). Réplica del manifiesto de Prevención: la jefa de Prevención (rol
   // prevencionista) cierra CAPA (AR-7; verificar ≠ cerrar rige para todos) y Legal y RRHH ve e investiga casos
   // reservados de la Ley Karin (AR-9; el acceso al contenido sigue exigiendo membresía y propósito).

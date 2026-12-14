@@ -243,6 +243,9 @@ export const mantencionEquiposModule = {
     // Jefatura general: lectura.
     { roleSlug: "jefa_chome", permission: "mant:ot:view_worksite" },
     { roleSlug: "jefa_chome", permission: "mant:ot:view_all" },
+    // La subgerencia de operaciones ve las OT abiertas de todas las faenas (2026-12-14, D48). Sólo lectura: sin
+    // Panel ni registros (`mant:records:*`); la revisión y la gestión siguen siendo de la jefatura de mantención.
+    { roleSlug: "subgerente_operaciones", permission: "mant:ot:view_all" },
     // ── Notas de pedido de repuestos (2026-11-26) ──
     // Pide quien ejecuta la OT. Revisan y resuelven los mismos que crean
     // solicitudes de repuestos (decisión D3), en sus faenas. Permisos nuevos:
