@@ -10,6 +10,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { PPA_AUDIENCE_NOTICE } from "@/lib/ppa/types"
 import { useOnlineStatus } from "@/lib/pwa/use-online-status"
 import { SiNo } from "./ppa-form-sino"
 import type { PpaFormProps } from "./ppa-form.types"
@@ -192,6 +193,7 @@ export function PpaIdentityStep({
     )}
 
     <section className="flex flex-col gap-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4">
+      <p className="text-sm text-[var(--color-text-muted)]">{PPA_AUDIENCE_NOTICE}.</p>
       <Field label="¿Qué trabajo voy a realizar?" htmlFor="tipo" required error={err("tipoTrabajo")}>
         <Select value={tipoTrabajo} onValueChange={setTipoTrabajo}>
           <SelectTrigger id="tipo" aria-label="Selecciona el tipo de trabajo" error={!!err("tipoTrabajo")}>

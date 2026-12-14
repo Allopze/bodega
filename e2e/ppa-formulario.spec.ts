@@ -14,6 +14,15 @@
 import { expect, test } from "@playwright/test"
 import { continuePpaStep } from "./helpers"
 
+test.describe("PPA Digital — a quién aplica (PPA-7)", () => {
+  test("la portada y el paso 1 dicen que es para conductores y operadores de maquinaria pesada", async ({ page }) => {
+    await page.goto("/ppa")
+    await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
+    // Una línea en la cabecera y otra justo sobre «¿Qué trabajo voy a realizar?».
+    await expect(page.getByText("Este PPA es para conductores y operadores de maquinaria pesada.")).toHaveCount(2)
+  })
+})
+
 test.describe("PPA Digital — verificación de RUT", () => {
   test("RUT inválido muestra error de formato", async ({ page }) => {
     await page.goto("/ppa")

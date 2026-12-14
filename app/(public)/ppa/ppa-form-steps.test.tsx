@@ -57,6 +57,13 @@ describe("PpaIdentityStep (PPA-3/PPA-4)", () => {
     render(<PpaIdentityStep {...props({ manualAllowed: true })} />)
     expect(screen.getByText(/No estoy en la lista/)).toBeTruthy()
   })
+  it("PPA-7: dice a quién aplica justo antes de «¿Qué trabajo voy a realizar?»", () => {
+    render(<PpaIdentityStep {...props()} />)
+    const notice = screen.getByText("Este PPA es para conductores y operadores de maquinaria pesada.")
+    const question = screen.getByText("¿Qué trabajo voy a realizar?")
+    // El aviso precede a la pregunta en el documento.
+    expect(notice.compareDocumentPosition(question) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
   it("Enter en el RUT verifica", () => {
     let calls = 0
     render(<PpaIdentityStep {...props({ handleVerifyRut: async () => { calls++; return true } })} />)
