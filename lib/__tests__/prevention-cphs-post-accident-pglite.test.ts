@@ -10,6 +10,7 @@ import { eq } from "drizzle-orm"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import * as schema from "@/db/schema"
+import { readModuleHistory } from "@/lib/testing/audit-history"
 
 const pg = new PGlite()
 const inMemoryDb = drizzle(pg, { schema })
@@ -138,6 +139,9 @@ describe("el acta alimenta la reunión post accidente (IR-10)", () => {
     ["el expediente RE-20 aún no se abrió", { workspace: null }, /aún no se abre/],
     ["no es un accidente del trabajo", { eventType: "dangerous_incident" }, /accidentes del trabajo/],
     ["ya estaba registrada", { workspace: { tasks: [{ id: "post_accident_meeting", sheet: "PASO A PASO", label: "Reunión post accidente al reintegro", status: "completed" }] } }, /ya estaba registrada/],
+    // IR-10 (revisión): no se pisa en silencio lo que otra persona dejó en la etapa 7.
+    ["la etapa 7 tiene un bloque de la reunión a medias", { workspace: { tasks: [], postAccidentMeeting: { causesReviewed: "Revisión que alguien dejó a medias", newMeasures: "", reinstruction: "" } } }, /La etapa 7 ya tiene datos de la reunión: revísala en el expediente/],
+    ["la tarea de la reunión tiene una nota (expedientes anteriores al bloque propio)", { workspace: { tasks: [{ id: "post_accident_meeting", sheet: "PASO A PASO", label: "Reunión post accidente al reintegro", status: "in_progress", note: "Causas: se habló con la persona" }] } }, /La etapa 7 ya tiene datos de la reunión/],
   ]
   it.each(cases)("si %s, el acta igual se cierra y se dice por qué no se registró", async (_label, opts, message) => {
     await seed(opts)
@@ -145,6 +149,23 @@ describe("el acta alimenta la reunión post accidente (IR-10)", () => {
     expect(result.meeting.status).toBe("closed")
     expect(result.postAccident).toMatchObject({ recorded: false, message: expect.stringMatching(message) })
     if (opts.workspace !== null) expect((await workspace()).version).toBe(3)
+    // Lo que había en el expediente queda exactamente igual.
+    if (opts.workspace) expect((await workspace()).data).toEqual(opts.workspace)
+  })
+
+  it("un bloque idéntico al del acta se puede registrar de nuevo; uno vacío, también, y lo previo queda en el historial", async () => {
+    await seed({ workspace: { tasks: [{ id: "post_accident_meeting", sheet: "PASO A PASO", label: "Reunión post accidente al reintegro", status: "in_progress", note: "", dueAt: "2026-08-20T12:00:00.000Z" }], postAccidentMeeting: { causesReviewed: "", newMeasures: "  ", reinstruction: "" } } })
+    expect((await closeWith()).postAccident).toEqual({ recorded: true })
+    const [entry] = (await readModuleHistory(inMemoryDb, { module: "prevention_incident", entityType: "re20_workspace", entityId: "inc-pam" })).filter((row) => /Reunión post accidente registrada/.test(row.reason ?? ""))
+    expect(entry!.beforeState).toMatchObject({ version: 3, postAccidentMeeting: { causesReviewed: "", newMeasures: "  ", reinstruction: "" }, task: { status: "in_progress", dueAt: "2026-08-20T12:00:00.000Z" } })
+    const [history] = (await inMemoryDb.select().from(schema.preventionIncidentHistory).where(eq(schema.preventionIncidentHistory.incidentId, "inc-pam")))
+    expect(history!.changeSet).toMatchObject({ previous: { postAccidentMeeting: { newMeasures: "  " }, dueAt: "2026-08-20T12:00:00.000Z", status: "in_progress" } })
+
+    // Con un bloque idéntico al del acta no hay nada que perder.
+    const { causesReviewed, newMeasures, reinstruction } = POST_ACCIDENT
+    await seed({ workspace: { tasks: [], postAccidentMeeting: { causesReviewed, newMeasures, reinstruction } } })
+    expect((await closeWith()).postAccident).toEqual({ recorded: true })
+    expect(((await workspace()).data as { postAccidentMeeting: unknown }).postAccidentMeeting).toEqual({ causesReviewed, newMeasures, reinstruction })
   })
 
   it("quien no tiene alcance sobre la faena del incidente no la escribe (y el acta, que sí pudo cerrar, queda cerrada)", async () => {

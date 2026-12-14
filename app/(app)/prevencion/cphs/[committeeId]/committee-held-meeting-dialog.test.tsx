@@ -29,7 +29,8 @@ const members = [
 const MINUTES = "Se revisó el accidente y se acordó reforzar la señalética."
 const DRAFT_KEY = "chome:draft:cphs-sesion-realizada:c-1"
 
-const renderDialog = (userId: string | null = "u-1") => render(<RecordHeldMeetingDialog committeeId="c-1" members={members} assignees={[]} userId={userId} />)
+const suggestion = (id: string, reason: "accidente_grave" | "accidente_fatal" = "accidente_grave") => ({ id, reason, sourceRef: `incident:inc-${id}`, createdAt: "2026-12-01T15:00:00.000Z" })
+const renderDialog = (userId: string | null = "u-1", suggestions: ReturnType<typeof suggestion>[] = []) => render(<RecordHeldMeetingDialog committeeId="c-1" members={members} assignees={[]} userId={userId} suggestions={suggestions} />)
 async function openDialog() {
   fireEvent.click(screen.getByRole("button", { name: "Registrar sesión realizada" }))
   return screen.findByRole("dialog", { name: "Registrar sesión realizada" })
@@ -139,3 +140,81 @@ describe("«Registrar sesión realizada» en un paso (CPHS-5, F50)", () => {
 function typeMinutes() {
   fireEvent.change(minutesField(), { target: { value: MINUTES } })
 }
+
+describe("«Registrar sesión realizada» resuelve la reunión extraordinaria por decidir (F47)", () => {
+  async function fillAndSubmit(dialog: HTMLElement) {
+    typeMinutes()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Marcar a todos presentes" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Adjuntar acta firmada" }))
+    fireEvent.submit(dialog.querySelector("form")!)
+    await waitFor(() => expect(recordAction).toHaveBeenCalledTimes(1))
+    return recordAction.mock.calls[0]![0] as Record<string, unknown>
+  }
+  const suggestionSelect = (dialog: HTMLElement) => within(dialog).getByRole("combobox", { name: /Reunión extraordinaria por decidir/ })
+
+  beforeEach(() => recordAction.mockResolvedValue({ ok: true, data: { meetingId: "mt-9", code: "CPHS-2026-0009" } }))
+
+  it("con exactamente una por decidir parte elegida, con su tipo, motivo y hecho, y la envía; abrir el cuadro no deja borrador", async () => {
+    renderDialog("u-1", [suggestion("s1")])
+    const dialog = await openDialog()
+    expect(suggestionSelect(dialog)).toHaveTextContent(/Accidente grave · Incidente reportado/)
+    // El tipo y el motivo son los de la sugerencia: no se pueden cambiar a la vez.
+    expect(within(dialog).getByRole("combobox", { name: /^Tipo/ })).toBeDisabled()
+    expect(within(dialog).getByRole("combobox", { name: /Motivo de la reunión extraordinaria/ })).toBeDisabled()
+    expect((within(dialog).getByRole("textbox", { name: /Hecho que la origina/ }) as HTMLInputElement).value).toBe("incident:inc-s1")
+    // Lección 6: una preselección no es «cambios sin guardar».
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+
+    const payload = await fillAndSubmit(dialog)
+    expect(payload).toMatchObject({ meetingType: "extraordinary", extraordinaryReason: "accidente_grave", triggerRef: "incident:inc-s1", suggestionId: "s1" })
+  })
+
+  it("el gatillo de la sugerencia ofrece también registrar la reunión post accidente", async () => {
+    renderDialog("u-1", [suggestion("s1")])
+    const dialog = await openDialog()
+    expect(within(dialog).getByRole("checkbox", { name: "Registrar también como reunión post accidente" })).toBeTruthy()
+  })
+
+  it("con varias por decidir no preselecciona ninguna: es una sesión corriente hasta que la persona elige", async () => {
+    renderDialog("u-1", [suggestion("s1"), suggestion("s2", "accidente_fatal")])
+    const dialog = await openDialog()
+    expect(suggestionSelect(dialog)).toHaveTextContent("Ninguna: es otra sesión")
+    expect(within(dialog).getByRole("combobox", { name: /^Tipo/ })).not.toBeDisabled()
+    const payload = await fillAndSubmit(dialog)
+    expect(payload).toMatchObject({ meetingType: "ordinary", extraordinaryReason: null, triggerRef: null, suggestionId: null })
+  })
+
+  it("quien eligió «Ninguna» con una sola por decidir lo conserva (también tras recargar) y no resuelve nada", async () => {
+    writeLocalFormDraft("cphs-sesion-realizada:c-1", { userId: "u-1" }, {
+      heldAt: "2026-12-10T10:00", minutes: MINUTES, attendedMemberIds: ["m-1", "m-2"], excuses: "{}", agreements: "[]", rulings: "[]",
+      extras: JSON.stringify({ suggestionId: "none" }),
+    })
+    renderDialog("u-1", [suggestion("s1")])
+    const dialog = await openDialog()
+    await waitFor(() => expect(suggestionSelect(dialog)).toHaveTextContent("Ninguna: es otra sesión"))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Adjuntar acta firmada" }))
+    fireEvent.submit(dialog.querySelector("form")!)
+    await waitFor(() => expect(recordAction).toHaveBeenCalledTimes(1))
+    expect(recordAction.mock.calls[0]![0]).toMatchObject({ meetingType: "ordinary", suggestionId: null })
+  })
+
+  it("una sugerencia que ya no está por decidir (borrador viejo) no se envía", async () => {
+    writeLocalFormDraft("cphs-sesion-realizada:c-1", { userId: "u-1" }, {
+      heldAt: "2026-12-10T10:00", minutes: MINUTES, attendedMemberIds: ["m-1", "m-2"], excuses: "{}", agreements: "[]", rulings: "[]",
+      extras: JSON.stringify({ suggestionId: "s-vieja" }),
+    })
+    renderDialog("u-1", [suggestion("s1"), suggestion("s2")])
+    const dialog = await openDialog()
+    await waitFor(() => expect(minutesField().value).toBe(MINUTES))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Adjuntar acta firmada" }))
+    fireEvent.submit(dialog.querySelector("form")!)
+    await waitFor(() => expect(recordAction).toHaveBeenCalledTimes(1))
+    expect(recordAction.mock.calls[0]![0]).toMatchObject({ meetingType: "ordinary", suggestionId: null })
+  })
+
+  it("sin sugerencias por decidir no muestra el selector", async () => {
+    renderDialog()
+    const dialog = await openDialog()
+    expect(within(dialog).queryByRole("combobox", { name: /Reunión extraordinaria por decidir/ })).toBeNull()
+  })
+})

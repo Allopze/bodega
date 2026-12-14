@@ -44,11 +44,14 @@ beforeEach(async () => {
   await pg.exec("TRUNCATE TABLE users, worksites, workers, prevention_evidence_uploads CASCADE")
   mocks.createNotifications.mockClear()
   await inMemoryDb.insert(schema.users).values({ id: "u-held", name: "Prevencionista", email: "held@example.test", hashedPassword: "x" })
-  await inMemoryDb.insert(schema.preventionEvidenceUploads).values([1, 2, 3].map((n) => ({
+  await inMemoryDb.insert(schema.preventionEvidenceUploads).values([1, 2, 3, 4, 5, 6].map((n) => ({
     path: `storage/cphs-evidence/acta-firmada-${n}.pdf`, domain: "cphs", uploadedByUserId: "u-held", worksiteId: null,
     sha256: "a".repeat(64), sizeBytes: 10, mimeType: "application/pdf", createdAt: new Date().toISOString(),
   })))
-  await inMemoryDb.insert(schema.worksites).values({ id: "ws-held", name: "Faena Held", code: "HLD", isActive: true })
+  await inMemoryDb.insert(schema.worksites).values([
+    { id: "ws-held", name: "Faena Held", code: "HLD", isActive: true },
+    { id: "ws-otra", name: "Faena ajena", code: "OTR", isActive: true },
+  ])
   await inMemoryDb.insert(schema.workers).values([
     { id: "wk-1", firstName: "Ana", lastName: "Rojas", worksiteId: "ws-held", isActive: true, createdAt: new Date().toISOString() },
     { id: "wk-2", firstName: "Luis", lastName: "Soto", worksiteId: "ws-held", isActive: true, createdAt: new Date().toISOString() },
@@ -102,7 +105,7 @@ describe("«Registrar sesión realizada» en un solo paso", () => {
     await expect(cphs.recordHeldCommitteeMeeting(input({ agenda: "Corta", minutes: `${MINUTES} Tercera.`, minutesPath: "storage/cphs-evidence/acta-firmada-3.pdf" }), MANAGER)).rejects.toThrow(/al menos 10 caracteres/)
   })
 
-  it("una sesión rechazada no deja nada a medias ni un hueco en la serie de folios", async () => {
+  it("una sesión rechazada por quórum, acta firmada o asistentes no deja nada a medias y no consume folios (ver también la suite Postgres)", async () => {
     const folioOf = (code: string) => Number(code.slice(-4))
     const first = await cphs.recordHeldCommitteeMeeting(input(), MANAGER)
     // Sin quórum (sólo la representación de los trabajadores): se rechaza ANTES de reservar el folio.
@@ -116,6 +119,58 @@ describe("«Registrar sesión realizada» en un solo paso", () => {
     // El siguiente folio es el que sigue al primero: los rechazos previsibles no consumieron números.
     const next = await cphs.recordHeldCommitteeMeeting(input({ minutes: `${MINUTES} Otra sesión.`, minutesPath: "storage/cphs-evidence/acta-firmada-2.pdf" }), MANAGER)
     expect(folioOf(next.meeting.code)).toBe(folioOf(first.meeting.code) + 1)
+  })
+
+  it("el archivo ajeno, el incidente inexistente, el responsable inexistente y la sugerencia vencida se rechazan ANTES de reservar el folio", async () => {
+    const folioOf = (code: string) => Number(code.slice(-4))
+    const agreement = { description: "Reforzar la señalización", actionDescription: "Instalar letreros", targetDate: "2026-09-09" }
+    const first = await cphs.recordHeldCommitteeMeeting(input({ agreements: [agreement] }), MANAGER)
+    const [firstCapa] = await inMemoryDb.select().from(schema.preventionCapaActions).where(eq(schema.preventionCapaActions.sourceId, first.meeting.id))
+    // Un acta que ya respalda un registro de OTRA faena no se reutiliza aquí.
+    await inMemoryDb.update(schema.preventionEvidenceUploads).set({ worksiteId: "ws-otra", claimedAt: new Date().toISOString() }).where(eq(schema.preventionEvidenceUploads.path, "storage/cphs-evidence/acta-firmada-4.pdf"))
+    const base = (extra: Record<string, unknown>) => input({ minutes: `${MINUTES} Intento ${Math.random()}.`, ...extra })
+    await expect(cphs.recordHeldCommitteeMeeting(base({ minutesPath: "storage/cphs-evidence/acta-firmada-4.pdf" }), MANAGER)).rejects.toThrow(/otra faena/)
+    await expect(cphs.recordHeldCommitteeMeeting(base({ minutesPath: "storage/cphs-evidence/inventada.pdf" }), MANAGER)).rejects.toThrow(/subido a la plataforma/)
+    await expect(cphs.recordHeldCommitteeMeeting(base({
+      minutesPath: "storage/cphs-evidence/acta-firmada-5.pdf",
+      negligenceRulings: [{ incidentId: "inc-no-existe", subject: "Caída de altura", decision: "no_hubo" }],
+    }), MANAGER)).rejects.toThrow(/incidente del pronunciamiento no existe/)
+    await expect(cphs.recordHeldCommitteeMeeting(base({
+      minutesPath: "storage/cphs-evidence/acta-firmada-5.pdf",
+      agreements: [
+        { description: "Reforzar la señalización", actionDescription: "Instalar letreros", targetDate: "2026-09-09" },
+        { description: "Revisar los extintores", actionDescription: "Cambiar los vencidos", responsibleUserId: "u-no-existe", targetDate: "2026-09-09" },
+      ],
+    }), MANAGER)).rejects.toThrow(/responsable no existe/)
+    await expect(cphs.recordHeldCommitteeMeeting(base({
+      minutesPath: "storage/cphs-evidence/acta-firmada-5.pdf", meetingType: "extraordinary", extraordinaryReason: "accidente_grave", suggestionId: "sg-no-existe",
+    }), MANAGER)).rejects.toThrow(/ya fue resuelta o descartada/)
+
+    expect(await meetings()).toHaveLength(1)
+    // Ninguno dejó una sesión ni una CAPA, y los folios siguen a los últimos emitidos. PGlite no reproduce el hueco de una
+    // SEQUENCE nativa tras un rollback: la prueba de que no se reservan folios está en `prevention-cphs-held-meeting-postgres`.
+    const next = await cphs.recordHeldCommitteeMeeting(input({
+      minutes: `${MINUTES} Otra más.`, minutesPath: "storage/cphs-evidence/acta-firmada-5.pdf", agreements: [agreement],
+    }), MANAGER)
+    expect(folioOf(next.meeting.code)).toBe(folioOf(first.meeting.code) + 1)
+    const [nextCapa] = await inMemoryDb.select().from(schema.preventionCapaActions).where(eq(schema.preventionCapaActions.sourceId, next.meeting.id))
+    expect(folioOf(nextCapa!.code)).toBe(folioOf(firstCapa!.code) + 1)
+  })
+
+  it("una sugerencia de reunión extraordinaria pendiente se resuelve con la sesión registrada", async () => {
+    await inMemoryDb.insert(schema.preventionCommitteeMeetingSuggestions).values({
+      id: "sg-held-1", committeeId: "cphs-held", worksiteId: "ws-held", reason: "accidente_grave", sourceRef: "incident:inc-1",
+    })
+    const result = await cphs.recordHeldCommitteeMeeting(input({
+      meetingType: "extraordinary", extraordinaryReason: "accidente_grave", triggerRef: "incident:inc-1", suggestionId: "sg-held-1",
+    }), MANAGER)
+    const [resolved] = await inMemoryDb.select().from(schema.preventionCommitteeMeetingSuggestions).where(eq(schema.preventionCommitteeMeetingSuggestions.id, "sg-held-1"))
+    expect(resolved!.resolvedMeetingId).toBe(result.meeting.id)
+    // Resuelta una vez, no se puede resolver otra vez.
+    await expect(cphs.recordHeldCommitteeMeeting(input({
+      minutes: `${MINUTES} Otra.`, minutesPath: "storage/cphs-evidence/acta-firmada-2.pdf",
+      meetingType: "extraordinary", extraordinaryReason: "accidente_grave", triggerRef: "incident:inc-1", suggestionId: "sg-held-1",
+    }), MANAGER)).rejects.toThrow(/ya fue resuelta o descartada/)
   })
 
   it("si algo falla DESPUÉS de convocar, todo se revierte: la sesión no queda convocada", async () => {

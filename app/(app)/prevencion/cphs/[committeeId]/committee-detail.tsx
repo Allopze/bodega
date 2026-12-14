@@ -209,7 +209,7 @@ function CommitteeDetailContent({
           <h2 className="text-sm font-semibold">Sesiones ({meetings.length})</h2>
           {meetings.length > 0 && canManage && active && (
             <div className="flex flex-wrap gap-2">
-              <RecordHeldMeetingDialog committeeId={committee.id} members={activeMembers} assignees={assignees} userId={userId} />
+              <RecordHeldMeetingDialog committeeId={committee.id} members={activeMembers} assignees={assignees} userId={userId} suggestions={canManage && active ? suggestions : []} />
               <ScheduleMeetingDialog committeeId={committee.id} />
             </div>
           )}
@@ -222,7 +222,7 @@ function CommitteeDetailContent({
             action={canManage && active ? (
               <div className="flex flex-wrap justify-center gap-2">
                 <ScheduleMeetingDialog committeeId={committee.id} />
-                <RecordHeldMeetingDialog committeeId={committee.id} members={activeMembers} assignees={assignees} userId={userId} />
+                <RecordHeldMeetingDialog committeeId={committee.id} members={activeMembers} assignees={assignees} userId={userId} suggestions={canManage && active ? suggestions : []} />
               </div>
             ) : undefined}
             compact

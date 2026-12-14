@@ -66,7 +66,11 @@ export async function recordPostAccidentMeetingFromCommittee(args: {
       return { outcome: { recorded: false, message: "El expediente RE-20 de este incidente aún no se abre." } }
     }
 
-    const stored = workspace.data as { tasks?: Array<Record<string, unknown>>; nearMiss?: { potential?: string | null } }
+    const stored = workspace.data as {
+      tasks?: Array<Record<string, unknown>>
+      nearMiss?: { potential?: string | null }
+      postAccidentMeeting?: Partial<Record<"causesReviewed" | "newMeasures" | "reinstruction", string | null>>
+    }
     const applicable = new Set(re20ApplicableTaskIds(incident.eventType, {
       nearMissPotential: stored.nearMiss?.potential ?? incident.potentialSeverity,
       isFatalOrSerious: incident.isFatalOrSerious || SERIOUS_SEVERITIES.has(incident.actualSeverity),
@@ -77,6 +81,21 @@ export async function recordPostAccidentMeetingFromCommittee(args: {
     const tasks = Array.isArray(stored.tasks) ? stored.tasks : []
     if (tasks.some((task) => task.id === TASK && task.status === "completed")) {
       return { outcome: { recorded: false, message: "La reunión post accidente ya estaba registrada en el expediente." } }
+    }
+
+    // No se pisa en silencio lo que otra persona dejó en la etapa 7: un bloque de la reunión a medias (o distinto de lo que
+    // trae el acta) o una nota en la tarea (las reuniones anteriores al bloque propio la guardaban ahí). Quien lo registró antes
+    // lo revisa en el expediente; si el bloque es idéntico, registrarlo de nuevo no cambia nada que se pueda perder.
+    const previousBlock = stored.postAccidentMeeting ?? null
+    const previousTask = tasks.find((task) => task.id === TASK) ?? null
+    const clean = (value: unknown) => (typeof value === "string" ? value.trim() : "")
+    const blockHasText = previousBlock !== null && Object.values(previousBlock).some((value) => clean(value) !== "")
+    const sameAsAct = previousBlock !== null
+      && clean(previousBlock.causesReviewed) === input.causesReviewed.trim()
+      && clean(previousBlock.newMeasures) === input.newMeasures.trim()
+      && clean(previousBlock.reinstruction) === input.reinstruction.trim()
+    if ((blockHasText && !sameAsAct) || clean(previousTask?.note) !== "") {
+      return { outcome: { recorded: false, message: "La etapa 7 ya tiene datos de la reunión: revísala en el expediente." } }
     }
 
     const now = nowIso()
@@ -110,7 +129,11 @@ export async function recordPostAccidentMeetingFromCommittee(args: {
       incidentId: incident.id,
       changeType: "investigation",
       reason: `Reunión post accidente registrada desde el acta ${meeting.code}`,
-      changeSet: { re20WorkspaceVersion: workspace.version + 1, committeeMeetingId: meeting.id, task: TASK },
+      changeSet: {
+        re20WorkspaceVersion: workspace.version + 1, committeeMeetingId: meeting.id, task: TASK,
+        // Lo que había antes en la etapa 7 (un bloque vacío o igual al del acta), por si hay que reconstruirlo.
+        previous: { postAccidentMeeting: previousBlock, dueAt: previousTask?.dueAt ?? null, status: previousTask?.status ?? null },
+      },
       actorUserId: access.userId,
       createdAt: now,
     })
@@ -121,7 +144,7 @@ export async function recordPostAccidentMeetingFromCommittee(args: {
       worksiteId: incident.worksiteId,
       changeType: "updated",
       reason: `Reunión post accidente registrada desde el acta ${meeting.code}`,
-      beforeState: { version: workspace.version },
+      beforeState: { version: workspace.version, postAccidentMeeting: previousBlock, task: previousTask ? { status: previousTask.status ?? null, dueAt: previousTask.dueAt ?? null } : null },
       afterState: { version: workspace.version + 1 },
       actorUserId: access.userId,
     })

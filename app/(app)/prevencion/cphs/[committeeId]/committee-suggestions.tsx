@@ -21,7 +21,7 @@ export interface MeetingSuggestionInfo {
 }
 
 /** Texto para quien lee: el gatillo sale del código interno, no se muestra crudo. */
-function triggerLabel(sourceRef: string): string {
+export function triggerLabel(sourceRef: string): string {
   if (sourceRef.startsWith("incident:")) return "Incidente reportado"
   if (sourceRef.startsWith("imminent_risk:")) return "Riesgo grave e inminente declarado"
   return "Hecho registrado"

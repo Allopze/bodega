@@ -47,12 +47,12 @@ const member = {
   electedOn: null, workerId: "w-1", orientationCourseOn: null, orientationCoursePath: null,
 }
 
-function renderDetail(meetings: ReturnType<typeof meeting>[]) {
+function renderDetail(meetings: ReturnType<typeof meeting>[], suggestions: Array<{ id: string; reason: "accidente_grave"; sourceRef: string; createdAt: string }> = []) {
   return render(<CommitteeDetail
     committee={{ id: "c-1", name: "CPHS", status: "active", constitutedOn: "2026-01-01", mandateEndsOn: "2028-01-01", meetingDayOfMonth: null, dtRegisteredOn: null, dtRegistrationReference: null, version: 1 }}
     worksiteName="Faena" parity={{ valid: true, issues: [] }} parityNote={null} mandateExpired={false} cadence={{ monthsWithoutMeeting: 0, overdue: false }}
     members={[member]} meetings={meetings} eligibleWorkers={[]} assignees={[]} commissions={[]} canManage
-    elections={[]} suggestions={[]} deliveries={[]} agreements={[]} orientationSessions={{}} workerOptions={[]} userId="u-1"
+    elections={[]} suggestions={suggestions} deliveries={[]} agreements={[]} orientationSessions={{}} workerOptions={[]} userId="u-1"
   />)
 }
 
@@ -126,5 +126,20 @@ describe("CPHS-3: la ficha pone lo que se decide primero", () => {
     expect(at(/^Sesiones/)).toBeGreaterThanOrEqual(0)
     expect(at(/^Sesiones/)).toBeLessThan(at(/^Integrantes/))
     expect(at(/^Sesiones/)).toBeLessThan(at(/orientaci/i))
+  })
+})
+
+describe("la ficha ofrece resolver la reunión extraordinaria al registrar una sesión realizada", () => {
+  it("«Registrar sesión realizada» trae la sugerencia por decidir; sin ninguna no hay selector", async () => {
+    const { unmount } = renderDetail([meeting("1", "scheduled")], [{ id: "s1", reason: "accidente_grave", sourceRef: "incident:inc-1", createdAt: "2026-12-01T15:00:00.000Z" }])
+    fireEvent.click(screen.getByRole("button", { name: "Registrar sesión realizada" }))
+    const dialog = await screen.findByRole("dialog", { name: "Registrar sesión realizada" })
+    expect(within(dialog).getByRole("combobox", { name: /Reunión extraordinaria por decidir/ })).toHaveTextContent(/Accidente grave/)
+    unmount()
+
+    renderDetail([meeting("1", "scheduled")])
+    fireEvent.click(screen.getByRole("button", { name: "Registrar sesión realizada" }))
+    const plain = await screen.findByRole("dialog", { name: "Registrar sesión realizada" })
+    expect(within(plain).queryByRole("combobox", { name: /Reunión extraordinaria por decidir/ })).toBeNull()
   })
 })
