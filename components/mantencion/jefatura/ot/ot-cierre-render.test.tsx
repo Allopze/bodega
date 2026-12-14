@@ -56,7 +56,20 @@ describe("ficha de la OT: pauta, desviación y cierre", () => {
       actionType: "correctiva", effectiveActionType: "correctiva", status: "recepcionada",
       closureBlockers: ["Falta el diagnóstico de la falla.", "Falta el trabajo realizado."],
     })} />)
-    expect(screen.getByText("Para cerrar").nextElementSibling?.textContent).toBe("Falta el diagnóstico de la falla. Falta el trabajo realizado.")
+    // Cada faltante dice quién lo resuelve (F36): lo del trabajo lo completa el mecánico de la orden.
+    expect(screen.getByText("Para cerrar").nextElementSibling?.textContent).toBe(
+      "Falta el diagnóstico de la falla. Lo resuelve el mecánico Javier Roa. Falta el trabajo realizado. Lo resuelve el mecánico Javier Roa.",
+    )
+  })
+
+  it("las líneas de notas de pedido sin recibir también se listan en «Para cerrar», con quien las resuelve", () => {
+    render(<OtHeaderSection detail={otDetail({
+      actionType: "correctiva", effectiveActionType: "correctiva", status: "recepcionada", closureBlockers: [],
+      pendingNotes: [{ code: "NP-2026-0003", description: "Filtro hidráulico", resolution: "pendiente" }, { code: "NP-2026-0004", description: "Sello", resolution: "en_compra" }],
+    })} />)
+    expect(screen.getByText("Para cerrar").nextElementSibling?.textContent).toBe(
+      "Tiene 2 líneas de notas de pedido sin recibir: NP-2026-0003 «Filtro hidráulico», sin resolver; NP-2026-0004 «Sello», en compra. Lo resuelve la jefatura de mantención.",
+    )
   })
 
   it("sin nada que falte, la ficha no muestra la fila «Para cerrar»", () => {

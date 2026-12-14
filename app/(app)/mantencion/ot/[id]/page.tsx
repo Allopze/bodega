@@ -19,6 +19,7 @@ import { viewerFromSession } from "@/lib/services/mantencion/access"
 import { loadFleet } from "@/lib/services/mantencion/fleet"
 import { loadWorkOrderPartsOverview } from "@/lib/services/mantencion/parts-notes/query"
 import { canReviewSyncRejections, listSyncRejections } from "@/lib/services/mantencion/sync-rejections"
+import { closureBlockerItems } from "@/lib/mantencion/parts-notes-closure"
 import { loadWorkOrderRecordForm } from "@/lib/services/mantencion/web-record"
 import { listAssignableMechanics, listExecutionWorksiteOptions, loadWorkOrderDetail, loadWorkOrderEntryCatalogs } from "@/lib/services/mantencion/work-orders/query"
 import { getOperationalSettings } from "@/lib/services/system-settings"
@@ -157,6 +158,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
             exitAt={detail.exit?.exitAt ?? null}
             receivedAt={detail.reception?.receivedAt ?? null}
             availableParts={partsOverview?.available}
+            closureBlockers={closureBlockerItems({ work: detail.closureBlockers, mechanicName: detail.assignedToName, notes: detail.pendingNotes ?? [] })}
             request={{
               equipmentLabel: equipmentText(detail),
               worksiteId: detail.worksiteId,

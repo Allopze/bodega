@@ -20,6 +20,7 @@ import { closureBlockersOf, closureRulesApply } from "../closure"
 import { linkedRecordState } from "../core"
 import { loadWorkOrderLinkedWork } from "../linked-work"
 import { isWaitingParts, loadWorkOrderPartsRequests, partsWaitOf } from "../parts-requests"
+import { pendingPartsNotesBlockers } from "../../parts-notes/close-guard"
 import type { WorkOrderDetail, WorkOrderPartUsed } from "../types"
 import { currentUnitsOf } from "../current-unit"
 import { workshopDays, workshopSpells, type WorkshopEventRow, type WorkshopOtFacts } from "../workshop-time"
@@ -95,7 +96,7 @@ export async function loadWorkOrderDetail(viewer: MantViewer, id: string): Promi
   }
   if (!canSeeWorkOrder(workOrderVisibility(viewer), facts)) return null
 
-  const [itemRows, eventRows, recordRows, findingRows, recordState, partsRequests, linkedWork] = await Promise.all([
+  const [itemRows, eventRows, recordRows, findingRows, recordState, partsRequests, linkedWork, pendingNotes] = await Promise.all([
     db.select().from(mantWorkOrderItems).where(eq(mantWorkOrderItems.workOrderId, id))
       .orderBy(asc(mantWorkOrderItems.kind), asc(mantWorkOrderItems.sortOrder), asc(mantWorkOrderItems.createdAt)),
     db.select().from(mantWorkOrderEvents).where(eq(mantWorkOrderEvents.workOrderId, id)).orderBy(asc(mantWorkOrderEvents.createdAt), asc(mantWorkOrderEvents.id)),
@@ -112,6 +113,9 @@ export async function loadWorkOrderDetail(viewer: MantViewer, id: string): Promi
     // Ver la OT incluye ver lo pedido para ella y lo que los registros enlazados declararon usar: `canSeeWorkOrder` ya pasó arriba.
     loadWorkOrderPartsRequests(id),
     loadWorkOrderLinkedWork(id),
+    // Lo que el cierre va a rechazar por las notas de pedido (F36): la MISMA consulta que `assertNoPendingPartsNotesTx`. Sólo importa
+    // cuando el trabajo ya terminó: es cuando alguien va a dar la conformidad.
+    status === "trabajo_terminado" || status === "recepcionada" ? pendingPartsNotesBlockers(db, id) : Promise.resolve([]),
   ])
 
   const userIds = [...new Set([
@@ -171,6 +175,7 @@ export async function loadWorkOrderDetail(viewer: MantViewer, id: string): Promi
       : null,
     closureRules: closureRulesApply(ot),
     closureBlockers,
+    pendingNotes,
     daysStopped: daysStoppedOf(eventRows, ot),
     requestedByUserId: ot.requestedByUserId,
     requestedByName: nameOf(ot.requestedByUserId) ?? ot.requesterName,

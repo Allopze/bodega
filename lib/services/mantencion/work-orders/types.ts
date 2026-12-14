@@ -1,4 +1,5 @@
 import type { ActionType, ActionTypeOrUnknown, Specialty } from "@/lib/mantencion/action-type"
+import type { PendingNoteLine } from "@/lib/mantencion/parts-notes-closure"
 import type { PartsWait } from "@/lib/mantencion/parts-wait"
 import type { MantUnit } from "@/lib/mantencion/types"
 import type {
@@ -200,6 +201,11 @@ export interface WorkOrderDetail extends WorkOrderListRow {
   closureRules: boolean
   /** Lo que falta para cerrar, en frases para el usuario. Vacío = completa o no le aplican las reglas. */
   closureBlockers: string[]
+  /**
+   * Líneas de notas de pedido sin recibir que el cierre va a rechazar (F36): la misma consulta que la aserción del servidor
+   * (`pendingPartsNotesBlockers`). Sólo se leen con el trabajo terminado (`trabajo_terminado` y `recepcionada`); vacío en otro caso.
+   */
+  pendingNotes?: PendingNoteLine[]
   /** Días calendario entre el ingreso y la salida del taller; null mientras falte alguno de los dos. */
   daysStopped: number | null
   requestedByUserId: string

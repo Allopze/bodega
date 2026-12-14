@@ -7,6 +7,7 @@ import { DateTimePicker } from "@/components/ui/date-time-picker"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import type { ClosureBlockerItem } from "@/lib/mantencion/parts-notes-closure"
 import { chileLocalDateTimeToUtc } from "@/lib/utils"
 import { reservedUnusedText, type ReservedUnusedNotice } from "../../notas-pedido/reserved-unused"
 import { type DialogProps, useFrozenBase, useOtAction } from "./use-ot-action"
@@ -16,7 +17,7 @@ import { chileNowLocal, isoToChileLocal } from "./ot-clock"
 // ── Recepción y recepción en faena (conformidad) ─────────────────────────────
 
 export function ReceiptDialog({
-  open, onOpenChange, base, folio, mode, defaultName, reservedUnused = null, hasInspectionCapa = false, exitAt = null, receivedAt = null,
+  open, onOpenChange, base, folio, mode, defaultName, reservedUnused = null, hasInspectionCapa = false, exitAt = null, receivedAt = null, blockers = [],
 }: DialogProps & {
   mode: "receive" | "conform"
   defaultName: string
@@ -28,15 +29,22 @@ export function ReceiptDialog({
   exitAt?: string | null
   /** Recepción del equipo de la OT (ISO): la conformidad no puede ser anterior (UI-OT-14). */
   receivedAt?: string | null
+  /**
+   * Lo que falta para cerrar y quién lo resuelve (F36): el servidor rechaza el cierre por esto y quien da la conformidad no
+   * lo puede arreglar. Se lista en el diálogo y «Dar conformidad» queda deshabilitado; el servidor lo vuelve a exigir.
+   */
+  blockers?: readonly ClosureBlockerItem[]
 }) {
   const frozen = useFrozenBase(base)
   const [at, setAt] = React.useState(chileNowLocal)
   const [name, setName] = React.useState(defaultName)
   const op = useOtAction(() => onOpenChange(false))
   const conform = mode === "conform"
+  const blocked = conform && blockers.length > 0
   const notBefore = conform ? receivedAt : exitAt
   function submit(event: React.FormEvent) {
     event.preventDefault()
+    if (blocked) return
     const when = chileLocalDateTimeToUtc(at)
     op.run(
       () => (conform
@@ -58,6 +66,16 @@ export function ReceiptDialog({
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-4">
+            {blocked && (
+              <Callout tone="warning" role="alert" title="Todavía no se puede cerrar esta orden">
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  {blockers.map((blocker) => (
+                    <li key={blocker.text}>{blocker.text} <span className="font-medium">Lo resuelve {blocker.owner}.</span></li>
+                  ))}
+                </ul>
+                <p className="mt-2">Cuando lo resuelvan, vuelve a abrir este cuadro.</p>
+              </Callout>
+            )}
             {conform && hasInspectionCapa && (
               <Callout tone="info"><p>Nació de un hallazgo de inspección: al dar la conformidad se acredita su acción correctiva (CAPA) y el hallazgo se cierra.</p></Callout>
             )}
@@ -78,7 +96,7 @@ export function ReceiptDialog({
             </Field>
           </div>
           <ErrorLine message={op.message} />
-          <Footer pending={op.pending} onCancel={() => onOpenChange(false)} submitLabel={conform ? "Dar conformidad" : "Recibir equipo"} disabled={!at || name.trim().length < 2} />
+          <Footer pending={op.pending} onCancel={() => onOpenChange(false)} submitLabel={conform ? "Dar conformidad" : "Recibir equipo"} disabled={blocked || !at || name.trim().length < 2} />
         </form>
       </DialogContent>
     </Dialog>
