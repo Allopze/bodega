@@ -265,7 +265,7 @@ export async function revertDeliveredItemTx(
   if (opts.deliveryCode) {
     const coveredFrom = await stockCoverOriginStatusTx(tx, itemId, opts.deliveryCode)
     if (coveredFrom) {
-      await restoreStockCoveredItemTx(tx, item, coveredFrom, userId, {
+      await restoreStockCoveredItemTx(tx, itemId, coveredFrom, userId, {
         userEmail: opts.userEmail,
         deliveryCode: opts.deliveryCode,
         reason: opts.reason,

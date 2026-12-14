@@ -175,15 +175,25 @@ export async function stockCoverOriginStatusTx(
  * estaba (por aprobar, por comprar…) y el padre se recalcula. El stock lo repone la propia
  * anulación; aquí sólo se corrige el estado. Idempotente: si ya volvió, no hace nada.
  *
- * Caller: `revertDeliveredItemTx`, con el ítem y su solicitud ya bloqueados.
+ * Caller: `revertDeliveredItemTx`, que ya tiene el ítem y su solicitud bloqueados. Se vuelven a tomar
+ * aquí (en la misma transacción es un no-op) para que la función sea correcta sola: el contrato del
+ * rollup (DAT-1) exige que quien lo recalcula lo bloquee antes, ítem y después padre.
  */
 export async function restoreStockCoveredItemTx(
   tx: Tx,
-  item: { id: string; requestId: string; status: string },
+  itemId: string,
   origin: StockCoverableItemStatus,
   userId: string,
   opts: { userEmail?: string; deliveryCode: string; reason: string },
 ): Promise<void> {
+  const [item] = await tx
+    .select({ id: purchaseRequestItems.id, requestId: purchaseRequestItems.requestId, status: purchaseRequestItems.status })
+    .from(purchaseRequestItems)
+    .where(eq(purchaseRequestItems.id, itemId))
+    .for("update")
+  if (!item) throw new Error(`Item ${itemId} not found`)
+  await lockRequestsForRollupTx(tx, [item.requestId])
+
   if (item.status === origin) return
   if (item.status !== "delivered") {
     throw new Error(
