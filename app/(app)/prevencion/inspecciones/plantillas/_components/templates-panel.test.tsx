@@ -183,6 +183,20 @@ describe("plantillas: estado y acciones que el servidor rechazaría", () => {
     expect(table().queryByRole("button", { name: /^Declarar paridad\b/ })).toBeNull()
   })
 
+  // PL-1 (F33, D50): quien incorporó la plantilla sabe a quién esperar, o que nadie más puede.
+  it("quien incorporó la plantilla ve quién puede declarar la paridad", () => {
+    const parityHolders = { names: ["Ana Pérez"], othersCount: 1, permissionDescription: "Aprobar plantillas de inspección" }
+    renderTemplates([officialDraft({ sourceDocumentVersionId: "v1", parityHolders })], { currentUserId: "autor" })
+    expect(table().getByText("La paridad no la declaras tú, que incorporaste la plantilla: espera a Ana Pérez.")).toBeTruthy()
+    expect(table().queryByRole("button", { name: /^Declarar paridad\b/ })).toBeNull()
+  })
+
+  it("si nadie más tiene el permiso lo dice y manda a pedírselo a TI", () => {
+    const parityHolders = { names: [], othersCount: 0, permissionDescription: "Aprobar plantillas de inspección" }
+    renderTemplates([officialDraft({ sourceDocumentVersionId: "v1", parityHolders })], { currentUserId: "autor" })
+    expect(table().getByText(/^Nadie más puede declarar la paridad: la incorporaste tú\. Pide a TI/)).toBeTruthy()
+  })
+
   it("con la paridad aprobada sin diferencias ya se puede aprobar", () => {
     renderTemplates([officialDraft({ sourceDocumentVersionId: "v1", parityReport: { status: "passed", differences: [] } })])
     expect(table().getByRole("button", { name: /^Aprobar\b/ })).toBeTruthy()
