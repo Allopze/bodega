@@ -113,10 +113,10 @@ describe("RequestForm — agregar un ítem", () => {
     fireEvent.click(screen.getByRole("button", { name: /Agregar ítem/ }))
 
     // El único buscador vacío es el del ítem nuevo: debe ir antes que el ya elegido.
-    const searches = screen.getAllByPlaceholderText(/Buscar en catálogo/)
-    expect(searches).toHaveLength(1)
+    // `getBy` falla si hay más de uno: confirma que el ítem anterior ya no tiene buscador.
+    const search = screen.getByPlaceholderText(/Buscar en catálogo/)
     const previous = screen.getByLabelText(/Código del equipo/)
-    expect(searches[0].compareDocumentPosition(previous) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(search.compareDocumentPosition(previous) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   /**
