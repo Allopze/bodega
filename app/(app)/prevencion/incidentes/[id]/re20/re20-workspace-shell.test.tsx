@@ -14,6 +14,7 @@ vi.mock("../../actions", () => ({ savePreventionIncidentRe20WorkspaceAction: sav
 
 import { getRe20OfflineDraft, purgeRe20OfflineDrafts } from "@/lib/prevention/re20-offline-drafts"
 import { requestRe20Stage } from "./open-stage"
+import { RE20_VERSION_CONFLICT_MESSAGE } from "./workspace-data"
 import { Re20WorkspaceShell } from "./re20-workspace-shell"
 import type { Re20LocalDraft } from "./types"
 
@@ -210,6 +211,55 @@ describe("Re20WorkspaceShell", () => {
     }))
     await waitFor(() => expect(screen.getAllByText(/^Guardado /).length).toBeGreaterThan(0))
   })
+  describe("dos personas guardan el mismo expediente a la vez (IR-12, F55)", () => {
+    const SERVER_REJECTION = "Otra persona modificó el expediente RE-20. Conserva tu borrador y recarga para resolver el conflicto."
+    const atVersion = (version: number, preliminary: Record<string, string>, updatedByName?: string): Re20WorkspaceProps => props({
+      workspace: { version, data: { preliminary }, updatedAt: "2026-10-20T11:00:00.000Z", updatedByName },
+    })
+    const clickSave = () => act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Guardar" })[0]!) })
+
+    it("lo que la otra persona guardó en otro campo se combina sin pedir elegir, y guardar de nuevo manda todo junto", async () => {
+      saveAction.mockResolvedValueOnce({ ok: false, message: SERVER_REJECTION })
+      const view = render(<Re20WorkspaceShell {...atVersion(2, { weather: "Lluvia" })} />)
+      fireEvent.change(managerName(), { target: { value: "Juan Soto" } })
+      await clickSave()
+
+      // El mensaje no manda a recargar: la pantalla trae sola lo que la otra persona guardó.
+      expect(toast.error).toHaveBeenCalledWith(RE20_VERSION_CONFLICT_MESSAGE)
+      expect(saveIndicators().every((item) => item.state === "error")).toBe(true)
+
+      // Llega la versión 3 (la otra persona escribió la descripción en la misma sección «Informe preliminar»).
+      view.rerender(<Re20WorkspaceShell {...atVersion(3, { weather: "Lluvia", eventDescription: "Cayó una carga" }, "Luis Soto")} />)
+      await waitFor(() => expect(saveIndicators().every((item) => item.state === "dirty" && item.text === "Cambios sin guardar")).toBe(true))
+      expect(screen.queryByText("Otra persona guardó cambios mientras trabajabas")).toBeNull()
+      expect(screen.queryByText("No se guardó")).toBeNull()
+      expect((document.getElementById("re20-preliminar-eventDescription") as HTMLTextAreaElement).value).toBe("Cayó una carga")
+      expect(managerName().value).toBe("Juan Soto")
+
+      saveAction.mockResolvedValueOnce({ ok: true, message: "Expediente RE-20 guardado", version: 4 })
+      await clickSave()
+      expect(saveAction).toHaveBeenLastCalledWith(expect.objectContaining({
+        expectedVersion: 3,
+        data: expect.objectContaining({ preliminary: expect.objectContaining({ managerName: "Juan Soto", eventDescription: "Cayó una carga", weather: "Lluvia" }) }),
+      }))
+      await waitFor(() => expect(screen.getAllByText(/^Guardado /).length).toBeGreaterThan(0))
+    })
+
+    it("si las dos personas cambiaron el mismo dato, se pide elegir y el guardado no sigue hasta hacerlo", async () => {
+      saveAction.mockResolvedValueOnce({ ok: false, message: SERVER_REJECTION })
+      const view = render(<Re20WorkspaceShell {...atVersion(2, { weather: "Lluvia" })} />)
+      fireEvent.change(managerName(), { target: { value: "Juan Soto" } })
+      await clickSave()
+      view.rerender(<Re20WorkspaceShell {...atVersion(3, { weather: "Lluvia", managerName: "Otra Jefa" }, "Luis Soto")} />)
+      await waitFor(() => expect(screen.getByText("Otra persona guardó cambios mientras trabajabas")).toBeTruthy())
+      expect(saveIndicators().every((item) => item.state === "conflict")).toBe(true)
+      const calls = saveAction.mock.calls.length
+      await clickSave()
+      expect(saveAction.mock.calls.length).toBe(calls)
+      expect(toast.error).toHaveBeenLastCalledWith("Antes de guardar, elige qué versión conservar en cada diferencia con lo que guardó otra persona.")
+    })
+  })
+
   describe("el preliminar parte con lo que el reporte ya tiene", () => {
     const fresh = (incident: Partial<Re20WorkspaceProps["incident"]> = {}) => props({
       workspace: null,
