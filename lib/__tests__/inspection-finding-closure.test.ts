@@ -33,6 +33,8 @@ const { completeInspectionRun } = await import("@/lib/services/prevention-inspec
 
 const AUTOR = "user-insc-autor"
 const VERIFICADOR = "user-insc-verificador"
+// Quien verificó una CAPA no la cierra (segregación verificar ≠ cerrar, para todos).
+const CERRADOR = "user-insc-cerrador"
 const WS = "ws-insc-1"
 const NOW = "2026-09-14T12:00:00.000Z"
 
@@ -82,7 +84,7 @@ const findingStatus = async (id: string) =>
   (await testDb.select().from(schema.preventionInspectionFindings)
     .where(eq(schema.preventionInspectionFindings.id, id)))[0]
 
-async function transition(capaId: string, toStatus: string, reason: string) {
+async function transition(capaId: string, toStatus: string, reason: string, actor = VERIFICADOR) {
   const [capa] = await testDb.select({ version: schema.preventionCapaActions.version })
     .from(schema.preventionCapaActions).where(eq(schema.preventionCapaActions.id, capaId))
   // Verificar exige además declarar la eficacia: otro control del módulo que se
@@ -95,7 +97,7 @@ async function transition(capaId: string, toStatus: string, reason: string) {
     : {}
   return transitionCapaAction({
     input: { actionId: capaId, expectedVersion: capa!.version, toStatus, reason, ...eficacia },
-    ctx: { userId: VERIFICADOR },
+    ctx: { userId: actor },
     scope: { mode: "all", ids: [] },
     permissions: PERMISOS,
   })
@@ -106,6 +108,7 @@ beforeAll(async () => {
   await testDb.insert(schema.users).values([
     { id: AUTOR, name: "Autor", email: "autor@insc.cl", hashedPassword: "x", isActive: true },
     { id: VERIFICADOR, name: "Verificador", email: "verif@insc.cl", hashedPassword: "x", isActive: true },
+    { id: CERRADOR, name: "Cerrador", email: "cierre@insc.cl", hashedPassword: "x", isActive: true },
   ])
   await testDb.insert(schema.worksites).values({ id: WS, name: "Faena Inspección", code: "INSC", isActive: true })
 })
@@ -131,7 +134,7 @@ describe("INS-001 (refutado) — el hallazgo sigue la suerte de su CAPA", () => 
   it("cerrar la CAPA también lo cierra", async () => {
     const { findingId, capaId } = await seedFindingWithCapa()
     await transition(capaId, "verified", "Extintor recargado y certificado en terreno")
-    await transition(capaId, "closed", "Acción cerrada tras verificación en terreno")
+    await transition(capaId, "closed", "Acción cerrada tras verificación en terreno", CERRADOR)
     expect((await findingStatus(findingId))?.status).toBe("closed")
   })
 
