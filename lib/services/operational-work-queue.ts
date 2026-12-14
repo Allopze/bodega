@@ -69,16 +69,16 @@ import { logger } from "@/lib/logger"
 import { capaViewIsOwnOnly } from "@/lib/prevention/capa"
 import { addDaysToPlainDate } from "@/lib/utils"
 import {
-  DIRECT_FAENA_RECEIVABLE_STATUSES,
-  FAENA_RECEIVABLE_STATUSES,
   INVOICE_DUE_ORDER_STATUSES,
-  OFFICE_RECEIVABLE_STATUSES,
+  orderAwaitsFaenaReceipt,
+  orderAwaitsOfficeArrival,
   DEFAULT_QUEUE_SORT,
   OPERATIONAL_MODULE_LABELS,
   requestStatusLabel,
   type OperationalSort,
   type WorkPriority,
 } from "@/lib/work-queue"
+import { orderAwaitsDirectFaenaSql, orderAwaitsOfficeArrivalSql, orderAwaitsViaOfficeFaenaSql } from "@/lib/services/order-awaits"
 import { resolvePdtpFulfillmentTarget } from "@/lib/services/pdtp/fulfillment"
 import { pdtpExecutableInstancesQueueSql } from "@/lib/services/pdtp/executable-instances"
 import type { OperationalModule } from "@/lib/work-queue.types"
@@ -406,9 +406,7 @@ export async function getOperationalDetailWorkItem(
   // Misma regla que la rama SQL `receive_worksite` (ver `liveGuideIdSql`): con
   // una guía viva la faena se recibe por la guía, no por el formulario.
   const directFaena = order.deliveryMode === "directo_faena"
-  const faenaPending = directFaena
-    ? DIRECT_FAENA_RECEIVABLE_STATUSES.has(order.status)
-    : FAENA_RECEIVABLE_STATUSES.has(order.status)
+  const faenaPending = orderAwaitsFaenaReceipt(order)
   const liveGuides = faenaPending && !directFaena
     ? await db
         .select({ id: dispatchGuides.id, status: dispatchGuides.status })
@@ -435,7 +433,7 @@ export async function getOperationalDetailWorkItem(
 
   const stage = order.status === "draft" && hasPermission(session, "purchasing:send_order")
     ? { actionKey: "issue" as const, module: "compras" as const, statusLabel: "OC en borrador", title: `Emitir OC ${order.code}`, ctaLabel: "Emitir OC", createdAt: order.createdAt }
-    : OFFICE_RECEIVABLE_STATUSES.has(order.status) && order.deliveryMode !== "directo_faena" && hasPermission(session, "receiving:register_office")
+    : orderAwaitsOfficeArrival(order) && hasPermission(session, "receiving:register_office")
         // El href de las etapas de recepción es el formulario, no la OC: quien
         // recibe puede no tener `purchasing:view` (roles de faena), y la rama SQL
         // de la cola ya apuntaba aquí — el detalle mandaba a /compras y por eso
@@ -900,15 +898,13 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
   `)
   if (hasPermission(session, "receiving:register_office")) add("recepciones", sql`
     SELECT ${orderFields('receive_office', 'recepciones', sql`CONCAT('Registrar llegada de ', ${purchaseOrders.code})`, 'Recepción en oficina', sql`CONCAT('/recepcion/nueva?oc=', ${purchaseOrders.id})`, 'Registrar llegada', sql`COALESCE(${purchaseOrders.sentAt}, ${purchaseOrders.createdAt}::text)`)}
-    ${orderBase} AND ${purchaseOrders.deliveryMode} <> 'directo_faena'
-      AND ${purchaseOrders.status} IN ('sent', 'partially_office_received')
+    ${orderBase} AND ${orderAwaitsOfficeArrivalSql}
   `)
-  const viaOfficeAwaitingFaena = sql`${purchaseOrders.deliveryMode} <> 'directo_faena'
-    AND ${purchaseOrders.status} IN ('partially_office_received', 'office_received', 'partially_received')`
+  const viaOfficeAwaitingFaena = orderAwaitsViaOfficeFaenaSql
   if (hasPermission(session, "receiving:register_faena")) add("recepciones", sql`
     SELECT ${orderFields('receive_worksite', 'recepciones', sql`CONCAT('Recibir ', ${purchaseOrders.code}, ' en faena')`, 'Pendiente de faena', sql`CONCAT('/recepcion/nueva?oc=', ${purchaseOrders.id})`, 'Registrar recepción', sql`COALESCE(${purchaseOrders.sentAt}, ${purchaseOrders.createdAt}::text)`)}
     ${orderBase} AND (
-      (${purchaseOrders.deliveryMode} = 'directo_faena' AND ${purchaseOrders.status} IN ('sent', 'partially_received'))
+      ${orderAwaitsDirectFaenaSql}
       OR (${viaOfficeAwaitingFaena} AND ${liveGuideIdSql(LIVE_GUIDE_STATUSES)} IS NULL)
     )
   `)

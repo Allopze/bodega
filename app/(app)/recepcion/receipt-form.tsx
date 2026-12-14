@@ -1,9 +1,14 @@
 "use client"
 
 import * as React from "react"
+import { unstable_rethrow } from "next/navigation"
 import { toast } from "@/lib/toast"
 import { useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
 import { useClientSubmissionId } from "@/lib/hooks/use-client-submission-id"
+import { useLocalFormDraft } from "@/lib/hooks/use-local-form-draft"
+import { clearLocalFormDraft } from "@/lib/pwa/local-form-draft"
+import { LocalDraftNotice } from "@/components/pwa/local-draft-notice"
+import { Button } from "@/components/ui/button"
 import { CheckCircle, Warning } from "@phosphor-icons/react"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { Field } from "@/components/ui/field"
@@ -16,7 +21,7 @@ import { formatQty, quantityStep } from "@/lib/utils"
 import Link from "next/link"
 import { REJECTION_HINT, describeStageProgress, faenaStockEffect, sparePartStockNote } from "./receipt-form-progress"
 import type { ReceiptOcItem, ReceiptStage } from "./receipt-form.types"
-import { remainingForStage } from "./receipt-remaining"
+import { dispositionCapacity, remainingForStage } from "./receipt-remaining"
 import type { FaenaGuideNotice } from "./faena-guide"
 
 export type { ReceiptOcItem } from "./receipt-form.types"
@@ -46,6 +51,17 @@ function describeLines(items: ReceiptOcItem[]): Map<string, LineDescription> {
   }))
 }
 
+/**
+ * Por qué una línea no tiene saldo en esta etapa. «Completamente recibido» sólo es cierto si algo pudo llegar: en faena
+ * vía oficina, con nada llegado a la oficina, el tope es 0 y decir «completo» era afirmar que el pedido había llegado
+ * cuando no (F41).
+ */
+function settledNote(item: ReceiptOcItem, stage: ReceiptStage, deliveryMode: "via_oficina" | "directo_faena"): string {
+  return dispositionCapacity(item, stage, deliveryMode) === 0
+    ? "Aún no llega a la oficina"
+    : "Completamente recibido en esta etapa"
+}
+
 /* ── Receipt form ─────────────────────────────────────────────────────────────── */
 
 export function ReceiptForm({
@@ -58,6 +74,7 @@ export function ReceiptForm({
   canFaena,
   faenaGuideNotice = null,
   deliveryMode = "via_oficina",
+  userId = null,
 }: {
   purchaseOrderId: string
   orderCode:       string
@@ -73,6 +90,8 @@ export function ReceiptForm({
    */
   faenaGuideNotice?: FaenaGuideNotice | null
   deliveryMode?:   "via_oficina" | "directo_faena"
+  /** Dueño del borrador local (OFF-5). Sin él no se guarda nada en el equipo. */
+  userId?:         string | null
 }) {
   // REC-002: la misma fórmula que aplica el servidor —capacidad de la etapa
   // menos lo ya dispuesto (recibido + rechazado + dañado)—. Restar sólo lo
@@ -103,19 +122,126 @@ export function ReceiptForm({
   // El mismo id en cada reintento: si la señal se cayó después de guardar, el servidor abre la recepción ya
   // registrada en vez de sumar el stock otra vez. Al guardar, la acción redirige a la ficha y el formulario se va.
   const submission = useClientSubmissionId()
-  const [state, action] = useFormAction<FormActionState>((prev, formData) => {
+
+  // OFF-5 (M2/M27, D51): lo tecleado sobrevive a una recarga o a una señal caída, en este equipo y por OC. NO se envía
+  // solo. Sólo texto y números: ni el certificado (archivo) ni nada parecido a una firma viajan al borrador.
+  const draftKey = `recepcion-${purchaseOrderId}`
+  const draft = useLocalFormDraft({ formKey: draftKey, userId: userId ?? "" })
+  const draftRef = React.useRef(draft)
+  const draftValuesRef = React.useRef<Record<string, string | number> | null>(null)
+  React.useEffect(() => { draftRef.current = draft })
+
+  const [state, action] = useFormAction<FormActionState>(async (prev, formData) => {
     submission.stamp(formData)
-    return registerReceiptAction(prev, formData)
+    // El id de envío ya estampado se guarda con el borrador: si la señal cae justo después de guardar, el reintento tras
+    // recargar lleva el mismo id y el servidor abre la recepción ya registrada en vez de repetirla.
+    if (userId && draftValuesRef.current) draftRef.current.save(draftValuesRef.current, submission.peek())
+    try {
+      return await registerReceiptAction(prev, formData)
+    } catch (error) {
+      // El guardado exitoso responde con un `redirect()`: aquí no vuelve ningún estado. Es lo único que confirma el
+      // envío, y el borrador ya no tiene nada que recuperar. Un fallo de verdad (red) se relanza y el borrador se conserva.
+      try { unstable_rethrow(error) } catch (control) {
+        draftRef.current.clear()
+        throw control
+      }
+      throw error
+    }
   }, { initialState: INITIAL_STATE })
 
-  const [prevItems, setPrevItems] = React.useState(items)
+  // OFF-5: el reinicio de cantidades compara el CONTENIDO de las líneas, no la identidad del arreglo. Una recarga de datos
+  // del servidor (revalidación) entrega un arreglo nuevo con las mismas cifras y vaciaba lo tecleado —y con ello el
+  // borrador—. Al restaurar un borrador se fija `prevStage` junto con `stage` en la misma tanda, para que este bloque no
+  // pise lo restaurado en el render siguiente.
+  const itemsSignature = JSON.stringify(items)
+  const [prevItems, setPrevItems] = React.useState(itemsSignature)
   const [prevStage, setPrevStage] = React.useState(stage)
-  if (items !== prevItems || stage !== prevStage) {
-    setPrevItems(items)
+  if (itemsSignature !== prevItems || stage !== prevStage) {
+    setPrevItems(itemsSignature)
     setPrevStage(stage)
     setQtys(Object.fromEntries(items.map((i) => [i.id, getRemaining(i, stage)])))
     setRejs({})
     setDmgs({})
+  }
+
+  // Qué hay teclado, distinto de lo que el formulario ofrece por defecto (cada línea parte con su saldo en «Recibido»).
+  // Abrir la pantalla no es «tener cambios»: sin esto cada visita guardaría un borrador idéntico al formulario vacío.
+  const edited =
+    guideNo.trim() !== "" || notes.trim() !== ""
+    || items.some((item) => (qtys[item.id] ?? getRemaining(item, stage)) !== getRemaining(item, stage))
+    || Object.values(rejs).some((value) => value > 0) || Object.values(dmgs).some((value) => value > 0)
+    || Object.values(maintenanceDates).some(Boolean) || Object.values(expiryDates).some(Boolean)
+
+  const draftValues: Record<string, string | number> = { stage, guideNo, notes }
+  for (const item of items) {
+    draftValues[`q:${item.id}`] = qtys[item.id] ?? getRemaining(item, stage)
+    draftValues[`r:${item.id}`] = rejs[item.id] ?? 0
+    draftValues[`d:${item.id}`] = dmgs[item.id] ?? 0
+    if (maintenanceDates[item.id]) draftValues[`m:${item.id}`] = maintenanceDates[item.id]!
+    if (expiryDates[item.id]) draftValues[`e:${item.id}`] = expiryDates[item.id]!
+  }
+  const draftSnapshot = JSON.stringify(draftValues)
+  React.useEffect(() => { draftValuesRef.current = userId && edited ? (JSON.parse(draftSnapshot) as Record<string, string | number>) : null })
+
+  // Guarda al teclear. Declarado ANTES del efecto que lo arma: en el primer render (formulario sin tocar) no borra un
+  // borrador que el hook aún está leyendo para restaurar.
+  const draftArmed = React.useRef(false)
+  React.useEffect(() => {
+    if (!userId) return
+    if (edited) draftRef.current.save(JSON.parse(draftSnapshot) as Record<string, string | number>, submission.peek())
+    // Quien deshace todo lo tecleado no quiere recuperarlo después.
+    else if (draftArmed.current) clearLocalFormDraft(draftKey)
+  }, [userId, edited, draftSnapshot, draftKey, submission])
+  React.useEffect(() => { draftArmed.current = true }, [])
+
+  // Restaura una sola vez, cuando el hook leyó el borrador (tras hidratar, para que el HTML coincida).
+  const restoredDraft = draft.restored
+  const restoreOnce = React.useRef(false)
+  React.useEffect(() => {
+    if (!userId || !restoredDraft || restoreOnce.current) return
+    restoreOnce.current = true
+    const values = restoredDraft.values
+    const text = (key: string) => (typeof values[key] === "string" ? (values[key] as string) : "")
+    // Las cantidades son de la etapa en que se tecleó: si esa etapa ya no está disponible (la OC avanzó mientras tanto),
+    // sólo se recuperan los textos.
+    const savedStage = values.stage === "office" || values.stage === "faena" ? values.stage : null
+    const stageUsable = savedStage === "office" ? officeAvailable : savedStage === "faena" ? faenaAvailable : false
+    setGuideNo(text("guideNo"))
+    setNotes(text("notes"))
+    if (!stageUsable || !savedStage) return
+    const numbers = (prefix: string) => Object.fromEntries(
+      items.flatMap((item) => {
+        const value = values[`${prefix}:${item.id}`]
+        // Topadas al saldo de hoy: si otra persona recibió parte mientras tanto, no se ofrece lo que el servidor rechazaría.
+        return typeof value === "number" && Number.isFinite(value)
+          ? [[item.id, Math.min(Math.max(0, value), getRemaining(item, savedStage))] as const]
+          : []
+      }),
+    )
+    const dates = (prefix: string) => Object.fromEntries(
+      items.flatMap((item) => (typeof values[`${prefix}:${item.id}`] === "string" ? [[item.id, values[`${prefix}:${item.id}`] as string] as const] : [])),
+    )
+    // Mismo lote que `setStage`: el reinicio en render compara `stage` con `prevStage` y pisaría lo restaurado.
+    setPrevStage(savedStage)
+    setStage(savedStage)
+    setQtys(numbers("q"))
+    setRejs(numbers("r"))
+    setDmgs(numbers("d"))
+    setMaintenanceDates(dates("m"))
+    setExpiryDates(dates("e"))
+    submission.adopt(restoredDraft.submissionId)
+  }, [userId, restoredDraft, officeAvailable, faenaAvailable, items, getRemaining, submission])
+
+  function discardDraft() {
+    clearLocalFormDraft(draftKey)
+    draftRef.current.rearm()
+    setGuideNo("")
+    setNotes("")
+    setQtys(Object.fromEntries(items.map((item) => [item.id, getRemaining(item, stage)])))
+    setRejs({})
+    setDmgs({})
+    setMaintenanceDates({})
+    setExpiryDates({})
   }
 
   React.useEffect(() => {
@@ -165,6 +291,8 @@ export function ReceiptForm({
     .map((item) => item.id)
   const overBookedItemIdSet = new Set(overBookedItemIds)
   const hasOverBooked = overBookedItemIds.length > 0
+  // F41: con todo en 0 no hay nada que registrar; antes el botón seguía habilitado y respondía «Revisa los datos».
+  const nothingToRegister = receivingLineCount === 0
   const emergencyDatesMissing = stage === "faena" && items.some((item) =>
     item.isEmergencyService
       && (qtys[item.id] ?? getRemaining(item, stage)) > 0
@@ -316,7 +444,7 @@ export function ReceiptForm({
                     Pedido: {formatQty(item.quantity, item.unitOfMeasure)}
                     {item.quantityOfficeReceived > 0 && ` · En oficina: ${formatQty(item.quantityOfficeReceived, item.unitOfMeasure)}`}
                     {item.quantityReceived > 0 && ` · Ya recibido: ${formatQty(item.quantityReceived, item.unitOfMeasure)}`}
-                    {!pending && " · Completamente recibido"}
+                    {!pending && ` · ${settledNote(item, stage, deliveryMode)}`}
                     {item.isSparePart && ` · ${sparePartStockNote(stage)}`}
                   </div>
                   {overBooked && (
@@ -404,7 +532,7 @@ export function ReceiptForm({
                   </Field>
                 </div>
                 {overBooked && <p className="mt-2 text-xs text-[var(--color-danger)]">La suma supera el saldo pendiente de {formatQty(remaining, item.unitOfMeasure)}.</p>}
-                {!pending && <p className="mt-2 text-xs text-[var(--color-text-subtle)]">Completamente recibido en esta etapa.</p>}
+                {!pending && <p className="mt-2 text-xs text-[var(--color-text-subtle)]">{settledNote(item, stage, deliveryMode)}.</p>}
               </fieldset>
             )
           })}
@@ -477,7 +605,21 @@ export function ReceiptForm({
         )}
 
         {/* Submit */}
-        <div className="flex items-center justify-end gap-3 pt-2 border-t border-[var(--color-border)]">
+        <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-[var(--color-border)]">
+          <div className="mr-auto flex min-w-0 flex-col gap-1">
+            {nothingToRegister && (
+              <p className="text-xs text-[var(--color-text-muted)]">Ingresa al menos una cantidad (recibida, rechazada o dañada) para registrar.</p>
+            )}
+            {/* D51: «guardado en este equipo» no es «enviado». */}
+            {userId && (draft.status === "saved" || draft.status === "unavailable") && (
+              <div className="flex flex-wrap items-center gap-2">
+                <LocalDraftNotice status={draft.status} savedAt={draft.savedAt} />
+                {draft.status === "saved" && (
+                  <Button type="button" variant="ghost" size="sm" onClick={discardDraft}>Descartar borrador</Button>
+                )}
+              </div>
+            )}
+          </div>
           <Link
             href="/recepcion"
             className="text-sm text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"
@@ -491,7 +633,7 @@ export function ReceiptForm({
             label={submitLabel}
             loadingLabel="Guardando..."
             variant="primary"
-            disabled={hasOverBooked || emergencyDatesMissing}
+            disabled={hasOverBooked || emergencyDatesMissing || nothingToRegister}
           />
         </div>
       </div>

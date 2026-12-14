@@ -45,6 +45,49 @@ export const DELIVERY_ITEM_STATUSES = new Set(["partially_received", "partially_
 export const OFFICE_RECEIVABLE_STATUSES = new Set(["sent", "partially_office_received"])
 export const FAENA_RECEIVABLE_STATUSES = new Set(["partially_office_received", "office_received", "partially_received"])
 export const DIRECT_FAENA_RECEIVABLE_STATUSES = new Set(["sent", "partially_received"])
+
+/**
+ * ¿La OC espera que alguien registre algo? (F41). Una sola definición de las dos etapas de la recepción, que leen la
+ * cola de Mis pendientes, la insignia «Recepción» del menú (ambas por el fragmento SQL de
+ * `lib/services/order-awaits.ts`, armado con estos mismos conjuntos), el CTA de la solicitud, el de la OC y la bandeja
+ * de Recepción. Sin ella, cada pantalla ofrecía «Registrar recepción» con su propia idea de «recibible»: la solicitud
+ * lo ofrecía con la OC recién enviada a la oficina, y el formulario no podía guardar nada.
+ */
+export interface OrderStageInput { status: string; deliveryMode: string }
+
+/** Llegada a la oficina: sólo la vía oficina, y mientras falte algo por llegar. */
+export function orderAwaitsOfficeArrival(order: OrderStageInput): boolean {
+  return order.deliveryMode !== "directo_faena" && OFFICE_RECEIVABLE_STATUSES.has(order.status)
+}
+
+/**
+ * Recepción en faena: en el despacho directo desde que se envía la OC; vía oficina, sólo después de que algo llegó a la
+ * oficina. Con una guía de despacho viva la faena se resuelve en la guía (ver la cola), pero la espera sigue siendo ésta.
+ */
+export function orderAwaitsFaenaReceipt(order: OrderStageInput): boolean {
+  return order.deliveryMode === "directo_faena"
+    ? DIRECT_FAENA_RECEIVABLE_STATUSES.has(order.status)
+    : FAENA_RECEIVABLE_STATUSES.has(order.status)
+}
+
+/** La OC tiene algún paso de recepción pendiente, sea de oficina o de faena. */
+export function orderAwaitsReception(order: OrderStageInput): boolean {
+  return orderAwaitsOfficeArrival(order) || orderAwaitsFaenaReceipt(order)
+}
+
+/**
+ * Lo que `receiving:register_office` / `register_faena` permiten hacer hoy con la OC: sólo una etapa que de verdad
+ * espera, y que esa persona puede registrar. Es la condición de todo botón «Registrar recepción».
+ */
+export function orderRegistrableReception(
+  order: OrderStageInput,
+  can: { office: boolean; faena: boolean },
+): { office: boolean; faena: boolean } {
+  return {
+    office: can.office && orderAwaitsOfficeArrival(order),
+    faena: can.faena && orderAwaitsFaenaReceipt(order),
+  }
+}
 /**
  * Unión de las tres anteriores: los estados de OC en que `/recepcion` acepta
  * registrar algo. Estaba escrita a mano en la lista, en el formulario y ahora

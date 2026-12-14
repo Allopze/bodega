@@ -17,6 +17,15 @@ describe("canRegisterReceiptForOrder", () => {
     expect(canRegisterReceiptForOrder("via_oficina", "office_received", false, true)).toBe(true)
     expect(canRegisterReceiptForOrder("via_oficina", "partially_office_received", false, true)).toBe(true)
   })
+
+  it("F41: no ofrece «Recibir» cuando la OC ya no espera nada o la etapa que queda no es de esa persona", () => {
+    // Una OC directa ya recibida seguía mostrando «Recibir» a quien tenía el permiso de faena.
+    expect(canRegisterReceiptForOrder("directo_faena", "received", false, true)).toBe(false)
+    expect(canRegisterReceiptForOrder("directo_faena", "closed", true, true)).toBe(false)
+    // Vía oficina con faena parcial: la oficina ya no tiene nada que registrar.
+    expect(canRegisterReceiptForOrder("via_oficina", "partially_received", true, false)).toBe(false)
+    expect(canRegisterReceiptForOrder("via_oficina", "partially_received", false, true)).toBe(true)
+  })
 })
 
 describe("quietOrderStatusesForTab", () => {

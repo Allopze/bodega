@@ -43,6 +43,7 @@ import {
   RECEIVE_ITEM_STATUSES,
   DELIVERY_ITEM_STATUSES,
   RECEIVABLE_ORDER_STATUSES,
+  orderRegistrableReception,
 } from "@/lib/work-queue"
 import { RequestPeoplePanel } from "../request-people-panel"
 import { getDocumentChain } from "@/lib/services/document-chain"
@@ -440,10 +441,11 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
   // La OC sólo hace falta para el CTA de recepción, y se filtra por los mismos
   // estados que acepta /recepcion/nueva: un ítem puede seguir en `purchased`
   // con la OC ya cerrada, y el enlace rebotaría.
-  const [pendingOrder] = receivableItem
+  const candidateOrders = receivableItem
     ? await db
         .select({
           id:           purchaseOrders.id,
+          status:       purchaseOrders.status,
           deliveryMode: purchaseOrders.deliveryMode,
         })
         .from(purchaseOrderItems)
@@ -452,16 +454,22 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
           eq(purchaseOrderItems.requestItemId, receivableItem.id),
           inArray(purchaseOrders.status, RECEIVABLE_ORDER_STATUSES),
         ))
-        .limit(1)
+        .orderBy(asc(purchaseOrders.createdAt))
     : []
 
-  // Mismo gate que /recepcion/nueva: en una OC directo_faena la etapa oficina
-  // está deshabilitada, así que register_office por sí solo no habilita nada.
-  const canReceiveOrder = pendingOrder != null && (
-    (can(session, "receiving:register_office") && pendingOrder.deliveryMode !== "directo_faena")
-    || can(session, "receiving:register_faena")
-  )
-
+  // F41: «Registrar recepción» sólo cuando hay algo que registrar y esta persona
+  // puede registrarlo. Antes bastaba que la OC estuviera en un estado recibible:
+  // con la OC recién enviada a la oficina, quien sólo recibe en faena veía el
+  // botón y entraba a un formulario cuya única etapa estaba bloqueada («Disponible
+  // una vez registrada la llegada a oficina»). Es la condición de la cola de
+  // Mis pendientes (`orderRegistrableReception`).
+  const pendingOrder = candidateOrders.find((order) => {
+    const registrable = orderRegistrableReception(order, {
+      office: can(session, "receiving:register_office"),
+      faena: can(session, "receiving:register_faena"),
+    })
+    return registrable.office || registrable.faena
+  })
   const purchaseCta = CLOSED_REQUEST_STATUSES.has(request.status)
     ? undefined
     : purchasableItem && can(session, "purchasing:create_order")
@@ -474,7 +482,7 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
       )
     // Recepción antes que entrega: un ítem parcialmente recibido admite ambas,
     // y la etapa que muestra el stepper es Recepción mientras quede por llegar.
-    : pendingOrder && canReceiveOrder
+    : pendingOrder
       ? (
         <Button size="sm" variant="primary" asChild>
           <Link href={`/recepcion/nueva?oc=${pendingOrder.id}`}>

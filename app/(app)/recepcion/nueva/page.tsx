@@ -26,6 +26,8 @@ import Link from "next/link"
 import { officeWorksiteLabel } from "@/lib/services/dispatch-guides"
 import {
   RECEIVABLE_ORDER_STATUSES,
+  orderAwaitsOfficeArrival,
+  orderRegistrableReception,
 } from "@/lib/work-queue"
 
 export const dynamic = "force-dynamic"
@@ -177,7 +179,12 @@ export default async function NuevaRecepcionPage({
         viewReceipts:  can(session, "receiving:view"),
       })
     : null
-  const officePending = canOfficeForOrder && stageHasPending(items, "office", deliveryMode)
+  // F41: sólo se ofrece una etapa que de verdad espera (`orderAwaits*`, la misma definición de la cola y la insignia) y
+  // que esta persona puede registrar. Sin esto, quien recibe en faena entraba con la OC recién enviada a la oficina y
+  // caía en un formulario cuya única etapa estaba bloqueada.
+  const registrable = orderRegistrableReception(order, { office: canOfficeForOrder, faena: canFaena })
+  const officePending = registrable.office && stageHasPending(items, "office", deliveryMode)
+  const faenaPending = registrable.faena && !faenaNotice && stageHasPending(items, "faena", deliveryMode)
 
   const header = (
     <PageHeader
@@ -218,6 +225,29 @@ export default async function NuevaRecepcionPage({
     )
   }
 
+  if (!officePending && !faenaPending) {
+    // Lo que falta es que la oficina registre la llegada: así se lo dice a quien sólo recibe en faena, en vez de un
+    // formulario que no puede guardar.
+    const waitsForOffice = deliveryMode === "via_oficina" && orderAwaitsOfficeArrival(order)
+    return (
+      <PageContainer width="form">
+        {header}
+        <EmptyState
+          align="start"
+          title={waitsForOffice ? "Tu pedido aún no llega a faena" : "No hay nada por registrar en esta OC"}
+          description={waitsForOffice
+            ? `La oficina debe registrar primero la llegada de ${order.code}. Cuando lo haga, podrás registrar aquí la recepción en faena.`
+            : `${order.code} no tiene cantidades pendientes para tu etapa. Revisa su avance en Recepción.`}
+          secondaryAction={
+            <Button variant="secondary" asChild>
+              <Link href="/recepcion">Volver a Recepción</Link>
+            </Button>
+          }
+        />
+      </PageContainer>
+    )
+  }
+
   return (
     <PageContainer width="workbench">
       {header}
@@ -227,10 +257,11 @@ export default async function NuevaRecepcionPage({
         orderWorksiteName={worksiteName}
         officeName={officeName}
         items={items}
-        canOffice={canOfficeForOrder}
-        canFaena={canFaena && !faenaNotice}
+        canOffice={registrable.office}
+        canFaena={registrable.faena && !faenaNotice}
         faenaGuideNotice={faenaNotice}
         deliveryMode={deliveryMode}
+        userId={session.user.id}
       />
     </PageContainer>
   )

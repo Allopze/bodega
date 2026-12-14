@@ -1,18 +1,18 @@
-/** La CTA sólo aparece cuando el permiso y la etapa habilitan una recepción real. */
+import { orderRegistrableReception } from "@/lib/work-queue-labels"
+
+/**
+ * La CTA «Recibir» sólo aparece cuando hay una etapa que espera (`orderAwaits*`, la misma definición de la cola y la
+ * insignia) y esta persona puede registrarla. F41: antes el despacho directo mostraba «Recibir» con sólo `canFaena` aun
+ * en una OC ya completada, y la vía oficina con una etapa parcial la ofrecía a quien no podía hacer la que quedaba.
+ */
 export function canRegisterReceiptForOrder(
   deliveryMode: string,
   status: string,
   canOffice: boolean,
   canFaena: boolean,
 ) {
-  if (deliveryMode === "directo_faena") return canFaena
-
-  // Una OC vía oficina sólo habilita faena después de que algo llegó a la
-  // oficina. En las etapas parciales pueden coexistir ambas acciones; en las
-  // completas queda sólo la que aún tiene saldo operativo.
-  if (status === "sent") return canOffice
-  if (status === "office_received") return canFaena
-  return canOffice || canFaena
+  const registrable = orderRegistrableReception({ status, deliveryMode }, { office: canOffice, faena: canFaena })
+  return registrable.office || registrable.faena
 }
 
 /**
