@@ -55,6 +55,7 @@ export function ReceiptForm({
   officeName,
   items,
   canOffice,
+  officeUnavailable = false,
   canFaena,
   faenaGuideNotice = null,
   deliveryMode = "via_oficina",
@@ -66,6 +67,8 @@ export function ReceiptForm({
   officeName:      string
   items:           ReceiptOcItem[]
   canOffice:       boolean
+  /** La bodega de la oficina no está configurada: la llegada a oficina no se puede guardar (la página lo explica). */
+  officeUnavailable?: boolean
   canFaena:        boolean
   /**
    * La OC ya tiene guía de despacho: la faena se recibe en la guía y no aquí
@@ -88,6 +91,7 @@ export function ReceiptForm({
   // que `registerReceipt` debía rechazar en el servidor.
   const officeAvailable = deliveryMode !== "directo_faena"
     && canOffice
+    && !officeUnavailable
     && items.some((i) => getRemaining(i, "office") > 0)
   const faenaAvailable  = canFaena  && items.some((i) => getRemaining(i, "faena")  > 0)
 
@@ -224,7 +228,9 @@ export function ReceiptForm({
                   </span>
                 </p>
                 <p className="mt-0.5 text-xs text-[var(--color-text-subtle)]">
-                  Proveedor entrega en {officeName}. No suma stock ni cierra ítems.
+                  {officeUnavailable
+                    ? "No disponible: la bodega de la oficina no está configurada."
+                    : <>Proveedor entrega en {officeName}. No suma stock ni cierra ítems.</>}
                 </p>
               </button>
             )}

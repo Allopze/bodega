@@ -130,16 +130,42 @@ type Reader = Pick<DB, "select">
 type SettingsWriter = Pick<DB, "select" | "insert" | "delete">
 
 /**
- * Resuelve la faena que representa la bodega de la oficina central.
+ * La bodega de la oficina no está configurada (o el ajuste apunta a una faena que ya no sirve).
  *
- * 1. `system_settings['warehouse.office_worksite_id']`, si está configurado.
- * 2. Si no, la faena activa cuyo nombre corresponda a la oficina
- *    ("Administración", "Oficina", "Oficina Central", "Casa Matriz").
- *
- * Nunca devuelve un texto: la guía guarda la FK a `worksites`, que es la que
- * permite descontar su stock.
+ * El mensaje se escribe para quien lo lee en pantalla —Secretaría, bodega—: dice qué no se puede
+ * hacer, a quién pedirlo y dónde se arregla, sin nombrar claves de ajuste. Sólo un administrador
+ * tiene `admin:ops_settings`. Sigue siendo un `Error`: donde se mueve stock, resolver mal la bodega
+ * corrompe el kardex, así que el servicio lanza.
  */
-export async function resolveOfficeWorksite(client: Reader = db): Promise<OfficeWorksite> {
+export const OFFICE_WORKSITE_ADMIN_HINT =
+  "Pídele a un administrador que la configure en Administración › Parámetros operativos."
+
+export class OfficeWorksiteNotConfiguredError extends Error {
+  readonly reason: "missing" | "inactive"
+
+  constructor(reason: "missing" | "inactive") {
+    super(
+      reason === "inactive"
+        ? "La bodega de la oficina configurada no existe o está inactiva, así que no se puede registrar este movimiento. "
+          + OFFICE_WORKSITE_ADMIN_HINT
+        : "La bodega de la oficina no está configurada, así que no se puede registrar este movimiento. "
+          + OFFICE_WORKSITE_ADMIN_HINT,
+    )
+    this.name = "OfficeWorksiteNotConfiguredError"
+    this.reason = reason
+  }
+}
+
+export type OfficeWorksiteStatus =
+  | { ok: true; worksite: OfficeWorksite }
+  | { ok: false; reason: "missing" | "inactive"; message: string }
+
+/**
+ * Estado de la bodega de la oficina, sin lanzar: para que una pantalla avise antes de que el
+ * usuario cargue datos que después no se podrán guardar. `resolveOfficeWorksite` es la misma
+ * resolución pero lanza, que es lo que corresponde donde se mueve stock.
+ */
+export async function officeWorksiteStatus(client: Reader = db): Promise<OfficeWorksiteStatus> {
   const [setting] = await client
     .select({ value: systemSettings.value })
     .from(systemSettings)
@@ -153,11 +179,9 @@ export async function resolveOfficeWorksite(client: Reader = db): Promise<Office
       .from(worksites)
       .where(and(eq(worksites.id, configuredId), eq(worksites.isActive, true)))
       .limit(1)
-    if (configured) return configured
-    throw new Error(
-      `La bodega de origen configurada (${configuredId}) no existe o está inactiva. ` +
-      `Revisa el ajuste "${OFFICE_WORKSITE_SETTING_KEY}".`,
-    )
+    if (configured) return { ok: true, worksite: configured }
+    const error = new OfficeWorksiteNotConfiguredError("inactive")
+    return { ok: false, reason: "inactive", message: error.message }
   }
 
   // El catálogo de faenas es de una decena de filas: filtrar en memoria evita
@@ -169,12 +193,27 @@ export async function resolveOfficeWorksite(client: Reader = db): Promise<Office
     .orderBy(asc(worksites.code))
 
   const office = activeWorksites.find((worksite) => isOfficeWorksiteName(worksite.name))
-  if (office) return office
+  if (office) return { ok: true, worksite: office }
 
-  throw new Error(
-    "No se pudo determinar la bodega de la oficina para el despacho. " +
-    `Configura el ajuste "${OFFICE_WORKSITE_SETTING_KEY}" con el id de la faena que representa la oficina.`,
-  )
+  const error = new OfficeWorksiteNotConfiguredError("missing")
+  return { ok: false, reason: "missing", message: error.message }
+}
+
+/**
+ * Resuelve la faena que representa la bodega de la oficina central.
+ *
+ * 1. `system_settings['warehouse.office_worksite_id']`, si está configurado.
+ * 2. Si no, la faena activa cuyo nombre corresponda a la oficina
+ *    ("Administración", "Oficina", "Oficina Central", "Casa Matriz").
+ *
+ * Nunca devuelve un texto: la guía guarda la FK a `worksites`, que es la que
+ * permite descontar su stock. Lanza `OfficeWorksiteNotConfiguredError` si no hay
+ * ninguna: no hay respaldo seguro donde se mueve stock.
+ */
+export async function resolveOfficeWorksite(client: Reader = db): Promise<OfficeWorksite> {
+  const status = await officeWorksiteStatus(client)
+  if (status.ok) return status.worksite
+  throw new OfficeWorksiteNotConfiguredError(status.reason)
 }
 
 /**
@@ -187,7 +226,8 @@ export async function resolveOfficeWorksite(client: Reader = db): Promise<Office
  */
 export async function officeWorksiteLabel(client: Reader = db): Promise<string> {
   try {
-    return (await resolveOfficeWorksite(client)).name
+    const status = await officeWorksiteStatus(client)
+    return status.ok ? status.worksite.name : OFFICE_ORIGIN_LABEL
   } catch {
     return OFFICE_ORIGIN_LABEL
   }
@@ -254,9 +294,9 @@ export async function officeWorksiteOptions(): Promise<{
       .from(worksites).where(eq(worksites.isActive, true)).orderBy(asc(worksites.code)),
     db.select({ value: systemSettings.value }).from(systemSettings)
       .where(eq(systemSettings.key, OFFICE_WORKSITE_SETTING_KEY)).limit(1),
-    resolveOfficeWorksite().catch(() => null),
+    officeWorksiteStatus(),
   ])
-  return { worksites: rows, configuredId: setting[0]?.value?.trim() ?? "", resolvedId: resolved?.id ?? null }
+  return { worksites: rows, configuredId: setting[0]?.value?.trim() ?? "", resolvedId: resolved.ok ? resolved.worksite.id : null }
 }
 
 /* ── Altas y edición ────────────────────────────────────────────────────── */

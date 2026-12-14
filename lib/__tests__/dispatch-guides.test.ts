@@ -43,6 +43,8 @@ import {
   listOfficeStockOptions,
   prepareAdditionalDispatchGuideForOfficeReceipt,
   resolveOfficeWorksite,
+  officeWorksiteStatus,
+  OfficeWorksiteNotConfiguredError,
   setOfficeWorksite,
   updateDispatchGuide,
   OFFICE_WORKSITE_SETTING_KEY,
@@ -984,6 +986,46 @@ describe("Guías de Despacho Internas", () => {
       .where(eq(schema.systemSettings.key, OFFICE_WORKSITE_SETTING_KEY))
     expect((await resolveOfficeWorksite()).id).toBe(OFFICE)
   })
+  it("M24: sin bodega de oficina el estado lo dice sin lanzar y el servicio lanza un error en lenguaje de negocio", async () => {
+    // El ajuste apunta a una faena que no existe: lo que quedó configurado ya no sirve.
+    await inMemoryDb.insert(schema.systemSettings).values({
+      key: OFFICE_WORKSITE_SETTING_KEY, value: "ws-fantasma", updatedAt: now,
+    })
+    try {
+      const inactive = await officeWorksiteStatus()
+      expect(inactive.ok).toBe(false)
+      if (!inactive.ok) {
+        expect(inactive.reason).toBe("inactive")
+        expect(inactive.message).toMatch(/Administración › Parámetros operativos/)
+        expect(inactive.message).not.toContain(OFFICE_WORKSITE_SETTING_KEY)
+      }
+      const thrown = await resolveOfficeWorksite().catch((e: unknown) => e)
+      expect(thrown).toBeInstanceOf(OfficeWorksiteNotConfiguredError)
+      expect((thrown as Error).message).not.toContain(OFFICE_WORKSITE_SETTING_KEY)
+
+      // Sin ajuste y sin faena de nombre reconocible: «no configurada».
+      await inMemoryDb.delete(schema.systemSettings)
+        .where(eq(schema.systemSettings.key, OFFICE_WORKSITE_SETTING_KEY))
+      await inMemoryDb.update(schema.worksites).set({ isActive: false }).where(eq(schema.worksites.id, OFFICE))
+      const missing = await officeWorksiteStatus()
+      expect(missing.ok).toBe(false)
+      if (!missing.ok) {
+        expect(missing.reason).toBe("missing")
+        expect(missing.message).toMatch(/no está configurada/i)
+        expect(missing.message).toMatch(/administrador/i)
+        expect(missing.message).not.toContain(OFFICE_WORKSITE_SETTING_KEY)
+      }
+      await expect(resolveOfficeWorksite()).rejects.toBeInstanceOf(OfficeWorksiteNotConfiguredError)
+    } finally {
+      await inMemoryDb.update(schema.worksites).set({ isActive: true }).where(eq(schema.worksites.id, OFFICE))
+      await inMemoryDb.delete(schema.systemSettings)
+        .where(eq(schema.systemSettings.key, OFFICE_WORKSITE_SETTING_KEY))
+    }
+    const ok = await officeWorksiteStatus()
+    expect(ok.ok).toBe(true)
+    if (ok.ok) expect(ok.worksite.id).toBe(OFFICE)
+  })
+
   /* ── Repuestos de una OT que llegan por guía (2026-11-07) ─────────────── */
 
   async function partsForWorkOrder(quantity: number) {
