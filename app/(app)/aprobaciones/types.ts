@@ -20,6 +20,14 @@ export interface ApprovalAttribute {
   value:         string
 }
 
+/** Marca de «monto alto»: el monto cae en un tramo configurado que exige un permiso extra. */
+export interface ApprovalHighAmount {
+  /** Rango del tramo, p. ej. «$500.000 – $5.000.000». */
+  rangeLabel: string
+  /** ¿Quien mira tiene el permiso que exige el tramo? Si no, el servidor rechazará la aprobación. */
+  allowed: boolean
+}
+
 export interface ApprovalItem {
   id:                    string
   productName:           string
@@ -33,6 +41,9 @@ export interface ApprovalItem {
   attributes:            ApprovalAttribute[]
   suggestedSupplierName?: string | null
   supplierHint?:         string | null
+  /** Cantidad × precio estimado, en CLP; `null` si el ítem no tiene precio estimado. */
+  amountClp:             number | null
+  highAmount:            ApprovalHighAmount | null
 }
 
 export interface ApprovalRequest {
@@ -53,6 +64,10 @@ export interface ApprovalRequest {
   deliveryMode:    "via_oficina" | "directo_faena"
   pendingItems:    ApprovalItem[]
   pendingCount:    number
+  /** Suma de los montos conocidos de los ítems pendientes; `null` si ninguno tiene precio. */
+  totalClp:        number | null
+  /** Ítems pendientes sin precio estimado: el total no los incluye. */
+  unpricedCount:   number
 }
 
 /** ADQ-05 · solicitud de repuestos/servicios que espera que se elija una cotización. */
@@ -64,4 +79,11 @@ export interface QuotationPendingRequest {
   itemCount:     number
   /** Días desde que se envió; `null` si no hay fecha de envío. */
   ageDays:       number | null
+  /** Cotizaciones cargadas esperando elección. */
+  quotationCount: number
+  /** Total de la cotización más baja y de la más alta; `null` si aún no hay ninguna. */
+  minAmountClp:  number | null
+  maxAmountClp:  number | null
+  /** Alguna de las cotizaciones cae en un tramo de monto alto. */
+  highAmount:    ApprovalHighAmount | null
 }

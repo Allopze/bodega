@@ -12,6 +12,7 @@ import {
   approvalTierDeniedMessage,
   approvalTierRangeLabel,
   assertApprovalAllowed,
+  itemAmountClp,
   listApprovalTiers,
   recordApprovalTierAudit,
   tierForAmount,
@@ -30,17 +31,6 @@ const REVALIDATE = "/aprobaciones"
 
 function getRoleContext(roles: string[]): string {
   return roles[0] ?? "unknown"
-}
-
-/** Monto de un ítem: cantidad (la aprobada, si se modificó) × precio estimado. */
-function itemAmountClp(
-  item: { quantity: number; estimatedUnitPrice: number | null },
-  modifiedQty?: number,
-): number | null {
-  const price = item.estimatedUnitPrice
-  const quantity = modifiedQty ?? item.quantity
-  if (price === null || !Number.isFinite(price) || !Number.isFinite(quantity)) return null
-  return Math.round(quantity * price)
 }
 
 /**

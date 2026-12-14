@@ -161,6 +161,56 @@ export function tierForAmount(
   return candidates[0] ?? null
 }
 
+/**
+ * Monto de un ítem: cantidad (la aprobada, si se modificó) × precio estimado, en CLP enteros.
+ * Nulo si no hay precio estimado: sin monto no hay tramo (ver el encabezado). Lo usan la
+ * aprobación (individual y en lote) y la cola de aprobaciones, para que el monto que se muestra
+ * sea exactamente el que gobierna el tramo.
+ */
+export function itemAmountClp(
+  item: { quantity: number; estimatedUnitPrice: number | null },
+  modifiedQty?: number,
+): number | null {
+  const price = item.estimatedUnitPrice
+  const quantity = modifiedQty ?? item.quantity
+  if (price === null || !Number.isFinite(price) || !Number.isFinite(quantity)) return null
+  return Math.round(quantity * price)
+}
+
+/** Permiso que el flujo ya exige por sí solo para aprobar un tipo de solicitud (sin tramos). */
+export function approvalFlowPermission(requestType: string): string {
+  if (requestType === "repuestos") return "repuestos:approve"
+  if (requestType === "servicios") return "servicios:approve"
+  return "approvals:approve"
+}
+
+/** Por qué un monto es «alto» y si quien mira puede aprobarlo. Son datos planos, aptos para el cliente. */
+export interface HighAmountMark {
+  /** Rango del tramo configurado, p. ej. «$500.000 – $5.000.000». */
+  rangeLabel: string
+  /** ¿La sesión tiene el permiso que exige el tramo? */
+  allowed: boolean
+}
+
+/**
+ * «Monto alto» (D36 del plan de mitigación): el monto cae en un tramo configurado en
+ * `/admin/parametros/compras` que exige un permiso MÁS ALLÁ del que el flujo ya pide. Un tramo
+ * que exige lo mismo que el flujo no escala nada —no distingue una compra de otra—, así que no
+ * marca. No hay un umbral nuevo: lo que gerencia ya configuró es lo que se marca, y es la misma
+ * regla (`tierForAmount`) que después aplica la aprobación.
+ */
+export function highAmountMark(
+  tiers: readonly ApprovalTier[],
+  requestType: string,
+  amountClp: number | null,
+  permissions: readonly string[],
+): HighAmountMark | null {
+  if (amountClp === null) return null
+  const tier = tierForAmount(tiers, requestType, amountClp)
+  if (!tier || tier.requiredPermission === approvalFlowPermission(requestType)) return null
+  return { rangeLabel: approvalTierRangeLabel(tier), allowed: permissions.includes(tier.requiredPermission) }
+}
+
 /** ¿Hay algún tramo activo que pueda gobernar este tipo? Distingue «sin matriz» de «no sé el monto». */
 export async function hasActiveTiersFor(requestType: string, client: SettingsClient = db): Promise<boolean> {
   const [row] = await client

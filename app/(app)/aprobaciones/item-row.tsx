@@ -5,11 +5,12 @@ import { CheckCircle, XCircle } from "@phosphor-icons/react"
 import { MetaBadge, StateBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { formatQty, formatDate } from "@/lib/utils"
+import { formatCLP, formatQty, formatDate } from "@/lib/utils"
 import { attributeDisplayName } from "@/lib/products/spare-part-display"
 import { PriorityBadge } from "@/components/ui/priority-badge"
 import type { ApprovalItem } from "./types"
 import { ApproveForm } from "./approve-form"
+import { HighAmountBadge } from "./high-amount-badge"
 import { ReasonForm } from "./reason-form"
 import { useItemActions } from "./use-approval-actions"
 
@@ -125,6 +126,13 @@ export function ItemRow({
             {item.requiredDate && (
               <span>Para: {formatDate(item.requiredDate)}</span>
             )}
+            {/* El monto a la vista: aprobar sin verlo obligaba a abrir cada solicitud. */}
+            {item.amountClp !== null ? (
+              <span className="font-medium tabular-nums text-[var(--color-text)]">{formatCLP(item.amountClp)}</span>
+            ) : (
+              <span className="text-[var(--color-text-subtle)]">Sin precio estimado</span>
+            )}
+            {item.highAmount && <HighAmountBadge mark={item.highAmount} />}
           </div>
 
           {item.notes && (
