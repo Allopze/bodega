@@ -252,7 +252,7 @@ describe("quién ve qué", () => {
     await report("viewer")
     const rows = await service.listMyReservedReports("reporter")
     expect(rows).toHaveLength(1)
-    expect(Object.keys(rows[0]!).sort()).toEqual(["code", "id", "receivedAt", "stage"])
+    expect(Object.keys(rows[0]!).sort()).toEqual(["code", "dtIntakeNumber", "id", "milestones", "receivedAt", "stage"])
     expect(rows[0]).toMatchObject({ id: mine.id, stage: "recibida" })
     expect(JSON.stringify(rows)).not.toContain("jefe de turno")
   })
@@ -292,8 +292,11 @@ describe("etapas del caso", () => {
       ctx: ctx("inv-1"), scope: ALL_SCOPE, permissions: [INVESTIGATE],
     })
   }
-  const step = (caseId: string, stepName: string, date: string, userId = "inv-1") =>
-    service.recordReservedCaseStep({ input: { caseId, step: stepName, date }, ctx: ctx(userId), scope: ALL_SCOPE, permissions: [INVESTIGATE] })
+  const step = (caseId: string, stepName: string, date: string, userId = "inv-1", extra: Record<string, unknown> = {}) =>
+    service.recordReservedCaseStep({
+      input: { caseId, step: stepName, date, note: "Se adoptaron las medidas acordadas con el comité.", ...extra },
+      ctx: ctx(userId), scope: ALL_SCOPE, permissions: [INVESTIGATE],
+    })
   const summary = (caseId: string) => service.getReservedCaseSummary({ caseId, userId: "inv-1", scope: ALL_SCOPE, permissions: [INVESTIGATE] })
 
   it("deriva a la IT con fecha, cambia la etapa y deja auditoría sin contenido", async () => {
@@ -327,6 +330,42 @@ describe("etapas del caso", () => {
     expect(closed?.stage).toBe("cerrada")
     expect(closed?.status).toBe("cerrado")
     await expect(step(created.id, "medidas_resguardo", "2026-04-03")).rejects.toThrow(/cerrado/)
+  })
+
+  it("GK-1: la nota es obligatoria en medidas, informe y cierre; va cifrada y sólo se abre con el acceso auditado", async () => {
+    const created = await newCase()
+    const sinNota = (stepName: string) => service.recordReservedCaseStep({
+      input: { caseId: created.id, step: stepName, date: "2026-03-11" }, ctx: ctx("inv-1"), scope: ALL_SCOPE, permissions: [INVESTIGATE],
+    })
+    await expect(sinNota("medidas_resguardo")).rejects.toThrow()
+    await expect(sinNota("cierre")).rejects.toThrow()
+    await sinNota("derivacion_it") // opcional aquí
+    await step(created.id, "medidas_resguardo", "2026-03-11", "inv-1", { note: "Separación de espacios entre las partes." })
+    const [record] = await inMemoryDb.select().from(schema.preventionReservedCaseStepRecords)
+      .where(eq(schema.preventionReservedCaseStepRecords.step, "medidas_resguardo"))
+    expect(record?.noteEncrypted).toBeTruthy()
+    expect(JSON.stringify(record)).not.toContain("Separación")
+    const opened = await service.getPreventionReservedCase({
+      caseId: created.id, ctx: ctx("inv-1"), scope: ALL_SCOPE, permissions: [INVESTIGATE], purpose: "Revisión", includeStepNotes: true,
+    })
+    expect(opened.stepNotes?.find((n) => n.step === "medidas_resguardo")?.note).toBe("Separación de espacios entre las partes.")
+    const sin = await service.getPreventionReservedCase({
+      caseId: created.id, ctx: ctx("inv-1"), scope: ALL_SCOPE, permissions: [INVESTIGATE], purpose: "Revisión",
+    })
+    expect(sin).not.toHaveProperty("stepNotes")
+    // quien no es miembro no obtiene ni el caso ni las notas
+    await expect(service.getPreventionReservedCase({
+      caseId: created.id, ctx: ctx("viewer"), scope: ALL_SCOPE, permissions: [VIEW], purpose: "Curiosidad", includeStepNotes: true,
+    })).rejects.toThrow(/fuera de alcance/)
+  })
+
+  it("GK-2: «Mis denuncias» trae fechas y n.º de ingreso a la DT, sin notas", async () => {
+    const mine = await report("reporter")
+    await step(mine.id, "derivacion_it", new Date().toISOString().slice(0, 10), "inv-1", { dtIntakeNumber: "DT-2026-777", note: "secreto del caso" })
+    const [row] = await service.listMyReservedReports("reporter")
+    expect(row).toMatchObject({ stage: "derivada_it", dtIntakeNumber: "DT-2026-777" })
+    expect(row!.milestones.map((m) => m.label)).toContain("Derivada a la Inspección del Trabajo")
+    expect(JSON.stringify(row)).not.toContain("secreto")
   })
 
   it("las medidas de resguardo se registran una vez", async () => {

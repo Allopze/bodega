@@ -13,9 +13,21 @@ import { Button } from "@/components/ui/button"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 import { KARIN_DERIVATION_DAYS, KARIN_DERIVATION_VERIFY_NOTE, KARIN_STEP_LABELS, type KarinStep } from "@/lib/prevention/karin"
 import { recordReservedCaseStepAction } from "../actions"
+
+/** Etapas que exigen constancia escrita (GK-1); en las demás la nota es opcional. */
+const NOTE_REQUIRED: ReadonlySet<KarinStep> = new Set(["medidas_resguardo", "informe_dt", "cierre"])
+const NOTE_LABEL: Record<KarinStep, string> = {
+  derivacion_it: "Observaciones",
+  inicio_investigacion: "Observaciones",
+  medidas_resguardo: "Medidas adoptadas",
+  informe_dt: "Conclusión del informe",
+  cierre: "Motivo del cierre",
+}
 
 const STEP_HELP: Partial<Record<KarinStep, string>> = {
   derivacion_it: `Si no se investiga internamente, se deriva a la Inspección del Trabajo en ${KARIN_DERIVATION_DAYS} días. ${KARIN_DERIVATION_VERIFY_NOTE}.`,
@@ -84,6 +96,20 @@ function StepDialogBody({ caseId, step, today, minDate, onDone }: {
         <input type="hidden" name="step" value={step} />
         <Field label={step === "inicio_investigacion" ? "Fecha de inicio" : "Fecha"} htmlFor="step-date" required error={fieldError("date")}>
           <DatePicker id="step-date" name="date" value={date} onChange={setDate} min={minDate ?? undefined} max={today} />
+        </Field>
+        {(step === "derivacion_it" || step === "informe_dt") && (
+          <Field label="N.º de ingreso en la Dirección del Trabajo" htmlFor="step-intake" helper="Si ya lo tienes. Se le informa a quien denunció." error={fieldError("dtIntakeNumber")}>
+            <Input id="step-intake" name="dtIntakeNumber" maxLength={60} />
+          </Field>
+        )}
+        <Field
+          label={NOTE_LABEL[step]}
+          htmlFor="step-note"
+          required={NOTE_REQUIRED.has(step)}
+          helper="Queda cifrada con el caso: solo la ven quienes pueden abrir su contenido."
+          error={fieldError("note")}
+        >
+          <Textarea id="step-note" name="note" rows={4} maxLength={4000} required={NOTE_REQUIRED.has(step)} />
         </Field>
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" className="min-h-11 sm:min-h-0" disabled={pending || !date}>{pending ? "Guardando…" : "Registrar"}</Button>

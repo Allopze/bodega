@@ -1,5 +1,5 @@
 import { relations, sql } from "drizzle-orm"
-import { boolean, check, index, integer, jsonb, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
+import { boolean, check, foreignKey, index, integer, jsonb, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
 import { pgTable } from "drizzle-orm/pg-core"
 import { users } from "../users"
 import { workers, worksites } from "../worksites"
@@ -116,6 +116,33 @@ export const preventionReservedCaseMembers = pgTable("prevention_reserved_case_m
   index("prevention_reserved_case_member_user_idx").on(table.userId),
   check("prevention_reserved_case_member_role_valid", sql`${table.memberRole} IN ('investigador', 'revisor', 'custodio')`),
   check("prevention_reserved_case_member_removal_consistent", sql`(${table.removedAt} IS NULL) = (${table.removedByUserId} IS NULL) AND (${table.removedAt} IS NULL OR length(${table.removalReason}) >= 5)`),
+])
+
+/**
+ * GK-1: constancia escrita de cada etapa Ley Karin. La nota va cifrada (puede
+ * nombrar personas y medidas) y se anula con la supresión; el número de ingreso
+ * a la Dirección del Trabajo es un dato del trámite, no de personas, y queda en
+ * claro para poder informárselo a quien denunció.
+ */
+export const preventionReservedCaseStepRecords = pgTable("prevention_reserved_case_step_records", {
+  id:               text("id").primaryKey(),
+  caseId:           text("case_id").notNull(),
+  step:             text("step").notNull(),
+  stepDate:         text("step_date").notNull(),
+  dtIntakeNumber:   text("dt_intake_number"),
+  noteEncrypted:    text("note_encrypted"),
+  noteIv:           text("note_iv"),
+  noteAuthTag:      text("note_auth_tag"),
+  noteKeyVersion:   text("note_key_version"),
+  recordedByUserId: text("recorded_by_user_id").notNull(),
+  recordedAt:       timestamp("recorded_at", { withTimezone: true, mode: "string" }).notNull(),
+}, (table) => [
+  // Nombres explícitos: los autogenerados pasan de 63 caracteres y Postgres los truncaría.
+  foreignKey({ name: "prc_step_records_case_fk", columns: [table.caseId], foreignColumns: [preventionReservedCases.id] }).onDelete("cascade"),
+  foreignKey({ name: "prc_step_records_user_fk", columns: [table.recordedByUserId], foreignColumns: [users.id] }).onDelete("restrict"),
+  uniqueIndex("prevention_reserved_case_step_record_unique").on(table.caseId, table.step),
+  check("prevention_reserved_case_step_record_step_valid", sql`${table.step} IN ('derivacion_it', 'inicio_investigacion', 'medidas_resguardo', 'informe_dt', 'cierre')`),
+  check("prevention_reserved_case_step_record_note_consistent", sql`(${table.noteEncrypted} IS NULL) = (${table.noteIv} IS NULL) AND (${table.noteEncrypted} IS NULL) = (${table.noteAuthTag} IS NULL) AND (${table.noteEncrypted} IS NULL) = (${table.noteKeyVersion} IS NULL)`),
 ])
 
 export const preventionReservedCaseSubjects = pgTable("prevention_reserved_case_subjects", {

@@ -11,6 +11,7 @@ import {
   getPreventionReservedCase,
   recordKarinChannelNotice,
   recordReservedCaseStep,
+  type ReservedCaseStepNote,
   registerReceivedReservedCase,
   removeReservedCaseMember,
   reportReservedCase,
@@ -94,7 +95,13 @@ export async function recordReservedCaseStepAction(_prev: ActionState, formData:
   const caseId = text(formData, "caseId")
   try {
     await recordReservedCaseStep({
-      input: { caseId, step: text(formData, "step"), date: text(formData, "date") },
+      input: {
+        caseId,
+        step: text(formData, "step"),
+        date: text(formData, "date"),
+        note: optionalText(formData, "note"),
+        dtIntakeNumber: optionalText(formData, "dtIntakeNumber"),
+      },
       ctx: await requestContext(guard.session),
       scope: resolveWorksiteScope(guard.session),
       permissions: guard.session.user.permissions,
@@ -116,6 +123,7 @@ export async function readReservedCaseAction(input: { caseId: string; purpose: s
   ok: boolean
   message?: string
   payload?: Record<string, unknown>
+  stepNotes?: ReservedCaseStepNote[]
 }> {
   const guard = await guardAnyPermission(["prevention:reserved_case:view", "prevention:reserved_case:investigate"])
   if (guard.error) return { ok: false, message: guard.error.message }
@@ -126,8 +134,9 @@ export async function readReservedCaseAction(input: { caseId: string; purpose: s
       scope: resolveWorksiteScope(guard.session),
       permissions: guard.session.user.permissions,
       purpose: input.purpose,
+      includeStepNotes: true,
     })
-    return { ok: true, payload: opened.payload }
+    return { ok: true, payload: opened.payload, stepNotes: opened.stepNotes }
   } catch {
     // Misma respuesta para inexistencia, faena ajena, falta de permiso o de
     // membresía: no permite inferir que el expediente existe.
