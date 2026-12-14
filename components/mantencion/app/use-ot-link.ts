@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import { validOtParam } from "@/lib/mantencion/app-links"
 
 /**
- * `/m/mantencion?ot=<uuid>` (el aviso de «te asignaron una OT»): abre esa OT. Se lee de la URL en el cliente, como
+ * `/m/mantencion?ot=<id>` (el aviso de «te asignaron una OT»): abre esa OT. Se lee de la URL en el cliente, como
  * `?corregir=`, para que funcione también con el HTML guardado sin señal. Con `corregir` en la URL el `ot=` es de la
  * corrección (ver `use-correction-link.ts`), no una apertura de OT: se devuelve null.
  */

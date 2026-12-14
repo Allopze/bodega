@@ -1,11 +1,15 @@
 /** Enlaces a la app del mecánico (`/m/mantencion`). Un aviso para quien usa la app debe abrir ahí, no la página de PC. */
 export const MANT_APP_PATH = "/m/mantencion"
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/**
+ * Forma de un id de OT: las OT nacen con `nanoid()` (21 caracteres `A-Za-z0-9_-`); también calza un UUID y los ids
+ * de la siembra. Sólo caracteres seguros en una URL, así que nada más puede colarse por el `?ot=`.
+ */
+const WORK_ORDER_ID = /^[A-Za-z0-9_-]{1,64}$/
 
-/** El `?ot=` sólo vale si es un UUID; cualquier otra cosa (basura, arreglos repetidos) se descarta. */
+/** El `?ot=` sólo vale con la forma de un id de OT; cualquier otra cosa (basura, arreglos repetidos) se descarta. */
 export function validOtParam(value: string | string[] | null | undefined): string | null {
-  return typeof value === "string" && UUID.test(value) ? value : null
+  return typeof value === "string" && WORK_ORDER_ID.test(value) ? value : null
 }
 
 /** La app del mecánico abierta en esa OT; sin OT válida, la app a secas. */

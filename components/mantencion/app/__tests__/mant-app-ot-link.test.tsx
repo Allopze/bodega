@@ -18,9 +18,11 @@ const withOt = () => {
 describe("enlace profundo a la OT (?ot=)", () => {
   setupMantAppSuite({ hold: null })
 
-  it("readOtLink: sólo UUID; con ?corregir= no es una apertura de OT", () => {
+  it("readOtLink: sólo con forma de id de OT; con ?corregir= no es una apertura de OT", () => {
     expect(readOtLink(`?ot=${OT}`)).toBe(OT)
-    expect(readOtLink("?ot=cualquier-cosa")).toBeNull()
+    expect(readOtLink("?ot=V1StGXR8_Z5jdHi6B-myT")).toBe("V1StGXR8_Z5jdHi6B-myT") // nanoid: así nacen las OT
+    expect(readOtLink("?ot=cualquier%20cosa")).toBeNull()
+    expect(readOtLink("?ot=%3Cscript%3E")).toBeNull()
     expect(readOtLink("")).toBeNull()
     expect(readOtLink(`?corregir=${UUID(9)}&ot=${OT}`)).toBeNull()
   })

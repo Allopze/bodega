@@ -81,7 +81,7 @@ export default auth(async (req) => {
     const isMechanicApp = matchesRoutePrefix(pathname, "/m/mantencion")
     const loginUrl = new URL(isMechanicApp ? "/m/mantencion/entrar" : "/login", req.url)
     loginUrl.searchParams.set("callbackUrl", pathname)
-    // El enlace profundo a una OT (`?ot=<uuid>`) sobrevive al login de la app del mecánico.
+    // El enlace profundo a una OT (`?ot=<id>`) sobrevive al login de la app del mecánico.
     const ot = isMechanicApp ? validOtParam(req.nextUrl.searchParams.get("ot")) : null
     if (ot) loginUrl.searchParams.set("ot", ot)
     return withSecurityHeaders(NextResponse.redirect(loginUrl), csp)

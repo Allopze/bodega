@@ -17,7 +17,7 @@ import { IconAlert } from "./icons"
  * Al entrar recarga la app entera (no navega dentro de la página): así la app
  * arranca limpia con la sesión nueva y el documento queda bajo el service worker.
  */
-export function AppLogin({ ot = null }: { /** OT (UUID ya validado en el servidor) a la que vuelve al entrar. */ ot?: string | null } = {}) {
+export function AppLogin({ ot = null }: { /** OT (id ya validado en el servidor) a la que vuelve al entrar. */ ot?: string | null } = {}) {
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [showPassword, setShowPassword] = useState(false)

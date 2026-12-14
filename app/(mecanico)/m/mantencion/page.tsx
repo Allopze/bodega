@@ -27,7 +27,7 @@ export default async function MantencionAppPage({ searchParams }: { searchParams
     session = await requirePermission("mant:app:use")
   } catch {
     // Sin acceso a la app: su propio login lo explica (no el /forbidden de la plataforma).
-    // El `?ot=` (sólo UUID) sobrevive al login: el aviso de la OT abre esa OT al entrar.
+    // El `?ot=` (sólo con forma de id de OT) sobrevive al login: el aviso de la OT abre esa OT al entrar.
     redirect(mantAppOtHref(validOtParam((await searchParams).ot), "/m/mantencion/entrar"))
   }
   const { id, name, email, sessionIssuedAt } = session.user

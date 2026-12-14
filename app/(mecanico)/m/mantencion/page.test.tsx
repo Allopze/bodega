@@ -71,6 +71,10 @@ describe("enlace profundo ?ot= al entrar", () => {
     expect(await redirigeA(OT)).toBe(`/m/mantencion/entrar?ot=${OT}`)
   })
 
+  it("también con el id real de una OT (nanoid, no UUID)", async () => {
+    expect(await redirigeA("V1StGXR8_Z5jdHi6B-myT")).toBe("/m/mantencion/entrar?ot=V1StGXR8_Z5jdHi6B-myT")
+  })
+
   it("basura se descarta", async () => {
     expect(await redirigeA("x' or 1=1")).toBe("/m/mantencion/entrar")
     expect(await redirigeA([OT, OT])).toBe("/m/mantencion/entrar")
