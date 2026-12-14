@@ -104,6 +104,13 @@ describe("operational work queue — identidad de la fila", () => {
         quantity: 1, unitOfMeasure: "unidad", status: "approved", urgency: "high",
         requiredDate: "2099-01-15", sortOrder: 4, createdAt: now, updatedAt: now,
       },
+      // F15: la solicitud que nace de una nota con el equipo detenido es crítica y NO trae fecha requerida. El id va al final del
+      // alfabeto y comparte `created_at` con las demás: sin el desempate por prioridad quedaba detrás de toda tarea sin fecha.
+      {
+        id: "zz-critico-sin-fecha", requestId: "req-varios", productNameFree: "Bomba hidráulica (equipo detenido)",
+        quantity: 1, unitOfMeasure: "unidad", status: "approved", urgency: "critical",
+        sortOrder: 5, createdAt: now, updatedAt: now,
+      },
     ])
     // Borradores propios (CQ-1: la única fila de «solicitudes» en la cola), con los mismos productos.
     await inMemoryDb.insert(schema.purchaseRequests).values([
@@ -159,6 +166,26 @@ describe("operational work queue — identidad de la fila", () => {
     const ids = result.items.map((item) => item.sourceId)
     expect(ids[0]).toBe("item-atrasado")
     expect(ids.indexOf("item-atrasado")).toBeLessThan(ids.indexOf("item-urgente"))
+  })
+
+  it("entre las tareas sin fecha, la crítica va primero con el orden por vencimiento (F15), y el cursor no pierde ni repite filas", async () => {
+    const full = await getOperationalWorkQueue(makeSession(["purchasing:create_order"]), { module: "compras", sort: "due", limit: 100 })
+    const ids = full.items.map((item) => item.sourceId)
+    const firstWithoutDate = full.items.findIndex((item) => item.sourceDueAt === null)
+    // Las que vencen siguen primero; la crítica sin fecha encabeza a las que no tienen.
+    expect(ids.indexOf("item-atrasado")).toBeLessThan(firstWithoutDate)
+    expect(ids[firstWithoutDate]).toBe("zz-critico-sin-fecha")
+    expect(ids.indexOf("zz-critico-sin-fecha")).toBeLessThan(ids.indexOf("item-guante-l"))
+
+    const paged: string[] = []
+    let cursor: string | undefined
+    for (let guard = 0; guard < 20; guard += 1) {
+      const page = await getOperationalWorkQueue(makeSession(["purchasing:create_order"]), { module: "compras", sort: "due", limit: 2, cursor })
+      paged.push(...page.items.map((item) => item.sourceId))
+      if (!page.nextCursor) break
+      cursor = page.nextCursor
+    }
+    expect(paged).toEqual(ids)
   })
 
   it("pedir orden por prioridad explícitamente sigue funcionando", async () => {

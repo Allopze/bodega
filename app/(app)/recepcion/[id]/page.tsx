@@ -301,8 +301,9 @@ export default async function RecepcionDetallePage({
                 })}
               </div>
             )}
-            {/* F67: la guía lleva sólo lo del catálogo; lo pedido en texto libre se dice aquí en vez de quedar «Recibido en oficina» sin explicación. */}
-            {omittedGuideLines.length > 0 && acquisitionGuides.length > 0 && (
+            {/* F67: la guía lleva sólo lo del catálogo; lo pedido en texto libre se dice aquí en vez de quedar «Recibido en oficina» sin explicación.
+                Va también cuando no hay guía: si todas las líneas son libres no se genera ninguna, y ése es justo el caso que quedaba sin explicar. */}
+            {omittedGuideLines.length > 0 && (
               <p
                 role="status"
                 data-testid="guide-omitted-lines"

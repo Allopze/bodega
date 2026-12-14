@@ -487,6 +487,10 @@ function compareItems(left: OperationalWorkItem, right: OperationalWorkItem, sor
     const leftDue = left.sourceDueAt ?? "9999-12-31"
     const rightDue = right.sourceDueAt ?? "9999-12-31"
     if (leftDue !== rightDue) return leftDue.localeCompare(rightDue)
+    // Entre las que vencen el mismo día —y, sobre todo, entre las que no tienen fecha— manda la prioridad antes que la antigüedad:
+    // una solicitud de un equipo detenido nace sin fecha requerida (F15) y sin esto quedaba detrás de toda tarea de rutina.
+    const rank = PRIORITY_RANK[left.priority] - PRIORITY_RANK[right.priority]
+    if (rank !== 0) return rank
   }
   const compareCreated = left.createdAt.localeCompare(right.createdAt)
   if (sort === "newest") return -compareCreated || left.id.localeCompare(right.id)
@@ -1576,7 +1580,8 @@ function priorityRank(priority: WorkPriority) {
 }
 
 function queueOrderSql(sort: OperationalSort): SQL {
-  if (sort === "due") return sql`due_sort ASC, created_at ASC, id ASC`
+  // Mismo orden que `compareItems`: a igual vencimiento (las sin fecha comparten el centinela) va primero la de mayor prioridad.
+  if (sort === "due") return sql`due_sort ASC, priority_rank ASC, created_at ASC, id ASC`
   if (sort === "newest") return sql`created_at DESC, id ASC`
   if (sort === "oldest") return sql`created_at ASC, id ASC`
   return sql`priority_rank ASC, due_sort ASC, created_at ASC, id ASC`
@@ -1585,9 +1590,15 @@ function queueOrderSql(sort: OperationalSort): SQL {
 function queueCursorSql(cursor: QueueCursor | null, sort: OperationalSort): SQL {
   if (!cursor || cursor.sort !== sort) return sql`true`
   const due = cursor.sourceDueAt ?? "9999-12-31"
-  if (sort === "due") return sql`
-    (due_sort > ${due} OR (due_sort = ${due} AND (created_at > ${cursor.createdAt} OR (created_at = ${cursor.createdAt} AND id > ${cursor.id}))))
-  `
+  if (sort === "due") {
+    const dueRank = priorityRank(cursor.priority)
+    return sql`
+      (due_sort > ${due}
+        OR (due_sort = ${due} AND (priority_rank > ${dueRank}
+          OR (priority_rank = ${dueRank} AND (created_at > ${cursor.createdAt}
+            OR (created_at = ${cursor.createdAt} AND id > ${cursor.id}))))))
+    `
+  }
   if (sort === "newest") return sql`(created_at < ${cursor.createdAt} OR (created_at = ${cursor.createdAt} AND id > ${cursor.id}))`
   if (sort === "oldest") return sql`(created_at > ${cursor.createdAt} OR (created_at = ${cursor.createdAt} AND id > ${cursor.id}))`
   const rank = priorityRank(cursor.priority)

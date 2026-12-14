@@ -62,6 +62,44 @@ describe("paginateOperationalWorkItems", () => {
   })
 })
 
+describe("orden por vencimiento: entre las filas sin fecha manda la prioridad (F15)", () => {
+  const due = (entry: OperationalWorkItem, sourceDueAt: string | null): OperationalWorkItem => ({ ...entry, sourceDueAt })
+
+  it("una crítica sin fecha va antes que una normal sin fecha, aunque la normal sea más antigua", () => {
+    const normal = item("normal", "normal", "2026-07-01T10:00:00.000Z")
+    const critical = item("critical", "critical", "2026-07-03T10:00:00.000Z")
+    expect(paginateOperationalWorkItems([normal, critical], { sort: "due", limit: 10 }).items.map((entry) => entry.id)).toEqual(["critical", "normal"])
+    expect(paginateOperationalWorkItems([critical, normal], { sort: "due", limit: 10 }).items.map((entry) => entry.id)).toEqual(["critical", "normal"])
+  })
+
+  it("la fecha sigue mandando: una normal que vence antes va primero, y la prioridad sólo desempata", () => {
+    const overdueNormal = due(item("atrasada", "normal", "2026-07-03T10:00:00.000Z"), "2026-01-15")
+    const sameDayHigh = due(item("alta-mismo-dia", "high", "2026-07-04T10:00:00.000Z"), "2026-01-15")
+    const noDateCritical = item("critica-sin-fecha", "critical", "2026-07-01T10:00:00.000Z")
+    const noDateNormal = item("normal-sin-fecha", "normal", "2026-07-01T10:00:00.000Z")
+    expect(paginateOperationalWorkItems([noDateNormal, noDateCritical, sameDayHigh, overdueNormal], { sort: "due", limit: 10 }).items.map((entry) => entry.id))
+      .toEqual(["alta-mismo-dia", "atrasada", "critica-sin-fecha", "normal-sin-fecha"])
+  })
+
+  it("el cursor del orden por vencimiento no repite ni pierde filas entre las que no tienen fecha", () => {
+    const rows = [
+      item("n1", "normal", "2026-07-01T10:00:00.000Z"),
+      item("c1", "critical", "2026-07-05T10:00:00.000Z"),
+      item("h1", "high", "2026-07-03T10:00:00.000Z"),
+      item("n2", "normal", "2026-07-02T10:00:00.000Z"),
+    ]
+    const seen: string[] = []
+    let cursor: string | undefined
+    for (let guard = 0; guard < 6; guard += 1) {
+      const page = paginateOperationalWorkItems(rows, { sort: "due", limit: 1, cursor })
+      seen.push(...page.items.map((entry) => entry.id))
+      if (!page.nextCursor) break
+      cursor = page.nextCursor
+    }
+    expect(seen).toEqual(["c1", "h1", "n1", "n2"])
+  })
+})
+
 describe("buildOperationalWorkItem", () => {
   it("preserves the date supplied by the source stage", () => {
     const result = buildOperationalWorkItem({

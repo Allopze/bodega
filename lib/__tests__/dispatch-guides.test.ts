@@ -692,6 +692,19 @@ describe("Guías de Despacho Internas", () => {
     expect(omitted).toEqual([{ receiptItemId: expect.any(String), name: "Bolsa de basura industrial", quantity: 10, unitOfMeasure: "unidad" }])
   })
 
+  it("F67: un servicio en texto libre no es un faltante de la guía: nunca viaja", async () => {
+    const { orderId, orderItemId, requestId } = await makeAcquisitionOrder(2)
+    const serviceItemId = await addFreeTextLine(orderId, requestId, 1)
+    // La solicitud de esa línea es de servicios: «Calibración en terreno» en texto libre no es un bien que se despache.
+    await inMemoryDb.update(schema.purchaseRequests).set({ requestType: "servicios" }).where(eq(schema.purchaseRequests.id, requestId))
+    await setOfficeStock("p-gdi", 0)
+    const receiptId = await registerReceipt({
+      purchaseOrderId: orderId, receivedBy: ISSUER.userId, stage: "office",
+      items: [{ purchaseOrderItemId: orderItemId, quantityReceived: 2 }, { purchaseOrderItemId: serviceItemId, quantityReceived: 1 }],
+    })
+    expect(await listOmittedGuideLines(inMemoryDb, receiptId)).toEqual([])
+  })
+
   it("F67: el segundo despacho avisa qué línea sigue fuera de la guía, y sin nada trasladable dice por qué", async () => {
     const { orderId, orderItemId, requestId } = await makeAcquisitionOrder(8)
     const freeItemId = await addFreeTextLine(orderId, requestId, 3)
