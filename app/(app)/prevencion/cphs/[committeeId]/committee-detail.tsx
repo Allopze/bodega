@@ -27,17 +27,11 @@ import { addCommitteeMemberAction } from "../actions"
 import { Field } from "@/components/ui/field"
 import { useOperation } from "@/lib/hooks/use-operation"
 import {
-  CancelMeetingDialog,
   DissolveCommitteeDialog,
   ParityNoteDialog,
   ReplaceMemberDialog,
   ResignMemberDialog,
 } from "./committee-lifecycle-dialogs"
-import {
-  AddGuestDialog,
-  MarkAgendaSentButton,
-  MarkMinutesSentButton,
-} from "./committee-maturity-dialogs"
 import { CommitteeCommissions } from "./committee-commissions"
 import { ScheduleMeetingDialog } from "./committee-schedule-dialog"
 import { CommitteeElectionSection, type ElectionInfo } from "./committee-election"
@@ -48,7 +42,7 @@ import { CommitteeAgreements, CommitteeFunctionsChecklist, type AgreementInfo } 
 import { parityIssueMessage } from "@/lib/prevention/cphs"
 import { EXTRAORDINARY_MEETING_REASON_LABEL, type ExtraordinaryMeetingReason } from "@/lib/prevention/cphs-deliveries"
 import { OperationMessage } from "@/components/prevention/operation-message"
-import { CloseMeetingDialog } from "./committee-minutes-dialog"
+import { MeetingRowActions } from "./committee-meeting-row-actions"
 
 interface CommitteeInfo {
   id: string
@@ -181,16 +175,6 @@ export function CommitteeDetail({
 
       <CommitteeSuggestions committeeId={committee.id} suggestions={suggestions} canManage={canManage} active={active} />
 
-      <CommitteeElectionSection
-        committeeId={committee.id}
-        elections={elections}
-        legacyDtRegisteredOn={committee.dtRegisteredOn}
-        legacyDtReference={committee.dtRegistrationReference}
-        eligibleWorkers={workerOptions}
-        canManage={canManage}
-        active={active}
-      />
-
       {!parity.valid && (
         <div className="rounded-md border border-[var(--color-warning-line)] bg-[var(--color-surface-2)] p-4 text-sm">
           <p className="font-medium">{parity.issues.every((issue) => issue.kind === "gender_parity") ? "Hay un punto de la composición por revisar:" : "El comité no cumple los requisitos de validez:"}</p>
@@ -212,6 +196,89 @@ export function CommitteeDetail({
           {canManage && active && <div className="mt-3"><ParityNoteDialog committeeId={committee.id} currentNote={parityNote.note} /></div>}
         </div>
       )}
+
+      <section id="sesiones" className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold">Sesiones ({meetings.length})</h2>
+          {meetings.length > 0 && canManage && active && <ScheduleMeetingDialog committeeId={committee.id} />}
+        </div>
+        {meetings.length === 0 ? (
+          <EmptyState
+            icon={<CalendarDots size={24} />}
+            title="El comité aún no tiene sesiones"
+            description="Convoca la primera sesión para registrar asistencia, acuerdos y el acta del comité."
+            action={canManage && active ? <ScheduleMeetingDialog committeeId={committee.id} /> : undefined}
+            compact
+          />
+        ) : (
+          <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Código</TableHead>
+                  <TableHead>Tipo</TableHead>
+                  <TableHead>Convocada</TableHead>
+                  <TableHead>Estado</TableHead>
+                  <TableHead className="text-right">Asistencia</TableHead>
+                  <TableHead className="text-right">Acuerdos</TableHead>
+                  {canManage && <TableHead className="text-right">Acción</TableHead>}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {meetings.map((meeting) => (
+                  <TableRow key={meeting.id}>
+                    <TableCell>
+                      <span className="font-mono text-xs">{meeting.code}</span>
+                      {meeting.legacyCode && <span className="block text-xs text-[var(--color-text-subtle)]">Código anterior: {meeting.legacyCode}</span>}
+                      <span className="block max-w-xs text-xs text-[var(--color-text-subtle)]">{meeting.agenda}</span>
+                      {meeting.agendaSentAt && <span className="block text-xs text-[var(--color-text-subtle)]">Tabla enviada previamente</span>}
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      {MEETING_TYPE_LABELS[meeting.meetingType] ?? meeting.meetingType}
+                      {meeting.extraordinaryReason && <span className="block text-xs text-[var(--color-text-subtle)]">{EXTRAORDINARY_MEETING_REASON_LABEL[meeting.extraordinaryReason as ExtraordinaryMeetingReason] ?? meeting.extraordinaryReason}</span>}
+                    </TableCell>
+                    <TableCell className="text-sm tabular-nums">{formatDateTime(meeting.scheduledFor)}</TableCell>
+                    <TableCell>
+                      <MetaBadge meta={{ label: `${COMMITTEE_MEETING_STATUS_LABELS[meeting.status] ?? meeting.status}`, variant: meeting.status === "closed" ? "success" : meeting.status === "cancelled" ? "outline" : "default" }} />
+                      {meeting.status === "closed" && !meeting.quorumReached && (
+                        <span className="block text-xs text-[var(--color-text-subtle)]">Sin quórum</span>
+                      )}
+                      {meeting.status === "closed" && meeting.sentToManagementAt && (
+                        <span className="block text-xs text-[var(--color-text-subtle)]">Entregada a la gerencia</span>
+                      )}
+                      {(meeting.status === "closed" || meeting.status === "scheduled") && (
+                        <Link className="block text-xs underline" href={`/prevencion/cphs/reuniones/${meeting.id}/print`}>
+                          {meeting.status === "closed" ? "Ver acta" : "Imprimir acta para firmar"}
+                        </Link>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-sm tabular-nums">
+                      {meeting.attended} / {meeting.convened}
+                      {meeting.guests > 0 && <span className="block text-xs text-[var(--color-text-subtle)]">+{meeting.guests} invitado(s)</span>}
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-sm tabular-nums">{meeting.agreements}</TableCell>
+                    {canManage && (
+                      <TableCell className="text-right">
+                        <MeetingRowActions meeting={meeting} members={activeMembers} eligibleWorkers={eligibleWorkers} assignees={assignees} userId={userId} />
+                      </TableCell>
+                    )}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </section>
+
+      <CommitteeElectionSection
+        committeeId={committee.id}
+        elections={elections}
+        legacyDtRegisteredOn={committee.dtRegisteredOn}
+        legacyDtReference={committee.dtRegistrationReference}
+        eligibleWorkers={workerOptions}
+        canManage={canManage}
+        active={active}
+      />
 
       <section className="space-y-3">
         <div className="flex items-center justify-between">
@@ -322,91 +389,6 @@ export function CommitteeDetail({
           session: orientationSessions[member.workerId] ?? null,
         } satisfies OrientationMember))}
       />
-
-      <section id="sesiones" className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">Sesiones ({meetings.length})</h2>
-          {meetings.length > 0 && canManage && active && <ScheduleMeetingDialog committeeId={committee.id} />}
-        </div>
-        {meetings.length === 0 ? (
-          <EmptyState
-            icon={<CalendarDots size={24} />}
-            title="El comité aún no tiene sesiones"
-            description="Convoca la primera sesión para registrar asistencia, acuerdos y el acta del comité."
-            action={canManage && active ? <ScheduleMeetingDialog committeeId={committee.id} /> : undefined}
-            compact
-          />
-        ) : (
-          <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Código</TableHead>
-                  <TableHead>Tipo</TableHead>
-                  <TableHead>Convocada</TableHead>
-                  <TableHead>Estado</TableHead>
-                  <TableHead className="text-right">Asistencia</TableHead>
-                  <TableHead className="text-right">Acuerdos</TableHead>
-                  {canManage && <TableHead className="text-right">Acción</TableHead>}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {meetings.map((meeting) => (
-                  <TableRow key={meeting.id}>
-                    <TableCell>
-                      <span className="font-mono text-xs">{meeting.code}</span>
-                      {meeting.legacyCode && <span className="block text-xs text-[var(--color-text-subtle)]">Código anterior: {meeting.legacyCode}</span>}
-                      <span className="block max-w-xs text-xs text-[var(--color-text-subtle)]">{meeting.agenda}</span>
-                      {meeting.agendaSentAt && <span className="block text-xs text-[var(--color-text-subtle)]">Tabla enviada previamente</span>}
-                    </TableCell>
-                    <TableCell className="text-sm">
-                      {MEETING_TYPE_LABELS[meeting.meetingType] ?? meeting.meetingType}
-                      {meeting.extraordinaryReason && <span className="block text-xs text-[var(--color-text-subtle)]">{EXTRAORDINARY_MEETING_REASON_LABEL[meeting.extraordinaryReason as ExtraordinaryMeetingReason] ?? meeting.extraordinaryReason}</span>}
-                    </TableCell>
-                    <TableCell className="text-sm tabular-nums">{formatDateTime(meeting.scheduledFor)}</TableCell>
-                    <TableCell>
-                      <MetaBadge meta={{ label: `${COMMITTEE_MEETING_STATUS_LABELS[meeting.status] ?? meeting.status}`, variant: meeting.status === "closed" ? "success" : meeting.status === "cancelled" ? "outline" : "default" }} />
-                      {meeting.status === "closed" && !meeting.quorumReached && (
-                        <span className="block text-xs text-[var(--color-text-subtle)]">Sin quórum</span>
-                      )}
-                      {meeting.status === "closed" && meeting.sentToManagementAt && (
-                        <span className="block text-xs text-[var(--color-text-subtle)]">Entregada a la gerencia</span>
-                      )}
-                      {(meeting.status === "closed" || meeting.status === "scheduled") && (
-                        <Link className="block text-xs underline" href={`/prevencion/cphs/reuniones/${meeting.id}/print`}>
-                          {meeting.status === "closed" ? "Ver acta" : "Imprimir acta para firmar"}
-                        </Link>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right font-mono text-sm tabular-nums">
-                      {meeting.attended} / {meeting.convened}
-                      {meeting.guests > 0 && <span className="block text-xs text-[var(--color-text-subtle)]">+{meeting.guests} invitado(s)</span>}
-                    </TableCell>
-                    <TableCell className="text-right font-mono text-sm tabular-nums">{meeting.agreements}</TableCell>
-                    {canManage && (
-                      <TableCell className="text-right">
-                        <div className="flex flex-wrap justify-end gap-1">
-                          {meeting.status === "scheduled" && (
-                            <>
-                              <CloseMeetingDialog meeting={meeting} members={activeMembers} assignees={assignees} userId={userId} />
-                              {!meeting.agendaSentAt && <MarkAgendaSentButton meetingId={meeting.id} />}
-                              <AddGuestDialog meetingId={meeting.id} eligibleWorkers={eligibleWorkers} />
-                              <CancelMeetingDialog meetingId={meeting.id} code={meeting.code} version={meeting.version} />
-                            </>
-                          )}
-                          {meeting.status === "closed" && !meeting.sentToManagementAt && (
-                            <MarkMinutesSentButton meetingId={meeting.id} />
-                          )}
-                        </div>
-                      </TableCell>
-                    )}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-      </section>
 
       <CommitteeAgreements agreements={agreements} />
 

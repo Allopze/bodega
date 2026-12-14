@@ -60,7 +60,9 @@ test.describe("Prevención — CPHS: ciclo de vida del comité", () => {
     await expect(page.getByRole("heading", { level: 1, name: "CPHS Faena E2E" })).toBeVisible()
 
     const row = page.getByRole("row", { name: /CPHS-E2E-CANCELAR/ })
-    await row.getByRole("button", { name: "Cancelar", exact: true }).click()
+    // CPHS-3: «Cancelar sesión» vive en el menú «⋯» de la fila.
+    await row.getByRole("button", { name: /^Acciones de sesión/ }).click()
+    await page.getByRole("menuitem", { name: "Cancelar sesión" }).click()
 
     const dialog = page.getByRole("dialog", { name: /Cancelar CPHS-E2E-CANCELAR/ })
     await dialog.getByRole("textbox", { name: "Motivo" }).fill("Sesión cancelada en el flujo E2E de ciclo de vida.")
