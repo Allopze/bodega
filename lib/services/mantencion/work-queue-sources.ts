@@ -12,6 +12,7 @@ import { equipmentCurrentlyInWorksites } from "./access"
 import { loadQueueHolders } from "./queue-holders"
 import { vehicleNowInWorksitesSql } from "./work-orders/access"
 import { partsPendingExistsSql } from "./work-orders/parts-requests"
+import { lastObservationAnsweredSql } from "./records-query"
 
 /**
  * Mantención en «Mis pendientes» y en los avisos del menú (brief
@@ -346,14 +347,18 @@ function approveBranch(resolution: OwnedResolution, notesResolution: OwnedResolu
     WHERE ${mantPartsNotes.status} = 'enviada' AND note_lines.line_count > 0 AND ${owned} AND NOT (${alreadyResolver})`
 }
 
+/** Registro «observado» cuyo mecánico ya contestó: vuelve a quien revisa (MEC-AV-2). */
+const answeredObservation = (): SQL => sql`${mantRecords.review} = 'observado' AND ${lastObservationAnsweredSql()}`
+
 /**
- * Los registros que esta sesión debe revisar, POR REGISTRO: vigentes, pendientes, de una faena suya y no firmados ni
- * ejecutados por ella (la regla de `markRecordReviewed`: nadie revisa lo propio). Es la única definición: la fila
+ * Los registros que esta sesión debe revisar, POR REGISTRO: vigentes, de una faena suya y no firmados ni ejecutados por
+ * ella (la regla de `markRecordReviewed`: nadie revisa lo propio), que están pendientes O son observados con la respuesta
+ * del mecánico (un observado sin respuesta espera al mecánico, no a quien revisa). Es la única definición: la fila
  * agregada de la cola y el aviso del menú (que cuenta registros, no filas) salen de aquí.
  */
 export function reviewableRecordsWhere(userId: string, resolution: OwnedResolution): SQL {
   const owned = coverageSql(resolution.worksites, (ids) => inArray(mantRecords.worksiteId, ids))
-  return sql`${mantRecords.status} = 'vigente' AND ${mantRecords.review} = 'pendiente' AND ${owned}
+  return sql`${mantRecords.status} = 'vigente' AND (${mantRecords.review} = 'pendiente' OR (${answeredObservation()})) AND ${owned}
     AND ${mantRecords.registeredBy} <> ${userId}
     AND (${mantRecords.executorUserId} IS NULL OR ${mantRecords.executorUserId} <> ${userId})`
 }
@@ -371,7 +376,9 @@ function recordsBranch(userId: string, resolution: OwnedResolution): SQL {
   return sql`${projection({
     sourceType: "mant_records", sourceId: sql`${mantRecords.worksiteId}`, actionKey: "review", code: sql`NULL::text`,
     title: sql`CONCAT('Revisar ', COUNT(*), CASE WHEN COUNT(*) = 1 THEN ' registro' ELSE ' registros' END, ' de mantención')`,
-    subtitle: subtitleSql(null, noticeOf("review", resolution)),
+    // Los observados que el mecánico ya contestó cuentan en el título; el subtítulo los distingue de los pendientes.
+    subtitle: sql`COALESCE(${subtitleSql(sql`CASE WHEN COUNT(*) FILTER (WHERE ${mantRecords.review} = 'observado') > 0
+      THEN CONCAT(COUNT(*) FILTER (WHERE ${mantRecords.review} = 'observado'), CASE WHEN COUNT(*) FILTER (WHERE ${mantRecords.review} = 'observado') = 1 THEN ' observado con respuesta' ELSE ' observados con respuesta' END) END`, noticeOf("review", resolution))}, ''::text)`,
     worksiteId: sql`${mantRecords.worksiteId}`, worksiteName: sql`${worksites.name}`,
     status: sql`'por_revisar'::text`, statusLabel: label("Por revisar"),
     // La prioridad la marca el pendiente más viejo: una faena con un registro de hace un mes no puede verse «normal».
@@ -380,7 +387,8 @@ function recordsBranch(userId: string, resolution: OwnedResolution): SQL {
       WHEN ${oldest} < now() - make_interval(days => ${RECORD_REVIEW_HIGH_AFTER_DAYS}::int) THEN 'high'::text
       ELSE 'normal'::text END`,
     blocked: NOT_BLOCKED, createdAt: sql`${oldest}::text`, sourceDueAt: NO_DATE,
-    href: sql`CONCAT('/mantencion/registros?revision=pendiente&estado=vigente&faena=', ${mantRecords.worksiteId})`, ctaLabel: "Revisar registros",
+    // Una sola lista no junta pendientes y observados: si sólo quedan observados con respuesta, la fila lleva a «Observados».
+    href: sql`CONCAT('/mantencion/registros?revision=', CASE WHEN COUNT(*) FILTER (WHERE ${mantRecords.review} = 'pendiente') = 0 THEN 'observado' ELSE 'pendiente' END, '&estado=vigente&faena=', ${mantRecords.worksiteId})`, ctaLabel: "Revisar registros",
   })}
     FROM ${mantRecords}
     INNER JOIN ${worksites} ON ${worksites.id} = ${mantRecords.worksiteId}

@@ -54,7 +54,25 @@ export interface RecordAlertOptions {
    * —el PDF, la supervisión— el aviso dice quién lo confirma.
    */
   canConfirmMilestone?: boolean
+  /**
+   * Quien mira puede anular el registro (`mant:records:void` sobre él). Por omisión sí: el PDF y la lista dicen «anúlalo» sin
+   * mirar a nadie. Con `false`, las alertas que piden anular mandan a la jefatura en vez de decirle a quien no puede
+   * «anúlalo» (AR-10).
+   */
+  canVoid?: boolean
+  /** Quien mira, sin poder anular, puede «Pedir anulación» desde este registro: la alerta nombra el botón. */
+  canRequestVoid?: boolean
 }
+
+/**
+ * «Pide al jefe de mantención que lo anule»: lo que dice una alerta a quien no puede anular. Con el botón a mano lo
+ * nombra, sin él sólo manda a la jefatura.
+ */
+function askToVoid(options: RecordAlertOptions, what: string): string {
+  return `pide al jefe de mantención que ${what}${options.canRequestVoid ? " con «Pedir anulación»" : ""}`
+}
+
+const canVoidHere = (options: RecordAlertOptions) => options.canVoid !== false
 
 export function recordAlertTags(detail: AlertSource, options: RecordAlertOptions = {}): RecordAlertTag[] {
   const tags: RecordAlertTag[] = []
@@ -66,7 +84,7 @@ export function recordAlertTags(detail: AlertSource, options: RecordAlertOptions
       label: "Registro sin OT",
       title: "Registro sin orden de trabajo",
       message: "Llegó desde una app que todavía no pedía una OT asignada. Se guardó con aviso y no está ligado a ninguna orden de trabajo, así que no aparece en el detalle de ninguna OT.",
-      action: "Pregunta al mecánico a qué OT correspondía con «Observar». Si debió ir en una OT, anúlalo y que lo registren de nuevo desde esa OT; si fue un trabajo sin OT, revísalo.",
+      action: `Pregunta al mecánico a qué OT correspondía con «Observar». Si debió ir en una OT, ${canVoidHere(options) ? "anúlalo" : askToVoid(options, "lo anule")} y que lo registren de nuevo desde esa OT; si fue un trabajo sin OT, revísalo.`,
     })
   }
 
@@ -95,7 +113,7 @@ export function recordAlertTags(detail: AlertSource, options: RecordAlertOptions
       message: own && own !== detail.worksiteName
         ? `Se registró en la faena ${detail.worksiteName}, pero el equipo pertenece a ${own}.`
         : `El equipo no pertenece a la faena ${detail.worksiteName}, donde se registró.`,
-      action: "Confirma que el equipo trabajó ahí; si se registró en el equipo equivocado, anula el registro.",
+      action: `Confirma que el equipo trabajó ahí; si se registró en el equipo equivocado, ${canVoidHere(options) ? "anula el registro" : askToVoid(options, "lo anule")}.`,
       anchor: { href: "#equipo", label: "Ver el equipo" },
     })
   }
@@ -156,7 +174,7 @@ export function recordAlertTags(detail: AlertSource, options: RecordAlertOptions
       label: "Preventiva duplicada",
       title: "Posible preventiva duplicada",
       message: `Hay otra preventiva vigente de este equipo y esta pauta, muy cerca en el tiempo o en la lectura.${detail.duplicateConfirmed ? " El mecánico confirmó en el teléfono que era otro trabajo." : ""}`,
-      action: "Si es el mismo trabajo, anula uno de los dos.",
+      action: canVoidHere(options) ? "Si es el mismo trabajo, anula uno de los dos." : `Si es el mismo trabajo, ${askToVoid(options, "anule uno de los dos")}.`,
       linkTo: detail.duplicateOf,
     })
   }

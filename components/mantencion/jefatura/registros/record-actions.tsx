@@ -16,7 +16,7 @@ import { useLocalStorageState } from "@/lib/hooks/use-local-storage-state"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
 import type { MantRecordStatus, MantReview } from "@/lib/mantencion/types"
-import { exportRecordAction, markRecordReviewedAction, observeRecordAction, voidRecordAction } from "@/app/(app)/mantencion/registros/[id]/actions"
+import { exportRecordAction, markRecordReviewedAction, observeRecordAction, requestVoidRecordAction, voidRecordAction } from "@/app/(app)/mantencion/registros/[id]/actions"
 
 export interface RecordActionsProps {
   recordId: string
@@ -32,6 +32,11 @@ export interface RecordActionsProps {
    */
   ownReviewNote?: string | null
   canVoid: boolean
+  /**
+   * Quien mira no puede anular pero sí pedirlo («Pedir anulación», AR-10): avisa a quien anula en la faena. Nunca junto con
+   * `canVoid`.
+   */
+  canRequestVoid?: boolean
   /**
   * Adónde lleva «Crear registro corregido» (la app del mecánico, con la OT si la hay). `null` cuando quien mira
    * no puede abrir la app del mecánico: entonces no se ofrece.
@@ -109,12 +114,13 @@ function isEditableTarget(target: EventTarget | null): boolean {
  * (UIUX-105): una «r» pulsada sin querer cerraba observaciones abiertas y pasaba al
  * siguiente registro sin vuelta atrás.
  */
-export function RecordActions({ recordId, folio, status, review, canExport, canObserve, canReview, ownReviewNote = null, canVoid, correctHref, queue }: RecordActionsProps) {
+export function RecordActions({ recordId, folio, status, review, canExport, canObserve, canReview, ownReviewNote = null, canVoid, canRequestVoid = false, correctHref, queue }: RecordActionsProps) {
   const router = useRouter()
   const barRef = React.useRef<HTMLDivElement | null>(null)
   const primaryRef = React.useRef<HTMLButtonElement | null>(null)
   const [observeOpen, setObserveOpen] = React.useState(false)
   const [voidOpen, setVoidOpen] = React.useState(false)
+  const [requestVoidOpen, setRequestVoidOpen] = React.useState(false)
   const [afterVoidOpen, setAfterVoidOpen] = React.useState(false)
   const [shortcutAskOpen, setShortcutAskOpen] = React.useState(false)
   const [text, setText] = React.useState("")
@@ -122,6 +128,7 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
   const reviewOp = useOperation()
   const setReviewMessage = reviewOp.setMessage
   const voidOp = useOperation()
+  const requestVoidOp = useOperation()
   const exporter = useXlsxExport(exportRecordAction, { recordId })
   // «Descargar PDF» va en «Más acciones» con «Exportar Excel»: cinco botones en la cabecera cortaban la miga a 1440 px.
   const pdf = usePdfDownload(`/api/mantencion/registros/${recordId}/pdf`)
@@ -262,6 +269,11 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
           Anular
         </Button>
       )}
+      {active && !canVoid && canRequestVoid && (
+        <Button variant="ghost" size="sm" onClick={() => { requestVoidOp.setMessage(""); setRequestVoidOpen(true) }}>
+          Pedir anulación
+        </Button>
+      )}
 
       <Dialog open={observeOpen} onOpenChange={(next) => { if (observe.pending) return; if (next) setObserveOpen(true); else closeObserve() }}>
         <DialogContent>
@@ -306,6 +318,23 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
         onConfirm={(reason) => voidOp.run(
           () => voidRecordAction({ recordId, reason }),
           () => { setVoidOpen(false); setAfterVoidOpen(true) },
+        )}
+      />
+
+      {/* AR-10: la supervisión no anula; deja el pedido con su motivo y la jefatura de la faena lo recibe como aviso. */}
+      <ConfirmDialog
+        open={requestVoidOpen}
+        onOpenChange={setRequestVoidOpen}
+        title={`Pedir la anulación de ${label}`}
+        description="El registro no cambia: avisamos al jefe de mantención con tu motivo y él decide si lo anula. Queda con tu nombre."
+        confirmLabel="Enviar pedido"
+        reasonLabel="¿Por qué debe anularse?"
+        reasonPlaceholder="Por ejemplo: es un duplicado del registro anterior."
+        loading={requestVoidOp.pending}
+        error={requestVoidOp.message}
+        onConfirm={(reason) => requestVoidOp.run(
+          () => requestVoidRecordAction({ recordId, reason }),
+          (result) => { setRequestVoidOpen(false); toast.success(result.message ?? "Pedido de anulación enviado.") },
         )}
       />
 

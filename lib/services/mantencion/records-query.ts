@@ -94,6 +94,15 @@ function alertedSql(): SQL {
   ))`
 }
 
+/**
+ * La última observación del registro ya tiene la respuesta del mecánico (`responded_at`): la definición de «respondida»
+ * de la lista (`RecordListRow.lastObservationAnswered`) y de «Mis pendientes» (`reviewableRecordsWhere`, MEC-AV-2). Sólo
+ * la última (por el índice record_id, created_at): no se recorren todas. Sin observaciones, `false`.
+ */
+export function lastObservationAnsweredSql(): SQL<boolean> {
+  return sql<boolean>`coalesce((select o.responded_at is not null from ${mantRecordObservations} o where o.record_id = ${mantRecords.id} order by o.created_at desc, o.id desc limit 1), false)`
+}
+
 /** Predicado común de la lista, los indicadores y la exportación. */
 export function recordsWhere(viewer: MantViewer, filters: RecordFilters): SQL {
   const visibility = recordVisibility(viewer)
@@ -249,8 +258,7 @@ export async function listRecords(
       duplicateOf: mantRecords.duplicateOfRecordId,
       milestoneBasis: sql<string | null>`(select m.basis from ${mantRecordMilestones} m where m.record_id = ${mantRecords.id})`,
       notDoneCount: sql<number>`(select count(*)::int from ${mantRecordItems} i where i.record_id = ${mantRecords.id} and i.value = 'NR')`,
-      // Sólo la última observación (por el índice record_id, created_at): no se traen todas a memoria.
-      lastObservationAnswered: sql<boolean>`coalesce((select o.responded_at is not null from ${mantRecordObservations} o where o.record_id = ${mantRecords.id} order by o.created_at desc, o.id desc limit 1), false)`,
+      lastObservationAnswered: lastObservationAnsweredSql(),
     })
     .from(mantRecords)
     .innerJoin(worksites, eq(worksites.id, mantRecords.worksiteId))

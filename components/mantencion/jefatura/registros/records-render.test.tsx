@@ -297,6 +297,16 @@ describe("detalle de un registro", () => {
     expect(screen.getByRole("link", { name: "Ver los datos del registro" }).getAttribute("href")).toBe("#datos-del-registro")
   })
 
+  it("la alerta de un duplicado le habla a quien puede anular y, a quien no, le manda a la jefatura (AR-10)", () => {
+    const duplicate = detail({ duplicateOf: { id: "rec-0", folio: "MP-BIO-0000" } })
+    const { unmount } = render(<RecordAlerts detail={duplicate} canVoid />)
+    expect(screen.getByText("Si es el mismo trabajo, anula uno de los dos.")).toBeTruthy()
+    unmount()
+    render(<RecordAlerts detail={duplicate} canVoid={false} canRequestVoid />)
+    expect(screen.queryByText("Si es el mismo trabajo, anula uno de los dos.")).toBeNull()
+    expect(screen.getByText("Si es el mismo trabajo, pide al jefe de mantención que anule uno de los dos con «Pedir anulación».")).toBeTruthy()
+  })
+
   it("el dato «Hito» sigue en los datos del registro, sin el botón (que vive en el aviso)", () => {
     render(<RecordDataSection detail={detail({
       milestone: { covered: null, due: 80_000, basis: "por_confirmar", reviewCode: "salto_sin_decision", reason: null, decidedByName: null, decidedAt: null },

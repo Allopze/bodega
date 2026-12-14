@@ -63,6 +63,9 @@ export default async function RecordDetailPage({ params, searchParams }: { param
   // Nadie revisa lo que firmó o ejecutó (UI-REG-4): donde iría «Marcar revisado», una línea dice por qué no está.
   const own = isOwnRecord({ registeredBy: detail.registeredById, executorUserId: detail.executorUserId }, session.user.id)
   const mayReview = detail.canAct && can(session, "mant:records:review")
+  const mayVoid = detail.canAct && can(session, "mant:records:void")
+  // La supervisión observa y revisa pero no anula: «Pedir anulación» avisa a quien sí puede (AR-10, D15).
+  const mayRequestVoid = !mayVoid && detail.canAct && can(session, "mant:records:observe") && canObserveRecord(viewer, detail)
   const ownReviewNote = mayReview && own
     ? `${detail.registeredById === session.user.id ? "Lo registraste tú" : "Lo hiciste tú"}: lo revisa otra persona.`
     : null
@@ -90,7 +93,8 @@ export default async function RecordDetailPage({ params, searchParams }: { param
             canObserve={detail.canAct && can(session, "mant:records:observe") && canObserveRecord(viewer, detail)}
             canReview={mayReview && !own}
             ownReviewNote={ownReviewNote}
-            canVoid={detail.canAct && can(session, "mant:records:void")}
+            canVoid={mayVoid}
+            canRequestVoid={mayRequestVoid}
             correctHref={correct}
             queue={queue}
           />
@@ -137,7 +141,7 @@ export default async function RecordDetailPage({ params, searchParams }: { param
         </Callout>
       )}
 
-      <RecordAlerts detail={detail} canConfirmMilestone={detail.canAct && can(session, "mant:schedules:manage")} />
+      <RecordAlerts detail={detail} canConfirmMilestone={detail.canAct && can(session, "mant:schedules:manage")} canVoid={mayVoid} canRequestVoid={mayRequestVoid} />
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
         {/* Orden de lectura: lo que se hizo, luego los datos del registro y, al final, el equipo (el aviso va arriba). */}

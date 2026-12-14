@@ -1,7 +1,7 @@
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
 import ExcelJS from "exceljs"
-import { eq, inArray } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -47,7 +47,7 @@ const { loadFleet } = await import("@/lib/services/mantencion/fleet")
 const { filterFleet } = await import("@/lib/services/mantencion/equipment-list")
 const { countPendingReview, fleetScopeFor, loadRecordSeries } = await import("@/lib/services/mantencion/panel")
 const { exportRecords } = await import("@/lib/services/mantencion/export-records")
-const { voidRecord } = await import("@/lib/services/mantencion/record-lifecycle")
+const { observeRecord, replyObservation, requestVoidRecord, voidRecord, VOID_REQUEST_ENTITY } = await import("@/lib/services/mantencion/record-lifecycle")
 const { getRecordPdf, pdfMutableFingerprint, pdfRevision, pdfStorageName } = await import("@/lib/services/mantencion/record-pdf")
 const { createMantencionFilePath } = await import("@/lib/storage/config")
 
@@ -951,5 +951,132 @@ describe("alcance de la revisión (UI-REG-4, UI-REG-7, UI-REG-22)", () => {
       const firstKm = units.indexOf("km")
       expect(lastHours).toBeLessThan(firstKm)
     }
+  })
+})
+
+describe("avisos del ciclo del registro (MEC-AV-1, AR-10)", () => {
+  // Registros nuevos de Biodiversa, para no mover la revisión de los que miden las pruebas de arriba. La firmó Deivis y la
+  // ejecutó Javier: los dos son «quien firmó o ejecutó» y los dos se enteran.
+  const OBS = "rec-av-obs"
+  const VOID = "rec-av-void"
+  const REQ = "rec-av-req"
+  const ARA = "rec-av-ara"
+  // Las pruebas de arriba también anulan registros y esos avisos quedan en la tabla: aquí sólo cuentan los de estos cuatro.
+  const mine = [OBS, VOID, REQ, ARA]
+  const noticesOf = async (type: string) => (await testDb.select().from(schema.notifications)).filter((notice) => notice.type === type && mine.includes(notice.entityId ?? ""))
+  const recipientsOf = async (type: string) => (await noticesOf(type)).map((notice) => notice.userId).sort()
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
+
+  beforeAll(async () => {
+    const base = { kind: "C" as const, vehicleId: IDS.truckBio, worksiteId: IDS.wsBio, worksiteName: "Biodiversa", unit: "km" as const, registeredBy: IDS.mecBio2, executorUserId: IDS.mecBio, executorName: "Javier Roa", executorKind: "otro_mecanico" as const, snapshotCode: "KA-135", snapshotPlate: "RBYD-98", reading: 11_000, workDate: daysAgo(1) }
+    await insertRecord({ ...base, id: OBS, folio: "MC-BIO-0101" })
+    await insertRecord({ ...base, id: VOID, folio: "MC-BIO-0102", reading: 11_010 })
+    await insertRecord({ ...base, id: REQ, folio: "MC-BIO-0103", reading: 11_020 })
+    await insertRecord({ ...base, id: ARA, folio: "MC-ARA-0101", vehicleId: IDS.truckAra, worksiteId: IDS.wsAra, worksiteName: "Arauco", snapshotCode: "KA-300", snapshotPlate: "GHJK-34", reading: 10_000 })
+    // Javier tiene la app del mecánico conectada; Deivis no.
+    await testDb.insert(schema.mantDeviceCredentials).values({ id: "cred-av-1", userId: IDS.mecBio, deviceId: "dev-av-1", tokenHash: "hash-av-1", expiresAt: new Date(Date.now() + 86_400_000).toISOString() })
+  })
+
+  it("observar avisa al mecánico: a su app si la tiene y al PC si no, sin avisarle a quien observó", async () => {
+    const outcome = await observeRecord({ recordId: OBS, text: "Falta la lectura del horómetro en la foto", viewer: await viewerOf(IDS.supBio) })
+    expect(outcome).toMatchObject({ ok: true, notify: [{ event: "observed", recordId: OBS, actorUserId: IDS.supBio }] })
+    await vi.waitFor(async () => expect(await recipientsOf("mant_record_observed")).toEqual([IDS.mecBio, IDS.mecBio2].sort()))
+    const notices = await noticesOf("mant_record_observed")
+    const byUser = Object.fromEntries(notices.map((notice) => [notice.userId, notice]))
+    expect(byUser[IDS.mecBio]!.entityHref).toBe("/m/mantencion")
+    expect(byUser[IDS.mecBio2]!.entityHref).toBe(`/mantencion/registros/${OBS}`)
+    expect(byUser[IDS.mecBio]).toMatchObject({ title: "Observaron tu registro MC-BIO-0101", entityType: "mant_record", entityId: OBS })
+    expect(byUser[IDS.mecBio]!.body).toContain("KA-135 · Camión")
+    expect(byUser[IDS.mecBio]!.body).toContain("«Falta la lectura del horómetro en la foto»")
+    // Un aviso por observación: la clave lleva el id de la observación.
+    const [observation] = await testDb.select().from(schema.mantRecordObservations).where(eq(schema.mantRecordObservations.recordId, OBS))
+    expect(notices.map((notice) => notice.dedupeKey)).toEqual([`mant-record:observed:${observation!.id}`, `mant-record:observed:${observation!.id}`])
+  })
+
+  it("una observación rechazada (sin permiso, otra faena) no avisa a nadie", async () => {
+    const before = (await noticesOf("mant_record_observed")).length
+    expect((await observeRecord({ recordId: ARA, text: "Revisar el torque", viewer: await viewerOf(IDS.supBio) })).ok).toBe(false)
+    expect((await observeRecord({ recordId: OBS, text: "Revisar el torque", viewer: await viewerOf(IDS.mecBio) })).ok).toBe(false)
+    await settle()
+    expect((await noticesOf("mant_record_observed")).length).toBe(before)
+  })
+
+  it("responder avisa a quien observó, al PC; repetir la respuesta no repite el aviso", async () => {
+    const [observation] = await testDb.select().from(schema.mantRecordObservations).where(eq(schema.mantRecordObservations.recordId, OBS))
+    const reply = await replyObservation({ observationId: observation!.id, response: "Ya subí la foto con el horómetro", userId: IDS.mecBio })
+    expect(reply).toMatchObject({ ok: true, notify: [{ event: "replied", observerUserId: IDS.supBio }] })
+    await vi.waitFor(async () => expect(await recipientsOf("mant_record_replied")).toEqual([IDS.supBio]))
+    const [notice] = await noticesOf("mant_record_replied")
+    expect(notice).toMatchObject({ entityHref: `/mantencion/registros/${OBS}`, title: "Respondieron tu observación del registro MC-BIO-0101", dedupeKey: `mant-record:replied:${observation!.id}` })
+    expect(notice!.body).toContain("«Ya subí la foto con el horómetro»")
+
+    // El reintento de la misma respuesta (se perdió la confirmación) es el mismo envío: ni error ni segundo aviso.
+    const again = await replyObservation({ observationId: observation!.id, response: "Ya subí la foto con el horómetro", userId: IDS.mecBio })
+    expect(again.ok).toBe(true)
+    expect(again.notify).toBeUndefined()
+    await settle()
+    expect(await noticesOf("mant_record_replied")).toHaveLength(1)
+  })
+
+  it("anular avisa al mecánico que firmó y al que ejecutó, con el motivo, y no a quien anuló", async () => {
+    const outcome = await voidRecord({ recordId: VOID, reason: "Se registró en el equipo equivocado", viewer: await viewerOf(IDS.jefe) })
+    expect(outcome).toMatchObject({ ok: true, notify: [{ event: "voided", recordId: VOID }] })
+    await vi.waitFor(async () => expect(await recipientsOf("mant_record_voided")).toEqual([IDS.mecBio, IDS.mecBio2].sort()))
+    const notices = await noticesOf("mant_record_voided")
+    expect(notices.find((notice) => notice.userId === IDS.mecBio)!.entityHref).toBe("/m/mantencion")
+    expect(notices.find((notice) => notice.userId === IDS.mecBio2)!.entityHref).toBe(`/mantencion/registros/${VOID}`)
+    expect(notices[0]).toMatchObject({ title: "Se anuló el registro MC-BIO-0102", dedupeKey: `mant-record:voided:${VOID}` })
+    expect(notices[0]!.body).toContain("Motivo: Se registró en el equipo equivocado")
+
+    // Anular dos veces se rechaza y no repite el aviso.
+    expect((await voidRecord({ recordId: VOID, reason: "Se registró en el equipo equivocado", viewer: await viewerOf(IDS.jefe) })).ok).toBe(false)
+    await settle()
+    expect(await noticesOf("mant_record_voided")).toHaveLength(2)
+  })
+
+  it("pedir la anulación avisa a quien anula en la faena, deja el pedido en la bitácora y no toca el registro", async () => {
+    const supervisor = await viewerOf(IDS.supBio)
+    const outcome = await requestVoidRecord({ recordId: REQ, reason: "Es un duplicado del registro MC-BIO-0102", viewer: supervisor })
+    expect(outcome).toMatchObject({ ok: true, message: "Pedido de anulación enviado (MC-BIO-0103).", notify: [{ event: "void_requested", actorUserId: IDS.supBio }] })
+    await vi.waitFor(async () => expect(await recipientsOf("mant_record_void_requested")).toContain(IDS.jefe))
+    const recipients = await recipientsOf("mant_record_void_requested")
+    // Le llega a quien anula (jefatura), no a quien pide ni a los mecánicos.
+    expect(recipients).not.toContain(IDS.supBio)
+    expect(recipients).not.toContain(IDS.mecBio)
+    expect(recipients).not.toContain(IDS.mecBio2)
+    const [notice] = (await noticesOf("mant_record_void_requested")).filter((item) => item.userId === IDS.jefe)
+    expect(notice).toMatchObject({ title: "Piden anular el registro MC-BIO-0103", entityHref: `/mantencion/registros/${REQ}`, dedupeKey: `mant-record:void-requested:${REQ}:${IDS.supBio}` })
+    expect(notice!.body).toContain("Francisco Amestica pide anularlo")
+    expect(notice!.body).toContain("Motivo: Es un duplicado del registro MC-BIO-0102")
+
+    const [record] = await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.id, REQ))
+    expect(record).toMatchObject({ status: "vigente", review: "pendiente" })
+    expect(await testDb.select().from(schema.mantRecordVoids).where(eq(schema.mantRecordVoids.recordId, REQ))).toEqual([])
+    const audits = await testDb.select().from(schema.auditLog).where(and(eq(schema.auditLog.entityType, VOID_REQUEST_ENTITY), eq(schema.auditLog.entityId, REQ)))
+    expect(audits).toHaveLength(1)
+    expect(audits[0]).toMatchObject({ userId: IDS.supBio, reason: "Es un duplicado del registro MC-BIO-0102", worksiteId: IDS.wsBio })
+
+    // Pedirlo otra vez no repite ni el aviso ni la bitácora.
+    const count = (await noticesOf("mant_record_void_requested")).length
+    expect(await requestVoidRecord({ recordId: REQ, reason: "Es un duplicado del registro MC-BIO-0102", viewer: supervisor })).toMatchObject({ ok: true, message: expect.stringContaining("Ya pediste anular") })
+    await settle()
+    expect((await noticesOf("mant_record_void_requested")).length).toBe(count)
+    expect(await testDb.select().from(schema.auditLog).where(and(eq(schema.auditLog.entityType, VOID_REQUEST_ENTITY), eq(schema.auditLog.entityId, REQ)))).toHaveLength(1)
+  })
+
+  it("el pedido respeta permiso, alcance y estado: no existe para quien ya anula, para un mecánico ni para otra faena", async () => {
+    const before = (await noticesOf("mant_record_void_requested")).length
+    expect(await requestVoidRecord({ recordId: REQ, reason: "Es un duplicado del anterior", viewer: await viewerOf(IDS.jefe) })).toMatchObject({ ok: false, message: expect.stringContaining("Puedes anular el registro tú mismo") })
+    expect(await requestVoidRecord({ recordId: REQ, reason: "Es un duplicado del anterior", viewer: await viewerOf(IDS.mecBio) })).toMatchObject({ ok: false, message: "No tienes permiso para pedir la anulación de registros." })
+    // Un registro de otra faena responde como si no existiera.
+    expect(await requestVoidRecord({ recordId: ARA, reason: "Es un duplicado del anterior", viewer: await viewerOf(IDS.supBio) })).toMatchObject({ ok: false, message: "No encontramos ese registro." })
+    expect(await requestVoidRecord({ recordId: "no-existe", reason: "Es un duplicado del anterior", viewer: await viewerOf(IDS.supBio) })).toMatchObject({ ok: false })
+    // El motivo es obligatorio, con el mismo mínimo que la anulación.
+    expect(await requestVoidRecord({ recordId: OBS, reason: "123456789", viewer: await viewerOf(IDS.supBio) })).toMatchObject({ ok: false, field: "reason" })
+    // Un registro ya anulado no se pide anular.
+    expect(await requestVoidRecord({ recordId: VOID, reason: "Es un duplicado del anterior", viewer: await viewerOf(IDS.supBio) })).toMatchObject({ ok: false, message: expect.stringContaining("ya estaba anulado") })
+    await settle()
+    expect((await noticesOf("mant_record_void_requested")).length).toBe(before)
+    expect(await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityType, VOID_REQUEST_ENTITY))).toHaveLength(1)
   })
 })

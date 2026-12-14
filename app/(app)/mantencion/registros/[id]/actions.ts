@@ -7,7 +7,8 @@ import { viewerFromSession } from "@/lib/services/mantencion/access"
 import { exportRecords, type ExportOutcome } from "@/lib/services/mantencion/export-records"
 import { MAX_REVIEW_BATCH } from "@/lib/mantencion/record-review-batch"
 import { confirmRecordMilestone } from "@/lib/services/mantencion/milestones-confirm"
-import { markRecordReviewed, markRecordsReviewed, observeRecord, voidRecord, type MarkRecordsReviewedResult } from "@/lib/services/mantencion/record-lifecycle"
+import { markRecordReviewed, markRecordsReviewed, observeRecord, requestVoidRecord, voidRecord, type MarkRecordsReviewedResult } from "@/lib/services/mantencion/record-lifecycle"
+import { withoutNotify } from "@/lib/services/mantencion/record-notifications"
 import type { MantActionResult } from "@/lib/services/mantencion/result"
 import { revalidateQueueOfRecords } from "@/lib/services/mantencion/queue-revalidation"
 import { parseRecordFilters } from "@/lib/services/mantencion/records-filters"
@@ -44,7 +45,7 @@ export async function observeRecordAction(input: { recordId: string; text: strin
   if (guard.error) return guard.error
   const parsed = observationSchema.safeParse(input)
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa la observación." }
-  const result = await observeRecord({ recordId: parsed.data.recordId, text: parsed.data.text, viewer: viewerFromSession(guard.session) })
+  const result = withoutNotify(await observeRecord({ recordId: parsed.data.recordId, text: parsed.data.text, viewer: viewerFromSession(guard.session) }))
   if (result.ok) await revalidateRecord(parsed.data.recordId)
   return result
 }
@@ -84,9 +85,22 @@ export async function voidRecordAction(input: { recordId: string; reason: string
   if (guard.error) return guard.error
   const parsed = voidSchema.safeParse(input)
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa el motivo.", field: "reason" }
-  const result = await voidRecord({ recordId: parsed.data.recordId, reason: parsed.data.reason, viewer: viewerFromSession(guard.session) })
+  const result = withoutNotify(await voidRecord({ recordId: parsed.data.recordId, reason: parsed.data.reason, viewer: viewerFromSession(guard.session) }))
   if (result.ok) await revalidateRecord(parsed.data.recordId)
   return result
+}
+
+/**
+ * La supervisión de faena (sin `mant:records:void`) pide la anulación (AR-10, D15). Pide `mant:records:observe` EN el
+ * servidor y el servicio vuelve a verificar el alcance sobre ESE registro; no cambia el registro, sólo avisa a quien
+ * anula en la faena, así que no hay nada que refrescar.
+ */
+export async function requestVoidRecordAction(input: { recordId: string; reason: string }): Promise<MantActionResult> {
+  const guard = await guardPermission("mant:records:observe", "/mantencion/registros")
+  if (guard.error) return guard.error
+  const parsed = z.object({ recordId, reason: reasonSchema("por qué debe anularse el registro") }).safeParse(input)
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa el motivo.", field: "reason" }
+  return withoutNotify(await requestVoidRecord({ recordId: parsed.data.recordId, reason: parsed.data.reason, viewer: viewerFromSession(guard.session) }))
 }
 
 /**

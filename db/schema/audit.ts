@@ -163,6 +163,7 @@ export type NotificationType =
   | "mant_record_observed"       // el supervisor observó un registro → el mecánico que lo firmó
   | "mant_record_replied"        // el mecánico respondió la observación → quien observó
   | "mant_record_voided"         // registro anulado → el mecánico que lo firmó
+  | "mant_record_void_requested" // la supervisión pide anular un registro → quien anula en la faena (mant_records_void)
   | "mant_np_status"             // la nota de pedido cambió de estado → quien la pidió
   | "mant_sync_rejected"         // la sincronización rechazó un registro → el mecánico
   | "mant_correction_requested"  // piden corregir un registro firmado → el mecánico
