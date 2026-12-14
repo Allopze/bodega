@@ -16,6 +16,7 @@ import {
   PERMIT_CATEGORY_LABELS,
   PERMIT_CREW_ROLE_LABELS,
   permitCategoryRequiresRiskLink,
+  permitCreateMissing,
   type PermitCategory,
 } from "@/lib/prevention/permits"
 import { linesToArray, toLocalInputValue } from "@/lib/utils"
@@ -168,11 +169,13 @@ export function PermitTypeDialog(control: ControllableDialogProps = {}) {
 
 /* ── Alta de permiso ──────────────────────────────────────────────────────── */
 
-export function NewPermitDialog({ types, worksites, workers, supervisors, ptsOptions = [], ...control }: {
+export function NewPermitDialog({ types, worksites, workers, supervisors, currentUserId, ptsOptions = [], ...control }: {
   types: PermitTypeItem[]
   worksites: { id: string; name: string }[]
   workers: WorkerOption[]
   supervisors: SupervisorOption[]
+  /** D22: quien solicita puede ser su propio supervisor, como sugerencia editable. */
+  currentUserId: string
   /** PTS vigentes (CTL-14): se ofrecen los corporativos y los de la faena elegida. */
   ptsOptions?: PtsOptionItem[]
 } & ControllableDialogProps) {
@@ -182,7 +185,9 @@ export function NewPermitDialog({ types, worksites, workers, supervisors, ptsOpt
   const [workerQuery, setWorkerQuery] = React.useState("")
   const [controls, setControls] = React.useState<{ id: string; description: string; isMandatory: boolean }[]>([])
   const supervisorsFor = (id: string) => supervisors.filter((item) => item.worksiteIds.includes(id))
-  const [supervisorUserId, setSupervisorUserId] = React.useState(supervisorsFor(worksites[0]?.id ?? "")[0]?.id ?? "")
+  // D22: no se adivina al primero de la lista; se sugiere a quien solicita si puede verificar en la faena.
+  const suggestedSupervisor = (id: string) => supervisorsFor(id).find((item) => item.id === currentUserId)?.id ?? ""
+  const [supervisorUserId, setSupervisorUserId] = React.useState(suggestedSupervisor(worksites[0]?.id ?? ""))
   const [defaultStart, setDefaultStart] = React.useState("")
   const [defaultEnd, setDefaultEnd] = React.useState("")
   const [riskOptions, setRiskOptions] = React.useState<RiskLinkOption[]>([])
@@ -208,6 +213,7 @@ export function NewPermitDialog({ types, worksites, workers, supervisors, ptsOpt
     ? eligible.filter((worker) => `${worker.name} ${worker.position ?? ""}`.toLocaleLowerCase("es-CL").includes(query))
     : eligible
   const crewCount = Object.keys(crew).length
+  const missing = permitCreateMissing({ typeId, worksiteId, supervisorUserId, riskRequired, riskCount: riskIds.length })
 
   // Los peligros son de la MIPER vigente de la faena elegida: al cambiarla se
   // vuelven a pedir, y lo marcado de la anterior se descarta.
@@ -231,7 +237,7 @@ export function NewPermitDialog({ types, worksites, workers, supervisors, ptsOpt
     setCrew({}) // la cuadrilla anterior pertenece a la faena anterior
     // El supervisor también es de la faena: uno que no verifica en la nueva
     // sería rechazado por el servicio al enviar.
-    setSupervisorUserId(supervisorsFor(value)[0]?.id ?? "")
+    setSupervisorUserId(suggestedSupervisor(value))
   }
 
   function toggleWorker(workerId: string, checked: boolean) {
@@ -275,9 +281,9 @@ export function NewPermitDialog({ types, worksites, workers, supervisors, ptsOpt
           <DialogHeader>
             <DialogTitle>Nuevo permiso de trabajo</DialogTitle>
             <DialogDescription>
-              Nace en borrador. El <PreventionTerm term="AST" />/<PreventionTerm term="JSA" /> se precarga con los peligros
-              y controles de la MIPER que vincules; los aislamientos y las mediciones se registran después, desde el
-              detalle del permiso.
+              Nace en borrador. El <PreventionTerm term="AST" />/<PreventionTerm term="JSA" /> se precarga con un paso por cada
+              peligro de la MIPER que vincules y tenga controles; los que no los tengan se escriben a mano en la ficha.
+              Los aislamientos y las mediciones se registran después, desde el detalle del permiso.
             </DialogDescription>
           </DialogHeader>
 
@@ -312,7 +318,7 @@ export function NewPermitDialog({ types, worksites, workers, supervisors, ptsOpt
           </Field>
 
           <div className="grid gap-3 md:grid-cols-2">
-            <Field label="Supervisor" hint={supervisorsFor(worksiteId).length === 0 ? "Nadie con permiso de verificar está asignado a esta faena." : undefined}>
+            <Field label="Supervisor" hint={supervisorsFor(worksiteId).length === 0 ? "Nadie con permiso de verificar está asignado a esta faena." : supervisorUserId === currentUserId ? "Tú, como solicitante. Puedes elegir a otra persona." : undefined}>
               <Select value={supervisorUserId} onValueChange={setSupervisorUserId}><SelectTrigger><SelectValue placeholder="Selecciona supervisor" /></SelectTrigger><SelectContent>{supervisorsFor(worksiteId).map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent></Select><input type="hidden" name="supervisorUserId" value={supervisorUserId} />
             </Field>
             <Field label="Procedimiento de trabajo seguro (PTS)" hint={ptsForWorksite.length === 0 ? "No hay un PTS vigente para esta faena." : "Opcional. Sólo PTS vigentes."}>
@@ -405,7 +411,8 @@ export function NewPermitDialog({ types, worksites, workers, supervisors, ptsOpt
           </div>
 
           {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
-          <DialogFooter><Button type="submit" disabled={operation.pending || !typeId || !worksiteId || (riskRequired && riskIds.length === 0)}>Crear permiso</Button></DialogFooter>
+          {missing.length > 0 && <p id="permit-create-missing" className="text-sm text-[var(--color-text-subtle)]">Falta: {missing.join(", ")}.</p>}
+          <DialogFooter><Button type="submit" disabled={operation.pending || missing.length > 0} aria-describedby={missing.length > 0 ? "permit-create-missing" : undefined}>Crear permiso</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
@@ -421,13 +428,14 @@ export function NewPermitDialog({ types, worksites, workers, supervisors, ptsOpt
  * su gateo: el tipo es catálogo (`permits:manage`); el permiso exige
  * `permits:request` y al menos un tipo activo y una faena.
  */
-export function PermitCreateButton({ canManage, canRequest, types, worksites, workers, supervisors, ptsOptions = [] }: {
+export function PermitCreateButton({ canManage, canRequest, types, worksites, workers, supervisors, currentUserId, ptsOptions = [] }: {
   canManage: boolean
   canRequest: boolean
   types: PermitTypeItem[]
   worksites: { id: string; name: string }[]
   workers: WorkerOption[]
   supervisors: SupervisorOption[]
+  currentUserId: string
   ptsOptions?: PtsOptionItem[]
 }) {
   const choices: CreateChoice[] = []
@@ -437,7 +445,7 @@ export function PermitCreateButton({ canManage, canRequest, types, worksites, wo
     description: "Solicitud para una tarea crítica, con cuadrilla, AST y controles.",
     icon: <FileText size={18} />,
     soloLabel: "Nuevo permiso",
-    render: (state) => <NewPermitDialog types={types} worksites={worksites} workers={workers} supervisors={supervisors} ptsOptions={ptsOptions} {...state} />,
+    render: (state) => <NewPermitDialog types={types} worksites={worksites} workers={workers} supervisors={supervisors} currentUserId={currentUserId} ptsOptions={ptsOptions} {...state} />,
   })
   if (canManage) choices.push({
     key: "tipo",

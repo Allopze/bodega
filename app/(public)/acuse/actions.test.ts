@@ -61,4 +61,23 @@ describe("submitPublicAcknowledgement", () => {
     expect(mocks.recordFailure).toHaveBeenCalledTimes(1)
     expect(mocks.recordSuccessForTelemetry).not.toHaveBeenCalled()
   })
+
+  /*
+   * OFF-7 (D53): el teléfono reintenta solo un acuse tocado sin señal, y el primer envío pudo haber llegado. El servicio
+   * contesta ok al reintento de un acuse ya registrado por enlace; la acción lo entrega como éxito, con los mismos datos, y no
+   * lo cuenta como intento fallido (sumaría al límite de tasa de la IP de quien volvió a tener señal).
+   */
+  it("OFF-7: reintentar un acuse ya registrado es éxito y no suma intentos fallidos", async () => {
+    mocks.acknowledge.mockResolvedValue(undefined)
+    mocks.recordSuccessForTelemetry.mockResolvedValue(undefined)
+
+    const primero = await submitPublicAcknowledgement({ ok: false, message: "" }, form())
+    const reintento = await submitPublicAcknowledgement({ ok: false, message: "" }, form())
+
+    expect(primero).toEqual({ ok: true, message: "Acuse registrado. Gracias." })
+    expect(reintento).toEqual(primero)
+    expect(mocks.acknowledge).toHaveBeenCalledTimes(2)
+    expect(mocks.acknowledge).toHaveBeenNthCalledWith(2, { crewId: "crew-1", token: "tok-1" }, expect.objectContaining({ ip: "203.0.113.7" }))
+    expect(mocks.recordFailure).not.toHaveBeenCalled()
+  })
 })

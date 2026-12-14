@@ -9,7 +9,12 @@ import { acknowledgePermitCrewByPublicToken } from "@/lib/services/prevention-pe
 import { safeActionMessage } from "@/lib/action-error"
 import { logger } from "@/lib/logger"
 
-export interface PublicAckState { ok: boolean; message: string }
+export interface PublicAckState {
+  ok: boolean
+  message: string
+  /** Sólo lo fija el cliente (`runFormAction`) cuando la petición ni siquiera llegó al servidor: la acción nunca lo devuelve. */
+  offline?: boolean
+}
 
 /**
  * `CAP-002` / `PER-002` (auditoría 2026-09-14): la Server Action de la vía de

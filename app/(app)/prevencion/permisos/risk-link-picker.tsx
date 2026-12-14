@@ -4,6 +4,7 @@ import * as React from "react"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
+import { buildJsaStepsFromRisks } from "@/lib/prevention/permits"
 
 /** Un peligro de la MIPER vigente de la faena, tal como lo entrega `listPermitRiskOptionsAction`. */
 export interface RiskLinkOption {
@@ -62,7 +63,7 @@ export function RiskLinkPicker({ options, selected, onChange, loading, error, re
         {required
           ? "Este tipo de permiso exige al menos un peligro. "
           : "Opcional para este tipo. "}
-        El primero que marques es el peligro principal, y el AST se precarga con sus controles.
+        El primero que marques es el peligro principal. El AST se precarga con un paso por cada peligro que tenga controles en la matriz; los demás los escribes tú en la ficha.
       </p>
       {loading ? (
         <p role="status" className="text-xs text-[var(--color-text-subtle)]">Cargando los peligros de la matriz…</p>
@@ -84,6 +85,7 @@ export function RiskLinkPicker({ options, selected, onChange, loading, error, re
             {shown.length === 0 && <p className="px-3 py-2 text-xs text-[var(--color-text-subtle)]">Ningún peligro coincide con la búsqueda.</p>}
             {shown.map((option) => {
               const position = selected.indexOf(option.id)
+              const preloads = buildJsaStepsFromRisks([option]).length > 0
               return (
                 <div key={option.id} className="flex items-start gap-2 border-b border-[var(--color-border)] px-3 py-2 text-sm last:border-b-0">
                   <Checkbox
@@ -97,6 +99,7 @@ export function RiskLinkPicker({ options, selected, onChange, loading, error, re
                     {option.risk && <span className="block text-xs text-[var(--color-text-subtle)]">{option.risk}</span>}
                   </span>
                   {position === 0 && <MetaBadge meta={{ label: "Principal", variant: "info" }} />}
+                  <MetaBadge meta={preloads ? { label: "Precarga el AST", variant: "success" } : { label: "Sin controles: AST a mano", variant: "warning" }} />
                   {option.levelLabel && <MetaBadge meta={{ label: option.levelLabel, variant: levelVariant(option.level) }} />}
                 </div>
               )

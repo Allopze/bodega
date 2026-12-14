@@ -13,11 +13,11 @@ import {
   type EstadoPpa,
 } from "@/lib/ppa/types"
 import {
-  getUserIdsWithPermissionForWorksite,
   notifyManyUser,
   notifyAfterCommit,
 } from "@/lib/services/notifications"
 import { logger } from "@/lib/logger"
+import { resolveWorksiteOwners } from "@/lib/services/notification-owners"
 import { recordOperationalActivity } from "@/lib/services/operational-activity"
 import { derivePpaPublicToken, hashPpaPublicToken, resolvePpaPublicToken } from "./public-token"
 import { verifyPpaWorksiteAccessToken } from "./worksite-access-token"
@@ -254,7 +254,7 @@ export async function createPpaSubmission(
   if (!replayed && evaluation.stop) {
     notifyAfterCommit(async () => {
       try {
-        const reviewerIds = await getUserIdsWithPermissionForWorksite("ppa:review", data.worksiteId)
+        const reviewerIds = await resolveWorksiteOwners("ppa_review", data.worksiteId)
         if (reviewerIds.length > 0) {
           await notifyManyUser(reviewerIds, {
             type:       "ppa_stopped",
@@ -263,6 +263,7 @@ export async function createPpaSubmission(
             entityType: "ppa",
             entityId:   id,
             entityHref: `/prevencion/ppa/${id}`,
+            dedupeKey:  `ppa:stopped:${id}`,
           })
         }
       } catch (err) {

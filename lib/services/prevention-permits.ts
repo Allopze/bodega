@@ -12,6 +12,7 @@ import {
   preventionPermitRiskLinks,
   preventionPermitTypes,
   preventionWorkPermits,
+  auditLog,
   users,
   workers,
   worksites,
@@ -22,6 +23,7 @@ import { nextCodeTx } from "@/lib/code-sequences"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
 import { getUserIdsWithPermissionForWorksite } from "@/lib/services/notification-targeting"
+import { resolveWorksiteOwners } from "@/lib/services/notification-owners"
 import { notifyManyUser } from "@/lib/services/notifications"
 import {
   assertLiftingPlanReady,
@@ -47,6 +49,7 @@ import {
   mergePermitControls,
   permitCategoryRequiresRiskLink,
   permitCrewAckWindow,
+  permitTransitionReasonRule,
   plannedDurationHours,
   PERMIT_TRANSITIONS,
   type PermitBlocker,
@@ -145,16 +148,17 @@ type PermitRow = typeof preventionWorkPermits.$inferSelect
  *
  * - Enviar a aprobación → quienes pueden aprobar EN ESA faena. Sin esto el
  *   aprobador descubría el permiso abriendo la bandeja.
- * - Aprobado → solicitante y supervisor: son quienes lo llevan a terreno.
- * - Suspendido → solicitante y supervisor: suspender es detener el trabajo, y
- *   quien está en terreno tiene que saberlo ya. Incluye la suspensión automática
- *   por vencimiento (`actorUserId` nulo).
+ * - Aprobado → quienes pueden habilitarlo (`permits:activate`, D8: Prevención) y, aparte,
+ *   solicitante y supervisor, que lo llevan a terreno pero no lo habilitan: a ellos el aviso
+ *   les dice quién lo habilita, no que lo habiliten ellos (A14).
+ * - Suspendido → lo mismo: solicitante y supervisor saben que el trabajo debe detenerse y
+ *   quienes pueden reanudarlo (F83) reciben su propio aviso. Incluye la suspensión
+ *   automática por vencimiento (`actorUserId` nulo).
  *
  * Nunca se avisa a quien ejecutó el acto: ya lo sabe.
  */
 async function notifyPermitTransition(permit: PermitRow, toStatus: string, actorUserId: string | null) {
-  const exceptActor = (ids: (string | null)[]) =>
-    [...new Set(ids.filter((id): id is string => Boolean(id) && id !== actorUserId))]
+  const exceptActor = (ids: (string | null)[]) => withoutActor(ids, actorUserId)
   const base = {
     type: "system_alert" as const,
     entityType: "work_permit",
@@ -163,11 +167,12 @@ async function notifyPermitTransition(permit: PermitRow, toStatus: string, actor
   }
 
   if (toStatus === "pending_approval") {
+    // Quien solicitó no puede aprobar su propio permiso (segregación) y quien lo envió ya lo sabe: ninguno
+    // cuenta como titular al elegir nivel. Si el único titular local era uno de ellos, el aviso sube al global.
     // Un fallo de lectura no tumba la transición ya confirmada: sin destinatarios, no hay aviso.
-    const approvers = await getUserIdsWithPermissionForWorksite("prevention:permits:approve", permit.worksiteId)
-      .catch((error) => { logger.error({ err: error }, "[permits] no se pudo notificar (permiso por aprobar)"); return [] })
-    // Quien solicitó no puede aprobar su propio permiso (segregación).
-    const targets = exceptActor(approvers).filter((id) => id !== permit.requestedByUserId)
+    const targets = await resolveWorksiteOwners("permit_approve", permit.worksiteId, {
+      excludeBeforeLevel: [permit.requestedByUserId, actorUserId],
+    }).catch((error) => { logger.error({ err: error }, "[permits] no se pudo notificar (permiso por aprobar)"); return [] as string[] })
     await notifyManyUser(targets, {
       ...base,
       title: "Permiso de trabajo por aprobar",
@@ -176,20 +181,98 @@ async function notifyPermitTransition(permit: PermitRow, toStatus: string, actor
     })
   }
   if (toStatus === "approved") {
-    await notifyManyUser(exceptActor([permit.requestedByUserId, permit.supervisorUserId]), {
+    const activators = await permitActivators(permit, actorUserId)
+    const carriers = exceptActor([permit.requestedByUserId, permit.supervisorUserId]).filter((id) => !activators.includes(id))
+    await notifyManyUser(carriers, {
       ...base,
       title: "Permiso de trabajo aprobado",
-      body: `${permit.code} · ${permit.location}. Falta habilitarlo en terreno antes de iniciar.`,
+      body: `${permit.code} · ${permit.location}. Aprobado: lo habilita Prevención antes de iniciar.`,
       dedupeKey: `permit:approved:${permit.id}:${permit.version}`,
+    })
+    await notifyManyUser(activators, {
+      ...base,
+      title: "Permiso de trabajo por habilitar",
+      body: `${permit.code} · ${permit.location}: aprobado. Falta habilitarlo (controles, acuses y mediciones) antes de iniciar.`,
+      dedupeKey: `permit:approved-activate:${permit.id}:${permit.version}`,
     })
   }
   if (toStatus === "suspended") {
-    await notifyManyUser(exceptActor([permit.requestedByUserId, permit.supervisorUserId]), {
+    const activators = await permitActivators(permit, actorUserId)
+    const carriers = exceptActor([permit.requestedByUserId, permit.supervisorUserId]).filter((id) => !activators.includes(id))
+    const reason = permit.suspensionReason ?? "sin motivo declarado"
+    await notifyManyUser(carriers, {
       ...base,
       title: "Permiso de trabajo suspendido",
-      body: `${permit.code} · ${permit.location}: ${permit.suspensionReason ?? "sin motivo declarado"}. El trabajo debe detenerse.`,
+      // Por vencimiento (sin actor) no hay reanudación posible: no se promete.
+      body: `${permit.code} · ${permit.location}: ${reason}. El trabajo debe detenerse.${actorUserId === null ? "" : " Lo reanuda Prevención."}`,
       dedupeKey: `permit:suspended:${permit.id}:${permit.version}`,
     })
+    await notifyManyUser(activators, {
+      ...base,
+      title: "Permiso de trabajo detenido",
+      // Un permiso suspendido por vencimiento ya no se puede habilitar (la ventana venció y no se extiende desde
+      // suspendido): decirle a Prevención «reanúdalo» sería mandarla a un bloqueo.
+      body: actorUserId === null
+        ? `${permit.code} · ${permit.location}: venció su ventana autorizada y se detuvo solo. Ya no se puede reanudar: ciérralo o, si el trabajo sigue, pide un permiso nuevo.`
+        : `${permit.code} · ${permit.location}: ${reason}. El trabajo está detenido; reanúdalo desde la ficha cuando se resuelva la causa.`,
+      dedupeKey: `permit:suspended-activate:${permit.id}:${permit.version}`,
+    })
+  }
+}
+
+/** Destinatarios sin repetir y sin quien ejecutó el acto: ya lo sabe. */
+function withoutActor(ids: readonly (string | null)[], actorUserId: string | null): string[] {
+  return [...new Set(ids.filter((id): id is string => Boolean(id) && id !== actorUserId))]
+}
+
+/**
+ * Quiénes pueden habilitar o reanudar el permiso en su faena (D8, D3): los titulares locales de `permits:activate` y,
+ * si no hay, los globales (`resolveWorksiteOwners`, la regla de dueño de todos los avisos de traspaso). Quien ejecutó el
+ * acto se saca después de resolver. Un fallo de lectura no tumba la transición ya confirmada: sin destinatarios, no hay aviso.
+ */
+async function permitActivators(permit: PermitRow, actorUserId: string | null): Promise<string[]> {
+  return resolveWorksiteOwners("permit_activate", permit.worksiteId, { exclude: actorUserId ? [actorUserId] : [] })
+    .catch((error) => { logger.error({ err: error }, "[permits] no se pudo resolver quién habilita el permiso"); return [] as string[] })
+}
+
+/**
+ * PV-8 (F87): cuando acusa el ÚLTIMO integrante de la cuadrilla, quien armó el permiso se entera. Antes el acuse
+ * quedaba en silencio: el solicitante y el supervisor tenían que abrir la ficha a mirar el contador, y Prevención no sabía
+ * que un permiso aprobado ya tenía a toda la cuadrilla enterada.
+ *
+ * Va después del commit y con `dedupeKey` por versión del permiso: el acuse no sube la versión, así que un reintento no
+ * duplica el aviso, y si luego se cambia la cuadrilla (otra versión) y vuelven a acusar todos, avisa de nuevo. Un permiso
+ * `approved` suma a quienes pueden habilitarlo (`permits:activate`): es lo que sigue.
+ */
+async function notifyCrewAcknowledged(permit: PermitRow, crewCount: number, actorUserId: string | null) {
+  const base = {
+    type: "system_alert" as const,
+    entityType: "work_permit",
+    entityId: permit.id,
+    entityHref: `/prevencion/permisos/${permit.id}`,
+    dedupeKey: `permit:crew-acked:${permit.id}:v${permit.version}`,
+  }
+  const activators = permit.status === "approved" ? await permitActivators(permit, actorUserId) : []
+  const carriers = withoutActor([permit.requestedByUserId, permit.supervisorUserId], actorUserId).filter((id) => !activators.includes(id))
+  const crew = crewCount === 1 ? "el integrante de la cuadrilla ya acusó" : `los ${crewCount} integrantes de la cuadrilla ya acusaron`
+  await notifyManyUser(carriers, {
+    ...base,
+    title: "Cuadrilla completa: todos acusaron el AST",
+    body: `${permit.code} · ${permit.location}: ${crew} el AST.${permit.status === "approved" ? " Falta que Prevención lo habilite." : ""}`,
+  })
+  await notifyManyUser(activators, {
+    ...base,
+    title: "Permiso de trabajo: cuadrilla completa",
+    body: `${permit.code} · ${permit.location}: toda la cuadrilla acusó el AST. Revisa los demás controles y habilítalo.`,
+  })
+}
+
+/** El acuse ya está guardado: un fallo del aviso queda en el log y no lo convierte en error (ver `acuse/actions.ts`). */
+async function notifyCrewAcknowledgedSafely(permit: PermitRow, crewCount: number, actorUserId: string | null) {
+  try {
+    await notifyCrewAcknowledged(permit, crewCount, actorUserId)
+  } catch (error) {
+    logger.error({ err: error }, "[permits] no se pudo avisar que la cuadrilla completó el acuse")
   }
 }
 
@@ -721,6 +804,25 @@ export async function evaluatePermitReadiness(permitId: string, access: PermitAc
   })
 }
 
+/**
+ * D21: ¿el cierre exige resumen? Sí si el permiso pasó por una suspensión (manual o
+ * automática, ambas quedan en la bitácora con `toStatus`) o tiene una medición fuera de rango.
+ */
+export async function permitCloseNeedsSummary(permitId: string, client: Client = db): Promise<boolean> {
+  const [suspended, outOfRange] = await Promise.all([
+    client.select({ id: auditLog.id }).from(auditLog).where(and(
+      eq(auditLog.entityType, "permit:permit"),
+      eq(auditLog.entityId, permitId),
+      sql`${auditLog.newState}::jsonb ->> 'toStatus' = 'suspended'`,
+    )).limit(1),
+    client.select({ id: preventionPermitMeasurements.id }).from(preventionPermitMeasurements).where(and(
+      eq(preventionPermitMeasurements.permitId, permitId),
+      eq(preventionPermitMeasurements.withinRange, false),
+    )).limit(1),
+  ])
+  return suspended.length > 0 || outOfRange.length > 0
+}
+
 const TRANSITION_PERMISSION: Record<string, string> = {
   pending_approval: "prevention:permits:request",
   approved: "prevention:permits:approve",
@@ -806,6 +908,16 @@ export async function transitionWorkPermit(input: unknown, access: PermitAccess)
       }
     }
 
+    const rule = permitTransitionReasonRule({
+      fromStatus: permit.status,
+      toStatus: data.toStatus,
+      closeNeedsSummary: data.toStatus === "closed" ? await permitCloseNeedsSummary(permit.id, tx) : false,
+    })
+    const reason = data.reason || rule.defaultReason || ""
+    if (rule.required && reason.length < 10) {
+      throw new Error("Escribe el motivo (mínimo 10 caracteres): este paso lo exige para dejar constancia.")
+    }
+
     const now = nowIso()
     const patch: Record<string, unknown> = {
       status: data.toStatus,
@@ -814,17 +926,17 @@ export async function transitionWorkPermit(input: unknown, access: PermitAccess)
     }
     if (data.toStatus === "pending_approval") patch.submittedAt = now
     if (data.toStatus === "approved") { patch.approvedByUserId = access.userId; patch.approvedAt = now }
-    if (data.toStatus === "rejected") { patch.rejectionReason = data.reason }
+    if (data.toStatus === "rejected") { patch.rejectionReason = reason }
     if (data.toStatus === "active") { patch.activatedByUserId = access.userId; patch.activatedAt = now; patch.suspendedAt = null; patch.suspendedByUserId = null; patch.suspensionReason = null }
-    if (data.toStatus === "suspended") { patch.suspendedByUserId = access.userId; patch.suspendedAt = now; patch.suspensionReason = data.reason }
-    if (data.toStatus === "closed") { patch.closedByUserId = access.userId; patch.closedAt = now; patch.closureSummary = data.reason }
-    if (data.toStatus === "cancelled") { patch.cancelledByUserId = access.userId; patch.cancelledAt = now; patch.cancellationReason = data.reason }
+    if (data.toStatus === "suspended") { patch.suspendedByUserId = access.userId; patch.suspendedAt = now; patch.suspensionReason = reason }
+    if (data.toStatus === "closed") { patch.closedByUserId = access.userId; patch.closedAt = now; patch.closureSummary = reason }
+    if (data.toStatus === "cancelled") { patch.cancelledByUserId = access.userId; patch.cancelledAt = now; patch.cancellationReason = reason }
 
     const [updated] = await tx.update(preventionWorkPermits).set(patch)
       .where(and(eq(preventionWorkPermits.id, permit.id), eq(preventionWorkPermits.version, data.expectedVersion)))
       .returning()
     if (!updated) throw new Error("El permiso cambió mientras lo editabas. Recarga y reintenta.")
-    await history(tx, { permitId: permit.id, changeType: "status", fromStatus: permit.status, toStatus: data.toStatus, reason: data.reason, beforeState: permit, afterState: updated, actorUserId: access.userId })
+    await history(tx, { permitId: permit.id, changeType: "status", fromStatus: permit.status, toStatus: data.toStatus, reason, beforeState: permit, afterState: updated, actorUserId: access.userId })
     return updated
   })
 
@@ -889,12 +1001,25 @@ export async function loadPermitAstSource(executor: DB | Tx, permitId: string): 
   return { steps, controls }
 }
 
+/**
+ * ¿Con este acuse ya no queda nadie sin acusar? Se lee dentro de la misma transacción: la fila del permiso está
+ * bloqueada, así que los acuses se serializan y exactamente uno ve «ninguno pendiente». Devuelve el tamaño de la
+ * cuadrilla cuando fue el último (PV-8) y `null` si faltan integrantes.
+ */
+async function crewSizeIfAllAcknowledged(tx: Tx, permitId: string): Promise<number | null> {
+  const [counts] = await tx.select({
+    total: sql<number>`count(*)::int`,
+    pending: sql<number>`(count(*) FILTER (WHERE ${preventionPermitCrew.acknowledgedAt} IS NULL))::int`,
+  }).from(preventionPermitCrew).where(eq(preventionPermitCrew.permitId, permitId))
+  return counts && counts.total > 0 && counts.pending === 0 ? counts.total : null
+}
+
 /** Acuse del propio integrante de la cuadrilla sobre el AST y los controles. */
 export async function acknowledgePermitCrew(input: unknown, access: PermitAccess) {
   requireAccess(access, "prevention:permits:view")
   const data = permitCrewAckSchema.parse(input)
 
-  return db.transaction(async (tx) => {
+  const { crew, completedBy } = await db.transaction(async (tx) => {
     const [row] = await tx.select({
       crew: preventionPermitCrew,
       permit: preventionWorkPermits,
@@ -926,8 +1051,12 @@ export async function acknowledgePermitCrew(input: unknown, access: PermitAccess
       acknowledgementChannel: "account",
     }).where(and(eq(preventionPermitCrew.id, row.crew.id), sql`${preventionPermitCrew.acknowledgedAt} IS NULL`)).returning()
     if (!updated) throw new Error("Este integrante ya acusó el permiso.")
-    return updated
+    const crewSize = await crewSizeIfAllAcknowledged(tx, row.permit.id)
+    return { crew: updated, completedBy: crewSize === null ? null : { permit: row.permit, crewSize } }
   })
+  // PV-8: después del commit, y sólo con el acuse que completó la cuadrilla.
+  if (completedBy) await notifyCrewAcknowledgedSafely(completedBy.permit, completedBy.crewSize, access.userId)
+  return crew
 }
 
 /**
@@ -962,7 +1091,7 @@ export async function acknowledgePermitCrewByPublicToken(
   if (tokenStatus === "expired") throw new Error(PREVENTION_ACK_EXPIRED_MESSAGE)
   if (tokenStatus !== "valid") throw new Error(NOT_FOUND)
 
-  return db.transaction(async (tx) => {
+  const { crew, completedBy } = await db.transaction(async (tx) => {
     const [row] = await tx.select({
       crew: preventionPermitCrew,
       permit: preventionWorkPermits,
@@ -972,7 +1101,15 @@ export async function acknowledgePermitCrewByPublicToken(
       .where(eq(preventionPermitCrew.id, crewId)).limit(1)
       .for("update") // PREV-M06: ver `acknowledgePermitCrew`.
     if (!row) throw new Error(NOT_FOUND)
-    if (row.crew.acknowledgedAt) throw new Error("Este integrante ya acusó el permiso.")
+    if (row.crew.acknowledgedAt) {
+      // OFF-7 (D53): un acuse tocado sin señal se reintenta solo desde el teléfono, y puede que el primer envío SÍ llegó
+      // (se cayó la respuesta, no la petición). Si el acuse previo fue por este mismo enlace, el reintento es el mismo
+      // acuse: se responde ok con el registro de la primera vez (su hora, la del servidor), sin tocarlo ni avisar de nuevo.
+      // Va ANTES de la ventana: el permiso pudo cerrarse entre el primer envío y el reintento, y eso no invalida lo ya
+      // acusado. Un acuse previo con cuenta sí es otro canal: sigue siendo «ya acusó».
+      if (row.crew.acknowledgementChannel === "public_token") return { crew: row.crew, completedBy: null }
+      throw new Error("Este integrante ya acusó el permiso.")
+    }
     assertPermitAckWindowOpen(row.permit.status)
 
     const now = nowIso()
@@ -988,8 +1125,12 @@ export async function acknowledgePermitCrewByPublicToken(
       acknowledgementUserAgent: context.userAgent ?? null,
     }).where(and(eq(preventionPermitCrew.id, row.crew.id), sql`${preventionPermitCrew.acknowledgedAt} IS NULL`)).returning()
     if (!updated) throw new Error("Este integrante ya acusó el permiso.")
-    return updated
+    const crewSize = await crewSizeIfAllAcknowledged(tx, row.permit.id)
+    return { crew: updated, completedBy: crewSize === null ? null : { permit: row.permit, crewSize } }
   })
+  // PV-8: no hay usuario que excluir (acusó por enlace, sin cuenta).
+  if (completedBy) await notifyCrewAcknowledgedSafely(completedBy.permit, completedBy.crewSize, null)
+  return crew
 }
 
 /**

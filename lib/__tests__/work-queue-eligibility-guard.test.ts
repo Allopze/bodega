@@ -25,4 +25,11 @@ describe("elegibilidad de la cola", () => {
   it("PPA: cada etapa tiene su permiso de acción, incluido declarar los controles (PV-5)", () => {
     expect(WORK_QUEUE_ACTION_PERMISSIONS.ppa).toEqual(["ppa:review", "ppa:correct", "ppa:verify", "ppa:authorize_restart"])
   })
+
+  // PT-2 + PV-7: el aviso de «por aprobar» y de «por habilitar» llega a los titulares de estos permisos, y la fila de la
+  // cola se abre con el mismo permiso: quien recibe el aviso ve la fila (NOTICE_OWNER_RULES.permit_approve / permit_activate).
+  it("la fila de «Aprobar» y la de «Habilitar» se abren con el permiso de su acto, el mismo que reparte su aviso", () => {
+    expect(WORK_QUEUE_ACTION_PERMISSIONS.permit_approve).toEqual(["prevention:permits:approve"])
+    expect(WORK_QUEUE_ACTION_PERMISSIONS.permit_activate).toEqual(["prevention:permits:activate"])
+  })
 })

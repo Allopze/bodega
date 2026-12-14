@@ -20,6 +20,9 @@ import {
   RESIDUAL_RISK_LABELS,
   PERMIT_CATEGORY_LABELS,
   permitStatusMeta,
+  permitTransitionReasonRule,
+  stopWorkDescription,
+  SUSPENDED_RESUMED_BY_PREVENTION,
   type CrewCompetenceRow,
   type PermitCategory,
 } from "@/lib/prevention/permits"
@@ -146,6 +149,8 @@ interface Props {
   jsaSteps: JsaStepItem[]
   crew: CrewItem[]
   readiness: Readiness
+  /** D21: el permiso pasó por una suspensión o tiene una medición fuera de rango: el cierre pide resumen. */
+  closeNeedsSummary?: boolean
   currentUserId: string
   canRequest: boolean
   canVerify: boolean
@@ -170,7 +175,6 @@ const TRANSITION_DESCRIPTIONS: Record<string, string> = {
   approved: "Habilita a que se registren aislamientos y mediciones en terreno.",
   rejected: "El permiso no continúa. Queda registrado con el motivo.",
   active: "Recalcula la habilitación completa en este momento: controles, aislamientos, mediciones, AST y cuadrilla.",
-  suspended: "Detiene el trabajo en el acto. Se reactiva desde este mismo panel.",
   closed: "No se puede cerrar con aislamientos aplicados sin retirar.",
   cancelled: "El permiso queda cancelado con el motivo en el historial.",
 }
@@ -198,7 +202,7 @@ function terminalNote(permit: PermitInfo) {
 export function PermitDetail({
   permit, typeName, typeCode, category, links, competence, liftingSection, requiresIsolation, requiresMeasurement, requiresJsa, maxDurationHours,
   worksiteName, supervisorName, requesterName, controls, isolations, measurements, jsaSteps, crew,
-  readiness, currentUserId, canRequest, canVerify, canApprove, canActivate, canSuspend, canClose,
+  readiness, closeNeedsSummary, currentUserId, canRequest, canVerify, canApprove, canActivate, canSuspend, canClose,
 }: Props) {
   const editableByRequester = ["draft", "pending_approval"].includes(permit.status) && canRequest
   const terminal = ["closed", "rejected", "cancelled"].includes(permit.status)
@@ -263,6 +267,9 @@ export function PermitDetail({
           <MetaBadge meta={permitStatusMeta(permit)} size="lg" />
           {openIsolations.length > 0 && <MetaBadge meta={{ label: "LOTO abierto", variant: "warning" }} />}
           {note?.text && <span className="text-sm text-[var(--color-text-subtle)]">{note.label}: {note.text}</span>}
+          {permit.status === "suspended" && !canActivate && (
+            <span className="text-sm font-medium text-[var(--color-text)]">{SUSPENDED_RESUMED_BY_PREVENTION}</span>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           {(permit.status === "approved" || permit.status === "active") && canApprove && (
@@ -273,9 +280,10 @@ export function PermitDetail({
               key={toStatus}
               permit={permit}
               toStatus={toStatus}
-              label={TRANSITION_LABELS[toStatus] ?? toStatus}
-              description={TRANSITION_DESCRIPTIONS[toStatus] ?? ""}
+              label={toStatus === "active" && permit.status === "suspended" ? "Reanudar" : TRANSITION_LABELS[toStatus] ?? toStatus}
+              description={toStatus === "suspended" ? stopWorkDescription(canActivate) : TRANSITION_DESCRIPTIONS[toStatus] ?? ""}
               primary={toStatus === positiveTransition}
+              closeNeedsSummary={closeNeedsSummary}
               blockers={
                 toStatus === "active" && !readiness.allowed ? readiness.blockers.map((item) => item.detail)
                   : toStatus === "closed" && openIsolations.length > 0 ? openIsolations.map((item) => `Aislamiento sin retirar en ${item.equipmentTag} (${item.lockTagId}).`)
@@ -328,6 +336,7 @@ export function PermitDetail({
         {jsaSteps.length === 0 ? (
           <p className="rounded-lg border border-[var(--color-border)] p-4 text-sm text-[var(--color-text-subtle)]">
             Sin pasos registrados{requiresJsa && ": este tipo de permiso exige al menos uno para habilitarse"}.
+            {links.risks.length > 0 && " Escríbelos: los peligros vinculados sin controles en la MIPER no los precargan."}
           </p>
         ) : (
           <div className="space-y-2">
@@ -564,27 +573,39 @@ export function PermitDetail({
 
 /* ── Transición de estado ─────────────────────────────────────────────────── */
 
-function TransitionDialog({ permit, toStatus, label, description, blockers, primary = false }: {
+function TransitionDialog({ permit, toStatus, label, description, blockers, closeNeedsSummary = false, primary = false }: {
   permit: PermitInfo
   toStatus: string
   label: string
   description: string
   blockers?: string[]
+  closeNeedsSummary?: boolean
   primary?: boolean
 }) {
   const [open, setOpen] = React.useState(false)
   const operation = useOperation()
   const hasBlockers = (blockers?.length ?? 0) > 0
   const destructive = toStatus === "rejected" || toStatus === "cancelled"
+  // D21: el motivo se pide donde lo exige un control; los pasos positivos sin bloqueos son un clic.
+  const rule = permitTransitionReasonRule({ fromStatus: permit.status, toStatus, closeNeedsSummary })
+  const run = (reason: string | null, done?: () => void) => operation.run(() => transitionWorkPermitAction({
+    permitId: permit.id,
+    toStatus,
+    reason: reason || undefined,
+    expectedVersion: permit.version,
+  }), done)
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    operation.run(() => transitionWorkPermitAction({
-      permitId: permit.id,
-      toStatus,
-      reason: form.get("reason"),
-      expectedVersion: permit.version,
-    }), () => setOpen(false))
+    run(String(form.get("reason") ?? ""), () => setOpen(false))
+  }
+  if (!rule.required && !hasBlockers) {
+    return (
+      <>
+        <Button size="sm" className="min-h-11 sm:min-h-0" variant={primary ? "primary" : "secondary"} disabled={operation.pending} onClick={() => run(null)}>{label}</Button>
+        {operation.message && <p role="status" className="basis-full text-sm">{operation.message}</p>}
+      </>
+    )
   }
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -605,8 +626,8 @@ function TransitionDialog({ permit, toStatus, label, description, blockers, prim
               <ul className="list-disc space-y-1 pl-4">{blockers!.map((item) => <li key={item}>{item}</li>)}</ul>
             </div>
           )}
-          <Field label="Motivo" hint="Mínimo 10 caracteres.">
-            <Textarea name="reason" required minLength={10} maxLength={3000} />
+          <Field label={rule.required ? "Motivo" : "Motivo (opcional)"} hint={rule.required ? (toStatus === "closed" ? "El permiso tuvo una suspensión o una medición fuera de rango: resume qué pasó. Mínimo 10 caracteres." : "Mínimo 10 caracteres.") : undefined}>
+            <Textarea name="reason" required={rule.required} minLength={rule.required ? 10 : undefined} maxLength={3000} />
           </Field>
           {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
           <DialogFooter><Button type="submit" disabled={operation.pending || hasBlockers} variant={destructive ? "destructive" : "primary"}>{label}</Button></DialogFooter>

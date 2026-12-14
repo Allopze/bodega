@@ -14,6 +14,7 @@ import {
   getPermitCompetence,
   getPermitLinksForDetail,
   getWorkPermitDetail,
+  permitCloseNeedsSummary,
 } from "@/lib/services/prevention-permits"
 import { preventionAckLink } from "@/lib/services/prevention-ack-token"
 import { PermitDetail } from "./permit-detail"
@@ -49,7 +50,7 @@ export default async function PermisoPage({ params }: { params: Promise<{ permit
   const detail = await getWorkPermitDetail(permitId, access)
   if (!detail) notFound()
 
-  const [readiness, links, competence] = await Promise.all([
+  const [readiness, links, competence, closeNeedsSummary] = await Promise.all([
     evaluatePermitReadiness(permitId, access),
     getPermitLinksForDetail(detail.permit, access),
     getPermitCompetence(
@@ -57,6 +58,7 @@ export default async function PermisoPage({ params }: { params: Promise<{ permit
       detail.crew.map((item) => ({ workerId: item.workerId, label: `${item.workerLastName}, ${item.workerFirstName}` })),
       access,
     ),
+    detail.permit.status === "active" || detail.permit.status === "suspended" ? permitCloseNeedsSummary(permitId) : false,
   ])
   const isLifting = detail.typeCategory === "izaje"
 
@@ -170,6 +172,7 @@ export default async function PermisoPage({ params }: { params: Promise<{ permit
           ...crewAckLink(item),
         }))}
         readiness={readiness}
+        closeNeedsSummary={closeNeedsSummary}
         currentUserId={auth.user.id}
         canRequest={auth.user.permissions.includes("prevention:permits:request")}
         canVerify={auth.user.permissions.includes("prevention:permits:verify")}

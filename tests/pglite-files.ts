@@ -373,6 +373,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/prevention-permit-crew-ack-blocker.test.ts",
   // FX-C: vencimiento, supervisor/peligro validados y avisos del permiso.
   "lib/__tests__/prevention-permit-workflow-gates-pglite.test.ts",
+  // PT-2 + PV-7 y PV-8: la cola de permisos (aprobar, habilitar, reanudar) y sus avisos.
+  "lib/__tests__/prevention-permits-handoff-queue-pglite.test.ts",
   "lib/__tests__/prevention-permit-tanda3-pglite.test.ts",
   // FX-C: un hallazgo cerrado no bloquea la revisión ni se deriva a CAPA.
   "lib/__tests__/prevention-inspection-closed-finding-gates-pglite.test.ts",
