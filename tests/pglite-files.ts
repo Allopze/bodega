@@ -479,6 +479,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/prevention-incidents-worker-sex.test.ts",
   "lib/__tests__/prevention-incidents-report-criteria.test.ts",
   "lib/__tests__/prevention-incident-handoff-notices-pglite.test.ts",
+  // F16 (NP-8): `oc_sent` por oficina o faena sin quien emite, «ya se compró» y «va en camino» a quien pidió y al autor de la nota.
+  "lib/__tests__/oc-emitida-avisos-pglite.test.ts",
   // AR-4/AR-3: la CAPA del incidente exige responsable que pueda cumplirla; el de la DIAT, quien abre lo reservado.
   "lib/__tests__/prevention-incidents-capa-responsible-pglite.test.ts",
   // IR-5/IR-7/IR-6: qué falta para cerrar, quién puede cerrar (D18) y la difusión y el seguimiento después del cierre (D17).

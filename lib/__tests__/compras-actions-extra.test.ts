@@ -56,6 +56,9 @@ vi.mock("@/lib/services/notifications", () => ({
   notifyManyUser: vi.fn(),
   notifyAfterCommit: vi.fn((fn: () => unknown) => fn()),
 }))
+vi.mock("@/lib/services/purchasing-module/order-notifications", () => ({
+  notifyOrderIssued: vi.fn(async () => {}),
+}))
 vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }))
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }))
 vi.mock("next/navigation", () => ({ redirect: vi.fn(() => { throw new Error("NEXT_REDIRECT") }) }))
@@ -65,8 +68,8 @@ vi.mock("@/app/(app)/compras/actions.helpers", () => ({
 }))
 
 import { issueAndSendOrderAction, cancelOrderAction, closeOrderAction, deleteOrderAction, createOrderAction } from "@/app/(app)/compras/actions"
-import { db } from "@/db"
 import * as purchasing from "@/lib/services/purchasing"
+import { notifyOrderIssued } from "@/lib/services/purchasing-module/order-notifications"
 import type { ActionState } from "@/lib/validation/operations"
 
 const prevState: ActionState = { ok: false, message: "" }
@@ -106,56 +109,31 @@ describe("issueAndSendOrderAction", () => {
     expect(res.message).toContain("Orden no especificada")
   })
 
-  /**
-   * `vi.resetAllMocks()` vacía también el `db.select` de la factory, y las
-   * pruebas de arriba nunca llegan a la consulta. Estas sí: la acción lee el
-   * resumen de la OC y el conteo de ítems antes de emitir.
-   */
-  function stubOrderSummaryQueries() {
-    const chain = (rows: unknown[]) => {
-      const link: Record<string, unknown> = {}
-      link.from = () => link
-      link.innerJoin = () => link
-      link.where = () => link
-      link.then = (onOk: (v: unknown) => unknown) => Promise.resolve(rows).then(onOk)
-      return link
-    }
-    let call = 0
-    vi.mocked(db.select).mockImplementation((() => (call++ === 0
-      ? chain([{ code: "OC-001", worksiteName: "Faena", supplierName: "Prov" }])
-      : chain([{ n: 3 }]))) as never)
-  }
-
   /*
    * OC-002 (auditoría 2026-09-14): el aviso a Recepción decía siempre "ítems
    * enviados al proveedor X" aunque la plataforma no despacha nada por sí
-   * misma. Recepción abría la cola de una OC que el proveedor podía no
-   * conocer, y nadie podía distinguirlo de un despacho real.
+   * misma. A quién llega y con qué texto lo decide `notifyOrderIssued`
+   * (probado contra Postgres en `oc-emitida-avisos-pglite.test.ts`); aquí se
+   * fija que la acción le entrega, tal cual, lo que consta del envío y quién
+   * emite, y que lo hace una vez que la emisión ya se confirmó.
    */
-  it("no afirma a Recepción que la OC salió cuando no hay constancia ni contacto", async () => {
-    vi.mocked(purchasing.issueAndSendOrder).mockResolvedValue({
-      sentTo: null, evidence: null, hasDispatchEvidence: false,
-      summary: "Emitida sin constancia de envío: Prov no tiene contacto registrado",
-    })
-    stubOrderSummaryQueries()
+  it("entrega al aviso lo que consta del envío (sin contacto ni constancia) y quién emite", async () => {
+    const dispatch = { sentTo: null, evidence: null, hasDispatchEvidence: false, summary: "Emitida sin constancia de envío" }
+    vi.mocked(purchasing.issueAndSendOrder).mockResolvedValue(dispatch)
     const fd = new FormData()
     fd.set("orderId", "oc-1")
 
     await expect(issueAndSendOrderAction(prevState, fd)).rejects.toThrow("NEXT_REDIRECT")
 
-    const { notifyManyUser } = await import("@/lib/services/notifications")
-    expect(notifyManyUser).toHaveBeenCalledWith([], expect.objectContaining({
-      body: expect.stringContaining("sin constancia de envío"),
-    }))
-    expect(vi.mocked(notifyManyUser).mock.calls[0]![1].body).not.toMatch(/enviados al proveedor/)
+    expect(notifyOrderIssued).toHaveBeenCalledWith({ orderId: "oc-1", actorUserId: "user-1", dispatch })
   })
 
   it("traslada la constancia declarada al aviso de Recepción", async () => {
-    vi.mocked(purchasing.issueAndSendOrder).mockResolvedValue({
+    const dispatch = {
       sentTo: "ventas@prov.cl", evidence: "Correo 4821 con acuse",
       hasDispatchEvidence: true, summary: "Enviada a Prov (ventas@prov.cl). Constancia: Correo 4821 con acuse",
-    })
-    stubOrderSummaryQueries()
+    }
+    vi.mocked(purchasing.issueAndSendOrder).mockResolvedValue(dispatch)
     const fd = new FormData()
     fd.set("orderId", "oc-1")
     fd.set("constanciaEnvio", "  Correo 4821 con acuse  ")
@@ -166,8 +144,18 @@ describe("issueAndSendOrderAction", () => {
       "oc-1", "user-1", "all",
       expect.objectContaining({ dispatchEvidence: "Correo 4821 con acuse" }),
     )
-    const { notifyManyUser } = await import("@/lib/services/notifications")
-    expect(vi.mocked(notifyManyUser).mock.calls[0]![1].body).toContain("Correo 4821 con acuse")
+    expect(notifyOrderIssued).toHaveBeenCalledWith(expect.objectContaining({ dispatch }))
+  })
+
+  it("no avisa si la emisión falla", async () => {
+    vi.mocked(purchasing.issueAndSendOrder).mockRejectedValue(new Error("boom"))
+    const fd = new FormData()
+    fd.set("orderId", "oc-1")
+
+    const res = await issueAndSendOrderAction(prevState, fd)
+
+    expect(res.ok).toBe(false)
+    expect(notifyOrderIssued).not.toHaveBeenCalled()
   })
 })
 

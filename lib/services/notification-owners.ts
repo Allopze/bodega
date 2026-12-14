@@ -27,9 +27,10 @@ export const NOTICE_OWNER_RULES = {
   cphs_manage: local("prevention:cphs:manage"),
   inspections_review: local("prevention:inspections:review"),
   purchasing_create_order: local("purchasing:create_order"),
-  // La guía de despacho se recibe con el mismo permiso que la recepción en faena.
   receive_faena: local("receiving:register_faena"),
-  receive_guide: local("receiving:register_faena"),
+  // Confirmar la llegada de una guía de despacho exige `warehouse:receive_guide` (es el permiso de la acción y de la fila
+  // de la cola), no el de la recepción en faena.
+  receive_guide: local("warehouse:receive_guide"),
   deliveries_create: local("deliveries:create"),
   mant_records_void: local("mant:records:void"),
   ot_manage: QUEUE_OWNER_RULES.assign,

@@ -28,6 +28,9 @@ vi.mock("@/lib/services/notifications", () => ({
   notifyManyUser: vi.fn(async () => {}),
   notifyAfterCommit: vi.fn((callback: () => unknown) => { void callback() }),
 }))
+vi.mock("@/lib/services/purchasing-module/order-notifications", () => ({
+  notifyGuideDispatched: vi.fn(async () => {}),
+}))
 vi.mock("@/lib/services/mantencion/work-orders/notifications", () => ({
   notifyWorkOrderPartsReceived: vi.fn(async () => {}),
 }))
@@ -51,6 +54,7 @@ import { dispatchGuideInputSchema } from "@/lib/validation/dispatch-guides"
 import { registerReceipt } from "@/lib/services/receiving"
 import { applyMovementTx } from "@/lib/services/stock-movement"
 import { notifyWorkOrderPartsReceived } from "@/lib/services/mantencion/work-orders/notifications"
+import { notifyGuideDispatched } from "@/lib/services/purchasing-module/order-notifications"
 
 const now = new Date().toISOString()
 const OFFICE = "ws-oficina"
@@ -347,6 +351,20 @@ describe("Guías de Despacho Internas", () => {
     })
     expect(linked).toHaveLength(2)
     expect(linked.every((movement) => movement.referenceType === "dispatch_guide")).toBe(true)
+  })
+
+  it("avisa «va en camino» una sola vez, después de despachar y a nombre de quien despacha (F16)", async () => {
+    vi.mocked(notifyGuideDispatched).mockClear()
+    const { id } = await createDispatchGuide(guideInput(), ISSUER)
+    expect(notifyGuideDispatched).not.toHaveBeenCalled()
+
+    await dispatchDispatchGuide(id, ISSUER)
+    expect(notifyGuideDispatched).toHaveBeenCalledTimes(1)
+    expect(notifyGuideDispatched).toHaveBeenCalledWith({ guideId: id, actorUserId: ISSUER.userId })
+
+    // El segundo despacho se rechaza y no vuelve a avisar.
+    await expect(dispatchDispatchGuide(id, ISSUER)).rejects.toThrow(/ya fue despachada/i)
+    expect(notifyGuideDispatched).toHaveBeenCalledTimes(1)
   })
 
   it("no descuenta dos veces la misma guía", async () => {
