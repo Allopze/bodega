@@ -13,7 +13,7 @@ import { RE20_IMMEDIATE_ACTIONS, RE20_POTENTIAL_VALUES } from "@/lib/services/pr
 import { formatDateTime, todayInChile } from "@/lib/utils"
 import type { Re20StageModule, Re20StageProgress, Re20StageProps } from "../stages"
 import type { Re20WorkspaceApi } from "../use-re20-workspace"
-import { newRe20Id, withRe20TaskStatus } from "../workspace-data"
+import { newRe20Id, re20DoneBy, withRe20TaskStatus } from "../workspace-data"
 import {
   Re20AttachmentList,
   Re20AttachmentPicker,
@@ -140,7 +140,7 @@ function PreliminarStage({ ws, stage }: Re20StageProps) {
       {done && (
         <Callout tone="success" icon={<CheckCircle weight="fill" className="size-4" />} title="Informe preliminar terminado">
           <p>
-            Se cerró el <span className="font-mono tabular-nums">{preliminaryTask.completedAt ? formatDateTime(preliminaryTask.completedAt) : "—"}</span>.
+            Se cerró el <span className="font-mono tabular-nums">{preliminaryTask.completedAt ? formatDateTime(preliminaryTask.completedAt) : "—"}</span>{re20DoneBy(preliminaryTask, ws.people)}.
             Desde ahí corren los plazos de la entrevista y del informe definitivo.
           </p>
           {!ws.readOnly && (

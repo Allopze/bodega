@@ -9,7 +9,7 @@ import { formatDateTime } from "@/lib/utils"
 import type { Re20StageModule, Re20StageProgress, Re20StageProps } from "../stages"
 import { re20DeadlineState, re20RelativeTime } from "../deadlines"
 import { focusRe20Field, type Re20WorkspaceApi } from "../use-re20-workspace"
-import { withRe20TaskStatus } from "../workspace-data"
+import { re20DoneBy, withRe20TaskStatus } from "../workspace-data"
 import { Re20RepeatableList } from "../fields"
 import { Re20SensitiveVeil } from "../sensitive-veil"
 import { Re20DeclarationCard } from "./declaraciones/declaration-card"
@@ -105,7 +105,7 @@ function DeclaracionesStage({ ws }: Re20StageProps) {
         <section aria-labelledby={ID("statements-title")} className="space-y-3">
           {statementsDone && (
             <Callout tone="success" icon={<CheckCircle weight="fill" className="size-4" />} title="Declaraciones terminadas">
-              <p>Se cerraron el <span className="font-mono tabular-nums">{statementsTask.completedAt ? formatDateTime(statementsTask.completedAt) : "—"}</span>.</p>
+              <p>Se cerraron el <span className="font-mono tabular-nums">{statementsTask.completedAt ? formatDateTime(statementsTask.completedAt) : "—"}</span>{re20DoneBy(statementsTask, ws.people)}.</p>
               {!ws.readOnly && <Button type="button" variant="ghost" size="sm" className="mt-1" onClick={() => ws.setTaskStatus("witness_statements", "in_progress")}>Reabrir para corregir</Button>}
             </Callout>
           )}
@@ -130,7 +130,7 @@ function DeclaracionesStage({ ws }: Re20StageProps) {
           <section aria-labelledby={ID("interview-title")} className="space-y-1">
             {interviewDone && (
               <Callout tone="success" icon={<CheckCircle weight="fill" className="size-4" />} title="Entrevista terminada">
-                <p>Se cerró el <span className="font-mono tabular-nums">{interviewTask.completedAt ? formatDateTime(interviewTask.completedAt) : "—"}</span>.</p>
+                <p>Se cerró el <span className="font-mono tabular-nums">{interviewTask.completedAt ? formatDateTime(interviewTask.completedAt) : "—"}</span>{re20DoneBy(interviewTask, ws.people)}.</p>
                 {!ws.readOnly && <Button type="button" variant="ghost" size="sm" className="mt-1" onClick={() => ws.setTaskStatus("injured_interview", "in_progress")}>Reabrir para corregir</Button>}
               </Callout>
             )}

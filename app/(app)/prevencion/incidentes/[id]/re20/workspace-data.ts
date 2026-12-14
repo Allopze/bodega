@@ -274,3 +274,19 @@ export const RE20_SECTION_LABELS: Record<string, string> = {
 export function re20SectionLabel(section: string) {
   return RE20_SECTION_LABELS[section] ?? "Otros datos del expediente"
 }
+
+/** Qué cambió un guardado del expediente (`changeSet` de la línea de tiempo): secciones y tareas, en español. */
+export function re20ChangeSummary(changeSet: unknown): string | null {
+  const set = (changeSet ?? {}) as { sections?: unknown; tasks?: unknown }
+  const sections = Array.isArray(set.sections) ? [...new Set((set.sections as string[]).map(re20SectionLabel))] : []
+  const tasks = Array.isArray(set.tasks) ? (set.tasks as Array<{ label?: string; status?: string }>)
+    .map((task) => `${task.label ?? "Tarea"} (${task.status === "completed" ? "completada" : task.status === "in_progress" ? "en curso" : task.status === "blocked" ? "bloqueada" : "pendiente"})`) : []
+  const parts = [...sections, ...tasks]
+  return parts.length > 0 ? parts.join(" · ") : null
+}
+
+/** « por Nombre» de quien completó la tarea (lo fija el servidor), o vacío si no consta o no está en la lista. */
+export function re20DoneBy(task: Re20Task, people: ReadonlyArray<{ id: string; name: string }>) {
+  const name = people.find((person) => person.id === task.completedByUserId)?.name
+  return name ? ` por ${name}` : ""
+}

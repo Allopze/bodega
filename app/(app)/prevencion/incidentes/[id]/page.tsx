@@ -360,7 +360,7 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
 
             <section className={cn(cardSurface(), "p-4")}>
               <h2 className="font-semibold">Línea de tiempo</h2>
-              <ol className="mt-3 space-y-3">{bundle.history.map((item) => <li key={item.id} className="border-l-2 border-[var(--color-border)] pl-3 text-sm"><p className="font-medium">{incidentChangeLabel(item.changeType)}</p><p className="text-xs text-[var(--color-text-subtle)]">{dateTime(item.createdAt)}{item.fromStatus || item.toStatus ? ` · ${item.fromStatus ? incidentStatusLabel(item.fromStatus) : "Inicio"} → ${item.toStatus ? incidentStatusLabel(item.toStatus) : "—"}` : ""}</p>{item.reason && <p className="mt-1 text-xs">{item.reason}</p>}</li>)}</ol>
+              <ol className="mt-3 space-y-3">{bundle.history.map((item) => <li key={item.id} className="border-l-2 border-[var(--color-border)] pl-3 text-sm"><p className="font-medium">{incidentChangeLabel(item.changeType)}</p><p className="text-xs text-[var(--color-text-subtle)]">{dateTime(item.createdAt)}{item.fromStatus || item.toStatus ? ` · ${item.fromStatus ? incidentStatusLabel(item.fromStatus) : "Inicio"} → ${item.toStatus ? incidentStatusLabel(item.toStatus) : "—"}` : ""}</p>{item.actorName && <p className="text-xs">{item.actorName}</p>}{item.reason && <p className="mt-1 text-xs">{item.reason}</p>}{re20ChangeSummary(item.changeSet) && <p className="mt-1 text-xs text-[var(--color-text-subtle)]">Cambió: {re20ChangeSummary(item.changeSet)}</p>}</li>)}</ol>
             </section>
           </aside>
         </div>

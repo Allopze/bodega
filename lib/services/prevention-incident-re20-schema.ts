@@ -21,6 +21,8 @@ export const re20TaskSchema = z.object({
   responsibleUserId: z.string().trim().min(1).nullable().optional(),
   dueAt: z.string().datetime({ offset: true }).nullable().optional(),
   completedAt: z.string().datetime({ offset: true }).nullable().optional(),
+  /** Quién la completó: lo fija el servidor al guardar; lo que mande el cliente se descarta. */
+  completedByUserId: z.string().trim().min(1).nullable().optional(),
   note: z.string().trim().max(2000).nullable().optional(),
 })
 

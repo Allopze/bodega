@@ -7,7 +7,7 @@ import { Callout } from "@/components/ui/callout"
 import { cn, formatDateTime } from "@/lib/utils"
 import type { Re20StageModule, Re20StageProps } from "../stages"
 import type { Re20WorkspaceApi } from "../use-re20-workspace"
-import { withRe20TaskStatus } from "../workspace-data"
+import { re20DoneBy, withRe20TaskStatus } from "../workspace-data"
 import { CausalTreeSection } from "./investigacion/causal-tree-section"
 import { buildChecks, ID, investigationProgress, STEPS, stepProgress, treeRequired, type StepId } from "./investigacion/checks"
 import { ClosureSection } from "./investigacion/closure-section"
@@ -94,7 +94,7 @@ function CompletionPanel({ ws, checks }: { ws: Re20WorkspaceApi; checks: ReturnT
     return (
       <Callout tone="success" icon={<CheckCircle weight="fill" className="size-4" />} title="Informe definitivo completo">
         <p>
-          Se marcó el <span className="font-mono tabular-nums">{task.completedAt ? formatDateTime(task.completedAt) : "—"}</span>. Sigue la revisión de calidad por una persona fuera del equipo.
+          Se marcó el <span className="font-mono tabular-nums">{task.completedAt ? formatDateTime(task.completedAt) : "—"}</span>{re20DoneBy(task, ws.people)}. Sigue la revisión de calidad por una persona fuera del equipo.
         </p>
         {!ws.readOnly && (
           <Button type="button" variant="ghost" size="sm" className="mt-1" onClick={() => ws.setTaskStatus("definitive_report", "in_progress")}>

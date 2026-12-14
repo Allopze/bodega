@@ -1265,7 +1265,9 @@ export async function getPreventionIncidentDetail(args: {
     db.select().from(preventionIncidentNotifications).where(eq(preventionIncidentNotifications.incidentId, args.incidentId)).orderBy(asc(preventionIncidentNotifications.notificationType)),
     db.select().from(preventionIncidentInvestigations).where(eq(preventionIncidentInvestigations.incidentId, args.incidentId)).limit(1),
     db.select().from(preventionIncidentEvidence).where(eq(preventionIncidentEvidence.incidentId, args.incidentId)).orderBy(asc(preventionIncidentEvidence.createdAt)),
-    db.select().from(preventionIncidentHistory).where(eq(preventionIncidentHistory.incidentId, args.incidentId)).orderBy(asc(preventionIncidentHistory.createdAt)),
+    db.select({ item: preventionIncidentHistory, actorName: users.name }).from(preventionIncidentHistory)
+      .leftJoin(users, eq(users.id, preventionIncidentHistory.actorUserId))
+      .where(eq(preventionIncidentHistory.incidentId, args.incidentId)).orderBy(asc(preventionIncidentHistory.createdAt)),
     db.select().from(preventionCapaActions).where(and(eq(preventionCapaActions.sourceType, "incident"), eq(preventionCapaActions.sourceId, args.incidentId))).orderBy(asc(preventionCapaActions.createdAt)),
     // Períodos de reposo, para que el formulario de clasificación muestre las
     // fechas ya registradas en vez de pedirlas de nuevo.
@@ -1333,7 +1335,12 @@ export async function getPreventionIncidentDetail(args: {
     notifications,
     investigation: investigation[0] ?? null,
     evidence: evidence.filter((item) => !item.isSensitive || args.includeSensitive),
-    history,
+    // F80: el primer reporte se rotula igual haya llegado con o sin señal; la fila vieja dice «offline».
+    history: history.map(({ item, actorName }) => ({
+      ...item,
+      reason: item.reason === "Sincronización de reporte offline" ? "Reporte recibido" : item.reason,
+      actorName,
+    })),
     capa,
   }
 }
@@ -2555,6 +2562,17 @@ export async function getPreventionIncidentRe20SensitivePayload(args: {
 }
 
 /** Datos del expediente normalizados al esquema vigente (lo anterior queda en `legacy`); si no parsean, lo guardado tal cual. */
+/** Secciones y tareas que cambió un guardado del expediente, para la línea de tiempo (IR-8). */
+function re20ChangedParts(before: Partial<Re20PublicData>, after: Re20PublicData) {
+  const sections = (Object.keys(after) as Array<keyof Re20PublicData>)
+    .filter((key) => key !== "tasks" && JSON.stringify(after[key]) !== JSON.stringify(before[key]))
+  const beforeTasks = new Map((before.tasks ?? []).map((task) => [task.id, task.status]))
+  const tasks = after.tasks
+    .filter((task) => task.status !== (beforeTasks.get(task.id) ?? "pending"))
+    .map((task) => ({ id: task.id, label: task.label, status: task.status }))
+  return { sections, tasks }
+}
+
 function normalizedWorkspaceData(raw: unknown): Record<string, unknown> {
   const parsed = re20PublicDataSchema.safeParse(raw)
   return parsed.success ? (parsed.data as unknown as Record<string, unknown>) : ((raw ?? {}) as Record<string, unknown>)
@@ -2700,6 +2718,13 @@ export async function savePreventionIncidentRe20Workspace(args: { input: unknown
         throw new Error(`La tarea «${label}» no aplica a este tipo de evento: no puede marcarse como completada.`)
       }
     }
+    // `completedByUserId` lo pone el servidor: quien completa ahora, o el que ya constaba. Nunca el cliente.
+    const storedCompletedBy = new Map((stored.tasks ?? []).map((task) => [task.id, task.completedByUserId ?? null]))
+    data.tasks = data.tasks.map((task) => ({
+      ...task,
+      completedByUserId: task.status !== "completed" ? null
+        : alreadyCompleted.has(task.id) ? storedCompletedBy.get(task.id) ?? null : args.access.ctx.userId,
+    }))
     if (data.tasks.some((task) => task.id === "definitive_report" && task.status === "completed")) {
       const issues = re20DefinitiveCompletionIssues(incident, data)
       if (issues.length > 0) throw new Error(`No se puede completar el informe definitivo: ${issues.join(" ")}`)
@@ -2764,7 +2789,7 @@ export async function savePreventionIncidentRe20Workspace(args: { input: unknown
       actorUserId: args.access.ctx.userId,
       ...(toStatus !== incident.status ? { fromStatus: incident.status, toStatus } : {}),
       reason: "Expediente RE-20 actualizado",
-      changeSet: { re20WorkspaceVersion: nextVersion, policyVersion: policy.version },
+      changeSet: { re20WorkspaceVersion: nextVersion, policyVersion: policy.version, ...re20ChangedParts(stored, data) },
       createdAt: now,
     })
     await recordModuleHistory(tx, {
@@ -2871,8 +2896,8 @@ export async function reviewPreventionIncidentRe20Quality(args: { input: unknown
       const tasks = Array.isArray(stored.tasks) ? stored.tasks : []
       const taskId = input.decision === "changes_required" ? "definitive_report" : "quality_review"
       const patch = input.decision === "changes_required"
-        ? { status: "in_progress", completedAt: null }
-        : { status: "completed", completedAt: now, note: input.observation ?? null }
+        ? { status: "in_progress", completedAt: null, completedByUserId: null }
+        : { status: "completed", completedAt: now, completedByUserId: args.access.ctx.userId, note: input.observation ?? null }
       const definition = RE20_TASK_DEFINITIONS.find((task) => task.id === taskId)
       const nextTasks = tasks.some((task) => task.id === taskId)
         ? tasks.map((task) => task.id === taskId ? { ...task, ...patch } : task)

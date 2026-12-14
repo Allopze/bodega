@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest"
 import {
   getIn,
   mergeWorkspaceDraft,
+  re20ChangeSummary,
+  re20DoneBy,
   normalizeRe20Data,
   re20PrefillFromReport,
   re20TaskOf,
@@ -45,6 +47,21 @@ describe("expediente RE-20: datos del espacio de trabajo", () => {
     const next = withRe20TaskStatus(data, "preliminary_report", "completed", "2026-10-20T12:00:00.000Z")
     expect(next.tasks).toEqual([expect.objectContaining({ id: "preliminary_report", status: "completed", completedAt: "2026-10-20T12:00:00.000Z" })])
     expect(data.tasks).toEqual([])
+  })
+
+  it("la fusión conserva quién completó la tarea cuando solo cambió otra sección", () => {
+    const tasks = [{ id: "preliminary_report", status: "completed", completedByUserId: "u1" }]
+    const { merged } = mergeWorkspaceDraft({ tasks, team: [] }, { tasks, team: [{ userId: "u2" }] }, { tasks, team: [] })
+    expect(merged.tasks).toEqual(tasks)
+  })
+
+  it("resume en español lo que cambió y nombra a quien completó", () => {
+    expect(re20ChangeSummary({ sections: ["team", "measures", "measures"], tasks: [{ id: "x", label: "Informe preliminar", status: "completed" }] }))
+      .toBe("Equipo investigador · Medidas · Informe preliminar (completada)")
+    expect(re20ChangeSummary({ re20WorkspaceVersion: 3 })).toBeNull()
+    const task = re20TaskOf(normalizeRe20Data({}), "preliminary_report")
+    expect(re20DoneBy({ ...task, completedByUserId: "u1" }, [{ id: "u1", name: "Ana Pérez" }])).toBe(" por Ana Pérez")
+    expect(re20DoneBy(task, [{ id: "u1", name: "Ana Pérez" }])).toBe("")
   })
 
   it("fusiona en tres vías y deja conflicto sólo donde ambos cambiaron distinto", () => {

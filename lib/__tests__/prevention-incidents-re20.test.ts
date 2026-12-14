@@ -1077,7 +1077,7 @@ describe("barrido RE-20 (D4): reconcileIncidentRe20Obligations", () => {
     const completedData = {
       methodology: "causal_tree",
       team: [{ userId: USER_ID, role: "Investigador responsable" }],
-      tasks: [{ id: "definitive_report", sheet: "INV.DEF.ACC", label: "Informe definitivo", status: "completed", completedAt: "2026-09-21T12:00:00.000Z" }],
+      tasks: [{ id: "definitive_report", sheet: "INV.DEF.ACC", label: "Informe definitivo", status: "completed", completedAt: "2026-09-21T12:00:00.000Z", completedByUserId: "forjado-por-el-cliente" }],
       definitive: { conclusion: "El resguardo retirado permitió el contacto con la transmisión.", chronology: [], preventiveInstruments: [] },
       causalTree: {
         events: [
@@ -1132,6 +1132,18 @@ describe("barrido RE-20 (D4): reconcileIncidentRe20Obligations", () => {
       immediateCauses: ["La mano entró en la transmisión"],
       completedByUserId: OTHER_USER_ID,
     })
+    // IR-8: quién completó cada tarea lo fija el servidor (no el cliente) y la línea de tiempo trae el nombre.
+    const [finalWorkspace] = await inMemoryDb.select().from(schema.preventionIncidentRe20Workspaces)
+      .where(eq(schema.preventionIncidentRe20Workspaces.incidentId, "inc-re20-quality-review"))
+    const doneBy = (id: string) => (finalWorkspace?.data as { tasks: Array<{ id: string; completedByUserId?: string | null }> }).tasks.find((task) => task.id === id)?.completedByUserId
+    expect(doneBy("definitive_report")).toBe(USER_ID)
+    expect(doneBy("quality_review")).toBe(OTHER_USER_ID)
+    const { getPreventionIncidentDetail } = await import("@/lib/services/prevention-incidents")
+    const detail = await getPreventionIncidentDetail({ incidentId: "inc-re20-quality-review", access: writer })
+    const saved = detail?.history.filter((item) => item.reason === "Expediente RE-20 actualizado") ?? []
+    expect(saved.length).toBeGreaterThan(0)
+    expect(saved.every((item) => item.actorName !== null && item.actorName !== item.actorUserId)).toBe(true)
+    expect(saved.some((item) => (item.changeSet as { tasks?: Array<{ id: string }> }).tasks?.some((task) => task.id === "definitive_report"))).toBe(true)
   })
 
   it("conserva la versión SLA fijada al expediente cuando cambia la política global", async () => {

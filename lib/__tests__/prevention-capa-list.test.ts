@@ -353,6 +353,19 @@ describe("CAPA — quien sólo completa ve lo suyo", () => {
     await expect(getCapaActionBundle({ actionId: "capa-list-jt-mine", ...JT })).resolves.toBeTruthy()
   })
 
+  it("la ficha trae el nombre de quien hizo cada paso, no su id", async () => {
+    const { getCapaActionBundle } = await import("@/lib/services/prevention-capa")
+    await inMemoryDb.insert(schema.preventionCapaTransitions).values({
+      id: "tr-jt-1", actionId: "capa-list-jt-mine", changeType: "created", actorUserId: "capa-jt", createdAt: "2026-08-09T08:00:00.000Z",
+    })
+    await inMemoryDb.insert(schema.preventionCapaEvidence).values({
+      id: "ev-jt-1", actionId: "capa-list-jt-mine", kind: "note", reference: "nota-1", uploadedByUserId: "capa-jt", createdAt: "2026-08-09T09:00:00.000Z",
+    })
+    const bundle = await getCapaActionBundle({ actionId: "capa-list-jt-mine", ...JT })
+    expect(bundle.transitions[0]?.actorName).toBe("Jefe de terreno")
+    expect(bundle.evidence[0]?.uploadedByName).toBe("Jefe de terreno")
+  })
+
   it("sin saber quién mira no ve ninguna", async () => {
     const { listCapaActionsPage } = await import("@/lib/services/prevention-capa")
     const page = await listCapaActionsPage({ ...JT, viewerUserId: undefined })
