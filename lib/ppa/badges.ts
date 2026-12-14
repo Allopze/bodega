@@ -67,6 +67,35 @@ export function estadoPpaBadgeVariant(estado: string): BadgeVariant {
   }
 }
 
+/**
+ * La acción correctiva de un PPA llega traducida al vocabulario del PPA
+ * (`ppaEstado`/`ppaPrioridad`, en `capa-view.ts`): minúsculas sin tilde y sin
+ * pensar en una pantalla. La ficha los imprimía tal cual («alta», «en_proceso»);
+ * aquí se les pone la palabra que diría quien revisa (PREV-2, F88).
+ */
+export const PPA_CORRECTIVE_STATUS_LABELS: Record<string, string> = {
+  pendiente:  "Pendiente",
+  en_proceso: "En proceso",
+  // `pending_verification` de la CAPA: los controles ya se declararon y falta quien los verifique.
+  completada: "Pendiente de verificación",
+  verificada: "Verificada",
+  cerrada:    "Cerrada",
+}
+
+export function ppaCorrectiveStatusLabel(status: string): string {
+  return PPA_CORRECTIVE_STATUS_LABELS[status] ?? status
+}
+
+export const PPA_CORRECTIVE_PRIORITY_LABELS: Record<string, string> = {
+  alta:  "Alta",
+  media: "Media",
+  baja:  "Baja",
+}
+
+export function ppaCorrectivePriorityLabel(priority: string): string {
+  return PPA_CORRECTIVE_PRIORITY_LABELS[priority] ?? priority
+}
+
 export const DECISION_PPA_LABELS: Record<PpaDecision, string> = {
   autorizado: "Solicitó implementar controles",
   rechazado:  "Rechazó el inicio",
@@ -96,6 +125,12 @@ export interface WorkerResultView {
   canStart: boolean
   /** Mostrar los motivos de la detención al trabajador. */
   showReasons: boolean
+  /**
+   * El caso sigue abierto y todavía puede terminar en «autorizado»: el trabajador
+   * debe saber que tiene que volver a esta página para enterarse (F25). Nadie le
+   * avisa —el PPA es anónimo y sin cuenta—, así que la página dice cómo.
+   */
+  awaitsAuthorization: boolean
 }
 
 export function workerResultView(estado: string): WorkerResultView {
@@ -107,6 +142,7 @@ export function workerResultView(estado: string): WorkerResultView {
         message: "Recuerde mantener los controles durante toda la tarea.",
         canStart: true,
         showReasons: false,
+        awaitsAuthorization: false,
       }
     case "autorizado":
       return {
@@ -115,6 +151,7 @@ export function workerResultView(estado: string): WorkerResultView {
         message: "Puede iniciar el trabajo. Mantenga los controles durante toda la tarea.",
         canStart: true,
         showReasons: false,
+        awaitsAuthorization: false,
       }
     case "detenido":
       return {
@@ -124,6 +161,7 @@ export function workerResultView(estado: string): WorkerResultView {
           "Comuníquese con su supervisor. El trabajo no debe comenzar hasta que el supervisor revise la situación y autorice el inicio.",
         canStart: false,
         showReasons: true,
+        awaitsAuthorization: true,
       }
     case "en_correccion":
       return {
@@ -132,6 +170,7 @@ export function workerResultView(estado: string): WorkerResultView {
         message: "Corrija las condiciones indicadas y vuelva a realizar el PPA antes de iniciar el trabajo.",
         canStart: false,
         showReasons: true,
+        awaitsAuthorization: true,
       }
     case "pendiente_verificacion":
       return {
@@ -140,6 +179,7 @@ export function workerResultView(estado: string): WorkerResultView {
         message: "No inicie el trabajo hasta que un verificador confirme los controles y se autorice el reinicio.",
         canStart: false,
         showReasons: true,
+        awaitsAuthorization: true,
       }
     case "rechazado":
       return {
@@ -148,6 +188,7 @@ export function workerResultView(estado: string): WorkerResultView {
         message: "No inicie el trabajo. Comuníquese con su supervisor para más información.",
         canStart: false,
         showReasons: true,
+        awaitsAuthorization: false,
       }
     case "cancelado":
       return {
@@ -156,6 +197,7 @@ export function workerResultView(estado: string): WorkerResultView {
         message: "La tarea asociada a este PPA no se ejecutará.",
         canStart: false,
         showReasons: false,
+        awaitsAuthorization: false,
       }
     case "cerrado":
       return {
@@ -164,6 +206,7 @@ export function workerResultView(estado: string): WorkerResultView {
         message: "Este PPA fue cerrado. Si necesita iniciar un trabajo, realice un nuevo PPA.",
         canStart: false,
         showReasons: false,
+        awaitsAuthorization: false,
       }
     default:
       return {
@@ -172,6 +215,7 @@ export function workerResultView(estado: string): WorkerResultView {
         message: "",
         canStart: false,
         showReasons: false,
+        awaitsAuthorization: false,
       }
   }
 }

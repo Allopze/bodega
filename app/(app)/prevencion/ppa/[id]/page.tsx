@@ -8,8 +8,12 @@ import { listPermissionHolders } from "@/lib/services/permission-holders"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { MetaBadge } from "@/components/states/state-badge"
-import { cn, formatDateTime } from "@/lib/utils"
-import { estadoPpaLabel, estadoPpaBadgeVariant, decisionPpaLabel, isPendienteRevision, ppaStageLabel } from "@/lib/ppa/badges"
+import { cn, formatDate, formatDateTime } from "@/lib/utils"
+import {
+  estadoPpaLabel, estadoPpaBadgeVariant, decisionPpaLabel, isPendienteRevision, ppaStageLabel,
+  ppaCorrectivePriorityLabel, ppaCorrectiveStatusLabel,
+} from "@/lib/ppa/badges"
+import { capaStatusLabel } from "@/lib/prevention/capa"
 import {
   PPA_STOP_REASON_LABELS, PPA_COMPLEMENTARIAS, controlLabel, tipoTrabajoLabel,
   type EstadoPpa, type PpaStopReason, type PpaAnswers,
@@ -245,10 +249,11 @@ export default async function PpaDetailPage({
                   </p>
                   <dl className="mt-2">
                     <Row label="Responsable" value={`${correctiveAction.responsible} · ${ppaResponsibleRoleLabel(correctiveAction.responsibleRole, ppa.adminContratoLabel)}`} />
-                    <Row label="Plazo" value={correctiveAction.dueDate} />
-                    <Row label="Prioridad" value={correctiveAction.priority} />
-                    <Row label="Estado" value={correctiveAction.status} />
-                    {capaBundle && <Row label="CAPA común" value={`${capaBundle.action.code} · ${capaBundle.action.status}`} />}
+                    {/* PREV-2 (F88): fecha, prioridad y estado con las palabras de quien revisa, no los valores internos. */}
+                    <Row label="Plazo" value={formatDate(correctiveAction.dueDate)} />
+                    <Row label="Prioridad" value={ppaCorrectivePriorityLabel(correctiveAction.priority)} />
+                    <Row label="Estado" value={ppaCorrectiveStatusLabel(correctiveAction.status)} />
+                    {capaBundle && <Row label="CAPA común" value={`${capaBundle.action.code} · ${capaStatusLabel(capaBundle.action.status)}`} />}
                     {capaBundle && <Row label="Evidencias verificables" value={capaBundle.evidence.filter((item) => item.kind !== "note").length} />}
                   </dl>
                 </div>
