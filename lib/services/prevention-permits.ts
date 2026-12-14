@@ -235,6 +235,47 @@ async function permitActivators(permit: PermitRow, actorUserId: string | null): 
     .catch((error) => { logger.error({ err: error }, "[permits] no se pudo resolver quién habilita el permiso"); return [] as string[] })
 }
 
+/**
+ * PV-8 (F87): cuando acusa el ÚLTIMO integrante de la cuadrilla, quien armó el permiso se entera. Antes el acuse
+ * quedaba en silencio: el solicitante y el supervisor tenían que abrir la ficha a mirar el contador, y Prevención no sabía
+ * que un permiso aprobado ya tenía a toda la cuadrilla enterada.
+ *
+ * Va después del commit y con `dedupeKey` por versión del permiso: el acuse no sube la versión, así que un reintento no
+ * duplica el aviso, y si luego se cambia la cuadrilla (otra versión) y vuelven a acusar todos, avisa de nuevo. Un permiso
+ * `approved` suma a quienes pueden habilitarlo (`permits:activate`): es lo que sigue.
+ */
+async function notifyCrewAcknowledged(permit: PermitRow, crewCount: number, actorUserId: string | null) {
+  const base = {
+    type: "system_alert" as const,
+    entityType: "work_permit",
+    entityId: permit.id,
+    entityHref: `/prevencion/permisos/${permit.id}`,
+    dedupeKey: `permit:crew-acked:${permit.id}:v${permit.version}`,
+  }
+  const activators = permit.status === "approved" ? await permitActivators(permit, actorUserId) : []
+  const carriers = withoutActor([permit.requestedByUserId, permit.supervisorUserId], actorUserId).filter((id) => !activators.includes(id))
+  const crew = crewCount === 1 ? "el integrante de la cuadrilla ya acusó" : `los ${crewCount} integrantes de la cuadrilla ya acusaron`
+  await notifyManyUser(carriers, {
+    ...base,
+    title: "Cuadrilla completa: todos acusaron el AST",
+    body: `${permit.code} · ${permit.location}: ${crew} el AST.${permit.status === "approved" ? " Falta que Prevención lo habilite." : ""}`,
+  })
+  await notifyManyUser(activators, {
+    ...base,
+    title: "Permiso de trabajo: cuadrilla completa",
+    body: `${permit.code} · ${permit.location}: toda la cuadrilla acusó el AST. Revisa los demás controles y habilítalo.`,
+  })
+}
+
+/** El acuse ya está guardado: un fallo del aviso queda en el log y no lo convierte en error (ver `acuse/actions.ts`). */
+async function notifyCrewAcknowledgedSafely(permit: PermitRow, crewCount: number, actorUserId: string | null) {
+  try {
+    await notifyCrewAcknowledged(permit, crewCount, actorUserId)
+  } catch (error) {
+    logger.error({ err: error }, "[permits] no se pudo avisar que la cuadrilla completó el acuse")
+  }
+}
+
 /* ── Catálogo ─────────────────────────────────────────────────────────────── */
 
 /**
@@ -960,12 +1001,25 @@ export async function loadPermitAstSource(executor: DB | Tx, permitId: string): 
   return { steps, controls }
 }
 
+/**
+ * ¿Con este acuse ya no queda nadie sin acusar? Se lee dentro de la misma transacción: la fila del permiso está
+ * bloqueada, así que los acuses se serializan y exactamente uno ve «ninguno pendiente». Devuelve el tamaño de la
+ * cuadrilla cuando fue el último (PV-8) y `null` si faltan integrantes.
+ */
+async function crewSizeIfAllAcknowledged(tx: Tx, permitId: string): Promise<number | null> {
+  const [counts] = await tx.select({
+    total: sql<number>`count(*)::int`,
+    pending: sql<number>`(count(*) FILTER (WHERE ${preventionPermitCrew.acknowledgedAt} IS NULL))::int`,
+  }).from(preventionPermitCrew).where(eq(preventionPermitCrew.permitId, permitId))
+  return counts && counts.total > 0 && counts.pending === 0 ? counts.total : null
+}
+
 /** Acuse del propio integrante de la cuadrilla sobre el AST y los controles. */
 export async function acknowledgePermitCrew(input: unknown, access: PermitAccess) {
   requireAccess(access, "prevention:permits:view")
   const data = permitCrewAckSchema.parse(input)
 
-  return db.transaction(async (tx) => {
+  const { crew, completedBy } = await db.transaction(async (tx) => {
     const [row] = await tx.select({
       crew: preventionPermitCrew,
       permit: preventionWorkPermits,
@@ -997,8 +1051,12 @@ export async function acknowledgePermitCrew(input: unknown, access: PermitAccess
       acknowledgementChannel: "account",
     }).where(and(eq(preventionPermitCrew.id, row.crew.id), sql`${preventionPermitCrew.acknowledgedAt} IS NULL`)).returning()
     if (!updated) throw new Error("Este integrante ya acusó el permiso.")
-    return updated
+    const crewSize = await crewSizeIfAllAcknowledged(tx, row.permit.id)
+    return { crew: updated, completedBy: crewSize === null ? null : { permit: row.permit, crewSize } }
   })
+  // PV-8: después del commit, y sólo con el acuse que completó la cuadrilla.
+  if (completedBy) await notifyCrewAcknowledgedSafely(completedBy.permit, completedBy.crewSize, access.userId)
+  return crew
 }
 
 /**
@@ -1033,7 +1091,7 @@ export async function acknowledgePermitCrewByPublicToken(
   if (tokenStatus === "expired") throw new Error(PREVENTION_ACK_EXPIRED_MESSAGE)
   if (tokenStatus !== "valid") throw new Error(NOT_FOUND)
 
-  return db.transaction(async (tx) => {
+  const { crew, completedBy } = await db.transaction(async (tx) => {
     const [row] = await tx.select({
       crew: preventionPermitCrew,
       permit: preventionWorkPermits,
@@ -1059,8 +1117,12 @@ export async function acknowledgePermitCrewByPublicToken(
       acknowledgementUserAgent: context.userAgent ?? null,
     }).where(and(eq(preventionPermitCrew.id, row.crew.id), sql`${preventionPermitCrew.acknowledgedAt} IS NULL`)).returning()
     if (!updated) throw new Error("Este integrante ya acusó el permiso.")
-    return updated
+    const crewSize = await crewSizeIfAllAcknowledged(tx, row.permit.id)
+    return { crew: updated, completedBy: crewSize === null ? null : { permit: row.permit, crewSize } }
   })
+  // PV-8: no hay usuario que excluir (acusó por enlace, sin cuenta).
+  if (completedBy) await notifyCrewAcknowledgedSafely(completedBy.permit, completedBy.crewSize, null)
+  return crew
 }
 
 /**

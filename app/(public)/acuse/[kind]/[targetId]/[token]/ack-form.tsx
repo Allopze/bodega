@@ -8,6 +8,13 @@ import { submitPublicAcknowledgement, type PublicAckState } from "../../../actio
 const INITIAL: PublicAckState = { ok: false, message: "" }
 
 /**
+ * F87: qué pasa después de acusar. Antes la persona leía «No hace falta hacer nada más» y no sabía si el trabajo ya
+ * podía empezar: no puede hasta que Prevención habilite el permiso.
+ */
+export const ACK_DONE_TEXT =
+  "Acuse registrado. Falta que toda la cuadrilla acuse y que Prevención habilite el permiso: no empieces el trabajo hasta que tu supervisor te diga que está vigente."
+
+/**
  * CAP-002 / PER-002: el formulario no pide identidad porque la identidad la
  * lleva el propio enlace — el token abre exactamente una asistencia o un
  * integrante de cuadrilla, nunca "el acuse de quien sea".
@@ -31,7 +38,7 @@ export function PublicAcknowledgementForm({
   if (alreadyAcknowledgedAt || state.ok) {
     return (
       <p className="mt-3 text-sm font-medium text-[var(--color-success)]">
-        Acuse registrado. No hace falta hacer nada más.
+        {ACK_DONE_TEXT}
       </p>
     )
   }

@@ -1,10 +1,11 @@
 /**
- * PT-2 + PV-7 (A14, F83): el permiso por aprobar y el permiso por habilitar o reanudar llegan a «Mis pendientes»
+ * PT-2 + PV-7 (A14, F83) y PV-8 (F87): el permiso por aprobar y el permiso por habilitar o reanudar llegan a «Mis pendientes»
  * de quien puede darlos, y los avisos del flujo van a quien puede actuar:
  *
  * - La cola trae «Aprobar» (`permits:approve`, sin quien solicitó) y «Habilitar»/«Reanudar» (`permits:activate`, con los acuses).
  * - Aprobado y suspendido avisan a quienes pueden habilitar o reanudar (también la suspensión automática); solicitante y
  *   supervisor reciben su aviso aparte, con el texto de quien no habilita.
+ * - Cuando acusa el último integrante de la cuadrilla se avisa a solicitante y supervisor (y a quien habilita, si está aprobado), una vez.
  *
  * PGlite propio: los fixtures compartidos tienen asserts sobre totales globales de la cola.
  */
@@ -19,6 +20,8 @@ import type { DB } from "@/db"
 import type { WorksiteScope } from "@/lib/auth/scope"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 
+process.env.AUTH_SECRET ||= "secreto-de-prueba-permisos-handoff"
+
 const pg = new PGlite()
 const testDb = drizzle(pg, { schema }) as unknown as DB
 const testGlobal = globalThis as typeof globalThis & { __db?: DB }
@@ -32,6 +35,7 @@ vi.mock("@/lib/email/smtp", () => ({
 
 const service = await import("@/lib/services/prevention-permits")
 const { getOperationalWorkQueue } = await import("@/lib/services/operational-work-queue")
+const { derivePreventionAckToken } = await import("@/lib/services/prevention-ack-token")
 
 const WS = "ws-ph-a"
 const WS_OTRA = "ws-ph-b"
@@ -210,7 +214,7 @@ describe("cola operacional — fuente «permisos» (PT-2 + PV-7, A14)", () => {
   })
 })
 
-describe("avisos del flujo del permiso (PT-2 + PV-7, F83)", () => {
+describe("avisos del flujo del permiso (PT-2 + PV-7, F83) y de la cuadrilla completa (PV-8)", () => {
   const avisosPara = (userId: string) => testDb.select().from(schema.notifications).where(eq(schema.notifications.userId, userId))
   beforeEach(async () => { await testDb.delete(schema.notifications) })
 
@@ -307,5 +311,48 @@ describe("avisos del flujo del permiso (PT-2 + PV-7, F83)", () => {
     await aprobarEn(WS_SIN)
     expect(await avisosPara(GLOBAL)).toHaveLength(1)
     expect(await avisosPara(PREV_OTRA)).toHaveLength(0)
+  })
+
+  describe("PV-8: acusa toda la cuadrilla", () => {
+    async function permisoAprobadoConCuadrilla(size: number) {
+      const workers = await Promise.all(Array.from({ length: size }, () => addWorker()))
+      const permiso = await permisoReal(workers)
+      const aprobado = await mover(await mover(permiso, "pending_approval", SOLICITANTE), "approved", APROBADOR)
+      const crew = await testDb.select().from(schema.preventionPermitCrew).where(eq(schema.preventionPermitCrew.permitId, permiso.id))
+      await testDb.delete(schema.notifications)
+      return { permiso: aprobado, crew }
+    }
+    const acusar = (crewId: string) => service.acknowledgePermitCrewByPublicToken(
+      { crewId, token: derivePreventionAckToken("permiso", crewId) }, { ip: "203.0.113.9", userAgent: "Terreno/1.0" },
+    )
+
+    it("avisa sólo con el último acuse, a solicitante, supervisor y a Prevención si está aprobado, y una sola vez", async () => {
+      const { permiso, crew } = await permisoAprobadoConCuadrilla(2)
+      await acusar(crew[0]!.id)
+      expect(await avisosPara(SOL)).toHaveLength(0)
+
+      await acusar(crew[1]!.id)
+      for (const quien of [SOL, SUP]) {
+        const avisos = await avisosPara(quien)
+        expect(avisos).toHaveLength(1)
+        expect(avisos[0]).toMatchObject({ title: "Cuadrilla completa: todos acusaron el AST", entityId: permiso.id, dedupeKey: `permit:crew-acked:${permiso.id}:v${permiso.version}` })
+        expect(avisos[0]!.body).toMatch(/los 2 integrantes de la cuadrilla ya acusaron el AST\. Falta que Prevención lo habilite/)
+      }
+      const prevencion = await avisosPara(PREV)
+      expect(prevencion).toHaveLength(1)
+      expect(prevencion[0]).toMatchObject({ title: "Permiso de trabajo: cuadrilla completa" })
+    })
+
+    it("un permiso aún sin aprobar avisa a solicitante y supervisor, no a Prevención", async () => {
+      const permiso = await permisoReal([await addWorker()])
+      const [integrante] = await testDb.select().from(schema.preventionPermitCrew).where(eq(schema.preventionPermitCrew.permitId, permiso.id))
+      await testDb.delete(schema.notifications)
+
+      await acusar(integrante!.id)
+
+      expect(await avisosPara(SOL)).toHaveLength(1)
+      expect((await avisosPara(SOL))[0]!.body).toMatch(/el integrante de la cuadrilla ya acusó el AST\.$/)
+      expect(await avisosPara(PREV)).toHaveLength(0)
+    })
   })
 })
