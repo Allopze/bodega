@@ -7,6 +7,7 @@ import { SubmitButton } from "@/components/ui/submit-button"
 import { ocSubmitLabel } from "./oc-form.helpers"
 import { Field } from "@/components/ui/field"
 import { INITIAL_STATE } from "@/lib/form-state"
+import { countOf } from "@/lib/utils"
 import { Input } from "@/components/ui/input"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Textarea } from "@/components/ui/textarea"
@@ -172,6 +173,14 @@ export function OcForm({
           </p>
         )}
 
+        {/* F67: no bloquea —puede que el precio aún no se sepa—, pero una línea en $0 no se crea sin que se diga. */}
+        {f.zeroPriceCount > 0 && (
+          <p role="status" className="text-sm text-[var(--color-warning-ink)] flex items-center gap-1.5">
+            <Warning size={14} />
+            {countOf(f.zeroPriceCount, "línea")} sin precio: {f.zeroPriceCount === 1 ? "quedará" : "quedarán"} en $0 en la orden. Escribe el precio o créala así si aún no lo sabes.
+          </p>
+        )}
+
         {/* Submit */}
         <div className="flex items-center justify-end gap-3 pt-2 border-t border-[var(--color-border)]">
           <Link
@@ -195,6 +204,7 @@ export function OcForm({
         supplierId={f.supplierId}
         supplierGroupCount={f.supplierGroupCount}
         totals={f.totals}
+        zeroPriceLines={f.zeroPriceCount}
       />
     </form>
   )

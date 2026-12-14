@@ -123,9 +123,9 @@ describe("useOcForm — catalogar un repuesto al armar la OC", () => {
     id: "rpt-1", sku: "RPT-001", name: "Filtro de aire", partNumber: "AF-100", partBrand: null,
     unitOfMeasure: "unidad", prices: { "sup-1": 21_000 },
   }
-  const freeTextLine = () => makeItem({
+  const freeTextLine = (overrides: Partial<PendingItemOption> = {}) => makeItem({
     id: "i1", productId: null, productSku: null, productName: "Filtro aire", productNameFree: "Filtro aire",
-    requestType: "repuestos", supplierPrices: {},
+    requestType: "repuestos", supplierPrices: {}, ...overrides,
   })
 
   function sentItems(itemsJson: string) {
@@ -138,6 +138,19 @@ describe("useOcForm — catalogar un repuesto al armar la OC", () => {
     )
     act(() => result.current.toggleItem("i1"))
     expect(sentItems(result.current.itemsJson)[0]).toMatchObject({ requestItemId: "i1", productId: null, unitPrice: 0 })
+  })
+
+  it("F67: cuenta las líneas elegidas que entran en $0, y no cuenta un servicio con costo por definir ni una con precio", () => {
+    const priced = freeTextLine({ id: "i2", estimatedUnitPrice: 1500 })
+    const service = freeTextLine({ id: "i3", isService: true })
+    const { result } = renderHook(() =>
+      useOcForm({ suppliers: [SUPPLIER], worksites: [WORKSITE], pendingItems: [freeTextLine(), priced, service], initialWorksiteId: "ws-1" }),
+    )
+    expect(result.current.zeroPriceCount).toBe(0)
+    act(() => { result.current.toggleItem("i1"); result.current.toggleItem("i2"); result.current.toggleItem("i3") })
+    expect(result.current.zeroPriceCount).toBe(1)
+    act(() => result.current.setItemPrice("i1", "800"))
+    expect(result.current.zeroPriceCount).toBe(0)
   })
 
   it("vincular manda el productId del repuesto y sugiere el precio del catálogo del proveedor elegido", () => {

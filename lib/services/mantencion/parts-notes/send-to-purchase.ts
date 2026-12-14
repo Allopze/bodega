@@ -1,7 +1,7 @@
-import { eq } from "drizzle-orm"
+import { eq, inArray } from "drizzle-orm"
 import type { Session } from "next-auth"
 import { db } from "@/db"
-import { purchaseRequestItems, purchaseRequests, worksites } from "@/db/schema"
+import { mantPartsNoteItems, purchaseRequestItems, purchaseRequests, worksites } from "@/db/schema"
 import { safeActionMessage } from "@/lib/action-error"
 import { logger } from "@/lib/logger"
 import { permissionForRequestType } from "@/lib/request-types"
@@ -9,7 +9,6 @@ import { deleteRequest } from "@/lib/services/requests-delete"
 import { approveRepuestoWithoutQuotation, persistRepuestoDraft, submitRepuestoRequest } from "@/lib/services/repuestos"
 import { getUserIdsWithPermission, notifyAfterCommit, notifyManyUser } from "@/lib/services/notifications"
 import { listSpareParts } from "@/lib/services/spare-parts-catalog"
-import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { viewerFromSession } from "../access"
 import { inWorksiteScope, NP_PERMISSIONS } from "./access"
 import { assertCanApprove, loadNoteContext, NoteRefusal, NOT_FOUND_NOTE } from "./context"
@@ -74,10 +73,17 @@ async function catalogPrices(productIds: ReadonlyArray<string | null>): Promise<
   return prices
 }
 
-/** El formulario de solicitudes no propone fecha: lo crítico se necesita hoy y lo demás, en tres días (nunca en el pasado, hora de Chile). */
-function defaultRequiredDate(urgency: "high" | "critical"): string {
-  const today = todayInChile()
-  return urgency === "critical" ? today : addDaysToPlainDate(today, 3)
+/**
+ * El proveedor que la nota sugiere para cada línea (F17): la solicitud lo hereda para que Compras no lo vuelva a teclear y, si todas
+ * las líneas traen proveedor y precio, pueda crear el borrador de la OC sin pasar por el formulario (`note-draft-order.ts`).
+ */
+async function noteLineSuppliers(noteItemIds: readonly string[]): Promise<Map<string, { suggestedSupplierId: string | null; supplierHint: string | null }>> {
+  if (noteItemIds.length === 0) return new Map()
+  const rows = await db
+    .select({ id: mantPartsNoteItems.id, suggestedSupplierId: mantPartsNoteItems.suggestedSupplierId, supplierHint: mantPartsNoteItems.supplierHint })
+    .from(mantPartsNoteItems)
+    .where(inArray(mantPartsNoteItems.id, [...noteItemIds]))
+  return new Map(rows.map((row) => [row.id, { suggestedSupplierId: row.suggestedSupplierId, supplierHint: row.supplierHint }]))
 }
 
 async function requestCodeOf(requestId: string): Promise<string> {
@@ -158,6 +164,7 @@ export async function sendPartsNoteLinesToPurchase(
   }
 
   const prices = await catalogPrices(lines.map((line) => line.productId))
+  const suppliersByLine = await noteLineSuppliers(lines.map((line) => line.partsNoteItemId))
   const actor = session.user.name ?? session.user.email ?? "jefatura"
   const justification = input.origin === "aceptar"
     ? `Nota de pedido ${note.code} aceptada por ${actor}`
@@ -175,7 +182,9 @@ export async function sendPartsNoteLinesToPurchase(
   const requestId = await persistRepuestoDraft(session, {
     worksiteId: requestWorksiteId,
     urgency: prefill.urgency,
-    requiredDate: defaultRequiredDate(prefill.urgency),
+    // F15: nadie declaró una fecha (la nota no la tiene), así que la solicitud no la inventa: con «hoy» una urgencia de rutina
+    // aparecía como vencida y lo detenido no se distinguía. La urgencia y el motivo dicen cuánto apura; la fecha queda vacía.
+    requiredDate: null,
     justification,
     items: lines.map((line, index) => ({
       productId: line.productId,
@@ -188,6 +197,8 @@ export async function sendPartsNoteLinesToPurchase(
       workOrderId: prefill.workOrderId,
       partsNoteItemId: line.partsNoteItemId,
       estimatedUnitPrice: (line.productId ? prices.get(line.productId) : undefined) ?? null,
+      suggestedSupplierId: suppliersByLine.get(line.partsNoteItemId)?.suggestedSupplierId ?? null,
+      supplierHint: suppliersByLine.get(line.partsNoteItemId)?.supplierHint ?? null,
     })),
   })
 

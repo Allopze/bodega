@@ -3,6 +3,7 @@ import { alias } from "drizzle-orm/pg-core"
 import { db } from "@/db"
 import { fuelVehicles, mantPartsNoteItems, mantPartsNotes, mantWorkOrders } from "@/db/schema"
 import { isPartsNoteOpen } from "@/lib/mantencion/contracts"
+import { partsNoteUrgency } from "@/lib/mantencion/parts-note-urgency"
 import type { MantViewer } from "../access"
 import type { PartsNotePrefill } from "../parts/types"
 import { inWorksiteScope, NP_PERMISSIONS, stockWorksiteOf } from "./access"
@@ -14,8 +15,8 @@ const vehicleLabel = (code: string | null, plate: string | null) => (!code ? pla
 
 /**
  * Lo que `?np=<id>` precarga en la solicitud de repuestos: el equipo y la OT de la NP (si los tiene),
- * urgencia crítica si la NP es urgente, y sólo las líneas que aún nadie resolvió (pendientes, o «en compra»
- * cuyas compras murieron todas). Sin OT, la solicitud se arma sin OT y en la faena de la NP; cada línea lleva
+ * la urgencia que dice la NP (equipo detenido: crítica; urgente: alta; el resto: normal, F15), y sólo las líneas que aún nadie
+ * resolvió (pendientes, o «en compra» cuyas compras murieron todas). Sin OT, la solicitud se arma sin OT y en la faena de la NP; cada línea lleva
  * su equipo de cargo. `null` si no hay nada que pedir, la NP está cerrada, rechazada, anulada o en espera (sólo «Reabrir»
  * la devuelve), o quien pregunta no puede comprarla: exige `mant:np:manage`, `mant:np:purchase` o `mant:np:approve` Y la faena
  * de la NP (o la actual de su equipo) en su alcance. Ser quien la pidió (`mant:np:view_own`) no basta. `approve` cuenta porque
@@ -90,7 +91,7 @@ export async function loadPartsNotePrefill(viewer: MantViewer, noteId: string): 
     vehicleLabel: note.vehicleId ? vehicleLabel(note.vehicleCode, note.vehiclePlate) : null,
     workOrderId: note.workOrderId,
     workOrderFolio: note.workOrderFolio,
-    urgency: note.urgent || note.equipmentStopped ? "critical" : "high",
+    urgency: partsNoteUrgency(note).urgency,
     items: open.map((item) => ({
       partsNoteItemId: item.id,
       productId: item.productId,

@@ -154,6 +154,31 @@ describe("aceptar y enviar a compra", () => {
     expect(await expectInvariant(note.noteId)).toBe("en_compra")
   })
 
+  it("F15: la urgencia sigue a la nota (detenido crítica, urgente alta, el resto normal) y nadie inventa la fecha requerida", async () => {
+    const sent = async (extra: Parameters<typeof phoneNote>[0]) => {
+      const created = await createPartsNoteFromDevice(phoneNote({
+        ...extra, lines: [{ description: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad", partNumber: null, productId: null }],
+      }), await contextOf(IDS.mecBio))
+      if (created.status !== 200 || !created.body.ok) throw new Error("no se pudo crear la nota con OT")
+      const result = await sendPartsNoteLinesToPurchase(await jefe(), { noteId: created.body.noteId, origin: "aceptar" })
+      const [request] = (await requestsOf()).filter((row) => row.id === result.requestId)
+      const [item] = await itemsOfRequest(result.requestId)
+      return { request: request!, item: item! }
+    }
+
+    const stopped = await sent({ equipmentStopped: true })
+    expect(stopped.request).toMatchObject({ urgency: "critical", requiredDate: null, status: "approved" })
+    expect(stopped.item).toMatchObject({ urgency: "critical", requiredDate: null })
+
+    const hurried = await sent({ equipmentStopped: false, urgent: true })
+    expect(hurried.request).toMatchObject({ urgency: "high", requiredDate: null })
+    expect(hurried.item).toMatchObject({ urgency: "high", requiredDate: null })
+
+    const routine = await sent({ equipmentStopped: false, urgent: false })
+    expect(routine.request).toMatchObject({ urgency: "normal", requiredDate: null })
+    expect(routine.item).toMatchObject({ urgency: "normal", requiredDate: null })
+  })
+
   it("una nota sin OT bajo el umbral: la solicitud sale sin OT, con el equipo de cargo de la línea, aprobada", async () => {
     const filter = await pricedProduct("Filtro de aceite", 10_000)
     const note = await legacyNote([{ description: "Filtro de aceite", quantity: 3, productId: filter, chargeVehicleId: OT_VEHICLE }])

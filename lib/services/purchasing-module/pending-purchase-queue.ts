@@ -15,9 +15,10 @@
 import { and, asc, count, countDistinct, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm"
 import { db } from "@/db"
 import {
-  fuelVehicles, products, purchaseOrderItems, purchaseOrders, purchaseRequestItems, purchaseRequests,
+  fuelVehicles, mantPartsNoteItems, mantPartsNotes, products, purchaseOrderItems, purchaseOrders, purchaseRequestItems, purchaseRequests,
   suppliers, users, worksites,
 } from "@/db/schema"
+import { strongestPartsNoteReason, type PartsNoteUrgency } from "@/lib/mantencion/parts-note-urgency"
 import { pendingPurchaseWhere } from "@/lib/adquisiciones/pending-purchase"
 import { vehicleLabel } from "@/lib/services/fleet"
 import { getProductAttributesByIds, getRequestItemAttributesByIds } from "@/lib/services/product-sizes"
@@ -25,6 +26,7 @@ import { readStockGlance, stockGlanceKey } from "@/lib/services/stock-glance"
 import { isStockCoverableRequestType } from "@/lib/services/item-state-module/stock-cover"
 import { formatVariantProductName } from "@/lib/products/variant-grouping"
 import { withCatalogPartNumber } from "@/lib/products/spare-part-display"
+import { checkNoteDraftOrders } from "./note-draft-order"
 
 /** Cómo se clasifica cada ítem dentro de una solicitud que espera OC. */
 export type PendingPurchaseItemStage =
@@ -64,11 +66,23 @@ export type PendingPurchaseItem = {
   stockAvailable: number | null
 }
 
+/**
+ * NP-7 (F17, D32): lo que el servidor dice del atajo «Crear OC en borrador» de una solicitud que compra líneas de una nota de pedido.
+ * `ready`: la OC puede nacer sin el formulario (cada línea trae proveedor, precio y catálogo). `blocked`: algo obliga al formulario y
+ * `reason` lo dice. `null`: la solicitud no viene de una nota; no hay atajo que ofrecer.
+ */
+export type NoteDraftHint = { state: "ready" } | { state: "blocked"; reason: string }
+
 export type PendingPurchaseRequest = {
   id:               string
   code:             string
   status:           string
   urgency:          string
+  /**
+   * F15: por qué apura, cuando la solicitud compra líneas de una nota de pedido marcada por el mecánico («Equipo detenido» o
+   * «Urgente»); `null` si ninguna lo está o la solicitud no viene de una nota. La urgencia sola no distingue un camión detenido.
+   */
+  urgencyReason:    PartsNoteUrgency["reason"]
   requestType:      string
   worksiteId:       string
   worksiteName:     string
@@ -79,6 +93,7 @@ export type PendingPurchaseRequest = {
   /** Proveedores sugeridos de los ítems pendientes (puede haber más de uno). */
   supplierNames:    string[]
   items:            PendingPurchaseItem[]
+  noteDraft:        NoteDraftHint | null
 }
 
 export type PendingPurchaseQueueFilters = {
@@ -258,10 +273,29 @@ export async function listPendingPurchaseRequests(
       ? [{ worksiteId: request.worksiteId, productId: row.productId }]
       : []
   }))
-  const [attributesById, recordedById] = await Promise.all([
+  const [attributesById, recordedById, noteFlagRows] = await Promise.all([
     getProductAttributesByIds(itemRows.flatMap((row) => row.productId ? [row.productId] : [])),
     getRequestItemAttributesByIds(itemRows.map((row) => row.id)),
+    // F15: lo que marcó el mecánico en las notas que esta cola compra (una lectura, sólo de las líneas vinculadas).
+    (() => {
+      const noteItemIds = itemRows.flatMap((row) => row.partsNoteItemId ? [row.partsNoteItemId] : [])
+      return noteItemIds.length === 0
+        ? Promise.resolve([] as Array<{ noteItemId: string; equipmentStopped: boolean; urgent: boolean }>)
+        : db
+          .select({ noteItemId: mantPartsNoteItems.id, equipmentStopped: mantPartsNotes.equipmentStopped, urgent: mantPartsNotes.urgent })
+          .from(mantPartsNoteItems)
+          .innerJoin(mantPartsNotes, eq(mantPartsNotes.id, mantPartsNoteItems.noteId))
+          .where(inArray(mantPartsNoteItems.id, noteItemIds))
+    })(),
   ])
+  const noteFlagsByItem = new Map(noteFlagRows.map((row) => [row.noteItemId, { equipmentStopped: row.equipmentStopped, urgent: row.urgent }]))
+  const reasonByRequest = new Map<string, PartsNoteUrgency["reason"]>()
+  for (const requestId of requestIds) {
+    reasonByRequest.set(requestId, strongestPartsNoteReason(itemRows.flatMap((row) => {
+      const flags = row.requestId === requestId && row.partsNoteItemId ? noteFlagsByItem.get(row.partsNoteItemId) : undefined
+      return flags ? [flags] : []
+    })))
+  }
   // Un repuesto de catálogo dice su N° de parte (uno solo, con el rótulo del
   // catálogo), no el libre que quedó si Compras lo catalogó al armar la OC.
   const recordedForDisplay = (row: { id: string; isSparePart: boolean | null; partNumber: string | null }) =>
@@ -319,11 +353,19 @@ export async function listPendingPurchaseRequests(
     }
   }
 
+  const noteDrafts = await checkNoteDraftOrders(requestIds, scope)
+  const noteDraftOf = (requestId: string): NoteDraftHint | null => {
+    const check = noteDrafts.get(requestId)
+    if (!check || check.kind === "not_applicable") return null
+    return check.kind === "ready" ? { state: "ready" } : { state: "blocked", reason: check.reason }
+  }
+
   return requestRows.map((row) => ({
     id:               row.id,
     code:             row.code,
     status:           row.status,
     urgency:          row.urgency,
+    urgencyReason:    reasonByRequest.get(row.id) ?? null,
     requestType:      row.requestType,
     worksiteId:       row.worksiteId,
     worksiteName:     row.worksiteName,
@@ -332,5 +374,6 @@ export async function listPendingPurchaseRequests(
     pendingItemCount: row.pendingItemCount,
     supplierNames:    [...(suppliersByRequest.get(row.id) ?? [])].sort(),
     items:            itemsByRequest.get(row.id) ?? [],
+    noteDraft:        noteDraftOf(row.id),
   }))
 }

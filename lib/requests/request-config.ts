@@ -33,7 +33,11 @@ export interface RequestServiceInput {
   urgency:        "normal" | "high" | "critical"
   /** Despacho sugerido por el solicitante; la jefatura lo confirma al aprobar. */
   deliveryMode?:  string
-  requiredDate:   string
+  /**
+   * Fecha en que se necesita. Sólo la solicitud que arma «Aceptar y enviar a compra» desde una nota de pedido la deja en `null`
+   * (nadie declaró una: F15); el esquema de los formularios (`lib/validation/*`) sigue exigiéndola.
+   */
+  requiredDate:   string | null
   justification?: string | null
   items:          RequestItemInput[]
 }
@@ -72,6 +76,12 @@ export interface RequestItemInput {
   partsNoteItemId?: string | null
   /** Precio unitario estimado por quien pide (CLP); null = no lo indicó. */
   estimatedUnitPrice?: number | null
+  /**
+   * Proveedor sugerido del catálogo y/o texto libre. Sólo lo fija «Aceptar y enviar a compra» desde la línea de la nota de
+   * pedido (que ya lo trae): los formularios de solicitudes no lo mandan y quedan como siempre.
+   */
+  suggestedSupplierId?: string | null
+  supplierHint?: string | null
 }
 
 export interface AddQuotationInput {

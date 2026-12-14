@@ -148,7 +148,8 @@ function RequestFormHeader({
           <SummaryLine label="Tipo" value={requestTypeOpts.find((option) => option.value === requestType)?.label ?? requestType} />
           <SummaryLine label="Urgencia" value={URGENCY_OPTS.find((option) => option.value === urgency)?.label ?? urgency} />
           {showDelivery && <SummaryLine label="Despacho sugerido" value={deliveryModeLabel} />}
-          <SummaryLine label="Fecha requerida" value={requiredDate ? formatDate(requiredDate) : "Pendiente"} muted={!requiredDate} />
+          {/* Una solicitud enviada sin fecha (la que nace de una nota de pedido, F15) no está «pendiente»: nadie la declaró. */}
+          <SummaryLine label="Fecha requerida" value={requiredDate ? formatDate(requiredDate) : "Sin fecha declarada"} muted={!requiredDate} />
         </dl>
         {notes.trim() && (
           <div className="mt-3 border-t border-[var(--color-border)] pt-3">
@@ -417,7 +418,7 @@ function SummarySidebar({
         <SummaryLine label="Faena" value={worksiteLabel} />
         <SummaryLine label="Tipo" value={requestTypeLabel} />
         <SummaryLine label="Urgencia" value={urgencyLabel} />
-        <SummaryLine label="Fecha requerida" value={requiredDate ? formatDate(requiredDate) : "Pendiente"} muted={!requiredDate} />
+        <SummaryLine label="Fecha requerida" value={requiredDate ? formatDate(requiredDate) : isDraft ? "Pendiente" : "Sin fecha declarada"} muted={!requiredDate} />
         {!isDraft && <SummaryLine label="Estado" value={statusLabel} />}
       </dl>
       <div className="mt-4 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3">

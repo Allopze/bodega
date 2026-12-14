@@ -220,6 +220,8 @@ export async function persistDraft(
         workOrderId,
         partsNoteItemId,
         estimatedUnitPrice: item.estimatedUnitPrice ?? null,
+        suggestedSupplierId: item.suggestedSupplierId || null,
+        supplierHint:    item.supplierHint?.trim() || null,
         createdAt:       now,
         updatedAt:       now,
       })

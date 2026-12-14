@@ -9,8 +9,10 @@ import { TableRow, TableCell, TableCellNum } from "@/components/ui/table"
 import { StateBadge, MetaBadge, type StateMetaInput } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { PriorityBadge } from "@/components/ui/priority-badge"
+import { urgencyLabel } from "@/lib/urgency-labels"
 import { formatDate, formatQty } from "@/lib/utils"
 import type { PendingPurchaseItem, PendingPurchaseItemStage, PendingPurchaseRequest } from "@/lib/services/purchasing"
+import { NoteDraftOrderButton } from "./note-draft-order-button"
 import { UnavailableItemDialog } from "./unavailable-item-dialog"
 
 /**
@@ -33,11 +35,11 @@ const COLUMNS = [
   { key: "date",             label: "Fecha",      sortable: true,  width: "w-28" },
   { key: "requesterName",    label: "Solicita",   sortable: true,  width: "min-w-48" },
   { key: "worksiteName",     label: "Faena",      sortable: true,  width: "min-w-36" },
-  { key: "urgency",          label: "Urgencia",   sortable: true,  width: "w-24" },
+  { key: "urgency",          label: "Urgencia",   sortable: true,  width: "min-w-28" },
   { key: "pendingItemCount", label: "Ítems por comprar", sortable: true, numeric: true, width: "w-32" },
   { key: "supplier",         label: "Proveedor sugerido", sortable: false, width: "min-w-40" },
   { key: "status",           label: "Estado",     sortable: true,  width: "w-32" },
-  { key: "_actions",         label: "",           sortable: false, width: "w-40" },
+  { key: "_actions",         label: "",           sortable: false, width: "w-56" },
 ]
 
 /**
@@ -107,6 +109,16 @@ function ItemBreakdown({ items, requestCode, canMarkUnavailable }: { items: Pend
         </li>
       ))}
     </ul>
+  )
+}
+
+/** NP-7: de una solicitud de nota de pedido, por qué «Crear OC en borrador» no se ofrece y hay que pasar por el formulario. */
+function NoteDraftBlockedReason({ request, canCreate }: { request: PendingPurchaseRequest; canCreate: boolean }) {
+  if (!canCreate || request.noteDraft?.state !== "blocked") return null
+  return (
+    <p className="mb-2 text-xs text-(--color-text-muted)" data-testid={`note-draft-reason-${request.id}`}>
+      <span className="font-medium text-(--color-text)">Sin borrador de un clic.</span> {request.noteDraft.reason}
+    </p>
   )
 }
 
@@ -239,7 +251,13 @@ export function PendingPurchaseList({
                 <TableCell nowrap className="text-xs text-(--color-text-subtle)">{formatDate(request.date)}</TableCell>
                 <TableCell className="text-sm text-(--color-text-muted)">{request.requesterName}</TableCell>
                 <TableCell className="text-sm text-(--color-text-muted)">{request.worksiteName}</TableCell>
-                <TableCell><PriorityBadge priority={request.urgency} size="sm" /></TableCell>
+                <TableCell>
+                  <PriorityBadge priority={request.urgency} size="sm" />
+                  {/* F15: la urgencia sola no distingue un equipo detenido de una urgencia de rutina; el motivo sale de la nota de pedido. */}
+                  {request.urgencyReason && (
+                    <p className="mt-0.5 text-xs text-(--color-text-subtle)" data-testid={`urgency-reason-${request.id}`}>{request.urgencyReason}</p>
+                  )}
+                </TableCell>
                 <TableCellNum className="text-(--color-text)">{request.pendingItemCount}</TableCellNum>
                 <TableCell className="text-sm text-(--color-text-muted)">
                   {request.supplierNames.length > 0 ? request.supplierNames.join(", ") : "—"}
@@ -247,9 +265,14 @@ export function PendingPurchaseList({
                 <TableCell><StateBadge state={request.status} entity="request" size="sm" /></TableCell>
                 <TableCell className="text-right">
                   {canCreate ? (
-                    <Button variant="secondary" size="sm" asChild>
-                      <Link href={newOrderHref(request)}>Generar OC</Link>
-                    </Button>
+                    request.noteDraft?.state === "ready" ? (
+                      <NoteDraftOrderButton requestId={request.id} requestCode={request.code} formHref={newOrderHref(request)} />
+                    ) : (
+                      <Button variant="secondary" size="sm" asChild>
+                        {/* NP-7: de una nota sin proveedor, precio o catálogo no hay atajo; el motivo está a un clic, en el desglose. */}
+                        <Link href={newOrderHref(request)} title={request.noteDraft?.state === "blocked" ? request.noteDraft.reason : undefined}>Generar OC</Link>
+                      </Button>
+                    )
                   ) : (
                     <Button variant="ghost" size="sm" asChild>
                       <Link href={`/solicitudes/${request.id}`}>Revisar</Link>
@@ -261,6 +284,7 @@ export function PendingPurchaseList({
                 <TableRow key={`${request.id}-items`}>
                   <TableCell colSpan={COLUMNS.length} className="bg-(--color-surface-2) py-3">
                     <div id={`items-${request.id}`}>
+                      <NoteDraftBlockedReason request={request} canCreate={canCreate} />
                       <ItemBreakdown items={request.items} requestCode={request.code} canMarkUnavailable={canCreate} />
                     </div>
                   </TableCell>
@@ -291,6 +315,12 @@ export function PendingPurchaseList({
                 </dd>
                 <dt className="text-(--color-text-subtle)">Fecha</dt>
                 <dd className="text-right font-mono tabular-nums text-(--color-text)">{formatDate(request.date)}</dd>
+                {request.urgencyReason && (
+                  <>
+                    <dt className="text-(--color-text-subtle)">Urgencia</dt>
+                    <dd className="text-right text-(--color-text)">{urgencyLabel(request.urgency)} · {request.urgencyReason}</dd>
+                  </>
+                )}
               </dl>
               <Button
                 type="button"
@@ -305,13 +335,18 @@ export function PendingPurchaseList({
               </Button>
               {open && (
                 <div id={`items-m-${request.id}`} className="mt-2">
+                  <NoteDraftBlockedReason request={request} canCreate={canCreate} />
                   <ItemBreakdown items={request.items} requestCode={request.code} canMarkUnavailable={canCreate} />
                 </div>
               )}
               {canCreate && (
-                <Button variant="primary" size="sm" asChild className="mt-3 w-full">
-                  <Link href={newOrderHref(request)}>Generar OC</Link>
-                </Button>
+                request.noteDraft?.state === "ready" ? (
+                  <NoteDraftOrderButton requestId={request.id} requestCode={request.code} formHref={newOrderHref(request)} layout="card" />
+                ) : (
+                  <Button variant="primary" size="sm" asChild className="mt-3 w-full">
+                    <Link href={newOrderHref(request)}>Generar OC</Link>
+                  </Button>
+                )
               )}
             </article>
           )

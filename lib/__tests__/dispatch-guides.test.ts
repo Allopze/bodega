@@ -42,6 +42,7 @@ import {
   dispatchDispatchGuide,
   getDispatchGuideDetail,
   listDispatchGuides,
+  listOmittedGuideLines,
   countDispatchGuides,
   listOfficeStockOptions,
   prepareAdditionalDispatchGuideForOfficeReceipt,
@@ -654,6 +655,78 @@ describe("Guías de Despacho Internas", () => {
     expect(await stockAt(OFFICE, "p-gdi")).toBe(0)
     expect(await stockAt(FAENA, "p-gdi")).toBe(8)
     expect(firstDetail!.guide.items[0]!.quantity).toBe(8)
+  })
+
+  /* ── Líneas que no viajan en la guía (NP-14, F67) ─────────────────────── */
+
+  /** Agrega a la OC una línea pedida en texto libre (sin producto de catálogo), como la «bolsa de basura industrial» de la auditoría. */
+  async function addFreeTextLine(orderId: string, requestId: string, quantity: number) {
+    const suffix = ++acquisitionCounter
+    const requestItemId = `reqi-libre-${suffix}`
+    const orderItemId = `oci-libre-${suffix}`
+    await inMemoryDb.insert(schema.purchaseRequestItems).values({
+      id: requestItemId, requestId, productId: null, productNameFree: "Bolsa de basura industrial", quantity, unitOfMeasure: "unidad",
+      status: "purchased", createdAt: now, updatedAt: now,
+    })
+    await inMemoryDb.insert(schema.purchaseOrderItems).values({
+      id: orderItemId, purchaseOrderId: orderId, requestItemId, productId: null, productNameFree: "Bolsa de basura industrial",
+      quantity, unitOfMeasure: "unidad", status: "issued",
+    })
+    return orderItemId
+  }
+
+  it("F67: la guía lleva sólo lo del catálogo y la línea en texto libre se dice como fuera de la guía, con su cantidad", async () => {
+    const { orderId, orderItemId, requestId } = await makeAcquisitionOrder(4)
+    const freeItemId = await addFreeTextLine(orderId, requestId, 10)
+    await setOfficeStock("p-gdi", 0)
+
+    const receiptId = await registerReceipt({
+      purchaseOrderId: orderId, receivedBy: ISSUER.userId, stage: "office",
+      items: [{ purchaseOrderItemId: orderItemId, quantityReceived: 4 }, { purchaseOrderItemId: freeItemId, quantityReceived: 10 }],
+    })
+    const [guide] = await inMemoryDb.select().from(schema.dispatchGuides).where(eq(schema.dispatchGuides.receiptId, receiptId))
+    const guideItems = await inMemoryDb.select().from(schema.dispatchGuideItems).where(eq(schema.dispatchGuideItems.guideId, guide!.id))
+    expect(guideItems.map((item) => [item.purchaseOrderItemId, item.quantity])).toEqual([[orderItemId, 4]])
+
+    const omitted = await listOmittedGuideLines(inMemoryDb, receiptId)
+    expect(omitted).toEqual([{ receiptItemId: expect.any(String), name: "Bolsa de basura industrial", quantity: 10, unitOfMeasure: "unidad" }])
+  })
+
+  it("F67: el segundo despacho avisa qué línea sigue fuera de la guía, y sin nada trasladable dice por qué", async () => {
+    const { orderId, orderItemId, requestId } = await makeAcquisitionOrder(8)
+    const freeItemId = await addFreeTextLine(orderId, requestId, 3)
+    await setOfficeStock("p-gdi", 0)
+    const receiptId = await registerReceipt({
+      purchaseOrderId: orderId, receivedBy: ISSUER.userId, stage: "office",
+      items: [{ purchaseOrderItemId: orderItemId, quantityReceived: 8 }, { purchaseOrderItemId: freeItemId, quantityReceived: 3 }],
+    })
+    const [first] = await inMemoryDb.select().from(schema.dispatchGuides).where(eq(schema.dispatchGuides.receiptId, receiptId))
+    await updateDispatchGuide(first!.id, {
+      destinationWorksiteId: FAENA, dispatcherWorkerId: null, receiverWorkerId: null, vehicleId: null, driverWorkerId: null,
+      notes: "Primer despacho parcial", items: [{ productId: "p-gdi", quantity: 4, unitOfMeasure: "unidad", notes: null }],
+    }, ISSUER)
+    await dispatchDispatchGuide(first!.id, ISSUER)
+
+    const second = await prepareAdditionalDispatchGuideForOfficeReceipt(receiptId, ISSUER)
+    expect(second.itemCount).toBe(1)
+    expect(second.omittedLines.map((line) => [line.name, line.quantity])).toEqual([["Bolsa de basura industrial", 3]])
+    await dispatchDispatchGuide(second.id, ISSUER)
+
+    // Con todo lo del catálogo ya despachado no queda saldo que trasladar (otro mensaje, el de siempre).
+    await expect(prepareAdditionalDispatchGuideForOfficeReceipt(receiptId, ISSUER))
+      .rejects.toThrow(/No quedan cantidades recibidas disponibles/)
+
+    // Una recepción sólo con texto libre no genera guía: pedir otro despacho dice por qué no hay nada que trasladar.
+    const onlyFree = await makeAcquisitionOrder(1)
+    await inMemoryDb.delete(schema.purchaseOrderItems).where(eq(schema.purchaseOrderItems.id, onlyFree.orderItemId))
+    const soloLibre = await addFreeTextLine(onlyFree.orderId, onlyFree.requestId, 5)
+    const freeReceiptId = await registerReceipt({
+      purchaseOrderId: onlyFree.orderId, receivedBy: ISSUER.userId, stage: "office",
+      items: [{ purchaseOrderItemId: soloLibre, quantityReceived: 5 }],
+    })
+    expect(await inMemoryDb.select().from(schema.dispatchGuides).where(eq(schema.dispatchGuides.receiptId, freeReceiptId))).toHaveLength(0)
+    await expect(prepareAdditionalDispatchGuideForOfficeReceipt(freeReceiptId, ISSUER))
+      .rejects.toThrow(/no tiene bienes trasladables: «Bolsa de basura industrial» \(5 unidades\) no viaja en una guía/)
   })
 
   it("protege el despacho enlazado frente a dos confirmaciones concurrentes", async () => {

@@ -307,6 +307,8 @@ export function useOcForm({
   const totals = computeOrderTotals(includedItems, { taxRate })
   // Líneas elegidas que hay que catalogar antes de crear la OC (emitirla lo exige): bloquean el envío y se dicen en la lista.
   const uncataloguedCount = includedItems.filter(lineNeedsCatalog).length
+  // F67: una línea que no es servicio y entra sin precio queda en $0 y la orden no avisa. Se cuenta para decirlo antes de crearla.
+  const zeroPriceCount = includedItems.filter((i) => !i.isService && i.unitPrice === 0).length
   const supplierGroupCount = new Set(includedItems.flatMap((i) => i.targetSupplierId ? [i.targetSupplierId] : [])).size
 
   const itemsJson = JSON.stringify(
@@ -332,7 +334,7 @@ export function useOcForm({
     setPaymentTerms, setEstDelivery, setAddress, setNotes,
     setWorksiteId, setSearch, setSupplierId, setItemSupplier,
     // Derived
-    filteredByWorksite, filteredItems, worksiteModes, includedItems, totals, supplierGroupCount, uncataloguedCount, itemsJson,
+    filteredByWorksite, filteredItems, worksiteModes, includedItems, totals, supplierGroupCount, uncataloguedCount, zeroPriceCount, itemsJson,
     // Handlers
     handleSupplierChange, onSupplierValueChange,
     setDefaultPriceForItem, resolveItemSupplierId,
