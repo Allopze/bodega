@@ -25,7 +25,7 @@ import { fillManualPpaForm, ppaAccreditedPath } from "./helpers"
 test.describe("PPA Digital — modo offline", () => {
   test("el formulario muestra 'Guardar offline' cuando no hay red", async ({ page, context }) => {
     // Load page normally first (so it hydrates)
-    await page.goto("/ppa")
+    await page.goto(ppaAccreditedPath())
     await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
 
     // Simulate going offline via browser context
@@ -40,7 +40,7 @@ test.describe("PPA Digital — modo offline", () => {
 
   test("submit offline encola en IndexedDB y muestra confirmación inline", async ({ page, context }) => {
     // Load page normally
-    await page.goto("/ppa")
+    await page.goto(ppaAccreditedPath())
     await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
 
     // Go offline
@@ -66,7 +66,7 @@ test.describe("PPA Digital — modo offline", () => {
   })
 
   test("submit offline muestra toast de confirmación", async ({ page, context }) => {
-    await page.goto("/ppa")
+    await page.goto(ppaAccreditedPath())
     await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
 
     await context.setOffline(true)
@@ -83,7 +83,7 @@ test.describe("PPA Digital — modo offline", () => {
   })
 
   test("la página de guardado offline muestra pendientes y explicación", async ({ page, context }) => {
-    await page.goto("/ppa")
+    await page.goto(ppaAccreditedPath())
     await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
 
     await context.setOffline(true)
@@ -104,7 +104,7 @@ test.describe("PPA Digital — modo offline", () => {
   })
 
   test("puede realizar otro PPA desde la página de guardado offline", async ({ page, context }) => {
-    await page.goto("/ppa")
+    await page.goto(ppaAccreditedPath())
     await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
 
     await context.setOffline(true)
@@ -252,7 +252,7 @@ test.describe("PPA Digital — notificaciones offline", () => {
       })
     })
 
-    await page.goto("/ppa")
+    await page.goto(ppaAccreditedPath())
     await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
 
     await context.setOffline(true)
@@ -280,7 +280,7 @@ test.describe("PPA Digital — notificaciones offline", () => {
       })
     })
 
-    await page.goto("/ppa")
+    await page.goto(ppaAccreditedPath())
     await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
 
     await context.setOffline(true)
@@ -320,7 +320,7 @@ test.describe("PPA Digital — notificaciones offline", () => {
       })
     })
 
-    await page.goto("/ppa")
+    await page.goto(ppaAccreditedPath())
     await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
 
     await context.setOffline(true)
@@ -344,7 +344,7 @@ test.describe("PPA Digital — notificaciones offline", () => {
     // Pre-grant notification permission via CDP before loading the page
     await context.grantPermissions(["notifications"])
 
-    await page.goto("/ppa")
+    await page.goto(ppaAccreditedPath())
     await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
 
     await context.setOffline(true)
@@ -370,7 +370,7 @@ test.describe("PPA Digital — notificaciones offline", () => {
       })
     })
 
-    await page.goto("/ppa")
+    await page.goto(ppaAccreditedPath())
     await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
 
     await context.setOffline(true)
@@ -615,7 +615,7 @@ test.describe("PPA Digital — SW cache eviction", () => {
 test.describe("PPA Digital — resilience", () => {
   test("el formulario sigue operativo si la red se cae después de cargar", async ({ page, context }) => {
     // Load the page normally first
-    await page.goto("/ppa")
+    await page.goto(ppaAccreditedPath())
     await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
 
     // Simulate going offline

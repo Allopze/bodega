@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
-import { PpaRiskControlsStep } from "./ppa-form-steps"
+import { PpaIdentityStep, PpaRiskControlsStep } from "./ppa-form-steps"
 
 const noop = () => {}
 
@@ -33,5 +33,34 @@ describe("PpaRiskControlsStep (lenguaje de terreno)", () => {
     renderStep()
     expect(screen.getByText("¿Hay algo peligroso que todavía no está resuelto?")).toBeTruthy()
     expect(screen.getByText("¿Cambió algo respecto a lo planificado?")).toBeTruthy()
+  })
+})
+
+describe("PpaIdentityStep (PPA-3/PPA-4)", () => {
+  const props = (over: Partial<React.ComponentProps<typeof PpaIdentityStep>> = {}) => ({
+    manualAllowed: false, lockWorksite: false,
+    worksiteId: "", setWorksiteId: noop, workPermitId: "", setWorkPermitId: noop,
+    rutSearch: "12345678-5", setRutSearch: noop, searchingWorker: false, matchedWorker: null,
+    manual: false, workerName: "", setWorkerName: noop, workerRut: "", setWorkerRut: noop,
+    workerCompany: "", setWorkerCompany: noop, tipoTrabajo: "", setTipoTrabajo: noop,
+    worksites: [], eligiblePermits: [], hasFaenaParam: false, resolvedWorksiteName: "",
+    tipoTrabajoOptions: [], err: () => undefined,
+    handleVerifyRut: async () => true, toggleManual: noop, resetIdentity: noop,
+    ...over,
+  })
+  it("sin enlace acreditado no ofrece el modo manual y dice cómo seguir", () => {
+    render(<PpaIdentityStep {...props()} />)
+    expect(screen.queryByText(/No estoy en la lista/)).toBeNull()
+    expect(screen.getByText(/Abre el PPA desde el enlace o QR de tu faena/)).toBeTruthy()
+  })
+  it("con enlace acreditado ofrece el modo manual", () => {
+    render(<PpaIdentityStep {...props({ manualAllowed: true })} />)
+    expect(screen.getByText(/No estoy en la lista/)).toBeTruthy()
+  })
+  it("Enter en el RUT verifica", () => {
+    let calls = 0
+    render(<PpaIdentityStep {...props({ handleVerifyRut: async () => { calls++; return true } })} />)
+    fireEvent.keyDown(screen.getByPlaceholderText("12345678-9"), { key: "Enter" })
+    expect(calls).toBe(1)
   })
 })

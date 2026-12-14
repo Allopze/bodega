@@ -42,6 +42,13 @@ const MAX_SYNC_ATTEMPTS = 3
 export const PPA_WORKSITE_KEY = "chome:pwa-worksite:ppa"
 
 /**
+ * Última faena que un enlace acreditó en este teléfono, con el enlace que la acreditó (`faena|enlace`): sin ella, un
+ * trabajador que abre el PPA sin enlace (D19) no puede identificarse a mano. Se borra cuando el servidor la rechaza.
+ */
+export const PPA_ACCREDITED_KEY = "chome:pwa-accredited:ppa"
+export const PPA_NOT_ACCREDITED_RE = /no acredita la faena/i
+
+/**
  * Avisa a TI cómo está la cola de PPA de este teléfono. En segundo plano y sin
  * lanzar nunca: ver `heartbeat.ts`. `force` es sólo para la apertura de la app.
  */
@@ -99,6 +106,10 @@ async function syncOne(item: QueuedPpa): Promise<{ ok: boolean; token?: string; 
     // permiso): reintentarlo no lo arregla. Se marca `failed` de una vez, con el
     // motivo visible, en vez de agotar reintentos en silencio.
     const msg = res.message ?? "Error al sincronizar"
+    // D19: el servidor ya no reconoce el enlace recordado; no se vuelve a ofrecer el modo manual con él.
+    if (PPA_NOT_ACCREDITED_RE.test(msg)) {
+      try { localStorage.removeItem(PPA_ACCREDITED_KEY) } catch { /* sin almacenamiento */ }
+    }
     await updatePpaStatus(item.id, { status: "failed", failureKind: "rejected", attempts: MAX_SYNC_ATTEMPTS, lastError: msg })
     return { ok: false, message: msg }
   } catch (e) {

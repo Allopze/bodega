@@ -23,20 +23,20 @@ export type LocalDraftStatus = "idle" | "saved" | "unavailable" | "sent"
  * Se lee en un efecto (no al renderizar) para que el HTML del servidor y el del navegador coincidan. `userId: null` +
  * `mode: "session"` para las páginas públicas.
  */
-export function useLocalFormDraft({ formKey, userId, mode }: { formKey: string; userId: string | null; mode?: LocalDraftMode }) {
+export function useLocalFormDraft({ formKey, userId, mode, maxAgeMs }: { formKey: string; userId: string | null; mode?: LocalDraftMode; maxAgeMs?: number }) {
   const [restored, setRestored] = React.useState<LocalFormDraft | null>(null)
   const [status, setStatus] = React.useState<LocalDraftStatus>("idle")
   const [savedAt, setSavedAt] = React.useState<string | null>(null)
   const latched = React.useRef(false)
 
   React.useEffect(() => {
-    const found = readLocalFormDraft(formKey, { mode, userId })
+    const found = readLocalFormDraft(formKey, { mode, userId, maxAgeMs })
     setRestored(found)
     if (found) {
       setStatus("saved")
       setSavedAt(found.savedAt)
     }
-  }, [formKey, mode, userId])
+  }, [formKey, mode, userId, maxAgeMs])
 
   return React.useMemo(() => ({
     restored,

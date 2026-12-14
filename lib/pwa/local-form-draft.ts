@@ -33,6 +33,8 @@ export interface LocalDraftScope {
   mode?: LocalDraftMode
   /** Dueño del borrador; `null` en las páginas públicas. */
   userId: string | null
+  /** Vigencia propia al leer (el PPA público guarda 8 h, no 7 días). */
+  maxAgeMs?: number
 }
 
 /** Nombres de campo que nunca se guardan: credenciales, firmas, tokens y claves. */
@@ -75,7 +77,7 @@ export function readLocalFormDraft(formKey: string, scope: LocalDraftScope, now:
       }
     } catch {}
     const savedAt = parsed ? Date.parse(parsed.savedAt) : NaN
-    if (!parsed || Number.isNaN(savedAt) || now - savedAt > LOCAL_FORM_DRAFT_MAX_AGE_MS || (parsed.userId ?? null) !== scope.userId) {
+    if (!parsed || Number.isNaN(savedAt) || now - savedAt > (scope.maxAgeMs ?? LOCAL_FORM_DRAFT_MAX_AGE_MS) || (parsed.userId ?? null) !== scope.userId) {
       storage.removeItem(key)
       return null
     }

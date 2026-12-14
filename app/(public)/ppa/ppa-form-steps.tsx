@@ -18,6 +18,8 @@ import type { MatchedWorker } from "./use-ppa-identity"
 type FormError = (field: string) => string | undefined
 
 interface PpaIdentityStepProps {
+  manualAllowed: boolean
+  lockWorksite: boolean
   worksiteId: string
   setWorksiteId: (value: string) => void
   workPermitId: string
@@ -41,13 +43,14 @@ interface PpaIdentityStepProps {
   resolvedWorksiteName: string
   tipoTrabajoOptions: PpaFormProps["tipoTrabajoOptions"]
   err: FormError
-  handleVerifyRut: () => Promise<void>
+  handleVerifyRut: () => Promise<boolean>
   toggleManual: () => void
   resetIdentity: () => void
 }
 
 /** La primera sección no conserva estado: el contenedor mantiene la identidad y la tarea. */
 export function PpaIdentityStep({
+  manualAllowed, lockWorksite,
   worksiteId, setWorksiteId,
   workPermitId, setWorkPermitId,
   rutSearch, setRutSearch,
@@ -89,6 +92,12 @@ export function PpaIdentityStep({
                   setRutSearch(event.target.value)
                   resetIdentity()
                 }}
+                onKeyDown={(event) => {
+                  // PPA-3: Enter verifica el RUT en vez de saltar de paso con la persona sin identificar.
+                  if (event.key !== "Enter") return
+                  event.preventDefault()
+                  if (!matchedWorker && !isVerifyButtonDisabled && online) void handleVerifyRut()
+                }}
               />
               <Button
                 type="button"
@@ -104,8 +113,9 @@ export function PpaIdentityStep({
 
           {!online && (
             <p className="rounded-[var(--radius-lg)] border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] p-3 text-sm text-[var(--color-warning-ink)]">
-              Sin conexión: no podemos verificar tu RUT. Usa «No estoy en la lista (identificación manual)»;
-              tu PPA quedará pendiente de validación y se enviará cuando vuelva la señal.
+              {manualAllowed
+                ? "Sin conexión: no podemos verificar tu RUT. Usa «No estoy en la lista (identificación manual)»; tu PPA quedará pendiente de validación y se enviará cuando vuelva la señal."
+                : "Sin conexión: no podemos verificar tu RUT. Vuelve a abrir el PPA desde el enlace o QR de tu faena para completarlo sin señal."}
             </p>
           )}
 
@@ -127,7 +137,7 @@ export function PpaIdentityStep({
             Identificación manual: quedará marcada como pendiente de validación.
           </p>
           <Field label="Faena / lugar de trabajo" htmlFor="worksite" required error={err("worksiteId")}>
-            <Select value={worksiteId} onValueChange={setWorksiteId} disabled={hasFaenaParam}>
+            <Select value={worksiteId} onValueChange={setWorksiteId} disabled={lockWorksite}>
               <SelectTrigger id="worksite" aria-label="Selecciona la faena" error={!!err("worksiteId")}>
                 <SelectValue placeholder="Selecciona la faena…" />
               </SelectTrigger>
@@ -153,9 +163,15 @@ export function PpaIdentityStep({
         </div>
       )}
 
-      <Button type="button" variant="ghost" className="w-full justify-start" onClick={toggleManual}>
-        {manual ? "Volver a verificación por RUT" : "No estoy en la lista (identificación manual)"}
-      </Button>
+      {manualAllowed ? (
+        <Button type="button" variant="ghost" className="w-full justify-start" onClick={toggleManual}>
+          {manual ? "Volver a verificación por RUT" : "No estoy en la lista (identificación manual)"}
+        </Button>
+      ) : (
+        <p className="text-xs text-[var(--color-text-muted)]">
+          ¿Tu RUT no aparece? Abre el PPA desde el enlace o QR de tu faena, o pídele el enlace a tu supervisor.
+        </p>
+      )}
     </section>
 
     {eligiblePermits.length > 0 && (
