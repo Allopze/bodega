@@ -45,7 +45,7 @@ import {
   type ImminentRiskNoticeAudience,
 } from "@/lib/prevention/imminent-risk"
 import { createCapaActionWithClient } from "@/lib/services/prevention-capa"
-import { suggestExtraordinaryMeeting } from "@/lib/services/prevention-cphs-deliveries"
+import { notifyMeetingSuggestion, suggestExtraordinaryMeeting } from "@/lib/services/prevention-cphs-deliveries"
 import { openEquipmentHold } from "@/lib/services/prevention-equipment-holds"
 import { createRiskReviewTriggerWithClient } from "@/lib/services/prevention-risk-legal"
 import { createNotifications } from "@/lib/services/notifications"
@@ -246,10 +246,11 @@ export async function declareImminentRisk(input: unknown, access: ImminentRiskAc
       afterState: updated,
       actorUserId: access.userId,
     })
-    return { event: updated, created: true as const, equipment: vehicle, worksiteName: worksite.name }
+    return { event: updated, created: true as const, equipment: vehicle, worksiteName: worksite.name, suggestion }
   })
 
   if (outcome.created) {
+    if ("suggestion" in outcome) notifyMeetingSuggestion(outcome.suggestion, { worksiteId: outcome.event.worksiteId, reason: "riesgo_grave_inminente" }, access.userId)
     await notifyDeclaration(outcome.event, "worksiteName" in outcome ? outcome.worksiteName : null, outcome.equipment?.code ?? outcome.equipment?.plate ?? null)
   }
   return { event: outcome.event, created: outcome.created }

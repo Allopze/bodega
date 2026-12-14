@@ -36,6 +36,7 @@ import {
   getPreventionIncidentDetail,
   getPreventionIncidentRe20SensitivePayload,
   getPreventionIncidentRe20Workspace,
+  incidentRequiresCapa,
   listIncidentDiffusions,
   listIncidentFollowups,
   listIncidentOnePageDiffusions,
@@ -43,6 +44,8 @@ import {
   listIncidentRe20Participants,
   type IncidentStatus,
 } from "@/lib/services/prevention-incidents"
+import { listWorksiteAssignableUsers } from "@/lib/services/prevention-capa"
+import type { Re20PublicData } from "@/lib/services/prevention-incident-re20-schema"
 import { IncidentWorkflowPanel } from "./incident-workflow-panel"
 import { Re20WorkspaceShell } from "./re20/re20-workspace-shell"
 import { SensitivePersonForm } from "./sensitive-person-form"
@@ -139,6 +142,20 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
   const responsibles = can(session, "prevention:incidents:triage")
     ? await listIncidentNotificationResponsibles(access, incident.worksiteId)
     : []
+  // AR-4: el responsable de la CAPA del incidente se elige entre quien puede cumplirla; la medida de la investigación sin CAPA la precarga.
+  const capaAssignees = can(session, "prevention:capa:manage")
+    ? await listWorksiteAssignableUsers({ worksiteId: incident.worksiteId, scope: access.scope, context: { sourceType: "incident", sourceId: incident.id } })
+    : []
+  // Una medida ya tiene su CAPA si quedó vinculada (`capaId`) o si la CAPA manual la nombró como origen (`sourceItemId`).
+  const re20Data = re20.workspace?.data as Re20PublicData | undefined
+  const coveredMeasureIds = new Set(bundle.capa.map((action) => action.sourceItemId?.replace(/^re20-measure:/, "")))
+  const openMeasure = re20Data?.measures?.find((measure) => !measure.capaId && !coveredMeasureIds.has(measure.id) && measure.description.trim().length >= 3)
+  const openMeasureRoot = openMeasure?.rootCauseId
+    ? re20Data?.causalTree.events.find((event) => event.id === openMeasure.rootCauseId)?.description.trim() || null
+    : null
+  const capaPrefill = openMeasure
+    ? { measureId: openMeasure.id, finding: openMeasureRoot ?? openMeasure.description, actionDescription: openMeasure.description, responsibleUserId: openMeasure.responsibleUserId ?? null }
+    : null
   const canExport = can(session, "prevention:incidents:export")
   // D16: «No lo sé» en el reporte quedó en la historia (`reported.potentialUnsure`); el potencial guardado es Baja, no una evaluación.
   // Tras el triage Prevención ya lo evaluó: la marca deja de aplicar.
@@ -310,6 +327,9 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
               incident={{ ...incident, potentialUnsure }}
               notifications={bundle.notifications}
               capa={bundle.capa}
+              requiresCapa={incidentRequiresCapa(incident)}
+              capaAssignees={capaAssignees}
+              capaPrefill={capaPrefill}
               people={bundle.people}
               responsibles={responsibles}
               permissions={session.user.permissions}

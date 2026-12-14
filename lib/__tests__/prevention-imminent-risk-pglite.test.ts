@@ -223,3 +223,32 @@ describe("avisos y reanudación", () => {
     expect(scoped.map((row) => row.event.id)).toEqual([other.id])
   })
 })
+
+describe("declareImminentRisk: aviso de la reunión extraordinaria (PV-9a)", () => {
+  const seedConvener = async () => {
+    await inMemoryDb.insert(schema.permissions).values({ id: "p-cphs-manage", name: "prevention:cphs:manage", module: "prevention" }).onConflictDoNothing()
+    await inMemoryDb.insert(schema.users).values({ id: "u-cphs", name: "Secretaria del comité", email: "cphs@example.test", hashedPassword: "x" })
+    await inMemoryDb.insert(schema.userPermissions).values({ userId: "u-cphs", permissionId: "p-cphs-manage" })
+    await inMemoryDb.insert(schema.worksiteUsers).values({ userId: "u-cphs", worksiteId: "ws-a" })
+  }
+  const meetingNotices = async () => (await inMemoryDb.select().from(schema.notifications).where(eq(schema.notifications.userId, "u-cphs")))
+    .filter((notice) => notice.dedupeKey?.startsWith("committee-meeting-suggestion:"))
+
+  it("avisa a quien convoca el comité de la faena, con enlace a su ficha, y no repite si el teléfono reenvía", async () => {
+    await seedConvener()
+    await declareImminentRisk(baseInput(), DECLARER)
+    await vi.waitFor(async () => expect(await meetingNotices()).toHaveLength(1))
+    expect((await meetingNotices())[0]).toMatchObject({ entityHref: "/prevencion/cphs/c-a", type: "system_alert" })
+
+    await declareImminentRisk(baseInput(), DECLARER)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(await meetingNotices()).toHaveLength(1)
+  })
+
+  it("en una faena sin comité activo no hay sugerencia y por tanto tampoco aviso", async () => {
+    await seedConvener()
+    await declareImminentRisk(baseInput({ worksiteId: "ws-b", clientKey: "otra-clave-sin-comite" }), DECLARER)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(await meetingNotices()).toHaveLength(0)
+  })
+})

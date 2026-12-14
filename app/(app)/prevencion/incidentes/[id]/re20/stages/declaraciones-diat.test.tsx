@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DEFAULT_RE20_SLA_POLICY } from "@/lib/prevention/incidents"
+import { writeSensitivePurpose } from "@/lib/prevention/sensitive-purpose-storage"
 import { emptyRe20Sensitive } from "../workspace-data"
 import type { Re20WorkspaceProps, Re20Sensitive } from "../types"
 import type { Re20WorkspaceApi } from "../use-re20-workspace"
@@ -114,5 +115,31 @@ describe("etapas Declaraciones y DIAT en el expediente", () => {
     expect(screen.getByText(/La DIAT válida es la que se presenta al organismo administrador dentro de 24 horas/)).toBeTruthy()
     expect(screen.getByText("Hora de ocurrencia")).toBeTruthy()
     expect(screen.getByRole("button", { name: "Registrar presentación" }).hasAttribute("disabled")).toBe(true)
+  })
+})
+
+describe("velo de datos reservados: el propósito se recuerda en la sesión (AR-3)", () => {
+  const closed = () => ({ ...props(), sensitivePayload: null })
+  const purposeInputs = () => screen.getAllByLabelText("Para qué la necesitas") as HTMLInputElement[]
+
+  beforeEach(() => sessionStorage.clear())
+  afterEach(() => cleanup())
+
+  it("precarga el último propósito de esta persona, editable, y no abre nada por sí solo", async () => {
+    const assign = vi.fn()
+    Object.defineProperty(window, "location", { configurable: true, value: { href: "http://localhost/prevencion/incidentes/inc-1", assign } })
+    writeSensitivePurpose("u1", "Investigación del accidente")
+    render(<Re20WorkspaceShell {...closed()} />)
+    await waitFor(() => expect(purposeInputs()[0]!.value).toBe("Investigación del accidente"))
+    fireEvent.change(purposeInputs()[0]!, { target: { value: "Completar la DIAT" } })
+    expect(purposeInputs()[0]!.value).toBe("Completar la DIAT")
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it("el propósito de otra persona del mismo equipo no se precarga", async () => {
+    writeSensitivePurpose("u2", "Propósito ajeno")
+    render(<Re20WorkspaceShell {...closed()} />)
+    await waitFor(() => expect(purposeInputs().length).toBeGreaterThan(0))
+    expect(purposeInputs().every((input) => input.value === "")).toBe(true)
   })
 })

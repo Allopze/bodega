@@ -87,6 +87,18 @@ describe("useSignOut", () => {
     localStorage.clear()
   })
 
+  it("borra el propósito de acceso a datos reservados de todas las personas del equipo (AR-3), sin tocar claves ajenas", async () => {
+    sessionStorage.setItem("chome:sensitive-purpose:u-1", "Investigación del accidente")
+    sessionStorage.setItem("chome:sensitive-purpose:u-2", "Otra")
+    sessionStorage.setItem("chome:otra-cosa", "se queda")
+    const { result } = renderHook(() => useSignOut())
+    await act(async () => { await result.current.handleSignOut() })
+    expect(sessionStorage.getItem("chome:sensitive-purpose:u-1")).toBeNull()
+    expect(sessionStorage.getItem("chome:sensitive-purpose:u-2")).toBeNull()
+    expect(sessionStorage.getItem("chome:otra-cosa")).toBe("se queda")
+    sessionStorage.clear()
+  })
+
   it("purga los borradores de incidentes y RE-20 antes de cerrar la sesión", async () => {
     const order: string[] = []
     mocks.purgeIncidentOfflineData.mockImplementation(async () => { order.push("incidentes") })

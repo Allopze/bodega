@@ -5,6 +5,7 @@ import { LockKey } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { readSensitivePurpose, writeSensitivePurpose } from "@/lib/prevention/sensitive-purpose-storage"
 import { useRe20 } from "./use-re20-workspace"
 
 /**
@@ -28,6 +29,11 @@ export function Re20SensitiveVeil({ title = "Datos reservados", description, chi
   const inputId = React.useId()
   const [purpose, setPurpose] = React.useState("")
   const [busy, setBusy] = React.useState(false)
+  // AR-3: precarga el último propósito de esta persona; editable y nunca enviado solo.
+  const userId = ws.currentUser.id
+  React.useEffect(() => {
+    setPurpose((current) => current || readSensitivePurpose(userId))
+  }, [userId])
 
   if (ws.sensitiveAvailable) return <>{children}</>
 
@@ -56,6 +62,7 @@ export function Re20SensitiveVeil({ title = "Datos reservados", description, chi
     event.preventDefault()
     if (purpose.trim().length < 3) return
     setBusy(true)
+    writeSensitivePurpose(userId, purpose.trim())
     // Abrir recarga el caso: lo que no esté guardado se guarda antes.
     const saved = await ws.ensureSaved()
     if (saved === null && ws.dirty) { setBusy(false); return }

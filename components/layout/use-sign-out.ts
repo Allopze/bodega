@@ -4,6 +4,7 @@ import * as React from "react"
 import { getSession, signOut } from "next-auth/react"
 import { clearAllNewNoteDrafts } from "@/components/mantencion/jefatura/notas-pedido/new-note-draft-keys"
 import { clearAllInspectionDrafts } from "@/lib/prevention/inspection-draft-storage"
+import { clearAllSensitivePurposes } from "@/lib/prevention/sensitive-purpose-storage"
 import { clearAllLocalFormDrafts } from "@/lib/pwa/local-form-draft"
 
 /**
@@ -90,6 +91,8 @@ export function useSignOut() {
       clearLocalNewNoteDrafts()
       // Borradores genéricos `chome:draft:*` (no lanza; ver `clearAllLocalFormDrafts`).
       clearAllLocalFormDrafts()
+      // El último propósito de acceso a datos reservados (precarga del velo del RE-20).
+      clearAllSensitivePurposes()
       await clearOfflineQueues()
       await signOut({ redirect: false })
       // Tercera lección (2026-08-06): el middleware re-emite la cookie de

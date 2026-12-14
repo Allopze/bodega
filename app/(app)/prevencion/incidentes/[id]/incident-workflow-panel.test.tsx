@@ -161,3 +161,61 @@ describe("IncidentWorkflowPanel — «Registré el aviso» (INC-04)", () => {
     await waitFor(() => expect(actions.addPreventionIncidentMandanteLaneAction).toHaveBeenCalledWith({ incidentId: "inc-1", expectedVersion: 3 }))
   })
 })
+
+describe("IncidentWorkflowPanel — CAPA con responsable y «Avanzar a investigación» (AR-4, IR-4)", () => {
+  const base = { id: "inc-1", version: 4, actualSeverity: "serious", potentialSeverity: "critical", isFatalOrSerious: true, operationsSuspended: false, evacuated: false, immediateMeasures: "Detenida" }
+
+  it("avisa que falta una CAPA antes de Avanzar a verificación", () => {
+    const { container } = renderPanel({ incident: { ...base, status: "pending_capa" }, requiresCapa: true })
+    expect(container.textContent).toContain("Este caso exige al menos una CAPA")
+  })
+
+  it("no avisa si ya hay una CAPA o el caso no la exige", () => {
+    const withCapa = renderPanel({ incident: { ...base, status: "pending_capa" }, requiresCapa: true, capa: [{ id: "c1", code: "CAPA-1", status: "pending" }] })
+    expect(withCapa.container.textContent).not.toContain("Este caso exige al menos una CAPA")
+    cleanup()
+    const notRequired = renderPanel({ incident: { ...base, status: "pending_capa" }, requiresCapa: false })
+    expect(notRequired.container.textContent).not.toContain("Este caso exige al menos una CAPA")
+  })
+
+  const capaPermissions = ["prevention:incidents:investigate", "prevention:capa:manage"]
+  const assignees = [{ id: "u-ok", name: "Terreno", canAct: true, reason: null }, { id: "u-no", name: "Sin permiso", canAct: false, reason: "no puede completar acciones CAPA en esta faena" }]
+
+  it("Crear CAPA precarga la medida y su responsable, y los envía con el origen de la medida", async () => {
+    const { container, getByRole } = renderPanel({
+      incident: { ...base, status: "pending_capa" },
+      permissions: capaPermissions,
+      capaAssignees: assignees,
+      capaPrefill: { measureId: "m1", finding: "Resguardo suelto", actionDescription: "Instalar resguardo", responsibleUserId: "u-ok" },
+    })
+    expect(field(container, "finding").value).toBe("Resguardo suelto")
+    expect(field(container, "actionDescription").value).toBe("Instalar resguardo")
+    await act(async () => { getByRole("button", { name: "Crear CAPA", hidden: true }).click() })
+    await waitFor(() => expect(actions.createPreventionIncidentCapaAction).toHaveBeenCalledTimes(1))
+    expect((actions.createPreventionIncidentCapaAction.mock.calls as unknown[][])[0]![0]).toMatchObject({
+      incidentId: "inc-1", responsibleUserId: "u-ok", sourceItemId: "re20-measure:m1", finding: "Resguardo suelto",
+    })
+  })
+
+  it("sin responsable no se puede crear la CAPA, y quien no puede cumplirla no se preselecciona", () => {
+    const { getByRole } = renderPanel({
+      incident: { ...base, status: "pending_capa" },
+      permissions: capaPermissions,
+      capaAssignees: assignees,
+      capaPrefill: { measureId: "m1", finding: "Resguardo suelto", actionDescription: "Instalar resguardo", responsibleUserId: "u-no" },
+    })
+    expect(getByRole("button", { name: "Crear CAPA", hidden: true })).toBeDisabled()
+  })
+
+  it("sin medida pendiente en la investigación el formulario parte vacío", () => {
+    const { container } = renderPanel({ incident: { ...base, status: "pending_capa" }, permissions: capaPermissions, capaAssignees: assignees })
+    expect(field(container, "finding").value).toBe("")
+    expect(field(container, "actionDescription").value).toBe("")
+  })
+
+  it("el caso en medidas inmediatas tiene botón para avanzar a investigación", async () => {
+    const { getByRole } = renderPanel({ incident: { ...base, status: "immediate_measures" } })
+    await act(async () => { getByRole("button", { name: "Avanzar a investigación" }).click() })
+    await waitFor(() => expect(actions.transitionPreventionIncidentAction).toHaveBeenCalledWith(expect.objectContaining({ incidentId: "inc-1", toStatus: "under_investigation" })))
+  })
+})

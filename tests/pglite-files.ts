@@ -477,6 +477,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/prevention-incidents-worker-sex.test.ts",
   "lib/__tests__/prevention-incidents-report-criteria.test.ts",
   "lib/__tests__/prevention-incident-handoff-notices-pglite.test.ts",
+  // AR-4/AR-3: la CAPA del incidente exige responsable que pueda cumplirla; el de la DIAT, quien abre lo reservado.
+  "lib/__tests__/prevention-incidents-capa-responsible-pglite.test.ts",
   // 0349: el catálogo pasa a hombre / mujer / otro y convierte los datos previos.
   "lib/__tests__/worker-sex-catalog-migration.test.ts",
   "lib/__tests__/fuel-log-integration.test.ts",

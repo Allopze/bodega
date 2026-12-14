@@ -425,9 +425,10 @@ test.describe.serial("RE-20 — accidente con tiempo perdido, de punta a punta",
     await page.getByRole("button", { name: "Avanzar", exact: true }).click()
     await expect(cabecera.getByText("Medidas inmediatas")).toBeVisible({ timeout: 30_000 })
 
-    // Desde aquí no hay botón: la investigación empieza sola al guardar el expediente RE-20, y el panel lo explica.
+    // Desde aquí la investigación empieza al guardar el expediente RE-20 o con «Avanzar a investigación» (IR-4), y el panel lo explica.
     await expect(textoVisible(page, "Siguiente etapa: En investigación")).toBeVisible()
     await expect(textoVisible(page, /La investigación empieza al guardar el expediente RE-20 de este caso/)).toBeVisible()
+    await expect(page.getByRole("button", { name: "Avanzar a investigación", exact: true })).toBeVisible()
     await expect(page.getByRole("button", { name: "Avanzar", exact: true })).toHaveCount(0)
   })
 
@@ -1094,9 +1095,10 @@ test.describe("RE-20 — regresiones del expediente", () => {
     await page.getByRole("button", { name: "Avanzar", exact: true }).click()
     await expect(cabecera.getByText("Medidas inmediatas")).toBeVisible({ timeout: 30_000 })
 
-    // En «Medidas inmediatas» el panel no tiene botón: avisa qué hace empezar la investigación.
+    // En «Medidas inmediatas» el panel avisa qué hace empezar la investigación y ofrece «Avanzar a investigación» (IR-4).
     await expect(textoVisible(page, "Siguiente etapa: En investigación")).toBeVisible()
     await expect(textoVisible(page, /La investigación empieza al guardar el expediente RE-20 de este caso/)).toBeVisible()
+    await expect(page.getByRole("button", { name: "Avanzar a investigación", exact: true })).toBeVisible()
     await expect(page.getByRole("button", { name: "Avanzar", exact: true })).toHaveCount(0)
 
     // Guardar cualquier dato del expediente basta: la cabecera pasa a «En investigación» y el aviso se retira.

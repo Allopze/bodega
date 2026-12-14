@@ -10,7 +10,8 @@ import {
 } from "@/lib/prevention/incident-list-filters"
 import { z } from "zod"
 import { db } from "@/db"
-import { suggestExtraordinaryMeeting } from "@/lib/services/prevention-cphs-deliveries"
+import { notifyAfterCommit } from "@/lib/services/notification-create"
+import { notifyMeetingSuggestion, suggestExtraordinaryMeeting } from "@/lib/services/prevention-cphs-deliveries"
 import { resolveOwnWorkSigning } from "@/lib/services/prevention-signing"
 import {
   preventionCapaActions,
@@ -67,7 +68,8 @@ import {
   decryptPreventionPayload,
   encryptPreventionPayload,
 } from "@/lib/security/prevention-field-encryption"
-import { createCapaActionWithClient } from "@/lib/services/prevention-capa"
+import { assertCapaResponsibleCanAct, createCapaActionWithClient } from "@/lib/services/prevention-capa"
+import { notifyCapaAssigned } from "@/lib/services/prevention-capa-notify"
 import { getUserIdsWithPermissionForWorksite } from "@/lib/services/notifications"
 import { noticeDiatResponsible, noticeIncidentReported, noticeIncidentStatus, noticeRe20Task } from "@/lib/services/prevention-incident-handoff"
 import { re20LatestNewlyCompleted, re20NextTaskAfter, type Re20TaskId } from "@/lib/prevention/incident-handoff"
@@ -532,6 +534,19 @@ const TRANSITION_PERMISSION: Record<IncidentStatus, string> = {
   closed: "prevention:incidents:close",
 }
 
+/**
+ * IR-4: trabajar el expediente RE-20 ES investigar. Con las medidas inmediatas ya documentadas, un caso que
+ * llega o está en «triage» o «medidas inmediatas» y tiene el expediente guardado sigue a «en investigación»:
+ * sin esto quedaba atrapado, porque guardar el expediente solo movía desde «medidas inmediatas» y el informe
+ * preliminar suele terminarse antes del triage. `status` es el estado en que queda el caso por la transición o
+ * el guardado que se está haciendo; devuelve el estado final (el mismo si no corresponde encadenar).
+ */
+export function chainToInvestigation(status: string, immediateMeasures: string | null | undefined, workspaceSaved: boolean): string {
+  // Desde «medidas inmediatas» ya están documentadas (la transición las exige); desde «triage» se comprueba.
+  const documented = status === "immediate_measures" || (immediateMeasures?.trim().length ?? 0) >= 3
+  return workspaceSaved && documented && (status === "triage" || status === "immediate_measures") ? "under_investigation" : status
+}
+
 export function incidentNotificationDeadline(knownAt: string) {
   const known = new Date(knownAt)
   if (Number.isNaN(known.getTime())) throw new Error("Hora de conocimiento inválida.")
@@ -662,12 +677,15 @@ async function suggestCommitteeMeetingForIncident(
   tx: Parameters<typeof suggestExtraordinaryMeeting>[0],
   incident: { id: string; worksiteId: string; isFatalOrSerious: boolean; actualSeverity: string },
 ) {
-  if (!incident.isFatalOrSerious) return
-  await suggestExtraordinaryMeeting(tx, {
+  if (!incident.isFatalOrSerious) return null
+  const reason = incident.actualSeverity === "fatal" ? "accidente_fatal" as const : "accidente_grave" as const
+  const suggestion = await suggestExtraordinaryMeeting(tx, {
     worksiteId: incident.worksiteId,
-    reason: incident.actualSeverity === "fatal" ? "accidente_fatal" : "accidente_grave",
+    reason,
     sourceRef: `incident:${incident.id}`,
   })
+  // PV-9a: el aviso al comité lo manda el llamador después del commit.
+  return suggestion ? { suggestion, reason } : null
 }
 
 async function createNotificationLanes(client: IncidentClient, args: {
@@ -783,6 +801,7 @@ export async function reportPreventionIncident(args: {
     ? { at: input.phoneNoticeAt, channel: input.phoneNoticeChannel ?? "telefono" }
     : null
 
+  let meeting = null as Awaited<ReturnType<typeof suggestCommitteeMeetingForIncident>>
   const result = await unlessReplayRace(() => db.transaction(async (tx) => {
     // El sexo del padrón se copia al vincular: queda fijado en el incidente
     // como estaba el día del evento, y corregir después la ficha no mueve la
@@ -975,7 +994,7 @@ export async function reportPreventionIncident(args: {
       createdAt: now,
     })
 
-    await suggestCommitteeMeetingForIncident(tx, created)
+    meeting = await suggestCommitteeMeetingForIncident(tx, created)
 
     // `phoneNotice`: aviso telefónico declarado en el alta (hora y medio). No se
     // escribe en los carriles aquí; quien los gestiona lo copia desde este valor.
@@ -985,6 +1004,7 @@ export async function reportPreventionIncident(args: {
   // PV-1 (INC-02): un evento nuevo avisa a Prevención de la faena. Un reenvío idempotente no repite el aviso.
   // Va antes de la acreditación PDTP: si esa falla, el reporte ya quedó guardado y el aviso no debe perderse.
   if (!result.idempotentReplay) {
+    if (meeting) notifyMeetingSuggestion(meeting.suggestion, { worksiteId: result.incident.worksiteId, reason: meeting.reason }, args.access.ctx.userId)
     noticeIncidentReported({
       ...result.incident,
       fatalOrSerious: result.incident.isFatalOrSerious,
@@ -1547,6 +1567,7 @@ export async function triagePreventionIncident(args: {
 }) {
   requireAccess(args.access, "prevention:incidents:triage")
   const input = triageSchema.parse(args.input)
+  let meeting = null as Awaited<ReturnType<typeof suggestCommitteeMeetingForIncident>>
   const updated = await db.transaction(async (tx) => {
     const incident = await findIncidentForMutation(tx, input.incidentId)
     requireAccess(args.access, "prevention:incidents:triage", incident.worksiteId)
@@ -1641,9 +1662,11 @@ export async function triagePreventionIncident(args: {
       },
       createdAt: now,
     })
-    await suggestCommitteeMeetingForIncident(tx, updated)
+    meeting = await suggestCommitteeMeetingForIncident(tx, updated)
     return updated
   })
+
+  if (meeting) notifyMeetingSuggestion(meeting.suggestion, { worksiteId: updated.worksiteId, reason: meeting.reason }, args.access.ctx.userId)
 
   // PV-1: quien quedó de responsable de la DIAT lo sabe ahora, no cuando vence el plazo.
   if (requiredIncidentNotificationTypes({ eventType: updated.eventType as IncidentEventType, isFatalOrSerious: input.isFatalOrSerious }).includes("diat")) {
@@ -1789,8 +1812,16 @@ export async function transitionPreventionIncident(args: {
       incidentCreatedAt: incident.createdAt,
     })
     const now = nowIso()
+    // IR-4: si el expediente RE-20 ya está guardado, «medidas inmediatas» sigue directo a «en investigación».
+    // Solo para quien puede investigar: llegar a ese estado exige ese permiso, no el del triage.
+    const [savedWorkspace] = input.toStatus === "immediate_measures" && hasPermission(args.access.permissions, "prevention:incidents:investigate")
+      ? await tx.select({ id: preventionIncidentRe20Workspaces.id }).from(preventionIncidentRe20Workspaces)
+        .where(eq(preventionIncidentRe20Workspaces.incidentId, incident.id)).limit(1)
+      : []
+    const finalStatus = chainToInvestigation(input.toStatus, incident.immediateMeasures, Boolean(savedWorkspace)) as IncidentStatus
+    const chained = finalStatus !== input.toStatus
     const [updated] = await tx.update(preventionIncidents).set({
-      status: input.toStatus,
+      status: finalStatus,
       version: sql`${preventionIncidents.version} + 1`,
       updatedAt: now,
       ...(input.toStatus === "closed" ? {
@@ -1800,19 +1831,34 @@ export async function transitionPreventionIncident(args: {
       } : {}),
     }).where(and(eq(preventionIncidents.id, incident.id), eq(preventionIncidents.version, input.expectedVersion))).returning()
     if (!updated) throw new Error("El incidente cambió; recarga e intenta nuevamente.")
+    // El paso por «medidas inmediatas» queda en el historial aunque el caso no se detenga ahí.
+    if (chained) {
+      await appendHistory(tx, {
+        incidentId: incident.id,
+        changeType: "status",
+        actorUserId: args.access.ctx.userId,
+        fromStatus: incident.status,
+        toStatus: input.toStatus,
+        reason: input.reason,
+        createdAt: now,
+      })
+    }
     await appendHistory(tx, {
       incidentId: incident.id,
       changeType: input.toStatus === "closed" ? "closure" : "status",
       actorUserId: args.access.ctx.userId,
-      fromStatus: incident.status,
-      toStatus: input.toStatus,
+      fromStatus: chained ? input.toStatus : incident.status,
+      toStatus: finalStatus,
       // INC-002: si el cierre lo firmó quien completó la investigación, el
       // expediente dice que se usó la excepción `prevention:sign_own_work` y
       // no sólo que alguien cerró.
-      reason: ownWorkExceptionUsed
-        ? `${input.reason} [Firma propia: cerrado por quien completó la investigación, con la excepción prevention:sign_own_work.]`
-        : input.reason,
-      createdAt: now,
+      reason: chained
+        ? "Expediente RE-20 ya trabajado: el caso sigue a investigación."
+        : ownWorkExceptionUsed
+          ? `${input.reason} [Firma propia: cerrado por quien completó la investigación, con la excepción prevention:sign_own_work.]`
+          : input.reason,
+      // Un milisegundo después del paso anterior: el historial se ordena por fecha.
+      createdAt: chained ? new Date(Date.parse(now) + 1).toISOString() : now,
     })
     // El expediente cerrado queda en Cloudreve, sin la hoja de datos
     // reservados. El cierre es terminal: una sola copia por incidente.
@@ -2227,6 +2273,19 @@ export async function authorizePreventionIncidentRestart(args: {
 
 type CapaInput = z.infer<typeof capaSchema>
 
+/**
+ * AR-4: la CAPA del incidente nace con responsable, y ese responsable puede cumplirla (`capa:complete`).
+ * Corre ANTES de abrir la transacción (lee con el `db` global). Sin responsable no hay quien la mueva.
+ */
+async function assertIncidentCapaResponsible(incidentId: string, responsibleUserId: string | null | undefined) {
+  const [row] = await db.select({ worksiteId: preventionIncidents.worksiteId, status: preventionIncidents.status }).from(preventionIncidents)
+    .where(eq(preventionIncidents.id, incidentId)).limit(1)
+  // Un caso cerrado lo rechaza la transacción con su propio mensaje.
+  if (!row || row.status === "closed") return
+  if (!responsibleUserId) throw new Error("Elige quién se hace cargo de la CAPA: sin responsable nadie la mueve.")
+  await assertCapaResponsibleCanAct({ responsibleUserId, worksiteId: row.worksiteId, sourceType: "incident", sourceId: incidentId })
+}
+
 /** Crea la CAPA y sube la versión del incidente dentro de la transacción del llamador. */
 async function createIncidentCapaInTx(tx: IncidentClient, args: {
   incident: typeof preventionIncidents.$inferSelect
@@ -2276,11 +2335,14 @@ export async function createPreventionIncidentCapa(args: {
   requireAccess(args.access, "prevention:incidents:investigate")
   requireAccess(args.access, "prevention:capa:manage")
   const input = capaSchema.parse(args.input)
-  return db.transaction(async (tx) => {
+  await assertIncidentCapaResponsible(input.incidentId, input.responsibleUserId)
+  const result = await db.transaction(async (tx) => {
     const incident = await findIncidentForMutation(tx, input.incidentId)
     requireAccess(args.access, "prevention:incidents:investigate", incident.worksiteId)
     return createIncidentCapaInTx(tx, { incident, input, userId: args.access.ctx.userId })
   })
+  notifyAfterCommit(() => notifyCapaAssigned(result.capa, args.access.ctx.userId))
+  return result
 }
 
 export async function markOverdueIncidentNotifications(args: {
@@ -2384,10 +2446,17 @@ export async function getIncidentStatusCounts(access: IncidentAccess, filters: O
 
 export async function listIncidentNotificationResponsibles(access: IncidentAccess, worksiteId: string) {
   requireAccess(access, "prevention:incidents:triage", worksiteId)
-  const ids = await getUserIdsWithPermissionForWorksite("prevention:incidents:notify", worksiteId)
+  const [ids, sensitive] = await Promise.all([
+    getUserIdsWithPermissionForWorksite("prevention:incidents:notify", worksiteId),
+    getUserIdsWithPermissionForWorksite("prevention:incidents:view_sensitive", worksiteId),
+  ])
   if (ids.length === 0) return []
-  return db.select({ id: users.id, name: users.name, email: users.email }).from(users)
+  const canOpen = new Set(sensitive)
+  const rows = await db.select({ id: users.id, name: users.name, email: users.email }).from(users)
     .where(and(inArray(users.id, ids), eq(users.isActive, true))).orderBy(asc(users.name))
+  // AR-3 (D10): la DIAT la completa quien además puede abrir los datos reservados; esos van primero.
+  const withFlag = rows.map((person) => ({ ...person, canSensitive: canOpen.has(person.id) }))
+  return [...withFlag.filter((person) => person.canSensitive), ...withFlag.filter((person) => !person.canSensitive)]
 }
 
 /**
@@ -2749,23 +2818,36 @@ export async function savePreventionIncidentRe20Workspace(args: { input: unknown
     })
     // Trabajar el expediente es iniciar la investigación: la «Investigación guiada» que se retiró hacía
     // esta transición, y sin ella ningún control llevaba el caso de medidas inmediatas a investigación.
-    let toStatus = incident.status
-    if (incident.status === "immediate_measures") {
+    const toStatus = chainToInvestigation(incident.status, incident.immediateMeasures, true)
+    const moved = toStatus !== incident.status
+    if (moved) {
       await tx.update(preventionIncidents).set({
         status: "under_investigation",
         version: sql`${preventionIncidents.version} + 1`,
         updatedAt: now,
       }).where(eq(preventionIncidents.id, incident.id))
-      toStatus = "under_investigation"
+      // Desde «triage» el caso salta «medidas inmediatas» (ya documentadas): el paso queda en el historial.
+      if (incident.status === "triage") {
+        await appendHistory(tx, {
+          incidentId: incident.id,
+          changeType: "status",
+          actorUserId: args.access.ctx.userId,
+          fromStatus: "triage",
+          toStatus: "immediate_measures",
+          reason: "Medidas inmediatas ya documentadas en el triage",
+          createdAt: now,
+        })
+      }
     }
     await appendHistory(tx, {
       incidentId: incident.id,
       changeType: "investigation",
       actorUserId: args.access.ctx.userId,
-      ...(toStatus !== incident.status ? { fromStatus: incident.status, toStatus } : {}),
+      ...(moved ? { fromStatus: incident.status === "triage" ? "immediate_measures" : incident.status, toStatus } : {}),
       reason: "Expediente RE-20 actualizado",
       changeSet: { re20WorkspaceVersion: nextVersion, policyVersion: policy.version },
-      createdAt: now,
+      // Un milisegundo después del salto de estado: el historial se ordena por fecha.
+      createdAt: moved && incident.status === "triage" ? new Date(Date.parse(now) + 1).toISOString() : now,
     })
     await recordModuleHistory(tx, {
       module: "prevention_incident",
@@ -2987,7 +3069,12 @@ export async function createCapaFromRe20Measure(args: { input: unknown; access: 
   requireAccess(args.access, "prevention:incidents:investigate")
   requireAccess(args.access, "prevention:capa:manage")
   const input = capaFromMeasureSchema.parse(args.input)
-  return db.transaction(async (tx) => {
+  const [stored] = await db.select({ data: preventionIncidentRe20Workspaces.data }).from(preventionIncidentRe20Workspaces)
+    .where(eq(preventionIncidentRe20Workspaces.incidentId, input.incidentId)).limit(1)
+  const storedMeasure = stored ? re20PublicDataSchema.parse(stored.data).measures.find((item) => item.id === input.measureId) : null
+  // Una medida sin responsable se informa en la propia medida; el resto de errores los da la transacción.
+  if (storedMeasure && !storedMeasure.capaId) await assertIncidentCapaResponsible(input.incidentId, storedMeasure.responsibleUserId)
+  const result = await db.transaction(async (tx) => {
     const incident = await getInvestigableIncident(input.incidentId, args.access, tx)
     const [workspace] = await tx.select().from(preventionIncidentRe20Workspaces)
       .where(eq(preventionIncidentRe20Workspaces.incidentId, incident.id)).limit(1)
@@ -3031,6 +3118,8 @@ export async function createCapaFromRe20Measure(args: { input: unknown; access: 
     if (!bumped) throw new Error("Otra persona modificó el expediente RE-20. Recarga para resolver el conflicto.")
     return { capa: created.capa, incident: created.incident, workspaceVersion: bumped.version, measureId: measure.id }
   })
+  notifyAfterCommit(() => notifyCapaAssigned(result.capa, args.access.ctx.userId))
+  return result
 }
 
 const re20PolicyInputSchema = z.object({
