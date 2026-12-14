@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest"
-import { workerResultView } from "@/lib/ppa/badges"
+import {
+  ppaCorrectivePriorityLabel,
+  ppaCorrectiveStatusLabel,
+  workerResultView,
+} from "@/lib/ppa/badges"
 
 describe("workerResultView", () => {
   it("permite iniciar cuando fue aprobado automáticamente", () => {
@@ -65,5 +69,32 @@ describe("workerResultView: quién debe volver a esta página", () => {
       const view = workerResultView(estado)
       if (view.awaitsAuthorization) expect(view.canStart, estado).toBe(false)
     }
+  })
+})
+
+/**
+ * F88: la ficha imprimía los valores internos de la acción correctiva («alta», «en_proceso»). Las listas son las
+ * palabras que produce `ppaEstado`/`ppaPrioridad` (`lib/services/ppa-module/capa-view.ts`, que no se importa aquí
+ * porque abre la base): si una cambia allá, este test es el que avisa que la ficha volvería a mostrarla cruda.
+ */
+describe("etiquetas de la acción correctiva del PPA", () => {
+  it("cada estado y prioridad que produce la traducción de la CAPA tiene etiqueta en español", () => {
+    for (const status of ["pendiente", "en_proceso", "completada", "verificada", "cerrada"]) {
+      expect(ppaCorrectiveStatusLabel(status), status).not.toBe(status)
+    }
+    for (const priority of ["alta", "media", "baja"]) {
+      expect(ppaCorrectivePriorityLabel(priority), priority).not.toBe(priority)
+    }
+  })
+
+  it("usa mayúscula inicial, sin guiones bajos", () => {
+    expect(ppaCorrectivePriorityLabel("alta")).toBe("Alta")
+    expect(ppaCorrectiveStatusLabel("en_proceso")).toBe("En proceso")
+    expect(ppaCorrectiveStatusLabel("completada")).toBe("Pendiente de verificación")
+  })
+
+  it("un valor que no conoce se muestra tal cual, sin esconderlo", () => {
+    expect(ppaCorrectiveStatusLabel("otro")).toBe("otro")
+    expect(ppaCorrectivePriorityLabel("otra")).toBe("otra")
   })
 })

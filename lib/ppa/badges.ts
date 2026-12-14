@@ -67,6 +67,35 @@ export function estadoPpaBadgeVariant(estado: string): BadgeVariant {
   }
 }
 
+/**
+ * La acción correctiva de un PPA llega traducida al vocabulario del PPA
+ * (`ppaEstado`/`ppaPrioridad`, en `capa-view.ts`): minúsculas sin tilde y sin
+ * pensar en una pantalla. La ficha los imprimía tal cual («alta», «en_proceso»);
+ * aquí se les pone la palabra que diría quien revisa (PREV-2, F88).
+ */
+export const PPA_CORRECTIVE_STATUS_LABELS: Record<string, string> = {
+  pendiente:  "Pendiente",
+  en_proceso: "En proceso",
+  // `pending_verification` de la CAPA: los controles ya se declararon y falta quien los verifique.
+  completada: "Pendiente de verificación",
+  verificada: "Verificada",
+  cerrada:    "Cerrada",
+}
+
+export function ppaCorrectiveStatusLabel(status: string): string {
+  return PPA_CORRECTIVE_STATUS_LABELS[status] ?? status
+}
+
+export const PPA_CORRECTIVE_PRIORITY_LABELS: Record<string, string> = {
+  alta:  "Alta",
+  media: "Media",
+  baja:  "Baja",
+}
+
+export function ppaCorrectivePriorityLabel(priority: string): string {
+  return PPA_CORRECTIVE_PRIORITY_LABELS[priority] ?? priority
+}
+
 export const DECISION_PPA_LABELS: Record<PpaDecision, string> = {
   autorizado: "Solicitó implementar controles",
   rechazado:  "Rechazó el inicio",
