@@ -45,7 +45,7 @@ describe("CAPA reminders", () => {
       targetDate: "2099-01-01", version: 4, priority: "medium", responsibleUserId: "owner-1",
     }])
     const result = await runPreventionCapaReminders()
-    expect(result).toEqual({ assignedActions: 1, overdueActions: 0, pendingVerificationActions: 1, notifiedUsers: 2, errors: 0 })
+    expect(result).toEqual({ assignedActions: 1, overdueActions: 0, pendingVerificationActions: 1, pendingCloseActions: 0, notifiedUsers: 2, errors: 0 })
     expect(mockCreateNotifications).toHaveBeenCalledWith(["owner-1"], expect.objectContaining({
       dedupeKey: "capa-assigned:c1:owner-1:2099-01-01",
     }))
@@ -69,6 +69,19 @@ describe("CAPA reminders", () => {
     )
     expect(mockCreateNotifications).toHaveBeenCalledWith(["chief-1"], expect.objectContaining({
       dedupeKey: "capa-overdue:c2:2000-01-01:escalation",
+    }))
+  })
+
+  it("AR-7: una verificada avisa a quien cierra, sin quien la verificó, con la llave del aviso inmediato", async () => {
+    mockTargets.mockImplementation(async (permission: string) => permission === "prevention:capa:close" ? ["chief-1", "verifier-9"] : [])
+    selectRows([{
+      id: "c3", code: "CAPA-3", worksiteId: "w1", status: "verified",
+      targetDate: "2099-01-01", version: 7, priority: "medium", responsibleUserId: null, verifiedByUserId: "verifier-9",
+    }])
+    const result = await runPreventionCapaReminders()
+    expect(result.pendingCloseActions).toBe(1)
+    expect(mockCreateNotifications).toHaveBeenCalledWith(["chief-1"], expect.objectContaining({
+      dedupeKey: "capa-pending-close:c3:v7",
     }))
   })
 })

@@ -34,6 +34,8 @@ import type { WorksiteScope } from "@/lib/auth/scope"
 import { excelDateTime } from "@/lib/reports/excel-dates"
 import { todayInChile } from "@/lib/utils"
 import { worksiteResponsibleOptions } from "@/lib/services/miper/shared"
+import { notifyAfterCommit } from "@/lib/services/notification-create"
+import { notifyPpaAuthorized, notifyPpaPendingReview } from "./handoff"
 
 interface PpaOperationAccess {
   userId: string
@@ -189,7 +191,7 @@ export async function declarePpaCorrection(input: unknown, access: PpaOperationA
     throw new Error("El PPA cambió o no está en corrección. Recarga antes de continuar.")
   }
 
-  return db.transaction(async (tx) => {
+  const declared = await db.transaction(async (tx) => {
     const { capa: initialCapa } = await loadLinkedCapa(tx, current.id)
     if (initialCapa.version !== data.expectedCapaVersion) throw new Error("La acción CAPA cambió. Recarga antes de continuar.")
     let capa = initialCapa
@@ -236,6 +238,8 @@ export async function declarePpaCorrection(input: unknown, access: PpaOperationA
     })
     return updated
   })
+  notifyAfterCommit(() => notifyPpaPendingReview(declared, access.userId))
+  return declared
 }
 
 export async function verifyPpaCorrection(input: unknown, access: PpaOperationAccess): Promise<PpaSubmission> {
@@ -302,7 +306,7 @@ export async function authorizePpaRestart(input: unknown, access: PpaOperationAc
   if (current.estado !== "pendiente_verificacion" || !current.verifiedAt || current.version !== data.expectedPpaVersion) {
     throw new Error("El reinicio sólo puede autorizarse después de una verificación satisfactoria.")
   }
-  return db.transaction(async (tx) => {
+  const authorized = await db.transaction(async (tx) => {
     const { capa } = await loadLinkedCapa(tx, current.id)
     if (capa.status !== "verified" && capa.status !== "closed") {
       throw new Error("La acción CAPA debe estar verificada antes de autorizar el reinicio.")
@@ -327,6 +331,8 @@ export async function authorizePpaRestart(input: unknown, access: PpaOperationAc
     })
     return updated
   })
+  notifyAfterCommit(() => notifyPpaAuthorized(authorized, access.userId))
+  return authorized
 }
 
 export async function cancelPpa(input: unknown, access: PpaOperationAccess): Promise<PpaSubmission> {

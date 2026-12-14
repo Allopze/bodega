@@ -118,8 +118,8 @@ function CalidadStage({ ws }: Re20StageProps) {
             {closed
               ? "Un caso cerrado ya no admite nuevas revisiones."
               : reviewerNames.length > 0
-                ? `La revisan Jefatura de Prevención u otra persona con ese permiso que no esté en el equipo: ${reviewerNames.join(", ")}.`
-                : "Pídele la revisión a la Jefa del Dpto. de Prevención de Riesgos o a otra persona con permiso de revisión de calidad que no esté en el equipo."}
+                ? `La revisa Jefatura: ${reviewerNames.join(", ")}.`
+                : "Pídele la revisión a Jefatura o a otra persona con permiso de revisión de calidad que no esté en el equipo."}
           </p>
           {team.length > 0 && (
             <div className="text-sm">

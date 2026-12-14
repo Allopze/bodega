@@ -4,6 +4,7 @@ import { requirePermission, can } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { getPpa, getPpaCorrectiveAction, getPpaStatusHistory, listPpaResponsibleNames } from "@/lib/services/ppa"
 import { getCapaActionBundle } from "@/lib/services/prevention-capa"
+import { listPermissionHolders } from "@/lib/services/permission-holders"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -109,6 +110,14 @@ export default async function PpaDetailPage({
   const pendiente = isPendienteRevision(ppa.estado)
   // Sólo cuando se va a dibujar el panel de revisión: es la lista que sugiere el responsable de la corrección.
   const responsibleNames = canReview && pendiente ? await listPpaResponsibleNames(ppa.worksiteId, session.user.id) : []
+  // PV-5 (F84): quien declaró no sabía quién verifica. Se dice, con el permiso de ese paso.
+  const verifiedAlready = Boolean(ppa.verifiedAt)
+  const nextStep = ppa.estado === "pendiente_verificacion"
+    ? (verifiedAlready ? { permission: "ppa:authorize_restart", verb: "Lo autoriza" } : { permission: "ppa:verify", verb: "Lo verifica" })
+    : null
+  const nextHolders = nextStep
+    ? (await listPermissionHolders({ permission: nextStep.permission, worksiteId: ppa.worksiteId, limit: 8 })).holders.map((holder) => holder.name)
+    : []
   const detenido = ppa.resultado === "detenido"
   const timeline: { title: string; time: string; sub?: string; tone: TimelineTone }[] = persistedHistory.length > 0
     ? persistedHistory.map((event) => ({
@@ -253,6 +262,14 @@ export default async function PpaDetailPage({
               Este PPA está pendiente de revisión por un responsable autorizado.
             </section>
           ) : null}
+
+          {nextStep && (
+            <p className="text-sm text-[var(--color-text-muted)]">
+              {nextHolders.length > 0
+                ? `${nextStep.verb}: ${nextHolders.join(", ")}.`
+                : `Nadie tiene el permiso para este paso en la faena: pídele a TI que lo asigne (${nextStep.permission}).`}
+            </p>
+          )}
 
           <PpaWorkflowPanel
             ppaId={ppa.id}

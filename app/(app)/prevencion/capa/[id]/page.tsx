@@ -6,6 +6,7 @@ import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { MetaBadge } from "@/components/states/state-badge"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
+import { listPermissionHolders } from "@/lib/services/permission-holders"
 import { getCapaActionBundle, listAssignableCapaUsers, listCapaWorksites, type CapaStatus } from "@/lib/services/prevention-capa"
 import {
   capaChangeTypeLabel,
@@ -55,6 +56,11 @@ export default async function CapaDetailPage({ params }: { params: Promise<{ id:
     }),
     listCapaWorksites({ scope, permissions: session.user.permissions }),
   ])
+  // AR-7: una CAPA verificada espera el cierre de alguien que no la verificó: se dice quién.
+  const closerNames = bundle.action.status === "verified"
+    ? (await listPermissionHolders({ permission: "prevention:capa:close", worksiteId: bundle.action.worksiteId, excludeUserId: session.user.id }))
+      .holders.filter((holder) => holder.id !== bundle.action.verifiedByUserId).map((holder) => holder.name)
+    : []
   const worksiteName = worksites.find((item) => item.id === bundle.action.worksiteId)?.name ?? bundle.action.worksiteId
   const userName = new Map(users.map((item) => [item.id, item.name]))
   const sourceHref = capaSourceHref(bundle.action.sourceType, bundle.action.sourceId)
@@ -187,6 +193,7 @@ export default async function CapaDetailPage({ params }: { params: Promise<{ id:
             evidenceCount: bundle.evidence.filter((item) => item.status === "active" && item.kind !== "note").length,
           }}
           viewerUserId={session.user.id}
+          closerNames={closerNames}
           users={users}
           permissions={{
             manage: can(session, "prevention:capa:manage"),

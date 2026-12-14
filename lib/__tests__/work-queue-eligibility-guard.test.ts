@@ -21,4 +21,8 @@ describe("elegibilidad de la cola", () => {
   it("el borrador propio se completa con el permiso de enviar de su tipo de solicitud", () => {
     expect(WORK_QUEUE_ACTION_PERMISSIONS.solicitud_borrador).toEqual(["requests:create", "repuestos:submit", "servicios:submit"])
   })
+
+  it("PPA: cada etapa tiene su permiso de acción, incluido declarar los controles (PV-5)", () => {
+    expect(WORK_QUEUE_ACTION_PERMISSIONS.ppa).toEqual(["ppa:review", "ppa:correct", "ppa:verify", "ppa:authorize_restart"])
+  })
 })

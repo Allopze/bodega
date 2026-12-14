@@ -11,6 +11,8 @@ const local = (permission: string) => ({ permission, direction: "local_first" })
 
 export const NOTICE_OWNER_RULES = {
   ppa_review: local("ppa:review"),
+  ppa_verify: local("ppa:verify"),
+  ppa_close: local("ppa:close"),
   permit_approve: local("prevention:permits:approve"),
   permit_activate: local("prevention:permits:activate"),
   incidents_triage: local("prevention:incidents:triage"),

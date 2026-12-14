@@ -13,6 +13,7 @@ export interface CapaReminderResult {
   assignedActions: number
   overdueActions: number
   pendingVerificationActions: number
+  pendingCloseActions: number
   notifiedUsers: number
   /** Entidades omitidas por error, para que una corrida degradada sea visible. */
   errors: number
@@ -43,6 +44,7 @@ export async function runPreventionCapaReminders(): Promise<CapaReminderResult> 
     responsibleUserId: preventionCapaActions.responsibleUserId,
     priority: preventionCapaActions.priority,
     version: preventionCapaActions.version,
+    verifiedByUserId: preventionCapaActions.verifiedByUserId,
   }).from(preventionCapaActions)
     .where(notInArray(preventionCapaActions.status, ["closed", "cancelled"]))
     .orderBy(preventionCapaActions.targetDate)
@@ -61,6 +63,7 @@ export async function runPreventionCapaReminders(): Promise<CapaReminderResult> 
   let assignedActions = 0
   let overdueActions = 0
   let pendingVerificationActions = 0
+  let pendingCloseActions = 0
 
   // Pre-resolver permission lookups por faena para evitar N+1
   const uniqueWorksiteIds = [...new Set(actions.map((a) => a.worksiteId))]
@@ -110,6 +113,23 @@ export async function runPreventionCapaReminders(): Promise<CapaReminderResult> 
         })
       }
 
+      // AR-7: verificada y sin cerrar, espera a quien cierra (no a quien verificó: no puede, segregación).
+      // Misma llave que el aviso inmediato de la transición (`prevention-capa-notify`).
+      if (action.status === "verified") {
+        pendingCloseActions++
+        const closers = (closeByWs.get(action.worksiteId) ?? []).filter((id) => id !== action.verifiedByUserId)
+        closers.forEach((id) => notified.add(id))
+        await createNotifications(closers, {
+          type: "system_alert",
+          title: `CAPA por cerrar: ${action.code}`,
+          body: "Fue verificada y espera su cierre.",
+          entityType: "prevention_capa",
+          entityId: action.id,
+          entityHref: href,
+          dedupeKey: `capa-pending-close:${action.id}:v${action.version}`,
+        })
+      }
+
       if (action.targetDate >= today || ["verified", "closed", "cancelled"].includes(action.status)) continue
       overdueActions++
       const overdueDays = Math.max(1, Math.floor((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${action.targetDate}T00:00:00Z`)) / 86_400_000))
@@ -146,5 +166,5 @@ export async function runPreventionCapaReminders(): Promise<CapaReminderResult> 
     }
   }
 
-  return { assignedActions, overdueActions, pendingVerificationActions, notifiedUsers: notified.size, errors }
+  return { assignedActions, overdueActions, pendingVerificationActions, pendingCloseActions, notifiedUsers: notified.size, errors }
 }

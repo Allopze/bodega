@@ -87,9 +87,9 @@ export const WORK_QUEUE_ACTION_PERMISSIONS: Record<WorkQueueSource, readonly str
   ],
   // «Revisar documento» / «Abrir documento» → app/(app)/prevencion/documentacion
   documentacion: ["prevention:docs:review", "prevention:docs:manage"],
-  // «Revisar caso PPA» / «Verificar corrección» / «Autorizar reinicio» →
+  // «Revisar caso PPA» / «Declarar controles» / «Verificar corrección» / «Autorizar reinicio» →
   // app/(app)/prevencion/ppa/actions.ts
-  ppa: ["ppa:review", "ppa:verify", "ppa:authorize_restart"],
+  ppa: ["ppa:review", "ppa:correct", "ppa:verify", "ppa:authorize_restart"],
   // «Registrar seguimiento» → app/(app)/prevencion/actions/followups.ts
   sst: ["sst:manage"],
   // «Convocar sesión» / «Revisar mandato» / «Cerrar actividad» →
