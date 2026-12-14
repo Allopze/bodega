@@ -1137,8 +1137,17 @@ describe("barrido RE-20 (D4): reconcileIncidentRe20Obligations", () => {
       methodology: "Árbol de causas",
       basicCauses: ["El resguardo fijo estaba retirado"],
       immediateCauses: ["La mano entró en la transmisión"],
-      completedByUserId: OTHER_USER_ID,
+      // D18 (IR-7): «completó la investigación» es quien terminó el informe definitivo (aquí quien guardó la tarea
+      // completada), no quien aprueba su calidad: la revisión es independiente y esa persona sí puede cerrar el caso.
+      completedByUserId: USER_ID,
+      team: [{ userId: USER_ID, role: "Investigador responsable" }],
     })
+    const [approvedWorkspace] = await inMemoryDb.select().from(schema.preventionIncidentRe20Workspaces)
+      .where(eq(schema.preventionIncidentRe20Workspaces.incidentId, "inc-re20-quality-review"))
+    const tasks = (approvedWorkspace?.data as { tasks: Array<{ id: string; completedByUserId?: string }> }).tasks
+    expect(tasks.find((task) => task.id === "definitive_report")?.completedByUserId).toBe(USER_ID)
+    // La revisión de calidad la cerró quien revisó.
+    expect(tasks.find((task) => task.id === "quality_review")?.completedByUserId).toBe(OTHER_USER_ID)
   })
 
   it("conserva la versión SLA fijada al expediente cuando cambia la política global", async () => {

@@ -48,7 +48,8 @@ export function DiffusionLane({ ws, kind, markedHere, onMarked, id }: {
   const [summary, setSummary] = useState("")
   const [evidence, setEvidence] = useState("")
   const [busy, setBusy] = useState<string | null>(null)
-  const canWrite = !ws.readOnly
+  // D17: también tras el cierre del caso (etapa 6).
+  const canWrite = ws.canRecordLateStages
   // AR-8: la lista sale de quienes pueden confirmar en esta faena (`canDiffuse`), no de un cargo fijo.
   // Por fila: no puede confirmar quien mira ni quien la marcó (segregación).
   const confirmersFor = (markedBy: string | null | undefined) => {

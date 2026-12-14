@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   assertIncidentTransition,
   incidentNotificationDeadline,
+  incidentTransitionIssues,
   incidentRequiresCapa,
   requiredIncidentNotificationTypes,
 } from "@/lib/services/prevention-incidents"
@@ -172,6 +173,110 @@ describe("prevention incident legal workflow", () => {
       capaStatuses: ["verified"],
       notificationLanes: [{ notificationType: "diat", status: "sent", evidenceReference: "folio-1" }],
     })).toThrow(/CAPA deben estar cerradas/i)
+  })
+
+  /* IR-5: una sola función dice qué falta y de ella sale el error del servidor, con los mismos hechos. */
+  describe("incidentTransitionIssues (IR-5)", () => {
+    const facts = {
+      incident,
+      permissions: ["prevention:incidents:close"],
+      investigationCompleted: true,
+      investigationCompletedByUserId: INVESTIGADOR,
+      actorUserId: CERRADOR,
+      capaStatuses: ["closed"],
+      notificationLanes: [{ notificationType: "diat", status: "sent", evidenceReference: "folio-1" }],
+    }
+
+    it("sin faltantes no devuelve nada, y entonces el servidor no rechaza", () => {
+      expect(incidentTransitionIssues({ ...facts, toStatus: "closed" })).toEqual([])
+      expect(() => assertIncidentTransition({ ...facts, toStatus: "closed" })).not.toThrow()
+    })
+
+    it("lista todo lo que falta para cerrar, y el servidor lanza el primero de la lista", () => {
+      const broken = {
+        ...facts,
+        investigationCompleted: false,
+        capaStatuses: ["verified", "pending"],
+        notificationLanes: [{ notificationType: "diat", status: "overdue", evidenceReference: null }],
+        peopleWithoutSexCount: 2,
+        incidentCreatedAt: "2026-12-12T12:00:00.000Z",
+      }
+      const issues = incidentTransitionIssues({ ...broken, toStatus: "closed" })
+      expect(issues.map((issue) => issue.code)).toEqual(["investigation", "capa_open", "sex_missing", "notices_pending"])
+      expect(issues.map((issue) => issue.target)).toEqual(["investigacion", "capa", "people", "notices"])
+      expect(() => assertIncidentTransition({ ...broken, toStatus: "closed" })).toThrow(issues[0]!.message)
+    })
+
+    it("si el informe definitivo ya está cerrado, lo que falta de la investigación es la revisión de calidad", () => {
+      const [issue] = incidentTransitionIssues({ ...facts, investigationCompleted: false, definitiveReportCompleted: true, toStatus: "closed" })
+      expect(issue).toMatchObject({ code: "investigation", target: "calidad" })
+    })
+
+    it("sin CAPA lo lista como faltante aunque no haya dónde crearla; con CAPA sin verificar lo dice con su cuenta", () => {
+      const toVerification = { ...facts, incident: { ...incident, status: "pending_capa" }, toStatus: "pending_verification" as const, permissions: ["prevention:incidents:investigate"] }
+      expect(incidentTransitionIssues({ ...toVerification, capaStatuses: [] })).toEqual([
+        expect.objectContaining({ code: "capa_missing", target: "capa", message: "La clasificación exige al menos una acción CAPA." }),
+      ])
+      const [unverified] = incidentTransitionIssues({ ...toVerification, capaStatuses: ["pending", "in_progress", "verified"] })
+      expect(unverified).toMatchObject({ code: "capa_unverified", label: "Verificar las 2 acciones CAPA pendientes" })
+      expect(incidentTransitionIssues({ ...toVerification, capaStatuses: ["verified", "closed"] })).toEqual([])
+    })
+
+    it("la evidencia faltante de un aviso ya enviado se lista aparte de los avisos pendientes", () => {
+      const issues = incidentTransitionIssues({
+        ...facts,
+        toStatus: "closed",
+        notificationLanes: [
+          { notificationType: "diat", status: "sent", evidenceReference: null },
+          { notificationType: "fatal_dt", status: "pending", evidenceReference: null },
+        ],
+      })
+      expect(issues.map((issue) => issue.code)).toEqual(["notices_pending", "notices_evidence"])
+    })
+
+    it("una transición inválida o sin permiso devuelve solo eso", () => {
+      expect(incidentTransitionIssues({ ...facts, toStatus: "pending_capa" })).toEqual([expect.objectContaining({ code: "invalid_transition" })])
+      expect(incidentTransitionIssues({ ...facts, permissions: [], toStatus: "closed" })).toEqual([expect.objectContaining({ code: "forbidden" })])
+    })
+  })
+
+  /* D18 (F75): «completó la investigación» es quien terminó el informe definitivo más todo el equipo; el revisor de
+   * calidad, que está fuera del equipo, sí puede cerrar. `sign_own_work` se mantiene. */
+  describe("quién puede cerrar (D18)", () => {
+    const base = {
+      incident,
+      toStatus: "closed" as const,
+      investigationCompleted: true,
+      investigationCompletedByUserId: INVESTIGADOR,
+      investigationTeamUserIds: [INVESTIGADOR, "u-equipo"],
+      capaStatuses: ["closed"],
+      notificationLanes: [{ notificationType: "diat", status: "sent", evidenceReference: "folio-1" }],
+    }
+
+    it("el revisor de calidad, ajeno al equipo y al informe, sí cierra", () => {
+      expect(() => assertIncidentTransition({ ...base, permissions: ["prevention:incidents:close"], actorUserId: "u-revisor" })).not.toThrow()
+    })
+
+    it("un integrante del equipo no cierra aunque no haya firmado el informe", () => {
+      expect(() => assertIncidentTransition({ ...base, permissions: ["prevention:incidents:close"], actorUserId: "u-equipo" }))
+        .toThrow(/no puede cerrar el incidente/i)
+      expect(incidentTransitionIssues({ ...base, permissions: ["prevention:incidents:close"], actorUserId: "u-equipo" }).map((issue) => issue.code)).toEqual(["own_work"])
+    })
+
+    it("quien terminó el informe definitivo no cierra aunque no figure en el equipo", () => {
+      expect(() => assertIncidentTransition({ ...base, investigationTeamUserIds: [], permissions: ["prevention:incidents:close"], actorUserId: INVESTIGADOR }))
+        .toThrow(/no puede cerrar el incidente/i)
+    })
+
+    it("`sign_own_work` exime también a un integrante del equipo, y el cierre deja rastro de que la usó", () => {
+      const result = assertIncidentTransition({ ...base, permissions: ["prevention:incidents:close", "prevention:sign_own_work"], actorUserId: "u-equipo" })
+      expect(result.ownWorkExceptionUsed).toBe(true)
+    })
+
+    it("sin equipo registrado solo rige la firma del informe (casos anteriores)", () => {
+      const { investigationTeamUserIds: _team, ...legacy } = base
+      expect(() => assertIncidentTransition({ ...legacy, permissions: ["prevention:incidents:close"], actorUserId: "u-equipo" })).not.toThrow()
+    })
   })
 
 })

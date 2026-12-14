@@ -871,6 +871,38 @@ test.describe.serial("RE-20 — accidente con tiempo perdido, de punta a punta",
     await abrirCaso(page, caso.id)
     await expect(navegacionDeEtapas(page).getByRole("button", { name: /^5\. Revisión de calidad.*completa/ })).toBeVisible()
   })
+
+  /* IR-6 (D17): cerrar el caso ya no deja la difusión y el seguimiento sin hacer para siempre. Este paso solo mira lo
+   * que pasa DESPUÉS del cierre; el cierre real exige CAPA cerradas, avisos con evidencia y la firma de alguien ajeno
+   * al equipo (lo cubre `prevention-incidents-closure-pglite`), así que aquí se cierra por SQL. */
+  test("cerrado el caso, la difusión y el seguimiento siguen abiertos y las etapas 1 a 5 quedan de solo lectura", async ({ page }) => {
+    const sql = conectarBase()
+    try {
+      await sql`
+        update prevention_incidents
+        set status = 'closed', closed_at = now(), closed_by_user_id = (select id from users where email = ${INVESTIGADOR.email}), version = version + 1
+        where id = ${caso.id}`
+    } finally {
+      await sql.end()
+    }
+
+    await login(page, INVESTIGADOR.email)
+    await abrirCaso(page, caso.id, { etapa: "difusion" })
+    await expect(page.getByText("Caso cerrado", { exact: true })).toBeVisible()
+    await expect(page.getByText(/las etapas 1 a 5 ya no se pueden modificar/)).toBeVisible()
+    // La difusión sigue abierta: se puede publicar una versión nueva del ONE PAGE (ya publicado antes del cierre).
+    await expect(page.getByRole("heading", { level: 3, name: /^6\. Difusión/ })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Publicar una versión nueva", exact: true })).toBeEnabled()
+
+    // El seguimiento también: se puede registrar el seguimiento de una medida.
+    await abrirCaso(page, caso.id, { etapa: "seguimiento" })
+    await expect(page.getByRole("button", { name: `Registrar seguimiento de ${caso.medidaA}` })).toBeVisible()
+
+    // Las etapas 1 a 5 son de solo lectura: sus campos están bloqueados y el expediente no ofrece guardar.
+    await abrirCaso(page, caso.id, { etapa: "preliminar" })
+    await expect(campo(page, "re20-preliminar-managerName")).toBeDisabled()
+    await expect(page.getByRole("button", { name: "Guardar", exact: true })).toHaveCount(0)
+  })
 })
 
 /* ── Escenario 2: accidente de trayecto (solo etapas 1 a 3) ─────────────── */

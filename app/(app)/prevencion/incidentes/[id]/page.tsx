@@ -36,12 +36,12 @@ import {
   getPreventionIncidentDetail,
   getPreventionIncidentRe20SensitivePayload,
   getPreventionIncidentRe20Workspace,
-  incidentRequiresCapa,
   listIncidentDiffusions,
   listIncidentFollowups,
   listIncidentOnePageDiffusions,
   listIncidentNotificationResponsibles,
   listIncidentRe20Participants,
+  listIncidentTransitionIssues,
   type IncidentStatus,
 } from "@/lib/services/prevention-incidents"
 import { listWorksiteAssignableUsers } from "@/lib/services/prevention-capa"
@@ -156,6 +156,8 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
   const capaPrefill = openMeasure
     ? { measureId: openMeasure.id, finding: openMeasureRoot ?? openMeasure.description, actionDescription: openMeasure.description, responsibleUserId: openMeasure.responsibleUserId ?? null }
     : null
+  // IR-5: lo que falta para el paso siguiente del caso, con la misma regla y los mismos hechos que valida el servidor.
+  const transition = await listIncidentTransitionIssues({ incidentId: id, access })
   const canExport = can(session, "prevention:incidents:export")
   // D16: «No lo sé» en el reporte quedó en la historia (`reported.potentialUnsure`); el potencial guardado es Baja, no una evaluación.
   // Tras el triage Prevención ya lo evaluó: la marca deja de aplicar.
@@ -278,7 +280,8 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
             canNotify: can(session, "prevention:incidents:notify"),
             canReview: can(session, "prevention:incidents:review_quality"),
             canConfigure: canConfigureRe20,
-            canConfirmDiffusion: can(session, "prevention:incidents:diffuse") && incident.status !== "closed",
+            // D17: confirmar la difusión (etapa 6) también se puede después del cierre.
+            canConfirmDiffusion: can(session, "prevention:incidents:diffuse"),
           }}
           currentUser={{ id: session.user.id, name: session.user.name ?? session.user.email ?? "Usuario" }}
           userId={session.user.id}
@@ -327,7 +330,7 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
               incident={{ ...incident, potentialUnsure }}
               notifications={bundle.notifications}
               capa={bundle.capa}
-              requiresCapa={incidentRequiresCapa(incident)}
+              transition={transition}
               capaAssignees={capaAssignees}
               capaPrefill={capaPrefill}
               people={bundle.people}
@@ -361,7 +364,7 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
               })}</ul>}
             </section>
 
-            <section className={cn(cardSurface(), "p-4")}>
+            <section id="incident-people" className={cn(cardSurface(), "p-4")}>
               <h2 className="font-semibold">Personas involucradas</h2>
               <IncidentPeopleEditor
                 incidentId={incident.id}

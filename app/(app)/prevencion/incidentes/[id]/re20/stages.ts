@@ -103,11 +103,16 @@ export interface Re20StageView extends Re20StageDefinition {
 /** Las 7 etapas con su aplicabilidad, plazo, avance y estado para este expediente. */
 export function re20StageViews(ws: Re20WorkspaceApi, now: number): Re20StageView[] {
   const applicable = re20ApplicableTasks(ws.incident, ws.data)
+  const closed = ws.incident.status === "closed"
   return RE20_STAGES.map((definition) => {
     const taskIds = definition.taskIds.filter((id) => applicable.has(id))
     const isApplicable = taskIds.length > 0
     const progress = isApplicable ? RE20_STAGE_MODULES[definition.id].progress(ws) : EMPTY_RE20_PROGRESS
-    const tasksDone = isApplicable && taskIds.every((id) => ws.task(id).status === "completed")
+    // D17: con el caso cerrado las tareas de la difusión y el seguimiento no se pueden marcar en el expediente (es de
+    // solo lectura): lo que registran las escrituras posteriores (ONE PAGE, difusiones, seguimientos) se cuenta por
+    // el avance de la etapa.
+    const lateAndComplete = closed && (definition.id === "difusion" || definition.id === "seguimiento") && progress.total > 0 && progress.done >= progress.total
+    const tasksDone = isApplicable && (lateAndComplete || taskIds.every((id) => ws.task(id).status === "completed"))
     const started = progress.done > 0 || taskIds.some((id) => ws.task(id).status !== "pending")
     const status: Re20StageStatus = !isApplicable ? "not_applicable" : tasksDone ? "done" : started ? "in_progress" : "pending"
     const deadline = isApplicable && !tasksDone ? ws.deadlines[definition.id] ?? null : null

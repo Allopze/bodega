@@ -76,7 +76,8 @@ function SeguimientoStage({ ws, stage }: Re20StageProps) {
 
   return (
     <div className="space-y-3">
-      {meetingApplies(ws) && <MeetingBlock ws={ws} />}
+      {/* La reunión post accidente es parte del expediente (no tiene escritura propia): tras el cierre queda de solo lectura (D17). */}
+      {meetingApplies(ws) && <fieldset disabled={ws.readOnly} className="min-w-0 disabled:opacity-100"><MeetingBlock ws={ws} /></fieldset>}
 
       <div>
         <Re20Block

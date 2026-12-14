@@ -479,6 +479,10 @@ export const pgliteTestFiles = [
   "lib/__tests__/prevention-incident-handoff-notices-pglite.test.ts",
   // AR-4/AR-3: la CAPA del incidente exige responsable que pueda cumplirla; el de la DIAT, quien abre lo reservado.
   "lib/__tests__/prevention-incidents-capa-responsible-pglite.test.ts",
+  // IR-5/IR-7/IR-6: qué falta para cerrar, quién puede cerrar (D18) y la difusión y el seguimiento después del cierre (D17).
+  "lib/__tests__/prevention-incidents-closure-pglite.test.ts",
+  // IR-7: el script de una vez que corrige «quién completó la investigación» en casos abiertos (no adivina).
+  "scripts/__tests__/fix-incident-investigation-completer-pglite.test.ts",
   // 0349: el catálogo pasa a hombre / mujer / otro y convierte los datos previos.
   "lib/__tests__/worker-sex-catalog-migration.test.ts",
   "lib/__tests__/fuel-log-integration.test.ts",

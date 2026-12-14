@@ -26,7 +26,8 @@ import {
 } from "@/lib/prevention/incidents"
 import { capaAssigneeLabel, type CapaAssignee } from "@/lib/prevention/capa"
 import { Re20DateTime } from "./re20/fields"
-import type { IncidentStatus } from "@/lib/services/prevention-incidents"
+import { requestRe20Stage } from "./re20/open-stage"
+import type { IncidentStatus, IncidentTransitionIssue } from "@/lib/services/prevention-incidents"
 import { cn, formatDateTime } from "@/lib/utils"
 import { INCIDENT_ACTUAL_SEVERITY_HELP, INCIDENT_POTENTIAL_HELP } from "@/lib/prevention/incidents"
 import {
@@ -116,12 +117,14 @@ interface IncidentPersonForIndicators {
 /** AR-4: la medida de la investigación que aún no tiene CAPA; `measureId` deja el origen en la CAPA y evita proponerla dos veces. */
 interface CapaPrefill { measureId: string; finding: string; actionDescription: string; responsibleUserId: string | null }
 
+/** IR-5: lo que falta para el paso siguiente del caso (a `toStatus`), con la misma regla que valida el servidor. */
+interface TransitionView { toStatus: IncidentStatus; issues: IncidentTransitionIssue[] }
+
 interface Props {
   incident: IncidentSnapshot
   notifications: Lane[]
   capa: CapaItem[]
-  /** AR-4: el caso exige al menos una CAPA para pasar a verificación. */
-  requiresCapa?: boolean
+  transition?: TransitionView | null
   capaAssignees?: CapaAssignee[]
   /** Medida de la investigación sin CAPA: precarga el formulario para no volver a escribirla. */
   capaPrefill?: CapaPrefill | null
@@ -313,7 +316,71 @@ function IncidentCapaForm({ incident, assignees, prefill, defaultTargetDate, pen
   )
 }
 
-export function IncidentWorkflowPanel({ incident, notifications, capa, requiresCapa = false, capaAssignees = [], capaPrefill = null, people, responsibles, permissions, defaultTargetDate, renderedAt, currentUserName = "" }: Props) {
+const STAGE_TITLES: Record<string, string> = {
+  preliminar: "Aviso y preliminar",
+  declaraciones: "Declaraciones",
+  diat: "DIAT",
+  investigacion: "Investigación",
+  calidad: "Revisión de calidad",
+  difusion: "Difusión",
+  seguimiento: "Seguimiento y eficacia",
+}
+
+/** Abre la sección plegable (la de la CAPA) y la lleva a la vista. */
+function openSection(id: string) {
+  const section = document.getElementById(id)
+  if (section instanceof HTMLDetailsElement) section.open = true
+  section?.scrollIntoView({ block: "start", behavior: "smooth" })
+}
+
+/**
+ * IR-5: un solo panel de «qué falta» para avanzar y para cerrar. Lo que lista es lo que el servidor va a rechazar
+ * (`incidentTransitionIssues`), y cada faltante lleva a donde se resuelve: la etapa del expediente (`?etapa=`),
+ * la CAPA, los avisos o las personas. Si falta la CAPA se lista aunque quien mira no pueda crearla.
+ */
+function TransitionIssues({ incidentId, issues, capa, canManageCapa, heading }: {
+  incidentId: string
+  issues: IncidentTransitionIssue[]
+  capa: CapaItem[]
+  canManageCapa: boolean
+  heading: string
+}) {
+  if (issues.length === 0) return null
+  return (
+    <section aria-label={heading} className="mt-2 space-y-1 text-sm">
+      <p className="font-medium text-[var(--color-warning-ink)]">{heading}</p>
+      <ul className="list-inside list-disc space-y-1 text-[var(--color-text)]">
+        {issues.map((issue) => {
+          const pendingCapa = capa.find((action) => issue.code === "capa_open" ? action.status !== "closed" : !["verified", "closed"].includes(action.status))
+          return (
+            <li key={issue.code}>
+              {issue.label}
+              {issue.target && issue.target in STAGE_TITLES && (
+                <Link
+                  href={`/prevencion/incidentes/${incidentId}?etapa=${issue.target}`}
+                  className="ml-2 text-[var(--color-primary-ink)] hover:underline"
+                  onClick={(event) => { if (requestRe20Stage(issue.target as string)) event.preventDefault() }}
+                >
+                  Abrir «{STAGE_TITLES[issue.target]}»
+                </Link>
+              )}
+              {issue.target === "capa" && issue.code === "capa_missing" && canManageCapa && (
+                <button type="button" className="ml-2 text-[var(--color-primary-ink)] hover:underline" onClick={() => openSection("incident-capa")}>Crear la CAPA</button>
+              )}
+              {issue.target === "capa" && issue.code !== "capa_missing" && pendingCapa && (
+                <Link href={`/prevencion/capa/${pendingCapa.id}`} className="ml-2 text-[var(--color-primary-ink)] hover:underline">Abrir {pendingCapa.code}</Link>
+              )}
+              {issue.target === "notices" && <a href="#incident-notices" className="ml-2 text-[var(--color-primary-ink)] hover:underline">Ir a los avisos</a>}
+              {issue.target === "people" && <a href="#incident-people" className="ml-2 text-[var(--color-primary-ink)] hover:underline">Ir a las personas</a>}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
+export function IncidentWorkflowPanel({ incident, notifications, capa, transition = null, capaAssignees = [], capaPrefill = null, people, responsibles, permissions, defaultTargetDate, renderedAt, currentUserName = "" }: Props) {
   const [pending, startTransition] = useTransition()
   const [actualSeverity, setActualSeverity] = useState(incident.actualSeverity)
   const [potentialSeverity, setPotentialSeverity] = useState(incident.potentialSeverity)
@@ -339,6 +406,9 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, requiresC
   }
 
   const next = NEXT_STATUS[incident.status as IncidentStatus]
+  // Los faltantes solo valen para el paso al que apuntan: si la ficha quedó desfasada del estado, no se muestran.
+  const nextIssues = next && transition?.toStatus === next ? transition.issues : []
+  const closeIssues = transition?.toStatus === "closed" ? transition.issues : []
   return (
     <div className="space-y-4">
       {incident.status === "reported" && can("prevention:incidents:triage") && (
@@ -389,9 +459,12 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, requiresC
       )}
 
       {next && incident.status !== "pending_verification" && can(next === "immediate_measures" ? "prevention:incidents:triage" : "prevention:incidents:investigate") && (
-        <div className={cn(cardSurface(), "flex items-center justify-between gap-4 p-4")}>
-          <div><p className="font-medium">Siguiente etapa: {INCIDENT_STATUS_LABELS[next]}</p><p className="text-sm text-[var(--color-text-subtle)]">El servidor volverá a validar investigación, CAPA y evidencia.</p>{next === "pending_verification" && requiresCapa && capa.length === 0 && <p role="alert" className="mt-1 text-sm font-medium text-[var(--color-warning-ink)]">Este caso exige al menos una CAPA: créala abajo, en «Agregar evidencia o acción correctiva», antes de avanzar.</p>}</div>
-          <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => transitionPreventionIncidentAction({ incidentId: incident.id, expectedVersion: incident.version, toStatus: next, reason: `Avance controlado a ${INCIDENT_STATUS_LABELS[next]}` }))}>Avanzar</Button>
+        <div className={cn(cardSurface(), "p-4")}>
+          <div className="flex items-center justify-between gap-4">
+            <div><p className="font-medium">Siguiente etapa: {INCIDENT_STATUS_LABELS[next]}</p>{nextIssues.length === 0 && <p className="text-sm text-[var(--color-text-subtle)]">El servidor volverá a validar investigación, CAPA y evidencia.</p>}</div>
+            <Button type="button" variant="secondary" disabled={pending || nextIssues.length > 0} onClick={() => run(() => transitionPreventionIncidentAction({ incidentId: incident.id, expectedVersion: incident.version, toStatus: next, reason: `Avance controlado a ${INCIDENT_STATUS_LABELS[next]}` }))}>Avanzar</Button>
+          </div>
+          <TransitionIssues incidentId={incident.id} issues={nextIssues} capa={capa} canManageCapa={can("prevention:capa:manage")} heading={`Antes de avanzar a «${INCIDENT_STATUS_LABELS[next]}» falta:`} />
         </div>
       )}
 
@@ -404,7 +477,7 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, requiresC
       )}
 
       {can("prevention:incidents:investigate") && (
-        <details className={cn(cardSurface(), "p-4")}>
+        <details id="incident-capa" className={cn(cardSurface(), "p-4")}>
           <summary className="cursor-pointer font-semibold">Agregar evidencia o acción correctiva (CAPA)</summary>
           {/* La clave por versión vuelve a montar cada formulario después de
               un guardado exitoso, con sus valores por defecto (ver
@@ -463,7 +536,7 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, requiresC
       )}
 
       {can("prevention:incidents:notify") && (notifications.length > 0 || incident.isFatalOrSerious) && (
-        <section className={cn(cardSurface(), "p-4")}>
+        <section id="incident-notices" className={cn(cardSurface(), "p-4")}>
           <h2 className="font-semibold">Avisos y denuncias</h2>
           <p className="mt-1 text-xs text-[var(--color-text-subtle)]">La plataforma no avisa a la autoridad por ti: avisa y deja aquí la hora real, el medio y el folio.</p>
           <div className="mt-3 grid gap-3 lg:grid-cols-2">{notifications.filter((lane) => lane.notificationType !== "restart_authorization").map((lane) => (
@@ -523,9 +596,12 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, requiresC
       )}
 
       {incident.status === "pending_verification" && can("prevention:incidents:close") && (
-        <form className={cn(cardSurface(), "flex flex-col gap-3 p-4 md:flex-row md:items-end")} onSubmit={onSubmitWith((formData) => run(() => transitionPreventionIncidentAction({ incidentId: incident.id, expectedVersion: incident.version, toStatus: "closed", reason: String(formData.get("reason") ?? "") })))}>
-          <div className="flex-1 space-y-2"><Label htmlFor="closure-reason">Conclusión de cierre</Label><Input id="closure-reason" name="reason" required minLength={5} /></div><Button type="submit" disabled={pending}>Cerrar incidente</Button>
-        </form>
+        <div className={cn(cardSurface(), "p-4")}>
+          <TransitionIssues incidentId={incident.id} issues={closeIssues} capa={capa} canManageCapa={can("prevention:capa:manage")} heading="Antes de cerrar el incidente falta:" />
+          <form className={cn("flex flex-col gap-3 md:flex-row md:items-end", closeIssues.length > 0 && "mt-3")} onSubmit={onSubmitWith((formData) => run(() => transitionPreventionIncidentAction({ incidentId: incident.id, expectedVersion: incident.version, toStatus: "closed", reason: String(formData.get("reason") ?? "") })))}>
+            <div className="flex-1 space-y-2"><Label htmlFor="closure-reason">Conclusión de cierre</Label><Input id="closure-reason" name="reason" required minLength={5} /></div><Button type="submit" disabled={pending || closeIssues.length > 0}>Cerrar incidente</Button>
+          </form>
+        </div>
       )}
     </div>
   )

@@ -13,6 +13,7 @@ import { db } from "@/db"
 import { notifyAfterCommit } from "@/lib/services/notification-create"
 import { notifyMeetingSuggestion, suggestExtraordinaryMeeting } from "@/lib/services/prevention-cphs-deliveries"
 import { resolveOwnWorkSigning } from "@/lib/services/prevention-signing"
+import { listPermissionHolders } from "@/lib/services/permission-holders"
 import {
   preventionCapaActions,
   preventionIncidentEvidence,
@@ -72,7 +73,7 @@ import { assertCapaResponsibleCanAct, createCapaActionWithClient } from "@/lib/s
 import { notifyCapaAssigned } from "@/lib/services/prevention-capa-notify"
 import { getUserIdsWithPermissionForWorksite } from "@/lib/services/notifications"
 import { noticeDiatResponsible, noticeIncidentReported, noticeIncidentStatus, noticeRe20Task } from "@/lib/services/prevention-incident-handoff"
-import { re20LatestNewlyCompleted, re20NextTaskAfter, type Re20TaskId } from "@/lib/prevention/incident-handoff"
+import { re20LatestNewlyCompleted, re20NextTaskAfter, stampRe20TaskCompleters, type IncidentHandoffStage, type Re20TaskId } from "@/lib/prevention/incident-handoff"
 import { onSafetyIndicatorPeriodReopened } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import { invalidateClosedIndicatorPeriodWithClient, type ReopenedPeriodRevocation } from "@/lib/services/prevention-indicadores"
 import { createRiskReviewTriggerWithClient } from "@/lib/services/prevention-risk-legal"
@@ -92,6 +93,7 @@ import {
   SERIOUS_CRITERIA,
   isImmediateNoticeType,
   meetsSeriousCriteria,
+  notificationLaneLabel,
   deriveRe20RootCauses,
   re20ApplicableTaskIds,
   re20CausalGraphCompletenessIssues,
@@ -1713,9 +1715,38 @@ async function getClosureFacts(client: IncidentClient, incidentId: string) {
   return { investigation: investigations[0] ?? null, notifications, capa, peopleWithoutSexCount: peopleWithoutSex.length }
 }
 
-export function assertIncidentTransition(args: {
+/** IR-5: lo que impide (o falta para) pasar al estado siguiente. */
+export type IncidentTransitionIssueCode =
+  | "invalid_transition"
+  | "forbidden"
+  | "immediate_measures"
+  | "investigation"
+  | "capa_missing"
+  | "capa_unverified"
+  | "capa_open"
+  | "sex_missing"
+  | "notices_pending"
+  | "notices_evidence"
+  | "own_work"
+
+/** Dónde se resuelve: una etapa del expediente (`?etapa=`) o una sección de la ficha del caso. */
+export type IncidentTransitionTarget = IncidentHandoffStage | "capa" | "notices" | "people"
+
+export interface IncidentTransitionIssue {
+  code: IncidentTransitionIssueCode
+  /** El error con que el servidor rechaza la transición (lo lanza `assertIncidentTransition`). */
+  message: string
+  /** Lo mismo como tarea corta, para la lista «qué falta» de la ficha. */
+  label: string
+  target: IncidentTransitionTarget | null
+}
+
+/**
+ * Los hechos de los que dependen avanzar y cerrar el caso. Los arma `loadIncidentTransitionFacts` y los consumen,
+ * sin transformarlos, `assertIncidentTransition` (al validar) y la ficha (al listar qué falta): una sola fuente.
+ */
+export interface IncidentTransitionFacts {
   incident: Pick<typeof preventionIncidents.$inferSelect, "status" | "eventType" | "actualSeverity" | "potentialSeverity" | "isFatalOrSerious" | "immediateMeasures">
-  toStatus: IncidentStatus
   permissions: readonly string[]
   investigationCompleted: boolean
   /**
@@ -1726,68 +1757,228 @@ export function assertIncidentTransition(args: {
    * que investigó podía cerrarlo. Se pasan los dos usuarios en vez de un
    * booleano ya resuelto para que la regla viva junto a las otras compuertas y
    * no se pierda en el llamador.
+   *
+   * D18: «completó la investigación» es quien terminó el informe definitivo (no quien revisó su calidad),
+   * más todo el equipo (`investigationTeamUserIds`).
    */
   investigationCompletedByUserId: string | null
+  investigationTeamUserIds?: readonly string[]
   actorUserId: string
   capaStatuses: readonly string[]
   notificationLanes: ReadonlyArray<{ notificationType: string; status: string; evidenceReference: string | null }>
   /** INC-05: personas del incidente sin sexo registrado y fecha de creación del incidente. */
   peopleWithoutSexCount?: number
   incidentCreatedAt?: string | null
-}) {
+  /** El informe definitivo ya está cerrado: si la investigación falta, lo que falta es la revisión de calidad. */
+  definitiveReportCompleted?: boolean
+}
+
+/**
+ * D18: quien terminó el informe definitivo y todo integrante del equipo investigador no cierran el caso, salvo
+ * la excepción `prevention:sign_own_work`, que se mantiene y deja rastro (INC-002). El revisor de calidad, que por
+ * regla está fuera del equipo, sí puede cerrar.
+ */
+function closingSigning(args: IncidentTransitionFacts) {
+  const involved = args.investigationCompletedByUserId === args.actorUserId
+    || (args.investigationTeamUserIds ?? []).includes(args.actorUserId)
+  return resolveOwnWorkSigning({
+    signedByUserId: involved ? args.actorUserId : null,
+    actorUserId: args.actorUserId,
+    permissions: args.permissions,
+    what: "Cerrar el incidente",
+  })
+}
+
+export function incidentTransitionIssues(args: IncidentTransitionFacts & { toStatus: IncidentStatus }): IncidentTransitionIssue[] {
   const from = args.incident.status as IncidentStatus
-  if (!TRANSITIONS[from]?.includes(args.toStatus)) throw new Error(`Transición de incidente inválida: ${from} → ${args.toStatus}.`)
-  if (!hasPermission(args.permissions, TRANSITION_PERMISSION[args.toStatus])) throw new Error("Incidente no encontrado o fuera de alcance.")
+  if (!TRANSITIONS[from]?.includes(args.toStatus)) {
+    const message = `Transición de incidente inválida: ${from} → ${args.toStatus}.`
+    return [{ code: "invalid_transition", message, label: message, target: null }]
+  }
+  if (!hasPermission(args.permissions, TRANSITION_PERMISSION[args.toStatus])) {
+    const message = "Incidente no encontrado o fuera de alcance."
+    return [{ code: "forbidden", message, label: message, target: null }]
+  }
+  const issues: IncidentTransitionIssue[] = []
+  const investigationStage: IncidentHandoffStage = args.definitiveReportCompleted ? "calidad" : "investigacion"
+  const investigationLabel = args.definitiveReportCompleted
+    ? "Aprobar la revisión de calidad del informe definitivo"
+    : "Terminar el informe definitivo de la investigación"
   if (args.toStatus === "immediate_measures" && (args.incident.immediateMeasures?.trim().length ?? 0) < 3) {
-    throw new Error("Debes documentar las medidas inmediatas antes de avanzar.")
+    issues.push({
+      code: "immediate_measures",
+      message: "Debes documentar las medidas inmediatas antes de avanzar.",
+      label: "Documentar las medidas inmediatas",
+      target: null,
+    })
   }
   if (args.toStatus === "pending_capa" && incidentRequiresInvestigation(args.incident) && !args.investigationCompleted) {
-    throw new Error("La clasificación exige completar la investigación antes de pasar a CAPA.")
+    issues.push({
+      code: "investigation",
+      message: "La clasificación exige completar la investigación antes de pasar a CAPA.",
+      label: investigationLabel,
+      target: investigationStage,
+    })
   }
   if (args.toStatus === "pending_verification" && incidentRequiresCapa(args.incident)) {
-    if (args.capaStatuses.length === 0) throw new Error("La clasificación exige al menos una acción CAPA.")
-    if (args.capaStatuses.some((status) => !["verified", "closed"].includes(status))) {
-      throw new Error("Todas las acciones CAPA deben estar verificadas antes de la verificación del incidente.")
+    if (args.capaStatuses.length === 0) {
+      issues.push({
+        code: "capa_missing",
+        message: "La clasificación exige al menos una acción CAPA.",
+        label: "Crear al menos una acción CAPA",
+        target: "capa",
+      })
+    } else {
+      const unverified = args.capaStatuses.filter((status) => !["verified", "closed"].includes(status)).length
+      if (unverified > 0) {
+        issues.push({
+          code: "capa_unverified",
+          message: "Todas las acciones CAPA deben estar verificadas antes de la verificación del incidente.",
+          label: `Verificar ${unverified === 1 ? "la acción CAPA pendiente" : `las ${unverified} acciones CAPA pendientes`}`,
+          target: "capa",
+        })
+      }
     }
   }
   if (args.toStatus === "closed") {
-    if (incidentRequiresInvestigation(args.incident) && !args.investigationCompleted) throw new Error("No se puede cerrar sin investigación completada.")
-    if (args.capaStatuses.some((status) => status !== "closed")) throw new Error("Todas las acciones CAPA deben estar cerradas.")
+    if (incidentRequiresInvestigation(args.incident) && !args.investigationCompleted) {
+      issues.push({
+        code: "investigation",
+        message: "No se puede cerrar sin investigación completada.",
+        label: investigationLabel,
+        target: investigationStage,
+      })
+    }
+    const openCapa = args.capaStatuses.filter((status) => status !== "closed").length
+    if (openCapa > 0) {
+      issues.push({
+        code: "capa_open",
+        message: "Todas las acciones CAPA deben estar cerradas.",
+        label: `Cerrar ${openCapa === 1 ? "la acción CAPA pendiente" : `las ${openCapa} acciones CAPA pendientes`}`,
+        target: "capa",
+      })
+    }
     if ((args.peopleWithoutSexCount ?? 0) > 0 && sexRequiredForClosure(args.incidentCreatedAt)) {
       const count = args.peopleWithoutSexCount ?? 0
-      throw new Error(`No se puede cerrar: ${count === 1 ? "una persona del incidente no tiene" : `${count} personas del incidente no tienen`} sexo registrado (registro art. 73 DS 44). Edita las personas del incidente, indica el sexo y vuelve a cerrar.`)
+      issues.push({
+        code: "sex_missing",
+        message: `No se puede cerrar: ${count === 1 ? "una persona del incidente no tiene" : `${count} personas del incidente no tienen`} sexo registrado (registro art. 73 DS 44). Edita las personas del incidente, indica el sexo y vuelve a cerrar.`,
+        label: `Registrar el sexo de ${count === 1 ? "una persona del incidente" : `${count} personas del incidente`} (art. 73 DS 44)`,
+        target: "people",
+      })
     }
     // El aviso al mandante es opcional de verdad: ni bloquea el cierre ni exige
     // evidencia mientras no se haya enviado. Una vez enviado, `recordPreventionIncidentNotification`
     // ya exigió su evidencia.
     const closingLanes = args.notificationLanes.filter((lane) => lane.notificationType !== "mandante")
     const blocked = closingLanes.filter((lane) => !["sent", "acknowledged", "not_required", "authorized"].includes(lane.status))
-    if (blocked.length > 0) throw new Error("No se puede cerrar con denuncias, notificaciones o reinicio pendientes/atrasados.")
+    if (blocked.length > 0) {
+      issues.push({
+        code: "notices_pending",
+        message: "No se puede cerrar con denuncias, notificaciones o reinicio pendientes/atrasados.",
+        label: `Registrar los avisos legales pendientes: ${blocked.map((lane) => notificationLaneLabel(lane.notificationType)).join(", ")}`,
+        target: "notices",
+      })
+    }
     // El carril de reinicio YA NO está exento: desde NORM-06 su autorización
     // exige evidencia de la autoridad, así que el cierre puede verificarla como
     // a cualquier otro carril.
-    const missingEvidence = closingLanes.filter((lane) => lane.status !== "not_required" && !lane.evidenceReference)
-    if (missingEvidence.length > 0) throw new Error("Las denuncias/notificaciones requieren evidencia antes del cierre.")
+    const missingEvidence = closingLanes.filter((lane) => !blocked.includes(lane) && lane.status !== "not_required" && !lane.evidenceReference)
+    if (missingEvidence.length > 0) {
+      issues.push({
+        code: "notices_evidence",
+        message: "Las denuncias/notificaciones requieren evidencia antes del cierre.",
+        label: `Agregar el folio o la evidencia de los avisos: ${missingEvidence.map((lane) => notificationLaneLabel(lane.notificationType)).join(", ")}`,
+        target: "notices",
+      })
+    }
     /* Quinta compuerta, y la única sobre personas: quien completó la
      * investigación no la da por cerrada. Las otras cuatro miran el estado del
      * caso; ésta mira quién firma, que es lo que un expediente cerrado tiene
      * que poder demostrar. La jefatura técnica del área queda exenta: responde
      * por la investigación y no puede quedar esperando una firma ajena. */
-    /* INC-002: la excepción deja rastro. Antes era un booleano y un cierre
-     * firmado por quien investigó quedaba en el expediente idéntico a uno
-     * firmado por dos personas distintas. */
-    const signing = resolveOwnWorkSigning({
-      signedByUserId: args.investigationCompletedByUserId,
-      actorUserId: args.actorUserId,
-      permissions: args.permissions,
-      what: "Cerrar el incidente",
-    })
-    if (!signing.ok) {
-      throw new Error("Quien completó la investigación no puede cerrar el incidente: debe firmarlo otra persona.")
+    if (!closingSigning(args).ok) {
+      issues.push({
+        code: "own_work",
+        message: "Quien completó la investigación o integró el equipo investigador no puede cerrar el incidente: debe firmarlo otra persona.",
+        label: "Lo cierra otra persona con permiso de cierre: quien terminó el informe definitivo y el equipo investigador no pueden firmarlo",
+        target: null,
+      })
     }
-    return { ownWorkExceptionUsed: signing.usedException }
   }
-  return { ownWorkExceptionUsed: false }
+  return issues
+}
+
+/**
+ * Valida la transición: lanza el primer problema de `incidentTransitionIssues`. Devuelve si el cierre necesitó la
+ * excepción de firma propia (INC-002): el expediente lo dice, y no queda idéntico a uno firmado por dos personas.
+ */
+export function assertIncidentTransition(args: IncidentTransitionFacts & { toStatus: IncidentStatus }) {
+  const [first] = incidentTransitionIssues(args)
+  if (first) throw new Error(first.message)
+  return { ownWorkExceptionUsed: args.toStatus === "closed" ? closingSigning(args).usedException : false }
+}
+
+/** Los hechos del caso tal como los leen el servidor y la ficha, desde la base. */
+async function loadIncidentTransitionFacts(
+  client: IncidentClient,
+  incident: IncidentTransitionFacts["incident"] & { id: string; createdAt: string },
+  access: IncidentAccess,
+): Promise<IncidentTransitionFacts> {
+  const [facts, [workspace]] = await Promise.all([
+    getClosureFacts(client, incident.id),
+    client.select({ data: preventionIncidentRe20Workspaces.data }).from(preventionIncidentRe20Workspaces)
+      .where(eq(preventionIncidentRe20Workspaces.incidentId, incident.id)).limit(1),
+  ])
+  const tasks = (workspace?.data as { tasks?: Array<{ id?: string; status?: string }> } | undefined)?.tasks ?? []
+  return {
+    incident,
+    permissions: access.permissions,
+    investigationCompleted: facts.investigation?.status === "completed",
+    investigationCompletedByUserId: facts.investigation?.completedByUserId ?? null,
+    investigationTeamUserIds: (facts.investigation?.team ?? []).map((member) => member.userId),
+    actorUserId: access.ctx.userId,
+    capaStatuses: facts.capa.map((item) => item.status),
+    notificationLanes: facts.notifications,
+    peopleWithoutSexCount: facts.peopleWithoutSexCount,
+    incidentCreatedAt: incident.createdAt,
+    definitiveReportCompleted: tasks.some((task) => task.id === "definitive_report" && task.status === "completed"),
+  }
+}
+
+/** Estado al que lleva el botón «Avanzar» de la ficha desde cada estado (el cierre es el último). */
+const NEXT_STATUS: Partial<Record<IncidentStatus, IncidentStatus>> = {
+  triage: "immediate_measures",
+  immediate_measures: "under_investigation",
+  under_investigation: "pending_capa",
+  pending_capa: "pending_verification",
+  pending_verification: "closed",
+}
+
+/**
+ * IR-5: «qué falta» para el paso siguiente del caso, con la misma regla y los mismos hechos que usa el servidor al
+ * transicionar. Para el cierre, cuando quien mira sería quien lo bloquea por haber firmado la investigación, dice
+ * quién sí puede (F75). `null` si el caso no tiene paso siguiente (reportado, o ya cerrado).
+ */
+export async function listIncidentTransitionIssues(args: { incidentId: string; access: IncidentAccess }) {
+  requireAccess(args.access, "prevention:incidents:view")
+  const [incident] = await db.select().from(preventionIncidents)
+    .where(and(eq(preventionIncidents.id, args.incidentId), scopeCondition(args.access.scope))).limit(1)
+  if (!incident) return null
+  const toStatus = NEXT_STATUS[incident.status as IncidentStatus]
+  if (!toStatus) return null
+  const facts = await loadIncidentTransitionFacts(db, incident, args.access)
+  const issues = incidentTransitionIssues({ ...facts, toStatus })
+  const blocked = issues.find((issue) => issue.code === "own_work")
+  if (blocked) {
+    const involved = new Set([facts.investigationCompletedByUserId, ...(facts.investigationTeamUserIds ?? []), facts.actorUserId])
+    const { holders } = await listPermissionHolders({ permission: "prevention:incidents:close", worksiteId: incident.worksiteId, limit: 12 })
+    const names = holders.filter((holder) => !involved.has(holder.id)).slice(0, 4).map((holder) => holder.name)
+    blocked.label = names.length > 0
+      ? `Lo cierra otra persona con permiso de cierre (${names.join(", ")}): quien terminó el informe definitivo y el equipo investigador no pueden firmarlo`
+      : "Lo cierra otra persona con permiso de cierre, y hoy no hay otra en esta faena: pídelo a Administración. Quien terminó el informe definitivo y el equipo investigador no pueden firmarlo"
+  }
+  return { toStatus, issues }
 }
 
 export async function transitionPreventionIncident(args: {
@@ -1798,18 +1989,9 @@ export async function transitionPreventionIncident(args: {
   const updated = await db.transaction(async (tx) => {
     const incident = await findIncidentForMutation(tx, input.incidentId)
     requireAccess(args.access, TRANSITION_PERMISSION[input.toStatus], incident.worksiteId)
-    const facts = await getClosureFacts(tx, incident.id)
     const { ownWorkExceptionUsed } = assertIncidentTransition({
-      incident,
+      ...await loadIncidentTransitionFacts(tx, incident, args.access),
       toStatus: input.toStatus,
-      permissions: args.access.permissions,
-      investigationCompleted: facts.investigation?.status === "completed",
-      investigationCompletedByUserId: facts.investigation?.completedByUserId ?? null,
-      actorUserId: args.access.ctx.userId,
-      capaStatuses: facts.capa.map((item) => item.status),
-      notificationLanes: facts.notifications,
-      peopleWithoutSexCount: facts.peopleWithoutSexCount,
-      incidentCreatedAt: incident.createdAt,
     })
     const now = nowIso()
     // IR-4: si el expediente RE-20 ya está guardado, «medidas inmediatas» sigue directo a «en investigación».
@@ -1855,7 +2037,7 @@ export async function transitionPreventionIncident(args: {
       reason: chained
         ? "Expediente RE-20 ya trabajado: el caso sigue a investigación."
         : ownWorkExceptionUsed
-          ? `${input.reason} [Firma propia: cerrado por quien completó la investigación, con la excepción prevention:sign_own_work.]`
+          ? `${input.reason} [Firma propia: cerrado por quien completó la investigación o integró el equipo investigador, con la excepción prevention:sign_own_work.]`
           : input.reason,
       // Un milisegundo después del paso anterior: el historial se ordena por fecha.
       createdAt: chained ? new Date(Date.parse(now) + 1).toISOString() : now,
@@ -2502,12 +2684,53 @@ async function getInvestigableIncident(incidentId: string, access: IncidentAcces
   // unidad de trabajo que la escritura y bloquea la fila: sin eso, cerrar el
   // incidente entre esta lectura y el insert dejaba entrar una declaración o
   // difusión sobre el expediente que ya había sustentado el cierre.
+  const incident = await lockIncident(client, incidentId, access, "prevention:incidents:investigate")
+  if (incident.status === "closed") throw new Error("El incidente está cerrado y su expediente de investigación es inmutable.")
+  return incident
+}
+
+/** Bloquea la fila del incidente y exige el permiso en su faena. No mira si está cerrado: lo decide quien llama. */
+async function lockIncident(client: IncidentClient, incidentId: string, access: IncidentAccess, permission: string) {
   const [incident] = await client.select().from(preventionIncidents)
     .where(eq(preventionIncidents.id, incidentId)).for("update").limit(1)
   if (!incident) throw new Error("Incidente no encontrado.")
-  requireAccess(access, "prevention:incidents:investigate", incident.worksiteId)
-  if (incident.status === "closed") throw new Error("El incidente está cerrado y su expediente de investigación es inmutable.")
+  requireAccess(access, permission, incident.worksiteId)
   return incident
+}
+
+/**
+ * IR-6 (D17): difusión (etapa 6) y seguimiento (etapa 7) se registran también después del cierre. Es la puerta que
+ * usan SOLO las cuatro escrituras de esas etapas (`publishOnePageDiffusion`, `markIncidentDiffusion`,
+ * `confirmIncidentDiffusion` y `recordBiweeklyFollowup`): cerrar el caso no las deja sin hacer para siempre. El
+ * resto del expediente (etapas 1 a 5) sigue inmutable por `getInvestigableIncident`. Separa «solo lectura del
+ * expediente» de «puede registrar etapas 6 y 7».
+ */
+async function getIncidentForPostClosureStage(
+  incidentId: string,
+  access: IncidentAccess,
+  client: IncidentClient = db,
+  permission = "prevention:incidents:investigate",
+) {
+  return lockIncident(client, incidentId, access, permission)
+}
+
+/**
+ * Una adición a un caso ya cerrado queda en su línea de tiempo: quién, cuándo y de qué etapa. Antes del cierre no
+ * hace falta (el expediente abierto ya se audita por cada guardado).
+ */
+async function auditPostClosureAddition(client: IncidentClient, incident: IncidentRow, actorUserId: string, args: {
+  stage: "difusion" | "seguimiento"
+  what: string
+  changeSet?: Record<string, unknown>
+}) {
+  if (incident.status !== "closed") return
+  await appendHistory(client, {
+    incidentId: incident.id,
+    changeType: "investigation",
+    actorUserId,
+    reason: `Después del cierre: ${args.what}`,
+    changeSet: { postClosure: true, stage: args.stage, ...args.changeSet },
+  })
 }
 
 function policyForSnapshot(version: number, policy: Record<string, number> | null | undefined): Re20SlaPolicy {
@@ -2754,6 +2977,8 @@ export async function savePreventionIncidentRe20Workspace(args: { input: unknown
         ...measure,
         capaId: measure.capaId ?? stored.measures?.find((item) => item.id === measure.id)?.capaId ?? null,
       })),
+      // D18: quién cerró cada tarea (el informe definitivo, en particular) lo pone el servidor, no el cliente.
+      tasks: stampRe20TaskCompleters(input.data.tasks, stored.tasks ?? [], args.access.ctx.userId),
     }
     const required = treeIsRequired(incident, data)
     // Cuasi accidente de potencial grave o fatal: árbol obligatorio (Reporte Cuasi Accidente!D24), no se desmarca.
@@ -2952,12 +3177,18 @@ export async function reviewPreventionIncidentRe20Quality(args: { input: unknown
       const stored = workspace.data as { tasks?: Array<Record<string, unknown>> }
       const tasks = Array.isArray(stored.tasks) ? stored.tasks : []
       const taskId = input.decision === "changes_required" ? "definitive_report" : "quality_review"
+      // D18: reabrir el informe lo deja sin quien lo cerró (volverá a ser de quien lo cierre de nuevo); la revisión de
+      // calidad la cierra quien revisa.
       const patch = input.decision === "changes_required"
         ? { status: "in_progress", completedAt: null }
-        : { status: "completed", completedAt: now, note: input.observation ?? null }
+        : { status: "completed", completedAt: now, note: input.observation ?? null, completedByUserId: args.access.ctx.userId }
       const definition = RE20_TASK_DEFINITIONS.find((task) => task.id === taskId)
       const nextTasks = tasks.some((task) => task.id === taskId)
-        ? tasks.map((task) => task.id === taskId ? { ...task, ...patch } : task)
+        ? tasks.map((task) => {
+          if (task.id !== taskId) return task
+          const { completedByUserId: _previous, ...rest } = task
+          return { ...rest, ...patch }
+        })
         : [...tasks, { id: taskId, sheet: definition?.sheet ?? "RE-20", label: definition?.label ?? taskId, ...patch }]
       const [bumped] = await tx.update(preventionIncidentRe20Workspaces).set({
         data: { ...workspace.data, tasks: nextTasks },
@@ -3004,7 +3235,8 @@ async function completeIncidentInvestigationFromRe20(tx: IncidentClient, args: {
   now: string
 }) {
   const { data, incident } = args
-  if (data.tasks.find((task) => task.id === "definitive_report")?.status !== "completed") {
+  const reportTask = data.tasks.find((task) => task.id === "definitive_report")
+  if (reportTask?.status !== "completed") {
     throw new Error("Marca el informe definitivo como completado antes de aprobar la revisión de calidad.")
   }
   const conclusion = data.definitive.conclusion?.trim() ?? ""
@@ -3034,7 +3266,10 @@ async function completeIncidentInvestigationFromRe20(tx: IncidentClient, args: {
     immediateCauses,
     basicCauses: rootCauses,
     conclusions: conclusion,
-    completedByUserId: existing?.completedAt ? existing.completedByUserId : args.userId,
+    // D18: «completó la investigación» es quien terminó el informe definitivo, no quien aprueba su calidad: la
+    // revisión es independiente del equipo, y atribuírsela a quien revisa lo dejaba sin poder cerrar el caso (F75).
+    // Sin ese dato (expediente anterior a la marca) no se adivina: se conserva lo que ya había.
+    completedByUserId: reportTask.completedByUserId ?? (existing?.completedAt ? existing.completedByUserId : null),
     completedAt: existing?.completedAt ?? args.now,
     definitiveReportSentAt: existing?.definitiveReportSentAt ?? args.now,
     updatedAt: args.now,
@@ -3337,8 +3572,9 @@ export async function publishOnePageDiffusion(args: {
 }) {
   const input = re20TextSchemas.onePage.parse(args)
   const now = new Date().toISOString()
-  const { incident, created, handoff } = await db.transaction(async (tx) => {
-    const found = await getInvestigableIncident(input.incidentId, args.access, tx)
+  const { incident, created, handoff, accredit } = await db.transaction(async (tx) => {
+    // IR-6 (D17): el ONE PAGE también se publica después del cierre, como adición auditada.
+    const found = await getIncidentForPostClosureStage(input.incidentId, args.access, tx)
     // RE-20-13: la difusión va después de la aprobación (ya sea con o sin observaciones).
     const review = await latestRe20Review(tx, found.id)
     if (!review || !isApproval(review.decision)) {
@@ -3358,6 +3594,8 @@ export async function publishOnePageDiffusion(args: {
     if (onePageSummary.length < 10 || rootCauseText.length < 10 || actionPlanSummary.length < 10) {
       throw new Error("El ONE PAGE necesita el resumen, las causas raíz y el plan de acción: completa el árbol y las medidas del expediente.")
     }
+    const [alreadyPublished] = await tx.select({ id: preventionIncidentDiffusion.id }).from(preventionIncidentDiffusion)
+      .where(eq(preventionIncidentDiffusion.incidentId, found.id)).limit(1)
     const [row] = await tx.insert(preventionIncidentDiffusion).values({
       id: `incdif-${nanoid()}`,
       incidentId: found.id,
@@ -3374,12 +3612,20 @@ export async function publishOnePageDiffusion(args: {
     }).returning()
     // PV-2: publicada la difusión, el seguimiento (comité y responsable de medida) es lo que sigue.
     const next = data ? re20NextTaskAfter("diffusion", data.tasks, applicableTaskIds(found, data)) : null
-    return { incident: found, created: row, handoff: next && data ? { taskId: next, from: { taskId: "diffusion", at: now }, tasks: data.tasks } : null }
+    await auditPostClosureAddition(tx, found, args.access.ctx.userId, {
+      stage: "difusion",
+      what: alreadyPublished ? "versión nueva del ONE PAGE (etapa 6)" : "ONE PAGE publicado (etapa 6)",
+      changeSet: { diffusionId: row?.id },
+    })
+    // Una versión nueva del ONE PAGE en un caso ya cerrado no vuelve a acreditar: la n=78 se acreditó al publicar
+    // el primero. Si el primero se publica después del cierre, esa es su acreditación.
+    const accredit = !(found.status === "closed" && alreadyPublished)
+    return { incident: found, created: row, accredit, handoff: next && data ? { taskId: next, from: { taskId: "diffusion", at: now }, tasks: data.tasks } : null }
   })
   if (handoff) noticeRe20Task({ incident, ...handoff, actorId: args.access.ctx.userId })
 
   // Auto-acreditación PDTP: Actividad 78 (ONE PAGE ≤24h)
-  await onIncidentOnePageDiffused({ incidentId: incident.id, worksiteId: incident.worksiteId, diffusedAt: now, userId: args.access.ctx.userId })
+  if (accredit) await onIncidentOnePageDiffused({ incidentId: incident.id, worksiteId: incident.worksiteId, diffusedAt: now, userId: args.access.ctx.userId })
 
   return created
 }
@@ -3410,7 +3656,8 @@ export async function recordBiweeklyFollowup(args: {
   if (input.verified && !input.verifierUserId) throw new Error("Una medida verificada necesita quién la verificó.")
   const now = new Date().toISOString()
   const { incident, created, replay } = await db.transaction(async (tx) => {
-    const found = await getInvestigableIncident(input.incidentId, args.access, tx)
+    // IR-6 (D17): el seguimiento también se registra después del cierre, como adición auditada.
+    const found = await getIncidentForPostClosureStage(input.incidentId, args.access, tx)
     if (input.measureId) {
       const [workspace] = await tx.select().from(preventionIncidentRe20Workspaces)
         .where(eq(preventionIncidentRe20Workspaces.incidentId, found.id)).limit(1)
@@ -3455,6 +3702,11 @@ export async function recordBiweeklyFollowup(args: {
       createdAt: now,
     }).returning()
     if (!row) throw new Error("No se pudo registrar el seguimiento quincenal.")
+    await auditPostClosureAddition(tx, found, args.access.ctx.userId, {
+      stage: "seguimiento",
+      what: "seguimiento de las medidas registrado (etapa 7)",
+      changeSet: { followupId: row.id, measureId: row.measureId },
+    })
     return { incident: found, created: row, replay: false }
   })
 
@@ -3515,7 +3767,8 @@ export async function markIncidentDiffusion(args: {
 
   const now = new Date().toISOString()
   return db.transaction(async (tx) => {
-    const incident = await getInvestigableIncident(input.incidentId, args.access, tx)
+    // IR-6 (D17): la difusión también se marca después del cierre, como adición auditada.
+    const incident = await getIncidentForPostClosureStage(input.incidentId, args.access, tx)
     const [created] = await tx.insert(preventionIncidentShiftDiffusions).values({
       id: `incsdif-${nanoid()}`,
       incidentId: incident.id,
@@ -3528,6 +3781,11 @@ export async function markIncidentDiffusion(args: {
       createdAt: now,
     }).returning()
     if (!created) throw new Error("No se pudo registrar la difusión.")
+    await auditPostClosureAddition(tx, incident, args.access.ctx.userId, {
+      stage: "difusion",
+      what: `difusión ${input.kind === "shift" ? "en turnos" : "de las medidas correctivas"} marcada (etapa 6)`,
+      changeSet: { diffusionId: created.id, kind: input.kind },
+    })
     return created
   })
 }
@@ -3540,7 +3798,6 @@ export async function confirmIncidentDiffusion(args: {
   const [row] = await db.select({
     diffusion: preventionIncidentShiftDiffusions,
     worksiteId: preventionIncidents.worksiteId,
-    incidentStatus: preventionIncidents.status,
   })
     .from(preventionIncidentShiftDiffusions)
     .innerJoin(preventionIncidents, eq(preventionIncidentShiftDiffusions.incidentId, preventionIncidents.id))
@@ -3560,17 +3817,25 @@ export async function confirmIncidentDiffusion(args: {
     throw new Error("Quien marcó la difusión no puede confirmarla: debe hacerlo otra persona.")
   }
   if (row.diffusion.status === "confirmed") return row.diffusion // idempotente
-  // Marcar la difusión ya exige un expediente abierto (`getInvestigableIncident`);
-  // confirmarla acredita la n=71/75 y también escribe sobre él.
-  if (row.incidentStatus === "closed") throw new Error("El incidente está cerrado y su expediente es inmutable.")
 
   const now = new Date().toISOString()
-  const [updated] = await db.update(preventionIncidentShiftDiffusions).set({
-    status: "confirmed",
-    confirmedByUserId: args.access.ctx.userId,
-    confirmedAt: now,
-  }).where(and(eq(preventionIncidentShiftDiffusions.id, args.diffusionId), eq(preventionIncidentShiftDiffusions.status, "pending_confirmation"))).returning()
-  if (!updated) throw new Error("La difusión ya fue confirmada por otra persona. Recarga y reintenta.")
+  // IR-6 (D17): confirmar la difusión también se puede después del cierre (etapa 6), como adición auditada. Con
+  // la fila del incidente bloqueada, un cierre concurrente no cambia lo que esta confirmación encontró.
+  const updated = await db.transaction(async (tx) => {
+    const incident = await getIncidentForPostClosureStage(row.diffusion.incidentId, args.access, tx, "prevention:incidents:diffuse")
+    const [confirmed] = await tx.update(preventionIncidentShiftDiffusions).set({
+      status: "confirmed",
+      confirmedByUserId: args.access.ctx.userId,
+      confirmedAt: now,
+    }).where(and(eq(preventionIncidentShiftDiffusions.id, args.diffusionId), eq(preventionIncidentShiftDiffusions.status, "pending_confirmation"))).returning()
+    if (!confirmed) throw new Error("La difusión ya fue confirmada por otra persona. Recarga y reintenta.")
+    await auditPostClosureAddition(tx, incident, args.access.ctx.userId, {
+      stage: "difusion",
+      what: `difusión ${confirmed.kind === "shift" ? "en turnos" : "de las medidas correctivas"} confirmada (etapa 6)`,
+      changeSet: { diffusionId: confirmed.id, kind: confirmed.kind },
+    })
+    return confirmed
+  })
 
   // Auto-acreditación PDTP al confirmar: Act. 71 (turnos) o 75 (medidas).
   if (updated.kind === "shift") {

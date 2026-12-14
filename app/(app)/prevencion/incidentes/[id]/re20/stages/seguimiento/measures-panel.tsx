@@ -82,7 +82,7 @@ export function MeasuresPanel({ ws, records, mode, onOpen }: {
                 </p>
               )}
             </div>
-            {!ws.readOnly && (
+            {ws.canRecordLateStages && (
               <Button
                 type="button"
                 variant={mode === "followup" && measure.id === firstOpen?.id ? "primary" : "secondary"}

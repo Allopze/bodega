@@ -429,6 +429,23 @@ describe("IncidentReportForm: personas involucradas (INC-05)", () => {
     expect(reportPreventionIncidentAction).not.toHaveBeenCalled()
   })
 
+  it("quien viene del padrón sin sexo registrado tampoco se envía hasta indicarlo (F75)", async () => {
+    const { container } = renderWithRoster()
+    fireEvent.click(screen.getByRole("checkbox", { name: /Hay personas involucradas/ }))
+    const search = screen.getByRole("combobox", { name: "Persona 1 del padrón" })
+    fireEvent.focus(search)
+    fireEvent.change(search, { target: { value: "Juan" } })
+    fireEvent.mouseDown(screen.getByRole("option", { name: /Juan Soto/ }))
+    // El padrón no lo tiene: se pide aquí, antes de reportar, no recién al cerrar el caso.
+    expect(screen.getByText(/El padrón no lo tiene: elígelo aquí/)).toBeTruthy()
+
+    await pickPotential()
+
+    fireEvent.submit(container.querySelector("form")!)
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/indica el sexo/)))
+    expect(reportPreventionIncidentAction).not.toHaveBeenCalled()
+  })
+
   it("admite varias personas y permite quitar una", () => {
     renderWithRoster()
     fireEvent.click(screen.getByRole("checkbox", { name: /Hay personas involucradas/ }))

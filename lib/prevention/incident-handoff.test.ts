@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest"
-import { INCIDENT_TASK_HANDOFF, re20LatestNewlyCompleted, re20NextTaskAfter, type IncidentHandoffStage } from "@/lib/prevention/incident-handoff"
+import { INCIDENT_TASK_HANDOFF, re20LatestNewlyCompleted, re20NextTaskAfter, stampRe20TaskCompleters, type IncidentHandoffStage } from "@/lib/prevention/incident-handoff"
 import { RE20_TASK_DEFINITIONS, re20ApplicableTaskIds } from "@/lib/prevention/incidents"
 import type { Re20StageId } from "@/app/(app)/prevencion/incidentes/[id]/re20/types"
 
@@ -32,5 +32,44 @@ describe("traspaso del RE-20 (PV-2)", () => {
     ]
     expect(re20LatestNewlyCompleted(tasks, new Set(["notify"]))?.id).toBe("witness_statements")
     expect(re20LatestNewlyCompleted(tasks, new Set(tasks.map((task) => task.id)))).toBeNull()
+  })
+})
+
+describe("quién cerró cada tarea (D18, IR-7)", () => {
+  const stored = [
+    { id: "definitive_report", status: "completed", completedByUserId: "u-investiga" },
+    { id: "diffusion", status: "completed" },
+    { id: "quality_review", status: "in_progress" },
+  ]
+
+  it("la tarea que pasa a completada es de quien guarda", () => {
+    const [task] = stampRe20TaskCompleters([{ id: "quality_review", status: "completed" }], stored, "u-revisa")
+    expect(task).toEqual({ id: "quality_review", status: "completed", completedByUserId: "u-revisa" })
+  })
+
+  it("la que ya estaba completada conserva a quien la cerró, aunque otra persona guarde después o el cliente declare otra", () => {
+    const [task] = stampRe20TaskCompleters([{ id: "definitive_report", status: "completed", completedByUserId: "u-forjado" } as { id: string; status: string }], stored, "u-otro")
+    expect(task).toEqual({ id: "definitive_report", status: "completed", completedByUserId: "u-investiga" })
+  })
+
+  it("una tarea completada sin quien la cerró (anterior a la marca) no se atribuye a quien guarda después", () => {
+    const [task] = stampRe20TaskCompleters([{ id: "diffusion", status: "completed" }], stored, "u-otro")
+    expect(task).toEqual({ id: "diffusion", status: "completed" })
+    expect(task).not.toHaveProperty("completedByUserId")
+  })
+
+  it("la que se reabre o no está completada no lleva a nadie, y no se le agregan claves", () => {
+    const tasks = stampRe20TaskCompleters([
+      { id: "definitive_report", status: "in_progress", completedByUserId: "u-investiga" } as { id: string; status: string },
+      { id: "notify", status: "pending" },
+    ], stored, "u-otro")
+    expect(tasks).toEqual([{ id: "definitive_report", status: "in_progress" }, { id: "notify", status: "pending" }])
+    expect(tasks[0]).not.toHaveProperty("completedByUserId")
+  })
+
+  it("cerrar de nuevo un informe reabierto es de quien lo cierra ahora", () => {
+    const reopened = [{ id: "definitive_report", status: "in_progress" }]
+    const [task] = stampRe20TaskCompleters([{ id: "definitive_report", status: "completed" }], reopened, "u-segundo")
+    expect(task).toMatchObject({ completedByUserId: "u-segundo" })
   })
 })
