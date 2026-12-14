@@ -8,6 +8,7 @@ import { Bell, CheckCircle } from "@phosphor-icons/react"
 import { cn, formatDate } from "@/lib/utils"
 import { useNotifications, useMarkRead, useMarkAllRead } from "@/lib/hooks/use-notifications"
 import type { NotificationItem } from "@/lib/hooks/use-notifications"
+import { PushToggle } from "@/components/layout/push-toggle"
 
 export function NotificationBell() {
   const { data, isLoading, isError, refetch } = useNotifications()
@@ -167,6 +168,7 @@ function NotificationPanel({
           <NotificationRowItem key={notif.id} notification={notif} markRead={markRead} onNavigate={onNavigate} />
         ))}
       </div>
+      <PushToggle />
     </>
   )
 }
