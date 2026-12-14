@@ -60,6 +60,7 @@ import { nanoid } from "@/lib/id"
 import { codeYear, formatQty, requiresWholeQuantity } from "@/lib/utils"
 import { fromCents, roundQty, toCents } from "@/lib/stock/quantity"
 import { compareLockKeys } from "@/lib/stock/lock-order"
+import { isOfficeWorksiteName, OFFICE_WORKSITE_SETTING_KEY } from "@/lib/stock/office-worksite"
 import { getProductAttributesByIds } from "@/lib/services/product-sizes"
 import { formatVariantProductName } from "@/lib/products/variant-grouping"
 import { nextCodeTx } from "@/lib/code-sequences"
@@ -111,13 +112,7 @@ export const OFFICE_ORIGIN_LABEL = "Oficina CHOME"
 /** Referencia de kardex que une guía ↔ movimiento en los dos sentidos. */
 export const DISPATCH_GUIDE_REFERENCE_TYPE = "dispatch_guide"
 
-/** Ajustable sin tocar código: `system_settings.key`. */
-export const OFFICE_WORKSITE_SETTING_KEY = "warehouse.office_worksite_id"
-
-/** Fallback por nombre cuando no hay ajuste explícito. */
-const OFFICE_WORKSITE_NAME_FALLBACKS = [
-  "administracion", "oficina", "oficina central", "oficina chome", "casa matriz",
-]
+export { OFFICE_WORKSITE_SETTING_KEY }
 
 export type DispatchGuideStatus = "draft" | "dispatched" | "partially_received" | "received" | "cancelled"
 
@@ -133,10 +128,6 @@ export interface OfficeWorksite {
 
 type Reader = Pick<DB, "select">
 type SettingsWriter = Pick<DB, "select" | "insert" | "delete">
-
-function normalizeName(value: string): string {
-  return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLowerCase()
-}
 
 /**
  * Resuelve la faena que representa la bodega de la oficina central.
@@ -177,9 +168,7 @@ export async function resolveOfficeWorksite(client: Reader = db): Promise<Office
     .where(eq(worksites.isActive, true))
     .orderBy(asc(worksites.code))
 
-  const office = activeWorksites.find((worksite) =>
-    OFFICE_WORKSITE_NAME_FALLBACKS.includes(normalizeName(worksite.name)),
-  )
+  const office = activeWorksites.find((worksite) => isOfficeWorksiteName(worksite.name))
   if (office) return office
 
   throw new Error(

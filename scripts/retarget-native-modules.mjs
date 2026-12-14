@@ -1,21 +1,23 @@
 #!/usr/bin/env node
-// Deja los paquetes nativos de un árbol `node_modules` en la arquitectura de
-// destino de la imagen.
+// Deja los paquetes nativos de un árbol `node_modules` en la plataforma de
+// destino de la imagen (linux musl, la de node:22-alpine).
 //
 // Por qué: la etapa `build` del Dockerfile corre en la máquina que compila
-// (`$BUILDPLATFORM`), porque Node emulado con QEMU se cuelga o se cae. Desde
-// 2026-12 esa máquina es una Ampere A1 (arm64) y producción es x86_64, así que
-// el tracer de Next copia al standalone los binarios de sharp y canvas para
-// arm64. Este script cambia cada paquete de plataforma de la máquina que
-// compila por su par de la arquitectura de destino:
+// (`$BUILDPLATFORM`), y desde 2026-12-14 también fuera de Docker, en un Mac
+// (scripts/build-image-artifacts.mjs). El tracer de Next copia al standalone los
+// binarios de sharp y canvas de ESA máquina. Este script cambia cada paquete de
+// plataforma de la máquina que compila por su par de la plataforma de destino:
 //
+//   @img/sharp-darwin-arm64           -> @img/sharp-linuxmusl-x64
+//   @img/sharp-libvips-darwin-arm64   -> @img/sharp-libvips-linuxmusl-x64
+//   @napi-rs/canvas-darwin-arm64      -> @napi-rs/canvas-linux-x64-musl
 //   @img/sharp-linuxmusl-arm64        -> @img/sharp-linuxmusl-x64
-//   @napi-rs/canvas-linux-arm64-musl  -> @napi-rs/canvas-linux-x64-musl
 //
-// El par sale del lockfile, con su versión y su hash: `npm pack` lo descarga y
-// el script rechaza cualquier tarball cuyo hash no sea el del lockfile. Al
-// final revisa todos los ELF del árbol y falla si queda uno de otra máquina.
-// Cuando ambas arquitecturas son la misma (compilar en x86 para x86), sólo
+// El par sale del lockfile: el paquete con el mismo nombre sin los segmentos de
+// plataforma cuyo `os`/`cpu`/`libc` sirve en el destino, con su versión y su
+// hash. `npm pack` lo descarga y el script rechaza cualquier tarball cuyo hash
+// no sea el del lockfile. Al final revisa todo el árbol y falla si queda un ELF
+// de otra máquina o un binario de macOS (Mach-O). Si nada hay que cambiar, sólo
 // revisa.
 //
 // Uso: node scripts/retarget-native-modules.mjs --root .next/standalone --target-arch amd64
@@ -34,7 +36,7 @@ import {
   rmSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join, relative, resolve } from "node:path"
+import { dirname, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
 /** `TARGETARCH` de Docker -> `process.arch` / campo `cpu` de npm. */
@@ -43,19 +45,47 @@ export const DOCKER_ARCH_TO_NPM_CPU = Object.freeze({ amd64: "x64", arm64: "arm6
 /** Campo `e_machine` del encabezado ELF por arquitectura de npm. */
 export const ELF_MACHINE_BY_CPU = Object.freeze({ x64: 0x3e, arm64: 0xb7 })
 
-/**
- * Nombre del par de otra arquitectura: cambia el segmento de CPU delimitado por
- * `-` (o el inicio del nombre sin scope). `null` si el nombre no lo trae.
- */
-export function counterpartName(name, fromCpu, toCpu) {
-  const pattern = new RegExp(`(^|[-/])${fromCpu}(?=$|-)`)
-  if (!pattern.test(name)) return null
-  return name.replace(pattern, `$1${toCpu}`)
+/** Segmentos de nombre que sólo dicen la plataforma (`@img/sharp-linuxmusl-x64` -> `@img/sharp`). */
+const PLATFORM_SEGMENTS = new Set([
+  "darwin", "linux", "linuxmusl", "win32", "freebsd", "openbsd", "netbsd", "sunos", "android", "aix",
+  "x64", "arm64", "arm", "ia32", "x32", "wasm32", "s390x", "ppc64", "riscv64", "loong64", "mips64el", "universal",
+  "musl", "gnu", "gnueabihf", "musleabihf", "gnux32", "msvc", "eabi", "androideabi",
+])
+
+/** El nombre sin sus segmentos de plataforma: dos paquetes con el mismo son pares. */
+export function platformStem(name) {
+  const slash = name.startsWith("@") ? name.indexOf("/") + 1 : 0
+  return name.slice(0, slash) + name.slice(slash).split("-").filter((part) => !PLATFORM_SEGMENTS.has(part)).join("-")
+}
+
+/** libc que declara un paquete (`libc` del manifiesto o, si no lo trae, su nombre). */
+function libcOf(name, libc) {
+  if (Array.isArray(libc) && libc.length > 0) return libc[0]
+  const parts = name.split(/[-/]/)
+  if (parts.some((part) => part === "musl" || part === "linuxmusl" || part === "musleabihf")) return "musl"
+  if (parts.some((part) => part === "gnu" || part === "gnueabihf" || part === "gnux32")) return "glibc"
+  return null
 }
 
 /**
- * Paquetes con campo `cpu` bajo un `node_modules`, incluidos los scoped y los
- * `node_modules` anidados. Los enlaces simbólicos no se siguen.
+ * ¿Corre un paquete (`os`, `cpu`, `libc` del manifiesto o del lockfile) en
+ * `platform`? Sin `platform.libc` la libc no se mira.
+ */
+export function fitsPlatform(name, meta, platform) {
+  if (Array.isArray(meta.os) && meta.os.length > 0 && !meta.os.includes(platform.os)) return false
+  if (Array.isArray(meta.cpu) && meta.cpu.length > 0 && !meta.cpu.includes(platform.cpu)) return false
+  const libc = libcOf(name, meta.libc)
+  return platform.os !== "linux" || !platform.libc || libc === null || libc === platform.libc
+}
+
+function describePlatform(platform) {
+  return [platform.os, platform.cpu, platform.os === "linux" ? platform.libc : null].filter(Boolean).join("-")
+}
+
+/**
+ * Paquetes con campo `cpu` u `os` bajo un `node_modules`, incluidos los scoped
+ * y los `node_modules` anidados. Los enlaces simbólicos no se siguen. `lockKey`
+ * es su clave en package-lock.json (el árbol replica el de `node_modules`).
  */
 export function findPlatformPackages(nodeModulesDir) {
   const found = []
@@ -63,8 +93,18 @@ export function findPlatformPackages(nodeModulesDir) {
     const manifestPath = join(pkgDir, "package.json")
     if (existsSync(manifestPath)) {
       const manifest = JSON.parse(readFileSync(manifestPath, "utf8"))
-      if (Array.isArray(manifest.cpu) && manifest.cpu.length > 0 && manifest.name) {
-        found.push({ dir: pkgDir, name: manifest.name, version: manifest.version, cpu: manifest.cpu })
+      const hasCpu = Array.isArray(manifest.cpu) && manifest.cpu.length > 0
+      const hasOs = Array.isArray(manifest.os) && manifest.os.length > 0
+      if ((hasCpu || hasOs) && manifest.name) {
+        found.push({
+          dir: pkgDir,
+          name: manifest.name,
+          version: manifest.version,
+          cpu: hasCpu ? manifest.cpu : [],
+          ...(hasOs ? { os: manifest.os } : {}),
+          ...(manifest.libc ? { libc: manifest.libc } : {}),
+          lockKey: `node_modules/${relative(nodeModulesDir, pkgDir).split(sep).join("/")}`,
+        })
       }
     }
     const nested = join(pkgDir, "node_modules")
@@ -101,8 +141,26 @@ export function elfMachine(filePath) {
   }
 }
 
-/** Archivos ELF bajo `root` cuya máquina no es la de `targetCpu`. */
-export function findForeignElf(root, targetCpu) {
+/**
+ * ¿Es un binario de macOS (Mach-O)? Los de una sola arquitectura se reconocen
+ * siempre; los universales (`cafebabe`) sólo en `.node`/`.dylib`, porque esa
+ * misma firma abre los `.class` de Java.
+ */
+export function isMachO(filePath) {
+  const fd = openSync(filePath, "r")
+  try {
+    const header = Buffer.alloc(4)
+    if (readSync(fd, header, 0, 4, 0) < 4) return false
+    const magic = header.toString("hex")
+    if (["feedface", "feedfacf", "cefaedfe", "cffaedfe"].includes(magic)) return true
+    return magic === "cafebabe" && /\.(node|dylib)$/.test(filePath)
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/** Binarios bajo `root` que no corren en `targetCpu`: ELF de otra máquina o Mach-O. */
+export function findForeignBinaries(root, targetCpu) {
   const expected = ELF_MACHINE_BY_CPU[targetCpu]
   if (expected === undefined) throw new Error(`Arquitectura sin código ELF conocido: ${targetCpu}`)
   const foreign = []
@@ -112,7 +170,7 @@ export function findForeignElf(root, targetCpu) {
       if (entry.isDirectory()) walk(entryPath)
       else if (entry.isFile()) {
         const machine = elfMachine(entryPath)
-        if (machine !== null && machine !== expected) foreign.push(entryPath)
+        if ((machine !== null && machine !== expected) || (machine === null && isMachO(entryPath))) foreign.push(entryPath)
       }
     }
   }
@@ -121,21 +179,32 @@ export function findForeignElf(root, targetCpu) {
 }
 
 /**
- * Plan de reemplazos: por cada paquete de la CPU que compila que no sirve en el
- * destino, su par en el lockfile. Lanza si algún par no está en el lockfile.
+ * Plan de reemplazos: por cada paquete de la máquina que compila que no corre
+ * en el destino, su par en el lockfile (mismo `platformStem`, `os`/`cpu`/`libc`
+ * del destino). Un paquete opcional sin par (`fsevents`, que sólo existe para
+ * macOS) se quita: es lo que npm haría al instalar en el destino (`to: null`).
+ * Lanza si no hay par para uno obligatorio, o si hay más de uno.
  */
-export function planReplacements(packages, lockPackages, buildCpu, targetCpu) {
-  if (buildCpu === targetCpu) return []
+export function planReplacements(packages, lockPackages, build, target) {
+  const candidates = Object.entries(lockPackages)
+    .filter(([key, entry]) => key.startsWith("node_modules/") && !key.slice(13).includes("/node_modules/") && (entry.os || entry.cpu))
+    .map(([key, entry]) => ({ name: key.slice(13), entry }))
+    .filter(({ name, entry }) => fitsPlatform(name, entry, target))
   const plan = []
   for (const pkg of packages) {
-    // `cpu` que ya incluye el destino (o ninguno de los dos, como sharp-wasm32): se queda.
-    if (pkg.cpu.includes(targetCpu) || !pkg.cpu.includes(buildCpu)) continue
-    const target = counterpartName(pkg.name, buildCpu, targetCpu)
-    const lockEntry = target ? lockPackages[`node_modules/${target}`] : undefined
-    if (!target || !lockEntry?.version || !lockEntry.integrity) {
+    // Ya corre en el destino, o no es de la máquina que compila (sharp-wasm32): se queda.
+    if (fitsPlatform(pkg.name, pkg, target) || !fitsPlatform(pkg.name, pkg, build)) continue
+    const stem = platformStem(pkg.name)
+    const pairs = candidates.filter((candidate) => platformStem(candidate.name) === stem)
+    if (pairs.length === 0 && pkg.lockKey && lockPackages[pkg.lockKey]?.optional === true) {
+      plan.push({ from: pkg.name, fromDir: pkg.dir, to: null })
+      continue
+    }
+    const pair = pairs.length === 1 ? pairs[0] : undefined
+    if (!pair?.entry.version || !pair.entry.integrity) {
       throw new Error(
-        `No hay par ${targetCpu} para ${pkg.name} en package-lock.json` +
-          (target ? ` (se buscó ${target})` : "") +
+        `No hay par ${describePlatform(target)} para ${pkg.name} en package-lock.json` +
+          (pairs.length > 1 ? ` (hay ${pairs.length}: ${pairs.map((p) => p.name).join(", ")})` : "") +
           ". Sin él la imagen llevaría un binario que no corre en el destino.",
       )
     }
@@ -143,10 +212,10 @@ export function planReplacements(packages, lockPackages, buildCpu, targetCpu) {
     plan.push({
       from: pkg.name,
       fromDir: pkg.dir,
-      to: target,
-      toDir: join(nodeModulesDir, target),
-      version: lockEntry.version,
-      integrity: lockEntry.integrity,
+      to: pair.name,
+      toDir: join(nodeModulesDir, pair.name),
+      version: pair.entry.version,
+      integrity: pair.entry.integrity,
     })
   }
   return plan
@@ -191,11 +260,18 @@ function main() {
   if (!args.root || !existsSync(root)) throw new Error(`--root no existe: ${args.root}`)
   if (!targetCpu) throw new Error(`--target-arch no soportada: ${args["target-arch"]} (amd64 o arm64)`)
 
-  const buildCpu = process.arch
+  // La imagen es node:22-alpine: linux con musl.
+  const build = { os: process.platform, cpu: process.arch }
+  const target = { os: "linux", cpu: targetCpu, libc: "musl" }
   const lockPackages = JSON.parse(readFileSync(lockfile, "utf8")).packages ?? {}
-  const plan = planReplacements(findPlatformPackages(join(root, "node_modules")), lockPackages, buildCpu, targetCpu)
+  const plan = planReplacements(findPlatformPackages(join(root, "node_modules")), lockPackages, build, target)
 
   for (const step of plan) {
+    if (step.to === null) {
+      rmSync(step.fromDir, { recursive: true, force: true })
+      console.log(`[retarget] ${step.from} se quita (opcional y sin par: npm no lo instala en ${describePlatform(target)})`)
+      continue
+    }
     // Primero el reemplazo, verificado; recién después se quita el original.
     if (existsSync(step.toDir)) {
       console.log(`[retarget] ${step.from} -> ${step.to} (ya estaba)`)
@@ -208,14 +284,14 @@ function main() {
     rmSync(step.fromDir, { recursive: true, force: true })
   }
 
-  const foreign = findForeignElf(root, targetCpu)
+  const foreign = findForeignBinaries(root, targetCpu)
   if (foreign.length > 0) {
-    console.error(`[retarget] binarios que no son ${targetCpu} en ${relative(process.cwd(), root) || "."}:`)
+    console.error(`[retarget] binarios que no son ${describePlatform(target)} en ${relative(process.cwd(), root) || "."}:`)
     for (const file of foreign) console.error(`  ${relative(root, file)}`)
     process.exit(1)
   }
   console.log(
-    `[retarget] ${buildCpu} -> ${targetCpu}: ${plan.length} paquete(s) reemplazado(s); ningún binario de otra arquitectura.`,
+    `[retarget] ${describePlatform(build)} -> ${describePlatform(target)}: ${plan.length} paquete(s) reemplazado(s); ningún binario de otra arquitectura.`,
   )
 }
 

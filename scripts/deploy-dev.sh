@@ -33,7 +33,8 @@ set -euo pipefail
 
 export PROD_SSH="${DEV_SSH:-allopze@ssh.portalchome.cl}"
 export PROD_DIR="${DEV_DIR:-/srv/plataforma-dev}"
-export PROD_SSH_KEY="${DEV_SSH_KEY:-$HOME/.ssh/id_ed25519_migracion}"
+# Sin DEV_SSH_KEY, deploy-prod.sh elige la llave del túnel que exista.
+if [ -n "${DEV_SSH_KEY:-}" ]; then export PROD_SSH_KEY="$DEV_SSH_KEY"; fi
 # Namespace de imagen propio: el compose de dev resuelve ghcr.io/<repo>:<tag>
 # desde su .env; este valor debe coincidir para que resolve_prod_image lo acepte.
 export IMAGE="${DEV_IMAGE:-ghcr.io/allopze/bodega-dev:latest}"

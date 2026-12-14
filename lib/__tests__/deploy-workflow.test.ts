@@ -101,53 +101,27 @@ function resolveProdImageHarness(configuredImages: string) {
   return spawnSync("bash", ["-c", source], { encoding: "utf8" })
 }
 
-type ShipScenario = "exito" | "registro-caido" | "tunel-mudo"
-
-// Corre las funciones REALES de envío de deploy-prod.sh con docker, ssh, curl y
-// el servidor reemplazados por stubs que registran cada llamada.
-function shipHarness(scenario: ShipScenario) {
+// Corre las funciones REALES de envío y armado de deploy-prod.sh con rsync, ssh
+// y el servidor reemplazados por stubs que registran cada llamada.
+function shipHarness(body: string) {
   const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
-  const shipVars = deployScript.match(/^SHIP_[A-Z_]+=.*$/gm) ?? []
   const source = [
     "set -u -o pipefail",
     'LOG="$(mktemp)"',
-    'STATE="$(mktemp -d)"',
-    `SCENARIO=${scenario}`,
-    ...shipVars,
-    "SHIP_TUNNEL_WAIT_SECONDS=2",
-    "prod_ssh_opts=()",
-    "PROD_SSH=prod",
-    `docker() {
-  echo "docker $*" >> "$LOG"
-  case "$1 \${2:-}" in
-    "image inspect") echo "capa-nueva" ;;
-    save*) echo "TAR" ;;
-  esac
-  return 0
-}`,
-    `prod_sh() {
-  echo "prod_sh $1" >> "$LOG"
-  case "$1" in
-    *"docker run -d"*) [ "$SCENARIO" = registro-caido ] && return 1; return 0 ;;
-    *"docker image inspect"*) if [ -f "$STATE/llego" ]; then echo "capa-nueva" | md5sum; else printf '' | md5sum; fi ;;
-    *"docker pull -q"*) touch "$STATE/llego" ;;
-    *"docker load"*) cat >/dev/null; touch "$STATE/llego" ;;
-  esac
-  return 0
-}`,
-    `ssh() { echo "ssh $*" >> "$LOG"; exec sleep 30 >/dev/null 2>&1; }`,
-    `curl() {
-  [ "$SCENARIO" = tunel-mudo ] && return 7
-  case "$*" in *manifests/current*) echo '{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json"}' ;; esac
-  return 0
-}`,
-    deployFunction(deployScript, "ship_registry_cleanup"),
-    deployFunction(deployScript, "ship_image_by_layers"),
-    deployFunction(deployScript, "ship_image_to_prod"),
-    "ship_image_to_prod ghcr.io/allopze/bodega:latest",
-    'echo "status=$?"',
-    "sleep 0.2",
-    '[ -z "$(jobs -rp)" ] && echo "SIN_TUNEL_VIVO"',
+    "PROD_SSH=allopze@ssh.portalchome.cl",
+    "SHIP_DIR=.cache/bodega-ship/plataforma",
+    "BUILD_WORK=/w",
+    'RSYNC_BIN=fake_rsync',
+    `prod_ssh_opts=(-o BatchMode=yes -i "/u/.ssh/id_ed25519_chome" -o "ProxyCommand=cloudflared access ssh --hostname %h")`,
+    `fake_rsync() { printf 'rsync' >> "$LOG"; printf ' [%s]' "$@" >> "$LOG"; printf '\\n' >> "$LOG"; }`,
+    `prod_run() { echo "prod_run $*" >> "$LOG"; }`,
+    `prod_sh() { echo "prod_sh $1" >> "$LOG"; }`,
+    deployFunction(deployScript, "rsync_ssh_command"),
+    deployFunction(deployScript, "rsync_to_prod"),
+    deployFunction(deployScript, "ship_build_to_prod"),
+    deployFunction(deployScript, "ship_seed_dev_to_prod"),
+    deployFunction(deployScript, "build_image_on_prod"),
+    body,
     'echo "--- LOG"; cat "$LOG"',
   ].join("\n\n")
 
@@ -247,10 +221,12 @@ describe("deploy workflow", () => {
     expect(deployScript).not.toMatch(/^(?!\s*#).*\(cd "\$PROD_DIR" &&/m)
     expect(deployScript).not.toMatch(/^(?!\s*#)\s*(docker tag|curl -sf http:\/\/127\.0\.0\.1:3000)/m)
 
-    // La imagen se construye acá y tiene que viajar; sin esto el despliegue
+    // Esta máquina no tiene Docker (2026-12-14): ningún `docker` corre acá. Lo
+    // compilado viaja y la imagen se arma allá; sin eso el despliegue
     // recrearía los contenedores con la imagen anterior.
-    expect(deployScript).toContain("ship_image_to_prod")
-    expect(deployScript).toContain('docker save "$image"')
+    expect(deployScript).not.toMatch(/^(?!\s*#)\s*docker\s/m)
+    expect(deployScript).toContain('run_timed "Enviando lo compilado a $PROD_SSH:$SHIP_DIR" ship_build_to_prod')
+    expect(deployScript).toContain('build_image_on_prod prod "$IMAGE" empty')
   })
 
   it("uses BuildKit cache mounts and excludes local artifacts from the build context", () => {
@@ -266,42 +242,32 @@ describe("deploy workflow", () => {
     }
   })
 
-  it("uses the persistent BuildKit builder and reports timed deploy steps", () => {
+  it("compila en esta máquina sin Docker y reporta pasos con tiempo", () => {
     const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
 
-    expect(deployScript).toContain('BUILDER="${BUILDER:-chome-prod}"')
-    expect(deployScript).toContain('docker buildx inspect "$BUILDER" --bootstrap')
-    expect(deployScript).toContain('docker buildx build --builder "$BUILDER" --target prod --tag "$IMAGE" --output type=docker,compression=uncompressed --progress=plain')
+    expect(deployScript).toContain("node scripts/build-image-artifacts.mjs")
+    expect(deployScript).toContain('--work "$BUILD_WORK"')
     // El chequeo de tipos corre como paso propio del deploy, así que la imagen
     // no vuelve a correr `tsc` dentro de `next build` (ver el ARG del Dockerfile).
     expect(deployScript).toContain("run_timed \"Chequeo de tipos (previo a construir la imagen)\" env BODEGA_TSC_CHECKERS=\"${BODEGA_TSC_CHECKERS:-2}\" npm run typecheck")
     expect(deployScript).toContain("--build-arg BODEGA_BUILD_SKIP_TYPECHECK=1")
+    for (const arg of ["NEXT_PUBLIC_SENTRY_DSN", "NEXT_PUBLIC_MAP_STYLE_URL", "BODEGA_BUILD_SHA"]) {
+      expect(deployScript).toContain(`--build-arg ${arg}=`)
+    }
+    const code = deployScript.split("\n").filter((line) => !/^\s*#/.test(line)).join("\n")
+    expect(code).not.toMatch(/\bBUILDER\b|buildx inspect|docker save|ship_image_by_layers/)
     expect(deployScript).toContain("run_timed")
     expect(deployScript).not.toContain('if "$@"; then')
   })
 
   // 2026-12: el desarrollo pasa a una Ampere A1 (arm64) y prod sigue en x86_64.
   describe("compila para la arquitectura del servidor", () => {
-    const BUILDER_X86 = [
-      "Name:          chome-prod",
-      "Driver:        docker-container",
-      "Nodes:",
-      "Name:                  chome-prod0",
-      "Status:                running",
-      "Platforms:             linux/amd64, linux/amd64/v2, linux/amd64/v3, linux/386",
-    ].join("\n")
-    const BUILDER_ARM_SIN_QEMU = "Platforms:             linux/arm64, linux/arm/v7, linux/arm/v6"
-    const BUILDER_ARM_CON_QEMU = "Platforms:             linux/arm64, linux/arm/v7, linux/amd64, linux/amd64/v2, linux/riscv64"
-    const BUILDER_FIJADO = "Platforms:             linux/amd64*, linux/arm64"
-
     function platformHarness(body: string) {
       const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
       const source = [
         "set -u -o pipefail",
         "DEPLOY_LABEL=producción",
         deployFunction(deployScript, "docker_platform_for_arch"),
-        deployFunction(deployScript, "builder_supports_platform"),
-        deployFunction(deployScript, "image_platform_matches"),
         body,
       ].join("\n\n")
       return spawnSync("bash", ["-c", source], { encoding: "utf8" })
@@ -318,40 +284,7 @@ docker_platform_for_arch riscv64; echo "desconocida=$?"`)
       expect(result.stdout).toContain("desconocida=1")
     })
 
-    it("acepta el builder sólo si lista la plataforma del servidor", () => {
-      const result = platformHarness(`
-check() { if builder_supports_platform "$1" "$2"; then echo "$3=si"; else echo "$3=no"; fi; }
-check '${BUILDER_X86}' linux/amd64 x86-amd64
-check '${BUILDER_ARM_SIN_QEMU}' linux/amd64 arm-sin-qemu
-check '${BUILDER_ARM_CON_QEMU}' linux/amd64 arm-con-qemu
-check '${BUILDER_FIJADO}' linux/amd64 fijado
-check '${BUILDER_X86}' linux/arm64 x86-arm64
-check '' linux/amd64 vacio`)
-      expect(result.stdout).toContain("x86-amd64=si")
-      expect(result.stdout).toContain("arm-sin-qemu=no")
-      expect(result.stdout).toContain("arm-con-qemu=si")
-      expect(result.stdout).toContain("fijado=si")
-      expect(result.stdout).toContain("x86-arm64=no")
-      expect(result.stdout).toContain("vacio=no")
-    })
-
-    it("no deja pasar una imagen de otra arquitectura", () => {
-      const result = platformHarness(`
-docker() { printf '%s\\n' "$IMAGEN"; }
-check() { IMAGEN="$1"; if image_platform_matches img "$2"; then echo "$3=pasa"; else echo "$3=corta"; fi; }
-check linux/amd64 linux/amd64 igual
-check linux/arm64 linux/amd64 distinta
-check linux/arm64 linux/arm64/v8 variante
-docker() { return 1; }
-if image_platform_matches img linux/amd64; then echo "sin-imagen=pasa"; else echo "sin-imagen=corta"; fi`)
-      expect(result.stdout).toContain("igual=pasa")
-      expect(result.stdout).toContain("distinta=corta")
-      expect(result.stdout).toContain("la imagen img es linux/arm64 y producción necesita linux/amd64")
-      expect(result.stdout).toContain("variante=pasa")
-      expect(result.stdout).toContain("sin-imagen=corta")
-    })
-
-    it("fija la plataforma en ambos builds y verifica antes de tocar prod y antes de enviar", () => {
+    it("compila para la arquitectura del servidor y revisa Node y buildx antes de tocar prod", () => {
       const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
       const at = (needle: string) => {
         const index = deployScript.indexOf(needle)
@@ -360,25 +293,21 @@ if image_platform_matches img linux/amd64; then echo "sin-imagen=pasa"; else ech
       }
 
       expect(deployScript).toContain('prod_arch="$(prod_run uname -m')
-      expect(deployScript).toMatch(/--target prod --tag "\$IMAGE" --output type=docker,compression=uncompressed --progress=plain \\\n {2}--platform "\$TARGET_PLATFORM" \\/)
-      expect(deployScript).toContain('--target dev --tag "$SEED_DEV_IMAGE" --output type=docker,compression=uncompressed --progress=plain --platform "$TARGET_PLATFORM" .')
-      // El builder se revisa antes de sincronizar el compose y volcar la base.
-      expect(at('builder_supports_platform "$builder_info" "$TARGET_PLATFORM"')).toBeLessThan(
-        at('echo "==> Syncing versioned Docker Compose definition"'),
-      )
-      expect(at('builder_supports_platform "$builder_info" "$TARGET_PLATFORM"')).toBeLessThan(
-        at('run_timed "Dumping production database" dump_production_database'),
-      )
-      // La imagen se revisa después de construirla y antes de enviarla.
-      expect(at('image_platform_matches "$IMAGE" "$TARGET_PLATFORM"')).toBeGreaterThan(
-        at('run_timed "Building image from $(pwd) (main)"'),
-      )
-      expect(at('image_platform_matches "$IMAGE" "$TARGET_PLATFORM"')).toBeLessThan(
-        at('run_timed "Enviando la imagen a $PROD_SSH" ship_image_to_prod'),
-      )
-      expect(at('image_platform_matches "$SEED_DEV_IMAGE" "$TARGET_PLATFORM"')).toBeLessThan(
-        at('run_timed "Enviando la imagen seed-dev a $PROD_SSH"'),
-      )
+      expect(deployScript).toContain('--target-arch "${TARGET_PLATFORM#linux/}"')
+      // Node distinto al del Dockerfile o un servidor sin buildx fallarían recién
+      // después de sincronizar el compose y volcar la base.
+      for (const check of ['case "$(node -v)" in', "if ! prod_run docker buildx version >/dev/null; then"]) {
+        expect(at(check)).toBeLessThan(at('echo "==> Syncing versioned Docker Compose definition"'))
+        expect(at(check)).toBeLessThan(at('run_timed "Dumping production database" dump_production_database'))
+      }
+      // Compilar -> enviar -> armar, y todo antes de migrar.
+      const compile = at('run_timed "Compilando en esta máquina ($(pwd))"')
+      const ship = at('run_timed "Enviando lo compilado a $PROD_SSH:$SHIP_DIR" ship_build_to_prod')
+      const assemble = at('run_timed "Armando la imagen en $PROD_SSH ($IMAGE)" build_image_on_prod prod "$IMAGE" empty')
+      expect(compile).toBeLessThan(ship)
+      expect(ship).toBeLessThan(assemble)
+      expect(assemble).toBeLessThan(at("run_in_prod docker compose run --rm migrate"))
+      expect(at('build_image_on_prod dev "$SEED_DEV_IMAGE" context')).toBeGreaterThan(assemble)
     })
   })
 
@@ -1009,66 +938,92 @@ exit $?
     const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
 
     expect(deployScript).toContain(
-      'run_timed "Building image from $(pwd) (main)" bash scripts/run-resource-guard.sh docker buildx build',
-    )
-    expect(deployScript).toContain(
-      'run_timed "Building seed-dev image" bash scripts/run-resource-guard.sh docker buildx build',
+      'run_timed "Compilando en esta máquina ($(pwd))" bash scripts/run-resource-guard.sh node scripts/build-image-artifacts.mjs',
     )
   })
 
-  it("multiplexa las sesiones SSH y el túnel del envío no se cuelga de la maestra", () => {
+  it("multiplexa las sesiones SSH, también las de rsync", () => {
     const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
 
     expect(deployScript).toMatch(/prod_ssh_opts\+=\(-o ControlMaster=auto -o "ControlPath=[^"]+" -o ControlPersist=\d+\)/)
-    // En ssh gana el primer valor de cada opción: detrás de prod_ssh_opts el
-    // ControlPath=none se ignoraba y el reenvío quedaba escuchando en la
-    // conexión maestra después del deploy (visto el 2026-11-30 en la prueba).
-    expect(deployFunction(deployScript, "ship_image_by_layers")).toMatch(
-      /ssh -o ControlPath=none -o ControlMaster=no -o ExitOnForwardFailure=yes "\$\{prod_ssh_opts\[@\]\}" -N/,
-    )
+    expect(deployFunction(deployScript, "rsync_to_prod")).toContain('-e "$(rsync_ssh_command)"')
   })
 
-  it("usa registry 3 para el envío por capas: el GC de 2.8 corrompió el registro", () => {
+  it("reconoce rsync 3 bajo pipefail aunque imprima mucho, y rechaza openrsync", () => {
+    // 2026-12-14: `rsync --version | head -1 | grep -q` daba 141 (SIGPIPE) con
+    // pipefail y el primer deploy:dev desde el Mac rechazó un rsync 3.5.2 sano.
     const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
+    const source = [
+      "set -euo pipefail",
+      deployFunction(deployScript, "rsync_is_v3"),
+      `brew_rsync() { echo "rsync  version 3.5.2  protocol version 33"; for i in $(seq 1 5000); do echo "línea $i de la licencia"; done; }`,
+      `openrsync() { echo "openrsync: protocol version 29"; echo "rsync version 2.6.9 compatible"; }`,
+      `muerto() { return 1; }`,
+      'for bin in brew_rsync openrsync muerto; do if rsync_is_v3 "$bin"; then echo "$bin=si"; else echo "$bin=no"; fi; done',
+    ].join("\n\n")
+    const result = spawnSync("bash", ["-c", source], { encoding: "utf8" })
 
-    expect(deployScript).toMatch(/^SHIP_REGISTRY_IMAGE="\$\{SHIP_REGISTRY_IMAGE:-registry:3\.\d+\.\d+\}"$/m)
-    expect(deployFunction(deployScript, "ship_image_by_layers")).toContain("-p 127.0.0.1:$port:5000")
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout).toContain("brew_rsync=si")
+    expect(result.stdout).toContain("openrsync=no")
+    expect(result.stdout).toContain("muerto=no")
   })
 
-  it("envía por capas, corre el GC y no deja túnel ni registro vivos", () => {
-    const result = shipHarness("exito")
-    const [out, log = ""] = result.stdout.split("--- LOG")
+  it("arma el -e de rsync con cada opción de ssh entera, ProxyCommand incluido", () => {
+    // rsync parte el -e por espacios y respeta comillas simples (no `\\`): se
+    // lee igual que un shell, así que `eval` reproduce cómo lo verá rsync.
+    const result = shipHarness(`eval "parts=($(rsync_ssh_command))"; printf '<%s>\\n' "\${parts[@]}"`)
 
-    expect(result.status).toBe(0)
-    expect(out).toContain("status=0")
-    expect(out).toContain("enviada por capas")
-    expect(out).toContain("SIN_TUNEL_VIVO")
-    expect(log).not.toContain("docker save")
-    expect(log).toContain("registry garbage-collect --delete-untagged")
-    // El registro se borra después del GC, no sólo al arrancar.
-    const gc = log.indexOf("registry garbage-collect")
-    expect(log.lastIndexOf("prod_sh docker rm -f bodega-ship-registry >/dev/null 2>&1\n")).toBeGreaterThan(gc)
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout).toContain("<ssh>\n<-o>\n<BatchMode=yes>\n<-i>\n</u/.ssh/id_ed25519_chome>")
+    expect(result.stdout).toContain("<ProxyCommand=cloudflared access ssh --hostname %h>")
   })
 
-  it("vuelve a docker save si el registro no levanta en el servidor", () => {
-    const result = shipHarness("registro-caido")
-    const [out, log = ""] = result.stdout.split("--- LOG")
+  it("envía standalone, static, /out y el Dockerfile a su lugar en el servidor", () => {
+    const result = shipHarness("ship_build_to_prod")
+    const log = result.stdout.split("--- LOG")[1] ?? ""
 
-    expect(out).toContain("status=0")
-    expect(out).toContain("se reenvía la imagen entera")
-    expect(log).toContain("docker save ghcr.io/allopze/bodega:latest")
-    expect(log).not.toMatch(/^ssh /m)
+    expect(result.status, result.stderr).toBe(0)
+    expect(log).toContain("prod_run mkdir -p .cache/bodega-ship/plataforma/build/app/.next .cache/bodega-ship/plataforma/bundles/out .cache/bodega-ship/plataforma/empty")
+    const dest = "[allopze@ssh.portalchome.cl:.cache/bodega-ship/plataforma"
+    expect(log).toContain(`[/w/context/Dockerfile] ${dest}/Dockerfile]`)
+    // Las carpetas con / final: rsync copia el contenido, y --delete quita lo
+    // que el deploy anterior dejó y éste ya no trae.
+    expect(log).toContain(`[/w/context/.next/standalone/] ${dest}/build/app/.next/standalone/]`)
+    expect(log).toContain(`[/w/context/.next/static/] ${dest}/build/app/.next/static/]`)
+    expect(log).toContain(`[/w/out/] ${dest}/bundles/out/]`)
+    for (const line of log.split("\n").filter((entry) => entry.startsWith("rsync"))) {
+      expect(line).toContain("[-a] [--delete] [--compress] [-e]")
+    }
   })
 
-  it("vuelve a docker save y mata el túnel si el registro no responde", () => {
-    const result = shipHarness("tunel-mudo")
-    const [out, log = ""] = result.stdout.split("--- LOG")
+  it("para seed-dev envía el contexto sin node_modules ni .next y las dependencias de linux", () => {
+    const result = shipHarness("ship_seed_dev_to_prod")
+    const log = result.stdout.split("--- LOG")[1] ?? ""
 
-    expect(out).toContain("status=0")
-    expect(out).toContain("el túnel al registro no respondió")
-    expect(out).toContain("SIN_TUNEL_VIVO")
-    expect(log).toContain("docker save ghcr.io/allopze/bodega:latest")
-    expect(log).toContain("prod_sh docker rm -f bodega-ship-registry")
-    expect(log).not.toContain("docker push")
+    expect(result.status, result.stderr).toBe(0)
+    expect(log).toContain("[--exclude=/node_modules] [--exclude=/.next] [/w/context/] [allopze@ssh.portalchome.cl:.cache/bodega-ship/plataforma/context/]")
+    expect(log).toContain("[/w/deps-target/app/node_modules/] [allopze@ssh.portalchome.cl:.cache/bodega-ship/plataforma/deps-target/app/node_modules/]")
+  })
+
+  it("arma la imagen allá reemplazando las etapas compiladas acá con --build-context", () => {
+    const result = shipHarness(`build_image_on_prod prod ghcr.io/allopze/bodega:latest empty --build-context build=build --build-context bundles=bundles
+build_image_on_prod dev ghcr.io/allopze/bodega-dev:latest-seed-dev context --build-context deps-target=deps-target`)
+    const log = result.stdout.split("--- LOG")[1] ?? ""
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(log).toContain(
+      "prod_sh cd .cache/bodega-ship/plataforma && docker buildx build --builder default --target prod --tag ghcr.io/allopze/bodega:latest --load --progress=plain --build-context build=build --build-context bundles=bundles -f Dockerfile empty",
+    )
+    expect(log).toContain(
+      "prod_sh cd .cache/bodega-ship/plataforma && docker buildx build --builder default --target dev --tag ghcr.io/allopze/bodega-dev:latest-seed-dev --load --progress=plain --build-context deps-target=deps-target -f Dockerfile context",
+    )
+    // Las etapas que se reemplazan existen con ese nombre en el Dockerfile.
+    const dockerfile = readFileSync(path.join(repoRoot, "Dockerfile"), "utf8")
+    for (const stage of ["build", "bundles", "deps-target"]) {
+      expect(dockerfile).toMatch(new RegExp(`^FROM .* AS ${stage}$`, "m"))
+    }
+    expect(dockerfile).toContain("COPY --from=build /app/.next/standalone ./")
+    expect(dockerfile).toContain("COPY --from=deps-target /app/node_modules ./node_modules")
   })
 })
