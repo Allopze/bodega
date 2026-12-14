@@ -100,6 +100,22 @@ describe("listPermissionHolders", () => {
     expect(result.othersCount).toBe(0)
   })
 
+  // PL-1 (F33): la paridad de una plantilla la declara alguien distinto de su autor, aunque el autor sí tenga el permiso.
+  it("excluir a una persona concreta (el autor) deja su permiso fuera del conteo y lo declara", async () => {
+    await grantRole("u-ana", "role-global")
+    const { listPermissionHolders } = await import("@/lib/services/permission-holders")
+
+    const soloElAutor = await listPermissionHolders({ permission: PERMISSION, excludeUserIds: ["u-ana"] })
+    expect(soloElAutor.holders).toEqual([])
+    expect(soloElAutor.othersCount).toBe(0)
+    expect(soloElAutor.excludedCount).toBe(1)
+
+    await grantRole("u-luis", "role-faena")
+    const conSegundo = await listPermissionHolders({ permission: PERMISSION, excludeUserIds: ["u-ana"] })
+    expect(conSegundo.holders.map((holder) => holder.name)).toEqual(["Luis Soto"])
+    expect(conSegundo.othersCount).toBe(1)
+  })
+
   it("con faena, cuentan quienes la tienen asignada o un rol global", async () => {
     await grantRole("u-ana", "role-faena")
     await grantRole("u-luis", "role-faena")

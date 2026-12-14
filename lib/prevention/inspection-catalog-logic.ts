@@ -102,6 +102,20 @@ export function officialSourceGate<T extends OfficialSourceCandidate>(input: {
 
 /* ── Qué se ofrece sobre una plantilla ───────────────────────────────────── */
 
+/**
+ * Quiénes más pueden declarar la paridad de una plantilla (PL-1, F33, D50): los titulares de
+ * `prevention:inspections:approve` menos quien la incorporó. La paridad es el control —contrastar la transcripción
+ * con el papel lo hace alguien distinto de quien transcribe—, y no se crea un permiso nuevo para esquivarlo: se dice
+ * quién puede, o que no hay nadie más.
+ */
+export type ParityHolders = {
+  /** Los primeros nombres, ordenados; `othersCount` es el total de personas. */
+  names: string[]
+  othersCount: number
+  /** Cómo se llama el permiso, para pedírselo a TI por su nombre. */
+  permissionDescription: string | null
+}
+
 export type TemplateActionInput = {
   status: string
   provenanceKind: string
@@ -109,6 +123,8 @@ export type TemplateActionInput = {
   sourceDocumentVersionId: string | null
   parityReport: { status: string; differences: string[] } | null
   recordsDeviations: boolean
+  /** Sólo en un borrador oficial que espera paridad y a quien administra o aprueba; sin él rige el aviso genérico. */
+  parityHolders?: ParityHolders | null
 }
 
 export type TemplateActionContext = {
@@ -122,6 +138,23 @@ export const TEMPLATE_NOTICE = {
   parityByOther: "La paridad la declara otra persona con permiso de aprobación.",
   approveAfterParity: "Se aprueba después de declarar la paridad sin diferencias.",
 } as const
+
+/**
+ * Lo que se le dice a quien no puede declarar la paridad (la incorporó, o no tiene el permiso): quién sí puede, o
+ * que nadie más puede y a quién pedírselo. Una plantilla oficial cuya paridad nadie puede declarar queda trabada
+ * para siempre y sin explicación, que era F33.
+ */
+export function parityWaitNotice(holders: ParityHolders, ctx: { isAuthor: boolean }): string {
+  if (holders.othersCount === 0) {
+    const permission = holders.permissionDescription ? ` («${holders.permissionDescription}»)` : ""
+    return `Nadie más puede declarar la paridad${ctx.isAuthor ? ": la incorporaste tú" : ""}. Pide a TI que asigne el permiso de aprobar plantillas${permission} a una segunda persona: nadie contrasta su propia transcripción.`
+  }
+  const rest = holders.othersCount - holders.names.length
+  const who = `${holders.names.join(", ")}${rest > 0 ? ` y ${rest} más` : ""}`
+  return ctx.isAuthor
+    ? `La paridad no la declaras tú, que incorporaste la plantilla: espera a ${who}.`
+    : `Espera la paridad de ${who}, con permiso para aprobar plantillas.`
+}
 
 /**
  * Las acciones que la fila de una plantilla ofrece, y el texto que ocupa el
@@ -147,7 +180,9 @@ export function templateActionState(item: TemplateActionInput, ctx: TemplateActi
   if (draft && official && (ctx.canManage || ctx.canApprove)) {
     if (!hasSource) notice = TEMPLATE_NOTICE.missingSource
     else if (!paritySettled) {
-      notice = ctx.canApprove && !isAuthor ? TEMPLATE_NOTICE.approveAfterParity : TEMPLATE_NOTICE.parityByOther
+      notice = ctx.canApprove && !isAuthor
+        ? TEMPLATE_NOTICE.approveAfterParity
+        : item.parityHolders ? parityWaitNotice(item.parityHolders, { isAuthor }) : TEMPLATE_NOTICE.parityByOther
     }
   }
 

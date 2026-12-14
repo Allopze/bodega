@@ -31,6 +31,8 @@ import { getActivePdtpProgram, listPdtpPrograms } from "@/lib/services/preventio
 import { getOperationalTrendHistory } from "@/lib/services/operational-trend-history"
 import { getPdtpOperationalYears } from "@/lib/services/pdtp/operational-years"
 import { loadPdtpComplianceSummary } from "../pdtp-compliance-card"
+import { loadReservedCasesTile } from "../load-reserved-cases-tile"
+import { canSeeReservedCasesTile, reservedCasesMetric, type ReservedCasesTile } from "../reserved-cases-tile"
 import { RecentActivity } from "../recent-activity"
 import { ChartFrame } from "../charts/chart-frame"
 import { RadialTickGauge } from "../charts/radial-tick-gauge"
@@ -109,6 +111,9 @@ export async function ResumenView({
   const canViewCapa = can(session, "prevention:capa:view")
   const canViewIncidents = can(session, "prevention:incidents:view")
   const canManagePdtp = can(session, "prevention:pdtp:program:manage")
+  // GR-2 (D49): Legal y RRHH ve sus casos reservados, el plazo más cercano y la difusión semestral. Es un permiso
+  // (ver o investigar casos reservados), no el slug del rol.
+  const canViewReservedCases = canSeeReservedCasesTile(session.user.permissions)
   // PREV-C03.7: el PDTP del resumen es el del año operativo, no el civil.
   const pdtpYear = canViewPdtp
     ? (await getPdtpOperationalYears().catch(() => null))?.primary ?? currentYear
@@ -132,7 +137,7 @@ export async function ResumenView({
   // encadenarlos duplicaba la latencia de red de la página (P-01).
   const [
     data, activity, eppGapsCount, periodMetrics, backlogComparisons, snapshotHistory,
-    pdtpSummary, activeProgram, allPrograms, capaCounts, incidentCounts, trend,
+    pdtpSummary, activeProgram, allPrograms, capaCounts, incidentCounts, trend, reservedCases,
   ] = await Promise.all([
     getDashboardData(session, scopedWorksite),
     // 24 y no 6: el panel muestra hasta 6 **grupos**, y una carga masiva de un
@@ -168,6 +173,10 @@ export async function ResumenView({
     canSeeAnyTrend
       ? optionalBlock("tendencia operativa", getOperationalTrendHistory(session, 6, new Date(), scopedWorksite), [])
       : Promise.resolve([]),
+    // Sólo metadatos: código, etapa y plazos de los casos que la persona tiene asignados, con el alcance de faena.
+    canViewReservedCases
+      ? optionalBlock<ReservedCasesTile | null>("casos reservados", loadReservedCasesTile({ userId: session.user.id, scope: worksiteScope, permissions: session.user.permissions }), null)
+      : Promise.resolve(null),
   ])
 
   const hasNextYearProgram = allPrograms.some((p) => p.year === pdtpYear + 1)
@@ -194,6 +203,7 @@ export async function ResumenView({
     canViewPdtp,
     canViewIncidents,
     canViewCapa,
+    reservedCases,
   })
   // Lo que ya es tile del panorama no se repite como alerta de "Hoy" (A5).
   const shownAsTile = new Set(metrics.map((metric) => metric.key))
@@ -441,7 +451,8 @@ export function buildOperationalBacklogSummary(input: {
 
 /**
  * Los tiles accionables del panorama, uno por **ranura semántica**: dinero,
- * cumplimiento y riesgo.
+ * cumplimiento y riesgo, más —sólo para quien ve casos reservados— el tile de
+ * Legal y RRHH (GR-2), que es una cuarta ranura y no le quita su lugar a ninguna.
  *
  * La ranura de **trabajo propio** (tareas vencidas · por aprobar · tareas
  * pendientes) se fue: esa urgencia es el bloque "Hoy" —que va antes en la
@@ -496,6 +507,8 @@ export function buildOperationalMetrics(input: {
   canViewPdtp: boolean
   canViewIncidents: boolean
   canViewCapa: boolean
+  /** Legal y RRHH (GR-2): su tile de casos reservados. `null`/ausente = sin permiso o sin cargar: no hay tile. */
+  reservedCases?: ReservedCasesTile | null
   /** Sólo para fijar el rótulo "vs. sep" en las pruebas. */
   now?: Date
 }): DashboardMetric[] {
@@ -572,7 +585,10 @@ export function buildOperationalMetrics(input: {
     } : null,
   ]
 
-  return [money, compliance, risk]
+  // Cuarta ranura, sólo de quien ve casos reservados: no le quita su lugar a ninguna de las otras tres (A1: máx. 4).
+  const legal: Array<DashboardMetric | null> = [input.reservedCases ? reservedCasesMetric(input.reservedCases) : null]
+
+  return [money, compliance, risk, legal]
     .map((cascade) => cascade.find((metric): metric is DashboardMetric => metric !== null))
     .filter((metric): metric is DashboardMetric => metric !== undefined)
 }

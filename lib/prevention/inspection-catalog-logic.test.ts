@@ -12,6 +12,7 @@ import {
   rollbackTemplateMessage,
   templateActionState,
   unmappedPdtpWarning,
+  type ParityHolders,
   type ProgramFilterInput,
   type TemplateActionInput,
 } from "./inspection-catalog-logic"
@@ -266,5 +267,75 @@ describe("programación: sujeto y filtros", () => {
     const programs = [program(), program({ isActive: false }), program({ worksiteId: "ws-2" })]
     expect(filterPrograms(programs, { query: "", status: "paused", worksite: "all", overdueView: false, today: TODAY })).toHaveLength(1)
     expect(filterPrograms(programs, { query: "", status: "active", worksite: "ws-1", overdueView: false, today: TODAY })).toHaveLength(1)
+  })
+})
+
+/**
+ * PL-1 (F33, D50): la paridad de una plantilla oficial la declara alguien distinto de quien la incorporó. El control
+ * no se toca; lo que se dice es QUIÉN puede, o que no hay nadie más y a quién pedírselo.
+ */
+describe("paridad de una plantilla oficial: quién puede declararla", () => {
+  const waiting: TemplateActionInput = {
+    status: "draft",
+    provenanceKind: "official_document",
+    authorUserId: "autor",
+    sourceDocumentVersionId: "v1",
+    parityReport: { status: "pending", differences: [] },
+    recordsDeviations: false,
+  }
+  const holders = (names: string[], extra = 0): ParityHolders => ({
+    names,
+    othersCount: names.length + extra,
+    permissionDescription: "Aprobar plantillas de inspección de forma segregada de quien las incorpora",
+  })
+  const author = { canManage: true, canApprove: true, currentUserId: "autor" }
+  const manager = { canManage: true, canApprove: false, currentUserId: "gestor" }
+
+  it("a quien la incorporó le nombra a quien puede declararla", () => {
+    const state = templateActionState({ ...waiting, parityHolders: holders(["Ana Pérez", "Luis Soto"]) }, author)
+    expect(state.notice).toBe("La paridad no la declaras tú, que incorporaste la plantilla: espera a Ana Pérez, Luis Soto.")
+    expect(state.declareParity).toBe(false)
+  })
+
+  it("a quien sólo administra le dice quiénes tienen el permiso", () => {
+    const state = templateActionState({ ...waiting, parityHolders: holders(["Ana Pérez"]) }, manager)
+    expect(state.notice).toBe("Espera la paridad de Ana Pérez, con permiso para aprobar plantillas.")
+  })
+
+  it("con más titulares que los nombrados cuenta el resto", () => {
+    const state = templateActionState({ ...waiting, parityHolders: holders(["Ana", "Beto", "Carla", "Dani"], 3) }, author)
+    expect(state.notice).toContain("espera a Ana, Beto, Carla, Dani y 3 más.")
+  })
+
+  it("si nadie más puede, lo dice con honestidad y manda a pedírselo a TI", () => {
+    const state = templateActionState({ ...waiting, parityHolders: holders([]) }, author)
+    expect(state.notice).toBe(
+      "Nadie más puede declarar la paridad: la incorporaste tú. Pide a TI que asigne el permiso de aprobar plantillas («Aprobar plantillas de inspección de forma segregada de quien las incorpora») a una segunda persona: nadie contrasta su propia transcripción.",
+    )
+    // El control sigue: no se le ofrece declararla ni aprobar.
+    expect(state).toMatchObject({ declareParity: false, approve: false })
+  })
+
+  it("si nadie puede y quien mira no la incorporó, no le atribuye haberla incorporado", () => {
+    const state = templateActionState({ ...waiting, parityHolders: holders([]) }, manager)
+    expect(state.notice).toMatch(/^Nadie más puede declarar la paridad\. Pide a TI/)
+  })
+
+  it("quien sí puede declararla no ve la lista: tiene el botón", () => {
+    const approver = { canManage: true, canApprove: true, currentUserId: "otra-persona" }
+    const state = templateActionState({ ...waiting, parityHolders: holders(["Ana Pérez"]) }, approver)
+    expect(state.notice).toBe("Se aprueba después de declarar la paridad sin diferencias.")
+    expect(state.declareParity).toBe(true)
+  })
+
+  it("sin la lista (no se consultó) rige el aviso genérico de siempre", () => {
+    expect(templateActionState(waiting, author).notice).toBe(TEMPLATE_NOTICE.parityByOther)
+    expect(templateActionState({ ...waiting, parityHolders: null }, manager).notice).toBe(TEMPLATE_NOTICE.parityByOther)
+  })
+
+  it("con la paridad declarada o sin planilla el aviso de espera no aparece", () => {
+    const settled = { ...waiting, parityReport: { status: "passed", differences: [] }, parityHolders: holders([]) }
+    expect(templateActionState(settled, author).notice).toBeNull()
+    expect(templateActionState({ ...waiting, sourceDocumentVersionId: null, parityHolders: holders([]) }, author).notice).toBe(TEMPLATE_NOTICE.missingSource)
   })
 })

@@ -126,6 +126,15 @@ describe("defaultDashboardViewFor (M12)", () => {
     expect(defaultDashboardViewFor(withMoney, availableDashboardViews(withMoney))).toBe(DEFAULT_DASHBOARD_VIEW)
   })
 
+  // GR-2: el tile de casos reservados vive en el Resumen, así que Legal y RRHH sigue abriendo ahí.
+  it("Legal y RRHH abre en el Resumen, donde está su tile de casos reservados", () => {
+    const LEGAL = [
+      "prevention:pdtp:view", "prevention:constancias:view", "prevention:risk:view",
+      "prevention:reserved_case:view", "prevention:reserved_case:investigate", "operations:view_work",
+    ]
+    expect(defaultDashboardViewFor(LEGAL, availableDashboardViews(LEGAL))).toBe(DEFAULT_DASHBOARD_VIEW)
+  })
+
   it("un `?vista=` explícito manda sobre el defecto del perfil", () => {
     const views = availableDashboardViews(SUBGERENCIA)
     const fallback = defaultDashboardViewFor(SUBGERENCIA, views)

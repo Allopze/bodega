@@ -3,6 +3,7 @@ import path from "node:path"
 import { describe, expect, it } from "vitest"
 import { buildOperationalAlerts, buildOperationalBacklogSummary, buildOperationalMetrics, buildOperationalPeriodSummary } from "./views/resumen-view"
 import type { DashboardScope } from "./dashboard-scope"
+import type { ReservedCasesTile } from "./reserved-cases-tile"
 
 /**
  * El panorama se arma por **ranura semántica** (dinero · cumplimiento · riesgo),
@@ -449,5 +450,48 @@ describe("las cifras de solicitudes del Resumen son de quien ve todas", () => {
       snapshotHistory: { backlog_requests: [], backlog_orders: [], backlog_capa: [], backlog_pdtp: [] },
       scope, canViewRequests: false, canViewPurchasing: false, canViewCapa: false, canViewPdtp: false,
     })).toEqual([])
+  })
+})
+
+/**
+ * GR-2 (D49): el tile de casos reservados de Legal y RRHH es una cuarta ranura. Quien no lo recibe (cualquier otro
+ * rol) ve exactamente las ranuras de antes: la función sin `reservedCases` no cambió.
+ */
+describe("buildOperationalMetrics — tile de Legal y RRHH", () => {
+  const reservedCases: ReservedCasesTile = {
+    open: 2,
+    nearest: { code: "RES-2026-AAAA0001", what: "derivar a la IT", days: 1, overdue: false, countdown: "Quedan 1 día" },
+    notice: { semesterLabel: "2.º semestre 2026", currentDone: false, previousMissing: false, previousLabel: "1.er semestre 2026" },
+  }
+
+  it("Legal y RRHH, sin dinero, recepción ni incidentes, ve su tile solo", () => {
+    const keys = buildOperationalMetrics({ ...solicitante, canViewPdtp: true, reservedCases }).map((metric) => metric.key)
+
+    expect(keys).toEqual(["reserved-cases"])
+  })
+
+  it("el tile entra como cuarta ranura sin desplazar a las otras tres", () => {
+    const keys = buildOperationalMetrics({ ...jefatura, reservedCases }).map((metric) => metric.key)
+
+    expect(keys).toEqual(["spend", "receipts", "incidents", "reserved-cases"])
+  })
+
+  it("sin `reservedCases` ningún otro perfil gana ni pierde una ranura", () => {
+    for (const perfil of [jefatura, solicitante, prevencionistaFaena]) {
+      const base = buildOperationalMetrics(perfil).map((metric) => metric.key)
+
+      expect(buildOperationalMetrics({ ...perfil, reservedCases: null }).map((metric) => metric.key)).toEqual(base)
+      expect(base).not.toContain("reserved-cases")
+    }
+    expect(buildOperationalMetrics(jefatura).map((metric) => metric.key)).toEqual(["spend", "receipts", "incidents"])
+    expect(buildOperationalMetrics(prevencionistaFaena).map((metric) => metric.key)).toEqual(["receipts", "incidents"])
+    expect(buildOperationalMetrics(solicitante)).toEqual([])
+  })
+
+  it("el tile cuenta, nombra el plazo y enlaza a la página de casos (A1: accionable)", () => {
+    const tile = buildOperationalMetrics({ ...solicitante, reservedCases }).find((metric) => metric.key === "reserved-cases")
+
+    expect(tile).toMatchObject({ value: 2, href: "/prevencion/casos-reservados", tone: "signal" })
+    expect(tile?.description).toBe("Plazo más cercano: RES-2026-AAAA0001, derivar a la IT (quedan 1 día)")
   })
 })

@@ -173,6 +173,70 @@ describe("PreventionSection · PDTP por faena", () => {
   })
 })
 
+// A11 (PD-1): una faena sin actividades planificadas no tiene un 0 % de cumplimiento, no tiene plan. Antes entraba
+// al ranking como 0 % («peor primero») y se confundía con quien incumple.
+describe("PreventionSection · PDTP por faena sin plan", () => {
+  const withNames = (entries: Array<{ worksiteId: string; percent: number | null; executed: number; planned: number }>) => {
+    getPdtpComplianceIndicatorsForScope.mockResolvedValue(pdtpIndicators(entries))
+    getLegalDashboard.mockResolvedValue({
+      counts: { applicable: 0, gaps: 0 },
+      worksites: entries.map((entry, index) => ({ id: entry.worksiteId, name: `Faena ${index}` })),
+    })
+  }
+  const rankingOf = (charts: ReactNode) =>
+    find(charts, ofType(RankedList)).find((element) => element.props.ariaLabel === "Cumplimiento del PDTP por faena")
+  const unplannedNote = (charts: ReactNode) =>
+    find(charts, (element) => element.props["data-testid"] === "pdtp-unplanned")[0]
+
+  it("la faena sin plan sale del ranking y se nombra aparte, sin porcentaje", async () => {
+    withNames([
+      { worksiteId: "ws-0", percent: 0.5, executed: 5, planned: 10 },
+      { worksiteId: "ws-1", percent: null, executed: 0, planned: 0 },
+      { worksiteId: "ws-2", percent: 0, executed: 0, planned: 0 },
+    ])
+
+    const { charts } = sectionProps(await PreventionSection(props()))
+    const items = rankingOf(charts)!.props.items as Array<{ label: string; value: number }>
+
+    expect(items.map((item) => item.label)).toEqual(["Faena 0"])
+    expect(JSON.stringify(unplannedNote(charts)!.props.children)).toContain("Faena 1")
+    expect(JSON.stringify(unplannedNote(charts)!.props.children)).toContain("Faena 2")
+  })
+
+  it("una faena sin plan junto a otras en 0 % no impide el estado vacío del ranking", async () => {
+    withNames([
+      { worksiteId: "ws-0", percent: 0, executed: 0, planned: 12 },
+      { worksiteId: "ws-1", percent: null, executed: 0, planned: 0 },
+    ])
+
+    const { charts } = sectionProps(await PreventionSection(props()))
+
+    expect(rankingOf(charts)).toBeUndefined()
+    expect(find(charts, ofType(EmptyState))[0]!.props.title).toBe("Ninguna faena tiene avance acreditado en 2026")
+    expect(unplannedNote(charts)).toBeDefined()
+  })
+
+  it("si ninguna faena tiene plan lo dice en vez de afirmar que nadie avanzó", async () => {
+    withNames([
+      { worksiteId: "ws-0", percent: null, executed: 0, planned: 0 },
+      { worksiteId: "ws-1", percent: null, executed: 0, planned: 0 },
+    ])
+
+    const { charts } = sectionProps(await PreventionSection(props()))
+
+    expect(rankingOf(charts)).toBeUndefined()
+    expect(find(charts, ofType(EmptyState))[0]!.props.title).toBe("Ninguna faena tiene actividades planificadas en 2026")
+  })
+
+  it("sin faenas sin plan no hay nota", async () => {
+    withNames([{ worksiteId: "ws-0", percent: 0.5, executed: 5, planned: 10 }])
+
+    const { charts } = sectionProps(await PreventionSection(props()))
+
+    expect(unplannedNote(charts)).toBeUndefined()
+  })
+})
+
 describe("PreventionSection · contrato del panel", () => {
   it("cada gráfico y cada tarjeta de cobertura va en un ChartSlot, sin contenedores sueltos", async () => {
     const { charts } = sectionProps(await PreventionSection(props()))

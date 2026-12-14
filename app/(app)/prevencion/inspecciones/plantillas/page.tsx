@@ -12,8 +12,10 @@ import {
   listUnclassifiedDeviationsFor,
 } from "@/lib/services/prevention-inspections"
 import { listTemplateDeviationSelections } from "@/lib/services/prevention-deviations"
+import { listPermissionHolders } from "@/lib/services/permission-holders"
 import { loadPdtpActivityIdentityMap } from "@/lib/services/prevention-inspections/pdtp-identity"
 import { officialInspectionSourceFor } from "@/lib/sst/official-inspection-sources"
+import type { ParityHolders } from "@/lib/prevention/inspection-catalog-logic"
 import type { TemplateItem } from "../_components/catalog-types"
 import { ImportTemplateDialog } from "./_components/import-template-dialog"
 import { InspectionTemplatesPanel } from "./_components/templates-panel"
@@ -22,6 +24,24 @@ import { listPdtpAccreditationBindings } from "@/lib/services/pdtp/accreditation
 import { buildTemplatePdtpAccreditation } from "./pdtp-accreditation"
 
 export const metadata: Metadata = { title: "Plantillas de inspección" }
+
+/**
+ * PL-1 (F33, D50): quiénes más pueden declarar la paridad de un borrador oficial. La paridad la declara alguien
+ * distinto de quien incorporó la plantilla, así que se resta a su autor; se pregunta una vez por autor, no por fila.
+ * El permiso es el de siempre (`prevention:inspections:approve`): no se crea uno nuevo.
+ */
+async function listParityHoldersByAuthor(authorIds: readonly string[]): Promise<Map<string, ParityHolders>> {
+  const entries = await Promise.all([...new Set(authorIds)].map(async (authorId) => {
+    const result = await listPermissionHolders({ permission: "prevention:inspections:approve", excludeUserIds: [authorId], limit: 4 })
+    const holders: ParityHolders = {
+      names: result.holders.map((holder) => holder.name),
+      othersCount: result.othersCount,
+      permissionDescription: result.permissionDescription,
+    }
+    return [authorId, holders] as const
+  }))
+  return new Map(entries)
+}
 
 /**
  * Qué se pregunta. Incluye las auditorías del SGSST (DS 44 art. 22 n°4), que
@@ -39,6 +59,7 @@ export default async function PlantillasInspeccionPage() {
     permissions: session.user.permissions,
   }
   const canManage = session.user.permissions.includes("prevention:inspections:manage")
+  const canApprove = session.user.permissions.includes("prevention:inspections:approve")
   const [templates, pdtpOptions, documentSources, catalogActivities] = await Promise.all([
     listInspectionTemplates(access),
     listInspectionPdtpActivityOptions(access),
@@ -74,6 +95,12 @@ export default async function PlantillasInspeccionPage() {
     Awaited<ReturnType<typeof listUnclassifiedDeviationsFor>>,
     Awaited<ReturnType<typeof loadPdtpActivityIdentityMap>>,
   ]
+  // Sólo quien administra o aprueba ve el aviso de la paridad, y sólo un borrador oficial la espera.
+  const parityHoldersByAuthor = canManage || canApprove
+    ? await listParityHoldersByAuthor(templates
+      .filter((row) => row.provenanceKind === "official_document" && row.status === "draft")
+      .map((row) => row.authorUserId))
+    : new Map<string, ParityHolders>()
   const nameByNumber = new Map(pdtpOptions.map((option) => [option.n, option.name]))
   const catalogTitleById = new Map(catalogActivities.map((activity) => [activity.id, activity.title]))
   /** Vínculos vigentes por plantilla y eje; los inactivos son historia, no acreditación. */
@@ -115,6 +142,7 @@ export default async function PlantillasInspeccionPage() {
     sourceDocumentVersionId: row.sourceDocumentVersionId,
     sourceSnapshot: row.sourceSnapshot,
     parityReport: row.parityReport,
+    parityHolders: row.provenanceKind === "official_document" && row.status === "draft" ? parityHoldersByAuthor.get(row.authorUserId) ?? null : null,
     contentHash: row.contentHash,
     /* El maestro entero marcado con lo que este instrumento ofrece: el diálogo
      * es un selector, así que necesita también las no seleccionadas. Se ocultan
@@ -168,7 +196,7 @@ export default async function PlantillasInspeccionPage() {
         }))}
         documentSources={documentSources}
         canManage={canManage}
-        canApprove={session.user.permissions.includes("prevention:inspections:approve")}
+        canApprove={canApprove}
         currentUserId={session.user.id}
         emptyAction={importAction}
       />

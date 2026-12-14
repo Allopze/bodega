@@ -5,6 +5,8 @@
  * las páginas que arman estos datos.
  */
 
+import type { ParityHolders } from "@/lib/prevention/inspection-catalog-logic"
+
 export interface Coverage {
   totalItems: number
   withDanoPotencial: number
@@ -67,6 +69,8 @@ export interface TemplateItem {
   sourceDocumentVersionId: string | null
   sourceSnapshot: { documentId: string; versionId: string; fileName: string; revision: string | null; effectiveFrom: string | null; checksumSha256: string } | null
   parityReport: { status: string; differences: string[] } | null
+  /** Quiénes más pueden declarar su paridad (PL-1); sólo en un borrador oficial que la espera y para quien administra o aprueba. */
+  parityHolders?: ParityHolders | null
   contentHash: string
 }
 

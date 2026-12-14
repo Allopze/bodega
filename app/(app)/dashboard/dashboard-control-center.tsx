@@ -35,6 +35,8 @@ export interface DashboardMetric {
   trendLabel?: string
   /** Tile sin dato (A1): dice qué significa y, si hay permiso, cómo salir del vacío. */
   empty?: { message: string; actionLabel?: string }
+  /** Un segundo dato con su propio enlace dentro del tile (`KpiCard.secondaryAction`): la difusión semestral de Legal. */
+  secondaryAction?: { label: string; href: string }
 }
 
 export interface DashboardAlert {

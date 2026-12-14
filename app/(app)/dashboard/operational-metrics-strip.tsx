@@ -92,6 +92,7 @@ export function OperationalMetricsStrip({ metrics }: { metrics: DashboardMetric[
               trendFormat={metric.trendFormat}
               trendLabel={metric.trendLabel}
               empty={metric.empty}
+              secondaryAction={metric.secondaryAction}
             />
           )
         })}
