@@ -102,6 +102,18 @@ describe("service worker de avisos de la plataforma (AV-6)", () => {
       }
     })
 
+    it("el analizador de URL quita tabuladores y saltos de línea: «/\\t/evil.com» no termina en «//evil.com»", async () => {
+      for (const url of ["/\t/evil.com", "/\n/evil.com", "/\r/evil.com", "/\t\t/evil.com/x?y=1", "/\r\n/evil.com"]) {
+        const worker = loadWorker()
+        await worker.push({ v: 1, title: "x", body: "y", url, tag: "t" })
+        expect(worker.shown[0]!.options, JSON.stringify(url)).toMatchObject({ data: { url: "/dashboard" } })
+      }
+      // Una ruta propia con un carácter que el analizador normaliza sigue valiendo, ya normalizada.
+      const worker = loadWorker()
+      await worker.push({ v: 1, title: "x", body: "y", url: "/prevencion/per\tmisos/p1?a=1#b", tag: "t" })
+      expect(worker.shown[0]!.options).toMatchObject({ data: { url: "/prevencion/permisos/p1?a=1#b" } })
+    })
+
     it("acota el largo de lo que muestra", async () => {
       const worker = loadWorker()
       await worker.push({ title: "T".repeat(500), body: "b".repeat(900), url: "/dashboard", tag: "g".repeat(200) })
@@ -145,7 +157,7 @@ describe("service worker de avisos de la plataforma (AV-6)", () => {
     })
 
     it("un aviso sin datos o con un enlace ajeno abre el inicio, no otro sitio", async () => {
-      for (const data of [undefined, null, {}, { url: "https://evil.example" }, { url: "//evil.example" }]) {
+      for (const data of [undefined, null, {}, { url: "https://evil.example" }, { url: "//evil.example" }, { url: "/\t/evil.com" }, { url: "/\n/evil.com" }]) {
         const worker = loadWorker([])
         await worker.click(data)
         expect(worker.opened).toEqual([`${ORIGIN}/dashboard`])

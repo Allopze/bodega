@@ -29,6 +29,21 @@ async function clearOfflineQueues() {
 }
 
 /**
+ * Quita los avisos al teléfono (web push) de este navegador antes de cerrar la sesión: en un equipo compartido, los de
+ * quien se va no deben seguir sonando cuando entre otra persona. Import dinámico (no carga nada del push en la barra
+ * superior si nadie los activó) y con tope de tiempo; la baja en el servidor necesita la sesión, así que va ANTES del
+ * `signOut`.
+ */
+async function releasePush() {
+  try {
+    const { releasePlatformPush } = await import("@/lib/push/platform-release")
+    await releasePlatformPush()
+  } catch {
+    /* no-op: cerrar sesión nunca se bloquea por los avisos */
+  }
+}
+
+/**
  * Vacía el espejo local de las inspecciones en curso (`localStorage`). Es
  * síncrono, sin dependencias y no lanza, así que va estático y fuera de
  * `clearOfflineQueues`: que un import dinámico de esas colas falle no puede
@@ -93,7 +108,8 @@ export function useSignOut() {
       clearAllLocalFormDrafts()
       // El último propósito de acceso a datos reservados (precarga del velo del RE-20).
       clearAllSensitivePurposes()
-      await clearOfflineQueues()
+      // En paralelo con las colas: los avisos al teléfono de quien se va se dan de baja con la sesión todavía viva.
+      await Promise.all([clearOfflineQueues(), releasePush()])
       await signOut({ redirect: false })
       // Tercera lección (2026-08-06): el middleware re-emite la cookie de
       // sesión (JWT rolling) en CADA respuesta, y las páginas con muchos

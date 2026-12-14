@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   purgeIncidentOfflineData: vi.fn(async (): Promise<void> => {}),
   clearPpaQueue: vi.fn(async (): Promise<void> => {}),
   clearInspectionSubmissionQueue: vi.fn(async (): Promise<void> => {}),
+  releasePlatformPush: vi.fn(async (): Promise<void> => {}),
 }))
 
 vi.mock("next-auth/react", () => ({ signOut: mocks.signOut, getSession: mocks.getSession }))
@@ -18,6 +19,7 @@ vi.mock("@/app/(app)/prevencion/incidentes/reportar/offline-incident-queue", () 
   purgeIncidentOfflineData: mocks.purgeIncidentOfflineData,
 }))
 vi.mock("@/lib/pwa/offline-queue", () => ({ clearPpaQueue: mocks.clearPpaQueue }))
+vi.mock("@/lib/push/platform-release", () => ({ releasePlatformPush: mocks.releasePlatformPush }))
 vi.mock("@/app/(app)/prevencion/inspecciones/[runId]/offline-inspection-queue", () => ({
   clearInspectionSubmissionQueue: mocks.clearInspectionSubmissionQueue,
 }))
@@ -28,6 +30,7 @@ describe("useSignOut", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.purgeIncidentOfflineData.mockReset().mockResolvedValue(undefined)
+    mocks.releasePlatformPush.mockReset().mockResolvedValue(undefined)
     // La navegación final a /login no se puede ejecutar en jsdom.
     Object.defineProperty(window, "location", { configurable: true, value: { href: "" } })
   })
@@ -123,6 +126,31 @@ describe("useSignOut", () => {
 
   it("si la limpieza del espejo falla, igual cierra la sesión y navega a /login", async () => {
     mocks.clearAllInspectionDrafts.mockImplementation(() => { throw new Error("bloqueado") })
+    const { result } = renderHook(() => useSignOut())
+    await act(async () => { await result.current.handleSignOut() })
+    expect(mocks.signOut).toHaveBeenCalled()
+    expect(window.location.href).toBe("/login")
+  })
+
+  /*
+   * Equipo compartido: la suscripción de avisos al teléfono es del navegador, no de la sesión. Si no se quita al salir, los
+   * avisos de quien se va siguen sonando cuando entra otra persona.
+   */
+  it("quita los avisos al teléfono de este navegador ANTES de cerrar la sesión (la baja en el servidor necesita la sesión viva)", async () => {
+    const order: string[] = []
+    mocks.releasePlatformPush.mockImplementation(async () => { order.push("avisos") })
+    mocks.signOut.mockImplementation(async () => { order.push("signOut") })
+
+    const { result } = renderHook(() => useSignOut())
+    await act(async () => { await result.current.handleSignOut() })
+
+    expect(mocks.releasePlatformPush).toHaveBeenCalledTimes(1)
+    expect(order).toEqual(["avisos", "signOut"])
+    expect(window.location.href).toBe("/login")
+  })
+
+  it("si quitar los avisos falla, igual cierra la sesión y navega a /login", async () => {
+    mocks.releasePlatformPush.mockRejectedValue(new Error("sin red"))
     const { result } = renderHook(() => useSignOut())
     await act(async () => { await result.current.handleSignOut() })
     expect(mocks.signOut).toHaveBeenCalled()

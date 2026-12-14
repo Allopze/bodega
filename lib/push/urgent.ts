@@ -38,12 +38,15 @@ export function isPushUrgentKind(value: unknown): value is PushUrgentKind {
 export const PUSH_TTL_SECONDS = 12 * 60 * 60
 
 /**
- * Clases cuyo texto NO viaja al teléfono: el aviso de la campana y del correo nombra al trabajador, y una notificación
- * en la pantalla bloqueada la ve cualquiera que tenga el teléfono en la mano. El título dice qué pasó; el detalle se
- * abre en la plataforma.
+ * Clases cuyo texto NO viaja al teléfono: lo que dice el aviso de la campana y del correo puede traer texto libre de una
+ * persona (el nombre del trabajador en un PPA, el motivo de una suspensión o de la devolución de una OT) y una
+ * notificación en la pantalla bloqueada la ve cualquiera que tenga el teléfono en la mano. El título dice qué pasó; el
+ * detalle se abre en la plataforma.
  */
 const FIXED_BODY: Partial<Record<PushUrgentKind, string>> = {
   ppa_stopped: "Un trabajador detuvo la tarea. Abre el aviso para revisarla y registrar la acción correctiva.",
+  permit_stopped: "El trabajo debe detenerse. Abre el aviso.",
+  ot_returned: "La OT volvió a «En taller». Abre el aviso para ver el motivo y qué registrar.",
 }
 
 /** Lo que se le manda al teléfono. Corto a propósito: sin cuerpos largos ni datos que no hagan falta. */
@@ -65,10 +68,22 @@ function clip(text: string, max: number): string {
   return clean.length <= max ? clean : `${clean.slice(0, max - 1).trimEnd()}…`
 }
 
-/** Sólo rutas propias: nada de URLs absolutas ni protocolos que alguien pudiera colar en un `entityHref`. */
+/** Origen de mentira contra el que se resuelve el enlace: sólo importa que el resultado siga en él. */
+const OWN_ORIGIN = "https://chome.invalid"
+
+/**
+ * Sólo rutas propias. No basta mirar cómo empieza el texto: el analizador de URL quita tabuladores y saltos de línea, así que
+ * «/\t/evil.com» pasa un filtro de «empieza con / y no con //» y se resuelve a «//evil.com». Se resuelve como lo hará el
+ * navegador y se exige que el origen siga siendo el propio; se entrega la ruta ya normalizada.
+ */
 export function safePushUrl(href: string | null | undefined): string {
   if (!href || !href.startsWith("/") || href.startsWith("//") || href.includes("\\")) return "/dashboard"
-  return href
+  try {
+    const resolved = new URL(href, OWN_ORIGIN)
+    return resolved.origin === OWN_ORIGIN ? `${resolved.pathname}${resolved.search}${resolved.hash}` : "/dashboard"
+  } catch {
+    return "/dashboard"
+  }
 }
 
 export function buildPushMessage(input: {

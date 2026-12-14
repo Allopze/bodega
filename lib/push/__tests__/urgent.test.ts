@@ -52,22 +52,55 @@ describe("armado del mensaje", () => {
     })
     expect(message.body).not.toContain("Juan")
     expect(message.body).toMatch(/Un trabajador detuvo la tarea/)
-    // El resto de las clases conserva su texto.
-    expect(buildPushMessage({ kind: "permit_stopped", title: "t", body: "PT-0007 · el trabajo debe detenerse." }).body).toBe("PT-0007 · el trabajo debe detenerse.")
+    // Una clase que no está en FIXED_BODY conserva el texto del aviso.
+    expect(buildPushMessage({ kind: "ot_assigned", title: "t", body: "KA-135 · Camión · Entra a taller." }).body).toBe("KA-135 · Camión · Entra a taller.")
+  })
+
+  it("el motivo de una suspensión de permiso (texto libre) no llega a la pantalla bloqueada", () => {
+    const message = buildPushMessage({
+      kind: "permit_stopped",
+      title: "Permiso de trabajo suspendido",
+      body: "PT-0007 · Nave de mantención: Pedro se descompensó y lo llevaron a la mutualidad. El trabajo debe detenerse. Lo reanuda Prevención.",
+      entityHref: "/prevencion/permisos/p7",
+    })
+    expect(message.body).toBe("El trabajo debe detenerse. Abre el aviso.")
+    expect(message.body).not.toMatch(/Pedro|mutualidad|PT-0007/)
+    expect(message.url).toBe("/prevencion/permisos/p7")
+  })
+
+  it("el «Motivo» de una OT devuelta o reabierta (texto libre) no llega a la pantalla bloqueada", () => {
+    const message = buildPushMessage({
+      kind: "ot_returned",
+      title: "La orden de trabajo OT-BIO-0007 volvió a taller",
+      body: "KA-135 · Camión · Fue devuelta a «En taller». Registra el trabajo nuevo desde la app o desde la OT en el PC. · Motivo: el mecánico dejó el freno sin probar y el conductor se quejó",
+      entityHref: "/m/mantencion?ot=abc123",
+    })
+    expect(message.body).toBe("La OT volvió a «En taller». Abre el aviso para ver el motivo y qué registrar.")
+    expect(message.body).not.toMatch(/freno|conductor|Motivo:/)
+    expect(message.url).toBe("/m/mantencion?ot=abc123")
   })
 
   it("recorta lo largo con puntos suspensivos", () => {
-    const message = buildPushMessage({ kind: "permit_stopped", title: "T".repeat(300), body: "b".repeat(500) })
+    const message = buildPushMessage({ kind: "ot_assigned", title: "T".repeat(300), body: "b".repeat(500) })
     expect(message.title).toHaveLength(90)
     expect(message.title.endsWith("…")).toBe(true)
     expect(message.body).toHaveLength(160)
-    expect(message.tag).toBe("permit_stopped")
+    expect(message.tag).toBe("ot_assigned")
   })
 
   it("sólo abre rutas propias: una URL absoluta o un protocolo caen al inicio", () => {
     expect(safePushUrl("/prevencion/permisos/p1")).toBe("/prevencion/permisos/p1")
+    expect(safePushUrl("/m/mantencion?ot=abc123#x")).toBe("/m/mantencion?ot=abc123#x")
     for (const bad of ["https://evil.example/x", "//evil.example/x", "javascript:alert(1)", "\\\\evil", "", null, undefined]) {
       expect(safePushUrl(bad)).toBe("/dashboard")
     }
+  })
+
+  it("el analizador de URL quita tabuladores y saltos de línea: «/\\t/evil.com» no debe terminar en «//evil.com»", () => {
+    for (const bad of ["/\t/evil.com", "/\n/evil.com", "/\r/evil.com", "/\t\t/evil.com/x?y=1", "/\r\n/evil.com"]) {
+      expect(safePushUrl(bad), JSON.stringify(bad)).toBe("/dashboard")
+    }
+    // Un tabulador en medio de una ruta propia sólo se normaliza: sigue siendo una ruta propia.
+    expect(safePushUrl("/prevencion/per\tmisos/p1")).toBe("/prevencion/permisos/p1")
   })
 })

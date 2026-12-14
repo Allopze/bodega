@@ -54,7 +54,10 @@ describe("envío del aviso al teléfono", () => {
     await pushNotice(["u-1", "u-2", "u-1"], notice)
     expect(mocks.listPushTargets).toHaveBeenCalledWith(["u-1", "u-2"])
     expect(mocks.sendPush).toHaveBeenCalledTimes(3)
-    expect(mocks.sendPush.mock.calls[0]![1]).toMatchObject({ kind: "permit_stopped", url: "/prevencion/permisos/p1", tag: "permit:suspended:p1:3" })
+    // El permiso detenido viaja con texto fijo: el motivo (texto libre) no llega a la pantalla bloqueada.
+    expect(mocks.sendPush.mock.calls[0]![1]).toMatchObject({
+      kind: "permit_stopped", url: "/prevencion/permisos/p1", tag: "permit:suspended:p1:3", body: "El trabajo debe detenerse. Abre el aviso.",
+    })
     expect(mocks.touchPushSubscriptions).toHaveBeenCalledWith(["s1", "s3"])
   })
 

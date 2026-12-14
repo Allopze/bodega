@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { checkPin, setActiveAccount } from "@/lib/mantencion/client/accounts"
+import { releaseMantPush } from "@/lib/mantencion/client/push"
 import { queueStats } from "@/lib/mantencion/client/queue"
 import type { DeviceAccount } from "@/lib/mantencion/client/types"
 import { plural } from "@/lib/mantencion/format"
@@ -57,6 +58,8 @@ export function AccountSheet({ onClose, onSwitched, onOtherAccount, onForgotPin 
     try {
       const result = await checkPin(picked.userId, pin)
       if (result.ok) {
+        // Los avisos al teléfono eran de quien se va: no deben seguir sonando para quien entra (mejor esfuerzo, sin esperar).
+        void releaseMantPush(account.userId)
         await setActiveAccount(picked.userId)
         onSwitched(picked)
         return

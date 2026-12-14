@@ -5,6 +5,9 @@
  * Las piezas del navegador (permiso, `pushManager`) son comunes con la plataforma y viven en `lib/push/client.ts`.
  */
 
+import { bestEffort, browserSupportsPush, unsubscribeBrowser } from "@/lib/push/client"
+import { SW_SCOPE } from "./pwa"
+
 export const PUSH_URL = "/api/mantencion/push"
 const TIMEOUT_MS = 20_000
 /**
@@ -75,4 +78,30 @@ export function writePushOwner(userId: string): void {
 }
 export function clearPushOwner(): void {
   try { localStorage.removeItem(OWNER_KEY) } catch { /* idem */ }
+}
+
+/** Cuánto se espera, como mucho, antes de seguir con el cambio de cuenta o la salida: la baja nunca los retrasa más. */
+export const RELEASE_PUSH_TIMEOUT_MS = 2_500
+
+/**
+ * Al CAMBIAR DE CUENTA o salir de la app, este teléfono deja de recibir los avisos de quien se va. Sin esto, en un teléfono
+ * compartido los avisos de A seguirían sonando cuando entra B: la suscripción es del teléfono, no de la cuenta activa.
+ *
+ * Primero se quita la suscripción del navegador (local, sin red: es la garantía; el servicio de push contesta 404/410 al
+ * siguiente envío y el servidor borra la fila) y luego se avisa al servidor con la credencial de quien la activó (la marca
+ * local; si no hay, la de `leavingUserId`). Quien entra tendrá que activar los suyos. Mejor esfuerzo, con tope de tiempo:
+ * no lanza ni bloquea nada.
+ */
+export async function releaseMantPush(leavingUserId?: string | null, timeoutMs = RELEASE_PUSH_TIMEOUT_MS): Promise<void> {
+  await bestEffort(async () => {
+    if (!browserSupportsPush()) return
+    const endpoint = await unsubscribeBrowser(await navigator.serviceWorker.getRegistration(SW_SCOPE))
+    const owner = readPushOwner() ?? leavingUserId ?? null
+    clearPushOwner()
+    if (!endpoint || !owner) return
+    // Import dinámico: las cuentas viven en IndexedDB y este módulo también se carga donde no hacen falta.
+    const { getAccount } = await import("./accounts")
+    const account = await getAccount(owner)
+    if (account?.token) await unregisterPush(account.token, endpoint)
+  }, timeoutMs)
 }
