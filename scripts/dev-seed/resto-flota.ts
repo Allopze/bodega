@@ -69,7 +69,7 @@ const SCHEDULE_ITEMS: readonly { item: string; result: "realizado" | "no_realiza
 const json = (value: unknown) => JSON.stringify(value)
 
 export async function seedFlotaResto(context: SeedContext): Promise<SeedResult> {
-  const { db, sql, apply, today, base, actors, log } = context
+  const { db, sql, apply, today, base, actors, actor, log } = context
   const notes: string[] = []
   let inserted = 0
   let skipped = 0
@@ -115,7 +115,7 @@ export async function seedFlotaResto(context: SeedContext): Promise<SeedResult> 
   }
 
   const admin = actors.adminUserId
-  const mech = "dev-mecanico"
+  const mech = actor("dev-mecanico")
   const worksiteOf = (vehicle: (typeof vehicles)[number]) =>
     worksites.find((site) => site.id === vehicle.worksiteId) ?? worksites[0]!
 
@@ -476,7 +476,7 @@ export async function seedFlotaResto(context: SeedContext): Promise<SeedResult> 
         toleranceLiters: 3,
         toleranceAmount: 2_000,
         reason: "Movimiento de ciclo asociado por equipo y ventana de 48 horas.",
-        decidedBy: "dev-jefe-mant",
+        decidedBy: actor("dev-jefe-mant"),
         decidedAt: iso(daysAgo(today, 4)),
         createdAt: iso(daysAgo(today, 4)),
         updatedAt: iso(daysAgo(today, 4)),
@@ -523,7 +523,7 @@ export async function seedFlotaResto(context: SeedContext): Promise<SeedResult> 
         toleranceLiters: 5,
         toleranceAmount: 8_000,
         reason: "Excepción aceptada por diferencia de densidad informada por el proveedor.",
-        decidedBy: "dev-jefe-mant",
+        decidedBy: actor("dev-jefe-mant"),
         decidedAt: iso(daysAgo(today, 5)),
         createdAt: iso(daysAgo(today, 5)),
         updatedAt: iso(daysAgo(today, 5)),
@@ -671,7 +671,7 @@ export async function seedFlotaResto(context: SeedContext): Promise<SeedResult> 
         worksiteId: site.id,
         year: 2026,
         month,
-        closedByUserId: "dev-prev",
+        closedByUserId: actor("dev-prev"),
         closedAt,
         status: reopened ? "reopened" : "closed",
         snapshotId: null,
@@ -740,7 +740,7 @@ export async function seedFlotaResto(context: SeedContext): Promise<SeedResult> 
         ? "Se registra movimiento compensatorio por el exceso entregado en faena."
         : "Se reconoce el descuadre: la recepción en faena se digitó con un día de desfase.",
       compensatingMovementId: index === 1 ? "dev-inv-movement-comp-01" : null,
-      resolvedBy: index === 1 ? "dev-admin" : "dev-jefe-mant",
+      resolvedBy: index === 1 ? actors.adminUserId : actor("dev-jefe-mant"),
       createdAt: iso(daysAgo(today, 30 - index * 5)),
       occurrence: entry.occurrence,
     }))

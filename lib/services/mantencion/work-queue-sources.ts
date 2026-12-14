@@ -3,7 +3,7 @@ import type { Session } from "next-auth"
 import { mantPartsNoteItems, mantPartsNotes, mantRecords, mantWorkOrders, fuelVehicles, worksites } from "@/db/schema"
 import { isGlobalRole } from "@/lib/auth/scope"
 import {
-  ADMIN_ROLE, ownsAnyWorksite, resolveOwnedWorksites,
+  ADMIN_ROLE, QUEUE_OWNER_RULES, ownsAnyWorksite, resolveOwnedWorksites,
   type OwnedResolution, type OwnedWorksites, type QueueDirection, type QueueHolder,
 } from "@/lib/mantencion/queue-owners"
 import { OT_STATUS_LABELS } from "@/lib/mantencion/work-order-states"
@@ -58,11 +58,11 @@ interface OwnerSource {
 export const LAST_RESORT_NOTICE = "Nadie más puede resolverlo en esta faena"
 
 const OWNER_SOURCES: Record<OwnerKey, OwnerSource> = {
-  assign: { source: "mant_ot_assign", permission: "mant:ot:manage", direction: "local_first", fallbackNotice: null },
-  receive: { source: "mant_ot_receive", permission: "mant:ot:receive", direction: "local_first", fallbackNotice: "Sin administrador de contrato en la faena" },
-  conform: { source: "mant_ot_conform", permission: "mant:ot:conform", direction: "local_first", fallbackNotice: null },
-  review: { source: "mant_review", permission: "mant:records:review", direction: "local_first", fallbackNotice: "Sin supervisor en la faena" },
-  notes: { source: "mant_np", permission: "mant:np:manage", direction: "global_first", fallbackNotice: "Sin jefatura de mantención activa" },
+  assign: { ...QUEUE_OWNER_RULES.assign, source: "mant_ot_assign", fallbackNotice: null },
+  receive: { ...QUEUE_OWNER_RULES.receive, source: "mant_ot_receive", fallbackNotice: "Sin administrador de contrato en la faena" },
+  conform: { ...QUEUE_OWNER_RULES.conform, source: "mant_ot_conform", fallbackNotice: null },
+  review: { ...QUEUE_OWNER_RULES.review, source: "mant_review", fallbackNotice: "Sin supervisor en la faena" },
+  notes: { ...QUEUE_OWNER_RULES.notes, source: "mant_np", fallbackNotice: "Sin jefatura de mantención activa" },
 }
 const OWNER_KEYS = Object.keys(OWNER_SOURCES) as OwnerKey[]
 

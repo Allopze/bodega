@@ -40,6 +40,8 @@ const SOLO_LECTURA: Record<WorkQueueSource, string> = {
   mant_ot_execute: "mant:ot:view_worksite",
   mant_np: "mant:np:view_worksite",
   mant_review: "mant:records:view_worksite",
+  // El borrador propio: ver solicitudes no es poder crearlas ni enviarlas.
+  solicitud_borrador: "requests:view_own",
 }
 
 const FUENTES = Object.keys(WORK_QUEUE_ACTION_PERMISSIONS) as WorkQueueSource[]

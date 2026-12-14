@@ -105,6 +105,18 @@ describe("operational work queue — identidad de la fila", () => {
         requiredDate: "2099-01-15", sortOrder: 4, createdAt: now, updatedAt: now,
       },
     ])
+    // Borradores propios (CQ-1: la única fila de «solicitudes» en la cola), con los mismos productos.
+    await inMemoryDb.insert(schema.purchaseRequests).values([
+      { id: "req-b-varios", code: "SOL-BVARIOS", worksiteId, requesterId: "user-row-identity", requestType: "epp", urgency: "normal", status: "draft", createdAt: now, updatedAt: now },
+      { id: "req-b-unico", code: "SOL-BUNICO", worksiteId, requesterId: "user-row-identity", requestType: "epp", urgency: "normal", status: "draft", createdAt: now, updatedAt: now },
+    ])
+    await inMemoryDb.insert(schema.purchaseRequestItems).values([
+      ...[0, 1, 2, 3, 4].map((n) => ({
+        id: `item-b-${n}`, requestId: "req-b-varios", productId: "prod-guante", quantity: 1, unitOfMeasure: "par",
+        status: "requested", sortOrder: n, createdAt: now, updatedAt: now,
+      })),
+      { id: "item-b-unico", requestId: "req-b-unico", productId: "prod-guante", quantity: 1, unitOfMeasure: "par", status: "requested", sortOrder: 0, createdAt: now, updatedAt: now },
+    ])
     await inMemoryDb.insert(schema.requestItemAttributes).values([
       { id: "attr-l", requestItemId: "item-guante-l", attributeName: "Talla", value: "L" },
       { id: "attr-xl", requestItemId: "item-guante-xl", attributeName: "Talla", value: "XL" },
@@ -114,18 +126,18 @@ describe("operational work queue — identidad de la fila", () => {
   afterAll(async () => { await pg.close() })
 
   it("la solicitud se titula con su contenido y el resumen de lo que falta", async () => {
-    const result = await getOperationalWorkQueue(makeSession(["requests:view_all"]), { module: "solicitudes" })
-    const varios = result.items.find((item) => item.sourceId === "req-varios")
-    expect(varios?.title).toBe("Revisar Guante Activex Nitrilo Heavy Duty y 4 ítems más")
+    const result = await getOperationalWorkQueue(makeSession(["requests:create"]), { module: "solicitudes" })
+    const varios = result.items.find((item) => item.sourceId === "req-b-varios")
+    expect(varios?.title).toBe("Completar Guante Activex Nitrilo Heavy Duty y 4 ítems más")
     // El código vive en `code`; el subtítulo ya no lo repite.
-    expect(varios?.code).toBe("SOL-VARIOS")
+    expect(varios?.code).toBe("SOL-BVARIOS")
     expect(varios?.subtitle).toBe("")
   })
 
   it("una solicitud de un solo ítem no dice 'y 0 ítems más'", async () => {
-    const result = await getOperationalWorkQueue(makeSession(["requests:view_all"]), { module: "solicitudes" })
-    const unico = result.items.find((item) => item.sourceId === "req-unico")
-    expect(unico?.title).toBe("Revisar Guante Activex Nitrilo Heavy Duty")
+    const result = await getOperationalWorkQueue(makeSession(["requests:create"]), { module: "solicitudes" })
+    const unico = result.items.find((item) => item.sourceId === "req-b-unico")
+    expect(unico?.title).toBe("Completar Guante Activex Nitrilo Heavy Duty")
   })
 
   it("dos ítems del mismo producto se distinguen por cantidad y atributos", async () => {
