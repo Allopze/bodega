@@ -46,6 +46,7 @@ import {
   purchaseOrderItems,
   purchaseOrders,
   purchaseRequestItems,
+  purchaseRequests,
   products,
   receiptItems,
   receipts,
@@ -414,7 +415,8 @@ export interface OmittedGuideLine {
 /**
  * Las líneas de una recepción en oficina que no pueden viajar en guía por no tener producto de catálogo. Es la contraparte exacta
  * de la unión interna con `products` de `prepareDispatchGuideForOfficeReceiptTx`: lo que esa consulta deja fuera por falta de
- * producto es lo que esta lista. Los servicios no cuentan: nunca viajan, no son un faltante.
+ * producto es lo que esta lista. Los servicios no cuentan: nunca viajan, no son un faltante. Un servicio del catálogo ya queda fuera
+ * porque tiene producto; uno en texto libre no lo tiene, así que se excluye por el tipo de su solicitud (`servicios`).
  */
 export async function listOmittedGuideLines(client: Reader, receiptId: string): Promise<OmittedGuideLine[]> {
   const rows = await client
@@ -426,10 +428,13 @@ export async function listOmittedGuideLines(client: Reader, receiptId: string): 
     })
     .from(receiptItems)
     .innerJoin(purchaseOrderItems, eq(receiptItems.purchaseOrderItemId, purchaseOrderItems.id))
+    .leftJoin(purchaseRequestItems, eq(purchaseRequestItems.id, purchaseOrderItems.requestItemId))
+    .leftJoin(purchaseRequests, eq(purchaseRequests.id, purchaseRequestItems.requestId))
     .where(and(
       eq(receiptItems.receiptId, receiptId),
       sql`${purchaseOrderItems.productId} IS NULL`,
       gt(receiptItems.quantityReceived, 0),
+      sql`${purchaseRequests.requestType} IS DISTINCT FROM 'servicios'`,
     ))
     .orderBy(asc(receiptItems.id))
   return rows.map((row) => ({ ...row, name: row.name?.trim() || "(sin nombre)" }))
