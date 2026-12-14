@@ -18,6 +18,8 @@ export interface RutIdentityOptions<T> {
   onMatched?: (matched: T) => void | Promise<void>
   /** Al editar el RUT, descarta el match anterior (comportamiento TAE). */
   clearMatchedOnEdit?: boolean
+  /** Avisar el éxito con un toast (por defecto sí). El PPA ya lo muestra en pantalla. */
+  announceSuccess?: boolean
   messages?: {
     success?: string
     notFound?: string
@@ -37,6 +39,7 @@ export function useRutIdentity<T>({
   onBeforeVerify,
   onMatched,
   clearMatchedOnEdit = false,
+  announceSuccess = true,
   messages,
 }: RutIdentityOptions<T>) {
   const [rut, setRut] = React.useState("")
@@ -69,7 +72,7 @@ export function useRutIdentity<T>({
       const result = await verify(rut)
       if (result.ok) {
         setMatched(result.matched)
-        toast.success(messages?.success ?? "Identidad verificada")
+        if (announceSuccess) toast.success(messages?.success ?? "Identidad verificada")
         await onMatched?.(result.matched)
       } else {
         toast.error(result.message ?? messages?.notFound ?? "No se encontró el trabajador.")
@@ -80,7 +83,7 @@ export function useRutIdentity<T>({
     } finally {
       setVerifying(false)
     }
-  }, [rut, verifying, verify, onBeforeVerify, onMatched, messages])
+  }, [rut, verifying, verify, onBeforeVerify, onMatched, messages, announceSuccess])
 
   const clear = React.useCallback(() => {
     setMatched(null)

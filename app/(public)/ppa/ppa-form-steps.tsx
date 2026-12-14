@@ -223,29 +223,30 @@ export function PpaRiskControlsStep({
 }: PpaRiskControlsStepProps) {
   return <>
     <section className="flex flex-col gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4">
-      <p className="text-base font-medium">¿Existe algún cambio respecto a lo planificado?</p>
+      <p className="text-base font-medium">¿Cambió algo respecto a lo planificado?</p>
       <SiNo name="cambio" value={cambioPlanificado} onChange={setCambioPlanificado} />
       {err("cambioPlanificado") && <p className="text-xs text-[var(--color-danger)]">{err("cambioPlanificado")}</p>}
       {cambioPlanificado === "si" && (
-        <Field label="¿Qué cambió?" htmlFor="cambiodesc" required helper="Si no lo describes, el trabajo se detendrá.">
+        <Field label="¿Qué cambió?" htmlFor="cambiodesc" required helper="Si no lo cuentas, el trabajo se detendrá.">
           <Textarea id="cambiodesc" rows={2} value={cambioDescripcion} onChange={(event) => setCambioDescripcion(event.target.value)} />
         </Field>
       )}
     </section>
 
     <section className="flex flex-col gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4">
-      <p className="text-base font-medium">¿Existe un peligro que no esté controlado?</p>
+      <p className="text-base font-medium">¿Hay algo peligroso que todavía no está resuelto?</p>
       <SiNo name="peligro" value={peligroNoControlado} onChange={setPeligroNoControlado} dangerOn="si" />
       {err("peligroNoControlado") && <p className="text-xs text-[var(--color-danger)]">{err("peligroNoControlado")}</p>}
       {peligroNoControlado === "si" && (
-        <Field label="¿Cuál es el peligro?" htmlFor="peligrodesc" required helper="Declarar un peligro no controlado detiene el trabajo.">
+        <Field label="¿Cuál es el peligro?" htmlFor="peligrodesc" required helper="Si hay algo peligroso sin resolver, el trabajo se detiene.">
           <Textarea id="peligrodesc" rows={2} value={peligroDescripcion} onChange={(event) => setPeligroDescripcion(event.target.value)} />
         </Field>
       )}
     </section>
 
     <section className="flex flex-col gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4">
-      <p className="text-base font-medium">¿Tengo todos los controles implementados?</p>
+      <p className="text-base font-medium">Marca lo que sí tienes hoy</p>
+      <p className="text-xs text-[var(--color-text-muted)]">Si te falta uno, igual puedes continuar: el trabajo se detiene hasta resolverlo.</p>
       <div id="controles-minimos" className="flex flex-col gap-1 [&_label]:min-h-11" tabIndex={-1}>
         {controlOptions.map((control) => (
           <Checkbox

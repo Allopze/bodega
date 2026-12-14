@@ -3,7 +3,8 @@
 import * as React from "react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
-import { PPA_REQUIRED_CONTROLS, PPA_STOP_REASON_LABELS, isTareaCritica } from "@/lib/ppa/types"
+import { PPA_STOP_REASON_LABELS, isTareaCritica } from "@/lib/ppa/types"
+import { validateRiskStep } from "@/lib/ppa/step-validation"
 import { OfflineBanner } from "@/components/pwa/offline-banner"
 import { OfflineSavedMessage } from "./offline-saved"
 import { usePpaForm } from "./ppa-form.hooks"
@@ -53,6 +54,11 @@ function PpaFormInner(props: PpaFormProps & { onRequestNewSubmission: () => void
   const [step, setStep] = React.useState<1 | 2 | 3>(1)
   const [stepError, setStepError] = React.useState<string | null>(null)
   const isCriticalTask = isTareaCritica(tipoTrabajo)
+  // Bloqueos vs avisos (F18): lo que sólo detiene el trabajo no impide avanzar.
+  const riskStep = validateRiskStep({
+    cambioPlanificado, cambioDescripcion, peligroNoControlado, peligroDescripcion,
+    controles, isCriticalTask, complementariaKeys: complementarias.map((q) => q.key), comp,
+  })
 
   function showStepError(message: string, targetId: string) {
     setStepError(message)
@@ -66,12 +72,8 @@ function PpaFormInner(props: PpaFormProps & { onRequestNewSubmission: () => void
       if (!tipoTrabajo) return showStepError("Selecciona el trabajo que vas a realizar.", "tipo")
     }
     if (step === 2) {
-      if (!cambioPlanificado) return showStepError("Responde si hubo un cambio respecto a lo planificado.", "cambio-si")
-      if (cambioPlanificado === "si" && cambioDescripcion.trim().length < 4) return showStepError("Describe el cambio antes de continuar.", "cambiodesc")
-      if (!peligroNoControlado) return showStepError("Responde si existe un peligro sin controlar.", "peligro-si")
-      if (peligroNoControlado === "si" && peligroDescripcion.trim().length < 4) return showStepError("Describe el peligro antes de continuar.", "peligrodesc")
-      if (PPA_REQUIRED_CONTROLS.some((control) => !controles.includes(control))) return showStepError("Confirma los controles mínimos antes de continuar.", "controles-minimos")
-      if (isCriticalTask && complementarias.some((question) => (comp[question.key] ?? "").trim().length < 4)) return showStepError("Completa las preguntas críticas de esta tarea.", `comp-${complementarias[0]?.key ?? "peligroCritico"}`)
+      const { block } = riskStep
+      if (block) return showStepError(block.message, block.targetId)
     }
     setStepError(null)
     setStep((current) => Math.min(3, current + 1) as 1 | 2 | 3)
@@ -174,6 +176,12 @@ function PpaFormInner(props: PpaFormProps & { onRequestNewSubmission: () => void
         />
       )}
 
+      {step === 2 && riskStep.warnings.length > 0 && (
+        <p role="status" className="rounded-[var(--radius)] border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] px-3 py-2 text-sm text-[var(--color-warning-ink)]">
+          Puedes continuar, pero el trabajo se detendrá. {riskStep.warnings.join(". ")}.
+        </p>
+      )}
+
       {step === 3 && (
         <PpaDecisionStep
           seguroComenzar={seguroComenzar}
@@ -192,7 +200,7 @@ function PpaFormInner(props: PpaFormProps & { onRequestNewSubmission: () => void
         onOpenChange={setConfirmOpen}
         title="El trabajo se detendrá"
         description={
-          "Según tus respuestas, este PPA detendrá el trabajo y deberás contactar a tu supervisor. " +
+          "Según tus respuestas, el trabajo se detendrá y deberás avisar a tu supervisor. " +
           "Motivos: " +
           stopReasons.map((r) => PPA_STOP_REASON_LABELS[r] ?? r).join(" · ")
         }

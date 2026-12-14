@@ -17,7 +17,7 @@ import { requestNotificationPermission, getNotificationPermission, isIosSafari }
 interface OfflineSavedMessageProps {
   /**
    * Cuando se pasa (uso inline desde ppa-form.tsx tras un submit offline sin
-   * navegar), "Realizar otro PPA" resetea estado local en vez de navegar —
+   * navegar), "Hacer otro PPA" resetea estado local en vez de navegar —
    * router.push seguiría dependiendo de un roundtrip de red que puede no
    * existir aún. Sin este prop (acceso directo a /ppa?saved=offline por link
    * o refresh de página), sí navega vía router.push normalmente.
@@ -130,7 +130,7 @@ export function OfflineSavedMessage({ onRequestNew }: OfflineSavedMessageProps =
 
       <div className="mt-8 text-center">
         <Button variant="secondary" onClick={onRequestNew ?? (() => router.push("/ppa"))}>
-          Realizar otro PPA
+          Hacer otro PPA
         </Button>
       </div>
     </main>

@@ -115,10 +115,10 @@ test.describe("PPA Digital — modo offline", () => {
     // stays "/ppa" (see the first test in this file for the full rationale).
     await expect(page.getByText("PPA guardado offline", { exact: true })).toBeVisible({ timeout: 10_000 })
 
-    // "Realizar otro PPA" resets local state (resetForNewSubmission) instead
+    // "Hacer otro PPA" resets local state (resetForNewSubmission) instead
     // of navigating, so this works even while still offline — no network
     // roundtrip needed.
-    await page.getByRole("button", { name: "Realizar otro PPA" }).click()
+    await page.getByRole("button", { name: "Hacer otro PPA" }).click()
 
     // Should show the empty form again
     await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
@@ -170,10 +170,10 @@ test.describe("PPA Digital — sincronización tras reconexión", () => {
     // stays "/ppa" (see the first test in this file for the full rationale).
     await expect(page.getByText("PPA guardado offline", { exact: true })).toBeVisible({ timeout: 10_000 })
 
-    // "Realizar otro PPA" resets local state (resetForNewSubmission) instead
+    // "Hacer otro PPA" resets local state (resetForNewSubmission) instead
     // of navigating, so the second submission stays offline throughout —
     // no network roundtrip needed to get back to the empty form.
-    await page.getByRole("button", { name: "Realizar otro PPA" }).click()
+    await page.getByRole("button", { name: "Hacer otro PPA" }).click()
     await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
     await fillManualPpaForm(page)
     await page.getByRole("button", { name: /Guardar offline/ }).click()
@@ -491,7 +491,7 @@ test.describe("PPA Digital — auto-sync backoff", () => {
 
     // Step 2: submit second PPA, still offline throughout (resetForNewSubmission
     // is a local state reset, not navigation — no network roundtrip needed).
-    await page.getByRole("button", { name: "Realizar otro PPA" }).click()
+    await page.getByRole("button", { name: "Hacer otro PPA" }).click()
     await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
 
     await fillManualPpaForm(page)

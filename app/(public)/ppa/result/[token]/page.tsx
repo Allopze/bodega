@@ -112,7 +112,7 @@ export default async function PpaResultPage({
 
       <div className="mt-8 flex justify-center">
         <Button asChild variant="secondary" size="lg">
-          <Link href="/ppa">Realizar otro PPA</Link>
+          <Link href="/ppa">Hacer otro PPA</Link>
         </Button>
       </div>
     </main>
