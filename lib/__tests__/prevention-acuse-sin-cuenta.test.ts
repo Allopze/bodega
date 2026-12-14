@@ -278,3 +278,74 @@ describe("PREV-M06 — el enlace de acuse vence por tiempo", () => {
       .rejects.toThrow(/no encontrado/i)
   })
 })
+
+/* OFF-7 (D53): un acuse tocado sin señal se reintenta solo desde el teléfono, y el primer envío pudo haber llegado
+ * (se cayó la respuesta, no la petición). Si el acuse previo fue por este mismo enlace, el reintento es el mismo acuse:
+ * el servidor contesta ok con el registro original —su hora, la del servidor— y no lo toca. Se comprueba después de
+ * validar el token y ANTES de la ventana: el permiso pudo cerrarse entre el primer envío y el reintento. */
+describe("OFF-7 — el reintento de un acuse por enlace ya registrado responde ok", () => {
+  async function integrante() {
+    const tipo = await permits.createPermitType({
+      code: `OFF-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
+      name: "Trabajo en altura (reintento del acuse)",
+      requiresIsolation: false, requiresMeasurement: false, requiresJsa: false, requiresCrewAcknowledgement: true,
+      maxDurationHours: 8, legalBasis: "DS 44/2024: tarea crítica con cuadrilla briefeada.",
+    }, APROBADOR)
+    const permiso = await permits.createWorkPermit({
+      permitTypeId: tipo.id, worksiteId: WS, taskDescription: "Cambio de luminarias sobre los 1,8 m.",
+      location: "Nave de mantención", supervisorUserId: APROBADOR.userId, ...ventana(),
+      crew: [{ workerId: WORKER_SIN_CUENTA, role: "executor" }], controls: [],
+    }, SOLICITANTE)
+    const [fila] = await testDb.select().from(schema.preventionPermitCrew).where(eq(schema.preventionPermitCrew.permitId, permiso.id))
+    return { permiso, crewId: fila!.id }
+  }
+
+  it("el segundo envío con el mismo enlace es ok y deja intacto el primer registro", async () => {
+    const { crewId } = await integrante()
+    const token = derivePreventionAckToken("permiso", crewId)
+    const primero = await permits.acknowledgePermitCrewByPublicToken({ crewId, token }, { ip: "203.0.113.9", userAgent: "Terreno/1.0" })
+    const segundo = await permits.acknowledgePermitCrewByPublicToken({ crewId, token }, { ip: "198.51.100.4", userAgent: "Otro/2.0" })
+
+    expect(segundo.acknowledgedAt).toBe(primero.acknowledgedAt)
+    expect(segundo.acknowledgementSha256).toBe(primero.acknowledgementSha256)
+    const [guardado] = await testDb.select().from(schema.preventionPermitCrew).where(eq(schema.preventionPermitCrew.id, crewId))
+    // La evidencia es la del primer envío: el reintento no la reescribe.
+    expect(guardado).toMatchObject({ acknowledgedAt: primero.acknowledgedAt, acknowledgementIp: "203.0.113.9", acknowledgementUserAgent: "Terreno/1.0" })
+  })
+
+  it("responde ok aunque el permiso ya terminó: la ventana no invalida lo acusado antes", async () => {
+    const { permiso, crewId } = await integrante()
+    const token = derivePreventionAckToken("permiso", crewId)
+    await permits.acknowledgePermitCrewByPublicToken({ crewId, token })
+    await permits.transitionWorkPermit({
+      permitId: permiso.id, expectedVersion: permiso.version, toStatus: "cancelled", reason: "La tarea se reprogramó para otra semana.",
+    }, SOLICITANTE)
+
+    await expect(permits.acknowledgePermitCrewByPublicToken({ crewId, token })).resolves.toMatchObject({ id: crewId })
+  })
+
+  it("sigue validando el enlace primero: con otro token, aun acusado, no responde ok", async () => {
+    const { crewId } = await integrante()
+    await permits.acknowledgePermitCrewByPublicToken({ crewId, token: derivePreventionAckToken("permiso", crewId) })
+    await expect(permits.acknowledgePermitCrewByPublicToken({ crewId, token: derivePreventionAckToken("permiso", "otro-integrante") }))
+      .rejects.toThrow(/no encontrado/i)
+  })
+
+  it("un acuse previo por cuenta es otro canal: el enlace sigue diciendo «ya acusó»", async () => {
+    const { crewId } = await integrante()
+    await testDb.update(schema.preventionPermitCrew).set({
+      acknowledgedAt: new Date().toISOString(), acknowledgementSha256: "b".repeat(64), acknowledgementChannel: "account",
+    }).where(eq(schema.preventionPermitCrew.id, crewId))
+    await expect(permits.acknowledgePermitCrewByPublicToken({ crewId, token: derivePreventionAckToken("permiso", crewId) }))
+      .rejects.toThrow(/ya acusó/i)
+  })
+
+  it("un integrante sin acusar sigue sujeto a la ventana: permiso cerrado, no acusa", async () => {
+    const { permiso, crewId } = await integrante()
+    await permits.transitionWorkPermit({
+      permitId: permiso.id, expectedVersion: permiso.version, toStatus: "cancelled", reason: "La tarea se reprogramó para otra semana.",
+    }, SOLICITANTE)
+    await expect(permits.acknowledgePermitCrewByPublicToken({ crewId, token: derivePreventionAckToken("permiso", crewId) }))
+      .rejects.toThrow(/ya no admite acuse/i)
+  })
+})

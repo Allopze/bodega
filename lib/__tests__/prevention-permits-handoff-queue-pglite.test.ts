@@ -341,6 +341,11 @@ describe("avisos del flujo del permiso (PT-2 + PV-7, F83) y de la cuadrilla comp
       const prevencion = await avisosPara(PREV)
       expect(prevencion).toHaveLength(1)
       expect(prevencion[0]).toMatchObject({ title: "Permiso de trabajo: cuadrilla completa" })
+
+      // Reintentar el último acuse (OFF-7) es el mismo acuse: no vuelve a avisar.
+      await acusar(crew[1]!.id)
+      expect(await avisosPara(SOL)).toHaveLength(1)
+      expect(await avisosPara(PREV)).toHaveLength(1)
     })
 
     it("un permiso aún sin aprobar avisa a solicitante y supervisor, no a Prevención", async () => {

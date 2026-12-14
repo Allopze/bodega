@@ -1101,7 +1101,15 @@ export async function acknowledgePermitCrewByPublicToken(
       .where(eq(preventionPermitCrew.id, crewId)).limit(1)
       .for("update") // PREV-M06: ver `acknowledgePermitCrew`.
     if (!row) throw new Error(NOT_FOUND)
-    if (row.crew.acknowledgedAt) throw new Error("Este integrante ya acusó el permiso.")
+    if (row.crew.acknowledgedAt) {
+      // OFF-7 (D53): un acuse tocado sin señal se reintenta solo desde el teléfono, y puede que el primer envío SÍ llegó
+      // (se cayó la respuesta, no la petición). Si el acuse previo fue por este mismo enlace, el reintento es el mismo
+      // acuse: se responde ok con el registro de la primera vez (su hora, la del servidor), sin tocarlo ni avisar de nuevo.
+      // Va ANTES de la ventana: el permiso pudo cerrarse entre el primer envío y el reintento, y eso no invalida lo ya
+      // acusado. Un acuse previo con cuenta sí es otro canal: sigue siendo «ya acusó».
+      if (row.crew.acknowledgementChannel === "public_token") return { crew: row.crew, completedBy: null }
+      throw new Error("Este integrante ya acusó el permiso.")
+    }
     assertPermitAckWindowOpen(row.permit.status)
 
     const now = nowIso()
