@@ -44,10 +44,13 @@ function packageName(specifier: string): string {
 /**
  * Sondas opcionales que algunos paquetes hacen con `require` dentro de un
  * `try/catch` (`encoding` de `node-fetch` y la ruta dev de
- * `@img/sharp-libvips-dev` en `sharp`). Si no están, el `catch` las absorbe;
- * no son paquetes de runtime y no rompen el deploy.
+ * `@img/sharp-libvips-dev` en `sharp`; `kerberos` de `proxy-agent-negotiate`,
+ * que arrastra `web-push` a todo bundle que alcance `notification-create` y que
+ * sólo lo pide al autenticar contra un proxy con Negotiate, algo que el web push
+ * de la plataforma no usa: `webpush.ts` jamás configura un proxy). Si no están,
+ * el `catch` las absorbe; no son paquetes de runtime y no rompen el deploy.
  */
-const OPTIONAL_RUNTIME_PROBES = new Set(["encoding", "@img/sharp-libvips-dev"])
+const OPTIONAL_RUNTIME_PROBES = new Set(["encoding", "@img/sharp-libvips-dev", "kerberos"])
 
 const workDir = mkdtempSync(path.join(tmpdir(), "dockerfile-bundles-"))
 afterAll(() => rmSync(workDir, { recursive: true, force: true }))

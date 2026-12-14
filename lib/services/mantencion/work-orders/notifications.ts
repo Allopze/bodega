@@ -11,6 +11,7 @@ import { OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
 import { mantAppOtHref } from "@/lib/mantencion/app-links"
 import { notifyAfterCommit, notifyManyUser } from "@/lib/services/notification-create"
 import { notifyHandoff } from "@/lib/services/notification-handoff"
+import type { PushUrgentKind } from "@/lib/push/urgent"
 import { getUserIdsWithPermissionForWorksite } from "@/lib/services/notification-targeting"
 
 /**
@@ -93,6 +94,16 @@ const BODY: Record<OtOrderEvent, string> = {
 
 /** Avisos cuyo destinatario es el mecánico asignado: asignada, quitada, devuelta, reabierta y anulada. */
 const APP_EVENTS: ReadonlySet<OtNotifyEvent> = new Set<OtNotifyEvent>(["assigned", "unassigned", "voided", "rejected", "reopened"])
+
+/**
+ * Qué avisos de la OT suenan además en el teléfono, y sólo en el del mecánico asignado (D4): le llegó trabajo nuevo.
+ * La jefatura que también recibe «devuelta» o «reabierta» sigue con campana y correo.
+ */
+const PUSH_KIND: Partial<Record<OtOrderEvent, PushUrgentKind>> = {
+  assigned: "ot_assigned",
+  rejected: "ot_returned",
+  reopened: "ot_returned",
+}
 
 const ADMIN_ROLE = "administrador"
 
@@ -270,6 +281,7 @@ export async function sendWorkOrderNotification(plan: NotificationPlan): Promise
     entityId: plan.workOrderId,
     entityHref: `/mantencion/ot/${plan.workOrderId}`,
     dedupeKey: `mant-ot:${plan.workOrderId}:${plan.event}:${plan.version}`,
+    ...(PUSH_KIND[plan.event] ? { push: PUSH_KIND[plan.event], pushOnly: [plan.assigneeUserId] } : {}),
   }
   // El mecánico trabaja la OT desde la app: si la tiene conectada, su aviso abre ahí y no en la página de PC.
   await notifyHandoff(userIds, {
@@ -389,6 +401,8 @@ export async function notifyWorkOrderPartsReceived(input: PartsReceivedNotice): 
       body: `${equipment} · ${lines.map((line) => line.description).join("; ")}. Ya está en la bodega de la faena, reservado para esta OT.`,
       ...link,
       dedupeKey: `mant-ot-parts-np:${order.id}:${input.receiptId}`,
+      // Quien pidió el repuesto es quien lo espera (D4): suena en su teléfono.
+      push: "ot_parts_received" as const,
     })
   }
 
@@ -399,6 +413,9 @@ export async function notifyWorkOrderPartsReceived(input: PartsReceivedNotice): 
     body: `${equipment} · ${lines} en faena. Revisa «Solicitudes de compra» en la OT.`,
     ...link,
     dedupeKey: `mant-ot-parts:${order.id}:${input.receiptId}`,
+    // Al teléfono sólo del mecánico de la OT; la jefatura que recibe el mismo aviso queda con campana y correo.
+    push: "ot_parts_received" as const,
+    pushOnly: [order.assignedToUserId],
   }
   await notifyHandoff(userIds, { ...notice, appHref: mantAppOtHref(order.id), appOnlyFor: [order.assignedToUserId] })
 }

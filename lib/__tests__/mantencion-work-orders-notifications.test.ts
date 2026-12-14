@@ -50,7 +50,7 @@ vi.mock("@/lib/services/notification-create", () => ({
   notifyAfterCommit: vi.fn((thunk: () => unknown) => { void thunk() }),
 }))
 
-const { notifyWorkOrderPartsReceived } = await import("@/lib/services/mantencion/work-orders/notifications")
+const { notifyWorkOrderPartsReceived, sendWorkOrderNotification } = await import("@/lib/services/mantencion/work-orders/notifications")
 const { getUserIdsWithPermissionForWorksite } = await import("@/lib/services/notification-targeting")
 
 const OT = {
@@ -136,5 +136,51 @@ describe("notifyWorkOrderPartsReceived", () => {
     state.holders = ["u-bodega"]
     await notifyWorkOrderPartsReceived(arrival)
     expect(state.sent).toEqual([])
+  })
+})
+
+/** AV-4 (D4): de los avisos de la OT, sólo el trabajo nuevo del mecánico suena en el teléfono, y sólo en el suyo. */
+describe("avisos de la OT al teléfono (web push)", () => {
+  const plan = (event: Parameters<typeof sendWorkOrderNotification>[0]["event"]) => ({
+    event, workOrderId: "ot-1", folio: "OT-BIO-0007", worksiteId: "ws-bio", version: 3,
+    actorUserId: "u-actor", requestedByUserId: "u-solicitante", assigneeUserId: "u-mec", equipment: "KA-135 · Camión",
+  })
+
+  beforeEach(() => {
+    state.holders = ["u-jefe"]
+    state.viaRole = [{ userId: "u-jefe" }]
+  })
+
+  it("asignada: push de clase `ot_assigned` al mecánico", async () => {
+    await sendWorkOrderNotification(plan("assigned"))
+    expect(state.sent).toHaveLength(1)
+    expect(state.sent[0]!.userIds).toEqual(["u-mec"])
+    expect(state.sent[0]!.input).toMatchObject({ type: "mant_ot_assigned", push: "ot_assigned", pushOnly: ["u-mec"] })
+  })
+
+  it.each(["rejected", "reopened"] as const)("%s: push `ot_returned` sólo al mecánico; la jefatura que recibe el mismo aviso no", async (event) => {
+    await sendWorkOrderNotification(plan(event))
+    const recipients = state.sent.flatMap((sent) => sent.userIds)
+    expect(recipients).toEqual(expect.arrayContaining(["u-jefe", "u-mec"]))
+    for (const sent of state.sent) {
+      expect(sent.input).toMatchObject({ push: "ot_returned", pushOnly: ["u-mec"] })
+    }
+  })
+
+  it.each(["created", "unassigned", "voided", "finished", "received", "closed"] as const)("%s: sin push (campana y correo, como siempre)", async (event) => {
+    await sendWorkOrderNotification(plan(event))
+    expect(state.sent.length).toBeGreaterThan(0)
+    for (const sent of state.sent) {
+      expect(sent.input).not.toHaveProperty("push")
+      expect(sent.input).not.toHaveProperty("pushOnly")
+    }
+  })
+
+  it("repuestos recibidos: push sólo al mecánico de la OT; la jefatura queda con campana y correo", async () => {
+    state.holders = ["u-jefe"]
+    state.viaRole = [{ userId: "u-jefe" }]
+    await notifyWorkOrderPartsReceived(arrival)
+    expect(state.sent).toHaveLength(1)
+    expect(state.sent[0]!.input).toMatchObject({ type: "mant_ot_parts_received", push: "ot_parts_received", pushOnly: ["u-mec"] })
   })
 })

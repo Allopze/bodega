@@ -912,4 +912,6 @@ export const pgliteTestFiles = [
   "lib/__tests__/ajustes-ti-pglite.test.ts",
   // F42: desde cuándo está cada ítem en su etapa y cuándo llega su OC.
   "lib/__tests__/request-stage-info-pglite.test.ts",
+  // AV-4: web push (upsert por endpoint que reasigna, suscripción de la app ligada a su credencial, push sólo de filas insertadas).
+  "lib/__tests__/push-subscriptions-pglite.test.ts",
 ]

@@ -12,6 +12,8 @@ import { sendEmail, sendBatchEmails, getAppBaseUrl } from "@/lib/email/smtp"
 import { renderTemplate } from "@/lib/services/email-templates"
 import { escapeHtml } from "@/lib/utils"
 import { logger } from "@/lib/logger"
+import { pushNotice } from "@/lib/push/dispatch"
+import type { PushUrgentKind } from "@/lib/push/urgent"
 
 export interface CreateNotificationInput {
   userId:     string
@@ -27,6 +29,31 @@ export interface CreateNotificationInput {
    * Useful for recurring reminders.
    */
   dedupeKey?: string
+  /**
+   * Clase urgente (lista cerrada en `lib/push/urgent.ts`): además de la campana y el correo, el aviso suena en el
+   * teléfono de quien activó los avisos. Sólo a las filas realmente insertadas: si el dedupe descarta el aviso, no hay push.
+   */
+  push?: PushUrgentKind
+  /** Con `push`, sólo estas personas reciben el aviso al teléfono; el resto de los destinatarios queda con campana y correo. */
+  pushOnly?: readonly (string | null | undefined)[]
+}
+
+/**
+ * Aviso al teléfono de quienes recibieron una fila NUEVA. No se espera ni lanza (`pushNotice` atrapa todo): un
+ * servicio de push caído no debe retrasar ni romper el aviso que ya quedó en la base.
+ */
+function pushInserted(userIds: readonly string[], input: Omit<CreateNotificationInput, "userId">): void {
+  if (!input.push) return
+  const only = input.pushOnly ? new Set(input.pushOnly.filter((id): id is string => Boolean(id))) : null
+  const recipients = only ? userIds.filter((id) => only.has(id)) : userIds
+  if (recipients.length === 0) return
+  void pushNotice(recipients, {
+    kind: input.push,
+    title: input.title,
+    body: input.body,
+    entityHref: input.entityHref,
+    dedupeKey: input.dedupeKey,
+  })
 }
 
 /**
@@ -71,6 +98,7 @@ export async function createNotification(input: CreateNotificationInput): Promis
     isRead:     false,
     dedupeKey:  input.dedupeKey ?? null,
   })
+  pushInserted([input.userId], input)
 
   // S-15: Send email only if the user has email_notifications enabled (default true).
   const user = await db.query.users.findFirst({
@@ -163,6 +191,7 @@ export async function createNotifications(
   } else {
     await db.insert(notifications).values(values)
   }
+  pushInserted(recipientIds, input)
 
   // Send emails asynchronously — batch into a single SMTP connection
   const targetUsers = await db

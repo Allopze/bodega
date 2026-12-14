@@ -264,6 +264,7 @@ export async function createPpaSubmission(
             entityId:   id,
             entityHref: `/prevencion/ppa/${id}`,
             dedupeKey:  `ppa:stopped:${id}`,
+            push:       "ppa_stopped",
           })
         }
       } catch (err) {
