@@ -42,7 +42,10 @@ export function buildRequestProgress(requestStatus: string, items: RequestProgre
   // F42: desde cuándo esperan en la etapa los ítems que la frenan y cuándo llega
   // lo que está en compra. Sólo mientras la solicitud sigue en curso: una cerrada,
   // cancelada, borrador o con todo resuelto no «espera» nada.
-  const waiting = items.filter((item) => STAGE_ITEM_STATUSES[currentStage]?.includes(item.status))
+  // Un ítem ya `received` sigue contando en Recepción para el stepper, pero no la
+  // frena: su fecha no debe adelantar el «desde» de quienes sí esperan.
+  const waiting = items.filter((item) => STAGE_ITEM_STATUSES[currentStage]?.includes(item.status)
+    && !(currentStage === "Recepción" && item.status === "received"))
   const inProgress = !["draft", "closed", "cancelled"].includes(requestStatus)
     && statuses.some((status) => !["delivered", "rejected", "received"].includes(status))
   const sinceDays = waiting.flatMap((item) => (item.statusSince ? [item.statusSince] : []))

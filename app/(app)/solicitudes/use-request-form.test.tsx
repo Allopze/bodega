@@ -507,12 +507,38 @@ describe("useRequestForm — fecha sugerida", () => {
     expect(result.current.requiredDateSuggested).toBe(false)
   })
 
+  it("un borrador editado sin fecha la deja vacía: la sugerencia es sólo para solicitudes nuevas", () => {
+    const { result } = setup({
+      editRequest: {
+        id: "req-1", code: "EPP-1", worksiteId: "ws-1", requestType: "epp", urgency: "normal",
+        deliveryMode: "via_oficina", requiredDate: null, status: "draft", notes: null, items: [],
+      },
+    })
+    expect(result.current.requiredDate).toBe("")
+    expect(result.current.requiredDateSuggested).toBe(false)
+    expect(result.current.buildDraftFormData().get("requiredDate")).toBe("")
+    act(() => result.current.setUrgency("critical"))
+    expect(result.current.requiredDate).toBe("")
+  })
+
   it("precargar la fecha no marca cambios sin guardar", () => {
     expect(setup({ initialRequestType: "epp" }).result.current.dirty).toBe(false)
   })
 })
 
 describe("useRequestForm — despacho de EPP", () => {
+  it("un borrador EPP con despacho directo a faena no se reescribe al editarlo", () => {
+    const { result } = setup({
+      initialRequestType: "epp",
+      editRequest: {
+        id: "req-2", code: "EPP-2", worksiteId: "ws-1", requestType: "epp", urgency: "normal",
+        deliveryMode: "directo_faena", requiredDate: "2099-12-01", status: "draft", notes: null, items: [],
+      },
+    })
+    expect(result.current.deliveryMode).toBe("directo_faena")
+    expect(result.current.buildDraftFormData().get("deliveryMode")).toBe("directo_faena")
+  })
+
   it("al pasar a EPP el despacho vuelve a vía oficina aunque se hubiera elegido otro (el campo se oculta)", () => {
     const { result } = setup({ initialRequestType: "repuestos" })
     act(() => result.current.setDeliveryMode("directo_faena"))

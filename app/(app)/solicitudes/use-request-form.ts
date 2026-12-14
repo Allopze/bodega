@@ -347,8 +347,9 @@ export function useRequestForm({
   const deliveryModeEditedRef = useRef(false)
   // La fecha parte sugerida (hoy + plazo de la urgencia, en días hábiles) y sigue
   // a la urgencia mientras la persona no la haya elegido. Un borrador ya guardado
-  // conserva la suya.
-  const [requiredDate, setRequiredDateState] = useState(() => editRequest?.requiredDate ?? suggestedRequiredDate(urgency))
+  // conserva la suya, también si venía vacía: la sugerencia es sólo para solicitudes
+  // nuevas, o se persistiría en silencio una fecha que nadie eligió.
+  const [requiredDate, setRequiredDateState] = useState(() => (editRequest ? (editRequest.requiredDate ?? "") : suggestedRequiredDate(urgency)))
   const [requiredDateTouched, setRequiredDateTouched] = useState(false)
   const [notes, setNotesState] = useState(editRequest?.notes ?? "")
   const setRequestType = useCallback((value: string) => { invalidateStockWarning(); setRequestTypeState(value) }, [invalidateStockWarning])

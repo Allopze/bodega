@@ -235,6 +235,15 @@ describe("buildRequestProgress — desde cuándo y llegada estimada (F42)", () =
     expect(result.stageSince).toBe("2026-12-05")
   })
 
+  it("en Recepción, un ítem ya recibido no adelanta el «desde» de los que siguen esperando", () => {
+    const result = buildRequestProgress("in_purchasing", [
+      item("a", "received", { statusSince: "2026-12-01" }),
+      item("b", "purchased", { statusSince: "2026-12-07" }),
+    ])
+    expect(result.currentStage).toBe("Recepción")
+    expect(result.stageSince).toBe("2026-12-07")
+  })
+
   it("anuncia la llegada estimada más tardía de lo que está en compra o en camino", () => {
     const result = buildRequestProgress("in_purchasing", [
       item("a", "in_purchase_order", { statusSince: "2026-12-05", estimatedArrival: "2026-12-14" }),
