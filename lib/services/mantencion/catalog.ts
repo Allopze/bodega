@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { db } from "@/db"
-import { costCenters, fuelVehicles, mantRecordObservations, mantRecords, mantSchedules, products, users, worksites } from "@/db/schema"
+import { costCenters, fuelVehicles, mantRecordObservations, mantRecords, mantSchedules, products, purchaseOrderItems, purchaseOrders, purchaseRequestItems, users, worksites } from "@/db/schema"
 import type {
   CatalogCostCenter, CatalogEquipment, CatalogObservation, CatalogOtherEquipment, CatalogOwnRecord, CatalogSparePart, MantCatalog, MantCatalogOthers,
 } from "@/lib/mantencion/contracts"
@@ -205,7 +205,10 @@ async function loadSpareParts(): Promise<CatalogSparePart[]> {
     .limit(SPARE_PARTS_LIMIT)
 }
 
-/** Tope de repuestos «Para este equipo» por equipo (formato 17): una lista corta que se lee de un vistazo, no el historial de compras. */
+/**
+ * Tope de repuestos «Para este equipo» por equipo (formato 17): una lista corta que se lee de un vistazo, no el historial de compras.
+ * Si hay más, se quedan los de la compra más reciente para ese equipo; lo que viaja va ordenado por nombre.
+ */
 export const EQUIPMENT_SPARE_PARTS_LIMIT = 40
 
 /**
@@ -213,17 +216,30 @@ export const EQUIPMENT_SPARE_PARTS_LIMIT = 40
  * regla única de `purchasedForVehicleSql` (solicitud viva del equipo con una OC emitida que trae el repuesto), la misma que ordena el
  * buscador de la web. Sólo de los equipos que se pasan (los de las OT en que se pueden pedir repuestos): una consulta por equipo, que
  * son pocos, en vez de cruzar toda la flota con todo el catálogo. Un equipo sin compras no figura.
+ *
+ * La pertenencia la decide SÓLO esa regla. Para quedarse con los más recientes cuando pasan del tope, se ordena por la fecha de la compra
+ * más reciente del repuesto para ese equipo (sólo orden: no filtra, así que no repite el estado de la solicitud ni el de la OC); al
+ * devolverlos van por nombre, como el resto de las listas del buscador.
  */
 async function loadEquipmentSpareParts(vehicleIds: readonly string[]): Promise<Record<string, string[]>> {
   const result: Record<string, string[]> = {}
   await Promise.all([...new Set(vehicleIds)].map(async (vehicleId) => {
+    const lastPurchase = sql`(
+      SELECT max(${purchaseOrders.createdAt}) FROM ${purchaseOrderItems}
+      INNER JOIN ${purchaseOrders} ON ${purchaseOrders.id} = ${purchaseOrderItems.purchaseOrderId}
+      INNER JOIN ${purchaseRequestItems} ON ${purchaseRequestItems.id} = ${purchaseOrderItems.requestItemId}
+      WHERE ${purchaseRequestItems.vehicleId} = ${vehicleId}
+        AND (${purchaseRequestItems.productId} = ${products.id} OR ${purchaseOrderItems.productId} = ${products.id})
+    )`
     const rows = await db
-      .select({ id: products.id })
+      .select({ id: products.id, name: products.name })
       .from(products)
       .where(and(eq(products.isSparePart, true), eq(products.isActive, true), purchasedForVehicleSql(sql`${fuelVehicles.id} = ${vehicleId}`)))
-      .orderBy(asc(products.name), asc(products.id))
+      .orderBy(sql`${lastPurchase} DESC NULLS LAST`, asc(products.name), asc(products.id))
       .limit(EQUIPMENT_SPARE_PARTS_LIMIT)
-    if (rows.length > 0) result[vehicleId] = rows.map((row) => row.id)
+    if (rows.length === 0) return
+    rows.sort((a, b) => a.name.localeCompare(b.name, "es") || a.id.localeCompare(b.id))
+    result[vehicleId] = rows.map((row) => row.id)
   }))
   return result
 }
