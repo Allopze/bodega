@@ -41,8 +41,11 @@ import {
   listIncidentOnePageDiffusions,
   listIncidentNotificationResponsibles,
   listIncidentRe20Participants,
+  listIncidentTransitionIssues,
   type IncidentStatus,
 } from "@/lib/services/prevention-incidents"
+import { listWorksiteAssignableUsers } from "@/lib/services/prevention-capa"
+import type { Re20PublicData } from "@/lib/services/prevention-incident-re20-schema"
 import { IncidentWorkflowPanel } from "./incident-workflow-panel"
 import { Re20WorkspaceShell } from "./re20/re20-workspace-shell"
 import { SensitivePersonForm } from "./sensitive-person-form"
@@ -139,6 +142,22 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
   const responsibles = can(session, "prevention:incidents:triage")
     ? await listIncidentNotificationResponsibles(access, incident.worksiteId)
     : []
+  // AR-4: el responsable de la CAPA del incidente se elige entre quien puede cumplirla; la medida de la investigación sin CAPA la precarga.
+  const capaAssignees = can(session, "prevention:capa:manage")
+    ? await listWorksiteAssignableUsers({ worksiteId: incident.worksiteId, scope: access.scope, context: { sourceType: "incident", sourceId: incident.id } })
+    : []
+  // Una medida ya tiene su CAPA si quedó vinculada (`capaId`) o si la CAPA manual la nombró como origen (`sourceItemId`).
+  const re20Data = re20.workspace?.data as Re20PublicData | undefined
+  const coveredMeasureIds = new Set(bundle.capa.map((action) => action.sourceItemId?.replace(/^re20-measure:/, "")))
+  const openMeasure = re20Data?.measures?.find((measure) => !measure.capaId && !coveredMeasureIds.has(measure.id) && measure.description.trim().length >= 3)
+  const openMeasureRoot = openMeasure?.rootCauseId
+    ? re20Data?.causalTree.events.find((event) => event.id === openMeasure.rootCauseId)?.description.trim() || null
+    : null
+  const capaPrefill = openMeasure
+    ? { measureId: openMeasure.id, finding: openMeasureRoot ?? openMeasure.description, actionDescription: openMeasure.description, responsibleUserId: openMeasure.responsibleUserId ?? null }
+    : null
+  // IR-5: lo que falta para el paso siguiente del caso, con la misma regla y los mismos hechos que valida el servidor.
+  const transition = await listIncidentTransitionIssues({ incidentId: id, access })
   const canExport = can(session, "prevention:incidents:export")
   // D16: «No lo sé» en el reporte quedó en la historia (`reported.potentialUnsure`); el potencial guardado es Baja, no una evaluación.
   // Tras el triage Prevención ya lo evaluó: la marca deja de aplicar.
@@ -261,7 +280,8 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
             canNotify: can(session, "prevention:incidents:notify"),
             canReview: can(session, "prevention:incidents:review_quality"),
             canConfigure: canConfigureRe20,
-            canConfirmDiffusion: can(session, "prevention:incidents:diffuse") && incident.status !== "closed",
+            // D17: confirmar la difusión (etapa 6) también se puede después del cierre.
+            canConfirmDiffusion: can(session, "prevention:incidents:diffuse"),
           }}
           currentUser={{ id: session.user.id, name: session.user.name ?? session.user.email ?? "Usuario" }}
           userId={session.user.id}
@@ -310,6 +330,9 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
               incident={{ ...incident, potentialUnsure }}
               notifications={bundle.notifications}
               capa={bundle.capa}
+              transition={transition}
+              capaAssignees={capaAssignees}
+              capaPrefill={capaPrefill}
               people={bundle.people}
               responsibles={responsibles}
               permissions={session.user.permissions}
@@ -341,7 +364,7 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
               })}</ul>}
             </section>
 
-            <section className={cn(cardSurface(), "p-4")}>
+            <section id="incident-people" className={cn(cardSurface(), "p-4")}>
               <h2 className="font-semibold">Personas involucradas</h2>
               <IncidentPeopleEditor
                 incidentId={incident.id}

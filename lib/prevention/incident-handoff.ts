@@ -60,3 +60,24 @@ export function re20LatestNewlyCompleted(
     .filter((task) => task.status === "completed" && !alreadyCompleted.has(task.id) && order.includes(task.id))
     .sort((a, b) => order.indexOf(b.id) - order.indexOf(a.id))[0] ?? null
 }
+
+/**
+ * D18: quién cerró cada tarea lo pone el servidor; lo que el cliente declare se descarta. Una tarea que sigue
+ * completada conserva el cierre que ya tenía (si no se registró, queda sin él: no se le atribuye a quien guarda
+ * después); la que pasa a completada es de quien guarda; la que no está completada no lleva a nadie. Sin la
+ * marca, la tarea conserva su forma anterior (no se agregan claves a las tareas que no la necesitan).
+ */
+export function stampRe20TaskCompleters<T extends { id: string; status?: string }>(
+  tasks: readonly T[],
+  stored: ReadonlyArray<{ id: string; status?: string; completedByUserId?: string | null }>,
+  actorUserId: string,
+): T[] {
+  const before = new Map(stored.map((task) => [task.id, task]))
+  return tasks.map((task) => {
+    const { completedByUserId: _declared, ...rest } = task as T & { completedByUserId?: string | null }
+    if (task.status !== "completed") return rest as T
+    const prior = before.get(task.id)
+    const completer = prior?.status === "completed" ? prior.completedByUserId : actorUserId
+    return (completer ? { ...rest, completedByUserId: completer } : rest) as T
+  })
+}

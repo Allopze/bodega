@@ -12,6 +12,8 @@
  *   ante accidente grave o fatal, riesgo grave e inminente o petición conjunta.
  *   La deja el incidente o la declaración de riesgo; el comité la convierte en
  *   reunión o la descarta con motivo (2-B). Idempotente por `sourceRef`.
+ *   `notifyMeetingSuggestion` (PV-9a) avisa a quien convoca el comité cuando la
+ *   sugerencia se creó; lo llama quien la dejó, después del commit.
  *
  * Ninguna de las dos falla si la faena no tiene comité activo (faena con
  * Delegado o sin órgano exigible): devuelven `null` y quien llama decide.
@@ -25,6 +27,8 @@ import {
   preventionCommittees,
 } from "@/db/schema"
 import { nanoid } from "@/lib/id"
+import { createNotifications, notifyAfterCommit } from "@/lib/services/notifications"
+import { resolveWorksiteOwners } from "@/lib/services/notification-owners"
 
 type Client = DB | Tx
 
@@ -165,6 +169,30 @@ export async function suggestExtraordinaryMeeting(
     ))
     .limit(1)
   return existing ? { suggestionId: existing.id, committeeId: committee.id, created: false } : null
+}
+
+/**
+ * PV-9a: avisa a quien convoca el comité (`cphs_manage`) que hay una reunión extraordinaria por decidir.
+ * Solo si la sugerencia se creó ahora (`created`): un reenvío idempotente no repite. Llamar DESPUÉS del commit.
+ */
+export function notifyMeetingSuggestion(
+  suggestion: { suggestionId: string; committeeId: string; created: boolean } | null | undefined,
+  input: { worksiteId: string; reason: ExtraordinaryMeetingReason },
+  actorId?: string,
+): void {
+  if (!suggestion?.created) return
+  notifyAfterCommit(async () => {
+    const recipients = await resolveWorksiteOwners("cphs_manage", input.worksiteId, { exclude: actorId ? [actorId] : [] })
+    await createNotifications(recipients, {
+      type: "system_alert",
+      title: `Reunión extraordinaria por decidir: ${EXTRAORDINARY_MEETING_REASON_LABEL[input.reason]}`,
+      body: "El art. 39 del DS 44 exige reunir al comité. Cita la reunión o descarta la sugerencia con motivo.",
+      entityType: "prevention_committee",
+      entityId: suggestion.committeeId,
+      entityHref: `/prevencion/cphs/${suggestion.committeeId}`,
+      dedupeKey: `committee-meeting-suggestion:${suggestion.suggestionId}`,
+    })
+  })
 }
 
 /** Atajo fuera de transacción para quien no tiene una abierta. */

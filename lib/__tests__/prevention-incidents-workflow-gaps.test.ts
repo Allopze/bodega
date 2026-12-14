@@ -15,7 +15,7 @@
  */
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
-import { and, eq } from "drizzle-orm"
+import { and, asc, eq } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
@@ -188,7 +188,7 @@ describe("B2 — sólo el triage saca al incidente de 'reportado'", () => {
   })
 })
 
-describe("B3 — un expediente cerrado no se reclasifica ni se difunde", () => {
+describe("B3 — un expediente cerrado no se reclasifica (la difusión sí sigue abierta: D17)", () => {
   it("rechaza clasificar a una persona para indicadores con el incidente cerrado", async () => {
     const { classifyIncidentPersonForIndicators } = await import("@/lib/services/prevention-incidents")
     const incident = await report({
@@ -217,7 +217,7 @@ describe("B3 — un expediente cerrado no se reclasifica ni se difunde", () => {
     expect(unchanged!.indicatorInclusionStatus).toBe("pending")
   })
 
-  it("rechaza confirmar una difusión con el incidente cerrado", async () => {
+  it("confirmar una difusión con el incidente cerrado se permite (etapa 6, D17) y queda en la línea de tiempo", async () => {
     const { confirmIncidentDiffusion, markIncidentDiffusion } = await import("@/lib/services/prevention-incidents")
     const incident = await report()
     const diffusion = await markIncidentDiffusion({
@@ -228,13 +228,18 @@ describe("B3 — un expediente cerrado no se reclasifica ni se difunde", () => {
     })
     await closeDirectly(incident.id)
 
-    await expect(confirmIncidentDiffusion({
+    const confirmed = await confirmIncidentDiffusion({
       diffusionId: diffusion.id,
       access: access(["prevention:incidents:view", "prevention:incidents:diffuse"], OTHER_USER_ID),
-    })).rejects.toThrow(/cerrado/i)
-    const [unchanged] = await inMemoryDb.select().from(schema.preventionIncidentShiftDiffusions)
-      .where(eq(schema.preventionIncidentShiftDiffusions.id, diffusion.id))
-    expect(unchanged!.status).toBe("pending_confirmation")
+    })
+    expect(confirmed).toMatchObject({ status: "confirmed", confirmedByUserId: OTHER_USER_ID })
+    const history = await inMemoryDb.select().from(schema.preventionIncidentHistory)
+      .where(eq(schema.preventionIncidentHistory.incidentId, incident.id))
+    expect(history.find((entry) => (entry.changeSet as { postClosure?: boolean } | null)?.postClosure)).toMatchObject({
+      changeType: "investigation",
+      actorUserId: OTHER_USER_ID,
+      changeSet: { postClosure: true, stage: "difusion", kind: "shift" },
+    })
   })
 })
 
@@ -406,5 +411,96 @@ describe("B7 — los datos reservados de la persona se completan después del re
       access: access(SENSITIVE_ACCESS),
       input: { incidentId: incident.id, personId: person.id, purpose: "Después del cierre", sensitive: { fullName: "Nombre Reservado" } },
     })).rejects.toThrow(/cerrado/i)
+  })
+})
+
+describe("IR-4 — el expediente ya trabajado no deja el caso atrapado en «medidas inmediatas»", () => {
+  const triaged = async () => {
+    const { triagePreventionIncident } = await import("@/lib/services/prevention-incidents")
+    const incident = await report()
+    const updated = await triagePreventionIncident({
+      access: access(),
+      input: {
+        incidentId: incident.id, expectedVersion: incident.version, actualSeverity: "lost_time", potentialSeverity: "high",
+        isFatalOrSerious: false, operationsSuspended: false, evacuated: false,
+        immediateMeasures: "Atención en mutualidad y área aislada.", reason: "Clasificación inicial del evento.",
+      },
+    })
+    return updated
+  }
+  const saveWorkspace = (incidentId: string) => inMemoryDb.insert(schema.preventionIncidentRe20Workspaces).values({
+    id: `re20-${incidentId}`, incidentId, data: {}, createdByUserId: USER_ID, updatedByUserId: USER_ID,
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+  })
+
+  const statusSteps = async (incidentId: string) => (await inMemoryDb.select().from(schema.preventionIncidentHistory)
+    .where(eq(schema.preventionIncidentHistory.incidentId, incidentId)).orderBy(asc(schema.preventionIncidentHistory.createdAt)))
+    .filter((row) => row.toStatus !== null && row.fromStatus !== null)
+    .map((row) => `${row.fromStatus}→${row.toStatus}`)
+
+  it("con expediente guardado, triage → medidas inmediatas sigue directo a investigación y deja ambos pasos", async () => {
+    const { transitionPreventionIncident } = await import("@/lib/services/prevention-incidents")
+    const incident = await triaged()
+    await saveWorkspace(incident.id)
+    const moved = await transitionPreventionIncident({
+      access: access(), input: { incidentId: incident.id, expectedVersion: incident.version, toStatus: "immediate_measures", reason: "Avance" },
+    })
+    expect(moved.status).toBe("under_investigation")
+    expect(await statusSteps(incident.id)).toEqual(["reported→triage", "triage→immediate_measures", "immediate_measures→under_investigation"])
+  })
+
+  it("quien puede triar pero no investigar solo llega a medidas inmediatas", async () => {
+    const { transitionPreventionIncident } = await import("@/lib/services/prevention-incidents")
+    const incident = await triaged()
+    await saveWorkspace(incident.id)
+    const moved = await transitionPreventionIncident({
+      access: access(ALL_PERMISSIONS.filter((permission) => permission !== "prevention:incidents:investigate")),
+      input: { incidentId: incident.id, expectedVersion: incident.version, toStatus: "immediate_measures", reason: "Avance" },
+    })
+    expect(moved.status).toBe("immediate_measures")
+  })
+
+  it("guardar el expediente desde triage lleva el caso a investigación y deja el paso por medidas inmediatas", async () => {
+    const { savePreventionIncidentRe20Workspace } = await import("@/lib/services/prevention-incidents")
+    const incident = await triaged()
+    expect(incident.status).toBe("triage")
+    await savePreventionIncidentRe20Workspace({
+      access: access(), input: { incidentId: incident.id, expectedVersion: 0, mutationId: "ir4-save-0001", data: { methodology: "causal_tree" } },
+    })
+    const [after] = await inMemoryDb.select().from(schema.preventionIncidents).where(eq(schema.preventionIncidents.id, incident.id))
+    expect(after?.status).toBe("under_investigation")
+    expect(await statusSteps(incident.id)).toEqual(["reported→triage", "triage→immediate_measures", "immediate_measures→under_investigation"])
+  })
+
+  it("guardar el expediente antes del triage no mueve el estado", async () => {
+    const { savePreventionIncidentRe20Workspace } = await import("@/lib/services/prevention-incidents")
+    const incident = await report()
+    await savePreventionIncidentRe20Workspace({
+      access: access(), input: { incidentId: incident.id, expectedVersion: 0, mutationId: "ir4-save-0002", data: { methodology: "causal_tree" } },
+    })
+    const [after] = await inMemoryDb.select().from(schema.preventionIncidents).where(eq(schema.preventionIncidents.id, incident.id))
+    expect(after?.status).toBe("reported")
+  })
+
+  it("sin expediente, queda en medidas inmediatas y de ahí avanza con el botón", async () => {
+    const { transitionPreventionIncident } = await import("@/lib/services/prevention-incidents")
+    const incident = await triaged()
+    const measures = await transitionPreventionIncident({
+      access: access(), input: { incidentId: incident.id, expectedVersion: incident.version, toStatus: "immediate_measures", reason: "Avance" },
+    })
+    expect(measures.status).toBe("immediate_measures")
+    const investigating = await transitionPreventionIncident({
+      access: access(), input: { incidentId: incident.id, expectedVersion: measures.version, toStatus: "under_investigation", reason: "Avance a investigación" },
+    })
+    expect(investigating.status).toBe("under_investigation")
+  })
+
+  it("chainToInvestigation solo encadena con expediente y medidas documentadas", async () => {
+    const { chainToInvestigation } = await import("@/lib/services/prevention-incidents")
+    expect(chainToInvestigation("immediate_measures", "Aislada", true)).toBe("under_investigation")
+    expect(chainToInvestigation("triage", "Aislada", true)).toBe("under_investigation")
+    expect(chainToInvestigation("immediate_measures", "Aislada", false)).toBe("immediate_measures")
+    expect(chainToInvestigation("triage", "  ", true)).toBe("triage")
+    expect(chainToInvestigation("pending_capa", "Aislada", true)).toBe("pending_capa")
   })
 })

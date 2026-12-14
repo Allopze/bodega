@@ -51,8 +51,10 @@ export function newPersonDraft(employer = "", mode: PersonDraft["mode"] = "worke
 }
 
 /**
- * Qué falta en cada persona. Un tercero declara su sexo (no hay padrón de donde
- * copiarlo); a quien viene del padrón sólo se le pide que esté elegido.
+ * Qué falta en cada persona. El sexo es obligatorio al reportar (F75): el registro de accidentes lo exige
+ * (art. 73 DS 44) y el cierre del caso lo comprueba, así que pedirlo recién al final dejaba el caso bloqueado
+ * sin que quien reportó lo supiera. Quien viene del padrón lo trae copiado; si el padrón no lo tiene, o es un
+ * tercero, se declara aquí. El servidor no lo exige (los datos anteriores siguen válidos).
  */
 export function validatePersonDrafts(drafts: PersonDraft[]): string | null {
   for (const [index, draft] of drafts.entries()) {
@@ -61,7 +63,7 @@ export function validatePersonDrafts(drafts: PersonDraft[]): string | null {
     if (draft.name.trim().length < 2) return `${label}: indica el nombre.`
     if (draft.employer.trim().length < 2) return `${label}: indica la empresa.`
     // Una persona ya registrada puede seguir sin sexo (datos anteriores a INC-05): no bloquea corregir a las demás.
-    if (draft.mode === "third" && !draft.sex && !draft.personId) return `${label}: indica el sexo (registro de accidentes, art. 73 DS 44).`
+    if (!draft.sex && !draft.personId) return `${label}: indica el sexo (registro de accidentes, art. 73 DS 44).`
   }
   return null
 }
@@ -175,17 +177,17 @@ export function IncidentPeopleFields({ drafts, onChange, roster, defaultEmployer
               <Field
                 label="Sexo"
                 htmlFor={`${id}-sex`}
-                required={draft.mode === "third" && !draft.personId}
-                helper={padronSex ? "Copiado del padrón." : draft.mode === "worker" && draft.workerId ? "El padrón no lo tiene: complétalo aquí o quedará como «Sin sexo registrado»." : undefined}
+                required={!draft.personId && !padronSex}
+                helper={padronSex ? "Copiado del padrón." : draft.mode === "worker" && draft.workerId ? "El padrón no lo tiene: elígelo aquí. El registro de accidentes (art. 73 DS 44) lo exige para cerrar el caso." : undefined}
               >
                 {padronSex ? (
                   <Input id={`${id}-sex`} value={PERSON_SEX_LABELS[padronSex]} readOnly />
                 ) : (
                   <Select value={draft.sex || NONE} onValueChange={(value) => update(draft.key, { sex: value === NONE ? "" : (value as PersonSex) })}>
-                    <SelectTrigger id={`${id}-sex`}><SelectValue placeholder="Sin registrar" /></SelectTrigger>
+                    <SelectTrigger id={`${id}-sex`}><SelectValue placeholder={draft.personId ? "Sin registrar" : "Selecciona el sexo"} /></SelectTrigger>
                     <SelectContent>
-                      {draft.mode === "worker" && <SelectItem value={NONE}>Sin registrar</SelectItem>}
-                      {draft.mode === "third" && <SelectItem value={NONE} disabled>Selecciona el sexo</SelectItem>}
+                      {/* Una persona ya registrada sin sexo (datos anteriores) puede seguir así; una nueva lo declara. */}
+                      <SelectItem value={NONE} disabled={!draft.personId}>{draft.personId ? "Sin registrar" : "Selecciona el sexo"}</SelectItem>
                       {PERSON_SEX_VALUES.map((value) => <SelectItem key={value} value={value}>{PERSON_SEX_LABELS[value]}</SelectItem>)}
                     </SelectContent>
                   </Select>

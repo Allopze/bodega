@@ -148,7 +148,17 @@ function MeasureRow({ ws, index, roots, controlOptions, onRemove }: { ws: Re20Wo
   const sameAsResponsible = Boolean(measure.responsibleUserId) && measure.responsibleUserId === measure.verifierUserId
   const weak = weakControlWarning(measure.controlType, measure.description)
   const hint = measure.controlType ? CONTROL_HINTS[measure.controlType] : null
-  const capaBlocker = measure.description.trim().length < 3 ? "Describe la medida para crear su CAPA." : !measure.dueAt ? "Pon una fecha compromiso para crear su CAPA." : null
+  // AR-4: la CAPA nace con quien la cumple; sin responsable (o con uno que no puede) nadie la mueve.
+  const responsible = ws.people.find((person) => person.id === measure.responsibleUserId)
+  const capaBlocker = measure.description.trim().length < 3
+    ? "Describe la medida para crear su CAPA."
+    : !measure.dueAt
+      ? "Pon una fecha compromiso para crear su CAPA."
+      : !measure.responsibleUserId
+        ? "Elige quién es responsable de la medida para crear su CAPA."
+        : responsible?.canCapa === false
+          ? "El responsable elegido no puede cumplir una CAPA: elige a otra persona."
+          : null
   const eff = measure.effectiveness ?? {}
   const effFilled = [eff.criterion, eff.method, eff.result, eff.residualRisk, eff.additionalAction].filter((v) => v?.trim()).length
 

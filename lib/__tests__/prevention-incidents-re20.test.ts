@@ -33,6 +33,13 @@ vi.mock("@/db", () => ({
   },
 }))
 
+// AR-4: el responsable de la CAPA debe poder cumplirla; aquí no hay roles sembrados, así que la guarda se deja pasar
+// (su comportamiento real lo cubre `prevention-capa-*`).
+vi.mock("@/lib/services/prevention-capa", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/services/prevention-capa")>()),
+  assertCapaResponsibleCanAct: vi.fn(async () => undefined),
+}))
+
 vi.mock("@/lib/logger", () => ({
   logger: {
     info: vi.fn(),
@@ -1130,8 +1137,17 @@ describe("barrido RE-20 (D4): reconcileIncidentRe20Obligations", () => {
       methodology: "Árbol de causas",
       basicCauses: ["El resguardo fijo estaba retirado"],
       immediateCauses: ["La mano entró en la transmisión"],
-      completedByUserId: OTHER_USER_ID,
+      // D18 (IR-7): «completó la investigación» es quien terminó el informe definitivo (aquí quien guardó la tarea
+      // completada), no quien aprueba su calidad: la revisión es independiente y esa persona sí puede cerrar el caso.
+      completedByUserId: USER_ID,
+      team: [{ userId: USER_ID, role: "Investigador responsable" }],
     })
+    const [approvedWorkspace] = await inMemoryDb.select().from(schema.preventionIncidentRe20Workspaces)
+      .where(eq(schema.preventionIncidentRe20Workspaces.incidentId, "inc-re20-quality-review"))
+    const tasks = (approvedWorkspace?.data as { tasks: Array<{ id: string; completedByUserId?: string }> }).tasks
+    expect(tasks.find((task) => task.id === "definitive_report")?.completedByUserId).toBe(USER_ID)
+    // La revisión de calidad la cerró quien revisó.
+    expect(tasks.find((task) => task.id === "quality_review")?.completedByUserId).toBe(OTHER_USER_ID)
   })
 
   it("conserva la versión SLA fijada al expediente cuando cambia la política global", async () => {
@@ -1466,11 +1482,37 @@ describe("RE-20 v3: reglas del servidor, revisión de calidad, CAPA, difusión y
     // Una CAPA de otro incidente no se puede colgar de esta medida.
     const [otherIncident] = await inMemoryDb.select().from(schema.preventionIncidents).where(eq(schema.preventionIncidents.id, "inc-f1-capa-other"))
     const foreign = await createPreventionIncidentCapa({
-      input: { incidentId: "inc-f1-capa-other", expectedVersion: otherIncident!.version, finding: "Hallazgo ajeno", actionDescription: "Acción ajena", priority: "low", targetDate: "2027-02-01" },
+      input: { incidentId: "inc-f1-capa-other", expectedVersion: otherIncident!.version, finding: "Hallazgo ajeno", actionDescription: "Acción ajena", responsibleUserId: USER_ID, priority: "low", targetDate: "2027-02-01" },
       access: writer,
     })
     await expect(save("inc-f1-capa", 3, { ...baseData, measures: [{ ...measure, capaId: foreign.capa.id }] })).rejects.toThrow("no existe o no pertenece a este incidente")
     await expect(save("inc-f1-capa", 3, { ...baseData, measures: [{ ...measure, capaId: "capa-inexistente" }] })).rejects.toThrow("no existe o no pertenece a este incidente")
+  })
+
+  it("AR-4: una CAPA manual del incidente sin responsable se rechaza pidiéndolo", async () => {
+    const { createPreventionIncidentCapa } = await import("@/lib/services/prevention-incidents")
+    await incident("inc-ar4-sin-resp")
+    const [row] = await inMemoryDb.select().from(schema.preventionIncidents).where(eq(schema.preventionIncidents.id, "inc-ar4-sin-resp"))
+    await expect(createPreventionIncidentCapa({
+      input: { incidentId: "inc-ar4-sin-resp", expectedVersion: row!.version, finding: "Hallazgo", actionDescription: "Acción", priority: "low", targetDate: "2027-02-01" },
+      access: writer,
+    })).rejects.toThrow("Elige quién se hace cargo")
+  })
+
+  it("AR-4: una medida sin responsable no se convierte en CAPA hasta que lo tenga", async () => {
+    const { createCapaFromRe20Measure } = await import("@/lib/services/prevention-incidents")
+    await incident("inc-ar4-medida")
+    await save("inc-ar4-medida", 0, { ...baseData, measures: [{ ...measure, responsibleUserId: null }] })
+    await expect(createCapaFromRe20Measure({
+      input: { incidentId: "inc-ar4-medida", measureId: "m1", expectedWorkspaceVersion: 1 }, access: writer,
+    })).rejects.toThrow("Elige quién se hace cargo")
+    expect(await inMemoryDb.select().from(schema.preventionCapaActions).where(eq(schema.preventionCapaActions.sourceId, "inc-ar4-medida"))).toHaveLength(0)
+
+    await save("inc-ar4-medida", 1, baseData)
+    const created = await createCapaFromRe20Measure({
+      input: { incidentId: "inc-ar4-medida", measureId: "m1", expectedWorkspaceVersion: 2 }, access: writer,
+    })
+    expect(created.capa.responsibleUserId).toBe(USER_ID)
   })
 
   it("acepta y descarta la difusión, el seguimiento y la clasificación libres anteriores, conservándolos en `legacy`", async () => {

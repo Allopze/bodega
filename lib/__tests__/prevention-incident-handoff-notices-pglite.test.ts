@@ -66,6 +66,8 @@ beforeEach(async () => {
   await inMemoryDb.delete(schema.preventionIncidentRe20Workspaces)
   await inMemoryDb.delete(schema.preventionIncidentPeople)
   await inMemoryDb.delete(schema.preventionIncidents)
+  await inMemoryDb.delete(schema.preventionCommitteeMeetingSuggestions)
+  await inMemoryDb.delete(schema.preventionCommittees)
   await inMemoryDb.delete(schema.worksites)
   await inMemoryDb.delete(schema.users)
   await inMemoryDb.insert(schema.users).values([
@@ -194,5 +196,59 @@ describe("PV-1: el recordatorio de la DIAT suma un tramo a 12 h", () => {
     mocks.createNotifications.mockClear()
     expect((await keys(new Date(Date.now() + 5 * 3_600_000))).every((key) => key.endsWith(":six-hours"))).toBe(true)
     expect(incident.id).toBeDefined()
+  })
+})
+
+describe("PV-9a: la reunión extraordinaria por accidente grave avisa al comité", () => {
+  const seriousInput = { actualSeverity: "serious", potentialSeverity: "critical", isFatalOrSerious: true, operationsSuspended: true, immediateMeasures: "Operación detenida y área aislada." }
+  const withCommittee = () => inMemoryDb.insert(schema.preventionCommittees).values({
+    id: "c-handoff", worksiteId: WS_ID, name: "CPHS Faena traspaso", constitutedOn: "2026-01-10", mandateEndsOn: "2028-01-10", createdByUserId: ACTOR,
+  })
+  const meetingCalls = () => mocks.createNotifications.mock.calls
+    .map((call) => call as unknown as [string[], { title: string; entityHref: string; dedupeKey: string }])
+    .filter(([, payload]) => payload.dedupeKey.startsWith("committee-meeting-suggestion:"))
+
+  it("un evento grave con comité activo avisa a quien convoca (cphs_manage) y no repite al reenviarse", async () => {
+    await withCommittee()
+    const incident = await report({ ...seriousInput, clientSubmissionId: "sub-meeting-1" })
+    await vi.waitFor(() => expect(meetingCalls()).toHaveLength(1))
+    expect(mocks.resolveWorksiteOwners).toHaveBeenCalledWith("cphs_manage", WS_ID, { exclude: [ACTOR] })
+    const [recipients, payload] = meetingCalls()[0]!
+    expect(recipients).toEqual(["u-dueno", "u-actor"])
+    expect(payload.entityHref).toBe("/prevencion/cphs/c-handoff")
+    expect(payload.title).toMatch(/^Reunión extraordinaria por decidir/)
+    const [suggestion] = await inMemoryDb.select().from(schema.preventionCommitteeMeetingSuggestions)
+    expect(suggestion?.sourceRef).toBe(`incident:${incident.id}`)
+    expect(payload.dedupeKey).toBe(`committee-meeting-suggestion:${suggestion!.id}`)
+
+    // Reenviar el mismo reporte (cola offline) no crea otra sugerencia ni otro aviso.
+    await report({ ...seriousInput, clientSubmissionId: "sub-meeting-1" })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(meetingCalls()).toHaveLength(1)
+  })
+
+  it("el triage que clasifica el evento como grave también lo avisa", async () => {
+    const { triagePreventionIncident } = await import("@/lib/services/prevention-incidents")
+    await withCommittee()
+    const incident = await report({ clientSubmissionId: "sub-meeting-2" })
+    await vi.waitFor(() => expect(mocks.createNotifications).toHaveBeenCalledTimes(1))
+    expect(meetingCalls()).toHaveLength(0)
+    await triagePreventionIncident({
+      access,
+      input: {
+        incidentId: incident.id, expectedVersion: incident.version, actualSeverity: "serious", potentialSeverity: "critical",
+        isFatalOrSerious: true, operationsSuspended: true, evacuated: false,
+        immediateMeasures: "Operación detenida y área aislada.", reason: "Clasificación inicial.",
+      },
+    })
+    await vi.waitFor(() => expect(meetingCalls()).toHaveLength(1))
+    expect(meetingCalls()[0]![1].entityHref).toBe("/prevencion/cphs/c-handoff")
+  })
+
+  it("sin comité activo en la faena no hay a quién avisar", async () => {
+    await report({ ...seriousInput, clientSubmissionId: "sub-meeting-3" })
+    await vi.waitFor(() => expect(mocks.createNotifications).toHaveBeenCalledTimes(1))
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(meetingCalls()).toHaveLength(0)
   })
 })

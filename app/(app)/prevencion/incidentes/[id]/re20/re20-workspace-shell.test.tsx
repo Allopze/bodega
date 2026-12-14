@@ -13,6 +13,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: 
 vi.mock("../../actions", () => ({ savePreventionIncidentRe20WorkspaceAction: saveAction }))
 
 import { getRe20OfflineDraft, purgeRe20OfflineDrafts } from "@/lib/prevention/re20-offline-drafts"
+import { requestRe20Stage } from "./open-stage"
 import { Re20WorkspaceShell } from "./re20-workspace-shell"
 import type { Re20LocalDraft } from "./types"
 
@@ -97,11 +98,64 @@ describe("Re20WorkspaceShell", () => {
     expect(window.location.search).toContain("etapa=diat")
   })
 
+  it("el panel del caso le pide una etapa por evento: la abre sin navegar ni remontar el expediente (IR-5)", () => {
+    render(<Re20WorkspaceShell {...props()} />)
+    let opened = false
+    act(() => { opened = requestRe20Stage("calidad") })
+    expect(opened).toBe(true)
+    expect(screen.getByRole("heading", { level: 3, name: /^5\. Revisión de calidad/ })).toBeTruthy()
+    expect(window.location.search).toContain("etapa=calidad")
+    // Una etapa que no existe no la abre nadie: el enlace del panel navega con normalidad.
+    act(() => { opened = requestRe20Stage("no-existe") })
+    expect(opened).toBe(false)
+  })
+
   it("con el caso cerrado deja todo en sólo lectura", () => {
     render(<Re20WorkspaceShell {...props({ incident: { ...props().incident, status: "closed" } })} />)
     expect(screen.getByText("Caso cerrado")).toBeTruthy()
     expect((document.getElementById("re20-preliminar-managerName") as HTMLInputElement).closest("fieldset")!.disabled).toBe(true)
     expect(screen.queryByRole("button", { name: "Guardar" })).toBeNull()
+  })
+
+  describe("con el caso cerrado, la difusión y el seguimiento siguen abiertos (D17, IR-6)", () => {
+    const closedProps = (overrides: Partial<Re20WorkspaceProps> = {}) => props({ incident: { ...props().incident, status: "closed" }, ...overrides })
+    const fieldsetOf = (stage: string) => document.getElementById(`re20-stage-${stage}-title`)!.closest("section")!.querySelector("fieldset")!
+
+    it("dice qué sigue abierto, y que las etapas 1 a 5 no se modifican", () => {
+      render(<Re20WorkspaceShell {...closedProps()} />)
+      expect(screen.getByText("Caso cerrado")).toBeTruthy()
+      expect(screen.getByText(/las etapas 1 a 5 ya no se pueden modificar/)).toBeTruthy()
+      expect(screen.getByText(/La difusión \(etapa 6\) y el seguimiento de las medidas \(etapa 7\) siguen abiertos/)).toBeTruthy()
+      expect(screen.queryByRole("button", { name: "Guardar" })).toBeNull()
+    })
+
+    it("sin permiso para investigar el caso cerrado queda de solo lectura, como antes", () => {
+      render(<Re20WorkspaceShell {...closedProps({ permissions: { ...props().permissions, canInvestigate: false } })} />)
+      expect(screen.getByText(/El expediente sustentó el cierre del incidente y ya no se puede modificar/)).toBeTruthy()
+    })
+
+    it.each([["difusion", false], ["seguimiento", false], ["calidad", true], ["investigacion", true], ["diat", true]])(
+      "la etapa %s queda bloqueada = %s", (stage, locked) => {
+        render(<Re20WorkspaceShell {...closedProps({ initialStage: stage })} />)
+        expect(fieldsetOf(stage).disabled).toBe(locked)
+      },
+    )
+
+    it("quien solo confirma difusiones tampoco queda sin formulario en la difusión de un caso cerrado", () => {
+      render(<Re20WorkspaceShell {...closedProps({ initialStage: "difusion", permissions: { ...props().permissions, canInvestigate: false, canConfirmDiffusion: true } })} />)
+      expect(fieldsetOf("difusion").disabled).toBe(false)
+    })
+
+    it("sin permisos para registrar nada, la difusión del caso cerrado se bloquea", () => {
+      render(<Re20WorkspaceShell {...closedProps({ initialStage: "difusion", permissions: { ...props().permissions, canInvestigate: false, canConfirmDiffusion: false } })} />)
+      expect(fieldsetOf("difusion").disabled).toBe(true)
+    })
+
+    it("la reunión post accidente, que es del expediente, sigue de solo lectura", () => {
+      render(<Re20WorkspaceShell {...closedProps({ initialStage: "seguimiento" })} />)
+      const meeting = document.getElementById("re20-seguimiento-reintegration")?.closest("fieldset")
+      expect(meeting?.disabled).toBe(true)
+    })
   })
 
   it("guarda con la versión esperada y un id de mutación", async () => {

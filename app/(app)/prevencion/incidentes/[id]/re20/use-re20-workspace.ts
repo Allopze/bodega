@@ -409,6 +409,12 @@ export function useRe20Workspace(props: Re20WorkspaceProps) {
   const localDraftId = `incident-workspace:${incident.id}`
   const purpose = initialPurpose.trim()
   const readOnly = !permissions.canInvestigate || incident.status === "closed"
+  /**
+   * D17 (IR-6): con el caso cerrado el expediente (etapas 1 a 5) queda de solo lectura, pero quien puede investigar
+   * sigue registrando la difusión y el seguimiento (etapas 6 y 7): son escrituras propias del servidor, no
+   * guardados del expediente (`save` sigue sin escribir cuando `readOnly`).
+   */
+  const canRecordLateStages = permissions.canInvestigate
   const sensitiveAvailable = permissions.canSensitive && (sensitivePayload !== null || offlineOnly)
   const dirty = hasUserChanges(state)
   const hasConflicts = state.conflicts.length > 0 || state.sensitiveConflict !== null || state.sensitiveBaseConflict
@@ -742,7 +748,7 @@ export function useRe20Workspace(props: Re20WorkspaceProps) {
   return {
     /* Contexto del caso (sólo lectura). */
     incident, policy, options, people, involvedPeople, qualityReviews, diffusions, notifications, capa, legacyInvestigation,
-    currentUser, permissions, offlineOnly, online, readOnly, followups, onePageDiffusions,
+    currentUser, permissions, offlineOnly, online, readOnly, canRecordLateStages, followups, onePageDiffusions,
     /** Reloj de los plazos: igual al del servidor en la hidratación, luego avanza cada minuto. */
     now,
     deadlines: deadlines as Partial<Record<Re20StageId, Re20Deadline>>,

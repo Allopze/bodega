@@ -12,6 +12,7 @@ import { INCIDENT_STATUS_LABELS, incidentStatusBadgeVariant } from "@/lib/preven
 import { formatDateTime } from "@/lib/utils"
 import type { IncidentStatus } from "@/lib/services/prevention-incidents"
 import { Re20ConflictDialog } from "./conflict-dialog"
+import { RE20_OPEN_STAGE_EVENT, type Re20OpenStageDetail } from "./open-stage"
 import { Re20SensitiveVeil } from "./sensitive-veil"
 import { Re20MissingList, Re20MobileBar, Re20NextStep, Re20SaveIndicator, Re20StageNav } from "./shell-parts"
 import { RE20_STAGE_MODULES, re20StageViews } from "./stages"
@@ -38,6 +39,20 @@ export function Re20WorkspaceShell(props: Re20WorkspaceProps) {
   const conflictCount = ws.conflicts.filter((item) => !item.choice).length + (ws.sensitiveConflict ? 1 : 0)
   const statusLabel = INCIDENT_STATUS_LABELS[ws.incident.status as IncidentStatus] ?? "Estado sin definir"
   const closed = ws.incident.status === "closed"
+
+  // IR-5: el panel de estado del caso, que está fuera del expediente, le pide abrir la etapa donde se resuelve un faltante.
+  const wsRef = React.useRef(ws)
+  React.useLayoutEffect(() => { wsRef.current = ws })
+  React.useEffect(() => {
+    function onOpenStage(event: Event) {
+      const detail = (event as CustomEvent<Re20OpenStageDetail>).detail
+      if (!isRe20StageId(detail?.stage)) return
+      detail.handled = true
+      wsRef.current.setStage(detail.stage)
+    }
+    window.addEventListener(RE20_OPEN_STAGE_EVENT, onOpenStage)
+    return () => window.removeEventListener(RE20_OPEN_STAGE_EVENT, onOpenStage)
+  }, [])
 
   // Sin `?etapa=` el expediente abre en el primer paso pendiente, no siempre en el 1.
   const openedAt = React.useRef(props.initialStage)
@@ -80,7 +95,9 @@ export function Re20WorkspaceShell(props: Re20WorkspaceProps) {
         {ws.readOnly && (
           <Callout tone="info" title={closed ? "Caso cerrado" : "Solo lectura"}>
             {closed
-              ? "El expediente sustentó el cierre del incidente y ya no se puede modificar."
+              ? ws.canRecordLateStages
+                ? "El expediente sustentó el cierre del incidente: las etapas 1 a 5 ya no se pueden modificar. La difusión (etapa 6) y el seguimiento de las medidas (etapa 7) siguen abiertos, y lo que registres ahí queda en la línea de tiempo como adición posterior al cierre."
+                : "El expediente sustentó el cierre del incidente y ya no se puede modificar."
               : "Puedes revisar el expediente, pero tu perfil no permite editar la investigación."}
           </Callout>
         )}
@@ -183,8 +200,14 @@ export function Re20WorkspaceShell(props: Re20WorkspaceProps) {
  * (revisora con `review_quality`, quien confirma con `diffuse`): bloquearlas por
  * no poder investigar dejaba sin formulario justo a quien debe usarlo. Cada
  * etapa decide con sus permisos y el servidor vuelve a validarlos.
+ *
+ * D17: con el caso cerrado las etapas 1 a 5 son de solo lectura; la difusión (6) y el seguimiento (7) siguen
+ * abiertas para quien puede registrarlas (sus escrituras son del servidor, no guardados del expediente).
  */
 function stageLocked(ws: Re20WorkspaceApi, stageId: string) {
-  if (stageId === "calidad" || stageId === "difusion") return ws.incident.status === "closed"
+  const closed = ws.incident.status === "closed"
+  if (stageId === "calidad") return closed
+  if (stageId === "difusion") return closed && !ws.canRecordLateStages && !ws.permissions.canConfirmDiffusion
+  if (stageId === "seguimiento") return !ws.canRecordLateStages
   return ws.readOnly
 }

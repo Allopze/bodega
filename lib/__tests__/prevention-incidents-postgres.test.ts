@@ -501,6 +501,11 @@ async function seedFixture(db: ReturnType<typeof drizzle<typeof schema>>) {
     { id: "incident-risk-approver", name: "Incident Risk Approver", email: "incident-risk-approver@local.invalid", hashedPassword: "hash", createdAt: now, updatedAt: now },
     { id: "incident-risk-publisher", name: "Incident Risk Publisher", email: "incident-risk-publisher@local.invalid", hashedPassword: "hash", createdAt: now, updatedAt: now },
   ])
+  // AR-4: el responsable de la CAPA del incidente debe poder cumplirla (`capa:complete`) en la faena.
+  await db.insert(schema.permissions).values({ id: "perm-capa-complete", name: "prevention:capa:complete", module: "prevention" }).onConflictDoNothing()
+  const [capaComplete] = await db.select().from(schema.permissions).where(eq(schema.permissions.name, "prevention:capa:complete"))
+  await db.insert(schema.userPermissions).values({ userId: "incident-reporter", permissionId: capaComplete!.id })
+  await db.insert(schema.worksiteUsers).values({ userId: "incident-reporter", worksiteId: "ws-incidents" })
 }
 
 function restoreEnv(name: string, value: string | undefined) {

@@ -44,7 +44,7 @@ function DifusionStage({ ws, stage }: Re20StageProps) {
   const learningText = learning ?? page.learning
   const deadline = stage.deadline
   const confirmedCount = ws.diffusions.filter((item) => item.status === "confirmed").length
-  const canPublish = !ws.readOnly && approved && page.problems.length === 0 && !busy
+  const canPublish = ws.canRecordLateStages && approved && page.problems.length === 0 && !busy
 
   async function publish() {
     setBusy(true)
@@ -101,7 +101,7 @@ function DifusionStage({ ws, stage }: Re20StageProps) {
             <OnePagePreview page={page} learning={learningText} />
             <Re20TextArea id={ID("learning")} label="Aprendizaje para otras faenas" rows={3} maxLength={3000} value={learningText} onChange={setLearning} helper="Se toma del cierre de la investigación; edítalo aquí si quieres afinarlo para el ONE PAGE." />
             <Re20Text id={ID("evidence")} label="Referencia de la constancia" value={evidence} onChange={setEvidence} maxLength={4000} helper="Opcional: dónde quedó publicado el informativo." />
-            {!ws.readOnly && (
+            {ws.canRecordLateStages && (
               <div className="flex flex-wrap items-center gap-3">
                 <Button type="button" onClick={() => void publish()} disabled={!canPublish} loading={busy}>
                   {published ? "Publicar una versión nueva" : "Publicar el ONE PAGE"}
