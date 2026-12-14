@@ -11,6 +11,8 @@ import {
   mergePermitControls,
   PERMIT_CATEGORIES,
   permitCategoryRequiresRiskLink,
+  PERMIT_CONTROLS_BATCH_DECLARATION,
+  permitControlsBatchMissing,
   permitTransitionReasonRule,
   stopWorkDescription,
   SUSPENDED_RESUMED_BY_PREVENTION,
@@ -212,5 +214,24 @@ describe("F83: quién reanuda un permiso detenido", () => {
 
   it("quien no puede reanudar ve la nota «Detenido. Lo reanuda Prevención.»", () => {
     expect(SUSPENDED_RESUMED_BY_PREVENTION).toBe("Detenido. Lo reanuda Prevención.")
+  })
+})
+
+describe("PT-6 (D23): qué falta para verificar los controles en lote", () => {
+  it("la declaración es la frase exacta que se firma", () => {
+    expect(PERMIT_CONTROLS_BATCH_DECLARATION).toBe("Verifiqué en terreno estos controles")
+  })
+
+  it("sin la declaración no se envía, aunque no haya excepciones", () => {
+    expect(permitControlsBatchMissing({ declared: false, exceptionReasons: [] })).toEqual(["la declaración de que los verificaste en terreno"])
+    expect(permitControlsBatchMissing({ declared: true, exceptionReasons: [] })).toEqual([])
+  })
+
+  it("cada excepción necesita su propio motivo (al menos 3 caracteres, sin contar espacios)", () => {
+    expect(permitControlsBatchMissing({ declared: true, exceptionReasons: ["No aplica aquí", "  "] })).toEqual(["el motivo de la excepción"])
+    expect(permitControlsBatchMissing({ declared: true, exceptionReasons: ["", "ab", "No hay"] })).toEqual(["el motivo de 2 excepciones"])
+    expect(permitControlsBatchMissing({ declared: false, exceptionReasons: [""] })).toEqual([
+      "el motivo de la excepción", "la declaración de que los verificaste en terreno",
+    ])
   })
 })

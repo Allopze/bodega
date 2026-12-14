@@ -126,6 +126,27 @@ export function permitCreateMissing(args: {
   return missing
 }
 
+/** PT-6 (D23): lo que quien verifica en lote declara; se muestra en la casilla y se guarda tal cual en la bitácora. */
+export const PERMIT_CONTROLS_BATCH_DECLARATION = "Verifiqué en terreno estos controles"
+
+/**
+ * PT-6 (D23): lo que falta para enviar la verificación en lote, en palabras de quien verifica. Sin la declaración o con
+ * una excepción sin motivo no se envía; el botón dice cuál de las dos es.
+ */
+export function permitControlsBatchMissing(args: {
+  declared: boolean
+  /** Motivos de las excepciones marcadas, en el orden de la lista (vacío = sin motivo aún). */
+  exceptionReasons: readonly string[]
+}): string[] {
+  const missing: string[] = []
+  const withoutReason = args.exceptionReasons.filter((reason) => reason.trim().length < 3).length
+  if (withoutReason > 0) {
+    missing.push(withoutReason === 1 ? "el motivo de la excepción" : `el motivo de ${withoutReason} excepciones`)
+  }
+  if (!args.declared) missing.push("la declaración de que los verificaste en terreno")
+  return missing
+}
+
 /**
  * PREV-M06 (D27): ¿se puede acusar el AST de un permiso en este estado?
  *

@@ -22,6 +22,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import type { DB } from "@/db"
 import type { WorksiteScope } from "@/lib/auth/scope"
+import { readModuleHistory } from "@/lib/testing/audit-history"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 
 const pg = new PGlite()
@@ -383,5 +384,181 @@ describe("#18 — vencimiento automático respeta la máquina de estados", () =>
     await service.suspendExpiredPermits()
     const fila = await estado(permit.id)
     expect(fila.status).not.toBe("suspended")
+  })
+})
+
+describe("PT-6 (D23) — verificar controles en lote", () => {
+  const DECLARACION = { declaration: true as const }
+
+  async function conControles(descripciones: string[], by = SOLICITANTE) {
+    const permit = await service.createWorkPermit({
+      permitTypeId: tipoId, worksiteId: WS,
+      taskDescription: "Cambio de luminarias en estructura sobre los 1,8 m.",
+      location: "Nave de mantención", supervisorUserId: APROBADOR.userId, riskEntryId: null,
+      ...ventana(), crew: [{ workerId: "wk-pwg", role: "executor" }],
+      controls: descripciones.map((description) => ({ description, isMandatory: true })),
+    }, by)
+    const controls = await testDb.select().from(schema.preventionPermitControls)
+      .where(eq(schema.preventionPermitControls.permitId, permit.id))
+    const porNombre = (description: string) => controls.find((item) => item.description === description)!
+    return { permit, controls, porNombre }
+  }
+  const control = async (id: string) =>
+    (await testDb.select().from(schema.preventionPermitControls).where(eq(schema.preventionPermitControls.id, id)))[0]!
+  const permiso = async (id: string) =>
+    (await testDb.select().from(schema.preventionWorkPermits).where(eq(schema.preventionWorkPermits.id, id)))[0]!
+
+  it("deja a cada control con la misma evidencia que al verificarlo de a uno y sube la versión una sola vez", async () => {
+    const { permit, porNombre } = await conControles(["Barandas instaladas", "Arnés revisado", "Zona demarcada"])
+    const a = porNombre("Barandas instaladas")
+    const b = porNombre("Arnés revisado")
+    const c = porNombre("Zona demarcada")
+
+    const resultado = await service.verifyPermitControlsBatch({
+      permitId: permit.id, expectedVersion: permit.version, ...DECLARACION,
+      verifiedControlIds: [a.id, b.id],
+      exceptions: [{ controlId: c.id, notApplicableReason: "No hay tránsito peatonal en el sector" }],
+    }, APROBADOR)
+
+    expect(resultado).toMatchObject({ verified: 2, exceptions: 1, version: permit.version + 1 })
+    for (const verificado of [a, b]) {
+      expect(await control(verificado.id)).toMatchObject({
+        verified: true, verifiedByUserId: APROBADOR.userId, notApplicableReason: null,
+      })
+      expect((await control(verificado.id)).verifiedAt).toBeTruthy()
+    }
+    // La excepción queda igual que un «No aplica» de a uno: no verificado, sin verificador y con su motivo.
+    expect(await control(c.id)).toMatchObject({
+      verified: false, verifiedByUserId: null, verifiedAt: null, notApplicableReason: "No hay tránsito peatonal en el sector",
+    })
+    expect((await permiso(permit.id)).version).toBe(permit.version + 1)
+  })
+
+  it("registra UNA sola fila de bitácora para el lote, con la declaración, lo verificado y cada excepción", async () => {
+    const { permit, porNombre } = await conControles(["Control uno", "Control dos", "Control tres"])
+    await service.verifyPermitControlsBatch({
+      permitId: permit.id, expectedVersion: permit.version, ...DECLARACION,
+      verifiedControlIds: [porNombre("Control uno").id, porNombre("Control dos").id],
+      exceptions: [{ controlId: porNombre("Control tres").id, notApplicableReason: "No hay energía que aislar" }],
+    }, APROBADOR)
+
+    const filas = await readModuleHistory(testDb, { module: "permit", entityType: "permit", entityId: permit.id, changeType: "controls_verified_batch" })
+    expect(filas).toHaveLength(1)
+    expect(filas[0]!.actorUserId).toBe(APROBADOR.userId)
+    expect(filas[0]!.reason).toMatch(/2 control\(es\) verificado\(s\).*1 marcado\(s\) como no aplica/)
+    expect(filas[0]!.afterState).toMatchObject({
+      declaration: "Verifiqué en terreno estos controles",
+      verified: [{ description: "Control uno" }, { description: "Control dos" }],
+      exceptions: [{ description: "Control tres", notApplicableReason: "No hay energía que aislar" }],
+    })
+  })
+
+  it("exige la declaración explícita: sin ella no se verifica nada", async () => {
+    const { permit, controls } = await conControles(["Sin declarar uno", "Sin declarar dos"])
+    for (const declaration of [false, undefined]) {
+      await expect(service.verifyPermitControlsBatch({
+        permitId: permit.id, expectedVersion: permit.version, declaration,
+        verifiedControlIds: controls.map((item) => item.id),
+      }, APROBADOR)).rejects.toThrow(/Declara que verificaste/)
+    }
+    expect((await Promise.all(controls.map((item) => control(item.id)))).every((item) => !item.verified)).toBe(true)
+    expect((await permiso(permit.id)).version).toBe(permit.version)
+  })
+
+  it("una excepción sin motivo se rechaza y no deja nada a medias", async () => {
+    const { permit, porNombre } = await conControles(["Excepción uno", "Excepción dos"])
+    await expect(service.verifyPermitControlsBatch({
+      permitId: permit.id, expectedVersion: permit.version, ...DECLARACION,
+      verifiedControlIds: [porNombre("Excepción uno").id],
+      exceptions: [{ controlId: porNombre("Excepción dos").id, notApplicableReason: "  " }],
+    }, APROBADOR)).rejects.toThrow(/por qué no aplica/)
+    expect((await control(porNombre("Excepción uno").id)).verified).toBe(false)
+  })
+
+  it("expectedVersion: si otra persona movió el permiso mientras tanto, el lote se rechaza entero", async () => {
+    const { permit, porNombre } = await conControles(["Versión uno", "Versión dos"])
+    // Otra persona verifica uno de los controles de a uno: sube la versión del permiso.
+    await service.verifyPermitControl({ controlId: porNombre("Versión uno").id, verified: true }, APROBADOR)
+
+    await expect(service.verifyPermitControlsBatch({
+      permitId: permit.id, expectedVersion: permit.version, ...DECLARACION,
+      verifiedControlIds: [porNombre("Versión uno").id, porNombre("Versión dos").id],
+    }, APROBADOR)).rejects.toThrow(/cambió mientras lo editabas/)
+    // «Versión dos» no se tocó y «Versión uno» conserva lo que hizo la otra persona.
+    expect((await control(porNombre("Versión dos").id)).verified).toBe(false)
+    const vigente = await permiso(permit.id)
+    expect(vigente.version).toBe(permit.version + 1)
+    // Con la versión nueva, el lote solo puede cerrar lo que sigue pendiente.
+    await expect(service.verifyPermitControlsBatch({
+      permitId: permit.id, expectedVersion: vigente.version, ...DECLARACION,
+      verifiedControlIds: [porNombre("Versión uno").id, porNombre("Versión dos").id],
+    }, APROBADOR)).rejects.toThrow(/Ya no están pendientes/)
+    expect((await control(porNombre("Versión dos").id)).verified).toBe(false)
+    await service.verifyPermitControlsBatch({
+      permitId: permit.id, expectedVersion: vigente.version, ...DECLARACION,
+      verifiedControlIds: [porNombre("Versión dos").id],
+    }, APROBADOR)
+    expect((await control(porNombre("Versión dos").id)).verified).toBe(true)
+  })
+
+  it("no reescribe un control que otra persona ya declaró «no aplica»", async () => {
+    const { permit, porNombre } = await conControles(["Resuelto por otro", "Pendiente"])
+    await service.verifyPermitControl({ controlId: porNombre("Resuelto por otro").id, verified: false, notApplicableReason: "No aplica a este trabajo" }, APROBADOR)
+    const vigente = await permiso(permit.id)
+    await expect(service.verifyPermitControlsBatch({
+      permitId: permit.id, expectedVersion: vigente.version, ...DECLARACION,
+      verifiedControlIds: [porNombre("Resuelto por otro").id, porNombre("Pendiente").id],
+    }, APROBADOR)).rejects.toThrow(/Ya no están pendientes: «Resuelto por otro»/)
+    expect(await control(porNombre("Resuelto por otro").id)).toMatchObject({ verified: false, notApplicableReason: "No aplica a este trabajo" })
+  })
+
+  it("rechaza controles de otro permiso, un control repetido y un lote vacío", async () => {
+    const uno = await conControles(["Propio uno", "Propio dos"])
+    const otro = await conControles(["Ajeno uno"])
+    await expect(service.verifyPermitControlsBatch({
+      permitId: uno.permit.id, expectedVersion: uno.permit.version, ...DECLARACION,
+      verifiedControlIds: [uno.porNombre("Propio uno").id, otro.porNombre("Ajeno uno").id],
+    }, APROBADOR)).rejects.toThrow(/no pertenece a este permiso/)
+    await expect(service.verifyPermitControlsBatch({
+      permitId: uno.permit.id, expectedVersion: uno.permit.version, ...DECLARACION,
+      verifiedControlIds: [uno.porNombre("Propio uno").id, uno.porNombre("Propio uno").id],
+    }, APROBADOR)).rejects.toThrow(/dos veces/)
+    await expect(service.verifyPermitControlsBatch({
+      permitId: uno.permit.id, expectedVersion: uno.permit.version, ...DECLARACION,
+      verifiedControlIds: [], exceptions: [],
+    }, APROBADOR)).rejects.toThrow(/al menos un control/)
+    expect((await control(otro.porNombre("Ajeno uno").id)).verified).toBe(false)
+  })
+
+  it("exige el permiso de verificar en la faena y no toca permisos terminados", async () => {
+    const { permit, controls } = await conControles(["Permiso uno", "Permiso dos"])
+    const sinVerify = { ...SOLICITANTE, permissions: SOLICITANTE.permissions.filter((item) => item !== "prevention:permits:verify") }
+    await expect(service.verifyPermitControlsBatch({
+      permitId: permit.id, expectedVersion: permit.version, ...DECLARACION,
+      verifiedControlIds: controls.map((item) => item.id),
+    }, sinVerify)).rejects.toThrow(/fuera de alcance/)
+    const otraFaena = { ...APROBADOR, scope: { mode: "some", ids: [WS_OTRA] } as WorksiteScope }
+    await expect(service.verifyPermitControlsBatch({
+      permitId: permit.id, expectedVersion: permit.version, ...DECLARACION,
+      verifiedControlIds: controls.map((item) => item.id),
+    }, otraFaena)).rejects.toThrow(/fuera de alcance/)
+
+    await testDb.update(schema.preventionWorkPermits).set({ status: "cancelled" }).where(eq(schema.preventionWorkPermits.id, permit.id))
+    await expect(service.verifyPermitControlsBatch({
+      permitId: permit.id, expectedVersion: permit.version, ...DECLARACION,
+      verifiedControlIds: controls.map((item) => item.id),
+    }, APROBADOR)).rejects.toThrow(/permiso terminado/)
+  })
+
+  it("los controles verificados en lote cuentan para habilitar igual que los de a uno", async () => {
+    const { permit, controls } = await conControles(["Habilita uno", "Habilita dos"])
+    const antes = await service.evaluatePermitReadiness(permit.id, { ...APROBADOR, permissions: [...APROBADOR.permissions, "prevention:permits:view"] })
+    expect(antes.blockers.filter((item) => item.kind === "control_pending")).toHaveLength(2)
+    await service.verifyPermitControlsBatch({
+      permitId: permit.id, expectedVersion: permit.version, ...DECLARACION,
+      verifiedControlIds: controls.map((item) => item.id),
+    }, APROBADOR)
+    const despues = await service.evaluatePermitReadiness(permit.id, { ...APROBADOR, permissions: [...APROBADOR.permissions, "prevention:permits:view"] })
+    expect(despues.blockers.filter((item) => item.kind === "control_pending")).toHaveLength(0)
   })
 })

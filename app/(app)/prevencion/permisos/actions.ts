@@ -21,6 +21,7 @@ import {
   transitionWorkPermit,
   updatePermitTypeCategory,
   verifyPermitControl,
+  verifyPermitControlsBatch,
   type PermitAccess,
 } from "@/lib/services/prevention-permits"
 import type { ActionState } from "@/lib/validation/prevention"
@@ -118,6 +119,23 @@ export async function verifyPermitControlAction(input: unknown): Promise<ActionS
   const guard = await guardPermission("prevention:permits:verify")
   if (guard.error) return guard.error
   return run(accessFromSession(guard.session), (access) => verifyPermitControl(input, access))
+}
+
+/** PT-6 (D23): verificar en lote los controles pendientes, con declaración y excepciones una por una. */
+export async function verifyPermitControlsBatchAction(input: unknown): Promise<ActionState> {
+  const guard = await guardPermission("prevention:permits:verify")
+  if (guard.error) return guard.error
+  const access = accessFromSession(guard.session)
+  try {
+    const result = await verifyPermitControlsBatch(input, access)
+    revalidatePath(BASE)
+    revalidatePath(`${BASE}/[permitId]`, "page")
+    const verified = `${result.verified} ${result.verified === 1 ? "control verificado" : "controles verificados"}`
+    const exceptions = result.exceptions > 0 ? ` y ${result.exceptions} ${result.exceptions === 1 ? "marcado" : "marcados"} como no aplica` : ""
+    return { ok: true, message: `${verified}${exceptions}.` }
+  } catch (error) {
+    return actionErrorResult(error, "No se pudieron verificar los controles.")
+  }
 }
 
 export async function addPermitIsolationAction(input: unknown): Promise<ActionState> {
