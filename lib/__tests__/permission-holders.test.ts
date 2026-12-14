@@ -133,3 +133,47 @@ describe("listPermissionHolders", () => {
     expect(result.othersCount).toBe(2)
   })
 })
+
+describe("listNoticeOwnerNames", () => {
+  // AR-7: la ficha de una CAPA verificada nombra a quien recibe el aviso de cierre (`capa_close`, local primero),
+  // no a todos los que tienen el permiso.
+  beforeEach(async () => {
+    await inMemoryDb.insert(schema.permissions).values({ id: "perm-capa-close", name: "prevention:capa:close", module: "prevention", description: "Cerrar CAPA" })
+    await inMemoryDb.insert(schema.rolePermissions).values([
+      { roleId: "role-faena", permissionId: "perm-capa-close" },
+      { roleId: "role-global", permissionId: "perm-capa-close" },
+    ])
+  })
+
+  it("con titulares locales nombra sólo a esos: el global no recibe el aviso", async () => {
+    await grantRole("u-ana", "role-faena")
+    await inMemoryDb.insert(schema.worksiteUsers).values({ userId: "u-ana", worksiteId: "ws-1" })
+    await grantRole("u-luis", "role-global")
+    const { listNoticeOwnerNames } = await import("@/lib/services/permission-holders")
+
+    expect(await listNoticeOwnerNames({ rule: "capa_close", worksiteId: "ws-1" })).toEqual(["Ana Pérez"])
+    // `listPermissionHolders` junta ambos: es justo lo que la ficha no debe decir.
+    const { listPermissionHolders } = await import("@/lib/services/permission-holders")
+    const all = await listPermissionHolders({ permission: "prevention:capa:close", worksiteId: "ws-1" })
+    expect(all.holders.map((holder) => holder.name)).toEqual(["Ana Pérez", "Luis Soto"])
+  })
+
+  it("sin titulares locales escala a los globales", async () => {
+    await grantRole("u-luis", "role-global")
+    const { listNoticeOwnerNames } = await import("@/lib/services/permission-holders")
+
+    expect(await listNoticeOwnerNames({ rule: "capa_close", worksiteId: "ws-1" })).toEqual(["Luis Soto"])
+  })
+
+  it("excluye a quien mira y a quien verificó, sin inactivos, y no sube de nivel por excluir", async () => {
+    await grantRole("u-ana", "role-faena")
+    await grantRole("u-sin", "role-faena")
+    await grantRole("u-inactivo", "role-faena")
+    for (const userId of ["u-ana", "u-sin", "u-inactivo"]) await inMemoryDb.insert(schema.worksiteUsers).values({ userId, worksiteId: "ws-1" })
+    await grantRole("u-luis", "role-global")
+    const { listNoticeOwnerNames } = await import("@/lib/services/permission-holders")
+
+    expect(await listNoticeOwnerNames({ rule: "capa_close", worksiteId: "ws-1", exclude: ["u-ana", null] })).toEqual(["Sin Permiso"])
+    expect(await listNoticeOwnerNames({ rule: "capa_close", worksiteId: "ws-1", exclude: ["u-ana", "u-sin"] })).toEqual([])
+  })
+})

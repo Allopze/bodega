@@ -28,6 +28,15 @@ export interface CapaReminderResult {
 /** Tope por corrida: acota memoria y latencia sin perder acciones (se retoman en la siguiente). */
 const MAX_ACTIONS_PER_RUN = 2000
 
+/**
+ * Verificada y a la espera de que la cierre `capa_close`. Las de origen PPA quedan fuera: el cierre es del PPA
+ * (`closePpa`), que no transiciona la CAPA, y el motor genérico no la deja cerrar; avisar «por cerrar» a quien
+ * tiene `capa:close` sería mandarlo a una ficha donde no puede actuar.
+ */
+function awaitsCapaClose(action: { status: string; sourceType: string }): boolean {
+  return action.status === "verified" && action.sourceType !== "ppa"
+}
+
 export async function runPreventionCapaReminders(): Promise<CapaReminderResult> {
   // Contador de entidades omitidas por error: viaja en el JSON del cron para
   // que una corrida degradada sea visible en vez de parecer exitosa.
@@ -40,6 +49,7 @@ export async function runPreventionCapaReminders(): Promise<CapaReminderResult> 
     id: preventionCapaActions.id,
     code: preventionCapaActions.code,
     status: preventionCapaActions.status,
+    sourceType: preventionCapaActions.sourceType,
     worksiteId: preventionCapaActions.worksiteId,
     targetDate: preventionCapaActions.targetDate,
     responsibleUserId: preventionCapaActions.responsibleUserId,
@@ -73,8 +83,10 @@ export async function runPreventionCapaReminders(): Promise<CapaReminderResult> 
   const manageByWs = new Map<string, string[]>()
   // AR-7: a quien le toca cerrar una verificada es el dueño de la faena (local y luego global), el mismo reparto del
   // aviso inmediato de la transición; con `getUserIdsWithPermissionForWorksite` el cron avisaría además a los globales.
+  // Una CAPA nacida de un PPA no entra: su cierre lo conduce el PPA y el motor genérico la rechaza (`assertNotPpaDriven`),
+  // así que `capa_close` no tiene nada que cerrar ahí.
   const closeOwnersByWs = new Map<string, string[]>()
-  await Promise.all([...new Set(actions.filter((a) => a.status === "verified").map((a) => a.worksiteId))].map(async (wsId) => {
+  await Promise.all([...new Set(actions.filter(awaitsCapaClose).map((a) => a.worksiteId))].map(async (wsId) => {
     closeOwnersByWs.set(wsId, await resolveWorksiteOwners("capa_close", wsId))
   }))
   await Promise.all(uniqueWorksiteIds.map(async (wsId) => {
@@ -122,7 +134,7 @@ export async function runPreventionCapaReminders(): Promise<CapaReminderResult> 
 
       // AR-7: verificada y sin cerrar, espera a quien cierra (no a quien verificó: no puede, segregación).
       // Misma llave que el aviso inmediato de la transición (`prevention-capa-notify`).
-      if (action.status === "verified") {
+      if (awaitsCapaClose(action)) {
         pendingCloseActions++
         const closers = (closeOwnersByWs.get(action.worksiteId) ?? []).filter((id) => id !== action.verifiedByUserId)
         closers.forEach((id) => notified.add(id))

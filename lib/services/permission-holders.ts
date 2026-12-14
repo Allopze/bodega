@@ -2,6 +2,7 @@ import { asc, eq, and, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { users } from "@/db/schema"
 import { SYSTEM_PERMISSIONS } from "@/lib/auth/system-rbac"
+import { resolveWorksiteOwners, type NoticeOwnerRule } from "@/lib/services/notification-owners"
 import {
   getUserIdsWithPermission,
   getUserIdsWithPermissionForWorksite,
@@ -62,4 +63,29 @@ export async function listPermissionHolders(args: {
     holders: others.slice(0, args.limit ?? 6),
     othersCount: others.length,
   }
+}
+
+/**
+ * Nombres de quienes reciben el aviso de `rule` en la faena: el mismo reparto de `resolveWorksiteOwners` (titulares
+ * de la faena y, sólo si no hay, los globales). Es lo que hay que decir en pantalla cuando se promete «lo recibe X»:
+ * `listPermissionHolders` junta locales y globales y nombraría a quien no recibe el aviso.
+ */
+export async function listNoticeOwnerNames(args: {
+  rule: NoticeOwnerRule
+  worksiteId: string
+  /** Quien mira la pantalla, quien actuó antes: no cuentan como dueños. */
+  exclude?: readonly (string | null | undefined)[]
+  limit?: number
+}): Promise<string[]> {
+  const ids = await resolveWorksiteOwners(args.rule, args.worksiteId, {
+    exclude: (args.exclude ?? []).filter((id): id is string => Boolean(id)),
+  })
+  if (ids.length === 0) return []
+  const rows = await db
+    .select({ name: users.name })
+    .from(users)
+    .where(and(inArray(users.id, ids), eq(users.isActive, true)))
+    .orderBy(asc(users.name))
+    .limit(args.limit ?? 6)
+  return rows.map((row) => row.name)
 }

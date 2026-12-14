@@ -100,6 +100,16 @@ describe("cola operacional — CAPA por estado (IC-4)", () => {
     expect(byId(await capas(session(otro, ["prevention:capa:close"])), verificadaPorJefa)).toBeDefined()
   })
 
+  it("una CAPA de PPA verificada no ofrece «Cerrar» (la cierra el PPA y el motor genérico la rechaza), ni con la excepción", async () => {
+    const dePpa = await addCapa({ status: "verified", verifiedBy: otro, sourceType: "ppa" })
+    const manual = await addCapa({ status: "verified", verifiedBy: otro })
+    for (const permissions of [["prevention:capa:close"], ["prevention:capa:close", "prevention:capa:override_segregation"]]) {
+      const items = await capas(session(jefa, permissions))
+      expect(byId(items, dePpa)).toBeUndefined()
+      expect(byId(items, manual)).toMatchObject({ ctaLabel: "Cerrar" })
+    }
+  })
+
   it("una CAPA de PPA no segrega por persona", async () => {
     const ppa = await addCapa({ status: "pending_verification", createdBy: jefa, sourceType: "ppa" })
     expect(byId(await capas(session(jefa, ["prevention:capa:verify"])), ppa)).toBeDefined()

@@ -6,7 +6,7 @@ import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { MetaBadge } from "@/components/states/state-badge"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
-import { listPermissionHolders } from "@/lib/services/permission-holders"
+import { listNoticeOwnerNames } from "@/lib/services/permission-holders"
 import { getCapaActionBundle, listAssignableCapaUsers, listCapaWorksites, type CapaStatus } from "@/lib/services/prevention-capa"
 import {
   capaChangeTypeLabel,
@@ -56,10 +56,12 @@ export default async function CapaDetailPage({ params }: { params: Promise<{ id:
     }),
     listCapaWorksites({ scope, permissions: session.user.permissions }),
   ])
-  // AR-7: una CAPA verificada espera el cierre de alguien que no la verificó: se dice quién.
-  const closerNames = bundle.action.status === "verified"
-    ? (await listPermissionHolders({ permission: "prevention:capa:close", worksiteId: bundle.action.worksiteId, excludeUserId: session.user.id, limit: 10 }))
-      .holders.filter((holder) => holder.id !== bundle.action.verifiedByUserId).slice(0, 6).map((holder) => holder.name)
+  // AR-7: una CAPA verificada espera el cierre de alguien que no la verificó: se dice quién, los mismos a quienes
+  // les llega el aviso (`resolveWorksiteOwners`). Una de PPA no se cierra aquí: la cierra su PPA.
+  const closerNames = bundle.action.status === "verified" && bundle.action.sourceType !== "ppa"
+    ? await listNoticeOwnerNames({
+      rule: "capa_close", worksiteId: bundle.action.worksiteId, exclude: [session.user.id, bundle.action.verifiedByUserId],
+    })
     : []
   const worksiteName = worksites.find((item) => item.id === bundle.action.worksiteId)?.name ?? bundle.action.worksiteId
   const userName = new Map(users.map((item) => [item.id, item.name]))
