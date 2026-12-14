@@ -182,8 +182,9 @@ export function withRe20TaskStatus(data: Re20Data, taskId: string, status: Re20T
  * Fusión de tres vías del expediente (IR-12, F55). Antes sólo se miraba la sección de primer nivel: si otra persona
  * completaba una tarea y tú otra (`tasks`), o ella escribía el clima y tú la jefatura (`preliminary`), el expediente
  * pedía elegir «qué conservar» de cosas que no eran tuyas. Ahora se baja al dato: dentro de una sección los objetos se
- * fusionan campo por campo y las listas de elementos con `id` (tareas, medidas, evidencias, hechos del árbol), elemento
- * por elemento. Sólo es conflicto lo que ambos lados cambiaron a la vez y de forma distinta.
+ * fusionan campo por campo y las listas de elementos con `id` (tareas, medidas, evidencias), elemento por elemento. Sólo
+ * es conflicto lo que ambos lados cambiaron a la vez y de forma distinta, y las secciones con reglas que cruzan sus listas
+ * (el árbol de causas, el verificador de las medidas) se cuidan abajo.
  */
 type Merge3 = { value: unknown; conflict: boolean }
 
@@ -225,6 +226,15 @@ function mergeIdLists(before: IdItem[], local: IdItem[], remote: IdItem[]): Merg
   return { value: order.map((id) => merged.get(id)), conflict: false }
 }
 
+/** Un solo dato: sólo lo que cambió de un lado se fusiona; si ambos cambiaron distinto, es conflicto. */
+function mergeAtomic(before: unknown, local: unknown, remote: unknown): Merge3 {
+  const localChanged = stableJson(local) !== stableJson(before)
+  const remoteChanged = stableJson(remote) !== stableJson(before)
+  if (!localChanged) return { value: remote, conflict: false }
+  if (!remoteChanged || stableJson(local) === stableJson(remote)) return { value: local, conflict: false }
+  return { value: remote, conflict: true }
+}
+
 function merge3(before: unknown, local: unknown, remote: unknown): Merge3 {
   const localChanged = stableJson(local) !== stableJson(before)
   const remoteChanged = stableJson(remote) !== stableJson(before)
@@ -248,16 +258,35 @@ function merge3(before: unknown, local: unknown, remote: unknown): Merge3 {
 }
 
 /**
+ * Secciones con una regla que cruza sus listas: fusionadas por elemento pueden quedar inválidas sin que nadie haya
+ * chocado (el servidor las rechazaría al guardar). El árbol de causas es un solo dato: borrar un hecho y apuntar una
+ * relación hacia él son cambios de lados distintos que juntos rompen `validateRe20CausalGraph`.
+ */
+const ATOMIC_SECTIONS: ReadonlySet<string> = new Set(["causalTree"])
+
+/**
+ * Reglas entre campos que la fusión por elemento no ve. Medidas: el verificador es distinto del responsable
+ * (INV.DEF.ACC!B112, `re20PublicDataSchema`); una persona que lo pone de verificador y otra de responsable, sobre la
+ * misma persona, dejan una medida inválida.
+ */
+const CROSS_FIELD_CLASH: Record<string, (value: unknown) => boolean> = {
+  measures: (value) => Array.isArray(value) && value.some((measure) => isPlainObject(measure)
+    && typeof measure.responsibleUserId === "string" && measure.responsibleUserId !== "" && measure.responsibleUserId === measure.verifierUserId),
+}
+
+/**
  * Fusión de tres vías: lo que sólo cambió aquí se conserva, lo que sólo cambió en el servidor se adopta, y lo que
  * cambió en ambos lados de forma distinta queda como conflicto de su sección (se muestra la versión del servidor hasta
- * que la persona elija).
+ * que la persona elija). Si lo fusionado rompe una regla que ningún lado rompía por sí solo, también es conflicto.
  */
 export function mergeWorkspaceDraft(base: Record<string, unknown>, local: Record<string, unknown>, remote: Record<string, unknown>) {
   const merged: Record<string, unknown> = {}
   const conflicts: Re20Conflict[] = []
   for (const key of new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(remote)])) {
-    const part = merge3(base[key], local[key], remote[key])
-    if (part.conflict) {
+    const part = ATOMIC_SECTIONS.has(key) ? mergeAtomic(base[key], local[key], remote[key]) : merge3(base[key], local[key], remote[key])
+    const clash = CROSS_FIELD_CLASH[key]
+    const breaksRule = !part.conflict && clash !== undefined && clash(part.value) && !clash(local[key]) && !clash(remote[key])
+    if (part.conflict || breaksRule) {
       merged[key] = copyJson(remote[key])
       conflicts.push({ section: key, base: base[key], local: local[key], remote: remote[key] })
     } else {

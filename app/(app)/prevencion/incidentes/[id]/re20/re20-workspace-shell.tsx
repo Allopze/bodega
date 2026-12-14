@@ -152,7 +152,8 @@ export function Re20WorkspaceShell(props: Re20WorkspaceProps) {
 
         {committeeStage && <Re20CommitteePart ws={ws} view={committeeStage} />}
 
-        {!closed && <Re20NextStep ws={ws} views={views} />}
+        {/* El «Siguiente paso» del caso es el del equipo investigador (p. ej. la etapa 1) y contradiría «Tu parte». */}
+        {!closed && !committeeStage && <Re20NextStep ws={ws} views={views} />}
 
         <Re20StageNav ws={ws} views={views} />
 

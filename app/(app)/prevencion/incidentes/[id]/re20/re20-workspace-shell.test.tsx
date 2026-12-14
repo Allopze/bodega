@@ -136,10 +136,23 @@ describe("Re20WorkspaceShell", () => {
       expect(screen.getByRole("heading", { level: 3, name: /^3\. DIAT/ })).toBeTruthy()
     })
 
+    it("no le muestra el «Siguiente paso» del equipo investigador, que lo mandaría a la etapa 1 y contradice «Tu parte»", () => {
+      render(<Re20WorkspaceShell {...committee()} />)
+      expect(screen.queryByRole("heading", { name: /^Siguiente paso:/ })).toBeNull()
+      expect(screen.queryByRole("button", { name: /^Ir a aviso y preliminar|^Completar /i })).toBeNull()
+      expect(screen.getByText("Tu parte: reunión post accidente y seguimiento")).toBeTruthy()
+    })
+
+    it("si el seguimiento no aplica al evento, el «Siguiente paso» sigue viéndose", () => {
+      render(<Re20WorkspaceShell {...committee({ incident: { ...props().incident, eventType: "commute_accident" } })} />)
+      expect(screen.getByRole("heading", { name: /^Siguiente paso:/ })).toBeTruthy()
+    })
+
     it("quien no es solo del comité abre en el primer paso pendiente y no ve el rótulo", () => {
       render(<Re20WorkspaceShell {...props({ initialStage: null })} />)
       expect(screen.getByRole("heading", { level: 3, name: /^1\. Aviso y preliminar/ })).toBeTruthy()
       expect(screen.queryByText("Tu parte: reunión post accidente y seguimiento")).toBeNull()
+      expect(screen.getByRole("heading", { name: /^Siguiente paso:/ })).toBeTruthy()
     })
 
     it("si el seguimiento no aplica al evento no rotula ni mueve el expediente", () => {
