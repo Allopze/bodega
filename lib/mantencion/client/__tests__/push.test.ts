@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import { clearPushOwner, getPushConfig, PUSH_URL, readPushOwner, registerPush, unregisterPush, writePushOwner } from "../push"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const accounts = vi.hoisted(() => ({ getAccount: vi.fn(async (_userId: string): Promise<{ token: string } | null> => null) }))
+vi.mock("../accounts", () => ({ getAccount: accounts.getAccount }))
+
+import { clearPushOwner, getPushConfig, PUSH_URL, readPushOwner, registerPush, releaseMantPush, unregisterPush, writePushOwner } from "../push"
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
 const fetchReturning = (response: Response | Error) => vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => {
@@ -76,5 +80,105 @@ describe("marca de a nombre de quién quedó la suscripción de este teléfono",
     expect(readPushOwner()).toBeNull()
     expect(() => writePushOwner("u1")).not.toThrow()
     vi.restoreAllMocks()
+  })
+})
+
+/** Un teléfono con push: la app del mecánico tiene su worker registrado y, si se pide, una suscripción. */
+function phoneWith(subscription: { endpoint: string; unsubscribe: () => Promise<boolean> } | null) {
+  const getRegistration = vi.fn(async (_scope?: string) => ({ pushManager: { getSubscription: async () => subscription } }))
+  Object.defineProperty(navigator, "serviceWorker", { value: { getRegistration }, configurable: true })
+  Object.defineProperty(window, "PushManager", { value: class {}, configurable: true })
+  Object.defineProperty(window, "Notification", { value: class {}, configurable: true })
+  return { getRegistration }
+}
+
+describe("cambiar de cuenta o salir: los avisos al teléfono de quien se va (AV-5)", () => {
+  const ENDPOINT = "https://fcm.googleapis.com/fcm/send/telefono-del-mecanico"
+  let unsubscribed: string[]
+  const subscription = () => ({ endpoint: ENDPOINT, unsubscribe: async () => { unsubscribed.push("navegador"); return true } })
+
+  beforeEach(() => {
+    localStorage.clear()
+    unsubscribed = []
+    accounts.getAccount.mockReset().mockImplementation(async (userId: string) => ({ token: `token-de-${userId}` }))
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 })))
+  })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  const lastCall = () => vi.mocked(fetch).mock.calls.at(-1) as [string, RequestInit]
+
+  it("quita la suscripción del teléfono, borra la marca y da de baja en el servidor con la credencial de quien la activó", async () => {
+    const { getRegistration } = phoneWith(subscription())
+    writePushOwner("u-ana")
+
+    // Se va Beto (la cuenta activa), pero los avisos eran de Ana: se da de baja con la credencial de Ana.
+    await releaseMantPush("u-beto")
+
+    expect(getRegistration).toHaveBeenCalledWith("/m/mantencion")
+    expect(unsubscribed).toEqual(["navegador"])
+    expect(readPushOwner()).toBeNull()
+    const [url, init] = lastCall()
+    expect(url).toBe(PUSH_URL)
+    expect(init).toMatchObject({ method: "DELETE", headers: { Authorization: "Bearer token-de-u-ana" } })
+    expect(JSON.parse(init.body as string)).toEqual({ endpoint: ENDPOINT })
+  })
+
+  it("sin marca, usa la credencial de la cuenta que se va", async () => {
+    phoneWith(subscription())
+    await releaseMantPush("u-beto")
+    expect(lastCall()[1]).toMatchObject({ method: "DELETE", headers: { Authorization: "Bearer token-de-u-beto" } })
+  })
+
+  it("sin suscripción en el teléfono no hay nada que dar de baja", async () => {
+    phoneWith(null)
+    writePushOwner("u-ana")
+    await releaseMantPush("u-ana")
+    expect(fetch).not.toHaveBeenCalled()
+    expect(readPushOwner()).toBeNull()
+  })
+
+  it("si no se sabe de quién eran, igual la quita del teléfono (el servicio de push la dará de baja solo)", async () => {
+    phoneWith(subscription())
+    await releaseMantPush(null)
+    expect(unsubscribed).toEqual(["navegador"])
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it("si la cuenta ya no está en el teléfono, quita la suscripción y no llama al servidor", async () => {
+    phoneWith(subscription())
+    accounts.getAccount.mockResolvedValue(null)
+    await releaseMantPush("u-ana")
+    expect(unsubscribed).toEqual(["navegador"])
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it("en un navegador sin push no toca nada", async () => {
+    const getRegistration = vi.fn()
+    Object.defineProperty(navigator, "serviceWorker", { value: { getRegistration }, configurable: true })
+    delete (window as unknown as Record<string, unknown>).PushManager
+    delete (window as unknown as Record<string, unknown>).Notification
+    await releaseMantPush("u-ana")
+    expect(getRegistration).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it("sin señal o con un error del servidor no lanza: el cambio de cuenta sigue", async () => {
+    phoneWith(subscription())
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch") }))
+    await expect(releaseMantPush("u-ana")).resolves.toBeUndefined()
+    expect(unsubscribed).toEqual(["navegador"])
+
+    phoneWith(subscription())
+    accounts.getAccount.mockRejectedValue(new Error("IndexedDB bloqueado"))
+    await expect(releaseMantPush("u-ana")).resolves.toBeUndefined()
+  })
+
+  it("si el servidor no contesta, no bloquea: sigue al vencer el tope de tiempo", async () => {
+    phoneWith(subscription())
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)))
+    const started = Date.now()
+    await releaseMantPush("u-ana", 30)
+    expect(Date.now() - started).toBeLessThan(1_000)
+    expect(unsubscribed).toEqual(["navegador"])
   })
 })

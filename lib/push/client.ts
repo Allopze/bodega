@@ -147,6 +147,22 @@ export function waitForActiveWorker(registration: ServiceWorkerRegistration, tim
   })
 }
 
+/**
+ * Espera `work` como mucho `ms` y NUNCA lanza: para las limpiezas de «mejor esfuerzo» (quitar los avisos al cerrar sesión o
+ * cambiar de cuenta) que no pueden retrasar ni impedir la salida. Si `work` no termina a tiempo se sigue sin él.
+ */
+export async function bestEffort(work: () => Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const cap = new Promise<void>((resolve) => { timer = setTimeout(resolve, ms) })
+  try {
+    await Promise.race([work(), cap])
+  } catch {
+    /* mejor esfuerzo: quien llama ya no depende del resultado */
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** Texto del motivo de un alta que no prosperó, en el vocabulario de quien usa la app. */
 export function subscribeFailureMessage(reason: SubscribeFailure): string {
   switch (reason) {

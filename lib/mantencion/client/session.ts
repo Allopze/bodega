@@ -1,4 +1,5 @@
 import { getSession, signOut } from "next-auth/react"
+import { bestEffort } from "@/lib/push/client"
 
 /** Dónde vuelve el mecánico después de entrar con otra cuenta. */
 export const MANT_LOGIN_URL = "/m/mantencion/entrar"
@@ -21,6 +22,19 @@ export async function clearShellCache(): Promise<void> {
 }
 
 /**
+ * El teléfono deja de recibir los avisos (web push) de la cuenta que se va: en un teléfono compartido no deben seguir
+ * sonando cuando entre otra persona. Mejor esfuerzo y con tope de tiempo (`releaseMantPush`); imports dinámicos para no
+ * cargar IndexedDB ni el push donde no hacen falta.
+ */
+async function releasePushOfActiveAccount(): Promise<void> {
+  // Tope propio (un poco mayor que el de `releaseMantPush`) porque también cubre la lectura de la cuenta activa.
+  await bestEffort(async () => {
+    const [{ getActiveAccountId }, { releaseMantPush }] = await Promise.all([import("./accounts"), import("./push")])
+    await releaseMantPush(await getActiveAccountId())
+  }, 3_000)
+}
+
+/**
  * Cierra la sesión y manda al login propio de la app (no al de la plataforma).
  *
  * No toca la cola, los borradores ni las cuentas del dispositivo: eso vive en
@@ -31,6 +45,7 @@ export async function clearShellCache(): Promise<void> {
  */
 export async function signOutToMantLogin(): Promise<void> {
   try {
+    await releasePushOfActiveAccount()
     await signOut({ redirect: false })
     for (let attempt = 0; attempt < 5; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 400))

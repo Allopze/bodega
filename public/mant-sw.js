@@ -266,12 +266,20 @@ self.addEventListener("sync", (event) => {
  * mensaje push muestre una notificación: si no, el sistema pone una genérica («este sitio se actualizó en segundo
  * plano»). Por eso, aunque el contenido no se entienda, siempre se muestra algo.
  *
- * `url` sólo se acepta si es una ruta propia (empieza con «/», sin «//» ni «\»): nada que el servidor, o quien lo
- * suplante, mande puede abrir otro sitio desde el aviso.
+ * `url` sólo se acepta si es una ruta propia (resuelta con `new URL` contra el origen, ver `safeNoticeUrl`): nada que el
+ * servidor, o quien lo suplante, mande puede abrir otro sitio desde el aviso.
  */
 function safeNoticeUrl(raw) {
   if (typeof raw !== "string" || raw.charAt(0) !== "/" || raw.charAt(1) === "/" || raw.indexOf("\\") !== -1) return APP_PATH
-  return raw
+  try {
+    // Se resuelve como lo hará el navegador: éste quita tabuladores y saltos de línea, así que «/\t/evil.com» pasa el filtro de arriba
+    // y se vuelve «//evil.com». Lo que decide es el origen resultante; se entrega la ruta ya normalizada.
+    const resolved = new URL(raw, self.location.origin)
+    if (resolved.origin !== self.location.origin) return APP_PATH
+    return resolved.pathname + resolved.search + resolved.hash
+  } catch {
+    return APP_PATH
+  }
 }
 
 self.addEventListener("push", (event) => {

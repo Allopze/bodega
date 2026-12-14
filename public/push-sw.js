@@ -21,11 +21,18 @@ const DEFAULT_PATH = "/dashboard"
 self.addEventListener("install", () => { self.skipWaiting() })
 self.addEventListener("activate", (event) => { event.waitUntil(self.clients.claim()) })
 
-/* `url` sólo se acepta si es una ruta propia (empieza con «/», sin «//» ni «\\»): nada que el servidor, o quien lo
- * suplante, mande puede abrir otro sitio desde el aviso. */
+/* `url` sólo se acepta si es una ruta PROPIA. No basta mirar los primeros caracteres: el analizador de URL quita tabuladores y
+ * saltos de línea, así que «/\t/evil.com» pasa un filtro de «empieza con / y no con //» y se resuelve a «//evil.com». Por eso
+ * se resuelve igual que lo hará el navegador y se exige que el origen sea el nuestro; se entrega la ruta ya normalizada. */
 function safeNoticeUrl(raw) {
   if (typeof raw !== "string" || raw.charAt(0) !== "/" || raw.charAt(1) === "/" || raw.indexOf("\\") !== -1) return DEFAULT_PATH
-  return raw
+  try {
+    const resolved = new URL(raw, self.location.origin)
+    if (resolved.origin !== self.location.origin) return DEFAULT_PATH
+    return resolved.pathname + resolved.search + resolved.hash
+  } catch {
+    return DEFAULT_PATH
+  }
 }
 
 /* El servidor manda `{ v, kind, title, body, url, tag }`. El navegador exige que cada push muestre una notificación (si
