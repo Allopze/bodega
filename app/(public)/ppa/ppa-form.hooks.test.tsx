@@ -154,6 +154,10 @@ describe("usePpaForm: el avance sobrevive a la recarga (OFF-6, D52)", () => {
     await act(async () => { result.current.doSubmit() })
     expect(enqueue).toHaveBeenCalledTimes(1)
     expect(result.current.savedOffline).toBe(true)
+    // F24: la pantalla de «guardado» lee la cola por la clave del envío que se encoló, no por otra.
+    const queued = enqueue.mock.calls[0]![0] as { clientSubmissionId: string }
+    expect(queued.clientSubmissionId).toBeTruthy()
+    expect(result.current.savedSubmissionId).toBe(queued.clientSubmissionId)
     expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull()
 
     act(() => result.current.setTipoTrabajo("operador"))

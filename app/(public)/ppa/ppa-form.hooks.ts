@@ -70,6 +70,8 @@ interface UsePpaFormReturn {
   resolvedWorksiteName: string
   online: boolean
   savedOffline: boolean
+  /** Clave del envío que quedó en la cola sin señal: la pantalla de «guardado» lee por ella si llegó (F24). */
+  savedSubmissionId: string | null
   err: (k: string) => string | undefined
   handleVerifyRut: () => Promise<boolean>
   /** D19: el modo manual existe sólo si un enlace acreditó una faena (este abierto o recordado en el teléfono). */
@@ -144,7 +146,7 @@ export function usePpaForm({
   const [errors, setErrors] = React.useState<Record<string, string[]>>({})
   const [confirmOpen, setConfirmOpen] = React.useState(false)
   const [stopReasons, setStopReasons] = React.useState<PpaStopReason[]>([])
-  const [savedOffline, setSavedOffline] = React.useState(false)
+  const [savedSubmissionId, setSavedSubmissionId] = React.useState<string | null>(null)
 
   // La acción pública de verificación por RUT no devuelve el nombre de la
   // faena (minimización de PII — ver findWorkerByRutAction), solo su id.
@@ -266,8 +268,8 @@ export function usePpaForm({
   // flag de estado local evita la navegación por completo (no se usa
   // history.pushState: escribir el historial fuera de next/navigation puede
   // desincronizar el estado interno del router de App Router).
-  function showOfflineSaved() {
-    setSavedOffline(true)
+  function showOfflineSaved(submissionId: string) {
+    setSavedSubmissionId(submissionId)
   }
 
   function doSubmit() {
@@ -293,7 +295,7 @@ export function usePpaForm({
           { duration: 6000, id: TOAST_ID },
         )
         draftRef.current.clear()
-        showOfflineSaved()
+        showOfflineSaved(payload.clientSubmissionId)
         return
       }
 
@@ -327,7 +329,7 @@ export function usePpaForm({
           { duration: 6000, id: TOAST_ID },
         )
         draftRef.current.clear()
-        showOfflineSaved()
+        showOfflineSaved(payload.clientSubmissionId)
       }
     })
   }
@@ -375,7 +377,8 @@ export function usePpaForm({
     errors, confirmOpen, setConfirmOpen,
     stopReasons, pending,
     resolvedWorksiteName, online,
-    savedOffline,
+    savedOffline: savedSubmissionId !== null,
+    savedSubmissionId,
     err,
     handleVerifyRut: identity.handleVerifyRut,
     onSubmit,

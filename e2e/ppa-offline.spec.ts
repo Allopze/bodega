@@ -156,6 +156,10 @@ test.describe("PPA Digital — sincronización tras reconexión", () => {
     await expect(
       page.getByRole("button", { name: "Enviar ahora" }),
     ).not.toBeVisible({ timeout: 15_000 })
+
+    // PPA-5 (F24): la pantalla lee SU envío de la cola y avisa que llegó, con el enlace a su resultado.
+    await expect(page.getByText("Tu PPA llegó")).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole("link", { name: "Ver el resultado" })).toHaveAttribute("href", /\/ppa\/result\//)
   })
 
   test("múltiples PPAs offline se sincronizan", async ({ page, context }) => {
@@ -198,6 +202,9 @@ test.describe("PPA Digital — sincronización tras reconexión", () => {
     await expect(
       page.getByRole("button", { name: "Enviar ahora" }),
     ).not.toBeVisible({ timeout: 15_000 })
+
+    // PPA-5: con dos en la cola, la pantalla sigue el segundo (el de esta persona) y lo da por llegado.
+    await expect(page.getByText("Tu PPA llegó")).toBeVisible({ timeout: 15_000 })
   })
 })
 

@@ -47,7 +47,7 @@ function PpaFormInner(props: PpaFormProps & { onRequestNewSubmission: () => void
     comp, setComp,
     confirmOpen, setConfirmOpen,
     stopReasons, pending,
-    resolvedWorksiteName, online, savedOffline,
+    resolvedWorksiteName, online, savedOffline, savedSubmissionId,
     err,
     handleVerifyRut, onSubmit, toggleManual, doSubmit, resetIdentity,
   } = usePpaForm(props)
@@ -97,7 +97,7 @@ function PpaFormInner(props: PpaFormProps & { onRequestNewSubmission: () => void
   // El submit offline muestra la confirmación inline en vez de navegar — ver
   // el comentario de showOfflineSaved() en ppa-form.hooks.ts para el porqué.
   if (savedOffline) {
-    return <OfflineSavedMessage onRequestNew={onRequestNewSubmission} />
+    return <OfflineSavedMessage onRequestNew={onRequestNewSubmission} submissionId={savedSubmissionId ?? undefined} />
   }
 
   return (

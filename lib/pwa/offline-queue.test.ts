@@ -13,6 +13,7 @@ import {
   purgeExpiredPpas,
   requeueNetworkFailedPpas,
   countUnsentPpas,
+  ppaDeliveryOf,
   MAX_PPA_AGE_DAYS,
 } from "./offline-queue"
 
@@ -304,6 +305,46 @@ describe("requeueNetworkFailedPpas / countUnsentPpas", () => {
     await updatePpaStatus(e.id, { status: "synced" })
     expect(await countUnsentPpas()).toBe(3)
     expect(await countPendingPpas()).toBe(1)
+  })
+})
+
+/** F24: lo que el trabajador ve de SU envío guardado sin señal. */
+describe("ppaDeliveryOf", () => {
+  it("un ítem que ya no está en la cola es `unknown`: ni llegó ni falló, se tolera", () => {
+    expect(ppaDeliveryOf(undefined)).toEqual({ state: "unknown" })
+  })
+
+  it("pendiente, en vuelo y rendido por red siguen «en camino»; «Sin conexión» no es un motivo que mostrar", async () => {
+    const pending = await enqueuePpa({ a: 1 })
+    expect(ppaDeliveryOf(pending)).toEqual({ state: "pending", lastError: undefined })
+
+    const syncing = (await (async () => { await updatePpaStatus(pending.id, { status: "syncing" }); return getPpaById(pending.id) })())!
+    expect(ppaDeliveryOf(syncing).state).toBe("pending")
+
+    await updatePpaStatus(pending.id, { status: "failed", failureKind: "network", lastError: "Sin conexión" })
+    expect(ppaDeliveryOf((await getPpaById(pending.id))!)).toEqual({ state: "pending", lastError: undefined })
+
+    // Otro motivo (p. ej. cuota agotada) sí se muestra.
+    await updatePpaStatus(pending.id, { status: "pending", lastError: "Intenta de nuevo en 5 minutos." })
+    expect(ppaDeliveryOf((await getPpaById(pending.id))!)).toEqual({ state: "pending", lastError: "Intenta de nuevo en 5 minutos." })
+  })
+
+  it("sincronizado = llegó, con el token del resultado", async () => {
+    const item = await enqueuePpa({ a: 1 })
+    await updatePpaStatus(item.id, { status: "synced", token: "tok-1" })
+    expect(ppaDeliveryOf((await getPpaById(item.id))!)).toEqual({ state: "arrived", token: "tok-1" })
+  })
+
+  it("rechazado por el servidor = rechazado, con su motivo; uno viejo sin `failureKind` también", async () => {
+    const item = await enqueuePpa({ a: 1 })
+    await updatePpaStatus(item.id, { status: "failed", failureKind: "rejected", lastError: "Este enlace no acredita la faena." })
+    expect(ppaDeliveryOf((await getPpaById(item.id))!)).toEqual({ state: "rejected", reason: "Este enlace no acredita la faena." })
+
+    await updatePpaStatus(item.id, { failureKind: undefined, lastError: "RUT inválido" })
+    expect(ppaDeliveryOf((await getPpaById(item.id))!)).toEqual({ state: "rejected", reason: "RUT inválido" })
+
+    await updatePpaStatus(item.id, { lastError: undefined })
+    expect(ppaDeliveryOf((await getPpaById(item.id))!).state).toBe("rejected")
   })
 })
 

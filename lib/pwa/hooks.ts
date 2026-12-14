@@ -18,10 +18,13 @@ import {
   countUnsentPpas,
   getUnsentPpas,
   getAllPpas,
+  getPpaById,
+  ppaDeliveryOf,
   recoverStalePpas,
   requeueNetworkFailedPpas,
   purgeExpiredPpas,
   summarizePpaQueue,
+  type PpaDelivery,
   type QueuedPpa,
 } from "./offline-queue"
 import { getOrCreateDeviceId, sendHeartbeat } from "./heartbeat"
@@ -326,4 +329,35 @@ export function usePpaOfflineQueue() {
     clearAll,
     refreshCount,
   }
+}
+
+/** Cada cuánto se vuelve a leer el envío mientras no llega ni se rechaza. */
+const QUEUE_ITEM_POLL_MS = 1500
+
+/**
+ * Cómo va UN envío guardado sin señal (F24), leído de la cola por su id. Se vuelve a leer mientras sigue en camino: el
+ * envío automático lo hace otra instancia de `usePpaOfflineQueue` (la del formulario o la de la página), así que su
+ * estado no se enteraría por sí solo. `loaded` es falso hasta la primera lectura; con `undefined` como id no hay nada
+ * que leer y el estado es siempre `pending` (la página abierta por `?saved=offline` no sabe cuál fue el suyo).
+ */
+export function usePpaQueueItem(id: string | undefined): { loaded: boolean; delivery: PpaDelivery } {
+  const [read, setRead] = React.useState<{ loaded: boolean; delivery: PpaDelivery }>({ loaded: false, delivery: { state: "pending" } })
+  const done = read.loaded && read.delivery.state !== "pending"
+
+  React.useEffect(() => {
+    if (!id || done) return
+    let cancelled = false
+    const refresh = async () => {
+      try {
+        const delivery = ppaDeliveryOf(await getPpaById(id))
+        // Misma lectura que la anterior: no se vuelve a pintar la pantalla cada 1,5 s por nada.
+        if (!cancelled) setRead((prev) => (prev.loaded && JSON.stringify(prev.delivery) === JSON.stringify(delivery) ? prev : { loaded: true, delivery }))
+      } catch { /* sin lectura de la cola: se conserva lo último que se vio */ }
+    }
+    void refresh()
+    const timer = setInterval(() => void refresh(), QUEUE_ITEM_POLL_MS)
+    return () => { cancelled = true; clearInterval(timer) }
+  }, [id, done])
+
+  return id ? read : { loaded: true, delivery: { state: "pending" } }
 }
