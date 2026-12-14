@@ -9,6 +9,7 @@ import type { MantEquipmentSnapshot } from "@/db/schema"
 import { SYSTEM_PERMISSIONS, SYSTEM_ROLES } from "@/lib/auth/system-rbac"
 import { OT_STATUS_LABELS, type OtStatus, type OtTransition } from "@/lib/mantencion/work-order-states"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
+import { clearNoteHistory } from "./np-history-reset"
 import { todayInChile } from "@/lib/utils"
 import { IDS, seedMantFixtures } from "./mantencion-sync-fixtures"
 
@@ -136,12 +137,13 @@ const OTS: OtSpec[] = [
 ]
 
 async function insertNote(input: {
-  id: string; code: string; workOrderKey: string; vehicleId: string; worksiteId: string; status: "enviada" | "en_gestion" | "cerrada" | "anulada"
-  stopped?: boolean; lines: Array<"pendiente" | "rechazada" | "en_compra">
+  id: string; code: string; workOrderKey: string; vehicleId: string; worksiteId: string
+  status: "enviada" | "en_gestion" | "en_compra" | "recibida_parcial" | "cerrada" | "anulada"
+  stopped?: boolean; lines: Array<"pendiente" | "rechazada" | "en_compra">; createdAt?: string
 }) {
   await testDb.insert(schema.mantPartsNotes).values({
     id: input.id, code: input.code, workOrderId: OT(input.workOrderKey), vehicleId: input.vehicleId, worksiteId: input.worksiteId,
-    requestedByUserId: IDS.mecBio, equipmentStopped: input.stopped ?? false, status: input.status, createdAt: "2026-11-10T10:00:00Z",
+    requestedByUserId: IDS.mecBio, equipmentStopped: input.stopped ?? false, status: input.status, createdAt: input.createdAt ?? "2026-11-10T10:00:00Z",
     ...(input.status === "anulada" ? { voidedByUserId: IDS.jefe, voidedAt: "2026-11-11T10:00:00Z", voidReason: "Pedida por error" } : {}),
   })
   await testDb.insert(schema.mantPartsNoteItems).values(input.lines.map((resolution, index) => ({
@@ -402,6 +404,43 @@ describe("escalamiento: la fila sube al jefe cuando el nivel más cercano no exi
       subtitle: `OT ${FOLIO("taller-bio")} · 2 por resolver · equipo detenido`, href: "/mantencion/notas-pedido/np-q-bio", worksiteName: "Biodiversa",
     })
     expect(byId["np-q-cho"]).toMatchObject({ priority: "normal", statusLabel: "Por resolver", subtitle: `OT ${FOLIO("asig-cho")} · 1 por resolver`, worksiteName: "Cholguán" })
+  })
+
+  it("seguimiento (D29): una nota con el equipo detenido que lleva 3 días en compra vuelve al jefe, y sale sola al cambiar de estado", async () => {
+    const daysAgo = (n: number) => `${new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10)}T12:00:00Z`
+    const base = { workOrderKey: "taller-bio", vehicleId: IDS.truckBio, worksiteId: IDS.wsBio, lines: ["en_compra" as const] }
+    await insertNote({ id: "np-fu-vieja", code: "NP-FU-0001", ...base, status: "en_compra", stopped: true, createdAt: daysAgo(10) })
+    await insertNote({ id: "np-fu-parcial", code: "NP-FU-0002", ...base, status: "recibida_parcial", stopped: true, createdAt: daysAgo(5) })
+    await insertNote({ id: "np-fu-reciente", code: "NP-FU-0003", ...base, status: "en_compra", stopped: true, createdAt: daysAgo(1) })
+    await insertNote({ id: "np-fu-sin-detener", code: "NP-FU-0004", ...base, status: "en_compra", stopped: false, createdAt: daysAgo(10) })
+    await insertNote({ id: "np-fu-cerrada", code: "NP-FU-0005", ...base, status: "cerrada", stopped: true, createdAt: daysAgo(10) })
+    await insertNote({ id: "np-fu-evento", code: "NP-FU-0006", ...base, status: "en_compra", stopped: true, createdAt: daysAgo(10) })
+    // Esta nota lleva 10 días creada, pero pasó a «En compra» hoy: la antigüedad cuenta desde el último cambio de estado.
+    await testDb.insert(schema.mantPartsNoteEvents).values({ id: "ev-fu-1", noteId: "np-fu-evento", kind: "transicion", fromStatus: "en_gestion", toStatus: "en_compra", actorUserId: IDS.jefe })
+    try {
+      const followUps = async (userId: string) => mantencion((await queueOf(userId)).items).filter((item) => item.actionKey === "follow_up")
+      const rows = await followUps(IDS.jefe)
+      expect(rows.map((item) => item.sourceId).sort()).toEqual(["np-fu-parcial", "np-fu-vieja"])
+      const byId = Object.fromEntries(rows.map((item) => [item.sourceId, item]))
+      expect(byId["np-fu-vieja"]).toMatchObject({
+        sourceType: "mant_parts_note", title: "Seguimiento de repuestos de KA-135", code: "NP-FU-0001", priority: "high", status: "en_compra", statusLabel: "En compra",
+        ctaLabel: "Dar seguimiento", subtitle: `OT ${FOLIO("taller-bio")} · equipo detenido · 10 días en en compra`, href: "/mantencion/notas-pedido/np-fu-vieja", worksiteName: "Biodiversa",
+      })
+      expect(byId["np-fu-parcial"]).toMatchObject({ statusLabel: "Llegó una parte", subtitle: `OT ${FOLIO("taller-bio")} · equipo detenido · 5 días en llegó una parte` })
+      // Un seguimiento sólo le llega a quien resuelve notas: ni supervisor, ni administrador de contrato, ni el mecánico que la pidió.
+      for (const userId of [IDS.supBio, IDS.adminBio, IDS.mecBio]) expect(await followUps(userId), userId).toEqual([])
+      await expectActionable(IDS.jefe)
+
+      // Llega todo: la nota se cierra y el seguimiento desaparece solo.
+      await testDb.update(schema.mantPartsNotes).set({ status: "cerrada" }).where(eq(schema.mantPartsNotes.id, "np-fu-vieja"))
+      expect((await followUps(IDS.jefe)).map((item) => item.sourceId)).toEqual(["np-fu-parcial"])
+    } finally {
+      const ids = ["np-fu-vieja", "np-fu-parcial", "np-fu-reciente", "np-fu-sin-detener", "np-fu-cerrada", "np-fu-evento"]
+      // El historial es de sólo añadir: se limpia con el mismo ayudante que usan las suites de notas (la fixture no deja otros eventos).
+      await clearNoteHistory(testDb)
+      await testDb.delete(schema.mantPartsNoteItems).where(inArray(schema.mantPartsNoteItems.noteId, ids))
+      await testDb.delete(schema.mantPartsNotes).where(inArray(schema.mantPartsNotes.id, ids))
+    }
   })
 
   it("sin ningún global con permiso de notas, el supervisor y el administrador de contrato de la faena las reciben", async () => {

@@ -17,6 +17,12 @@ export const NOTE_AGE_BUCKETS = [
   { key: "14+", label: "14 días o más", min: 14, max: null },
 ] as const satisfies ReadonlyArray<{ key: PartsNoteAgeKey; label: string; min: number; max: number | null }>
 
+/**
+ * D29 (2026-12-14): una nota de pedido con el equipo detenido que lleva este número de días civiles en «En compra» o «Llegó
+ * una parte» vuelve a «Mis pendientes» de jefatura como seguimiento. Un solo valor: lo lee la fuente de la cola.
+ */
+export const NOTE_FOLLOW_UP_DAYS = 3
+
 export type NoteAgeCounts = Record<PartsNoteAgeKey, number>
 
 export const EMPTY_NOTE_AGE_COUNTS: Readonly<NoteAgeCounts> = { "0-2": 0, "3-6": 0, "7-13": 0, "14+": 0 }

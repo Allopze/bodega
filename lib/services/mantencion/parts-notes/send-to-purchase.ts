@@ -15,6 +15,7 @@ import { inWorksiteScope, NP_PERMISSIONS } from "./access"
 import { assertCanApprove, loadNoteContext, NoteRefusal, NOT_FOUND_NOTE } from "./context"
 import { loadPartsNotePrefill } from "./prefill"
 import { whyNoteLinesAreLocked } from "./status"
+import { notifyPartsNoteStatusChanged } from "./notifications"
 import { unlinkNoteItemsFromRequestTx } from "./request-link"
 
 /**
@@ -197,6 +198,8 @@ export async function sendPartsNoteLinesToPurchase(
     throw error
   }
 
+  // Las líneas ya quedaron «en compra» (el vínculo se confirmó al guardar el borrador): el autor de la nota lo sabe sin preguntar (M13).
+  notifyAfterCommit(() => notifyPartsNoteStatusChanged([input.noteId]))
   const requestCode = await requestCodeOf(requestId)
   const done = { requestId, requestCode, lineCount: lines.length }
   try {

@@ -296,6 +296,51 @@ describe("aprobar la nota", () => {
   })
 })
 
+describe("avisos de estado al autor de la nota (MEC-NP-2)", () => {
+  const statusNotices = () => testDb.select().from(schema.notifications).where(eq(schema.notifications.type, "mant_np_status"))
+
+  it("aceptar, poner en espera y anular avisan al mecánico que la pidió, con el motivo, y no a quien actúa", async () => {
+    const accepted = await phoneOtNote()
+    expect((await transitions.acceptPartsNote(await viewerOf(APROBADOR_ID), { noteId: accepted.noteId })).ok).toBe(true)
+    await vi.waitFor(async () => expect((await statusNotices()).map((row) => row.userId)).toEqual([IDS.mecBio]))
+    expect((await statusNotices())[0]).toMatchObject({ title: `Jefatura aceptó tu nota ${accepted.code}`, entityId: accepted.noteId, entityHref: `/mantencion/ot/${OT_ID}` })
+
+    const held = await phoneOtNote()
+    expect((await transitions.holdPartsNote(await viewerOf(IDS.jefe), { noteId: held.noteId, reason: "Falta cotizar con el proveedor" })).ok).toBe(true)
+    await vi.waitFor(async () => expect(await statusNotices()).toHaveLength(2))
+    expect((await statusNotices()).find((row) => row.entityId === held.noteId)).toMatchObject({
+      userId: IDS.mecBio, title: `Tu nota ${held.code} quedó en espera`, body: "Motivo: Falta cotizar con el proveedor",
+    })
+
+    const voided = await phoneOtNote()
+    expect((await transitions.voidPartsNote(await viewerOf(IDS.jefe), { noteId: voided.noteId, reason: "Se pidió dos veces" })).ok).toBe(true)
+    await vi.waitFor(async () => expect(await statusNotices()).toHaveLength(3))
+    expect((await statusNotices()).find((row) => row.entityId === voided.noteId)).toMatchObject({ title: `Se anuló tu nota ${voided.code}`, body: "Motivo: Se pidió dos veces" })
+  })
+
+  it("rechazar la nota no repite el aviso de rechazo con uno de estado", async () => {
+    const rejected = await phoneOtNote()
+    expect((await transitions.rejectPartsNote(await viewerOf(IDS.jefe), { noteId: rejected.noteId, reason: "Se repara en taller externo" })).ok).toBe(true)
+    await vi.waitFor(async () => expect(await testDb.select().from(schema.notifications).where(eq(schema.notifications.type, "mant_np_rejected"))).toHaveLength(rejected.itemIds.length))
+    expect(await statusNotices()).toEqual([])
+  })
+
+  it("un cambio de estado viejo no se anuncia, y repetir el aviso no lo duplica", async () => {
+    const { notifyPartsNoteStatusChanged } = await import("@/lib/services/mantencion/parts-notes/notifications")
+    const note = await phoneOtNote()
+    expect((await transitions.holdPartsNote(await viewerOf(IDS.jefe), { noteId: note.noteId, reason: "Espera la cotización" })).ok).toBe(true)
+    await vi.waitFor(async () => expect(await statusNotices()).toHaveLength(1))
+    await notifyPartsNoteStatusChanged([note.noteId])
+    await notifyPartsNoteStatusChanged([note.noteId, note.noteId])
+    expect(await statusNotices()).toHaveLength(1)
+
+    // Pasada media hora el cambio ya no es noticia (un reintento tardío no avisa).
+    await testDb.delete(schema.notifications)
+    await notifyPartsNoteStatusChanged([note.noteId], Date.now() + 30 * 60_000)
+    expect(await statusNotices()).toEqual([])
+  })
+})
+
 describe("cierre de la OT con notas pendientes", () => {
   it("no se cierra con una NP pendiente de recepción, y dice cuál", async () => {
     const note = await phoneOtNote()

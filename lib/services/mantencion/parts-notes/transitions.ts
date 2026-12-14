@@ -13,7 +13,7 @@ import { allPurchasesDead, deriveNoteStatusTx, recalcNoteStatusTx } from "./stat
 import { writeTrail } from "./trail"
 import { rejectLineTx } from "./line-rejection"
 import { notifyAfterCommit } from "@/lib/services/notification-create"
-import { notifyPartsNoteItemRejected, type PartsNoteRejectedNotice } from "./notifications"
+import { notifyPartsNoteItemRejected, notifyPartsNoteStatusChanged, type PartsNoteRejectedNotice } from "./notifications"
 
 /** El único camino que escribe el estado de la nota (con su evento): se reexporta aquí, donde vive el contrato de transiciones. */
 export { setNoteStatusTx, type SetNoteStatusOptions, type SetNoteStatusResult } from "./set-status"
@@ -248,6 +248,9 @@ async function runNoteAction(viewer: MantViewer, key: NoteActionKey, input: { no
     })
   })
   if (result.ok) for (const notice of notices) notifyAfterCommit(() => notifyPartsNoteItemRejected(notice))
+  // Aceptar, poner en espera y anular avisan al autor el estado nuevo con su motivo. Rechazar ya avisó línea por línea (arriba) y
+  // reabrir devuelve la nota a jefatura: ninguno de los dos repite el aviso de estado.
+  if (result.ok && (key === "aceptar" || key === "en_espera" || key === "anular")) notifyAfterCommit(() => notifyPartsNoteStatusChanged([input.noteId]))
   return result
 }
 
