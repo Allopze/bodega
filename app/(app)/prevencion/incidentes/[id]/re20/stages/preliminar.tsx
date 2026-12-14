@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import { RE20_ATTACHMENT_LIMITS } from "@/lib/prevention/re20-attachment-limits"
 import { CheckCircle } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
@@ -7,7 +8,7 @@ import { Callout } from "@/components/ui/callout"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field } from "@/components/ui/field"
 import { OptionSelect } from "@/components/ui/option-select"
-import { INCIDENT_EVENT_LABELS } from "@/lib/prevention/incidents"
+import { INCIDENT_EVENT_LABELS, INCIDENT_POTENTIAL_HELP } from "@/lib/prevention/incidents"
 import { RE20_IMMEDIATE_ACTIONS, RE20_POTENTIAL_VALUES } from "@/lib/services/prevention-incident-re20-schema"
 import { formatDateTime, todayInChile } from "@/lib/utils"
 import type { Re20StageModule, Re20StageProgress, Re20StageProps } from "../stages"
@@ -96,6 +97,14 @@ function countSummary(values: unknown[]) {
   return count === values.length ? "Completo" : `${count} de ${values.length}`
 }
 
+// La escala del libro (Bajo…Grave o fatal) con la ayuda del reporte, que usa otras claves.
+const POTENTIAL_HELP: Record<(typeof RE20_POTENTIAL_VALUES)[number], string> = {
+  Bajo: INCIDENT_POTENTIAL_HELP.low ?? "",
+  Medio: INCIDENT_POTENTIAL_HELP.medium ?? "",
+  Alto: INCIDENT_POTENTIAL_HELP.high ?? "",
+  "Grave o fatal": `${INCIDENT_POTENTIAL_HELP.critical ?? ""} ${INCIDENT_POTENTIAL_HELP.fatal ?? ""}`.trim(),
+}
+
 function PreliminarStage({ ws, stage }: Re20StageProps) {
   const p = ws.data.preliminary
   const actions = p.immediateActions ?? {}
@@ -105,8 +114,23 @@ function PreliminarStage({ ws, stage }: Re20StageProps) {
   const photos = ws.data.evidences.filter((item) => item.origin === PHOTO_ORIGIN && item.attachmentId)
   const markedCount = RE20_IMMEDIATE_ACTIONS.filter((key) => actions[key]?.marked).length
   const set = (field: string) => (value: unknown) => ws.patch(["preliminary", field], value)
+  // «Viene del reporte»: lo que el preliminar tomó solo al abrirse; la persona lo revisa.
+  const fromReport = (field: string) => ws.prefilled.includes(field) ? "Viene del reporte." : undefined
+  const missingCount = stage.progress.missing.length
+  const firstMissing = stage.progress.missing[0]?.fieldId
+  // «Terminar» con faltantes abre los bloques incompletos y enfoca el primero (F40).
+  const [openSignal, setOpenSignal] = useState(0)
+  useEffect(() => {
+    if (openSignal > 0 && firstMissing) ws.focusField(firstMissing)
+  // Sólo el toque a «Terminar» mueve el foco, no cada cambio de lo que falta.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openSignal])
 
   function finish() {
+    if (missingCount > 0) {
+      setOpenSignal((value) => value + 1)
+      return
+    }
     // Marca las tareas del protocolo y guarda en un solo paso (ver `ws.save(apply)`).
     void ws.save((data) => withRe20TaskStatus(withRe20TaskStatus(data, "notify", "completed"), "preliminary_report", "completed"))
   }
@@ -128,24 +152,30 @@ function PreliminarStage({ ws, stage }: Re20StageProps) {
       )}
 
       <div>
-        <Re20Block id={ID("block-header")} title="Datos del informe" summary={countSummary([p.managerName, p.reportDate, p.subManagement, p.area])} complete={filled(p.managerName) && filled(p.reportDate)} defaultOpen={!filled(p.managerName)}>
+        <Re20Block id={ID("block-header")} openSignal={openSignal} title="Datos del informe" summary={countSummary([p.managerName, p.reportDate, p.subManagement, p.area])} complete={filled(p.managerName) && filled(p.reportDate)} defaultOpen={!filled(p.managerName)}>
           <div className="grid gap-4 md:grid-cols-2">
-            <Re20Text id={ID("managerName")} label="Jefatura a cargo" required value={p.managerName} onChange={set("managerName")} maxLength={300} />
-            <Re20Date id={ID("reportDate")} label="Fecha del informe" required value={p.reportDate} onChange={set("reportDate")} max={todayInChile()} />
+            <Re20Text id={ID("managerName")} label="Jefatura a cargo" required helper={fromReport("managerName")} value={p.managerName} onChange={set("managerName")} maxLength={300} />
+            <Re20Date id={ID("reportDate")} label="Fecha del informe" required helper={fromReport("reportDate")} value={p.reportDate} onChange={set("reportDate")} max={todayInChile()} />
             <Re20Text id={ID("subManagement")} label="Subgerencia" value={p.subManagement} onChange={set("subManagement")} maxLength={300} />
             <Re20Text id={ID("area")} label="Área o taller" value={p.area} onChange={set("area")} maxLength={300} />
           </div>
         </Re20Block>
 
-        <Re20Block id={ID("block-event")} title="Qué pasó" summary={p.eventDescription?.trim() ? p.eventDescription : "Falta la descripción"} complete={filled(p.eventDescription) && filled(ws.data.nearMiss.potential)} defaultOpen={!filled(p.eventDescription)}>
+        <Re20Block id={ID("block-event")} openSignal={openSignal} title="Qué pasó" summary={p.eventDescription?.trim() ? p.eventDescription : "Falta la descripción"} complete={filled(p.eventDescription) && filled(ws.data.nearMiss.potential)} defaultOpen={!filled(p.eventDescription)}>
           <dl className="grid gap-4 sm:grid-cols-3">
             <Re20Fact label="Tipo de evento" value={INCIDENT_EVENT_LABELS[ws.incident.eventType] ?? "Otro evento"} />
             <Re20Fact label="Fecha y hora" value={formatDateTime(ws.incident.occurredAt)} mono />
             <Re20Fact label="Lugar exacto" value={ws.incident.location || "—"} />
           </dl>
+          {ws.incident.narrative?.trim() && (
+            <dl><Re20Fact label="Relato del reporte" value={<span className="whitespace-pre-line">{ws.incident.narrative}</span>} /></dl>
+          )}
           <p className="text-xs text-[var(--color-text-subtle)]">Estos datos vienen del reporte inicial. Si están mal, corrígelos en el reporte.</p>
           <div className="grid gap-4 md:grid-cols-2">
-            <Field label="Potencial del evento" htmlFor={ID("potential")} required helper="Con potencial «Grave o fatal» el árbol de causas es obligatorio.">
+            <Field label="Potencial del evento" htmlFor={ID("potential")} required helper={[
+              ws.incident.potentialUnsure && !ws.data.nearMiss.potential ? "Quien reportó no supo clasificarlo: evalúalo tú." : fromReport("potential"),
+              "Con potencial «Grave o fatal» el árbol de causas es obligatorio.",
+            ].filter(Boolean).join(" ")}>
               <OptionSelect
                 id={ID("potential")}
                 options={RE20_POTENTIAL_VALUES.map((value) => ({ value, label: value }))}
@@ -154,10 +184,18 @@ function PreliminarStage({ ws, stage }: Re20StageProps) {
                 emptyLabel="Sin indicar"
                 placeholder="Elige el potencial"
               />
+              <ul id={ID("potential-help")} className="mt-1 space-y-0.5 text-xs text-[var(--color-text-subtle)]">
+                {RE20_POTENTIAL_VALUES.map((value) => (
+                  <li key={value} className={ws.data.nearMiss.potential === value ? "font-medium text-[var(--color-text)]" : undefined}>
+                    <span className="font-medium">{value}:</span> {POTENTIAL_HELP[value]}
+                  </li>
+                ))}
+                <li>Si pudo haber causado una muerte o lesión grave, elige «Grave o fatal».</li>
+              </ul>
             </Field>
             <Re20CatalogSelect id={ID("activity")} label="Actividad que se realizaba" category="activity" value={p.activity} onChange={set("activity")} />
           </div>
-          <Re20TextArea id={ID("eventDescription")} label="Descripción de lo ocurrido" required rows={5} value={p.eventDescription} onChange={set("eventDescription")} maxLength={10000} helper="Cuenta los hechos en orden, sin juicios ni culpables." />
+          <Re20TextArea id={ID("eventDescription")} label="Descripción de lo ocurrido" required rows={5} value={p.eventDescription} onChange={set("eventDescription")} maxLength={10000} helper={[fromReport("eventDescription"), "Cuenta los hechos en orden, sin juicios ni culpables."].filter(Boolean).join(" ")} />
         </Re20Block>
 
         <Re20Block id={ID("block-people")} title="Personas involucradas" summary={ws.involvedPeople.length === 0 ? "Sin personas en el reporte" : ws.involvedPeople.map((person) => person.displayLabel).join(", ")}>
@@ -176,7 +214,7 @@ function PreliminarStage({ ws, stage }: Re20StageProps) {
           <p className="text-xs text-[var(--color-text-subtle)]">Nombre completo, RUT y cargo son datos reservados: se registran en la ficha de cada persona, no aquí.</p>
         </Re20Block>
 
-        <Re20Block id={ID("block-injury")} title="Lesión" summary={injury ? countSummary([p.bodyZone, p.injuryElement]) : "Sin persona lesionada"} complete={!injury || (filled(p.bodyZone) && filled(p.injuryElement))}>
+        <Re20Block id={ID("block-injury")} openSignal={openSignal} title="Lesión" summary={injury ? countSummary([p.bodyZone, p.injuryElement]) : "Sin persona lesionada"} complete={!injury || (filled(p.bodyZone) && filled(p.injuryElement))}>
           <div className="grid gap-4 md:grid-cols-2">
             <Re20CatalogSelect id={ID("bodyZone")} label="Parte del cuerpo lesionada" category="body_zone" required={injury} value={p.bodyZone} onChange={set("bodyZone")} />
             <Re20Text id={ID("injuryElement")} label="Qué elemento provocó la lesión" required={injury} value={p.injuryElement} onChange={set("injuryElement")} maxLength={500} placeholder="Por ejemplo: borde del contenedor" />
@@ -184,11 +222,11 @@ function PreliminarStage({ ws, stage }: Re20StageProps) {
           <Re20TextArea id={ID("injuryDescription")} label="Descripción general de la lesión" rows={2} value={p.injuryDescription} onChange={set("injuryDescription")} maxLength={2000} helper="Sin diagnósticos: el detalle clínico va en los datos reservados." />
         </Re20Block>
 
-        <Re20Block id={ID("block-conditions")} title="Turno y condiciones del lugar" summary={countSummary([p.hazardSource, p.temperature, p.weather, p.shiftSystem])} complete={[p.hazardSource, p.temperature, p.weather, p.shiftSystem].every(filled)}>
+        <Re20Block id={ID("block-conditions")} openSignal={openSignal} title="Turno y condiciones del lugar" summary={countSummary([p.hazardSource, p.temperature, p.weather, p.shiftSystem])} complete={[p.hazardSource, p.temperature, p.weather, p.shiftSystem].every(filled)}>
           <div className="grid gap-4 md:grid-cols-2">
             <Re20Text id={ID("shiftEntryTime")} label="Hora de ingreso al turno" type="time" value={p.shiftEntryTime} onChange={set("shiftEntryTime")} />
             <Re20Text id={ID("shiftExitTime")} label="Hora de salida del turno" type="time" value={p.shiftExitTime} onChange={set("shiftExitTime")} />
-            <Re20CatalogSelect id={ID("hazardSource")} label="Peligro o fuente" category="physical_conditions" required value={p.hazardSource} onChange={set("hazardSource")} />
+            <Re20CatalogSelect id={ID("hazardSource")} label="Peligro o fuente" category="physical_conditions" required helper="Ejemplo: piso resbaloso, cable energizado, carga suspendida." value={p.hazardSource} onChange={set("hazardSource")} />
             <Re20Text id={ID("hazardSourceOther")} label="Otro peligro o fuente" value={p.hazardSourceOther} onChange={set("hazardSourceOther")} maxLength={300} helper="Sólo si no está en la lista." />
             <Re20CatalogSelect id={ID("temperature")} label="Temperatura" category="temperature" required value={p.temperature} onChange={set("temperature")} />
             <Re20CatalogSelect id={ID("weather")} label="Clima" category="weather" required value={p.weather} onChange={set("weather")} />
@@ -196,8 +234,8 @@ function PreliminarStage({ ws, stage }: Re20StageProps) {
           </div>
         </Re20Block>
 
-        <Re20Block id={ID("block-deviation")} title="Desviaciones" summary={p.deviation?.trim() ? p.deviation : "Falta describirlas"} complete={filled(p.deviation)}>
-          <Re20TextArea id={ID("deviation")} label="Qué desviaciones en procedimientos, equipos o entorno generaron el evento" required rows={4} value={p.deviation} onChange={set("deviation")} maxLength={5000} />
+        <Re20Block id={ID("block-deviation")} openSignal={openSignal} title="Desviaciones" summary={p.deviation?.trim() ? p.deviation : "Falta describirlas"} complete={filled(p.deviation)}>
+          <Re20TextArea id={ID("deviation")} label="Qué desviaciones en procedimientos, equipos o entorno generaron el evento" required rows={4} value={p.deviation} onChange={set("deviation")} maxLength={5000} helper="Ejemplo: se operó sin el procedimiento, o sin el equipo de protección que correspondía." />
         </Re20Block>
 
         <Re20Block id={ID("block-photo")} title="Fotografía" summary={photos.length === 0 ? "Sin fotografías" : `${photos.length} ${photos.length === 1 ? "fotografía" : "fotografías"}`} complete={photos.length > 0}>
@@ -229,7 +267,7 @@ function PreliminarStage({ ws, stage }: Re20StageProps) {
           />
         </Re20Block>
 
-        <Re20Block id={ID("block-actions")} title="Acciones inmediatas" summary={markedCount === 0 ? "Ninguna marcada" : `${markedCount} de ${RE20_IMMEDIATE_ACTIONS.length} realizadas`} complete={progress(ws).missing.every((item) => !item.fieldId.startsWith(ID("action")) && item.fieldId !== ID("immediateActions"))} defaultOpen={markedCount === 0}>
+        <Re20Block id={ID("block-actions")} openSignal={openSignal} title="Acciones inmediatas" summary={markedCount === 0 ? "Ninguna marcada" : `${markedCount} de ${RE20_IMMEDIATE_ACTIONS.length} realizadas`} complete={progress(ws).missing.every((item) => !item.fieldId.startsWith(ID("action")) && item.fieldId !== ID("immediateActions"))} defaultOpen={markedCount === 0}>
           <fieldset id={ID("immediateActions")} className="space-y-1">
             <legend className="mb-2 text-sm font-medium text-[var(--color-text)]">Marca lo que se hizo y quién lo hizo</legend>
             <ul className="divide-y divide-[var(--color-border)] border-y border-[var(--color-border)]">
@@ -263,7 +301,7 @@ function PreliminarStage({ ws, stage }: Re20StageProps) {
           <Re20TextArea id={ID("immediateActionsDetail")} label="Detalle de las acciones" rows={3} value={p.immediateActionsDetail} onChange={set("immediateActionsDetail")} maxLength={5000} />
         </Re20Block>
 
-        <Re20Block id={ID("block-measures")} title="Medidas propuestas" summary={countSummary([p.proposedMeasures?.[0], p.proposedMeasures?.[1]])} complete={filled(p.proposedMeasures?.[0])}>
+        <Re20Block id={ID("block-measures")} openSignal={openSignal} title="Medidas propuestas" summary={countSummary([p.proposedMeasures?.[0], p.proposedMeasures?.[1]])} complete={filled(p.proposedMeasures?.[0])}>
           <p className="text-sm text-[var(--color-text-muted)]">¿Qué crees que se debería hacer para que no vuelva a ocurrir?</p>
           {[0, 1].map((index) => (
             <Re20TextArea
@@ -287,12 +325,12 @@ function PreliminarStage({ ws, stage }: Re20StageProps) {
 
       {!ws.readOnly && !done && (
         <div className="flex flex-wrap items-center gap-3 pt-3">
-          <Button type="button" onClick={finish} disabled={stage.progress.missing.length > 0 || ws.saving} loading={ws.saving}>
+          <Button type="button" onClick={finish} disabled={ws.saving} loading={ws.saving}>
             Terminar el informe preliminar
           </Button>
           <p className="text-xs text-[var(--color-text-muted)]">
             {stage.progress.missing.length > 0
-              ? `Faltan ${stage.progress.missing.length} ${stage.progress.missing.length === 1 ? "dato" : "datos"} para terminarlo.`
+              ? `Faltan ${stage.progress.missing.length} ${stage.progress.missing.length === 1 ? "dato" : "datos"}: toca «Terminar» y te llevamos al primero.`
               : "Se guardará y empezarán a correr los plazos de la etapa siguiente."}
           </p>
         </div>

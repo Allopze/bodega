@@ -49,6 +49,14 @@ export function DiffusionLane({ ws, kind, markedHere, onMarked, id }: {
   const [evidence, setEvidence] = useState("")
   const [busy, setBusy] = useState<string | null>(null)
   const canWrite = !ws.readOnly
+  // AR-8: la lista sale de quienes pueden confirmar en esta faena (`canDiffuse`), no de un cargo fijo.
+  // Por fila: no puede confirmar quien mira ni quien la marcó (segregación).
+  const confirmersFor = (markedBy: string | null | undefined) => {
+    const names = ws.people.filter((person) => person.canDiffuse && person.id !== ws.currentUser.id && person.id !== markedBy).map((person) => person.name)
+    return names.length > 0
+      ? `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` y ${names.length - 3} más` : ""}`
+      : "otra persona con permiso de confirmar difusiones"
+  }
   const valid = summary.trim().length >= 3
 
   async function mark() {
@@ -113,7 +121,7 @@ export function DiffusionLane({ ws, kind, markedHere, onMarked, id }: {
                           ? "La marcaste tú: la confirma otra persona con permiso de confirmar difusiones."
                           : ws.permissions.canConfirmDiffusion
                             ? "Si fuiste quien la marcó, no puedes confirmarla."
-                            : "Quien la marcó no puede confirmarla; la confirma el supervisor de faena."}
+                            : `Quien la marcó no puede confirmarla; la confirma ${confirmersFor(item.markedByUserId)}.`}
                       </p>
                     </div>
                   )}

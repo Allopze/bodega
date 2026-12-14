@@ -22,6 +22,10 @@ export interface Re20Incident {
   knownAt: string
   /** Potencial del reporte: con «grave o fatal» el árbol es obligatorio también en cuasi accidentes. */
   potentialSeverity?: string | null
+  /** Quien reportó contestó «No lo sé»: `potentialSeverity` (Baja) no es una evaluación y no se precarga. */
+  potentialUnsure?: boolean
+  /** Relato del reporte inicial: el preliminar parte de él. */
+  narrative?: string | null
   status: string
   actualSeverity: string
   eventType: string
@@ -35,6 +39,11 @@ export interface Re20Person {
   id: string
   name: string
   position: string | null
+  /** Banderas de capacidad (AR-2): ausentes = sin dato, se ofrece. Quien no puede la etapa no se ofrece o se marca. */
+  canCapa?: boolean
+  canSensitive?: boolean
+  canDiffuse?: boolean
+  canReviewQuality?: boolean
 }
 
 /** Persona registrada en el reporte inicial (accidentado, testigo…), sin datos reservados. */

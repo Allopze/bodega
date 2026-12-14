@@ -140,6 +140,10 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
     ? await listIncidentNotificationResponsibles(access, incident.worksiteId)
     : []
   const canExport = can(session, "prevention:incidents:export")
+  // D16: «No lo sé» en el reporte quedó en la historia (`reported.potentialUnsure`); el potencial guardado es Baja, no una evaluación.
+  // Tras el triage Prevención ya lo evaluó: la marca deja de aplicar.
+  const potentialUnsure = !bundle.history.some((item) => item.changeType === "triage")
+    && bundle.history.some((item) => item.changeType === "reported" && (item.changeSet as { potentialUnsure?: unknown } | null)?.potentialUnsure === true)
   const re20People = await listIncidentRe20Participants(access, incident.worksiteId)
   const re20UpdatedBy = re20.workspace?.updatedByUserId ? re20People.find((person) => person.id === re20.workspace?.updatedByUserId)?.name ?? null : null
   const personName = (id: string | null | undefined) => (id ? re20People.find((person) => person.id === id)?.name ?? null : null)
@@ -227,6 +231,8 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
             occurredAt: new Date(incident.occurredAt).toISOString(),
             knownAt: new Date(incident.knownAt).toISOString(),
             potentialSeverity: incident.potentialSeverity,
+            potentialUnsure,
+            narrative: incident.initialNarrative,
             status: incident.status,
             actualSeverity: incident.actualSeverity,
             eventType: incident.eventType,
@@ -301,7 +307,7 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
             </section>
 
             <IncidentWorkflowPanel
-              incident={incident}
+              incident={{ ...incident, potentialUnsure }}
               notifications={bundle.notifications}
               capa={bundle.capa}
               people={bundle.people}

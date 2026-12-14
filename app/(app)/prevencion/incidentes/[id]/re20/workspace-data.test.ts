@@ -3,6 +3,7 @@ import {
   getIn,
   mergeWorkspaceDraft,
   normalizeRe20Data,
+  re20PrefillFromReport,
   re20TaskOf,
   setIn,
   sniffRe20MimeType,
@@ -94,5 +95,31 @@ describe("expediente RE-20: plazos por etapa", () => {
     const now = Date.parse("2026-10-20T10:00:00.000Z")
     expect(re20RelativeTime("2026-10-20T12:15:00.000Z", now)).toBe("en 2 h 15 min")
     expect(re20RelativeTime("2026-10-20T09:30:00.000Z", now)).toBe("hace 30 min")
+  })
+})
+
+describe("expediente RE-20: precarga desde el reporte", () => {
+  const source = { narrative: "  Se cayó una carga  ", potentialSeverity: "critical", managerName: "Ana Pérez", today: "2026-12-13" }
+
+  it("llena sólo campos vacíos y mapea el potencial al libro", () => {
+    const { data, fields } = re20PrefillFromReport(normalizeRe20Data({}), source)
+    expect(data.preliminary).toMatchObject({ eventDescription: "Se cayó una carga", managerName: "Ana Pérez", reportDate: "2026-12-13" })
+    expect(data.nearMiss.potential).toBe("Grave o fatal")
+    expect(fields.sort()).toEqual(["eventDescription", "managerName", "potential", "reportDate"])
+  })
+
+  it("no pisa lo ya escrito", () => {
+    const existing = normalizeRe20Data({ preliminary: { managerName: "Juan", eventDescription: "Mío" }, nearMiss: { potential: "Bajo" } })
+    const { data, fields } = re20PrefillFromReport(existing, source)
+    expect(data.preliminary.managerName).toBe("Juan")
+    expect(data.preliminary.eventDescription).toBe("Mío")
+    expect(data.nearMiss.potential).toBe("Bajo")
+    expect(fields).toEqual(["reportDate"])
+  })
+
+  it("con «No lo sé» no precarga el potencial", () => {
+    const { data, fields } = re20PrefillFromReport(normalizeRe20Data({}), { ...source, potentialSeverity: "low", potentialUnsure: true })
+    expect(data.nearMiss.potential).toBeUndefined()
+    expect(fields).not.toContain("potential")
   })
 })

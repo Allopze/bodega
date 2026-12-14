@@ -81,6 +81,10 @@ function CalidadStage({ ws }: Re20StageProps) {
   const reviewerBlocked = !canReview || inTeam
   const definitiveDone = ws.task("definitive_report").status === "completed"
   const draft = readQualityDraft(ws.extras[QUALITY_DRAFT_KEY])
+  // F31: quien no puede revisar ve QUIÉN sí (AR-2: `canReviewQuality`), sin las personas del equipo ni quien guardó último.
+  const reviewerNames = ws.people
+    .filter((person) => person.canReviewQuality && !teamIds.has(person.id) && person.name !== ws.remoteUpdatedByName && person.id !== ws.currentUser.id)
+    .map((person) => person.name)
 
   return (
     <div className="space-y-3">
@@ -113,7 +117,9 @@ function CalidadStage({ ws }: Re20StageProps) {
           <p className="text-sm text-[var(--color-text-muted)]">
             {closed
               ? "Un caso cerrado ya no admite nuevas revisiones."
-              : "Pídele la revisión a la Jefa del Dpto. de Prevención de Riesgos o a otra persona con permiso de revisión de calidad que no esté en el equipo."}
+              : reviewerNames.length > 0
+                ? `La revisan Jefatura de Prevención u otra persona con ese permiso que no esté en el equipo: ${reviewerNames.join(", ")}.`
+                : "Pídele la revisión a la Jefa del Dpto. de Prevención de Riesgos o a otra persona con permiso de revisión de calidad que no esté en el equipo."}
           </p>
           {team.length > 0 && (
             <div className="text-sm">

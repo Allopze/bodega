@@ -98,6 +98,21 @@ describe("IncidentWorkflowPanel — fechas con el DatePicker del sistema (A6)", 
   })
 })
 
+describe("IncidentWorkflowPanel — potencial sin evaluar (IR-2)", () => {
+  const reported = { id: "inc-1", status: "reported", version: 1, actualSeverity: "none", potentialSeverity: "low", isFatalOrSerious: false, operationsSuspended: false, evacuated: false, immediateMeasures: null }
+
+  it("el triage muestra la chapa cuando quien reportó contestó «No lo sé»", () => {
+    const { container } = renderPanel({ incident: { ...reported, potentialUnsure: true }, permissions: ["prevention:incidents:triage"] })
+    expect(container.textContent).toContain("Potencial sin evaluar")
+  })
+
+  it("sin «No lo sé» no hay chapa y la ayuda explica el nivel elegido", () => {
+    const { container } = renderPanel({ incident: reported, permissions: ["prevention:incidents:triage"] })
+    expect(container.textContent).not.toContain("Potencial sin evaluar")
+    expect(container.textContent).toContain("molestia o una lesión leve")
+  })
+})
+
 describe("IncidentWorkflowPanel — «Registré el aviso» (INC-04)", () => {
   const KNOWN = "2026-11-24T13:32:00.000Z"
   const RENDERED = "2026-11-24T14:10:00.000Z"

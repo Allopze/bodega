@@ -204,7 +204,7 @@ function MeasureRow({ ws, index, roots, controlOptions, onRemove }: { ws: Re20Wo
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <Re20PersonPicker id={ID(`measure-${index}-responsible`)} label="Responsable" required value={measure.responsibleUserId} onChange={set("responsibleUserId")} />
+        <Re20PersonPicker id={ID(`measure-${index}-responsible`)} label="Responsable" required requires="capa" value={measure.responsibleUserId} onChange={set("responsibleUserId")} />
         <Re20PersonPicker
           id={ID(`measure-${index}-verifier`)}
           label="Verificador"

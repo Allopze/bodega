@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { RE20_ATTACHMENT_ACCEPT_MESSAGE, RE20_ATTACHMENT_LIMITS } from "@/lib/prevention/re20-attachment-limits"
 import { cn, toLocalInputValue } from "@/lib/utils"
 import { useRe20 } from "./use-re20-workspace"
-import type { Re20CatalogOption } from "./types"
+import type { Re20CatalogOption, Re20Person } from "./types"
 import { formatBytes } from "./workspace-data"
 
 /* Primitivas de campo del expediente RE-20, sobre los componentes del sistema
@@ -277,9 +277,13 @@ export function Re20YesNo(props: YesNoProps) {
  * nombre y se ve su cargo; jamás se escribe ni se muestra un ID. Las personas
  * vienen de `ws.people` (las que pueden ver incidentes de la faena).
  */
-export function Re20PersonPicker({ id, label, helper, error, required, disabled, className, value, onChange, excludeIds, clearLabel = "Sin asignar" }: BaseFieldProps & {
+const REQUIRES_FLAG = { capa: "canCapa", sensitive: "canSensitive", diffuse: "canDiffuse", quality: "canReviewQuality" } as const
+
+export function Re20PersonPicker({ id, label, helper, error, required, disabled, className, value, onChange, excludeIds, requires, clearLabel = "Sin asignar" }: BaseFieldProps & {
   value: string | null | undefined
   onChange: (userId: string | null) => void
+  /** Solo se ofrece a quien puede cumplir esa etapa (CAPA, reservado, difusión, calidad). Quien ya estaba elegido sin poder se marca. */
+  requires?: keyof typeof REQUIRES_FLAG
   /** Personas que no pueden elegirse aquí (p. ej. el responsable, al elegir verificador). */
   excludeIds?: ReadonlyArray<string | null | undefined>
   clearLabel?: string
@@ -288,15 +292,18 @@ export function Re20PersonPicker({ id, label, helper, error, required, disabled,
   const excluded = new Set((excludeIds ?? []).filter(Boolean) as string[])
   const current = value ?? ""
   const selected = ws.people.find((person) => person.id === current)
+  const cannot = (person: Re20Person) => Boolean(requires) && person[REQUIRES_FLAG[requires!]] === false
   const options = [
-    ...ws.people.filter((person) => !excluded.has(person.id) || person.id === current).map((person) => ({
+    ...ws.people.filter((person) => (!excluded.has(person.id) && !cannot(person)) || person.id === current).map((person) => ({
       value: person.id,
       label: person.name,
-      hint: person.position ?? undefined,
+      hint: cannot(person) ? "Sin permiso para esta tarea" : person.position ?? undefined,
     })),
     ...(current && !selected ? [{ value: current, label: current === ws.currentUser.id ? ws.currentUser.name : "Persona sin acceso a esta faena" }] : []),
   ]
-  const positionHelper = selected?.position ? `Cargo: ${selected.position}` : undefined
+  const positionHelper = selected && cannot(selected)
+    ? "Esta persona no puede cumplir esta tarea: elige a otra."
+    : selected?.position ? `Cargo: ${selected.position}` : undefined
   return (
     <Field label={label} htmlFor={id} helper={helper ?? positionHelper} error={error} required={required} className={className}>
       <Combobox
@@ -393,18 +400,25 @@ export function Re20RepeatableList<T>({ id, title, description, items, renderIte
  * («3 de 4 · falta la hora de salida»), así la etapa no es un formulario
  * gigante siempre abierto. `focusField` abre el bloque que contiene el campo.
  */
-export function Re20Block({ id, title, summary, complete = false, defaultOpen = false, children }: {
+export function Re20Block({ id, title, summary, complete = false, defaultOpen = false, openSignal = 0, children }: {
   id: string
   title: string
   summary?: React.ReactNode
   complete?: boolean
   defaultOpen?: boolean
+  /** Sube cada vez que quien usa la pantalla pide ver lo que falta («Terminar»): un bloque incompleto se abre. */
+  openSignal?: number
   children: React.ReactNode
 }) {
   // `defaultOpen` depende del avance del bloque: atarlo a `open` lo plegaba al
   // primer carácter tecleado. Solo decide la apertura inicial; después manda
   // quien usa la pantalla (y `focusField`, que abre el <details> en el DOM).
   const [open, setOpen] = React.useState(defaultOpen)
+  React.useEffect(() => {
+    if (openSignal > 0 && !complete) setOpen(true)
+  // Sólo el aviso dispara: que el bloque se complete después no debe abrirlo ni cerrarlo.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openSignal])
   return (
     <details id={id} open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="group border-b border-[var(--color-border)] last:border-b-0">
       <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-[var(--radius-md)] py-3 outline-none transition-colors duration-150 hover:bg-[var(--color-surface-2)] focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] [&::-webkit-details-marker]:hidden">

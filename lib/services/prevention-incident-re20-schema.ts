@@ -26,7 +26,7 @@ export const re20TaskSchema = z.object({
 
 /** L_POTENCIAL (Clasificación!D). Acepta los valores anteriores y los normaliza al libro. */
 export const RE20_POTENTIAL_VALUES = ["Bajo", "Medio", "Alto", "Grave o fatal"] as const
-const LEGACY_POTENTIAL: Record<string, (typeof RE20_POTENTIAL_VALUES)[number]> = {
+export const LEGACY_POTENTIAL: Record<string, (typeof RE20_POTENTIAL_VALUES)[number]> = {
   low: "Bajo", medium: "Medio", high: "Alto", critical: "Grave o fatal", fatal: "Grave o fatal",
 }
 const potentialSchema = z.preprocess(

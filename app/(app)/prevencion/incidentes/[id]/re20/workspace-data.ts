@@ -1,4 +1,4 @@
-import { re20PublicDataSchema } from "@/lib/services/prevention-incident-re20-schema"
+import { LEGACY_POTENTIAL, re20PublicDataSchema } from "@/lib/services/prevention-incident-re20-schema"
 import { RE20_TASK_DEFINITIONS } from "@/lib/prevention/incidents"
 import { RE20_ATTACHMENT_LIMITS } from "@/lib/prevention/re20-attachment-limits"
 import type { Re20Conflict, Re20Data, Re20Sensitive, Re20Task } from "./types"
@@ -52,6 +52,49 @@ export function normalizeRe20Data(raw: unknown): Re20Data {
     return { ...withoutTree.data, causalTree: (source.causalTree as Re20Data["causalTree"] | undefined) ?? { events: [], relations: [] } }
   }
   return { ...re20PublicDataSchema.parse({}), ...source } as Re20Data
+}
+
+export interface Re20ReportPrefill {
+  narrative?: string | null
+  potentialSeverity?: string | null
+  /** «No lo sé»: el potencial guardado (Baja) no es una evaluación, así que no se precarga. */
+  potentialUnsure?: boolean
+  managerName?: string | null
+  /** `todayInChile()`. */
+  today: string
+}
+
+/**
+ * El preliminar parte con lo que el reporte ya tiene (M3): relato, potencial,
+ * jefatura (quien abre el expediente) y fecha. Sólo llena campos VACÍOS; quien
+ * llama decide cuándo (expediente nunca guardado y sin borrador local).
+ * `fields` son los ids cortos de lo que se llenó, para el aviso «Viene del reporte».
+ */
+export function re20PrefillFromReport(data: Re20Data, source: Re20ReportPrefill): { data: Re20Data; fields: string[] } {
+  const fields: string[] = []
+  const empty = (value: unknown) => typeof value !== "string" || value.trim() === ""
+  let preliminary = data.preliminary
+  let nearMiss = data.nearMiss
+  const narrative = source.narrative?.trim()
+  if (narrative && empty(preliminary.eventDescription)) {
+    preliminary = { ...preliminary, eventDescription: narrative }
+    fields.push("eventDescription")
+  }
+  const manager = source.managerName?.trim()
+  if (manager && empty(preliminary.managerName)) {
+    preliminary = { ...preliminary, managerName: manager }
+    fields.push("managerName")
+  }
+  if (empty(preliminary.reportDate)) {
+    preliminary = { ...preliminary, reportDate: source.today }
+    fields.push("reportDate")
+  }
+  const potential = source.potentialUnsure ? undefined : LEGACY_POTENTIAL[(source.potentialSeverity ?? "").trim().toLowerCase()]
+  if (potential && empty(nearMiss.potential)) {
+    nearMiss = { ...nearMiss, potential }
+    fields.push("potential")
+  }
+  return fields.length === 0 ? { data, fields } : { data: { ...data, preliminary, nearMiss }, fields }
 }
 
 /** Postgres entrega `2026-10-20 21:35:00+00`; el esquema reservado exige ISO 8601. */

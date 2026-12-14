@@ -51,6 +51,25 @@ export const INCIDENT_SEVERITY_LABELS: Record<string, string> = {
   critical: "Crítica",
 }
 
+/** Ayuda de una línea por nivel de gravedad real: quien reporta no tiene que saber la jerga. */
+export const INCIDENT_ACTUAL_SEVERITY_HELP: Record<string, string> = {
+  none: "Nadie se lastimó.",
+  minor: "Primeros auxilios, sin atención médica.",
+  medical_treatment: "Atención médica, sin días de reposo.",
+  lost_time: "Reposo médico de uno o más días.",
+  serious: "Riesgo vital, amputación o secuela permanente.",
+  fatal: "Murió una persona.",
+}
+
+/** Ayuda por nivel de gravedad potencial: lo peor que razonablemente pudo pasar. */
+export const INCIDENT_POTENTIAL_HELP: Record<string, string> = {
+  low: "Lo peor que podía pasar era una molestia o una lesión leve.",
+  medium: "Podía haber una lesión con atención médica.",
+  high: "Podía haber una lesión con días de reposo o secuelas.",
+  critical: "Podía haber una lesión grave o permanente.",
+  fatal: "Podía haber muerto alguien.",
+}
+
 /** Tipo de entrada de la línea de tiempo (`prevention_incident_history.change_type`). */
 export const INCIDENT_CHANGE_LABELS: Record<string, string> = {
   reported: "Reporte inicial",

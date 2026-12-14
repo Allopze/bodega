@@ -1,0 +1,36 @@
+import { describe, expect, expectTypeOf, it } from "vitest"
+import { INCIDENT_TASK_HANDOFF, re20LatestNewlyCompleted, re20NextTaskAfter, type IncidentHandoffStage } from "@/lib/prevention/incident-handoff"
+import { RE20_TASK_DEFINITIONS, re20ApplicableTaskIds } from "@/lib/prevention/incidents"
+import type { Re20StageId } from "@/app/(app)/prevencion/incidentes/[id]/re20/types"
+
+describe("traspaso del RE-20 (PV-2)", () => {
+  it("cada tarea del protocolo tiene dueño, y las etapas son las del RE-20", () => {
+    expect(Object.keys(INCIDENT_TASK_HANDOFF).sort()).toEqual(RE20_TASK_DEFINITIONS.map((task) => task.id).sort())
+    expectTypeOf<IncidentHandoffStage>().toEqualTypeOf<Re20StageId>()
+  })
+
+  const applicable = new Set(re20ApplicableTaskIds("work_accident"))
+
+  it("la siguiente tarea es la próxima que aplica y no está completada; la DIAT se salta (tiene su aviso)", () => {
+    const tasks = [{ id: "definitive_report", status: "completed" }, { id: "quality_review", status: "completed" }]
+    expect(re20NextTaskAfter("quality_review", tasks, applicable)).toBe("diffusion")
+    expect(re20NextTaskAfter("preliminary_report", [], applicable)).toBe("witness_statements")
+  })
+
+  it("un accidente de trayecto no pasa a tareas que no le aplican, y al final no hay siguiente", () => {
+    const commute = new Set(re20ApplicableTaskIds("commute_accident"))
+    expect(re20NextTaskAfter("witness_statements", [], commute)).toBeNull()
+    expect(re20NextTaskAfter("effectiveness_verification", [], applicable)).toBeNull()
+    expect(re20NextTaskAfter("no_existe", [], applicable)).toBeNull()
+  })
+
+  it("de varias tareas que pasan a completadas manda la más avanzada", () => {
+    const tasks = [
+      { id: "preliminary_report", status: "completed" },
+      { id: "witness_statements", status: "completed" },
+      { id: "notify", status: "completed" },
+    ]
+    expect(re20LatestNewlyCompleted(tasks, new Set(["notify"]))?.id).toBe("witness_statements")
+    expect(re20LatestNewlyCompleted(tasks, new Set(tasks.map((task) => task.id)))).toBeNull()
+  })
+})

@@ -27,6 +27,8 @@ const SEVERITY_OPTIONS = [
   { value: "fatal", label: "Fatal" },
   { value: "other", label: "Otro" },
 ]
+/** Gravedad real del reporte → gravedad de la DIAT. Lo demás (sin lesión, menor…) no se precarga. */
+const DIAT_SEVERITY_FROM_ACTUAL: Record<string, string> = { serious: "grave", fatal: "fatal", lost_time: "other" }
 const SCOPE_OPTIONS = [
   { value: "work", label: "Accidente del trabajo" },
   { value: "commute", label: "Accidente de trayecto" },
@@ -145,6 +147,17 @@ function DiatStage({ ws }: Re20StageProps) {
   const setForm = (field: string) => (value: unknown) => ws.patchSensitive(["diat", "form", field], value)
   const missing = progress(ws).missing
   const has = (fieldId: string) => !missing.some((item) => item.fieldId === fieldId)
+  // M3: la gravedad sale de la del reporte y la actividad, del preliminar; sólo si están vacías.
+  const canPrefill = ws.sensitiveAvailable && !ws.readOnly
+  React.useEffect(() => {
+    if (!canPrefill) return
+    const severity = DIAT_SEVERITY_FROM_ACTUAL[ws.incident.actualSeverity]
+    if (severity && !d.severity) ws.patchSensitive(["diat", "severity"], severity)
+    const activity = p.activity?.trim()
+    if (activity && !formText(ws, "activity").trim()) ws.patchSensitive(["diat", "form", "activity"], activity)
+  // Una vez al poder editar: lo escrito después no se vuelve a pisar.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canPrefill])
   const classificationDone = ["severity", "scope", "proofMedium", "activity", "usualWork"].every((field) => has(ID(field))) && has(ID("commuteType"))
 
   return (
