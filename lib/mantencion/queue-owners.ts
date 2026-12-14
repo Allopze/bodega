@@ -27,6 +27,22 @@ export const ADMIN_ROLE = "administrador"
  */
 export type QueueDirection = "local_first" | "global_first"
 
+/**
+ * Los cinco repartos de Mantención (más la aprobación de notas de pedido, que
+ * aún no tiene fila en la cola): qué permiso resuelve y desde qué nivel se
+ * ofrece. Lo comparten la cola de «Mis pendientes» (`work-queue-sources.ts`, que
+ * le suma `source` y `fallbackNotice`) y los avisos (`notification-owners.ts`):
+ * así quien recibe el aviso es quien ve la fila.
+ */
+export const QUEUE_OWNER_RULES = {
+  assign: { permission: "mant:ot:manage", direction: "local_first" },
+  receive: { permission: "mant:ot:receive", direction: "local_first" },
+  conform: { permission: "mant:ot:conform", direction: "local_first" },
+  review: { permission: "mant:records:review", direction: "local_first" },
+  notes: { permission: "mant:np:manage", direction: "global_first" },
+  approval: { permission: "mant:np:approve", direction: "global_first" },
+} as const satisfies Record<string, { permission: string; direction: QueueDirection }>
+
 export interface QueueHolder {
   userId: string
   /** Tiene el permiso por un rol que no es `administrador`, o por una concesión directa. */
@@ -138,4 +154,25 @@ export function ownsWorksite(resolution: OwnedResolution, worksiteId: string): b
     case "only": return worksites.worksiteIds.includes(worksiteId)
     case "except": return !worksites.worksiteIds.includes(worksiteId)
   }
+}
+
+/**
+ * Los dueños de UNA faena, con la misma tabla de `resolveOwnedWorksites` vista desde
+ * la faena: el nivel más cercano que tenga titulares y, si no hay ninguno, el
+ * administrador. `local_first`: locales de la faena, luego globales. `global_first`:
+ * al revés. `all`: locales y globales juntos.
+ */
+export function ownersOfWorksite(input: {
+  holders: readonly QueueHolder[]
+  worksiteId: string
+  direction: QueueDirection | "all"
+}): string[] {
+  const responsible = input.holders.filter((holder) => holder.responsible)
+  const locals = responsible.filter((holder) => !holder.isGlobal && holder.worksiteIds.includes(input.worksiteId))
+  const globals = responsible.filter((holder) => holder.isGlobal)
+  const levels = input.direction === "all"
+    ? [[...locals, ...globals]]
+    : input.direction === "local_first" ? [locals, globals] : [globals, locals]
+  const chosen = levels.find((level) => level.length > 0) ?? input.holders.filter((holder) => !holder.responsible && (holder.isGlobal || holder.worksiteIds.includes(input.worksiteId)))
+  return unique(chosen.map((holder) => holder.userId))
 }

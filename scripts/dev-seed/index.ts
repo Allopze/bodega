@@ -27,6 +27,7 @@ import { seedPrevencionOperativa } from "./resto-prevencion"
 import { seedFlotaResto } from "./resto-flota"
 import { seedPdtpResto } from "./resto-pdtp"
 import { seedVariantes } from "./variantes"
+import { seedVerificacion } from "./verificacion"
 
 type SeedModule = {
   key: string
@@ -51,6 +52,7 @@ const MODULES: readonly SeedModule[] = [
   { key: "flota-resto", label: "Flota y otros", run: seedFlotaResto },
   { key: "pdtp-resto", label: "PDTP y compras", run: seedPdtpResto },
   { key: "variantes", label: "Variantes de negocio", run: seedVariantes },
+  { key: "verificacion", label: "Estados para verificación", run: seedVerificacion },
 ]
 
 function parseList(value: string | undefined): Set<string> | null {
@@ -103,7 +105,9 @@ async function main() {
         for (const note of result.notes) console.log(`  · ${note}`)
         console.log(`  ${options.apply ? "insertadas" : "planificadas"}: ${result.inserted} · omitidas: ${result.skipped}`)
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
+        // Drizzle envuelve el error de Postgres en `cause`; sin él el fallo sólo muestra el SQL.
+        const cause = error instanceof Error && error.cause instanceof Error ? ` — ${error.cause.message}` : ""
+        const message = (error instanceof Error ? error.message : String(error)).slice(0, 200) + cause
         failures.push({ key: seedModule.key, message })
         console.error(`  ✗ ${message}`)
       }

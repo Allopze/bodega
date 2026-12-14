@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  ownsAnyWorksite, ownsWorksite, resolveOwnedWorksites,
+  ownersOfWorksite, ownsAnyWorksite, ownsWorksite, resolveOwnedWorksites,
   type OwnedResolution, type QueueDirection, type QueueHolder, type QueueViewer,
 } from "./queue-owners"
 
@@ -163,5 +163,40 @@ describe("la tabla completa: nadie recibe la misma faena por dos niveles a la ve
 
   it.each<QueueDirection>(["local_first", "global_first"])("%s: sin responsables, la faena es del administrador", (direction) => {
     expect(ownedOf(resolve(viewerAdmin(), [admin()], direction))).toEqual(ALL)
+  })
+})
+
+describe("ownersOfWorksite: quien recibe el aviso es quien ve la fila", () => {
+  const holder = (userId: string, o: Partial<QueueHolder> = {}): QueueHolder => ({ userId, responsible: true, isGlobal: false, worksiteIds: [], ...o })
+  const holders = [
+    holder("local-a", { worksiteIds: ["A"] }),
+    holder("local-b", { worksiteIds: ["B"] }),
+    holder("global", { isGlobal: true }),
+    holder("admin", { responsible: false, isGlobal: true }),
+  ]
+
+  it("local_first: los de la faena; sin ellos, los globales; sin ellos, el administrador", () => {
+    expect(ownersOfWorksite({ holders, worksiteId: "A", direction: "local_first" })).toEqual(["local-a"])
+    expect(ownersOfWorksite({ holders, worksiteId: "C", direction: "local_first" })).toEqual(["global"])
+    expect(ownersOfWorksite({ holders: [holders[3]!], worksiteId: "C", direction: "local_first" })).toEqual(["admin"])
+  })
+  it("global_first y all", () => {
+    expect(ownersOfWorksite({ holders, worksiteId: "A", direction: "global_first" })).toEqual(["global"])
+    expect(ownersOfWorksite({ holders, worksiteId: "A", direction: "all" })).toEqual(["local-a", "global"])
+  })
+  it("coincide con resolveOwnedWorksites para cada titular y cada faena", () => {
+    for (const worksiteId of ["A", "B", "C"]) {
+      for (const direction of ["local_first", "global_first"] as const) {
+        const owners = new Set(ownersOfWorksite({ holders, worksiteId, direction }))
+        for (const h of holders) {
+          const resolution = resolveOwnedWorksites({
+            viewer: { userId: h.userId, isGlobal: h.isGlobal, worksiteIds: h.worksiteIds, adminOnly: !h.responsible },
+            holders,
+            direction,
+          })
+          expect(ownsWorksite(resolution, worksiteId), `${h.userId} ${worksiteId} ${direction}`).toBe(owners.has(h.userId))
+        }
+      }
+    }
   })
 })
