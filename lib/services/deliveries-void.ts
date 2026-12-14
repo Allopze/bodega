@@ -13,6 +13,7 @@ import { revertDeliveredItemTx } from "@/lib/services/item-state"
 import { recordPdtpFulfillmentRevocation } from "@/lib/services/pdtp/fulfillment"
 import { applyMovementTx } from "@/lib/services/stock"
 import { enqueueGeneratedDocumentTx } from "@/lib/services/generated-documents/enqueue"
+import { lockLinkedRequestItems } from "@/lib/services/deliveries-worker-stock"
 
 /**
  * Anula una entrega a trabajador y devuelve el stock a la bodega de origen.
@@ -100,6 +101,12 @@ export async function voidWorkerStockDelivery(
       .orderBy(deliveryItems.productId)
 
     if (items.length === 0) throw new Error("La entrega no tiene líneas que reponer")
+
+    // Ítems y solicitudes de las líneas enlazadas, ANTES de mover stock y en el mismo orden que el
+    // registro (`registerWorkerStockDeliveryOnce`): ítems → padres → stock. Antes la anulación movía el
+    // stock de cada línea y recién después `revertDeliveredItemTx` pedía el ítem, así que anular D1 de
+    // un ítem mientras se registraba otra entrega contra él se esperaban en círculo (40P01).
+    await lockLinkedRequestItems(tx, items)
 
     // Una línea ya devuelta contó una vez en el stock: reponerla otra vez por
     // anulación la duplicaría. Se exige deshacer la devolución primero.
