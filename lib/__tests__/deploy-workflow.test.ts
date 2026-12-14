@@ -949,6 +949,26 @@ exit $?
     expect(deployFunction(deployScript, "rsync_to_prod")).toContain('-e "$(rsync_ssh_command)"')
   })
 
+  it("reconoce rsync 3 bajo pipefail aunque imprima mucho, y rechaza openrsync", () => {
+    // 2026-12-14: `rsync --version | head -1 | grep -q` daba 141 (SIGPIPE) con
+    // pipefail y el primer deploy:dev desde el Mac rechazó un rsync 3.5.2 sano.
+    const deployScript = readFileSync(path.join(repoRoot, "scripts/deploy-prod.sh"), "utf8")
+    const source = [
+      "set -euo pipefail",
+      deployFunction(deployScript, "rsync_is_v3"),
+      `brew_rsync() { echo "rsync  version 3.5.2  protocol version 33"; for i in $(seq 1 5000); do echo "línea $i de la licencia"; done; }`,
+      `openrsync() { echo "openrsync: protocol version 29"; echo "rsync version 2.6.9 compatible"; }`,
+      `muerto() { return 1; }`,
+      'for bin in brew_rsync openrsync muerto; do if rsync_is_v3 "$bin"; then echo "$bin=si"; else echo "$bin=no"; fi; done',
+    ].join("\n\n")
+    const result = spawnSync("bash", ["-c", source], { encoding: "utf8" })
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout).toContain("brew_rsync=si")
+    expect(result.stdout).toContain("openrsync=no")
+    expect(result.stdout).toContain("muerto=no")
+  })
+
   it("arma el -e de rsync con cada opción de ssh entera, ProxyCommand incluido", () => {
     // rsync parte el -e por espacios y respeta comillas simples (no `\\`): se
     // lee igual que un shell, así que `eval` reproduce cómo lo verá rsync.

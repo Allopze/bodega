@@ -159,13 +159,25 @@ done
 
 # rsync 3: el `rsync` de macOS es openrsync, que no entiende todas sus opciones.
 # Se prefiere el de Homebrew aunque /usr/bin vaya antes en el PATH.
+# Sin tubería a `head`/`grep -q`: cierran antes de que `rsync --version` termine
+# de escribir, rsync muere por SIGPIPE (141) y `pipefail` lo daba por inválido
+# (pasó el 2026-12-14 en el primer deploy:dev desde el Mac).
+rsync_is_v3() {
+  local version
+  version="$("$1" --version 2>/dev/null)" || return 1
+  case "$version" in
+    "rsync  version 3."* | "rsync version 3."*) return 0 ;;
+  esac
+  return 1
+}
+
 RSYNC_BIN="${RSYNC_BIN:-}"
 if [ -z "$RSYNC_BIN" ]; then
   for candidate_rsync in /opt/homebrew/bin/rsync /usr/local/bin/rsync rsync; do
     if command -v "$candidate_rsync" >/dev/null 2>&1; then RSYNC_BIN="$candidate_rsync"; break; fi
   done
 fi
-if [ -z "$RSYNC_BIN" ] || ! "$RSYNC_BIN" --version 2>/dev/null | head -1 | grep -q 'rsync  *version 3\.'; then
+if [ -z "$RSYNC_BIN" ] || ! rsync_is_v3 "$RSYNC_BIN"; then
   echo "ERROR: el deploy necesita rsync 3 en esta máquina (macOS: brew install rsync)."
   exit 1
 fi
