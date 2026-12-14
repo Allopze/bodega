@@ -2,6 +2,7 @@ import { listActiveWorkPermitsForPublicForm, listWorksitesForPublicForm, verifyP
 import { PPA_AUDIENCE_NOTICE, PPA_TIPO_TRABAJO_OPTIONS, PPA_CONTROL_OPTIONS, PPA_COMPLEMENTARIAS } from "@/lib/ppa/types"
 import { PpaForm } from "./ppa-form"
 import { OfflineSavedMessage } from "./offline-saved"
+import { ReportIncidentCard } from "./report-incident-card"
 
 /**
  * El layout de esta ruta consulta el toggle del módulo en la base de datos, y
@@ -76,6 +77,9 @@ export default async function PpaPublicPage({
         controlOptions={PPA_CONTROL_OPTIONS.map((c) => ({ value: c.value, label: c.label }))}
         complementarias={PPA_COMPLEMENTARIAS.map((c) => ({ key: c.key, label: c.label }))}
       />
+
+      {/* PPA-8 (F26): el canal de reporte existe sin cuenta pero nadie lo enlazaba. La faena va sólo si el enlace la acredita. */}
+      <ReportIncidentCard worksiteId={initialWorksiteId || undefined} className="mt-8" />
     </main>
   )
 }

@@ -3,6 +3,7 @@
  * La página pública de resultado del PPA, lo que el trabajador ve:
  *  - F25: si el caso sigue esperando la autorización del supervisor, le dice que guarde la página y le da «Actualizar»
  *    y «Copiar enlace»; si ya puede empezar (o se resolvió), no le pide nada.
+ *  - F26: siempre enlaza el reporte de incidentes, con la faena del PPA elegida.
  */
 import { render, screen } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -60,6 +61,12 @@ describe("resultado del PPA para el trabajador", () => {
     await renderResult("autorizado")
     expect(screen.getByText("El supervisor autorizó el inicio")).toBeTruthy()
     expect(screen.getByText(/Puede iniciar el trabajo/)).toBeTruthy()
+  })
+
+  it.each(["detenido", "autorizado", "aprobado_auto", "rechazado"])("%s: enlaza el reporte de incidentes con la faena del PPA", async (estado) => {
+    await renderResult(estado)
+    expect(screen.getByText("¿Viste algo inseguro?")).toBeTruthy()
+    expect(screen.getByRole("link", { name: "Repórtalo aquí" }).getAttribute("href")).toBe("/reportar-incidente?faena=ws-faena-1")
   })
 
   it("«Hacer otro PPA» sigue ahí y es el único botón de salida hacia el formulario", async () => {
