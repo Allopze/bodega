@@ -93,7 +93,7 @@ async function report(extra: Record<string, unknown> = {}) {
   return incident
 }
 
-const lastCall = () => mocks.createNotifications.mock.calls.at(-1) as unknown as [string[], { title: string; entityHref: string; dedupeKey: string }]
+const lastCall = () => mocks.createNotifications.mock.calls.at(-1) as unknown as [string[], { title: string; entityHref: string; dedupeKey: string; push?: string }]
 
 describe("PV-1: el evento nuevo avisa a Prevención", () => {
   it("un evento común va al triage de la faena y la notificación, sin el actor", async () => {
@@ -104,6 +104,8 @@ describe("PV-1: el evento nuevo avisa a Prevención", () => {
     expect(mocks.resolveWorksiteOwners.mock.calls[0]?.[2]).toMatchObject({ exclude: [ACTOR], mode: "local_first" })
     expect(lastCall()[0]).toEqual(["u-dueno", "u-actor"]) // el filtro del actor lo hace `resolveWorksiteOwners` (probado en notification-owners)
     expect(lastCall()[1].dedupeKey).toBe(`incident-reported:${incident.id}`)
+    // AV-4 (D4): un evento común NO suena en el teléfono; sólo el grave o fatal.
+    expect(lastCall()[1]).not.toHaveProperty("push")
   })
 
   it("un evento grave o fatal suma a los globales (D5)", async () => {
@@ -111,6 +113,7 @@ describe("PV-1: el evento nuevo avisa a Prevención", () => {
     await vi.waitFor(() => expect(mocks.createNotifications).toHaveBeenCalledTimes(1))
     expect(mocks.resolveWorksiteOwners.mock.calls[0]?.[2]).toMatchObject({ mode: "all" })
     expect(lastCall()[1].title).toMatch(/^Evento nuevo/)
+    expect(lastCall()[1].push).toBe("incident_serious")
   })
 
   it("el triage avisa al responsable de la DIAT, con el enlace a esa etapa", async () => {

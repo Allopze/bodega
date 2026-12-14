@@ -27,6 +27,9 @@ const testDb = drizzle(pg, { schema }) as unknown as DB
 const testGlobal = globalThis as typeof globalThis & { __db?: DB }
 testGlobal.__db = testDb
 vi.mock("@/db", () => ({ get db() { return testGlobal.__db } }))
+// AV-4: el aviso al teléfono (web push) se observa sin salir a ningún servicio de push.
+const pushMock = vi.hoisted(() => ({ pushNotice: vi.fn(async (_ids: readonly string[], _notice: unknown) => undefined) }))
+vi.mock("@/lib/push/dispatch", () => ({ pushNotice: pushMock.pushNotice }))
 vi.mock("@/lib/email/smtp", () => ({
   sendEmail: vi.fn().mockResolvedValue(undefined),
   sendBatchEmails: vi.fn().mockResolvedValue(undefined),
@@ -234,7 +237,10 @@ describe("avisos del flujo del permiso (PT-2 + PV-7, F83) y de la cuadrilla comp
     const permiso = await permisoReal()
     const enviado = await mover(permiso, "pending_approval", SOLICITANTE)
     await testDb.delete(schema.notifications)
+    pushMock.pushNotice.mockClear()
     await mover(enviado, "approved", APROBADOR)
+    // «Aprobado» no es urgente: campana y correo, sin push.
+    expect(pushMock.pushNotice).not.toHaveBeenCalled()
 
     const prevencion = await avisosPara(PREV)
     expect(prevencion).toHaveLength(1)
@@ -261,7 +267,13 @@ describe("avisos del flujo del permiso (PT-2 + PV-7, F83) y de la cuadrilla comp
     const aprobado = await mover(enviado, "approved", APROBADOR)
     const vigente = await mover(aprobado, "active", PREVENCION)
     await testDb.delete(schema.notifications)
+    pushMock.pushNotice.mockClear()
     await mover(vigente, "suspended", access(SUP, [PERMS.view, PERMS.suspend]), "Viento sobre el límite para trabajo en altura.")
+
+    // AV-4 (D4): el permiso detenido suena en el teléfono de quien lo lleva a terreno y de quien lo reanuda; el de otros avisos no.
+    const pushed = pushMock.pushNotice.mock.calls.map(([ids, notice]) => ({ ids: [...ids], kind: (notice as { kind: string }).kind }))
+    expect(pushed).toEqual(expect.arrayContaining([{ ids: [SOL], kind: "permit_stopped" }, { ids: [PREV], kind: "permit_stopped" }]))
+    expect(pushed.every((entry) => entry.kind === "permit_stopped")).toBe(true)
 
     const prevencion = await avisosPara(PREV)
     expect(prevencion).toHaveLength(1)

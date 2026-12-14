@@ -206,6 +206,8 @@ async function notifyPermitTransition(permit: PermitRow, toStatus: string, actor
       // Por vencimiento (sin actor) no hay reanudación posible: no se promete.
       body: `${permit.code} · ${permit.location}: ${reason}. El trabajo debe detenerse.${actorUserId === null ? "" : " Lo reanuda Prevención."}`,
       dedupeKey: `permit:suspended:${permit.id}:${permit.version}`,
+      // El trabajo debe parar (D4): suena en el teléfono de quien lo lleva a terreno.
+      push: "permit_stopped",
     })
     await notifyManyUser(activators, {
       ...base,
@@ -216,6 +218,7 @@ async function notifyPermitTransition(permit: PermitRow, toStatus: string, actor
         ? `${permit.code} · ${permit.location}: venció su ventana autorizada y se detuvo solo. Ya no se puede reanudar: ciérralo o, si el trabajo sigue, pide un permiso nuevo.`
         : `${permit.code} · ${permit.location}: ${reason}. El trabajo está detenido; reanúdalo desde la ficha cuando se resuelva la causa.`,
       dedupeKey: `permit:suspended-activate:${permit.id}:${permit.version}`,
+      push: "permit_stopped",
     })
   }
 }

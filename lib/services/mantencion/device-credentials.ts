@@ -6,6 +6,7 @@ import { isUniqueViolation } from "@/lib/action-error"
 import { recordAudit } from "@/lib/audit"
 import { getUserRbacById } from "@/lib/auth/rbac"
 import { nanoid } from "@/lib/id"
+import { deleteMantAppPushForDevice } from "@/lib/services/push-subscriptions"
 import type { MantActionResult } from "./result"
 
 /**
@@ -374,6 +375,8 @@ export async function revokeDeviceCredential(input: {
     // la dejaba entrando por la web. Se cierran todas las sesiones de la persona (AUTH-003: el
     // callback JWT descarta las anteriores a `sessionsValidFrom`, y la sincronización también).
     await tx.update(users).set({ sessionsValidFrom: now, updatedAt: now }).where(eq(users.id, credential.userId))
+    // Un teléfono desconectado deja de recibir avisos (web push): su suscripción muere con la credencial.
+    await deleteMantAppPushForDevice(tx, credential.userId, credential.deviceId)
     await recordAudit({
       userId: input.actorUserId,
       userEmail: input.actorEmail ?? undefined,

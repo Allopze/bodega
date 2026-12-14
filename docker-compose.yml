@@ -157,6 +157,14 @@ services:
       # Outbound mail runs on Resend (lib/email/smtp.ts). Without this key the app
       # boots fine but stays silent (no emails: invitations, password reset, etc.).
       - RESEND_API_KEY=${RESEND_API_KEY:-}
+      # Avisos urgentes al teléfono (web push, lib/push/). Sin las tres variables
+      # no se envía nada y el resto de los avisos (campana, correo) sigue igual.
+      # Claves: `npx web-push generate-vapid-keys`; el sujeto es un `mailto:` o
+      # un `https:` de contacto. La clave pública se entrega a los navegadores en
+      # tiempo de ejecución: no hace falta en el build.
+      - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
+      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
+      - VAPID_SUBJECT=${VAPID_SUBJECT:-}
       # Errores de servidor a Sentry (sentry.server.config.ts). Vacío = sin
       # telemetría. El DSN del navegador NO va aquí: se inlinea en el build
       # (NEXT_PUBLIC_SENTRY_DSN, --build-arg en scripts/deploy-prod.sh).
@@ -281,6 +289,11 @@ services:
       - PREVENTION_ACK_LEGACY_UNTIL=${PREVENTION_ACK_LEGACY_UNTIL:-}
       - PDF_RENDER_ORIGIN=${PDF_RENDER_ORIGIN:-http://127.0.0.1:3000}
       - RESEND_API_KEY=${RESEND_API_KEY:-}
+      # La clave privada VAPID no tiene otra copia: perderla deja sin avisos a
+      # todos los teléfonos suscritos hasta que cada uno los active de nuevo.
+      - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
+      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
+      - VAPID_SUBJECT=${VAPID_SUBJECT:-}
       - BACKUP_SCRIPTS_PATH=${BACKUP_SCRIPTS_PATH:-}
       - CRON_ALLOWED_SOURCES=${CRON_ALLOWED_SOURCES:-}
       - FLEET_GPS_CRON_INTERNAL_SECRET=${FLEET_GPS_CRON_INTERNAL_SECRET:-}

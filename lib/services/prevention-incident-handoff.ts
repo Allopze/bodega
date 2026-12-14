@@ -52,6 +52,8 @@ export function noticeIncidentReported(incident: IncidentRef & { fatalOrSerious:
       entityId: incident.id,
       entityHref: href(incident.id),
       dedupeKey: `incident-reported:${incident.id}`,
+      // Accidente grave o fatal (D4): lo único del reporte que no puede esperar a que alguien abra la plataforma.
+      ...(incident.fatalOrSerious ? { push: "incident_serious" as const } : {}),
     })
   })
 }

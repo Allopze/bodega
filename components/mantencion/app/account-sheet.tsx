@@ -9,6 +9,7 @@ import { plural } from "@/lib/mantencion/format"
 import { useAppData } from "./app-context"
 import { Sheet } from "./dialog"
 import { PinPad } from "./pin-pad"
+import { PushOptIn } from "./push-opt-in"
 import { initials } from "./ui"
 
 /**
@@ -120,6 +121,7 @@ export function AccountSheet({ onClose, onSwitched, onOtherAccount, onForgotPin 
       ) : (
         <p className="hint" style={{ margin: 0 }}>Para ir a la plataforma necesitas señal.</p>
       )}
+      <PushOptIn />
       <button type="button" className="btns wide" onClick={onClose}>Cancelar</button>
     </Sheet>
   )

@@ -32,6 +32,10 @@ vi.mock("@/db", () => ({
   },
 }))
 
+// AV-4: el aviso al teléfono (web push) se observa sin salir a ningún servicio de push.
+const pushMock = vi.hoisted(() => ({ pushNotice: vi.fn(async (_ids: readonly string[], _notice: unknown) => undefined) }))
+vi.mock("@/lib/push/dispatch", () => ({ pushNotice: pushMock.pushNotice }))
+
 // PREV-1: la evidencia subida se guarda en el almacenamiento; el servicio comprueba el archivo contra su checksum.
 const previousStoragePath = process.env.STORAGE_PATH
 const storageRoot = join(tmpdir(), `ppa-workflow-evidence-${Date.now()}`)
@@ -750,6 +754,7 @@ describe("createPpaSubmission — aviso del PPA detenido a los titulares de la f
     seguroComenzar: "no" as const,
     complementarias: {},
   })
+  beforeEach(() => { pushMock.pushNotice.mockClear() })
   const avisosDePpa = async () => {
     // El aviso sale en un microtask posterior al commit: se espera a que llegue.
     await vi.waitFor(async () => {
@@ -767,6 +772,10 @@ describe("createPpaSubmission — aviso del PPA detenido a los titulares de la f
     const avisos = await avisosDePpa()
     expect(avisos.map((aviso) => aviso.userId)).toEqual(["user-prev"])
     expect(avisos[0]).toMatchObject({ entityId: submission.id, dedupeKey: `ppa:stopped:${submission.id}` })
+    // AV-4 (D4): el PPA detenido suena en el teléfono de quien debe revisarlo.
+    expect(pushMock.pushNotice).toHaveBeenCalledTimes(1)
+    expect(pushMock.pushNotice.mock.calls[0]![0]).toEqual(["user-prev"])
+    expect(pushMock.pushNotice.mock.calls[0]![1]).toMatchObject({ kind: "ppa_stopped", entityHref: `/prevencion/ppa/${submission.id}` })
   })
 
   it("sin titular local en la faena, el aviso sube al titular global", async () => {
