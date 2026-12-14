@@ -70,6 +70,16 @@ export const ITEM_STATUS_WRITERS: readonly ItemStatusWriter[] = [
     writes: "purchased → *_received → *_delivered",
     reason: "Recepción en oficina, recepción en faena, entrega y reversa de entrega.",
   },
+  {
+    file: "lib/services/item-state-module/stock-cover.ts",
+    kind: "state_machine",
+    writes: "requested|approved|pending_purchase → delivered (cobertura con stock) y delivered → el estado de origen (anulación de esa entrega)",
+    reason:
+      "SRE-2 (D37): la entrega desde bodega cierra la línea de una solicitud de EPP u otro sin pasar por compra ni "
+      + "recepción. Es la única transición que salta `ALLOWED_TRANSITIONS` (no cabe: pasa de `requested`, `approved` o "
+      + "`pending_purchase` directo a `delivered`) y por eso queda acotada acá: tres orígenes, sólo EPP u otro y sólo "
+      + "cobertura total. Su exención en el detector de integridad de trazabilidad va en el mismo cambio.",
+  },
 
   /* ── Excepciones de rollback (enumeradas, no agujero) ───────────────────── */
   {

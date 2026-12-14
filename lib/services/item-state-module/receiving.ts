@@ -4,6 +4,7 @@ import { products, purchaseRequestItems } from "@/db/schema"
 import { recordAudit, recordStatusChange } from "@/lib/audit"
 import { canTransition, getDeliveryTargetStatus, type ItemStatus } from "./types"
 import { lockRequestsForRollupTx, rollupRequestStatus } from "./rollup"
+import { restoreStockCoveredItemTx, stockCoverOriginStatusTx } from "./stock-cover"
 
 /**
  * Transition a purchased item to received or partially_received at faena.
@@ -232,6 +233,11 @@ export async function deliverItemTx(
  * Recalcular en vez de guardar el estado anterior evita que dos anulaciones
  * seguidas, o una anulación después de una recepción, dejen un estado que ya no
  * corresponde a las cantidades reales.
+ *
+ * La excepción es la entrega que cubrió la línea con stock de bodega (SRE-2): esa línea nunca se
+ * compró ni se recibió, así que no hay recepción desde la cual recalcular. El historial dice en qué
+ * estado estaba (la marca de `stock-cover.ts`) y la anulación la devuelve ahí. Se reconoce por el
+ * código de la entrega que se anula (`deliveryCode`).
  */
 export async function revertDeliveredItemTx(
   tx: Tx,
@@ -244,6 +250,8 @@ export async function revertDeliveredItemTx(
     /** Recibido en faena, para decidir entre `received` y `partially_received`. */
     receivedAtFaena: number
     reason: string
+    /** Código de la entrega que se anula: permite reconocer la que cubrió la línea con stock. */
+    deliveryCode?: string
   },
 ): Promise<void> {
   const [item] = await tx
@@ -253,6 +261,18 @@ export async function revertDeliveredItemTx(
     .for("update")
   if (!item) throw new Error(`Item ${itemId} not found`)
   await lockRequestsForRollupTx(tx, [item.requestId])
+
+  if (opts.deliveryCode) {
+    const coveredFrom = await stockCoverOriginStatusTx(tx, itemId, opts.deliveryCode)
+    if (coveredFrom) {
+      await restoreStockCoveredItemTx(tx, item, coveredFrom, userId, {
+        userEmail: opts.userEmail,
+        deliveryCode: opts.deliveryCode,
+        reason: opts.reason,
+      })
+      return
+    }
+  }
 
   const targetStatus: ItemStatus = opts.totalDelivered > 0
     ? getDeliveryTargetStatus(item.quantity, opts.totalDelivered)
