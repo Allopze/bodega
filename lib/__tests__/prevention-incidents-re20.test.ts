@@ -1084,7 +1084,7 @@ describe("barrido RE-20 (D4): reconcileIncidentRe20Obligations", () => {
     const completedData = {
       methodology: "causal_tree",
       team: [{ userId: USER_ID, role: "Investigador responsable" }],
-      tasks: [{ id: "definitive_report", sheet: "INV.DEF.ACC", label: "Informe definitivo", status: "completed", completedAt: "2026-09-21T12:00:00.000Z" }],
+      tasks: [{ id: "definitive_report", sheet: "INV.DEF.ACC", label: "Informe definitivo", status: "completed", completedAt: "2026-09-21T12:00:00.000Z", completedByUserId: "forjado-por-el-cliente" }],
       definitive: { conclusion: "El resguardo retirado permitió el contacto con la transmisión.", chronology: [], preventiveInstruments: [] },
       causalTree: {
         events: [
@@ -1148,6 +1148,12 @@ describe("barrido RE-20 (D4): reconcileIncidentRe20Obligations", () => {
     expect(tasks.find((task) => task.id === "definitive_report")?.completedByUserId).toBe(USER_ID)
     // La revisión de calidad la cerró quien revisó.
     expect(tasks.find((task) => task.id === "quality_review")?.completedByUserId).toBe(OTHER_USER_ID)
+    const { getPreventionIncidentDetail } = await import("@/lib/services/prevention-incidents")
+    const detail = await getPreventionIncidentDetail({ incidentId: "inc-re20-quality-review", access: writer })
+    const saved = detail?.history.filter((item) => item.reason === "Expediente RE-20 actualizado") ?? []
+    expect(saved.length).toBeGreaterThan(0)
+    expect(saved.every((item) => item.actorName !== null && item.actorName !== item.actorUserId)).toBe(true)
+    expect(saved.some((item) => (item.changeSet as { tasks?: Array<{ id: string }> }).tasks?.some((task) => task.id === "definitive_report"))).toBe(true)
   })
 
   it("conserva la versión SLA fijada al expediente cuando cambia la política global", async () => {

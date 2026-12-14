@@ -118,7 +118,7 @@ export default async function CapaDetailPage({ params }: { params: Promise<{ id:
                       <span>{capaEvidenceKindLabel(item.kind)} · {item.reference}</span>
                       {item.status === "superseded" && <MetaBadge meta={{ label: "Supersedida", variant: "default" }} />}
                     </p>
-                    <p className="text-xs text-[var(--color-text-subtle)]">{item.description || "Sin descripción"} · {formatDateTime(item.createdAt)}</p>
+                    <p className="text-xs text-[var(--color-text-subtle)]">{item.description || "Sin descripción"} · {item.uploadedByName ? `subida por ${item.uploadedByName} el ` : ""}{formatDateTime(item.createdAt)}</p>
                     {item.supersessionReason && (
                       <p className="text-xs text-[var(--color-warning-ink)]">
                         Ya no acredita el cierre: {item.supersessionReason}
@@ -142,7 +142,7 @@ export default async function CapaDetailPage({ params }: { params: Promise<{ id:
                       : capaChangeTypeLabel(item.changeType)}
                   </p>
                   <p className="text-xs text-[var(--color-text-subtle)]">
-                    {formatDateTime(item.createdAt)} · {userName.get(item.actorUserId) ?? item.actorUserId}
+                    {formatDateTime(item.createdAt)} · {item.actorName ?? userName.get(item.actorUserId) ?? "Usuario desconocido"}
                     {item.reason ? ` · ${item.reason}` : ""}
                   </p>
                 </li>
@@ -158,7 +158,7 @@ export default async function CapaDetailPage({ params }: { params: Promise<{ id:
                   <li key={item.id} className="text-sm">
                     <span className="font-medium">{item.progress === null ? "Seguimiento" : `${item.progress}%`}</span>
                     {` · ${item.note}`}
-                    <span className="block text-xs text-[var(--color-text-subtle)]">{formatDateTime(item.createdAt)}</span>
+                    <span className="block text-xs text-[var(--color-text-subtle)]">{formatDateTime(item.createdAt)}{item.authorName ? ` · ${item.authorName}` : ""}</span>
                   </li>
                 ))}
               </ul>

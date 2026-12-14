@@ -1114,7 +1114,19 @@ export async function getCapaActionBundle(args: {
     db.select().from(preventionCapaFollowups).where(eq(preventionCapaFollowups.actionId, action.id)).orderBy(preventionCapaFollowups.createdAt),
     db.select().from(preventionCapaEvidence).where(eq(preventionCapaEvidence.actionId, action.id)).orderBy(preventionCapaEvidence.createdAt),
   ])
-  return { action, transitions, followups, evidence }
+  // IR-8: nombre de quien hizo cada paso. Los usuarios asignables de la pantalla no incluyen a quien ya no es responsable.
+  const authorIds = [...new Set([
+    ...transitions.map((item) => item.actorUserId),
+    ...followups.map((item) => item.createdByUserId),
+    ...evidence.map((item) => item.uploadedByUserId),
+  ])]
+  const names = new Map(authorIds.length === 0 ? [] : (await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, authorIds))).map((row) => [row.id, row.name]))
+  return {
+    action,
+    transitions: transitions.map((item) => ({ ...item, actorName: names.get(item.actorUserId) ?? null })),
+    followups: followups.map((item) => ({ ...item, authorName: names.get(item.createdByUserId) ?? null })),
+    evidence: evidence.map((item) => ({ ...item, uploadedByName: names.get(item.uploadedByUserId) ?? null })),
+  }
 }
 
 /**
