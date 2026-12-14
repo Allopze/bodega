@@ -66,6 +66,7 @@ import {
   workPermitSchema,
 } from "@/lib/validation/prevention-module/permits"
 import { codeYear } from "@/lib/utils"
+import { permitAstDigest, type PermitAstSource } from "@/lib/prevention/permit-ast"
 
 type Client = DB | Tx
 
@@ -890,6 +891,20 @@ function assertPermitAckWindowOpen(status: string) {
   if (!window.open) throw new Error(window.reason)
 }
 
+/** Pasos del AST y controles del permiso: lo que el trabajador acusa. */
+export async function loadPermitAstSource(executor: DB | Tx, permitId: string): Promise<PermitAstSource> {
+  const [steps, controls] = await Promise.all([
+    executor.select({
+      stepOrder: preventionJsaSteps.stepOrder,
+      hazards: preventionJsaSteps.hazards,
+      controls: preventionJsaSteps.controls,
+    }).from(preventionJsaSteps).where(eq(preventionJsaSteps.permitId, permitId)),
+    executor.select({ description: preventionPermitControls.description })
+      .from(preventionPermitControls).where(eq(preventionPermitControls.permitId, permitId)),
+  ])
+  return { steps, controls }
+}
+
 /** Acuse del propio integrante de la cuadrilla sobre el AST y los controles. */
 export async function acknowledgePermitCrew(input: unknown, access: PermitAccess) {
   requireAccess(access, "prevention:permits:view")
@@ -916,8 +931,10 @@ export async function acknowledgePermitCrew(input: unknown, access: PermitAccess
     assertPermitAckWindowOpen(row.permit.status)
 
     const now = nowIso()
+    // F19: la firma incluye el digest del AST que había al acusar.
+    const astSha256 = permitAstDigest(await loadPermitAstSource(tx, row.permit.id))
     const signature = createHash("sha256").update(JSON.stringify({
-      crewId: row.crew.id, permitId: row.permit.id, userId: access.userId, acknowledgedAt: now,
+      crewId: row.crew.id, permitId: row.permit.id, userId: access.userId, acknowledgedAt: now, astSha256,
     })).digest("hex")
     const [updated] = await tx.update(preventionPermitCrew).set({
       acknowledgedAt: now,
@@ -975,8 +992,9 @@ export async function acknowledgePermitCrewByPublicToken(
     assertPermitAckWindowOpen(row.permit.status)
 
     const now = nowIso()
+    const astSha256 = permitAstDigest(await loadPermitAstSource(tx, row.permit.id))
     const signature = createHash("sha256").update(JSON.stringify({
-      crewId: row.crew.id, permitId: row.permit.id, userId: null, channel: "public_token", acknowledgedAt: now,
+      crewId: row.crew.id, permitId: row.permit.id, userId: null, channel: "public_token", acknowledgedAt: now, astSha256,
     })).digest("hex")
     const [updated] = await tx.update(preventionPermitCrew).set({
       acknowledgedAt: now,

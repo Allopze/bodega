@@ -160,3 +160,13 @@ export function preventionAckLink(
 export function preventionAckPath(kind: PreventionAckKind, targetId: string, now: Date = new Date()): string {
   return preventionAckLink(kind, targetId, now).path
 }
+
+/**
+ * Último día en que valió un enlace v2 (fecha chilena, `YYYY-MM-DD`), para decir
+ * «venció el …» en la pantalla de enlace vencido. Sólo se llama con un token ya
+ * comprobado como `expired`: un v1 o un texto cualquiera devuelven `null`.
+ */
+export function ackTokenExpiry(token: unknown): string | null {
+  const v2 = typeof token === "string" ? V2_RE.exec(token) : null
+  return v2 ? todayInChile(new Date(Number(v2[1]) * 1000 - 1000)) : null
+}

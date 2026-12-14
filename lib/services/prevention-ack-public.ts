@@ -7,6 +7,8 @@ import {
 } from "@/db/schema"
 import { verifyPreventionAckToken } from "@/lib/services/prevention-ack-token"
 import { permitCrewAckWindow } from "@/lib/prevention/permits"
+import { permitAstPreview } from "@/lib/prevention/permit-ast"
+import { loadPermitAstSource } from "@/lib/services/prevention-permits"
 
 /**
  * `CAP-002` / `PER-002` (auditoría 2026-09-14): lecturas de la vía de acuse sin
@@ -28,12 +30,15 @@ export interface PublicAckView {
   /** El acuse sólo tiene sentido sobre una asistencia registrada. */
   eligible: boolean
   ineligibleReason: string | null
+  /** F19: peligros y controles del AST (máx. 5 de cada uno) para leer antes de acusar. */
+  ast: ReturnType<typeof permitAstPreview>
 }
 
 export async function getPermitCrewAckPublicView(crewId: string, token: unknown): Promise<PublicAckView | null> {
   if (!crewId || !verifyPreventionAckToken("permiso", crewId, token)) return null
   const [row] = await db.select({
     crew: preventionPermitCrew,
+    permitId: preventionWorkPermits.id,
     permitCode: preventionWorkPermits.code,
     permitStatus: preventionWorkPermits.status,
     taskDescription: preventionWorkPermits.taskDescription,
@@ -49,6 +54,7 @@ export async function getPermitCrewAckPublicView(crewId: string, token: unknown)
   if (!row) return null
   // PREV-M06: la misma ventana que aplica la mutación. Un acuse ya dado se
   // sigue mostrando como dado (`acknowledgedAt`), aunque el permiso termine.
+  const ast = permitAstPreview(await loadPermitAstSource(db, row.permitId))
   const window = permitCrewAckWindow(row.permitStatus)
   return {
     kind: "permiso",
@@ -59,5 +65,6 @@ export async function getPermitCrewAckPublicView(crewId: string, token: unknown)
     acknowledgedAt: row.crew.acknowledgedAt,
     eligible: window.open,
     ineligibleReason: window.reason,
+    ast,
   }
 }

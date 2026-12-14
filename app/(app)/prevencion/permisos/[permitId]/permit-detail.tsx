@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { AckLinkActions } from "./ack-link-actions"
 import { MetaBadge } from "@/components/states/state-badge"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { PreventionTerm } from "@/components/prevention/prevention-term"
@@ -538,18 +539,11 @@ export function PermitDetail({
                           : member.ackLink
                             ? (
                               <>
-                              <a
-                                href={member.ackLink}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-(--color-primary) underline underline-offset-2"
-                              >
-                                Enlace de acuse de {member.workerName}
-                              </a>
-                              {/* PREV-M06: el enlace vence al cierre de ese día
-                                  chileno; se muestra el último día en que vale. */}
+                              {/* F20: dos toques —copiar o WhatsApp— o QR; la fecha
+                                  de vencimiento (PREV-M06) queda al lado. */}
+                              <AckLinkActions path={member.ackLink} workerName={member.workerName} permitCode={permit.code} />
                               {member.ackLinkExpiresAt ? (
-                                <span className="ml-2 text-xs text-(--color-text-muted)">
+                                <span className="text-xs text-(--color-text-muted)">
                                   vigente hasta el {formatDate(new Date(Date.parse(member.ackLinkExpiresAt) - 1000))}
                                 </span>
                               ) : null}
