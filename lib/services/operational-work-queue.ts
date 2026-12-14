@@ -8,6 +8,7 @@
 import type { Session } from "next-auth"
 import { canActOnQueueSource } from "./work-queue-eligibility"
 import { incidentsSourceBranches } from "./operational-work-queue-incidents"
+import { ppaSourceBranches } from "./operational-work-queue-ppa"
 import { capaNextStep } from "@/lib/prevention/capa"
 import {
   EMPTY_OWNERSHIP, hasMyWorkOrderSources, loadMantencionQueueOwnership, mantencionRecordsToReviewWhere, mantencionSourceBranches,
@@ -30,7 +31,6 @@ import {
   pdtpProgramWorksites,
   pdtpPrograms,
   pdtpResponsibleCatalog,
-  ppaSubmissions,
   preventionCapaActions,
   preventionCommitteeMeetings,
   preventionCommitteeProgramActivities,
@@ -636,7 +636,10 @@ function capaQueueSource(
       ${capa.sourceType} = 'ppa' OR ${canOverride}
       OR (${capa.createdByUserId} IS DISTINCT FROM ${me} AND ${capa.responsibleUserId} IS DISTINCT FROM ${me}
         AND ${capa.completedByUserId} IS DISTINCT FROM ${me})))
-    OR (${capa.status} = 'verified' AND ${canClose})
+    -- Verificar ≠ cerrar (AR-7): quien verificó no ve «Cerrar» de su propia acción (el servidor se lo negaría), salvo excepción.
+    -- Una de PPA no tiene «Cerrar» aquí: la cierra el PPA y el motor genérico la rechaza (assertNotPpaDriven).
+    OR (${capa.status} = 'verified' AND ${canClose} AND ${capa.sourceType} <> 'ppa' AND (
+      ${canOverride} OR ${capa.verifiedByUserId} IS DISTINCT FROM ${me}))
   )`
   return sql`
     SELECT 'capa'::text AS source_type, ${capa.id} AS source_id, 'advance'::text AS action_key,
@@ -1329,35 +1332,6 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
       AND (${sstDocuments.status} IN ('en_revision', 'observado', 'vencido') OR (${sstDocuments.expiresAt} IS NOT NULL AND ${sstDocuments.expiresAt} <= ${startOfChileDay()}))
   `)
 
-  if (canActOnQueueSource(session.user.permissions, "ppa")) add("ppa", sql`
-    SELECT 'ppa'::text AS source_type, ${ppaSubmissions.id} AS source_id, 'review'::text AS action_key,
-      'ppa'::text AS module, NULL::text AS code, 'Caso PPA requiere revisión'::text AS title, ''::text AS subtitle,
-      ${ppaSubmissions.worksiteId} AS worksite_id, ${worksites.name} AS worksite_name, ${ppaSubmissions.estado} AS status,
-      -- PPAI-001 (auditoría 2026-09-14), patrón P7: el estado
-      -- pendiente_verificacion cubre dos tramos con permisos distintos
-      -- --verificar y autorizar el reinicio-- y la cola los mostraba idénticos.
-      -- La columna verified_at es lo que los separa, igual que en la ficha.
-      CASE
-        WHEN ${ppaSubmissions.estado} = 'detenido' THEN 'Trabajo detenido'
-        WHEN ${ppaSubmissions.estado} = 'pendiente_verificacion' AND ${ppaSubmissions.verifiedAt} IS NOT NULL
-          THEN 'Verificado · pendiente de autorización'
-        ELSE REPLACE(${ppaSubmissions.estado}, '_', ' ')
-      END AS status_label,
-      CASE WHEN ${ppaSubmissions.esCritica} THEN 'critical' ELSE 'high' END AS priority,
-      (${ppaSubmissions.estado} = 'detenido') AS blocked, ${ppaSubmissions.createdAt}::text AS created_at, NULL::text AS source_due_at,
-      ${emptyAssignee} AS native_assignee_user_id, ${emptyAssignee} AS native_assignee_name,
-      CONCAT('/prevencion/ppa/', ${ppaSubmissions.id}) AS href,
-      CASE
-        WHEN ${ppaSubmissions.estado} = 'pendiente_verificacion' AND ${ppaSubmissions.verifiedAt} IS NOT NULL
-          THEN 'Autorizar reinicio'
-        WHEN ${ppaSubmissions.estado} = 'pendiente_verificacion' THEN 'Verificar corrección'
-        ELSE 'Revisar caso PPA'
-      END::text AS cta_label
-    FROM ${ppaSubmissions}
-    INNER JOIN ${worksites} ON ${worksites.id} = ${ppaSubmissions.worksiteId}
-    WHERE ${inScope(ppaSubmissions.worksiteId)} AND ${ppaSubmissions.estado} IN ('detenido', 'en_correccion', 'pendiente_verificacion')
-  `)
-
   if (canActOnQueueSource(session.user.permissions, "sst")) add("sst", sql`
     SELECT 'sst_followup'::text AS source_type, ${sstScheduledFollowups.id} AS source_id, 'complete'::text AS action_key,
       'sst'::text AS module, NULL::text AS code, 'Seguimiento SST pendiente'::text AS title, ''::text AS subtitle,
@@ -1547,6 +1521,7 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
   }
 
   branches.push(...incidentsSourceBranches(session, inScope))
+  branches.push(...ppaSourceBranches(session, inScope))
 
   return branches
 }

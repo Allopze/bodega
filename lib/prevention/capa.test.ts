@@ -7,6 +7,7 @@ import {
   CAPA_SOURCE_LABELS,
   capaChangeTypeLabel,
   capaNextStep,
+  capaCloseConflict,
   capaVerificationConflict,
   capaEffectivenessLabel,
   capaOverdueText,
@@ -85,5 +86,18 @@ describe("capaNextStep y capaVerificationConflict", () => {
     expect(capaVerificationConflict({ ...base, actorUserId: "r", permissions: ov, segregationExceptionReason: "corto" })).toBe("needs_reason")
     expect(capaVerificationConflict({ ...base, actorUserId: "r", permissions: ov, segregationExceptionReason: "motivo suficiente" })).toBeNull()
     expect(capaVerificationConflict({ ...base, actorUserId: "c", permissions: [], sourceType: "ppa" })).toBeNull()
+  })
+})
+
+describe("capaCloseConflict (AR-7)", () => {
+  const ov = ["prevention:capa:override_segregation"]
+  const base = { verifiedByUserId: "v", actorUserId: "v" }
+  it("quien verificó no cierra salvo excepción con motivo; otros y PPA no tienen conflicto", () => {
+    expect(capaCloseConflict({ ...base, permissions: [] })).toBe("blocked")
+    expect(capaCloseConflict({ ...base, permissions: ov, segregationExceptionReason: "corto" })).toBe("needs_reason")
+    expect(capaCloseConflict({ ...base, permissions: ov, segregationExceptionReason: "Única persona con permiso" })).toBeNull()
+    expect(capaCloseConflict({ ...base, actorUserId: "x", permissions: [] })).toBeNull()
+    expect(capaCloseConflict({ ...base, sourceType: "ppa", permissions: [] })).toBeNull()
+    expect(capaCloseConflict({ verifiedByUserId: null, actorUserId: "v", permissions: [] })).toBeNull()
   })
 })

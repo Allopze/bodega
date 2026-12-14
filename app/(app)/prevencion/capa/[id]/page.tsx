@@ -6,6 +6,7 @@ import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { MetaBadge } from "@/components/states/state-badge"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
+import { listNoticeOwnerNames } from "@/lib/services/permission-holders"
 import { getCapaActionBundle, listAssignableCapaUsers, listCapaWorksites, type CapaStatus } from "@/lib/services/prevention-capa"
 import {
   capaChangeTypeLabel,
@@ -55,6 +56,13 @@ export default async function CapaDetailPage({ params }: { params: Promise<{ id:
     }),
     listCapaWorksites({ scope, permissions: session.user.permissions }),
   ])
+  // AR-7: una CAPA verificada espera el cierre de alguien que no la verificó: se dice quién, los mismos a quienes
+  // les llega el aviso (`resolveWorksiteOwners`). Una de PPA no se cierra aquí: la cierra su PPA.
+  const closerNames = bundle.action.status === "verified" && bundle.action.sourceType !== "ppa"
+    ? await listNoticeOwnerNames({
+      rule: "capa_close", worksiteId: bundle.action.worksiteId, exclude: [session.user.id, bundle.action.verifiedByUserId],
+    })
+    : []
   const worksiteName = worksites.find((item) => item.id === bundle.action.worksiteId)?.name ?? bundle.action.worksiteId
   const userName = new Map(users.map((item) => [item.id, item.name]))
   const sourceHref = capaSourceHref(bundle.action.sourceType, bundle.action.sourceId)
@@ -180,7 +188,14 @@ export default async function CapaDetailPage({ params }: { params: Promise<{ id:
             reconciliationStatus: bundle.action.reconciliationStatus,
             sourceType: bundle.action.sourceType,
             sourceId: bundle.action.sourceId,
+            creatorUserId: bundle.action.createdByUserId,
+            completedByUserId: bundle.action.completedByUserId,
+            verifiedByUserId: bundle.action.verifiedByUserId,
+            evidenceRequired: bundle.action.evidenceRequired,
+            evidenceCount: bundle.evidence.filter((item) => item.status === "active" && item.kind !== "note").length,
           }}
+          viewerUserId={session.user.id}
+          closerNames={closerNames}
           users={users}
           permissions={{
             manage: can(session, "prevention:capa:manage"),

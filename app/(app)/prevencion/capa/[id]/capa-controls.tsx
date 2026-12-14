@@ -10,8 +10,16 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/lib/toast"
+import { uploadCapaEvidence } from "@/lib/prevention/upload-capa-evidence"
 import type { CapaStatus } from "@/lib/services/prevention-capa"
-import { CAPA_PRIORITY_LABELS, CAPA_RECONCILIATION_LABELS, capaAssigneeLabel, type CapaAssignee } from "@/lib/prevention/capa"
+import {
+  CAPA_PRIORITY_LABELS,
+  CAPA_RECONCILIATION_LABELS,
+  capaAssigneeLabel,
+  capaCloseConflict,
+  capaVerificationConflict,
+  type CapaAssignee,
+} from "@/lib/prevention/capa"
 import {
   addCapaEvidenceAction,
   addCapaFollowupAction,
@@ -31,7 +39,18 @@ interface Props {
     reconciliationStatus: string
     sourceType: string
     sourceId: string
+    /** IC-3: lo que el servidor mira al enviar, verificar y cerrar; ausente = no se anticipa nada. */
+    creatorUserId?: string
+    completedByUserId?: string | null
+    verifiedByUserId?: string | null
+    evidenceRequired?: boolean
+    /** Evidencia vigente que cuenta: activa y que no sea nota (misma definición que el servidor). */
+    evidenceCount?: number
   }
+  /** Quien mira la pantalla, para avisar de la segregación antes de que el servidor la rechace. */
+  viewerUserId?: string
+  /** AR-7: quienes cierran en esta faena (sin quien mira), para decir a quién espera una CAPA verificada. */
+  closerNames?: string[]
   users: CapaAssignee[]
   permissions: {
     manage: boolean
@@ -43,12 +62,14 @@ interface Props {
   }
 }
 
-export function CapaControls({ action, users, permissions }: Props) {
+export function CapaControls({ action, users, permissions, viewerUserId, closerNames = [] }: Props) {
   const router = useRouter()
   const [pending, startTransition] = React.useTransition()
   const [evidenceKind, setEvidenceKind] = React.useState<"document" | "photo" | "url">("photo")
   const [evidenceReference, setEvidenceReference] = React.useState("")
   const [evidenceFile, setEvidenceFile] = React.useState<File | null>(null)
+  // Cambiar la `key` del control de archivo lo vacía tras registrar: un <input type="file"> no se controla.
+  const [evidenceFileKey, setEvidenceFileKey] = React.useState(0)
   const evidenceIsFile = evidenceKind === "photo" || evidenceKind === "document"
   const [evidenceDescription, setEvidenceDescription] = React.useState("")
   const [followupNote, setFollowupNote] = React.useState("")
@@ -103,14 +124,8 @@ export function CapaControls({ action, users, permissions }: Props) {
     // Un documento o una foto se sube primero: el contrato de evidencia exige la
     // ruta almacenada y su SHA-256, y un texto libre ya no la acredita.
     run(async () => {
-      const form = new FormData()
-      form.set("actionId", action.id)
-      form.set("file", evidenceFile)
-      const response = await fetch("/api/prevencion/capa/evidence", { method: "POST", body: form })
-      const uploaded = await response.json().catch(() => null) as { path?: string; checksumSha256?: string; error?: string } | null
-      if (!response.ok || !uploaded?.path || !uploaded.checksumSha256) {
-        return { ok: false, message: uploaded?.error ?? "No se pudo subir el archivo de evidencia." }
-      }
+      const uploaded = await uploadCapaEvidence(action.id, evidenceFile)
+      if (!uploaded.ok) return uploaded
       const result = await addCapaEvidenceAction({
         actionId: action.id,
         expectedVersion: action.version,
@@ -119,7 +134,10 @@ export function CapaControls({ action, users, permissions }: Props) {
         checksumSha256: uploaded.checksumSha256,
         description: evidenceDescription || undefined,
       })
-      if (result.ok) setEvidenceFile(null)
+      if (result.ok) {
+        setEvidenceFile(null)
+        setEvidenceFileKey((key) => key + 1)
+      }
       return result
     })
   }
@@ -139,14 +157,12 @@ export function CapaControls({ action, users, permissions }: Props) {
   }
 
   function verify() {
-    if (transitionReason.trim().length < 5 || effectivenessAssessment.trim().length < 5) {
-      return toast.error("Documenta la inspección y la evaluación de eficacia.")
-    }
+    if (effectivenessAssessment.trim().length < 5) return toast.error("Documenta cómo se comprobó la eficacia.")
     run(() => transitionCapaActionAction({
       actionId: action.id,
       expectedVersion: action.version,
       toStatus: "verified",
-      reason: transitionReason,
+      reason: transitionReason.trim() || undefined,
       effectivenessStatus: "effective",
       effectivenessAssessment,
       segregationExceptionReason: segregationReason || undefined,
@@ -174,6 +190,37 @@ export function CapaControls({ action, users, permissions }: Props) {
     }))
   }
 
+  // IC-3: lo que el servidor rechazaría al final se dice al principio, con el motivo a la vista.
+  const missingEvidence = Boolean(action.evidenceRequired) && (action.evidenceCount ?? 0) === 0
+  const evidenceReason = permissions.complete
+    ? "Esta acción exige evidencia: agrégala en «Agregar evidencia» antes de continuar."
+    : "Esta acción exige evidencia y todavía no tiene: quien la ejecuta debe agregarla antes de continuar."
+  const actorPermissions = permissions.overrideSegregation ? ["prevention:capa:override_segregation"] : []
+  // «Sin motivo» responde si la persona es parte de la acción (blocked o needs_reason); con el motivo, si ya puede.
+  // El campo de la excepción se dibuja por lo primero: si dependiera de lo segundo desaparecería al teclear el décimo carácter.
+  const verifyArgs = viewerUserId && action.status === "pending_verification"
+    ? {
+      sourceType: action.sourceType,
+      creatorUserId: action.creatorUserId ?? "",
+      responsibleUserId: action.responsibleUserId,
+      completedByUserId: action.completedByUserId,
+      actorUserId: viewerUserId,
+      permissions: actorPermissions,
+    }
+    : null
+  const verifyInvolved = verifyArgs ? capaVerificationConflict(verifyArgs) : null
+  const verifyConflict = verifyArgs ? capaVerificationConflict({ ...verifyArgs, segregationExceptionReason: segregationReason }) : null
+  const closeArgs = viewerUserId && action.status === "verified"
+    ? {
+      sourceType: action.sourceType,
+      verifiedByUserId: action.verifiedByUserId,
+      actorUserId: viewerUserId,
+      permissions: actorPermissions,
+    }
+    : null
+  const closeInvolved = closeArgs ? capaCloseConflict(closeArgs) : null
+  const closeConflict = closeArgs ? capaCloseConflict({ ...closeArgs, segregationExceptionReason: segregationReason }) : null
+  const closersText = closerNames.length > 0 ? closerNames.join(", ") : null
   const terminal = action.status === "closed" || action.status === "cancelled"
   // El avance de una acción nacida de un PPA lo conduce el PPA (declarar →
   // verificar → autorizar → cerrar). El servidor rechaza transiciones y
@@ -199,7 +246,7 @@ export function CapaControls({ action, users, permissions }: Props) {
 
       {!terminal && !ppaDriven && (
         <div className="space-y-3 border-t border-[var(--color-border)] pt-3">
-          <Field label="Motivo / resultado de la transición" htmlFor="capa-transition-reason">
+          <Field label="Motivo / resultado de la transición" htmlFor="capa-transition-reason" hint="Obligatorio al devolver, reabrir o cancelar; para enviar, verificar o cerrar es opcional.">
             <Textarea id="capa-transition-reason" rows={2} value={transitionReason} onChange={(event) => setTransitionReason(event.target.value)} maxLength={2000} />
           </Field>
           <div className="flex flex-wrap gap-2">
@@ -207,13 +254,13 @@ export function CapaControls({ action, users, permissions }: Props) {
               <Button size="sm" onClick={() => transition("in_progress")} loading={pending}>Iniciar implementación</Button>
             )}
             {permissions.complete && action.status === "in_progress" && (
-              <Button size="sm" onClick={() => transition("pending_verification")} loading={pending}>Enviar a verificación</Button>
+              <Button size="sm" onClick={() => transition("pending_verification")} loading={pending} disabled={missingEvidence} title={missingEvidence ? evidenceReason : undefined}>Enviar a verificación</Button>
             )}
             {permissions.verify && action.status === "pending_verification" && (
               <Button size="sm" variant="secondary" onClick={() => transition("reopened", { effectivenessStatus: "ineffective" })} loading={pending}>Devolver a implementación</Button>
             )}
             {permissions.close && action.status === "verified" && (
-              <Button size="sm" onClick={() => transition("closed")} loading={pending}>Cerrar CAPA</Button>
+              <Button size="sm" onClick={() => transition("closed", { segregationExceptionReason: segregationReason || undefined })} loading={pending} disabled={closeConflict !== null} title={closeInvolved === "blocked" ? "Verificaste esta acción: la cierra otra persona." : undefined}>Cerrar CAPA</Button>
             )}
             {permissions.verify && action.status === "verified" && (
               <Button size="sm" variant="secondary" onClick={() => transition("reopened", { effectivenessStatus: "ineffective" })} loading={pending}>Reabrir</Button>
@@ -222,6 +269,28 @@ export function CapaControls({ action, users, permissions }: Props) {
               <Button size="sm" variant="destructive" onClick={() => transition("cancelled")} loading={pending}>Cancelar CAPA</Button>
             )}
           </div>
+          {permissions.complete && action.status === "in_progress" && missingEvidence && (
+            <p className="text-xs text-[var(--color-warning-ink)]">{evidenceReason}</p>
+          )}
+          {action.status === "verified" && !permissions.close && (
+            <p className="text-xs text-[var(--color-text-subtle)]">
+              {closersText ? `Espera el cierre de ${closersText}.` : "Espera el cierre de quien tenga el permiso de cerrar CAPA en esta faena."}
+            </p>
+          )}
+          {permissions.close && action.status === "verified" && closeInvolved && (
+            <div className="space-y-2">
+              <p className="text-xs text-[var(--color-warning-ink)]">
+                {closeInvolved === "blocked"
+                  ? `Verificaste esta acción, así que no puedes cerrarla.${closersText ? ` La cierra: ${closersText}.` : ""}`
+                  : "Verificaste esta acción: para cerrarla tú, escribe el motivo de la excepción de segregación (mín. 10 caracteres)."}
+              </p>
+              {closeInvolved === "needs_reason" && (
+                <Field label="Excepción de segregación" htmlFor="capa-close-segregation">
+                  <Textarea id="capa-close-segregation" rows={2} value={segregationReason} onChange={(event) => setSegregationReason(event.target.value)} maxLength={2000} />
+                </Field>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -246,18 +315,23 @@ export function CapaControls({ action, users, permissions }: Props) {
             </Field>
             {/* El servicio exige segregación en toda prioridad; limitar el campo a
                 alta/crítica dejaba sin salida a una baja o media. */}
-            {permissions.overrideSegregation && (
-              <Field label="Excepción de segregación (sólo si corresponde)" htmlFor="capa-segregation">
+            {missingEvidence && <p className="text-xs text-[var(--color-warning-ink)]">{evidenceReason}</p>}
+            {verifyInvolved === "blocked" && (
+              <p className="text-xs text-[var(--color-warning-ink)]">Creaste, ejecutaste o completaste esta acción: la verifica otra persona.</p>
+            )}
+            {verifyInvolved === "needs_reason" && (
+              <Field label="Excepción de segregación (obligatoria: eres parte de esta acción)" htmlFor="capa-segregation">
                 <Textarea id="capa-segregation" rows={2} value={segregationReason} onChange={(event) => setSegregationReason(event.target.value)} maxLength={2000} />
               </Field>
             )}
-            <Button size="sm" onClick={verify} loading={pending}>Verificar eficacia</Button>
+            <Button size="sm" onClick={verify} loading={pending} disabled={missingEvidence || verifyConflict !== null} title={missingEvidence ? evidenceReason : undefined}>Verificar eficacia</Button>
           </div>
         </details>
       )}
 
       {permissions.complete && !terminal && (
-        <details className="border-t border-[var(--color-border)] pt-3">
+        // Con la evidencia exigida y ausente el formulario nace abierto: el motivo de «Enviar a verificación» deshabilitado apunta acá.
+        <details className="border-t border-[var(--color-border)] pt-3" open={missingEvidence && action.status === "in_progress" ? true : undefined}>
           <summary className="cursor-pointer text-sm font-medium">Agregar evidencia</summary>
           <div className="mt-3 space-y-3">
             <Select value={evidenceKind} onValueChange={(value) => setEvidenceKind(value as typeof evidenceKind)}>
@@ -270,7 +344,7 @@ export function CapaControls({ action, users, permissions }: Props) {
             </Select>
             {evidenceIsFile ? (
               <Field label="Archivo" htmlFor="capa-evidence-file" hint="PDF, JPG o PNG, hasta 25 MB.">
-                <Input id="capa-evidence-file" type="file" accept="application/pdf,image/jpeg,image/png" onChange={(event) => setEvidenceFile(event.target.files?.[0] ?? null)} />
+                <Input key={evidenceFileKey} id="capa-evidence-file" type="file" accept="application/pdf,image/jpeg,image/png" onChange={(event) => setEvidenceFile(event.target.files?.[0] ?? null)} />
               </Field>
             ) : (
               <Field label="URL verificable" htmlFor="capa-evidence-reference">

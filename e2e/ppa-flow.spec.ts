@@ -12,6 +12,7 @@
  * Usa las fixtures de e2e/setup-db.ts (Faena E2E + trabajador 11111111-1 +
  * admin con permisos ppa:*).
  */
+import path from "node:path"
 import { expect, test, type Page } from "@playwright/test"
 import { continuePpaStep, login, pickCurrentMonthDate, selectRadixById } from "./helpers"
 
@@ -179,15 +180,12 @@ async function authorizeRestart(page: Page) {
   // así que se espera el control del paso siguiente antes de seguir: sin eso un
   // fallo intermedio sólo se ve al final, como un botón que nunca aparece.
   /*
-   * La evidencia se vincula como ENLACE, no como fotografía. Desde CAPA-001 el
-   * repositorio exige, para un documento o una fotografía, la ruta del archivo
-   * almacenado MÁS su checksum SHA-256, y ningún formulario de PPA o de CAPA
-   * sube el archivo ni calcula el checksum: elegir esos tipos termina siempre
-   * en el rechazo del servidor. Es un hueco real del producto, anotado en el
-   * informe del gate; lo que este recorrido certifica es el control de
-   * reinicio, y con un enlace verificable se recorre entero.
+   * PREV-1 (F28): la evidencia es una FOTOGRAFÍA subida desde el formulario. El repositorio exige, para un documento
+   * o una foto, la ruta del archivo almacenado más su checksum SHA-256: el panel sube el archivo a
+   * `/api/prevencion/capa/evidence` y registra la ruta que devuelve. Antes sólo pasaba un enlace y la foto se
+   * rechazaba siempre. La imagen es la del icono de la app: un PNG real, validado por su contenido.
    */
-  await page.locator("#ppa-evidence-reference").fill("https://evidencias.chome.cl/ppa/FOT-2026-0042.jpg")
+  await page.locator("#ppa-evidence-file").setInputFiles(path.resolve(process.cwd(), "public/tae-icon-512.png"))
   await page.getByRole("button", { name: "Vincular evidencia" }).click()
 
   const declareButton = page.getByRole("button", { name: "Declarar controles implementados" })

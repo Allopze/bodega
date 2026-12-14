@@ -5,7 +5,7 @@
  * ancla al campo con `Field error` (role="alert") y el umbral del motivo es el
  * único del repo (`isValidReason`, 10 caracteres), no el 3/5 de antes.
  */
-import { render, screen, fireEvent } from "@testing-library/react"
+import { render, screen, fireEvent, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
@@ -104,14 +104,36 @@ describe("PpaWorkflowPanel validaciones por campo", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Explica por qué se cancela la tarea en al menos 10 caracteres")
   })
 
-  it("la referencia de la evidencia se valida en su campo, no con un aviso efímero", () => {
-    render(<PpaWorkflowPanel
-      ppaId="p1" ppaVersion={2} status="en_correccion" verified={false}
-      capa={{ id: "c1", version: 1, status: "in_progress", evidenceCount: 0 }}
-      canCorrect canVerify={false} canAuthorize={false} canCancel={false} canClose={false}
-    />)
-    fireEvent.change(screen.getByLabelText("Referencia"), { target: { value: "no es una url" } })
+  const correctionPanel = () => render(<PpaWorkflowPanel
+    ppaId="p1" ppaVersion={1} status="en_correccion" verified={false}
+    capa={{ id: "c1", version: 1, status: "in_progress", evidenceCount: 0 }}
+    canCorrect canVerify={false} canAuthorize={false} canCancel={false} canClose={false}
+  />)
+
+  it("sin archivo, la evidencia se marca en su campo, no con un aviso efímero", () => {
+    correctionPanel()
     fireEvent.click(screen.getByRole("button", { name: "Vincular evidencia" }))
-    expect(screen.getByRole("alert")).toHaveTextContent("La evidencia de tipo enlace debe ser una URL http o https")
+    expect(screen.getByRole("alert")).toHaveTextContent("Adjunta el archivo de la evidencia")
+  })
+
+  /* PREV-1 (F28): la foto o el documento se sube y la acción recibe la ruta con su SHA-256. */
+  it("sube la foto y vincula la ruta con su checksum", async () => {
+    const { addPpaEvidenceAction } = await import("../actions")
+    vi.mocked(addPpaEvidenceAction).mockResolvedValue({ ok: true } as never)
+    const checksum = "c".repeat(64)
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true, json: async () => ({ path: "storage/capa-evidence/foto.jpg", checksumSha256: checksum }),
+    })
+    vi.stubGlobal("fetch", fetchMock)
+    correctionPanel()
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], "foto.jpg", { type: "image/jpeg" })
+    fireEvent.change(screen.getByLabelText("Archivo"), { target: { files: [file] } })
+    fireEvent.click(screen.getByRole("button", { name: "Vincular evidencia" }))
+    await waitFor(() => expect(addPpaEvidenceAction).toHaveBeenCalled())
+    expect(fetchMock).toHaveBeenCalledWith("/api/prevencion/capa/evidence", expect.objectContaining({ method: "POST" }))
+    expect(addPpaEvidenceAction).toHaveBeenCalledWith(expect.objectContaining({
+      ppaId: "p1", actionId: "c1", kind: "photo", reference: "storage/capa-evidence/foto.jpg", checksumSha256: checksum,
+    }))
+    vi.unstubAllGlobals()
   })
 })

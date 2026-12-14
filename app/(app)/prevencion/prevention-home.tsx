@@ -174,6 +174,10 @@ export async function PreventionHome() {
           </li>
         )})}
       </ul>
+      {/* AR-7 (F32): la jefa cierra CAPA pero no audita accesos reservados; que lo sepa en vez de buscar un menú que no existe. */}
+      {can(session, "prevention:capa:close") && !can(session, "prevention:privacy:audit") && (
+        <p className="border-t border-(--color-border) py-3 text-xs text-(--color-text-muted)">La auditoría de accesos la lleva Jefatura.</p>
+      )}
     </section>
   )
 

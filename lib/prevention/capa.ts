@@ -200,9 +200,35 @@ export function capaVerificationConflict(args: {
   segregationExceptionReason?: string
 }): "blocked" | "needs_reason" | null {
   if (args.sourceType === "ppa") return null
-  if (![args.creatorUserId, args.responsibleUserId, args.completedByUserId].includes(args.actorUserId)) return null
+  return segregationConflict(
+    [args.creatorUserId, args.responsibleUserId, args.completedByUserId].includes(args.actorUserId),
+    args,
+  )
+}
+
+function segregationConflict(
+  actorIsInvolved: boolean,
+  args: { permissions: readonly string[]; segregationExceptionReason?: string },
+): "blocked" | "needs_reason" | null {
+  if (!actorIsInvolved) return null
   if (!args.permissions.includes("prevention:capa:override_segregation")) return "blocked"
   return (args.segregationExceptionReason?.trim().length ?? 0) < 10 ? "needs_reason" : null
+}
+
+/**
+ * AR-7: quien verificó la acción no la cierra, tampoco Jefatura, salvo con el permiso de
+ * excepción y un motivo de 10 caracteres (la misma regla de `capaVerificationConflict`).
+ * `verifiedByUserId` nulo (cargas anteriores, sin verificador) no segrega a nadie.
+ */
+export function capaCloseConflict(args: {
+  sourceType?: string
+  verifiedByUserId?: string | null
+  actorUserId: string
+  permissions: readonly string[]
+  segregationExceptionReason?: string
+}): "blocked" | "needs_reason" | null {
+  if (args.sourceType === "ppa") return null
+  return segregationConflict(Boolean(args.verifiedByUserId) && args.verifiedByUserId === args.actorUserId, args)
 }
 
 /**

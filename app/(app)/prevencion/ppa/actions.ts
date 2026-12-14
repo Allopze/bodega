@@ -204,6 +204,8 @@ export async function addPpaEvidenceAction(input: {
   expectedCapaVersion: number
   kind: "document" | "photo" | "url"
   reference: string
+  /** SHA-256 del archivo subido: obligatorio para foto y documento (contrato de evidencia). */
+  checksumSha256?: string
   description?: string
 }): Promise<ActionState> {
   const { session, error } = await guardPermission("ppa:correct")
@@ -224,6 +226,7 @@ export async function addPpaEvidenceAction(input: {
         expectedVersion: input.expectedCapaVersion,
         kind: input.kind,
         reference: input.reference,
+        checksumSha256: input.checksumSha256,
         description: input.description,
       },
       ctx: { userId: session.user.id },

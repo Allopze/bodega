@@ -47,6 +47,13 @@ test.describe("Prevención — Ciclo de vida CAPA", () => {
       await filaCapa.getByRole("link").first().click()
       await expect(page).toHaveURL(/\/prevencion\/capa\/[^/?]+$/, { timeout: 30_000 })
 
+      // IC-3 (F70): lo que el servidor rechazaría al final se dice al principio. Si la acción exige evidencia y no la
+      // tiene, «Enviar a verificación» queda deshabilitado y la razón está a la vista, no en un desplegable cerrado.
+      const enviar = page.getByRole("button", { name: "Enviar a verificación" })
+      if (await enviar.count() > 0 && await enviar.first().isDisabled()) {
+        await expect(page.getByText(/exige evidencia/).first()).toBeVisible()
+      }
+
       // 2. Registrar un seguimiento
       const followupInput = page.getByLabel("Seguimiento y avance").or(page.locator('textarea[placeholder*="avance"], textarea[name="followup"]'))
       if (await followupInput.count() > 0) {
