@@ -53,8 +53,15 @@ export type WorkQueueSource =
   | "mant_ot_conform"
   | "mant_ot_execute"
   | "mant_np"
+  | "mant_np_approve"
   | "mant_review"
   | "solicitud_borrador"
+  | "incident_triage"
+  | "incident_work"
+  | "incident_meeting"
+  | "incident_quality"
+  | "incident_notify"
+  | "incident_diffuse"
 
 /**
  * El permiso que exige de verdad el destino de la CTA de cada rama. Cada uno
@@ -150,10 +157,23 @@ export const WORK_QUEUE_ACTION_PERMISSIONS: Record<WorkQueueSource, readonly str
   mant_ot_conform: ["mant:ot:conform"],
   mant_ot_execute: ["mant:ot:execute"],
   mant_np: ["mant:np:manage"],
+  // Aprobar la nota (aceptarla y enviarla a compra) es otro paso y otro permiso que resolverla (NP-1, F11).
+  mant_np_approve: ["mant:np:approve"],
   mant_review: ["mant:records:review"],
   // «Completar solicitud»: terminar y enviar un borrador propio. El permiso depende del tipo
   // (`lib/request-types.ts`): repuestos y servicios usan su `:submit`; EPP y otros, `requests:create`.
   solicitud_borrador: ["requests:create", "repuestos:submit", "servicios:submit"],
+  /*
+   * Incidentes (PV-3, F1): cada paso del RE-20 con el permiso de su acto. Todo el expediente se guarda con
+   * `investigate` (`savePreventionIncidentRe20Workspace`); la reunión post accidente se ofrece al comité
+   * (`cphs:manage`); calidad, difusión y los carriles legales tienen su permiso propio.
+   */
+  incident_triage: ["prevention:incidents:triage"],
+  incident_work: ["prevention:incidents:investigate"],
+  incident_meeting: ["prevention:cphs:manage"],
+  incident_quality: ["prevention:incidents:review_quality"],
+  incident_notify: ["prevention:incidents:notify"],
+  incident_diffuse: ["prevention:incidents:diffuse"],
 }
 
 /**

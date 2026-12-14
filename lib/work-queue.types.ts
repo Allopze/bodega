@@ -40,6 +40,7 @@ export type OperationalModule =
   | "sst"
   | "cphs"
   | "miper"
+  | "incidentes"
   | "mantencion"
 
 /**

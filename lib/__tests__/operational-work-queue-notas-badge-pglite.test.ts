@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm"
 import type { Session } from "next-auth"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
-import { IDS, NOW, OT_ID, orderFor, pg, requestFor, setupDatabase, testDb } from "./np-transiciones-fixtures"
+import { APROBADOR_ID, IDS, NOW, OT_ID, orderFor, pg, requestFor, setupDatabase, testDb } from "./np-transiciones-fixtures"
 
 vi.mock("@/db", () => ({
   get db() { return (globalThis as { __db?: unknown }).__db },
@@ -133,6 +133,7 @@ const notas = async (session: Session) => (await getOperationalWorkCounts(sessio
 describe("el rol de mayor rango manda", () => {
   it("manage > purchase > view_own; sólo ver las de la faena no cuenta nada", () => {
     expect(partsNotesBadgeTier(["mant:np:view_own", "mant:np:purchase", "mant:np:manage"])).toBe("manage")
+    expect(partsNotesBadgeTier(["mant:np:view_own", "mant:np:purchase", "mant:np:approve"])).toBe("approve")
     expect(partsNotesBadgeTier(["mant:np:view_own", "mant:np:purchase"])).toBe("purchase")
     expect(partsNotesBadgeTier(["mant:np:view_own"])).toBe("view_own")
     expect(partsNotesBadgeTier(["mant:np:view_worksite"])).toBeNull()
@@ -162,6 +163,31 @@ describe("manage: las notas por revisar de sus faenas (como hoy)", () => {
     expect(await notas(session)).toBe(fromQueue)
     // Su conteo de compras en Biodiversa sería 3 (n1, n3 y n6): no es el que manda.
     expect(fromQueue).not.toBe(3)
+  })
+})
+
+describe("approve (sin manage): las notas «Enviadas» de sus faenas, desde la cola (NP-1)", () => {
+  const approveRows = async (session: Session) =>
+    (await getOperationalWorkQueue(session, { limit: 100 })).items.filter((item) => item.sourceType === "mant_parts_note" && item.actionKey === "approve")
+
+  it("el aprobador (global) ve una fila «Aprobar nota» por cada nota enviada y el número del menú la cuenta", async () => {
+    const session = await sessionOf(APROBADOR_ID)
+    const rows = await approveRows(session)
+    expect(rows.map((row) => row.sourceId).sort()).toEqual(["n10", "n11", "n7"])
+    expect(rows[0]).toMatchObject({ ctaLabel: "Aprobar nota", statusLabel: "Por aprobar", status: "enviada" })
+    expect(await notas(session)).toBe(3)
+  })
+
+  it("con un aprobador global, un local no recibe la fila; y el permiso de ver no basta", async () => {
+    expect(await approveRows(sessionWith(["mant:np:approve"], [IDS.wsBio]))).toEqual([])
+    expect(await approveRows(sessionWith(["mant:np:view_worksite"], [IDS.wsBio]))).toEqual([])
+  })
+
+  it("quien aprueba y resuelve no ve la misma nota dos veces", async () => {
+    const session = { ...(await sessionOf(APROBADOR_ID)), user: { ...(await sessionOf(APROBADOR_ID)).user, permissions: ["mant:np:manage", "mant:np:approve", "mant:np:view_worksite"] } } as Session
+    const rows = (await getOperationalWorkQueue(session, { limit: 100 })).items.filter((item) => item.sourceType === "mant_parts_note")
+    const perNote = rows.map((row) => row.sourceId)
+    expect(new Set(perNote).size).toBe(perNote.length)
   })
 })
 

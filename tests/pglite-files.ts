@@ -134,6 +134,10 @@ export const pgliteTestFiles = [
   "lib/__tests__/operational-work-queue-capa-duplicada.test.ts",
   "lib/__tests__/operational-work-queue-row-identity.test.ts",
   "lib/__tests__/operational-work-queue-mias-pglite.test.ts",
+  // PV-3 (F1): los pasos pendientes del RE-20 en Mis pendientes, una fila por paso y por permiso.
+  "lib/__tests__/operational-work-queue-incidentes-pglite.test.ts",
+  // IC-4 (F70): la fila de CAPA dice el verbo del estado y sólo llega a quien puede darlo.
+  "lib/__tests__/operational-work-queue-capa-por-estado-pglite.test.ts",
   // MIPER F3 (§9.1): el tipo MIPER en la cola «Mi trabajo» —ocurrencias vencidas
   // y matrices esperando firma— y en la atención de Prevención.
   "lib/__tests__/miper-work-queue.test.ts",

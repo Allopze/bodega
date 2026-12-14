@@ -28,8 +28,7 @@ export const ADMIN_ROLE = "administrador"
 export type QueueDirection = "local_first" | "global_first"
 
 /**
- * Los cinco repartos de Mantención (más la aprobación de notas de pedido, que
- * aún no tiene fila en la cola): qué permiso resuelve y desde qué nivel se
+ * Los repartos de Mantención (incluida la aprobación de notas de pedido): qué permiso resuelve y desde qué nivel se
  * ofrece. Lo comparten la cola de «Mis pendientes» (`work-queue-sources.ts`, que
  * le suma `source` y `fallbackNotice`) y los avisos (`notification-owners.ts`):
  * así quien recibe el aviso es quien ve la fila.

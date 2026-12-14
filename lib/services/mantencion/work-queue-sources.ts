@@ -15,7 +15,7 @@ import { partsPendingExistsSql } from "./work-orders/parts-requests"
 
 /**
  * Mantención en «Mis pendientes» y en los avisos del menú (brief
- * `docs/mantencion/brief-mis-pendientes.md` §3.2). Siete tipos de fila en seis
+ * `docs/mantencion/brief-mis-pendientes.md` §3.2). Ocho tipos de fila en siete
  * fuentes, dentro de la misma unión de la cola (`operational-work-queue.ts`):
  *
  * | # | Fuente (`source_type` / `action_key`)   | Le toca a                                   |
@@ -27,6 +27,7 @@ import { partsPendingExistsSql } from "./work-orders/parts-requests"
  * | 5 | `mant_work_order` / `work`              | el mecánico asignado                        |
  * | 6 | `mant_parts_note` / `resolve`           | quien resuelve notas (`mant:np:manage`)     |
  * | 7 | `mant_records`    / `review` (por faena)| quien revisa registros (`mant:records:review`) |
+ * | 8 | `mant_parts_note` / `approve`           | quien aprueba notas (`mant:np:approve`), sólo `enviada` |
  *
  * Cada fuente nace con el permiso de su ACCIÓN y sólo con ése (`canActOnQueueSource`).
  * Además las de reparto compartido (1, 2, 3, 6 y 7) se le ofrecen al nivel más cercano a
@@ -40,7 +41,7 @@ import { partsPendingExistsSql } from "./work-orders/parts-requests"
 
 export type MantencionQueueBranch = { module: "mantencion"; query: SQL }
 
-type OwnerKey = "assign" | "receive" | "conform" | "review" | "notes"
+type OwnerKey = "assign" | "receive" | "conform" | "review" | "notes" | "approval"
 
 interface OwnerSource {
   source: WorkQueueSource
@@ -63,13 +64,14 @@ const OWNER_SOURCES: Record<OwnerKey, OwnerSource> = {
   conform: { ...QUEUE_OWNER_RULES.conform, source: "mant_ot_conform", fallbackNotice: null },
   review: { ...QUEUE_OWNER_RULES.review, source: "mant_review", fallbackNotice: "Sin supervisor en la faena" },
   notes: { ...QUEUE_OWNER_RULES.notes, source: "mant_np", fallbackNotice: "Sin jefatura de mantención activa" },
+  approval: { ...QUEUE_OWNER_RULES.approval, source: "mant_np_approve", fallbackNotice: "Sin aprobador de notas global" },
 }
 const OWNER_KEYS = Object.keys(OWNER_SOURCES) as OwnerKey[]
 
 /** De cada reparto compartido: qué faenas son de quien mira. `null`: la sesión no tiene esa fuente. */
 export type MantencionQueueOwnership = Record<OwnerKey, OwnedResolution | null>
 
-export const EMPTY_OWNERSHIP: MantencionQueueOwnership = { assign: null, receive: null, conform: null, review: null, notes: null }
+export const EMPTY_OWNERSHIP: MantencionQueueOwnership = { assign: null, receive: null, conform: null, review: null, notes: null, approval: null }
 
 const has = (permissions: readonly string[], permission: string) => permissions.includes(permission)
 
@@ -315,6 +317,36 @@ function notesBranch(resolution: OwnedResolution): SQL {
 }
 
 /**
+ * 8. Nota de pedido por aprobar (NP-1, F11): sólo `enviada`, que nadie aceptó todavía. Aceptar es aprobar la compra
+ * (`mant:np:approve`), un paso distinto de resolver las líneas, así que le toca al aprobador y no a quien resuelve.
+ * Si la misma persona ya recibe la nota por la fuente 6 (el administrador tiene los dos permisos), no se repite.
+ */
+function approveBranch(resolution: OwnedResolution, notesResolution: OwnedResolution | null): SQL {
+  const faena = (ids: string[]) => or(inArray(mantPartsNotes.worksiteId, ids), equipmentCurrentlyInWorksites(mantPartsNotes.vehicleId, ids))!
+  const owned = coverageSql(resolution.worksites, faena)
+  const alreadyResolver = notesResolution ? coverageSql(notesResolution.worksites, faena) : sql`false`
+  const notice = noticeOf("approval", resolution)
+  return sql`${projection({
+    sourceType: "mant_parts_note", sourceId: sql`${mantPartsNotes.id}`, actionKey: "approve", code: sql`${mantPartsNotes.code}`,
+    title: sql`CASE WHEN ${mantPartsNotes.workOrderId} IS NULL THEN CONCAT('Aprobar nota de pedido · ', ${worksites.name}) ELSE CONCAT('Aprobar nota de pedido de ', ${equipmentCodeSql}) END`,
+    subtitle: sql`CONCAT_WS(' · ', CASE WHEN ${mantWorkOrders.folio} IS NULL THEN 'sin OT' ELSE CONCAT('OT ', ${mantWorkOrders.folio}) END, CONCAT(note_lines.line_count, CASE WHEN note_lines.line_count = 1 THEN ' línea' ELSE ' líneas' END),
+      CASE WHEN ${mantPartsNotes.equipmentStopped} THEN 'equipo detenido' END${notice ? sql`, ${notice}::text` : sql``})`,
+    worksiteId: sql`${mantPartsNotes.worksiteId}`, worksiteName: sql`${worksites.name}`,
+    status: sql`${mantPartsNotes.status}`, statusLabel: sql`'Por aprobar'`,
+    priority: sql`CASE WHEN ${mantPartsNotes.equipmentStopped} THEN 'high'::text ELSE 'normal'::text END`,
+    blocked: NOT_BLOCKED, createdAt: sql`${mantPartsNotes.createdAt}::text`, sourceDueAt: NO_DATE,
+    href: sql`CONCAT('/mantencion/notas-pedido/', ${mantPartsNotes.id})`, ctaLabel: "Aprobar nota",
+  })}
+    FROM ${mantPartsNotes}
+    LEFT JOIN ${mantWorkOrders} ON ${mantWorkOrders.id} = ${mantPartsNotes.workOrderId}
+    INNER JOIN ${worksites} ON ${worksites.id} = ${mantPartsNotes.worksiteId}
+    CROSS JOIN LATERAL (
+      SELECT COUNT(*)::int AS line_count FROM ${mantPartsNoteItems} WHERE ${mantPartsNoteItems.noteId} = ${mantPartsNotes.id}
+    ) AS note_lines
+    WHERE ${mantPartsNotes.status} = 'enviada' AND note_lines.line_count > 0 AND ${owned} AND NOT (${alreadyResolver})`
+}
+
+/**
  * Los registros que esta sesión debe revisar, POR REGISTRO: vigentes, pendientes, de una faena suya y no firmados ni
  * ejecutados por ella (la regla de `markRecordReviewed`: nadie revisa lo propio). Es la única definición: la fila
  * agregada de la cola y el aviso del menú (que cuenta registros, no filas) salen de aquí.
@@ -393,6 +425,8 @@ export function mantencionSourceBranches(session: Session, ownership: Mantencion
   }
   const notes = owned("notes")
   if (notes) add(notesBranch(notes))
+  const approval = owned("approval")
+  if (approval) add(approveBranch(approval, notes))
   const review = owned("review")
   if (review) add(recordsBranch(userId, review))
   return branches

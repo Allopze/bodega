@@ -83,7 +83,7 @@ describe("cola operacional — una fila por solicitud y vista «Mías»", () => 
   })
 
   it("«Mías» es la vista por defecto y «Del equipo» muestra lo ajeno con su conteo", async () => {
-    const s = session(me, ["prevention:capa:manage"])
+    const s = session(me, ["prevention:capa:manage", "prevention:capa:complete"])
     const mine = await getOperationalWorkQueue(s, { module: "capa" })
     expect(mine.items.map((i) => i.sourceId)).toEqual(["capa-mia"])
     expect(mine.summary).toMatchObject({ viewMine: 1, otherCount: 1 })
@@ -93,7 +93,7 @@ describe("cola operacional — una fila por solicitud y vista «Mías»", () => 
   })
 
   it("el número del menú es el de «Mías»", async () => {
-    const s = session(me, ["prevention:capa:manage"])
+    const s = session(me, ["prevention:capa:manage", "prevention:capa:complete"])
     expect(await getOperationalWorkCount(s)).toBe(1)
     expect((await getOperationalWorkQueue(s)).total).toBe(1)
   })

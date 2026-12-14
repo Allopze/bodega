@@ -330,10 +330,11 @@ describe("matriz rol × alcance: cada persona ve sólo lo suyo", () => {
 
   it("el administrador sólo recibe lo que nadie más puede resolver: la conformidad de Arauco", async () => {
     const queue = await queueOf(ADMIN)
-    expect(bySource(queue.items)).toEqual({ "mant_work_order/conform": otIds("recep-ara") })
-    expect(mantencion(queue.items)[0]).toMatchObject({ subtitle: "Reparación · Nadie más puede resolverlo en esta faena", worksiteName: "Arauco" })
-    // Registros, recibir, asignar y notas tienen a la jefatura: ahí el administrador no recibe nada.
-    expect(queue.total).toBe(1)
+    // La nota enviada que nadie puede aprobar (en esta suite no hay aprobador de notas) también le llega (NP-1).
+    expect(bySource(queue.items)).toEqual({ "mant_work_order/conform": otIds("recep-ara"), "mant_parts_note/approve": ["np-q-bio"] })
+    expect(mantencion(queue.items).find((item) => item.actionKey === "conform")).toMatchObject({ subtitle: "Reparación · Nadie más puede resolverlo en esta faena", worksiteName: "Arauco" })
+    // Registros, recibir, asignar y resolver notas tienen a la jefatura: ahí el administrador no recibe nada.
+    expect(queue.total).toBe(2)
   })
 
   it("quien no tiene permisos de Mantención no recibe nada, y sus avisos son cero", async () => {
@@ -418,7 +419,7 @@ describe("escalamiento: la fila sube al jefe cuando el nivel más cercano no exi
       // El jefe ya no tiene el permiso: no recibe notas.
       expect(mantencion((await queueOf(IDS.jefe)).items).filter((item) => item.sourceType === "mant_parts_note")).toEqual([])
       // Y el administrador sólo las de la faena sin ningún local: ninguna aquí (Biodiversa y Cholguán tienen administrador de contrato).
-      expect(mantencion((await queueOf(ADMIN)).items).filter((item) => item.sourceType === "mant_parts_note")).toEqual([])
+      expect(mantencion((await queueOf(ADMIN)).items).filter((item) => item.sourceType === "mant_parts_note" && item.actionKey === "resolve")).toEqual([])
     } finally {
       await testDb.insert(schema.rolePermissions).values(grant).onConflictDoNothing()
     }
