@@ -206,13 +206,37 @@ describe("tabla de la lista", () => {
     expect(table().getByText("05-11-2026").closest("[data-overdue]")).toBeNull()
   })
 
-  it("una OT esperando repuesto lo dice en la celda de estado, en la tabla y en la tarjeta; las demás no", () => {
+  it("una OT esperando repuestos lo dice en la celda de estado, en la tabla y en la tarjeta; las demás no", () => {
     render(<OtTable rows={[otRow({ waitingParts: true }), otRow({ id: "ot-2", folio: "OT-BIO-0002", waitingParts: false })]} />)
-    expect(table().getAllByText("Esperando repuesto")).toHaveLength(1)
-    expect(table().getByText("Esperando repuesto").closest("tr")?.textContent).toContain("OT-BIO-0001")
-    expect(cards().getAllByText("Esperando repuesto")).toHaveLength(1)
+    expect(table().getAllByText("Esperando repuestos")).toHaveLength(1)
+    expect(table().getByText("Esperando repuestos").closest("tr")?.textContent).toContain("OT-BIO-0001")
+    expect(cards().getAllByText("Esperando repuestos")).toHaveLength(1)
     // El estado sigue siendo el de la OT: la espera es un aviso aparte, no otro estado.
     expect(table().getAllByText("En taller")).toHaveLength(2)
+  })
+
+  it("dice QUÉ espera la OT: la etapa y desde cuándo se pidió (M4)", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-12-14T15:00:00Z"))
+    try {
+      render(<OtTable rows={[
+        otRow({ waitingParts: true, partsWait: { stage: "en_compra", since: "2026-12-08" } }),
+        otRow({ id: "ot-2", folio: "OT-BIO-0002", waitingParts: true, partsWait: { stage: "llego_parte", since: "2026-12-13" } }),
+        otRow({ id: "ot-3", folio: "OT-BIO-0003", waitingParts: true, partsWait: { stage: "pedido", since: "2026-12-14" } }),
+      ]} />)
+      expect(table().getByText("En compra · pedido hace 6 días")).toBeTruthy()
+      expect(table().getByText("Llegó una parte · pedido ayer")).toBeTruthy()
+      expect(table().getByText("Pedido hoy")).toBeTruthy()
+      expect(cards().getByText("En compra · pedido hace 6 días")).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("sin la etapa (una fila armada a mano) sigue diciendo «Esperando repuestos», sin inventar la segunda línea", () => {
+    render(<OtTable rows={[otRow({ waitingParts: true })]} />)
+    expect(table().getByText("Esperando repuestos")).toBeTruthy()
+    expect(table().queryByText(/pedido/)).toBeNull()
   })
 
   it("una OT devuelta lo dice en la celda de estado", () => {

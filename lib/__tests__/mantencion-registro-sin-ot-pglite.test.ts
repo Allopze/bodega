@@ -123,6 +123,8 @@ const RECEIVED = {
 
 type Key = keyof typeof RECEIVED
 const ids = {} as Record<Key, string>
+/** La OT en taller a la que da el trabajo `ids.conOt`. */
+let order = { id: "", folio: "" }
 
 beforeAll(async () => {
   configureZodLocale()
@@ -135,6 +137,7 @@ beforeAll(async () => {
   const started = await transitions.startWorkOrder(await actorOf(IDS.mecBio), { workOrderId: created.value.id, entry: entry(12_000) })
   if (!started.ok) throw new Error(started.message)
   const workOrderId = created.value.id
+  order = { id: created.value.id, folio: created.value.folio }
 
   const mec = await syncContextOf(IDS.mecBio)
   const send = async (input: SyncRecord) => {
@@ -190,6 +193,17 @@ describe("Registro sin OT: lo que ve jefatura", () => {
     expect(byId.get(ids.preventiva)?.alerts.withoutWorkOrder).toBe(true)
     expect(byId.get(ids.antes)?.alerts.withoutWorkOrder).toBe(false)
     expect(byId.get(ids.conOt)?.alerts.withoutWorkOrder).toBe(false)
+  })
+
+  it("la lista dice a qué OT daba el trabajo una correctiva y si sigue «En taller» (F63, D30); sin OT, nada", async () => {
+    const jefe = viewerFromSession(await sessionOf(IDS.jefe))
+    const { rows } = await listRecords(jefe, query())
+    const byId = new Map(rows.map((row) => [row.id, row]))
+    // La OT sigue «En taller»: el registro no dejó el equipo en taller, la orden lo retiene.
+    expect(byId.get(ids.conOt)?.workOrder).toEqual({ folio: order.folio, inWorkshop: true })
+    expect(byId.get(ids.conOt)?.workshop).toBeNull()
+    // Sin OT, una preventiva y un registro anulado: ni rastro de orden.
+    for (const key of ["antes", "corte", "preventiva", "anulado"] as const) expect(byId.get(ids[key])?.workOrder, key).toBeNull()
   })
 
   it("la ficha dice qué pasó y qué hacer; un registro con OT no trae el aviso", async () => {

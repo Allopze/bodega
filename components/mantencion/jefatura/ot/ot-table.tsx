@@ -3,6 +3,7 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { NotePriorityFlag } from "@/components/mantencion/jefatura/notas-pedido/note-status-badge"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
+import { partsWaitText } from "@/lib/mantencion/parts-wait"
 import { daysBetween } from "@/lib/mantencion/readings"
 import { workshopDaysText } from "@/lib/mantencion/format"
 import type { WorkOrderTab } from "@/lib/services/mantencion/work-orders/query"
@@ -35,9 +36,17 @@ function daysText(row: WorkOrderListRow): string {
   return workshopDaysText(row.daysInWorkshop, { exited: row.status !== "en_ejecucion" })
 }
 
-/** Aviso de que la OT sigue abierta por un repuesto que no llegó (en texto, no sólo color); el estado de la OT no cambia. */
-function WaitingPartsNote() {
-  return <span className="text-xs font-medium text-[var(--color-signal-ink)]">Esperando repuesto</span>
+/**
+ * Aviso de que la OT sigue abierta por un repuesto que no llegó (en texto, no sólo color); el estado de la OT no cambia. Dice QUÉ
+ * espera —«En compra · pedido hace 6 días»— para que la jefatura no tenga que abrir la OT ni cruzarla con la nota de pedido (M4).
+ */
+function WaitingPartsNote({ wait }: { wait?: WorkOrderListRow["partsWait"] }) {
+  return (
+    <span className="flex flex-col items-start">
+      <span className="text-xs font-medium text-[var(--color-signal-ink)]">Esperando repuestos</span>
+      {wait && <span className="text-xs text-[var(--color-text-muted)]">{partsWaitText(wait, todayInChile())}</span>}
+    </span>
+  )
 }
 
 /**
@@ -88,7 +97,7 @@ function StatusCell({ row }: { row: WorkOrderListRow }) {
           {row.rejectionCount === 1 ? "Devuelta 1 vez" : `Devuelta ${row.rejectionCount} veces`}
         </span>
       )}
-      {row.waitingParts && <WaitingPartsNote />}
+      {row.waitingParts && <WaitingPartsNote wait={row.partsWait} />}
     </div>
   )
 }
@@ -198,7 +207,7 @@ export function OtTable({ rows, tab, assignable }: { rows: WorkOrderListRow[]; t
                   )}
                   {row.estimatedDeliveryDate && <ResponsiveDataListField label="Entrega estimada"><EstimateCell row={row} /></ResponsiveDataListField>}
                   {row.daysInWorkshop != null && <ResponsiveDataListField label="Días en taller"><span className="text-[var(--color-text)]">{daysText(row)}</span></ResponsiveDataListField>}
-                  {row.waitingParts && <ResponsiveDataListField label="Repuestos"><WaitingPartsNote /></ResponsiveDataListField>}
+                  {row.waitingParts && <ResponsiveDataListField label="Repuestos"><WaitingPartsNote wait={row.partsWait} /></ResponsiveDataListField>}
                   {row.rejectionCount > 0 && row.status !== "cerrada" && row.status !== "anulada" && (
                     <ResponsiveDataListField label="Devuelta">
                       <span className="font-medium text-[var(--color-signal-ink)]">{row.rejectionCount === 1 ? "1 vez" : `${row.rejectionCount} veces`}</span>

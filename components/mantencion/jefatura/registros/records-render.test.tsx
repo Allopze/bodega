@@ -131,6 +131,32 @@ describe("lista de registros", () => {
     expect(screen.queryByRole("columnheader", { name: /^Estado/ })).toBeNull()
   })
 
+  it("la columna se llama «Resultado del trabajo» y una correctiva hecha con una OT que sigue «En taller» lo dice con su folio (F63, D30)", () => {
+    render(<RecordsTable
+      sort="fecha" dir="desc" sortHref={sortHref} listQuery=""
+      rows={[
+        // Hecha con su OT todavía en taller: el registro no dejó el equipo en taller, la ORDEN lo retiene.
+        row({ id: "c1", folio: "MC-C1", kind: "C", intervalValue: null, workshop: null, workOrder: { folio: "OT-BIO-0001", inWorkshop: true } }),
+        // Su OT ya salió de taller (por recibir, cerrada…): el equipo está fuera.
+        row({ id: "c2", folio: "MC-C2", kind: "C", intervalValue: null, workshop: null, workOrder: { folio: "OT-BIO-0002", inWorkshop: false } }),
+        // Sin OT: como siempre.
+        row({ id: "c3", folio: "MC-C3", kind: "C", intervalValue: null, workshop: null, workOrder: null }),
+        // El registro mismo dejó el equipo en taller: manda lo suyo, con los días.
+        row({ id: "c4", folio: "MC-C4", kind: "C", intervalValue: null, workshop: { daysStopped: 3, stale: false }, workOrder: { folio: "OT-BIO-0004", inWorkshop: true } }),
+      ]}
+    />)
+    expect(screen.getByRole("columnheader", { name: /^Resultado del trabajo/ })).toBeTruthy()
+    const resultOf = (folio: string) => within(table().getByRole("link", { name: `Ver el registro ${folio}` }).closest("tr") as HTMLElement).getAllByRole("cell").at(-1)!.textContent
+    expect(resultOf("MC-C1")).toBe("En taller · OT-BIO-0001")
+    expect(resultOf("MC-C2")).toBe("Fuera de taller")
+    expect(resultOf("MC-C3")).toBe("Fuera de taller")
+    expect(resultOf("MC-C4")).toBe("En taller · 3 días")
+    // En las tarjetas, el campo lleva el mismo nombre.
+    expect(cards().getAllByText("Resultado del trabajo")).toHaveLength(4)
+    // La que va con la OT en taller pide atención (señal), no el tono tenue de lo resuelto.
+    expect(table().getByText("En taller · OT-BIO-0001").className).toContain("--color-signal-ink")
+  })
+
   it("el equipo se nombra como en Equipos y la OT: código primero y «Tipo · patente» debajo (UI-TRV-2)", () => {
     render(<RecordsTable sort="fecha" dir="desc" sortHref={sortHref} listQuery="" rows={[row()]} />)
     expect(table().getByText("KA-135")).toBeTruthy()

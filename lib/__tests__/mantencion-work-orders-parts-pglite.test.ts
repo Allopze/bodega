@@ -31,7 +31,9 @@ vi.mock("server-only", () => ({}))
 
 const { loadWorkOrderDetail, listWorkOrders } = await import("@/lib/services/mantencion/work-orders/query")
 const { getWorkOrderGlobalMetrics } = await import("@/lib/services/mantencion/work-orders/metrics")
-const { PARTS_PENDING_ITEM_STATUSES, isWaitingParts, loadWorkOrderPartsRequests, partsPendingExistsSql } = await import("@/lib/services/mantencion/work-orders/parts-requests")
+const {
+  PARTS_PENDING_ITEM_STATUSES, isWaitingParts, loadWorkOrderPartsRequests, partsPendingExistsSql, partsPendingRankSql, partsPendingSinceSql, partsWaitFromSql, partsWaitOf,
+} = await import("@/lib/services/mantencion/work-orders/parts-requests")
 
 const VIEWER = { userId: IDS.jefe, email: null, permissions: ["mant:ot:view_all"], worksiteIds: [], isGlobal: true }
 const SNAPSHOT = { code: "KA-135", plate: "RBYD-98", noPlate: false, type: "Camión", brand: "Scania", model: "R450", year: 2021, worksite: "Biodiversa", unit: "km" as const }
@@ -391,5 +393,78 @@ describe("loadWorkOrderPartsRequests: identidad del producto", () => {
 
     expect(byItem.get("it-id-c")).toMatchObject({ orderCode: "OC-2026-0900", productId: "prod-parts-rpt", sku: "RPT-901", isSparePart: true })
     expect(byItem.get("it-id-d")).toMatchObject({ orderCode: null, productId: null, sku: null, isSparePart: false })
+  })
+})
+
+/**
+ * Qué espera la OT (M4, MEC-VOC-1): la etapa de la línea menos avanzada y desde cuándo se pidió. Sale de las MISMAS líneas
+ * pendientes que `partsPendingExistsSql` (una sola definición de «pendiente») y la regla sobre las filas ya leídas
+ * (`partsWaitOf`) tiene que decir lo mismo. Va al final y con sus propias OT: las pruebas de arriba cuentan las OT que esperan.
+ */
+describe("qué espera la OT: etapa y desde cuándo (M4)", () => {
+  const OT_COMPRA = "ot-parts-compra"
+  const OT_PARTE = "ot-parts-parte"
+
+  beforeAll(async () => {
+    await pg.exec("set time zone 'UTC'")
+    await insertOt(OT_COMPRA, "en_ejecucion", IDS.machineBio)
+    await insertOt(OT_PARTE, "en_ejecucion", IDS.machineBio)
+    // La orden de compra ya salió para una línea y a la otra le llegó una parte: lo menos avanzado es «en compra», y la solicitud
+    // más antigua es la del 10.
+    await insertLine({ request: "req-w-a", requestedAt: "2026-11-10T10:00:00Z", item: "it-w-a1", itemStatus: "in_purchase_order", workOrderId: OT_COMPRA, name: "Manguera" })
+    await insertLine({ request: "req-w-b", requestedAt: "2026-11-12T10:00:00Z", item: "it-w-b1", itemStatus: "partially_received", workOrderId: OT_COMPRA, name: "Abrazadera" })
+    // Sólo llegó una parte. La solicitud se hizo a las 22:30 del 20 en Chile (01:30 UTC del 21): el día civil es el 20.
+    await insertLine({ request: "req-w-c", requestedAt: "2026-11-21T01:30:00Z", item: "it-w-c1", itemStatus: "partially_received", workOrderId: OT_PARTE, name: "Filtro" })
+  })
+
+  const waitSql = async (workOrderId: string) => {
+    const [row] = await testDb
+      .select({ rank: partsPendingRankSql(schema.mantWorkOrders.id), since: partsPendingSinceSql(schema.mantWorkOrders.id) })
+      .from(schema.mantWorkOrders)
+      .where(eq(schema.mantWorkOrders.id, workOrderId))
+    return partsWaitFromSql(row?.rank, row?.since)
+  }
+
+  it("la etapa es la de la línea menos avanzada y la fecha, la de la solicitud más antigua que sigue pendiente (día civil de Chile)", async () => {
+    expect(await waitSql(OT.taller)).toEqual({ stage: "pedido", since: "2026-11-03" })
+    expect(await waitSql(OT.oc)).toEqual({ stage: "pedido", since: "2026-11-03" })
+    expect(await waitSql(OT_COMPRA)).toEqual({ stage: "en_compra", since: "2026-11-10" })
+    expect(await waitSql(OT_PARTE)).toEqual({ stage: "llego_parte", since: "2026-11-20" })
+  })
+
+  it("sin líneas pendientes no espera nada: borrador, cancelada, todo recibido y sin pedidos", async () => {
+    for (const id of [OT.borrador, OT.cancelada, OT.recibida, OT.sinPedidos]) expect(await waitSql(id), id).toBeNull()
+  })
+
+  it("las tres cifras salen de las mismas líneas: hay etapa si y sólo si «existe una línea pendiente», y la regla sobre las filas ya leídas dice lo mismo", async () => {
+    for (const id of [...Object.values(OT), OT_COMPRA, OT_PARTE]) {
+      const rows = await loadWorkOrderPartsRequests(id)
+      // La consulta no mira el estado de la OT (quien la usa lo combina con «abierta»): la regla sobre las filas, mirada como abierta, dice lo mismo.
+      expect(await waitSql(id), id).toEqual(partsWaitOf("en_ejecucion", rows))
+      expect((await waitSql(id)) !== null, id).toBe(await exists(id))
+    }
+  })
+
+  it("una OT cerrada no espera aunque la consulta vea líneas sin recibir: la regla sobre las filas la deja en nulo", async () => {
+    const rows = await loadWorkOrderPartsRequests(OT.cerrada)
+    expect(partsWaitOf("cerrada", rows)).toBeNull()
+    expect(partsWaitOf("anulada", rows)).toBeNull()
+  })
+
+  it("la lista y la ficha dicen qué espera cada OT; las que no esperan, nada", async () => {
+    const list = await listWorkOrders(VIEWER, { tab: "abiertas", page: 1, pageSize: 50 })
+    const wait = new Map(list.rows.map((row) => [row.id, row.partsWait]))
+    expect(wait.get(OT.taller)).toEqual({ stage: "pedido", since: "2026-11-03" })
+    expect(wait.get(OT_COMPRA)).toEqual({ stage: "en_compra", since: "2026-11-10" })
+    expect(wait.get(OT_PARTE)).toEqual({ stage: "llego_parte", since: "2026-11-20" })
+    for (const id of [OT.cancelada, OT.recibida, OT.sinPedidos, OT.borrador]) expect(wait.get(id), id).toBeNull()
+    // Lo que dice la etapa y lo que dice `waitingParts` no se contradicen.
+    for (const row of list.rows) expect(row.partsWait !== null, row.id).toBe(row.waitingParts)
+
+    const detail = await loadWorkOrderDetail(VIEWER, OT_COMPRA)
+    expect(detail).toMatchObject({ waitingParts: true, partsWait: { stage: "en_compra", since: "2026-11-10" } })
+    expect((await loadWorkOrderDetail(VIEWER, OT.recibida))?.partsWait).toBeNull()
+    // Una OT cerrada con líneas sin recibir no espera.
+    expect((await loadWorkOrderDetail(VIEWER, OT.cerrada))?.partsWait).toBeNull()
   })
 })

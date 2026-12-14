@@ -4,6 +4,7 @@ import { db } from "@/db"
 import { fuelVehicles, mantPartsNotes, mantWorkOrderItems, mantWorkOrders, users, worksites } from "@/db/schema"
 import { FLEET_STOPPED_STATUSES } from "@/lib/fleet-overview-filters"
 import { isActionType } from "@/lib/mantencion/action-type"
+import type { PartsWait } from "@/lib/mantencion/parts-wait"
 import { OT_OPEN_STATUSES, type OtStatus } from "@/lib/mantencion/work-order-states"
 import { todayInChile } from "@/lib/utils"
 import { type MantViewer } from "../../access"
@@ -11,7 +12,7 @@ import { loadFleet } from "../../fleet"
 import { noteVisibility, noteVisibilitySql } from "../../parts-notes/access"
 import { OPEN_NOTE_STATUSES } from "../../parts-notes/status"
 import { vehicleNowInWorksitesSql, workOrderVisibility, workOrderVisibilitySql } from "../access"
-import { partsPendingExistsSql } from "../parts-requests"
+import { partsPendingExistsSql, partsPendingRankSql, partsPendingSinceSql, partsWaitFromSql } from "../parts-requests"
 import type { WorkOrderListRow } from "../types"
 import { loadWorkshopEvents, workshopDays, workshopSpells, type WorkshopEventRow, type WorkshopOtFacts } from "../workshop-time"
 import { isOpenSql, isoOrNull, iso, equipmentWorksite } from "./common"
@@ -108,6 +109,8 @@ type ListSource = {
   /** Tipo de acción declarado (null = no declarado). Lo lee la lista (UI-OT-13). */
   actionType?: string | null
   workshopExitAt: string | null; rejectionCount: number; waitingParts: boolean; createdAt: string
+  /** Qué espera la OT (M4). La lista lo arma con `waitingStageRank` y `waitingSince`; el detalle lo pasa ya hecho. */
+  partsWait?: PartsWait | null; waitingStageRank?: number | null; waitingSince?: string | null
   /** Sólo la lista los trae (el detalle tiene los suyos). */
   version?: number; problem?: string | null; operationalStatus?: string | null
 }
@@ -139,6 +142,7 @@ function toListRow(row: ListSource, today: string, events: readonly WorkshopEven
     daysInWorkshop: daysInWorkshop(row, events, today),
     rejectionCount: row.rejectionCount,
     waitingParts: row.waitingParts,
+    partsWait: row.waitingParts ? row.partsWait ?? partsWaitFromSql(row.waitingStageRank, row.waitingSince) : null,
     createdAt: iso(row.createdAt),
     ...(row.version !== undefined ? { version: row.version } : {}),
     ...(row.problem !== undefined ? { problem: row.problem?.trim() || null } : {}),
@@ -173,6 +177,9 @@ const listColumns = {
   rejectionCount: mantWorkOrders.rejectionCount,
   // Una OT cerrada ya soltó el equipo: no espera repuesto aunque le queden líneas sin recibir.
   waitingParts: sql<boolean>`(${isOpenSql()} AND ${partsPendingExistsSql(mantWorkOrders.id)})`,
+  // Qué espera (M4): etapa y fecha, de las mismas líneas pendientes. Sólo importan con `waitingParts`; `toListRow` lo respeta.
+  waitingStageRank: partsPendingRankSql(mantWorkOrders.id),
+  waitingSince: partsPendingSinceSql(mantWorkOrders.id),
   version: mantWorkOrders.version,
   // «Problema» de «Por asignar»: lo que la OT ya guarda, en este orden. Una subconsulta por fila de la página (≤200).
   problem: sql<string | null>`coalesce(

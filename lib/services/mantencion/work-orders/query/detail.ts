@@ -19,7 +19,7 @@ import {
 import { closureBlockersOf, closureRulesApply } from "../closure"
 import { linkedRecordState } from "../core"
 import { loadWorkOrderLinkedWork } from "../linked-work"
-import { isWaitingParts, loadWorkOrderPartsRequests } from "../parts-requests"
+import { isWaitingParts, loadWorkOrderPartsRequests, partsWaitOf } from "../parts-requests"
 import type { WorkOrderDetail, WorkOrderPartUsed } from "../types"
 import { currentUnitsOf } from "../current-unit"
 import { workshopDays, workshopSpells, type WorkshopEventRow, type WorkshopOtFacts } from "../workshop-time"
@@ -132,7 +132,7 @@ export async function loadWorkOrderDetail(viewer: MantViewer, id: string): Promi
 
   const today = todayInChile()
   const list = toListRow({
-    ...ot, worksiteName: head.worksiteName, equipmentWorksiteId: head.equipmentWorksiteId, equipmentWorksiteName: head.equipmentWorksiteName, assignedToName: nameOf(ot.assignedToUserId), waitingParts: isWaitingParts(status, partsRequests),
+    ...ot, worksiteName: head.worksiteName, equipmentWorksiteId: head.equipmentWorksiteId, equipmentWorksiteName: head.equipmentWorksiteName, assignedToName: nameOf(ot.assignedToUserId), waitingParts: isWaitingParts(status, partsRequests), partsWait: partsWaitOf(status, partsRequests),
   }, today, eventRows)
   // Un registro anulado quedó sin efecto: lo que declaró usar no cuenta.
   const partsUsed: WorkOrderPartUsed[] = linkedWork

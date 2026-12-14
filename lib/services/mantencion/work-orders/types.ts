@@ -1,4 +1,5 @@
 import type { ActionType, ActionTypeOrUnknown, Specialty } from "@/lib/mantencion/action-type"
+import type { PartsWait } from "@/lib/mantencion/parts-wait"
 import type { MantUnit } from "@/lib/mantencion/types"
 import type {
   OtEventType,
@@ -73,6 +74,11 @@ export interface WorkOrderListRow {
    * `partsPendingExistsSql` en `parts-requests.ts`.
    */
   waitingParts: boolean
+  /**
+   * Qué espera la OT cuando `waitingParts` (M4): la etapa de la línea menos avanzada y desde cuándo se pidió. Lo trae la lista y el
+   * detalle; `null` si no espera. Opcional sólo para quien arma filas a mano.
+   */
+  partsWait?: PartsWait | null
   createdAt: string
   /**
    * Versión de la OT, para asignar desde la lista con el mismo bloqueo optimista que la ficha. La lista siempre la trae;
