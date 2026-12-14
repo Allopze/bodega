@@ -10,9 +10,7 @@ const queuePermissions = new Set(Object.values(WORK_QUEUE_ACTION_PERMISSIONS).fl
 
 describe("elegibilidad de la cola", () => {
   it("quien recibe el aviso de un reparto es quien ve la fila: su permiso abre una fuente", () => {
-    // `approval` (aprobar notas de pedido) aún no tiene fila en la cola; NP-1 la registra.
     for (const [rule, { permission }] of Object.entries(QUEUE_OWNER_RULES)) {
-      if (rule === "approval") continue
       expect(queuePermissions.has(permission), `${rule}: ${permission}`).toBe(true)
     }
   })

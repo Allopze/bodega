@@ -105,7 +105,7 @@ describe("cola operacional — la acción del PDTP no se cuenta dos veces", () =
    * CAPA—; el permiso de vista solo ya no produce una fila con CTA.
    */
   const PDTP_ACTOR = ["prevention:pdtp:view", "prevention:pdtp:action:manage"]
-  const CAPA_ACTOR = ["prevention:capa:view", "prevention:capa:manage"]
+  const CAPA_ACTOR = ["prevention:capa:view", "prevention:capa:manage", "prevention:capa:complete"]
   const ambos = [...PDTP_ACTOR, ...CAPA_ACTOR]
 
   const acciones = async (session: Session) =>

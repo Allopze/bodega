@@ -7,6 +7,8 @@
  */
 import type { Session } from "next-auth"
 import { canActOnQueueSource } from "./work-queue-eligibility"
+import { incidentsSourceBranches } from "./operational-work-queue-incidents"
+import { capaNextStep } from "@/lib/prevention/capa"
 import {
   EMPTY_OWNERSHIP, hasMyWorkOrderSources, loadMantencionQueueOwnership, mantencionRecordsToReviewWhere, mantencionSourceBranches,
   type MantencionQueueOwnership,
@@ -607,31 +609,56 @@ export function inspectionQueueStatuses(session: Session): string[] {
  * permiso no tiene.
  */
 function capaQueueSource(
+  session: Session,
   inScope: (column: AnyPgColumn) => SQL,
-  opts: { module: OperationalModule; origin: SQL; title: SQL; href: SQL; ctaLabel: SQL },
+  opts: { module: OperationalModule; origin: SQL; title: (verb: SQL) => SQL; href: SQL; holdsComplete: boolean; holdsManage: boolean },
 ): SQL {
+  const capa = preventionCapaActions
+  const permissions = session.user.permissions
+  const me = session.user.id
+  // IC-4 (F70): la fila dice el verbo del paso que sigue (`capaNextStep`, la misma tabla que el botón y que
+  // `assertCapaTransition`) y existe sólo para quien puede darlo. Quien ejecuta sin gestionar (jefe de terreno) ve
+  // únicamente las acciones que tiene asignadas; en proceso, el responsable o, sin responsable, quien gestiona.
+  const verbs = CAPA_OPEN_STATUSES.concat("verified").flatMap((status) => {
+    const step = capaNextStep(status)
+    return step ? [sql`WHEN ${status} THEN ${step.verb}::text`] : []
+  })
+  const verb = sql`(CASE ${capa.status} ${sql.join(verbs, sql` `)} ELSE 'Gestionar' END)`
+  const mine = sql`${capa.responsibleUserId} = ${me}`
+  const canVerify = permissions.includes("prevention:capa:verify")
+  const canClose = permissions.includes("prevention:capa:close")
+  const canOverride = permissions.includes("prevention:capa:override_segregation")
+  const stepAllowed = sql`(
+    (${capa.status} IN ('pending', 'reopened') AND ${opts.holdsComplete} AND (${opts.holdsManage} OR ${mine}))
+    OR (${capa.status} = 'in_progress' AND ${opts.holdsComplete} AND (${mine} OR (${capa.responsibleUserId} IS NULL AND ${opts.holdsManage})))
+    OR (${capa.status} = 'pending_verification' AND ${canVerify} AND (
+      ${capa.sourceType} = 'ppa' OR ${canOverride}
+      OR (${capa.createdByUserId} IS DISTINCT FROM ${me} AND ${capa.responsibleUserId} IS DISTINCT FROM ${me}
+        AND ${capa.completedByUserId} IS DISTINCT FROM ${me})))
+    OR (${capa.status} = 'verified' AND ${canClose})
+  )`
   return sql`
-    SELECT 'capa'::text AS source_type, ${preventionCapaActions.id} AS source_id, 'advance'::text AS action_key,
-      ${opts.module}::text AS module, ${preventionCapaActions.code} AS code, ${opts.title} AS title,
-      ''::text AS subtitle, ${preventionCapaActions.worksiteId} AS worksite_id, ${worksites.name} AS worksite_name,
-      ${preventionCapaActions.status} AS status,
+    SELECT 'capa'::text AS source_type, ${capa.id} AS source_id, 'advance'::text AS action_key,
+      ${opts.module}::text AS module, ${capa.code} AS code, ${opts.title(verb)} AS title,
+      ''::text AS subtitle, ${capa.worksiteId} AS worksite_id, ${worksites.name} AS worksite_name,
+      ${capa.status} AS status,
       -- Espejo de CAPA_STATUS_LABELS (lib/prevention/capa.ts): el REPLACE
       -- anterior mostraba "in progress" en inglés en la cola (UI/UX 2026-08-05, C2).
-      CASE ${preventionCapaActions.status}
+      CASE ${capa.status}
         WHEN 'pending' THEN 'Pendiente' WHEN 'in_progress' THEN 'En proceso'
         WHEN 'pending_verification' THEN 'Pendiente de verificación' WHEN 'verified' THEN 'Verificada'
         WHEN 'closed' THEN 'Cerrada' WHEN 'reopened' THEN 'Reabierta' WHEN 'cancelled' THEN 'Cancelada'
-        ELSE REPLACE(${preventionCapaActions.status}, '_', ' ') END AS status_label,
-      CASE ${preventionCapaActions.priority} WHEN 'critical' THEN 'critical' WHEN 'high' THEN 'high' WHEN 'alta' THEN 'critical' WHEN 'low' THEN 'low' WHEN 'baja' THEN 'low' ELSE 'normal' END AS priority,
-      (${preventionCapaActions.reconciliationStatus} <> 'reconciled') AS blocked, ${preventionCapaActions.createdAt}::text AS created_at,
-      LEFT(${preventionCapaActions.targetDate}::text, 10) AS source_due_at, ${preventionCapaActions.responsibleUserId} AS native_assignee_user_id,
-      (SELECT ${users.name} FROM ${users} WHERE ${users.id} = ${preventionCapaActions.responsibleUserId} LIMIT 1) AS native_assignee_name,
-      ${opts.href} AS href, ${opts.ctaLabel} AS cta_label
-    FROM ${preventionCapaActions}
-    INNER JOIN ${worksites} ON ${worksites.id} = ${preventionCapaActions.worksiteId}
-    WHERE ${inScope(preventionCapaActions.worksiteId)}
+        ELSE REPLACE(${capa.status}, '_', ' ') END AS status_label,
+      CASE ${capa.priority} WHEN 'critical' THEN 'critical' WHEN 'high' THEN 'high' WHEN 'alta' THEN 'critical' WHEN 'low' THEN 'low' WHEN 'baja' THEN 'low' ELSE 'normal' END AS priority,
+      (${capa.reconciliationStatus} <> 'reconciled') AS blocked, ${capa.createdAt}::text AS created_at,
+      LEFT(${capa.targetDate}::text, 10) AS source_due_at, ${capa.responsibleUserId} AS native_assignee_user_id,
+      (SELECT ${users.name} FROM ${users} WHERE ${users.id} = ${capa.responsibleUserId} LIMIT 1) AS native_assignee_name,
+      ${opts.href} AS href, ${verb} AS cta_label
+    FROM ${capa}
+    INNER JOIN ${worksites} ON ${worksites.id} = ${capa.worksiteId}
+    WHERE ${inScope(capa.worksiteId)}
       AND ${opts.origin}
-      AND ${inArray(preventionCapaActions.status, CAPA_OPEN_STATUSES)}
+      AND ${stepAllowed}
   `
 }
 
@@ -1216,19 +1243,20 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
     // `prevention:pdtp:action:manage` pero NO `prevention:capa:view`, así que
     // apagarla les borraría el trabajo. Las dos ramas se reparten el universo
     // por `source_type` para que ninguna acción aparezca dos veces.
-    if (canActOnQueueSource(session.user.permissions, "pdtp_capa")) add("pdtp", capaQueueSource(inScope, {
+    if (canActOnQueueSource(session.user.permissions, "pdtp_capa")) add("pdtp", capaQueueSource(session, inScope, {
       module: "pdtp",
       origin: sql`${preventionCapaActions.sourceType} = 'pdtp'`,
-      title: sql`'Acción correctiva PDTP'::text`,
+      title: (verb) => sql`CONCAT(${verb}, ' acción correctiva PDTP')`,
       href: sql`'/prevencion/pdtp/acciones'::text`,
-      ctaLabel: sql`'Abrir acción'::text`,
+      // Quien gestiona las acciones desde el PDTP las ejecuta aunque su rol no traiga `capa:complete`.
+      holdsComplete: true, holdsManage: true,
     }))
   }
 
   // Complemento exacto de la rama `pdtp`: si el usuario ve el PDTP, esa rama ya
   // trajo las de origen `pdtp` y aquí se excluyen. Si no lo ve, aquí entran
   // todas para que no se le pierda ninguna.
-  if (canActOnQueueSource(session.user.permissions, "capa")) add("capa", capaQueueSource(inScope, {
+  if (canActOnQueueSource(session.user.permissions, "capa")) add("capa", capaQueueSource(session, inScope, {
     module: "capa",
     // PEND-001: el complemento tiene que mirar la MISMA condición con la que la
     // rama PDTP emitió sus filas. Mientras miró el permiso de lectura, quien
@@ -1237,9 +1265,10 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
     origin: canActOnQueueSource(session.user.permissions, "pdtp_capa")
       ? sql`${preventionCapaActions.sourceType} <> 'pdtp'`
       : sql`true`,
-    title: sql`CONCAT('Gestionar ', ${preventionCapaActions.code})`,
+    title: (verb) => sql`CONCAT(${verb}, ' ', ${preventionCapaActions.code})`,
     href: sql`CONCAT('/prevencion/capa/', ${preventionCapaActions.id})`,
-    ctaLabel: sql`'Abrir CAPA'::text`,
+    holdsComplete: session.user.permissions.includes("prevention:capa:complete"),
+    holdsManage: session.user.permissions.includes("prevention:capa:manage"),
   }))
 
   // A-06 (auditoría 2026-08-18): la fuente se montaba con sólo `:view` y
@@ -1511,6 +1540,8 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
         )
     `)
   }
+
+  branches.push(...incidentsSourceBranches(session, inScope))
 
   return branches
 }
@@ -2045,7 +2076,7 @@ export function parseOperationalQueueFilters(input: Record<string, string | stri
     const value = input[key]
     return Array.isArray(value) ? value[0] : value
   }
-  const allowedModules: OperationalModule[] = ["solicitudes", "aprobaciones", "compras", "recepciones", "entregas", "pdtp", "capa", "inspecciones", "documentacion", "ppa", "sst", "cphs", "miper", "mantencion"]
+  const allowedModules: OperationalModule[] = ["solicitudes", "aprobaciones", "compras", "recepciones", "entregas", "pdtp", "capa", "inspecciones", "documentacion", "ppa", "sst", "cphs", "miper", "incidentes", "mantencion"]
   const allowedPriorities: WorkPriority[] = ["critical", "high", "normal", "low"]
   // "unassigned" y "mine" ya no tienen chip en /pendientes (decisión de producto
   // 2026-10-05): un ?quick= viejo cae en la vista por defecto, sin error.

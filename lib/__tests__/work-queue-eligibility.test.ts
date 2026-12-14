@@ -39,7 +39,15 @@ const SOLO_LECTURA: Record<WorkQueueSource, string> = {
   mant_ot_conform: "mant:ot:view_worksite",
   mant_ot_execute: "mant:ot:view_worksite",
   mant_np: "mant:np:view_worksite",
+  mant_np_approve: "mant:np:view_worksite",
   mant_review: "mant:records:view_worksite",
+  // Incidentes (PV-3): ver el evento no es clasificarlo, investigarlo, revisarlo, avisarlo ni difundirlo.
+  incident_triage: "prevention:incidents:view",
+  incident_work: "prevention:incidents:view",
+  incident_meeting: "prevention:cphs:view",
+  incident_quality: "prevention:incidents:view",
+  incident_notify: "prevention:incidents:view",
+  incident_diffuse: "prevention:incidents:view",
   // El borrador propio: ver solicitudes no es poder crearlas ni enviarlas.
   solicitud_borrador: "requests:view_own",
 }
@@ -91,9 +99,9 @@ describe("las ramas no se prestan permisos entre sí", () => {
     expect(canActOnQueueSource(["ppa:review"], "sst")).toBe(false)
   })
 
-  it("las seis ramas de Mantención son independientes entre sí", () => {
+  it("las ramas de Mantención son independientes entre sí", () => {
     // Recibir el equipo no es dar la conformidad (la OT no se aprueba a sí misma), ni ejecutar es gestionar.
-    const mantencion = ["mant_ot_assign", "mant_ot_receive", "mant_ot_conform", "mant_ot_execute", "mant_np", "mant_review"] as const
+    const mantencion = ["mant_ot_assign", "mant_ot_receive", "mant_ot_conform", "mant_ot_execute", "mant_np", "mant_np_approve", "mant_review"] as const
     for (const source of mantencion) {
       const [permission] = WORK_QUEUE_ACTION_PERMISSIONS[source]
       expect(actionableQueueSources([permission!]), `sólo ${permission}`).toEqual([source])
