@@ -256,9 +256,16 @@ test.describe("Inspecciones — captura: lo mostrado es lo guardado", () => {
     await malo.click()
     const comentario = campoInspeccion(page, "Comentario de Manómetro")
     await expect(comentario).toBeVisible()
-    await expect(page.getByText("Falta el motivo: escribe al menos 3 caracteres.")).toBeVisible()
+    // F69: tocar «Malo» no reta. Antes de intentarlo el motivo se pide en neutro («Motivo obligatorio»,
+    // pliegue abierto) y «Falta el motivo» no aparece; el error llega al salir del comentario.
+    await expect(page.getByText("Falta el motivo: escribe al menos 3 caracteres.")).toHaveCount(0)
+    await expect(textoVisible(page, "Motivo obligatorio")).toBeVisible()
     // El foco sigue en el radio elegido, no saltó al campo.
     await expect(malo).toBeFocused()
+
+    await comentario.focus()
+    await comentario.blur()
+    await expect(page.getByText("Falta el motivo: escribe al menos 3 caracteres.")).toBeVisible()
 
     // Con el motivo escrito el problema desaparece, y la respuesta se guarda.
     await comentario.fill("El manómetro marca en zona roja.")
@@ -268,6 +275,32 @@ test.describe("Inspecciones — captura: lo mostrado es lo guardado", () => {
     // Volver a «Bueno» no cierra el pliegue a la fuerza ni pierde lo escrito.
     await grupo.getByRole("radio", { name: "Bueno", exact: true }).click()
     await expect(comentario).toHaveValue("El manómetro marca en zona roja.")
+  })
+
+  /**
+   * IC-1 (D41): «Todo conforme» marca sólo lo que sigue sin responder, deja intacta la excepción ya
+   * cargada, y «Deshacer» devuelve lo marcado sin tocar lo que la persona respondió por su cuenta.
+   */
+  test("«Todo conforme» marca lo pendiente, respeta la excepción y «Deshacer» lo devuelve", async ({ page }) => {
+    await crear(page)
+
+    // Una excepción ya respondida (con su motivo): «Todo conforme» no la pisa.
+    await responderItemInspeccion(page, "Manómetro", "Malo", "El manómetro marca en zona roja.")
+
+    await page.getByRole("button", { name: /^Todo conforme \(\d+\)/ }).click()
+    await expectResultadoItem(page, "Manómetro", "Malo")
+    for (const item of ["Sello", "Rótulo", "Manguera", "Certificado CECMEC"]) {
+      await expectResultadoItem(page, item, "Bueno")
+    }
+    await expect(textoVisible(page, "5 de 5 obligatorios")).toBeVisible()
+
+    // «Deshacer» devuelve lo que se marcó en lote y deja la excepción donde estaba.
+    await page.getByRole("button", { name: /^Deshacer \(\d+\)/ }).click()
+    for (const item of ["Sello", "Rótulo", "Manguera", "Certificado CECMEC"]) {
+      await expectResultadoItem(page, item, null)
+    }
+    await expectResultadoItem(page, "Manómetro", "Malo")
+    await expect(page.getByRole("button", { name: /^Deshacer \(\d+\)/ })).toHaveCount(0)
   })
 
   /**

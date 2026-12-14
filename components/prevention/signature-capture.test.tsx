@@ -39,6 +39,14 @@ async function flush() {
 }
 
 describe("SignatureCapture", () => {
+  it("«Soy yo» pone el nombre de quien registra con un toque y desaparece al usarlo", () => {
+    render(<SignatureCapture name="firma" title="Firma: Inspector" suggestedSignerName="Ana Rojas" />)
+    expect((screen.getByLabelText("Nombre de quien firma") as HTMLInputElement).value).toBe("")
+    fireEvent.click(screen.getByRole("button", { name: /Soy yo/ }))
+    expect((screen.getByLabelText("Nombre de quien firma") as HTMLInputElement).value).toBe("Ana Rojas")
+    expect(screen.queryByRole("button", { name: /Soy yo/ })).toBeNull()
+  })
+
   it("guarda sola la firma dibujada al terminar el trazo y emite los campos ocultos", async () => {
     const { container } = render(<SignatureCapture name="firma" title="Firma de la persona" defaultSignerName="Juana Pérez" signerNameEditable={false} />)
     expect(container.querySelector("input[name='firma.imagePath']")).toBeNull()

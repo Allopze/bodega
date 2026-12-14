@@ -203,6 +203,41 @@ describe("el resultado se elige a un toque", () => {
   })
 })
 
+describe("«Todo conforme»", () => {
+  it("la sección marca sólo lo vacío, deja la excepción y Deshacer devuelve lo marcado", async () => {
+    await montar()
+    elegir("Guantes", "No cumple")
+    fireEvent.click(screen.getByRole("button", { name: /Marcar la sección como conforme \(2\)/ }))
+
+    expect(within(grupo("Casco")).getByRole("radio", { name: "Cumple" })).toBeChecked()
+    expect(within(grupo("Lentes")).getByRole("radio", { name: "Cumple" })).toBeChecked()
+    expect(within(grupo("Guantes")).getByRole("radio", { name: "No cumple" })).toBeChecked()
+
+    fireEvent.click(screen.getByRole("button", { name: /Deshacer \(2\)/ }))
+    expect(within(grupo("Casco")).getByRole("radio", { name: "Cumple" })).not.toBeChecked()
+    expect(within(grupo("Guantes")).getByRole("radio", { name: "No cumple" })).toBeChecked()
+  })
+
+  it("«Deshacer» cuenta sólo lo que sigue como se marcó, no lo que la persona cambió después", async () => {
+    await montar()
+    fireEvent.click(screen.getByRole("button", { name: /^Todo conforme \(3\)/ }))
+    expect(screen.getByRole("button", { name: /^Deshacer \(3\)/ })).toBeInTheDocument()
+
+    elegir("Guantes", "No cumple")
+    fireEvent.click(screen.getByRole("button", { name: /^Deshacer \(2\)/ }))
+
+    expect(within(grupo("Casco")).getByRole("radio", { name: "Cumple" })).not.toBeChecked()
+    expect(within(grupo("Guantes")).getByRole("radio", { name: "No cumple" })).toBeChecked()
+  })
+
+  it("el global incluye las celdas «Usa» y «Estado» de una prenda de EPP", async () => {
+    await montar({ sections: [{ id: "sec-1", title: "Uso y estado de EPP", items: [CELDA_USO, CELDA_ESTADO] }] })
+    fireEvent.click(screen.getByRole("button", { name: /^Todo conforme \(2\)/ }))
+    expect(within(grupo("Zapato: usa")).getByRole("radio", { name: "Sí" })).toBeChecked()
+    expect(within(grupo("Zapato: estado")).getByRole("radio", { name: "Bueno" })).toBeChecked()
+  })
+})
+
 describe("la zona de motivo", () => {
   it("se abre sola al elegir «No cumple», lo dice en el resumen y no roba el foco", async () => {
     await montar()
@@ -216,6 +251,37 @@ describe("la zona de motivo", () => {
     expect(comentario.closest("details")).toHaveProperty("open", true)
     expect(within(comentario.closest("details")!).getByText("Motivo obligatorio")).toBeInTheDocument()
     expect(document.activeElement).not.toBe(comentario)
+  })
+
+  it("tocar «No cumple» sin motivo no pinta «Falta el motivo»; sí tras salir del comentario o al guardar", async () => {
+    await montar()
+    elegir("Casco", "No cumple")
+    await dejarCorrerElDebounce()
+    // Con el hook real la fila queda retenida al instante: en el ítem no se pinta problema alguno (ni «Falta el motivo»
+    // ni el mensaje largo de la fila retenida); la lista aparte de respuestas incompletas es otro aviso, neutro.
+    expect(screen.queryByText(/Falta el motivo/)).toBeNull()
+    expect(grupo("Casco")).not.toHaveAccessibleDescription()
+    expect(within(screen.getByLabelText("Comentario de Casco").closest("details")!).getByText("Motivo obligatorio")).toBeInTheDocument()
+    fireEvent.blur(screen.getByLabelText("Comentario de Casco"))
+    expect(screen.getByText(/Falta el motivo/)).toBeInTheDocument()
+  })
+
+  it("«Declarar ejecutada» con una respuesta sin motivo pinta el error", async () => {
+    await montar()
+    elegir("Casco", "No cumple")
+    expect(screen.queryByText(/Falta el motivo/)).toBeNull()
+    fireEvent.click(screen.getAllByRole("button", { name: "Declarar ejecutada" })[0]!)
+    await dejarCorrerElDebounce()
+    expect(screen.getAllByText(/Falta el motivo/).length).toBeGreaterThan(0)
+  })
+
+  it("«Guardar respuestas» sin motivo pinta el error", async () => {
+    await montar()
+    elegir("Casco", "No cumple")
+    expect(screen.queryByText(/Falta el motivo/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Guardar respuestas" }))
+    await dejarCorrerElDebounce()
+    expect(screen.getByText(/Falta el motivo/)).toBeInTheDocument()
   })
 
   it("«Guardar» no se deshabilita por una fila con problemas, en la cabecera ni en la barra", async () => {

@@ -5,7 +5,9 @@ import {
   collectProgressGaps,
   groupProgressGaps,
   groupSectionItems,
+  bulkConformingTargets,
   matrixColumnShortLabel,
+  reasonProblemTone,
   reasonIsMissing,
   recordActionsAvailability,
   resultNeedsReason,
@@ -136,5 +138,38 @@ describe("sectionProgressById", () => {
       { "s1::a": { result: "conforming" }, "s1::b": { result: "" } },
     )
     expect(progress).toEqual({ s1: { answered: 1, total: 2 }, s2: { answered: 0, total: 1 } })
+  })
+})
+
+describe("bulkConformingTargets", () => {
+  const kinded = (id: string, kind: ItemInfo["kind"]): ItemInfo => ({ ...item(id), kind })
+  const sections = [
+    { id: "s1", items: [kinded("a", "cumple_nocumple_obs"), kinded("b", "text"), kinded("c", "bueno_malo_obs")] },
+    { id: "s2", items: [
+      { ...item("casco_uso", { rowId: "casco", rowLabel: "Casco", columnLabel: "Usa (Sí/No/N/A)" }), kind: "si_no_na_obs" as const },
+      { ...item("casco_estado", { rowId: "casco", rowLabel: "Casco", columnLabel: "Estado (B/R/M)" }), kind: "bueno_regular_malo_na_obs" as const },
+    ] },
+  ]
+
+  it("toma sólo los que admiten «conforme» y siguen sin responder, con las celdas «Usa» y «Estado» de EPP", () => {
+    const targets = bulkConformingTargets(sections, { "s1::c": { result: "non_conforming" } })
+    expect(targets).toEqual([
+      { sectionId: "s1", itemId: "a" },
+      { sectionId: "s2", itemId: "casco_uso" },
+      { sectionId: "s2", itemId: "casco_estado" },
+    ])
+  })
+
+  it("limitado a una sección", () => {
+    expect(bulkConformingTargets(sections, {}, "s2")).toHaveLength(2)
+  })
+})
+
+describe("reasonProblemTone", () => {
+  it("es neutro hasta que la persona lo intenta y error desde entonces", () => {
+    expect(reasonProblemTone({ result: "non_conforming", comment: "", attempted: false })).toBe("pending")
+    expect(reasonProblemTone({ result: "non_conforming", comment: "", attempted: true })).toBe("error")
+    expect(reasonProblemTone({ result: "non_conforming", comment: "Sin cierre", attempted: true })).toBe("none")
+    expect(reasonProblemTone({ result: "conforming", comment: "", attempted: true })).toBe("none")
   })
 })

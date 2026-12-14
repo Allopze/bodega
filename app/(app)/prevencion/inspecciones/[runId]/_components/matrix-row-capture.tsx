@@ -12,6 +12,7 @@ import {
   NotesDisclosure,
   notesSummary,
   useNotesDisclosure,
+  useReasonAttempted,
   usePhotoCounts,
   type ItemEvidenceList,
 } from "./item-notes"
@@ -41,6 +42,7 @@ export interface MatrixRowCaptureProps {
   onConfirmRead: (sectionId: string, itemId: string) => void
   ensureAnswerId: (key: string) => Promise<string>
   onEvidenceChange: (key: string, count: number) => void
+  attemptedAll?: boolean
 }
 
 function sameCell(a: MatrixCellState, b: MatrixCellState): boolean {
@@ -54,7 +56,7 @@ function sameCell(a: MatrixCellState, b: MatrixCellState): boolean {
  * que se compara su contenido: sin esto el `memo` nunca cortaba el repintado.
  */
 function sameRow(prev: MatrixRowCaptureProps, next: MatrixRowCaptureProps): boolean {
-  return prev.sectionId === next.sectionId && prev.index === next.index && prev.rowLabel === next.rowLabel
+  return prev.sectionId === next.sectionId && prev.index === next.index && prev.rowLabel === next.rowLabel && prev.attemptedAll === next.attemptedAll
     && prev.onUpdate === next.onUpdate && prev.onConfirmRead === next.onConfirmRead
     && prev.ensureAnswerId === next.ensureAnswerId && prev.onEvidenceChange === next.onEvidenceChange
     && prev.cells.length === next.cells.length && prev.cells.every((cell, i) => sameCell(cell, next.cells[i]!))
@@ -71,13 +73,14 @@ function sameRow(prev: MatrixRowCaptureProps, next: MatrixRowCaptureProps): bool
  * («Resultado de Casco: usa»): el rótulo visible («Usa») está contenido en él.
  */
 export const MatrixRowCapture = React.memo(function MatrixRowCapture({
-  sectionId, index, rowLabel, cells, onUpdate, onConfirmRead, ensureAnswerId, onEvidenceChange,
+  sectionId, index, rowLabel, cells, onUpdate, onConfirmRead, ensureAnswerId, onEvidenceChange, attemptedAll = false,
 }: MatrixRowCaptureProps) {
   const photos = usePhotoCounts()
   const problemIdBase = React.useId()
   const reasonMissing = cells.some((cell) => fieldKindIsScorable(cell.item.kind) && reasonIsMissing(cell))
   const needsAttention = reasonMissing || cells.some((cell) => cell.heldReason === "unanswer_with_photos")
   const disclosure = useNotesDisclosure(needsAttention)
+  const reasonAttempt = useReasonAttempted(attemptedAll)
   const photoCount = cells.reduce(
     (sum, cell) => sum + photos.countOf(draftKey(sectionId, cell.item.id), cell.evidence?.length ?? 0),
     0,
@@ -92,7 +95,7 @@ export const MatrixRowCapture = React.memo(function MatrixRowCapture({
           {cells.map((cell) => {
             const key = draftKey(sectionId, cell.item.id)
             const scorable = fieldKindIsScorable(cell.item.kind)
-            const problem = itemProblemText({ scorable, result: cell.result, comment: cell.comment, heldProblem: cell.heldProblem })
+            const problem = itemProblemText({ scorable, result: cell.result, comment: cell.comment, heldProblem: cell.heldProblem, attempted: reasonAttempt.attempted })
             const problemId = `${problemIdBase}-${cell.item.id}`
             return (
               <div key={cell.item.id} id={`item-${key}`} className="scroll-mt-28 space-y-1.5">
@@ -123,7 +126,7 @@ export const MatrixRowCapture = React.memo(function MatrixRowCapture({
         <NotesDisclosure
           open={disclosure.open}
           onOpenChange={disclosure.setOpen}
-          attention={reasonMissing}
+          attention={reasonMissing && reasonAttempt.attempted}
           summary={notesSummary({ reasonMissing, hasComment, photoCount, canComment: cells.some((cell) => fieldKindIsScorable(cell.item.kind)) })}
         >
           <div className="grid gap-3 md:grid-cols-2 md:gap-4">
@@ -139,6 +142,7 @@ export const MatrixRowCapture = React.memo(function MatrixRowCapture({
                 evidence={cell.evidence}
                 heldReason={cell.heldReason}
                 onUpdate={onUpdate}
+                onCommentBlur={reasonAttempt.markAttempted}
                 ensureAnswerId={ensureAnswerId}
                 onEvidenceChange={onEvidenceChange}
                 onPhotoCount={(photoKey, count) => photos.record(photoKey, cell.evidence?.length ?? 0, count)}

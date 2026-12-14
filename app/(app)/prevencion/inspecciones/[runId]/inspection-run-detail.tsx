@@ -222,7 +222,7 @@ export function InspectionRunDetail({
           signerName={currentUserName}
         />
       )}
-      {editable ? <RunCaptureView model={model} /> : <RunReadView model={model} />}
+      {editable ? <RunCaptureView model={model} currentUserName={currentUserName} /> : <RunReadView model={model} />}
     </div>
   )
 }

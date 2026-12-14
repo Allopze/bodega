@@ -16,10 +16,12 @@ import type { InspectionDraftApi } from "../_hooks/use-inspection-draft"
  * restricciones y nombre de quien firma. Lo escrito vive en el borrador
  * (`updateClosing`), no aquí.
  */
-export function ClosingActForm({ closingAct, closing, updateClosing }: {
+export function ClosingActForm({ closingAct, closing, updateClosing, currentUserName = "" }: {
   closingAct: ClosingActSpec
   closing: InspectionDraftApi["closing"]
   updateClosing: InspectionDraftApi["updateClosing"]
+  /** Quien ejecuta: cada ranura de firma le ofrece «Soy yo». */
+  currentUserName?: string
 }) {
   return (
     // `id`: el resumen del progreso («acta incompleta») salta aquí.
@@ -52,6 +54,7 @@ export function ClosingActForm({ closingAct, closing, updateClosing }: {
                 key={signature.role}
                 signature={signature}
                 optional={closingAct.allowMissingSignatures === true}
+                currentUserName={currentUserName}
                 onChange={(capture) => updateClosing((c) => ({
                   ...c,
                   signatures: c.signatures.map((item, i) => i === index
@@ -74,9 +77,10 @@ export function ClosingActForm({ closingAct, closing, updateClosing }: {
  * firmando de nuevo. El lienzo avisa «sin firma» al montarse: eso no borra lo ya
  * capturado, sólo «Cambiar firma» lo hace.
  */
-function SignatureSlot({ signature, optional, onChange }: {
+function SignatureSlot({ signature, optional, currentUserName, onChange }: {
   signature: ClosingActInput["signatures"][number]
   optional: boolean
+  currentUserName: string
   onChange: (capture: SignatureCaptureValue | null) => void
 }) {
   const role = formatSignatureRole(signature.role)
@@ -101,6 +105,7 @@ function SignatureSlot({ signature, optional, onChange }: {
       <SignatureCapture
         name={`firma-${signature.role}`}
         title={`Firma: ${role}${optional ? " (opcional)" : ""}`}
+        suggestedSignerName={currentUserName}
         onChange={(value) => { if (value) onChange(value) }}
       />
       {optional && <p className="text-xs text-[var(--color-text-subtle)]">Déjala sin firmar si el papel no trae esta firma.</p>}

@@ -137,6 +137,8 @@ export function useInspectionSaveChannel({
    * síncrona y con `max()`: una versión de las props más vieja que la local no
    * gana. El estado existe sólo para pintarla (los diálogos la reciben). */
   const [version, setVersion] = React.useState(run.version)
+  // «Ya intentó guardar o declarar»: lo único (con el blur y el rechazo) que pinta «Falta el motivo» en rojo.
+  const [attempted, setAttempted] = React.useState(false)
   const versionRef = React.useRef(run.version)
   const adoptVersion = React.useCallback((next: number) => {
     if (next > versionRef.current) {
@@ -505,6 +507,7 @@ export function useInspectionSaveChannel({
 
   /** «Guardar»: guarda ya, espera lo que esté en vuelo y nunca lanza. */
   async function save() {
+    setAttempted(true)
     const result = await autosave.saveNow()
     if (result?.ok) toast.success("Respuestas guardadas.")
     return result
@@ -551,6 +554,7 @@ export function useInspectionSaveChannel({
    * de la red con `offline: true` para ofrecer guardarlo en el dispositivo.
    */
   async function complete(): Promise<OperationResult> {
+    setAttempted(true)
     setCompleting(true)
     let succeeded = false
     try {
@@ -647,6 +651,8 @@ export function useInspectionSaveChannel({
     conflict,
     notEditable,
     resyncing,
+    attempted,
+    markAttempted: () => setAttempted(true),
     saving: autosave.status === "saving",
     answerIds,
     evidenceByKey,

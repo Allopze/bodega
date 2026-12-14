@@ -345,6 +345,15 @@ export function inspectionResultOptionsFor(
 }
 
 /**
+ * ¿«Todo conforme» puede rellenar este ítem? Sólo los que expresan conformidad
+ * y tienen «conforme» en su escala (Cumple, Bueno, Sí, Entregado, Apto): los
+ * datos (texto, número, fecha, firma) no se rellenan en lote.
+ */
+export function inspectionKindAllowsBulkConforming(kind: FieldKind | null | undefined): boolean {
+  return inspectionResultAllowed(kind, "conforming")
+}
+
+/**
  * Etiqueta de una respuesta ya guardada, en el vocabulario del instrumento.
  *
  * `INSPECTION_RESULT_LABELS` sigue siendo el fallback para lo que no cuelga de
