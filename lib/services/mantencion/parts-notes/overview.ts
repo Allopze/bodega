@@ -1,6 +1,8 @@
-import { and, asc, desc, eq, gte, inArray, ne, notInArray, or } from "drizzle-orm"
+import { and, asc, desc, eq, gte, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm"
 import { db } from "@/db"
-import { fuelVehicles, mantPartsNoteItems, mantPartsNotes, mantRecordParts, mantRecords, mantWorkOrders, worksites } from "@/db/schema"
+import {
+  fuelVehicles, mantPartsNoteEvents, mantPartsNoteItems, mantPartsNotes, mantRecordParts, mantRecords, mantWorkOrders, purchaseOrders, worksites,
+} from "@/db/schema"
 import { PARTS_NOTE_CLOSED_STATUSES, type CatalogPartsAvailable, type CatalogPartsNote, type PartsNoteStatus } from "@/lib/mantencion/contracts"
 import type { MantViewer } from "../access"
 import { listAvailableForWorkOrders } from "../parts/reads"
@@ -28,6 +30,44 @@ interface NoteHead {
   createdAt: string
 }
 
+/** Estados de una OC que aún espera entrega: enviada o con recepción parcial. Borrador, recibida, cerrada y cancelada no prometen nada. */
+const ORDER_PENDING_STATUSES = ["sent", "partially_office_received", "office_received", "partially_received"] as const
+const PLAIN_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/**
+ * Desde cuándo está cada nota en su estado: el momento de su último evento (`mant_parts_note_events`, append-only; el último
+ * evento dice el estado actual). El máximo de `created_at` es el de mayor `seq`: el tiempo no retrocede.
+ */
+async function loadStatusSince(noteIds: readonly string[]): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ noteId: mantPartsNoteEvents.noteId, at: sql<string>`max(${mantPartsNoteEvents.createdAt})` })
+    .from(mantPartsNoteEvents)
+    .where(inArray(mantPartsNoteEvents.noteId, [...noteIds]))
+    .groupBy(mantPartsNoteEvents.noteId)
+  return new Map(rows.map((row) => [row.noteId, iso(row.at)]))
+}
+
+/**
+ * La entrega estimada de lo que aún no llega: la fecha más próxima de las OC vivas que compran líneas de la nota y todavía no
+ * llegaron completas. `purchase_orders.estimated_delivery` es texto libre: sólo cuenta si es una fecha `YYYY-MM-DD`. Sin OC
+ * con fecha (la compra aún no se emite, o se emitió sin fecha) no hay dato: la app no inventa uno.
+ */
+async function loadEstimatedDelivery(pendingOrderIdsByNote: ReadonlyMap<string, readonly string[]>): Promise<Map<string, string>> {
+  const orderIds = [...new Set([...pendingOrderIdsByNote.values()].flat())]
+  const result = new Map<string, string>()
+  if (orderIds.length === 0) return result
+  const orders = await db
+    .select({ id: purchaseOrders.id, estimatedDelivery: purchaseOrders.estimatedDelivery })
+    .from(purchaseOrders)
+    .where(and(inArray(purchaseOrders.id, orderIds), isNull(purchaseOrders.deletedAt), inArray(purchaseOrders.status, [...ORDER_PENDING_STATUSES])))
+  const dateOf = new Map(orders.flatMap((order) => (order.estimatedDelivery && PLAIN_DATE.test(order.estimatedDelivery) ? [[order.id, order.estimatedDelivery] as const] : [])))
+  for (const [noteId, ids] of pendingOrderIdsByNote) {
+    const dates = ids.flatMap((id) => dateOf.get(id) ?? []).sort()
+    if (dates[0]) result.set(noteId, dates[0])
+  }
+  return result
+}
+
 /** Cada NP con su entrada de catálogo (líneas con etapa, llegado y usado), en pocas consultas para todas a la vez. */
 async function withLines<T extends NoteHead>(notes: readonly T[]): Promise<Array<{ note: T; entry: CatalogPartsNote }>> {
   if (notes.length === 0) return []
@@ -44,6 +84,16 @@ async function withLines<T extends NoteHead>(notes: readonly T[]): Promise<Array
       noteCreatedAt: note.createdAt, quantity: Number(item.quantity), importedClosed: isImportedClosedNote(note),
     }
   }))
+
+  // Líneas que aún esperan lo comprado: ni rechazadas ni llegadas completas. Sus OC vivas dan la entrega estimada de la nota.
+  const pendingOrderIds = new Map<string, string[]>()
+  for (const item of items) {
+    const state = states.get(item.id)!
+    if (state.stage === "rechazado" || state.arrived >= Number(item.quantity)) continue
+    const orderIds = state.purchases.flatMap((purchase) => purchase.orderId ?? [])
+    if (orderIds.length > 0) pendingOrderIds.set(item.noteId, [...(pendingOrderIds.get(item.noteId) ?? []), ...orderIds])
+  }
+  const [statusSince, estimatedDelivery] = await Promise.all([loadStatusSince(notes.map((note) => note.id)), loadEstimatedDelivery(pendingOrderIds)])
 
   return notes.map((note) => {
     const lines = items.filter((item) => item.noteId === note.id).map((item) => {
@@ -66,6 +116,8 @@ async function withLines<T extends NoteHead>(notes: readonly T[]): Promise<Array
       status: note.status as PartsNoteStatus,
       equipmentStopped: note.equipmentStopped,
       createdAt: iso(note.createdAt),
+      statusSince: statusSince.get(note.id) ?? iso(note.createdAt),
+      estimatedDelivery: estimatedDelivery.get(note.id) ?? null,
       lines,
     }
     return { note, entry }

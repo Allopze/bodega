@@ -16,7 +16,7 @@ const LINE = (overrides: Partial<CatalogPartsNote["lines"][number]> = {}): Catal
   id: "l-1", description: "Filtro de aceite", quantity: 5, unit: "unidad", partNumber: null, stage: "pedido", arrived: 0, used: 0, rejectionReason: null, ...overrides,
 })
 
-function renderNotes(notes: CatalogPartsNote[], queue: QueueItem[] = []) {
+function renderNotes(notes: CatalogPartsNote[], queue: QueueItem[] = [], onRead: (key: string) => void = () => {}) {
   const stored: StoredCatalog = { userId: "u-1", etag: '"v1"', fetchedAt: "2026-10-28T12:00:00.000Z", catalog: { ...catalog("u-1"), ownPartsNotes: notes }, others: null }
   const data: AppData = {
     deviceId: UUID(900), appVersion: "test", account: account("u-1"), accounts: [account("u-1")], stored,
@@ -26,7 +26,7 @@ function renderNotes(notes: CatalogPartsNote[], queue: QueueItem[] = []) {
     <AppDataProvider value={data}>
       <AppActionsProvider value={actions()}>
         <div id="mant-content" />
-        <MyNotesSheet notes={buildMyNotes(stored.catalog, queue, "u-1")} onClose={() => {}} />
+        <MyNotesSheet notes={buildMyNotes(stored.catalog, queue, "u-1")} onRead={onRead} onClose={() => {}} />
       </AppActionsProvider>
     </AppDataProvider>,
   )
@@ -127,5 +127,33 @@ describe("hoja «Mis notas»", () => {
     expect(card.getByText("Motivo: Esa faena no es de tu alcance.")).toBeTruthy()
     fireEvent.click(card.getByRole("button", { name: "Entendido" }))
     await waitFor(async () => expect((await listQueue()).some((item) => item.type === "parts_note")).toBe(false))
+  })
+
+  it("dice cuándo llega lo que falta y desde cuándo está en su estado", () => {
+    renderNotes([ownNote({ id: "a", code: "NP-2026-0101", status: "en_compra", statusSince: "2026-10-25T10:00:00.000Z", estimatedDelivery: "2026-11-02", lines: [LINE({ stage: "en_compra" })] })])
+    const note = within(sheet().getByRole("region", { name: "NP-2026-0101" }))
+    expect(note.getByText("Llega el 02-11-2026")).toBeTruthy()
+    expect(note.getByText("En este estado desde hace 3 días")).toBeTruthy()
+  })
+
+  it("sin fecha de compra no promete ninguna", () => {
+    renderNotes([ownNote({ id: "a", code: "NP-2026-0101", status: "en_gestion", lines: [LINE({ stage: "pedido" })] })])
+    const note = within(sheet().getByRole("region", { name: "NP-2026-0101" }))
+    expect(note.queryByText(/Llega/)).toBeNull()
+    expect(note.queryByText(/Se esperaba/)).toBeNull()
+  })
+
+  it("una nota cerrada con una línea rechazada está a la vista, con su motivo, y «Entendido» avisa que se leyó", () => {
+    const onRead = vi.fn()
+    renderNotes([ownNote({
+      id: "a", code: "NP-2026-0101", status: "cerrada", updatedAt: "2026-10-28T10:00:00.000Z",
+      lines: [LINE({ id: "a1", description: "Filtro", stage: "en_bodega", arrived: 5 }), LINE({ id: "a2", description: "Manguera", stage: "rechazado", rejectionReason: "No es compatible" })],
+    })], [], onRead)
+    // Sin abrir ningún plegable.
+    expect(sheet().queryByRole("button", { name: /Cerradas, rechazadas y anuladas/ })).toBeNull()
+    const note = within(sheet().getByRole("region", { name: "NP-2026-0101" }))
+    expect(note.getByText("Rechazado: No es compatible")).toBeTruthy()
+    fireEvent.click(note.getByRole("button", { name: "Entendido" }))
+    expect(onRead).toHaveBeenCalledWith("a@2026-10-28T10:00:00.000Z")
   })
 })

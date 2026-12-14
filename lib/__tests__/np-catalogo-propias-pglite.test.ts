@@ -155,6 +155,54 @@ describe("«Mis notas» del catálogo: sólo las propias, con y sin OT", () => {
     ])
   })
 
+  it("trae desde cuándo está la nota en su estado y la entrega estimada de la OC viva que compra lo que falta", async () => {
+    const product = await makeProduct("Manguera hidráulica")
+    const noteId = await freeNote(IDS.mecBio, { lines: [{ description: "Manguera hidráulica", quantity: 2, unitOfMeasure: "unidad", partNumber: null, productId: product }] })
+    const [item] = await testDb.select().from(schema.mantPartsNoteItems).where(eq(schema.mantPartsNoteItems.noteId, noteId))
+    const noteOf = async () => ((await catalogOf(IDS.mecBio)).ownPartsNotes ?? []).find((entry) => entry.id === noteId)!
+
+    // Sin compra no hay fecha que prometer; «desde cuándo» sale de su historial (o de su creación).
+    const before = await noteOf()
+    expect(before.estimatedDelivery).toBeNull()
+    expect(new Date(before.statusSince!).getTime()).not.toBeNaN()
+
+    const request = await requestFor(item!.id, "purchased")
+    await link(item!.id, request.itemId)
+    const order = await orderFor(request.itemId, product, 2)
+    // Sin fecha en la OC, o con un texto que no es fecha, tampoco se promete nada.
+    expect((await noteOf()).estimatedDelivery).toBeNull()
+    await testDb.update(schema.purchaseOrders).set({ estimatedDelivery: "la próxima semana" }).where(eq(schema.purchaseOrders.id, order.orderId))
+    expect((await noteOf()).estimatedDelivery).toBeNull()
+
+    await testDb.update(schema.purchaseOrders).set({ estimatedDelivery: "2026-12-18" }).where(eq(schema.purchaseOrders.id, order.orderId))
+    expect((await noteOf()).estimatedDelivery).toBe("2026-12-18")
+
+    // Una OC cancelada no promete nada.
+    await testDb.update(schema.purchaseOrders).set({ status: "cancelled" }).where(eq(schema.purchaseOrders.id, order.orderId))
+    expect((await noteOf()).estimatedDelivery).toBeNull()
+    await testDb.update(schema.purchaseOrders).set({ status: "sent" }).where(eq(schema.purchaseOrders.id, order.orderId))
+
+    // Lo que ya llegó completo no espera fecha.
+    await registerReceipt({
+      purchaseOrderId: order.orderId, receivedBy: IDS.mecBio, stage: "faena", worksiteId: IDS.wsBio,
+      items: [{ purchaseOrderItemId: order.ocItemId, quantityReceived: 2 }],
+    })
+    expect((await noteOf()).estimatedDelivery).toBeNull()
+  })
+
+  it("la fecha de la OC y el historial de la nota mueven la huella del catálogo", async () => {
+    const product = await makeProduct("Filtro de aire")
+    const noteId = await freeNote(IDS.mecBio, { lines: [{ description: "Filtro de aire", quantity: 1, unitOfMeasure: "unidad", partNumber: null, productId: product }] })
+    const [item] = await testDb.select().from(schema.mantPartsNoteItems).where(eq(schema.mantPartsNoteItems.noteId, noteId))
+    const request = await requestFor(item!.id, "purchased")
+    await link(item!.id, request.itemId)
+    const order = await orderFor(request.itemId, product, 1)
+    const viewer = (await contextOf(IDS.mecBio)).viewer
+    const before = await catalogVersion(viewer, "mias")
+    await testDb.update(schema.purchaseOrders).set({ estimatedDelivery: "2026-12-18", updatedAt: new Date(Date.now() + 1000).toISOString() }).where(eq(schema.purchaseOrders.id, order.orderId))
+    expect(await catalogVersion(viewer, "mias")).not.toBe(before)
+  })
+
   it("un pedido armado por la app (con faena, urgencia y cargo por línea) lo recibe el servidor tal cual y vuelve en el catálogo", async () => {
     const input = partsNoteInput({
       id: crypto.randomUUID(), deviceId: crypto.randomUUID(), appVersion: "test", createdAt: new Date().toISOString(),
@@ -215,8 +263,8 @@ describe("centros de costo, permiso de pedir y huella del catálogo", () => {
     expect(none.costCenters).toBeUndefined()
   })
 
-  it("el formato del catálogo es 12 (pautas permitidas por equipo, 2026-12-02)", () => {
-    expect(CATALOG_FORMAT).toBe(12)
+  it("el formato del catálogo es 13 (cuándo llega la nota de pedido, 2026-12-14)", () => {
+    expect(CATALOG_FORMAT).toBe(13)
   })
 
   it("la huella cambia con una nota nueva y con una segunda recepción parcial que no mueve el estado de la nota", async () => {

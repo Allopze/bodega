@@ -5,7 +5,7 @@ import { db } from "@/db"
 import {
   costCenters,
   fuelEquipmentTypes, fuelVehicles, mantBrands, mantDrivers, mantEquipmentProfiles, mantOils, mantRecordObservations,
-  mantPartsAllocations, mantPartsAllocationSources, mantPartsNoteItems, mantPartsNotes,
+  mantPartsAllocations, mantPartsAllocationSources, mantPartsNoteEvents, mantPartsNoteItems, mantPartsNotes, purchaseOrders,
   mantRecordMilestones, mantRecords, mantSchedules, mantScheduleVersions, mantWorkOrderEvents, mantWorkOrderItems, mantWorkOrders, mantWorkshops,
   mantWorkshopUpdates, mantWorkTypes, products, receipts, rolePermissions, userPermissions, userRoles, users, worksites, worksiteUsers,
 } from "@/db/schema"
@@ -48,7 +48,9 @@ import type { MantViewer } from "./access"
 // 12 (2026-12): `equipment[].allowedScheduleIds`, las pautas que el equipo puede usar (la suya y las de su tipo). La app elige
 //    la pauta entre ellas; sin el campo ofrece sólo la propia. Las pautas y los tipos ya alimentan la huella (`mant_schedules`,
 //    `mant_equipment_profiles`, `fuel_vehicles`), así que un cambio de pauta de un equipo del tipo sube la versión.
-export const CATALOG_FORMAT = 12
+// 13 (2026-12-14): `partsNotes[].statusSince` y `partsNotes[].estimatedDelivery` (cuándo llega una nota de pedido, MEC-NP-1); la
+//    fecha sale de `purchase_orders` y el «desde cuándo» de `mant_parts_note_events`, ahora fuentes de la huella.
+export const CATALOG_FORMAT = 13
 
 /** Tabla, sus marcas de tiempo y, si el catálogo sólo trae un subconjunto de sus filas, el filtro que lo define. */
 type Source = readonly [AnyPgTable, readonly AnyPgColumn[], SQL?]
@@ -66,6 +68,9 @@ const SOURCES: readonly Source[] = [
   // Notas de pedido y reservas por OT (formato 6): una NP nueva o resuelta, o un repuesto que llega, cambia lo que el mecánico ve.
   [mantPartsNotes, [mantPartsNotes.updatedAt]],
   [mantPartsNoteItems, [mantPartsNoteItems.createdAt, mantPartsNoteItems.resolvedAt]],
+  // «Desde cuándo» y «cuándo llega» (formato 13): el último evento de la nota y la OC que la compra (fecha estimada y estado).
+  [mantPartsNoteEvents, [mantPartsNoteEvents.createdAt]],
+  [purchaseOrders, [purchaseOrders.updatedAt]],
   [mantPartsAllocations, [mantPartsAllocations.updatedAt]],
   [mantPartsAllocationSources, [mantPartsAllocationSources.createdAt]],
   // «Llegó 2 de 5» de una línea SIN OT sale de lo que la faena recibió de la OC (`quantity_received`): una recepción (o su

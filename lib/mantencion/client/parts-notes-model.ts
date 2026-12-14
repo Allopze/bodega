@@ -1,4 +1,6 @@
 import { isPartsNoteOpen, type CatalogPartsNote, type CatalogPartsNoteLine, type MantCatalog, type PartsNoteStatus } from "../contracts"
+import { civilDaysBetween } from "@/lib/expiry"
+import { formatDate, todayInChile } from "@/lib/utils"
 import { NOTE_STATUS_DETAIL, NOTE_STATUS_TEXT, NOTE_STATUS_TONE, type NoteStatusTone } from "../parts-note-status"
 import { equipmentLabel } from "./fleet-view"
 import { SYNC_LABEL } from "./sync-labels"
@@ -16,6 +18,9 @@ import type { QueueItem, QueuePartsNoteItem } from "./types"
  *    mientras el catálogo guardado sea más viejo que el envío (`appliesOver`); rechazada por el servidor, hasta que el
  *    mecánico la lee («Entendido»). Si el catálogo ya trae la nota (mismo `clientOpId`), manda el catálogo.
  *  - «Llegó 2 de 5» sale de lo que llegó a la faena para la línea (o se apartó del stock) y lo pedido.
+ *  - Una nota cerrada con una línea rechazada sigue a la vista, entre las abiertas, hasta que el mecánico la lee («Entendido»):
+ *    el motivo del rechazo no se esconde detrás de «Cerradas». Lo leído lo guarda el teléfono (`note-reads.ts`) por nota y
+ *    por su última modificación: si la nota cambia otra vez, vuelve a pedir lectura.
  */
 
 /**
@@ -57,6 +62,14 @@ export interface MyNote {
   reason: string | null
   /** Sigue en curso (no cerrada, rechazada ni anulada), o necesita que el mecánico la lea. */
   open: boolean
+  /** Cerrada con una línea rechazada que el mecánico aún no leyó: pide «Entendido» y por eso cuenta como abierta. */
+  needsReading: boolean
+  /** Clave con que se guarda que la leyó (`noteReadKey`); `null` si la nota no la necesita. */
+  readKey: string | null
+  /** Desde cuándo está en su estado actual; `null` mientras está sólo en el teléfono o si el catálogo guardado no lo trae. */
+  statusSince: string | null
+  /** Fecha `YYYY-MM-DD` en que llega lo que falta, si hay una compra emitida con fecha; `null` si no se sabe. */
+  estimatedDelivery: string | null
   urgent: boolean
   worksiteName: string | null
   workOrderFolio: string | null
@@ -118,20 +131,33 @@ function progressOf(lines: readonly MyNoteLine[]): Pick<MyNote, "arrivedLines" |
   return { arrivedLines: expected.filter((line) => line.complete).length, expectedLines: expected.length }
 }
 
-function fromServer(note: CatalogPartsNote): MyNote {
+/** Con qué se guarda que el mecánico leyó una nota: su id y su última modificación (si cambia, vuelve a pedir lectura). */
+export function noteReadKey(note: Pick<CatalogPartsNote, "id" | "updatedAt">): string {
+  return `${note.id}@${note.updatedAt ?? ""}`
+}
+
+function fromServer(note: CatalogPartsNote, read: ReadonlySet<string>): MyNote {
   const text = stateText(note.status)
   const lines = note.lines.map(lineOf)
   const reason = note.status === "rechazada" ? rejectionOf(note.lines) : note.statusReason ?? null
-  const rejectedSome = note.status === "cerrada" && note.lines.some((line) => line.stage === "rechazado")
+  const rejectedCount = note.status === "cerrada" ? note.lines.filter((line) => line.stage === "rechazado").length : 0
+  const readKey = rejectedCount > 0 ? noteReadKey(note) : null
+  const needsReading = readKey !== null && !read.has(readKey)
   return {
     key: note.id,
     code: note.code,
     state: note.status,
     label: text.label,
-    detail: rejectedSome ? "Lo aprobado ya llegó a la faena." : text.detail,
+    detail: rejectedCount > 0
+      ? `Lo aprobado ya llegó a la faena. ${rejectedCount === 1 ? "No se aprobó 1 repuesto" : `No se aprobaron ${rejectedCount} repuestos`}: mira el motivo abajo.`
+      : text.detail,
     tone: text.tone,
     reason,
-    open: isPartsNoteOpen(note.status),
+    open: isPartsNoteOpen(note.status) || needsReading,
+    needsReading,
+    readKey,
+    statusSince: note.statusSince ?? null,
+    estimatedDelivery: note.estimatedDelivery ?? null,
     urgent: note.urgent ?? note.equipmentStopped,
     worksiteName: note.worksiteName ?? null,
     workOrderFolio: note.workOrderFolio ?? null,
@@ -161,6 +187,10 @@ function fromPhone(item: QueuePartsNoteItem, worksiteName: string | null): MyNot
     tone: text.tone,
     reason: state === "no_enviada" ? item.lastError ?? "La plataforma no aceptó el pedido de repuestos." : null,
     open: true,
+    needsReading: false,
+    readKey: null,
+    statusSince: null,
+    estimatedDelivery: null,
     urgent: item.payload.urgent ?? item.payload.equipmentStopped,
     worksiteName: summary.worksiteName ?? worksiteName,
     workOrderFolio: summary.folio,
@@ -177,7 +207,7 @@ function fromPhone(item: QueuePartsNoteItem, worksiteName: string | null): MyNot
  * Mis notas, de la más nueva a la más vieja. Primero las que están sólo en el teléfono (o no se pudieron enviar), después
  * las del servidor: así lo que el mecánico acaba de pedir queda a la vista.
  */
-export function buildMyNotes(catalog: MantCatalog | null | undefined, queue: readonly QueueItem[], userId: string): MyNote[] {
+export function buildMyNotes(catalog: MantCatalog | null | undefined, queue: readonly QueueItem[], userId: string, read: ReadonlySet<string> = new Set()): MyNote[] {
   const known = catalog?.ownPartsNotes ?? []
   const knownOps = new Set(known.flatMap((note) => (note.clientOpId ? [note.clientOpId] : [])))
   const siteName = (id: string | undefined) => (id ? catalog?.worksites.find((site) => site.id === id)?.name ?? null : null)
@@ -186,11 +216,33 @@ export function buildMyNotes(catalog: MantCatalog | null | undefined, queue: rea
     .filter((item) => item.status === "rejected" || appliesOver(item, catalog?.generatedAt))
     .map((item) => fromPhone(item, siteName(item.payload.worksiteId ?? undefined)))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-  const server = known.map(fromServer).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  const server = known.map((note) => fromServer(note, read)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   return [...phone, ...server]
 }
 
 /** Abiertas (lo que sigue en curso o pide atención) y cerradas (cerrada, rechazada o anulada, ya sin nada por hacer). */
 export function splitMyNotes(notes: readonly MyNote[]): { open: MyNote[]; closed: MyNote[] } {
   return { open: notes.filter((note) => note.open), closed: notes.filter((note) => !note.open) }
+}
+
+/**
+ * Cuándo llega lo que falta: «Llega el 18-12-2026», «Llega hoy» o, si la fecha ya pasó, «Se esperaba el 10-12-2026». Nunca
+ * promete lo que no sabe: sin fecha de compra devuelve `null` y la tarjeta no dice nada.
+ */
+export function deliveryText(estimatedDelivery: string | null, now: number): string | null {
+  if (!estimatedDelivery) return null
+  const days = civilDaysBetween(todayInChile(new Date(now)), estimatedDelivery)
+  if (Number.isNaN(days)) return null
+  if (days === 0) return "Llega hoy"
+  return days > 0 ? `Llega el ${formatDate(estimatedDelivery)}` : `Se esperaba el ${formatDate(estimatedDelivery)}`
+}
+
+/** «Desde hace 3 días» / «Desde ayer» / «Desde hoy» en su estado actual (días civiles de Chile); `null` sin dato. */
+export function statusSinceText(statusSince: string | null, now: number): string | null {
+  if (!statusSince) return null
+  const since = new Date(statusSince)
+  if (Number.isNaN(since.getTime())) return null
+  const days = Math.max(0, civilDaysBetween(todayInChile(since), todayInChile(new Date(now))))
+  if (days === 0) return "En este estado desde hoy"
+  return days === 1 ? "En este estado desde ayer" : `En este estado desde hace ${days} días`
 }

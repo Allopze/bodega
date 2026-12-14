@@ -1,6 +1,7 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
+import { loadReadNotes, saveReadNotes } from "@/lib/mantencion/client/note-reads"
 import { buildMyNotes, splitMyNotes } from "@/lib/mantencion/client/parts-notes-model"
 import { canRequestWorkshopSupplies } from "@/lib/mantencion/client/parts-request-model"
 import { useAppActions, useAppData } from "./app-context"
@@ -18,7 +19,19 @@ export function PartsHomeSection() {
   const [asking, setAsking] = useState(false)
   const [listing, setListing] = useState(false)
   const catalog = stored?.catalog
-  const notes = useMemo(() => buildMyNotes(catalog, queue, account.userId), [catalog, queue, account.userId])
+  // Lo que el mecánico ya leyó de las notas cerradas con una línea rechazada: vive en el teléfono y se lee al abrir el inicio.
+  const [read, setRead] = useState<ReadonlySet<string>>(new Set())
+  useEffect(() => {
+    let alive = true
+    void loadReadNotes().then((saved) => { if (alive) setRead((current) => new Set([...saved, ...current])) })
+    return () => { alive = false }
+  }, [])
+  const notes = useMemo(() => buildMyNotes(catalog, queue, account.userId, read), [catalog, queue, account.userId, read])
+  const markRead = (key: string) => {
+    const next = new Set(read).add(key)
+    setRead(next)
+    void saveReadNotes(next, notes.flatMap((note) => (note.readKey ? [note.readKey] : [])))
+  }
   const canAsk = canRequestWorkshopSupplies(catalog)
   const inProgress = splitMyNotes(notes).open.length
   if (!canAsk && notes.length === 0) return null
@@ -34,7 +47,7 @@ export function PartsHomeSection() {
         ) : null}
       </div>
       {asking ? <PartsNoteSheet onClose={() => setAsking(false)} onSaved={() => { setAsking(false); toast("Pedido guardado en el teléfono. Se envía cuando haya señal.") }} /> : null}
-      {listing ? <MyNotesSheet notes={notes} onClose={() => setListing(false)} /> : null}
+      {listing ? <MyNotesSheet notes={notes} onRead={markRead} onClose={() => setListing(false)} /> : null}
     </section>
   )
 }
