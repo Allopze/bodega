@@ -11,7 +11,30 @@ import {
   fastPathCoversRequest,
   quotationRequirementMessage,
 } from "@/lib/requests/quotation-requirement"
-import { formatCLP } from "@/lib/utils"
+import { formatCLP, todayInChile } from "@/lib/utils"
+import { addBusinessDays } from "@/lib/prevention/miper/business-days"
+
+/**
+ * Días hábiles de plazo que se sugieren según la urgencia de la solicitud. La
+ * persona que pide no siempre sabe qué fecha poner: parte con un plazo razonable
+ * (editable) y la urgencia lo acorta.
+ */
+const SUGGESTED_BUSINESS_DAYS: Readonly<Record<string, number>> = { normal: 7, high: 3, critical: 1 }
+
+/** Fecha requerida sugerida: hoy (hora de Chile) más el plazo de la urgencia, en días hábiles. */
+export function suggestedRequiredDate(urgency: string, today: string = todayInChile()): string {
+  return addBusinessDays(today, SUGGESTED_BUSINESS_DAYS[urgency] ?? SUGGESTED_BUSINESS_DAYS.normal!)
+}
+
+/**
+ * Id del primer campo del encabezado que impide enviar, para llevar el foco
+ * ahí. `null` cuando el problema está en los ítems o en la regla de cotizaciones.
+ */
+export function firstInvalidHeaderFieldId(state: { worksiteId: string; requiredDate: string }): string | null {
+  if (!state.worksiteId) return "worksiteId"
+  if (!state.requiredDate) return "requiredDate"
+  return null
+}
 
 export function equipmentFromAttributes(
   requestType: string,

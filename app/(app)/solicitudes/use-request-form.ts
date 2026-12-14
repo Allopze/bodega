@@ -17,7 +17,7 @@ import { saveDraft, submitRequest, cancelRequest, deleteRequestAction } from "./
 import {
   applyPrefillAttributeValues, blankItemForType, buildAttrsFromProduct, buildRequestSummaryIssues,
   equipmentFromAttributes, evaluateRequestQuotations, parseAttributeOptions, parseEstimatedPrice,
-  quotationRuleHint, requestStatusLabel,
+  firstInvalidHeaderFieldId, quotationRuleHint, requestStatusLabel, suggestedRequiredDate,
 } from "./request-form.helpers"
 import { groupProductVariants } from "@/lib/products/variant-grouping"
 import { normalizeSizeLabel, suggestedWorkerSize } from "@/lib/products/product-size"
@@ -297,6 +297,9 @@ export function useRequestForm({
   const [isDeleting, startDeleteTransition] = useTransition()
   const [isSaving, startSaveTransition] = useTransition()
   const [isSubmitting, startSubmitTransition] = useTransition()
+  // Se vuelve `true` al intentar enviar con problemas: desde ahí se marcan los campos y se lista todo lo que falta.
+  const [issuesShown, setIssuesShown] = useState(false)
+  const [revealTick, setRevealTick] = useState(0)
   // La misma clave acompaña el primer preflight y la decisión posterior. Así el
   // servidor puede hacer idempotente un doble clic o un reintento de red.
   const [submissionKey] = useState(() => nanoid())
@@ -320,16 +323,28 @@ export function useRequestForm({
     editRequest?.deliveryMode ?? (QUOTATION_TYPES.has(requestType) ? "directo_faena" : "via_oficina"),
   )
   const deliveryModeEditedRef = useRef(false)
-  const [requiredDate, setRequiredDateState] = useState(editRequest?.requiredDate ?? "")
+  // La fecha parte sugerida (hoy + plazo de la urgencia, en días hábiles) y sigue
+  // a la urgencia mientras la persona no la haya elegido. Un borrador ya guardado
+  // conserva la suya.
+  const [requiredDate, setRequiredDateState] = useState(() => editRequest?.requiredDate ?? suggestedRequiredDate(urgency))
+  const [requiredDateTouched, setRequiredDateTouched] = useState(false)
   const [notes, setNotesState] = useState(editRequest?.notes ?? "")
   const setRequestType = useCallback((value: string) => { invalidateStockWarning(); setRequestTypeState(value) }, [invalidateStockWarning])
-  const setUrgency = useCallback((value: string) => { invalidateStockWarning(); setUrgencyState(value) }, [invalidateStockWarning])
+  const setUrgency = useCallback((value: string) => {
+    invalidateStockWarning()
+    setUrgencyState(value)
+    if (!isEdit && !requiredDateTouched) setRequiredDateState(suggestedRequiredDate(value))
+  }, [invalidateStockWarning, isEdit, requiredDateTouched])
   const setDeliveryMode = useCallback((value: string) => {
     invalidateStockWarning()
     deliveryModeEditedRef.current = true
     setDeliveryModeState(value)
   }, [invalidateStockWarning])
-  const setRequiredDate = useCallback((value: string) => { invalidateStockWarning(); setRequiredDateState(value) }, [invalidateStockWarning])
+  const setRequiredDate = useCallback((value: string) => {
+    invalidateStockWarning()
+    setRequiredDateTouched(true)
+    setRequiredDateState(value)
+  }, [invalidateStockWarning])
   const setNotes = useCallback((value: string) => { invalidateStockWarning(); setNotesState(value) }, [invalidateStockWarning])
 
   // Repuestos conocidos: los iniciales más los que se van eligiendo del buscador.
@@ -450,8 +465,13 @@ export function useRequestForm({
     // El despacho por defecto sigue al tipo mientras la persona no lo haya
     // elegido: repuestos y servicios van directo a faena, el resto vía oficina.
     // Una elección explícita no se pisa.
-    if (!deliveryModeEditedRef.current) {
-      setDeliveryModeState(QUOTATION_TYPES.has(requestType) ? "directo_faena" : "via_oficina")
+    // EPP y «otro» no muestran el campo (el despacho lo decide la jefatura al
+    // aprobar): no puede quedar un «directo a faena» elegido antes de cambiar de tipo.
+    if (!QUOTATION_TYPES.has(requestType)) {
+      setDeliveryModeState("via_oficina")
+      deliveryModeEditedRef.current = false
+    } else if (!deliveryModeEditedRef.current) {
+      setDeliveryModeState("directo_faena")
     }
   }, [requestType, isEdit])
 
@@ -823,6 +843,9 @@ export function useRequestForm({
   const readOnly = !isDraft
   const itemsError = draftState.fieldErrors?.items?.[0] ?? submitState.fieldErrors?.items?.[0]
   const requiredDateError = draftState.fieldErrors?.requiredDate?.[0] ?? submitState.fieldErrors?.requiredDate?.[0]
+    ?? (issuesShown && !requiredDate ? "Indica la fecha requerida." : undefined)
+  const worksiteError = issuesShown && !worksiteId ? "Selecciona una faena." : undefined
+  const requiredDateSuggested = !isEdit && !requiredDateTouched && Boolean(requiredDate)
   const requestTypeLabel = requestTypeOpts.find((o) => o.value === requestType)?.label ?? requestType
   const urgencyLabel = URGENCY_OPTS.find((o) => o.value === urgency)?.label ?? urgency
   const worksiteLabel = worksites.find((w) => w.id === worksiteId)?.name ?? "Sin faena"
@@ -830,6 +853,21 @@ export function useRequestForm({
     worksiteId, requiredDate, items, requestType, notes, products, urgency, vehicles,
     quotationThresholdClp, servicesQuotationThresholdClp, quotationMinCount, attachedQuotationTotals,
   })
+  // Con el envío bloqueado se muestran TODOS los problemas a la vez (y se marcan
+  // sus campos), no sólo el primero en un aviso que desaparece. Desde el primer
+  // intento la lista sigue viva: cada problema se va al corregirlo.
+  const visibleIssues = issuesShown ? missingItems : []
+  const revealIssues = useCallback(() => {
+    setIssuesShown(true)
+    setRevealTick((tick) => tick + 1)
+  }, [setIssuesShown, setRevealTick])
+  useEffect(() => {
+    if (revealTick === 0) return
+    const target = firstInvalidHeaderFieldId({ worksiteId, requiredDate }) ?? "request-issues"
+    document.getElementById(target)?.focus()
+    // Sólo al intentar enviar: el foco no debe volver a saltar mientras se corrige.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealTick])
   // La misma regla que el panel de pendientes, para avisar bajo las cotizaciones del ítem.
   const quotationState = evaluateRequestQuotations({
     items, requestType, notes, urgency, vehicles, quotationThresholdClp,
@@ -848,7 +886,8 @@ export function useRequestForm({
     requiredDate, setRequiredDate, notes, setNotes, items, requestTypeOpts,
     isEdit, isDraft, isQuotation, readOnly, savedId, dirty, lastSavedAt, hasRealContent,
     requestTypeLabel, urgencyLabel, worksiteLabel, missingItems, statusLabel,
-    itemsError, requiredDateError, submitMessage, submitOk,
+    itemsError, requiredDateError, requiredDateSuggested, worksiteError, visibleIssues, revealIssues,
+    submitMessage, submitOk,
     stockWarning, dismissStockWarning, submitDirectRequest,
     canDeleteRequest, canCancelRequest, deleteConfirmOpen, setDeleteConfirmOpen,
     isSaving, isSubmitting, isDeleting, draftPending,

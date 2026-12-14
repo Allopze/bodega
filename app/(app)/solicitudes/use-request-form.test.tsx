@@ -24,6 +24,7 @@ vi.mock("./actions", () => ({
 
 import { useRequestForm } from "./use-request-form"
 import { toast } from "@/lib/toast"
+import { suggestedRequiredDate } from "./request-form.helpers"
 
 afterEach(() => cleanup())
 
@@ -466,5 +467,96 @@ describe("useRequestForm — borrador enviado sin respuesta", () => {
     await saveDraftFailing(result, new TypeError("Failed to fetch"))
     expect(toast.error).toHaveBeenCalledTimes(1)
     expect(toast.error).not.toHaveBeenCalledWith(expect.stringMatching(MAY_HAVE_SAVED))
+  })
+})
+
+describe("useRequestForm — fecha sugerida", () => {
+  it("la solicitud nueva parte con la fecha sugerida por la urgencia", () => {
+    const { result } = setup({ initialRequestType: "epp" })
+    expect(result.current.requiredDate).toBe(suggestedRequiredDate("normal"))
+    expect(result.current.requiredDateSuggested).toBe(true)
+    expect(setup({ initialRequestType: "epp", initialUrgency: "critical" }).result.current.requiredDate)
+      .toBe(suggestedRequiredDate("critical"))
+  })
+
+  it("sigue a la urgencia mientras nadie haya elegido la fecha", () => {
+    const { result } = setup({ initialRequestType: "epp" })
+    act(() => result.current.setUrgency("critical"))
+    expect(result.current.requiredDate).toBe(suggestedRequiredDate("critical"))
+    expect(result.current.requiredDateSuggested).toBe(true)
+  })
+
+  it("una fecha elegida no se pisa al cambiar la urgencia", () => {
+    const { result } = setup({ initialRequestType: "epp" })
+    act(() => result.current.setRequiredDate("2099-01-05"))
+    act(() => result.current.setUrgency("critical"))
+    expect(result.current.requiredDate).toBe("2099-01-05")
+    expect(result.current.requiredDateSuggested).toBe(false)
+  })
+
+  it("un borrador editado conserva su fecha aunque cambie la urgencia", () => {
+    const { result } = setup({
+      editRequest: {
+        id: "req-1", code: "REP-1", worksiteId: "ws-1", requestType: "repuestos", urgency: "normal",
+        deliveryMode: "directo_faena", requiredDate: "2099-12-01", status: "draft", notes: null, items: [],
+      },
+    })
+    act(() => result.current.setUrgency("critical"))
+    expect(result.current.requiredDate).toBe("2099-12-01")
+    expect(result.current.requiredDateSuggested).toBe(false)
+  })
+
+  it("precargar la fecha no marca cambios sin guardar", () => {
+    expect(setup({ initialRequestType: "epp" }).result.current.dirty).toBe(false)
+  })
+})
+
+describe("useRequestForm — despacho de EPP", () => {
+  it("al pasar a EPP el despacho vuelve a vía oficina aunque se hubiera elegido otro (el campo se oculta)", () => {
+    const { result } = setup({ initialRequestType: "repuestos" })
+    act(() => result.current.setDeliveryMode("directo_faena"))
+    act(() => result.current.setRequestType("epp"))
+    expect(result.current.deliveryMode).toBe("via_oficina")
+    // Y al volver a repuestos, parte otra vez de su valor por defecto.
+    act(() => result.current.setRequestType("repuestos"))
+    expect(result.current.deliveryMode).toBe("directo_faena")
+  })
+})
+
+describe("useRequestForm — todos los problemas juntos", () => {
+  it("antes de intentar enviar no hay errores a la vista", () => {
+    const { result } = setup({ initialRequestType: "epp", worksites: [] })
+    act(() => result.current.setRequiredDate(""))
+    expect(result.current.visibleIssues).toEqual([])
+    expect(result.current.worksiteError).toBeUndefined()
+    expect(result.current.requiredDateError).toBeUndefined()
+  })
+
+  it("al intentar enviar lista todo lo que falta y marca cada campo, no sólo el primero", () => {
+    const { result } = setup({ initialRequestType: "epp", worksites: [] })
+    act(() => result.current.setRequiredDate(""))
+    act(() => result.current.revealIssues())
+    expect(result.current.visibleIssues).toEqual([
+      "Selecciona una faena.",
+      "Indica la fecha requerida.",
+      "Ítem 1: selecciona o describe un producto.",
+    ])
+    expect(result.current.worksiteError).toBe("Selecciona una faena.")
+    expect(result.current.requiredDateError).toBe("Indica la fecha requerida.")
+
+    // Cada problema se va al corregirlo.
+    act(() => result.current.setRequiredDate("2099-12-01"))
+    expect(result.current.requiredDateError).toBeUndefined()
+    expect(result.current.visibleIssues).toHaveLength(2)
+  })
+
+  it("lleva el foco al primer campo con error", () => {
+    const worksiteField = document.createElement("button")
+    worksiteField.id = "worksiteId"
+    document.body.append(worksiteField)
+    const { result } = setup({ initialRequestType: "epp", worksites: [] })
+    act(() => result.current.revealIssues())
+    expect(document.activeElement).toBe(worksiteField)
+    worksiteField.remove()
   })
 })

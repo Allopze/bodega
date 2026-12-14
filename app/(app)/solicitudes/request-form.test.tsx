@@ -247,6 +247,34 @@ describe("RequestForm", () => {
       expect(screen.queryByText("Guardar borrador")).toBeNull()
     })
 
+    // El despacho de EPP lo decide la jefatura al aprobar: el solicitante no lo ve.
+    it("hides «Despacho sugerido» for EPP and shows it for repuestos", () => {
+      const props = { worksites, products, suppliers, units: ["unidad", "par", "caja"], maxFileSizeMb: 10 }
+      const { unmount } = render(<RequestForm {...props} />)
+      expect(screen.queryByText("Despacho sugerido")).toBeNull()
+      unmount()
+      render(<RequestForm {...props} userPermissions={["repuestos:create"]} initialRequestType="repuestos" />)
+      expect(screen.getByText("Despacho sugerido")).toBeDefined()
+    })
+
+    // F44: el aviso era un toast con sólo el primer problema.
+    it("lists every blocking problem together in a persistent alert", () => {
+      render(
+        <RequestForm
+          worksites={[]}
+          products={products}
+          suppliers={suppliers}
+          units={["unidad", "par", "caja"]} maxFileSizeMb={10}
+        />,
+      )
+      expect(screen.queryByRole("alert")).toBeNull()
+      fireEvent.submit(screen.getByText("Crear y enviar a aprobación").closest("form")!)
+      const alert = screen.getAllByRole("alert").find((el) => el.id === "request-issues")!
+      expect(within(alert).getByText("Selecciona una faena.")).toBeDefined()
+      expect(within(alert).getByText("Ítem 1: selecciona o describe un producto.")).toBeDefined()
+      expect(vi.mocked(submitRequest)).not.toHaveBeenCalled()
+    })
+
     // Repuestos y servicios conservan los dos pasos: hay que adjuntar
     // cotizaciones al borrador antes de enviarlo.
     it("keeps draft + submit buttons for quotation types", () => {

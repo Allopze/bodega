@@ -205,7 +205,12 @@ export async function pickCurrentMonthDate(
   isoDate?: string,
 ) {
   const day = isoDate ?? new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" })
-  await page.getByRole("button", { name: triggerName }).click()
+  // En la solicitud, «Fecha requerida» ya viene sugerida según la urgencia: el
+  // botón muestra esa fecha y no «Seleccionar fecha». Su id es estable.
+  const trigger = triggerName === "Seleccionar fecha"
+    ? page.locator("#requiredDate").or(page.getByRole("button", { name: triggerName })).first()
+    : page.getByRole("button", { name: triggerName })
+  await trigger.click()
   const cell = page.locator(`[data-day="${day}"]:not([data-outside]) button`)
   // Una fecha del mes anterior no tiene celda propia en la grilla: `fixedWeeks`
   // asoma unos días fuera de mes, y esos quedan excluidos por `data-outside`.

@@ -90,17 +90,48 @@ interface RequestFormProps {
   attachedQuotationTotals?: number[]
 }
 
+/**
+ * Todo lo que impide enviar, junto y sin que desaparezca. Aparece al intentar
+ * enviar y se va vaciando a medida que se corrige cada punto; el foco llega acá
+ * cuando el problema no está en un campo del encabezado (ítems, cotizaciones).
+ */
+function RequestIssuesAlert({ issues }: { issues: string[] }) {
+  if (issues.length === 0) return null
+  return (
+    <div
+      id="request-issues" role="alert" tabIndex={-1}
+      className="rounded-[var(--radius)] border border-[var(--color-danger-line)] bg-[var(--color-danger-tint)] px-4 py-3 text-sm text-[var(--color-danger-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-danger-line)]"
+    >
+      <p className="flex items-center gap-1.5 font-medium">
+        <Warning size={14} aria-hidden />
+        {issues.length === 1 ? "Falta 1 cosa para enviar:" : `Faltan ${issues.length} cosas para enviar:`}
+      </p>
+      <ul className="mt-1.5 list-disc space-y-0.5 pl-5">
+        {issues.map((issue) => <li key={issue}>{issue}</li>)}
+      </ul>
+    </div>
+  )
+}
+
 function RequestFormHeader({
   worksiteId, requestType, urgency, deliveryMode, requiredDate, notes, readOnly,
-  worksites, requestTypeOpts, requiredDateError,
+  worksites, requestTypeOpts, requiredDateError, requiredDateSuggested, worksiteError,
   onWorksiteChange, onRequestTypeChange, onUrgencyChange, onDeliveryModeChange, onRequiredDateChange, onNotesChange,
 }: {
   worksiteId: string; requestType: string; urgency: string; deliveryMode: string; requiredDate: string; notes: string; readOnly: boolean
   worksites: WorksiteOption[]; requestTypeOpts: { value: string; label: string }[]
   requiredDateError?: string
+  /** La fecha es la sugerida por la urgencia y nadie la ha tocado. */
+  requiredDateSuggested?: boolean
+  worksiteError?: string
   onWorksiteChange: (v: string) => void; onRequestTypeChange: (v: string) => void
   onUrgencyChange: (v: string) => void; onDeliveryModeChange: (v: string) => void; onRequiredDateChange: (v: string) => void; onNotesChange: (v: string) => void
 }) {
+  // El despacho de EPP y «otro» lo decide la jefatura al aprobar: quien pide no
+  // lo elige (ni lo ve). Sólo repuestos y servicios, que llegan directo a faena,
+  // lo muestran.
+  const showDelivery = QUOTATION_TYPES.has(requestType as RequestType)
+
   if (readOnly) {
     const deliveryModeLabel = deliveryMode === "directo_faena"
       ? "Directo a faena (Urgencia/Directo)"
@@ -113,7 +144,7 @@ function RequestFormHeader({
           <SummaryLine label="Faena" value={worksites.find((worksite) => worksite.id === worksiteId)?.name ?? "Sin faena"} />
           <SummaryLine label="Tipo" value={requestTypeOpts.find((option) => option.value === requestType)?.label ?? requestType} />
           <SummaryLine label="Urgencia" value={URGENCY_OPTS.find((option) => option.value === urgency)?.label ?? urgency} />
-          <SummaryLine label="Despacho sugerido" value={deliveryModeLabel} />
+          {showDelivery && <SummaryLine label="Despacho sugerido" value={deliveryModeLabel} />}
           <SummaryLine label="Fecha requerida" value={requiredDate ? formatDate(requiredDate) : "Pendiente"} muted={!requiredDate} />
         </dl>
         {notes.trim() && (
@@ -130,7 +161,7 @@ function RequestFormHeader({
     <section className="rounded-[var(--radius-2xl)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] p-5 space-y-4">
       <h2 className="text-h2 text-[var(--color-text)]">Datos de la solicitud</h2>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Field label="Faena" required htmlFor="worksiteId">
+        <Field label="Faena" required htmlFor="worksiteId" error={worksiteError}>
           <Select value={worksiteId} onValueChange={onWorksiteChange} disabled={readOnly}>
             <SelectTrigger id="worksiteId"><SelectValue placeholder="Selecciona una faena" /></SelectTrigger>
             <SelectContent>{worksites.map((w) => (<SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>))}</SelectContent>
@@ -151,17 +182,20 @@ function RequestFormHeader({
             <SelectContent>{URGENCY_OPTS.map((o) => (<SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>))}</SelectContent>
           </Select>
         </Field>
-        <Field label="Despacho sugerido" htmlFor="deliveryMode" helper={readOnly ? undefined : "Vía oficina (estándar) o Directo a faena (urgencia/volumen). La jefatura confirma al aprobar."}>
-          <Select value={deliveryMode} onValueChange={onDeliveryModeChange} disabled={readOnly}>
-            <SelectTrigger id="deliveryMode"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="via_oficina">Vía oficina (Estándar)</SelectItem>
-              <SelectItem value="directo_faena">Directo a faena (Urgencia/Directo)</SelectItem>
-            </SelectContent>
-          </Select>
-        </Field>
+        {showDelivery && (
+          <Field label="Despacho sugerido" htmlFor="deliveryMode" helper={readOnly ? undefined : "Vía oficina (estándar) o Directo a faena (urgencia/volumen). La jefatura confirma al aprobar."}>
+            <Select value={deliveryMode} onValueChange={onDeliveryModeChange} disabled={readOnly}>
+              <SelectTrigger id="deliveryMode"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="via_oficina">Vía oficina (Estándar)</SelectItem>
+                <SelectItem value="directo_faena">Directo a faena (Urgencia/Directo)</SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
+        )}
         <Field label="Fecha requerida" required htmlFor="requiredDate"
           error={requiredDateError}
+          helper={requiredDateSuggested ? "Sugerida según la urgencia. Cámbiala si la necesitas para otro día." : undefined}
         >
           <DatePicker id="requiredDate" name="requiredDate" value={requiredDate} onChange={onRequiredDateChange} disabled={readOnly} />
         </Field>
@@ -467,6 +501,7 @@ export function RequestForm({
 
   const requestDetails = (
     <>
+      <RequestIssuesAlert issues={form.visibleIssues} />
       <RequestFormHeader
         worksiteId={form.worksiteId} requestType={form.requestType} urgency={form.urgency}
         deliveryMode={form.deliveryMode} requiredDate={form.requiredDate} notes={form.notes} readOnly={form.readOnly}
@@ -475,6 +510,8 @@ export function RequestForm({
         onUrgencyChange={form.setUrgency} onDeliveryModeChange={form.setDeliveryMode} onRequiredDateChange={form.setRequiredDate}
         onNotesChange={form.setNotes}
         requiredDateError={form.requiredDateError}
+        requiredDateSuggested={form.requiredDateSuggested}
+        worksiteError={form.worksiteError}
       />
       {QUOTATION_TYPES.has(form.requestType) && !form.readOnly && (
         <div className="flex items-start gap-2.5 rounded-[var(--radius)] border border-[var(--color-signal-line)] bg-[var(--color-signal-tint)] px-4 py-3">
@@ -526,7 +563,7 @@ export function RequestForm({
             // miraba: una cantidad vacía se enviaba igual (y llegaba al servidor
             // como 1). El envío es un acto único para EPP/otro, así que se corta acá.
             if (form.missingItems.length > 0) {
-              toast.error(form.missingItems[0]!)
+              form.revealIssues()
               return
             }
             // EPP/otro: un solo acto. Antes de crear, el servidor revisa el
@@ -654,7 +691,7 @@ export function RequestForm({
           <form onSubmit={(e) => {
             e.preventDefault()
             if (form.missingItems.length > 0) {
-              toast.error(form.missingItems[0]!)
+              form.revealIssues()
               return
             }
             const fd = form.buildDraftFormData()
