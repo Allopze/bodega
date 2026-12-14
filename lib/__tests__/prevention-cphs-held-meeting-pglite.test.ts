@@ -157,6 +157,22 @@ describe("«Registrar sesión realizada» en un solo paso", () => {
     expect(folioOf(nextCapa!.code)).toBe(folioOf(firstCapa!.code) + 1)
   })
 
+  it("una sugerencia de reunión extraordinaria pendiente se resuelve con la sesión registrada", async () => {
+    await inMemoryDb.insert(schema.preventionCommitteeMeetingSuggestions).values({
+      id: "sg-held-1", committeeId: "cphs-held", worksiteId: "ws-held", reason: "accidente_grave", sourceRef: "incident:inc-1",
+    })
+    const result = await cphs.recordHeldCommitteeMeeting(input({
+      meetingType: "extraordinary", extraordinaryReason: "accidente_grave", triggerRef: "incident:inc-1", suggestionId: "sg-held-1",
+    }), MANAGER)
+    const [resolved] = await inMemoryDb.select().from(schema.preventionCommitteeMeetingSuggestions).where(eq(schema.preventionCommitteeMeetingSuggestions.id, "sg-held-1"))
+    expect(resolved!.resolvedMeetingId).toBe(result.meeting.id)
+    // Resuelta una vez, no se puede resolver otra vez.
+    await expect(cphs.recordHeldCommitteeMeeting(input({
+      minutes: `${MINUTES} Otra.`, minutesPath: "storage/cphs-evidence/acta-firmada-2.pdf",
+      meetingType: "extraordinary", extraordinaryReason: "accidente_grave", triggerRef: "incident:inc-1", suggestionId: "sg-held-1",
+    }), MANAGER)).rejects.toThrow(/ya fue resuelta o descartada/)
+  })
+
   it("si algo falla DESPUÉS de convocar, todo se revierte: la sesión no queda convocada", async () => {
     // El acuerdo con un responsable inexistente falla dentro de la derivación a CAPA, ya con la sesión creada.
     await expect(cphs.recordHeldCommitteeMeeting(input({

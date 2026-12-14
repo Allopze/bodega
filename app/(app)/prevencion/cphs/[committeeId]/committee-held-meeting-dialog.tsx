@@ -11,8 +11,9 @@ import { OptionSelect } from "@/components/ui/option-select"
 import { Textarea } from "@/components/ui/textarea"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { incidentIdFromTriggerRef, MEETING_TYPE_LABELS } from "@/lib/prevention/cphs"
+import { EXTRAORDINARY_MEETING_REASON_LABEL } from "@/lib/prevention/cphs-deliveries"
 import { toast } from "@/lib/toast"
-import { toLocalInputValue } from "@/lib/utils"
+import { formatDate, toLocalInputValue } from "@/lib/utils"
 import { recordHeldCommitteeMeetingAction } from "../actions"
 import { heldMeetingDraftKey } from "./committee-minutes-draft"
 import { postAccidentIssue, postAccidentToastLine, readPostAccident } from "./committee-post-accident"
@@ -24,6 +25,7 @@ import {
   type MinutesAssignee,
   type MinutesMember,
 } from "./committee-minutes-dialog"
+import { triggerLabel, type MeetingSuggestionInfo } from "./committee-suggestions"
 import { EXTRAORDINARY_REASON_OPTIONS } from "./committee-schedule-dialog"
 
 /** Los campos propios de una sesión ya realizada viajan en el borrador bajo estas claves. */
@@ -31,6 +33,9 @@ const KIND = "meetingType"
 const REASON = "reason"
 const TRIGGER = "triggerRef"
 const AGENDA = "agenda"
+/** La sugerencia elegida. Sólo se guarda lo que la persona cambió: la preselección no es una edición del borrador. */
+const SUGGESTION = "suggestionId"
+const NO_SUGGESTION = "none"
 
 /**
  * «Registrar sesión realizada» (CPHS-5, F50): la sesión de ayer se registra y se cierra su acta en UN paso, sin convocarla
@@ -39,13 +44,15 @@ const AGENDA = "agenda"
  *
  * Si la sesión de hoy ya está convocada, se cierra su acta desde su fila («Cerrar acta»), que sí conserva el aviso previo.
  */
-export function RecordHeldMeetingDialog({ committeeId, members, assignees, userId, triggerVariant = "secondary", triggerLabel = "Registrar sesión realizada" }: {
+export function RecordHeldMeetingDialog({ committeeId, members, assignees, userId, suggestions = [], triggerVariant = "secondary", buttonLabel = "Registrar sesión realizada" }: {
   committeeId: string
   members: MinutesMember[]
   assignees: MinutesAssignee[]
   userId?: string | null
+  /** Reuniones extraordinarias por decidir (accidente grave o fatal, riesgo grave e inminente): registrar la sesión resuelve una. */
+  suggestions?: MeetingSuggestionInfo[]
   triggerVariant?: "secondary" | "ghost"
-  triggerLabel?: string
+  buttonLabel?: string
 }) {
   const router = useRouter()
   const [open, setOpen] = React.useState(false)
@@ -53,9 +60,13 @@ export function RecordHeldMeetingDialog({ committeeId, members, assignees, userI
   const form = useMinutesForm({ draftKey: heldMeetingDraftKey(committeeId), userId, members, assignees })
   const operation = useOperation()
 
-  const extraordinary = form.extras[KIND] === "extraordinary"
-  const reason = form.extras[REASON] ?? ""
-  const triggerRef = form.extras[TRIGGER] ?? ""
+  // La sugerencia que esta sesión resuelve (F47): con exactamente una por decidir, parte elegida; con varias, la persona elige.
+  // Elegida una, el tipo, el motivo y el hecho son los de la sugerencia, como al citarla desde la ficha.
+  const choice = form.extras[SUGGESTION] ?? (suggestions.length === 1 ? suggestions[0]!.id : NO_SUGGESTION)
+  const suggestion = suggestions.find((candidate) => candidate.id === choice) ?? null
+  const extraordinary = suggestion !== null || form.extras[KIND] === "extraordinary"
+  const reason = suggestion ? suggestion.reason : (form.extras[REASON] ?? "")
+  const triggerRef = suggestion ? suggestion.sourceRef : (form.extras[TRIGGER] ?? "")
   const agenda = form.extras[AGENDA] ?? ""
   const incidentId = extraordinary ? incidentIdFromTriggerRef(triggerRef.trim() || null) : null
   // CTL-09: una sesión registrada ahora es posterior al corte y exige el acta firmada.
@@ -82,6 +93,7 @@ export function RecordHeldMeetingDialog({ committeeId, members, assignees, userI
       meetingType: extraordinary ? "extraordinary" : "ordinary",
       extraordinaryReason: extraordinary ? reason || null : null,
       triggerRef: extraordinary && triggerRef.trim() ? triggerRef.trim() : null,
+      suggestionId: suggestion?.id ?? null,
       agenda: agenda.trim() || null,
       heldAt: new Date(form.heldAt).toISOString(),
       ...form.payload(incidentId),
@@ -100,7 +112,7 @@ export function RecordHeldMeetingDialog({ committeeId, members, assignees, userI
   return (
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogTrigger asChild><Button size="sm" variant={triggerVariant} className="min-h-11 sm:min-h-0">{triggerLabel}</Button></DialogTrigger>
+        <DialogTrigger asChild><Button size="sm" variant={triggerVariant} className="min-h-11 sm:min-h-0">{buttonLabel}</Button></DialogTrigger>
         <DialogContent>
           <form onSubmit={submit} className="max-h-[75vh] space-y-4 overflow-y-auto">
             <DialogHeader>
@@ -112,9 +124,29 @@ export function RecordHeldMeetingDialog({ committeeId, members, assignees, userI
               </DialogDescription>
             </DialogHeader>
 
+            {suggestions.length > 0 && (
+              <Field
+                label="Reunión extraordinaria por decidir" htmlFor="cphs-held-suggestion"
+                hint="Si esta sesión es la reunión que el comité debía citar, elígela: queda resuelta y sale de Mis pendientes."
+              >
+                <OptionSelect
+                  id="cphs-held-suggestion"
+                  value={suggestion?.id ?? NO_SUGGESTION}
+                  onValueChange={(value) => form.setExtra(SUGGESTION, value)}
+                  options={[
+                    { value: NO_SUGGESTION, label: "Ninguna: es otra sesión" },
+                    ...suggestions.map((candidate) => ({
+                      value: candidate.id,
+                      label: `${EXTRAORDINARY_MEETING_REASON_LABEL[candidate.reason]} · ${triggerLabel(candidate.sourceRef)} · ${formatDate(candidate.createdAt)}`,
+                    })),
+                  ]}
+                />
+              </Field>
+            )}
             <Field label="Tipo" htmlFor="cphs-held-type">
               <OptionSelect
                 id="cphs-held-type"
+                disabled={suggestion !== null}
                 value={extraordinary ? "extraordinary" : "ordinary"}
                 onValueChange={(value) => {
                   form.setExtra(KIND, value === "extraordinary" ? "extraordinary" : "")
@@ -126,10 +158,10 @@ export function RecordHeldMeetingDialog({ committeeId, members, assignees, userI
             {extraordinary && (
               <>
                 <Field label="Motivo de la reunión extraordinaria" htmlFor="cphs-held-reason" required>
-                  <OptionSelect id="cphs-held-reason" value={reason} onValueChange={(value) => form.setExtra(REASON, value)} placeholder="Elige el motivo" options={EXTRAORDINARY_REASON_OPTIONS} />
+                  <OptionSelect id="cphs-held-reason" value={reason} onValueChange={(value) => form.setExtra(REASON, value)} placeholder="Elige el motivo" options={EXTRAORDINARY_REASON_OPTIONS} disabled={suggestion !== null} />
                 </Field>
                 <Field label="Hecho que la origina" htmlFor="cphs-held-trigger" hint="Opcional. Por ejemplo, el código del incidente.">
-                  <Input id="cphs-held-trigger" value={triggerRef} maxLength={200} onChange={(event) => form.setExtra(TRIGGER, event.target.value)} />
+                  <Input id="cphs-held-trigger" value={triggerRef} maxLength={200} readOnly={suggestion !== null} onChange={(event) => form.setExtra(TRIGGER, event.target.value)} />
                 </Field>
               </>
             )}
