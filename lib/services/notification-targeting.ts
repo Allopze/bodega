@@ -132,3 +132,15 @@ export async function getUserIdsWithPermissionForWorksite(
       .map((row) => row.userId)
   )]
 }
+
+/**
+ * Como `getUserIdsWithPermissionForWorksite` para varios permisos a la vez (basta uno,
+ * es un OR): una sola resolución de alcance en vez de una por permiso.
+ */
+export async function getUserIdsWithPermissionsForWorksite(
+  permissionNames: readonly string[],
+  worksiteId: string,
+): Promise<string[]> {
+  const lists = await Promise.all([...new Set(permissionNames)].map((name) => getUserIdsWithPermissionForWorksite(name, worksiteId)))
+  return [...new Set(lists.flat())]
+}

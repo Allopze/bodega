@@ -30,6 +30,19 @@ export interface CreateNotificationInput {
 }
 
 /**
+ * Cuerpo de texto plano del correo: sin HTML, el enlace tiene que ir en el propio
+ * texto y absoluto (un relativo no abre nada fuera de la plataforma).
+ */
+export function plainTextBody(
+  input: Pick<CreateNotificationInput, "title" | "body" | "entityHref">,
+  baseUrl: string,
+): string {
+  return [input.title, input.body, input.entityHref ? `Ver detalle: ${baseUrl}${input.entityHref}` : null]
+    .filter(Boolean)
+    .join("\n\n")
+}
+
+/**
  * Creates a single notification for a user. Throws on DB error.
  * Prefer `notifySafe()` in server actions to avoid blocking on errors.
  */
@@ -73,7 +86,7 @@ export async function createNotification(input: CreateNotificationInput): Promis
         href:      input.entityHref ? `${getAppBaseUrl()}${input.entityHref}` : "",
         app_name:  "Plataforma Chome",
       })
-      const text = `${input.title}\n\n${input.body ?? ""}`
+      const text = plainTextBody(input, getAppBaseUrl())
       sendEmail({
         to:      user.email,
         subject: rendered.subject,
@@ -88,7 +101,7 @@ export async function createNotification(input: CreateNotificationInput): Promis
       const safeTitle = escapeHtml(input.title)
       const safeBody = input.body ? escapeHtml(input.body) : ""
       const safeHref = input.entityHref ? escapeHtml(`${appUrl}${input.entityHref}`) : ""
-      const text = `${input.title}\n\n${input.body ?? ""}`
+      const text = plainTextBody(input, getAppBaseUrl())
       const html = `
         <p>Hola ${safeName},</p>
         <h3>${safeTitle}</h3>
@@ -170,14 +183,14 @@ export async function createNotifications(
           href:      input.entityHref ? `${appUrl}${input.entityHref}` : "",
           app_name:  "Plataforma Chome",
         })
-        const text = `${input.title}\n\n${input.body ?? ""}`
+        const text = plainTextBody(input, getAppBaseUrl())
         emailMessages.push({ to: u.email, subject: rendered.subject, text, html: rendered.html })
       } catch {
         const safeName = escapeHtml(u.name ?? "Usuario")
         const safeTitle = escapeHtml(input.title)
         const safeBody = input.body ? escapeHtml(input.body) : ""
         const safeHref = input.entityHref ? escapeHtml(`${appUrl}${input.entityHref}`) : ""
-        const text = `${input.title}\n\n${input.body ?? ""}`
+        const text = plainTextBody(input, getAppBaseUrl())
         const html = `
           <p>Hola ${safeName},</p>
           <h3>${safeTitle}</h3>

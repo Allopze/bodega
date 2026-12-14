@@ -24,7 +24,7 @@ import {
 const sha = (seed: string) => `dev-${seed}`.padEnd(64, "0").slice(0, 64)
 
 export async function seedGaps(context: SeedContext): Promise<SeedResult> {
-  const { db, sql, apply, today, base, actors, log } = context
+  const { db, sql, apply, today, base, actors, actor, log } = context
   const notes: string[] = []
   let inserted = 0
   let skipped = 0
@@ -58,7 +58,7 @@ export async function seedGaps(context: SeedContext): Promise<SeedResult> {
     ? base.products
     : await db.select().from(schema.products).where(eq(schema.products.isActive, true)).limit(20)
   const vehicles = base.fuelVehicles.filter((vehicle) => vehicle.worksiteId).slice(0, 12)
-  const mech = "dev-mecanico"
+  const mech = actor("dev-mecanico")
   const admin = actors.adminUserId
 
   /* ── TI ─────────────────────────────────────────────────────────────────── */
@@ -94,7 +94,7 @@ export async function seedGaps(context: SeedContext): Promise<SeedResult> {
     category: "hardware" as const,
     priority: (["baja", "normal", "alta"] as const)[index % 3],
     status: (["nuevo", "asignado", "en_progreso", "cerrado"] as const)[index % 4],
-    requesterUserId: workers.length > 0 ? threadUser(index) : admin,
+    requesterUserId: workers.length > 0 ? threadUser(index, actor) : admin,
     worksiteId: worksites[index % worksites.length]!.id,
     createdAt: iso(daysAgo(today, 30 + index)),
     updatedAt: iso(daysAgo(today, 5 + index)),
@@ -202,10 +202,15 @@ export async function seedGaps(context: SeedContext): Promise<SeedResult> {
     isActive: true,
     createdByUserId: admin,
   }
-  await insertMany("prevention_risk_methodologies", 1, [methodology], async (rows) =>
+  // Sin mínimo global: la matriz de abajo la referencia y el fixture ya trae otras metodologías.
+  await insertMany("prevention_risk_methodologies", Number.POSITIVE_INFINITY, [methodology], async (rows) =>
     (await db.insert(schema.preventionRiskMethodologies).values(rows).onConflictDoNothing().returning({ id: schema.preventionRiskMethodologies.id })).length)
 
-  const matrices = worksites.slice(0, 2).map((site, index) => ({
+  // La matriz es única por (faena, versión) y por (faena, período): sólo las faenas sin matriz reciben una sintética.
+  const sitesWithMatrix = new Set(
+    (await db.select({ id: schema.preventionRiskMatrices.worksiteId }).from(schema.preventionRiskMatrices)).map((row) => row.id),
+  )
+  const matrices = worksites.filter((site) => !sitesWithMatrix.has(site.id)).slice(0, 2).map((site, index) => ({
     id: `dev-miper-matrix-${index + 1}`,
     worksiteId: site.id,
     matrixVersion: 1,
@@ -218,12 +223,14 @@ export async function seedGaps(context: SeedContext): Promise<SeedResult> {
     revisionReason: "Matriz de demostración para pruebas.",
     participationSummary: "Elaborada por el equipo de prevención de demostración.",
     consultationEvidenceReference: "Acta demo de consulta al comité.",
-    createdByUserId: "dev-prev",
+    createdByUserId: actor("dev-prev"),
     createdAt: iso(daysAgo(today, 60)),
     updatedAt: iso(daysAgo(today, 10)),
   }))
-  await insertMany("prevention_risk_matrices", 2, matrices, async (rows) =>
-    (await db.insert(schema.preventionRiskMatrices).values(rows).onConflictDoNothing().returning({ id: schema.preventionRiskMatrices.id })).length)
+  // El mínimo global no sirve aquí: el fixture ya trae matrices y las hijas de abajo dependen de éstas.
+  if (matrices.length > 0 && apply) {
+    inserted += (await db.insert(schema.preventionRiskMatrices).values(matrices).onConflictDoNothing().returning({ id: schema.preventionRiskMatrices.id })).length
+  }
 
   const entries = matrices.flatMap((matrix, matrixIndex) =>
     Array.from({ length: 20 }, (_, index) => ({
@@ -258,7 +265,7 @@ export async function seedGaps(context: SeedContext): Promise<SeedResult> {
     stage: "technical" as const,
     snapshot: { origen: "dev-seed", matriz: matrix.id },
     snapshotSha256: sha(`miper-round-${index + 1}`),
-    submittedByUserId: "dev-prev",
+    submittedByUserId: actor("dev-prev"),
     submittedAt: iso(daysAgo(today, 30)),
     createdAt: iso(daysAgo(today, 30)),
   }))
@@ -271,7 +278,7 @@ export async function seedGaps(context: SeedContext): Promise<SeedResult> {
       matrixId: round.matrixId,
       roundId: round.id,
       stage: "technical" as const,
-      authorUserId: "dev-prev",
+      authorUserId: actor("dev-prev"),
       body: `Observación de demostración ${index + 1}: falta respaldo de la medida de control.`,
       status: "open" as const,
       createdAt: iso(daysAgo(today, 20)),
@@ -285,7 +292,7 @@ export async function seedGaps(context: SeedContext): Promise<SeedResult> {
     matrixId: matrix.id,
     worksiteId: matrix.worksiteId,
     period: 2026,
-    createdByUserId: "dev-prev",
+    createdByUserId: actor("dev-prev"),
     version: 1,
     createdAt: iso(daysAgo(today, 40)),
     updatedAt: iso(daysAgo(today, 15)),
@@ -312,7 +319,8 @@ export async function seedGaps(context: SeedContext): Promise<SeedResult> {
     createdAt: iso(daysAgo(today, 30 + index)),
     updatedAt: iso(daysAgo(today, 10)),
   }))
-  await insertMany("billing_invoices", 2, invoices, async (rows) =>
+  // Sin mínimo global: los ítems, pagos y cobranzas de abajo cuelgan de estas facturas.
+  await insertMany("billing_invoices", Number.POSITIVE_INFINITY, invoices, async (rows) =>
     (await db.insert(schema.billingInvoices).values(rows).onConflictDoNothing().returning({ id: schema.billingInvoices.id })).length)
 
   const invoiceItems = invoices.flatMap((invoice, invoiceIndex) =>
@@ -386,7 +394,7 @@ export async function seedGaps(context: SeedContext): Promise<SeedResult> {
     : Array.from({ length: 20 }, (_, index) => ({
         id: `dev-alcohol-test-${index + 1}`,
         worksiteId: worksites[index % worksites.length]!.id,
-        performedByUserId: "dev-prev-faena",
+        performedByUserId: actor("dev-prev-faena"),
         shift: "diurno",
         performedAt: iso(daysAgo(today, 30 - (index % 30))),
         testedWorkerId: workers[index % workers.length]!.id,
@@ -420,7 +428,7 @@ export async function seedGaps(context: SeedContext): Promise<SeedResult> {
     const comments = cases.map((entry, index) => ({
       id: `dev-fuel-comment-${index + 1}`,
       caseId: entry.id,
-      userId: "dev-jefe-mant",
+      userId: actor("dev-jefe-mant"),
       body: `Comentario de demostración sobre el caso ${index + 1}.`,
       createdAt: iso(daysAgo(today, 10)),
     }))
@@ -482,7 +490,7 @@ export async function seedGaps(context: SeedContext): Promise<SeedResult> {
 }
 
 /** Reparte los tickets entre los usuarios de prueba activos. */
-function threadUser(index: number): string {
+function threadUser(index: number, actor: (id: string) => string): string {
   const users = [
     "dev-admin",
     "dev-tecnico-ti",
@@ -491,5 +499,5 @@ function threadUser(index: number): string {
     "dev-prev",
     "dev-mecanico",
   ]
-  return users[index % users.length]!
+  return actor(users[index % users.length]!)
 }

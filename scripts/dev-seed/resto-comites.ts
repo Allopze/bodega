@@ -230,9 +230,17 @@ export async function seedComites(context: SeedContext): Promise<SeedResult> {
   }
 
   /* ── Programa anual del comité ──────────────────────────────────────────── */
-  const programRows: (typeof schema.preventionCommitteePrograms.$inferInsert)[] = committees.map((committee, index) => {
+  // Un comité sólo admite un programa por año: los que ya lo tienen (fixture E2E) no reciben uno sintético.
+  const committeesWithProgram = new Set(
+    (await db
+      .select({ committeeId: schema.preventionCommitteePrograms.committeeId })
+      .from(schema.preventionCommitteePrograms)
+      .where(eq(schema.preventionCommitteePrograms.year, 2026))).map((row) => row.committeeId),
+  )
+  const programRows: (typeof schema.preventionCommitteePrograms.$inferInsert)[] = committees.flatMap((committee, index) => {
+    if (committeesWithProgram.has(committee.id)) return []
     const draft = index === committees.length - 1 && committees.length > 2
-    return {
+    return [{
       id: devId("cphs-program", index + 1),
       committeeId: committee.id,
       year: 2026,
@@ -243,7 +251,7 @@ export async function seedComites(context: SeedContext): Promise<SeedResult> {
       createdByUserId: committeeUserId,
       createdAt: iso(new Date(Date.UTC(2026, 0, 12, 12))),
       updatedAt: iso(new Date(Date.UTC(2026, 0, 20, 12))),
-    }
+    }]
   })
   await insertMany("prevention_committee_programs", 2, programRows, async (chunk) =>
     (await db
@@ -330,7 +338,10 @@ export async function seedComites(context: SeedContext): Promise<SeedResult> {
       updatedAt: iso(new Date(Date.UTC(2026, 7, 28, 12))),
     })
   })
-  await insertMany("prevention_committee_program_activities", 2, activityRows, async (chunk) =>
+  const existingPrograms = new Set(
+    (await db.select({ id: schema.preventionCommitteePrograms.id }).from(schema.preventionCommitteePrograms)).map((row) => row.id),
+  )
+  await insertMany("prevention_committee_program_activities", 2, activityRows.filter((row) => existingPrograms.has(row.programId)), async (chunk) =>
     (await db
       .insert(schema.preventionCommitteeProgramActivities)
       .values(chunk)
