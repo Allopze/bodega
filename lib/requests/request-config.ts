@@ -76,6 +76,12 @@ export interface RequestItemInput {
   partsNoteItemId?: string | null
   /** Precio unitario estimado por quien pide (CLP); null = no lo indicó. */
   estimatedUnitPrice?: number | null
+  /**
+   * Proveedor sugerido del catálogo y/o texto libre. Sólo lo fija «Aceptar y enviar a compra» desde la línea de la nota de
+   * pedido (que ya lo trae): los formularios de solicitudes no lo mandan y quedan como siempre.
+   */
+  suggestedSupplierId?: string | null
+  supplierHint?: string | null
 }
 
 export interface AddQuotationInput {

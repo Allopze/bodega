@@ -26,6 +26,7 @@ import { readStockGlance, stockGlanceKey } from "@/lib/services/stock-glance"
 import { isStockCoverableRequestType } from "@/lib/services/item-state-module/stock-cover"
 import { formatVariantProductName } from "@/lib/products/variant-grouping"
 import { withCatalogPartNumber } from "@/lib/products/spare-part-display"
+import { checkNoteDraftOrders } from "./note-draft-order"
 
 /** Cómo se clasifica cada ítem dentro de una solicitud que espera OC. */
 export type PendingPurchaseItemStage =
@@ -65,6 +66,13 @@ export type PendingPurchaseItem = {
   stockAvailable: number | null
 }
 
+/**
+ * NP-7 (F17, D32): lo que el servidor dice del atajo «Crear OC en borrador» de una solicitud que compra líneas de una nota de pedido.
+ * `ready`: la OC puede nacer sin el formulario (cada línea trae proveedor, precio y catálogo). `blocked`: algo obliga al formulario y
+ * `reason` lo dice. `null`: la solicitud no viene de una nota; no hay atajo que ofrecer.
+ */
+export type NoteDraftHint = { state: "ready" } | { state: "blocked"; reason: string }
+
 export type PendingPurchaseRequest = {
   id:               string
   code:             string
@@ -85,6 +93,7 @@ export type PendingPurchaseRequest = {
   /** Proveedores sugeridos de los ítems pendientes (puede haber más de uno). */
   supplierNames:    string[]
   items:            PendingPurchaseItem[]
+  noteDraft:        NoteDraftHint | null
 }
 
 export type PendingPurchaseQueueFilters = {
@@ -344,6 +353,13 @@ export async function listPendingPurchaseRequests(
     }
   }
 
+  const noteDrafts = await checkNoteDraftOrders(requestIds, scope)
+  const noteDraftOf = (requestId: string): NoteDraftHint | null => {
+    const check = noteDrafts.get(requestId)
+    if (!check || check.kind === "not_applicable") return null
+    return check.kind === "ready" ? { state: "ready" } : { state: "blocked", reason: check.reason }
+  }
+
   return requestRows.map((row) => ({
     id:               row.id,
     code:             row.code,
@@ -358,5 +374,6 @@ export async function listPendingPurchaseRequests(
     pendingItemCount: row.pendingItemCount,
     supplierNames:    [...(suppliersByRequest.get(row.id) ?? [])].sort(),
     items:            itemsByRequest.get(row.id) ?? [],
+    noteDraft:        noteDraftOf(row.id),
   }))
 }

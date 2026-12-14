@@ -1,6 +1,9 @@
 // ── Order creation ───────────────────────────────────────────────────────────
 export { createOrderAction } from "./create-order"
 
+// ── Borrador de OC desde una nota de pedido aprobada, sin el formulario ──────
+export { createNoteDraftOrderAction } from "./note-draft-order"
+
 // ── Order lifecycle (status progression) ─────────────────────────────────────
 export { issueAndSendOrderAction } from "./order-status"
 
