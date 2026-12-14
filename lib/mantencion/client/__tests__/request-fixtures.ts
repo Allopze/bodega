@@ -22,3 +22,15 @@ export function ownRequest(overrides: Partial<CatalogMechanicRequest> = {}): Cat
     ...overrides,
   }
 }
+
+/** Una corrección («Pedir corrección») lista para la cola: `target` es el registro, el ingreso (id de la OT) o la nota; `label` es su folio o código. */
+export function correctionItem(n: number, overrides: { target?: { type: "record" | "entry" | "note"; id: string }; label?: string; text?: string; authorUserId?: string; createdAt?: string; equipmentCode?: string | null; equipmentPlate?: string | null } = {}): QueueRequestItem {
+  const createdAt = overrides.createdAt ?? `2026-10-28T15:0${n}:00.000Z`
+  const text = overrides.text ?? "Puse el odómetro mal"
+  const target = overrides.target ?? { type: "record" as const, id: UUID(77) }
+  return newRequestItem({
+    authorUserId: overrides.authorUserId ?? "u-1",
+    payload: { kind: "correction", id: UUID(1100 + n), deviceId: UUID(900), appVersion: "test", createdAt, target, text },
+    summary: { equipmentCode: overrides.equipmentCode ?? null, equipmentPlate: overrides.equipmentPlate ?? null, text, label: overrides.label ?? null },
+  }, createdAt)
+}

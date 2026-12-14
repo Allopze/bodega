@@ -3,6 +3,7 @@ import { db } from "@/db"
 import { users } from "@/db/schema"
 import type { NotificationType } from "@/db/schema/audit"
 import { logger } from "@/lib/logger"
+import type { CorrectionTarget } from "@/lib/mantencion/contracts"
 import { notifyAfterCommit, notifyManyUser } from "@/lib/services/notification-create"
 import { resolveWorksiteOwners, type NoticeOwnerRule } from "@/lib/services/notification-owners"
 
@@ -13,15 +14,18 @@ import { resolveWorksiteOwners, type NoticeOwnerRule } from "@/lib/services/noti
  * commit (`dispatchRequestNotifications`), porque las notificaciones escriben por el `db` global y enviarlas adentro las
  * dejaría vivas aunque la transacción se revirtiera. El mecánico que pide nunca se avisa a sí mismo.
  *
- * | Pedido            | Tipo de aviso     | Le llega a                                      | Enlace  | Dedupe                  |
- * |-------------------|-------------------|-------------------------------------------------|---------|-------------------------|
- * | OT (`work_order`) | `mant_ot_created` | quien asigna OT en la faena (`ot_manage`)       | la OT   | `mant-request:<pedido>` |
+ * | Pedido                | Tipo de aviso               | Le llega a                                     | Enlace       | Dedupe                     |
+ * |-----------------------|-----------------------------|------------------------------------------------|--------------|----------------------------|
+ * | OT (`work_order`)     | `mant_ot_created`           | quien asigna OT en la faena (`ot_manage`)      | la OT        | `mant-request:<pedido>`    |
+ * | corregir un registro  | `mant_correction_requested` | quien anula en la faena (`mant_records_void`)  | el registro  | `mant-correction:<pedido>` |
+ * | corregir un ingreso   | `mant_correction_requested` | quien asigna OT en la faena (`ot_manage`)      | la OT        | `mant-correction:<pedido>` |
+ * | corregir una nota     | `mant_correction_requested` | quien resuelve notas en la faena (`np_manage`) | la nota      | `mant-correction:<pedido>` |
  *
  * Un pedido nuevo se agrega aquí (un evento más en `RequestNoticeEvent`, `TYPE`, `recipients` y `sendRequestNotification`), no
  * en el flujo que lo pide.
  */
 
-export type RequestNoticeEvent = "work_order_requested"
+export type RequestNoticeEvent = "work_order_requested" | "correction_requested"
 
 export interface RequestNotificationPlan {
   event: RequestNoticeEvent
@@ -38,6 +42,8 @@ export interface RequestNotificationPlan {
   text: string
   /** `work_order_requested`: la OT que nació. */
   workOrder?: { id: string; folio: string }
+  /** `correction_requested`: qué se pide corregir. `label` es el folio o el código («MC-BIO-0101», «NP-2026-0003», «OT-BIO-0007»). */
+  target?: { type: CorrectionTarget; id: string; label: string | null }
 }
 
 const DETAIL_MAX = 240
@@ -49,14 +55,43 @@ function clip(text: string): string {
 
 const TYPE: Record<RequestNoticeEvent, NotificationType> = {
   work_order_requested: "mant_ot_created",
+  correction_requested: "mant_correction_requested",
 }
 
-const OWNER_RULE: Record<RequestNoticeEvent, NoticeOwnerRule> = {
-  work_order_requested: "ot_manage",
+/** Quién resuelve cada destino de una corrección: la regla de dueño de su fila de «Mis pendientes». */
+export const CORRECTION_OWNER_RULES: Record<CorrectionTarget, NoticeOwnerRule> = {
+  record: "mant_records_void",
+  entry: "ot_manage",
+  note: "np_manage",
+}
+
+/** El enlace de PC de cada destino de una corrección. */
+export function correctionHref(target: { type: CorrectionTarget; id: string }): string {
+  switch (target.type) {
+    case "record": return `/mantencion/registros/${encodeURIComponent(target.id)}`
+    case "entry": return `/mantencion/ot/${encodeURIComponent(target.id)}`
+    case "note": return `/mantencion/notas-pedido/${encodeURIComponent(target.id)}`
+  }
+}
+
+const TARGET_PHRASE: Record<CorrectionTarget, string> = {
+  record: "el registro",
+  entry: "el ingreso a taller de la OT",
+  note: "la nota de pedido",
+}
+
+const TARGET_ENTITY: Record<CorrectionTarget, string> = {
+  record: "mant_record",
+  entry: "mant_work_order",
+  note: "mant_parts_note",
+}
+
+function ruleOf(plan: RequestNotificationPlan): NoticeOwnerRule {
+  return plan.event === "work_order_requested" ? "ot_manage" : CORRECTION_OWNER_RULES[plan.target!.type]
 }
 
 async function recipients(plan: RequestNotificationPlan): Promise<string[]> {
-  const owners = await resolveWorksiteOwners(OWNER_RULE[plan.event], plan.worksiteId, { exclude: [plan.actorUserId] })
+  const owners = await resolveWorksiteOwners(ruleOf(plan), plan.worksiteId, { exclude: [plan.actorUserId] })
   if (owners.length === 0) return []
   // Una cuenta dada de baja no recibe avisos ni correos (los titulares ya vienen activos; se vuelve a mirar por si cambió en el entretanto).
   const rows = await db.select({ id: users.id }).from(users).where(and(inArray(users.id, owners), eq(users.isActive, true)))
@@ -68,6 +103,19 @@ export async function sendRequestNotification(plan: RequestNotificationPlan): Pr
   const userIds = await recipients(plan)
   if (userIds.length === 0) return
   const text = clip(plan.text)
+  if (plan.event === "correction_requested") {
+    const target = plan.target!
+    await notifyManyUser(userIds, {
+      type: TYPE.correction_requested,
+      title: `Piden corregir ${TARGET_PHRASE[target.type]}${target.label ? ` ${target.label}` : ""}`,
+      body: [`${plan.actorName} pide la corrección`, plan.equipment, `«${text}»`].filter(Boolean).join(" · "),
+      entityType: TARGET_ENTITY[target.type],
+      entityId: target.id,
+      entityHref: correctionHref(target),
+      dedupeKey: `mant-correction:${plan.requestId}`,
+    })
+    return
+  }
   const order = plan.workOrder!
   await notifyManyUser(userIds, {
     type: TYPE[plan.event],

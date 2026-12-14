@@ -7,7 +7,7 @@ import { buildRows } from "@/lib/mantencion/client/fleet-view"
 import { buildMyNotes } from "@/lib/mantencion/client/parts-notes-model"
 import { enqueueSimple, listQueue } from "@/lib/mantencion/client/queue"
 import type { QueueItem, StoredCatalog } from "@/lib/mantencion/client/types"
-import type { CatalogPartsNote } from "@/lib/mantencion/contracts"
+import type { CatalogMechanicRequest, CatalogPartsNote } from "@/lib/mantencion/contracts"
 import { AppActionsProvider, AppDataProvider, type AppActions, type AppData } from "../app-context"
 import { MyNotesSheet } from "../my-notes-sheet"
 
@@ -16,20 +16,22 @@ const LINE = (overrides: Partial<CatalogPartsNote["lines"][number]> = {}): Catal
   id: "l-1", description: "Filtro de aceite", quantity: 5, unit: "unidad", partNumber: null, stage: "pedido", arrived: 0, used: 0, rejectionReason: null, ...overrides,
 })
 
-function renderNotes(notes: CatalogPartsNote[], queue: QueueItem[] = []) {
-  const stored: StoredCatalog = { userId: "u-1", etag: '"v1"', fetchedAt: "2026-10-28T12:00:00.000Z", catalog: { ...catalog("u-1"), ownPartsNotes: notes }, others: null }
+function renderNotes(notes: CatalogPartsNote[], queue: QueueItem[] = [], ownRequests: CatalogMechanicRequest[] = []) {
+  const bag = actions()
+  const stored: StoredCatalog = { userId: "u-1", etag: '"v1"', fetchedAt: "2026-10-28T12:00:00.000Z", catalog: { ...catalog("u-1"), ownPartsNotes: notes, ownRequests }, others: null }
   const data: AppData = {
     deviceId: UUID(900), appVersion: "test", account: account("u-1"), accounts: [account("u-1")], stored,
     rows: buildRows(stored, queue), queue, online: true, now: Date.parse("2026-10-28T18:00:00.000Z"),
   }
   render(
     <AppDataProvider value={data}>
-      <AppActionsProvider value={actions()}>
+      <AppActionsProvider value={bag}>
         <div id="mant-content" />
         <MyNotesSheet notes={buildMyNotes(stored.catalog, queue, "u-1")} onClose={() => {}} />
       </AppActionsProvider>
     </AppDataProvider>,
   )
+  return bag
 }
 
 const sheet = () => within(screen.getByRole("dialog", { name: "Mis notas" }))
@@ -127,5 +129,51 @@ describe("hoja «Mis notas»", () => {
     expect(card.getByText("Motivo: Esa faena no es de tu alcance.")).toBeTruthy()
     fireEvent.click(card.getByRole("button", { name: "Entendido" }))
     await waitFor(async () => expect((await listQueue()).some((item) => item.type === "parts_note")).toBe(false))
+  })
+})
+
+describe("«Pedir corrección» de una nota (MEC-COR-1)", () => {
+  const queuedRequests = async () => (await listQueue()).filter((item) => item.type === "request")
+
+  it("una nota abierta que ya está en la plataforma, con líneas por resolver, ofrece pedir la corrección con un motivo", async () => {
+    const bag = renderNotes([ownNote({ id: "np-1", code: "NP-2026-0101", status: "en_gestion", lines: [LINE({ id: "a1", stage: "pedido" })] })])
+    const card = within(sheet().getByRole("region", { name: "NP-2026-0101" }))
+    fireEvent.click(card.getByRole("button", { name: "Pedir corrección" }))
+    const form = within(await screen.findByRole("dialog", { name: "Pedir corrección del pedido" }))
+    expect(form.getByText("NP-2026-0101")).toBeTruthy()
+    fireEvent.click(form.getByRole("button", { name: "Pedir corrección" }))
+    expect(await form.findByText("Cuenta qué hay que corregir (al menos 10 letras).")).toBeTruthy()
+    fireEvent.change(form.getByLabelText("¿Qué hay que corregir?"), { target: { value: "Pedí 5 filtros y eran 2" } })
+    fireEvent.click(form.getByRole("button", { name: "Pedir corrección" }))
+    await waitFor(async () => expect(await queuedRequests()).toHaveLength(1))
+    const [item] = await queuedRequests()
+    expect(item).toMatchObject({
+      type: "request", authorUserId: "u-1", payload: { kind: "correction", target: { type: "note", id: "np-1" }, text: "Pedí 5 filtros y eran 2" },
+      summary: { label: "NP-2026-0101", text: "Pedí 5 filtros y eran 2" },
+    })
+    expect(bag.syncNow).toHaveBeenCalled()
+    expect(bag.toast).toHaveBeenCalledWith("Pedido guardado. Enviando a tu jefatura…")
+  })
+
+  it("no se ofrece en una nota cerrada, sin líneas por resolver ni en una que sólo está en el teléfono", () => {
+    renderNotes(
+      [
+        ownNote({ id: "np-1", code: "NP-2026-0101", status: "cerrada", lines: [LINE({ id: "a1", stage: "en_bodega", arrived: 5 })] }),
+        ownNote({ id: "np-2", code: "NP-2026-0102", status: "en_compra", lines: [LINE({ id: "b1", stage: "en_compra" })] }),
+        ownNote({ id: "np-3", code: "NP-2026-0103", status: "anulada", lines: [LINE({ id: "c1", stage: "pedido" })], statusReason: "Se pidió dos veces" }),
+      ],
+      [freePartsNoteItem(1)],
+    )
+    expect(screen.queryByRole("button", { name: "Pedir corrección" })).toBeNull()
+  })
+
+  it("lo que ya se pidió se dice en la nota: «Por enviar» mientras está en el teléfono, «Corrección pedida» cuando la plataforma lo tiene", () => {
+    const base = ownNote({ id: "np-1", code: "NP-2026-0101", status: "aceptada", lines: [LINE({ id: "a1", stage: "pedido" })] })
+    const asked = { id: UUID(1500), kind: "correction" as const, createdAt: "2026-10-28T17:30:00.000Z", text: "Pedí 5 y eran 2", workOrderId: null, workOrderFolio: null, vehicleId: null, equipmentCode: null, equipmentPlate: null, target: { type: "note" as const, id: "np-1" } }
+    renderNotes([base], [], [asked])
+    const card = within(sheet().getByRole("region", { name: "NP-2026-0101" }))
+    expect(card.getByText(/^Corrección pedida · hoy 14:30/)).toBeTruthy()
+    expect(card.getByText(/Tu jefatura ya lo sabe y lo revisa/)).toBeTruthy()
+    expect(card.queryByRole("button", { name: "Pedir corrección" })).toBeNull()
   })
 })

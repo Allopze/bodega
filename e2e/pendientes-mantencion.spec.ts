@@ -16,6 +16,8 @@ import { chileDay, withSql } from "./mantencion-3-helpers"
  *   - administrador de contrato de Biodiversa: «Dar conformidad por …»; al cerrarla, desaparece;
  *   - supervisor de Biodiversa: UNA fila de registros con enlace a la lista filtrada, que abre en «Por revisar»;
  *   - mecánico (`mecanico1@`): sus OT asignadas y no las de otro;
+ *   - «Corrección pedida» (MEC-COR-1): el mecánico pidió corregir un registro y una nota; le llega al jefe (quien anula registros y,
+ *     con un jefe global, quien resuelve notas) y a nadie más;
  *   - una persona sin permisos de Mantención: ni filas ni avisos.
  *
  * Con estado y en orden. Autocontenida: siembra sus propias filas por SQL (prefijo `QA_PEND`) y las borra al terminar, así que
@@ -230,6 +232,15 @@ test.beforeAll(async () => {
         ${randomUUID()}, ${`${PREFIJO}-MC-0001`}, 'C', ${equipoA.id}, ${instantanea(equipoA)}, ${equipoA.worksite_id}, 41000, 'km', ${chileDay(-1)},
         ${mecanico.id}, 'yo', ${mecanico.id}, ${mecanico.name}, ${new Date().toISOString()}
       )`
+    // MEC-COR-1: el mecánico pidió corregir ese registro (el MC-0001) y la nota. Pedidos sembrados por SQL, como todo lo demás de la spec.
+    await sql`
+      insert into mant_mechanic_requests (id, kind, requested_by_user_id, worksite_id, vehicle_id, work_order_id, target_type, target_id, text)
+      select ${randomUUID()}, 'correction', ${mecanico.id}, r.worksite_id, r.vehicle_id, r.work_order_id, 'record', r.id, 'QA_ Puse el odómetro mal: era 41.000'
+      from mant_records r where r.folio = ${`${PREFIJO}-MC-0001`}`
+    await sql`
+      insert into mant_mechanic_requests (id, kind, requested_by_user_id, worksite_id, vehicle_id, work_order_id, target_type, target_id, text)
+      select ${randomUUID()}, 'correction', ${mecanico.id}, n.worksite_id, n.vehicle_id, n.work_order_id, 'note', n.id, 'QA_ Pedí 2 filtros y eran 20'
+      from mant_parts_notes n where n.code = ${datos.nota}`
     // El supervisor no revisa lo que firmó él: este queda fuera de su fila (y del aviso).
     await sql`
       insert into mant_records (
@@ -252,6 +263,8 @@ test.afterAll(async () => {
  * de las pruebas PGlite).
  */
 async function limpiar(sql: postgres.Sql) {
+  // Los pedidos de corrección apuntan a registros, notas y OT de la spec: primero ellos.
+  await sql`delete from mant_mechanic_requests where text like ${"QA_ %"}`
   await sql.begin(async (tx) => {
     await tx`alter table mant_parts_note_events disable trigger mant_parts_note_events_append_only`
     await tx`delete from mant_parts_note_events where note_id in (select id from mant_parts_notes where code like ${`${PREFIJO}-NP-%`})`
@@ -392,6 +405,36 @@ test.describe("Mantención en «Mis pendientes»", () => {
     // Y nada que no sea suyo: ni por asignar ni conformidad ni notas por resolver.
     await expect(page.getByRole("link", { name: /^(Asignar mecánico a |Dar conformidad por |Resolver repuestos (de|·) )/ })).toHaveCount(0)
     expect(errores).toEqual([])
+  })
+
+  test("e2 · «Corrección pedida»: el jefe ve la fila del registro y la de la nota, con el motivo; el supervisor y el mecánico no", async ({ page }) => {
+    const errores = vigilarConsola(page)
+    await entrar(page, JEFE)
+    await page.goto(COLA_DE_LA_PRUEBA)
+    await expect(page.getByRole("heading", { level: 1, name: "Mis pendientes" })).toBeVisible()
+    const tabla = page.getByRole("table", { name: "Pendientes operacionales" })
+    const registro = tabla.getByRole("row").filter({ hasText: `Corregir el registro ${PREFIJO}-MC-0001` })
+    await expect(registro).toBeVisible()
+    await expect(registro).toContainText("Corrección pedida")
+    await expect(registro).toContainText("QA_ Puse el odómetro mal")
+    await expect(registro).toContainText(datos.faenaNombre)
+    const nota = tabla.getByRole("row").filter({ hasText: `Corregir la nota ${datos.nota}` })
+    await expect(nota).toBeVisible()
+    await expect(nota).toContainText("QA_ Pedí 2 filtros y eran 20")
+    // La fila abre lo que se corrige.
+    await registro.getByRole("link", { name: `Corregir el registro ${PREFIJO}-MC-0001` }).click()
+    await expect(page).toHaveURL(/\/mantencion\/registros\/[^/]+$/)
+    expect(errores).toEqual([])
+
+    // El supervisor (no anula registros; hay jefe global que resuelve notas) y el mecánico que lo pidió no la reciben.
+    for (const quien of [SUPERVISOR, MECANICO]) {
+      const otra = await page.context().browser()!.newPage()
+      await entrar(otra, quien)
+      await otra.goto(COLA_DE_LA_PRUEBA)
+      await expect(otra.getByRole("heading", { level: 1, name: "Mis pendientes" })).toBeVisible()
+      await expect(otra.getByRole("link", { name: /^Corregir (el registro|la nota) / })).toHaveCount(0)
+      await otra.close()
+    }
   })
 
   test("f · quien no tiene permisos de Mantención no recibe filas ni avisos", async ({ page }) => {

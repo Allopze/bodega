@@ -4,6 +4,8 @@
  */
 import { describe, expect, it } from "vitest"
 import { QUEUE_OWNER_RULES } from "@/lib/mantencion/queue-owners"
+import { NOTICE_OWNER_RULES } from "@/lib/services/notification-owners"
+import { CORRECTION_OWNER_RULES } from "@/lib/services/mantencion/requests/notifications"
 import { WORK_QUEUE_ACTION_PERMISSIONS } from "@/lib/services/work-queue-eligibility"
 
 const queuePermissions = new Set(Object.values(WORK_QUEUE_ACTION_PERMISSIONS).flat())
@@ -31,5 +33,18 @@ describe("elegibilidad de la cola", () => {
   it("la fila de «Aprobar» y la de «Habilitar» se abren con el permiso de su acto, el mismo que reparte su aviso", () => {
     expect(WORK_QUEUE_ACTION_PERMISSIONS.permit_approve).toEqual(["prevention:permits:approve"])
     expect(WORK_QUEUE_ACTION_PERMISSIONS.permit_activate).toEqual(["prevention:permits:activate"])
+  })
+
+  // MEC-COR-1: «Corrección pedida». El aviso de cada destino y su fila de la cola se abren con el permiso de SU acto.
+  it("la corrección de un registro se abre con quien anula; la de un ingreso y la de una nota, con quien gestiona OT y notas", () => {
+    expect(WORK_QUEUE_ACTION_PERMISSIONS.mant_correction_record).toEqual(["mant:records:void"])
+    expect(QUEUE_OWNER_RULES.void).toEqual({ permission: "mant:records:void", direction: "local_first" })
+    expect(CORRECTION_OWNER_RULES).toEqual({ record: "mant_records_void", entry: "ot_manage", note: "np_manage" })
+    // Quien recibe el aviso de cada destino es quien ve su fila: misma regla de dueño en los dos lados.
+    expect(NOTICE_OWNER_RULES.mant_records_void).toBe(QUEUE_OWNER_RULES.void)
+    expect(NOTICE_OWNER_RULES.ot_manage).toBe(QUEUE_OWNER_RULES.assign)
+    expect(NOTICE_OWNER_RULES.np_manage).toBe(QUEUE_OWNER_RULES.notes)
+    expect(WORK_QUEUE_ACTION_PERMISSIONS.mant_ot_assign).toContain(NOTICE_OWNER_RULES[CORRECTION_OWNER_RULES.entry].permission)
+    expect(WORK_QUEUE_ACTION_PERMISSIONS.mant_np).toContain(NOTICE_OWNER_RULES[CORRECTION_OWNER_RULES.note].permission)
   })
 })

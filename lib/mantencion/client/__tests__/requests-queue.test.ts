@@ -5,12 +5,12 @@ import { postMechanicRequest } from "../api"
 import { rejectedNotes } from "../home-model"
 import { discardRejectedNote, enqueueSimple, getQueueItem, listQueue } from "../queue"
 import { waitsForDependency } from "../queue-order"
-import { buildRequestedOrders, parseWorkOrderRequest } from "../requests-model"
+import { buildRequestedOrders, correctionStateFor, parseCorrectionRequest, parseWorkOrderRequest } from "../requests-model"
 import { runSync } from "../sync-engine"
 import { BACKOFF_CAP_MS } from "../queue"
 import type { MantCatalog } from "../../contracts"
-import { UUID, account, catalog, freshDb, json, workOrder } from "./fixtures"
-import { ownRequest, requestItem } from "./request-fixtures"
+import { UUID, account, catalog, freshDb, json, otOpItem, workOrder, ENTRY } from "./fixtures"
+import { correctionItem, ownRequest, requestItem } from "./request-fixtures"
 
 const ACCEPTED = (id: string, duplicate = false) => ({ ok: true, id, kind: "work_order", receivedAt: "2026-10-28T15:01:00.000Z", duplicate, workOrderId: "ot-req-1", workOrderFolio: "OT-BIO-0010" })
 
@@ -186,5 +186,75 @@ describe("«Esperando OT»: los pedidos del mecánico en el inicio", () => {
     const needsLogin = { ...requestItem(2), status: "needs_login" as const }
     expect(buildRequestedOrders(withRequests([]), [sending, needsLogin], "u-1").map((order) => order.label).sort()).toEqual(["Enviando…", "Falta entrar"])
     expect(buildRequestedOrders({ ...catalog("u-1"), workOrders: [workOrder()] }, [], "u-1")).toEqual([])
+  })
+})
+
+describe("«Pedir corrección»: la cola y el estado de cada destino (MEC-COR-1)", () => {
+  const generatedAt = "2026-10-28T15:30:00.000Z"
+  const withRequests = (ownRequests: MantCatalog["ownRequests"]): MantCatalog => ({ ...catalog("u-1"), generatedAt, workOrders: [], ownRequests })
+  const record = { type: "record" as const, id: UUID(77) }
+
+  it("se envía por el mismo camino que los pedidos de OT, con su destino, y un rechazo se nombra por lo que se quería corregir", async () => {
+    await saveAccount(account("u-1"))
+    const item = correctionItem(1, { target: record, label: "MC-BIO-0007" })
+    await enqueueSimple(item)
+    const accepted = server({ request: (body) => json(200, { ok: true, id: body.id, kind: "correction", receivedAt: "2026-10-28T15:01:00.000Z", duplicate: false }) })
+    expect((await sync(accepted)).sent).toBe(1)
+    const [, init] = accepted.fetchImpl.mock.calls[0]!
+    expect(JSON.parse(String(init?.body))).toMatchObject({ kind: "correction", id: item.id, target: { type: "record", id: UUID(77) }, text: "Puse el odómetro mal" })
+
+    await enqueueSimple(correctionItem(2, { target: { type: "note", id: "np-1" }, label: "NP-2026-0003" }))
+    const refused = server({ request: () => json(422, { ok: false, code: "invalid", field: "target", message: "La nota NP-2026-0003 ya está cerrada: pide con una nota nueva." }) })
+    expect((await sync(refused)).rejected).toBe(1)
+    expect(rejectedNotes(await listQueue(), "u-1")).toEqual([{
+      id: correctionItem(2).id, type: "request", title: "NP-2026-0003 · Pedido de corrección", message: "La nota NP-2026-0003 ya está cerrada: pide con una nota nueva.",
+    }])
+  })
+
+  it("pedir corregir un ingreso espera a las operaciones anteriores de esa OT (el ingreso puede ser el que aún está en la cola); lo demás no espera", () => {
+    const start = otOpItem(1, { action: "start", entry: { ...ENTRY, workshopId: null, operatorDriverId: null } }, { workOrderId: "ot-1", createdAt: "2026-10-28T15:01:00.000Z" })
+    const entryFix = correctionItem(2, { target: { type: "entry", id: "ot-1" }, label: "OT-BIO-0001" })
+    const queue = [start, entryFix]
+    expect(waitsForDependency(entryFix, queue)).toBe(true)
+    expect(waitsForDependency(entryFix, [{ ...start, status: "sent" as const }, entryFix])).toBe(false)
+    expect(waitsForDependency(entryFix, [{ ...start, status: "rejected" as const }, entryFix])).toBe(false)
+    // Otra OT, un registro o una nota: lo que corrigen ya está en el servidor.
+    expect(waitsForDependency(entryFix, [{ ...start, payload: { ...start.payload, workOrderId: "ot-2" } }, entryFix])).toBe(false)
+    const recordFix = correctionItem(3, { target: record, label: "MC-BIO-0007" })
+    expect(waitsForDependency(recordFix, [start, recordFix])).toBe(false)
+    expect(waitsForDependency(correctionItem(4, { target: { type: "note", id: "np-1" }, label: "NP-1" }), [start])).toBe(false)
+  })
+
+  it("la corrección se valida con el esquema del servidor antes de encolarse", () => {
+    const input = { id: UUID(1), deviceId: UUID(9), appVersion: "test", createdAt: "2026-10-28T15:00:00.000Z", target: record }
+    expect(parseCorrectionRequest({ ...input, text: "mal" })).toEqual({ ok: false, message: "Cuenta qué hay que corregir (al menos 10 letras)." })
+    expect(parseCorrectionRequest({ ...input, text: "Puse el odómetro mal: era 40.350" })).toMatchObject({ ok: true, payload: { kind: "correction", target: record } })
+  })
+
+  it("el estado de un destino: se puede pedir, está en el teléfono («Por enviar»), o la plataforma ya lo tiene («Corrección pedida»)", () => {
+    expect(correctionStateFor(withRequests([]), [], "u-1", record)).toEqual({ kind: "available" })
+    const queued = correctionItem(1, { target: record, label: "MC-BIO-0007" })
+    expect(correctionStateFor(withRequests([]), [queued], "u-1", record)).toMatchObject({ kind: "pending", label: "Por enviar", detail: expect.stringContaining("Se envía solo") })
+    expect(correctionStateFor(withRequests([]), [{ ...queued, status: "sending" as const }], "u-1", record)).toMatchObject({ kind: "pending", label: "Enviando…" })
+    expect(correctionStateFor(withRequests([]), [{ ...queued, status: "needs_login" as const }], "u-1", record)).toMatchObject({ kind: "pending", label: "Falta entrar" })
+    const asked = ownRequest({ id: UUID(1500), kind: "correction", createdAt: "2026-10-28T15:10:00.000Z", target: record, vehicleId: null, workOrderId: null, workOrderFolio: null })
+    expect(correctionStateFor(withRequests([asked]), [], "u-1", record)).toEqual({ kind: "requested", createdAt: "2026-10-28T15:10:00.000Z" })
+    // Si el catálogo ya trae el pedido que está en la cola, manda el catálogo.
+    expect(correctionStateFor(withRequests([{ ...asked, id: queued.id }]), [{ ...queued, status: "sent" as const }], "u-1", record)).toMatchObject({ kind: "requested" })
+  })
+
+  it("lo enviado que el catálogo guardado aún no refleja sigue «pedido»; uno rechazado, de otro destino o de otra cuenta no cuenta", () => {
+    const sentLate = { ...correctionItem(1, { target: record, label: "MC-BIO-0007" }), status: "sent" as const, sentAt: "2026-10-28T15:45:00.000Z", receivedAt: "2026-10-28T15:45:00.000Z" }
+    expect(correctionStateFor(withRequests([]), [sentLate], "u-1", record)).toMatchObject({ kind: "requested", createdAt: sentLate.payload.createdAt })
+    // El catálogo es posterior al envío y ya no lo trae: la jefatura lo resolvió y se puede volver a pedir.
+    const sentBefore = { ...sentLate, sentAt: "2026-10-28T15:10:00.000Z", receivedAt: "2026-10-28T15:10:00.000Z" }
+    expect(correctionStateFor(withRequests([]), [sentBefore], "u-1", record)).toEqual({ kind: "available" })
+    const rejected = { ...correctionItem(2, { target: record, label: "MC-BIO-0007" }), status: "rejected" as const }
+    const otherTarget = correctionItem(3, { target: { type: "record", id: UUID(78) }, label: "MC-BIO-0008" })
+    const otherAccount = correctionItem(4, { target: record, label: "MC-BIO-0007", authorUserId: "u-2" })
+    expect(correctionStateFor(withRequests([]), [rejected, otherTarget, otherAccount], "u-1", record)).toEqual({ kind: "available" })
+    // Un pedido de OT con otro tipo de destino tampoco se confunde con un registro con el mismo id.
+    const asEntry = ownRequest({ id: UUID(1501), kind: "correction", target: { type: "entry", id: UUID(77) } })
+    expect(correctionStateFor(withRequests([asEntry]), [], "u-1", record)).toEqual({ kind: "available" })
   })
 })

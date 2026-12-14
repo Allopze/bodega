@@ -50,7 +50,9 @@ import type { MantViewer } from "./access"
 //    `mant_equipment_profiles`, `fuel_vehicles`), así que un cambio de pauta de un equipo del tipo sube la versión.
 // 13 (2026-12-14): `ownRequests` (mis pedidos de OT «por asignar», MEC-OT-REQ): «Esperando OT» en el inicio de la app. La fuente es
 //    `mant_mechanic_requests` (alta de un pedido) más `mant_work_orders` (que la OT salga de «por asignar» ya es una fuente de la huella).
-export const CATALOG_FORMAT = 13
+// 14 (2026-12-14): `ownRequests` suma las correcciones que pedí y siguen abiertas (`kind: "correction"` con `target`, MEC-COR-1): «Corrección
+//    pedida» en el registro, el ingreso y la nota. «Abierta» se deduce del estado del destino (registro, OT, nota), ya fuentes de la huella.
+export const CATALOG_FORMAT = 14
 
 /** Tabla, sus marcas de tiempo y, si el catálogo sólo trae un subconjunto de sus filas, el filtro que lo define. */
 type Source = readonly [AnyPgTable, readonly AnyPgColumn[], SQL?]

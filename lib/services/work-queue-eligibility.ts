@@ -55,6 +55,7 @@ export type WorkQueueSource =
   | "mant_np"
   | "mant_np_approve"
   | "mant_review"
+  | "mant_correction_record"
   | "solicitud_borrador"
   | "incident_triage"
   | "incident_work"
@@ -162,6 +163,14 @@ export const WORK_QUEUE_ACTION_PERMISSIONS: Record<WorkQueueSource, readonly str
   // Aprobar la nota (aceptarla y enviarla a compra) es otro paso y otro permiso que resolverla (NP-1, F11).
   mant_np_approve: ["mant:np:approve"],
   mant_review: ["mant:records:review"],
+  /*
+   * «Corrección pedida» (MEC-COR-1): el mecánico pide corregir lo que ya envió y no puede editar, y le llega a quien puede hacerlo, con el
+   * permiso de SU acto. Corregir un registro firmado es anularlo para que se rehaga: `mant:records:void` (`voidRecord`), un permiso que
+   * ninguna otra rama usa y por eso tiene fuente propia. Corregir el ingreso a taller y corregir una nota son actos de quien ya gestiona
+   * OT y notas (`mant_ot_assign`: `mant:ot:manage`; `mant_np`: `mant:np:manage`): sus filas se abren con el permiso de esas ramas. Son los
+   * mismos permisos de sus avisos (`CORRECTION_OWNER_RULES`): quien recibe el aviso ve la fila.
+   */
+  mant_correction_record: ["mant:records:void"],
   // «Completar solicitud»: terminar y enviar un borrador propio. El permiso depende del tipo
   // (`lib/request-types.ts`): repuestos y servicios usan su `:submit`; EPP y otros, `requests:create`.
   solicitud_borrador: ["requests:create", "repuestos:submit", "servicios:submit"],

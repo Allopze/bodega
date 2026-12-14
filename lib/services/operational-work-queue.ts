@@ -10,6 +10,7 @@ import { canActOnQueueSource } from "./work-queue-eligibility"
 import { incidentsSourceBranches } from "./operational-work-queue-incidents"
 import { ppaSourceBranches } from "./operational-work-queue-ppa"
 import { permitsSourceBranches } from "./operational-work-queue-permisos"
+import { correctionSourceBranches } from "./operational-work-queue-correcciones"
 import { capaNextStep } from "@/lib/prevention/capa"
 import {
   EMPTY_OWNERSHIP, hasMyWorkOrderSources, loadMantencionQueueOwnership, mantencionRecordsToReviewWhere, mantencionSourceBranches,
@@ -1873,7 +1874,7 @@ async function loadOperationalQueueContext(session: Session, scope: WorksiteScop
     }
   }
   return {
-    branches: [...generalBranches, ...mantencionSourceBranches(session, ownership)],
+    branches: [...generalBranches, ...mantencionSourceBranches(session, ownership), ...correctionSourceBranches(session, ownership)],
     recordsToReviewWhere: mantencionRecordsToReviewWhere(session, ownership),
     sourceErrors,
   }

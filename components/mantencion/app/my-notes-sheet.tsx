@@ -7,6 +7,7 @@ import { qtyText } from "@/lib/mantencion/client/ot-model"
 import { quantityPreview } from "@/lib/mantencion/quantity"
 import { discardRejectedNote } from "@/lib/mantencion/client/queue"
 import { useAppData } from "./app-context"
+import { CorrectionAction } from "./correction-request"
 import { Sheet } from "./dialog"
 import { IconChevronDown, IconChevronUp } from "./icons"
 import { StageIcon } from "./ot-parts-section"
@@ -43,6 +44,14 @@ function arrivalsText(note: MyNote): string {
   return `${note.arrivedLines === 1 ? "Llegó" : "Llegaron"} ${note.arrivedLines} de ${note.expectedLines} ${note.expectedLines === 1 ? "repuesto" : "repuestos"}`
 }
 
+/**
+ * «Pedir corrección» de una nota (MEC-COR-1): sólo la que ya está en la plataforma (tiene su código), sigue abierta y le queda alguna
+ * línea por resolver. Lo que la jefatura ya resolvió no se corrige: se pide con una nota nueva.
+ */
+function canCorrect(note: MyNote): boolean {
+  return note.code !== null && note.open && note.queueId === null && note.lines.some((line) => line.stage === "pedido")
+}
+
 function NoteCard({ note, now }: { note: MyNote; now: number }) {
   const heading = useId()
   const lines = note.lines
@@ -75,6 +84,7 @@ function NoteCard({ note, now }: { note: MyNote; now: number }) {
       {note.state === "no_enviada" && note.queueId ? (
         <button type="button" className="lnk" onClick={() => { void discardRejectedNote(note.queueId!) }}>Entendido</button>
       ) : null}
+      {canCorrect(note) ? <CorrectionAction target={{ type: "note", id: note.key, label: note.code!, equipment: null }} /> : null}
     </section>
   )
 }

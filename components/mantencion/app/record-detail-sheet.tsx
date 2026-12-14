@@ -6,6 +6,7 @@ import { equipmentLabel } from "@/lib/mantencion/client/fleet-view"
 import type { AppHistoryPhoto, AppHistoryRecord } from "@/lib/mantencion/contracts"
 import { formatDate } from "@/lib/utils"
 import { useAppData } from "./app-context"
+import { CorrectionAction } from "./correction-request"
 import { Sheet } from "./dialog"
 import { useHistoryPhoto } from "./use-history"
 import { FieldError } from "./ui"
@@ -154,11 +155,21 @@ export function RecordDetailBody({ record }: { record: AppHistoryRecord }) {
   )
 }
 
-/** Detalle de un registro del historial, en su propia hoja (para abrirlo desde el inicio). */
+/**
+ * Detalle de un registro del historial, en su propia hoja (para abrirlo desde el inicio). Si es un registro del propio mecánico y la
+ * jefatura todavía no lo revisó, ofrece «Pedir corrección» (MEC-COR-1, D27): un registro firmado no se edita, se pide corregirlo.
+ */
 export function RecordDetailSheet({ record, onClose }: { record: AppHistoryRecord; onClose: () => void }) {
+  const { stored, rows } = useAppData()
+  const own = stored?.catalog.myRecords.find((entry) => entry.id === record.id)
+  const canCorrect = own?.status === "vigente" && own.review !== "revisado"
+  const eq = rows.find((row) => row.eq.id === record.vehicleId)?.eq
   return (
     <Sheet title={record.folio ?? "Registro"} onClose={onClose}>
       <RecordDetailBody record={record} />
+      {canCorrect ? (
+        <CorrectionAction target={{ type: "record", id: record.id, label: record.folio ?? "Registro", equipment: eq ? { code: eq.code, plate: eq.plate } : null }} />
+      ) : null}
       <button type="button" className="btns wide" onClick={onClose}>Cerrar</button>
     </Sheet>
   )

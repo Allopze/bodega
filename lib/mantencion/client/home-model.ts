@@ -122,7 +122,11 @@ export function rejectedNotes(queue: readonly QueueItem[], userId: string): Reje
       const where = item.summary.workOrderId ? `${item.summary.equipmentCode} · ${item.summary.folio}` : item.summary.worksiteName ?? "Sin OT"
       notes.push({ id: item.id, type: "parts_note", title: `${where} · Pedido de repuestos`, message })
     } else if (item.type === "request") {
-      notes.push({ id: item.id, type: "request", title: `${item.summary.equipmentCode} · Pedido de orden de trabajo`, message })
+      // Una corrección se nombra por lo que se quería corregir; un pedido de OT, por su equipo.
+      const title = item.payload.kind === "correction"
+        ? `${item.summary.label ?? item.summary.equipmentCode ?? "Pedido"} · Pedido de corrección`
+        : `${item.summary.equipmentCode ?? "Equipo"} · Pedido de orden de trabajo`
+      notes.push({ id: item.id, type: "request", title, message })
     } else {
       notes.push({ id: item.id, type: "ot", title: `${item.summary.equipmentCode} · ${item.summary.folio} · ${OT_ACTION_LABEL[item.payload.action]}`, message })
     }

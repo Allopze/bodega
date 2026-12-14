@@ -38,6 +38,8 @@ export interface AppliedRequest {
   requestedByUserId: string
   workOrderId: string | null
   vehicleId: string | null
+  targetType: string | null
+  targetId: string | null
   createdAt: string
 }
 
@@ -50,6 +52,8 @@ export async function findAppliedRequest(client: Pick<Tx, "select">, requestId: 
       requestedByUserId: mantMechanicRequests.requestedByUserId,
       workOrderId: mantMechanicRequests.workOrderId,
       vehicleId: mantMechanicRequests.vehicleId,
+      targetType: mantMechanicRequests.targetType,
+      targetId: mantMechanicRequests.targetId,
       createdAt: mantMechanicRequests.createdAt,
     })
     .from(mantMechanicRequests)
@@ -61,6 +65,8 @@ export async function findAppliedRequest(client: Pick<Tx, "select">, requestId: 
 /** Mismo id: ¿es la misma persona pidiendo lo mismo? Si sí, es un reenvío; si no, un choque que no se da por aplicado. */
 export function appliedConflict(applied: AppliedRequest, payload: SyncMechanicRequest, userId: string): string | null {
   if (applied.requestedByUserId !== userId) return "Ese identificador de solicitud ya pertenece a otra persona."
-  const same = applied.kind === payload.kind && applied.vehicleId === payload.vehicleId
+  const same = payload.kind === "work_order"
+    ? applied.kind === "work_order" && applied.vehicleId === payload.vehicleId
+    : applied.kind === "correction" && applied.targetType === payload.target.type && applied.targetId === payload.target.id
   return same ? null : "Ese identificador ya se usó en otro pedido."
 }

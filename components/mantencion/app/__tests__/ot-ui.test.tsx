@@ -8,6 +8,7 @@ import { buildOtViews, type OtView } from "@/lib/mantencion/client/ot-model"
 import { listQueue } from "@/lib/mantencion/client/queue"
 import type { QueueItem, QueueWorkOrderItem, StoredCatalog } from "@/lib/mantencion/client/types"
 import type { CatalogWorkOrder } from "@/lib/mantencion/contracts"
+import { ownRequest, requestItem } from "@/lib/mantencion/client/__tests__/request-fixtures"
 import { OT_STATUSES, OT_STATUS_TONES } from "@/lib/mantencion/work-order-states"
 import { AppActionsProvider, AppDataProvider, type AppActions, type AppData } from "../app-context"
 import { OT_HOME_LIMIT, OtSection } from "../ot-lists"
@@ -161,7 +162,7 @@ describe("hoja de la OT: el paso que toca", () => {
     expect(foot?.textContent).toContain("Revisar trabajos realizados (2)")
     const more = within(screen.getByRole("region", { name: "Más acciones" }))
     expect(more.getAllByRole("button").map((button) => button.textContent)).toEqual([
-      "Registrar correctiva", "Registrar preventiva", "Cambiar entrega estimada", "Registrar salida de taller", "Pedir repuestos",
+      "Registrar correctiva", "Registrar preventiva", "Cambiar entrega estimada", "Registrar salida de taller", "Pedir corrección del ingreso", "Pedir repuestos",
     ])
     expect(screen.getAllByRole("button", { name: /^Revisar trabajos realizados/ })).toHaveLength(1)
   })
@@ -461,5 +462,65 @@ describe("salida de taller: diagnóstico y trabajo realizado (Trinorma 2026-12)"
     renderSheet(views(base).mine[0]!, base)
     click("Registrar salida de taller")
     expect(screen.getByText("La OT no tiene la falla reportada: jefatura la completa antes de cerrar.")).toBeTruthy()
+  })
+})
+
+describe("hoja de la OT: pedir corrección del ingreso (MEC-COR-1)", () => {
+  const inWorkshop = () => workOrder({ id: "ot-1", folio: "OT-BIO-0001", status: "en_ejecucion", entry: ENTRY })
+  const queuedRequests = async () => (await listQueue()).filter((item) => item.type === "request")
+
+  it("el mecánico asignado, con la OT en taller, lo pide con un motivo: se valida con el esquema del servidor y queda en la cola", async () => {
+    const base = stored([inWorkshop()])
+    const { bag } = renderSheet(views(base).mine[0]!, base)
+    click("Pedir corrección del ingreso")
+    expect(screen.getByText(/Tu jefatura corrige el ingreso a taller de la orden/)).toBeTruthy()
+    // Sin motivo, o con uno demasiado corto, no se guarda y dice qué falta.
+    click("Pedir corrección")
+    expect(await screen.findByText("Cuenta qué hay que corregir (al menos 10 letras).")).toBeTruthy()
+    expect(await queuedRequests()).toHaveLength(0)
+    fireEvent.change(screen.getByLabelText("¿Qué hay que corregir?"), { target: { value: "El horómetro de ingreso era 8.120 y puse 8.210" } })
+    click("Pedir corrección")
+    await waitFor(async () => expect(await queuedRequests()).toHaveLength(1))
+    const [item] = await queuedRequests()
+    expect(item).toMatchObject({
+      type: "request", authorUserId: "u-1", status: "pending", id: item!.id,
+      payload: { kind: "correction", id: item!.id, target: { type: "entry", id: "ot-1" }, text: "El horómetro de ingreso era 8.120 y puse 8.210" },
+      summary: { label: "OT-BIO-0001", equipmentCode: "KA-140", equipmentPlate: "SGCP-84", text: "El horómetro de ingreso era 8.120 y puse 8.210" },
+    })
+    expect(bag.syncNow).toHaveBeenCalled()
+    expect(bag.toast).toHaveBeenCalledWith("Pedido guardado. Enviando a tu jefatura…")
+  })
+
+  it("lo que ya se pidió se dice en la hoja, en palabras, y el botón deja de ofrecerse", () => {
+    const base = stored([inWorkshop()])
+    const pending = requestItem(1, { vehicleId: "veh-1" })
+    const correctionItem = { ...pending, payload: { kind: "correction" as const, id: pending.id, deviceId: UUID(900), appVersion: "test", createdAt: pending.createdAt, target: { type: "entry" as const, id: "ot-1" }, text: "El horómetro está mal" }, summary: { equipmentCode: "KA-140", equipmentPlate: "SGCP-84", text: "El horómetro está mal", label: "OT-BIO-0001" } }
+    renderSheet(views(base, [correctionItem]).mine[0]!, base, vi.fn(), [correctionItem])
+    expect(screen.getByText("Corrección pedida · Por enviar")).toBeTruthy()
+    expect(screen.getByText(/Se envía solo cuando haya señal/)).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Pedir corrección del ingreso" })).toBeNull()
+  })
+
+  it("cuando la plataforma ya lo tiene dice «Corrección pedida» con la hora; resuelto por la jefatura vuelve a poder pedirse", () => {
+    const base = stored([inWorkshop()])
+    const asked = ownRequest({ id: UUID(1500), kind: "correction", createdAt: "2026-10-28T11:30:00.000Z", workOrderId: "ot-1", workOrderFolio: "OT-BIO-0001", target: { type: "entry", id: "ot-1" } })
+    const withRequest: StoredCatalog = { ...base, catalog: { ...base.catalog, ownRequests: [asked] } }
+    renderSheet(views(withRequest).mine[0]!, withRequest)
+    expect(screen.getByText(/^Corrección pedida · /)).toBeTruthy()
+    expect(screen.getByText(/Tu jefatura ya lo sabe y lo revisa/)).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Pedir corrección del ingreso" })).toBeNull()
+    cleanup()
+    // La jefatura corrigió el ingreso: el catálogo ya no trae el pedido y se puede pedir otra corrección.
+    renderSheet(views(base).mine[0]!, base)
+    expect(screen.getByRole("button", { name: "Pedir corrección del ingreso" })).toBeTruthy()
+  })
+
+  it("no se ofrece antes del ingreso ni cuando la OT ya salió de taller", () => {
+    for (const order of [workOrder({ status: "asignada" }), workOrder({ status: "trabajo_terminado", entry: ENTRY }), workOrder({ status: "cerrada", entry: ENTRY })]) {
+      const base = stored([order])
+      renderSheet(views(base).mine[0]!, base)
+      expect(screen.queryByRole("button", { name: "Pedir corrección del ingreso" })).toBeNull()
+      cleanup()
+    }
   })
 })

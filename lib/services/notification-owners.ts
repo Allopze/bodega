@@ -31,7 +31,7 @@ export const NOTICE_OWNER_RULES = {
   receive_faena: local("receiving:register_faena"),
   receive_guide: local("receiving:register_faena"),
   deliveries_create: local("deliveries:create"),
-  mant_records_void: local("mant:records:void"),
+  mant_records_void: QUEUE_OWNER_RULES.void,
   ot_manage: QUEUE_OWNER_RULES.assign,
   np_manage: QUEUE_OWNER_RULES.notes,
   np_approve: QUEUE_OWNER_RULES.approval,

@@ -90,13 +90,24 @@ export type {
   SyncPartsNoteResponse,
 } from "./contracts/parts-notes"
 
-// Pedidos del mecánico a su jefatura (hoy: pedir una OT): POST /api/mantencion/sync/solicitudes.
-export { MECHANIC_REQUEST_TEXT_MAX, MECHANIC_REQUEST_TEXT_MIN, mechanicRequestSchema } from "./contracts/requests"
+// Pedidos del mecánico a su jefatura (pedir una OT, pedir corregir algo ya enviado) y anular su propia nota:
+// POST /api/mantencion/sync/solicitudes y POST /api/mantencion/sync/notas-pedido/anular.
+export {
+  CORRECTION_TARGETS,
+  CORRECTION_TARGET_LABELS,
+  MECHANIC_REQUEST_TEXT_MAX,
+  MECHANIC_REQUEST_TEXT_MIN,
+  mechanicRequestSchema,
+  voidOwnNoteSchema,
+} from "./contracts/requests"
 export type {
   CatalogMechanicRequest,
+  CorrectionTarget,
+  SyncCorrectionRequest,
   SyncMechanicRequest,
   SyncMechanicRequestResponse,
   SyncWorkOrderRequest,
+  VoidOwnNote,
 } from "./contracts/requests"
 
 // Catálogo: notas de pedido y repuestos.

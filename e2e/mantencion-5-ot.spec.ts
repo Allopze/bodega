@@ -323,6 +323,15 @@ test.describe("Orden de trabajo (OT)", () => {
     await expect(hoja.getByText("Ingreso", { exact: true })).toBeVisible()
     await expect(hoja.getByRole("button", { name: "Registrar ingreso a taller", exact: true })).toHaveCount(0)
 
+    // MEC-COR-1 (A5): con el ingreso ya registrado, el mecánico puede PEDIR su corrección (el ingreso lo corrige la jefatura). Se abre el
+    // formulario y se prueba que pide un motivo; no se envía nada para no dejar un pedido abierto que ensucie las demás specs.
+    await hoja.getByRole("button", { name: "Pedir corrección del ingreso", exact: true }).click()
+    await expect(hoja.getByText(/Tu jefatura corrige el ingreso a taller de la orden/)).toBeVisible()
+    await hoja.getByRole("button", { name: "Pedir corrección", exact: true }).click()
+    await expect(hoja.getByText("Cuenta qué hay que corregir (al menos 10 letras).")).toBeVisible()
+    await hoja.getByRole("button", { name: "Cancelar", exact: true }).click()
+    await expect(hoja.getByRole("button", { name: "Pedir corrección del ingreso", exact: true })).toBeVisible()
+
     // Marca los ítems: el de reparación SÍ, el de mantención NO (con motivo).
     await hoja.getByRole("button", { name: /^Revisar trabajos realizados/ }).click()
     await hoja.getByRole("group", { name: ITEM_ANEXO }).getByRole("button", { name: "Sí", exact: true }).click()

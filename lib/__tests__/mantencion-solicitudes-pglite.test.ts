@@ -1,20 +1,26 @@
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
 import { asc, eq } from "drizzle-orm"
+import type { Session } from "next-auth"
 import path from "node:path"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import type { DB } from "@/db"
-import { mechanicRequestSchema } from "@/lib/mantencion/contracts"
+import { mechanicRequestSchema, partsNoteSchema, type WorkOrderEntryPayload } from "@/lib/mantencion/contracts"
+import { createWorkOrderSchema } from "@/lib/mantencion/work-order-schemas"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { configureZodLocale } from "@/lib/validation/zod-locale"
 import { jsonRequest, readJson } from "./mantencion-sync-http-helpers"
 import { IDS, seedMantFixtures } from "./mantencion-sync-fixtures"
 
 /**
- * «Avisar a mi jefatura» (MEC-OT-REQ, M19, D26): el mecánico pide una OT desde el teléfono y la plataforma crea la orden «por
- * asignar», a su nombre, con aviso a la jefatura. `POST /sync/solicitudes` es idempotente por el id del teléfono (la PK de
- * `mant_mechanic_requests`): el reenvío no duplica la OT ni el aviso. Postgres real (PGlite con todas las migraciones).
+ * Los pedidos del mecánico a su jefatura (`POST /sync/solicitudes`, idempotente por el id del teléfono: la PK de
+ * `mant_mechanic_requests`), contra Postgres real (PGlite con todas las migraciones):
+ *  - «Avisar a mi jefatura» (MEC-OT-REQ, M19, D26): pedir una OT desde el teléfono; la plataforma crea la orden «por asignar», a su
+ *    nombre, con aviso a la jefatura. El reenvío no duplica la OT ni el aviso.
+ *  - «Pedir corrección» (MEC-COR-1, A5, D27): pedir corregir un registro firmado, el ingreso de su OT o su nota de pedido. No cambia
+ *    nada: deja el motivo, avisa a quien lo corrige (la regla de dueño de cada destino) y aparece en su «Mis pendientes» mientras
+ *    el pedido siga abierto.
  */
 
 const pg = new PGlite()
@@ -31,6 +37,8 @@ vi.mock("@/lib/email/smtp", () => ({
   sendBatchEmails: vi.fn(async () => undefined),
   getAppBaseUrl: () => "http://localhost",
 }))
+vi.mock("server-only", () => ({}))
+vi.mock("@/lib/combustibles/copec-sync", () => ({ requestCopecRecheckFrom: async () => ({ requested: true }) }))
 
 const { applyMechanicRequest } = await import("@/lib/services/mantencion/requests/apply")
 const { issueDeviceCredential } = await import("@/lib/services/mantencion/device-credentials")
@@ -39,8 +47,13 @@ const { getUserRbacById } = await import("@/lib/auth/rbac")
 const { buildCatalog } = await import("@/lib/services/mantencion/catalog")
 const { catalogVersion } = await import("@/lib/services/mantencion/sync-catalog-version")
 const { listWorkOrders } = await import("@/lib/services/mantencion/work-orders/query/list")
+const { createWorkOrder } = await import("@/lib/services/mantencion/work-orders/create")
 const transitions = await import("@/lib/services/mantencion/work-orders/transitions")
 const solicitudesRoute = await import("@/app/api/mantencion/sync/solicitudes/route")
+const { createPartsNoteFromDevice } = await import("@/lib/services/mantencion/parts-notes/create")
+const { rejectPartsNote } = await import("@/lib/services/mantencion/parts-notes/transitions")
+const { markRecordReviewed, voidRecord } = await import("@/lib/services/mantencion/record-lifecycle")
+const { getOperationalWorkQueue } = await import("@/lib/services/operational-work-queue")
 
 const PATH = "/api/mantencion/sync/solicitudes"
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
@@ -93,7 +106,9 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   for (const table of [
-    schema.mantMechanicRequests, schema.mantWorkOrderEvents, schema.mantWorkOrderItems, schema.mantWorkOrders, schema.mantFolioCounters,
+    // Las notas de pedido no se borran: su historial es de sólo agregar. No molestan: lo que mide cada prueba es el pedido.
+    schema.mantMechanicRequests, schema.mantRecordVoids, schema.mantRecordObservations, schema.mantRecords,
+    schema.mantWorkOrderEvents, schema.mantWorkOrderItems, schema.mantWorkOrders, schema.mantFolioCounters,
     schema.notifications, schema.auditLog, schema.fuelVehicleOperationalIntervals, schema.rateLimits,
   ]) await testDb.delete(table)
   await testDb.update(schema.fuelVehicles).set({ operationalStatus: "operativo" })
@@ -278,7 +293,7 @@ describe("la jefatura y el catálogo ven el pedido", () => {
     const waiting = await buildCatalog({ viewer: sync.viewer, userName: rbac.name })
     expect(waiting.ownRequests).toEqual([{
       id: payload.id, kind: "work_order", createdAt: expect.any(String), text: "Se cortó una manguera del turbo y perdió aceite",
-      workOrderId: outcome.body.workOrderId, workOrderFolio: outcome.body.workOrderFolio, vehicleId: IDS.truckBio, equipmentCode: "KA-135", equipmentPlate: "RBYD-98",
+      workOrderId: outcome.body.workOrderId, workOrderFolio: outcome.body.workOrderFolio, vehicleId: IDS.truckBio, equipmentCode: "KA-135", equipmentPlate: "RBYD-98", target: null,
     }])
     expect(waiting.workOrders).toEqual([])
 
@@ -296,5 +311,300 @@ describe("la jefatura y el catálogo ven el pedido", () => {
     expect((await buildCatalog({ viewer: mine.sync.viewer, userName: mine.rbac.name })).ownRequests).toEqual([])
     const admin = await contextOf(IDS.adminBio)
     expect((await buildCatalog({ viewer: admin.sync.viewer, userName: admin.rbac.name })).ownRequests).toBeUndefined()
+  })
+})
+
+// ── Pedir corrección (MEC-COR-1) ─────────────────────────────────────────────────────────────────────────────────────
+
+const today = new Date().toISOString().slice(0, 10)
+const correction = (target: { type: "record" | "entry" | "note"; id: string }, overrides: Record<string, unknown> = {}) => mechanicRequestSchema.parse({
+  kind: "correction", id: crypto.randomUUID(), deviceId: crypto.randomUUID(), appVersion: "test", createdAt: new Date().toISOString(),
+  target, text: "Puse el dato mal: era 12.350 y escribí 123.500", ...overrides,
+})
+
+async function sessionOf(userId: string): Promise<Session> {
+  const rbac = (await getUserRbacById(userId, true))!
+  return {
+    expires: new Date(Date.now() + 3_600_000).toISOString(),
+    user: { id: rbac.id, name: rbac.name, email: rbac.email, permissions: rbac.permissions, worksiteIds: rbac.worksiteIds, isGlobal: rbac.isGlobal, roles: rbac.roles },
+  } as unknown as Session
+}
+
+async function insertRecord(id: string, overrides: Partial<typeof schema.mantRecords.$inferInsert> = {}) {
+  const now = new Date().toISOString()
+  await testDb.insert(schema.mantRecords).values({
+    id, folio: `MC-BIO-${id.slice(-4)}`, kind: "C", vehicleId: IDS.truckBio,
+    equipmentSnapshot: { code: "KA-135", plate: "RBYD-98", noPlate: false, type: "Camión", brand: "Scania", model: "R450", year: 2021, worksite: "Biodiversa", unit: "km" },
+    worksiteId: IDS.wsBio, reading: 12_100, unit: "km", workDate: today, registeredBy: IDS.mecBio, executorKind: "yo", executorUserId: IDS.mecBio,
+    executorName: "Javier Roa", signedAt: now, receivedAt: now, ...overrides,
+  })
+}
+
+const entryPayload = (overrides: Partial<WorkOrderEntryPayload> = {}): WorkOrderEntryPayload => ({
+  workshopKind: "interno", workshopId: null, workshopManagerName: null, operatorDriverId: null, operatorName: null,
+  entryAt: new Date(Date.now() - 3_600_000).toISOString(), odometer: 12_000, hourmeter: null, estimatedDeliveryDate: today, ...overrides,
+})
+
+/** Una OT de la jefatura asignada a `mechanic` y, con `started`, con su ingreso a taller registrado. */
+async function orderOf(mechanic: string = IDS.mecBio, started = true): Promise<string> {
+  const created = await createWorkOrder(await actorOf(IDS.jefe), createWorkOrderSchema.parse({
+    clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: today, requesterName: "Ana Contrato",
+    repairDescription: "Fuga de aceite en el motor", observations: null, annexItems: [], maintenanceItems: [], assignedToUserId: null,
+  }))
+  if (!created.ok) throw new Error(created.message)
+  const assigned = await transitions.assignWorkOrder(await actorOf(IDS.jefe), { workOrderId: created.value.id, assignedToUserId: mechanic })
+  if (!assigned.ok) throw new Error(assigned.message)
+  if (started) {
+    const start = await transitions.startWorkOrder(await actorOf(mechanic), { workOrderId: created.value.id, entry: entryPayload() })
+    if (!start.ok) throw new Error(start.message)
+  }
+  return created.value.id
+}
+
+async function noteOf(mechanic: string = IDS.mecBio): Promise<{ id: string; code: string }> {
+  const payload = partsNoteSchema.parse({
+    id: crypto.randomUUID(), destination: "taller", worksiteId: IDS.wsBio, deviceId: crypto.randomUUID(), appVersion: "test", createdAt: new Date().toISOString(),
+    equipmentStopped: false, notes: null, lines: [{ description: "Rodamiento 6205", quantity: 20, unitOfMeasure: "unidad", partNumber: null, productId: null }],
+  })
+  const outcome = await createPartsNoteFromDevice(payload, (await contextOf(mechanic)).sync)
+  if (!outcome.body.ok) throw new Error(outcome.body.message)
+  return { id: outcome.body.noteId, code: outcome.body.code }
+}
+
+const noticesFor = async (type: string, userId: string) => (await notices(type)).filter((notice) => notice.userId === userId)
+const correctionRows = async (userId: string) => (await getOperationalWorkQueue(await sessionOf(userId), { limit: 100 })).items.filter((item) => item.sourceType === "mant_correction")
+
+describe("pedir corrección de un registro firmado", () => {
+  const R = "rec-00000001"
+
+  it("deja el pedido y la auditoría, y avisa a quien anula en la faena (jefatura), con el motivo y el enlace al registro; no a quien pide", async () => {
+    await insertRecord(R)
+    const payload = correction({ type: "record", id: R })
+    const outcome = await send(IDS.mecBio, payload)
+    expect(outcome).toMatchObject({ status: 200, body: { ok: true, kind: "correction", id: payload.id, duplicate: false } })
+
+    const [request] = await requests()
+    expect(request).toMatchObject({
+      id: payload.id, kind: "correction", requestedByUserId: IDS.mecBio, worksiteId: IDS.wsBio, vehicleId: IDS.truckBio,
+      targetType: "record", targetId: R, workOrderId: null, text: "Puse el dato mal: era 12.350 y escribí 123.500", deviceId: "dev-test",
+    })
+    const audit = (await audits()).find((row) => row.entityType === "mant_mechanic_request")
+    expect(audit).toMatchObject({ userId: IDS.mecBio, action: "create", entityId: payload.id, entityCode: "MC-BIO-0001", worksiteId: IDS.wsBio, reason: "Puse el dato mal: era 12.350 y escribí 123.500" })
+
+    await vi.waitFor(async () => expect((await notices("mant_correction_requested")).length).toBeGreaterThan(0))
+    const created = await notices("mant_correction_requested")
+    // Quien anula en Biodiversa: la jefatura (global); nadie local tiene `mant:records:void`.
+    expect(created.map((notice) => notice.userId)).toEqual([IDS.jefe])
+    expect(created[0]).toMatchObject({
+      title: "Piden corregir el registro MC-BIO-0001", entityType: "mant_record", entityId: R, entityHref: `/mantencion/registros/${R}`, dedupeKey: `mant-correction:${payload.id}`,
+    })
+    expect(created[0]!.body).toContain("Javier Roa pide la corrección")
+    expect(created[0]!.body).toContain("KA-135 · Camión")
+    expect(created[0]!.body).toContain("«Puse el dato mal: era 12.350 y escribí 123.500»")
+    // El registro no cambia: pedir corregir no corrige nada.
+    const [record] = await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.id, R))
+    expect(record).toMatchObject({ status: "vigente", review: "pendiente" })
+  })
+
+  it("el reenvío no repite fila ni aviso, y pedir lo mismo de nuevo mientras el primero sigue abierto tampoco", async () => {
+    await insertRecord(R)
+    const payload = correction({ type: "record", id: R })
+    const first = await send(IDS.mecBio, payload)
+    const again = await send(IDS.mecBio, payload)
+    if (!first.body.ok || !again.body.ok) throw new Error("se esperaba éxito")
+    expect([first.body.duplicate, again.body.duplicate]).toEqual([false, true])
+    expect(again.body.receivedAt).toBe(first.body.receivedAt)
+    // Otro envío (otro id) del mismo pedido sobre el mismo registro: ya hay uno abierto.
+    const other = await send(IDS.mecBio, correction({ type: "record", id: R }))
+    expect(other).toMatchObject({ status: 200, body: { ok: true, duplicate: true } })
+    await settle()
+    expect(await requests()).toHaveLength(1)
+    expect(await notices("mant_correction_requested")).toHaveLength(1)
+    // Un id que usó otra persona, o para otro destino, es un 409.
+    expect(await send(IDS.mecBio2, payload)).toMatchObject({ status: 409, body: { ok: false, message: "Ese identificador de solicitud ya pertenece a otra persona." } })
+    await insertRecord("rec-00000002")
+    expect(await send(IDS.mecBio, correction({ type: "record", id: "rec-00000002" }, { id: payload.id }))).toMatchObject({ status: 409, body: { ok: false, message: "Ese identificador ya se usó en otro pedido." } })
+  })
+
+  it("lo pide quien lo firmó o lo ejecutó; lo ajeno responde como si no existiera, y no deja nada", async () => {
+    // Firmado por Deivis a nombre de Javier: los dos pueden pedir la corrección.
+    await insertRecord(R, { registeredBy: IDS.mecBio2, executorKind: "otro_mecanico", executorUserId: IDS.mecBio, executorName: "Javier Roa" })
+    expect((await send(IDS.mecBio, correction({ type: "record", id: R }))).status).toBe(200)
+    // Otro mecánico, el supervisor y un id que no existe: «no encontramos ese registro».
+    await insertRecord("rec-00000002", { registeredBy: IDS.mecCho, executorUserId: IDS.mecCho, executorName: "Pedro Cholguán", worksiteId: IDS.wsCho, vehicleId: IDS.truckCho })
+    for (const [user, id] of [[IDS.mecBio, "rec-00000002"], [IDS.supBio, R], [IDS.mecBio, "no-existe"]] as const) {
+      expect(await send(user, correction({ type: "record", id }))).toMatchObject({ status: 422, body: { ok: false, field: "target", message: "No encontramos ese registro." } })
+    }
+    expect(await requests()).toHaveLength(1)
+  })
+
+  it("la ventana es hasta que esté «revisado» (D27): un registro anulado o revisado ya no admite el pedido", async () => {
+    await insertRecord(R)
+    await insertRecord("rec-00000002")
+    await insertRecord("rec-00000003")
+    await markRecordReviewed({ recordId: "rec-00000002", viewer: (await contextOf(IDS.jefe)).sync.viewer })
+    await voidRecord({ recordId: "rec-00000003", reason: "Se registró en el equipo equivocado", viewer: (await contextOf(IDS.jefe)).sync.viewer })
+    expect(await send(IDS.mecBio, correction({ type: "record", id: "rec-00000002" }))).toMatchObject({
+      status: 422, body: { ok: false, message: "El registro MC-BIO-0002 ya fue revisado: no admite pedir corrección desde la app. Habla con tu jefatura." },
+    })
+    expect(await send(IDS.mecBio, correction({ type: "record", id: "rec-00000003" }))).toMatchObject({
+      status: 422, body: { ok: false, message: "El registro MC-BIO-0003 ya está anulado: no hay nada que corregir." },
+    })
+    // «Observado» todavía no es «revisado»: el pedido sigue valiendo.
+    await testDb.update(schema.mantRecords).set({ review: "observado" }).where(eq(schema.mantRecords.id, R))
+    expect((await send(IDS.mecBio, correction({ type: "record", id: R }))).status).toBe(200)
+    await settle()
+    expect(await requests()).toHaveLength(1)
+  })
+
+  it("aparece en «Mis pendientes» de quien anula, con el motivo, y sale de la cola cuando el registro se revisa o se anula", async () => {
+    await insertRecord(R)
+    await send(IDS.mecBio, correction({ type: "record", id: R }))
+    const [row] = await correctionRows(IDS.jefe)
+    expect(row).toMatchObject({
+      module: "mantencion", sourceType: "mant_correction", actionKey: "correct", sourceId: (await requests())[0]!.id, code: "MC-BIO-0001",
+      title: "Corregir el registro MC-BIO-0001", statusLabel: "Corrección pedida", href: `/mantencion/registros/${R}`, ctaLabel: "Abrir registro",
+      worksiteId: IDS.wsBio,
+    })
+    expect(row!.subtitle).toContain("Javier Roa: «Puse el dato mal: era 12.350 y escribí 123.500»")
+    // Quien no anula registros no la recibe: ni el supervisor, ni el mecánico que la pidió.
+    expect(await correctionRows(IDS.supBio)).toEqual([])
+    expect(await correctionRows(IDS.mecBio)).toEqual([])
+    // Revisado: la jefatura ya decidió y la ventana se cierra.
+    await markRecordReviewed({ recordId: R, viewer: (await contextOf(IDS.jefe)).sync.viewer })
+    expect(await correctionRows(IDS.jefe)).toEqual([])
+
+    await insertRecord("rec-00000002")
+    await send(IDS.mecBio, correction({ type: "record", id: "rec-00000002" }))
+    expect(await correctionRows(IDS.jefe)).toHaveLength(1)
+    await voidRecord({ recordId: "rec-00000002", reason: "Se registró en el equipo equivocado", viewer: (await contextOf(IDS.jefe)).sync.viewer })
+    expect(await correctionRows(IDS.jefe)).toEqual([])
+  })
+})
+
+describe("pedir corrección del ingreso a taller", () => {
+  it("quien tiene la OT asignada y en taller la pide; avisa a quien asigna OT y aparece en su cola hasta que corrige el ingreso", async () => {
+    const orderId = await orderOf()
+    const [order] = await testDb.select().from(schema.mantWorkOrders).where(eq(schema.mantWorkOrders.id, orderId))
+    const payload = correction({ type: "entry", id: orderId }, { text: "Puse 12.000 km y el camión marcaba 120.000" })
+    expect(await send(IDS.mecBio, payload)).toMatchObject({ status: 200, body: { ok: true, kind: "correction", duplicate: false } })
+    const [request] = await requests()
+    expect(request).toMatchObject({ targetType: "entry", targetId: orderId, workOrderId: orderId, vehicleId: IDS.truckBio, worksiteId: IDS.wsBio })
+
+    await vi.waitFor(async () => expect((await noticesFor("mant_correction_requested", IDS.jefe)).length).toBe(1))
+    const [notice] = await noticesFor("mant_correction_requested", IDS.jefe)
+    expect(notice).toMatchObject({
+      title: `Piden corregir el ingreso a taller de la OT ${order!.folio}`, entityType: "mant_work_order", entityId: orderId, entityHref: `/mantencion/ot/${orderId}`,
+    })
+    expect(notice!.body).toContain("«Puse 12.000 km y el camión marcaba 120.000»")
+
+    const [row] = await correctionRows(IDS.jefe)
+    expect(row).toMatchObject({ title: "Corregir el ingreso de KA-135", code: order!.folio, href: `/mantencion/ot/${orderId}`, ctaLabel: "Abrir orden" })
+
+    // Pedirlo otra vez mientras sigue abierto no repite nada.
+    expect(await send(IDS.mecBio, correction({ type: "entry", id: orderId }))).toMatchObject({ status: 200, body: { ok: true, duplicate: true } })
+    expect(await requests()).toHaveLength(1)
+
+    // La jefatura corrige el ingreso: el pedido se cierra solo y la cola queda limpia.
+    const fix = await transitions.updateWorkOrderEntry(await actorOf(IDS.jefe), { workOrderId: orderId, entry: entryPayload({ odometer: 12_050 }) })
+    expect(fix.ok).toBe(true)
+    expect(await correctionRows(IDS.jefe)).toEqual([])
+    // Y un error nuevo se puede pedir de nuevo: es otro pedido abierto.
+    expect(await send(IDS.mecBio, correction({ type: "entry", id: orderId }))).toMatchObject({ status: 200, body: { ok: true, duplicate: false } })
+    expect(await correctionRows(IDS.jefe)).toHaveLength(1)
+  })
+
+  it("sólo el asignado, y sólo con el ingreso registrado y la OT en taller", async () => {
+    const started = await orderOf()
+    const notStarted = await orderOf(IDS.mecBio, false)
+    // Otro mecánico, la jefatura y una OT que no existe: como si no existiera.
+    for (const [user, id] of [[IDS.mecBio2, started], [IDS.supBio, started], [IDS.mecBio, "ot-no-existe"]] as const) {
+      expect(await send(user, correction({ type: "entry", id }))).toMatchObject({ status: 422, body: { ok: false, field: "target", message: "No encontramos esa orden de trabajo." } })
+    }
+    // Asignada, sin ingreso: no hay nada que corregir.
+    expect(await send(IDS.mecBio, correction({ type: "entry", id: notStarted }))).toMatchObject({ status: 422, body: { ok: false, message: expect.stringContaining("todavía no tiene el ingreso registrado") } })
+    // Ya salió de taller: el ingreso sólo se corrige mientras está en taller.
+    await testDb.update(schema.mantWorkOrders).set({ status: "trabajo_terminado", workshopExitAt: new Date().toISOString(), finishedAt: new Date().toISOString(), finishedByUserId: IDS.mecBio }).where(eq(schema.mantWorkOrders.id, started))
+    expect(await send(IDS.mecBio, correction({ type: "entry", id: started }))).toMatchObject({ status: 422, body: { ok: false, message: expect.stringContaining("el ingreso sólo se corrige mientras está en taller") } })
+    expect(await requests()).toEqual([])
+  })
+})
+
+describe("pedir corrección de una nota de pedido", () => {
+  it("la pide quien la hizo; avisa a quien resuelve notas (jefatura global) y aparece en su cola hasta que la nota se resuelve o cierra", async () => {
+    const note = await noteOf()
+    const payload = correction({ type: "note", id: note.id }, { text: "Pedí 20 rodamientos y eran 2" })
+    expect(await send(IDS.mecBio, payload)).toMatchObject({ status: 200, body: { ok: true, kind: "correction", duplicate: false } })
+    const [request] = await requests()
+    expect(request).toMatchObject({ targetType: "note", targetId: note.id, worksiteId: IDS.wsBio, workOrderId: null })
+
+    await vi.waitFor(async () => expect((await notices("mant_correction_requested")).length).toBeGreaterThan(0))
+    const created = await notices("mant_correction_requested")
+    // `mant:np:manage` es de reparto «global primero»: la jefatura global y nadie más.
+    expect(created.map((notice) => notice.userId)).toEqual([IDS.jefe])
+    expect(created[0]).toMatchObject({
+      title: `Piden corregir la nota de pedido ${note.code}`, entityType: "mant_parts_note", entityId: note.id, entityHref: `/mantencion/notas-pedido/${note.id}`,
+    })
+    const [row] = await correctionRows(IDS.jefe)
+    expect(row).toMatchObject({ title: `Corregir la nota ${note.code}`, code: note.code, href: `/mantencion/notas-pedido/${note.id}`, ctaLabel: "Abrir nota" })
+    // Quien resuelve notas en la faena pero no es el nivel más cercano (hay una jefatura global) no la recibe.
+    expect(await correctionRows(IDS.supBio)).toEqual([])
+
+    // La jefatura decide (rechaza la nota para que la rehaga): la ventana se cierra.
+    const rejected = await rejectPartsNote((await contextOf(IDS.jefe)).sync.viewer, { noteId: note.id, reason: "La cantidad no corresponde: vuelve a pedir" })
+    expect(rejected.ok).toBe(true)
+    expect(await correctionRows(IDS.jefe)).toEqual([])
+    expect(await send(IDS.mecBio, correction({ type: "note", id: note.id }))).toMatchObject({
+      status: 422, body: { ok: false, message: `La nota ${note.code} ya está rechazada: pide con una nota nueva.` },
+    })
+  })
+
+  it("sólo la propia: la nota de otro mecánico, o una que no existe, responden como si no existieran", async () => {
+    const mine = await noteOf(IDS.mecBio)
+    expect(await send(IDS.mecBio2, correction({ type: "note", id: mine.id }))).toMatchObject({ status: 422, body: { ok: false, field: "target", message: "No encontramos esa nota de pedido." } })
+    expect(await send(IDS.mecBio, correction({ type: "note", id: "np-no-existe" }))).toMatchObject({ status: 422, body: { ok: false, message: "No encontramos esa nota de pedido." } })
+    expect(await requests()).toEqual([])
+  })
+
+  it("una nota sin líneas por resolver no admite el pedido: no hay nada que corregir", async () => {
+    const note = await noteOf()
+    await testDb.update(schema.mantPartsNoteItems).set({ resolution: "rechazada", resolutionReason: "No se consigue", resolvedByUserId: IDS.jefe, resolvedAt: new Date().toISOString() }).where(eq(schema.mantPartsNoteItems.noteId, note.id))
+    expect(await send(IDS.mecBio, correction({ type: "note", id: note.id }))).toMatchObject({
+      status: 422, body: { ok: false, message: `Todo lo de la nota ${note.code} ya se resolvió: pide con una nota nueva.` },
+    })
+  })
+})
+
+describe("las correcciones en el catálogo y en la ruta", () => {
+  it("el catálogo del mecánico trae sus correcciones abiertas, con su destino, y las suelta cuando se cierran", async () => {
+    await insertRecord("rec-00000001")
+    const note = await noteOf()
+    const recordRequest = correction({ type: "record", id: "rec-00000001" })
+    await send(IDS.mecBio, recordRequest)
+    await send(IDS.mecBio, correction({ type: "note", id: note.id }))
+    const { sync, rbac } = await contextOf(IDS.mecBio)
+    const open = await buildCatalog({ viewer: sync.viewer, userName: rbac.name })
+    const corrections = (open.ownRequests ?? []).filter((request) => request.kind === "correction")
+    expect(corrections.map((request) => request.target)).toEqual(expect.arrayContaining([{ type: "record", id: "rec-00000001" }, { type: "note", id: note.id }]))
+    expect(corrections.find((request) => request.id === recordRequest.id)).toMatchObject({ equipmentCode: "KA-135", equipmentPlate: "RBYD-98", workOrderId: null, text: recordRequest.text })
+
+    await markRecordReviewed({ recordId: "rec-00000001", viewer: (await contextOf(IDS.jefe)).sync.viewer })
+    const after = await buildCatalog({ viewer: sync.viewer, userName: rbac.name })
+    expect((after.ownRequests ?? []).filter((request) => request.kind === "correction").map((request) => request.target?.type)).toEqual(["note"])
+  })
+
+  it("POST /sync/solicitudes acepta la corrección con el mismo contrato y la misma idempotencia", async () => {
+    await insertRecord("rec-00000001")
+    const token = await tokenOf(IDS.mecBio)
+    const payload = { kind: "correction", id: crypto.randomUUID(), deviceId: crypto.randomUUID(), appVersion: "test", createdAt: new Date().toISOString(), target: { type: "record", id: "rec-00000001" }, text: "El horómetro está mal" }
+    const created = await solicitudesRoute.POST(jsonRequest(PATH, token, payload))
+    expect(created.status).toBe(200)
+    expect(await readJson(created)).toMatchObject({ ok: true, id: payload.id, kind: "correction", duplicate: false })
+    expect(await readJson(await solicitudesRoute.POST(jsonRequest(PATH, token, payload)))).toMatchObject({ ok: true, duplicate: true })
+    const invalid = await solicitudesRoute.POST(jsonRequest(PATH, token, { ...payload, id: crypto.randomUUID(), target: { type: "otra-cosa", id: "x" } }))
+    expect(invalid.status).toBe(422)
+    const tooShort = await solicitudesRoute.POST(jsonRequest(PATH, token, { ...payload, id: crypto.randomUUID(), text: "mal" }))
+    expect(await readJson(tooShort)).toMatchObject({ ok: false, code: "invalid", field: "text", message: "Cuenta qué hay que corregir (al menos 10 letras)." })
+    expect(await requests()).toHaveLength(1)
   })
 })
