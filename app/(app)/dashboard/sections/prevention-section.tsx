@@ -69,7 +69,7 @@ export async function PreventionSection({ session, worksiteScope, worksiteIds, c
      * hay un medidor radial con la misma cifra, y A5 prohíbe que una cifra
      * tenga dos representaciones en la misma pantalla.
      */
-    has("prevention:pdtp:view") ? loadPdtpComplianceSummary(worksiteIds).catch(() => null) : Promise.resolve(null),
+    has("prevention:pdtp:view") ? loadPdtpComplianceSummary(worksiteIds, permissions).catch(() => null) : Promise.resolve(null),
   ])
 
   const totalGroup = sstYear?.groups.find((group) => group.worksiteId === "total")
@@ -168,8 +168,12 @@ export async function PreventionSection({ session, worksiteScope, worksiteIds, c
           {has("prevention:pdtp:view") && (pdtpPercent === null ? (
             <KpiCard {...DASHBOARD_KPI} icon={<Certificate size={16} />} label="Cumplimiento PDTP" glossary={DASHBOARD_GLOSSARY.PDTP}
               value="—" detail=""
-              empty={{ message: "Aún no hay un programa activo", actionLabel: canManagePdtp ? "Crear el programa" : "Ver el PDTP" }}
-              href={canManagePdtp ? "/prevencion/pdtp/nuevo" : "/prevencion/pdtp"} />
+              // PD-2 (A12): con un programa que existe pero aún no acredita (borrador,
+              // esperando firma, sin actividades), dice la causa y lleva al PDTP, no a crear otro.
+              empty={pdtpSummary?.emptyReason
+                ? { message: pdtpSummary.emptyReason.title, actionLabel: "Ver el PDTP" }
+                : { message: "Aún no hay un programa activo", actionLabel: canManagePdtp ? "Crear el programa" : "Ver el PDTP" }}
+              href={canManagePdtp && !pdtpSummary?.emptyReason ? "/prevencion/pdtp/nuevo" : "/prevencion/pdtp"} />
           ) : (
             <KpiCard {...DASHBOARD_KPI} icon={<Certificate size={16} />} label="Cumplimiento PDTP" glossary={DASHBOARD_GLOSSARY.PDTP}
               value={formatPercent(Math.round(pdtpPercent * 100), 0)}
