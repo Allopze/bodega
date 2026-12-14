@@ -784,7 +784,12 @@ export function RequestForm({
         {form.readOnly && (
           <>
           <div className="flex items-center justify-between gap-3 pt-2">
-            <p className="text-xs text-text-subtle">Esta solicitud está en estado <strong>{form.statusLabel}</strong> y no puede modificarse.</p>
+            {/* F66: con ítems que aún se pueden editar por separado (la nota de arriba), «no puede modificarse» se contradecía:
+                lo que ya no se toca son los datos generales. */}
+            <p className="text-xs text-text-subtle">
+              Esta solicitud está en estado <strong>{form.statusLabel}</strong>
+              {(editableItemIds?.length ?? 0) > 0 ? ": los datos generales ya no se modifican." : " y no puede modificarse."}
+            </p>
             <div className="flex items-center gap-1">
             {form.canDeleteRequest && (
               <Button

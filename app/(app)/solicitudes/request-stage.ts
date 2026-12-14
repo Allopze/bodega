@@ -89,10 +89,21 @@ export function exportStatusesFor(estados: string[]): string[] {
   return [...new Set([...statuses, ...stages.flatMap((s) => STAGE_EXPORT_STATUSES[s])])]
 }
 
-/** Pestañas con contador a partir de los conteos por etapa. */
-export function buildStageTabs(countByStage: Record<string, number>): StageTab[] {
+/**
+ * Pestañas con contador a partir de los conteos por etapa.
+ *
+ * `hideEmptyDraft` (F46): «Borrador» sólo lo usan los tipos con cotización —EPP y otros nacen enviadas—, así que a quien
+ * ve sólo lo suyo y no tiene ninguno no le sirve la pestaña. Quien ya filtra por borrador la conserva para poder salir.
+ */
+export function buildStageTabs(
+  countByStage: Record<string, number>,
+  options: { hideEmptyDraft?: boolean; draftSelected?: boolean } = {},
+): StageTab[] {
+  const hideDraft = options.hideEmptyDraft === true && options.draftSelected !== true && (countByStage.borrador ?? 0) === 0
   return [
     { value: "", label: "Todas", count: Object.values(countByStage).reduce((sum, n) => sum + n, 0) },
-    ...REQUEST_STAGE_TABS.map((tab) => ({ value: tab.value, label: tab.label, count: countByStage[tab.value] ?? 0 })),
+    ...REQUEST_STAGE_TABS
+      .filter((tab) => !(hideDraft && tab.value === "borrador"))
+      .map((tab) => ({ value: tab.value, label: tab.label, count: countByStage[tab.value] ?? 0 })),
   ]
 }

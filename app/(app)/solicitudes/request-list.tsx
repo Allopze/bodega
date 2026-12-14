@@ -53,6 +53,8 @@ const COLUMNS = [
   { key: "createdAt",     label: "Fecha",      sortable: true,  width: "w-32" },
   { key: "_actions",      label: "",           sortable: false, width: "w-10" },
 ]
+// F46: con sólo lo propio, «Solicita» es siempre la misma persona.
+const OWN_ONLY_COLUMNS = COLUMNS.filter((column) => column.key !== "requesterName")
 
 
 function detailHref(r: RequestRow): string {
@@ -118,12 +120,15 @@ export function RequestList({
   requests,
   currentUserId,
   canDeleteAny = false,
+  ownOnly = false,
   worksiteOptions = [],
   stageTabs = [],
 }: {
   requests: RequestRow[]
   currentUserId: string
   canDeleteAny?: boolean
+  /** La lista trae sólo las solicitudes de quien mira (`requests:view_own`): sin la columna «Solicita». */
+  ownOnly?: boolean
   worksiteOptions?: ServerListFilterOption[]
   stageTabs?: StageTab[]
 }) {
@@ -158,7 +163,7 @@ export function RequestList({
         hideDensityToggle
         viewKey="sol"
         stickyFirstColumn
-        columns={COLUMNS}
+        columns={ownOnly ? OWN_ONLY_COLUMNS : COLUMNS}
         rows={requests}
         searchKeys={["code", "worksiteName", "requesterName", "status", "requestType"]}
         disableInternalSearch
@@ -226,15 +231,17 @@ export function RequestList({
                 </div>
               </div>
 
-              <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs sm:grid-cols-4">
+              <dl className={`mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs ${ownOnly ? "sm:grid-cols-3" : "sm:grid-cols-4"}`}>
                 <div>
                   <dt className="text-[var(--color-text-subtle)]">Faena</dt>
                   <dd className="text-[var(--color-text-muted)] truncate">{r.worksiteName}</dd>
                 </div>
-                <div>
-                  <dt className="text-[var(--color-text-subtle)]">Solicita</dt>
-                  <dd className="text-[var(--color-text-muted)] truncate">{r.requesterName}</dd>
-                </div>
+                {!ownOnly && (
+                  <div>
+                    <dt className="text-[var(--color-text-subtle)]">Solicita</dt>
+                    <dd className="text-[var(--color-text-muted)] truncate">{r.requesterName}</dd>
+                  </div>
+                )}
                 <div>
                   <dt className="text-[var(--color-text-subtle)]">Ítems</dt>
                   <dd className="font-mono tabular-nums text-[var(--color-text)]">{r.itemCount}</dd>
@@ -286,9 +293,11 @@ export function RequestList({
               <TableCell className="text-sm text-[var(--color-text-muted)]">
                 {r.worksiteName}
               </TableCell>
-              <TableCell className="text-sm text-[var(--color-text-muted)]">
-                {r.requesterName}
-              </TableCell>
+              {!ownOnly && (
+                <TableCell className="text-sm text-[var(--color-text-muted)]">
+                  {r.requesterName}
+                </TableCell>
+              )}
               <TableCell>
                 {/* A-14: `PriorityBadge` es el render único de urgencia (existía
                     para esto; esta lista era la que faltaba migrar). */}
