@@ -1,0 +1,202 @@
+/**
+ * Fuente «incidentes» de la cola (PV-3, F1): una fila por paso pendiente del RE-20 (D7), cada una sólo para quien
+ * puede darlo. Antes la cola no tenía ni una línea de incidentes: el siguiente de la cadena no se enteraba.
+ *
+ * Los pasos pendientes salen de lo que el expediente ya guarda: `data.tasks` del RE-20 (una tarea sin materializar
+ * está pendiente), los carriles legales, las difusiones por confirmar y el estado «reportado» del evento. Qué
+ * tareas aplican a cada tipo de evento lo decide `re20ApplicableTaskIds`, la misma función que usa el expediente:
+ * el SQL la evalúa para cada tipo y no la copia.
+ */
+import type { Session } from "next-auth"
+import { inArray, sql, type SQL } from "drizzle-orm"
+import type { AnyPgColumn } from "drizzle-orm/pg-core"
+import {
+  preventionIncidentNotifications,
+  preventionIncidentRe20QualityReviews,
+  preventionIncidentRe20Workspaces,
+  preventionIncidentShiftDiffusions,
+  preventionIncidents,
+  worksites,
+} from "@/db/schema"
+import { INCIDENT_EVENT_LABELS, re20ApplicableTaskIds } from "@/lib/prevention/incidents"
+import type { OperationalSourceBranch } from "./operational-work-queue"
+import { canActOnQueueSource } from "./work-queue-eligibility"
+
+const incident = preventionIncidents
+const EVENT_TYPES = Object.keys(INCIDENT_EVENT_LABELS)
+
+/** Gravedad con la que el expediente decide qué tareas aplican (`incidentIsFatalOrSerious`). */
+const serious = sql`(${incident.isFatalOrSerious} OR ${incident.actualSeverity} IN ('serious', 'fatal'))`
+
+/** ¿La tarea aplica a este evento? Evalúa `re20ApplicableTaskIds` por tipo, con y sin gravedad. */
+function applies(taskId: string): SQL {
+  const types = (isSerious: boolean) => EVENT_TYPES.filter((type) => re20ApplicableTaskIds(type, { isFatalOrSerious: isSerious }).includes(taskId))
+  const list = (isSerious: boolean) => types(isSerious).length > 0 ? inArray(incident.eventType, types(isSerious)) : sql`false`
+  return sql`(CASE WHEN ${serious} THEN ${list(true)} ELSE ${list(false)} END)`
+}
+
+const tasksOfWorkspace = sql`(CASE WHEN jsonb_typeof(w.data->'tasks') = 'array' THEN w.data->'tasks' ELSE '[]'::jsonb END)`
+
+/** La tarea ya está completada en el expediente. Sin expediente o sin materializar, no lo está. */
+function taskDone(taskId: string): SQL {
+  return sql`EXISTS (
+    SELECT 1 FROM ${preventionIncidentRe20Workspaces} w, jsonb_array_elements(${tasksOfWorkspace}) AS t(task)
+    WHERE w.incident_id = ${incident.id} AND t.task->>'id' = ${taskId} AND t.task->>'status' = 'completed'
+  )`
+}
+
+/** Alguna de estas tareas aplica a este evento y todavía no está completa. */
+function anyPending(taskIds: readonly string[]): SQL {
+  return sql`(${sql.join(taskIds.map((id) => sql`(${applies(id)} AND NOT ${taskDone(id)})`), sql` OR `)})`
+}
+
+/** La última revisión de calidad del expediente aprueba (con o sin observaciones). */
+const latestReviewApproves = sql`COALESCE((
+  SELECT r.decision IN ('approved', 'approved_with_observations') FROM ${preventionIncidentRe20QualityReviews} r
+  WHERE r.incident_id = ${incident.id} ORDER BY r.reviewed_at DESC LIMIT 1
+), false)`
+
+type Step = { action: string; title: string; status: string; cta: string; stage?: string; where: SQL; priority?: SQL }
+
+/** Un paso del expediente: una fila por evento abierto que lo tiene pendiente. */
+function stepBranch(inScope: (column: AnyPgColumn) => SQL, step: Step): OperationalSourceBranch {
+  return {
+    module: "incidentes",
+    query: sql`
+      SELECT 'incident'::text AS source_type, ${incident.id} AS source_id, ${step.action}::text AS action_key,
+        'incidentes'::text AS module, ${incident.code} AS code, CONCAT(${step.title}::text, ' ', ${incident.code}) AS title,
+        ${incident.location} AS subtitle, ${incident.worksiteId} AS worksite_id, ${worksites.name} AS worksite_name,
+        ${step.action}::text AS status, ${step.status}::text AS status_label,
+        ${step.priority ?? sql`CASE WHEN ${serious} THEN 'critical' ELSE 'high' END`} AS priority,
+        false AS blocked, ${incident.knownAt}::text AS created_at, NULL::text AS source_due_at,
+        NULL::text AS native_assignee_user_id, NULL::text AS native_assignee_name,
+        CONCAT('/prevencion/incidentes/', ${incident.id}, ${step.stage ? `?etapa=${step.stage}` : ""}::text) AS href,
+        ${step.cta}::text AS cta_label
+      FROM ${incident}
+      INNER JOIN ${worksites} ON ${worksites.id} = ${incident.worksiteId}
+      WHERE ${inScope(incident.worksiteId)} AND ${incident.status} <> 'closed' AND ${step.where}
+    `,
+  }
+}
+
+export function incidentsSourceBranches(
+  session: Session,
+  inScope: (column: AnyPgColumn) => SQL,
+): OperationalSourceBranch[] {
+  const permissions = session.user.permissions
+  const me = session.user.id
+  const branches: OperationalSourceBranch[] = []
+
+  if (canActOnQueueSource(permissions, "incident_triage")) {
+    branches.push(stepBranch(inScope, {
+      action: "triage", title: "Clasificar", status: "Sin clasificar", cta: "Clasificar evento",
+      where: sql`${incident.status} = 'reported'`,
+    }))
+  }
+
+  if (canActOnQueueSource(permissions, "incident_work")) {
+    // Etapas 1, 2 y 4 del expediente. La investigación espera al preliminar: sus plazos cuentan desde él.
+    branches.push(
+      stepBranch(inScope, {
+        action: "preliminar", stage: "preliminar", title: "Informe preliminar de", status: "Preliminar pendiente",
+        cta: "Completar preliminar", where: anyPending(["notify", "preliminary_report"]),
+      }),
+      stepBranch(inScope, {
+        action: "declaraciones", stage: "declaraciones", title: "Declaraciones de", status: "Declaraciones pendientes",
+        cta: "Tomar declaraciones", where: anyPending(["witness_statements", "injured_interview"]),
+      }),
+      stepBranch(inScope, {
+        action: "investigacion", stage: "investigacion", title: "Investigar", status: "Investigación pendiente",
+        cta: "Investigar", where: sql`${taskDone("preliminary_report")} AND ${anyPending(["definitive_report"])}`,
+      }),
+      // La difusión se prepara cuando la calidad aprobó el informe y nadie la ha marcado todavía.
+      stepBranch(inScope, {
+        action: "difusion", stage: "difusion", title: "Difundir lo aprendido de", status: "Difusión pendiente",
+        cta: "Preparar difusión",
+        where: sql`${latestReviewApproves} AND ${anyPending(["diffusion"])} AND NOT EXISTS (
+          SELECT 1 FROM ${preventionIncidentShiftDiffusions} d WHERE d.incident_id = ${incident.id})`,
+      }),
+      stepBranch(inScope, {
+        action: "seguimiento", stage: "seguimiento", title: "Seguimiento de", status: "Seguimiento pendiente",
+        cta: "Registrar seguimiento",
+        where: sql`${taskDone("definitive_report")} AND ${anyPending(["accident_followup", "effectiveness_verification"])}`,
+      }),
+    )
+  }
+
+  if (canActOnQueueSource(permissions, "incident_meeting")) {
+    branches.push(stepBranch(inScope, {
+      action: "reunion", stage: "seguimiento", title: "Reunión post accidente de", status: "Reunión pendiente",
+      cta: "Registrar reunión", where: sql`${taskDone("definitive_report")} AND ${anyPending(["post_accident_meeting"])}`,
+    }))
+  }
+
+  if (canActOnQueueSource(permissions, "incident_quality")) {
+    // Quien investigó o modificó el expediente no revisa su propia calidad (`reviewPreventionIncidentRe20Quality`).
+    branches.push(stepBranch(inScope, {
+      action: "calidad", stage: "calidad", title: "Revisar la calidad de", status: "Revisión de calidad pendiente",
+      cta: "Revisar calidad",
+      where: sql`${taskDone("definitive_report")} AND ${anyPending(["quality_review"])} AND NOT ${latestReviewApproves}
+        AND NOT EXISTS (
+          SELECT 1 FROM ${preventionIncidentRe20Workspaces} w
+          WHERE w.incident_id = ${incident.id} AND (
+            w.updated_by_user_id = ${me}
+            OR EXISTS (
+              SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(w.data->'team') = 'array' THEN w.data->'team' ELSE '[]'::jsonb END) AS m(member)
+              WHERE m.member->>'userId' = ${me}
+            )
+          ))`,
+    }))
+  }
+
+  if (canActOnQueueSource(permissions, "incident_notify")) {
+    // Carriles legales (DIAT, DIEP, DT, SEREMI, mandante). La autorización de reinicio tiene su propio permiso.
+    const lane = preventionIncidentNotifications
+    branches.push({
+      module: "incidentes",
+      query: sql`
+        SELECT 'incident_notice'::text AS source_type, ${lane.id} AS source_id, 'notify'::text AS action_key,
+          'incidentes'::text AS module, ${incident.code} AS code,
+          CONCAT(CASE ${lane.notificationType} WHEN 'diat' THEN 'Registrar la DIAT de ' WHEN 'diep' THEN 'Registrar la DIEP de '
+            WHEN 'fatal_dt' THEN 'Avisar a la Inspección del Trabajo por ' WHEN 'fatal_seremi' THEN 'Avisar a la SEREMI de Salud por '
+            ELSE 'Registrar el aviso al mandante de ' END, ${incident.code}) AS title,
+          ${incident.location} AS subtitle, ${incident.worksiteId} AS worksite_id, ${worksites.name} AS worksite_name,
+          ${lane.status} AS status, CASE WHEN ${lane.status} = 'overdue' THEN 'Atrasado' ELSE 'Por registrar' END AS status_label,
+          CASE WHEN ${lane.status} = 'overdue' OR ${serious} THEN 'critical' ELSE 'high' END AS priority,
+          false AS blocked, ${incident.knownAt}::text AS created_at, LEFT(${lane.deadlineAt}::text, 10) AS source_due_at,
+          ${lane.responsibleUserId} AS native_assignee_user_id,
+          (SELECT u.name FROM users u WHERE u.id = ${lane.responsibleUserId} LIMIT 1) AS native_assignee_name,
+          CONCAT('/prevencion/incidentes/', ${incident.id}, '?etapa=diat') AS href, 'Registrar aviso'::text AS cta_label
+        FROM ${lane}
+        INNER JOIN ${incident} ON ${incident.id} = ${lane.incidentId}
+        INNER JOIN ${worksites} ON ${worksites.id} = ${incident.worksiteId}
+        WHERE ${inScope(incident.worksiteId)} AND ${incident.status} <> 'closed'
+          AND ${lane.status} IN ('pending', 'overdue') AND ${lane.notificationType} <> 'restart_authorization'
+      `,
+    })
+  }
+
+  if (canActOnQueueSource(permissions, "incident_diffuse")) {
+    // La difusión marcada la confirma OTRA persona (`confirmIncidentDiffusion`).
+    const diffusion = preventionIncidentShiftDiffusions
+    branches.push({
+      module: "incidentes",
+      query: sql`
+        SELECT 'incident_diffusion'::text AS source_type, ${diffusion.id} AS source_id, 'diffuse'::text AS action_key,
+          'incidentes'::text AS module, ${incident.code} AS code, CONCAT('Confirmar la difusión de ', ${incident.code}) AS title,
+          ${incident.location} AS subtitle, ${incident.worksiteId} AS worksite_id, ${worksites.name} AS worksite_name,
+          ${diffusion.status} AS status, 'Por confirmar'::text AS status_label, 'high'::text AS priority,
+          false AS blocked, ${diffusion.markedAt}::text AS created_at, NULL::text AS source_due_at,
+          NULL::text AS native_assignee_user_id, NULL::text AS native_assignee_name,
+          CONCAT('/prevencion/incidentes/', ${incident.id}, '?etapa=difusion') AS href, 'Confirmar difusión'::text AS cta_label
+        FROM ${diffusion}
+        INNER JOIN ${incident} ON ${incident.id} = ${diffusion.incidentId}
+        INNER JOIN ${worksites} ON ${worksites.id} = ${incident.worksiteId}
+        WHERE ${inScope(incident.worksiteId)} AND ${incident.status} <> 'closed'
+          AND ${diffusion.status} = 'pending_confirmation' AND ${diffusion.markedByUserId} <> ${me}
+      `,
+    })
+  }
+
+  return branches
+}
