@@ -8,14 +8,11 @@ import { DatePicker } from "@/components/ui/date-picker"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Textarea } from "@/components/ui/textarea"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import {
-  assessQuorum,
   COMMITTEE_MEETING_STATUS_LABELS,
   COMMITTEE_STATUS_LABELS,
   MEETING_TYPE_LABELS,
@@ -25,13 +22,9 @@ import {
   SEAT_LABELS,
 } from "@/lib/prevention/cphs"
 import { personSexLabel } from "@/lib/person-sex"
-import { formatDate, formatDateTime, toLocalInputValue } from "@/lib/utils"
-import {
-  addCommitteeMemberAction,
-  closeCommitteeMeetingAction,
-} from "../actions"
+import { formatDate, formatDateTime } from "@/lib/utils"
+import { addCommitteeMemberAction } from "../actions"
 import { Field } from "@/components/ui/field"
-import { DateTimePicker } from "@/components/ui/date-time-picker"
 import { useOperation } from "@/lib/hooks/use-operation"
 import {
   CancelMeetingDialog,
@@ -52,12 +45,10 @@ import { CommitteeOrientationSection, type OrientationMember } from "./committee
 import { CommitteeSuggestions, type MeetingSuggestionInfo } from "./committee-suggestions"
 import { CommitteeReceivedDocuments, type DeliveryInfo } from "./committee-received-documents"
 import { CommitteeAgreements, CommitteeFunctionsChecklist, type AgreementInfo } from "./committee-functions"
-import { incidentIdFromTriggerRef, parityIssueMessage, NEGLIGENCE_DECISION_LABELS, NEGLIGENCE_DECISIONS, type NegligenceDecision } from "@/lib/prevention/cphs"
-import { EvidenceField } from "@/components/prevention/evidence-field"
-import { OptionSelect } from "@/components/ui/option-select"
+import { parityIssueMessage } from "@/lib/prevention/cphs"
 import { EXTRAORDINARY_MEETING_REASON_LABEL, type ExtraordinaryMeetingReason } from "@/lib/prevention/cphs-deliveries"
-import { nanoid } from "@/lib/id"
 import { OperationMessage } from "@/components/prevention/operation-message"
+import { CloseMeetingDialog } from "./committee-minutes-dialog"
 
 interface CommitteeInfo {
   id: string
@@ -159,11 +150,13 @@ interface Props {
   orientationSessions: Record<string, { sessionId: string; title: string; endsOn: string }>
   /** Personas de la faena para los resultados de la elección, también cuando aún no hay integrantes. */
   workerOptions: WorkerOption[]
+  /** Dueño de los borradores locales del acta (CPHS-4); sin él no se guardan. */
+  userId?: string | null
 }
 
 export function CommitteeDetail({
   committee, worksiteName, parity, parityNote, mandateExpired, cadence, members, meetings, eligibleWorkers, assignees, commissions, canManage,
-  elections, suggestions, deliveries, agreements, orientationSessions, workerOptions,
+  elections, suggestions, deliveries, agreements, orientationSessions, workerOptions, userId,
 }: Props) {
   const active = committee.status === "active" && !mandateExpired
   const activeMembers = members.filter((item) => item.status === "active")
@@ -395,7 +388,7 @@ export function CommitteeDetail({
                         <div className="flex flex-wrap justify-end gap-1">
                           {meeting.status === "scheduled" && (
                             <>
-                              <CloseMeetingDialog meeting={meeting} members={activeMembers} assignees={assignees} />
+                              <CloseMeetingDialog meeting={meeting} members={activeMembers} assignees={assignees} userId={userId} />
                               {!meeting.agendaSentAt && <MarkAgendaSentButton meetingId={meeting.id} />}
                               <AddGuestDialog meetingId={meeting.id} eligibleWorkers={eligibleWorkers} />
                               <CancelMeetingDialog meetingId={meeting.id} code={meeting.code} version={meeting.version} />
@@ -516,228 +509,6 @@ function AddMemberDialog({ committeeId, eligibleWorkers, existingMemberNames }: 
           )}
           <OperationMessage operation={operation} />
           <DialogFooter><Button type="submit" disabled={operation.pending || available.length === 0}>Agregar</Button></DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-/* ── Cierre de acta ───────────────────────────────────────────────────────── */
-
-interface RulingDraft {
-  id: string
-  subject: string
-  decision: NegligenceDecision
-  note: string
-}
-
-interface AgreementDraft {
-  id: string
-  description: string
-  actionDescription: string
-  responsibleUserId: string
-  priority: "low" | "medium" | "high" | "critical"
-  targetDate: string
-}
-
-function CloseMeetingDialog({ meeting, members, assignees }: {
-  meeting: MeetingInfo
-  members: MemberInfo[]
-  assignees: { id: string; name: string }[]
-}) {
-  const [open, setOpen] = React.useState(false)
-  const [heldAt, setHeldAt] = React.useState("")
-  const [attended, setAttended] = React.useState<Set<string>>(new Set())
-  const [excuses, setExcuses] = React.useState<Record<string, string>>({})
-  const [agreements, setAgreements] = React.useState<AgreementDraft[]>([])
-  const [rulings, setRulings] = React.useState<RulingDraft[]>([])
-  const [signedMinutesPath, setSignedMinutesPath] = React.useState("")
-  const incidentId = incidentIdFromTriggerRef(meeting.triggerRef)
-  const operation = useOperation()
-  // Aquí no hay `id` de integrante disponible por fuera de `members`, así que la
-  // vista previa de quórum usa exactamente los mismos datos que verá el
-  // servicio: mismo criterio, sin duplicar la regla en el cliente.
-  const quorum = React.useMemo(() => assessQuorum({
-    members: members.map((item) => ({ id: item.id, representation: item.representation, seat: item.seat, role: item.role, status: item.status })),
-    attendedMemberIds: [...attended],
-  }), [members, attended])
-  function toggleAttended(memberId: string, checked: boolean) {
-    setAttended((current) => {
-      const next = new Set(current)
-      if (checked) next.add(memberId); else next.delete(memberId)
-      return next
-    })
-  }
-  function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    operation.run(() => closeCommitteeMeetingAction({
-      meetingId: meeting.id,
-      expectedVersion: meeting.version,
-      heldAt: new Date(heldAt).toISOString(),
-      minutes: form.get("minutes"),
-      minutesPath: signedMinutesPath || null,
-      attendedMemberIds: [...attended],
-      excuses: Object.entries(excuses).filter(([, reason]) => reason.trim()).map(([memberId, reason]) => ({ memberId, reason })),
-      agreements: agreements.filter((item) => item.description.trim()).map((item) => ({
-        description: item.description,
-        actionDescription: item.actionDescription,
-        responsibleUserId: item.responsibleUserId || null,
-        priority: item.priority,
-        targetDate: item.targetDate,
-      })),
-      negligenceRulings: rulings.filter((item) => item.subject.trim()).map((item) => ({
-        incidentId,
-        subject: item.subject,
-        decision: item.decision,
-        note: item.note.trim() || null,
-      })),
-    }), () => setOpen(false))
-  }
-  return (
-    <Dialog open={open} onOpenChange={(value) => { if (value) setHeldAt(toLocalInputValue(new Date())); setOpen(value) }}>
-      <DialogTrigger asChild><Button size="sm" variant="secondary">Cerrar acta</Button></DialogTrigger>
-      <DialogContent>
-        <form onSubmit={submit} className="max-h-[75vh] space-y-4 overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Cerrar acta {meeting.code}</DialogTitle>
-            <DialogDescription>
-              Sin quórum el cierre se rechaza: un suplente presente cubre a un titular ausente de su misma
-              representación, y la sesión exige presencia de ambas representaciones.
-            </DialogDescription>
-          </DialogHeader>
-
-          <p className="text-sm">
-            Quórum: <strong>{quorum.effective} de {quorum.required} requeridos</strong>
-            {" "}{quorum.reached ? <MetaBadge meta={{ label: "Alcanzado", variant: "success" }} /> : <MetaBadge meta={{ label: "No alcanzado", variant: "warning" }} />}
-            {quorum.missingRepresentations.length > 0 && (
-              <span className="mt-1 block text-xs text-[var(--color-text-subtle)]">
-                Sin {quorum.missingRepresentations.map((item) => (REPRESENTATION_LABELS[item] ?? item).toLowerCase()).join(" ni ")} presente.
-              </span>
-            )}
-          </p>
-
-          <Field label="Realizada el" htmlFor="cphs-held-at-2"><DateTimePicker id="cphs-held-at-2" value={heldAt} onChange={setHeldAt} /></Field>
-
-          <div className="space-y-2">
-            <span className="text-sm font-medium">Asistencia</span>
-            <div className="max-h-56 overflow-y-auto rounded-md border border-[var(--color-border)]">
-              {members.map((member) => (
-                <div key={member.id} className="border-b border-[var(--color-border)] px-3 py-2 text-sm last:border-b-0">
-                  <Checkbox
-                    checked={attended.has(member.id)}
-                    onChange={(event) => toggleAttended(member.id, event.target.checked)}
-                    label={<>
-                      {member.workerName}
-                      <span className="ml-2 text-xs text-[var(--color-text-subtle)]">
-                        {REPRESENTATION_LABELS[member.representation] ?? member.representation} · {SEAT_LABELS[member.seat] ?? member.seat}
-                      </span>
-                    </>}
-                  />
-                  {!attended.has(member.id) && (
-                    <Input
-                      className="mt-1"
-                      placeholder="Motivo de inasistencia (opcional)"
-                      value={excuses[member.id] ?? ""}
-                      onChange={(event) => setExcuses((current) => ({ ...current, [member.id]: event.target.value }))}
-                    />
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <EvidenceField
-            label="Acta firmada"
-            helper={meeting.requiresSignedMinutes ? "Obligatoria: escaneo del acta firmada, o la impresa y firmada. PDF o imagen." : "PDF o imagen del acta firmada. Opcional en reuniones anteriores."}
-            uploadUrl="/api/prevencion/cphs/evidence"
-            value={signedMinutesPath}
-            onChange={setSignedMinutesPath}
-            disabled={operation.pending}
-          />
-
-          <Field label="Acta" hint="Mínimo 20 caracteres. Teclea lo mismo que quedó en el papel.">
-            <Textarea name="minutes" required minLength={20} maxLength={20_000} />
-          </Field>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium">Acuerdos</span>
-              <Button
-                type="button" variant="secondary" size="sm"
-                onClick={() => setAgreements((current) => [...current, { id: nanoid(), description: "", actionDescription: "", responsibleUserId: "", priority: "medium", targetDate: "" }])}
-              >
-                Agregar acuerdo
-              </Button>
-            </div>
-            {agreements.map((item, index) => (
-              <div key={item.id} className="space-y-2 rounded-lg border border-[var(--color-border)] p-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium">Acuerdo {index + 1}</span>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setAgreements((current) => current.filter((_, i) => i !== index))}>Quitar</Button>
-                </div>
-                <Field label="Descripción" hint="Mínimo 5 caracteres.">
-                  <Textarea value={item.description} required minLength={5} maxLength={3000}
-                    onChange={(event) => setAgreements((current) => current.map((a, i) => i === index ? { ...a, description: event.target.value } : a))} />
-                </Field>
-                <Field label="Acción" hint="Mínimo 3 caracteres.">
-                  <Textarea value={item.actionDescription} required minLength={3} maxLength={3000}
-                    onChange={(event) => setAgreements((current) => current.map((a, i) => i === index ? { ...a, actionDescription: event.target.value } : a))} />
-                </Field>
-                <div className="grid gap-2 md:grid-cols-3">
-                  <Field label="Responsable" hint="Opcional.">
-                    <Select value={item.responsibleUserId} onValueChange={(v) => setAgreements((current) => current.map((a, i) => i === index ? { ...a, responsibleUserId: v === "_none" ? "" : v } : a))}><SelectTrigger><SelectValue placeholder="Sin asignar" /></SelectTrigger><SelectContent><SelectItem value="_none">Sin asignar</SelectItem>{assignees.map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}</SelectContent></Select>
-                  </Field>
-                  <Field label="Prioridad">
-                    <Select value={item.priority} onValueChange={(v) => setAgreements((current) => current.map((a, i) => i === index ? { ...a, priority: v as AgreementDraft["priority"] } : a))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="low">Baja</SelectItem><SelectItem value="medium">Media</SelectItem><SelectItem value="high">Alta</SelectItem><SelectItem value="critical">Crítica</SelectItem></SelectContent></Select>
-                  </Field>
-                  <Field label="Plazo" required>
-                    <DatePicker value={item.targetDate}
-                      onChange={(iso) => setAgreements((current) => current.map((a, i) => i === index ? { ...a, targetDate: iso } : a))} />
-                  </Field>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <span className="text-sm font-medium">Negligencia inexcusable</span>
-                <p className="text-xs text-[var(--color-text-subtle)]">El comité decide si hubo negligencia inexcusable en un accidente (art. 47 DS 44). Queda como acuerdo del acta.</p>
-              </div>
-              <Button
-                type="button" variant="secondary" size="sm" className="min-h-11 shrink-0 sm:min-h-0"
-                onClick={() => setRulings((current) => [...current, { id: nanoid(), subject: "", decision: "pendiente", note: "" }])}
-              >
-                Agregar pronunciamiento
-              </Button>
-            </div>
-            {rulings.map((item, index) => (
-              <div key={item.id} className="space-y-2 rounded-lg border border-[var(--color-border)] p-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium">Pronunciamiento {index + 1}</span>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setRulings((current) => current.filter((_, i) => i !== index))}>Quitar</Button>
-                </div>
-                <Field label="Accidente o evento" htmlFor={`cphs-ruling-subject-${item.id}`} hint={incidentId ? "Queda vinculado al incidente que convocó esta reunión." : "Por ejemplo, el código del incidente."}>
-                  <Input id={`cphs-ruling-subject-${item.id}`} value={item.subject} minLength={3} maxLength={300}
-                    onChange={(event) => setRulings((current) => current.map((r, i) => i === index ? { ...r, subject: event.target.value } : r))} />
-                </Field>
-                <Field label="Decisión del comité" htmlFor={`cphs-ruling-decision-${item.id}`}>
-                  <OptionSelect id={`cphs-ruling-decision-${item.id}`} value={item.decision}
-                    onValueChange={(value) => setRulings((current) => current.map((r, i) => i === index ? { ...r, decision: value as NegligenceDecision } : r))}
-                    options={NEGLIGENCE_DECISIONS.map((value) => ({ value, label: NEGLIGENCE_DECISION_LABELS[value] }))} />
-                </Field>
-                <Field label="Observaciones" htmlFor={`cphs-ruling-note-${item.id}`} hint="Opcional.">
-                  <Textarea id={`cphs-ruling-note-${item.id}`} value={item.note} maxLength={2000}
-                    onChange={(event) => setRulings((current) => current.map((r, i) => i === index ? { ...r, note: event.target.value } : r))} />
-                </Field>
-              </div>
-            ))}
-          </div>
-
-          <OperationMessage operation={operation} />
-          <DialogFooter><Button type="submit" disabled={operation.pending || !quorum.reached || (Boolean(meeting.requiresSignedMinutes) && !signedMinutesPath)}>Cerrar acta</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

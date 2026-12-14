@@ -140,6 +140,7 @@ export default async function ComitePage({ params }: { params: Promise<{ committ
           memberCount: row.memberCount,
         }))}
         canManage={canManage}
+        userId={auth.user.id}
         elections={(sideData?.elections ?? []).map((election) => ({
           id: election.id,
           heldOn: election.heldOn,
