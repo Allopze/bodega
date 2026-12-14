@@ -274,7 +274,7 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
       <DoneScreen itemId={screen.itemId} onHome={() => setScreen({ name: "home" })} onStartOther={(kind, vehicleId) => { void startFlow(kind, vehicleId) }} />
     ) : (
       <HomeScreen
-        onStart={(kind, vehicleId, workOrderId) => { void startFlow(kind, vehicleId ?? null, workOrderId ? { workOrderId } : {}) }}
+        onStart={(kind, vehicleId, workOrderId, patch) => { void startFlow(kind, vehicleId ?? null, workOrderId ? { ...patch, workOrderId } : {}) }}
         onResume={resumeDraft}
         onFix={fixRejected}
         onCorrect={(seed) => { void correctFromSeed(seed) }}

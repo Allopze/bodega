@@ -78,7 +78,7 @@ export function StepTrabajo({ draft, dispatch, row }: { draft: FlowDraft; dispat
         <FieldError id="err-executor" message={errors.executor} />
       </div>
 
-      <OilField draft={draft} dispatch={dispatch} oils={lists ? lists.oils : null} />
+      <OilField draft={draft} dispatch={dispatch} oils={lists ? lists.oils : null} vehicleId={row.eq.id} />
 
       <div>
         <label className="lbl" htmlFor="trab">Trabajo realizado</label>

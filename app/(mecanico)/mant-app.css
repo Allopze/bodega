@@ -133,6 +133,10 @@ select.inp { padding-right: 8px; }
 .chip { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1.5px solid var(--mu); background: #fff; font-weight: 600; font-size: 15px; display: inline-flex; align-items: center; gap: 8px; }
 .chip[aria-pressed="true"] { background: var(--gi); border-color: var(--gi); color: #fff; }
 .chip.xs { min-height: 44px; font-size: 14px; }
+/* Aceites de la correctiva: cada componente es una casilla y, marcada, sus litros (y los de otras veces) quedan pegados a ella. */
+.oils { display: flex; flex-wrap: wrap; gap: 8px; }
+.oil { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.oil.on { flex: 1 1 100%; padding: 10px 12px 12px; border: 1px solid var(--ln); border-radius: 10px; background: #fff; }
 .seg { display: grid; gap: 6px; }
 .seg button { min-height: 52px; border-radius: 8px; border: 1.5px solid var(--mu); background: #fff; font-weight: 600; font-size: 16px; padding: 0 6px; line-height: 1.15; }
 .seg button[aria-pressed="true"] { background: var(--gi); border-color: var(--gi); color: #fff; }
