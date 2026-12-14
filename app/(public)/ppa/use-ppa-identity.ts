@@ -85,6 +85,8 @@ export function usePpaIdentity({
       if (!hasFaenaParam) onWorksiteChange(worker.worksiteId)
       setWorkerRut(worker.rut ?? searchedRutRef.current)
     }, [hasFaenaParam, onWorksiteChange]),
+    // La confirmación ya está en pantalla («Verificado: …»): el toast se acumulaba.
+    announceSuccess: false,
     messages: { success: "Trabajador verificado.", error: "Error al buscar el trabajador." },
   })
 

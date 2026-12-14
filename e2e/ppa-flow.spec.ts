@@ -90,6 +90,20 @@ test.describe("PPA Digital — formulario público", () => {
     await expect(page.getByText(/Puede iniciar el trabajo/i)).toBeVisible()
   })
 
+  test("sin EPP ni herramientas deja continuar y el servidor detiene con faltan_controles", async ({ page }) => {
+    await startForm(page)
+    await page.getByTestId("cambio-no").click()
+    await page.getByTestId("peligro-no").click()
+    await expect(page.getByRole("status").filter({ hasText: "el trabajo se detendrá" })).toBeVisible()
+    await continuePpaStep(page)
+    await page.getByTestId("seguro-si").click()
+    await page.getByRole("button", { name: "Enviar PPA" }).click()
+    await expect(page.getByText(/El trabajo se detendrá/i)).toBeVisible()
+    await page.getByRole("button", { name: "Enviar de todos modos" }).click()
+    await expect(page).toHaveURL(/\/ppa\/result\//)
+    await expect(page.getByText(/Detenga el trabajo/i)).toBeVisible()
+  })
+
   test("respuesta crítica detiene el trabajo (con confirmación)", async ({ page }) => {
     await startForm(page)
     await page.getByTestId("cambio-no").click()

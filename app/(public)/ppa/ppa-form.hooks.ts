@@ -12,6 +12,10 @@ import { createPpaSubmissionId } from "@/lib/pwa/offline-queue"
 import { usePpaIdentity } from "./use-ppa-identity"
 import type { PpaFormProps } from "./ppa-form.types"
 
+// Un solo aviso de estado a la vez: con id fijo el nuevo reemplaza al anterior
+// en vez de apilarse (F89).
+const TOAST_ID = "ppa-form"
+
 interface UsePpaFormReturn {
   worksiteId: string
   setWorksiteId: (v: string) => void
@@ -180,12 +184,12 @@ export function usePpaForm({
         try {
           await enqueue(payload)
         } catch {
-          toast.error("No se pudo guardar offline. Verifica el almacenamiento del navegador.")
+          toast.error("No se pudo guardar offline. Verifica el almacenamiento del navegador.", { id: TOAST_ID })
           return
         }
         toast.success(
           "PPA guardado offline. Se enviará automáticamente cuando vuelva la conexión.",
-          { duration: 6000 },
+          { duration: 6000, id: TOAST_ID },
         )
         showOfflineSaved()
         return
@@ -194,26 +198,29 @@ export function usePpaForm({
       try {
         const res = await submitPpaAction(payload)
         if (res.ok && res.data?.token) {
+          // El toaster vive fuera de la página: sin esto, un aviso anterior
+          // quedaba encima del resultado «Puede iniciar el trabajo».
+          toast.dismiss()
           router.push(`/ppa/result/${res.data.token}`)
         } else {
           if (res.fieldErrors) setErrors(res.fieldErrors)
-          toast.error(res.message ?? "No se pudo enviar el PPA.")
+          toast.error(res.message ?? "No se pudo enviar el PPA.", { id: TOAST_ID })
         }
       } catch (e) {
         const isNetworkError = e instanceof TypeError && /fetch|network/i.test(e.message)
         if (!isNetworkError) {
-          toast.error(e instanceof Error ? e.message : "No se pudo enviar el PPA.")
+          toast.error(e instanceof Error ? e.message : "No se pudo enviar el PPA.", { id: TOAST_ID })
           return
         }
         try {
           await enqueue(payload)
         } catch {
-          toast.error("Error de red y no se pudo guardar offline. Intenta más tarde.")
+          toast.error("Error de red y no se pudo guardar offline. Intenta más tarde.", { id: TOAST_ID })
           return
         }
         toast.warning(
           "Error de red. Tu PPA se ha guardado localmente y se enviará cuando vuelva la conexión.",
-          { duration: 6000 },
+          { duration: 6000, id: TOAST_ID },
         )
         showOfflineSaved()
       }
@@ -226,9 +233,10 @@ export function usePpaForm({
     const parsed = ppaSubmitSchema.safeParse(payload)
     if (!parsed.success) {
       setErrors(parsed.error.flatten().fieldErrors as Record<string, string[]>)
-      toast.error("Faltan respuestas obligatorias.")
+      toast.error("Faltan respuestas obligatorias.", { id: TOAST_ID })
       return
     }
+    toast.dismiss(TOAST_ID)
     const evaluation = evaluatePpa(buildAnswers())
     if (evaluation.stop) {
       setStopReasons(evaluation.reasons)
