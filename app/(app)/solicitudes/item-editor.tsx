@@ -42,6 +42,12 @@ interface ItemEditorProps {
   vehicles?:       VehicleOption[]
   /** Faena elegida en el formulario. */
   worksiteId?:     string
+  /**
+   * SRE-4 (M23): cuánto hay de este producto en la bodega de la faena, leído sin bloqueo al elegirlo.
+   * Sólo informa; `null`/ausente = no hay nada que decir (sin stock, o todavía no se sabe).
+   */
+  stockAvailable?: number | null
+  stockWorksiteName?: string
   readOnly:        boolean
   requestType?:    string
   maxFileSizeMb:   number
@@ -68,7 +74,7 @@ const NO_SPARE_PARTS: SparePartOption[] = []
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function ItemEditor({
-  item, idx, products, spareParts = NO_SPARE_PARTS, suppliers, workers, equipment, vehicles = [], worksiteId = "", readOnly, requestType, maxFileSizeMb,
+  item, idx, products, spareParts = NO_SPARE_PARTS, suppliers, workers, equipment, vehicles = [], worksiteId = "", stockAvailable = null, stockWorksiteName, readOnly, requestType, maxFileSizeMb,
   quotationRule, quotationNotice,
   onUpdate, onSelectVehicle = noop, onSelectWorkOrder = noop, onSelectProduct, onSelectSparePart, onSelectFreeProduct, onClearProduct, onUpdateAttr, onUpdateWorker,
   onRemove, canRemove,
@@ -335,6 +341,18 @@ export function ItemEditor({
         </div>
       )}
 
+      {/* SRE-4 (M23): lo que ya hay en bodega, a la vista apenas se elige el producto (y la talla), no
+          sólo en el aviso al enviar. Sólo informa: «Pedir entrega a bodega» aparece en ese aviso. */}
+      {!isQuotationType && item.productId && stockAvailable !== null && stockAvailable > 0 && (
+        <p className="ml-8 flex items-start gap-1.5 text-xs text-(--color-info-ink)" data-testid={`stock-glance-${item._key}`}>
+          <Package size={13} aria-hidden className="mt-px shrink-0" />
+          <span>
+            Hay <strong>{formatQty(stockAvailable, item.unitOfMeasure)}</strong> en la bodega{stockWorksiteName ? ` de ${stockWorksiteName}` : ""}
+            {stockCoverage(stockAvailable, Number(item.quantity))}
+          </span>
+        </p>
+      )}
+
       {/* Colaborador — para EPP (opcional, sugiere tallas) y para cualquier
           producto que lo exija (`requiresWorker`: vacunas y lo que venga).
           Se muestra también en consulta: la ficha de una solicitud enviada tiene
@@ -575,4 +593,10 @@ export function ItemEditor({
       )}
     </div>
   )
+}
+
+/** «· alcanza para lo que pides» / «· cubre una parte»: sólo cuando ya hay una cantidad escrita. */
+function stockCoverage(available: number, requested: number): string {
+  if (!Number.isFinite(requested) || requested <= 0) return ""
+  return available >= requested ? " · alcanza para lo que pides" : " · cubre una parte de lo que pides"
 }

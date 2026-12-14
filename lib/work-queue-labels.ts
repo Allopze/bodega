@@ -3,6 +3,7 @@
  */
 import type { OperationalModule, WorkPriority } from "./work-queue.types"
 import { REQUEST_STATE_META, ITEM_STATE_META } from "@/components/states/state-badge"
+import { formatDate } from "./utils"
 
 /** Rótulo visible de cada módulo de la cola operacional. */
 export const OPERATIONAL_MODULE_LABELS: Record<OperationalModule, string> = {
@@ -179,8 +180,10 @@ export function requestNextAction(requestStatus: string, statuses: string[]): st
   // A-17: nombraban un módulo en lugar de un siguiente paso. Decisión de producto
   // (2026-10-05): "etapa + qué falta", sin personas ni roles. La plataforma no
   // envía las OC al proveedor: la acción es emitirla.
-  if (statuses.some((status) => ["approved", "pending_purchase"].includes(status))) return "Falta crear la orden de compra."
-  if (statuses.some((status) => status === "in_purchase_order")) return "Falta emitir la OC."
+  // F42: «OC» sola no le dice nada a quien pide; la primera vez que aparece se
+  // escribe completa. Sigue impersonal: dice qué falta, no quién lo hace.
+  if (statuses.some((status) => ["approved", "pending_purchase"].includes(status))) return "Falta crear la orden de compra (OC)."
+  if (statuses.some((status) => status === "in_purchase_order")) return "Falta emitir la orden de compra (OC)."
   // ADQ-10: vocabulario canónico (ver state-badge.tsx): "Pendiente de recepción".
   if (statuses.some((status) => ["purchased", "partially_received"].includes(status))) return "Falta que lleguen los ítems del proveedor."
   if (statuses.some((status) => ["partially_office_received", "office_received"].includes(status))) return "Falta despachar los ítems a faena."
@@ -199,4 +202,41 @@ export function requestCurrentStage(requestStatus: string, statuses: string[]): 
   if (statuses.some((status) => ["purchased", "partially_office_received", "office_received", "partially_received", "received"].includes(status))) return "Recepción"
   if (statuses.some((status) => ["partially_delivered", "delivered"].includes(status))) return "Entrega"
   return requestStatus === "closed" ? "Entrega" : "Solicitado"
+}
+
+/**
+ * Estados de ítem que `requestCurrentStage` agrupa en cada etapa. Sirven para
+ * saber QUÉ ítems son los que esperan en la etapa actual de la solicitud (la
+ * primera incompleta) y medir desde cuándo.
+ */
+export const STAGE_ITEM_STATUSES: Readonly<Record<string, readonly string[]>> = {
+  "Aprobación": ["requested"],
+  "Compra":     ["approved", "pending_purchase", "in_purchase_order"],
+  "Recepción":  ["purchased", "partially_office_received", "office_received", "partially_received", "received"],
+  "Entrega":    ["partially_delivered", "delivered"],
+}
+
+/**
+ * Estados de ítem en los que ya hay una OC viva y la mercadería todavía no llegó
+ * a faena: ahí tiene sentido anunciar la llegada estimada de la OC.
+ */
+export const ARRIVAL_PENDING_ITEM_STATUSES: readonly string[] = [
+  "in_purchase_order", "purchased", "partially_office_received", "office_received", "partially_received",
+]
+
+/**
+ * «En esta etapa desde el 05-12-2026 · llegada estimada 22-12-2026». Las fechas
+ * llegan como día civil `YYYY-MM-DD`. `short` deja sólo día y mes, para celdas
+ * de tabla. `null` si no hay nada que decir.
+ */
+export function formatStageNote(
+  stageSince: string | null | undefined,
+  estimatedArrival: string | null | undefined,
+  variant: "long" | "short" = "long",
+): string | null {
+  const day = (plain: string) => (variant === "short" ? formatDate(plain).slice(0, 5) : formatDate(plain))
+  const parts: string[] = []
+  if (stageSince) parts.push(variant === "short" ? `Desde ${day(stageSince)}` : `En esta etapa desde el ${day(stageSince)}`)
+  if (estimatedArrival) parts.push(variant === "short" ? `llega ${day(estimatedArrival)}` : `llegada estimada ${day(estimatedArrival)}`)
+  return parts.length > 0 ? parts.join(" · ") : null
 }

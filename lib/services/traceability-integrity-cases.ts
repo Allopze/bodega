@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, isNotNull, isNull, like, sql } from "drizzle-orm"
 import type { Session } from "next-auth"
 import { db } from "@/db"
 import {
@@ -12,12 +12,14 @@ import {
   purchaseRequests,
   receiptItems,
   receipts,
+  statusHistory,
   traceabilityIntegrityCases,
   traceabilityIntegrityResolutions,
 } from "@/db/schema"
 import { resolveWorksiteScope, type WorksiteScope } from "@/lib/auth/scope"
 import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
+import { parseStockCoverDeliveryCode, STOCK_COVER_REASON_PREFIX } from "@/lib/services/item-state-module/stock-cover"
 import {
   detectTraceabilityIntegrity,
   type TraceabilityIntegrityFinding,
@@ -111,7 +113,7 @@ async function scanForScope(resolved: WorksiteScope, actor: ScanActor): Promise<
   if (itemRows.length === 0) return { findings: [], recordedCount: 0, reopenedCount: 0 }
   const itemIds = itemRows.map((item) => item.requestItemId)
 
-  const [orderRows, receiptRows, deliveryRows] = await Promise.all([
+  const [orderRows, receiptRows, deliveryRows, stockCoverRows] = await Promise.all([
     db
       .select({
         requestItemId: purchaseOrderItems.requestItemId,
@@ -141,6 +143,7 @@ async function scanForScope(resolved: WorksiteScope, actor: ScanActor): Promise<
         requestItemId: deliveryItems.requestItemId,
         quantity: deliveryItems.quantity,
         deliveredAt: deliveries.deliveredAt,
+        deliveryCode: deliveries.code,
       })
       .from(deliveryItems)
       .innerJoin(deliveries, eq(deliveryItems.deliveryId, deliveries.id))
@@ -149,7 +152,28 @@ async function scanForScope(resolved: WorksiteScope, actor: ScanActor): Promise<
         isNotNull(deliveryItems.requestItemId),
         inArray(deliveryItems.requestItemId, itemIds),
       )),
+    // SRE-2: las líneas que cerró el stock de bodega, con la entrega que las cerró. Es la marca
+    // que deja `deliverItemFromStockTx` en el historial del ítem; sin ella esa entrega parecería un
+    // exceso sobre lo recibido en faena (que es cero) y el libro se llenaría de falsos casos.
+    db
+      .select({ requestItemId: statusHistory.entityId, reason: statusHistory.reason })
+      .from(statusHistory)
+      .where(and(
+        eq(statusHistory.entityType, "request_item"),
+        eq(statusHistory.toStatus, "delivered"),
+        like(statusHistory.reason, `${STOCK_COVER_REASON_PREFIX}%`),
+        inArray(statusHistory.entityId, itemIds),
+      )),
   ])
+
+  const stockCoverCodesByItem = new Map<string, Set<string>>()
+  for (const row of stockCoverRows) {
+    const code = parseStockCoverDeliveryCode(row.reason)
+    if (!code) continue
+    const codes = stockCoverCodesByItem.get(row.requestItemId) ?? new Set<string>()
+    codes.add(code)
+    stockCoverCodesByItem.set(row.requestItemId, codes)
+  }
 
   const itemById = new Map<string, TraceabilityIntegrityItem>(itemRows.map((item) => [item.requestItemId, {
     ...item,
@@ -185,7 +209,13 @@ async function scanForScope(resolved: WorksiteScope, actor: ScanActor): Promise<
     if (!row.requestItemId) continue
     const item = itemById.get(row.requestItemId)
     if (!item) continue
-    item.deliveries.push({ quantity: row.quantity, deliveredAt: row.deliveredAt })
+    item.deliveries.push({
+      quantity: row.quantity,
+      deliveredAt: row.deliveredAt,
+      // Sólo la entrega que nombra la marca: una entrega normal posterior a una cobertura anulada
+      // sigue sujeta al detector.
+      ...(stockCoverCodesByItem.get(row.requestItemId)?.has(row.deliveryCode) ? { stockCover: true } : {}),
+    })
   }
 
   const findings = detectTraceabilityIntegrity({ items: [...itemById.values()] })

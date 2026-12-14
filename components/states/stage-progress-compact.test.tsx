@@ -30,6 +30,21 @@ describe("StageProgressCompact", () => {
     expect(line?.getAttribute("title")).toBe("Compra: Falta emitir la OC.")
   })
 
+  it("agrega desde cuándo espera y cuándo llega, en corto a la vista y completo para lectores (F42)", () => {
+    const { container } = render(<StageProgressCompact progress={progress({ stageSince: "2026-12-05", estimatedArrival: "2026-12-22" })} />)
+    const lines = container.querySelectorAll("p")
+    expect(lines[1]?.textContent).toBe("Desde 05-12 · llega 22-12")
+    expect(lines[1]?.getAttribute("title")).toBe("En esta etapa desde el 05-12-2026 · llegada estimada 22-12-2026")
+    expect(screen.getByRole("img", {
+      name: "Etapa 3 de 5: Compra. Falta emitir la OC. En esta etapa desde el 05-12-2026 · llegada estimada 22-12-2026.",
+    })).toBeTruthy()
+  })
+
+  it("sin fechas no agrega la segunda línea", () => {
+    const { container } = render(<StageProgressCompact progress={progress({})} />)
+    expect(container.querySelectorAll("p")).toHaveLength(1)
+  })
+
   it("distingue completada / actual / pendiente por forma, no sólo por color", () => {
     const { container } = render(<StageProgressCompact progress={progress({})} />)
     const nodes = Array.from(container.querySelectorAll("ol > li > span:first-child"))

@@ -9,7 +9,7 @@ import { TableRow, TableCell, TableCellNum } from "@/components/ui/table"
 import { StateBadge, MetaBadge, type StateMetaInput } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { PriorityBadge } from "@/components/ui/priority-badge"
-import { formatDate } from "@/lib/utils"
+import { formatDate, formatQty } from "@/lib/utils"
 import type { PendingPurchaseItem, PendingPurchaseItemStage, PendingPurchaseRequest } from "@/lib/services/purchasing"
 import { UnavailableItemDialog } from "./unavailable-item-dialog"
 
@@ -92,6 +92,13 @@ function ItemBreakdown({ items, requestCode, canMarkUnavailable }: { items: Pend
           )}
           {canMarkUnavailable && item.stage === "pending_order" && (
             <UnavailableItemDialog itemId={item.id} itemName={item.productName} requestCode={requestCode} fromNote={item.fromNote} />
+          )}
+          {/* SRE-10 (M23, D40): lo que ya hay en la bodega de la faena, antes de comprar. Sólo la cantidad. */}
+          {item.stage === "pending_order" && item.stockAvailable != null && item.stockAvailable > 0 && (
+            <span className="text-(--color-info-ink)" data-testid={`pending-stock-${item.id}`}>
+              en bodega: {formatQty(item.stockAvailable, item.unitOfMeasure)}
+              {item.stockAvailable >= item.quantity ? " · alcanza: revisa si basta con entregarlo" : " · cubre una parte"}
+            </span>
           )}
           {/* A5: la situación del ítem se representa una sola vez. El badge de
               etapa dice estrictamente más que su estado crudo ("Aprobado · sin

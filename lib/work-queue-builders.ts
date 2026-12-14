@@ -16,6 +16,7 @@ import {
 import {
   STAGES,
   itemStatusLabel, itemStageLabel, requestNextAction, requestCurrentStage,
+  STAGE_ITEM_STATUSES, ARRIVAL_PENDING_ITEM_STATUSES,
 } from "./work-queue-labels"
 import { formatQty } from "./utils"
 
@@ -27,6 +28,8 @@ export function buildRequestProgress(requestStatus: string, items: RequestProgre
     statusLabel:   itemStatusLabel(item.status),
     stageLabel:    itemStageLabel(item.status),
     attributes:    item.attributes ?? [],
+    statusSince:   item.statusSince ?? null,
+    estimatedArrival: item.estimatedArrival ?? null,
   }))
 
   const statuses = items.map((item) => item.status)
@@ -36,10 +39,25 @@ export function buildRequestProgress(requestStatus: string, items: RequestProgre
     ? STAGES.slice(0, currentIndex + 1)
     : STAGES.slice(0, currentIndex)
 
+  // F42: desde cuándo esperan en la etapa los ítems que la frenan y cuándo llega
+  // lo que está en compra. Sólo mientras la solicitud sigue en curso: una cerrada,
+  // cancelada, borrador o con todo resuelto no «espera» nada.
+  const waiting = items.filter((item) => STAGE_ITEM_STATUSES[currentStage]?.includes(item.status))
+  const inProgress = !["draft", "closed", "cancelled"].includes(requestStatus)
+    && statuses.some((status) => !["delivered", "rejected", "received"].includes(status))
+  const sinceDays = waiting.flatMap((item) => (item.statusSince ? [item.statusSince] : []))
+  const arrivalDays = waiting.flatMap((item) => (
+    item.estimatedArrival && ARRIVAL_PENDING_ITEM_STATUSES.includes(item.status) ? [item.estimatedArrival] : []
+  ))
+
   return {
     currentStage,
     completedStages,
     nextAction: requestNextAction(requestStatus, statuses),
+    // La fecha más antigua: es la de quien lleva más tiempo esperando.
+    stageSince: inProgress && sinceDays.length > 0 ? [...sinceDays].sort()[0]! : null,
+    // La más tardía: lo que falta para que llegue todo.
+    estimatedArrival: inProgress && arrivalDays.length > 0 ? [...arrivalDays].sort().at(-1)! : null,
     items: itemSummaries,
   }
 }

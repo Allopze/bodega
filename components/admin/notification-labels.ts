@@ -94,6 +94,7 @@ export const NOTIFICATION_TYPE_LABELS: Record<string, string> = {
   mant_correction_requested: "Corrección solicitada",
   request_item_stock_covered: "Línea cubierta con stock",
   mant_np_request_cancelled: "Compra de nota de pedido cancelada",
+  request_stock_delivery_asked: "Piden una entrega desde bodega",
 }
 
 /** Etiqueta del tipo de aviso. Un valor nuevo se humaniza, no se imprime en crudo. */

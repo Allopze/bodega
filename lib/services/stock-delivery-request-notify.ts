@@ -1,0 +1,91 @@
+import { and, eq, like } from "drizzle-orm"
+import { db } from "@/db"
+import { auditLog } from "@/db/schema"
+import { recordAudit } from "@/lib/audit"
+import { formatQty } from "@/lib/utils"
+import { logger } from "@/lib/logger"
+import { notifyManyUser } from "./notifications"
+import { resolveWorksiteOwners } from "./notification-owners"
+import { listStockCoverableRequestItems } from "./stock-cover-candidates"
+
+/** El motivo con que el historial de la solicitud registra el pedido: también es la marca que lo hace idempotente. */
+const ASKED_REASON = "Pidió entrega desde bodega"
+
+/**
+ * SRE-4 (M23): «Pedir entrega a bodega».
+ *
+ * Quien pide EPP y se entera de que ya hay en la bodega de su faena no tenía a quién pedírselo:
+ * el diálogo sólo le dejaba cancelar (y perder lo escrito) o seguir comprando. Con «Pedir entrega
+ * a bodega» la solicitud se crea igual —es contra ella que se entrega y se cierra (SRE-2)— y quienes
+ * entregan en esa faena (`deliveries:create`, `NOTICE_OWNER_RULES.deliveries_create`) reciben el
+ * aviso con el enlace a Entregas ya apuntando a la solicitud.
+ *
+ * Qué se avisa se lee DESPUÉS de crear la solicitud y no del aviso de stock que vio la persona: es
+ * lo que la bodega puede entregar completo ahora (la misma regla que ofrece Entregas). Si entre
+ * medias el stock dejó de alcanzar, no hay nada que pedir y no se avisa; la solicitud sigue su
+ * curso normal de aprobación y compra. Continuar con la compra sigue siendo posible sin motivo (D38).
+ *
+ * Llamar DESPUÉS del commit de la solicitud (`notifyAfterCommit`).
+ */
+export async function notifyWarehouseDeliveryRequest(args: {
+  requestId: string
+  requestCode: string
+  worksiteId: string
+  actorUserId: string
+  actorName: string
+}): Promise<void> {
+  try {
+    // Idempotente: una solicitud pide su entrega una sola vez. Repetir la llamada (un reintento, un
+    // doble envío que llegó hasta aquí) no duplica el registro ni el aviso.
+    const [already] = await db
+      .select({ id: auditLog.id })
+      .from(auditLog)
+      .where(and(
+        eq(auditLog.entityType, "purchase_request"),
+        eq(auditLog.entityId, args.requestId),
+        like(auditLog.reason, `${ASKED_REASON}%`),
+      ))
+      .limit(1)
+    if (already) return
+
+    const lines = await listStockCoverableRequestItems({ worksiteIds: [args.worksiteId] }, { requestId: args.requestId })
+    const owners = lines.length === 0
+      ? []
+      : await resolveWorksiteOwners("deliveries_create", args.worksiteId, { exclude: [args.actorUserId] })
+
+    // El pedido queda en el historial de la solicitud aunque nadie pueda recibir el aviso: es lo que
+    // explica, después, por qué la solicitud se cerró con una entrega y no con una compra.
+    await recordAudit({
+      userId: args.actorUserId,
+      action: "update",
+      entityType: "purchase_request",
+      entityId: args.requestId,
+      entityCode: args.requestCode,
+      worksiteId: args.worksiteId,
+      newState: {
+        entregaPedidaABodega: true,
+        lineasQueElStockCubre: lines.map((line) => ({ requestItemId: line.requestItemId, productId: line.productId, quantity: line.quantity })),
+        avisados: owners.length,
+      },
+      reason: lines.length === 0
+        ? `${ASKED_REASON}, pero el stock ya no cubre ninguna línea completa`
+        : ASKED_REASON,
+    })
+    if (lines.length === 0 || owners.length === 0) return
+
+    const listed = lines.slice(0, 5).map((line) => `${formatQty(line.quantity, line.unitOfMeasure)} de «${line.productName}»`).join("; ")
+    const more = lines.length > 5 ? `; y ${lines.length - 5} más` : ""
+    await notifyManyUser(owners, {
+      type: "request_stock_delivery_asked",
+      title: `${args.requestCode}: piden una entrega desde bodega`,
+      body: `${args.actorName} pide que entreguen lo que ya hay en la bodega: ${listed}${more}. Entrégalo contra la solicitud y se cierra sin comprar.`,
+      entityType: "purchase_request",
+      entityId: args.requestId,
+      entityHref: `/entregas?${new URLSearchParams({ faena: args.worksiteId, solicitud: args.requestId, nueva: "1" }).toString()}`,
+      dedupeKey: `stock-delivery-asked:${args.requestId}`,
+    })
+  } catch (error) {
+    // El pedido es un aviso: la solicitud ya está creada y sigue su curso aunque éste falle.
+    logger.error("[notifyWarehouseDeliveryRequest]", error)
+  }
+}

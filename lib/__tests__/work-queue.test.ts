@@ -23,6 +23,7 @@ import {
   COMPLETED_RECEIPT_ORDER_STATUSES,
 } from "@/lib/work-queue"
 import type { OcProgressItem } from "@/lib/work-queue"
+import { formatStageNote } from "@/lib/work-queue-labels"
 
 // Estas etiquetas ahora leen del vocabulario canónico de StateBadge
 // (components/states/state-badge.tsx) — deben coincidir siempre con el badge.
@@ -87,11 +88,11 @@ describe("requestNextAction", () => {
   })
 
   it("has approved items (needs purchase)", () => {
-    expect(requestNextAction("approved", ["approved"])).toContain("compra")
+    expect(requestNextAction("approved", ["approved"])).toBe("Falta crear la orden de compra (OC).")
   })
 
   it("has in_purchase_order items", () => {
-    expect(requestNextAction("in_purchasing", ["in_purchase_order"])).toBe("Falta emitir la OC.")
+    expect(requestNextAction("in_purchasing", ["in_purchase_order"])).toBe("Falta emitir la orden de compra (OC).")
   })
 
   it("has purchased items (needs receipt)", () => {
@@ -216,6 +217,57 @@ describe("buildOcProgress", () => {
   it("never asks the receiving audience for the invoice", () => {
     const progress = buildOcProgress("received", [item(12)], "recepcion", { invoicePending: true })
     expect(progress?.nextAction).toBe("Orden recibida completamente.")
+  })
+})
+
+describe("buildRequestProgress — desde cuándo y llegada estimada (F42)", () => {
+  const item = (id: string, status: string, extra: { statusSince?: string | null; estimatedArrival?: string | null } = {}) =>
+    ({ id, productName: id, status, quantity: 1, unitOfMeasure: "unidad", ...extra })
+
+  it("la etapa se mide con el ítem que más espera dentro de ella (la fecha más antigua)", () => {
+    const result = buildRequestProgress("approved", [
+      item("a", "approved", { statusSince: "2026-12-08" }),
+      item("b", "pending_purchase", { statusSince: "2026-12-05" }),
+      // Un ítem de una etapa posterior no frena la actual.
+      item("c", "purchased", { statusSince: "2026-12-01" }),
+    ])
+    expect(result.currentStage).toBe("Compra")
+    expect(result.stageSince).toBe("2026-12-05")
+  })
+
+  it("anuncia la llegada estimada más tardía de lo que está en compra o en camino", () => {
+    const result = buildRequestProgress("in_purchasing", [
+      item("a", "in_purchase_order", { statusSince: "2026-12-05", estimatedArrival: "2026-12-14" }),
+      item("b", "in_purchase_order", { statusSince: "2026-12-06", estimatedArrival: "2026-12-22" }),
+    ])
+    expect(result.estimatedArrival).toBe("2026-12-22")
+    expect(result.items.map((i) => i.estimatedArrival)).toEqual(["2026-12-14", "2026-12-22"])
+  })
+
+  it("sin llegada estimada mientras el ítem sigue en aprobación", () => {
+    const result = buildRequestProgress("submitted", [
+      item("a", "requested", { statusSince: "2026-12-05", estimatedArrival: "2026-12-22" }),
+    ])
+    expect(result.stageSince).toBe("2026-12-05")
+    expect(result.estimatedArrival).toBeNull()
+  })
+
+  it("no inventa fechas sin dato, ni en borrador, ni con la solicitud cerrada", () => {
+    expect(buildRequestProgress("approved", [item("a", "approved")]).stageSince).toBeNull()
+    expect(buildRequestProgress("draft", [item("a", "draft", { statusSince: "2026-12-05" })]).stageSince).toBeNull()
+    const closed = buildRequestProgress("closed", [item("a", "delivered", { statusSince: "2026-12-05" })])
+    expect(closed.stageSince).toBeNull()
+    expect(closed.estimatedArrival).toBeNull()
+  })
+})
+
+describe("formatStageNote", () => {
+  it("escribe la nota larga y la corta", () => {
+    expect(formatStageNote("2026-12-05", "2026-12-14")).toBe("En esta etapa desde el 05-12-2026 · llegada estimada 14-12-2026")
+    expect(formatStageNote("2026-12-05", "2026-12-14", "short")).toBe("Desde 05-12 · llega 14-12")
+    expect(formatStageNote("2026-12-05", null)).toBe("En esta etapa desde el 05-12-2026")
+    expect(formatStageNote(null, "2026-12-14", "short")).toBe("llega 14-12")
+    expect(formatStageNote(null, null)).toBeNull()
   })
 })
 

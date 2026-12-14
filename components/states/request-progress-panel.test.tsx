@@ -80,4 +80,35 @@ describe("RequestProgressPanel", () => {
     expect(screen.queryByText("Recepción completada")).not.toBeInTheDocument()
     expect(screen.getAllByText("Recepción").length).toBeGreaterThan(0)
   })
+
+  it("dice desde cuándo está en la etapa y cuándo llega, en la cabecera y por ítem (F42)", () => {
+    const progress = {
+      currentStage: "Compra",
+      completedStages: ["Solicitado", "Aprobación"],
+      nextAction: "Falta emitir la orden de compra (OC).",
+      stageSince: "2026-12-05",
+      estimatedArrival: "2026-12-22",
+      items: [{
+        id: "item-1", productName: "Casco", quantityLabel: "2 unidades", stageLabel: "Compra",
+        statusLabel: "En OC", attributes: [], statusSince: "2026-12-05", estimatedArrival: "2026-12-22",
+      }],
+    } as RequestProgress
+
+    render(<RequestProgressPanel progress={progress} />)
+
+    expect(screen.getByText("En esta etapa desde el 05-12-2026 · llegada estimada 22-12-2026")).toBeInTheDocument()
+    expect(screen.getByText(/2 unidades · Compra · desde el 05-12-2026 · llegada estimada 22-12-2026/)).toBeInTheDocument()
+  })
+
+  it("sin fechas no agrega líneas vacías", () => {
+    const progress = {
+      currentStage: "Compra", completedStages: ["Solicitado", "Aprobación"], nextAction: "Falta crear la orden de compra (OC).",
+      items: [{ id: "i", productName: "Casco", quantityLabel: "2 unidades", stageLabel: "Compra", statusLabel: "Aprobado", attributes: [] }],
+    } as RequestProgress
+
+    render(<RequestProgressPanel progress={progress} />)
+
+    expect(screen.queryByText(/En esta etapa desde/)).toBeNull()
+    expect(screen.getByText("2 unidades · Compra")).toBeInTheDocument()
+  })
 })

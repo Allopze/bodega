@@ -74,6 +74,12 @@ export interface PendingItemOption {
   workOrderFolio?:        string | null
   /** Tipo de la solicitud de origen (`repuestos`, `epp`…): sólo `repuestos` se cataloga. */
   requestType?:           string
+  /**
+   * SRE-10 (M23, D40): cuánto hay de este producto en la bodega de la faena de la solicitud, SÓLO la
+   * cantidad agregada (lectura sin bloqueo): quien compra la ve aunque no tenga `warehouse:view_stock`.
+   * Sólo EPP u otro con algo en bodega; `null`/ausente = nada que decir.
+   */
+  stockAvailable?:        number | null
   /** Id del equipo de flota: ordena el buscador del catálogo (lo ya comprado para él, primero). */
   vehicleId?:             string | null
   /** N° de parte que escribió quien pidió (texto libre), para sugerir el repuesto y precargar el alta. */

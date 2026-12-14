@@ -163,6 +163,9 @@ export async function voidWorkerStockDelivery(
           totalDelivered: Number(remaining?.total ?? 0),
           receivedAtFaena: Number(receivedRow?.received ?? 0),
           reason: `Anulación de entrega ${delivery.code}`,
+          // SRE-2: si esta entrega cubrió la línea con stock, la anulación la reabre en el estado
+          // en que estaba (no hay recepción desde la cual recalcularla).
+          deliveryCode: delivery.code,
         })
       }
 

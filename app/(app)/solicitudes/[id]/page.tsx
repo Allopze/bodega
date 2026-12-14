@@ -36,6 +36,7 @@ import { ServiceQuotationPanel } from "../../servicios/quotation-panel"
 import { DuplicateButton } from "./duplicate-button"
 import { EntityTimeline } from "@/components/states/entity-timeline"
 import { RequestProgressPanel } from "@/components/states/request-progress-panel"
+import { loadItemStageInfo } from "@/lib/services/request-stage-info"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import {
@@ -405,10 +406,14 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
     const part = productId ? sparePartById.get(productId) : undefined
     return part ? sparePartFacts(part).map((fact) => ({ name: fact.label, value: fact.value })) : []
   }
+  // F42: desde cuándo está cada ítem en su etapa y cuándo llega su OC.
+  const stageInfo = await loadItemStageInfo(request.items)
   const progress = buildRequestProgress(
     request.status,
     request.items.map((item) => ({
       id:            item.id,
+      statusSince:   stageInfo.get(item.id)?.statusSince ?? null,
+      estimatedArrival: stageInfo.get(item.id)?.estimatedArrival ?? null,
       productName:   item.productId ? (productNameById.get(item.productId) ?? item.productNameFree ?? "Ítem solicitado") : (item.productNameFree ?? "Ítem solicitado"),
       status:        item.status,
       quantity:      item.quantity,

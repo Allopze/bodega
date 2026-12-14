@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, useCallback, useMemo, startTransition, useTransition } from "react"
-import { useRouter } from "next/navigation"
+import { useRouter, unstable_rethrow } from "next/navigation"
 import { toast } from "@/lib/toast"
 import { DELETABLE_REQUEST_STATUSES } from "@/lib/services/requests-delete.constants"
 import { isRequestCancellable } from "@/lib/services/requests-cancel.constants"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { useActionWatchers } from "@/lib/hooks/use-action-watchers"
 import { useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
+import { useLocalFormDraft } from "@/lib/hooks/use-local-form-draft"
+import { clearLocalFormDraft } from "@/lib/pwa/local-form-draft"
 import { keptValues } from "@/lib/validation/action-values"
 import { URGENCY_OPTS } from "./request-form.constants"
 import type { ActionState } from "@/lib/validation/operations"
@@ -13,16 +15,17 @@ import type { ItemRow, ProductOption, SparePartOption, WorksiteOption, SupplierO
 import { nanoid } from "@/lib/id"
 import { QUOTATION_TYPES, visibleRequestTypeOptions } from "@/lib/request-types"
 import type { RequestType } from "@/lib/request-types"
-import { saveDraft, submitRequest, cancelRequest, deleteRequestAction } from "./actions"
+import { saveDraft, submitRequest, cancelRequest, deleteRequestAction, getStockGlanceAction } from "./actions"
 import {
   applyPrefillAttributeValues, blankItemForType, buildAttrsFromProduct, buildRequestSummaryIssues,
   equipmentFromAttributes, evaluateRequestQuotations, parseAttributeOptions, parseEstimatedPrice,
-  quotationRuleHint, requestStatusLabel,
+  firstInvalidHeaderFieldId, quotationRuleHint, requestStatusLabel, suggestedRequiredDate,
 } from "./request-form.helpers"
 import { groupProductVariants } from "@/lib/products/variant-grouping"
 import { normalizeSizeLabel, suggestedWorkerSize } from "@/lib/products/product-size"
 import { closestVariant } from "./variant-selector.helpers"
 import { prefillPriceForPart } from "./spare-part-options"
+import { buildRequestDraftValues, readRequestDraft, requestDraftKey } from "./request-local-draft"
 
 const AUTOSAVE_INTERVAL_MS = 60_000
 
@@ -238,7 +241,7 @@ export function useRequestForm({
   worksites, products, workers, editRequest,
   userPermissions = [], initialRequestType, prefillItems, initialWorksiteId,
   vehicles = [], initialUrgency, quotationThresholdClp, servicesQuotationThresholdClp, quotationMinCount, attachedQuotationTotals,
-  spareParts = NO_SPARE_PARTS,
+  spareParts = NO_SPARE_PARTS, userId = null,
 }: {
   worksites: WorksiteOption[]; products: ProductOption[]; suppliers: SupplierOption[]; workers?: WorkerOption[]
   /**
@@ -268,6 +271,11 @@ export function useRequestForm({
   quotationMinCount?: number
   /** Totales de las cotizaciones ya guardadas en el borrador (ficha de la solicitud). */
   attachedQuotationTotals?: number[]
+  /**
+   * Dueño del borrador local de la solicitud nueva (OFF-3). Sin él no se guarda nada en el equipo; la ficha de una
+   * solicitud ya guardada tampoco lo usa: ahí manda el borrador del servidor.
+   */
+  userId?: string | null
 }) {
   const router = useRouter()
   const isEdit = !!editRequest
@@ -286,7 +294,21 @@ export function useRequestForm({
     && (editRequest.canCancel ?? (userPermissions.includes("requests:create") || userPermissions.includes("requests:view_all")))
 
   const [draftState, draftAction, draftPending] = useFormAction<FormActionState & { requestId?: string }>(saveDraft, { initialState: INITIAL_STATE })
-  const [submitState, submitAction] = useFormAction<ActionState>(submitRequest, { initialState: INITIAL_STATE })
+  // OFF-3: el envío que sale bien responde con un `redirect()`, que es lo único que confirma que la solicitud existe: ahí el
+  // borrador local ya no tiene nada que recuperar. Un fallo de red se relanza tal cual y el borrador se conserva.
+  const localDraftClearRef = useRef<() => void>(() => {})
+  const submitAndForgetLocalDraft = useCallback(async (prev: ActionState, formData: FormData): Promise<ActionState> => {
+    try {
+      return await submitRequest(prev, formData)
+    } catch (error) {
+      try { unstable_rethrow(error) } catch (control) {
+        localDraftClearRef.current()
+        throw control
+      }
+      throw error
+    }
+  }, [])
+  const [submitState, submitAction] = useFormAction<ActionState>(submitAndForgetLocalDraft, { initialState: INITIAL_STATE })
   const [cancelState, cancelAction] = useFormAction<ActionState>(cancelRequest, {
     initialState: INITIAL_STATE,
     keep: ["reason"],
@@ -297,9 +319,12 @@ export function useRequestForm({
   const [isDeleting, startDeleteTransition] = useTransition()
   const [isSaving, startSaveTransition] = useTransition()
   const [isSubmitting, startSubmitTransition] = useTransition()
+  // Se vuelve `true` al intentar enviar con problemas: desde ahí se marcan los campos y se lista todo lo que falta.
+  const [issuesShown, setIssuesShown] = useState(false)
+  const [revealTick, setRevealTick] = useState(0)
   // La misma clave acompaña el primer preflight y la decisión posterior. Así el
   // servidor puede hacer idempotente un doble clic o un reintento de red.
-  const [submissionKey] = useState(() => nanoid())
+  const [submissionKey, setSubmissionKey] = useState(() => nanoid())
   const [stockWarning, setStockWarning] = useState<EppStockWarning | null>(null)
   const submittedSnapshotRef = useRef<string | null>(null)
   const invalidateStockWarning = useCallback(() => {
@@ -320,16 +345,28 @@ export function useRequestForm({
     editRequest?.deliveryMode ?? (QUOTATION_TYPES.has(requestType) ? "directo_faena" : "via_oficina"),
   )
   const deliveryModeEditedRef = useRef(false)
-  const [requiredDate, setRequiredDateState] = useState(editRequest?.requiredDate ?? "")
+  // La fecha parte sugerida (hoy + plazo de la urgencia, en días hábiles) y sigue
+  // a la urgencia mientras la persona no la haya elegido. Un borrador ya guardado
+  // conserva la suya.
+  const [requiredDate, setRequiredDateState] = useState(() => editRequest?.requiredDate ?? suggestedRequiredDate(urgency))
+  const [requiredDateTouched, setRequiredDateTouched] = useState(false)
   const [notes, setNotesState] = useState(editRequest?.notes ?? "")
   const setRequestType = useCallback((value: string) => { invalidateStockWarning(); setRequestTypeState(value) }, [invalidateStockWarning])
-  const setUrgency = useCallback((value: string) => { invalidateStockWarning(); setUrgencyState(value) }, [invalidateStockWarning])
+  const setUrgency = useCallback((value: string) => {
+    invalidateStockWarning()
+    setUrgencyState(value)
+    if (!isEdit && !requiredDateTouched) setRequiredDateState(suggestedRequiredDate(value))
+  }, [invalidateStockWarning, isEdit, requiredDateTouched])
   const setDeliveryMode = useCallback((value: string) => {
     invalidateStockWarning()
     deliveryModeEditedRef.current = true
     setDeliveryModeState(value)
   }, [invalidateStockWarning])
-  const setRequiredDate = useCallback((value: string) => { invalidateStockWarning(); setRequiredDateState(value) }, [invalidateStockWarning])
+  const setRequiredDate = useCallback((value: string) => {
+    invalidateStockWarning()
+    setRequiredDateTouched(true)
+    setRequiredDateState(value)
+  }, [invalidateStockWarning])
   const setNotes = useCallback((value: string) => { invalidateStockWarning(); setNotesState(value) }, [invalidateStockWarning])
 
   // Repuestos conocidos: los iniciales más los que se van eligiendo del buscador.
@@ -436,6 +473,34 @@ export function useRequestForm({
    */
   const isQuotation = QUOTATION_TYPES.has(requestType)
 
+  /*
+   * SRE-4 (M23): cuánto hay en la bodega de la faena de los productos que se van eligiendo, a la
+   * vista en la fila del ítem y no sólo en el aviso al enviar (cuando ya se llenó todo). Sólo EPP y
+   * «otro», sólo mientras se edita. Sólo informa: lectura sin bloqueo, y el aviso de stock al
+   * enviar sigue siendo el que decide. La respuesta lleva su llave: una que llega después de
+   * cambiar de faena o de producto no se muestra (se descarta al leerla, sin limpiar estado).
+   */
+  // La llave es un texto: `items` cambia con cada tecla (cantidad, observación…) y un arreglo nuevo en cada
+  // render volvería a consultar al servidor en cada una. Con la llave sólo se consulta cuando cambia la faena
+  // o el conjunto de productos. Los ids son de nanoid o de catálogo: nunca llevan «|» ni «,».
+  const glanceKey = useMemo(() => {
+    const productIds = [...new Set(items.flatMap((item) => (item.productId ? [item.productId] : [])))].sort()
+    return isDraft && !isQuotation && worksiteId && productIds.length > 0 ? `${worksiteId}|${productIds.join(",")}` : null
+  }, [items, isDraft, isQuotation, worksiteId])
+  const [stockGlance, setStockGlance] = useState<{ key: string; worksiteName: string; byProduct: Record<string, number> } | null>(null)
+  useEffect(() => {
+    if (!glanceKey) return
+    let active = true
+    const separator = glanceKey.indexOf("|")
+    getStockGlanceAction({ worksiteId: glanceKey.slice(0, separator), productIds: glanceKey.slice(separator + 1).split(",") })
+      .then((result) => {
+        if (active && result.ok) setStockGlance({ key: glanceKey, worksiteName: result.worksiteName, byProduct: result.byProduct })
+      })
+      .catch(() => { /* Sólo informa: sin la cifra el formulario sigue igual. */ })
+    return () => { active = false }
+  }, [glanceKey])
+  const currentStockGlance = stockGlance && stockGlance.key === glanceKey ? stockGlance : null
+
   // ── Action-state watchers (toast on error / success) ──
   useActionWatchers({ submitState, cancelState, deleteState, router })
 
@@ -450,8 +515,13 @@ export function useRequestForm({
     // El despacho por defecto sigue al tipo mientras la persona no lo haya
     // elegido: repuestos y servicios van directo a faena, el resto vía oficina.
     // Una elección explícita no se pisa.
-    if (!deliveryModeEditedRef.current) {
-      setDeliveryModeState(QUOTATION_TYPES.has(requestType) ? "directo_faena" : "via_oficina")
+    // EPP y «otro» no muestran el campo (el despacho lo decide la jefatura al
+    // aprobar): no puede quedar un «directo a faena» elegido antes de cambiar de tipo.
+    if (!QUOTATION_TYPES.has(requestType)) {
+      setDeliveryModeState("via_oficina")
+      deliveryModeEditedRef.current = false
+    } else if (!deliveryModeEditedRef.current) {
+      setDeliveryModeState("directo_faena")
     }
   }, [requestType, isEdit])
 
@@ -723,6 +793,98 @@ export function useRequestForm({
     draftState, draftAction, draftPending,
   })
 
+  /*
+   * OFF-3 (M2/M27, D51): borrador local de la solicitud NUEVA. Lo tecleado sobrevive a una recarga o a una señal caída, en este
+   * equipo y por apertura (tipo + lo precargado). NO se envía solo y no lleva archivos: las cotizaciones se adjuntan de nuevo.
+   * Sólo sin `savedId`: una solicitud ya guardada en el servidor manda sobre la copia local.
+   */
+  const localDraftEnabled = !isEdit && !savedId && Boolean(userId)
+  // Sin dueño (o en la ficha) se lee una clave sin uso: leer con otro `userId` borraría el borrador de verdad.
+  const [localDraftKey] = useState(() => (isEdit || !userId ? "solicitud-sin-borrador-local" : requestDraftKey(requestType, prefillItems)))
+  const localDraft = useLocalFormDraft({ formKey: localDraftKey, userId: userId ?? "" })
+  const localDraftRef = useRef(localDraft)
+  useEffect(() => { localDraftRef.current = localDraft })
+  useEffect(() => { localDraftClearRef.current = () => localDraftRef.current.clear() }, [])
+
+  const draftSnapshot = JSON.stringify(buildRequestDraftValues({
+    worksiteId, requestType, urgency, deliveryMode, requiredDate, requiredDateTouched, notes, items, spareParts: knownSpareParts,
+  }))
+  // Cómo abrió el formulario: abrirlo no es «tener cambios», y «Descartar borrador» vuelve aquí.
+  const [pristine] = useState(() => ({
+    snapshot: draftSnapshot,
+    worksiteId, requestType, urgency, deliveryMode, requiredDate, items, spareParts: knownSpareParts,
+  }))
+  const localDraftEdited = draftSnapshot !== pristine.snapshot
+  const [lostQuotationFiles, setLostQuotationFiles] = useState(0)
+
+  // Guarda al teclear. Declarado ANTES del efecto de restauración: en el primer render (formulario sin tocar) no borra un
+  // borrador que el hook aún está leyendo.
+  const localDraftArmed = useRef(false)
+  useEffect(() => {
+    if (!localDraftEnabled) return
+    const draft = localDraftRef.current
+    if (localDraftEdited) draft.save(JSON.parse(draftSnapshot) as Record<string, unknown>, submissionKey)
+    else if (localDraftArmed.current) {
+      // Quien deshace todo lo tecleado no quiere recuperarlo después.
+      draft.clear()
+      draft.rearm()
+    }
+  }, [localDraftEnabled, localDraftEdited, draftSnapshot, submissionKey])
+  useEffect(() => { localDraftArmed.current = true }, [])
+
+  // Restaura una sola vez, cuando el hook leyó el borrador (tras hidratar, para que el HTML coincida).
+  const restoredLocalDraft = localDraft.restored
+  const localDraftRestoredRef = useRef(false)
+  useEffect(() => {
+    if (!localDraftEnabled || !restoredLocalDraft || localDraftRestoredRef.current) return
+    localDraftRestoredRef.current = true
+    const restored = readRequestDraft(restoredLocalDraft.values, restoredLocalDraft.submissionId, {
+      worksites, requestTypes: requestTypeOpts.map((option) => option.value), products, workers, vehicles, prefillItems, currentWorksiteId: worksiteId,
+    })
+    if (!restored) return
+    // Cambiar el tipo en un formulario nuevo vacía los ítems (repuestos/servicios): lo restaurado ya es el tipo vigente.
+    prevRequestTypeRef.current = restored.requestType
+    setRequestTypeState(restored.requestType)
+    if (restored.worksiteId) setWorksiteIdState(restored.worksiteId)
+    setUrgencyState(restored.urgency)
+    setDeliveryModeState(restored.deliveryMode)
+    deliveryModeEditedRef.current = restored.deliveryMode !== (QUOTATION_TYPES.has(restored.requestType) ? "directo_faena" : "via_oficina")
+    // La fecha elegida a mano cuenta como elegida (deja de seguir a la urgencia); la sugerida sigue sugerida.
+    if (restored.requiredDate !== null) setRequiredDate(restored.requiredDate)
+    else setRequiredDateState(suggestedRequiredDate(restored.urgency))
+    setNotesState(restored.notes)
+    setKnownSpareParts((prev) => [...prev, ...restored.spareParts.filter((part) => !prev.some((known) => known.id === part.id))])
+    setItems(restored.items)
+    setLostQuotationFiles(restored.lostQuotationFiles)
+    // El mismo id de envío: si la señal se cayó justo después de crear la solicitud, el reintento no la duplica.
+    if (restored.submissionId) setSubmissionKey(restored.submissionId)
+  }, [localDraftEnabled, restoredLocalDraft, worksites, requestTypeOpts, products, workers, vehicles, prefillItems, worksiteId, setRequiredDate])
+
+  const discardLocalDraft = useCallback(() => {
+    clearLocalFormDraft(localDraftKey)
+    localDraftRef.current.rearm()
+    invalidateStockWarning()
+    prevRequestTypeRef.current = pristine.requestType
+    deliveryModeEditedRef.current = false
+    setWorksiteIdState(pristine.worksiteId)
+    setRequestTypeState(pristine.requestType)
+    setUrgencyState(pristine.urgency)
+    setDeliveryModeState(pristine.deliveryMode)
+    setRequiredDateTouched(false)
+    setRequiredDateState(pristine.requiredDate)
+    setNotesState("")
+    setKnownSpareParts(pristine.spareParts)
+    setItems(pristine.items)
+    setLostQuotationFiles(0)
+    setIssuesShown(false)
+    setSubmissionKey(nanoid())
+  }, [localDraftKey, pristine, invalidateStockWarning])
+
+  // La solicitud ya existe en el servidor (se guardó el borrador): la copia local sobra y no debe revivir.
+  useEffect(() => {
+    if (!isEdit && savedId && userId) localDraftRef.current.clear()
+  }, [isEdit, savedId, userId])
+
   // All fields below form part of the server-side payload hash. Each editing
   // handler above invalidates the opaque confirmation before changing one of
   // these values, even if a later edit restores an earlier visible value.
@@ -737,16 +899,18 @@ export function useRequestForm({
     setStockWarning(warning)
   }, [submitState, directSubmissionSnapshot])
 
-  const buildDirectSubmitFormData = useCallback((confirmationToken?: string) => {
+  const buildDirectSubmitFormData = useCallback((confirmationToken?: string, options?: { askWarehouseDelivery?: boolean }) => {
     const formData = buildDraftFormData()
     formData.set("submissionKey", submissionKey)
     if (confirmationToken) formData.set("eppStockConfirmation", confirmationToken)
+    // SRE-4: sólo transporte (no entra en el hash del envío): avisa a bodega después de crear la solicitud.
+    if (options?.askWarehouseDelivery) formData.set("askWarehouseDelivery", "1")
     return formData
   }, [buildDraftFormData, submissionKey])
 
-  const submitDirectRequest = useCallback((confirmationToken?: string) => {
+  const submitDirectRequest = useCallback((confirmationToken?: string, options?: { askWarehouseDelivery?: boolean }) => {
     submittedSnapshotRef.current = directSubmissionSnapshot
-    startSubmitTransition(() => submitAction(buildDirectSubmitFormData(confirmationToken)))
+    startSubmitTransition(() => submitAction(buildDirectSubmitFormData(confirmationToken, options)))
   }, [buildDirectSubmitFormData, directSubmissionSnapshot, submitAction, startSubmitTransition])
 
   const dismissStockWarning = invalidateStockWarning
@@ -823,6 +987,9 @@ export function useRequestForm({
   const readOnly = !isDraft
   const itemsError = draftState.fieldErrors?.items?.[0] ?? submitState.fieldErrors?.items?.[0]
   const requiredDateError = draftState.fieldErrors?.requiredDate?.[0] ?? submitState.fieldErrors?.requiredDate?.[0]
+    ?? (issuesShown && !requiredDate ? "Indica la fecha requerida." : undefined)
+  const worksiteError = issuesShown && !worksiteId ? "Selecciona una faena." : undefined
+  const requiredDateSuggested = !isEdit && !requiredDateTouched && Boolean(requiredDate)
   const requestTypeLabel = requestTypeOpts.find((o) => o.value === requestType)?.label ?? requestType
   const urgencyLabel = URGENCY_OPTS.find((o) => o.value === urgency)?.label ?? urgency
   const worksiteLabel = worksites.find((w) => w.id === worksiteId)?.name ?? "Sin faena"
@@ -830,6 +997,21 @@ export function useRequestForm({
     worksiteId, requiredDate, items, requestType, notes, products, urgency, vehicles,
     quotationThresholdClp, servicesQuotationThresholdClp, quotationMinCount, attachedQuotationTotals,
   })
+  // Con el envío bloqueado se muestran TODOS los problemas a la vez (y se marcan
+  // sus campos), no sólo el primero en un aviso que desaparece. Desde el primer
+  // intento la lista sigue viva: cada problema se va al corregirlo.
+  const visibleIssues = issuesShown ? missingItems : []
+  const revealIssues = useCallback(() => {
+    setIssuesShown(true)
+    setRevealTick((tick) => tick + 1)
+  }, [setIssuesShown, setRevealTick])
+  useEffect(() => {
+    if (revealTick === 0) return
+    const target = firstInvalidHeaderFieldId({ worksiteId, requiredDate }) ?? "request-issues"
+    document.getElementById(target)?.focus()
+    // Sólo al intentar enviar: el foco no debe volver a saltar mientras se corrige.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealTick])
   // La misma regla que el panel de pendientes, para avisar bajo las cotizaciones del ítem.
   const quotationState = evaluateRequestQuotations({
     items, requestType, notes, urgency, vehicles, quotationThresholdClp,
@@ -848,8 +1030,9 @@ export function useRequestForm({
     requiredDate, setRequiredDate, notes, setNotes, items, requestTypeOpts,
     isEdit, isDraft, isQuotation, readOnly, savedId, dirty, lastSavedAt, hasRealContent,
     requestTypeLabel, urgencyLabel, worksiteLabel, missingItems, statusLabel,
-    itemsError, requiredDateError, submitMessage, submitOk,
-    stockWarning, dismissStockWarning, submitDirectRequest,
+    itemsError, requiredDateError, requiredDateSuggested, worksiteError, visibleIssues, revealIssues,
+    submitMessage, submitOk,
+    stockWarning, dismissStockWarning, submitDirectRequest, stockGlance: currentStockGlance,
     canDeleteRequest, canCancelRequest, deleteConfirmOpen, setDeleteConfirmOpen,
     isSaving, isSubmitting, isDeleting, draftPending,
     addItem, removeItem, updateItem, selectProduct, selectSparePart, selectFreeProduct, clearProduct,
@@ -858,5 +1041,9 @@ export function useRequestForm({
     buildDraftFormData, draftAction, submitAction, cancelAction, deleteAction, cancelKept,
     startSaveTransition, startSubmitTransition, startDeleteTransition, silentNavBack,
     pendingHref, setPendingHref, confirmLeave,
+    localDraft: {
+      status: localDraftEnabled ? localDraft.status : ("idle" as const),
+      savedAt: localDraft.savedAt, discard: discardLocalDraft, lostQuotationFiles,
+    },
   }
 }

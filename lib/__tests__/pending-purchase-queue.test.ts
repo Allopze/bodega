@@ -347,4 +347,56 @@ describe("cola de Compras — solicitudes aprobadas sin OC", () => {
     const [request] = await listPendingPurchaseRequests(undefined, { q: "SOL-COLA-0011" }, { limit: 50, offset: 0 })
     expect(request!.items[0]!.productName).toBe("Filtro de aceite · N° de parte: 1R-0750")
   })
+
+  // SRE-10 (M23, D40): Compras ve lo que ya hay en la bodega de la faena antes de comprar. Sólo la
+  // cantidad agregada, sólo de lo que todavía se compra y sólo en solicitudes de EPP u otro (las que una
+  // entrega desde bodega puede cerrar sin comprar).
+  describe("stock a la vista antes de comprar (SRE-10)", () => {
+    // Sin filtro: todo se lista junto, así un ítem de repuestos comparte la lectura con los de EPP del mismo producto.
+    const stockOf = async (code: string, itemId: string) => {
+      const requests = await listPendingPurchaseRequests(undefined, {}, { limit: 100, offset: 0 })
+      const request = requests.find((candidate) => candidate.code === code)
+      return request!.items.find((item) => item.id === itemId)?.stockAvailable
+    }
+
+    it("dice cuánto hay del producto en la bodega de la faena de la solicitud, y nada de otra faena", async () => {
+      await inMemoryDb.insert(schema.worksiteStock).values([
+        { id: "stk-cola-propia", worksiteId: WS, productId: "prod-cola", quantity: 7, minStock: 0, updatedAt: now },
+        { id: "stk-cola-ajena", worksiteId: WS_AJENA, productId: "prod-cola", quantity: 99, minStock: 0, updatedAt: now },
+      ])
+      await seedRequest("req-stk", "SOL-COLA-0012")
+      await seedItem("it-stk", "req-stk", { status: "approved" })
+      await seedRequest("req-stk-ajena", "SOL-COLA-0013", { worksiteId: WS_AJENA })
+      await seedItem("it-stk-ajena", "req-stk-ajena", { status: "approved" })
+
+      expect(await stockOf("SOL-COLA-0012", "it-stk")).toBe(7)
+      expect(await stockOf("SOL-COLA-0013", "it-stk-ajena")).toBe(99)
+    })
+
+    it("lo que ya no se compra (en una OC, por aprobar) no lleva la cifra", async () => {
+      await seedRequest("req-stk-oc", "SOL-COLA-0014")
+      await seedItem("it-stk-pend", "req-stk-oc", { status: "approved" })
+      await seedItem("it-stk-aprob", "req-stk-oc", { status: "requested", sortOrder: 1 })
+
+      expect(await stockOf("SOL-COLA-0014", "it-stk-pend")).toBe(7)
+      expect(await stockOf("SOL-COLA-0014", "it-stk-aprob")).toBeNull()
+    })
+
+    it("una solicitud que no es de EPP u otro, un ítem de texto libre o un producto sin stock no llevan la cifra", async () => {
+      await inMemoryDb.insert(schema.products).values({
+        id: "prod-cola-sin-stock", sku: "P-COLA-2", name: "Lente Cola", categoryId: "cat-cola",
+        unitOfMeasure: "unidad", isActive: true, createdAt: now, updatedAt: now,
+      })
+      await seedRequest("req-stk-tipo", "SOL-COLA-0015")
+      await inMemoryDb.update(schema.purchaseRequests).set({ requestType: "repuestos" }).where(eq(schema.purchaseRequests.id, "req-stk-tipo"))
+      await seedItem("it-stk-repuestos", "req-stk-tipo", { status: "approved" })
+      await seedRequest("req-stk-libre", "SOL-COLA-0016")
+      await seedItem("it-stk-libre", "req-stk-libre", { status: "approved", productId: null, name: "Ítem libre" })
+      await seedItem("it-stk-sin-stock", "req-stk-libre", { status: "approved", productId: "prod-cola-sin-stock", sortOrder: 1 })
+
+      expect(await stockOf("SOL-COLA-0015", "it-stk-repuestos")).toBeNull()
+      expect(await stockOf("SOL-COLA-0016", "it-stk-libre")).toBeNull()
+      expect(await stockOf("SOL-COLA-0016", "it-stk-sin-stock")).toBeNull()
+    })
+  })
 })

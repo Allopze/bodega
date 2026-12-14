@@ -122,4 +122,66 @@ describe("detectTraceabilityIntegrity", () => {
       excessQuantity: 5,
     }])
   })
+
+  // SRE-2 (D37): la entrega que cierra la línea con stock de bodega no tiene recepción en
+  // faena que la respalde —la respalda el stock—, así que no es un exceso.
+  describe("entrega que cubrió la línea con stock de bodega (SRE-2)", () => {
+    const withoutPurchase = { ...base, orderedQuantity: 0 }
+
+    it("no marca como exceso una entrega con stock sin recepción alguna", () => {
+      const findings = detectTraceabilityIntegrity({
+        items: [{
+          ...withoutPurchase,
+          receipts: [],
+          deliveries: [{ quantity: 2, deliveredAt: "2026-08-02T10:00:00Z", stockCover: true }],
+        }],
+      })
+
+      expect(findings).toEqual([])
+    })
+
+    it("sin la marca, la misma entrega sí es un exceso: el detector no se relajó", () => {
+      const findings = detectTraceabilityIntegrity({
+        items: [{
+          ...withoutPurchase,
+          receipts: [],
+          deliveries: [{ quantity: 2, deliveredAt: "2026-08-02T10:00:00Z" }],
+        }],
+      })
+
+      expect(findings).toMatchObject([{ code: "DELIVERY_EXCEEDS_FAENA_RECEIPT", excessQuantity: 2 }])
+    })
+
+    it("sólo exime la entrega marcada: una normal del mismo ítem sigue contando", () => {
+      const findings = detectTraceabilityIntegrity({
+        items: [{
+          ...base,
+          receipts: [{ quantityReceived: 1, locationType: "faena", worksiteId: "faena-1", receivedAt: "2026-08-01T10:00:00Z" }],
+          deliveries: [
+            { quantity: 2, deliveredAt: "2026-08-02T10:00:00Z", stockCover: true },
+            { quantity: 3, deliveredAt: "2026-08-03T10:00:00Z" },
+          ],
+        }],
+      })
+
+      // Recibido 1, entregado con respaldo de recepción 3: el exceso es 2. Los 2 cubiertos con stock no suman.
+      expect(findings).toMatchObject([{
+        code: "DELIVERY_EXCEEDS_FAENA_RECEIPT",
+        excessQuantity: 2,
+        snapshot: { delivered: 3, stockCoveredDelivered: 2, tracedDeliveryCount: 1 },
+      }])
+    })
+
+    it("no cuenta la entrega con stock como anterior a la primera recepción", () => {
+      const findings = detectTraceabilityIntegrity({
+        items: [{
+          ...base,
+          receipts: [{ quantityReceived: 2, locationType: "faena", worksiteId: "faena-1", receivedAt: "2026-08-05T10:00:00Z" }],
+          deliveries: [{ quantity: 2, deliveredAt: "2026-08-02T10:00:00Z", stockCover: true }],
+        }],
+      })
+
+      expect(findings).toEqual([])
+    })
+  })
 })

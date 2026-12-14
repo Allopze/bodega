@@ -18,6 +18,7 @@ import {
   DialogTitle, DialogDescription, DialogFooter, DialogClose,
 } from "@/components/ui/dialog"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { LocalDraftNotice } from "@/components/pwa/local-draft-notice"
 import { ItemEditor } from "./item-editor"
 import { editPendingRequestItem } from "./actions"
 import { URGENCY_OPTS } from "./request-form.constants"
@@ -88,19 +89,52 @@ interface RequestFormProps {
   quotationMinCount?: number
   /** Totales de las cotizaciones ya guardadas en el borrador; los pasa la ficha de la solicitud. */
   attachedQuotationTotals?: number[]
+  /** Dueño del borrador local de la solicitud nueva (OFF-3); sin él no se guarda nada en el equipo. */
+  userId?: string | null
+}
+
+/**
+ * Todo lo que impide enviar, junto y sin que desaparezca. Aparece al intentar
+ * enviar y se va vaciando a medida que se corrige cada punto; el foco llega acá
+ * cuando el problema no está en un campo del encabezado (ítems, cotizaciones).
+ */
+function RequestIssuesAlert({ issues }: { issues: string[] }) {
+  if (issues.length === 0) return null
+  return (
+    <div
+      id="request-issues" role="alert" tabIndex={-1}
+      className="rounded-[var(--radius)] border border-[var(--color-danger-line)] bg-[var(--color-danger-tint)] px-4 py-3 text-sm text-[var(--color-danger-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-danger-line)]"
+    >
+      <p className="flex items-center gap-1.5 font-medium">
+        <Warning size={14} aria-hidden />
+        {issues.length === 1 ? "Falta 1 cosa para enviar:" : `Faltan ${issues.length} cosas para enviar:`}
+      </p>
+      <ul className="mt-1.5 list-disc space-y-0.5 pl-5">
+        {issues.map((issue) => <li key={issue}>{issue}</li>)}
+      </ul>
+    </div>
+  )
 }
 
 function RequestFormHeader({
   worksiteId, requestType, urgency, deliveryMode, requiredDate, notes, readOnly,
-  worksites, requestTypeOpts, requiredDateError,
+  worksites, requestTypeOpts, requiredDateError, requiredDateSuggested, worksiteError,
   onWorksiteChange, onRequestTypeChange, onUrgencyChange, onDeliveryModeChange, onRequiredDateChange, onNotesChange,
 }: {
   worksiteId: string; requestType: string; urgency: string; deliveryMode: string; requiredDate: string; notes: string; readOnly: boolean
   worksites: WorksiteOption[]; requestTypeOpts: { value: string; label: string }[]
   requiredDateError?: string
+  /** La fecha es la sugerida por la urgencia y nadie la ha tocado. */
+  requiredDateSuggested?: boolean
+  worksiteError?: string
   onWorksiteChange: (v: string) => void; onRequestTypeChange: (v: string) => void
   onUrgencyChange: (v: string) => void; onDeliveryModeChange: (v: string) => void; onRequiredDateChange: (v: string) => void; onNotesChange: (v: string) => void
 }) {
+  // El despacho de EPP y «otro» lo decide la jefatura al aprobar: quien pide no
+  // lo elige (ni lo ve). Sólo repuestos y servicios, que llegan directo a faena,
+  // lo muestran.
+  const showDelivery = QUOTATION_TYPES.has(requestType as RequestType)
+
   if (readOnly) {
     const deliveryModeLabel = deliveryMode === "directo_faena"
       ? "Directo a faena (Urgencia/Directo)"
@@ -113,7 +147,7 @@ function RequestFormHeader({
           <SummaryLine label="Faena" value={worksites.find((worksite) => worksite.id === worksiteId)?.name ?? "Sin faena"} />
           <SummaryLine label="Tipo" value={requestTypeOpts.find((option) => option.value === requestType)?.label ?? requestType} />
           <SummaryLine label="Urgencia" value={URGENCY_OPTS.find((option) => option.value === urgency)?.label ?? urgency} />
-          <SummaryLine label="Despacho sugerido" value={deliveryModeLabel} />
+          {showDelivery && <SummaryLine label="Despacho sugerido" value={deliveryModeLabel} />}
           <SummaryLine label="Fecha requerida" value={requiredDate ? formatDate(requiredDate) : "Pendiente"} muted={!requiredDate} />
         </dl>
         {notes.trim() && (
@@ -130,7 +164,7 @@ function RequestFormHeader({
     <section className="rounded-[var(--radius-2xl)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] p-5 space-y-4">
       <h2 className="text-h2 text-[var(--color-text)]">Datos de la solicitud</h2>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Field label="Faena" required htmlFor="worksiteId">
+        <Field label="Faena" required htmlFor="worksiteId" error={worksiteError}>
           <Select value={worksiteId} onValueChange={onWorksiteChange} disabled={readOnly}>
             <SelectTrigger id="worksiteId"><SelectValue placeholder="Selecciona una faena" /></SelectTrigger>
             <SelectContent>{worksites.map((w) => (<SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>))}</SelectContent>
@@ -151,17 +185,20 @@ function RequestFormHeader({
             <SelectContent>{URGENCY_OPTS.map((o) => (<SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>))}</SelectContent>
           </Select>
         </Field>
-        <Field label="Despacho sugerido" htmlFor="deliveryMode" helper={readOnly ? undefined : "Vía oficina (estándar) o Directo a faena (urgencia/volumen). La jefatura confirma al aprobar."}>
-          <Select value={deliveryMode} onValueChange={onDeliveryModeChange} disabled={readOnly}>
-            <SelectTrigger id="deliveryMode"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="via_oficina">Vía oficina (Estándar)</SelectItem>
-              <SelectItem value="directo_faena">Directo a faena (Urgencia/Directo)</SelectItem>
-            </SelectContent>
-          </Select>
-        </Field>
+        {showDelivery && (
+          <Field label="Despacho sugerido" htmlFor="deliveryMode" helper={readOnly ? undefined : "Vía oficina (estándar) o Directo a faena (urgencia/volumen). La jefatura confirma al aprobar."}>
+            <Select value={deliveryMode} onValueChange={onDeliveryModeChange} disabled={readOnly}>
+              <SelectTrigger id="deliveryMode"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="via_oficina">Vía oficina (Estándar)</SelectItem>
+                <SelectItem value="directo_faena">Directo a faena (Urgencia/Directo)</SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
+        )}
         <Field label="Fecha requerida" required htmlFor="requiredDate"
           error={requiredDateError}
+          helper={requiredDateSuggested ? "Sugerida según la urgencia. Cámbiala si la necesitas para otro día." : undefined}
         >
           <DatePicker id="requiredDate" name="requiredDate" value={requiredDate} onChange={onRequiredDateChange} disabled={readOnly} />
         </Field>
@@ -176,7 +213,7 @@ function RequestFormHeader({
 function ItemsSection({
   items, requestType, requestTypeLabel: _requestTypeLabel, readOnly, savedId, itemsError,
   products, spareParts, suppliers, workers, equipment, maxFileSizeMb, units,
-  worksiteId, vehicles = [], quotationRule, quotationNotice,
+  worksiteId, vehicles = [], quotationRule, quotationNotice, stockGlance = null,
   editableItemIds = [],
   onAdd, onRemove, onUpdate, onSelectVehicle, onSelectWorkOrder, onSelectProduct, onSelectFreeProduct, onSelectSparePart, onClearProduct, onUpdateAttr, onUpdateWorker,
 }: {
@@ -186,6 +223,8 @@ function ItemsSection({
   equipment?: EquipmentOption[]; maxFileSizeMb: number; units: readonly string[]
   worksiteId: string; vehicles?: VehicleOption[]
   quotationRule?: string; quotationNotice?: string | null
+  /** SRE-4: cuánto hay en la bodega de la faena de cada producto elegido (sólo lo que tiene algo). */
+  stockGlance?: { worksiteName: string; byProduct: Record<string, number> } | null
   onSelectVehicle: (key: string, vehicleId: string) => void; onSelectWorkOrder: (key: string, workOrderId: string) => void
   onAdd: () => void; onRemove: (key: string) => void; onUpdate: (key: string, patch: Partial<ItemRow>) => void
   onSelectProduct: (key: string, pid: string) => void; onSelectFreeProduct: (key: string, name: string) => void
@@ -302,6 +341,8 @@ function ItemsSection({
             <div key={item._key} className="space-y-2">
               <ItemEditor item={item} idx={idx} products={products} spareParts={spareParts} suppliers={suppliers} workers={readOnly && !isEditing ? undefined : workers} equipment={equipment}
                 vehicles={vehicles} worksiteId={worksiteId}
+                stockAvailable={item.productId ? stockGlance?.byProduct[item.productId] ?? null : null}
+                stockWorksiteName={stockGlance?.worksiteName}
                 readOnly={(readOnly && !isEditing) || isSavingItem} requestType={requestType} maxFileSizeMb={maxFileSizeMb}
                 quotationRule={quotationRule} quotationNotice={quotationNotice}
                 onUpdate={(patch) => onUpdate(item._key, patch)}
@@ -428,6 +469,7 @@ export function RequestForm({
   servicesQuotationThresholdClp,
   quotationMinCount,
   attachedQuotationTotals,
+  userId,
 }: RequestFormProps) {
   const form = useRequestForm({
     worksites,
@@ -447,9 +489,12 @@ export function RequestForm({
     servicesQuotationThresholdClp,
     quotationMinCount,
     attachedQuotationTotals,
+    userId,
   })
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false)
   const stockWarning = form.stockWarning
+  // SRE-4: hay algo que la bodega puede entregar completo: ofrece «Pedir entrega a bodega».
+  const coversSomething = stockWarning?.items.some((item) => item.coverage === "total") ?? false
 
   /**
    * El HTML que manda el servidor ya se ve y se deja escribir antes de que
@@ -467,6 +512,7 @@ export function RequestForm({
 
   const requestDetails = (
     <>
+      <RequestIssuesAlert issues={form.visibleIssues} />
       <RequestFormHeader
         worksiteId={form.worksiteId} requestType={form.requestType} urgency={form.urgency}
         deliveryMode={form.deliveryMode} requiredDate={form.requiredDate} notes={form.notes} readOnly={form.readOnly}
@@ -475,6 +521,8 @@ export function RequestForm({
         onUrgencyChange={form.setUrgency} onDeliveryModeChange={form.setDeliveryMode} onRequiredDateChange={form.setRequiredDate}
         onNotesChange={form.setNotes}
         requiredDateError={form.requiredDateError}
+        requiredDateSuggested={form.requiredDateSuggested}
+        worksiteError={form.worksiteError}
       />
       {QUOTATION_TYPES.has(form.requestType) && !form.readOnly && (
         <div className="flex items-start gap-2.5 rounded-[var(--radius)] border border-[var(--color-signal-line)] bg-[var(--color-signal-tint)] px-4 py-3">
@@ -495,6 +543,7 @@ export function RequestForm({
         units={units}
         worksiteId={form.worksiteId} vehicles={vehicles}
         quotationRule={form.quotationRule} quotationNotice={form.quotationNotice}
+        stockGlance={form.stockGlance}
         onSelectVehicle={form.selectVehicle} onSelectWorkOrder={form.selectWorkOrder}
         onAdd={form.addItem} onRemove={form.removeItem} onUpdate={form.updateItem}
         onSelectProduct={form.selectProduct} onSelectFreeProduct={form.selectFreeProduct} onSelectSparePart={form.selectSparePart}
@@ -526,7 +575,7 @@ export function RequestForm({
             // miraba: una cantidad vacía se enviaba igual (y llegaba al servidor
             // como 1). El envío es un acto único para EPP/otro, así que se corta acá.
             if (form.missingItems.length > 0) {
-              toast.error(form.missingItems[0]!)
+              form.revealIssues()
               return
             }
             // EPP/otro: un solo acto. Antes de crear, el servidor revisa el
@@ -547,6 +596,20 @@ export function RequestForm({
             </div>
           )}
           {requestDetails}
+          {/* D51: «guardado en este teléfono» no es «enviado». Sólo la solicitud nueva (sin copia en el servidor). */}
+          {(form.localDraft.status === "saved" || form.localDraft.status === "unavailable") && (
+            <div className="flex flex-wrap items-center gap-2">
+              <LocalDraftNotice status={form.localDraft.status} savedAt={form.localDraft.savedAt} />
+              {form.localDraft.status === "saved" && (
+                <Button type="button" variant="ghost" size="sm" onClick={form.localDraft.discard}>Descartar borrador</Button>
+              )}
+              {form.localDraft.lostQuotationFiles > 0 && (
+                <p role="status" className="text-xs text-[var(--color-warning-ink)]">
+                  Las cotizaciones adjuntas no se guardan en este teléfono: adjúntalas de nuevo.
+                </p>
+              )}
+            </div>
+          )}
           {form.isDraft && (
             <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--color-border)]">
               <Button type="button" variant="ghost" size="sm" onClick={() => {
@@ -596,7 +659,9 @@ export function RequestForm({
                 <DialogTitle>Hay EPP disponible en bodega</DialogTitle>
                 <DialogDescription>
                   Antes de crear la solicitud, revisa el stock físico disponible en {stockWarning.worksiteName}.
-                  Puedes cancelar para utilizarlo o continuar de forma explícita con la solicitud de compra.
+                  {coversSomething
+                    ? " Puedes pedirle a bodega que lo entregue —si cubre todo lo que pides, la solicitud se cierra sin comprar— o continuar con la compra; no hace falta explicar por qué."
+                    : " Puedes cancelar para utilizarlo o continuar con la solicitud de compra; no hace falta explicar por qué."}
                 </DialogDescription>
               </DialogHeader>
               <ul className="max-h-72 space-y-2 overflow-y-auto" aria-label="EPP con stock disponible">
@@ -634,9 +699,25 @@ export function RequestForm({
                 >
                   Cancelar y volver al formulario
                 </Button>
+                {/* SRE-4: la solicitud se crea igual (es contra ella que bodega entrega y se cierra) y
+                    quienes entregan en la faena reciben el aviso. Sólo si el stock cubre completa alguna
+                    línea: con cobertura parcial no hay nada que cerrar entregando. */}
+                {coversSomething && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    className="w-full sm:w-auto"
+                    loading={form.isSubmitting}
+                    disabled={form.isSubmitting}
+                    onClick={() => form.submitDirectRequest(stockWarning.confirmationToken, { askWarehouseDelivery: true })}
+                  >
+                    Pedir entrega a bodega
+                  </Button>
+                )}
                 <Button
                   type="button"
-                  variant="primary"
+                  variant={coversSomething ? "secondary" : "primary"}
                   size="sm"
                   className="w-full sm:w-auto"
                   loading={form.isSubmitting}
@@ -654,7 +735,7 @@ export function RequestForm({
           <form onSubmit={(e) => {
             e.preventDefault()
             if (form.missingItems.length > 0) {
-              toast.error(form.missingItems[0]!)
+              form.revealIssues()
               return
             }
             const fd = form.buildDraftFormData()

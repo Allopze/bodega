@@ -3,7 +3,7 @@ import type { ProductOption } from "./request-form.types"
 import { quotationRequirementMessage } from "@/lib/requests/quotation-requirement"
 import {
   buildAttrsFromProduct, blankItem, buildRequestSummaryIssues, evaluateRequestQuotations,
-  parseEstimatedPrice, quotationRuleHint,
+  firstInvalidHeaderFieldId, parseEstimatedPrice, quotationRuleHint, suggestedRequiredDate,
 } from "./request-form.helpers"
 
 function makeCotizacion(overrides: { totalAmount?: string; supplierId?: string; supplierNameFree?: string } = {}) {
@@ -296,5 +296,30 @@ describe("parseEstimatedPrice y quotationRuleHint", () => {
     expect(quotationRuleHint("repuestos", 500_000)).toContain("$500.000")
     expect(quotationRuleHint("servicios", null)).toMatch(/Mínimo 3 cotizaciones/)
     expect(quotationRuleHint("repuestos", 0)).toMatch(/Mínimo 3 cotizaciones/)
+  })
+})
+
+describe("suggestedRequiredDate", () => {
+  it("suma días hábiles según la urgencia (lunes 14-12-2026)", () => {
+    expect(suggestedRequiredDate("normal", "2026-12-14")).toBe("2026-12-23")
+    expect(suggestedRequiredDate("high", "2026-12-14")).toBe("2026-12-17")
+    expect(suggestedRequiredDate("critical", "2026-12-14")).toBe("2026-12-15")
+  })
+
+  it("salta fines de semana y feriados", () => {
+    expect(suggestedRequiredDate("critical", "2026-12-18")).toBe("2026-12-21") // viernes → lunes
+    expect(suggestedRequiredDate("critical", "2026-12-24")).toBe("2026-12-28") // 25-12 es feriado
+  })
+
+  it("una urgencia desconocida usa el plazo normal", () => {
+    expect(suggestedRequiredDate("otra", "2026-12-14")).toBe("2026-12-23")
+  })
+})
+
+describe("firstInvalidHeaderFieldId", () => {
+  it("apunta a la faena, luego a la fecha, y a nada si el encabezado está completo", () => {
+    expect(firstInvalidHeaderFieldId({ worksiteId: "", requiredDate: "" })).toBe("worksiteId")
+    expect(firstInvalidHeaderFieldId({ worksiteId: "ws-1", requiredDate: "" })).toBe("requiredDate")
+    expect(firstInvalidHeaderFieldId({ worksiteId: "ws-1", requiredDate: "2026-12-23" })).toBeNull()
   })
 })

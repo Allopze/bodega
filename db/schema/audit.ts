@@ -169,6 +169,7 @@ export type NotificationType =
   | "mant_correction_requested"  // piden corregir un registro firmado → el mecánico
   | "request_item_stock_covered" // el stock cubrió una línea de solicitud → quien la pidió
   | "mant_np_request_cancelled"   // se canceló la solicitud que compraba líneas de una nota → quien la pidió, el autor de la nota y, si no es quien resuelve, jefatura
+  | "request_stock_delivery_asked" // piden una entrega desde bodega para cubrir una solicitud → quienes entregan (deliveries:create) en la faena
 
 export const notifications = pgTable("notifications", {
   id:           text("id").primaryKey(),
