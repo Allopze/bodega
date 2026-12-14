@@ -7,6 +7,7 @@ import { lockWorkOrdersShare } from "./context"
 import { autoRejectionReason, autoRejectionTrail, rejectLineTx, workOrderEndOf } from "./line-rejection"
 import { loadPurchases } from "./lines"
 import { allPurchasesDead, isDeadPurchase, recalcNoteStatusTx } from "./status"
+import type { PartsNoteRejectedNotice } from "./notifications"
 import { writeTrail } from "./trail"
 
 /**
@@ -40,6 +41,7 @@ async function lockLines(tx: Tx, itemIds: readonly string[]) {
       workOrderStatus: mantWorkOrders.status,
       workOrderVoidReason: mantWorkOrders.voidReason,
       worksiteId: mantPartsNotes.worksiteId,
+      authorUserId: mantPartsNotes.requestedByUserId,
     })
     .from(mantPartsNoteItems)
     .innerJoin(mantPartsNotes, eq(mantPartsNotes.id, mantPartsNoteItems.noteId))
@@ -200,4 +202,38 @@ export async function unlinkNoteItemsFromRequestTx(tx: Tx, input: {
     touched.add(row.noteId)
   }
   for (const noteId of touched) await recalcNoteStatusTx(tx, noteId, { actorUserId: input.actorUserId })
+}
+
+/**
+ * «No se consigue» (A7, D35): Compras comprobó que el repuesto no existe y rechaza el ítem de la solicitud. Cada línea de nota que ese
+ * ítem compraba y a la que ya no le queda ningún comprador vivo se RECHAZA con el motivo (no vuelve a «pendiente»: eso era el callejón,
+ * jefatura la volvía a ver como nueva sin saber qué pasó). Jefatura puede reabrirla (`mant:np:reopen`, «Reabrir»). Se llama DESPUÉS de
+ * rechazar el ítem, con la misma regla de bloqueo que `unlinkNoteItemsFromRequestTx` (OT `FOR SHARE`, luego las líneas ordenadas por id).
+ * Con otra compra viva sobre la línea, o con la nota anulada, no hace nada. Devuelve los avisos al autor para enviarlos tras el commit.
+ */
+export async function rejectUnavailableNoteLinesTx(tx: Tx, input: {
+  noteItemIds: readonly string[]
+  actor: { userId: string; email?: string | null }
+  reason: string
+}): Promise<PartsNoteRejectedNotice[]> {
+  const itemIds = [...new Set(input.noteItemIds)]
+  if (itemIds.length === 0) return []
+  const rows = (await lockLines(tx, itemIds)).filter((row) => row.resolution === "en_compra" && row.noteStatus !== "anulada")
+  if (rows.length === 0) return []
+
+  const purchases = await loadPurchases(tx, rows.map((row) => row.itemId))
+  const notices: PartsNoteRejectedNotice[] = []
+  for (const row of rows) {
+    const liveness = (purchases.get(row.itemId) ?? []).map((purchase) => ({ itemStatus: purchase.status, requestStatus: purchase.requestStatus }))
+    if (!allPurchasesDead(liveness)) continue
+    await rejectLineTx(tx, {
+      itemId: row.itemId, noteId: row.noteId, code: row.code, noteWorksiteId: row.worksiteId, workOrderId: row.workOrderId,
+      resolution: "en_compra", description: row.description, quantity: Number(row.quantity),
+    }, { reason: input.reason, actor: input.actor, extra: { cause: "no_se_consigue", previousResolution: "en_compra" } })
+    notices.push({
+      noteId: row.noteId, noteItemId: row.itemId, code: row.code, workOrderId: row.workOrderId, description: row.description,
+      reason: input.reason, authorUserId: row.authorUserId, actorUserId: input.actor.userId,
+    })
+  }
+  return notices
 }

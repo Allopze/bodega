@@ -1,0 +1,82 @@
+// @vitest-environment jsdom
+/**
+ * «No se consigue» en la cola de Compras (A7, NP-10, D35): el botón sale sólo en los ítems «Aprobado · sin OC», sólo a quien arma OC, y
+ * el diálogo explica qué pasa con la nota de pedido y exige el motivo.
+ */
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+const actions = vi.hoisted(() => ({ markItemUnavailableAction: vi.fn(async (_prev: unknown, _data: FormData) => ({ ok: true, message: "Listo" })) }))
+vi.mock("./actions/unavailable-item", () => actions)
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(""),
+  usePathname: () => "/compras",
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
+}))
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+
+import { PendingPurchaseList } from "./pending-purchase-list"
+import type { PendingPurchaseRequest } from "@/lib/services/purchasing"
+
+afterEach(() => { cleanup(); actions.markItemUnavailableAction.mockClear() })
+
+const baseItem = {
+  productName: "Filtro de aceite", productSku: null, quantity: 2, unitOfMeasure: "unidad", status: "approved",
+  orderCode: null, orderId: null, supplierName: null, vehicleLabel: null,
+}
+const REQUEST: PendingPurchaseRequest = {
+  id: "req-1", code: "REP-2026-0001", status: "approved", urgency: "normal", requestType: "repuestos", worksiteId: "ws-1",
+  worksiteName: "Faena Norte", requesterName: "Aprobador", date: "2026-12-10", pendingItemCount: 1, supplierNames: [],
+  items: [
+    { ...baseItem, id: "ri-1", stage: "pending_order", fromNote: true },
+    { ...baseItem, id: "ri-2", productName: "Correa", stage: "in_order", orderCode: "OC-2026-0001", orderId: "oc-1", fromNote: false },
+  ],
+}
+
+function renderList(canCreate: boolean, request: PendingPurchaseRequest = REQUEST) {
+  render(<PendingPurchaseList requests={[request]} pendingItemCount={1} requestCount={1} canCreate={canCreate} />)
+  // La tabla y la tarjeta móvil comparten la fila abierta: el desglose existe dos veces en el DOM.
+  fireEvent.click(screen.getByRole("button", { name: "Ver ítems de REP-2026-0001" }))
+}
+
+const unavailableButtons = () => screen.queryAllByRole("button", { name: /^No se consigue/ })
+const openDialogOf = (name: string) => fireEvent.click(screen.getAllByRole("button", { name })[0]!)
+
+describe("PendingPurchaseList — «No se consigue»", () => {
+  it("ofrece el botón sólo en el ítem aprobado sin OC", () => {
+    renderList(true)
+    const names = unavailableButtons().map((button) => button.getAttribute("aria-label"))
+    expect(names.length).toBeGreaterThan(0)
+    expect(new Set(names)).toEqual(new Set(["No se consigue Filtro de aceite de REP-2026-0001"]))
+  })
+
+  it("no lo ofrece a quien no arma órdenes de compra", () => {
+    renderList(false)
+    expect(unavailableButtons()).toHaveLength(0)
+  })
+
+  it("el diálogo dice qué pasa con la nota de pedido y envía ítem y motivo", async () => {
+    renderList(true)
+    openDialogOf("No se consigue Filtro de aceite de REP-2026-0001")
+
+    const dialog = await screen.findByRole("dialog", { name: "¿No se consigue «Filtro de aceite»?" })
+    expect(dialog).toHaveTextContent("su línea queda rechazada con el motivo")
+    expect(dialog).toHaveTextContent("jefatura puede reabrirla")
+
+    fireEvent.change(screen.getByLabelText(/Motivo/), { target: { value: "El proveedor lo descontinuó y no hay alternativa" } })
+    fireEvent.click(screen.getByRole("button", { name: "No se consigue" }))
+
+    await waitFor(() => expect(actions.markItemUnavailableAction).toHaveBeenCalledTimes(1))
+    const data = actions.markItemUnavailableAction.mock.calls[0]![1]
+    expect(data.get("itemId")).toBe("ri-1")
+    expect(data.get("reason")).toBe("El proveedor lo descontinuó y no hay alternativa")
+  })
+
+  it("un ítem que no viene de una nota no promete nada sobre notas", async () => {
+    renderList(true, { ...REQUEST, items: [{ ...baseItem, id: "ri-3", stage: "pending_order", fromNote: false }] })
+    openDialogOf("No se consigue Filtro de aceite de REP-2026-0001")
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog).not.toHaveTextContent("nota de pedido")
+    expect(dialog).toHaveTextContent("Quien pidió recibe el aviso con el motivo")
+  })
+})

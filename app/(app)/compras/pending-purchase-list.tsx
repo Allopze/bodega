@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { PriorityBadge } from "@/components/ui/priority-badge"
 import { formatDate } from "@/lib/utils"
 import type { PendingPurchaseItem, PendingPurchaseItemStage, PendingPurchaseRequest } from "@/lib/services/purchasing"
+import { UnavailableItemDialog } from "./unavailable-item-dialog"
 
 /**
  * La cola de Compras: solicitudes aprobadas que todavía necesitan OC.
@@ -61,7 +62,7 @@ function newOrderHref(request: PendingPurchaseRequest) {
   return `/compras/nueva?faena=${encodeURIComponent(request.worksiteId)}&solicitud=${encodeURIComponent(request.id)}`
 }
 
-function ItemBreakdown({ items }: { items: PendingPurchaseItem[] }) {
+function ItemBreakdown({ items, requestCode, canMarkUnavailable }: { items: PendingPurchaseItem[]; requestCode: string; canMarkUnavailable: boolean }) {
   const sorted = [...items].sort(
     (a, b) => STAGE_ORDER.indexOf(a.stage) - STAGE_ORDER.indexOf(b.stage),
   )
@@ -88,6 +89,9 @@ function ItemBreakdown({ items }: { items: PendingPurchaseItem[] }) {
           )}
           {item.stage === "pending_order" && item.supplierName && (
             <span className="text-(--color-text-subtle)">sugerido: {item.supplierName}</span>
+          )}
+          {canMarkUnavailable && item.stage === "pending_order" && (
+            <UnavailableItemDialog itemId={item.id} itemName={item.productName} requestCode={requestCode} fromNote={item.fromNote} />
           )}
           {/* A5: la situación del ítem se representa una sola vez. El badge de
               etapa dice estrictamente más que su estado crudo ("Aprobado · sin
@@ -250,7 +254,7 @@ export function PendingPurchaseList({
                 <TableRow key={`${request.id}-items`}>
                   <TableCell colSpan={COLUMNS.length} className="bg-(--color-surface-2) py-3">
                     <div id={`items-${request.id}`}>
-                      <ItemBreakdown items={request.items} />
+                      <ItemBreakdown items={request.items} requestCode={request.code} canMarkUnavailable={canCreate} />
                     </div>
                   </TableCell>
                 </TableRow>
@@ -294,7 +298,7 @@ export function PendingPurchaseList({
               </Button>
               {open && (
                 <div id={`items-m-${request.id}`} className="mt-2">
-                  <ItemBreakdown items={request.items} />
+                  <ItemBreakdown items={request.items} requestCode={request.code} canMarkUnavailable={canCreate} />
                 </div>
               )}
               {canCreate && (
