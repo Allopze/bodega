@@ -15,9 +15,13 @@ import {
   QUALITY_DRAFT_KEY,
   QUALITY_ID,
   evaluatedCount,
+  markAllMeet,
+  pendingCriterionIds,
   qualityBlockers,
   qualityPayload,
   readQualityDraft,
+  restorableCriterionIds,
+  undoMarkAllMeet,
   type QualityDecision,
   type QualityResult,
 } from "./rules"
@@ -38,11 +42,23 @@ export function QualityReviewForm({ ws }: { ws: Re20WorkspaceApi }) {
   const [notesOpen, setNotesOpen] = useState<ReadonlySet<string>>(new Set())
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
+  // IR-13: los criterios que «Todo cumple» marcó, para poder deshacerlo.
+  const [markedByBulk, setMarkedByBulk] = useState<readonly string[]>([])
+  const pending = pendingCriterionIds(draft)
+  const restorable = restorableCriterionIds(draft, markedByBulk)
   const needsObservation = draft.decision !== null && draft.decision !== "approved"
 
   const save = (next: typeof draft) => ws.setExtra(QUALITY_DRAFT_KEY, next)
   const setResult = (id: string, result: QualityResult) => save({ ...draft, criteria: { ...draft.criteria, [id]: { ...draft.criteria[id], result } } })
   const setNote = (id: string, observation: string) => save({ ...draft, criteria: { ...draft.criteria, [id]: { ...draft.criteria[id], observation } } })
+  const markAll = () => {
+    setMarkedByBulk(pending)
+    save(markAllMeet(draft, pending))
+  }
+  const undoMarkAll = () => {
+    save(undoMarkAllMeet(draft, markedByBulk))
+    setMarkedByBulk([])
+  }
 
   async function send() {
     if (blockers.length > 0 || busy) return
@@ -70,6 +86,17 @@ export function QualityReviewForm({ ws }: { ws: Re20WorkspaceApi }) {
         complete={evaluated === RE20_QUALITY_CRITERIA.length}
         defaultOpen
       >
+        {(pending.length > 0 || restorable.length > 0) && (
+          <div className="flex flex-wrap items-center gap-2 pb-3">
+            {pending.length > 0 && (
+              <Button type="button" size="sm" variant="secondary" onClick={markAll}>Todo cumple ({pending.length})</Button>
+            )}
+            {restorable.length > 0 && (
+              <Button type="button" size="sm" variant="ghost" onClick={undoMarkAll}>Deshacer ({restorable.length})</Button>
+            )}
+            <p className="text-xs text-[var(--color-text-muted)]">Marca «Cumple» solo en los que aún no evaluaste. Después corrige las excepciones y elige la decisión.</p>
+          </div>
+        )}
         <ol className="divide-y divide-[var(--color-border)] border-y border-[var(--color-border)]">
           {RE20_QUALITY_CRITERIA.map((criterion, index) => {
             const entry = draft.criteria[criterion.id]
