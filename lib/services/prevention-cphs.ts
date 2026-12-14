@@ -66,6 +66,7 @@ import {
 } from "@/lib/prevention/cphs"
 import { signatureCaptureSchema } from "@/lib/prevention/signatures"
 import { civilDate, isCivilDate } from "@/lib/validation/dates"
+import { noticeMeetingConvened } from "@/lib/services/prevention-cphs-meeting-notices"
 import { claimPreventionEvidenceUpload } from "@/lib/services/prevention-evidence-upload"
 import { captureSignature } from "@/lib/services/prevention-signatures"
 import {
@@ -959,56 +960,71 @@ const meetingSchema = z.object({
   }
 })
 
+export type MeetingInput = z.infer<typeof meetingSchema>
+
+/**
+ * Convoca la sesión dentro de la transacción del llamador (CPHS-5 la comparte con el cierre del acta). NO avisa a nadie: el
+ * aviso sale después del commit, desde `scheduleCommitteeMeeting`. Quien registra una sesión que ya ocurrió (`recordHeldCommitteeMeeting`)
+ * llama esta función y no el aviso: no se convoca a una sesión pasada.
+ */
+export async function scheduleCommitteeMeetingTx(tx: CphsClient, data: MeetingInput, access: CphsAccess) {
+  const [committee] = await tx.select().from(preventionCommittees)
+    .where(eq(preventionCommittees.id, data.committeeId)).limit(1)
+  if (!committee) throw new Error(NOT_FOUND)
+  requireAccess(access, "prevention:cphs:manage", committee.worksiteId)
+  if (committee.status !== "active") throw new Error("Un comité disuelto o vencido no puede convocar sesiones.")
+
+  const id = `cphsmt-${nanoid()}`
+  // Serie correlativa por año (CPHS-2026-0001), reservada en esta transacción.
+  const code = await nextCodeTx(tx, "CPHS", codeYear())
+  const [created] = await tx.insert(preventionCommitteeMeetings).values({
+    id,
+    code,
+    committeeId: data.committeeId,
+    meetingType: data.meetingType,
+    scheduledFor: data.scheduledFor,
+    agenda: data.agenda,
+    extraordinaryReason: data.extraordinaryReason ?? null,
+    triggerRef: data.triggerRef ?? null,
+    createdByUserId: access.userId,
+  }).returning()
+  if (!created) throw new Error("No se pudo convocar la sesión.")
+
+  // Si la reunión nace de una sugerencia (accidente grave o fatal, riesgo
+  // grave e inminente), la deja resuelta con el id de esta reunión.
+  if (data.suggestionId) {
+    const resolved = await resolveMeetingSuggestion(tx, { suggestionId: data.suggestionId, committeeId: data.committeeId, meetingId: id })
+    if (!resolved) throw new Error("Esa sugerencia ya fue resuelta o descartada.")
+  }
+
+  // Se convoca a todos los integrantes activos; la asistencia se marca al cerrar.
+  const members = await tx.select({ id: preventionCommitteeMembers.id })
+    .from(preventionCommitteeMembers)
+    .where(and(
+      eq(preventionCommitteeMembers.committeeId, data.committeeId),
+      eq(preventionCommitteeMembers.status, "active"),
+    ))
+  if (members.length > 0) {
+    await tx.insert(preventionCommitteeAttendance).values(members.map((member) => ({
+      id: `cphsa-${nanoid()}`,
+      meetingId: id,
+      memberId: member.id,
+    })))
+  }
+
+  await history(tx, { entityType: "meeting", entityId: id, worksiteId: committee.worksiteId, changeType: "scheduled", reason: data.agenda.slice(0, 200), afterState: created, actorUserId: access.userId })
+  return { created, committee }
+}
+
+/**
+ * Convoca la sesión y, ya confirmada, avisa a los integrantes con cuenta y `cphs:view` (PV-9b, D9). Devuelve la sesión
+ * junto con `notified` y `withoutAccount`: a cuántos se avisó y a quiénes hay que avisarles por fuera.
+ */
 export async function scheduleCommitteeMeeting(input: unknown, access: CphsAccess) {
   const data = meetingSchema.parse(input)
-  return db.transaction(async (tx) => {
-    const [committee] = await tx.select().from(preventionCommittees)
-      .where(eq(preventionCommittees.id, data.committeeId)).limit(1)
-    if (!committee) throw new Error(NOT_FOUND)
-    requireAccess(access, "prevention:cphs:manage", committee.worksiteId)
-    if (committee.status !== "active") throw new Error("Un comité disuelto o vencido no puede convocar sesiones.")
-
-    const id = `cphsmt-${nanoid()}`
-    // Serie correlativa por año (CPHS-2026-0001), reservada en esta transacción.
-    const code = await nextCodeTx(tx, "CPHS", codeYear())
-    const [created] = await tx.insert(preventionCommitteeMeetings).values({
-      id,
-      code,
-      committeeId: data.committeeId,
-      meetingType: data.meetingType,
-      scheduledFor: data.scheduledFor,
-      agenda: data.agenda,
-      extraordinaryReason: data.extraordinaryReason ?? null,
-      triggerRef: data.triggerRef ?? null,
-      createdByUserId: access.userId,
-    }).returning()
-    if (!created) throw new Error("No se pudo convocar la sesión.")
-
-    // Si la reunión nace de una sugerencia (accidente grave o fatal, riesgo
-    // grave e inminente), la deja resuelta con el id de esta reunión.
-    if (data.suggestionId) {
-      const resolved = await resolveMeetingSuggestion(tx, { suggestionId: data.suggestionId, committeeId: data.committeeId, meetingId: id })
-      if (!resolved) throw new Error("Esa sugerencia ya fue resuelta o descartada.")
-    }
-
-    // Se convoca a todos los integrantes activos; la asistencia se marca al cerrar.
-    const members = await tx.select({ id: preventionCommitteeMembers.id })
-      .from(preventionCommitteeMembers)
-      .where(and(
-        eq(preventionCommitteeMembers.committeeId, data.committeeId),
-        eq(preventionCommitteeMembers.status, "active"),
-      ))
-    if (members.length > 0) {
-      await tx.insert(preventionCommitteeAttendance).values(members.map((member) => ({
-        id: `cphsa-${nanoid()}`,
-        meetingId: id,
-        memberId: member.id,
-      })))
-    }
-
-    await history(tx, { entityType: "meeting", entityId: id, worksiteId: committee.worksiteId, changeType: "scheduled", reason: data.agenda.slice(0, 200), afterState: created, actorUserId: access.userId })
-    return created
-  })
+  const { created, committee } = await db.transaction((tx) => scheduleCommitteeMeetingTx(tx, data, access))
+  const convening = await noticeMeetingConvened({ ...created, worksiteId: committee.worksiteId }, access.userId)
+  return { ...created, ...convening }
 }
 
 const closeMeetingSchema = z.object({

@@ -25,6 +25,8 @@ export const NOTICE_OWNER_RULES = {
   capa_close: local("prevention:capa:close"),
   capa_manage: local("prevention:capa:manage"),
   cphs_manage: local("prevention:cphs:manage"),
+  // Quien puede abrir el comité en la plataforma: a quien se le avisa que lo convocaron (PV-9b, D9). Con `mode: "all"`.
+  cphs_view: local("prevention:cphs:view"),
   inspections_review: local("prevention:inspections:review"),
   purchasing_create_order: local("purchasing:create_order"),
   receive_faena: local("receiving:register_faena"),

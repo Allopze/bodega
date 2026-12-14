@@ -43,6 +43,7 @@ import { parityIssueMessage } from "@/lib/prevention/cphs"
 import { EXTRAORDINARY_MEETING_REASON_LABEL, type ExtraordinaryMeetingReason } from "@/lib/prevention/cphs-deliveries"
 import { OperationMessage } from "@/components/prevention/operation-message"
 import { MeetingRowActions } from "./committee-meeting-row-actions"
+import { ConveningResultHost } from "./committee-convening-host"
 
 interface CommitteeInfo {
   id: string
@@ -148,7 +149,12 @@ interface Props {
   userId?: string | null
 }
 
-export function CommitteeDetail({
+/** La ficha del comité. El anfitrión del resultado de «Convocar sesión» envuelve todo: ver `ConveningResultHost`. */
+export function CommitteeDetail(props: Props) {
+  return <ConveningResultHost><CommitteeDetailContent {...props} /></ConveningResultHost>
+}
+
+function CommitteeDetailContent({
   committee, worksiteName, parity, parityNote, mandateExpired, cadence, members, meetings, eligibleWorkers, assignees, commissions, canManage,
   elections, suggestions, deliveries, agreements, orientationSessions, workerOptions, userId,
 }: Props) {

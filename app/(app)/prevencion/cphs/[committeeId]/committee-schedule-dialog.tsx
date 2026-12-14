@@ -14,6 +14,8 @@ import { MEETING_TYPE_LABELS } from "@/lib/prevention/cphs"
 import { EXTRAORDINARY_MEETING_REASON_LABEL, type ExtraordinaryMeetingReason } from "@/lib/prevention/cphs-deliveries"
 import { toLocalInputValue } from "@/lib/utils"
 import { scheduleCommitteeMeetingAction } from "../actions"
+import { readConvening } from "./committee-convening"
+import { useReportConvening } from "./committee-convening-host"
 
 /** Lo que precarga una sugerencia pendiente (accidente grave o fatal, riesgo grave e inminente). */
 export interface MeetingSuggestionPrefill {
@@ -41,6 +43,7 @@ export function ScheduleMeetingDialog({ committeeId, prefill, triggerLabel = "Co
   const [meetingType, setMeetingType] = React.useState(prefill ? "extraordinary" : "ordinary")
   const [reason, setReason] = React.useState<string>(prefill?.reason ?? "")
   const operation = useOperation()
+  const reportConvening = useReportConvening()
   const extraordinary = meetingType === "extraordinary"
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -55,7 +58,11 @@ export function ScheduleMeetingDialog({ committeeId, prefill, triggerLabel = "Co
       extraordinaryReason: extraordinary ? reason || null : null,
       triggerRef: extraordinary && triggerRef ? triggerRef : null,
       suggestionId: extraordinary ? prefill?.suggestionId ?? null : null,
-    }), () => setOpen(false))
+    }), (result) => {
+      setOpen(false)
+      // PV-9b: dice a cuántos integrantes avisó la plataforma y a quiénes hay que avisarles por fuera.
+      reportConvening(readConvening(result.data))
+    })
   }
   return (
     <Dialog open={open} onOpenChange={(value) => { if (value) setDefaultValue(toLocalInputValue(new Date())); setOpen(value) }}>
@@ -64,7 +71,7 @@ export function ScheduleMeetingDialog({ committeeId, prefill, triggerLabel = "Co
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
             <DialogTitle>Convocar sesión</DialogTitle>
-            <DialogDescription>Convoca a todos los integrantes activos. La asistencia se marca al cerrar el acta.</DialogDescription>
+            <DialogDescription>Convoca a todos los integrantes activos y avisa desde la plataforma a quienes tienen cuenta. La asistencia se marca al cerrar el acta.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-3 md:grid-cols-2">
             <Field label="Tipo" htmlFor="cphs-meeting-type">
