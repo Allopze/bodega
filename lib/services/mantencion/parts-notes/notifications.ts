@@ -1,6 +1,6 @@
-import { and, eq, inArray, isNull } from "drizzle-orm"
+import { and, desc, eq, inArray, isNull } from "drizzle-orm"
 import { db } from "@/db"
-import { mantPartsNoteItems, mantPartsNotes, purchaseRequestItems, worksites } from "@/db/schema"
+import { mantPartsNoteEvents, mantPartsNoteItems, mantPartsNotes, purchaseRequestItems, worksites } from "@/db/schema"
 import type { NotificationType } from "@/db/schema/audit"
 import { notifyManyUser } from "@/lib/services/notification-create"
 import { resolveWorksiteOwners } from "@/lib/services/notification-owners"
@@ -14,6 +14,7 @@ import { countOf } from "@/lib/utils"
 const NP_CREATED: NotificationType = "mant_np_created"
 const NP_REJECTED: NotificationType = "mant_np_rejected"
 const NP_ARRIVED: NotificationType = "mant_np_arrived"
+const NP_STATUS: NotificationType = "mant_np_status"
 
 /**
  * Quienes resuelven (`np_manage`) y quienes aprueban (`np_approve`) NP en la faena, sin el actor: dueños de la faena según la regla
@@ -142,6 +143,54 @@ export async function notifyPartsNoteLinesArrived(notice: PartsNoteArrivedNotice
       entityId: noteId,
       entityHref: `/mantencion/notas-pedido/${noteId}`,
       dedupeKey: `mant-np-arrived:${noteId}:${notice.receiptId}`,
+    })
+  }
+}
+
+/**
+ * Estados de la nota que el mecánico quiere saber sin preguntar: jefatura la aceptó, la dejó en espera (con su motivo), Compras la
+ * tomó o se anuló (con su motivo). NO están «Rechazada» (la avisa `notifyPartsNoteItemRejected`, una vez por línea) ni «Llegó una
+ * parte» / «Cerrada» (las avisa la llegada: `notifyPartsNoteLinesArrived` y el aviso de la OT).
+ */
+const STATUS_NOTICES: Partial<Record<string, (note: { code: string; reason: string | null }) => { title: string; body: string }>> = {
+  aceptada: (note) => ({ title: `Jefatura aceptó tu nota ${note.code}`, body: "Los repuestos se van a resolver y comprar." }),
+  en_espera: (note) => ({ title: `Tu nota ${note.code} quedó en espera`, body: `Motivo: ${note.reason ?? "sin motivo"}` }),
+  en_compra: (note) => ({ title: `Tu nota ${note.code} está en compra`, body: "Se están comprando los repuestos. Te avisamos cuando lleguen a la faena." }),
+  anulada: (note) => ({ title: `Se anuló tu nota ${note.code}`, body: `Motivo: ${note.reason ?? "sin motivo"}` }),
+}
+/** El aviso de un cambio de estado es de «ahora»: un cambio más viejo (un barrido, un reintento tardío) ya no se anuncia. */
+const STATUS_NOTICE_FRESH_MS = 15 * 60_000
+
+/**
+ * Aviso al autor de la nota de que cambió de estado (M13): el ÚLTIMO evento de su historial (`mant_parts_note_events`), si es uno de
+ * `STATUS_NOTICES`, reciente y no lo causó el propio autor. La fuente es el historial y no un parámetro de quien llama: así
+ * el aviso dice lo que quedó escrito (estado y motivo) y reintentar no lo repite (`mant-np-status:{evento}`). Las notas importadas no
+ * tienen autor en la plataforma y no avisan. Llamar DESPUÉS del commit (`notifyAfterCommit`).
+ */
+export async function notifyPartsNoteStatusChanged(noteIds: readonly string[], now: number = Date.now()): Promise<void> {
+  for (const noteId of new Set(noteIds)) {
+    const [note] = await db
+      .select({ code: mantPartsNotes.code, status: mantPartsNotes.status, authorId: mantPartsNotes.requestedByUserId, workOrderId: mantPartsNotes.workOrderId })
+      .from(mantPartsNotes)
+      .where(eq(mantPartsNotes.id, noteId))
+      .limit(1)
+    const [event] = await db
+      .select({ id: mantPartsNoteEvents.id, toStatus: mantPartsNoteEvents.toStatus, reason: mantPartsNoteEvents.reason, actorUserId: mantPartsNoteEvents.actorUserId, createdAt: mantPartsNoteEvents.createdAt })
+      .from(mantPartsNoteEvents)
+      .where(eq(mantPartsNoteEvents.noteId, noteId))
+      .orderBy(desc(mantPartsNoteEvents.seq))
+      .limit(1)
+    if (!note?.authorId || !event || event.toStatus !== note.status) continue
+    const text = STATUS_NOTICES[event.toStatus]
+    if (!text || event.actorUserId === note.authorId) continue
+    if (now - new Date(event.createdAt).getTime() > STATUS_NOTICE_FRESH_MS) continue
+    await notifyManyUser([note.authorId], {
+      type: NP_STATUS,
+      ...text({ code: note.code, reason: event.reason }),
+      entityType: "mant_parts_note",
+      entityId: noteId,
+      entityHref: note.workOrderId ? `/mantencion/ot/${note.workOrderId}` : `/mantencion/notas-pedido/${noteId}`,
+      dedupeKey: `mant-np-status:${event.id}`,
     })
   }
 }

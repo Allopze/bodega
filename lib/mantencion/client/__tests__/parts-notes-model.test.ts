@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { partsNoteSchema, type CatalogPartsNote, type MantCatalog } from "../../contracts"
 import { rejectedNotes } from "../home-model"
-import { buildMyNotes, noteLineText, splitMyNotes } from "../parts-notes-model"
+import { buildMyNotes, deliveryText, noteLineText, noteReadKey, splitMyNotes, statusSinceText } from "../parts-notes-model"
 import { chargeFields, chargeOfCostCenter, chargeOfVehicle, NO_CHARGE, partsNoteInput } from "../parts-request-model"
 import type { QueueItem } from "../types"
 import { UUID, catalog, freePartsNoteItem, ownNote, partsNoteItem } from "./fixtures"
@@ -64,9 +64,36 @@ describe("«Mis notas»: estado en lenguaje simple y motivo a la vista", () => {
     expect(noteLineText({ stage: "por_enviar", quantity: 5, arrived: 0, used: 0, rejectionReason: null })).toMatchObject({ label: "Por enviar" })
   })
 
-  it("una nota cerrada con líneas rechazadas dice que lo aprobado llegó", () => {
-    const [closed] = mine([ownNote({ status: "cerrada", lines: [LINE({ id: "a", stage: "en_bodega", arrived: 5 }), LINE({ id: "b", stage: "rechazado", rejectionReason: "No aplica" })] })])
-    expect(closed).toMatchObject({ state: "cerrada", detail: "Lo aprobado ya llegó a la faena.", open: false })
+  it("una nota cerrada con líneas rechazadas dice que lo aprobado llegó y sigue entre las abiertas hasta que se lee", () => {
+    const rejectedNote = ownNote({ id: "n-1", updatedAt: "2026-10-28T10:00:00.000Z", status: "cerrada", lines: [LINE({ id: "a", stage: "en_bodega", arrived: 5 }), LINE({ id: "b", stage: "rechazado", rejectionReason: "No aplica" })] })
+    const [closed] = mine([rejectedNote])
+    expect(closed).toMatchObject({ state: "cerrada", open: true, needsReading: true, readKey: "n-1@2026-10-28T10:00:00.000Z" })
+    expect(closed!.detail).toBe("Lo aprobado ya llegó a la faena. No se aprobó 1 repuesto: mira el motivo abajo.")
+    expect(splitMyNotes([closed!]).open).toHaveLength(1)
+    // Leída (con la misma última modificación), pasa a las cerradas.
+    const [read] = buildMyNotes(withNotes([rejectedNote]), [], "u-1", new Set([noteReadKey(rejectedNote)]))
+    expect(read).toMatchObject({ open: false, needsReading: false })
+    // Si la nota cambia otra vez, vuelve a pedir lectura.
+    const [changed] = buildMyNotes(withNotes([{ ...rejectedNote, updatedAt: "2026-10-29T10:00:00.000Z" }]), [], "u-1", new Set([noteReadKey(rejectedNote)]))
+    expect(changed).toMatchObject({ open: true, needsReading: true })
+    // Una cerrada sin líneas rechazadas no pide lectura.
+    expect(mine([ownNote({ status: "cerrada", lines: [LINE({ stage: "en_bodega", arrived: 5 })] })])[0]).toMatchObject({ open: false, needsReading: false, readKey: null })
+  })
+
+  it("la nota trae cuándo llega y desde cuándo está en su estado", () => {
+    const [note] = mine([ownNote({ status: "en_compra", statusSince: "2026-10-25T10:00:00.000Z", estimatedDelivery: "2026-11-02" })])
+    expect(note).toMatchObject({ statusSince: "2026-10-25T10:00:00.000Z", estimatedDelivery: "2026-11-02" })
+    // Un catálogo guardado antes no trae los datos: «sin dato», no un error.
+    expect(mine([ownNote({ status: "en_compra" })])[0]).toMatchObject({ statusSince: null, estimatedDelivery: null })
+    const now = Date.parse("2026-10-28T18:00:00.000Z")
+    expect(deliveryText("2026-11-02", now)).toBe("Llega el 02-11-2026")
+    expect(deliveryText("2026-10-28", now)).toBe("Llega hoy")
+    expect(deliveryText("2026-10-20", now)).toBe("Se esperaba el 20-10-2026")
+    expect(deliveryText(null, now)).toBeNull()
+    expect(statusSinceText("2026-10-25T10:00:00.000Z", now)).toBe("En este estado desde hace 3 días")
+    expect(statusSinceText("2026-10-27T10:00:00.000Z", now)).toBe("En este estado desde ayer")
+    expect(statusSinceText("2026-10-28T10:00:00.000Z", now)).toBe("En este estado desde hoy")
+    expect(statusSinceText(null, now)).toBeNull()
   })
 
   it("con OT dice el equipo y el folio; sin OT, la faena; la urgencia sale de `urgent` (o del equipo detenido si no viene)", () => {

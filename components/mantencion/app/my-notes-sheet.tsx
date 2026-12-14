@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react"
 import { shortWhen } from "@/lib/mantencion/client/home-model"
-import { splitMyNotes, type MyNote, type MyNoteLine } from "@/lib/mantencion/client/parts-notes-model"
+import { deliveryText, splitMyNotes, statusSinceText, type MyNote, type MyNoteLine } from "@/lib/mantencion/client/parts-notes-model"
 import { qtyText } from "@/lib/mantencion/client/ot-model"
 import { quantityPreview } from "@/lib/mantencion/quantity"
 import { discardRejectedNote } from "@/lib/mantencion/client/queue"
@@ -43,12 +43,16 @@ function arrivalsText(note: MyNote): string {
   return `${note.arrivedLines === 1 ? "Llegó" : "Llegaron"} ${note.arrivedLines} de ${note.expectedLines} ${note.expectedLines === 1 ? "repuesto" : "repuestos"}`
 }
 
-function NoteCard({ note, now }: { note: MyNote; now: number }) {
+function NoteCard({ note, now, onRead }: { note: MyNote; now: number; onRead: (key: string) => void }) {
   const heading = useId()
   const lines = note.lines
   // Como `string`: el tipo llega del modelo (`NoteStatusTone` en la base de P1d); la comparación vale igual con cualquiera de los dos.
   const tone: string = note.tone
   const arrivals = note.arrivedLines > 0 && note.state !== "por_enviar" && note.state !== "no_enviada"
+  // «Llega el…» sólo mientras la nota sigue en curso: una cerrada ya no espera nada. «Desde hace N días» sólo con la nota en el servidor.
+  const inProgress = note.state !== "por_enviar" && note.state !== "no_enviada" && note.state !== "cerrada" && note.state !== "rechazada" && note.state !== "anulada"
+  const delivery = inProgress ? deliveryText(note.estimatedDelivery, now) : null
+  const since = inProgress ? statusSinceText(note.statusSince, now) : null
   return (
     <section className="card" aria-labelledby={heading} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
@@ -67,6 +71,8 @@ function NoteCard({ note, now }: { note: MyNote; now: number }) {
       {note.reason ? (
         <div className={tone === "danger" ? "pst danger" : "pst"}>{note.state === "en_espera" ? "Motivo de la espera" : "Motivo"}: {note.reason}</div>
       ) : null}
+      {delivery ? <div className="pst info">{delivery}</div> : null}
+      {since ? <div className="hint" style={{ margin: 0 }}>{since}</div> : null}
       {arrivals ? <div className="pst success">{arrivalsText(note)}</div> : null}
       {note.observation ? <div className="hint" style={{ margin: 0 }}>Tu observación: {note.observation}</div> : null}
       <ul className="prlist" aria-label={`Repuestos de ${note.code ?? "este pedido"}`}>
@@ -74,6 +80,9 @@ function NoteCard({ note, now }: { note: MyNote; now: number }) {
       </ul>
       {note.state === "no_enviada" && note.queueId ? (
         <button type="button" className="lnk" onClick={() => { void discardRejectedNote(note.queueId!) }}>Entendido</button>
+      ) : null}
+      {note.needsReading && note.readKey ? (
+        <button type="button" className="lnk" onClick={() => onRead(note.readKey!)}>Entendido</button>
       ) : null}
     </section>
   )
@@ -93,16 +102,17 @@ function Fold({ label, count, children }: { label: string; count: number; childr
   )
 }
 
-export function MyNotesSheet({ notes, onClose }: { notes: MyNote[]; onClose: () => void }) {
+/** `onRead`: el mecánico leyó una nota cerrada con una línea rechazada; deja de contar entre las abiertas. */
+export function MyNotesSheet({ notes, onRead, onClose }: { notes: MyNote[]; onRead: (key: string) => void; onClose: () => void }) {
   const { now } = useAppData()
   const { open, closed } = splitMyNotes(notes)
   return (
     <Sheet title="Mis notas" onClose={onClose}>
       {notes.length === 0 ? <p className="empty">Todavía no pediste repuestos. Usa «Pedir repuestos» y tus pedidos aparecen aquí.</p> : null}
       {notes.length > 0 && open.length === 0 ? <p className="empty">No tienes pedidos en curso.</p> : null}
-      {open.map((note) => <NoteCard key={note.key} note={note} now={now} />)}
+      {open.map((note) => <NoteCard key={note.key} note={note} now={now} onRead={onRead} />)}
       <Fold label="Cerradas, rechazadas y anuladas" count={closed.length}>
-        {closed.map((note) => <NoteCard key={note.key} note={note} now={now} />)}
+        {closed.map((note) => <NoteCard key={note.key} note={note} now={now} onRead={onRead} />)}
       </Fold>
     </Sheet>
   )

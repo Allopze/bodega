@@ -137,6 +137,10 @@ describe("nota de Biodiversa con el equipo hoy en Cholguán: quien sólo tiene C
     expect((await requestsOf())[0]).toMatchObject({ id: sent.requestId, worksiteId: IDS.wsCho, status: "approved" })
     expect((await itemRow(note.lineIds[0]!)).resolution).toBe("en_compra")
     expect(await expectInvariant(note.noteId)).toBe("en_compra")
+    // El autor de la nota (el mecánico) se entera de que Compras la tomó, una sola vez (MEC-NP-2).
+    const statusNotices = () => testDb.select().from(schema.notifications).where(eq(schema.notifications.type, "mant_np_status"))
+    await vi.waitFor(async () => expect((await statusNotices()).map((row) => row.userId)).toEqual([IDS.mecBio]))
+    expect((await statusNotices())[0]).toMatchObject({ title: expect.stringContaining("está en compra"), entityId: note.noteId })
   })
 })
 

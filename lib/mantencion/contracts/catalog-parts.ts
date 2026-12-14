@@ -21,6 +21,10 @@ export interface CatalogPartsNote {
   equipmentStopped: boolean
   createdAt: string
   lines: CatalogPartsNoteLine[]
+  /** Desde cuándo está en este estado (el último evento de su historial): «En compra desde hace 3 días». Opcional: un catálogo guardado antes no lo trae. */
+  statusSince?: string
+  /** Fecha `YYYY-MM-DD` de la OC viva más próxima que compra lo que falta por llegar; `null` si no hay OC con fecha. */
+  estimatedDelivery?: string | null
   // Lo que sigue lo trae el catálogo de las notas propias (`ownPartsNotes`, ADR 0001 2026-11-27); en las de una OT no viene.
   // Todo opcional: un catálogo guardado antes no lo trae y la app lo lee como «sin dato».
   /** Id con el que el teléfono la envió (`SyncPartsNote.id`): permite no listar dos veces la que ya está en el servidor. */

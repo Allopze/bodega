@@ -13,6 +13,8 @@ interface MetaMap {
   offlineSince: string | null
   /** Cuenta que pidió olvidar su PIN: al volver de entrar con su contraseña define uno nuevo. */
   pinResetFor: string | null
+  /** Notas de pedido cerradas con una línea rechazada que el mecánico ya leyó (`noteReadKey`); ver `note-reads.ts`. */
+  readNotes: string[]
 }
 
 export async function getMeta<K extends keyof MetaMap>(key: K): Promise<MetaMap[K] | undefined> {

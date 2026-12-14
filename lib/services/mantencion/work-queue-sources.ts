@@ -6,17 +6,22 @@ import {
   ADMIN_ROLE, QUEUE_OWNER_RULES, ownsAnyWorksite, resolveOwnedWorksites,
   type OwnedResolution, type OwnedWorksites, type QueueDirection, type QueueHolder,
 } from "@/lib/mantencion/queue-owners"
+import { NOTE_STATUS_TEXT } from "@/lib/mantencion/parts-note-status"
+import { NOTE_FOLLOW_UP_DAYS } from "@/lib/mantencion/parts-notes-age"
 import { OT_STATUS_LABELS } from "@/lib/mantencion/work-order-states"
+import { todayInChile } from "@/lib/utils"
 import { canActOnQueueSource, type WorkQueueSource } from "@/lib/services/work-queue-eligibility"
 import { equipmentCurrentlyInWorksites } from "./access"
 import { loadQueueHolders } from "./queue-holders"
+import { statusSinceSql } from "./parts-notes/history"
+import { noteAgeDaysSql } from "./parts-notes/list-filters"
 import { vehicleNowInWorksitesSql } from "./work-orders/access"
 import { partsPendingExistsSql } from "./work-orders/parts-requests"
 import { lastObservationAnsweredSql } from "./records-query"
 
 /**
  * Mantención en «Mis pendientes» y en los avisos del menú (brief
- * `docs/mantencion/brief-mis-pendientes.md` §3.2). Ocho tipos de fila en siete
+ * `docs/mantencion/brief-mis-pendientes.md` §3.2). Nueve tipos de fila en siete
  * fuentes, dentro de la misma unión de la cola (`operational-work-queue.ts`):
  *
  * | # | Fuente (`source_type` / `action_key`)   | Le toca a                                   |
@@ -29,6 +34,7 @@ import { lastObservationAnsweredSql } from "./records-query"
  * | 6 | `mant_parts_note` / `resolve`           | quien resuelve notas (`mant:np:manage`)     |
  * | 7 | `mant_records`    / `review` (por faena)| quien revisa registros (`mant:records:review`) |
  * | 8 | `mant_parts_note` / `approve`           | quien aprueba notas (`mant:np:approve`), sólo `enviada` |
+ * | 9 | `mant_parts_note` / `follow_up`         | quien resuelve notas, con el equipo detenido (D29, MEC-NP-2) |
  *
  * Cada fuente nace con el permiso de su ACCIÓN y sólo con ése (`canActOnQueueSource`).
  * Además las de reparto compartido (1, 2, 3, 6 y 7) se le ofrecen al nivel más cercano a
@@ -318,6 +324,37 @@ function notesBranch(resolution: OwnedResolution): SQL {
 }
 
 /**
+ * 9. Seguimiento de una nota con el equipo detenido (D29, M13): al pasar a compra la nota sale de la fuente 6 (ya no tiene líneas
+ * por resolver) y, si se atrasa, nadie volvía a verla. Vuelve como SEGUIMIENTO —no como acción pendiente de resolver— cuando el
+ * equipo sigue detenido y la nota lleva `NOTE_FOLLOW_UP_DAYS` días civiles (Chile) en «En compra» o «Llegó una parte»: lo que
+ * Compras o el proveedor no entregó. Le toca a quien resuelve notas (mismo reparto y alcance que la fuente 6): lo que puede hacer
+ * es abrir la nota, ver la compra y llamar a Compras. Sale sola cuando la nota cambia de estado (llega todo, se anula…).
+ */
+function notesFollowUpBranch(resolution: OwnedResolution): SQL {
+  const owned = coverageSql(resolution.worksites, (ids) => or(inArray(mantPartsNotes.worksiteId, ids), equipmentCurrentlyInWorksites(mantPartsNotes.vehicleId, ids))!)
+  const notice = noticeOf("notes", resolution)
+  const age = noteAgeDaysSql(todayInChile())
+  const statusLabel = sql`CASE ${mantPartsNotes.status} WHEN 'recibida_parcial' THEN ${NOTE_STATUS_TEXT.recibida_parcial}::text ELSE ${NOTE_STATUS_TEXT.en_compra}::text END`
+  return sql`${projection({
+    sourceType: "mant_parts_note", sourceId: sql`${mantPartsNotes.id}`, actionKey: "follow_up", code: sql`${mantPartsNotes.code}`,
+    title: sql`CASE WHEN ${mantPartsNotes.workOrderId} IS NULL THEN CONCAT('Seguimiento de repuestos · ', ${worksites.name}) ELSE CONCAT('Seguimiento de repuestos de ', ${equipmentCodeSql}) END`,
+    subtitle: sql`CONCAT_WS(' · ', CASE WHEN ${mantWorkOrders.folio} IS NULL THEN 'sin OT' ELSE CONCAT('OT ', ${mantWorkOrders.folio}) END,
+      'equipo detenido', CONCAT(${statusLabel}, ' desde hace ', ${age}, ' días')${notice ? sql`, ${notice}::text` : sql``})`,
+    worksiteId: sql`${mantPartsNotes.worksiteId}`, worksiteName: sql`${worksites.name}`,
+    status: sql`${mantPartsNotes.status}`, statusLabel,
+    // El equipo está detenido por definición: la fila va arriba, como las notas por resolver con equipo detenido.
+    priority: sql`'high'::text`,
+    blocked: NOT_BLOCKED, createdAt: sql`${statusSinceSql}::text`, sourceDueAt: NO_DATE,
+    href: sql`CONCAT('/mantencion/notas-pedido/', ${mantPartsNotes.id})`, ctaLabel: "Dar seguimiento",
+  })}
+    FROM ${mantPartsNotes}
+    LEFT JOIN ${mantWorkOrders} ON ${mantWorkOrders.id} = ${mantPartsNotes.workOrderId}
+    INNER JOIN ${worksites} ON ${worksites.id} = ${mantPartsNotes.worksiteId}
+    WHERE ${mantPartsNotes.equipmentStopped} AND ${mantPartsNotes.status} IN ('en_compra', 'recibida_parcial')
+      AND ${age} >= ${NOTE_FOLLOW_UP_DAYS} AND ${owned}`
+}
+
+/**
  * 8. Nota de pedido por aprobar (NP-1, F11): sólo `enviada`, que nadie aceptó todavía. Aceptar es aprobar la compra
  * (`mant:np:approve`), un paso distinto de resolver las líneas, así que le toca al aprobador y no a quien resuelve.
  * Si la misma persona ya recibe la nota por la fuente 6 (el administrador tiene los dos permisos), no se repite.
@@ -432,7 +469,10 @@ export function mantencionSourceBranches(session: Session, ownership: Mantencion
     add(myWorkBranch(userId, has(permissions, "mant:app:use")))
   }
   const notes = owned("notes")
-  if (notes) add(notesBranch(notes))
+  if (notes) {
+    add(notesBranch(notes))
+    add(notesFollowUpBranch(notes))
+  }
   const approval = owned("approval")
   if (approval) add(approveBranch(approval, notes))
   const review = owned("review")
