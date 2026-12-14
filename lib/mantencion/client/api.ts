@@ -4,6 +4,7 @@ import type {
   MantCatalog,
   MantCatalogOthers,
   ObservationReply,
+  SyncMechanicRequest,
   SyncPartsNote,
   SyncRecord,
   SyncAuthCode,
@@ -322,3 +323,10 @@ export const postWorkOrderOp = (token: string, payload: WorkOrderOpRequest, fetc
  */
 export const postPartsNote = (token: string, payload: SyncPartsNote, fetchImpl: FetchFn = fetch) =>
   postSimple("/api/mantencion/sync/notas-pedido", token, payload, fetchImpl, "La plataforma rechazó el pedido de repuestos.")
+
+/**
+ * `POST /api/mantencion/sync/solicitudes`: un pedido a la jefatura («Avisar a mi jefatura»). 200 (también `duplicate`) lo saca de la
+ * cola; 409/422 es un rechazo definitivo con su motivo (el equipo ya no está en su alcance, o dado de baja).
+ */
+export const postMechanicRequest = (token: string, payload: SyncMechanicRequest, fetchImpl: FetchFn = fetch) =>
+  postSimple("/api/mantencion/sync/solicitudes", token, payload, fetchImpl, "La plataforma rechazó el pedido a la jefatura.")

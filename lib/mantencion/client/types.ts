@@ -3,6 +3,7 @@ import type {
   CatalogOtherEquipment,
   MantCatalog,
   ObservationReply,
+  SyncMechanicRequest,
   SyncPartsNote,
   SyncRecord,
   SyncWarning,
@@ -152,7 +153,19 @@ export interface QueuePartsNoteItem extends QueueBase {
   }
 }
 
-export type QueueItem = QueueRecordItem | QueueWorkshopItem | QueueReplyItem | QueueWorkOrderItem | QueuePartsNoteItem
+/**
+ * Un pedido del mecánico a su jefatura (hoy: «Avisar a mi jefatura», que pide una OT «por asignar»). El id de la cola es el del pedido
+ * (`payload.id`, lo genera el teléfono): es la clave de idempotencia con la que llega al servidor.
+ *
+ * `summary` es lo que se dice de él mientras no hay catálogo que lo traiga: el equipo y la línea que escribió.
+ */
+export interface QueueRequestItem extends QueueBase {
+  type: "request"
+  payload: SyncMechanicRequest
+  summary: { equipmentCode: string; equipmentPlate: string; text: string }
+}
+
+export type QueueItem = QueueRecordItem | QueueWorkshopItem | QueueReplyItem | QueueWorkOrderItem | QueuePartsNoteItem | QueueRequestItem
 
 export interface StoredPhoto {
   id: string

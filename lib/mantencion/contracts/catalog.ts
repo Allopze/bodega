@@ -2,6 +2,7 @@ import type { MantEquipmentFeature } from "../features"
 import type { MantEquipmentState, MantPreventiveSummary, MantRecordStatus, MantReview, MantScheduleSnapshot, MantUnit } from "../types"
 import type { CatalogCostCenter, CatalogPartsNote, CatalogSparePart } from "./catalog-parts"
 import type { CatalogWorkOrder } from "./catalog-work-orders"
+import type { CatalogMechanicRequest } from "./requests"
 
 // ── Catálogo: GET /api/mantencion/sync/catalogo[?alcance=todos] (ETag) ──────
 
@@ -123,6 +124,11 @@ export interface MantCatalog {
    * de formato < 8 no lo traen y la app ofrece sólo texto libre.
    */
   spareParts?: CatalogSparePart[]
+  /**
+   * Mis pedidos a la jefatura que siguen abiertos: las OT que pedí y siguen «por asignar» («Esperando OT») y las correcciones que
+   * pedí y nadie ha resuelto. Sólo con `mant:ot:execute`. Opcional: catálogos de formato < 13 no lo traen y la app lo lee como `[]`.
+   */
+  ownRequests?: CatalogMechanicRequest[]
 }
 
 /** `alcance=todos`: el resto de los equipos activos, en versión liviana (sin historial). */

@@ -322,6 +322,11 @@ describe("module-toggles service", () => {
       expect(resolveModuleRoute("/api/mantencion/sync/ot")).toEqual({ moduleId: "mantencion_equipos", submoduleHref: "/mantencion/ot" })
     })
 
+    it("MEC-OT-REQ: el pedido de OT del mecánico a su jefatura cuelga del submódulo de OT, no del de Registros", () => {
+      // Con el prefijo genérico de sync, apagar «Órdenes de trabajo» dejaba al mecánico pidiendo OT que nadie vería.
+      expect(resolveModuleRoute("/api/mantencion/sync/solicitudes")).toEqual({ moduleId: "mantencion_equipos", submoduleHref: "/mantencion/ot" })
+    })
+
     it("la consulta de versión de la app del mecánico cuelga de Registros: apagar el módulo la corta como al resto de /sync", () => {
       expect(resolveModuleRoute("/api/mantencion/sync/version")).toEqual({ moduleId: "mantencion_equipos", submoduleHref: "/mantencion/registros" })
     })

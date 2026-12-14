@@ -295,6 +295,15 @@ test.describe("Orden de trabajo (OT)", () => {
 
     const tarjetaDeLaOt = await botonDeOtEnApp(app, folio)
     await expect(tarjetaDeLaOt.getByText("Asignada")).toBeVisible()
+    // MEC-OT-REQ (M19): con OT abiertas, pedir otra sigue a un toque («Avisar a mi jefatura»). Se abre la hoja y se prueba que no deja
+    // enviar sin equipo; no se envía ningún pedido para no dejar OT «por asignar» que cambien las pestañas y la cola de las demás specs.
+    await app.getByRole("button", { name: "¿Falta una OT? Avisar a mi jefatura", exact: true }).click()
+    const pedirOt = app.getByRole("dialog", { name: "Avisar a mi jefatura", exact: true })
+    await expect(pedirOt).toBeVisible()
+    await pedirOt.getByRole("button", { name: "Avisar a mi jefatura", exact: true }).click()
+    await expect(pedirOt.getByText("Elige el equipo.")).toBeVisible()
+    await pedirOt.getByRole("button", { name: "Cerrar", exact: true }).click()
+    await expect(pedirOt).toHaveCount(0)
     await abrirOtEnApp()
     const hoja = app.getByRole("dialog")
     await expect(hoja.getByText(/Equipo de otra faena \(Biodiversa\)\. Puedes trabajarla igual\./)).toBeVisible()

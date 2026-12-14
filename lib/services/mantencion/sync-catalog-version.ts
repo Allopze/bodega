@@ -5,7 +5,7 @@ import { db } from "@/db"
 import {
   costCenters,
   fuelEquipmentTypes, fuelVehicles, mantBrands, mantDrivers, mantEquipmentProfiles, mantOils, mantRecordObservations,
-  mantPartsAllocations, mantPartsAllocationSources, mantPartsNoteItems, mantPartsNotes,
+  mantMechanicRequests, mantPartsAllocations, mantPartsAllocationSources, mantPartsNoteItems, mantPartsNotes,
   mantRecordMilestones, mantRecords, mantSchedules, mantScheduleVersions, mantWorkOrderEvents, mantWorkOrderItems, mantWorkOrders, mantWorkshops,
   mantWorkshopUpdates, mantWorkTypes, products, receipts, rolePermissions, userPermissions, userRoles, users, worksites, worksiteUsers,
 } from "@/db/schema"
@@ -48,7 +48,9 @@ import type { MantViewer } from "./access"
 // 12 (2026-12): `equipment[].allowedScheduleIds`, las pautas que el equipo puede usar (la suya y las de su tipo). La app elige
 //    la pauta entre ellas; sin el campo ofrece sólo la propia. Las pautas y los tipos ya alimentan la huella (`mant_schedules`,
 //    `mant_equipment_profiles`, `fuel_vehicles`), así que un cambio de pauta de un equipo del tipo sube la versión.
-export const CATALOG_FORMAT = 12
+// 13 (2026-12-14): `ownRequests` (mis pedidos de OT «por asignar», MEC-OT-REQ): «Esperando OT» en el inicio de la app. La fuente es
+//    `mant_mechanic_requests` (alta de un pedido) más `mant_work_orders` (que la OT salga de «por asignar» ya es una fuente de la huella).
+export const CATALOG_FORMAT = 13
 
 /** Tabla, sus marcas de tiempo y, si el catálogo sólo trae un subconjunto de sus filas, el filtro que lo define. */
 type Source = readonly [AnyPgTable, readonly AnyPgColumn[], SQL?]
@@ -62,6 +64,8 @@ const SOURCES: readonly Source[] = [
   [mantWorkOrders, [mantWorkOrders.updatedAt]],
   [mantWorkOrderItems, [mantWorkOrderItems.markedAt, mantWorkOrderItems.createdAt]],
   [mantWorkOrderEvents, [mantWorkOrderEvents.createdAt]],
+  // Mis pedidos de OT y de corrección (formato 13): un pedido nuevo cambia lo que el mecánico ve («Esperando OT»).
+  [mantMechanicRequests, [mantMechanicRequests.createdAt]],
   [mantRecordObservations, [mantRecordObservations.createdAt, mantRecordObservations.respondedAt]],
   // Notas de pedido y reservas por OT (formato 6): una NP nueva o resuelta, o un repuesto que llega, cambia lo que el mecánico ve.
   [mantPartsNotes, [mantPartsNotes.updatedAt]],

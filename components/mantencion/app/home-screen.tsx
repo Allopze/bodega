@@ -8,6 +8,7 @@ import { dueRows, equipmentLabel, workshopEntries, type FleetRow, type WorkshopE
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
 import { buildRecent, openObservations, refreshOutcomeMessage, rejectedNotes, rejectedRecords, retryingCount, worksiteSummary } from "@/lib/mantencion/client/home-model"
 import { buildOtViews, isClosedStatus, type OtView } from "@/lib/mantencion/client/ot-model"
+import { buildRequestedOrders } from "@/lib/mantencion/client/requests-model"
 import { discardRejectedNote, queueStats, STALE_PENDING_MS } from "@/lib/mantencion/client/queue"
 import { clockAheadWarning } from "@/lib/mantencion/client/freshness"
 import type { DeviceAccount, QueueRecordItem } from "@/lib/mantencion/client/types"
@@ -24,6 +25,8 @@ import { OT_HOME_LIMIT, OtSection } from "./ot-lists"
 import { OtSheet } from "./ot-sheet"
 import { PartsHomeSection } from "./parts-home"
 import { RecordDetailSheet } from "./record-detail-sheet"
+import { RequestedOrdersSection } from "./requested-orders"
+import { RequestSheet } from "./request-sheet"
 import { useDrafts } from "./use-drafts"
 import { useGreeting } from "./use-greeting"
 import { useOtLink } from "./use-ot-link"
@@ -86,6 +89,8 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
   const [discardingRejected, setDiscardingRejected] = useState<QueueRecordItem | null>(null)
   const [openOt, setOpenOt] = useState<string | null>(null)
   const [searchingHistory, setSearchingHistory] = useState(false)
+  /** «Avisar a mi jefatura»: la hoja para pedir una OT desde el teléfono (MEC-OT-REQ). */
+  const [requesting, setRequesting] = useState(false)
   /** Historial de un equipo; `backToOt` = la OT desde la que se abrió, a la que se vuelve al cerrarlo. */
   const [history, setHistory] = useState<{ vehicleId: string; backToOt: string | null } | null>(null)
   const [openRecord, setOpenRecord] = useState<AppHistoryRecord | null>(null)
@@ -105,6 +110,9 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
   const worksites = (stored?.catalog.worksites ?? []).filter((site) => stored?.catalog.user.worksiteIds.includes(site.id)).map((site) => site.name)
   const sites = worksiteSummary(worksites)
   const otViews = useMemo(() => buildOtViews(stored?.catalog, queue, { id: account.userId, name: account.name }), [stored, queue, account.userId, account.name])
+  const requested = useMemo(() => buildRequestedOrders(stored?.catalog, queue, account.userId), [stored, queue, account.userId])
+  // Pedir una OT es de quien ejecuta OT: el catálogo trae `workOrders` sólo con ese permiso y con el submódulo activo.
+  const canRequestOrder = stored?.catalog.workOrders !== undefined
   const historyById = useMemo(() => {
     const byId = new Map<string, AppHistoryRecord>()
     for (const records of Object.values(fleetHistory.byVehicle ?? {})) for (const record of records) byId.set(record.id, record)
@@ -214,13 +222,23 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
         {hasOpenOt ? <OtSection views={otViews} onOpen={(view) => setOpenOt(view.ot.id)} limit={OT_HOME_LIMIT} /> : null}
         {hasOpenOt ? <ObservationLine observations={observations} onOpen={() => setObservationsOpen(true)} /> : null}
 
+        {/* Las OT que pedí a mi jefatura y esperan que las asigne (o que aún están por enviarse). */}
+        <RequestedOrdersSection orders={requested} />
+
         {/* Sin OT abiertas no hay trabajo que registrar: se dice cómo conseguir una (Trinorma 2026-12). Con OT, el registro parte de la OT. */}
         {hasOpenOt ? null : (
           <section className="sect" aria-labelledby="h-nuevo">
             <div className="cap" id="h-nuevo">Nuevo registro</div>
             <p className="hint" style={{ margin: 0 }}>{MANT_SIN_OT_MESSAGE}</p>
+            {canRequestOrder ? <button type="button" className="btns wide" aria-haspopup="dialog" onClick={() => setRequesting(true)}>Avisar a mi jefatura</button> : null}
           </section>
         )}
+        {/* Con OT abiertas, pedir otra (otro equipo detenido) sigue a un toque, sin competir con el trabajo del día. */}
+        {hasOpenOt && canRequestOrder ? (
+          <section className="sect">
+            <button type="button" className="lnk" aria-haspopup="dialog" onClick={() => setRequesting(true)}>¿Falta una OT? Avisar a mi jefatura</button>
+          </section>
+        ) : null}
 
         <section className="sect">
           <button type="button" className="btns wide" aria-haspopup="dialog" onClick={() => setSearchingHistory(true)}>Historial de mantenciones</button>
@@ -262,6 +280,12 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
         />
       ) : null}
       {observationsOpen ? <ObservationSheet observations={observations} onClose={() => setObservationsOpen(false)} /> : null}
+      {requesting ? (
+        <RequestSheet
+          onClose={() => setRequesting(false)}
+          onSaved={() => { setRequesting(false); toast(online ? "Aviso guardado. Enviando a tu jefatura…" : "Aviso guardado en el teléfono. Se envía cuando haya señal.") }}
+        />
+      ) : null}
       {workshop ? <WorkshopSheet entry={workshop} onClose={() => setWorkshop(null)} /> : null}
       {openOtView ? <OtSheet view={openOtView} onClose={() => setOpenOt(null)} onRegister={registerFromOt} onHistory={(vehicleId) => { setOpenOt(null); setHistory({ vehicleId, backToOt: openOtView.ot.id }) }} /> : null}
       {searchingHistory ? <HistorySearchSheet onClose={() => setSearchingHistory(false)} onPick={(vehicleId) => { setSearchingHistory(false); setHistory({ vehicleId, backToOt: null }) }} /> : null}

@@ -88,7 +88,7 @@ export function rejectedRecords(queue: readonly QueueItem[], userId: string): Qu
 export interface RejectedNote {
   /** Id del elemento en la cola. */
   id: string
-  type: "workshop" | "reply" | "ot" | "parts_note"
+  type: "workshop" | "reply" | "ot" | "parts_note" | "request"
   /** «KA-140 · Salida de taller». */
   title: string
   /** El motivo del servidor, en lenguaje de usuario. */
@@ -121,6 +121,8 @@ export function rejectedNotes(queue: readonly QueueItem[], userId: string): Reje
       // Con OT: su equipo y su folio; sin OT: la faena a la que se pidió.
       const where = item.summary.workOrderId ? `${item.summary.equipmentCode} · ${item.summary.folio}` : item.summary.worksiteName ?? "Sin OT"
       notes.push({ id: item.id, type: "parts_note", title: `${where} · Pedido de repuestos`, message })
+    } else if (item.type === "request") {
+      notes.push({ id: item.id, type: "request", title: `${item.summary.equipmentCode} · Pedido de orden de trabajo`, message })
     } else {
       notes.push({ id: item.id, type: "ot", title: `${item.summary.equipmentCode} · ${item.summary.folio} · ${OT_ACTION_LABEL[item.payload.action]}`, message })
     }

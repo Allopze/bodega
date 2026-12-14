@@ -90,6 +90,15 @@ export type {
   SyncPartsNoteResponse,
 } from "./contracts/parts-notes"
 
+// Pedidos del mecánico a su jefatura (hoy: pedir una OT): POST /api/mantencion/sync/solicitudes.
+export { MECHANIC_REQUEST_TEXT_MAX, MECHANIC_REQUEST_TEXT_MIN, mechanicRequestSchema } from "./contracts/requests"
+export type {
+  CatalogMechanicRequest,
+  SyncMechanicRequest,
+  SyncMechanicRequestResponse,
+  SyncWorkOrderRequest,
+} from "./contracts/requests"
+
 // Catálogo: notas de pedido y repuestos.
 export type {
   CatalogCostCenter,

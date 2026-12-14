@@ -82,6 +82,9 @@ export const ROUTE_OWNER_ALIASES: RouteOwnerRule[] = [
   // submódulo de OT. Van antes de los prefijos genéricos de /api/mantencion.
   { moduleId: "mantencion_equipos", submoduleHref: "/mantencion/ot", prefix: "/api/mantencion/sync/ot" },
   { moduleId: "mantencion_equipos", submoduleHref: "/mantencion/ot", prefix: "/api/mantencion/ot" },
+  // Los pedidos del mecánico a su jefatura (pedir una OT «por asignar») nacen de una OT y se resuelven en la bandeja de OT: cuelgan del
+  // mismo submódulo. Con el prefijo genérico de sync, apagar las OT dejaba al mecánico pidiendo órdenes que nadie vería.
+  { moduleId: "mantencion_equipos", submoduleHref: "/mantencion/ot", prefix: "/api/mantencion/sync/solicitudes" },
   // Notas de pedido desde el teléfono: su submódulo propio. Con el prefijo genérico de sync, apagar
   // Notas de pedido dejaba al mecánico creando notas que nadie veía en el PC (UI4-1).
   { moduleId: "mantencion_equipos", submoduleHref: "/mantencion/notas-pedido", prefix: "/api/mantencion/sync/notas-pedido" },

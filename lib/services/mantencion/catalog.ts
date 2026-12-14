@@ -15,6 +15,7 @@ import type { SyncContext } from "./sync-auth"
 import { catalogVersion } from "./sync-catalog-version"
 import { OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
 import { isRouteOperational } from "@/lib/services/module-toggles"
+import { loadOwnRequests } from "./requests/catalog"
 import { loadCatalogWorkOrders } from "./work-orders/catalog-items"
 import { NP_PERMISSIONS } from "./parts-notes/access"
 import { loadOwnPartsNotes } from "./parts-notes/overview"
@@ -220,7 +221,7 @@ export async function buildCatalog(
   // Pedir repuestos sin OT y ver sus notas (con y sin OT): `mant:np:create`; `mant:np:view_own` sólo ve las propias.
   const canRequestParts = viewer.permissions.includes(NP_PERMISSIONS.create)
   const withOwnNotes = canRequestParts || viewer.permissions.includes(NP_PERMISSIONS.viewOwn)
-  const [fleet, catalogs, scheduleRows, mechanics, myRecords, observations, workOrderLists, ownPartsNotes, partsCostCenters, spareParts] = await Promise.all([
+  const [fleet, catalogs, scheduleRows, mechanics, myRecords, observations, workOrderLists, ownRequests, ownPartsNotes, partsCostCenters, spareParts] = await Promise.all([
     loadFleet({ scope: places.scope, includeRetired: false }),
     listMantCatalogs(),
     db.select({ id: mantSchedules.id }).from(mantSchedules).where(isNull(mantSchedules.deletedAt)),
@@ -228,6 +229,8 @@ export async function buildCatalog(
     loadOwnRecords(viewer.userId),
     loadObservations(viewer.userId),
     withWorkOrders ? loadCatalogWorkOrders(viewer) : Promise.resolve(null),
+    // Mis pedidos de OT «por asignar» (MEC-OT-REQ): sólo quien ejecuta OT y mientras el submódulo está activo, como las OT.
+    withWorkOrders ? loadOwnRequests(viewer.userId) : Promise.resolve(null),
     withOwnNotes ? loadOwnPartsNotes(viewer.userId) : Promise.resolve(null),
     canRequestParts ? loadCostCenters(places.scope) : Promise.resolve(null),
     canRequestParts ? loadSpareParts() : Promise.resolve(null),
@@ -254,6 +257,7 @@ export async function buildCatalog(
     myRecords,
     observations,
     ...(workOrderLists ?? {}),
+    ...(ownRequests ? { ownRequests } : {}),
     ...(ownPartsNotes ? { ownPartsNotes } : {}),
     ...(partsCostCenters ? { costCenters: partsCostCenters } : {}),
     ...(spareParts ? { spareParts } : {}),
