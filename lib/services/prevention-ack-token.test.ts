@@ -11,6 +11,7 @@
 import { createHmac } from "node:crypto"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
+  ackTokenExpiry,
   checkPreventionAckToken,
   derivePreventionAckToken,
   preventionAckLink,
@@ -166,5 +167,17 @@ describe("PREV-M06 — validación de las variables de entorno", () => {
   it("con un TTL inválido no se emite enlace (en vez de emitir uno con plazo equivocado)", () => {
     process.env.PREVENTION_ACK_TTL_DAYS = "0"
     expect(() => derivePreventionAckToken("permiso", CREW, NOW)).toThrow(/PREVENTION_ACK_TTL_DAYS/)
+  })
+})
+
+describe("ackTokenExpiry", () => {
+  beforeEach(() => { process.env.AUTH_SECRET = SECRET })
+  it("da el último día de vigencia y null si no es v2", () => {
+    const { path, expiresAt } = preventionAckLink("permiso", CREW, NOW)
+    const token = path.split("/").pop()
+    const last = new Date(expiresAt.getTime() - 1000)
+    expect(ackTokenExpiry(token)).toBe(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago" }).format(last))
+    expect(ackTokenExpiry(v1(SECRET))).toBeNull()
+    expect(ackTokenExpiry(undefined)).toBeNull()
   })
 })

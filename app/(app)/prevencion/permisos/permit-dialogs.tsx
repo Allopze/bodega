@@ -457,13 +457,13 @@ export function PermitCreateButton({ canManage, canRequest, types, worksites, wo
  * ya existe no se toca. No pide confirmación —es reversible desde el catálogo y
  * correrla dos veces no cambia nada—; el resultado sale como aviso.
  */
-export function SeedChomeTypesButton() {
+export function SeedChomeTypesButton({ variant = "secondary" }: { variant?: "primary" | "secondary" }) {
   const operation = useOperation({ feedback: "toast" })
   return (
     <Button
       type="button"
       size="sm"
-      variant="secondary"
+      variant={variant}
       className="min-h-11 sm:min-h-0"
       disabled={operation.pending}
       onClick={() => operation.run(() => seedChomePermitTypesAction())}

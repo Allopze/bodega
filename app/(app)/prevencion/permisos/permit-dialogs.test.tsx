@@ -145,6 +145,11 @@ describe("Tanda 3 · tipos de Chome y vínculo con la MIPER", () => {
     expect(within(dialog).getByRole("button", { name: "Crear permiso" })).toBeEnabled()
   })
 
+  it("la variante primary es el botón principal", () => {
+    render(<SeedChomeTypesButton variant="primary" />)
+    expect(screen.getByRole("button", { name: "Cargar tipos de Chome" })).toBeTruthy()
+  })
+
   it("«Cargar tipos de Chome» llama la acción de carga y avisa el resultado", async () => {
     render(<SeedChomeTypesButton />)
     fireEvent.click(screen.getByRole("button", { name: "Cargar tipos de Chome" }))

@@ -5,6 +5,7 @@ import { resolveWorksiteScope } from "@/lib/auth/scope"
 import Link from "next/link"
 import { ExportLink } from "@/components/ui/export-button"
 import { Button } from "@/components/ui/button"
+import { Callout } from "@/components/ui/callout"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { CHOME_PERMIT_TYPES } from "@/lib/prevention/permits"
@@ -83,7 +84,7 @@ export default async function PermisosPage() {
         ]} />}
         actions={
           <div className="flex items-center gap-2">
-            {canManage && chomeTypesMissing && <SeedChomeTypesButton />}
+            {canManage && chomeTypesMissing && activeTypes.length > 0 && <SeedChomeTypesButton />}
             {session.user.permissions.includes("prevention:lifting:manage") && (
               <Button asChild size="sm" variant="secondary" className="min-h-11 sm:min-h-0">
                 <Link href="/prevencion/permisos/izaje">Accesorios de izaje</Link>
@@ -104,6 +105,17 @@ export default async function PermisosPage() {
           </div>
         }
       />
+      {activeTypes.length === 0 && (
+        <Callout tone="info" title="Aún no hay tipos de permiso cargados">
+          <p>
+            Sin tipos no se puede pedir un permiso de trabajo.{" "}
+            {canManage
+              ? "Carga los cinco tipos de Chome (altura, caliente, espacio confinado, bloqueo de energías e izaje) o crea uno propio."
+              : "Pide a prevención de riesgos que los cargue; en cuanto existan podrás solicitar tu permiso desde esta pantalla."}
+          </p>
+          {canManage && chomeTypesMissing && <div className="mt-2"><SeedChomeTypesButton variant="primary" /></div>}
+        </Callout>
+      )}
       {canManage && <PermitTypeCategoryNotice types={activeTypes.map((item) => ({ id: item.id, code: item.code, name: item.name, category: item.category, minimumControls: item.minimumControls }))} />}
       <WorkPermitList
         permits={permits.map((row) => ({

@@ -44,10 +44,10 @@ export function PublicAcknowledgementForm({
       <input type="hidden" name="targetId" value={targetId} />
       <input type="hidden" name="token" value={token} />
       <p className="text-sm text-(--color-text-muted)">
-        Declaro haber recibido el AST y los controles de este permiso.
+        Léelo antes de confirmar: declaras haber recibido el AST, los peligros y los controles de este permiso.
       </p>
       <Button type="submit" disabled={pending}>
-        {pending ? "Registrando…" : "Acuso recibo"}
+        {pending ? "Registrando…" : "Confirmo que lo leí"}
       </Button>
       {state.message && !state.ok && (
         <p role="alert" className="text-sm text-[var(--color-danger-ink)]">{state.message}</p>
