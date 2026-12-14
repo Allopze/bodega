@@ -34,6 +34,11 @@ export interface MinutesDraftState {
   minutes: string
   agreements: AgreementDraft[]
   rulings: RulingDraft[]
+  /**
+   * Campos propios de quien registra una sesión ya realizada (CPHS-5): tipo, motivo, hecho que la origina y tabla. Sólo
+   * texto; el cuadro de «Cerrar acta» no los usa. Un valor que es el de por defecto no se guarda aquí.
+   */
+  extras: Record<string, string>
 }
 
 const PRIORITIES = ["low", "medium", "high", "critical"] as const
@@ -55,6 +60,7 @@ export function minutesDraftIsEdited(state: MinutesDraftState): boolean {
     || Object.values(state.excuses).some((reason) => reason.trim() !== "")
     || state.agreements.length > 0
     || state.rulings.length > 0
+    || Object.values(state.extras).some((value) => value.trim() !== "")
 }
 
 /** Los valores guardables. Sin el acta firmada: es un archivo. */
@@ -66,6 +72,7 @@ export function buildMinutesDraftValues(state: MinutesDraftState): Record<string
     excuses: JSON.stringify(state.excuses),
     agreements: JSON.stringify(state.agreements),
     rulings: JSON.stringify(state.rulings),
+    extras: JSON.stringify(state.extras),
   }
 }
 
@@ -141,6 +148,12 @@ export function readMinutesDraft(values: Record<string, unknown>, ctx: MinutesDr
     })
   }
 
+  const extras: Record<string, string> = {}
+  const rawExtras = parseJson(values.extras)
+  if (isRecord(rawExtras)) {
+    for (const [key, value] of Object.entries(rawExtras)) if (typeof value === "string") extras[key] = value
+  }
+
   const heldAt = stringOr(values.heldAt)
   const state: MinutesDraftState = {
     heldAt: LOCAL_DATE_TIME.test(heldAt) ? heldAt : "",
@@ -149,6 +162,7 @@ export function readMinutesDraft(values: Record<string, unknown>, ctx: MinutesDr
     minutes: stringOr(values.minutes),
     agreements,
     rulings,
+    extras,
   }
   if (!minutesDraftIsEdited(state)) return null
   return { state, droppedMembers, droppedResponsibles }

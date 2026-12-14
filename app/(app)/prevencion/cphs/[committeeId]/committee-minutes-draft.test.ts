@@ -6,7 +6,7 @@ import {
   type MinutesDraftState,
 } from "./committee-minutes-draft"
 
-const empty: MinutesDraftState = { heldAt: "2026-12-14T10:00", attendedMemberIds: [], excuses: {}, minutes: "", agreements: [], rulings: [] }
+const empty: MinutesDraftState = { heldAt: "2026-12-14T10:00", attendedMemberIds: [], excuses: {}, minutes: "", agreements: [], rulings: [], extras: {} }
 const ctx = { memberIds: ["m-1", "m-2"], assigneeIds: ["u-1"] }
 
 describe("borrador del acta del comité", () => {
@@ -23,6 +23,7 @@ describe("borrador del acta del comité", () => {
       minutes: "Se revisó el accidente del 10 de diciembre y se acordó reforzar la señalética.",
       agreements: [{ id: "a-1", description: "Reforzar señalética", actionDescription: "Instalar letreros", responsibleUserId: "u-1", priority: "high", targetDate: "2027-01-13" }],
       rulings: [{ id: "r-1", subject: "EV-2026-0003", decision: "no_hubo", note: "Sin antecedentes" }],
+      extras: { agenda: "Accidente grave del 10 de diciembre", reason: "accidente_grave" },
     }
     expect(minutesDraftIsEdited(state)).toBe(true)
     const restored = readMinutesDraft(buildMinutesDraftValues(state), ctx)
@@ -31,9 +32,14 @@ describe("borrador del acta del comité", () => {
     expect(restored?.droppedResponsibles).toBe(0)
   })
 
+  it("el tipo, el motivo y la tabla de una sesión ya realizada también cuentan como lo tecleado", () => {
+    expect(minutesDraftIsEdited({ ...empty, extras: { agenda: "   " } })).toBe(false)
+    expect(minutesDraftIsEdited({ ...empty, extras: { agenda: "Tabla de la sesión" } })).toBe(true)
+  })
+
   it("el borrador sale como valores guardables y nunca lleva el acta firmada", () => {
     const values = buildMinutesDraftValues({ ...empty, minutes: "x".repeat(30) })
-    expect(Object.keys(values).sort()).toEqual(["agreements", "attendedMemberIds", "excuses", "heldAt", "minutes", "rulings"])
+    expect(Object.keys(values).sort()).toEqual(["agreements", "attendedMemberIds", "excuses", "extras", "heldAt", "minutes", "rulings"])
     expect(JSON.stringify(values)).not.toMatch(/storage\//)
   })
 

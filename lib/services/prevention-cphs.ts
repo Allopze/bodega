@@ -48,7 +48,7 @@ import { getUserIdsWithPermission } from "@/lib/services/notification-targeting"
 import { onCphsCommitteeConstituted, onManagementReviewClosed } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import { onPreventiveOrganizationSatisfied } from "@/lib/services/pdtp-adapters/preventive-organization-connector"
 import { recordPdtpFulfillmentRevocation } from "@/lib/services/pdtp/fulfillment"
-import { addDaysToPlainDate, codeYear, todayInChile } from "@/lib/utils"
+import { addDaysToPlainDate, codeYear, formatDate, todayInChile } from "@/lib/utils"
 import {
   assessDtRegistration,
   dtRegistrationDueOn,
@@ -940,25 +940,35 @@ export async function getCommitteeStatus(committeeId: string, access: CphsAccess
 
 /* ── Sesiones ─────────────────────────────────────────────────────────────── */
 
-const meetingSchema = z.object({
-  committeeId: z.string().min(1),
+/** Lo que identifica el tipo de sesión; lo comparten convocar y registrar una ya realizada. */
+const meetingKindShape = {
   meetingType: z.enum(["ordinary", "extraordinary"]).default("ordinary"),
-  scheduledFor: z.iso.datetime({ offset: true }),
-  agenda: z.string().trim().min(10).max(5000),
   /** Motivo de la reunión extraordinaria (art. 39 DS 44): obligatorio si es extraordinaria. */
   extraordinaryReason: z.enum(EXTRAORDINARY_MEETING_REASONS).nullable().optional(),
   /** Hecho que la gatilló, p. ej. `incident:<id>`. Opcional. */
   triggerRef: z.string().trim().min(1).max(200).nullable().optional(),
   /** Sugerencia pendiente que esta reunión resuelve. */
   suggestionId: z.string().min(1).nullable().optional(),
-}).superRefine((value, ctx) => {
+}
+
+function refineMeetingKind(
+  value: { meetingType: "ordinary" | "extraordinary"; extraordinaryReason?: string | null; triggerRef?: string | null; suggestionId?: string | null },
+  ctx: z.RefinementCtx,
+) {
   if (value.meetingType === "extraordinary" && !value.extraordinaryReason) {
     ctx.addIssue({ code: "custom", path: ["extraordinaryReason"], message: "Indica el motivo de la reunión extraordinaria." })
   }
   if (value.meetingType === "ordinary" && (value.extraordinaryReason || value.triggerRef || value.suggestionId)) {
     ctx.addIssue({ code: "custom", path: ["meetingType"], message: "El motivo y el gatillo sólo aplican a una reunión extraordinaria." })
   }
-})
+}
+
+const meetingSchema = z.object({
+  committeeId: z.string().min(1),
+  scheduledFor: z.iso.datetime({ offset: true }),
+  agenda: z.string().trim().min(10).max(5000),
+  ...meetingKindShape,
+}).superRefine(refineMeetingKind)
 
 export type MeetingInput = z.infer<typeof meetingSchema>
 
@@ -1027,9 +1037,8 @@ export async function scheduleCommitteeMeeting(input: unknown, access: CphsAcces
   return { ...created, ...convening }
 }
 
-const closeMeetingSchema = z.object({
-  meetingId: z.string().min(1),
-  expectedVersion: z.number().int().positive(),
+/** Lo que se registra al cerrar un acta; también lo pide «Registrar sesión realizada» (CPHS-5). */
+const minutesShape = {
   heldAt: z.iso.datetime({ offset: true }),
   minutes: z.string().trim().min(20).max(20_000),
   attendedMemberIds: z.array(z.string().min(1)).default([]),
@@ -1055,232 +1064,321 @@ const closeMeetingSchema = z.object({
     decision: z.enum(NEGLIGENCE_DECISIONS),
     note: z.string().trim().max(2000).nullable().optional(),
   })).default([]),
-}).superRefine((value, ctx) => {
+}
+
+function refineHeldAtNotFuture(value: { heldAt: string }, ctx: z.RefinementCtx) {
   // Una sesión no se realiza en el futuro. Sin esta cota, un acta fechada en
   // 2030 dejaba la cadencia "al día" para siempre: `assessMeetingCadence` mide
   // contra la última sesión cerrada y nunca vuelve a reclamar.
   if (new Date(value.heldAt).getTime() > Date.now()) {
     ctx.addIssue({ code: "custom", path: ["heldAt"], message: "La sesión no puede realizarse en el futuro." })
   }
+}
+
+const closeMeetingSchema = z.object({
+  meetingId: z.string().min(1),
+  expectedVersion: z.number().int().positive(),
+  ...minutesShape,
+}).superRefine(refineHeldAtNotFuture)
+
+type CloseMeetingInput = z.infer<typeof closeMeetingSchema>
+
+/** Lo que las reglas del acta necesitan del cuerpo del acta (el de cerrar una sesión y el de registrar una ya realizada). */
+type MinutesRulesInput = Pick<CloseMeetingInput, "heldAt" | "attendedMemberIds" | "excuses" | "minutesPath">
+
+/**
+ * Las reglas del acta que sólo LEEN: fecha posterior a la constitución, asistencia de integrantes de este comité, quórum
+ * (DS 54 art. 17) y acta firmada (CTL-09). Las comparten el cierre de una sesión convocada y «Registrar sesión realizada»,
+ * que las corre ANTES de reservar el folio de la sesión: un acta rechazada por una regla previsible no deja un hueco en la serie
+ * CPHS-AAAA-NNNN.
+ */
+async function assessMinutesRules(tx: CphsClient, committee: typeof preventionCommittees.$inferSelect, data: MinutesRulesInput, meetingCreatedAt: string) {
+  // La cota inferior necesita el comité, así que va acá y no en el esquema.
+  if (todayInChile(data.heldAt) < committee.constitutedOn) {
+    throw new Error("La sesión no puede ser anterior a la constitución del comité.")
+  }
+
+  const members = await tx.select().from(preventionCommitteeMembers)
+    .where(eq(preventionCommitteeMembers.committeeId, committee.id))
+
+  // La asistencia es nominativa: un id ajeno al comité no es una omisión, es
+  // un acta que nombra a quien no integra el órgano.
+  const committeeMemberIds = new Set(members.map((member) => member.id))
+  const reportedMemberIds = [...data.attendedMemberIds, ...data.excuses.map((excuse) => excuse.memberId)]
+  const foreignMemberId = reportedMemberIds.find((memberId) => !committeeMemberIds.has(memberId))
+  if (foreignMemberId) {
+    throw new Error("La asistencia sólo admite integrantes de este comité.")
+  }
+
+  const quorum = assessQuorum({
+    members: members.map((member) => ({
+      id: member.id,
+      representation: member.representation,
+      seat: member.seat,
+      role: member.role,
+      status: member.status,
+    })),
+    attendedMemberIds: data.attendedMemberIds,
+  })
+  if (!quorum.reached) {
+    // Nombrar la representación ausente: "3 de 3 presentes pero sin quórum"
+    // es incomprensible sin decir qué falta.
+    const missing = quorum.missingRepresentations
+      .map((representation) => (REPRESENTATION_LABELS[representation] ?? representation).toLowerCase())
+      .join(" ni ")
+    throw new Error(missing
+      ? `La sesión no alcanzó quórum: no hubo ${missing} presente. El comité es paritario y sesiona con ambas representaciones. No puede cerrarse como sesión válida.`
+      : `La sesión no alcanzó quórum: ${quorum.effective} de ${quorum.required} requeridos. No puede cerrarse como sesión válida.`)
+  }
+
+  const needsSignedMinutes = meetingRequiresSignedMinutes(meetingCreatedAt)
+  if (needsSignedMinutes && !data.minutesPath) {
+    throw new Error("Falta el acta firmada. Sube el escaneo del acta (o la impresa y firmada) para cerrar la sesión.")
+  }
+
+  return { members, reportedMemberIds, quorum }
+}
+
+/**
+ * Cierra el acta dentro de la transacción del llamador (CPHS-5 la comparte con «Registrar sesión realizada»). Exige quórum
+ * real —al menos un integrante presente de cada representación, titular o el suplente que lo reemplaza (DS 54 art. 17, ver
+ * `assessQuorum`); la mayoría de titulares se calcula y se informa, pero no condiciona el quórum—: sin él la sesión no produce
+ * acuerdos válidos, así que el cierre se rechaza en vez de registrar una reunión que el DS 44 no reconocería. Cada acuerdo se
+ * deriva a CAPA común.
+ */
+export async function closeCommitteeMeetingTx(tx: CphsClient, data: CloseMeetingInput, access: CphsAccess) {
+  const [row] = await tx.select({ meeting: preventionCommitteeMeetings, committee: preventionCommittees })
+    .from(preventionCommitteeMeetings)
+    .innerJoin(preventionCommittees, eq(preventionCommitteeMeetings.committeeId, preventionCommittees.id))
+    .where(eq(preventionCommitteeMeetings.id, data.meetingId)).limit(1)
+  if (!row) throw new Error(NOT_FOUND)
+  requireAccess(access, "prevention:cphs:manage", row.committee.worksiteId)
+  if (row.meeting.version !== data.expectedVersion) throw new Error("La sesión cambió mientras la editabas. Recarga y reintenta.")
+  if (row.meeting.status === "closed") throw new Error("El acta de esta sesión ya fue cerrada.")
+  if (row.meeting.status === "cancelled") throw new Error("Una sesión cancelada no puede cerrarse.")
+  const { members, reportedMemberIds, quorum } = await assessMinutesRules(tx, row.committee, data, row.meeting.createdAt)
+
+  // La asistencia se materializa al convocar, así que el padrón pudo cambiar
+  // después: quien se incorporó luego no tiene fila y quien fue reemplazado
+  // conserva la suya. Se reconcilia contra el padrón vigente antes de
+  // escribir, para que el acta nombre a quienes integran hoy el comité.
+  // Quien ya no integra pero sí fue reportado (asistió o se excusó antes de
+  // salir) conserva su fila: reconciliar no borra hechos registrados.
+  const rosterMemberIds = new Set([
+    ...members.filter((member) => member.status === "active").map((member) => member.id),
+    ...reportedMemberIds,
+  ])
+  const attendanceRows = await tx.select({
+    id: preventionCommitteeAttendance.id,
+    memberId: preventionCommitteeAttendance.memberId,
+    attended: preventionCommitteeAttendance.attended,
+    excuseReason: preventionCommitteeAttendance.excuseReason,
+  })
+    .from(preventionCommitteeAttendance)
+    .where(eq(preventionCommitteeAttendance.meetingId, row.meeting.id))
+
+  const staleRowIds = attendanceRows
+    .filter((attendance) => attendance.memberId !== null
+      && !rosterMemberIds.has(attendance.memberId)
+      && !attendance.attended
+      && attendance.excuseReason === null)
+    .map((attendance) => attendance.id)
+  if (staleRowIds.length > 0) {
+    await tx.delete(preventionCommitteeAttendance)
+      .where(inArray(preventionCommitteeAttendance.id, staleRowIds))
+  }
+
+  const convenedMemberIds = new Set(attendanceRows.flatMap((attendance) => attendance.memberId ? [attendance.memberId] : []))
+  const missingRows = [...rosterMemberIds].filter((memberId) => !convenedMemberIds.has(memberId))
+  if (missingRows.length > 0) {
+    await tx.insert(preventionCommitteeAttendance).values(missingRows.map((memberId) => ({
+      id: `cphsa-${nanoid()}`,
+      meetingId: row.meeting.id,
+      memberId,
+    })))
+  }
+
+  if (data.minutesPath) {
+    await claimPreventionEvidenceUpload(tx, { path: data.minutesPath, domain: "cphs", worksiteId: row.committee.worksiteId, userId: access.userId })
+  }
+
+  const now = nowIso()
+  if (data.attendedMemberIds.length > 0) {
+    await tx.update(preventionCommitteeAttendance).set({ attended: true })
+      .where(and(
+        eq(preventionCommitteeAttendance.meetingId, row.meeting.id),
+        inArray(preventionCommitteeAttendance.memberId, data.attendedMemberIds),
+      ))
+  }
+  for (const excuse of data.excuses) {
+    await tx.update(preventionCommitteeAttendance).set({ excuseReason: excuse.reason })
+      .where(and(
+        eq(preventionCommitteeAttendance.meetingId, row.meeting.id),
+        eq(preventionCommitteeAttendance.memberId, excuse.memberId),
+      ))
+  }
+
+  for (const agreement of data.agreements) {
+    const capa = await createCapaActionWithClient(tx, {
+      sourceType: "cphs",
+      sourceId: row.meeting.id,
+      worksiteId: row.committee.worksiteId,
+      finding: agreement.description,
+      actionDescription: agreement.actionDescription,
+      responsibleUserId: agreement.responsibleUserId ?? null,
+      priority: agreement.priority,
+      targetDate: agreement.targetDate,
+      evidenceRequired: true,
+    }, access.userId)
+    // Sin columna `status`: el estado del acuerdo ES el de su CAPA. Ver la
+    // decisión "CAPA motor único" — un espejo acá se desincroniza y miente.
+    await tx.insert(preventionCommitteeAgreements).values({
+      id: `cphsag-${nanoid()}`,
+      meetingId: row.meeting.id,
+      description: agreement.description,
+      capaActionId: capa.id,
+    })
+  }
+
+  for (const ruling of data.negligenceRulings) {
+    // CTL-11: el incidente viene del pronunciamiento o, si falta, del gatillo
+    // de la reunión (`incident:<id>`). Un id inexistente se rechaza.
+    const incidentId = ruling.incidentId ?? incidentIdFromTriggerRef(row.meeting.triggerRef)
+    if (incidentId) {
+      const [incident] = await tx.select({ id: preventionIncidents.id }).from(preventionIncidents)
+        .where(eq(preventionIncidents.id, incidentId)).limit(1)
+      if (!incident) throw new Error("El incidente del pronunciamiento no existe.")
+    }
+    await tx.insert(preventionCommitteeAgreements).values({
+      id: `cphsag-${nanoid()}`,
+      meetingId: row.meeting.id,
+      description: formatNegligenceAgreement(ruling),
+      capaActionId: null,
+      incidentId,
+    })
+  }
+
+  const [updated] = await tx.update(preventionCommitteeMeetings).set({
+    status: "closed",
+    heldAt: data.heldAt,
+    minutes: data.minutes,
+    minutesPath: data.minutesPath ?? row.meeting.minutesPath,
+    quorumReached: true,
+    closedByUserId: access.userId,
+    closedAt: now,
+    version: row.meeting.version + 1,
+    updatedAt: now,
+  }).where(and(
+    eq(preventionCommitteeMeetings.id, row.meeting.id),
+    eq(preventionCommitteeMeetings.version, data.expectedVersion),
+  )).returning()
+  if (!updated) throw new Error("La sesión cambió mientras la editabas. Recarga y reintenta.")
+  await history(tx, { entityType: "meeting", entityId: row.meeting.id, worksiteId: row.committee.worksiteId, changeType: "closed", reason: `Acta cerrada con ${data.agreements.length + data.negligenceRulings.length} acuerdo(s)`, beforeState: row.meeting, afterState: updated, actorUserId: access.userId })
+
+  // Sin acreditación PDTP: la reunión mensual del comité (antes N°13) salió
+  // del programa al del propio CPHS (D5 del diseño 2026-08-12).
+
+  // Sí conecta con el programa LOCAL del comité (Task 10, distinto de lo de
+  // arriba): si el mes de esta sesión todavía tiene su fila de sesión
+  // ordinaria mandatoria (`isMandatorySession`) en estado `planned`, esta
+  // acta la completa. Si ya no queda ninguna `planned` para el mes —se
+  // completó a mano, el programa de ese año no existe o no está vigente—
+  // no hay nada que hacer: no falla ni duplica.
+  const heldOn = todayInChile(data.heldAt)
+  const heldYear = Number(heldOn.slice(0, 4))
+  const heldMonth = Number(heldOn.slice(5, 7))
+  const [sessionActivity] = await tx.select({ activity: preventionCommitteeProgramActivities })
+    .from(preventionCommitteeProgramActivities)
+    .innerJoin(preventionCommitteePrograms, eq(preventionCommitteePrograms.id, preventionCommitteeProgramActivities.programId))
+    .where(and(
+      eq(preventionCommitteePrograms.committeeId, row.committee.id),
+      eq(preventionCommitteePrograms.year, heldYear),
+      eq(preventionCommitteePrograms.status, "active"),
+      eq(preventionCommitteeProgramActivities.plannedMonth, heldMonth),
+      eq(preventionCommitteeProgramActivities.isMandatorySession, true),
+      eq(preventionCommitteeProgramActivities.status, "planned"),
+    )).limit(1)
+  if (sessionActivity) {
+    await completeProgramActivityWithClient(tx, {
+      activityId: sessionActivity.activity.id,
+      expectedVersion: sessionActivity.activity.version,
+      completionNote: `Sesión ${updated.code} cerrada el ${heldOn}.`,
+      evidenceReference: `Acta ${updated.code}`,
+      reviewedInMeetingId: updated.id,
+    }, access)
+  }
+
+  return { meeting: updated, agreementsCreated: data.agreements.length + data.negligenceRulings.length, quorum }
+}
+
+/** Cierra el acta de una sesión convocada. */
+export async function closeCommitteeMeeting(input: unknown, access: CphsAccess) {
+  const data = closeMeetingSchema.parse(input)
+  return db.transaction((tx) => closeCommitteeMeetingTx(tx, data, access))
+}
+
+const recordHeldMeetingSchema = z.object({
+  committeeId: z.string().min(1),
+  /** Opcional: la sesión ya ocurrió y el acta es lo que importa. Sin tabla se deja «Sesión … realizada el …». */
+  agenda: z.string().trim().min(10, "La tabla debe tener al menos 10 caracteres, o déjala vacía.").max(5000).nullable().optional(),
+  ...meetingKindShape,
+  ...minutesShape,
+}).superRefine((value, ctx) => {
+  refineMeetingKind(value, ctx)
+  refineHeldAtNotFuture(value, ctx)
 })
 
 /**
- * Cierra el acta. Exige quórum real —al menos un integrante presente de cada
- * representación, titular o el suplente que lo reemplaza (DS 54 art. 17, ver
- * `assessQuorum`); la mayoría de titulares se calcula y se informa, pero no
- * condiciona el quórum—: sin él la sesión no produce acuerdos
- * válidos, así que el cierre se rechaza en vez de registrar una reunión que
- * el DS 44 no reconocería. Cada acuerdo se deriva a CAPA común.
+ * «Registrar sesión realizada» (CPHS-5, F50, D45): convocar y cerrar el acta en UNA transacción, para la sesión que ya
+ * ocurrió. Sin esto quien registraba una reunión de ayer tenía que convocarla —avisando a los integrantes de algo que ya pasó—
+ * y luego cerrarla en otro cuadro.
+ *
+ * NO convoca: usa `scheduleCommitteeMeetingTx`, que no avisa a nadie (el aviso lo despacha `scheduleCommitteeMeeting`
+ * después del commit). La actividad mandatoria del programa de ese mes se completa dentro de la misma transacción
+ * (`closeCommitteeMeetingTx` → `completeProgramActivityWithClient`). Las reglas previsibles del acta (quórum, asistentes,
+ * acta firmada) se comprueban antes de reservar el folio: una sesión rechazada no deja un hueco en la serie CPHS-AAAA-NNNN.
  */
-export async function closeCommitteeMeeting(input: unknown, access: CphsAccess) {
-  const data = closeMeetingSchema.parse(input)
-  const result = await db.transaction(async (tx) => {
-    const [row] = await tx.select({ meeting: preventionCommitteeMeetings, committee: preventionCommittees })
-      .from(preventionCommitteeMeetings)
-      .innerJoin(preventionCommittees, eq(preventionCommitteeMeetings.committeeId, preventionCommittees.id))
-      .where(eq(preventionCommitteeMeetings.id, data.meetingId)).limit(1)
-    if (!row) throw new Error(NOT_FOUND)
-    requireAccess(access, "prevention:cphs:manage", row.committee.worksiteId)
-    if (row.meeting.version !== data.expectedVersion) throw new Error("La sesión cambió mientras la editabas. Recarga y reintenta.")
-    if (row.meeting.status === "closed") throw new Error("El acta de esta sesión ya fue cerrada.")
-    if (row.meeting.status === "cancelled") throw new Error("Una sesión cancelada no puede cerrarse.")
-    // La cota inferior necesita el comité, así que va acá y no en el esquema.
-    if (todayInChile(data.heldAt) < row.committee.constitutedOn) {
-      throw new Error("La sesión no puede ser anterior a la constitución del comité.")
-    }
+export async function recordHeldCommitteeMeeting(input: unknown, access: CphsAccess) {
+  const data = recordHeldMeetingSchema.parse(input)
+  return db.transaction(async (tx) => {
+    const [committee] = await tx.select().from(preventionCommittees)
+      .where(eq(preventionCommittees.id, data.committeeId)).limit(1)
+    if (!committee) throw new Error(NOT_FOUND)
+    requireAccess(access, "prevention:cphs:manage", committee.worksiteId)
+    if (committee.status !== "active") throw new Error("Un comité disuelto o vencido no puede registrar sesiones.")
+    await assessMinutesRules(tx, committee, data, nowIso())
 
-    const members = await tx.select().from(preventionCommitteeMembers)
-      .where(eq(preventionCommitteeMembers.committeeId, row.committee.id))
+    // Un reintento tras una señal caída no registra la sesión dos veces: la misma sesión (comité, momento y acta idénticos) ya cerrada se rechaza.
+    const [duplicate] = await tx.select({ code: preventionCommitteeMeetings.code }).from(preventionCommitteeMeetings).where(and(
+      eq(preventionCommitteeMeetings.committeeId, data.committeeId),
+      eq(preventionCommitteeMeetings.status, "closed"),
+      eq(preventionCommitteeMeetings.heldAt, data.heldAt),
+      eq(preventionCommitteeMeetings.minutes, data.minutes),
+    )).limit(1)
+    if (duplicate) throw new Error(`Esta sesión ya quedó registrada como ${duplicate.code}: no se registra dos veces.`)
 
-    // La asistencia es nominativa: un id ajeno al comité no es una omisión, es
-    // un acta que nombra a quien no integra el órgano.
-    const committeeMemberIds = new Set(members.map((member) => member.id))
-    const reportedMemberIds = [...data.attendedMemberIds, ...data.excuses.map((excuse) => excuse.memberId)]
-    const foreignMemberId = reportedMemberIds.find((memberId) => !committeeMemberIds.has(memberId))
-    if (foreignMemberId) {
-      throw new Error("La asistencia sólo admite integrantes de este comité.")
-    }
-
-    const quorum = assessQuorum({
-      members: members.map((member) => ({
-        id: member.id,
-        representation: member.representation,
-        seat: member.seat,
-        role: member.role,
-        status: member.status,
-      })),
-      attendedMemberIds: data.attendedMemberIds,
-    })
-    if (!quorum.reached) {
-      // Nombrar la representación ausente: "3 de 3 presentes pero sin quórum"
-      // es incomprensible sin decir qué falta.
-      const missing = quorum.missingRepresentations
-        .map((representation) => (REPRESENTATION_LABELS[representation] ?? representation).toLowerCase())
-        .join(" ni ")
-      throw new Error(missing
-        ? `La sesión no alcanzó quórum: no hubo ${missing} presente. El comité es paritario y sesiona con ambas representaciones. No puede cerrarse como sesión válida.`
-        : `La sesión no alcanzó quórum: ${quorum.effective} de ${quorum.required} requeridos. No puede cerrarse como sesión válida.`)
-    }
-
-    // La asistencia se materializa al convocar, así que el padrón pudo cambiar
-    // después: quien se incorporó luego no tiene fila y quien fue reemplazado
-    // conserva la suya. Se reconcilia contra el padrón vigente antes de
-    // escribir, para que el acta nombre a quienes integran hoy el comité.
-    // Quien ya no integra pero sí fue reportado (asistió o se excusó antes de
-    // salir) conserva su fila: reconciliar no borra hechos registrados.
-    const rosterMemberIds = new Set([
-      ...members.filter((member) => member.status === "active").map((member) => member.id),
-      ...reportedMemberIds,
-    ])
-    const attendanceRows = await tx.select({
-      id: preventionCommitteeAttendance.id,
-      memberId: preventionCommitteeAttendance.memberId,
-      attended: preventionCommitteeAttendance.attended,
-      excuseReason: preventionCommitteeAttendance.excuseReason,
-    })
-      .from(preventionCommitteeAttendance)
-      .where(eq(preventionCommitteeAttendance.meetingId, row.meeting.id))
-
-    const staleRowIds = attendanceRows
-      .filter((attendance) => attendance.memberId !== null
-        && !rosterMemberIds.has(attendance.memberId)
-        && !attendance.attended
-        && attendance.excuseReason === null)
-      .map((attendance) => attendance.id)
-    if (staleRowIds.length > 0) {
-      await tx.delete(preventionCommitteeAttendance)
-        .where(inArray(preventionCommitteeAttendance.id, staleRowIds))
-    }
-
-    const convenedMemberIds = new Set(attendanceRows.flatMap((attendance) => attendance.memberId ? [attendance.memberId] : []))
-    const missingRows = [...rosterMemberIds].filter((memberId) => !convenedMemberIds.has(memberId))
-    if (missingRows.length > 0) {
-      await tx.insert(preventionCommitteeAttendance).values(missingRows.map((memberId) => ({
-        id: `cphsa-${nanoid()}`,
-        meetingId: row.meeting.id,
-        memberId,
-      })))
-    }
-
-    const needsSignedMinutes = meetingRequiresSignedMinutes(row.meeting.createdAt)
-    if (needsSignedMinutes && !data.minutesPath) {
-      throw new Error("Falta el acta firmada. Sube el escaneo del acta (o la impresa y firmada) para cerrar la sesión.")
-    }
-
-    if (data.minutesPath) {
-      await claimPreventionEvidenceUpload(tx, { path: data.minutesPath, domain: "cphs", worksiteId: row.committee.worksiteId, userId: access.userId })
-    }
-
-    const now = nowIso()
-    if (data.attendedMemberIds.length > 0) {
-      await tx.update(preventionCommitteeAttendance).set({ attended: true })
-        .where(and(
-          eq(preventionCommitteeAttendance.meetingId, row.meeting.id),
-          inArray(preventionCommitteeAttendance.memberId, data.attendedMemberIds),
-        ))
-    }
-    for (const excuse of data.excuses) {
-      await tx.update(preventionCommitteeAttendance).set({ excuseReason: excuse.reason })
-        .where(and(
-          eq(preventionCommitteeAttendance.meetingId, row.meeting.id),
-          eq(preventionCommitteeAttendance.memberId, excuse.memberId),
-        ))
-    }
-
-    for (const agreement of data.agreements) {
-      const capa = await createCapaActionWithClient(tx, {
-        sourceType: "cphs",
-        sourceId: row.meeting.id,
-        worksiteId: row.committee.worksiteId,
-        finding: agreement.description,
-        actionDescription: agreement.actionDescription,
-        responsibleUserId: agreement.responsibleUserId ?? null,
-        priority: agreement.priority,
-        targetDate: agreement.targetDate,
-        evidenceRequired: true,
-      }, access.userId)
-      // Sin columna `status`: el estado del acuerdo ES el de su CAPA. Ver la
-      // decisión "CAPA motor único" — un espejo acá se desincroniza y miente.
-      await tx.insert(preventionCommitteeAgreements).values({
-        id: `cphsag-${nanoid()}`,
-        meetingId: row.meeting.id,
-        description: agreement.description,
-        capaActionId: capa.id,
-      })
-    }
-
-    for (const ruling of data.negligenceRulings) {
-      // CTL-11: el incidente viene del pronunciamiento o, si falta, del gatillo
-      // de la reunión (`incident:<id>`). Un id inexistente se rechaza.
-      const incidentId = ruling.incidentId ?? incidentIdFromTriggerRef(row.meeting.triggerRef)
-      if (incidentId) {
-        const [incident] = await tx.select({ id: preventionIncidents.id }).from(preventionIncidents)
-          .where(eq(preventionIncidents.id, incidentId)).limit(1)
-        if (!incident) throw new Error("El incidente del pronunciamiento no existe.")
-      }
-      await tx.insert(preventionCommitteeAgreements).values({
-        id: `cphsag-${nanoid()}`,
-        meetingId: row.meeting.id,
-        description: formatNegligenceAgreement(ruling),
-        capaActionId: null,
-        incidentId,
-      })
-    }
-
-    const [updated] = await tx.update(preventionCommitteeMeetings).set({
-      status: "closed",
+    const { created } = await scheduleCommitteeMeetingTx(tx, {
+      committeeId: data.committeeId,
+      meetingType: data.meetingType,
+      // La sesión se «convoca» para el momento en que se realizó: no hay otra fecha que registrar.
+      scheduledFor: data.heldAt,
+      agenda: data.agenda?.trim() || `Sesión ${data.meetingType === "extraordinary" ? "extraordinaria" : "ordinaria"} realizada el ${formatDate(data.heldAt)}.`,
+      extraordinaryReason: data.extraordinaryReason,
+      triggerRef: data.triggerRef,
+      suggestionId: data.suggestionId,
+    }, access)
+    return closeCommitteeMeetingTx(tx, {
+      meetingId: created.id,
+      expectedVersion: created.version,
       heldAt: data.heldAt,
       minutes: data.minutes,
-      minutesPath: data.minutesPath ?? row.meeting.minutesPath,
-      quorumReached: true,
-      closedByUserId: access.userId,
-      closedAt: now,
-      version: row.meeting.version + 1,
-      updatedAt: now,
-    }).where(and(
-      eq(preventionCommitteeMeetings.id, row.meeting.id),
-      eq(preventionCommitteeMeetings.version, data.expectedVersion),
-    )).returning()
-    if (!updated) throw new Error("La sesión cambió mientras la editabas. Recarga y reintenta.")
-    await history(tx, { entityType: "meeting", entityId: row.meeting.id, worksiteId: row.committee.worksiteId, changeType: "closed", reason: `Acta cerrada con ${data.agreements.length + data.negligenceRulings.length} acuerdo(s)`, beforeState: row.meeting, afterState: updated, actorUserId: access.userId })
-
-    // Sin acreditación PDTP: la reunión mensual del comité (antes N°13) salió
-    // del programa al del propio CPHS (D5 del diseño 2026-08-12).
-
-    // Sí conecta con el programa LOCAL del comité (Task 10, distinto de lo de
-    // arriba): si el mes de esta sesión todavía tiene su fila de sesión
-    // ordinaria mandatoria (`isMandatorySession`) en estado `planned`, esta
-    // acta la completa. Si ya no queda ninguna `planned` para el mes —se
-    // completó a mano, el programa de ese año no existe o no está vigente—
-    // no hay nada que hacer: no falla ni duplica.
-    const heldOn = todayInChile(data.heldAt)
-    const heldYear = Number(heldOn.slice(0, 4))
-    const heldMonth = Number(heldOn.slice(5, 7))
-    const [sessionActivity] = await tx.select({ activity: preventionCommitteeProgramActivities })
-      .from(preventionCommitteeProgramActivities)
-      .innerJoin(preventionCommitteePrograms, eq(preventionCommitteePrograms.id, preventionCommitteeProgramActivities.programId))
-      .where(and(
-        eq(preventionCommitteePrograms.committeeId, row.committee.id),
-        eq(preventionCommitteePrograms.year, heldYear),
-        eq(preventionCommitteePrograms.status, "active"),
-        eq(preventionCommitteeProgramActivities.plannedMonth, heldMonth),
-        eq(preventionCommitteeProgramActivities.isMandatorySession, true),
-        eq(preventionCommitteeProgramActivities.status, "planned"),
-      )).limit(1)
-    if (sessionActivity) {
-      await completeProgramActivityWithClient(tx, {
-        activityId: sessionActivity.activity.id,
-        expectedVersion: sessionActivity.activity.version,
-        completionNote: `Sesión ${updated.code} cerrada el ${heldOn}.`,
-        evidenceReference: `Acta ${updated.code}`,
-        reviewedInMeetingId: updated.id,
-      }, access)
-    }
-
-    return { meeting: updated, agreementsCreated: data.agreements.length + data.negligenceRulings.length, quorum }
+      minutesPath: data.minutesPath,
+      attendedMemberIds: data.attendedMemberIds,
+      excuses: data.excuses,
+      agreements: data.agreements,
+      negligenceRulings: data.negligenceRulings,
+    }, access)
   })
-
-  return result
 }
 
 /* ── Revisión por la dirección ────────────────────────────────────────────── */

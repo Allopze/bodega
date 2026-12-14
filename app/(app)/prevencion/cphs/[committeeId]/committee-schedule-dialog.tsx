@@ -24,7 +24,7 @@ export interface MeetingSuggestionPrefill {
   triggerRef: string
 }
 
-const REASON_OPTIONS = (Object.keys(EXTRAORDINARY_MEETING_REASON_LABEL) as ExtraordinaryMeetingReason[])
+export const EXTRAORDINARY_REASON_OPTIONS = (Object.keys(EXTRAORDINARY_MEETING_REASON_LABEL) as ExtraordinaryMeetingReason[])
   .map((value) => ({ value, label: EXTRAORDINARY_MEETING_REASON_LABEL[value] }))
 
 /**
@@ -88,7 +88,7 @@ export function ScheduleMeetingDialog({ committeeId, prefill, triggerLabel = "Co
           {extraordinary && (
             <>
               <Field label="Motivo de la reunión extraordinaria" htmlFor="cphs-extra-reason" required>
-                <OptionSelect id="cphs-extra-reason" value={reason} onValueChange={setReason} placeholder="Elige el motivo" options={REASON_OPTIONS} disabled={Boolean(prefill)} />
+                <OptionSelect id="cphs-extra-reason" value={reason} onValueChange={setReason} placeholder="Elige el motivo" options={EXTRAORDINARY_REASON_OPTIONS} disabled={Boolean(prefill)} />
               </Field>
               <Field label="Hecho que la origina" htmlFor="cphs-trigger-ref" hint="Opcional. Por ejemplo, el código del incidente.">
                 <Input id="cphs-trigger-ref" name="triggerRef" maxLength={200} defaultValue={prefill?.triggerRef ?? ""} readOnly={Boolean(prefill)} />

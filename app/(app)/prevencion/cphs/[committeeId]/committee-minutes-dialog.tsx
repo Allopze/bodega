@@ -91,10 +91,11 @@ export function useMinutesForm({ draftKey, userId, members, assignees }: {
   const [minutes, setMinutes] = React.useState("")
   const [agreements, setAgreements] = React.useState<AgreementDraft[]>([])
   const [rulings, setRulings] = React.useState<RulingDraft[]>([])
+  const [extras, setExtras] = React.useState<Record<string, string>>({})
   const [signedMinutesPath, setSignedMinutesPath] = React.useState("")
   const [restoreNotes, setRestoreNotes] = React.useState<string[]>([])
 
-  const state: MinutesDraftState = { heldAt, attendedMemberIds, excuses, minutes, agreements, rulings }
+  const state: MinutesDraftState = { heldAt, attendedMemberIds, excuses, minutes, agreements, rulings, extras }
   const edited = minutesDraftIsEdited(state)
   const snapshot = JSON.stringify(buildMinutesDraftValues(state))
 
@@ -136,6 +137,7 @@ export function useMinutesForm({ draftKey, userId, members, assignees }: {
     setMinutes(restored.state.minutes)
     setAgreements(restored.state.agreements)
     setRulings(restored.state.rulings)
+    setExtras(restored.state.extras)
     const notes: string[] = []
     if (restored.droppedMembers > 0) notes.push("Alguien del borrador ya no integra el comité: se quitó de la asistencia. Revísala.")
     if (restored.droppedResponsibles > 0) notes.push("Un responsable de acuerdo ya no está disponible: quedó sin asignar.")
@@ -150,6 +152,14 @@ export function useMinutesForm({ draftKey, userId, members, assignees }: {
   }
   function markAllAttended(checked: boolean) {
     setAttendedMemberIds(checked ? members.map((member) => member.id) : [])
+  }
+  /** Campo propio de «Registrar sesión realizada» (tipo, motivo, hecho, tabla); un valor vacío lo quita. */
+  function setExtra(key: string, value: string) {
+    setExtras((current) => {
+      const next = { ...current }
+      if (value === "") delete next[key]; else next[key] = value
+      return next
+    })
   }
   function setExcuse(memberId: string, reason: string) {
     setExcuses((current) => ({ ...current, [memberId]: reason }))
@@ -189,6 +199,7 @@ export function useMinutesForm({ draftKey, userId, members, assignees }: {
     setMinutes("")
     setAgreements([])
     setRulings([])
+    setExtras({})
     setSignedMinutesPath("")
     setRestoreNotes([])
   }
@@ -200,6 +211,7 @@ export function useMinutesForm({ draftKey, userId, members, assignees }: {
     minutes, setMinutes,
     agreements, addAgreement, updateAgreement, removeAgreement,
     rulings, addRuling, updateRuling, removeRuling,
+    extras, setExtra,
     signedMinutesPath, setSignedMinutesPath,
     quorum,
     edited,
@@ -272,7 +284,14 @@ export function MinutesFields({ form, members, assignees, incidentId, requiresSi
       </Field>
 
       <div className="space-y-2">
-        <span className="text-sm font-medium">Asistencia</span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-medium">Asistencia</span>
+          {members.length > 0 && (
+            <Button type="button" variant="ghost" size="sm" className="min-h-11 sm:min-h-0" onClick={() => form.markAllAttended(form.attendedMemberIds.length < members.length)}>
+              {form.attendedMemberIds.length < members.length ? "Marcar a todos presentes" : "Quitar a todos"}
+            </Button>
+          )}
+        </div>
         <div className="max-h-56 overflow-y-auto rounded-md border border-[var(--color-border)]">
           {members.map((member) => {
             const present = form.attendedMemberIds.includes(member.id)

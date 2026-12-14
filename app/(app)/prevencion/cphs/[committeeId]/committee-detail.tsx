@@ -44,6 +44,7 @@ import { EXTRAORDINARY_MEETING_REASON_LABEL, type ExtraordinaryMeetingReason } f
 import { OperationMessage } from "@/components/prevention/operation-message"
 import { MeetingRowActions } from "./committee-meeting-row-actions"
 import { ConveningResultHost } from "./committee-convening-host"
+import { RecordHeldMeetingDialog } from "./committee-held-meeting-dialog"
 
 interface CommitteeInfo {
   id: string
@@ -206,14 +207,24 @@ function CommitteeDetailContent({
       <section id="sesiones" className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold">Sesiones ({meetings.length})</h2>
-          {meetings.length > 0 && canManage && active && <ScheduleMeetingDialog committeeId={committee.id} />}
+          {meetings.length > 0 && canManage && active && (
+            <div className="flex flex-wrap gap-2">
+              <RecordHeldMeetingDialog committeeId={committee.id} members={activeMembers} assignees={assignees} userId={userId} />
+              <ScheduleMeetingDialog committeeId={committee.id} />
+            </div>
+          )}
         </div>
         {meetings.length === 0 ? (
           <EmptyState
             icon={<CalendarDots size={24} />}
             title="El comité aún no tiene sesiones"
-            description="Convoca la primera sesión para registrar asistencia, acuerdos y el acta del comité."
-            action={canManage && active ? <ScheduleMeetingDialog committeeId={committee.id} /> : undefined}
+            description="Convoca la primera sesión, o registra una que ya se realizó, para dejar asistencia, acuerdos y el acta del comité."
+            action={canManage && active ? (
+              <div className="flex flex-wrap justify-center gap-2">
+                <ScheduleMeetingDialog committeeId={committee.id} />
+                <RecordHeldMeetingDialog committeeId={committee.id} members={activeMembers} assignees={assignees} userId={userId} />
+              </div>
+            ) : undefined}
             compact
           />
         ) : (

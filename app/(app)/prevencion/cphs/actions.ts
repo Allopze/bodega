@@ -42,6 +42,7 @@ import {
   recordCommitteeElection,
   recordCommitteeParityNote,
   recordMemberOrientationCourse,
+  recordHeldCommitteeMeeting,
   registerCommitteeDelivery,
   replaceCommitteeMember,
   resignCommitteeMember,
@@ -115,6 +116,16 @@ export async function closeCommitteeMeetingAction(input: unknown): Promise<Actio
   const guard = await guardPermission("prevention:cphs:manage")
   if (guard.error) return guard.error
   return run(accessFromSession(guard.session), (access) => closeCommitteeMeeting(input, access))
+}
+
+/** CPHS-5: convocar y cerrar el acta de una sesión que ya ocurrió, en un solo paso. No avisa a nadie: no se convoca a una sesión pasada. */
+export async function recordHeldCommitteeMeetingAction(input: unknown): Promise<ActionState> {
+  const guard = await guardPermission("prevention:cphs:manage")
+  if (guard.error) return guard.error
+  return run(accessFromSession(guard.session), (access) => recordHeldCommitteeMeeting(input, access), (result) => ({
+    meetingId: result.meeting.id,
+    code: result.meeting.code,
+  }))
 }
 
 export async function createManagementReviewAction(input: unknown): Promise<ActionState> {

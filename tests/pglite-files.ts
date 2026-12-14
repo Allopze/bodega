@@ -345,6 +345,7 @@ export const pgliteTestFiles = [
   "lib/__tests__/pdtp-cierre-linea-e.test.ts",
   "lib/__tests__/prevention-cphs-governance-pglite.test.ts",
   "lib/__tests__/prevention-cphs-meeting-notice-pglite.test.ts",
+  "lib/__tests__/prevention-cphs-held-meeting-pglite.test.ts",
   "lib/__tests__/prevention-department-pglite.test.ts",
   "lib/__tests__/prevention-reserved-cases-pglite.test.ts",
   "lib/__tests__/prevention-epp-person-pglite.test.ts",
