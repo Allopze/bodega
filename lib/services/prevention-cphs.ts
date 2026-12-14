@@ -24,6 +24,7 @@ import {
   worksites,
 } from "@/db/schema"
 import { nextCodeTx } from "@/lib/code-sequences"
+import { logger } from "@/lib/logger"
 import { nanoid } from "@/lib/id"
 import {
   CPHS_NOT_FOUND,
@@ -67,6 +68,7 @@ import {
 import { signatureCaptureSchema } from "@/lib/prevention/signatures"
 import { civilDate, isCivilDate } from "@/lib/validation/dates"
 import { noticeMeetingConvened } from "@/lib/services/prevention-cphs-meeting-notices"
+import { recordPostAccidentMeetingFromCommittee, type PostAccidentOutcome } from "@/lib/services/prevention-incident-post-accident-meeting"
 import { claimPreventionEvidenceUpload } from "@/lib/services/prevention-evidence-upload"
 import { captureSignature } from "@/lib/services/prevention-signatures"
 import {
@@ -1064,6 +1066,16 @@ const minutesShape = {
     decision: z.enum(NEGLIGENCE_DECISIONS),
     note: z.string().trim().max(2000).nullable().optional(),
   })).default([]),
+  /**
+   * IR-10 (F53): «Registrar también como reunión post accidente». Sólo vale si la sesión nace de un incidente
+   * (`triggerRef`); el incidente sale de la sesión, nunca del cliente.
+   */
+  postAccidentMeeting: z.object({
+    reintegrationDate: civilDate("Indica la fecha de reintegro de la persona."),
+    causesReviewed: z.string().trim().min(3, "Completa la revisión de causas y medidas con la persona.").max(620),
+    newMeasures: z.string().trim().min(3, "Completa las nuevas medidas acordadas.").max(620),
+    reinstruction: z.string().trim().min(3, "Completa la reinstrucción de la persona.").max(620),
+  }).nullable().optional(),
 }
 
 function refineHeldAtNotFuture(value: { heldAt: string }, ctx: z.RefinementCtx) {
@@ -1311,10 +1323,32 @@ export async function closeCommitteeMeetingTx(tx: CphsClient, data: CloseMeeting
   return { meeting: updated, agreementsCreated: data.agreements.length + data.negligenceRulings.length, quorum }
 }
 
+/**
+ * IR-10: si el acta pidió registrar también la reunión post accidente, se hace DESPUÉS de cerrarla y por separado: que el
+ * expediente del incidente esté cerrado o aún sin abrir no puede impedir un acta que ya cumplió su fin legal. El resultado
+ * (`recorded` o el motivo) vuelve a la interfaz.
+ */
+async function postAccidentAfterClose(
+  meeting: { id: string; code: string; committeeId: string; triggerRef: string | null },
+  input: z.infer<typeof closeMeetingSchema>["postAccidentMeeting"],
+  access: CphsAccess,
+): Promise<PostAccidentOutcome | null> {
+  if (!input) return null
+  const incidentId = incidentIdFromTriggerRef(meeting.triggerRef)
+  if (!incidentId) return { recorded: false, message: "La sesión no nace de un incidente: no hay una reunión post accidente que registrar." }
+  try {
+    return await recordPostAccidentMeetingFromCommittee({ incidentId, meeting, input, access })
+  } catch (error) {
+    logger.error("[prevention-cphs] el acta cerró pero no se pudo registrar la reunión post accidente", error)
+    return { recorded: false, message: "No se pudo registrar la reunión post accidente." }
+  }
+}
+
 /** Cierra el acta de una sesión convocada. */
 export async function closeCommitteeMeeting(input: unknown, access: CphsAccess) {
   const data = closeMeetingSchema.parse(input)
-  return db.transaction((tx) => closeCommitteeMeetingTx(tx, data, access))
+  const result = await db.transaction((tx) => closeCommitteeMeetingTx(tx, data, access))
+  return { ...result, postAccident: await postAccidentAfterClose(result.meeting, data.postAccidentMeeting, access) }
 }
 
 const recordHeldMeetingSchema = z.object({
@@ -1340,7 +1374,7 @@ const recordHeldMeetingSchema = z.object({
  */
 export async function recordHeldCommitteeMeeting(input: unknown, access: CphsAccess) {
   const data = recordHeldMeetingSchema.parse(input)
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [committee] = await tx.select().from(preventionCommittees)
       .where(eq(preventionCommittees.id, data.committeeId)).limit(1)
     if (!committee) throw new Error(NOT_FOUND)
@@ -1379,6 +1413,7 @@ export async function recordHeldCommitteeMeeting(input: unknown, access: CphsAcc
       negligenceRulings: data.negligenceRulings,
     }, access)
   })
+  return { ...result, postAccident: await postAccidentAfterClose(result.meeting, data.postAccidentMeeting, access) }
 }
 
 /* ── Revisión por la dirección ────────────────────────────────────────────── */

@@ -169,3 +169,78 @@ describe("cierre de acta: confirmar que quedó (F79)", () => {
     expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull()
   })
 })
+
+describe("cierre de acta: también como reunión post accidente (IR-10, F53)", () => {
+  const incidentMeeting = { ...meeting, triggerRef: "incident:inc-1" }
+  const reinstruction = () => screen.getByRole("textbox", { name: /Reinstrucción de la persona/ }) as HTMLTextAreaElement
+
+  async function openIncidentMeeting() {
+    render(<CloseMeetingDialog meeting={incidentMeeting} members={members} assignees={[]} userId="u-1" />)
+    return openDialog()
+  }
+
+  it("sólo se ofrece cuando la sesión nace de un incidente", async () => {
+    renderDialog()
+    await openDialog()
+    expect(screen.queryByRole("checkbox", { name: "Registrar también como reunión post accidente" })).toBeNull()
+  })
+
+  it("al marcarla precarga desde el acta, pide la reinstrucción y envía la reunión junto con el acta", async () => {
+    closeAction.mockResolvedValue({ ok: true, data: { postAccident: { recorded: true } } })
+    const dialog = await openIncidentMeeting()
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Ana Pérez/ }))
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Beto Rojas/ }))
+    typeMinutes()
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Registrar también como reunión post accidente" }))
+
+    expect((within(dialog).getByRole("textbox", { name: /Revisión de causas y medidas con la persona/ }) as HTMLTextAreaElement).value).toBe(MINUTES)
+    // Falta la reinstrucción de la persona: no sale del acta, así que no se puede cerrar todavía.
+    expect(screen.getByText(/Falta las nuevas medidas, la reinstrucción de la persona/)).toBeTruthy()
+    expect((within(dialog).getByRole("button", { name: "Cerrar acta" }) as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /Nuevas medidas acordadas/ }), { target: { value: "Instalar resguardo fijo" } })
+    fireEvent.change(reinstruction(), { target: { value: "Reinstruida por la jefatura el día del reintegro" } })
+    expect((within(dialog).getByRole("button", { name: "Cerrar acta" }) as HTMLButtonElement).disabled).toBe(false)
+    fireEvent.submit(dialog.querySelector("form")!)
+
+    await waitFor(() => expect(closeAction).toHaveBeenCalledTimes(1))
+    expect(closeAction).toHaveBeenCalledWith(expect.objectContaining({
+      postAccidentMeeting: {
+        reintegrationDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        causesReviewed: MINUTES,
+        newMeasures: "Instalar resguardo fijo",
+        reinstruction: "Reinstruida por la jefatura el día del reintegro",
+      },
+    }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Acta CPHS-2026-0001 cerrada.", expect.objectContaining({
+      description: "También quedó registrada la reunión post accidente en el expediente.",
+    })))
+  })
+
+  it("sin marcar la casilla no envía la reunión y el aviso del acta no menciona nada más", async () => {
+    closeAction.mockResolvedValue({ ok: true, data: { postAccident: null } })
+    const dialog = await openIncidentMeeting()
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Ana Pérez/ }))
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Beto Rojas/ }))
+    typeMinutes()
+    fireEvent.submit(dialog.querySelector("form")!)
+    await waitFor(() => expect(closeAction).toHaveBeenCalledTimes(1))
+    expect(closeAction.mock.calls[0]![0].postAccidentMeeting).toBeNull()
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Acta CPHS-2026-0001 cerrada.", expect.objectContaining({ description: undefined })))
+  })
+
+  it("si el expediente no admitió la reunión, el acta queda cerrada y el aviso dice por qué no se registró", async () => {
+    closeAction.mockResolvedValue({ ok: true, data: { postAccident: { recorded: false, message: "El incidente está cerrado." } } })
+    const dialog = await openIncidentMeeting()
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Ana Pérez/ }))
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Beto Rojas/ }))
+    typeMinutes()
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Registrar también como reunión post accidente" }))
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /Nuevas medidas acordadas/ }), { target: { value: "Instalar resguardo fijo" } })
+    fireEvent.change(reinstruction(), { target: { value: "Reinstruida por la jefatura" } })
+    fireEvent.submit(dialog.querySelector("form")!)
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Acta CPHS-2026-0001 cerrada.", expect.objectContaining({
+      description: "El acta quedó cerrada, pero la reunión post accidente no se registró: El incidente está cerrado. Regístrala desde la etapa 7 del expediente.",
+    })))
+  })
+})

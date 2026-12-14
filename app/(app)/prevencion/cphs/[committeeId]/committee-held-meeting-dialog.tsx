@@ -15,6 +15,7 @@ import { toast } from "@/lib/toast"
 import { toLocalInputValue } from "@/lib/utils"
 import { recordHeldCommitteeMeetingAction } from "../actions"
 import { heldMeetingDraftKey } from "./committee-minutes-draft"
+import { postAccidentIssue, postAccidentToastLine, readPostAccident } from "./committee-post-accident"
 import {
   MinutesCloseGuard,
   MinutesDraftStatus,
@@ -89,9 +90,10 @@ export function RecordHeldMeetingDialog({ committeeId, members, assignees, userI
       setOpen(false)
       const meetingId = typeof result.data?.meetingId === "string" ? result.data.meetingId : null
       const code = typeof result.data?.code === "string" ? result.data.code : null
-      toast.success(code ? `Sesión ${code} registrada y acta cerrada.` : "Sesión registrada y acta cerrada.", meetingId
-        ? { action: { label: "Ver acta", onClick: () => router.push(`/prevencion/cphs/reuniones/${meetingId}/print`) } }
-        : undefined)
+      toast.success(code ? `Sesión ${code} registrada y acta cerrada.` : "Sesión registrada y acta cerrada.", {
+        ...(meetingId ? { action: { label: "Ver acta", onClick: () => router.push(`/prevencion/cphs/reuniones/${meetingId}/print`) } } : {}),
+        description: postAccidentToastLine(readPostAccident(result.data)),
+      })
     })
   }
 
@@ -144,7 +146,7 @@ export function RecordHeldMeetingDialog({ committeeId, members, assignees, userI
             <DialogFooter>
               <Button
                 type="submit"
-                disabled={operation.pending || !form.quorum.reached || !form.signedMinutesPath || (extraordinary && !reason)}
+                disabled={operation.pending || !form.quorum.reached || !form.signedMinutesPath || (extraordinary && !reason) || (incidentId !== null && postAccidentIssue(form.extras) !== null)}
               >
                 Registrar sesión
               </Button>

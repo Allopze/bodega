@@ -42,6 +42,8 @@ import {
   type MinutesDraftState,
   type RulingDraft,
 } from "./committee-minutes-draft"
+import { PostAccidentMeetingFields } from "./committee-post-accident-fields"
+import { buildPostAccidentPayload, postAccidentIssue, postAccidentToastLine, readPostAccident } from "./committee-post-accident"
 
 /** D45: el plazo que se sugiere para un acuerdo del comité, en días corridos. Se puede cambiar. */
 export const DEFAULT_AGREEMENT_DAYS = 30
@@ -231,6 +233,8 @@ export function useMinutesForm({ draftKey, userId, members, assignees }: {
     /** Lo que viaja a la acción, sin el identificador de la sesión. */
     payload(incidentId: string | null) {
       return {
+        // IR-10: sólo una sesión que nace de un incidente puede registrar también la reunión post accidente.
+        postAccidentMeeting: incidentId ? buildPostAccidentPayload(extras) : null,
         minutes,
         minutesPath: signedMinutesPath || null,
         attendedMemberIds,
@@ -418,6 +422,8 @@ export function MinutesFields({ form, members, assignees, incidentId, requiresSi
           </div>
         ))}
       </div>
+
+      {incidentId && <PostAccidentMeetingFields form={form} />}
     </>
   )
 }
@@ -510,12 +516,13 @@ export function CloseMeetingDialog({ meeting, members, assignees, userId }: {
       expectedVersion: meeting.version,
       heldAt: new Date(form.heldAt).toISOString(),
       ...form.payload(incidentId),
-    }), () => {
+    }), (result) => {
       form.markSent()
       setOpen(false)
       // F79: el cuadro se cierra solo; sin este aviso nadie sabe si quedó.
       toast.success(`Acta ${meeting.code} cerrada.`, {
         action: { label: "Ver acta", onClick: () => router.push(`/prevencion/cphs/reuniones/${meeting.id}/print`) },
+        description: postAccidentToastLine(readPostAccident(result.data)),
       })
     })
   }
@@ -539,7 +546,7 @@ export function CloseMeetingDialog({ meeting, members, assignees, userId }: {
             <MinutesDraftStatus form={form} />
             <OperationMessage operation={operation} />
             <DialogFooter>
-              <Button type="submit" disabled={operation.pending || !form.quorum.reached || (needsSigned && !form.signedMinutesPath)}>Cerrar acta</Button>
+              <Button type="submit" disabled={operation.pending || !form.quorum.reached || (needsSigned && !form.signedMinutesPath) || (incidentId !== null && postAccidentIssue(form.extras) !== null)}>Cerrar acta</Button>
             </DialogFooter>
           </form>
         </DialogContent>
