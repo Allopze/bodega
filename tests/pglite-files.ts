@@ -602,6 +602,10 @@ export const pgliteTestFiles = [
   "lib/__tests__/mantencion-photo-gc-pglite.test.ts",
   // Aprobaciones (CHART-030): la edad de la cola en días civiles de Chile — fila, contadores y filtro `?antiguedad=` comparten una sola fórmula SQL.
   "app/(app)/aprobaciones/queue-age-pglite.test.ts",
+  // SRE-10 (M23, D40): el aprobador ve cuánto hay en bodega (sólo la cantidad) antes de aprobar la compra.
+  "app/(app)/aprobaciones/page-stock-pglite.test.ts",
+  // SRE-10 (M23, D40): Compras ve cuánto hay en bodega (sólo la cantidad) antes de armar la OC.
+  "app/(app)/compras/nueva/page-stock-pglite.test.ts",
   // Combustibles › Fuentes (CHART-022): mapa de cobertura por mes (Copec, telemetría, OnWay), alcance por permiso y faena, día civil de Chile.
   "lib/combustibles/__tests__/coverage-matrix-data-pglite.test.ts",
   // CHART-022 (Fase 4): meses sin datos del proveedor o parciales de la ventana de un gráfico de combustible, con alcance por faena.

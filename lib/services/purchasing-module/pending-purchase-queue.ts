@@ -21,6 +21,8 @@ import {
 import { pendingPurchaseWhere } from "@/lib/adquisiciones/pending-purchase"
 import { vehicleLabel } from "@/lib/services/fleet"
 import { getProductAttributesByIds, getRequestItemAttributesByIds } from "@/lib/services/product-sizes"
+import { readStockGlance, stockGlanceKey } from "@/lib/services/stock-glance"
+import { isStockCoverableRequestType } from "@/lib/services/item-state-module/stock-cover"
 import { formatVariantProductName } from "@/lib/products/variant-grouping"
 import { withCatalogPartNumber } from "@/lib/products/spare-part-display"
 
@@ -51,6 +53,13 @@ export type PendingPurchaseItem = {
   supplierName:  string | null
   /** Equipo de flota para el que se pidió («KA-63 · ABCD-12»); `null` si no tiene. */
   vehicleLabel:  string | null
+  /**
+   * SRE-10 (M23, D40): cuánto hay de este producto en la bodega de la faena de la solicitud, SÓLO la
+   * cantidad agregada (lectura sin bloqueo): Compras la ve aunque no tenga `warehouse:view_stock`.
+   * Sólo para lo que todavía se compra (`pending_order`) de solicitudes de EPP u otro y con algo en
+   * bodega; `null` en el resto.
+   */
+  stockAvailable: number | null
 }
 
 export type PendingPurchaseRequest = {
@@ -237,6 +246,15 @@ export async function listPendingPurchaseRequests(
   ])
 
   const pendingIds = new Set(pendingIdRows.map((row) => row.id))
+  // SRE-10: lo que ya hay en la bodega de la faena, para lo que todavía se va a comprar. Sólo EPP u
+  // otro: son los que una entrega desde bodega puede cerrar sin comprar (SRE-2).
+  const requestTypeById = new Map(requestRows.map((row) => [row.id, { type: row.requestType, worksiteId: row.worksiteId }]))
+  const stockGlance = await readStockGlance(db, itemRows.flatMap((row) => {
+    const request = requestTypeById.get(row.requestId)
+    return row.productId && pendingIds.has(row.id) && request && isStockCoverableRequestType(request.type)
+      ? [{ worksiteId: request.worksiteId, productId: row.productId }]
+      : []
+  }))
   const [attributesById, recordedById] = await Promise.all([
     getProductAttributesByIds(itemRows.flatMap((row) => row.productId ? [row.productId] : [])),
     getRequestItemAttributesByIds(itemRows.map((row) => row.id)),
@@ -283,6 +301,10 @@ export async function listPendingPurchaseRequests(
       orderId:       row.orderId,
       supplierName:  row.supplierName,
       vehicleLabel:  row.vehiclePlate ? vehicleLabel({ plate: row.vehiclePlate, code: row.vehicleCode }) : null,
+      // La cifra sólo para EPP u otro: el mapa es por faena y producto, y una línea de repuestos del mismo producto no debe heredarla.
+      stockAvailable: row.productId && isPending && isStockCoverableRequestType(requestTypeById.get(row.requestId)?.type ?? "")
+        ? (stockGlance.get(stockGlanceKey(requestTypeById.get(row.requestId)?.worksiteId ?? "", row.productId)) || null)
+        : null,
     })
     itemsByRequest.set(row.requestId, list)
 

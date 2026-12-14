@@ -169,3 +169,30 @@ describe("OcFormItems — Catalogar", () => {
     expect(screen.getByText(/«Filtro aire camión»/)).toBeTruthy()
   })
 })
+
+describe("OcFormItems — stock a la vista antes de comprar (SRE-10, M23)", () => {
+  const casco = (overrides: Partial<PendingItemOption> = {}) =>
+    makeItem({ productName: "Casco", productId: "prod-casco", productNameFree: null, requestType: "epp", ...overrides })
+
+  it("dice cuánto hay en la bodega de la faena y que alcanza para lo aprobado", () => {
+    renderItems([casco({ stockAvailable: 10 })])
+
+    const note = screen.getByTestId("oc-stock-item-1")
+    expect(note.textContent).toContain("Hay 10 unidades en la bodega de Faena")
+    expect(note.textContent).toContain("alcanza para lo aprobado")
+  })
+
+  it("dice cuando cubre sólo una parte", () => {
+    renderItems([casco({ quantity: 4, stockAvailable: 1 })])
+    expect(screen.getByTestId("oc-stock-item-1").textContent).toContain("cubre una parte de lo aprobado")
+  })
+
+  it("sin stock o sin dato no agrega ruido, y comprar sigue siendo posible (D38)", () => {
+    renderItems([casco({ stockAvailable: 0 }), casco({ id: "item-2", stockAvailable: null }), casco({ id: "item-3" })], ["item-1"])
+    expect(screen.queryByTestId("oc-stock-item-1")).toBeNull()
+    expect(screen.queryByTestId("oc-stock-item-2")).toBeNull()
+    expect(screen.queryByTestId("oc-stock-item-3")).toBeNull()
+    // La casilla para incluirlo en la OC sigue ahí: la cifra informa, no frena.
+    expect(screen.getAllByLabelText("Incluir Casco")).toHaveLength(3)
+  })
+})
