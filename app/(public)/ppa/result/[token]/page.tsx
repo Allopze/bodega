@@ -5,6 +5,7 @@ import { getPpaByToken } from "@/lib/services/ppa"
 import { estadoPpaLabel, workerResultView, type WorkerResultView } from "@/lib/ppa/badges"
 import { PPA_STOP_REASON_LABELS, tipoTrabajoLabel, type PpaStopReason } from "@/lib/ppa/types"
 import { Button } from "@/components/ui/button"
+import { ResultWaitNotice } from "./wait-notice"
 
 const TONE: Record<
   WorkerResultView["tone"],
@@ -98,6 +99,8 @@ export default async function PpaResultPage({
           )}
         </div>
       )}
+
+      {view.awaitsAuthorization && <ResultWaitNotice />}
 
       <dl className="mt-5 grid grid-cols-2 gap-3 text-sm">
         <div>

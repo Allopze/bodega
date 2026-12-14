@@ -42,3 +42,28 @@ describe("workerResultView", () => {
     expect(v.showReasons).toBe(false)
   })
 })
+
+/**
+ * F25: sólo los estados en que el caso sigue abierto y puede terminar en «autorizado» le piden al trabajador
+ * que guarde la página; los que ya se resolvieron (o ya pueden empezar) no.
+ */
+describe("workerResultView: quién debe volver a esta página", () => {
+  it("detenido, en corrección y pendiente de verificación esperan la autorización", () => {
+    for (const estado of ["detenido", "en_correccion", "pendiente_verificacion"]) {
+      expect(workerResultView(estado).awaitsAuthorization, estado).toBe(true)
+    }
+  })
+
+  it("los demás no la esperan: ya puede empezar, ya se resolvió o es un estado desconocido", () => {
+    for (const estado of ["aprobado_auto", "autorizado", "rechazado", "cancelado", "cerrado", "estado_nuevo"]) {
+      expect(workerResultView(estado).awaitsAuthorization, estado).toBe(false)
+    }
+  })
+
+  it("lo que espera autorización nunca dice que se puede empezar", () => {
+    for (const estado of ["detenido", "en_correccion", "pendiente_verificacion", "autorizado", "aprobado_auto", "rechazado", "cancelado", "cerrado"]) {
+      const view = workerResultView(estado)
+      if (view.awaitsAuthorization) expect(view.canStart, estado).toBe(false)
+    }
+  })
+})
