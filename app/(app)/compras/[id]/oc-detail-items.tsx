@@ -1,7 +1,9 @@
 import { formatVariantProductName, type VariantAttribute } from "@/lib/products/variant-grouping"
 import { requestItemAssetLabel } from "@/lib/purchasing/request-item-asset"
 import { countOf, formatCLP, formatDateTime, formatQty } from "@/lib/utils"
+import { OcDraftCatalogButton } from "./oc-draft-catalog-button"
 import { OcItemCostForm } from "./oc-item-cost-form"
+import type { UnitLabels } from "@/lib/products/unit-label"
 import type { OcDetailItem, OcDetailOrder } from "./oc-detail.types"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 
@@ -49,12 +51,17 @@ export function OcDetailItems({
   reqItemMap,
   productMap,
   canRecordCost = false,
+  canCreateSparePart = false,
+  unitLabels,
 }: {
   order: OcDetailOrder
   reqItemMap: Record<string, { request: { code: string }; attributes?: Array<{ attributeName: string; value: string }> }>
   productMap: Record<string, { name: string; sku: string | null; attributes?: VariantAttribute[] }>
   /** `purchasing:create_order` — quien pone precio al crear la OC lo pone después. */
   canRecordCost?: boolean
+  /** `repuestos:catalog`: la hoja «Catalogar» de una línea de la OC en borrador puede crear el repuesto. */
+  canCreateSparePart?: boolean
+  unitLabels?: UnitLabels
 }) {
   const pendingCostLines = order.items.filter((item) => item.unitPrice === null).length
 
@@ -103,6 +110,7 @@ export function OcDetailItems({
                 </div>
               </dl>
               <CostTrace item={item} />
+              {item.catalogLine && <OcDraftCatalogButton item={item} canCreate={canCreateSparePart} unitLabels={unitLabels} />}
               {item.unitPrice === null && canRecordCost && (
                 <OcItemCostForm
                   variant="mobile"
@@ -169,6 +177,7 @@ export function OcDetailItems({
                     <ItemContext item={item} />
                     {item.notes && <p className="text-xs text-[var(--color-text-subtle)] mt-0.5">{item.notes}</p>}
                     <CostTrace item={item} />
+                    {item.catalogLine && <OcDraftCatalogButton item={item} canCreate={canCreateSparePart} unitLabels={unitLabels} />}
                     {item.unitPrice === null && canRecordCost && (
                       <OcItemCostForm
                         variant="desktop"

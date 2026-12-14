@@ -21,7 +21,7 @@
 
 import { and, eq, inArray, like } from "drizzle-orm"
 import { db, type DB, type Tx } from "@/db"
-import { auditLog, products, purchaseRequestItems, purchaseRequests } from "@/db/schema"
+import { auditLog, products, purchaseOrderItems, purchaseOrders, purchaseRequestItems, purchaseRequests } from "@/db/schema"
 import { PENDING_PURCHASE_ITEM_STATUSES } from "@/lib/adquisiciones/pending-purchase"
 import { TERMINAL_REQUEST_STATUSES } from "@/lib/approvals-queue"
 import { recordAudit } from "@/lib/audit"
@@ -149,6 +149,105 @@ export async function createSparePartAndLinkToRequestItem(input: {
     const tx = rawTx as unknown as Tx
     const created = await createSparePartTx(tx, { ...input.sparePart, createdByUserId: input.actor.userId })
     await linkSparePartToRequestItemTx(tx, { requestItemId: input.requestItemId, productId: created.id, actor: input.actor })
+    return created
+  })
+}
+
+/**
+ * Catalogar un repuesto que YA está en una OC en borrador (F59/F17): la OC se armó con la línea en texto libre y emitirla
+ * falla con «Cataloga el repuesto antes de emitir la OC». Como el ítem ya tiene OC, `linkSparePartToRequestItemTx` lo
+ * rechaza; aquí el producto se escribe en las dos tablas (la línea de la OC y su ítem de solicitud, que es la fuente de
+ * verdad del producto) en la misma transacción. Bloquea en el orden ítems → padre → solicitud. El vínculo queda anotado como
+ * decisión de ESTA OC (`linkedFrom: "purchase_order"`): eliminarla o anularla lo deshace, igual que el hecho al crearla.
+ */
+export async function linkSparePartToDraftOrderItemTx(
+  tx: Tx,
+  input: { orderItemId: string; productId: string; actor: SparePartItemLinkActor },
+): Promise<void> {
+  const [line] = await tx
+    .select({
+      id: purchaseOrderItems.id,
+      orderId: purchaseOrderItems.purchaseOrderId,
+      requestItemId: purchaseOrderItems.requestItemId,
+      productId: purchaseOrderItems.productId,
+      unitOfMeasure: purchaseOrderItems.unitOfMeasure,
+      status: purchaseOrderItems.status,
+    })
+    .from(purchaseOrderItems)
+    .where(eq(purchaseOrderItems.id, input.orderItemId))
+    .for("update")
+  if (!line) throw new Error("La línea de la orden ya no existe: recarga la página")
+  const [order] = await tx
+    .select({ status: purchaseOrders.status, worksiteId: purchaseOrders.worksiteId })
+    .from(purchaseOrders)
+    .where(eq(purchaseOrders.id, line.orderId))
+    .for("update")
+  if (!order) throw new Error("La orden ya no existe: recarga la página")
+  if (input.actor.worksiteScope !== "all" && !input.actor.worksiteScope.includes(order.worksiteId)) {
+    throw new Error("No tienes acceso a la faena de esta orden")
+  }
+  if (order.status !== "draft") throw new Error("Sólo se puede catalogar una línea mientras la orden está en borrador")
+  if (line.status === "cancelled") throw new Error("La línea está anulada")
+  if (!line.requestItemId) throw new Error("La línea no viene de una solicitud: no se puede catalogar")
+  if (line.productId === input.productId) return
+  if (line.productId) throw new Error("La línea ya está vinculada a otro producto del catálogo: recarga la página")
+
+  const [requestItem] = await tx
+    .select({ id: purchaseRequestItems.id, productId: purchaseRequestItems.productId, requestType: purchaseRequests.requestType })
+    .from(purchaseRequestItems)
+    .innerJoin(purchaseRequests, eq(purchaseRequests.id, purchaseRequestItems.requestId))
+    .where(eq(purchaseRequestItems.id, line.requestItemId))
+    .for("update", { of: purchaseRequestItems })
+  if (!requestItem) throw new Error("El ítem de solicitud ya no existe: recarga la página")
+  if (requestItem.requestType !== "repuestos") {
+    throw new Error("Sólo las líneas de una solicitud de repuestos se pueden vincular a un repuesto del catálogo")
+  }
+  if (requestItem.productId && requestItem.productId !== input.productId) {
+    throw new Error("El ítem ya está vinculado a otro producto del catálogo: recarga la página")
+  }
+
+  const [part] = await tx
+    .select({ id: products.id, sku: products.sku, unitOfMeasure: products.unitOfMeasure })
+    .from(products)
+    .where(and(eq(products.id, input.productId), eq(products.isSparePart, true), eq(products.isActive, true)))
+  if (!part) throw new Error("El repuesto elegido no existe, está inactivo o no es un repuesto del catálogo")
+  const unitMismatch = sparePartUnitMismatchMessage(part, line.unitOfMeasure)
+  if (unitMismatch) throw new Error(unitMismatch)
+
+  await tx.update(purchaseOrderItems).set({ productId: part.id }).where(eq(purchaseOrderItems.id, line.id))
+  if (!requestItem.productId) {
+    await tx
+      .update(purchaseRequestItems)
+      .set({ productId: part.id, updatedAt: new Date().toISOString() })
+      .where(eq(purchaseRequestItems.id, requestItem.id))
+    await recordAudit({
+      userId:     input.actor.userId,
+      userEmail:  input.actor.userEmail,
+      action:     "update",
+      entityType: "request_item",
+      entityId:   requestItem.id,
+      oldState:   { productId: null },
+      newState:   { productId: part.id, linkedFrom: "purchase_order", purchaseOrderId: line.orderId },
+    }, tx)
+  }
+}
+
+export async function linkSparePartToDraftOrderItem(
+  input: { orderItemId: string; productId: string; actor: SparePartItemLinkActor },
+): Promise<void> {
+  await db.transaction((tx) => linkSparePartToDraftOrderItemTx(tx as unknown as Tx, input))
+}
+
+/** Crea el repuesto y lo vincula a la línea de la OC en borrador en UNA transacción (como `createSparePartAndLinkToRequestItem`). */
+export async function createSparePartAndLinkToDraftOrderItem(input: {
+  orderItemId: string
+  sparePart: SparePartInput
+  actor: SparePartItemLinkActor
+}): Promise<{ id: string; sku: string }> {
+  return db.transaction(async (rawTx) => {
+    const tx = rawTx as unknown as Tx
+    const created = await createSparePartTx(tx, { ...input.sparePart, createdByUserId: input.actor.userId })
+    await linkSparePartToDraftOrderItemTx(tx, { orderItemId: input.orderItemId, productId: created.id, actor: input.actor })
     return created
   })
 }

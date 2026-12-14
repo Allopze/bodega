@@ -15,6 +15,8 @@ export interface OcDetailItem {
   /** Equipo de flota y OT de mantención para los que se pidió el repuesto o servicio. */
   vehicleLabel?: string | null
   workOrderFolio?: string | null
+  /** Sólo en una OC en borrador cuya línea hay que catalogar antes de emitirla: lo que la hoja «Catalogar» necesita. */
+  catalogLine?: { requestId: string; requestCode: string; vehicleId: string | null; requestedPartNumber: string | null } | null
   /** Traza del costo registrado a posteriori: cuándo y quién. */
   costRecordedAt: string | null
   costRecordedByName: string | null

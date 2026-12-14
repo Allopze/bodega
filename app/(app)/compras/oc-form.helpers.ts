@@ -126,6 +126,11 @@ export function canCatalogLine(item: PendingItemOption): boolean {
   return item.requestType === "repuestos" && !item.productId && !item.isService
 }
 
+/** Línea que hay que catalogar antes de crear la OC: sin producto y la OC no podría emitirse así. */
+export function lineNeedsCatalog(item: PendingItemOption): boolean {
+  return item.requiresCatalog === true && canCatalogLine(item)
+}
+
 /**
  * La línea tal como queda con el repuesto vinculado: el producto, su SKU y N° de
  * parte, y el precio de catálogo por proveedor —que alimenta el último escalón

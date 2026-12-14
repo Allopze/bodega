@@ -18,8 +18,10 @@ import { normalizeUnitOfMeasure } from "@/lib/services/purchasing-module/spare-p
 import { toast } from "@/lib/toast"
 import { formatCLP, formatDate, formatQty } from "@/lib/utils"
 import {
+  createSparePartForDraftOrderAction,
   createSparePartForOcAction,
   linkSparePartForOcAction,
+  linkSparePartToDraftOrderAction,
   searchSparePartsForOcAction,
   type SearchSparePartsResult,
   type SparePartChoice,
@@ -210,7 +212,10 @@ function LinkView({
   function choose(part: SparePartChoice) {
     op.run(
       async () => {
-        const linked = await linkSparePartForOcAction({ requestItemId: item.id, productId: part.id })
+        // Con `orderItemId` la línea ya está en una OC en borrador: se cataloga ahí (F59/F17).
+        const linked = item.orderItemId
+          ? await linkSparePartToDraftOrderAction({ orderItemId: item.orderItemId, productId: part.id })
+          : await linkSparePartForOcAction({ requestItemId: item.id, productId: part.id })
         return linked.ok ? { ok: true, data: { part: linked.part } } : { ok: false, message: linked.message }
       },
       (done) => onChosen(done.data!.part as LinkedSparePart),
@@ -352,9 +357,9 @@ function CreateView({
     event.stopPropagation()
     op.run(
       async () => {
-        const created = await createSparePartForOcAction({
-          requestItemId: item.id, name, partNumber, partBrand, unitOfMeasure: item.unitOfMeasure,
-        })
+        const created = item.orderItemId
+          ? await createSparePartForDraftOrderAction({ orderItemId: item.orderItemId, name, partNumber, partBrand, unitOfMeasure: item.unitOfMeasure })
+          : await createSparePartForOcAction({ requestItemId: item.id, name, partNumber, partBrand, unitOfMeasure: item.unitOfMeasure })
         return created.ok ? { ok: true, data: { part: created.part } } : { ok: false, message: created.message }
       },
       (done) => onCreated(done.data!.part as LinkedSparePart),

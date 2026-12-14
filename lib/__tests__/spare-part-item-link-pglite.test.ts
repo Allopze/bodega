@@ -385,4 +385,54 @@ describe("catálogo de repuestos · el vínculo de «Catalogar» se guarda al el
       expect((await link.findSheetLinkedItemIds([itemId])).size).toBe(0)
     })
   })
+  describe("catalogar una línea de una OC en borrador (F59/F17)", () => {
+    async function lineOf(orderItemId: string) {
+      const [row] = await testDb.select().from(schema.purchaseOrderItems).where(eq(schema.purchaseOrderItems.id, orderItemId))
+      return row!
+    }
+
+    it("escribe el repuesto en la línea de la OC y en su ítem de solicitud, con la marca de la OC", async () => {
+      const { itemId } = await freeTextItem()
+      const order = await orderFor(itemId, null)
+      const [line] = await testDb.select().from(schema.purchaseOrderItems).where(eq(schema.purchaseOrderItems.purchaseOrderId, order))
+      await link.linkSparePartToDraftOrderItem({ orderItemId: line!.id, productId: partA.id, actor: ACTOR })
+      expect((await lineOf(line!.id)).productId).toBe(partA.id)
+      expect((await requestItem(itemId)).productId).toBe(partA.id)
+      expect(await trail(itemId)).toContainEqual(expect.objectContaining({ productId: partA.id, linkedFrom: "purchase_order" }))
+      // Repetir la misma elección no cambia nada ni falla.
+      await link.linkSparePartToDraftOrderItem({ orderItemId: line!.id, productId: partA.id, actor: ACTOR })
+    })
+
+    it("rechaza otro repuesto si la línea ya tiene uno, una unidad distinta y una faena fuera del alcance", async () => {
+      const { itemId } = await freeTextItem()
+      const order = await orderFor(itemId, null)
+      const [line] = await testDb.select().from(schema.purchaseOrderItems).where(eq(schema.purchaseOrderItems.purchaseOrderId, order))
+      await expect(link.linkSparePartToDraftOrderItem({ orderItemId: line!.id, productId: partA.id, actor: { ...ACTOR, worksiteScope: [IDS.wsCho] } }))
+        .rejects.toThrow(/faena/)
+      const kg = await createPart("Grasa a granel", "GR-1", "kg")
+      await expect(link.linkSparePartToDraftOrderItem({ orderItemId: line!.id, productId: kg.id, actor: ACTOR })).rejects.toThrow()
+      await link.linkSparePartToDraftOrderItem({ orderItemId: line!.id, productId: partA.id, actor: ACTOR })
+      await expect(link.linkSparePartToDraftOrderItem({ orderItemId: line!.id, productId: partB.id, actor: ACTOR })).rejects.toThrow(/otro producto/)
+    })
+
+    it("sólo mientras la orden está en borrador, y crear y vincular es una sola operación", async () => {
+      const { itemId } = await freeTextItem()
+      const order = await orderFor(itemId, null)
+      const [line] = await testDb.select().from(schema.purchaseOrderItems).where(eq(schema.purchaseOrderItems.purchaseOrderId, order))
+      const created = await link.createSparePartAndLinkToDraftOrderItem({
+        orderItemId: line!.id, sparePart: { name: "Filtro nuevo", partNumber: "NF-1", partBrand: null, unitOfMeasure: "unidad" }, actor: ACTOR,
+      })
+      expect((await lineOf(line!.id)).productId).toBe(created.id)
+      await testDb.update(schema.purchaseOrders).set({ status: "sent" }).where(eq(schema.purchaseOrders.id, order))
+      const other = await freeTextItem()
+      const sent = await orderFor(other.itemId, null)
+      await testDb.update(schema.purchaseOrders).set({ status: "sent" }).where(eq(schema.purchaseOrders.id, sent))
+      const [sentLine] = await testDb.select().from(schema.purchaseOrderItems).where(eq(schema.purchaseOrderItems.purchaseOrderId, sent))
+      const before = await partCount()
+      await expect(link.createSparePartAndLinkToDraftOrderItem({
+        orderItemId: sentLine!.id, sparePart: { name: "No debe quedar", partNumber: null, partBrand: null, unitOfMeasure: "unidad" }, actor: ACTOR,
+      })).rejects.toThrow(/borrador/)
+      expect(await partCount()).toBe(before)
+    })
+  })
 })

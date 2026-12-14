@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useOperation } from "@/lib/hooks/use-operation"
 import { formatCLP, formatQty, quantityStep } from "@/lib/utils"
 import { unlinkSparePartForOcAction } from "./actions"
-import { canCatalogLine, priceHint, priceSourceLabel, sparePartTag, suggestedSupplierLabel } from "./oc-form.helpers"
+import { canCatalogLine, lineNeedsCatalog, priceHint, priceSourceLabel, sparePartTag, suggestedSupplierLabel } from "./oc-form.helpers"
 import { OcCatalogSheet } from "./oc-catalog-sheet"
 import type { UnitLabels } from "@/lib/products/unit-label"
 import type { SupplierOption, PendingItemOption, LinkedSparePart } from "./oc-form.types"
@@ -232,10 +232,13 @@ export function OcFormItems({
                     </div>
                   ) : onLinkPart && canCatalogLine(item) ? (
                     <div className="mt-1.5">
-                      <Button type="button" variant="secondary" size="sm" onClick={() => setCatalogingId(item.id)}>
+                      <Button type="button" variant={isSelected && lineNeedsCatalog(item) ? "primary" : "secondary"} size="sm" onClick={() => setCatalogingId(item.id)}>
                         <BookBookmark size={14} weight="bold" className="mr-1.5" aria-hidden="true" />
                         Catalogar
                       </Button>
+                      {lineNeedsCatalog(item) && (
+                        <span className="ml-2 text-xs text-[var(--color-warning-ink)]">Es para una OT o una nota de pedido: cataloga el repuesto para poder emitir la orden.</span>
+                      )}
                     </div>
                   ) : null}
                   <div className="mt-1 text-xs text-[var(--color-text-muted)]">

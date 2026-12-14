@@ -8,7 +8,9 @@ import { logger } from "@/lib/logger"
 import { searchSpareParts, findSparePartByPartNumber, type SparePartListItem } from "@/lib/services/spare-parts-catalog"
 import { getSparePartLinkInfo, type SparePartLinkInfo } from "@/lib/services/purchasing-module/spare-part-link"
 import {
+  createSparePartAndLinkToDraftOrderItem,
   createSparePartAndLinkToRequestItem,
+  linkSparePartToDraftOrderItem,
   linkSparePartToRequestItem,
   unlinkSparePartFromRequestItem,
   type SparePartItemLinkActor,
@@ -234,5 +236,64 @@ export async function unlinkSparePartForOcAction(input: z.input<typeof unlinkSch
     return { ok: true }
   } catch (e) {
     return { ok: false, message: dbErrMsg(e, "No se pudo quitar el vínculo") }
+  }
+}
+
+const draftLinkSchema = z.object({
+  /** La línea de la OC en borrador (no el ítem de solicitud). */
+  orderItemId: z.string().trim().min(1, "Línea requerida").max(64),
+  productId: z.string().trim().min(1, "Repuesto requerido").max(64),
+})
+
+/**
+ * Cataloga una línea que ya está en una OC en borrador: escribe el repuesto en la línea de la OC y en su ítem de solicitud
+ * (F59/F17), para poder emitirla sin borrarla y armarla de nuevo.
+ */
+export async function linkSparePartToDraftOrderAction(input: z.input<typeof draftLinkSchema>): Promise<SparePartLinkResult> {
+  let session
+  try {
+    session = await requirePermission("purchasing:create_order")
+  } catch {
+    return { ok: false, message: "Sin permisos para vincular repuestos a una orden de compra" }
+  }
+  const parsed = draftLinkSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, message: "Elige un repuesto" }
+  try {
+    await linkSparePartToDraftOrderItem({ ...parsed.data, actor: linkActor(session) })
+    const part = await getSparePartLinkInfo(parsed.data.productId)
+    if (!part) return { ok: false, message: "El repuesto ya no está disponible en el catálogo" }
+    return { ok: true, part }
+  } catch (e) {
+    return { ok: false, message: dbErrMsg(e, "No se pudo vincular el repuesto") }
+  }
+}
+
+const draftCreateSchema = createSchema.omit({ requestItemId: true }).extend({
+  orderItemId: z.string().trim().min(1, "Línea requerida").max(64),
+})
+
+/** Crea el repuesto en el catálogo y lo vincula a la línea de la OC en borrador, en una transacción. */
+export async function createSparePartForDraftOrderAction(input: z.input<typeof draftCreateSchema>): Promise<SparePartLinkResult> {
+  let session
+  try {
+    session = await requirePermission("repuestos:catalog")
+    await requirePermission("purchasing:create_order")
+  } catch {
+    return { ok: false, message: "Sin permisos para crear repuestos en el catálogo" }
+  }
+  const parsed = draftCreateSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa los datos del repuesto" }
+  const { orderItemId, name, partNumber, partBrand, unitOfMeasure } = parsed.data
+  try {
+    const created = await createSparePartAndLinkToDraftOrderItem({
+      orderItemId,
+      sparePart: { name, partNumber: partNumber || null, partBrand: partBrand || null, unitOfMeasure },
+      actor: linkActor(session),
+    })
+    const part = await getSparePartLinkInfo(created.id)
+    if (!part) return { ok: false, message: "El repuesto se creó pero no se pudo leer; búscalo en el catálogo" }
+    return { ok: true, part }
+  } catch (e) {
+    return { ok: false, message: dbErrMsg(e, "No se pudo crear el repuesto") }
   }
 }
