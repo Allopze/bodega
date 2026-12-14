@@ -142,6 +142,17 @@ describe("la vista viaja en la URL", () => {
       .toBe("/dashboard?vista=flota&faena=ws-norte")
   })
 
+  it("la subgerencia de operaciones abre en Control operacional sin `?vista=`, y el Resumen se pide explícito", () => {
+    const scope = parseDashboardScope({}, WORKSITES, ALL_VIEWS, "flota")
+    expect(scope.view).toBe("flota")
+    expect(dashboardScopeHref(scope, {})).toBe("/dashboard")
+    expect(dashboardScopeHref(scope, { view: "resumen" })).toBe("/dashboard?vista=resumen")
+    expect(parseDashboardScope({ vista: "resumen" }, WORKSITES, ALL_VIEWS, "flota").view).toBe("resumen")
+    expect(parseDashboardScope({ vista: "adquisiciones" }, WORKSITES, ALL_VIEWS, "flota").view).toBe("adquisiciones")
+    // Una vista que no tiene autorizada cae a su vista por defecto, no al Resumen.
+    expect(parseDashboardScope({ vista: "gobernanza" }, WORKSITES, ALL_VIEWS.filter((v) => v.key !== "gobernanza"), "flota").view).toBe("flota")
+  })
+
   it("el Resumen es el defecto y no ensucia la URL", () => {
     const scope = parseDashboardScope({}, WORKSITES, ALL_VIEWS)
     expect(scope.view).toBe("resumen")

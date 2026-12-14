@@ -45,6 +45,11 @@ export interface DashboardScope {
    * esto, cambiar de faena te devolvía al Resumen.
    */
   view: DashboardViewKey
+  /**
+   * La vista con la que abre el Inicio sin `?vista=` (el Resumen, salvo el perfil de supervisión operacional). Los
+   * enlaces la omiten de la URL; si falta se entiende el Resumen.
+   */
+  defaultView?: DashboardViewKey
 }
 
 export interface DashboardScopeSearchParams {
@@ -74,6 +79,7 @@ export function parseDashboardScope(
   searchParams: DashboardScopeSearchParams,
   authorizedWorksites: ReadonlyArray<{ id: string; name: string }>,
   availableViews: readonly DashboardView[],
+  defaultView: DashboardViewKey = DEFAULT_DASHBOARD_VIEW,
 ): DashboardScope {
   const rawPeriod = firstValue(searchParams.periodo)
   const period = isPeriod(rawPeriod) ? rawPeriod : DEFAULT_DASHBOARD_PERIOD
@@ -87,7 +93,9 @@ export function parseDashboardScope(
     worksiteId: match?.id ?? ALL_WORKSITES,
     worksiteName: match?.name ?? null,
     period,
-    view: parseDashboardView(firstValue(searchParams.vista), availableViews),
+    view: parseDashboardView(firstValue(searchParams.vista), availableViews, defaultView),
+    // Sólo viaja cuando no es el Resumen: el resto de los perfiles conserva la forma de siempre.
+    ...(defaultView === DEFAULT_DASHBOARD_VIEW ? {} : { defaultView }),
   }
 }
 
@@ -167,7 +175,8 @@ export function dashboardScopeHref(
   const params = new URLSearchParams()
   // `vista` primero: es lo que el usuario acaba de elegir y lo que verá en la
   // barra de direcciones si copia el enlace.
-  if (view !== DEFAULT_DASHBOARD_VIEW) params.set("vista", view)
+  // Con otra vista por defecto (subgerencia de operaciones) el Resumen debe pedirse explícito: sin `vista` abre en la suya.
+  if (view !== (scope.defaultView ?? DEFAULT_DASHBOARD_VIEW)) params.set("vista", view)
   if (worksiteId !== ALL_WORKSITES) params.set("faena", worksiteId)
   if (period !== DEFAULT_DASHBOARD_PERIOD) params.set("periodo", period)
   const query = params.toString()

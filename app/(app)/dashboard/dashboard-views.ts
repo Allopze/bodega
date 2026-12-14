@@ -1,6 +1,7 @@
 import type { Permission } from "@/modules/permissions"
 import {
   DASHBOARD_DOMAIN_KEYS,
+  isOpsOversightProfile,
   orderDashboardDomains,
   type DashboardDomainKey,
 } from "./dashboard-domains"
@@ -59,7 +60,21 @@ export function availableDashboardViews(permissions: readonly string[]): Dashboa
 }
 
 /**
- * Un `?vista=` que el rol no tiene autorizado cae al Resumen.
+ * La vista con la que abre el Inicio cuando la URL no trae `?vista=`. Casi todos abren en el Resumen; la subgerencia de
+ * operaciones (perfil de supervisión operacional, M12) abre en Control operacional, que es su trabajo del día y no
+ * se distingue del Resumen de Legal. Una vista explícita en la URL manda siempre.
+ */
+export function defaultDashboardViewFor(
+  permissions: readonly string[],
+  available: readonly DashboardView[],
+): DashboardViewKey {
+  if (isOpsOversightProfile(permissions) && available.some((view) => view.key === "flota")) return "flota"
+  return DEFAULT_DASHBOARD_VIEW
+}
+
+/**
+ * Un `?vista=` que el rol no tiene autorizado cae a la vista por defecto (el Resumen, salvo para la subgerencia
+ * de operaciones: `defaultDashboardViewFor`).
  *
  * No es una barrera de seguridad —cada consulta sigue gateada por su permiso—
  * sino de legibilidad: sin esto, escribir `?vista=finanzas` sin `billing:view`
@@ -68,10 +83,11 @@ export function availableDashboardViews(permissions: readonly string[]): Dashboa
 export function parseDashboardView(
   raw: string | undefined,
   available: readonly DashboardView[],
+  fallback: DashboardViewKey = DEFAULT_DASHBOARD_VIEW,
 ): DashboardViewKey {
   return available.some((view) => view.key === raw)
     ? (raw as DashboardViewKey)
-    : DEFAULT_DASHBOARD_VIEW
+    : fallback
 }
 
 /** Discrimina la vista propia (Resumen) de las que delegan en una sección de dominio. */

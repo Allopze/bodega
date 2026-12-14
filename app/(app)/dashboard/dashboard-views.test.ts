@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   availableDashboardViews,
+  defaultDashboardViewFor,
   DEFAULT_DASHBOARD_VIEW,
   isDomainView,
   DASHBOARD_VIEW_KEYS,
@@ -104,5 +105,33 @@ describe("viewRespondsToPeriod", () => {
   it("Flota responde sólo si el rol ve la tarjeta TAE, la única cifra que sigue al período", () => {
     expect(viewRespondsToPeriod("flota", JEFATURA)).toBe(false)
     expect(viewRespondsToPeriod("flota", [...JEFATURA, "combustibles:tae_view"])).toBe(true)
+  })
+})
+
+describe("defaultDashboardViewFor (M12)", () => {
+  const SUBGERENCIA = [
+    "flota:view", "combustibles:view", "mant:ot:view_all",
+    "prevention:pdtp:view", "prevention:constancias:view", "operations:view_work",
+  ]
+
+  it("la subgerencia de operaciones abre en Control operacional", () => {
+    expect(defaultDashboardViewFor(SUBGERENCIA, availableDashboardViews(SUBGERENCIA))).toBe("flota")
+  })
+
+  it("los demás perfiles siguen abriendo en el Resumen", () => {
+    expect(defaultDashboardViewFor(JEFATURA, availableDashboardViews(JEFATURA))).toBe(DEFAULT_DASHBOARD_VIEW)
+    expect(defaultDashboardViewFor(SOLICITANTE, availableDashboardViews(SOLICITANTE))).toBe(DEFAULT_DASHBOARD_VIEW)
+    // Con dinero deja de ser el perfil de supervisión (mismo criterio que el orden de las pestañas).
+    const withMoney = [...SUBGERENCIA, "purchasing:view"]
+    expect(defaultDashboardViewFor(withMoney, availableDashboardViews(withMoney))).toBe(DEFAULT_DASHBOARD_VIEW)
+  })
+
+  it("un `?vista=` explícito manda sobre el defecto del perfil", () => {
+    const views = availableDashboardViews(SUBGERENCIA)
+    const fallback = defaultDashboardViewFor(SUBGERENCIA, views)
+    expect(parseDashboardView(undefined, views, fallback)).toBe("flota")
+    expect(parseDashboardView("resumen", views, fallback)).toBe("resumen")
+    expect(parseDashboardView("prevencion", views, fallback)).toBe("prevencion")
+    expect(parseDashboardView("finanzas", views, fallback)).toBe("flota")
   })
 })

@@ -159,9 +159,19 @@ const PREVENTION_FIRST: readonly DashboardDomainKey[] = ["prevencion", "terreno"
  */
 const OPS_OVERSIGHT_PERMISSIONS: readonly Permission[] = ["flota:view", "combustibles:view", "mant:ot:view_all"]
 
+function isOpsOversight(permissions: ReadonlySet<string>): boolean {
+  return !MONEY_PERMISSIONS.some((permission) => permissions.has(permission))
+    && OPS_OVERSIGHT_PERMISSIONS.every((permission) => permissions.has(permission))
+}
+
+/** ¿Es el perfil de supervisión operacional (subgerencia de operaciones)? Abre el Inicio por Control operacional. */
+export function isOpsOversightProfile(permissions: readonly string[]): boolean {
+  return isOpsOversight(new Set(permissions))
+}
+
 function orderFor(permissions: ReadonlySet<string>): readonly DashboardDomainKey[] {
   if (MONEY_PERMISSIONS.some((permission) => permissions.has(permission))) return MONEY_FIRST
-  if (OPS_OVERSIGHT_PERMISSIONS.every((permission) => permissions.has(permission))) return OPS_FIRST
+  if (isOpsOversight(permissions)) return OPS_FIRST
   return PREVENTION_FIRST
 }
 

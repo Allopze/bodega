@@ -19,7 +19,7 @@ import {
   scopedWorksiteId,
   type DashboardScopeSearchParams,
 } from "./dashboard-scope"
-import { availableDashboardViews, LEGACY_WORK_VIEW, viewRespondsToPeriod } from "./dashboard-views"
+import { availableDashboardViews, defaultDashboardViewFor, LEGACY_WORK_VIEW, viewRespondsToPeriod } from "./dashboard-views"
 import { pickTodayItems, TODAY_ITEM_LIMIT } from "./dashboard-today"
 import { DashboardScopeControls } from "./dashboard-scope-controls"
 import { DashboardViewTabs } from "./dashboard-view-tabs"
@@ -86,7 +86,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
    */
   const authorizedWorksites = await listVisibleWorksites(roleScope)
   const views = availableDashboardViews(session.user.permissions)
-  const scope = parseDashboardScope(params, authorizedWorksites, views)
+  const scope = parseDashboardScope(params, authorizedWorksites, views, defaultDashboardViewFor(session.user.permissions, views))
 
   const worksiteScope = intersectWorksiteScope(roleScope, scope)
   const pdtpScope = scopeToWorksiteIds(worksiteScope)
