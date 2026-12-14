@@ -108,7 +108,7 @@ export const mantencionEquiposModule = {
           label: "Notas de pedido",
           href: "/mantencion/notas-pedido",
           iconName: "Tray",
-          permissions: ["mant:np:view_worksite", "mant:np:manage", "mant:np:purchase", "mant:np:view_own"],
+          permissions: ["mant:np:view_worksite", "mant:np:manage", "mant:np:purchase", "mant:np:view_own", "mant:np:approve"],
           group: "Mantención",
           // Notas por resolver que son de esta persona (`getOperationalWorkCounts`).
           badge: "count" as const,

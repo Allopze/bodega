@@ -54,8 +54,8 @@ const has = (viewer: Pick<MantViewer, "permissions">, permission: string) => vie
 
 export function noteVisibility(viewer: MantViewer): NoteVisibility {
   const ownUserId = has(viewer, NP_PERMISSIONS.viewOwn) ? viewer.userId : null
-  // Comprar también abre la bandeja de sus faenas (`mant:np:purchase`): es lo que compra quien no resuelve.
-  const seesWorksites = has(viewer, NP_PERMISSIONS.viewWorksite) || has(viewer, NP_PERMISSIONS.manage) || has(viewer, NP_PERMISSIONS.purchase)
+  // Comprar (`mant:np:purchase`) y aprobar (`mant:np:approve`) también abren la bandeja de sus faenas: lo que compra o aprueba quien no resuelve.
+  const seesWorksites = has(viewer, NP_PERMISSIONS.viewWorksite) || has(viewer, NP_PERMISSIONS.manage) || has(viewer, NP_PERMISSIONS.purchase) || has(viewer, NP_PERMISSIONS.approve)
   if (!seesWorksites) {
     return ownUserId ? { kind: "scoped", worksiteIds: [], ownUserId } : { kind: "none" }
   }

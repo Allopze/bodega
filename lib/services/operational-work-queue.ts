@@ -63,6 +63,7 @@ import { approvalQueueFilter, TERMINAL_REQUEST_STATUSES } from "@/lib/approvals-
 import { itemHasNoActiveOrderSql } from "@/lib/adquisiciones/pending-purchase"
 import { resolveWorksiteScope, type WorksiteScope } from "@/lib/auth/scope"
 import { logger } from "@/lib/logger"
+import { capaViewIsOwnOnly } from "@/lib/prevention/capa"
 import { addDaysToPlainDate } from "@/lib/utils"
 import {
   DIRECT_FAENA_RECEIVABLE_STATUSES,
@@ -608,7 +609,7 @@ export function inspectionQueueStatuses(session: Session): string[] {
  */
 function capaQueueSource(
   inScope: (column: AnyPgColumn) => SQL,
-  opts: { module: OperationalModule; origin: SQL; title: SQL; href: SQL; ctaLabel: SQL },
+  opts: { module: OperationalModule; origin: SQL; title: SQL; href: SQL; ctaLabel: SQL; ownerUserId?: string },
 ): SQL {
   return sql`
     SELECT 'capa'::text AS source_type, ${preventionCapaActions.id} AS source_id, 'advance'::text AS action_key,
@@ -631,6 +632,7 @@ function capaQueueSource(
     INNER JOIN ${worksites} ON ${worksites.id} = ${preventionCapaActions.worksiteId}
     WHERE ${inScope(preventionCapaActions.worksiteId)}
       AND ${opts.origin}
+      AND ${opts.ownerUserId ? sql`${preventionCapaActions.responsibleUserId} = ${opts.ownerUserId}` : sql`true`}
       AND ${inArray(preventionCapaActions.status, CAPA_OPEN_STATUSES)}
   `
 }
@@ -1240,6 +1242,9 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
     title: sql`CONCAT('Gestionar ', ${preventionCapaActions.code})`,
     href: sql`CONCAT('/prevencion/capa/', ${preventionCapaActions.id})`,
     ctaLabel: sql`'Abrir CAPA'::text`,
+    // AR-6 / D11: quien solo completa (jefe de terreno) ve en la cola las CAPA
+    // donde es el responsable, igual que en la lista y la ficha del carril CAPA.
+    ownerUserId: capaViewIsOwnOnly(session.user.permissions) ? session.user.id : undefined,
   }))
 
   // A-06 (auditoría 2026-08-18): la fuente se montaba con sólo `:view` y

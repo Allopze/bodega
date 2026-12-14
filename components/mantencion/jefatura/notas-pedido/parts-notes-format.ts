@@ -104,10 +104,10 @@ export function isInboxTab(value: string | undefined, canManage: boolean): value
 }
 
 /**
- * Permisos que abren la bandeja y la ficha: ver las de sus faenas, resolverlas, comprarlas (la persona de compras que no
+ * Permisos que abren la bandeja y la ficha: ver las de sus faenas, resolverlas, aprobarlas, comprarlas (la persona de compras que no
  * resuelve) o ver las que pidió uno mismo. El alcance de cada una lo pone el servidor (`noteVisibility`).
  */
-export const PARTS_NOTES_VIEW_PERMISSIONS: Permission[] = ["mant:np:view_worksite", "mant:np:manage", "mant:np:purchase", "mant:np:view_own"]
+export const PARTS_NOTES_VIEW_PERMISSIONS: Permission[] = ["mant:np:view_worksite", "mant:np:manage", "mant:np:purchase", "mant:np:view_own", "mant:np:approve"]
 
 /**
  * Parámetros de la URL que son filtros (los que limpia «Limpiar filtros»; la pestaña `estado` y la página no). `situacion` es el
