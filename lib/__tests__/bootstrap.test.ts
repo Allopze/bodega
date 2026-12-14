@@ -286,6 +286,32 @@ describe("auth bootstrap service", () => {
     expect(grants.some((grant) => grant.roleId === "rol-mecanico" && grant.permissionId === "p-mant-records-review")).toBe(false)
   })
 
+  // Oleada 1 de fricciones (2026-12-13): los tres roles ya existen en producción, así que el manifiesto no basta.
+  it("jefe de terreno, supervisor de terreno y aprobador de NP reciben sus grants de la Oleada 1 en una BD ya poblada", async () => {
+    const additions = [
+      { key: "2026-12-13-rol-jt-p-prev-capa-view", roleId: "rol-jt", permissionId: "p-prev-capa-view" },
+      { key: "2026-12-13-rol-jt-p-prev-capa-complete", roleId: "rol-jt", permissionId: "p-prev-capa-complete" },
+      { key: "2026-12-13-rol-sup-terreno-p-prev-permit-view", roleId: "rol-sup-terreno", permissionId: "p-prev-permit-view" },
+      { key: "2026-12-13-rol-sup-terreno-p-prev-permit-request", roleId: "rol-sup-terreno", permissionId: "p-prev-permit-request" },
+      { key: "2026-12-13-rol-sup-terreno-p-prev-inc-diffuse", roleId: "rol-sup-terreno", permissionId: "p-prev-inc-diffuse" },
+      { key: "2026-12-13-rol-aprobador-np-p-ops-view-work", roleId: "rol-aprobador-np", permissionId: "p-ops-view-work" },
+    ]
+    for (const addition of additions) {
+      expect(GRANT_ADDITIONS).toContainEqual(addition)
+      expect(SYSTEM_ROLE_PERMISSIONS).toContainEqual(expect.objectContaining({ roleId: addition.roleId, permissionId: addition.permissionId }))
+    }
+    await ensureSystemRbac()
+    for (const addition of additions) {
+      await inMemoryDb.delete(schema.rolePermissions).where(and(eq(schema.rolePermissions.roleId, addition.roleId), eq(schema.rolePermissions.permissionId, addition.permissionId)))
+      await inMemoryDb.delete(schema.systemSettings).where(eq(schema.systemSettings.key, `rbac:grant-addition:${addition.key}`))
+    }
+    await ensureSystemRbac()
+    const grants = await inMemoryDb.select().from(schema.rolePermissions)
+    for (const addition of additions) {
+      expect(grants.some((grant) => grant.roleId === addition.roleId && grant.permissionId === addition.permissionId), addition.key).toBe(true)
+    }
+  })
+
   it("las altas de repuestos para mantención no tocan la aprobación", () => {
     const repuestos = GRANT_ADDITIONS.filter((addition) => addition.key.startsWith("2026-11-07-") && addition.permissionId.startsWith("p-rep-"))
     // Tres roles: jefe (4 permisos), supervisor y administrador de contrato (3 c/u).

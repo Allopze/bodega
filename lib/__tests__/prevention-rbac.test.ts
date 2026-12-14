@@ -325,8 +325,14 @@ describe("prevention module RBAC", () => {
       .sort()
 
     expect(rolesFor("prevention:capa:complete")).toEqual([
-      "admin_contrato", "administrador", "jefa_chome", "prevencionista", "prevencionista_faena",
+      "admin_contrato", "administrador", "jefa_chome", "jefe_terreno", "prevencionista", "prevencionista_faena",
     ])
+    // Oleada 1 (D11): el jefe de terreno ve y completa, pero no gestiona, verifica ni cierra.
+    expect(rolesFor("prevention:capa:view")).toContain("jefe_terreno")
+    for (const permission of ["manage", "verify", "close", "override_segregation"]) {
+      expect(rolesFor(`prevention:capa:${permission}`), permission).not.toContain("jefe_terreno")
+    }
+    expect(rolesFor("prevention:capa:view")).not.toContain("supervisor_terreno")
     expect(rolesFor("prevention:capa:verify")).toEqual(["administrador", "jefa_chome", "prevencionista"])
     expect(rolesFor("prevention:capa:close")).toEqual(["administrador", "jefa_chome"])
     // El taller no tiene cuentas: las acciones correctivas de equipos las
@@ -544,5 +550,17 @@ describe("prevention module RBAC", () => {
     expect(rolesFor("prevention:hygiene:assess")).not.toContain("jefe_terreno")
     // El resultado clínico individual sigue sin grants por defecto.
     expect(rolesFor("prevention:health:view_clinical")).toEqual([])
+  })
+
+  // Oleada 1 (D13): el supervisor de terreno solicita y ve permisos de trabajo y difunde; no los verifica ni aprueba.
+  it("supervisor_terreno ve y solicita permisos de trabajo y difunde, sin verificar ni aprobar", () => {
+    const rolesFor = (permission: string) => preventionModule.defaultGrants
+      .filter((grant) => grant.permission === permission).map((grant) => grant.roleSlug)
+    expect(rolesFor("prevention:permits:view")).toContain("supervisor_terreno")
+    expect(rolesFor("prevention:permits:request")).toContain("supervisor_terreno")
+    expect(rolesFor("prevention:incidents:diffuse")).toContain("supervisor_terreno")
+    for (const permission of ["verify", "approve", "activate", "suspend", "close", "manage"]) {
+      expect(rolesFor(`prevention:permits:${permission}`), permission).not.toContain("supervisor_terreno")
+    }
   })
 })

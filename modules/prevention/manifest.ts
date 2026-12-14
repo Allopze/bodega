@@ -995,6 +995,10 @@ export const preventionModule = {
     { roleSlug: "prevencionista_faena", permission: "prevention:capa:manage" },
     { roleSlug: "admin_contrato", permission: "prevention:capa:manage" },
     { roleSlug: "prevencionista_faena", permission: "prevention:capa:complete" },
+    /* Jefe de terreno (decisión 2026-12-13, D11): abre y completa las CAPA que se le asignaron. NO ve las demás de su
+     * faena: el servicio filtra por responsable a quien no tiene `capa:manage`. En producción lo aplica `GRANT_ADDITIONS`. */
+    { roleSlug: "jefe_terreno", permission: "prevention:capa:view" },
+    { roleSlug: "jefe_terreno", permission: "prevention:capa:complete" },
     { roleSlug: "admin_contrato", permission: "prevention:capa:complete" },
     { roleSlug: "prevencionista",       permission: "prevention:capa:view" },
     { roleSlug: "prevencionista",       permission: "prevention:capa:manage" },
@@ -1138,6 +1142,11 @@ export const preventionModule = {
     { roleSlug: "jefe_terreno",         permission: "prevention:permits:request" },
     { roleSlug: "jefe_terreno",         permission: "prevention:permits:verify" },
     { roleSlug: "jefe_terreno",         permission: "prevention:permits:suspend" },
+    /* Supervisor de terreno (decisión 2026-12-13, D13): ve y solicita permisos de trabajo; verificar, aprobar y habilitar
+     * siguen en otras manos. Y difunde el evento (la confirmación exige otra persona, ver `incidents:diffuse`). */
+    { roleSlug: "supervisor_terreno",   permission: "prevention:permits:view" },
+    { roleSlug: "supervisor_terreno",   permission: "prevention:permits:request" },
+    { roleSlug: "supervisor_terreno",   permission: "prevention:incidents:diffuse" },
     { roleSlug: "admin_contrato",       permission: "prevention:permits:view" },
     { roleSlug: "admin_contrato",       permission: "prevention:permits:request" },
     { roleSlug: "admin_contrato",       permission: "prevention:permits:suspend" },

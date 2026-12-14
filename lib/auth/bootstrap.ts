@@ -50,6 +50,15 @@ const RETIRED_PERMISSION_NAMES = [
  * reinstala. Sólo para cambios de default decididos; la clave no se reutiliza.
  */
 export const GRANT_ADDITIONS = [
+  // Oleada 1 de fricciones (decisión del 2026-12-13). Réplica de los manifiestos de Prevención y Operaciones:
+  // el jefe de terreno abre y completa SUS CAPA (D11; el filtro por responsable lo pone el servicio), el supervisor de
+  // terreno ve y solicita permisos de trabajo y difunde el evento (D13), y el aprobador de notas de pedido abre «Mis pendientes».
+  { key: "2026-12-13-rol-jt-p-prev-capa-view", roleId: "rol-jt", permissionId: "p-prev-capa-view" },
+  { key: "2026-12-13-rol-jt-p-prev-capa-complete", roleId: "rol-jt", permissionId: "p-prev-capa-complete" },
+  { key: "2026-12-13-rol-sup-terreno-p-prev-permit-view", roleId: "rol-sup-terreno", permissionId: "p-prev-permit-view" },
+  { key: "2026-12-13-rol-sup-terreno-p-prev-permit-request", roleId: "rol-sup-terreno", permissionId: "p-prev-permit-request" },
+  { key: "2026-12-13-rol-sup-terreno-p-prev-inc-diffuse", roleId: "rol-sup-terreno", permissionId: "p-prev-inc-diffuse" },
+  { key: "2026-12-13-rol-aprobador-np-p-ops-view-work", roleId: "rol-aprobador-np", permissionId: "p-ops-view-work" },
   // Mantención en «Mis pendientes» (decisión del usuario del 2026-11-26). La supervisión de faena cierra como
   // «revisado» los registros de su faena (observar ya podía; la regla «no revisas lo que firmaste o ejecutaste»
   // vale para todos, ver `markRecordReviewed`), y el mecánico y la supervisión abren «Mis pendientes»: ahí

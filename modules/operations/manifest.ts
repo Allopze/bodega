@@ -50,6 +50,9 @@ export const operationsModule = {
     { roleSlug: "supervisor_terreno", permission: "operations:view_work" },
     { roleSlug: "gerente_legal_rrhh", permission: "operations:view_work" },
     { roleSlug: "subgerente_operaciones", permission: "operations:view_work" },
+    // El aprobador de notas de pedido recibe las que le tocan aprobar en «Mis pendientes» (2026-12-13, NP-1). Sólo
+    // abre la bandeja: cada fila exige además el permiso de su acción. En producción lo aplica `GRANT_ADDITIONS`.
+    { roleSlug: "aprobador_np", permission: "operations:view_work" },
     // Y el comité: `prevention:cphs:manage` le da convocatorias y actividades
     // que cerrar, y la cola se las produce. Lo encontró la prueba de paridad al
     // reconciliar los grants con las fuentes, no la ficha del hallazgo.
