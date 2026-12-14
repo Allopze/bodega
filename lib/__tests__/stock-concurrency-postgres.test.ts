@@ -306,6 +306,94 @@ describeIf("stock movement concurrency on real Postgres", () => {
       // Una aprobación que llega tarde se rechaza con el estado, nunca por un deadlock de Postgres.
       expect(outcomes.filter((reason) => /deadlock|40P01/i.test(reason))).toEqual([])
     })
+
+    /*
+     * La anulación movía el stock de cada línea y RECIÉN después pedía el ítem (`revertDeliveredItemTx`),
+     * mientras el registro pide ítem → padre → stock. Con un ítem recibido y entregas parciales, anular
+     * D1 mientras se registra D2 contra el mismo ítem y producto se esperaban en círculo: la anulación con
+     * el stock pidiendo el ítem, el registro con el ítem pidiendo el stock (40P01). Con el pre-bloqueo
+     * común el registro espera a que la anulación termine y entrega contra el ítem ya recalculado.
+     *
+     * (Con una línea cubierta con stock el círculo no se forma: el ítem queda `delivered` hasta que la
+     * anulación commitea y el registro se rechaza por estado antes de pedir el stock. Por eso el escenario
+     * es el trazable de un ítem recibido, que es donde D2 sí llega al stock.)
+     *
+     * La carrera es angosta (milisegundos), así que no se deja al azar: un trigger de prueba duerme justo
+     * después de que la anulación mueve el stock (con la fila de stock bloqueada y el ítem todavía sin
+     * pedir), y el registro arranca cuando se la ve dormida. Sin el pre-bloqueo en la anulación, esta
+     * prueba termina en deadlock; con él, el orden de llegada ya no importa.
+     */
+    it("anular una entrega y registrar otra contra el mismo ítem a la vez no se traban: mismo orden de bloqueo (ítem → padre → stock)", async () => {
+      const db = getTestDb()
+      const scenario = await seedCoverScenario(db, [{ id: "item-void-race", productId: "p-void-race", status: "approved", quantity: 4 }])
+      // Ítem ya recibido en faena (4 de 4): las entregas se imputan contra lo recibido, no contra stock sin comprar.
+      const now = new Date().toISOString()
+      await db.update(schema.purchaseRequests).set({ status: "in_purchasing" }).where(eq(schema.purchaseRequests.id, scenario.requestId))
+      await db.update(schema.purchaseRequestItems).set({ status: "received" }).where(eq(schema.purchaseRequestItems.id, "item-void-race"))
+      await db.insert(schema.suppliers).values({ id: "sup-void-race", name: "Proveedor carrera", isActive: true, createdAt: now, updatedAt: now })
+      await db.insert(schema.purchaseOrders).values({
+        id: "oc-void-race", code: "OC-VOID-RACE", worksiteId: scenario.worksiteId, supplierId: "sup-void-race", createdBy: scenario.actorId,
+        status: "received", deliveryMode: "directo_faena", createdAt: now, updatedAt: now,
+      })
+      await db.insert(schema.purchaseOrderItems).values({
+        id: "oci-void-race", purchaseOrderId: "oc-void-race", requestItemId: "item-void-race", productId: "p-void-race",
+        quantity: 4, quantityReceived: 4, unitOfMeasure: "unidad", sortOrder: 0,
+      })
+      const { registerWorkerStockDelivery } = await import("@/lib/services/deliveries")
+      const { voidWorkerStockDelivery } = await import("@/lib/services/deliveries-void")
+      const deliver = (workerId: string) => registerWorkerStockDelivery({
+        sourceWorksiteId: scenario.worksiteId, workerId, deliveredBy: scenario.actorId,
+        items: [{ productId: "p-void-race", quantity: 2, requestItemId: "item-void-race" }],
+      })
+
+      // D1 entrega 2 de las 4 recibidas: received → partially_delivered, stock 10 → 8.
+      const first = await deliver(scenario.workerA)
+
+      await db.execute(sql`
+        CREATE OR REPLACE FUNCTION test_slow_void_movement() RETURNS trigger LANGUAGE plpgsql AS $fn$
+        BEGIN
+          IF NEW.reference_type = 'delivery_void' THEN PERFORM pg_sleep(0.5); END IF;
+          RETURN NEW;
+        END $fn$
+      `)
+      await db.execute(sql`
+        CREATE TRIGGER test_slow_void_movement AFTER INSERT ON inventory_movements
+        FOR EACH ROW EXECUTE FUNCTION test_slow_void_movement()
+      `)
+      let outcomes: PromiseSettledResult<unknown>[]
+      try {
+        const voiding = voidWorkerStockDelivery({ deliveryId: first, reason: "Anulación para probar el orden de bloqueo", voidedBy: scenario.actorId })
+        // El registro entra con la anulación dormida a mitad de camino: con el stock y sin el ítem.
+        const deadline = Date.now() + 8_000
+        for (;;) {
+          const sleeping = await db.execute(sql`SELECT 1 FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND pid <> pg_backend_pid()`)
+          if (sleeping.length > 0) break
+          if (Date.now() > deadline) throw new Error("La anulación nunca llegó a mover el stock")
+          await new Promise((resolve) => setTimeout(resolve, 10))
+        }
+        outcomes = await Promise.allSettled([voiding, deliver(scenario.workerB)])
+      } finally {
+        await db.execute(sql`DROP TRIGGER IF EXISTS test_slow_void_movement ON inventory_movements`)
+        await db.execute(sql`DROP FUNCTION IF EXISTS test_slow_void_movement()`)
+      }
+
+      // Drizzle envuelve el error del driver: el motivo real (p. ej. «deadlock detected») viene en `cause`.
+      const failures = outcomes.flatMap((outcome) => (outcome.status === "rejected"
+        ? [`${String(outcome.reason).split("\n")[0]} | causa: ${(outcome.reason as { cause?: { message?: string } }).cause?.message ?? "—"}`]
+        : []))
+      expect(failures).toEqual([])
+      // D1 anulada, D2 vigente: el ítem queda con 2 de 4 entregadas y el stock salió una sola vez (10 − 2).
+      const item = await db.query.purchaseRequestItems.findFirst({ where: eq(schema.purchaseRequestItems.id, "item-void-race") })
+      expect(item?.status).toBe("partially_delivered")
+      const stock = await db.query.worksiteStock.findFirst({ where: eq(schema.worksiteStock.id, "stock-p-void-race") })
+      expect(stock?.quantity).toBe(8)
+      const deliveryRows = await db.select({ id: schema.deliveries.id, voidedAt: schema.deliveries.voidedAt })
+        .from(schema.deliveries).where(eq(schema.deliveries.sourceWorksiteId, scenario.worksiteId))
+      expect(deliveryRows).toHaveLength(2)
+      expect(deliveryRows.filter((row) => row.voidedAt !== null).map((row) => row.id)).toEqual([first])
+      const movements = await db.select().from(schema.inventoryMovements).where(eq(schema.inventoryMovements.productId, "p-void-race"))
+      expect(movements.map((movement) => movement.type).sort()).toEqual(["egreso_entrega", "egreso_entrega", "ingreso_anulacion"])
+    })
   })
 })
 

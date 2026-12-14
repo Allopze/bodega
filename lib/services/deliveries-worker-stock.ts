@@ -277,10 +277,16 @@ async function getTraceableItemState(
  * normalizan las líneas: una entrega que cubre dos solicitudes y una aprobación masiva de esas
  * mismas dos podían esperarse una a la otra y Postgres abortaba una. Con el orden común, se
  * serializan. Las filas son las mismas que cada línea bloquea después: sólo cambia cuándo.
+ *
+ * Es el MISMO orden que sigue la anulación (`voidWorkerStockDelivery`): ítems → padres → stock. Sin
+ * él, anular la entrega D1 de un ítem mientras se registra otra contra ese mismo ítem y producto se
+ * esperaban en círculo (la anulación tenía el stock y pedía el ítem; el registro tenía el ítem y
+ * pedía el stock) y Postgres abortaba una con 40P01. Cualquier camino nuevo que mueva stock y toque
+ * líneas de solicitud en la misma transacción tiene que pasar por aquí antes de mover el stock.
  */
-async function lockLinkedRequestItems(
+export async function lockLinkedRequestItems(
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-  items: ReadonlyArray<WorkerStockDeliveryItemInput>,
+  items: ReadonlyArray<{ requestItemId?: string | null }>,
 ): Promise<void> {
   const itemIds = [...new Set(items.flatMap((item) => (item.requestItemId ? [item.requestItemId] : [])))]
   if (itemIds.length === 0) return

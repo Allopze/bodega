@@ -230,6 +230,64 @@ describe("listStockCoverableRequestItems", () => {
     expect(rows.map((row) => row.requestItemId)).toEqual([target])
   })
 
+  // El tope se aplicaba antes de la cobertura (que se comparaba en JavaScript): con más líneas sin stock
+  // suficiente que el tope, y justo las más urgentes o antiguas que van primero, una línea que sí se
+  // cubre quedaba escondida y Entregas no la ofrecía.
+  describe("el tope se aplica después de la cobertura", () => {
+    // Faena propia: lo que se mide es el orden y el tope de ESTA lista, no lo que dejaron otras pruebas.
+    const TOPE = "ws-cand-tope"
+    const scope = { worksiteIds: [TOPE] }
+    beforeAll(async () => {
+      await inMemoryDb.insert(schema.worksites).values({ id: TOPE, name: "Faena tope", code: "CAND-TOPE", isActive: true, createdAt: now, updatedAt: now })
+    })
+
+    it("más líneas sin stock suficiente que el tope no esconden la que sí se cubre", async () => {
+      await addProduct("p-tope")
+      await addStock("p-tope", 1, TOPE)
+      // Cinco líneas críticas y antiguas que el stock (1) NO cubre, y una normal y nueva que sí.
+      const uncovered = await Promise.all([1, 2, 3, 4, 5].map((n) => addItem({
+        productId: "p-tope", quantity: 2, urgency: "critical", worksiteId: TOPE, createdAt: `2026-11-0${n}T00:00:00.000Z`,
+      })))
+      const covered = await addItem({ productId: "p-tope", quantity: 1, urgency: "normal", worksiteId: TOPE, createdAt: "2026-12-10T00:00:00.000Z" })
+
+      const ids = (await listStockCoverableRequestItems(scope, { limit: 3 })).map((row) => row.requestItemId)
+
+      expect(ids).toEqual([covered])
+      for (const id of uncovered) expect(ids).not.toContain(id)
+    })
+
+    it("el tope sigue acotando lo que sí se cubre, por orden de urgencia y antigüedad", async () => {
+      await addProduct("p-tope-2")
+      await addStock("p-tope-2", 50, TOPE)
+      const ordered = await Promise.all([
+        addItem({ productId: "p-tope-2", quantity: 1, urgency: "normal", worksiteId: TOPE, createdAt: "2026-10-03T00:00:00.000Z" }),
+        addItem({ productId: "p-tope-2", quantity: 1, urgency: "normal", worksiteId: TOPE, createdAt: "2026-10-02T00:00:00.000Z" }),
+        addItem({ productId: "p-tope-2", quantity: 1, urgency: "critical", worksiteId: TOPE, createdAt: "2026-10-09T00:00:00.000Z" }),
+        addItem({ productId: "p-tope-2", quantity: 1, urgency: "normal", worksiteId: TOPE, createdAt: "2026-10-05T00:00:00.000Z" }),
+        addItem({ productId: "p-tope-2", quantity: 1, urgency: "normal", worksiteId: TOPE, createdAt: "2026-10-04T00:00:00.000Z" }),
+      ])
+      const [oct3, oct2, criticalOct9, oct5, oct4] = ordered
+
+      const rows = await listStockCoverableRequestItems(scope, { limit: 3 })
+
+      // Entra lo más urgente (la crítica del 9) y, a igual urgencia, lo más antiguo (el 2 y el 3); el 4 y el 5 quedan fuera.
+      expect(rows.map((row) => row.requestItemId)).toEqual([criticalOct9, oct2, oct3])
+      expect(rows.map((row) => row.requestItemId)).not.toContain(oct5)
+      expect(rows.map((row) => row.requestItemId)).not.toContain(oct4)
+    })
+
+    it("un tope inválido (0, negativo, NaN) vuelve al de siempre en vez de romper o vaciar la lista", async () => {
+      await addProduct("p-tope-3")
+      await addStock("p-tope-3", 5, TOPE)
+      const id = await addItem({ productId: "p-tope-3", quantity: 1, worksiteId: TOPE })
+
+      for (const limit of [0, -1, Number.NaN]) {
+        const rows = await listStockCoverableRequestItems(scope, { limit })
+        expect(rows.map((row) => row.requestItemId)).toContain(id)
+      }
+    })
+  })
+
   it("lo más urgente primero y, a igual urgencia, lo que lleva más tiempo esperando", async () => {
     await addProduct("p-orden")
     await addStock("p-orden", 100)
