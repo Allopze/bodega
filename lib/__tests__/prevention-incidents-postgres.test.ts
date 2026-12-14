@@ -337,7 +337,8 @@ describeIf("canonical incident workflow on real PostgreSQL", () => {
       input: { actionId: capaId, expectedVersion: capa.version, toStatus: "verified", effectivenessStatus: "effective", effectivenessAssessment: "Barrera inspeccionada y desafío operacional superado" },
     })
     capa = await capaService.transitionCapaAction({
-      ctx: { userId: "incident-verifier" }, scope: { mode: "some", ids: ["ws-incidents"] }, permissions: ["prevention:capa:close"],
+      // Segregación verificar ≠ cerrar (AR-7), también para Jefatura: cierra otra persona con el permiso de cerrar.
+      ctx: { userId: "incident-risk-publisher" }, scope: { mode: "some", ids: ["ws-incidents"] }, permissions: ["prevention:capa:close"],
       input: { actionId: capaId, expectedVersion: capa.version, toStatus: "closed" },
     })
     expect(capa.status).toBe("closed")

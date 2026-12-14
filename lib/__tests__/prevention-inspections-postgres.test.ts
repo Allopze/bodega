@@ -2002,6 +2002,12 @@ async function seedFixture(database: ReturnType<typeof drizzle<typeof schema>>) 
     { id: "in-reviewer", name: "Revisor", email: "in-reviewer@local.invalid", hashedPassword: "hash", createdAt: now, updatedAt: now },
     { id: "in-outsider", name: "Ajeno", email: "in-outsider@local.invalid", hashedPassword: "hash", createdAt: now, updatedAt: now },
   ])
+  // AR-1: el responsable de una CAPA manual debe poder cumplirla en la faena. Las pruebas de
+  // derivación de hallazgos eligen al autor, así que se le da `capa:complete` en Faena Norte.
+  await database.insert(schema.permissions).values({ id: "perm-capa-complete", name: "prevention:capa:complete", module: "prevention" }).onConflictDoNothing()
+  const [capaComplete] = await database.select().from(schema.permissions).where(eq(schema.permissions.name, "prevention:capa:complete"))
+  await database.insert(schema.userPermissions).values({ userId: "in-author", permissionId: capaComplete!.id })
+  await database.insert(schema.worksiteUsers).values({ userId: "in-author", worksiteId: "ws-in-a" })
   // Padrón de flota: sujeto del Reporte de Equipos.
   // Slug propio: las migraciones ya siembran la taxonomía real (`camion`, …) y
   // `fuel_equipment_types_slug_unique` no admite repetirlo.

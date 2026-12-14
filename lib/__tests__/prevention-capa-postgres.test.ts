@@ -97,7 +97,9 @@ describeIf("CAPA backfill and concurrency on real Postgres", () => {
     const access = {
       ctx: { userId: "user-capa-test" },
       scope: { mode: "all" as const, ids: [] as [] },
-      permissions: ["prevention:capa:complete"],
+      // Con sólo `capa:complete` quien actúa ve únicamente las CAPA donde es responsable (AR-6) y
+      // las del fixture no tienen responsable: se prueba el candado optimista con un gestor.
+      permissions: ["prevention:capa:complete", "prevention:capa:manage"],
     }
     const results = await Promise.allSettled([
       transitionCapaAction({ ...access, input: { actionId: action!.id, expectedVersion: 1, toStatus: "in_progress" } }),
