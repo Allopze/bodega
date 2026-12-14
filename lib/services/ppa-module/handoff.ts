@@ -8,13 +8,13 @@ import type { PpaSubmission } from "@/db/schema/ppa"
  */
 const href = (ppa: Pick<PpaSubmission, "id">) => `/prevencion/ppa/${ppa.id}`
 
-/** Controles declarados: la persona que verifica (`ppa:verify`) es quien sigue. */
+/** Controles declarados: la persona que verifica (`ppa:verify`) de la faena es quien sigue; no quien los declaró. */
 export async function notifyPpaPendingReview(ppa: PpaSubmission, actorUserId: string): Promise<void> {
   const verifiers = await resolveWorksiteOwners("ppa_verify", ppa.worksiteId, { exclude: [actorUserId] })
   await notifyManyUser(verifiers, {
     type: "ppa_pending_review",
     title: "PPA por verificar",
-    body: "Declararon los controles de un trabajo detenido. Verifícalos en terreno y, si están bien, autoriza el reinicio.",
+    body: "Declararon los controles de un trabajo detenido. Verifícalos en terreno.",
     entityType: "ppa",
     entityId: ppa.id,
     entityHref: href(ppa),
@@ -22,17 +22,16 @@ export async function notifyPpaPendingReview(ppa: PpaSubmission, actorUserId: st
   })
 }
 
-/** Reinicio autorizado: se entera quien declaró los controles y quien cierra el caso. */
+/**
+ * Reinicio autorizado. Quien cierra el caso (`ppa:close`) tiene algo que hacer; quien declaró los controles sólo se
+ * entera de que la tarea puede reanudarse. Cada uno con su texto; ninguno es quien autorizó.
+ */
 export async function notifyPpaAuthorized(ppa: PpaSubmission, actorUserId: string): Promise<void> {
   const closers = await resolveWorksiteOwners("ppa_close", ppa.worksiteId, { exclude: [actorUserId] })
-  const recipients = [...new Set([ppa.correctionDeclaredByUserId, ...closers].filter((id): id is string => Boolean(id) && id !== actorUserId))]
-  await notifyManyUser(recipients, {
-    type: "ppa_authorized",
-    title: "PPA autorizado",
-    body: "Se autorizó el reinicio de la tarea. Cierra el caso cuando corresponda.",
-    entityType: "ppa",
-    entityId: ppa.id,
-    entityHref: href(ppa),
-    dedupeKey: `ppa-authorized:${ppa.id}:v${ppa.version}`,
-  })
+  const declarant = ppa.correctionDeclaredByUserId
+  const base = { type: "ppa_authorized", entityType: "ppa", entityId: ppa.id, entityHref: href(ppa), dedupeKey: `ppa-authorized:${ppa.id}:v${ppa.version}` } as const
+  await notifyManyUser(closers, { ...base, title: "PPA autorizado: falta cerrarlo", body: "Se autorizó el reinicio de la tarea. Cierra el caso cuando corresponda." })
+  if (declarant && declarant !== actorUserId && !closers.includes(declarant)) {
+    await notifyManyUser([declarant], { ...base, title: "PPA autorizado", body: "Se autorizó el reinicio de la tarea cuyos controles declaraste." })
+  }
 }

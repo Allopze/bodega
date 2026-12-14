@@ -75,15 +75,37 @@ describe("cola operacional — PPA por etapa (PV-5)", () => {
     expect(await rows(session("lector", ["ppa:view"]))).toEqual([])
   })
 
-  it("un trabajo detenido sale en la primera página aunque haya decenas de filas con plazo", async () => {
+  /*
+   * Paso 0 de PV-5 (F84): por qué la jefa no veía la fila. No era el permiso (lo tiene) sino el orden: la cola abre
+   * ordenada por plazo y la fila de PPA no tenía plazo, así que `due_sort` la mandaba a `9999-12-31`, detrás de cada
+   * acción con fecha. Con ~160 ítems y páginas de 50 caía en la cuarta. Este caso la reproduce (sin plazo en la fila
+   * falla: sale en la página 4) y fija la corrección: cada etapa trae el día desde el que espera.
+   */
+  it("un PPA abierto sale en la primera página, en el orden por defecto, aunque la persona tenga ~160 filas con plazo", async () => {
     const detenido = await addPpa("detenido")
-    await inMemoryDb.insert(schema.preventionCapaActions).values(Array.from({ length: 60 }, (_, i) => ({
+    const porVerificar = await addPpa("pendiente_verificacion", { correctionDeclaredAt: now, correctionDeclaredByUserId: "x" })
+    const enCorreccion = await addPpa("en_correccion", { reviewedAt: now })
+    await inMemoryDb.insert(schema.preventionCapaActions).values(Array.from({ length: 160 }, (_, i) => ({
       id: `capa-relleno-${i}`, code: `CAPA-REL-${i}`, sourceType: "manual", sourceId: `rel-${i}`, worksiteId: ws,
       finding: "Hallazgo", actionDescription: "Acción", priority: "high", targetDate: "2026-12-20", status: "pending",
       evidenceRequired: true, createdByUserId: "x", createdAt: now, updatedAt: now,
     })))
-    const s = session("jefa-todo", ["ppa:review", "prevention:capa:manage"])
+    const s = session("jefa-todo", ["ppa:review", "ppa:correct", "ppa:verify", "prevention:capa:manage", "prevention:capa:complete"])
     const page = await getOperationalWorkQueue(s, { view: "team", limit: 50 })
-    expect(page.items.some((i) => i.sourceType === "ppa" && i.sourceId === detenido)).toBe(true)
+    expect(page.total).toBeGreaterThan(160)
+    for (const id of [detenido, porVerificar, enCorreccion]) {
+      const row = page.items.find((i) => i.sourceType === "ppa" && i.sourceId === id)
+      expect(row, id).toBeDefined()
+      expect(row?.sourceDueAt).toBe("2026-12-13")
+    }
+    // Por prioridad también encabeza: un trabajo detenido es crítico en cada etapa.
+    const byPriority = await getOperationalWorkQueue(s, { view: "team", limit: 50, sort: "priority" })
+    expect(byPriority.items.slice(0, 3).every((i) => i.sourceType === "ppa" && i.priority === "critical")).toBe(true)
+  })
+
+  it("la fila dice su paso en el título y en el estado, sin guiones bajos", async () => {
+    const id = await addPpa("en_correccion")
+    const [row] = (await rows(session("prev-solo", ["ppa:correct"]))).filter((i) => i.sourceId === id)
+    expect(row).toMatchObject({ title: "PPA: declara los controles de la corrección", statusLabel: "En corrección", ctaLabel: "Declarar controles" })
   })
 })

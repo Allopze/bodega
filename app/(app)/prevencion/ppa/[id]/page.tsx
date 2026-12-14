@@ -110,14 +110,13 @@ export default async function PpaDetailPage({
   const pendiente = isPendienteRevision(ppa.estado)
   // Sólo cuando se va a dibujar el panel de revisión: es la lista que sugiere el responsable de la corrección.
   const responsibleNames = canReview && pendiente ? await listPpaResponsibleNames(ppa.worksiteId, session.user.id) : []
-  // PV-5 (F84): quien declaró no sabía quién verifica. Se dice, con el permiso de ese paso.
-  const verifiedAlready = Boolean(ppa.verifiedAt)
+  // PV-5 (F84): quien declaró no sabía quién verifica. Se dice, con las personas que tienen el permiso de ese paso.
   const nextStep = ppa.estado === "pendiente_verificacion"
-    ? (verifiedAlready ? { permission: "ppa:authorize_restart", verb: "Lo autoriza" } : { permission: "ppa:verify", verb: "Lo verifica" })
+    ? (ppa.verifiedAt ? { permission: "ppa:authorize_restart", verb: "Lo autoriza" } : { permission: "ppa:verify", verb: "Lo verifica" })
     : null
-  const nextHolders = nextStep
-    ? (await listPermissionHolders({ permission: nextStep.permission, worksiteId: ppa.worksiteId, limit: 8 })).holders.map((holder) => holder.name)
-    : []
+  const nextStepHolders = nextStep
+    ? await listPermissionHolders({ permission: nextStep.permission, worksiteId: ppa.worksiteId, limit: 8 })
+    : null
   const detenido = ppa.resultado === "detenido"
   const timeline: { title: string; time: string; sub?: string; tone: TimelineTone }[] = persistedHistory.length > 0
     ? persistedHistory.map((event) => ({
@@ -263,11 +262,11 @@ export default async function PpaDetailPage({
             </section>
           ) : null}
 
-          {nextStep && (
+          {nextStep && nextStepHolders && (
             <p className="text-sm text-[var(--color-text-muted)]">
-              {nextHolders.length > 0
-                ? `${nextStep.verb}: ${nextHolders.join(", ")}.`
-                : `Nadie tiene el permiso para este paso en la faena: pídele a TI que lo asigne (${nextStep.permission}).`}
+              {nextStepHolders.holders.length > 0
+                ? `${nextStep.verb}: ${nextStepHolders.holders.map((holder) => holder.name).join(", ")}.`
+                : `Nadie tiene en esta faena el permiso para este paso${nextStepHolders.permissionDescription ? ` («${nextStepHolders.permissionDescription}»)` : ""}: pídele a TI que lo asigne.`}
             </p>
           )}
 
@@ -280,7 +279,8 @@ export default async function PpaDetailPage({
               id: capaBundle.action.id,
               version: capaBundle.action.version,
               status: capaBundle.action.status,
-              evidenceCount: capaBundle.evidence.filter((item) => item.kind !== "note").length,
+              // La misma definición que el servidor: evidencia vigente y que no sea una nota.
+              evidenceCount: capaBundle.evidence.filter((item) => item.status === "active" && item.kind !== "note").length,
             } : null}
             canCorrect={can(session, "ppa:correct")}
             canVerify={can(session, "ppa:verify")}

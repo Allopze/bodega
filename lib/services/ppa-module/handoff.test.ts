@@ -23,10 +23,29 @@ describe("avisos del PPA (PV-5)", () => {
     }))
   })
 
-  it("reinicio autorizado: avisa a quien declaró y a quien cierra, no a quien autorizó", async () => {
+  it("reinicio autorizado: a quien cierra, y a quien declaró con su propio texto; no a quien autorizó", async () => {
     await notifyPpaAuthorized(ppa, "actor")
-    expect(notify).toHaveBeenCalledWith(["declara", "cierra"], expect.objectContaining({
-      type: "ppa_authorized", dedupeKey: "ppa-authorized:ppa-1:v4",
+    expect(owners).toHaveBeenCalledWith("ppa_close", "w1", { exclude: ["actor"] })
+    expect(notify).toHaveBeenCalledTimes(2)
+    expect(notify).toHaveBeenNthCalledWith(1, ["cierra", "actor"], expect.objectContaining({
+      type: "ppa_authorized", title: "PPA autorizado: falta cerrarlo", dedupeKey: "ppa-authorized:ppa-1:v4",
     }))
+    expect(notify).toHaveBeenNthCalledWith(2, ["declara"], expect.objectContaining({
+      type: "ppa_authorized", title: "PPA autorizado", dedupeKey: "ppa-authorized:ppa-1:v4",
+    }))
+  })
+
+  it("quien declaró y también cierra recibe un solo aviso, el de cierre", async () => {
+    owners.mockResolvedValue(["declara"])
+    await notifyPpaAuthorized(ppa, "actor")
+    expect(notify).toHaveBeenCalledTimes(1)
+    expect(notify).toHaveBeenCalledWith(["declara"], expect.objectContaining({ title: "PPA autorizado: falta cerrarlo" }))
+  })
+
+  it("si quien declaró es quien autorizó, no se le avisa", async () => {
+    owners.mockResolvedValue([])
+    await notifyPpaAuthorized(ppa, "declara")
+    expect(notify).toHaveBeenCalledTimes(1)
+    expect(notify).toHaveBeenCalledWith([], expect.anything())
   })
 })
