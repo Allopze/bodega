@@ -1,5 +1,5 @@
 import { canSync, getAccount, markAccountNeedsLogin } from "./accounts"
-import { postObservationReply, postPartsNote, postRecord, postWorkOrderOp, postWorkshopUpdate, uploadPhoto, type ApiFailure } from "./api"
+import { postMechanicRequest, postObservationReply, postPartsNote, postRecord, postWorkOrderOp, postWorkshopUpdate, uploadPhoto, type ApiFailure } from "./api"
 import { refreshCatalog } from "./catalog-sync"
 import { emit } from "./events"
 import { getPhotos, resetUploaded, setPhotoUploaded } from "./photo-store"
@@ -17,7 +17,7 @@ import type { DeviceAccount, QueueItem, QueueRecordItem } from "./types"
  * credencial de SU autor, en el orden en que se creó:
  *
  *   registro → sube cada foto (PUT idempotente) y luego el POST con su id;
- *   taller / respuesta / OT / nota de pedido → un POST (el de taller espera a que su registro llegue;
+ *   taller / respuesta / OT / nota de pedido / pedido a la jefatura → un POST (el de taller espera a que su registro llegue;
  *   los de OT, las notas de pedido y los registros enlazados a una OT guardan su orden: ver queue-order.ts).
  *
  * Lo que decide cada respuesta está en `lib/mantencion/contracts.ts`
@@ -199,7 +199,9 @@ async function sendOne(item: QueueItem, account: DeviceAccount, deps: SyncDeps, 
       ? await postWorkOrderOp(account.token, item.payload, deps.fetchImpl)
       : item.type === "parts_note"
         ? await postPartsNote(account.token, item.payload, deps.fetchImpl)
-        : await postObservationReply(account.token, item.payload, deps.fetchImpl)
+        : item.type === "request"
+          ? await postMechanicRequest(account.token, item.payload, deps.fetchImpl)
+          : await postObservationReply(account.token, item.payload, deps.fetchImpl)
   if (result.kind === "ok") {
     reportReachable(true)
     networkFailures = 0

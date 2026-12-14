@@ -190,6 +190,12 @@ export function plural(count: number, one: string, many: string): string {
   return `${formatNumber(count)} ${count === 1 ? one : many}`
 }
 
+/** El comienzo de un texto largo en una sola línea, con «…» si se cortó (el motivo de una anulación en una tarjeta). */
+export function clipText(text: string, max: number): string {
+  const clean = text.replace(/\s+/gu, " ").trim()
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean
+}
+
 /**
  * Qué mide el equipo, con su rótulo. Lo leen el alta, la incorporación, la pauta y el Panel, para que la misma
  * decisión («¿en qué se mide?») se nombre igual en todas partes (UI-TRV-11).

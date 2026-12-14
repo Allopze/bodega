@@ -1,0 +1,147 @@
+import { eq } from "drizzle-orm"
+import { db, type Tx } from "@/db"
+import { mantMechanicRequests, mantWorkOrders } from "@/db/schema"
+import { isUniqueViolation } from "@/lib/action-error"
+import { recordAudit } from "@/lib/audit"
+import type { SyncWorkOrderRequest } from "@/lib/mantencion/contracts"
+import { OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
+import { isVehicleDecommissioned } from "@/lib/services/fleet-decommission"
+import type { SyncContext } from "../sync-auth"
+import { inWorksiteScope } from "../work-orders/access"
+import { createWorkOrderWithClient } from "../work-orders/create"
+import { lockVehicle } from "../work-orders/core"
+import {
+  appliedConflict, findAppliedRequest, refuse, refusalOutcome, RequestRefusal, toIso, type AppliedRequest, type MechanicRequestOutcome,
+} from "./common"
+import { dispatchRequestNotifications, type RequestNotificationPlan } from "./notifications"
+
+/**
+ * «Avisar a mi jefatura» (MEC-OT-REQ, M19, decisión D26): el mecánico no tiene `mant:ot:create`, así que cuando el equipo está
+ * detenido y no tiene OT la pide desde el teléfono, con el equipo y una línea de texto, y sin señal también (la cola del
+ * teléfono la envía cuando vuelve). La regla de Trinorma no cambia —todo registro nace de una OT—, sólo se abarata cómo
+ * conseguirla.
+ *
+ * La OT nace «por asignar» (`solicitada`), a nombre de quien la pide, como una correctiva con su falla; la jefatura que asigna
+ * la ve con un aviso y con quien la pidió ya sugerido (`mant_mechanic_requests.requested_by_user_id`). El pedido y la OT se
+ * escriben en la MISMA transacción, y el aviso sale cuando ya se confirmó.
+ *
+ * Idempotente por `id` (la PK de `mant_mechanic_requests`, que además es la `client_request_id` de la OT): el mismo pedido enviado
+ * tres veces deja UNA fila y UNA OT, y quien lo reenvía recibe siempre el mismo folio. Orden de bloqueo: equipo → OT (el de
+ * `createWorkOrderWithClient`). Todo rechazo ocurre ANTES de escribir.
+ */
+
+const ORIGIN_NOTE = "Pedida desde la app del mecánico."
+
+function appliedOutcome(payload: SyncWorkOrderRequest, applied: AppliedRequest, userId: string, folio: string | null): MechanicRequestOutcome {
+  const conflict = appliedConflict(applied, payload, userId)
+  if (conflict) return refuse(409, conflict)
+  return {
+    status: 200,
+    body: {
+      ok: true, id: payload.id, kind: "work_order", receivedAt: toIso(applied.createdAt), duplicate: true,
+      ...(applied.workOrderId ? { workOrderId: applied.workOrderId } : {}), ...(folio ? { workOrderFolio: folio } : {}),
+    },
+  }
+}
+
+async function folioOf(client: Pick<Tx, "select">, workOrderId: string | null): Promise<string | null> {
+  if (!workOrderId) return null
+  const [row] = await client.select({ folio: mantWorkOrders.folio }).from(mantWorkOrders).where(eq(mantWorkOrders.id, workOrderId)).limit(1)
+  return row?.folio ?? null
+}
+
+type Created = { outcome: MechanicRequestOutcome; plan?: RequestNotificationPlan }
+
+async function createInTransaction(tx: Tx, payload: SyncWorkOrderRequest, context: SyncContext): Promise<Created> {
+  const { viewer } = context
+  // El equipo se bloquea ANTES de mirar si el pedido ya existía: dos envíos simultáneos del mismo pedido se serializan aquí y el
+  // segundo ve al primero.
+  const vehicle = await lockVehicle(tx, payload.vehicleId)
+  const raced = await findAppliedRequest(tx, payload.id)
+  if (raced) return { outcome: appliedOutcome(payload, raced, viewer.userId, await folioOf(tx, raced.workOrderId)) }
+
+  if (!vehicle) throw new RequestRefusal(422, "Ese equipo no existe o no está en el módulo de mantención.", "vehicleId")
+  if (!vehicle.isActive || (await isVehicleDecommissioned(tx, vehicle.vehicleId))) {
+    throw new RequestRefusal(422, `El equipo ${vehicle.code} está dado de baja: no admite órdenes de trabajo.`, "vehicleId")
+  }
+  // Como el alta web: el equipo tiene que ser de una faena del mecánico (un rol global, de todas).
+  if (!inWorksiteScope(viewer, vehicle.worksiteId)) {
+    throw new RequestRefusal(422, `El equipo ${vehicle.code} es de ${vehicle.worksiteName}, que no está entre tus faenas.`, "vehicleId")
+  }
+
+  const order = await createWorkOrderWithClient(tx, {
+    vehicleId: vehicle.vehicleId,
+    inspectionFindingId: null,
+    repair: true,
+    maintenance: false,
+    repairDescription: payload.text,
+    observations: ORIGIN_NOTE,
+    requesterName: context.userName,
+    clientRequestId: payload.id,
+  }, { userId: viewer.userId, name: context.userName })
+
+  const [row] = await tx.insert(mantMechanicRequests).values({
+    id: payload.id,
+    kind: "work_order",
+    requestedByUserId: viewer.userId,
+    worksiteId: order.worksiteId,
+    vehicleId: vehicle.vehicleId,
+    workOrderId: order.id,
+    text: payload.text,
+    deviceId: context.deviceId,
+  }).returning({ createdAt: mantMechanicRequests.createdAt })
+  if (!row) throw new Error("No se pudo guardar el pedido de la orden de trabajo")
+
+  await recordAudit({
+    userId: viewer.userId,
+    action: "create",
+    entityType: "mant_mechanic_request",
+    entityId: payload.id,
+    entityCode: order.folio,
+    worksiteId: order.worksiteId,
+    newState: { kind: "work_order", vehicleId: vehicle.vehicleId, equipment: vehicle.code, workOrderId: order.id, workOrderFolio: order.folio, text: payload.text },
+  }, tx)
+
+  return {
+    outcome: {
+      status: 200,
+      body: { ok: true, id: payload.id, kind: "work_order", receivedAt: toIso(row.createdAt), duplicate: false, workOrderId: order.id, workOrderFolio: order.folio },
+    },
+    plan: {
+      event: "work_order_requested",
+      requestId: payload.id,
+      worksiteId: order.worksiteId,
+      actorUserId: viewer.userId,
+      actorName: context.userName,
+      equipment: `${vehicle.code} · ${vehicle.typeName}`,
+      text: payload.text,
+      workOrder: { id: order.id, folio: order.folio },
+    },
+  }
+}
+
+export async function createWorkOrderRequest(payload: SyncWorkOrderRequest, context: SyncContext): Promise<MechanicRequestOutcome> {
+  const { viewer } = context
+  if (!viewer.permissions.includes(OT_PERMISSIONS.execute)) {
+    return refuse(403, "Tu cuenta no puede pedir órdenes de trabajo desde la app. Habla con tu jefatura.")
+  }
+
+  // Reenvío habitual (se perdió la respuesta): se contesta sin abrir transacción ni bloquear nada.
+  const already = await findAppliedRequest(db, payload.id)
+  if (already) return appliedOutcome(payload, already, viewer.userId, await folioOf(db, already.workOrderId))
+
+  let created: Created
+  try {
+    created = await db.transaction((tx) => createInTransaction(tx, payload, context))
+  } catch (error) {
+    if (error instanceof RequestRefusal) return refusalOutcome(error)
+    // Carrera por la PK (o por el índice único de `client_request_id`): otro envío del mismo pedido confirmó primero.
+    if (isUniqueViolation(error)) {
+      const winner = await findAppliedRequest(db, payload.id)
+      if (winner) return appliedOutcome(payload, winner, viewer.userId, await folioOf(db, winner.workOrderId))
+    }
+    throw error
+  }
+  if (created.plan) dispatchRequestNotifications([created.plan])
+  return created.outcome
+}

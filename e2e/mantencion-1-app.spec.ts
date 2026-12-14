@@ -210,6 +210,15 @@ test.describe("App del mecánico", () => {
     // tocar el equipo que toca dice qué hacer (Trinorma 2026-12).
     await expect(pagina.getByRole("button", { name: /^Mantención (preventiva|correctiva)/ })).toHaveCount(0)
     await expect(pagina.getByRole("region", { name: "Nuevo registro" })).toContainText(MANT_SIN_OT_MESSAGE)
+    // MEC-OT-REQ (M19): el aviso ya no es un callejón: trae «Avisar a mi jefatura», que pide la OT desde el teléfono. Se abre la hoja y se
+    // prueba que no deja enviar sin equipo (no se envía ningún pedido: la spec no deja OT «por asignar» que ensucien las demás).
+    await pagina.getByRole("region", { name: "Nuevo registro" }).getByRole("button", { name: "Avisar a mi jefatura", exact: true }).click()
+    const pedirOt = pagina.getByRole("dialog", { name: "Avisar a mi jefatura", exact: true })
+    await expect(pedirOt).toBeVisible()
+    await pedirOt.getByRole("button", { name: "Avisar a mi jefatura", exact: true }).click()
+    await expect(pedirOt.getByText("Elige el equipo.")).toBeVisible()
+    await pedirOt.getByRole("button", { name: "Cerrar", exact: true }).click()
+    await expect(pedirOt).toHaveCount(0)
     await primero.click()
     await expect(pagina.getByRole("button", { name: MANT_SIN_OT_MESSAGE, exact: true })).toBeVisible()
     await expect(pagina.getByText("Paso 2 de 5")).toHaveCount(0)

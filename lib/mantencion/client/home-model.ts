@@ -1,4 +1,4 @@
-import type { CatalogObservation, MantCatalog, WorkOrderOpRequest } from "../contracts"
+import type { CatalogObservation, CorrectionSeed, MantCatalog, WorkOrderOpRequest } from "../contracts"
 import { recordKindText } from "../format"
 import type { MantUnit } from "../types"
 import { formatDate, formatDateTime, todayInChile } from "@/lib/utils"
@@ -80,6 +80,21 @@ export function buildRecent(catalog: MantCatalog | null | undefined, queue: read
   return [...rows.values()].sort((a, b) => b.when.localeCompare(a.when)).slice(0, limit)
 }
 
+/**
+ * Mis registros anulados que todavía no tienen su corrección (MEC-COR-3): los del catálogo (`correctionSeeds`: anulados en los últimos
+ * 14 días, sin corrección en el servidor) menos los que este teléfono ya corrigió y aún no envió o el servidor aún no refleja. Un
+ * rechazado no cuenta como corrección: ese está en «Por corregir» y puede no llegar nunca.
+ */
+export function pendingCorrectionSeeds(catalog: MantCatalog | null | undefined, queue: readonly QueueItem[]): CorrectionSeed[] {
+  const seeds = catalog?.correctionSeeds ?? []
+  if (seeds.length === 0) return []
+  const corrected = new Set<string>()
+  for (const item of queue) {
+    if (item.type === "record" && item.status !== "rejected" && item.payload.correctsRecordId) corrected.add(item.payload.correctsRecordId)
+  }
+  return seeds.filter((seed) => !corrected.has(seed.recordId))
+}
+
 export function rejectedRecords(queue: readonly QueueItem[], userId: string): QueueRecordItem[] {
   return queue.filter((item): item is QueueRecordItem => item.type === "record" && item.authorUserId === userId && item.status === "rejected")
 }
@@ -88,7 +103,7 @@ export function rejectedRecords(queue: readonly QueueItem[], userId: string): Qu
 export interface RejectedNote {
   /** Id del elemento en la cola. */
   id: string
-  type: "workshop" | "reply" | "ot" | "parts_note"
+  type: "workshop" | "reply" | "ot" | "parts_note" | "request"
   /** «KA-140 · Salida de taller». */
   title: string
   /** El motivo del servidor, en lenguaje de usuario. */
@@ -121,6 +136,12 @@ export function rejectedNotes(queue: readonly QueueItem[], userId: string): Reje
       // Con OT: su equipo y su folio; sin OT: la faena a la que se pidió.
       const where = item.summary.workOrderId ? `${item.summary.equipmentCode} · ${item.summary.folio}` : item.summary.worksiteName ?? "Sin OT"
       notes.push({ id: item.id, type: "parts_note", title: `${where} · Pedido de repuestos`, message })
+    } else if (item.type === "request") {
+      // Una corrección se nombra por lo que se quería corregir; un pedido de OT, por su equipo.
+      const title = item.payload.kind === "correction"
+        ? `${item.summary.label ?? item.summary.equipmentCode ?? "Pedido"} · Pedido de corrección`
+        : `${item.summary.equipmentCode ?? "Equipo"} · Pedido de orden de trabajo`
+      notes.push({ id: item.id, type: "request", title, message })
     } else {
       notes.push({ id: item.id, type: "ot", title: `${item.summary.equipmentCode} · ${item.summary.folio} · ${OT_ACTION_LABEL[item.payload.action]}`, message })
     }

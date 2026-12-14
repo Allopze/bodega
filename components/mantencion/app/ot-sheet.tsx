@@ -14,7 +14,8 @@ import { SYNC_LABEL } from "@/lib/mantencion/client/sync-labels"
 import type { WorkOrderOpRequest } from "@/lib/mantencion/contracts"
 import { formatDate, formatDateTime, toLocalInputValue, todayInChile } from "@/lib/utils"
 import { isValidReason, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
-import { useAppData } from "./app-context"
+import { useAppActions, useAppData } from "./app-context"
+import { CorrectionRequestForm, CorrectionStatusLine, correctionTitle, useCorrectionState } from "./correction-request"
 import { Sheet, useSheetDirty, useSheetGuard } from "./dialog"
 import { OtEntryForm } from "./ot-entry-form"
 import { OtItemsEditor } from "./ot-items"
@@ -23,7 +24,7 @@ import { hasPartsContent, OtPartsSection } from "./ot-parts-section"
 import { useOtOp, type OtOpBody } from "./use-ot-op"
 import { Banner, FieldError, Label } from "./ui"
 
-type Mode = "main" | "entry" | "estimate" | "items" | "finish" | "record"
+type Mode = "main" | "entry" | "estimate" | "items" | "finish" | "record" | "correction"
 
 // «take» sigue rotulado: un «tomar» viejo de la cola (retirado en 2026-11) se muestra rechazado.
 const ACTION_LABEL: Record<WorkOrderOpRequest["action"], string> = {
@@ -33,7 +34,7 @@ const ACTION_LABEL: Record<WorkOrderOpRequest["action"], string> = {
   items: "Marcas de ítems",
   finish: "Registrar salida",
 }
-const TITLES: Record<Mode, string | null> = { main: null, entry: "Ingreso a taller", estimate: "Entrega estimada", items: "Revisar trabajos realizados", finish: "Registrar salida de taller", record: "Registrar el trabajo" }
+const TITLES: Record<Mode, string | null> = { main: null, entry: "Ingreso a taller", estimate: "Entrega estimada", items: "Revisar trabajos realizados", finish: "Registrar salida de taller", record: "Registrar el trabajo", correction: correctionTitle("entry") }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -208,7 +209,10 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
   const [mode, setMode] = useState<Mode>("main")
   const { ot, flags } = view
   const op = useOtOp(view)
-  const { account, rows } = useAppData()
+  const { account, rows, online } = useAppData()
+  const { toast } = useAppActions()
+  // «Pedir corrección» del ingreso (MEC-COR-1): sólo quien tiene la OT asignada y mientras está en taller con su ingreso registrado.
+  const correction = useCorrectionState({ type: "entry", id: ot.id })
 
   const run = async (body: OtOpBody, done: string, next: Mode = "main") => {
     if (await op.submit(body, done)) setMode(next)
@@ -246,6 +250,9 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
     if (step !== "items") secondary.push({ label: itemsLabel, onClick: () => go("items"), hint: itemsHint })
     secondary.push({ label: "Cambiar entrega estimada", onClick: () => go("estimate") })
     if (step !== "finish") secondary.push({ label: "Registrar salida de taller", onClick: () => go("finish") })
+    if (mine && ot.entry && correction.kind === "available") {
+      secondary.push({ label: "Pedir corrección del ingreso", onClick: () => go("correction"), hint: "Si el ingreso quedó mal (la lectura, el taller, la fecha), tu jefatura lo corrige." })
+    }
   }
   const partsInBody = hasPartsContent(view)
   const askParts = !partsInBody && flags.canRequestParts
@@ -263,6 +270,13 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
       {mode === "estimate" ? <EstimateForm view={view} saving={op.saving} error={op.error} onSubmit={(body) => { void run(body, "Entrega estimada actualizada.") }} onBack={() => go("main")} /> : null}
       {mode === "items" ? <OtItemsEditor view={view} saving={op.saving} error={op.error} onSubmit={(body) => { void run(body, "Trabajos revisados guardados.") }} onBack={() => go("main")} /> : null}
       {mode === "finish" ? <FinishForm view={view} saving={op.saving} error={op.error} onSubmit={(body) => { void run(body, "Salida registrada.") }} onBack={() => go("main")} /> : null}
+      {mode === "correction" ? (
+        <CorrectionRequestForm
+          target={{ type: "entry", id: ot.id, label: ot.folio, equipment: { code: ot.equipmentCode, plate: ot.equipmentPlate } }}
+          onClose={() => go("main")}
+          onSaved={() => { go("main"); toast(online ? "Pedido guardado. Enviando a tu jefatura…" : "Pedido guardado en el teléfono. Se envía cuando haya señal.") }}
+        />
+      ) : null}
       {mode === "record" ? (
         <>
           <p className="hint" style={{ marginTop: 0 }}>Esta OT pide {workOrderTypeText(ot).toLowerCase()}. Elige abajo qué vas a registrar.</p>
@@ -337,6 +351,8 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
               </ul>
             </div>
           ) : null}
+
+          {correction.kind !== "available" && mine && ot.entry ? <CorrectionStatusLine state={correction} /> : null}
 
           {partsInBody ? <OtPartsSection view={view} /> : null}
 

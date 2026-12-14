@@ -213,7 +213,7 @@ export async function createWorkOrderWithClient(
       observations: input.observations,
       items,
       inspectionFindingId: input.inspectionFindingId,
-      clientRequestId: null,
+      clientRequestId: input.clientRequestId ?? null,
       assignedToUserId: null,
       // C5: una OT que nace de un hallazgo de inspección es correctiva (editable después).
       actionType: "correctiva",

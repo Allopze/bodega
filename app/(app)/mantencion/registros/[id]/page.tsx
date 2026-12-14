@@ -95,6 +95,7 @@ export default async function RecordDetailPage({ params, searchParams }: { param
             ownReviewNote={ownReviewNote}
             canVoid={mayVoid}
             canRequestVoid={mayRequestVoid}
+            workOrderReturn={workOrder?.returnTransition ? { folio: workOrder.folio, transition: workOrder.returnTransition, canReturn: workOrder.canReturn === true } : null}
             correctHref={correct}
             queue={queue}
           />

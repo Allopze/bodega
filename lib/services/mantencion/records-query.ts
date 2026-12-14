@@ -9,7 +9,8 @@ import { escapeLikePattern } from "@/lib/utils"
 import { isOwnRecord } from "@/lib/mantencion/record-review-batch"
 import type { MantExecutorKind, MantRecordKind, MantRecordStatus, MantReview, MantUnit } from "@/lib/mantencion/types"
 import { canActOnRecord, recordVisibility, recordVisibilitySql, type MantViewer, type RecordVisibility } from "./access"
-import { canSeeWorkOrder, workOrderVisibility } from "./work-orders/access"
+import { returnToWorkshopTransition } from "@/lib/mantencion/work-order-states"
+import { canActOnWorkOrder, canSeeWorkOrder, workOrderVisibility } from "./work-orders/access"
 import { loadWorkshopCases } from "./records-workshop"
 import type { RecordFilters, RecordListQuery, RecordSortKey } from "./records-filters"
 import { RECORDS_PAGE_SIZE, SIN_OT_ALERT_SINCE_ISO, compactSearchKey, isWithoutWorkOrderAlert } from "./records-filters"
@@ -370,6 +371,15 @@ export interface RecordWorkOrderLink {
   workshopEntryAt: string | null
   /** Cuándo salió la OT de taller (`null`: sigue en taller o nunca entró). */
   workshopExitAt: string | null
+  /** Estado de la OT (`OtStatus`). Lo trae siempre `loadRecordWorkOrderLink`; opcional para quien arma un enlace a mano (pruebas, vistas). */
+  status?: string
+  /**
+   * Con qué transición vuelve a taller la OT si ya salió de él (`reopen`, `reject_receipt` o `reject_conformity`); `null` si está en
+   * taller o antes. Con ella, «Anular» pasa a «Anular y reabrir la OT» (MEC-COR-2): anular un registro cuya OT ya salió se rechaza.
+   */
+  returnTransition?: ReturnType<typeof returnToWorkshopTransition>
+  /** Quien mira puede hacer esa devolución (el permiso y el alcance de SU acto). Sin devolución, `false`. */
+  canReturn?: boolean
 }
 
 /**
@@ -396,7 +406,12 @@ export async function loadRecordWorkOrderLink(viewer: MantViewer, recordId: stri
     .limit(1)
   if (!row) return null
   const canOpen = canSeeWorkOrder(workOrderVisibility(viewer), row)
-  return { id: row.id, folio: row.folio, canOpen, workshopEntryAt: row.workshopEntryAt ?? null, workshopExitAt: row.workshopExitAt ?? null }
+  const returnTransition = returnToWorkshopTransition(row.status)
+  const canReturn = returnTransition !== null && canActOnWorkOrder(viewer, row, returnTransition).ok
+  return {
+    id: row.id, folio: row.folio, canOpen, workshopEntryAt: row.workshopEntryAt ?? null, workshopExitAt: row.workshopExitAt ?? null,
+    status: row.status, returnTransition, canReturn,
+  }
 }
 
 /**

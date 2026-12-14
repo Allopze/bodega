@@ -1,9 +1,9 @@
 "use client"
 
-import { dueText, plural } from "@/lib/mantencion/format"
+import { clipText, dueText, plural } from "@/lib/mantencion/format"
 import { daysInWorkshopText, RECENT_STATE_LABEL, shortWhen, type RecentRow, type RejectedNote } from "@/lib/mantencion/client/home-model"
 import { equipmentLabel, isWorkOrderEntry, workshopWorkOrderId, type FleetRow, type WorkshopEntry } from "@/lib/mantencion/client/fleet-view"
-import type { AppHistoryRecord, CatalogObservation } from "@/lib/mantencion/contracts"
+import type { AppHistoryRecord, CatalogObservation, CorrectionSeed } from "@/lib/mantencion/contracts"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
 import type { QueueRecordItem } from "@/lib/mantencion/client/types"
 import { SYNC_LABEL } from "@/lib/mantencion/client/sync-labels"
@@ -136,6 +136,42 @@ export function RejectedSection({ items, onFix, onDiscard }: {
           </div>
         </div>
       ))}
+    </section>
+  )
+}
+
+/** El motivo de una anulación puede ser largo: la tarjeta lleva el comienzo; el registro, su detalle. */
+const VOID_REASON_CLIP = 200
+
+/**
+ * Registros míos que la jefatura anuló y todavía no tienen su corrección (MEC-COR-3, D28). «Crear registro corregido» abre el
+ * registro nuevo con los datos del anulado, parado en Revisar; las fotos se sacan de nuevo.
+ */
+export function VoidedSection({ seeds, equipmentOf, onCorrect }: {
+  seeds: CorrectionSeed[]
+  equipmentOf: (vehicleId: string) => string | null
+  onCorrect: (seed: CorrectionSeed) => void
+}) {
+  if (seeds.length === 0) return null
+  return (
+    <section className="sect" aria-labelledby="h-anulados">
+      <div className="cap" id="h-anulados">{seeds.length === 1 ? "Registro anulado" : "Registros anulados"}</div>
+      {seeds.map((seed) => {
+        const equipment = equipmentOf(seed.vehicleId)
+        const what = `${seed.kind === "P" ? "Preventiva" : "Correctiva"}${seed.folio ? ` ${seed.folio}` : ""}`
+        return (
+          <div key={seed.recordId} className="banner" style={{ flexDirection: "column", alignItems: "stretch" }}>
+            <div className="banner-text">
+              <strong>{equipment ? `${equipment} · ` : ""}{what}</strong>
+              <div>Se anuló: {clipText(seed.voidReason, VOID_REASON_CLIP)}</div>
+              <div className="hint">Se rehace con los mismos datos: cambia lo que estaba mal y saca las fotos de nuevo.</div>
+            </div>
+            <div className="banner-actions">
+              <button type="button" className="btns" onClick={() => onCorrect(seed)} aria-label={`Crear registro corregido de ${what}${equipment ? ` de ${equipment}` : ""}`}>Crear registro corregido</button>
+            </div>
+          </div>
+        )
+      })}
     </section>
   )
 }

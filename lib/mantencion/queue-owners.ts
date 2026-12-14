@@ -38,6 +38,8 @@ export const QUEUE_OWNER_RULES = {
   receive: { permission: "mant:ot:receive", direction: "local_first" },
   conform: { permission: "mant:ot:conform", direction: "local_first" },
   review: { permission: "mant:records:review", direction: "local_first" },
+  // Anular un registro (y, con ello, resolver «Pedir corrección» de un registro firmado, MEC-COR-1).
+  void: { permission: "mant:records:void", direction: "local_first" },
   notes: { permission: "mant:np:manage", direction: "global_first" },
   approval: { permission: "mant:np:approve", direction: "global_first" },
 } as const satisfies Record<string, { permission: string; direction: QueueDirection }>

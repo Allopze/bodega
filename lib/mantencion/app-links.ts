@@ -17,3 +17,16 @@ export function mantAppOtHref(workOrderId: string | null | undefined, base: stri
   const ot = validOtParam(workOrderId)
   return ot ? `${base}?ot=${ot}` : base
 }
+
+/**
+ * «Crear registro corregido»: la app del mecánico con el registro anulado que se corrige y, si lo tiene, la OT a la que daba el trabajo
+ * (`?corregir=<registro>&ot=<OT>`). La app abre el registro nuevo precargado con los datos del anulado (`correctionSeeds` del catálogo,
+ * MEC-COR-3) y, si el teléfono no los tiene, uno en blanco imputado a esa OT. Sin la OT, el borrador no ofrece «Disponibles para esta
+ * OT» ni queda enlazado (UI-APP-11).
+ */
+export function mantAppCorrectionHref(recordId: string, workOrderId: string | null | undefined, base: string = MANT_APP_PATH): string {
+  const params = new URLSearchParams({ corregir: recordId })
+  const ot = validOtParam(workOrderId)
+  if (ot) params.set("ot", ot)
+  return `${base}?${params.toString()}`
+}

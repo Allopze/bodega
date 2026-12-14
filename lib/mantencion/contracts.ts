@@ -90,6 +90,36 @@ export type {
   SyncPartsNoteResponse,
 } from "./contracts/parts-notes"
 
+// Pedidos del mecánico a su jefatura (pedir una OT, pedir corregir algo ya enviado) y anular su propia nota:
+// POST /api/mantencion/sync/solicitudes y POST /api/mantencion/sync/notas-pedido/anular.
+export {
+  CORRECTION_TARGETS,
+  CORRECTION_TARGET_LABELS,
+  MECHANIC_REQUEST_TEXT_MAX,
+  MECHANIC_REQUEST_TEXT_MIN,
+  mechanicRequestSchema,
+  voidOwnNoteSchema,
+} from "./contracts/requests"
+export type {
+  CatalogMechanicRequest,
+  CorrectionTarget,
+  SyncCorrectionRequest,
+  SyncMechanicRequest,
+  SyncMechanicRequestResponse,
+  SyncVoidOwnNoteResponse,
+  SyncWorkOrderRequest,
+  VoidOwnNote,
+} from "./contracts/requests"
+
+// Catálogo: registro de corrección precargado con los datos del anulado (sin fotos).
+export { CORRECTION_SEEDS_DAYS } from "./contracts/correction-seeds"
+export type {
+  CorrectionSeed,
+  CorrectionSeedExecutor,
+  CorrectionSeedJob,
+  CorrectionSeedPart,
+} from "./contracts/correction-seeds"
+
 // Catálogo: notas de pedido y repuestos.
 export type {
   CatalogCostCenter,

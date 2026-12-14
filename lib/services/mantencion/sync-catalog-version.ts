@@ -5,8 +5,8 @@ import { db } from "@/db"
 import {
   costCenters,
   fuelEquipmentTypes, fuelVehicles, mantBrands, mantDrivers, mantEquipmentProfiles, mantOils, mantRecordObservations,
-  mantPartsAllocations, mantPartsAllocationSources, mantPartsNoteEvents, mantPartsNoteItems, mantPartsNotes, purchaseOrders,
-  mantRecordMilestones, mantRecords, mantSchedules, mantScheduleVersions, mantWorkOrderEvents, mantWorkOrderItems, mantWorkOrders, mantWorkshops,
+  mantMechanicRequests, mantPartsAllocations, mantPartsAllocationSources, mantPartsNoteEvents, mantPartsNoteItems, mantPartsNotes, purchaseOrders,
+  mantRecordMilestones, mantRecords, mantRecordVoids, mantSchedules, mantScheduleVersions, mantWorkOrderEvents, mantWorkOrderItems, mantWorkOrders, mantWorkshops,
   mantWorkshopUpdates, mantWorkTypes, products, receipts, rolePermissions, userPermissions, userRoles, users, worksites, worksiteUsers,
 } from "@/db/schema"
 import { OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
@@ -51,7 +51,15 @@ import type { MantViewer } from "./access"
 //    `mant_equipment_profiles`, `fuel_vehicles`), así que un cambio de pauta de un equipo del tipo sube la versión.
 // 13 (2026-12-14): `partsNotes[].statusSince` y `partsNotes[].estimatedDelivery` (cuándo llega una nota de pedido, MEC-NP-1); la
 //    fecha sale de `purchase_orders` y el «desde cuándo» de `mant_parts_note_events`, ahora fuentes de la huella.
-export const CATALOG_FORMAT = 13
+// 14 (2026-12-14): `ownRequests` (mis pedidos de OT «por asignar», MEC-OT-REQ): «Esperando OT» en el inicio de la app. La fuente es
+//    `mant_mechanic_requests` (alta de un pedido) más `mant_work_orders` (que la OT salga de «por asignar» ya es una fuente de la huella).
+// 15 (2026-12-14): `ownRequests` suma las correcciones que pedí y siguen abiertas (`kind: "correction"` con `target`, MEC-COR-1): «Corrección
+//    pedida» en el registro, el ingreso y la nota. «Abierta» se deduce del estado del destino (registro, OT, nota), ya fuentes de la huella.
+// 16 (2026-12-14): `correctionSeeds` (los datos de mis registros anulados en los últimos 14 días, sin fotos, para rehacerlos precargados,
+//    MEC-COR-3). Una anulación sube `mant_records.updated_at` y suma una fila en `mant_record_voids` (fuente de la huella desde ahora); su
+//    corrección (un registro nuevo que la nombra con `corrects_record_id`) sube `mant_records.received_at`. La ventana de 14 días cambia con el
+//    calendario, y `todayInChile()` ya es parte de la huella.
+export const CATALOG_FORMAT = 16
 
 /** Tabla, sus marcas de tiempo y, si el catálogo sólo trae un subconjunto de sus filas, el filtro que lo define. */
 type Source = readonly [AnyPgTable, readonly AnyPgColumn[], SQL?]
@@ -60,11 +68,15 @@ const SOURCES: readonly Source[] = [
   [mantRecords, [mantRecords.receivedAt, mantRecords.updatedAt]],
   // Hitos de las preventivas (formato 10): una confirmación de jefatura o el backfill cambian la próxima del equipo sin tocar el registro firmado.
   [mantRecordMilestones, [mantRecordMilestones.updatedAt, mantRecordMilestones.createdAt]],
+  // Anulaciones (formato 16): el registro anulado de los últimos 14 días es la fuente de «Crear registro corregido» precargado.
+  [mantRecordVoids, [mantRecordVoids.createdAt]],
   [mantWorkshopUpdates, [mantWorkshopUpdates.receivedAt]],
   // Órdenes de trabajo (2026-11): lo que el mecánico ve de sus OT. Formato 3: sin las «por asignar» (ya no se toman).
   [mantWorkOrders, [mantWorkOrders.updatedAt]],
   [mantWorkOrderItems, [mantWorkOrderItems.markedAt, mantWorkOrderItems.createdAt]],
   [mantWorkOrderEvents, [mantWorkOrderEvents.createdAt]],
+  // Mis pedidos de OT y de corrección (formatos 14 y 15): un pedido nuevo cambia lo que el mecánico ve («Esperando OT»).
+  [mantMechanicRequests, [mantMechanicRequests.createdAt]],
   [mantRecordObservations, [mantRecordObservations.createdAt, mantRecordObservations.respondedAt]],
   // Notas de pedido y reservas por OT (formato 6): una NP nueva o resuelta, o un repuesto que llega, cambia lo que el mecánico ve.
   [mantPartsNotes, [mantPartsNotes.updatedAt]],

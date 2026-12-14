@@ -48,7 +48,7 @@ import { lastObservationAnsweredSql } from "./records-query"
 
 export type MantencionQueueBranch = { module: "mantencion"; query: SQL }
 
-type OwnerKey = "assign" | "receive" | "conform" | "review" | "notes" | "approval"
+export type OwnerKey = "assign" | "receive" | "conform" | "review" | "notes" | "approval" | "void"
 
 interface OwnerSource {
   source: WorkQueueSource
@@ -72,22 +72,24 @@ const OWNER_SOURCES: Record<OwnerKey, OwnerSource> = {
   review: { ...QUEUE_OWNER_RULES.review, source: "mant_review", fallbackNotice: "Sin supervisor en la faena" },
   notes: { ...QUEUE_OWNER_RULES.notes, source: "mant_np", fallbackNotice: "Sin jefatura de mantención activa" },
   approval: { ...QUEUE_OWNER_RULES.approval, source: "mant_np_approve", fallbackNotice: "Sin aprobador de notas global" },
+  // «Corrección pedida» de un registro (`operational-work-queue-correcciones.ts`): le toca a quien anula en la faena.
+  void: { ...QUEUE_OWNER_RULES.void, source: "mant_correction_record", fallbackNotice: "Sin quien anule registros en la faena" },
 }
 const OWNER_KEYS = Object.keys(OWNER_SOURCES) as OwnerKey[]
 
 /** De cada reparto compartido: qué faenas son de quien mira. `null`: la sesión no tiene esa fuente. */
 export type MantencionQueueOwnership = Record<OwnerKey, OwnedResolution | null>
 
-export const EMPTY_OWNERSHIP: MantencionQueueOwnership = { assign: null, receive: null, conform: null, review: null, notes: null, approval: null }
+export const EMPTY_OWNERSHIP: MantencionQueueOwnership = { assign: null, receive: null, conform: null, review: null, notes: null, approval: null, void: null }
 
 const has = (permissions: readonly string[], permission: string) => permissions.includes(permission)
 
 /** ¿La sesión puede ofrecerse la fuente? Su permiso de acción y, para registros, ver los de la faena. */
 function mayOwn(permissions: readonly string[], key: OwnerKey): boolean {
   if (!canActOnQueueSource(permissions, OWNER_SOURCES[key].source)) return false
-  // `markRecordsReviewed` revisa sobre `canActOnRecord(recordVisibility(viewer))`: sin ver los registros de
+  // `markRecordsReviewed` y `voidRecord` actúan sobre `canActOnRecord(recordVisibility(viewer))`: sin ver los registros de
   // la faena, el servicio responde «no encontrado». Ofrecer la fila sería prometer lo que se rechaza.
-  if (key === "review") return has(permissions, "mant:records:view_all") || has(permissions, "mant:records:view_worksite")
+  if (key === "review" || key === "void") return has(permissions, "mant:records:view_all") || has(permissions, "mant:records:view_worksite")
   return true
 }
 
@@ -135,7 +137,7 @@ export function resolveOwnership(
 // ── Predicados de faena ────────────────────────────────────────────────────
 
 /** `inIds` arma «la faena está entre éstas» para cada fuente; aquí se resuelven `all`, `only` y `except`. */
-function coverageSql(worksiteScope: OwnedWorksites, inIds: (ids: string[]) => SQL): SQL {
+export function coverageSql(worksiteScope: OwnedWorksites, inIds: (ids: string[]) => SQL): SQL {
   switch (worksiteScope.kind) {
     case "none": return sql`false`
     case "all": return sql`true`
@@ -145,14 +147,14 @@ function coverageSql(worksiteScope: OwnedWorksites, inIds: (ids: string[]) => SQ
 }
 
 /** Lo que dice la fila cuando llegó por escalamiento; `null` si le toca por ser el nivel más cercano. */
-function noticeOf(key: OwnerKey, resolution: OwnedResolution): string | null {
+export function noticeOf(key: OwnerKey, resolution: OwnedResolution): string | null {
   if (resolution.tier === "last_resort") return LAST_RESORT_NOTICE
   if (resolution.tier === "fallback") return OWNER_SOURCES[key].fallbackNotice
   return null
 }
 
 /** Subtítulo: lo propio de la fila y, si hay, por qué le llegó a esta persona. */
-function subtitleSql(base: SQL | null, notice: string | null): SQL {
+export function subtitleSql(base: SQL | null, notice: string | null): SQL {
   if (base && notice) return sql`CONCAT_WS(' · ', ${base}, ${notice}::text)`
   if (base) return base
   return notice ? sql`${notice}::text` : sql`''::text`
@@ -167,13 +169,13 @@ const kindLabelSql = sql`CASE
 /** Código del equipo tal como se firmó la OT: el texto de las filas y lo que busca la cola. */
 const equipmentCodeSql = sql`COALESCE(NULLIF(${mantWorkOrders.equipmentSnapshot}->>'code', ''), NULLIF(${mantWorkOrders.equipmentSnapshot}->>'plate', ''), 'equipo')`
 
-const label = (value: string): SQL => sql`${value}::text`
+export const label = (value: string): SQL => sql`${value}::text`
 const otHref = sql`CONCAT('/mantencion/ot/', ${mantWorkOrders.id})`
 
 // ── Las fuentes ────────────────────────────────────────────────────────────
 
 /** Las 19 columnas de la proyección de la cola, en su orden. Cada fuente sólo pone lo que cambia. */
-function projection(columns: {
+export function projection(columns: {
   sourceType: string
   sourceId: SQL
   actionKey: string
@@ -201,9 +203,9 @@ function projection(columns: {
       ${columns.href} AS href, ${label(columns.ctaLabel)} AS cta_label`
 }
 
-const NORMAL = sql`'normal'::text`
-const NO_DATE = sql`NULL::text`
-const NOT_BLOCKED = sql`false`
+export const NORMAL = sql`'normal'::text`
+export const NO_DATE = sql`NULL::text`
+export const NOT_BLOCKED = sql`false`
 
 /** 1. OT por asignar: `solicitada`. La faena es la de imputación o aquella donde hoy está el equipo. */
 function assignBranch(resolution: OwnedResolution): SQL {
@@ -433,6 +435,12 @@ function recordsBranch(userId: string, resolution: OwnedResolution): SQL {
     GROUP BY ${mantRecords.worksiteId}, ${worksites.name}`
 }
 
+/** Las faenas de esta sesión para un reparto, o `null` si no tiene la fuente o la regla de dueño no le deja ninguna. */
+export function ownedResolution(ownership: MantencionQueueOwnership, permissions: readonly string[], key: OwnerKey): OwnedResolution | null {
+  const resolution = ownership[key]
+  return resolution && mayOwn(permissions, key) && ownsAnyWorksite(resolution) ? resolution : null
+}
+
 /**
  * Las ramas de Mantención de esta sesión. Una fuente que la sesión no tiene, o cuya regla de dueño le deja
  * «ninguna faena», no se agrega: ni sale en la cola ni cuesta una consulta.
@@ -443,10 +451,7 @@ export function mantencionSourceBranches(session: Session, ownership: Mantencion
   const branches: MantencionQueueBranch[] = []
   const add = (query: SQL) => branches.push({ module: "mantencion", query })
 
-  const owned = (key: OwnerKey): OwnedResolution | null => {
-    const resolution = ownership[key]
-    return resolution && mayOwn(permissions, key) && ownsAnyWorksite(resolution) ? resolution : null
-  }
+  const owned = (key: OwnerKey): OwnedResolution | null => ownedResolution(ownership, permissions, key)
 
   const assign = owned("assign")
   if (assign) add(assignBranch(assign))

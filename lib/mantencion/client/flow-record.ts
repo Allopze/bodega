@@ -1,4 +1,4 @@
-import { MANT_RECORD_RULES_VERSION, MANT_SIN_OT_MESSAGE, syncRecordSchema, type SyncCorrectiveRecord, type SyncPreventiveRecord, type SyncRecord } from "../contracts"
+import { MANT_RECORD_RULES_VERSION, MANT_SIN_OT_MESSAGE, syncRecordSchema, type CorrectionSeed, type SyncCorrectiveRecord, type SyncPreventiveRecord, type SyncRecord } from "../contracts"
 import { MANT_EQUIPMENT_FEATURES } from "../features"
 import { checklistFor } from "../schedule"
 import type { MantItemValue, MantPhotoKind, MantScheduleSnapshot } from "../types"
@@ -186,27 +186,33 @@ export async function dropMissingPhotos(draft: FlowDraft): Promise<FlowDraft> {
 }
 
 /**
- * «Corregir y reenviar»: un borrador nuevo (id nuevo) con los datos y las FOTOS
- * del registro rechazado, parado en Revisar. Al firmar, el rechazado sale de la
- * cola; las fotos pasan al envío nuevo sin volver a sacarlas.
- *
- * Las fotos cuyo blob ya no está en el teléfono (almacenamiento vaciado) se quitan del borrador con
- * `dropMissingPhotos`: si siguen referenciadas, el paso dice «Lista» sin imagen y el envío vuelve a
- * rechazarse con el mismo motivo (APP4-7).
+ * Lo que hace falta de un registro para volver a armar su borrador: el de un envío rechazado (`SyncRecord` completo, con sus fotos) o el
+ * de un registro anulado que baja con el catálogo (`CorrectionSeed`, sin fotos). Sólo los campos que el borrador lee.
  */
-export function draftFromRejected(item: QueueRecordItem, row: FleetRow, now: Date = new Date(), schedules: readonly MantScheduleSnapshot[] = []): FlowDraft {
-  const { payload } = item
+type RestorablePreventive = Pick<SyncPreventiveRecord, "kind" | "reading" | "workDate" | "correctsRecordId" | "workOrderId" | "readingJumpConfirmed" | "scheduleId" | "intervalValue" | "milestone" | "manualScheduleReason" | "features" | "items" | "notes" | "photos">
+type RestorableCorrective = Pick<SyncCorrectiveRecord, "kind" | "reading" | "workDate" | "correctsRecordId" | "workOrderId" | "readingJumpConfirmed" | "jobs" | "oilIds" | "noOilChange" | "oilChanges" | "executor" | "description" | "inWorkshop" | "workshopEntryDate" | "workshopReason" | "workOrder" | "driverIds" | "photos">
+type Restorable = RestorablePreventive | RestorableCorrective
+
+/** El borrador de `source`, parado en Revisar: lo que el rechazado o el anulado tenían, con las fotos que `source.photos` nombre. */
+function draftFromRestorable(
+  source: Restorable,
+  input: { userId: string; replacesQueueId: string | null },
+  row: FleetRow,
+  now: Date,
+  schedules: readonly MantScheduleSnapshot[],
+): FlowDraft {
+  const payload = source
   // La pauta con que se firmó (puede no ser la del equipo): se retoma esa, no la propia, para que el reenvío diga lo mismo.
   const signed = payload.kind === "P" ? schedules.find((entry) => entry.id === payload.scheduleId) : undefined
   const schedule = signed ?? row.schedule
-  const base = newDraft({ userId: item.authorUserId, kind: payload.kind, vehicleId: row.eq.id, schedule, now })
+  const base = newDraft({ userId: input.userId, kind: payload.kind, vehicleId: row.eq.id, schedule, now })
   const draft: FlowDraft = {
     ...base,
     readingText: String(payload.reading),
     workDate: payload.workDate,
     correctsRecordId: payload.correctsRecordId,
     workOrderId: payload.workOrderId ?? null,
-    replacesQueueId: item.id,
+    replacesQueueId: input.replacesQueueId,
     ackJump: payload.readingJumpConfirmed ? { reading: payload.reading, workDate: payload.workDate } : null,
   }
 
@@ -277,3 +283,76 @@ export function draftFromRejected(item: QueueRecordItem, row: FleetRow, now: Dat
   }
 }
 
+/**
+ * «Corregir y reenviar»: un borrador nuevo (id nuevo) con los datos y las FOTOS
+ * del registro rechazado, parado en Revisar. Al firmar, el rechazado sale de la
+ * cola; las fotos pasan al envío nuevo sin volver a sacarlas.
+ *
+ * Las fotos cuyo blob ya no está en el teléfono (almacenamiento vaciado) se quitan del borrador con
+ * `dropMissingPhotos`: si siguen referenciadas, el paso dice «Lista» sin imagen y el envío vuelve a
+ * rechazarse con el mismo motivo (APP4-7).
+ */
+export function draftFromRejected(item: QueueRecordItem, row: FleetRow, now: Date = new Date(), schedules: readonly MantScheduleSnapshot[] = []): FlowDraft {
+  return draftFromRestorable(item.payload, { userId: item.authorUserId, replacesQueueId: item.id }, row, now, schedules)
+}
+
+/** El registro anulado como lo ve el borrador: lo declarado y nada de lo que lo firmó (fotos, dispositivo, confirmaciones). */
+function restorableOfSeed(seed: CorrectionSeed): Restorable | null {
+  const common = { reading: seed.reading, workDate: seed.workDate, correctsRecordId: seed.recordId, workOrderId: seed.workOrderId, readingJumpConfirmed: false, photos: [] }
+  if (seed.kind === "P" && seed.preventive) {
+    const preventive = seed.preventive
+    return {
+      ...common,
+      kind: "P",
+      scheduleId: preventive.scheduleId,
+      intervalValue: preventive.intervalValue,
+      ...(preventive.milestone !== null ? { milestone: preventive.milestone } : {}),
+      manualScheduleReason: preventive.manualScheduleReason,
+      ...(preventive.features ? { features: preventive.features } : {}),
+      items: preventive.items,
+      notes: preventive.notes,
+    }
+  }
+  if (seed.kind === "C" && seed.corrective) {
+    const corrective = seed.corrective
+    // Un cambio de aceite sin litros (registro de antes de pedirlos) se rehace sin el dato: el paso de trabajo lo pide.
+    const withLiters = corrective.oilChanges.flatMap((change) => (change.liters !== null && change.liters > 0 ? [{ oilId: change.oilId, liters: change.liters }] : []))
+    return {
+      ...common,
+      kind: "C",
+      jobs: corrective.jobs.map((job) => ({
+        workTypeId: job.workTypeId,
+        hours: job.hours,
+        noParts: job.noParts,
+        parts: job.parts.map((part) => ({
+          quantity: part.quantity,
+          description: part.description,
+          ...(part.source ? { source: part.source, productId: part.productId ?? null, allocationId: part.allocationId ?? null } : {}),
+        })),
+      })),
+      oilIds: corrective.oilChanges.map((change) => change.oilId),
+      noOilChange: corrective.oilChanges.length === 0,
+      ...(withLiters.length > 0 ? { oilChanges: withLiters } : {}),
+      executor: corrective.executor,
+      description: corrective.description,
+      inWorkshop: corrective.inWorkshop,
+      workshopEntryDate: corrective.workshopEntryDate,
+      workshopReason: corrective.workshopReason,
+      workOrder: corrective.workOrder,
+      driverIds: [],
+    }
+  }
+  return null
+}
+
+/**
+ * «Crear registro corregido» (MEC-COR-3, D28): el borrador del registro nuevo que corrige a uno anulado, con TODO lo que aquel declaró
+ * (lectura, fecha, pauta y resultado de cada ítem, o trabajos, repuestos, aceite y detalle) y la misma OT, parado en Revisar para que el
+ * mecánico cambie sólo lo que estaba mal. SIN fotos: llevan el sello del equipo, la fecha y la hora en que se sacaron, así que las del
+ * registro anulado no se reusan; el paso de fotos las pide de nuevo. Devuelve `null` si el anulado no trae el bloque de su tipo (un
+ * registro que no guardó su pauta, por ejemplo): la corrección parte en blanco, como siempre.
+ */
+export function draftFromSeed(seed: CorrectionSeed, userId: string, row: FleetRow, now: Date = new Date(), schedules: readonly MantScheduleSnapshot[] = []): FlowDraft | null {
+  const source = restorableOfSeed(seed)
+  return source ? draftFromRestorable(source, { userId, replacesQueueId: null }, row, now, schedules) : null
+}

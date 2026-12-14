@@ -48,6 +48,8 @@ const { filterFleet } = await import("@/lib/services/mantencion/equipment-list")
 const { countPendingReview, fleetScopeFor, loadRecordSeries } = await import("@/lib/services/mantencion/panel")
 const { exportRecords } = await import("@/lib/services/mantencion/export-records")
 const { observeRecord, replyObservation, requestVoidRecord, voidRecord, VOID_REQUEST_ENTITY } = await import("@/lib/services/mantencion/record-lifecycle")
+const lifecycle = await import("@/lib/services/mantencion/record-lifecycle")
+const { voidRecordAndReopenWorkOrder } = await import("@/lib/services/mantencion/record-void-reopen")
 const { getRecordPdf, pdfMutableFingerprint, pdfRevision, pdfStorageName } = await import("@/lib/services/mantencion/record-pdf")
 const { createMantencionFilePath } = await import("@/lib/storage/config")
 
@@ -896,7 +898,7 @@ describe("alcance de la revisión (UI-REG-4, UI-REG-7, UI-REG-22)", () => {
       repair: true, repairDescription: "Cambio de correa", requestDate: daysAgo(3), requestedByUserId: IDS.jefe, requesterName: "Alexis Morales",
     })
     await testDb.update(schema.mantRecords).set({ workOrderId: "ot-registro-bio" }).where(eq(schema.mantRecords.id, R.prev))
-    expect(await loadRecordWorkOrderLink(await jefe(), R.prev)).toEqual({ id: "ot-registro-bio", folio: "OT-BIO-0901", canOpen: true, workshopEntryAt: null, workshopExitAt: null })
+    expect(await loadRecordWorkOrderLink(await jefe(), R.prev)).toMatchObject({ id: "ot-registro-bio", folio: "OT-BIO-0901", canOpen: true, workshopEntryAt: null, workshopExitAt: null })
     // Un registro sin OT no tiene enlace.
     expect(await loadRecordWorkOrderLink(await jefe(), R.manual)).toBeNull()
     // Quien no ve el registro no obtiene ni su OT.
@@ -906,7 +908,7 @@ describe("alcance de la revisión (UI-REG-4, UI-REG-7, UI-REG-22)", () => {
   it("quien ve el registro pero no la OT lo ve con el folio y sin enlace: la OT la pidió jefatura y no está asignada a él (UI-REG-19)", async () => {
     // El mecánico firmó el registro (lo ve por ser suyo), pero la OT no es suya: no la pidió ni tiene asignada.
     const link = await loadRecordWorkOrderLink(await viewerOf(IDS.mecBio), R.prev)
-    expect(link).toEqual({ id: "ot-registro-bio", folio: "OT-BIO-0901", canOpen: false, workshopEntryAt: null, workshopExitAt: null })
+    expect(link).toMatchObject({ id: "ot-registro-bio", folio: "OT-BIO-0901", canOpen: false, workshopEntryAt: null, workshopExitAt: null })
   })
 
   it("lo de otra faena se ve en «Todos», sin acción, y no es «Por revisar» ni se cuenta en su pestaña (UI-REG-7)", async () => {
@@ -1023,7 +1025,8 @@ describe("avisos del ciclo del registro (MEC-AV-1, AR-10)", () => {
     expect(outcome).toMatchObject({ ok: true, notify: [{ event: "voided", recordId: VOID }] })
     await vi.waitFor(async () => expect(await recipientsOf("mant_record_voided")).toEqual([IDS.mecBio, IDS.mecBio2].sort()))
     const notices = await noticesOf("mant_record_voided")
-    expect(notices.find((notice) => notice.userId === IDS.mecBio)!.entityHref).toBe("/m/mantencion")
+    // En su app, el aviso abre directo «Crear registro corregido» (sin OT: sólo el registro que se corrige); en el PC, el detalle del registro.
+    expect(notices.find((notice) => notice.userId === IDS.mecBio)!.entityHref).toBe(`/m/mantencion?corregir=${VOID}`)
     expect(notices.find((notice) => notice.userId === IDS.mecBio2)!.entityHref).toBe(`/mantencion/registros/${VOID}`)
     expect(notices[0]).toMatchObject({ title: "Se anuló el registro MC-BIO-0102", dedupeKey: `mant-record:voided:${VOID}` })
     expect(notices[0]!.body).toContain("Motivo: Se registró en el equipo equivocado")
@@ -1095,5 +1098,157 @@ describe("avisos del ciclo del registro (MEC-AV-1, AR-10)", () => {
       for (const user of others) await testDb.update(schema.users).set({ isActive: user.isActive }).where(eq(schema.users.id, user.id))
     }
     expect(await testDb.select().from(schema.auditLog).where(and(eq(schema.auditLog.entityType, VOID_REQUEST_ENTITY), eq(schema.auditLog.entityId, "rec-av-req2")))).toHaveLength(1)
+  })
+})
+
+describe("anular y reabrir la OT en un solo paso (MEC-COR-2)", () => {
+  type OtState = "en_ejecucion" | "trabajo_terminado" | "recepcionada" | "cerrada"
+  const SNAPSHOT = { code: "KA-135", plate: "RBYD-98", noPlate: false, type: "Camión", brand: "Scania", model: "R450", year: 2021, worksite: "Biodiversa", unit: "km" as const }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
+  const REASON = "Se registró el odómetro de otro equipo"
+
+  async function actorOf(userId: string) {
+    const rbac = (await getUserRbacById(userId, true))!
+    return { userId: rbac.id, name: rbac.name, permissions: rbac.permissions, worksiteIds: rbac.worksiteIds, isGlobal: rbac.isGlobal }
+  }
+
+  /** Una OT de Biodiversa de Javier en el estado pedido (con todo lo que exige cada estado) y un registro suyo que le da el trabajo. */
+  async function orderWithRecord(key: string, state: OtState): Promise<{ orderId: string; recordId: string; folio: string; recordFolio: string }> {
+    const orderId = `ot-cor2-${key}`
+    const recordId = `rec-cor2-${key}`
+    const folio = `OT-BIO-${key.toUpperCase()}`
+    const afterExit = state !== "en_ejecucion"
+    const afterReception = state === "recepcionada" || state === "cerrada"
+    await testDb.insert(schema.mantWorkOrders).values({
+      id: orderId, folio, vehicleId: IDS.truckBio, worksiteId: IDS.wsBio, equipmentSnapshot: SNAPSHOT, repair: true, maintenance: false, requestDate: daysAgo(5),
+      requestedByUserId: IDS.jefe, requesterName: "Alexis Morales", repairDescription: "Cambio de manguera de aire", status: state,
+      assignedToUserId: IDS.mecBio, assignedByUserId: IDS.jefe, assignedAt: "2026-12-01T12:00:00Z",
+      workshopKind: "interno", workshopEntryAt: "2026-12-02T08:00:00Z", estimatedDeliveryDate: "2026-12-30", startedAt: "2026-12-02T08:00:00Z", startedByUserId: IDS.mecBio,
+      ...(afterExit ? { workshopExitAt: "2026-12-04T08:00:00Z", finishedAt: "2026-12-04T08:00:00Z", finishedByUserId: IDS.mecBio } : {}),
+      ...(afterReception ? { receivedAt: "2026-12-04T09:00:00Z", receiverName: "Pedro Soto", receivedByUserId: IDS.adminBio, receivedRecordedAt: "2026-12-04T09:30:00Z" } : {}),
+      ...(state === "cerrada" ? { faenaReceivedAt: "2026-12-05T09:00:00Z", faenaReceiverName: "Ana Contrato", faenaReceivedByUserId: IDS.adminBio, closedAt: "2026-12-05T09:00:00Z" } : {}),
+    })
+    await insertRecord({
+      id: recordId, folio: `MC-BIO-C${key.toUpperCase()}`, kind: "C", vehicleId: IDS.truckBio, worksiteId: IDS.wsBio, worksiteName: "Biodiversa", unit: "km",
+      registeredBy: IDS.mecBio, executorUserId: IDS.mecBio, executorName: "Javier Roa", reading: 12_200, workDate: daysAgo(3), snapshotCode: "KA-135", snapshotPlate: "RBYD-98",
+    })
+    await testDb.update(schema.mantRecords).set({ workOrderId: orderId }).where(eq(schema.mantRecords.id, recordId))
+    return { orderId, recordId, folio, recordFolio: `MC-BIO-C${key.toUpperCase()}` }
+  }
+
+  const orderRow = async (id: string) => (await testDb.select().from(schema.mantWorkOrders).where(eq(schema.mantWorkOrders.id, id)))[0]!
+  const recordRow = async (id: string) => (await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.id, id)))[0]!
+  const noticesOfType = async (type: string, entityId: string) => (await testDb.select().from(schema.notifications)).filter((notice) => notice.type === type && notice.entityId === entityId)
+
+  it("anular a secas un registro cuya OT ya salió de taller se rechaza; así nació el problema", async () => {
+    const { recordId, orderId } = await orderWithRecord("a1", "cerrada")
+    expect(await voidRecord({ recordId, reason: REASON, viewer: await viewerOf(IDS.jefe) })).toMatchObject({ ok: false, message: expect.stringContaining("ya salió de taller: reábrela antes de anular") })
+    expect((await recordRow(recordId)).status).toBe("vigente")
+    expect((await orderRow(orderId)).status).toBe("cerrada")
+  })
+
+  it("una OT cerrada se reabre y el registro se anula, en ese orden, con la misma razón y el aviso de cada paso al mecánico", async () => {
+    const { recordId, orderId, folio, recordFolio } = await orderWithRecord("a2", "cerrada")
+    const outcome = await voidRecordAndReopenWorkOrder({ recordId, reason: REASON, viewer: await viewerOf(IDS.jefe), actor: await actorOf(IDS.jefe) })
+    expect(outcome).toEqual({ ok: true, message: `La OT ${folio} volvió a taller y el registro ${recordFolio} quedó anulado.`, data: { workOrderId: orderId, reopened: true } })
+
+    // La OT volvió a taller con su mecánico (los datos de cierre se limpian: quedan en el evento) y el registro quedó anulado.
+    expect(await orderRow(orderId)).toMatchObject({ status: "en_ejecucion", assignedToUserId: IDS.mecBio, closedAt: null, faenaReceivedAt: null, workshopExitAt: null })
+    expect(await recordRow(recordId)).toMatchObject({ status: "anulado" })
+    const [voided] = await testDb.select().from(schema.mantRecordVoids).where(eq(schema.mantRecordVoids.recordId, recordId))
+    expect(voided).toMatchObject({ reason: REASON, userId: IDS.jefe })
+    const [reopened] = (await testDb.select().from(schema.mantWorkOrderEvents).where(eq(schema.mantWorkOrderEvents.workOrderId, orderId))).filter((event) => event.type === "reopened")
+    expect(reopened).toMatchObject({ reason: REASON, actorUserId: IDS.jefe, fromStatus: "cerrada", toStatus: "en_ejecucion" })
+    // Primero la OT, después el registro.
+    expect(Date.parse(reopened!.createdAt)).toBeLessThanOrEqual(Date.parse(voided!.createdAt))
+    // Cada función avisa por su cuenta: la OT vuelve a taller y el registro se anuló; los dos le llegan al mecánico.
+    await vi.waitFor(async () => {
+      expect((await noticesOfType("mant_ot_rejected", orderId)).map((notice) => notice.userId)).toContain(IDS.mecBio)
+      expect((await noticesOfType("mant_record_voided", recordId)).map((notice) => notice.userId)).toContain(IDS.mecBio)
+    })
+    // Y nadie se avisa a sí mismo: quien lo hizo no recibe ninguno.
+    expect((await noticesOfType("mant_ot_rejected", orderId)).map((notice) => notice.userId)).not.toContain(IDS.jefe)
+    expect((await noticesOfType("mant_record_voided", recordId)).map((notice) => notice.userId)).not.toContain(IDS.jefe)
+  })
+
+  it("el aviso de la anulación abre en la app «Crear registro corregido» con la OT del registro (MEC-COR-3); sin la app, el detalle en el PC", async () => {
+    const { recordId, orderId } = await orderWithRecord("c3", "en_ejecucion")
+    // Javier tiene la app conectada; Deivis, a cuyo nombre no está el registro, no recibe nada.
+    await testDb.insert(schema.mantDeviceCredentials).values({ id: "cred-cor3-1", userId: IDS.mecBio, deviceId: "dev-cor3-1", tokenHash: "hash-cor3-1", expiresAt: new Date(Date.now() + 86_400_000).toISOString() }).onConflictDoNothing()
+    expect((await voidRecord({ recordId, reason: REASON, viewer: await viewerOf(IDS.jefe) })).ok).toBe(true)
+    await vi.waitFor(async () => expect((await noticesOfType("mant_record_voided", recordId)).map((notice) => notice.userId)).toContain(IDS.mecBio))
+    const notice = (await noticesOfType("mant_record_voided", recordId)).find((entry) => entry.userId === IDS.mecBio)!
+    expect(notice.entityHref).toBe(`/m/mantencion?corregir=${recordId}&ot=${orderId}`)
+    expect(notice.body).toContain(`Motivo: ${REASON}`)
+  })
+
+  it("una OT «por recibir» se devuelve a taller (la jefatura tiene el permiso de recibir) y el registro se anula", async () => {
+    const { recordId, orderId, folio } = await orderWithRecord("a3", "trabajo_terminado")
+    const outcome = await voidRecordAndReopenWorkOrder({ recordId, reason: REASON, viewer: await viewerOf(IDS.jefe), actor: await actorOf(IDS.jefe) })
+    expect(outcome).toMatchObject({ ok: true, data: { workOrderId: orderId, reopened: true }, message: expect.stringContaining(`La OT ${folio} volvió a taller`) })
+    expect(await orderRow(orderId)).toMatchObject({ status: "en_ejecucion", rejectionCount: 1 })
+    expect((await recordRow(recordId)).status).toBe("anulado")
+  })
+
+  it("una OT «por conformidad» sólo la devuelve quien da la conformidad: la jefatura no puede, se le dice antes de tocar nada y no cambia nada", async () => {
+    const { recordId, orderId, folio } = await orderWithRecord("a4", "recepcionada")
+    const outcome = await voidRecordAndReopenWorkOrder({ recordId, reason: REASON, viewer: await viewerOf(IDS.jefe), actor: await actorOf(IDS.jefe) })
+    expect(outcome).toMatchObject({ ok: false, message: expect.stringContaining(`La OT ${folio} está «Por conformidad» y no puedes devolverla a taller`) })
+    expect((await recordRow(recordId)).status).toBe("vigente")
+    expect(await orderRow(orderId)).toMatchObject({ status: "recepcionada" })
+    await settle()
+    expect(await noticesOfType("mant_ot_rejected", orderId)).toEqual([])
+  })
+
+  it("con la OT en taller es la anulación de siempre, sin tocar la OT; sin permiso de anular, nada se mueve", async () => {
+    const { recordId, orderId } = await orderWithRecord("a5", "en_ejecucion")
+    const supervisor = await voidRecordAndReopenWorkOrder({ recordId, reason: REASON, viewer: await viewerOf(IDS.supBio), actor: await actorOf(IDS.supBio) })
+    expect(supervisor).toMatchObject({ ok: false, message: "No tienes permiso para anular registros." })
+    const done = await voidRecordAndReopenWorkOrder({ recordId, reason: REASON, viewer: await viewerOf(IDS.jefe), actor: await actorOf(IDS.jefe) })
+    expect(done).toMatchObject({ ok: true, data: { workOrderId: orderId, reopened: false } })
+    expect((await orderRow(orderId)).version).toBe(1)
+    expect((await testDb.select().from(schema.mantWorkOrderEvents).where(eq(schema.mantWorkOrderEvents.workOrderId, orderId)))).toEqual([])
+  })
+
+  it("el motivo es obligatorio, y un registro ajeno o inexistente responde como si no existiera, sin mover la OT", async () => {
+    const { recordId, orderId } = await orderWithRecord("a6", "cerrada")
+    expect(await voidRecordAndReopenWorkOrder({ recordId, reason: "corto", viewer: await viewerOf(IDS.jefe), actor: await actorOf(IDS.jefe) })).toMatchObject({ ok: false, field: "reason" })
+    expect(await voidRecordAndReopenWorkOrder({ recordId: "no-existe", reason: REASON, viewer: await viewerOf(IDS.jefe), actor: await actorOf(IDS.jefe) })).toMatchObject({ ok: false, message: "No encontramos ese registro." })
+    expect((await orderRow(orderId)).status).toBe("cerrada")
+    expect((await recordRow(recordId)).status).toBe("vigente")
+  })
+
+  it("si la OT ya volvió a taller y el registro no se puede anular, lo dice y NO la deshace; repetir la acción sólo anula el registro", async () => {
+    const { recordId, orderId, folio } = await orderWithRecord("a7", "cerrada")
+    const spy = vi.spyOn(lifecycle, "voidRecord").mockResolvedValueOnce({ ok: false, message: "No se pudo devolver el repuesto a la bodega. Intenta de nuevo o avisa a bodega." })
+    const failed = await voidRecordAndReopenWorkOrder({ recordId, reason: REASON, viewer: await viewerOf(IDS.jefe), actor: await actorOf(IDS.jefe) })
+    spy.mockRestore()
+    expect(failed).toEqual({
+      ok: false, reopened: { workOrderId: orderId },
+      message: `La OT ${folio} volvió a taller, pero el registro no se pudo anular: No se pudo devolver el repuesto a la bodega. Intenta de nuevo o avisa a bodega. Anúlalo desde su detalle.`,
+    })
+    expect(await orderRow(orderId)).toMatchObject({ status: "en_ejecucion" })
+    expect((await recordRow(recordId)).status).toBe("vigente")
+
+    // El segundo intento: la OT ya está en taller, así que es la anulación de siempre, y termina el trabajo.
+    const again = await voidRecordAndReopenWorkOrder({ recordId, reason: REASON, viewer: await viewerOf(IDS.jefe), actor: await actorOf(IDS.jefe) })
+    expect(again).toMatchObject({ ok: true, data: { workOrderId: orderId, reopened: false } })
+    expect((await recordRow(recordId)).status).toBe("anulado")
+    // Y repetirlo otra vez no anula dos veces.
+    expect(await voidRecordAndReopenWorkOrder({ recordId, reason: REASON, viewer: await viewerOf(IDS.jefe), actor: await actorOf(IDS.jefe) })).toMatchObject({ ok: false, message: expect.stringContaining("ya estaba anulado") })
+  })
+
+  it("la ficha del registro sabe cómo vuelve la OT y si quien mira puede devolverla", async () => {
+    const closed = await orderWithRecord("a8", "cerrada")
+    const received = await orderWithRecord("a9", "recepcionada")
+    const inWorkshop = await orderWithRecord("b1", "en_ejecucion")
+    const jefeViewer = await viewerOf(IDS.jefe)
+    expect(await loadRecordWorkOrderLink(jefeViewer, closed.recordId)).toMatchObject({ status: "cerrada", returnTransition: "reopen", canReturn: true })
+    // La jefatura no da la conformidad: la OT «por conformidad» no la devuelve ella.
+    expect(await loadRecordWorkOrderLink(jefeViewer, received.recordId)).toMatchObject({ status: "recepcionada", returnTransition: "reject_conformity", canReturn: false })
+    expect(await loadRecordWorkOrderLink(jefeViewer, inWorkshop.recordId)).toMatchObject({ status: "en_ejecucion", returnTransition: null, canReturn: false })
+    // Quien da la conformidad (administración de contrato de la faena) sí la devolvería, aunque no anule registros.
+    const admin = await viewerOf(IDS.adminBio)
+    expect(await loadRecordWorkOrderLink(admin, received.recordId)).toMatchObject({ returnTransition: "reject_conformity", canReturn: true })
   })
 })

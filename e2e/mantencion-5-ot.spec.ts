@@ -295,6 +295,15 @@ test.describe("Orden de trabajo (OT)", () => {
 
     const tarjetaDeLaOt = await botonDeOtEnApp(app, folio)
     await expect(tarjetaDeLaOt.getByText("Asignada")).toBeVisible()
+    // MEC-OT-REQ (M19): con OT abiertas, pedir otra sigue a un toque («Avisar a mi jefatura»). Se abre la hoja y se prueba que no deja
+    // enviar sin equipo; no se envía ningún pedido para no dejar OT «por asignar» que cambien las pestañas y la cola de las demás specs.
+    await app.getByRole("button", { name: "¿Falta una OT? Avisar a mi jefatura", exact: true }).click()
+    const pedirOt = app.getByRole("dialog", { name: "Avisar a mi jefatura", exact: true })
+    await expect(pedirOt).toBeVisible()
+    await pedirOt.getByRole("button", { name: "Avisar a mi jefatura", exact: true }).click()
+    await expect(pedirOt.getByText("Elige el equipo.")).toBeVisible()
+    await pedirOt.getByRole("button", { name: "Cerrar", exact: true }).click()
+    await expect(pedirOt).toHaveCount(0)
     await abrirOtEnApp()
     const hoja = app.getByRole("dialog")
     await expect(hoja.getByText(/Equipo de otra faena \(Biodiversa\)\. Puedes trabajarla igual\./)).toBeVisible()
@@ -313,6 +322,15 @@ test.describe("Orden de trabajo (OT)", () => {
     await abrirDatosDeLaOrden(hoja)
     await expect(hoja.getByText("Ingreso", { exact: true })).toBeVisible()
     await expect(hoja.getByRole("button", { name: "Registrar ingreso a taller", exact: true })).toHaveCount(0)
+
+    // MEC-COR-1 (A5): con el ingreso ya registrado, el mecánico puede PEDIR su corrección (el ingreso lo corrige la jefatura). Se abre el
+    // formulario y se prueba que pide un motivo; no se envía nada para no dejar un pedido abierto que ensucie las demás specs.
+    await hoja.getByRole("button", { name: "Pedir corrección del ingreso", exact: true }).click()
+    await expect(hoja.getByText(/Tu jefatura corrige el ingreso a taller de la orden/)).toBeVisible()
+    await hoja.getByRole("button", { name: "Pedir corrección", exact: true }).click()
+    await expect(hoja.getByText("Cuenta qué hay que corregir (al menos 10 letras).")).toBeVisible()
+    await hoja.getByRole("button", { name: "Cancelar", exact: true }).click()
+    await expect(hoja.getByRole("button", { name: "Pedir corrección del ingreso", exact: true })).toBeVisible()
 
     // Marca los ítems: el de reparación SÍ, el de mantención NO (con motivo).
     await hoja.getByRole("button", { name: /^Revisar trabajos realizados/ }).click()

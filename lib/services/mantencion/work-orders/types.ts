@@ -260,4 +260,9 @@ export interface SystemWorkOrderInput {
   requesterName: string
   annexItems?: string[]
   maintenanceItems?: string[]
+  /**
+   * Idempotencia de quien pide la OT desde el teléfono (`mant_mechanic_requests.id`, MEC-OT-REQ): el mismo pedido enviado dos veces no
+   * crea una segunda OT. Sin él (un hallazgo de inspección) la OT no lleva clave de cliente.
+   */
+  clientRequestId?: string | null
 }

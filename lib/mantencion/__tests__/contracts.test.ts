@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { correctiveRecordSchema, observationReplySchema, partsNoteLineSchema, photoMetaSchema, preventiveRecordSchema, syncRecordSchema, workshopUpdateSchema } from "../contracts"
+import { correctiveRecordSchema, mechanicRequestSchema, observationReplySchema, partsNoteLineSchema, photoMetaSchema, preventiveRecordSchema, syncRecordSchema, voidOwnNoteSchema, workshopUpdateSchema } from "../contracts"
 
 /*
  * Lo que el CONTRATO ya impide (reglas 8 y 9). Las reglas que cruzan campos o
@@ -192,5 +192,71 @@ describe("cantidades de una línea de pedido (UI-NP-26)", () => {
     const tresDecimales = partsNoteLineSchema.safeParse(line(1.555, "litro"))
     expect(tresDecimales.success).toBe(false)
     expect(tresDecimales.success ? "" : tresDecimales.error.issues[0]?.message).toBe("La cantidad admite como máximo dos decimales.")
+  })
+})
+
+describe("pedido de OT del mecánico a su jefatura (MEC-OT-REQ)", () => {
+  const request = { kind: "work_order" as const, id: uuid(40), deviceId: uuid(99), appVersion: "1.0.0", createdAt: NOW, vehicleId: "veh-1", text: "Se cortó una manguera del turbo" }
+
+  it("un pedido con equipo y una línea de texto es válido, y el texto se limpia", () => {
+    expect(mechanicRequestSchema.safeParse(request).success).toBe(true)
+    const parsed = mechanicRequestSchema.parse({ ...request, text: "   Se cortó una manguera del turbo   " })
+    expect(parsed).toMatchObject({ kind: "work_order", text: "Se cortó una manguera del turbo" })
+  })
+
+  it("la línea de texto necesita al menos 10 letras y no pasa de 500; el mensaje está en español", () => {
+    const short = mechanicRequestSchema.safeParse({ ...request, text: "manguera" })
+    expect(short.success).toBe(false)
+    expect(short.error?.issues[0]?.message).toBe("Cuenta qué necesitas (al menos 10 letras).")
+    expect(short.error?.issues[0]?.path).toEqual(["text"])
+    expect(mechanicRequestSchema.safeParse({ ...request, text: "x".repeat(501) }).success).toBe(false)
+    expect(mechanicRequestSchema.safeParse({ ...request, text: "x".repeat(500) }).success).toBe(true)
+  })
+
+  it("el id del pedido es un UUID (la idempotencia depende de él) y el equipo es obligatorio", () => {
+    expect(mechanicRequestSchema.safeParse({ ...request, id: "pedido-1" }).success).toBe(false)
+    expect(mechanicRequestSchema.safeParse({ ...request, vehicleId: "" }).success).toBe(false)
+    const { vehicleId: _omit, ...withoutVehicle } = request
+    expect(mechanicRequestSchema.safeParse(withoutVehicle).success).toBe(false)
+  })
+
+  it("una clase desconocida no pasa el contrato", () => {
+    expect(mechanicRequestSchema.safeParse({ ...request, kind: "otra" }).success).toBe(false)
+  })
+})
+
+describe("pedir corrección (MEC-COR-1) y anular la nota propia (MEC-COR-4)", () => {
+  const correction = { kind: "correction" as const, id: uuid(41), deviceId: uuid(99), appVersion: "1.0.0", createdAt: NOW, target: { type: "record" as const, id: uuid(77) }, text: "Puse el odómetro mal: era 40.350" }
+
+  it("una corrección dice qué se corrige (registro, ingreso o nota) y por qué", () => {
+    for (const type of ["record", "entry", "note"] as const) {
+      expect(mechanicRequestSchema.safeParse({ ...correction, target: { type, id: "algo-1" } }).success, type).toBe(true)
+    }
+    expect(mechanicRequestSchema.parse({ ...correction, text: "  Puse el odómetro mal  " })).toMatchObject({ text: "Puse el odómetro mal" })
+  })
+
+  it("el destino es de una lista cerrada y trae su id; el motivo tiene el mismo mínimo que cualquier motivo del repo", () => {
+    expect(mechanicRequestSchema.safeParse({ ...correction, target: { type: "factura", id: "x" } }).success).toBe(false)
+    expect(mechanicRequestSchema.safeParse({ ...correction, target: { type: "record", id: "" } }).success).toBe(false)
+    const { target: _omit, ...withoutTarget } = correction
+    expect(mechanicRequestSchema.safeParse(withoutTarget).success).toBe(false)
+    const short = mechanicRequestSchema.safeParse({ ...correction, text: "mal puest" })
+    expect(short.success).toBe(false)
+    expect(short.error?.issues[0]?.message).toBe("Cuenta qué hay que corregir (al menos 10 letras).")
+    expect(mechanicRequestSchema.safeParse({ ...correction, text: "x".repeat(501) }).success).toBe(false)
+  })
+
+  it("un pedido de OT y una corrección no se confunden: cada clase exige lo suyo", () => {
+    // Un pedido de OT sin equipo (aunque traiga un destino) no pasa; una corrección sin destino tampoco.
+    expect(mechanicRequestSchema.safeParse({ kind: "work_order", id: uuid(40), deviceId: uuid(99), appVersion: "1.0.0", createdAt: NOW, target: { type: "record", id: "x" }, text: "Se cortó una manguera" }).success).toBe(false)
+  })
+
+  it("anular la nota propia lleva la nota y un motivo de al menos 10 letras", () => {
+    expect(voidOwnNoteSchema.parse({ noteId: "np-1", reason: "  La pedí dos veces por error  " })).toEqual({ noteId: "np-1", reason: "La pedí dos veces por error" })
+    const short = voidOwnNoteSchema.safeParse({ noteId: "np-1", reason: "error" })
+    expect(short.success).toBe(false)
+    expect(short.error?.issues[0]?.message).toBe("Cuenta por qué lo anulas (al menos 10 letras).")
+    expect(voidOwnNoteSchema.safeParse({ noteId: "", reason: "La pedí dos veces por error" }).success).toBe(false)
+    expect(voidOwnNoteSchema.safeParse({ noteId: "np-1", reason: "x".repeat(1001) }).success).toBe(false)
   })
 })

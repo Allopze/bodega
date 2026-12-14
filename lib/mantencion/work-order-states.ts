@@ -157,6 +157,18 @@ export const OT_TRANSITIONS: Record<OtTransition, OtTransitionRule> = {
   reopen:            { from: ["cerrada"], to: "en_ejecucion", permission: OT_PERMISSIONS.manage, actor: "any", requiresReason: true },
 }
 
+/**
+ * Con qué transición vuelve a taller una OT que ya salió de él (MEC-COR-2, «Anular y reabrir la OT»): una cerrada se reabre
+ * (`reopen`); una «por recibir» o «por conformidad» se devuelve con su rechazo (`reject_receipt`, `reject_conformity`). `null`: la OT
+ * está en taller o antes, y no hay nada que reabrir. Cada una exige el permiso de SU acto (`OT_TRANSITIONS`).
+ */
+export function returnToWorkshopTransition(status: string): Extract<OtTransition, "reopen" | "reject_receipt" | "reject_conformity"> | null {
+  if (status === "cerrada") return "reopen"
+  if (status === "trabajo_terminado") return "reject_receipt"
+  if (status === "recepcionada") return "reject_conformity"
+  return null
+}
+
 /** Estados en que el mecánico puede editar el ingreso, la fecha estimada y los ítems. */
 export const OT_EXECUTION_EDITABLE: readonly OtStatus[] = ["en_ejecucion"]
 /** Estados en que la solicitud (cabecera e ítems pedidos) aún se puede editar. */

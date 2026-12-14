@@ -16,6 +16,9 @@ import type { QueueItem } from "./types"
  *  - Un registro enlazado a una OT espera también a las notas de pedido
  *    anteriores de esa OT: la reserva de repuestos que el registro consume
  *    nace del pedido, y éste tiene que llegar primero.
+ *  - Pedir corregir el INGRESO de una OT espera a las operaciones anteriores de esa OT: el ingreso que se quiere corregir puede
+ *    ser el que todavía está en la cola, y el servidor no lo vería. Los demás pedidos a la jefatura no esperan a nada: lo que
+ *    corrigen (un registro, una nota) ya existe en el servidor, y un pedido de OT no depende de nadie.
  *
  * Una dependencia RECHAZADA no bloquea: el servidor contestará con su motivo en
  * vez de dejar al elemento esperando para siempre. «Anterior» es estricto
@@ -37,6 +40,10 @@ export function waitsForDependency(item: QueueItem, queue: readonly QueueItem[])
     if (earlierOps) return true
     return item.payload.action === "finish"
       && queue.some((other) => other.type === "record" && other.payload.workOrderId === workOrderId && alive(other) && other.createdAt < item.createdAt)
+  }
+  if (item.type === "request" && item.payload.kind === "correction" && item.payload.target.type === "entry") {
+    const workOrderId = item.payload.target.id
+    return queue.some((other) => other.type === "ot" && other.payload.workOrderId === workOrderId && alive(other) && other.createdAt < item.createdAt)
   }
   if (item.type === "record" && item.payload.workOrderId) {
     const { workOrderId } = item.payload

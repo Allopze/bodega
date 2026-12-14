@@ -33,7 +33,7 @@ export const PUBLIC_PATHS = [
   // resto de /api/mantencion exige sesión en el proxy.
   "/api/mantencion/sync/catalogo", "/api/mantencion/sync/fotos", "/api/mantencion/sync/registros",
   "/api/mantencion/sync/taller", "/api/mantencion/sync/observaciones", "/api/mantencion/sync/ot",
-  "/api/mantencion/sync/historial", "/api/mantencion/sync/notas-pedido",
+  "/api/mantencion/sync/historial", "/api/mantencion/sync/notas-pedido", "/api/mantencion/sync/solicitudes",
   // Versión publicada: la app la compara con la suya y se actualiza sola (Bearer, como el resto de /sync).
   "/api/mantencion/sync/version",
   // Login propio de la app del mecánico: la app instalada en el teléfono entra

@@ -1,18 +1,18 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { MANT_SIN_OT_MESSAGE } from "@/lib/mantencion/contracts"
+import { MANT_SIN_OT_MESSAGE, type CorrectionSeed } from "@/lib/mantencion/contracts"
 import { openApp, type BootstrapResult } from "@/lib/mantencion/client/bootstrap"
-import { refreshCatalog } from "@/lib/mantencion/client/catalog-sync"
+import { loadStoredCatalog, refreshCatalog } from "@/lib/mantencion/client/catalog-sync"
 import { discardDraft, listDrafts } from "@/lib/mantencion/client/drafts"
 import { equipmentLabel } from "@/lib/mantencion/client/fleet-view"
 import { draftHasContent, newDraft, type FlowDraft } from "@/lib/mantencion/client/flow-types"
 import { setMeta } from "@/lib/mantencion/client/meta"
-import { dropMissingPhotos, draftFromRejected } from "@/lib/mantencion/client/flow-record"
+import { dropMissingPhotos, draftFromRejected, draftFromSeed } from "@/lib/mantencion/client/flow-record"
 import { discardRejectedRecord, queueStats } from "@/lib/mantencion/client/queue"
 import { isOnline } from "@/lib/mantencion/client/signal"
 import { signOutToMantLogin } from "@/lib/mantencion/client/session"
-import type { DeviceAccount, QueueRecordItem } from "@/lib/mantencion/client/types"
+import type { DeviceAccount, QueueRecordItem, StoredCatalog } from "@/lib/mantencion/client/types"
 import { plural } from "@/lib/mantencion/format"
 import { AppActionsProvider, AppDataProvider, TOAST_MS, type AppActions } from "./app-context"
 import { AppUpdater } from "./app-updater"
@@ -38,6 +38,9 @@ export function resetBootForTests(): void {
 }
 
 interface SignOutAsk { pending: number; after?: () => Promise<void> }
+
+/** Cuánto se espera el catálogo al abrir un `?corregir=` de un registro que el teléfono aún no sabe anulado (ver el efecto del enlace). */
+const CORRECTION_REFRESH_MS = 6_000
 
 /**
  * El destino de una corrección `?corregir=`. La OT (`ot=`, o la del registro anulado) sólo se conserva con un equipo: si el
@@ -148,21 +151,67 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
     setDraftAsk({ kind, vehicleId, patch, preset, existing })
   }, [data, openFlow, toast])
 
+  /**
+   * Retomar un borrador guardado («Seguir» y «Seguir con esa»). Las fotos cuyo blob ya no está en el teléfono salen del
+   * borrador: el paso las muestra como «Falta», no como «Lista», y el registro no se firma con una foto vacía (APP-3).
+   */
+  const resumeDraft = useCallback((draft: FlowDraft) => {
+    // Si leer las fotos falla (IndexedDB), el borrador se retoma tal cual: la pantalla no se queda sin abrir.
+    void dropMissingPhotos({ ...draft, errors: {} })
+      .then((fixed) => setScreen({ name: "flow", draft: fixed }))
+      .catch(() => setScreen({ name: "flow", draft: { ...draft, errors: {} } }))
+  }, [])
+
+  /**
+   * «Crear registro corregido» (MEC-COR-3, D28): el registro nuevo parte con TODOS los datos del anulado, parado en Revisar, para
+   * cambiar sólo lo que estaba mal; las fotos se sacan de nuevo. Si ya hay una corrección de ese registro a medias, se retoma
+   * (no se pisa lo ya cambiado). Sin equipo en el teléfono, sin OT o con un registro sin los datos de su tipo, parte en blanco como
+   * siempre (`startFlow` avisa si falta la OT).
+   */
+  const correctFromSeed = useCallback(async (seed: CorrectionSeed, stored: StoredCatalog | null = data?.stored ?? null) => {
+    if (!data) return
+    const row = data.rows.find((entry) => entry.eq.id === seed.vehicleId)
+    if (!row) { toast("Ese equipo ya no está en la lista del teléfono. Avisa a tu supervisor."); return }
+    const existing = (await listDrafts(data.account.userId).catch(() => [] as FlowDraft[]))
+      .find((draft) => draft.correctsRecordId === seed.recordId && draftHasContent(draft))
+    if (existing) { resumeDraft(existing); return }
+    const preset = draftFromSeed(seed, data.account.userId, row, undefined, stored?.catalog.schedules)
+    void startFlow(seed.kind, row.eq.id, preset ? {} : { correctsRecordId: seed.recordId, ...(seed.workOrderId ? { workOrderId: seed.workOrderId } : {}) }, preset)
+  }, [data, resumeDraft, startFlow, toast])
+
   // `?corregir=<registro>`: abre el registro nuevo que corrige al anulado.
   useEffect(() => {
     // Se espera al catálogo guardado: sin él no hay equipo que fijar y el registro abriría sin equipo.
     if (!link || !data?.stored || !ready || handledLink.current || screen.name !== "home") return
     handledLink.current = true
-    const known = data.stored?.catalog.myRecords.find((record) => record.id === link.recordId)
-    const kind = link.kind ?? known?.kind ?? null
-    const vehicleId = link.vehicleId ?? data.rows.find((row) => row.eq.code === known?.equipmentCode)?.eq.id ?? null
-    // La OT: la del enlace (`ot=`) o la del registro anulado en el catálogo. La corrección nace imputada a ella (UI-APP-11),
-    // y sólo con su equipo (ver `correctionTarget`).
-    const target = correctionTarget(data.stored?.catalog.workOrders ?? [], vehicleId, link.workOrderId ?? known?.workOrderId ?? null)
+    const current = link
+    const userId = data.account.userId
     clearLink()
-    if (!kind) { setChooseKind({ recordId: link.recordId, ...target }); return }
-    void startFlow(kind, target.vehicleId, { correctsRecordId: link.recordId, ...(target.workOrderId ? { workOrderId: target.workOrderId } : {}) })
-  }, [link, data, ready, screen.name, startFlow, clearLink])
+    const open = (stored: StoredCatalog) => {
+      const seed = stored.catalog.correctionSeeds?.find((entry) => entry.recordId === current.recordId)
+      if (seed) { void correctFromSeed(seed, stored); return }
+      const known = stored.catalog.myRecords.find((record) => record.id === current.recordId)
+      const kind = current.kind ?? known?.kind ?? null
+      const vehicleId = current.vehicleId ?? data.rows.find((row) => row.eq.code === known?.equipmentCode)?.eq.id ?? null
+      // La OT: la del enlace (`ot=`) o la del registro anulado en el catálogo. La corrección nace imputada a ella (UI-APP-11),
+      // y sólo con su equipo (ver `correctionTarget`).
+      const target = correctionTarget(stored.catalog.workOrders ?? [], vehicleId, current.workOrderId ?? known?.workOrderId ?? null)
+      if (!kind) { setChooseKind({ recordId: current.recordId, ...target }); return }
+      void startFlow(kind, target.vehicleId, { correctsRecordId: current.recordId, ...(target.workOrderId ? { workOrderId: target.workOrderId } : {}) })
+    }
+    const stored = data.stored
+    const knownVoided = stored.catalog.myRecords.some((record) => record.id === current.recordId && record.status === "anulado")
+    if (stored.catalog.correctionSeeds?.some((entry) => entry.recordId === current.recordId) || knownVoided || !isOnline()) { open(stored); return }
+    // El aviso de «Se anuló el registro» llega apenas se anula y la app se abre a la vez que pide su catálogo: si el teléfono todavía
+    // no sabe de la anulación, se espera ese refresco (con tope) para partir con los datos del anulado y no de cero.
+    void (async () => {
+      const outcome = await Promise.race([
+        refreshCatalog(userId).catch((): "error" => "error"),
+        new Promise<"timeout">((resolve) => { setTimeout(() => resolve("timeout"), CORRECTION_REFRESH_MS) }),
+      ])
+      open(outcome === "updated" ? (await loadStoredCatalog(userId).catch(() => null)) ?? stored : stored)
+    })()
+  }, [link, data, ready, screen.name, startFlow, correctFromSeed, clearLink])
 
   const askSignOut = async (after?: () => Promise<void>) => {
     if (!isOnline()) { toast("Necesitas señal para entrar con otra cuenta."); return }
@@ -183,16 +232,6 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
     // Pasa por la misma guardia que todo lo demás: sólo reemplaza el borrador de ESE rechazo.
     // Las fotos que ya no están en el teléfono salen del borrador: el paso las muestra como «Falta», no como «Lista» (APP4-7).
     void dropMissingPhotos(draftFromRejected(item, row, undefined, data?.stored?.catalog.schedules)).then((draft) => startFlow(item.payload.kind, row.eq.id, { replacesQueueId: item.id }, draft))
-  }
-  /**
-   * Retomar un borrador guardado («Seguir» y «Seguir con esa»). Las fotos cuyo blob ya no está en el teléfono salen del
-   * borrador: el paso las muestra como «Falta», no como «Lista», y el registro no se firma con una foto vacía (APP-3).
-   */
-  const resumeDraft = (draft: FlowDraft) => {
-    // Si leer las fotos falla (IndexedDB), el borrador se retoma tal cual: la pantalla no se queda sin abrir.
-    void dropMissingPhotos({ ...draft, errors: {} })
-      .then((fixed) => setScreen({ name: "flow", draft: fixed }))
-      .catch(() => setScreen({ name: "flow", draft: { ...draft, errors: {} } }))
   }
   /** «Descartar» un rechazo irreparable: sale de la cola y sus fotos se liberan si nadie más las usa. */
   const discardRejected = (item: QueueRecordItem) => {
@@ -238,6 +277,7 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
         onStart={(kind, vehicleId, workOrderId) => { void startFlow(kind, vehicleId ?? null, workOrderId ? { workOrderId } : {}) }}
         onResume={resumeDraft}
         onFix={fixRejected}
+        onCorrect={(seed) => { void correctFromSeed(seed) }}
         onDiscardRejected={discardRejected}
         onNeedLogin={needLogin}
         onOtherAccount={() => { void askSignOut() }}

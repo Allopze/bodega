@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  brandAndModel, dueText, EQUIPMENT_STATE_LABEL, executorText, formatHours, formatNumber, formatReading, meterName, parseReadingInput,
+  brandAndModel, clipText, dueText, EQUIPMENT_STATE_LABEL, executorText, formatHours, formatNumber, formatReading, meterName, parseReadingInput,
   plural, readingFromTyping, recordKindText, REVIEW_LABEL, remainingText, UNIT_OPTIONS, unitLabel, unitName, workshopDaysText,
 } from "../format"
 import { MANT_EQUIPMENT_STATES } from "../types"
@@ -244,5 +244,19 @@ describe("horas, días en taller, revisión y unidades (UI-TRV-1, UI-FIC-4, UI-R
     expect(UNIT_OPTIONS).toEqual([{ value: "km", label: "Kilómetros" }, { value: "h", label: "Horas" }])
     expect(unitLabel("km")).toBe("Kilómetros")
     expect(unitLabel("h")).toBe("Horas")
+  })
+})
+
+describe("clipText: el comienzo de un texto largo en una línea", () => {
+  it("deja el texto corto como está, con los espacios y saltos de línea colapsados", () => {
+    expect(clipText("Se registró en el equipo equivocado", 200)).toBe("Se registró en el equipo equivocado")
+    expect(clipText("  Primera línea\n\nsegunda   línea  ", 200)).toBe("Primera línea segunda línea")
+  })
+
+  it("corta en el largo pedido (contando la elipsis) y avisa que había más", () => {
+    expect(clipText("a".repeat(10), 10)).toBe("a".repeat(10))
+    const clipped = clipText("a".repeat(11), 10)
+    expect(clipped).toBe(`${"a".repeat(9)}…`)
+    expect(clipped).toHaveLength(10)
   })
 })

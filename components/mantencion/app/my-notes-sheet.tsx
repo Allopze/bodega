@@ -7,14 +7,17 @@ import { qtyText } from "@/lib/mantencion/client/ot-model"
 import { quantityPreview } from "@/lib/mantencion/quantity"
 import { discardRejectedNote } from "@/lib/mantencion/client/queue"
 import { useAppData } from "./app-context"
+import { CorrectionAction } from "./correction-request"
 import { Sheet } from "./dialog"
 import { IconChevronDown, IconChevronUp } from "./icons"
 import { StageIcon } from "./ot-parts-section"
+import { VoidNoteDialog } from "./void-note-dialog"
 
 /**
  * «Mis notas»: las notas de pedido de repuestos del mecánico, con y sin OT, con su estado en palabras, el motivo a la vista
  * cuando está en espera, rechazada o anulada (o una línea rechazada) y el avance de lo que llegó por línea («Llegó 2 de 5»).
- * Las que aún están en el teléfono salen «Por enviar». Es una lista de lectura: pedir más se hace desde «Pedir repuestos».
+ * Las que aún están en el teléfono salen «Por enviar». Es una lista de lectura: pedir más se hace desde «Pedir repuestos». Lo único que se
+ * hace aquí es corregir lo ya enviado: «Pedir corrección» (MEC-COR-1) y, mientras la nota siga «Enviada», «Anular el pedido» (MEC-COR-4).
  */
 
 function LineRow({ line }: { line: MyNoteLine }) {
@@ -43,8 +46,25 @@ function arrivalsText(note: MyNote): string {
   return `${note.arrivedLines === 1 ? "Llegó" : "Llegaron"} ${note.arrivedLines} de ${note.expectedLines} ${note.expectedLines === 1 ? "repuesto" : "repuestos"}`
 }
 
+/**
+ * «Pedir corrección» de una nota (MEC-COR-1): sólo la que ya está en la plataforma (tiene su código), sigue abierta y le queda alguna
+ * línea por resolver. Lo que la jefatura ya resolvió no se corrige: se pide con una nota nueva.
+ */
+function canCorrect(note: MyNote): boolean {
+  return note.code !== null && note.open && note.queueId === null && note.lines.some((line) => line.stage === "pedido")
+}
+
+/**
+ * «Anular el pedido» (MEC-COR-4): sólo el que ya está en la plataforma (tiene su código) y sigue «Enviada». Pasada «Aceptada», o con alguna
+ * línea resuelta, anular es de la jefatura; el mecánico pide la corrección.
+ */
+function canVoid(note: MyNote): boolean {
+  return note.code !== null && note.queueId === null && note.state === "enviada"
+}
+
 function NoteCard({ note, now, onRead }: { note: MyNote; now: number; onRead: (key: string) => void }) {
   const heading = useId()
+  const [voiding, setVoiding] = useState(false)
   const lines = note.lines
   // Como `string`: el tipo llega del modelo (`NoteStatusTone` en la base de P1d); la comparación vale igual con cualquiera de los dos.
   const tone: string = note.tone
@@ -84,6 +104,9 @@ function NoteCard({ note, now, onRead }: { note: MyNote; now: number; onRead: (k
       {note.needsReading && note.readKey ? (
         <button type="button" className="lnk" onClick={() => onRead(note.readKey!)}>Entendido</button>
       ) : null}
+      {canCorrect(note) ? <CorrectionAction target={{ type: "note", id: note.key, label: note.code!, equipment: null }} /> : null}
+      {canVoid(note) ? <button type="button" className="lnk" aria-haspopup="dialog" onClick={() => setVoiding(true)}>Anular el pedido</button> : null}
+      {voiding ? <VoidNoteDialog noteId={note.key} code={note.code!} onClose={() => setVoiding(false)} /> : null}
     </section>
   )
 }

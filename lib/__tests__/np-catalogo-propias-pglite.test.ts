@@ -286,8 +286,10 @@ describe("centros de costo, permiso de pedir y huella del catálogo", () => {
     expect(none.costCenters).toBeUndefined()
   })
 
-  it("el formato del catálogo es 13 (cuándo llega la nota de pedido, 2026-12-14)", () => {
-    expect(CATALOG_FORMAT).toBe(13)
+  // El formato sólo crece: cada campo nuevo del catálogo lo sube y una versión anterior jamás se reutiliza. 13 = cuándo llega la nota de
+  // pedido (MEC-NP-1); 14-16 = solicitudes y correcciones del mecánico y datos de los registros anulados (MEC-OT-REQ, MEC-COR-1/3).
+  it("el formato del catálogo no baja de 16 (solicitudes y correcciones del mecánico, 2026-12-14)", () => {
+    expect(CATALOG_FORMAT).toBeGreaterThanOrEqual(16)
   })
 
   it("la huella cambia con una nota nueva y con una segunda recepción parcial que no mueve el estado de la nota", async () => {
