@@ -29,7 +29,7 @@ import {
 } from "@/lib/prevention/committee-session-calendar"
 import { PdtpScheduledActivityPanelServer } from "@/components/prevention/pdtp-scheduled-activity-panel-server"
 
-export const metadata: Metadata = { title: "CPHS y gobernanza" }
+export const metadata: Metadata = { title: "Comités paritarios" }
 
 export default async function CphsPage({
   searchParams,
@@ -91,7 +91,7 @@ export default async function CphsPage({
   return (
     <PageContainer>
       <PageHeader
-        title="CPHS y gobernanza"
+        title="Comités paritarios"
         description="Comités paritarios por centro de trabajo, sesiones con quórum, acuerdos derivados a CAPA y revisión por la dirección."
         breadcrumb={<Breadcrumbs items={[
           { label: "Inicio", href: "/dashboard" },

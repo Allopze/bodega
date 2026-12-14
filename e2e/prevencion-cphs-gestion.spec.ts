@@ -18,7 +18,7 @@ test.describe("Prevención — CPHS y Gobernanza Paritaria", () => {
   test("la bandeja de CPHS muestra comités constituidos y reuniones", async ({ page }) => {
     await page.goto("/prevencion/cphs")
     await expect(page).toHaveURL(/\/prevencion\/cphs/)
-    await expectPageTitle(page, "CPHS y gobernanza")
+    await expectPageTitle(page, "Comités paritarios")
 
     // Verificación de tabla o tarjetas de comités
     await expect(page.getByText("Faena E2E").first()).toBeVisible({ timeout: 30_000 })

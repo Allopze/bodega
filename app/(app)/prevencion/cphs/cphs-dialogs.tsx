@@ -171,7 +171,7 @@ export function CphsCreateButton({ worksites, initialWorksiteId, canManage, canR
     soloLabel: "Nueva revisión por la dirección",
     render: (state) => <NewReviewDialog worksites={worksites} {...state} />,
   })
-  return <CreateChoiceButton choices={choices} description="Elige qué agregar a CPHS y gobernanza." />
+  return <CreateChoiceButton choices={choices} description="Elige qué agregar a Comités paritarios." />
 }
 
 /* ── Cierre de revisión por la dirección ──────────────────────────────────── */

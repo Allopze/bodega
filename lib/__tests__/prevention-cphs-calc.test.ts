@@ -5,6 +5,7 @@ import {
   assessQuorum,
   isMandateExpired,
   type CommitteeMemberRow,
+  parityIssueMessage,
 } from "@/lib/prevention/cphs"
 
 const member = (over: Partial<CommitteeMemberRow> = {}): CommitteeMemberRow => ({
@@ -56,7 +57,7 @@ describe("paridad del comité", () => {
     const issue = result.issues.find((item) => item.kind === "gender_parity")
     expect(result.valid).toBe(false)
     expect(issue?.detail).toMatch(/^Verificar:/)
-    expect(issue?.detail).toContain("Alcance exacto por verificar en LeyChile")
+    expect(issue?.detail).not.toContain("LeyChile"); expect(parityIssueMessage(issue!.detail)).not.toMatch(/^Verificar/)
   })
 
   it("titulares de las personas trabajadoras de un solo sexo abren gender_parity", () => {
