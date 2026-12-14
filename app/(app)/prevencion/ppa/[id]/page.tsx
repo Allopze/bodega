@@ -96,7 +96,8 @@ export default async function PpaDetailPage({
       actionId: correctiveAction.capaActionId,
       scope,
       permissions: session.user.permissions,
-    })
+      viewerUserId: session.user.id,
+    }).catch(() => null) // quien sólo ve sus CAPA no ve la de este PPA si no es el responsable
     : null
 
   const answers = ppa.answersJson as PpaAnswers

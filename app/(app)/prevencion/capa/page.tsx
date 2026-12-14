@@ -18,9 +18,9 @@ type SearchParams = { page?: string; status?: string; source?: string; worksite?
 export default async function CapaPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   let session
   try { session = await requirePermission("prevention:capa:view") }
-  catch { redirect("/forbidden") }
+  catch { redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/capa")}`) }
   const scope = resolveWorksiteScope(session)
-  const access = { scope, permissions: session.user.permissions }
+  const access = { scope, permissions: session.user.permissions, viewerUserId: session.user.id }
   const raw = await searchParams
   // El tablero y los enlaces viejos publicaron `?vista=open` y `?vista=pending_verification`
   // cuando eran tarjetas; hoy son pestañas de estado.

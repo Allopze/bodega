@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/lib/toast"
 import type { CapaStatus } from "@/lib/services/prevention-capa"
-import { CAPA_PRIORITY_LABELS, CAPA_RECONCILIATION_LABELS } from "@/lib/prevention/capa"
+import { CAPA_PRIORITY_LABELS, CAPA_RECONCILIATION_LABELS, capaAssigneeLabel, type CapaAssignee } from "@/lib/prevention/capa"
 import {
   addCapaEvidenceAction,
   addCapaFollowupAction,
@@ -32,7 +32,7 @@ interface Props {
     sourceType: string
     sourceId: string
   }
-  users: { id: string; name: string }[]
+  users: CapaAssignee[]
   permissions: {
     manage: boolean
     complete: boolean
@@ -309,7 +309,7 @@ export function CapaControls({ action, users, permissions }: Props) {
                 <SelectTrigger id="capa-responsible"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="unassigned">Sin asignar</SelectItem>
-                  {users.map((user) => <SelectItem key={user.id} value={user.id}>{user.name}</SelectItem>)}
+                  {users.map((user) => <SelectItem key={user.id} value={user.id} disabled={user.canAct === false}>{capaAssigneeLabel(user)}</SelectItem>)}
                 </SelectContent>
               </Select>
             </Field>

@@ -6,6 +6,7 @@ import {
   preventionCapaEvidence,
   preventionCapaFollowups,
   preventionCapaTransitions,
+  preventionInspectionRuns,
   // Sólo la tabla, no el servicio de inspecciones: `prevention-inspections.ts`
   // importa `createCapaActionWithClient` de aquí y el ciclo rompería el build.
   preventionInspectionFindings,
@@ -18,7 +19,16 @@ import { recordAudit } from "@/lib/audit"
 import { isUniqueViolation } from "@/lib/action-error"
 import { nextCodeTx } from "@/lib/code-sequences"
 import { nanoid } from "@/lib/id"
-import { capaVerificationConflict } from "@/lib/prevention/capa"
+import {
+  CAPA_CANNOT_ACT_REASON,
+  capaActPermissions,
+  capaVerificationConflict,
+  capaViewIsOwnOnly,
+  orderCapaAssignees,
+} from "@/lib/prevention/capa"
+import { getUserIdsWithPermissionsForWorksite } from "@/lib/services/notification-targeting"
+import { notifyAfterCommit } from "@/lib/services/notification-create"
+import { notifyCapaAssigned, notifyCapaTransition } from "@/lib/services/prevention-capa-notify"
 import { recordOperationalActivity } from "@/lib/services/operational-activity"
 import type { RequestContext } from "@/lib/services/prevention-documents/utils"
 import type { ReportData } from "@/lib/reports/export"
@@ -85,6 +95,17 @@ type CapaListFilters = {
   status?: CapaStatusView
   sourceType?: string
   worksiteId?: string
+  /** Quién mira, para el filtro «sólo lo mío» de quien no gestiona CAPA (AR-6). */
+  viewerUserId?: string
+}
+
+/**
+ * AR-6: quien ve CAPA sin gestionarlas (el jefe de terreno) sólo ve donde es el responsable.
+ * Sin identidad del que mira no se adivina: no ve ninguna.
+ */
+function capaOwnOnlyWhere(permissions: readonly string[] | undefined, viewerUserId: string | undefined) {
+  if (!permissions || !capaViewIsOwnOnly(permissions)) return undefined
+  return viewerUserId ? eq(preventionCapaActions.responsibleUserId, viewerUserId) : sql`false`
 }
 
 /** Falso cuando el alcance no deja ver nada (o la faena pedida es ajena): lista y tarjetas van en vacío. */
@@ -93,7 +114,7 @@ function capaListIsVisible(args: Pick<CapaListFilters, "scope" | "worksiteId">) 
   return !args.worksiteId || scopeAllows(args.scope, args.worksiteId)
 }
 
-function capaListWhere(args: CapaListFilters) {
+function capaListWhere(args: CapaListFilters & { permissions?: readonly string[] }) {
   const scopeWhere = args.worksiteId
     ? eq(preventionCapaActions.worksiteId, args.worksiteId)
     : args.scope.mode === "some"
@@ -105,7 +126,19 @@ function capaListWhere(args: CapaListFilters) {
       ? notInArray(preventionCapaActions.status, ["closed", "cancelled"])
       : args.status ? eq(preventionCapaActions.status, args.status) : undefined,
     args.sourceType ? eq(preventionCapaActions.sourceType, args.sourceType) : undefined,
+    capaOwnOnlyWhere(args.permissions, args.viewerUserId),
   )
+}
+
+/** La fila ajena no existe para quien sólo ve lo suyo (misma respuesta que fuera de alcance). */
+function assertCapaRowVisible(
+  row: { responsibleUserId: string | null },
+  permissions: readonly string[],
+  viewerUserId: string | undefined,
+) {
+  if (capaViewIsOwnOnly(permissions) && row.responsibleUserId !== viewerUserId) {
+    throw new Error("Acción CAPA no encontrada o fuera de alcance.")
+  }
 }
 
 const capaCreateBaseSchema = z.object({
@@ -508,8 +541,9 @@ export async function createManualCapaAction(args: {
   requirePermission(args.permissions, "prevention:capa:manage")
   const data = capaManualCreateSchema.parse(args.input)
   if (!scopeAllows(args.scope, data.worksiteId)) throw new Error("Acción CAPA no encontrada o fuera de alcance.")
+  await assertCapaResponsibleCanAct({ responsibleUserId: data.responsibleUserId, worksiteId: data.worksiteId, sourceType: "manual" })
   const { manualOrigin, ...rest } = data
-  return db.transaction((tx) => createCapaActionWithClient(tx, {
+  const created = await db.transaction((tx) => createCapaActionWithClient(tx, {
     ...rest,
     sourceType: "manual",
     // El id lo pone el servidor: si lo declarara el cliente, una acción
@@ -519,6 +553,8 @@ export async function createManualCapaAction(args: {
     sourceItemId: null,
     sourceRef: { origin: manualOrigin, declaredByUserId: args.ctx.userId },
   }, args.ctx.userId))
+  notifyAfterCommit(() => notifyCapaAssigned(created, args.ctx.userId))
+  return created
 }
 
 /**
@@ -549,10 +585,17 @@ export async function transitionCapaAction(args: {
   scope: WorksiteScope
   permissions: readonly string[]
 }) {
-  return db.transaction(async (tx) => {
-    await assertNotPpaDriven(tx, capaTransitionSchema.parse(args.input).actionId)
-    return transitionCapaActionWithClient(tx, args.input, args)
+  const input = capaTransitionSchema.parse(args.input)
+  const result = await db.transaction(async (tx) => {
+    await assertNotPpaDriven(tx, input.actionId)
+    const [before] = await tx.select({ status: preventionCapaActions.status }).from(preventionCapaActions)
+      .where(eq(preventionCapaActions.id, input.actionId)).limit(1)
+    const updated = await transitionCapaActionWithClient(tx, input, args)
+    return { updated, fromStatus: before?.status ?? "" }
   })
+  // PV-4: avisa a quien sigue, ya confirmada la transición.
+  notifyAfterCommit(() => notifyCapaTransition(result.updated, result.fromStatus, args.ctx.userId))
+  return result.updated
 }
 
 export async function updateCapaActionWithClient(
@@ -646,10 +689,25 @@ export async function updateCapaAction(args: {
   scope: WorksiteScope
   permissions: readonly string[]
 }) {
-  return db.transaction(async (tx) => {
-    await assertNotPpaDriven(tx, capaUpdateSchema.parse(args.input).actionId)
-    return updateCapaActionWithClient(tx, args.input, args)
+  const input = capaUpdateSchema.parse(args.input)
+  const [before] = await db.select({
+    worksiteId: preventionCapaActions.worksiteId,
+    sourceType: preventionCapaActions.sourceType,
+    sourceId: preventionCapaActions.sourceId,
+    responsibleUserId: preventionCapaActions.responsibleUserId,
+  }).from(preventionCapaActions).where(eq(preventionCapaActions.id, input.actionId)).limit(1)
+  // Reasignar: el nuevo responsable tiene que poder cumplirla (se valida el alcance al actualizar).
+  if (before && input.responsibleUserId && input.responsibleUserId !== before.responsibleUserId && scopeAllows(args.scope, before.worksiteId)) {
+    await assertCapaResponsibleCanAct({ ...before, responsibleUserId: input.responsibleUserId })
+  }
+  const updated = await db.transaction(async (tx) => {
+    await assertNotPpaDriven(tx, input.actionId)
+    return updateCapaActionWithClient(tx, input, args)
   })
+  if (before && updated.responsibleUserId && updated.responsibleUserId !== before.responsibleUserId) {
+    notifyAfterCommit(() => notifyCapaAssigned(updated, args.ctx.userId))
+  }
+  return updated
 }
 
 export async function transitionCapaActionWithClient(
@@ -666,6 +724,7 @@ export async function transitionCapaActionWithClient(
     if (current.version !== input.expectedVersion) {
       throw new Error("La acción cambió en otra sesión. Recarga antes de continuar.")
     }
+    assertCapaRowVisible(current, access.permissions, access.ctx.userId)
     const evidence = await client.select({ kind: preventionCapaEvidence.kind }).from(preventionCapaEvidence)
       .where(and(
         eq(preventionCapaEvidence.actionId, current.id),
@@ -856,6 +915,7 @@ export async function addCapaEvidenceWithClient(
     const [current] = await client.select().from(preventionCapaActions)
       .where(eq(preventionCapaActions.id, input.actionId)).limit(1)
     if (!current || !scopeAllows(access.scope, current.worksiteId)) throw new Error("Acción CAPA no encontrada o fuera de alcance.")
+    assertCapaRowVisible(current, access.permissions, access.ctx.userId)
     if (current.version !== input.expectedVersion) throw new Error("La acción cambió en otra sesión. Recarga antes de continuar.")
     if (["closed", "cancelled"].includes(current.status)) throw new Error("No se puede agregar evidencia a una acción cerrada o cancelada.")
     // Revisión final 2026-09-27: la descarga PDTP autoriza la evidencia de una
@@ -966,6 +1026,7 @@ export async function listCapaActions(args: {
   status?: CapaStatus
   sourceType?: string
   worksiteId?: string
+  viewerUserId?: string
   limit?: number
   offset?: number
 }) {
@@ -983,6 +1044,7 @@ export async function listCapaActions(args: {
     scopeWhere,
     args.status ? eq(preventionCapaActions.status, args.status) : undefined,
     args.sourceType ? eq(preventionCapaActions.sourceType, args.sourceType) : undefined,
+    capaOwnOnlyWhere(args.permissions, args.viewerUserId),
   )).orderBy(desc(preventionCapaActions.createdAt)).limit(effectiveLimit).offset(offset)
 }
 
@@ -1025,11 +1087,13 @@ export async function getCapaActionBundle(args: {
   actionId: string
   scope: WorksiteScope
   permissions: readonly string[]
+  viewerUserId?: string
 }) {
   requirePermission(args.permissions, "prevention:capa:view")
   const [action] = await db.select().from(preventionCapaActions)
     .where(eq(preventionCapaActions.id, args.actionId)).limit(1)
   if (!action || !scopeAllows(args.scope, action.worksiteId)) throw new Error("Acción CAPA no encontrada o fuera de alcance.")
+  assertCapaRowVisible(action, args.permissions, args.viewerUserId)
   const [transitions, followups, evidence] = await Promise.all([
     db.select().from(preventionCapaTransitions).where(eq(preventionCapaTransitions.actionId, action.id)).orderBy(preventionCapaTransitions.createdAt),
     db.select().from(preventionCapaFollowups).where(eq(preventionCapaFollowups.actionId, action.id)).orderBy(preventionCapaFollowups.createdAt),
@@ -1106,9 +1170,11 @@ export async function getCapaStatusCounts(args: Omit<CapaListFilters, "status"> 
 export async function listWorksiteAssignableUsers(args: {
   worksiteId: string
   scope: WorksiteScope
+  /** Origen de la CAPA, para saber quién la cumple (AR-1). Sin él se asume el caso común. */
+  context?: CapaActContext
 }) {
   if (!scopeAllows(args.scope, args.worksiteId)) return []
-  return db.selectDistinct({ id: users.id, name: users.name })
+  const people = await db.selectDistinct({ id: users.id, name: users.name })
     .from(users)
     .innerJoin(worksiteUsers, and(
       eq(worksiteUsers.userId, users.id),
@@ -1116,12 +1182,50 @@ export async function listWorksiteAssignableUsers(args: {
     ))
     .where(eq(users.isActive, true))
     .orderBy(asc(users.name))
+  const ableIds = new Set(await capaActorIds(args.worksiteId, args.context))
+  return orderCapaAssignees(people.map((person) => {
+    const canAct = ableIds.has(person.id)
+    return { ...person, canAct, reason: canAct ? null : CAPA_CANNOT_ACT_REASON }
+  }))
+}
+
+/** De dónde nace la CAPA: define con qué permisos se cumple. */
+type CapaActContext = { sourceType?: string | null; sourceId?: string | null }
+
+/** Quién, en la faena, puede cumplir una CAPA de ese origen (`capaActPermissions`). */
+async function capaActorIds(worksiteId: string, context: CapaActContext = {}) {
+  let equipment = false
+  if (context.sourceType === "inspection" && context.sourceId) {
+    const [run] = await db.select({ vehicleId: preventionInspectionRuns.subjectVehicleId }).from(preventionInspectionRuns)
+      .where(eq(preventionInspectionRuns.id, context.sourceId)).limit(1)
+    equipment = Boolean(run?.vehicleId)
+  }
+  return getUserIdsWithPermissionsForWorksite(capaActPermissions({ sourceType: context.sourceType, equipment }), worksiteId)
+}
+
+/**
+ * AR-1: un responsable que no puede cumplir la CAPA la deja sin quien la mueva. Corre en las
+ * entradas manuales (crear, reasignar, conciliar, derivar un hallazgo), ANTES de abrir la
+ * transacción: lee con el `db` global, que dentro de una transacción de PGlite cuelga. Los
+ * llamadores automáticos (onway, emergencias, CPHS, PPA, PDTP) no pasan por aquí.
+ */
+export async function assertCapaResponsibleCanAct(args: {
+  responsibleUserId?: string | null
+  worksiteId: string
+  sourceType?: string | null
+  sourceId?: string | null
+}) {
+  if (!args.responsibleUserId) return
+  const ids = await capaActorIds(args.worksiteId, args)
+  if (ids.includes(args.responsibleUserId)) return
+  throw new Error(`La persona elegida ${CAPA_CANNOT_ACT_REASON}. Elige a otra.`)
 }
 
 export async function listAssignableCapaUsers(args: {
   worksiteId: string
   scope: WorksiteScope
   permissions: readonly string[]
+  context?: CapaActContext
 }) {
   requirePermission(args.permissions, "prevention:capa:view")
   return listWorksiteAssignableUsers(args)
@@ -1150,7 +1254,16 @@ export async function reconcileCapaAction(args: {
 }) {
   requirePermission(args.permissions, "prevention:capa:reconcile")
   const input = capaReconcileSchema.parse(args.input)
-  return db.transaction(async (tx) => {
+  const [before] = await db.select({
+    worksiteId: preventionCapaActions.worksiteId,
+    sourceType: preventionCapaActions.sourceType,
+    sourceId: preventionCapaActions.sourceId,
+    responsibleUserId: preventionCapaActions.responsibleUserId,
+  }).from(preventionCapaActions).where(eq(preventionCapaActions.id, input.actionId)).limit(1)
+  if (before && input.responsibleUserId && input.responsibleUserId !== before.responsibleUserId && scopeAllows(args.scope, before.worksiteId)) {
+    await assertCapaResponsibleCanAct({ ...before, responsibleUserId: input.responsibleUserId })
+  }
+  const reconciled = await db.transaction(async (tx) => {
     const [current] = await tx.select().from(preventionCapaActions)
       .where(eq(preventionCapaActions.id, input.actionId)).limit(1)
     if (!current || !scopeAllows(args.scope, current.worksiteId)) {
@@ -1208,6 +1321,10 @@ export async function reconcileCapaAction(args: {
     }, tx)
     return updated
   })
+  if (before && reconciled.responsibleUserId && reconciled.responsibleUserId !== before.responsibleUserId) {
+    notifyAfterCommit(() => notifyCapaAssigned(reconciled, args.ctx.userId))
+  }
+  return reconciled
 }
 
 function capaStatusLabel(status: string) {
@@ -1227,7 +1344,7 @@ export async function buildCapaExport(args: {
   scope: WorksiteScope
   permissions: readonly string[]
 }): Promise<ReportData> {
-  const actions = await listCapaActions(args)
+  const actions = await listCapaActions({ ...args, viewerUserId: args.ctx.userId })
   const actionIds = actions.slice(0, 10_000).map((item) => item.id)
   const rowLimitApplied = actions.length > 10_000
   // Mismo rastro que el registro de incidentes (`buildIncidentRegisterExport`):

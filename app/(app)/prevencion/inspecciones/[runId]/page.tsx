@@ -57,7 +57,11 @@ export default async function InspeccionPage({ params }: { params: Promise<{ run
   // Responsables de la CAPA derivada: gente de la faena, no gente que sepa
   // ejecutar inspecciones. La guarda de esta pantalla ya la puso `canExecute`.
   const assignees = canExecute
-    ? await listWorksiteAssignableUsers({ worksiteId: detail.run.worksiteId, scope: access.scope })
+    ? await listWorksiteAssignableUsers({
+      worksiteId: detail.run.worksiteId,
+      scope: access.scope,
+      context: { sourceType: "inspection", sourceId: detail.run.id },
+    })
     : []
   // I-08: sólo se resuelve cuando el bloqueo aplica (misma condición que
   // `reviewBlocked` en el cliente) — `getUserIdsWithPermissionForWorksite`

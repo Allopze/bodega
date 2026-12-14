@@ -31,6 +31,7 @@ import {
 import { Field } from "@/components/ui/field"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
+import { capaAssigneeLabel, type CapaAssignee } from "@/lib/prevention/capa"
 import type { FindingInfo } from "./types"
 import { FindingEvidence } from "./inspection-evidence"
 
@@ -63,7 +64,7 @@ function OperationError({ operation }: { operation: { message: string; messageTo
 export function PreventiveActionsPanel({ runId, actions, assignees, editable, onVersion }: {
   runId: string
   actions: FindingInfo[]
-  assignees: { id: string; name: string }[]
+  assignees: CapaAssignee[]
   editable: boolean
   /** Recibe el resultado de registrar: trae la versión nueva de la ejecución. */
   onVersion?: (result: VersionResult) => void
@@ -98,7 +99,7 @@ export function PreventiveActionsPanel({ runId, actions, assignees, editable, on
     }}>
       <DialogHeader><DialogTitle>Acción preventiva</DialogTitle><DialogDescription>La acción quedará creada directamente en CAPA/PDTP con responsable y fecha de control.</DialogDescription></DialogHeader>
       <Field label="Acción acordada" required error={operation.fieldError("actionDescription")}><Textarea name="actionDescription" required minLength={10} maxLength={3000} /></Field>
-      <Field label="Responsable" required error={operation.fieldError("responsibleUserId")}><Select value={responsibleUserId} onValueChange={setResponsibleUserId}><SelectTrigger aria-label="Responsable de la acción"><SelectValue placeholder="Selecciona responsable" /></SelectTrigger><SelectContent>{assignees.map((person) => <SelectItem key={person.id} value={person.id}>{person.name}</SelectItem>)}</SelectContent></Select></Field>
+      <Field label="Responsable" required error={operation.fieldError("responsibleUserId")}><Select value={responsibleUserId} onValueChange={setResponsibleUserId}><SelectTrigger aria-label="Responsable de la acción"><SelectValue placeholder="Selecciona responsable" /></SelectTrigger><SelectContent>{assignees.map((person) => <SelectItem key={person.id} value={person.id} disabled={person.canAct === false}>{capaAssigneeLabel(person)}</SelectItem>)}</SelectContent></Select></Field>
       <Field label="Fecha de control" required error={operation.fieldError("targetDate")}><DatePicker value={targetDate} onChange={setTargetDate} /></Field>
       <OperationError operation={operation} />
       <DialogFooter><Button type="submit" loading={operation.pending} disabled={!responsibleUserId || !targetDate}>Crear acción CAPA</Button></DialogFooter>

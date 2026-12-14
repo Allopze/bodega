@@ -204,3 +204,45 @@ export function capaVerificationConflict(args: {
   if (!args.permissions.includes("prevention:capa:override_segregation")) return "blocked"
   return (args.segregationExceptionReason?.trim().length ?? 0) < 10 ? "needs_reason" : null
 }
+
+/**
+ * Quien puede ser responsable de una CAPA: el selector lista a toda la faena, pero marca
+ * (`canAct: false`) a quien no podría cumplirla, con el motivo, y lo ordena al final.
+ * `canAct` ausente se lee como «sí»: los llamadores que no lo calculan no cambian.
+ */
+export type CapaAssignee = { id: string; name: string; canAct?: boolean; reason?: string | null }
+
+export const CAPA_CANNOT_ACT_REASON = "no puede completar acciones CAPA en esta faena"
+
+/**
+ * Permisos con los que alguien cumple la CAPA (basta uno): completarla; si nace del PDTP,
+ * gestionar sus acciones; si nace de una inspección de un equipo, ejecutar la OT que la acredita.
+ */
+export function capaActPermissions(context: { sourceType?: string | null; equipment?: boolean } = {}): string[] {
+  return [
+    "prevention:capa:complete",
+    ...(context.sourceType === "pdtp" ? ["prevention:pdtp:action:manage"] : []),
+    ...(context.equipment ? ["mant:ot:execute"] : []),
+  ]
+}
+
+/** Primero quienes pueden cumplirla; el resto conserva el orden alfabético que traía. */
+export function orderCapaAssignees<T extends CapaAssignee>(list: readonly T[]): T[] {
+  return [...list.filter((item) => item.canAct !== false), ...list.filter((item) => item.canAct === false)]
+}
+
+/** Texto del selector: a quien no puede se le dice por qué. */
+export function capaAssigneeLabel(item: CapaAssignee): string {
+  return item.canAct === false ? `${item.name} · ${item.reason ?? CAPA_CANNOT_ACT_REASON}` : item.name
+}
+
+/**
+ * Quién ve solo lo suyo (AR-6): el que tiene `capa:view` y puede completar pero no
+ * gestiona, verifica, cierra ni concilia (el jefe de terreno). Ve y completa las CAPA donde es
+ * el responsable; las demás de su faena no existen para él.
+ */
+export function capaViewIsOwnOnly(permissions: readonly string[]): boolean {
+  if (!permissions.includes("prevention:capa:complete")) return false
+  return !["manage", "verify", "close", "reconcile", "override_segregation"]
+    .some((name) => permissions.includes(`prevention:capa:${name}`))
+}

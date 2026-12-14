@@ -52,7 +52,7 @@ export async function PreventionSection({ session, worksiteScope, worksiteIds, c
 
   const [capa, incidents, legal, risk, sstYear, envEvents, pdtpByWorksite, pdtpSummary] = await Promise.all([
     has("prevention:capa:view")
-      ? getCapaDashboardCounts({ scope: worksiteScope, permissions })
+      ? getCapaDashboardCounts({ scope: worksiteScope, permissions, viewerUserId: session.user.id })
       : Promise.resolve({ open: 0, overdue: 0, pendingVerification: 0, unreconciled: 0 }),
     has("prevention:incidents:view")
       ? getIncidentDashboardCounts({ ctx: { userId: session.user.id }, scope: worksiteScope, permissions })

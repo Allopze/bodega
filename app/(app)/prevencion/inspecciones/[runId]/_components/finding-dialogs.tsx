@@ -28,6 +28,7 @@ import { createFindingCapaAction } from "../../actions"
 import { Field } from "@/components/ui/field"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
+import { capaAssigneeLabel, type CapaAssignee } from "@/lib/prevention/capa"
 import type { FindingInfo } from "./types"
 
 /* ── Derivar hallazgo a CAPA ──────────────────────────────────────────────── */
@@ -48,7 +49,7 @@ import type { FindingInfo } from "./types"
  */
 export function CapaDialog({ finding, assignees, subjectIsVehicle = false, capaTargets = DEFAULT_CAPA_TARGETS, open, onOpenChange, trigger }: {
   finding: FindingInfo
-  assignees: { id: string; name: string }[]
+  assignees: CapaAssignee[]
   /** El sujeto de la inspección es un equipo: derivar abre además una OT en Mantención. */
   subjectIsVehicle?: boolean
   /** Plazos por criticidad vigentes, leídos por el servidor. */
@@ -128,7 +129,7 @@ export function CapaDialog({ finding, assignees, subjectIsVehicle = false, capaT
           {/* I-24: el único campo obligatorio del formulario iba después de uno
               opcional, y sin asterisco. */}
           <Field label="Responsable" required hint="Debe quedar una persona a cargo antes de derivar." error={operation.fieldError("responsibleUserId")}>
-            <Select value={responsibleUserId} onValueChange={setResponsibleUserId}><SelectTrigger aria-label="Responsable de la CAPA"><SelectValue placeholder="Selecciona responsable" /></SelectTrigger><SelectContent>{assignees.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent></Select><input type="hidden" name="responsibleUserId" value={responsibleUserId} />
+            <Select value={responsibleUserId} onValueChange={setResponsibleUserId}><SelectTrigger aria-label="Responsable de la CAPA"><SelectValue placeholder="Selecciona responsable" /></SelectTrigger><SelectContent>{assignees.map((item) => <SelectItem key={item.id} value={item.id} disabled={item.canAct === false}>{capaAssigneeLabel(item)}</SelectItem>)}</SelectContent></Select><input type="hidden" name="responsibleUserId" value={responsibleUserId} />
           </Field>
           <Field label="Medida inmediata" hint="Opcional." error={operation.fieldError("immediateMeasure")}>
             <Textarea name="immediateMeasure" maxLength={3000} />

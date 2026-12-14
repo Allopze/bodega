@@ -42,12 +42,17 @@ export default async function CapaDetailPage({ params }: { params: Promise<{ id:
   const scope = resolveWorksiteScope(session)
   let bundle
   try {
-    bundle = await getCapaActionBundle({ actionId: id, scope, permissions: session.user.permissions })
+    bundle = await getCapaActionBundle({ actionId: id, scope, permissions: session.user.permissions, viewerUserId: session.user.id })
   } catch {
     notFound()
   }
   const [users, worksites] = await Promise.all([
-    listAssignableCapaUsers({ worksiteId: bundle.action.worksiteId, scope, permissions: session.user.permissions }),
+    listAssignableCapaUsers({
+      worksiteId: bundle.action.worksiteId,
+      scope,
+      permissions: session.user.permissions,
+      context: { sourceType: bundle.action.sourceType, sourceId: bundle.action.sourceId },
+    }),
     listCapaWorksites({ scope, permissions: session.user.permissions }),
   ])
   const worksiteName = worksites.find((item) => item.id === bundle.action.worksiteId)?.name ?? bundle.action.worksiteId

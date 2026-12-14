@@ -155,7 +155,7 @@ export async function ResumenView({
     // Las dos alimentan la ranura de Riesgo. Ambas hacen `requirePermission`
     // adentro, así que el gate va afuera y no en un `catch`.
     canViewCapa
-      ? optionalBlock("acciones correctivas", getCapaDashboardCounts({ scope: worksiteScope, permissions: session.user.permissions }), { open: 0, overdue: 0, pendingVerification: 0, unreconciled: 0, immediateStop: 0 })
+      ? optionalBlock("acciones correctivas", getCapaDashboardCounts({ scope: worksiteScope, permissions: session.user.permissions, viewerUserId: session.user.id }), { open: 0, overdue: 0, pendingVerification: 0, unreconciled: 0, immediateStop: 0 })
       : Promise.resolve({ open: 0, overdue: 0, pendingVerification: 0, unreconciled: 0 }),
     canViewIncidents
       ? optionalBlock("incidentes", getIncidentDashboardCounts({ ctx: { userId: session.user.id }, scope: worksiteScope, permissions: session.user.permissions }), { totalOpen: 0, overdueNotifications: 0, fatalOrSerious: 0, pendingInvestigation: 0 })
