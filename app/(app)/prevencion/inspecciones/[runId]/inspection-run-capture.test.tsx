@@ -203,6 +203,29 @@ describe("el resultado se elige a un toque", () => {
   })
 })
 
+describe("«Todo conforme»", () => {
+  it("la sección marca sólo lo vacío, deja la excepción y Deshacer devuelve lo marcado", async () => {
+    await montar()
+    elegir("Guantes", "No cumple")
+    fireEvent.click(screen.getByRole("button", { name: /Marcar la sección como conforme \(2\)/ }))
+
+    expect(within(grupo("Casco")).getByRole("radio", { name: "Cumple" })).toBeChecked()
+    expect(within(grupo("Lentes")).getByRole("radio", { name: "Cumple" })).toBeChecked()
+    expect(within(grupo("Guantes")).getByRole("radio", { name: "No cumple" })).toBeChecked()
+
+    fireEvent.click(screen.getByRole("button", { name: /Deshacer \(2\)/ }))
+    expect(within(grupo("Casco")).getByRole("radio", { name: "Cumple" })).not.toBeChecked()
+    expect(within(grupo("Guantes")).getByRole("radio", { name: "No cumple" })).toBeChecked()
+  })
+
+  it("el global incluye las celdas «Usa» y «Estado» de una prenda de EPP", async () => {
+    await montar({ sections: [{ id: "sec-1", title: "Uso y estado de EPP", items: [CELDA_USO, CELDA_ESTADO] }] })
+    fireEvent.click(screen.getByRole("button", { name: /^Todo conforme \(2\)/ }))
+    expect(within(grupo("Zapato: usa")).getByRole("radio", { name: "Sí" })).toBeChecked()
+    expect(within(grupo("Zapato: estado")).getByRole("radio", { name: "Bueno" })).toBeChecked()
+  })
+})
+
 describe("la zona de motivo", () => {
   it("se abre sola al elegir «No cumple», lo dice en el resumen y no roba el foco", async () => {
     await montar()

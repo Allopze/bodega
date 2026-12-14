@@ -5,12 +5,13 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { runStatusBadgeVariant } from "@/lib/prevention/inspections"
 import { inspectionTaskStatusLabel } from "@/lib/prevention/inspection-list-query"
+import { BulkConformButtons, type BulkConformModel } from "./bulk-conform"
 import { buildRunFacts, FactLabel, type RunFactId, type RunFactsModel } from "./run-facts"
 import { RunProgress, type RunProgressModel } from "./run-progress"
 import type { RunViewModel } from "./run-view-types"
 import { Card } from "@/components/ui/card"
 
-export type RunWorkHeaderModel = RunFactsModel & RunProgressModel & Pick<RunViewModel, "geo">
+export type RunWorkHeaderModel = RunFactsModel & RunProgressModel & BulkConformModel & Pick<RunViewModel, "geo">
 
 /** Lo que ya está en la cabecera (o tiene su propio control) y no se repite entre los demás datos. */
 const SHOWN_ELSEWHERE: ReadonlySet<RunFactId> = new Set(["status", "worksite", "subject", "assignee", "location"])
@@ -50,6 +51,7 @@ export function RunWorkHeader({ model, onDeclare }: { model: RunWorkHeaderModel;
       </div>
 
       <RunProgress model={model} />
+      <BulkConformButtons model={model} className="mt-2 flex flex-wrap items-center gap-2" />
 
       <details className="group text-sm">
         <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center font-medium md:min-h-9 [&::-webkit-details-marker]:hidden">

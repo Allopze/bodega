@@ -49,6 +49,18 @@ export function useNotesDisclosure(needsAttention: boolean) {
   return { open, setOpen }
 }
 
+/**
+ * «Ya lo intentó»: sube al salir del comentario o cuando el guardado rechaza la
+ * fila, y NO vuelve a bajar (monótono): un motivo que se corrige y se borra otra
+ * vez no debe volver a pintarse como si nada hubiera pasado.
+ */
+export function useReasonAttempted(rejected: boolean) {
+  const [touched, setTouched] = React.useState(false)
+  if (rejected && !touched) setTouched(true)
+  const markAttempted = React.useCallback(() => setTouched(true), [])
+  return { attempted: touched, markAttempted }
+}
+
 /** Lo que dice el pliegue cerrado: qué falta, qué hay o qué se puede agregar. */
 export function notesSummary(args: {
   reasonMissing: boolean
@@ -96,7 +108,7 @@ export function NotesDisclosure({ open, onOpenChange, summary, attention, childr
  * puntúa), las fotos y «Quitar respuesta».
  */
 export function ItemNoteFields({
-  item, sectionId, label, comment, answered, answerId, evidence, heldReason, onUpdate, ensureAnswerId, onEvidenceChange, onPhotoCount,
+  item, sectionId, label, comment, answered, answerId, evidence, heldReason, onUpdate, onCommentBlur, ensureAnswerId, onEvidenceChange, onPhotoCount,
 }: {
   item: ItemInfo
   sectionId: string
@@ -109,6 +121,8 @@ export function ItemNoteFields({
   evidence: ItemEvidenceList | undefined
   heldReason: HeldRow["reason"] | null
   onUpdate: UpdateItemDraft
+  /** Al salir del comentario: la persona ya pudo escribir el motivo. */
+  onCommentBlur?: () => void
   ensureAnswerId: (key: string) => Promise<string>
   onEvidenceChange: (key: string, count: number) => void
   /** Avisa la cuenta de fotos tras subir o quitar una: el resumen del pliegue la muestra. */
@@ -123,6 +137,7 @@ export function ItemNoteFields({
         <Textarea
           value={comment}
           onChange={(event) => onUpdate(sectionId, item.id, { comment: event.target.value })}
+          onBlur={onCommentBlur}
           rows={2}
           aria-label={`Comentario de ${item.label}`}
           data-item-comment=""

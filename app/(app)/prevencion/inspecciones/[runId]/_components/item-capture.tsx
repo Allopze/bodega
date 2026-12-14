@@ -11,10 +11,11 @@ import {
   NotesDisclosure,
   notesSummary,
   useNotesDisclosure,
+  useReasonAttempted,
   usePhotoCounts,
   type ItemEvidenceList,
 } from "./item-notes"
-import { draftKey, reasonIsMissing } from "./run-view-helpers"
+import { draftKey, reasonIsMissing, reasonProblemTone } from "./run-view-helpers"
 import type { ItemInfo } from "./types"
 
 /**
@@ -27,8 +28,10 @@ export function itemProblemText(args: {
   result: string
   comment: string
   heldProblem: string | null
+  /** La persona ya lo intentó (salió del comentario o el guardado lo rechazó): recién ahí «Falta el motivo» es un error. */
+  attempted: boolean
 }): string | null {
-  if (args.scorable && reasonIsMissing(args)) return `Falta el motivo: escribe al menos ${ANSWER_COMMENT_MIN_LENGTH} caracteres.`
+  if (args.scorable && reasonProblemTone(args) === "error") return `Falta el motivo: escribe al menos ${ANSWER_COMMENT_MIN_LENGTH} caracteres.`
   return args.heldProblem
 }
 
@@ -77,7 +80,9 @@ export const ItemCapture = React.memo(function ItemCapture({
   const serverPhotoCount = evidence?.length ?? 0
   const photoCount = photos.countOf(key, serverPhotoCount)
   const reasonMissing = scorable && reasonIsMissing({ result, comment })
-  const problem = itemProblemText({ scorable, result, comment, heldProblem }) ?? valueProblem
+  const reasonAttempt = useReasonAttempted(heldReason !== null)
+  const attempted = reasonAttempt.attempted
+  const problem = itemProblemText({ scorable, result, comment, heldProblem, attempted }) ?? valueProblem
   const problemId = `item-problema-${React.useId()}`
   // Se abre solo cuando la respuesta exige motivo, o hay fotos que quitar para poder dejarla «Sin responder».
   const disclosure = useNotesDisclosure(reasonMissing || heldReason === "unanswer_with_photos")
@@ -109,7 +114,7 @@ export const ItemCapture = React.memo(function ItemCapture({
         <NotesDisclosure
           open={disclosure.open}
           onOpenChange={disclosure.setOpen}
-          attention={reasonMissing}
+          attention={reasonMissing && attempted}
           summary={notesSummary({ reasonMissing, hasComment: scorable && comment.trim().length > 0, photoCount, canComment: scorable })}
         >
           <ItemNoteFields
@@ -121,6 +126,7 @@ export const ItemCapture = React.memo(function ItemCapture({
             evidence={evidence}
             heldReason={heldReason}
             onUpdate={onUpdate}
+            onCommentBlur={reasonAttempt.markAttempted}
             ensureAnswerId={ensureAnswerId}
             onEvidenceChange={onEvidenceChange}
             onPhotoCount={(photoKey, count) => photos.record(photoKey, serverPhotoCount, count)}

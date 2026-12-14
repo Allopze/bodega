@@ -1,5 +1,6 @@
 import {
   ANSWER_COMMENT_MIN_LENGTH,
+  inspectionKindAllowsBulkConforming,
   type CompletionBlocker,
 } from "@/lib/prevention/inspections"
 import type { HeldRow } from "@/lib/prevention/inspection-capture"
@@ -25,6 +26,18 @@ export function resultNeedsReason(result: string): boolean {
 /** ¿El ítem exige un motivo y todavía no lo tiene (o es más corto que el mínimo)? */
 export function reasonIsMissing(draft: { result: string; comment: string }): boolean {
   return resultNeedsReason(draft.result) && draft.comment.trim().length < ANSWER_COMMENT_MIN_LENGTH
+}
+
+/**
+ * Cómo se dice que falta el motivo. Fuente única de «Falta el motivo»: antes de
+ * que la persona lo intente (salir del comentario, guardar o declarar) la
+ * pantalla sólo lo pide en neutro («Motivo obligatorio», el pliegue abierto);
+ * recién entonces es error. `attempted` sólo sube (ver `useReasonAttempted`).
+ */
+export type ReasonTone = "none" | "pending" | "error"
+export function reasonProblemTone(args: { result: string; comment: string; attempted: boolean }): ReasonTone {
+  if (!reasonIsMissing(args)) return "none"
+  return args.attempted ? "error" : "pending"
 }
 
 /**
@@ -260,4 +273,26 @@ export function sectionProgressById(
     }
   }
   return progress
+}
+
+/* ── «Todo conforme» ────────────────────────────────────────────────────────
+ * Rellena SÓLO lo que sigue sin responder y admite «conforme»; incluye las
+ * celdas «Usa» y «Estado» de cada prenda de EPP (son ítems de la sección). Lo
+ * ya marcado —y toda excepción— queda como está.
+ */
+export function bulkConformingTargets(
+  sections: readonly { id: string; items: readonly ItemInfo[] }[],
+  drafts: Readonly<Record<string, Pick<Draft, "result">>>,
+  sectionId?: string,
+): { sectionId: string; itemId: string }[] {
+  const targets: { sectionId: string; itemId: string }[] = []
+  for (const section of sections) {
+    if (sectionId !== undefined && section.id !== sectionId) continue
+    for (const item of section.items) {
+      if (!inspectionKindAllowsBulkConforming(item.kind)) continue
+      if (drafts[draftKey(section.id, item.id)]?.result) continue
+      targets.push({ sectionId: section.id, itemId: item.id })
+    }
+  }
+  return targets
 }

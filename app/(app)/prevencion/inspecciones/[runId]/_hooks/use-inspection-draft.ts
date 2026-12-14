@@ -47,6 +47,13 @@ export interface ParticipantDraft {
 
 type DraftMap = Record<string, Draft>
 
+/** Lo que «Todo conforme» pisó, para poder deshacerlo: el borrador de antes y el que quedó. */
+export interface BulkUndo {
+  /** La sección que lo pidió; `null` = el «Todo conforme» global. */
+  scope: string | null
+  entries: { key: string; previous: Draft | undefined; applied: Draft }[]
+}
+
 const EMPTY_DRAFT: Draft = { result: "", comment: "", value: "", needsConfirmation: false }
 
 /** El borrador que corresponde a lo que el servidor ya tiene. */
@@ -196,18 +203,70 @@ export function useInspectionDraft({
     setCoordsState(next)
   }, [])
 
-  const update = React.useCallback((sectionId: string, itemId: string, patch: Partial<Draft>) => {
-    const key = captureKey(sectionId, itemId)
-    const base = draftsRef.current[key] ?? EMPTY_DRAFT
-    // Responder el ítem lo ratifica: si la persona eligió el resultado, ya
-    // miró la celda. Editar sólo el comentario no basta.
-    const confirmedByAnswering = patch.result !== undefined
-    setDrafts({
-      ...draftsRef.current,
-      [key]: { ...base, ...patch, needsConfirmation: confirmedByAnswering ? false : base.needsConfirmation },
-    })
+  /**
+   * Aplica varios parches con UN solo `bump`: «Todo conforme» sobre 60 ítems no
+   * debe disparar 60 ciclos de autoguardado. Responder un ítem lo ratifica: si
+   * la persona eligió el resultado, ya miró la celda. Editar sólo el comentario
+   * no basta.
+   */
+  const fillMany = React.useCallback((entries: readonly { sectionId: string; itemId: string; patch: Partial<Draft> }[]) => {
+    if (entries.length === 0) return
+    const next = { ...draftsRef.current }
+    for (const { sectionId, itemId, patch } of entries) {
+      const key = captureKey(sectionId, itemId)
+      const base = next[key] ?? EMPTY_DRAFT
+      next[key] = { ...base, ...patch, needsConfirmation: patch.result !== undefined ? false : base.needsConfirmation }
+    }
+    setDrafts(next)
     bump()
   }, [setDrafts, bump])
+
+  const update = React.useCallback((sectionId: string, itemId: string, patch: Partial<Draft>) => {
+    fillMany([{ sectionId, itemId, patch }])
+  }, [fillMany])
+
+  /**
+   * «Todo conforme»: marca «conforme» sólo los ítems que siguen sin responder
+   * (se vuelve a mirar el borrador vigente, no el del render) y guarda cómo
+   * estaban para el Deshacer. `scope` es la sección que lo pidió, o `null` si
+   * fue el global: el Deshacer se ofrece donde se pidió.
+   */
+  const [bulkUndo, setBulkUndo] = React.useState<BulkUndo | null>(null)
+  const conformMany = React.useCallback((targets: readonly { sectionId: string; itemId: string }[], scope: string | null) => {
+    const before = draftsRef.current
+    const empty = targets.filter((target) => (before[captureKey(target.sectionId, target.itemId)]?.result ?? "") === "")
+    if (empty.length === 0) return 0
+    fillMany(empty.map((target) => ({ ...target, patch: { result: "conforming" as const } })))
+    setBulkUndo({
+      scope,
+      entries: empty.map((target) => {
+        const key = captureKey(target.sectionId, target.itemId)
+        return { key, previous: before[key], applied: draftsRef.current[key]! }
+      }),
+    })
+    return empty.length
+  }, [fillMany])
+
+  /** Deshace «Todo conforme» sólo en lo que nadie tocó después; devuelve cuántos ítems volvieron atrás. */
+  const undoBulk = React.useCallback(() => {
+    if (!bulkUndo) return 0
+    const next = { ...draftsRef.current }
+    let restored = 0
+    for (const { key, previous, applied } of bulkUndo.entries) {
+      const current = next[key]
+      if (!current || current.result !== applied.result || current.comment !== applied.comment
+        || current.value !== applied.value || current.needsConfirmation !== applied.needsConfirmation) continue
+      if (previous) next[key] = previous
+      else delete next[key]
+      restored += 1
+    }
+    setBulkUndo(null)
+    if (restored > 0) {
+      setDrafts(next)
+      bump()
+    }
+    return restored
+  }, [bulkUndo, setDrafts, bump])
 
   /** Ratifica lo que leyó la máquina sin cambiar la respuesta. */
   const confirmRead = React.useCallback((sectionId: string, itemId: string) => {
@@ -414,6 +473,10 @@ export function useInspectionDraft({
     draftsRef,
     setDrafts,
     update,
+    fillMany,
+    conformMany,
+    undoBulk,
+    bulkUndo,
     confirmRead,
     closing,
     closingRef,

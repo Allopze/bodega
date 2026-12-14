@@ -42,6 +42,8 @@ interface SignatureCaptureProps {
   defaultSignerName?: string
   /** Si el nombre se puede corregir (no cuando viene del padrón). */
   signerNameEditable?: boolean
+  /** Quien registra (sesión): ofrece «Soy yo» para poner su nombre con un toque, sin precargarlo. */
+  suggestedSignerName?: string
   /** Ofrecer «No pudo firmar». */
   allowUnable?: boolean
   disabled?: boolean
@@ -66,6 +68,7 @@ export function SignatureCapture({
   title,
   defaultSignerName = "",
   signerNameEditable = true,
+  suggestedSignerName = "",
   allowUnable = true,
   disabled = false,
   uploadUrl = "/api/prevencion/firmas",
@@ -156,6 +159,12 @@ export function SignatureCapture({
       <Field label="Nombre de quien firma">
         <Input value={signerName} onChange={(event) => setSignerName(event.target.value)} readOnly={!signerNameEditable} autoComplete="off" />
       </Field>
+
+      {signerNameEditable && suggestedSignerName.trim() && signerName.trim() !== suggestedSignerName.trim() && (
+        <Button type="button" size="sm" variant="ghost" className="-mt-2 min-h-11 w-fit sm:min-h-0" onClick={() => setSignerName(suggestedSignerName.trim())}>
+          Soy yo ({suggestedSignerName.trim()})
+        </Button>
+      )}
 
       {method === "pantalla" && (
         saved ? (

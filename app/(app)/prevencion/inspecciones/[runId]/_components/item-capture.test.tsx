@@ -176,6 +176,22 @@ describe("ItemCapture — comentario y foto plegados", () => {
     expect(problem.className).toContain("text-[var(--color-danger-ink)]")
   })
 
+  it("al tocar «No cumple» el motivo se pide en neutro: «Falta el motivo» no aparece antes de intentarlo", () => {
+    renderItem({ result: "non_conforming" })
+    expect(screen.queryByText(/Falta el motivo/)).toBeNull()
+    expect(within(details()).getByText("Motivo obligatorio")).toBeInTheDocument()
+  })
+
+  it("al salir del comentario sin motivo pasa a error y no vuelve a neutro (monótono)", () => {
+    const view = renderItem({ result: "non_conforming" })
+    fireEvent.blur(screen.getByLabelText("Comentario de Casco de seguridad"))
+    expect(screen.getByText(/Falta el motivo/)).toBeInTheDocument()
+    view.rerenderWith({ comment: "Sin cierre lateral" })
+    expect(screen.queryByText(/Falta el motivo/)).toBeNull()
+    view.rerenderWith({ comment: "" })
+    expect(screen.getByText(/Falta el motivo/)).toBeInTheDocument()
+  })
+
   it("al escribir el motivo el resumen pasa a «Comentario» y el pliegue no se cierra solo", () => {
     const view = renderItem({ result: "non_conforming" })
     view.rerenderWith({ comment: "Sin cierre lateral" })
@@ -326,7 +342,7 @@ describe("MatrixRowCapture — una prenda, dos dimensiones", () => {
   })
 
   it("el problema de una dimensión se dice junto a esa dimensión", () => {
-    renderRow([cell(USA), cell(ESTADO, { result: "non_conforming" })])
+    renderRow([cell(USA), cell(ESTADO, { result: "non_conforming", heldReason: "invalid", heldProblem: "x" })])
     expect(screen.getByRole("radiogroup", { name: "Resultado de Casco: estado" })).toHaveAccessibleDescription("Falta el motivo: escribe al menos 3 caracteres.")
     expect(screen.getByRole("radiogroup", { name: "Resultado de Casco: usa" })).not.toHaveAccessibleDescription()
   })

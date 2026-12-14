@@ -42,7 +42,7 @@ function useStableCaptureCallbacks(channel: RunSaveChannel) {
  * El diálogo de «Declarar ejecutada» se monta aquí UNA vez y lo abren dos
  * botones: el de la cabecera (escritorio) y el de la barra fija (teléfono).
  */
-export function RunCaptureView({ model }: { model: RunViewModel }) {
+export function RunCaptureView({ model, currentUserName = "" }: { model: RunViewModel; currentUserName?: string }) {
   const {
     run, sections, documents, closingAct, closing, canIngest, physicalSourceRequired, channel, inspectionDraft, drafts, completion, jumpToItem,
   } = model
@@ -109,7 +109,7 @@ export function RunCaptureView({ model }: { model: RunViewModel }) {
         {!physicalSourceRequired && canIngest && <SourceFormUpload runId={run.id} hasDocuments={documents.length > 0} />}
 
         {closingAct && (
-          <ClosingActForm closingAct={closingAct} closing={closing} updateClosing={inspectionDraft.updateClosing} />
+          <ClosingActForm closingAct={closingAct} closing={closing} updateClosing={inspectionDraft.updateClosing} currentUserName={currentUserName} />
         )}
       </fieldset>
 

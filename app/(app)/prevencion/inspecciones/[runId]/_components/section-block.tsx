@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { BulkConformButtons, type BulkConformModel } from "./bulk-conform"
 import { ItemCapture } from "./item-capture"
 import type { UpdateItemDraft } from "./item-answer-control"
 import { MatrixRowCapture, type MatrixCellState } from "./matrix-row-capture"
@@ -9,7 +10,7 @@ import { draftKey, EMPTY_DRAFT, groupSectionItems, type SectionProgress } from "
 import type { RunViewModel } from "./run-view-types"
 import type { ItemInfo, SectionInfo } from "./types"
 
-export type SectionBlockModel = Pick<RunViewModel, "drafts" | "requiredKeys" | "heldByKey" | "channel">
+export type SectionBlockModel = Pick<RunViewModel, "drafts" | "requiredKeys" | "heldByKey" | "channel"> & BulkConformModel
 
 /** Los manejadores que el ítem usa: estables, para que su `React.memo` corte el repintado. */
 export interface CaptureHandlers {
@@ -59,7 +60,10 @@ export function SectionBlock({ section, sectionIndex, sectionCount, progress, mo
       {sectionCount > 1 && (
         <p className="text-eyebrow tabular-nums">Sección {sectionIndex + 1} de {sectionCount} · {progress.answered} de {progress.total}</p>
       )}
-      <h2 id={`section-title-${section.id}`} className="text-h2">{section.title}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h2 id={`section-title-${section.id}`} className="text-h2">{section.title}</h2>
+        <BulkConformButtons model={model} sectionId={section.id} />
+      </div>
       <ul className="mt-2 divide-y divide-[var(--color-border)]">
         {blocks.map((block, blockIndex) => {
           if (block.kind === "matrix") {

@@ -12,6 +12,7 @@ import {
   NotesDisclosure,
   notesSummary,
   useNotesDisclosure,
+  useReasonAttempted,
   usePhotoCounts,
   type ItemEvidenceList,
 } from "./item-notes"
@@ -78,6 +79,7 @@ export const MatrixRowCapture = React.memo(function MatrixRowCapture({
   const reasonMissing = cells.some((cell) => fieldKindIsScorable(cell.item.kind) && reasonIsMissing(cell))
   const needsAttention = reasonMissing || cells.some((cell) => cell.heldReason === "unanswer_with_photos")
   const disclosure = useNotesDisclosure(needsAttention)
+  const reasonAttempt = useReasonAttempted(cells.some((cell) => cell.heldReason !== null))
   const photoCount = cells.reduce(
     (sum, cell) => sum + photos.countOf(draftKey(sectionId, cell.item.id), cell.evidence?.length ?? 0),
     0,
@@ -92,7 +94,7 @@ export const MatrixRowCapture = React.memo(function MatrixRowCapture({
           {cells.map((cell) => {
             const key = draftKey(sectionId, cell.item.id)
             const scorable = fieldKindIsScorable(cell.item.kind)
-            const problem = itemProblemText({ scorable, result: cell.result, comment: cell.comment, heldProblem: cell.heldProblem })
+            const problem = itemProblemText({ scorable, result: cell.result, comment: cell.comment, heldProblem: cell.heldProblem, attempted: reasonAttempt.attempted })
             const problemId = `${problemIdBase}-${cell.item.id}`
             return (
               <div key={cell.item.id} id={`item-${key}`} className="scroll-mt-28 space-y-1.5">
@@ -123,7 +125,7 @@ export const MatrixRowCapture = React.memo(function MatrixRowCapture({
         <NotesDisclosure
           open={disclosure.open}
           onOpenChange={disclosure.setOpen}
-          attention={reasonMissing}
+          attention={reasonMissing && reasonAttempt.attempted}
           summary={notesSummary({ reasonMissing, hasComment, photoCount, canComment: cells.some((cell) => fieldKindIsScorable(cell.item.kind)) })}
         >
           <div className="grid gap-3 md:grid-cols-2 md:gap-4">
@@ -139,6 +141,7 @@ export const MatrixRowCapture = React.memo(function MatrixRowCapture({
                 evidence={cell.evidence}
                 heldReason={cell.heldReason}
                 onUpdate={onUpdate}
+                onCommentBlur={reasonAttempt.markAttempted}
                 ensureAnswerId={ensureAnswerId}
                 onEvidenceChange={onEvidenceChange}
                 onPhotoCount={(photoKey, count) => photos.record(photoKey, cell.evidence?.length ?? 0, count)}
