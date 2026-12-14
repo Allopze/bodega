@@ -40,6 +40,7 @@ import { pdtpProgramStatusLabel } from "@/lib/prevention/pdtp"
 import { CreatePdtpRevisionButton } from "./[programId]/create-pdtp-revision-button"
 import { Callout } from "@/components/ui/callout"
 import { getPdtpOperationalYears } from "@/lib/services/pdtp/operational-years"
+import { loadPdtpEmptyReason } from "@/lib/services/pdtp/empty-reason"
 
 export const metadata: Metadata = { title: "Panel de cumplimiento (PDTP SG-SST)" }
 
@@ -195,6 +196,19 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
   const openActionsCount = actions.filter((a) => isPdtpActionOpen(a.estado)).length
   const overdueActionsCount = actions.filter((a) => a.vencida).length
   const executedCount = indicators?.annual.executed ?? 0
+  // PD-2 (A12): un borrador, un programa esperando firma o uno sin ejecuciones
+  // aprobadas dicen por qué marcan 0 y quién lo resuelve, en vez de dibujar
+  // los mismos mosaicos en cero.
+  const emptyReason = focusProgram
+    ? await loadPdtpEmptyReason({
+        year,
+        program: focusProgram,
+        planned: indicators?.annual.planned ?? 0,
+        executed: executedCount,
+        pendingExecutions: pendingApprovalCount,
+        viewerPermissions: session.user.permissions,
+      })
+    : null
   const pendingCount = Math.max(0, (currentMonthData?.planned ?? 0) - (currentMonthData?.executed ?? 0))
   // Expone cuántas de las pendientes del mes vigente no tienen NINGUNA
   // ejecución aprobada (distinto de "no llegó al 100%"). Desde PREV-C02 cada
@@ -366,6 +380,17 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
         )
       ) : (
         <div className="space-y-6">
+          {emptyReason && (
+            <Callout tone="warning" title={emptyReason.title} id="pdtp-empty-reason">
+              {emptyReason.detail}
+              {emptyReason.href && emptyReason.hrefLabel && (
+                <>
+                  {" "}
+                  <Link href={emptyReason.href} className="font-medium underline">{emptyReason.hrefLabel}</Link>
+                </>
+              )}
+            </Callout>
+          )}
           {/* 4 Tiles KPI Principales */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <KpiCard

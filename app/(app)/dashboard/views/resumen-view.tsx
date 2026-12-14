@@ -148,7 +148,7 @@ export async function ResumenView({
      * este `Promise.all` y reemplazaba el tablero entero por el límite de error.
      */
     canViewPdtp
-      ? optionalBlock("cumplimiento PDTP", loadPdtpComplianceSummary(worksiteIds), null)
+      ? optionalBlock("cumplimiento PDTP", loadPdtpComplianceSummary(worksiteIds, session.user.permissions), null)
       : Promise.resolve(null),
     canViewPdtp ? optionalBlock("programa PDTP vigente", getActivePdtpProgram(pdtpYear), null) : Promise.resolve(null),
     canViewPdtp ? optionalBlock("programas PDTP", listPdtpPrograms(), []) : Promise.resolve([]),
@@ -278,6 +278,14 @@ export async function ResumenView({
                 expectedPercent={pdtpSummary.expectedPercent === null ? null : Math.round(pdtpSummary.expectedPercent * 100)}
                 targetPercent={Math.round(pdtpSummary.target * 100)}
               />
+              {/* PD-2 (A12): un 0 % sin causa se lee como incumplimiento; dice si es
+                  borrador, una firma pendiente o que nadie ha ejecutado. */}
+              {pdtpSummary.emptyReason ? (
+                <p className="px-4 pb-3 text-xs text-[var(--color-text-muted)]" data-testid="pdtp-empty-reason">
+                  <strong className="font-semibold text-[var(--color-warning-ink)]">{pdtpSummary.emptyReason.title}.</strong>{" "}
+                  {pdtpSummary.emptyReason.detail}
+                </p>
+              ) : null}
             </ChartFrame>
           </Link>
         ) : canViewPdtp ? (
@@ -287,12 +295,16 @@ export async function ResumenView({
               align="start"
               className="px-0 py-2"
               title={pdtpSummary
-                ? `El programa ${pdtpYear} no tiene avance acreditado`
+                ? pdtpSummary.emptyReason?.title ?? `El programa ${pdtpYear} no tiene avance acreditado`
                 : `No hay un programa activo para ${pdtpYear}`}
               description={pdtpSummary
-                ? "El cumplimiento aparece cuando se acredite la primera actividad."
+                ? pdtpSummary.emptyReason?.detail ?? "El cumplimiento aparece cuando se acredite la primera actividad."
                 : "Crea o activa un programa para visualizar el avance preventivo desde acá."}
-              action={canManagePdtp && !pdtpSummary ? (
+              action={pdtpSummary?.emptyReason?.href && pdtpSummary.emptyReason.hrefLabel ? (
+                <Button asChild size="sm" variant="secondary">
+                  <Link href={pdtpSummary.emptyReason.href}>{pdtpSummary.emptyReason.hrefLabel}</Link>
+                </Button>
+              ) : canManagePdtp && !pdtpSummary ? (
                 <Button asChild size="sm">
                   <Link href="/prevencion/pdtp/nuevo">
                     <Plus size={13} />

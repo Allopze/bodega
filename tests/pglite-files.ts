@@ -279,6 +279,7 @@ export const pgliteTestFiles = [
   "lib/__tests__/pdtp-action-plan.test.ts",
   "lib/__tests__/pdtp-fulfillment.test.ts",
   "lib/__tests__/pdtp-lifecycle-instrument-gate.test.ts",
+  "lib/__tests__/pdtp-approval-notices-pglite.test.ts",
   // Red de caracterización del rediseño "bandeja de habilitación": afirma el
   // conjunto exacto de (n, status) que emite la compuerta, que es lo que el
   // índice unificado de instrumentos no puede mover.

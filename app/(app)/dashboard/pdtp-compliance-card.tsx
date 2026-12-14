@@ -6,6 +6,9 @@ import { listPendingPdtpExecutions } from "@/lib/services/prevention-pdtp"
 import { getPdtpComplianceIndicatorsForScope, getPdtpYearComplianceIndicators } from "@/lib/services/pdtp/compliance"
 import { currentPdtpPeriod, pdtpReferencePeriodForYear } from "@/lib/services/pdtp/period"
 import { getPdtpOperationalYears } from "@/lib/services/pdtp/operational-years"
+import { loadPdtpProgramForYearForRequest } from "@/lib/services/pdtp/request-cache"
+import { loadPdtpEmptyReason } from "@/lib/services/pdtp/empty-reason"
+import type { PdtpEmptyReason } from "@/lib/prevention/pdtp/empty-reason"
 import { DASHBOARD_GLOSSARY } from "./dashboard-glossary"
 
 type PdtpComplianceCardProps = {
@@ -41,6 +44,12 @@ type PdtpComplianceCardProps = {
    * versión anterior.
    */
   versionLabels?: string[]
+  /**
+   * PD-2 (A12): por qué el avance está en «—» o en 0 % (borrador, esperando una
+   * firma, sin actividades, sin ejecuciones aprobadas). `null` con avance
+   * acreditado.
+   */
+  emptyReason?: PdtpEmptyReason | null
 }
 
 /**
@@ -72,6 +81,7 @@ export function PdtpComplianceCard(props: PdtpComplianceCardProps) {
     month,
     week,
     versionLabels,
+    emptyReason,
   } = props
   const targetPct = Math.round(target * 100)
   const value = percent === null ? 0 : Math.round(percent * 100)
@@ -174,6 +184,23 @@ export function PdtpComplianceCard(props: PdtpComplianceCardProps) {
         )}
       </div>
     </Link>
+    {emptyReason ? (
+      /* Fuera del enlace de la tarjeta: lleva su propio enlace a quien lo corrige. */
+      <div className="px-5 pb-4 text-xs text-[var(--color-text-muted)]" data-testid="pdtp-empty-reason">
+        <p>
+          <strong className="font-semibold text-[var(--color-warning-ink)]">{emptyReason.title}.</strong>{" "}
+          {emptyReason.detail}
+        </p>
+        {emptyReason.href && emptyReason.hrefLabel ? (
+          <Link
+            href={emptyReason.href}
+            className="mt-1 inline-flex min-h-6 items-center font-semibold text-[var(--color-primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+          >
+            {emptyReason.hrefLabel}
+          </Link>
+        ) : null}
+      </div>
+    ) : null}
     {closingYear ? (
       <Link
         href={`/prevencion/pdtp?anio=${closingYear}`}
@@ -186,7 +213,7 @@ export function PdtpComplianceCard(props: PdtpComplianceCardProps) {
   )
 }
 
-export async function loadPdtpComplianceSummary(worksiteIds: string[]) {
+export async function loadPdtpComplianceSummary(worksiteIds: string[], viewerPermissions?: readonly string[]) {
   const today = currentPdtpPeriod()
   /*
    * PREV-C03.7: el año del tablero es el operativo, no el civil. En enero,
@@ -220,6 +247,16 @@ export async function loadPdtpComplianceSummary(worksiteIds: string[]) {
     .slice(0, period.month)
     .reduce((sum, entry) => sum + entry.planned, 0)
   const expectedPercent = planned > 0 ? plannedThroughCurrentMonth / planned : null
+  // PD-2 (A12): con avance acreditado no cuesta nada (devuelve null sin consultar);
+  // en «—» o en 0 % dice la causa y quién la resuelve.
+  const emptyReason = await loadPdtpEmptyReason({
+    year: period.year,
+    program: await loadPdtpProgramForYearForRequest(period.year),
+    planned,
+    executed,
+    pendingExecutions: pending.length,
+    viewerPermissions,
+  })
   const variancePercent = indicators.annual.percent !== null && expectedPercent !== null
     ? Math.round((indicators.annual.percent - expectedPercent) * 10_000) / 100
     : null
@@ -241,5 +278,6 @@ export async function loadPdtpComplianceSummary(worksiteIds: string[]) {
     month: period.month,
     week: period.week,
     versionLabels: (indicators.versions ?? []).map((version) => `v${version.version}`),
+    emptyReason,
   } satisfies PdtpComplianceCardProps
 }

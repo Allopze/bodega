@@ -30,6 +30,8 @@ export interface PermissionHoldersResult {
   holders: PermissionHolder[]
   /** Personas distintas de `excludeUserId`: si es 0, nadie más puede aprobar. */
   othersCount: number
+  /** Titulares activos que `excludeUserIds` dejó fuera (p. ej. por segregación): con ellos y sin otros, «nadie puede». */
+  excludedCount: number
 }
 
 export async function listPermissionHolders(args: {
@@ -37,6 +39,11 @@ export async function listPermissionHolders(args: {
   worksiteId?: string | null
   /** Quien mira la pantalla: no cuenta como «otro» aprobador. */
   excludeUserId?: string | null
+  /**
+   * Quienes tienen el permiso pero no pueden resolver ESTA tarea (segregación de funciones):
+   * no se nombran ni cuentan. Distinto de `excludeUserId`, que sólo quita a quien mira.
+   */
+  excludeUserIds?: readonly string[]
   limit?: number
 }): Promise<PermissionHoldersResult> {
   const ids = args.worksiteId
@@ -47,7 +54,7 @@ export async function listPermissionHolders(args: {
     SYSTEM_PERMISSIONS.find((permission) => permission.name === args.permission)?.description ?? null
 
   if (ids.length === 0) {
-    return { permission: args.permission, permissionDescription, holders: [], othersCount: 0 }
+    return { permission: args.permission, permissionDescription, holders: [], othersCount: 0, excludedCount: 0 }
   }
 
   const rows = await db
@@ -56,8 +63,11 @@ export async function listPermissionHolders(args: {
     .where(and(inArray(users.id, ids), eq(users.isActive, true)))
     .orderBy(asc(users.name))
 
-  const others = rows.filter((row) => row.id !== args.excludeUserId)
+  const blocked = new Set(args.excludeUserIds ?? [])
+  const eligible = rows.filter((row) => !blocked.has(row.id))
+  const others = eligible.filter((row) => row.id !== args.excludeUserId)
   return {
+    excludedCount: rows.length - eligible.length,
     permission: args.permission,
     permissionDescription,
     holders: others.slice(0, args.limit ?? 6),
