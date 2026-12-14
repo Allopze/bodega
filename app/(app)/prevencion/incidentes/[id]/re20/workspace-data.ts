@@ -179,25 +179,89 @@ export function withRe20TaskStatus(data: Re20Data, taskId: string, status: Re20T
 }
 
 /**
- * Fusión de tres vías por sección de primer nivel: lo que sólo cambió aquí se
- * conserva, lo que sólo cambió en el servidor se adopta, y lo que cambió en
- * ambos lados de forma distinta queda como conflicto (se muestra la versión del
- * servidor hasta que la persona elija).
+ * Fusión de tres vías del expediente (IR-12, F55). Antes sólo se miraba la sección de primer nivel: si otra persona
+ * completaba una tarea y tú otra (`tasks`), o ella escribía el clima y tú la jefatura (`preliminary`), el expediente
+ * pedía elegir «qué conservar» de cosas que no eran tuyas. Ahora se baja al dato: dentro de una sección los objetos se
+ * fusionan campo por campo y las listas de elementos con `id` (tareas, medidas, evidencias, hechos del árbol), elemento
+ * por elemento. Sólo es conflicto lo que ambos lados cambiaron a la vez y de forma distinta.
+ */
+type Merge3 = { value: unknown; conflict: boolean }
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value)
+
+type IdItem = Record<string, unknown> & { id: string }
+
+/** Lista de objetos con `id` único: se puede fusionar por elemento. */
+function isIdList(value: unknown): value is IdItem[] {
+  if (!Array.isArray(value)) return false
+  const ids = new Set<string>()
+  for (const item of value) {
+    if (!isPlainObject(item) || typeof item.id !== "string" || item.id === "" || ids.has(item.id)) return false
+    ids.add(item.id)
+  }
+  return true
+}
+
+const sameSequence = (a: string[], b: string[]) => a.length === b.length && a.every((id, index) => id === b[index])
+
+function mergeIdLists(before: IdItem[], local: IdItem[], remote: IdItem[]): Merge3 {
+  const byId = (items: IdItem[]) => new Map(items.map((item) => [item.id, item]))
+  const [b, l, r] = [byId(before), byId(local), byId(remote)]
+  const merged = new Map<string, unknown>()
+  for (const id of new Set([...b.keys(), ...l.keys(), ...r.keys()])) {
+    const part = merge3(b.get(id), l.get(id), r.get(id))
+    if (part.conflict) return { value: remote, conflict: true }
+    if (part.value !== undefined) merged.set(id, part.value)
+  }
+  // Orden: el de quien reordenó lo que ya existía; si ambos lo reordenaron distinto, es conflicto.
+  const stable = new Set([...b.keys()].filter((id) => l.has(id) && r.has(id)))
+  const seq = (items: IdItem[]) => items.map((item) => item.id).filter((id) => stable.has(id))
+  const [sb, sl, sr] = [seq(before), seq(local), seq(remote)]
+  const localMoved = !sameSequence(sl, sb)
+  const remoteMoved = !sameSequence(sr, sb)
+  if (localMoved && remoteMoved && !sameSequence(sl, sr)) return { value: remote, conflict: true }
+  const [first, second] = localMoved ? [local, remote] : [remote, local]
+  const order = [...new Set([...first, ...second].map((item) => item.id))].filter((id) => merged.has(id))
+  return { value: order.map((id) => merged.get(id)), conflict: false }
+}
+
+function merge3(before: unknown, local: unknown, remote: unknown): Merge3 {
+  const localChanged = stableJson(local) !== stableJson(before)
+  const remoteChanged = stableJson(remote) !== stableJson(before)
+  if (!localChanged) return { value: remote, conflict: false }
+  if (!remoteChanged || stableJson(local) === stableJson(remote)) return { value: local, conflict: false }
+  // Los dos lados cambiaron, distinto: se baja al dato.
+  const none = before === undefined || before === null
+  if (isPlainObject(local) && isPlainObject(remote) && (none || isPlainObject(before))) {
+    const base = (none ? {} : before) as Record<string, unknown>
+    const out: Record<string, unknown> = {}
+    let conflict = false
+    for (const key of new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(remote)])) {
+      const part = merge3(base[key], local[key], remote[key])
+      if (part.conflict) conflict = true
+      if (part.value !== undefined) out[key] = part.value
+    }
+    return { value: out, conflict }
+  }
+  if (isIdList(local) && isIdList(remote) && (none || isIdList(before))) return mergeIdLists(none ? [] : before as IdItem[], local, remote)
+  return { value: remote, conflict: true }
+}
+
+/**
+ * Fusión de tres vías: lo que sólo cambió aquí se conserva, lo que sólo cambió en el servidor se adopta, y lo que
+ * cambió en ambos lados de forma distinta queda como conflicto de su sección (se muestra la versión del servidor hasta
+ * que la persona elija).
  */
 export function mergeWorkspaceDraft(base: Record<string, unknown>, local: Record<string, unknown>, remote: Record<string, unknown>) {
   const merged: Record<string, unknown> = {}
   const conflicts: Re20Conflict[] = []
   for (const key of new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(remote)])) {
-    const before = base[key]
-    const localValue = local[key]
-    const remoteValue = remote[key]
-    const localChanged = stableJson(localValue) !== stableJson(before)
-    const remoteChanged = stableJson(remoteValue) !== stableJson(before)
-    if (!localChanged) merged[key] = copyJson(remoteValue)
-    else if (!remoteChanged || stableJson(localValue) === stableJson(remoteValue)) merged[key] = copyJson(localValue)
-    else {
-      merged[key] = copyJson(remoteValue)
-      conflicts.push({ section: key, base: before, local: localValue, remote: remoteValue })
+    const part = merge3(base[key], local[key], remote[key])
+    if (part.conflict) {
+      merged[key] = copyJson(remote[key])
+      conflicts.push({ section: key, base: base[key], local: local[key], remote: remote[key] })
+    } else {
+      merged[key] = copyJson(part.value)
     }
   }
   return { merged, conflicts }
@@ -251,6 +315,20 @@ export function formatBytes(size: number) {
   if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`
   return `${(size / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`
 }
+
+/* ── Guardado con otra versión de por medio (IR-12, F55) ─────────────────── */
+
+/** El servidor rechazó el guardado porque otra persona guardó antes (`savePreventionIncidentRe20Workspace`). */
+export function isRe20VersionConflict(message: string | null | undefined) {
+  return /Otra persona modificó el expediente/i.test(message ?? "")
+}
+
+/**
+ * Lo que se le dice a quien guarda: el expediente no pide «recargar» —la pantalla trae sola lo que la otra persona guardó
+ * y lo combina con lo escrito aquí—; pide revisar y volver a guardar. Si algo se pisó, aparece el aviso de diferencias.
+ */
+export const RE20_VERSION_CONFLICT_MESSAGE =
+  "Otra persona guardó el expediente mientras trabajabas. Tus cambios siguen aquí: traemos lo que guardó y, si algo se pisa, te pedimos elegir qué conservar. Revisa y vuelve a guardar."
 
 /* ── Etiquetas humanas de las secciones (conflictos, faltantes) ──────────── */
 

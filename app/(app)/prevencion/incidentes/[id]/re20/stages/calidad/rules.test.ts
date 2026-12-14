@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest"
 import { RE20_QUALITY_CRITERIA } from "@/lib/prevention/incidents"
-import { emptyQualityDraft, qualityBlockers, qualityPayload, readQualityDraft, reviewerRoleLabel, type QualityDraft, type QualityResult } from "./rules"
+import {
+  emptyQualityDraft, markAllMeet, pendingCriterionIds, qualityBlockers, qualityPayload, readQualityDraft, restorableCriterionIds, reviewerRoleLabel,
+  undoMarkAllMeet, type QualityDraft, type QualityResult,
+} from "./rules"
 
 function draftWith(result: QualityResult, patch: Partial<QualityDraft> = {}): QualityDraft {
   return { ...emptyQualityDraft(), criteria: Object.fromEntries(RE20_QUALITY_CRITERIA.map((criterion) => [criterion.id, { result }])), ...patch }
@@ -57,5 +60,38 @@ describe("reglas de la revisión de calidad RE-20-13", () => {
   it("dice «en reemplazo» cuando no firmó la jefa", () => {
     expect(reviewerRoleLabel("jefa_chome")).toBe("Jefa Dpto. Prevención de Riesgos")
     expect(reviewerRoleLabel("prevencionista")).toContain("en reemplazo de la Jefa Dpto. Prevención")
+  })
+})
+
+describe("«Todo cumple» (IR-13, F78)", () => {
+  it("marca sólo los criterios sin resultado y no pisa lo ya evaluado", () => {
+    const draft = emptyQualityDraft()
+    draft.criteria.depth = { result: "does_not_meet", observation: "Falta" }
+    draft.criteria.measures = { result: "partial" }
+    expect(pendingCriterionIds(draft)).toHaveLength(RE20_QUALITY_CRITERIA.length - 2)
+    const marked = markAllMeet(draft)
+    expect(marked.criteria.depth).toEqual({ result: "does_not_meet", observation: "Falta" })
+    expect(marked.criteria.measures).toEqual({ result: "partial" })
+    expect(RE20_QUALITY_CRITERIA.filter((criterion) => marked.criteria[criterion.id]?.result === "meets")).toHaveLength(RE20_QUALITY_CRITERIA.length - 2)
+    expect(pendingCriterionIds(marked)).toEqual([])
+  })
+
+  it("no decide por la persona: la decisión y la observación quedan como estaban", () => {
+    const marked = markAllMeet(emptyQualityDraft())
+    expect(marked.decision).toBeNull()
+    expect(marked.observation).toBe("")
+    expect(qualityBlockers(marked).map((item) => item.fieldId)).toEqual(["re20-calidad-decision"])
+  })
+
+  it("deshacer revierte lo marcado y respeta lo que se cambió o anotó después", () => {
+    const applied = pendingCriterionIds(emptyQualityDraft())
+    const marked = markAllMeet(emptyQualityDraft(), applied)
+    marked.criteria.depth = { result: "partial" }
+    marked.criteria.measures = { result: "meets", observation: "Bien" }
+    expect(restorableCriterionIds(marked, applied)).toHaveLength(applied.length - 2)
+    const undone = undoMarkAllMeet(marked, applied)
+    expect(undone.criteria.depth).toEqual({ result: "partial" })
+    expect(undone.criteria.measures).toEqual({ result: "meets", observation: "Bien" })
+    expect(RE20_QUALITY_CRITERIA.filter((criterion) => !undone.criteria[criterion.id]?.result)).toHaveLength(applied.length - 2)
   })
 })

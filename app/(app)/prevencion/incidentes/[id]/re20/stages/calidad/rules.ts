@@ -85,6 +85,32 @@ export function evaluatedCount(draft: QualityDraft) {
   return RE20_QUALITY_CRITERIA.filter((criterion) => draft.criteria[criterion.id]?.result).length
 }
 
+/**
+ * IR-13 (F78): «Todo cumple» marca «Cumple» sólo en los criterios que siguen sin resultado: lo que la persona ya
+ * evaluó (también un «No cumple») no se pisa. Es el mismo trato que «Todo conforme» de las inspecciones: abarata los
+ * trece toques, no la revisión; la decisión y la observación siguen siendo de quien revisa.
+ */
+export function pendingCriterionIds(draft: QualityDraft): string[] {
+  return RE20_QUALITY_CRITERIA.filter((criterion) => !draft.criteria[criterion.id]?.result).map((criterion) => criterion.id)
+}
+
+export function markAllMeet(draft: QualityDraft, ids: readonly string[] = pendingCriterionIds(draft)): QualityDraft {
+  const criteria = { ...draft.criteria }
+  for (const id of ids) criteria[id] = { ...criteria[id], result: "meets" }
+  return { ...draft, criteria }
+}
+
+/** Criterios que «Todo cumple» marcó y siguen como los dejó: lo que la persona cambió después no se revierte. */
+export function restorableCriterionIds(draft: QualityDraft, applied: readonly string[]): string[] {
+  return applied.filter((id) => draft.criteria[id]?.result === "meets" && !draft.criteria[id]?.observation?.trim())
+}
+
+export function undoMarkAllMeet(draft: QualityDraft, applied: readonly string[]): QualityDraft {
+  const criteria = { ...draft.criteria }
+  for (const id of restorableCriterionIds(draft, applied)) criteria[id] = { ...criteria[id], result: null }
+  return { ...draft, criteria }
+}
+
 /** Lo que viaja a la acción del servidor (observación del criterio sólo si se escribió). */
 export function qualityPayload(draft: QualityDraft) {
   return {

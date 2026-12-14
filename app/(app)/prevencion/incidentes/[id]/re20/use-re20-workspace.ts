@@ -23,11 +23,13 @@ import {
   bytesToBase64,
   copyJson,
   isAllowedRe20MimeType,
+  isRe20VersionConflict,
   mergeWorkspaceDraft,
   newRe20Id,
   normalizeRe20Data,
   normalizeRe20Sensitive,
   re20PrefillFromReport,
+  RE20_VERSION_CONFLICT_MESSAGE,
   re20TaskOf,
   setIn,
   sniffRe20MimeType,
@@ -117,6 +119,14 @@ function hasUserChanges(state: Pick<State, "data" | "base" | "sensitiveTouched" 
   return state.sensitiveTouched || state.attachments.length > 0 || state.prefillJson === null || stableJson(state.data) !== state.prefillJson
 }
 
+/**
+ * IR-12: el aviso «otra persona guardó antes» deja de valer cuando la pantalla ya trajo y combinó lo que guardó. Sigue
+ * valiendo mientras haya diferencias por elegir (el indicador dice «conflicto», no «error»).
+ */
+function withoutVersionConflictError(error: string | null) {
+  return error === RE20_VERSION_CONFLICT_MESSAGE ? null : error
+}
+
 function reducer(state: State, action: Action): State {
   switch (action.type) {
     case "update":
@@ -134,6 +144,7 @@ function reducer(state: State, action: Action): State {
           data: latest,
           base: latest,
           version: action.version,
+          error: withoutVersionConflictError(state.error),
           ...(action.sensitive ? { sensitive: action.sensitive, baseSensitive: action.sensitive } : {}),
         }
       }
@@ -145,7 +156,7 @@ function reducer(state: State, action: Action): State {
         remoteData: latest,
         remoteVersion: action.version,
         localDirty: true,
-        ...(merged.conflicts.length === 0 ? { base: latest, version: action.version } : {}),
+        ...(merged.conflicts.length === 0 ? { base: latest, version: action.version, error: withoutVersionConflictError(state.error) } : {}),
       }
       next = mergeSensitive(next, action.sensitive, action.canSensitive)
       return next
@@ -214,6 +225,7 @@ function reducer(state: State, action: Action): State {
         ...state,
         version: state.remoteVersion ?? action.fallbackVersion,
         base: copyJson(state.remoteData ?? action.fallbackData),
+        error: withoutVersionConflictError(state.error),
         conflicts: [],
         remoteData: null,
         remoteVersion: null,
@@ -591,11 +603,13 @@ export function useRe20Workspace(props: Re20WorkspaceProps) {
         ...(sentSensitive ? { sensitive: { ...current.sensitive, purpose } } : {}),
       })
       if (!result.ok) {
-        const message = result.message ?? "No se pudo guardar el expediente."
+        const reason = result.message ?? "No se pudo guardar el expediente."
+        // IR-12: «recarga para resolver el conflicto» mandaba a recargar lo que la pantalla ya trae y combina sola.
+        const message = isRe20VersionConflict(reason) ? RE20_VERSION_CONFLICT_MESSAGE : reason
         dispatch({ type: "saveError", message })
         toast.error(message)
         // Otra persona guardó antes: se trae su versión y la fusión muestra las diferencias.
-        if (/modificó|cambió|recarga|versión/i.test(message)) router.refresh()
+        if (/modificó|cambió|recarga|versión/i.test(reason)) router.refresh()
         return null
       }
       const nextVersion = result.version ?? current.version + 1

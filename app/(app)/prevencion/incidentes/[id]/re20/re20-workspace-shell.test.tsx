@@ -14,6 +14,7 @@ vi.mock("../../actions", () => ({ savePreventionIncidentRe20WorkspaceAction: sav
 
 import { getRe20OfflineDraft, purgeRe20OfflineDrafts } from "@/lib/prevention/re20-offline-drafts"
 import { requestRe20Stage } from "./open-stage"
+import { RE20_VERSION_CONFLICT_MESSAGE } from "./workspace-data"
 import { Re20WorkspaceShell } from "./re20-workspace-shell"
 import type { Re20LocalDraft } from "./types"
 
@@ -110,6 +111,44 @@ describe("Re20WorkspaceShell", () => {
     expect(opened).toBe(false)
   })
 
+  describe("la parte del Comité Paritario (IR-9, F52)", () => {
+    const committee = (overrides: Partial<Re20WorkspaceProps> = {}) => props({ initialStage: null, committeeView: true, ...overrides })
+
+    it("abre en el seguimiento, dice «Tu parte» y enlaza a las reuniones pendientes", () => {
+      render(<Re20WorkspaceShell {...committee()} />)
+      expect(screen.getByRole("heading", { level: 3, name: /^7\. Seguimiento y eficacia/ })).toBeTruthy()
+      const part = screen.getByText("Tu parte: reunión post accidente y seguimiento").closest("[role=status]")!
+      expect(part.textContent).toContain("etapa 7")
+      expect(part.querySelector("a")?.getAttribute("href")).toBe("/pendientes?module=incidentes&estado=reunion")
+      // Ya está en su etapa: no ofrece ir a ella.
+      expect(screen.queryByRole("button", { name: "Ir a mi parte" })).toBeNull()
+    })
+
+    it("desde otra etapa ofrece volver a su parte", () => {
+      render(<Re20WorkspaceShell {...committee({ initialStage: "declaraciones" })} />)
+      expect(screen.getByRole("heading", { level: 3, name: /^2\. Declaraciones/ })).toBeTruthy()
+      fireEvent.click(screen.getByRole("button", { name: "Ir a mi parte" }))
+      expect(screen.getByRole("heading", { level: 3, name: /^7\. Seguimiento y eficacia/ })).toBeTruthy()
+    })
+
+    it("un `?etapa=` explícito manda sobre la parte del comité", () => {
+      render(<Re20WorkspaceShell {...committee({ initialStage: "diat" })} />)
+      expect(screen.getByRole("heading", { level: 3, name: /^3\. DIAT/ })).toBeTruthy()
+    })
+
+    it("quien no es solo del comité abre en el primer paso pendiente y no ve el rótulo", () => {
+      render(<Re20WorkspaceShell {...props({ initialStage: null })} />)
+      expect(screen.getByRole("heading", { level: 3, name: /^1\. Aviso y preliminar/ })).toBeTruthy()
+      expect(screen.queryByText("Tu parte: reunión post accidente y seguimiento")).toBeNull()
+    })
+
+    it("si el seguimiento no aplica al evento no rotula ni mueve el expediente", () => {
+      render(<Re20WorkspaceShell {...committee({ incident: { ...props().incident, eventType: "commute_accident" } })} />)
+      expect(screen.getByRole("heading", { level: 3, name: /^1\. Aviso y preliminar/ })).toBeTruthy()
+      expect(screen.queryByText("Tu parte: reunión post accidente y seguimiento")).toBeNull()
+    })
+  })
+
   it("con el caso cerrado deja todo en sólo lectura", () => {
     render(<Re20WorkspaceShell {...props({ incident: { ...props().incident, status: "closed" } })} />)
     expect(screen.getByText("Caso cerrado")).toBeTruthy()
@@ -172,6 +211,55 @@ describe("Re20WorkspaceShell", () => {
     }))
     await waitFor(() => expect(screen.getAllByText(/^Guardado /).length).toBeGreaterThan(0))
   })
+  describe("dos personas guardan el mismo expediente a la vez (IR-12, F55)", () => {
+    const SERVER_REJECTION = "Otra persona modificó el expediente RE-20. Conserva tu borrador y recarga para resolver el conflicto."
+    const atVersion = (version: number, preliminary: Record<string, string>, updatedByName?: string): Re20WorkspaceProps => props({
+      workspace: { version, data: { preliminary }, updatedAt: "2026-10-20T11:00:00.000Z", updatedByName },
+    })
+    const clickSave = () => act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Guardar" })[0]!) })
+
+    it("lo que la otra persona guardó en otro campo se combina sin pedir elegir, y guardar de nuevo manda todo junto", async () => {
+      saveAction.mockResolvedValueOnce({ ok: false, message: SERVER_REJECTION })
+      const view = render(<Re20WorkspaceShell {...atVersion(2, { weather: "Lluvia" })} />)
+      fireEvent.change(managerName(), { target: { value: "Juan Soto" } })
+      await clickSave()
+
+      // El mensaje no manda a recargar: la pantalla trae sola lo que la otra persona guardó.
+      expect(toast.error).toHaveBeenCalledWith(RE20_VERSION_CONFLICT_MESSAGE)
+      expect(saveIndicators().every((item) => item.state === "error")).toBe(true)
+
+      // Llega la versión 3 (la otra persona escribió la descripción en la misma sección «Informe preliminar»).
+      view.rerender(<Re20WorkspaceShell {...atVersion(3, { weather: "Lluvia", eventDescription: "Cayó una carga" }, "Luis Soto")} />)
+      await waitFor(() => expect(saveIndicators().every((item) => item.state === "dirty" && item.text === "Cambios sin guardar")).toBe(true))
+      expect(screen.queryByText("Otra persona guardó cambios mientras trabajabas")).toBeNull()
+      expect(screen.queryByText("No se guardó")).toBeNull()
+      expect((document.getElementById("re20-preliminar-eventDescription") as HTMLTextAreaElement).value).toBe("Cayó una carga")
+      expect(managerName().value).toBe("Juan Soto")
+
+      saveAction.mockResolvedValueOnce({ ok: true, message: "Expediente RE-20 guardado", version: 4 })
+      await clickSave()
+      expect(saveAction).toHaveBeenLastCalledWith(expect.objectContaining({
+        expectedVersion: 3,
+        data: expect.objectContaining({ preliminary: expect.objectContaining({ managerName: "Juan Soto", eventDescription: "Cayó una carga", weather: "Lluvia" }) }),
+      }))
+      await waitFor(() => expect(screen.getAllByText(/^Guardado /).length).toBeGreaterThan(0))
+    })
+
+    it("si las dos personas cambiaron el mismo dato, se pide elegir y el guardado no sigue hasta hacerlo", async () => {
+      saveAction.mockResolvedValueOnce({ ok: false, message: SERVER_REJECTION })
+      const view = render(<Re20WorkspaceShell {...atVersion(2, { weather: "Lluvia" })} />)
+      fireEvent.change(managerName(), { target: { value: "Juan Soto" } })
+      await clickSave()
+      view.rerender(<Re20WorkspaceShell {...atVersion(3, { weather: "Lluvia", managerName: "Otra Jefa" }, "Luis Soto")} />)
+      await waitFor(() => expect(screen.getByText("Otra persona guardó cambios mientras trabajabas")).toBeTruthy())
+      expect(saveIndicators().every((item) => item.state === "conflict")).toBe(true)
+      const calls = saveAction.mock.calls.length
+      await clickSave()
+      expect(saveAction.mock.calls.length).toBe(calls)
+      expect(toast.error).toHaveBeenLastCalledWith("Antes de guardar, elige qué versión conservar en cada diferencia con lo que guardó otra persona.")
+    })
+  })
+
   describe("el preliminar parte con lo que el reporte ya tiene", () => {
     const fresh = (incident: Partial<Re20WorkspaceProps["incident"]> = {}) => props({
       workspace: null,

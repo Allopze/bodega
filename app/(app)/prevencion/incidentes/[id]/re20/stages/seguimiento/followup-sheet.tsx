@@ -12,6 +12,7 @@ import { newRe20Id } from "../../workspace-data"
 import {
   FOLLOWUP_FORM_CODE,
   FOLLOWUP_ID,
+  LEVEL_HINTS,
   LEVEL_LABELS,
   LEVEL_ORDER,
   applyFollowupToData,
@@ -20,18 +21,12 @@ import {
   followupPayload,
   levelAtLeast,
   levelFlags,
+  verifierRuleHint,
   type FollowupForm,
   type FollowupRecord,
   type MeasureLevel,
   type Re20Measure,
 } from "./model"
-
-const LEVEL_HINTS: Record<MeasureLevel, string> = {
-  pending: "Aún no se ejecuta. Registra lo que se constató hoy.",
-  implemented: "La medida ya está en terreno.",
-  verified: "Otra persona comprobó que está bien hecha. Incluye «Implementada».",
-  effective: "Se comprobó que el riesgo bajó. Incluye «Implementada» y «Verificada».",
-}
 
 /** Registro de un seguimiento (RE-20-08 / RE-20-09) con el estado Implementada / Verificada / Eficaz. */
 export function FollowupSheet({ ws, measure, kind, initialLevel, effectiveLabel, causeText, onClose, onRecorded }: {
@@ -44,7 +39,7 @@ export function FollowupSheet({ ws, measure, kind, initialLevel, effectiveLabel,
   onClose: () => void
   onRecorded: (record: FollowupRecord) => void
 }) {
-  const [form, setForm] = useState<FollowupForm>(() => emptyFollowupForm(measure, initialLevel))
+  const [form, setForm] = useState<FollowupForm>(() => emptyFollowupForm(measure, initialLevel, ws.currentUser.id))
   const [busy, setBusy] = useState(false)
   const [attempted, setAttempted] = useState(false)
   const flags = levelFlags(form.level)
@@ -132,7 +127,7 @@ export function FollowupSheet({ ws, measure, kind, initialLevel, effectiveLabel,
             <div className="space-y-4 border-t border-[var(--color-border)] pt-4">
               <p className="text-sm text-[var(--color-text-muted)]">La verifica una persona distinta del responsable de la medida.</p>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Re20PersonPicker id={FOLLOWUP_ID("verifier")} label="Quién verificó" required value={form.verifierUserId} onChange={set("verifierUserId")} excludeIds={[measure.responsibleUserId]} error={errorFor(FOLLOWUP_ID("verifier"))} />
+                <Re20PersonPicker id={FOLLOWUP_ID("verifier")} label="Quién verificó" required value={form.verifierUserId} onChange={set("verifierUserId")} excludeIds={[measure.responsibleUserId]} helper={form.verifierUserId ? undefined : verifierRuleHint(measure, ws.people, ws.currentUser.id)} error={errorFor(FOLLOWUP_ID("verifier"))} />
                 <Re20Date id={FOLLOWUP_ID("verifiedAt")} label="Fecha de la verificación" required value={form.verifiedAt} onChange={set("verifiedAt")} max={form.followupDate || undefined} error={errorFor(FOLLOWUP_ID("verifiedAt"))} />
               </div>
               <Re20CatalogSelect id={FOLLOWUP_ID("residualRisk")} label="Riesgo residual" required category="residual_risk" value={form.residualRisk} onChange={set("residualRisk")} error={errorFor(FOLLOWUP_ID("residualRisk"))} />

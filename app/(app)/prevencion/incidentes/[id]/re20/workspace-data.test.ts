@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
+  RE20_VERSION_CONFLICT_MESSAGE,
   getIn,
+  isRe20VersionConflict,
   mergeWorkspaceDraft,
   re20ChangeSummary,
   re20DoneBy,
@@ -81,6 +83,96 @@ describe("expediente RE-20: datos del espacio de trabajo", () => {
     expect(sniffRe20MimeType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe("image/png")
     expect(sniffRe20MimeType(new TextEncoder().encode("hola"))).toBe("text/plain")
     expect(sniffRe20MimeType(new Uint8Array([0x00, 0x01, 0x02, 0xff, 0xfe]))).toBeNull()
+  })
+})
+
+describe("expediente RE-20: dos personas guardan a la vez (IR-12, F55)", () => {
+  const task = (id: string, patch: Record<string, unknown> = {}) => ({ id, status: "pending", note: null, dueAt: null, ...patch })
+
+  it("quien registra la reunión del comité y quien completa otra etapa no se pisan: cada una es una tarea", () => {
+    const base = { tasks: [task("preliminary_report", { status: "completed" }), task("diffusion")] }
+    // El comité guarda la reunión post accidente; Prevención, la difusión: las dos viven en `tasks`.
+    const local = { tasks: [...base.tasks, task("post_accident_meeting", { status: "completed", dueAt: "2026-12-10T12:00:00.000Z" })] }
+    const remote = { tasks: [base.tasks[0], task("diffusion", { status: "completed" })] }
+    const { merged, conflicts } = mergeWorkspaceDraft(base, local, remote)
+    expect(conflicts).toEqual([])
+    expect((merged.tasks as Array<{ id: string; status: string }>).map((item) => [item.id, item.status])).toEqual([
+      ["preliminary_report", "completed"], ["diffusion", "completed"], ["post_accident_meeting", "completed"],
+    ])
+  })
+
+  it("dos personas en campos distintos de la misma tarea o sección se combinan", () => {
+    const base = { tasks: [task("diat")], preliminary: { weather: "Lluvia", eventDescription: "" } }
+    const local = { tasks: [task("diat", { note: "Folio 123" })], preliminary: { weather: "Nublado", eventDescription: "" } }
+    const remote = { tasks: [task("diat", { dueAt: "2026-12-11T12:00:00.000Z" })], preliminary: { weather: "Lluvia", eventDescription: "Cayó una carga" } }
+    const { merged, conflicts } = mergeWorkspaceDraft(base, local, remote)
+    expect(conflicts).toEqual([])
+    expect(merged.tasks).toEqual([task("diat", { note: "Folio 123", dueAt: "2026-12-11T12:00:00.000Z" })])
+    expect(merged.preliminary).toEqual({ weather: "Nublado", eventDescription: "Cayó una carga" })
+  })
+
+  it("sólo es conflicto el dato que ambas cambiaron distinto, y la sección entera queda para elegir", () => {
+    const base = { tasks: [task("diat"), task("diffusion")] }
+    const local = { tasks: [task("diat", { note: "Mi nota" }), task("diffusion")] }
+    const remote = { tasks: [task("diat", { note: "Su nota" }), task("diffusion", { status: "completed" })] }
+    const { merged, conflicts } = mergeWorkspaceDraft(base, local, remote)
+    expect(conflicts.map((item) => item.section)).toEqual(["tasks"])
+    // Mientras no elige, se ve lo guardado en el servidor.
+    expect(merged.tasks).toEqual(remote.tasks)
+  })
+
+  it("cambiar lo mismo igual en los dos lados no es conflicto", () => {
+    const base = { preliminary: { weather: "Lluvia" } }
+    const { merged, conflicts } = mergeWorkspaceDraft(base, { preliminary: { weather: "Sol" } }, { preliminary: { weather: "Sol" } })
+    expect(conflicts).toEqual([])
+    expect(merged.preliminary).toEqual({ weather: "Sol" })
+  })
+
+  it("las medidas se fusionan por elemento: una edita una, otra agrega otra", () => {
+    const base = { measures: [{ id: "M1", description: "Drenaje" }, { id: "M2", description: "Capacitar" }] }
+    const local = { measures: [{ id: "M1", description: "Drenaje con rejilla" }, { id: "M2", description: "Capacitar" }] }
+    const remote = { measures: [...base.measures, { id: "M3", description: "Señalética" }] }
+    const { merged, conflicts } = mergeWorkspaceDraft(base, local, remote)
+    expect(conflicts).toEqual([])
+    expect(merged.measures).toEqual([{ id: "M1", description: "Drenaje con rejilla" }, { id: "M2", description: "Capacitar" }, { id: "M3", description: "Señalética" }])
+  })
+
+  it("editar una medida que la otra persona borró sí es conflicto", () => {
+    const base = { measures: [{ id: "M1", description: "Drenaje" }] }
+    const { conflicts } = mergeWorkspaceDraft(base, { measures: [{ id: "M1", description: "Drenaje con rejilla" }] }, { measures: [] })
+    expect(conflicts.map((item) => item.section)).toEqual(["measures"])
+  })
+
+  it("borrar lo que la otra persona no tocó se respeta", () => {
+    const base = { measures: [{ id: "M1", description: "Drenaje" }, { id: "M2", description: "Capacitar" }] }
+    const { merged, conflicts } = mergeWorkspaceDraft(base, { measures: [base.measures[1]] }, { measures: [base.measures[0], { id: "M2", description: "Capacitar al turno" }] })
+    expect(conflicts).toEqual([])
+    expect(merged.measures).toEqual([{ id: "M2", description: "Capacitar al turno" }])
+  })
+
+  it("conserva el orden de quien reordenó; si ambas lo reordenan distinto, es conflicto", () => {
+    const [m1, m2, m3] = [{ id: "M1" }, { id: "M2" }, { id: "M3" }]
+    const base = { measures: [m1, m2] }
+    expect(mergeWorkspaceDraft(base, { measures: [m2, m1] }, { measures: [m1, m2, m3] }).merged.measures).toEqual([m2, m1, m3])
+    expect(mergeWorkspaceDraft(base, { measures: [m1, m2, m3] }, { measures: [m2, m1] }).merged.measures).toEqual([m2, m1, m3])
+    expect(mergeWorkspaceDraft(base, { measures: [m2, m1] }, { measures: [m1, m2] }).conflicts).toEqual([])
+    const both = mergeWorkspaceDraft({ measures: [m1, m2, m3] }, { measures: [m2, m1, m3] }, { measures: [m3, m2, m1] })
+    expect(both.conflicts.map((item) => item.section)).toEqual(["measures"])
+  })
+
+  it("las listas sin id (el equipo, las relaciones del árbol) siguen siendo un solo dato", () => {
+    const base = { team: [{ userId: "u1" }] }
+    const { conflicts } = mergeWorkspaceDraft(base, { team: [{ userId: "u1" }, { userId: "u2" }] }, { team: [{ userId: "u1" }, { userId: "u3" }] })
+    expect(conflicts.map((item) => item.section)).toEqual(["team"])
+  })
+
+  it("reconoce el rechazo del servidor por versión y lo dice sin pedir recargar", () => {
+    expect(isRe20VersionConflict("Otra persona modificó el expediente RE-20. Conserva tu borrador y recarga para resolver el conflicto.")).toBe(true)
+    expect(isRe20VersionConflict("Otra persona modificó el expediente RE-20. Recarga para resolver el conflicto.")).toBe(true)
+    expect(isRe20VersionConflict("No se puede completar el informe definitivo: falta la conclusión.")).toBe(false)
+    expect(isRe20VersionConflict(undefined)).toBe(false)
+    expect(RE20_VERSION_CONFLICT_MESSAGE).toMatch(/Revisa y vuelve a guardar/)
+    expect(RE20_VERSION_CONFLICT_MESSAGE).not.toMatch(/recarga/i)
   })
 })
 

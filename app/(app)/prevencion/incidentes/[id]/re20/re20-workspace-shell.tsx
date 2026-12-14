@@ -14,7 +14,7 @@ import type { IncidentStatus } from "@/lib/services/prevention-incidents"
 import { Re20ConflictDialog } from "./conflict-dialog"
 import { RE20_OPEN_STAGE_EVENT, type Re20OpenStageDetail } from "./open-stage"
 import { Re20SensitiveVeil } from "./sensitive-veil"
-import { Re20MissingList, Re20MobileBar, Re20NextStep, Re20SaveIndicator, Re20StageNav } from "./shell-parts"
+import { Re20CommitteePart, Re20MissingList, Re20MobileBar, Re20NextStep, Re20SaveIndicator, Re20StageNav } from "./shell-parts"
 import { RE20_STAGE_MODULES, re20StageViews } from "./stages"
 import type { Re20WorkspaceProps } from "./types"
 import { isRe20StageId, Re20WorkspaceContext, useRe20Workspace } from "./use-re20-workspace"
@@ -54,13 +54,16 @@ export function Re20WorkspaceShell(props: Re20WorkspaceProps) {
     return () => window.removeEventListener(RE20_OPEN_STAGE_EVENT, onOpenStage)
   }, [])
 
-  // Sin `?etapa=` el expediente abre en el primer paso pendiente, no siempre en el 1.
+  // IR-9: la parte del Comité Paritario es el seguimiento (etapa 7), si aplica a este evento.
+  const committeeStage = props.committeeView ? views.find((view) => view.id === "seguimiento" && view.applicable) ?? null : null
+
+  // Sin `?etapa=` el expediente abre en el primer paso pendiente, no siempre en el 1; el Comité Paritario, en su parte.
   const openedAt = React.useRef(props.initialStage)
   React.useEffect(() => {
     if (isRe20StageId(openedAt.current)) return
     openedAt.current = "preliminar"
-    const pending = views.find((view) => view.applicable && view.status !== "done")
-    if (pending && pending.id !== ws.stage) ws.setStage(pending.id, { quiet: true })
+    const target = committeeStage ?? views.find((view) => view.applicable && view.status !== "done")
+    if (target && target.id !== ws.stage) ws.setStage(target.id, { quiet: true })
   // Sólo al montar.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -146,6 +149,8 @@ export function Re20WorkspaceShell(props: Re20WorkspaceProps) {
             </div>
           </details>
         )}
+
+        {committeeStage && <Re20CommitteePart ws={ws} view={committeeStage} />}
 
         {!closed && <Re20NextStep ws={ws} views={views} />}
 

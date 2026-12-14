@@ -1219,6 +1219,38 @@ describe("barrido RE-20 (D4): reconcileIncidentRe20Obligations", () => {
     expect(stored).toMatchObject({ version: 1, data: { definitive: { conclusion: "Versión aceptada" } } })
   })
 
+  it("IR-12/F55: dos personas guardan a la vez; la segunda no pisa a la primera y su reintento con lo combinado entra", async () => {
+    const { savePreventionIncidentRe20Workspace } = await import("@/lib/services/prevention-incidents")
+    await insertIncidentDirectly("inc-re20-two-tabs")
+    const writerAccess: IncidentAccess = {
+      ctx: { userId: USER_ID }, scope: { mode: "all", ids: [] },
+      permissions: ["prevention:incidents:investigate"],
+    }
+    const task = (id: string, note: string) => ({ id, sheet: "PASO A PASO", label: `Tarea ${id}`, status: "in_progress", note })
+    // Las dos abrieron la versión 0. Una (comité) escribe la reunión post accidente; la otra (Prevención), el seguimiento.
+    await savePreventionIncidentRe20Workspace({
+      input: { incidentId: "inc-re20-two-tabs", expectedVersion: 0, mutationId: "two-tabs-001", data: { methodology: "causal_tree", tasks: [task("post_accident_meeting", "Reunión el 10-12")] } },
+      access: writerAccess,
+    })
+    await expect(savePreventionIncidentRe20Workspace({
+      input: { incidentId: "inc-re20-two-tabs", expectedVersion: 0, mutationId: "two-tabs-002", data: { methodology: "causal_tree", tasks: [task("accident_followup", "Revisión a los 14 días")] } },
+      access: writerAccess,
+    })).rejects.toThrow("Otra persona modificó el expediente RE-20")
+    const [afterRejection] = await inMemoryDb.select().from(schema.preventionIncidentRe20Workspaces)
+      .where(eq(schema.preventionIncidentRe20Workspaces.incidentId, "inc-re20-two-tabs"))
+    expect(afterRejection?.version).toBe(1)
+    expect((afterRejection?.data as { tasks: Array<{ id: string }> }).tasks.map((item) => item.id)).toEqual(["post_accident_meeting"])
+    // La pantalla de la segunda persona trae la versión 1, la combina con lo suyo y reintenta con esa versión.
+    await savePreventionIncidentRe20Workspace({
+      input: { incidentId: "inc-re20-two-tabs", expectedVersion: 1, mutationId: "two-tabs-003", data: { methodology: "causal_tree", tasks: [task("post_accident_meeting", "Reunión el 10-12"), task("accident_followup", "Revisión a los 14 días")] } },
+      access: writerAccess,
+    })
+    const [stored] = await inMemoryDb.select().from(schema.preventionIncidentRe20Workspaces)
+      .where(eq(schema.preventionIncidentRe20Workspaces.incidentId, "inc-re20-two-tabs"))
+    expect(stored?.version).toBe(2)
+    expect((stored?.data as { tasks: Array<{ id: string }> }).tasks.map((item) => item.id)).toEqual(["post_accident_meeting", "accident_followup"])
+  })
+
   it("cifra los anexos RE-20 en disco, los lee por identificador idempotente y bloquea el acceso no sensible", async () => {
     const { storePreventionIncidentRe20Attachment: store, getPreventionIncidentRe20Attachment: read } =
       await import("@/lib/services/prevention-incident-re20-attachments")
