@@ -34,13 +34,13 @@ let erroresApp: string[] = []
 /** La lectura con que se registró el ingreso a taller (escenario 1). */
 let lecturaIngreso = 0
 
-async function notaDeTaller(): Promise<{ id: string; code: string; destination: string; workOrderId: string | null; urgent: boolean } | null> {
+async function notaDeTaller(): Promise<{ id: string; code: string; destination: string; workOrderId: string | null; urgent: boolean; status: string } | null> {
   return withSql(async (sql) => {
     const [row] = await sql`
-      select n.id, n.code, n.destination, n.work_order_id as "workOrderId", n.urgent
+      select n.id, n.code, n.destination, n.work_order_id as "workOrderId", n.urgent, n.status
       from mant_parts_notes n join mant_parts_note_items i on i.note_id = n.id
       where i.description = ${INSUMO_TALLER} limit 1`
-    return (row as { id: string; code: string; destination: string; workOrderId: string | null; urgent: boolean } | undefined) ?? null
+    return (row as { id: string; code: string; destination: string; workOrderId: string | null; urgent: boolean; status: string } | undefined) ?? null
   })
 }
 
@@ -98,6 +98,16 @@ test.describe("Ajustes de taller (reunión 2026-12-11)", () => {
     const mias = app.getByRole("dialog", { name: "Mis notas", exact: true })
     await expect(mias.getByText(nota!.code)).toBeVisible({ timeout: 60_000 })
     await expect(mias.getByText(/^Taller · /).first()).toBeVisible()
+    // MEC-COR-4: mientras siga «Enviada» el pedido se anula desde aquí, con su motivo. Sólo se comprueba que lo pide y que «Conservar» lo
+    // deja como estaba: los pasos que siguen usan esta nota.
+    const tarjeta = mias.getByRole("region", { name: nota!.code, exact: true })
+    await tarjeta.getByRole("button", { name: "Anular el pedido", exact: true }).click()
+    const anular = app.getByRole("alertdialog", { name: `Anular el pedido ${nota!.code}`, exact: true })
+    await anular.getByRole("button", { name: "Anular el pedido", exact: true }).click()
+    await expect(anular.getByText("Cuenta por qué lo anulas (al menos 10 letras).")).toBeVisible()
+    await anular.getByRole("button", { name: "Conservar el pedido", exact: true }).click()
+    await expect(anular).toHaveCount(0)
+    expect((await notaDeTaller())?.status).toBe("enviada")
     await mias.getByRole("button", { name: "Cerrar", exact: true }).first().click()
   })
 

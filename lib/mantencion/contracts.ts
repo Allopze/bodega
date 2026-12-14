@@ -106,6 +106,7 @@ export type {
   SyncCorrectionRequest,
   SyncMechanicRequest,
   SyncMechanicRequestResponse,
+  SyncVoidOwnNoteResponse,
   SyncWorkOrderRequest,
   VoidOwnNote,
 } from "./contracts/requests"

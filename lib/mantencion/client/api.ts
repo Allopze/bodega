@@ -10,6 +10,7 @@ import type {
   SyncAuthCode,
   SyncRecordResponse,
   SyncWarning,
+  VoidOwnNote,
   WorkOrderOpRequest,
   WorkshopUpdatePayload,
 } from "../contracts"
@@ -330,3 +331,10 @@ export const postPartsNote = (token: string, payload: SyncPartsNote, fetchImpl: 
  */
 export const postMechanicRequest = (token: string, payload: SyncMechanicRequest, fetchImpl: FetchFn = fetch) =>
   postSimple("/api/mantencion/sync/solicitudes", token, payload, fetchImpl, "La plataforma rechazó el pedido a la jefatura.")
+
+/**
+ * `POST /api/mantencion/sync/notas-pedido/anular`: anular el propio pedido mientras siga «Enviada» (MEC-COR-4). No va por la cola: es una
+ * acción inmediata que depende del estado actual de la nota, así que 409/422 es un rechazo con su motivo y nada se reintenta solo.
+ */
+export const postVoidOwnNote = (token: string, payload: VoidOwnNote, fetchImpl: FetchFn = fetch) =>
+  postSimple("/api/mantencion/sync/notas-pedido/anular", token, payload, fetchImpl, "La plataforma no pudo anular el pedido.")

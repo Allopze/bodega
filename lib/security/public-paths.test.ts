@@ -38,6 +38,12 @@ describe("rutas públicas del proxy", () => {
     expect(isPublicPath("/api/mantencion/sync/solicitudes-x")).toBe(false)
   })
 
+  // MEC-COR-4: anular el propio pedido de repuestos cuelga del envío de notas de pedido (se autentica con Bearer dentro del handler).
+  it("abre la anulación del pedido propio, que cuelga de las notas de pedido, y no un hermano que no existe", () => {
+    expect(isPublicPath("/api/mantencion/sync/notas-pedido/anular")).toBe(true)
+    expect(isPublicPath("/api/mantencion/sync/notas-pedido-x/anular")).toBe(false)
+  })
+
   it("abre sólo el shell offline RE-20, no los expedientes", () => {
     expect(isPublicPath("/prevencion/incidentes/re20-offline")).toBe(true)
     expect(isPublicPath("/prevencion/incidentes/re20-offline-x")).toBe(false)

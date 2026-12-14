@@ -50,6 +50,8 @@ const { listWorkOrders } = await import("@/lib/services/mantencion/work-orders/q
 const { createWorkOrder } = await import("@/lib/services/mantencion/work-orders/create")
 const transitions = await import("@/lib/services/mantencion/work-orders/transitions")
 const solicitudesRoute = await import("@/app/api/mantencion/sync/solicitudes/route")
+const anularRoute = await import("@/app/api/mantencion/sync/notas-pedido/anular/route")
+const { acceptPartsNote } = await import("@/lib/services/mantencion/parts-notes/transitions")
 const { createPartsNoteFromDevice } = await import("@/lib/services/mantencion/parts-notes/create")
 const { rejectPartsNote } = await import("@/lib/services/mantencion/parts-notes/transitions")
 const { markRecordReviewed, voidRecord } = await import("@/lib/services/mantencion/record-lifecycle")
@@ -606,5 +608,70 @@ describe("las correcciones en el catálogo y en la ruta", () => {
     const tooShort = await solicitudesRoute.POST(jsonRequest(PATH, token, { ...payload, id: crypto.randomUUID(), text: "mal" }))
     expect(await readJson(tooShort)).toMatchObject({ ok: false, code: "invalid", field: "text", message: "Cuenta qué hay que corregir (al menos 10 letras)." })
     expect(await requests()).toHaveLength(1)
+  })
+})
+
+describe("anular el propio pedido de repuestos (MEC-COR-4)", () => {
+  const ANULAR = "/api/mantencion/sync/notas-pedido/anular"
+  const REASON = "La pedí dos veces por error"
+  const noteRow = async (id: string) => (await testDb.select().from(schema.mantPartsNotes).where(eq(schema.mantPartsNotes.id, id)))[0]!
+  const noteEvents = async (id: string) => testDb.select().from(schema.mantPartsNoteEvents).where(eq(schema.mantPartsNoteEvents.noteId, id)).orderBy(asc(schema.mantPartsNoteEvents.seq))
+
+  it("POST /sync/notas-pedido/anular: sin credencial 401, motivo corto 422, la nota «Enviada» se anula y repetirlo contesta lo mismo sin escribir nada", async () => {
+    const note = await noteOf()
+    const token = await tokenOf(IDS.mecBio)
+    expect((await anularRoute.POST(jsonRequest(ANULAR, null, { noteId: note.id, reason: REASON }))).status).toBe(401)
+    const tooShort = await anularRoute.POST(jsonRequest(ANULAR, token, { noteId: note.id, reason: "error" }))
+    expect(tooShort.status).toBe(422)
+    expect(await readJson(tooShort)).toMatchObject({ ok: false, code: "invalid", field: "reason", message: "Cuenta por qué lo anulas (al menos 10 letras)." })
+    expect((await anularRoute.POST(jsonRequest(ANULAR, token, "{no es json"))).status).toBe(422)
+    expect((await noteRow(note.id)).status).toBe("enviada")
+
+    const done = await anularRoute.POST(jsonRequest(ANULAR, token, { noteId: note.id, reason: REASON }))
+    expect(done.status).toBe(200)
+    expect(await readJson(done)).toMatchObject({ ok: true, message: `Anulaste el pedido ${note.code}.`, receivedAt: expect.any(String) })
+    expect(await noteRow(note.id)).toMatchObject({ status: "anulada", voidReason: REASON, voidedByUserId: IDS.mecBio })
+    const eventsAfterFirst = await noteEvents(note.id)
+    expect(eventsAfterFirst.at(-1)).toMatchObject({ kind: "transicion", fromStatus: "enviada", toStatus: "anulada", actorUserId: IDS.mecBio, reason: REASON })
+
+    // El reenvío (se perdió la respuesta) es el mismo envío: 200, ni evento nuevo ni cambio de motivo.
+    const again = await anularRoute.POST(jsonRequest(ANULAR, token, { noteId: note.id, reason: "Un motivo distinto que no debe pisar al anterior" }))
+    expect(again.status).toBe(200)
+    expect(await readJson(again)).toMatchObject({ ok: true, message: `El pedido ${note.code} ya estaba anulado.` })
+    expect(await noteEvents(note.id)).toEqual(eventsAfterFirst)
+    expect((await noteRow(note.id)).voidReason).toBe(REASON)
+  })
+
+  it("sólo la propia y sólo «Enviada»: la de otro mecánico («ya no existe») y la ya aceptada (manda a pedir la corrección) se rechazan con 409 y no cambian", async () => {
+    const mine = await noteOf(IDS.mecBio)
+    const foreign = await anularRoute.POST(jsonRequest(ANULAR, await tokenOf(IDS.mecBio2), { noteId: mine.id, reason: REASON }))
+    expect(foreign.status).toBe(409)
+    expect(await readJson(foreign)).toMatchObject({ ok: false, code: "rejected", message: "Esa nota de pedido ya no existe." })
+    expect((await noteRow(mine.id)).status).toBe("enviada")
+
+    const accepted = await noteOf(IDS.mecBio)
+    // La acepta quien aprueba: la jefatura de la semilla no aprueba, así que se le da el permiso sólo a esta prueba.
+    const approver = (await contextOf(IDS.jefe)).sync.viewer
+    expect((await acceptPartsNote({ ...approver, permissions: [...approver.permissions, "mant:np:approve"] }, { noteId: accepted.id })).ok).toBe(true)
+    const late = await anularRoute.POST(jsonRequest(ANULAR, await tokenOf(IDS.mecBio), { noteId: accepted.id, reason: REASON }))
+    expect(late.status).toBe(409)
+    expect(await readJson(late)).toMatchObject({
+      ok: false, code: "rejected",
+      message: `El pedido ${accepted.code} ya está «Aceptada»: sólo se anula mientras está «Enviada». Pide la corrección a tu jefatura.`,
+    })
+    expect((await noteRow(accepted.id)).status).toBe("aceptada")
+  })
+
+  it("el catálogo del mecánico la pasa a «Anulada», con huella nueva", async () => {
+    const note = await noteOf()
+    const { sync, rbac } = await contextOf(IDS.mecBio)
+    const before = await buildCatalog({ viewer: sync.viewer, userName: rbac.name })
+    expect(before.ownPartsNotes?.find((entry) => entry.id === note.id)).toMatchObject({ status: "enviada" })
+    const versionBefore = await catalogVersion(sync.viewer, "mias")
+
+    expect((await anularRoute.POST(jsonRequest(ANULAR, await tokenOf(IDS.mecBio), { noteId: note.id, reason: REASON }))).status).toBe(200)
+    const after = await buildCatalog({ viewer: sync.viewer, userName: rbac.name })
+    expect(after.ownPartsNotes?.find((entry) => entry.id === note.id)).toMatchObject({ status: "anulada" })
+    expect(await catalogVersion(sync.viewer, "mias")).not.toBe(versionBefore)
   })
 })

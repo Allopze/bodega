@@ -47,6 +47,7 @@ const context = await import("@/lib/services/mantencion/parts-notes/context")
 const query = await import("@/lib/services/mantencion/parts-notes/query")
 const { allowedNoteActions } = transitions
 const resolver = await import("@/lib/services/mantencion/parts-notes/resolve")
+const voidOwn = await import("@/lib/services/mantencion/parts-notes/void-own")
 
 /**
  * Transiciones de cabecera de la nota de pedido (ADR 0001, 2026-11-27) contra Postgres de verdad: cada acción válida e
@@ -309,6 +310,115 @@ describe("transiciones de cabecera sobre una nota con OT", () => {
     const refusal = await refused(() => transitions.reopenPartsNote(jefe, { noteId: note.noteId, reason: "Motivo de prueba" }), note.noteId)
     expect(refusal.message).toBe("La orden OT-TR-1 ya terminó: pide con una nota nueva.")
     await testDb.update(schema.mantWorkOrders).set({ status: "en_ejecucion", voidedAt: null, voidedByUserId: null, voidReason: null }).where(eq(schema.mantWorkOrders.id, OT_ID))
+  })
+})
+
+describe("el mecánico anula su propio pedido mientras siga «Enviada» (MEC-COR-4)", () => {
+  const REASON = "Lo pedí dos veces por error"
+  const NOT_FOUND_TEXT = "Esa nota de pedido ya no existe."
+  /** Todo lo que deja una anulación: estado, historial, auditoría de la NP y evento de la OT (para probar que repetirla no suma nada). */
+  async function footprint(noteId: string) {
+    return {
+      note: await noteRow(noteId),
+      events: await eventsOf(noteId),
+      audits: (await testDb.select().from(schema.auditLog)).filter((audit) => audit.entityType === "mant_parts_note" && audit.entityId === noteId),
+      otEvents: (await testDb.select().from(schema.mantWorkOrderEvents)).filter((event) => (event.changeSet as { noteId?: string } | null)?.noteId === noteId),
+    }
+  }
+
+  it("la anula con su motivo sin ningún permiso de jefatura, y la anulación de la web sigue cerrada para él", async () => {
+    const note = await phoneOtNote()
+    const mechanic = await viewerOf(IDS.mecBio)
+    expect(mechanic.permissions).toContain("mant:np:create")
+    expect(mechanic.permissions).not.toContain("mant:np:manage")
+    // La web no se relajó: el mismo mecánico no puede anular con la acción de jefatura.
+    expect((await refused(() => transitions.voidPartsNote(mechanic, { noteId: note.noteId, reason: REASON }), note.noteId)).message)
+      .toBe("No tienes permiso para resolver notas de pedido.")
+
+    expect(await voidOwn.voidOwnPartsNote(mechanic, { noteId: note.noteId, reason: `  ${REASON}  ` })).toEqual({ ok: true, message: `Anulaste el pedido ${note.code}.` })
+    expect(await expectInvariant(note.noteId)).toBe("anulada")
+    expect(await noteRow(note.noteId)).toMatchObject({ voidReason: REASON, voidedByUserId: IDS.mecBio })
+    // El mismo cambio de estado que la jefatura: un evento «transición» con quién y por qué.
+    const last = (await eventsOf(note.noteId)).at(-1)
+    expect(last).toMatchObject({ kind: "transicion", fromStatus: "enviada", toStatus: "anulada", actorUserId: IDS.mecBio, reason: REASON })
+
+    // Y el mismo rastro: la auditoría de la NP (cancelar, con el motivo) y el evento de la OT.
+    const { audits, otEvents } = await footprint(note.noteId)
+    const cancel = audits.find((audit) => audit.action === "cancel")
+    expect(cancel).toMatchObject({ userId: IDS.mecBio, entityCode: note.code, reason: REASON })
+    expect(JSON.parse(String(cancel!.oldState))).toEqual({ status: "enviada" })
+    expect(JSON.parse(String(cancel!.newState))).toEqual({ status: "anulada", reason: REASON, byRequester: true })
+    expect(otEvents.find((event) => (event.changeSet as { status?: string }).status === "anulada")).toMatchObject({ type: "parts_note_resolved", actorUserId: IDS.mecBio, reason: REASON })
+  })
+
+  it("repetirla no cambia nada: ni estado, ni historial, ni auditoría (dos corridas dejan cero diferencias)", async () => {
+    const note = await phoneOtNote()
+    const mechanic = await viewerOf(IDS.mecBio)
+    expect((await voidOwn.voidOwnPartsNote(mechanic, { noteId: note.noteId, reason: REASON })).ok).toBe(true)
+    const first = await footprint(note.noteId)
+
+    const again = await voidOwn.voidOwnPartsNote(mechanic, { noteId: note.noteId, reason: "Otro motivo distinto, que no debe pisar al primero" })
+    expect(again).toEqual({ ok: true, message: `El pedido ${note.code} ya estaba anulado.` })
+    expect(await footprint(note.noteId)).toEqual(first)
+    expect((await noteRow(note.noteId)).voidReason).toBe(REASON)
+    expect(await expectInvariant(note.noteId)).toBe("anulada")
+  })
+
+  it("una anulada por la jefatura se contesta igual: ya estaba anulada, y el motivo de la jefatura se conserva", async () => {
+    const note = await phoneOtNote()
+    expect((await transitions.voidPartsNote(await viewerOf(IDS.jefe), { noteId: note.noteId, reason: "Se pidió con la OT equivocada" })).ok).toBe(true)
+    const before = await footprint(note.noteId)
+    expect(await voidOwn.voidOwnPartsNote(await viewerOf(IDS.mecBio), { noteId: note.noteId, reason: REASON })).toEqual({ ok: true, message: `El pedido ${note.code} ya estaba anulado.` })
+    expect(await footprint(note.noteId)).toEqual(before)
+    expect(await noteRow(note.noteId)).toMatchObject({ voidReason: "Se pidió con la OT equivocada", voidedByUserId: IDS.jefe })
+  })
+
+  it("sólo quien la pidió: otro mecánico, el supervisor y la jefatura reciben «ya no existe», como con una nota inexistente, y no se escribe nada", async () => {
+    const note = await phoneOtNote()
+    const messages: Record<string, string> = {}
+    for (const userId of [IDS.mecBio2, IDS.jefe, IDS.supBio]) {
+      const viewer = await viewerOf(userId)
+      messages[userId] = (await refused(() => voidOwn.voidOwnPartsNote(viewer, { noteId: note.noteId, reason: REASON }), note.noteId)).message
+    }
+    expect(messages).toEqual({ [IDS.mecBio2]: NOT_FOUND_TEXT, [IDS.jefe]: NOT_FOUND_TEXT, [IDS.supBio]: NOT_FOUND_TEXT })
+    // El mismo mensaje que una nota inexistente: no se revela que existe.
+    expect(await voidOwn.voidOwnPartsNote(await viewerOf(IDS.mecBio), { noteId: "np-que-no-existe", reason: REASON })).toEqual({ ok: false, message: NOT_FOUND_TEXT })
+  })
+
+  it("sólo mientras siga «Enviada»: aceptada, en espera o rechazada ya es de la jefatura, y el mensaje manda a pedir la corrección", async () => {
+    const mechanic = await viewerOf(IDS.mecBio)
+    const jefe = await viewerOf(IDS.jefe)
+    const accepted = await phoneOtNote()
+    expect((await transitions.acceptPartsNote(await viewerOf(APROBADOR_ID), { noteId: accepted.noteId })).ok).toBe(true)
+    expect((await refused(() => voidOwn.voidOwnPartsNote(mechanic, { noteId: accepted.noteId, reason: REASON }), accepted.noteId)).message)
+      .toBe(`El pedido ${accepted.code} ya está «Aceptada»: sólo se anula mientras está «Enviada». Pide la corrección a tu jefatura.`)
+
+    const held = await phoneOtNote()
+    expect((await transitions.holdPartsNote(jefe, { noteId: held.noteId, reason: "Falta cotizar el aceite" })).ok).toBe(true)
+    expect((await refused(() => voidOwn.voidOwnPartsNote(mechanic, { noteId: held.noteId, reason: REASON }), held.noteId)).message)
+      .toBe(`El pedido ${held.code} ya está «En espera»: sólo se anula mientras está «Enviada». Pide la corrección a tu jefatura.`)
+
+    const rejected = await phoneOtNote()
+    expect((await transitions.rejectPartsNote(jefe, { noteId: rejected.noteId, reason: "No corresponde al equipo" })).ok).toBe(true)
+    expect((await refused(() => voidOwn.voidOwnPartsNote(mechanic, { noteId: rejected.noteId, reason: REASON }), rejected.noteId)).message)
+      .toBe(`El pedido ${rejected.code} ya está «Rechazada»: sólo se anula mientras está «Enviada». Pide la corrección a tu jefatura.`)
+  })
+
+  it("el motivo es obligatorio (10 caracteres) y sin permiso de pedir repuestos no se anula", async () => {
+    const note = await phoneOtNote()
+    const mechanic = await viewerOf(IDS.mecBio)
+    expect(await refused(() => voidOwn.voidOwnPartsNote(mechanic, { noteId: note.noteId, reason: "  error " }), note.noteId))
+      .toEqual({ message: "Escribe el motivo de la anulación (al menos 10 caracteres).", field: "reason" })
+    const withoutCreate = await viewerOf(IDS.mecBio, (permissions) => permissions.filter((permission) => permission !== "mant:np:create"))
+    expect((await refused(() => voidOwn.voidOwnPartsNote(withoutCreate, { noteId: note.noteId, reason: REASON }), note.noteId)).message)
+      .toBe("No tienes permiso para anular pedidos de repuestos.")
+  })
+
+  it("una nota sin OT (pedido de taller) del mecánico también se anula, sin evento de OT", async () => {
+    const note = await legacyNote([{ description: "Correa de ventilador", quantity: 1 }], IDS.mecBio)
+    expect(await voidOwn.voidOwnPartsNote(await viewerOf(IDS.mecBio), { noteId: note.noteId, reason: REASON })).toEqual({ ok: true, message: `Anulaste el pedido ${note.code}.` })
+    expect(await expectInvariant(note.noteId)).toBe("anulada")
+    expect((await footprint(note.noteId)).otEvents).toEqual([])
   })
 })
 

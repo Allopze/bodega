@@ -11,17 +11,24 @@ import type { CatalogMechanicRequest, CatalogPartsNote } from "@/lib/mantencion/
 import { AppActionsProvider, AppDataProvider, type AppActions, type AppData } from "../app-context"
 import { MyNotesSheet } from "../my-notes-sheet"
 
+// «Anular el pedido» habla con la plataforma ahora (no pasa por la cola): la red se cambia por un doble que dice lo que el servidor diría.
+const voidCall = vi.hoisted(() => ({ run: vi.fn() }))
+vi.mock("@/lib/mantencion/client/note-void", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mantencion/client/note-void")>()),
+  voidOwnNote: (...args: unknown[]) => voidCall.run(...args),
+}))
+
 const actions = (): AppActions => ({ syncNow: vi.fn(), refreshCatalog: vi.fn(async () => "unchanged" as const), toast: vi.fn() })
 const LINE = (overrides: Partial<CatalogPartsNote["lines"][number]> = {}): CatalogPartsNote["lines"][number] => ({
   id: "l-1", description: "Filtro de aceite", quantity: 5, unit: "unidad", partNumber: null, stage: "pedido", arrived: 0, used: 0, rejectionReason: null, ...overrides,
 })
 
-function renderNotes(notes: CatalogPartsNote[], queue: QueueItem[] = [], ownRequests: CatalogMechanicRequest[] = []) {
+function renderNotes(notes: CatalogPartsNote[], queue: QueueItem[] = [], ownRequests: CatalogMechanicRequest[] = [], options: { online?: boolean } = {}) {
   const bag = actions()
   const stored: StoredCatalog = { userId: "u-1", etag: '"v1"', fetchedAt: "2026-10-28T12:00:00.000Z", catalog: { ...catalog("u-1"), ownPartsNotes: notes, ownRequests }, others: null }
   const data: AppData = {
     deviceId: UUID(900), appVersion: "test", account: account("u-1"), accounts: [account("u-1")], stored,
-    rows: buildRows(stored, queue), queue, online: true, now: Date.parse("2026-10-28T18:00:00.000Z"),
+    rows: buildRows(stored, queue), queue, online: options.online ?? true, now: Date.parse("2026-10-28T18:00:00.000Z"),
   }
   render(
     <AppDataProvider value={data}>
@@ -39,6 +46,7 @@ const sheet = () => within(screen.getByRole("dialog", { name: "Mis notas" }))
 beforeEach(async () => {
   await freshDb()
   document.body.innerHTML = '<div id="mant-modals"></div>'
+  voidCall.run.mockReset()
 })
 afterEach(cleanup)
 
@@ -175,5 +183,77 @@ describe("«Pedir corrección» de una nota (MEC-COR-1)", () => {
     expect(card.getByText(/^Corrección pedida · hoy 14:30/)).toBeTruthy()
     expect(card.getByText(/Tu jefatura ya lo sabe y lo revisa/)).toBeTruthy()
     expect(card.queryByRole("button", { name: "Pedir corrección" })).toBeNull()
+  })
+})
+
+describe("«Anular el pedido» (MEC-COR-4): el mecánico retira su pedido mientras siga «Enviada»", () => {
+  const sent = (overrides: Partial<CatalogPartsNote> = {}) => ownNote({ id: "np-1", code: "NP-2026-0101", status: "enviada", lines: [LINE({ id: "a1", stage: "pedido" })], ...overrides })
+  const dialog = () => within(screen.getByRole("alertdialog", { name: "Anular el pedido NP-2026-0101" }))
+
+  it("sólo la que ya está en la plataforma y sigue «Enviada»: no en una aceptada, en espera, cerrada ni en una que sólo está en el teléfono", () => {
+    renderNotes(
+      [
+        sent(),
+        ownNote({ id: "np-2", code: "NP-2026-0102", status: "aceptada", lines: [LINE({ id: "b1", stage: "pedido" })] }),
+        ownNote({ id: "np-3", code: "NP-2026-0103", status: "en_espera", statusReason: "Falta cotizar", lines: [LINE({ id: "c1", stage: "pedido" })] }),
+        ownNote({ id: "np-4", code: "NP-2026-0104", status: "cerrada", lines: [LINE({ id: "d1", stage: "en_bodega", arrived: 5 })] }),
+      ],
+      [freePartsNoteItem(1)],
+    )
+    expect(screen.getAllByRole("button", { name: "Anular el pedido" })).toHaveLength(1)
+    expect(within(sheet().getByRole("region", { name: "NP-2026-0101" })).getByRole("button", { name: "Anular el pedido" })).toBeTruthy()
+    expect(within(sheet().getByRole("region", { name: "NP-2026-0102" })).queryByRole("button", { name: "Anular el pedido" })).toBeNull()
+  })
+
+  it("pide el motivo en un diálogo con el foco en «Conservar el pedido»; sin motivo no llama a la plataforma y lo dice", async () => {
+    renderNotes([sent()])
+    fireEvent.click(within(sheet().getByRole("region", { name: "NP-2026-0101" })).getByRole("button", { name: "Anular el pedido" }))
+    const ask = dialog()
+    expect(document.activeElement).toBe(ask.getByRole("button", { name: "Conservar el pedido" }))
+    fireEvent.click(ask.getByRole("button", { name: "Anular el pedido" }))
+    expect(await ask.findByText("Cuenta por qué lo anulas (al menos 10 letras).")).toBeTruthy()
+    expect(voidCall.run).not.toHaveBeenCalled()
+    // Conservarlo no hace nada: cierra el diálogo y la nota sigue ahí.
+    fireEvent.click(ask.getByRole("button", { name: "Conservar el pedido" }))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    expect(sheet().getByRole("region", { name: "NP-2026-0101" })).toBeTruthy()
+  })
+
+  it("con el motivo la anula con la nota correcta y avisa; el motivo viaja sin espacios de más", async () => {
+    voidCall.run.mockResolvedValue({ ok: true })
+    const bag = renderNotes([sent()])
+    fireEvent.click(within(sheet().getByRole("region", { name: "NP-2026-0101" })).getByRole("button", { name: "Anular el pedido" }))
+    const ask = dialog()
+    fireEvent.change(ask.getByLabelText("¿Por qué lo anulas?"), { target: { value: "  La pedí dos veces por error  " } })
+    fireEvent.click(ask.getByRole("button", { name: "Anular el pedido" }))
+    await waitFor(() => expect(voidCall.run).toHaveBeenCalledTimes(1))
+    expect(voidCall.run).toHaveBeenCalledWith("u-1", { noteId: "np-1", reason: "La pedí dos veces por error" })
+    await waitFor(() => expect(bag.toast).toHaveBeenCalledWith("Anulaste el pedido NP-2026-0101."))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+  })
+
+  it("si la plataforma lo rechaza (ya la aceptaron), el motivo se lee dentro del diálogo, que sigue abierto con lo que escribió", async () => {
+    const message = "El pedido NP-2026-0101 ya está «Aceptada»: sólo se anula mientras está «Enviada». Pide la corrección a tu jefatura."
+    voidCall.run.mockResolvedValue({ ok: false, message })
+    const bag = renderNotes([sent()])
+    fireEvent.click(within(sheet().getByRole("region", { name: "NP-2026-0101" })).getByRole("button", { name: "Anular el pedido" }))
+    const ask = dialog()
+    fireEvent.change(ask.getByLabelText("¿Por qué lo anulas?"), { target: { value: "La pedí dos veces por error" } })
+    fireEvent.click(ask.getByRole("button", { name: "Anular el pedido" }))
+    expect(await ask.findByText(message)).toBeTruthy()
+    expect(ask.getByLabelText("¿Por qué lo anulas?")).toHaveProperty("value", "La pedí dos veces por error")
+    expect(bag.toast).not.toHaveBeenCalled()
+    // Y se puede volver a intentar: el botón no quedó trabado.
+    expect(ask.getByRole("button", { name: "Anular el pedido" })).toHaveProperty("disabled", false)
+  })
+
+  it("sin señal el botón no se puede usar y el diálogo dice por qué; no se llama a la plataforma", () => {
+    renderNotes([sent()], [], [], { online: false })
+    fireEvent.click(within(sheet().getByRole("region", { name: "NP-2026-0101" })).getByRole("button", { name: "Anular el pedido" }))
+    const ask = dialog()
+    expect(ask.getByText("Necesitas señal para anular el pedido.")).toBeTruthy()
+    expect(ask.getByRole("button", { name: "Anular el pedido" })).toHaveProperty("disabled", true)
+    fireEvent.click(ask.getByRole("button", { name: "Anular el pedido" }))
+    expect(voidCall.run).not.toHaveBeenCalled()
   })
 })

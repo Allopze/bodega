@@ -71,6 +71,11 @@ export const voidOwnNoteSchema = z.object({
 })
 export type VoidOwnNote = z.infer<typeof voidOwnNoteSchema>
 
+/** Lo que contesta `POST /api/mantencion/sync/notas-pedido/anular`: 200 con `ok: true` (también si ya estaba anulada); 409/422 es un rechazo con su motivo. */
+export type SyncVoidOwnNoteResponse =
+  | { ok: true; message: string; receivedAt: string }
+  | { ok: false; code: "rejected" | "invalid"; message: string; field?: string }
+
 /**
  * Lo que el catálogo cuenta de los pedidos del propio mecánico (`MantCatalog.ownRequests`): las OT que pidió y siguen «por asignar»
  * («Esperando OT») y las correcciones que pidió y siguen abiertas («Corrección pedida»). Con eso la app lo dice sin que el teléfono

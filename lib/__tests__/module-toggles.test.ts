@@ -327,6 +327,10 @@ describe("module-toggles service", () => {
       expect(resolveModuleRoute("/api/mantencion/sync/solicitudes")).toEqual({ moduleId: "mantencion_equipos", submoduleHref: "/mantencion/ot" })
     })
 
+    it("MEC-COR-4: anular el propio pedido de repuestos cuelga de Notas de pedido: apagarlo corta el envío y la anulación juntos", () => {
+      expect(resolveModuleRoute("/api/mantencion/sync/notas-pedido/anular")).toEqual({ moduleId: "mantencion_equipos", submoduleHref: "/mantencion/notas-pedido" })
+    })
+
     it("la consulta de versión de la app del mecánico cuelga de Registros: apagar el módulo la corta como al resto de /sync", () => {
       expect(resolveModuleRoute("/api/mantencion/sync/version")).toEqual({ moduleId: "mantencion_equipos", submoduleHref: "/mantencion/registros" })
     })
