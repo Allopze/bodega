@@ -91,10 +91,9 @@ async function reportarEvento(page: Page, opciones: OpcionesReporte): Promise<st
     await page.getByRole("combobox", { name: "Gravedad real conocida" }).click()
     await page.getByRole("option", { name: opciones.gravedad, exact: true }).click()
   }
-  if (opciones.potencial) {
-    await page.getByRole("combobox", { name: "Gravedad potencial" }).click()
-    await page.getByRole("option", { name: opciones.potencial, exact: true }).click()
-  }
+  // La gravedad potencial no trae valor por defecto (IR-2): el reporte exige elegir una.
+  await page.getByRole("combobox", { name: "Gravedad potencial" }).click()
+  await page.getByRole("option", { name: opciones.potencial ?? "Baja", exact: true }).click()
   await page.locator('input[name="location"]').fill(opciones.lugar)
   await page.locator('textarea[name="initialNarrative"]').fill(opciones.relato)
   if (opciones.persona) {
@@ -438,9 +437,10 @@ test.describe.serial("RE-20 — accidente con tiempo perdido, de punta a punta",
     const etapa = page.getByRole("heading", { level: 3, name: /^1\. Aviso y preliminar/ })
     await expect(etapa).toBeVisible()
 
-    // «Falta…» lista lo obligatorio y cada parte lleva al campo; terminar está bloqueado.
-    await expect(page.getByRole("button", { name: "Terminar el informe preliminar", exact: true })).toBeDisabled()
-    await expect(textoVisible(page, /Faltan \d+ datos para terminarlo\./)).toBeVisible()
+    // «Falta…» lista lo obligatorio y cada parte lleva al campo; «Terminar» no guarda con faltantes,
+    // abre los bloques incompletos y lleva al primero (F40).
+    await expect(page.getByRole("button", { name: "Terminar el informe preliminar", exact: true })).toBeEnabled()
+    await expect(textoVisible(page, /Faltan \d+ datos: toca «Terminar»/)).toBeVisible()
 
     // Los bloques abiertos «porque falta su dato» siguen abiertos mientras se escribe en ellos.
     await abrirBloque(page, /^Datos del informe/)

@@ -145,6 +145,23 @@ describe("criterios de grave en el alta (INC-02)", () => {
   })
 })
 
+describe("potencial «No lo sé» en el alta (IR-2, D16)", () => {
+  it("guarda Baja y deja la marca en el historial del reporte", async () => {
+    const res = await report({ potentialSeverity: "low", potentialUnsure: true })
+    expect(res.incident.potentialSeverity).toBe("low")
+    const [history] = await inMemoryDb.select().from(schema.preventionIncidentHistory)
+      .where(eq(schema.preventionIncidentHistory.incidentId, res.incident.id))
+    expect(history?.changeSet).toMatchObject({ potentialUnsure: true })
+  })
+
+  it("un potencial elegido no deja marca", async () => {
+    const res = await report({ potentialSeverity: "high" })
+    const [history] = await inMemoryDb.select().from(schema.preventionIncidentHistory)
+      .where(eq(schema.preventionIncidentHistory.incidentId, res.incident.id))
+    expect(history?.changeSet).not.toHaveProperty("potentialUnsure")
+  })
+})
+
 describe("suspensión y aviso telefónico en el alta (INC-23, INC-03)", () => {
   it("la suspensión guarda la hora declarada y quién la ordenó", async () => {
     const declared = new Date(Date.now() - 30 * 60_000).toISOString()

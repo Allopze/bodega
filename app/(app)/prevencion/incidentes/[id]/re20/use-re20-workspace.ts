@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "@/lib/toast"
+import { todayInChile } from "@/lib/utils"
 import { RE20_ATTACHMENT_ACCEPT_MESSAGE, RE20_ATTACHMENT_LIMITS } from "@/lib/prevention/re20-attachment-limits"
 import { deleteRe20OfflineDraft, getRe20OfflineDraft, putRe20OfflineDraft } from "@/lib/prevention/re20-offline-drafts"
 import { savePreventionIncidentRe20WorkspaceAction } from "../../actions"
@@ -26,6 +27,7 @@ import {
   newRe20Id,
   normalizeRe20Data,
   normalizeRe20Sensitive,
+  re20PrefillFromReport,
   re20TaskOf,
   setIn,
   sniffRe20MimeType,
@@ -74,6 +76,8 @@ interface State {
   local: LocalCopyState
   /** Hay cambios que la copia local todavía no tiene. */
   localDirty: boolean
+  /** Ids cortos de lo que el preliminar tomó del reporte al abrirse («Viene del reporte»). */
+  prefilled: string[]
 }
 
 type Action =
@@ -146,6 +150,7 @@ function reducer(state: State, action: Action): State {
         attachments: copyJson(payload.attachments ?? []),
         extras: { ...(payload.qualityCriteria ? { qualityCriteria: payload.qualityCriteria } : {}), ...(payload.extras ?? {}) },
         local: { draftExists: true, draftSavedAt: payload.savedAt },
+        prefilled: [],
       }
       if (payload.conflicts?.length) {
         next = {
@@ -322,9 +327,20 @@ function initialState(props: Re20WorkspaceProps): State {
   const serverData = normalizeRe20Data(workspace?.data ?? {})
   const sensitive = normalizeRe20Sensitive(initialLocalDraft?.sensitive ?? sensitivePayload, incident.knownAt)
   const baseSensitive = normalizeRe20Sensitive(sensitivePayload, incident.knownAt)
+  // Una sola vez: expediente nunca guardado, sin borrador local y editable por esta persona.
+  const prefill = !workspace && !initialLocalDraft && props.permissions.canInvestigate && incident.status !== "closed"
+    ? re20PrefillFromReport(serverData, {
+      narrative: incident.narrative,
+      potentialSeverity: incident.potentialSeverity,
+      potentialUnsure: incident.potentialUnsure,
+      managerName: props.currentUser.name,
+      today: todayInChile(),
+    })
+    : null
   const state: State = {
-    data: serverData,
+    data: prefill?.data ?? serverData,
     base: serverData,
+    prefilled: prefill?.fields ?? [],
     version: workspace?.version ?? 0,
     sensitive,
     baseSensitive,
@@ -725,6 +741,8 @@ export function useRe20Workspace(props: Re20WorkspaceProps) {
     sensitiveLoadError,
     purpose,
     version: state.version,
+    /** Campos del preliminar que se llenaron desde el reporte al abrirse. */
+    prefilled: state.prefilled,
     /** `patch("preliminary.temperature", "Lluvia")` o `patch(["measures", 0, "dueAt"], iso)`. */
     patch: (path: Re20Path, value: unknown) => dispatch({ type: "update", mutate: (data) => setIn(data, path, value) }),
     update: (mutate: (data: Re20Data) => Re20Data) => dispatch({ type: "update", mutate }),

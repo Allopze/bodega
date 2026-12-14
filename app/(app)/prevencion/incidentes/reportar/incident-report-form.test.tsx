@@ -49,6 +49,13 @@ function renderForm() {
   return view
 }
 
+/** La gravedad potencial no trae valor por defecto: hay que elegirla antes de enviar. */
+async function pickPotential(name = "Baja") {
+  Element.prototype.scrollIntoView = vi.fn()
+  fireEvent.click(screen.getByRole("combobox", { name: "Gravedad potencial" }))
+  fireEvent.click(await screen.findByRole("option", { name }))
+}
+
 function narrative() {
   return screen.getByLabelText(/¿Qué ocurrió\?/) as HTMLTextAreaElement
 }
@@ -70,6 +77,7 @@ describe("IncidentReportForm", () => {
     putRe20OfflineDraft.mockClear()
     queueIncidentReport.mockClear()
     discardQueuedIncidentReport.mockClear()
+    reportPreventionIncidentAction.mockClear()
   })
 
   it("conserva el relato cuando el servidor rechaza el reporte", async () => {
@@ -81,6 +89,8 @@ describe("IncidentReportForm", () => {
     })
     const { container } = renderForm()
 
+    await pickPotential()
+
     fireEvent.submit(container.querySelector("form")!)
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("La hora de conocimiento no puede ser anterior a la ocurrencia."))
@@ -88,9 +98,26 @@ describe("IncidentReportForm", () => {
     expect((screen.getByLabelText(/Empresa o empleador/) as HTMLInputElement).value).toBe("Constructora X")
   })
 
+  it("no envía sin gravedad potencial elegida y lo dice", async () => {
+    const { container } = renderForm()
+    fireEvent.submit(container.querySelector("form")!)
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Elige la gravedad potencial, o «No lo sé»."))
+    expect(reportPreventionIncidentAction).not.toHaveBeenCalled()
+  })
+
+  it("«No lo sé» envía Baja con la marca potentialUnsure", async () => {
+    reportPreventionIncidentAction.mockResolvedValue({ ok: true, message: "Incidente reportado", incidentId: "inc-1" })
+    const { container } = renderForm()
+    await pickPotential("No lo sé: que lo clasifique Prevención")
+    fireEvent.submit(container.querySelector("form")!)
+    await waitFor(() => expect(reportPreventionIncidentAction).toHaveBeenCalledWith(expect.objectContaining({ potentialSeverity: "low", potentialUnsure: true })))
+  })
+
   it("limpia el formulario cuando el reporte se acepta", async () => {
     reportPreventionIncidentAction.mockResolvedValue({ ok: true, message: "Incidente reportado", incidentId: "inc-1" })
     const { container } = renderForm()
+
+    await pickPotential()
 
     fireEvent.submit(container.querySelector("form")!)
 
@@ -102,6 +129,8 @@ describe("IncidentReportForm", () => {
     const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
     try {
       const { container } = renderForm()
+
+      await pickPotential()
 
       fireEvent.submit(container.querySelector("form")!)
 
@@ -127,6 +156,7 @@ describe("IncidentReportForm", () => {
     fireEvent.change(screen.getByLabelText(/Empresa o empleador/), { target: { value: "Constructora X" } })
     fireEvent.change(screen.getByLabelText(/Lugar exacto/), { target: { value: "Frente 3, cancha de acopio" } })
     fireEvent.change(screen.getByLabelText(/¿Qué ocurrió\?/), { target: { value: NARRATIVE } })
+    await pickPotential()
     fireEvent.submit(view.container.querySelector("form")!)
     await waitFor(() => expect(queueIncidentReport).toHaveBeenCalled())
     expect(reportPreventionIncidentAction).not.toHaveBeenCalled()
@@ -251,6 +281,7 @@ describe("IncidentReportForm", () => {
     expect((screen.getByRole("checkbox", { name: "Operación suspendida" }) as HTMLInputElement).checked).toBe(true)
 
     fireEvent.change(screen.getByLabelText(/Medidas inmediatas/), { target: { value: "Se detuvo la faena y se aisló la zona" } })
+    await pickPotential()
     fireEvent.submit(container.querySelector("form")!)
     await waitFor(() => expect(reportPreventionIncidentAction).toHaveBeenCalled())
     const payload = reportPreventionIncidentAction.mock.calls.at(-1)![0]
@@ -299,6 +330,7 @@ describe("IncidentReportForm", () => {
       fireEvent.click(screen.getByRole("checkbox", { name: "Ya llamé por teléfono" }))
       fireEvent.change(screen.getByLabelText("Hora de la llamada"), { target: { value: "09:30" } })
       fireEvent.change(screen.getByLabelText(/Medidas inmediatas/), { target: { value: "Se detuvo la faena y se aisló la zona" } })
+      await pickPotential()
       fireEvent.submit(container.querySelector("form")!)
       await waitFor(() => expect(queueIncidentReport).toHaveBeenCalled())
       const queued = (queueIncidentReport.mock.calls as unknown as Array<[string, Record<string, unknown>]>).at(-1)![1]
@@ -374,6 +406,8 @@ describe("IncidentReportForm: personas involucradas (INC-05)", () => {
     fireEvent.mouseDown(screen.getByRole("option", { name: /Rosa Díaz/ }))
     expect((screen.getByLabelText("Sexo") as HTMLInputElement).value).toBe("Mujer")
 
+    await pickPotential()
+
     fireEvent.submit(container.querySelector("form")!)
     await waitFor(() => expect(reportPreventionIncidentAction).toHaveBeenCalled())
     expect(reportPreventionIncidentAction.mock.calls.at(-1)![0].people).toEqual([
@@ -387,6 +421,8 @@ describe("IncidentReportForm: personas involucradas (INC-05)", () => {
     fireEvent.click(screen.getByRole("combobox", { name: "Origen" }))
     fireEvent.click(await screen.findByRole("option", { name: /Tercero/ }))
     fireEvent.change(screen.getByLabelText(/Nombre/), { target: { value: "Pedro Contratista" } })
+
+    await pickPotential()
 
     fireEvent.submit(container.querySelector("form")!)
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/indica el sexo/)))
@@ -412,6 +448,8 @@ describe("IncidentReportForm: personas involucradas (INC-05)", () => {
       fireEvent.change(screen.getByLabelText(/Nombre/), { target: { value: "Pedro Contratista" } })
       fireEvent.click(screen.getByRole("combobox", { name: /Sexo/ }))
       fireEvent.click(await screen.findByRole("option", { name: "Hombre" }))
+
+      await pickPotential()
 
       fireEvent.submit(container.querySelector("form")!)
       await waitFor(() => expect(queueIncidentReport).toHaveBeenCalled())

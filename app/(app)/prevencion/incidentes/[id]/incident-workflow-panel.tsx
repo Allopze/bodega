@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition, type FormEvent } from "react"
 import Link from "next/link"
 import { toast } from "@/lib/toast"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DatePicker } from "@/components/ui/date-picker"
 import { ClearableDatePicker } from "@/components/ui/clearable-date-picker"
@@ -26,6 +27,7 @@ import {
 import { Re20DateTime } from "./re20/fields"
 import type { IncidentStatus } from "@/lib/services/prevention-incidents"
 import { cn, formatDateTime } from "@/lib/utils"
+import { INCIDENT_ACTUAL_SEVERITY_HELP, INCIDENT_POTENTIAL_HELP } from "@/lib/prevention/incidents"
 import {
   addPreventionIncidentEvidenceAction,
   addPreventionIncidentMandanteLaneAction,
@@ -64,6 +66,8 @@ interface IncidentSnapshot {
   version: number
   actualSeverity: string
   potentialSeverity: string
+  /** Quien reportó contestó «No lo sé» en el potencial: el valor guardado (Baja) no es una evaluación. */
+  potentialUnsure?: boolean
   isFatalOrSerious: boolean
   operationsSuspended: boolean
   evacuated: boolean
@@ -304,8 +308,8 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, people, r
             administratorName: String(formData.get("administratorName") ?? "") || null,
             reason: String(formData.get("reason") ?? ""),
           })))}>
-            <div className="space-y-2"><Label htmlFor="triage-actual-severity">Gravedad real</Label><Select value={actualSeverity} onValueChange={setActualSeverity}><SelectTrigger id="triage-actual-severity"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Sin lesión</SelectItem><SelectItem value="minor">Menor</SelectItem><SelectItem value="medical_treatment">Tratamiento médico</SelectItem><SelectItem value="lost_time">Tiempo perdido</SelectItem><SelectItem value="serious">Grave</SelectItem><SelectItem value="fatal">Fatal</SelectItem></SelectContent></Select></div>
-            <div className="space-y-2"><Label htmlFor="triage-potential-severity">Gravedad potencial</Label><Select value={potentialSeverity} onValueChange={setPotentialSeverity}><SelectTrigger id="triage-potential-severity"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="low">Baja</SelectItem><SelectItem value="medium">Media</SelectItem><SelectItem value="high">Alta</SelectItem><SelectItem value="critical">Crítica</SelectItem><SelectItem value="fatal">Fatal</SelectItem></SelectContent></Select></div>
+            <div className="space-y-2"><Label htmlFor="triage-actual-severity">Gravedad real</Label><Select value={actualSeverity} onValueChange={setActualSeverity}><SelectTrigger id="triage-actual-severity"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Sin lesión</SelectItem><SelectItem value="minor">Menor</SelectItem><SelectItem value="medical_treatment">Tratamiento médico</SelectItem><SelectItem value="lost_time">Tiempo perdido</SelectItem><SelectItem value="serious">Grave</SelectItem><SelectItem value="fatal">Fatal</SelectItem></SelectContent></Select><p className="text-xs text-[var(--color-text-subtle)]">{INCIDENT_ACTUAL_SEVERITY_HELP[actualSeverity]}</p></div>
+            <div className="space-y-2"><Label htmlFor="triage-potential-severity">Gravedad potencial{incident.potentialUnsure && <Badge variant="warning" size="sm" className="ml-2">Potencial sin evaluar</Badge>}</Label><Select value={potentialSeverity} onValueChange={setPotentialSeverity}><SelectTrigger id="triage-potential-severity"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="low">Baja</SelectItem><SelectItem value="medium">Media</SelectItem><SelectItem value="high">Alta</SelectItem><SelectItem value="critical">Crítica</SelectItem><SelectItem value="fatal">Fatal</SelectItem></SelectContent></Select><p className="text-xs text-[var(--color-text-subtle)]">{incident.potentialUnsure ? "Quien reportó no supo clasificarlo; quedó en Baja. Evalúalo tú." : INCIDENT_POTENTIAL_HELP[potentialSeverity]}</p></div>
             <div className="space-y-2"><Label htmlFor="triage-diat-responsible">Responsable DIAT/DIEP</Label><Select value={responsibleId} onValueChange={setResponsibleId}><SelectTrigger id="triage-diat-responsible"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="unassigned">Sin asignar (requiere regularización)</SelectItem>{responsibles.map((user) => <SelectItem key={user.id} value={user.id}>{user.name}</SelectItem>)}</SelectContent></Select></div>
             <div className="space-y-2"><Label htmlFor="administrator">Organismo administrador</Label><Input id="administrator" name="administratorName" placeholder="Mutualidad / ISL" /></div>
             <div className="space-y-2 md:col-span-2"><Label htmlFor="triage-measures">Medidas inmediatas</Label><Textarea id="triage-measures" name="immediateMeasures" required defaultValue={incident.immediateMeasures ?? ""} rows={3} /></div>

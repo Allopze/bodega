@@ -39,6 +39,8 @@ export interface OfflineIncidentReport {
   initialNarrative: string
   actualSeverity: string
   potentialSeverity: string
+  /** «No lo sé» en el potencial: viaja con `low`. Opcional: lo guardado antes no lo trae. */
+  potentialUnsure?: boolean
   immediateMeasures: string | null
   operationsSuspended: boolean
   evacuated: boolean

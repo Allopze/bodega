@@ -22,6 +22,10 @@ export interface Re20Incident {
   knownAt: string
   /** Potencial del reporte: con «grave o fatal» el árbol es obligatorio también en cuasi accidentes. */
   potentialSeverity?: string | null
+  /** Quien reportó contestó «No lo sé»: `potentialSeverity` (Baja) no es una evaluación y no se precarga. */
+  potentialUnsure?: boolean
+  /** Relato del reporte inicial: el preliminar parte de él. */
+  narrative?: string | null
   status: string
   actualSeverity: string
   eventType: string

@@ -118,6 +118,47 @@ describe("Re20WorkspaceShell", () => {
     }))
     await waitFor(() => expect(screen.getAllByText(/^Guardado /).length).toBeGreaterThan(0))
   })
+  describe("el preliminar parte con lo que el reporte ya tiene", () => {
+    const fresh = (incident: Partial<Re20WorkspaceProps["incident"]> = {}) => props({
+      workspace: null,
+      incident: { ...props().incident, narrative: "El operador resbaló al bajar de la máquina.", potentialSeverity: "high", ...incident },
+    })
+
+    it("llena relato, potencial, jefatura y fecha en un expediente nunca guardado", () => {
+      render(<Re20WorkspaceShell {...fresh()} />)
+      expect(managerName().value).toBe("Ana Pérez")
+      expect((document.getElementById("re20-preliminar-eventDescription") as HTMLTextAreaElement).value).toBe("El operador resbaló al bajar de la máquina.")
+      expect(document.getElementById("re20-preliminar-reportDate")?.textContent).toMatch(/\d{4}/)
+      expect(screen.getAllByText(/Viene del reporte/).length).toBeGreaterThan(0)
+      expect(document.getElementById("re20-preliminar-potential")?.textContent).toContain("Alto")
+    })
+
+    it("con «No lo sé» deja el potencial vacío para que lo evalúe quien investiga", () => {
+      render(<Re20WorkspaceShell {...fresh({ potentialUnsure: true, potentialSeverity: "low" })} />)
+      expect(document.getElementById("re20-preliminar-potential")?.textContent).not.toContain("Bajo")
+      expect(screen.getByText(/Quien reportó no supo clasificarlo/)).toBeTruthy()
+    })
+
+    it("no pisa un expediente que ya se guardó", () => {
+      render(<Re20WorkspaceShell {...props({ incident: { ...props().incident, narrative: "Relato", potentialSeverity: "high" } })} />)
+      expect(managerName().value).toBe("")
+    })
+  })
+
+  describe("«Terminar» con faltantes", () => {
+    it("queda habilitado, no guarda, abre el bloque incompleto y enfoca lo que falta", async () => {
+      const data = { preliminary: { managerName: "Ana", reportDate: "2026-10-20", eventDescription: "Relato" }, nearMiss: { potential: "Alto" } }
+      render(<Re20WorkspaceShell {...props({ workspace: { version: 2, data, updatedAt: "2026-10-20T11:00:00.000Z" } })} />)
+      const conditions = document.getElementById("re20-preliminar-block-conditions") as HTMLDetailsElement
+      expect(conditions.open).toBe(false)
+      const button = screen.getByRole("button", { name: "Terminar el informe preliminar" }) as HTMLButtonElement
+      expect(button.disabled).toBe(false)
+      fireEvent.click(button)
+      await waitFor(() => expect(conditions.open).toBe(true))
+      expect(saveAction).not.toHaveBeenCalled()
+    })
+  })
+
   describe("trabajo sin conexión automático", () => {
     it("lo que se escribe queda guardado en este equipo sin pedir frase ni ofrecer una bóveda", async () => {
       render(<Re20WorkspaceShell {...props()} />)

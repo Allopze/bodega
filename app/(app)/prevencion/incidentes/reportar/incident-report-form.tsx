@@ -28,7 +28,7 @@ import {
 import { putRe20OfflineDraft } from "@/lib/prevention/re20-offline-drafts"
 import { cardSurface } from "@/components/ui/card"
 import { EmergencyCallCard } from "@/components/prevention/emergency-call-card"
-import { SERIOUS_CRITERIA, meetsSeriousCriteria, type SeriousCriteria } from "@/lib/prevention/incidents"
+import { INCIDENT_ACTUAL_SEVERITY_HELP, INCIDENT_POTENTIAL_HELP, SERIOUS_CRITERIA, meetsSeriousCriteria, type SeriousCriteria } from "@/lib/prevention/incidents"
 import { IMMEDIATE_MEASURE_OPTIONS, isImmediateMeasureChecked, toggleImmediateMeasure } from "./immediate-measures"
 import { IncidentPeopleFields, newPersonDraft, personDraftsToPayload, validatePersonDrafts, type PersonDraft, type RosterWorker } from "./incident-people-fields"
 
@@ -95,7 +95,10 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
   const [knownDate, setKnownDate] = useState(defaultDate)
   const [knownTime, setKnownTime] = useState(defaultTime)
   const [actualSeverity, setActualSeverity] = useState<OfflineIncidentReport["actualSeverity"]>("none")
-  const [potentialSeverity, setPotentialSeverity] = useState<OfflineIncidentReport["potentialSeverity"]>("low")
+  // Sin valor por defecto: un «Baja» ya elegido pasaba por contestado y subestimaba el evento.
+  // «unsure» = «No lo sé»: se guarda Baja con la marca `potentialUnsure` para que Prevención lo clasifique.
+  const [potentialSeverity, setPotentialSeverity] = useState<string>("")
+  const [potentialError, setPotentialError] = useState<string | null>(null)
   const [operationsSuspended, setOperationsSuspended] = useState(false)
   const [immediateMeasures, setImmediateMeasures] = useState("")
   const [evacuated, setEvacuated] = useState(false)
@@ -229,6 +232,12 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
           toast.error(peopleIssue)
           return
         }
+        if (!potentialSeverity) {
+          setPotentialError("Elige la gravedad potencial, o «No lo sé».")
+          toast.error("Elige la gravedad potencial, o «No lo sé».")
+          return
+        }
+        const potentialUnsure = potentialSeverity === "unsure"
         const payload: OfflineIncidentReport = {
           clientSubmissionId: createIncidentSubmissionId(),
           worksiteId,
@@ -239,7 +248,8 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
           location: String(formData.get("location") ?? ""),
           initialNarrative: String(formData.get("initialNarrative") ?? ""),
           actualSeverity,
-          potentialSeverity,
+          potentialSeverity: potentialUnsure ? "low" : potentialSeverity,
+          ...(potentialUnsure ? { potentialUnsure: true } : {}),
           immediateMeasures: String(formData.get("immediateMeasures") ?? "").trim() || null,
           operationsSuspended,
           evacuated,
@@ -259,6 +269,7 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
           // `clientSubmissionId` se regenera en cada envío: entraría duplicado.
           form.reset()
           setImmediateMeasures("")
+          setPotentialSeverity("")
           setPeople([])
           setHasPerson(false)
           toast.success(offlineOnly
@@ -440,7 +451,7 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
               : "Gravedad grave o fatal en un accidente de trayecto: documenta las medidas inmediatas. El accidente de trayecto no suspende la faena."}
           </Callout>
         ) : null}
-        <Field label="Gravedad real conocida">
+        <Field label="Gravedad real conocida" helper={INCIDENT_ACTUAL_SEVERITY_HELP[actualSeverity]}>
           <Select value={actualSeverity} onValueChange={(value) => { setActualSeverity(value as OfflineIncidentReport["actualSeverity"]); if (["serious", "fatal"].includes(value) && askCriteria) setOperationsSuspended(true) }}>
             <SelectTrigger aria-label="Gravedad real conocida"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -453,15 +464,21 @@ export function IncidentReportForm({ worksites, defaultDate, defaultTime, userId
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Gravedad potencial">
-          <Select value={potentialSeverity} onValueChange={(value) => setPotentialSeverity(value as OfflineIncidentReport["potentialSeverity"])}>
-            <SelectTrigger aria-label="Gravedad potencial"><SelectValue /></SelectTrigger>
+        <Field
+          label="Gravedad potencial"
+          required
+          error={potentialError ?? undefined}
+          helper={potentialSeverity === "unsure" ? "Quedará como Baja y Prevención la clasifica." : INCIDENT_POTENTIAL_HELP[potentialSeverity] ?? "Lo peor que podía haber pasado, aunque no haya ocurrido."}
+        >
+          <Select value={potentialSeverity} onValueChange={(value) => { setPotentialSeverity(value); setPotentialError(null) }}>
+            <SelectTrigger aria-label="Gravedad potencial"><SelectValue placeholder="Elige una opción" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="low">Baja</SelectItem>
               <SelectItem value="medium">Media</SelectItem>
               <SelectItem value="high">Alta</SelectItem>
               <SelectItem value="critical">Crítica</SelectItem>
               <SelectItem value="fatal">Fatal</SelectItem>
+              <SelectItem value="unsure">No lo sé: que lo clasifique Prevención</SelectItem>
             </SelectContent>
           </Select>
         </Field>

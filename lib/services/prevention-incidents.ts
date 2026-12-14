@@ -195,6 +195,8 @@ const reportIncidentSchema = z.object({
   substanceReference: z.string().trim().max(300).nullable().optional(),
   actualSeverity: z.enum(["none", "minor", "medical_treatment", "lost_time", "serious", "fatal"]).default("none"),
   potentialSeverity: z.enum(["low", "medium", "high", "critical", "fatal"]).default("low"),
+  /** «No lo sé» en el reporte: se guarda Baja y esta marca para que Prevención lo clasifique (D16, sin migración). */
+  potentialUnsure: z.boolean().optional(),
   immediateMeasures: z.string().trim().max(5000).nullable().optional(),
   operationsSuspended: z.boolean().default(false),
   evacuated: z.boolean().default(false),
@@ -961,6 +963,7 @@ export async function reportPreventionIncident(args: {
         source: input.offlineSync ? "offline_sync" : "platform",
         peopleCount: input.people.length,
         fatalOrSerious,
+        ...(input.potentialUnsure ? { potentialUnsure: true } : {}),
         ...(hasSeriousCriteria ? { seriousCriteria } : {}),
         ...(suspension ? { suspendedAt: suspension.suspendedAt } : {}),
         ...(phoneNotice ? { phoneNotice } : {}),
