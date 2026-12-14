@@ -7,7 +7,7 @@ import { DetailItem } from "@/components/ui/detail-item"
 import { bodegaProductHref } from "@/lib/routing/bodega-product"
 import type { PartsNoteDetail, PartsNoteDetailLine } from "@/lib/services/mantencion/parts/types"
 import type { VoidBlocker } from "@/lib/services/mantencion/parts-notes/transitions"
-import { formatDateTime } from "@/lib/utils"
+import { formatDateTime, pluralize } from "@/lib/utils"
 import { SectionCard } from "../shared/section-card"
 import { LineProgress } from "./line-progress"
 import { NoteHistory } from "./note-history"
@@ -92,6 +92,12 @@ function Line({ note, line, canAct, inHeader, buyHref, canOpenRequests, canOpenO
         </div>
         <MetaBadge meta={stageMeta(line.stage, hasWorkOrder)} />
       </div>
+      {/* Quien gestiona o aprueba decide mirando lo que ya hay en la bodega de la faena (sólo lectura). */}
+      {line.resolution === "pendiente" && line.freeInWorksite !== null && (
+        <p className="mt-1.5 text-xs text-[var(--color-text-muted)]">
+          En la bodega de {note.worksiteName}: <span className="font-medium text-[var(--color-text)]">{quantityWithUnit(line.freeInWorksite, line.unit)} {pluralize(line.freeInWorksite, "libre", "libres")}</span>
+        </p>
+      )}
       {(line.charge?.label || supplier) && (
         <p className="mt-1.5 break-words text-xs text-[var(--color-text-muted)]">
           {line.charge?.label && <>Cargo: <span className="font-medium text-[var(--color-text)]">{line.charge.label}</span></>}

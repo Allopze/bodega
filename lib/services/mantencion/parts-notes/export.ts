@@ -18,7 +18,7 @@ import type { NoteItemResolution, PartsNoteEvent, PartsNoteFilterSet, PartsNoteS
 import { NP_PERMISSIONS } from "./access"
 import { loadEventsByNote, statusSinceSql } from "./history"
 import { isImportedClosedNote, loadLineStates } from "./lines"
-import { noteFilterConditions, statusCondition, TAB_CONDITIONS } from "./list-filters"
+import { isApproverOnly, noteFilterConditions, statusCondition, tabCondition } from "./list-filters"
 
 /**
  * Libro «Notas de pedido» (R16): lo que muestra la bandeja, con sus mismos filtros, a razón de UNA FILA POR LÍNEA con la
@@ -72,7 +72,7 @@ export async function exportPartsNotes(input: { session: Session; filters: Parts
   const { tab, status, ...rest } = input.filters
   const where = and(
     ...noteFilterConditions(viewer, rest),
-    tab ? TAB_CONDITIONS[tab] : undefined,
+    tab ? tabCondition(tab, isApproverOnly(viewer)) : undefined,
     status ? statusCondition(status) : undefined,
   )
   const requestedBy = alias(users, "np_export_requested_by")

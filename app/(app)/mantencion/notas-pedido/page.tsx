@@ -36,6 +36,7 @@ const PATHNAME = "/mantencion/notas-pedido"
 function emptyCopy(tab: InboxTab, filtered: boolean): { title: string; description: string } {
   if (filtered) return { title: "Ninguna nota coincide con los filtros", description: "Prueba con otros filtros o quítalos para ver todas las notas." }
   switch (tab) {
+    case "por_aprobar": return { title: "No hay notas por aprobar", description: "Cuando alguien envíe una nota de pedido de tu faena, aparece aquí hasta que la apruebes o jefatura la resuelva." }
     case "por_revisar": return { title: "No hay notas pendientes", description: "Cuando alguien pida repuestos para una orden de trabajo, la nota aparece aquí mientras le quede una línea por resolver." }
     case "en_compra": return { title: "No hay notas esperando su orden de compra", description: "Aquí quedan las notas cuyos repuestos ya se enviaron a compra y todavía no tienen una orden de compra emitida." }
     case "en_recepcion": return { title: "No hay notas esperando su recepción", description: "Aquí quedan las notas con orden de compra emitida, o recibidas en parte, mientras falte que el repuesto llegue a la faena." }
@@ -59,8 +60,10 @@ export default async function PartsNotesPage({ searchParams }: { searchParams: P
   const canExport = can(session, "mant:np:export")
   const raw = await searchParams
   // Sin pestaña en la URL abre donde está el trabajo de quien mira: revisar (administra o ve las suyas) o la compra (sólo compra).
-  const defaultTab = defaultInboxTab({ canManage, canPurchase: can(session, "mant:np:purchase") })
-  const query = parsePartsNotesQuery(raw, canManage, defaultTab)
+  // Quien aprueba y no resuelve (el rol Aprobador de notas de pedido) ve «Por aprobar» y abre ahí.
+  const approverOnly = canApprove && !canManage
+  const defaultTab = defaultInboxTab({ canManage, canPurchase: can(session, "mant:np:purchase"), approverOnly })
+  const query = parsePartsNotesQuery(raw, canManage, defaultTab, approverOnly)
 
   if (!query.explicitTab) {
     // Sin pestaña (o con una que no corresponde, o una de antes: `pendientes`, `en_gestion`) se redirige a una URL con `?estado=`
@@ -135,7 +138,7 @@ export default async function PartsNotesPage({ searchParams }: { searchParams: P
 
       <div className="mb-3">
         <Suspense fallback={<div className="h-11 border-b border-[var(--color-border)] sm:h-9" aria-hidden />}>
-          <StageTabs tabs={buildPartsNotesTabs(list.counts, canManage ? (conciliation?.total ?? 0) : null, defaultTab)} ariaLabel="Estado de las notas de pedido" pageParam="pagina" />
+          <StageTabs tabs={buildPartsNotesTabs(list.counts, canManage ? (conciliation?.total ?? 0) : null, defaultTab, approverOnly)} ariaLabel="Estado de las notas de pedido" pageParam="pagina" />
         </Suspense>
       </div>
 
@@ -165,7 +168,7 @@ export default async function PartsNotesPage({ searchParams }: { searchParams: P
           description={empty.description}
           action={filtered
             ? <Button asChild variant="secondary"><Link href={clearFiltersHref}>Quitar los filtros</Link></Button>
-            : query.tab === "por_revisar"
+            : query.tab === "por_revisar" || query.tab === "por_aprobar"
               // Con la bandeja al día, el atajo es lo que esa persona puede hacer: pedir una nota, o ver las OT si puede abrirlas (UI-NP-18).
               ? canCreate
                 ? <Button asChild variant="secondary"><Link href="/mantencion/notas-pedido/nueva">Nueva nota</Link></Button>
@@ -176,7 +179,7 @@ export default async function PartsNotesPage({ searchParams }: { searchParams: P
         <>
           {onConciliation
             ? <ConciliationList rows={conciliation?.rows ?? []} />
-            : <PartsNotesTable rows={list.rows} selectable={(canManage || canApprove) && query.tab === "por_revisar"} canApprove={canApprove} canManage={canManage} pending={query.tab === "por_revisar"} />}
+            : <PartsNotesTable rows={list.rows} selectable={(canManage || canApprove) && (query.tab === "por_revisar" || query.tab === "por_aprobar")} canApprove={canApprove} canManage={canManage} pending={query.tab === "por_revisar" || query.tab === "por_aprobar"} />}
           <ServerPagination pagination={pagination} hrefForPage={(page) => buildPaginationHref(PATHNAME, raw, page, "pagina")} />
         </>
       )}

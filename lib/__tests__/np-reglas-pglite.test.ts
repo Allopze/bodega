@@ -247,7 +247,7 @@ describe("NP4-1 · rechazar el ítem de la solicitud que compraba una línea", (
     expect((await noteRow(note.noteId)).status).toBe("en_gestion")
     const tray = await query.listPartsNotes(jefe, { tab: "por_revisar", page: 1, pageSize: 25 })
     expect(tray.rows.map((row) => [row.id, row.pendingLines.map((line) => line.id)])).toEqual([[note.noteId, [bought]]])
-    expect(tray.counts).toEqual({ por_revisar: 1, en_compra: 0, en_recepcion: 0, cerradas: 0 })
+    expect(tray.counts).toEqual({ por_aprobar: 0, por_revisar: 1, en_compra: 0, en_recepcion: 0, cerradas: 0 })
     const detail = (await query.getPartsNote(jefe, note.noteId))!
     expect(detail.lines[0]).toMatchObject({ resolution: "pendiente", stage: "pedido" })
     // Y jefatura puede actuar otra vez sobre ella.
@@ -304,7 +304,7 @@ describe("NP4-2 · «por resolver» es toda nota abierta con una línea pendient
     // Las líneas pendientes viajan en la fila (sólo en «Por revisar»), con lo que hace falta para decidirlas sin abrir la nota.
     expect(tray.rows[0]!.pendingLines).toEqual(stopped.itemIds.slice(1).map((id, index) => ({ id, description: ["Junta", "Tapa"][index], quantity: 1, unitOfMeasure: "unidad" })))
     // La cifra del Panel es este mismo conteo (`hoy-tab.tsx`).
-    expect(tray.counts).toEqual({ por_revisar: 2, en_compra: 0, en_recepcion: 0, cerradas: 0 })
+    expect(tray.counts).toEqual({ por_aprobar: 0, por_revisar: 2, en_compra: 0, en_recepcion: 0, cerradas: 0 })
     const withoutRows = await query.listPartsNotes(jefe, { tab: "por_revisar", page: 1, pageSize: 1 })
     expect(withoutRows.counts.por_revisar).toBe(2)
 
@@ -313,7 +313,7 @@ describe("NP4-2 · «por resolver» es toda nota abierta con una línea pendient
     await resolver.voidPartsNote(jefe, { noteId: calm.noteId, reason: "Se pidió por error" })
     const after = await query.listPartsNotes(jefe, { tab: "por_revisar", page: 1, pageSize: 25 })
     expect(after.rows).toEqual([])
-    expect(after.counts).toEqual({ por_revisar: 0, en_compra: 0, en_recepcion: 0, cerradas: 2 })
+    expect(after.counts).toEqual({ por_aprobar: 0, por_revisar: 0, en_compra: 0, en_recepcion: 0, cerradas: 2 })
   })
 
   it("una nota con todas sus líneas en compra sigue en gestión hasta que el repuesto llega; al llegar completo se cierra sola", async () => {
@@ -328,7 +328,7 @@ describe("NP4-2 · «por resolver» es toda nota abierta con una línea pendient
     // No cuenta como «por resolver» ni como cerrada: espera su compra.
     expect((await noteRow(note.noteId)).status).toBe("en_compra")
     // La compra aún no tiene OC: la nota espera en «En compra» y, sin líneas por resolver, no lleva líneas pendientes en la fila.
-    expect(await query.listPartsNotes(jefe, { tab: "en_compra", page: 1, pageSize: 25 })).toMatchObject({ counts: { por_revisar: 0, en_compra: 1, en_recepcion: 0, cerradas: 0 }, rows: [expect.objectContaining({ id: note.noteId, pendingLines: [] })] })
+    expect(await query.listPartsNotes(jefe, { tab: "en_compra", page: 1, pageSize: 25 })).toMatchObject({ counts: { por_aprobar: 0, por_revisar: 0, en_compra: 1, en_recepcion: 0, cerradas: 0 }, rows: [expect.objectContaining({ id: note.noteId, pendingLines: [] })] })
 
     // Llega parte: sigue esperando. Llega el resto (el ítem ya está recibido): la nota se cierra en la misma transacción de la llegada.
     await arrive(OT.arrive, filter, 1, bought)
@@ -338,7 +338,7 @@ describe("NP4-2 · «por resolver» es toda nota abierta con una línea pendient
     expect((await noteRow(note.noteId)).status).toBe("cerrada")
     const closed = await query.listPartsNotes(jefe, { tab: "cerradas", page: 1, pageSize: 25 })
     expect(closed.rows.map((row) => row.id)).toEqual([note.noteId])
-    expect(closed.counts).toEqual({ por_revisar: 0, en_compra: 0, en_recepcion: 0, cerradas: 1 })
+    expect(closed.counts).toEqual({ por_aprobar: 0, por_revisar: 0, en_compra: 0, en_recepcion: 0, cerradas: 1 })
 
     // Cero diferencias: recalcular otra vez no escribe ni mueve `updated_at`.
     const before = await snapshotOf(OT.arrive, [note.noteId])

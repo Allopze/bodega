@@ -32,6 +32,7 @@ export const NOTICE_OWNER_RULES = {
   mant_records_void: local("mant:records:void"),
   ot_manage: QUEUE_OWNER_RULES.assign,
   np_manage: QUEUE_OWNER_RULES.notes,
+  np_approve: QUEUE_OWNER_RULES.approval,
 } as const satisfies Record<string, { permission: string; direction: QueueDirection }>
 
 export type NoticeOwnerRule = keyof typeof NOTICE_OWNER_RULES

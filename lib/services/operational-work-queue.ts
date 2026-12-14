@@ -1966,9 +1966,9 @@ function firstRow<T>(result: unknown): T | undefined {
  */
 export async function getOperationalWorkCounts(session: Session): Promise<OperationalWorkCounts | null> {
   const scope = resolveWorksiteScope(session)
-  // Sólo `manage` cuenta las notas desde la cola; `purchase` y `view_own` tienen su propio conteo, que no depende de la faena de la cola.
+  // Sólo `manage` cuenta las notas desde la cola; `approve`, `purchase` y `view_own` tienen su propio conteo, que no depende de la faena de la cola.
   const notesTier = partsNotesBadgeTier(session.user.permissions ?? [])
-  const notesByRole = notesTier === "purchase" || notesTier === "view_own" ? countPartsNotesForBadge(session, notesTier) : null
+  const notesByRole = notesTier === "approve" || notesTier === "purchase" || notesTier === "view_own" ? countPartsNotesForBadge(session, notesTier) : null
   if (hasNoQueueScope(session, scope)) return { ...NO_WORK_COUNTS, notas: (await notesByRole) ?? 0 }
 
   const context = await loadOperationalQueueContext(session, scope)

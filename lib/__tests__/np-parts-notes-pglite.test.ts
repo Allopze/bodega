@@ -342,8 +342,8 @@ describe("crear una nota de pedido desde el teléfono", () => {
     expect(audits).toHaveLength(1)
     expect(audits[0]).toMatchObject({ action: "create", entityType: "mant_parts_note", entityCode: note.code, userId: IDS.mecBio })
 
-    // Quienes resuelven NP en Biodiversa (jefatura global, administración de contrato y supervisión de la faena), sin el autor.
-    await vi.waitFor(async () => expect((await notificationsOf("mant_np_created")).map((row) => row.userId).sort()).toEqual([IDS.adminBio, IDS.jefe, IDS.supBio].sort()))
+    // Mismo reparto que la cola (`global_first`): con jefatura global presente, sólo ella; administración y supervisión de la faena quedan de respaldo.
+    await vi.waitFor(async () => expect((await notificationsOf("mant_np_created")).map((row) => row.userId).sort()).toEqual([IDS.jefe]))
     const [notice] = await notificationsOf("mant_np_created")
     expect(notice?.body).toBe(`${note.code} · OT OT-L3-a · 2 repuestos · equipo detenido`)
     expect(notice?.entityHref).toBe(`/mantencion/notas-pedido/${note.id}`)
@@ -812,7 +812,7 @@ describe("bandeja de notas de pedido", () => {
     // «Por revisar» = nota con al menos una línea por resolver, aunque tenga otras resueltas (NP4-2): la de Cholguán (1 de 1)
     // y la de la máquina (1 de 2 pendiente, la otra rechazada), con el equipo detenido primero.
     const pendientes = await query.listPartsNotes(jefe, { tab: "por_revisar", ...base })
-    expect(pendientes.counts).toEqual({ por_revisar: 2, en_compra: 0, en_recepcion: 0, cerradas: 1 })
+    expect(pendientes.counts).toEqual({ por_aprobar: 0, por_revisar: 2, en_compra: 0, en_recepcion: 0, cerradas: 1 })
     expect(pendientes.rows.map((row) => row.id)).toEqual([machine.noteId, cho.noteId])
     expect(pendientes.rows[1]).toMatchObject({
       code: cho.code, status: "enviada", workOrderId: OT.cho, workOrderFolio: "OT-L3-cho", equipmentCode: "KA-200", equipmentPlate: "BCDF-12",
@@ -839,7 +839,7 @@ describe("bandeja de notas de pedido", () => {
     await createNote(IDS.mecCho, OT.cho)
     await createNote(IDS.mecCho, OT.cho)
     const paged = await query.listPartsNotes(jefe, { tab: "por_revisar", q: "NP-", page: 2, pageSize: 2 })
-    expect(paged).toMatchObject({ total: 4, counts: { por_revisar: 4 } })
+    expect(paged).toMatchObject({ total: 4, counts: { por_aprobar: 0, por_revisar: 4 } })
     expect(paged.rows).toHaveLength(2)
   })
 
@@ -847,7 +847,7 @@ describe("bandeja de notas de pedido", () => {
     const { bio, cho, machine } = await seedTray()
     const supervisor = await viewerOf(IDS.supBio)
     const mine = await query.listPartsNotes(supervisor, { tab: "por_revisar", page: 1, pageSize: 25 })
-    expect(mine.counts).toEqual({ por_revisar: 1, en_compra: 0, en_recepcion: 0, cerradas: 1 })
+    expect(mine.counts).toEqual({ por_aprobar: 0, por_revisar: 1, en_compra: 0, en_recepcion: 0, cerradas: 1 })
     expect(mine.rows.map((row) => row.id)).toEqual([machine.noteId])
     // Un filtro de otra faena no amplía lo que ve.
     expect((await query.listPartsNotes(supervisor, { tab: "por_revisar", worksiteId: IDS.wsCho, page: 1, pageSize: 25 })).rows).toHaveLength(0)
@@ -857,12 +857,12 @@ describe("bandeja de notas de pedido", () => {
 
     // El mecánico ve lo que pidió él mismo (`mant:np:view_own`, por defecto) y nada de lo de otro.
     const mechanic = await viewerOf(IDS.mecBio)
-    expect((await query.listPartsNotes(mechanic, { tab: "por_revisar", page: 1, pageSize: 25 })).counts).toEqual({ por_revisar: 1, en_compra: 0, en_recepcion: 0, cerradas: 1 })
+    expect((await query.listPartsNotes(mechanic, { tab: "por_revisar", page: 1, pageSize: 25 })).counts).toEqual({ por_aprobar: 0, por_revisar: 1, en_compra: 0, en_recepcion: 0, cerradas: 1 })
     expect((await query.getPartsNote(mechanic, bio.noteId))?.id).toBe(bio.noteId)
     expect(await query.getPartsNote(mechanic, cho.noteId)).toBeNull()
     // Sin ningún permiso de notas, no ve nada, ni lo propio.
     const bare = await contextOf(IDS.mecBio, (permissions) => permissions.filter((permission) => !permission.startsWith("mant:np:")))
-    expect((await query.listPartsNotes(bare.viewer, { tab: "por_revisar", page: 1, pageSize: 25 })).counts).toEqual({ por_revisar: 0, en_compra: 0, en_recepcion: 0, cerradas: 0 })
+    expect((await query.listPartsNotes(bare.viewer, { tab: "por_revisar", page: 1, pageSize: 25 })).counts).toEqual({ por_aprobar: 0, por_revisar: 0, en_compra: 0, en_recepcion: 0, cerradas: 0 })
     expect(await query.getPartsNote(bare.viewer, bio.noteId)).toBeNull()
     expect(await query.getPartsNote(await viewerOf(IDS.jefe), "no-existe")).toBeNull()
     // Quien sólo ve (jefatura general) no administra.
@@ -1141,7 +1141,7 @@ describe("cerrar o anular la OT rechaza las líneas de nota que nadie resolvió"
     const jefe = await viewerOf(IDS.jefe)
     const tray = await query.listPartsNotes(jefe, { tab: "por_revisar", page: 1, pageSize: 25 })
     expect(tray.rows).toHaveLength(0)
-    expect(tray.counts).toEqual({ por_revisar: 0, en_compra: 0, en_recepcion: 0, cerradas: 1 })
+    expect(tray.counts).toEqual({ por_aprobar: 0, por_revisar: 0, en_compra: 0, en_recepcion: 0, cerradas: 1 })
     await vi.waitFor(async () => expect((await notificationsOf("mant_ot_voided")).map((row) => row.userId)).toEqual([IDS.mecBio]))
     expect(await notificationsOf("mant_np_rejected")).toHaveLength(0)
 
