@@ -8,7 +8,7 @@ import { Callout } from "@/components/ui/callout"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field } from "@/components/ui/field"
 import { OptionSelect } from "@/components/ui/option-select"
-import { INCIDENT_EVENT_LABELS } from "@/lib/prevention/incidents"
+import { INCIDENT_EVENT_LABELS, INCIDENT_POTENTIAL_HELP } from "@/lib/prevention/incidents"
 import { RE20_IMMEDIATE_ACTIONS, RE20_POTENTIAL_VALUES } from "@/lib/services/prevention-incident-re20-schema"
 import { formatDateTime, todayInChile } from "@/lib/utils"
 import type { Re20StageModule, Re20StageProgress, Re20StageProps } from "../stages"
@@ -97,6 +97,14 @@ function countSummary(values: unknown[]) {
   return count === values.length ? "Completo" : `${count} de ${values.length}`
 }
 
+// La escala del libro (Bajo…Grave o fatal) con la ayuda del reporte, que usa otras claves.
+const POTENTIAL_HELP: Record<(typeof RE20_POTENTIAL_VALUES)[number], string> = {
+  Bajo: INCIDENT_POTENTIAL_HELP.low ?? "",
+  Medio: INCIDENT_POTENTIAL_HELP.medium ?? "",
+  Alto: INCIDENT_POTENTIAL_HELP.high ?? "",
+  "Grave o fatal": `${INCIDENT_POTENTIAL_HELP.critical ?? ""} ${INCIDENT_POTENTIAL_HELP.fatal ?? ""}`.trim(),
+}
+
 function PreliminarStage({ ws, stage }: Re20StageProps) {
   const p = ws.data.preliminary
   const actions = p.immediateActions ?? {}
@@ -176,6 +184,14 @@ function PreliminarStage({ ws, stage }: Re20StageProps) {
                 emptyLabel="Sin indicar"
                 placeholder="Elige el potencial"
               />
+              <ul id={ID("potential-help")} className="mt-1 space-y-0.5 text-xs text-[var(--color-text-subtle)]">
+                {RE20_POTENTIAL_VALUES.map((value) => (
+                  <li key={value} className={ws.data.nearMiss.potential === value ? "font-medium text-[var(--color-text)]" : undefined}>
+                    <span className="font-medium">{value}:</span> {POTENTIAL_HELP[value]}
+                  </li>
+                ))}
+                <li>Si pudo haber causado una muerte o lesión grave, elige «Grave o fatal».</li>
+              </ul>
             </Field>
             <Re20CatalogSelect id={ID("activity")} label="Actividad que se realizaba" category="activity" value={p.activity} onChange={set("activity")} />
           </div>

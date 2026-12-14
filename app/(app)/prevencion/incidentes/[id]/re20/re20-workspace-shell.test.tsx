@@ -139,6 +139,13 @@ describe("Re20WorkspaceShell", () => {
       expect(screen.getByText(/Quien reportó no supo clasificarlo/)).toBeTruthy()
     })
 
+    it("explica cada nivel del potencial y la regla de «Grave o fatal»", () => {
+      render(<Re20WorkspaceShell {...fresh({ potentialUnsure: true, potentialSeverity: "low" })} />)
+      const help = document.getElementById("re20-preliminar-potential-help")?.textContent ?? ""
+      for (const level of ["Bajo:", "Medio:", "Alto:", "Grave o fatal:"]) expect(help).toContain(level)
+      expect(help).toContain("muerte o lesión grave")
+    })
+
     it("no pisa un expediente que ya se guardó", () => {
       render(<Re20WorkspaceShell {...props({ incident: { ...props().incident, narrative: "Relato", potentialSeverity: "high" } })} />)
       expect(managerName().value).toBe("")
