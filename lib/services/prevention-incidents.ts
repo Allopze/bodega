@@ -982,6 +982,16 @@ export async function reportPreventionIncident(args: {
     return { incident: created, idempotentReplay: false, phoneNotice }
   }))
 
+  // PV-1 (INC-02): un evento nuevo avisa a Prevención de la faena. Un reenvío idempotente no repite el aviso.
+  // Va antes de la acreditación PDTP: si esa falla, el reporte ya quedó guardado y el aviso no debe perderse.
+  if (!result.idempotentReplay) {
+    noticeIncidentReported({
+      ...result.incident,
+      fatalOrSerious: result.incident.isFatalOrSerious,
+      unsure: hasSeriousCriteria && seriousCriteria?.unsure === true,
+    }, args.access.ctx.userId)
+  }
+
   // Auto-acreditación PDTP: Actividades 66, 67 siempre; 68-75,77,78 filtradas
   // por tipo de evento/severidad (fuera de la transacción).
   await onIncidentReported({
@@ -994,15 +1004,6 @@ export async function reportPreventionIncident(args: {
     potentialSeverity: result.incident.potentialSeverity,
     isFatalOrSerious: result.incident.isFatalOrSerious,
   })
-
-  // PV-1 (INC-02): un evento nuevo avisa a Prevención de la faena. Un reenvío idempotente no repite el aviso.
-  if (!result.idempotentReplay) {
-    noticeIncidentReported({
-      ...result.incident,
-      fatalOrSerious: result.incident.isFatalOrSerious,
-      unsure: hasSeriousCriteria && seriousCriteria?.unsure === true,
-    }, args.access.ctx.userId)
-  }
 
   return result
 }
@@ -1828,11 +1829,11 @@ export async function transitionPreventionIncident(args: {
     return updated
   })
 
-  // Auto-acreditación PDTP (Actividad 77: expediente cerrado/archivado), fuera
-  // de la transacción para no dejar una ejecución huérfana ante un rollback.
   if (updated.status === "pending_verification" || updated.status === "closed") {
     noticeIncidentStatus({ ...updated, status: updated.status }, args.access.ctx.userId)
   }
+  // Auto-acreditación PDTP (Actividad 77: expediente cerrado/archivado), fuera
+  // de la transacción para no dejar una ejecución huérfana ante un rollback.
   if (updated.status === "closed" && updated.closedAt) {
     await onIncidentClosed({ incidentId: updated.id, worksiteId: updated.worksiteId, closedAt: updated.closedAt, userId: args.access.ctx.userId })
   }
