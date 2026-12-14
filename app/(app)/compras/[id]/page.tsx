@@ -42,6 +42,9 @@ import { DteReceivedCard } from "./dte-received-card"
 import { suggestReceiptLinks } from "@/lib/services/purchasing-module/invoice-receipt-suggestions"
 import { resolveOrderItemMatchName } from "@/lib/services/purchasing-module/order-item-identity"
 import { vehicleLabel } from "@/lib/services/fleet"
+import { requiresCatalog } from "@/lib/purchasing/requires-catalog"
+import { PRODUCT_UNIT_LABELS } from "@/lib/products/units"
+import { REPUESTO_ATTRIBUTE_NAMES } from "@/lib/validation/repuestos"
 
 
 export const metadata: Metadata = { title: "Orden de compra" }
@@ -770,6 +773,18 @@ export default async function OcDetailPage({
                         return vehicle ? vehicleLabel(vehicle) : null
                       })(),
                       workOrderFolio: i.requestItemId ? (reqItemMap[i.requestItemId]?.workOrder?.folio ?? null) : null,
+                      // F59/F17: una línea de repuesto de una OT o nota de pedido sin catalogar impide emitir; en borrador se cataloga aquí.
+                      catalogLine: (() => {
+                        const source = i.requestItemId ? reqItemMap[i.requestItemId] : null
+                        if (!source || order.status !== "draft" || !canManage || i.productId) return null
+                        if (!requiresCatalog({ requestType: source.request.requestType, productId: i.productId, workOrderId: source.workOrderId, partsNoteItemId: source.partsNoteItemId })) return null
+                        return {
+                          requestId: source.requestId,
+                          requestCode: source.request.code,
+                          vehicleId: source.vehicleId,
+                          requestedPartNumber: source.attributes.find((attribute) => attribute.attributeName === REPUESTO_ATTRIBUTE_NAMES.partNumber)?.value.trim() || null,
+                        }
+                      })(),
                       costRecordedAt: i.costRecordedAt,
                       costRecordedByName: i.costRecordedBy ? (costRecorderNameById.get(i.costRecordedBy) ?? null) : null,
                     })),
@@ -779,6 +794,8 @@ export default async function OcDetailPage({
                   reqItemMap={reqItemMap as unknown as Record<string, { request: { code: string } }>}
                   productMap={productMap}
                   canRecordCost={canRecordCost}
+                  canCreateSparePart={can(session, "repuestos:catalog")}
+                  unitLabels={PRODUCT_UNIT_LABELS}
                 />
                 {order.notes && (
                   <div className="p-4 rounded-(--radius-xl) bg-(--color-surface-2)">

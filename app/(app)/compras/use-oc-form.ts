@@ -6,7 +6,7 @@ import { toast } from "@/lib/toast"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { createOrderAction } from "./actions"
 import { computeOrderTotals } from "@/lib/order-totals"
-import { itemSupplierId, suggestedPrice, applySuggestedPrices, applyLinkedPart } from "./oc-form.helpers"
+import { itemSupplierId, suggestedPrice, applySuggestedPrices, applyLinkedPart, lineNeedsCatalog } from "./oc-form.helpers"
 import type { ActionState } from "@/lib/validation/operations"
 import type { SupplierOption, WorksiteOption, PendingItemOption, OcItemRow, LinkedSparePart } from "./oc-form.types"
 
@@ -305,6 +305,8 @@ export function useOcForm({
     }))
 
   const totals = computeOrderTotals(includedItems, { taxRate })
+  // Líneas elegidas que hay que catalogar antes de crear la OC (emitirla lo exige): bloquean el envío y se dicen en la lista.
+  const uncataloguedCount = includedItems.filter(lineNeedsCatalog).length
   const supplierGroupCount = new Set(includedItems.flatMap((i) => i.targetSupplierId ? [i.targetSupplierId] : [])).size
 
   const itemsJson = JSON.stringify(
@@ -330,7 +332,7 @@ export function useOcForm({
     setPaymentTerms, setEstDelivery, setAddress, setNotes,
     setWorksiteId, setSearch, setSupplierId, setItemSupplier,
     // Derived
-    filteredByWorksite, filteredItems, worksiteModes, includedItems, totals, supplierGroupCount, itemsJson,
+    filteredByWorksite, filteredItems, worksiteModes, includedItems, totals, supplierGroupCount, uncataloguedCount, itemsJson,
     // Handlers
     handleSupplierChange, onSupplierValueChange,
     setDefaultPriceForItem, resolveItemSupplierId,

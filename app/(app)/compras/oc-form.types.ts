@@ -87,6 +87,13 @@ export interface PendingItemOption {
    * quitar mientras el ítem no tenga OC: la línea ofrece «Desvincular».
    */
   linkedFromSheet?:       boolean
+  /**
+   * La OC no se puede emitir con esta línea en texto libre (repuesto pedido para una OT o una nota de pedido): hay que catalogarla
+   * antes de crear la orden (`requiresCatalog` en `lib/purchasing/requires-catalog.ts`).
+   */
+  requiresCatalog?:       boolean
+  /** Sólo al catalogar desde una OC en borrador: la línea de la OC (`id` sigue siendo el ítem de solicitud). */
+  orderItemId?:           string
 }
 
 export interface OcItemRow extends PendingItemOption {

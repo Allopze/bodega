@@ -57,9 +57,9 @@ function findElement(node: ReactNode, type: unknown): Found | null {
   return findElement((node.props as { children?: ReactNode }).children, type)
 }
 
-const COUNTS = { por_revisar: 4, en_compra: 2, en_recepcion: 3, cerradas: 17 }
+const COUNTS = { por_aprobar: 0, por_revisar: 4, en_compra: 2, en_recepcion: 3, cerradas: 17 }
 const AGE_COUNTS = { "0-2": 2, "3-6": 1, "7-13": 0, "14+": 1 }
-const NO_URGENT = { por_revisar: 0, en_compra: 0, en_recepcion: 0, cerradas: 0 }
+const NO_URGENT = { por_aprobar: 0, por_revisar: 0, en_compra: 0, en_recepcion: 0, cerradas: 0 }
 const listResult = (overrides: Record<string, unknown> = {}) => ({
   rows: [noteRow()], total: 1, counts: COUNTS, ageCounts: AGE_COUNTS, urgentOpen: 0, urgentByTab: NO_URGENT, ...overrides,
 })
@@ -182,7 +182,7 @@ describe("/mantencion/notas-pedido · pestañas", () => {
 
 describe("/mantencion/notas-pedido · vacíos y encabezado", () => {
   it("una pestaña vacía dice qué significa y qué hacer, no una tabla vacía", async () => {
-    listNotes.mockResolvedValue(listResult({ rows: [], total: 0, counts: { por_revisar: 0, en_compra: 0, en_recepcion: 0, cerradas: 0 }, ageCounts: { "0-2": 0, "3-6": 0, "7-13": 0, "14+": 0 } }))
+    listNotes.mockResolvedValue(listResult({ rows: [], total: 0, counts: { por_aprobar: 0, por_revisar: 0, en_compra: 0, en_recepcion: 0, cerradas: 0 }, ageCounts: { "0-2": 0, "3-6": 0, "7-13": 0, "14+": 0 } }))
     const tree = await page()
     expect(findElement(tree, PartsNotesTable)).toBeNull()
     const empty = findElement(tree, EmptyState)!.props
@@ -283,21 +283,21 @@ describe("/mantencion/notas-pedido · antigüedad y urgentes", () => {
   })
 
   it("«N urgentes» cuenta las abiertas del alcance y lleva a la pestaña actual con el filtro de urgencia", async () => {
-    listNotes.mockResolvedValue(listResult({ urgentOpen: 3, urgentByTab: { por_revisar: 2, en_compra: 1, en_recepcion: 0, cerradas: 0 } }))
+    listNotes.mockResolvedValue(listResult({ urgentOpen: 3, urgentByTab: { por_aprobar: 0, por_revisar: 2, en_compra: 1, en_recepcion: 0, cerradas: 0 } }))
     const [signal] = (await signalsOf({ estado: "por_revisar", faena: "ws-2", pagina: "2" }))!
     expect(signal).toMatchObject({ value: 3, label: "urgentes", tone: "signal", active: false })
     expect(signal!.href).toBe("/mantencion/notas-pedido?estado=por_revisar&faena=ws-2&urgencia=urgente")
   })
 
   it("si en la pestaña actual no hay urgentes, el enlace va a la primera pestaña que sí, sin el estado ni el tramo de esta", async () => {
-    listNotes.mockResolvedValue(listResult({ urgentOpen: 1, urgentByTab: { por_revisar: 0, en_compra: 0, en_recepcion: 1, cerradas: 0 } }))
+    listNotes.mockResolvedValue(listResult({ urgentOpen: 1, urgentByTab: { por_aprobar: 0, por_revisar: 0, en_compra: 0, en_recepcion: 1, cerradas: 0 } }))
     const [signal] = (await signalsOf({ estado: "por_revisar", situacion: "aceptada", antiguedad: "3-6" }))!
     expect(signal).toMatchObject({ value: 1, label: "urgente" })
     expect(signal!.href).toBe("/mantencion/notas-pedido?estado=en_recepcion&urgencia=urgente")
   })
 
   it("con el filtro de urgencia activo el chip se marca y su enlace es la salida (urgencia y atajo urgente=1)", async () => {
-    listNotes.mockResolvedValue(listResult({ urgentOpen: 2, urgentByTab: { por_revisar: 2, en_compra: 0, en_recepcion: 0, cerradas: 0 } }))
+    listNotes.mockResolvedValue(listResult({ urgentOpen: 2, urgentByTab: { por_aprobar: 0, por_revisar: 2, en_compra: 0, en_recepcion: 0, cerradas: 0 } }))
     const exit = (await signalsOf({ estado: "por_revisar", urgencia: "urgente", faena: "ws-2" }))![0]!
     expect(exit).toMatchObject({ active: true, href: "/mantencion/notas-pedido?estado=por_revisar&faena=ws-2" })
     expect((await signalsOf({ estado: "por_revisar", urgente: "1" }))![0]).toMatchObject({ active: true, href: "/mantencion/notas-pedido?estado=por_revisar" })

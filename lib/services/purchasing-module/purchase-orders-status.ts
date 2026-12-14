@@ -239,7 +239,7 @@ const UNCATALOGUED_NAME_MAX_LENGTH = 60
  * tal cual a quien emite (`safeActionMessage` descarta lo que pasa de 500 caracteres), así
  * que se nombran pocos repuestos y con la descripción recortada.
  */
-function uncataloguedPartsMessage(names: Array<string | null>): string {
+export function uncataloguedPartsMessage(names: Array<string | null>): string {
   const labels = names.map((name) => {
     const text = name?.trim() || "repuesto sin descripción"
     return text.length > UNCATALOGUED_NAME_MAX_LENGTH ? `${text.slice(0, UNCATALOGUED_NAME_MAX_LENGTH - 1)}…` : text

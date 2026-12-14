@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
   const raw: RawSearchParams = Object.fromEntries(req.nextUrl.searchParams)
   const estado = typeof raw.estado === "string" ? raw.estado.trim() : undefined
   // «Por conciliar» no es una lista de notas: exportar desde ahí trae todas las notas.
-  const tab = isInboxTab(estado, true) && estado !== "por_conciliar" ? estado : undefined
+  const tab = isInboxTab(estado, true, true) && estado !== "por_conciliar" ? estado : undefined
 
   try {
     const outcome = await exportPartsNotes({ session, filters: { ...parsePartsNoteFilters(raw), ...(tab ? { tab } : {}) } })

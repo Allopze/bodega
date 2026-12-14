@@ -165,6 +165,13 @@ export function OcForm({
           </p>
         )}
 
+        {f.uncataloguedCount > 0 && (
+          <p role="status" className="text-sm text-[var(--color-warning-ink)] flex items-center gap-1.5">
+            <Warning size={14} />
+            {f.uncataloguedCount === 1 ? "Falta catalogar 1 repuesto" : `Faltan catalogar ${f.uncataloguedCount} repuestos`}: sin catálogo la orden no se puede emitir. Usa «Catalogar» en cada línea marcada.
+          </p>
+        )}
+
         {/* Submit */}
         <div className="flex items-center justify-end gap-3 pt-2 border-t border-[var(--color-border)]">
           <Link
@@ -177,7 +184,7 @@ export function OcForm({
             label={ocSubmitLabel(f.includedItems.length, f.supplierGroupCount)}
             loadingLabel="Creando..."
             variant="primary"
-            disabled={f.includedItems.length === 0 || !f.worksiteId}
+            disabled={f.includedItems.length === 0 || !f.worksiteId || f.uncataloguedCount > 0}
           />
         </div>
       </div>

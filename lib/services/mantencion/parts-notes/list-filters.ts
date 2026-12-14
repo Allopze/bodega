@@ -17,6 +17,9 @@ import { statusSinceSql } from "./history"
 /** La NP tiene al menos una línea pendiente: lo que jefatura todavía tiene que resolver. */
 export const noteHasPendingLineSql = sql`exists (select 1 from ${mantPartsNoteItems} where ${mantPartsNoteItems.noteId} = ${mantPartsNotes.id} and ${mantPartsNoteItems.resolution} = 'pendiente')`
 
+/** Lo que espera al aprobador (`mant:np:approve`): nota «enviada» con alguna línea por resolver. Una sola definición: la pestaña «Por aprobar» y el número del menú. */
+export const noteAwaitingApprovalSql = sql`(${mantPartsNotes.status} = 'enviada' and ${noteHasPendingLineSql})`
+
 /**
  * Una compra de una línea de la NP sigue VIVA salvo que su ítem esté rechazado o su solicitud cancelada o rechazada: el
  * mismo criterio de `isDeadPurchase` (`status.ts`), escrito en SQL. Una prueba PGlite cuida que no se separen.
@@ -44,13 +47,29 @@ export const noteHasUnorderedPurchaseSql = sql`exists (
  *  - «En compra»: ninguna línea pendiente y alguna compra viva aún sin orden de compra activa.
  *  - «En recepción»: recibida parcial, o todas sus compras vivas ya tienen OC activa y falta que lleguen.
  *  - «Cerradas»: cerrada, rechazada o anulada.
+ * - «Por aprobar» (`por_aprobar`): sólo la ve quien aprueba y no resuelve (`approverOnly`): las «enviadas» con línea pendiente. Para esa
+ *   persona «Pendientes» deja fuera esas notas (`tabCondition`): cada nota en una sola pestaña, sin mezclar aceptadas, en espera ni en gestión.
  * Las dos del medio parten el estado `en_compra` según el ítem de solicitud de sus líneas: ahí es donde la nota cambia de manos.
  */
 export const TAB_CONDITIONS: Record<PartsNoteTab, SQL> = {
+  por_aprobar: noteAwaitingApprovalSql,
   por_revisar: sql`${mantPartsNotes.status} in ('enviada', 'aceptada', 'en_espera', 'en_gestion')`,
   en_compra: sql`(${mantPartsNotes.status} = 'en_compra' and ${noteHasUnorderedPurchaseSql})`,
   en_recepcion: sql`(${mantPartsNotes.status} = 'recibida_parcial' or (${mantPartsNotes.status} = 'en_compra' and not ${noteHasUnorderedPurchaseSql}))`,
   cerradas: sql`${mantPartsNotes.status} in ('cerrada', 'rechazada', 'anulada')`,
+}
+
+/**
+ * La condición de una pestaña para quien mira. Quien aprueba y no resuelve (`approverOnly`) tiene «Por aprobar» aparte, así que su
+ * «Pendientes» no repite esas notas.
+ */
+export function tabCondition(tab: PartsNoteTab, approverOnly: boolean): SQL {
+  return tab === "por_revisar" && approverOnly ? sql`(${TAB_CONDITIONS.por_revisar} and not ${noteAwaitingApprovalSql})` : TAB_CONDITIONS[tab]
+}
+
+/** Aprueba pero no resuelve: el perfil del rol Aprobador de notas de pedido. */
+export function isApproverOnly(viewer: Pick<MantViewer, "permissions">): boolean {
+  return viewer.permissions.includes("mant:np:approve") && !viewer.permissions.includes("mant:np:manage")
 }
 
 /**

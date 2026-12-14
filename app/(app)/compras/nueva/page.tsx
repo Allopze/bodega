@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { requiresCatalog } from "@/lib/purchasing/requires-catalog"
 import { redirect }      from "next/navigation"
 import { db }            from "@/db"
 import {
@@ -73,6 +74,8 @@ export default async function NuevaOcPage({
       vehicleCode:           fuelVehicles.code,
       vehiclePlate:          fuelVehicles.plate,
       workOrderFolio:        mantWorkOrders.folio,
+      workOrderId:           purchaseRequestItems.workOrderId,
+      partsNoteItemId:       purchaseRequestItems.partsNoteItemId,
     })
     .from(purchaseRequestItems)
     .innerJoin(purchaseRequests, eq(purchaseRequestItems.requestId, purchaseRequests.id))
@@ -236,6 +239,7 @@ export default async function NuevaOcPage({
         isSparePart:     product?.isSparePart ?? false,
         partNumber:      product?.partNumber ?? null,
         linkedFromSheet: sheetLinkedIds.has(item.id),
+        requiresCatalog: requiresCatalog({ requestType: req.requestType, productId: item.productId, workOrderId: item.workOrderId, partsNoteItemId: item.partsNoteItemId }),
         productNameFree: item.productNameFree,
         quantity:        item.quantity,
         unitOfMeasure:   item.unitOfMeasure,

@@ -4,7 +4,9 @@ import { redirect, unstable_rethrow } from "next/navigation"
 import { db } from "@/db"
 import { canAccessWorksite, requirePermission, visibleWorksiteIds } from "@/lib/auth/can"
 import { isGlobalRole } from "@/lib/auth/scope"
+import { requiresCatalog } from "@/lib/purchasing/requires-catalog"
 import { createOrdersBySupplier } from "@/lib/services/purchasing"
+import { uncataloguedPartsMessage } from "@/lib/services/purchasing-module/purchase-orders-status"
 import { logger } from "@/lib/logger"
 import { createOrderSchema, type ActionState } from "@/lib/validation/operations"
 import { revalidateOperationalViews } from "@/lib/services/operational-cache"
@@ -71,6 +73,25 @@ export async function createOrderAction(
   }
 
   const dbItemMap = new Map(dbItems.map((item) => [item.id, item]))
+
+  // Un repuesto para una OT o una nota de pedido tiene que estar catalogado ANTES de armar la orden: emitirla lo exige
+  // (`issueAndSendOrder`) y dejarlo pasar daba un borrador que luego no se podía enviar.
+  const uncatalogued = items.filter((item) => {
+    const dbItem = dbItemMap.get(item.requestItemId)!
+    return requiresCatalog({
+      requestType: dbItem.request.requestType,
+      productId: dbItem.productId ?? item.productId,
+      workOrderId: dbItem.workOrderId,
+      partsNoteItemId: dbItem.partsNoteItemId,
+    })
+  })
+  if (uncatalogued.length > 0) {
+    return {
+      ok: false,
+      message: uncataloguedPartsMessage(uncatalogued.map((item) => dbItemMap.get(item.requestItemId)!.productNameFree)),
+      fieldErrors: { items: ["Hay repuestos sin catalogar"] },
+    }
+  }
 
   // Pre-check barato para un error rápido sin abrir la transacción; el valor
   // real que se persiste lo deriva `createOrdersBySupplier` de las

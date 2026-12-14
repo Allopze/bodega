@@ -65,6 +65,7 @@ export type InboxTab = PartsNoteTab | "por_conciliar"
  * es «Pendientes», como la columna «Líneas pendientes» que cuenta lo que falta decidir; los estados de las filas no cambian.
  */
 export const INBOX_TAB_LABELS: Record<InboxTab, string> = {
+  por_aprobar: "Por aprobar",
   por_revisar: "Pendientes",
   en_compra: "En compra",
   en_recepcion: "En recepción",
@@ -72,10 +73,10 @@ export const INBOX_TAB_LABELS: Record<InboxTab, string> = {
   por_conciliar: "Por conciliar",
 }
 
-const NOTE_TABS: readonly PartsNoteTab[] = ["por_revisar", "en_compra", "en_recepcion", "cerradas"]
+const NOTE_TABS: readonly PartsNoteTab[] = ["por_aprobar", "por_revisar", "en_compra", "en_recepcion", "cerradas"]
 
 /** Las pestañas donde la nota sigue abierta: ahí hay urgencias y días de espera que mirar. */
-export const OPEN_NOTE_TABS: readonly PartsNoteTab[] = ["por_revisar", "en_compra", "en_recepcion"]
+export const OPEN_NOTE_TABS: readonly PartsNoteTab[] = ["por_aprobar", "por_revisar", "en_compra", "en_recepcion"]
 
 /** Pestañas de antes de la fase 2 que siguen llegando en enlaces guardados: la página las redirige a la de hoy. */
 const LEGACY_TABS: ReadonlyMap<string, PartsNoteTab> = new Map([["pendientes", "por_revisar"], ["en_gestion", "en_compra"]])
@@ -83,9 +84,10 @@ const LEGACY_TABS: ReadonlyMap<string, PartsNoteTab> = new Map([["pendientes", "
 /**
  * Pestaña con la que abre la bandeja cuando la URL no trae ninguna: quien administra las notas parte de lo que hay que
  * revisar; quien sólo compra (`mant:np:purchase` sin `mant:np:manage`), de lo que espera su orden de compra; quien sólo ve
- * las suyas, de las que están por revisar (ahí le pide algo jefatura).
+ * las suyas, de las que están por revisar (ahí le pide algo jefatura). Quien aprueba y no resuelve (`approverOnly`) abre en «Por aprobar».
  */
-export function defaultInboxTab(access: { canManage: boolean; canPurchase: boolean }): PartsNoteTab {
+export function defaultInboxTab(access: { canManage: boolean; canPurchase: boolean; approverOnly?: boolean }): PartsNoteTab {
+  if (access.approverOnly) return "por_aprobar"
   return access.canPurchase && !access.canManage ? "en_compra" : "por_revisar"
 }
 
@@ -96,10 +98,11 @@ function first(raw: RawSearchParams, key: string): string | undefined {
   return trimmed ? trimmed : undefined
 }
 
-/** «Por conciliar» sólo existe para quien administra las notas (`mant:np:manage`). */
-export function isInboxTab(value: string | undefined, canManage: boolean): value is InboxTab {
+/** «Por conciliar» sólo existe para quien administra las notas (`mant:np:manage`); «Por aprobar», para quien aprueba y no resuelve. */
+export function isInboxTab(value: string | undefined, canManage: boolean, approverOnly = false): value is InboxTab {
   if (!value) return false
   if (value === "por_conciliar") return canManage
+  if (value === "por_aprobar") return approverOnly
   return (NOTE_TABS as readonly string[]).includes(value)
 }
 
@@ -122,6 +125,7 @@ export const NOTE_FILTER_PARAMS = ["faena", "q", "situacion", "urgencia", "urgen
  * son notas `en_compra` con OC emitida, que se distinguen de las que ya recibieron algo).
  */
 export const STATUSES_BY_TAB: Record<PartsNoteTab, readonly PartsNoteStatus[]> = {
+  por_aprobar: [],
   por_revisar: ["enviada", "aceptada", "en_espera", "en_gestion"],
   en_compra: [],
   en_recepcion: ["recibida_parcial"],
@@ -197,11 +201,12 @@ export function parsePartsNotesQuery(
   raw: RawSearchParams,
   canManage: boolean,
   defaultTab: PartsNoteTab = "por_revisar",
+  approverOnly = false,
 ): { tab: InboxTab; explicitTab: boolean; page: number } & PartsNoteFilterSet {
   const estado = first(raw, "estado")
   const legacy = estado ? LEGACY_TABS.get(estado) : undefined
   const requested = legacy ?? estado
-  const valid = isInboxTab(requested, canManage)
+  const valid = isInboxTab(requested, canManage, approverOnly)
   const page = Number.parseInt(first(raw, "pagina") ?? "1", 10)
   return {
     tab: valid ? requested : defaultTab,
@@ -250,8 +255,8 @@ export function exportParamsOf(raw: RawSearchParams, tab: InboxTab): Record<stri
  * Pestañas en el orden del recorrido de la compra. `conciliation` es `null` cuando quien mira no puede conciliar: la pestaña
  * no se ofrece. `workTab` es la pestaña donde está el trabajo de quien mira (`defaultInboxTab`): su conteo lleva el naranja.
  */
-export function buildPartsNotesTabs(counts: Record<PartsNoteTab, number>, conciliation: number | null, workTab: PartsNoteTab = "por_revisar"): StageTab[] {
-  const tabs: StageTab[] = NOTE_TABS.map((tab) => ({
+export function buildPartsNotesTabs(counts: Record<PartsNoteTab, number>, conciliation: number | null, workTab: PartsNoteTab = "por_revisar", approverOnly = false): StageTab[] {
+  const tabs: StageTab[] = NOTE_TABS.filter((tab) => tab !== "por_aprobar" || approverOnly).map((tab) => ({
     value: tab,
     label: INBOX_TAB_LABELS[tab],
     count: counts[tab],

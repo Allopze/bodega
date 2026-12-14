@@ -5,6 +5,7 @@ import * as schema from "@/db/schema"
 import {
   APROBADOR_ID,
   IDS,
+  ingress,
   otFor,
   contextOf,
   createPartsNote,
@@ -35,6 +36,7 @@ vi.mock("@/lib/email/smtp", () => ({
 const query = await import("@/lib/services/mantencion/parts-notes/query")
 const transitions = await import("@/lib/services/mantencion/parts-notes/transitions")
 const { exportPartsNotes } = await import("@/lib/services/mantencion/parts-notes/export")
+const { getOperationalWorkCounts } = await import("@/lib/services/operational-work-queue")
 
 /**
  * Pestañas de la bandeja (fase 2, punto 3) y su antigüedad y urgentes (punto 4) contra Postgres de verdad. Una nota cae en UNA
@@ -107,7 +109,7 @@ describe("pestañas: el recorrido de la compra", () => {
       { id: first!.id, description: "Filtro de aceite", quantity: 2, unitOfMeasure: "unidad" },
       { id: second!.id, description: "Correa", quantity: 1, unitOfMeasure: "unidad" },
     ])
-    expect(inbox.counts).toEqual({ por_revisar: 1, en_compra: 0, en_recepcion: 0, cerradas: 0 })
+    expect(inbox.counts).toEqual({ por_aprobar: 0, por_revisar: 1, en_compra: 0, en_recepcion: 0, cerradas: 0 })
     expect(await tabOf(note.noteId)).toEqual(["por_revisar"])
   })
 
@@ -117,7 +119,7 @@ describe("pestañas: el recorrido de la compra", () => {
     expect((await noteRow(note.noteId)).status).toBe("en_compra")
     expect(await tabOf(note.noteId)).toEqual(["en_compra"])
     const waiting = await query.listPartsNotes(jefe, { tab: "en_compra", ...page })
-    expect(waiting.counts).toEqual({ por_revisar: 0, en_compra: 1, en_recepcion: 0, cerradas: 0 })
+    expect(waiting.counts).toEqual({ por_aprobar: 0, por_revisar: 0, en_compra: 1, en_recepcion: 0, cerradas: 0 })
     // Sin nada por resolver, la fila no lleva líneas pendientes.
     expect(waiting.rows[0]).toMatchObject({ id: note.noteId, pendingLines: [], totalLines: 1 })
 
@@ -125,7 +127,7 @@ describe("pestañas: el recorrido de la compra", () => {
     const order = await orderFor(bought.itemId, null, 2)
     expect((await noteRow(note.noteId)).status).toBe("en_compra")
     expect(await tabOf(note.noteId)).toEqual(["en_recepcion"])
-    expect((await query.listPartsNotes(jefe, { tab: "en_recepcion", ...page })).counts).toEqual({ por_revisar: 0, en_compra: 0, en_recepcion: 1, cerradas: 0 })
+    expect((await query.listPartsNotes(jefe, { tab: "en_recepcion", ...page })).counts).toEqual({ por_aprobar: 0, por_revisar: 0, en_compra: 0, en_recepcion: 1, cerradas: 0 })
 
     // La OC se anula: la compra vuelve a quedar sin orden activa y la nota, a «En compra».
     await testDb.update(schema.purchaseOrders).set({ status: "cancelled" }).where(eq(schema.purchaseOrders.id, order.orderId))
@@ -208,11 +210,11 @@ describe("urgentes abiertas del alcance", () => {
     await boughtNote({ worksiteId: IDS.wsCho, viewerId: IDS.mecCho, urgent: true })
 
     const all = await query.listPartsNotes(jefe, { tab: "por_revisar", ...page })
-    expect(all.urgentByTab).toEqual({ por_revisar: 1, en_compra: 2, en_recepcion: 1, cerradas: 0 })
+    expect(all.urgentByTab).toEqual({ por_aprobar: 0, por_revisar: 1, en_compra: 2, en_recepcion: 1, cerradas: 0 })
     expect(all.urgentOpen).toBe(4)
     // La faena elegida acota la cifra; el resto de los filtros (la pestaña, la búsqueda) no.
     const onlyBio = await query.listPartsNotes(jefe, { tab: "cerradas", worksiteId: IDS.wsBio, q: "no-existe", ...page })
-    expect(onlyBio.urgentByTab).toEqual({ por_revisar: 1, en_compra: 1, en_recepcion: 1, cerradas: 0 })
+    expect(onlyBio.urgentByTab).toEqual({ por_aprobar: 0, por_revisar: 1, en_compra: 1, en_recepcion: 1, cerradas: 0 })
     // «Cerradas» reparte sus notas por resultado (con el resto de los filtros): la rechazada cuenta, las otras no hay.
     const closedList = await query.listPartsNotes(jefe, { tab: "cerradas", ...page })
     expect(closedList.closedCounts).toEqual({ cerrada: 0, rechazada: 1, anulada: 0 })
@@ -279,7 +281,7 @@ describe("antigüedad en el estado actual", () => {
     expect(oldest.total).toBe(2)
     expect(oldest.ageCounts).toEqual({ "0-2": 2, "3-6": 0, "7-13": 1, "14+": 2 })
     // Los conteos de las pestañas dicen cuánto hay con el resto de los filtros, también el de antigüedad.
-    expect(oldest.counts).toEqual({ por_revisar: 2, en_compra: 0, en_recepcion: 0, cerradas: 0 })
+    expect(oldest.counts).toEqual({ por_aprobar: 0, por_revisar: 2, en_compra: 0, en_recepcion: 0, cerradas: 0 })
     // Se suma al estado exacto y al resto de los filtros.
     expect(ids((await query.listPartsNotes(jefe, { tab: "por_revisar", age: "14+", status: "en_espera", now: NOW_CL, ...page })).rows)).toEqual([])
   })
@@ -317,5 +319,57 @@ describe("antigüedad en el estado actual", () => {
     const waiting = await exportPartsNotes({ session, filters: { tab: "en_compra" } })
     expect(waiting.ok && waiting.noteCount).toBe(1)
     expect(buying.noteId).toBeTruthy()
+  })
+})
+
+describe("quien aprueba (NP-1, NP-2, NP-3)", () => {
+  it("su bandeja abre en «Por aprobar»: la nota enviada sale ahí y no en «Pendientes»; jefatura la sigue viendo en «Pendientes»", async () => {
+    const note = await manual({})
+    const approver = await viewerOf(APROBADOR_ID)
+    const jefe = await viewerOf(IDS.jefe)
+    const toApprove = await query.listPartsNotes(approver, { tab: "por_aprobar", ...page })
+    expect(ids(toApprove.rows)).toEqual([note.noteId])
+    expect(toApprove.counts).toEqual({ por_aprobar: 1, por_revisar: 0, en_compra: 0, en_recepcion: 0, cerradas: 0 })
+    expect(ids((await query.listPartsNotes(approver, { tab: "por_revisar", ...page })).rows)).toEqual([])
+    // Quien resuelve no tiene «Por aprobar»: todo queda en «Pendientes».
+    const asJefe = await query.listPartsNotes(jefe, { tab: "por_revisar", ...page })
+    expect(ids(asJefe.rows)).toEqual([note.noteId])
+    expect(asJefe.counts.por_aprobar).toBe(0)
+  })
+
+  it("una nota aceptada, en espera o en gestión ya no está por aprobar", async () => {
+    const note = await manual({})
+    await testDb.update(schema.mantPartsNotes).set({ status: "aceptada" }).where(eq(schema.mantPartsNotes.id, note.noteId))
+    const approver = await viewerOf(APROBADOR_ID)
+    expect((await query.listPartsNotes(approver, { tab: "por_aprobar", ...page })).total).toBe(0)
+    expect(ids((await query.listPartsNotes(approver, { tab: "por_revisar", ...page })).rows)).toEqual([note.noteId])
+  })
+
+  it("el número del menú cuenta lo que le toca aprobar", async () => {
+    await manual({})
+    await manual({})
+    const session = await sessionOf(APROBADOR_ID)
+    // El número sale de la cola (fuente `mant_parts_note` / `approve`), igual que la fila de Mis pendientes.
+    expect((await getOperationalWorkCounts(session))?.notas).toBe(2)
+  })
+
+  it("ve el stock libre de la línea (sólo lectura) y quien sólo ve las suyas no", async () => {
+    const product = await makeProduct("Filtro de aceite")
+    await ingress(product, 7)
+    const note = await manual({ lines: [{ description: "Filtro de aceite", quantity: 2, productId: product }] })
+    const detail = await query.getPartsNote(await viewerOf(APROBADOR_ID), note.noteId)
+    expect(detail!.lines[0]?.freeInWorksite).toBe(7)
+    expect(detail!.canManage).toBe(false)
+  })
+
+  it("el aviso de nota nueva llega al aprobador («por aprobar») además de a quien resuelve, sin duplicar", async () => {
+    const note = await manual({ viewerId: IDS.mecBio })
+    const notices = () => testDb.select().from(schema.notifications).where(eq(schema.notifications.type, "mant_np_created"))
+    await vi.waitFor(async () => expect((await notices()).map((row) => row.userId)).toContain(APROBADOR_ID))
+    const all = await notices()
+    expect(new Set(all.map((row) => row.userId)).size).toBe(all.length)
+    expect(all.find((row) => row.userId === APROBADOR_ID)?.body).toMatch(/por aprobar$/)
+    expect(all.find((row) => row.userId === IDS.jefe)?.body ?? "").not.toMatch(/por aprobar/)
+    expect(all.every((row) => row.entityId === note.noteId)).toBe(true)
   })
 })

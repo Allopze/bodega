@@ -74,13 +74,14 @@ export type PartsActionResult = { ok: true; message?: string } | { ok: false; me
 
 /**
  * Pestañas de la bandeja de notas de pedido (fase 2, 2026-11-27): siguen el recorrido de la compra.
- *  - `por_revisar`: queda alguna línea por resolver (enviada, aceptada, en espera, en gestión).
+ *  - `por_aprobar`: sólo para quien aprueba y no resuelve (`mant:np:approve` sin `mant:np:manage`): las «enviadas» con línea pendiente.
+ *  - `por_revisar`: queda alguna línea por resolver (enviada, aceptada, en espera, en gestión; sin las «enviadas» para quien tiene «Por aprobar»).
  *  - `en_compra`: lo pedido se envió a compra y alguna compra viva aún no tiene orden de compra activa.
  *  - `en_recepcion`: recibida parcial, o todas sus compras vivas ya están en una OC activa y falta que llegue.
  *  - `cerradas`: cerrada, rechazada o anulada.
  * Cada nota cae en UNA sola pestaña (las condiciones están en `parts-notes/list-filters.ts`).
  */
-export type PartsNoteTab = "por_revisar" | "en_compra" | "en_recepcion" | "cerradas"
+export type PartsNoteTab = "por_aprobar" | "por_revisar" | "en_compra" | "en_recepcion" | "cerradas"
 
 /** Tramos de antigüedad de la bandeja (días en el estado actual): `?antiguedad=`. Ver `lib/mantencion/parts-notes-age.ts`. */
 export type PartsNoteAgeKey = "0-2" | "3-6" | "7-13" | "14+"
@@ -188,7 +189,7 @@ export type PartsNoteDetailLine = {
   used: number
   /** Ítems de solicitud que la compran, con su solicitud y su OC si ya existe. */
   purchases: Array<{ requestItemId: string; requestId: string; requestCode: string; status: string; orderId: string | null; orderCode: string | null }>
-  /** Stock libre del producto en la faena de la OT (para «Reservar de bodega»); null sin producto. */
+  /** Stock libre del producto en la faena de la OT (para «Reservar de bodega» y para que quien aprueba lo vea); null sin producto o sin permiso. */
   freeInWorksite: number | null
   /** Cargo de la línea (equipo o centro de costo) y proveedor sugerido, si los trae. */
   charge: PartsNoteLineCharge | null
