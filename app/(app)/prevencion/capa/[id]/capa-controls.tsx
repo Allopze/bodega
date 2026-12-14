@@ -13,11 +13,15 @@ import { toast } from "@/lib/toast"
 import { uploadCapaEvidence } from "@/lib/prevention/upload-capa-evidence"
 import type { CapaStatus } from "@/lib/services/prevention-capa"
 import {
+  CAPA_NOBODY_CAN_ACT,
   CAPA_PRIORITY_LABELS,
   CAPA_RECONCILIATION_LABELS,
   capaAssigneeLabel,
   capaCloseConflict,
+  capaHasAssignee,
+  capaSuggestionText,
   capaVerificationConflict,
+  suggestCapaResponsible,
   type CapaAssignee,
 } from "@/lib/prevention/capa"
 import {
@@ -189,6 +193,14 @@ export function CapaControls({ action, users, permissions, viewerUserId, closerN
       reason: reconciliationReason,
     }))
   }
+
+  // IC-5 (D43): una CAPA sin responsable propone a quien la cumpliría, con un solo toque para asignarlo. No se precarga
+  // en el selector: ese estado también lo lee «Conciliación histórica» y reasignar por abrir la pantalla sería un cambio
+  // que nadie pidió. Quien la creó no se propone a sí mismo.
+  const suggestion = action.responsibleUserId
+    ? null
+    : suggestCapaResponsible({ assignees: users, deriverUserId: action.creatorUserId })
+  const nobodyCanAct = !capaHasAssignee(users)
 
   // IC-3: lo que el servidor rechazaría al final se dice al principio, con el motivo a la vista.
   const missingEvidence = Boolean(action.evidenceRequired) && (action.evidenceCount ?? 0) === 0
@@ -378,15 +390,23 @@ export function CapaControls({ action, users, permissions, viewerUserId, closerN
         <details className="border-t border-[var(--color-border)] pt-3">
           <summary className="cursor-pointer text-sm font-medium">Asignación y plazo</summary>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <Field label="Responsable" htmlFor="capa-responsible">
-              <Select value={responsibleUserId} onValueChange={setResponsibleUserId}>
-                <SelectTrigger id="capa-responsible"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="unassigned">Sin asignar</SelectItem>
-                  {users.map((user) => <SelectItem key={user.id} value={user.id} disabled={user.canAct === false}>{capaAssigneeLabel(user)}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </Field>
+            <div className="space-y-1">
+              <Field label="Responsable" htmlFor="capa-responsible" hint={nobodyCanAct ? CAPA_NOBODY_CAN_ACT : undefined}>
+                <Select value={responsibleUserId} onValueChange={setResponsibleUserId}>
+                  <SelectTrigger id="capa-responsible"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="unassigned">Sin asignar</SelectItem>
+                    {users.map((user) => <SelectItem key={user.id} value={user.id} disabled={user.canAct === false}>{capaAssigneeLabel(user)}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </Field>
+              {suggestion && responsibleUserId !== suggestion.id && (
+                <p className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-text-subtle)]">
+                  {capaSuggestionText(suggestion, false)}
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setResponsibleUserId(suggestion.id)}>Asignar a {suggestion.name}</Button>
+                </p>
+              )}
+            </div>
             <Field label="Fecha objetivo" htmlFor="capa-target-date"><DatePicker id="capa-target-date" value={targetDate} onChange={setTargetDate} /></Field>
             <Field label="Prioridad" htmlFor="capa-priority">
               <Select value={priority} onValueChange={setPriority}>

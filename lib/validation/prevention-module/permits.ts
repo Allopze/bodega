@@ -83,6 +83,35 @@ export const permitControlVerificationSchema = z.object({
   }
 })
 
+/**
+ * PT-6 (D23): verificar varios controles pendientes de un permiso de una vez.
+ *
+ * No quita nada del control: cada uno queda con la misma evidencia que al verificarlo de a uno (quién, cuándo,
+ * y el motivo si no aplica). Lo que cambia es el envío: una declaración explícita de haberlos verificado en terreno,
+ * las excepciones («no aplica») marcadas una por una con su motivo, y la versión del permiso que quien verifica vio,
+ * para no pisar lo que otra persona hizo mientras tanto.
+ */
+export const permitControlsBatchSchema = z.object({
+  permitId: z.string().min(1),
+  expectedVersion: z.number().int().positive(),
+  declaration: z.literal(true, { error: "Declara que verificaste en terreno estos controles." }),
+  /** Controles verificados en terreno. */
+  verifiedControlIds: z.array(z.string().min(1)).max(100).default([]),
+  /** Excepciones: cada una con su propio motivo de por qué no aplica. */
+  exceptions: z.array(z.object({
+    controlId: z.string().min(1),
+    notApplicableReason: z.string().trim().min(3, "Para no verificar un control debes declarar por qué no aplica.").max(1000),
+  })).max(100).default([]),
+}).superRefine((value, ctx) => {
+  const ids = [...value.verifiedControlIds, ...value.exceptions.map((item) => item.controlId)]
+  if (ids.length === 0) {
+    ctx.addIssue({ code: "custom", path: ["verifiedControlIds"], message: "Elige al menos un control." })
+  }
+  if (new Set(ids).size !== ids.length) {
+    ctx.addIssue({ code: "custom", path: ["verifiedControlIds"], message: "Un control no puede venir dos veces en el mismo lote." })
+  }
+})
+
 export const permitIsolationSchema = z.object({
   permitId: z.string().min(1),
   energySource: z.enum(ENERGY_SOURCES),

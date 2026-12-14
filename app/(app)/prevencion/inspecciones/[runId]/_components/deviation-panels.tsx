@@ -31,7 +31,14 @@ import {
 import { Field } from "@/components/ui/field"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
-import { capaAssigneeLabel, type CapaAssignee } from "@/lib/prevention/capa"
+import {
+  CAPA_NOBODY_CAN_ACT,
+  capaAssigneeLabel,
+  capaHasAssignee,
+  capaSuggestionText,
+  suggestCapaResponsible,
+  type CapaAssignee,
+} from "@/lib/prevention/capa"
 import type { FindingInfo } from "./types"
 import { FindingEvidence } from "./inspection-evidence"
 
@@ -61,21 +68,34 @@ function OperationError({ operation }: { operation: { message: string; messageTo
   return <Callout tone="danger" role="alert">{operation.message}</Callout>
 }
 
-export function PreventiveActionsPanel({ runId, actions, assignees, editable, onVersion }: {
+export function PreventiveActionsPanel({ runId, actions, assignees, currentUserId, executorUserId, editable, onVersion }: {
   runId: string
   actions: FindingInfo[]
   assignees: CapaAssignee[]
+  /** IC-5: quien registra la acción no se propone a sí mismo como responsable. */
+  currentUserId?: string
+  /** IC-5: quien ejecutó la inspección es el primero a quien se propone, si puede cumplir la acción. */
+  executorUserId?: string | null
   editable: boolean
   /** Recibe el resultado de registrar: trae la versión nueva de la ejecución. */
   onVersion?: (result: VersionResult) => void
 }) {
   const [open, setOpen] = React.useState(false)
-  const [responsibleUserId, setResponsibleUserId] = React.useState("")
+  const suggestion = React.useMemo(
+    () => suggestCapaResponsible({ assignees, executorUserId, deriverUserId: currentUserId }),
+    [assignees, executorUserId, currentUserId],
+  )
+  const [responsibleUserId, setResponsibleUserId] = React.useState(suggestion?.id ?? "")
   const [targetDate, setTargetDate] = React.useState("")
+  // IC-5: «Crear acción CAPA» no se apaga; lo que falta se dice junto al botón y, al pulsarlo, junto al campo.
+  const [tried, setTried] = React.useState(false)
+  const responsibleRef = React.useRef<HTMLButtonElement>(null)
   const operation = useOperation()
+  const missing = [...(!responsibleUserId ? ["responsable"] : []), ...(!targetDate ? ["fecha de control"] : [])]
 
   function changeOpen(next: boolean) {
     operation.setMessage("")
+    setTried(false)
     setOpen(next)
   }
 
@@ -88,21 +108,36 @@ export function PreventiveActionsPanel({ runId, actions, assignees, editable, on
     <Dialog open={open} onOpenChange={changeOpen}><DialogContent><form className="space-y-4" onSubmit={(event) => {
       event.preventDefault()
       const actionDescription = String(new FormData(event.currentTarget).get("actionDescription") ?? "")
+      if (missing.length > 0) {
+        setTried(true)
+        if (!responsibleUserId) responsibleRef.current?.focus()
+        return
+      }
       // El panel sigue montado tras guardar: la acción siguiente parte de cero.
       operation.run(() => registerInspectionPreventiveActionAction({ runId, actionDescription, responsibleUserId, targetDate }), (result) => {
         onVersion?.(result)
         toast.success("Acción preventiva creada en CAPA.")
         changeOpen(false)
-        setResponsibleUserId("")
+        setResponsibleUserId(suggestion?.id ?? "")
         setTargetDate("")
       })
     }}>
       <DialogHeader><DialogTitle>Acción preventiva</DialogTitle><DialogDescription>La acción quedará creada directamente en CAPA/PDTP con responsable y fecha de control.</DialogDescription></DialogHeader>
       <Field label="Acción acordada" required error={operation.fieldError("actionDescription")}><Textarea name="actionDescription" required minLength={10} maxLength={3000} /></Field>
-      <Field label="Responsable" required error={operation.fieldError("responsibleUserId")}><Select value={responsibleUserId} onValueChange={setResponsibleUserId}><SelectTrigger aria-label="Responsable de la acción"><SelectValue placeholder="Selecciona responsable" /></SelectTrigger><SelectContent>{assignees.map((person) => <SelectItem key={person.id} value={person.id} disabled={person.canAct === false}>{capaAssigneeLabel(person)}</SelectItem>)}</SelectContent></Select></Field>
-      <Field label="Fecha de control" required error={operation.fieldError("targetDate")}><DatePicker value={targetDate} onChange={setTargetDate} /></Field>
+      <Field
+        label="Responsable"
+        required
+        hint={!capaHasAssignee(assignees)
+          ? CAPA_NOBODY_CAN_ACT
+          : suggestion && responsibleUserId === suggestion.id ? capaSuggestionText(suggestion) : undefined}
+        error={tried && !responsibleUserId ? "Elige un responsable." : operation.fieldError("responsibleUserId")}
+      ><Select value={responsibleUserId} onValueChange={setResponsibleUserId}><SelectTrigger ref={responsibleRef} aria-label="Responsable de la acción"><SelectValue placeholder="Selecciona responsable" /></SelectTrigger><SelectContent>{assignees.map((person) => <SelectItem key={person.id} value={person.id} disabled={person.canAct === false}>{capaAssigneeLabel(person)}</SelectItem>)}</SelectContent></Select></Field>
+      <Field label="Fecha de control" required error={tried && !targetDate ? "Indica la fecha de control." : operation.fieldError("targetDate")}><DatePicker value={targetDate} onChange={setTargetDate} /></Field>
       <OperationError operation={operation} />
-      <DialogFooter><Button type="submit" loading={operation.pending} disabled={!responsibleUserId || !targetDate}>Crear acción CAPA</Button></DialogFooter>
+      <DialogFooter>
+        {missing.length > 0 && <p id="preventive-action-missing" className="mr-auto self-center text-sm text-[var(--color-text-subtle)]">Falta: {missing.join(" y ")}.</p>}
+        <Button type="submit" loading={operation.pending} aria-describedby={missing.length > 0 ? "preventive-action-missing" : undefined}>Crear acción CAPA</Button>
+      </DialogFooter>
     </form></DialogContent></Dialog>
   </section>
 }

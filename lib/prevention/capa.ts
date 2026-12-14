@@ -262,6 +262,56 @@ export function capaAssigneeLabel(item: CapaAssignee): string {
   return item.canAct === false ? `${item.name} · ${item.reason ?? CAPA_CANNOT_ACT_REASON}` : item.name
 }
 
+/** IC-5: nadie de la faena puede cumplirla todavía; se dice en el formulario en vez de dejar la lista vacía sin explicar. */
+export const CAPA_NOBODY_CAN_ACT = "Nadie de esta faena puede completar acciones CAPA todavía: pide a Administración que lo habilite en alguien de la faena."
+
+/** ¿Hay en la lista alguien que pueda cumplirla? (`canAct` ausente se lee como «sí».) */
+export function capaHasAssignee(assignees: readonly CapaAssignee[]): boolean {
+  return assignees.some((item) => item.canAct !== false)
+}
+
+export type CapaResponsibleSuggestion = {
+  id: string
+  name: string
+  /** `executor`: ejecutó la inspección de origen; `only_candidate`: es la única persona que puede cumplirla. */
+  reason: "executor" | "only_candidate"
+}
+
+/**
+ * IC-5 (D43): el responsable que el formulario propone al derivar una CAPA. Sale, en este orden, de:
+ *
+ *  1. quien ejecuta la acción: el ejecutor de la inspección de origen, si puede cumplirla (`canAct`, el permiso de
+ *     completar acciones CAPA) y no es quien deriva;
+ *  2. si no, el único candidato posible: la única persona que puede cumplirla y no es quien deriva;
+ *  3. si no, ninguno: el formulario pide elegir.
+ *
+ * Quien deriva no se propone a sí mismo: derivar y cumplir lo mismo es justo lo que la segregación evita después.
+ * `canAct` ausente se lee como «sí», igual que en `orderCapaAssignees`.
+ */
+export function suggestCapaResponsible(args: {
+  assignees: readonly CapaAssignee[]
+  executorUserId?: string | null
+  deriverUserId?: string | null
+}): CapaResponsibleSuggestion | null {
+  const candidates = args.assignees.filter((item) => item.canAct !== false && item.id !== args.deriverUserId)
+  const executor = args.executorUserId ? candidates.find((item) => item.id === args.executorUserId) : undefined
+  if (executor) return { id: executor.id, name: executor.name, reason: "executor" }
+  const [only] = candidates
+  if (only && candidates.length === 1) return { id: only.id, name: only.name, reason: "only_candidate" }
+  return null
+}
+
+/**
+ * Por qué se sugiere a esa persona. Con `preselected` (el formulario ya la trae elegida) agrega que se puede cambiar;
+ * sin él, quien lee decide si la usa.
+ */
+export function capaSuggestionText(suggestion: CapaResponsibleSuggestion, preselected = true): string {
+  const why = suggestion.reason === "executor"
+    ? "quien ejecutó la inspección"
+    : "la única persona de la faena que puede completar la acción"
+  return `Sugerido: ${suggestion.name}, ${why}.${preselected ? " Puedes elegir a otra persona." : ""}`
+}
+
 /**
  * Quién ve solo lo suyo (AR-6): el que tiene `capa:view` y puede completar pero no
  * gestiona, verifica, cierra ni concilia (el jefe de terreno). Ve y completa las CAPA donde es

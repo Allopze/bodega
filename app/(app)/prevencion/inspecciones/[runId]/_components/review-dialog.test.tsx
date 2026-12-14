@@ -282,7 +282,8 @@ describe("CapaDialog — el submit no sube al formulario que lo contiene", () =>
     const outerSubmit = vi.fn((event: FormEvent) => event.preventDefault())
     render(
       <form onSubmit={outerSubmit}>
-        <CapaDialog finding={finding()} assignees={[]} />
+        {/* Un solo candidato posible: el responsable llega propuesto (IC-5) y la derivación sigue su camino. */}
+        <CapaDialog finding={finding()} assignees={[{ id: "user-ana", name: "Ana Pérez" }]} />
       </form>,
     )
 
@@ -293,5 +294,81 @@ describe("CapaDialog — el submit no sube al formulario que lo contiene", () =>
 
     await waitFor(() => expect(createFindingCapaAction).toHaveBeenCalledOnce())
     expect(outerSubmit).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * IC-5 (D43, M17): «Derivar con responsable» nunca queda apagado. El responsable llega propuesto (quien ejecutó la
+ * inspección si puede cumplir la acción y no es quien deriva; si no, el único candidato; si no, ninguno) y la medida
+ * inmediata llega con la que el hallazgo ya traía.
+ */
+describe("CapaDialog — IC-5: responsable sugerido, botón siempre activo y medida precargada", () => {
+  const ANA = { id: "user-ana", name: "Ana Pérez", canAct: true }
+  const BETO = { id: "user-beto", name: "Beto Soto", canAct: true }
+  const CARO = { id: "user-caro", name: "Caro Díaz", canAct: false, reason: "no puede completar acciones CAPA en esta faena" }
+
+  function renderCapa(props: { assignees: Parameters<typeof CapaDialog>[0]["assignees"]; executorUserId?: string | null; currentUserId?: string; finding?: FindingInfo }) {
+    render(<CapaDialog finding={props.finding ?? finding()} assignees={props.assignees} currentUserId={props.currentUserId ?? REVIEWER} executorUserId={props.executorUserId} open onOpenChange={() => {}} trigger={null} />)
+    return screen.getByRole("dialog", { name: "Derivar hallazgo a CAPA" })
+  }
+  const derivar = (capa: HTMLElement) => within(capa).getByRole("button", { name: "Derivar con responsable" })
+
+  it("propone a quien ejecutó la inspección y lo dice", () => {
+    const capa = renderCapa({ assignees: [ANA, BETO, CARO], executorUserId: BETO.id })
+    expect(within(capa).getByRole("combobox", { name: "Responsable de la CAPA" })).toHaveTextContent("Beto Soto")
+    expect(within(capa).getByText("Sugerido: Beto Soto, quien ejecutó la inspección. Puedes elegir a otra persona.")).toBeInTheDocument()
+    expect(within(capa).queryByText(/Falta: elegir un responsable/)).toBeNull()
+  })
+
+  it("si quien ejecutó es quien deriva, propone al único candidato; con varios, no propone a nadie", () => {
+    const solo = renderCapa({ assignees: [ANA, CARO], executorUserId: REVIEWER, currentUserId: REVIEWER })
+    expect(within(solo).getByRole("combobox", { name: "Responsable de la CAPA" })).toHaveTextContent("Ana Pérez")
+    expect(within(solo).getByText(/la única persona de la faena que puede completar la acción/)).toBeInTheDocument()
+    cleanup()
+    const varios = renderCapa({ assignees: [ANA, BETO, CARO] })
+    expect(within(varios).getByRole("combobox", { name: "Responsable de la CAPA" })).toHaveTextContent("Selecciona responsable")
+  })
+
+  it("sin responsable el botón sigue activo, dice qué falta y, al pulsarlo, lo marca en su campo sin enviar", async () => {
+    const capa = renderCapa({ assignees: [ANA, BETO] })
+    expect(derivar(capa)).toBeEnabled()
+    expect(within(capa).getByText("Falta: elegir un responsable.")).toBeInTheDocument()
+    expect(derivar(capa)).toHaveAccessibleDescription("Falta: elegir un responsable.")
+    fireEvent.change(within(capa).getByLabelText("Acción correctiva"), { target: { value: "Reparar los frenos antes de volver a operar." } })
+    fireEvent.submit(capa.querySelector("form")!)
+    expect(await within(capa).findByText("Elige un responsable.")).toBeInTheDocument()
+    expect(createFindingCapaAction).not.toHaveBeenCalled()
+  })
+
+  it("con el responsable propuesto, derivar envía a esa persona", async () => {
+    createFindingCapaAction.mockResolvedValue({ ok: true })
+    const capa = renderCapa({ assignees: [ANA, BETO], executorUserId: BETO.id })
+    fireEvent.change(within(capa).getByLabelText("Acción correctiva"), { target: { value: "Reparar los frenos antes de volver a operar." } })
+    fireEvent.submit(capa.querySelector("form")!)
+    await waitFor(() => expect(createFindingCapaAction).toHaveBeenCalledWith(expect.objectContaining({ findingId: "f-1", responsibleUserId: BETO.id })))
+  })
+
+  it("la medida inmediata llega con la del hallazgo y se envía tal cual", async () => {
+    createFindingCapaAction.mockResolvedValue({ ok: true })
+    const capa = renderCapa({
+      assignees: [ANA], finding: finding({ immediateMeasure: "Barrera provisoria y señalización." }),
+    })
+    expect(within(capa).getByLabelText("Medida inmediata")).toHaveValue("Barrera provisoria y señalización.")
+    expect(within(capa).getByText("Viene del hallazgo. Puedes cambiarla.")).toBeInTheDocument()
+    fireEvent.change(within(capa).getByLabelText("Acción correctiva"), { target: { value: "Reparar los frenos antes de volver a operar." } })
+    fireEvent.submit(capa.querySelector("form")!)
+    await waitFor(() => expect(createFindingCapaAction).toHaveBeenCalledWith(expect.objectContaining({ immediateMeasure: "Barrera provisoria y señalización." })))
+  })
+
+  it("sin medida en el hallazgo el campo sigue opcional y vacío", () => {
+    const capa = renderCapa({ assignees: [ANA] })
+    expect(within(capa).getByLabelText("Medida inmediata")).toHaveValue("")
+    expect(within(capa).getByText("Opcional.")).toBeInTheDocument()
+  })
+
+  it("si nadie puede cumplirla lo dice con el motivo, en vez de dejar una lista sin explicar", () => {
+    const capa = renderCapa({ assignees: [CARO] })
+    expect(within(capa).getByText(/Nadie de esta faena puede completar acciones CAPA todavía/)).toBeInTheDocument()
+    expect(derivar(capa)).toBeEnabled()
   })
 })

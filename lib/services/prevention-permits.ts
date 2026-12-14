@@ -48,6 +48,7 @@ import {
   isPermitExpired,
   mergePermitControls,
   permitCategoryRequiresRiskLink,
+  PERMIT_CONTROLS_BATCH_DECLARATION,
   permitCrewAckWindow,
   permitTransitionReasonRule,
   plannedDurationHours,
@@ -57,6 +58,7 @@ import {
 } from "@/lib/prevention/permits"
 import {
   jsaStepSchema,
+  permitControlsBatchSchema,
   permitControlVerificationSchema,
   permitCrewAckSchema,
   permitExtensionSchema,
@@ -590,6 +592,86 @@ export async function verifyPermitControl(input: unknown, access: PermitAccess) 
     if (!updated) throw new Error("No se pudo registrar la verificación.")
     await bumpPermitVersion(tx, row.permit.id, now)
     return updated
+  })
+}
+
+/**
+ * PT-6 (D23): verifica en lote los controles pendientes de un permiso, con la declaración explícita de haberlos
+ * verificado en terreno y las excepciones («no aplica») una por una con su motivo.
+ *
+ * No quita el control: cada fila queda con la misma evidencia que `verifyPermitControl` (verificado, quién y cuándo; o el
+ * motivo de por qué no aplica). Lo que suma es UNA fila de bitácora para todo el lote —con la declaración, lo verificado y
+ * las excepciones— y el candado optimista: `expectedVersion` es la versión que quien verifica vio, así que si otra
+ * persona verificó, aisló o midió mientras tanto el lote se rechaza entero y no pisa su trabajo.
+ *
+ * Orden de bloqueos igual que `verifyPermitControl` (controles y después el permiso, con el bump de versión al final): los
+ * controles se toman en orden de id para que dos lotes no se crucen. El lote solo cierra controles PENDIENTES: uno ya
+ * verificado o declarado «no aplica» por otra persona no se reescribe desde aquí.
+ */
+export async function verifyPermitControlsBatch(input: unknown, access: PermitAccess) {
+  const data = permitControlsBatchSchema.parse(input)
+  return db.transaction(async (tx) => {
+    const permit = await loadPermitForMutation(tx, data.permitId, access, "prevention:permits:verify")
+    if (["closed", "cancelled", "rejected"].includes(permit.status)) {
+      throw new Error("No se pueden verificar controles de un permiso terminado.")
+    }
+    // Falla temprano y sin tocar nada; el candado de verdad es el UPDATE condicional del final.
+    if (permit.version !== data.expectedVersion) throw new Error("El permiso cambió mientras lo editabas. Recarga y reintenta.")
+
+    const ids = [...data.verifiedControlIds, ...data.exceptions.map((item) => item.controlId)]
+    const rows = await tx.select().from(preventionPermitControls)
+      .where(and(eq(preventionPermitControls.permitId, permit.id), inArray(preventionPermitControls.id, ids)))
+      .orderBy(asc(preventionPermitControls.id))
+      .for("update")
+    if (rows.length !== ids.length) throw new Error("Alguno de los controles no pertenece a este permiso. Recarga la ficha.")
+    const resolved = rows.filter((row) => row.verified || row.notApplicableReason)
+    if (resolved.length > 0) {
+      throw new Error(`Ya no están pendientes: ${resolved.map((row) => `«${row.description}»`).join(", ")}. Recarga la ficha y revisa lo que cambió.`)
+    }
+
+    const now = nowIso()
+    if (data.verifiedControlIds.length > 0) {
+      await tx.update(preventionPermitControls).set({
+        verified: true,
+        verifiedByUserId: access.userId,
+        verifiedAt: now,
+        notApplicableReason: null,
+      }).where(inArray(preventionPermitControls.id, data.verifiedControlIds))
+    }
+    for (const exception of data.exceptions) {
+      await tx.update(preventionPermitControls).set({
+        verified: false,
+        verifiedByUserId: null,
+        verifiedAt: null,
+        notApplicableReason: exception.notApplicableReason,
+      }).where(eq(preventionPermitControls.id, exception.controlId))
+    }
+
+    // El candado: el permiso solo sube de versión si nadie lo movió desde que quien verifica lo abrió.
+    const [bumped] = await tx.update(preventionWorkPermits)
+      .set({ version: permit.version + 1, updatedAt: now })
+      .where(and(eq(preventionWorkPermits.id, permit.id), eq(preventionWorkPermits.version, data.expectedVersion)))
+      .returning()
+    if (!bumped) throw new Error("El permiso cambió mientras lo editabas. Recarga y reintenta.")
+
+    const byId = new Map(rows.map((row) => [row.id, row]))
+    const describe = (controlId: string) => ({ id: controlId, description: byId.get(controlId)?.description ?? "" })
+    const verifiedCount = data.verifiedControlIds.length
+    const exceptionCount = data.exceptions.length
+    await history(tx, {
+      permitId: permit.id,
+      changeType: "controls_verified_batch",
+      reason: `Verificación en lote: ${verifiedCount} control(es) verificado(s) en terreno${exceptionCount > 0 ? ` y ${exceptionCount} marcado(s) como no aplica` : ""}.`,
+      beforeState: { version: permit.version },
+      afterState: {
+        version: bumped.version,
+        declaration: PERMIT_CONTROLS_BATCH_DECLARATION,
+        verified: data.verifiedControlIds.map(describe),
+        exceptions: data.exceptions.map((item) => ({ ...describe(item.controlId), notApplicableReason: item.notApplicableReason })),
+      },
+      actorUserId: access.userId,
+    })
+    return { verified: verifiedCount, exceptions: exceptionCount, version: bumped.version }
   })
 }
 

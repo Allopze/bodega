@@ -524,6 +524,7 @@ export const pgliteTestFiles = [
   "lib/__tests__/pdtp-evidence-link-ownership.test.ts",
   "lib/__tests__/prevention-capa-evidence-file.test.ts",
   "lib/__tests__/prevention-capa-segregacion-cierre-pglite.test.ts",
+  "lib/__tests__/prevention-capa-responsable-sugerido-pglite.test.ts",
   "lib/__tests__/prevention-ppa-handoff-queue-pglite.test.ts",
   "lib/__tests__/prevention-ppa-handoff-notices-pglite.test.ts",
   "lib/__tests__/pdtp-evidence-references.test.ts",

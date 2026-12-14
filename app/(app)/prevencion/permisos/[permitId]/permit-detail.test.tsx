@@ -2,6 +2,7 @@
 /**
  * D21 (PT-1): los pasos positivos del permiso se hacen en un clic, sin motivo; rechazar,
  * detener y cerrar con novedades conservan el diálogo con motivo obligatorio.
+ * D23 (PT-6): los controles pendientes se verifican en lote con una declaración explícita y las excepciones una por una.
  */
 import type { ComponentProps } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -11,6 +12,7 @@ const actions = vi.hoisted(() => ({
   acknowledgePermitCrewAction: vi.fn(), addPermitIsolationAction: vi.fn(), addPermitMeasurementAction: vi.fn(),
   applyPermitIsolationAction: vi.fn(), extendWorkPermitAction: vi.fn(), removePermitIsolationAction: vi.fn(),
   saveJsaStepsAction: vi.fn(), verifyPermitControlAction: vi.fn(),
+  verifyPermitControlsBatchAction: vi.fn(async () => ({ ok: true, message: "2 controles verificados." })),
   transitionWorkPermitAction: vi.fn(async () => ({ ok: true })),
 }))
 vi.mock("../actions", () => actions)
@@ -99,5 +101,85 @@ describe("PermitDetail · F83: detener y reanudar según quién puede habilitar"
     render(<PermitDetail {...props({ status: "suspended", canActivate: true })} />)
     expect(screen.queryByText("Detenido. Lo reanuda Prevención.")).toBeNull()
     expect(screen.getByRole("button", { name: "Reanudar" })).toBeInTheDocument()
+  })
+})
+
+describe("PermitDetail · PT-6 (D23): verificar los controles pendientes en lote", () => {
+  const CONTROLES = [
+    { id: "c-1", description: "Barandas instaladas", isMandatory: true, verified: false, notApplicableReason: null },
+    { id: "c-2", description: "Arnés revisado", isMandatory: true, verified: false, notApplicableReason: null },
+    { id: "c-3", description: "Zona demarcada", isMandatory: false, verified: false, notApplicableReason: null },
+    { id: "c-4", description: "Extintor a mano", isMandatory: false, verified: true, notApplicableReason: null },
+  ]
+  const abrir = () => {
+    fireEvent.click(screen.getByRole("button", { name: /Verificar pendientes \(3\)/ }))
+    return screen.getByRole("dialog")
+  }
+
+  it("se ofrece solo con dos o más pendientes, a quien puede verificar y mientras el permiso no termine", () => {
+    const { unmount } = render(<PermitDetail {...props({ status: "approved", controls: CONTROLES })} />)
+    expect(screen.getByRole("button", { name: /Verificar pendientes \(3\)/ })).toBeInTheDocument()
+    unmount()
+    const uno = render(<PermitDetail {...props({ status: "approved", controls: CONTROLES.slice(2) })} />)
+    expect(screen.queryByRole("button", { name: /Verificar pendientes/ })).toBeNull()
+    uno.unmount()
+    const sinPermiso = render(<PermitDetail {...props({ status: "approved", controls: CONTROLES, canVerify: false })} />)
+    expect(screen.queryByRole("button", { name: /Verificar pendientes/ })).toBeNull()
+    sinPermiso.unmount()
+    render(<PermitDetail {...props({ status: "closed", controls: CONTROLES })} />)
+    expect(screen.queryByRole("button", { name: /Verificar pendientes/ })).toBeNull()
+  })
+
+  it("sin la declaración no se envía y el botón dice qué falta; lista solo los pendientes", () => {
+    render(<PermitDetail {...props({ status: "approved", controls: CONTROLES })} />)
+    const dialog = abrir()
+    expect(within(dialog).getByText("Barandas instaladas")).toBeInTheDocument()
+    expect(within(dialog).queryByText("Extintor a mano")).toBeNull()
+    const enviar = within(dialog).getByRole("button", { name: "Verificar 3 controles" })
+    expect(enviar).toBeDisabled()
+    expect(within(dialog).getByText(/Falta: la declaración de que los verificaste en terreno/)).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByLabelText("Verifiqué en terreno estos controles"))
+    expect(enviar).toBeEnabled()
+  })
+
+  it("con la declaración envía todos como verificados, con la versión que se vio", async () => {
+    render(<PermitDetail {...props({ status: "approved", controls: CONTROLES })} />)
+    const dialog = abrir()
+    fireEvent.click(within(dialog).getByLabelText("Verifiqué en terreno estos controles"))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Verificar 3 controles" }))
+    await waitFor(() => expect(actions.verifyPermitControlsBatchAction).toHaveBeenCalledTimes(1))
+    expect(actions.verifyPermitControlsBatchAction).toHaveBeenCalledWith({
+      permitId: "p-1", expectedVersion: 3, declaration: true,
+      verifiedControlIds: ["c-1", "c-2", "c-3"], exceptions: [],
+    })
+  })
+
+  it("cada excepción se marca una por una y pide su propio motivo antes de poder enviar", async () => {
+    render(<PermitDetail {...props({ status: "approved", controls: CONTROLES })} />)
+    const dialog = abrir()
+    fireEvent.click(within(dialog).getByLabelText("Verifiqué en terreno estos controles"))
+    fireEvent.click(within(dialog).getByLabelText("No aplica: Zona demarcada"))
+    // La excepción sin motivo bloquea el envío y lo dice.
+    expect(within(dialog).getByText(/Falta: el motivo de la excepción/)).toBeInTheDocument()
+    const enviar = within(dialog).getByRole("button", { name: "Verificar 2 y marcar 1 como no aplica" })
+    expect(enviar).toBeDisabled()
+    fireEvent.change(within(dialog).getByLabelText("Por qué no aplica: Zona demarcada"), { target: { value: "No hay tránsito en el sector" } })
+    expect(enviar).toBeEnabled()
+    fireEvent.click(enviar)
+    await waitFor(() => expect(actions.verifyPermitControlsBatchAction).toHaveBeenCalledTimes(1))
+    expect(actions.verifyPermitControlsBatchAction).toHaveBeenCalledWith({
+      permitId: "p-1", expectedVersion: 3, declaration: true,
+      verifiedControlIds: ["c-1", "c-2"],
+      exceptions: [{ controlId: "c-3", notApplicableReason: "No hay tránsito en el sector" }],
+    })
+  })
+
+  it("si el servidor rechaza el lote (otra persona cambió el permiso), el motivo queda a la vista y el diálogo abierto", async () => {
+    actions.verifyPermitControlsBatchAction.mockResolvedValueOnce({ ok: false, message: "El permiso cambió mientras lo editabas. Recarga y reintenta." })
+    render(<PermitDetail {...props({ status: "approved", controls: CONTROLES })} />)
+    const dialog = abrir()
+    fireEvent.click(within(dialog).getByLabelText("Verifiqué en terreno estos controles"))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Verificar 3 controles" }))
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("El permiso cambió mientras lo editabas")
   })
 })

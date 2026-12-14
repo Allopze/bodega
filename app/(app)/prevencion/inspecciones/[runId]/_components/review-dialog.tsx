@@ -14,6 +14,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { assessRunReview } from "@/lib/prevention/inspections"
 import type { CapaTargets } from "@/lib/prevention/inspections"
+import type { CapaAssignee } from "@/lib/prevention/capa"
 import { reviewInspectionRunAction } from "../../actions"
 import { Field } from "@/components/ui/field"
 import { useOperation } from "@/lib/hooks/use-operation"
@@ -60,7 +61,7 @@ export function ReviewDialog({ run, findings, currentUserId, version, assignees,
   /** Versión vigente del run: desde C-02 el guardado la avanza, así que las props pueden estar atrasadas. */
   version: number
   /** I-07: para poder derivar a CAPA sin salir del diálogo de revisión. */
-  assignees: { id: string; name: string }[]
+  assignees: CapaAssignee[]
   canExecute: boolean
   /** Plazos CAPA vigentes (server component): la vista previa del diálogo los respeta. */
   capaTargets?: CapaTargets
@@ -139,6 +140,8 @@ export function ReviewDialog({ run, findings, currentUserId, version, assignees,
             key={capaFinding.id}
             finding={capaFinding}
             assignees={assignees}
+            currentUserId={currentUserId}
+            executorUserId={run.executedByUserId}
             capaTargets={capaTargets}
             subjectIsVehicle={!!run.subjectVehicleId}
             open

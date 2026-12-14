@@ -28,7 +28,14 @@ import { createFindingCapaAction } from "../../actions"
 import { Field } from "@/components/ui/field"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
-import { capaAssigneeLabel, type CapaAssignee } from "@/lib/prevention/capa"
+import {
+  CAPA_NOBODY_CAN_ACT,
+  capaAssigneeLabel,
+  capaHasAssignee,
+  capaSuggestionText,
+  suggestCapaResponsible,
+  type CapaAssignee,
+} from "@/lib/prevention/capa"
 import type { FindingInfo } from "./types"
 
 /* ── Derivar hallazgo a CAPA ──────────────────────────────────────────────── */
@@ -46,10 +53,18 @@ import type { FindingInfo } from "./types"
  * el servidor guardaba la fecha del ajuste vigente, y el diálogo mentía justo
  * en el dato que el responsable usa para planificar. Sin prop cae al default
  * histórico, que es también el del servidor cuando nadie configuró nada.
+ *
+ * IC-5 (D43): el responsable llega propuesto —quien ejecutó la inspección si puede cumplir la acción y no es quien
+ * deriva; si no, la única persona que puede— y la medida inmediata llega con la que el hallazgo ya traía. «Derivar»
+ * nunca queda apagado: si falta el responsable lo dice junto al botón y al pulsarlo lleva a la lista.
  */
-export function CapaDialog({ finding, assignees, subjectIsVehicle = false, capaTargets = DEFAULT_CAPA_TARGETS, open, onOpenChange, trigger }: {
+export function CapaDialog({ finding, assignees, currentUserId, executorUserId, subjectIsVehicle = false, capaTargets = DEFAULT_CAPA_TARGETS, open, onOpenChange, trigger }: {
   finding: FindingInfo
   assignees: CapaAssignee[]
+  /** Quien deriva: no se le propone a sí mismo como responsable. */
+  currentUserId?: string
+  /** Quien ejecutó la inspección: el primero a quien se propone, si puede cumplir la acción. */
+  executorUserId?: string | null
   /** El sujeto de la inspección es un equipo: derivar abre además una OT en Mantención. */
   subjectIsVehicle?: boolean
   /** Plazos por criticidad vigentes, leídos por el servidor. */
@@ -60,7 +75,13 @@ export function CapaDialog({ finding, assignees, subjectIsVehicle = false, capaT
   trigger?: React.ReactElement | null
 }) {
   const [innerOpen, setInnerOpen] = React.useState(false)
-  const [responsibleUserId, setResponsibleUserId] = React.useState("")
+  const suggestion = React.useMemo(
+    () => suggestCapaResponsible({ assignees, executorUserId, deriverUserId: currentUserId }),
+    [assignees, executorUserId, currentUserId],
+  )
+  const [responsibleUserId, setResponsibleUserId] = React.useState(suggestion?.id ?? "")
+  const [responsibleError, setResponsibleError] = React.useState<string | null>(null)
+  const responsibleRef = React.useRef<HTMLButtonElement>(null)
   const operation = useOperation()
   const capaRule = capaPriorityForCriticality(finding.criticality, capaTargets)
   const targetDate = addDays(todayInChile(), capaRule.dueInDays)
@@ -69,7 +90,7 @@ export function CapaDialog({ finding, assignees, subjectIsVehicle = false, capaT
   function changeOpen(next: boolean) {
     // Un error de un intento anterior no debe esperar a quien vuelve a abrir.
     operation.setMessage("")
-    if (!next) setResponsibleUserId("")
+    if (!next) { setResponsibleUserId(suggestion?.id ?? ""); setResponsibleError(null) }
     if (open === undefined) setInnerOpen(next)
     onOpenChange?.(next)
   }
@@ -80,8 +101,13 @@ export function CapaDialog({ finding, assignees, subjectIsVehicle = false, capaT
     // de componentes y no por el DOM: sin esto, el `submit` llegaba al `<form>`
     // de la revisión que lo contiene y enviaba también «Revisar y cerrar».
     event.stopPropagation()
+    // IC-5: el botón no se apaga; si falta el responsable, se dice y se lleva a la lista.
+    if (!responsibleUserId) {
+      setResponsibleError("Elige un responsable.")
+      responsibleRef.current?.focus()
+      return
+    }
     const form = new FormData(event.currentTarget)
-    const responsibleUserId = String(form.get("responsibleUserId") ?? "").trim()
     const immediateMeasure = String(form.get("immediateMeasure") ?? "").trim()
     operation.run(() => createFindingCapaAction({
       findingId: finding.id,
@@ -128,14 +154,26 @@ export function CapaDialog({ finding, assignees, subjectIsVehicle = false, capaT
           </Field>
           {/* I-24: el único campo obligatorio del formulario iba después de uno
               opcional, y sin asterisco. */}
-          <Field label="Responsable" required hint="Debe quedar una persona a cargo antes de derivar." error={operation.fieldError("responsibleUserId")}>
-            <Select value={responsibleUserId} onValueChange={setResponsibleUserId}><SelectTrigger aria-label="Responsable de la CAPA"><SelectValue placeholder="Selecciona responsable" /></SelectTrigger><SelectContent>{assignees.map((item) => <SelectItem key={item.id} value={item.id} disabled={item.canAct === false}>{capaAssigneeLabel(item)}</SelectItem>)}</SelectContent></Select><input type="hidden" name="responsibleUserId" value={responsibleUserId} />
+          <Field
+            label="Responsable"
+            required
+            hint={!capaHasAssignee(assignees)
+              ? CAPA_NOBODY_CAN_ACT
+              : suggestion && responsibleUserId === suggestion.id
+                ? capaSuggestionText(suggestion)
+                : "Debe quedar una persona a cargo antes de derivar."}
+            error={responsibleError ?? operation.fieldError("responsibleUserId")}
+          >
+            <Select value={responsibleUserId} onValueChange={(value) => { setResponsibleUserId(value); setResponsibleError(null) }}><SelectTrigger ref={responsibleRef} aria-label="Responsable de la CAPA"><SelectValue placeholder="Selecciona responsable" /></SelectTrigger><SelectContent>{assignees.map((item) => <SelectItem key={item.id} value={item.id} disabled={item.canAct === false}>{capaAssigneeLabel(item)}</SelectItem>)}</SelectContent></Select>
           </Field>
-          <Field label="Medida inmediata" hint="Opcional." error={operation.fieldError("immediateMeasure")}>
-            <Textarea name="immediateMeasure" maxLength={3000} />
+          <Field label="Medida inmediata" hint={finding.immediateMeasure ? "Viene del hallazgo. Puedes cambiarla." : "Opcional."} error={operation.fieldError("immediateMeasure")}>
+            <Textarea name="immediateMeasure" maxLength={3000} defaultValue={finding.immediateMeasure ?? ""} />
           </Field>
           {operation.messageTone === "error" && operation.message && <Callout tone="danger" role="alert">{operation.message}</Callout>}
-          <DialogFooter><Button type="submit" loading={operation.pending} disabled={!responsibleUserId}>Derivar con responsable</Button></DialogFooter>
+          <DialogFooter>
+            {!responsibleUserId && <p id="capa-derive-missing" className="mr-auto self-center text-sm text-[var(--color-text-subtle)]">Falta: elegir un responsable.</p>}
+            <Button type="submit" loading={operation.pending} aria-describedby={!responsibleUserId ? "capa-derive-missing" : undefined}>Derivar con responsable</Button>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

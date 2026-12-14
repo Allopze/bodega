@@ -406,6 +406,42 @@ describeIf("Permisos de trabajo on real PostgreSQL", () => {
     expect(after!.suspendedByUserId).toBeNull()
     expect(approved.status).toBe("approved")
   })
+
+  it("PT-6: dos lotes sobre la misma versión del permiso se atropellan sin pisarse: gana uno y el otro se rechaza", async () => {
+    const service = await import("@/lib/services/prevention-permits")
+    const permit = await service.createWorkPermit({
+      permitTypeId: confinedTypeId, worksiteId: "ws-pm-a",
+      taskDescription: "Permiso de prueba para verificar controles en lote a la vez.",
+      location: "Estanque TK-03", supervisorUserId: "pm-approver",
+      ...plannedWindow(6),
+      crew: [],
+      controls: [
+        { description: "Lote concurrente uno", isMandatory: true },
+        { description: "Lote concurrente dos", isMandatory: true },
+        { description: "Lote concurrente tres", isMandatory: true },
+      ],
+    }, REQUESTER)
+    const controls = await getDb().select().from(schema.preventionPermitControls)
+      .where(eq(schema.preventionPermitControls.permitId, permit.id))
+    const ids = controls.map((item) => item.id)
+    const batch = (verifiedControlIds: string[]) => service.verifyPermitControlsBatch({
+      permitId: permit.id, expectedVersion: permit.version, declaration: true, verifiedControlIds,
+    }, APPROVER)
+
+    // Mismo conjunto en orden inverso: sin un orden de bloqueo común dos lotes así se abrazan hasta el deadlock.
+    const results = await Promise.allSettled([batch(ids), batch([...ids].reverse())])
+    expect(results.filter((item) => item.status === "fulfilled")).toHaveLength(1)
+    const rejected = results.find((item) => item.status === "rejected") as PromiseRejectedResult
+    expect(String(rejected.reason)).toMatch(/cambió mientras lo editabas|Ya no están pendientes/)
+
+    const after = await getDb().select().from(schema.preventionPermitControls)
+      .where(eq(schema.preventionPermitControls.permitId, permit.id))
+    expect(after.every((item) => item.verified && item.verifiedByUserId === "pm-approver")).toBe(true)
+    const [current] = await getDb().select().from(schema.preventionWorkPermits).where(eq(schema.preventionWorkPermits.id, permit.id))
+    expect(current!.version).toBe(permit.version + 1)
+    const lotes = await readModuleHistory(getDb(), { module: "permit", entityType: "permit", entityId: permit.id, changeType: "controls_verified_batch" })
+    expect(lotes).toHaveLength(1)
+  })
 })
 
 async function seedFixture(database: ReturnType<typeof drizzle<typeof schema>>) {

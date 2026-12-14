@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { AckLinkActions } from "./ack-link-actions"
+import { ControlsBatchDialog } from "./controls-batch-dialog"
 import { MetaBadge } from "@/components/states/state-badge"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { PreventionTerm } from "@/components/prevention/prevention-term"
@@ -363,7 +364,10 @@ export function PermitDetail({
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold">Controles</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">Controles</h2>
+          {canVerify && !terminal && <ControlsBatchDialog permit={permit} controls={controls} />}
+        </div>
         {controls.length === 0 ? (
           <p className="rounded-lg border border-[var(--color-border)] p-4 text-sm text-[var(--color-text-subtle)]">Sin controles declarados para este permiso.</p>
         ) : (
