@@ -631,7 +631,7 @@ export function useInspectionSaveChannel({
   else if (conflict) captureState = { kind: "conflict" }
   else if (autosave.status === "saving") captureState = { kind: "saving" }
   else if (failureState) captureState = failureState
-  else if (!online && isDirty) captureState = { kind: "offline" }
+  else if (!online && (isDirty || held.length > 0)) captureState = { kind: "offline", heldOnly: !isDirty, mirrorFailed }
   else if (isDirty || draft.pendingRestore) captureState = { kind: "dirty" }
   else captureState = { kind: "saved", heldCount: held.length }
 

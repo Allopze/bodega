@@ -109,13 +109,17 @@ export function RunCaptureMessages({
       )}
 
       {state.kind === "offline" && (
-        mirrorFailed ? (
+        state.mirrorFailed || mirrorFailed ? (
           <Callout tone="danger" role="alert">
             Sin conexión y sin espacio en este dispositivo: no cierres esta pestaña hasta que vuelva la señal.
           </Callout>
+        ) : state.heldOnly ? (
+          <Callout tone="warning" role="status">
+            Sin conexión. Las respuestas incompletas están sólo en este teléfono y no se han enviado: complétalas y se enviarán al volver la señal. No cierres sesión hasta entonces.
+          </Callout>
         ) : (
           <Callout tone="info" role="status">
-            Sin conexión. Tus respuestas quedan guardadas en este dispositivo y se enviarán solas al volver la señal. No cierres sesión hasta entonces.
+            Sin conexión. Tus respuestas están guardadas en este teléfono, aún no se han enviado: se enviarán solas al volver la señal. No cierres sesión hasta entonces.
           </Callout>
         )
       )}

@@ -50,7 +50,11 @@ export type CaptureSaveState =
   | { kind: "saved"; heldCount: number }
   | { kind: "dirty" }
   | { kind: "saving" }
-  | { kind: "offline" }
+  /**
+   * Sin red. `heldOnly`: sólo quedan filas retenidas (nada que enviar aún);
+   * `mirrorFailed`: el teléfono tampoco dejó guardar la copia local.
+   */
+  | { kind: "offline"; heldOnly?: boolean; mirrorFailed?: boolean }
   | { kind: "retrying" }
   | { kind: "conflict" }
   | { kind: "not_editable" }
@@ -345,7 +349,10 @@ export function captureStatusLabel(state: CaptureSaveState): string {
       return state.heldCount === 1
         ? "Guardado, salvo 1 respuesta incompleta"
         : `Guardado, salvo ${state.heldCount} respuestas incompletas`
-    case "offline": return "Sin conexión · se enviará al volver la señal"
+    case "offline":
+      if (state.mirrorFailed) return "Sin conexión · sin espacio en este teléfono, no se guardó"
+      if (state.heldOnly) return "Sin conexión · respuestas incompletas sólo en este teléfono"
+      return "Sin conexión · guardado en este teléfono, falta enviar"
     case "retrying": return "No se pudo guardar · reintentando"
     case "conflict": return "Cambió en otra sesión"
     case "not_editable": return "Ya no se puede editar"
