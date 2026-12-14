@@ -1,6 +1,6 @@
 import * as React from "react"
 import { cn } from "@/lib/utils"
-import { STAGES } from "@/lib/work-queue-labels"
+import { STAGES, formatStageNote } from "@/lib/work-queue-labels"
 import type { RequestProgress } from "@/lib/work-queue"
 
 /**
@@ -28,11 +28,15 @@ export function StageProgressCompact({
   const completed = new Set(progress.completedStages)
   const currentDone = completed.has(progress.currentStage)
   const nextAction = progress.nextAction.trim()
+  // F42: desde cuándo espera y cuándo llega, en corto; el texto largo va en el tooltip y en el nombre accesible.
+  const shortNote = formatStageNote(progress.stageSince, progress.estimatedArrival, "short")
+  const longNote = formatStageNote(progress.stageSince, progress.estimatedArrival)
 
   const stageLabel = currentDone
     ? `Etapa ${progress.currentStage} completada (${currentIndex + 1} de ${STAGES.length})`
     : `Etapa ${currentIndex + 1} de ${STAGES.length}: ${progress.currentStage}`
-  const ariaLabel = nextAction ? `${stageLabel}. ${nextAction}` : `${stageLabel}.`
+  const baseLabel = nextAction ? `${stageLabel}. ${nextAction}` : `${stageLabel}.`
+  const ariaLabel = longNote ? `${baseLabel} ${longNote}.` : baseLabel
 
   return (
     <div role="img" aria-label={ariaLabel} className={cn("flex w-full min-w-[9.5rem] max-w-[13.75rem] flex-col gap-1", className)}>
@@ -74,6 +78,9 @@ export function StageProgressCompact({
         <span className="font-medium text-[var(--color-text)]">{progress.currentStage}</span>
         {nextAction ? ` · ${nextAction}` : ""}
       </p>
+      {shortNote && (
+        <p aria-hidden title={longNote ?? undefined} className="truncate text-2xs leading-snug text-[var(--color-text-subtle)]">{shortNote}</p>
+      )}
     </div>
   )
 }

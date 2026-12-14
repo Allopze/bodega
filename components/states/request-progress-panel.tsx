@@ -1,7 +1,8 @@
 import * as React from "react"
 import { CheckCircle, Circle, Clock } from "@phosphor-icons/react/dist/ssr"
-import { cn } from "@/lib/utils"
+import { cn, formatDate } from "@/lib/utils"
 import type { RequestProgress } from "@/lib/work-queue"
+import { formatStageNote } from "@/lib/work-queue-labels"
 
 const STAGES = ["Solicitado", "Aprobación", "Compra", "Recepción", "Entrega"]
 
@@ -23,6 +24,8 @@ const RequestProgressPanelInner = React.memo(function RequestProgressPanelInner(
   // completa (solicitud Cerrada, OC recibida): un reloj significa "en espera".
   // Si la etapa actual figura completada, el chip lo dice y lleva el tilde.
   const stageDone = completed.has(progress.currentStage)
+  // F42: «¿hace cuánto?» y «¿para cuándo llega?», que antes sólo sabía compras.
+  const stageNote = formatStageNote(progress.stageSince, progress.estimatedArrival)
 
   return (
     <section className="rounded-[var(--radius-2xl)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]">
@@ -31,6 +34,7 @@ const RequestProgressPanelInner = React.memo(function RequestProgressPanelInner(
           <div>
             <h2 className="text-h2 text-[var(--color-text)]">Seguimiento del pedido</h2>
             <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">{progress.nextAction}</p>
+            {stageNote && <p className="mt-0.5 text-xs text-[var(--color-text-subtle)]">{stageNote}</p>}
           </div>
           <div className="flex w-fit items-center gap-2">
             <span
@@ -80,6 +84,8 @@ const RequestProgressPanelInner = React.memo(function RequestProgressPanelInner(
                 <p title={item.productName} className="truncate text-sm font-medium text-[var(--color-text)]">{item.productName}</p>
                 <p className="mt-0.5 text-xs text-[var(--color-text-subtle)]">
                   {item.quantityLabel} · {item.stageLabel}
+                  {item.statusSince && ` · desde el ${formatDate(item.statusSince)}`}
+                  {item.estimatedArrival && ` · llegada estimada ${formatDate(item.estimatedArrival)}`}
                 </p>
                 {item.attributes.length > 0 && (
                   <ul

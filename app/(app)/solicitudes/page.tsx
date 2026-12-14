@@ -13,6 +13,7 @@ import { eqFilter, parseListParams, periodSql, statusSql } from "@/lib/adquisici
 import { worksiteScopeSql } from "@/lib/auth/scope"
 import { solicitudesSearchSql } from "@/lib/adquisiciones/solicitudes-filter"
 import { buildRequestProgress } from "@/lib/work-queue"
+import { loadItemStageInfo } from "@/lib/services/request-stage-info"
 import type { RequestProgress } from "@/lib/work-queue.types"
 import { buildStageTabs, exportStatusesFor, requestStageSql, splitStageFilter, stageFilterSql } from "./request-stage"
 import { buildUrgencySignal, CRITICAL_URGENCY } from "./urgency-signal"
@@ -244,6 +245,9 @@ export default async function SolicitudesPage({
       .where(inArray(purchaseRequestItems.requestId, requestIds)),
   ])
 
+  // Desde cuándo está cada ítem en su etapa y cuándo llega su OC (F42), en un
+  // solo lote para toda la página.
+  const stageInfo = await loadItemStageInfo(itemRows)
   const wsMap  = Object.fromEntries(wsRows.map((w) => [w.id, w.name]))
   const userMap = Object.fromEntries(requesterRows.map((u) => [u.id, u.name ?? u.email ?? u.id]))
   const itemsByRequest = new Map<string, { id: string; status: string }[]>()
@@ -258,6 +262,8 @@ export default async function SolicitudesPage({
       status,
       (itemsByRequest.get(requestId) ?? []).map((item) => ({
         id: item.id, productName: "", status: item.status, quantity: 0, unitOfMeasure: "",
+        statusSince: stageInfo.get(item.id)?.statusSince ?? null,
+        estimatedArrival: stageInfo.get(item.id)?.estimatedArrival ?? null,
       })),
     ),
     items: [],

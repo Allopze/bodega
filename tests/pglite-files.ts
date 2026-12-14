@@ -887,4 +887,6 @@ export const pgliteTestFiles = [
   "lib/__tests__/ajustes-purchasing-pglite.test.ts",
   "lib/__tests__/ajustes-taxes-pglite.test.ts",
   "lib/__tests__/ajustes-ti-pglite.test.ts",
+  // F42: desde cuándo está cada ítem en su etapa y cuándo llega su OC.
+  "lib/__tests__/request-stage-info-pglite.test.ts",
 ]

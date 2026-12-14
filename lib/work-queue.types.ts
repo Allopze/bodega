@@ -80,12 +80,20 @@ export interface RequestProgressItem {
   quantity:      number
   unitOfMeasure: string
   attributes?:   RequestProgressAttribute[]
+  /** Día civil (`YYYY-MM-DD`, Chile) en que el ítem entró en su estado actual. */
+  statusSince?:  string | null
+  /** Día civil de entrega estimada de la OC viva que lo cubre, si la hay. */
+  estimatedArrival?: string | null
 }
 
 export interface RequestProgress {
   currentStage: string
   completedStages: string[]
   nextAction: string
+  /** Desde cuándo esperan en la etapa actual los ítems que la frenan (`YYYY-MM-DD`). */
+  stageSince?: string | null
+  /** Llegada estimada (la más tardía) de las OC de esos ítems (`YYYY-MM-DD`). */
+  estimatedArrival?: string | null
   items: {
     id:            string
     productName:   string
@@ -93,5 +101,7 @@ export interface RequestProgress {
     statusLabel:   string
     stageLabel:    string
     attributes:    RequestProgressAttribute[]
+    statusSince?:  string | null
+    estimatedArrival?: string | null
   }[]
 }
