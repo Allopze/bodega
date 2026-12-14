@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/lib/toast"
+import { uploadCapaEvidence } from "@/lib/prevention/upload-capa-evidence"
 import type { CapaStatus } from "@/lib/services/prevention-capa"
 import {
   CAPA_PRIORITY_LABELS,
@@ -121,14 +122,8 @@ export function CapaControls({ action, users, permissions, viewerUserId, closerN
     // Un documento o una foto se sube primero: el contrato de evidencia exige la
     // ruta almacenada y su SHA-256, y un texto libre ya no la acredita.
     run(async () => {
-      const form = new FormData()
-      form.set("actionId", action.id)
-      form.set("file", evidenceFile)
-      const response = await fetch("/api/prevencion/capa/evidence", { method: "POST", body: form })
-      const uploaded = await response.json().catch(() => null) as { path?: string; checksumSha256?: string; error?: string } | null
-      if (!response.ok || !uploaded?.path || !uploaded.checksumSha256) {
-        return { ok: false, message: uploaded?.error ?? "No se pudo subir el archivo de evidencia." }
-      }
+      const uploaded = await uploadCapaEvidence(action.id, evidenceFile)
+      if (!uploaded.ok) return uploaded
       const result = await addCapaEvidenceAction({
         actionId: action.id,
         expectedVersion: action.version,

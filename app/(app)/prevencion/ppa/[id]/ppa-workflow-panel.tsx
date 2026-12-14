@@ -19,6 +19,7 @@ import {
 import { REASON_MAX_LENGTH, REASON_MIN_LENGTH, isValidReason, reasonRequiredMessage } from "@/lib/validation/reason-thresholds"
 import { PPA_EFFECTIVENESS_MAX_LENGTH } from "@/lib/validation/ppa"
 import { checkEvidence, describeEvidenceProblems } from "@/lib/validation/evidence-contract"
+import { uploadCapaEvidence } from "@/lib/prevention/upload-capa-evidence"
 
 type WorkflowStatus =
   | "detenido"
@@ -62,20 +63,10 @@ export function PpaWorkflowPanel({
 }: Props) {
   const router = useRouter()
   const { pending, fieldError, run } = useOperation({ feedback: "toast", onSuccess: () => router.refresh() })
-  /*
-   * El tipo por defecto es el enlace, y no la fotografía, porque es el único
-   * que este formulario puede satisfacer hoy: desde CAPA-001 una evidencia de
-   * tipo documento o fotografía exige la RUTA del archivo almacenado más su
-   * checksum SHA-256 (`lib/validation/evidence-contract.ts`), y acá no hay
-   * ningún control que suba el archivo ni que calcule el checksum. Elegirlas
-   * devuelve siempre el mismo rechazo del servidor.
-   *
-   * Es una limitación conocida y anotada, no un arreglo: mientras no exista el
-   * control de subida, el aviso de más abajo lo dice en pantalla en vez de
-   * dejar que el usuario lo descubra con un error.
-   */
-  const [evidenceKind, setEvidenceKind] = React.useState<"document" | "photo" | "url">("url")
+  const [evidenceKind, setEvidenceKind] = React.useState<"document" | "photo" | "url">("photo")
   const [evidenceReference, setEvidenceReference] = React.useState("")
+  const [evidenceFile, setEvidenceFile] = React.useState<File | null>(null)
+  const evidenceIsFile = evidenceKind !== "url"
   const [evidenceDescription, setEvidenceDescription] = React.useState("")
   const [declaration, setDeclaration] = React.useState("")
   const [verificationComment, setVerificationComment] = React.useState("")
@@ -111,6 +102,29 @@ export function PpaWorkflowPanel({
 
   function addEvidence() {
     if (!capa) return
+    if (evidenceIsFile) {
+      if (!evidenceFile) {
+        fail("reference", "Adjunta el archivo de la evidencia.")
+        return
+      }
+      // Foto o documento: se sube primero y la acción recibe la ruta almacenada con su SHA-256.
+      run(async () => {
+        const uploaded = await uploadCapaEvidence(capa.id, evidenceFile)
+        if (!uploaded.ok) return { ok: false, message: uploaded.message }
+        const result = await addPpaEvidenceAction({
+          ppaId,
+          actionId: capa.id,
+          expectedCapaVersion: capa.version,
+          kind: evidenceKind,
+          reference: uploaded.path,
+          checksumSha256: uploaded.checksumSha256,
+          description: evidenceDescription || undefined,
+        })
+        if (result.ok) setEvidenceFile(null)
+        return result
+      })
+      return
+    }
     const problem = describeEvidenceProblems(checkEvidence({ kind: evidenceKind, reference: evidenceReference }))
     if (problem) {
       fail("reference", problem)
@@ -215,22 +229,36 @@ export function PpaWorkflowPanel({
                 </SelectContent>
               </Select>
             </Field>
-            <Field
-              label="Referencia"
-              htmlFor="ppa-evidence-reference"
-              error={errors.reference ?? fieldError("reference")}
-              helper={evidenceKind === "url"
-                ? "Enlace http o https a la evidencia."
-                : "Ruta del archivo ya almacenado. Este formulario todavía no sube archivos ni calcula su checksum, así que documento y fotografía serán rechazados."}
-            >
-              <Input
-                id="ppa-evidence-reference"
-                value={evidenceReference}
-                onChange={(event) => { setEvidenceReference(event.target.value); clearError("reference") }}
-                placeholder={evidenceKind === "url" ? "Ej.: https://…" : "Ej.: prevencion/capa/…"}
-                maxLength={4000}
-              />
-            </Field>
+            {evidenceIsFile ? (
+              <Field
+                label="Archivo"
+                htmlFor="ppa-evidence-file"
+                error={errors.reference ?? fieldError("reference")}
+                helper="PDF, JPG o PNG, hasta 25 MB."
+              >
+                <Input
+                  id="ppa-evidence-file"
+                  type="file"
+                  accept="application/pdf,image/jpeg,image/png"
+                  onChange={(event) => { setEvidenceFile(event.target.files?.[0] ?? null); clearError("reference") }}
+                />
+              </Field>
+            ) : (
+              <Field
+                label="Referencia"
+                htmlFor="ppa-evidence-reference"
+                error={errors.reference ?? fieldError("reference")}
+                helper="Enlace http o https a la evidencia."
+              >
+                <Input
+                  id="ppa-evidence-reference"
+                  value={evidenceReference}
+                  onChange={(event) => { setEvidenceReference(event.target.value); clearError("reference") }}
+                  placeholder="Ej.: https://…"
+                  maxLength={4000}
+                />
+              </Field>
+            )}
           </div>
           <Field label="Descripción (opcional)" htmlFor="ppa-evidence-description">
             <Textarea
