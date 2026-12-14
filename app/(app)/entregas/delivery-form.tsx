@@ -313,6 +313,8 @@ export function DeliveryForm({
       // Quien deshace todo lo tecleado no quiere recuperarlo después.
       current.clear()
       current.rearm()
+      // El id adoptado de un borrador (o uno ya estampado) era de la entrega que se abandonó: lo que venga es otra.
+      submission.rotate()
     }
   }, [userId, draftEdited, draftSnapshot, submission])
   React.useEffect(() => { draftArmed.current = true }, [])
@@ -355,6 +357,9 @@ export function DeliveryForm({
   function discardDraft() {
     clearLocalFormDraft(draftKey)
     draftRef.current.rearm()
+    // El id de envío que adoptó la restauración era de la entrega descartada: reutilizarlo haría que el servidor
+    // devolviera aquella como «ya registrada» y la nueva no se registraría.
+    submission.rotate()
     setRestoreNotes([])
     formRef.current?.reset()
     setSourceWorksiteId(defaultSourceWorksiteId)

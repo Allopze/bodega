@@ -839,7 +839,7 @@ export function useRequestForm({
     if (!localDraftEnabled || !restoredLocalDraft || localDraftRestoredRef.current) return
     localDraftRestoredRef.current = true
     const restored = readRequestDraft(restoredLocalDraft.values, restoredLocalDraft.submissionId, {
-      worksites, requestTypes: requestTypeOpts.map((option) => option.value), products, workers, vehicles, prefillItems,
+      worksites, requestTypes: requestTypeOpts.map((option) => option.value), products, workers, vehicles, prefillItems, currentWorksiteId: worksiteId,
     })
     if (!restored) return
     // Cambiar el tipo en un formulario nuevo vacía los ítems (repuestos/servicios): lo restaurado ya es el tipo vigente.
@@ -858,7 +858,7 @@ export function useRequestForm({
     setLostQuotationFiles(restored.lostQuotationFiles)
     // El mismo id de envío: si la señal se cayó justo después de crear la solicitud, el reintento no la duplica.
     if (restored.submissionId) setSubmissionKey(restored.submissionId)
-  }, [localDraftEnabled, restoredLocalDraft, worksites, requestTypeOpts, products, workers, vehicles, prefillItems, setRequiredDate])
+  }, [localDraftEnabled, restoredLocalDraft, worksites, requestTypeOpts, products, workers, vehicles, prefillItems, worksiteId, setRequiredDate])
 
   const discardLocalDraft = useCallback(() => {
     clearLocalFormDraft(localDraftKey)

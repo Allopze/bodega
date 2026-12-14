@@ -1,4 +1,5 @@
 import { readClientSubmissionId } from "@/lib/services/client-submission"
+import { todayInChile } from "@/lib/utils"
 import { blankItemForType } from "./request-form.helpers"
 import { URGENCY_OPTS } from "./request-form.constants"
 import type {
@@ -66,6 +67,10 @@ export interface RequestDraftContext {
   workers?: WorkerOption[]
   vehicles?: VehicleOption[]
   prefillItems?: PrefillItem[]
+  /** La faena que muestra el formulario: la efectiva si la guardada ya no se puede elegir. */
+  currentWorksiteId?: string
+  /** Hoy en hora de Chile; se inyecta en las pruebas. */
+  today?: string
 }
 
 export interface RestoredRequestDraft {
@@ -206,13 +211,19 @@ export function readRequestDraft(
   })()
   const savedWorksite = stringOr(values.worksiteId, "")
   const worksiteId = ctx.worksites.some((worksite) => worksite.id === savedWorksite) ? savedWorksite : null
+  // Equipo y OT se validan contra la faena que quedará efectiva: la restaurada o, si ya no se puede elegir, la actual.
+  const effectiveWorksiteId = worksiteId ?? ctx.currentWorksiteId ?? null
   const items = rawItems.flatMap((raw, index) => {
-    const item = parseItem(raw, index, requestType, ctx, worksiteId, spareParts)
+    const item = parseItem(raw, index, requestType, ctx, effectiveWorksiteId, spareParts)
     return item ? [item] : []
   })
   if (items.length === 0) return null
 
-  const requiredDate = values.requiredDateTouched === true && typeof values.requiredDate === "string" ? values.requiredDate : null
+  // Una fecha elegida a mano que ya venció (el borrador vive 7 días) no se restaura como elegida: queda la sugerida.
+  const requiredDate = values.requiredDateTouched === true && typeof values.requiredDate === "string"
+    && values.requiredDate >= (ctx.today ?? todayInChile())
+    ? values.requiredDate
+    : null
   return {
     worksiteId,
     requestType,

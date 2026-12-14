@@ -281,4 +281,24 @@ describe("el envío y el borrador", () => {
     await submit(container)
     expect((vi.mocked(registerWorkerDeliveryAction).mock.calls[0]![1] as FormData).get("clientSubmissionId")).toBe("sub-reintento-0123456789")
   })
+
+  it("tras «Descartar borrador» el siguiente envío lleva otro id: no se confunde con la entrega descartada", async () => {
+    stored({}, { userId: USER }, "sub-descartada-0123456789")
+    const { container } = renderForm()
+    fireEvent.click(screen.getByRole("button", { name: "Descartar borrador" }))
+    await submit(container)
+    const sent = (vi.mocked(registerWorkerDeliveryAction).mock.calls[0]![1] as FormData).get("clientSubmissionId")
+    expect(sent).toMatch(/^[A-Za-z0-9_-]{16,}$/)
+    expect(sent).not.toBe("sub-descartada-0123456789")
+  })
+
+  it("quien deshace todo lo tecleado tampoco arrastra el id adoptado", async () => {
+    stored({ workerId: "", lines: [], receiverName: "", notes: "Sólo una nota" }, { userId: USER }, "sub-deshecha-0123456789")
+    const { container } = renderForm()
+    expect(notesField().value).toBe("Sólo una nota")
+    fireEvent.change(notesField(), { target: { value: "" } })
+    await submit(container)
+    const sent = (vi.mocked(registerWorkerDeliveryAction).mock.calls[0]![1] as FormData).get("clientSubmissionId")
+    expect(sent).not.toBe("sub-deshecha-0123456789")
+  })
 })

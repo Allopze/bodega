@@ -225,6 +225,23 @@ describe("borrador local: lo que se restaura se revalida", () => {
     expect(result.current.requiredDate).toBe("2099-03-04")
   })
 
+  it("una fecha elegida a mano que ya venció no se restaura como elegida: queda la sugerida", () => {
+    stored({ requestType: "repuestos", deliveryMode: "directo_faena", requiredDate: "2020-01-01", requiredDateTouched: true }, { userId: USER }, repuestosKey)
+    const { result } = setup()
+    expect(result.current.requiredDate).toBe(suggestedRequiredDate("normal"))
+    expect(result.current.requiredDateSuggested).toBe(true)
+  })
+
+  it("si la faena guardada ya no se puede elegir, equipo y OT se validan contra la faena que queda efectiva", () => {
+    const item: ItemRow = {
+      ...blankItem("draft-0"), productNameFree: "Filtro", vehicleId: "v-1", vehicleLabel: "KA-135 · RBYD-98", workOrderId: "ot-1", workOrderFolio: "OT-0001",
+    }
+    stored({ requestType: "repuestos", deliveryMode: "directo_faena", worksiteId: "ws-que-ya-no-existe", items: [item] }, { userId: USER }, repuestosKey)
+    const { result } = setup({ initialWorksiteId: "ws-1" })
+    expect(result.current.worksiteId).toBe("ws-1")
+    expect(result.current.items[0]).toMatchObject({ vehicleId: "v-1", workOrderId: "ot-1" })
+  })
+
   it("suelta el equipo y la OT que ya no existen o no son de la faena, y el producto que ya no está", () => {
     const item: ItemRow = {
       ...blankItem("draft-0"), productId: "prod-fantasma", productName: "Fantasma", quantity: "2", notes: "urgente",
