@@ -166,6 +166,41 @@ describe("expediente RE-20: dos personas guardan a la vez (IR-12, F55)", () => {
     expect(conflicts.map((item) => item.section)).toEqual(["team"])
   })
 
+  it("el árbol de causas es un solo dato: borrar un hecho y apuntarle una relación se elige, no se fusiona", () => {
+    const events = [{ id: "H1", description: "Lesión" }, { id: "H2", description: "Resbalón" }]
+    const base = { causalTree: { events, relations: [] } }
+    // Una borra H2; la otra agrega una relación hacia H2. Fusionado quedaría una relación a un hecho inexistente.
+    const local = { causalTree: { events: [events[0]], relations: [] } }
+    const remote = { causalTree: { events, relations: [{ from: "H2", to: "H1", type: "chain" }] } }
+    const { merged, conflicts } = mergeWorkspaceDraft(base, local, remote)
+    expect(conflicts.map((item) => item.section)).toEqual(["causalTree"])
+    expect(merged.causalTree).toEqual(remote.causalTree)
+    // Con un solo lado cambiando, no hay nada que elegir.
+    expect(mergeWorkspaceDraft(base, local, base).conflicts).toEqual([])
+    expect(mergeWorkspaceDraft(base, base, remote).merged.causalTree).toEqual(remote.causalTree)
+  })
+
+  it("medidas: el mismo usuario como verificador de un lado y responsable del otro es conflicto, no una medida inválida", () => {
+    const base = { measures: [{ id: "M1", description: "Drenaje", responsibleUserId: "r" }] }
+    const local = { measures: [{ id: "M1", description: "Drenaje", responsibleUserId: "r", verifierUserId: "x" }] }
+    const remote = { measures: [{ id: "M1", description: "Drenaje", responsibleUserId: "x" }] }
+    const { merged, conflicts } = mergeWorkspaceDraft(base, local, remote)
+    expect(conflicts.map((item) => item.section)).toEqual(["measures"])
+    expect(merged.measures).toEqual(remote.measures)
+    // Con personas distintas sí se combinan.
+    const other = { measures: [{ id: "M1", description: "Drenaje", responsibleUserId: "y" }] }
+    const clean = mergeWorkspaceDraft(base, local, other)
+    expect(clean.conflicts).toEqual([])
+    expect(clean.merged.measures).toEqual([{ id: "M1", description: "Drenaje", responsibleUserId: "y", verifierUserId: "x" }])
+  })
+
+  it("medidas: si el choque ya venía de un solo lado, no se declara conflicto (el servidor lo rechaza como siempre)", () => {
+    const base = { measures: [{ id: "M1", description: "Drenaje", responsibleUserId: "r" }, { id: "M2", description: "Capacitar" }] }
+    const local = { measures: [{ id: "M1", description: "Drenaje", responsibleUserId: "r", verifierUserId: "r" }, base.measures[1]] }
+    const remote = { measures: [base.measures[0], { id: "M2", description: "Capacitar al turno" }] }
+    expect(mergeWorkspaceDraft(base, local, remote).conflicts).toEqual([])
+  })
+
   it("reconoce el rechazo del servidor por versión y lo dice sin pedir recargar", () => {
     expect(isRe20VersionConflict("Otra persona modificó el expediente RE-20. Conserva tu borrador y recarga para resolver el conflicto.")).toBe(true)
     expect(isRe20VersionConflict("Otra persona modificó el expediente RE-20. Recarga para resolver el conflicto.")).toBe(true)
