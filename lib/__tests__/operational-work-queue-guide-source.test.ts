@@ -64,6 +64,35 @@ const guideId = (orderId: string, index: number) => `gdi-${orderId}-${index}`
 const FAENA_RECEIVER = ["receiving:register_faena", "warehouse:receive_guide"]
 const OFFICE_DISPATCHER = ["receiving:register_faena", "warehouse:dispatch_guide"]
 
+// F45 (SRE-8): la fila nombra lo que llega y no el código de la OC. `ordinal` = su posición en ORDERS (el código `OC-2026-9NNN`).
+const LINES = {
+  // Una línea de catálogo y dos de texto libre: «Casco blanco y 2 ítems más».
+  "oc-sin-guia": [
+    { id: "l-1", productId: "prod-casco", name: null, quantity: 4, office: 4, received: 0, status: "issued" },
+    { id: "l-2", productId: null, name: "Guantes de cabritilla", quantity: 6, office: 6, received: 0, status: "issued" },
+    { id: "l-3", productId: null, name: "Lentes de seguridad", quantity: 2, office: 2, received: 0, status: "issued" },
+  ],
+  "oc-despachada": [
+    { id: "l-4", productId: null, name: "Arnés de seguridad", quantity: 1, office: 1, received: 0, status: "issued" },
+  ],
+  // La primera línea ya se recibió entera en faena: no cuenta ni se nombra, queda la segunda.
+  "oc-parcial": [
+    { id: "l-5", productId: null, name: "Cinta de peligro", quantity: 4, office: 4, received: 4, status: "issued" },
+    { id: "l-6", productId: null, name: "Conos reflectantes", quantity: 2, office: 2, received: 0, status: "issued" },
+  ],
+  // Despacho directo: pesa lo que falta del total (no hay oficina), y una línea anulada no cuenta.
+  "oc-directo": [
+    { id: "l-7", productId: null, name: "Línea anulada", quantity: 9, office: 0, received: 0, status: "cancelled" },
+    { id: "l-8", productId: null, name: "Extintor PQS", quantity: 5, office: 0, received: 0, status: "issued" },
+    { id: "l-9", productId: null, name: "Señalética", quantity: 3, office: 0, received: 0, status: "issued" },
+  ],
+} as const
+
+async function titles(permissions: string[]) {
+  const queue = await getOperationalWorkQueue(makeSession(permissions), { module: "recepciones" })
+  return Object.fromEntries(queue.items.filter((item) => item.actionKey === "receive_worksite").map((item) => [item.sourceId, item.title]))
+}
+
 async function recepciones(permissions: string[]) {
   const queue = await getOperationalWorkQueue(makeSession(permissions), { module: "recepciones" })
   return queue.items.map((item) => ({ order: item.sourceId, action: item.actionKey, href: item.href, cta: item.ctaLabel }))
@@ -88,6 +117,22 @@ describe("cola operacional — recepción en faena de una OC con guía de despac
       id: "oc-directo", code: "OC-2026-9999", worksiteId, supplierId: "sup-gdi-queue",
       createdBy: userId, status: "sent", deliveryMode: "directo_faena", createdAt: now, updatedAt: now,
     })
+    await inMemoryDb.insert(schema.productCategories).values({
+      id: "cat-gdi", name: "EPP (cola)", slug: "epp-cola", isEpp: true, requiresPrevencion: false, sortOrder: 1,
+    })
+    await inMemoryDb.insert(schema.products).values({
+      id: "prod-casco", sku: "EPP-GDI-1", name: "Casco blanco", categoryId: "cat-gdi", unitOfMeasure: "unidad",
+    })
+    let lineOrder = 0
+    for (const [orderId, lines] of Object.entries(LINES)) {
+      for (const line of lines) {
+        await inMemoryDb.insert(schema.purchaseOrderItems).values({
+          id: line.id, purchaseOrderId: orderId, productId: line.productId, productNameFree: line.name,
+          quantity: line.quantity, quantityOfficeReceived: line.office, quantityReceived: line.received, status: line.status,
+          unitOfMeasure: "unidad", unitPrice: 1000, subtotal: line.quantity * 1000, sortOrder: lineOrder++,
+        })
+      }
+    }
     let sequence = 0
     for (const order of ORDERS) {
       for (const [index, status] of order.guides.entries()) {
@@ -168,6 +213,31 @@ describe("cola operacional — recepción en faena de una OC con guía de despac
       .resolves.toBeNull()
     await expect(getOperationalDetailWorkItem(makeSession(OFFICE_DISPATCHER), { sourceType: "purchase_order", sourceId: "oc-borrador" }))
       .resolves.toMatchObject({ actionKey: "dispatch_guide", href: `/bodega/guias/${guideId("oc-borrador", 0)}` })
+  })
+
+  it("F45: el título dice qué llega y no el código de la OC, que sigue en su segundo renglón", async () => {
+    const byOrder = await titles(FAENA_RECEIVER)
+    expect(byOrder["oc-sin-guia"]).toBe("Recibir Casco blanco y 2 ítems más en faena")
+    expect(byOrder["oc-despachada"]).toBe("Recibir Arnés de seguridad en faena")
+    // Con una línea recibida entera y otra pendiente, sólo cuenta y se nombra la pendiente.
+    expect(byOrder["oc-parcial"]).toBe("Recibir Conos reflectantes en faena")
+    // Una línea anulada no cuenta: quedan dos.
+    expect(byOrder["oc-directo"]).toBe("Recibir Extintor PQS y 1 ítem más en faena")
+    // Sin líneas que nombrar, el título conserva el código de la OC.
+    expect(byOrder["oc-anulada"]).toBe("Recibir OC-2026-9004 en faena")
+    const queue = await getOperationalWorkQueue(makeSession(FAENA_RECEIVER), { module: "recepciones" })
+    const row = queue.items.find((item) => item.sourceId === "oc-sin-guia" && item.actionKey === "receive_worksite")
+    expect(row).toMatchObject({ code: "OC-2026-9000", subtitle: "Proveedor GDI" })
+  })
+
+  it("F45: el detalle de la OC lo titula igual que la cola, con guía o sin ella", async () => {
+    const receiver = makeSession(FAENA_RECEIVER)
+    await expect(getOperationalDetailWorkItem(receiver, { sourceType: "purchase_order", sourceId: "oc-sin-guia" }))
+      .resolves.toMatchObject({ title: "Recibir Casco blanco y 2 ítems más en faena" })
+    await expect(getOperationalDetailWorkItem(receiver, { sourceType: "purchase_order", sourceId: "oc-parcial" }))
+      .resolves.toMatchObject({ title: "Recibir Conos reflectantes en faena" })
+    await expect(getOperationalDetailWorkItem(receiver, { sourceType: "purchase_order", sourceId: "oc-anulada" }))
+      .resolves.toMatchObject({ title: "Recibir OC-2026-9004 en faena" })
   })
 
   it("el badge cuenta lo mismo que la cola", async () => {
