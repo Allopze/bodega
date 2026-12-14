@@ -32,7 +32,7 @@ const SOLO_LECTURA: Record<WorkQueueSource, string> = {
   // con ese caso contemplado—, así que la paridad se mantiene: con el permiso
   // de lectura a secas, la bandeja no promete nada que no se pueda completar.
   miper: "prevention:risk:view",
-  // Mantención («Mis pendientes»): ninguna de sus seis ramas se abre con un permiso de vista de OT, de notas o de registros.
+  // Mantención («Mis pendientes»): ninguna de sus ramas se abre con un permiso de vista de OT, de notas o de registros.
   // Ver la lista de OT no es poder asignar, recibir ni dar la conformidad; ver los registros no es poder revisarlos.
   mant_ot_assign: "mant:ot:view_all",
   mant_ot_receive: "mant:ot:view_worksite",
@@ -41,6 +41,8 @@ const SOLO_LECTURA: Record<WorkQueueSource, string> = {
   mant_np: "mant:np:view_worksite",
   mant_np_approve: "mant:np:view_worksite",
   mant_review: "mant:records:view_worksite",
+  // «Corrección pedida» de un registro (MEC-COR-1): ver los registros no es poder anularlos, que es lo que el mecánico pide.
+  mant_correction_record: "mant:records:view_worksite",
   // Incidentes (PV-3): ver el evento no es clasificarlo, investigarlo, revisarlo, avisarlo ni difundirlo.
   incident_triage: "prevention:incidents:view",
   incident_work: "prevention:incidents:view",

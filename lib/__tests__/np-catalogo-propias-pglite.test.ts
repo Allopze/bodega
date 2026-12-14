@@ -215,8 +215,10 @@ describe("centros de costo, permiso de pedir y huella del catálogo", () => {
     expect(none.costCenters).toBeUndefined()
   })
 
-  it("el formato del catálogo es 12 (pautas permitidas por equipo, 2026-12-02)", () => {
-    expect(CATALOG_FORMAT).toBe(12)
+  // El formato sólo crece: cada campo nuevo del catálogo lo sube y una versión anterior jamás se reutiliza. 12 = pautas permitidas por
+  // equipo (2026-12-02); desde ahí lo suben las solicitudes del mecánico (13, 14) y los datos de los registros anulados (15, MEC-COR-3).
+  it("el formato del catálogo no baja de 12 (pautas permitidas por equipo, 2026-12-02)", () => {
+    expect(CATALOG_FORMAT).toBeGreaterThanOrEqual(12)
   })
 
   it("la huella cambia con una nota nueva y con una segunda recepción parcial que no mueve el estado de la nota", async () => {

@@ -1,12 +1,12 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import { MANT_SIN_OT_MESSAGE, type AppHistoryRecord } from "@/lib/mantencion/contracts"
+import { MANT_SIN_OT_MESSAGE, type AppHistoryRecord, type CorrectionSeed } from "@/lib/mantencion/contracts"
 import { plural } from "@/lib/mantencion/format"
 import { discardDraft } from "@/lib/mantencion/client/drafts"
 import { dueRows, equipmentLabel, workshopEntries, type FleetRow, type WorkshopEntry } from "@/lib/mantencion/client/fleet-view"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
-import { buildRecent, openObservations, refreshOutcomeMessage, rejectedNotes, rejectedRecords, retryingCount, worksiteSummary } from "@/lib/mantencion/client/home-model"
+import { buildRecent, openObservations, pendingCorrectionSeeds, refreshOutcomeMessage, rejectedNotes, rejectedRecords, retryingCount, worksiteSummary } from "@/lib/mantencion/client/home-model"
 import { buildOtViews, isClosedStatus, type OtView } from "@/lib/mantencion/client/ot-model"
 import { buildRequestedOrders } from "@/lib/mantencion/client/requests-model"
 import { discardRejectedNote, queueStats, STALE_PENDING_MS } from "@/lib/mantencion/client/queue"
@@ -18,7 +18,7 @@ import { useAppActions, useAppData } from "./app-context"
 import { ConfirmDialog } from "./dialog"
 import { EquipmentHistorySheet } from "./equipment-history-sheet"
 import { HistorySearchSheet } from "./history-search-sheet"
-import { DraftBanners, DueSection, ObservationLine, RecentSection, RejectedNotesSection, RejectedSection, WorkshopSection } from "./home-lists"
+import { DraftBanners, DueSection, ObservationLine, RecentSection, RejectedNotesSection, RejectedSection, VoidedSection, WorkshopSection } from "./home-lists"
 import { IconChevronDown, IconChevronUp, IconWifi, IconWifiOff } from "./icons"
 import { ObservationSheet } from "./observation-sheet"
 import { OT_HOME_LIMIT, OtSection } from "./ot-lists"
@@ -40,6 +40,8 @@ export interface HomeProps {
   onStart: (kind: "P" | "C", vehicleId?: string | null, workOrderId?: string | null) => void
   onResume: (draft: FlowDraft) => void
   onFix: (item: QueueRecordItem) => void
+  /** «Crear registro corregido» de un registro que la jefatura anuló: abre el registro nuevo con sus datos (MEC-COR-3). */
+  onCorrect?: (seed: CorrectionSeed) => void
   /** «Descartar» un rechazo que no se puede corregir: borra el registro y libera sus fotos. */
   onDiscardRejected: (item: QueueRecordItem) => void
   onNeedLogin: () => void
@@ -76,7 +78,7 @@ function SignalLine({ online, pending, sending, old, retrying }: { online: boole
   )
 }
 
-export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeedLogin, onOtherAccount, onForgotPin, onSwitched, persistent = null, clockAheadMs = null }: HomeProps) {
+export function HomeScreen({ onStart, onResume, onFix, onCorrect, onDiscardRejected, onNeedLogin, onOtherAccount, onForgotPin, onSwitched, persistent = null, clockAheadMs = null }: HomeProps) {
   const { account, stored, rows, queue, online, now } = useAppData()
   const { toast, refreshCatalog } = useAppActions()
   const drafts = useDrafts(account.userId)
@@ -105,6 +107,7 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
   const inWorkshop = useMemo(() => workshopEntries(rows, queue, stored?.catalog).filter((entry) => stored?.catalog.user.worksiteIds.includes(entry.worksiteId)), [rows, queue, stored])
   const recent = useMemo(() => buildRecent(stored?.catalog, queue, account.userId), [stored, queue, account.userId])
   const rejected = useMemo(() => rejectedRecords(queue, account.userId), [queue, account.userId])
+  const voided = useMemo(() => pendingCorrectionSeeds(stored?.catalog, queue), [stored, queue])
   const notes = useMemo(() => rejectedNotes(queue, account.userId), [queue, account.userId])
   const observations = useMemo(() => openObservations(stored?.catalog, queue), [stored, queue])
   const worksites = (stored?.catalog.worksites ?? []).filter((site) => stored?.catalog.user.worksiteIds.includes(site.id)).map((site) => site.name)
@@ -207,6 +210,7 @@ export function HomeScreen({ onStart, onResume, onFix, onDiscardRejected, onNeed
           </Banner>
         ) : null}
         <RejectedSection items={rejected} onFix={onFix} onDiscard={setDiscardingRejected} />
+        {onCorrect ? <VoidedSection seeds={voided} equipmentOf={equipmentOf} onCorrect={onCorrect} /> : null}
         <RejectedNotesSection notes={notes} onDismiss={(note) => { void discardRejectedNote(note.id) }} />
         {/* Sin OT abiertas, las observaciones van aquí; con OT, en una línea bajo ellas: lo primero no es un reproche (R2). */}
         {hasOpenOt ? null : <ObservationLine observations={observations} onOpen={() => setObservationsOpen(true)} />}

@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
-import { eq } from "drizzle-orm"
+import { eq, sql } from "drizzle-orm"
 import path from "node:path"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
@@ -332,6 +332,140 @@ describe("catálogo · hitos de la preventiva (formato 10, UI-PAN-6)", () => {
     const id = await createPreventive(IDS.mecBio, { milestone: 10_000, reading: 10_300 })
     const before = (await fetchCatalog(IDS.mecBio)).body.version
     await testDb.update(schema.mantRecordMilestones).set({ updatedAt: new Date(Date.now() + 60_000).toISOString() }).where(eq(schema.mantRecordMilestones.recordId, id))
+    expect((await fetchCatalog(IDS.mecBio)).body.version).not.toBe(before)
+  })
+})
+
+describe("catálogo · registros anulados para corregir (formato 15, MEC-COR-3, D28)", () => {
+  async function createPreventive(userId: string, overrides: Record<string, unknown> = {}) {
+    const photos = [{ id: crypto.randomUUID(), kind: "filtros" }, { id: crypto.randomUUID(), kind: "sticker" }]
+    for (const photo of photos) await insertOrphanPhoto(testDb, { id: photo.id, userId, kind: photo.kind as "filtros" | "sticker" })
+    const body = preventiveBody(photos, overrides)
+    const result = await post(registros, "/api/mantencion/sync/registros", userId, body)
+    expect(result.status).toBe(200)
+    return { id: String(body.id), folio: String(result.body.folio) }
+  }
+
+  const reason = "Se registró en el equipo equivocado"
+  const voidIt = async (recordId: string, why = reason) => expect((await voidRecord({ recordId, reason: why, viewer: await viewerOf(IDS.jefe) })).ok).toBe(true)
+  const seedsOf = async (userId: string) => (await fetchCatalog(userId)).body.correctionSeeds
+
+  it("el registro propio anulado baja con todo lo que declaró (preventiva y correctiva), el motivo y la OT, y sin fotos ni nada de la firma", async () => {
+    const orderId = "ot-cor3-1"
+    await testDb.insert(schema.mantWorkOrders).values({
+      id: orderId, folio: "OT-BIO-0900", vehicleId: IDS.truckBio, worksiteId: IDS.wsBio, repair: true, maintenance: false, requestDate: daysAgo(5),
+      equipmentSnapshot: { code: "KA-135", plate: "RBYD-98", noPlate: false, type: "Camión", brand: "Scania", model: "R450", year: 2021, worksite: "Biodiversa", unit: "km" },
+      requestedByUserId: IDS.jefe, requesterName: "Alexis Morales", repairDescription: "Cambio de manguera de aire", status: "en_ejecucion",
+      assignedToUserId: IDS.mecBio, assignedByUserId: IDS.jefe, assignedAt: "2026-12-01T12:00:00Z",
+      workshopKind: "interno", workshopEntryAt: "2026-12-02T08:00:00Z", estimatedDeliveryDate: "2026-12-30", startedAt: "2026-12-02T08:00:00Z", startedByUserId: IDS.mecBio,
+    })
+    const corrective = await createCorrective(IDS.mecBio, {
+      reading: 12_100, workDate: daysAgo(3), description: "Cambio de manguera de aire y abrazadera",
+      jobs: [{ workTypeId: IDS.wtMec, hours: 2.5, noParts: false, parts: [{ quantity: 2, description: "Manguera" }, { quantity: 1.5, description: "Abrazadera" }] }],
+    })
+    await testDb.update(schema.mantRecords).set({ workOrderId: orderId }).where(eq(schema.mantRecords.id, corrective.id))
+    const preventive = await createPreventive(IDS.mecBio, { milestone: 10_000, reading: 12_300, workDate: daysAgo(2) })
+    expect(await seedsOf(IDS.mecBio)).toEqual([])
+    await voidIt(corrective.id, "Las horas no calzan con la OT")
+    await voidIt(preventive.id)
+
+    const seeds = (await seedsOf(IDS.mecBio))!
+    // Lo último anulado primero.
+    expect(seeds.map((seed) => seed.recordId)).toEqual([preventive.id, corrective.id])
+    const [seedP, seedC] = seeds as [typeof seeds[number], typeof seeds[number]]
+
+    expect(seedC).toMatchObject({
+      recordId: corrective.id, folio: corrective.folio, kind: "C", vehicleId: IDS.truckBio, workOrderId: orderId, voidReason: "Las horas no calzan con la OT",
+      reading: 12_100, workDate: daysAgo(3), preventive: null,
+      corrective: {
+        jobs: [{ workTypeId: IDS.wtMec, hours: 2.5, noParts: false, parts: [{ quantity: 2, description: "Manguera" }, { quantity: 1.5, description: "Abrazadera" }] }],
+        oilChanges: [{ oilId: IDS.oilMotor, liters: null }], executor: { kind: "yo" }, description: "Cambio de manguera de aire y abrazadera",
+        inWorkshop: false, workshopEntryDate: null, workshopReason: null, workOrder: null,
+      },
+    })
+    expect(seedC.voidedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+    expect(seedP).toMatchObject({
+      recordId: preventive.id, folio: preventive.folio, kind: "P", vehicleId: IDS.truckBio, workOrderId: null, voidReason: reason, reading: 12_300, workDate: daysAgo(2), corrective: null,
+      preventive: {
+        scheduleId: IDS.schKm, scheduleVersion: 1, intervalValue: 10_000, suggestedIntervalValue: 10_000, manualScheduleReason: null, milestone: 10_000,
+        items: [{ itemKey: "k1", value: "R", reason: null }, { itemKey: "k4", value: "R", reason: null }], notes: "Sin novedad",
+      },
+    })
+    // D28: nada de fotos, firma, dispositivo, folio de recepción ni versión de la app: el registro nuevo es otro documento.
+    const allowed = ["corrective", "folio", "kind", "preventive", "reading", "recordId", "vehicleId", "voidReason", "voidedAt", "workDate", "workOrderId"]
+    expect(Object.keys(seedP).sort()).toEqual(allowed)
+    expect(Object.keys(seedC).sort()).toEqual(allowed)
+    expect(JSON.stringify(seeds)).not.toMatch(/photo|foto|signedAt|deviceId|appVersion|receivedAt/i)
+  })
+
+  it("sólo los propios (firmados o ejecutados a su nombre) y sólo para quien ejecuta OT; los de otra persona o de otra faena no bajan", async () => {
+    const own = await createCorrective(IDS.mecBio, { executor: { kind: "otro_mecanico", userId: IDS.mecBio2 } })
+    await voidIt(own.id)
+    expect((await seedsOf(IDS.mecBio))?.map((seed) => seed.recordId)).toEqual([own.id])
+    // También quien ejecutó el trabajo a nombre de quien lo registró (lo mismo que `myRecords`).
+    expect((await seedsOf(IDS.mecBio2))?.map((seed) => seed.recordId)).toEqual([own.id])
+    expect(await seedsOf(IDS.mecCho)).toEqual([])
+    // Quien no ejecuta OT no recibe el campo (como las OT: sin él la app no ofrece nada); quien sí, lo recibe vacío si no firmó nada.
+    const { buildCatalog } = await import("@/lib/services/mantencion/catalog")
+    const viewer = await viewerOf(IDS.mecBio)
+    const withoutExecute = await buildCatalog({ viewer: { ...viewer, permissions: viewer.permissions.filter((permission) => permission !== "mant:ot:execute") }, userName: "Javier Roa" })
+    expect(withoutExecute.workOrders).toBeUndefined()
+    expect(withoutExecute.correctionSeeds).toBeUndefined()
+    expect(await seedsOf(IDS.jefe)).toEqual([])
+    const executor = (await seedsOf(IDS.mecBio2))![0]!
+    expect(executor.corrective?.executor).toEqual({ kind: "otro_mecanico", userId: IDS.mecBio2 })
+  })
+
+  it("dejan de bajar pasados 14 días de la anulación y cuando ya tienen su corrección, vigente o no", async () => {
+    const old = await createCorrective(IDS.mecBio, { reading: 12_100, workDate: daysAgo(4) })
+    const fresh = await createCorrective(IDS.mecBio, { reading: 12_200, workDate: daysAgo(3) })
+    await voidIt(old.id)
+    await voidIt(fresh.id)
+    expect((await seedsOf(IDS.mecBio))?.map((seed) => seed.recordId).sort()).toEqual([old.id, fresh.id].sort())
+
+    // A los 14 días ya no baja (la ventana cuenta desde la anulación, no desde el trabajo).
+    await testDb.update(schema.mantRecordVoids).set({ createdAt: new Date(Date.now() - 15 * 86_400_000).toISOString() }).where(eq(schema.mantRecordVoids.recordId, old.id))
+    await testDb.update(schema.mantRecordVoids).set({ createdAt: new Date(Date.now() - 13 * 86_400_000).toISOString() }).where(eq(schema.mantRecordVoids.recordId, fresh.id))
+    expect((await seedsOf(IDS.mecBio))?.map((seed) => seed.recordId)).toEqual([fresh.id])
+
+    // Con su corrección firmada deja de ofrecerse.
+    const fix = await createCorrective(IDS.mecBio, { reading: 12_250, workDate: daysAgo(1), correctsRecordId: fresh.id })
+    expect(await seedsOf(IDS.mecBio)).toEqual([])
+    // Si la corrección también se anula, no se ofrece sobre el primero (jefatura la corrige sobre la última, que es la que baja).
+    await voidIt(fix.id, "La lectura sigue mal puesta")
+    expect((await seedsOf(IDS.mecBio))?.map((seed) => seed.recordId)).toEqual([fix.id])
+  })
+
+  it("la huella del catálogo cambia al anular y al corregir (304 antes, 200 después), y dos lecturas seguidas dan lo mismo", async () => {
+    const token = await tokenOf(IDS.mecBio)
+    const created = await createCorrective(IDS.mecBio)
+    const first = await fetchCatalog(IDS.mecBio)
+    const etag = first.response.headers.get("etag")!
+    expect((await catalogo.GET(getRequest("/api/mantencion/sync/catalogo", token, { "if-none-match": etag }))).status).toBe(304)
+
+    await voidIt(created.id)
+    const voided = await catalogo.GET(getRequest("/api/mantencion/sync/catalogo", token, { "if-none-match": etag }))
+    expect(voided.status).toBe(200)
+    const voidedBody = (await voided.json()) as MantCatalog
+    expect(voidedBody.correctionSeeds?.map((seed) => seed.recordId)).toEqual([created.id])
+
+    // Idempotencia: pedirlo otra vez no cambia nada (misma versión, mismos datos).
+    const again = await fetchCatalog(IDS.mecBio)
+    expect(again.body.version).toBe(voidedBody.version)
+    expect(again.body.correctionSeeds).toEqual(voidedBody.correctionSeeds)
+
+    await createCorrective(IDS.mecBio, { reading: 12_050, workDate: daysAgo(1), correctsRecordId: created.id })
+    const corrected = await catalogo.GET(getRequest("/api/mantencion/sync/catalogo", token, { "if-none-match": `"${voidedBody.version}"` }))
+    expect(corrected.status).toBe(200)
+    expect(((await corrected.json()) as MantCatalog).correctionSeeds).toEqual([])
+  })
+
+  it("lo que ya se anuló desde antes de que existiera el campo baja igual: la huella toma la fila de la anulación", async () => {
+    const created = await createCorrective(IDS.mecBio)
+    await voidIt(created.id)
+    const before = (await fetchCatalog(IDS.mecBio)).body.version
+    // Sólo cambia la fila de la anulación (otro motivo): la huella lo nota.
+    await testDb.update(schema.mantRecordVoids).set({ createdAt: sql`now() + interval '1 minute'` }).where(eq(schema.mantRecordVoids.recordId, created.id))
     expect((await fetchCatalog(IDS.mecBio)).body.version).not.toBe(before)
   })
 })

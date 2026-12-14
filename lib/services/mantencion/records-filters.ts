@@ -11,6 +11,7 @@
 
 import { isCivilDate } from "@/lib/validation/dates"
 import type { SummaryStat } from "@/components/ui/summary-bar"
+import { mantAppCorrectionHref } from "@/lib/mantencion/app-links"
 import { plural } from "@/lib/mantencion/format"
 
 export const RECORD_SORT_KEYS = ["fecha", "folio", "equipo", "faena", "lectura", "alerta"] as const
@@ -257,9 +258,7 @@ export function recordDetailHref(id: string, listQuery: string | null): string {
  * queda enlazado (UI-APP-11).
  */
 export function correctionHref(recordId: string, workOrderId: string | null): string {
-  const params = new URLSearchParams({ corregir: recordId })
-  if (workOrderId) params.set("ot", workOrderId)
-  return `/m/mantencion?${params.toString()}`
+  return mantAppCorrectionHref(recordId, workOrderId)
 }
 
 /**

@@ -2,6 +2,7 @@ import type { MantEquipmentFeature } from "../features"
 import type { MantEquipmentState, MantPreventiveSummary, MantRecordStatus, MantReview, MantScheduleSnapshot, MantUnit } from "../types"
 import type { CatalogCostCenter, CatalogPartsNote, CatalogSparePart } from "./catalog-parts"
 import type { CatalogWorkOrder } from "./catalog-work-orders"
+import type { CorrectionSeed } from "./correction-seeds"
 import type { CatalogMechanicRequest } from "./requests"
 
 // ── Catálogo: GET /api/mantencion/sync/catalogo[?alcance=todos] (ETag) ──────
@@ -129,6 +130,12 @@ export interface MantCatalog {
    * pedí y nadie ha resuelto. Sólo con `mant:ot:execute`. Opcional: catálogos de formato < 13 no lo traen y la app lo lee como `[]`.
    */
   ownRequests?: CatalogMechanicRequest[]
+  /**
+   * Los datos de mis registros que la jefatura anuló en los últimos 14 días y todavía no tienen su corrección (MEC-COR-3, D28): el
+   * registro nuevo parte precargado y sólo cambia lo que estaba mal. Sin fotos. Sólo con `mant:ot:execute`; opcional: catálogos de
+   * formato < 15 no lo traen y la corrección parte como siempre, de cero.
+   */
+  correctionSeeds?: CorrectionSeed[]
 }
 
 /** `alcance=todos`: el resto de los equipos activos, en versión liviana (sin historial). */

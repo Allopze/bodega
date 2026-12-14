@@ -110,6 +110,15 @@ export type {
   VoidOwnNote,
 } from "./contracts/requests"
 
+// Catálogo: registro de corrección precargado con los datos del anulado (sin fotos).
+export { CORRECTION_SEEDS_DAYS } from "./contracts/correction-seeds"
+export type {
+  CorrectionSeed,
+  CorrectionSeedExecutor,
+  CorrectionSeedJob,
+  CorrectionSeedPart,
+} from "./contracts/correction-seeds"
+
 // Catálogo: notas de pedido y repuestos.
 export type {
   CatalogCostCenter,

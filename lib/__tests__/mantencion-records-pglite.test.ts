@@ -1025,7 +1025,8 @@ describe("avisos del ciclo del registro (MEC-AV-1, AR-10)", () => {
     expect(outcome).toMatchObject({ ok: true, notify: [{ event: "voided", recordId: VOID }] })
     await vi.waitFor(async () => expect(await recipientsOf("mant_record_voided")).toEqual([IDS.mecBio, IDS.mecBio2].sort()))
     const notices = await noticesOf("mant_record_voided")
-    expect(notices.find((notice) => notice.userId === IDS.mecBio)!.entityHref).toBe("/m/mantencion")
+    // En su app, el aviso abre directo «Crear registro corregido» (sin OT: sólo el registro que se corrige); en el PC, el detalle del registro.
+    expect(notices.find((notice) => notice.userId === IDS.mecBio)!.entityHref).toBe(`/m/mantencion?corregir=${VOID}`)
     expect(notices.find((notice) => notice.userId === IDS.mecBio2)!.entityHref).toBe(`/mantencion/registros/${VOID}`)
     expect(notices[0]).toMatchObject({ title: "Se anuló el registro MC-BIO-0102", dedupeKey: `mant-record:voided:${VOID}` })
     expect(notices[0]!.body).toContain("Motivo: Se registró en el equipo equivocado")
@@ -1151,6 +1152,17 @@ describe("anular y reabrir la OT en un solo paso (MEC-COR-2)", () => {
     // Y nadie se avisa a sí mismo: quien lo hizo no recibe ninguno.
     expect((await noticesOfType("mant_ot_rejected", orderId)).map((notice) => notice.userId)).not.toContain(IDS.jefe)
     expect((await noticesOfType("mant_record_voided", recordId)).map((notice) => notice.userId)).not.toContain(IDS.jefe)
+  })
+
+  it("el aviso de la anulación abre en la app «Crear registro corregido» con la OT del registro (MEC-COR-3); sin la app, el detalle en el PC", async () => {
+    const { recordId, orderId } = await orderWithRecord("c3", "en_ejecucion")
+    // Javier tiene la app conectada; Deivis, a cuyo nombre no está el registro, no recibe nada.
+    await testDb.insert(schema.mantDeviceCredentials).values({ id: "cred-cor3-1", userId: IDS.mecBio, deviceId: "dev-cor3-1", tokenHash: "hash-cor3-1", expiresAt: new Date(Date.now() + 86_400_000).toISOString() }).onConflictDoNothing()
+    expect((await voidRecord({ recordId, reason: REASON, viewer: await viewerOf(IDS.jefe) })).ok).toBe(true)
+    await vi.waitFor(async () => expect((await noticesOfType("mant_record_voided", recordId)).map((notice) => notice.userId)).toContain(IDS.mecBio))
+    const notice = (await noticesOfType("mant_record_voided", recordId)).find((entry) => entry.userId === IDS.mecBio)!
+    expect(notice.entityHref).toBe(`/m/mantencion?corregir=${recordId}&ot=${orderId}`)
+    expect(notice.body).toContain(`Motivo: ${REASON}`)
   })
 
   it("una OT «por recibir» se devuelve a taller (la jefatura tiene el permiso de recibir) y el registro se anula", async () => {

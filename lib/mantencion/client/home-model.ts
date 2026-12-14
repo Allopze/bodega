@@ -1,4 +1,4 @@
-import type { CatalogObservation, MantCatalog, WorkOrderOpRequest } from "../contracts"
+import type { CatalogObservation, CorrectionSeed, MantCatalog, WorkOrderOpRequest } from "../contracts"
 import { recordKindText } from "../format"
 import type { MantUnit } from "../types"
 import { formatDate, formatDateTime, todayInChile } from "@/lib/utils"
@@ -78,6 +78,21 @@ export function buildRecent(catalog: MantCatalog | null | undefined, queue: read
     })
   }
   return [...rows.values()].sort((a, b) => b.when.localeCompare(a.when)).slice(0, limit)
+}
+
+/**
+ * Mis registros anulados que todavía no tienen su corrección (MEC-COR-3): los del catálogo (`correctionSeeds`: anulados en los últimos
+ * 14 días, sin corrección en el servidor) menos los que este teléfono ya corrigió y aún no envió o el servidor aún no refleja. Un
+ * rechazado no cuenta como corrección: ese está en «Por corregir» y puede no llegar nunca.
+ */
+export function pendingCorrectionSeeds(catalog: MantCatalog | null | undefined, queue: readonly QueueItem[]): CorrectionSeed[] {
+  const seeds = catalog?.correctionSeeds ?? []
+  if (seeds.length === 0) return []
+  const corrected = new Set<string>()
+  for (const item of queue) {
+    if (item.type === "record" && item.status !== "rejected" && item.payload.correctsRecordId) corrected.add(item.payload.correctsRecordId)
+  }
+  return seeds.filter((seed) => !corrected.has(seed.recordId))
 }
 
 export function rejectedRecords(queue: readonly QueueItem[], userId: string): QueueRecordItem[] {

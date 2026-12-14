@@ -1,7 +1,7 @@
 "use client"
 
 import type { ReactNode } from "react"
-import { formatHours, formatReading, parseReadingInput } from "@/lib/mantencion/format"
+import { clipText, formatHours, formatReading, parseReadingInput } from "@/lib/mantencion/format"
 import type { FleetRow } from "@/lib/mantencion/client/fleet-view"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
 import { stepsFor, totalHours, type FlowStep } from "@/lib/mantencion/client/flow-types"
@@ -10,6 +10,7 @@ import { jobSummaryLine, names } from "@/lib/mantencion/client/flow-text"
 import { formatDate } from "@/lib/utils"
 import { useAppData } from "./app-context"
 import { EquipmentSummary } from "./step-lectura"
+import { Banner } from "./ui"
 
 function Row({ label, children, step, onChange }: { label: string; children: ReactNode; step: number; onChange: (step: number) => void }) {
   return (
@@ -35,6 +36,15 @@ export function StepRevisar({ draft, row, onChange }: { draft: FlowDraft; row: F
   const reading = parseReadingInput(draft.readingText).value ?? 0
   // «Cambiar» lleva al paso por su nombre, no por su número: el orden de los pasos de cada tipo no es el mismo.
   const at = (step: FlowStep) => Math.max(0, stepsFor(draft.kind).indexOf(step))
+  // El borrador que corrige a un registro anulado (MEC-COR-3): dice cuál y por qué se anuló, y que las fotos van de nuevo.
+  const voided = draft.correctsRecordId ? catalog?.correctionSeeds?.find((seed) => seed.recordId === draft.correctsRecordId) : undefined
+  const correction = voided ? (
+    <Banner>
+      <strong>Corriges el registro anulado{voided.folio ? ` ${voided.folio}` : ""}</strong>
+      <div>Se anuló: {clipText(voided.voidReason, 300)}</div>
+      <div className="hint">Los datos vienen de ese registro. Cambia lo que estaba mal y saca las fotos de nuevo: las del anulado no se reusan.</div>
+    </Banner>
+  ) : null
 
   if (draft.kind === "P") {
     const items = draft.checklist
@@ -43,6 +53,7 @@ export function StepRevisar({ draft, row, onChange }: { draft: FlowDraft; row: F
     const manual = draft.intervalValue !== null && draft.intervalValue !== draft.suggestedIntervalValue
     return (
       <>
+        {correction}
         <EquipmentSummary row={row} />
         <dl className="dl">
           <dt>Tipo</dt><dd>Preventiva</dd>
@@ -85,6 +96,7 @@ export function StepRevisar({ draft, row, onChange }: { draft: FlowDraft; row: F
   const jobLines = draft.jobs.map((job) => jobSummaryLine(job, workTypes))
   return (
     <>
+      {correction}
       <EquipmentSummary row={row} />
       <dl className="dl">
         <Row label="Lectura" step={at("lectura")} onChange={onChange}><span className="mono" style={{ fontSize: 15 }}>{formatReading(reading, unit)}</span></Row>

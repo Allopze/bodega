@@ -18,7 +18,7 @@ export function requestItem(n: number, overrides: { vehicleId?: string; text?: s
 export function ownRequest(overrides: Partial<CatalogMechanicRequest> = {}): CatalogMechanicRequest {
   return {
     id: UUID(1001), kind: "work_order", createdAt: "2026-10-28T15:01:00.000Z", text: "Se cortó una manguera del turbo",
-    workOrderId: "ot-req-1", workOrderFolio: "OT-BIO-0010", vehicleId: "veh-1", equipmentCode: "KA-140", equipmentPlate: "SGCP-84",
+    workOrderId: "ot-req-1", workOrderFolio: "OT-BIO-0010", vehicleId: "veh-1", equipmentCode: "KA-140", equipmentPlate: "SGCP-84", target: null,
     ...overrides,
   }
 }

@@ -3,7 +3,7 @@ import { db } from "@/db"
 import { users } from "@/db/schema"
 import type { NotificationType } from "@/db/schema/audit"
 import { logger } from "@/lib/logger"
-import { MANT_APP_PATH } from "@/lib/mantencion/app-links"
+import { MANT_APP_PATH, mantAppCorrectionHref } from "@/lib/mantencion/app-links"
 import { notifyAfterCommit, notifyManyUser } from "@/lib/services/notification-create"
 import { notifyHandoff } from "@/lib/services/notification-handoff"
 import { resolveWorksiteOwners } from "@/lib/services/notification-owners"
@@ -21,7 +21,7 @@ import type { MantActionResult } from "./result"
  * |------------------|----------------------------|-------------------------------------------------------|----------------------------|-----------------------------------------------|
  * | `observed`       | `mant_record_observed`     | quien firmó y quien ejecutó (el mecánico)             | su app (PC si no la tiene) | `mant-record:observed:<observación>`          |
  * | `replied`        | `mant_record_replied`      | quien observó                                         | PC                         | `mant-record:replied:<observación>`           |
- * | `voided`         | `mant_record_voided`       | quien firmó y quien ejecutó (el mecánico)             | su app (PC si no la tiene) | `mant-record:voided:<registro>`               |
+ * | `voided`         | `mant_record_voided`       | quien firmó y quien ejecutó (el mecánico)             | su app, en «Crear registro corregido» (PC si no la tiene) | `mant-record:voided:<registro>` |
  * | `void_requested` | `mant_record_void_requested` | quien anula en la faena (`mant_records_void`)       | PC                         | `mant-record:void-requested:<registro>:<quien pide>` |
  *
  * Para componer otro flujo sobre un registro (pedir una corrección, anular y reabrir): llamar a la función del ciclo
@@ -45,6 +45,8 @@ export interface RecordNotificationPlan {
   observationId?: string
   /** `replied`: quien observó, a quien llega la respuesta. */
   observerUserId?: string
+  /** La OT a la que daba el trabajo: el aviso de anulación abre la corrección imputada a ella (`mantAppCorrectionHref`). */
+  workOrderId?: string | null
   /** «KA-135 · Camión». */
   equipment: string
   /** Complemento del cuerpo: el texto de la observación o la respuesta, o el motivo de la anulación. */
@@ -85,6 +87,7 @@ export function planRecordNotice(
     worksiteId: string
     registeredBy: string
     executorUserId: string | null
+    workOrderId?: string | null
     equipmentSnapshot: { code: string; type: string }
   },
   actorUserId: string,
@@ -97,6 +100,7 @@ export function planRecordNotice(
     worksiteId: record.worksiteId,
     actorUserId,
     authorUserIds: [...new Set([record.registeredBy, ...(record.executorUserId ? [record.executorUserId] : [])])],
+    workOrderId: record.workOrderId ?? null,
     equipment: `${record.equipmentSnapshot.code} · ${record.equipmentSnapshot.type}`,
     ...extra,
   }
@@ -169,9 +173,11 @@ export async function sendRecordNotification(plan: RecordNotificationPlan): Prom
     dedupeKey: dedupeKey(plan),
   }
   // El mecánico trabaja desde la app: si la tiene conectada, su aviso abre ahí y no en la página de PC. Quien responde o pide
-  // anular trabaja en el PC: va directo, sin consultar quién tiene la app.
+  // anular trabaja en el PC: va directo, sin consultar quién tiene la app. Un registro anulado se abre directo en su corrección:
+  // el registro nuevo parte con los datos del anulado y la OT (MEC-COR-3); una observación, en el inicio de la app.
   if (plan.event === "observed" || plan.event === "voided") {
-    await notifyHandoff(userIds, { ...notice, appHref: MANT_APP_PATH, appOnlyFor: plan.authorUserIds })
+    const appHref = plan.event === "voided" ? mantAppCorrectionHref(plan.recordId, plan.workOrderId ?? null) : MANT_APP_PATH
+    await notifyHandoff(userIds, { ...notice, appHref, appOnlyFor: plan.authorUserIds })
     return
   }
   await notifyManyUser(userIds, notice)
