@@ -94,7 +94,37 @@ export interface FollowupForm {
 
 export const FOLLOWUP_ID = (field: string) => `re20-seguimiento-form-${field}`
 
-export function emptyFollowupForm(measure: Re20Measure, level: MeasureLevel = "pending"): FollowupForm {
+/**
+ * IR-11 (F54): quién verifica viene elegido. Manda el verificador que el plan ya nombró; si no hay, quien está
+ * registrando el seguimiento, que casi siempre es quien comprobó la medida. Nunca el responsable de la medida: esa
+ * regla (INV.DEF.ACC!B112) no cambia, sólo se evita que la persona tenga que buscarse a sí misma.
+ */
+export function defaultVerifierId(measure: Re20Measure, currentUserId?: string | null): string {
+  const planned = measure.verifierUserId?.trim()
+  if (planned && planned !== measure.responsibleUserId) return planned
+  return currentUserId && currentUserId !== measure.responsibleUserId ? currentUserId : ""
+}
+
+/**
+ * Lo que dice el campo «Quién verificó» antes de elegir: la regla se conoce al elegir, no al guardar. El buscador
+ * ya no ofrece al responsable; esto explica por qué falta de la lista.
+ */
+export function verifierRuleHint(measure: Re20Measure, people: ReadonlyArray<{ id: string; name: string }>, currentUserId: string): string | undefined {
+  if (!measure.responsibleUserId) return undefined
+  if (measure.responsibleUserId === currentUserId) return "Esta medida está a tu cargo: la verifica otra persona."
+  const responsible = people.find((person) => person.id === measure.responsibleUserId)?.name
+  return responsible ? `Lo verifica otra persona, no ${responsible}, que tiene la medida a su cargo.` : "Lo verifica otra persona, no quien tiene la medida a su cargo."
+}
+
+/** Qué significa cada estado, con un ejemplo de terreno: quien registra no tiene que adivinar cuál es el suyo. */
+export const LEVEL_HINTS: Record<MeasureLevel, string> = {
+  pending: "Aún no se ejecuta. Registra lo que se constató hoy.",
+  implemented: "La medida ya está en terreno. Ej.: se instaló el resguardo y ya se usa.",
+  verified: "Otra persona comprobó que está bien hecha. Ej.: Prevención fue a terreno y el resguardo está bien instalado. Incluye «Implementada».",
+  effective: "Se comprobó que el riesgo bajó. Ej.: pasaron 30 días sin repetirse el evento. Incluye «Implementada» y «Verificada».",
+}
+
+export function emptyFollowupForm(measure: Re20Measure, level: MeasureLevel = "pending", currentUserId?: string | null): FollowupForm {
   return {
     measureId: measure.id,
     followupDate: todayInChile(),
@@ -103,7 +133,7 @@ export function emptyFollowupForm(measure: Re20Measure, level: MeasureLevel = "p
     controlType: measure.controlType?.trim() ?? "",
     level,
     implementedAt: "",
-    verifierUserId: measure.verifierUserId ?? "",
+    verifierUserId: defaultVerifierId(measure, currentUserId),
     verifiedAt: "",
     residualRisk: measure.effectiveness?.residualRisk?.trim() ?? "",
     lostDays: "",

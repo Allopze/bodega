@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest"
 import { DEFAULT_RE20_SLA_POLICY } from "@/lib/prevention/incidents"
 import { normalizeRe20Data } from "../../workspace-data"
 import {
-  applyFollowupToData, emptyFollowupForm, followupBlockers, followupKind, followupPayload, levelFromFlags, measureLevel, nextFollowupDue,
-  parseMeetingNotes, serializeMeetingNotes, type FollowupForm, type FollowupRecord,
+  LEVEL_HINTS, applyFollowupToData, defaultVerifierId, emptyFollowupForm, followupBlockers, followupKind, followupPayload, levelFromFlags, measureLevel, nextFollowupDue,
+  parseMeetingNotes, serializeMeetingNotes, verifierRuleHint, type FollowupForm, type FollowupRecord,
 } from "./model"
 
 const base = normalizeRe20Data({
@@ -89,5 +89,43 @@ describe("reunión post accidente", () => {
 
   it("conserva una nota anterior sin encabezados", () => {
     expect(parseMeetingNotes("Reunión hecha el lunes")).toEqual({ causes: "Reunión hecha el lunes", newMeasures: "", reinstruction: "" })
+  })
+})
+
+describe("IR-11 (F54): quién verificó viene elegido, sin cambiar la regla del responsable", () => {
+  it("sin verificador en el plan, se precarga quien registra", () => {
+    expect(defaultVerifierId(m1, "me")).toBe("me")
+    expect(emptyFollowupForm(m1, "verified", "me").verifierUserId).toBe("me")
+  })
+
+  it("nunca se precarga al responsable de la medida", () => {
+    expect(defaultVerifierId(m1, "resp")).toBe("")
+    expect(emptyFollowupForm(m1, "verified", "resp").verifierUserId).toBe("")
+    expect(emptyFollowupForm(m1).verifierUserId).toBe("")
+  })
+
+  it("el verificador que el plan ya nombró manda sobre la sesión, salvo que sea el responsable", () => {
+    expect(defaultVerifierId({ ...m1, verifierUserId: "plan" }, "me")).toBe("plan")
+    expect(defaultVerifierId({ ...m1, verifierUserId: "resp" }, "me")).toBe("me")
+  })
+
+  it("lo precargado sigue sujeto a la regla: el responsable no pasa al guardar", () => {
+    const precharged = form({ level: "verified", implementedAt: "2026-10-10", verifiedAt: "2026-10-19", residualRisk: "Bajo", verifierUserId: defaultVerifierId(m1, "me") })
+    expect(followupBlockers(precharged, m1)).toEqual([])
+    expect(followupBlockers({ ...precharged, verifierUserId: "resp" }, m1).map((b) => b.label)).toEqual([expect.stringContaining("distinto del responsable")])
+  })
+
+  it("explica la regla antes de elegir", () => {
+    const people = [{ id: "resp", name: "Luis Soto" }]
+    expect(verifierRuleHint(m1, people, "me")).toBe("Lo verifica otra persona, no Luis Soto, que tiene la medida a su cargo.")
+    expect(verifierRuleHint(m1, people, "resp")).toBe("Esta medida está a tu cargo: la verifica otra persona.")
+    expect(verifierRuleHint(m1, [], "me")).toBe("Lo verifica otra persona, no quien tiene la medida a su cargo.")
+    expect(verifierRuleHint({ ...m1, responsibleUserId: undefined }, people, "me")).toBeUndefined()
+  })
+
+  it("cada estado con trabajo de terreno trae un ejemplo", () => {
+    expect(LEVEL_HINTS.implemented).toContain("Ej.:")
+    expect(LEVEL_HINTS.verified).toContain("Ej.:")
+    expect(LEVEL_HINTS.effective).toContain("Ej.:")
   })
 })
