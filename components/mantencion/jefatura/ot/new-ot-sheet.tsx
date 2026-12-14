@@ -19,6 +19,7 @@ import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { toast } from "@/lib/toast"
 import type { WorkOrderEquipmentOption } from "@/lib/services/mantencion/work-orders/query"
 import { actionTypeForChecks } from "@/lib/mantencion/action-type"
+import { mechanicAppStateText, type MechanicAppState } from "@/lib/mantencion/app-connection"
 import {
   buildCreatePayload, hiddenFieldMessage, OtRequestFields, visibleFieldKeys, type FormValues,
 } from "./ot-request-fields"
@@ -31,7 +32,7 @@ export type { FormValues }
 export interface NewOtSheetProps {
   equipment: WorkOrderEquipmentOption[]
   /** Sólo con `mant:ot:manage`: asignar al crear a cualquier mecánico (opcional). `null` oculta el selector. */
-  mechanics: Array<{ id: string; name: string; worksiteNames: string[] }> | null
+  mechanics: Array<{ id: string; name: string; worksiteNames: string[]; appState?: MechanicAppState }> | null
   /**
    * Sin `mant:ot:manage` (administrador de contrato): los mecánicos de sus
    * faenas. La OT queda asignada al de la faena del equipo; si hay varios, se
@@ -156,7 +157,11 @@ function NewOtForm({
   const chosen = props.equipment.find((item) => item.id === values.vehicleId)
   const mechanicOptions = (props.mechanics ?? []).map((mechanic) => ({
     value: mechanic.id,
-    label: mechanic.worksiteNames.length ? `${mechanic.name} · ${mechanic.worksiteNames.join(", ")}` : mechanic.name,
+    // Además de sus faenas, si la orden le llega a la app o sólo por correo (AV-7, F9): al crearla ya asignada también se dice.
+    label: [
+      mechanic.worksiteNames.length ? `${mechanic.name} · ${mechanic.worksiteNames.join(", ")}` : mechanic.name,
+      mechanicAppStateText(mechanic.appState),
+    ].filter(Boolean).join(" · "),
   }))
   const faenaMechanics = props.worksiteMechanics && chosen
     ? props.worksiteMechanics.filter((mechanic) => mechanic.worksiteId === chosen.worksiteId)

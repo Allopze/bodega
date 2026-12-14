@@ -202,4 +202,21 @@ describe("lo que la lista necesita para asignar", () => {
     expect(mechanics.find((mechanic) => mechanic.id === IDS.mecBio)).toMatchObject({ isMechanicRole: true })
     expect(mechanics.find((mechanic) => mechanic.id === IDS.jefe)).toMatchObject({ isMechanicRole: false })
   })
+
+  it("cada mecánico dice si tiene la app conectada y cuándo sincronizó (AV-7, F9); sin credencial vigente, «sin app»", async () => {
+    const { issueDeviceCredential, revokeDeviceCredential } = await import("@/lib/services/mantencion/device-credentials")
+    const connected = await issueDeviceCredential({ userId: IDS.mecBio, deviceId: crypto.randomUUID() })
+    const revoked = await issueDeviceCredential({ userId: IDS.mecBio2, deviceId: crypto.randomUUID() })
+    await revokeDeviceCredential({ credentialId: revoked.credentialId, actorUserId: IDS.jefe })
+    try {
+      const mechanics = await listAssignableMechanics()
+      expect(mechanics.find((mechanic) => mechanic.id === IDS.mecBio)?.appState).toEqual({ connected: true, lastUsedAt: null })
+      expect(mechanics.find((mechanic) => mechanic.id === IDS.mecBio2)?.appState).toEqual({ connected: false, lastUsedAt: null })
+      expect(mechanics.find((mechanic) => mechanic.id === IDS.mecCho)?.appState).toEqual({ connected: false, lastUsedAt: null })
+      // Todos traen el dato: el selector no tiene que adivinar.
+      expect(mechanics.every((mechanic) => mechanic.appState !== undefined)).toBe(true)
+    } finally {
+      await testDb.delete(schema.mantDeviceCredentials).where(inArray(schema.mantDeviceCredentials.id, [connected.credentialId, revoked.credentialId]))
+    }
+  })
 })

@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { mechanicAppStateText, type MechanicAppState } from "@/lib/mantencion/app-connection"
 import { cn } from "@/lib/utils"
 
 /**
@@ -24,6 +25,8 @@ export interface MechanicOption {
   openWorkOrders?: number
   /** Tiene el rol de mecánico. Sin el dato (`undefined`) cuenta como mecánico: la lista de siempre no se separa. */
   isMechanicRole?: boolean
+  /** Si tiene la app conectada y cuándo sincronizó (AV-7): lo que dice cómo le llega la orden. Sin el dato, no se dice nada. */
+  appState?: MechanicAppState
 }
 
 /** Título del grupo de quienes sólo pueden ejecutar órdenes por otro rol (P10). */
@@ -81,6 +84,7 @@ export function MechanicPicker({
 
   function option(mechanic: MechanicOption, showWorksites: boolean) {
     const load = mechanicLoadText(mechanic.openWorkOrders)
+    const app = mechanicAppStateText(mechanic.appState)
     // En la sección de la faena sólo se nombran las faenas del lote que tiene (con varias), no todas las suyas.
     const shown = showWorksites
       ? mechanic.worksiteNames
@@ -110,6 +114,8 @@ export function MechanicPicker({
               {mechanic.id === currentUserId && <span className="text-[var(--color-text-muted)]"> (actual)</span>}
             </span>
             {shown.length > 0 && <span className="block truncate text-xs text-[var(--color-text-muted)]">{shown.join(", ")}</span>}
+            {/* Sin app conectada la orden sólo le llega por correo: se dice con texto, no sólo con color. */}
+            {app && <span className={cn("block text-xs", mechanic.appState?.connected ? "text-[var(--color-text-muted)]" : "font-medium text-[var(--color-signal-ink)]")}>{app}</span>}
           </span>
           {load && <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-[var(--color-text-muted)]">{load}</span>}
         </label>

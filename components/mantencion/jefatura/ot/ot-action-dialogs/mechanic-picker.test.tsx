@@ -29,6 +29,31 @@ describe("splitMechanicRole", () => {
   })
 })
 
+describe("MechanicPicker: si la orden le llega a la app (AV-7, F9)", () => {
+  const withApp: MechanicOption[] = [
+    { id: "u-a", name: "Javier Roa", worksiteNames: ["Biodiversa"], worksiteIds: ["ws-1"], openWorkOrders: 0, isMechanicRole: true, appState: { connected: true, lastUsedAt: new Date(Date.now() - 3 * 86_400_000).toISOString() } },
+    { id: "u-b", name: "Marta Lillo", worksiteNames: ["Santa Fe"], worksiteIds: ["ws-2"], openWorkOrders: 0, isMechanicRole: true, appState: { connected: false, lastUsedAt: null } },
+    { id: "u-c", name: "Pedro Soto", worksiteNames: ["Santa Fe"], worksiteIds: ["ws-2"], openWorkOrders: 0, isMechanicRole: true, appState: { connected: true, lastUsedAt: null } },
+    { id: "u-d", name: "Sin dato", worksiteNames: [], isMechanicRole: true },
+  ]
+
+  it("dice por persona «Sin app conectada», la última conexión o que todavía no sincroniza, con texto", () => {
+    render(<MechanicPicker mechanics={withApp} worksites={[]} value="" onChange={() => {}} />)
+    const labelOf = (name: string) => screen.getByText(name).closest("label")!.textContent ?? ""
+    expect(labelOf("Javier Roa")).toContain("App conectada · última conexión hace 3 días")
+    expect(labelOf("Marta Lillo")).toContain("Sin app conectada")
+    expect(labelOf("Pedro Soto")).toContain("App conectada · todavía no sincroniza")
+    // Sin el dato (quien arma la lista a mano) no se inventa nada.
+    expect(labelOf("Sin dato")).not.toMatch(/app/i)
+  })
+
+  it("sin app conectada va en señal; con ella, tenue", () => {
+    render(<MechanicPicker mechanics={withApp} worksites={[]} value="" onChange={() => {}} />)
+    expect(screen.getByText("Sin app conectada").className).toContain("--color-signal-ink")
+    expect(screen.getByText(/última conexión hace 3 días/).className).toContain("--color-text-muted")
+  })
+})
+
 describe("MechanicPicker: mecánicos primero, otras personas bajo un separador", () => {
   it("muestra el grupo «Otras personas que pueden ejecutar órdenes» con jefatura y compras, después de los mecánicos", () => {
     render(<MechanicPicker mechanics={mechanics} worksites={[{ id: "ws-1", name: "Biodiversa" }]} value="" onChange={() => {}} />)
