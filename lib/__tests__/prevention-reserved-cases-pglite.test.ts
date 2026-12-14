@@ -174,6 +174,31 @@ describe("denunciar", () => {
     expect(text).not.toContain("Jefe de turno X")
   })
 
+  it("AR-9: Legal (ver + investigar) queda como miembro, ve el caso y recibe el aviso con código y plazo; quien sólo ve, no", async () => {
+    // Legal/RRHH sin permiso nuevo: los `view` + `investigate` que ya existen, concedidos aquí a un usuario.
+    await inMemoryDb.insert(schema.users).values({ id: "legal", name: "legal", email: "legal@example.test", hashedPassword: "x" })
+    await inMemoryDb.insert(schema.worksiteUsers).values({ userId: "legal", worksiteId: "ws-1" })
+    await inMemoryDb.insert(schema.userPermissions).values([
+      { userId: "legal", permissionId: "perm-investigate" },
+      { userId: "legal", permissionId: "perm-view" },
+    ])
+    const created = await report()
+    const members = await membersOf(created.id)
+    expect(members).toContain("legal")
+    expect(members).not.toContain("viewer")
+
+    const rows = await service.listReservedCasesForMember({ userId: "legal", scope: ALL_SCOPE, permissions: [VIEW, INVESTIGATE] })
+    expect(rows.map((row) => row.id)).toEqual([created.id])
+
+    expect(notified).toHaveLength(1)
+    expect(notified[0]!.userIds).toContain("legal")
+    expect(notified[0]!.userIds).not.toContain("viewer")
+    const text = JSON.stringify(notified[0]!.input)
+    expect(text).toContain(created.code)
+    expect(text).toContain("Plazo para derivar a la Inspección del Trabajo")
+    expect(text).not.toContain("jefe de turno")
+  })
+
   it("rechaza una faena inactiva, un relato corto y a quien no tiene permiso", async () => {
     await expect(report("reporter", { ...reportInput, worksiteId: "ws-off" })).rejects.toThrow(/faena activa/)
     await expect(report("reporter", { ...reportInput, narrative: "corto" })).rejects.toThrow()
@@ -366,6 +391,16 @@ describe("etapas del caso", () => {
     expect(row).toMatchObject({ stage: "derivada_it", dtIntakeNumber: "DT-2026-777" })
     expect(row!.milestones.map((m) => m.label)).toContain("Derivada a la Inspección del Trabajo")
     expect(JSON.stringify(row)).not.toContain("secreto")
+  })
+
+  it("GK-2: el n.º de ingreso a la DT sólo admite un folio, no un nombre ni un dato del caso", async () => {
+    const created = await newCase()
+    await expect(step(created.id, "derivacion_it", "2026-03-12", "inv-1", { dtIntakeNumber: "Juan Pérez" })).rejects.toThrow(/número del acuse/)
+    await expect(step(created.id, "derivacion_it", "2026-03-12", "inv-1", { dtIntakeNumber: "acoso" })).rejects.toThrow(/número del acuse/)
+    await step(created.id, "derivacion_it", "2026-03-12", "inv-1", { dtIntakeNumber: "2026/12-0345.A" })
+    const [saved] = await inMemoryDb.select().from(schema.preventionReservedCaseStepRecords)
+      .where(eq(schema.preventionReservedCaseStepRecords.step, "derivacion_it"))
+    expect(saved?.dtIntakeNumber).toBe("2026/12-0345.A")
   })
 
   it("las medidas de resguardo se registran una vez", async () => {

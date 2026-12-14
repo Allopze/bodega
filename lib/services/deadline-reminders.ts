@@ -46,6 +46,7 @@ import {
   preventionRiskReviewTriggers,
   workers,
 } from "@/db/schema"
+import { daysBetween, plainDay } from "@/lib/prevention/karin"
 import { loadDriverRosterForReminders } from "@/lib/services/driver-licenses"
 import { createNotifications } from "@/lib/services/notification-create"
 import {
@@ -395,7 +396,7 @@ async function remindPrivacyRequests(now: Date, warningDays: number): Promise<{ 
  * (miembros activos), con el código y sin ningún dato del relato.
  */
 async function remindKarinDerivations(now: Date): Promise<{ examined: number; deliveries: number }> {
-  const nowIso = now.toISOString()
+  const today = todayInChile(now)
   const rows = await db
     .select({
       id: preventionReservedCases.id,
@@ -428,7 +429,8 @@ async function remindKarinDerivations(now: Date): Promise<{ examined: number; de
   }
   let deliveries = 0
   for (const [id, entry] of byCase) {
-    const vencido = entry.dueAt < nowIso
+    // El plazo se guarda a las 00:00 de Chile del día de vencimiento: ese día aún está en plazo.
+    const vencido = daysBetween(today, plainDay(entry.dueAt)) < 0
     await createNotifications(entry.users, {
       type: "system_alert",
       title: `Denuncia reservada ${entry.code}: derivación a la IT ${vencido ? "vencida" : "por vencer"}`,

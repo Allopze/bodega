@@ -467,6 +467,28 @@ describe("PRI-001 — solicitudes de derechos del titular", () => {
     expect(avisos[0]?.entityHref).toBe("/prevencion/casos-reservados/k-due")
   })
 
+  it("Ley Karin: el día del plazo sigue «por vencer»; recién al día siguiente es «vencida»", async () => {
+    const mk = (id: string, dueAt: string) => testDb.insert(schema.preventionReservedCases).values({
+      id, code: `RES-${id}`, worksiteId: WS, category: "ley_karin", status: "abierto",
+      encryptedPayload: "x", iv: "x", authTag: "x", keyVersion: "v1",
+      derivationDueAt: dueAt, createdByUserId: PREVENCION,
+      createdAt: NOW.toISOString(), updatedAt: NOW.toISOString(),
+    })
+    // 00:00 de Chile (UTC-4 en septiembre) de hoy (14-09) y de ayer.
+    await mk("k-hoy", "2026-09-14T04:00:00.000Z")
+    await mk("k-ayer", "2026-09-13T04:00:00.000Z")
+    await testDb.insert(schema.preventionReservedCaseMembers).values(
+      ["k-hoy", "k-ayer"].map((caseId) => ({
+        caseId, userId: RESPONSABLE, memberRole: "investigador", purpose: "denuncia_recibida",
+        assignedByUserId: PREVENCION, assignedAt: NOW.toISOString(),
+      })),
+    )
+    await runDeadlineReminders(NOW)
+    const avisos = (await notifications()).filter((n) => n.entityType === "prevention_reserved_case")
+    expect(avisos.find((n) => n.entityId === "k-hoy")?.title).toContain("por vencer")
+    expect(avisos.find((n) => n.entityId === "k-ayer")?.title).toContain("vencida")
+  })
+
   it("todos los barridos suman sus entregas en una sola corrida", async () => {
     await seedVehicleDocument({ expiresInDays: 1 })
     await testDb.insert(schema.preventionRiskReviewTriggers).values({

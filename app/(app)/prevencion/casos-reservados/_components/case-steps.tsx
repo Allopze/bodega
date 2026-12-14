@@ -98,8 +98,8 @@ function StepDialogBody({ caseId, step, today, minDate, onDone }: {
           <DatePicker id="step-date" name="date" value={date} onChange={setDate} min={minDate ?? undefined} max={today} />
         </Field>
         {(step === "derivacion_it" || step === "informe_dt") && (
-          <Field label="N.º de ingreso en la Dirección del Trabajo" htmlFor="step-intake" helper="Si ya lo tienes. Se le informa a quien denunció." error={fieldError("dtIntakeNumber")}>
-            <Input id="step-intake" name="dtIntakeNumber" maxLength={60} />
+          <Field label="N.º de ingreso en la Dirección del Trabajo" htmlFor="step-intake" helper="Si ya lo tienes: sólo el número del acuse, sin nombres ni datos del caso. Se le informa a quien denunció." error={fieldError("dtIntakeNumber")}>
+            <Input id="step-intake" name="dtIntakeNumber" maxLength={60} pattern="(?=.*\d)[A-Za-z0-9./\-]{3,60}" title="Sólo el número del acuse: letras, dígitos, punto, guion o barra." />
           </Field>
         )}
         <Field

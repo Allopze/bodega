@@ -660,8 +660,16 @@ const STEP_NOTE_MIN = 10
 /** Nota de la etapa: obligatoria en medidas, informe y cierre; opcional en el resto. */
 const requiredNote = z.string().trim().min(STEP_NOTE_MIN, `Escribe qué se hizo (mínimo ${STEP_NOTE_MIN} caracteres).`).max(4000)
 const optionalNote = z.string().trim().max(4000).optional()
-/** N.º con que la Dirección del Trabajo acusó el ingreso: dato del trámite, no de personas. */
-const dtIntakeNumber = z.string().trim().max(60).optional()
+/**
+ * N.º con que la Dirección del Trabajo acusó el ingreso: dato del trámite, no de
+ * personas. Queda en claro (lo lee quien denunció), así que sólo admite un folio
+ * —letras, dígitos, punto, guion y barra, con al menos un dígito—: un nombre o un
+ * dato del caso tecleado ahí escaparía del cifrado que sí cubre la nota.
+ */
+const DT_INTAKE_NUMBER = /^(?=.*\d)[A-Za-z0-9./-]{3,60}$/
+const dtIntakeNumber = z.string().trim()
+  .refine((value) => value === "" || DT_INTAKE_NUMBER.test(value), "Escribe sólo el número del acuse (letras, dígitos, punto, guion o barra).")
+  .optional()
 const stepBase = {
   caseId: z.string().min(1),
   /** Fecha del hecho (≤ hoy). `inicio_investigacion` no la guarda: sólo cambia la etapa. */
