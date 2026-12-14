@@ -4,10 +4,13 @@ const mockFindWorkerByRut = vi.hoisted(() => vi.fn())
 const mockCreatePpaSubmission = vi.hoisted(() => vi.fn())
 const mockConsumeFixedWindowLimit = vi.hoisted(() => vi.fn())
 const mockHeaders = vi.hoisted(() => vi.fn())
+const mockVerifyLink = vi.hoisted(() => vi.fn())
+const mockLogger = vi.hoisted(() => ({ error: vi.fn(), info: vi.fn(), warn: vi.fn() }))
 
 vi.mock("@/lib/services/ppa", () => ({
   findWorkerByRut: mockFindWorkerByRut,
   createPpaSubmission: mockCreatePpaSubmission,
+  verifyPpaWorksiteAccessToken: mockVerifyLink,
 }))
 
 vi.mock("@/lib/services/rate-limit", () => ({
@@ -28,12 +31,12 @@ vi.mock("@/lib/services/module-toggles", async (importOriginal) => ({
   isRouteOperational: vi.fn(async () => true),
 }))
 
-vi.mock("@/lib/logger", () => ({
-  logger: {
-    error: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-  },
+vi.mock("@/lib/logger", () => ({ logger: mockLogger }))
+
+// El piso de latencia (120 ms por consulta) sólo hace lento el barrido de cuotas de abajo; no es lo que se prueba acá.
+vi.mock("@/lib/security/public-identity-lookup", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/security/public-identity-lookup")>()),
+  settleUniformIdentityLookupLatency: vi.fn(async () => {}),
 }))
 
 import { findWorkerByRutAction, submitPpaAction } from "@/app/(public)/ppa/actions"
@@ -227,5 +230,181 @@ describe("submitPpaAction - Rate Limiting", () => {
     // La cuota por IP igual se consumió: un payload basura repetido también es
     // escritura no autenticada.
     expect(quotaCounters.get("ppa-ip:203.0.113.1")).toBe(1)
+  })
+})
+
+/**
+ * PPA-6 (F23): una faena entera sale por una sola IP y a la hora de entrada todos envían a la vez. La cuota por IP sube
+ * SÓLO para quien trae un enlace de faena que el servidor verificó, hay un techo por faena que una IP nueva no esquiva, y
+ * cada rechazo por cuota dice cuánto esperar y qué hacer mientras. Sin enlace rige la cuota estrecha de siempre.
+ */
+describe("PPA-6: cuotas por IP con y sin enlace de faena", () => {
+  const LINK = "a".repeat(64)
+  const counters = new Map<string, number>()
+  const calls = () => mockConsumeFixedWindowLimit.mock.calls as Array<[string, { maxAttempts: number; lockMs: number }]>
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+    counters.clear()
+    mockHeaders.mockResolvedValue({ get: (key: string) => (key === "cf-connecting-ip" ? "203.0.113.1" : null) })
+    mockConsumeFixedWindowLimit.mockImplementation(async (key: string, { maxAttempts }: { maxAttempts: number }) => {
+      const count = (counters.get(key) ?? 0) + 1
+      counters.set(key, count)
+      return { allowed: count <= maxAttempts, remaining: Math.max(0, maxAttempts - count) }
+    })
+    // Sólo el enlace de ws-1 está verificado (la derivación HMAC real la cubre worksite-access-token.test).
+    mockVerifyLink.mockImplementation((worksiteId: string, token: unknown) => worksiteId === "ws-1" && token === LINK)
+    mockCreatePpaSubmission.mockResolvedValue({ token: "tok-1", submission: { resultado: "aprobado_auto" } })
+  })
+
+  const base = {
+    worksiteId: "ws-1",
+    accessToken: LINK,
+    workerName: "Juan Pérez",
+    tipoTrabajo: "conductor_batea",
+    cambioPlanificado: "no" as const,
+    peligroNoControlado: "no" as const,
+    controles: ["epp", "herramientas"],
+    seguroComenzar: "si" as const,
+    complementarias: {},
+  }
+
+  it("con enlace verificado usa `ppa-ip-token:ip` y el techo de la faena, no la cuota estrecha", async () => {
+    expect((await submitPpaAction({ ...base, workerId: "w-1" })).ok).toBe(true)
+    const keys = calls().map(([key]) => key)
+    expect(keys).toContain("ppa-ip-token:203.0.113.1")
+    expect(keys).toContain("ppa-worksite:ws-1")
+    expect(keys).not.toContain("ppa-ip:203.0.113.1")
+  })
+
+  it("una faena entera detrás de una IP sigue enviando con enlace (más de 30 en la ventana) y sin él topa en 30", async () => {
+    let linked = 0
+    for (let i = 0; i < 100; i++) if ((await submitPpaAction({ ...base, workerId: `w-${i}` })).ok) linked++
+    expect(linked).toBe(100)
+
+    counters.clear()
+    const { accessToken: _omit, ...noLink } = base
+    void _omit
+    let narrow = 0
+    for (let i = 0; i < 40; i++) if ((await submitPpaAction({ ...noLink, workerId: `n-${i}` })).ok) narrow++
+    expect(narrow).toBe(30)
+  })
+
+  it("un enlace de OTRA faena, o inventado, no sube la cuota: cae a la estrecha", async () => {
+    await submitPpaAction({ ...base, worksiteId: "ws-2", workerId: "w-1" })
+    await submitPpaAction({ ...base, accessToken: "b".repeat(64), workerId: "w-2" })
+    const keys = calls().map(([key]) => key)
+    expect(keys.filter((k) => k === "ppa-ip:203.0.113.1")).toHaveLength(2)
+    expect(keys.some((k) => k.startsWith("ppa-ip-token:") || k.startsWith("ppa-worksite:"))).toBe(false)
+  })
+
+  it("sin AUTH_SECRET (el verificador lanza) no rompe la acción: rige la cuota estrecha", async () => {
+    mockVerifyLink.mockImplementation(() => { throw new Error("AUTH_SECRET no configurado") })
+    expect((await submitPpaAction({ ...base, workerId: "w-1" })).ok).toBe(true)
+    expect(calls().map(([key]) => key)).toContain("ppa-ip:203.0.113.1")
+  })
+
+  it("el techo por faena frena aunque se roten las IP, y tiene su propio mensaje con salida", async () => {
+    // Una IP distinta en cada envío: la cuota por IP nunca se agota, el techo de la faena sí.
+    let hits = 0
+    let last: Awaited<ReturnType<typeof submitPpaAction>> | undefined
+    for (let i = 0; i < 400; i++) {
+      mockHeaders.mockResolvedValue({ get: (key: string) => (key === "cf-connecting-ip" ? `203.0.113.${(i % 250) + 1}` : null) })
+      last = await submitPpaAction({ ...base, workerId: `w-${i}` })
+      if (last.ok) hits++
+    }
+    expect(hits).toBe(300)
+    expect(last?.ok).toBe(false)
+    expect(last?.message).toContain("límite de envíos de tu faena")
+    expect(last?.message).toContain("5 minutos")
+    expect(last?.message).toContain("avisa a tu supervisor")
+    expect(last?.retryable).toBe(true)
+    expect(mockLogger.warn).toHaveBeenCalledWith("[ppa] cuota pública agotada", expect.objectContaining({ surface: "submit", quota: "worksite", worksiteId: "ws-1" }))
+  })
+
+  it("agotada la cuota por IP con enlace: espera y salida, reintentable, y deja rastro con IP y faena", async () => {
+    for (let i = 0; i < 150; i++) await submitPpaAction({ ...base, workerId: `w-${i}` })
+    const res = await submitPpaAction({ ...base, workerId: "w-final" })
+    expect(res.ok).toBe(false)
+    expect(res.message).toContain("desde esta conexión")
+    expect(res.message).toContain("5 minutos")
+    expect(res.message).toContain("avisa a tu supervisor")
+    expect(res.retryable).toBe(true)
+    expect(mockCreatePpaSubmission).toHaveBeenCalledTimes(150)
+    expect(mockLogger.warn).toHaveBeenCalledWith("[ppa] cuota pública agotada", { surface: "submit", quota: "ip-token", ip: "203.0.113.1", worksiteId: "ws-1" })
+  })
+
+  it("agotada la cuota estrecha (sin enlace): el mensaje manda al enlace o QR de la faena", async () => {
+    const { accessToken: _omit, ...noLink } = base
+    void _omit
+    for (let i = 0; i < 30; i++) await submitPpaAction({ ...noLink, workerId: `n-${i}` })
+    const res = await submitPpaAction({ ...noLink, workerId: "n-final" })
+    expect(res.ok).toBe(false)
+    expect(res.message).toContain("desde esta conexión")
+    expect(res.message).toContain("enlace o el QR de tu faena")
+    expect(res.retryable).toBe(true)
+    expect(mockLogger.warn).toHaveBeenCalledWith("[ppa] cuota pública agotada", expect.objectContaining({ surface: "submit", quota: "ip" }))
+  })
+
+  it("la cuota por trabajador también es reintentable y trae salida; un rechazo de validación no lo es", async () => {
+    for (let i = 0; i < 5; i++) await submitPpaAction({ ...base, workerId: "w-mismo" })
+    const limited = await submitPpaAction({ ...base, workerId: "w-mismo" })
+    expect(limited.ok).toBe(false)
+    expect(limited.message).toContain("demasiados formularios")
+    expect(limited.message).toContain("avisa a tu supervisor")
+    expect(limited.retryable).toBe(true)
+
+    const invalid = await submitPpaAction({ ...base, workerId: "w-otro", workerName: "" })
+    expect(invalid.ok).toBe(false)
+    expect(invalid.retryable).toBeUndefined()
+  })
+
+  describe("consulta por RUT", () => {
+    beforeEach(() => {
+      mockFindWorkerByRut.mockResolvedValue({ id: "work-1", firstName: "Juan", lastName: "Pérez", worksiteId: "ws-1" })
+    })
+
+    it("con enlace verificado cuenta por IP y faena, con un techo para la faena entera", async () => {
+      const res = await findWorkerByRutAction("12345678-5", { worksiteId: "ws-1", accessToken: LINK })
+      expect(res.ok).toBe(true)
+      const keys = calls().map(([key]) => key)
+      expect(keys).toEqual(["ppa-lookup-faena:203.0.113.1:ws-1", "ppa-lookup-worksite:ws-1"])
+    })
+
+    it("con enlace admite más de 30 consultas por IP; sin enlace, 30", async () => {
+      let linked = 0
+      for (let i = 0; i < 60; i++) {
+        if ((await findWorkerByRutAction("12345678-5", { worksiteId: "ws-1", accessToken: LINK })).ok) linked++
+      }
+      expect(linked).toBe(60)
+      let narrow = 0
+      for (let i = 0; i < 40; i++) if ((await findWorkerByRutAction("12345678-5")).ok) narrow++
+      expect(narrow).toBe(30)
+    })
+
+    it("un enlace que el servidor no reconoce no cambia nada: cuota estrecha por IP", async () => {
+      await findWorkerByRutAction("12345678-5", { worksiteId: "ws-1", accessToken: "b".repeat(64) })
+      await findWorkerByRutAction("12345678-5", { worksiteId: "ws-2", accessToken: LINK })
+      expect(calls().map(([key]) => key)).toEqual(["ppa-lookup:203.0.113.1", "ppa-lookup:203.0.113.1"])
+    })
+
+    it("cuota agotada: dice cuánto esperar y qué hacer, y no revela nada del RUT (mismo mensaje acierte o falle)", async () => {
+      for (let i = 0; i < 30; i++) await findWorkerByRutAction("12345678-5")
+      const res = await findWorkerByRutAction("12345678-5")
+      expect(res.ok).toBe(false)
+      expect(res.message).toContain("Demasiadas consultas desde esta conexión")
+      expect(res.message).toContain("15 minutos")
+      expect(res.message).toContain("enlace o el QR de tu faena")
+      expect(mockLogger.warn).toHaveBeenCalledWith("[ppa] cuota pública agotada", { surface: "lookup", quota: "ip", ip: "203.0.113.1", worksiteId: undefined })
+
+      // Con enlace, el aviso ya no manda a buscar el enlace: ya lo tiene.
+      for (let i = 0; i < 120; i++) await findWorkerByRutAction("12345678-5", { worksiteId: "ws-1", accessToken: LINK })
+      const linked = await findWorkerByRutAction("12345678-5", { worksiteId: "ws-1", accessToken: LINK })
+      expect(linked.ok).toBe(false)
+      expect(linked.message).toContain("15 minutos")
+      expect(linked.message).toContain("avisa a tu supervisor")
+      expect(linked.message).not.toContain("enlace o el QR")
+      expect(mockLogger.warn).toHaveBeenCalledWith("[ppa] cuota pública agotada", { surface: "lookup", quota: "ip-worksite", ip: "203.0.113.1", worksiteId: "ws-1" })
+    })
   })
 })

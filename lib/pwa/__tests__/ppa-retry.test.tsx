@@ -135,6 +135,28 @@ describe("usePpaOfflineQueue: reintento de lo que se rindió por falta de red", 
     expect(result.current.pendingCount).toBe(0)
   })
 
+  it("una cuota agotada (`retryable`) no es un rechazo: el ítem sigue en la fila, con el motivo, y termina como rendido por red", async () => {
+    const quota = "Se alcanzó el límite de envíos desde esta conexión. Intenta de nuevo en 5 minutos."
+    submit.mockResolvedValue({ ok: false, message: quota, retryable: true })
+    const item = await enqueuePpa({ a: 1 })
+
+    const { result } = renderHook(() => usePpaOfflineQueue())
+    await advance(1_500)
+    // Tras el primer intento sigue pendiente (no `failed` por rechazo) y con el motivo a la vista.
+    expect(await getPpaById(item.id)).toMatchObject({ status: "pending", attempts: 1, lastError: quota })
+    expect(await getPpaById(item.id)).not.toMatchObject({ failureKind: "rejected" })
+
+    await advance(30_000)
+    // Agotados los intentos queda como falta de red: vuelve a la fila al abrir, al volver la señal y con «Enviar ahora».
+    expect(await getPpaById(item.id)).toMatchObject({ status: "failed", failureKind: "network", lastError: quota })
+    expect(result.current.pendingCount).toBe(1)
+
+    submit.mockResolvedValue(OK)
+    await result.current.triggerSync()
+    await settle()
+    expect(await getPpaById(item.id)).toMatchObject({ status: "synced", token: "tok-ok" })
+  })
+
   it("un rechazo del servidor nunca se reintenta (ni al abrir, ni al volver la señal, ni con «Enviar ahora») y no cuenta como pendiente", async () => {
     submit.mockResolvedValue(OK)
     const item = await enqueuePpa({ a: 1 })

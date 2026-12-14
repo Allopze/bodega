@@ -31,6 +31,8 @@ export interface SavedPpaIdentity {
 interface UsePpaIdentityOptions {
   hasFaenaParam: boolean
   onWorksiteChange: (worksiteId: string) => void
+  /** Enlace de faena abierto o recordado: el servidor lo verifica y, si vale, la consulta por RUT usa la cuota de faena (PPA-6). */
+  access?: { worksiteId: string; token: string } | null
 }
 
 interface UsePpaIdentityReturn {
@@ -57,6 +59,7 @@ interface UsePpaIdentityReturn {
 export function usePpaIdentity({
   hasFaenaParam,
   onWorksiteChange,
+  access,
 }: UsePpaIdentityOptions): UsePpaIdentityReturn {
   const [workerId, setWorkerId] = React.useState("")
   const [manual, setManual] = React.useState(false)
@@ -68,6 +71,8 @@ export function usePpaIdentity({
    *  servidor devuelve match sin RUT). */
   const searchedRutRef = React.useRef("")
 
+  const accessWorksiteId = access?.worksiteId
+  const accessToken = access?.token
   const verifyByRut = React.useCallback(
     async (rut: string): Promise<RutIdentityResult<PpaMatchedWorker>> => {
       searchedRutRef.current = rut
@@ -79,7 +84,10 @@ export function usePpaIdentity({
       if (problem === "check-digit") {
         return { ok: false, message: "El dígito verificador (lo que va después del guion) no coincide. Revisa el RUT." }
       }
-      const res = await findWorkerByRutAction(rut)
+      const res = await findWorkerByRutAction(
+        rut,
+        accessWorksiteId && accessToken ? { worksiteId: accessWorksiteId, accessToken } : undefined,
+      )
       if (res.ok && res.worker) {
         return {
           ok: true,
@@ -94,7 +102,7 @@ export function usePpaIdentity({
       }
       return { ok: false, message: res.message ?? "No se encontró el trabajador." }
     },
-    [],
+    [accessWorksiteId, accessToken],
   )
 
   const identity = useRutIdentity<PpaMatchedWorker>({

@@ -103,11 +103,6 @@ export function usePpaForm({
     setWorkPermitId("")
   }
 
-  const identity = usePpaIdentity({
-    hasFaenaParam,
-    onWorksiteChange: setWorksiteId,
-  })
-
   // PPA-4: acreditación por enlace abierto, o la última que este teléfono recuerda.
   const [remembered, setRemembered] = useLocalStorageState<RememberedAccess | null>(
     PPA_ACCREDITED_KEY, null, parseRemembered, serializeRemembered,
@@ -116,6 +111,12 @@ export function usePpaForm({
   const rememberedAccess = remembered && worksites.some((w) => w.id === remembered.worksiteId) ? remembered : null
   const access = linkAccess ?? rememberedAccess
   const manualAllowed = !!access
+
+  const identity = usePpaIdentity({
+    hasFaenaParam,
+    onWorksiteChange: setWorksiteId,
+    access,
+  })
   const manual = identity.manual && manualAllowed
   const lockWorksite = hasFaenaParam || !!rememberedAccess
   const linkWorksiteId = linkAccess?.worksiteId

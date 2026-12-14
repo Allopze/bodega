@@ -117,6 +117,17 @@ async function syncOne(item: QueuedPpa): Promise<{ ok: boolean; token?: string; 
     // permiso): reintentarlo no lo arregla. Se marca `failed` de una vez, con el
     // motivo visible, en vez de agotar reintentos en silencio.
     const msg = res.message ?? "Error al sincronizar"
+    // Cuota de envíos agotada (PPA-6): el PPA está bien, sólo hay que esperar. Es lo que pasa cuando una faena entera
+    // recupera la señal a la vez; tratarlo como rechazo le diría al trabajador «no llegó» y lo haría repetirlo.
+    if (res.retryable) {
+      const exhausted = item.attempts + 1 >= MAX_SYNC_ATTEMPTS
+      await updatePpaStatus(item.id, {
+        status: exhausted ? "failed" : "pending",
+        ...(exhausted ? { failureKind: "network" as const } : {}),
+        lastError: msg,
+      })
+      return { ok: false, message: msg }
+    }
     // D19: el servidor ya no reconoce el enlace recordado; no se vuelve a ofrecer el modo manual con él.
     // Sólo si es el mismo que llevaba este ítem: uno viejo en la cola no debe borrar un enlace nuevo y válido.
     if (PPA_NOT_ACCREDITED_RE.test(msg)) forgetRejectedPpaAccess((item.payload as { accessToken?: string }).accessToken)
