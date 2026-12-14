@@ -708,3 +708,89 @@ describe("sin riesgo para el resto de la cola", () => {
     expect(row!.n).toBe(OTS.length)
   })
 })
+
+describe("el observado con respuesta vuelve a quien revisa (MEC-AV-2)", () => {
+  const bio = { worksiteId: IDS.wsBio, vehicleId: IDS.truckBio }
+  const ids = ["r-av2-resp", "r-av2-espera", "r-av2-recontra", "r-av2-propio", "r-av2-anulado", "r-av2-cho"]
+  let seq = 0
+  /** Una observación de supBio; con `answeredAt` el mecánico ya la contestó. El orden lo da `created_at`: la última manda. */
+  async function observation(recordId: string, input: { answered: boolean; minutesAgo: number }) {
+    const at = new Date(Date.now() - input.minutesAgo * 60_000).toISOString()
+    seq += 1
+    await testDb.insert(schema.mantRecordObservations).values({
+      id: `obs-av2-${seq}`, recordId, text: "Falta la foto del sticker", userId: IDS.supBio, createdAt: at,
+      ...(input.answered ? { response: "Ya la subí", respondedBy: IDS.mecBio, respondedAt: new Date(new Date(at).getTime() + 60_000).toISOString() } : {}),
+    })
+  }
+  const bioRow = async (userId: string) => mantencion((await queueOf(userId)).items).find((item) => item.sourceType === "mant_records" && item.worksiteId === IDS.wsBio)
+
+  beforeAll(async () => {
+    // Observado y contestado: vuelve. Observado sin contestar: espera al mecánico. Contestó la primera pero hay una segunda
+    // sin contestar: espera al mecánico (la última manda). Lo propio y lo anulado no se ofrecen aunque tengan respuesta.
+    await insertRecord({ id: ids[0]!, ...bio, registeredBy: IDS.mecBio, review: "observado" })
+    await insertRecord({ id: ids[1]!, ...bio, registeredBy: IDS.mecBio, review: "observado" })
+    await insertRecord({ id: ids[2]!, ...bio, registeredBy: IDS.mecBio, review: "observado" })
+    await insertRecord({ id: ids[3]!, ...bio, registeredBy: IDS.supBio, review: "observado" })
+    await insertRecord({ id: ids[4]!, ...bio, registeredBy: IDS.mecBio, review: "observado", status: "anulado" })
+    await insertRecord({ id: ids[5]!, worksiteId: IDS.wsCho, vehicleId: IDS.truckCho, registeredBy: IDS.mecCho, review: "observado" })
+    await observation(ids[0]!, { answered: true, minutesAgo: 30 })
+    await observation(ids[1]!, { answered: false, minutesAgo: 30 })
+    await observation(ids[2]!, { answered: true, minutesAgo: 60 })
+    await observation(ids[2]!, { answered: false, minutesAgo: 20 })
+    await observation(ids[3]!, { answered: true, minutesAgo: 30 })
+    await observation(ids[4]!, { answered: true, minutesAgo: 30 })
+    await observation(ids[5]!, { answered: true, minutesAgo: 30 })
+  })
+
+  afterAll(async () => {
+    await testDb.delete(schema.mantRecordObservations).where(inArray(schema.mantRecordObservations.recordId, ids))
+    await testDb.delete(schema.mantRecords).where(inArray(schema.mantRecords.id, ids))
+  })
+
+  it("el supervisor cuenta el observado contestado junto a los pendientes, y lo dice en el subtítulo", async () => {
+    // Los 2 pendientes de siempre (r-bio-1 y r-bio-2) y r-av2-resp. No cuenta el que espera al mecánico, el que tiene otra
+    // observación sin contestar, el que firmó él, el anulado ni el de otra faena.
+    expect(await bioRow(IDS.supBio)).toMatchObject({
+      title: "Revisar 3 registros de mantención", subtitle: "1 observado con respuesta",
+      // Quedan pendientes: la fila abre «Por revisar».
+      href: `/mantencion/registros?revision=pendiente&estado=vigente&faena=${IDS.wsBio}`,
+    })
+  })
+
+  it("el aviso del menú cuenta lo mismo que la fila y la acción es una que el servicio acepta", async () => {
+    const session = await sessionOf(IDS.supBio)
+    const counts = (await getOperationalWorkCounts(session))!
+    expect(counts.registros).toBe(3)
+    expect(await getOperationalWorkCount(session)).toBe((await queueOf(IDS.supBio)).total)
+    // La fila tiene la regla de siempre: se ofrece sólo si el supervisor puede actuar sobre sus registros.
+    const viewer = viewerFromSession(session)
+    for (const id of ["r-av2-resp"]) {
+      const [row] = await testDb.select().from(schema.mantRecords).where(eq(schema.mantRecords.id, id))
+      expect(canActOnRecord(recordVisibility(viewer), row!)).toBe(true)
+    }
+  })
+
+  it("responder es lo que lo trae de vuelta, y revisarlo lo saca", async () => {
+    // Contesta la segunda observación de r-av2-recontra: ahora también vuelve.
+    await testDb.update(schema.mantRecordObservations).set({ response: "Corregido", respondedBy: IDS.mecBio, respondedAt: new Date().toISOString() })
+      .where(and(eq(schema.mantRecordObservations.recordId, "r-av2-recontra"), isNull(schema.mantRecordObservations.response)))
+    expect((await bioRow(IDS.supBio))?.title).toBe("Revisar 4 registros de mantención")
+    expect((await bioRow(IDS.supBio))?.subtitle).toBe("2 observados con respuesta")
+
+    await testDb.update(schema.mantRecords).set({ review: "revisado" }).where(inArray(schema.mantRecords.id, ["r-av2-resp", "r-av2-recontra"]))
+    expect(await bioRow(IDS.supBio)).toMatchObject({ title: "Revisar 2 registros de mantención", subtitle: "" })
+  })
+
+  it("si sólo quedan observados con respuesta, la fila abre «Observados» y no una lista vacía", async () => {
+    await testDb.update(schema.mantRecords).set({ review: "revisado" }).where(inArray(schema.mantRecords.id, ["r-bio-1", "r-bio-2"]))
+    await testDb.update(schema.mantRecords).set({ review: "observado" }).where(eq(schema.mantRecords.id, "r-av2-resp"))
+    try {
+      expect(await bioRow(IDS.supBio)).toMatchObject({
+        title: "Revisar 1 registro de mantención", subtitle: "1 observado con respuesta",
+        href: `/mantencion/registros?revision=observado&estado=vigente&faena=${IDS.wsBio}`,
+      })
+    } finally {
+      await testDb.update(schema.mantRecords).set({ review: "pendiente" }).where(inArray(schema.mantRecords.id, ["r-bio-1", "r-bio-2"]))
+    }
+  })
+})

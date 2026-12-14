@@ -138,7 +138,9 @@ export async function loadPanelQueueCounts(session: Session, viewer: MantViewer,
 
   const [reviewable, ownPending, orderRows] = await Promise.all([
     reviewWhere
-      ? db.select({ n: sql<number>`count(*)::int` }).from(mantRecords).where(and(reviewWhere, inWorksite)).then(([row]) => row?.n ?? 0)
+      // Sólo los pendientes: la franja abre la pestaña «Por revisar», que no lista los observados con respuesta (esos cuentan
+      // en el menú y en «Mis pendientes», `reviewableRecordsWhere`, y se ven en «Observados»).
+      ? db.select({ n: sql<number>`count(*)::int` }).from(mantRecords).where(and(reviewWhere, inWorksite, eq(mantRecords.review, "pendiente"))).then(([row]) => row?.n ?? 0)
       : Promise.resolve(null),
     db.select({ n: sql<number>`count(*)::int` }).from(mantRecords).where(and(
       recordsBase(viewer, worksiteId),
