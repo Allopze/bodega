@@ -18,6 +18,7 @@ import {
   DialogTitle, DialogDescription, DialogFooter, DialogClose,
 } from "@/components/ui/dialog"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { LocalDraftNotice } from "@/components/pwa/local-draft-notice"
 import { ItemEditor } from "./item-editor"
 import { editPendingRequestItem } from "./actions"
 import { URGENCY_OPTS } from "./request-form.constants"
@@ -88,6 +89,8 @@ interface RequestFormProps {
   quotationMinCount?: number
   /** Totales de las cotizaciones ya guardadas en el borrador; los pasa la ficha de la solicitud. */
   attachedQuotationTotals?: number[]
+  /** Dueño del borrador local de la solicitud nueva (OFF-3); sin él no se guarda nada en el equipo. */
+  userId?: string | null
 }
 
 /**
@@ -466,6 +469,7 @@ export function RequestForm({
   servicesQuotationThresholdClp,
   quotationMinCount,
   attachedQuotationTotals,
+  userId,
 }: RequestFormProps) {
   const form = useRequestForm({
     worksites,
@@ -485,6 +489,7 @@ export function RequestForm({
     servicesQuotationThresholdClp,
     quotationMinCount,
     attachedQuotationTotals,
+    userId,
   })
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false)
   const stockWarning = form.stockWarning
@@ -591,6 +596,20 @@ export function RequestForm({
             </div>
           )}
           {requestDetails}
+          {/* D51: «guardado en este teléfono» no es «enviado». Sólo la solicitud nueva (sin copia en el servidor). */}
+          {(form.localDraft.status === "saved" || form.localDraft.status === "unavailable") && (
+            <div className="flex flex-wrap items-center gap-2">
+              <LocalDraftNotice status={form.localDraft.status} savedAt={form.localDraft.savedAt} />
+              {form.localDraft.status === "saved" && (
+                <Button type="button" variant="ghost" size="sm" onClick={form.localDraft.discard}>Descartar borrador</Button>
+              )}
+              {form.localDraft.lostQuotationFiles > 0 && (
+                <p role="status" className="text-xs text-[var(--color-warning-ink)]">
+                  Las cotizaciones adjuntas no se guardan en este teléfono: adjúntalas de nuevo.
+                </p>
+              )}
+            </div>
+          )}
           {form.isDraft && (
             <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--color-border)]">
               <Button type="button" variant="ghost" size="sm" onClick={() => {

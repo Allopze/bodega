@@ -302,6 +302,7 @@ export default async function NuevaSolicitudPage({
         maxFileSizeMb={maxFileSizeMb}
         userRoles={session.user.roles}
         userPermissions={session.user.permissions}
+        userId={session.user.id}
         initialRequestType={initialType.requestType}
         initialRequestTypeNotice={initialTypeNotice}
         prefillItems={prefillItems}

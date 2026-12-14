@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, useCallback, useMemo, startTransition, useTransition } from "react"
-import { useRouter } from "next/navigation"
+import { useRouter, unstable_rethrow } from "next/navigation"
 import { toast } from "@/lib/toast"
 import { DELETABLE_REQUEST_STATUSES } from "@/lib/services/requests-delete.constants"
 import { isRequestCancellable } from "@/lib/services/requests-cancel.constants"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { useActionWatchers } from "@/lib/hooks/use-action-watchers"
 import { useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
+import { useLocalFormDraft } from "@/lib/hooks/use-local-form-draft"
+import { clearLocalFormDraft } from "@/lib/pwa/local-form-draft"
 import { keptValues } from "@/lib/validation/action-values"
 import { URGENCY_OPTS } from "./request-form.constants"
 import type { ActionState } from "@/lib/validation/operations"
@@ -23,6 +25,7 @@ import { groupProductVariants } from "@/lib/products/variant-grouping"
 import { normalizeSizeLabel, suggestedWorkerSize } from "@/lib/products/product-size"
 import { closestVariant } from "./variant-selector.helpers"
 import { prefillPriceForPart } from "./spare-part-options"
+import { buildRequestDraftValues, readRequestDraft, requestDraftKey } from "./request-local-draft"
 
 const AUTOSAVE_INTERVAL_MS = 60_000
 
@@ -238,7 +241,7 @@ export function useRequestForm({
   worksites, products, workers, editRequest,
   userPermissions = [], initialRequestType, prefillItems, initialWorksiteId,
   vehicles = [], initialUrgency, quotationThresholdClp, servicesQuotationThresholdClp, quotationMinCount, attachedQuotationTotals,
-  spareParts = NO_SPARE_PARTS,
+  spareParts = NO_SPARE_PARTS, userId = null,
 }: {
   worksites: WorksiteOption[]; products: ProductOption[]; suppliers: SupplierOption[]; workers?: WorkerOption[]
   /**
@@ -268,6 +271,11 @@ export function useRequestForm({
   quotationMinCount?: number
   /** Totales de las cotizaciones ya guardadas en el borrador (ficha de la solicitud). */
   attachedQuotationTotals?: number[]
+  /**
+   * Dueño del borrador local de la solicitud nueva (OFF-3). Sin él no se guarda nada en el equipo; la ficha de una
+   * solicitud ya guardada tampoco lo usa: ahí manda el borrador del servidor.
+   */
+  userId?: string | null
 }) {
   const router = useRouter()
   const isEdit = !!editRequest
@@ -286,7 +294,21 @@ export function useRequestForm({
     && (userPermissions.includes("requests:create") || userPermissions.includes("requests:view_all"))
 
   const [draftState, draftAction, draftPending] = useFormAction<FormActionState & { requestId?: string }>(saveDraft, { initialState: INITIAL_STATE })
-  const [submitState, submitAction] = useFormAction<ActionState>(submitRequest, { initialState: INITIAL_STATE })
+  // OFF-3: el envío que sale bien responde con un `redirect()`, que es lo único que confirma que la solicitud existe: ahí el
+  // borrador local ya no tiene nada que recuperar. Un fallo de red se relanza tal cual y el borrador se conserva.
+  const localDraftClearRef = useRef<() => void>(() => {})
+  const submitAndForgetLocalDraft = useCallback(async (prev: ActionState, formData: FormData): Promise<ActionState> => {
+    try {
+      return await submitRequest(prev, formData)
+    } catch (error) {
+      try { unstable_rethrow(error) } catch (control) {
+        localDraftClearRef.current()
+        throw control
+      }
+      throw error
+    }
+  }, [])
+  const [submitState, submitAction] = useFormAction<ActionState>(submitAndForgetLocalDraft, { initialState: INITIAL_STATE })
   const [cancelState, cancelAction] = useFormAction<ActionState>(cancelRequest, {
     initialState: INITIAL_STATE,
     keep: ["reason"],
@@ -302,7 +324,7 @@ export function useRequestForm({
   const [revealTick, setRevealTick] = useState(0)
   // La misma clave acompaña el primer preflight y la decisión posterior. Así el
   // servidor puede hacer idempotente un doble clic o un reintento de red.
-  const [submissionKey] = useState(() => nanoid())
+  const [submissionKey, setSubmissionKey] = useState(() => nanoid())
   const [stockWarning, setStockWarning] = useState<EppStockWarning | null>(null)
   const submittedSnapshotRef = useRef<string | null>(null)
   const invalidateStockWarning = useCallback(() => {
@@ -771,6 +793,98 @@ export function useRequestForm({
     draftState, draftAction, draftPending,
   })
 
+  /*
+   * OFF-3 (M2/M27, D51): borrador local de la solicitud NUEVA. Lo tecleado sobrevive a una recarga o a una señal caída, en este
+   * equipo y por apertura (tipo + lo precargado). NO se envía solo y no lleva archivos: las cotizaciones se adjuntan de nuevo.
+   * Sólo sin `savedId`: una solicitud ya guardada en el servidor manda sobre la copia local.
+   */
+  const localDraftEnabled = !isEdit && !savedId && Boolean(userId)
+  // Sin dueño (o en la ficha) se lee una clave sin uso: leer con otro `userId` borraría el borrador de verdad.
+  const [localDraftKey] = useState(() => (isEdit || !userId ? "solicitud-sin-borrador-local" : requestDraftKey(requestType, prefillItems)))
+  const localDraft = useLocalFormDraft({ formKey: localDraftKey, userId: userId ?? "" })
+  const localDraftRef = useRef(localDraft)
+  useEffect(() => { localDraftRef.current = localDraft })
+  useEffect(() => { localDraftClearRef.current = () => localDraftRef.current.clear() }, [])
+
+  const draftSnapshot = JSON.stringify(buildRequestDraftValues({
+    worksiteId, requestType, urgency, deliveryMode, requiredDate, requiredDateTouched, notes, items, spareParts: knownSpareParts,
+  }))
+  // Cómo abrió el formulario: abrirlo no es «tener cambios», y «Descartar borrador» vuelve aquí.
+  const [pristine] = useState(() => ({
+    snapshot: draftSnapshot,
+    worksiteId, requestType, urgency, deliveryMode, requiredDate, items, spareParts: knownSpareParts,
+  }))
+  const localDraftEdited = draftSnapshot !== pristine.snapshot
+  const [lostQuotationFiles, setLostQuotationFiles] = useState(0)
+
+  // Guarda al teclear. Declarado ANTES del efecto de restauración: en el primer render (formulario sin tocar) no borra un
+  // borrador que el hook aún está leyendo.
+  const localDraftArmed = useRef(false)
+  useEffect(() => {
+    if (!localDraftEnabled) return
+    const draft = localDraftRef.current
+    if (localDraftEdited) draft.save(JSON.parse(draftSnapshot) as Record<string, unknown>, submissionKey)
+    else if (localDraftArmed.current) {
+      // Quien deshace todo lo tecleado no quiere recuperarlo después.
+      draft.clear()
+      draft.rearm()
+    }
+  }, [localDraftEnabled, localDraftEdited, draftSnapshot, submissionKey])
+  useEffect(() => { localDraftArmed.current = true }, [])
+
+  // Restaura una sola vez, cuando el hook leyó el borrador (tras hidratar, para que el HTML coincida).
+  const restoredLocalDraft = localDraft.restored
+  const localDraftRestoredRef = useRef(false)
+  useEffect(() => {
+    if (!localDraftEnabled || !restoredLocalDraft || localDraftRestoredRef.current) return
+    localDraftRestoredRef.current = true
+    const restored = readRequestDraft(restoredLocalDraft.values, restoredLocalDraft.submissionId, {
+      worksites, requestTypes: requestTypeOpts.map((option) => option.value), products, workers, vehicles, prefillItems,
+    })
+    if (!restored) return
+    // Cambiar el tipo en un formulario nuevo vacía los ítems (repuestos/servicios): lo restaurado ya es el tipo vigente.
+    prevRequestTypeRef.current = restored.requestType
+    setRequestTypeState(restored.requestType)
+    if (restored.worksiteId) setWorksiteIdState(restored.worksiteId)
+    setUrgencyState(restored.urgency)
+    setDeliveryModeState(restored.deliveryMode)
+    deliveryModeEditedRef.current = restored.deliveryMode !== (QUOTATION_TYPES.has(restored.requestType) ? "directo_faena" : "via_oficina")
+    // La fecha elegida a mano cuenta como elegida (deja de seguir a la urgencia); la sugerida sigue sugerida.
+    if (restored.requiredDate !== null) setRequiredDate(restored.requiredDate)
+    else setRequiredDateState(suggestedRequiredDate(restored.urgency))
+    setNotesState(restored.notes)
+    setKnownSpareParts((prev) => [...prev, ...restored.spareParts.filter((part) => !prev.some((known) => known.id === part.id))])
+    setItems(restored.items)
+    setLostQuotationFiles(restored.lostQuotationFiles)
+    // El mismo id de envío: si la señal se cayó justo después de crear la solicitud, el reintento no la duplica.
+    if (restored.submissionId) setSubmissionKey(restored.submissionId)
+  }, [localDraftEnabled, restoredLocalDraft, worksites, requestTypeOpts, products, workers, vehicles, prefillItems, setRequiredDate])
+
+  const discardLocalDraft = useCallback(() => {
+    clearLocalFormDraft(localDraftKey)
+    localDraftRef.current.rearm()
+    invalidateStockWarning()
+    prevRequestTypeRef.current = pristine.requestType
+    deliveryModeEditedRef.current = false
+    setWorksiteIdState(pristine.worksiteId)
+    setRequestTypeState(pristine.requestType)
+    setUrgencyState(pristine.urgency)
+    setDeliveryModeState(pristine.deliveryMode)
+    setRequiredDateTouched(false)
+    setRequiredDateState(pristine.requiredDate)
+    setNotesState("")
+    setKnownSpareParts(pristine.spareParts)
+    setItems(pristine.items)
+    setLostQuotationFiles(0)
+    setIssuesShown(false)
+    setSubmissionKey(nanoid())
+  }, [localDraftKey, pristine, invalidateStockWarning])
+
+  // La solicitud ya existe en el servidor (se guardó el borrador): la copia local sobra y no debe revivir.
+  useEffect(() => {
+    if (!isEdit && savedId && userId) localDraftRef.current.clear()
+  }, [isEdit, savedId, userId])
+
   // All fields below form part of the server-side payload hash. Each editing
   // handler above invalidates the opaque confirmation before changing one of
   // these values, even if a later edit restores an earlier visible value.
@@ -927,5 +1041,9 @@ export function useRequestForm({
     buildDraftFormData, draftAction, submitAction, cancelAction, deleteAction, cancelKept,
     startSaveTransition, startSubmitTransition, startDeleteTransition, silentNavBack,
     pendingHref, setPendingHref, confirmLeave,
+    localDraft: {
+      status: localDraftEnabled ? localDraft.status : ("idle" as const),
+      savedAt: localDraft.savedAt, discard: discardLocalDraft, lostQuotationFiles,
+    },
   }
 }
