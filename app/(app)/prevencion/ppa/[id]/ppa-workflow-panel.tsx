@@ -66,6 +66,8 @@ export function PpaWorkflowPanel({
   const [evidenceKind, setEvidenceKind] = React.useState<"document" | "photo" | "url">("photo")
   const [evidenceReference, setEvidenceReference] = React.useState("")
   const [evidenceFile, setEvidenceFile] = React.useState<File | null>(null)
+  // Cambiar la `key` del control de archivo lo vacía tras vincular: un <input type="file"> no se controla.
+  const [evidenceFileKey, setEvidenceFileKey] = React.useState(0)
   const evidenceIsFile = evidenceKind !== "url"
   const [evidenceDescription, setEvidenceDescription] = React.useState("")
   const [declaration, setDeclaration] = React.useState("")
@@ -120,7 +122,10 @@ export function PpaWorkflowPanel({
           checksumSha256: uploaded.checksumSha256,
           description: evidenceDescription || undefined,
         })
-        if (result.ok) setEvidenceFile(null)
+        if (result.ok) {
+          setEvidenceFile(null)
+          setEvidenceFileKey((key) => key + 1)
+        }
         return result
       })
       return
@@ -237,6 +242,7 @@ export function PpaWorkflowPanel({
                 helper="PDF, JPG o PNG, hasta 25 MB."
               >
                 <Input
+                  key={evidenceFileKey}
                   id="ppa-evidence-file"
                   type="file"
                   accept="application/pdf,image/jpeg,image/png"

@@ -8,7 +8,10 @@
  * error — se mantiene mockeado). Este archivo usa PGlite siguiendo el mismo
  * patrón que `prevention-pdtp.test.ts` y `prevention-documents-persistence.test.ts`.
  */
-import path from "node:path"
+import { createHash } from "node:crypto"
+import { mkdirSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path, { join } from "node:path"
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
 import { eq } from "drizzle-orm"
@@ -29,11 +32,19 @@ vi.mock("@/db", () => ({
   },
 }))
 
+// PREV-1: la evidencia subida se guarda en el almacenamiento; el servicio comprueba el archivo contra su checksum.
+const previousStoragePath = process.env.STORAGE_PATH
+const storageRoot = join(tmpdir(), `ppa-workflow-evidence-${Date.now()}`)
+process.env.STORAGE_PATH = storageRoot
+mkdirSync(join(storageRoot, "capa-evidence"), { recursive: true })
+
 await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
 
 afterAll(async () => {
   delete testGlobal.__db
   await pg.close()
+  if (previousStoragePath === undefined) delete process.env.STORAGE_PATH
+  else process.env.STORAGE_PATH = previousStoragePath
 })
 
 beforeEach(async () => {
@@ -645,3 +656,53 @@ describe("PPA-08 — simetría fecha↔actor en ppa_submissions (PGlite)", () =>
     expect(row?.verifiedAt).toBeTruthy()
   })
 })
+
+/**
+ * PREV-1 (F28): el formulario del PPA detenido sólo aceptaba un enlace porque no subía el archivo ni su checksum.
+ * Ahora sube la foto (`POST /api/prevencion/capa/evidence`) y registra la ruta con su SHA-256; la CAPA del PPA la
+ * acepta como evidencia que cuenta y el caso puede pasar a verificación sin pegar enlaces.
+ */
+describe("PPA — evidencia subida como archivo (PREV-1)", () => {
+  /** Un archivo como lo deja la ruta de subida: en el almacenamiento y con su SHA-256 real. */
+  function uploadedPhoto(name: string) {
+    const content = `foto de la corrección ${name}`
+    writeFileSync(join(storageRoot, "capa-evidence", name), content)
+    return { reference: `storage/capa-evidence/${name}`, checksumSha256: createHash("sha256").update(content).digest("hex") }
+  }
+
+  it("una foto con su ruta y checksum se vincula a la CAPA del PPA y habilita declarar los controles", async () => {
+    const ppaId = await insertPpaFixture()
+    await reviewToCorreccion(ppaId)
+    const capaId = await linkedCapaId(ppaId)
+    const { addCapaEvidence } = await import("@/lib/services/prevention-capa")
+    const { declarePpaCorrection } = await import("@/lib/services/ppa-module/reportes")
+
+    const photo = uploadedPhoto("foto-ppa-1.jpg")
+    const { evidence, action } = await addCapaEvidence({
+      input: { actionId: capaId, expectedVersion: 1, kind: "photo", ...photo },
+      ctx: { userId: REVIEWER.userId } as never,
+      scope: { mode: "some", ids: ["ws-1"] },
+      permissions: [...REVIEWER.permissions, "prevention:capa:manage"],
+    })
+    expect(evidence).toMatchObject({ kind: "photo", reference: photo.reference, checksumSha256: photo.checksumSha256 })
+
+    const declared = await declarePpaCorrection({
+      ppaId, expectedPpaVersion: 2, expectedCapaVersion: action.version, declaration: DECLARATION,
+    }, REVIEWER)
+    expect(declared.estado).toBe("pendiente_verificacion")
+  })
+
+  it("sin el checksum de un archivo subido la foto se rechaza, como antes con el formulario", async () => {
+    const ppaId = await insertPpaFixture()
+    await reviewToCorreccion(ppaId)
+    const capaId = await linkedCapaId(ppaId)
+    const { addCapaEvidence } = await import("@/lib/services/prevention-capa")
+    await expect(addCapaEvidence({
+      input: { actionId: capaId, expectedVersion: 1, kind: "photo", reference: "storage/capa-evidence/foto-sin-checksum.jpg" },
+      ctx: { userId: REVIEWER.userId } as never,
+      scope: { mode: "some", ids: ["ws-1"] },
+      permissions: [...REVIEWER.permissions, "prevention:capa:manage"],
+    })).rejects.toThrow()
+  })
+})
+
