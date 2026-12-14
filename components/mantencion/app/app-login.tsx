@@ -74,7 +74,8 @@ export function AppLogin({ ot = null }: { /** OT (id ya validado en el servidor)
       <button type="submit" className="btnp" disabled={pending} aria-busy={pending}>
         {pending ? "Entrando…" : "Entrar"}
       </button>
-      <Link href="/recuperar" className="lnk" style={{ alignSelf: "center", fontWeight: 600, fontSize: 15, minHeight: 44, display: "inline-flex", alignItems: "center" }}>
+      {/* M11: el origen hace que la recuperación (y el enlace del correo) vuelvan a esta app y no al login de escritorio. */}
+      <Link href="/recuperar?origen=mantencion" className="lnk" style={{ alignSelf: "center", fontWeight: 600, fontSize: 15, minHeight: 44, display: "inline-flex", alignItems: "center" }}>
         ¿Olvidaste tu contraseña?
       </Link>
     </form>

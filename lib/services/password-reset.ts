@@ -5,6 +5,7 @@ import { users, passwordResetTokens } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { sendEmail, getAppBaseUrl } from "@/lib/email/smtp"
 import { logger } from "@/lib/logger"
+import { recoveryHref, type RecoveryOrigin } from "@/lib/auth/recovery-origin"
 
 const TOKEN_TTL_MS = 60 * 60 * 1000 // 1 hour
 
@@ -16,7 +17,7 @@ function hashToken(rawToken: string) {
  * Generates a reset token for the given email and sends the email.
  * Always returns `true` to prevent user enumeration (even if email not found).
  */
-export async function requestPasswordReset(email: string): Promise<void> {
+export async function requestPasswordReset(email: string, options: { origin?: RecoveryOrigin | null } = {}): Promise<void> {
   const normalizedEmail = email.toLowerCase().trim()
 
   const user = await db.query.users.findFirst({
@@ -69,7 +70,8 @@ export async function requestPasswordReset(email: string): Promise<void> {
     return
   }
 
-  const resetUrl = `${getAppBaseUrl()}/recuperar/${rawToken}`
+  // M11: con origen válido (la app del mecánico) el enlace lo conserva; la página lo vuelve a validar al leerlo.
+  const resetUrl = `${getAppBaseUrl()}${recoveryHref(`/recuperar/${rawToken}`, options.origin ?? null)}`
   const safeName = user.name ?? "Usuario"
 
   sendEmail({

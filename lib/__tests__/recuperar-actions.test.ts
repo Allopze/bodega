@@ -66,7 +66,25 @@ describe("forgotPasswordAction", () => {
     const result = await forgotPasswordAction({ ok: false }, fd)
     expect(result.ok).toBe(true)
     expect(result.message).toContain("Si el correo existe")
-    expect(mockRequestPasswordReset).toHaveBeenCalledWith("noexiste@test.cl")
+    expect(mockRequestPasswordReset).toHaveBeenCalledWith("noexiste@test.cl", { origin: null })
+  })
+
+  it("pasa el origen de la app del mecánico al servicio (M11)", async () => {
+    const { forgotPasswordAction } = await import("@/app/(auth)/recuperar/actions")
+    const fd = new FormData()
+    fd.set("email", "mec@test.cl")
+    fd.set("origen", "mantencion")
+    await forgotPasswordAction({ ok: false }, fd)
+    expect(mockRequestPasswordReset).toHaveBeenCalledWith("mec@test.cl", { origin: "mantencion" })
+  })
+
+  it.each(["/m/mantencion/entrar", "https://ejemplo.cl", "otro", ""])("descarta un origen inválido (%j): el enlace queda sin origen", async (origen) => {
+    const { forgotPasswordAction } = await import("@/app/(auth)/recuperar/actions")
+    const fd = new FormData()
+    fd.set("email", "mec@test.cl")
+    fd.set("origen", origen)
+    await forgotPasswordAction({ ok: false }, fd)
+    expect(mockRequestPasswordReset).toHaveBeenCalledWith("mec@test.cl", { origin: null })
   })
 
   it("blocks when rate limit exceeded", async () => {
