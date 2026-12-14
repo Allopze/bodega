@@ -4,6 +4,8 @@ import { db, type Tx } from "@/db"
 import { getCompanyProfile } from "@/lib/services/system-settings"
 import { pdtpApprovalDecisions, pdtpApprovalSteps, pdtpPrograms } from "@/db/schema"
 import { ALL_MODULE_PERMISSIONS } from "@/modules/permissions"
+import { notifyAfterCommit } from "@/lib/services/notification-create"
+import { notifyPdtpPendingApproval, type PdtpPendingApprovalArgs } from "./approval-notify"
 import { onPdtpProgramLegallyApproved } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import { addPdtpChangeLogEntry, assertPdtpProgramEditableState, isUniqueViolation } from "./helpers"
 import { computePdtpProgramContentDigestForStoredVersion } from "./content-digest"
@@ -216,6 +218,9 @@ export async function decidePdtpApprovalStep(args: {
   // DESPUÉS del commit para no dejar ejecuciones huérfanas si la decisión se
   // revierte.
   let programApproved: { programId: string; approvedAt: string; actorUserId: string } | null = null
+  // PD-3: el aviso al siguiente aprobador sale sólo de una decisión nueva (no de
+  // una repetición idempotente) y después del commit.
+  let nextApproverNotice: PdtpPendingApprovalArgs | null = null
   try {
     const result = await db.transaction(async (tx) => {
       const [program] = await tx.select().from(pdtpPrograms).where(eq(pdtpPrograms.id, args.programId)).limit(1)
@@ -338,8 +343,26 @@ export async function decidePdtpApprovalStep(args: {
         args.decision === "approved" ? `${step.label}: aprobado.` : `${step.label}: rechazado. ${reason}`,
         tx,
       )
+      if (args.decision === "approved") {
+        nextApproverNotice = {
+          program: {
+            id: updated.id,
+            title: updated.title,
+            contentVersion: updated.contentVersion,
+            elaboratedByUserId: updated.elaboratedByUserId,
+            reviewStartedByUserId: updated.reviewStartedByUserId,
+          },
+          steps,
+          decisions: [...decisions, created],
+          actorUserId,
+        }
+      }
       return { program: updated, step, decision: created }
     })
+    if (nextApproverNotice) {
+      const notice: PdtpPendingApprovalArgs = nextApproverNotice
+      notifyAfterCommit(() => notifyPdtpPendingApproval(notice))
+    }
     if (programApproved) await onPdtpProgramLegallyApproved(programApproved)
     return result
   } catch (error) {

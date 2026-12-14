@@ -2,6 +2,8 @@ import { and, desc, eq, gt, inArray, isNull, ne } from "drizzle-orm"
 import { db, type Tx } from "@/db"
 import { pdtpActivities, pdtpActivitySchedule, pdtpProgramWorksites, pdtpPrograms } from "@/db/schema"
 import { logger } from "@/lib/logger"
+import { notifyAfterCommit } from "@/lib/services/notification-create"
+import { notifyPdtpPendingApproval, type PdtpPendingApprovalArgs } from "./approval-notify"
 import { countOf, todayInChile } from "@/lib/utils"
 import { addPdtpChangeLogEntry } from "./helpers"
 import { handoverPdtpWorksiteAssignees } from "./assignees"
@@ -347,7 +349,10 @@ export async function submitPdtpProgramForReview(
     visibleWorksiteIds?: "all" | readonly string[]
   } = {},
 ) {
-  return db.transaction(async (tx) => {
+  // PD-3: el aviso al primer aprobador sale sólo de un envío nuevo (no de una
+  // repetición idempotente) y después del commit.
+  let firstApproverNotice: PdtpPendingApprovalArgs | null = null
+  const submitted = await db.transaction(async (tx) => {
     const [program] = await tx.select().from(pdtpPrograms).where(eq(pdtpPrograms.id, programId)).limit(1)
     if (!program) throw new Error("Programa PDTP no encontrado.")
     if (program.status === "in_review" && program.reviewStartedByUserId === userId && program.contentDigest) return program
@@ -425,8 +430,25 @@ export async function submitPdtpProgramForReview(
         tx,
       )
     }
+    firstApproverNotice = {
+      program: {
+        id: updated.id,
+        title: updated.title,
+        contentVersion: updated.contentVersion,
+        elaboratedByUserId: updated.elaboratedByUserId,
+        reviewStartedByUserId: updated.reviewStartedByUserId,
+      },
+      steps,
+      decisions: [],
+      actorUserId: userId,
+    }
     return updated
   })
+  if (firstApproverNotice) {
+    const notice: PdtpPendingApprovalArgs = firstApproverNotice
+    notifyAfterCommit(() => notifyPdtpPendingApproval(notice))
+  }
+  return submitted
 }
 
 export type PdtpApprovalDecisionValue = "approved" | "rejected"
