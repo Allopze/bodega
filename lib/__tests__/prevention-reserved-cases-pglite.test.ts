@@ -169,6 +169,7 @@ describe("denunciar", () => {
     expect(notified[0]!.userIds.sort()).toEqual(["inv-1", "inv-2"])
     const text = JSON.stringify(notified[0]!.input)
     expect(text).toContain(created.code)
+    expect(text).toContain("Plazo para derivar a la Inspección del Trabajo")
     expect(text).not.toContain("jefe de turno")
     expect(text).not.toContain("Jefe de turno X")
   })

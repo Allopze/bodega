@@ -30,7 +30,7 @@ import {
 } from "@/lib/prevention/karin"
 import { getUserIdsWithPermissionForWorksite } from "@/lib/services/notification-targeting"
 import { notifyManyUser } from "@/lib/services/notification-create"
-import { chileDayStartInstant, todayInChile } from "@/lib/utils"
+import { chileDayStartInstant, formatDate, todayInChile } from "@/lib/utils"
 import {
   decryptPreventionPayload,
   encryptPreventionPayload,
@@ -358,16 +358,20 @@ async function insertKarinCase(input: NewKarinCase) {
       createdAt: now,
     })
   })
-  return { id, code }
+  return { id, code, derivationDueAt: deadlines.derivationDueAt }
 }
 
-/** Aviso sin contenido: sólo el código del caso y a dónde ir. */
-async function notifyNewReservedCase(memberUserIds: string[], caseId: string, code: string) {
+/**
+ * Aviso sin contenido: el código del caso, el plazo de 3 días para derivar a la
+ * Inspección del Trabajo y a dónde ir. Llega a quienes pueden investigar el
+ * caso (los miembros), no a quien sólo gestiona privacidad.
+ */
+async function notifyNewReservedCase(memberUserIds: string[], caseId: string, code: string, derivationDueAt: string) {
   if (memberUserIds.length === 0) return
   await notifyManyUser(memberUserIds, {
     type: "system_alert",
     title: `Nueva denuncia reservada ${code}`,
-    body: "Abre el caso en Casos reservados para registrar la derivación a la Inspección del Trabajo o iniciar la investigación.",
+    body: `Plazo para derivar a la Inspección del Trabajo: ${formatDate(plainDay(derivationDueAt))}. Abre el caso en Casos reservados para registrar la derivación o iniciar la investigación.`,
     entityType: "prevention_reserved_case",
     entityId: caseId,
     entityHref: `/prevencion/casos-reservados/${caseId}`,
@@ -430,7 +434,7 @@ export async function reportReservedCase(args: {
     auditPurpose: "denuncia_formulario",
     ctx: args.ctx,
   })
-  await notifyNewReservedCase(investigators, created.id, created.code)
+  await notifyNewReservedCase(investigators, created.id, created.code, created.derivationDueAt)
   if (investigators.length === 0) await notifyOrphanReservedCase(input.worksiteId, created.id, created.code)
   return { id: created.id, code: created.code, noRecipients: investigators.length === 0 }
 }
@@ -469,7 +473,7 @@ export async function registerReceivedReservedCase(args: {
     auditPurpose: "denuncia_registrada_manual",
     ctx: args.ctx,
   })
-  await notifyNewReservedCase(others, created.id, created.code)
+  await notifyNewReservedCase(others, created.id, created.code, created.derivationDueAt)
   return { id: created.id, code: created.code }
 }
 

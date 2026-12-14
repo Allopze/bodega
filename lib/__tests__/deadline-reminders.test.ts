@@ -136,6 +136,8 @@ beforeEach(async () => {
   await testDb.delete(schema.fuelVehicles)
   await testDb.delete(schema.preventionRiskReviewTriggers)
   await testDb.delete(schema.preventionPrivacyRequests)
+  await testDb.delete(schema.preventionReservedCaseMembers)
+  await testDb.delete(schema.preventionReservedCases)
   // Los trabajadores van después de lo que los referencia.
   await testDb.delete(schema.workerCapabilityOverrides)
   await testDb.delete(schema.workerDriverLicenses)
@@ -438,6 +440,31 @@ describe("PRI-001 — solicitudes de derechos del titular", () => {
     await seedRequest(-5, "completada")
     await seedRequest(-5, "rechazada")
     expect((await runDeadlineReminders(NOW)).privacyRequests).toBe(0)
+  })
+
+  it("Ley Karin: avisa a quien investiga el caso (no a privacidad) que la derivación a la IT vence, con código y sin relato", async () => {
+    const mk = (id: string, patch: Record<string, unknown> = {}) => testDb.insert(schema.preventionReservedCases).values({
+      id, code: `RES-${id}`, worksiteId: WS, category: "ley_karin", status: "abierto",
+      encryptedPayload: "x", iv: "x", authTag: "x", keyVersion: "v1",
+      derivationDueAt: inDays(1).toISOString(), createdByUserId: PREVENCION,
+      createdAt: NOW.toISOString(), updatedAt: NOW.toISOString(), ...patch,
+    })
+    await mk("k-due")
+    await mk("k-lejos", { derivationDueAt: inDays(3).toISOString() })
+    await mk("k-derivado", { derivedToDtAt: NOW.toISOString() })
+    await testDb.insert(schema.preventionReservedCaseMembers).values(
+      ["k-due", "k-lejos", "k-derivado"].map((caseId) => ({
+        caseId, userId: RESPONSABLE, memberRole: "investigador", purpose: "denuncia_recibida",
+        assignedByUserId: PREVENCION, assignedAt: NOW.toISOString(),
+      })),
+    )
+    const result = await runDeadlineReminders(NOW)
+    expect(result.karinDerivations).toBe(1)
+    const avisos = (await notifications()).filter((n) => n.entityType === "prevention_reserved_case")
+    expect(avisos).toHaveLength(1)
+    expect(avisos[0]?.userId).toBe(RESPONSABLE)
+    expect(avisos[0]?.title).toContain("RES-k-due")
+    expect(avisos[0]?.entityHref).toBe("/prevencion/casos-reservados/k-due")
   })
 
   it("todos los barridos suman sus entregas en una sola corrida", async () => {
