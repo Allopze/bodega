@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull } from "drizzle-orm"
 import { db } from "@/db"
-import { mantPartsNoteEvents, mantPartsNoteItems, mantPartsNotes, purchaseRequestItems, worksites } from "@/db/schema"
+import { mantPartsNoteEvents, mantPartsNoteItems, mantPartsNotes, purchaseRequestItems, purchaseRequests, worksites } from "@/db/schema"
 import type { NotificationType } from "@/db/schema/audit"
 import { notifyManyUser } from "@/lib/services/notification-create"
 import { resolveWorksiteOwners } from "@/lib/services/notification-owners"
@@ -15,6 +15,7 @@ const NP_CREATED: NotificationType = "mant_np_created"
 const NP_REJECTED: NotificationType = "mant_np_rejected"
 const NP_ARRIVED: NotificationType = "mant_np_arrived"
 const NP_STATUS: NotificationType = "mant_np_status"
+const NP_REQUEST_CANCELLED: NotificationType = "mant_np_request_cancelled"
 
 /**
  * Quienes resuelven (`np_manage`) y quienes aprueban (`np_approve`) NP en la faena, sin el actor: dueños de la faena según la regla
@@ -77,6 +78,8 @@ export interface PartsNoteRejectedNotice {
   /** Quien pidió: el autor de la NP. Null en las importadas: no hay a quién avisar en CHOME. */
   authorUserId: string | null
   actorUserId: string
+  /** Clave de deduplicación propia. Sin ella, una por línea (`mant-np:{línea}:rejected`): un rechazo manual se avisa una sola vez. «No se consigue» la lleva por ítem de solicitud: tras reabrir y volver a comprar, un segundo rechazo vuelve a avisar. */
+  dedupeKey?: string
 }
 
 /** Aviso al autor de la NP de que jefatura rechazó una línea: «Rechazado: {motivo}». */
@@ -89,7 +92,7 @@ export async function notifyPartsNoteItemRejected(notice: PartsNoteRejectedNotic
     entityType: "mant_parts_note",
     entityId: notice.noteId,
     entityHref: notice.workOrderId ? `/mantencion/ot/${notice.workOrderId}` : `/mantencion/notas-pedido/${notice.noteId}`,
-    dedupeKey: `mant-np:${notice.noteItemId}:rejected`,
+    dedupeKey: notice.dedupeKey ?? `mant-np:${notice.noteItemId}:rejected`,
   })
 }
 
@@ -191,6 +194,84 @@ export async function notifyPartsNoteStatusChanged(noteIds: readonly string[], n
       entityId: noteId,
       entityHref: note.workOrderId ? `/mantencion/ot/${note.workOrderId}` : `/mantencion/notas-pedido/${noteId}`,
       dedupeKey: `mant-np-status:${event.id}`,
+    })
+  }
+}
+
+export interface PartsNoteRequestCancelledNotice {
+  /** La solicitud de compra que se canceló (ya cancelada: sus ítems conservan el vínculo con las líneas). */
+  requestId: string
+  /** Quien canceló: nunca se avisa a sí mismo. */
+  actorUserId: string
+  reason: string
+  /** Quien canceló no resuelve notas: jefatura se entera de que las líneas vuelven a pendiente. */
+  notifyManagers: boolean
+}
+
+/**
+ * Aviso de que se canceló la solicitud que compraba líneas de notas de pedido (A7, D34): a quien pidió la solicitud, al autor de
+ * cada nota («lo que pediste ya no se compra: motivo») y, si quien canceló no resuelve notas, a jefatura (las líneas vuelven a
+ * pendiente y alguien tiene que decidir). Con el motivo en el texto. Una clave por solicitud y por nota. Llamar DESPUÉS del commit.
+ */
+export async function notifyPartsNoteRequestCancelled(notice: PartsNoteRequestCancelledNotice): Promise<void> {
+  const [request] = await db
+    .select({ code: purchaseRequests.code, requesterId: purchaseRequests.requesterId })
+    .from(purchaseRequests)
+    .where(eq(purchaseRequests.id, notice.requestId))
+  if (!request) return
+  const notes = await db
+    .selectDistinct({
+      noteId: mantPartsNotes.id,
+      code: mantPartsNotes.code,
+      authorId: mantPartsNotes.requestedByUserId,
+      worksiteId: mantPartsNotes.worksiteId,
+    })
+    .from(purchaseRequestItems)
+    .innerJoin(mantPartsNoteItems, eq(mantPartsNoteItems.id, purchaseRequestItems.partsNoteItemId))
+    .innerJoin(mantPartsNotes, eq(mantPartsNotes.id, mantPartsNoteItems.noteId))
+    .where(eq(purchaseRequestItems.requestId, notice.requestId))
+    .orderBy(mantPartsNotes.code)
+  if (notes.length === 0) return
+
+  const reasonText = notice.reason ? ` Motivo: ${notice.reason}` : ""
+  for (const note of notes) {
+    const base = {
+      type: NP_REQUEST_CANCELLED,
+      entityType: "mant_parts_note",
+      entityId: note.noteId,
+      entityHref: `/mantencion/notas-pedido/${note.noteId}`,
+    }
+    if (note.authorId && note.authorId !== notice.actorUserId) {
+      await notifyManyUser([note.authorId], {
+        ...base,
+        title: `Se canceló la compra de lo que pediste en ${note.code}`,
+        body: `La solicitud ${request.code} se canceló y sus líneas vuelven a pendiente.${reasonText}`,
+        dedupeKey: `mant-np-request-cancelled:${notice.requestId}:${note.noteId}:autor`,
+      })
+    }
+    if (notice.notifyManagers) {
+      const managers = await resolveWorksiteOwners("np_manage", note.worksiteId, { excludeBeforeLevel: [notice.actorUserId] })
+      const toManagers = managers.filter((id) => id !== note.authorId && id !== request.requesterId)
+      if (toManagers.length > 0) {
+        await notifyManyUser(toManagers, {
+          ...base,
+          title: `Se canceló la solicitud ${request.code} de ${note.code}`,
+          body: `Sus líneas vuelven a pendiente: resuélvelas de nuevo.${reasonText}`,
+          dedupeKey: `mant-np-request-cancelled:${notice.requestId}:${note.noteId}:jefatura`,
+        })
+      }
+    }
+  }
+  const authors = new Set(notes.map((note) => note.authorId))
+  if (request.requesterId !== notice.actorUserId && !authors.has(request.requesterId)) {
+    await notifyManyUser([request.requesterId], {
+      type: NP_REQUEST_CANCELLED,
+      title: `Se canceló tu solicitud ${request.code}`,
+      body: `Compraba lo que pidió ${notes.map((note) => note.code).join(", ")}.${reasonText}`,
+      entityType: "purchase_request",
+      entityId: notice.requestId,
+      entityHref: `/solicitudes/${notice.requestId}`,
+      dedupeKey: `mant-np-request-cancelled:${notice.requestId}:solicitante`,
     })
   }
 }

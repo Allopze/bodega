@@ -76,6 +76,7 @@ import {
 } from "@/lib/services/requester-shortfall-notify"
 import { receiveItemTx } from "@/lib/services/item-state"
 import { notifyAfterCommit } from "@/lib/services/notifications"
+import { notifyGuideDispatched } from "@/lib/services/purchasing-module/order-notifications"
 import { notifyWorkOrderPartsReceived } from "@/lib/services/mantencion/work-orders/notifications"
 import { notifyPartsNoteLinesArrived } from "@/lib/services/mantencion/parts-notes/notifications"
 import { addToAllocationTx, lockForStockTx, shrinkAllocationsForSourceTx } from "@/lib/services/mantencion/parts"
@@ -1007,7 +1008,7 @@ export async function dispatchDispatchGuide(
   actor: DispatchGuideActor,
   scope: WorksiteScope = "all",
 ): Promise<{ code: string; movements: number }> {
-  return db.transaction(async (tx) => {
+  const dispatched = await db.transaction(async (tx) => {
     const guide = await lockGuide(tx, guideId)
     if (guide.status !== "draft") {
       throw new Error(
@@ -1125,6 +1126,9 @@ export async function dispatchDispatchGuide(
 
     return { code: guide.code, movements: items.length * 2 }
   })
+  // F16: «va en camino» a quien pidió y «confirma la llegada» a quien recibe en faena, ya con el COMMIT hecho.
+  notifyAfterCommit(() => notifyGuideDispatched({ guideId, actorUserId: actor.userId }))
+  return dispatched
 }
 
 export interface DispatchGuideReceiptLineInput {

@@ -14,6 +14,9 @@ export { acceptInvoiceReconciliationAction } from "./invoice-reconciliation"
 export { searchSparePartsForOcAction, linkSparePartForOcAction, createSparePartForOcAction, unlinkSparePartForOcAction, linkSparePartToDraftOrderAction, createSparePartForDraftOrderAction } from "./spare-part-link"
 export type { SparePartChoice, SearchSparePartsResult, SparePartLinkResult, SparePartUnlinkResult } from "./spare-part-link"
 
+// ── «No se consigue» desde la cola de Compras ────────────────────────────────
+export { markItemUnavailableAction } from "./unavailable-item"
+
 // ── Order termination ────────────────────────────────────────────────────────
 export { closeOrderAction, cancelOrderAction, deleteOrderAction } from "./order-cancel"
 

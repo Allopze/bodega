@@ -51,6 +51,8 @@ export type PendingPurchaseItem = {
   supplierName:  string | null
   /** Equipo de flota para el que se pidió («KA-63 · ABCD-12»); `null` si no tiene. */
   vehicleLabel:  string | null
+  /** El ítem compra una línea de una nota de pedido: «No se consigue» también rechaza esa línea (NP-10). */
+  fromNote:      boolean
 }
 
 export type PendingPurchaseRequest = {
@@ -201,6 +203,7 @@ export async function listPendingPurchaseRequests(
         quantity:        purchaseRequestItems.quantity,
         unitOfMeasure:   purchaseRequestItems.unitOfMeasure,
         status:          purchaseRequestItems.status,
+        partsNoteItemId: purchaseRequestItems.partsNoteItemId,
         sortOrder:       purchaseRequestItems.sortOrder,
         supplierName:    suppliers.name,
         vehiclePlate:    fuelVehicles.plate,
@@ -283,6 +286,7 @@ export async function listPendingPurchaseRequests(
       orderId:       row.orderId,
       supplierName:  row.supplierName,
       vehicleLabel:  row.vehiclePlate ? vehicleLabel({ plate: row.vehiclePlate, code: row.vehicleCode }) : null,
+      fromNote:      row.partsNoteItemId != null,
     })
     itemsByRequest.set(row.requestId, list)
 

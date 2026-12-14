@@ -14,6 +14,8 @@ import { PRODUCT_UNIT_CODES } from "@/lib/products/units"
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm"
 import { can, canAccessWorksite, requireAuth } from "@/lib/auth/can"
 import { canViewRequestDetail } from "./access"
+import { decideRequestCancelAccess, partsNotesOfRequest } from "@/lib/requests/request-service-module/cancel-access"
+import { isRequestCancellable } from "@/lib/services/requests-cancel.constants"
 import { isDeleteBlockingItemStatus, isRequestDeletable } from "@/lib/services/requests-delete.constants"
 import { requestHasIssuedOrder } from "@/lib/services/requests-delete"
 import { QUOTATION_TYPES } from "@/lib/request-types"
@@ -492,6 +494,15 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
       )
     : undefined
 
+  // A7 (D34): la solicitud que nace de una nota de pedido también la cancela quien resuelve, compra o aprueba notas.
+  // El botón sólo se ofrece a quien el servidor va a aceptar; a quien no, se le dice quién puede.
+  const partsNoteCodes = request.items.some((item) => item.partsNoteItemId)
+    ? (await partsNotesOfRequest(request.id)).map((note) => note.code)
+    : []
+  const cancelAccess = isRequestCancellable(request.status)
+    ? decideRequestCancelAccess(session, { requesterId: request.requesterId, worksiteId: request.worksiteId, noteCodes: partsNoteCodes })
+    : null
+
   const editRequest = {
     id:           request.id,
     code:         request.code,
@@ -505,6 +516,8 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
     status:       request.status,
     notes:        request.notes,
     canDelete,
+    canCancel:    cancelAccess?.allowed ?? false,
+    cancelHint:   cancelAccess && !cancelAccess.allowed && partsNoteCodes.length > 0 ? cancelAccess.message : null,
     items: request.items.map((item) => ({
       id:                  item.id,
       updatedAt:           item.updatedAt,

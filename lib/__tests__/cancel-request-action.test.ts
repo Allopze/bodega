@@ -27,6 +27,8 @@ const mockState = vi.hoisted(() => ({
   requestResult: undefined as {
     id: string; requesterId: string; worksiteId: string; code: string
   } | undefined,
+  /** Notas de pedido que compra la solicitud (A7): vacío = solicitud común. */
+  noteRows: [] as Array<{ noteId: string; code: string }>,
 }))
 
 const mockAuthFn = vi.hoisted(() => vi.fn())
@@ -39,6 +41,19 @@ vi.mock("@/lib/auth/auth", () => ({ auth: mockAuthFn }))
 
 vi.mock("@/db", () => ({
   db: {
+    // `partsNotesOfRequest`: select().from().innerJoin()...orderBy() → las notas de la solicitud.
+    select: vi.fn(() => {
+      const chain: Record<string, unknown> = {}
+      for (const method of ["from", "innerJoin", "where"]) chain[method] = () => chain
+      chain.orderBy = () => Promise.resolve(mockState.noteRows)
+      return chain
+    }),
+    selectDistinct: vi.fn(() => {
+      const chain: Record<string, unknown> = {}
+      for (const method of ["from", "innerJoin", "where"]) chain[method] = () => chain
+      chain.orderBy = () => Promise.resolve(mockState.noteRows)
+      return chain
+    }),
     query: {
       purchaseRequests: {
         findFirst: vi.fn(() => mockState.requestResult),
@@ -107,6 +122,7 @@ describe("cancelRequest — permission, validation & authorization", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockState.requestResult = undefined
+    mockState.noteRows = []
     mockCancelRequestTx.mockResolvedValue({ rejectedItemIds: [] })
   })
 
@@ -315,5 +331,40 @@ describe("cancelRequest — permission, validation & authorization", () => {
       expect(result.ok).toBe(false)
       expect(result.message).toBe("No se puede cancelar: la solicitud ya tiene ítems en compra, recepción o entrega")
     })
+  })
+})
+
+// A7 (D34): la solicitud que nace de una nota de pedido la cancela también quien resuelve, compra o aprueba notas.
+describe("cancelRequest — solicitud que compra una nota de pedido", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockState.requestResult = makeRequest({ requesterId: "u-aprobador" })
+    mockState.noteRows = []
+    mockCancelRequestTx.mockResolvedValue({ rejectedItemIds: [] })
+  })
+
+  it("la cancela quien resuelve notas aunque no la haya pedido ni tenga requests:*", async () => {
+    mockAuthFn.mockResolvedValue(makeSession({ permissions: ["mant:np:manage"], worksiteIds: ["ws-1"] }))
+    mockState.noteRows = [{ noteId: "np-1", code: "NP-2026-0007" }]
+    await expect(cancelRequest({ ok: false, message: "" }, makeFormData({ reason: "No se consigue" })))
+      .rejects.toThrow("NEXT_REDIRECT")
+    expect(mockCancelRequestTx).toHaveBeenCalledWith("req-123", "u-test", "No se consigue", expect.anything())
+  })
+
+  it("NEGATIVO: sin líneas de nota, el mismo permiso no cancela la solicitud de otra persona", async () => {
+    mockAuthFn.mockResolvedValue(makeSession({ permissions: ["mant:np:manage"], worksiteIds: ["ws-1"] }))
+    mockState.noteRows = []
+    const result = await cancelRequest({ ok: false, message: "" }, makeFormData())
+    expect(result).toEqual({ ok: false, message: "Sin permisos para cancelar solicitudes" })
+    expect(mockCancelRequestTx).not.toHaveBeenCalled()
+  })
+
+  it("quien tiene requests:create pero no resuelve notas ve quién puede cancelarla", async () => {
+    mockAuthFn.mockResolvedValue(makeSession({ permissions: ["requests:create"], worksiteIds: ["ws-1"] }))
+    mockState.noteRows = [{ noteId: "np-1", code: "NP-2026-0007" }]
+    const result = await cancelRequest({ ok: false, message: "" }, makeFormData())
+    expect(result.ok).toBe(false)
+    expect(result.message).toMatch(/NP-2026-0007.*quienes resuelven, compran o aprueban notas de pedido/)
+    expect(mockCancelRequestTx).not.toHaveBeenCalled()
   })
 })
