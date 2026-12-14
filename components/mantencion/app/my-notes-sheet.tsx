@@ -7,6 +7,7 @@ import { qtyText } from "@/lib/mantencion/client/ot-model"
 import { quantityPreview } from "@/lib/mantencion/quantity"
 import { discardRejectedNote } from "@/lib/mantencion/client/queue"
 import { useAppData } from "./app-context"
+import { CatalogStamp } from "./catalog-stamp"
 import { CorrectionAction } from "./correction-request"
 import { Sheet } from "./dialog"
 import { IconChevronDown, IconChevronUp } from "./icons"
@@ -131,6 +132,8 @@ export function MyNotesSheet({ notes, onRead, onClose }: { notes: MyNote[]; onRe
   const { open, closed } = splitMyNotes(notes)
   return (
     <Sheet title="Mis notas" onClose={onClose}>
+      {/* De cuándo es lo que se ve: el estado de cada nota es el del último catálogo que bajó el teléfono (M14). */}
+      <CatalogStamp />
       {notes.length === 0 ? <p className="empty">Todavía no pediste repuestos. Usa «Pedir repuestos» y tus pedidos aparecen aquí.</p> : null}
       {notes.length > 0 && open.length === 0 ? <p className="empty">No tienes pedidos en curso.</p> : null}
       {open.map((note) => <NoteCard key={note.key} note={note} now={now} onRead={onRead} />)}

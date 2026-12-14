@@ -15,6 +15,7 @@ import type { WorkOrderOpRequest } from "@/lib/mantencion/contracts"
 import { formatDate, formatDateTime, toLocalInputValue, todayInChile } from "@/lib/utils"
 import { isValidReason, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 import { useAppActions, useAppData } from "./app-context"
+import { CatalogStamp } from "./catalog-stamp"
 import { CorrectionRequestForm, CorrectionStatusLine, correctionTitle, useCorrectionState } from "./correction-request"
 import { Sheet, useSheetDirty, useSheetGuard } from "./dialog"
 import { OtEntryForm } from "./ot-entry-form"
@@ -301,6 +302,8 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
             ) : null}
             {ot.outOfWorksite ? <p className="hint">Equipo de otra faena ({ot.currentWorksiteName ?? ot.worksiteName}). Puedes trabajarla igual.</p> : null}
             {onHistory ? <button type="button" className="lnk" style={{ marginTop: 4 }} onClick={() => onHistory(ot.vehicleId)}>Historial de mantenciones</button> : null}
+            {/* De cuándo es lo que se ve (la entrega, el estado de los repuestos): el de la última descarga del catálogo (M14). */}
+            <CatalogStamp />
           </div>
           {view.returnedReason ? <Banner><strong>Devuelta: {view.returnedReason}</strong><div>Corrige lo que falta, registra el trabajo de nuevo y registra la salida otra vez.</div></Banner> : null}
           {view.rejected.map((rejected) => (

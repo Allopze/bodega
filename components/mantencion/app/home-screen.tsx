@@ -10,6 +10,7 @@ import { buildRecent, openObservations, pendingCorrectionSeeds, refreshOutcomeMe
 import { buildOtViews, isClosedStatus, otEntryReadingText, type OtView } from "@/lib/mantencion/client/ot-model"
 import { buildRequestedOrders } from "@/lib/mantencion/client/requests-model"
 import { discardRejectedNote, queueStats, STALE_PENDING_MS } from "@/lib/mantencion/client/queue"
+import { catalogAge } from "@/lib/mantencion/client/catalog-age"
 import { clockAheadWarning } from "@/lib/mantencion/client/freshness"
 import type { DeviceAccount, QueueRecordItem } from "@/lib/mantencion/client/types"
 import { formatDateTime } from "@/lib/utils"
@@ -265,7 +266,7 @@ export function HomeScreen({ onStart, onResume, onFix, onCorrect, onDiscardRejec
         <WorkshopSection entries={inWorkshop} onUpdate={setWorkshop} onOpenWorkOrder={openWorkOrder} />
         <RecentSection rows={recent} now={now} records={historyById} onOpen={setOpenRecord} />
         {stored ? (
-          <div className="stamp">
+          <div className={catalogAge(stored.fetchedAt, now)?.stale ? "stamp stale" : "stamp"}>
             Equipos al <span className="mono">{formatDateTime(stored.fetchedAt)}</span>
             {/* Sin señal también se ofrece: el toque vuelve a probar la red y, si responde, limpia el «sin señal». */}
             {" · "}
