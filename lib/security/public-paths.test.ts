@@ -32,6 +32,14 @@ describe("rutas públicas del proxy", () => {
     expect(isPublicPath("/api/mantencion")).toBe(false)
   })
 
+  // AV-5: las suscripciones push de la app del mecánico se autentican con Bearer dentro del handler.
+  it("abre el alta y la baja de avisos al teléfono de la app del mecánico, sin abrir rutas vecinas", () => {
+    expect(isPublicPath("/api/mantencion/push")).toBe(true)
+    expect(isPublicPath("/api/mantencion/push-x")).toBe(false)
+    expect(isPublicPath("/api/push")).toBe(false)
+    expect(isPublicPath("/push-sw.js")).toBe(false)
+  })
+
   // MEC-OT-REQ: el pedido de OT del mecánico se autentica con Bearer dentro del handler, como el resto de /sync.
   it("abre el envío de pedidos del mecánico a su jefatura y nada que cuelgue de él por error", () => {
     expect(isPublicPath("/api/mantencion/sync/solicitudes")).toBe(true)

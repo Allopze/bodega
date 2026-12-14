@@ -15,6 +15,9 @@
  *    lo guarda si de verdad trae la versión esperada: durante un deploy a medias
  *    el servidor aún puede entregar el HTML de la versión vieja, y recargar hacia
  *    él dejaría al teléfono atrasado y sin otro intento por 10 minutos.
+ *  - Muestra los avisos urgentes del servidor (web push, AV-5) aunque la app esté
+ *    cerrada y, al tocarlos, abre la OT del aviso (`?ot=`). El mensaje llega
+ *    cifrado y sin sesión: el worker no consulta nada, sólo lo muestra.
  *
  * Qué NO hace, a propósito:
  *  - Jamás toca `/api/`, `_rsc` ni `/_next/data`: los datos viajan por la propia
@@ -22,7 +25,7 @@
  *  - No guarda redirecciones al login ni respuestas que no sean HTML 200: una
  *    página de login guardada como «la app» dejaría al mecánico sin poder abrirla.
  *
- * Revisión del worker: 3 (2026-12-02, mensaje `refresh-shell`). La revisión NO es
+ * Revisión del worker: 4 (2026-12-14, avisos push: `push` y `notificationclick`). La revisión NO es
  * `VERSION`: cambiar `VERSION` vacía `mant-shell-v2` y `mant-static-v2` al activarse
  * (ver `activate`) y un teléfono sin señal se quedaría sin la app. `VERSION` sólo se
  * toca si cambia el FORMATO de lo guardado. Un cambio de este archivo basta para que
@@ -254,5 +257,58 @@ self.addEventListener("sync", (event) => {
   event.waitUntil((async () => {
     const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
     for (const client of clients) client.postMessage({ type: "mant-sync" })
+  })())
+})
+
+/* Avisos al teléfono (web push, AV-5).
+ *
+ * El servidor manda `{ v, kind, title, body, url, tag }` cifrado (lib/push/urgent.ts). El navegador exige que cada
+ * mensaje push muestre una notificación: si no, el sistema pone una genérica («este sitio se actualizó en segundo
+ * plano»). Por eso, aunque el contenido no se entienda, siempre se muestra algo.
+ *
+ * `url` sólo se acepta si es una ruta propia (empieza con «/», sin «//» ni «\»): nada que el servidor, o quien lo
+ * suplante, mande puede abrir otro sitio desde el aviso.
+ */
+function safeNoticeUrl(raw) {
+  if (typeof raw !== "string" || raw.charAt(0) !== "/" || raw.charAt(1) === "/" || raw.indexOf("\\") !== -1) return APP_PATH
+  return raw
+}
+
+self.addEventListener("push", (event) => {
+  let data = null
+  try { data = event.data ? event.data.json() : null } catch { data = null }
+  const valid = data && typeof data === "object"
+  const title = valid && typeof data.title === "string" && data.title ? data.title.slice(0, 120) : "Tienes un aviso nuevo"
+  const body = valid && typeof data.body === "string" ? data.body.slice(0, 200) : "Ábrelo en la app de mantención."
+  const tag = valid && typeof data.tag === "string" && data.tag ? data.tag.slice(0, 64) : "mant-aviso"
+  event.waitUntil(self.registration.showNotification(title, {
+    body,
+    tag,
+    icon: "/mant-icon-192.png",
+    data: { url: safeNoticeUrl(valid ? data.url : null) },
+  }))
+})
+
+/* Tocar el aviso lleva a su enlace. Si la app ya está abierta se reutiliza esa ventana (y, si el enlace es de la app,
+ * se la lleva a él: `?ot=` abre la OT); si no, se abre una ventana nueva. Un enlace fuera de la app (una página de PC)
+ * nunca se carga encima de la app abierta. */
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close()
+  const target = new URL(safeNoticeUrl(event.notification.data && event.notification.data.url), self.location.origin)
+  const inApp = target.pathname === APP_PATH || target.pathname.startsWith(APP_PATH + "/")
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
+    if (inApp) {
+      for (const client of windows) {
+        const open = new URL(client.url)
+        if (open.pathname !== APP_PATH && !open.pathname.startsWith(APP_PATH + "/")) continue
+        try {
+          const focused = await client.focus()
+          if (focused && focused.url !== target.href && "navigate" in focused) await focused.navigate(target.href)
+          return
+        } catch { /* esa ventana ya no responde: se abre otra */ }
+      }
+    }
+    await self.clients.openWindow(target.href)
   })())
 })

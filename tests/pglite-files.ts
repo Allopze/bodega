@@ -914,4 +914,6 @@ export const pgliteTestFiles = [
   "lib/__tests__/request-stage-info-pglite.test.ts",
   // AV-4: web push (upsert por endpoint que reasigna, suscripción de la app ligada a su credencial, push sólo de filas insertadas).
   "lib/__tests__/push-subscriptions-pglite.test.ts",
+  // AV-5: revocar la credencial de un dispositivo borra su suscripción push, y sólo la suya.
+  "lib/__tests__/push-revoke-device-pglite.test.ts",
 ]
