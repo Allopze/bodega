@@ -22,7 +22,7 @@ afterEach(() => { cleanup(); actions.markItemUnavailableAction.mockClear() })
 
 const baseItem = {
   productName: "Filtro de aceite", productSku: null, quantity: 2, unitOfMeasure: "unidad", status: "approved",
-  orderCode: null, orderId: null, supplierName: null, vehicleLabel: null,
+  orderCode: null, orderId: null, supplierName: null, vehicleLabel: null, stockAvailable: null,
 }
 const REQUEST: PendingPurchaseRequest = {
   id: "req-1", code: "REP-2026-0001", status: "approved", urgency: "normal", requestType: "repuestos", worksiteId: "ws-1",

@@ -24,6 +24,7 @@ afterEach(cleanup)
 const item: ApprovalItem = {
   id: "item-1", productName: "Casco", productSku: "EPP-001", quantity: 2, unitOfMeasure: "unidad", urgency: "normal",
   requiredDate: null, notes: null, status: "requested", attributes: [],
+  amountClp: null, highAmount: null,
 }
 
 describe("ItemRow — stock a la vista (SRE-10)", () => {

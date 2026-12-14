@@ -19,7 +19,7 @@ afterEach(cleanup)
 
 const item = (overrides: Partial<PendingPurchaseItem> = {}): PendingPurchaseItem => ({
   id: "item-1", productName: "Casco", productSku: "EPP-001", quantity: 2, unitOfMeasure: "unidad", status: "approved",
-  stage: "pending_order", orderCode: null, orderId: null, supplierName: null, vehicleLabel: null, stockAvailable: null,
+  stage: "pending_order", orderCode: null, orderId: null, supplierName: null, vehicleLabel: null, stockAvailable: null, fromNote: false,
   ...overrides,
 })
 
