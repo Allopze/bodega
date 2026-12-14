@@ -18,6 +18,7 @@ import { recordAudit } from "@/lib/audit"
 import { isUniqueViolation } from "@/lib/action-error"
 import { nextCodeTx } from "@/lib/code-sequences"
 import { nanoid } from "@/lib/id"
+import { capaVerificationConflict } from "@/lib/prevention/capa"
 import { recordOperationalActivity } from "@/lib/services/operational-activity"
 import type { RequestContext } from "@/lib/services/prevention-documents/utils"
 import type { ReportData } from "@/lib/reports/export"
@@ -347,14 +348,8 @@ export function assertCapaTransition(args: {
      * conductor es el propio PPA y sus reglas son las que rigen. Sin esta
      * excepción, la SoD de CAPA rompía `verifyPpaCorrection` — lo destapó el
      * e2e, no las pruebas unitarias, porque éstas usaban usuarios distintos. */
-    const conflicted = args.sourceType !== "ppa"
-      && [args.creatorUserId, args.responsibleUserId, args.completedByUserId]
-        .includes(args.actorUserId)
-    if (conflicted) {
-      const canOverride = hasPermission(args.permissions, "prevention:capa:override_segregation")
-      if (!canOverride || (args.segregationExceptionReason?.trim().length ?? 0) < 10) {
-        throw new Error("La verificación debe hacerla una persona distinta de quien creó, ejecutó o completó la acción.")
-      }
+    if (capaVerificationConflict(args)) {
+      throw new Error("La verificación debe hacerla una persona distinta de quien creó, ejecutó o completó la acción.")
     }
   }
   if (args.toStatus === "closed" && args.fromStatus !== "verified") {

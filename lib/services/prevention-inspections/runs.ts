@@ -29,7 +29,7 @@ import { nextCodeTx } from "@/lib/code-sequences"
 import { nanoid } from "@/lib/id"
 import { recordOperationalActivity } from "@/lib/services/operational-activity"
 import { getUserIdsWithPermissionForWorksite } from "@/lib/services/notification-targeting"
-import { createNotifications } from "@/lib/services/notifications"
+import { notifyManyUser } from "@/lib/services/notifications"
 import { logger } from "@/lib/logger"
 import {
   addDays,
@@ -165,7 +165,7 @@ export async function createInspectionRun(input: unknown, access: InspectionAcce
   // A-08: sin esto, a quien se le asignaba una inspección sólo se enteraba si
   // miraba la bandeja por su cuenta. Asignársela a uno mismo no notifica.
   if (created.assignedToUserId && created.assignedToUserId !== access.userId) {
-    await notifySafely("asignación", () => createNotifications([created.assignedToUserId!], {
+    await notifyManyUser([created.assignedToUserId], {
       type: "system_alert",
       title: "Inspección asignada",
       body: `${template.name}${created.scheduledFor ? ` · programada para el ${created.scheduledFor}` : ""}.`,
@@ -173,7 +173,7 @@ export async function createInspectionRun(input: unknown, access: InspectionAcce
       entityId: created.id,
       entityHref: `/prevencion/inspecciones/${created.id}`,
       dedupeKey: `inspection:assigned:${created.id}:${created.assignedToUserId}`,
-    }))
+    })
   }
   return { run: created, idempotentReplay: false }
 }
@@ -934,36 +934,22 @@ export async function completeInspectionRun(input: unknown, access: InspectionAc
   // A-08: quien puede revisar necesita enterarse de que hay algo esperándolo.
   // Post-commit y sin propagar el error, igual que la acreditación PDTP: una
   // notificación caída no puede revertir una inspección ya ejecutada.
-  await notifySafely("pendiente de revisión", async () => {
-    const reviewers = (await getUserIdsWithPermissionForWorksite("prevention:inspections:review", result.run.worksiteId))
-      // Quien ejecutó no puede revisar (lo bloquea `assessRunReview`), así que
-      // avisarle sería mandarlo a una acción que le va a ser negada.
-      .filter((userId) => userId !== access.userId)
-    if (reviewers.length === 0) return
-    await createNotifications(reviewers, {
-      type: "system_alert",
-      title: "Inspección pendiente de revisión",
-      body: `${result.run.code} fue declarada ejecutada${result.findings > 0 ? ` con ${result.findings} hallazgo(s)` : ""}.`,
-      entityType: "inspection_run",
-      entityId: result.run.id,
-      entityHref: `/prevencion/inspecciones/${result.run.id}`,
-      dedupeKey: `inspection:review:${result.run.id}`,
-    })
+  const reviewers = (await getUserIdsWithPermissionForWorksite("prevention:inspections:review", result.run.worksiteId)
+    .catch((error) => { logger.error({ err: error }, "[inspections] no se pudo notificar (pendiente de revisión)"); return [] as string[] }))
+    // Quien ejecutó no puede revisar (lo bloquea `assessRunReview`), así que
+    // avisarle sería mandarlo a una acción que le va a ser negada.
+    .filter((userId) => userId !== access.userId)
+  await notifyManyUser(reviewers, {
+    type: "system_alert",
+    title: "Inspección pendiente de revisión",
+    body: `${result.run.code} fue declarada ejecutada${result.findings > 0 ? ` con ${result.findings} hallazgo(s)` : ""}.`,
+    entityType: "inspection_run",
+    entityId: result.run.id,
+    entityHref: `/prevencion/inspecciones/${result.run.id}`,
+    dedupeKey: `inspection:review:${result.run.id}`,
   })
 
   return result
-}
-
-/**
- * Envía una notificación sin dejar que su fallo tumbe la operación de negocio
- * que ya se confirmó. Mismo criterio que `onInspectionCompleted`.
- */
-async function notifySafely(label: string, send: () => Promise<void>) {
-  try {
-    await send()
-  } catch (error) {
-    logger.error({ err: error }, `[inspections] no se pudo notificar (${label})`)
-  }
 }
 
 /**
@@ -1146,7 +1132,8 @@ export async function createFindingCapa(input: unknown, access: InspectionAccess
   // derivación ya confirmada.
   if (result.workOrder?.created) {
     const workOrderId = result.workOrder.id
-    await notifySafely("OT nueva", () => notifyWorkOrderCreated(workOrderId))
+    await notifyWorkOrderCreated(workOrderId)
+      .catch((error) => logger.error({ err: error }, "[inspections] no se pudo notificar (OT nueva)"))
   }
 
   // Propuesta de fuera de servicio: se avisa, no se escribe. Bloquear el equipo
@@ -1161,19 +1148,17 @@ export async function createFindingCapa(input: unknown, access: InspectionAccess
     : false
   if (result.run.subjectVehicleId && ["high", "critical"].includes(result.criticality) && !alreadyHeldByThisRun) {
     const vehicleId = result.run.subjectVehicleId
-    await notifySafely("equipo con falla grave", async () => {
-      const targets = await getUserIdsWithPermissionForWorksite("combustibles:manage_vehicles", result.run.worksiteId)
-      if (targets.length === 0) return
-      await createNotifications(targets, {
-        type: "system_alert",
-        title: result.criticality === "critical" ? "Equipo con falla crítica" : "Equipo con falla grave",
-        body: `${result.run.subjectLabel ?? "Equipo"} · ${result.run.code}: ${result.finding.description}. Revisa si corresponde sacarlo de servicio.`,
-        entityType: "fuel_vehicle",
-        entityId: vehicleId,
-        entityHref: `/flota/${vehicleId}`,
-        // Una vez por hallazgo: el aviso es la propuesta, no un recordatorio.
-        dedupeKey: `inspection:vehicle-stop:${result.finding.id}`,
-      })
+    const targets = await getUserIdsWithPermissionForWorksite("combustibles:manage_vehicles", result.run.worksiteId)
+      .catch((error) => { logger.error({ err: error }, "[inspections] no se pudo notificar (equipo con falla grave)"); return [] as string[] })
+    await notifyManyUser(targets, {
+      type: "system_alert",
+      title: result.criticality === "critical" ? "Equipo con falla crítica" : "Equipo con falla grave",
+      body: `${result.run.subjectLabel ?? "Equipo"} · ${result.run.code}: ${result.finding.description}. Revisa si corresponde sacarlo de servicio.`,
+      entityType: "fuel_vehicle",
+      entityId: vehicleId,
+      entityHref: `/flota/${vehicleId}`,
+      // Una vez por hallazgo: el aviso es la propuesta, no un recordatorio.
+      dedupeKey: `inspection:vehicle-stop:${result.finding.id}`,
     })
   }
 

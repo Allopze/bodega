@@ -22,7 +22,7 @@ import { nextCodeTx } from "@/lib/code-sequences"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
 import { getUserIdsWithPermissionForWorksite } from "@/lib/services/notification-targeting"
-import { createNotifications } from "@/lib/services/notifications"
+import { notifyManyUser } from "@/lib/services/notifications"
 import {
   assertLiftingPlanReady,
   getLiftingPlanForPermit,
@@ -137,18 +137,6 @@ async function bumpPermitVersion(client: Client, permitId: string, now: string) 
     .where(eq(preventionWorkPermits.id, permitId))
 }
 
-/**
- * Envía un aviso sin dejar que su fallo tumbe una transición ya confirmada.
- * Mismo criterio que en inspecciones (`notifySafely` de runs.ts).
- */
-async function notifySafely(label: string, send: () => Promise<void>) {
-  try {
-    await send()
-  } catch (error) {
-    logger.error({ err: error }, `[permits] no se pudo notificar (${label})`)
-  }
-}
-
 type PermitRow = typeof preventionWorkPermits.$inferSelect
 
 /**
@@ -175,36 +163,32 @@ async function notifyPermitTransition(permit: PermitRow, toStatus: string, actor
   }
 
   if (toStatus === "pending_approval") {
-    await notifySafely("permiso por aprobar", async () => {
-      const approvers = await getUserIdsWithPermissionForWorksite("prevention:permits:approve", permit.worksiteId)
-      // Quien solicitó no puede aprobar su propio permiso (segregación).
-      const targets = exceptActor(approvers).filter((id) => id !== permit.requestedByUserId)
-      await createNotifications(targets, {
-        ...base,
-        title: "Permiso de trabajo por aprobar",
-        body: `${permit.code} · ${permit.location}: ${permit.taskDescription}`,
-        dedupeKey: `permit:pending_approval:${permit.id}:${permit.version}`,
-      })
+    // Un fallo de lectura no tumba la transición ya confirmada: sin destinatarios, no hay aviso.
+    const approvers = await getUserIdsWithPermissionForWorksite("prevention:permits:approve", permit.worksiteId)
+      .catch((error) => { logger.error({ err: error }, "[permits] no se pudo notificar (permiso por aprobar)"); return [] })
+    // Quien solicitó no puede aprobar su propio permiso (segregación).
+    const targets = exceptActor(approvers).filter((id) => id !== permit.requestedByUserId)
+    await notifyManyUser(targets, {
+      ...base,
+      title: "Permiso de trabajo por aprobar",
+      body: `${permit.code} · ${permit.location}: ${permit.taskDescription}`,
+      dedupeKey: `permit:pending_approval:${permit.id}:${permit.version}`,
     })
   }
   if (toStatus === "approved") {
-    await notifySafely("permiso aprobado", async () => {
-      await createNotifications(exceptActor([permit.requestedByUserId, permit.supervisorUserId]), {
-        ...base,
-        title: "Permiso de trabajo aprobado",
-        body: `${permit.code} · ${permit.location}. Falta habilitarlo en terreno antes de iniciar.`,
-        dedupeKey: `permit:approved:${permit.id}:${permit.version}`,
-      })
+    await notifyManyUser(exceptActor([permit.requestedByUserId, permit.supervisorUserId]), {
+      ...base,
+      title: "Permiso de trabajo aprobado",
+      body: `${permit.code} · ${permit.location}. Falta habilitarlo en terreno antes de iniciar.`,
+      dedupeKey: `permit:approved:${permit.id}:${permit.version}`,
     })
   }
   if (toStatus === "suspended") {
-    await notifySafely("permiso suspendido", async () => {
-      await createNotifications(exceptActor([permit.requestedByUserId, permit.supervisorUserId]), {
-        ...base,
-        title: "Permiso de trabajo suspendido",
-        body: `${permit.code} · ${permit.location}: ${permit.suspensionReason ?? "sin motivo declarado"}. El trabajo debe detenerse.`,
-        dedupeKey: `permit:suspended:${permit.id}:${permit.version}`,
-      })
+    await notifyManyUser(exceptActor([permit.requestedByUserId, permit.supervisorUserId]), {
+      ...base,
+      title: "Permiso de trabajo suspendido",
+      body: `${permit.code} · ${permit.location}: ${permit.suspensionReason ?? "sin motivo declarado"}. El trabajo debe detenerse.`,
+      dedupeKey: `permit:suspended:${permit.id}:${permit.version}`,
     })
   }
 }

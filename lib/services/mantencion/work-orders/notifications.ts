@@ -8,7 +8,9 @@ import {
 import type { NotificationType } from "@/db/schema/audit"
 import { logger } from "@/lib/logger"
 import { OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
+import { mantAppOtHref } from "@/lib/mantencion/app-links"
 import { notifyAfterCommit, notifyManyUser } from "@/lib/services/notification-create"
+import { notifyHandoff } from "@/lib/services/notification-handoff"
 import { getUserIdsWithPermissionForWorksite } from "@/lib/services/notification-targeting"
 
 /**
@@ -88,6 +90,9 @@ const BODY: Record<OtOrderEvent, string> = {
   reopened: "Fue reabierta y vuelve a «En taller». Registra el trabajo nuevo desde la app o desde la OT en el PC.",
   closed: "Tiene la conformidad de la faena.",
 }
+
+/** Avisos cuyo destinatario es el mecánico asignado: asignada, quitada, devuelta, reabierta y anulada. */
+const APP_EVENTS: ReadonlySet<OtNotifyEvent> = new Set<OtNotifyEvent>(["assigned", "unassigned", "voided", "rejected", "reopened"])
 
 const ADMIN_ROLE = "administrador"
 
@@ -257,7 +262,7 @@ export async function sendWorkOrderNotification(plan: NotificationPlan): Promise
       ? "Se reasignó a otro mecánico: ya no tienes que ejecutarla."
       : BODY[plan.event]
   const body = [plan.equipment, text, plan.detail ? `Motivo: ${plan.detail}` : null].filter(Boolean).join(" · ")
-  await notifyManyUser(userIds, {
+  const notice = {
     type: TYPE[plan.event],
     title: TITLE[plan.event](plan.folio),
     body,
@@ -265,6 +270,12 @@ export async function sendWorkOrderNotification(plan: NotificationPlan): Promise
     entityId: plan.workOrderId,
     entityHref: `/mantencion/ot/${plan.workOrderId}`,
     dedupeKey: `mant-ot:${plan.workOrderId}:${plan.event}:${plan.version}`,
+  }
+  // El mecánico trabaja la OT desde la app: si la tiene conectada, su aviso abre ahí y no en la página de PC.
+  await notifyHandoff(userIds, {
+    ...notice,
+    appHref: mantAppOtHref(plan.workOrderId),
+    appOnlyFor: APP_EVENTS.has(plan.event) ? [plan.assigneeUserId] : [],
   })
 }
 
@@ -381,13 +392,13 @@ export async function notifyWorkOrderPartsReceived(input: PartsReceivedNotice): 
     })
   }
 
-  if (userIds.length === 0) return
   const lines = input.itemCount === 1 ? "1 línea recibida" : `${input.itemCount} líneas recibidas`
-  await notifyManyUser(userIds, {
-    type: "mant_ot_parts_received",
+  const notice = {
+    type: "mant_ot_parts_received" as const,
     title: `Repuestos recibidos para OT ${order.folio}`,
     body: `${equipment} · ${lines} en faena. Revisa «Solicitudes de compra» en la OT.`,
     ...link,
     dedupeKey: `mant-ot-parts:${order.id}:${input.receiptId}`,
-  })
+  }
+  await notifyHandoff(userIds, { ...notice, appHref: mantAppOtHref(order.id), appOnlyFor: [order.assignedToUserId] })
 }

@@ -19,6 +19,8 @@ export type SeedContext = {
     adminUserId: string
     adminName: string
   }
+  /** Id de un usuario de prueba `dev-*`; en una base sin él (fixture E2E) cae a su equivalente real o al administrador. */
+  actor: (devUserId: string) => string
   base: {
     worksites: (typeof schema.worksites.$inferSelect)[]
     workers: (typeof schema.workers.$inferSelect)[]
@@ -36,6 +38,14 @@ export type SeedResult = {
   inserted: number
   skipped: number
   notes: string[]
+}
+
+/** Equivalentes de los usuarios `dev-*` de bodega_dev en el fixture E2E (e2e/setup-db.ts). */
+const E2E_ACTOR_ALIASES: Record<string, string> = {
+  "dev-mecanico": "user-mant-mec1-e2e",
+  "dev-jefe-mant": "user-mant-jefe-e2e",
+  "dev-prev": "user-jefa-prev-e2e",
+  "dev-prev-faena": "user-prev-faena-e2e",
 }
 
 export const DEV_SEED_PREFIX = "dev-"
@@ -171,6 +181,13 @@ export async function loadSeedContext(options: {
       db.select().from(schema.costCenters).limit(100),
     ])
 
+  const knownUsers = new Set((await db.select({ id: schema.users.id }).from(schema.users)).map((row) => row.id))
+  const actor = (devUserId: string) => {
+    if (knownUsers.has(devUserId)) return devUserId
+    const alias = E2E_ACTOR_ALIASES[devUserId]
+    return alias && knownUsers.has(alias) ? alias : admin.id
+  }
+
   log(`Destino de siembra: ${formatDevSeedTarget(target)} (${options.apply ? "APPLY" : "dry-run"})`)
 
   return {
@@ -182,6 +199,7 @@ export async function loadSeedContext(options: {
     rng: mulberry32(20261104),
     log,
     actors: { adminUserId: admin.id, adminName: admin.name },
+    actor,
     base: { worksites, workers, products, suppliers, fuelVehicles, fuelSuppliers, fuelProducts, costCenters },
   }
 }

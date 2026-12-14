@@ -213,6 +213,8 @@ export interface OperationalQueueFilters {
   sort?: OperationalSort
   cursor?: string
   limit?: number
+  /** `mine` (por defecto, D1): sin el trabajo de ejecución asignado a otra persona. `team`: todo. */
+  view?: "mine" | "team"
 }
 
 export interface OperationalQueueResult {
@@ -230,6 +232,10 @@ export interface OperationalQueueResult {
     blocked: number
     unassigned: number
     mine: number
+    /** Filas que le tocan a esta persona, con los filtros explícitos pero sin importar la vista (CQ-2). */
+    viewMine: number
+    /** Filas de ejecución asignadas a otra persona: el «+M» de «Del equipo». */
+    otherCount: number
     moduleCounts: Partial<Record<OperationalModule, number>>
   }
   filterOptions: {
@@ -248,7 +254,7 @@ export type OperationalDetailSource =
   | { sourceType: "purchase_order"; sourceId: string }
 
 function emptySummary(): OperationalQueueResult["summary"] {
-  return { all: 0, critical: 0, overdue: 0, today: 0, blocked: 0, unassigned: 0, mine: 0, moduleCounts: {} }
+  return { all: 0, critical: 0, overdue: 0, today: 0, blocked: 0, unassigned: 0, mine: 0, viewMine: 0, otherCount: 0, moduleCounts: {} }
 }
 
 function emptyFilterOptions(): OperationalQueueResult["filterOptions"] {
@@ -640,63 +646,61 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
   const add = (module: OperationalModule, query: SQL) => branches.push({ module, query })
   const emptyAssignee = sql`NULL::text`
 
-  const canViewRequests = hasPermission(session, "requests:view_own") || hasPermission(session, "requests:view_all")
-  if (canViewRequests) {
-    const requesterCondition = hasPermission(session, "requests:view_all")
-      ? sql`true`
-      : sql`${purchaseRequests.requesterId} = ${session.user.id}`
-    // El título era el propio código, y la fila terminaba mostrando "SOL-0030"
-    // arriba y "SOL-0030 · 6 ítems" abajo: el código dos veces y ni una palabra
-    // de lo que se pide. Ahora nombra el primer ítem y resume el resto — como
-    // ya hacían las filas por ítem ("Comprar Guante …") —, y el código queda
-    // sólo en el subtítulo de la fila.
-    //
-    // El LATERAL calcula conteo y primer nombre en una pasada: la versión con
-    // subconsultas correlacionadas repetía el mismo COUNT hasta cuatro veces
-    // por fila para concordar los plurales.
-    const requestItems = sql`
-      LEFT JOIN LATERAL (
-        SELECT COUNT(*)::int AS item_count,
-          (ARRAY_AGG(COALESCE(prod.name, pri.product_name_free, 'ítem sin nombre')
-            ORDER BY pri.sort_order, pri.created_at, pri.id))[1] AS first_name
-        FROM ${purchaseRequestItems} pri
-        LEFT JOIN ${products} prod ON prod.id = pri.product_id
-        WHERE pri.request_id = ${purchaseRequests.id}
-      ) items ON true
-    `
-    const requestVerb = sql`CASE WHEN ${purchaseRequests.status} = 'draft' THEN 'Completar' ELSE 'Revisar' END`
-    const requestTitle = sql`CASE
-      WHEN COALESCE(items.item_count, 0) = 0 THEN CONCAT(${requestVerb}, ' ', ${purchaseRequests.code}, ' (sin ítems)')
-      WHEN items.item_count = 1 THEN CONCAT(${requestVerb}, ' ', items.first_name)
-      ELSE CONCAT(${requestVerb}, ' ', items.first_name, ' y ', items.item_count - 1,
-        ' ítem', CASE WHEN items.item_count = 2 THEN '' ELSE 's' END, ' más')
-    END`
-    add("solicitudes", sql`
-      SELECT 'purchase_request'::text AS source_type, ${purchaseRequests.id} AS source_id,
-        CASE WHEN ${purchaseRequests.status} = 'draft' THEN 'complete' ELSE 'follow_up' END AS action_key,
-        'solicitudes'::text AS module, ${purchaseRequests.code} AS code, ${requestTitle} AS title,
-        ''::text AS subtitle,
-        ${purchaseRequests.worksiteId} AS worksite_id, ${worksites.name} AS worksite_name,
-        ${purchaseRequests.status} AS status,
-        CASE ${purchaseRequests.status}
-          WHEN 'draft' THEN 'Borrador' WHEN 'submitted' THEN 'Enviada' WHEN 'in_review' THEN 'En revisión'
-          WHEN 'partially_approved' THEN 'Parcialmente aprobada' WHEN 'approved' THEN 'Aprobada'
-          WHEN 'in_purchasing' THEN 'En compra' ELSE ${purchaseRequests.status} END AS status_label,
-        CASE ${purchaseRequests.urgency} WHEN 'critical' THEN 'critical' WHEN 'high' THEN 'high' ELSE 'normal' END AS priority,
-        false AS blocked,
-        COALESCE(${purchaseRequests.submittedAt}, ${purchaseRequests.createdAt}::text) AS created_at,
-        LEFT(${purchaseRequests.requiredDate}::text, 10) AS source_due_at,
-        ${emptyAssignee} AS native_assignee_user_id, ${emptyAssignee} AS native_assignee_name,
-        CONCAT('/solicitudes/', ${purchaseRequests.id}) AS href,
-        CASE WHEN ${purchaseRequests.status} = 'draft' THEN 'Completar solicitud' ELSE 'Revisar solicitud' END AS cta_label
-      FROM ${purchaseRequests}
-      INNER JOIN ${worksites} ON ${worksites.id} = ${purchaseRequests.worksiteId}
-      ${requestItems}
-      WHERE ${inScope(purchaseRequests.worksiteId)}
-        AND ${requesterCondition}
-        AND ${purchaseRequests.status} IN ('draft', 'submitted', 'in_review', 'partially_approved', 'approved', 'in_purchasing')
-    `)
-  }
+  // Una fila por solicitud y por acción (CQ-1, F65). La solicitud enviada ya no
+  // aparece como «Revisar» a quien la envió: su tarea, si la hay, es terminar un
+  // borrador propio. A quien aprueba le toca la fila `approve` de más abajo.
+  //
+  // El título nombra el primer ítem y resume el resto (antes era el código
+  // pelado, repetido en el subtítulo). El LATERAL calcula conteo y primer nombre
+  // en una pasada: la versión con subconsultas correlacionadas repetía el mismo
+  // COUNT hasta cuatro veces por fila para concordar los plurales.
+  const requestItems = sql`
+    LEFT JOIN LATERAL (
+      SELECT COUNT(*)::int AS item_count,
+        (ARRAY_AGG(COALESCE(prod.name, pri.product_name_free, 'ítem sin nombre')
+          ORDER BY pri.sort_order, pri.created_at, pri.id))[1] AS first_name
+      FROM ${purchaseRequestItems} pri
+      LEFT JOIN ${products} prod ON prod.id = pri.product_id
+      WHERE pri.request_id = ${purchaseRequests.id}
+    ) items ON true
+  `
+  const requestTitle = (verb: string) => sql`CASE
+    WHEN COALESCE(items.item_count, 0) = 0 THEN CONCAT(${verb}::text, ' ', ${purchaseRequests.code}, ' (sin ítems)')
+    WHEN items.item_count = 1 THEN CONCAT(${verb}::text, ' ', items.first_name)
+    ELSE CONCAT(${verb}::text, ' ', items.first_name, ' y ', items.item_count - 1,
+      ' ítem', CASE WHEN items.item_count = 2 THEN '' ELSE 's' END, ' más')
+  END`
+  // Columnas comunes de las filas por solicitud, en el orden posicional de la unión: la faena va
+  // antes del estado y el resto (prioridad, fechas, sin responsable nominal) después.
+  const requestWorksite = sql`${purchaseRequests.worksiteId} AS worksite_id, ${worksites.name} AS worksite_name`
+  const requestCommon = sql`
+    CASE ${purchaseRequests.urgency} WHEN 'critical' THEN 'critical' WHEN 'high' THEN 'high' ELSE 'normal' END AS priority,
+    false AS blocked,
+    COALESCE(${purchaseRequests.submittedAt}, ${purchaseRequests.createdAt}::text) AS created_at,
+    LEFT(${purchaseRequests.requiredDate}::text, 10) AS source_due_at,
+    ${emptyAssignee} AS native_assignee_user_id, ${emptyAssignee} AS native_assignee_name`
+
+  // El borrador se completa con el permiso de SU tipo de solicitud, no con uno genérico.
+  const canSubmitDraft = (permission: string) => session.user.permissions.includes(permission)
+  const draftTypeAllowed = sql`(
+    (${purchaseRequests.requestType} = 'repuestos' AND ${canSubmitDraft("repuestos:submit")})
+    OR (${purchaseRequests.requestType} = 'servicios' AND ${canSubmitDraft("servicios:submit")})
+    OR (${purchaseRequests.requestType} NOT IN ('repuestos', 'servicios') AND ${canSubmitDraft("requests:create")})
+  )`
+  if (canActOnQueueSource(session.user.permissions, "solicitud_borrador")) add("solicitudes", sql`
+    SELECT 'purchase_request'::text AS source_type, ${purchaseRequests.id} AS source_id, 'complete'::text AS action_key,
+      'solicitudes'::text AS module, ${purchaseRequests.code} AS code, ${requestTitle("Completar")} AS title,
+      ''::text AS subtitle, ${requestWorksite}, ${purchaseRequests.status} AS status, 'Borrador'::text AS status_label,
+      ${requestCommon},
+      CONCAT('/solicitudes/', ${purchaseRequests.id}) AS href, 'Completar solicitud'::text AS cta_label
+    FROM ${purchaseRequests}
+    INNER JOIN ${worksites} ON ${worksites.id} = ${purchaseRequests.worksiteId}
+    ${requestItems}
+    WHERE ${inScope(purchaseRequests.worksiteId)}
+      AND ${purchaseRequests.requesterId} = ${session.user.id}
+      AND ${purchaseRequests.status} = 'draft'
+      AND ${draftTypeAllowed}
+  `)
 
   const itemTitle = sql`COALESCE(${products.name}, ${purchaseRequestItems.productNameFree}, 'Ítem solicitado')`
   const itemPriority = sql`CASE COALESCE(${purchaseRequestItems.urgency}, ${purchaseRequests.urgency}) WHEN 'critical' THEN 'critical' WHEN 'high' THEN 'high' ELSE 'normal' END`
@@ -741,15 +745,18 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
   // el scope va neutro.
   const approvalScope = { isGlobal: true, worksiteIds: [] as string[] }
 
+  // Una fila por solicitud (CQ-1): la página de destino decide por ítem, así que
+  // diez ítems de una solicitud eran diez filas con el mismo destino.
   if (hasPermission(session, "approvals:approve")) add("aprobaciones", sql`
-    SELECT 'purchase_request_item'::text AS source_type, ${purchaseRequestItems.id} AS source_id, 'approve'::text AS action_key,
-      'aprobaciones'::text AS module, ${purchaseRequests.code} AS code, CONCAT('Aprobar ', ${itemTitle}) AS title,
-      ${itemSubtitle} AS subtitle, ${purchaseRequests.worksiteId} AS worksite_id,
-      ${worksites.name} AS worksite_name, ${purchaseRequestItems.status} AS status, 'Necesita aprobación'::text AS status_label,
-      ${itemPriority} AS priority, false AS blocked, ${purchaseRequestItems.createdAt}::text AS created_at, LEFT((${itemDue})::text, 10) AS source_due_at,
-      ${emptyAssignee} AS native_assignee_user_id, ${emptyAssignee} AS native_assignee_name,
+    SELECT 'purchase_request'::text AS source_type, ${purchaseRequests.id} AS source_id, 'approve'::text AS action_key,
+      'aprobaciones'::text AS module, ${purchaseRequests.code} AS code, ${requestTitle("Aprobar")} AS title,
+      ''::text AS subtitle, ${requestWorksite}, 'requested'::text AS status, 'Necesita aprobación'::text AS status_label,
+      ${requestCommon},
       CONCAT('/aprobaciones?solicitud=', ${purchaseRequests.id}) AS href, 'Aprobar o rechazar'::text AS cta_label
-    ${itemBase} AND ${purchaseRequestItems.status} = 'requested'
+    FROM ${purchaseRequests}
+    INNER JOIN ${worksites} ON ${worksites.id} = ${purchaseRequests.worksiteId}
+    ${requestItems}
+    WHERE ${inScope(purchaseRequests.worksiteId)}
       AND ${approvalQueueFilter(approvalScope)}
   `)
 
@@ -1609,6 +1616,26 @@ function quickFilterSql(quick: OperationalQuickFilter, session: Session): SQL | 
   }
 }
 
+/**
+ * El trabajo de ejecución que tiene dueño nominal y ese dueño es otra persona (CQ-2, F38).
+ *
+ * Un solo predicado para la lista, el desglose «Mías / Del equipo» y el contador del menú: así el número del
+ * rail es el de «Mías». Sólo cubre filas de EJECUCIÓN (CAPA por hacer, inspección por ejecutar, documento por
+ * renovar, MIPER y PDTP); revisar, verificar, aprobar o comprar son etapas de todo el que tenga el permiso y
+ * nunca pasan a «Del equipo». `assigneeColumn` cambia según la consulta: la proyección usa `assignee_user_id`
+ * y la unión cruda `native_assignee_user_id`.
+ */
+function teamRowSql(session: Session, assigneeColumn: "assignee_user_id" | "native_assignee_user_id"): SQL {
+  const assignee = sql.raw(assigneeColumn)
+  // COALESCE: un `status` nulo no debe sacar la fila de «Mías» y de «Del equipo» a la vez (NOT NULL).
+  return sql`COALESCE(${assignee} IS NOT NULL AND ${assignee} <> ${session.user.id} AND (
+    (source_type = 'capa' AND status IN ('pending', 'in_progress', 'reopened'))
+    OR (source_type = 'inspection' AND action_key = 'execute')
+    OR (source_type = 'sst_document' AND action_key = 'renew')
+    OR source_type IN ('miper_occurrence', 'pdtp_activity', 'pdtp_scheduled_instance', 'pdtp_obligation')
+  ), false)`
+}
+
 /** Filtros explícitos, sin el chip rápido: la base de los contadores. */
 function queueScopeFilterSql(filters: OperationalQueueFilters): SQL {
   const clauses: SQL[] = [sql`true`]
@@ -1645,6 +1672,8 @@ type OperationalQueueSqlRow = {
   blocked: number | string
   unassigned: number | string
   mine: number | string
+  view_mine: number | string
+  other_count: number | string
   module_counts: unknown
   modules: unknown
   worksites: unknown
@@ -1659,7 +1688,10 @@ async function getOperationalWorkQueuePage(
   sourceBranches: OperationalSourceBranch[],
 ): Promise<Omit<OperationalQueueResult, "sourceErrors" | "refreshedAt">> {
   const sources = unionOperationalSourceBranches(sourceBranches)
-  const filter = queueFilterSql(filters, session)
+  // «Mías» por defecto (D1): oculta el trabajo de ejecución asignado a otra persona, en la lista y en los chips.
+  const team = teamRowSql(session, "assignee_user_id")
+  const viewFilter = filters.view === "team" ? sql`true` : sql`NOT ${team}`
+  const filter = sql`${queueFilterSql(filters, session)} AND ${viewFilter}`
   // Los contadores de los chips se cuentan sobre `scoped` (todo menos el chip),
   // así cada chip anuncia lo que entregaría si se lo pulsara.
   const scopeFilter = queueScopeFilterSql(filters)
@@ -1685,7 +1717,7 @@ async function getOperationalWorkQueuePage(
         COALESCE(source.source_due_at, '9999-12-31') AS due_sort
       FROM source_items AS source
     ), scoped AS (
-      SELECT * FROM enriched WHERE ${scopeFilter}
+      SELECT * FROM enriched WHERE ${scopeFilter} AND ${viewFilter}
     ), filtered AS (
       SELECT * FROM enriched WHERE ${filter}
     ), paginated AS (
@@ -1700,6 +1732,8 @@ async function getOperationalWorkQueuePage(
       ${quickCount("blocked")} AS blocked,
       ${quickCount("unassigned")} AS unassigned,
       ${quickCount("mine")} AS mine,
+      (SELECT COUNT(*) FILTER (WHERE NOT ${team})::int FROM enriched WHERE ${scopeFilter}) AS view_mine,
+      (SELECT COUNT(*) FILTER (WHERE ${team})::int FROM enriched WHERE ${scopeFilter}) AS other_count,
       COALESCE((SELECT jsonb_object_agg(module, module_count) FROM (SELECT module, COUNT(*)::int AS module_count FROM filtered GROUP BY module) module_summary), '{}'::jsonb) AS module_counts,
       COALESCE((SELECT jsonb_agg(module ORDER BY module) FROM (SELECT DISTINCT module FROM enriched) module_options), '[]'::jsonb) AS modules,
       COALESCE((SELECT jsonb_agg(jsonb_build_object('id', worksite_id, 'name', worksite_name) ORDER BY worksite_name) FROM (SELECT DISTINCT worksite_id, worksite_name FROM enriched) worksite_options), '[]'::jsonb) AS worksites,
@@ -1731,6 +1765,8 @@ async function getOperationalWorkQueuePage(
       blocked: Number(row.blocked ?? 0),
       unassigned: Number(row.unassigned ?? 0),
       mine: Number(row.mine ?? 0),
+      viewMine: Number(row.view_mine ?? 0),
+      otherCount: Number(row.other_count ?? 0),
       moduleCounts: parseJsonColumn<OperationalQueueResult["summary"]["moduleCounts"]>(row.module_counts, {}),
     },
     filterOptions: {
@@ -1944,6 +1980,7 @@ export async function getOperationalWorkCounts(session: Session): Promise<Operat
         COUNT(*) FILTER (WHERE source_type = 'mant_work_order')::int AS ot,
         COUNT(*) FILTER (WHERE source_type = 'mant_parts_note')::int AS notas
       FROM (${unionOperationalSourceBranches(list)}) AS operational_work_count
+      WHERE NOT ${teamRowSql(session, "native_assignee_user_id")}
     `)
     const row = firstRow<NonNullable<CountRow>>(result)
     return { total: Number(row?.total ?? 0), ot: Number(row?.ot ?? 0), notas: Number(row?.notas ?? 0) }
@@ -2026,6 +2063,7 @@ export function parseOperationalQueueFilters(input: Record<string, string | stri
     priority: priority && allowedPriorities.includes(priority as WorkPriority) ? priority as WorkPriority : "all",
     quick: quick && allowedQuick.includes(quick as OperationalQuickFilter) ? quick as OperationalQuickFilter : "all",
     sort: sort && allowedSort.includes(sort as OperationalSort) ? sort as OperationalSort : DEFAULT_QUEUE_SORT,
+    view: take("vista") === "equipo" ? "team" : "mine",
     cursor: take("cursor"),
   }
 }

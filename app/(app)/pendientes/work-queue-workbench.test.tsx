@@ -31,7 +31,7 @@ const { WorkQueueWorkbench } = await import("./work-queue-workbench")
 const EMPTY_RESULT: OperationalQueueResult = {
   items: [],
   total: 0,
-  summary: { all: 0, critical: 0, overdue: 0, today: 0, blocked: 0, unassigned: 0, mine: 0, moduleCounts: {} },
+  summary: { all: 0, critical: 0, overdue: 0, today: 0, blocked: 0, unassigned: 0, mine: 0, viewMine: 0, otherCount: 0, moduleCounts: {} },
   filterOptions: { modules: [], worksites: [], statuses: [] },
   nextCursor: null,
   sourceErrors: [],
