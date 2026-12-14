@@ -6,6 +6,8 @@ import {
   CAPA_RECONCILIATION_LABELS,
   CAPA_SOURCE_LABELS,
   capaChangeTypeLabel,
+  capaNextStep,
+  capaVerificationConflict,
   capaEffectivenessLabel,
   capaOverdueText,
   capaPriorityLabel,
@@ -13,6 +15,7 @@ import {
   capaSourceDisplay,
   capaSourceLabel,
 } from "./capa"
+import { assertCapaTransition } from "@/lib/services/prevention-capa"
 
 const RAW = /^[a-z_]+$/
 
@@ -54,5 +57,33 @@ describe("etiquetas de CAPA", () => {
     expect(capaOverdueText("in_progress", "2026-06-24", "2026-06-25")).toBe("plazo vencido hace 1 día")
     expect(capaOverdueText("pending", "2026-06-25", "2026-06-25")).toBeNull()
     expect(capaOverdueText("closed", "2026-01-01", "2026-06-25")).toBeNull()
+  })
+})
+
+describe("capaNextStep y capaVerificationConflict", () => {
+  const order = ["pending", "reopened", "in_progress", "pending_verification", "verified"] as const
+  const base = { creatorUserId: "c", responsibleUserId: "r", completedByUserId: "k", actorUserId: "a" }
+
+  it("cada paso lo permite assertCapaTransition con exactamente su permiso, y no sin él", () => {
+    for (const status of order) {
+      const step = capaNextStep(status)!
+      const args = {
+        fromStatus: status, toStatus: step.to, priority: "medium", evidenceRequired: false, evidenceCount: 0,
+        creatorUserId: "c", actorUserId: "a", effectivenessStatus: "effective" as const, effectivenessAssessment: "Eficaz en terreno",
+      }
+      expect(() => assertCapaTransition({ ...args, permissions: [step.permission] })).not.toThrow()
+      expect(() => assertCapaTransition({ ...args, permissions: [] })).toThrow()
+    }
+    expect(capaNextStep("closed")).toBeNull()
+    expect(capaNextStep("cancelled")).toBeNull()
+  })
+
+  it("verificar: sin conflicto, bloqueo, motivo faltante, override y PPA exenta", () => {
+    const ov = ["prevention:capa:override_segregation"]
+    expect(capaVerificationConflict({ ...base, permissions: [] })).toBeNull()
+    expect(capaVerificationConflict({ ...base, actorUserId: "r", permissions: [] })).toBe("blocked")
+    expect(capaVerificationConflict({ ...base, actorUserId: "r", permissions: ov, segregationExceptionReason: "corto" })).toBe("needs_reason")
+    expect(capaVerificationConflict({ ...base, actorUserId: "r", permissions: ov, segregationExceptionReason: "motivo suficiente" })).toBeNull()
+    expect(capaVerificationConflict({ ...base, actorUserId: "c", permissions: [], sourceType: "ppa" })).toBeNull()
   })
 })

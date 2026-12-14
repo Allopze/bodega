@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { nanoid } from "@/lib/id"
+import { readClientSubmissionId } from "@/lib/services/client-submission"
 
 /**
  * Id del envío de un formulario que mueve stock (`lib/services/client-submission.ts`).
@@ -26,6 +27,15 @@ export function useClientSubmissionId() {
     stamp(formData: FormData) {
       current.current ??= nanoid()
       formData.set("clientSubmissionId", current.current)
+    },
+    /** El id en uso, o `null` si aún no se estampó: es lo que se guarda en el borrador local. */
+    peek(): string | null {
+      return current.current
+    },
+    /** Retoma el id de un borrador restaurado (mismo registro tras recargar). Ignora uno malformado o si ya hay uno en uso. */
+    adopt(id: string | null | undefined) {
+      const valid = readClientSubmissionId(id)
+      if (valid) current.current ??= valid
     },
     /** El registro quedó confirmado: el próximo envío es otro registro. */
     rotate() {

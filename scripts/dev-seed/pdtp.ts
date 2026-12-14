@@ -44,7 +44,8 @@ export async function seedPdtp(context: SeedContext): Promise<SeedResult> {
   // ── Obligaciones ──────────────────────────────────────────────────────────
   const obligationCount = await countRows(sql, "pdtp_obligations")
   if (obligationCount < 6) {
-    const rows: (typeof schema.pdtpObligations.$inferInsert)[] = activities.slice(0, 8).map((activity, index) => {
+    const rows: (typeof schema.pdtpObligations.$inferInsert)[] = Array.from({ length: 8 }, (_, index) => {
+      const activity = activities[index % activities.length]!
       const status = index < 4 ? "pending" : index < 6 ? "overdue" : "completed"
       return {
         id: devId("pdtp-obligation", index + 1),
