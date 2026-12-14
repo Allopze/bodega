@@ -329,6 +329,12 @@ describe("EPP approval gating (MISS-04)", () => {
     expect(mockApproveItem).toHaveBeenCalled()
   })
 
+  it("NP-11 (F72): aprobar un ítem dice en qué solicitud, porque el ítem sale de la lista al revalidar", async () => {
+    mockRequirePermission.mockResolvedValueOnce(makeSession({ roles: ["administrador"] }))
+    mockFindFirstItem.mockResolvedValueOnce(makeEppItemBefore())
+    expect((await approveItemAction(prevState, makeFormData())).message).toBe("Ítem aprobado en SOL-EPP")
+  })
+
   it("approveItemAction: allows non-EPP approval by any role with permission", async () => {
     mockRequirePermission.mockResolvedValueOnce(makeSession({ roles: ["prevencionista"] }))
     // makeItemBefore() returns a request without requestType (no "epp")
@@ -602,6 +608,24 @@ describe("bulkApproveRequestAction", () => {
       "user-1",
       expect.objectContaining({ userEmail: "admin@test.cl", roleContext: "administrador" }),
     )
+  })
+
+  it("NP-11 (F72): el aviso nombra la solicitud, o cuántas fueron si la selección cruza varias", async () => {
+    const scoped = (id: string, code: string) => makeScopedItem({ id, request: { worksiteId: "ws-1", requestType: "epp", code } })
+    mockRequirePermission.mockResolvedValueOnce(makeSession())
+    mockBulkApproveItems.mockResolvedValueOnce({ approved: 2 })
+    mockFindManyItems.mockResolvedValueOnce([scoped("item-1", "SOL-0001"), scoped("item-2", "SOL-0001")])
+    expect((await bulkApproveRequestAction(prevState, makeBulkFormData(["item-1", "item-2"]))).message).toBe("2 ítems aprobados en SOL-0001")
+
+    mockRequirePermission.mockResolvedValueOnce(makeSession())
+    mockBulkApproveItems.mockResolvedValueOnce({ approved: 1 })
+    mockFindManyItems.mockResolvedValueOnce([scoped("item-1", "SOL-0001")])
+    expect((await bulkApproveRequestAction(prevState, makeBulkFormData(["item-1"]))).message).toBe("1 ítem aprobado en SOL-0001")
+
+    mockRequirePermission.mockResolvedValueOnce(makeSession())
+    mockBulkApproveItems.mockResolvedValueOnce({ approved: 2 })
+    mockFindManyItems.mockResolvedValueOnce([scoped("item-1", "SOL-0001"), scoped("item-2", "SOL-0002")])
+    expect((await bulkApproveRequestAction(prevState, makeBulkFormData(["item-1", "item-2"]))).message).toBe("2 ítems aprobados en 2 solicitudes")
   })
 
   it("propagates a service error from bulkApproveItems", async () => {

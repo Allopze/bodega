@@ -22,6 +22,7 @@ import {
 import type { ActionState } from "@/lib/validation/operations"
 import { canApproveEpp, DISPATCH_DECIDER_ROLES } from "./roles"
 import { safeActionMessage } from "@/lib/action-error"
+import { pluralize } from "@/lib/utils"
 
 const REVALIDATE = "/aprobaciones"
 
@@ -150,7 +151,8 @@ export async function approveItemAction(
     }, decision)
     revalidateOperationalViews([REVALIDATE, `/solicitudes/${itemBefore.request.id}`])
 
-    return { ok: true, message: "Ítem aprobado" }
+    // NP-11 (F72): el aviso dice de qué solicitud, porque el ítem sale de la lista al revalidar y no queda nada más que confirme.
+    return { ok: true, message: `Ítem aprobado en ${itemBefore.request.code}` }
   } catch (e) {
     logger.error("[approveItemAction]", e)
     return { ok: false, message: safeActionMessage(e, "Error al aprobar ítem") }
@@ -197,7 +199,7 @@ export async function rejectItemAction(
     })
     revalidateOperationalViews([REVALIDATE, `/solicitudes/${itemBefore.request.id}`])
 
-    return { ok: true, message: "Ítem rechazado" }
+    return { ok: true, message: `Ítem rechazado en ${itemBefore.request.code}` }
   } catch (e) {
     logger.error("[rejectItemAction]", e)
     return { ok: false, message: safeActionMessage(e, "Error al rechazar ítem") }
@@ -324,7 +326,10 @@ export async function bulkApproveRequestAction(
   }
 
   revalidateOperationalViews([REVALIDATE])
-  return { ok: true, message: `${approved} ítem(s) aprobado(s)` }
+  // NP-11 (F72): con una sola solicitud se nombra su código; con varias, cuántas fueron.
+  const requestCodes = [...new Set(scopedItems.flatMap((item) => (item.request.code ? [item.request.code] : [])))]
+  const where = requestCodes.length === 0 ? "" : requestCodes.length === 1 ? ` en ${requestCodes[0]}` : ` en ${requestCodes.length} solicitudes`
+  return { ok: true, message: `${approved} ${pluralize(approved, "ítem aprobado", "ítems aprobados")}${where}` }
 }
 
 // ── Set delivery mode (dispatch route) on a request ───────────────────────────
