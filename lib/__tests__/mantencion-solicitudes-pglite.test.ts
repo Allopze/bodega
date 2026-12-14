@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
-import { asc, eq } from "drizzle-orm"
+import { and, asc, eq } from "drizzle-orm"
 import type { Session } from "next-auth"
 import path from "node:path"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -167,6 +167,23 @@ describe("pedir una OT desde la app", () => {
     await send(IDS.mecBio, payload)
     await settle()
     expect(await notices("mant_ot_created")).toHaveLength(1)
+  })
+
+  it("si quien pide era el único que asigna OT en la faena, el aviso sube a la jefatura global en vez de perderse", async () => {
+    // Un mecánico con permiso de asignar OT sólo en su faena: él es el único dueño local. Sin sacarlo ANTES de elegir nivel, el aviso
+    // quedaba sin destinatario (se le quitaba a él al final y no escalaba).
+    const [perm] = await testDb.select({ id: schema.permissions.id }).from(schema.permissions).where(eq(schema.permissions.name, "mant:ot:manage"))
+    const permissionId = perm?.id ?? "perm-ot-manage-test"
+    if (!perm) await testDb.insert(schema.permissions).values({ id: permissionId, name: "mant:ot:manage", module: "mant", description: "mant:ot:manage" })
+    await testDb.insert(schema.userPermissions).values({ userId: IDS.mecBio2, permissionId }).onConflictDoNothing()
+    try {
+      const first = await send(IDS.mecBio2, parsed())
+      if (!first.body.ok) throw new Error("se esperaba éxito")
+      await vi.waitFor(async () => expect((await notices("mant_ot_created")).length).toBeGreaterThan(0))
+      expect((await notices("mant_ot_created")).map((notice) => notice.userId)).toEqual([IDS.jefe])
+    } finally {
+      await testDb.delete(schema.userPermissions).where(and(eq(schema.userPermissions.userId, IDS.mecBio2), eq(schema.userPermissions.permissionId, permissionId)))
+    }
   })
 
   it("el reenvío (la respuesta se perdió) deja UNA fila, UNA OT y devuelve siempre el mismo folio", async () => {
@@ -408,7 +425,7 @@ describe("pedir corrección de un registro firmado", () => {
     expect(record).toMatchObject({ status: "vigente", review: "pendiente" })
   })
 
-  it("el reenvío no repite fila ni aviso, y pedir lo mismo de nuevo mientras el primero sigue abierto tampoco", async () => {
+  it("el reenvío no repite fila ni aviso, y pedir lo mismo con otro id mientras el primero sigue abierto se rechaza con su motivo", async () => {
     await insertRecord(R)
     const payload = correction({ type: "record", id: R })
     const first = await send(IDS.mecBio, payload)
@@ -416,9 +433,9 @@ describe("pedir corrección de un registro firmado", () => {
     if (!first.body.ok || !again.body.ok) throw new Error("se esperaba éxito")
     expect([first.body.duplicate, again.body.duplicate]).toEqual([false, true])
     expect(again.body.receivedAt).toBe(first.body.receivedAt)
-    // Otro envío (otro id) del mismo pedido sobre el mismo registro: ya hay uno abierto.
+    // Otro pedido (otro id) sobre el mismo registro con el primero abierto: no se descarta su texto en silencio, se avisa.
     const other = await send(IDS.mecBio, correction({ type: "record", id: R }))
-    expect(other).toMatchObject({ status: 200, body: { ok: true, duplicate: true } })
+    expect(other).toMatchObject({ status: 409, body: { ok: false, field: "target", message: "Ya pediste corregir esto; espera a que jefatura lo resuelva." } })
     await settle()
     expect(await requests()).toHaveLength(1)
     expect(await notices("mant_correction_requested")).toHaveLength(1)
@@ -503,8 +520,8 @@ describe("pedir corrección del ingreso a taller", () => {
     const [row] = await correctionRows(IDS.jefe)
     expect(row).toMatchObject({ title: "Corregir el ingreso de KA-135", code: order!.folio, href: `/mantencion/ot/${orderId}`, ctaLabel: "Abrir orden" })
 
-    // Pedirlo otra vez mientras sigue abierto no repite nada.
-    expect(await send(IDS.mecBio, correction({ type: "entry", id: orderId }))).toMatchObject({ status: 200, body: { ok: true, duplicate: true } })
+    // Pedirlo otra vez (otro id) mientras sigue abierto se rechaza y no repite nada.
+    expect(await send(IDS.mecBio, correction({ type: "entry", id: orderId }))).toMatchObject({ status: 409, body: { ok: false, message: "Ya pediste corregir esto; espera a que jefatura lo resuelva." } })
     expect(await requests()).toHaveLength(1)
 
     // La jefatura corrige el ingreso: el pedido se cierra solo y la cola queda limpia.

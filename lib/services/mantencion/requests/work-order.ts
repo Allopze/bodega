@@ -22,7 +22,7 @@ import { dispatchRequestNotifications, type RequestNotificationPlan } from "./no
  * conseguirla.
  *
  * La OT nace «por asignar» (`solicitada`), a nombre de quien la pide, como una correctiva con su falla; la jefatura que asigna
- * la ve con un aviso y con quien la pidió ya sugerido (`mant_mechanic_requests.requested_by_user_id`). El pedido y la OT se
+ * la ve con un aviso; la OT queda a nombre de quien la pide (`mant_mechanic_requests.requested_by_user_id`) y la jefatura elige a quién asignar. El pedido y la OT se
  * escriben en la MISMA transacción, y el aviso sale cuando ya se confirmó.
  *
  * Idempotente por `id` (la PK de `mant_mechanic_requests`, que además es la `client_request_id` de la OT): el mismo pedido enviado

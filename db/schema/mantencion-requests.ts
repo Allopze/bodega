@@ -15,8 +15,8 @@ import { mantWorkOrders } from "./mantencion-work-orders"
  *
  * Dos clases de pedido:
  * - `work_order`: «Avisar a mi jefatura». El mecánico no tiene `mant:ot:create`; en vez de pedirla de palabra, la OT nace
- *   «por asignar» con su equipo y su línea de texto (`work_order_id`), y `requested_by_user_id` es quien la pide: la jefatura
- *   la ve preasignada a él.
+ *   «por asignar» con su equipo y su línea de texto (`work_order_id`), y `requested_by_user_id` es quien la pide: la OT queda a
+ *   nombre de quien la pide; la jefatura elige a quién asignar.
  * - `correction`: «Pedir corrección» de algo que ya envió y no puede editar (un registro firmado, el ingreso de una OT o una
  *   nota de pedido). `target_type` y `target_id` dicen qué (para `entry`, el id de la OT); `text` es el motivo.
  *

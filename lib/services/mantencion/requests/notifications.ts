@@ -12,7 +12,7 @@ import { resolveWorksiteOwners, type NoticeOwnerRule } from "@/lib/services/noti
  * cada pedido: quien puede resolverlo en la faena del destino, con la misma regla de dueño que su fila de «Mis pendientes»
  * (`NOTICE_OWNER_RULES`). Las funciones del pedido sólo arman un plan DENTRO de la transacción; el envío ocurre DESPUÉS del
  * commit (`dispatchRequestNotifications`), porque las notificaciones escriben por el `db` global y enviarlas adentro las
- * dejaría vivas aunque la transacción se revirtiera. El mecánico que pide nunca se avisa a sí mismo.
+ * dejaría vivas aunque la transacción se revirtiera. El mecánico que pide nunca se avisa a sí mismo: se saca ANTES de decidir el nivel, así que si era el único dueño local el aviso sube al global.
  *
  * | Pedido                | Tipo de aviso               | Le llega a                                     | Enlace       | Dedupe                     |
  * |-----------------------|-----------------------------|------------------------------------------------|--------------|----------------------------|
@@ -91,7 +91,7 @@ function ruleOf(plan: RequestNotificationPlan): NoticeOwnerRule {
 }
 
 async function recipients(plan: RequestNotificationPlan): Promise<string[]> {
-  const owners = await resolveWorksiteOwners(ruleOf(plan), plan.worksiteId, { exclude: [plan.actorUserId] })
+  const owners = await resolveWorksiteOwners(ruleOf(plan), plan.worksiteId, { excludeBeforeLevel: [plan.actorUserId] })
   if (owners.length === 0) return []
   // Una cuenta dada de baja no recibe avisos ni correos (los titulares ya vienen activos; se vuelve a mirar por si cambió en el entretanto).
   const rows = await db.select({ id: users.id }).from(users).where(and(inArray(users.id, owners), eq(users.isActive, true)))

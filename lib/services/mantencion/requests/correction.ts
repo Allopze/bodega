@@ -20,8 +20,8 @@ import { dispatchRequestNotifications, type RequestNotificationPlan } from "./no
  *
  * Ventana: un registro admite el pedido hasta que está «revisado» (D27); el ingreso, mientras la OT siga en taller; la nota, mientras
  * siga abierta con líneas por resolver. Sólo lo propio: el registro que firmó o ejecutó, la OT que tiene asignada, la nota que pidió;
- * lo demás responde como si no existiera. Idempotente por `id` (como todo pedido) y, además, por destino: pedir dos veces lo
- * mismo mientras el primero sigue abierto no repite el aviso ni deja otra fila (`openOwnRequest`).
+ * lo demás responde como si no existiera. Idempotente por `id` (como todo pedido) y, además, por destino: pedir lo
+ * mismo con otro id mientras el primero sigue abierto se rechaza (409): no repite el aviso ni deja otra fila (`openOwnRequest`).
  *
  * Orden de bloqueo: el destino se bloquea (registro `FOR UPDATE`; OT con su equipo antes, como toda escritura de la OT; nota `FOR SHARE`)
  * para serializar el pedido contra la acción de jefatura que lo cierra: con el registro bloqueado, el pedido no se cruza con quien lo
@@ -163,7 +163,9 @@ async function createInTransaction(tx: Tx, payload: SyncCorrectionRequest, conte
   const raced = await findAppliedRequest(tx, payload.id)
   if (raced) return { outcome: appliedOutcome(payload, raced, viewer.userId) }
   const open = await openOwnRequest(tx, viewer.userId, target)
-  if (open) return { outcome: { status: 200, body: { ok: true, id: payload.id, kind: "correction", receivedAt: toIso(open.createdAt), duplicate: true } } }
+  // Un pedido NUEVO (otro id) sobre lo mismo con el primero abierto no se descarta en silencio: su texto no llegaría a nadie. El
+  // reintento del mismo id ya se contestó arriba (`findAppliedRequest`) como 200 `duplicate`.
+  if (open) return { outcome: refuse(409, "Ya pediste corregir esto; espera a que jefatura lo resuelva.", TARGET_ID_FIELD) }
 
   const [row] = await tx.insert(mantMechanicRequests).values({
     id: payload.id,
