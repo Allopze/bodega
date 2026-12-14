@@ -22,6 +22,7 @@ import { nextCodeTx } from "@/lib/code-sequences"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
 import { getUserIdsWithPermissionForWorksite } from "@/lib/services/notification-targeting"
+import { resolveWorksiteOwners } from "@/lib/services/notification-owners"
 import { notifyManyUser } from "@/lib/services/notifications"
 import {
   assertLiftingPlanReady,
@@ -164,7 +165,7 @@ async function notifyPermitTransition(permit: PermitRow, toStatus: string, actor
 
   if (toStatus === "pending_approval") {
     // Un fallo de lectura no tumba la transición ya confirmada: sin destinatarios, no hay aviso.
-    const approvers = await getUserIdsWithPermissionForWorksite("prevention:permits:approve", permit.worksiteId)
+    const approvers = await resolveWorksiteOwners("permit_approve", permit.worksiteId)
       .catch((error) => { logger.error({ err: error }, "[permits] no se pudo notificar (permiso por aprobar)"); return [] })
     // Quien solicitó no puede aprobar su propio permiso (segregación).
     const targets = exceptActor(approvers).filter((id) => id !== permit.requestedByUserId)
