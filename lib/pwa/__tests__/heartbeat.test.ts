@@ -279,6 +279,19 @@ describe("syncAllPending: failureKind y aviso", () => {
     expect(summarizePpaQueue([saved!])).toMatchObject({ failed: 1, pending: 0 })
   })
 
+  it("un «no acredita la faena» olvida el enlace recordado sólo si es el que llevaba el ítem rechazado", async () => {
+    submit.mockResolvedValue({ ok: false, message: "El enlace no acredita la faena" })
+    // Ítem encolado con un enlace viejo, cuando el teléfono ya recuerda otro válido: el nuevo se conserva.
+    localStorage.setItem("chome:pwa-accredited:ppa", "ws-1|token-nuevo")
+    await enqueuePpa({ a: 1, accessToken: "token-viejo" })
+    await syncAllPending()
+    expect(localStorage.getItem("chome:pwa-accredited:ppa")).toBe("ws-1|token-nuevo")
+    // Si el rechazado es justo el recordado, se olvida: no se vuelve a ofrecer el modo manual con él.
+    await enqueuePpa({ a: 2, accessToken: "token-nuevo" })
+    await syncAllPending()
+    expect(localStorage.getItem("chome:pwa-accredited:ppa")).toBeNull()
+  })
+
   it("un payload con la forma antigua también es un rechazo", async () => {
     shape.ok = false
     const item = await enqueuePpa({ a: 1 })

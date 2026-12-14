@@ -63,8 +63,9 @@ export function useRutIdentity<T>({
     [clearMatchedOnEdit, matched],
   )
 
-  const verifyRut = React.useCallback(async () => {
-    if (!rut || verifying) return
+  /** `true` si el RUT quedó verificado: «Continuar» lo usa para seguir sin otro toque (PPA-3). */
+  const verifyRut = React.useCallback(async (): Promise<boolean> => {
+    if (!rut || verifying) return false
     setVerifying(true)
     setMatched(null)
     onBeforeVerify?.()
@@ -74,12 +75,14 @@ export function useRutIdentity<T>({
         setMatched(result.matched)
         if (announceSuccess) toast.success(messages?.success ?? "Identidad verificada")
         await onMatched?.(result.matched)
-      } else {
-        toast.error(result.message ?? messages?.notFound ?? "No se encontró el trabajador.")
+        return true
       }
+      toast.error(result.message ?? messages?.notFound ?? "No se encontró el trabajador.")
+      return false
     } catch {
       const fallback = messages?.error
       toast.error(typeof fallback === "function" ? fallback() : (fallback ?? "Error al verificar el RUT"))
+      return false
     } finally {
       setVerifying(false)
     }
@@ -94,5 +97,11 @@ export function useRutIdentity<T>({
     setMatched(null)
   }, [])
 
-  return { rut, setRut: updateRut, verifying, matched, verify: verifyRut, clear, resetMatch }
+  /** Repone RUT y match guardados (borrador de la pestaña), sin pasar por el servidor. */
+  const restore = React.useCallback((restoredRut: string, restoredMatch: T | null) => {
+    setRut(restoredRut)
+    setMatched(restoredMatch)
+  }, [])
+
+  return { rut, setRut: updateRut, verifying, matched, verify: verifyRut, clear, resetMatch, restore }
 }

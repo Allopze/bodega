@@ -20,6 +20,12 @@ export const PPA_TIPO_TRABAJO_OPTIONS = (Object.entries(CARGO_KEYS) as [CargoKey
 
 export const PPA_TIPO_TRABAJO_KEYS = PPA_TIPO_TRABAJO_OPTIONS.map((o) => o.value)
 
+/**
+ * A quién aplica el PPA, dicho como lo diría el trabajador (F22, decisión 13-12): sólo estos tres cargos, así que no hay
+ * «Otra tarea». Va en la portada y sobre «¿Qué trabajo voy a realizar?» para que nadie elija la opción que más se parece.
+ */
+export const PPA_AUDIENCE_NOTICE = "Este PPA es para conductores y operadores de maquinaria pesada"
+
 export function tipoTrabajoLabel(key: string): string {
   return (CARGO_KEYS as Record<string, string>)[key] ?? key
 }

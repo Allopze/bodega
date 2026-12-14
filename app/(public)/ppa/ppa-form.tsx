@@ -6,6 +6,8 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { PPA_STOP_REASON_LABELS, isTareaCritica } from "@/lib/ppa/types"
 import { validateRiskStep } from "@/lib/ppa/step-validation"
 import { OfflineBanner } from "@/components/pwa/offline-banner"
+import { LocalDraftNotice } from "@/components/pwa/local-draft-notice"
+import { clearLocalFormDraft } from "@/lib/pwa/local-form-draft"
 import { OfflineSavedMessage } from "./offline-saved"
 import { usePpaForm } from "./ppa-form.hooks"
 import { PpaDecisionStep, PpaIdentityStep, PpaRiskControlsStep } from "./ppa-form-steps"
@@ -30,7 +32,8 @@ function PpaFormInner(props: PpaFormProps & { onRequestNewSubmission: () => void
     rutSearch, setRutSearch,
     searchingWorker,
     matchedWorker,
-    manual,
+    manual, manualAllowed, lockWorksite,
+    draftStatus, draftSavedAt,
     workerName, setWorkerName,
     workerRut, setWorkerRut,
     workerCompany, setWorkerCompany,
@@ -44,7 +47,7 @@ function PpaFormInner(props: PpaFormProps & { onRequestNewSubmission: () => void
     comp, setComp,
     confirmOpen, setConfirmOpen,
     stopReasons, pending,
-    resolvedWorksiteName, online, savedOffline,
+    resolvedWorksiteName, online, savedOffline, savedSubmissionId,
     err,
     handleVerifyRut, onSubmit, toggleManual, doSubmit, resetIdentity,
   } = usePpaForm(props)
@@ -65,10 +68,17 @@ function PpaFormInner(props: PpaFormProps & { onRequestNewSubmission: () => void
     requestAnimationFrame(() => document.getElementById(targetId)?.focus())
   }
 
-  function nextStep() {
+  async function nextStep() {
     if (step === 1) {
-      if (!worksiteId) return showStepError("Selecciona o verifica la faena antes de continuar.", manual ? "worksite" : "rutSearch")
-      if (manual ? !workerName.trim() : !matchedWorker) return showStepError("Identifica a la persona que realizará la tarea.", manual ? "wname" : "rutSearch")
+      if (searchingWorker) return // verificación en curso: no es un fallo
+      // PPA-3: con el RUT escrito y sin verificar, «Continuar» lo verifica; el éxito ya fija persona y faena.
+      // Si falla, la verificación ya dijo por qué (aviso): no se repite como error del paso.
+      if (!manual && !matchedWorker && rutSearch.trim() && online) {
+        if (!(await handleVerifyRut())) return document.getElementById("rutSearch")?.focus()
+      } else {
+        if (!worksiteId) return showStepError("Selecciona o verifica la faena antes de continuar.", manual ? "worksite" : "rutSearch")
+        if (manual ? !workerName.trim() : !matchedWorker) return showStepError("Identifica a la persona que realizará la tarea.", manual ? "wname" : "rutSearch")
+      }
       if (!tipoTrabajo) return showStepError("Selecciona el trabajo que vas a realizar.", "tipo")
     }
     if (step === 2) {
@@ -87,19 +97,32 @@ function PpaFormInner(props: PpaFormProps & { onRequestNewSubmission: () => void
   // El submit offline muestra la confirmación inline en vez de navegar — ver
   // el comentario de showOfflineSaved() en ppa-form.hooks.ts para el porqué.
   if (savedOffline) {
-    return <OfflineSavedMessage onRequestNew={onRequestNewSubmission} />
+    return <OfflineSavedMessage onRequestNew={onRequestNewSubmission} submissionId={savedSubmissionId ?? undefined} />
   }
 
   return (
     <form onSubmit={(event) => {
       if (step < 3) {
         event.preventDefault()
-        nextStep()
+        void nextStep()
         return
       }
       onSubmit(event)
     }} className="flex flex-col gap-6">
       <OfflineBanner />
+      {draftStatus === "saved" && (
+        <div className="flex items-center justify-between gap-2">
+          <LocalDraftNotice status={draftStatus} savedAt={draftSavedAt} />
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => { clearLocalFormDraft("ppa", "session"); onRequestNewSubmission() }}
+          >
+            Empezar de nuevo
+          </Button>
+        </div>
+      )}
       <nav aria-label="Progreso del PPA" className="sticky top-2 z-10 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-[var(--shadow-card)]">
         <ol className="grid grid-cols-3 gap-1">
           {[
@@ -126,6 +149,8 @@ function PpaFormInner(props: PpaFormProps & { onRequestNewSubmission: () => void
 
       {step === 1 && (
         <PpaIdentityStep
+          manualAllowed={manualAllowed}
+          lockWorksite={lockWorksite}
           worksiteId={worksiteId}
           setWorksiteId={setWorksiteId}
           workPermitId={workPermitId}
@@ -192,7 +217,7 @@ function PpaFormInner(props: PpaFormProps & { onRequestNewSubmission: () => void
 
       <div className="sticky bottom-2 flex gap-2 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-[var(--shadow-card)]">
         {step > 1 && <Button type="button" size="lg" variant="secondary" onClick={previousStep} className="flex-1">Volver</Button>}
-        {step < 3 ? <Button type="button" size="lg" onClick={nextStep} className="flex-1">Continuar</Button> : <Button type="submit" size="lg" loading={pending} className="flex-1">{online ? "Enviar PPA" : "Guardar offline"}</Button>}
+        {step < 3 ? <Button type="button" size="lg" onClick={() => void nextStep()} className="flex-1">Continuar</Button> : <Button type="submit" size="lg" loading={pending} className="flex-1">{online ? "Enviar PPA" : "Guardar offline"}</Button>}
       </div>
 
       <ConfirmDialog

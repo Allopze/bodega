@@ -2,7 +2,7 @@
 
 import { safeActionMessage } from "@/lib/action-error"
 
-import { createPpaSubmission, findWorkerByRut } from "@/lib/services/ppa"
+import { createPpaSubmission, findWorkerByRut, verifyPpaWorksiteAccessToken } from "@/lib/services/ppa"
 import { revalidateOperationalViews } from "@/lib/services/operational-cache"
 import { ppaSubmitSchema, type ActionState } from "@/lib/validation/ppa"
 import { z } from "zod"
@@ -20,21 +20,73 @@ import { isRouteOperational } from "@/lib/services/module-toggles"
 import { cleanRut, validateRut } from "@/lib/rut"
 
 /**
- * Cuotas del envío público (S-PPA-01). Son DOS y hay que pasar las dos:
+ * Cuotas del envío público (S-PPA-01). Hay que pasar todas las que corresponden:
  *
  * - Identidad (workerId / RUT normalizado): buena para la UX, porque aísla a
  *   cada trabajador de sus compañeros tras un NAT compartido. Pero es el propio
  *   cliente quien la declara — `workerId` es opcional y libre —, así que por sí
  *   sola no limita nada: rotarla da escrituras ilimitadas sin autenticación.
- * - IP: es la única que el cliente no puede rotar. Umbral holgado a propósito
- *   (30 envíos / 5 min = 360 por hora) para que una faena entera detrás de una
- *   sola IP siga enviando, acotando igual la escritura masiva.
+ * - IP: es la única que el cliente no puede rotar. Cuenta también los envíos
+ *   exitosos (`consumeFixedWindowLimit`; `recordFailure` sólo servía cuando el
+ *   "intento" era un fallo de login).
  *
- * Ambas usan `consumeFixedWindowLimit`, que cuenta también los envíos exitosos
- * (`recordFailure` sólo servía cuando el "intento" era un fallo de login).
+ * La de IP tiene dos medidas (PPA-6, F23). Una faena entera sale a internet por
+ * una sola IP y a la hora de entrada todos envían a la vez: 30 cada 5 minutos
+ * dejaba afuera a los últimos. Pero subir el umbral para todos regalaría
+ * escritura sin autenticar. Por eso sólo sube para quien trae un enlace de faena
+ * que el SERVIDOR verificó (HMAC, sin tocar la base): es el único dato que el
+ * cliente no puede inventar, y de paso permite un techo por faena que una IP
+ * nueva no esquiva. Sin enlace (el trabajador acreditado por su RUT) rige la
+ * cuota estrecha de siempre.
+ *
+ * El techo por faena sólo existe para el enlace verificado: sobre un `worksiteId`
+ * sin verificar, cualquiera podría agotar el de otra faena.
  */
 const SUBMIT_IDENTITY_QUOTA = { maxAttempts: 5, lockMs: 15 * 60 * 1000 }
 const SUBMIT_IP_QUOTA = { maxAttempts: 30, lockMs: 5 * 60 * 1000 }
+const SUBMIT_IP_LINK_QUOTA = { maxAttempts: 150, lockMs: 5 * 60 * 1000 }
+const SUBMIT_WORKSITE_QUOTA = { maxAttempts: 300, lockMs: 5 * 60 * 1000 }
+
+/** Consultas por RUT con enlace verificado: por IP y faena, y el techo de la faena entera (misma lógica, PPA-6). */
+const LOOKUP_IP_LINK_QUOTA = { maxAttempts: 120, lockMs: 15 * 60 * 1000 }
+const LOOKUP_WORKSITE_QUOTA = { maxAttempts: 600, lockMs: 15 * 60 * 1000 }
+
+/*
+ * Mensajes de cuota agotada (F23): cada uno dice cuánto esperar y qué hacer mientras. Un trabajador al que se le acaba el
+ * margen justo al iniciar el turno no tiene a quién preguntar, y no debe quedar con «espera» como única salida.
+ */
+const MINUTES = (ms: number) => ms / 60_000
+const SUBMIT_IP_MESSAGE =
+  `Se alcanzó el límite de envíos desde esta conexión. Intenta de nuevo en ${MINUTES(SUBMIT_IP_QUOTA.lockMs)} minutos. `
+  + "Si estás en faena, abre el PPA desde el enlace o el QR de tu faena (tiene un límite mayor) o avisa a tu supervisor."
+const SUBMIT_IP_LINK_MESSAGE =
+  `Se alcanzó el límite de envíos desde esta conexión. Intenta de nuevo en ${MINUTES(SUBMIT_IP_LINK_QUOTA.lockMs)} minutos; `
+  + "si no puedes esperar, avisa a tu supervisor antes de iniciar el trabajo."
+const SUBMIT_WORKSITE_MESSAGE =
+  `Se alcanzó el límite de envíos de tu faena. Intenta de nuevo en ${MINUTES(SUBMIT_WORKSITE_QUOTA.lockMs)} minutos; `
+  + "si no puedes esperar, avisa a tu supervisor antes de iniciar el trabajo."
+const SUBMIT_IDENTITY_MESSAGE =
+  `Has enviado demasiados formularios. Por favor, intenta de nuevo en ${MINUTES(SUBMIT_IDENTITY_QUOTA.lockMs)} minutos. `
+  + "Si necesitas iniciar ya el trabajo, avisa a tu supervisor."
+const LOOKUP_IP_MESSAGE =
+  `${PUBLIC_IDENTITY_LOOKUP_QUOTA_MESSAGE} Si estás en faena, abre el PPA desde el enlace o el QR de tu faena, o pídele el enlace a tu supervisor.`
+const LOOKUP_LINK_MESSAGE =
+  `${PUBLIC_IDENTITY_LOOKUP_QUOTA_MESSAGE} Si necesitas iniciar ya el trabajo, avisa a tu supervisor.`
+
+/** La faena que el enlace del cliente acredita ante ESTE servidor, o `null` (sin enlace, con basura o sin AUTH_SECRET). */
+function verifiedWorksiteLink(worksiteId: unknown, accessToken: unknown): string | null {
+  if (typeof worksiteId !== "string" || !worksiteId) return null
+  try {
+    return verifyPpaWorksiteAccessToken(worksiteId, accessToken) ? worksiteId : null
+  } catch {
+    return null
+  }
+}
+
+/** Deja rastro de una cuota agotada: para medir cuántos envíos por IP y ventana hay en una faena grande (F23). */
+function warnQuotaExhausted(surface: "submit" | "lookup", quota: string, ip: string, worksiteId?: string) {
+  logger.warn("[ppa] cuota pública agotada", { surface, quota, ip, worksiteId })
+}
 
 /**
  * Acción PÚBLICA (sin login). El trabajador envía el PPA. No usa guardPermission:
@@ -42,7 +94,7 @@ const SUBMIT_IP_QUOTA = { maxAttempts: 30, lockMs: 5 * 60 * 1000 }
  */
 export async function submitPpaAction(
   input: z.infer<typeof ppaSubmitSchema>,
-): Promise<ActionState & { data?: { token: string; resultado: string } }> {
+): Promise<ActionState & { data?: { token: string; resultado: string }; retryable?: boolean }> {
   // Antes de la cuota y de cualquier escritura: una PWA cacheada puede seguir
   // enviando después de que el módulo se apagó (o incluso sin red hasta que
   // recupera conexión), y el layout no protege a la acción.
@@ -53,13 +105,25 @@ export async function submitPpaAction(
   const clientIp = resolveTrustedClientIp(h)
 
   // La cuota por IP se consume SIEMPRE y antes de validar: un payload basura
-  // repetido también es escritura no autenticada contra la base.
-  const ipQuota = await consumeFixedWindowLimit(`ppa-ip:${clientIp}`, SUBMIT_IP_QUOTA)
-  if (!ipQuota.allowed) {
-    return {
-      ok: false,
-      message: `Se alcanzó el límite de envíos desde esta conexión. Intenta de nuevo en ${SUBMIT_IP_QUOTA.lockMs / 60000} minutos.`,
+  // repetido también es escritura no autenticada contra la base. La medida
+  // (estrecha o de enlace) se decide con lo que el servidor puede verificar de
+  // un payload que aún no se validó: `input` es entrada del cliente sin forma
+  // garantizada, por eso se lee con cuidado.
+  const rawInput = (input ?? {}) as { worksiteId?: unknown; accessToken?: unknown }
+  const linkedWorksiteId = verifiedWorksiteLink(rawInput.worksiteId, rawInput.accessToken)
+  // `retryable`: agotar una cuota no dice nada del PPA, sólo hay que esperar; la cola sin señal no debe darlo por rechazado.
+  if (linkedWorksiteId) {
+    if (!(await consumeFixedWindowLimit(`ppa-ip-token:${clientIp}`, SUBMIT_IP_LINK_QUOTA)).allowed) {
+      warnQuotaExhausted("submit", "ip-token", clientIp, linkedWorksiteId)
+      return { ok: false, message: SUBMIT_IP_LINK_MESSAGE, retryable: true }
     }
+    if (!(await consumeFixedWindowLimit(`ppa-worksite:${linkedWorksiteId}`, SUBMIT_WORKSITE_QUOTA)).allowed) {
+      warnQuotaExhausted("submit", "worksite", clientIp, linkedWorksiteId)
+      return { ok: false, message: SUBMIT_WORKSITE_MESSAGE, retryable: true }
+    }
+  } else if (!(await consumeFixedWindowLimit(`ppa-ip:${clientIp}`, SUBMIT_IP_QUOTA)).allowed) {
+    warnQuotaExhausted("submit", "ip", clientIp)
+    return { ok: false, message: SUBMIT_IP_MESSAGE, retryable: true }
   }
 
   const parsed = ppaSubmitSchema.safeParse(input)
@@ -79,10 +143,8 @@ export async function submitPpaAction(
     || clientIp
   const identityQuota = await consumeFixedWindowLimit(`ppa:${identity}`, SUBMIT_IDENTITY_QUOTA)
   if (!identityQuota.allowed) {
-    return {
-      ok: false,
-      message: `Has enviado demasiados formularios. Por favor, intenta de nuevo en ${SUBMIT_IDENTITY_QUOTA.lockMs / 60000} minutos.`,
-    }
+    warnQuotaExhausted("submit", "identity", clientIp, linkedWorksiteId ?? undefined)
+    return { ok: false, message: SUBMIT_IDENTITY_MESSAGE, retryable: true }
   }
 
   try {
@@ -101,9 +163,14 @@ export async function submitPpaAction(
   }
 }
 
-/** Identifica al trabajador por RUT y deriva su faena (sin elegirla). */
+/**
+ * Identifica al trabajador por RUT y deriva su faena (sin elegirla). `access` es el enlace de faena con que se abrió el
+ * PPA (o el que el teléfono recuerda): sólo cambia la CUOTA, y sólo si el servidor lo verifica (PPA-6); la búsqueda y la
+ * respuesta son las mismas con o sin él.
+ */
 export async function findWorkerByRutAction(
   rut: string,
+  access?: { worksiteId: string; accessToken: string },
 ): Promise<{
   ok: boolean
   worker?: { id: string; name: string; rut: null; position: null; worksiteId: string }
@@ -132,9 +199,21 @@ export async function findWorkerByRutAction(
    */
   const h = await headers()
   const clientIp = resolveTrustedClientIp(h)
-  const lookupLimitKey = `ppa-lookup:${clientIp}`
-  if (!await consumePublicIdentityLookupQuota(lookupLimitKey)) {
-    return { ok: false, message: PUBLIC_IDENTITY_LOOKUP_QUOTA_MESSAGE }
+  // F23: con un enlace de faena verificado la cuota es por IP y faena (más ancha) y hay un techo para la faena entera;
+  // sin él rige la estrecha de siempre, que es la que acota la enumeración de RUT.
+  const linkedWorksiteId = verifiedWorksiteLink(access?.worksiteId, access?.accessToken)
+  if (linkedWorksiteId) {
+    if (!await consumePublicIdentityLookupQuota(`ppa-lookup-faena:${clientIp}:${linkedWorksiteId}`, LOOKUP_IP_LINK_QUOTA)) {
+      warnQuotaExhausted("lookup", "ip-worksite", clientIp, linkedWorksiteId)
+      return { ok: false, message: LOOKUP_LINK_MESSAGE }
+    }
+    if (!await consumePublicIdentityLookupQuota(`ppa-lookup-worksite:${linkedWorksiteId}`, LOOKUP_WORKSITE_QUOTA)) {
+      warnQuotaExhausted("lookup", "worksite", clientIp, linkedWorksiteId)
+      return { ok: false, message: LOOKUP_LINK_MESSAGE }
+    }
+  } else if (!await consumePublicIdentityLookupQuota(`ppa-lookup:${clientIp}`)) {
+    warnQuotaExhausted("lookup", "ip", clientIp)
+    return { ok: false, message: LOOKUP_IP_MESSAGE }
   }
 
   const startedAt = Date.now()

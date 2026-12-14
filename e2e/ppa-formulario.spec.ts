@@ -14,6 +14,15 @@
 import { expect, test } from "@playwright/test"
 import { continuePpaStep } from "./helpers"
 
+test.describe("PPA Digital — a quién aplica (PPA-7)", () => {
+  test("la portada y el paso 1 dicen que es para conductores y operadores de maquinaria pesada", async ({ page }) => {
+    await page.goto("/ppa")
+    await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
+    // Una línea en la cabecera y otra justo sobre «¿Qué trabajo voy a realizar?».
+    await expect(page.getByText("Este PPA es para conductores y operadores de maquinaria pesada.")).toHaveCount(2)
+  })
+})
+
 test.describe("PPA Digital — verificación de RUT", () => {
   test("RUT inválido muestra error de formato", async ({ page }) => {
     await page.goto("/ppa")
@@ -25,11 +34,28 @@ test.describe("PPA Digital — verificación de RUT", () => {
 
     // Should show format error toast
     await expect(
-      page.getByText(/RUT inválido|formato/),
+      page.getByText(/RUT debe tener 7 u 8 números/),
     ).toBeVisible({ timeout: 10_000 })
 
     // Worker should NOT be verified
     await expect(page.getByText(/Verificado:/)).not.toBeVisible()
+  })
+
+  test("RUT con dígito verificador incorrecto lo indica", async ({ page }) => {
+    await page.goto("/ppa")
+    await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
+    await page.locator("#rutSearch").fill("11111111-2")
+    await page.getByRole("button", { name: "Verificar" }).click()
+    await expect(page.getByText(/dígito verificador/).first()).toBeVisible({ timeout: 10_000 })
+  })
+
+  test("Enter en el RUT verifica sin avanzar de paso", async ({ page }) => {
+    await page.goto("/ppa")
+    await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
+    await page.locator("#rutSearch").fill("11111111-2")
+    await page.locator("#rutSearch").press("Enter")
+    await expect(page.getByText(/dígito verificador/).first()).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator("#rutSearch")).toBeVisible()
   })
 
   /*

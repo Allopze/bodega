@@ -18,10 +18,13 @@ import {
   countUnsentPpas,
   getUnsentPpas,
   getAllPpas,
+  getPpaById,
+  ppaDeliveryOf,
   recoverStalePpas,
   requeueNetworkFailedPpas,
   purgeExpiredPpas,
   summarizePpaQueue,
+  type PpaDelivery,
   type QueuedPpa,
 } from "./offline-queue"
 import { getOrCreateDeviceId, sendHeartbeat } from "./heartbeat"
@@ -40,6 +43,21 @@ const MAX_SYNC_ATTEMPTS = 3
 
 /** Dónde se guarda la faena del último envío (la lee el aviso de estado, ver `ppa-form.hooks.ts`). */
 export const PPA_WORKSITE_KEY = "chome:pwa-worksite:ppa"
+
+/**
+ * Última faena que un enlace acreditó en este teléfono, con el enlace que la acreditó (`faena|enlace`): sin ella, un
+ * trabajador que abre el PPA sin enlace (D19) no puede identificarse a mano. Se borra cuando el servidor la rechaza.
+ */
+export const PPA_ACCREDITED_KEY = "chome:pwa-accredited:ppa"
+export const PPA_NOT_ACCREDITED_RE = /no acredita la faena/i
+
+/** Olvida el enlace recordado sólo si es el `rejectedToken` que el servidor acaba de rechazar (formato `faena|enlace`). */
+function forgetRejectedPpaAccess(rejectedToken: string | undefined) {
+  try {
+    const stored = localStorage.getItem(PPA_ACCREDITED_KEY)
+    if (rejectedToken && stored?.split("|")[1] === rejectedToken) localStorage.removeItem(PPA_ACCREDITED_KEY)
+  } catch { /* sin almacenamiento */ }
+}
 
 /**
  * Avisa a TI cómo está la cola de PPA de este teléfono. En segundo plano y sin
@@ -99,6 +117,20 @@ async function syncOne(item: QueuedPpa): Promise<{ ok: boolean; token?: string; 
     // permiso): reintentarlo no lo arregla. Se marca `failed` de una vez, con el
     // motivo visible, en vez de agotar reintentos en silencio.
     const msg = res.message ?? "Error al sincronizar"
+    // Cuota de envíos agotada (PPA-6): el PPA está bien, sólo hay que esperar. Es lo que pasa cuando una faena entera
+    // recupera la señal a la vez; tratarlo como rechazo le diría al trabajador «no llegó» y lo haría repetirlo.
+    if (res.retryable) {
+      const exhausted = item.attempts + 1 >= MAX_SYNC_ATTEMPTS
+      await updatePpaStatus(item.id, {
+        status: exhausted ? "failed" : "pending",
+        ...(exhausted ? { failureKind: "network" as const } : {}),
+        lastError: msg,
+      })
+      return { ok: false, message: msg }
+    }
+    // D19: el servidor ya no reconoce el enlace recordado; no se vuelve a ofrecer el modo manual con él.
+    // Sólo si es el mismo que llevaba este ítem: uno viejo en la cola no debe borrar un enlace nuevo y válido.
+    if (PPA_NOT_ACCREDITED_RE.test(msg)) forgetRejectedPpaAccess((item.payload as { accessToken?: string }).accessToken)
     await updatePpaStatus(item.id, { status: "failed", failureKind: "rejected", attempts: MAX_SYNC_ATTEMPTS, lastError: msg })
     return { ok: false, message: msg }
   } catch (e) {
@@ -308,4 +340,35 @@ export function usePpaOfflineQueue() {
     clearAll,
     refreshCount,
   }
+}
+
+/** Cada cuánto se vuelve a leer el envío mientras no llega ni se rechaza. */
+const QUEUE_ITEM_POLL_MS = 1500
+
+/**
+ * Cómo va UN envío guardado sin señal (F24), leído de la cola por su id. Se vuelve a leer mientras sigue en camino: el
+ * envío automático lo hace otra instancia de `usePpaOfflineQueue` (la del formulario o la de la página), así que su
+ * estado no se enteraría por sí solo. `loaded` es falso hasta la primera lectura; con `undefined` como id no hay nada
+ * que leer y el estado es siempre `pending` (la página abierta por `?saved=offline` no sabe cuál fue el suyo).
+ */
+export function usePpaQueueItem(id: string | undefined): { loaded: boolean; delivery: PpaDelivery } {
+  const [read, setRead] = React.useState<{ loaded: boolean; delivery: PpaDelivery }>({ loaded: false, delivery: { state: "pending" } })
+  const done = read.loaded && read.delivery.state !== "pending"
+
+  React.useEffect(() => {
+    if (!id || done) return
+    let cancelled = false
+    const refresh = async () => {
+      try {
+        const delivery = ppaDeliveryOf(await getPpaById(id))
+        // Misma lectura que la anterior: no se vuelve a pintar la pantalla cada 1,5 s por nada.
+        if (!cancelled) setRead((prev) => (prev.loaded && JSON.stringify(prev.delivery) === JSON.stringify(delivery) ? prev : { loaded: true, delivery }))
+      } catch { /* sin lectura de la cola: se conserva lo último que se vio */ }
+    }
+    void refresh()
+    const timer = setInterval(() => void refresh(), QUEUE_ITEM_POLL_MS)
+    return () => { cancelled = true; clearInterval(timer) }
+  }, [id, done])
+
+  return id ? read : { loaded: true, delivery: { state: "pending" } }
 }

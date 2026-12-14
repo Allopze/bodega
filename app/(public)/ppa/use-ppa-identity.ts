@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { useRutIdentity, type RutIdentityResult } from "@/lib/hooks/use-rut-identity"
+import { describeRutProblem } from "@/lib/rut"
 import { findWorkerByRutAction } from "./actions"
 
 export interface MatchedWorker {
@@ -12,13 +13,26 @@ export interface MatchedWorker {
 }
 
 /** Match de PPA con la faena que resuelve el servidor (no se expone en la UI). */
-interface PpaMatchedWorker extends MatchedWorker {
+export interface PpaMatchedWorker extends MatchedWorker {
   worksiteId: string
+}
+
+/** Lo que se conserva de la identidad al recargar: nunca el enlace ni la faena acreditada. */
+export interface SavedPpaIdentity {
+  manual: boolean
+  rutSearch: string
+  workerId: string
+  matched: PpaMatchedWorker | null
+  workerName: string
+  workerRut: string
+  workerCompany: string
 }
 
 interface UsePpaIdentityOptions {
   hasFaenaParam: boolean
   onWorksiteChange: (worksiteId: string) => void
+  /** Enlace de faena abierto o recordado: el servidor lo verifica y, si vale, la consulta por RUT usa la cuota de faena (PPA-6). */
+  access?: { worksiteId: string; token: string } | null
 }
 
 interface UsePpaIdentityReturn {
@@ -34,7 +48,10 @@ interface UsePpaIdentityReturn {
   workerCompany: string
   setWorkerCompany: (v: string) => void
   workerId: string
-  handleVerifyRut: () => Promise<void>
+  /** `true` si el RUT quedó verificado. */
+  handleVerifyRut: () => Promise<boolean>
+  /** Repone la identidad guardada en la pestaña (OFF-6), sin consultar al servidor. */
+  restoreIdentity: (saved: SavedPpaIdentity) => void
   toggleManual: () => void
   resetIdentity: () => void
 }
@@ -42,6 +59,7 @@ interface UsePpaIdentityReturn {
 export function usePpaIdentity({
   hasFaenaParam,
   onWorksiteChange,
+  access,
 }: UsePpaIdentityOptions): UsePpaIdentityReturn {
   const [workerId, setWorkerId] = React.useState("")
   const [manual, setManual] = React.useState(false)
@@ -53,10 +71,23 @@ export function usePpaIdentity({
    *  servidor devuelve match sin RUT). */
   const searchedRutRef = React.useRef("")
 
+  const accessWorksiteId = access?.worksiteId
+  const accessToken = access?.token
   const verifyByRut = React.useCallback(
     async (rut: string): Promise<RutIdentityResult<PpaMatchedWorker>> => {
       searchedRutRef.current = rut
-      const res = await findWorkerByRutAction(rut)
+      // PPA-3: un RUT mal escrito se corrige aquí, sin gastar la cuota pública del servidor.
+      const problem = describeRutProblem(rut)
+      if (problem === "format") {
+        return { ok: false, message: "El RUT debe tener 7 u 8 números, guion y dígito verificador. Ejemplo: 12345678-9." }
+      }
+      if (problem === "check-digit") {
+        return { ok: false, message: "El dígito verificador (lo que va después del guion) no coincide. Revisa el RUT." }
+      }
+      const res = await findWorkerByRutAction(
+        rut,
+        accessWorksiteId && accessToken ? { worksiteId: accessWorksiteId, accessToken } : undefined,
+      )
       if (res.ok && res.worker) {
         return {
           ok: true,
@@ -71,7 +102,7 @@ export function usePpaIdentity({
       }
       return { ok: false, message: res.message ?? "No se encontró el trabajador." }
     },
-    [],
+    [accessWorksiteId, accessToken],
   )
 
   const identity = useRutIdentity<PpaMatchedWorker>({
@@ -96,6 +127,15 @@ export function usePpaIdentity({
     if (!hasFaenaParam) onWorksiteChange("")
   }
 
+  function restoreIdentity(saved: SavedPpaIdentity) {
+    setManual(saved.manual)
+    setWorkerId(saved.workerId)
+    setWorkerName(saved.workerName)
+    setWorkerRut(saved.workerRut)
+    setWorkerCompany(saved.workerCompany)
+    identity.restore(saved.rutSearch, saved.matched)
+  }
+
   function toggleManual() {
     setManual((m) => !m)
     identity.resetMatch()
@@ -113,6 +153,7 @@ export function usePpaIdentity({
     workerCompany, setWorkerCompany,
     workerId,
     handleVerifyRut: identity.verify,
+    restoreIdentity,
     toggleManual,
     resetIdentity,
   }

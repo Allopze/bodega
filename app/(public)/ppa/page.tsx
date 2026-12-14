@@ -1,5 +1,5 @@
 import { listActiveWorkPermitsForPublicForm, listWorksitesForPublicForm, verifyPpaWorksiteAccessToken } from "@/lib/services/ppa"
-import { PPA_TIPO_TRABAJO_OPTIONS, PPA_CONTROL_OPTIONS, PPA_COMPLEMENTARIAS } from "@/lib/ppa/types"
+import { PPA_AUDIENCE_NOTICE, PPA_TIPO_TRABAJO_OPTIONS, PPA_CONTROL_OPTIONS, PPA_COMPLEMENTARIAS } from "@/lib/ppa/types"
 import { PpaForm } from "./ppa-form"
 import { OfflineSavedMessage } from "./offline-saved"
 
@@ -60,6 +60,7 @@ export default async function PpaPublicPage({
         <p className="text-sm text-[var(--color-text-muted)]">
           Para, Piensa y Actúa: evaluación preventiva antes de iniciar el trabajo.
         </p>
+        <p className="mt-1 text-sm font-medium">{PPA_AUDIENCE_NOTICE}.</p>
         <p className="mt-1 text-xs text-[var(--color-text-faint)]">
           Funciona sin conexión a internet.
         </p>

@@ -63,9 +63,14 @@ export const PUBLIC_IDENTITY_LOOKUP_MIN_LATENCY_MS = 120
 /**
  * Consume una unidad de la cuota ANTES de saber el resultado, para que acertar
  * y fallar cuesten lo mismo. Devuelve `false` cuando el presupuesto se agotó.
+ * `quota` sólo la cambia quien ya verificó en el servidor un acceso de faena
+ * (el enlace del PPA, ver `findWorkerByRutAction`); sin él rige la de arriba.
  */
-export async function consumePublicIdentityLookupQuota(key: string): Promise<boolean> {
-  const { allowed } = await consumeFixedWindowLimit(key, PUBLIC_IDENTITY_LOOKUP_QUOTA)
+export async function consumePublicIdentityLookupQuota(
+  key: string,
+  quota: { maxAttempts: number; lockMs: number } = PUBLIC_IDENTITY_LOOKUP_QUOTA,
+): Promise<boolean> {
+  const { allowed } = await consumeFixedWindowLimit(key, quota)
   return allowed
 }
 

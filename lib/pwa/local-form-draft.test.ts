@@ -68,4 +68,12 @@ describe("local-form-draft", () => {
     expect(sessionStorage.getItem("chome:draft:c")).toBeNull()
     expect(localStorage.getItem("chome:otra")).toBe("queda")
   })
+
+  it("respeta una vigencia propia (PPA: 8 h) en vez de los 7 días", () => {
+    const t0 = Date.parse("2026-12-14T10:00:00Z")
+    writeLocalFormDraft("ppa", { mode: "session", userId: null }, { a: "x" }, null, t0)
+    const scope = { mode: "session" as const, userId: null, maxAgeMs: 8 * 3_600_000 }
+    expect(readLocalFormDraft("ppa", scope, t0 + 7 * 3_600_000)?.values).toEqual({ a: "x" })
+    expect(readLocalFormDraft("ppa", scope, t0 + 9 * 3_600_000)).toBeNull()
+  })
 })

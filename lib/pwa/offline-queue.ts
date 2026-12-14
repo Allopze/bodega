@@ -225,6 +225,27 @@ export function failureKindOf(item: Pick<QueuedPpa, "failureKind" | "lastError">
 }
 
 /**
+ * Lo que el trabajador necesita saber de SU envío guardado sin señal (F24): si sigue en camino, si llegó (con el enlace al
+ * resultado) o si el servidor lo rechazó (con el motivo, para que lo rehaga). `unknown` es un ítem que ya no está en la
+ * cola (purgado, o limpiado desde otra pestaña): no se puede afirmar que llegó, pero tampoco es un error.
+ */
+export type PpaDelivery =
+  | { state: "pending"; lastError?: string }
+  | { state: "arrived"; token?: string }
+  | { state: "rejected"; reason: string }
+  | { state: "unknown" }
+
+export function ppaDeliveryOf(item: QueuedPpa | undefined): PpaDelivery {
+  if (!item) return { state: "unknown" }
+  if (item.status === "synced") return { state: "arrived", token: item.token }
+  if (item.status === "failed" && failureKindOf(item) === "rejected") {
+    return { state: "rejected", reason: item.lastError ?? "El servidor no aceptó este PPA." }
+  }
+  // «Sin conexión» es lo normal mientras no hay señal: no es un motivo que mostrar.
+  return { state: "pending", lastError: item.lastError && item.lastError !== "Sin conexión" ? item.lastError : undefined }
+}
+
+/**
  * Lo que la cola le cuenta a TI (ver `lib/pwa/heartbeat.ts`). `failed` son sólo
  * los rechazos del servidor; lo que se rindió por falta de red sigue siendo
  * trabajo pendiente y cuenta en `pending`.
