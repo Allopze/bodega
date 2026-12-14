@@ -7,9 +7,10 @@ import { discardDraft } from "@/lib/mantencion/client/drafts"
 import { dueRows, equipmentLabel, workshopEntries, type FleetRow, type WorkshopEntry } from "@/lib/mantencion/client/fleet-view"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
 import { buildRecent, openObservations, pendingCorrectionSeeds, refreshOutcomeMessage, rejectedNotes, rejectedRecords, retryingCount, worksiteSummary } from "@/lib/mantencion/client/home-model"
-import { buildOtViews, isClosedStatus, type OtView } from "@/lib/mantencion/client/ot-model"
+import { buildOtViews, isClosedStatus, otEntryReadingText, type OtView } from "@/lib/mantencion/client/ot-model"
 import { buildRequestedOrders } from "@/lib/mantencion/client/requests-model"
 import { discardRejectedNote, queueStats, STALE_PENDING_MS } from "@/lib/mantencion/client/queue"
+import { catalogAge } from "@/lib/mantencion/client/catalog-age"
 import { clockAheadWarning } from "@/lib/mantencion/client/freshness"
 import type { DeviceAccount, QueueRecordItem } from "@/lib/mantencion/client/types"
 import { formatDateTime } from "@/lib/utils"
@@ -36,8 +37,11 @@ import { WorkshopSheet } from "./workshop-sheet"
 import { InstallPrompt } from "./install-prompt"
 
 export interface HomeProps {
-  /** Con `workOrderId`, el registro sale de esa OT: el equipo queda fijo y el trabajo viaja enlazado a ella. */
-  onStart: (kind: "P" | "C", vehicleId?: string | null, workOrderId?: string | null) => void
+  /**
+   * Con `workOrderId`, el registro sale de esa OT: el equipo queda fijo y el trabajo viaja enlazado a ella. `patch` precarga
+   * el borrador (la lectura del ingreso a taller).
+   */
+  onStart: (kind: "P" | "C", vehicleId?: string | null, workOrderId?: string | null, patch?: Partial<FlowDraft>) => void
   onResume: (draft: FlowDraft) => void
   onFix: (item: QueueRecordItem) => void
   /** «Crear registro corregido» de un registro que la jefatura anuló: abre el registro nuevo con sus datos (MEC-COR-3). */
@@ -148,11 +152,15 @@ export function HomeScreen({ onStart, onResume, onFix, onCorrect, onDiscardRejec
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkedOt, stored, otViews, otRefreshed])
 
-  const start = (kind: "P" | "C", vehicleId: string | null = null, workOrderId: string | null = null) => onStart(kind, vehicleId, workOrderId)
-  /** «Registrar correctiva / preventiva» desde una OT: el equipo es el de la OT. */
+  const start = (kind: "P" | "C", vehicleId: string | null = null, workOrderId: string | null = null, patch?: Partial<FlowDraft>) => onStart(kind, vehicleId, workOrderId, patch)
+  /**
+   * «Registrar correctiva / preventiva» desde una OT: el equipo es el de la OT, y la lectura parte con la del ingreso a taller
+   * (el mecánico ya la escribió ahí; sigue editable, F60).
+   */
   const registerFromOt = (kind: "P" | "C", view: OtView) => {
     setOpenOt(null)
-    start(kind, view.ot.vehicleId, view.ot.id)
+    const readingText = otEntryReadingText(view.ot)
+    start(kind, view.ot.vehicleId, view.ot.id, readingText ? { readingText } : undefined)
   }
   /**
    * «Le toca mantención»: el registro parte de una OT del equipo, no de la fila. Si el mecánico no tiene una OT abierta para ese
@@ -258,7 +266,7 @@ export function HomeScreen({ onStart, onResume, onFix, onCorrect, onDiscardRejec
         <WorkshopSection entries={inWorkshop} onUpdate={setWorkshop} onOpenWorkOrder={openWorkOrder} />
         <RecentSection rows={recent} now={now} records={historyById} onOpen={setOpenRecord} />
         {stored ? (
-          <div className="stamp">
+          <div className={catalogAge(stored.fetchedAt, now)?.stale ? "stamp stale" : "stamp"}>
             Equipos al <span className="mono">{formatDateTime(stored.fetchedAt)}</span>
             {/* Sin señal también se ofrece: el toque vuelve a probar la red y, si responde, limpia el «sin señal». */}
             {" · "}

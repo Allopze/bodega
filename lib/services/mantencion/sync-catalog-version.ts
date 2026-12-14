@@ -59,7 +59,10 @@ import type { MantViewer } from "./access"
 //    MEC-COR-3). Una anulación sube `mant_records.updated_at` y suma una fila en `mant_record_voids` (fuente de la huella desde ahora); su
 //    corrección (un registro nuevo que la nombra con `corrects_record_id`) sube `mant_records.received_at`. La ventana de 14 días cambia con el
 //    calendario, y `todayInChile()` ya es parte de la huella.
-export const CATALOG_FORMAT = 16
+// 17 (2026-12-14): `equipmentSpareParts` (los repuestos ya comprados para el equipo de cada OT abierta, «Para este equipo» al pedir
+//    repuestos, MEC-APP-3). Sale de las solicitudes y OC emitidas (`purchaseRequestItems`, `purchaseOrderItems`); la huella ya incluye
+//    las OC pendientes (`purchaseOrders`), que es donde una compra nueva entra, y el catálogo cambia a diario (`todayInChile()`).
+export const CATALOG_FORMAT = 17
 
 /** Tabla, sus marcas de tiempo y, si el catálogo sólo trae un subconjunto de sus filas, el filtro que lo define. */
 type Source = readonly [AnyPgTable, readonly AnyPgColumn[], SQL?]

@@ -15,6 +15,7 @@ import {
   makeProduct,
   manualNote,
   noteRow,
+  NOW,
   orderFor,
   phoneNote,
   phoneOtNote,
@@ -287,9 +288,10 @@ describe("centros de costo, permiso de pedir y huella del catálogo", () => {
   })
 
   // El formato sólo crece: cada campo nuevo del catálogo lo sube y una versión anterior jamás se reutiliza. 13 = cuándo llega la nota de
-  // pedido (MEC-NP-1); 14-16 = solicitudes y correcciones del mecánico y datos de los registros anulados (MEC-OT-REQ, MEC-COR-1/3).
-  it("el formato del catálogo no baja de 16 (solicitudes y correcciones del mecánico, 2026-12-14)", () => {
-    expect(CATALOG_FORMAT).toBeGreaterThanOrEqual(16)
+  // pedido (MEC-NP-1); 14-16 = solicitudes y correcciones del mecánico y datos de los registros anulados (MEC-OT-REQ, MEC-COR-1/3);
+  // 17 = los repuestos ya comprados para el equipo de cada OT abierta (MEC-APP-3).
+  it("el formato del catálogo no baja de 17 (repuestos «Para este equipo», 2026-12-14)", () => {
+    expect(CATALOG_FORMAT).toBeGreaterThanOrEqual(17)
   })
 
   it("la huella cambia con una nota nueva y con una segunda recepción parcial que no mueve el estado de la nota", async () => {
@@ -318,6 +320,63 @@ describe("centros de costo, permiso de pedir y huella del catálogo", () => {
     expect(await catalogVersion(viewer, "mias")).not.toBe(firstPartial)
     const note = ((await catalogOf(IDS.mecBio)).ownPartsNotes ?? []).find((entry) => entry.id === noteId)!
     expect(note.lines[0]).toMatchObject({ stage: "en_bodega", arrived: 2, quantity: 4 })
+  })
+})
+
+describe("«Para este equipo»: los repuestos ya comprados para el equipo de la OT (M9, formato 17)", () => {
+  let seq = 0
+  /** Una solicitud para `vehicleId` con el repuesto y la OC que la compra: el caso que `purchasedForVehicleSql` reconoce como «comprado para». */
+  async function purchasedFor(productId: string, vehicleId: string, options: { orderStatus?: string; requestStatus?: string } = {}) {
+    seq += 1
+    const requestId = `req-m9-${seq}`
+    const itemId = `rqi-m9-${seq}`
+    const orderId = `oc-m9-${seq}`
+    await testDb.insert(schema.purchaseRequests).values({ id: requestId, code: `SOL-M9-${seq}`, worksiteId: IDS.wsBio, requesterId: IDS.jefe, requestType: "repuestos", urgency: "high", status: "submitted" })
+    await testDb.insert(schema.purchaseRequestItems).values({ id: itemId, requestId, productId, productNameFree: "Repuesto", quantity: 1, unitOfMeasure: "unidad", status: options.requestStatus ?? "approved", vehicleId })
+    await testDb.insert(schema.purchaseOrders).values({ id: orderId, code: `OC-M9-${seq}`, worksiteId: IDS.wsBio, supplierId: "sup-tr", createdBy: IDS.jefe, status: options.orderStatus ?? "sent", deliveryMode: "directo_faena", createdAt: NOW, updatedAt: NOW })
+    await testDb.insert(schema.purchaseOrderItems).values({ id: `oci-m9-${seq}`, purchaseOrderId: orderId, requestItemId: itemId, productId, quantity: 1, unitOfMeasure: "unidad", sortOrder: 0 })
+  }
+
+  it("trae, del equipo de su OT, los repuestos con una compra emitida; no los de otro equipo ni las compras sin emitir, anuladas o rechazadas", async () => {
+    const mine = await makeProduct("Filtro de aceite motor")
+    const alsoMine = await makeProduct("Correa del alternador")
+    const otherTruck = await makeProduct("Pastillas de freno")
+    const draft = await makeProduct("Bomba hidráulica")
+    const cancelled = await makeProduct("Manguera de aire")
+    const rejected = await makeProduct("Sello de la pluma")
+    const inactive = await makeProduct("Termostato")
+    await purchasedFor(mine, IDS.truckBio)
+    await purchasedFor(alsoMine, IDS.truckBio, { orderStatus: "received" })
+    await purchasedFor(otherTruck, IDS.truckCho)
+    await purchasedFor(draft, IDS.truckBio, { orderStatus: "draft" })
+    await purchasedFor(cancelled, IDS.truckBio, { orderStatus: "cancelled" })
+    await purchasedFor(rejected, IDS.truckBio, { requestStatus: "rejected" })
+    await purchasedFor(inactive, IDS.truckBio)
+    await testDb.update(schema.products).set({ isActive: false }).where(eq(schema.products.id, inactive))
+
+    const catalog = await catalogOf(IDS.mecBio)
+    // Por nombre, y cada id está en el catálogo de repuestos que el teléfono ya trae (el buscador los resuelve por id).
+    expect(catalog.equipmentSpareParts).toEqual({ [IDS.truckBio]: [alsoMine, mine] })
+    const known = new Set((catalog.spareParts ?? []).map((part) => part.id))
+    expect([alsoMine, mine].every((id) => known.has(id))).toBe(true)
+  })
+
+  it("no viaja nada si no hay compras para sus equipos, ni sin permiso de pedir, ni cuando la OT ya no admite pedir repuestos", async () => {
+    const product = await makeProduct("Filtro de aire")
+    expect((await catalogOf(IDS.mecBio)).equipmentSpareParts).toBeUndefined()
+
+    await purchasedFor(product, IDS.truckBio)
+    expect((await catalogOf(IDS.mecBio)).equipmentSpareParts).toEqual({ [IDS.truckBio]: [product] })
+    expect((await catalogOf(IDS.mecBio, (permissions) => permissions.filter((permission) => permission !== "mant:np:create"))).equipmentSpareParts).toBeUndefined()
+    // Otro mecánico, sin OT sobre ese equipo, no se entera de lo que se compró para él.
+    expect((await catalogOf(IDS.mecBio2)).equipmentSpareParts).toBeUndefined()
+
+    await testDb.update(schema.mantWorkOrders).set({ status: "trabajo_terminado", workshopExitAt: "2026-11-03T08:00:00Z", finishedAt: "2026-11-03T08:00:00Z" }).where(eq(schema.mantWorkOrders.id, OT_ID))
+    try {
+      expect((await catalogOf(IDS.mecBio)).equipmentSpareParts).toBeUndefined()
+    } finally {
+      await testDb.update(schema.mantWorkOrders).set({ status: "en_ejecucion", workshopExitAt: null, finishedAt: null }).where(eq(schema.mantWorkOrders.id, OT_ID))
+    }
   })
 })
 

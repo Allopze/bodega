@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { MantCatalog } from "../../contracts"
 import { buildRows } from "../fleet-view"
-import { applyOp, buildOtViews, equipmentFromWorkOrder, findWorkOrder } from "../ot-model"
+import { applyOp, buildOtViews, equipmentFromWorkOrder, findWorkOrder, otEntryReadingText } from "../ot-model"
 import { newRecordItem } from "../queue"
 import type { QueueItem } from "../types"
 import { ENTRY, UUID, catalog, correctivePayload, legacyTakeItem, otOpItem, storedCatalog, workOrder } from "./fixtures"
@@ -176,5 +176,24 @@ describe("equipo de una OT de otra faena", () => {
     const matches = buildRows(stored, []).filter((entry) => entry.eq.id === "veh-9")
     expect(matches).toHaveLength(1)
     expect(matches[0]?.eq.readings.length).toBeGreaterThan(0)
+  })
+})
+
+describe("otEntryReadingText (F60)", () => {
+  it("la lectura del ingreso a taller, en la unidad del equipo, como texto de borrador", () => {
+    expect(otEntryReadingText(workOrder({ status: "en_ejecucion", entry: ENTRY }))).toBe("40400")
+    expect(otEntryReadingText(workOrder({ status: "en_ejecucion", unit: "h", entry: { ...ENTRY, odometer: null, hourmeter: 8100.5 } }))).toBe("8100.5")
+  })
+
+  it("sin ingreso o sin lectura no hay nada que precargar", () => {
+    expect(otEntryReadingText(workOrder())).toBe("")
+    expect(otEntryReadingText(workOrder({ status: "en_ejecucion", entry: { ...ENTRY, odometer: null, hourmeter: null } }))).toBe("")
+  })
+
+  it("un ingreso pendiente de envío también cuenta: la OT del teléfono ya lo trae", () => {
+    const base = WITH({ workOrders: [workOrder()] })
+    const start = otOpItem(1, { action: "start", entry: { workshopKind: "interno", workshopId: null, workshopManagerName: null, operatorDriverId: null, operatorName: null, entryAt: ENTRY.entryAt, odometer: 40_500, hourmeter: null, estimatedDeliveryDate: "2026-10-30" } })
+    const [view] = buildOtViews(base, [start], USER).mine
+    expect(otEntryReadingText(view!.ot)).toBe("40500")
   })
 })

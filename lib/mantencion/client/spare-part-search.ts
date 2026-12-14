@@ -16,6 +16,23 @@ export function catalogSpareParts(catalog: MantCatalog | null | undefined): read
   return catalog?.spareParts ?? []
 }
 
+/** Lo que ya se compró para el equipo de la OT («Para este equipo», formato 17): los repuestos en el orden del servidor y sus ids. */
+export interface EquipmentParts {
+  readonly parts: readonly CatalogSparePart[]
+  readonly ids: ReadonlySet<string>
+}
+
+/**
+ * Los repuestos del catálogo ya comprados para ese equipo (`MantCatalog.equipmentSpareParts`, de la misma regla «se compró para este
+ * equipo» que el buscador de la web). Los ids que el catálogo de repuestos ya no trae (se desactivó entre una descarga y otra) se
+ * ignoran. Sin equipo, sin catálogo de repuestos o sin compras, `null`: el buscador funciona como siempre.
+ */
+export function equipmentSpareParts(catalog: MantCatalog | null | undefined, vehicleId: string | null | undefined, index: SparePartIndex | null): EquipmentParts | null {
+  if (!index || !vehicleId) return null
+  const parts = (catalog?.equipmentSpareParts?.[vehicleId] ?? []).flatMap((id) => { const part = index.byId.get(id); return part ? [part] : [] })
+  return parts.length > 0 ? { parts, ids: new Set(parts.map((part) => part.id)) } : null
+}
+
 export interface SparePartIndex {
   readonly entries: ReadonlyArray<IndexEntry>
   /** Para volver del `productId` de una línea al repuesto elegido. */
@@ -68,8 +85,11 @@ function rank(entry: IndexEntry, key: string, tokens: readonly string[]): number
  * Las mejores coincidencias para lo que se está escribiendo, normalizando tildes, mayúsculas y espacios (la misma clave
  * que usa el resto de la app: «Rodamiento» = «rodamiento» = «RODAMIENTO», «válvula» = «valvula»). Por debajo de
  * `SPARE_PART_MIN_QUERY` letras no devuelve nada. `total` es cuántos calzan en total, aunque sólo se devuelvan `limit`.
+ *
+ * Con `forEquipment` (los repuestos ya comprados para el equipo de la OT), esos van primero entre los que calzan, igual que el orden
+ * por vehículo del buscador de la web: «filtro» ofrece antes el filtro de ESTE equipo que los de todos los demás.
  */
-export function searchSpareParts(index: SparePartIndex, query: string, limit = SPARE_PART_RESULTS): { results: CatalogSparePart[]; total: number } {
+export function searchSpareParts(index: SparePartIndex, query: string, limit = SPARE_PART_RESULTS, forEquipment: ReadonlySet<string> | null = null): { results: CatalogSparePart[]; total: number } {
   const key = nameKey(query)
   if (key.length < SPARE_PART_MIN_QUERY || index.entries.length === 0) return { results: [], total: 0 }
   const tokens = key.split(" ")
@@ -78,8 +98,9 @@ export function searchSpareParts(index: SparePartIndex, query: string, limit = S
     const score = rank(entry, key, tokens)
     if (score !== null) ranked.push({ entry, score })
   }
-  // Empate: por nombre, y el catálogo ya viene ordenado por nombre e id (el sort es estable).
-  ranked.sort((a, b) => a.score - b.score || a.entry.name.localeCompare(b.entry.name, "es"))
+  // Los del equipo primero; después, lo que mejor calza; empate: por nombre, y el catálogo ya viene ordenado por nombre e id (el sort es estable).
+  const tier = (entry: IndexEntry) => (forEquipment?.has(entry.part.id) ? 0 : 1)
+  ranked.sort((a, b) => tier(a.entry) - tier(b.entry) || a.score - b.score || a.entry.name.localeCompare(b.entry.name, "es"))
   return { results: ranked.slice(0, limit).map(({ entry }) => entry.part), total: ranked.length }
 }
 

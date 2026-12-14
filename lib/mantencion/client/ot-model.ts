@@ -385,6 +385,16 @@ function viewOf(base: CatalogWorkOrder, source: OtSource, queue: readonly QueueI
   }
 }
 
+/**
+ * La lectura del ingreso a taller como texto de borrador, para el paso «Lectura» del registro que sale de esa OT (F60): el equipo
+ * ya está en taller con ese medidor y volver a escribirlo es retrabajo. Sin ingreso (o sin lectura) no hay nada que precargar.
+ * Es sólo la sugerencia inicial: el campo sigue editable y pasa por las mismas validaciones que lo tecleado.
+ */
+export function otEntryReadingText(ot: Pick<CatalogWorkOrder, "entry">): string {
+  const value = ot.entry?.odometer ?? ot.entry?.hourmeter ?? null
+  return value !== null && Number.isFinite(value) && value > 0 ? String(value) : ""
+}
+
 /** Orden en «Mis OT»: lo que pide acción primero (devueltas, en taller), lo cerrado al final. */
 const STATUS_RANK: Record<OtStatus, number> = {
   en_ejecucion: 0, asignada: 1, trabajo_terminado: 2, recepcionada: 3, solicitada: 4, cerrada: 5, anulada: 6,

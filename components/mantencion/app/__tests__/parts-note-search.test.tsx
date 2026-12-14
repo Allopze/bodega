@@ -110,6 +110,59 @@ describe("buscar en el catálogo mientras se escribe", () => {
   })
 })
 
+describe("«Para este equipo»: lo ya comprado para el equipo de la OT va primero (M9)", () => {
+  const forEquipment = () => renderSheet(stored({ workOrders: [workOrder()], equipmentSpareParts: { "veh-1": ["p-aire", "p-hid"] } }))
+  const listboxNamed = (name: string) => screen.queryByRole("listbox", { name })
+
+  it("con la línea vacía ofrece, apenas se toca, lo ya comprado para este equipo, y un toque lo elige", async () => {
+    forEquipment()
+    fireEvent.focus(search())
+    const list = await screen.findByRole("listbox", { name: "Para este equipo" })
+    expect(within(list).getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Filtro de aire primarioREP-0002 · N° AF 25957 · UnidadPara este equipo",
+      "Aceite hidráulico ISO 68REP-0004 · N° HYD-68 · LitroPara este equipo",
+    ])
+    expect(screen.getByRole("status").textContent).toBe("Ya se pidieron antes para este equipo. Toca uno, o escribe para buscar en el catálogo.")
+    fireEvent.click(within(list).getByRole("option", { name: /Filtro de aire primario/ }))
+    expect(search().value).toBe("Filtro de aire primario")
+    expect(listboxNamed("Para este equipo")).toBeNull()
+
+    click("Enviar pedido")
+    await waitFor(async () => expect(await parts()).toHaveLength(1))
+    expect((await parts())[0]!.payload.lines[0]).toMatchObject({ description: "Filtro de aire primario", productId: "p-aire" })
+  })
+
+  it("al escribir, los del equipo van primero entre los que calzan y quedan marcados; los demás, sin marca", () => {
+    forEquipment()
+    type("filtro")
+    // Alfabéticamente «de aceite» iría antes, pero el de aire es el que ya se compró para este equipo.
+    expect(options()).toEqual([
+      "Filtro de aire primarioREP-0002 · N° AF 25957 · UnidadPara este equipo",
+      "Filtro de aceite motorREP-0001 · N° 1R-0750 · Unidad",
+    ])
+    expect(listboxNamed("Repuestos del catálogo")).not.toBeNull()
+  })
+
+  it("una línea con texto no abre la lista sola al tocarla, y escribir libre sigue valiendo", () => {
+    forEquipment()
+    type("Silicona gris")
+    fireEvent.blur(search())
+    fireEvent.focus(search())
+    expect(screen.queryByRole("listbox")).toBeNull()
+    expect(search().value).toBe("Silicona gris")
+  })
+
+  it("sin compras para el equipo (o sin el dato) todo es como antes: nada se ofrece hasta escribir", () => {
+    renderSheet(stored({ workOrders: [workOrder()] }))
+    fireEvent.focus(search())
+    expect(screen.queryByRole("listbox")).toBeNull()
+    cleanup()
+    renderSheet(stored({ workOrders: [workOrder()], equipmentSpareParts: { "veh-otro": ["p-aire"] } }))
+    fireEvent.focus(search())
+    expect(screen.queryByRole("listbox")).toBeNull()
+  })
+})
+
 describe("elegir un repuesto rellena la línea y la vincula al catálogo", () => {
   it("con un toque: nombre, N° de parte y unidad; el pedido viaja con productId y la unidad del repuesto", async () => {
     open()

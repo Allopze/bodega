@@ -12,6 +12,7 @@ import { ownRequest, requestItem } from "@/lib/mantencion/client/__tests__/reque
 import { OT_STATUSES, OT_STATUS_TONES } from "@/lib/mantencion/work-order-states"
 import { AppActionsProvider, AppDataProvider, type AppActions, type AppData } from "../app-context"
 import { OT_HOME_LIMIT, OtSection } from "../ot-lists"
+import { estimateDay } from "@/lib/mantencion/client/ot-time"
 import { OtSheet, otNextStep } from "../ot-sheet"
 
 const USER = { id: "u-1", name: "Javier Roa" }
@@ -144,6 +145,8 @@ describe("hoja de la OT: el paso que toca", () => {
   const linked = [{ id: UUID(9), folio: "MC-BIO-0003", kind: "C" as const, signedAt: "2026-10-28T16:00:00.000Z" }]
   const stepOf = (ot: CatalogWorkOrder) => otNextStep(views(stored([ot])).mine[0]!)
   const bar = () => document.querySelector(".sheet-foot")
+  /** La acción principal de la barra (la `.btnp`); con el equipo en taller «Pedir repuestos» va debajo, aparte. */
+  const primaryLabel = () => bar()?.querySelector(".btnp")?.textContent
 
   it("ingreso → trabajo → ítems → salida, con las mismas banderas que deciden qué se puede hacer", () => {
     expect(stepOf(workOrder())).toBe("start")
@@ -158,13 +161,46 @@ describe("hoja de la OT: el paso que toca", () => {
     const base = stored([workOrder({ status: "en_ejecucion", entry: ENTRY, linkedRecords: linked })])
     renderSheet(views(base).mine[0]!, base)
     const foot = bar()
-    expect(foot?.querySelectorAll("button")).toHaveLength(1)
-    expect(foot?.textContent).toContain("Revisar trabajos realizados (2)")
+    // Con el equipo en taller, «Pedir repuestos» va a la vista, bajo la principal (F7): no se repite en «Más acciones».
+    expect(Array.from(foot?.querySelectorAll("button") ?? []).map((button) => [button.textContent, button.className])).toEqual([
+      ["Revisar trabajos realizados (2)", "btnp"], ["Pedir repuestos", "btns wide"],
+    ])
     const more = within(screen.getByRole("region", { name: "Más acciones" }))
     expect(more.getAllByRole("button").map((button) => button.textContent)).toEqual([
-      "Registrar correctiva", "Registrar preventiva", "Cambiar entrega estimada", "Registrar salida de taller", "Pedir corrección del ingreso", "Pedir repuestos",
+      "Registrar correctiva", "Registrar preventiva", "Cambiar entrega estimada", "Registrar salida de taller", "Pedir corrección del ingreso",
     ])
     expect(screen.getAllByRole("button", { name: /^Revisar trabajos realizados/ })).toHaveLength(1)
+    expect(screen.getAllByRole("button", { name: "Pedir repuestos" })).toHaveLength(1)
+  })
+
+  it("F7: con el equipo en taller «Pedir repuestos» queda bajo la acción principal en cada paso, y abre la hoja del pedido", () => {
+    for (const ot of [
+      workOrder({ status: "en_ejecucion", entry: ENTRY }),
+      workOrder({ status: "en_ejecucion", entry: ENTRY, linkedRecords: linked }),
+      workOrder({ status: "en_ejecucion", entry: ENTRY, linkedRecords: linked, items: workOrder().items.map((item) => ({ ...item, done: "si" as const })) }),
+    ]) {
+      const base = stored([ot])
+      renderSheet(views(base).mine[0]!, base)
+      const buttons = Array.from(bar()?.querySelectorAll("button") ?? [])
+      expect(buttons).toHaveLength(2)
+      expect(buttons[0]?.className).toBe("btnp")
+      expect(buttons[1]?.textContent).toBe("Pedir repuestos")
+      cleanup()
+    }
+    const base = stored([workOrder({ status: "en_ejecucion", entry: ENTRY })])
+    renderSheet(views(base).mine[0]!, base)
+    fireEvent.click(within(bar() as HTMLElement).getByRole("button", { name: "Pedir repuestos" }))
+    expect(screen.getByRole("heading", { name: "Pedir repuestos" })).toBeTruthy()
+  })
+
+  it("F7: sin el equipo en taller la barra queda con una sola acción; asignada y de otro mecánico no cambian", () => {
+    const assigned = stored([workOrder()])
+    renderSheet(views(assigned).mine[0]!, assigned)
+    expect(bar()?.querySelectorAll("button")).toHaveLength(1)
+    cleanup()
+    const other = stored([workOrder({ status: "en_ejecucion", entry: ENTRY, assignedToUserId: "u-2", assignedToName: "Luis Campos" })])
+    renderSheet(views(other).mine[0]!, other)
+    expect(screen.queryByRole("button", { name: "Pedir repuestos" })).toBeNull()
   })
 
   it("arriba lo pedido y la entrega; los demás datos van plegados en «Datos de la orden»", () => {
@@ -187,7 +223,7 @@ describe("hoja de la OT: el paso que toca", () => {
     const base = stored([workOrder({ status: "en_ejecucion", entry: ENTRY, maintenance: false })])
     const view = views(base).mine[0]!
     const { onRegister } = renderSheet(view, base)
-    expect(bar()?.textContent).toBe("Registrar correctiva")
+    expect(primaryLabel()).toBe("Registrar correctiva")
     expect(screen.queryByRole("button", { name: "Registrar preventiva" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Registrar el trabajo" })).toBeNull()
     click("Registrar correctiva")
@@ -197,7 +233,7 @@ describe("hoja de la OT: el paso que toca", () => {
   it("si pide mantención y el equipo no tiene pauta, ofrece la correctiva y dice por qué no la preventiva", () => {
     const noSchedule: StoredCatalog = { ...stored([]), catalog: { ...catalog("u-1", [equipment({ scheduleId: null })]), workOrders: [workOrder({ status: "en_ejecucion", entry: ENTRY, repair: false })] } }
     renderSheet(views(noSchedule).mine[0]!, noSchedule)
-    expect(bar()?.textContent).toBe("Registrar correctiva")
+    expect(primaryLabel()).toBe("Registrar correctiva")
     expect(screen.queryByRole("button", { name: "Registrar preventiva" })).toBeNull()
     expect(screen.getByText("La preventiva no está disponible: el equipo no tiene pauta.")).toBeTruthy()
   })
@@ -239,6 +275,10 @@ describe("hoja de la OT", () => {
     click("Registrar ingreso a taller")
     expect(screen.getByRole("heading", { name: "Ingreso a taller" })).toBeTruthy()
 
+    // La entrega estimada llega con +3 días: sólo la borrada la reclama (D24).
+    expect(screen.getByLabelText("Entrega estimada")).toHaveProperty("value", estimateDay(3))
+    fireEvent.change(screen.getByLabelText("Entrega estimada"), { target: { value: "" } })
+
     click("Registrar ingreso")
     expect(await screen.findByText("Elige si es taller interno o externo.")).toBeTruthy()
     expect(screen.getByText("Ingresa la lectura del odómetro.")).toBeTruthy()
@@ -248,6 +288,9 @@ describe("hoja de la OT", () => {
     click("Externo")
     expect(screen.getByLabelText("Taller externo")).toBeTruthy()
     fireEvent.change(screen.getByLabelText("Taller externo"), { target: { value: "w-1" } })
+    // Encargado y operador son opcionales y van plegados en «Más datos».
+    expect(screen.queryByLabelText("Encargado del taller · si lo sabes")).toBeNull()
+    click(/^Más datos/)
     fireEvent.change(screen.getByLabelText("Encargado del taller · si lo sabes"), { target: { value: "Pedro Silva" } })
     fireEvent.change(screen.getByLabelText("Operador · quien trae el equipo"), { target: { value: "d-1" } })
     // Una lectura menor que la última conocida (40.312 km) no pasa.
@@ -265,6 +308,54 @@ describe("hoja de la OT", () => {
       action: "start",
       entry: { workshopKind: "externo", workshopId: "w-1", workshopManagerName: "Pedro Silva", operatorDriverId: "d-1", operatorName: null, odometer: 40_500, hourmeter: null, estimatedDeliveryDate: "2099-01-01" },
     })
+  })
+
+  it("F6/D24: el ingreso se registra con la entrega estimada precargada a +3 días, sin tocar nada más que lo obligatorio", async () => {
+    const base = stored([workOrder()])
+    renderSheet(views(base).mine[0]!, base)
+    click("Registrar ingreso a taller")
+    click("Interno")
+    fireEvent.change(screen.getByLabelText("Odómetro al ingresar"), { target: { value: "40500" } })
+    click("Registrar ingreso")
+    await waitFor(async () => expect(await queued()).toHaveLength(1))
+    expect((await queued())[0]?.payload).toMatchObject({
+      action: "start", entry: { workshopKind: "interno", workshopManagerName: null, operatorDriverId: null, estimatedDeliveryDate: estimateDay(3) },
+    })
+  })
+
+  it("F6/D24: «Hoy», «+3 días» y «+7 días» eligen la fecha; el elegido queda marcado y el campo sigue editable", async () => {
+    const base = stored([workOrder()])
+    renderSheet(views(base).mine[0]!, base)
+    click("Registrar ingreso a taller")
+    const group = within(screen.getByRole("group", { name: "Atajos de plazo" }))
+    const pressed = () => group.getAllByRole("button").filter((button) => button.getAttribute("aria-pressed") === "true").map((button) => button.textContent)
+    expect(group.getAllByRole("button").map((button) => button.textContent)).toEqual(["Hoy", "+3 días", "+7 días"])
+    expect(pressed()).toEqual(["+3 días"])
+    fireEvent.click(group.getByRole("button", { name: "+7 días" }))
+    expect(screen.getByLabelText("Entrega estimada")).toHaveProperty("value", estimateDay(7))
+    expect(pressed()).toEqual(["+7 días"])
+    fireEvent.click(group.getByRole("button", { name: "Hoy" }))
+    expect(screen.getByLabelText("Entrega estimada")).toHaveProperty("value", estimateDay(0))
+    expect(pressed()).toEqual(["Hoy"])
+    // Una fecha escrita a mano no coincide con ningún atajo: ninguno queda marcado.
+    fireEvent.change(screen.getByLabelText("Entrega estimada"), { target: { value: "2099-01-01" } })
+    expect(pressed()).toEqual([])
+  })
+
+  it("F6/D24: la fecha precargada no cuenta como cambio sin guardar; elegir otra sí", () => {
+    const base = stored([workOrder()])
+    const onClose = vi.fn()
+    const bag = actions()
+    render(
+      <AppDataProvider value={dataFor(base)}>
+        <AppActionsProvider value={bag}>
+          <OtSheet view={views(base).mine[0]!} onClose={onClose} onRegister={() => {}} />
+        </AppActionsProvider>
+      </AppDataProvider>,
+    )
+    click("Registrar ingreso a taller")
+    fireEvent.click(document.querySelector(".sheetbg") as HTMLElement)
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it("ítems: marca Sí/No, agrega uno del taller y guarda una sola operación", async () => {

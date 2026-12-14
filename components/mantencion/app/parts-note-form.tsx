@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, type RefObject } from "react"
 import type { CatalogSparePart } from "@/lib/mantencion/contracts"
-import { fillFromSparePart, type SparePartIndex } from "@/lib/mantencion/client/spare-part-search"
+import { fillFromSparePart, type EquipmentParts, type SparePartIndex } from "@/lib/mantencion/client/spare-part-search"
 import { parseLocaleNumber } from "@/lib/mantencion/normalize"
 import { formatQuantity, QUANTITY_MAX, quantityIssue, quantityPreview } from "@/lib/mantencion/quantity"
 import { requiresWholeQuantity } from "@/lib/utils"
@@ -98,12 +98,14 @@ function Quantity({ line, number, onChange }: { line: LineState; number: number;
   )
 }
 
-export function LineCard({ line, number, errors, removable, firstRef, focusNow, parts, onChange, onRemove }: {
+export function LineCard({ line, number, errors, removable, firstRef, focusNow, parts, forEquipment = null, onChange, onRemove }: {
   line: LineState; number: number; errors: LineErrors | undefined; removable: boolean; firstRef: RefObject<HTMLInputElement | null> | null
   /** Una línea recién agregada recibe el foco: el teclado sube y la hoja la trae a la vista. */
   focusNow: boolean
   /** El catálogo de repuestos para buscar; `null` si el teléfono no lo trae (sólo texto libre). */
   parts: SparePartIndex | null
+  /** Lo ya comprado para el equipo de la OT («Para este equipo»), para ofrecerlo primero; `null` sin OT o sin compras. */
+  forEquipment?: EquipmentParts | null
   onChange: (change: Partial<LineState>) => void; onRemove: () => void
 }) {
   const head = useId()
@@ -123,7 +125,7 @@ export function LineCard({ line, number, errors, removable, firstRef, focusNow, 
       {errors?.quantity ? <FieldError message={errors.quantity} /> : null}
       <div>
         <Label htmlFor={descId} size="sm">¿Qué repuesto necesitas?</Label>
-        <SparePartField id={descId} inputRef={(node) => { own.current = node; if (firstRef) firstRef.current = node }} value={line.description} linked={linked} index={parts}
+        <SparePartField id={descId} inputRef={(node) => { own.current = node; if (firstRef) firstRef.current = node }} value={line.description} linked={linked} index={parts} forEquipment={forEquipment}
           invalid={Boolean(errors?.description)} describedBy={errors?.description ? errId : undefined}
           onType={(text) => onChange(lineFromText(line, text, linked))} onPick={(part) => onChange(lineFromPart(line, part))} />
         <FieldError message={errors?.description} id={errId} />

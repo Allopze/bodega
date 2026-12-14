@@ -29,6 +29,7 @@
 .rrow .c { font: 600 14px/1.2 var(--fm); }
 .rrow .d { font-size: 15px; color: var(--gr); margin-top: 3px; }
 .stamp { font-size: 14px; color: var(--mu); text-align: center; padding-top: 4px; }
+.stamp.stale { color: var(--ord); font-weight: 600; }
 /* Horizontal (poca altura): sin el pie de «Nuevo registro», el inicio sólo necesita el desplazamiento de la página. */
 @media (max-height: 480px) {
   /* Con el teléfono acostado la cabecera fija del inicio dejaba ~120 px de lista: ahí desplaza toda la pantalla (la cabecera

@@ -115,6 +115,9 @@ html:has(.mant), body:has(.mant) { overscroll-behavior: none; }
 .install-inline .banner-actions { margin-top: 0; flex-shrink: 0; }
 .install-inline .banner-steps { flex-basis: 100%; }
 .hint { font-size: 15px; color: var(--gr); margin: 6px 0 0; line-height: 1.35; }
+/* «Actualizado hoy 08:40» (de cuándo es lo que se ve): en ámbar, y en negrita para que no dependa del color, pasadas 24 h sin señal. */
+.stampline { margin: 2px 0 0; font-size: 14px; }
+.stampline.stale { color: var(--ord); font-weight: 600; }
 .err { display: flex; gap: 6px; align-items: flex-start; color: var(--err); font-size: 15px; font-weight: 600; margin-top: 8px; line-height: 1.3; }
 .err svg { flex-shrink: 0; margin-top: 1px; }
 
@@ -133,6 +136,10 @@ select.inp { padding-right: 8px; }
 .chip { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1.5px solid var(--mu); background: #fff; font-weight: 600; font-size: 15px; display: inline-flex; align-items: center; gap: 8px; }
 .chip[aria-pressed="true"] { background: var(--gi); border-color: var(--gi); color: #fff; }
 .chip.xs { min-height: 44px; font-size: 14px; }
+/* Aceites de la correctiva: cada componente es una casilla y, marcada, sus litros (y los de otras veces) quedan pegados a ella. */
+.oils { display: flex; flex-wrap: wrap; gap: 8px; }
+.oil { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.oil.on { flex: 1 1 100%; padding: 10px 12px 12px; border: 1px solid var(--ln); border-radius: 10px; background: #fff; }
 .seg { display: grid; gap: 6px; }
 .seg button { min-height: 52px; border-radius: 8px; border: 1.5px solid var(--mu); background: #fff; font-weight: 600; font-size: 16px; padding: 0 6px; line-height: 1.15; }
 .seg button[aria-pressed="true"] { background: var(--gi); border-color: var(--gi); color: #fff; }
@@ -200,6 +207,10 @@ select.inp { padding-right: 8px; }
    queda debajo: la barra está en el flujo (sticky), y `scroll-padding-bottom` hace que un foco con Tab no caiga tapado. */
 .sheet.has-foot { padding-bottom: 0; scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .sheet-foot { position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: 10px; margin: auto -20px 0; padding: 12px 20px calc(12px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--ln); }
+/* Con un segundo botón bajo la principal («Pedir repuestos» con el equipo en taller) la barra mide ~64 px más: el foco con Tab
+   tampoco puede caer tapado y el aviso breve sube para no cubrir ese botón. */
+.sheet.has-foot:has(.sheet-foot > .btnp + .btns) { scroll-padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
+body:has(.sheet-foot > .btnp + .btns) .toast { bottom: calc(160px + env(safe-area-inset-bottom)); }
 /* Horizontal (poca altura): el botón no baja de 52 px y la barra roba menos alto. */
 @media (max-height: 480px) {
   .sheet-foot { padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }

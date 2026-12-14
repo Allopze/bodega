@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { db } from "@/db"
-import { costCenters, mantRecordObservations, mantRecords, mantSchedules, products, users, worksites } from "@/db/schema"
+import { costCenters, fuelVehicles, mantRecordObservations, mantRecords, mantSchedules, products, users, worksites } from "@/db/schema"
 import type {
   CatalogCostCenter, CatalogEquipment, CatalogObservation, CatalogOtherEquipment, CatalogOwnRecord, CatalogSparePart, MantCatalog, MantCatalogOthers,
 } from "@/lib/mantencion/contracts"
@@ -15,6 +15,7 @@ import type { SyncContext } from "./sync-auth"
 import { catalogVersion } from "./sync-catalog-version"
 import { OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
 import { isRouteOperational } from "@/lib/services/module-toggles"
+import { purchasedForVehicleSql } from "@/lib/services/spare-parts-catalog"
 import { loadCorrectionSeeds } from "./correction-seeds"
 import { loadOwnRequests } from "./requests/catalog"
 import { loadCatalogWorkOrders } from "./work-orders/catalog-items"
@@ -204,6 +205,29 @@ async function loadSpareParts(): Promise<CatalogSparePart[]> {
     .limit(SPARE_PARTS_LIMIT)
 }
 
+/** Tope de repuestos «Para este equipo» por equipo (formato 17): una lista corta que se lee de un vistazo, no el historial de compras. */
+export const EQUIPMENT_SPARE_PARTS_LIMIT = 40
+
+/**
+ * Los repuestos ya comprados para cada equipo dado (formato 17, «Para este equipo»): ids de repuestos activos, por nombre, con la
+ * regla única de `purchasedForVehicleSql` (solicitud viva del equipo con una OC emitida que trae el repuesto), la misma que ordena el
+ * buscador de la web. Sólo de los equipos que se pasan (los de las OT en que se pueden pedir repuestos): una consulta por equipo, que
+ * son pocos, en vez de cruzar toda la flota con todo el catálogo. Un equipo sin compras no figura.
+ */
+async function loadEquipmentSpareParts(vehicleIds: readonly string[]): Promise<Record<string, string[]>> {
+  const result: Record<string, string[]> = {}
+  await Promise.all([...new Set(vehicleIds)].map(async (vehicleId) => {
+    const rows = await db
+      .select({ id: products.id })
+      .from(products)
+      .where(and(eq(products.isSparePart, true), eq(products.isActive, true), purchasedForVehicleSql(sql`${fuelVehicles.id} = ${vehicleId}`)))
+      .orderBy(asc(products.name), asc(products.id))
+      .limit(EQUIPMENT_SPARE_PARTS_LIMIT)
+    if (rows.length > 0) result[vehicleId] = rows.map((row) => row.id)
+  }))
+  return result
+}
+
 /** Pautas que el equipo puede usar (formato 12): la regla única de `schedule-pool.ts`, la misma que aplica el servidor al registrar. */
 function withAllowedSchedules(equipment: CatalogEquipment, pools: Map<string, SchedulePool>): CatalogEquipment {
   return { ...equipment, allowedScheduleIds: [...(pools.get(equipment.id)?.allowed ?? [])] }
@@ -238,6 +262,10 @@ export async function buildCatalog(
     canRequestParts ? loadCostCenters(places.scope) : Promise.resolve(null),
     canRequestParts ? loadSpareParts() : Promise.resolve(null),
   ])
+  // «Para este equipo» (formato 17): sólo de los equipos de las OT en que se puede pedir repuestos, y sólo con permiso de pedir.
+  const equipmentSpareParts = canRequestParts && workOrderLists
+    ? await loadEquipmentSpareParts(workOrderLists.workOrders.filter((order) => order.status === "asignada" || order.status === "en_ejecucion").map((order) => order.vehicleId))
+    : null
   // Todas las pautas vivas, no sólo las asignadas: «Elegir otra pauta» y los equipos de otras faenas las necesitan.
   const schedules = await getCurrentScheduleSnapshots(scheduleRows.map((row) => row.id))
   // Pautas que cada equipo puede usar (formato 12): la misma regla que el registro y el término de la OT.
@@ -265,6 +293,7 @@ export async function buildCatalog(
     ...(ownPartsNotes ? { ownPartsNotes } : {}),
     ...(partsCostCenters ? { costCenters: partsCostCenters } : {}),
     ...(spareParts ? { spareParts } : {}),
+    ...(equipmentSpareParts && Object.keys(equipmentSpareParts).length > 0 ? { equipmentSpareParts } : {}),
   }
 }
 
