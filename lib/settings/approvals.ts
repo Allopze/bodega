@@ -211,6 +211,14 @@ export function highAmountMark(
   return { rangeLabel: approvalTierRangeLabel(tier), allowed: permissions.includes(tier.requiredPermission) }
 }
 
+/**
+ * La marca que gobierna una solicitud con varias cotizaciones: la que quien mira NO puede aprobar (`allowed: false`), si
+ * la hay; si no, la primera. Así «necesitas otro permiso» no se esconde detrás de una cotización más barata.
+ */
+export function mostRestrictiveHighAmountMark(marks: readonly (HighAmountMark | null)[]): HighAmountMark | null {
+  return marks.find((mark) => mark && !mark.allowed) ?? marks.find(Boolean) ?? null
+}
+
 /** ¿Hay algún tramo activo que pueda gobernar este tipo? Distingue «sin matriz» de «no sé el monto». */
 export async function hasActiveTiersFor(requestType: string, client: SettingsClient = db): Promise<boolean> {
   const [row] = await client

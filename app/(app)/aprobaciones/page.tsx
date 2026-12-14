@@ -6,7 +6,7 @@ import {
   worksites, users as usersTable, products, suppliers, repuestoQuotations, serviceQuotations,
 } from "@/db/schema"
 import { eq, and, inArray, asc, sql, count } from "drizzle-orm"
-import { highAmountMark, itemAmountClp, listApprovalTiers } from "@/lib/settings/approvals"
+import { highAmountMark, itemAmountClp, listApprovalTiers, mostRestrictiveHighAmountMark } from "@/lib/settings/approvals"
 import { can, requirePermission } from "@/lib/auth/can"
 import { approvalQueueFilter, quotationQueueFilter, type QuotationApprovalRequestType } from "@/lib/approvals-queue"
 import { isGlobalRole, visibleWorksiteIds } from "@/lib/auth/scope"
@@ -75,7 +75,7 @@ export default async function AprobacionesPage({
 
   // ARQ-10: ninguna depende de la otra — ambas cuelgan sólo del scope/filtro
   // ya resuelto arriba — así que van juntas en vez de en 2 round-trips.
-  const [[totalRequestsRow], worksiteOptionRows, quotationRows, [quotationTotalRow], ageCounts] = await Promise.all([
+  const [[totalRequestsRow], worksiteOptionRows, quotationRows, [quotationTotalRow], ageCounts, allTiers] = await Promise.all([
     db
       .select({ total: count() })
       .from(purchaseRequests)
@@ -111,9 +111,10 @@ export default async function AprobacionesPage({
       ? Promise.resolve([{ total: 0 }])
       : db.select({ total: count() }).from(purchaseRequests).where(quotationFilter),
     loadApprovalAgeCounts(db, queueScope, now),
+    // Tramos de monto configurados en /admin/parametros/compras: de ahí sale la marca «monto alto».
+    listApprovalTiers(),
   ])
-  // Tramos de monto configurados en /admin/parametros/compras: de ahí sale la marca «monto alto».
-  const activeTiers = (await listApprovalTiers()).filter((tier) => tier.active)
+  const activeTiers = allTiers.filter((tier) => tier.active)
   const permissions = session.user.permissions as readonly string[]
 
   // Montos de las cotizaciones pendientes de las (a lo sumo 10) solicitudes listadas: sin esto el
@@ -139,9 +140,10 @@ export default async function AprobacionesPage({
   }
   const quotationRequests: QuotationPendingRequest[] = quotationRows.map((row) => {
     const amounts = quotationAmounts.get(row.id) ?? []
-    const highAmount = amounts
-      .map((amount): ApprovalHighAmount | null => highAmountMark(activeTiers, row.requestType, amount, permissions))
-      .find((mark) => mark !== null) ?? null
+    // Entre varias cotizaciones manda la marca que quien mira no puede aprobar.
+    const highAmount: ApprovalHighAmount | null = mostRestrictiveHighAmountMark(
+      amounts.map((amount) => highAmountMark(activeTiers, row.requestType, amount, permissions)),
+    )
     return {
       ...row,
       quotationCount: amounts.length,

@@ -11,6 +11,7 @@ import {
   approvalFlowPermission,
   highAmountMark,
   itemAmountClp,
+  mostRestrictiveHighAmountMark,
   type ApprovalTier,
 } from "@/lib/settings/approvals"
 
@@ -85,5 +86,21 @@ describe("approvalFlowPermission", () => {
     expect(approvalFlowPermission("otro")).toBe("approvals:approve")
     expect(approvalFlowPermission("repuestos")).toBe("repuestos:approve")
     expect(approvalFlowPermission("servicios")).toBe("servicios:approve")
+  })
+})
+
+describe("mostRestrictiveHighAmountMark", () => {
+  const ok = { rangeLabel: "$500.000 – $5.000.000", allowed: true }
+  const blocked = { rangeLabel: "Más de $5.000.000", allowed: false }
+
+  it("entre varias cotizaciones prefiere la que quien mira no puede aprobar", () => {
+    expect(mostRestrictiveHighAmountMark([ok, null, blocked])).toBe(blocked)
+    expect(mostRestrictiveHighAmountMark([blocked, ok])).toBe(blocked)
+  })
+
+  it("sin ninguna bloqueada devuelve la primera marca, y sin marcas nada", () => {
+    expect(mostRestrictiveHighAmountMark([null, ok])).toBe(ok)
+    expect(mostRestrictiveHighAmountMark([null, null])).toBeNull()
+    expect(mostRestrictiveHighAmountMark([])).toBeNull()
   })
 })
