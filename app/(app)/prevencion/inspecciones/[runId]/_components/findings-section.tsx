@@ -11,6 +11,7 @@ import {
   FINDING_CRITICALITY_LABELS,
   FINDING_STATUS_LABELS,
 } from "@/lib/prevention/inspections"
+import { inspectionExecutorForCapa } from "@/lib/prevention/capa"
 import { closeInspectionFindingAction } from "../../actions"
 import { CapaDialog } from "./finding-dialogs"
 import { FindingEvidence } from "./inspection-evidence"
@@ -184,7 +185,7 @@ export function FindingsSection({ model }: { model: FindingsSectionModel }) {
           finding={capaFinding}
           assignees={assignees}
           currentUserId={currentUserId}
-          executorUserId={run.executedByUserId}
+          executorUserId={inspectionExecutorForCapa(run)}
           capaTargets={capaTargets}
           subjectIsVehicle={!!run.subjectVehicleId}
           open

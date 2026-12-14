@@ -18,6 +18,7 @@ import {
   capaSourceDisplay,
   capaSourceLabel,
   capaSuggestionText,
+  inspectionExecutorForCapa,
   suggestCapaResponsible,
 } from "./capa"
 import { assertCapaTransition } from "@/lib/services/prevention-capa"
@@ -154,5 +155,27 @@ describe("suggestCapaResponsible (IC-5, D43)", () => {
     expect(capaHasAssignee([caro])).toBe(false)
     expect(capaHasAssignee([])).toBe(false)
     expect(CAPA_NOBODY_CAN_ACT).toMatch(/Nadie de esta faena puede completar acciones CAPA/)
+  })
+})
+
+describe("inspectionExecutorForCapa (IC-5, S1)", () => {
+  it("con una plantilla declared_in_form, quien transcribió no es quien ejecutó: no hay ejecutor que proponer", () => {
+    expect(inspectionExecutorForCapa({ executedByUserId: "digitador", executorOfRecord: "declared_in_form" })).toBeNull()
+  })
+
+  it("con el ejecutor en la plataforma (o sin dato de plantilla), es quien completó la inspección", () => {
+    expect(inspectionExecutorForCapa({ executedByUserId: "ana", executorOfRecord: "platform_user" })).toBe("ana")
+    expect(inspectionExecutorForCapa({ executedByUserId: "ana", executorOfRecord: null })).toBe("ana")
+    expect(inspectionExecutorForCapa({ executedByUserId: null, executorOfRecord: "platform_user" })).toBeNull()
+  })
+
+  it("el digitador no se propone como «quien ejecutó» y la sugerencia cae al único candidato", () => {
+    const digitador = { id: "digitador", name: "Dora Digitadora", canAct: true }
+    const ana = { id: "ana", name: "Ana Pérez", canAct: false }
+    const executor = inspectionExecutorForCapa({ executedByUserId: "digitador", executorOfRecord: "declared_in_form" })
+    expect(suggestCapaResponsible({ assignees: [digitador, ana], executorUserId: executor, deriverUserId: "revisor" }))
+      .toEqual({ id: "digitador", name: "Dora Digitadora", reason: "only_candidate" })
+    const otro = { id: "beto", name: "Beto Soto", canAct: true }
+    expect(suggestCapaResponsible({ assignees: [digitador, otro], executorUserId: executor, deriverUserId: "revisor" })).toBeNull()
   })
 })
