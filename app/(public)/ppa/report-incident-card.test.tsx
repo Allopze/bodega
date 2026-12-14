@@ -32,6 +32,19 @@ describe("ReportIncidentCard (F26)", () => {
     expect(screen.getByRole("link", { name: "Repórtalo aquí" }).getAttribute("href")).toBe("/reportar-incidente?faena=a%20b%26c")
   })
 
+  /**
+   * El resultado vive en `/ppa/result/<token>`: ese token no debe viajar como `Referer` al canal de reporte, que
+   * existe para que no se rastree a quien reporta. `<a>` y no `next/link`: éste navega «suave» y precarga con la
+   * dirección de origen, sin respetar el atributo.
+   */
+  it("el enlace no manda de dónde viene: sin referente y como <a> común", () => {
+    render(<ReportIncidentCard worksiteId="ws1" />)
+    const link = screen.getByRole("link", { name: "Repórtalo aquí" })
+    expect(link.tagName).toBe("A")
+    expect(link.getAttribute("referrerpolicy")).toBe("no-referrer")
+    expect(link.getAttribute("rel")).toContain("noreferrer")
+  })
+
   it("dice que no necesita cuenta ni dar el nombre", () => {
     render(<ReportIncidentCard />)
     expect(screen.getByText(/sin necesidad de cuenta/)).toBeTruthy()

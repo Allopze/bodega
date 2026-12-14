@@ -66,7 +66,10 @@ describe("resultado del PPA para el trabajador", () => {
   it.each(["detenido", "autorizado", "aprobado_auto", "rechazado"])("%s: enlaza el reporte de incidentes con la faena del PPA", async (estado) => {
     await renderResult(estado)
     expect(screen.getByText("¿Viste algo inseguro?")).toBeTruthy()
-    expect(screen.getByRole("link", { name: "Repórtalo aquí" }).getAttribute("href")).toBe("/reportar-incidente?faena=ws-faena-1")
+    const link = screen.getByRole("link", { name: "Repórtalo aquí" })
+    expect(link.getAttribute("href")).toBe("/reportar-incidente?faena=ws-faena-1")
+    // La dirección de esta página lleva el token del PPA: no puede viajar como Referer al canal de reporte.
+    expect(link.getAttribute("referrerpolicy")).toBe("no-referrer")
   })
 
   it("«Hacer otro PPA» sigue ahí y es el único botón de salida hacia el formulario", async () => {
