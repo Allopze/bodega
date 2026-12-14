@@ -72,6 +72,47 @@ export const PERMIT_TRANSITIONS: Record<string, readonly string[]> = {
 }
 
 /**
+ * D21: el motivo escrito se exige donde lo pide un control —rechazar, detener, cancelar y
+ * cerrar con novedades— y se abarata donde el paso es positivo: sin motivo, queda el texto
+ * por defecto en la bitácora. «Con novedades» = el permiso pasó por una suspensión (manual
+ * o automática) o tiene una medición fuera de rango.
+ */
+export const DEFAULT_TRANSITION_REASON: Record<string, string> = {
+  pending_approval: "Enviado a aprobación",
+  approved: "Aprobado",
+  active: "Habilitado",
+  closed: "Cerrado sin novedades",
+}
+
+export function permitTransitionReasonRule(args: {
+  fromStatus: string
+  toStatus: string
+  closeNeedsSummary?: boolean
+}): { required: boolean; defaultReason: string | null } {
+  const { fromStatus, toStatus, closeNeedsSummary = false } = args
+  if (toStatus === "closed" && closeNeedsSummary) return { required: true, defaultReason: null }
+  if (toStatus === "rejected" || toStatus === "suspended" || toStatus === "cancelled") return { required: true, defaultReason: null }
+  if (toStatus === "active" && fromStatus === "suspended") return { required: false, defaultReason: "Reanudado" }
+  return { required: false, defaultReason: DEFAULT_TRANSITION_REASON[toStatus] ?? null }
+}
+
+/** PT-4: lo que falta para poder crear el permiso, en palabras de quien lo pide. */
+export function permitCreateMissing(args: {
+  typeId: string
+  worksiteId: string
+  supervisorUserId: string
+  riskRequired: boolean
+  riskCount: number
+}): string[] {
+  const missing: string[] = []
+  if (!args.typeId) missing.push("tipo de permiso")
+  if (!args.worksiteId) missing.push("faena")
+  if (!args.supervisorUserId) missing.push("supervisor")
+  if (args.riskRequired && args.riskCount === 0) missing.push("peligro de la MIPER vigente")
+  return missing
+}
+
+/**
  * PREV-M06 (D27): ¿se puede acusar el AST de un permiso en este estado?
  *
  * La ventana sale de la tabla de transiciones —un estado es terminal cuando ya

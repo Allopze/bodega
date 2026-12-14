@@ -133,7 +133,8 @@ export const permitTransitionSchema = z.object({
   permitId: z.string().min(1),
   expectedVersion: z.number().int().positive(),
   toStatus: z.enum(["pending_approval", "approved", "active", "suspended", "closed", "rejected", "cancelled"]),
-  reason,
+  // D21: opcional en los pasos positivos; el servicio exige el mínimo donde lo pide un control.
+  reason: z.string().trim().max(3000).optional(),
 })
 
 export const permitExtensionSchema = z.object({

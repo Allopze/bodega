@@ -100,6 +100,7 @@ export default async function PermisosPage() {
               worksites={worksites}
               workers={workerOptions}
               supervisors={supervisors}
+              currentUserId={session.user.id}
               ptsOptions={ptsOptions}
             />
           </div>
@@ -144,6 +145,7 @@ export default async function PermisosPage() {
         worksites={worksites}
         workers={workerOptions}
         supervisors={supervisors}
+        currentUserId={session.user.id}
         ptsOptions={ptsOptions}
       />
     </PageContainer>

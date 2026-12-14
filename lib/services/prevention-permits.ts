@@ -12,6 +12,7 @@ import {
   preventionPermitRiskLinks,
   preventionPermitTypes,
   preventionWorkPermits,
+  auditLog,
   users,
   workers,
   worksites,
@@ -48,6 +49,7 @@ import {
   mergePermitControls,
   permitCategoryRequiresRiskLink,
   permitCrewAckWindow,
+  permitTransitionReasonRule,
   plannedDurationHours,
   PERMIT_TRANSITIONS,
   type PermitBlocker,
@@ -722,6 +724,25 @@ export async function evaluatePermitReadiness(permitId: string, access: PermitAc
   })
 }
 
+/**
+ * D21: ¿el cierre exige resumen? Sí si el permiso pasó por una suspensión (manual o
+ * automática, ambas quedan en la bitácora con `toStatus`) o tiene una medición fuera de rango.
+ */
+export async function permitCloseNeedsSummary(permitId: string, client: Client = db): Promise<boolean> {
+  const [suspended, outOfRange] = await Promise.all([
+    client.select({ id: auditLog.id }).from(auditLog).where(and(
+      eq(auditLog.entityType, "permit:permit"),
+      eq(auditLog.entityId, permitId),
+      sql`${auditLog.newState}::jsonb ->> 'toStatus' = 'suspended'`,
+    )).limit(1),
+    client.select({ id: preventionPermitMeasurements.id }).from(preventionPermitMeasurements).where(and(
+      eq(preventionPermitMeasurements.permitId, permitId),
+      eq(preventionPermitMeasurements.withinRange, false),
+    )).limit(1),
+  ])
+  return suspended.length > 0 || outOfRange.length > 0
+}
+
 const TRANSITION_PERMISSION: Record<string, string> = {
   pending_approval: "prevention:permits:request",
   approved: "prevention:permits:approve",
@@ -807,6 +828,16 @@ export async function transitionWorkPermit(input: unknown, access: PermitAccess)
       }
     }
 
+    const rule = permitTransitionReasonRule({
+      fromStatus: permit.status,
+      toStatus: data.toStatus,
+      closeNeedsSummary: data.toStatus === "closed" ? await permitCloseNeedsSummary(permit.id, tx) : false,
+    })
+    const reason = data.reason || rule.defaultReason || ""
+    if (rule.required && reason.length < 10) {
+      throw new Error("Escribe el motivo (mínimo 10 caracteres): este paso lo exige para dejar constancia.")
+    }
+
     const now = nowIso()
     const patch: Record<string, unknown> = {
       status: data.toStatus,
@@ -815,17 +846,17 @@ export async function transitionWorkPermit(input: unknown, access: PermitAccess)
     }
     if (data.toStatus === "pending_approval") patch.submittedAt = now
     if (data.toStatus === "approved") { patch.approvedByUserId = access.userId; patch.approvedAt = now }
-    if (data.toStatus === "rejected") { patch.rejectionReason = data.reason }
+    if (data.toStatus === "rejected") { patch.rejectionReason = reason }
     if (data.toStatus === "active") { patch.activatedByUserId = access.userId; patch.activatedAt = now; patch.suspendedAt = null; patch.suspendedByUserId = null; patch.suspensionReason = null }
-    if (data.toStatus === "suspended") { patch.suspendedByUserId = access.userId; patch.suspendedAt = now; patch.suspensionReason = data.reason }
-    if (data.toStatus === "closed") { patch.closedByUserId = access.userId; patch.closedAt = now; patch.closureSummary = data.reason }
-    if (data.toStatus === "cancelled") { patch.cancelledByUserId = access.userId; patch.cancelledAt = now; patch.cancellationReason = data.reason }
+    if (data.toStatus === "suspended") { patch.suspendedByUserId = access.userId; patch.suspendedAt = now; patch.suspensionReason = reason }
+    if (data.toStatus === "closed") { patch.closedByUserId = access.userId; patch.closedAt = now; patch.closureSummary = reason }
+    if (data.toStatus === "cancelled") { patch.cancelledByUserId = access.userId; patch.cancelledAt = now; patch.cancellationReason = reason }
 
     const [updated] = await tx.update(preventionWorkPermits).set(patch)
       .where(and(eq(preventionWorkPermits.id, permit.id), eq(preventionWorkPermits.version, data.expectedVersion)))
       .returning()
     if (!updated) throw new Error("El permiso cambió mientras lo editabas. Recarga y reintenta.")
-    await history(tx, { permitId: permit.id, changeType: "status", fromStatus: permit.status, toStatus: data.toStatus, reason: data.reason, beforeState: permit, afterState: updated, actorUserId: access.userId })
+    await history(tx, { permitId: permit.id, changeType: "status", fromStatus: permit.status, toStatus: data.toStatus, reason, beforeState: permit, afterState: updated, actorUserId: access.userId })
     return updated
   })
 

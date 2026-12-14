@@ -75,6 +75,7 @@ interface Props {
   worksites: { id: string; name: string }[]
   workers: WorkerOption[]
   supervisors: { id: string; name: string; worksiteIds: string[] }[]
+  currentUserId: string
   ptsOptions?: PtsOptionItem[]
 }
 
@@ -94,7 +95,7 @@ const COLUMNS = [
 
 const ATTENTION_VIEW = "atencion"
 
-export function WorkPermitList({ permits, canManage, canRequest, canSuspend = false, types, worksites, workers, supervisors, ptsOptions = [] }: Props) {
+export function WorkPermitList({ permits, canManage, canRequest, canSuspend = false, types, worksites, workers, supervisors, currentUserId, ptsOptions = [] }: Props) {
   const router = useRouter()
   const [stopping, setStopping] = React.useState<PermitItem | null>(null)
   const { getFilter, setFilters, clearFilters: clearUrlFilters } = useUrlFilters()
@@ -207,7 +208,7 @@ export function WorkPermitList({ permits, canManage, canRequest, canSuspend = fa
         searchKeys={["code", "legacyCode", "typeName", "taskDescription", "location", "worksiteName"]}
         emptyTitle={permits.length === 0 ? "Aún no hay permisos de trabajo" : "No hay permisos con estos filtros"}
         emptyDescription={permits.length === 0 ? "Un permiso autoriza una tarea crítica sólo cuando su AST está escrito, los controles verificados, las energías aisladas y toda la cuadrilla habilitada." : "Ajusta los filtros o el texto del buscador superior."}
-        emptyAction={permits.length > 0 ? <Button type="button" variant="secondary" onClick={() => clearUrlFilters()}>Ver todos</Button> : canRequest && types.length > 0 && worksites.length > 0 ? <NewPermitDialog types={types} worksites={worksites} workers={workers} supervisors={supervisors} ptsOptions={ptsOptions} /> : canManage ? <PermitTypeDialog /> : undefined}
+        emptyAction={permits.length > 0 ? <Button type="button" variant="secondary" onClick={() => clearUrlFilters()}>Ver todos</Button> : canRequest && types.length > 0 && worksites.length > 0 ? <NewPermitDialog types={types} worksites={worksites} workers={workers} supervisors={supervisors} currentUserId={currentUserId} ptsOptions={ptsOptions} /> : canManage ? <PermitTypeDialog /> : undefined}
         renderMobileCard={(item) => {
           return (
             <ResponsiveDataListCard

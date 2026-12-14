@@ -11,6 +11,7 @@ import {
   mergePermitControls,
   PERMIT_CATEGORIES,
   permitCategoryRequiresRiskLink,
+  permitTransitionReasonRule,
 } from "./permits"
 
 describe("tipos de permiso de Chome", () => {
@@ -175,5 +176,26 @@ describe("assessPermitActivation con el plan de izaje", () => {
     })
     expect(result.allowed).toBe(false)
     expect(result.blockers[0]!.kind).toBe("lifting_operator_license")
+  })
+})
+
+describe("permitTransitionReasonRule (D21)", () => {
+  const rule = (fromStatus: string, toStatus: string, closeNeedsSummary = false) =>
+    permitTransitionReasonRule({ fromStatus, toStatus, closeNeedsSummary })
+
+  it("exige motivo al rechazar, detener y cancelar", () => {
+    for (const to of ["rejected", "suspended", "cancelled"]) expect(rule("active", to).required).toBe(true)
+  })
+  it("los pasos positivos no lo exigen y dejan un texto por defecto", () => {
+    expect(rule("draft", "pending_approval")).toEqual({ required: false, defaultReason: "Enviado a aprobación" })
+    expect(rule("pending_approval", "approved")).toEqual({ required: false, defaultReason: "Aprobado" })
+    expect(rule("approved", "active")).toEqual({ required: false, defaultReason: "Habilitado" })
+  })
+  it("habilitar desde suspendido es «Reanudado»", () => {
+    expect(rule("suspended", "active")).toEqual({ required: false, defaultReason: "Reanudado" })
+  })
+  it("cierra sin motivo salvo que haya novedades", () => {
+    expect(rule("active", "closed")).toEqual({ required: false, defaultReason: "Cerrado sin novedades" })
+    expect(rule("active", "closed", true).required).toBe(true)
   })
 })

@@ -261,6 +261,41 @@ describe("#63 — avisos del flujo del permiso", () => {
   })
 })
 
+describe("D21 — motivo solo donde lo exige un control", () => {
+  const sinMotivo = (permit: { id: string; version: number }, toStatus: string, by = APROBADOR) =>
+    service.transitionWorkPermit({ permitId: permit.id, expectedVersion: permit.version, toStatus }, by)
+
+  it("enviar, aprobar y habilitar no piden motivo y la bitácora queda con el texto por defecto", async () => {
+    const permit = await nuevoPermiso()
+    const enviado = await sinMotivo(permit, "pending_approval", SOLICITANTE)
+    const aprobado = await sinMotivo(enviado, "approved")
+    const vigente = await sinMotivo(aprobado, "active")
+    expect(vigente.status).toBe("active")
+    expect(await service.permitCloseNeedsSummary(permit.id)).toBe(false)
+    const cerrado = await sinMotivo(vigente, "closed")
+    expect(cerrado.closureSummary).toBe("Cerrado sin novedades")
+  })
+
+  it("detener sigue exigiendo motivo y, tras una suspensión, reanudar dice «Reanudado» y cerrar pide resumen", async () => {
+    const permit = await nuevoPermiso()
+    const vigente = await activar(await aprobar(await enviar(permit)))
+    await expect(sinMotivo(vigente, "suspended")).rejects.toThrow(/motivo/i)
+    const suspendido = await service.transitionWorkPermit({
+      permitId: permit.id, expectedVersion: vigente.version, toStatus: "suspended",
+      reason: "Viento sobre el límite para trabajo en altura.",
+    }, APROBADOR)
+    const reanudado = await sinMotivo(suspendido, "active")
+    expect(reanudado.suspensionReason).toBeNull()
+    expect(await service.permitCloseNeedsSummary(permit.id)).toBe(true)
+    await expect(sinMotivo(reanudado, "closed")).rejects.toThrow(/motivo/i)
+    const cerrado = await service.transitionWorkPermit({
+      permitId: permit.id, expectedVersion: reanudado.version, toStatus: "closed",
+      reason: "Se suspendió por viento y se reanudó sin incidentes.",
+    }, APROBADOR)
+    expect(cerrado.status).toBe("closed")
+  })
+})
+
 describe("#18 — vencimiento automático respeta la máquina de estados", () => {
   async function vencer(permitId: string) {
     await testDb.update(schema.preventionWorkPermits)

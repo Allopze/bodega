@@ -33,14 +33,15 @@ const types = [{
 }]
 const worksites = [{ id: "ws-1", name: "Faena A" }]
 
-function renderButton(props: { canManage: boolean; canRequest: boolean; types?: ComponentProps<typeof PermitCreateButton>["types"] }) {
+function renderButton(props: { canManage: boolean; canRequest: boolean; types?: ComponentProps<typeof PermitCreateButton>["types"]; supervisors?: ComponentProps<typeof PermitCreateButton>["supervisors"] }) {
   return render(<PermitCreateButton
     canManage={props.canManage}
     canRequest={props.canRequest}
     types={props.types ?? types}
     worksites={worksites}
     workers={[]}
-    supervisors={[]}
+    supervisors={props.supervisors ?? [{ id: "u-1", name: "Yo", worksiteIds: ["ws-1"] }, { id: "u-2", name: "Otra persona", worksiteIds: ["ws-1"] }]}
+    currentUserId="u-1"
   />)
 }
 
@@ -136,6 +137,17 @@ describe("Tanda 3 · tipos de Chome y vínculo con la MIPER", () => {
     }))
   })
 
+  it("PT-4: sugiere al solicitante como supervisor, no al primero de la lista, y dice qué falta", async () => {
+    renderButton({ canManage: false, canRequest: true, types: [alturaType], supervisors: [{ id: "u-2", name: "Otra persona", worksiteIds: ["ws-1"] }] })
+    fireEvent.click(screen.getByRole("button", { name: "Nuevo permiso" }))
+    const dialog = screen.getByRole("dialog")
+    await within(dialog).findByText("Caída de altura")
+    const create = within(dialog).getByRole("button", { name: "Crear permiso" })
+    expect(create).toBeDisabled()
+    expect(create).toHaveAttribute("aria-describedby", "permit-create-missing")
+    expect(within(dialog).getByText(/Falta: supervisor, peligro de la MIPER vigente\./)).toBeInTheDocument()
+  })
+
   it("un tipo «otro» no exige peligro", async () => {
     renderButton({ canManage: false, canRequest: true, types: [{ ...alturaType, category: "otro", minimumControls: [] }] })
     fireEvent.click(screen.getByRole("button", { name: "Nuevo permiso" }))
@@ -143,6 +155,16 @@ describe("Tanda 3 · tipos de Chome y vínculo con la MIPER", () => {
     await within(dialog).findByText("Caída de altura")
     expect(within(dialog).getByText(/Opcional para este tipo/)).toBeInTheDocument()
     expect(within(dialog).getByRole("button", { name: "Crear permiso" })).toBeEnabled()
+    expect(within(dialog).getByText(/Tú, como solicitante/)).toBeInTheDocument()
+  })
+
+  it("PT-5: cada peligro dice si precarga el AST", async () => {
+    renderButton({ canManage: false, canRequest: true, types: [alturaType] })
+    fireEvent.click(screen.getByRole("button", { name: "Nuevo permiso" }))
+    const dialog = screen.getByRole("dialog")
+    await within(dialog).findByText("Caída de altura")
+    expect(within(dialog).getByText("Precarga el AST")).toBeInTheDocument()
+    expect(within(dialog).getByText("Sin controles: AST a mano")).toBeInTheDocument()
   })
 
   it("la variante primary es el botón principal", () => {
