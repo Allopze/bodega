@@ -17,6 +17,7 @@ import type {
   DeliveryStockProductOption,
   DeliveryWorkerOption,
   DeliveryWorksiteOption,
+  StockCoverableRequestItem,
 } from "./delivery-form.types"
 
 export function DeliveryFormSheet(props: {
@@ -30,6 +31,9 @@ export function DeliveryFormSheet(props: {
   initialProductId?: string
   initialRequestItemId?: string
   initialQuantity?: number
+  initialWorkerId?: string
+  /** SRE-3: pedidos abiertos que el stock cubre enteros; entregar contra uno lo cierra. */
+  coverableItems?: StockCoverableRequestItem[]
   /** `?nueva=1` o un enlace "Entregar": el panel nace abierto. */
   defaultOpen?: boolean
 }) {

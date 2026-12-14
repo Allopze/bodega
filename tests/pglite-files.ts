@@ -434,6 +434,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/worker-stock-delivery.test.ts",
   // SRE-2 (D37): entregar desde bodega cierra la solicitud de EPP u otro (cobertura total, anulación, avisos, integridad).
   "lib/__tests__/stock-cover-delivery-pglite.test.ts",
+  // SRE-3 (F64/M23): qué solicitudes ofrece Entregas para cerrar con el stock (cobertura total, estados, tipo, alcance).
+  "lib/__tests__/stock-cover-candidates-pglite.test.ts",
   "lib/__tests__/worker-position-backfill-pglite.test.ts",
   "lib/__tests__/worker-positions-service.test.ts",
   "lib/__tests__/worker-offboarding.test.ts",
