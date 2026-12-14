@@ -8,7 +8,6 @@ import {
   workers,
   worksiteStock,
 } from "@/db/schema"
-import { toCents } from "@/lib/stock/quantity"
 import {
   isStockCoverableRequestType,
   STOCK_COVERABLE_ITEM_STATUSES,
@@ -22,7 +21,7 @@ export type { StockCoverableRequestItem } from "./stock-cover-candidates.types"
 export type StockCoverScope = { worksiteIds: string[] | "all" }
 
 /** Tope de filas que viajan a la pantalla de Entregas: la lista ofrece, no es un reporte. */
-const MAX_CANDIDATES = 200
+export const MAX_STOCK_COVER_CANDIDATES = 200
 
 const URGENCY_RANK = sql`CASE ${purchaseRequests.urgency} WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END`
 
@@ -38,14 +37,26 @@ const URGENCY_RANK = sql`CASE ${purchaseRequests.urgency} WHEN 'critical' THEN 0
  *  - tiene producto de catálogo físico (no servicio ni repuesto: el repuesto sólo sale en una OT);
  *  - la bodega de su faena tiene al menos lo pedido (cobertura TOTAL: lo parcial no cierra nada).
  *
+ * La cobertura se decide en SQL, ANTES del tope: con la comparación en JavaScript, el `limit` recortaba
+ * primero y una línea que sí se cubre quedaba escondida detrás de más líneas sin stock suficiente que el
+ * tope (justo las más antiguas o urgentes, que van primero).
+ *
  * Sólo ofrece. El servidor vuelve a validar todo al registrar la entrega (`getTraceableItemState`),
  * bajo bloqueo: lo que dice esta lista puede haber cambiado entre que se leyó y que se entrega.
  */
 export async function listStockCoverableRequestItems(
   scope: StockCoverScope,
-  options: { requestId?: string } = {},
+  options: {
+    requestId?: string
+    /** Tope de filas (por defecto `MAX_STOCK_COVER_CANDIDATES`). Existe para poder probar que se aplica después de la cobertura. */
+    limit?: number
+  } = {},
 ): Promise<StockCoverableRequestItem[]> {
   if (scope.worksiteIds !== "all" && scope.worksiteIds.length === 0) return []
+  // Un tope inválido (0, negativo, NaN) vuelve al de siempre en vez de romper la consulta o vaciarla.
+  const limit = options.limit !== undefined && Number.isFinite(options.limit) && options.limit >= 1
+    ? Math.floor(options.limit)
+    : MAX_STOCK_COVER_CANDIDATES
 
   const rows = await db
     .select({
@@ -84,17 +95,18 @@ export async function listStockCoverableRequestItems(
       eq(products.isActive, true),
       eq(products.isService, false),
       eq(products.isSparePart, false),
-      sql`${worksiteStock.quantity} > 0`,
+      // Cobertura TOTAL en centésimas, la misma comparación de `toCents`: el saldo es numeric(12,2) y lo
+      // pedido un real (0,7 pedido contra 0,70 en stock cubre; `real` a pelo daría 0,699999988).
+      sql`round(${worksiteStock.quantity} * 100) >= round(${purchaseRequestItems.quantity}::numeric * 100)`,
       scope.worksiteIds === "all" ? undefined : inArray(purchaseRequests.worksiteId, scope.worksiteIds),
       options.requestId ? eq(purchaseRequests.id, options.requestId) : undefined,
     ))
     .orderBy(asc(URGENCY_RANK), asc(purchaseRequests.createdAt), asc(purchaseRequests.code), asc(purchaseRequestItems.sortOrder))
-    .limit(MAX_CANDIDATES)
+    .limit(limit)
 
   return rows.flatMap((row): StockCoverableRequestItem[] => {
+    // Estrechamiento de tipos: el SQL ya sólo trae líneas con producto y de solicitudes de EPP u otro.
     if (!row.productId || !isStockCoverableRequestType(row.requestType)) return []
-    // Cobertura total en centésimas: el saldo es numeric(12,2) y lo pedido, un real.
-    if (toCents(row.stockQuantity) < toCents(row.quantity)) return []
     return [{
       requestItemId: row.requestItemId,
       requestId: row.requestId,
