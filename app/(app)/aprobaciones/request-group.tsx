@@ -9,7 +9,7 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select"
 import { SubmitButton } from "@/components/ui/submit-button"
-import { formatDate } from "@/lib/utils"
+import { formatCLP, formatDate } from "@/lib/utils"
 import { formatApprovalAge } from "@/lib/approvals-age"
 import { toast } from "@/lib/toast"
 import { REQUEST_TYPE_LABELS, REQUEST_TYPE_VARIANTS } from "./types"
@@ -122,6 +122,17 @@ export function RequestGroup({
           <span className="text-xs font-medium text-[var(--color-signal-ink)] bg-[var(--color-signal-tint)] rounded-full px-2 py-0.5">
             {request.pendingCount} pendiente{request.pendingCount !== 1 ? "s" : ""}
           </span>
+          {/* Total de lo que se va a aprobar; los ítems sin precio estimado no suman y se dicen. */}
+          {request.totalClp !== null && (
+            <span className="text-xs font-medium tabular-nums text-[var(--color-text)]">
+              {formatCLP(request.totalClp)}
+              {request.unpricedCount > 0 && (
+                <span className="font-normal text-[var(--color-text-subtle)]">
+                  {" "}+ {request.unpricedCount} sin precio
+                </span>
+              )}
+            </span>
+          )}
 
           {canSetDispatch ? (
             <form action={modeAction} className="flex items-center gap-1">

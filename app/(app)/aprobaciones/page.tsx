@@ -3,9 +3,10 @@ import { redirect }       from "next/navigation"
 import { db }             from "@/db"
 import {
   purchaseRequests, purchaseRequestItems, requestItemAttributes,
-  worksites, users as usersTable, products, suppliers,
+  worksites, users as usersTable, products, suppliers, repuestoQuotations, serviceQuotations,
 } from "@/db/schema"
 import { eq, and, inArray, asc, sql, count } from "drizzle-orm"
+import { highAmountMark, itemAmountClp, listApprovalTiers } from "@/lib/settings/approvals"
 import { can, requirePermission } from "@/lib/auth/can"
 import { approvalQueueFilter, quotationQueueFilter, type QuotationApprovalRequestType } from "@/lib/approvals-queue"
 import { isGlobalRole, visibleWorksiteIds } from "@/lib/auth/scope"
@@ -20,7 +21,7 @@ import { ApprovalAgeChart } from "./approval-age-chart"
 import { ApprovalPanel } from "./approval-panel"
 import { approvalAgeDaysSql, approvalAgeFilterSql, loadApprovalAgeCounts } from "./queue-age"
 import { canApproveEpp, canSetDispatch } from "./roles"
-import type { ApprovalItem, ApprovalRequest, QuotationPendingRequest } from "./types"
+import type { ApprovalHighAmount, ApprovalItem, ApprovalRequest, QuotationPendingRequest } from "./types"
 
 export const metadata: Metadata = { title: "Aprobaciones" }
 
@@ -110,7 +111,44 @@ export default async function AprobacionesPage({
       : db.select({ total: count() }).from(purchaseRequests).where(quotationFilter),
     loadApprovalAgeCounts(db, queueScope, now),
   ])
-  const quotationRequests: QuotationPendingRequest[] = quotationRows
+  // Tramos de monto configurados en /admin/parametros/compras: de ahí sale la marca «monto alto».
+  const activeTiers = (await listApprovalTiers()).filter((tier) => tier.active)
+  const permissions = session.user.permissions as readonly string[]
+
+  // Montos de las cotizaciones pendientes de las (a lo sumo 10) solicitudes listadas: sin esto el
+  // monto sólo aparecía al abrir cada solicitud.
+  const quotationIds = quotationRows.map((row) => row.id)
+  const quotationAmounts = new Map<string, number[]>()
+  if (quotationIds.length > 0) {
+    const [repuestoRows, serviceRows] = await Promise.all([
+      db.select({ requestId: repuestoQuotations.requestId, amount: repuestoQuotations.totalAmount })
+        .from(repuestoQuotations)
+        .where(and(inArray(repuestoQuotations.requestId, quotationIds), eq(repuestoQuotations.status, "pending"))),
+      db.select({ requestId: serviceQuotations.requestId, amount: serviceQuotations.totalAmount })
+        .from(serviceQuotations)
+        .where(and(inArray(serviceQuotations.requestId, quotationIds), eq(serviceQuotations.status, "pending"))),
+    ])
+    for (const row of [...repuestoRows, ...serviceRows]) {
+      const amount = Number(row.amount)
+      if (!Number.isFinite(amount)) continue
+      const known = quotationAmounts.get(row.requestId)
+      if (known) known.push(amount)
+      else quotationAmounts.set(row.requestId, [amount])
+    }
+  }
+  const quotationRequests: QuotationPendingRequest[] = quotationRows.map((row) => {
+    const amounts = quotationAmounts.get(row.id) ?? []
+    const highAmount = amounts
+      .map((amount): ApprovalHighAmount | null => highAmountMark(activeTiers, row.requestType, amount, permissions))
+      .find((mark) => mark !== null) ?? null
+    return {
+      ...row,
+      quotationCount: amounts.length,
+      minAmountClp: amounts.length > 0 ? Math.min(...amounts) : null,
+      maxAmountClp: amounts.length > 0 ? Math.max(...amounts) : null,
+      highAmount,
+    }
+  })
   const quotationTotal = quotationTotalRow?.total ?? 0
   const pagination = resolvePagination({
     pageParam: sp.page,
@@ -190,6 +228,7 @@ export default async function AprobacionesPage({
       sortOrder:           purchaseRequestItems.sortOrder,
       suggestedSupplierId: purchaseRequestItems.suggestedSupplierId,
       supplierHint:        purchaseRequestItems.supplierHint,
+      estimatedUnitPrice:  purchaseRequestItems.estimatedUnitPrice,
     })
     .from(purchaseRequestItems)
     .where(
@@ -266,6 +305,7 @@ export default async function AprobacionesPage({
       if (items.length === 0) return result
       const mappedItems: ApprovalItem[] = items.map((item): ApprovalItem => {
         const product = item.productId ? productMap[item.productId] : null
+        const amountClp = itemAmountClp(item)
         return {
           id:                    item.id,
           productName:           product?.name ?? item.productNameFree ?? "(sin nombre)",
@@ -279,8 +319,11 @@ export default async function AprobacionesPage({
           attributes:            attrsMap[item.id] ?? [],
           suggestedSupplierName: item.suggestedSupplierId ? supplierMap[item.suggestedSupplierId] : null,
           supplierHint:          item.supplierHint,
+          amountClp,
+          highAmount:            highAmountMark(activeTiers, r.requestType, amountClp, permissions),
         }
       })
+      const pricedAmounts = mappedItems.flatMap((item) => item.amountClp === null ? [] : [item.amountClp])
       result.push({
         id:             r.id,
         code:           r.code,
@@ -294,6 +337,8 @@ export default async function AprobacionesPage({
         deliveryMode:   r.deliveryMode as "via_oficina" | "directo_faena",
         pendingItems:   mappedItems,
         pendingCount:   mappedItems.length,
+        totalClp:       pricedAmounts.length > 0 ? pricedAmounts.reduce((sum, amount) => sum + amount, 0) : null,
+        unpricedCount:  mappedItems.length - pricedAmounts.length,
       })
       return result
     }, [])

@@ -23,7 +23,8 @@ import { faenaGuideNotice, pickFaenaGuide } from "../faena-guide"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Button } from "@/components/ui/button"
 import Link from "next/link"
-import { officeWorksiteLabel } from "@/lib/services/dispatch-guides"
+import { officeWorksiteStatus, OFFICE_ORIGIN_LABEL } from "@/lib/services/dispatch-guides"
+import { Callout } from "@/components/ui/callout"
 import {
   RECEIVABLE_ORDER_STATUSES,
 } from "@/lib/work-queue"
@@ -95,7 +96,8 @@ export default async function NuevaRecepcionPage({
     row.assetCode ? `${row.assetCode} · ${row.name}` : row.name,
   ]))
   const recordedById = await getRequestItemAttributesByIds(requestItemIds)
-  const officeName = await officeWorksiteLabel()
+  const officeStatus = await officeWorksiteStatus()
+  const officeName = officeStatus.ok ? officeStatus.worksite.name : OFFICE_ORIGIN_LABEL
 
   /*
    * REC-002: cuánto se dispuso ya en cada etapa —recibido + rechazado + dañado—,
@@ -218,9 +220,17 @@ export default async function NuevaRecepcionPage({
     )
   }
 
+  // Antes de que se cargue nada: sin bodega de oficina, la llegada a oficina no se puede guardar.
+  const officeBlocked = canOfficeForOrder && officePending && !officeStatus.ok
+
   return (
     <PageContainer width="workbench">
       {header}
+      {officeBlocked && !officeStatus.ok && (
+        <Callout tone="warning" role="alert" title="La llegada a oficina no se puede registrar todavía" className="mb-4">
+          {officeStatus.message}
+        </Callout>
+      )}
       <ReceiptForm
         purchaseOrderId={order.id}
         orderCode={order.code}
@@ -228,6 +238,7 @@ export default async function NuevaRecepcionPage({
         officeName={officeName}
         items={items}
         canOffice={canOfficeForOrder}
+        officeUnavailable={officeBlocked}
         canFaena={canFaena && !faenaNotice}
         faenaGuideNotice={faenaNotice}
         deliveryMode={deliveryMode}

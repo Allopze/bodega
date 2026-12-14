@@ -19,7 +19,7 @@ import { nextCodeTx } from "@/lib/code-sequences"
 import { recordAudit } from "@/lib/audit"
 import { receiveItemTx, receiveOfficeItemTx } from "./item-state"
 import { applyMovementTx } from "./stock"
-import { OFFICE_ORIGIN_LABEL, prepareDispatchGuideForOfficeReceiptTx, resolveOfficeWorksite } from "./dispatch-guides"
+import { OFFICE_ORIGIN_LABEL, officeWorksiteStatus, prepareDispatchGuideForOfficeReceiptTx, resolveOfficeWorksite } from "./dispatch-guides"
 import { notifyManyUser, notifyAfterCommit } from "./notifications"
 import { notifyWorkOrderPartsReceived } from "./mantencion/work-orders/notifications"
 import { notifyPartsNoteLinesArrived } from "./mantencion/parts-notes/notifications"
@@ -106,11 +106,8 @@ async function findReceiptSubmission(
  * oficina configurada no debe impedir una recepción en faena.
  */
 async function officeWorksiteIdOrNull(client: Parameters<typeof resolveOfficeWorksite>[0]): Promise<string | null> {
-  try {
-    return (await resolveOfficeWorksite(client)).id
-  } catch {
-    return null
-  }
+  const status = await officeWorksiteStatus(client)
+  return status.ok ? status.worksite.id : null
 }
 
 function isRealIsoDate(value: string | null | undefined): value is string {

@@ -5,7 +5,8 @@ import { canAccessWorksite } from "@/lib/auth/scope"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { EmptyState } from "@/components/ui/empty-state"
-import { getDispatchGuideDetail } from "@/lib/services/dispatch-guides"
+import { Callout } from "@/components/ui/callout"
+import { getDispatchGuideDetail, officeWorksiteStatus } from "@/lib/services/dispatch-guides"
 import { loadGuideFormData } from "../../guide-form-data"
 import { GuideForm } from "../../guide-form"
 import { updateGuideAction } from "../../actions"
@@ -19,6 +20,29 @@ export default async function EditDispatchGuidePage({ params }: { params: Promis
   catch { redirect(`/forbidden?desde=${encodeURIComponent("/bodega/guias")}`) }
 
   const { id } = await params
+
+  // Sin bodega de oficina el formulario no tiene origen ni stock que ofrecer: se dice qué hacer en
+  // vez de devolver un 500 (`loadGuideFormData` lanza a propósito, igual que donde se mueve stock).
+  const office = await officeWorksiteStatus()
+  if (!office.ok) {
+    return (
+      <PageContainer width="form">
+        <PageHeader
+          title="Editar guía de despacho"
+          breadcrumb={<Breadcrumbs items={[
+            { label: "Inicio", href: "/dashboard" },
+            { label: "Bodega", href: "/bodega" },
+            { label: "Guías de despacho", href: "/bodega/guias" },
+            { label: "Editar" },
+          ]} />}
+        />
+        <Callout tone="warning" role="alert" title="No se puede editar la guía todavía">
+          {office.message}
+        </Callout>
+      </PageContainer>
+    )
+  }
+
   const [detail, data] = await Promise.all([
     getDispatchGuideDetail(id),
     loadGuideFormData(session),

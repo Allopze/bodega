@@ -307,6 +307,25 @@ describe("ReceiptForm", () => {
       expect(screen.getByText(/Proveedor entrega en Oficina Central/)).toBeDefined()
       expect(screen.queryByText(/Chome/i)).toBeNull()
     })
+
+    it("sin bodega de oficina configurada la llegada a oficina queda deshabilitada y lo dice en negocio", () => {
+      render(
+        <ReceiptForm
+          purchaseOrderId="po-1"
+          orderCode="OC-001"
+          orderWorksiteName="Faena Norte"
+          officeName="Oficina CHOME"
+          items={[makeItem()]}
+          canOffice={true}
+          officeUnavailable={true}
+          canFaena={true}
+        />,
+      )
+      const officeCard = screen.getByText("Recepción en oficina").closest("button")
+      expect(officeCard?.disabled).toBe(true)
+      expect(screen.getByText(/la bodega de la oficina no está configurada/i)).toBeDefined()
+      expect(screen.queryByText(/warehouse\./)).toBeNull()
+    })
   })
 
   describe("item display", () => {

@@ -39,10 +39,13 @@ const request: ApprovalRequest = {
   deliveryMode: "via_oficina",
   pendingItems: [],
   pendingCount: 0,
+  totalClp: null,
+  unpricedCount: 0,
 }
 
 const quotation: QuotationPendingRequest = {
   id: "req-2", code: "SOL-0002", requestType: "repuestos", worksiteName: "Faena Sur", itemCount: 2, ageDays: 3,
+  quotationCount: 0, minAmountClp: null, maxAmountClp: null, highAmount: null,
 }
 
 describe("ApprovalPanel", () => {

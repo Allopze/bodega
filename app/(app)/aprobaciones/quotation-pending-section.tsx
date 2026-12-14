@@ -2,9 +2,10 @@ import * as React from "react"
 import Link from "next/link"
 import { ArrowRight } from "@phosphor-icons/react/dist/ssr"
 import { MetaBadge } from "@/components/states/state-badge"
-import { pluralize } from "@/lib/utils"
+import { formatCLP, pluralize } from "@/lib/utils"
 import { REQUEST_TYPE_LABELS, REQUEST_TYPE_VARIANTS } from "./types"
 import type { QuotationPendingRequest } from "./types"
+import { HighAmountBadge } from "./high-amount-badge"
 
 /** Antigüedad legible: "hoy", "1 día", "5 días". */
 export function ageLabel(days: number | null): string {
@@ -54,6 +55,20 @@ export function QuotationPendingSection({
                 className="shrink-0"
               />
               <span className="min-w-0 flex-1 truncate text-sm text-[var(--color-text-muted)]">{r.worksiteName}</span>
+              {r.minAmountClp !== null && r.maxAmountClp !== null && (
+                <span className="text-xs font-medium tabular-nums text-[var(--color-text)]">
+                  {r.minAmountClp === r.maxAmountClp
+                    ? formatCLP(r.minAmountClp)
+                    : `${formatCLP(r.minAmountClp)} – ${formatCLP(r.maxAmountClp)}`}
+                  <span className="font-normal text-[var(--color-text-subtle)]">
+                    {" "}· {r.quotationCount} {pluralize(r.quotationCount, "cotización", "cotizaciones")}
+                  </span>
+                </span>
+              )}
+              {r.minAmountClp === null && (
+                <span className="text-xs text-[var(--color-text-subtle)]">Sin cotizaciones cargadas</span>
+              )}
+              {r.highAmount && <HighAmountBadge mark={r.highAmount} />}
               <span className="text-xs text-[var(--color-text-subtle)]">
                 {r.itemCount} {pluralize(r.itemCount, "ítem", "ítems")} · {ageLabel(r.ageDays)}
               </span>
