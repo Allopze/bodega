@@ -99,9 +99,9 @@ describe("CapaControls: reabrir una CAPA cerrada", () => {
 /* FX-B (B12): la segregación se exige en toda prioridad; la excepción sólo se
  * podía escribir en alta y crítica, así que en baja/media no había salida. */
 describe("CapaControls: excepción de segregación", () => {
-  it("muestra el campo en cualquier prioridad a quien puede ejercerla", () => {
+  it("muestra el campo en cualquier prioridad a quien es parte de la acción y puede ejercerla", () => {
     for (const priority of ["low", "medium", "high", "critical"]) {
-      const { unmount } = render(<CapaControls action={{ ...base, priority, status: "pending_verification" }} users={[]} permissions={{ ...none, verify: true, overrideSegregation: true }} />)
+      const { unmount } = render(<CapaControls action={{ ...base, priority, status: "pending_verification", creatorUserId: "u1" }} viewerUserId="u1" users={[]} permissions={{ ...none, verify: true, overrideSegregation: true }} />)
       expect(screen.getByLabelText(/Excepción de segregación/)).toBeInTheDocument()
       unmount()
     }
@@ -138,3 +138,47 @@ describe("CapaControls: evidencia como archivo", () => {
   })
 })
 
+
+/* IC-3 (F70): lo que el servidor rechazaría al final se dice al principio. */
+describe("CapaControls: anticipa lo que el servidor rechaza", () => {
+  const verifier = { ...none, verify: true }
+
+  it("deshabilita «Enviar a verificación» y dice por qué cuando falta la evidencia exigida", () => {
+    render(<CapaControls action={{ ...base, status: "in_progress", evidenceRequired: true, evidenceCount: 0 }} users={[]} permissions={{ ...none, complete: true }} />)
+    expect(screen.getByRole("button", { name: "Enviar a verificación" })).toBeDisabled()
+    expect(screen.getByText(/exige evidencia/)).toBeInTheDocument()
+  })
+
+  it("habilita el envío si ya hay evidencia que cuenta", () => {
+    render(<CapaControls action={{ ...base, status: "in_progress", evidenceRequired: true, evidenceCount: 1 }} users={[]} permissions={{ ...none, complete: true }} />)
+    expect(screen.getByRole("button", { name: "Enviar a verificación" })).toBeEnabled()
+  })
+
+  it("verificar pide sólo la eficacia", () => {
+    render(<CapaControls action={{ ...base, status: "pending_verification" }} users={[]} permissions={verifier} />)
+    expect(screen.getByRole("button", { name: "Verificar eficacia" })).toBeEnabled()
+  })
+
+  it("bloquea la verificación de quien creó la acción si no tiene la excepción", () => {
+    render(<CapaControls action={{ ...base, status: "pending_verification", creatorUserId: "u1" }} viewerUserId="u1" users={[]} permissions={verifier} />)
+    expect(screen.getByRole("button", { name: "Verificar eficacia" })).toBeDisabled()
+    expect(screen.getByText(/la verifica otra persona/)).toBeInTheDocument()
+  })
+
+  it("exige el motivo de la excepción para verificar a quien la tiene", () => {
+    render(<CapaControls action={{ ...base, status: "pending_verification", creatorUserId: "u1" }} viewerUserId="u1" users={[]} permissions={{ ...verifier, overrideSegregation: true }} />)
+    expect(screen.getByRole("button", { name: "Verificar eficacia" })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText(/Excepción de segregación/), { target: { value: "Única persona disponible en la faena" } })
+    expect(screen.getByRole("button", { name: "Verificar eficacia" })).toBeEnabled()
+  })
+
+  it("quien verificó no puede cerrar; sin permiso de cerrar se dice quién espera el cierre", () => {
+    const { rerender } = render(<CapaControls action={{ ...base, status: "verified", verifiedByUserId: "u1" }} viewerUserId="u1" users={[]} permissions={{ ...none, close: true }} closerNames={["Ana Pérez"]} />)
+    expect(screen.getByRole("button", { name: "Cerrar CAPA" })).toBeDisabled()
+    expect(screen.getByText(/La cierra: Ana Pérez/)).toBeInTheDocument()
+    rerender(<CapaControls action={{ ...base, status: "verified", verifiedByUserId: "u1" }} viewerUserId="u2" users={[]} permissions={none} closerNames={["Ana Pérez"]} />)
+    expect(screen.getByText("Espera el cierre de Ana Pérez.")).toBeInTheDocument()
+    rerender(<CapaControls action={{ ...base, status: "verified", verifiedByUserId: "u1" }} viewerUserId="u2" users={[]} permissions={{ ...none, close: true }} />)
+    expect(screen.getByRole("button", { name: "Cerrar CAPA" })).toBeEnabled()
+  })
+})

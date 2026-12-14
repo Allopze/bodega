@@ -180,7 +180,13 @@ export default async function CapaDetailPage({ params }: { params: Promise<{ id:
             reconciliationStatus: bundle.action.reconciliationStatus,
             sourceType: bundle.action.sourceType,
             sourceId: bundle.action.sourceId,
+            creatorUserId: bundle.action.createdByUserId,
+            completedByUserId: bundle.action.completedByUserId,
+            verifiedByUserId: bundle.action.verifiedByUserId,
+            evidenceRequired: bundle.action.evidenceRequired,
+            evidenceCount: bundle.evidence.filter((item) => item.status === "active" && item.kind !== "note").length,
           }}
+          viewerUserId={session.user.id}
           users={users}
           permissions={{
             manage: can(session, "prevention:capa:manage"),
