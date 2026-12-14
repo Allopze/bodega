@@ -5,6 +5,7 @@ import { observationReplySchema } from "@/lib/mantencion/contracts"
 import { replyObservation } from "@/lib/services/mantencion/record-lifecycle"
 import { authenticateSyncRequest, syncErrorResponse, syncFailureResponse } from "@/lib/services/mantencion/sync-auth"
 import { issueResponse, jsonResponse, readJsonBody } from "@/lib/services/mantencion/sync-http"
+import { logSyncRejection } from "@/lib/services/mantencion/sync-rejections"
 
 /**
  * POST /api/mantencion/sync/observaciones — el mecánico responde una observación
@@ -16,9 +17,9 @@ export async function POST(request: Request) {
   if (!auth.ok) return syncFailureResponse(auth.failure)
 
   const body = await readJsonBody(request)
-  if (!body.ok) return body.response
+  if (!body.ok) return logSyncRejection("observation", auth.context, null, body.response)
   const parsed = observationReplySchema.safeParse(body.body)
-  if (!parsed.success) return issueResponse(parsed.error)
+  if (!parsed.success) return logSyncRejection("observation", auth.context, body.body, issueResponse(parsed.error))
 
   try {
     const result = await replyObservation({
@@ -27,7 +28,7 @@ export async function POST(request: Request) {
       userId: auth.context.viewer.userId,
     })
     if (result.ok) return jsonResponse({ ok: true, message: result.message ?? "Respuesta enviada." })
-    return jsonResponse({ ok: false, code: "rejected", message: result.message, ...(result.field ? { field: result.field } : {}) }, 422)
+    return logSyncRejection("observation", auth.context, parsed.data, jsonResponse({ ok: false, code: "rejected", message: result.message, ...(result.field ? { field: result.field } : {}) }, 422))
   } catch (error) {
     return syncErrorResponse("observaciones", error)
   }

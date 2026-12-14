@@ -7,6 +7,7 @@ import { encodeContentDisposition } from "@/lib/utils"
 import { loadSyncPhotoFile, savePhoto, type PhotoFile } from "@/lib/services/mantencion/photos"
 import { authenticateSyncRequest, syncErrorResponse, syncFailureResponse } from "@/lib/services/mantencion/sync-auth"
 import { invalidResponse, jsonResponse, payloadTooLargeResponse } from "@/lib/services/mantencion/sync-http"
+import { logSyncRejection } from "@/lib/services/mantencion/sync-rejections"
 
 /** El multipart suma el JSON de `meta` y los separadores a los 10 MB de la foto. */
 const MULTIPART_OVERHEAD_BYTES = 256 * 1024
@@ -88,11 +89,17 @@ async function loadThumb(id: string): Promise<PhotoFile | null> {
  * PUT /api/mantencion/sync/fotos/{id} — sube una foto (multipart: `file` +
  * `meta` JSON). Idempotente por id: el mismo contenido del mismo autor vuelve a
  * contestar 200; otro contenido con el mismo id es un 409. Autenticación: sólo
- * `Authorization: Bearer`.
+ * `Authorization: Bearer`. Una foto que el servidor rechaza (formato, tamaño, dimensiones) deja la fila en la bitácora de la
+ * plataforma (`logSyncRejection`) —el registro que la lleva queda «Rechazado» en el teléfono—; la foto que llegó alterada
+ * (`retry`) y el 409 «ya existe con otro contenido» (idempotencia del PUT) no entran en la bitácora.
  */
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await authenticateSyncRequest(request, { pathname: new URL(request.url).pathname })
   if (!auth.ok) return syncFailureResponse(auth.failure)
+  const { id } = await params
+  // El único 409 de una foto es «ese id ya existe con otro contenido» (idempotencia del PUT): no es un envío que perder, sólo un id
+  // repetido, y no entra en la bitácora (MEC-REJ-1). Los 422 (formato, tamaño, dimensiones, multipart) sí.
+  const reject = (response: Response) => (response.status === 409 ? response : logSyncRejection("photo", auth.context, { id }, response))
 
   // El tope se decide SIN leer todo a memoria: con `Content-Length` se corta antes de leer; sin
   // él (un túnel o proxy puede reenviar el cuerpo en modo chunked) se lee el flujo contando bytes
@@ -101,9 +108,9 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   const limit = MANT_PHOTO_MAX_BYTES + MULTIPART_OVERHEAD_BYTES
   const lengthHeader = request.headers.get("content-length")
   const declared = lengthHeader !== null && /^\d+$/.test(lengthHeader.trim()) ? Number(lengthHeader) : null
-  if (declared !== null && declared > limit) return payloadTooLargeResponse("La foto pesa más de 10 MB.")
+  if (declared !== null && declared > limit) return reject(payloadTooLargeResponse("La foto pesa más de 10 MB."))
   const body = await readBodyWithLimit(request, limit)
-  if (body === "too_large") return payloadTooLargeResponse("La foto pesa más de 10 MB.")
+  if (body === "too_large") return reject(payloadTooLargeResponse("La foto pesa más de 10 MB."))
 
   let form: FormData
   try {
@@ -113,18 +120,17 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       body,
     }).formData()
   } catch {
-    return invalidResponse("El envío debe ser multipart/form-data con los campos «file» y «meta».")
+    return reject(invalidResponse("El envío debe ser multipart/form-data con los campos «file» y «meta»."))
   }
   const file = form.get("file")
   const meta = form.get("meta")
 
   try {
-    const { id } = await params
     const outcome = await savePhoto(
       { photoId: id, file: file instanceof File ? file : null, metaRaw: typeof meta === "string" ? meta : null },
       auth.context,
     )
-    return jsonResponse(outcome.body, outcome.status)
+    return reject(jsonResponse(outcome.body, outcome.status))
   } catch (error) {
     return syncErrorResponse("fotos", error)
   }

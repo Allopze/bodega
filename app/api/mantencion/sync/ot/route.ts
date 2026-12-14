@@ -4,6 +4,7 @@ export const runtime = "nodejs"
 import { workOrderOpRequestSchema } from "@/lib/mantencion/contracts"
 import { authenticateSyncRequest, syncErrorResponse, syncFailureResponse } from "@/lib/services/mantencion/sync-auth"
 import { issueResponse, jsonResponse, readJsonBody, SYNC_OT_JSON_MAX_BYTES } from "@/lib/services/mantencion/sync-http"
+import { logSyncRejection } from "@/lib/services/mantencion/sync-rejections"
 import { applyWorkOrderOp } from "@/lib/services/mantencion/work-orders/sync-ops"
 
 /**
@@ -16,13 +17,13 @@ export async function POST(request: Request) {
   if (!auth.ok) return syncFailureResponse(auth.failure)
 
   const body = await readJsonBody(request, { maxBytes: SYNC_OT_JSON_MAX_BYTES })
-  if (!body.ok) return body.response
+  if (!body.ok) return logSyncRejection("work_order", auth.context, null, body.response)
   const parsed = workOrderOpRequestSchema.safeParse(body.body)
-  if (!parsed.success) return issueResponse(parsed.error)
+  if (!parsed.success) return logSyncRejection("work_order", auth.context, body.body, issueResponse(parsed.error))
 
   try {
     const outcome = await applyWorkOrderOp(parsed.data, auth.context)
-    return jsonResponse(outcome.body, outcome.status)
+    return logSyncRejection("work_order", auth.context, parsed.data, jsonResponse(outcome.body, outcome.status))
   } catch (error) {
     return syncErrorResponse("ot", error)
   }

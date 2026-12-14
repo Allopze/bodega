@@ -562,6 +562,8 @@ export const pgliteTestFiles = [
   // Órdenes de trabajo (2026-11): alta, transiciones por rol, concurrencia, rechazo, CAPA y avisos; y la sincronización del teléfono.
   // MEC-OT-REQ: «Avisar a mi jefatura»: pedir una OT desde la app (idempotente por el id del teléfono), el aviso y el catálogo.
   "lib/__tests__/mantencion-solicitudes-pglite.test.ts",
+  // MEC-REJ-1: lo que la sincronización rechaza queda en la plataforma (`mant_sync_rejections`), con aviso a la jefatura y al mecánico.
+  "lib/__tests__/mantencion-sync-rechazos-pglite.test.ts",
   "lib/__tests__/mantencion-work-orders-pglite.test.ts",
   // Asignar varias OT de una vez desde la lista: permiso, alcance, fallo parcial y tope (2026-12-01).
   "lib/__tests__/mantencion-work-orders-asignacion-lote-pglite.test.ts",

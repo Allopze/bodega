@@ -12,11 +12,13 @@ import {
 import type { EntryReadings } from "@/components/mantencion/jefatura/ot/ot-entry-reading"
 import { PARTS_NOTES_VIEW_PERMISSIONS } from "@/components/mantencion/jefatura/notas-pedido/parts-notes-format"
 import { reservedUnusedNotice } from "@/components/mantencion/jefatura/notas-pedido/reserved-unused"
+import { OtSyncRejectionsSection } from "@/components/mantencion/jefatura/ot/ot-sync-rejections"
 import { can, canAny, requireAnyPermission } from "@/lib/auth/can"
 import { logger } from "@/lib/logger"
 import { viewerFromSession } from "@/lib/services/mantencion/access"
 import { loadFleet } from "@/lib/services/mantencion/fleet"
 import { loadWorkOrderPartsOverview } from "@/lib/services/mantencion/parts-notes/query"
+import { canReviewSyncRejections, listSyncRejections } from "@/lib/services/mantencion/sync-rejections"
 import { loadWorkOrderRecordForm } from "@/lib/services/mantencion/web-record"
 import { listAssignableMechanics, listExecutionWorksiteOptions, loadWorkOrderDetail, loadWorkOrderEntryCatalogs } from "@/lib/services/mantencion/work-orders/query"
 import { getOperationalSettings } from "@/lib/services/system-settings"
@@ -85,7 +87,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
   // El resumen también alimenta los chips del registro web y el aviso al conformar o anular, así que se pide si se
   // puede ver o registrar. Si falla, la OT se muestra igual con lo de siempre: no se cae la página por esta sección.
   const wantsOverview = canOpenNotes || detail.canRegisterRecord
-  const [mechanics, entryCatalogs, entryReadings, recordForm, executionWorksites, settings, partsOverview] = await Promise.all([
+  const [mechanics, entryCatalogs, entryReadings, recordForm, executionWorksites, settings, partsOverview, syncRejections] = await Promise.all([
     allowed.has("assign") ? listAssignableMechanics() : Promise.resolve(null),
     needsEntryCatalogs ? loadWorkOrderEntryCatalogs() : Promise.resolve(null),
     needsEntryCatalogs ? loadEntryReadings(detail.vehicleId) : Promise.resolve(null),
@@ -99,6 +101,13 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
           return null
         })
       : Promise.resolve(null),
+    // Lo que el teléfono intentó mandar para esta orden y la plataforma no aceptó (MEC-REJ-1). Si falla, la OT se muestra igual.
+    listSyncRejections(viewer, { workOrderId: detail.id, limit: 20 })
+      .then((result) => result.rows)
+      .catch((error: unknown) => {
+        logger.warn("[mantencion-ot] envíos rechazados del teléfono fallaron", error)
+        return []
+      }),
   ])
   const requestItems = (kind: "anexo" | "mantencion") => detail.items.filter((item) => item.origin === "solicitud" && item.kind === kind).map((item) => item.description)
 
@@ -179,6 +188,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex min-w-0 flex-col gap-4">
           <OtProgressSection detail={detail} />
+          <OtSyncRejectionsSection rows={syncRejections} canReview={canReviewSyncRejections(viewer)} />
           {/* Lo pedido —qué falla y qué se encargó— va justo bajo «Avance»; los datos de la orden, después (crítica 2026-12-01, P2). */}
           <OtRepairSection detail={detail} />
           <OtItemsSection detail={detail} kind="anexo" />

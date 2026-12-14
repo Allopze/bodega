@@ -2997,6 +2997,13 @@
       "when": 1797273811547,
       "tag": "0427_bitter_purple_man",
       "breakpoints": true
+    },
+    {
+      "idx": 428,
+      "version": "7",
+      "when": 1797286980584,
+      "tag": "0428_left_phalanx",
+      "breakpoints": true
     }
   ]
 }
