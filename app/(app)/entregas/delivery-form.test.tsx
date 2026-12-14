@@ -757,6 +757,16 @@ describe("DeliveryForm — firma de la persona y carga inicial (PER-09, FR-14)",
     expect(screen.getByRole("button", { name: "Registrar entrega" })).not.toBeDisabled()
   })
 
+  it("F68: junto al botón apagado dice que falta la firma y deja de decirlo al completarla", () => {
+    render(<DeliveryForm {...baseProps} />)
+    // Sin EPP en la entrega no se pide firma, así que tampoco se avisa que falta.
+    expect(screen.queryByText("Falta la firma de quien recibe")).toBeNull()
+    addHelmetFor()
+    expect(screen.getByText("Falta la firma de quien recibe")).toBeDefined()
+    fireEvent.click(screen.getByRole("button", { name: "Completar firma" }))
+    expect(screen.queryByText("Falta la firma de quien recibe")).toBeNull()
+  })
+
   it("una entrega sin EPP no pide firma", () => {
     render(<DeliveryForm {...baseProps} stockProducts={[{
       sourceWorksiteId: "faena-1", productId: "tape", productName: "Cinta aisladora", productSku: "INS-001", isEpp: false, unitOfMeasure: "unidad",

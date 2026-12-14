@@ -80,6 +80,7 @@ import {
   type WorkPriority,
 } from "@/lib/work-queue"
 import { orderAwaitsDirectFaenaSql, orderAwaitsOfficeArrivalSql, orderAwaitsViaOfficeFaenaSql } from "@/lib/services/order-awaits"
+import { orderLinesToReceiveLabelSql, receiveInWorksiteTitleSql } from "@/lib/services/order-lines-label"
 import { resolvePdtpFulfillmentTarget } from "@/lib/services/pdtp/fulfillment"
 import { pdtpExecutableInstancesQueueSql } from "@/lib/services/pdtp/executable-instances"
 import type { OperationalModule } from "@/lib/work-queue.types"
@@ -388,6 +389,8 @@ export async function getOperationalDetailWorkItem(
       issuedAt: purchaseOrders.issuedAt,
       sentAt: purchaseOrders.sentAt,
       invoiceNeedsWork: sql<boolean>`${orderNeedsInvoiceWork}`,
+      // F45: qué llega, para titular «Recibir casco blanco y 2 ítems más en faena» como la rama SQL de la cola.
+      linesToReceive: sql<string | null>`${orderLinesToReceiveLabelSql}`,
     })
     .from(purchaseOrders)
     .innerJoin(worksites, eq(purchaseOrders.worksiteId, worksites.id))
@@ -424,10 +427,10 @@ export async function getOperationalDetailWorkItem(
     ? null
     : liveGuides.length === 0
       ? hasPermission(session, "receiving:register_faena")
-        ? { actionKey: "receive_worksite" as const, module: "recepciones" as const, statusLabel: "Pendiente de faena", title: `Recibir ${order.code} en faena`, ctaLabel: "Registrar recepción", createdAt: order.sentAt ?? order.createdAt, href: `/recepcion/nueva?oc=${order.id}` }
+        ? { actionKey: "receive_worksite" as const, module: "recepciones" as const, statusLabel: "Pendiente de faena", title: `Recibir ${order.linesToReceive ?? order.code} en faena`, ctaLabel: "Registrar recepción", createdAt: order.sentAt ?? order.createdAt, href: `/recepcion/nueva?oc=${order.id}` }
         : null
       : guideToConfirm && hasPermission(session, "warehouse:receive_guide")
-        ? { actionKey: "receive_worksite" as const, module: "recepciones" as const, statusLabel: "Pendiente de faena", title: `Recibir ${order.code} en faena`, ctaLabel: GUIDE_CTA_CONFIRM_ARRIVAL, createdAt: order.sentAt ?? order.createdAt, href: `/bodega/guias/${guideToConfirm.id}` }
+        ? { actionKey: "receive_worksite" as const, module: "recepciones" as const, statusLabel: "Pendiente de faena", title: `Recibir ${order.linesToReceive ?? order.code} en faena`, ctaLabel: GUIDE_CTA_CONFIRM_ARRIVAL, createdAt: order.sentAt ?? order.createdAt, href: `/bodega/guias/${guideToConfirm.id}` }
         : guideToDispatch && hasPermission(session, "warehouse:dispatch_guide")
           ? { actionKey: "dispatch_guide" as const, module: "recepciones" as const, statusLabel: "Guía en borrador", title: `Despachar ${order.code} a faena`, ctaLabel: GUIDE_CTA_COMPLETE_DISPATCH, createdAt: order.sentAt ?? order.createdAt, href: `/bodega/guias/${guideToDispatch.id}` }
           : null
@@ -903,7 +906,7 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
   `)
   const viaOfficeAwaitingFaena = orderAwaitsViaOfficeFaenaSql
   if (hasPermission(session, "receiving:register_faena")) add("recepciones", sql`
-    SELECT ${orderFields('receive_worksite', 'recepciones', sql`CONCAT('Recibir ', ${purchaseOrders.code}, ' en faena')`, 'Pendiente de faena', sql`CONCAT('/recepcion/nueva?oc=', ${purchaseOrders.id})`, 'Registrar recepción', sql`COALESCE(${purchaseOrders.sentAt}, ${purchaseOrders.createdAt}::text)`)}
+    SELECT ${orderFields('receive_worksite', 'recepciones', receiveInWorksiteTitleSql(sql`${purchaseOrders.code}`), 'Pendiente de faena', sql`CONCAT('/recepcion/nueva?oc=', ${purchaseOrders.id})`, 'Registrar recepción', sql`COALESCE(${purchaseOrders.sentAt}, ${purchaseOrders.createdAt}::text)`)}
     ${orderBase} AND (
       ${orderAwaitsDirectFaenaSql}
       OR (${viaOfficeAwaitingFaena} AND ${liveGuideIdSql(LIVE_GUIDE_STATUSES)} IS NULL)
@@ -914,7 +917,7 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
   // sigue en borrador. `actionKey` se conserva en la de faena: es la misma tarea
   // con otro destino, y las asignaciones de la cola se guardan por esa llave.
   if (hasPermission(session, "warehouse:receive_guide")) add("recepciones", sql`
-    SELECT ${orderFields('receive_worksite', 'recepciones', sql`CONCAT('Recibir ', ${purchaseOrders.code}, ' en faena')`, 'Pendiente de faena', sql`CONCAT('/bodega/guias/', ${liveGuideIdSql(GUIDE_STATUSES_TO_CONFIRM)})`, GUIDE_CTA_CONFIRM_ARRIVAL, sql`COALESCE(${purchaseOrders.sentAt}, ${purchaseOrders.createdAt}::text)`)}
+    SELECT ${orderFields('receive_worksite', 'recepciones', receiveInWorksiteTitleSql(sql`${purchaseOrders.code}`), 'Pendiente de faena', sql`CONCAT('/bodega/guias/', ${liveGuideIdSql(GUIDE_STATUSES_TO_CONFIRM)})`, GUIDE_CTA_CONFIRM_ARRIVAL, sql`COALESCE(${purchaseOrders.sentAt}, ${purchaseOrders.createdAt}::text)`)}
     ${orderBase} AND ${viaOfficeAwaitingFaena} AND ${liveGuideIdSql(GUIDE_STATUSES_TO_CONFIRM)} IS NOT NULL
   `)
   if (hasPermission(session, "warehouse:dispatch_guide")) add("recepciones", sql`

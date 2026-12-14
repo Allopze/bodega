@@ -97,7 +97,10 @@ export async function ResumenView({
 }: ResumenViewProps) {
   const canApprove = can(session, "approvals:approve")
   const canViewWork = can(session, "operations:view_work")
-  const canViewRequests = can(session, "requests:view_own") || can(session, "requests:view_all")
+  // F46: las cifras de solicitudes del Resumen (creadas del período, activas) cuentan toda la faena. `view_own` significa
+  // «sólo las mías» (DASH-001): a quien tiene sólo eso le decían «Solicitudes creadas 131» y su lista traía 0. Se muestran
+  // sólo con `view_all`; lo suyo está en «Mis pendientes» y en su lista.
+  const canViewRequests = can(session, "requests:view_all")
   const canViewPurchasing = can(session, "purchasing:view")
   const canReceive = can(session, "receiving:view")
   const canDeliver = can(session, "deliveries:create")
@@ -120,7 +123,7 @@ export async function ResumenView({
    * Cada serie sale sólo con su permiso; el gráfico se oculta solo cuando las
    * tres quedan en cero, que es su comportamiento de siempre.
    */
-  const canSeeRequestVolume = can(session, "requests:view_all")
+  const canSeeRequestVolume = canViewRequests
   const canSeeAnyTrend = canSeeRequestVolume || canViewPurchasing || canReceive
 
   const scopedWorksite = scopedWorksiteId(scope)

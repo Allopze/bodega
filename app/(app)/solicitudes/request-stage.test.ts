@@ -41,4 +41,23 @@ describe("etapas de la lista de Solicitudes", () => {
     expect(tabs[0]!.count).toBe(15)
     expect(tabs.find((t) => t.value === "compra")!.count).toBe(3)
   })
+
+  describe("pestaña «Borrador» de quien ve sólo lo suyo (F46)", () => {
+    const sinBorradores = { aprobacion: 2, compra: 1 }
+
+    it("se oculta cuando está en 0, y «Todas» sigue sumando lo mismo", () => {
+      const tabs = buildStageTabs(sinBorradores, { hideEmptyDraft: true })
+      expect(tabs.map((t) => t.label)).toEqual(["Todas", "En aprobación", "En compra", "En recepción", "Cerradas"])
+      expect(tabs[0]!.count).toBe(3)
+    })
+
+    it("se conserva si tiene borradores o si ya se está filtrando por ella", () => {
+      expect(buildStageTabs({ ...sinBorradores, borrador: 1 }, { hideEmptyDraft: true }).map((t) => t.label)).toContain("Borrador")
+      expect(buildStageTabs(sinBorradores, { hideEmptyDraft: true, draftSelected: true }).map((t) => t.label)).toContain("Borrador")
+    })
+
+    it("quien ve todas las solicitudes la conserva siempre", () => {
+      expect(buildStageTabs(sinBorradores).map((t) => t.label)).toContain("Borrador")
+    })
+  })
 })

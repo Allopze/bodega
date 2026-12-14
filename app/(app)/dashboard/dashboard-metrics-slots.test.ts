@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
 import { describe, expect, it } from "vitest"
 import { buildOperationalAlerts, buildOperationalBacklogSummary, buildOperationalMetrics, buildOperationalPeriodSummary } from "./views/resumen-view"
 import type { DashboardScope } from "./dashboard-scope"
@@ -415,5 +417,37 @@ describe("variaciones de las listas del Resumen", () => {
     const orders = entries.find((entry) => entry.key === "backlog_orders")
     expect(orders?.delta?.value).toBeNull()
     expect(orders?.comparison).toBe("Sin corte mensual comparable")
+  })
+})
+
+/**
+ * F46: «Solicitudes creadas» y «Solicitudes activas» cuentan toda la faena, pero `requests:view_own` significa «sólo las
+ * mías» (DASH-001): a un solicitante le decían «131» y su lista traía 0. El Resumen es un componente de servidor sin
+ * prueba de render, así que se fija en el código que esas cifras salen sólo con `view_all`.
+ */
+describe("las cifras de solicitudes del Resumen son de quien ve todas", () => {
+  const source = readFileSync(path.join(__dirname, "views/resumen-view.tsx"), "utf8")
+
+  it("`canViewRequests` ya no se concede con `view_own`", () => {
+    expect(source).toMatch(/const canViewRequests = can\(session, "requests:view_all"\)/)
+    expect(source).not.toMatch(/canViewRequests = [^\n]*requests:view_own/)
+  })
+
+  it("las dos listas del Resumen reciben esa misma bandera", () => {
+    expect(source).toMatch(/buildOperationalPeriodSummary\(\{[^}]*canViewRequests/)
+    expect(source).toMatch(/buildOperationalBacklogSummary\(\{[^}]*canViewRequests/)
+  })
+
+  it("sin la bandera, las dos listas no traen solicitudes", () => {
+    const periodMetrics = {
+      requests: { current: 131, previous: 120 }, ordersIssued: { current: 0, previous: 0 },
+      receipts: { current: 0, previous: 0 }, deliveries: { current: 0, previous: 0 }, spend: { current: 0, previous: 0 },
+    }
+    expect(buildOperationalPeriodSummary({ periodMetrics, scope, canViewRequests: false, canViewPurchasing: false, canReceive: false, canDeliver: false })).toEqual([])
+    expect(buildOperationalBacklogSummary({
+      backlogComparisons: [{ metric: "backlog_requests", current: 128, previous: null, snapshotDate: null }],
+      snapshotHistory: { backlog_requests: [], backlog_orders: [], backlog_capa: [], backlog_pdtp: [] },
+      scope, canViewRequests: false, canViewPurchasing: false, canViewCapa: false, canViewPdtp: false,
+    })).toEqual([])
   })
 })

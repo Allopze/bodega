@@ -425,6 +425,31 @@ describe("RequestForm", () => {
       expect(approvedElements.length).toBeGreaterThanOrEqual(1)
     })
 
+    // F66: «Puedes editar por separado los ítems…» junto a «no puede modificarse» se contradecían.
+    it("sin ítems editables dice que no puede modificarse; con ítems editables no lo dice", () => {
+      const editRequest = {
+        id: "req-3",
+        code: "SOL-003",
+        status: "submitted",
+        worksiteId: "ws-1",
+        requestType: "epp",
+        urgency: "normal",
+        requiredDate: "2026-07-01",
+        notes: "",
+        items: [],
+      }
+      const props = { worksites, products, suppliers, units: ["unidad", "par", "caja"], maxFileSizeMb: 10, editRequest }
+      const { unmount } = render(<RequestForm {...props} />)
+      expect(screen.getByText(/solicitud está en estado/).textContent).toMatch(/y no puede modificarse\.$/)
+      unmount()
+
+      render(<RequestForm {...props} editableItemIds={["item-1"]} />)
+      const status = screen.getByText(/solicitud está en estado/)
+      expect(status.textContent).not.toMatch(/no puede modificarse/)
+      expect(status.textContent).toMatch(/datos generales ya no se modifican/)
+      expect(screen.getByText(/Puedes editar por separado los ítems que siguen pendientes/)).toBeDefined()
+    })
+
     it("shows cancel button for editable requests", () => {
       render(
         <RequestForm

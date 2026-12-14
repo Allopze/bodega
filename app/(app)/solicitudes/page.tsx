@@ -38,6 +38,12 @@ export default async function SolicitudesPage({
 
   const sp = await searchParams
   const viewAll = can(session, "requests:view_all")
+  // F46: quien sólo tiene `view_own` ve únicamente lo suyo; «Solicitudes de compra … por faena» y la columna «Solicita»
+  // (siempre él mismo) le hablaban de un listado que no es el suyo.
+  const headerTitle = viewAll ? "Solicitudes de compra" : "Mis solicitudes"
+  const headerDescription = viewAll
+    ? "Historial de solicitudes de compra por faena."
+    : "Tus solicitudes y en qué etapa va cada una."
 
   /*
    * REQ-001 (auditoría 2026-09-14): `view_all` quitaba también la faena. Son
@@ -129,7 +135,10 @@ export default async function SolicitudesPage({
       .groupBy(sql`1`),
   ])
 
-  const stageTabs = buildStageTabs(Object.fromEntries(stageCountRows.map((row) => [row.stage, row.total])))
+  const stageTabs = buildStageTabs(Object.fromEntries(stageCountRows.map((row) => [row.stage, row.total])), {
+    hideEmptyDraft: !viewAll,
+    draftSelected: stageFilter.includes("borrador") || statusFilter.includes("draft"),
+  })
 
   // REQ-004: el href era fijo y descartaba el contexto activo; ahora lo
   // conserva, y cuando el filtro ya está puesto el chip se marca activo y su
@@ -203,8 +212,8 @@ export default async function SolicitudesPage({
       <PageContainer>
         <PageHeader
           newShortcutHref="/solicitudes/nueva"
-          title="Solicitudes de compra"
-          description="Historial de solicitudes de compra por faena."
+          title={headerTitle}
+          description={headerDescription}
           breadcrumb={
             <Breadcrumbs items={[
               { label: "Inicio", href: "/dashboard" },
@@ -214,7 +223,7 @@ export default async function SolicitudesPage({
           headerActions={<HeaderSignals signals={headerSignals} />}
           actions={<SolicitudesActions canCreate={can(session, "requests:create")} hasWorksites={hasWorksites} exportHref={exportHref} />}
         />
-        <RequestList requests={[]} currentUserId={session.user.id} canDeleteAny={can(session, "requests:delete")} worksiteOptions={worksiteOptions} stageTabs={stageTabs} />
+        <RequestList requests={[]} currentUserId={session.user.id} canDeleteAny={can(session, "requests:delete")} ownOnly={!viewAll} worksiteOptions={worksiteOptions} stageTabs={stageTabs} />
         <ServerPagination pagination={pagination} hrefForPage={pageHref} />
       </PageContainer>
     )
@@ -289,8 +298,8 @@ export default async function SolicitudesPage({
   return (
     <PageContainer>
       <PageHeader
-        title="Solicitudes de compra"
-        description="Historial de solicitudes de compra por faena."
+        title={headerTitle}
+        description={headerDescription}
         breadcrumb={
           <Breadcrumbs items={[
             { label: "Inicio", href: "/dashboard" },
@@ -304,6 +313,7 @@ export default async function SolicitudesPage({
         requests={rows}
         currentUserId={session.user.id}
         canDeleteAny={canDeleteAny}
+        ownOnly={!viewAll}
         worksiteOptions={worksiteOptions}
         stageTabs={stageTabs}
       />
