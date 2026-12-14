@@ -72,6 +72,38 @@ describe("OcReceptionCta", () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  it("F41: con llegada parcial a oficina, quien sólo recibe en faena ve su paso, no el de la oficina", () => {
+    render(
+      <OcReceptionCta
+        {...base}
+        canRegisterOffice={false}
+        status="partially_office_received"
+        deliveryMode="via_oficina"
+        pendingOfficeQuantity={10}
+        pendingFaenaQuantity={10}
+      />,
+    )
+
+    expect(screen.getByText(/queda pendiente preparar el despacho a faena/i)).toBeInTheDocument()
+    expect(screen.queryByText(/lo registra quien recibe en oficina/i)).not.toBeInTheDocument()
+  })
+
+  it("F41: la OC recién enviada a la oficina no ofrece nada en faena a quien sólo recibe en faena", () => {
+    render(
+      <OcReceptionCta
+        {...base}
+        canRegisterOffice={false}
+        status="sent"
+        deliveryMode="via_oficina"
+        pendingOfficeQuantity={20}
+        pendingFaenaQuantity={20}
+      />,
+    )
+
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
+    expect(screen.getByText(/lo registra quien recibe en oficina/i)).toBeInTheDocument()
+  })
+
   it("names the next step without a link when the stage permission is missing", () => {
     render(
       <OcReceptionCta

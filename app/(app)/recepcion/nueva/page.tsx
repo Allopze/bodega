@@ -27,6 +27,8 @@ import { officeWorksiteStatus, OFFICE_ORIGIN_LABEL } from "@/lib/services/dispat
 import { Callout } from "@/components/ui/callout"
 import {
   RECEIVABLE_ORDER_STATUSES,
+  orderAwaitsOfficeArrival,
+  orderRegistrableReception,
 } from "@/lib/work-queue"
 
 export const dynamic = "force-dynamic"
@@ -179,7 +181,15 @@ export default async function NuevaRecepcionPage({
         viewReceipts:  can(session, "receiving:view"),
       })
     : null
-  const officePending = canOfficeForOrder && stageHasPending(items, "office", deliveryMode)
+  // F41: sólo se ofrece una etapa que de verdad espera (`orderAwaits*`, la misma definición de la cola y la insignia) y
+  // que esta persona puede registrar. Sin esto, quien recibe en faena entraba con la OC recién enviada a la oficina y
+  // caía en un formulario cuya única etapa estaba bloqueada.
+  const registrable = orderRegistrableReception(order, { office: canOfficeForOrder, faena: canFaena })
+  // Una línea rezagada puede llegar a la oficina cuando la OC ya está `partially_received` (otra línea ya salió a
+  // faena): lo decide el saldo real, no el estado, y el servidor acepta esa etapa.
+  const officeOffered = registrable.office || (canOfficeForOrder && stageHasPending(items, "office", deliveryMode))
+  const officePending = officeOffered && stageHasPending(items, "office", deliveryMode)
+  const faenaPending = registrable.faena && !faenaNotice && stageHasPending(items, "faena", deliveryMode)
 
   const header = (
     <PageHeader
@@ -220,6 +230,29 @@ export default async function NuevaRecepcionPage({
     )
   }
 
+  if (!officePending && !faenaPending) {
+    // Lo que falta es que la oficina registre la llegada: así se lo dice a quien sólo recibe en faena, en vez de un
+    // formulario que no puede guardar.
+    const waitsForOffice = deliveryMode === "via_oficina" && orderAwaitsOfficeArrival(order)
+    return (
+      <PageContainer width="form">
+        {header}
+        <EmptyState
+          align="start"
+          title={waitsForOffice ? "Tu pedido aún no llega a faena" : "No hay nada por registrar en esta OC"}
+          description={waitsForOffice
+            ? `La oficina debe registrar primero la llegada de ${order.code}. Cuando lo haga, podrás registrar aquí la recepción en faena.`
+            : `${order.code} no tiene cantidades pendientes para tu etapa. Revisa su avance en Recepción.`}
+          secondaryAction={
+            <Button variant="secondary" asChild>
+              <Link href="/recepcion">Volver a Recepción</Link>
+            </Button>
+          }
+        />
+      </PageContainer>
+    )
+  }
+
   // Antes de que se cargue nada: sin bodega de oficina, la llegada a oficina no se puede guardar.
   const officeBlocked = canOfficeForOrder && officePending && !officeStatus.ok
 
@@ -237,11 +270,12 @@ export default async function NuevaRecepcionPage({
         orderWorksiteName={worksiteName}
         officeName={officeName}
         items={items}
-        canOffice={canOfficeForOrder}
+        canOffice={officeOffered}
         officeUnavailable={officeBlocked}
-        canFaena={canFaena && !faenaNotice}
+        canFaena={registrable.faena && !faenaNotice}
         faenaGuideNotice={faenaNotice}
         deliveryMode={deliveryMode}
+        userId={session.user.id}
       />
     </PageContainer>
   )

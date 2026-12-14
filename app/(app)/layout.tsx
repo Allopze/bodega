@@ -25,7 +25,7 @@ import { badgeCountsTags } from "@/lib/services/operational-cache"
 import { countPendingPurchaseRequests } from "@/lib/services/purchasing-module/pending-purchase-queue"
 import { countFuelInboxPending, fuelInboxDecidableKinds } from "@/lib/combustibles/inbox/queries"
 import type { FuelInboxKind } from "@/lib/combustibles/inbox/types"
-import { RECEIVABLE_ORDER_STATUSES } from "@/lib/work-queue-labels"
+import { orderAwaitsReceptionSql } from "@/lib/services/order-awaits"
 import type { Session } from "next-auth"
 
 // P-01: Cache badge counts per user for 30s. Prevents repeated badge queries
@@ -55,12 +55,14 @@ const badgeCountsLoader = (tags: string[]) => unstable_cache(
         )
 
     // TRV-01 (auditoría 2026-10-05): "te toca", no "todo lo abierto". Recepción
-    // cuenta las OC con una acción de recepción pendiente; los estados salen de
-    // la misma constante que la pestaña por defecto de /recepcion.
+    // cuenta las OC con una acción de recepción pendiente. F41: el criterio de
+    // estado es el mismo fragmento SQL que usa la cola de Mis pendientes
+    // (`orderAwaits*`). No mira permisos de etapa ni guías vivas, así que es el
+    // techo de lo que la cola puede mostrar, no un conteo idéntico por persona.
     const receivingFilter = isGlobal
-      ? inArray(purchaseOrders.status, [...RECEIVABLE_ORDER_STATUSES])
+      ? orderAwaitsReceptionSql
       : and(
-          inArray(purchaseOrders.status, [...RECEIVABLE_ORDER_STATUSES]),
+          orderAwaitsReceptionSql,
           wsIds.length > 0 ? inArray(purchaseOrders.worksiteId, wsIds) : sql`false`
         )
 

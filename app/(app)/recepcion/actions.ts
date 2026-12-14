@@ -43,6 +43,17 @@ export async function registerReceiptAction(
     return { ok: false, message: "Error al procesar los ítems", fieldErrors: { items: ["Formato de ítems inválido"] } }
   }
 
+  // F41: «nada que registrar» se dice antes del esquema. Con todo en 0 el formulario no envía ninguna línea, y el esquema
+  // respondía el genérico «Revisa los datos de recepción» (dos veces, sin decir qué): la persona no sabía que le faltaba
+  // teclear una cantidad. Una línea cuenta si trae recibido, rechazado o dañado (M-3: rechazo total).
+  if (Array.isArray(itemsRaw) && !itemsRaw.some(lineHasQuantity)) {
+    return {
+      ok: false,
+      message: "Ingresa al menos una cantidad (recibida, rechazada o dañada)",
+      fieldErrors: { items: ["Ingresa al menos una cantidad (recibida, rechazada o dañada)"] },
+    }
+  }
+
   const parsed = receiptSchema.safeParse({
     purchaseOrderId: formData.get("purchaseOrderId"),
     stage,
@@ -81,17 +92,9 @@ export async function registerReceiptAction(
     return { ok: false, message: "No tienes acceso a la faena de esta OC" }
   }
 
-  // Una línea cuenta si trae recibido, rechazado o dañado (M-3: rechazo total).
-  const nonZeroItems = items.filter(
-    (i) => i.quantityReceived + (i.quantityRejected ?? 0) + (i.quantityDamaged ?? 0) > 0,
-  )
-  if (nonZeroItems.length === 0) {
-    return { ok: false, message: "Ingresa al menos una cantidad (recibida, rechazada o dañada)" }
-  }
-
   const storedCertificates: string[] = []
-  const itemsWithCertificates: Array<(typeof nonZeroItems)[number] & { certificate?: EmergencyServiceCertificate | null }> = []
-  for (const item of nonZeroItems) {
+  const itemsWithCertificates: Array<(typeof items)[number] & { certificate?: EmergencyServiceCertificate | null }> = []
+  for (const item of items) {
     const persisted = await persistEmergencyCertificate(formData.get(`certificate-${item.purchaseOrderItemId}`))
     if (!persisted.ok) {
       await Promise.allSettled(storedCertificates.map((absolutePath) => fs.unlink(absolutePath)))
@@ -126,6 +129,16 @@ export async function registerReceiptAction(
     return { ok: false, message: safeActionMessage(e, "Error al registrar recepción") }
   }
   redirect(`/recepcion/${receiptId}`)
+}
+
+/** ¿La línea cruda del formulario trae alguna cantidad (recibida, rechazada o dañada) mayor que cero? */
+function lineHasQuantity(line: unknown): boolean {
+  if (typeof line !== "object" || line === null) return false
+  const { quantityReceived, quantityRejected, quantityDamaged } = line as Record<string, unknown>
+  return [quantityReceived, quantityRejected, quantityDamaged].reduce<number>((total, value) => {
+    const quantity = Number(value)
+    return Number.isFinite(quantity) && quantity > 0 ? total + quantity : total
+  }, 0) > 0
 }
 
 async function persistEmergencyCertificate(value: FormDataEntryValue | null): Promise<

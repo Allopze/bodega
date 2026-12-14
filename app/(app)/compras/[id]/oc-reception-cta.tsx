@@ -1,11 +1,7 @@
 import Link from "next/link"
 import { ArrowRight } from "@phosphor-icons/react/dist/ssr"
 import { Button } from "@/components/ui/button"
-import {
-  OFFICE_RECEIVABLE_STATUSES,
-  FAENA_RECEIVABLE_STATUSES,
-  DIRECT_FAENA_RECEIVABLE_STATUSES,
-} from "@/lib/work-queue-labels"
+import { orderAwaitsFaenaReceipt, orderAwaitsOfficeArrival } from "@/lib/work-queue-labels"
 
 const QUANTITY_FORMAT = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 2 })
 
@@ -42,11 +38,9 @@ export interface ActiveDispatchGuide {
  * oficina.
  */
 export function pendingReceptionStage(input: OcReceptionStageInput): "office" | "faena" | null {
-  const directFaena = input.deliveryMode === "directo_faena"
-  const faenaStatuses = directFaena ? DIRECT_FAENA_RECEIVABLE_STATUSES : FAENA_RECEIVABLE_STATUSES
-
-  if (!directFaena && OFFICE_RECEIVABLE_STATUSES.has(input.status) && input.pendingOfficeQuantity > 0) return "office"
-  if (faenaStatuses.has(input.status) && input.pendingFaenaQuantity > 0) return "faena"
+  // F41: las dos etapas salen de `orderAwaits*`, la misma definición de la cola, la insignia y la solicitud.
+  if (orderAwaitsOfficeArrival(input) && input.pendingOfficeQuantity > 0) return "office"
+  if (orderAwaitsFaenaReceipt(input) && input.pendingFaenaQuantity > 0) return "faena"
   return null
 }
 
@@ -72,8 +66,14 @@ export function OcReceptionCta({
   activeDispatchGuide?: ActiveDispatchGuide
 }) {
   // La oficina va primero: mientras quede saldo por llegar ahí, ése es el paso.
-  const stage = pendingReceptionStage({ status, deliveryMode, pendingOfficeQuantity, pendingFaenaQuantity })
+  const input = { status, deliveryMode, pendingOfficeQuantity, pendingFaenaQuantity }
+  let stage = pendingReceptionStage(input)
   if (!stage) return null
+  // La etapa de oficina manda, salvo que esta persona no pueda registrarla y la de faena sí esté a su alcance: mostrarle
+  // sólo «lo registra quien recibe en oficina» la dejaba sin el paso que ya puede dar.
+  if (stage === "office" && !canRegisterOffice && canRegisterFaena && orderAwaitsFaenaReceipt(input) && pendingFaenaQuantity > 0) {
+    stage = "faena"
+  }
 
   const quantity = stage === "office" ? pendingOfficeQuantity : pendingFaenaQuantity
   const allowed = stage === "office" ? canRegisterOffice : canRegisterFaena

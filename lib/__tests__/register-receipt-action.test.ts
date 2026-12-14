@@ -106,6 +106,30 @@ describe("registerReceiptAction", () => {
     expect(mockRegisterReceipt).not.toHaveBeenCalled()
   })
 
+  it("F41: con todas las cantidades en 0 dice qué falta, no «Revisa los datos de recepción»", async () => {
+    mockAuthFn.mockResolvedValueOnce(makeSession())
+    const res = await registerReceiptAction({ ok: false, message: "" }, makeFormData({ itemsJson: "[]" }))
+    expect(res.ok).toBe(false)
+    expect(res.message).toBe("Ingresa al menos una cantidad (recibida, rechazada o dañada)")
+    expect(mockRegisterReceipt).not.toHaveBeenCalled()
+
+    mockAuthFn.mockResolvedValueOnce(makeSession())
+    const zeros = await registerReceiptAction({ ok: false, message: "" }, makeFormData({
+      itemsJson: JSON.stringify([{ purchaseOrderItemId: "poi-1", quantityReceived: 0, quantityRejected: 0, quantityDamaged: 0 }]),
+    }))
+    expect(zeros.message).toBe("Ingresa al menos una cantidad (recibida, rechazada o dañada)")
+    expect(mockRegisterReceipt).not.toHaveBeenCalled()
+  })
+
+  it("F41: un rechazo total (recibido en 0) sigue siendo una cantidad que registrar", async () => {
+    mockAuthFn.mockResolvedValueOnce(makeSession())
+    mockRegisterReceipt.mockResolvedValueOnce({ receiptId: "rec-rej", replayed: false })
+    await registerReceiptAction({ ok: false, message: "" }, makeFormData({
+      itemsJson: JSON.stringify([{ purchaseOrderItemId: "poi-1", quantityReceived: 0, quantityRejected: 3 }]),
+    }))
+    expect(mockRegisterReceipt).toHaveBeenCalled()
+  })
+
   it("propagates service error", async () => {
     mockAuthFn.mockResolvedValueOnce(makeSession())
     mockRegisterReceipt.mockRejectedValueOnce(new Error("OC no encontrada"))
