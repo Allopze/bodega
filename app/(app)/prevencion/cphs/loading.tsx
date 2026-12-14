@@ -6,11 +6,11 @@ export default function Loading() {
   return (
     <PageContainer>
       <PageHeader
-        title="CPHS y gobernanza"
+        title="Comités paritarios"
         breadcrumb={
           <Breadcrumbs items={[
             { label: "Prevención", href: "/prevencion" },
-            { label: "CPHS" },
+            { label: "Comités paritarios" },
           ]} />
         }
       />

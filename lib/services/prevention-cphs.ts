@@ -96,7 +96,7 @@ const committeeSchema = z.object({
   if (value.mandateEndsOn <= value.constitutedOn) {
     ctx.addIssue({ code: "custom", path: ["mandateEndsOn"], message: "El término del mandato debe ser posterior a la constitución." })
   } else if (value.mandateEndsOn > maxMandateEndsOn(value.constitutedOn)) {
-    ctx.addIssue({ code: "custom", path: ["mandateEndsOn"], message: `El mandato dura 2 años: el término no puede pasar del ${maxMandateEndsOn(value.constitutedOn)}. Verificar el artículo en LeyChile.` })
+    ctx.addIssue({ code: "custom", path: ["mandateEndsOn"], message: `El mandato dura 2 años: el término no puede pasar del ${maxMandateEndsOn(value.constitutedOn)}.` })
   }
 })
 

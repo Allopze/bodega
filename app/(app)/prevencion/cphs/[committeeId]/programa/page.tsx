@@ -85,7 +85,7 @@ export default async function ProgramaComitePage({ params, searchParams }: {
         breadcrumb={<Breadcrumbs items={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Prevención" },
-          { label: "CPHS", href: "/prevencion/cphs" },
+          { label: "Comités paritarios", href: "/prevencion/cphs" },
           { label: status.committee.name, href: `/prevencion/cphs/${committeeId}` },
           { label: "Programa" },
         ]} />}

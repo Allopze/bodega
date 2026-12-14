@@ -52,7 +52,7 @@ import { CommitteeOrientationSection, type OrientationMember } from "./committee
 import { CommitteeSuggestions, type MeetingSuggestionInfo } from "./committee-suggestions"
 import { CommitteeReceivedDocuments, type DeliveryInfo } from "./committee-received-documents"
 import { CommitteeAgreements, CommitteeFunctionsChecklist, type AgreementInfo } from "./committee-functions"
-import { incidentIdFromTriggerRef, NEGLIGENCE_DECISION_LABELS, NEGLIGENCE_DECISIONS, type NegligenceDecision } from "@/lib/prevention/cphs"
+import { incidentIdFromTriggerRef, parityIssueMessage, NEGLIGENCE_DECISION_LABELS, NEGLIGENCE_DECISIONS, type NegligenceDecision } from "@/lib/prevention/cphs"
 import { EvidenceField } from "@/components/prevention/evidence-field"
 import { OptionSelect } from "@/components/ui/option-select"
 import { EXTRAORDINARY_MEETING_REASON_LABEL, type ExtraordinaryMeetingReason } from "@/lib/prevention/cphs-deliveries"
@@ -200,9 +200,9 @@ export function CommitteeDetail({
 
       {!parity.valid && (
         <div className="rounded-md border border-[var(--color-warning-line)] bg-[var(--color-surface-2)] p-4 text-sm">
-          <p className="font-medium">{parity.issues.every((issue) => issue.kind === "gender_parity") ? "Hay un punto de la composición por verificar:" : "El comité no cumple los requisitos de validez:"}</p>
+          <p className="font-medium">{parity.issues.every((issue) => issue.kind === "gender_parity") ? "Hay un punto de la composición por revisar:" : "El comité no cumple los requisitos de validez:"}</p>
           <ul className="mt-2 list-disc space-y-1 pl-4">
-            {parity.issues.map((issue) => <li key={issue.detail}>{issue.detail}</li>)}
+            {parity.issues.map((issue) => <li key={issue.detail}>{parityIssueMessage(issue.detail)}</li>)}
           </ul>
           {canManage && active && parity.issues.some((issue) => issue.kind === "gender_parity") && (
             <div className="mt-3"><ParityNoteDialog committeeId={committee.id} currentNote={parityNote?.note ?? null} /></div>
@@ -260,7 +260,7 @@ export function CommitteeDetail({
               >
                 <ResponsiveDataListField label="Cargo">{member.role ? MEMBER_ROLE_LABELS[member.role] ?? member.role : "—"}</ResponsiveDataListField>
                 <ResponsiveDataListField label="Sexo">{personSexLabel(member.sex)}</ResponsiveDataListField>
-                <ResponsiveDataListField label="Fuero (verificar)">{member.hasFuero ? "Sí" : "No"}</ResponsiveDataListField>
+                <ResponsiveDataListField label="Fuero">{member.hasFuero ? "Sí" : "No"}</ResponsiveDataListField>
               </ResponsiveDataListCard>
             ))}
           </div>
@@ -273,7 +273,7 @@ export function CommitteeDetail({
                   <TableHead>Asiento</TableHead>
                   <TableHead>Cargo</TableHead>
                   <TableHead>Sexo</TableHead>
-                  <TableHead>Fuero (verificar)</TableHead>
+                  <TableHead>Fuero</TableHead>
                   <TableHead>Estado</TableHead>
                   {canManage && <TableHead className="text-right">Acción</TableHead>}
                 </TableRow>
@@ -379,8 +379,10 @@ export function CommitteeDetail({
                       {meeting.status === "closed" && meeting.sentToManagementAt && (
                         <span className="block text-xs text-[var(--color-text-subtle)]">Entregada a la gerencia</span>
                       )}
-                      {meeting.status === "closed" && (
-                        <Link className="block text-xs underline" href={`/prevencion/cphs/reuniones/${meeting.id}/print`}>Ver acta</Link>
+                      {(meeting.status === "closed" || meeting.status === "scheduled") && (
+                        <Link className="block text-xs underline" href={`/prevencion/cphs/reuniones/${meeting.id}/print`}>
+                          {meeting.status === "closed" ? "Ver acta" : "Imprimir acta para firmar"}
+                        </Link>
                       )}
                     </TableCell>
                     <TableCell className="text-right font-mono text-sm tabular-nums">
@@ -505,7 +507,7 @@ function AddMemberDialog({ committeeId, eligibleWorkers, existingMemberNames }: 
                 <Field label="Cargo" hint="Opcional.">
                   <Select value={role} onValueChange={setRole}><SelectTrigger><SelectValue placeholder="Integrante" /></SelectTrigger><SelectContent><SelectItem value="_none">Integrante</SelectItem><SelectItem value="presidente">Presidente</SelectItem><SelectItem value="secretario">Secretario</SelectItem></SelectContent></Select><input type="hidden" name="role" value={role === "_none" ? "" : role} />
                 </Field>
-                <div className="mt-6"><Checkbox name="hasFuero" label="Con fuero (verificar con la Dirección del Trabajo)" /></div>
+                <div className="mt-6"><Checkbox name="hasFuero" label="Con fuero" /></div>
               </div>
               {/* El período del integrante es el mandato del comité (DS 54): no
                   se pide aparte porque no habría regla que lo aplicara. */}
@@ -654,7 +656,7 @@ function CloseMeetingDialog({ meeting, members, assignees }: {
             disabled={operation.pending}
           />
 
-          <Field label="Acta" hint="Mínimo 20 caracteres.">
+          <Field label="Acta" hint="Mínimo 20 caracteres. Teclea lo mismo que quedó en el papel.">
             <Textarea name="minutes" required minLength={20} maxLength={20_000} />
           </Field>
 

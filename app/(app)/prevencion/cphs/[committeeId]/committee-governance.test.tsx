@@ -88,9 +88,9 @@ describe("documentación y funciones", () => {
     expect(screen.getByRole("button", { name: "Registrar entrega" })).toBeInTheDocument()
   })
 
-  it("las funciones del art. 47 rotulan «Verificar» lo que la skill no respalda y enlazan a su pantalla", () => {
+  it("las funciones del art. 47 ya no llevan notas internas y enlazan a su pantalla", () => {
     render(<CommitteeFunctionsChecklist committeeId="c-1" />)
-    expect(screen.getAllByText("Verificar").length).toBe(4)
+    expect(screen.queryByText("Verificar")).not.toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Registrar en un acta" })).toHaveAttribute("href", "/prevencion/cphs/c-1#sesiones")
     expect(screen.getByRole("link", { name: "Ir a Incidentes" })).toHaveAttribute("href", "/prevencion/incidentes")
   })

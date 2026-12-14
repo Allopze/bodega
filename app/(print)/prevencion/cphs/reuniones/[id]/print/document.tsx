@@ -42,12 +42,22 @@ function BlankSignature({ label }: { label: string }) {
   )
 }
 
+function BlankLines({ count }: { count: number }) {
+  return (
+    <div aria-hidden="true">
+      {Array.from({ length: count }, (_, index) => <div key={index} style={{ borderBottom: "1px solid var(--color-border)", height: "8mm" }} />)}
+    </div>
+  )
+}
+
 export function CommitteeMinutesDocument({ data, companyName }: { data: MinutesDocumentData; companyName: string }) {
   const { meeting, committee, attendance, agreements, signatures } = data
   const members = attendance.filter((row) => !row.isGuest)
   const guests = attendance.filter((row) => row.isGuest)
   const reception = signatures.find((signature) => signature.role === "receptor" && signature.method !== "no_pudo_firmar")
   const reason = meeting.extraordinaryReason as ExtraordinaryMeetingReason | null
+  // Sesión convocada: formulario en blanco para llenar y firmar a mano en la reunión (D44 opción A).
+  const blank = meeting.status === "scheduled"
 
   return (
     <div className="sheet" data-print-ready="">
@@ -72,7 +82,7 @@ export function CommitteeMinutesDocument({ data, companyName }: { data: MinutesD
         <FieldRow label="Convocada para" value={formatDateTime(meeting.scheduledFor)} />
         <FieldRow label="Realizada" value={meeting.heldAt ? formatDateTime(meeting.heldAt) : "Aún no realizada"} />
         <FieldRow label="Estado" value={COMMITTEE_MEETING_STATUS_LABELS[meeting.status] ?? meeting.status} />
-        <FieldRow label="Quórum" value={meeting.status === "closed" ? (meeting.quorumReached ? "Alcanzado" : "No alcanzado") : "—"} />
+        <FieldRow label="Quórum" value={meeting.status === "closed" ? (meeting.quorumReached ? "Alcanzado" : "No alcanzado") : blank ? "☐ Alcanzado   ☐ No alcanzado" : "—"} />
       </section>
 
       <section className="section-block">
@@ -90,7 +100,7 @@ export function CommitteeMinutesDocument({ data, companyName }: { data: MinutesD
                 <td>{row.name}{row.role && row.role !== "integrante" ? ` (${MEMBER_ROLE_LABELS[row.role] ?? row.role})` : ""}</td>
                 <td>{row.representation ? REPRESENTATION_LABELS[row.representation] ?? row.representation : "—"}</td>
                 <td>{row.seat ? SEAT_LABELS[row.seat] ?? row.seat : "—"}</td>
-                <td>{row.attended ? "Presente" : row.excuseReason ? `Ausente: ${row.excuseReason}` : "Ausente"}</td>
+                <td>{blank ? "☐ Presente   ☐ Ausente" : row.attended ? "Presente" : row.excuseReason ? `Ausente: ${row.excuseReason}` : "Ausente"}</td>
               </tr>
             ))}
           </tbody>
@@ -98,16 +108,23 @@ export function CommitteeMinutesDocument({ data, companyName }: { data: MinutesD
         {guests.length > 0 && <p>Invitados: {guests.map((guest) => guest.name).join("; ")}.</p>}
       </section>
 
-      {meeting.minutes && (
+      {(meeting.minutes || blank) && (
         <section className="section-block">
           <h2 className="section-title">Desarrollo de la sesión</h2>
-          <p style={{ whiteSpace: "pre-wrap" }}>{meeting.minutes}</p>
+          {blank ? <BlankLines count={8} /> : <p style={{ whiteSpace: "pre-wrap" }}>{meeting.minutes}</p>}
         </section>
       )}
 
       <section className="section-block">
         <h2 className="section-title">Acuerdos</h2>
-        {agreements.length === 0 ? <p>La sesión no registra acuerdos.</p> : (
+        {blank ? (
+          <table>
+            <thead><tr><th style={{ width: "5%" }}>N°</th><th>Acuerdo</th><th style={{ width: "20%" }}>Responsable</th><th style={{ width: "14%" }}>Plazo</th></tr></thead>
+            <tbody>
+              {[1, 2, 3, 4].map((n) => <tr key={n} style={{ height: "12mm" }}><td>{n}</td><td /><td /><td /></tr>)}
+            </tbody>
+          </table>
+        ) : agreements.length === 0 ? <p>La sesión no registra acuerdos.</p> : (
           <table>
             <thead><tr><th style={{ width: "5%" }}>N°</th><th>Acuerdo</th><th style={{ width: "20%" }}>Responsable</th><th style={{ width: "14%" }}>Plazo</th></tr></thead>
             <tbody>

@@ -5,6 +5,7 @@ import {
   assessQuorum,
   isMandateExpired,
   type CommitteeMemberRow,
+  parityIssueMessage,
 } from "@/lib/prevention/cphs"
 
 const member = (over: Partial<CommitteeMemberRow> = {}): CommitteeMemberRow => ({
@@ -56,7 +57,7 @@ describe("paridad del comité", () => {
     const issue = result.issues.find((item) => item.kind === "gender_parity")
     expect(result.valid).toBe(false)
     expect(issue?.detail).toMatch(/^Verificar:/)
-    expect(issue?.detail).toContain("Alcance exacto por verificar en LeyChile")
+    expect(issue?.detail).not.toContain("LeyChile"); expect(parityIssueMessage(issue!.detail)).not.toMatch(/^Verificar/)
   })
 
   it("titulares de las personas trabajadoras de un solo sexo abren gender_parity", () => {
@@ -128,6 +129,21 @@ describe("paridad del comité", () => {
     const members = validCommittee()
     members[1] = { ...members[1]!, role: "presidente" }
     expect(assessCommitteeParity(members).issues.some((issue) => issue.kind === "duplicate_role")).toBe(true)
+  })
+})
+
+describe("parityIssueMessage", () => {
+  it("quita «Verificar:» al inicio y deja la frase con mayúscula", () => {
+    expect(parityIssueMessage("Verificar: falta el sexo registrado. Art. 29 DS 44.")).toBe("Falta el sexo registrado. Art. 29 DS 44.")
+  })
+
+  it("lo quita también a mitad del texto (hallazgos de varios tipos juntos)", () => {
+    expect(parityIssueMessage("Falta un suplente por cada titular. Verificar: no hay un hombre y una mujer. Art. 29 DS 44."))
+      .toBe("Falta un suplente por cada titular. No hay un hombre y una mujer. Art. 29 DS 44.")
+  })
+
+  it("sin la marca devuelve el texto tal cual", () => {
+    expect(parityIssueMessage("El comité no tiene presidente designado.")).toBe("El comité no tiene presidente designado.")
   })
 })
 

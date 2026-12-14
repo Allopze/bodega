@@ -27,6 +27,7 @@ import {
   GAP_CLOSURE_DAYS,
   type EvaluatedRequirement,
 } from "@/lib/prevention/cphs-certification"
+import { parityIssueMessage } from "@/lib/prevention/cphs"
 import {
   createCertificationDossierAction,
   recordAuditResultAction,
@@ -209,7 +210,7 @@ export function CertificationPanel({ committeeId, dossiers, selected, canCertify
                     </TableCell>
                     <TableCell>
                       <MetaBadge meta={{ label: evaluationStatusLabel(requirement.status, requirement.detail), variant: requirement.status === "not_met" && requirement.detail.startsWith("Verificar:") ? "warning" : STATUS_BADGE[requirement.status] ?? "default" }} />
-                      <span className="mt-1 block max-w-md text-xs text-[var(--color-text-subtle)]">{requirement.detail}</span>
+                      <span className="mt-1 block max-w-md text-xs text-[var(--color-text-subtle)]">{parityIssueMessage(requirement.detail)}</span>
                       {requirement.evidenceReference && (
                         <span className="mt-1 block max-w-md text-xs text-[var(--color-text-subtle)]">
                           Evidencia: {requirement.evidenceReference}

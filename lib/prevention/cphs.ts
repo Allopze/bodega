@@ -106,7 +106,25 @@ export interface CommitteeCompositionAssessment {
 /** Prefijo con que la certificación distingue «Verificar» de «No cumple». */
 export const VERIFY_DETAIL_PREFIX = "Verificar:"
 
-const GENDER_PARITY_RULE = "Art. 29 DS 44: verificar paridad de género en los titulares. Alcance exacto por verificar en LeyChile."
+const GENDER_PARITY_RULE = "Art. 29 DS 44: paridad de género en los titulares."
+
+/**
+ * Texto para mostrar: «Verificar:» es la marca interna con que la certificación
+ * distingue el estado; quien lee no la necesita. Se quita en cualquier posición
+ * (el detalle de «Composición» junta varios hallazgos con un espacio) y la
+ * frase que seguía a la marca arranca con mayúscula.
+ */
+export function parityIssueMessage(detail: string): string {
+  if (!detail.includes(VERIFY_DETAIL_PREFIX)) return detail
+  return detail
+    .split(VERIFY_DETAIL_PREFIX)
+    .map((part, index) => {
+      const text = part.replace(/\s+/g, " ").trim()
+      return index === 0 ? text : text.charAt(0).toLocaleUpperCase("es-CL") + text.slice(1)
+    })
+    .filter(Boolean)
+    .join(" ")
+}
 
 export function assessCommitteeParity(
   members: CommitteeMemberRow[],
@@ -292,8 +310,6 @@ export interface CommitteeFunction {
   /** Pantalla donde se ejerce; `{committeeId}` se reemplaza al armar el enlace. */
   href: string
   hrefLabel: string
-  /** `true` si la skill respalda esa función; `false` se rotula «Verificar». */
-  backed: boolean
 }
 
 export const COMMITTEE_FUNCTIONS: readonly CommitteeFunction[] = [
@@ -303,7 +319,6 @@ export const COMMITTEE_FUNCTIONS: readonly CommitteeFunction[] = [
     description: "Participa en la investigación con la metodología que indique el organismo administrador.",
     href: "/prevencion/incidentes",
     hrefLabel: "Ir a Incidentes",
-    backed: true,
   },
   {
     key: "negligencia",
@@ -311,7 +326,6 @@ export const COMMITTEE_FUNCTIONS: readonly CommitteeFunction[] = [
     description: "El pronunciamiento queda como acuerdo del acta, con su decisión y observaciones.",
     href: "/prevencion/cphs/{committeeId}#sesiones",
     hrefLabel: "Registrar en un acta",
-    backed: true,
   },
   {
     key: "epp",
@@ -319,7 +333,6 @@ export const COMMITTEE_FUNCTIONS: readonly CommitteeFunction[] = [
     description: "Revisa la entrega y el uso de EPP de la faena.",
     href: "/prevencion/epp-preventivo",
     hrefLabel: "Ir a EPP preventivo",
-    backed: false,
   },
   {
     key: "vigilar",
@@ -327,7 +340,6 @@ export const COMMITTEE_FUNCTIONS: readonly CommitteeFunction[] = [
     description: "Origina inspecciones y sigue los acuerdos hasta su cierre.",
     href: "/prevencion/inspecciones",
     hrefLabel: "Ir a Inspecciones",
-    backed: false,
   },
   {
     key: "medidas",
@@ -335,7 +347,6 @@ export const COMMITTEE_FUNCTIONS: readonly CommitteeFunction[] = [
     description: "Los acuerdos con responsable y plazo se derivan a acciones correctivas.",
     href: "/prevencion/capa",
     hrefLabel: "Ir a Acciones correctivas",
-    backed: false,
   },
   {
     key: "capacitacion",
@@ -343,11 +354,10 @@ export const COMMITTEE_FUNCTIONS: readonly CommitteeFunction[] = [
     description: "Revisa que los cursos del programa se cumplan.",
     href: "/prevencion/capacitacion",
     hrefLabel: "Ir a Capacitación",
-    backed: false,
   },
 ]
 
-export const COMMITTEE_FUNCTIONS_BASIS = "Art. 47 DS 44. Verificar: sólo la investigación de accidentes y la decisión sobre negligencia inexcusable están respaldadas; confirmar el resto de la enumeración en LeyChile."
+export const COMMITTEE_FUNCTIONS_BASIS = "Art. 47 DS 44."
 
 /** Pronunciamiento del comité sobre negligencia inexcusable (art. 47): se guarda como acuerdo tipificado del acta. */
 export const NEGLIGENCE_AGREEMENT_PREFIX = "[Negligencia inexcusable]"
@@ -398,7 +408,7 @@ export function incidentIdFromTriggerRef(triggerRef: string | null | undefined):
  * el artículo exacto queda por verificar en LeyChile.
  */
 export const CPHS_MANDATE_MONTHS = 24
-export const CPHS_MANDATE_BASIS = "El mandato dura 2 años. Verificar el artículo del DS 44 en LeyChile."
+export const CPHS_MANDATE_BASIS = "El mandato dura 2 años."
 
 export const ELECTION_MODALITIES = ["presencial", "electronica", "mixta"] as const
 export type ElectionModality = (typeof ELECTION_MODALITIES)[number]

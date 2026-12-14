@@ -49,10 +49,7 @@ export function CommitteeFunctionsChecklist({ committeeId }: { committeeId: stri
             <div className="flex min-w-0 max-w-prose items-start gap-2">
               <CheckCircle size={18} className="mt-0.5 shrink-0 text-[var(--color-text-subtle)]" aria-hidden="true" />
               <div>
-                <p className="font-medium">
-                  {item.label}
-                  {!item.backed && <MetaBadge meta={{ label: "Verificar", variant: "outline" }} className="ml-2" />}
-                </p>
+                <p className="font-medium">{item.label}</p>
                 <p className="text-xs text-[var(--color-text-subtle)]">{item.description}</p>
               </div>
             </div>
