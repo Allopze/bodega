@@ -338,7 +338,7 @@ function notesFollowUpBranch(resolution: OwnedResolution): SQL {
     sourceType: "mant_parts_note", sourceId: sql`${mantPartsNotes.id}`, actionKey: "follow_up", code: sql`${mantPartsNotes.code}`,
     title: sql`CASE WHEN ${mantPartsNotes.workOrderId} IS NULL THEN CONCAT('Seguimiento de repuestos · ', ${worksites.name}) ELSE CONCAT('Seguimiento de repuestos de ', ${equipmentCodeSql}) END`,
     subtitle: sql`CONCAT_WS(' · ', CASE WHEN ${mantWorkOrders.folio} IS NULL THEN 'sin OT' ELSE CONCAT('OT ', ${mantWorkOrders.folio}) END,
-      'equipo detenido', CONCAT(${age}, ' días en ', LOWER(${statusLabel}))${notice ? sql`, ${notice}::text` : sql``})`,
+      'equipo detenido', CONCAT(${statusLabel}, ' desde hace ', ${age}, ' días')${notice ? sql`, ${notice}::text` : sql``})`,
     worksiteId: sql`${mantPartsNotes.worksiteId}`, worksiteName: sql`${worksites.name}`,
     status: sql`${mantPartsNotes.status}`, statusLabel,
     // El equipo está detenido por definición: la fila va arriba, como las notas por resolver con equipo detenido.

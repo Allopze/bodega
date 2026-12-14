@@ -424,9 +424,9 @@ describe("escalamiento: la fila sube al jefe cuando el nivel más cercano no exi
       const byId = Object.fromEntries(rows.map((item) => [item.sourceId, item]))
       expect(byId["np-fu-vieja"]).toMatchObject({
         sourceType: "mant_parts_note", title: "Seguimiento de repuestos de KA-135", code: "NP-FU-0001", priority: "high", status: "en_compra", statusLabel: "En compra",
-        ctaLabel: "Dar seguimiento", subtitle: `OT ${FOLIO("taller-bio")} · equipo detenido · 10 días en en compra`, href: "/mantencion/notas-pedido/np-fu-vieja", worksiteName: "Biodiversa",
+        ctaLabel: "Dar seguimiento", subtitle: `OT ${FOLIO("taller-bio")} · equipo detenido · En compra desde hace 10 días`, href: "/mantencion/notas-pedido/np-fu-vieja", worksiteName: "Biodiversa",
       })
-      expect(byId["np-fu-parcial"]).toMatchObject({ statusLabel: "Llegó una parte", subtitle: `OT ${FOLIO("taller-bio")} · equipo detenido · 5 días en llegó una parte` })
+      expect(byId["np-fu-parcial"]).toMatchObject({ statusLabel: "Llegó una parte", subtitle: `OT ${FOLIO("taller-bio")} · equipo detenido · Llegó una parte desde hace 5 días` })
       // Un seguimiento sólo le llega a quien resuelve notas: ni supervisor, ni administrador de contrato, ni el mecánico que la pidió.
       for (const userId of [IDS.supBio, IDS.adminBio, IDS.mecBio]) expect(await followUps(userId), userId).toEqual([])
       await expectActionable(IDS.jefe)

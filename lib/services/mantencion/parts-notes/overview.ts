@@ -31,7 +31,7 @@ interface NoteHead {
 }
 
 /** Estados de una OC que aún espera entrega: enviada o con recepción parcial. Borrador, recibida, cerrada y cancelada no prometen nada. */
-const ORDER_PENDING_STATUSES = ["sent", "partially_office_received", "office_received", "partially_received"] as const
+export const ORDER_PENDING_STATUSES = ["sent", "partially_office_received", "office_received", "partially_received"] as const
 const PLAIN_DATE = /^\d{4}-\d{2}-\d{2}$/
 
 /**

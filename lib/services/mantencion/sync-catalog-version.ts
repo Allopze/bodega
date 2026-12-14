@@ -11,6 +11,7 @@ import {
 } from "@/db/schema"
 import { OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
 import { NP_PERMISSIONS } from "./parts-notes/access"
+import { ORDER_PENDING_STATUSES } from "./parts-notes/overview"
 import { isRouteOperational } from "@/lib/services/module-toggles"
 import { todayInChile } from "@/lib/utils"
 import type { MantViewer } from "./access"
@@ -70,7 +71,10 @@ const SOURCES: readonly Source[] = [
   [mantPartsNoteItems, [mantPartsNoteItems.createdAt, mantPartsNoteItems.resolvedAt]],
   // «Desde cuándo» y «cuándo llega» (formato 13): el último evento de la nota y la OC que la compra (fecha estimada y estado).
   [mantPartsNoteEvents, [mantPartsNoteEvents.createdAt]],
-  [purchaseOrders, [purchaseOrders.updatedAt]],
+  // Sólo las OC que cuentan para `estimatedDelivery` (no borradas, en un estado que aún espera entrega: `ORDER_PENDING_STATUSES`): editar
+  // cualquier otra OC de cualquier faena no obliga a los teléfonos a bajar el catálogo. Una OC que entra o sale del conjunto cambia el
+  // conteo o el máximo de `updated_at` (todo cambio de estado lo sella), así que sigue invalidando.
+  [purchaseOrders, [purchaseOrders.updatedAt], sql`${purchaseOrders.deletedAt} is null and ${purchaseOrders.status} in (${sql.join(ORDER_PENDING_STATUSES.map((status) => sql`${status}`), sql`, `)})`],
   [mantPartsAllocations, [mantPartsAllocations.updatedAt]],
   [mantPartsAllocationSources, [mantPartsAllocationSources.createdAt]],
   // «Llegó 2 de 5» de una línea SIN OT sale de lo que la faena recibió de la OC (`quantity_received`): una recepción (o su
