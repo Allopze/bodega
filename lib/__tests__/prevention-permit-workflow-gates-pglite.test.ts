@@ -237,6 +237,26 @@ describe("#63 — avisos del flujo del permiso", () => {
     expect(await avisosPara(SUP_OTRA)).toHaveLength(0)
   })
 
+  it("AV-3: si el único titular local de aprobar es quien solicitó, el aviso escala al titular global", async () => {
+    await testDb.insert(schema.users).values({ id: "pwg-global", name: "Jefatura", email: "global@pwg.cl", hashedPassword: "x", isActive: true })
+    await testDb.insert(schema.roles).values({ id: "role-pwg-glob", name: "pwg_global", label: "Jefatura global", isGlobal: true })
+    await testDb.insert(schema.rolePermissions).values({ roleId: "role-pwg-glob", permissionId: "perm-prevention:permits:approve" })
+    await testDb.insert(schema.userRoles).values({ userId: "pwg-global", roleId: "role-pwg-glob" })
+    // APROBADOR es el único local con `approve` en WS y también quien solicita y envía.
+    const permit = await service.createWorkPermit({
+      permitTypeId: tipoId, worksiteId: WS,
+      taskDescription: "Cambio de luminarias en estructura sobre los 1,8 m.",
+      location: "Nave de mantención", supervisorUserId: APROBADOR.userId, riskEntryId: null,
+      ...ventana(), crew: [{ workerId: "wk-pwg", role: "executor" }], controls: [],
+    }, APROBADOR)
+    await service.transitionWorkPermit({
+      permitId: permit.id, expectedVersion: permit.version, toStatus: "pending_approval",
+      reason: "Permiso completo, se envía a aprobación.",
+    }, APROBADOR)
+    expect(await avisosPara(APROBADOR.userId)).toHaveLength(0)
+    expect(await avisosPara("pwg-global")).toHaveLength(1)
+  })
+
   it("aprobar avisa al solicitante", async () => {
     const permit = await nuevoPermiso()
     const enviado = await enviar(permit)
@@ -286,6 +306,8 @@ describe("D21 — motivo solo donde lo exige un control", () => {
     }, APROBADOR)
     const reanudado = await sinMotivo(suspendido, "active")
     expect(reanudado.suspensionReason).toBeNull()
+    const bitacora = await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, permit.id))
+    expect(bitacora.some((fila) => fila.reason === "Reanudado" && fila.newState?.includes('"toStatus":"active"'))).toBe(true)
     expect(await service.permitCloseNeedsSummary(permit.id)).toBe(true)
     await expect(sinMotivo(reanudado, "closed")).rejects.toThrow(/motivo/i)
     const cerrado = await service.transitionWorkPermit({
@@ -293,6 +315,39 @@ describe("D21 — motivo solo donde lo exige un control", () => {
       reason: "Se suspendió por viento y se reanudó sin incidentes.",
     }, APROBADOR)
     expect(cerrado.status).toBe("closed")
+  })
+})
+
+describe("D21 — cierre con novedades: medición fuera de rango y suspensión automática", () => {
+  const sinMotivo = (permit: { id: string; version: number }, toStatus: string) =>
+    service.transitionWorkPermit({ permitId: permit.id, expectedVersion: permit.version, toStatus }, APROBADOR)
+
+  it("una medición fuera de rango obliga a resumir el cierre; una en rango no", async () => {
+    const permit = await nuevoPermiso()
+    const vigente = await activar(await aprobar(await enviar(permit)))
+    const medir = (value: number) => service.addPermitMeasurement({
+      permitId: permit.id, parameter: "Oxígeno", value, unit: "%", acceptableMin: 19.5, acceptableMax: 23.5,
+      equipmentTag: "DET-01", takenAt: new Date().toISOString(),
+    }, APROBADOR)
+    await medir(20.9)
+    expect(await service.permitCloseNeedsSummary(permit.id)).toBe(false)
+    await medir(17)
+    expect(await service.permitCloseNeedsSummary(permit.id)).toBe(true)
+    // Las mediciones suben la versión del permiso: se cierra con la vigente.
+    const actual = (await testDb.select().from(schema.preventionWorkPermits).where(eq(schema.preventionWorkPermits.id, permit.id)))[0]!
+    expect(actual.version).toBeGreaterThan(vigente.version)
+    await expect(sinMotivo(actual, "closed")).rejects.toThrow(/motivo/i)
+  })
+
+  it("la suspensión automática por vencimiento también cuenta como novedad", async () => {
+    const permit = await nuevoPermiso()
+    await activar(await aprobar(await enviar(permit)))
+    expect(await service.permitCloseNeedsSummary(permit.id)).toBe(false)
+    await testDb.update(schema.preventionWorkPermits)
+      .set({ plannedStartAt: "2020-01-01T00:00:00.000Z", plannedEndAt: "2020-01-01T06:00:00.000Z" })
+      .where(eq(schema.preventionWorkPermits.id, permit.id))
+    await service.suspendExpiredPermits()
+    expect(await service.permitCloseNeedsSummary(permit.id)).toBe(true)
   })
 })
 

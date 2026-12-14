@@ -45,23 +45,34 @@ export type NoticeOwnerRule = keyof typeof NOTICE_OWNER_RULES
 export type OwnerMode = "nominal" | QueueDirection | "all"
 
 /**
- * Los dueños de `worksiteId` para `rule`, ya sin `exclude`. Al actor se le excluye DESPUÉS de
- * resolver: si era el único dueño, el aviso no sube al siguiente nivel (él ya lo sabe).
+ * Los dueños de `worksiteId` para `rule`.
+ *
+ * - `exclude`: quien ya lo sabe (el actor). Se saca DESPUÉS de resolver: si era el único dueño, el
+ *   aviso no sube al siguiente nivel.
+ * - `excludeBeforeLevel`: quien NO puede resolver la tarea aunque tenga el permiso (la segregación:
+ *   quien solicitó un permiso no lo aprueba). Se saca ANTES de elegir nivel: si era el único titular
+ *   local, el aviso sube al global en vez de quedarse sin destinatario.
  */
 export async function resolveWorksiteOwners(
   rule: NoticeOwnerRule,
   worksiteId: string,
-  opts: { exclude?: readonly string[]; nominalUserIds?: readonly (string | null | undefined)[]; mode?: OwnerMode } = {},
+  opts: {
+    exclude?: readonly string[]
+    excludeBeforeLevel?: readonly (string | null | undefined)[]
+    nominalUserIds?: readonly (string | null | undefined)[]
+    mode?: OwnerMode
+  } = {},
 ): Promise<string[]> {
   const { permission, direction } = NOTICE_OWNER_RULES[rule]
   const excluded = new Set(opts.exclude ?? [])
-  const nominal = (opts.nominalUserIds ?? []).filter((id): id is string => Boolean(id))
+  const blocked = new Set((opts.excludeBeforeLevel ?? []).filter((id): id is string => Boolean(id)))
+  const nominal = (opts.nominalUserIds ?? []).filter((id): id is string => Boolean(id) && !blocked.has(id as string))
   const mode = opts.mode ?? direction
   let ids: string[]
   if (mode === "nominal" && nominal.length > 0) {
     ids = nominal
   } else {
-    const holders = (await loadQueueHolders([permission])).get(permission) ?? []
+    const holders = ((await loadQueueHolders([permission])).get(permission) ?? []).filter((holder) => !blocked.has(holder.userId))
     ids = ownersOfWorksite({ holders, worksiteId, direction: mode === "nominal" ? direction : mode })
   }
   return [...new Set(ids)].filter((id) => !excluded.has(id))

@@ -12,7 +12,7 @@ import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
 import { eq } from "drizzle-orm"
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import * as schema from "@/db/schema"
 import { nanoid } from "@/lib/id"
@@ -643,5 +643,80 @@ describe("PPA-08 — simetría fecha↔actor en ppa_submissions (PGlite)", () =>
     const [row] = await inMemoryDb.select().from(schema.ppaSubmissions).where(eq(schema.ppaSubmissions.id, id))
     expect(row?.closedByUserId).toBe("user-jefe")
     expect(row?.verifiedAt).toBeTruthy()
+  })
+})
+
+/**
+ * AV-3 (D3): el PPA detenido avisa a los titulares de `ppa:review` de ESA faena y sólo sube al
+ * titular global si en la faena no hay ninguno. Con `dedupeKey`, para que un reenvío no repita el aviso.
+ */
+describe("createPpaSubmission — aviso del PPA detenido a los titulares de la faena (AV-3, PGlite)", () => {
+  const previousSecret = process.env.AUTH_SECRET
+  beforeEach(async () => {
+    process.env.AUTH_SECRET = "test-auth-secret"
+    // El correo no es lo que se prueba y no hay SMTP en la suite.
+    await inMemoryDb.update(schema.users).set({ emailNotifications: false })
+    await inMemoryDb.insert(schema.permissions).values({ id: "perm-ppa-review", name: "ppa:review", module: "ppa" })
+    await inMemoryDb.insert(schema.roles).values([
+      { id: "role-ppa-local", name: "ppa_local", label: "Prevención de faena", isGlobal: false },
+      { id: "role-ppa-global", name: "ppa_global", label: "Prevención global", isGlobal: true },
+    ])
+    await inMemoryDb.insert(schema.rolePermissions).values([
+      { roleId: "role-ppa-local", permissionId: "perm-ppa-review" },
+      { roleId: "role-ppa-global", permissionId: "perm-ppa-review" },
+    ])
+    await inMemoryDb.insert(schema.userRoles).values({ userId: "user-jefe", roleId: "role-ppa-global" })
+  })
+  afterEach(async () => {
+    await inMemoryDb.delete(schema.notifications)
+    await inMemoryDb.delete(schema.userRoles)
+    await inMemoryDb.delete(schema.worksiteUsers)
+    await inMemoryDb.delete(schema.rolePermissions)
+    await inMemoryDb.delete(schema.roles)
+    await inMemoryDb.delete(schema.permissions)
+  })
+  afterAll(() => { process.env.AUTH_SECRET = previousSecret })
+
+  // El token se firma con el secreto del servidor, que sólo existe dentro de cada prueba.
+  const detenido = () => ({
+    worksiteId: "ws-1",
+    accessToken: derivePpaWorksiteAccessToken("ws-1"),
+    workerName: "Juan Pérez",
+    workerRut: "11.111.111-1",
+    tipoTrabajo: "conductor_batea",
+    cambioPlanificado: "no" as const,
+    peligroNoControlado: "si" as const,
+    controles: ["epp"],
+    seguroComenzar: "no" as const,
+    complementarias: {},
+  })
+  const avisosDePpa = async () => {
+    // El aviso sale en un microtask posterior al commit: se espera a que llegue.
+    await vi.waitFor(async () => {
+      expect((await inMemoryDb.select().from(schema.notifications)).length).toBeGreaterThan(0)
+    })
+    return inMemoryDb.select().from(schema.notifications).where(eq(schema.notifications.type, "ppa_stopped"))
+  }
+
+  it("avisa al titular local de la faena y no al global, con dedupeKey", async () => {
+    await inMemoryDb.insert(schema.userRoles).values({ userId: "user-prev", roleId: "role-ppa-local" })
+    await inMemoryDb.insert(schema.worksiteUsers).values({ userId: "user-prev", worksiteId: "ws-1" })
+    const { createPpaSubmission } = await import("@/lib/services/ppa-module/evaluaciones")
+    const { submission } = await createPpaSubmission({ ...detenido(), clientSubmissionId: "ppa-aviso-local-000001" })
+
+    const avisos = await avisosDePpa()
+    expect(avisos.map((aviso) => aviso.userId)).toEqual(["user-prev"])
+    expect(avisos[0]).toMatchObject({ entityId: submission.id, dedupeKey: `ppa:stopped:${submission.id}` })
+  })
+
+  it("sin titular local en la faena, el aviso sube al titular global", async () => {
+    // El titular local lo es de OTRA faena: en ws-1 no hay nadie de ese nivel.
+    await inMemoryDb.insert(schema.userRoles).values({ userId: "user-prev", roleId: "role-ppa-local" })
+    await inMemoryDb.insert(schema.worksiteUsers).values({ userId: "user-prev", worksiteId: "ws-2" })
+    const { createPpaSubmission } = await import("@/lib/services/ppa-module/evaluaciones")
+    await createPpaSubmission({ ...detenido(), clientSubmissionId: "ppa-aviso-global-000001" })
+
+    const avisos = await avisosDePpa()
+    expect(avisos.map((aviso) => aviso.userId)).toEqual(["user-jefe"])
   })
 })

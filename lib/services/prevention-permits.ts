@@ -166,11 +166,12 @@ async function notifyPermitTransition(permit: PermitRow, toStatus: string, actor
   }
 
   if (toStatus === "pending_approval") {
+    // Quien solicitó no puede aprobar su propio permiso (segregación) y quien lo envió ya lo sabe: ninguno
+    // cuenta como titular al elegir nivel. Si el único titular local era uno de ellos, el aviso sube al global.
     // Un fallo de lectura no tumba la transición ya confirmada: sin destinatarios, no hay aviso.
-    const approvers = await resolveWorksiteOwners("permit_approve", permit.worksiteId)
-      .catch((error) => { logger.error({ err: error }, "[permits] no se pudo notificar (permiso por aprobar)"); return [] })
-    // Quien solicitó no puede aprobar su propio permiso (segregación).
-    const targets = exceptActor(approvers).filter((id) => id !== permit.requestedByUserId)
+    const targets = await resolveWorksiteOwners("permit_approve", permit.worksiteId, {
+      excludeBeforeLevel: [permit.requestedByUserId, actorUserId],
+    }).catch((error) => { logger.error({ err: error }, "[permits] no se pudo notificar (permiso por aprobar)"); return [] as string[] })
     await notifyManyUser(targets, {
       ...base,
       title: "Permiso de trabajo por aprobar",

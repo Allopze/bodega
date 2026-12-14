@@ -332,7 +332,7 @@ export function PermitDetail({
         {jsaSteps.length === 0 ? (
           <p className="rounded-lg border border-[var(--color-border)] p-4 text-sm text-[var(--color-text-subtle)]">
             Sin pasos registrados{requiresJsa && ": este tipo de permiso exige al menos uno para habilitarse"}.
-            {links.risks.length > 0 && " No se precargó porque los peligros vinculados no tienen controles en la MIPER: escribe los pasos."}
+            {links.risks.length > 0 && " Escríbelos: los peligros vinculados sin controles en la MIPER no los precargan."}
           </p>
         ) : (
           <div className="space-y-2">
