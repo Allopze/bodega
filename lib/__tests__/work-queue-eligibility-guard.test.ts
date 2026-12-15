@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest"
 import { QUEUE_OWNER_RULES } from "@/lib/mantencion/queue-owners"
 import { NOTICE_OWNER_RULES } from "@/lib/services/notification-owners"
 import { CORRECTION_OWNER_RULES } from "@/lib/services/mantencion/requests/notifications"
-import { WORK_QUEUE_ACTION_PERMISSIONS } from "@/lib/services/work-queue-eligibility"
+import { INCIDENT_TASK_HANDOFF } from "@/lib/prevention/incident-handoff"
+import { WORK_QUEUE_ACTION_PERMISSIONS, WORK_QUEUE_ALSO_REQUIRED } from "@/lib/services/work-queue-eligibility"
 
 const queuePermissions = new Set(Object.values(WORK_QUEUE_ACTION_PERMISSIONS).flat())
 
@@ -57,5 +58,33 @@ describe("elegibilidad de la cola", () => {
     expect(NOTICE_OWNER_RULES.np_manage).toBe(QUEUE_OWNER_RULES.notes)
     expect(WORK_QUEUE_ACTION_PERMISSIONS.mant_ot_assign).toContain(NOTICE_OWNER_RULES[CORRECTION_OWNER_RULES.entry].permission)
     expect(WORK_QUEUE_ACTION_PERMISSIONS.mant_np).toContain(NOTICE_OWNER_RULES[CORRECTION_OWNER_RULES.note].permission)
+  })
+
+  // F90: declaraciones, entrevista y DIAT/DIEP se abren tras el velo de datos reservados. El aviso («Te toca») y la fila de
+  // la cola exigen los DOS permisos: el de la tarea y `view_sensitive`. Quien recibe el aviso es quien ve la fila.
+  it("las tareas tras el velo de datos reservados piden los dos permisos, en el aviso y en la cola", () => {
+    const SENSITIVE = "prevention:incidents:view_sensitive"
+    const pairs = [
+      { rule: "incidents_investigate_sensitive", source: "incident_declarations" },
+      { rule: "incidents_notify_sensitive", source: "incident_diat" },
+    ] as const
+    for (const { rule, source } of pairs) {
+      const spec: { permission: string; requires?: readonly string[] } = NOTICE_OWNER_RULES[rule]
+      expect(spec.requires, rule).toEqual([SENSITIVE])
+      expect(WORK_QUEUE_ACTION_PERMISSIONS[source], source).toEqual([spec.permission])
+      expect(WORK_QUEUE_ALSO_REQUIRED[source], source).toEqual(spec.requires)
+    }
+    // Todo lo que la cola exige además de la acción tiene su regla de aviso con los mismos permisos.
+    expect(Object.keys(WORK_QUEUE_ALSO_REQUIRED).sort()).toEqual(pairs.map((pair) => pair.source).sort())
+  })
+
+  it("el traspaso de declaraciones, entrevista y DIAT usa las reglas de dos permisos; el resto del RE-20 no cambia", () => {
+    expect(INCIDENT_TASK_HANDOFF.witness_statements.rule).toBe("incidents_investigate_sensitive")
+    expect(INCIDENT_TASK_HANDOFF.injured_interview.rule).toBe("incidents_investigate_sensitive")
+    expect(INCIDENT_TASK_HANDOFF.diat.rule).toBe("incidents_notify_sensitive")
+    for (const task of ["preliminary_report", "definitive_report"] as const) expect(INCIDENT_TASK_HANDOFF[task].rule).toBe("incidents_investigate")
+    // Quien recibe el aviso de cada tarea tiene el permiso con el que la cola abre esa rama.
+    expect(WORK_QUEUE_ACTION_PERMISSIONS.incident_work).toEqual([NOTICE_OWNER_RULES.incidents_investigate.permission])
+    expect(WORK_QUEUE_ACTION_PERMISSIONS.incident_notify).toEqual([NOTICE_OWNER_RULES.incidents_notify.permission])
   })
 })

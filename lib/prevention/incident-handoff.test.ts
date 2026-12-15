@@ -9,6 +9,15 @@ describe("traspaso del RE-20 (PV-2)", () => {
     expectTypeOf<IncidentHandoffStage>().toEqualTypeOf<Re20StageId>()
   })
 
+  // F90: lo que se hace tras el velo de datos reservados no le llega a quien no puede abrirlos.
+  it("declaraciones, entrevista y DIAT van a las reglas que exigen datos reservados; las demás tareas, no", () => {
+    const sensitive = Object.entries(INCIDENT_TASK_HANDOFF).filter(([, handoff]) => handoff.rule.endsWith("_sensitive")).map(([id]) => id).sort()
+    expect(sensitive).toEqual(["diat", "injured_interview", "witness_statements"])
+    expect(INCIDENT_TASK_HANDOFF.witness_statements).toMatchObject({ rule: "incidents_investigate_sensitive", stage: "declaraciones" })
+    expect(INCIDENT_TASK_HANDOFF.injured_interview).toMatchObject({ rule: "incidents_investigate_sensitive", stage: "declaraciones" })
+    expect(INCIDENT_TASK_HANDOFF.diat).toMatchObject({ rule: "incidents_notify_sensitive", stage: "diat" })
+  })
+
   const applicable = new Set(re20ApplicableTaskIds("work_accident"))
 
   it("la siguiente tarea es la próxima que aplica y no está completada; la DIAT se salta (tiene su aviso)", () => {

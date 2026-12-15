@@ -6,6 +6,9 @@
  * está pendiente), los carriles legales, las difusiones por confirmar y el estado «reportado» del evento. Qué
  * tareas aplican a cada tipo de evento lo decide `re20ApplicableTaskIds`, la misma función que usa el expediente:
  * el SQL la evalúa para cada tipo y no la copia.
+ *
+ * Datos reservados (F90): las declaraciones, la entrevista y la DIAT/DIEP viven tras el velo de datos reservados; sus
+ * filas exigen también `view_sensitive` (`WORK_QUEUE_ALSO_REQUIRED`), igual que el aviso de traspaso.
  */
 import type { Session } from "next-auth"
 import { inArray, sql, type SQL } from "drizzle-orm"
@@ -99,15 +102,11 @@ export function incidentsSourceBranches(
   }
 
   if (canActOnQueueSource(permissions, "incident_work")) {
-    // Etapas 1, 2 y 4 del expediente. La investigación espera al preliminar: sus plazos cuentan desde él.
+    // Etapas 1, 4, 6 y 7 del expediente. La investigación espera al preliminar: sus plazos cuentan desde él.
     branches.push(
       stepBranch(inScope, {
         action: "preliminar", stage: "preliminar", title: "Informe preliminar de", status: "Preliminar pendiente",
         cta: "Completar preliminar", where: anyPending(["notify", "preliminary_report"]),
-      }),
-      stepBranch(inScope, {
-        action: "declaraciones", stage: "declaraciones", title: "Declaraciones de", status: "Declaraciones pendientes",
-        cta: "Tomar declaraciones", where: anyPending(["witness_statements", "injured_interview"]),
       }),
       stepBranch(inScope, {
         action: "investigacion", stage: "investigacion", title: "Investigar", status: "Investigación pendiente",
@@ -126,6 +125,15 @@ export function incidentsSourceBranches(
         where: sql`${taskDone("definitive_report")} AND ${anyPending(["accident_followup", "effectiveness_verification"])}`,
       }),
     )
+  }
+
+  if (canActOnQueueSource(permissions, "incident_declarations")) {
+    // Etapa 2 del expediente: las declaraciones y la entrevista identifican a personas y se abren con datos reservados
+    // (F90). Quien investiga sin poder abrirlos no recibe esta fila: es la que le abre un velo.
+    branches.push(stepBranch(inScope, {
+      action: "declaraciones", stage: "declaraciones", title: "Declaraciones de", status: "Declaraciones pendientes",
+      cta: "Tomar declaraciones", where: anyPending(["witness_statements", "injured_interview"]),
+    }))
   }
 
   if (canActOnQueueSource(permissions, "incident_meeting")) {
@@ -154,8 +162,12 @@ export function incidentsSourceBranches(
   }
 
   if (canActOnQueueSource(permissions, "incident_notify")) {
-    // Carriles legales (DIAT, DIEP, DT, SEREMI, mandante). La autorización de reinicio tiene su propio permiso.
+    // Carriles legales (DIAT, DIEP, DT, SEREMI, mandante). La autorización de reinicio tiene su propio permiso. La DIAT y
+    // la DIEP se preparan en la etapa tras el velo de datos reservados (F90): sin `view_sensitive` no se ofrecen.
     const lane = preventionIncidentNotifications
+    const openedByMe = canActOnQueueSource(permissions, "incident_diat")
+      ? sql`true`
+      : sql`${lane.notificationType} NOT IN ('diat', 'diep')`
     branches.push({
       module: "incidentes",
       query: sql`
@@ -176,6 +188,7 @@ export function incidentsSourceBranches(
         INNER JOIN ${worksites} ON ${worksites.id} = ${incident.worksiteId}
         WHERE ${inScope(incident.worksiteId)} AND ${incident.status} <> 'closed'
           AND ${lane.status} IN ('pending', 'overdue') AND ${lane.notificationType} <> 'restart_authorization'
+          AND ${openedByMe}
       `,
     })
   }

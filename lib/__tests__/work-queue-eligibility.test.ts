@@ -11,7 +11,7 @@ import path from "node:path"
 import { describe, expect, it } from "vitest"
 import {
   actionableQueueSources, canActOnQueueSource,
-  WORK_QUEUE_ACTION_PERMISSIONS, type WorkQueueSource,
+  WORK_QUEUE_ACTION_PERMISSIONS, WORK_QUEUE_ALSO_REQUIRED, type WorkQueueSource,
 } from "@/lib/services/work-queue-eligibility"
 
 /** El permiso de lectura de cada rama, que era lo que se usaba para seleccionar. */
@@ -52,6 +52,9 @@ const SOLO_LECTURA: Record<WorkQueueSource, string> = {
   cphs_extraordinary: "prevention:cphs:view",
   incident_quality: "prevention:incidents:view",
   incident_notify: "prevention:incidents:view",
+  // Declaraciones y DIAT/DIEP (F90): ver el evento tampoco abre datos reservados.
+  incident_declarations: "prevention:incidents:view",
+  incident_diat: "prevention:incidents:view",
   incident_diffuse: "prevention:incidents:view",
   // Permisos de trabajo (PT-2): ver la lista no es aprobar ni habilitar.
   permit_approve: "prevention:permits:view",
@@ -67,9 +70,9 @@ describe("ver un módulo no es poder resolver su trabajo", () => {
     expect(canActOnQueueSource([SOLO_LECTURA[source]], source)).toBe(false)
   })
 
-  it.each(FUENTES)("«%s» entra con el permiso de su acción", (source) => {
+  it.each(FUENTES)("«%s» entra con el permiso de su acción (y los que exige además)", (source) => {
     for (const permission of WORK_QUEUE_ACTION_PERMISSIONS[source]) {
-      expect(canActOnQueueSource([SOLO_LECTURA[source], permission], source)).toBe(true)
+      expect(canActOnQueueSource([SOLO_LECTURA[source], permission, ...(WORK_QUEUE_ALSO_REQUIRED[source] ?? [])], source)).toBe(true)
     }
   })
 
@@ -118,6 +121,28 @@ describe("las ramas no se prestan permisos entre sí", () => {
     const jefe = ["mant:ot:manage", "mant:ot:receive", "mant:ot:execute", "mant:np:manage", "mant:records:review"]
     expect(canActOnQueueSource(jefe, "mant_ot_conform")).toBe(false)
     expect(canActOnQueueSource(jefe, "mant_ot_receive")).toBe(true)
+  })
+})
+
+describe("las filas tras el velo de datos reservados piden dos permisos (F90)", () => {
+  const SENSITIVE = "prevention:incidents:view_sensitive"
+
+  it("las declaraciones y la entrevista: investigar sin abrir datos reservados no las ofrece", () => {
+    expect(canActOnQueueSource(["prevention:incidents:investigate"], "incident_declarations")).toBe(false)
+    expect(canActOnQueueSource([SENSITIVE], "incident_declarations")).toBe(false)
+    expect(canActOnQueueSource(["prevention:incidents:investigate", SENSITIVE], "incident_declarations")).toBe(true)
+  })
+
+  it("la DIAT y la DIEP: registrar avisos sin abrir datos reservados no las ofrece", () => {
+    expect(canActOnQueueSource(["prevention:incidents:notify"], "incident_diat")).toBe(false)
+    expect(canActOnQueueSource(["prevention:incidents:notify", SENSITIVE], "incident_diat")).toBe(true)
+  })
+
+  it("el resto de los pasos del expediente sigue con el permiso de su acto, sin datos reservados", () => {
+    expect(canActOnQueueSource(["prevention:incidents:investigate"], "incident_work")).toBe(true)
+    expect(canActOnQueueSource(["prevention:incidents:notify"], "incident_notify")).toBe(true)
+    // Los datos reservados solos no son una tarea.
+    expect(actionableQueueSources([SENSITIVE])).toEqual([])
   })
 })
 

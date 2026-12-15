@@ -64,6 +64,8 @@ export type WorkQueueSource =
   | "incident_meeting"
   | "incident_quality"
   | "incident_notify"
+  | "incident_declarations"
+  | "incident_diat"
   | "incident_diffuse"
   | "permit_approve"
   | "permit_activate"
@@ -190,6 +192,13 @@ export const WORK_QUEUE_ACTION_PERMISSIONS: Record<WorkQueueSource, readonly str
   incident_meeting: ["prevention:cphs:manage"],
   incident_quality: ["prevention:incidents:review_quality"],
   incident_notify: ["prevention:incidents:notify"],
+  /*
+   * Declaraciones y entrevista a la persona afectada (`investigate`) y DIAT/DIEP (`notify`): su etapa del expediente está
+   * tras el velo de datos reservados, así que además exigen `view_sensitive` (F90, `WORK_QUEUE_ALSO_REQUIRED`).
+   * Las demás filas de incidentes siguen con el permiso de su acto: el expediente se abre sin datos reservados.
+   */
+  incident_declarations: ["prevention:incidents:investigate"],
+  incident_diat: ["prevention:incidents:notify"],
   incident_diffuse: ["prevention:incidents:diffuse"],
   /*
    * Permisos de trabajo (PT-2 + PV-7, A14): aprobar es `permits:approve` y habilitar o reanudar es `permits:activate`
@@ -200,14 +209,26 @@ export const WORK_QUEUE_ACTION_PERMISSIONS: Record<WorkQueueSource, readonly str
 }
 
 /**
+ * Lo que una rama exige ADEMÁS de alguno de sus permisos de acción: todos, no uno. Es el espejo de `requires` en
+ * `NOTICE_OWNER_RULES` (`notification-owners.ts`): quien recibe el aviso es quien ve la fila, también cuando la tarea
+ * exige dos permisos. Un guardián (`work-queue-eligibility-guard.test.ts`) los mantiene alineados.
+ */
+export const WORK_QUEUE_ALSO_REQUIRED: Partial<Record<WorkQueueSource, readonly string[]>> = {
+  incident_declarations: ["prevention:incidents:view_sensitive"],
+  incident_diat: ["prevention:incidents:view_sensitive"],
+}
+
+/**
  * ¿Esta sesión puede completar lo que la rama promete?
  *
  * `permissions` es la lista efectiva de la sesión. Se comprueba sólo el permiso
  * de acción: tenerlo sin el `:view` del módulo no es una combinación que el
  * catálogo de roles produzca, y si la produjera, quien puede ejecutar puede ver.
+ * Una rama con `WORK_QUEUE_ALSO_REQUIRED` pide además todos esos permisos.
  */
 export function canActOnQueueSource(permissions: readonly string[], source: WorkQueueSource): boolean {
   return WORK_QUEUE_ACTION_PERMISSIONS[source].some((permission) => permissions.includes(permission))
+    && (WORK_QUEUE_ALSO_REQUIRED[source] ?? []).every((permission) => permissions.includes(permission))
 }
 
 /** Las ramas que esta sesión sí puede resolver. Útil para explicar una cola vacía. */

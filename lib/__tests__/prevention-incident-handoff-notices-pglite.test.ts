@@ -159,7 +159,8 @@ describe("PV-2: cada entrega del RE-20 avisa a quien sigue", () => {
       },
     })
     await vi.waitFor(() => expect(mocks.createNotifications).toHaveBeenCalledTimes(2))
-    expect(mocks.resolveWorksiteOwners).toHaveBeenCalledWith("incidents_investigate", WS_ID, expect.objectContaining({ mode: "nominal", nominalUserIds: [RESP] }))
+    // Las declaraciones se hacen tras el velo de datos reservados (F90): el aviso exige `investigate` Y `view_sensitive`.
+    expect(mocks.resolveWorksiteOwners).toHaveBeenCalledWith("incidents_investigate_sensitive", WS_ID, expect.objectContaining({ mode: "nominal", nominalUserIds: [RESP] }))
     const [, payload] = lastCall()
     expect(payload.entityHref).toBe(`/prevencion/incidentes/${incident.id}?etapa=declaraciones`)
     expect(payload.dedupeKey).toBe(`re20:${incident.id}:preliminary_report:${completedAt}`)
@@ -180,6 +181,33 @@ describe("PV-2: cada entrega del RE-20 avisa a quien sigue", () => {
     })
     await new Promise((resolve) => setTimeout(resolve, 30))
     expect(mocks.createNotifications).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("F90: la entrevista a la persona afectada también exige datos reservados", () => {
+  it("terminar las declaraciones le avisa a quien entrevista con la regla de los dos permisos", async () => {
+    const { savePreventionIncidentRe20Workspace } = await import("@/lib/services/prevention-incidents")
+    const incident = await report()
+    await vi.waitFor(() => expect(mocks.createNotifications).toHaveBeenCalledTimes(1))
+    mocks.resolveWorksiteOwners.mockClear()
+    const completedAt = "2026-12-13T13:00:00.000Z"
+    await savePreventionIncidentRe20Workspace({
+      access,
+      input: {
+        incidentId: incident.id, expectedVersion: 0, mutationId: "handoff-interview-0001",
+        data: {
+          methodology: "causal_tree",
+          tasks: [
+            { id: "preliminary_report", sheet: "INV.PRE.ACC", label: "Informe preliminar", status: "completed", completedAt: "2026-12-13T12:00:00.000Z" },
+            { id: "witness_statements", sheet: "DECLARACIÓN INDIVIDUAL", label: "Declaraciones iniciales", status: "completed", completedAt },
+          ],
+        },
+      },
+    })
+    await vi.waitFor(() => expect(mocks.createNotifications).toHaveBeenCalledTimes(2))
+    expect(mocks.resolveWorksiteOwners).toHaveBeenCalledWith("incidents_investigate_sensitive", WS_ID, expect.objectContaining({ exclude: [ACTOR] }))
+    expect(lastCall()[1].entityHref).toBe(`/prevencion/incidentes/${incident.id}?etapa=declaraciones`)
+    expect(lastCall()[1].title).toMatch(/Entrevista a persona afectada/)
   })
 })
 

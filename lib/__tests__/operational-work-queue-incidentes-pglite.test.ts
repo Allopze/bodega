@@ -87,7 +87,7 @@ describe("cola operacional — fuente «incidentes» (PV-3)", () => {
       definitive_report: "investigacion", accident_followup: "seguimiento", effectiveness_verification: "seguimiento",
       post_accident_meeting: "reunion",
     }
-    const perms = ["prevention:incidents:investigate", "prevention:cphs:manage"]
+    const perms = ["prevention:incidents:investigate", "prevention:incidents:view_sensitive", "prevention:cphs:manage"]
     const all = ["ws-inc-a", ...ALL_TASKS.map((t) => `ws-task-${t}`)]
     for (const taskId of Object.keys(action)) {
       const wsId = `ws-task-${taskId}`
@@ -104,7 +104,7 @@ describe("cola operacional — fuente «incidentes» (PV-3)", () => {
 
   it("una tarea sin expediente guardado cuenta como pendiente; la investigación espera al preliminar", async () => {
     const id = await addIncident({ worksiteId: "ws-inc-a", eventType: "material_damage" })
-    const result = await rows(session(["prevention:incidents:investigate"], me, ["ws-inc-a"]), "ws-inc-a")
+    const result = await rows(session(["prevention:incidents:investigate", "prevention:incidents:view_sensitive"], me, ["ws-inc-a"]), "ws-inc-a")
     expect(result).toContain(`incident:${id}:preliminar`)
     expect(result).toContain(`incident:${id}:declaraciones`)
     expect(result).not.toContain(`incident:${id}:investigacion`)
@@ -176,6 +176,42 @@ describe("cola operacional — fuente «incidentes» (PV-3)", () => {
     expect(meeting.filter((r) => r.includes(cerradoConPendientes))).toEqual([])
   })
 
+  // F90: declaraciones, entrevista y DIAT/DIEP se abren tras el velo de datos reservados. Quien investiga o registra avisos
+  // sin poder abrirlos no recibe la fila (abriría «Tu perfil no tiene acceso a datos reservados»); el resto de sus pasos, sí.
+  const ownWorksite = (id: string) => inMemoryDb.insert(schema.worksites).values({ id, name: id, code: id.toUpperCase(), isActive: true, createdAt: now, updatedAt: now })
+
+  it("F90: las declaraciones y la entrevista sólo llegan a quien investiga Y abre datos reservados", async () => {
+    await ownWorksite("ws-f90-decl")
+    const id = await addIncident({ worksiteId: "ws-f90-decl", pendingTasks: ["witness_statements", "injured_interview", "preliminary_report"] })
+    const investiga = session(["prevention:incidents:investigate"], me, ["ws-f90-decl"])
+    const investigaYAbre = session(["prevention:incidents:investigate", "prevention:incidents:view_sensitive"], me, ["ws-f90-decl"])
+    const soloAbre = session(["prevention:incidents:view_sensitive"], me, ["ws-f90-decl"])
+    expect(await rows(investigaYAbre, "ws-f90-decl")).toContain(`incident:${id}:declaraciones`)
+    const sinReservados = await rows(investiga, "ws-f90-decl")
+    expect(sinReservados).not.toContain(`incident:${id}:declaraciones`)
+    // Lo que no está tras el velo sigue llegándole: el preliminar es suyo.
+    expect(sinReservados).toContain(`incident:${id}:preliminar`)
+    expect(await rows(soloAbre, "ws-f90-decl")).toEqual([])
+  })
+
+  it("F90: la DIAT y la DIEP sólo llegan a quien registra avisos Y abre datos reservados; DT y SEREMI, a quien registra avisos", async () => {
+    await ownWorksite("ws-f90-lanes")
+    const id = await addIncident({ worksiteId: "ws-f90-lanes", pendingTasks: [] })
+    await inMemoryDb.insert(schema.preventionIncidentNotifications).values([
+      { id: "lane90-diat", incidentId: id, notificationType: "diat", status: "pending", createdAt: now, updatedAt: now },
+      { id: "lane90-diep", incidentId: id, notificationType: "diep", status: "overdue", createdAt: now, updatedAt: now },
+      { id: "lane90-dt", incidentId: id, notificationType: "fatal_dt", status: "pending", createdAt: now, updatedAt: now },
+      { id: "lane90-seremi", incidentId: id, notificationType: "fatal_seremi", status: "pending", createdAt: now, updatedAt: now },
+    ])
+    const lanes = async (permissions: string[]) => (await rows(session(permissions, me, ["ws-f90-lanes"]), "ws-f90-lanes"))
+      .filter((row) => row.includes("lane90-")).sort()
+    expect(await lanes(["prevention:incidents:notify"])).toEqual(["incident_notice:lane90-dt:notify", "incident_notice:lane90-seremi:notify"])
+    expect(await lanes(["prevention:incidents:notify", "prevention:incidents:view_sensitive"])).toEqual([
+      "incident_notice:lane90-diat:notify", "incident_notice:lane90-diep:notify", "incident_notice:lane90-dt:notify", "incident_notice:lane90-seremi:notify",
+    ])
+    expect(await lanes(["prevention:incidents:view_sensitive"])).toEqual([])
+  })
+
   it("los carriles legales pendientes llegan a quien registra avisos, salvo la autorización de reinicio", async () => {
     const id = await addIncident({ worksiteId: "ws-inc-b", pendingTasks: [] })
     await inMemoryDb.insert(schema.preventionIncidentNotifications).values([
@@ -183,8 +219,10 @@ describe("cola operacional — fuente «incidentes» (PV-3)", () => {
       { id: "lane-sent", incidentId: id, notificationType: "diep", status: "sent", createdAt: now, updatedAt: now },
       { id: "lane-restart", incidentId: id, notificationType: "restart_authorization", status: "pending", createdAt: now, updatedAt: now },
     ])
-    expect(await rows(session(["prevention:incidents:notify"], me, ["ws-inc-b"]), "ws-inc-b")).toContain("incident_notice:lane-diat:notify")
-    const result = await rows(session(["prevention:incidents:notify"], me, ["ws-inc-b"]), "ws-inc-b")
+    // La DIAT se prepara tras el velo de datos reservados: además de registrar avisos, quien la recibe los abre (F90).
+    const registra = ["prevention:incidents:notify", "prevention:incidents:view_sensitive"]
+    expect(await rows(session(registra, me, ["ws-inc-b"]), "ws-inc-b")).toContain("incident_notice:lane-diat:notify")
+    const result = await rows(session(registra, me, ["ws-inc-b"]), "ws-inc-b")
     expect(result.filter((r) => r.startsWith("incident_notice"))).toEqual(["incident_notice:lane-diat:notify"])
     expect(await rows(session(["prevention:incidents:view"], me, ["ws-inc-b"]), "ws-inc-b")).toEqual([])
   })
