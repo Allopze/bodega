@@ -16,6 +16,21 @@ import { keptValues } from "@/lib/validation/action-values"
 import { toast } from "@/lib/toast"
 import { UNAVAILABLE_REASON_MIN_LENGTH } from "@/lib/services/purchasing-module/unavailable-items.constants"
 import { markItemUnavailableAction } from "./actions/unavailable-item"
+import type { ActionState } from "@/lib/validation/operations"
+
+/**
+ * El aviso de éxito sale de la PROPIA acción de cliente, no de un efecto del diálogo (A7, mismo arreglo que NP-11/F72).
+ *
+ * La acción revalida /compras y el ítem sale de la cola en la misma transición en que llega el resultado: la fila, y con
+ * ella este diálogo, se desmontan y un efecto ya no corre. La persona sólo veía desaparecer el ítem sin saber si quedó. La
+ * acción de cliente sobrevive a la fila, así que el aviso sale siempre. Un error no se tosta: el diálogo sigue montado y lo
+ * muestra en el campo del motivo.
+ */
+async function markUnavailableAndConfirm(prev: ActionState, formData: FormData): Promise<ActionState> {
+  const result = await markItemUnavailableAction(prev, formData)
+  if (result.ok && result.message) toast.success(result.message)
+  return result
+}
 
 /**
  * «No se consigue» (A7, D35): Compras comprobó que el repuesto no existe y lo dice en la fila, en vez de anular la solicitud con otro rol.
@@ -30,15 +45,12 @@ export function UnavailableItemDialog({ itemId, itemName, requestCode, fromNote 
   fromNote: boolean
 }) {
   const [open, setOpen] = React.useState(false)
-  const [state, formAction, , fieldError] = useFormAction(markItemUnavailableAction, { initialState: INITIAL_STATE, keep: ["reason"] })
+  const [state, formAction, , fieldError] = useFormAction(markUnavailableAndConfirm, { initialState: INITIAL_STATE, keep: ["reason"] })
   const kept = keptValues(state)
 
+  // Cierra el diálogo cuando la acción sale bien (si la fila sigue montada). El aviso ya salió de la acción.
   React.useEffect(() => {
-    if (state === INITIAL_STATE || !state.message) return
-    if (state.ok) {
-      toast.success(state.message)
-      setOpen(false)
-    }
+    if (state !== INITIAL_STATE && state.ok) setOpen(false)
   }, [state])
 
   return (

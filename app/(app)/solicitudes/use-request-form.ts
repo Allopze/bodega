@@ -309,7 +309,22 @@ export function useRequestForm({
     }
   }, [])
   const [submitState, submitAction] = useFormAction<ActionState>(submitAndForgetLocalDraft, { initialState: INITIAL_STATE })
-  const [cancelState, cancelAction] = useFormAction<ActionState>(cancelRequest, {
+  // A7: cancelar sale bien con un `redirect()` al listado, así que el resultado nunca vuelve y no había dónde avisar: la persona
+  // aterrizaba en la lista sin saber si quedó cancelada. Ese redirect es la confirmación; el aviso sale aquí, desde la acción de
+  // cliente, que sobrevive a la navegación (un efecto de esta pantalla se desmonta con ella).
+  const requestCode = editRequest?.code
+  const cancelAndConfirm = useCallback(async (prev: ActionState, formData: FormData): Promise<ActionState> => {
+    try {
+      return await cancelRequest(prev, formData)
+    } catch (error) {
+      try { unstable_rethrow(error) } catch (control) {
+        toast.success(requestCode ? `Solicitud ${requestCode} cancelada` : "Solicitud cancelada")
+        throw control
+      }
+      throw error
+    }
+  }, [requestCode])
+  const [cancelState, cancelAction] = useFormAction<ActionState>(cancelAndConfirm, {
     initialState: INITIAL_STATE,
     keep: ["reason"],
   })

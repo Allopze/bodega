@@ -57,6 +57,21 @@ describe("PartsNoteDetailView: líneas", () => {
     expect(second.getByText(/Ana Pérez · 21-11-2026/)).toBeTruthy()
   })
 
+  it("A7: la línea que vuelve a «pendiente» porque se canceló su solicitud muestra el motivo; una pendiente común no muestra nada", () => {
+    const returned = "Vuelve a pendiente: se canceló la solicitud REP-2026-0001 que la compraba. Motivo: El repuesto no se consigue en el mercado"
+    view({
+      note: noteDetail({
+        lines: [
+          noteLine({ id: "i1", description: "Filtro de aceite", resolution: "pendiente", resolutionReason: returned }),
+          noteLine({ id: "i2", description: "Correa", resolution: "pendiente", resolutionReason: null }),
+        ],
+      }),
+    })
+    const [first, second] = lineItems().map((item) => within(item))
+    expect(first!.getByText(returned)).toBeTruthy()
+    expect(second!.queryByText(/Vuelve a pendiente/)).toBeNull()
+  })
+
   it("NAV-7: cada línea del catálogo enlaza a Bodega, filtrada por su producto y por la faena de la OT", () => {
     view({
       canOpenBodega: true,

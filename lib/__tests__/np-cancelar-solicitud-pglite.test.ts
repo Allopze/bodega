@@ -1,7 +1,7 @@
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
-import { eq } from "drizzle-orm"
+import { asc, eq } from "drizzle-orm"
 import type { Session } from "next-auth"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
@@ -131,6 +131,11 @@ describe("la solicitud que compraba una nota", () => {
     // El motivo viaja al rastro de la nota (antes la línea sólo decía «la solicitud ya no existe»).
     const audit = await inMemoryDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, "np-1"))
     expect(audit.map((row) => row.reason).join("\n")).toContain("se canceló la solicitud REP-2026-0001 que la compraba. Motivo: El repuesto no se consigue en el mercado")
+    // A7: la línea misma muestra el motivo (la ficha lo lee de `resolution_reason`) y el historial de la nota lo registra.
+    expect(line.resolutionReason).toBe("Vuelve a pendiente: se canceló la solicitud REP-2026-0001 que la compraba. Motivo: El repuesto no se consigue en el mercado")
+    const events = await inMemoryDb.select().from(schema.mantPartsNoteEvents).where(eq(schema.mantPartsNoteEvents.noteId, "np-1")).orderBy(asc(schema.mantPartsNoteEvents.seq))
+    expect(events.at(-1)).toMatchObject({ kind: "transicion", fromStatus: "en_compra" })
+    expect(events.at(-1)!.reason).toContain("se canceló la solicitud REP-2026-0001 que la compraba. Motivo: El repuesto no se consigue en el mercado")
 
     expect(recipients()).toEqual([APROBADOR, AUTOR])
     const forAuthor = notified.find((n) => n.userIds[0] === AUTOR)!.input

@@ -49,6 +49,8 @@ function VoidBlockerNotice({ blocker, canOpenRequests, canOpenWorkOrder }: { blo
 function lineResolvedText(line: PartsNoteDetailLine): string | null {
   const by = line.resolvedByName ? `${line.resolvedByName}${line.resolvedAt ? ` · ${formatDateTime(line.resolvedAt)}` : ""}` : null
   if (line.resolution === "rechazada") return `Motivo: ${line.resolutionReason ?? "sin motivo"}${by ? ` · ${by}` : ""}`
+  // A7: una línea que vuelve a «pendiente» porque se canceló la solicitud que la compraba trae el motivo de la cancelación.
+  if (line.resolution === "pendiente" && line.resolutionReason) return line.resolutionReason
   if (!by) return null
   if (line.resolution === "desde_stock") return `Reservado por ${by}`
   if (line.resolution === "en_compra") return `Enviada a compra por ${by}`
