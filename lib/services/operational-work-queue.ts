@@ -66,7 +66,7 @@ import {
   worksites,
 } from "@/db/schema"
 import { approvalQueueFilter, TERMINAL_REQUEST_STATUSES } from "@/lib/approvals-queue"
-import { itemHasNoActiveOrderSql } from "@/lib/adquisiciones/pending-purchase"
+import { pendingPurchaseWhere } from "@/lib/adquisiciones/pending-purchase"
 import { resolveWorksiteScope, type WorksiteScope } from "@/lib/auth/scope"
 import { logger } from "@/lib/logger"
 import { capaViewIsOwnOnly } from "@/lib/prevention/capa"
@@ -823,20 +823,42 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
     `)
   }
 
+  // Una fila por solicitud (F65), como Aprobar: Compras armaba una OC por solicitud y veía una fila por ítem,
+  // cada una con un solo ítem preseleccionado. El LATERAL junta lo que esa solicitud aún tiene por comprar con
+  // el predicado canónico de la cola de Compras (`pendingPurchaseWhere`: ítem aprobado, solicitud viva y sin
+  // cobertura de una OC activa; sin él el CTA aterrizaba en «no hay nada pendiente»). La fila toma la prioridad
+  // y el vencimiento más urgentes de sus ítems; el destino es `?solicitud=`, que preselecciona todos. La guarda
+  // de solicitud terminal también va afuera: descarta la solicitud antes de calcular su LATERAL.
   if (hasPermission(session, "purchasing:create_order")) add("compras", sql`
-    SELECT 'purchase_request_item'::text AS source_type, ${purchaseRequestItems.id} AS source_id, 'create_order'::text AS action_key,
-      'compras'::text AS module, ${purchaseRequests.code} AS code, CONCAT('Comprar ', ${itemTitle}) AS title,
-      ${itemSubtitle} AS subtitle, ${purchaseRequests.worksiteId} AS worksite_id,
-      ${worksites.name} AS worksite_name, ${purchaseRequestItems.status} AS status, 'Listo para comprar'::text AS status_label,
-      ${itemPriority} AS priority, false AS blocked, ${purchaseRequestItems.createdAt}::text AS created_at, LEFT((${itemDue})::text, 10) AS source_due_at,
+    SELECT 'purchase_request'::text AS source_type, ${purchaseRequests.id} AS source_id, 'create_order'::text AS action_key,
+      'compras'::text AS module, ${purchaseRequests.code} AS code,
+      CASE WHEN buy.item_count = 1 THEN CONCAT('Comprar ', buy.first_name)
+        ELSE CONCAT('Comprar ', buy.first_name, ' y ', buy.item_count - 1,
+          ' ítem', CASE WHEN buy.item_count = 2 THEN '' ELSE 's' END, ' más') END AS title,
+      -- Con varios ítems el título ya resume la solicitud; con uno, la cantidad y los atributos que
+      -- distinguen la talla siguen a la vista (y buscables).
+      CASE WHEN buy.item_count = 1 THEN buy.first_subtitle ELSE ''::text END AS subtitle,
+      ${requestWorksite}, 'approved'::text AS status, 'Listo para comprar'::text AS status_label,
+      CASE buy.priority_rank WHEN 0 THEN 'critical' WHEN 1 THEN 'high' ELSE 'normal' END AS priority,
+      false AS blocked, buy.first_created_at AS created_at, LEFT(buy.earliest_due, 10) AS source_due_at,
       ${emptyAssignee} AS native_assignee_user_id, ${emptyAssignee} AS native_assignee_name,
-      CONCAT('/compras/nueva?faena=', ${purchaseRequests.worksiteId}, '&item=', ${purchaseRequestItems.id}) AS href, 'Crear orden de compra'::text AS cta_label
-    ${itemBase} AND ${purchaseRequestItems.status} IN ('approved', 'pending_purchase')
-      -- El predicado canónico de la cola de Compras. Sin él esta fuente ofrecía
-      -- "Comprar …" sobre un ítem que ya tenía cobertura activa y el selector de
-      -- destino lo descartaba: el CTA aterrizaba en una pantalla que decía que
-      -- no había nada pendiente.
-      AND ${itemHasNoActiveOrderSql}
+      CONCAT('/compras/nueva?faena=', ${purchaseRequests.worksiteId}, '&solicitud=', ${purchaseRequests.id}) AS href,
+      'Crear orden de compra'::text AS cta_label
+    FROM ${purchaseRequests}
+    INNER JOIN ${worksites} ON ${worksites.id} = ${purchaseRequests.worksiteId}
+    INNER JOIN LATERAL (
+      SELECT COUNT(*)::int AS item_count,
+        (ARRAY_AGG(${itemTitle} ORDER BY ${purchaseRequestItems.sortOrder}, ${purchaseRequestItems.createdAt}, ${purchaseRequestItems.id}))[1] AS first_name,
+        (ARRAY_AGG(${itemSubtitle} ORDER BY ${purchaseRequestItems.sortOrder}, ${purchaseRequestItems.createdAt}, ${purchaseRequestItems.id}))[1] AS first_subtitle,
+        MIN(CASE ${itemPriority} WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END) AS priority_rank,
+        MIN(${itemDue}) AS earliest_due,
+        MIN(${purchaseRequestItems.createdAt}::text) AS first_created_at
+      FROM ${purchaseRequestItems}
+      LEFT JOIN ${products} ON ${products.id} = ${purchaseRequestItems.productId}
+      WHERE ${pendingPurchaseWhere(eq(purchaseRequestItems.requestId, purchaseRequests.id))}
+    ) buy ON buy.item_count > 0
+    WHERE ${inScope(purchaseRequests.worksiteId)}
+      AND ${notInArray(purchaseRequests.status, [...TERMINAL_REQUEST_STATUSES])}
   `)
 
   if (hasPermission(session, "deliveries:create")) add("entregas", sql`
