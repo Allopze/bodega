@@ -71,4 +71,11 @@ describe("StageProgressCompact", () => {
     render(<StageProgressCompact progress={progress({})} />)
     expect(screen.getByRole("img").getAttribute("aria-label")).not.toMatch(/debe|Compras |Aprobación debe/)
   })
+
+  it("ocupa el ancho disponible de la celda, sin tope fijo que trunque el seguimiento", () => {
+    render(<StageProgressCompact progress={progress({})} />)
+    const root = screen.getByRole("img")
+    expect(root.className).toContain("w-full")
+    expect(root.className).not.toMatch(/max-w-/)
+  })
 })

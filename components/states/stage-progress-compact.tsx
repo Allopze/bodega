@@ -39,7 +39,7 @@ export function StageProgressCompact({
   const ariaLabel = longNote ? `${baseLabel} ${longNote}.` : baseLabel
 
   return (
-    <div role="img" aria-label={ariaLabel} className={cn("flex w-full min-w-[9.5rem] max-w-[13.75rem] flex-col gap-1", className)}>
+    <div role="img" aria-label={ariaLabel} className={cn("flex w-full min-w-[9.5rem] flex-col gap-1", className)}>
       <ol aria-hidden className="flex items-center">
         {STAGES.map((stage, index) => {
           const isDone = completed.has(stage)
