@@ -1,9 +1,13 @@
+import { and, eq } from "drizzle-orm"
+import { db } from "@/db"
+import { roles, userRoles, users } from "@/db/schema"
 import { createNotifications, getUserIdsWithPermissionForWorksite, notifyAfterCommit } from "@/lib/services/notifications"
 import { resolveWorksiteOwners, type NoticeOwnerRule } from "@/lib/services/notification-owners"
 import { listNoticeOwnerNames } from "@/lib/services/permission-holders"
 import { loadQueueHolders } from "@/lib/services/mantencion/queue-holders"
 import { SIGN_OWN_WORK_PERMISSION } from "@/lib/services/prevention-signing"
-import { INCIDENT_TASK_HANDOFF, type Re20TaskId } from "@/lib/prevention/incident-handoff"
+import { COMMITTEE_ONLY_SKIPPED_TASKS, INCIDENT_TASK_HANDOFF, type Re20TaskId } from "@/lib/prevention/incident-handoff"
+import { isCommitteeMemberView } from "@/lib/prevention/incident-committee-view"
 import { RE20_TASK_DEFINITIONS } from "@/lib/prevention/incidents"
 
 /**
@@ -90,6 +94,23 @@ export function noticeDiatResponsible(incident: IncidentRef, responsibleUserId: 
   })
 }
 
+/**
+ * F106: quiénes son sólo del comité (`isCommitteeMemberView`: rol `cphs` sin triage ni revisión de calidad, por el rol o
+ * por una concesión directa), el mismo criterio con que la cola de «Mis pendientes» les quita el preliminar y la investigación.
+ */
+async function committeeOnlyUserIds(): Promise<string[]> {
+  const members = await db.select({ userId: userRoles.userId }).from(userRoles)
+    .innerJoin(roles, eq(roles.id, userRoles.roleId))
+    .innerJoin(users, eq(users.id, userRoles.userId))
+    .where(and(eq(roles.name, "cphs"), eq(users.isActive, true)))
+  const memberIds = [...new Set(members.map((member) => member.userId))]
+  if (memberIds.length === 0) return []
+  const holders = await loadQueueHolders(["prevention:incidents:triage", "prevention:incidents:review_quality"])
+  const triage = new Set((holders.get("prevention:incidents:triage") ?? []).map((holder) => holder.userId))
+  const quality = new Set((holders.get("prevention:incidents:review_quality") ?? []).map((holder) => holder.userId))
+  return memberIds.filter((id) => isCommitteeMemberView({ roles: ["cphs"], canTriage: triage.has(id), canReviewQuality: quality.has(id) }))
+}
+
 /** A quien le toca `taskId` del RE-20: nominal si la tarea tiene responsable; el comité suma a su responsable (D6). */
 export function noticeRe20Task(args: {
   incident: IncidentRef
@@ -103,8 +124,12 @@ export function noticeRe20Task(args: {
   const handoff = INCIDENT_TASK_HANDOFF[taskId]
   const named = args.tasks.find((task) => task.id === taskId)?.responsibleUserId
   notifyAfterCommit(async () => {
+    // F106: el preliminar y el informe definitivo no son del comité. Se saca ANTES de elegir nivel: si era el único titular
+    // local, el aviso sube al siguiente nivel en vez de quedarse con quien no lo resuelve. Un responsable nombrado manda.
+    const committeeOnly = !named && COMMITTEE_ONLY_SKIPPED_TASKS.includes(taskId) ? await committeeOnlyUserIds() : []
     const recipients = await ownersOf([handoff.rule], incident.worksiteId, {
       exclude: [args.actorId],
+      ...(committeeOnly.length > 0 ? { excludeBeforeLevel: committeeOnly } : {}),
       ...(handoff.withNominal ? { alsoNominal: [named] } : { nominal: [named] }),
     })
     const label = RE20_TASK_DEFINITIONS.find((task) => task.id === taskId)?.label ?? taskId

@@ -32,9 +32,9 @@ const EVENT_TYPES = Object.keys(INCIDENT_EVENT_LABELS)
 const ALL_TASKS = ["notify", "preliminary_report", "witness_statements", "injured_interview", "definitive_report", "quality_review", "diat",
   "diffusion", "post_accident_meeting", "accident_followup", "effectiveness_verification"]
 
-const session = (permissions: string[], id = me, worksiteIds: string[] = []) => ({
+const session = (permissions: string[], id = me, worksiteIds: string[] = [], roles: string[] = []) => ({
   expires: "2099-01-01T00:00:00.000Z",
-  user: { id, name: "T", email: `${id}@chome.cl`, roles: [], permissions, worksiteIds, primaryWorksiteId: worksiteIds[0] ?? null, avatarColor: null, isActive: true },
+  user: { id, name: "T", email: `${id}@chome.cl`, roles, permissions, worksiteIds, primaryWorksiteId: worksiteIds[0] ?? null, avatarColor: null, isActive: true },
 }) as Session
 
 const tasks = (pending: string[]) => ALL_TASKS.filter((id) => !pending.includes(id)).map((id) => ({
@@ -180,6 +180,37 @@ describe("cola operacional — fuente «incidentes» (PV-3)", () => {
   // F90: declaraciones, entrevista y DIAT/DIEP se abren tras el velo de datos reservados. Quien investiga o registra avisos
   // sin poder abrirlos no recibe la fila (abriría «Tu perfil no tiene acceso a datos reservados»); el resto de sus pasos, sí.
   const ownWorksite = (id: string) => inMemoryDb.insert(schema.worksites).values({ id, name: id, code: id.toUpperCase(), isActive: true, createdAt: now, updatedAt: now })
+
+  // F106: el rol del comité trae `investigate` de fábrica; su parte es la reunión y el seguimiento (etapa 7), no el preliminar
+  // ni la investigación. El criterio es el de `isCommitteeMemberView`: rol `cphs` sin triage ni revisión de calidad.
+  it("F106: quien es sólo del comité no recibe el preliminar ni la investigación, pero sí su reunión y su seguimiento", async () => {
+    await ownWorksite("ws-f106")
+    const preliminar = await addIncident({ worksiteId: "ws-f106", pendingTasks: ["preliminary_report"] })
+    const investigacion = await addIncident({ worksiteId: "ws-f106", pendingTasks: ["definitive_report"] })
+    const delComite = await addIncident({ worksiteId: "ws-f106", pendingTasks: ["post_accident_meeting", "accident_followup"] })
+    const permissions = ["prevention:incidents:investigate", "prevention:cphs:manage"]
+    const rowsFor = (roles: string[], extra: string[] = []) => rows(session([...permissions, ...extra], me, ["ws-f106"], roles), "ws-f106")
+
+    const comite = await rowsFor(["cphs"])
+    expect(comite).not.toContain(`incident:${preliminar}:preliminar`)
+    expect(comite).not.toContain(`incident:${investigacion}:investigacion`)
+    // Su parte sigue en la cola.
+    expect(comite).toContain(`incident:${delComite}:reunion`)
+    expect(comite).toContain(`incident:${delComite}:seguimiento`)
+
+    // Quien investiga sin ser del comité conserva todo, con los mismos permisos.
+    for (const roles of [[], ["prevencionista"]]) {
+      const equipo = await rowsFor(roles)
+      expect(equipo, roles.join()).toContain(`incident:${preliminar}:preliminar`)
+      expect(equipo, roles.join()).toContain(`incident:${investigacion}:investigacion`)
+    }
+    // El integrante del comité que además clasifica o revisa la calidad (Prevención, Jefatura) sigue trabajando el expediente.
+    for (const extra of ["prevention:incidents:triage", "prevention:incidents:review_quality"]) {
+      const mixto = await rowsFor(["cphs"], [extra])
+      expect(mixto, extra).toContain(`incident:${preliminar}:preliminar`)
+      expect(mixto, extra).toContain(`incident:${investigacion}:investigacion`)
+    }
+  })
 
   it("F90: las declaraciones y la entrevista sólo llegan a quien investiga Y abre datos reservados", async () => {
     await ownWorksite("ws-f90-decl")

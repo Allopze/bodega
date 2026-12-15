@@ -1,5 +1,6 @@
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
+import { eq } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
@@ -219,6 +220,75 @@ describe("PV-2: cada entrega del RE-20 avisa a quien sigue", () => {
     })
     await new Promise((resolve) => setTimeout(resolve, 30))
     expect(mocks.createNotifications).toHaveBeenCalledTimes(2)
+  })
+})
+
+/*
+ * F106: el rol `cphs` trae `incidents:investigate` de fábrica, pero su parte es la reunión post accidente y el seguimiento.
+ * El aviso «Te toca» del preliminar y del informe definitivo no le llega (la cola de Mis pendientes tampoco le ofrece la fila):
+ * se saca ANTES de elegir nivel, con el criterio de `isCommitteeMemberView` (rol cphs sin triage ni review_quality).
+ */
+describe("F106: el preliminar y el informe definitivo no le avisan a quien es sólo del comité", () => {
+  const COMITE = "u-comite"
+  const COMITE_Y_TRIAGE = "u-comite-triage"
+  const EQUIPO = "u-equipo"
+
+  async function seedCommittee() {
+    await inMemoryDb.insert(schema.users).values([
+      { id: COMITE, name: "Integrante del comité", email: "comite@example.test", hashedPassword: "x" },
+      { id: COMITE_Y_TRIAGE, name: "Comité que clasifica", email: "comite-triage@example.test", hashedPassword: "x" },
+      { id: EQUIPO, name: "Equipo investigador", email: "equipo@example.test", hashedPassword: "x" },
+    ])
+    await inMemoryDb.insert(schema.roles).values({ id: "role-cphs-f106", name: "cphs", label: "Comité Paritario" }).onConflictDoNothing()
+    const [cphs] = await inMemoryDb.select({ id: schema.roles.id }).from(schema.roles).where(eq(schema.roles.name, "cphs"))
+    await inMemoryDb.insert(schema.userRoles).values([COMITE, COMITE_Y_TRIAGE].map((userId) => ({ userId, roleId: cphs!.id })))
+    await inMemoryDb.insert(schema.permissions).values({ id: "perm-triage-f106", name: "prevention:incidents:triage", module: "prevention" })
+    await inMemoryDb.insert(schema.userPermissions).values({ userId: COMITE_Y_TRIAGE, permissionId: "perm-triage-f106" })
+  }
+
+  /** Guarda el expediente con `notify` completada: la siguiente tarea es el informe preliminar. */
+  async function handOffToPreliminary(extraTask: Record<string, unknown> = {}) {
+    const { savePreventionIncidentRe20Workspace } = await import("@/lib/services/prevention-incidents")
+    const incident = await report()
+    await vi.waitFor(() => expect(mocks.createNotifications).toHaveBeenCalledTimes(1))
+    mocks.resolveWorksiteOwners.mockClear()
+    await savePreventionIncidentRe20Workspace({
+      access,
+      input: {
+        incidentId: incident.id, expectedVersion: 0, mutationId: `handoff-f106-${++seq}`,
+        data: {
+          methodology: "causal_tree",
+          tasks: [
+            { id: "notify", sheet: "INV.PRE.ACC", label: "Aviso", status: "completed", completedAt: "2026-12-13T12:00:00.000Z" },
+            { id: "preliminary_report", sheet: "INV.PRE.ACC", label: "Informe preliminar", status: "pending", ...extraTask },
+          ],
+        },
+      },
+    })
+    await vi.waitFor(() => expect(mocks.createNotifications).toHaveBeenCalledTimes(2))
+    return incident
+  }
+
+  it("saca al integrante sólo del comité antes de elegir nivel; quien además clasifica y el equipo no se tocan", async () => {
+    await seedCommittee()
+    const incident = await handOffToPreliminary()
+    expect(lastCall()[1].entityHref).toBe(`/prevencion/incidentes/${incident.id}?etapa=preliminar`)
+    expect(mocks.resolveWorksiteOwners).toHaveBeenCalledWith("incidents_investigate", WS_ID, expect.objectContaining({ exclude: [ACTOR], excludeBeforeLevel: [COMITE] }))
+  })
+
+  it("sin nadie sólo del comité no agrega ninguna exclusión", async () => {
+    await handOffToPreliminary()
+    const options = mocks.resolveWorksiteOwners.mock.calls.find((call) => call[0] === "incidents_investigate")?.[2] as Record<string, unknown>
+    expect(options).toBeDefined()
+    expect(options.excludeBeforeLevel).toBeUndefined()
+  })
+
+  it("un responsable nombrado para el preliminar manda: no se le quita aunque sea del comité", async () => {
+    await seedCommittee()
+    await handOffToPreliminary({ responsibleUserId: COMITE })
+    const options = mocks.resolveWorksiteOwners.mock.calls.find((call) => call[0] === "incidents_investigate")?.[2] as Record<string, unknown>
+    expect(options).toMatchObject({ nominalUserIds: [COMITE], mode: "nominal" })
+    expect(options.excludeBeforeLevel).toBeUndefined()
   })
 })
 
