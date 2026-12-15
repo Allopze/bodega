@@ -22,6 +22,8 @@ import {
   RESIDUAL_RISK_LABELS,
   PERMIT_CATEGORY_LABELS,
   permitStatusMeta,
+  applyExtensionReasonPreset,
+  PERMIT_EXTENSION_REASON_PRESETS,
   permitTransitionReasonRule,
   stopWorkDescription,
   SUSPENDED_RESUMED_BY_PREVENTION,
@@ -658,12 +660,21 @@ function TransitionDialog({ permit, toStatus, label, description, blockers, clos
  * F82: «Extender» SÍ pide motivo y se deja así: es un control, no un paso positivo. La extensión amplía la ventana en
  * que se evaluó el riesgo, y la base lo exige (`prevention_work_permit_extension_valid`: `extension_reason` de 10 o más
  * caracteres) además del esquema `permitExtensionSchema`; un texto por defecto vaciaría la justificación sin que la
- * base lo notara. A diferencia de aprobar o habilitar, no hay un «valor por defecto» honesto para el motivo.
+ * base lo notara. A diferencia de aprobar o habilitar, no hay un «valor por defecto» honesto para el motivo. Lo que sí se
+ * abarata: tres motivos frecuentes de un toque que rellenan el texto (y se editan), y un «Cancelar» a la vista como en los
+ * demás diálogos de transición (antes sólo estaba la X de la caja).
  */
 function ExtendDialog({ permit }: { permit: PermitInfo }) {
   const [open, setOpen] = React.useState(false)
   const [defaultValue, setDefaultValue] = React.useState("")
+  const [reason, setReason] = React.useState("")
+  const reasonRef = React.useRef<HTMLTextAreaElement>(null)
   const operation = useOperation()
+  function pickReason(text: string) {
+    setReason((current) => applyExtensionReasonPreset(current, text))
+    // El motivo elegido se puede editar: el cursor queda en el texto.
+    requestAnimationFrame(() => reasonRef.current?.focus())
+  }
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -681,6 +692,7 @@ function ExtendDialog({ permit }: { permit: PermitInfo }) {
         if (value) {
           const currentEnd = new Date(permit.extendedUntilAt ?? permit.plannedEndAt)
           setDefaultValue(toLocalInputValue(new Date(currentEnd.getTime() + 2 * 3_600_000)))
+          setReason("")
         }
         setOpen(value)
       }}
@@ -695,11 +707,25 @@ function ExtendDialog({ permit }: { permit: PermitInfo }) {
           <Field label="Nuevo término">
             <Input name="extendedUntilAt" type="datetime-local" required defaultValue={defaultValue} />
           </Field>
-          <Field label="Motivo" hint="Mínimo 10 caracteres.">
-            <Textarea name="reason" required minLength={10} maxLength={3000} />
-          </Field>
+          <div className="space-y-2">
+            <Field label="Motivo" hint="Mínimo 10 caracteres.">
+              <Textarea ref={reasonRef} name="reason" required minLength={10} maxLength={3000} value={reason} onChange={(event) => setReason(event.target.value)} />
+            </Field>
+            {/* Atajos, no un valor por defecto: el texto queda en el campo y se edita. El grupo no se llama «motivo» para que ese nombre siga siendo sólo el del campo. */}
+            <p className="text-xs text-[var(--color-text-subtle)]">Motivos frecuentes: toca uno para rellenar el texto y edítalo si hace falta.</p>
+            <div role="group" aria-label="Textos habituales" className="flex flex-wrap gap-2">
+              {PERMIT_EXTENSION_REASON_PRESETS.map((preset) => (
+                <Button key={preset.label} type="button" size="sm" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => pickReason(preset.text)}>
+                  {preset.label}
+                </Button>
+              ))}
+            </div>
+          </div>
           {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
-          <DialogFooter><Button type="submit" disabled={operation.pending}>Extender</Button></DialogFooter>
+          <DialogFooter>
+            <DialogClose asChild><Button type="button" variant="secondary">Cancelar</Button></DialogClose>
+            <Button type="submit" disabled={operation.pending}>Extender</Button>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

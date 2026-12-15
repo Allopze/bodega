@@ -135,6 +135,54 @@ describe("PermitDetail · F82: el diálogo de cierre y el de extender", () => {
     fireEvent.click(screen.getByRole("button", { name: "Extender" }))
     expect(within(screen.getByRole("dialog")).getByLabelText(/Motivo/)).toBeRequired()
   })
+
+  it("«Extender» tiene «Cancelar» a la vista (no sólo la X) y cierra sin enviar nada", () => {
+    render(<PermitDetail {...props({ status: "active" })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Extender" }))
+    const dialog = screen.getByRole("dialog")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(actions.extendWorkPermitAction).not.toHaveBeenCalled()
+  })
+
+  it("«Extender» ofrece motivos frecuentes: un toque rellena el texto, se puede editar y viaja en el envío", async () => {
+    actions.extendWorkPermitAction.mockResolvedValueOnce({ ok: true })
+    render(<PermitDetail {...props({ status: "active" })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Extender" }))
+    const dialog = screen.getByRole("dialog")
+    const textos = within(within(dialog).getByRole("group", { name: "Textos habituales" })).getAllByRole("button")
+    expect(textos.map((button) => button.textContent)).toEqual(["Falta terminar la tarea", "Retraso por clima", "Espera de material o equipo"])
+
+    const motivo = within(dialog).getByLabelText(/Motivo/) as HTMLTextAreaElement
+    expect(motivo.value).toBe("")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Retraso por clima" }))
+    expect(motivo.value).toBe("Retraso por clima.")
+    // Elegir otro cambia el texto (cambiar de opinión es un toque) y sigue siendo un texto editable.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Espera de material o equipo" }))
+    expect(motivo.value).toBe("Retraso por espera de material o equipo.")
+    fireEvent.change(motivo, { target: { value: "Retraso por espera de material o equipo; llega mañana a las 8." } })
+    expect(motivo.value).toMatch(/llega mañana/)
+    // Lo que ya escribió la persona no se pierde al tocar un atajo: el motivo se suma a continuación.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Retraso por clima" }))
+    expect(motivo.value).toBe("Retraso por espera de material o equipo; llega mañana a las 8. Retraso por clima.")
+
+    fireEvent.change(motivo, { target: { value: "Condiciones del trabajo sin cambios; falta terminar la tarea." } })
+    fireEvent.change(within(dialog).getByLabelText(/Nuevo término/), { target: { value: "2026-12-14T18:00" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Extender" }))
+    await waitFor(() => expect(actions.extendWorkPermitAction).toHaveBeenCalledTimes(1))
+    expect(actions.extendWorkPermitAction).toHaveBeenCalledWith(expect.objectContaining({
+      permitId: "p-1", expectedVersion: 3, reason: "Condiciones del trabajo sin cambios; falta terminar la tarea.",
+    }))
+  })
+
+  it("el motivo no queda escrito al volver a abrir «Extender»", () => {
+    render(<PermitDetail {...props({ status: "active" })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Extender" }))
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Retraso por clima" }))
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancelar" }))
+    fireEvent.click(screen.getByRole("button", { name: "Extender" }))
+    expect((within(screen.getByRole("dialog")).getByLabelText(/Motivo/) as HTMLTextAreaElement).value).toBe("")
+  })
 })
 
 describe("PermitDetail · F83: detener y reanudar según quién puede habilitar", () => {
