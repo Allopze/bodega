@@ -17,6 +17,7 @@ import { Re20SensitiveVeil } from "./sensitive-veil"
 import { Re20CommitteePart, Re20MissingList, Re20MobileBar, Re20NextStep, Re20SaveIndicator, Re20StageNav } from "./shell-parts"
 import { RE20_STAGE_MODULES, re20StageViews, re20StagesUnrecordedAtClose } from "./stages"
 import type { Re20WorkspaceProps } from "./types"
+import { publishRe20UnrecordedStages } from "./unrecorded-stages"
 import { isRe20StageId, Re20WorkspaceContext, useRe20Workspace } from "./use-re20-workspace"
 import { cn } from "@/lib/utils"
 import { cardSurface } from "@/components/ui/card"
@@ -40,7 +41,16 @@ export function Re20WorkspaceShell(props: Re20WorkspaceProps) {
   const statusLabel = INCIDENT_STATUS_LABELS[ws.incident.status as IncidentStatus] ?? "Estado sin definir"
   const closed = ws.incident.status === "closed"
   // Un expediente anterior al RE-20 trae su investigación en otro módulo: sus etapas vacías no son «sin registrar».
-  const unrecordedAtClose = closed && !ws.legacyInvestigation ? re20StagesUnrecordedAtClose(views) : []
+  const unrecordedStages = ws.legacyInvestigation ? null : re20StagesUnrecordedAtClose(views)
+  const unrecordedAtClose = closed ? unrecordedStages ?? [] : []
+  // M15: el panel de estado del caso, fuera del expediente, advierte esto mismo antes de cerrar.
+  const unrecordedKey = unrecordedStages ? unrecordedStages.map((view) => view.id).join(",") : null
+  React.useEffect(() => {
+    publishRe20UnrecordedStages(unrecordedStages)
+    // `unrecordedStages` es nuevo en cada render: la clave ya resume lo que se publica.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unrecordedKey])
+  React.useEffect(() => () => publishRe20UnrecordedStages(null), [])
 
   // IR-5: el panel de estado del caso, que está fuera del expediente, le pide abrir la etapa donde se resuelve un faltante.
   const wsRef = React.useRef(ws)

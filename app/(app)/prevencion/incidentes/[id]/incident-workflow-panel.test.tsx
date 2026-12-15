@@ -21,9 +21,11 @@ vi.mock("next/link", () => ({
 }))
 
 import { IncidentWorkflowPanel } from "./incident-workflow-panel"
+import { publishRe20UnrecordedStages } from "./re20/unrecorded-stages"
 
 afterEach(() => {
   cleanup()
+  publishRe20UnrecordedStages(null)
   vi.clearAllMocks()
 })
 
@@ -378,5 +380,76 @@ describe("F73: el responsable de la DIAT/DIEP solo puede ser quien abre datos re
   it("si nadie de la faena puede abrirlos, el formulario lo dice en vez de ofrecer solo «Sin asignar»", () => {
     const { container } = renderPanel({ incident: reported, responsibles: [responsibles[1]!], permissions: ["prevention:incidents:triage"] })
     expect(container.textContent).toContain("Nadie de esta faena puede abrir datos reservados")
+  })
+})
+
+describe("M15: antes de cerrar, qué etapas del 1 al 5 quedarán sin registrar", () => {
+  const verifying = { id: "inc-1", status: "pending_verification", version: 4, actualSeverity: "serious", potentialSeverity: "critical", isFatalOrSerious: false, operationsSuspended: false, evacuated: false, immediateMeasures: "Detenida" }
+  const closer = { incident: verifying, permissions: ["prevention:incidents:close"], transition: { toStatus: "closed" as const, issues: [] } }
+  const pendingStages = [
+    { id: "declaraciones", number: 2, title: "Declaraciones" },
+    { id: "calidad", number: 5, title: "Revisión de calidad" },
+  ]
+  const warning = () => document.querySelector('[role="status"]')
+
+  it("lo advierte junto al cierre, con un enlace a cada etapa, y no bloquea el cierre", () => {
+    const { getByRole } = renderPanel(closer)
+    act(() => publishRe20UnrecordedStages(pendingStages))
+
+    expect(warning()?.textContent).toContain("Si cierras ahora, quedarán sin registrar:")
+    expect(warning()?.textContent).toContain("2. Declaraciones")
+    expect(warning()?.textContent).toContain("5. Revisión de calidad")
+    expect(warning()?.textContent).not.toContain("Aviso y preliminar")
+    expect(getByRole("link", { name: "Abrir «Revisión de calidad»" })).toHaveAttribute("href", "/prevencion/incidentes/inc-1?etapa=calidad")
+    // Es una advertencia: el cierre se habilita y sale con el mismo envío de siempre.
+    expect(getByRole("button", { name: "Cerrar incidente" })).not.toBeDisabled()
+  })
+
+  it("convive con los faltantes que sí bloquean sin ocultarlos", () => {
+    const { container, getByRole } = renderPanel({
+      ...closer,
+      transition: { toStatus: "closed", issues: [{ code: "sex_missing", message: "x", label: "Registrar el sexo de una persona del incidente (art. 73 DS 44)", target: "people" }] },
+    })
+    act(() => publishRe20UnrecordedStages(pendingStages))
+    expect(container.textContent).toContain("Antes de cerrar el incidente falta:")
+    expect(container.textContent).toContain("Si cierras ahora, quedarán sin registrar:")
+    expect(getByRole("button", { name: "Cerrar incidente" })).toBeDisabled()
+  })
+
+  it("con las etapas 1 a 5 registradas, o sin expediente en la pantalla, no dice nada", () => {
+    renderPanel(closer)
+    expect(warning()).toBeNull()
+    act(() => publishRe20UnrecordedStages([]))
+    expect(warning()).toBeNull()
+    act(() => publishRe20UnrecordedStages(pendingStages))
+    expect(warning()).not.toBeNull()
+    act(() => publishRe20UnrecordedStages([]))
+    expect(warning()).toBeNull()
+  })
+
+  it("un enlace de etapa abre la etapa en el expediente de la pantalla, sin navegar", () => {
+    const opened: string[] = []
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent<{ stage: string; handled: boolean }>).detail
+      opened.push(detail.stage)
+      detail.handled = true
+    }
+    window.addEventListener("re20:open-stage", onOpen)
+    try {
+      const { getByRole } = renderPanel(closer)
+      act(() => publishRe20UnrecordedStages(pendingStages))
+      fireEvent.click(getByRole("link", { name: "Abrir «Declaraciones»" }))
+      expect(opened).toEqual(["declaraciones"])
+    } finally {
+      window.removeEventListener("re20:open-stage", onOpen)
+    }
+  })
+
+  it("solo se advierte donde se cierra: en otro estado, o sin permiso de cierre, no aparece", () => {
+    const { rerender } = renderPanel({ incident: { ...verifying, status: "pending_capa" }, permissions: ["prevention:incidents:close"], transition: { toStatus: "pending_verification", issues: [] } })
+    act(() => publishRe20UnrecordedStages(pendingStages))
+    expect(warning()).toBeNull()
+    rerender(<IncidentWorkflowPanel incident={verifying} notifications={[]} capa={[]} people={[]} responsibles={[]} permissions={["prevention:incidents:investigate"]} defaultTargetDate="2026-10-01" />)
+    expect(warning()).toBeNull()
   })
 })

@@ -27,6 +27,8 @@ import {
 import { capaAssigneeLabel, type CapaAssignee } from "@/lib/prevention/capa"
 import { Re20DateTime } from "./re20/fields"
 import { requestRe20Stage } from "./re20/open-stage"
+import { useRe20UnrecordedStages, type Re20UnrecordedStage } from "./re20/unrecorded-stages"
+import { Callout } from "@/components/ui/callout"
 import type { IncidentStatus, IncidentTransitionIssue } from "@/lib/services/prevention-incidents"
 import { cn, formatDateTime } from "@/lib/utils"
 import { DIAT_NOBODY_CAN_COMPLETE, DIAT_RESPONSIBLE_CANNOT_OPEN_REASON, INCIDENT_ACTUAL_SEVERITY_HELP, INCIDENT_POTENTIAL_HELP } from "@/lib/prevention/incidents"
@@ -390,6 +392,34 @@ function TransitionIssues({ incidentId, issues, capa, canManageCapa, heading }: 
   )
 }
 
+/**
+ * M15: el estado del caso y las siete etapas avanzan por separado, y el cierre no exige las etapas 1 a 5 del RE-20 (solo
+ * lo que lista `TransitionIssues`). Antes de cerrar se dice cuáles quedarán sin registrar, porque después el expediente es
+ * de solo lectura y ya no se completan. Es una advertencia, no un bloqueo: las reglas de cierre son las del servidor.
+ */
+function UnrecordedStagesNotice({ incidentId, stages }: { incidentId: string; stages: readonly Re20UnrecordedStage[] }) {
+  if (stages.length === 0) return null
+  return (
+    <Callout tone="warning" title="Si cierras ahora, quedarán sin registrar:" className="mt-3">
+      <ul className="list-inside list-disc space-y-1">
+        {stages.map((stage) => (
+          <li key={stage.id}>
+            {stage.number}. {stage.title}
+            <Link
+              href={`/prevencion/incidentes/${incidentId}?etapa=${stage.id}`}
+              className="ml-2 text-[var(--color-primary-ink)] hover:underline"
+              onClick={(event) => { if (requestRe20Stage(stage.id)) event.preventDefault() }}
+            >
+              Abrir «{stage.title}»
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2">El cierre no las exige, pero una vez cerrado el caso esas etapas ya no se completan en el expediente.</p>
+    </Callout>
+  )
+}
+
 export function IncidentWorkflowPanel({ incident, notifications, capa, transition = null, capaAssignees = [], capaPrefill = null, people, responsibles, permissions, defaultTargetDate, renderedAt, currentUserName = "" }: Props) {
   const [pending, startTransition] = useTransition()
   const [actualSeverity, setActualSeverity] = useState(incident.actualSeverity)
@@ -402,6 +432,7 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, transitio
   // IR-14 (F77): sin «Medidas inmediatas» o sin «Fundamento» el guardado del triage no hacía nada visible; ahora lo dice junto al campo.
   const [triageErrors, setTriageErrors] = useState<{ immediateMeasures?: string; reason?: string }>({})
   const nowMs = useClock(renderedAt)
+  const unrecordedStages = useRe20UnrecordedStages()
   // INC-23: desde cuándo está suspendida la operación y quién lo ordenó.
   const [suspendedAt, setSuspendedAt] = useState<string | null>(() => incident.suspendedAt ?? renderedAt ?? null)
   const [suspendedBy, setSuspendedBy] = useState(incident.suspendedByName ?? currentUserName)
@@ -627,7 +658,8 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, transitio
       {incident.status === "pending_verification" && can("prevention:incidents:close") && (
         <div className={cn(cardSurface(), "p-4")}>
           <TransitionIssues incidentId={incident.id} issues={closeIssues} capa={capa} canManageCapa={can("prevention:capa:manage")} heading="Antes de cerrar el incidente falta:" />
-          <form className={cn("flex flex-col gap-3 md:flex-row md:items-end", closeIssues.length > 0 && "mt-3")} onSubmit={onSubmitWith((formData) => run(() => transitionPreventionIncidentAction({ incidentId: incident.id, expectedVersion: incident.version, toStatus: "closed", reason: String(formData.get("reason") ?? "") })))}>
+          {unrecordedStages && <UnrecordedStagesNotice incidentId={incident.id} stages={unrecordedStages} />}
+          <form className={cn("flex flex-col gap-3 md:flex-row md:items-end", (closeIssues.length > 0 || (unrecordedStages?.length ?? 0) > 0) && "mt-3")} onSubmit={onSubmitWith((formData) => run(() => transitionPreventionIncidentAction({ incidentId: incident.id, expectedVersion: incident.version, toStatus: "closed", reason: String(formData.get("reason") ?? "") })))}>
             <div className="flex-1 space-y-2"><Label htmlFor="closure-reason">Conclusión de cierre</Label><Input id="closure-reason" name="reason" required minLength={5} /></div><Button type="submit" disabled={pending || closeIssues.length > 0}>Cerrar incidente</Button>
           </form>
         </div>

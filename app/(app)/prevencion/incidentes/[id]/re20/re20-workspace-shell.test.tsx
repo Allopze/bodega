@@ -16,6 +16,7 @@ import { getRe20OfflineDraft, purgeRe20OfflineDrafts } from "@/lib/prevention/re
 import { requestRe20Stage } from "./open-stage"
 import { RE20_VERSION_CONFLICT_MESSAGE } from "./workspace-data"
 import { Re20WorkspaceShell } from "./re20-workspace-shell"
+import { useRe20UnrecordedStages } from "./unrecorded-stages"
 import type { Re20LocalDraft } from "./types"
 
 function props(overrides: Partial<Re20WorkspaceProps> = {}): Re20WorkspaceProps {
@@ -159,6 +160,36 @@ describe("Re20WorkspaceShell", () => {
       render(<Re20WorkspaceShell {...committee({ incident: { ...props().incident, eventType: "commute_accident" } })} />)
       expect(screen.getByRole("heading", { level: 3, name: /^1\. Aviso y preliminar/ })).toBeTruthy()
       expect(screen.queryByText("Tu parte: reunión post accidente y seguimiento")).toBeNull()
+    })
+  })
+
+  describe("publica las etapas 1 a 5 sin registrar para el panel de estado (M15)", () => {
+    /** Lo que lee el panel de estado del caso, que vive fuera del expediente. */
+    function Probe() {
+      const stages = useRe20UnrecordedStages()
+      return <output data-testid="unrecorded">{stages ? stages.map((stage) => stage.number).join(",") || "ninguna" : "sin expediente"}</output>
+    }
+    const published = () => screen.getByTestId("unrecorded").textContent
+
+    it("con el caso abierto también: el panel lo advierte antes de cerrar", () => {
+      render(<><Probe /><Re20WorkspaceShell {...props({ incident: { ...props().incident, status: "pending_verification" } })} /></>)
+      expect(published()).toBe("1,2,3,4,5")
+    })
+
+    it("una etapa terminada sale de la lista, y al desmontar el expediente el panel deja de advertir", () => {
+      const done = (id: string, label: string) => ({ id, sheet: "S", label, status: "completed", completedAt: "2026-10-20T12:00:00.000Z" })
+      const tasks = [done("notify", "Aviso"), done("preliminary_report", "Preliminar"), done("diat", "DIAT")]
+      const { unmount } = render(<><Probe /><Re20WorkspaceShell {...props({ workspace: { version: 2, data: { tasks }, updatedAt: "2026-10-20T11:00:00.000Z" } })} /></>)
+      expect(published()).toBe("2,4,5")
+      unmount()
+      render(<Probe />)
+      expect(published()).toBe("sin expediente")
+    })
+
+    it("un expediente anterior al RE-20 no publica nada: sus etapas vacías no son «sin registrar»", () => {
+      const legacy = { methodology: "Árbol de causas", preliminaryReportText: "Informe", preliminaryReportAt: null, conclusions: "Conclusión", immediateCauses: [], basicCauses: [], organizationalCauses: [] }
+      render(<><Probe /><Re20WorkspaceShell {...props({ legacyInvestigation: legacy })} /></>)
+      expect(published()).toBe("sin expediente")
     })
   })
 
