@@ -264,6 +264,122 @@ describe("pedir una OT desde la app", () => {
   })
 })
 
+describe("una OT por equipo y por persona mientras siga «por asignar» (F95)", () => {
+  it("quien ya espera una OT para el equipo no crea otra: el servidor contesta la que estaba (200, mismo folio), sin fila, sin OT, sin aviso y sin auditoría nuevos", async () => {
+    const first = await send(IDS.mecBio, parsed())
+    if (!first.body.ok) throw new Error("se esperaba éxito")
+    await vi.waitFor(async () => expect((await notices("mant_ot_created")).length).toBe(1))
+    const auditsBefore = (await audits()).length
+
+    const again = parsed({ text: "Ahora también pierde aceite por el retén" })
+    const second = await send(IDS.mecBio, again)
+    expect(second.status).toBe(200)
+    if (!second.body.ok) throw new Error(second.body.message)
+    expect(second.body).toMatchObject({
+      ok: true, id: again.id, kind: "work_order", duplicate: true, alreadyRequested: true,
+      workOrderId: first.body.workOrderId, workOrderFolio: first.body.workOrderFolio,
+    })
+
+    await settle()
+    expect(await requests()).toHaveLength(1)
+    expect(await orders()).toHaveLength(1)
+    expect(await notices("mant_ot_created")).toHaveLength(1)
+    expect(await audits()).toHaveLength(auditsBefore)
+  })
+
+  it("reintentar el pedido que se contestó «ya estaba» da la misma respuesta (no crea la OT que no se creó)", async () => {
+    const first = await send(IDS.mecBio, parsed())
+    if (!first.body.ok) throw new Error("se esperaba éxito")
+    const again = parsed()
+    const a = await send(IDS.mecBio, again)
+    const b = await send(IDS.mecBio, again)
+    for (const outcome of [a, b]) {
+      expect(outcome.body).toMatchObject({ ok: true, alreadyRequested: true, workOrderFolio: first.body.workOrderFolio })
+    }
+    expect(await orders()).toHaveLength(1)
+  })
+
+  it("«Pedir otra igual» (`allowDuplicate`) crea la segunda OT, con su pedido y su aviso; el que no lo pide sigue sin crearla", async () => {
+    const first = await send(IDS.mecBio, parsed())
+    if (!first.body.ok) throw new Error("se esperaba éxito")
+    const explicit = parsed({ text: "Se rompió el retén delantero del cubo", allowDuplicate: true })
+    const second = await send(IDS.mecBio, explicit)
+    if (!second.body.ok) throw new Error(second.body.message)
+    expect(second.body).toMatchObject({ duplicate: false, workOrderFolio: expect.stringMatching(/^OT-BIO-/) })
+    expect(second.body.alreadyRequested).toBeUndefined()
+    expect(second.body.workOrderId).not.toBe(first.body.workOrderId)
+    expect(await orders()).toHaveLength(2)
+    expect(await requests()).toHaveLength(2)
+    await vi.waitFor(async () => expect((await notices("mant_ot_created")).length).toBe(2))
+
+    // Con dos esperando, un tercer pedido sin la marca sigue sin crear otra y contesta la más reciente.
+    const third = await send(IDS.mecBio, parsed())
+    expect(third.body).toMatchObject({ ok: true, alreadyRequested: true, workOrderId: second.body.workOrderId })
+    expect(await orders()).toHaveLength(2)
+  })
+
+  it("sólo cuenta lo propio y del mismo equipo: otra persona, u otro equipo de la misma persona, pide su OT", async () => {
+    const first = await send(IDS.mecBio, parsed())
+    if (!first.body.ok) throw new Error("se esperaba éxito")
+    // Otro mecánico, el mismo equipo: su pedido es suyo.
+    const other = await send(IDS.mecBio2, parsed())
+    expect(other.body).toMatchObject({ ok: true, duplicate: false })
+    // El mismo mecánico, otro equipo de su faena.
+    const otherEquipment = await send(IDS.mecBio, parsed({ vehicleId: IDS.machineBio }))
+    expect(otherEquipment.body).toMatchObject({ ok: true, duplicate: false })
+    expect(await orders()).toHaveLength(3)
+  })
+
+  it("cuando la OT ya no está «por asignar» (la jefatura la asignó o la anuló), pedir de nuevo crea una OT nueva", async () => {
+    const first = await send(IDS.mecBio, parsed())
+    if (!first.body.ok) throw new Error("se esperaba éxito")
+    const assigned = await transitions.assignWorkOrder(await actorOf(IDS.jefe), { workOrderId: first.body.workOrderId!, assignedToUserId: IDS.mecBio })
+    expect(assigned.ok).toBe(true)
+    const second = await send(IDS.mecBio, parsed({ text: "Ahora pierde presión el circuito hidráulico" }))
+    if (!second.body.ok) throw new Error(second.body.message)
+    expect(second.body.alreadyRequested).toBeUndefined()
+    expect(second.body.workOrderId).not.toBe(first.body.workOrderId)
+    expect(await orders()).toHaveLength(2)
+  })
+
+  it("dos pedidos distintos del mismo equipo que llegan a la vez: una sola OT, y el segundo contesta la del primero", async () => {
+    const results = await Promise.all([send(IDS.mecBio, parsed()), send(IDS.mecBio, parsed()), send(IDS.mecBio, parsed())])
+    expect(results.map((result) => result.status)).toEqual([200, 200, 200])
+    expect(results.filter((result) => result.body.ok && !result.body.alreadyRequested)).toHaveLength(1)
+    expect(await orders()).toHaveLength(1)
+    expect(await requests()).toHaveLength(1)
+    const folios = new Set(results.map((result) => (result.body.ok ? result.body.workOrderFolio : null)))
+    expect(folios.size).toBe(1)
+  })
+
+  it("las validaciones van antes: un equipo fuera de su alcance se rechaza aunque exista un pedido esperando", async () => {
+    await send(IDS.mecBio, parsed())
+    expect(await send(IDS.mecBio, parsed({ vehicleId: IDS.truckCho }))).toMatchObject({ status: 422, body: { ok: false, field: "vehicleId" } })
+  })
+
+  it("la ruta contesta `alreadyRequested` y acepta `allowDuplicate` en el cuerpo", async () => {
+    const token = await tokenOf(IDS.mecBio)
+    const created = await solicitudesRoute.POST(jsonRequest(PATH, token, body()))
+    const first = await readJson(created)
+    const same = await solicitudesRoute.POST(jsonRequest(PATH, token, body()))
+    expect(await readJson(same)).toMatchObject({ ok: true, duplicate: true, alreadyRequested: true, workOrderFolio: (first as { workOrderFolio: string }).workOrderFolio })
+    const forced = await solicitudesRoute.POST(jsonRequest(PATH, token, body({ allowDuplicate: true })))
+    expect(await readJson(forced)).toMatchObject({ ok: true, duplicate: false })
+    expect(await orders()).toHaveLength(2)
+  })
+
+  it("el catálogo del teléfono sigue trayendo cada pedido esperando, y el pedido «ya estaba» no suma uno propio", async () => {
+    const first = await send(IDS.mecBio, parsed())
+    if (!first.body.ok) throw new Error("se esperaba éxito")
+    await send(IDS.mecBio, parsed())
+    const { sync, rbac } = await contextOf(IDS.mecBio)
+    const catalog = await buildCatalog({ viewer: sync.viewer, userName: rbac.name })
+    const own = (catalog.ownRequests ?? []).filter((request) => request.kind === "work_order")
+    expect(own).toHaveLength(1)
+    expect(own[0]).toMatchObject({ workOrderId: first.body.workOrderId, workOrderFolio: first.body.workOrderFolio, vehicleId: IDS.truckBio })
+  })
+})
+
 describe("POST /sync/solicitudes", () => {
   it("autentica con Bearer, valida el cuerpo con el esquema del contrato y contesta lo que dice el servicio", async () => {
     expect((await solicitudesRoute.POST(jsonRequest(PATH, null, body()))).status).toBe(401)

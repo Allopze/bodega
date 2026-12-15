@@ -205,7 +205,8 @@ async function sendOne(item: QueueItem, account: DeviceAccount, deps: SyncDeps, 
   if (result.kind === "ok") {
     reportReachable(true)
     networkFailures = 0
-    await markSimpleSent(item.id, result.receivedAt ?? null)
+    // Un pedido de OT que el servidor ya tenía (F95) lo dice: la app lo muestra «Ya estaba pedida», no como una OT nueva.
+    await markSimpleSent(item.id, result.receivedAt ?? null, item.type === "request" ? result.value?.alreadyRequested ?? null : null)
     return "sent"
   }
   return settleFailure(item, result, account, now)

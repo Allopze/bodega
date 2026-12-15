@@ -287,7 +287,13 @@ export async function postRecord(token: string, payload: SyncRecord, fetchImpl: 
   return { kind: "retry", message: "La plataforma respondió algo inesperado.", retryAfterMs: null, network: false }
 }
 
-async function postSimple(path: string, token: string, payload: unknown, fetchImpl: FetchFn, fallback: string): Promise<ApiResult<null>> {
+/**
+ * `valueOf` lee del cuerpo `ok: true` lo que el llamador necesita aparte de la hora de recepción (hoy, sólo los pedidos a la
+ * jefatura). Sin él, `value` es `null`.
+ */
+async function postSimple<T = null>(
+  path: string, token: string, payload: unknown, fetchImpl: FetchFn, fallback: string, valueOf?: (body: Record<string, unknown>) => T,
+): Promise<ApiResult<T>> {
   const response = await send(fetchImpl, path, {
     method: "POST", headers: { ...(bearer(token) as Record<string, string>), "content-type": "application/json" },
     body: JSON.stringify(payload), credentials: "omit",
@@ -300,7 +306,8 @@ async function postSimple(path: string, token: string, payload: unknown, fetchIm
   const body = await readJson(response)
   // La hora de recepción del servidor, si la trae: `markSimpleSent` la guarda en `receivedAt` (UI-APP-13). Sin ella, `value` y nada más.
   if (body?.ok === true) {
-    return typeof body.receivedAt === "string" ? { kind: "ok", value: null, receivedAt: body.receivedAt } : { kind: "ok", value: null }
+    const value = (valueOf ? valueOf(body) : null) as T
+    return typeof body.receivedAt === "string" ? { kind: "ok", value, receivedAt: body.receivedAt } : { kind: "ok", value }
   }
   if (isServerRejection(body)) {
     return { kind: "reject", status: response.status, code: String(body?.code), field: typeof body?.field === "string" ? body.field : null, message: messageFrom(body, fallback) }
@@ -326,11 +333,23 @@ export const postPartsNote = (token: string, payload: SyncPartsNote, fetchImpl: 
   postSimple("/api/mantencion/sync/notas-pedido", token, payload, fetchImpl, "La plataforma rechazó el pedido de repuestos.")
 
 /**
- * `POST /api/mantencion/sync/solicitudes`: un pedido a la jefatura («Avisar a mi jefatura»). 200 (también `duplicate`) lo saca de la
- * cola; 409/422 es un rechazo definitivo con su motivo (el equipo ya no está en su alcance, o dado de baja).
+ * Lo que el servidor cuenta de un pedido aceptado. `alreadyRequested` (F95): no creó otra OT porque la misma persona ya tenía una
+ * «por asignar» para ese equipo; `workOrderFolio` es el de esa. `null` en un pedido normal o en una corrección.
+ */
+export interface MechanicRequestAccepted {
+  alreadyRequested: { workOrderFolio: string | null } | null
+}
+
+/**
+ * `POST /api/mantencion/sync/solicitudes`: un pedido a la jefatura («Avisar a mi jefatura»). 200 (también `duplicate` y
+ * `alreadyRequested`) lo saca de la cola; 409/422 es un rechazo definitivo con su motivo (el equipo ya no está en su alcance, o dado de baja).
  */
 export const postMechanicRequest = (token: string, payload: SyncMechanicRequest, fetchImpl: FetchFn = fetch) =>
-  postSimple("/api/mantencion/sync/solicitudes", token, payload, fetchImpl, "La plataforma rechazó el pedido a la jefatura.")
+  postSimple<MechanicRequestAccepted>("/api/mantencion/sync/solicitudes", token, payload, fetchImpl, "La plataforma rechazó el pedido a la jefatura.", (body) => ({
+    alreadyRequested: body.alreadyRequested === true
+      ? { workOrderFolio: typeof body.workOrderFolio === "string" ? body.workOrderFolio : null }
+      : null,
+  }))
 
 /**
  * `POST /api/mantencion/sync/notas-pedido/anular`: anular el propio pedido mientras siga «Enviada» (MEC-COR-4). No va por la cola: es una

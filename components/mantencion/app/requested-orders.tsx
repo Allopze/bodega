@@ -10,6 +10,7 @@ const TONE: Record<RequestedOrderState, string> = {
   enviando: "t-signal",
   falta_entrar: "t-signal",
   esperando_ot: "t-info",
+  ya_pedida: "t-info",
 }
 
 /**

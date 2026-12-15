@@ -40,6 +40,11 @@ export const mechanicRequestSchema = z.discriminatedUnion("kind", [
     vehicleId: id,
     /** La falla o el trabajo que pide, en una línea («Se cortó una manguera del turbo»). */
     text: requestText("Cuenta qué necesitas"),
+    /**
+     * «Pedir otra igual» (F95): sin esto, un pedido de quien ya tiene una OT «por asignar» pedida para ese mismo equipo no crea otra
+     * (el servidor contesta con la que ya estaba). Sólo lo manda quien lo eligió a propósito en la hoja.
+     */
+    allowDuplicate: z.boolean().optional(),
   }),
   z.object({
     ...requestBase,
@@ -56,7 +61,11 @@ export type SyncCorrectionRequest = Extract<SyncMechanicRequest, { kind: "correc
 
 /** Misma semántica de HTTP que `SyncRecordResponse` (409/422 = rechazo definitivo). */
 export type SyncMechanicRequestResponse =
-  | { ok: true; id: string; kind: "work_order" | "correction"; receivedAt: string; duplicate: boolean; workOrderId?: string; workOrderFolio?: string }
+  | {
+    ok: true; id: string; kind: "work_order" | "correction"; receivedAt: string; duplicate: boolean; workOrderId?: string; workOrderFolio?: string
+    /** F95: no se creó otra OT porque la misma persona ya tenía una «por asignar» para ese equipo; `workOrderId`/`workOrderFolio` son los de esa. */
+    alreadyRequested?: true
+  }
   | { ok: false; code: "rejected" | "invalid"; message: string; field?: string }
 
 /**

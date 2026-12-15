@@ -165,6 +165,11 @@ export interface QueueRequestItem extends QueueBase {
   type: "request"
   payload: SyncMechanicRequest
   summary: { equipmentCode: string | null; equipmentPlate: string | null; text: string; label?: string | null }
+  /**
+   * F95: el servidor no creó otra OT porque este mismo mecánico ya tenía una «por asignar» para el equipo; `workOrderFolio` es el
+   * de esa. Sólo un pedido de OT enviado, y sólo si el servidor lo dijo.
+   */
+  alreadyRequested?: { workOrderFolio: string | null } | null
 }
 
 export type QueueItem = QueueRecordItem | QueueWorkshopItem | QueueReplyItem | QueueWorkOrderItem | QueuePartsNoteItem | QueueRequestItem
