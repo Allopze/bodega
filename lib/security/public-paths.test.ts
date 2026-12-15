@@ -32,6 +32,13 @@ describe("rutas públicas del proxy", () => {
     expect(isPublicPath("/api/mantencion")).toBe(false)
   })
 
+  // M11: la renovación deslizante de la credencial se autentica con Bearer dentro del handler, como el resto de /sync.
+  it("abre la renovación de la credencial del dispositivo, sin abrir rutas vecinas", () => {
+    expect(isPublicPath("/api/mantencion/sync/renovar")).toBe(true)
+    expect(isPublicPath("/api/mantencion/sync/renovar-x")).toBe(false)
+    expect(isPublicPath("/api/mantencion/sync")).toBe(false)
+  })
+
   // AV-5: las suscripciones push de la app del mecánico se autentican con Bearer dentro del handler.
   it("abre el alta y la baja de avisos al teléfono de la app del mecánico, sin abrir rutas vecinas", () => {
     expect(isPublicPath("/api/mantencion/push")).toBe(true)

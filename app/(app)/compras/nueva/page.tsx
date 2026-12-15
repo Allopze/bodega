@@ -279,6 +279,7 @@ export default async function NuevaOcPage({
         estimatedUnitPrice:    item.estimatedUnitPrice,
         vehicleLabel:          item.vehiclePlate ? vehicleLabel({ plate: item.vehiclePlate, code: item.vehicleCode }) : null,
         workOrderFolio:        item.workOrderFolio,
+        forMechanic:           Boolean(item.workOrderId || item.partsNoteItemId),
         deliveryMode:    req.deliveryMode as "via_oficina" | "directo_faena",
       }]
     })

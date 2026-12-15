@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react"
 import { shortWhen } from "@/lib/mantencion/client/home-model"
-import { deliveryText, splitMyNotes, statusSinceText, type MyNote, type MyNoteLine } from "@/lib/mantencion/client/parts-notes-model"
+import { noteDeliveryText, splitMyNotes, statusSinceText, type MyNote, type MyNoteLine } from "@/lib/mantencion/client/parts-notes-model"
 import { qtyText } from "@/lib/mantencion/client/ot-model"
 import { quantityPreview } from "@/lib/mantencion/quantity"
 import { discardRejectedNote } from "@/lib/mantencion/client/queue"
@@ -70,9 +70,9 @@ function NoteCard({ note, now, onRead }: { note: MyNote; now: number; onRead: (k
   // Como `string`: el tipo llega del modelo (`NoteStatusTone` en la base de P1d); la comparación vale igual con cualquiera de los dos.
   const tone: string = note.tone
   const arrivals = note.arrivedLines > 0 && note.state !== "por_enviar" && note.state !== "no_enviada"
-  // «Llega el…» sólo mientras la nota sigue en curso: una cerrada ya no espera nada. «Desde hace N días» sólo con la nota en el servidor.
+  // «Llega el…» (o «Sin fecha de llegada todavía», M13) sólo mientras la nota sigue en curso: una cerrada ya no espera nada. «Desde hace N días» sólo con la nota en el servidor.
   const inProgress = note.state !== "por_enviar" && note.state !== "no_enviada" && note.state !== "cerrada" && note.state !== "rechazada" && note.state !== "anulada"
-  const delivery = inProgress ? deliveryText(note.estimatedDelivery, now) : null
+  const delivery = inProgress ? noteDeliveryText(note, now) : null
   const since = inProgress ? statusSinceText(note.statusSince, now) : null
   return (
     <section className="card" aria-labelledby={heading} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -92,7 +92,8 @@ function NoteCard({ note, now, onRead }: { note: MyNote; now: number; onRead: (k
       {note.reason ? (
         <div className={tone === "danger" ? "pst danger" : "pst"}>{note.state === "en_espera" ? "Motivo de la espera" : "Motivo"}: {note.reason}</div>
       ) : null}
-      {delivery ? <div className="pst info">{delivery}</div> : null}
+      {/* Con fecha, destacada; sin ella, en tono de ayuda: avisa que no se sabe, no que algo va bien. */}
+      {delivery ? <div className={note.estimatedDelivery ? "pst info" : "hint"} style={note.estimatedDelivery ? undefined : { margin: 0 }}>{delivery}</div> : null}
       {since ? <div className="hint" style={{ margin: 0 }}>{since}</div> : null}
       {arrivals ? <div className="pst success">{arrivalsText(note)}</div> : null}
       {note.observation ? <div className="hint" style={{ margin: 0 }}>Tu observación: {note.observation}</div> : null}

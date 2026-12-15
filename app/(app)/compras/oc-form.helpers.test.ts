@@ -12,7 +12,8 @@
 import { describe, expect, it } from "vitest"
 import { formatCLP } from "@/lib/utils"
 import {
-  applyLinkedPart, applySuggestedPrices, awardedUnitPrice, canCatalogLine, itemSupplierId, missingSupplierText, ocSubmitLabel, priceHint,
+  OC_DELIVERY_MECHANIC_HELPER, applyLinkedPart, applySuggestedPrices, awardedUnitPrice, canCatalogLine, deliveryHelper, itemSupplierId,
+  missingSupplierText, ocSubmitLabel, priceHint,
   priceSourceLabel, sparePartDraftFromLine, sparePartTag, suggestedPrice,
 } from "./oc-form.helpers"
 import type { LinkedSparePart, PendingItemOption } from "./oc-form.types"
@@ -313,5 +314,17 @@ describe("proveedor de la línea (F17)", () => {
     expect(missingSupplierText(0)).toBeNull()
     expect(missingSupplierText(1)).toBe("Falta: proveedor en 1 línea")
     expect(missingSupplierText(3)).toBe("Falta: proveedor en 3 líneas")
+  })
+})
+
+describe("deliveryHelper (M13)", () => {
+  it("con una línea que viene de una nota de pedido o de una OT dice que el mecánico ve la fecha en su app", () => {
+    expect(OC_DELIVERY_MECHANIC_HELPER).toBe("El mecánico ve esta fecha en su app.")
+    expect(deliveryHelper([item(), item({ id: "item-2", forMechanic: true })])).toBe(OC_DELIVERY_MECHANIC_HELPER)
+  })
+
+  it("sin líneas de ese tipo (o sin líneas) no dice nada: la fecha sigue siendo opcional y sin obligar a nadie", () => {
+    expect(deliveryHelper([item(), item({ id: "item-2", forMechanic: false })])).toBeUndefined()
+    expect(deliveryHelper([])).toBeUndefined()
   })
 })

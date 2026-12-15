@@ -22,6 +22,12 @@ import type { MantActionResult } from "./result"
 
 /** Vigencia de una credencial (§9). */
 export const DEVICE_CREDENTIAL_DAYS = 30
+/**
+ * Renovación deslizante (M11): a una credencial viva a la que le quedan menos de estos días se le suma la vigencia completa
+ * cuando el teléfono, con señal, lo pide (`renewDeviceCredential`). Es la misma ventana con que la app renueva sola con sesión
+ * (`RENEW_BEFORE_MS` del cliente); quien usa la app al menos una vez cada ~23 días no la vuelve a ver vencer.
+ */
+export const DEVICE_RENEW_WINDOW_DAYS = 7
 /** `lastUsedAt` se refresca como mucho cada 10 minutos: la sync golpea seguido y no hay que escribir en cada llamada. */
 const LAST_USED_REFRESH_MS = 10 * 60 * 1000
 
@@ -192,6 +198,53 @@ export async function issueDeviceCredential(input: {
   }
 
   return { token, expiresAt, credentialId }
+}
+
+/**
+ * Renueva sola (M11) una credencial VIVA a la que le quedan menos de `DEVICE_RENEW_WINDOW_DAYS`: `expires_at` pasa a ahora + 30 días,
+ * con el mismo token (el teléfono sólo guarda la fecha nueva). Una revocada o vencida NUNCA se renueva (`null`: el llamador contesta
+ * «entra de nuevo»); revocar sigue mandando porque la fila se bloquea igual que en `revokeDeviceCredential` y la decisión se toma con
+ * lo que ya está confirmado. Fuera de la ventana no escribe nada y devuelve la fecha vigente (el teléfono puede resincronizar la suya).
+ * `createdAt` no cambia: restablecer la contraseña sigue invalidando las anteriores (AUTH-003). Cada renovación queda en la bitácora.
+ */
+export async function renewDeviceCredential(
+  credentialId: string,
+  options: { actorEmail?: string | null; now?: number } = {},
+): Promise<{ expiresAt: string; renewed: boolean } | null> {
+  const now = options.now ?? Date.now()
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({
+        id: mantDeviceCredentials.id,
+        userId: mantDeviceCredentials.userId,
+        deviceId: mantDeviceCredentials.deviceId,
+        expiresAt: mantDeviceCredentials.expiresAt,
+        revokedAt: mantDeviceCredentials.revokedAt,
+      })
+      .from(mantDeviceCredentials)
+      .where(eq(mantDeviceCredentials.id, credentialId))
+      .for("update")
+      .limit(1)
+    if (!row || row.revokedAt) return null
+    const current = Date.parse(row.expiresAt)
+    if (!Number.isFinite(current) || current <= now) return null
+    if (current - now >= DEVICE_RENEW_WINDOW_DAYS * 86_400_000) return { expiresAt: new Date(current).toISOString(), renewed: false }
+
+    const expiresAt = new Date(now + DEVICE_CREDENTIAL_DAYS * 86_400_000).toISOString()
+    await tx.update(mantDeviceCredentials).set({ expiresAt }).where(eq(mantDeviceCredentials.id, row.id))
+    await recordAudit({
+      userId: row.userId,
+      userEmail: options.actorEmail ?? undefined,
+      action: "update",
+      entityType: "mant_device_credential",
+      entityId: row.id,
+      entityCode: row.deviceId,
+      oldState: { expiresAt: new Date(current).toISOString() },
+      newState: { expiresAt },
+      reason: "Renovación automática al sincronizar con señal",
+    }, tx)
+    return { expiresAt, renewed: true }
+  })
 }
 
 /**

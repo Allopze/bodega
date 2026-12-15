@@ -77,6 +77,11 @@ export interface PendingItemOption {
   vehicleLabel?:          string | null
   /** Folio de la OT de mantención que originó el pedido, cuando la hay. */
   workOrderFolio?:        string | null
+  /**
+   * La línea viene de una nota de pedido o de una OT: hay un mecánico esperando este repuesto y ve la fecha de entrega de la OC en su
+   * app (M13). El formulario lo dice junto a «Entrega estimada»; la fecha sigue siendo opcional.
+   */
+  forMechanic?:           boolean
   /** Tipo de la solicitud de origen (`repuestos`, `epp`…): sólo `repuestos` se cataloga. */
   requestType?:           string
   /**

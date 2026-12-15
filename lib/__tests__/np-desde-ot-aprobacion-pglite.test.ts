@@ -318,6 +318,36 @@ describe("avisos de estado al autor de la nota (MEC-NP-2)", () => {
     expect((await statusNotices()).find((row) => row.entityId === voided.noteId)).toMatchObject({ title: `Se anuló tu nota ${voided.code}`, body: "Motivo: Se pidió dos veces" })
   })
 
+  /** La app del mecánico conectada: una credencial de dispositivo vigente (lo que `resolveAppConnections` entiende por «conectada»). */
+  const connectApp = (userId: string) => testDb.insert(schema.mantDeviceCredentials).values({
+    id: `cred-${userId}`, userId, deviceId: `dev-${userId}`, tokenHash: `hash-${userId}`, expiresAt: new Date(Date.now() + 10 * 86_400_000).toISOString(),
+  })
+
+  it("con la app conectada el aviso abre en la app: la OT si es suya, «Mis notas» si no; sin app, la página de PC (F3)", async () => {
+    await connectApp(IDS.mecBio)
+    const held = await phoneOtNote()
+    expect((await transitions.holdPartsNote(await viewerOf(IDS.jefe), { noteId: held.noteId, reason: "Falta cotizar" })).ok).toBe(true)
+    await vi.waitFor(async () => expect(await statusNotices()).toHaveLength(1))
+    expect((await statusNotices())[0]).toMatchObject({ userId: IDS.mecBio, entityHref: `/m/mantencion?ot=${OT_ID}`, dedupeKey: expect.stringMatching(/^mant-np-status:/) })
+
+    // La nota es de otra persona que la ejecutora de la OT: abrir `?ot=` diría «Esa OT no está en tu lista»; va a «Mis notas».
+    await connectApp(IDS.mecCho)
+    await testDb.delete(schema.notifications)
+    const voided = await phoneOtNote()
+    await testDb.update(schema.mantPartsNotes).set({ requestedByUserId: IDS.mecCho }).where(eq(schema.mantPartsNotes.id, voided.noteId))
+    expect((await transitions.voidPartsNote(await viewerOf(IDS.jefe), { noteId: voided.noteId, reason: "Se pidió dos veces" })).ok).toBe(true)
+    await vi.waitFor(async () => expect(await statusNotices()).toHaveLength(1))
+    expect((await statusNotices())[0]).toMatchObject({ userId: IDS.mecCho, entityHref: "/m/mantencion?notas=1" })
+
+    // Sin app conectada, la página de PC de siempre.
+    await testDb.delete(schema.mantDeviceCredentials).where(eq(schema.mantDeviceCredentials.userId, IDS.mecBio))
+    await testDb.delete(schema.notifications)
+    const accepted = await phoneOtNote()
+    expect((await transitions.acceptPartsNote(await viewerOf(APROBADOR_ID), { noteId: accepted.noteId })).ok).toBe(true)
+    await vi.waitFor(async () => expect(await statusNotices()).toHaveLength(1))
+    expect((await statusNotices())[0]).toMatchObject({ userId: IDS.mecBio, entityHref: `/mantencion/ot/${OT_ID}` })
+  })
+
   it("rechazar la nota no repite el aviso de rechazo con uno de estado", async () => {
     const rejected = await phoneOtNote()
     expect((await transitions.rejectPartsNote(await viewerOf(IDS.jefe), { noteId: rejected.noteId, reason: "Se repara en taller externo" })).ok).toBe(true)

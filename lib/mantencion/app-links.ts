@@ -18,6 +18,19 @@ export function mantAppOtHref(workOrderId: string | null | undefined, base: stri
   return ot ? `${base}?ot=${ot}` : base
 }
 
+/** `?notas=1`: la app abierta en «Mis notas» (los avisos de estado de una nota de pedido). Sólo vale con ese valor. */
+export const NOTES_PARAM = "notas"
+
+/** `?notas=` sólo abre «Mis notas» con `1`; cualquier otra cosa (basura, arreglos repetidos) se descarta. */
+export function validNotesParam(value: string | string[] | null | undefined): boolean {
+  return value === "1"
+}
+
+/** La app del mecánico abierta en «Mis notas»: ahí está toda nota de pedido propia, con y sin OT, abierta o cerrada. */
+export function mantAppNotesHref(base: string = MANT_APP_PATH): string {
+  return `${base}?${NOTES_PARAM}=1`
+}
+
 /**
  * «Crear registro corregido»: la app del mecánico con el registro anulado que se corrige y, si lo tiene, la OT a la que daba el trabajo
  * (`?corregir=<registro>&ot=<OT>`). La app abre el registro nuevo precargado con los datos del anulado (`correctionSeeds` del catálogo,

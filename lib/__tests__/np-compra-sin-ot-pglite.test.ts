@@ -256,6 +256,20 @@ describe("aviso al autor cuando lo comprado llega a la faena (nota sin OT)", () 
     expect(await arrivalNotices()).toHaveLength(1)
   })
 
+  it("si el autor tiene la app del mecánico conectada, el aviso abre «Mis notas» en la app (F3)", async () => {
+    await testDb.insert(schema.mantDeviceCredentials).values({
+      id: "cred-np-arrived", userId: IDS.jefe, deviceId: "dev-np-arrived", tokenHash: "hash-np-arrived", expiresAt: new Date(Date.now() + 10 * 86_400_000).toISOString(),
+    })
+    try {
+      const { note, order } = await bought(1)
+      await receive(order.orderId, order.ocItemId, 1)
+      await vi.waitFor(async () => expect(await arrivalNotices()).toHaveLength(1))
+      expect((await arrivalNotices())[0]).toMatchObject({ userId: IDS.jefe, entityId: note.noteId, entityHref: "/m/mantencion?notas=1" })
+    } finally {
+      await testDb.delete(schema.mantDeviceCredentials).where(eq(schema.mantDeviceCredentials.id, "cred-np-arrived"))
+    }
+  })
+
   it("no se avisa a quien recibe ni a una nota importada (sin autor): sólo llega el aviso de control", async () => {
     // Quien recibe es el autor de la nota: no se avisa a sí mismo.
     const own = await bought(1, IDS.mecBio)

@@ -146,6 +146,20 @@ describe("hoja «Mis notas»", () => {
     expect(note.getByText("En este estado desde hace 3 días")).toBeTruthy()
   })
 
+  it("en compra y sin fecha dice «Sin fecha de llegada todavía» en vez de callar (M13)", () => {
+    renderNotes([ownNote({ id: "a", code: "NP-2026-0101", status: "en_compra", statusSince: "2026-10-25T10:00:00.000Z", lines: [LINE({ stage: "en_compra" })] })])
+    const note = within(sheet().getByRole("region", { name: "NP-2026-0101" }))
+    expect(note.getByText("Sin fecha de llegada todavía")).toBeTruthy()
+    expect(note.queryByText(/Llega/)).toBeNull()
+  })
+
+  it("una nota cerrada no dice nada de la llegada", () => {
+    renderNotes([ownNote({ id: "a", code: "NP-2026-0102", status: "cerrada", lines: [LINE({ stage: "en_bodega", arrived: 5 })] })])
+    fireEvent.click(sheet().getByRole("button", { name: /Cerradas, rechazadas y anuladas/ }))
+    const note = within(sheet().getByRole("region", { name: "NP-2026-0102" }))
+    expect(note.queryByText(/Sin fecha de llegada/)).toBeNull()
+  })
+
   it("sin fecha de compra no promete ninguna", () => {
     renderNotes([ownNote({ id: "a", code: "NP-2026-0101", status: "en_gestion", lines: [LINE({ stage: "pedido" })] })])
     const note = within(sheet().getByRole("region", { name: "NP-2026-0101" }))
