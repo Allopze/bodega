@@ -41,16 +41,16 @@ export type RequestRow = {
 }
 
 const COLUMNS = [
-  { key: "code",          label: "Código",     sortable: true,  width: "w-36" },
+  { key: "code",          label: "Código",     sortable: true,  width: "w-28" },
   { key: "requestType",   label: "Tipo",       sortable: true,  width: "w-28" },
-  { key: "worksiteName",  label: "Faena",      sortable: true  },
-  { key: "requesterName", label: "Solicita",   sortable: true  },
-  { key: "urgency",       label: "Urgencia",   sortable: true,  width: "w-28" },
+  { key: "worksiteName",  label: "Faena",      sortable: true,  width: "w-44" },
+  { key: "requesterName", label: "Solicita",   sortable: true,  width: "w-64" },
+  { key: "urgency",       label: "Urgencia",   sortable: true,  width: "w-24" },
   { key: "itemCount",     label: "Ítems",      sortable: true,  numeric: true, width: "w-20" },
   // A5: la etapa reemplaza a la columna de estado; el badge de estado sólo
   // acompaña donde el stepper no informa (Borrador, Rechazada, Cancelada).
-  { key: "stage",         label: "Etapa",      sortable: false, width: "w-60" },
-  { key: "createdAt",     label: "Fecha",      sortable: true,  width: "w-32" },
+  { key: "stage",         label: "Etapa",      sortable: false },
+  { key: "createdAt",     label: "Fecha",      sortable: true,  width: "w-28" },
   { key: "_actions",      label: "",           sortable: false, width: "w-10" },
 ]
 // F46: con sólo lo propio, «Solicita» es siempre la misma persona.
@@ -279,7 +279,7 @@ export function RequestList({
                  una fila, así que ahí el patrón role="link" sigue siendo válido. */
               onClick={() => router.push(href)}
             >
-              <TableCell>
+              <TableCell nowrap>
                 <Link
                   href={href}
                   aria-label={`Ver solicitud ${r.code}`}

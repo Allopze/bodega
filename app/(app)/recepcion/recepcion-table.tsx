@@ -57,18 +57,18 @@ interface RecepcionTableProps {
 // reemplazó por «Etapa»: el paso en que está la OC y qué falta, en una frase
 // impersonal. Las pastillas repetían lo que ya dice esa frase (A5).
 const COLUMNS = [
-  { key: "code",         label: "OC",             sortable: true,  width: "w-36" },
+  { key: "code",         label: "OC",             sortable: true,  width: "w-32" },
   // Se ordena por el nombre resuelto, no por el id: la fila lleva el UUID y el
   // nombre se resuelve al pintar, así que ordenar por `worksiteId` daba un orden
   // sin relación con lo que se ve en pantalla.
-  { key: "worksiteName", label: "Faena",          sortable: true  },
-  { key: "supplierName", label: "Proveedor",      sortable: true  },
+  { key: "worksiteName", label: "Faena",          sortable: true,  width: "w-44" },
+  { key: "supplierName", label: "Proveedor",      sortable: true,  width: "w-36" },
   { key: "status",       label: "Estado",         sortable: true,  width: "w-40" },
-  { key: "stage",        label: "Etapa",          sortable: false, width: "w-64" },
+  { key: "stage",        label: "Etapa",          sortable: false },
   { key: "sentAt",       label: "Fecha de envío", sortable: true,  width: "w-32" },
   // A-35: "Recibir" estaba pegado al badge de estado y se leía como parte de él.
   // Las acciones van al final de la fila, que es donde se las busca.
-  { key: "actions",      label: "",               sortable: false, width: "w-28" },
+  { key: "actions",      label: "",               sortable: false, width: "w-48" },
 ]
 const EMPTY_FILTER_OPTIONS: ServerListFilterOption[] = []
 const EMPTY_STAGE_TABS: StageTab[] = []

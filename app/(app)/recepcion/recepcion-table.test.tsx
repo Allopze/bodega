@@ -173,3 +173,14 @@ describe("estado de la OC — sin pastilla repetida cuando la pestaña ya lo fij
     expect(within(table).getByText("01-09-2026").closest("td")).toHaveClass("whitespace-nowrap")
   })
 })
+
+describe("anchos de columna", () => {
+  it("la columna Etapa queda flexible para mostrar el seguimiento sin recortarlo", () => {
+    renderTable([])
+    const headers = Array.from(screen.getByRole("table").querySelectorAll("thead th"))
+    const etapa = headers.find((header) => header.textContent === "Etapa")!
+    const faena = headers.find((header) => header.textContent === "Faena")!
+    expect(etapa.className).not.toMatch(/\bw-/)
+    expect(faena.className).toMatch(/\bw-44\b/)
+  })
+})
