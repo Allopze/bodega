@@ -44,7 +44,7 @@ async function checkRequiredControls(page: Page) {
 }
 
 test.describe("PPA Digital — formulario público", () => {
-  test("el avance conserva la identificación y exige respuestas críticas cuando corresponde", async ({ page }) => {
+  test("el avance conserva la identificación y las preguntas críticas sin responder avisan, no bloquean", async ({ page }) => {
     await page.goto(ppaAccreditedPath())
     await page.getByRole("button", { name: "No estoy en la lista" }).click()
     await page.locator("#wname").fill("Trabajador PPA E2E")
@@ -62,17 +62,19 @@ test.describe("PPA Digital — formulario público", () => {
     await page.getByTestId("peligro-no").click()
     await page.getByRole("checkbox", { name: "Elementos de protección personal" }).check()
     await page.getByRole("checkbox", { name: "Herramientas adecuadas y en buen estado" }).check()
+
+    // F96: sin responder las preguntas críticas el formulario avisa (ámbar) y deja continuar; el servidor detiene el trabajo.
+    await expect(page.getByRole("status").filter({ hasText: "el trabajo se detendrá" })).toContainText("Quedan 4 preguntas críticas sin responder")
     await continuePpaStep(page)
+    await expect(page.getByText("Paso 3 de 3: confirma si es seguro comenzar.")).toBeVisible()
 
-    // Next monta su propio `role="alert"` (#__next-route-announcer__) siempre
-    // presente y vacío: el contrato es la alerta del formulario.
-    await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toContainText("Completa las preguntas críticas")
-    await expect(page.locator("#comp-peligroCritico")).toBeFocused()
-
+    // Responderlas quita el aviso: ya no hay nada que detenga el trabajo.
+    await page.getByRole("button", { name: "Volver", exact: true }).click()
     await page.locator("#comp-peligroCritico").fill("Riesgo de atrapamiento durante el movimiento")
     await page.locator("#comp-queCambio").fill("El terreno está húmedo por la lluvia")
     await page.locator("#comp-revisionEquipo").fill("Revisé frenos, alarma y protecciones")
     await page.locator("#comp-condicionClima").fill("Detendré la tarea si baja la visibilidad")
+    await expect(page.getByRole("status").filter({ hasText: "el trabajo se detendrá" })).toHaveCount(0)
     await continuePpaStep(page)
 
     await expect(page.getByText("Paso 3 de 3: confirma si es seguro comenzar.")).toBeVisible()
