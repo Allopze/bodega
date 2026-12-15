@@ -458,9 +458,17 @@ describe("incorporar una plantilla", () => {
   }
 
   it("dice la verdad sobre la aprobación: alguien con permiso la aprueba, y puedes ser tú", () => {
-    const dialog = openImport([definition()], [])
+    // Una definición que no transcribe un anexo oficial no pide paridad: se aprueba sin una segunda persona.
+    const dialog = openImport([definition({ needsOfficialSource: false, officialChecksumSha256: null })], [])
     expect(dialog.textContent).toContain("Se crea como borrador: todavía no puede programarse ni ejecutarse. Para habilitarla, alguien con permiso de aprobación —puedes ser tú— la revisa y la aprueba.")
-    expect(dialog.textContent).not.toContain("Otra persona")
+    expect(dialog.textContent).not.toContain("otra persona")
+  })
+
+  it("un anexo oficial dice que la paridad la declara OTRA persona: no puedes ser tú (F33)", () => {
+    const dialog = openImport([definition()], [])
+    expect(dialog.textContent).toContain("otra persona con permiso de aprobación contrasta la transcripción con la planilla oficial y la aprueba; no puedes ser tú, que la incorporas")
+    expect(dialog.textContent).not.toContain("puedes ser tú —")
+    expect(dialog.textContent).not.toContain("—puedes ser tú—")
   })
 
   it("un anexo oficial llega con su planilla elegida y la incorpora con ella", async () => {
