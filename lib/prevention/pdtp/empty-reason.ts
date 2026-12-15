@@ -68,6 +68,26 @@ export type PdtpEmptyReason = {
   hrefLabel: string | null
 }
 
+/**
+ * F103: por qué el panel no tiene ninguna faena que mostrar. «Sin faenas asignadas a tu usuario» valía para uno solo de
+ * los tres casos y culpaba a la persona en los otros dos:
+ * - `user_without_worksites`: la persona de verdad no tiene faenas autorizadas.
+ * - `program_declares_none`: el programa (en borrador, en revisión, rechazado…) aún no declara a qué faenas aplica ni es
+ *   corporativo: lo que falta es un paso del programa, no de la persona. El activo sin alcance es otro aviso (alcance no declarado).
+ * - `outside_user_scope`: el programa sí declara faenas, pero ninguna es de la persona.
+ */
+export type PdtpEmptyScopeKind = "user_without_worksites" | "program_declares_none" | "outside_user_scope"
+
+export function pdtpEmptyScopeKind(input: {
+  userWorksiteCount: number
+  appliesToAllWorksites: boolean
+  declaredWorksiteCount: number
+}): PdtpEmptyScopeKind {
+  if (input.userWorksiteCount === 0) return "user_without_worksites"
+  if (!input.appliesToAllWorksites && input.declaredWorksiteCount === 0) return "program_declares_none"
+  return "outside_user_scope"
+}
+
 function whoClause(input: PdtpEmptyReasonInput): string {
   const { holders } = input
   if (!input.nextStep || !holders) return ""
