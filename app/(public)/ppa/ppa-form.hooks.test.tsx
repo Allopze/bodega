@@ -4,6 +4,7 @@
  * recordado en el teléfono), el servidor que lo rechaza lo borra, y el avance vive 8 h en la pestaña hasta que el envío
  * queda hecho o encolado, sin que un guardado tardío lo reviva.
  */
+import type * as React from "react"
 import { act, renderHook } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { localFormDraftKey } from "@/lib/pwa/local-form-draft"
@@ -15,7 +16,8 @@ const queue = vi.hoisted(() => ({ online: true }))
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }))
 vi.mock("./actions", () => ({ submitPpaAction: submit, findWorkerByRutAction: vi.fn() }))
-vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), dismiss: vi.fn() } }))
+const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), dismiss: vi.fn() }))
+vi.mock("@/lib/toast", () => ({ toast: toastMock }))
 vi.mock("@/lib/pwa/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/pwa/hooks")>()),
   usePpaOfflineQueue: () => ({ online: queue.online, enqueue }),
@@ -41,6 +43,8 @@ const baseProps: PpaFormProps = {
 const OK = { ok: true, data: { token: "res-tok" } }
 
 beforeEach(() => {
+  toastMock.error.mockClear()
+  toastMock.dismiss.mockClear()
   queue.online = true
   push.mockReset()
   submit.mockReset()
@@ -162,5 +166,49 @@ describe("usePpaForm: el avance sobrevive a la recarga (OFF-6, D52)", () => {
 
     act(() => result.current.setTipoTrabajo("operador"))
     expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull()
+  })
+})
+
+describe("usePpaForm: «Faltan respuestas obligatorias.» se retira al contestar (F89)", () => {
+  const link = { ...baseProps, initialWorksiteId: "ws-1", hasFaenaParam: true, accessToken: "a".repeat(64) }
+  const submitEv = { preventDefault: () => {} } as React.FormEvent
+
+  it("el aviso sale con id fijo, y al completar lo que faltaba se retira junto con el error del campo", () => {
+    const { result } = renderHook(() => usePpaForm(link))
+    act(() => result.current.toggleManual())
+    act(() => result.current.setWorkerName("Ana Pérez"))
+    act(() => result.current.setTipoTrabajo("conductor_batea"))
+    act(() => result.current.setCambioPlanificado("no"))
+    act(() => result.current.setPeligroNoControlado("no"))
+
+    act(() => result.current.onSubmit(submitEv))
+    expect(toastMock.error).toHaveBeenCalledWith("Faltan respuestas obligatorias.", { id: "ppa-form" })
+    expect(result.current.err("seguroComenzar")).toBeTruthy()
+    toastMock.dismiss.mockClear()
+
+    act(() => result.current.setSeguroComenzar("si"))
+    expect(toastMock.dismiss).toHaveBeenCalledWith("ppa-form")
+    expect(result.current.err("seguroComenzar")).toBeUndefined()
+  })
+
+  it("mientras siga faltando algo, el aviso no se retira", () => {
+    const { result } = renderHook(() => usePpaForm(link))
+    act(() => result.current.toggleManual())
+    act(() => result.current.setWorkerName("Ana Pérez"))
+    act(() => result.current.setTipoTrabajo("conductor_batea"))
+
+    act(() => result.current.onSubmit(submitEv))
+    toastMock.dismiss.mockClear()
+    act(() => result.current.setCambioPlanificado("no"))
+    expect(toastMock.dismiss).not.toHaveBeenCalled()
+    expect(result.current.err("cambioPlanificado")).toBeUndefined()
+    expect(result.current.err("seguroComenzar")).toBeTruthy()
+  })
+
+  it("sin un envío rechazado antes, contestar no toca el aviso", () => {
+    const { result } = renderHook(() => usePpaForm(link))
+    toastMock.dismiss.mockClear()
+    act(() => result.current.setSeguroComenzar("si"))
+    expect(toastMock.dismiss).not.toHaveBeenCalled()
   })
 })
