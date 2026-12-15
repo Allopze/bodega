@@ -174,6 +174,17 @@ describe("notifyWarehouseDeliveryRequest", () => {
     expect(JSON.parse((await askedAudit(request.requestId))[0]!.newState!)).toMatchObject({ avisados: 0 })
   })
 
+  it("si la primera vez nadie podía recibir el aviso, pedirlo de nuevo sí avisa: no responde «ya se pidió»", async () => {
+    holders.list = []
+    const request = await makeRequest()
+    expect(await ask(request)).toEqual({ kind: "no_recipients" })
+    expect((await askedAudit(request.requestId))[0]!.reason).toBe("Pidió entrega desde bodega, pero nadie de la faena puede recibir el aviso")
+
+    holders.list = [{ userId: KEEPER, responsible: true, isGlobal: false, worksiteIds: [FAENA] }]
+    expect(await ask(request)).toEqual({ kind: "notified", recipients: 1 })
+    expect(await notices(KEEPER)).toHaveLength(1)
+  })
+
   it("una línea ya aprobada y aún por comprar también se ofrece a bodega", async () => {
     const request = await makeRequest({ stock: 10, quantity: 2, itemStatus: "pending_purchase" })
     await ask(request)

@@ -1,4 +1,4 @@
-import { and, eq, like } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { db } from "@/db"
 import { auditLog } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
@@ -51,14 +51,16 @@ export async function notifyWarehouseDeliveryRequest(args: {
 }): Promise<WarehouseDeliveryRequestOutcome> {
   try {
     // Idempotente: una solicitud pide su entrega una sola vez. Repetir la llamada (un reintento, un
-    // doble envío que llegó hasta aquí) no duplica el registro ni el aviso.
+    // doble envío que llegó hasta aquí) no duplica el registro ni el aviso. Sólo cuenta un pedido que
+    // de verdad avisó a alguien (razón exacta): si la primera vez no había a quién avisar o el stock
+    // ya no alcanzaba, pedirlo de nuevo debe volver a intentarlo, no responder «ya se pidió».
     const [already] = await db
       .select({ id: auditLog.id })
       .from(auditLog)
       .where(and(
         eq(auditLog.entityType, "purchase_request"),
         eq(auditLog.entityId, args.requestId),
-        like(auditLog.reason, `${ASKED_REASON}%`),
+        eq(auditLog.reason, ASKED_REASON),
       ))
       .limit(1)
     if (already) return { kind: "already_asked" }
@@ -84,7 +86,9 @@ export async function notifyWarehouseDeliveryRequest(args: {
       },
       reason: lines.length === 0
         ? `${ASKED_REASON}, pero el stock ya no cubre ninguna línea completa`
-        : ASKED_REASON,
+        : owners.length === 0
+          ? `${ASKED_REASON}, pero nadie de la faena puede recibir el aviso`
+          : ASKED_REASON,
     })
     if (lines.length === 0) return { kind: "nothing_to_deliver" }
     if (owners.length === 0) return { kind: "no_recipients" }

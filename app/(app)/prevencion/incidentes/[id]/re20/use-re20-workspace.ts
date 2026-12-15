@@ -598,7 +598,13 @@ export function useRe20Workspace(props: Re20WorkspaceProps) {
     }
     retryRef.current = null
     window.clearTimeout(waiting.timer)
-    void save(waiting.apply, { retry: true }).then(waiting.resolve, () => waiting.resolve(null))
+    // Si el reintento sale antes de enviar (se cortó la señal en ese instante, el caso pasó a solo lectura, quedó un dato
+    // reservado pendiente), `save` avisa por qué pero no toca `saving`: sin esto el botón quedaría en «Guardando».
+    const settle = (version: number | null) => {
+      if (version === null && stateRef.current.saving) dispatch({ type: "saveError", message: RE20_VERSION_CONFLICT_MESSAGE })
+      waiting.resolve(version)
+    }
+    void save(waiting.apply, { retry: true }).then(settle, () => settle(null))
   }
   useEffect(() => {
     settleMerge()
