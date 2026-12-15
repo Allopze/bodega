@@ -579,7 +579,10 @@ export function DeliveryForm({
       <input type="hidden" name="workerId" value={workerId} />
       <input type="hidden" name="itemsJson" value={JSON.stringify(lines)} />
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      {/* F107: bajo `sm` la grilla no fijaba columna y la implícita (`auto`) crecía al ancho del texto del trabajador elegido (~437 px
+          con una etiqueta «nombre · RUT · faena · cargo»): Trabajador, Bodega y Fecha se salían de la pantalla. `grid-cols-1` es
+          `minmax(0, 1fr)`: la columna no puede pasar del ancho disponible y el `SelectValue` trunca con elipsis. */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Field label="Trabajador" htmlFor="deliveryWorker" required error={state.fieldErrors?.workerId?.[0]}>
           <Select searchable value={workerId} onValueChange={changeWorker}>
             <SelectTrigger id="deliveryWorker" error={!!state.fieldErrors?.workerId}>
@@ -663,7 +666,7 @@ export function DeliveryForm({
           </span>
         </div>
 
-        <div className={`mt-4 grid gap-3 ${needsSize ? "sm:grid-cols-[minmax(0,1fr)_11rem_9rem_auto]" : "sm:grid-cols-[minmax(0,1fr)_9rem_auto]"}`}>
+        <div className={`mt-4 grid grid-cols-1 gap-3 ${needsSize ? "sm:grid-cols-[minmax(0,1fr)_11rem_9rem_auto]" : "sm:grid-cols-[minmax(0,1fr)_9rem_auto]"}`}>
           <Field label="Producto con stock" htmlFor="deliveryProduct">
             <Select searchable value={pendingGroupKey} onValueChange={changeGroup} disabled={!sourceWorksiteId || stockGroups.length === 0}>
               <SelectTrigger id="deliveryProduct">
@@ -852,7 +855,7 @@ export function DeliveryForm({
                     </div>
 
                     {line.returnQuantity !== null && (
-                      <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_7rem_10rem]">
+                      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_7rem_10rem]">
                         <Field label="EPP retirado" htmlFor={`return-product-${line.productId}`}>
                           <Select
                             value={line.returnProductId ?? (line.returnProductNameFree !== null ? FREE_RETURN_PRODUCT : "")}
