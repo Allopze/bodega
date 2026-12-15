@@ -55,9 +55,9 @@ export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
   `
   if (preventiveCount[0]!.c < 10) {
     const profiles = await sql<
-      { vehicle_id: string; schedule_id: string; unit: string; worksite_id: string; name: string }[]
+      { vehicle_id: string; code: string | null; plate: string; schedule_id: string; unit: string; worksite_id: string; name: string }[]
     >`
-      select p.vehicle_id, p.schedule_id, coalesce(p.unit, 'km') unit, v.worksite_id, s.name
+      select p.vehicle_id, v.code, v.plate, p.schedule_id, coalesce(p.unit, 'km') unit, v.worksite_id, s.name
       from mant_equipment_profiles p
       join fuel_vehicles v on v.id = p.vehicle_id
       join mant_schedules s on s.id = p.schedule_id
@@ -84,9 +84,10 @@ export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
       vehicleId: profile.vehicle_id,
       worksiteId: profile.worksite_id,
       equipmentSnapshot: {
-        code: profile.vehicle_id,
-        plate: profile.vehicle_id,
-        noPlate: true,
+        // El código y la patente del equipo, no su id: «Mis últimos registros» de la app del mecánico los lee de aquí.
+        code: profile.code ?? profile.plate,
+        plate: profile.plate,
+        noPlate: false,
         type: "Equipo demo",
         brand: "Demo",
         model: null,

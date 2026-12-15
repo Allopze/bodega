@@ -233,6 +233,11 @@ export async function runPreventionCphsReminders(): Promise<CphsReminderResult> 
       const managers = managersByWorksite.get(committee.worksiteId) ?? []
       if (managers.length === 0) continue
       const assessment = assessDtRegistration({ dueOn: election.dtRegistrationDueOn, registeredOn: null, today })
+      if (assessment.status === "sin_plazo") {
+        // Sin fecha válida no hay umbral que cruzar: se omite esta elección, no la corrida.
+        logger.warn(`[prevention-cphs-reminders] elección ${election.id} con plazo DT ilegible («${election.dtRegistrationDueOn}»): sin aviso.`)
+        continue
+      }
       const threshold = assessment.status === "vencido"
         ? "vencido"
         : DT_REGISTRATION_WARNING_BUSINESS_DAYS.filter((days) => (assessment.businessDaysLeft ?? Infinity) <= days).at(-1)

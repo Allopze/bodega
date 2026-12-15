@@ -68,10 +68,18 @@ export function CommitteeElectionSection({ committeeId, elections, legacyDtRegis
       </div>
 
       {pending && (
-        <Callout tone={pending.dtAssessment.tone === "danger" ? "danger" : "warning"} role={pending.dtAssessment.tone === "danger" ? "alert" : "status"} title={`Registrar el acta en la DT antes del ${formatDate(pending.dtRegistrationDueOn)}`}>
+        <Callout
+          tone={pending.dtAssessment.tone === "danger" ? "danger" : "warning"}
+          role={pending.dtAssessment.tone === "danger" ? "alert" : "status"}
+          title={pending.dtAssessment.status === "sin_plazo"
+            ? "Registrar el acta en la DT"
+            : `Registrar el acta en la DT antes del ${formatDate(pending.dtRegistrationDueOn)}`}
+        >
           {pending.dtAssessment.status === "vencido"
             ? <>El plazo venció hace {Math.abs(pending.dtAssessment.businessDaysLeft ?? 0)} día(s) hábil(es). Registra el acta en la web de la DT y anota el folio aquí.</>
-            : <>Quedan {pending.dtAssessment.businessDaysLeft} día(s) hábil(es). {DT_REGISTRATION_LEGAL_BASIS}</>}
+            : pending.dtAssessment.status === "sin_plazo"
+              ? <>No se puede calcular el plazo: la fecha de vencimiento guardada no es válida. Registra el acta en la web de la DT y anota el folio aquí. {DT_REGISTRATION_LEGAL_BASIS}</>
+              : <>Quedan {pending.dtAssessment.businessDaysLeft} día(s) hábil(es). {DT_REGISTRATION_LEGAL_BASIS}</>}
         </Callout>
       )}
 
@@ -84,7 +92,7 @@ export function CommitteeElectionSection({ committeeId, elections, legacyDtRegis
             <span className="mt-1 block text-xs text-[var(--color-text-subtle)]">
               {latest.dtRegisteredOn
                 ? `${formatDate(latest.dtRegisteredOn)} · folio ${latest.dtReference ?? "—"}`
-                : `Vence el ${formatDate(latest.dtRegistrationDueOn)}`}
+                : latest.dtAssessment.status === "sin_plazo" ? "Sin fecha de vencimiento válida" : `Vence el ${formatDate(latest.dtRegistrationDueOn)}`}
             </span>
           </Fact>
           <Fact label="Acta de la elección">

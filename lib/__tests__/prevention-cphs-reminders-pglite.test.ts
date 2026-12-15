@@ -131,3 +131,28 @@ describe("recordatorio de la sesión sin acta y de la reunión por decidir (PV-1
     expect(await ownKeys("u-local")).toEqual([])
   })
 })
+
+describe("registro del acta en la DT con un vencimiento que no se puede leer", () => {
+  // Regresión: una elección de dev con vencimiento "demo-1" colgó el servidor
+  // dentro de esta corrida ("demo-1" ordena después de "2026-…" y el conteo de
+  // días hábiles no terminaba). Ahora la elección se omite, queda en el log y
+  // las demás siguen: la corrida no cuenta error ni cuelga.
+  it("omite la elección, lo deja en el log y no avisa ni cuenta error", async () => {
+    await inMemoryDb.insert(schema.preventionCommitteeElections).values({
+      id: "cphse-demo", committeeId: "c-rm-a", heldOn: "demo-1", dtRegistrationDueOn: "demo-1", createdByUserId: "u-local",
+    })
+    const result = await runPreventionCphsReminders()
+    expect(result).toMatchObject({ dtRegistrationWarnings: 0, errors: 0 })
+    const warnings = vi.mocked((await import("@/lib/logger")).logger.warn).mock.calls.map(([message]) => String(message))
+    expect(warnings.some((message) => message.includes("cphse-demo") && message.includes("demo-1"))).toBe(true)
+  })
+
+  it("una elección con vencimiento válido y vencido sigue avisando junto a la ilegible", async () => {
+    await inMemoryDb.insert(schema.preventionCommitteeElections).values([
+      { id: "cphse-demo", committeeId: "c-rm-a", heldOn: "demo-1", dtRegistrationDueOn: "demo-1", createdByUserId: "u-local" },
+      { id: "cphse-vencida", committeeId: "c-rm-b", heldOn: "2026-01-12", dtRegistrationDueOn: "2026-02-02", createdByUserId: "u-local" },
+    ])
+    const result = await runPreventionCphsReminders()
+    expect(result).toMatchObject({ dtRegistrationWarnings: 1, errors: 0 })
+  })
+})

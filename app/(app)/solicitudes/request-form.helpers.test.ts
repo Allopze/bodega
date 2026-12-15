@@ -314,6 +314,11 @@ describe("suggestedRequiredDate", () => {
   it("una urgencia desconocida usa el plazo normal", () => {
     expect(suggestedRequiredDate("otra", "2026-12-14")).toBe("2026-12-23")
   })
+
+  it("con un «hoy» que no es fecha deja el campo vacío en vez de tumbar el formulario", () => {
+    expect(suggestedRequiredDate("normal", "demo-1")).toBe("")
+    expect(suggestedRequiredDate("critical", "")).toBe("")
+  })
 })
 
 describe("firstInvalidHeaderFieldId", () => {

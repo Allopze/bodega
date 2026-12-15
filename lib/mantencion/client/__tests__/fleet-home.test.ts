@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { buildRows, dueRows, filterForPicking, isWorkOrderEntry, searchKey, workshopEntries, workshopWorkOrderId } from "../fleet-view"
+import { buildRows, displayableEquipment, dueRows, EQUIPMENT_WITHOUT_DATA, filterForPicking, isWorkOrderEntry, looksLikeInternalId, searchKey, workshopEntries, workshopWorkOrderId } from "../fleet-view"
 import { buildRecent, openObservations, shortWhen, worksiteSummary } from "../home-model"
 import { newReplyItem, newWorkshopItem } from "../queue"
 import type { QueueItem } from "../types"
@@ -124,6 +124,53 @@ describe("inicio: mis registros y observaciones", () => {
     expect(rows.map((row) => row.id)).toEqual([UUID(3), UUID(2), UUID(1)])
     expect(rows[0]).toMatchObject({ state: "pending", folio: null, title: "Preventiva 40.000 km" })
     expect(rows[1]).toMatchObject({ state: "sent", voided: true })
+  })
+
+  describe("el equipo de un registro nunca se muestra como un id", () => {
+    // Un id de la plataforma es un nanoid (21 caracteres); los registros de demostración guardaron el id como código y patente.
+    const ID = "5yuyzqyyTUa8QhB7VEVig"
+    const record = (id: string, equipmentCode: string, equipmentPlate: string) => ({
+      id, folio: null, kind: "P" as const, equipmentCode, equipmentPlate, workDate: "2026-10-27", receivedAt: "2026-10-27T15:00:00.000Z",
+      status: "vigente" as const, review: "pendiente" as const, intervalValue: 500, unit: "h" as const,
+    })
+
+    it("con el equipo en el catálogo, muestra su código y su patente vigentes", () => {
+      const cat = catalog("u-1", [equipment({ id: ID, code: "KA-140", plate: "SGCP-84" })])
+      cat.myRecords = [record(UUID(1), ID, ID)]
+      expect(buildRecent(cat, [], "u-1")[0]).toMatchObject({ equipmentCode: "KA-140", equipmentPlate: "SGCP-84" })
+    })
+
+    it("sin el equipo en el catálogo, dice «Equipo sin datos» y no el id", () => {
+      const cat = catalog("u-1")
+      cat.myRecords = [record(UUID(1), ID, ID)]
+      expect(buildRecent(cat, [], "u-1")[0]).toMatchObject({ equipmentCode: EQUIPMENT_WITHOUT_DATA, equipmentPlate: EQUIPMENT_WITHOUT_DATA })
+    })
+
+    it("también protege lo que el teléfono tiene en cola", () => {
+      const item = recordItem(UUID(3), "u-1", [UUID(21), UUID(22)], "2026-10-28T16:00:00.000Z")
+      item.summary = { ...item.summary, equipmentCode: ID, equipmentPlate: ID }
+      expect(buildRecent(catalog("u-1"), [item], "u-1")[0]).toMatchObject({ equipmentCode: EQUIPMENT_WITHOUT_DATA })
+    })
+
+    it("un código o una patente de verdad no se tocan, ni siquiera uno largo en mayúsculas", () => {
+      const cat = catalog("u-1")
+      cat.myRecords = [record(UUID(1), "KA-141", "SGCP-77"), record(UUID(2), "CAMIONETA-DE-APOYO-01", "CAMIONETA-DE-APOYO-01")]
+      const rows = buildRecent(cat, [], "u-1")
+      expect(rows.map((row) => row.equipmentCode).sort()).toEqual(["CAMIONETA-DE-APOYO-01", "KA-141"])
+    })
+
+    it("si sólo uno de los dos es un id, queda el otro", () => {
+      const none = new Map<string, { code: string; plate: string }>()
+      expect(displayableEquipment(ID, "SGCP-84", none)).toEqual({ code: "SGCP-84", plate: "SGCP-84" })
+      expect(displayableEquipment("KA-140", ID, none)).toEqual({ code: "KA-140", plate: "KA-140" })
+      expect(displayableEquipment("", "", none)).toEqual({ code: EQUIPMENT_WITHOUT_DATA, plate: EQUIPMENT_WITHOUT_DATA })
+    })
+
+    it("reconoce la forma de un nanoid y no la de un código", () => {
+      expect(looksLikeInternalId(ID)).toBe(true)
+      expect(looksLikeInternalId("KA-140")).toBe(false)
+      expect(looksLikeInternalId("CAMIONETA-DE-APOYO-01")).toBe(false)
+    })
   })
 
   it("«hoy 14:05» si es de hoy y la fecha dd-mm-aaaa si no", () => {

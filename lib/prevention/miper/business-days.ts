@@ -32,6 +32,28 @@
  * dato.
  */
 import { addDaysToPlainDate } from "@/lib/utils"
+import { isCivilDate } from "@/lib/validation/dates"
+
+/**
+ * Tope defensivo del recorrido día a día: cien años de calendario.
+ *
+ * Con fechas válidas el bucle siempre termina, pero una sola vez costó caro lo
+ * contrario: una fecha de dev `"demo-1"` (cadena que ordena DESPUÉS de
+ * `"2026-…"`) hacía que `date <= to` fuera siempre verdadera y colgaba el
+ * servidor. La validación estricta de las fechas evita ese caso; este tope
+ * acota además lo que cuesta un par de fechas reales muy lejanas (años 0001 y
+ * 9999) para que un dato torcido nunca sea una espera larga.
+ */
+export const MAX_BUSINESS_DAY_SPAN = 36_600
+
+const MS_PER_DAY = 86_400_000
+
+/** Lanza un error claro si `value` no es una fecha civil real "YYYY-MM-DD". */
+function assertCivilDate(value: string, role: string): void {
+  if (!isCivilDate(value)) {
+    throw new Error(`Fecha inválida para contar días hábiles (${role}): «${String(value)}». Se esperaba AAAA-MM-DD.`)
+  }
+}
 
 const MONTH_DAY: readonly string[] = [
   "01-01", // Año Nuevo
@@ -128,11 +150,17 @@ export function chileHolidays(year: number): readonly string[] {
   return list
 }
 
-/** ¿Es un día hábil en Chile? Lunes a viernes, sin feriados. */
-export function isBusinessDay(plainDate: string): boolean {
+/** Lo mismo que `isBusinessDay`, sin validar: los bucles ya validaron sus extremos y no pagan la regex por día. */
+function isBusinessDayUnchecked(plainDate: string): boolean {
   const weekday = weekdayOf(plainDate)
   if (weekday === 0 || weekday === 6) return false
   return !chileHolidays(Number(plainDate.slice(0, 4))).includes(plainDate)
+}
+
+/** ¿Es un día hábil en Chile? Lunes a viernes, sin feriados. Lanza si la fecha no es válida. */
+export function isBusinessDay(plainDate: string): boolean {
+  assertCivilDate(plainDate, "fecha")
+  return isBusinessDayUnchecked(plainDate)
 }
 
 /**
@@ -142,11 +170,16 @@ export function isBusinessDay(plainDate: string): boolean {
  * más un día hábil es el lunes siguiente (o el martes, si el lunes es feriado).
  */
 export function addBusinessDays(plainDate: string, days: number): string {
+  assertCivilDate(plainDate, "fecha de partida")
   if (!Number.isInteger(days) || days < 0) throw new Error("Los días hábiles a sumar deben ser un entero no negativo.")
   let date = plainDate
+  let steps = 0
   for (let remaining = days; remaining > 0;) {
+    if (++steps > MAX_BUSINESS_DAY_SPAN) {
+      throw new Error(`No se pueden sumar ${days} días hábiles: supera el tope de ${MAX_BUSINESS_DAY_SPAN} días de calendario.`)
+    }
     date = addDaysToPlainDate(date, 1)
-    if (isBusinessDay(date)) remaining -= 1
+    if (isBusinessDayUnchecked(date)) remaining -= 1
   }
   return date
 }
@@ -160,14 +193,25 @@ export function addBusinessDays(plainDate: string, days: number): string {
  * unidad con que se decidió el escalón de cinco días hábiles de la firma
  * pendiente (`lib/services/pdtp/reminders.ts`). Si `to` es anterior a `from`,
  * devuelve el conteo con signo negativo, para que la resta sea simétrica.
+ *
+ * Lanza —en vez de recorrer— si alguna fecha no es una fecha civil real o si el
+ * intervalo supera `MAX_BUSINESS_DAY_SPAN`. Quien lea fechas de la base tiene
+ * que capturar el error (ver `assessDtRegistration`).
  */
 export function businessDaysBetween(from: string, to: string): number {
+  assertCivilDate(from, "desde")
+  assertCivilDate(to, "hasta")
   if (to < from) return -businessDaysBetween(to, from)
-  if (to === from) return isBusinessDay(from) ? 1 : 0
+  if (to === from) return isBusinessDayUnchecked(from) ? 1 : 0
+
+  const span = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / MS_PER_DAY)
+  if (span > MAX_BUSINESS_DAY_SPAN) {
+    throw new Error(`El intervalo ${from} → ${to} supera el tope de ${MAX_BUSINESS_DAY_SPAN} días de calendario.`)
+  }
 
   let count = 0
   for (let date = from; date <= to; date = addDaysToPlainDate(date, 1)) {
-    if (isBusinessDay(date)) count += 1
+    if (isBusinessDayUnchecked(date)) count += 1
   }
   return count
 }

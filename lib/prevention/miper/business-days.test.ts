@@ -6,7 +6,7 @@
  * (`subtractBusinessDays`) cuenta un feriado como día hábil.
  */
 import { describe, expect, it } from "vitest"
-import { addBusinessDays, businessDaysBetween, chileHolidays, isBusinessDay } from "./business-days"
+import { addBusinessDays, businessDaysBetween, chileHolidays, isBusinessDay, MAX_BUSINESS_DAY_SPAN } from "./business-days"
 
 describe("días hábiles chilenos", () => {
   it("salta el fin de semana", () => {
@@ -58,6 +58,31 @@ describe("días hábiles chilenos", () => {
     expect(() => addBusinessDays("2026-09-21", -1)).toThrow(/entero no negativo/)
     expect(() => addBusinessDays("2026-09-21", 1.5)).toThrow(/entero no negativo/)
     expect(addBusinessDays("2026-09-21", 0)).toBe("2026-09-21")
+  })
+
+  /* Regresión: una elección de comité con fecha de dev "demo-1" colgó el
+   * servidor, porque "demo-1" > "2026-…" y el bucle `date <= to` no terminaba.
+   * Si esto vuelve a colgarse, no hay timeout de vitest que lo salve: el bucle
+   * es síncrono. Por eso se verifica que LANCE antes de recorrer. */
+  it("lanza con un error claro ante una fecha que no es AAAA-MM-DD, sin recorrer", () => {
+    expect(() => businessDaysBetween("2026-12-15", "demo-1")).toThrow(/Fecha inválida.*hasta.*demo-1/)
+    expect(() => businessDaysBetween("demo-1", "2026-12-15")).toThrow(/Fecha inválida.*desde.*demo-1/)
+    expect(() => businessDaysBetween("", "2026-12-15")).toThrow(/Fecha inválida/)
+    expect(() => addBusinessDays("demo-1", 3)).toThrow(/Fecha inválida/)
+    expect(() => isBusinessDay("demo-1")).toThrow(/Fecha inválida/)
+  })
+
+  it("rechaza fechas con forma correcta pero que no existen en el calendario", () => {
+    expect(() => businessDaysBetween("2026-02-31", "2026-03-05")).toThrow(/Fecha inválida/)
+    expect(() => addBusinessDays("2026-13-01", 1)).toThrow(/Fecha inválida/)
+  })
+
+  it("pone un tope al intervalo y al avance para que un dato torcido no sea una espera larga", () => {
+    expect(() => businessDaysBetween("0001-01-01", "9999-12-31")).toThrow(/supera el tope/)
+    expect(() => businessDaysBetween("9999-12-31", "0001-01-01")).toThrow(/supera el tope/)
+    expect(() => addBusinessDays("2026-09-21", MAX_BUSINESS_DAY_SPAN + 1)).toThrow(/supera el tope/)
+    // Un lapso largo pero razonable (cinco años) sigue contando.
+    expect(businessDaysBetween("2021-01-01", "2026-01-01")).toBeGreaterThan(1_000)
   })
 
   it("el Día de los Pueblos Indígenas sigue el solsticio: 20-06 en 2024 y 2025, 21-06 en 2026 (Ley 21.357)", () => {
