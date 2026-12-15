@@ -108,6 +108,27 @@ export function stopWorkDescription(canActivate: boolean): string {
 }
 
 /**
+ * F82: motivos frecuentes de una extensión, de un toque. «Extender» sigue pidiendo motivo (la base exige 10 o más caracteres,
+ * `prevention_work_permit_extension_valid`): son atajos que rellenan el texto y se pueden editar, no un valor por defecto que
+ * lo vacíe. Cada texto cumple el mínimo por sí solo.
+ */
+export const PERMIT_EXTENSION_REASON_PRESETS: ReadonlyArray<{ label: string; text: string }> = [
+  { label: "Falta terminar la tarea", text: "Condiciones del trabajo sin cambios; falta terminar la tarea." },
+  { label: "Retraso por clima", text: "Retraso por clima." },
+  { label: "Espera de material o equipo", text: "Retraso por espera de material o equipo." },
+]
+
+/**
+ * Qué texto queda al tocar un motivo frecuente: reemplaza lo que haya si está vacío o es otro motivo frecuente (cambiar de
+ * opinión es un toque) y, si la persona ya escribió algo suyo, lo conserva y suma el motivo a continuación.
+ */
+export function applyExtensionReasonPreset(current: string, presetText: string): string {
+  const trimmed = current.trim()
+  if (trimmed === "" || PERMIT_EXTENSION_REASON_PRESETS.some((preset) => preset.text === trimmed)) return presetText
+  return trimmed.includes(presetText) ? current : `${trimmed} ${presetText}`
+}
+
+/**
  * F82: lo que dice el diálogo de «Cerrar permiso». La advertencia de los aislamientos sin retirar sólo va si los hay;
  * antes se repetía en todo cierre, también en permisos que nunca tuvieron aislamientos.
  */

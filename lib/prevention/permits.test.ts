@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest"
 import {
+  applyExtensionReasonPreset,
   assessCrewCompetence,
   closeWorkDescription,
   assessPermitActivation,
@@ -14,6 +15,7 @@ import {
   permitCategoryRequiresRiskLink,
   PERMIT_CONTROLS_BATCH_DECLARATION,
   permitControlsBatchMissing,
+  PERMIT_EXTENSION_REASON_PRESETS,
   permitTransitionReasonRule,
   stopWorkDescription,
   SUSPENDED_RESUMED_BY_PREVENTION,
@@ -241,5 +243,29 @@ describe("PT-6 (D23): qué falta para verificar los controles en lote", () => {
     expect(permitControlsBatchMissing({ declared: false, exceptionReasons: [""] })).toEqual([
       "el motivo de la excepción", "la declaración de que los verificaste en terreno",
     ])
+  })
+})
+
+describe("F82: motivos frecuentes de «Extender»", () => {
+  it("son de 3 a 4 y cada uno cumple por sí solo el mínimo de 10 caracteres que exige la base", () => {
+    expect(PERMIT_EXTENSION_REASON_PRESETS.length).toBeGreaterThanOrEqual(3)
+    expect(PERMIT_EXTENSION_REASON_PRESETS.length).toBeLessThanOrEqual(4)
+    for (const preset of PERMIT_EXTENSION_REASON_PRESETS) expect(preset.text.trim().length).toBeGreaterThanOrEqual(10)
+    expect(new Set(PERMIT_EXTENSION_REASON_PRESETS.map((preset) => preset.text)).size).toBe(PERMIT_EXTENSION_REASON_PRESETS.length)
+  })
+
+  it("con el campo vacío o con otro motivo frecuente, el toque reemplaza el texto", () => {
+    const [primero, segundo] = PERMIT_EXTENSION_REASON_PRESETS
+    expect(applyExtensionReasonPreset("", primero!.text)).toBe(primero!.text)
+    expect(applyExtensionReasonPreset("   ", primero!.text)).toBe(primero!.text)
+    expect(applyExtensionReasonPreset(primero!.text, segundo!.text)).toBe(segundo!.text)
+  })
+
+  it("con texto propio no lo pierde: suma el motivo a continuación, una sola vez", () => {
+    const [primero] = PERMIT_EXTENSION_REASON_PRESETS
+    const propio = "Llega la grúa mañana."
+    const sumado = applyExtensionReasonPreset(propio, primero!.text)
+    expect(sumado).toBe(`${propio} ${primero!.text}`)
+    expect(applyExtensionReasonPreset(sumado, primero!.text)).toBe(sumado)
   })
 })
