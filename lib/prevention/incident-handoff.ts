@@ -39,10 +39,12 @@ export const INCIDENT_TASK_HANDOFF: Record<Re20TaskId, TaskHandoff> = {
 }
 
 /**
- * F106: las tareas del equipo investigador cuyo aviso «Te toca» no llega a quien es sólo del comité (rol `cphs` sin
- * triage ni revisión de calidad, `isCommitteeMemberView`). El rol trae `incidents:investigate` de fábrica, pero su parte
- * es la reunión post accidente y el seguimiento. Son las dos etapas que la cola de «Mis pendientes» tampoco le ofrece
- * (`COMMITTEE_ONLY_SKIPPED_ACTIONS` en `work-queue-eligibility.ts`): un guardián las mantiene alineadas. Con responsable nombrado el aviso va a él.
+ * F106: las tareas del equipo investigador cuyo aviso «Te toca» no llega a quien es sólo del comité (rol `cphs` cuyo
+ * `incidents:investigate` no le llega por otro rol ni por un permiso directo, y sin triage ni revisión de calidad:
+ * `committeeOnlyUserSql`). El rol trae `incidents:investigate` de fábrica, pero su parte es la reunión post accidente y el
+ * seguimiento. Son las dos etapas que la cola de «Mis pendientes» tampoco le ofrece
+ * (`COMMITTEE_ONLY_SKIPPED_ACTIONS` en `work-queue-eligibility.ts`): un guardián las mantiene alineadas. Con responsable
+ * nombrado el aviso va a él.
  */
 export const COMMITTEE_ONLY_SKIPPED_TASKS: readonly Re20TaskId[] = ["preliminary_report", "definitive_report"]
 

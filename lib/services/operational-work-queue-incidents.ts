@@ -17,7 +17,8 @@
  *
  * Quien es sólo del comité (F106): el rol `cphs` trae `incidents:investigate` de fábrica, pero su parte es la reunión
  * post accidente y el seguimiento (etapa 7). El informe preliminar y la investigación no se le ofrecen como tarea
- * (`COMMITTEE_ONLY_SKIPPED_ACTIONS`, `work-queue-eligibility.ts`); el criterio es el de `isCommitteeMemberView`.
+ * (`COMMITTEE_ONLY_SKIPPED_ACTIONS`, `work-queue-eligibility.ts`). «Sólo del comité» lo decide `committeeOnlyUserSql`, la
+ * misma regla del aviso «Te toca»: quien además investiga por otro rol (`jefe_terreno`, `supervisor_terreno`) conserva sus filas.
  */
 import type { Session } from "next-auth"
 import { inArray, sql, type SQL } from "drizzle-orm"
@@ -31,7 +32,7 @@ import {
   preventionIncidents,
   worksites,
 } from "@/db/schema"
-import { isCommitteeMemberView } from "@/lib/prevention/incident-committee-view"
+import { committeeOnlyUserSql } from "./incident-committee-only"
 import { DEFAULT_RE20_SLA_POLICY, INCIDENT_EVENT_LABELS, re20ApplicableTaskIds, type Re20SlaPolicy } from "@/lib/prevention/incidents"
 import type { OperationalSourceBranch } from "./operational-work-queue"
 import { canActOnQueueSource, COMMITTEE_ONLY_SKIPPED_ACTIONS } from "./work-queue-eligibility"
@@ -166,11 +167,8 @@ export function incidentsSourceBranches(
 
   if (canActOnQueueSource(permissions, "incident_work")) {
     // F106: el integrante sólo del comité no recibe el preliminar ni la investigación; sí la difusión y el seguimiento (etapa 7).
-    const committeeOnly = isCommitteeMemberView({
-      roles: session.user.roles ?? [],
-      canTriage: canActOnQueueSource(permissions, "incident_triage"),
-      canReviewQuality: canActOnQueueSource(permissions, "incident_quality"),
-    })
+    // Sin el rol `cphs` en la sesión no hay nada que consultar. Con él, la regla se resuelve en la misma consulta de la fila.
+    const notCommitteeOnly: SQL = (session.user.roles ?? []).includes("cphs") ? sql`NOT ${committeeOnlyUserSql(me)}` : sql`true`
     // Etapas 1, 4, 6 y 7 del expediente. La investigación espera al preliminar: sus plazos cuentan desde él.
     const steps: Step[] = [
       {
@@ -196,8 +194,9 @@ export function incidentsSourceBranches(
       },
     ]
     for (const step of steps) {
-      if (committeeOnly && COMMITTEE_ONLY_SKIPPED_ACTIONS.includes(step.action)) continue
-      branches.push(stepBranch(inScope, step))
+      branches.push(stepBranch(inScope, COMMITTEE_ONLY_SKIPPED_ACTIONS.includes(step.action)
+        ? { ...step, where: sql`(${step.where}) AND ${notCommitteeOnly}` }
+        : step))
     }
   }
 

@@ -137,6 +137,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/operational-work-queue-row-identity.test.ts",
   "lib/__tests__/operational-work-queue-mias-pglite.test.ts",
   // PV-3 (F1): los pasos pendientes del RE-20 en Mis pendientes, una fila por paso y por permiso.
+  // F106: quién es «sólo del comité» (rol cphs cuyo investigate no le llega por otro rol ni permiso directo): la regla de la cola, el aviso y la ficha.
+  "lib/__tests__/incident-committee-only-pglite.test.ts",
   "lib/__tests__/operational-work-queue-incidentes-pglite.test.ts",
   // IC-4 (F70): la fila de CAPA dice el verbo del estado y sólo llega a quien puede darlo.
   "lib/__tests__/operational-work-queue-capa-por-estado-pglite.test.ts",

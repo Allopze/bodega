@@ -1,6 +1,5 @@
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
-import { eq } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
@@ -226,23 +225,39 @@ describe("PV-2: cada entrega del RE-20 avisa a quien sigue", () => {
 /*
  * F106: el rol `cphs` trae `incidents:investigate` de fábrica, pero su parte es la reunión post accidente y el seguimiento.
  * El aviso «Te toca» del preliminar y del informe definitivo no le llega (la cola de Mis pendientes tampoco le ofrece la fila):
- * se saca ANTES de elegir nivel, con el criterio de `isCommitteeMemberView` (rol cphs sin triage ni review_quality).
+ * se saca ANTES de elegir nivel, con la regla de `committeeOnlyUserSql` (la misma de la cola): rol cphs cuyo `investigate`
+ * no le llega por otro rol ni por un permiso directo, y sin triage ni review_quality. `jefe_terreno` y `supervisor_terreno`
+ * investigan con su propio rol: quien además es del comité sigue recibiéndolo.
  */
 describe("F106: el preliminar y el informe definitivo no le avisan a quien es sólo del comité", () => {
   const COMITE = "u-comite"
   const COMITE_Y_TRIAGE = "u-comite-triage"
+  const COMITE_Y_SUPERVISOR = "u-comite-supervisor"
+  const COMITE_Y_JEFE = "u-comite-jefe"
   const EQUIPO = "u-equipo"
 
   async function seedCommittee() {
-    await inMemoryDb.insert(schema.users).values([
-      { id: COMITE, name: "Integrante del comité", email: "comite@example.test", hashedPassword: "x" },
-      { id: COMITE_Y_TRIAGE, name: "Comité que clasifica", email: "comite-triage@example.test", hashedPassword: "x" },
-      { id: EQUIPO, name: "Equipo investigador", email: "equipo@example.test", hashedPassword: "x" },
+    await inMemoryDb.insert(schema.users).values([COMITE, COMITE_Y_TRIAGE, COMITE_Y_SUPERVISOR, COMITE_Y_JEFE, EQUIPO].map((id) => (
+      { id, name: id, email: `${id}@example.test`, hashedPassword: "x" }
+    )))
+    await inMemoryDb.insert(schema.permissions).values([
+      { id: "perm-investigate-f106", name: "prevention:incidents:investigate", module: "prevention" },
+      { id: "perm-triage-f106", name: "prevention:incidents:triage", module: "prevention" },
     ])
-    await inMemoryDb.insert(schema.roles).values({ id: "role-cphs-f106", name: "cphs", label: "Comité Paritario" }).onConflictDoNothing()
-    const [cphs] = await inMemoryDb.select({ id: schema.roles.id }).from(schema.roles).where(eq(schema.roles.name, "cphs"))
-    await inMemoryDb.insert(schema.userRoles).values([COMITE, COMITE_Y_TRIAGE].map((userId) => ({ userId, roleId: cphs!.id })))
-    await inMemoryDb.insert(schema.permissions).values({ id: "perm-triage-f106", name: "prevention:incidents:triage", module: "prevention" })
+    const roleNames = ["cphs", "supervisor_terreno", "jefe_terreno"]
+    await inMemoryDb.insert(schema.roles).values(roleNames.map((name) => ({ id: `role-${name}-f106`, name, label: name }))).onConflictDoNothing()
+    const roleId = new Map((await inMemoryDb.select({ id: schema.roles.id, name: schema.roles.name }).from(schema.roles)).map((row) => [row.name, row.id]))
+    // Como en el manifiesto: el comité, la jefatura de terreno y la supervisión investigan con su rol.
+    await inMemoryDb.insert(schema.rolePermissions).values(roleNames.map((name) => ({ roleId: roleId.get(name)!, permissionId: "perm-investigate-f106" })))
+    await inMemoryDb.insert(schema.userRoles).values([
+      { userId: COMITE, roleId: roleId.get("cphs")! },
+      { userId: COMITE_Y_TRIAGE, roleId: roleId.get("cphs")! },
+      { userId: COMITE_Y_SUPERVISOR, roleId: roleId.get("cphs")! },
+      { userId: COMITE_Y_SUPERVISOR, roleId: roleId.get("supervisor_terreno")! },
+      { userId: COMITE_Y_JEFE, roleId: roleId.get("cphs")! },
+      { userId: COMITE_Y_JEFE, roleId: roleId.get("jefe_terreno")! },
+      { userId: EQUIPO, roleId: roleId.get("supervisor_terreno")! },
+    ])
     await inMemoryDb.insert(schema.userPermissions).values({ userId: COMITE_Y_TRIAGE, permissionId: "perm-triage-f106" })
   }
 
@@ -269,7 +284,7 @@ describe("F106: el preliminar y el informe definitivo no le avisan a quien es s�
     return incident
   }
 
-  it("saca al integrante sólo del comité antes de elegir nivel; quien además clasifica y el equipo no se tocan", async () => {
+  it("saca al integrante sólo del comité antes de elegir nivel; quien además investiga por otro rol, clasifica o es del equipo no se toca", async () => {
     await seedCommittee()
     const incident = await handOffToPreliminary()
     expect(lastCall()[1].entityHref).toBe(`/prevencion/incidentes/${incident.id}?etapa=preliminar`)

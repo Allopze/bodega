@@ -182,34 +182,80 @@ describe("cola operacional — fuente «incidentes» (PV-3)", () => {
   const ownWorksite = (id: string) => inMemoryDb.insert(schema.worksites).values({ id, name: id, code: id.toUpperCase(), isActive: true, createdAt: now, updatedAt: now })
 
   // F106: el rol del comité trae `investigate` de fábrica; su parte es la reunión y el seguimiento (etapa 7), no el preliminar
-  // ni la investigación. El criterio es el de `isCommitteeMemberView`: rol `cphs` sin triage ni revisión de calidad.
-  it("F106: quien es sólo del comité no recibe el preliminar ni la investigación, pero sí su reunión y su seguimiento", async () => {
-    await ownWorksite("ws-f106")
-    const preliminar = await addIncident({ worksiteId: "ws-f106", pendingTasks: ["preliminary_report"] })
-    const investigacion = await addIncident({ worksiteId: "ws-f106", pendingTasks: ["definitive_report"] })
-    const delComite = await addIncident({ worksiteId: "ws-f106", pendingTasks: ["post_accident_meeting", "accident_followup"] })
-    const permissions = ["prevention:incidents:investigate", "prevention:cphs:manage"]
-    const rowsFor = (roles: string[], extra: string[] = []) => rows(session([...permissions, ...extra], me, ["ws-f106"], roles), "ws-f106")
-
-    const comite = await rowsFor(["cphs"])
-    expect(comite).not.toContain(`incident:${preliminar}:preliminar`)
-    expect(comite).not.toContain(`incident:${investigacion}:investigacion`)
-    // Su parte sigue en la cola.
-    expect(comite).toContain(`incident:${delComite}:reunion`)
-    expect(comite).toContain(`incident:${delComite}:seguimiento`)
-
-    // Quien investiga sin ser del comité conserva todo, con los mismos permisos.
-    for (const roles of [[], ["prevencionista"]]) {
-      const equipo = await rowsFor(roles)
-      expect(equipo, roles.join()).toContain(`incident:${preliminar}:preliminar`)
-      expect(equipo, roles.join()).toContain(`incident:${investigacion}:investigacion`)
+  // ni la investigación. «Sólo del comité» sale de los permisos reales (`committeeOnlyUserSql`): quien además investiga por otro
+  // rol (`jefe_terreno`, `supervisor_terreno`), por un permiso directo, o clasifica o revisa la calidad, conserva sus filas.
+  describe("F106: quien es sólo del comité no recibe el preliminar ni la investigación", () => {
+    const INVESTIGATE = "prevention:incidents:investigate"
+    const GRANTS: Record<string, string[]> = {
+      cphs: [INVESTIGATE, "prevention:cphs:manage"],
+      supervisor_terreno: [INVESTIGATE],
+      jefe_terreno: [INVESTIGATE],
+      con_triage: ["prevention:incidents:triage"],
     }
-    // El integrante del comité que además clasifica o revisa la calidad (Prevención, Jefatura) sigue trabajando el expediente.
-    for (const extra of ["prevention:incidents:triage", "prevention:incidents:review_quality"]) {
-      const mixto = await rowsFor(["cphs"], [extra])
-      expect(mixto, extra).toContain(`incident:${preliminar}:preliminar`)
-      expect(mixto, extra).toContain(`incident:${investigacion}:investigacion`)
+    // usuario → roles en la base y permiso directo opcional
+    const PEOPLE: Record<string, { roles: string[]; direct?: string }> = {
+      "u-f106-solo": { roles: ["cphs"] },
+      "u-f106-supervisor": { roles: ["cphs", "supervisor_terreno"] },
+      "u-f106-jefe": { roles: ["cphs", "jefe_terreno"] },
+      "u-f106-triage": { roles: ["cphs", "con_triage"] },
+      "u-f106-directo": { roles: ["cphs"], direct: INVESTIGATE },
+      "u-f106-calidad": { roles: ["cphs"], direct: "prevention:incidents:review_quality" },
     }
+
+    async function seedPeople() {
+      const permissionNames = [...new Set([...Object.values(GRANTS).flat(), ...Object.values(PEOPLE).flatMap((person) => person.direct ?? [])])]
+      await inMemoryDb.insert(schema.permissions).values(permissionNames.map((name, index) => ({ id: `perm-f106-${index}`, name, module: "prevention" }))).onConflictDoNothing()
+      const permissionId = new Map((await inMemoryDb.select({ id: schema.permissions.id, name: schema.permissions.name }).from(schema.permissions)).map((row) => [row.name, row.id]))
+      await inMemoryDb.insert(schema.roles).values(Object.keys(GRANTS).map((name) => ({ id: `role-f106-${name}`, name, label: name }))).onConflictDoNothing()
+      const roleId = new Map((await inMemoryDb.select({ id: schema.roles.id, name: schema.roles.name }).from(schema.roles)).map((row) => [row.name, row.id]))
+      for (const name of Object.keys(GRANTS)) await inMemoryDb.delete(schema.rolePermissions).where(eq(schema.rolePermissions.roleId, roleId.get(name)!))
+      await inMemoryDb.insert(schema.rolePermissions).values(Object.entries(GRANTS).flatMap(([name, grants]) => grants.map((permission) => ({ roleId: roleId.get(name)!, permissionId: permissionId.get(permission)! }))))
+      await inMemoryDb.insert(schema.users).values(Object.keys(PEOPLE).map((id) => ({ id, name: id, email: `${id}@chome.cl`, hashedPassword: "h", isActive: true, createdAt: now, updatedAt: now })))
+      await inMemoryDb.insert(schema.userRoles).values(Object.entries(PEOPLE).flatMap(([userId, person]) => person.roles.map((role) => ({ userId, roleId: roleId.get(role)! }))))
+      await inMemoryDb.insert(schema.userPermissions).values(Object.entries(PEOPLE).flatMap(([userId, person]) => person.direct ? [{ userId, permissionId: permissionId.get(person.direct)! }] : []))
+    }
+
+    // La sesión es la que armaría el login con esos roles y permisos.
+    const sessionOf = (userId: string) => {
+      const person = PEOPLE[userId]!
+      const permissions = new Set(person.roles.flatMap((role) => GRANTS[role] ?? []))
+      if (person.direct) permissions.add(person.direct)
+      return session([...permissions], userId, ["ws-f106"], person.roles)
+    }
+
+    it("sólo cphs no los recibe, pero sí su reunión y su seguimiento; con otro rol que investiga, un permiso directo, triage o calidad conserva todo", async () => {
+      await ownWorksite("ws-f106")
+      await seedPeople()
+      const preliminar = await addIncident({ worksiteId: "ws-f106", pendingTasks: ["preliminary_report"] })
+      const investigacion = await addIncident({ worksiteId: "ws-f106", pendingTasks: ["definitive_report"] })
+      const delComite = await addIncident({ worksiteId: "ws-f106", pendingTasks: ["post_accident_meeting", "accident_followup"] })
+      const rowsOf = (userId: string) => rows(sessionOf(userId), "ws-f106")
+
+      const solo = await rowsOf("u-f106-solo")
+      expect(solo).not.toContain(`incident:${preliminar}:preliminar`)
+      expect(solo).not.toContain(`incident:${investigacion}:investigacion`)
+      // Su parte sigue en la cola.
+      expect(solo).toContain(`incident:${delComite}:reunion`)
+      expect(solo).toContain(`incident:${delComite}:seguimiento`)
+
+      for (const userId of ["u-f106-supervisor", "u-f106-jefe", "u-f106-directo", "u-f106-triage", "u-f106-calidad"]) {
+        const equipo = await rowsOf(userId)
+        expect(equipo, userId).toContain(`incident:${preliminar}:preliminar`)
+        expect(equipo, userId).toContain(`incident:${investigacion}:investigacion`)
+        expect(equipo, userId).toContain(`incident:${delComite}:seguimiento`)
+      }
+    })
+
+    it("quien no es del comité, con los mismos permisos, conserva el preliminar y la investigación", async () => {
+      await ownWorksite("ws-f106-equipo")
+      const preliminar = await addIncident({ worksiteId: "ws-f106-equipo", pendingTasks: ["preliminary_report"] })
+      const investigacion = await addIncident({ worksiteId: "ws-f106-equipo", pendingTasks: ["definitive_report"] })
+      for (const roles of [[], ["prevencionista"]]) {
+        const equipo = await rows(session([INVESTIGATE, "prevention:cphs:manage"], me, ["ws-f106-equipo"], roles), "ws-f106-equipo")
+        expect(equipo, roles.join()).toContain(`incident:${preliminar}:preliminar`)
+        expect(equipo, roles.join()).toContain(`incident:${investigacion}:investigacion`)
+      }
+    })
   })
 
   it("F90: las declaraciones y la entrevista sólo llegan a quien investiga Y abre datos reservados", async () => {
