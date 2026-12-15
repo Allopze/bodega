@@ -30,7 +30,7 @@ export interface PublicAckView {
   /** El acuse sólo tiene sentido sobre una asistencia registrada. */
   eligible: boolean
   ineligibleReason: string | null
-  /** F19: peligros y controles del AST (máx. 5 de cada uno) para leer antes de acusar. */
+  /** F19/F97: peligros y controles del AST para leer antes de acusar: los 5 primeros de cada uno y, aparte, todo el resto. */
   ast: ReturnType<typeof permitAstPreview>
 }
 
