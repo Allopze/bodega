@@ -4,7 +4,7 @@ import * as React from "react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { PPA_STOP_REASON_LABELS, isTareaCritica } from "@/lib/ppa/types"
-import { validateRiskStep } from "@/lib/ppa/step-validation"
+import { validateRiskStep, type PpaStepBlock } from "@/lib/ppa/step-validation"
 import { OfflineBanner } from "@/components/pwa/offline-banner"
 import { LocalDraftNotice } from "@/components/pwa/local-draft-notice"
 import { clearLocalFormDraft } from "@/lib/pwa/local-form-draft"
@@ -63,27 +63,46 @@ function PpaFormInner(props: PpaFormProps & { onRequestNewSubmission: () => void
     controles, isCriticalTask, complementariaKeys: complementarias.map((q) => q.key), comp,
   })
 
-  function showStepError(message: string, targetId: string) {
+  function showStepError({ message, targetId }: PpaStepBlock) {
     setStepError(message)
     requestAnimationFrame(() => document.getElementById(targetId)?.focus())
   }
 
+  // PPA-3: con el RUT escrito y sin verificar, «Continuar» lo verifica y el éxito ya fija persona y faena.
+  const verifiesRutOnContinue = !manual && !matchedWorker && !!rutSearch.trim() && online
+  const identityBlock = (): PpaStepBlock | null => {
+    if (!worksiteId) return { message: "Selecciona o verifica la faena antes de continuar.", targetId: manual ? "worksite" : "rutSearch" }
+    if (manual ? !workerName.trim() : !matchedWorker) return { message: "Identifica a la persona que realizará la tarea.", targetId: manual ? "wname" : "rutSearch" }
+    return null
+  }
+  const taskBlock: PpaStepBlock | null = tipoTrabajo ? null : { message: "Selecciona el trabajo que vas a realizar.", targetId: "tipo" }
+  // Lo que hoy impediría avanzar en el paso actual y lo que la alerta revalida al contestar. Con el RUT escrito pero sin verificar
+  // la persona sigue sin identificar (el aviso se retira al verificarla, no al teclear), aunque «Continuar» la verifique.
+  const currentBlock: PpaStepBlock | null = step === 1 ? (identityBlock() ?? taskBlock) : step === 2 ? riskStep.block : null
+
+  // F89: la alerta roja del paso no debe sobrevivir a lo que dice. Con ella a la vista, cada cambio revalida el paso: si ya no
+  // falta nada se retira, y si falta otra cosa pasa a decir esa (sin mover el foco). Es el patrón del aviso «Faltan respuestas»
+  // del envío (`ppa-form.hooks.ts`): se retira sola al contestar, no en el siguiente «Continuar».
+  const currentBlockMessage = currentBlock?.message ?? null
+  React.useEffect(() => {
+    if (stepError !== null && stepError !== currentBlockMessage) setStepError(currentBlockMessage)
+  }, [stepError, currentBlockMessage])
+
   async function nextStep() {
     if (step === 1) {
       if (searchingWorker) return // verificación en curso: no es un fallo
-      // PPA-3: con el RUT escrito y sin verificar, «Continuar» lo verifica; el éxito ya fija persona y faena.
       // Si falla, la verificación ya dijo por qué (aviso): no se repite como error del paso.
-      if (!manual && !matchedWorker && rutSearch.trim() && online) {
+      if (verifiesRutOnContinue) {
         if (!(await handleVerifyRut())) return document.getElementById("rutSearch")?.focus()
       } else {
-        if (!worksiteId) return showStepError("Selecciona o verifica la faena antes de continuar.", manual ? "worksite" : "rutSearch")
-        if (manual ? !workerName.trim() : !matchedWorker) return showStepError("Identifica a la persona que realizará la tarea.", manual ? "wname" : "rutSearch")
+        const identity = identityBlock()
+        if (identity) return showStepError(identity)
       }
-      if (!tipoTrabajo) return showStepError("Selecciona el trabajo que vas a realizar.", "tipo")
+      if (taskBlock) return showStepError(taskBlock)
     }
     if (step === 2) {
       const { block } = riskStep
-      if (block) return showStepError(block.message, block.targetId)
+      if (block) return showStepError(block)
     }
     setStepError(null)
     setStep((current) => Math.min(3, current + 1) as 1 | 2 | 3)
