@@ -5,6 +5,7 @@ import {
   dispatchGuides,
   mantPartsNoteItems,
   mantPartsNotes,
+  mantWorkOrders,
   purchaseOrderItems,
   purchaseOrders,
   purchaseRequestItems,
@@ -12,7 +13,7 @@ import {
   suppliers,
   worksites,
 } from "@/db/schema"
-import { getUserIdsWithPermission, notifyManyUser } from "@/lib/services/notifications"
+import { getUserIdsWithPermission, getUserIdsWithPermissionForWorksite, notifyManyUser } from "@/lib/services/notifications"
 import { resolveWorksiteOwners } from "@/lib/services/notification-owners"
 import { countOf, formatDate, pluralize } from "@/lib/utils"
 
@@ -23,8 +24,11 @@ import { countOf, formatDate, pluralize } from "@/lib/utils"
  *
  * Quién recibe qué:
  * - `oc_sent` («OC lista para recepción»): a quien la recibe, nunca a quien la emitió. Una OC por la
- *   oficina avisa a la oficina (`receiving:register_office`); una OC directo a faena avisa a quienes
- *   reciben en esa faena (`receiving:register_faena`) y ya NO a la oficina, que no tiene nada que hacer.
+ *   oficina avisa a la oficina (`receiving:register_office`). Una OC directo a faena ya NO avisa a la oficina,
+ *   que no tiene nada que hacer, ni a todos los que tienen `receiving:register_faena` en la faena (F93: en
+ *   producción son entre 10 y 17 personas, con roles de prevención y de terreno que no reciben repuestos).
+ *   Avisa a quien espera la compra (ver `receiversOfOrder`) y, si la faena tiene uno solo, a su dueño de
+ *   recepción. El resto la ve en «Mis pendientes», que conserva la fila de recepción de siempre.
  * - `oc_created` («ya se compró»): a quien pidió (la solicitud) y al autor de la nota de pedido que la originó.
  * - `dispatch_done` («va en camino»): a los mismos, más a quienes confirman la llegada en la faena de destino.
  */
@@ -38,6 +42,8 @@ interface Stakeholder {
   noteCode: string | null
   /** Null: nota importada (sin usuario en la plataforma) o ítem que no viene de una nota. */
   noteAuthorId: string | null
+  /** El mecánico asignado a la OT de la nota. Null: sin nota, nota sin OT (pedido de taller) u OT todavía sin asignar. */
+  workOrderMechanicId: string | null
   /** Cuántas líneas de la OC o de la guía son de esta solicitud. */
   lines: number
 }
@@ -52,12 +58,14 @@ async function stakeholdersOfOrderItems(orderItemIds: readonly string[]): Promis
       noteId: mantPartsNotes.id,
       noteCode: mantPartsNotes.code,
       noteAuthorId: mantPartsNotes.requestedByUserId,
+      workOrderMechanicId: mantWorkOrders.assignedToUserId,
     })
     .from(purchaseOrderItems)
     .innerJoin(purchaseRequestItems, eq(purchaseRequestItems.id, purchaseOrderItems.requestItemId))
     .innerJoin(purchaseRequests, eq(purchaseRequests.id, purchaseRequestItems.requestId))
     .leftJoin(mantPartsNoteItems, eq(mantPartsNoteItems.id, purchaseRequestItems.partsNoteItemId))
     .leftJoin(mantPartsNotes, eq(mantPartsNotes.id, mantPartsNoteItems.noteId))
+    .leftJoin(mantWorkOrders, eq(mantWorkOrders.id, mantPartsNotes.workOrderId))
     .where(inArray(purchaseOrderItems.id, [...orderItemIds]))
     .orderBy(asc(purchaseRequests.code), asc(purchaseOrderItems.sortOrder), asc(purchaseOrderItems.id))
 
@@ -131,13 +139,45 @@ function dispatchTagOf(dispatch: OrderIssuedNotice["dispatch"], supplierName: st
 }
 
 /**
- * Quienes reciben la OC. Por la oficina: todos los que registran llegada a oficina (es el reparto de siempre, sin quien emite).
- * Directo a faena: los dueños de esa faena que reciben (sin quien emite ANTES de elegir nivel: si era el único local, el aviso
- * sube al siguiente en vez de perderse).
+ * Quienes esperan lo que lleva la OC: quien pidió cada solicitud y, si la línea viene de una nota de pedido, el autor de la
+ * nota y el mecánico de su OT. Sólo los que pueden registrar la recepción en esa faena: el aviso lleva a ese formulario, y a
+ * quien no puede abrirlo ya le llega «ya se compró» con el enlace a su solicitud o a su nota.
  */
-async function receiversOfOrder(order: { worksiteId: string; deliveryMode: string }, actorUserId: string): Promise<string[]> {
+async function requestersWaitingOnOrder(stakeholders: readonly Stakeholder[], worksiteId: string): Promise<Set<string>> {
+  const waiting = new Set<string>()
+  for (const stakeholder of stakeholders) {
+    for (const userId of [stakeholder.requesterId, stakeholder.noteAuthorId, stakeholder.workOrderMechanicId]) {
+      if (userId) waiting.add(userId)
+    }
+  }
+  if (waiting.size === 0) return waiting
+  const receivers = new Set(await getUserIdsWithPermissionForWorksite("receiving:register_faena", worksiteId))
+  return new Set([...waiting].filter((userId) => receivers.has(userId)))
+}
+
+/**
+ * Quienes reciben la OC. Por la oficina: todos los que registran llegada a oficina (es el reparto de siempre, sin quien emite).
+ *
+ * Directo a faena (F93): ya no son todos los titulares de `receiving:register_faena` de la faena. Son
+ *  1. quienes esperan la compra (`requestersWaitingOnOrder`), y
+ *  2. el dueño de recepción de la faena, si lo hay: el único titular del nivel que corresponde (locales de la faena, o
+ *     el global si no hay local). Si hay varios no se elige a dedo y ninguno recibe el aviso: la fila de «Mis pendientes»
+ *     sigue siendo de todos ellos, que es lo que ya los cubre.
+ * Sin quien emite en ninguno de los dos, y ANTES de elegir nivel en el segundo: si era el único local, el aviso sube al
+ * siguiente en vez de perderse.
+ */
+async function receiversOfOrder(
+  order: { worksiteId: string; deliveryMode: string },
+  actorUserId: string,
+  stakeholders: readonly Stakeholder[],
+): Promise<string[]> {
   if (order.deliveryMode === "directo_faena") {
-    return resolveWorksiteOwners("receive_faena", order.worksiteId, { excludeBeforeLevel: [actorUserId] })
+    const [waiting, owners] = await Promise.all([
+      requestersWaitingOnOrder(stakeholders, order.worksiteId),
+      resolveWorksiteOwners("receive_faena", order.worksiteId, { excludeBeforeLevel: [actorUserId] }),
+    ])
+    const faenaOwner = owners.length === 1 ? owners : []
+    return [...new Set([...waiting, ...faenaOwner])].filter((id) => id !== actorUserId)
   }
   const holders = await getUserIdsWithPermission("receiving:register_office")
   return holders.filter((id) => id !== actorUserId)
@@ -164,7 +204,8 @@ export async function notifyOrderIssued(notice: OrderIssuedNotice): Promise<void
     .from(purchaseOrderItems)
     .where(and(eq(purchaseOrderItems.purchaseOrderId, notice.orderId), ne(purchaseOrderItems.status, "cancelled")))
 
-  const receivers = await receiversOfOrder(order, notice.actorUserId)
+  const stakeholders = await stakeholdersOfOrderItems(items.map((item) => item.id))
+  const receivers = await receiversOfOrder(order, notice.actorUserId, stakeholders)
   if (receivers.length > 0) {
     await notifyManyUser(receivers, {
       type: "oc_sent",
@@ -178,7 +219,6 @@ export async function notifyOrderIssued(notice: OrderIssuedNotice): Promise<void
   }
 
   const arrival = order.estimatedDelivery ? ` Llega el ${formatDate(order.estimatedDelivery)}.` : ""
-  const stakeholders = await stakeholdersOfOrderItems(items.map((item) => item.id))
   await notifyStakeholders(stakeholders, notice.actorUserId, {
     type: "oc_created",
     dedupeScope: `oc-created:${notice.orderId}`,
