@@ -938,8 +938,10 @@ describe("detalle de la NP: etapa, llegado, usado, compras y libre en la faena",
     const detail = (await query.getPartsNote(jefe, note.noteId))!
     expect(detail.lines.map((line) => [line.stage, line.arrived, line.used])).toEqual([["en_compra", 0, 0], ["pedido", 0, 0], ["pedido", 0, 0], ["en_bodega", 2, 0]])
     expect(detail.lines[0]?.purchases).toEqual([{
-      requestItemId: live.itemId, requestId: live.requestId, requestCode: live.requestCode, status: "in_purchase_order", orderId: expect.any(String), orderCode: live.orderCode,
+      requestItemId: live.itemId, requestId: live.requestId, requestCode: live.requestCode, status: "in_purchase_order", requestStatus: "submitted", orderId: expect.any(String), orderCode: live.orderCode,
     }])
+    // F111: la ficha necesita el estado de la solicitud para rotular «Cancelada» lo que se canceló (y no «Rechazado»).
+    expect(detail.lines[2]?.purchases).toMatchObject([{ status: "approved", requestStatus: "cancelled" }])
     expect(detail.lines[3]).toMatchObject({ productId: bolt, productName: "Perno", freeInWorksite: 3 })
     // Ninguna línea está pendiente y una ya llegó a la faena mientras la primera espera su compra: la NP está recibida parcial
     // (pestaña «En recepción», no «Cerradas») y ninguna cuenta como pendiente.

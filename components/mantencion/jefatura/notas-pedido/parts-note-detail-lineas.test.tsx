@@ -32,7 +32,7 @@ describe("PartsNoteDetailView: líneas", () => {
         lines: [
           noteLine({
             resolution: "en_compra", stage: "en_bodega", arrived: 2, used: 1,
-            purchases: [{ requestItemId: "ri-1", requestId: "req-1", requestCode: "REP-0007", status: "purchased", orderId: "ord-1", orderCode: "OC-2026-0100" }],
+            purchases: [{ requestItemId: "ri-1", requestId: "req-1", requestCode: "REP-0007", status: "purchased", requestStatus: "in_purchasing", orderId: "ord-1", orderCode: "OC-2026-0100" }],
           }),
           noteLine({ id: "i2", description: "Correa", resolution: "rechazada", resolutionReason: "Ya hay en la faena", stage: "rechazado", resolvedByName: "Ana Pérez", resolvedAt: "2026-11-21T10:00:00.000Z", productId: null, freeInWorksite: null }),
         ],
@@ -70,6 +70,29 @@ describe("PartsNoteDetailView: líneas", () => {
     const [first, second] = lineItems().map((item) => within(item))
     expect(first!.getByText(returned)).toBeTruthy()
     expect(second!.queryByText(/Vuelve a pendiente/)).toBeNull()
+  })
+
+  // F111: al cancelar una solicitud sus ítems quedan «rechazados» en la base; la ficha dice «Cancelada», que es lo que pasó.
+  it("F111: la compra cuya solicitud se canceló se rotula «Cancelada», no «Rechazado»; un ítem rechazado en una solicitud viva sigue «Rechazado»", () => {
+    view({
+      note: noteDetail({
+        lines: [
+          noteLine({
+            id: "i1", description: "Filtro de aceite", resolution: "pendiente",
+            purchases: [{ requestItemId: "ri-1", requestId: "req-1", requestCode: "REP-0007", status: "rejected", requestStatus: "cancelled", orderId: null, orderCode: null }],
+          }),
+          noteLine({
+            id: "i2", description: "Correa", resolution: "pendiente", productId: null, freeInWorksite: null,
+            purchases: [{ requestItemId: "ri-2", requestId: "req-2", requestCode: "REP-0008", status: "rejected", requestStatus: "in_purchasing", orderId: null, orderCode: null }],
+          }),
+        ],
+      }),
+    })
+    const [cancelled, rejected] = lineItems().map((item) => within(item))
+    expect(cancelled!.getByText("Cancelada")).toBeTruthy()
+    expect(cancelled!.queryByText("Rechazado")).toBeNull()
+    expect(rejected!.getByText("Rechazado")).toBeTruthy()
+    expect(rejected!.queryByText("Cancelada")).toBeNull()
   })
 
   it("NAV-7: cada línea del catálogo enlaza a Bodega, filtrada por su producto y por la faena de la OT", () => {
@@ -114,7 +137,7 @@ describe("PartsNoteDetailView: líneas", () => {
   it("sin permiso de solicitudes ni de compras, los códigos son texto", () => {
     view({
       canOpenRequests: false, canOpenOrders: false,
-      note: noteDetail({ lines: [noteLine({ resolution: "en_compra", stage: "en_compra", purchases: [{ requestItemId: "ri-1", requestId: "req-1", requestCode: "REP-0007", status: "approved", orderId: "ord-1", orderCode: "OC-2026-0100" }] })] }),
+      note: noteDetail({ lines: [noteLine({ resolution: "en_compra", stage: "en_compra", purchases: [{ requestItemId: "ri-1", requestId: "req-1", requestCode: "REP-0007", status: "approved", requestStatus: "in_purchasing", orderId: "ord-1", orderCode: "OC-2026-0100" }] })] }),
     })
     expect(screen.getByText("REP-0007")).toBeTruthy()
     expect(screen.getByText("OC-2026-0100")).toBeTruthy()

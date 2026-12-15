@@ -122,7 +122,10 @@ function Line({ note, line, canAct, inHeader, buyHref, canOpenRequests, canOpenO
             <li key={purchase.requestItemId} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
               <span className="text-xs text-[var(--color-text-muted)]">Solicitud</span>
               <CodeLink href={canOpenRequests ? `/solicitudes/${purchase.requestId}` : null}>{purchase.requestCode}</CodeLink>
-              <StateBadge state={purchase.status} entity="item" size="sm" />
+              {/* Al cancelar una solicitud sus ítems quedan «rechazados» en la base: la compra se dice «Cancelada», que es lo que pasó (F111). */}
+              {purchase.requestStatus === "cancelled"
+                ? <StateBadge state="cancelled" entity="request" size="sm" />
+                : <StateBadge state={purchase.status} entity="item" size="sm" />}
               {purchase.orderCode && (
                 <>
                   <span className="text-xs text-[var(--color-text-muted)]">OC</span>

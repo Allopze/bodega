@@ -117,6 +117,25 @@ describe("PartsNoteDetailView: estado, historial y notas sin OT", () => {
     expect(items[0]!.querySelector("time")?.getAttribute("datetime")).toBe("2026-11-20T15:00:00.000Z")
   })
 
+  // F111: el motivo de la cancelación ya trae su «Motivo:» dentro; el historial no le antepone otro.
+  it("F111: el evento de una solicitud cancelada muestra un solo «Motivo», y uno sin rótulo lo recibe", () => {
+    const returned = "Vuelve a pendiente: se canceló la solicitud REP-2026-0001 que la compraba. Motivo: El repuesto no se consigue"
+    view({
+      note: noteDetail({
+        status: "aceptada",
+        events: [
+          { id: "e5", kind: "transicion" as const, fromStatus: "en_gestion" as const, toStatus: "aceptada" as const, reason: returned, actorName: "Ana Pérez", itemDescription: null, createdAt: "2026-11-23T09:00:00.000Z" },
+          ...events.slice(2, 3),
+        ],
+      }),
+    })
+    const [cancelled, plain] = within(screen.getByRole("list", { name: "Historial de la nota" })).getAllByRole("listitem")
+    expect(cancelled!.textContent).toContain(returned)
+    expect(cancelled!.textContent!.match(/Motivo:/g)).toHaveLength(1)
+    expect(plain!.textContent!.match(/Motivo:/g)).toHaveLength(1)
+    expect(plain!.textContent).toContain("Motivo: Falta confirmar el equipo")
+  })
+
   it("una nota en espera muestra el motivo de la espera, y quien la administra lee que se acepta para seguir", () => {
     view({ note: noteDetail({ status: "en_espera", holdReason: "Falta confirmar el equipo" }) })
     expect(screen.getByText("Esta nota está en espera")).toBeTruthy()

@@ -146,7 +146,7 @@ export async function loadLineStates(refs: readonly NoteLineRef[], client: Reade
       stage: lineStage({ resolution: ref.resolution, arrived, purchases: liveness }),
       arrived,
       used: used.get(ref.id) ?? 0,
-      purchases: rows.map(({ requestItemId, requestId, requestCode, status, orderId, orderCode }) => ({ requestItemId, requestId, requestCode, status, orderId, orderCode })),
+      purchases: rows.map(({ requestItemId, requestId, requestCode, status, requestStatus, orderId, orderCode }) => ({ requestItemId, requestId, requestCode, status, requestStatus, orderId, orderCode })),
       liveness,
       productId: productOf(ref),
     })
