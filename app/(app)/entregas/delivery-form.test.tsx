@@ -23,17 +23,23 @@ vi.mock("./actions", () => ({
 // El lienzo de la firma depende de canvas, que jsdom no trae: aquí sólo importa
 // que el formulario pida la firma y la deje pasar cuando está completa.
 vi.mock("@/components/prevention/signature-capture", () => ({
-  SignatureCapture: ({ title, onChange }: { title: string; onChange?: (value: unknown) => void }) => (
+  SignatureCapture: ({ title, onChange, onSignerNameChange }: {
+    title: string
+    onChange?: (value: unknown) => void
+    onSignerNameChange?: (signerName: string) => void
+  }) => (
     <div>
       <p>{title}</p>
       <button type="button" onClick={() => onChange?.({ method: "no_pudo_firmar", signerName: "Andrea Rojas", unableReason: "Sin lápiz" })}>Completar firma</button>
+      {/* F92: el captador real informa el nombre escrito; con él vacío, onChange entrega null aunque haya firma. */}
+      <button type="button" onClick={() => { onSignerNameChange?.(""); onChange?.(null) }}>Borrar nombre</button>
     </div>
   ),
 }))
 
 vi.mock("@/components/ui/submit-button", () => ({
-  SubmitButton: ({ label, disabled }: { label: string; disabled?: boolean }) => (
-    <button type="submit" disabled={disabled}>{label}</button>
+  SubmitButton: ({ label, disabled, "aria-describedby": describedBy }: { label: string; disabled?: boolean; "aria-describedby"?: string }) => (
+    <button type="submit" disabled={disabled} aria-describedby={describedBy}>{label}</button>
   ),
 }))
 
@@ -760,11 +766,72 @@ describe("DeliveryForm — firma de la persona y carga inicial (PER-09, FR-14)",
   it("F68: junto al botón apagado dice que falta la firma y deja de decirlo al completarla", () => {
     render(<DeliveryForm {...baseProps} />)
     // Sin EPP en la entrega no se pide firma, así que tampoco se avisa que falta.
-    expect(screen.queryByText("Falta la firma de quien recibe")).toBeNull()
+    expect(screen.queryByText("Falta la firma")).toBeNull()
     addHelmetFor()
-    expect(screen.getByText("Falta la firma de quien recibe")).toBeDefined()
+    expect(screen.getByText("Falta la firma")).toBeDefined()
     fireEvent.click(screen.getByRole("button", { name: "Completar firma" }))
-    expect(screen.queryByText("Falta la firma de quien recibe")).toBeNull()
+    expect(screen.queryByText("Falta la firma")).toBeNull()
+  })
+
+  describe("F92: el pie nombra exactamente lo que falta y el botón apagado remite a ese motivo", () => {
+    const register = () => screen.getByRole("button", { name: "Registrar entrega" })
+    /** El texto al que apunta `aria-describedby` del botón: lo que lee quien usa lector de pantalla. */
+    const reason = () => {
+      const id = register().getAttribute("aria-describedby")
+      return id ? document.getElementById(id)?.textContent : undefined
+    }
+
+    it("sin trabajador dice que falta elegir al trabajador, aunque ya haya EPP en la entrega", () => {
+      render(<DeliveryForm {...baseProps} />)
+      expect(register()).toBeDisabled()
+      expect(reason()).toBe("Falta elegir al trabajador")
+      // Con un EPP y sin trabajador no es «la firma» lo que falta: el nombre del firmante sale del trabajador.
+      fireEvent.change(screen.getAllByTestId("select")[2]!, { target: { value: "fam-helmet" } })
+      fireEvent.change(screen.getByLabelText("Cantidad (máx. 4 unidades)"), { target: { value: "1" } })
+      fireEvent.click(screen.getByRole("button", { name: "Agregar" }))
+      expect(reason()).toBe("Falta elegir al trabajador")
+      expect(screen.queryByText("Falta la firma")).toBeNull()
+    })
+
+    it("con trabajador y sin productos dice que falta agregar un producto", () => {
+      render(<DeliveryForm {...baseProps} />)
+      fireEvent.change(screen.getAllByTestId("select")[0]!, { target: { value: "worker-1" } })
+      expect(register()).toBeDisabled()
+      expect(reason()).toBe("Falta agregar un producto")
+    })
+
+    it("con el nombre de quien firma vacío dice que falta el nombre y no la firma", () => {
+      render(<DeliveryForm {...baseProps} />)
+      addHelmetFor()
+      expect(reason()).toBe("Falta la firma")
+      fireEvent.click(screen.getByRole("button", { name: "Borrar nombre" }))
+      expect(register()).toBeDisabled()
+      expect(reason()).toBe("Falta el nombre de quien firma")
+    })
+
+    it("una cantidad en cero se nombra con el producto", () => {
+      render(<DeliveryForm {...baseProps} />)
+      addHelmetFor()
+      fireEvent.click(screen.getByRole("button", { name: "Completar firma" }))
+      expect(register()).not.toBeDisabled()
+      expect(register()).not.toHaveAttribute("aria-describedby")
+      fireEvent.change(screen.getByLabelText("Cantidad de Casco"), { target: { value: "0" } })
+      expect(register()).toBeDisabled()
+      expect(reason()).toBe("Falta la cantidad de Casco")
+    })
+
+    it("un canje a medias se nombra con el producto", () => {
+      const { container } = render(<DeliveryForm {...baseProps} />)
+      addHelmetFor()
+      fireEvent.click(screen.getByRole("button", { name: "Completar firma" }))
+      fireEvent.click(screen.getByLabelText("Retirar EPP usado al entregar Casco"))
+      expect(register()).not.toBeDisabled()
+      // El canje abre con producto, cantidad y motivo precargados: quitar el motivo lo deja a medias.
+      const reasonSelect = [...container.querySelectorAll("select")].find((select) => select.querySelector("option[value='desgastado']"))!
+      fireEvent.change(reasonSelect, { target: { value: "" } })
+      expect(register()).toBeDisabled()
+      expect(reason()).toBe("Completa el EPP usado que se retira de Casco: producto, cantidad y motivo")
+    })
   })
 
   it("una entrega sin EPP no pide firma", () => {

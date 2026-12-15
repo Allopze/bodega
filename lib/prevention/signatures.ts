@@ -113,6 +113,9 @@ export const SIGNATURE_PRESENCE_NOTICE =
 
 export const MIN_UNABLE_REASON_LENGTH = 5
 
+/** Largo mínimo del nombre de quien firma: bajo esto la firma no está completa (lo pide el servidor y lo mide el captador). */
+export const MIN_SIGNER_NAME_LENGTH = 3
+
 const STORAGE_PATH = /^storage\/signature-evidence\/[A-Za-z0-9_-]+\.(png|jpe?g|pdf|webp)$/
 const SHA256 = /^[0-9a-f]{64}$/
 
@@ -120,18 +123,18 @@ const SHA256 = /^[0-9a-f]{64}$/
 export const signatureCaptureSchema = z.discriminatedUnion("method", [
   z.object({
     method: z.literal("pantalla"),
-    signerName: z.string().trim().min(3, "Escribe el nombre de quien firma."),
+    signerName: z.string().trim().min(MIN_SIGNER_NAME_LENGTH, "Escribe el nombre de quien firma."),
     imagePath: z.string().regex(STORAGE_PATH, "La firma no quedó guardada. Vuelve a firmar."),
     imageSha256: z.string().regex(SHA256, "La firma no quedó guardada. Vuelve a firmar."),
   }),
   z.object({
     method: z.literal("papel"),
-    signerName: z.string().trim().min(3, "Escribe el nombre de quien firma."),
+    signerName: z.string().trim().min(MIN_SIGNER_NAME_LENGTH, "Escribe el nombre de quien firma."),
     paperEvidencePath: z.string().regex(STORAGE_PATH, "Sube el escaneo o la foto del impreso firmado."),
   }),
   z.object({
     method: z.literal("no_pudo_firmar"),
-    signerName: z.string().trim().min(3, "Escribe el nombre de quien debía firmar."),
+    signerName: z.string().trim().min(MIN_SIGNER_NAME_LENGTH, "Escribe el nombre de quien debía firmar."),
     unableReason: z.string().trim().min(MIN_UNABLE_REASON_LENGTH, "Explica por qué no pudo firmar."),
   }),
 ])

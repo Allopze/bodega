@@ -35,13 +35,19 @@ export function permitAstLists(source: PermitAstSource) {
 /** Lo que se muestra antes del botón: pocos, para que se lea en el teléfono. */
 export const AST_ACK_PREVIEW_MAX = 5
 
+/**
+ * Peligros y controles para la pantalla de acuse: los primeros `AST_ACK_PREVIEW_MAX` de cada uno y, aparte, TODO el resto.
+ * F97: antes el resto se descartaba y sólo quedaba su cuenta («y 3 más en el permiso»), pero el acuse se ata al AST completo
+ * (`permitAstDigest`): quien acusa recibo debe poder leer todo lo que declara haber recibido. La defensa ante datos raros es la
+ * misma de siempre (`permitAstLists`: sólo textos no vacíos y sin repetidos): se recorta la vista, no la lectura.
+ */
 export function permitAstPreview(source: PermitAstSource) {
   const { hazards, controls } = permitAstLists(source)
   return {
     hazards: hazards.slice(0, AST_ACK_PREVIEW_MAX),
     controls: controls.slice(0, AST_ACK_PREVIEW_MAX),
-    hiddenHazards: Math.max(0, hazards.length - AST_ACK_PREVIEW_MAX),
-    hiddenControls: Math.max(0, controls.length - AST_ACK_PREVIEW_MAX),
+    moreHazards: hazards.slice(AST_ACK_PREVIEW_MAX),
+    moreControls: controls.slice(AST_ACK_PREVIEW_MAX),
   }
 }
 

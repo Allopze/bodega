@@ -2,6 +2,7 @@ import { notFound } from "next/navigation"
 import { getPermitCrewAckPublicView } from "@/lib/services/prevention-ack-public"
 import { ackTokenExpiry, checkPreventionAckToken, PREVENTION_ACK_EXPIRED_MESSAGE } from "@/lib/services/prevention-ack-token"
 import { formatDate } from "@/lib/utils"
+import { AstList } from "./ast-list"
 import { PublicAcknowledgementForm } from "./ack-form"
 
 export const dynamic = "force-dynamic"
@@ -22,19 +23,6 @@ export const dynamic = "force-dynamic"
  * botón—, igual que el formulario público de PPA: quien la abre está en
  * terreno, con el teléfono, y no tiene contexto de la plataforma.
  */
-function AstList({ title, items, hidden }: { title: string; items: string[]; hidden: number }) {
-  if (items.length === 0) return null
-  return (
-    <div className="mt-3">
-      <h2 className="text-sm font-semibold text-(--color-text)">{title}</h2>
-      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-(--color-text)">
-        {items.map((item) => <li key={item}>{item}</li>)}
-      </ul>
-      {hidden > 0 && <p className="mt-1 text-xs text-(--color-text-muted)">y {hidden} más en el permiso; pídelo a tu supervisor.</p>}
-    </div>
-  )
-}
-
 export default async function PublicAcknowledgementPage({
   params,
 }: {
@@ -79,8 +67,8 @@ export default async function PublicAcknowledgementPage({
         <p className="text-sm text-(--color-text)">
           <span className="text-(--color-text-muted)">Trabajador:</span> {view.workerName}
         </p>
-        <AstList title="Peligros de la tarea" items={view.ast.hazards} hidden={view.ast.hiddenHazards} />
-        <AstList title="Cómo nos cuidamos (controles)" items={view.ast.controls} hidden={view.ast.hiddenControls} />
+        <AstList title="Peligros de la tarea" items={view.ast.hazards} more={view.ast.moreHazards} moreLabel="Ver todos los peligros" />
+        <AstList title="Cómo nos cuidamos (controles)" items={view.ast.controls} more={view.ast.moreControls} moreLabel="Ver todos los controles" />
         <PublicAcknowledgementForm
           kind={view.kind}
           targetId={view.targetId}

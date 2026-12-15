@@ -281,7 +281,7 @@ export function PpaRiskControlsStep({
       <section className="flex flex-col gap-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4">
         <h2 className="text-base font-semibold">Para, Piensa y Actúa</h2>
         <p className="text-xs text-[var(--color-text-muted)]">
-          Obligatorias para tareas críticas. Responde con detalle.
+          Obligatorias para tareas críticas. Responde con detalle: si falta alguna, igual puedes continuar, pero el trabajo se detiene hasta resolverlo.
         </p>
         {complementarias.map((question) => (
           <Field key={question.key} label={question.label} htmlFor={`comp-${question.key}`}>

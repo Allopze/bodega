@@ -29,6 +29,14 @@ describe("PpaRiskControlsStep (lenguaje de terreno)", () => {
     expect(screen.getByText(/igual puedes continuar/)).toBeTruthy()
     expect(screen.queryByText(/Tengo todos los controles/)).toBeNull()
   })
+  it("F96: en una tarea crítica dice que las preguntas son obligatorias pero que igual se puede continuar", () => {
+    renderStep({
+      isCriticalTask: true,
+      complementarias: [{ key: "peligroCritico", label: "¿Cuál es el peligro más crítico de la tarea que realizarás?" }],
+    })
+    expect(screen.getByText("Para, Piensa y Actúa")).toBeTruthy()
+    expect(screen.getByText(/Obligatorias para tareas críticas.*igual puedes continuar, pero el trabajo se detiene/)).toBeTruthy()
+  })
   it("las preguntas de riesgo no usan «peligro no controlado»", () => {
     renderStep()
     expect(screen.getByText("¿Hay algo peligroso que todavía no está resuelto?")).toBeTruthy()
