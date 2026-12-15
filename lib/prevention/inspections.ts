@@ -1188,14 +1188,21 @@ export function assessEnrichmentCoverage(items: InspectionItemSpec[]): Enrichmen
 
 /** Largo mínimo de la «Acción correctiva» al derivar un hallazgo a CAPA (el del formulario y el del servidor). */
 export const CAPA_ACTION_MIN_LENGTH = 10
+/** Largo máximo de la «Acción correctiva» (el del formulario y el del servidor). */
+const CAPA_ACTION_MAX_LENGTH = 3000
 
 /**
- * M17: la «Acción correctiva» de la CAPA parte con la medida que el hallazgo ya traía (la del ítem o la del catálogo), si
- * alcanza como texto de una acción. Vacía si el hallazgo no trae nada razonable: se escribe a mano, como siempre.
+ * M17: la «Acción correctiva» de la CAPA parte con algo que el hallazgo ya traía, si alcanza como texto de una acción:
+ * - la medida inmediata (la del ítem o la del catálogo), tal cual; o
+ * - si no hay, una acción derivada mínima del propio hallazgo: «Corregir: <ítem> — <observación>». Los hallazgos de
+ *   checklist no traen medida inmediata, pero su descripción ya es «<ítem> — <observación>» (`deriveFindings`).
+ * Vacía si el hallazgo no trae texto útil: se escribe a mano, como siempre. La persona siempre puede cambiarla.
  */
-export function capaActionFromFinding(finding: { immediateMeasure?: string | null }): string {
-  const text = finding.immediateMeasure?.trim() ?? ""
-  return text.length >= CAPA_ACTION_MIN_LENGTH ? text : ""
+export function capaActionFromFinding(finding: { immediateMeasure?: string | null; description?: string | null }): string {
+  const measure = finding.immediateMeasure?.trim() ?? ""
+  if (measure.length >= CAPA_ACTION_MIN_LENGTH) return measure
+  const description = finding.description?.trim() ?? ""
+  return description.length >= CAPA_ACTION_MIN_LENGTH ? `Corregir: ${description}`.slice(0, CAPA_ACTION_MAX_LENGTH) : ""
 }
 
 export function addDays(date: string, days: number): string {

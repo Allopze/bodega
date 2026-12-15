@@ -14,6 +14,10 @@
  *
  * Datos reservados (F90): las declaraciones, la entrevista y la DIAT/DIEP viven tras el velo de datos reservados; sus
  * filas exigen también `view_sensitive` (`WORK_QUEUE_ALSO_REQUIRED`), igual que el aviso de traspaso.
+ *
+ * Quien es sólo del comité (F106): el rol `cphs` trae `incidents:investigate` de fábrica, pero su parte es la reunión
+ * post accidente y el seguimiento (etapa 7). El informe preliminar y la investigación no se le ofrecen como tarea
+ * (`COMMITTEE_ONLY_SKIPPED_ACTIONS`, `work-queue-eligibility.ts`); el criterio es el de `isCommitteeMemberView`.
  */
 import type { Session } from "next-auth"
 import { inArray, sql, type SQL } from "drizzle-orm"
@@ -27,9 +31,10 @@ import {
   preventionIncidents,
   worksites,
 } from "@/db/schema"
+import { isCommitteeMemberView } from "@/lib/prevention/incident-committee-view"
 import { DEFAULT_RE20_SLA_POLICY, INCIDENT_EVENT_LABELS, re20ApplicableTaskIds, type Re20SlaPolicy } from "@/lib/prevention/incidents"
 import type { OperationalSourceBranch } from "./operational-work-queue"
-import { canActOnQueueSource } from "./work-queue-eligibility"
+import { canActOnQueueSource, COMMITTEE_ONLY_SKIPPED_ACTIONS } from "./work-queue-eligibility"
 
 const incident = preventionIncidents
 const EVENT_TYPES = Object.keys(INCIDENT_EVENT_LABELS)
@@ -160,30 +165,40 @@ export function incidentsSourceBranches(
   }
 
   if (canActOnQueueSource(permissions, "incident_work")) {
+    // F106: el integrante sólo del comité no recibe el preliminar ni la investigación; sí la difusión y el seguimiento (etapa 7).
+    const committeeOnly = isCommitteeMemberView({
+      roles: session.user.roles ?? [],
+      canTriage: canActOnQueueSource(permissions, "incident_triage"),
+      canReviewQuality: canActOnQueueSource(permissions, "incident_quality"),
+    })
     // Etapas 1, 4, 6 y 7 del expediente. La investigación espera al preliminar: sus plazos cuentan desde él.
-    branches.push(
-      stepBranch(inScope, {
+    const steps: Step[] = [
+      {
         action: "preliminar", stage: "preliminar", title: "Informe preliminar de", status: "Preliminar pendiente",
         cta: "Completar preliminar", where: anyPending(["notify", "preliminary_report"]), due: DUE.preliminar,
-      }),
-      stepBranch(inScope, {
+      },
+      {
         action: "investigacion", stage: "investigacion", title: "Investigar", status: "Investigación pendiente",
         cta: "Investigar", where: sql`${taskDone("preliminary_report")} AND ${anyPending(["definitive_report"])}`,
         due: DUE.investigacion,
-      }),
+      },
       // La difusión se prepara cuando la calidad aprobó el informe y nadie la ha marcado todavía.
-      stepBranch(inScope, {
+      {
         action: "difusion", stage: "difusion", title: "Difundir lo aprendido de", status: "Difusión pendiente",
         cta: "Preparar difusión", afterClose: true, due: DUE.difusion,
         where: sql`${latestReviewApproves} AND ${anyPending(["diffusion"])} AND NOT EXISTS (
           SELECT 1 FROM ${preventionIncidentShiftDiffusions} d WHERE d.incident_id = ${incident.id})`,
-      }),
-      stepBranch(inScope, {
+      },
+      {
         action: "seguimiento", stage: "seguimiento", title: "Seguimiento de", status: "Seguimiento pendiente",
         cta: "Registrar seguimiento", afterClose: true,
         where: sql`${taskDone("definitive_report")} AND ${anyPending(["accident_followup", "effectiveness_verification"])}`,
-      }),
-    )
+      },
+    ]
+    for (const step of steps) {
+      if (committeeOnly && COMMITTEE_ONLY_SKIPPED_ACTIONS.includes(step.action)) continue
+      branches.push(stepBranch(inScope, step))
+    }
   }
 
   if (canActOnQueueSource(permissions, "incident_declarations")) {

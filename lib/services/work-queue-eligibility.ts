@@ -229,6 +229,16 @@ export const WORK_QUEUE_ALSO_REQUIRED: Partial<Record<WorkQueueSource, readonly 
 }
 
 /**
+ * F106: los pasos del equipo investigador que quien es sólo del comité (`isCommitteeMemberView`: rol `cphs` sin triage ni
+ * revisión de calidad) no recibe como fila de `incident_work`. El rol trae `prevention:incidents:investigate` de fábrica
+ * —el permiso con que se abre la rama—, pero su parte es la reunión post accidente y el seguimiento (etapa 7): el informe
+ * preliminar y la investigación no se le ofrecen. El aviso «Te toca» de las mismas dos etapas tampoco le llega
+ * (`COMMITTEE_ONLY_SKIPPED_TASKS`, `lib/prevention/incident-handoff.ts`); `work-queue-eligibility-guard.test.ts` los alinea.
+ * Son claves de acción de `operational-work-queue-incidents.ts`; el permiso del rol no cambia.
+ */
+export const COMMITTEE_ONLY_SKIPPED_ACTIONS: readonly string[] = ["preliminar", "investigacion"]
+
+/**
  * ¿Esta sesión puede completar lo que la rama promete?
  *
  * `permissions` es la lista efectiva de la sesión. Se comprueba sólo el permiso

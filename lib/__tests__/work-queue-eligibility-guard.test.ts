@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest"
 import { QUEUE_OWNER_RULES } from "@/lib/mantencion/queue-owners"
 import { NOTICE_OWNER_RULES } from "@/lib/services/notification-owners"
 import { CORRECTION_OWNER_RULES } from "@/lib/services/mantencion/requests/notifications"
-import { INCIDENT_TASK_HANDOFF } from "@/lib/prevention/incident-handoff"
-import { WORK_QUEUE_ACTION_PERMISSIONS, WORK_QUEUE_ALSO_REQUIRED } from "@/lib/services/work-queue-eligibility"
+import { COMMITTEE_ONLY_SKIPPED_TASKS, INCIDENT_TASK_HANDOFF } from "@/lib/prevention/incident-handoff"
+import { COMMITTEE_ONLY_SKIPPED_ACTIONS, WORK_QUEUE_ACTION_PERMISSIONS, WORK_QUEUE_ALSO_REQUIRED } from "@/lib/services/work-queue-eligibility"
 
 const queuePermissions = new Set(Object.values(WORK_QUEUE_ACTION_PERMISSIONS).flat())
 
@@ -86,6 +86,26 @@ describe("elegibilidad de la cola", () => {
   it("la fila del caso reservado pide investigar y ver, igual que la pantalla del caso", () => {
     expect(WORK_QUEUE_ACTION_PERMISSIONS.reserved_case).toEqual(["prevention:reserved_case:investigate"])
     expect(WORK_QUEUE_ALSO_REQUIRED.reserved_case).toEqual(["prevention:reserved_case:view"])
+  })
+
+  // F106: el rol del comité trae `incidents:investigate` de fábrica y con él se abre la rama «incident_work», pero su parte es
+  // la etapa 7. La fila y el aviso «Te toca» del preliminar y de la investigación no le llegan; los dos lados lo dicen igual.
+  it("lo que la cola no ofrece a quien es sólo del comité y lo que el aviso «Te toca» no le manda son las mismas etapas, y no son las suyas", () => {
+    const investigate = NOTICE_OWNER_RULES.incidents_investigate.permission
+    expect(WORK_QUEUE_ACTION_PERMISSIONS.incident_work).toEqual([investigate])
+    // Mismas etapas del expediente en la cola y en el aviso: la fila `preliminar` es la etapa `preliminar`, y así la otra.
+    const skippedStages = COMMITTEE_ONLY_SKIPPED_TASKS.map((task) => INCIDENT_TASK_HANDOFF[task].stage)
+    expect([...skippedStages].sort()).toEqual([...COMMITTEE_ONLY_SKIPPED_ACTIONS].sort())
+    // Son tareas del equipo investigador (las resuelve quien tiene `investigate`).
+    for (const task of COMMITTEE_ONLY_SKIPPED_TASKS) expect(INCIDENT_TASK_HANDOFF[task].rule, task).toBe("incidents_investigate")
+    // Lo del comité (`cphs:manage`: reunión y seguimiento) sigue llegándole, en la cola y en el aviso.
+    const committee = Object.entries(INCIDENT_TASK_HANDOFF).filter(([, handoff]) => handoff.rule === "cphs_manage")
+    expect(committee.length).toBeGreaterThan(0)
+    for (const [task, handoff] of committee) {
+      expect(COMMITTEE_ONLY_SKIPPED_TASKS as readonly string[], task).not.toContain(task)
+      expect(COMMITTEE_ONLY_SKIPPED_ACTIONS, task).not.toContain(handoff.stage)
+    }
+    expect(COMMITTEE_ONLY_SKIPPED_ACTIONS).not.toContain("reunion")
   })
 
   it("el traspaso de declaraciones, entrevista y DIAT usa las reglas de dos permisos; el resto del RE-20 no cambia", () => {

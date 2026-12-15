@@ -121,9 +121,11 @@ export function ImportTemplateDialog({ importable, templates, documentSources }:
           <DialogHeader>
             <DialogTitle>Incorporar nueva versión como borrador</DialogTitle>
             <DialogDescription>
-              {/* F33: un anexo oficial exige que OTRA persona contraste la transcripción con el papel (la paridad): quien la incorpora no puede. */}
+              {/* F33: un anexo oficial exige que OTRA persona contraste la transcripción con el papel (la paridad): quien la incorpora no puede.
+                  F109: el aviso a quienes pueden sale al incorporar con la planilla vinculada o al vincularla después (`notifyTemplateParityPending`):
+                  sin planilla en la Biblioteca (`noMatch`) no sale ninguno todavía, y decir «les avisamos» sería falso. */}
               {definition?.needsOfficialSource
-                ? "Se crea como borrador: todavía no puede programarse ni ejecutarse. Para habilitarla, otra persona con permiso de aprobación contrasta la transcripción con la planilla oficial y la aprueba; no puedes ser tú, que la incorporas. Les avisamos a quienes pueden."
+                ? `Se crea como borrador: todavía no puede programarse ni ejecutarse. Para habilitarla, otra persona con permiso de aprobación contrasta la transcripción con la planilla oficial y la aprueba; no puedes ser tú, que la incorporas. ${gate.noMatch ? "Les avisaremos cuando vincules la planilla oficial." : "Les avisamos a quienes pueden."}`
                 : "Se crea como borrador: todavía no puede programarse ni ejecutarse. Para habilitarla, alguien con permiso de aprobación —puedes ser tú— la revisa y la aprueba."}
             </DialogDescription>
           </DialogHeader>
