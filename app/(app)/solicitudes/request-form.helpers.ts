@@ -21,9 +21,17 @@ import { addBusinessDays } from "@/lib/prevention/miper/business-days"
  */
 const SUGGESTED_BUSINESS_DAYS: Readonly<Record<string, number>> = { normal: 7, high: 3, critical: 1 }
 
-/** Fecha requerida sugerida: hoy (hora de Chile) más el plazo de la urgencia, en días hábiles. */
+/**
+ * Fecha requerida sugerida: hoy (hora de Chile) más el plazo de la urgencia, en
+ * días hábiles. Es sólo una ayuda: si `today` no es una fecha válida devuelve ""
+ * y la persona la escribe, en vez de tumbar el formulario al abrirlo.
+ */
 export function suggestedRequiredDate(urgency: string, today: string = todayInChile()): string {
-  return addBusinessDays(today, SUGGESTED_BUSINESS_DAYS[urgency] ?? SUGGESTED_BUSINESS_DAYS.normal!)
+  try {
+    return addBusinessDays(today, SUGGESTED_BUSINESS_DAYS[urgency] ?? SUGGESTED_BUSINESS_DAYS.normal!)
+  } catch {
+    return ""
+  }
 }
 
 /**

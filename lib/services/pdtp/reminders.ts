@@ -573,7 +573,14 @@ export async function runPdtpSignaturePendingReminders(asOf = new Date()): Promi
   }
 
   for (const item of pending) {
-    const step = signatureBucketFor(item.updatedAt, asOf)
+    let step: SignatureBucket | null
+    try {
+      step = signatureBucketFor(item.updatedAt, asOf)
+    } catch (err) {
+      // Una fecha ilegible en un registro no debe silenciar a los demás.
+      logger.error({ err, entityType: item.entityType, entityId: item.entityId }, "[pdtp-firma-pendiente] No se pudo medir la espera del registro.")
+      continue
+    }
     if (!step) continue
 
     let recipients: string[]

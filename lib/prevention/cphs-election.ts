@@ -9,6 +9,7 @@
  */
 import { addBusinessDays, businessDaysBetween } from "@/lib/prevention/miper/business-days"
 import { addDaysToPlainDate } from "@/lib/utils"
+import { isCivilDate } from "@/lib/validation/dates"
 
 export const DT_REGISTRATION_BUSINESS_DAYS = 15
 export const DT_REGISTRATION_LEGAL_BASIS = "Plazo legal: 15 días hábiles desde la elección (art. 36 DS 44)."
@@ -18,10 +19,8 @@ export const ORIENTATION_COURSE_MONTHS = 6
 export const ORIENTATION_COURSE_LEGAL_BASIS = "Plazo legal: durante el primer semestre del mandato (art. 32 DS 44)."
 export const ORIENTATION_COURSE_WARNING_DAYS = 30
 
-const PLAIN_DATE = /^\d{4}-\d{2}-\d{2}$/
-
 function assertPlainDate(value: string): void {
-  if (!PLAIN_DATE.test(value)) throw new Error(`Fecha inválida: ${value}`)
+  if (!isCivilDate(value)) throw new Error(`Fecha inválida: ${value}`)
 }
 
 function addDays(plainDate: string, days: number): string {
@@ -53,21 +52,48 @@ export function dtRegistrationDueOn(heldOn: string): string {
   return addBusinessDays(heldOn, DT_REGISTRATION_BUSINESS_DAYS)
 }
 
-export type DtRegistrationStatus = "pendiente" | "vencido" | "en_plazo" | "fuera_de_plazo"
+export type DtRegistrationStatus = "pendiente" | "vencido" | "en_plazo" | "fuera_de_plazo" | "sin_plazo"
 
 export interface DtRegistrationAssessment {
   status: DtRegistrationStatus
   label: string
-  /** Días hábiles que quedan (≥ 0) o que lleva vencido (< 0); `null` si ya se registró. */
+  /** Días hábiles que quedan (≥ 0) o que lleva vencido (< 0); `null` si ya se registró o si el plazo guardado no es una fecha válida. */
   businessDaysLeft: number | null
   tone: "info" | "warning" | "danger" | "success"
+}
+
+const DT_PLAZO_ILEGIBLE: DtRegistrationAssessment = {
+  status: "sin_plazo",
+  label: "Plazo sin fecha válida",
+  businessDaysLeft: null,
+  tone: "warning",
 }
 
 /**
  * Estado del registro del acta ante la DT. Vence el día `dueOn` incluido: ese
  * día todavía está en plazo.
+ *
+ * Si `dueOn` o `today` no son fechas civiles reales (dato sintético de dev,
+ * importación torcida) no se puede afirmar nada del plazo: devuelve
+ * `sin_plazo`, sin días contables, en vez de dejar que el cálculo de días
+ * hábiles tumbe la pantalla o el recordatorio. Antes una fecha `"demo-1"`
+ * colgaba el servidor entero.
  */
 export function assessDtRegistration(args: {
+  dueOn: string
+  registeredOn: string | null
+  today: string
+}): DtRegistrationAssessment {
+  if (!isCivilDate(args.dueOn) || !isCivilDate(args.today)) return DT_PLAZO_ILEGIBLE
+  try {
+    return assessValidDtRegistration(args)
+  } catch {
+    // Fechas reales pero tan lejanas que el conteo de días hábiles pasa su tope.
+    return DT_PLAZO_ILEGIBLE
+  }
+}
+
+function assessValidDtRegistration(args: {
   dueOn: string
   registeredOn: string | null
   today: string

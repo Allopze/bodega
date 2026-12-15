@@ -34,6 +34,36 @@ describe("registro del acta en la DT (15 días hábiles)", () => {
   })
 })
 
+describe("plazo de la DT con una fecha que no se puede leer", () => {
+  // Regresión: una elección de dev con vencimiento "demo-1" colgaba el servidor
+  // al abrir el comité ("demo-1" ordena después de "2026-…" y el conteo de días
+  // hábiles no terminaba). Ahora la evaluación se degrada sin días contables.
+  const sinPlazo = { status: "sin_plazo", label: "Plazo sin fecha válida", businessDaysLeft: null, tone: "warning" }
+
+  it("degrada a sin_plazo cuando el vencimiento no es una fecha válida", () => {
+    expect(assessDtRegistration({ dueOn: "demo-1", registeredOn: null, today: "2026-12-14" })).toEqual(sinPlazo)
+    expect(assessDtRegistration({ dueOn: "2026-02-31", registeredOn: null, today: "2026-12-14" })).toEqual(sinPlazo)
+    expect(assessDtRegistration({ dueOn: "", registeredOn: null, today: "2026-12-14" })).toEqual(sinPlazo)
+  })
+
+  it("no afirma «en plazo» ni «fuera de plazo» si el vencimiento es ilegible, aunque ya esté registrada", () => {
+    expect(assessDtRegistration({ dueOn: "demo-1", registeredOn: "2026-03-20", today: "2026-12-14" })).toEqual(sinPlazo)
+  })
+
+  it("degrada también cuando el hoy recibido no es válido", () => {
+    expect(assessDtRegistration({ dueOn: "2026-03-23", registeredOn: null, today: "mañana" })).toEqual(sinPlazo)
+  })
+
+  it("degrada si un vencimiento real queda más lejos del tope de conteo", () => {
+    expect(assessDtRegistration({ dueOn: "1800-01-05", registeredOn: null, today: "2026-12-14" })).toEqual(sinPlazo)
+  })
+
+  it("al registrar, una fecha de elección inválida lanza en vez de guardar un plazo", () => {
+    expect(() => dtRegistrationDueOn("demo-1")).toThrow(/Fecha inválida/)
+    expect(() => dtRegistrationDueOn("2026-02-31")).toThrow(/Fecha inválida/)
+  })
+})
+
 describe("curso de orientación (primer semestre del mandato)", () => {
   it("suma seis meses calendario y respeta el fin de mes", () => {
     expect(orientationCourseDueOn("2026-01-15")).toBe("2026-07-15")

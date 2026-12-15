@@ -37,6 +37,22 @@ describe("registro del acta en la DT", () => {
     expect(screen.getByRole("button", { name: "Registrar en la DT" })).toBeInTheDocument()
   })
 
+  it("con un vencimiento que no es fecha válida no inventa días ni «null»: lo dice y sigue ofreciendo registrar", () => {
+    render(<CommitteeElectionSection
+      committeeId="c-1"
+      elections={[election({ dtRegistrationDueOn: "demo-1", dtAssessment: { status: "sin_plazo", label: "Plazo sin fecha válida", businessDaysLeft: null, tone: "warning" } })]}
+      legacyDtRegisteredOn={null} legacyDtReference={null} eligibleWorkers={[]} canManage active
+    />)
+    const status = screen.getByRole("status")
+    expect(status).toHaveTextContent("Registrar el acta en la DT")
+    expect(status).not.toHaveTextContent("antes del")
+    expect(status).toHaveTextContent("no es válida")
+    expect(status).not.toHaveTextContent(/Quedan|venció/)
+    expect(screen.getByText("Plazo sin fecha válida")).toBeInTheDocument()
+    expect(screen.getByText("Sin fecha de vencimiento válida")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Registrar en la DT" })).toBeInTheDocument()
+  })
+
   it("registrada en plazo no alerta y sin gestión no ofrece botones", () => {
     render(<CommitteeElectionSection
       committeeId="c-1"
