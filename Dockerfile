@@ -98,6 +98,7 @@ RUN ./node_modules/.bin/esbuild scripts/sync-rbac.ts \
     --platform=node \
     --format=esm \
     --packages=external \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/sync-rbac.mjs
 
 # La regularización de las entregas EPP históricas forma parte del deploy, no
@@ -110,6 +111,7 @@ RUN ./node_modules/.bin/esbuild scripts/reconcile-epp-delivery-scale.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/reconcile-epp-delivery-scale.mjs
 
 # Mismo motivo que sync-rbac: el catálogo de instrumentos del motor de
@@ -123,6 +125,7 @@ RUN ./node_modules/.bin/esbuild scripts/seed-pdtp-inspection-templates-2026.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/seed-pdtp-inspection-templates.mjs
 
 # El sembrador deja el catálogo en borrador a propósito: habilitar un
@@ -169,6 +172,7 @@ RUN ./node_modules/.bin/esbuild scripts/apply-sst-document-taxonomy.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/apply-sst-document-taxonomy.mjs
 
 # El plan de emergencia por faena. Sin él la N°84 no tiene dónde declararse y el
@@ -195,6 +199,7 @@ RUN ./node_modules/.bin/esbuild scripts/preflight-pdtp-accreditation-wiring.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/preflight-pdtp-accreditation-wiring.mjs
 
 # Las decisiones de catálogo del programa 2026 (retiros, corresponsables, textos
@@ -208,6 +213,7 @@ RUN ./node_modules/.bin/esbuild scripts/apply-pdtp-2026-catalog-decisions.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/apply-pdtp-catalog-decisions.mjs
 
 # Qué faenas operan el programa 2026 y qué actividades no les aplican dentro de
@@ -221,6 +227,7 @@ RUN ./node_modules/.bin/esbuild scripts/apply-pdtp-2026-worksite-scope.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/apply-pdtp-worksite-scope.mjs
 
 # Los cursos, los planes y las campañas declaran qué actividad del PDTP acredita
@@ -233,6 +240,7 @@ RUN ./node_modules/.bin/esbuild scripts/apply-pdtp-2026-program-data.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/apply-pdtp-program-data.mjs
 
 # La clasificación por mecanismo (enganche / constancia / compuesta) dice qué
@@ -247,6 +255,7 @@ RUN ./node_modules/.bin/esbuild scripts/apply-pdtp-2026-mechanisms.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/apply-pdtp-mechanisms.mjs
 
 # Los 8 objetivos del programa 2026 (RE-36) y su asignación a las actividades
@@ -259,6 +268,7 @@ RUN ./node_modules/.bin/esbuild scripts/apply-pdtp-2026-objectives.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/apply-pdtp-objectives.mjs
 
 # El SLA y la evidencia mínima de las actividades a demanda del programa: sin
@@ -272,6 +282,7 @@ RUN ./node_modules/.bin/esbuild scripts/apply-pdtp-2026-demand-slas.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/apply-pdtp-demand-slas.mjs
 
 # La carpeta de requisitos legales de la N°19: qué documentos debe tener
@@ -284,6 +295,7 @@ RUN ./node_modules/.bin/esbuild scripts/apply-pdtp-2026-legal-folder.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/apply-pdtp-legal-folder.mjs
 
 # Reprocesa los eventos de cumplimiento que quedaron `pending`/`error` en
@@ -311,6 +323,7 @@ RUN ./node_modules/.bin/esbuild scripts/report-pdtp-unverified-auto-approvals.ts
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/apply-pdtp-unverified-approvals.mjs
 
 # PREV-B01-BACKFILL: corrige las aprobaciones que la revocación anterior al fix
@@ -323,6 +336,7 @@ RUN ./node_modules/.bin/esbuild scripts/revert-pdtp-revoked-approvals.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/revert-pdtp-revoked-approvals.mjs
 
 # Mismo motivo que sync-rbac: los one-shots de conciliación OC-factura viven en
@@ -342,6 +356,7 @@ RUN ./node_modules/.bin/esbuild \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outdir=/tmp/invoice-reconciliation \
     --out-extension:.js=.mjs
 
@@ -365,6 +380,7 @@ RUN ./node_modules/.bin/esbuild scripts/backfill-dte-order-refs.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/backfill-dte-order-refs.mjs
 
 # Relectura de `referenced_order_codes` para las filas que ya se examinaron con
@@ -377,6 +393,7 @@ RUN ./node_modules/.bin/esbuild scripts/reparse-dte-order-refs.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/reparse-dte-order-refs.mjs
 
 # Migración de documentos SST del filesystem local a Cloudreve (WebDAV).
@@ -400,6 +417,7 @@ RUN ./node_modules/.bin/esbuild scripts/download-sst-documents.ts \
     --platform=node \
     --format=esm \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/download-sst-documents.mjs
 
 # Subida/descarga del snapshot de respaldo a Cloudreve (WebDAV). Leen las
@@ -463,6 +481,7 @@ RUN ./node_modules/.bin/esbuild scripts/preflight-fuel-integrations.ts \
     --platform=node \
     --format=esm \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/preflight-fuel-integrations.mjs
 
 # Normalización de SKUs activos de EPP y servicios a formato secuencial
@@ -473,6 +492,7 @@ RUN ./node_modules/.bin/esbuild scripts/normalize-epp-skus.ts \
     --platform=node \
     --format=esm \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/normalize-epp-skus.mjs
 
 # Recalcula el estado derivado de las solicitudes cuya regla de cierre cambió
@@ -486,6 +506,7 @@ RUN ./node_modules/.bin/esbuild scripts/reconcile-request-status.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/reconcile-request-status.mjs
 
 # Deja `size_catalog` al día con la semilla del código. Es prerrequisito de los
@@ -500,6 +521,7 @@ RUN ./node_modules/.bin/esbuild scripts/seed-size-catalog.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/seed-size-catalog.mjs
 
 # Carga inicial del módulo de mantención de equipos. NO corre en el deploy:
@@ -537,6 +559,7 @@ RUN ./node_modules/.bin/esbuild scripts/ensure-prevention-program-slots.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/ensure-prevention-program-slots.mjs
 
 # Backfillea las 12 sesiones ordinarias mensuales del CPHS (Task 10) en los
@@ -552,6 +575,7 @@ RUN ./node_modules/.bin/esbuild scripts/backfill-cphs-mandatory-sessions.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/backfill-cphs-mandatory-sessions.mjs
 
 # Cifra las declaraciones RE-20 que quedaron en claro antes de la migración
@@ -564,6 +588,7 @@ RUN ./node_modules/.bin/esbuild scripts/backfill-re20-statements.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/backfill-re20-statements.mjs
 
 # Da de baja las variantes que son la misma talla física escrita de dos formas
@@ -577,6 +602,7 @@ RUN ./node_modules/.bin/esbuild scripts/reconcile-epp-duplicate-sizes.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/reconcile-epp-duplicate-sizes.mjs
 
 # Completa S/M/L/XL/2XL/3XL —el rango que el negocio realmente compra— en toda
@@ -592,6 +618,7 @@ RUN ./node_modules/.bin/esbuild scripts/backfill-epp-clothing-sizes.ts \
     --external:drizzle-orm \
     --external:drizzle-orm/* \
     --external:postgres \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/backfill-epp-clothing-sizes.mjs
 
 # Completa 38..46 en todo calzado y S..3XL en toda ropa/pantalón para que

@@ -73,6 +73,18 @@ describe("build-image-artifacts", () => {
       expect(runs.some((run: string) => /\bnpm ci\b|apk add/.test(run))).toBe(false)
     })
 
+    it("bundles: todo esbuild ESM lleva el banner createRequire", () => {
+      // Sin él, cualquier dependencia CJS que pida un builtin (web-push ->
+      // https-proxy-agent -> debug -> require("tty")) revienta al cargar. El
+      // 2026-12-15 tumbó el servicio migrate de prod justo después de migrar.
+      const { runs } = stageInstructions(dockerfile, "bundles")
+      const esm = runs.filter((run: string) => run.startsWith("./node_modules/.bin/esbuild ") && run.includes("--format=esm"))
+      expect(esm.length).toBeGreaterThan(10)
+      for (const run of esm) {
+        expect(run, run.slice(0, 120)).toContain("const require=__cr(import.meta.url)")
+      }
+    })
+
     it("build: next build y el cambio de binarios nativos, sin --mount y con sus ARG", () => {
       const { runs, args } = stageInstructions(dockerfile, "build")
       expect(runs).toHaveLength(2)
