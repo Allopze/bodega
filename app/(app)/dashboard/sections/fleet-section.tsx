@@ -168,19 +168,27 @@ export async function FleetSection({ session, scope }: DomainSectionsProps) {
                 : "No se pudo calcular"}
               tone={workOrders && (workOrders.unassignedOpen > 0 || workOrders.estimateOverdue > 0) ? "signal" : "neutral"}
               href="/mantencion/ot?estado=abiertas" />}
+            {/* F104: los vencidos ya no van en letra chica bajo un «0»: tienen su propia cifra, en rojo, en la tira de abajo (una
+                cifra en un solo lugar, A5), así que este tile cuenta sólo lo que vence en 30 días. */}
             {canViewFleet && <KpiCard {...DASHBOARD_KPI} icon={<Certificate size={16} />} label="Equipos por vencer" value={docs.within30}
-              detail={docs.expired > 0 ? `${docs.expired} ya vencido(s) · próximos 30 días` : "Próximos 30 días"}
-              tone={docs.within30 + docs.expired > 0 ? "signal" : "neutral"}
-              // La lista abre el subconjunto que cuenta la cifra: próximos si hay
-              // próximos; si no, los vencidos que muestra el detalle.
-              href={docs.within30 > 0
-                ? "/flota?vencimiento=proximos"
-                : docs.expired > 0
-                  ? "/flota?vencimiento=vencidos"
-                  : "/flota?vencimiento=al-dia"} />}
+              detail="Próximos 30 días"
+              tone={docs.within30 > 0 ? "signal" : "neutral"}
+              // La lista abre el subconjunto que cuenta la cifra: los próximos a vencer;
+              // sin ninguno, los que están al día.
+              href={docs.within30 > 0 ? "/flota?vencimiento=proximos" : "/flota?vencimiento=al-dia"} />}
           </>
         }
         summary={<SummaryBar numerals="sans" stats={[
+          // F104: los equipos con documentos ya vencidos, como cifra propia y en rojo. Sólo aparece si hay alguno: sin vencidos
+          // no hay decisión que tomar (A1), y con ellos el «0» de «Equipos por vencer» ya no los esconde.
+          ...(canViewFleet && docs.expired > 0 ? [{
+            key: "equipos-vencidos",
+            label: "Equipos con documentos vencidos",
+            value: docs.expired,
+            secondary: "Ya vencidos · ahora",
+            tone: "danger" as const,
+            href: "/flota?vencimiento=vencidos",
+          }] : []),
           ...(canViewFuel && canViewTae ? [{
             key: "tae-billed-gap",
             // A6: sigla con su nombre en el rótulo (glosario en `dashboard-glossary.ts`).

@@ -266,16 +266,43 @@ describe("FleetSection · panel del tablero", () => {
     expect((chart.props.data as Array<{ partial: boolean }>).map((point) => point.partial)).toEqual([false, true])
   })
 
-  it("«Equipos por vencer» usa el snapshot por equipo y enlaza a su subconjunto", async () => {
+  it("«Equipos por vencer» usa el snapshot por equipo y enlaza a su subconjunto, sin repetir los vencidos", async () => {
     getFleetDashboardSnapshot.mockResolvedValue({ activeVehicles: 4, within30: 1, expired: 1 })
     const { kpis } = sectionOf(await FleetSection(props("flota:view")))
     const tile = find(kpis, (element) => element.type === KpiCard && element.props.label === "Equipos por vencer")[0]!
 
     expect(tile.props).toMatchObject({
       value: 1,
-      detail: "1 ya vencido(s) · próximos 30 días",
+      detail: "Próximos 30 días",
+      tone: "signal",
       href: "/flota?vencimiento=proximos",
     })
+  })
+
+  // F104: «Equipos por vencer 0» con «4 ya vencido(s)» en letra chica. Los vencidos tienen su propia cifra, en rojo y con su enlace.
+  it("los equipos vencidos son una cifra propia, roja y accionable, aunque no haya ninguno por vencer", async () => {
+    getFleetDashboardSnapshot.mockResolvedValue({ activeVehicles: 12, within30: 0, expired: 4 })
+    const section = domainSectionOf(await FleetSection(props("flota:view"))).props as unknown as { kpis: unknown; summary: Element }
+    const tile = find(section.kpis, (element) => element.type === KpiCard && element.props.label === "Equipos por vencer")[0]!
+    const stats = (section.summary.props as { stats: Array<Record<string, unknown>> }).stats
+
+    // El tile ya no esconde los vencidos en el detalle ni cambia de destino por ellos.
+    expect(tile.props).toMatchObject({ value: 0, detail: "Próximos 30 días", tone: "neutral", href: "/flota?vencimiento=al-dia" })
+    expect(stats).toEqual([expect.objectContaining({
+      key: "equipos-vencidos", label: "Equipos con documentos vencidos", value: 4, tone: "danger", href: "/flota?vencimiento=vencidos",
+    })])
+    // A1: sigue habiendo a lo más cuatro tiles (la cifra nueva va en la tira, no en otro tile).
+    expect(find(section.kpis, (element) => element.type === KpiCard).length).toBeLessThanOrEqual(4)
+  })
+
+  it("sin equipos vencidos no hay cifra de vencidos, y sin flota:view tampoco", async () => {
+    getFleetDashboardSnapshot.mockResolvedValue({ activeVehicles: 12, within30: 2, expired: 0 })
+    const withoutExpired = domainSectionOf(await FleetSection(props("flota:view"))).props as unknown as { summary: Element }
+    expect((withoutExpired.summary.props as { stats: unknown[] }).stats).toEqual([])
+
+    getFleetDashboardSnapshot.mockResolvedValue({ activeVehicles: 12, within30: 2, expired: 4 })
+    const withoutFleet = domainSectionOf(await FleetSection(props("combustibles:view"))).props as unknown as { summary: Element }
+    expect((withoutFleet.summary.props as { stats: Array<{ key: string }> }).stats.map((stat) => stat.key)).not.toContain("equipos-vencidos")
   })
 
   it("sin vehículos ni cargas los tiles dicen qué falta; si la fuente falló conservan la cifra", async () => {
