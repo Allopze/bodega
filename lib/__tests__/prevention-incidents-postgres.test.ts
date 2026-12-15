@@ -10,7 +10,7 @@ import postgres from "postgres"
 import { drizzle } from "drizzle-orm/postgres-js"
 import { migrate } from "drizzle-orm/postgres-js/migrator"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { eq, sql } from "drizzle-orm"
+import { eq, inArray, sql } from "drizzle-orm"
 import * as schema from "@/db/schema"
 import { isImmediateNoticeType } from "@/lib/prevention/incidents"
 import {
@@ -506,6 +506,14 @@ async function seedFixture(db: ReturnType<typeof drizzle<typeof schema>>) {
   await db.insert(schema.permissions).values({ id: "perm-capa-complete", name: "prevention:capa:complete", module: "prevention" }).onConflictDoNothing()
   const [capaComplete] = await db.select().from(schema.permissions).where(eq(schema.permissions.name, "prevention:capa:complete"))
   await db.insert(schema.userPermissions).values({ userId: "incident-reporter", permissionId: capaComplete!.id })
+  // F73: quien queda como responsable de la DIAT/DIEP en el triage registra avisos y abre datos reservados en la faena.
+  await db.insert(schema.permissions).values([
+    { id: "perm-incident-notify", name: "prevention:incidents:notify", module: "prevention" },
+    { id: "perm-incident-sensitive", name: "prevention:incidents:view_sensitive", module: "prevention" },
+  ]).onConflictDoNothing()
+  const diatPermissions = await db.select().from(schema.permissions)
+    .where(inArray(schema.permissions.name, ["prevention:incidents:notify", "prevention:incidents:view_sensitive"]))
+  await db.insert(schema.userPermissions).values(diatPermissions.map((permission) => ({ userId: "incident-reporter", permissionId: permission.id })))
   await db.insert(schema.worksiteUsers).values({ userId: "incident-reporter", worksiteId: "ws-incidents" })
 }
 

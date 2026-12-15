@@ -90,6 +90,8 @@ import {
   IMMEDIATE_NOTICE_ESCALATION_MINUTES,
   IMMEDIATE_NOTICE_TYPES,
   NOTICE_CLOCK_DRIFT_MS,
+  DIAT_RESPONSIBLE_CANNOT_NOTIFY_REASON,
+  DIAT_RESPONSIBLE_CANNOT_OPEN_REASON,
   SERIOUS_CRITERIA,
   isImmediateNoticeType,
   meetsSeriousCriteria,
@@ -1570,12 +1572,32 @@ export async function savePreventionIncidentPeople(args: { input: unknown; acces
   })
 }
 
+/**
+ * F73: el responsable de la DIAT/DIEP completa su etapa tras el velo de datos reservados, así que debe poder abrirlos
+ * (`view_sensitive`) y registrar avisos (`notify`) en la faena del evento. El selector ya no lo ofrece, pero el servidor no
+ * se fía del cliente. Corre ANTES de abrir la transacción: lee con el `db` global.
+ */
+async function assertDiatResponsibleCanComplete(incidentId: string, responsibleUserId: string | null | undefined) {
+  if (!responsibleUserId) return
+  const [row] = await db.select({ worksiteId: preventionIncidents.worksiteId }).from(preventionIncidents)
+    .where(eq(preventionIncidents.id, incidentId)).limit(1)
+  // Un evento inexistente lo rechaza la transacción con su propio mensaje.
+  if (!row) return
+  const [canNotify, canOpen] = await Promise.all([
+    getUserIdsWithPermissionForWorksite("prevention:incidents:notify", row.worksiteId),
+    getUserIdsWithPermissionForWorksite("prevention:incidents:view_sensitive", row.worksiteId),
+  ])
+  if (!canOpen.includes(responsibleUserId)) throw new Error(`La persona elegida como responsable de la DIAT/DIEP ${DIAT_RESPONSIBLE_CANNOT_OPEN_REASON}. Elige a otra o déjala sin asignar.`)
+  if (!canNotify.includes(responsibleUserId)) throw new Error(`La persona elegida como responsable de la DIAT/DIEP ${DIAT_RESPONSIBLE_CANNOT_NOTIFY_REASON}. Elige a otra o déjala sin asignar.`)
+}
+
 export async function triagePreventionIncident(args: {
   input: unknown
   access: IncidentAccess
 }) {
   requireAccess(args.access, "prevention:incidents:triage")
   const input = triageSchema.parse(args.input)
+  await assertDiatResponsibleCanComplete(input.incidentId, input.notificationResponsibleUserId)
   let meeting = null as Awaited<ReturnType<typeof suggestCommitteeMeetingForIncident>>
   const updated = await db.transaction(async (tx) => {
     const incident = await findIncidentForMutation(tx, input.incidentId)

@@ -29,7 +29,7 @@ import { Re20DateTime } from "./re20/fields"
 import { requestRe20Stage } from "./re20/open-stage"
 import type { IncidentStatus, IncidentTransitionIssue } from "@/lib/services/prevention-incidents"
 import { cn, formatDateTime } from "@/lib/utils"
-import { INCIDENT_ACTUAL_SEVERITY_HELP, INCIDENT_POTENTIAL_HELP } from "@/lib/prevention/incidents"
+import { DIAT_NOBODY_CAN_COMPLETE, DIAT_RESPONSIBLE_CANNOT_OPEN_REASON, INCIDENT_ACTUAL_SEVERITY_HELP, INCIDENT_POTENTIAL_HELP } from "@/lib/prevention/incidents"
 import {
   addPreventionIncidentEvidenceAction,
   addPreventionIncidentMandanteLaneAction,
@@ -448,7 +448,15 @@ export function IncidentWorkflowPanel({ incident, notifications, capa, transitio
           })}>
             <div className="space-y-2"><Label htmlFor="triage-actual-severity">Gravedad real</Label><Select value={actualSeverity} onValueChange={setActualSeverity}><SelectTrigger id="triage-actual-severity"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Sin lesión</SelectItem><SelectItem value="minor">Menor</SelectItem><SelectItem value="medical_treatment">Tratamiento médico</SelectItem><SelectItem value="lost_time">Tiempo perdido</SelectItem><SelectItem value="serious">Grave</SelectItem><SelectItem value="fatal">Fatal</SelectItem></SelectContent></Select><p className="text-xs text-[var(--color-text-subtle)]">{INCIDENT_ACTUAL_SEVERITY_HELP[actualSeverity]}</p></div>
             <div className="space-y-2"><Label htmlFor="triage-potential-severity">Gravedad potencial{incident.potentialUnsure && <Badge variant="warning" size="sm" className="ml-2">Potencial sin evaluar</Badge>}</Label><Select value={potentialSeverity} onValueChange={setPotentialSeverity}><SelectTrigger id="triage-potential-severity"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="low">Baja</SelectItem><SelectItem value="medium">Media</SelectItem><SelectItem value="high">Alta</SelectItem><SelectItem value="critical">Crítica</SelectItem><SelectItem value="fatal">Fatal</SelectItem></SelectContent></Select><p className="text-xs text-[var(--color-text-subtle)]">{incident.potentialUnsure ? "Quien reportó no supo clasificarlo; quedó en Baja. Evalúalo tú." : INCIDENT_POTENTIAL_HELP[potentialSeverity]}</p></div>
-            <div className="space-y-2"><Label htmlFor="triage-diat-responsible">Responsable DIAT/DIEP</Label><Select value={responsibleId} onValueChange={setResponsibleId}><SelectTrigger id="triage-diat-responsible"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="unassigned">Sin asignar (requiere regularización)</SelectItem>{responsibles.map((user) => <SelectItem key={user.id} value={user.id}>{user.canSensitive === false ? `${user.name} · no puede abrir datos reservados` : user.name}</SelectItem>)}</SelectContent></Select></div>
+            <Field label="Responsable DIAT/DIEP" htmlFor="triage-diat-responsible" helper={responsibles.some((user) => user.canSensitive !== false) ? "Quien la completa debe poder abrir datos reservados: a las demás personas no se las puede elegir." : DIAT_NOBODY_CAN_COMPLETE}>
+              <Select value={responsibleId} onValueChange={setResponsibleId}>
+                <SelectTrigger id="triage-diat-responsible"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="unassigned">Sin asignar (requiere regularización)</SelectItem>
+                  {responsibles.map((user) => <SelectItem key={user.id} value={user.id} disabled={user.canSensitive === false}>{user.canSensitive === false ? `${user.name} · ${DIAT_RESPONSIBLE_CANNOT_OPEN_REASON}` : user.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </Field>
             <div className="space-y-2"><Label htmlFor="administrator">Organismo administrador</Label><Input id="administrator" name="administratorName" placeholder="Mutualidad / ISL" /></div>
             <Field label="Medidas inmediatas" htmlFor="triage-measures" required error={triageErrors.immediateMeasures} className="md:col-span-2">
               <Textarea id="triage-measures" name="immediateMeasures" required defaultValue={incident.immediateMeasures ?? ""} rows={3} />
