@@ -8,6 +8,7 @@
  * - cada etapa lleva fecha, regla de orden y fila de auditoría sin contenido;
  * - la difusión de canales es única por semestre.
  */
+import { todayInChile } from "@/lib/utils"
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
@@ -386,7 +387,7 @@ describe("etapas del caso", () => {
 
   it("GK-2: «Mis denuncias» trae fechas y n.º de ingreso a la DT, sin notas", async () => {
     const mine = await report("reporter")
-    await step(mine.id, "derivacion_it", new Date().toISOString().slice(0, 10), "inv-1", { dtIntakeNumber: "DT-2026-777", note: "secreto del caso" })
+    await step(mine.id, "derivacion_it", todayInChile(), "inv-1", { dtIntakeNumber: "DT-2026-777", note: "secreto del caso" })
     const [row] = await service.listMyReservedReports("reporter")
     expect(row).toMatchObject({ stage: "derivada_it", dtIntakeNumber: "DT-2026-777" })
     expect(row!.milestones.map((m) => m.label)).toContain("Derivada a la Inspección del Trabajo")

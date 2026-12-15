@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite"
+import { todayInChile } from "@/lib/utils"
 import { drizzle } from "drizzle-orm/pglite"
 import { and, asc, eq } from "drizzle-orm"
 import type { Session } from "next-auth"
@@ -335,7 +336,7 @@ describe("la jefatura y el catálogo ven el pedido", () => {
 
 // ── Pedir corrección (MEC-COR-1) ─────────────────────────────────────────────────────────────────────────────────────
 
-const today = new Date().toISOString().slice(0, 10)
+const today = todayInChile()
 const correction = (target: { type: "record" | "entry" | "note"; id: string }, overrides: Record<string, unknown> = {}) => mechanicRequestSchema.parse({
   kind: "correction", id: crypto.randomUUID(), deviceId: crypto.randomUUID(), appVersion: "test", createdAt: new Date().toISOString(),
   target, text: "Puse el dato mal: era 12.350 y escribí 123.500", ...overrides,

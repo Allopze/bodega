@@ -8,6 +8,7 @@
  * - Completar un simulacro registra participantes (dotación por id, externos
  *   por nombre), cantidad y si simuló una emergencia real.
  */
+import { todayInChile } from "@/lib/utils"
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
 import { eq } from "drizzle-orm"
@@ -185,7 +186,7 @@ describe("difusión del plan (RIE-13)", () => {
       sha256: "b".repeat(64), sizeBytes: 100, mimeType: "application/pdf", createdAt: new Date().toISOString(),
     })
   }
-  const TODAY = new Date().toISOString().slice(0, 10)
+  const TODAY = todayInChile()
 
   it("registra fecha, medio y respaldo, y liga el archivo a la faena", async () => {
     const plan = await approvedPlan()

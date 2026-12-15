@@ -79,7 +79,7 @@ async function tokenOf(userId: string) {
   return token
 }
 
-const today = new Date().toISOString().slice(0, 10)
+const today = todayInChile()
 async function assignedOt(mechanic: string = IDS.mecBio, vehicleId: string = IDS.truckBio) {
   const created = await createWorkOrder(await actorOf(IDS.jefe), createWorkOrderSchema.parse({
     clientRequestId: crypto.randomUUID(), vehicleId, repair: true, maintenance: false, requestDate: today, requesterName: "Ana Contrato",

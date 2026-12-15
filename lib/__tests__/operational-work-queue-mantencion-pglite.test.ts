@@ -157,7 +157,7 @@ async function insertNote(input: {
 
 /** Un registro recibido hace `n` días (a las 10:00 UTC): la antigüedad de la fila no depende de la fecha en que corra la suite. */
 const receivedDaysAgo = (n: number) => {
-  const day = new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10)
+  const day = todayInChile(new Date(Date.now() - n * 86_400_000))
   return `${day}T10:00:00Z`
 }
 
@@ -407,7 +407,7 @@ describe("escalamiento: la fila sube al jefe cuando el nivel más cercano no exi
   })
 
   it("seguimiento (D29): una nota con el equipo detenido que lleva 3 días en compra vuelve al jefe, y sale sola al cambiar de estado", async () => {
-    const daysAgo = (n: number) => `${new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10)}T12:00:00Z`
+    const daysAgo = (n: number) => `${todayInChile(new Date(Date.now() - n * 86_400_000))}T12:00:00Z`
     const base = { workOrderKey: "taller-bio", vehicleId: IDS.truckBio, worksiteId: IDS.wsBio, lines: ["en_compra" as const] }
     await insertNote({ id: "np-fu-vieja", code: "NP-FU-0001", ...base, status: "en_compra", stopped: true, createdAt: daysAgo(10) })
     await insertNote({ id: "np-fu-parcial", code: "NP-FU-0002", ...base, status: "recibida_parcial", stopped: true, createdAt: daysAgo(5) })
