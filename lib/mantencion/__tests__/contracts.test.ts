@@ -204,6 +204,12 @@ describe("pedido de OT del mecánico a su jefatura (MEC-OT-REQ)", () => {
     expect(parsed).toMatchObject({ kind: "work_order", text: "Se cortó una manguera del turbo" })
   })
 
+  it("F95: `allowDuplicate` («Pedir otra igual») es opcional y booleano; un pedido sin ella sigue siendo válido", () => {
+    expect(mechanicRequestSchema.parse({ ...request, allowDuplicate: true })).toMatchObject({ kind: "work_order", allowDuplicate: true })
+    expect(mechanicRequestSchema.parse(request)).not.toHaveProperty("allowDuplicate")
+    expect(mechanicRequestSchema.safeParse({ ...request, allowDuplicate: "si" }).success).toBe(false)
+  })
+
   it("la línea de texto necesita al menos 10 letras y no pasa de 500; el mensaje está en español", () => {
     const short = mechanicRequestSchema.safeParse({ ...request, text: "manguera" })
     expect(short.success).toBe(false)

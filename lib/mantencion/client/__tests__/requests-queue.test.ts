@@ -5,7 +5,7 @@ import { postMechanicRequest } from "../api"
 import { rejectedNotes } from "../home-model"
 import { discardRejectedNote, enqueueSimple, getQueueItem, listQueue } from "../queue"
 import { waitsForDependency } from "../queue-order"
-import { buildRequestedOrders, correctionStateFor, parseCorrectionRequest, parseWorkOrderRequest } from "../requests-model"
+import { buildRequestedOrders, correctionStateFor, parseCorrectionRequest, parseWorkOrderRequest, waitingOrderFor } from "../requests-model"
 import { runSync } from "../sync-engine"
 import { BACKOFF_CAP_MS } from "../queue"
 import type { MantCatalog } from "../../contracts"
@@ -76,6 +76,19 @@ describe("cola de pedidos de OT («Avisar a mi jefatura»)", () => {
     expect((await getQueueItem(requestItem(1).id))?.status).toBe("sent")
   })
 
+  it("F95: si el servidor no creó otra OT porque ya había una esperando (`alreadyRequested`), la saca de la cola y guarda el folio de la que estaba", async () => {
+    await saveAccount(account("u-1"))
+    await enqueueSimple(requestItem(1))
+    const s = server({ request: (body) => json(200, { ...ACCEPTED(body.id, true), alreadyRequested: true, workOrderFolio: "OT-BIO-0003" }) })
+    expect((await sync(s)).sent).toBe(1)
+    expect(await getQueueItem(requestItem(1).id)).toMatchObject({ status: "sent", alreadyRequested: { workOrderFolio: "OT-BIO-0003" } })
+
+    // Un pedido normal no deja la marca.
+    await enqueueSimple(requestItem(2))
+    expect((await sync(server())).sent).toBe(1)
+    expect(await getQueueItem(requestItem(2).id)).not.toHaveProperty("alreadyRequested")
+  })
+
   it("409 y 422 la dejan rechazada, con el motivo del servidor y a la vista hasta «Entendido»; un 403 también", async () => {
     await saveAccount(account("u-1"))
     await enqueueSimple(requestItem(1))
@@ -124,6 +137,15 @@ describe("cola de pedidos de OT («Avisar a mi jefatura»)", () => {
     expect(await postMechanicRequest("t", payload, (async () => { throw new TypeError("net") }) as unknown as typeof fetch)).toMatchObject({ kind: "retry", network: true })
   })
 
+  it("postMechanicRequest cuenta lo que el servidor ya tenía (`alreadyRequested`) y deja en `null` un pedido normal", async () => {
+    const payload = requestItem(1).payload
+    const reply = (extra: Record<string, unknown>) => (async () => json(200, { ...ACCEPTED("x"), ...extra })) as unknown as typeof fetch
+    expect(await postMechanicRequest("t", payload, reply({ alreadyRequested: true, workOrderFolio: "OT-BIO-0003" }))).toMatchObject({
+      kind: "ok", value: { alreadyRequested: { workOrderFolio: "OT-BIO-0003" } },
+    })
+    expect(await postMechanicRequest("t", payload, reply({}))).toMatchObject({ kind: "ok", value: { alreadyRequested: null } })
+  })
+
   it("un pedido no espera a nada ni hace esperar a otros: no tiene dependencias en la cola", () => {
     const first = requestItem(1)
     const second = requestItem(2)
@@ -138,6 +160,17 @@ describe("validación del pedido en el teléfono", () => {
   it("pasa por el MISMO esquema del servidor: un texto corto no se encola, y el mensaje va en español", () => {
     expect(parseWorkOrderRequest({ ...input, text: "manguera" })).toEqual({ ok: false, field: "text", message: "Cuenta qué necesitas (al menos 10 letras)." })
     expect(parseWorkOrderRequest({ ...input, text: "Se cortó una manguera del turbo" })).toMatchObject({ ok: true, payload: { kind: "work_order", vehicleId: "veh-1" } })
+  })
+
+  it("F95: `allowDuplicate` («Pedir otra igual») viaja sólo cuando se eligió; un pedido normal queda sin la marca", () => {
+    const text = "Se cortó una manguera del turbo"
+    const plain = parseWorkOrderRequest({ ...input, text })
+    const explicit = parseWorkOrderRequest({ ...input, text, allowDuplicate: true })
+    const declined = parseWorkOrderRequest({ ...input, text, allowDuplicate: false })
+    expect(explicit).toMatchObject({ ok: true, payload: { kind: "work_order", allowDuplicate: true } })
+    for (const result of [plain, declined]) {
+      expect(result.ok && "allowDuplicate" in result.payload).toBe(false)
+    }
   })
 
   it("un equipo vacío se señala en el campo del equipo", () => {
@@ -179,6 +212,41 @@ describe("«Esperando OT»: los pedidos del mecánico en el inicio", () => {
     const rejected = { ...requestItem(1), status: "rejected" as const }
     const other = requestItem(2, { authorUserId: "u-2" })
     expect(buildRequestedOrders(withRequests([]), [rejected, other], "u-1")).toEqual([])
+  })
+
+  it("F95: un pedido que el servidor ya tenía no suma otra fila si esa OT ya se lista: le pone su frase; si no se lista, sale solo «Ya estaba pedida»", () => {
+    const already = { ...requestItem(2), status: "sent" as const, sentAt: "2026-10-28T15:45:00.000Z", receivedAt: "2026-10-28T15:45:00.000Z", alreadyRequested: { workOrderFolio: "OT-BIO-0010" } }
+    const listed = buildRequestedOrders(withRequests([ownRequest()]), [already], "u-1")
+    expect(listed).toHaveLength(1)
+    expect(listed[0]).toMatchObject({ state: "esperando_ot", folio: "OT-BIO-0010", detail: expect.stringContaining("no se creó otra") })
+
+    const alone = buildRequestedOrders(withRequests([]), [already], "u-1")
+    expect(alone).toHaveLength(1)
+    expect(alone[0]).toMatchObject({ state: "ya_pedida", label: "Ya estaba pedida", folio: "OT-BIO-0010", vehicleId: "veh-1" })
+    expect(alone[0]!.detail).toContain("Ya habías pedido esta OT: no se creó otra")
+
+    // Varios avisos de lo mismo no repiten la fila.
+    const again = { ...already, ...requestItem(3), status: "sent" as const, sentAt: "2026-10-28T15:46:00.000Z", receivedAt: "2026-10-28T15:46:00.000Z", alreadyRequested: { workOrderFolio: "OT-BIO-0010" } }
+    expect(buildRequestedOrders(withRequests([]), [already, again], "u-1")).toHaveLength(1)
+  })
+
+  it("F95: `waitingOrderFor` dice si ya hay un pedido esperando para el equipo, venga del catálogo o de la cola del teléfono, y sólo del mismo equipo y de la misma cuenta", () => {
+    expect(waitingOrderFor(withRequests([]), [], "u-1", "veh-1")).toBeNull()
+
+    const fromCatalog = waitingOrderFor(withRequests([ownRequest()]), [], "u-1", "veh-1")
+    expect(fromCatalog).toMatchObject({ state: "esperando_ot", folio: "OT-BIO-0010", vehicleId: "veh-1", text: "Se cortó una manguera del turbo" })
+
+    const fromPhone = waitingOrderFor(withRequests([]), [requestItem(1)], "u-1", "veh-1")
+    expect(fromPhone).toMatchObject({ state: "por_enviar", folio: null, vehicleId: "veh-1" })
+
+    // Otro equipo, otra cuenta, rechazado o ya asignado (el catálogo posterior no lo trae): no hay nada esperando.
+    expect(waitingOrderFor(withRequests([ownRequest()]), [], "u-1", "veh-2")).toBeNull()
+    expect(waitingOrderFor(withRequests([]), [requestItem(1, { authorUserId: "u-2" })], "u-1", "veh-1")).toBeNull()
+    expect(waitingOrderFor(withRequests([]), [{ ...requestItem(1), status: "rejected" as const }], "u-1", "veh-1")).toBeNull()
+    const assigned = { ...requestItem(1), status: "sent" as const, sentAt: "2026-10-28T15:10:00.000Z", receivedAt: "2026-10-28T15:10:00.000Z" }
+    expect(waitingOrderFor(withRequests([]), [assigned], "u-1", "veh-1")).toBeNull()
+    // Una corrección sobre ese equipo no es un pedido de OT.
+    expect(waitingOrderFor(withRequests([ownRequest({ kind: "correction", target: { type: "entry", id: "ot-1" } })]), [], "u-1", "veh-1")).toBeNull()
   })
 
   it("«Enviando…» y «Falta entrar» salen con su rótulo; un catálogo antiguo (sin `ownRequests`) se lee como vacío", () => {

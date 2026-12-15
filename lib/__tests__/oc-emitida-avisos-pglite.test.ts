@@ -9,8 +9,9 @@ import * as schema from "@/db/schema"
 /*
  * Avisos de la compra (F16, NP-8, D33): al emitir la OC y al despachar la guía.
  *
- * - `oc_sent` va a quien recibe, nunca a quien emite: la oficina si la OC pasa por ella, la faena si va directo (y entonces la
- *   oficina ya no lo recibe).
+ * - `oc_sent` va a quien recibe, nunca a quien emite. Si la OC pasa por la oficina, a la oficina. Si va directo a faena (F93),
+ *   a quien espera la compra (quien pidió, el autor de la nota, el mecánico de su OT, con permiso de recibir en esa faena) y al
+ *   dueño de recepción de la faena si es uno solo; no a todos los titulares de `receiving:register_faena`, ni a la oficina.
  * - `oc_created` («ya se compró») va a quien pidió y al autor de la nota de pedido que originó la solicitud.
  * - `dispatch_done` («va en camino») va a los mismos y a quienes confirman la llegada en la faena de destino.
  * Contra la migración real: los destinatarios salen de permisos y faenas reales, no de mocks de reparto.
@@ -52,6 +53,8 @@ const OTRA = "ws-otra"
 const EMISORA = "u-emisora"
 const OFICINISTA = "u-oficinista"
 const RECEPTOR = "u-receptor-faena"
+const RECEPTOR_2 = "u-receptor-faena-2"
+const MECANICO = "u-mecanico-ot"
 const RECEPTOR_OTRA = "u-receptor-otra"
 const GLOBAL_RECEPTOR = "u-receptor-global"
 const GUIA_RECEPTOR = "u-guia-receptor"
@@ -69,7 +72,7 @@ beforeEach(async () => {
   for (const table of [
     schema.dispatchGuideItems, schema.dispatchGuides, schema.purchaseOrderItems, schema.purchaseOrders,
     schema.purchaseRequestItems, schema.purchaseRequests, schema.mantPartsNoteItems, schema.mantPartsNotes,
-    schema.userPermissions, schema.permissions, schema.worksiteUsers, schema.suppliers, schema.products, schema.productCategories,
+    schema.mantWorkOrders, schema.fuelVehicles, schema.fuelEquipmentTypes, schema.userPermissions, schema.permissions, schema.worksiteUsers, schema.suppliers, schema.products, schema.productCategories,
     schema.users, schema.worksites,
   ]) await inMemoryDb.delete(table)
 
@@ -79,7 +82,7 @@ beforeEach(async () => {
     { id: OTRA, name: "Faena Sur", code: "FSU", isActive: true },
   ])
   await inMemoryDb.insert(schema.users).values(
-    [EMISORA, OFICINISTA, RECEPTOR, RECEPTOR_OTRA, GLOBAL_RECEPTOR, GUIA_RECEPTOR, SOLICITANTE, AUTOR].map((id) => (
+    [EMISORA, OFICINISTA, RECEPTOR, RECEPTOR_2, MECANICO, RECEPTOR_OTRA, GLOBAL_RECEPTOR, GUIA_RECEPTOR, SOLICITANTE, AUTOR].map((id) => (
       { id, name: id, email: `${id}@example.test`, hashedPassword: "x" }
     )),
   )
@@ -110,14 +113,35 @@ beforeEach(async () => {
  * Una solicitud con una línea comprada en una OC. Con `note`, la línea viene de una nota de pedido cuyo autor es `AUTOR`
  * (la solicitud la creó `SOLICITANTE`, quien aprobó).
  */
-async function seedOrder(opts: { deliveryMode: "via_oficina" | "directo_faena"; note?: boolean; estimatedDelivery?: string | null; requesterId?: string }) {
+async function seedOrder(opts: {
+  deliveryMode: "via_oficina" | "directo_faena"
+  note?: boolean
+  /** La nota pertenece a una OT asignada a `MECANICO`. */
+  workOrder?: boolean
+  estimatedDelivery?: string | null
+  requesterId?: string
+}) {
   await inMemoryDb.insert(schema.purchaseRequests).values({
     id: "req-1", code: "SOL-0042", worksiteId: FAENA, requesterId: opts.requesterId ?? SOLICITANTE, requestType: "repuestos",
     urgency: "normal", status: "in_purchasing", deliveryMode: opts.deliveryMode, createdAt: now, updatedAt: now,
   })
+  if (opts.workOrder) {
+    await inMemoryDb.insert(schema.fuelEquipmentTypes).values({ id: "fet-1", slug: "camion", name: "Camión", category: "truck", defaultMeterType: "odometer" })
+    await inMemoryDb.insert(schema.fuelVehicles).values({
+      id: "veh-1", code: "KA-135", plate: "RBYD-98", type: "Camión", equipmentTypeId: "fet-1", worksiteId: FAENA, isActive: true,
+    })
+    await inMemoryDb.insert(schema.mantWorkOrders).values({
+      id: "ot-1", folio: "OT-TST-0001", vehicleId: "veh-1", worksiteId: FAENA,
+      equipmentSnapshot: { code: "KA-135", plate: "RBYD-98", noPlate: false, type: "Camión", brand: "Scania", model: "R450", year: 2021, worksite: "Faena Norte", unit: "km" },
+      repair: true, maintenance: false, requestDate: "2026-12-10", requestedByUserId: AUTOR, requesterName: "Autor de la nota",
+      repairDescription: "Falla de frenos en la cabina", status: "asignada",
+      assignedToUserId: MECANICO, assignedByUserId: AUTOR, assignedAt: now,
+    })
+  }
   if (opts.note) {
     await inMemoryDb.insert(schema.mantPartsNotes).values({
       id: "np-1", code: "NP-2026-0007", worksiteId: FAENA, requestedByUserId: AUTOR, destination: "taller", status: "aceptada",
+      ...(opts.workOrder ? { workOrderId: "ot-1", vehicleId: "veh-1" } : {}),
     })
     await inMemoryDb.insert(schema.mantPartsNoteItems).values({
       id: "npi-1", noteId: "np-1", description: "Filtro de aceite", quantity: 2, resolution: "en_compra",
@@ -136,6 +160,12 @@ async function seedOrder(opts: { deliveryMode: "via_oficina" | "directo_faena"; 
     id: "oci-1", purchaseOrderId: "oc-1", requestItemId: "ri-1", productId: "p-filtro", quantity: 2, unitOfMeasure: "unidad",
     unitPrice: 1000, subtotal: 2000, status: "issued",
   })
+}
+
+/** Le da permiso de recibir en la faena (o en `worksiteId`) a quien no lo tiene de fábrica en este escenario. */
+async function grantReception(userId: string, worksiteId = FAENA) {
+  await inMemoryDb.insert(schema.worksiteUsers).values({ userId, worksiteId }).onConflictDoNothing()
+  await inMemoryDb.insert(schema.userPermissions).values({ userId, permissionId: PERM_FAENA }).onConflictDoNothing()
 }
 
 type Dispatch = Parameters<typeof notifyOrderIssued>[0]["dispatch"]
@@ -167,10 +197,75 @@ describe("al emitir la OC", () => {
     expect(typed("oc_sent")[0]!.input.body).not.toMatch(/enviados al proveedor/)
   })
 
-  it("directo a faena (D33): `oc_sent` a quien recibe en esa faena; la oficina ya no lo recibe, ni otra faena, ni quien emite", async () => {
+  it("directo a faena (D33): sin la oficina, ni otra faena, ni quien emite; el único titular de la faena es su dueño de recepción", async () => {
     await seedOrder({ deliveryMode: "directo_faena" })
     await issue()
     expect(recipients("oc_sent")).toEqual([RECEPTOR])
+  })
+
+  it("directo a faena (F93): con varios titulares de recepción en la faena, el aviso no es masivo y llega sólo a quien espera la compra", async () => {
+    await seedOrder({ deliveryMode: "directo_faena" })
+    await grantReception(RECEPTOR_2)
+    // Quien pidió puede recibir en esa faena: es quien espera, y el único que lo recibe.
+    await grantReception(SOLICITANTE)
+    await issue()
+    expect(recipients("oc_sent")).toEqual([SOLICITANTE])
+    const sent = typed("oc_sent")[0]!.input
+    expect(sent).toMatchObject({ entityHref: "/recepcion/nueva?oc=oc-1", dedupeKey: "oc-sent:oc-1" })
+  })
+
+  it("directo a faena (F93): con varios titulares y nadie que espere con permiso, no hay aviso (la fila de «Mis pendientes» queda para todos)", async () => {
+    await seedOrder({ deliveryMode: "directo_faena" })
+    await grantReception(RECEPTOR_2)
+    // SOLICITANTE pidió, pero no puede registrar la recepción: no recibe `oc_sent`, y su «ya se compró» sigue llegando.
+    await issue()
+    expect(typed("oc_sent")).toHaveLength(0)
+    expect(recipients("oc_created")).toEqual([SOLICITANTE])
+  })
+
+  it("directo a faena (F93): el autor de la nota y el mecánico de su OT esperan la compra, con permiso de recibir en la faena", async () => {
+    await seedOrder({ deliveryMode: "directo_faena", note: true, workOrder: true })
+    await grantReception(RECEPTOR_2)
+    await grantReception(AUTOR)
+    await grantReception(MECANICO)
+    await issue()
+    expect(recipients("oc_sent")).toEqual([AUTOR, MECANICO])
+  })
+
+  it("directo a faena (F93): un mecánico de la OT sin permiso de recibir en la faena no suma al aviso", async () => {
+    await seedOrder({ deliveryMode: "directo_faena", note: true, workOrder: true })
+    await grantReception(RECEPTOR_2)
+    await grantReception(AUTOR)
+    // MECANICO no recibe en la faena: su aviso es «ya se compró» (si es autor) o la fila de la app, no éste.
+    await issue()
+    expect(recipients("oc_sent")).toEqual([AUTOR])
+  })
+
+  it("directo a faena (F93): quien espera la compra pero está asignado a otra faena no la recibe, y quien emite tampoco aunque haya pedido", async () => {
+    await seedOrder({ deliveryMode: "directo_faena" })
+    await grantReception(RECEPTOR_2)
+    await grantReception(SOLICITANTE, OTRA)
+    await issue()
+    expect(typed("oc_sent")).toHaveLength(0)
+
+    await inMemoryDb.update(schema.purchaseRequests).set({ requesterId: EMISORA })
+    await grantReception(EMISORA)
+    await issue()
+    expect(typed("oc_sent")).toHaveLength(0)
+  })
+
+  it("directo a faena (F93): el dueño de recepción y quien espera no se duplican", async () => {
+    await seedOrder({ deliveryMode: "directo_faena" })
+    await grantReception(SOLICITANTE)
+    await issue()
+    // RECEPTOR (único titular local sin quien emite) y SOLICITANTE: 2 titulares locales, no hay dueño único; sólo el que espera.
+    expect(recipients("oc_sent")).toEqual([SOLICITANTE])
+    notified.length = 0
+    await inMemoryDb.delete(schema.userPermissions).where(eq(schema.userPermissions.userId, RECEPTOR))
+    await issue()
+    // Ahora el único titular local es quien pidió: es a la vez el dueño y quien espera, y recibe un solo aviso.
+    expect(typed("oc_sent")).toHaveLength(1)
+    expect(recipients("oc_sent")).toEqual([SOLICITANTE])
   })
 
   it("directo a faena: si quien emite era el único receptor de la faena, el aviso sube al global en vez de perderse", async () => {

@@ -25,7 +25,7 @@ import type { QueueItem, QueueRequestItem, QueueStatus } from "./types"
  * puede pedir de nuevo.
  */
 
-export type RequestedOrderState = "por_enviar" | "enviando" | "falta_entrar" | "esperando_ot"
+export type RequestedOrderState = "por_enviar" | "enviando" | "falta_entrar" | "esperando_ot" | "ya_pedida"
 
 export interface RequestedOrder {
   /** El id del pedido: el del teléfono, el mismo que guarda el servidor. */
@@ -41,6 +41,8 @@ export interface RequestedOrder {
   detail: string
   /** `OT-BIO-0007` cuando el servidor ya la creó. */
   folio: string | null
+  /** El equipo del pedido: con él la hoja de «Avisar a mi jefatura» sabe si ya hay uno esperando (F95). */
+  vehicleId: string | null
   createdAt: string
 }
 
@@ -49,6 +51,7 @@ const LABEL: Record<RequestedOrderState, string> = {
   enviando: SYNC_LABEL.sending,
   falta_entrar: SYNC_LABEL.needsLogin,
   esperando_ot: "Esperando OT",
+  ya_pedida: "Ya estaba pedida",
 }
 
 const DETAIL: Record<RequestedOrderState, string> = {
@@ -56,6 +59,7 @@ const DETAIL: Record<RequestedOrderState, string> = {
   enviando: "Se está enviando a la jefatura.",
   falta_entrar: "Entra de nuevo para enviarlo.",
   esperando_ot: "Tu jefatura ya sabe. Cuando te asigne la OT te aparece en «Órdenes de trabajo».",
+  ya_pedida: "Ya habías pedido esta OT: no se creó otra. Tu jefatura ya la tiene; cuando te la asigne te aparece en «Órdenes de trabajo».",
 }
 
 /** Un pedido enviado es «Esperando OT» (la plataforma ya lo tiene). `rejected` no llega aquí: se filtra antes y se lee como «Rechazado». */
@@ -77,7 +81,13 @@ function isCorrectionRequest(item: QueueItem): item is QueueRequestItem & { payl
   return item.type === "request" && item.payload.kind === "correction"
 }
 
-/** Mis pedidos de OT que esperan: del más nuevo al más viejo. Primero lo que sigue sólo en el teléfono. */
+/**
+ * Mis pedidos de OT que esperan: del más nuevo al más viejo. Primero lo que sigue sólo en el teléfono.
+ *
+ * Un pedido que el servidor ya tenía (F95: «ya estaba pedida», no creó otra OT) no suma una fila más si esa OT ya se lista: le
+ * pone su frase a la que ya está. Si no se lista (la pidió desde otro teléfono y este catálogo aún no la trae), aparece sola como
+ * «Ya estaba pedida».
+ */
 export function buildRequestedOrders(catalog: MantCatalog | null | undefined, queue: readonly QueueItem[], userId: string): RequestedOrder[] {
   const known = (catalog?.ownRequests ?? []).filter((request) => request.kind === "work_order")
   const knownIds = new Set(known.map((request) => request.id))
@@ -85,20 +95,40 @@ export function buildRequestedOrders(catalog: MantCatalog | null | undefined, qu
     .filter(isWorkOrderRequest)
     .filter((item) => item.authorUserId === userId && item.status !== "rejected" && !knownIds.has(item.id) && appliesOver(item, catalog?.generatedAt))
     .map((item): RequestedOrder => {
-      const state = STATE_OF[item.status]
+      const already = item.status === "sent" ? item.alreadyRequested ?? null : null
+      const state: RequestedOrderState = already ? "ya_pedida" : STATE_OF[item.status]
       return {
         id: item.id, equipmentCode: item.summary.equipmentCode ?? "Equipo", equipmentPlate: item.summary.equipmentPlate ?? item.summary.equipmentCode ?? "", text: item.summary.text,
-        state, label: LABEL[state], detail: DETAIL[state], folio: null, createdAt: item.payload.createdAt,
+        state, label: LABEL[state], detail: DETAIL[state], folio: already?.workOrderFolio ?? null, vehicleId: item.payload.vehicleId, createdAt: item.payload.createdAt,
       }
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const server = known
     .map((request): RequestedOrder => ({
       id: request.id, equipmentCode: request.equipmentCode ?? "Equipo", equipmentPlate: request.equipmentPlate ?? request.equipmentCode ?? "",
-      text: request.text, state: "esperando_ot", label: LABEL.esperando_ot, detail: DETAIL.esperando_ot, folio: request.workOrderFolio, createdAt: request.createdAt,
+      text: request.text, state: "esperando_ot", label: LABEL.esperando_ot, detail: DETAIL.esperando_ot, folio: request.workOrderFolio, vehicleId: request.vehicleId, createdAt: request.createdAt,
     }))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-  return [...phone, ...server]
+
+  // «Ya estaba pedida»: una sola fila por OT. Si la plataforma ya la lista, la frase va en esa fila.
+  const listed = new Map(server.map((order) => [order.folio, order]))
+  const standalone: RequestedOrder[] = []
+  for (const order of phone) {
+    if (order.state !== "ya_pedida") { standalone.push(order); continue }
+    const original = order.folio ? listed.get(order.folio) : undefined
+    if (original) original.detail = DETAIL.ya_pedida
+    else if (!standalone.some((other) => other.state === "ya_pedida" && other.folio === order.folio)) standalone.push(order)
+  }
+  return [...standalone, ...server]
+}
+
+/**
+ * El pedido de OT de este equipo que ya espera, si lo hay (F95): el que el servidor tiene «por asignar» (catálogo) o el que sigue
+ * en la cola del teléfono sin enviar o recién enviado. La hoja de «Avisar a mi jefatura» lo dice antes de crear otro. Un «ya
+ * estaba pedida» no cuenta: apunta a la misma OT que ya se lista.
+ */
+export function waitingOrderFor(catalog: MantCatalog | null | undefined, queue: readonly QueueItem[], userId: string, vehicleId: string): RequestedOrder | null {
+  return buildRequestedOrders(catalog, queue, userId).find((order) => order.vehicleId === vehicleId && order.state !== "ya_pedida") ?? null
 }
 
 /** Lo que `RequestSheet` arma al enviar: el pedido con su clave de idempotencia, ya validado con el esquema del servidor. */
@@ -110,11 +140,14 @@ export interface WorkOrderRequestInput {
   createdAt: string
   vehicleId: string
   text: string
+  /** «Pedir otra igual» (F95): el mecánico eligió a propósito pedir otra OT para un equipo que ya tiene una esperando. */
+  allowDuplicate?: boolean
 }
 
 /** El pedido tal como lo espera el servidor, para validarlo con su MISMO esquema antes de encolarlo. */
-export function workOrderRequestInput(input: WorkOrderRequestInput): SyncMechanicRequest {
-  return { kind: "work_order", ...input }
+export function workOrderRequestInput({ allowDuplicate, ...input }: WorkOrderRequestInput): SyncMechanicRequest {
+  // La marca viaja sólo cuando se eligió: un pedido normal queda igual que antes.
+  return { kind: "work_order", ...input, ...(allowDuplicate ? { allowDuplicate: true } : {}) }
 }
 
 /** Valida el pedido con el esquema del servidor: el primer problema en español, o el pedido ya limpio. */

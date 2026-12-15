@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm"
+import { and, desc, eq } from "drizzle-orm"
 import { db, type Tx } from "@/db"
 import { mantMechanicRequests, mantWorkOrders } from "@/db/schema"
 import { isUniqueViolation } from "@/lib/action-error"
@@ -30,6 +30,11 @@ import { dispatchRequestNotifications, type RequestNotificationPlan } from "./no
  * Idempotente por `id` (la PK de `mant_mechanic_requests`, que además es la `client_request_id` de la OT): el mismo pedido enviado
  * tres veces deja UNA fila y UNA OT, y quien lo reenvía recibe siempre el mismo folio. Orden de bloqueo: equipo → OT (el de
  * `createWorkOrderWithClient`). Todo rechazo ocurre ANTES de escribir.
+ *
+ * Una OT por equipo y por persona mientras siga «por asignar» (F95): quien ya pidió una OT para ese equipo y espera que la asignen no
+ * crea otra al volver a pedir (la hoja ya se lo advierte; esto cubre un pedido guardado sin señal antes de enterarse). El servidor contesta 200 con la
+ * OT que ya estaba (`alreadyRequested`) y no escribe ni avisa de nuevo. La salida explícita es `allowDuplicate` («Pedir otra igual»).
+ * Se mira con el equipo bloqueado, así dos pedidos simultáneos no se cruzan.
  */
 
 const ORIGIN_NOTE = "Pedida desde la app del mecánico."
@@ -44,6 +49,37 @@ function appliedOutcome(payload: SyncWorkOrderRequest, applied: AppliedRequest, 
       ...(applied.workOrderId ? { workOrderId: applied.workOrderId } : {}), ...(folio ? { workOrderFolio: folio } : {}),
     },
   }
+}
+
+/** Lo que contesta el servidor cuando no crea otra OT: la que esta persona ya tenía «por asignar» para el equipo. */
+function alreadyRequestedOutcome(payload: SyncWorkOrderRequest, existing: { workOrderId: string; folio: string }): MechanicRequestOutcome {
+  return {
+    status: 200,
+    body: {
+      ok: true, id: payload.id, kind: "work_order", receivedAt: new Date().toISOString(), duplicate: true, alreadyRequested: true,
+      workOrderId: existing.workOrderId, workOrderFolio: existing.folio,
+    },
+  }
+}
+
+/**
+ * La OT que `userId` ya pidió para el equipo y sigue «por asignar», si la hay: la misma definición de «esperando» que
+ * `loadOwnRequests` (el catálogo que ve el teléfono). La más reciente, si por un pedido de antes hubiera más de una.
+ */
+async function findWaitingOwnOrder(tx: Tx, userId: string, vehicleId: string): Promise<{ workOrderId: string; folio: string } | null> {
+  const [row] = await tx
+    .select({ workOrderId: mantWorkOrders.id, folio: mantWorkOrders.folio })
+    .from(mantMechanicRequests)
+    .innerJoin(mantWorkOrders, eq(mantWorkOrders.id, mantMechanicRequests.workOrderId))
+    .where(and(
+      eq(mantMechanicRequests.kind, "work_order"),
+      eq(mantMechanicRequests.requestedByUserId, userId),
+      eq(mantMechanicRequests.vehicleId, vehicleId),
+      eq(mantWorkOrders.status, "solicitada"),
+    ))
+    .orderBy(desc(mantMechanicRequests.createdAt), desc(mantMechanicRequests.id))
+    .limit(1)
+  return row ?? null
 }
 
 async function folioOf(client: Pick<Tx, "select">, workOrderId: string | null): Promise<string | null> {
@@ -69,6 +105,12 @@ async function createInTransaction(tx: Tx, payload: SyncWorkOrderRequest, contex
   // Como el alta web: el equipo tiene que ser de una faena del mecánico (un rol global, de todas).
   if (!inWorksiteScope(viewer, vehicle.worksiteId)) {
     throw new RequestRefusal(422, `El equipo ${vehicle.code} es de ${vehicle.worksiteName}, que no está entre tus faenas.`, "vehicleId")
+  }
+
+  // Con el equipo bloqueado y el pedido ya validado: quien ya espera una OT para este equipo no crea otra salvo que lo pida a propósito.
+  if (!payload.allowDuplicate) {
+    const waiting = await findWaitingOwnOrder(tx, viewer.userId, vehicle.vehicleId)
+    if (waiting) return { outcome: alreadyRequestedOutcome(payload, waiting) }
   }
 
   const order = await createWorkOrderWithClient(tx, {

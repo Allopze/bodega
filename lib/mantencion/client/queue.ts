@@ -131,8 +131,12 @@ export async function markRecordSent(id: string, accepted: RecordAccepted): Prom
  * El envío salió. `sentAt` sigue siendo la hora del teléfono (la usa `pruneSent`); `receivedAt` es la del servidor cuando la
  * respuesta la trae, y es la que compara `appliesOver` con el catálogo (UI-APP-13). Sin ella, `receivedAt` queda en `null`.
  */
-export async function markSimpleSent(id: string, receivedAt: string | null = null): Promise<void> {
-  await updateItem(id, (item) => ({ ...item, status: "sent", sentAt: new Date().toISOString(), receivedAt, nextAttemptAt: 0, lastError: null }))
+export async function markSimpleSent(id: string, receivedAt: string | null = null, alreadyRequested: QueueRequestItem["alreadyRequested"] = null): Promise<void> {
+  await updateItem(id, (item) => ({
+    ...item, status: "sent", sentAt: new Date().toISOString(), receivedAt, nextAttemptAt: 0, lastError: null,
+    // F95: sólo un pedido de OT guarda que la plataforma ya tenía esa OT («Ya estaba pedida»).
+    ...(item.type === "request" && alreadyRequested ? { alreadyRequested } : {}),
+  }))
 }
 
 /** Rechazo definitivo: se conserva todo (datos y fotos) para corregir y reenviar. */
