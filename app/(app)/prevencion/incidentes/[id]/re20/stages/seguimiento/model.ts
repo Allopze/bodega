@@ -157,21 +157,25 @@ export function withFollowupDate(form: FollowupForm, followupDate: string): Foll
   }
 }
 
-/** Qué falta para registrar. La verificación exige otra persona que el responsable (INV.DEF.ACC!B112). */
+/**
+ * Qué falta para registrar. La verificación exige otra persona que el responsable (INV.DEF.ACC!B112).
+ * F54/F108: `label` es el mensaje que sale junto al campo, así que dice qué hacer («Elige…», «Escribe…») y no sólo el
+ * nombre de lo que falta.
+ */
 export function followupBlockers(form: FollowupForm, measure: Re20Measure): Array<{ label: string; fieldId: string }> {
   const blockers: Array<{ label: string; fieldId: string }> = []
   const { verified, implemented } = levelFlags(form.level)
-  if (!form.followupDate) blockers.push({ label: "La fecha del seguimiento", fieldId: FOLLOWUP_ID("followupDate") })
-  if (form.note.trim().length < 5) blockers.push({ label: "Qué se constató en este seguimiento (mínimo 5 letras)", fieldId: FOLLOWUP_ID("note") })
-  if (implemented && !form.implementedAt) blockers.push({ label: "La fecha en que se implementó", fieldId: FOLLOWUP_ID("implementedAt") })
+  if (!form.followupDate) blockers.push({ label: "Elige la fecha del seguimiento.", fieldId: FOLLOWUP_ID("followupDate") })
+  if (form.note.trim().length < 5) blockers.push({ label: "Escribe qué se constató en este seguimiento (al menos 5 letras).", fieldId: FOLLOWUP_ID("note") })
+  if (implemented && !form.implementedAt) blockers.push({ label: "Elige la fecha en que se implementó la medida.", fieldId: FOLLOWUP_ID("implementedAt") })
   if (verified) {
-    if (!form.verifierUserId) blockers.push({ label: "Quién verificó la medida", fieldId: FOLLOWUP_ID("verifier") })
-    else if (form.verifierUserId === measure.responsibleUserId) blockers.push({ label: "El verificador debe ser distinto del responsable de la medida", fieldId: FOLLOWUP_ID("verifier") })
-    if (!form.verifiedAt) blockers.push({ label: "La fecha de la verificación", fieldId: FOLLOWUP_ID("verifiedAt") })
-    if (!form.residualRisk) blockers.push({ label: "El riesgo residual", fieldId: FOLLOWUP_ID("residualRisk") })
+    if (!form.verifierUserId) blockers.push({ label: "Elige quién verificó la medida.", fieldId: FOLLOWUP_ID("verifier") })
+    else if (form.verifierUserId === measure.responsibleUserId) blockers.push({ label: "El verificador debe ser distinto del responsable de la medida: elige a otra persona.", fieldId: FOLLOWUP_ID("verifier") })
+    if (!form.verifiedAt) blockers.push({ label: "Elige la fecha de la verificación.", fieldId: FOLLOWUP_ID("verifiedAt") })
+    if (!form.residualRisk) blockers.push({ label: "Elige el riesgo residual: Bajo, Medio o Alto.", fieldId: FOLLOWUP_ID("residualRisk") })
   }
   const lost = form.lostDays.trim()
-  if (lost && (!/^\d+$/.test(lost) || Number(lost) > 10000)) blockers.push({ label: "Los días perdidos: un número entero entre 0 y 10.000", fieldId: FOLLOWUP_ID("lostDays") })
+  if (lost && (!/^\d+$/.test(lost) || Number(lost) > 10000)) blockers.push({ label: "Escribe los días perdidos como un número entero entre 0 y 10.000.", fieldId: FOLLOWUP_ID("lostDays") })
   return blockers
 }
 

@@ -96,6 +96,15 @@ describe("IR-11 (F54): registrar el seguimiento de una medida", () => {
     }
   })
 
+  it("sin riesgo residual el error dice qué hacer junto al campo, no sólo su nombre (F108)", () => {
+    render(<Re20WorkspaceShell {...props()} />)
+    openVerification()
+    fireEvent.change(document.getElementById("re20-seguimiento-form-note") as HTMLTextAreaElement, { target: { value: "Se revisó en terreno el drenaje" } })
+    fireEvent.click(screen.getByRole("button", { name: "Registrar seguimiento" }))
+    expect(screen.getByText("Elige el riesgo residual: Bajo, Medio o Alto.")).toBeTruthy()
+    expect(screen.queryByText("El riesgo residual")).toBeNull()
+  })
+
   it("cada estado trae un ejemplo corto de terreno", () => {
     render(<Re20WorkspaceShell {...props()} />)
     openVerification()

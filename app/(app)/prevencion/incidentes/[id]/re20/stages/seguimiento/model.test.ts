@@ -41,8 +41,22 @@ describe("seguimiento quincenal de medidas", () => {
     expect(followupBlockers(form({ level: "pending" }), m1)).toEqual([])
     expect(followupBlockers(form({ level: "implemented" }), m1).map((b) => b.fieldId)).toEqual(["re20-seguimiento-form-implementedAt"])
     const verified = form({ level: "verified", implementedAt: "2026-10-10", verifierUserId: "resp", verifiedAt: "2026-10-19" })
-    expect(followupBlockers(verified, m1).map((b) => b.label)).toEqual([expect.stringContaining("distinto del responsable"), "El riesgo residual"])
+    expect(followupBlockers(verified, m1).map((b) => b.label)).toEqual([expect.stringContaining("distinto del responsable"), "Elige el riesgo residual: Bajo, Medio o Alto."])
     expect(followupBlockers({ ...verified, verifierUserId: "v1", residualRisk: "Bajo" }, m1)).toEqual([])
+  })
+
+  it("cada faltante dice qué hacer junto al campo y no sólo su nombre (F54, F108)", () => {
+    const worst = form({ level: "effective", followupDate: "", note: "", implementedAt: "", verifierUserId: "", verifiedAt: "", residualRisk: "", lostDays: "tres" })
+    expect(followupBlockers(worst, m1).map((b) => b.label)).toEqual([
+      "Elige la fecha del seguimiento.",
+      "Escribe qué se constató en este seguimiento (al menos 5 letras).",
+      "Elige la fecha en que se implementó la medida.",
+      "Elige quién verificó la medida.",
+      "Elige la fecha de la verificación.",
+      "Elige el riesgo residual: Bajo, Medio o Alto.",
+      "Escribe los días perdidos como un número entero entre 0 y 10.000.",
+    ])
+    expect(followupBlockers({ ...worst, verifierUserId: "resp" }, m1).map((b) => b.label)).toContain("El verificador debe ser distinto del responsable de la medida: elige a otra persona.")
   })
 
   it("valida la nota y los días perdidos", () => {
