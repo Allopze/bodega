@@ -67,7 +67,7 @@ import {
   worksites,
 } from "@/db/schema"
 import { approvalQueueFilter, TERMINAL_REQUEST_STATUSES } from "@/lib/approvals-queue"
-import { pendingPurchaseWhere } from "@/lib/adquisiciones/pending-purchase"
+import { itemHasNoActiveOrderSql, PENDING_PURCHASE_ITEM_STATUSES, pendingPurchaseWhere } from "@/lib/adquisiciones/pending-purchase"
 import { resolveWorksiteScope, type WorksiteScope } from "@/lib/auth/scope"
 import { logger } from "@/lib/logger"
 import { capaViewIsOwnOnly } from "@/lib/prevention/capa"
@@ -1673,8 +1673,34 @@ function queueScopeFilterSql(filters: OperationalQueueFilters): SQL {
   if (filters.status && filters.status !== "all") clauses.push(sql`status = ${filters.status}`)
   if (filters.priority && filters.priority !== "all") clauses.push(sql`priority = ${filters.priority}`)
   const term = filters.q?.trim()
-  if (term) clauses.push(sql`CONCAT_WS(' ', code, title, subtitle, worksite_name, status_label, module, assignee_name) ILIKE ${`%${term}%`}`)
+  if (term) {
+    const pattern = `%${term}%`
+    clauses.push(sql`(
+      CONCAT_WS(' ', code, title, subtitle, worksite_name, status_label, module, assignee_name) ILIKE ${pattern}
+      OR ${buyRowItemsMatchSql(pattern)}
+    )`)
+  }
   return sql.join(clauses, sql` AND `)
+}
+
+/**
+ * La fila «Comprar» es una por solicitud (F65) y su título sólo nombra el primer ítem: buscar «Respirador» no encontraba una
+ * solicitud cuyo segundo ítem lo era. Este término de búsqueda NO se muestra: recorre el nombre y los atributos de TODOS los ítems
+ * que la fila tiene por comprar (los mismos que cuenta su título: aprobado o por recomprar, sin OC activa). Sólo se evalúa para las
+ * filas `purchase_request`/`create_order`; para las demás la condición es falsa sin consultar nada.
+ */
+function buyRowItemsMatchSql(pattern: string): SQL {
+  return sql`(source_type = 'purchase_request' AND action_key = 'create_order' AND EXISTS (
+    SELECT 1 FROM ${purchaseRequestItems}
+    LEFT JOIN ${products} ON ${products.id} = ${purchaseRequestItems.productId}
+    WHERE ${purchaseRequestItems.requestId} = source_id
+      AND ${inArray(purchaseRequestItems.status, [...PENDING_PURCHASE_ITEM_STATUSES])}
+      AND ${itemHasNoActiveOrderSql}
+      AND CONCAT_WS(' ',
+        ${products.name}, ${purchaseRequestItems.productNameFree},
+        (SELECT STRING_AGG(CONCAT(attr.attribute_name, ' ', attr.value), ' ') FROM ${requestItemAttributes} attr WHERE attr.request_item_id = ${purchaseRequestItems.id})
+      ) ILIKE ${pattern}
+  ))`
 }
 
 function queueFilterSql(filters: OperationalQueueFilters, session: Session): SQL {

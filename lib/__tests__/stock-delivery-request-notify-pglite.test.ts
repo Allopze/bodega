@@ -30,6 +30,19 @@ vi.mock("@/lib/email/smtp", () => ({
   getAppBaseUrl: () => "http://localhost:3000",
 }))
 
+/** Un caso puede hacer que el aviso lance (`createNotifications` lanza ante un error de base); el resto usa el real. */
+const noticeFailure = vi.hoisted(() => ({ fail: false }))
+vi.mock("@/lib/services/notifications", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/services/notifications")>()
+  return {
+    ...actual,
+    createNotifications: vi.fn(async (...args: Parameters<typeof actual.createNotifications>) => {
+      if (noticeFailure.fail) throw new Error("falló el aviso")
+      return actual.createNotifications(...args)
+    }),
+  }
+})
+
 /** Quiénes tienen `deliveries:create` y dónde: lo decide cada caso. */
 const holders = vi.hoisted(() => ({ list: [] as Array<{ userId: string; responsible: boolean; isGlobal: boolean; worksiteIds: string[] }> }))
 vi.mock("@/lib/services/mantencion/queue-holders", () => ({
@@ -90,6 +103,7 @@ describe("notifyWarehouseDeliveryRequest", () => {
   afterAll(async () => { await pg.close() })
 
   beforeEach(async () => {
+    noticeFailure.fail = false
     await inMemoryDb.delete(schema.notifications)
     holders.list = [{ userId: KEEPER, responsible: true, isGlobal: false, worksiteIds: [FAENA] }]
   })
@@ -182,6 +196,39 @@ describe("notifyWarehouseDeliveryRequest", () => {
 
     holders.list = [{ userId: KEEPER, responsible: true, isGlobal: false, worksiteIds: [FAENA] }]
     expect(await ask(request)).toEqual({ kind: "notified", recipients: 1 })
+    expect(await notices(KEEPER)).toHaveLength(1)
+  })
+
+  // F110 (revisión): el registro dice lo que pasó. Con el aviso fallando no cuenta como pedido ni bloquea el reintento.
+  it("si el aviso lanza, el historial no dice «pidió entrega»: lo deja como aviso fallido y el reintento sí avisa", async () => {
+    const request = await makeRequest()
+    noticeFailure.fail = true
+
+    expect(await ask(request)).toEqual({ kind: "failed" })
+
+    expect(await notices(KEEPER)).toHaveLength(0)
+    const [entry] = await askedAudit(request.requestId)
+    expect(entry!.reason).toBe("Pidió entrega desde bodega, pero el aviso a bodega falló")
+    expect(entry!.reason).not.toBe("Pidió entrega desde bodega")
+    expect(JSON.parse(entry!.newState!)).toMatchObject({ avisados: 0 })
+    // El seguimiento lo dice igual que el toast: no se pudo avisar.
+    expect((await getWarehouseDeliveryAsk(request.requestId))?.status).toBe("notice_failed")
+
+    // Reintento con el aviso funcionando: no contesta «ya se pidió»; avisa y deja el pedido en firme.
+    noticeFailure.fail = false
+    expect(await ask(request)).toEqual({ kind: "notified", recipients: 1 })
+    expect(await notices(KEEPER)).toHaveLength(1)
+    expect((await getWarehouseDeliveryAsk(request.requestId))?.status).toBe("notified")
+    // Y desde ahí la idempotencia del caso exitoso se mantiene.
+    expect(await ask(request)).toEqual({ kind: "already_asked" })
+    expect(await notices(KEEPER)).toHaveLength(1)
+  })
+
+  it("un pedido que sí avisó se registra después del aviso, con la razón exacta", async () => {
+    const request = await makeRequest()
+    await ask(request)
+    const [entry] = await askedAudit(request.requestId)
+    expect(entry!.reason).toBe("Pidió entrega desde bodega")
     expect(await notices(KEEPER)).toHaveLength(1)
   })
 

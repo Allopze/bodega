@@ -12,6 +12,7 @@ const WAREHOUSE_ASK_TEXT: Record<WarehouseDeliveryAsk["status"], string> = {
   notified: "Se pidió a bodega que entregue lo que ya hay",
   no_stock: "Se pidió la entrega a bodega, pero el stock ya no cubría ninguna línea completa",
   no_recipients: "Se pidió la entrega a bodega, pero nadie de la faena pudo recibir el aviso: avísale por fuera a quien entrega",
+  notice_failed: "Se pidió la entrega a bodega, pero no se pudo avisar: avísale por fuera a quien entrega",
 }
 
 function warehouseAskLine(ask: WarehouseDeliveryAsk) {
