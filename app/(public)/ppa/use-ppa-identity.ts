@@ -3,7 +3,15 @@
 import * as React from "react"
 import { useRutIdentity, type RutIdentityResult } from "@/lib/hooks/use-rut-identity"
 import { describeRutProblem } from "@/lib/rut"
+import { toast } from "@/lib/toast"
 import { findWorkerByRutAction } from "./actions"
+
+/**
+ * Id fijo del aviso de error de la verificación por RUT: un intento nuevo
+ * reemplaza al anterior y verificar bien (o pasar a modo manual) lo retira, así
+ * un error ya resuelto no queda encima de «Verificado: …» (A13).
+ */
+export const PPA_RUT_TOAST_ID = "ppa-rut"
 
 export interface MatchedWorker {
   id: string
@@ -118,6 +126,7 @@ export function usePpaIdentity({
     }, [hasFaenaParam, onWorksiteChange]),
     // La confirmación ya está en pantalla («Verificado: …»): el toast se acumulaba.
     announceSuccess: false,
+    toastId: PPA_RUT_TOAST_ID,
     messages: { success: "Trabajador verificado.", error: "Error al buscar el trabajador." },
   })
 
@@ -137,6 +146,8 @@ export function usePpaIdentity({
   }
 
   function toggleManual() {
+    // El error de RUT ya no corresponde: la persona dejó de identificarse por RUT (o volvió a empezar).
+    toast.dismiss(PPA_RUT_TOAST_ID)
     setManual((m) => !m)
     identity.resetMatch()
     setWorkerId("")

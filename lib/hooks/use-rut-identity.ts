@@ -20,6 +20,13 @@ export interface RutIdentityOptions<T> {
   clearMatchedOnEdit?: boolean
   /** Avisar el éxito con un toast (por defecto sí). El PPA ya lo muestra en pantalla. */
   announceSuccess?: boolean
+  /**
+   * Id fijo de los avisos de error. Con él, un nuevo intento REEMPLAZA al aviso
+   * anterior en vez de apilarse, y una verificación lograda lo retira: un error
+   * de RUT ya resuelto no debe seguir encima de «Verificado» (A13). Sin id, cada
+   * aviso es independiente (carga de combustible).
+   */
+  toastId?: string
   messages?: {
     success?: string
     notFound?: string
@@ -40,6 +47,7 @@ export function useRutIdentity<T>({
   onMatched,
   clearMatchedOnEdit = false,
   announceSuccess = true,
+  toastId,
   messages,
 }: RutIdentityOptions<T>) {
   const [rut, setRut] = React.useState("")
@@ -66,6 +74,8 @@ export function useRutIdentity<T>({
   /** `true` si el RUT quedó verificado: «Continuar» lo usa para seguir sin otro toque (PPA-3). */
   const verifyRut = React.useCallback(async (): Promise<boolean> => {
     if (!rut || verifying) return false
+    // Sin `toastId` el aviso se emite exactamente como antes (sin segundo argumento).
+    const errorOptions: [] | [{ id: string }] = toastId ? [{ id: toastId }] : []
     setVerifying(true)
     setMatched(null)
     onBeforeVerify?.()
@@ -73,20 +83,21 @@ export function useRutIdentity<T>({
       const result = await verify(rut)
       if (result.ok) {
         setMatched(result.matched)
+        if (toastId) toast.dismiss(toastId)
         if (announceSuccess) toast.success(messages?.success ?? "Identidad verificada")
         await onMatched?.(result.matched)
         return true
       }
-      toast.error(result.message ?? messages?.notFound ?? "No se encontró el trabajador.")
+      toast.error(result.message ?? messages?.notFound ?? "No se encontró el trabajador.", ...errorOptions)
       return false
     } catch {
       const fallback = messages?.error
-      toast.error(typeof fallback === "function" ? fallback() : (fallback ?? "Error al verificar el RUT"))
+      toast.error(typeof fallback === "function" ? fallback() : (fallback ?? "Error al verificar el RUT"), ...errorOptions)
       return false
     } finally {
       setVerifying(false)
     }
-  }, [rut, verifying, verify, onBeforeVerify, onMatched, messages, announceSuccess])
+  }, [rut, verifying, verify, onBeforeVerify, onMatched, messages, announceSuccess, toastId])
 
   const clear = React.useCallback(() => {
     setMatched(null)
