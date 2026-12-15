@@ -17,6 +17,19 @@ Re-prueba de las fricciones activas de la ronda 4 tras las oleadas 0 a 4 del pla
 
 118 IDs re-probados (las 115 activas más A15, M21 y F27, ya corregidos, re-confirmados). Los Críticos de la ronda 4 (F1, A8, M3, M22, F11, F18, F19) quedaron corregidos salvo F1, que queda en Medio: la cadena RE-20 ya avisa y tiene filas, pero falta la fecha en la fila del preliminar y las declaraciones avisan a quien no puede abrirlas (F90, F91).
 
+## Confirmación en producción (14-12-2026, solo lectura)
+
+Consultas `BEGIN READ ONLY … ROLLBACK` sobre la base de producción (solo conteos, roles y faenas; sin relatos ni nombres). Producción todavía corre el código anterior a las oleadas; lo que se mide aquí son datos y permisos reales.
+
+| ID | Resultado en producción | Consecuencia |
+|---|---|---|
+| F81 | **0 tipos de permiso de trabajo cargados.** | Persiste y es bloqueante: nadie puede pedir un permiso. Acción operativa: un administrador usa «Cargar tipos de Chome» en `/prevencion/permisos` (tras el deploy, el Callout de PT-3 lo dice). |
+| F94 | 0 casos Ley Karin abiertos; Legal y RRHH (1 usuario activo) ya tiene `reserved_case:investigate`. | No hace falta sumar a Legal a casos antiguos al desplegar. Queda como riesgo solo si se abre un caso antes del deploy. |
+| F93 | En cada faena tienen `receiving:register_faena` entre 10 y 17 usuarios activos (administradores, jefatura de mantención, secretaría, prevencionistas, jefe y supervisor de terreno, solicitantes). | Confirmado y mayor que en el ambiente: «OC lista para recepción» llegaría a todos ellos. Conviene dirigirlo al solicitante o autor de la NP y a un solo dueño de recepción. |
+| C3 / F85 | Las 3 cuentas `jefa_chome` y las 2 `prevencionista` están asignadas a 6–7 faenas. | La jefa SÍ es dueña local: con «local primero» recibe los avisos. La salvedad de C3 en el ambiente no aplica en producción. |
+| F85 (comprador) | Ningún usuario con rol `comprador` tiene permisos sueltos de Prevención. | La parte «comprador recibe avisos de PPA/permisos/Karin» no aplica en producción. |
+| F90 | Por faena, 4 usuarios ven datos reservados (administradores y prevencionistas) y 5–7 investigan. Investigan sin ver reservados: 4 prevencionista_faena, 3 admin_contrato, 1 jefa_chome y 1 supervisor_terreno. | Confirmado: hoy el aviso de declaraciones/DIAT llegaría a esas 9 personas, que no pueden abrirlas. La corrección (exigir `view_sensitive`) deja como destinatarios a los prevencionistas de la faena. |
+
 ## Lo que queda abierto (cambio y no re-probado)
 
 | ID | Estado | Sev | Qué queda | Costo |
