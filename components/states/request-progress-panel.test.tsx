@@ -131,6 +131,12 @@ describe("RequestProgressPanel", () => {
       expect(screen.getByText(/nadie de la faena pudo recibir el aviso: avísale por fuera a quien entrega/)).toBeInTheDocument()
     })
 
+    it("si el aviso falló no dice «se pidió a bodega que entregue»: manda a avisar por fuera", () => {
+      render(<RequestProgressPanel progress={progress} warehouseAsk={{ status: "notice_failed", byName: "Marta Pérez", at: "2026-12-15T15:30:00.000Z" }} />)
+      expect(screen.getByText(/pero no se pudo avisar: avísale por fuera a quien entrega/)).toBeInTheDocument()
+      expect(screen.queryByText(/Se pidió a bodega que entregue lo que ya hay/)).not.toBeInTheDocument()
+    })
+
     it("sin pedido no agrega ninguna línea", () => {
       render(<RequestProgressPanel progress={progress} warehouseAsk={null} />)
       expect(screen.queryByText(/bodega/)).not.toBeInTheDocument()

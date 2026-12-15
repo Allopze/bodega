@@ -4,7 +4,7 @@ import { auditLog, users } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { formatQty } from "@/lib/utils"
 import { logger } from "@/lib/logger"
-import { notifyManyUser } from "./notifications"
+import { createNotifications } from "./notifications"
 import { resolveWorksiteOwners } from "./notification-owners"
 import { listStockCoverableRequestItems } from "./stock-cover-candidates"
 
@@ -13,6 +13,8 @@ const ASKED_REASON = "Pidió entrega desde bodega"
 /** Cuando el pedido no llegó a nadie, el mismo motivo lleva la razón: el seguimiento de la solicitud la lee de aquí. */
 const NO_STOCK_SUFFIX = ", pero el stock ya no cubre ninguna línea completa"
 const NO_RECIPIENTS_SUFFIX = ", pero nadie de la faena puede recibir el aviso"
+/** El aviso a bodega lanzó: no cuenta como pedido (no es `ASKED_REASON` exacto), así que no bloquea el reintento. */
+const NOTICE_FAILED_SUFFIX = ", pero el aviso a bodega falló"
 
 /**
  * Qué pasó con el pedido, para quien lo pidió a mano (M23: el aprobador y Compras, que no pasan por el aviso del formulario):
@@ -74,8 +76,10 @@ export async function notifyWarehouseDeliveryRequest(args: {
       : await resolveWorksiteOwners("deliveries_create", args.worksiteId, { exclude: [args.actorUserId] })
 
     // El pedido queda en el historial de la solicitud aunque nadie pueda recibir el aviso: es lo que
-    // explica, después, por qué la solicitud se cerró con una entrega y no con una compra.
-    await recordAudit({
+    // explica, después, por qué la solicitud se cerró con una entrega y no con una compra. El registro dice
+    // lo que PASÓ con el aviso: con la razón exacta sólo si se envió (es la marca de idempotencia), y con
+    // un sufijo si no había stock, no había a quién avisar o el aviso falló (esos no bloquean el reintento).
+    const record = (reason: string) => recordAudit({
       userId: args.actorUserId,
       action: "update",
       entityType: "purchase_request",
@@ -85,28 +89,40 @@ export async function notifyWarehouseDeliveryRequest(args: {
       newState: {
         entregaPedidaABodega: true,
         lineasQueElStockCubre: lines.map((line) => ({ requestItemId: line.requestItemId, productId: line.productId, quantity: line.quantity })),
-        avisados: owners.length,
+        avisados: reason === ASKED_REASON ? owners.length : 0,
       },
-      reason: lines.length === 0
-        ? `${ASKED_REASON}${NO_STOCK_SUFFIX}`
-        : owners.length === 0
-          ? `${ASKED_REASON}${NO_RECIPIENTS_SUFFIX}`
-          : ASKED_REASON,
+      reason,
     })
-    if (lines.length === 0) return { kind: "nothing_to_deliver" }
-    if (owners.length === 0) return { kind: "no_recipients" }
+    if (lines.length === 0) {
+      await record(`${ASKED_REASON}${NO_STOCK_SUFFIX}`)
+      return { kind: "nothing_to_deliver" }
+    }
+    if (owners.length === 0) {
+      await record(`${ASKED_REASON}${NO_RECIPIENTS_SUFFIX}`)
+      return { kind: "no_recipients" }
+    }
 
     const listed = lines.slice(0, 5).map((line) => `${formatQty(line.quantity, line.unitOfMeasure)} de «${line.productName}»`).join("; ")
     const more = lines.length > 5 ? `; y ${lines.length - 5} más` : ""
-    await notifyManyUser(owners, {
-      type: "request_stock_delivery_asked",
-      title: `${args.requestCode}: piden una entrega desde bodega`,
-      body: `${args.actorName} pide que entreguen lo que ya hay en la bodega: ${listed}${more}. Entrégalo contra la solicitud y se cierra sin comprar.`,
-      entityType: "purchase_request",
-      entityId: args.requestId,
-      entityHref: `/entregas?${new URLSearchParams({ faena: args.worksiteId, solicitud: args.requestId, nueva: "1" }).toString()}`,
-      dedupeKey: `stock-delivery-asked:${args.requestId}`,
-    })
+    try {
+      // `createNotifications` lanza ante un error de base (`notifyManyUser` lo traga): hace falta saber si el aviso salió.
+      await createNotifications(owners, {
+        type: "request_stock_delivery_asked",
+        title: `${args.requestCode}: piden una entrega desde bodega`,
+        body: `${args.actorName} pide que entreguen lo que ya hay en la bodega: ${listed}${more}. Entrégalo contra la solicitud y se cierra sin comprar.`,
+        entityType: "purchase_request",
+        entityId: args.requestId,
+        entityHref: `/entregas?${new URLSearchParams({ faena: args.worksiteId, solicitud: args.requestId, nueva: "1" }).toString()}`,
+        dedupeKey: `stock-delivery-asked:${args.requestId}`,
+      })
+    } catch (noticeError) {
+      logger.error("[notifyWarehouseDeliveryRequest] el aviso a bodega falló", noticeError)
+      await record(`${ASKED_REASON}${NOTICE_FAILED_SUFFIX}`)
+      return { kind: "failed" }
+    }
+    // Registrado después del aviso: un pedido «hecho» en el historial sin que el aviso saliera hacía que el seguimiento dijera «se pidió»
+    // y que el reintento contestara «ya se pidió». Si el aviso salió y este registro falla, el reintento no duplica el aviso: lo frena su `dedupeKey`.
+    await record(ASKED_REASON)
     return { kind: "notified", recipients: owners.length }
   } catch (error) {
     // El pedido es un aviso: la solicitud ya está creada y sigue su curso aunque éste falle.
@@ -120,9 +136,10 @@ export async function notifyWarehouseDeliveryRequest(args: {
  *  - `notified`: se avisó a quienes entregan en la faena.
  *  - `no_stock`: se pidió, pero el stock ya no cubría entera ninguna línea.
  *  - `no_recipients`: se pidió, pero nadie de la faena podía recibir el aviso (hay que avisar por fuera).
+ *  - `notice_failed`: se pidió, pero el aviso falló (hay que avisar por fuera; pedirlo de nuevo lo reintenta).
  */
 export interface WarehouseDeliveryAsk {
-  status: "notified" | "no_stock" | "no_recipients"
+  status: "notified" | "no_stock" | "no_recipients" | "notice_failed"
   /** Quién lo pidió (nombre, o el correo si la cuenta ya no existe). */
   byName: string | null
   /** Cuándo quedó en el historial (instante con zona). */
@@ -150,7 +167,8 @@ export async function getWarehouseDeliveryAsk(requestId: string): Promise<Wareho
   const status = row.reason === ASKED_REASON ? "notified"
     : row.reason === `${ASKED_REASON}${NO_STOCK_SUFFIX}` ? "no_stock"
       : row.reason === `${ASKED_REASON}${NO_RECIPIENTS_SUFFIX}` ? "no_recipients"
-        : null
+        : row.reason === `${ASKED_REASON}${NOTICE_FAILED_SUFFIX}` ? "notice_failed"
+          : null
   if (!status) return null
   return { status, byName: row.userName ?? row.userEmail ?? null, at: row.at }
 }
