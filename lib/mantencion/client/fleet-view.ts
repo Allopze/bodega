@@ -153,6 +153,42 @@ export function equipmentLabel(eq: Pick<CatalogEquipment, "code" | "plate">): st
   return eq.code === eq.plate ? eq.code : `${eq.code} · ${eq.plate}`
 }
 
+/** Lo que se lee donde de un registro sólo quedó un identificador interno. Nunca el id. */
+export const EQUIPMENT_WITHOUT_DATA = "Equipo sin datos"
+
+/**
+ * Un id de la plataforma es un nanoid: 21 caracteres de `A-Za-z0-9_-`. Un código o una patente
+ * («KA-140», «SGCP-84») nunca lo parece; se exige además mayúscula Y minúscula, porque un código
+ * legítimo de 21 caracteres («CAMIONETA-DE-APOYO-01») es todo en mayúsculas.
+ */
+const INTERNAL_ID_SHAPE = /^(?=.*[a-z])(?=.*[A-Z])[A-Za-z0-9_-]{21}$/
+
+export function looksLikeInternalId(value: string): boolean {
+  return INTERNAL_ID_SHAPE.test(value)
+}
+
+/**
+ * Código y patente para mostrar de un registro que guardó su propia foto del equipo («snapshot»).
+ *
+ * Esa foto puede traer el id del equipo en vez de su código (datos de demostración, importaciones
+ * viejas): se resuelve contra el equipo vigente del catálogo y, si no está, se queda con lo que sí
+ * sea un código o una patente. Si no queda nada legible, «Equipo sin datos»: un id crudo no le dice
+ * nada al mecánico.
+ */
+export function displayableEquipment(
+  code: string,
+  plate: string,
+  byId: ReadonlyMap<string, Pick<CatalogEquipment, "code" | "plate">>,
+): { code: string; plate: string } {
+  const current = byId.get(code) ?? byId.get(plate)
+  if (current) return { code: current.code, plate: current.plate }
+  const usable = (value: string) => value.trim() !== "" && !looksLikeInternalId(value)
+  if (usable(code) && usable(plate)) return { code, plate }
+  if (usable(code)) return { code, plate: code }
+  if (usable(plate)) return { code: plate, plate }
+  return { code: EQUIPMENT_WITHOUT_DATA, plate: EQUIPMENT_WITHOUT_DATA }
+}
+
 /** Clave de búsqueda: sin tildes, mayúsculas ni separadores («ka140» encuentra «KA-140»). */
 export function searchKey(value: string): string {
   return nameKey(value).replace(/[\s\-·._]/g, "")

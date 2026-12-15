@@ -5,6 +5,7 @@ import { formatDate, formatDateTime, todayInChile } from "@/lib/utils"
 import type { RefreshOutcome } from "./catalog-sync"
 import type { QueueItem, QueueRecordItem, QueueStatus } from "./types"
 import { SYNC_LABEL } from "./sync-labels"
+import { displayableEquipment } from "./fleet-view"
 
 /** Lo que muestra «Mis últimos registros»: lo que el servidor ya conoce más lo que el teléfono aún no envió. */
 
@@ -59,9 +60,12 @@ export function recentTitle(kind: "P" | "C", intervalValue: number | null, unit:
 
 export function buildRecent(catalog: MantCatalog | null | undefined, queue: readonly QueueItem[], userId: string, limit = 5): RecentRow[] {
   const rows = new Map<string, RecentRow>()
+  // El equipo de un registro viene de la foto que el registro guardó; si trae el id en vez del código, se resuelve con el catálogo.
+  const equipmentById = new Map((catalog?.equipment ?? []).map((eq) => [eq.id, eq] as const))
   for (const record of catalog?.myRecords ?? []) {
+    const eq = displayableEquipment(record.equipmentCode, record.equipmentPlate, equipmentById)
     rows.set(record.id, {
-      id: record.id, kind: record.kind, equipmentCode: record.equipmentCode, equipmentPlate: record.equipmentPlate,
+      id: record.id, kind: record.kind, equipmentCode: eq.code, equipmentPlate: eq.plate,
       title: recentTitle(record.kind, record.intervalValue, record.unit), when: record.receivedAt, folio: record.folio,
       state: "sent", voided: record.status === "anulado", rejection: null,
     })
@@ -71,8 +75,9 @@ export function buildRecent(catalog: MantCatalog | null | undefined, queue: read
     const known = rows.get(item.id)
     // Si el servidor ya lo conoce y el teléfono también lo da por enviado, manda el dato del servidor.
     if (known && item.status === "sent") continue
+    const eq = displayableEquipment(item.summary.equipmentCode, item.summary.equipmentPlate, equipmentById)
     rows.set(item.id, {
-      id: item.id, kind: item.summary.kind, equipmentCode: item.summary.equipmentCode, equipmentPlate: item.summary.equipmentPlate,
+      id: item.id, kind: item.summary.kind, equipmentCode: eq.code, equipmentPlate: eq.plate,
       title: recentTitle(item.summary.kind, item.summary.intervalValue, item.summary.unit), when: item.sentAt ?? item.createdAt,
       folio: item.folio, state: isRetrying(item) ? "retrying" : STATE_OF[item.status], voided: false, rejection: item.rejection?.message ?? null,
     })

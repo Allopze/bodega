@@ -3,8 +3,8 @@ import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import type { CatalogObservation } from "@/lib/mantencion/contracts"
 import type { FleetRow, WorkshopEntry } from "@/lib/mantencion/client/fleet-view"
-import type { RecentRow } from "@/lib/mantencion/client/home-model"
-import { UUID, equipment, recordItem } from "@/lib/mantencion/client/__tests__/fixtures"
+import { buildRecent, type RecentRow } from "@/lib/mantencion/client/home-model"
+import { UUID, catalog, equipment, recordItem } from "@/lib/mantencion/client/__tests__/fixtures"
 import { DueSection, ObservationLine, RecentSection, RejectedSection, WorkshopSection } from "../home-lists"
 
 const observation = (id: string, recordId: string): CatalogObservation => ({
@@ -37,6 +37,25 @@ describe("avisos del inicio", () => {
     render(<RecentSection rows={[row, { ...row, id: "r2", folio: null, state: "pending" }]} now={Date.parse("2026-10-28T18:00:00.000Z")} />)
     expect(screen.getByText("MP-SAN-9101").className).toContain("nw")
     expect(screen.getByText("Folio pendiente").className).toContain("nw")
+  })
+
+  it("«Mis últimos registros» nunca muestra un id crudo: usa el equipo del catálogo y, si no está, «Equipo sin datos»", () => {
+    // Registros de demostración que guardaron el id del equipo como código y patente.
+    const KNOWN = "5yuyzqyyTUa8QhB7VEVig"
+    const UNKNOWN = "Qm3xTn0pLr7sVb2kJd9Wc"
+    const cat = catalog("u-1", [equipment({ id: KNOWN, code: "KA-140", plate: "SGCP-84" })])
+    const own = (id: string, vehicle: string, receivedAt: string) => ({
+      id, folio: null, kind: "P" as const, equipmentCode: vehicle, equipmentPlate: vehicle, workDate: "2026-12-13", receivedAt,
+      status: "vigente" as const, review: "pendiente" as const, intervalValue: 500, unit: "h" as const,
+    })
+    cat.myRecords = [own(UUID(1), KNOWN, "2026-12-13T15:00:00.000Z"), own(UUID(2), UNKNOWN, "2026-12-12T15:00:00.000Z")]
+    const { container } = render(<RecentSection rows={buildRecent(cat, [], "u-1")} now={Date.parse("2026-12-14T18:00:00.000Z")} />)
+    const text = container.textContent ?? ""
+    expect(screen.getByText("KA-140 · SGCP-84")).toBeTruthy()
+    expect(screen.getByText("Equipo sin datos")).toBeTruthy()
+    expect(text).not.toContain(KNOWN)
+    expect(text).not.toContain(UNKNOWN)
+    expect(screen.getAllByText(/Preventiva 500 h/)).toHaveLength(2)
   })
 
   it("un equipo en taller por una OT ofrece «Abrir la OT» en vez de «Actualizar estado»", () => {
