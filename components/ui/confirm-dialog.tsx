@@ -53,6 +53,12 @@ interface ConfirmDialogProps {
    * menú es el lugar natural.
    */
   returnFocusRef?: React.RefObject<HTMLElement | null>
+  /**
+   * Durante estos milisegundos desde que se abre, un toque FUERA del diálogo no lo cierra. Un doble toque sobre el botón
+   * que lo abre dejaba el segundo toque caer sobre el fondo y el aviso aparecía y desaparecía sin que nadie lo leyera
+   * (F100). Cancelar, la X y Escape siguen funcionando desde el primer instante. Por defecto no hay guarda.
+   */
+  outsideTapGuardMs?: number
 }
 
 const variantConfig = {
@@ -91,6 +97,7 @@ const ConfirmDialogInner = React.memo(function ConfirmDialogInner({
   reasonPlaceholder,
   error,
   returnFocusRef,
+  outsideTapGuardMs,
 }: ConfirmDialogProps) {
   const config = variantConfig[variant]
   const [reason, setReason] = React.useState("")
@@ -100,6 +107,10 @@ const ConfirmDialogInner = React.memo(function ConfirmDialogInner({
   // explicación equivocada.
   React.useEffect(() => { if (!open) setReason("") }, [open])
 
+  // Hora de apertura, para la guarda de toques fuera (`outsideTapGuardMs`).
+  const openedAtRef = React.useRef(0)
+  React.useEffect(() => { if (open) openedAtRef.current = performance.now() }, [open])
+
   const reasonOk = !reasonLabel || isValidReason(reason)
   const reasonId = React.useId()
 
@@ -107,6 +118,9 @@ const ConfirmDialogInner = React.memo(function ConfirmDialogInner({
     <Dialog open={open} onOpenChange={(next) => { if (!loading) onOpenChange(next) }}>
       <DialogContent
         onCloseAutoFocus={returnFocusRef ? (event) => { event.preventDefault(); returnFocusRef.current?.focus() } : undefined}
+        onPointerDownOutside={outsideTapGuardMs
+          ? (event) => { if (performance.now() - openedAtRef.current < outsideTapGuardMs) event.preventDefault() }
+          : undefined}
       >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>

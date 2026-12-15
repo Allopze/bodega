@@ -133,4 +133,44 @@ describe("ConfirmDialog", () => {
     expect(screen.queryByRole("dialog")).toBeNull()
     expect(document.activeElement).toBe(trigger)
   })
+
+  // F100: el segundo toque de un doble toque caía sobre el fondo y cerraba el aviso apenas abierto.
+  describe("outsideTapGuardMs", () => {
+    function setup(guard?: number) {
+      const onOpenChange = vi.fn()
+      render(<ConfirmDialog open onOpenChange={onOpenChange} title="El trabajo se detendrá" description="Se detiene." outsideTapGuardMs={guard} onConfirm={vi.fn()} />)
+      return onOpenChange
+    }
+    const tick = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)) })
+
+    it("recién abierto, un toque en el fondo no lo cierra; pasada la guarda, sí", async () => {
+      const onOpenChange = setup(150)
+      await tick(20)
+      fireEvent.pointerDown(document.body)
+      await tick(20)
+      expect(onOpenChange).not.toHaveBeenCalled()
+      await tick(200)
+      fireEvent.pointerDown(document.body)
+      await tick(20)
+      expect(onOpenChange).toHaveBeenCalledWith(false)
+    })
+
+    it("Cancelar y Escape cierran desde el primer instante", async () => {
+      const onOpenChange = setup(150)
+      fireEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+      expect(onOpenChange).toHaveBeenCalledWith(false)
+      onOpenChange.mockClear()
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+      await tick(30)
+      expect(onOpenChange).toHaveBeenCalledWith(false)
+    })
+
+    it("sin la prop el fondo cierra enseguida (comportamiento de siempre)", async () => {
+      const onOpenChange = setup()
+      await tick(20)
+      fireEvent.pointerDown(document.body)
+      await tick(20)
+      expect(onOpenChange).toHaveBeenCalledWith(false)
+    })
+  })
 })

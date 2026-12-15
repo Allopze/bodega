@@ -234,6 +234,8 @@ function PpaFormInner(props: PpaFormProps & { onRequestNewSubmission: () => void
         cancelLabel="Revisar respuestas"
         onConfirm={doSubmit}
         loading={pending}
+        // F100: el segundo toque de un doble toque en «Enviar PPA» caía sobre el fondo y cerraba el aviso al abrirse.
+        outsideTapGuardMs={400}
       />
     </form>
   )
