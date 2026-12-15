@@ -448,6 +448,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/stock-glance-pglite.test.ts",
   // SRE-4 (M23): «Pedir entrega a bodega» avisa a quienes entregan en la faena (deliveries_create), idempotente.
   "lib/__tests__/stock-delivery-request-notify-pglite.test.ts",
+  // M23: «Pedir entrega a bodega» desde Aprobaciones y Compras (permiso, alcance de faena, destinatarios, idempotencia).
+  "lib/__tests__/ask-warehouse-delivery-action-pglite.test.ts",
   "lib/__tests__/worker-position-backfill-pglite.test.ts",
   "lib/__tests__/worker-positions-service.test.ts",
   "lib/__tests__/worker-offboarding.test.ts",

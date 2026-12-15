@@ -97,7 +97,8 @@ describe("notifyWarehouseDeliveryRequest", () => {
   it("avisa a quienes entregan en la faena, con el enlace a Entregas ya apuntando a la solicitud", async () => {
     const request = await makeRequest({ stock: 10, quantity: 2 })
 
-    await ask(request)
+    // M23: quien lo pidió a mano (aprobador, Compras) recibe a cuántas personas se avisó.
+    expect(await ask(request)).toEqual({ kind: "notified", recipients: 1 })
 
     const [notice] = await notices(KEEPER)
     expect(notice).toMatchObject({
@@ -155,7 +156,7 @@ describe("notifyWarehouseDeliveryRequest", () => {
   it("si el stock ya no cubre entera ninguna línea, no hay nada que pedir: no avisa y lo deja dicho en el historial", async () => {
     const request = await makeRequest({ stock: 1, quantity: 2 })
 
-    await ask(request)
+    expect(await ask(request)).toEqual({ kind: "nothing_to_deliver" })
 
     expect(await notices(KEEPER)).toHaveLength(0)
     const [entry] = await askedAudit(request.requestId)
@@ -167,7 +168,7 @@ describe("notifyWarehouseDeliveryRequest", () => {
     holders.list = []
     const request = await makeRequest()
 
-    await ask(request)
+    expect(await ask(request)).toEqual({ kind: "no_recipients" })
 
     expect(await notices(KEEPER)).toHaveLength(0)
     expect(JSON.parse((await askedAudit(request.requestId))[0]!.newState!)).toMatchObject({ avisados: 0 })
@@ -184,7 +185,7 @@ describe("notifyWarehouseDeliveryRequest", () => {
 
     await ask(request)
     const after = { notices: await notices(KEEPER), audit: await askedAudit(request.requestId) }
-    await ask(request)
+    expect(await ask(request)).toEqual({ kind: "already_asked" })
 
     expect(await notices(KEEPER)).toEqual(after.notices)
     expect(await askedAudit(request.requestId)).toEqual(after.audit)
@@ -194,6 +195,6 @@ describe("notifyWarehouseDeliveryRequest", () => {
     // Sin la solicitud en la base no hay líneas, pero la llamada no lanza.
     await expect(notifyWarehouseDeliveryRequest({
       requestId: "req-inexistente", requestCode: "SOL-X", worksiteId: FAENA, actorUserId: REQUESTER, actorName: "Marta",
-    })).resolves.toBeUndefined()
+    })).resolves.toEqual({ kind: "nothing_to_deliver" })
   })
 })

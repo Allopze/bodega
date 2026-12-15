@@ -14,6 +14,7 @@ import { formatDate, formatQty } from "@/lib/utils"
 import type { PendingPurchaseItem, PendingPurchaseItemStage, PendingPurchaseRequest } from "@/lib/services/purchasing"
 import { NoteDraftOrderButton } from "./note-draft-order-button"
 import { UnavailableItemDialog } from "./unavailable-item-dialog"
+import { AskWarehouseDeliveryButton } from "@/components/solicitudes/ask-warehouse-delivery-button"
 
 /**
  * La cola de Compras: solicitudes aprobadas que todavía necesitan OC.
@@ -64,7 +65,7 @@ function newOrderHref(request: PendingPurchaseRequest) {
   return `/compras/nueva?faena=${encodeURIComponent(request.worksiteId)}&solicitud=${encodeURIComponent(request.id)}`
 }
 
-function ItemBreakdown({ items, requestCode, canMarkUnavailable }: { items: PendingPurchaseItem[]; requestCode: string; canMarkUnavailable: boolean }) {
+function ItemBreakdown({ items, requestId, requestCode, canMarkUnavailable }: { items: PendingPurchaseItem[]; requestId: string; requestCode: string; canMarkUnavailable: boolean }) {
   const sorted = [...items].sort(
     (a, b) => STAGE_ORDER.indexOf(a.stage) - STAGE_ORDER.indexOf(b.stage),
   )
@@ -101,6 +102,10 @@ function ItemBreakdown({ items, requestCode, canMarkUnavailable }: { items: Pend
               en bodega: {formatQty(item.stockAvailable, item.unitOfMeasure)}
               {item.stockAvailable >= item.quantity ? " · alcanza: revisa si basta con entregarlo" : " · cubre una parte"}
             </span>
+          )}
+          {/* M23: quien compra (`purchasing:create_order`, el mismo permiso que «No se consigue») pide que lo entreguen desde bodega. */}
+          {canMarkUnavailable && item.stage === "pending_order" && item.stockAvailable != null && item.stockAvailable > 0 && item.stockAvailable >= item.quantity && (
+            <AskWarehouseDeliveryButton requestId={requestId} requestCode={requestCode} itemName={item.productName} />
           )}
           {/* A5: la situación del ítem se representa una sola vez. El badge de
               etapa dice estrictamente más que su estado crudo ("Aprobado · sin
@@ -285,7 +290,7 @@ export function PendingPurchaseList({
                   <TableCell colSpan={COLUMNS.length} className="bg-(--color-surface-2) py-3">
                     <div id={`items-${request.id}`}>
                       <NoteDraftBlockedReason request={request} canCreate={canCreate} />
-                      <ItemBreakdown items={request.items} requestCode={request.code} canMarkUnavailable={canCreate} />
+                      <ItemBreakdown items={request.items} requestId={request.id} requestCode={request.code} canMarkUnavailable={canCreate} />
                     </div>
                   </TableCell>
                 </TableRow>
@@ -336,7 +341,7 @@ export function PendingPurchaseList({
               {open && (
                 <div id={`items-m-${request.id}`} className="mt-2">
                   <NoteDraftBlockedReason request={request} canCreate={canCreate} />
-                  <ItemBreakdown items={request.items} requestCode={request.code} canMarkUnavailable={canCreate} />
+                  <ItemBreakdown items={request.items} requestId={request.id} requestCode={request.code} canMarkUnavailable={canCreate} />
                 </div>
               )}
               {canCreate && (
