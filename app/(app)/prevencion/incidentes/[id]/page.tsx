@@ -47,7 +47,7 @@ import {
 import { listWorksiteAssignableUsers } from "@/lib/services/prevention-capa"
 import type { Re20PublicData } from "@/lib/services/prevention-incident-re20-schema"
 import { IncidentWorkflowPanel } from "./incident-workflow-panel"
-import { isCommitteeMemberView } from "./re20/committee-view"
+import { isCommitteeOnlyUser } from "@/lib/services/incident-committee-only"
 import { Re20WorkspaceShell } from "./re20/re20-workspace-shell"
 import { re20ChangeSummary } from "./re20/workspace-data"
 import { SensitivePersonForm } from "./sensitive-person-form"
@@ -208,11 +208,10 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
   const defaultTargetDate = addDaysToPlainDate(todayInChile(incident.updatedAt), 7)
 
   // IR-9: quien entra como integrante del Comité Paritario abre en su parte (etapa 7) y no trabaja las etapas 1 a 6.
-  const committeeView = isCommitteeMemberView({
-    roles: session.user.roles ?? [],
-    canTriage: can(session, "prevention:incidents:triage"),
-    canReviewQuality: can(session, "prevention:incidents:review_quality"),
-  })
+  // F106: «sólo del comité» es la regla de la cola y del aviso «Te toca» (`committeeOnlyUserSql`): quien además investiga
+  // por otro rol (`jefe_terreno`, `supervisor_terreno`) sigue abriendo en el primer paso pendiente. Sin el rol `cphs`
+  // en la sesión no se consulta nada.
+  const committeeView = (session.user.roles ?? []).includes("cphs") && await isCommitteeOnlyUser(session.user.id)
 
   return (
     <PageContainer width="workbench">
