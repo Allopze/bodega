@@ -41,7 +41,8 @@ function RequestForm({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
   const textId = useId()
   const waitingId = useId()
   const textErrorId = useId()
-  useSheetDirty(picked !== null || text.trim() !== "")
+  // F112: sólo lo escrito se pierde al cerrar. Elegir el equipo son dos toques y se rehacen; «¿Descartar lo que escribiste?» sin haber escrito nada confunde.
+  useSheetDirty(text.trim() !== "")
 
   const submit = async () => {
     if (!picked) { setErrors({ vehicle: "Elige el equipo." }); return }

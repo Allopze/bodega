@@ -12,6 +12,7 @@ import { AppActionsProvider, AppDataProvider, TOAST_MS, type AppActions, type Ap
 import { Sheet } from "../dialog"
 import { ObservationSheet } from "../observation-sheet"
 import { OtSheet } from "../ot-sheet"
+import { RequestSheet } from "../request-sheet"
 import { WorkshopSheet } from "../workshop-sheet"
 
 const USER = { id: "u-1", name: "Javier Roa" }
@@ -213,6 +214,59 @@ describe("cada hoja con formulario avisa cuando hay algo escrito", () => {
     expect(asking()).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Descartar" }))
     expect(onClose).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("«Avisar a mi jefatura»: sólo el texto escrito cuenta como cambios sin guardar (F112)", () => {
+  const open = () => {
+    const onClose = vi.fn()
+    withApp(<RequestSheet onClose={onClose} onSaved={() => {}} />)
+    return onClose
+  }
+  const pickEquipment = () => {
+    fireEvent.click(screen.getByRole("button", { name: /KA-140/ }))
+    expect(screen.getByRole("button", { name: "Cambiar equipo" })).toBeTruthy()
+  }
+
+  it("con sólo el equipo elegido, «Cancelar», el fondo y Esc cierran sin preguntar", () => {
+    const onClose = open()
+    pickEquipment()
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+    expect(asking()).toBeNull()
+    expect(onClose).toHaveBeenCalledTimes(1)
+    tapBackdrop()
+    expect(asking()).toBeNull()
+    expect(onClose).toHaveBeenCalledTimes(2)
+    pressEsc()
+    expect(asking()).toBeNull()
+    expect(onClose).toHaveBeenCalledTimes(3)
+  })
+
+  it("con el texto escrito, «Cancelar» pregunta; «Seguir editando» conserva la hoja y «Descartar» la cierra", async () => {
+    const onClose = open()
+    pickEquipment()
+    fireEvent.change(screen.getByLabelText("¿Qué necesitas?"), { target: { value: "Se cortó una manguera del turbo" } })
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+    expect(asking()).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Seguir editando" }))
+    await waitFor(() => expect(asking()).toBeNull())
+    expect((screen.getByLabelText("¿Qué necesitas?") as HTMLTextAreaElement).value).toBe("Se cortó una manguera del turbo")
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+    fireEvent.click(screen.getByRole("button", { name: "Descartar" }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("el texto sin el equipo también cuenta, y sólo espacios no", () => {
+    const onClose = open()
+    fireEvent.change(screen.getByLabelText("¿Qué necesitas?"), { target: { value: "   " } })
+    tapBackdrop()
+    expect(asking()).toBeNull()
+    expect(onClose).toHaveBeenCalledTimes(1)
+    fireEvent.change(screen.getByLabelText("¿Qué necesitas?"), { target: { value: "Pierde aceite" } })
+    tapBackdrop()
+    expect(asking()).toBeTruthy()
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })
 
