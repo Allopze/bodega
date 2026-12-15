@@ -1,14 +1,27 @@
 import * as React from "react"
-import { CheckCircle, Circle, Clock } from "@phosphor-icons/react/dist/ssr"
-import { cn, formatDate } from "@/lib/utils"
+import { CheckCircle, Circle, Clock, Package } from "@phosphor-icons/react/dist/ssr"
+import { cn, formatDate, formatDateTime } from "@/lib/utils"
 import type { RequestProgress } from "@/lib/work-queue"
+import type { WarehouseDeliveryAsk } from "@/lib/services/stock-delivery-request-notify"
 import { formatStageNote } from "@/lib/work-queue-labels"
 
 const STAGES = ["Solicitado", "Aprobación", "Compra", "Recepción", "Entrega"]
 
+/** F110: lo que el historial dice del pedido de entrega a bodega, sin prometer un aviso que no llegó a nadie. */
+const WAREHOUSE_ASK_TEXT: Record<WarehouseDeliveryAsk["status"], string> = {
+  notified: "Se pidió a bodega que entregue lo que ya hay",
+  no_stock: "Se pidió la entrega a bodega, pero el stock ya no cubría ninguna línea completa",
+  no_recipients: "Se pidió la entrega a bodega, pero nadie de la faena pudo recibir el aviso: avísale por fuera a quien entrega",
+}
+
+function warehouseAskLine(ask: WarehouseDeliveryAsk) {
+  return [WAREHOUSE_ASK_TEXT[ask.status], ask.byName, formatDateTime(ask.at)].filter(Boolean).join(" · ")
+}
+
 const RequestProgressPanelInner = React.memo(function RequestProgressPanelInner({
   progress,
   action,
+  warehouseAsk,
 }: {
   progress: RequestProgress
   /**
@@ -17,6 +30,8 @@ const RequestProgressPanelInner = React.memo(function RequestProgressPanelInner(
    * tenía por dónde continuar (auditoría UI/UX 2026-07-29, A-17).
    */
   action?: React.ReactNode
+  /** F110: el pedido de entrega a bodega que quedó en el historial de la solicitud, si lo hay. */
+  warehouseAsk?: WarehouseDeliveryAsk | null
 }) {
   const currentIndex = Math.max(0, STAGES.indexOf(progress.currentStage))
   const completed = new Set(progress.completedStages)
@@ -35,6 +50,12 @@ const RequestProgressPanelInner = React.memo(function RequestProgressPanelInner(
             <h2 className="text-h2 text-[var(--color-text)]">Seguimiento del pedido</h2>
             <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">{progress.nextAction}</p>
             {stageNote && <p className="mt-0.5 text-xs text-[var(--color-text-subtle)]">{stageNote}</p>}
+            {warehouseAsk && (
+              <p className="mt-0.5 flex items-start gap-1 text-xs font-medium text-[var(--color-info-ink)]">
+                <Package size={13} aria-hidden className="mt-px shrink-0" />
+                <span>{warehouseAskLine(warehouseAsk)}</span>
+              </p>
+            )}
           </div>
           <div className="flex w-fit items-center gap-2">
             <span

@@ -40,7 +40,7 @@ vi.mock("@/lib/services/notifications", () => ({
 }))
 vi.mock("@/lib/services/requests-draft", () => ({ createSubmittedRequest: mockCreateSubmitted }))
 // SRE-4: «Pedir entrega a bodega» avisa a quienes entregan; lo que hace ese aviso se prueba aparte (pglite).
-const mockAskWarehouse = vi.hoisted(() => vi.fn(async () => {}))
+const mockAskWarehouse = vi.hoisted(() => vi.fn(async (): Promise<{ kind: string; recipients?: number }> => ({ kind: "notified", recipients: 1 })))
 vi.mock("@/lib/services/stock-delivery-request-notify", () => ({ notifyWarehouseDeliveryRequest: mockAskWarehouse }))
 vi.mock("@/lib/services/repuestos", () => ({
   submitRepuestoRequest: mockSubmitRepuesto,
@@ -173,6 +173,8 @@ describe("submitRequest — creación directa (EPP/otro)", () => {
       expect(mockAskWarehouse).toHaveBeenCalledWith({
         requestId: "req-nueva", requestCode: "SOL-2026-0007", worksiteId: "ws-1", actorUserId: "user-1", actorName: "User",
       })
+      // F110: la ficha llega con la marca de lo que se pidió, para confirmarlo.
+      expect(redirect).toHaveBeenCalledWith("/solicitudes/req-nueva?bodega=pedida")
       // La marca es sólo transporte: no cambia lo que se crea ni la clave de envío.
       expect(mockCreateSubmitted).toHaveBeenCalledWith(
         "user-1", "user@test.cl", expect.objectContaining({ worksiteId: "ws-1" }),
@@ -184,6 +186,31 @@ describe("submitRequest — creación directa (EPP/otro)", () => {
       mockAuthFn.mockResolvedValueOnce(makeSession())
       await expect(submitRequest(prevState, makeCreateFormData())).rejects.toThrow("NEXT_REDIRECT")
       expect(mockAskWarehouse).not.toHaveBeenCalled()
+      // Sin pedido no hay nada que confirmar al llegar: la URL va limpia.
+      expect(redirect).toHaveBeenCalledWith("/solicitudes/req-nueva")
+    })
+
+    // F110: la ficha dice lo que pasó de verdad con el pedido, no sólo que la persona lo pidió.
+    it.each([
+      [{ kind: "nothing_to_deliver" }, "sin_stock"],
+      [{ kind: "no_recipients" }, "sin_receptores"],
+      [{ kind: "failed" }, "fallo"],
+    ])("si el aviso a bodega resulta %j, la ficha llega con la marca «%s»", async (result, flash) => {
+      mockAuthFn.mockResolvedValueOnce(makeSession())
+      mockAskWarehouse.mockResolvedValueOnce(result)
+
+      await expect(submitRequest(prevState, makeCreateFormData({ askWarehouseDelivery: "1" }))).rejects.toThrow("NEXT_REDIRECT")
+
+      expect(redirect).toHaveBeenCalledWith(`/solicitudes/req-nueva?bodega=${flash}`)
+    })
+
+    it("si el aviso a bodega lanza, la solicitud igual se crea y la ficha lo dice", async () => {
+      mockAuthFn.mockResolvedValueOnce(makeSession())
+      mockAskWarehouse.mockRejectedValueOnce(new Error("se cayó"))
+
+      await expect(submitRequest(prevState, makeCreateFormData({ askWarehouseDelivery: "1" }))).rejects.toThrow("NEXT_REDIRECT")
+
+      expect(redirect).toHaveBeenCalledWith("/solicitudes/req-nueva?bodega=fallo")
     })
 
     it("un reintento ya creado no vuelve a avisar", async () => {

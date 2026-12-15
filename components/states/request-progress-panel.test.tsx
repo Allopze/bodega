@@ -111,4 +111,29 @@ describe("RequestProgressPanel", () => {
     expect(screen.queryByText(/En esta etapa desde/)).toBeNull()
     expect(screen.getByText("2 unidades · Compra")).toBeInTheDocument()
   })
+
+  // F110: el seguimiento de la solicitud dice que se pidió la entrega a bodega (lo lee del historial).
+  describe("pedido de entrega a bodega", () => {
+    const progress = {
+      currentStage: "Aprobación",
+      completedStages: ["Solicitado"],
+      nextAction: "Esperando aprobación.",
+      items: [],
+    } as unknown as RequestProgress
+
+    it("dice que se pidió, quién y cuándo", () => {
+      render(<RequestProgressPanel progress={progress} warehouseAsk={{ status: "notified", byName: "Marta Pérez", at: "2026-12-15T15:30:00.000Z" }} />)
+      expect(screen.getByText("Se pidió a bodega que entregue lo que ya hay · Marta Pérez · 15-12-2026 12:30")).toBeInTheDocument()
+    })
+
+    it("no promete un aviso que no llegó: sin receptores lo dice y manda a avisar por fuera", () => {
+      render(<RequestProgressPanel progress={progress} warehouseAsk={{ status: "no_recipients", byName: null, at: "2026-12-15T15:30:00.000Z" }} />)
+      expect(screen.getByText(/nadie de la faena pudo recibir el aviso: avísale por fuera a quien entrega/)).toBeInTheDocument()
+    })
+
+    it("sin pedido no agrega ninguna línea", () => {
+      render(<RequestProgressPanel progress={progress} warehouseAsk={null} />)
+      expect(screen.queryByText(/bodega/)).not.toBeInTheDocument()
+    })
+  })
 })

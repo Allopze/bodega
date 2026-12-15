@@ -50,17 +50,25 @@ import {
 } from "@/lib/work-queue"
 import { RequestPeoplePanel } from "../request-people-panel"
 import { getDocumentChain } from "@/lib/services/document-chain"
+import { getWarehouseDeliveryAsk } from "@/lib/services/stock-delivery-request-notify"
+import { parseWarehouseAskFlash, WAREHOUSE_ASK_PARAM } from "../warehouse-ask-flash"
+import { WarehouseAskToast } from "./warehouse-ask-toast"
 import { DocumentChainStrip } from "@/components/documents/document-chain-strip"
 
 
 export const metadata: Metadata = { title: "Solicitud de compra" }
 
-export default async function SolicitudPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function SolicitudPage({ params, searchParams }: {
+  params: Promise<{ id: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
   let session
   try { session = await requireAuth() }
   catch { redirect(`/forbidden?desde=${encodeURIComponent("/solicitudes")}`) }
 
   const { id } = await params
+  // F110: tras «Pedir entrega a bodega» en el formulario se llega con la marca de lo que pasó con el pedido.
+  const warehouseAskFlash = parseWarehouseAskFlash((await searchParams)[WAREHOUSE_ASK_PARAM])
 
   const request = await db.query.purchaseRequests.findFirst({
     where: eq(purchaseRequests.id, id),
@@ -214,7 +222,7 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
     ? or(eq(products.isSparePart, false), inArray(products.id, referencedProductIds))
     : eq(products.isSparePart, false)
 
-  const [allWorksites, allProducts, allAttrs, productSupplierRows, timelineEvents, approvalDecisionRows, allSuppliers, maxFileSizeMb, editableWorkers, operationalSettings, quotationRules, vehicleOptions, allEquipment, catalogSpareParts] = await Promise.all([
+  const [allWorksites, allProducts, allAttrs, productSupplierRows, timelineEvents, approvalDecisionRows, allSuppliers, maxFileSizeMb, editableWorkers, operationalSettings, quotationRules, vehicleOptions, allEquipment, catalogSpareParts, warehouseAsk] = await Promise.all([
     db.select().from(worksites).where(eq(worksites.isActive, true)).orderBy(asc(worksites.name)),
     canLoadItemEditOptions
       ? db.select().from(products).where(and(
@@ -318,6 +326,8 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
     canPickSpareParts && referencedProductIds.length > 0
       ? listSpareParts({ ids: referencedProductIds, includeInactive: true })
       : Promise.resolve([]),
+    // F110: si alguien pidió que bodega entregue lo que ya hay, el seguimiento lo dice.
+    getWarehouseDeliveryAsk(request.id),
   ])
 
   const decidedItemIds = new Set(approvalDecisionRows.flatMap((decision) => decision.requestItemId ? [decision.requestItemId] : []))
@@ -603,7 +613,8 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
           current={{ kind: "request", id: request.id }}
           currentCode={request.code}
         />
-        <RequestProgressPanel progress={progress} action={purchaseCta} />
+        <WarehouseAskToast flash={warehouseAskFlash} requestId={request.id} />
+        <RequestProgressPanel progress={progress} action={purchaseCta} warehouseAsk={warehouseAsk} />
         <RequestPeoplePanel
           requesterName={request.requester?.name}
           requesterEmail={request.requester?.email}
