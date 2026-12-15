@@ -1,3 +1,103 @@
+# Re-verificación en vivo (15-12-2026)
+
+Pasada en vivo de las correcciones hechas después de la verificación del 14-12: las fricciones nuevas F90–F97 (salvo F94, cerrada al confirmar producción) y los restos «cambio» que se corrigieron. Commit `main` local `3da556ffc`, build de producción en `127.0.0.1:3124`, base `bodega_verif_e2e`, RBAC de fábrica; 4 grupos en paralelo con un contexto de navegador aislado por rol.
+
+## Resultado
+
+| Estado | IDs |
+|---|---|
+| Corregido | 23 |
+| Cambio (queda una parte) | 9 — 5 Medio, 4 Bajo |
+| Nuevas | 7 (F106–F112): 2 Medio, 5 Bajo |
+
+Las 7 fricciones de F90–F97 corregidas en esta tanda quedaron todas corregidas en vivo. Lo que queda abierto es menor y barato (costo S).
+
+## Lo que queda abierto
+
+| ID | Sev | Qué queda | Costo |
+|---|---|---|---|
+| F3 | Medio | Siguen con enlace de PC para el mecánico con app: llegada a faena de su nota con OT, «Se compró lo que pediste» / «va en camino» y «Se canceló la compra». | S |
+| M13 | Medio | El jefe de mantención no ve la fecha estimada de la OC en el detalle de la nota ni en la fila de seguimiento (el teléfono sí). | S |
+| F65 | Medio | Compras sigue con una fila por ítem en Mis pendientes (la aprobación ya es una por solicitud y el aviso lleva a «Aprobar»). | S |
+| F17 | Medio | OC de texto libre: 5 toques (antes 7) en 3 pantallas; la revisión del borrador antes de emitir es decisión de producto. | S |
+| M15 | Medio | La ficha cerrada lista las etapas sin registrar, pero nada lo advierte antes de cerrar. | S |
+| F54 | Bajo | El error de «Riesgo residual» dice solo «El riesgo residual». | S |
+| M17 | Bajo | La acción correctiva solo se precarga si el hallazgo trae medida inmediata; los de checklist no la traen. | S |
+| F89 | Bajo | La alerta roja del paso del PPA sigue visible hasta el siguiente «Continuar». | S |
+| F82 | Bajo | «Extender» permiso sigue pidiendo motivo (CHECK de la base, a propósito) y su diálogo no tiene «Cancelar» visible. | S |
+
+## Fricciones nuevas
+
+| ID | Sev | Personas | Fricción | Corrección | Costo |
+|---|---|---|---|---|---|
+| F106 | Medio* | CPH | El rol del comité trae `incidents:investigate` de fábrica: Mis pendientes le ofrece «Investigar» y «Completar preliminar» aunque su parte es la etapa 7 [verificar /admin/roles en producción]. | Emitir esas filas solo al equipo investigador o con un permiso propio. | S |
+| F107 | Medio* | PRF | En la entrega desde el teléfono, un trabajador con etiqueta larga ensancha Trabajador, Bodega y Fecha a ~437 px y quedan cortados (`delivery-form.tsx:582`, grilla sin columna bajo `sm`). | `grid-cols-1` / `min-w-0` bajo `sm`. | S |
+| F108 | Bajo | CPH | Seguimiento: el error de riesgo residual no dice qué hacer. | «Elige el riesgo residual: Bajo, Medio o Alto.» | S |
+| F109 | Bajo | JPR | «Les avisamos a quienes pueden» al incorporar una plantilla sin planilla vinculada, y no sale aviso. | «Les avisaremos cuando vincules la planilla». | S |
+| F110 | Bajo | SOL | «Pedir entrega a bodega» desde el aviso de stock del solicitante no confirma nada al llegar a la solicitud. | Toast y una línea en el seguimiento. | S |
+| F111 | Bajo | JMA, APR | La línea de la nota cuya solicitud se canceló se rotula «Rechazado» y el historial repite «Motivo:». | Rotular «Cancelada» y un solo «Motivo». | S |
+| F112 | Bajo | MEC | «Cancelar» de «Avisar a mi jefatura» pregunta «¿Descartar lo que escribiste?» con solo el equipo elegido. | Hoja sucia solo con texto escrito. | S |
+
+`*` = depende de un supuesto o de los permisos reales de producción.
+
+## Tabla por ID
+
+### Prevención
+
+| ID | Antes | Ahora | Sev | Fuente | Nota | Costo rest. |
+|---|---|---|---|---|---|---|
+| F90 | nuevo Alto* | corregido | — | ambos | declaraciones/DIAT solo a quien ve reservados | — |
+| F91 | nuevo Medio | corregido | — | ambos | fila del preliminar con su fecha | — |
+| C1 | cambio Bajo | corregido | — | ambos | fila del caso Karin para Legal e Inicio sin «Nada urgente» | — |
+| F73 | cambio Medio | corregido | — | ambos | selector DIAT deshabilita a quien no ve reservados | — |
+| F55 | cambio Bajo | corregido | — | ambos | segunda pestaña guarda sola; «Reunión realizada» tras confirmar | — |
+| F54 | cambio Bajo | cambio | Bajo | ambos | fechas y verificador precargados; error de riesgo residual dice solo «El riesgo residual» | S |
+| M17 | cambio Bajo | cambio | Bajo | ambos | precarga solo si el hallazgo trae medida inmediata; checklist no la trae | S |
+| F101 | nuevo Bajo | corregido | — | ambos | «Tu parte» arriba, tarjeta plegada | — |
+| F102 | nuevo Bajo | corregido | — | ambos | sin «Derivar a la IT hasta» en cerrados | — |
+| F103 | nuevo Bajo | corregido | — | ambos | «El programa no declara faenas» | — |
+| F33 | cambio Medio | corregido | — | ambos | aviso a titulares y «no puedes ser tú» | — |
+| M15 | cambio Medio | cambio | Medio | ambos | la ficha cerrada lista lo no registrado, pero nada lo advierte antes de cerrar | S |
+
+### Compras, solicitudes y recepción
+
+| ID | Antes | Ahora | Sev | Fuente | Nota | Costo rest. |
+|---|---|---|---|---|---|---|
+| F93 | nuevo Medio* | corregido | — | ambos | «OC lista para recepción» solo a quien espera la compra | — |
+| F65 | cambio Medio | cambio | Medio | ambos | aviso lleva a /aprobaciones, una fila por solicitud; Compras sigue con una fila por ítem | S |
+| F41 | cambio Medio | corregido | — | ambos | insignia de Recepción = cola en 4 roles | — |
+| A7 | cambio Bajo | corregido | — | ambos | toasts y motivo en la línea de la NP | — |
+| F17 | cambio Medio | cambio | Medio | ambos | «Falta: proveedor en N líneas» y proveedor habitual precargado; texto libre 5 toques (antes 7) en 3 pantallas | S |
+| M23 | cambio Medio | corregido | — | ambos | «Pedir entrega a bodega» para aprobador y Compras | — |
+| F98 | nuevo Bajo | corregido | — | ambos | «Cancelar» vs «Eliminar definitivamente» | — |
+| F104 | nuevo Bajo | corregido | — | ambos | vencidos como cifra roja propia | — |
+
+### Mantención
+
+| ID | Antes | Ahora | Sev | Fuente | Nota | Costo rest. |
+|---|---|---|---|---|---|---|
+| F95 | nuevo Medio | corregido | — | ambos | aviso del pedido repetido; el servidor no duplica, ni sin señal | — |
+| F3 | cambio Medio | cambio | Medio | ambos | estado de la nota abre la app; siguen con enlace de PC: llegada a faena (mant_ot_parts_received al autor), «Se compró lo que pediste»/«va en camino» (oc_created/dispatch_done) y «Se canceló la compra» | S |
+| M11 | cambio Medio | corregido | — | ambos | renovación con señal y auditoría; revocada/vencida → 401 | — |
+| M13 | cambio Medio | cambio | Medio | ambos | «Sin fecha de llegada todavía»/«Llega el …» en la app; JMA no ve la fecha en el detalle de la nota ni en la fila de seguimiento | S |
+
+### PPA, permisos y entregas
+
+| ID | Antes | Ahora | Sev | Fuente | Nota | Costo rest. |
+|---|---|---|---|---|---|---|
+| F92 | nuevo Medio | corregido | — | ambos | el trabajador vuelve tras recargar con el Select real; el pie dice qué falta | — |
+| F96 | nuevo Medio | corregido | — | ambos | maquinaria pesada continúa con aviso ámbar; el servidor detiene | — |
+| F97 | nuevo Medio | corregido | — | ambos | «Ver todos los controles · 3 más» | — |
+| A13 | cambio Bajo | corregido | — | ambos | un solo aviso de RUT; se retira al verificar | — |
+| F89 | cambio Bajo | cambio | Bajo | ambos | toasts OK; la alerta roja inline del paso sigue hasta el próximo Continuar | S |
+| F100 | nuevo Bajo | corregido | — | ambos | doble toque no cierra el diálogo (emulación táctil) | — |
+| F99 | nuevo Bajo | corregido | — | ambos | un solo aviso coherente sin enlace | — |
+| F82 | cambio Bajo | cambio | Bajo | ambos | cierre «Cerrar permiso»/«Cancelar» y sin aviso falso; «Extender» sigue con motivo (CHECK de BD) y sin «Cancelar» visible | S |
+
+Sin verificar aquí: push en teléfono real, evento de red real, cámara y correo SMTP.
+
+---
+
 # Verificación de la ronda 4 (14-12-2026)
 Re-prueba de las fricciones activas de la ronda 4 tras las oleadas 0 a 4 del plan de mitigación (`/Users/allopze/.claude/plans/crea-un-plan-de-fluttering-dusk.md`). Skill `auditoria-perspectivas`, modo `verificacion`, fuente `ambos`.
 
