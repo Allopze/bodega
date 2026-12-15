@@ -11,6 +11,7 @@ import { OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
 import { mantAppOtHref } from "@/lib/mantencion/app-links"
 import { notifyAfterCommit, notifyManyUser } from "@/lib/services/notification-create"
 import { notifyHandoff } from "@/lib/services/notification-handoff"
+import { authorAppHref } from "@/lib/services/mantencion/parts-notes/notifications"
 import type { PushUrgentKind } from "@/lib/push/urgent"
 import { getUserIdsWithPermissionForWorksite } from "@/lib/services/notification-targeting"
 
@@ -395,7 +396,8 @@ export async function notifyWorkOrderPartsReceived(input: PartsReceivedNotice): 
 
   for (const authorId of authors) {
     const lines = byAuthor.get(authorId)!
-    await notifyManyUser([authorId], {
+    // Quien tiene la app conectada lo abre ahí (F3): la OT si es suya, y si no «Mis notas»; el resto, en la página de PC.
+    await notifyHandoff([authorId], {
       type: "mant_ot_parts_received",
       title: noteArrivalTitle(lines, order.folio),
       body: `${equipment} · ${lines.map((line) => line.description).join("; ")}. Ya está en la bodega de la faena, reservado para esta OT.`,
@@ -403,6 +405,7 @@ export async function notifyWorkOrderPartsReceived(input: PartsReceivedNotice): 
       dedupeKey: `mant-ot-parts-np:${order.id}:${input.receiptId}`,
       // Quien pidió el repuesto es quien lo espera (D4): suena en su teléfono.
       push: "ot_parts_received" as const,
+      appHref: await authorAppHref(order.id, authorId),
     })
   }
 

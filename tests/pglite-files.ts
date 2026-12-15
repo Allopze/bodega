@@ -505,6 +505,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/np-cancelar-solicitud-pglite.test.ts",
   // A7 (NP-10): «No se consigue» rechaza el ítem y la línea de la nota con el motivo; jefatura la reabre; avisos y guardas.
   "lib/__tests__/np-no-se-consigue-pglite.test.ts",
+  // F3: los avisos de la compra y de la llegada al autor de la nota abren en la app del mecánico si la tiene conectada.
+  "lib/__tests__/np-avisos-autor-app-pglite.test.ts",
   // AR-4/AR-3: la CAPA del incidente exige responsable que pueda cumplirla; el de la DIAT, quien abre lo reservado.
   "lib/__tests__/prevention-incidents-capa-responsible-pglite.test.ts",
   // IR-5/IR-7/IR-6: qué falta para cerrar, quién puede cerrar (D18) y la difusión y el seguimiento después del cierre (D17).

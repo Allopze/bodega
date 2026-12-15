@@ -36,7 +36,7 @@ async function recipientsOf(worksiteId: string, actorUserId: string): Promise<{ 
  * la ejecuta (`?ot=` sólo abre las OT asignadas a quien usa el teléfono: a otra persona le diría «Esa OT no está en tu lista»);
  * en cualquier otro caso, y siempre sin OT, abre «Mis notas», donde está toda nota propia, abierta o cerrada.
  */
-async function authorAppHref(workOrderId: string | null, authorUserId: string): Promise<string> {
+export async function authorAppHref(workOrderId: string | null, authorUserId: string): Promise<string> {
   if (!workOrderId) return mantAppNotesHref()
   const [order] = await db.select({ assignedToUserId: mantWorkOrders.assignedToUserId }).from(mantWorkOrders).where(eq(mantWorkOrders.id, workOrderId)).limit(1)
   return order?.assignedToUserId === authorUserId ? mantAppOtHref(workOrderId) : mantAppNotesHref()
@@ -244,6 +244,7 @@ export async function notifyPartsNoteRequestCancelled(notice: PartsNoteRequestCa
       code: mantPartsNotes.code,
       authorId: mantPartsNotes.requestedByUserId,
       worksiteId: mantPartsNotes.worksiteId,
+      workOrderId: mantPartsNotes.workOrderId,
     })
     .from(purchaseRequestItems)
     .innerJoin(mantPartsNoteItems, eq(mantPartsNoteItems.id, purchaseRequestItems.partsNoteItemId))
@@ -261,11 +262,13 @@ export async function notifyPartsNoteRequestCancelled(notice: PartsNoteRequestCa
       entityHref: `/mantencion/notas-pedido/${note.noteId}`,
     }
     if (note.authorId && note.authorId !== notice.actorUserId) {
-      await notifyManyUser([note.authorId], {
+      // Quien tiene la app conectada lo abre ahí (F3): su OT o «Mis notas»; el resto, en la página de PC.
+      await notifyHandoff([note.authorId], {
         ...base,
         title: `Se canceló la compra de lo que pediste en ${note.code}`,
         body: `La solicitud ${request.code} se canceló y sus líneas vuelven a pendiente.${reasonText}`,
         dedupeKey: `mant-np-request-cancelled:${notice.requestId}:${note.noteId}:autor`,
+        appHref: await authorAppHref(note.workOrderId, note.authorId),
       })
     }
     if (notice.notifyManagers) {

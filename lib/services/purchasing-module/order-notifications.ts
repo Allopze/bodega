@@ -13,7 +13,9 @@ import {
   suppliers,
   worksites,
 } from "@/db/schema"
+import { authorAppHref } from "@/lib/services/mantencion/parts-notes/notifications"
 import { getUserIdsWithPermission, getUserIdsWithPermissionForWorksite, notifyManyUser } from "@/lib/services/notifications"
+import { notifyHandoff } from "@/lib/services/notification-handoff"
 import { resolveWorksiteOwners } from "@/lib/services/notification-owners"
 import { countOf, formatDate, pluralize } from "@/lib/utils"
 
@@ -42,6 +44,8 @@ interface Stakeholder {
   noteCode: string | null
   /** Null: nota importada (sin usuario en la plataforma) o ítem que no viene de una nota. */
   noteAuthorId: string | null
+  /** La OT de la nota: adónde abre en la app el aviso a su autor (F3). Null: sin nota o nota sin OT. */
+  noteWorkOrderId: string | null
   /** El mecánico asignado a la OT de la nota. Null: sin nota, nota sin OT (pedido de taller) u OT todavía sin asignar. */
   workOrderMechanicId: string | null
   /** Cuántas líneas de la OC o de la guía son de esta solicitud. */
@@ -58,6 +62,7 @@ async function stakeholdersOfOrderItems(orderItemIds: readonly string[]): Promis
       noteId: mantPartsNotes.id,
       noteCode: mantPartsNotes.code,
       noteAuthorId: mantPartsNotes.requestedByUserId,
+      noteWorkOrderId: mantPartsNotes.workOrderId,
       workOrderMechanicId: mantWorkOrders.assignedToUserId,
     })
     .from(purchaseOrderItems)
@@ -105,13 +110,15 @@ async function notifyStakeholders(stakeholders: readonly Stakeholder[], actorUse
     }
     const authorId = stakeholder.noteAuthorId
     if (stakeholder.noteId && authorId && authorId !== actorUserId && authorId !== stakeholder.requesterId) {
-      await notifyManyUser([authorId], {
+      // Quien tiene la app conectada lo abre ahí (F3): su OT si es suya, y si no «Mis notas»; el resto, en la página de PC.
+      await notifyHandoff([authorId], {
         ...base,
         title: notice.noteTitle(stakeholder),
         entityType: "mant_parts_note",
         entityId: stakeholder.noteId,
         entityHref: `/mantencion/notas-pedido/${stakeholder.noteId}`,
         dedupeKey: `${notice.dedupeScope}:nota:${stakeholder.noteId}`,
+        appHref: await authorAppHref(stakeholder.noteWorkOrderId, authorId),
       })
     }
   }
