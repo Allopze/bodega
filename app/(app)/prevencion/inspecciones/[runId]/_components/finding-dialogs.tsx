@@ -85,7 +85,7 @@ export function CapaDialog({ finding, assignees, currentUserId, executorUserId, 
   const [responsibleError, setResponsibleError] = React.useState<string | null>(null)
   const responsibleRef = React.useRef<HTMLButtonElement>(null)
   const operation = useOperation()
-  // M17: la acción parte con la medida que el hallazgo ya traía, si es un texto razonable; la persona la cambia.
+  // M17: la acción parte con la medida que el hallazgo ya traía o, si no la trae (los de checklist), con «Corregir: <ítem> — <observación>»; la persona la cambia.
   const suggestedAction = capaActionFromFinding(finding)
   const capaRule = capaPriorityForCriticality(finding.criticality, capaTargets)
   const targetDate = addDays(todayInChile(), capaRule.dueInDays)

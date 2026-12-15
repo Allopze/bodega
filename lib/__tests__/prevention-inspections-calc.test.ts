@@ -3,6 +3,7 @@ import {
   assessEnrichmentCoverage,
   assessRunCompletion,
   assessRunReview,
+  capaActionFromFinding,
   capaPriorityForCriticality,
   criticalityFromDanoPotencial,
   DEFAULT_CAPA_TARGETS,
@@ -208,6 +209,33 @@ describe("derivación de hallazgos", () => {
     const findings = deriveFindings([item()], [answer({ result: "non_conforming", comment: "Manómetro en zona roja" })])
     // I-32: separador " — " en vez de ": ", que se leía como una estructura clave-valor que no es.
     expect(findings[0]?.description).toBe("Extintor con carga vigente — Manómetro en zona roja")
+  })
+})
+
+describe("acción correctiva sugerida al derivar a CAPA (M17)", () => {
+  it("un hallazgo de checklist, que no trae medida inmediata, parte con «Corregir: <ítem> — <observación>»", () => {
+    const [finding] = deriveFindings([item()], [answer({ result: "non_conforming", comment: "Manómetro en zona roja" })])
+    expect(capaActionFromFinding({ description: finding!.description, immediateMeasure: null }))
+      .toBe("Corregir: Extintor con carga vigente — Manómetro en zona roja")
+    // Sin observación, la descripción es el ítem y alcanza igual.
+    const [bare] = deriveFindings([item()], [answer({ result: "non_conforming" })])
+    expect(capaActionFromFinding({ description: bare!.description })).toBe("Corregir: Extintor con carga vigente")
+  })
+
+  it("la medida inmediata que el hallazgo ya traía manda sobre la derivada, si alcanza como acción", () => {
+    expect(capaActionFromFinding({ description: "Extintor con carga vigente", immediateMeasure: "  Reponer el extintor hoy.  " })).toBe("Reponer el extintor hoy.")
+    // Una medida demasiado corta no sirve de acción: se cae a la derivada.
+    expect(capaActionFromFinding({ description: "Extintor con carga vigente", immediateMeasure: "Reponer" })).toBe("Corregir: Extintor con carga vigente")
+  })
+
+  it("sin texto útil (menos de 10 caracteres) queda vacía y se escribe a mano", () => {
+    expect(capaActionFromFinding({ description: "Frenos" })).toBe("")
+    expect(capaActionFromFinding({ description: "   ", immediateMeasure: "Detener" })).toBe("")
+    expect(capaActionFromFinding({})).toBe("")
+  })
+
+  it("no pasa el máximo que acepta el servidor", () => {
+    expect(capaActionFromFinding({ description: "x".repeat(4000) })).toHaveLength(3000)
   })
 })
 
