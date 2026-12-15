@@ -6,7 +6,7 @@ import { toast } from "@/lib/toast"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { createOrderAction } from "./actions"
 import { computeOrderTotals } from "@/lib/order-totals"
-import { itemSupplierId, suggestedPrice, applySuggestedPrices, applyLinkedPart, lineNeedsCatalog } from "./oc-form.helpers"
+import { itemSupplierId, suggestedPrice, applySuggestedPrices, applyLinkedPart, lineNeedsCatalog, missingSupplierText } from "./oc-form.helpers"
 import type { ActionState } from "@/lib/validation/operations"
 import type { SupplierOption, WorksiteOption, PendingItemOption, OcItemRow, LinkedSparePart } from "./oc-form.types"
 
@@ -93,7 +93,7 @@ export function useOcForm({
   }
 
   function resolveItemSupplierId(item: PendingItemOption, globalSupplierId = supplierId) {
-    return itemSuppliers[item.id] || item.suggestedSupplierId || globalSupplierId || ""
+    return itemSuppliers[item.id] || itemSupplierId(item, globalSupplierId)
   }
 
   function setItemSupplier(itemId: string, supplierId: string) {
@@ -307,6 +307,9 @@ export function useOcForm({
   const totals = computeOrderTotals(includedItems, { taxRate })
   // Líneas elegidas que hay que catalogar antes de crear la OC (emitirla lo exige): bloquean el envío y se dicen en la lista.
   const uncataloguedCount = includedItems.filter(lineNeedsCatalog).length
+  // F17: lo mismo con el proveedor: sin uno por línea (propio, sugerido, por defecto o habitual del catálogo) el servidor la rechaza.
+  const missingSupplierCount = includedItems.filter((i) => !i.targetSupplierId).length
+  const missingSupplier = missingSupplierText(missingSupplierCount)
   // F67: una línea que no es servicio y entra sin precio queda en $0 y la orden no avisa. Se cuenta para decirlo antes de crearla.
   const zeroPriceCount = includedItems.filter((i) => !i.isService && i.unitPrice === 0).length
   const supplierGroupCount = new Set(includedItems.flatMap((i) => i.targetSupplierId ? [i.targetSupplierId] : [])).size
@@ -334,7 +337,7 @@ export function useOcForm({
     setPaymentTerms, setEstDelivery, setAddress, setNotes,
     setWorksiteId, setSearch, setSupplierId, setItemSupplier,
     // Derived
-    filteredByWorksite, filteredItems, worksiteModes, includedItems, totals, supplierGroupCount, uncataloguedCount, zeroPriceCount, itemsJson,
+    filteredByWorksite, filteredItems, worksiteModes, includedItems, totals, supplierGroupCount, uncataloguedCount, missingSupplierCount, missingSupplier, zeroPriceCount, itemsJson,
     // Handlers
     handleSupplierChange, onSupplierValueChange,
     setDefaultPriceForItem, resolveItemSupplierId,

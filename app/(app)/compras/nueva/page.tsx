@@ -134,6 +134,7 @@ export default async function NuevaOcPage({
             productId: productSuppliers.productId,
             supplierId: productSuppliers.supplierId,
             unitPrice: productSuppliers.unitPrice,
+            isPreferred: productSuppliers.isPreferred,
           })
           .from(productSuppliers)
           .where(inArray(productSuppliers.productId, productIds))
@@ -190,6 +191,15 @@ export default async function NuevaOcPage({
     ;(acc[row.productId] ??= {})[row.supplierId] = row.unitPrice
     return acc
   }, {})
+
+  // F17: el proveedor habitual del catálogo del producto (`is_preferred`), sólo si está activo: la línea lo hereda cuando nadie
+  // eligió otro, para que «Crear OC» no quede esperando un proveedor que el catálogo ya conoce.
+  const activeSupplierIds = new Set(allSuppliers.map((supplier) => supplier.id))
+  const preferredSupplierByProduct = new Map(
+    supplierPriceRows
+      .filter((row) => row.isPreferred && activeSupplierIds.has(row.supplierId))
+      .map((row) => [row.productId, row.supplierId] as const),
+  )
 
   // Scope worksites
   const scopedWs = allWorksites.filter((w) => canAccessWorksite(session, w.id))
@@ -260,6 +270,7 @@ export default async function NuevaOcPage({
         notes:           item.notes,
         supplierPrices:  item.productId ? (supplierPriceMap[item.productId] ?? {}) : {},
         suggestedSupplierId: item.suggestedSupplierId,
+        preferredSupplierId: item.productId ? (preferredSupplierByProduct.get(item.productId) ?? null) : null,
         supplierHint:        item.supplierHint,
         // COT-001: la adjudicación viaja hasta el formulario.
         awardedQuotationId:    item.awardedQuotationId,

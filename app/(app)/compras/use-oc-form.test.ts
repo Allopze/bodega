@@ -231,3 +231,54 @@ describe("useOcForm — catalogar un repuesto al armar la OC", () => {
     expect(sentItems(result.current.itemsJson).map((i) => [i.requestItemId, i.productId])).toEqual([["i1", "rpt-1"], ["i2", "prod-epp"]])
   })
 })
+
+describe("useOcForm — proveedor de cada línea (F17)", () => {
+  const SUP_DEFAULT = { id: "sup-def", name: "Proveedor por defecto", paymentTerms: null }
+  const SUP_USUAL = { id: "sup-hab", name: "Proveedor habitual", paymentTerms: null }
+  const line = (overrides: Partial<PendingItemOption> = {}) => makeItem({ id: "i1", ...overrides })
+  const setup = (pendingItems: PendingItemOption[]) => renderHook(() =>
+    useOcForm({ suppliers: [SUP_DEFAULT, SUP_USUAL], worksites: [WORKSITE], pendingItems, initialWorksiteId: "ws-1" }),
+  )
+  const sentSuppliers = (itemsJson: string) => (JSON.parse(itemsJson) as Array<{ requestItemId: string; supplierId: string | null }>).map((i) => [i.requestItemId, i.supplierId])
+
+  it("sin proveedor en una línea elegida, dice cuántas faltan y no hay proveedor que enviar", () => {
+    const { result } = setup([line(), line({ id: "i2" })])
+    expect(result.current.missingSupplierCount).toBe(0)
+    act(() => { result.current.toggleItem("i1"); result.current.toggleItem("i2") })
+    expect(result.current.missingSupplierCount).toBe(2)
+    expect(result.current.missingSupplier).toBe("Falta: proveedor en 2 líneas")
+    expect(sentSuppliers(result.current.itemsJson)).toEqual([["i1", null], ["i2", null]])
+  })
+
+  it("elegir el «Proveedor por defecto» o uno en la línea cubre lo que faltaba", () => {
+    const { result } = setup([line(), line({ id: "i2" })])
+    act(() => { result.current.toggleItem("i1"); result.current.toggleItem("i2") })
+    act(() => result.current.setItemSupplier("i1", "sup-def"))
+    expect(result.current.missingSupplier).toBe("Falta: proveedor en 1 línea")
+    act(() => result.current.setSupplierId("sup-hab"))
+    expect(result.current.missingSupplierCount).toBe(0)
+    expect(result.current.missingSupplier).toBeNull()
+    expect(sentSuppliers(result.current.itemsJson)).toEqual([["i1", "sup-def"], ["i2", "sup-hab"]])
+  })
+
+  it("precarga el proveedor habitual del catálogo del producto y con él el precio de catálogo", () => {
+    const { result } = setup([line({ preferredSupplierId: "sup-hab", supplierPrices: { "sup-hab": 4500 } }), line({ id: "i2" })])
+    act(() => { result.current.toggleItem("i1"); result.current.toggleItem("i2") })
+    // Sólo falta la línea sin catálogo: la otra ya trae su proveedor.
+    expect(result.current.missingSupplierCount).toBe(1)
+    expect(sentSuppliers(result.current.itemsJson)).toEqual([["i1", "sup-hab"], ["i2", null]])
+    expect(JSON.parse(result.current.itemsJson)[0].unitPrice).toBe(4500)
+  })
+
+  it("el proveedor habitual no pisa al sugerido por quien pidió ni al «Proveedor por defecto» elegido", () => {
+    const { result } = setup([
+      line({ suggestedSupplierId: "sup-def", preferredSupplierId: "sup-hab" }),
+      line({ id: "i2", preferredSupplierId: "sup-hab" }),
+    ])
+    act(() => { result.current.toggleItem("i1"); result.current.toggleItem("i2") })
+    // La primera línea trae su sugerido; la segunda usa su habitual mientras nadie elija otro.
+    expect(sentSuppliers(result.current.itemsJson)).toEqual([["i1", "sup-def"], ["i2", "sup-hab"]])
+    act(() => result.current.setSupplierId("sup-def"))
+    expect(sentSuppliers(result.current.itemsJson)).toEqual([["i1", "sup-def"], ["i2", "sup-def"]])
+  })
+})

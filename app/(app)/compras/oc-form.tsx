@@ -173,6 +173,14 @@ export function OcForm({
           </p>
         )}
 
+        {/* F17: sin proveedor la orden no se crea; dice cuántas líneas faltan en vez de fallar recién al tocar «Crear OC». */}
+        {f.missingSupplier && (
+          <p role="status" className="text-sm text-[var(--color-warning-ink)] flex items-center gap-1.5">
+            <Warning size={14} />
+            {f.missingSupplier}. Elige un «Proveedor por defecto» arriba o uno en cada línea elegida.
+          </p>
+        )}
+
         {/* F67: no bloquea —puede que el precio aún no se sepa—, pero una línea en $0 no se crea sin que se diga. */}
         {f.zeroPriceCount > 0 && (
           <p role="status" className="text-sm text-[var(--color-warning-ink)] flex items-center gap-1.5">
@@ -193,7 +201,7 @@ export function OcForm({
             label={ocSubmitLabel(f.includedItems.length, f.supplierGroupCount)}
             loadingLabel="Creando..."
             variant="primary"
-            disabled={f.includedItems.length === 0 || !f.worksiteId || f.uncataloguedCount > 0}
+            disabled={f.includedItems.length === 0 || !f.worksiteId || f.uncataloguedCount > 0 || f.missingSupplierCount > 0}
           />
         </div>
       </div>

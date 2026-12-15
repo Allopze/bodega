@@ -47,6 +47,11 @@ export interface PendingItemOption {
   notes:               string | null
   supplierPrices:      Record<string, number>
   suggestedSupplierId?: string | null
+  /**
+   * F17: el proveedor habitual del catálogo del producto (`product_suppliers.is_preferred`, sólo si está activo). Entra
+   * después del que sugirió quien pidió y del «Proveedor por defecto» que se elija: sólo evita que la línea quede sin proveedor.
+   */
+  preferredSupplierId?: string | null
   supplierHint?:        string | null
   deliveryMode:        "via_oficina" | "directo_faena"
   /** Servicio del catálogo: puede comprarse con el costo aún por definir. */

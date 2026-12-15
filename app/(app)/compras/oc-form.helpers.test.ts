@@ -12,7 +12,7 @@
 import { describe, expect, it } from "vitest"
 import { formatCLP } from "@/lib/utils"
 import {
-  applyLinkedPart, applySuggestedPrices, awardedUnitPrice, canCatalogLine, ocSubmitLabel, priceHint,
+  applyLinkedPart, applySuggestedPrices, awardedUnitPrice, canCatalogLine, itemSupplierId, missingSupplierText, ocSubmitLabel, priceHint,
   priceSourceLabel, sparePartDraftFromLine, sparePartTag, suggestedPrice,
 } from "./oc-form.helpers"
 import type { LinkedSparePart, PendingItemOption } from "./oc-form.types"
@@ -297,5 +297,21 @@ describe("sparePartTag y borrador del alta", () => {
       .toEqual({ name: "Filtro de aceite", partNumber: "1R-0750" })
     expect(sparePartDraftFromLine(item({ productNameFree: null, productName: "Manguera" })))
       .toEqual({ name: "Manguera", partNumber: "" })
+  })
+})
+
+describe("proveedor de la línea (F17)", () => {
+  it("el sugerido por quien pidió manda, luego el «Proveedor por defecto» y al final el habitual del catálogo", () => {
+    const line = item({ suggestedSupplierId: "sug", preferredSupplierId: "hab" })
+    expect(itemSupplierId(line, "def")).toBe("sug")
+    expect(itemSupplierId(item({ preferredSupplierId: "hab" }), "def")).toBe("def")
+    expect(itemSupplierId(item({ preferredSupplierId: "hab" }), "")).toBe("hab")
+    expect(itemSupplierId(item(), "")).toBe("")
+  })
+
+  it("«Falta: proveedor en N líneas» sólo cuando falta alguno, con el singular que corresponde", () => {
+    expect(missingSupplierText(0)).toBeNull()
+    expect(missingSupplierText(1)).toBe("Falta: proveedor en 1 línea")
+    expect(missingSupplierText(3)).toBe("Falta: proveedor en 3 líneas")
   })
 })

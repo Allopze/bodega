@@ -1,11 +1,16 @@
 import { formatCLP } from "@/lib/utils"
 import type { LinkedSparePart, PendingItemOption } from "./oc-form.types"
 
+/**
+ * El proveedor de una línea mientras nadie lo fije en ella: el que sugirió quien pidió, el «Proveedor por defecto» de la
+ * orden y, al final, el habitual del catálogo del producto (F17). Es el orden con que el servidor resuelve el proveedor
+ * de cada línea (`createOrderAction`: línea, sugerido, por defecto).
+ */
 export function itemSupplierId(
   item: PendingItemOption,
   nextSupplierId: string,
 ) {
-  return item.suggestedSupplierId || nextSupplierId || ""
+  return item.suggestedSupplierId || nextSupplierId || item.preferredSupplierId || ""
 }
 
 /**
@@ -103,6 +108,14 @@ export function suggestedSupplierLabel(
     ? suppliers.find((s) => s.id === item.suggestedSupplierId)
     : null
   return suggestedSupplier ? suggestedSupplier.name : (item.supplierHint ?? null)
+}
+
+/**
+ * F17: «Crear OC» no se puede enviar si alguna línea elegida no tiene proveedor (el servidor la rechaza con «Cada ítem debe
+ * tener un proveedor asignado»). Dice cuántas faltan, como `lineNeedsCatalog` con el catálogo; sin faltantes, `null`.
+ */
+export function missingSupplierText(lineCount: number): string | null {
+  return lineCount > 0 ? `Falta: proveedor en ${lineCount} ${lineCount === 1 ? "línea" : "líneas"}` : null
 }
 
 /**

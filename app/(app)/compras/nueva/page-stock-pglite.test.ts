@@ -66,12 +66,20 @@ describe("Nueva OC — stock a la vista antes de comprar (SRE-10)", () => {
       { id: WS, name: "Faena Compras", code: "OCS", isActive: true, createdAt: now, updatedAt: now },
       { id: OTRA, name: "Faena Otra", code: "OCS-2", isActive: true, createdAt: now, updatedAt: now },
     ])
-    await inMemoryDb.insert(schema.suppliers).values({ id: "sup-oc", name: "Proveedor", isActive: true, createdAt: now, updatedAt: now })
+    await inMemoryDb.insert(schema.suppliers).values([
+      { id: "sup-oc", name: "Proveedor", isActive: true, createdAt: now, updatedAt: now },
+      { id: "sup-oc-cerrado", name: "Proveedor cerrado", isActive: false, createdAt: now, updatedAt: now },
+    ])
     await inMemoryDb.insert(schema.productCategories).values({ id: "cat-oc", name: "Oc", slug: "oc", sortOrder: 1 })
     const base = { categoryId: "cat-oc", unitOfMeasure: "unidad", isActive: true, createdAt: now, updatedAt: now }
     await inMemoryDb.insert(schema.products).values([
       { id: "p-oc-casco", sku: "O-1", name: "Casco", isEpp: true, ...base },
       { id: "p-oc-guante", sku: "O-2", name: "Guante", isEpp: true, ...base },
+    ])
+    // F17: el proveedor habitual del catálogo; el del guante está inactivo y no se ofrece.
+    await inMemoryDb.insert(schema.productSuppliers).values([
+      { id: "ps-oc-1", productId: "p-oc-casco", supplierId: "sup-oc", unitPrice: 5000, isPreferred: true },
+      { id: "ps-oc-2", productId: "p-oc-guante", supplierId: "sup-oc-cerrado", unitPrice: 900, isPreferred: true },
     ])
     await inMemoryDb.insert(schema.worksiteStock).values([
       { id: "s-oc-1", worksiteId: WS, productId: "p-oc-casco", quantity: 10, minStock: 0, updatedAt: now },
@@ -124,5 +132,15 @@ describe("Nueva OC — stock a la vista antes de comprar (SRE-10)", () => {
     const keys = Object.keys((await pickerItems()).get("i-oc-casco")!)
     expect(keys).toContain("stockAvailable")
     expect(keys.filter((key) => /kardex|movement|location|ubicaci/i.test(key))).toEqual([])
+  })
+
+  it("F17: la línea trae el proveedor habitual del catálogo de su producto, sólo si está activo", async () => {
+    const items = await pickerItems()
+
+    expect(items.get("i-oc-casco")?.preferredSupplierId).toBe("sup-oc")
+    // Su proveedor habitual está inactivo: no se ofrece (el servidor rechazaría la orden).
+    expect(items.get("i-oc-guante")?.preferredSupplierId).toBeNull()
+    // Texto libre: no hay producto de catálogo.
+    expect(items.get("i-oc-libre")?.preferredSupplierId).toBeNull()
   })
 })
