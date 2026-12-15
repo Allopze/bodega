@@ -62,7 +62,8 @@ export function CaseSteps({ caseId, steps, today, minDate }: {
         ))}
       </div>
       <Dialog open={active !== null} onOpenChange={(open) => { if (!open) setActive(null) }}>
-        <DialogContent>
+        {/* Alto fijo (DESIGN.md § Modales multivista): cada etapa tiene su variante (con o sin n.º de ingreso, nota obligatoria u opcional), así que el diálogo no mide el contenido. 36rem cubre la más alta; si no cabe, el cuerpo scrollea. */}
+        <DialogContent stableHeight className="h-[min(90dvh,36rem)]">
           {active && <StepDialogBody caseId={caseId} step={active} today={today} minDate={minDate} onDone={() => setActive(null)} />}
         </DialogContent>
       </Dialog>
