@@ -33,6 +33,12 @@ describe("workerResultView", () => {
     expect(v.tone).toBe("warning")
   })
 
+  it("en corrección no manda a repetir el PPA: el supervisor autoriza sobre el mismo caso y esta página lo dirá", () => {
+    const v = workerResultView("en_correccion")
+    expect(v.message).toBe("Corrija lo indicado y avise a su supervisor. Cuando lo autoricen, esta misma página dirá que puede empezar.")
+    expect(v.message).not.toMatch(/vuelva a realizar|nuevo PPA|otro PPA/i)
+  })
+
   it("refleja el rechazo del responsable", () => {
     const v = workerResultView("rechazado")
     expect(v.canStart).toBe(false)

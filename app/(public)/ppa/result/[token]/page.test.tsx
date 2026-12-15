@@ -51,6 +51,14 @@ describe("resultado del PPA para el trabajador", () => {
     expect(screen.getByRole("heading", { name: "Guarda esta página" })).toBeTruthy()
   })
 
+  it("en corrección: dice que corrija y avise al supervisor, y que esta misma página dirá cuándo puede empezar (no manda a repetir el PPA)", async () => {
+    await renderResult("en_correccion")
+    expect(screen.getByText("El supervisor solicitó correcciones")).toBeTruthy()
+    expect(screen.getByText("Corrija lo indicado y avise a su supervisor. Cuando lo autoricen, esta misma página dirá que puede empezar.")).toBeTruthy()
+    expect(screen.queryByText(/vuelva a realizar el PPA/)).toBeNull()
+    expect(screen.getByRole("heading", { name: "Guarda esta página" })).toBeTruthy()
+  })
+
   it.each(["autorizado", "aprobado_auto", "rechazado", "cancelado", "cerrado"])("%s: no pide guardar la página", async (estado) => {
     await renderResult(estado)
     expect(screen.queryByRole("heading", { name: "Guarda esta página" })).toBeNull()

@@ -167,7 +167,8 @@ export function workerResultView(estado: string): WorkerResultView {
       return {
         tone: "warning",
         title: "El supervisor solicitó correcciones",
-        message: "Corrija las condiciones indicadas y vuelva a realizar el PPA antes de iniciar el trabajo.",
+        // El caso sigue siendo el mismo: el supervisor autoriza sobre este PPA y esta página lo dice. Un PPA nuevo no lo destraba (Oleada 4, 2026-12-14).
+        message: "Corrija lo indicado y avise a su supervisor. Cuando lo autoricen, esta misma página dirá que puede empezar.",
         canStart: false,
         showReasons: true,
         awaitsAuthorization: true,
