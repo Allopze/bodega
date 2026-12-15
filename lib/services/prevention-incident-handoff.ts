@@ -1,5 +1,6 @@
-import { createNotifications, notifyAfterCommit } from "@/lib/services/notifications"
+import { createNotifications, getUserIdsWithPermissionForWorksite, notifyAfterCommit } from "@/lib/services/notifications"
 import { resolveWorksiteOwners, type NoticeOwnerRule } from "@/lib/services/notification-owners"
+import { listNoticeOwnerNames } from "@/lib/services/permission-holders"
 import { loadQueueHolders } from "@/lib/services/mantencion/queue-holders"
 import { SIGN_OWN_WORK_PERMISSION } from "@/lib/services/prevention-signing"
 import { INCIDENT_TASK_HANDOFF, type Re20TaskId } from "@/lib/prevention/incident-handoff"
@@ -58,18 +59,35 @@ export function noticeIncidentReported(incident: IncidentRef & { fatalOrSerious:
   })
 }
 
-/** El triage asigna al responsable de la DIAT: se le avisa a él, con el enlace a esa etapa. */
+/**
+ * Quién puede abrir los datos reservados de la DIAT en la faena, dicho para el final de un aviso a alguien que no puede
+ * (F90): los mismos a quienes les llega «Te toca: DIAT» (`incidents_notify_sensitive`, local primero y luego global).
+ */
+async function whoCanOpenReservedData(worksiteId: string, notFor: string): Promise<string> {
+  const names = await listNoticeOwnerNames({ rule: "incidents_notify_sensitive", worksiteId, exclude: [notFor], limit: 3 }).catch(() => [])
+  const who = names.length === 0 ? "Prevención de Riesgos"
+    : names.length === 1 ? names[0]! : `${names.slice(0, -1).join(", ")} o ${names.at(-1)}`
+  return ` Tu perfil no abre datos reservados, que la DIAT necesita: pídele a ${who} que la complete.`
+}
+
+/**
+ * El triage asigna al responsable de la DIAT: se le avisa a él, con el enlace a esa etapa. La DIAT está tras el velo de
+ * datos reservados: si quien la recibe no puede abrirlos (el selector del triage deja elegirlo), el aviso dice quién sí.
+ */
 export function noticeDiatResponsible(incident: IncidentRef, responsibleUserId: string | null | undefined, actorId: string) {
   if (!responsibleUserId || responsibleUserId === actorId) return
-  notifyAfterCommit(() => createNotifications([responsibleUserId], {
-    type: "system_alert",
-    title: `Eres responsable de la DIAT: ${incident.code}`,
-    body: "Prepara y registra la presentación de la DIAT dentro de las 24 h desde que se conoció el evento.",
-    entityType: "prevention_incident",
-    entityId: incident.id,
-    entityHref: href(incident.id, "diat"),
-    dedupeKey: `incident-diat-owner:${incident.id}:${responsibleUserId}`,
-  }))
+  notifyAfterCommit(async () => {
+    const canOpen = (await getUserIdsWithPermissionForWorksite("prevention:incidents:view_sensitive", incident.worksiteId)).includes(responsibleUserId)
+    await createNotifications([responsibleUserId], {
+      type: "system_alert",
+      title: `Eres responsable de la DIAT: ${incident.code}`,
+      body: `Prepara y registra la presentación de la DIAT dentro de las 24 h desde que se conoció el evento.${canOpen ? "" : await whoCanOpenReservedData(incident.worksiteId, responsibleUserId)}`,
+      entityType: "prevention_incident",
+      entityId: incident.id,
+      entityHref: href(incident.id, "diat"),
+      dedupeKey: `incident-diat-owner:${incident.id}:${responsibleUserId}`,
+    })
+  })
 }
 
 /** A quien le toca `taskId` del RE-20: nominal si la tarea tiene responsable; el comité suma a su responsable (D6). */

@@ -19,14 +19,19 @@ interface TaskHandoff {
   withNominal?: boolean
 }
 
+/*
+ * F90: las declaraciones, la entrevista a la persona afectada y la DIAT se hacen tras el velo de datos reservados
+ * (`Re20SensitiveVeil`): quien tiene `investigate` o `notify` pero no `view_sensitive` abre el aviso y ve «Tu perfil no
+ * tiene acceso a datos reservados». Por eso van a las reglas `*_sensitive`, que exigen los dos permisos.
+ */
 export const INCIDENT_TASK_HANDOFF: Record<Re20TaskId, TaskHandoff> = {
   notify: { rule: "incidents_notify", stage: null, ask: "Avisa y resguarda el lugar" },
   preliminary_report: { rule: "incidents_investigate", stage: "preliminar", ask: "Completa el informe preliminar" },
-  witness_statements: { rule: "incidents_investigate", stage: "declaraciones", ask: "Toma las declaraciones iniciales" },
-  injured_interview: { rule: "incidents_investigate", stage: "declaraciones", ask: "Entrevista a la persona afectada" },
+  witness_statements: { rule: "incidents_investigate_sensitive", stage: "declaraciones", ask: "Toma las declaraciones iniciales" },
+  injured_interview: { rule: "incidents_investigate_sensitive", stage: "declaraciones", ask: "Entrevista a la persona afectada" },
   definitive_report: { rule: "incidents_investigate", stage: "investigacion", ask: "Completa el informe definitivo" },
   quality_review: { rule: "incidents_review_quality", stage: "calidad", ask: "Revisa la calidad de la investigación" },
-  diat: { rule: "incidents_notify", stage: "diat", ask: "Prepara y registra la DIAT" },
+  diat: { rule: "incidents_notify_sensitive", stage: "diat", ask: "Prepara y registra la DIAT" },
   diffusion: { rule: "incidents_diffuse", stage: "difusion", ask: "Difunde el ONE PAGE" },
   post_accident_meeting: { rule: "cphs_manage", stage: "seguimiento", ask: "Convoca la reunión post accidente", withNominal: true },
   accident_followup: { rule: "cphs_manage", stage: "seguimiento", ask: "Verifica las medidas (cada 14 días)", withNominal: true },

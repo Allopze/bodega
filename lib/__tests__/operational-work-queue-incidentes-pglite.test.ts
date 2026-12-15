@@ -9,6 +9,7 @@ import { drizzle } from "drizzle-orm/pglite"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest"
 import path from "node:path"
+import { eq } from "drizzle-orm"
 import type { Session } from "next-auth"
 import * as schema from "@/db/schema"
 import type { DB } from "@/db"
@@ -87,7 +88,7 @@ describe("cola operacional — fuente «incidentes» (PV-3)", () => {
       definitive_report: "investigacion", accident_followup: "seguimiento", effectiveness_verification: "seguimiento",
       post_accident_meeting: "reunion",
     }
-    const perms = ["prevention:incidents:investigate", "prevention:cphs:manage"]
+    const perms = ["prevention:incidents:investigate", "prevention:incidents:view_sensitive", "prevention:cphs:manage"]
     const all = ["ws-inc-a", ...ALL_TASKS.map((t) => `ws-task-${t}`)]
     for (const taskId of Object.keys(action)) {
       const wsId = `ws-task-${taskId}`
@@ -104,7 +105,7 @@ describe("cola operacional — fuente «incidentes» (PV-3)", () => {
 
   it("una tarea sin expediente guardado cuenta como pendiente; la investigación espera al preliminar", async () => {
     const id = await addIncident({ worksiteId: "ws-inc-a", eventType: "material_damage" })
-    const result = await rows(session(["prevention:incidents:investigate"], me, ["ws-inc-a"]), "ws-inc-a")
+    const result = await rows(session(["prevention:incidents:investigate", "prevention:incidents:view_sensitive"], me, ["ws-inc-a"]), "ws-inc-a")
     expect(result).toContain(`incident:${id}:preliminar`)
     expect(result).toContain(`incident:${id}:declaraciones`)
     expect(result).not.toContain(`incident:${id}:investigacion`)
@@ -176,6 +177,141 @@ describe("cola operacional — fuente «incidentes» (PV-3)", () => {
     expect(meeting.filter((r) => r.includes(cerradoConPendientes))).toEqual([])
   })
 
+  // F90: declaraciones, entrevista y DIAT/DIEP se abren tras el velo de datos reservados. Quien investiga o registra avisos
+  // sin poder abrirlos no recibe la fila (abriría «Tu perfil no tiene acceso a datos reservados»); el resto de sus pasos, sí.
+  const ownWorksite = (id: string) => inMemoryDb.insert(schema.worksites).values({ id, name: id, code: id.toUpperCase(), isActive: true, createdAt: now, updatedAt: now })
+
+  it("F90: las declaraciones y la entrevista sólo llegan a quien investiga Y abre datos reservados", async () => {
+    await ownWorksite("ws-f90-decl")
+    const id = await addIncident({ worksiteId: "ws-f90-decl", pendingTasks: ["witness_statements", "injured_interview", "preliminary_report"] })
+    const investiga = session(["prevention:incidents:investigate"], me, ["ws-f90-decl"])
+    const investigaYAbre = session(["prevention:incidents:investigate", "prevention:incidents:view_sensitive"], me, ["ws-f90-decl"])
+    const soloAbre = session(["prevention:incidents:view_sensitive"], me, ["ws-f90-decl"])
+    expect(await rows(investigaYAbre, "ws-f90-decl")).toContain(`incident:${id}:declaraciones`)
+    const sinReservados = await rows(investiga, "ws-f90-decl")
+    expect(sinReservados).not.toContain(`incident:${id}:declaraciones`)
+    // Lo que no está tras el velo sigue llegándole: el preliminar es suyo.
+    expect(sinReservados).toContain(`incident:${id}:preliminar`)
+    expect(await rows(soloAbre, "ws-f90-decl")).toEqual([])
+  })
+
+  it("F90: la DIAT y la DIEP sólo llegan a quien registra avisos Y abre datos reservados; DT y SEREMI, a quien registra avisos", async () => {
+    await ownWorksite("ws-f90-lanes")
+    const id = await addIncident({ worksiteId: "ws-f90-lanes", pendingTasks: [] })
+    await inMemoryDb.insert(schema.preventionIncidentNotifications).values([
+      { id: "lane90-diat", incidentId: id, notificationType: "diat", status: "pending", createdAt: now, updatedAt: now },
+      { id: "lane90-diep", incidentId: id, notificationType: "diep", status: "overdue", createdAt: now, updatedAt: now },
+      { id: "lane90-dt", incidentId: id, notificationType: "fatal_dt", status: "pending", createdAt: now, updatedAt: now },
+      { id: "lane90-seremi", incidentId: id, notificationType: "fatal_seremi", status: "pending", createdAt: now, updatedAt: now },
+    ])
+    const lanes = async (permissions: string[]) => (await rows(session(permissions, me, ["ws-f90-lanes"]), "ws-f90-lanes"))
+      .filter((row) => row.includes("lane90-")).sort()
+    expect(await lanes(["prevention:incidents:notify"])).toEqual(["incident_notice:lane90-dt:notify", "incident_notice:lane90-seremi:notify"])
+    expect(await lanes(["prevention:incidents:notify", "prevention:incidents:view_sensitive"])).toEqual([
+      "incident_notice:lane90-diat:notify", "incident_notice:lane90-diep:notify", "incident_notice:lane90-dt:notify", "incident_notice:lane90-seremi:notify",
+    ])
+    expect(await lanes(["prevention:incidents:view_sensitive"])).toEqual([])
+  })
+
+  // F91: la fila lleva el vencimiento que muestra el expediente (`calculateRe20Deadlines`), en día de Chile.
+  describe("F91: las filas llevan su fecha de vencimiento", () => {
+    const AT_20_30_CHILE = "2026-12-13T23:30:00.000Z" // 20:30 en Chile (UTC-3): +3 h cruza la medianoche de UTC, no la de Chile
+    const dueOf = async (s: Session, worksiteId: string, key: string) => {
+      const result = await getOperationalWorkQueue(s, { module: "incidentes", view: "team", limit: 100, worksiteId })
+      return result.items.find((item) => `${item.sourceType}:${item.sourceId}:${item.actionKey}` === key)?.sourceDueAt
+    }
+    const seed = async (suffix: string, tasksData: unknown[], opts: { occurredAt?: string; knownAt?: string; policy?: Record<string, number> } = {}) => {
+      const worksiteId = `ws-due-${suffix}`
+      await inMemoryDb.insert(schema.worksites).values({ id: worksiteId, name: worksiteId, code: worksiteId.toUpperCase(), isActive: true, createdAt: now, updatedAt: now })
+      const id = `inc-due-${suffix}`
+      await inMemoryDb.insert(schema.preventionIncidents).values({
+        id, code: `EV-${id}`, clientSubmissionId: `sub-${id}`, worksiteId, companyName: "Chome", eventType: "work_accident", status: "under_investigation",
+        occurredAt: opts.occurredAt ?? AT_20_30_CHILE, knownAt: opts.knownAt ?? opts.occurredAt ?? AT_20_30_CHILE, location: "Patio", initialNarrative: "Relato",
+        reportedByUserId: me, isFatalOrSerious: false, createdAt: now, updatedAt: now,
+      })
+      await inMemoryDb.insert(schema.preventionIncidentRe20Workspaces).values({
+        // Lo modificó otra persona: quien revisa la calidad no puede ser quien tocó el expediente.
+        id: `ws-${id}`, incidentId: id, data: { tasks: tasksData }, createdByUserId: other, updatedByUserId: other, createdAt: now, updatedAt: now,
+        ...(opts.policy ? { policySnapshot: opts.policy } : {}),
+      })
+      return { id, worksiteId }
+    }
+    const done = (id: string, completedAt: string) => ({ id, sheet: "PASO A PASO", label: id, status: "completed", completedAt })
+    const full = ["prevention:incidents:investigate", "prevention:incidents:view_sensitive"]
+
+    it("el informe preliminar vence 3 h después del evento: el día de Chile, no el de UTC", async () => {
+      const { id, worksiteId } = await seed("pre", [])
+      // 23:30 UTC + 3 h = 02:30 UTC del 14, que en Chile aún es el 13 (23:30).
+      expect(await dueOf(session(full, me, [worksiteId]), worksiteId, `incident:${id}:preliminar`)).toBe("2026-12-13")
+    })
+
+    it("con la política con la que se abrió el expediente: 3 h cuentan distinto de 5", async () => {
+      const { id, worksiteId } = await seed("pol", [], { policy: { preliminaryHours: 5, witnessStatementsHours: 5, injuredInterviewHours: 24, definitiveHours: 72, diffusionHours: 24, followupDays: 14 } })
+      // 23:30 UTC + 5 h = 04:30 UTC del 14 = 01:30 del 14 en Chile.
+      expect(await dueOf(session(full, me, [worksiteId]), worksiteId, `incident:${id}:preliminar`)).toBe("2026-12-14")
+    })
+
+    it("sin expediente guardado cuenta la política vigente (o la de fábrica si no hay)", async () => {
+      const worksiteId = "ws-due-nows"
+      await inMemoryDb.insert(schema.worksites).values({ id: worksiteId, name: worksiteId, code: "WSDUENOWS", isActive: true, createdAt: now, updatedAt: now })
+      const id = await addIncident({ worksiteId })
+      await inMemoryDb.update(schema.preventionIncidents).set({ occurredAt: AT_20_30_CHILE, knownAt: AT_20_30_CHILE }).where(eq(schema.preventionIncidents.id, id))
+      const viewer = session(full, me, [worksiteId])
+      // De fábrica: 3 h → 23:30 del 13 en Chile.
+      expect(await dueOf(viewer, worksiteId, `incident:${id}:preliminar`)).toBe("2026-12-13")
+      await inMemoryDb.insert(schema.preventionIncidentRe20Policy).values({ id: "default", version: 2, policy: { preliminaryHours: 6 }, updatedByUserId: me, updatedAt: now })
+      try {
+        // Vigente: 6 h → 02:30 del 14 en Chile; lo que la política no trae queda de fábrica.
+        expect(await dueOf(viewer, worksiteId, `incident:${id}:preliminar`)).toBe("2026-12-14")
+        expect(await dueOf(viewer, worksiteId, `incident:${id}:declaraciones`)).toBe("2026-12-14")
+      } finally {
+        await inMemoryDb.delete(schema.preventionIncidentRe20Policy)
+      }
+    })
+
+    it("las declaraciones cuentan desde el evento (5 h) y, hechas las de testigos, la entrevista desde el preliminar (24 h)", async () => {
+      const witnesses = await seed("decl-a", [])
+      expect(await dueOf(session(full, me, [witnesses.worksiteId]), witnesses.worksiteId, `incident:${witnesses.id}:declaraciones`)).toBe("2026-12-14")
+      const interview = await seed("decl-b", [done("preliminary_report", "2026-12-14T10:00:00.000Z"), done("witness_statements", "2026-12-14T11:00:00.000Z")])
+      // preliminar 10:00 UTC del 14 + 24 h = 10:00 UTC del 15 = 07:00 del 15 en Chile.
+      expect(await dueOf(session(full, me, [interview.worksiteId]), interview.worksiteId, `incident:${interview.id}:declaraciones`)).toBe("2026-12-15")
+      // Con las de testigos hechas y sin preliminar no hay desde dónde contar: sin fecha, como el expediente.
+      const sinPreliminar = await seed("decl-c", [done("witness_statements", "2026-12-14T11:00:00.000Z")])
+      expect(await dueOf(session(full, me, [sinPreliminar.worksiteId]), sinPreliminar.worksiteId, `incident:${sinPreliminar.id}:declaraciones`)).toBeNull()
+    })
+
+    it("la investigación cuenta 72 h desde el preliminar y la difusión 24 h desde la última aprobación de calidad", async () => {
+      const inv = await seed("inv", [done("preliminary_report", "2026-12-14T10:00:00.000Z")])
+      expect(await dueOf(session(full, me, [inv.worksiteId]), inv.worksiteId, `incident:${inv.id}:investigacion`)).toBe("2026-12-17")
+      const dif = await seed("dif", [done("preliminary_report", "2026-12-14T10:00:00.000Z"), done("definitive_report", "2026-12-14T12:00:00.000Z"), done("quality_review", "2026-12-14T13:00:00.000Z")])
+      await inMemoryDb.insert(schema.preventionIncidentRe20QualityReviews).values([
+        { id: "rev-due-1", incidentId: dif.id, workspaceVersion: 1, criteria: [], decision: "approved", reviewerUserId: other, reviewedAt: "2026-12-14T08:00:00.000Z" },
+        { id: "rev-due-2", incidentId: dif.id, workspaceVersion: 2, criteria: [], decision: "approved_with_observations", reviewerUserId: other, reviewedAt: "2026-12-15T22:00:00.000Z" },
+      ])
+      // La última aprobación (22:00 UTC del 15 = 19:00 en Chile) + 24 h = día 16 en Chile.
+      expect(await dueOf(session(full, me, [dif.worksiteId]), dif.worksiteId, `incident:${dif.id}:difusion`)).toBe("2026-12-16")
+    })
+
+    it("la DIAT y la DIEP llevan su plazo legal (el del carril) como día de Chile, y DT/SEREMI no tienen plazo", async () => {
+      const { id, worksiteId } = await seed("lane", [])
+      await inMemoryDb.insert(schema.preventionIncidentNotifications).values([
+        // 21:30 en Chile del 14 = 00:30 UTC del 15: el día de UTC es el siguiente.
+        { id: "lane-due-diat", incidentId: id, notificationType: "diat", status: "pending", deadlineAt: "2026-12-15T00:30:00.000Z", createdAt: now, updatedAt: now },
+        { id: "lane-due-dt", incidentId: id, notificationType: "fatal_dt", status: "pending", deadlineAt: null, createdAt: now, updatedAt: now },
+      ])
+      const s = session([...full, "prevention:incidents:notify"], me, [worksiteId])
+      expect(await dueOf(s, worksiteId, "incident_notice:lane-due-diat:notify")).toBe("2026-12-14")
+      expect(await dueOf(s, worksiteId, "incident_notice:lane-due-dt:notify")).toBeNull()
+    })
+
+    it("la calidad y el seguimiento no tienen plazo de política: siguen sin fecha", async () => {
+      const { id, worksiteId } = await seed("sin", [done("preliminary_report", "2026-12-14T10:00:00.000Z"), done("definitive_report", "2026-12-14T12:00:00.000Z")])
+      const s = session(["prevention:incidents:investigate", "prevention:incidents:review_quality"], me, [worksiteId])
+      expect(await dueOf(s, worksiteId, `incident:${id}:calidad`)).toBeNull()
+      expect(await dueOf(s, worksiteId, `incident:${id}:seguimiento`)).toBeNull()
+    })
+  })
+
   it("los carriles legales pendientes llegan a quien registra avisos, salvo la autorización de reinicio", async () => {
     const id = await addIncident({ worksiteId: "ws-inc-b", pendingTasks: [] })
     await inMemoryDb.insert(schema.preventionIncidentNotifications).values([
@@ -183,8 +319,10 @@ describe("cola operacional — fuente «incidentes» (PV-3)", () => {
       { id: "lane-sent", incidentId: id, notificationType: "diep", status: "sent", createdAt: now, updatedAt: now },
       { id: "lane-restart", incidentId: id, notificationType: "restart_authorization", status: "pending", createdAt: now, updatedAt: now },
     ])
-    expect(await rows(session(["prevention:incidents:notify"], me, ["ws-inc-b"]), "ws-inc-b")).toContain("incident_notice:lane-diat:notify")
-    const result = await rows(session(["prevention:incidents:notify"], me, ["ws-inc-b"]), "ws-inc-b")
+    // La DIAT se prepara tras el velo de datos reservados: además de registrar avisos, quien la recibe los abre (F90).
+    const registra = ["prevention:incidents:notify", "prevention:incidents:view_sensitive"]
+    expect(await rows(session(registra, me, ["ws-inc-b"]), "ws-inc-b")).toContain("incident_notice:lane-diat:notify")
+    const result = await rows(session(registra, me, ["ws-inc-b"]), "ws-inc-b")
     expect(result.filter((r) => r.startsWith("incident_notice"))).toEqual(["incident_notice:lane-diat:notify"])
     expect(await rows(session(["prevention:incidents:view"], me, ["ws-inc-b"]), "ws-inc-b")).toEqual([])
   })
