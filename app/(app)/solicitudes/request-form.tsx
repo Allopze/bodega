@@ -792,15 +792,17 @@ export function RequestForm({
               {(editableItemIds?.length ?? 0) > 0 ? ": los datos generales ya no se modifican." : " y no puede modificarse."}
             </p>
             <div className="flex items-center gap-1">
-            {form.canDeleteRequest && (
+            {form.showDeleteAction && (
               <Button
                 type="button" variant="ghost" size="sm"
                 className="text-[var(--color-danger)] hover:text-[var(--color-danger)]"
                 disabled={form.isDeleting}
+                // F98: junto a «Cancelar solicitud» (sólo el administrador) se rotula como lo que hace: borrarla, no cancelarla.
+                title={form.deleteBesideCancel ? "Borra la solicitud y sus ítems. «Cancelar solicitud» la conserva en el historial." : undefined}
                 onClick={() => form.setDeleteConfirmOpen(true)}
               >
                 <Trash size={14} aria-hidden />
-                Eliminar
+                {form.deleteBesideCancel ? "Eliminar definitivamente" : "Eliminar"}
               </Button>
             )}
             {form.canCancelRequest && (

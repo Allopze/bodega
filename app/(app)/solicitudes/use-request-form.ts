@@ -292,6 +292,13 @@ export function useRequestForm({
   const canCancelRequest = isEdit
     && isRequestCancellable(editRequest.status)
     && (editRequest.canCancel ?? (userPermissions.includes("requests:create") || userPermissions.includes("requests:view_all")))
+  // F98: en la ficha de una solicitud ya enviada, «Eliminar» y «Cancelar solicitud» juntos no se distinguían. Quien no administra
+  // (`requests:delete`) ve sólo «Cancelar», que conserva la solicitud y su historial; «Eliminar» sólo queda como única salida cuando
+  // no se puede cancelar (una solicitud en compras con la OC aún en borrador, caso SOL-0073). El administrador ve las dos, y la que
+  // borra se rotula como tal (`deleteBesideCancel`).
+  const canDeleteAnyRequest = userPermissions.includes("requests:delete")
+  const showDeleteAction = canDeleteRequest && (!canCancelRequest || canDeleteAnyRequest)
+  const deleteBesideCancel = showDeleteAction && canCancelRequest
 
   const [draftState, draftAction, draftPending] = useFormAction<FormActionState & { requestId?: string }>(saveDraft, { initialState: INITIAL_STATE })
   // OFF-3: el envío que sale bien responde con un `redirect()`, que es lo único que confirma que la solicitud existe: ahí el
@@ -1053,7 +1060,7 @@ export function useRequestForm({
     itemsError, requiredDateError, requiredDateSuggested, worksiteError, visibleIssues, revealIssues,
     submitMessage, submitOk,
     stockWarning, dismissStockWarning, submitDirectRequest, stockGlance: currentStockGlance,
-    canDeleteRequest, canCancelRequest, deleteConfirmOpen, setDeleteConfirmOpen,
+    canDeleteRequest, canCancelRequest, showDeleteAction, deleteBesideCancel, deleteConfirmOpen, setDeleteConfirmOpen,
     isSaving, isSubmitting, isDeleting, draftPending,
     addItem, removeItem, updateItem, selectProduct, selectSparePart, selectFreeProduct, clearProduct,
     spareParts: knownSpareParts,
