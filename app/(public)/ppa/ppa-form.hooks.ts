@@ -134,6 +134,10 @@ export function usePpaForm({
   const draft = useLocalFormDraft({ formKey: DRAFT_KEY, userId: null, mode: "session", maxAgeMs: DRAFT_MAX_AGE_MS })
   const draftRef = React.useRef(draft)
   React.useEffect(() => { draftRef.current = draft })
+  // «Faltan respuestas obligatorias.» queda en pantalla hasta que se resuelve: con el envío ya rechazado una vez, cada
+  // cambio de respuesta revalida y retira el aviso (y los errores de campo) cuando lo que faltaba ya está (F89).
+  const missingShownRef = React.useRef(false)
+  const buildPayloadRef = React.useRef<(() => ReturnType<typeof buildPayload>) | null>(null)
 
   const [tipoTrabajo, setTipoTrabajo] = React.useState("")
   const [cambioPlanificado, setCambioPlanificado] = React.useState<"" | "si" | "no">("")
@@ -167,6 +171,20 @@ export function usePpaForm({
     const { manual: m, worksiteId: w, ...rest } = JSON.parse(snapshot) as Record<string, unknown>
     const hasContent = Object.values(rest).some((v) => (Array.isArray(v) ? v.length > 0 : !!v))
     if (hasContent) draftRef.current.save({ manual: m, worksiteId: w, ...rest })
+  }, [snapshot])
+
+  // Va antes de la revalidación: los efectos corren en orden y ésta debe leer el payload de ESTE render.
+  React.useEffect(() => { buildPayloadRef.current = buildPayload })
+  React.useEffect(() => {
+    if (!missingShownRef.current || !buildPayloadRef.current) return
+    const parsed = ppaSubmitSchema.safeParse(buildPayloadRef.current())
+    if (parsed.success) {
+      missingShownRef.current = false
+      toast.dismiss(TOAST_ID)
+      setErrors({})
+    } else {
+      setErrors(parsed.error.flatten().fieldErrors as Record<string, string[]>)
+    }
   }, [snapshot])
 
   const restoredDraft = draft.restored
@@ -341,9 +359,11 @@ export function usePpaForm({
     const parsed = ppaSubmitSchema.safeParse(payload)
     if (!parsed.success) {
       setErrors(parsed.error.flatten().fieldErrors as Record<string, string[]>)
+      missingShownRef.current = true
       toast.error("Faltan respuestas obligatorias.", { id: TOAST_ID })
       return
     }
+    missingShownRef.current = false
     toast.dismiss(TOAST_ID)
     const evaluation = evaluatePpa(buildAnswers())
     if (evaluation.stop) {

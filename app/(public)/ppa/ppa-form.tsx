@@ -109,7 +109,9 @@ function PpaFormInner(props: PpaFormProps & { onRequestNewSubmission: () => void
       }
       onSubmit(event)
     }} className="flex flex-col gap-6">
-      <OfflineBanner />
+      {/* F99: «se guardará y enviará» sólo si hay con qué completarlo sin señal (enlace de faena acreditado o persona ya
+          identificada); si no, el aviso del paso de identificación ya dice qué hacer. */}
+      <OfflineBanner canSaveOffline={manualAllowed || !!matchedWorker} />
       {draftStatus === "saved" && (
         <div className="flex items-center justify-between gap-2">
           <LocalDraftNotice status={draftStatus} savedAt={draftSavedAt} />
@@ -234,6 +236,8 @@ function PpaFormInner(props: PpaFormProps & { onRequestNewSubmission: () => void
         cancelLabel="Revisar respuestas"
         onConfirm={doSubmit}
         loading={pending}
+        // F100: el segundo toque de un doble toque en «Enviar PPA» caía sobre el fondo y cerraba el aviso al abrirse.
+        outsideTapGuardMs={400}
       />
     </form>
   )

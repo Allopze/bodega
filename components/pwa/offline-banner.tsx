@@ -14,7 +14,17 @@ import { ArrowClockwise, WifiHigh, WifiSlash } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
 import { usePpaOfflineQueue } from "@/lib/pwa/hooks"
 
-const OfflineBannerInner = React.memo(function OfflineBannerInner() {
+interface OfflineBannerProps {
+  /**
+   * Sin señal, ¿el formulario puede guardarse para enviarse después? Con `false` el aviso «tu PPA se guardará y enviará
+   * automáticamente» no se muestra: prometería algo que esta pantalla no puede cumplir (sin enlace de faena ni persona
+   * identificada no hay cómo completar un PPA sin señal) y contradecía al aviso del propio formulario (F99). Por
+   * defecto sí puede.
+   */
+  canSaveOffline?: boolean
+}
+
+const OfflineBannerInner = React.memo(function OfflineBannerInner({ canSaveOffline = true }: OfflineBannerProps) {
   const { online, pendingCount, syncing, triggerSync } = usePpaOfflineQueue()
   const [dismissed, setDismissed] = React.useState(false)
 
@@ -27,6 +37,7 @@ const OfflineBannerInner = React.memo(function OfflineBannerInner() {
 
   // Offline state
   if (!online) {
+    if (!canSaveOffline) return null
     return (
       <div
         role="status"

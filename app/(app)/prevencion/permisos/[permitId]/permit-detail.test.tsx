@@ -78,6 +78,65 @@ describe("PermitDetail · motivo solo donde lo exige un control", () => {
   })
 })
 
+describe("PermitDetail · F82: el diálogo de cierre y el de extender", () => {
+  const AISLAMIENTO = {
+    id: "i-1", energySource: "electrical", equipmentTag: "TR-01", isolationMethod: "Candado", lockTagId: "LK-7",
+    appliedAt: "2026-12-14T12:30:00.000Z", verifiedZeroEnergy: true, removedAt: null,
+  }
+
+  it("cerrar con novedades: confirmar dice «Cerrar permiso», salir dice «Cancelar» y ya no hay dos «Cerrar»", () => {
+    render(<PermitDetail {...props({ status: "active", closeNeedsSummary: true })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar" }))
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).getByRole("button", { name: "Cerrar permiso" })).toBeInTheDocument()
+    expect(within(dialog).getByRole("button", { name: "Cancelar" })).toBeInTheDocument()
+    // Sólo la X de la caja se llama «Cerrar» a secas; el que confirma ya no.
+    expect(within(dialog).getAllByRole("button", { name: /^Cerrar$/ })).toHaveLength(1)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(actions.transitionWorkPermitAction).not.toHaveBeenCalled()
+  })
+
+  it("cerrar con novedades envía el resumen con el botón «Cerrar permiso»", async () => {
+    render(<PermitDetail {...props({ status: "active", closeNeedsSummary: true })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar" }))
+    const dialog = screen.getByRole("dialog")
+    fireEvent.change(within(dialog).getByLabelText(/Motivo/), { target: { value: "Se suspendió por viento y se reanudó." } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cerrar permiso" }))
+    await waitFor(() => expect(actions.transitionWorkPermitAction).toHaveBeenCalledTimes(1))
+    expect(actions.transitionWorkPermitAction).toHaveBeenCalledWith(expect.objectContaining({ toStatus: "closed", reason: "Se suspendió por viento y se reanudó." }))
+  })
+
+  it("sin aislamientos, el diálogo de cierre no repite la advertencia de aislamientos", () => {
+    render(<PermitDetail {...props({ status: "active", closeNeedsSummary: true })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar" }))
+    expect(within(screen.getByRole("dialog")).queryByText(/aislamientos aplicados sin retirar/)).toBeNull()
+  })
+
+  it("con un aislamiento sin retirar sí la dice, lo nombra y no deja cerrar", () => {
+    render(<PermitDetail {...props({ status: "active", isolations: [AISLAMIENTO] })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar" }))
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).getByText("No se puede cerrar con aislamientos aplicados sin retirar.")).toBeInTheDocument()
+    expect(within(dialog).getByText(/Aislamiento sin retirar en TR-01 \(LK-7\)/)).toBeInTheDocument()
+    expect(within(dialog).getByRole("button", { name: "Cerrar permiso" })).toBeDisabled()
+  })
+
+  it("«Cancelar permiso» no repite el nombre: confirma «Cancelar» y se sale con «Volver»", () => {
+    render(<PermitDetail {...props({ status: "approved" })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).getAllByRole("button", { name: "Cancelar" })).toHaveLength(1)
+    expect(within(dialog).getByRole("button", { name: "Volver" })).toBeInTheDocument()
+  })
+
+  it("«Extender» sigue pidiendo motivo (es un control: la base exige 10 caracteres)", () => {
+    render(<PermitDetail {...props({ status: "active" })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Extender" }))
+    expect(within(screen.getByRole("dialog")).getByLabelText(/Motivo/)).toBeRequired()
+  })
+})
+
 describe("PermitDetail · F83: detener y reanudar según quién puede habilitar", () => {
   it("quien no habilita lee «Lo reanuda Prevención» al detener, no «se reactiva desde este panel»", () => {
     render(<PermitDetail {...props({ status: "active", canActivate: false })} />)

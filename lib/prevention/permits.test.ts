@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest"
 import {
   assessCrewCompetence,
+  closeWorkDescription,
   assessPermitActivation,
   buildJsaStepsFromRisks,
   CHOME_PERMIT_TYPES,
@@ -214,6 +215,13 @@ describe("F83: quién reanuda un permiso detenido", () => {
 
   it("quien no puede reanudar ve la nota «Detenido. Lo reanuda Prevención.»", () => {
     expect(SUSPENDED_RESUMED_BY_PREVENTION).toBe("Detenido. Lo reanuda Prevención.")
+  })
+})
+
+describe("F82: lo que dice el diálogo de cierre", () => {
+  it("la advertencia de aislamientos sin retirar sólo va si los hay", () => {
+    expect(closeWorkDescription(true)).toBe("No se puede cerrar con aislamientos aplicados sin retirar.")
+    expect(closeWorkDescription(false)).not.toMatch(/aislamiento/)
   })
 })
 

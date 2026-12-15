@@ -107,6 +107,16 @@ export function stopWorkDescription(canActivate: boolean): string {
     : "Detiene el trabajo en el acto. Lo reanuda Prevención, a quien se avisa ahora."
 }
 
+/**
+ * F82: lo que dice el diálogo de «Cerrar permiso». La advertencia de los aislamientos sin retirar sólo va si los hay;
+ * antes se repetía en todo cierre, también en permisos que nunca tuvieron aislamientos.
+ */
+export function closeWorkDescription(hasOpenIsolations: boolean): string {
+  return hasOpenIsolations
+    ? "No se puede cerrar con aislamientos aplicados sin retirar."
+    : "Cierra el permiso: el trabajo termina y el cierre queda registrado en el historial."
+}
+
 /** F83: la nota que ve, en un permiso detenido, quien no puede reanudarlo (no queda solo con un «Cancelar»). */
 export const SUSPENDED_RESUMED_BY_PREVENTION = "Detenido. Lo reanuda Prevención."
 

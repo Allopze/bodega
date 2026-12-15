@@ -9,12 +9,13 @@ import { PreventionTerm } from "@/components/prevention/prevention-term"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import {
+  closeWorkDescription,
   ENERGY_SOURCE_LABELS,
   PERMIT_CREW_ROLE_LABELS,
   PERMIT_TRANSITIONS,
@@ -176,7 +177,6 @@ const TRANSITION_DESCRIPTIONS: Record<string, string> = {
   approved: "Habilita a que se registren aislamientos y mediciones en terreno.",
   rejected: "El permiso no continúa. Queda registrado con el motivo.",
   active: "Recalcula la habilitación completa en este momento: controles, aislamientos, mediciones, AST y cuadrilla.",
-  closed: "No se puede cerrar con aislamientos aplicados sin retirar.",
   cancelled: "El permiso queda cancelado con el motivo en el historial.",
 }
 
@@ -282,7 +282,11 @@ export function PermitDetail({
               permit={permit}
               toStatus={toStatus}
               label={toStatus === "active" && permit.status === "suspended" ? "Reanudar" : TRANSITION_LABELS[toStatus] ?? toStatus}
-              description={toStatus === "suspended" ? stopWorkDescription(canActivate) : TRANSITION_DESCRIPTIONS[toStatus] ?? ""}
+              description={
+                toStatus === "suspended" ? stopWorkDescription(canActivate)
+                  : toStatus === "closed" ? closeWorkDescription(openIsolations.length > 0)
+                    : TRANSITION_DESCRIPTIONS[toStatus] ?? ""
+              }
               primary={toStatus === positiveTransition}
               closeNeedsSummary={closeNeedsSummary}
               blockers={
@@ -590,6 +594,10 @@ function TransitionDialog({ permit, toStatus, label, description, blockers, clos
   const operation = useOperation()
   const hasBlockers = (blockers?.length ?? 0) > 0
   const destructive = toStatus === "rejected" || toStatus === "cancelled"
+  // F82: el diálogo de cierre tenía dos «Cerrar» (confirmar y la X). El botón que confirma dice qué cierra; el de salir,
+  // «Cancelar» (en «Cancelar permiso» el de salir es «Volver», para no repetir el nombre del que confirma).
+  const confirmLabel = toStatus === "closed" ? "Cerrar permiso" : label
+  const dismissLabel = toStatus === "cancelled" ? "Volver" : "Cancelar"
   // D21: el motivo se pide donde lo exige un control; los pasos positivos sin bloqueos son un clic.
   const rule = permitTransitionReasonRule({ fromStatus: permit.status, toStatus, closeNeedsSummary })
   const run = (reason: string | null, done?: () => void) => operation.run(() => transitionWorkPermitAction({
@@ -634,7 +642,10 @@ function TransitionDialog({ permit, toStatus, label, description, blockers, clos
             <Textarea name="reason" required={rule.required} minLength={rule.required ? 10 : undefined} maxLength={3000} />
           </Field>
           {operation.message && <p role="status" className="text-sm">{operation.message}</p>}
-          <DialogFooter><Button type="submit" disabled={operation.pending || hasBlockers} variant={destructive ? "destructive" : "primary"}>{label}</Button></DialogFooter>
+          <DialogFooter>
+            <DialogClose asChild><Button type="button" variant="secondary">{dismissLabel}</Button></DialogClose>
+            <Button type="submit" disabled={operation.pending || hasBlockers} variant={destructive ? "destructive" : "primary"}>{confirmLabel}</Button>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
@@ -643,6 +654,12 @@ function TransitionDialog({ permit, toStatus, label, description, blockers, clos
 
 /* ── Extensión ─────────────────────────────────────────────────────────────── */
 
+/**
+ * F82: «Extender» SÍ pide motivo y se deja así: es un control, no un paso positivo. La extensión amplía la ventana en
+ * que se evaluó el riesgo, y la base lo exige (`prevention_work_permit_extension_valid`: `extension_reason` de 10 o más
+ * caracteres) además del esquema `permitExtensionSchema`; un texto por defecto vaciaría la justificación sin que la
+ * base lo notara. A diferencia de aprobar o habilitar, no hay un «valor por defecto» honesto para el motivo.
+ */
 function ExtendDialog({ permit }: { permit: PermitInfo }) {
   const [open, setOpen] = React.useState(false)
   const [defaultValue, setDefaultValue] = React.useState("")
