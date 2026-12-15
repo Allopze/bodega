@@ -27,7 +27,7 @@ export function NotificationBell() {
           className={cn(
             "relative hidden items-center justify-center sm:flex",
             "sm:min-h-0 sm:min-w-0",
-            "h-8 w-8 rounded-[var(--radius-lg)]",
+            "h-8 w-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded-[var(--radius-lg)]",
             "text-[var(--color-text-muted)] hover:text-[var(--color-text)]",
             "hover:bg-(--color-chrome-hover)",
             "transition-[background-color,color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)]",

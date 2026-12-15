@@ -32,11 +32,13 @@ describe("buscador de la shell", () => {
     // Las demás pantallas de Prevención conservan el de la shell.
     expect(hidesShellSearch("/prevencion/capa")).toBe(false)
   })
-  it("Flota (F1): la lista y la ficha traen su búsqueda; Conductores y Monitoreo usan la de la shell", () => {
+  it("Flota (F1): la lista y la ficha traen su búsqueda; Conductores, Monitoreo y Traslados usan la de la shell", () => {
     for (const path of ["/flota", "/flota/veh-1"]) expect(hidesShellSearch(path), path).toBe(true)
     // Las pestañas de la ficha única del vehículo tampoco tienen lista que la shell pueda filtrar.
     for (const path of ["/flota/veh-1/flota", "/flota/veh-1/mantencion", "/flota/veh-1/combustible"]) expect(hidesShellSearch(path), path).toBe(true)
-    for (const path of ["/flota/conductores", "/flota/monitoreo"]) expect(hidesShellSearch(path), path).toBe(false)
+    for (const path of ["/flota/conductores", "/flota/monitoreo", "/flota/traslados"]) expect(hidesShellSearch(path), path).toBe(false)
+    // Turnos no usa la búsqueda de la shell: sus tablas filtran en servidor o no tienen colección que filtrar.
+    expect(hidesShellSearch("/flota/turnos")).toBe(true)
   })
   it("Mantención: el resolvedor de folios no tiene lista que filtrar; las pantallas vecinas no cambian", () => {
     expect(hidesShellSearch("/mantencion/ir")).toBe(true)

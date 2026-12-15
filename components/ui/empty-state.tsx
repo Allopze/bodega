@@ -59,7 +59,7 @@ export function EmptyState({
       )}
     >
       <TitleTag className={cn(
-        "font-sans font-semibold",
+        "font-sans font-semibold text-balance",
         EMPTY_STATE_TITLE_TONE[tone],
         compact ? "text-sm" : "text-base",
       )}>
@@ -67,7 +67,7 @@ export function EmptyState({
       </TitleTag>
       {description && (
         <p className={cn(
-          "mt-1 text-[var(--color-text-subtle)] max-w-[40ch]",
+          "mt-1 text-pretty text-[var(--color-text-subtle)] max-w-[40ch]",
           compact ? "text-xs" : "text-sm",
         )}>
           {description}

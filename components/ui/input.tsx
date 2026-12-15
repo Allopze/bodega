@@ -22,7 +22,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
           onWheel?.(event)
         }}
         className={cn(
-          "flex h-11 sm:h-[34px] w-full rounded-[var(--radius-md)]",
+          "flex h-11 sm:h-[34px] pointer-coarse:min-h-11 w-full rounded-[var(--radius-md)]",
           "border border-[var(--color-border-control)]",
           "bg-[var(--color-surface)] px-[10px] py-1.5",
           // iOS Safari hace zoom automático al enfocar un input con font-size
@@ -30,8 +30,9 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
           // cuando el shell ya tiene más espacio y cabe el texto compacto.
           // `text-[1rem]` y no `text-base`: en esta escala `text-base` mide
           // 15px y el zoom ocurría igual (lo detectó la E2E del buscador de
-          // Mis pendientes, 2026-11-07).
-          "font-sans text-[1rem] sm:text-xs text-[var(--color-text)] font-medium",
+          // Mis pendientes, 2026-11-07). `max-sm` y `pointer-coarse` ganan a
+          // un `text-xs`/`text-sm` del llamador; en escritorio manda `sm:text-xs`.
+          "font-sans text-[1rem] sm:text-xs max-sm:text-[1rem] pointer-coarse:text-[1rem] text-[var(--color-text)] font-medium",
           "placeholder:text-[var(--color-text-subtle)]",
           "transition-[border-color,box-shadow] duration-[var(--duration-fast)] ease-[var(--ease-out)]",
           "hover:border-[var(--color-border-control-hover)]",

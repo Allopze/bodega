@@ -15,7 +15,7 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
           "border border-[var(--color-border-control)]",
           "bg-[var(--color-surface)] px-3.5 py-2.5",
           // 16px en móvil para que iOS no haga zoom al enfocar (ver Input).
-          "font-sans text-[1rem] sm:text-sm text-[var(--color-text)]",
+          "font-sans text-[1rem] sm:text-sm max-sm:text-[1rem] pointer-coarse:text-[1rem] text-[var(--color-text)]",
           "placeholder:text-[var(--color-text-subtle)]",
           "resize-y",
           "transition-[border-color,box-shadow] duration-[var(--duration-fast)] ease-[var(--ease-out)]",

@@ -61,13 +61,12 @@ test.describe("Traslado de equipos entre faenas", () => {
     await expect(page.locator("[data-sonner-toast]").filter({ hasText: /TR-\d+/ })).toBeVisible()
     await expect(dialog).toBeHidden()
 
-    // 2) La lista de traslados muestra la fila, vigente.
+    // 2) La lista de traslados muestra la fila.
     await page.goto("/flota/traslados")
     const row = page.getByRole("row").filter({ hasText: reason })
     await expect(row).toBeVisible()
     await expect(row).toContainText(VEHICLE_CODE)
     await expect(row).toContainText(DESTINATION)
-    await expect(row).toContainText("Vigente")
 
     // 3) La ficha del equipo cuenta dos estadías: la de origen, cerrada, y la del destino, abierta.
     await page.goto(`/flota/${VEHICLE_ID}/flota`)

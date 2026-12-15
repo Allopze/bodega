@@ -99,7 +99,7 @@ function PageButton({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "h-11 min-w-11 sm:h-7 sm:min-w-7 items-center justify-center px-2 rounded-[var(--radius)] text-xs font-medium",
+        "h-11 min-w-11 sm:h-7 sm:min-w-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center px-2 rounded-[var(--radius)] text-xs font-medium",
         hideOnMobile ? "hidden sm:inline-flex" : "inline-flex",
         // Emil: specify exact properties, not 'all'
         "transition-[color,background-color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)]",

@@ -362,7 +362,7 @@ const DataTableInner = <T extends object>({
                   onSearchChange?.(e.target.value)
                   setPage(1)
                 }}
-                className="h-11 text-xs sm:h-8 sm:max-w-xs"
+                className="h-11 sm:h-8 sm:max-w-xs"
                 aria-label="Buscar en la tabla"
               />
             )}
@@ -379,7 +379,7 @@ const DataTableInner = <T extends object>({
                     onClick={() => setDensity(value)}
                     aria-pressed={density === value}
                     className={cn(
-                      "rounded-[calc(var(--radius)-2px)] px-2 py-1 text-xs font-medium transition-colors duration-(--duration-fast)",
+                      "rounded-[calc(var(--radius)-2px)] px-2 py-1 text-xs font-medium transition-colors duration-(--duration-fast) pointer-coarse:min-h-11",
                       density === value
                         ? "bg-[var(--color-surface-2)] text-[var(--color-text)]"
                         : "text-[var(--color-text-subtle)] hover:text-[var(--color-text)]",
@@ -472,12 +472,11 @@ const DataTableInner = <T extends object>({
                         type="button"
                         onClick={() => toggleSort(col.key)}
                         className={cn(
-                          "inline-flex min-h-6 min-w-6 items-center gap-1",
+                          "inline-flex min-h-6 min-w-6 items-center gap-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11",
                           // Hereda la tipografía de `TableHead` (`th-type`): una columna
                           // ordenable y una plana se ven idénticas.
                           "hover:text-[var(--color-text)]",
                           "transition-[color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)]",
-                          "select-none",
                         )}
                         aria-label={`Ordenar por ${col.label}${isActive ? ` (${sortDir === "asc" ? "ascendente" : "descendente"})` : ""}`}
                       >

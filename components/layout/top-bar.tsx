@@ -98,11 +98,12 @@ const OWN_SEARCH_PATTERNS = [
   // tarjetas, sin tabla que la shell pueda filtrar. La lista `/admin/faenas` lo conserva.
   /^\/admin\/faenas\/[^/]+$/,
   // Flota: la lista de vehículos busca en el servidor con su propio buscador
-  // rotulado y la ficha no tiene lista. Conductores y Monitoreo GPS filtran en
-  // cliente con el input de la shell: estaban bajo el prefijo `/flota` y se
-  // quedaban sin ningún buscador (auditoría Control operacional 2026-11-13, F1).
+  // rotulado y la ficha no tiene lista. Conductores, Monitoreo GPS y Traslados
+  // filtran en cliente con el input de la shell: estaban bajo el prefijo
+  // `/flota` y se quedaban sin ningún buscador (auditoría Control operacional
+  // 2026-11-13, F1; Traslados, 2026-12-15).
   /^\/flota$/,
-  /^\/flota\/(?!conductores$|monitoreo$)[^/]+$/,
+  /^\/flota\/(?!conductores$|monitoreo$|traslados$)[^/]+$/,
   // Las pestañas de la ficha única del vehículo (crítica 2026-11-15): tampoco tienen una lista
   // que la shell pueda filtrar. Mantención y Combustible no lo tenían en sus fichas anteriores.
   /^\/flota\/(?!conductores\/|monitoreo\/|indicadores\/)[^/]+\/(?:flota|mantencion|combustible)$/,
@@ -264,7 +265,7 @@ const TopBarInner = React.memo(function TopBarInner({
                     (a 1024 px, con el título en 128–175 px, medía 3–4 líneas y el
                     TopBar pasaba de 72 a 89–105 px; reflow-anchos.spec.ts:158). */}
                 {header.description && (
-                  <p title={header.description} className="hidden min-w-0 max-w-[72ch] text-xs leading-snug text-(--color-text-muted) lg:line-clamp-2">
+                  <p title={header.description} className="hidden min-w-0 max-w-[72ch] text-pretty text-xs leading-snug text-(--color-text-muted) lg:line-clamp-2">
                     {header.description}
                   </p>
                 )}
@@ -316,7 +317,7 @@ const TopBarInner = React.memo(function TopBarInner({
           title="Ir a una página o a un folio (atajo: Ctrl K)"
           className={cn(
             "flex shrink-0 items-center justify-center gap-1.5 text-xs font-medium",
-            "min-h-[44px] min-w-[44px] rounded-(--radius-lg) text-(--color-text-muted)",
+            "min-h-[44px] min-w-[44px] pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded-(--radius-lg) text-(--color-text-muted)",
             "hover:bg-(--color-chrome-hover) hover:text-(--color-text)",
             "sm:h-[34px] sm:min-h-0 sm:min-w-0 sm:rounded-[var(--radius-md)] sm:border sm:border-(--color-border-control) sm:bg-(--color-surface) sm:px-2.5",
             "transition-[background-color,color] duration-(--duration-fast)",
@@ -341,7 +342,7 @@ const TopBarInner = React.memo(function TopBarInner({
               placeholder="Filtrar en esta página..."
               title="Filtrar en esta página (atajo: /)"
               className={cn(
-                "h-[34px] w-36 lg:w-56 rounded-[var(--radius-md)] border bg-(--color-surface) pl-8 text-xs font-medium text-(--color-text) placeholder:text-(--color-text-subtle) outline-none focus:border-(--color-primary) focus:ring-2 focus:ring-[color-mix(in_srgb,var(--color-primary)_35%,transparent)] transition-[border-color,box-shadow] duration-(--duration-fast)",
+                "h-[34px] pointer-coarse:min-h-11 w-36 lg:w-56 rounded-[var(--radius-md)] border bg-(--color-surface) pl-8 text-xs pointer-coarse:text-[1rem] font-medium text-(--color-text) placeholder:text-(--color-text-subtle) outline-none focus:border-(--color-primary) focus:ring-2 focus:ring-[color-mix(in_srgb,var(--color-primary)_35%,transparent)] transition-[border-color,box-shadow] duration-(--duration-fast)",
                 searchQuery
                   ? "border-(--color-primary-line) pr-7"
                   : "border-(--color-border-control) pr-3",
@@ -352,7 +353,7 @@ const TopBarInner = React.memo(function TopBarInner({
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-1.5 flex h-4 w-4 items-center justify-center rounded-full text-(--color-text-subtle) hover:bg-surface-3 hover:text-(--color-text) transition-colors duration-(--duration-fast)"
+                className="absolute right-1.5 flex h-4 w-4 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center rounded-full text-(--color-text-subtle) hover:bg-surface-3 hover:text-(--color-text) transition-colors duration-(--duration-fast)"
                 aria-label="Limpiar filtro"
               >
                 <X size={11} weight="bold" />

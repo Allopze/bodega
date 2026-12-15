@@ -8,7 +8,8 @@ const buttonVariants = cva(
     "inline-flex items-center justify-center gap-2 whitespace-nowrap",
     "font-sans font-medium text-xs leading-[var(--leading-label)]",
     "rounded-[var(--radius-md)]",
-    "select-none cursor-pointer",
+    "cursor-pointer",
+    "pointer-coarse:min-h-11",
     "transition-[background-color,box-shadow,border-color,color] duration-(--duration-fast) ease-out",
     "motion-safe:active:scale-[0.98]",
     "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color-mix(in_srgb,var(--color-primary)_35%,transparent)]",
@@ -55,8 +56,8 @@ const buttonVariants = cva(
         sm:        "h-11 px-2.5 text-xs sm:h-[30px]",
         default:   "h-11 px-3 text-xs sm:h-[34px] sm:px-[10px]",
         lg:        "h-11 px-4 text-xs sm:h-[38px]",
-        icon:      "h-11 w-11 p-0 sm:h-[34px] sm:w-[34px]",
-        "icon-sm": "h-11 w-11 p-0 sm:h-[30px] sm:w-[30px]",
+        icon:      "h-11 w-11 p-0 sm:h-[34px] sm:w-[34px] pointer-coarse:min-w-11",
+        "icon-sm": "h-11 w-11 p-0 sm:h-[30px] sm:w-[30px] pointer-coarse:min-w-11",
         // 44 px también en escritorio: es lo único que estas dos tallas agregan
         // sobre `icon`/`icon-sm` (antes eran idénticas a ellas y la documentación
         // prometía un blanco táctil que en desktop no existía).

@@ -120,7 +120,7 @@ const SelectTrigger = React.forwardRef<
         // su contenido lo llevaba a ~23px de ancho en layouts apretados (lo
         // detectó zoom-200.spec.ts a 960px; el mínimo de WCAG 2.5.8 es 24px).
         // El truncado no lo necesita: lo resuelve el `min-w-0` del span.
-        "flex h-11 sm:h-9 w-full items-center justify-between gap-2 rounded-(--radius-lg)",
+        "flex h-11 sm:h-9 pointer-coarse:min-h-11 w-full items-center justify-between gap-2 rounded-(--radius-lg)",
         "border border-[var(--color-border-control)] bg-[var(--color-surface)]",
         "px-3.5 py-1.5 text-base sm:text-sm text-[var(--color-text)]",
         // El trigger tiene altura fija: sin truncado, una opción larga (nombre
@@ -161,7 +161,7 @@ const SelectTrigger = React.forwardRef<
           }}
           placeholder="Buscar..."
           aria-label="Buscar en opciones"
-          className="min-w-0 flex-1 bg-transparent text-[1rem] sm:text-sm text-(--color-text) outline-none placeholder:text-[var(--color-text-subtle)]"
+          className="min-w-0 flex-1 bg-transparent text-[1rem] sm:text-sm pointer-coarse:text-[1rem] text-(--color-text) outline-none placeholder:text-[var(--color-text-subtle)]"
           onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
         />
@@ -277,7 +277,7 @@ const SelectContent = React.forwardRef<
               onKeyDown={handleSearchKeyDown}
               placeholder="Buscar..."
               aria-label="Buscar en opciones"
-              className="h-9 w-full bg-transparent text-[1rem] sm:text-sm text-(--color-text) outline-none placeholder:text-text-subtle"
+              className="h-9 w-full bg-transparent text-[1rem] sm:text-sm pointer-coarse:text-[1rem] text-(--color-text) outline-none placeholder:text-text-subtle"
             />
           </div>
         )}

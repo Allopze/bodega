@@ -167,6 +167,12 @@ Reglas:
 cuerpo comparten un sistema tipográfico coherente: Exo para display, Myriad Pro
 para lectura.
 
+Myriad Pro no tiene archivo Medium: `myriadpro-semibold.woff2` se registra en
+`app/layout.tsx` como peso **500** y **600**, de modo que `font-medium` (rótulos,
+botones, insignias, cabeceras de tabla) tenga un peso real en vez de caer a
+Regular 400. La navegación inactiva pasa a `font-normal` para conservar el
+contraste con el ítem activo (`font-semibold`).
+
 ### Escala tipográfica
 
 | Utility | Tamaño | Fuente / peso | Uso |
@@ -207,6 +213,14 @@ para lectura.
 - Sin itálica: el texto vacío o de meta («Sin nombre», «Pendiente») va en
   `--color-text-subtle`.
 - El cuerpo aplica `font-feature-settings: "ss01", "cv11"`.
+- Los títulos (`text-display`, `text-h1`, `text-h2`, `text-h3`) usan
+  `text-wrap: balance` y `text-sub` usa `text-wrap: pretty`; el `body` lleva
+  `overflow-wrap: break-word` y los enlaces toman posición y grosor del subrayado
+  de la fuente (`from-font`).
+- Los campos de texto (`Input`, `Textarea` y buscadores internos) mantienen
+  16 px en pantalla chica (`max-sm:text-[1rem]`) y en punteros gruesos
+  (`pointer-coarse:text-[1rem]`), por encima de cualquier `text-xs` del
+  llamador; desde `sm` con puntero fino vuelven a 12–13 px.
 
 ### Tipografía de la PWA del mecánico (UI-TRV-12)
 

@@ -33,17 +33,44 @@ afterEach(cleanup)
 const rowOf = (folio: string) => screen.getAllByRole("row").find((row) => within(row).queryByText(folio))!
 
 describe("TransfersTable", () => {
-  it("un traslado anulado dice «Anulado» y no ofrece «Anular»; uno vigente sí", () => {
+  it("un traslado anulado dice «Anulado» y no ofrece «Anular»; uno vigente no muestra insignia y sí ofrece anular", () => {
     render(<TransfersTable rows={[base, VOIDED]} canTransfer />)
 
     const live = rowOf("TR-2026-0001")
-    expect(within(live).getByText("Vigente")).toBeInTheDocument()
+    expect(within(live).queryByText("Vigente")).toBeNull()
+    expect(within(live).queryByText("Anulado")).toBeNull()
     expect(within(live).getByRole("button", { name: /^Anular traslado TR-2026-0001/ })).toBeInTheDocument()
 
     const voided = rowOf("TR-2026-0002")
     expect(within(voided).getByText("Anulado")).toBeInTheDocument()
     expect(within(voided).getByText("Anulado")).toHaveAttribute("title", "Se cargó al equipo equivocado")
     expect(within(voided).queryByRole("button", { name: /Anular/ })).toBeNull()
+  })
+
+  it("con más de dos equipos resume el total y los orígenes, y deja la lista completa en «Ver equipos»", () => {
+    const withMany: TransferListRow = {
+      ...base,
+      items: [
+        { vehicleId: "v1", code: "KA-115", plate: "RBYD-98", fromWorksiteId: "ws-1", fromWorksiteName: "Biodiversa" },
+        { vehicleId: "v2", code: "CA-16", plate: "JGZH-29", fromWorksiteId: "ws-1", fromWorksiteName: "Biodiversa" },
+        { vehicleId: "v3", code: "CR-45", plate: "JFCZ-66", fromWorksiteId: "ws-3", fromWorksiteName: "Mininco" },
+      ],
+    }
+    render(<TransfersTable rows={[withMany]} canTransfer />)
+
+    const row = rowOf("TR-2026-0001")
+    expect(row).toHaveTextContent("3 equipos")
+    expect(row).toHaveTextContent("2 desde Biodiversa · 1 desde Mininco")
+    expect(within(row).getByText("Ver equipos").closest("details")).not.toBeNull()
+  })
+
+  it("con uno o dos equipos lista cada identidad con su origen, sin resumen", () => {
+    render(<TransfersTable rows={[base]} canTransfer />)
+
+    const row = rowOf("TR-2026-0001")
+    expect(within(row).getByText("KA-115")).toBeInTheDocument()
+    expect(within(row).getByText("desde Biodiversa")).toBeInTheDocument()
+    expect(within(row).queryByText("Ver equipos")).toBeNull()
   })
 
   it("sin permiso de trasladar no ofrece «Anular» en ninguna fila", () => {

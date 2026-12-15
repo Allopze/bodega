@@ -32,6 +32,9 @@ const myriad = localFont({
   src: [
     { path: "../fonts/myriad-pro/woff2/myriadpro-light.woff2",      weight: "300", style: "normal" },
     { path: "../fonts/myriad-pro/woff2/myriadpro-regular.woff2",    weight: "400", style: "normal" },
+    // Myriad Pro no tiene Medium (500): sin esta cara `font-medium` caía a Regular 400 en toda la UI.
+    // Semibold es el peso real más cercano dentro de la escala 400–600 que documenta DESIGN.md.
+    { path: "../fonts/myriad-pro/woff2/myriadpro-semibold.woff2",   weight: "500", style: "normal" },
     { path: "../fonts/myriad-pro/woff2/myriadpro-semibold.woff2",   weight: "600", style: "normal" },
     { path: "../fonts/myriad-pro/woff2/myriadpro-bold.woff2",       weight: "700", style: "normal" },
   ],

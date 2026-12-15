@@ -32,7 +32,7 @@ export function FilterSearchInput({
   ariaLabel = "Buscar",
   pageKeys = ["page"],
   debounceMs = 350,
-  className = "h-11 sm:h-8 w-full sm:w-64 pl-8 text-xs",
+  className = "h-11 sm:h-8 w-full sm:w-64 pl-8",
 }: FilterSearchInputProps) {
   const router = useRouter()
   const pathname = usePathname()

@@ -84,7 +84,7 @@ export function AppLauncher({
           type="button"
           className={cn(
             "relative hidden items-center justify-center sm:flex",
-            "h-8 w-8 rounded-[var(--radius-lg)]",
+            "h-8 w-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded-[var(--radius-lg)]",
             "text-[var(--color-text-muted)] hover:text-[var(--color-text)]",
             "hover:bg-(--color-chrome-hover)",
             "transition-[background-color,color] duration-[var(--duration-fast)] ease-[var(--ease-out)]",

@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
+import { CaretDown } from "@phosphor-icons/react"
 import { TransferButton } from "@/components/fleet/transfer/transfer-button"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import { Badge } from "@/components/ui/badge"
@@ -25,7 +26,6 @@ const COLUMNS = [
   { key: "reason", label: "Motivo", sortable: false },
   { key: "authorizedBy", label: "Autorizado por", sortable: true },
   { key: "createdByName", label: "Registrado por", sortable: true },
-  { key: "status", label: "Estado", sortable: false, sortValue: (row: Row) => (row.voidedAt ? 1 : 0) },
   { key: "_actions", label: "Acciones", sortable: false, toggleable: false },
 ]
 
@@ -36,22 +36,72 @@ function searchTextOf(row: TransferListRow): string {
   ].filter(Boolean).join(" ")
 }
 
-function StatusBadge({ row }: { row: TransferListRow }) {
-  return row.voidedAt
-    ? <Badge variant="danger" title={row.voidReason ?? undefined}>Anulado</Badge>
-    : <Badge variant="success">Vigente</Badge>
+function VoidedBadge({ row }: { row: TransferListRow }) {
+  if (!row.voidedAt) return null
+  return <Badge variant="danger" title={row.voidReason ?? undefined}>Anulado</Badge>
 }
 
+const MAX_INLINE_ITEMS = 2
+
 function Items({ row }: { row: TransferListRow }) {
+  const { items } = row
+  if (items.length <= MAX_INLINE_ITEMS) {
+    return (
+      <ul className="space-y-1.5">
+        {items.map((item) => (
+          <li key={item.vehicleId} className="flex flex-wrap items-baseline gap-x-2">
+            <VehicleIdentity code={item.code} plate={item.plate} href={vehicleFichaHref(item.vehicleId)} />
+            <span className="text-xs text-[var(--color-text-muted)]">desde {item.fromWorksiteName}</span>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+  const groups = new Map<string, { id: string; origin: string; list: TransferListRow["items"] }>()
+  for (const item of items) {
+    const group = groups.get(item.fromWorksiteId)
+    if (group) group.list.push(item)
+    else groups.set(item.fromWorksiteId, { id: item.fromWorksiteId, origin: item.fromWorksiteName, list: [item] })
+  }
+  const grouped = Array.from(groups.values())
+  const [firstGroup] = grouped
+  const originSummary = grouped.length === 1 && firstGroup
+    ? `desde ${firstGroup.origin}`
+    : grouped.map((group) => `${group.list.length} desde ${group.origin}`).join(" · ")
   return (
-    <ul className="space-y-1.5">
-      {row.items.map((item) => (
-        <li key={item.vehicleId} className="flex flex-wrap items-baseline gap-x-2">
-          <VehicleIdentity code={item.code} plate={item.plate} href={vehicleFichaHref(item.vehicleId)} />
-          <span className="text-xs text-[var(--color-text-muted)]">desde {item.fromWorksiteName}</span>
-        </li>
-      ))}
-    </ul>
+    <div className="space-y-1">
+      <p className="text-sm font-medium text-[var(--color-text)]">
+        <span className="font-mono tabular-nums">{items.length}</span> equipos
+      </p>
+      <p className="text-xs text-[var(--color-text-muted)]">{originSummary}</p>
+      <details className="group">
+        <summary className="inline-flex min-h-6 cursor-pointer list-none items-center gap-1 text-xs font-medium text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+          Ver equipos
+          <CaretDown aria-hidden className="size-3 transition-transform duration-(--duration-fast) group-open:rotate-180" />
+        </summary>
+        <div
+          className="mt-2 max-h-64 space-y-3 overflow-y-auto pr-1"
+          tabIndex={0}
+          role="group"
+          aria-label={`Equipos del traslado ${row.folio}`}
+        >
+          {grouped.map((group) => (
+            <div key={group.id}>
+              <p className="mb-1 text-2xs font-medium text-[var(--color-text-subtle)]">
+                {group.list.length} desde {group.origin}
+              </p>
+              <ul className="space-y-1.5">
+                {group.list.map((item) => (
+                  <li key={item.vehicleId}>
+                    <VehicleIdentity code={item.code} plate={item.plate} href={vehicleFichaHref(item.vehicleId)} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </details>
+    </div>
   )
 }
 
@@ -77,7 +127,7 @@ export function TransfersTable({ rows, canTransfer, showAllHref }: {
   const voidButton = (row: TransferListRow, className?: string) => (
     canTransfer && row.voidable ? (
       <Button
-        size="sm" variant="secondary" className={className} aria-label={`Anular traslado ${row.folio}`}
+        size="sm" variant="ghost-danger" className={className} aria-label={`Anular traslado ${row.folio}`}
         onClick={() => setVoiding({ id: row.id, folio: row.folio })}
       >
         Anular
@@ -92,6 +142,8 @@ export function TransfersTable({ rows, canTransfer, showAllHref }: {
         columns={COLUMNS}
         rows={data}
         searchKeys={["search"]}
+        stickyFirstColumn
+        scrollHint
         tableClassName="min-w-[960px]"
         emptyTitle={showAllHref ? "No hay traslados en este período o faena" : "Aún no hay traslados registrados"}
         emptyDescription={showAllHref
@@ -109,7 +161,7 @@ export function TransfersTable({ rows, canTransfer, showAllHref }: {
                 <p className="font-mono text-sm font-medium">{row.folio}</p>
                 <p className="text-xs text-[var(--color-text-muted)]">{formatDate(row.effectiveDate)} · a {row.toWorksiteName}</p>
               </div>
-              <StatusBadge row={row} />
+              <VoidedBadge row={row} />
             </div>
             <div className="mt-3"><Items row={row} /></div>
             <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
@@ -122,15 +174,19 @@ export function TransfersTable({ rows, canTransfer, showAllHref }: {
         )}
         renderRow={(row) => (
           <TableRow key={row.id}>
-            <TableCell className="font-mono whitespace-nowrap">{row.folio}</TableCell>
-            <TableCell className="whitespace-nowrap">{formatDate(row.effectiveDate)}</TableCell>
-            <TableCell><Items row={row} /></TableCell>
-            <TableCell>{row.toWorksiteName}</TableCell>
-            <TableCell className="max-w-xs">{row.reason}</TableCell>
-            <TableCell>{row.authorizedBy}</TableCell>
-            <TableCell>{row.createdByName ?? "—"}</TableCell>
-            <TableCell><StatusBadge row={row} /></TableCell>
-            <TableCell className="text-right">{voidButton(row)}</TableCell>
+            <TableCell className="align-top whitespace-nowrap">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-mono">{row.folio}</span>
+                <VoidedBadge row={row} />
+              </div>
+            </TableCell>
+            <TableCell className="align-top whitespace-nowrap">{formatDate(row.effectiveDate)}</TableCell>
+            <TableCell className="align-top"><Items row={row} /></TableCell>
+            <TableCell className="align-top">{row.toWorksiteName}</TableCell>
+            <TableCell className="align-top max-w-xs">{row.reason}</TableCell>
+            <TableCell className="align-top">{row.authorizedBy}</TableCell>
+            <TableCell className="align-top">{row.createdByName ?? "—"}</TableCell>
+            <TableCell className="align-top text-right">{voidButton(row)}</TableCell>
           </TableRow>
         )}
       />
