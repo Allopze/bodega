@@ -24,11 +24,25 @@ export function assignDescription(worksite: { id: string; name: string } | null 
     : `El equipo está en ${worksite.name} y nadie de esa faena recibe órdenes: elige a alguien de otra. ${HOW_IT_ARRIVES}`
 }
 
+/**
+ * El mecánico que viene elegido al abrir: quien pidió la OT desde la app (MEC-OT-REQ, D26), si la OT aún no tiene a nadie y esa
+ * persona sigue entre los asignables (activa y con `mant:ot:execute`). Al reasignar no se sugiere nada: ya hubo una decisión.
+ */
+export function initialMechanicId(suggestedMechanicId: string | null | undefined, currentUserId: string | null, mechanics: readonly MechanicOption[]): string {
+  if (currentUserId || !suggestedMechanicId) return ""
+  return mechanics.some((mechanic) => mechanic.id === suggestedMechanicId) ? suggestedMechanicId : ""
+}
+
 export function AssignDialog({
-  open, onOpenChange, base, folio, mechanics, currentUserId, worksite, onAssigned, onCloseAutoFocus,
+  open, onOpenChange, base, folio, mechanics, currentUserId, suggestedMechanicId = null, worksite, onAssigned, onCloseAutoFocus,
 }: DialogProps & {
   mechanics: MechanicOption[]
   currentUserId: string | null
+  /**
+   * Quien pidió esta OT desde la app (MEC-OT-REQ, D26): viene elegido y rotulado. La OT sigue «por asignar» y asigna la
+   * jefatura, que lo confirma con un toque o elige a otro.
+   */
+  suggestedMechanicId?: string | null
   /** Faena actual del equipo: sus mecánicos van primero. Sin ella, la lista de siempre. */
   worksite?: { id: string; name: string } | null
   /** Tras asignar (antes de refrescar): la lista elige adónde va el foco cuando la fila desaparece. */
@@ -36,7 +50,8 @@ export function AssignDialog({
   onCloseAutoFocus?: (event: Event) => void
 }) {
   const frozen = useFrozenBase(base)
-  const [mechanicId, setMechanicId] = React.useState("")
+  const suggested = initialMechanicId(suggestedMechanicId, currentUserId, mechanics)
+  const [mechanicId, setMechanicId] = React.useState(suggested)
   const op = useOtAction(() => {
     onAssigned?.()
     onOpenChange(false)
@@ -65,6 +80,7 @@ export function AssignDialog({
             value={mechanicId}
             onChange={setMechanicId}
             currentUserId={currentUserId}
+            suggestedId={suggested || null}
             disabled={op.pending}
           />
           <ErrorLine message={op.message} />

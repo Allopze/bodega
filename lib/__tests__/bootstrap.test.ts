@@ -323,14 +323,14 @@ describe("auth bootstrap service", () => {
    * Oleada 3 (2026-12-14, D48): la subgerencia de operaciones ve flota, combustible y las OT de todas las faenas;
    * sin Panel ni compras. El rol existe en producción, así que cada default va además como alta puntual.
    *
-   * Espejo `flota:export` (decisión tomada aquí): `flota:view` → `flota:export` corre UNA vez por BD y después de las
-   * altas. En una base nueva el subgerente, que ya trae `flota:view` por manifiesto, recibe también la descarga; en
-   * producción la marca del espejo ya está puesta desde 2026-11-15 y NO la recibe. La diferencia es sólo de bases
-   * nuevas (dev, QA) y a favor de ver más, no de menos: el permiso de exportar no se otorga por defecto en producción.
+   * Descarga de Flota (decisión del 2026-12-14): el rol también trae `flota:export` por manifiesto y por alta
+   * puntual. Antes sólo una BD nueva lo recibía, por el espejo `flota:view` → `flota:export`, que corre UNA vez por
+   * BD y ya tenía su marca puesta en producción desde 2026-11-15; ahora ambas BD terminan igual y sin depender del espejo.
    */
-  it("la subgerencia de operaciones recibe flota, combustible y OT en una BD ya poblada, y el espejo flota:export no llega a producción", async () => {
+  it("la subgerencia de operaciones recibe flota, su descarga, combustible y OT en una BD ya poblada, sin depender del espejo", async () => {
     const additions = [
       { key: "2026-12-14-rol-subgerente-ops-p-flot-view", roleId: "rol-subgerente-ops", permissionId: "p-flot-view" },
+      { key: "2026-12-14-rol-subgerente-ops-p-flot-export", roleId: "rol-subgerente-ops", permissionId: "p-flot-export" },
       { key: "2026-12-14-rol-subgerente-ops-p-fuel-view", roleId: "rol-subgerente-ops", permissionId: "p-fuel-view" },
       { key: "2026-12-14-rol-subgerente-ops-p-mant-ot-view-all", roleId: "rol-subgerente-ops", permissionId: "p-mant-ot-view-all" },
     ]
@@ -340,26 +340,33 @@ describe("auth bootstrap service", () => {
     }
     const grantsOf = async () => (await inMemoryDb.select().from(schema.rolePermissions).where(eq(schema.rolePermissions.roleId, "rol-subgerente-ops"))).map((row) => row.permissionId)
     const mirrorMarker = `rbac:permission-mirror:${PERMISSION_MIRRORS[0].key}`
+    const markersOf = () => additions.map((addition) => `rbac:grant-addition:${addition.key}`)
+    const denied = ["p-mant-records-all", "p-mant-records-worksite", "p-mant-ot-manage", "p-mant-ot-create", "p-pur-view", "p-fuel-view-costs", "p-flot-transfer", "p-flot-decommission"]
 
-    // Base nueva: el rol aún no existe (estrena todos sus defaults) y no hay marca del espejo, que copia
-    // `flota:view` a `flota:export`.
+    // Base nueva: el rol aún no existe (estrena todos sus defaults) y no hay marca del espejo.
     await ensureSystemRbac()
     await inMemoryDb.delete(schema.roles).where(eq(schema.roles.id, "rol-subgerente-ops"))
     await inMemoryDb.delete(schema.systemSettings).where(eq(schema.systemSettings.key, mirrorMarker))
     await ensureSystemRbac()
-    expect(await grantsOf()).toContain("p-flot-export")
+    const fresh = await grantsOf()
+    for (const addition of additions) expect(fresh, addition.key).toContain(addition.permissionId)
 
-    // Producción antes del deploy: el espejo ya corrió (hay marca) y el rol aún no tiene los tres permisos.
-    await inMemoryDb.delete(schema.rolePermissions).where(and(eq(schema.rolePermissions.roleId, "rol-subgerente-ops"), inArray(schema.rolePermissions.permissionId, ["p-flot-view", "p-fuel-view", "p-mant-ot-view-all", "p-flot-export"])))
-    await inMemoryDb.delete(schema.systemSettings).where(inArray(schema.systemSettings.key, additions.map((addition) => `rbac:grant-addition:${addition.key}`)))
+    // Producción antes del deploy: el espejo ya corrió (hay marca, así que no vuelve a dar `flota:export`) y el rol
+    // aún no tiene esos cuatro permisos ni sus marcas de alta.
+    await ensureSystemRbac()
+    await inMemoryDb.delete(schema.rolePermissions).where(and(eq(schema.rolePermissions.roleId, "rol-subgerente-ops"), inArray(schema.rolePermissions.permissionId, additions.map((addition) => addition.permissionId))))
+    await inMemoryDb.delete(schema.systemSettings).where(inArray(schema.systemSettings.key, markersOf()))
+    await inMemoryDb.insert(schema.systemSettings).values({ key: mirrorMarker, value: "ya corrió" }).onConflictDoNothing()
     await ensureSystemRbac()
     const granted = await grantsOf()
     for (const addition of additions) expect(granted, addition.key).toContain(addition.permissionId)
-    expect(granted).not.toContain("p-flot-export")
-    // Sin Panel ni registros de mantención, sin gestión de OT, sin compras ni costos de combustible.
-    for (const denied of ["p-mant-records-all", "p-mant-records-worksite", "p-mant-ot-manage", "p-mant-ot-create", "p-pur-view", "p-fuel-view-costs"]) {
-      expect(granted, denied).not.toContain(denied)
-    }
+    // Sin Panel ni registros de mantención, sin gestión de OT, sin compras, sin costos de combustible ni traslados.
+    for (const permissionId of denied) expect(granted, permissionId).not.toContain(permissionId)
+
+    // Cada alta corre una sola vez: si un administrador quita la descarga, el siguiente deploy no la reinstala.
+    await inMemoryDb.delete(schema.rolePermissions).where(and(eq(schema.rolePermissions.roleId, "rol-subgerente-ops"), eq(schema.rolePermissions.permissionId, "p-flot-export")))
+    await ensureSystemRbac()
+    expect(await grantsOf()).not.toContain("p-flot-export")
   })
 
   it("las altas de repuestos para mantención no tocan la aprobación", () => {

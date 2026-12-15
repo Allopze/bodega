@@ -50,9 +50,13 @@ const RETIRED_PERMISSION_NAMES = [
  * reinstala. Sólo para cambios de default decididos; la clave no se reutiliza.
  */
 export const GRANT_ADDITIONS = [
+  // Decisión del 2026-12-14. La subgerencia de operaciones descarga el Excel de Flota. Una BD nueva ya se lo daba por el
+  // espejo `flota:view` → `flota:export` de `PERMISSION_MIRRORS`; producción no, porque la marca del espejo corre desde
+  // 2026-11-15 y el rol recibió `flota:view` después. Réplica de `modules/flota/manifest.ts`.
+  { key: "2026-12-14-rol-subgerente-ops-p-flot-export", roleId: "rol-subgerente-ops", permissionId: "p-flot-export" },
   // Oleada 3 de fricciones (2026-12-14, D48). Réplica de los manifiestos de Flota, Combustibles y Mantención: la
   // subgerencia de operaciones ve la flota, el combustible y las OT de todas las faenas. Sólo lectura, sin Panel ni
-  // compras. Ojo: `flota:export` NO va aquí; ver `PERMISSION_MIRRORS` (sólo una BD nueva lo recibe por el espejo).
+  // compras.
   { key: "2026-12-14-rol-subgerente-ops-p-flot-view", roleId: "rol-subgerente-ops", permissionId: "p-flot-view" },
   { key: "2026-12-14-rol-subgerente-ops-p-fuel-view", roleId: "rol-subgerente-ops", permissionId: "p-fuel-view" },
   { key: "2026-12-14-rol-subgerente-ops-p-mant-ot-view-all", roleId: "rol-subgerente-ops", permissionId: "p-mant-ot-view-all" },

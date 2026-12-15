@@ -21,6 +21,7 @@ import { loadWorkOrderPartsOverview } from "@/lib/services/mantencion/parts-note
 import { listSyncRejections } from "@/lib/services/mantencion/sync-rejections"
 import { closureBlockerItems } from "@/lib/mantencion/parts-notes-closure"
 import { loadWorkOrderRecordForm } from "@/lib/services/mantencion/web-record"
+import { suggestedMechanicsForOrders } from "@/lib/services/mantencion/requests/suggested-mechanic"
 import { listAssignableMechanics, listExecutionWorksiteOptions, loadWorkOrderDetail, loadWorkOrderEntryCatalogs } from "@/lib/services/mantencion/work-orders/query"
 import { getOperationalSettings } from "@/lib/services/system-settings"
 import { VEHICLE_FICHA_AREA_PERMISSIONS } from "@/lib/services/vehicle-ficha"
@@ -88,8 +89,10 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
   // El resumen también alimenta los chips del registro web y el aviso al conformar o anular, así que se pide si se
   // puede ver o registrar. Si falla, la OT se muestra igual con lo de siempre: no se cae la página por esta sección.
   const wantsOverview = canOpenNotes || detail.canRegisterRecord
-  const [mechanics, entryCatalogs, entryReadings, recordForm, executionWorksites, settings, partsOverview, syncRejections] = await Promise.all([
+  const [mechanics, suggestedMechanics, entryCatalogs, entryReadings, recordForm, executionWorksites, settings, partsOverview, syncRejections] = await Promise.all([
     allowed.has("assign") ? listAssignableMechanics() : Promise.resolve(null),
+    // Pedida desde la app (MEC-OT-REQ, D26): «Asignar» trae elegido a quien la pidió. Sólo mientras nadie la tenga: reasignar no sugiere.
+    allowed.has("assign") && !detail.assignedToUserId ? suggestedMechanicsForOrders([detail.id]) : Promise.resolve(null),
     needsEntryCatalogs ? loadWorkOrderEntryCatalogs() : Promise.resolve(null),
     needsEntryCatalogs ? loadEntryReadings(detail.vehicleId) : Promise.resolve(null),
     detail.canRegisterRecord ? loadWorkOrderRecordForm(viewer, detail) : Promise.resolve(null),
@@ -136,6 +139,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
             estimatedDeliveryDate={detail.estimatedDeliveryDate}
             items={detail.items}
             assignedToUserId={detail.assignedToUserId}
+            suggestedMechanicId={suggestedMechanics?.get(detail.id) ?? null}
             mechanics={mechanics}
             equipmentWorksite={{ id: detail.equipmentWorksiteId, name: detail.equipmentWorksiteName }}
             entryCatalogs={entryCatalogs}

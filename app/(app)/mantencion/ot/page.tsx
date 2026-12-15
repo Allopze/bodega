@@ -20,6 +20,7 @@ import { allWorksitesLabel } from "@/lib/auth/worksite-label"
 import { logger } from "@/lib/logger"
 import { viewerFromSession } from "@/lib/services/mantencion/access"
 import { QUEUE_ORDER_ACTIONS, loadPanelQueueCounts, type QueueOrderAction } from "@/lib/services/mantencion/panel"
+import { suggestedMechanicsForOrders } from "@/lib/services/mantencion/requests/suggested-mechanic"
 import { listSyncRejections } from "@/lib/services/mantencion/sync-rejections"
 import { canAssignFromList, workOrderVisibility } from "@/lib/services/mantencion/work-orders/access"
 import {
@@ -133,6 +134,8 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
       : Promise.resolve({ rows: [], openCount: 0 }),
   ])
 
+  // Las pedidas desde la app (MEC-OT-REQ, D26) traen elegido a quien las pidió en su «Asignar». Una sola consulta por página.
+  const suggested = assigning && mechanics ? await suggestedMechanicsForOrders(list.rows.map((row) => row.id)) : null
   // Qué filas ofrecen «Asignar»: la misma regla que la ficha (`canActOnWorkOrder`), resuelta aquí; la acción la vuelve a exigir.
   const assignRows: AssignableRow[] = assigning && mechanics
     ? list.rows.map((row) => ({
@@ -142,6 +145,7 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
       worksiteId: row.equipmentWorksiteId,
       worksiteName: row.equipmentWorksiteName,
       canAssign: row.version !== undefined && canAssignFromList(viewer, row),
+      suggestedMechanicId: suggested?.get(row.id) ?? null,
     }))
     : []
   const assignableIds = new Set(assignRows.filter((row) => row.canAssign).map((row) => row.id))

@@ -118,8 +118,10 @@ export const flotaModule = {
     { roleSlug: "jefe_terreno", permission: "flota:manage_licenses" },
     { roleSlug: "jefe_mantencion", permission: "flota:view" },
     { roleSlug: "jefa_chome", permission: "flota:view" },
-    // La subgerencia de operaciones ve la flota (2026-12-14, D48). Sólo lectura: `flota:export` no va en el manifiesto (una BD nueva lo recibe por el espejo de `PERMISSION_MIRRORS`; producción no).
+    // La subgerencia de operaciones ve la flota (2026-12-14, D48) y descarga su Excel (decisión del 2026-12-14, que
+    // cierra la diferencia entre una BD nueva y producción). Sin gestión: sólo lectura y descarga.
     { roleSlug: "subgerente_operaciones", permission: "flota:view" },
+    { roleSlug: "subgerente_operaciones", permission: "flota:export" },
     { roleSlug: "administrador", permission: "flota:manage_documents" },
     { roleSlug: "jefe_mantencion", permission: "flota:manage_documents" },
     { roleSlug: "jefa_chome", permission: "flota:manage_documents" },
