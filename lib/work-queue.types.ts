@@ -42,6 +42,7 @@ export type OperationalModule =
   | "miper"
   | "incidentes"
   | "permisos"
+  | "casos_reservados"
   | "mantencion"
 
 /**

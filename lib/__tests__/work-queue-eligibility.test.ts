@@ -61,6 +61,8 @@ const SOLO_LECTURA: Record<WorkQueueSource, string> = {
   permit_activate: "prevention:permits:view",
   // El borrador propio: ver solicitudes no es poder crearlas ni enviarlas.
   solicitud_borrador: "requests:view_own",
+  // Casos reservados (C1): ver el caso no es poder registrar sus etapas.
+  reserved_case: "prevention:reserved_case:view",
 }
 
 const FUENTES = Object.keys(WORK_QUEUE_ACTION_PERMISSIONS) as WorkQueueSource[]
@@ -143,6 +145,24 @@ describe("las filas tras el velo de datos reservados piden dos permisos (F90)", 
     expect(canActOnQueueSource(["prevention:incidents:notify"], "incident_notify")).toBe(true)
     // Los datos reservados solos no son una tarea.
     expect(actionableQueueSources([SENSITIVE])).toEqual([])
+  })
+})
+
+describe("los casos reservados piden investigar Y ver el caso (C1)", () => {
+  const VIEW = "prevention:reserved_case:view"
+  const INVESTIGATE = "prevention:reserved_case:investigate"
+
+  it("ver el caso, o sólo investigarlo, no ofrece la fila; los dos permisos sí", () => {
+    expect(canActOnQueueSource([VIEW], "reserved_case")).toBe(false)
+    expect(canActOnQueueSource([INVESTIGATE], "reserved_case")).toBe(false)
+    expect(canActOnQueueSource([VIEW, INVESTIGATE], "reserved_case")).toBe(true)
+    // Denunciar no es investigar: quien sólo puede denunciar no recibe filas de casos.
+    expect(canActOnQueueSource(["prevention:reserved_case:report", VIEW], "reserved_case")).toBe(false)
+  })
+
+  it("no presta su permiso a otra rama ni toma el de otra", () => {
+    expect(actionableQueueSources([VIEW, INVESTIGATE])).toEqual(["reserved_case"])
+    expect(canActOnQueueSource(["prevention:incidents:investigate", "prevention:incidents:view_sensitive"], "reserved_case")).toBe(false)
   })
 })
 

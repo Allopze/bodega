@@ -12,6 +12,7 @@ import { ppaSourceBranches } from "./operational-work-queue-ppa"
 import { permitsSourceBranches } from "./operational-work-queue-permisos"
 import { correctionSourceBranches } from "./operational-work-queue-correcciones"
 import { cphsSourceBranches } from "./operational-work-queue-cphs"
+import { reservedCasesSourceBranches } from "./operational-work-queue-casos-reservados"
 import { capaNextStep } from "@/lib/prevention/capa"
 import {
   EMPTY_OWNERSHIP, hasMyWorkOrderSources, loadMantencionQueueOwnership, mantencionRecordsToReviewWhere, mantencionSourceBranches,
@@ -1530,6 +1531,7 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
   branches.push(...ppaSourceBranches(session, inScope))
   branches.push(...permitsSourceBranches(session, inScope))
   branches.push(...cphsSourceBranches(session, inScope))
+  branches.push(...reservedCasesSourceBranches(session, inScope))
 
   return branches
 }
@@ -2071,7 +2073,7 @@ export function parseOperationalQueueFilters(input: Record<string, string | stri
     const value = input[key]
     return Array.isArray(value) ? value[0] : value
   }
-  const allowedModules: OperationalModule[] = ["solicitudes", "aprobaciones", "compras", "recepciones", "entregas", "pdtp", "capa", "inspecciones", "documentacion", "ppa", "sst", "cphs", "miper", "incidentes", "permisos", "mantencion"]
+  const allowedModules: OperationalModule[] = ["solicitudes", "aprobaciones", "compras", "recepciones", "entregas", "pdtp", "capa", "inspecciones", "documentacion", "ppa", "sst", "cphs", "miper", "incidentes", "permisos", "casos_reservados", "mantencion"]
   const allowedPriorities: WorkPriority[] = ["critical", "high", "normal", "low"]
   // "unassigned" y "mine" ya no tienen chip en /pendientes (decisión de producto
   // 2026-10-05): un ?quick= viejo cae en la vista por defecto, sin error.

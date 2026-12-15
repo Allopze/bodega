@@ -27,6 +27,8 @@ export const OPERATIONAL_MODULE_LABELS: Record<OperationalModule, string> = {
   incidentes:    "Incidentes",
   // Permiso por aprobar y permiso por habilitar o reanudar: una fila por permiso, a quien puede darlo.
   permisos:      "Permisos de trabajo",
+  // Casos Ley Karin y denuncias reservadas: sólo código, etapa y plazo; el relato no sale de su pantalla.
+  casos_reservados: "Casos reservados",
   // Órdenes de trabajo, notas de pedido y registros por revisar de Mantención:
   // el rótulo nombra el módulo, igual que en el menú.
   mantencion:    "Mantención",

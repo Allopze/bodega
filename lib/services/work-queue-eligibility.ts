@@ -69,6 +69,7 @@ export type WorkQueueSource =
   | "incident_diffuse"
   | "permit_approve"
   | "permit_activate"
+  | "reserved_case"
 
 /**
  * El permiso que exige de verdad el destino de la CTA de cada rama. Cada uno
@@ -206,16 +207,25 @@ export const WORK_QUEUE_ACTION_PERMISSIONS: Record<WorkQueueSource, readonly str
    */
   permit_approve: ["prevention:permits:approve"],
   permit_activate: ["prevention:permits:activate"],
+  /*
+   * Casos reservados (C1): «Derivar a la IT o iniciar la investigación», «Enviar el informe a la DT» y «Cerrar el caso» se
+   * registran con `reserved_case:investigate` (`recordReservedCaseStep`), y la pantalla del caso exige además `view`
+   * (`WORK_QUEUE_ALSO_REQUIRED`). Ni siquiera con los dos hay fila: la fuente además exige ser MIEMBRO activo del caso como
+   * investigador, que es lo que el servicio valida. No es un `NOTICE_OWNER_RULES`: el aviso del caso nuevo va a los miembros.
+   */
+  reserved_case: ["prevention:reserved_case:investigate"],
 }
 
 /**
  * Lo que una rama exige ADEMÁS de alguno de sus permisos de acción: todos, no uno. Es el espejo de `requires` en
  * `NOTICE_OWNER_RULES` (`notification-owners.ts`): quien recibe el aviso es quien ve la fila, también cuando la tarea
- * exige dos permisos. Un guardián (`work-queue-eligibility-guard.test.ts`) los mantiene alineados.
+ * exige dos permisos. Un guardián (`work-queue-eligibility-guard.test.ts`) los mantiene alineados. La única que no tiene
+ * regla de aviso es `reserved_case`: su aviso va a los miembros del caso, no a un titular de permiso.
  */
 export const WORK_QUEUE_ALSO_REQUIRED: Partial<Record<WorkQueueSource, readonly string[]>> = {
   incident_declarations: ["prevention:incidents:view_sensitive"],
   incident_diat: ["prevention:incidents:view_sensitive"],
+  reserved_case: ["prevention:reserved_case:view"],
 }
 
 /**
