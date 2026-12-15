@@ -126,3 +126,16 @@ export const REQUEST_TYPE_VARIANTS: Record<string, "info" | "outline" | "default
  * EPP and "otro" use the per-item approval flow.
  */
 export const QUOTATION_TYPES = new Set(["repuestos", "servicios"])
+
+/**
+ * Adónde lleva el aviso «Nueva solicitud» a quien la aprueba (F65). EPP y «otros» se aprueban ítem a ítem en
+ * `/aprobaciones`; el detalle de la solicitud no tiene «Aprobar» para ellos. Repuestos y servicios se aprueban
+ * eligiendo la cotización en el propio detalle, así que su aviso sigue yendo ahí. Todos los destinatarios de un
+ * mismo aviso comparten el permiso del tipo (`permissionForRequestType(tipo, "approve")`), por eso el enlace se
+ * decide por tipo.
+ */
+export function approverHrefForRequest(requestType: RequestType, requestId: string): string {
+  return QUOTATION_TYPES.has(requestType)
+    ? `/solicitudes/${requestId}`
+    : `/aprobaciones?solicitud=${encodeURIComponent(requestId)}`
+}

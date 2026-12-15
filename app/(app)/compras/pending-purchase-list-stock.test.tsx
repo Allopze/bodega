@@ -12,6 +12,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }))
 
+vi.mock("@/app/(app)/solicitudes/actions", () => ({ askWarehouseDeliveryAction: vi.fn() }))
+
 import { PendingPurchaseList } from "./pending-purchase-list"
 import type { PendingPurchaseItem, PendingPurchaseRequest } from "@/lib/services/purchasing"
 
@@ -61,5 +63,24 @@ describe("PendingPurchaseList — stock a la vista antes de comprar (SRE-10)", (
     expect(screen.queryAllByTestId("pending-stock-item-3")).toHaveLength(0)
     // Generar la OC sigue siendo posible: la cifra informa, no frena.
     expect(screen.getAllByRole("link", { name: "Generar OC" }).length).toBeGreaterThan(0)
+  })
+
+  // M23: quien compra ve el stock y puede pedir que lo entreguen, sin dejar de poder generar la OC (D38).
+  it("ofrece «Pedir entrega a bodega» sólo si el stock cubre entero el ítem que se compra", () => {
+    renderOpen([
+      item({ id: "item-1", stockAvailable: 10 }),
+      item({ id: "item-2", quantity: 4, stockAvailable: 1, productName: "Guantes" }),
+    ])
+
+    // Tabla y tarjeta móvil conviven en el DOM: el botón del ítem aparece en ambas.
+    expect(screen.getAllByRole("button", { name: "Pedir entrega a bodega: Casco de SOL-0001" }).length).toBeGreaterThan(0)
+    expect(screen.queryAllByRole("button", { name: /Pedir entrega a bodega: Guantes/ })).toHaveLength(0)
+    expect(screen.getAllByRole("link", { name: "Generar OC" }).length).toBeGreaterThan(0)
+  })
+
+  it("sin permiso para armar OC no lo ofrece", () => {
+    render(<PendingPurchaseList requests={[request([item({ stockAvailable: 10 })])]} pendingItemCount={1} requestCount={1} canCreate={false} />)
+    fireEvent.click(screen.getByRole("button", { name: "Ver ítems de SOL-0001" }))
+    expect(screen.queryAllByRole("button", { name: /Pedir entrega a bodega/ })).toHaveLength(0)
   })
 })

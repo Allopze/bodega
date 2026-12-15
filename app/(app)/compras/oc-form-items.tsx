@@ -13,6 +13,7 @@ import { formatCLP, formatQty, quantityStep } from "@/lib/utils"
 import { unlinkSparePartForOcAction } from "./actions"
 import { canCatalogLine, lineNeedsCatalog, priceHint, priceSourceLabel, sparePartTag, suggestedSupplierLabel } from "./oc-form.helpers"
 import { OcCatalogSheet } from "./oc-catalog-sheet"
+import { AskWarehouseDeliveryButton } from "@/components/solicitudes/ask-warehouse-delivery-button"
 import type { UnitLabels } from "@/lib/products/unit-label"
 import type { SupplierOption, PendingItemOption, LinkedSparePart } from "./oc-form.types"
 
@@ -249,6 +250,12 @@ export function OcFormItems({
                       {item.stockAvailable >= item.quantity
                         ? " · alcanza para lo aprobado: revisa si basta con entregarlo desde bodega"
                         : " · cubre una parte de lo aprobado"}
+                    </div>
+                  )}
+                  {/* M23: pedir que lo entreguen contra la solicitud, sin frenar la compra (D38). Sólo si el stock cubre entera la línea. */}
+                  {item.stockAvailable != null && item.stockAvailable > 0 && item.stockAvailable >= item.quantity && (
+                    <div className="mt-1.5">
+                      <AskWarehouseDeliveryButton requestId={item.requestId} requestCode={item.requestCode} itemName={item.productName} />
                     </div>
                   )}
                   <div className="mt-1 text-xs text-[var(--color-text-muted)]">

@@ -18,6 +18,7 @@ vi.mock("./actions", () => ({
   createSparePartForOcAction: vi.fn(),
   unlinkSparePartForOcAction: (...args: unknown[]) => unlinkAction(...args),
 }))
+vi.mock("@/app/(app)/solicitudes/actions", () => ({ askWarehouseDeliveryAction: vi.fn() }))
 beforeEach(() => unlinkAction.mockReset())
 afterEach(cleanup)
 
@@ -203,6 +204,17 @@ describe("OcFormItems — stock a la vista antes de comprar (SRE-10, M23)", () =
     expect(screen.queryByTestId("oc-stock-item-2")).toBeNull()
     expect(screen.queryByTestId("oc-stock-item-3")).toBeNull()
     // La casilla para incluirlo en la OC sigue ahí: la cifra informa, no frena.
+    expect(screen.getAllByLabelText("Incluir Casco")).toHaveLength(3)
+  })
+
+  it("ofrece «Pedir entrega a bodega» sólo si el stock cubre entera la línea, y la compra sigue posible (D38)", () => {
+    renderItems([
+      casco({ id: "item-1", stockAvailable: 10 }),
+      casco({ id: "item-2", quantity: 4, stockAvailable: 1 }),
+      casco({ id: "item-3", stockAvailable: null }),
+    ])
+    expect(screen.getAllByRole("button", { name: /Pedir entrega a bodega/ })).toHaveLength(1)
+    expect(screen.getByRole("button", { name: "Pedir entrega a bodega: Casco de REP-0001" })).toBeTruthy()
     expect(screen.getAllByLabelText("Incluir Casco")).toHaveLength(3)
   })
 })

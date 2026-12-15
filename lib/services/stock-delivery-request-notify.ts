@@ -12,6 +12,21 @@ import { listStockCoverableRequestItems } from "./stock-cover-candidates"
 const ASKED_REASON = "Pidió entrega desde bodega"
 
 /**
+ * Qué pasó con el pedido, para quien lo pidió a mano (M23: el aprobador y Compras, que no pasan por el aviso del formulario):
+ *  - `notified`: se avisó a `recipients` personas que entregan en la faena.
+ *  - `already_asked`: la solicitud ya había pedido su entrega; no se vuelve a avisar.
+ *  - `nothing_to_deliver`: el stock ya no cubre entera ninguna línea.
+ *  - `no_recipients`: hay algo que entregar pero nadie más con `deliveries:create` en la faena a quien avisar.
+ *  - `failed`: el aviso falló (queda en el log); la solicitud sigue su curso.
+ */
+export type WarehouseDeliveryRequestOutcome =
+  | { kind: "notified"; recipients: number }
+  | { kind: "already_asked" }
+  | { kind: "nothing_to_deliver" }
+  | { kind: "no_recipients" }
+  | { kind: "failed" }
+
+/**
  * SRE-4 (M23): «Pedir entrega a bodega».
  *
  * Quien pide EPP y se entera de que ya hay en la bodega de su faena no tenía a quién pedírselo:
@@ -33,7 +48,7 @@ export async function notifyWarehouseDeliveryRequest(args: {
   worksiteId: string
   actorUserId: string
   actorName: string
-}): Promise<void> {
+}): Promise<WarehouseDeliveryRequestOutcome> {
   try {
     // Idempotente: una solicitud pide su entrega una sola vez. Repetir la llamada (un reintento, un
     // doble envío que llegó hasta aquí) no duplica el registro ni el aviso.
@@ -46,7 +61,7 @@ export async function notifyWarehouseDeliveryRequest(args: {
         like(auditLog.reason, `${ASKED_REASON}%`),
       ))
       .limit(1)
-    if (already) return
+    if (already) return { kind: "already_asked" }
 
     const lines = await listStockCoverableRequestItems({ worksiteIds: [args.worksiteId] }, { requestId: args.requestId })
     const owners = lines.length === 0
@@ -71,7 +86,8 @@ export async function notifyWarehouseDeliveryRequest(args: {
         ? `${ASKED_REASON}, pero el stock ya no cubre ninguna línea completa`
         : ASKED_REASON,
     })
-    if (lines.length === 0 || owners.length === 0) return
+    if (lines.length === 0) return { kind: "nothing_to_deliver" }
+    if (owners.length === 0) return { kind: "no_recipients" }
 
     const listed = lines.slice(0, 5).map((line) => `${formatQty(line.quantity, line.unitOfMeasure)} de «${line.productName}»`).join("; ")
     const more = lines.length > 5 ? `; y ${lines.length - 5} más` : ""
@@ -84,8 +100,10 @@ export async function notifyWarehouseDeliveryRequest(args: {
       entityHref: `/entregas?${new URLSearchParams({ faena: args.worksiteId, solicitud: args.requestId, nueva: "1" }).toString()}`,
       dedupeKey: `stock-delivery-asked:${args.requestId}`,
     })
+    return { kind: "notified", recipients: owners.length }
   } catch (error) {
     // El pedido es un aviso: la solicitud ya está creada y sigue su curso aunque éste falle.
     logger.error("[notifyWarehouseDeliveryRequest]", error)
+    return { kind: "failed" }
   }
 }

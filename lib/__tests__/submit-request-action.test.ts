@@ -277,6 +277,20 @@ describe("submitRequest — creación directa (EPP/otro)", () => {
     expect(getUserIdsWithPermission).toHaveBeenCalledWith("approvals:approve")
   })
 
+  // F65: el aviso llevaba al detalle (`/solicitudes/<id>`), donde quien aprueba EPP/otro no tiene «Aprobar».
+  it("el aviso de EPP/otro lleva a quien aprueba a /aprobaciones con la solicitud elegida", async () => {
+    const { notifyManyUser } = await import("@/lib/services/notifications")
+    mockAuthFn.mockResolvedValueOnce(makeSession())
+    await expect(submitRequest(prevState, makeCreateFormData())).rejects.toThrow("NEXT_REDIRECT")
+    await vi.waitFor(() => expect(notifyManyUser).toHaveBeenCalled())
+    expect(notifyManyUser).toHaveBeenCalledWith([], expect.objectContaining({
+      type: "request_submitted",
+      entityType: "purchase_request",
+      entityId: "req-nueva",
+      entityHref: "/aprobaciones?solicitud=req-nueva",
+    }))
+  })
+
   it("notifica a repuestos:approve (no approvals:approve) al enviar un borrador de repuestos", async () => {
     const { getUserIdsWithPermission } = await import("@/lib/services/notifications")
     mockAuthFn.mockResolvedValueOnce(makeSession({ permissions: ["repuestos:create", "repuestos:submit"] }))
@@ -292,6 +306,24 @@ describe("submitRequest — creación directa (EPP/otro)", () => {
       .rejects.toThrow("NEXT_REDIRECT")
     expect(getUserIdsWithPermission).toHaveBeenCalledWith("repuestos:approve")
     expect(getUserIdsWithPermission).not.toHaveBeenCalledWith("approvals:approve")
+  })
+
+  // Repuestos y servicios se aprueban eligiendo la cotización en el propio detalle: su aviso sigue yendo ahí.
+  it("el aviso de repuestos sigue llevando al detalle de la solicitud", async () => {
+    const { notifyManyUser } = await import("@/lib/services/notifications")
+    mockAuthFn.mockResolvedValueOnce(makeSession({ permissions: ["repuestos:create", "repuestos:submit"] }))
+    mockPersistRepuestoDraft.mockResolvedValueOnce("req-repuesto")
+    mockFindFirst.mockResolvedValueOnce({
+      id: "req-repuesto", status: "draft", worksiteId: "ws-1", requesterId: "user-1",
+      requestType: "repuestos", code: "SOL-2026-0009", requiredDate: REQUIRED_DATE,
+      items: [{ id: "item-1", status: "draft", productId: null }],
+    })
+    mockSubmitRepuesto.mockResolvedValueOnce(undefined)
+
+    await expect(submitRequest(prevState, makeCreateFormData({ requestType: "repuestos" })))
+      .rejects.toThrow("NEXT_REDIRECT")
+    await vi.waitFor(() => expect(notifyManyUser).toHaveBeenCalled())
+    expect(notifyManyUser).toHaveBeenCalledWith([], expect.objectContaining({ entityHref: "/solicitudes/req-repuesto" }))
   })
 })
 

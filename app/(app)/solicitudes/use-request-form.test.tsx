@@ -11,8 +11,10 @@ import type { SparePartOption, VehicleOption, WorksiteOption } from "./request-f
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ back: vi.fn(), refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
-  // `runFormAction` relanza los errores de control de Next; uno de red no lo es.
-  unstable_rethrow: () => {},
+  // Como el de Next: sólo relanza sus errores de control (`redirect()`); uno de red no lo es.
+  unstable_rethrow: (error: unknown) => {
+    if (typeof error === "object" && error !== null && String((error as { digest?: string }).digest).startsWith("NEXT_REDIRECT")) throw error
+  },
 }))
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock("./actions", () => ({
@@ -468,6 +470,48 @@ describe("useRequestForm — borrador enviado sin respuesta", () => {
     await saveDraftFailing(result, new TypeError("Failed to fetch"))
     expect(toast.error).toHaveBeenCalledTimes(1)
     expect(toast.error).not.toHaveBeenCalledWith(expect.stringMatching(MAY_HAVE_SAVED))
+  })
+})
+
+describe("useRequestForm — cancelar la solicitud (A7)", () => {
+  const SUBMITTED = {
+    id: "req-1", code: "REP-2026-0001", worksiteId: "ws-1", requestType: "repuestos", urgency: "normal",
+    deliveryMode: "directo_faena", requiredDate: "2099-12-01", status: "submitted", notes: null, canCancel: true,
+    items: [{
+      id: "it-1", productId: null, productNameFree: "Filtro", quantity: 2, unitOfMeasure: "unidad", urgency: "normal",
+      suggestedSupplierId: null, supplierHint: null, notes: null, status: "requested", workerId: null, workerName: null,
+      equipmentCode: null, equipmentLabel: null, attributes: [],
+    }],
+  } satisfies NonNullable<Parameters<typeof useRequestForm>[0]["editRequest"]>
+
+  afterEach(() => { vi.mocked(toast.success).mockClear(); vi.mocked(toast.error).mockClear() })
+
+  async function cancel(form: ReturnType<typeof setup>["result"]) {
+    const data = new FormData()
+    data.set("requestId", "req-1")
+    data.set("reason", "La necesidad fue anulada por la faena")
+    // El redirect de Next llega como rechazo de la acción: en la prueba no hay error boundary que lo reciba.
+    try {
+      await act(async () => { startTransition(() => form.current.cancelAction(data)) })
+    } catch { /* sin boundary en la prueba */ }
+  }
+
+  it("cancelar sale con un redirect al listado: la persona recibe la confirmación antes de aterrizar ahí", async () => {
+    const { cancelRequest } = await import("./actions")
+    vi.mocked(cancelRequest).mockRejectedValueOnce(Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/solicitudes;307;" }))
+    const { result } = setup({ editRequest: SUBMITTED })
+    await cancel(result)
+    expect(toast.success).toHaveBeenCalledWith("Solicitud REP-2026-0001 cancelada")
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it("si el servidor la rechaza no hay confirmación: se queda el error", async () => {
+    const { cancelRequest } = await import("./actions")
+    vi.mocked(cancelRequest).mockResolvedValueOnce({ ok: false, message: "Solo puedes cancelar tus propias solicitudes" })
+    const { result } = setup({ editRequest: SUBMITTED })
+    await cancel(result)
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalledWith("Solo puedes cancelar tus propias solicitudes")
   })
 })
 

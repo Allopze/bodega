@@ -211,6 +211,8 @@ export function RequestGroup({
             <ItemRow
               key={item.id}
               item={item}
+              requestId={request.id}
+              requestCode={request.code}
               canApprove={canApproveThisRequest}
               selected={selectedSet.has(item.id)}
               onToggleSelect={canApproveThisRequest && onToggleItem ? onToggleItem : undefined}

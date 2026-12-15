@@ -189,8 +189,10 @@ export async function unlinkNoteItemsFromRequestTx(tx: Tx, input: {
       touched.add(row.noteId)
       continue
     }
+    // A7: con el motivo de la cancelación la línea lo muestra (la ficha lee `resolution_reason`), en vez de volver a «pendiente» sin
+    // decir por qué. La próxima decisión sobre la línea (reservar, enviar a compra, rechazar) lo reemplaza o lo borra.
     await tx.update(mantPartsNoteItems).set({
-      resolution: "pendiente", resolutionReason: null, resolvedByUserId: null, resolvedAt: null,
+      resolution: "pendiente", resolutionReason: cancelReason ? returnedReason : null, resolvedByUserId: null, resolvedAt: null,
     }).where(and(eq(mantPartsNoteItems.id, row.itemId), eq(mantPartsNoteItems.resolution, "en_compra")))
     await writeTrail(tx, {
       workOrderId: row.workOrderId, worksiteId: row.worksiteId, noteId: row.noteId, code: row.code,
@@ -201,7 +203,10 @@ export async function unlinkNoteItemsFromRequestTx(tx: Tx, input: {
     })
     touched.add(row.noteId)
   }
-  for (const noteId of touched) await recalcNoteStatusTx(tx, noteId, { actorUserId: input.actorUserId })
+  // El historial de la nota registra el motivo cuando el estado cambia por la cancelación (en el rastro de auditoría queda siempre).
+  for (const noteId of touched) {
+    await recalcNoteStatusTx(tx, noteId, { actorUserId: input.actorUserId, reason: cancelReason ? returnedReason : null })
+  }
 }
 
 /**

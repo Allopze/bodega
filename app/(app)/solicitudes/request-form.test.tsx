@@ -477,6 +477,44 @@ describe("RequestForm", () => {
     })
   })
 
+  // F98: «Eliminar» y «Cancelar solicitud» juntos en la solicitud enviada no se distinguían.
+  describe("salidas de una solicitud ya enviada (F98)", () => {
+    const sent = (overrides: Record<string, unknown> = {}) => ({
+      id: "req-9", code: "SOL-009", status: "submitted", worksiteId: "ws-1", requestType: "epp", urgency: "normal",
+      requiredDate: "2026-07-01", notes: "", items: [], canDelete: true, canCancel: true, ...overrides,
+    })
+    const renderSent = (editRequest: ReturnType<typeof sent>, userPermissions: string[]) => render(
+      <RequestForm
+        worksites={worksites} products={products} suppliers={suppliers} units={["unidad", "par", "caja"]} maxFileSizeMb={10}
+        userPermissions={userPermissions} editRequest={editRequest}
+      />,
+    )
+    const deleteButton = () => screen.queryByRole("button", { name: /^Eliminar/ })
+
+    it("quien no administra ve sólo «Cancelar solicitud»: la solicitud se conserva en el historial", () => {
+      renderSent(sent(), ["requests:create", "requests:view_own"])
+      expect(screen.getAllByText("Cancelar solicitud").length).toBeGreaterThanOrEqual(1)
+      expect(deleteButton()).toBeNull()
+    })
+
+    it("el administrador (requests:delete) ve las dos y la que borra lo dice", () => {
+      renderSent(sent(), ["requests:create", "requests:delete"])
+      expect(screen.getAllByText("Cancelar solicitud").length).toBeGreaterThanOrEqual(1)
+      expect(deleteButton()?.textContent).toBe("Eliminar definitivamente")
+    })
+
+    it("si no se puede cancelar (en compras con la OC en borrador), «Eliminar» sigue siendo la única salida", () => {
+      renderSent(sent({ status: "in_purchasing", canCancel: false }), ["requests:create", "requests:view_own"])
+      expect(screen.queryByText("Cancelar solicitud")).toBeNull()
+      expect(deleteButton()?.textContent).toBe("Eliminar")
+    })
+
+    it("sin permiso para borrar no se ofrece, ni al administrador de otra cosa", () => {
+      renderSent(sent({ canDelete: false }), ["requests:create"])
+      expect(deleteButton()).toBeNull()
+    })
+  })
+
   describe("summary sidebar", () => {
     it("shows pending issues when required fields are missing", () => {
       render(

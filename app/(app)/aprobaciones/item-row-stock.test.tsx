@@ -10,6 +10,7 @@ vi.mock("./actions", () => ({
   approveItemAction: vi.fn(),
   rejectItemAction: vi.fn(),
 }))
+vi.mock("@/app/(app)/solicitudes/actions", () => ({ askWarehouseDeliveryAction: vi.fn() }))
 vi.mock("next/navigation", () => ({
   usePathname: () => "/aprobaciones",
   useSearchParams: () => new URLSearchParams(),
@@ -56,5 +57,25 @@ describe("ItemRow — stock a la vista (SRE-10)", () => {
     render(<ul><ItemRow item={{ ...item, stockAvailable: 10 }} /></ul>)
     expect(screen.getByRole("button", { name: "Aprobar" })).toBeEnabled()
     expect(screen.getByRole("button", { name: "Rechazar" })).toBeEnabled()
+  })
+
+  // M23: quien aprueba ve el stock pero no tenía cómo pedir que lo entreguen.
+  it("ofrece «Pedir entrega a bodega» cuando el stock cubre entera la línea, y sigue pudiendo aprobar (D38)", () => {
+    render(<ul><ItemRow item={{ ...item, stockAvailable: 10 }} requestId="req-1" requestCode="SOL-0001" /></ul>)
+
+    expect(screen.getByRole("button", { name: "Pedir entrega a bodega: Casco de SOL-0001" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Aprobar" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Rechazar" })).toBeEnabled()
+  })
+
+  it("con cobertura parcial, sin stock o sin la solicitud no hay nada que pedir", () => {
+    render(<ul><ItemRow item={{ ...item, quantity: 4, stockAvailable: 1 }} requestId="req-1" requestCode="SOL-0001" /></ul>)
+    expect(screen.queryByRole("button", { name: /Pedir entrega a bodega/ })).toBeNull()
+    cleanup()
+    render(<ul><ItemRow item={{ ...item, stockAvailable: null }} requestId="req-1" requestCode="SOL-0001" /></ul>)
+    expect(screen.queryByRole("button", { name: /Pedir entrega a bodega/ })).toBeNull()
+    cleanup()
+    render(<ul><ItemRow item={{ ...item, stockAvailable: 10 }} /></ul>)
+    expect(screen.queryByRole("button", { name: /Pedir entrega a bodega/ })).toBeNull()
   })
 })

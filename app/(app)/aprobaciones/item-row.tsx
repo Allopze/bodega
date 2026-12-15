@@ -9,6 +9,7 @@ import { formatCLP, formatQty, formatDate } from "@/lib/utils"
 import { attributeDisplayName } from "@/lib/products/spare-part-display"
 import { PriorityBadge } from "@/components/ui/priority-badge"
 import type { ApprovalItem } from "./types"
+import { AskWarehouseDeliveryButton } from "@/components/solicitudes/ask-warehouse-delivery-button"
 import { ApproveForm } from "./approve-form"
 import { HighAmountBadge } from "./high-amount-badge"
 import { ReasonForm } from "./reason-form"
@@ -17,9 +18,12 @@ import { useItemActions } from "./use-approval-actions"
 type ItemAction = "idle" | "approving" | "rejecting"
 
 export function ItemRow({
-  item, canApprove = true, selected = false, onToggleSelect,
+  item, requestId, requestCode, canApprove = true, selected = false, onToggleSelect,
 }: {
   item: ApprovalItem
+  /** La solicitud del ítem: con ella la fila ofrece «Pedir entrega a bodega» cuando el stock alcanza (M23). */
+  requestId?: string
+  requestCode?: string
   canApprove?: boolean
   /** E-3 · selección en lote. Sin `onToggleSelect` no se renderiza la casilla. */
   selected?: boolean
@@ -147,6 +151,13 @@ export function ItemRow({
                   : " · cubre una parte de lo que se pide"}
               </span>
             </p>
+          )}
+          {/* M23: lo que ya hay en bodega se puede pedir entregado contra esta solicitud, sin frenar la aprobación (D38). Sólo si
+              el stock cubre entera la línea: con una parte no hay nada que cerrar entregando. */}
+          {requestId && requestCode && item.stockAvailable != null && item.stockAvailable >= item.quantity && item.stockAvailable > 0 && (
+            <div className="mt-1.5">
+              <AskWarehouseDeliveryButton requestId={requestId} requestCode={requestCode} itemName={item.productName} />
+            </div>
           )}
 
           {item.notes && (
