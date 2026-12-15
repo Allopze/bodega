@@ -231,31 +231,30 @@ describe("Re20WorkspaceShell", () => {
     })
     const clickSave = () => act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Guardar" })[0]!) })
 
-    it("lo que la otra persona guardó en otro campo se combina sin pedir elegir, y guardar de nuevo manda todo junto", async () => {
+    it("lo que la otra persona guardó en otro campo se combina sin pedir elegir y se vuelve a guardar solo, con todo junto (F55)", async () => {
       saveAction.mockResolvedValueOnce({ ok: false, message: SERVER_REJECTION })
       const view = render(<Re20WorkspaceShell {...atVersion(2, { weather: "Lluvia" })} />)
       fireEvent.change(managerName(), { target: { value: "Juan Soto" } })
       await clickSave()
 
-      // El mensaje no manda a recargar: la pantalla trae sola lo que la otra persona guardó.
-      expect(toast.error).toHaveBeenCalledWith(RE20_VERSION_CONFLICT_MESSAGE)
-      expect(saveIndicators().every((item) => item.state === "error")).toBe(true)
+      // El rechazo no se muestra como error rojo ni pide «vuelve a guardar»: se espera lo que guardó la otra persona.
+      expect(toast.error).not.toHaveBeenCalled()
+      expect(saveIndicators().every((item) => item.state === "saving")).toBe(true)
 
       // Llega la versión 3 (la otra persona escribió la descripción en la misma sección «Informe preliminar»).
-      view.rerender(<Re20WorkspaceShell {...atVersion(3, { weather: "Lluvia", eventDescription: "Cayó una carga" }, "Luis Soto")} />)
-      await waitFor(() => expect(saveIndicators().every((item) => item.state === "dirty" && item.text === "Cambios sin guardar")).toBe(true))
-      expect(screen.queryByText("Otra persona guardó cambios mientras trabajabas")).toBeNull()
-      expect(screen.queryByText("No se guardó")).toBeNull()
-      expect((document.getElementById("re20-preliminar-eventDescription") as HTMLTextAreaElement).value).toBe("Cayó una carga")
-      expect(managerName().value).toBe("Juan Soto")
-
       saveAction.mockResolvedValueOnce({ ok: true, message: "Expediente RE-20 guardado", version: 4 })
-      await clickSave()
+      view.rerender(<Re20WorkspaceShell {...atVersion(3, { weather: "Lluvia", eventDescription: "Cayó una carga" }, "Luis Soto")} />)
+      await waitFor(() => expect(saveAction).toHaveBeenCalledTimes(2))
       expect(saveAction).toHaveBeenLastCalledWith(expect.objectContaining({
         expectedVersion: 3,
         data: expect.objectContaining({ preliminary: expect.objectContaining({ managerName: "Juan Soto", eventDescription: "Cayó una carga", weather: "Lluvia" }) }),
       }))
       await waitFor(() => expect(screen.getAllByText(/^Guardado /).length).toBeGreaterThan(0))
+      expect(toast.error).not.toHaveBeenCalled()
+      expect(screen.queryByText("Otra persona guardó cambios mientras trabajabas")).toBeNull()
+      expect(screen.queryByText("No se guardó")).toBeNull()
+      expect((document.getElementById("re20-preliminar-eventDescription") as HTMLTextAreaElement).value).toBe("Cayó una carga")
+      expect(managerName().value).toBe("Juan Soto")
     })
 
     it("si las dos personas cambiaron el mismo dato, se pide elegir y el guardado no sigue hasta hacerlo", async () => {
@@ -266,6 +265,9 @@ describe("Re20WorkspaceShell", () => {
       view.rerender(<Re20WorkspaceShell {...atVersion(3, { weather: "Lluvia", managerName: "Otra Jefa" }, "Luis Soto")} />)
       await waitFor(() => expect(screen.getByText("Otra persona guardó cambios mientras trabajabas")).toBeTruthy())
       expect(saveIndicators().every((item) => item.state === "conflict")).toBe(true)
+      // Con diferencias por elegir no se reintenta sola: se avisa y se pide revisar.
+      expect(toast.error).toHaveBeenCalledWith(RE20_VERSION_CONFLICT_MESSAGE)
+      expect(saveAction).toHaveBeenCalledTimes(1)
       const calls = saveAction.mock.calls.length
       await clickSave()
       expect(saveAction.mock.calls.length).toBe(calls)
