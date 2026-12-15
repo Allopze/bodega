@@ -1,3 +1,264 @@
+# Verificación de la ronda 4 (14-12-2026)
+Re-prueba de las fricciones activas de la ronda 4 tras las oleadas 0 a 4 del plan de mitigación (`/Users/allopze/.claude/plans/crea-un-plan-de-fluttering-dusk.md`). Skill `auditoria-perspectivas`, modo `verificacion`, fuente `ambos`.
+
+- **Commit verificado:** `main` local `31e62404d` (sin push).
+- **Ambiente:** build de producción en `127.0.0.1:3124`, base desechable `bodega_verif_e2e`, RBAC de fábrica (grants del sistema), correo apagado. En producción mandan los permisos de `/admin/roles`.
+- **Método:** 7 grupos por módulo en paralelo, cada uno contra el código actual y en vivo con un contexto de navegador aislado por rol (teléfono 375×812 para quien trabaja en terreno).
+
+## Resultado
+
+| Estado | IDs |
+|---|---|
+| Corregido | 87 |
+| Cambio (queda una parte) | 28 — 17 Medio, 11 Bajo; ninguno Alto ni Crítico |
+| No re-probado | 3 (con motivo) |
+| Persiste igual | 0 |
+| Nuevas | 16 (F90–F105): 1 Alto*, 7 Medio, 7 Bajo, 1 Informativo |
+
+118 IDs re-probados (las 115 activas más A15, M21 y F27, ya corregidos, re-confirmados). Los Críticos de la ronda 4 (F1, A8, M3, M22, F11, F18, F19) quedaron corregidos salvo F1, que queda en Medio: la cadena RE-20 ya avisa y tiene filas, pero falta la fecha en la fila del preliminar y las declaraciones avisan a quien no puede abrirlas (F90, F91).
+
+## Lo que queda abierto (cambio y no re-probado)
+
+| ID | Estado | Sev | Qué queda | Costo |
+|---|---|---|---|---|
+| C3 | cambio | Medio | evento nuevo avisa al dueño local; responsable DIAT recibe aviso; jefa global sin aviso en no graves (D5 local primero) | S |
+| F1 | cambio | Medio | fuente incidentes en pendientes + avisos de traspaso; fila preliminar «Sin fecha»; declaraciones avisan a quien no puede abrir | S |
+| F17 | cambio | Medio | atajo 2 toques solo con catálogo+proveedor+precio; texto libre sigue 7 toques/3 pantallas y «Crear OC» habilitado sin proveedor falla al tocar | M |
+| F3 | cambio | Medio | OT y registros abren en la app; avisos de estado de la nota al mecánico siguen con enlace de PC | S |
+| F31 | cambio | Medio | dice que la revisa Jefatura (D12) | S |
+| F32 | cambio | Medio | «La auditoría de accesos la lleva Jefatura» (D12) | S |
+| F33 | cambio | Medio | dice a quién esperar; no avisa al titular; titulares son admin; import-template-dialog.tsx:124 dice «puedes ser tú» | S |
+| F41 | cambio | Medio | sin «Registrar recepción» antes de tiempo; la insignia «Recepción 12» cuenta OC vía oficina que solo la oficina registra | S |
+| F49 | cambio | Medio | impreso en blanco desde la convocada; sigue exigiendo firmada adjunta antes de cerrar y teclear el acta (CPHS-6 / D44=A) | M (decisión) |
+| F62 | cambio | Medio | 10 toques (antes 15); litros, foto y «No se usaron repuestos» siguen obligatorios | S |
+| F65 | cambio | Medio | una fila por solicitud con verbo; el aviso de la campana lleva a /solicitudes/<id> sin «Aprobar»; compras sigue fila por ítem | S |
+| F73 | cambio | Medio | selector marca quién no puede ver reservados, pero se puede elegir y recibe el aviso | M |
+| M11 | cambio | Medio | recuperar clave sin salir de la app; credencial del teléfono vence a 30 días sin renovación al abrir con señal | M |
+| M13 | cambio | Medio | estado y «desde hace N días»; «Llega el …» solo si la OC trae entrega estimada (campo opcional) | S |
+| M15 | cambio | Medio | «Avanzar a investigación» y panel de faltantes; siguen dos máquinas (estado vs etapas) | M |
+| M2/M27 | cambio | Medio | cola sin señal sube en ~1 s en Chromium emulado; evento online real/iOS solo en teléfono / borrador de solicitud y recepción OK; ENTREGA: el trabajador no vuelve al recargar (estado se reinicia y pisa el borrador; jsdom no lo detecta por Select simulado) | S |
+| M23 | cambio | Medio | SOL/PRF resuelto (stock visible, «Pedir entrega a bodega», entrega cierra); APR y Compras ven stock pero sin acción para pedir la entrega (D38/D40 informa) | M |
+| A13 | cambio | Bajo | Enter verifica, mensajes claros; avisos de error de RUT se apilan 8 s sobre «Verificado» | S |
+| A7 | cambio | Bajo | «No se consigue» y cancelar con motivo resuelven el callejón; falta toast de confirmación (efecto desmontado, mismo patrón F72) y la línea de NP devuelta no muestra motivo de cancelación | S |
+| C1 | cambio | Bajo | Legal ve, investiga, recibe aviso con plazo y tile; falta fila en /pendientes (no hay fuente casos reservados) y banner «Nada urgente» | M |
+| F40 | cambio | Bajo | preliminar 13 toques/5 campos (antes 30/14); guantes/sol solo teléfono real | S |
+| F54 | cambio | Bajo | verificador y ejemplos precargados; quedan 2 fechas vacías y riesgo residual | S |
+| F55 | cambio | Bajo | sin cuadro de conflicto; pide re-guardar con aviso rojo y muestra «Reunión realizada» antes de guardar | S |
+| F76 | cambio | Bajo | panel avisa la CAPA faltante antes; precarga AR-4 solo por código | S |
+| F82 | cambio | Bajo | pasos positivos en 1 clic; «Extender» aún pide motivo; diálogo de cierre con dos «Cerrar» y aviso de aislamientos inexistentes | S |
+| F85 | cambio | Bajo | Legal recibe; resto depende de /admin/roles prod | S (operativo) |
+| F89 | cambio | Bajo | toasts al ir al resultado limpios; «Faltan respuestas» y errores de RUT no se retiran al resolver | S |
+| M17 | cambio | Bajo | botón activo y responsable sugerido; acción correctiva vacía | S |
+| F2 | no_reprobado | — | interfaz y SW listos; push real solo en teléfono; observación/anulación fuera de la lista corta | S |
+| F81 | no_reprobado | — | estado vacío solo con 0 tipos; confirmar 5 tipos en prod | — |
+| M24 | no_reprobado | — | mensaje de negocio y Callout en código; sin quitar el ajuste compartido no se ve en vivo | — |
+
+## Fricciones nuevas
+
+| ID | Sev | Personas | Fricción | Corrección | Costo |
+|---|---|---|---|---|---|
+| F90 | Alto* | JPR, PRF, SUP, CPH | El aviso «Te toca: Declaraciones iniciales» (y entrevista y DIAT) y su fila en Mis pendientes llegan a quienes no pueden abrir datos reservados («Tu perfil no tiene acceso a datos reservados»); la jefa de Prevención, que sí puede, no lo recibe por «local primero». | Exigir también `prevention:incidents:view_sensitive` en la regla del aviso y en la rama de la cola para declaraciones, entrevista y DIAT; si no hay dueño local, escalar a quien lo tiene; el aviso dice quién lo hace. | S |
+| F91 | Medio | SUP, PRF, JPR | La fila «Informe preliminar» de Mis pendientes dice «Sin fecha» mientras corre el plazo de 3 h (el expediente dice «Vence … en 2 h 59 min»). | Llenar `source_due_at` con el plazo del preliminar y de la DIAT en `operational-work-queue-incidents.ts`. | S |
+| F92 | Medio | PRF | Al recargar una entrega con borrador, el trabajador elegido no vuelve (el estado se reinicia y pisa el borrador) y el pie dice «Falta la firma de quien recibe» aunque la firma esté guardada: lo que falta es el trabajador o el nombre del firmante. | Que la restauración conserve `workerId` (probar con el Select real, no simulado) y que el pie nombre lo que falta. | S |
+| F93 | Medio* | APR, SOL, JMA | «OC lista para recepción» de una OC directa a faena llega a 6 personas de la faena, incluidos roles de prevención y terreno que no reciben repuestos [verificar /admin/roles en producción]. | Dirigirlo a quien pidió (autor de la NP o responsable de la OT) y a un solo dueño de recepción; el resto solo en Mis pendientes. | M |
+| F94 | Medio* | GER | Los casos Karin que ya existían, con otro investigador, no aparecen a Legal y RRHH aunque ya tiene el permiso (404 y sin forma de sumarse) [verificar en producción si hay casos abiertos]. | Al desplegar AR-9, sumar a Legal como investigador de los casos abiertos (con auditoría) o permitir «Asumir» a quien tiene `investigate`. | M |
+| F95 | Medio | MEC, JMA | «Avisar a mi jefatura» no advierte que ya hay un pedido esperando para el mismo equipo y crea una OT duplicada. | Decir «Ya pediste una OT para CR-52 (esperando)» con «Pedir otra igual»; en el servidor, tratar un pedido igual del mismo usuario y equipo en las últimas horas como el mismo. | S |
+| F96 | Medio | TRB | El PPA del operador de maquinaria pesada no deja continuar sin escribir las 4 preguntas críticas: la misma salida que F18 corrigió para el EPP. | Dejar continuar y que el servidor detenga el trabajo con su motivo, o ofrecer «No lo sé» que detenga. | S |
+| F97 | Medio | TRB, SUP | El acuse recorta los controles a 5 («y 3 más en el permiso; pídelo a tu supervisor») aunque el trabajador declara haberlos recibido todos. | «Ver todos los controles» plegado en la misma pantalla. | S |
+| F98 | Bajo | SOL | En la solicitud enviada aparecen juntos «Eliminar» y «Cancelar solicitud» sin decir en qué se distinguen. | Un solo botón para quien no es admin; «Eliminar» solo en borradores. | S |
+| F99 | Bajo | TRB | Sin enlace de faena y sin señal, el PPA muestra dos avisos que se contradicen («se guardará y enviará automáticamente» y «no podemos verificar tu RUT»). | Ocultar el banner general cuando no hay faena acreditada. | S |
+| F100 | Bajo | TRB | Un doble toque en «Enviar PPA» de un PPA que se detiene abre y cierra el aviso «El trabajo se detendrá» y deja al trabajador sin mensaje. | Que el fondo del diálogo no lo cierre en los primeros 400 ms. | S |
+| F101 | Bajo | CPH | En un accidente grave, la tarjeta roja de aviso telefónico empuja «Tu parte» del comité y la etapa 7 bajo el pliegue. | En la vista de comité, mostrar «Tu parte» primero y plegar la tarjeta a una línea. | S |
+| F102 | Bajo | GER | El caso Karin cerrado sigue mostrando «Derivar a la IT hasta» con «Derivada a la IT: No». | Ocultar el plazo de derivación en casos cerrados o con informe a la DT. | S |
+| F103 | Bajo | JPR, GER | Un programa PDTP en revisión sin faenas declaradas dice «Sin faenas asignadas a tu usuario» y culpa al usuario. | En borrador o revisión sin alcance, decir «El programa no declara faenas» con el paso pendiente. | S |
+| F104 | Bajo | GER | «Equipos por vencer 0» en grande con «4 ya vencido(s)» en letra chica en el primer panel de la subgerencia. | Mostrar los vencidos como cifra propia o destacarlos. | S |
+| F105 | Informativo | MEC | La observación y la anulación de un registro no suenan por push en el teléfono del mecánico (fuera de la lista corta D4). | Confirmar con Mantención; si van, sumar las clases a `lib/push/urgent.ts` con texto fijo. | S |
+
+`*` = depende de un supuesto o de los permisos reales de producción.
+
+## Cinco correcciones primero
+1. **F90** — declaraciones, entrevista y DIAT solo para quien puede abrir datos reservados (regla del aviso y de la cola). S.
+2. **F92 + M2/M27** — la entrega con borrador recupera al trabajador y el pie dice qué falta. S.
+3. **F94** — al desplegar, sumar a Legal y RRHH a los casos Karin abiertos (o «Asumir»). M.
+4. **F91 + F1** — fecha de vencimiento en las filas del preliminar y la DIAT. S.
+5. **F95, F96, F97** — pedido de OT duplicado, preguntas críticas del operador y acuse con todos los controles. S cada una.
+
+## Fallas del ambiente
+- Los recorridos comparten la base y algunas cuentas: un grupo aprobó por error SOL-0121 y aceptó NP-2026-0005 de otros grupos, y otro marcó un aviso al comité en EV-2026-0002; se tuvo en cuenta al consolidar.
+- `rate_limits` es compartida (IP `unresolved`): F23 se midió sembrando la fila antes de cada consulta.
+- Datos sintéticos insuficientes: tramos de aprobación `demo-*` (sin «Monto alto» en vivo), MIPER con un solo peligro sin controles, todas las faenas con plan PDTP, 5 tipos de permiso cargados (F81 sin ver), ajuste de bodega de oficina compartido (M24 sin ver).
+- No se corrieron los cron (recordatorios de CPHS y Karin): solo código.
+- Sin teléfono real: push (F2), evento `online` real, recarga sin señal, Safari/iOS y cámara quedan como no re-probados o con salvedad.
+
+## Lo que fluye bien (resumen)
+- La cadena inspección → CAPA avisa en cada traspaso, con la tarea solo para quien puede darla.
+- El mecánico entra a su app, pide la OT, pide corrección y ve cuándo llegan sus repuestos.
+- El aprobador de notas se entera, ve el stock y aprueba desde «Por aprobar».
+- El PPA deja avanzar sin EPP, se guarda sin señal y avisa «Tu PPA llegó»; el acuse muestra el AST.
+- El comité registra una sesión realizada en un paso, sin perder el acta.
+- Legal y RRHH ve, investiga y recibe el plazo de los casos Karin.
+
+## Tabla por ID
+
+### Mantención y app del mecánico
+
+| ID | Antes | Ahora | Sev | Fuente | Nota | Costo rest. |
+|---|---|---|---|---|---|---|
+| A5 | persiste Alto | corregido | — | ambos | pedir corrección, anular y reabrir, registro corregido precargado (fotos de nuevo por D28) | — |
+| M2/M27 (MEC) | persiste Alto | no_reprobado | — | ambos | cola sin señal sube en ~1 s en Chromium emulado; evento online real/iOS solo en teléfono | — |
+| M4 | persiste | corregido | — | ambos | «Esperando repuestos · En compra · pedido hoy» | — |
+| M9 | persiste | corregido | — | ambos | «Para este equipo» | — |
+| M10 | persiste Alto | corregido | — | ambos | mecánico cae en su app | — |
+| M11 | persiste Alto | cambio | Medio | ambos | recuperar clave sin salir de la app; credencial del teléfono vence a 30 días sin renovación al abrir con señal | M |
+| M13 | persiste Alto | cambio | Medio | ambos | estado y «desde hace N días»; «Llega el …» solo si la OC trae entrega estimada (campo opcional) | S |
+| M14 | persiste | corregido | — | ambos | «Actualizado hoy HH:MM» | — |
+| M19 | persiste Alto | corregido | — | ambos | «Avisar a mi jefatura», preasignado al pedir | — |
+| F2 | persiste Alto | no_reprobado | — | ambos | interfaz y SW listos; push real solo en teléfono; observación/anulación fuera de la lista corta | S |
+| F3 | persiste Alto | cambio | Medio | ambos | OT y registros abren en la app; avisos de estado de la nota al mecánico siguen con enlace de PC | S |
+| F4 | persiste Alto | corregido | — | ambos | observar/responder avisan | — |
+| F5 | persiste Alto | corregido | — | ambos | «Pedir anulación» | — |
+| F6 | persiste | corregido | — | ambos | +3 días con atajos | — |
+| F7 | persiste | corregido | — | ambos | «Pedir repuestos» en el pie | — |
+| F8 | persiste | corregido | — | ambos | rechazo visible en app y OT | — |
+| F9 | persiste | corregido | — | ambos | estado de la app al asignar | — |
+| F10 | cerrado D2 | corregido | — | ambos | sin duplicados | — |
+| F36 | persiste | corregido | — | ambos | conformidad deshabilitada con la razón | — |
+| F60 | persiste | corregido | — | ambos | lectura del ingreso precargada | — |
+| F61 | persiste | corregido | — | ambos | nota con línea rechazada sigue a la vista | — |
+| F62 | persiste | cambio | Medio | ambos | 10 toques (antes 15); litros, foto y «No se usaron repuestos» siguen obligatorios | S |
+| F63 | Informativo | corregido | — | ambos | «Resultado del trabajo» | — |
+
+### Compras, notas de pedido y aprobaciones
+
+| ID | Antes | Ahora | Sev | Fuente | Nota | Costo rest. |
+|---|---|---|---|---|---|---|
+| A7 | persiste parcial | cambio | Bajo | ambos | «No se consigue» y cancelar con motivo resuelven el callejón; falta toast de confirmación (efecto desmontado, mismo patrón F72) y la línea de NP devuelta no muestra motivo de cancelación | S |
+| M24 | cambio | no_reprobado | — | codigo | mensaje de negocio y Callout en código; sin quitar el ajuste compartido no se ve en vivo | — |
+| F11 | persiste Crítico* | corregido | — | ambos | campana, fila «Aprobar nota», número en menú | — |
+| F12 | persiste Alto* | corregido | — | ambos | stock libre visible para aprobador (solo líneas de catálogo) | — |
+| F13 | Informativo | corregido | — | ambos | cerrado por decisión: solo acepta | — |
+| F14 | persiste Alto | corregido | — | ambos | «Por aprobar» por defecto | — |
+| F15 | persiste Medio | corregido | — | ambos | urgencia por motivo, sin fecha inventada | — |
+| F16 | persiste Alto | corregido | — | ambos | avisos OC emitida y guía en camino | — |
+| F17 | cambio | cambio | Medio | ambos | atajo 2 toques solo con catálogo+proveedor+precio; texto libre sigue 7 toques/3 pantallas y «Crear OC» habilitado sin proveedor falla al tocar | M |
+| F35 | persiste Alto | corregido | — | ambos | monto por ítem y total; «Monto alto» no visible (tramos sintéticos) | — |
+| F59 | persiste Alto* | corregido | — | ambos | Catalogar dentro de la OC | — |
+| F65 | persiste Alto* | cambio | Medio | ambos | una fila por solicitud con verbo; el aviso de la campana lleva a /solicitudes/<id> sin «Aprobar»; compras sigue fila por ítem | S |
+| F67 | persiste Medio* | corregido | — | ambos | «Fuera de la guía» + aviso línea $0 | — |
+| F72 | persiste Medio | corregido | — | ambos | toast «Ítem aprobado en SOL-…» | — |
+
+### Solicitudes, entregas y recepción
+
+| ID | Antes | Ahora | Sev | Fuente | Nota | Costo rest. |
+|---|---|---|---|---|---|---|
+| M23 | persiste Alto | cambio | Medio | ambos | SOL/PRF resuelto (stock visible, «Pedir entrega a bodega», entrega cierra); APR y Compras ven stock pero sin acción para pedir la entrega (D38/D40 informa) | M |
+| M2/M27 (SRE) | persiste | cambio | Medio | vivo | borrador de solicitud y recepción OK; ENTREGA: el trabajador no vuelve al recargar (estado se reinicia y pisa el borrador; jsdom no lo detecta por Select simulado) | S |
+| F41 | persiste Alto | cambio | Medio | ambos | sin «Registrar recepción» antes de tiempo; la insignia «Recepción 12» cuenta OC vía oficina que solo la oficina registra | S |
+| F42 | persiste Alto | corregido | — | ambos | «En esta etapa desde … · llegada estimada …» | — |
+| F43 | persiste Alto* | corregido | — | ambos | sin «Despacho sugerido» en EPP | — |
+| F44 | persiste | corregido | — | ambos | fecha sugerida y «Faltan N cosas para enviar» | — |
+| F45 | persiste | corregido | — | ambos | fila «Recibir <producto> en faena» | — |
+| F46 | persiste | corregido | — | ambos | «Mis solicitudes» sin «Solicita» ni «Borrador» | — |
+| F64 | persiste Alto | corregido | — | vivo | entrega desde stock cierra SOL y avisa | — |
+| F66 | persiste | corregido | — | ambos | texto del pie | — |
+| F68 | persiste | corregido | — | ambos | «Falta la firma de quien recibe» + autoguardado | — |
+
+### Incidentes, RE-20, CAPA e inspecciones
+
+| ID | Antes | Ahora | Sev | Fuente | Nota | Costo rest. |
+|---|---|---|---|---|---|---|
+| C3 | cambio | cambio | Medio | ambos | evento nuevo avisa al dueño local; responsable DIAT recibe aviso; jefa global sin aviso en no graves (D5 local primero) | S |
+| C6 | persiste | corregido | — | ambos | autor en línea de tiempo y CAPA | — |
+| A8 | persiste | corregido | — | ambos | selector marca quién puede; jt abre su CAPA; /forbidden dice quién gestiona | — |
+| M1 | persiste | corregido | — | ambos | Todo conforme por sección y global con Deshacer | — |
+| M3 | persiste | corregido | — | ambos | preliminar con 4 datos del reporte | — |
+| M15 | persiste | cambio | Medio | ambos | «Avanzar a investigación» y panel de faltantes; siguen dos máquinas (estado vs etapas) | M |
+| M17 | cambio | cambio | Bajo | ambos | botón activo y responsable sugerido; acción correctiva vacía | S |
+| F1 | persiste | cambio | Medio | ambos | fuente incidentes en pendientes + avisos de traspaso; fila preliminar «Sin fecha»; declaraciones avisan a quien no puede abrir | S |
+| F29 | persiste | corregido | — | ambos | sin valor por defecto, «No lo sé», ayuda por nivel | — |
+| F30 | persiste | corregido | — | ambos | jefa cierra CAPA con segregación | — |
+| F31 | persiste | cambio | Medio | ambos | dice que la revisa Jefatura (D12) | S |
+| F32 | persiste | cambio | Medio | ambos | «La auditoría de accesos la lleva Jefatura» (D12) | S |
+| F40 | persiste | cambio | Bajo | ambos | preliminar 13 toques/5 campos (antes 30/14); guantes/sol solo teléfono real | S |
+| F69 | persiste | corregido | — | ambos | «Soy yo» y motivo sin rojo prematuro | — |
+| F70 | persiste | corregido | — | ambos | secuencia CAPA clara | — |
+| F71 | persiste | corregido | — | ambos | aviso en cada traspaso inspección→CAPA | — |
+| F73 | persiste | cambio | Medio | ambos | selector marca quién no puede ver reservados, pero se puede elegir y recibe el aviso | M |
+| F74 | persiste | corregido | — | ambos | «Avanzar a investigación» | — |
+| F75 | persiste | corregido | — | ambos | cierre sin Admin, sexo pedido en el reporte | — |
+| F76 | persiste | cambio | Bajo | ambos | panel avisa la CAPA faltante antes; precarga AR-4 solo por código | S |
+| F77 | persiste | corregido | — | ambos | errores junto al campo | — |
+| F78 | persiste | corregido | — | ambos | «Todo cumple (13)» | — |
+| F80 | persiste | corregido | — | ambos | «Reporte inicial» | — |
+| F84 | persiste | corregido | — | ambos | «Lo verifica: …», fila solo para verify | — |
+| F85 (Prev.) | persiste | corregido | — | ambos | PPA detenido y permiso por aprobar a dueños locales | — |
+
+### Trabajador, PPA, acuse y permisos
+
+| ID | Antes | Ahora | Sev | Fuente | Nota | Costo rest. |
+|---|---|---|---|---|---|---|
+| A13 | cambio | cambio | Bajo | ambos | Enter verifica, mensajes claros; avisos de error de RUT se apilan 8 s sobre «Verificado» | S |
+| A14 | persiste | corregido | — | ambos | filas Aprobar/Habilitar y aviso veraz | — |
+| A15 | corregido | corregido | — | vivo | doble toque = 1 registro | — |
+| M18 | cambio | corregido | — | ambos | sin modo manual sin enlace; dice qué hacer | — |
+| M21 | corregido | corregido | — | ambos | buscador en padrón | — |
+| M22 | persiste parcial | corregido | — | ambos | supervisor de terreno ve y crea permisos | — |
+| F18 | persiste | corregido | — | ambos | avanza sin EPP y el servidor detiene | — |
+| F19 | persiste | corregido | — | ambos | acuse muestra AST | — |
+| F20 | persiste | corregido | — | ambos | Copiar/WhatsApp/QR | — |
+| F21 | persiste | corregido | — | ambos | jerga explicada | — |
+| F22 | cerrado por decisión | corregido | — | ambos | portada dice a quién aplica | — |
+| F23 | persiste | corregido | — | ambos | cuotas por enlace y mensajes con salida (IP real de faena: medir en prod) | — |
+| F24 | persiste Alto | corregido | — | ambos | «Tu PPA llegó» (emulado; teléfono real pendiente) | — |
+| F25 | persiste | corregido | — | ambos | «Guarda esta página» + Actualizar | — |
+| F26 | persiste | corregido | — | ambos | «¿Viste algo inseguro?» | — |
+| F27 | corregido | corregido | — | vivo | doble toque = 1 | — |
+| F28 | persiste | corregido | — | ambos | subir foto/archivo (cámara real pendiente) | — |
+| F37 | persiste | corregido | — | ambos | sup. terreno confirma difusión | — |
+| F38 | persiste | corregido | — | ambos | «Mías» por defecto con insignia igual | — |
+| F39 | persiste | corregido | — | ambos | supervisor sugerido + «Falta: …» | — |
+| F81 | persiste | no_reprobado | — | codigo | estado vacío solo con 0 tipos; confirmar 5 tipos en prod | — |
+| F82 | persiste | cambio | Bajo | ambos | pasos positivos en 1 clic; «Extender» aún pide motivo; diálogo de cierre con dos «Cerrar» y aviso de aislamientos inexistentes | S |
+| F83 | persiste | corregido | — | ambos | «Lo reanuda Prevención» + aviso + fila | — |
+| F86 | persiste | corregido | — | ambos | texto veraz del AST + verificar en lote | — |
+| F87 | persiste | corregido | — | ambos | avisos de cuadrilla completa | — |
+| F88 | persiste | corregido | — | ambos | fechas, prioridad y estado en español | — |
+| F89 | persiste | cambio | Bajo | ambos | toasts al ir al resultado limpios; «Faltan respuestas» y errores de RUT no se retiran al resolver | S |
+
+### Comité Paritario
+
+| ID | Antes | Ahora | Sev | Fuente | Nota | Costo rest. |
+|---|---|---|---|---|---|---|
+| F47 | persiste Alto* | corregido | — | ambos | aviso «Reunión extraordinaria por decidir», fila en Mis pendientes, se resuelve al registrar | — |
+| F48 | persiste Medio | corregido | — | ambos | convocar avisa y lista quiénes no tienen cuenta | — |
+| F49 | persiste Alto* | cambio | Medio | ambos | impreso en blanco desde la convocada; sigue exigiendo firmada adjunta antes de cerrar y teclear el acta (CPHS-6 / D44=A) | M (decisión) |
+| F50 | persiste Medio | corregido | — | ambos | Registrar sesión realizada en 5 toques (antes 14), plazo 30 días | — |
+| F51 | persiste Medio | corregido | — | ambos | Esc confirma + borrador local | — |
+| F52 | persiste Medio | corregido | — | ambos | CPHS abre en etapa 7 «Tu parte» | — |
+| F53 | persiste Medio | corregido | — | ambos | acta alimenta reunión post accidente con precarga | — |
+| F54 | persiste Medio | cambio | Bajo | ambos | verificador y ejemplos precargados; quedan 2 fechas vacías y riesgo residual | S |
+| F55 | persiste Medio | cambio | Bajo | vivo | sin cuadro de conflicto; pide re-guardar con aviso rojo y muestra «Reunión realizada» antes de guardar | S |
+| F56 | persiste Bajo | corregido | — | ambos | una acción principal + ⋯; Sesiones arriba | — |
+| F57 | persiste Bajo | corregido | — | ambos | sin «Verificar/LeyChile»; un nombre | — |
+| F58 | persiste Bajo | corregido | — | ambos | filas «Cerrar el acta» en pendientes | — |
+| F79 | persiste Bajo | corregido | — | ambos | toast «Acta … cerrada» con Ver acta | — |
+
+### Gerencia, Ley Karin, PDTP y plantillas
+
+| ID | Antes | Ahora | Sev | Fuente | Nota | Costo rest. |
+|---|---|---|---|---|---|---|
+| C1 | persiste Alto | cambio | Bajo | ambos | Legal ve, investiga, recibe aviso con plazo y tile; falta fila en /pendientes (no hay fuente casos reservados) y banner «Nada urgente» | M |
+| A11 | cambio | corregido | — | ambos | «X de Y» por faena, Inicio/ficha/tarjeta 27 % coherentes; «Sin plan» solo por código | — |
+| A12 | cambio | corregido | — | ambos | borrador dice qué falta y quién; enlace sin 403 | — |
+| M12 | persiste Alto | corregido | — | ambos | subgerente abre en Control operacional; Legal con tile propio | — |
+| F33 | persiste Medio | cambio | Medio | ambos | dice a quién esperar; no avisa al titular; titulares son admin; import-template-dialog.tsx:124 dice «puedes ser tú» | S |
+| F34 | persiste Medio | corregido | — | ambos | constancia por etapa, n.º DT en Mis denuncias | — |
+| F85 (Karin) | persiste Medio | cambio | Bajo | ambos | Legal recibe; resto depende de /admin/roles prod | S (operativo) |
+
+Sugerencia: validar F90, F92, F95, F96 y F97 con usuarios reales usando `references/guion-validacion-usuarios.md` de la skill.
+
+---
+
 # Auditoría de fricción por persona — toda la plataforma (ronda 4: código y vivo)
 
 - **Fecha:** 13-12-2026
