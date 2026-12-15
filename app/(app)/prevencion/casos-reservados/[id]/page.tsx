@@ -15,6 +15,7 @@ import {
   KARIN_DERIVATION_VERIFY_NOTE,
   KARIN_STAGE_LABELS,
   karinDeadlines,
+  karinAwaitsDerivation,
   karinDerivationOverdue,
   karinListCountdown,
   karinNextAction,
@@ -105,7 +106,7 @@ export default async function ReservedCasePage({ params }: { params: Promise<{ i
                 {countdown && <span className={countdown.overdue ? " text-[var(--color-danger-ink)]" : ""}> · {countdown.label}</span>}
               </Row>
             )}
-            {isKarin && deadlines && !row.derivedToDtAt && row.status !== "en_investigacion" && (
+            {isKarin && deadlines && karinAwaitsDerivation(row) && (
               <Row label="Derivar a la IT hasta">
                 {formatDate(deadlines.derivationDueOn)} ({KARIN_DERIVATION_DAYS} días · {KARIN_DERIVATION_VERIFY_NOTE})
               </Row>
