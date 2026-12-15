@@ -1,5 +1,6 @@
 import { fetchCatalog, fetchCatalogOthers, type ApiFailure } from "./api"
 import { markAccountNeedsLogin, getAccount, canSync } from "./accounts"
+import { renewCredentialIfDue } from "./credential-renewal"
 import { STORE, idbGet, idbPut } from "./db"
 import { emit } from "./events"
 import { reportReachable } from "./signal"
@@ -37,6 +38,8 @@ async function refreshNow(userId: string, withOthers: boolean, fetchImpl?: typeo
     return outcomeFrom(main)
   }
   reportReachable(true)
+  // Con señal y la credencial aceptada: si le quedan pocos días se renueva sola (M11). Aparte y sin esperar: no demora el catálogo.
+  void renewCredentialIfDue(userId, { fetchImpl })
 
   let outcome: RefreshOutcome = "unchanged"
   let current: StoredCatalog | null = stored

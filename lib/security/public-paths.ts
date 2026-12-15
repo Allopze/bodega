@@ -36,6 +36,8 @@ export const PUBLIC_PATHS = [
   "/api/mantencion/sync/historial", "/api/mantencion/sync/notas-pedido", "/api/mantencion/sync/solicitudes",
   // Versión publicada: la app la compara con la suya y se actualiza sola (Bearer, como el resto de /sync).
   "/api/mantencion/sync/version",
+  // Renovación deslizante de la credencial del dispositivo (M11): también Bearer dentro del handler.
+  "/api/mantencion/sync/renovar",
   // Avisos al teléfono de la app del mecánico (web push): alta y baja de la suscripción con la credencial de
   // dispositivo (Bearer) dentro del handler, igual que /sync. La suscripción nace y muere con esa credencial.
   "/api/mantencion/push",

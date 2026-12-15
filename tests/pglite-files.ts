@@ -926,4 +926,6 @@ export const pgliteTestFiles = [
   "lib/__tests__/push-subscriptions-pglite.test.ts",
   // AV-5: revocar la credencial de un dispositivo borra su suscripción push, y sólo la suya.
   "lib/__tests__/push-revoke-device-pglite.test.ts",
+  // M11: renovación deslizante de la credencial del teléfono (nunca una revocada o vencida; bitácora; carrera con la revocación).
+  "lib/__tests__/mantencion-credencial-renovacion-pglite.test.ts",
 ]

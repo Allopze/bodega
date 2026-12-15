@@ -315,6 +315,14 @@ async function postSimple<T = null>(
   return { kind: "retry", message: `${UNEXPECTED_MESSAGE} (${response.status})`, retryAfterMs: null, network: false }
 }
 
+/**
+ * `POST /api/mantencion/sync/renovar` (M11): con la credencial viva y pocos días de vida, el servidor la renueva (mismo token) y
+ * devuelve la fecha nueva. 401 `session_expired` / `device_revoked` si ya no vale; nunca renueva una revocada.
+ */
+export const postCredentialRenewal = (token: string, fetchImpl: FetchFn = fetch) =>
+  postSimple<string | null>("/api/mantencion/sync/renovar", token, {}, fetchImpl, "No pudimos renovar el acceso de este teléfono.",
+    (body) => (typeof body.expiresAt === "string" && !Number.isNaN(Date.parse(body.expiresAt)) ? body.expiresAt : null))
+
 export const postWorkshopUpdate = (token: string, payload: WorkshopUpdatePayload, fetchImpl: FetchFn = fetch) =>
   postSimple("/api/mantencion/sync/taller", token, payload, fetchImpl, "La plataforma rechazó la actualización.")
 
