@@ -283,8 +283,12 @@ describe("atención de Prevención — RIE-06, grupos sensibles sin medida difer
 })
 
 describe("cola «Mi trabajo» — ramas MIPER", () => {
-  it("quien ejecuta el programa recibe las ocurrencias que deben trabajo", async () => {
-    const queue = await getOperationalWorkQueue(exec(), { module: "miper" })
+  /* La cola abre en «Mías» (D1, CQ-2/F38; `view: "mine"` por defecto): el trabajo de EJECUCIÓN con responsable nominal
+   * ajeno —las dos ocurrencias de abajo son de u-nominal y u-other— va a «Del equipo» y no a la lista de quien ejecuta el
+   * programa ni a su contador. Estas pruebas se escribieron antes y esperaban verlas por defecto; la cola no cambió de
+   * intención, así que se piden con `view: "team"`. */
+  it("quien ejecuta el programa recibe las ocurrencias que deben trabajo (en «Del equipo»)", async () => {
+    const queue = await getOperationalWorkQueue(exec(), { module: "miper", view: "team" })
     expect(queue.items.every((item) => item.module === "miper")).toBe(true)
     expect(queue.items.some((item) => item.sourceType === "miper_occurrence")).toBe(true)
     // Vencida y «No se hizo»; ni la futura ni la reemplazada.
@@ -300,10 +304,25 @@ describe("cola «Mi trabajo» — ramas MIPER", () => {
     expect(queue.items.find((item) => item.sourceId === "occ-notdone")!.statusLabel).toBe("No se hizo")
   })
 
-  it("el contador del badge dice lo mismo que la cola", async () => {
-    const queue = await getOperationalWorkQueue(exec(), { module: "miper" })
-    expect(queue.items).toHaveLength(2)
-    expect(await getOperationalWorkCount(exec())).toBe(2)
+  it("por defecto («Mías») esas ocurrencias ajenas no están en la lista y el desglose dice cuántas son del equipo", async () => {
+    const mine = await getOperationalWorkQueue(exec(), { module: "miper" })
+    expect(mine.items).toEqual([])
+    expect(mine.summary).toMatchObject({ viewMine: 0, otherCount: 2 })
+  })
+
+  it("el contador del badge dice lo mismo que la cola: cuenta «Mías» y deja «Del equipo» fuera", async () => {
+    // Quien ejecuta el programa: las dos ocurrencias son del equipo, así que ni la lista por defecto ni el badge las cuentan…
+    const mine = await getOperationalWorkQueue(exec(), {})
+    const team = await getOperationalWorkQueue(exec(), { view: "team" })
+    expect(team.items.filter((item) => item.module === "miper")).toHaveLength(2)
+    expect(mine.total).toBe(0)
+    expect(await getOperationalWorkCount(exec())).toBe(mine.total)
+
+    // …y el responsable nominal, que sí tiene una a su nombre, ve una en la lista y el badge dice 1.
+    const own = await getOperationalWorkQueue(nominal(), {})
+    expect(own.items.map((item) => item.sourceId)).toEqual(["occ-overdue"])
+    expect(await getOperationalWorkCount(nominal())).toBe(own.total)
+    expect(own.total).toBe(1)
   })
 
   it("el responsable nominal registra con risk:view y sólo ve lo suyo", async () => {
