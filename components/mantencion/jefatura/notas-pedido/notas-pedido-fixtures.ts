@@ -31,6 +31,7 @@ export function noteDetail(overrides: Partial<PartsNoteDetail> = {}): PartsNoteD
     ...base,
     notes: "Se rompió en la ruta; el equipo no puede salir.",
     voidReason: null,
+    estimatedDelivery: null,
     holdReason: null,
     canManage: true,
     canApprove: false,

@@ -19,6 +19,7 @@ import {
   type MantencionQueueOwnership,
 } from "./mantencion/work-queue-sources"
 import { countPartsNotesForBadge, partsNotesBadgeTier } from "./mantencion/parts-notes/badge-count"
+import { withNoteDelivery } from "./mantencion/work-queue-delivery"
 import { and, asc, eq, inArray, notInArray, or, sql, type SQL } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { db } from "@/db"
@@ -1759,7 +1760,7 @@ async function getOperationalWorkQueuePage(
   const row = ((result as unknown as { rows?: unknown[] }).rows?.[0] ?? result[0]) as OperationalQueueSqlRow | undefined
   if (!row) return { items: [], total: 0, summary: emptySummary(), filterOptions: emptyFilterOptions(), nextCursor: null }
   const candidates = parseJsonColumn<OperationalWorkItem[]>(row.items, [])
-  const items = await resolvePdtpActivityTargets(candidates.slice(0, filters.limit))
+  const items = await withNoteDelivery(await resolvePdtpActivityTargets(candidates.slice(0, filters.limit)))
   return {
     items,
     total: Number(row.total ?? 0),

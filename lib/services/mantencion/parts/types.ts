@@ -225,6 +225,8 @@ export type PartsNoteStockOption = {
 export type PartsNoteDetail = Omit<PartsNoteListRow, "pendingLines" | "totalLines" | "charges" | "ageDays"> & {
   notes: string | null
   voidReason: string | null
+  /** Cuándo llega lo que falta (`YYYY-MM-DD`, la OC viva más próxima que lo compra); null si ninguna OC trae fecha (M13). */
+  estimatedDelivery: string | null
   /** Motivo de «En espera»; sólo viene con ese estado. */
   holdReason: string | null
   lines: PartsNoteDetailLine[]

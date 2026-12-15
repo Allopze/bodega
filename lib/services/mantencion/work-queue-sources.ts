@@ -331,6 +331,8 @@ function notesBranch(resolution: OwnedResolution): SQL {
  * equipo sigue detenido y la nota lleva `NOTE_FOLLOW_UP_DAYS` días civiles (Chile) en «En compra» o «Llegó una parte»: lo que
  * Compras o el proveedor no entregó. Le toca a quien resuelve notas (mismo reparto y alcance que la fuente 6): lo que puede hacer
  * es abrir la nota, ver la compra y llamar a Compras. Sale sola cuando la nota cambia de estado (llega todo, se anula…).
+ * El subtítulo termina con cuándo llega («Llega el 18-12-2026» o «Sin fecha de llegada todavía», M13): esa fecha sale de las OC vivas y
+ * no cabe en la unión SQL, así que se agrega a las filas de la página (`withNoteDelivery`, `work-queue-delivery.ts`).
  */
 function notesFollowUpBranch(resolution: OwnedResolution): SQL {
   const owned = coverageSql(resolution.worksites, (ids) => or(inArray(mantPartsNotes.worksiteId, ids), equipmentCurrentlyInWorksites(mantPartsNotes.vehicleId, ids))!)

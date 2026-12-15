@@ -8,7 +8,7 @@ import type { MantViewer } from "../access"
 import { listAvailableForWorkOrders } from "../parts/reads"
 import type { RecordPartSource, RecordPartStockStatus, WorkOrderPartsOverview } from "../parts/types"
 import { canSeeWorkOrder, workOrderVisibility } from "../work-orders/access"
-import { isImportedClosedNote, loadLineStates } from "./lines"
+import { isImportedClosedNote, loadLineStates, type NoteLineState } from "./lines"
 
 /**
  * Notas de pedido (NP) y repuestos de una o varias OT, en la forma que comparten la
@@ -68,6 +68,25 @@ async function loadEstimatedDelivery(pendingOrderIdsByNote: ReadonlyMap<string, 
   return result
 }
 
+/**
+ * La entrega estimada de cada nota a partir de sus líneas y de su estado calculado (`loadLineStates`): una sola cuenta para la
+ * app del mecánico, la ficha de la nota y la fila de seguimiento de «Mis pendientes» (M13). Cuentan las líneas que aún esperan lo
+ * comprado (ni rechazadas ni llegadas completas); sus OC vivas dan la fecha más próxima. Una nota sin fecha no entra en el mapa.
+ */
+export async function estimatedDeliveryOfNotes(
+  lines: ReadonlyArray<{ id: string; noteId: string; quantity: number }>,
+  states: ReadonlyMap<string, NoteLineState>,
+): Promise<Map<string, string>> {
+  const pendingOrderIds = new Map<string, string[]>()
+  for (const line of lines) {
+    const state = states.get(line.id)!
+    if (state.stage === "rechazado" || state.arrived >= line.quantity) continue
+    const orderIds = state.purchases.flatMap((purchase) => purchase.orderId ?? [])
+    if (orderIds.length > 0) pendingOrderIds.set(line.noteId, [...(pendingOrderIds.get(line.noteId) ?? []), ...orderIds])
+  }
+  return loadEstimatedDelivery(pendingOrderIds)
+}
+
 /** Cada NP con su entrada de catálogo (líneas con etapa, llegado y usado), en pocas consultas para todas a la vez. */
 async function withLines<T extends NoteHead>(notes: readonly T[]): Promise<Array<{ note: T; entry: CatalogPartsNote }>> {
   if (notes.length === 0) return []
@@ -85,15 +104,10 @@ async function withLines<T extends NoteHead>(notes: readonly T[]): Promise<Array
     }
   }))
 
-  // Líneas que aún esperan lo comprado: ni rechazadas ni llegadas completas. Sus OC vivas dan la entrega estimada de la nota.
-  const pendingOrderIds = new Map<string, string[]>()
-  for (const item of items) {
-    const state = states.get(item.id)!
-    if (state.stage === "rechazado" || state.arrived >= Number(item.quantity)) continue
-    const orderIds = state.purchases.flatMap((purchase) => purchase.orderId ?? [])
-    if (orderIds.length > 0) pendingOrderIds.set(item.noteId, [...(pendingOrderIds.get(item.noteId) ?? []), ...orderIds])
-  }
-  const [statusSince, estimatedDelivery] = await Promise.all([loadStatusSince(notes.map((note) => note.id)), loadEstimatedDelivery(pendingOrderIds)])
+  const [statusSince, estimatedDelivery] = await Promise.all([
+    loadStatusSince(notes.map((note) => note.id)),
+    estimatedDeliveryOfNotes(items.map((item) => ({ id: item.id, noteId: item.noteId, quantity: Number(item.quantity) })), states),
+  ])
 
   return notes.map((note) => {
     const lines = items.filter((item) => item.noteId === note.id).map((item) => {
@@ -122,6 +136,24 @@ async function withLines<T extends NoteHead>(notes: readonly T[]): Promise<Array
     }
     return { note, entry }
   })
+}
+
+/** La entrega estimada de esas notas (`estimatedDeliveryOfNotes`), por id de nota; las que no tienen fecha no aparecen. */
+export async function loadEstimatedDeliveryByNote(noteIds: readonly string[]): Promise<Map<string, string>> {
+  if (noteIds.length === 0) return new Map()
+  const notes = await db
+    .select({
+      id: mantPartsNotes.id,
+      code: mantPartsNotes.code,
+      status: mantPartsNotes.status,
+      externalRef: mantPartsNotes.externalRef,
+      workOrderId: mantPartsNotes.workOrderId,
+      equipmentStopped: mantPartsNotes.equipmentStopped,
+      createdAt: mantPartsNotes.createdAt,
+    })
+    .from(mantPartsNotes)
+    .where(inArray(mantPartsNotes.id, [...noteIds]))
+  return new Map((await withLines(notes)).flatMap(({ note, entry }) => (entry.estimatedDelivery ? [[note.id, entry.estimatedDelivery] as const] : [])))
 }
 
 /**
