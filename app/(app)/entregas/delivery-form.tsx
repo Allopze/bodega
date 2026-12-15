@@ -30,7 +30,8 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { Callout } from "@/components/ui/callout"
 import { LocalDraftNotice } from "@/components/pwa/local-draft-notice"
 import { SignatureCapture } from "@/components/prevention/signature-capture"
-import { addDaysToPlainDate, formatQty, quantityStep } from "@/lib/utils"
+import { addDaysToPlainDate, cn, formatQty, quantityStep } from "@/lib/utils"
+import { MIN_SIGNER_NAME_LENGTH } from "@/lib/prevention/signatures"
 import { buildWorkerSearchText } from "./worker-search"
 import { buildDeliveryStockGroups, requiresSizeChoice } from "./delivery-size-options"
 import { earliestDeliveryDate, MAX_DELIVERY_BACKDATING_DAYS } from "@/lib/validation/operations"
@@ -159,6 +160,9 @@ export function DeliveryForm({
   const [notes, setNotes] = React.useState("")
   // PER-09: la firma de la persona que recibe es obligatoria, salvo en la carga inicial.
   const [signatureReady, setSignatureReady] = React.useState(false)
+  // F92: el nombre que el captador tiene escrito (`null` mientras no lo informa). Sin él el pie diría «falta la firma» aun con
+  // la firma guardada, cuando lo que falta es el nombre de quien firma.
+  const [signerName, setSignerName] = React.useState<string | null>(null)
   const [signatureKey, setSignatureKey] = React.useState(0)
   // FR-14: «Carga inicial» sólo la ofrece el servidor a quien tiene el permiso.
   const [initialLoad, setInitialLoad] = React.useState(false)
@@ -235,6 +239,7 @@ export function DeliveryForm({
   // F68: el botón de registrar se apaga mientras falta la firma, y el captador queda bajo el pliegue en el teléfono: se
   // dice junto al botón qué falta (la firma se guarda sola al dejar de trazar; no hace falta un toque extra).
   const signatureMissing = !initialLoad && linesIncludeEpp && !signatureReady
+  const signerNameMissing = signerName !== null && signerName.trim().length < MIN_SIGNER_NAME_LENGTH
   // Primero va "¿a quién le entrego?": se busca en todo el padrón visible, con
   // los de la bodega abierta arriba. Elegir al trabajador decide la bodega.
   const orderedWorkers = React.useMemo(
@@ -542,6 +547,31 @@ export function DeliveryForm({
       return { ...line, quantity: nextQuantity }
     }))
   }
+
+  // F92: lo que impide registrar, nombrado con exactitud y en el orden en que se resuelve (trabajador, productos, firma). El botón
+  // apagado siempre remite a este texto con `aria-describedby`: sin él, quien entrega no sabe si le falta el trabajador, un
+  // producto, la firma o el nombre de quien firma. `signature`: es lo que F68 quería a la vista junto al botón.
+  const submitBlocker = ((): { text: string; signature: boolean } | null => {
+    if (!sourceWorksiteId) return { text: "Falta elegir la bodega de origen", signature: false }
+    if (!workerId) return { text: "Falta elegir al trabajador", signature: false }
+    if (lines.length === 0) return { text: "Falta agregar un producto", signature: false }
+    for (const line of lines) {
+      const product = availableStock.find((candidate) => candidate.productId === line.productId)
+      const label = product?.displayName ?? product?.productName ?? line.productId
+      if (line.quantity <= 0) return { text: `Falta la cantidad de ${label}`, signature: false }
+      if (product?.isEpp && !Number.isInteger(line.quantity)) return { text: `${label}: los EPP se entregan en cantidades enteras`, signature: false }
+      // ENT-002: una devolución declarada a medias —cantidad sin producto o sin motivo— la rechaza el servidor; no dejar
+      // enviarla evita el viaje de ida y vuelta.
+      const returnIncomplete = line.returnQuantity !== null && (
+        line.returnQuantity <= 0
+        || !(line.returnProductId || line.returnProductNameFree?.trim())
+        || !line.returnReason
+      )
+      if (returnIncomplete) return { text: `Completa el EPP usado que se retira de ${label}: producto, cantidad y motivo`, signature: false }
+    }
+    if (signatureMissing) return { text: signerNameMissing ? "Falta el nombre de quien firma" : "Falta la firma", signature: true }
+    return null
+  })()
 
   return (
     <form ref={formRef} action={action} className="flex flex-col gap-5">
@@ -932,6 +962,7 @@ export function DeliveryForm({
             title="Firma de la persona que recibe"
             defaultSignerName={selectedWorker?.name ?? ""}
             onChange={(value) => setSignatureReady(value !== null)}
+            onSignerNameChange={setSignerName}
           />
           {state.fieldErrors?.firmaTrabajador?.[0] && (
             <p role="alert" className="mt-1 text-sm text-[var(--color-danger-ink)]">{state.fieldErrors.firmaTrabajador[0]}</p>
@@ -978,9 +1009,15 @@ export function DeliveryForm({
       )}
 
       <div className="sticky bottom-0 z-10 -mx-6 -mb-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        {signatureMissing && (
-          <p id="deliverySignatureHint" className="basis-full text-sm font-medium text-[var(--color-warning-ink)]">
-            Falta la firma de quien recibe
+        {submitBlocker && (
+          <p
+            id="deliverySubmitHint"
+            className={cn(
+              "basis-full text-sm",
+              submitBlocker.signature ? "font-medium text-[var(--color-warning-ink)]" : "text-[var(--color-text-muted)]",
+            )}
+          >
+            {submitBlocker.text}
           </p>
         )}
         <p className="text-sm text-[var(--color-text-muted)] tabular-nums" aria-live="polite">
@@ -991,19 +1028,8 @@ export function DeliveryForm({
           loadingLabel="Guardando…"
           variant="primary"
           className="max-sm:min-h-11 max-sm:flex-1"
-          aria-describedby={signatureMissing ? "deliverySignatureHint" : undefined}
-          disabled={!sourceWorksiteId || !workerId || lines.length === 0 || signatureMissing || lines.some((line) => {
-            const product = availableStock.find((candidate) => candidate.productId === line.productId)
-            // ENT-002: una devolución declarada a medias —cantidad sin
-            // producto o sin motivo— la rechaza el servidor; no dejar enviarla
-            // evita el viaje de ida y vuelta.
-            const returnIncomplete = line.returnQuantity !== null && (
-              line.returnQuantity <= 0
-              || !(line.returnProductId || line.returnProductNameFree?.trim())
-              || !line.returnReason
-            )
-            return line.quantity <= 0 || returnIncomplete || Boolean(product?.isEpp && !Number.isInteger(line.quantity))
-          })}
+          aria-describedby={submitBlocker ? "deliverySubmitHint" : undefined}
+          disabled={submitBlocker !== null}
         />
       </div>
     </form>

@@ -20,6 +20,7 @@ export {
 function Select({
   searchable,
   onOpenChange,
+  onValueChange,
   children,
   "aria-labelledby": ariaLabelledBy,
   "aria-describedby": ariaDescribedBy,
@@ -37,10 +38,22 @@ function Select({
     [ariaLabelledBy, ariaDescribedBy, ariaInvalid],
   )
 
+  // Radix pinta un `<select>` nativo oculto que sigue al valor y, cuando éste cambia, dispara un `change` con lo que el nativo
+  // alcanza a mostrar. Si el valor llega antes de que las opciones se registren (un borrador que se restaura, datos que
+  // cargan), el nativo no tiene la opción, queda en «» y Radix avisa `onValueChange("")`: el formulario se borra solo
+  // (F92: el trabajador del borrador de una entrega desaparecía a los 2 ms). Un `SelectItem` no puede valer «» (Radix lo
+  // rechaza), así que un «» que llega con un valor ya elegido nunca lo escogió una persona: se ignora.
+  const handleValueChange = onValueChange
+    ? (next: string) => {
+      if (next === "" && props.value) return
+      onValueChange(next)
+    }
+    : undefined
+
   if (!searchable) {
     return (
       <SelectA11yContext.Provider value={a11y}>
-        <SelectPrimitive.Root onOpenChange={onOpenChange} {...props}>
+        <SelectPrimitive.Root onOpenChange={onOpenChange} {...props} onValueChange={handleValueChange}>
           {children}
         </SelectPrimitive.Root>
       </SelectA11yContext.Provider>
@@ -57,6 +70,7 @@ function Select({
           onOpenChange?.(nextOpen)
         }}
         {...props}
+        onValueChange={handleValueChange}
       >
         {children}
       </SelectPrimitive.Root>

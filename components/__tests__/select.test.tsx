@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
-import { afterEach, describe, expect, it } from "vitest"
+import * as React from "react"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   Select,
   SelectContent,
@@ -157,6 +158,59 @@ describe("Select", () => {
 
     expect(trigger).toHaveTextContent("MIPER-5X5 · 2026.1")
     expect(trigger).not.toHaveTextContent("Matriz de probabilidad")
+  })
+})
+
+/*
+ * F92 (ronda 4 de fricción): Radix pinta un `<select>` nativo oculto que sigue al valor. Si el valor llega antes de que las
+ * opciones se registren (un borrador que se restaura), el nativo queda en «» y Radix avisa `onValueChange("")`: el formulario
+ * se borraba solo. Estas pruebas usan el Select real dentro de un `<form>`, que es cuando Radix pinta el nativo.
+ */
+describe("Select: un «» espurio del <select> nativo no borra el valor elegido (F92)", () => {
+  afterEach(cleanup)
+
+  function Restaura({ onValueChange, inicial = "" }: { onValueChange: (value: string) => void; inicial?: string }) {
+    const [value, setValue] = React.useState(inicial)
+    // El valor llega en un efecto, como al restaurar un borrador: antes de que las opciones del nativo existan.
+    React.useEffect(() => { setValue("b") }, [])
+    return (
+      <form>
+        <Select searchable value={value} onValueChange={(next) => { onValueChange(next); setValue(next) }}>
+          <SelectTrigger aria-label="Trabajador"><SelectValue placeholder="Elige" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="a">Ana</SelectItem>
+            <SelectItem value="b">Beto</SelectItem>
+          </SelectContent>
+        </Select>
+      </form>
+    )
+  }
+
+  it("no avisa «» al padre cuando el valor restaurado llega antes que las opciones", async () => {
+    const onValueChange = vi.fn()
+    render(<Restaura onValueChange={onValueChange} />)
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    expect(onValueChange).not.toHaveBeenCalledWith("")
+    expect(screen.getByRole("combobox", { name: "Trabajador" })).toHaveTextContent("Beto")
+  })
+
+  it("sigue avisando lo que una persona elige", () => {
+    const onValueChange = vi.fn()
+    render(
+      <form>
+        <Select value="a" onValueChange={onValueChange}>
+          <SelectTrigger aria-label="Trabajador"><SelectValue placeholder="Elige" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="a">Ana</SelectItem>
+            <SelectItem value="b">Beto</SelectItem>
+          </SelectContent>
+        </Select>
+      </form>,
+    )
+    fireEvent.click(screen.getByRole("combobox", { name: "Trabajador" }))
+    // Sin un `pointerdown` previo Radix trata el gesto como táctil y elige con el `click`.
+    fireEvent.click(screen.getByRole("option", { name: "Beto" }))
+    expect(onValueChange).toHaveBeenCalledWith("b")
   })
 })
 

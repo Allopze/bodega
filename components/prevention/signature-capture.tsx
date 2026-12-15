@@ -9,6 +9,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control"
 import { SignaturePad } from "@/components/ui/signature-pad"
 import { EvidenceField } from "@/components/prevention/evidence-field"
 import {
+  MIN_SIGNER_NAME_LENGTH,
   SIGNATURE_METHOD_LABELS,
   SIGNATURE_PRESENCE_NOTICE,
   type SignatureCaptureInput,
@@ -56,6 +57,11 @@ interface SignatureCaptureProps {
    */
   showPresenceNotice?: boolean
   onChange?: (value: SignatureCaptureValue | null) => void
+  /**
+   * El nombre escrito, al montar y en cada cambio. `onChange` entrega `null` tanto si falta el nombre como si falta la firma;
+   * quien aloja el captador lo usa para decir cuál de las dos cosas falta.
+   */
+  onSignerNameChange?: (signerName: string) => void
 }
 
 type Saved = { path: string; sha256: string }
@@ -74,6 +80,7 @@ export function SignatureCapture({
   uploadUrl = "/api/prevencion/firmas",
   showPresenceNotice = true,
   onChange,
+  onSignerNameChange,
 }: SignatureCaptureProps) {
   const [method, setMethod] = React.useState<SignatureMethod>("pantalla")
   const [signerName, setSignerName] = React.useState(defaultSignerName)
@@ -86,7 +93,7 @@ export function SignatureCapture({
 
   const value = React.useMemo<SignatureCaptureValue | null>(() => {
     const signer = signerName.trim()
-    if (signer.length < 3) return null
+    if (signer.length < MIN_SIGNER_NAME_LENGTH) return null
     if (method === "pantalla") return saved ? { method, signerName: signer, imagePath: saved.path, imageSha256: saved.sha256 } : null
     if (method === "papel") return paperPath ? { method, signerName: signer, paperEvidencePath: paperPath } : null
     return unableReason.trim().length >= 5 ? { method, signerName: signer, unableReason: unableReason.trim() } : null
@@ -99,6 +106,13 @@ export function SignatureCapture({
   React.useEffect(() => {
     onChangeRef.current?.(value)
   }, [value])
+  const onSignerNameChangeRef = React.useRef(onSignerNameChange)
+  React.useEffect(() => {
+    onSignerNameChangeRef.current = onSignerNameChange
+  }, [onSignerNameChange])
+  React.useEffect(() => {
+    onSignerNameChangeRef.current?.(signerName)
+  }, [signerName])
 
   // Último trazo y último trazo que falló al subirse: el guardado automático no reintenta en bucle.
   const drawnRef = React.useRef<Blob | null>(null)

@@ -47,6 +47,17 @@ describe("SignatureCapture", () => {
     expect(screen.queryByRole("button", { name: /Soy yo/ })).toBeNull()
   })
 
+  it("informa el nombre escrito al montar y en cada cambio, para que quien lo aloja distinga «falta el nombre» de «falta la firma»", () => {
+    const onSignerNameChange = vi.fn()
+    const onChange = vi.fn()
+    render(<SignatureCapture name="firma" title="Firma de la persona" defaultSignerName="Juana Pérez" onChange={onChange} onSignerNameChange={onSignerNameChange} />)
+    expect(onSignerNameChange).toHaveBeenLastCalledWith("Juana Pérez")
+    fireEvent.change(screen.getByLabelText("Nombre de quien firma"), { target: { value: "Ju" } })
+    expect(onSignerNameChange).toHaveBeenLastCalledWith("Ju")
+    // Sin firma completa `onChange` entrega null igual con o sin nombre: por eso hace falta el aviso aparte.
+    expect(onChange).toHaveBeenLastCalledWith(null)
+  })
+
   it("guarda sola la firma dibujada al terminar el trazo y emite los campos ocultos", async () => {
     const { container } = render(<SignatureCapture name="firma" title="Firma de la persona" defaultSignerName="Juana Pérez" signerNameEditable={false} />)
     expect(container.querySelector("input[name='firma.imagePath']")).toBeNull()
