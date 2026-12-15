@@ -1,6 +1,6 @@
-import { and, eq } from "drizzle-orm"
+import { and, desc, eq, like } from "drizzle-orm"
 import { db } from "@/db"
-import { auditLog } from "@/db/schema"
+import { auditLog, users } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { formatQty } from "@/lib/utils"
 import { logger } from "@/lib/logger"
@@ -10,6 +10,9 @@ import { listStockCoverableRequestItems } from "./stock-cover-candidates"
 
 /** El motivo con que el historial de la solicitud registra el pedido: también es la marca que lo hace idempotente. */
 const ASKED_REASON = "Pidió entrega desde bodega"
+/** Cuando el pedido no llegó a nadie, el mismo motivo lleva la razón: el seguimiento de la solicitud la lee de aquí. */
+const NO_STOCK_SUFFIX = ", pero el stock ya no cubre ninguna línea completa"
+const NO_RECIPIENTS_SUFFIX = ", pero nadie de la faena puede recibir el aviso"
 
 /**
  * Qué pasó con el pedido, para quien lo pidió a mano (M23: el aprobador y Compras, que no pasan por el aviso del formulario):
@@ -85,9 +88,9 @@ export async function notifyWarehouseDeliveryRequest(args: {
         avisados: owners.length,
       },
       reason: lines.length === 0
-        ? `${ASKED_REASON}, pero el stock ya no cubre ninguna línea completa`
+        ? `${ASKED_REASON}${NO_STOCK_SUFFIX}`
         : owners.length === 0
-          ? `${ASKED_REASON}, pero nadie de la faena puede recibir el aviso`
+          ? `${ASKED_REASON}${NO_RECIPIENTS_SUFFIX}`
           : ASKED_REASON,
     })
     if (lines.length === 0) return { kind: "nothing_to_deliver" }
@@ -110,4 +113,44 @@ export async function notifyWarehouseDeliveryRequest(args: {
     logger.error("[notifyWarehouseDeliveryRequest]", error)
     return { kind: "failed" }
   }
+}
+
+/**
+ * Qué dejó el pedido de entrega a bodega en el historial de la solicitud (F110), para que su seguimiento lo diga:
+ *  - `notified`: se avisó a quienes entregan en la faena.
+ *  - `no_stock`: se pidió, pero el stock ya no cubría entera ninguna línea.
+ *  - `no_recipients`: se pidió, pero nadie de la faena podía recibir el aviso (hay que avisar por fuera).
+ */
+export interface WarehouseDeliveryAsk {
+  status: "notified" | "no_stock" | "no_recipients"
+  /** Quién lo pidió (nombre, o el correo si la cuenta ya no existe). */
+  byName: string | null
+  /** Cuándo quedó en el historial (instante con zona). */
+  at: string
+}
+
+/**
+ * El último pedido de entrega a bodega de la solicitud, leído de la auditoría que escribe `notifyWarehouseDeliveryRequest`
+ * (la razón exacta `ASKED_REASON` y sus dos variantes). `null` si nadie lo pidió. Sirve igual al pedido desde el formulario
+ * que al de Aprobaciones y Compras (M23): los dos pasan por el mismo aviso.
+ */
+export async function getWarehouseDeliveryAsk(requestId: string): Promise<WarehouseDeliveryAsk | null> {
+  const [row] = await db
+    .select({ reason: auditLog.reason, at: auditLog.createdAt, userName: users.name, userEmail: auditLog.userEmail })
+    .from(auditLog)
+    .leftJoin(users, eq(users.id, auditLog.userId))
+    .where(and(
+      eq(auditLog.entityType, "purchase_request"),
+      eq(auditLog.entityId, requestId),
+      like(auditLog.reason, `${ASKED_REASON}%`),
+    ))
+    .orderBy(desc(auditLog.createdAt))
+    .limit(1)
+  if (!row?.reason) return null
+  const status = row.reason === ASKED_REASON ? "notified"
+    : row.reason === `${ASKED_REASON}${NO_STOCK_SUFFIX}` ? "no_stock"
+      : row.reason === `${ASKED_REASON}${NO_RECIPIENTS_SUFFIX}` ? "no_recipients"
+        : null
+  if (!status) return null
+  return { status, byName: row.userName ?? row.userEmail ?? null, at: row.at }
 }

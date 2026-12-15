@@ -3,6 +3,7 @@ import { formatDateTime } from "@/lib/utils"
 import { SectionCard } from "../shared/section-card"
 import { EVENT_KIND_TEXT } from "./note-people-line"
 import { NoteStatusBadge } from "./note-status-badge"
+import { eventReasonText } from "./parts-notes-format"
 
 /** Qué pasó, en una frase: la alta, el cambio de estado «De → A» o el estado con el que ya venía la nota al activarse el historial. */
 function EventTitle({ event }: { event: PartsNoteEvent }) {
@@ -36,7 +37,7 @@ export function NoteHistory({ events }: { events: readonly PartsNoteEvent[] }) {
               <time dateTime={event.createdAt} className="font-mono text-xs tabular-nums text-[var(--color-text-muted)]">{formatDateTime(event.createdAt)}</time>
               <div className="min-w-0 text-sm text-[var(--color-text)]">
                 <EventTitle event={event} />
-                {event.reason && <p className="mt-1 break-words">Motivo: {event.reason}</p>}
+                {event.reason && <p className="mt-1 break-words">{eventReasonText(event.reason)}</p>}
                 {event.itemDescription && <p className="mt-0.5 break-words text-xs text-[var(--color-text-muted)]">Línea: {event.itemDescription}</p>}
                 <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">{event.actorName ?? "Automático"}</p>
               </div>

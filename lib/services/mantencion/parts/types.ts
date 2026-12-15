@@ -187,8 +187,11 @@ export type PartsNoteDetailLine = {
   stage: PartsNoteLineStage
   arrived: number
   used: number
-  /** Ítems de solicitud que la compran, con su solicitud y su OC si ya existe. */
-  purchases: Array<{ requestItemId: string; requestId: string; requestCode: string; status: string; orderId: string | null; orderCode: string | null }>
+  /**
+   * Ítems de solicitud que la compran, con su solicitud y su OC si ya existe. `status` es el del ítem; `requestStatus`, el de la solicitud:
+   * al cancelar una solicitud sus ítems quedan «rechazados», y la ficha dice «Cancelada», no «Rechazado» (F111).
+   */
+  purchases: Array<{ requestItemId: string; requestId: string; requestCode: string; status: string; requestStatus: string; orderId: string | null; orderCode: string | null }>
   /** Stock libre del producto en la faena de la OT (para «Reservar de bodega» y para que quien aprueba lo vea); null sin producto o sin permiso. */
   freeInWorksite: number | null
   /** Cargo de la línea (equipo o centro de costo) y proveedor sugerido, si los trae. */

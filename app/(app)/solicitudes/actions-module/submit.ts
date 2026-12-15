@@ -15,7 +15,8 @@ import { createSubmittedRequest } from "@/lib/services/requests-draft"
 import { EppStockAvailabilityError } from "@/lib/services/epp-stock-availability"
 import { EppStockConfirmationError, EPP_STOCK_CONFIRMATION_MAX_LENGTH } from "@/lib/services/epp-stock-confirmation"
 import { RequestSubmissionKeyConflictError } from "@/lib/services/requests-draft-create"
-import { notifyWarehouseDeliveryRequest } from "@/lib/services/stock-delivery-request-notify"
+import { notifyWarehouseDeliveryRequest, type WarehouseDeliveryRequestOutcome } from "@/lib/services/stock-delivery-request-notify"
+import { WAREHOUSE_ASK_PARAM, warehouseAskFlashFor, type WarehouseAskFlash } from "../warehouse-ask-flash"
 import { persistDraftCore } from "./draft-core"
 import { parseRequestForm } from "./parse-request-form"
 import { revalidateOperationalViews } from "@/lib/services/operational-cache"
@@ -213,6 +214,7 @@ async function createAndSubmit(
     }
   }
 
+  let warehouseAsk: WarehouseAskFlash | null = null
   if (!outcome.replayed) {
     notifyApprovers({
       requestId: outcome.requestId,
@@ -223,18 +225,26 @@ async function createAndSubmit(
     })
     // SRE-4: un reintento ya creado (`replayed`) no vuelve a avisar a bodega.
     if (submission.askWarehouseDelivery) {
-      const { requestId, code } = outcome
-      const actorName = session.user.name ?? session.user.email ?? "Un usuario"
-      notifyAfterCommit(() => notifyWarehouseDeliveryRequest({
-        requestId,
-        requestCode: code,
-        worksiteId: data.worksiteId,
-        actorUserId: session.user.id,
-        actorName,
-      }))
+      // F110: la solicitud ya está confirmada, así que el aviso se espera aquí (no se deja en segundo plano) para que la ficha
+      // diga al llegar qué pasó de verdad con el pedido: se pidió, no había stock o no había a quién avisar. Nunca lanza.
+      let askOutcome: WarehouseDeliveryRequestOutcome | undefined
+      try {
+        askOutcome = await notifyWarehouseDeliveryRequest({
+          requestId: outcome.requestId,
+          requestCode: outcome.code,
+          worksiteId: data.worksiteId,
+          actorUserId: session.user.id,
+          actorName: session.user.name ?? session.user.email ?? "Un usuario",
+        })
+      } catch (error) {
+        logger.error("[submitRequest:ask-warehouse]", error)
+      }
+      warehouseAsk = warehouseAskFlashFor(askOutcome)
     }
   }
 
   revalidateOperationalViews([REVALIDATE, `${REVALIDATE}/${outcome.requestId}`])
-  redirect(`${REVALIDATE}/${outcome.requestId}`)
+  redirect(warehouseAsk
+    ? `${REVALIDATE}/${outcome.requestId}?${WAREHOUSE_ASK_PARAM}=${warehouseAsk}`
+    : `${REVALIDATE}/${outcome.requestId}`)
 }

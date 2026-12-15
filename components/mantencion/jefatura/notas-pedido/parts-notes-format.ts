@@ -342,6 +342,14 @@ export function stageMeta(stage: PartsNoteLineStage, hasWorkOrder: boolean, part
   return !hasWorkOrder && stage === "en_bodega" ? { label: IN_FAENA_STAGE_TEXT, variant: "success" } : STAGE_META[stage]
 }
 
+/**
+ * El motivo de un evento del historial, con su rótulo. Algunos motivos ya lo traen dentro: «Vuelve a pendiente: se canceló la
+ * solicitud REP-1 que la compraba. Motivo: …» (A7). Anteponerle otro «Motivo:» lo repetía dos veces en la misma línea (F111).
+ */
+export function eventReasonText(reason: string): string {
+  return /\bmotivo:/i.test(reason) ? reason : `Motivo: ${reason}`
+}
+
 /** Un paso de la cadena. `label` es el texto completo («Llegó 2/5»); `word` y `figure` lo parten para que la cifra vaya en mono y la palabra en sans (UI-NP-21). */
 export type ProgressStep = {
   key: "pedido" | "en_compra" | "llego" | "usado"

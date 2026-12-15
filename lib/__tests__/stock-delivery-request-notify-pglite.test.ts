@@ -36,7 +36,7 @@ vi.mock("@/lib/services/mantencion/queue-holders", () => ({
   loadQueueHolders: vi.fn(async (names: string[]) => new Map(names.map((name) => [name, holders.list]))),
 }))
 
-import { notifyWarehouseDeliveryRequest } from "@/lib/services/stock-delivery-request-notify"
+import { getWarehouseDeliveryAsk, notifyWarehouseDeliveryRequest } from "@/lib/services/stock-delivery-request-notify"
 
 const now = "2026-12-14T12:00:00.000Z"
 const FAENA = "ws-ask-faena"
@@ -207,5 +207,53 @@ describe("notifyWarehouseDeliveryRequest", () => {
     await expect(notifyWarehouseDeliveryRequest({
       requestId: "req-inexistente", requestCode: "SOL-X", worksiteId: FAENA, actorUserId: REQUESTER, actorName: "Marta",
     })).resolves.toEqual({ kind: "nothing_to_deliver" })
+  })
+
+  // F110: el seguimiento de la solicitud lee el pedido de la auditoría que escribe el aviso.
+  describe("getWarehouseDeliveryAsk — lo que dice el seguimiento de la solicitud", () => {
+    it("sin pedido no hay línea", async () => {
+      const request = await makeRequest()
+      expect(await getWarehouseDeliveryAsk(request.requestId)).toBeNull()
+    })
+
+    it("un pedido que avisó a bodega: quién lo pidió y cuándo", async () => {
+      const request = await makeRequest()
+      await ask(request)
+
+      const asked = await getWarehouseDeliveryAsk(request.requestId)
+      expect(asked).toMatchObject({ status: "notified", byName: "Marta Pérez" })
+      expect(Number.isNaN(new Date(asked!.at).getTime())).toBe(false)
+    })
+
+    it("distingue el pedido que no llegó a nadie por falta de stock o de receptores", async () => {
+      const noStock = await makeRequest({ stock: 1, quantity: 2 })
+      await ask(noStock)
+      expect((await getWarehouseDeliveryAsk(noStock.requestId))?.status).toBe("no_stock")
+
+      holders.list = []
+      const noReceivers = await makeRequest()
+      await ask(noReceivers)
+      expect((await getWarehouseDeliveryAsk(noReceivers.requestId))?.status).toBe("no_recipients")
+    })
+
+    it("si el primer pedido no llegó a nadie y el segundo sí, el seguimiento muestra el último", async () => {
+      holders.list = []
+      const request = await makeRequest()
+      await ask(request)
+      expect((await getWarehouseDeliveryAsk(request.requestId))?.status).toBe("no_recipients")
+
+      holders.list = [{ userId: KEEPER, responsible: true, isGlobal: false, worksiteIds: [FAENA] }]
+      await ask(request)
+      expect((await getWarehouseDeliveryAsk(request.requestId))?.status).toBe("notified")
+    })
+
+    it("otros movimientos de la solicitud en el historial no cuentan como pedido", async () => {
+      const request = await makeRequest()
+      await inMemoryDb.insert(schema.auditLog).values({
+        id: "audit-otro-ask", userId: REQUESTER, action: "update", entityType: "purchase_request", entityId: request.requestId,
+        reason: "Cambió la fecha requerida", createdAt: now,
+      })
+      expect(await getWarehouseDeliveryAsk(request.requestId)).toBeNull()
+    })
   })
 })
