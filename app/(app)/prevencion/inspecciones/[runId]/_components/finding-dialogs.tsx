@@ -17,6 +17,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import {
   addDays,
+  CAPA_ACTION_MIN_LENGTH,
+  capaActionFromFinding,
   capaPriorityForCriticality,
   criticalityBadgeVariant,
   DEFAULT_CAPA_TARGETS,
@@ -83,6 +85,8 @@ export function CapaDialog({ finding, assignees, currentUserId, executorUserId, 
   const [responsibleError, setResponsibleError] = React.useState<string | null>(null)
   const responsibleRef = React.useRef<HTMLButtonElement>(null)
   const operation = useOperation()
+  // M17: la acción parte con la medida que el hallazgo ya traía, si es un texto razonable; la persona la cambia.
+  const suggestedAction = capaActionFromFinding(finding)
   const capaRule = capaPriorityForCriticality(finding.criticality, capaTargets)
   const targetDate = addDays(todayInChile(), capaRule.dueInDays)
   const isOpen = open ?? innerOpen
@@ -149,8 +153,8 @@ export function CapaDialog({ finding, assignees, currentUserId, executorUserId, 
               </p>
             )}
           </div>
-          <Field label="Acción correctiva" hint="Mínimo 10 caracteres." error={operation.fieldError("actionDescription")}>
-            <Textarea name="actionDescription" required minLength={10} maxLength={3000} />
+          <Field label="Acción correctiva" hint={suggestedAction ? "Viene del hallazgo. Puedes cambiarla." : `Mínimo ${CAPA_ACTION_MIN_LENGTH} caracteres.`} error={operation.fieldError("actionDescription")}>
+            <Textarea name="actionDescription" required minLength={CAPA_ACTION_MIN_LENGTH} maxLength={3000} defaultValue={suggestedAction} />
           </Field>
           {/* I-24: el único campo obligatorio del formulario iba después de uno
               opcional, y sin asterisco. */}

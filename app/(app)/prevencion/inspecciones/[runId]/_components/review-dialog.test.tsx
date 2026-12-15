@@ -354,10 +354,36 @@ describe("CapaDialog — IC-5: responsable sugerido, botón siempre activo y med
       assignees: [ANA], finding: finding({ immediateMeasure: "Barrera provisoria y señalización." }),
     })
     expect(within(capa).getByLabelText("Medida inmediata")).toHaveValue("Barrera provisoria y señalización.")
-    expect(within(capa).getByText("Viene del hallazgo. Puedes cambiarla.")).toBeInTheDocument()
+    // Las dos (la medida inmediata y la acción correctiva, M17) lo dicen: vienen del hallazgo.
+    expect(within(capa).getAllByText("Viene del hallazgo. Puedes cambiarla.")).toHaveLength(2)
     fireEvent.change(within(capa).getByLabelText("Acción correctiva"), { target: { value: "Reparar los frenos antes de volver a operar." } })
     fireEvent.submit(capa.querySelector("form")!)
     await waitFor(() => expect(createFindingCapaAction).toHaveBeenCalledWith(expect.objectContaining({ immediateMeasure: "Barrera provisoria y señalización." })))
+  })
+
+  it("la acción correctiva llega con la medida del hallazgo, marcada, y se puede cambiar (M17)", async () => {
+    createFindingCapaAction.mockResolvedValue({ ok: true })
+    const capa = renderCapa({
+      assignees: [ANA], executorUserId: ANA.id, finding: finding({ immediateMeasure: "Barrera provisoria y señalización." }),
+    })
+    const action = within(capa).getByLabelText("Acción correctiva")
+    expect(action).toHaveValue("Barrera provisoria y señalización.")
+    // Sin tocar nada, se deriva con ese texto.
+    fireEvent.submit(capa.querySelector("form")!)
+    await waitFor(() => expect(createFindingCapaAction).toHaveBeenCalledWith(expect.objectContaining({ actionDescription: "Barrera provisoria y señalización." })))
+    // Y la persona lo puede reemplazar.
+    fireEvent.change(action, { target: { value: "Reparar los frenos antes de volver a operar." } })
+    expect(action).toHaveValue("Reparar los frenos antes de volver a operar.")
+  })
+
+  it("si el hallazgo no trae una medida razonable, la acción correctiva queda vacía y pide al menos 10 caracteres (M17)", () => {
+    const sinMedida = renderCapa({ assignees: [ANA] })
+    expect(within(sinMedida).getByLabelText("Acción correctiva")).toHaveValue("")
+    expect(within(sinMedida).getByText("Mínimo 10 caracteres.")).toBeInTheDocument()
+    cleanup()
+    const corta = renderCapa({ assignees: [ANA], finding: finding({ immediateMeasure: "Detener" }) })
+    expect(within(corta).getByLabelText("Acción correctiva")).toHaveValue("")
+    expect(within(corta).getByText("Mínimo 10 caracteres.")).toBeInTheDocument()
   })
 
   it("sin medida en el hallazgo el campo sigue opcional y vacío", () => {
