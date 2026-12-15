@@ -224,6 +224,27 @@ describe("operational work queue — identidad de la fila", () => {
     expect(await getOperationalWorkCount(session)).toBe(result.total)
   })
 
+  // F65 (revisión): la fila nombra sólo el primer ítem, pero el buscador sigue encontrando la solicitud por cualquiera de los que tiene por comprar.
+  it("buscar el nombre de un ítem que no es el primero encuentra la solicitud (Guantes y Respirador → «Respirador»)", async () => {
+    const session = makeSession(["purchasing:create_order"])
+    const result = await getOperationalWorkQueue(session, { module: "compras", q: "Respirador", limit: 100 })
+    expect(result.items.map((item) => item.sourceId)).toEqual(["req-mixta"])
+    // El título muestra sólo el primero: el ítem buscado no está a la vista, pero la fila se encuentra.
+    expect(result.items[0]!.title).toBe("Comprar Guantes de cuero y 2 ítems más")
+    expect(result.total).toBe(1)
+    // Los atributos de un ítem que no es el primero también cuentan (talla XL del segundo guante de «varios»).
+    const byAttribute = await getOperationalWorkQueue(session, { module: "compras", q: "Talla XL", limit: 100 })
+    expect(byAttribute.items.map((item) => item.sourceId)).toEqual(["req-varios"])
+    expect(await getOperationalWorkQueue(session, { module: "compras", q: "buzo tyvek", limit: 100 })).toMatchObject({ total: 1, items: [{ sourceId: "req-varios" }] })
+  })
+
+  it("la búsqueda no encuentra por ítems que la fila no cuenta: sin aprobar o ya cubiertos por una OC activa", async () => {
+    const session = makeSession(["purchasing:create_order"])
+    for (const q of ["Faja lumbar", "Lentes de seguridad"]) {
+      expect((await getOperationalWorkQueue(session, { module: "compras", q, limit: 100 })).total).toBe(0)
+    }
+  })
+
   it("las filas de Compras no tienen dueño nominal: «Mías» y «Del equipo» muestran lo mismo", async () => {
     const session = makeSession(["purchasing:create_order"])
     const mine = await getOperationalWorkQueue(session, { module: "compras", limit: 100, view: "mine" })
