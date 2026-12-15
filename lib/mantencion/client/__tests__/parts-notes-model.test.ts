@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { partsNoteSchema, type CatalogPartsNote, type MantCatalog } from "../../contracts"
 import { rejectedNotes } from "../home-model"
-import { buildMyNotes, deliveryText, noteLineText, noteReadKey, splitMyNotes, statusSinceText } from "../parts-notes-model"
+import { NO_DELIVERY_DATE_TEXT, buildMyNotes, deliveryText, noteDeliveryText, noteLineText, noteReadKey, splitMyNotes, statusSinceText } from "../parts-notes-model"
 import { chargeFields, chargeOfCostCenter, chargeOfVehicle, NO_CHARGE, partsNoteInput } from "../parts-request-model"
 import type { QueueItem } from "../types"
 import { UUID, catalog, freePartsNoteItem, ownNote, partsNoteItem } from "./fixtures"
@@ -94,6 +94,18 @@ describe("«Mis notas»: estado en lenguaje simple y motivo a la vista", () => {
     expect(statusSinceText("2026-10-27T10:00:00.000Z", now)).toBe("En este estado desde ayer")
     expect(statusSinceText("2026-10-28T10:00:00.000Z", now)).toBe("En este estado desde hoy")
     expect(statusSinceText(null, now)).toBeNull()
+  })
+
+  it("en compra o con una parte llegada, sin fecha de la OC dice «Sin fecha de llegada todavía»; con fecha, la fecha; en los demás estados, nada (M13)", () => {
+    const now = Date.parse("2026-10-28T18:00:00.000Z")
+    const text = (status: NonNullable<Parameters<typeof ownNote>[0]>["status"], estimatedDelivery?: string | null) =>
+      noteDeliveryText(mine([ownNote({ status, estimatedDelivery })])[0]!, now)
+    expect(NO_DELIVERY_DATE_TEXT).toBe("Sin fecha de llegada todavía")
+    expect(text("en_compra")).toBe(NO_DELIVERY_DATE_TEXT)
+    expect(text("recibida_parcial", null)).toBe(NO_DELIVERY_DATE_TEXT)
+    expect(text("en_compra", "2026-11-02")).toBe("Llega el 02-11-2026")
+    // Aún no se compra: no hay nada que prometer ni que negar.
+    for (const status of ["enviada", "aceptada", "en_espera", "en_gestion"] as const) expect(text(status), status).toBeNull()
   })
 
   it("con OT dice el equipo y el folio; sin OT, la faena; la urgencia sale de `urgent` (o del equipo detenido si no viene)", () => {

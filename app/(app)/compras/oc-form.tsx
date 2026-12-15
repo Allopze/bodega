@@ -4,7 +4,7 @@ import * as React from "react"
 import { Warning } from "@phosphor-icons/react"
 import Link from "next/link"
 import { SubmitButton } from "@/components/ui/submit-button"
-import { ocSubmitLabel } from "./oc-form.helpers"
+import { deliveryHelper, ocSubmitLabel } from "./oc-form.helpers"
 import { Field } from "@/components/ui/field"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { countOf } from "@/lib/utils"
@@ -100,7 +100,8 @@ export function OcForm({
           </datalist>
         </Field>
 
-        <Field label="Entrega estimada" htmlFor="estimatedDelivery">
+        {/* M13: opcional, pero con repuestos de una nota de pedido o de una OT el mecánico ve esta fecha en su app. */}
+        <Field label="Entrega estimada" htmlFor="estimatedDelivery" helper={deliveryHelper(f.includedItems)}>
           <DatePicker
             id="estimatedDelivery"
             name="estimatedDelivery"

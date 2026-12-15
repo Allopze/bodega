@@ -115,6 +115,18 @@ export function ocSubmitLabel(itemCount: number, orderCount: number): string {
   return orderCount > 1 ? `Crear ${orderCount} OC · ${items}` : `Crear OC (${items})`
 }
 
+/** Lo que «Entrega estimada» dice cuando la orden lleva repuestos que un mecánico espera (M13). */
+export const OC_DELIVERY_MECHANIC_HELPER = "El mecánico ve esta fecha en su app."
+
+/**
+ * Ayuda de «Entrega estimada» (M13): si alguna línea de la orden viene de una nota de pedido o de una OT, el mecánico que la pidió
+ * ve esa fecha («Llega el …») en su app, y sin ella sólo ve «Sin fecha de llegada todavía». La fecha NO es obligatoria: la ayuda
+ * sólo dice para quién sirve. Sin líneas de ese tipo no hay nada que decir.
+ */
+export function deliveryHelper(items: readonly Pick<PendingItemOption, "forMechanic">[]): string | undefined {
+  return items.some((item) => item.forMechanic === true) ? OC_DELIVERY_MECHANIC_HELPER : undefined
+}
+
 /* ── Catalogar al comprar ─────────────────────────────────────────────────────
  * Una línea de repuesto pedida en texto libre puede vincularse a un repuesto del
  * catálogo al armar la OC. El vínculo se guarda en el ítem de solicitud al elegirlo

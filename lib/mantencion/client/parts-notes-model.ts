@@ -237,6 +237,21 @@ export function deliveryText(estimatedDelivery: string | null, now: number): str
   return days > 0 ? `Llega el ${formatDate(estimatedDelivery)}` : `Se esperaba el ${formatDate(estimatedDelivery)}`
 }
 
+/** Lo que la tarjeta dice mientras una nota espera su compra y ninguna OC trae fecha: no es un silencio, es «todavía no se sabe». */
+export const NO_DELIVERY_DATE_TEXT = "Sin fecha de llegada todavía"
+
+/** Estados en que la nota espera que llegue algo comprado: ahí el mecánico quiere saber cuándo. */
+const WAITING_FOR_ARRIVAL: ReadonlySet<MyNoteState> = new Set<MyNoteState>(["en_compra", "recibida_parcial"])
+
+/**
+ * La línea de llegada de una nota en curso (M13): la fecha de `deliveryText` si la compra emitida trae una; con la nota en compra
+ * (o con una parte ya llegada) y sin fecha, «Sin fecha de llegada todavía», para que el mecánico sepa que no es que la app no
+ * la muestre sino que todavía no se la han dado. En los demás estados (pedido, aceptada, en espera…) nada que decir: aún no se compra.
+ */
+export function noteDeliveryText(note: Pick<MyNote, "state" | "estimatedDelivery">, now: number): string | null {
+  return deliveryText(note.estimatedDelivery, now) ?? (WAITING_FOR_ARRIVAL.has(note.state) ? NO_DELIVERY_DATE_TEXT : null)
+}
+
 /** «Desde hace 3 días» / «Desde ayer» / «Desde hoy» en su estado actual (días civiles de Chile); `null` sin dato. */
 export function statusSinceText(statusSince: string | null, now: number): string | null {
   if (!statusSince) return null
