@@ -3,6 +3,7 @@ import "fake-indexeddb/auto"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { DEFAULT_RE20_SLA_POLICY } from "@/lib/prevention/incidents"
+import { formatDate, todayInChile } from "@/lib/utils"
 import type { Re20WorkspaceProps } from "../../types"
 
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }))
@@ -82,6 +83,17 @@ describe("IR-11 (F54): registrar el seguimiento de una medida", () => {
     render(<Re20WorkspaceShell {...props({ workspace: { version: 2, data, updatedAt: "2026-10-20T11:00:00.000Z" } })} />)
     openVerification()
     expect(verifier().value).toBe("Marta Rojas")
+  })
+
+  it("las fechas de implementación y de verificación vienen con la del seguimiento y se pueden cambiar", () => {
+    render(<Re20WorkspaceShell {...props()} />)
+    openVerification()
+    const today = formatDate(todayInChile())
+    for (const id of ["re20-seguimiento-form-followupDate", "re20-seguimiento-form-implementedAt", "re20-seguimiento-form-verifiedAt"]) {
+      const control = document.getElementById(id) as HTMLElement
+      expect(control.textContent, id).toContain(today)
+      expect((control as HTMLButtonElement).disabled, id).not.toBe(true)
+    }
   })
 
   it("cada estado trae un ejemplo corto de terreno", () => {

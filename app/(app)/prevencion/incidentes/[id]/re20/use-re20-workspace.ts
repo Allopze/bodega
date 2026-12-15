@@ -21,6 +21,7 @@ import type {
 import {
   base64ToBytes,
   bytesToBase64,
+  appliedAfterSave,
   copyJson,
   isAllowedRe20MimeType,
   isRe20VersionConflict,
@@ -94,7 +95,7 @@ type Action =
   | { type: "applyResolution"; fallbackVersion: number; fallbackData: Re20Data }
   | { type: "resolveSensitive"; choice: "local" | "remote" }
   | { type: "saveStart" }
-  | { type: "saveSuccess"; version: number; sent: Re20Data; sentSensitive: boolean; at: string }
+  | { type: "saveSuccess"; version: number; sent: Re20Data; sentSensitive: boolean; at: string; before?: Re20Data }
   | { type: "saveError"; message: string }
   | { type: "addAttachments"; items: Re20OfflineAttachment[] }
   | { type: "removeAttachment"; id: string }
@@ -252,6 +253,9 @@ function reducer(state: State, action: Action): State {
         version: action.version,
         base: action.sent,
         lastSavedAt: action.at,
+        // F55: el cambio que viajó con el guardado («Reunión realizada», una tarea terminada) recién se muestra cuando el
+        // servidor lo confirma. Si mientras tanto se escribió algo más, se conserva y se le suma lo confirmado.
+        ...(action.before ? { data: appliedAfterSave(action.before, state.data, action.sent) } : {}),
         ...(action.sentSensitive ? { baseSensitive: copyJson(state.sensitive), sensitiveTouched: false, sensitiveConflict: null, sensitiveBaseConflict: false } : {}),
       }
     case "saveError":
@@ -347,6 +351,17 @@ export interface Re20PendingAttachment {
 
 export type Re20ActionResult = { ok: boolean; message?: string }
 
+/** Cuánto se espera a que llegue la versión de la otra persona antes de pedir volver a guardar a mano. */
+const MERGE_WAIT_MS = 8_000
+
+interface WaitingForMerge {
+  apply?: (data: Re20Data) => Re20Data
+  /** La versión con la que se intentó guardar: la versión nueva es una mayor. */
+  sentVersion: number
+  timer: number
+  resolve: (version: number | null) => void
+}
+
 function initialState(props: Re20WorkspaceProps): State {
   const { workspace, initialLocalDraft, sensitivePayload, incident, initialStage } = props
   const serverData = normalizeRe20Data(workspace?.data ?? {})
@@ -417,6 +432,11 @@ export function useRe20Workspace(props: Re20WorkspaceProps) {
   // Las funciones asíncronas (guardar, copia local) leen el estado vigente, no el de su render.
   const stateRef = useRef(state)
   useLayoutEffect(() => { stateRef.current = state })
+  /**
+   * F55: un guardado que el servidor rechazó porque otra persona guardó antes espera aquí a que la pantalla traiga y
+   * combine su versión; si la fusión no tiene diferencias por elegir, se vuelve a guardar solo, una vez.
+   */
+  const retryRef = useRef<WaitingForMerge | null>(null)
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true)
   const localDraftId = `incident-workspace:${incident.id}`
   const purpose = initialPurpose.trim()
@@ -553,20 +573,66 @@ export function useRe20Workspace(props: Re20WorkspaceProps) {
     if (!response.ok || !result?.ok) throw new Error(result?.message ?? `No se pudo subir «${attachment.fileName}».`)
   }
 
+  /** La versión de la otra persona no llegó a tiempo, o su fusión trae diferencias por elegir: se pide revisar y guardar a mano. */
+  function failVersionConflict(waiting: WaitingForMerge) {
+    if (retryRef.current !== waiting) return
+    retryRef.current = null
+    window.clearTimeout(waiting.timer)
+    dispatch({ type: "saveError", message: RE20_VERSION_CONFLICT_MESSAGE })
+    toast.error(RE20_VERSION_CONFLICT_MESSAGE)
+    waiting.resolve(null)
+  }
+
+  /**
+   * F55: ¿ya llegó la versión de la otra persona y se combinó con la tuya? Sin diferencias por elegir, se vuelve a guardar
+   * sola; con ellas, se pide revisarlas. Lee el estado vigente por la referencia (la versión pudo llegar antes de que
+   * el servidor respondiera el rechazo).
+   */
+  function settleMerge() {
+    const waiting = retryRef.current
+    const latest = stateRef.current
+    if (!waiting || Math.max(latest.version, latest.remoteVersion ?? 0) <= waiting.sentVersion) return
+    if (latest.conflicts.length > 0 || latest.sensitiveConflict !== null || latest.sensitiveBaseConflict) {
+      failVersionConflict(waiting)
+      return
+    }
+    retryRef.current = null
+    window.clearTimeout(waiting.timer)
+    void save(waiting.apply, { retry: true }).then(waiting.resolve, () => waiting.resolve(null))
+  }
+  useEffect(() => {
+    settleMerge()
+  // `settleMerge` y `save` se recrean en cada render y leen el estado vigente por la referencia; el disparador es la versión combinada.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.version, state.remoteVersion, state.conflicts, state.sensitiveConflict, state.sensitiveBaseConflict])
+
+  /* Al desmontar, quien esperaba el guardado deja de esperar (el cambio sigue en la copia de este equipo). */
+  useEffect(() => () => {
+    const waiting = retryRef.current
+    if (!waiting) return
+    retryRef.current = null
+    window.clearTimeout(waiting.timer)
+    waiting.resolve(null)
+  }, [])
+
   /**
    * Guarda en el servidor. Devuelve la versión guardada, o `null` si no se pudo
    * (ya avisó por qué). `apply` aplica un último cambio y lo guarda en el mismo
    * paso (p. ej. marcar la tarea de la etapa como terminada): un `patch` seguido
-   * de `save()` guardaría el estado anterior, porque el render aún no ocurrió.
+   * de `save()` guardaría el estado anterior, porque el render aún no ocurrió. Con conexión ese cambio NO se muestra hasta
+   * que el servidor confirma el guardado (F55). Si otra persona guardó antes, espera su versión y reintenta una vez.
    */
-  async function save(apply?: (data: Re20Data) => Re20Data): Promise<number | null> {
+  async function save(apply?: (data: Re20Data) => Re20Data, options: { retry?: boolean } = {}): Promise<number | null> {
     let current = stateRef.current
-    if (readOnly || current.saving) return null
-    if (apply) {
+    if (readOnly || (current.saving && !options.retry)) return null
+    // Sin conexión el cambio se guarda como borrador de este equipo (y se ve, sabiendo que no se envió). Con conexión NO se
+    // muestra hasta que el servidor lo confirme (F55): «Reunión realizada» no puede verse antes de estar guardada.
+    if (apply && (offlineOnly || !online)) {
       const nextData = apply(current.data)
       dispatch({ type: "update", mutate: () => nextData })
       current = { ...current, data: nextData }
       stateRef.current = current
+      apply = undefined
     }
     if (!offlineOnly && (current.conflicts.some((item) => !item.choice) || current.sensitiveConflict || current.sensitiveBaseConflict)) {
       toast.error("Antes de guardar, elige qué versión conservar en cada diferencia con lo que guardó otra persona.")
@@ -590,7 +656,9 @@ export function useRe20Workspace(props: Re20WorkspaceProps) {
       return null
     }
     dispatch({ type: "saveStart" })
-    const sent = copyJson(current.data)
+    // Lo que se muestra ahora (`before`) y lo que viaja (`sent`: eso más el cambio de `apply`, aún no visible).
+    const before = current.data
+    const sent = copyJson(apply ? apply(before) : before)
     const sentSensitive = current.sensitiveTouched
     try {
       // Los anexos pesan: se aseguran en este equipo antes de enviar, por si se corta la señal a mitad.
@@ -604,6 +672,19 @@ export function useRe20Workspace(props: Re20WorkspaceProps) {
       })
       if (!result.ok) {
         const reason = result.message ?? "No se pudo guardar el expediente."
+        // F55: otra persona guardó antes. La pantalla trae su versión y la combina con la tuya; si no queda nada por elegir,
+        // se vuelve a guardar sola, una vez, en vez de pedir «vuelve a guardar» con un aviso rojo.
+        if (isRe20VersionConflict(reason) && !options.retry) {
+          return await new Promise<number | null>((resolve) => {
+            const waiting: WaitingForMerge = {
+              apply, sentVersion: current.version, resolve,
+              timer: window.setTimeout(() => failVersionConflict(waiting), MERGE_WAIT_MS),
+            }
+            retryRef.current = waiting
+            settleMerge()
+            if (retryRef.current === waiting) router.refresh()
+          })
+        }
         // IR-12: «recarga para resolver el conflicto» mandaba a recargar lo que la pantalla ya trae y combina sola.
         const message = isRe20VersionConflict(reason) ? RE20_VERSION_CONFLICT_MESSAGE : reason
         dispatch({ type: "saveError", message })
@@ -613,7 +694,7 @@ export function useRe20Workspace(props: Re20WorkspaceProps) {
         return null
       }
       const nextVersion = result.version ?? current.version + 1
-      dispatch({ type: "saveSuccess", version: nextVersion, sent, sentSensitive, at: new Date().toISOString() })
+      dispatch({ type: "saveSuccess", version: nextVersion, sent, sentSensitive, at: new Date().toISOString(), ...(apply ? { before } : {}) })
       let remaining = [...stateRef.current.attachments]
       for (const attachment of current.attachments.filter((item) => sent.attachmentIds.includes(item.id))) {
         try {
@@ -631,12 +712,13 @@ export function useRe20Workspace(props: Re20WorkspaceProps) {
         await persistLocalDraft({ version: nextVersion, base: sent, attachments: remaining }).catch(() => {})
       } else {
         const latest = stateRef.current
-        const editedDuringSave = stableJson(latest.data) !== stableJson(sent)
+        // `latest.data` aún no incluye el cambio de `apply` (lo suma el reducer): se compara con lo que había al guardar.
+        const editedDuringSave = stableJson(latest.data) !== stableJson(before)
           || (sentSensitive ? stableJson(latest.sensitive) !== stableJson(current.sensitive) : latest.sensitiveTouched)
         await deleteRe20OfflineDraft(userId, localDraftId).catch(() => {})
         dispatch({ type: "localCleared", dirty: editedDuringSave })
       }
-      toast.success(result.message ?? "Expediente guardado")
+      toast.success(options.retry ? "Expediente guardado, junto con lo que otra persona guardó mientras trabajabas." : (result.message ?? "Expediente guardado"))
       return nextVersion
     } catch (error) {
       const failure = error instanceof Error ? error.message : ""

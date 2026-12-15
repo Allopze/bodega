@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { DEFAULT_RE20_SLA_POLICY } from "@/lib/prevention/incidents"
 import type { Re20WorkspaceProps } from "./types"
@@ -181,6 +181,35 @@ describe("Re20WorkspaceShell", () => {
       expect(screen.queryByRole("button", { name: "Guardar" })).toBeNull()
     })
 
+    // La línea de M15 vive en su propio párrafo dentro del aviso «Caso cerrado».
+    const unrecordedLine = () => screen.queryByText(/Al cerrar el caso quedaron sin registrar/)?.textContent ?? null
+
+    it("dice qué etapas del 1 al 5 quedaron sin registrar al cerrar, sin tocar el estado del caso (M15)", () => {
+      render(<Re20WorkspaceShell {...closedProps()} />)
+      expect(unrecordedLine()).toBe("Al cerrar el caso quedaron sin registrar: 1. Aviso y preliminar, 2. Declaraciones, 3. DIAT, 4. Investigación, 5. Revisión de calidad. Esas etapas ya no se completan en el expediente.")
+      // La difusión y el seguimiento siguen abiertos: no son «sin registrar».
+      expect(unrecordedLine()).not.toContain("Difusión")
+      expect(unrecordedLine()).not.toContain("Seguimiento")
+    })
+
+    it("una etapa que sí se terminó no se lista; un caso abierto no dice nada de esto", () => {
+      const done = (id: string, label: string) => ({ id, sheet: "S", label, status: "completed", completedAt: "2026-10-20T12:00:00.000Z" })
+      const tasks = [done("notify", "Aviso"), done("preliminary_report", "Preliminar"), done("diat", "DIAT")]
+      render(<Re20WorkspaceShell {...closedProps({ workspace: { version: 2, data: { tasks }, updatedAt: "2026-10-20T11:00:00.000Z" } })} />)
+      expect(unrecordedLine()).toContain("quedaron sin registrar: 2. Declaraciones, 4. Investigación, 5. Revisión de calidad.")
+      expect(unrecordedLine()).not.toContain("1. Aviso y preliminar")
+      expect(unrecordedLine()).not.toContain("3. DIAT")
+      cleanup()
+      render(<Re20WorkspaceShell {...props()} />)
+      expect(unrecordedLine()).toBeNull()
+    })
+
+    it("un expediente anterior al RE-20, con su investigación en el módulo anterior, no dice que quedó todo sin registrar", () => {
+      const legacy = { methodology: "Árbol de causas", preliminaryReportText: "Informe", preliminaryReportAt: null, conclusions: "Conclusión", immediateCauses: [], basicCauses: [], organizationalCauses: [] }
+      render(<Re20WorkspaceShell {...closedProps({ legacyInvestigation: legacy })} />)
+      expect(unrecordedLine()).toBeNull()
+    })
+
     it("sin permiso para investigar el caso cerrado queda de solo lectura, como antes", () => {
       render(<Re20WorkspaceShell {...closedProps({ permissions: { ...props().permissions, canInvestigate: false } })} />)
       expect(screen.getByText(/El expediente sustentó el cierre del incidente y ya no se puede modificar/)).toBeTruthy()
@@ -231,31 +260,30 @@ describe("Re20WorkspaceShell", () => {
     })
     const clickSave = () => act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Guardar" })[0]!) })
 
-    it("lo que la otra persona guardó en otro campo se combina sin pedir elegir, y guardar de nuevo manda todo junto", async () => {
+    it("lo que la otra persona guardó en otro campo se combina sin pedir elegir y se vuelve a guardar solo, con todo junto (F55)", async () => {
       saveAction.mockResolvedValueOnce({ ok: false, message: SERVER_REJECTION })
       const view = render(<Re20WorkspaceShell {...atVersion(2, { weather: "Lluvia" })} />)
       fireEvent.change(managerName(), { target: { value: "Juan Soto" } })
       await clickSave()
 
-      // El mensaje no manda a recargar: la pantalla trae sola lo que la otra persona guardó.
-      expect(toast.error).toHaveBeenCalledWith(RE20_VERSION_CONFLICT_MESSAGE)
-      expect(saveIndicators().every((item) => item.state === "error")).toBe(true)
+      // El rechazo no se muestra como error rojo ni pide «vuelve a guardar»: se espera lo que guardó la otra persona.
+      expect(toast.error).not.toHaveBeenCalled()
+      expect(saveIndicators().every((item) => item.state === "saving")).toBe(true)
 
       // Llega la versión 3 (la otra persona escribió la descripción en la misma sección «Informe preliminar»).
-      view.rerender(<Re20WorkspaceShell {...atVersion(3, { weather: "Lluvia", eventDescription: "Cayó una carga" }, "Luis Soto")} />)
-      await waitFor(() => expect(saveIndicators().every((item) => item.state === "dirty" && item.text === "Cambios sin guardar")).toBe(true))
-      expect(screen.queryByText("Otra persona guardó cambios mientras trabajabas")).toBeNull()
-      expect(screen.queryByText("No se guardó")).toBeNull()
-      expect((document.getElementById("re20-preliminar-eventDescription") as HTMLTextAreaElement).value).toBe("Cayó una carga")
-      expect(managerName().value).toBe("Juan Soto")
-
       saveAction.mockResolvedValueOnce({ ok: true, message: "Expediente RE-20 guardado", version: 4 })
-      await clickSave()
+      view.rerender(<Re20WorkspaceShell {...atVersion(3, { weather: "Lluvia", eventDescription: "Cayó una carga" }, "Luis Soto")} />)
+      await waitFor(() => expect(saveAction).toHaveBeenCalledTimes(2))
       expect(saveAction).toHaveBeenLastCalledWith(expect.objectContaining({
         expectedVersion: 3,
         data: expect.objectContaining({ preliminary: expect.objectContaining({ managerName: "Juan Soto", eventDescription: "Cayó una carga", weather: "Lluvia" }) }),
       }))
       await waitFor(() => expect(screen.getAllByText(/^Guardado /).length).toBeGreaterThan(0))
+      expect(toast.error).not.toHaveBeenCalled()
+      expect(screen.queryByText("Otra persona guardó cambios mientras trabajabas")).toBeNull()
+      expect(screen.queryByText("No se guardó")).toBeNull()
+      expect((document.getElementById("re20-preliminar-eventDescription") as HTMLTextAreaElement).value).toBe("Cayó una carga")
+      expect(managerName().value).toBe("Juan Soto")
     })
 
     it("si las dos personas cambiaron el mismo dato, se pide elegir y el guardado no sigue hasta hacerlo", async () => {
@@ -266,6 +294,9 @@ describe("Re20WorkspaceShell", () => {
       view.rerender(<Re20WorkspaceShell {...atVersion(3, { weather: "Lluvia", managerName: "Otra Jefa" }, "Luis Soto")} />)
       await waitFor(() => expect(screen.getByText("Otra persona guardó cambios mientras trabajabas")).toBeTruthy())
       expect(saveIndicators().every((item) => item.state === "conflict")).toBe(true)
+      // Con diferencias por elegir no se reintenta sola: se avisa y se pide revisar.
+      expect(toast.error).toHaveBeenCalledWith(RE20_VERSION_CONFLICT_MESSAGE)
+      expect(saveAction).toHaveBeenCalledTimes(1)
       const calls = saveAction.mock.calls.length
       await clickSave()
       expect(saveAction.mock.calls.length).toBe(calls)

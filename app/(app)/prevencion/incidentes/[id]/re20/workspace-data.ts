@@ -296,6 +296,16 @@ export function mergeWorkspaceDraft(base: Record<string, unknown>, local: Record
   return { merged, conflicts }
 }
 
+/**
+ * Lo que queda en pantalla tras confirmarse un guardado con cambio incluido (`save(apply)`): lo confirmado (`sent`) más lo
+ * que se escribió mientras el servidor respondía. Si nada cambió en ese lapso es exactamente `sent`; si algo cambió, la
+ * fusión de tres vías conserva ambas cosas y, ante un choque en el mismo dato, gana lo confirmado.
+ */
+export function appliedAfterSave(before: Re20Data, current: Re20Data, sent: Re20Data): Re20Data {
+  if (stableJson(current) === stableJson(before)) return sent
+  return mergeWorkspaceDraft(before, current, sent).merged as Re20Data
+}
+
 /* ── Anexos ──────────────────────────────────────────────────────────────── */
 
 export function bytesToBase64(bytes: Uint8Array) {

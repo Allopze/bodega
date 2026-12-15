@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { describePdtpEmptyReason, type PdtpEmptyReasonInput } from "./empty-reason"
+import { describePdtpEmptyReason, pdtpEmptyScopeKind, type PdtpEmptyReasonInput } from "./empty-reason"
 
 const base: PdtpEmptyReasonInput = {
   year: 2026,
@@ -12,6 +12,21 @@ const base: PdtpEmptyReasonInput = {
 }
 
 const legalStep = { label: "el paso «Representante legal (Legal y RRHH)»", requiredPermission: "prevention:pdtp:sign_legal" }
+
+describe("pdtpEmptyScopeKind (F103)", () => {
+  it("sin faenas autorizadas, el motivo es de la persona", () => {
+    expect(pdtpEmptyScopeKind({ userWorksiteCount: 0, appliesToAllWorksites: false, declaredWorksiteCount: 4 })).toBe("user_without_worksites")
+    expect(pdtpEmptyScopeKind({ userWorksiteCount: 0, appliesToAllWorksites: false, declaredWorksiteCount: 0 })).toBe("user_without_worksites")
+  })
+
+  it("con faenas y un programa que no declara ninguna ni es corporativo, el motivo es del programa", () => {
+    expect(pdtpEmptyScopeKind({ userWorksiteCount: 3, appliesToAllWorksites: false, declaredWorksiteCount: 0 })).toBe("program_declares_none")
+  })
+
+  it("con un programa que declara faenas, ninguna de las cuales es de la persona", () => {
+    expect(pdtpEmptyScopeKind({ userWorksiteCount: 3, appliesToAllWorksites: false, declaredWorksiteCount: 2 })).toBe("outside_user_scope")
+  })
+})
 
 describe("describePdtpEmptyReason", () => {
   it("sin programa dice que no hay nada que medir y ofrece crearlo sólo a quien puede", () => {

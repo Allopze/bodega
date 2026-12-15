@@ -164,6 +164,14 @@ export function karinListCountdown(row: StageFacts & { category: string; investi
   return karinCountdown(row.investigationDueAt, today)
 }
 
+/**
+ * F102: ¿el caso todavía espera decidir entre derivar a la IT o investigar? Sólo entonces tiene sentido mostrar «Derivar a
+ * la IT hasta»: un caso derivado, en investigación, con informe enviado a la DT o cerrado ya no tiene esa fecha pendiente.
+ */
+export function karinAwaitsDerivation(facts: StageFacts): boolean {
+  return karinCaseStage(facts) === "recibida"
+}
+
 /** ¿Venció la derivación a la IT sin decidir? Sólo aplica mientras el caso sigue «recibida». */
 export function karinDerivationOverdue(row: StageFacts & { derivationDueAt: string | null }, today: string = todayInChile()): boolean {
   if (!row.derivationDueAt || karinCaseStage(row) !== "recibida") return false

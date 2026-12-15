@@ -125,19 +125,35 @@ export const LEVEL_HINTS: Record<MeasureLevel, string> = {
 }
 
 export function emptyFollowupForm(measure: Re20Measure, level: MeasureLevel = "pending", currentUserId?: string | null): FollowupForm {
+  const followupDate = todayInChile()
   return {
     measureId: measure.id,
-    followupDate: todayInChile(),
+    followupDate,
     note: "",
     evidenceRef: "",
     controlType: measure.controlType?.trim() ?? "",
     level,
-    implementedAt: "",
+    // F54: lo que se constata en el seguimiento suele haber pasado ese día; parten con su fecha y siguen siendo editables.
+    implementedAt: followupDate,
     verifierUserId: defaultVerifierId(measure, currentUserId),
-    verifiedAt: "",
+    verifiedAt: followupDate,
     residualRisk: measure.effectiveness?.residualRisk?.trim() ?? "",
     lostDays: "",
     lossDescription: "",
+  }
+}
+
+/**
+ * F54: «Fecha en que se implementó» y «Fecha de la verificación» acompañan a la fecha del seguimiento mientras nadie las
+ * haya cambiado; una fecha que la persona ya eligió no se mueve.
+ */
+export function withFollowupDate(form: FollowupForm, followupDate: string): FollowupForm {
+  const follows = (value: string) => value === form.followupDate
+  return {
+    ...form,
+    followupDate,
+    implementedAt: follows(form.implementedAt) ? followupDate : form.implementedAt,
+    verifiedAt: follows(form.verifiedAt) ? followupDate : form.verifiedAt,
   }
 }
 

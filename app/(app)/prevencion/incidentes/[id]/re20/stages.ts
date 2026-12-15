@@ -88,6 +88,18 @@ function notApplicableReason(stage: Re20StageId, eventType: string) {
 
 export type Re20StageStatus = "done" | "in_progress" | "pending" | "not_applicable"
 
+/** Las etapas del expediente que el cierre congela: la difusión (6) y el seguimiento (7) se siguen registrando después. */
+const FROZEN_AT_CLOSE: readonly Re20StageId[] = ["preliminar", "declaraciones", "diat", "investigacion", "calidad"]
+
+/**
+ * M15: las etapas 1 a 5 que aplican a este evento y quedaron sin terminar cuando el caso se cerró. El estado del incidente y
+ * las siete etapas avanzan por separado: cerrar no exige que todas estén hechas, y después ya no se pueden completar. Es sólo
+ * lo que la ficha cerrada dice; no cambia ninguna regla del cierre.
+ */
+export function re20StagesUnrecordedAtClose(views: readonly Re20StageView[]): Re20StageView[] {
+  return views.filter((view) => FROZEN_AT_CLOSE.includes(view.id) && view.applicable && view.status !== "done")
+}
+
 export interface Re20StageView extends Re20StageDefinition {
   applicable: boolean
   /** Razón en lenguaje humano cuando no aplica. */

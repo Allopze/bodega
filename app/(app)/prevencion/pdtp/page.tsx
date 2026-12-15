@@ -41,6 +41,7 @@ import { CreatePdtpRevisionButton } from "./[programId]/create-pdtp-revision-but
 import { Callout } from "@/components/ui/callout"
 import { getPdtpOperationalYears } from "@/lib/services/pdtp/operational-years"
 import { loadPdtpEmptyReason } from "@/lib/services/pdtp/empty-reason"
+import { pdtpEmptyScopeKind } from "@/lib/prevention/pdtp/empty-reason"
 
 export const metadata: Metadata = { title: "Panel de cumplimiento (PDTP SG-SST)" }
 
@@ -102,8 +103,10 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
   const currentPeriod = pdtpReferencePeriodForYear(year)
   let effectiveWorksites = scopedWorksites
   let hasUndeclaredActiveScope = false
+  let declaredWorksiteCount = 0
   if (focusProgram) {
     const members = await listPdtpProgramWorksites(focusProgram.id)
+    declaredWorksiteCount = members.length
     hasUndeclaredActiveScope = focusProgram.status === "active"
       && !focusProgram.appliesToAllWorksites
       && members.length === 0
@@ -369,15 +372,49 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
                 : <span className="text-xs text-[var(--color-text-subtle)]">Solicita a quien administra el programa que cree la revisión v+1.</span>}
             </div>
           </div>
-        ) : (
-          <Card variant="floating" className="px-4 py-12 text-center">
-            <p className="font-semibold text-[var(--color-text)]">Sin faenas asignadas a tu usuario</p>
-            <p className="mx-auto mt-1 max-w-prose text-sm text-[var(--color-text-muted)]">
-              El cumplimiento se calcula sobre las faenas que tienes autorizadas y hoy no
-              tienes ninguna. Pide a un administrador que te asigne al menos una faena.
-            </p>
-          </Card>
-        )
+        ) : (() => {
+          // F103: no siempre es la persona la que no tiene faenas; a veces el programa aún no dice a cuáles aplica.
+          const kind = pdtpEmptyScopeKind({
+            userWorksiteCount: scopedWorksites.length,
+            appliesToAllWorksites: focusProgram.appliesToAllWorksites,
+            declaredWorksiteCount,
+          })
+          if (kind === "program_declares_none") {
+            return (
+              <Card variant="floating" className="px-4 py-12 text-center">
+                <p className="font-semibold text-[var(--color-text)]">El programa no declara faenas</p>
+                <p className="mx-auto mt-1 max-w-prose text-sm text-[var(--color-text-muted)]">
+                  {pdtpProgramStatusLabel(focusProgram.status)}: aún no dice a qué faenas aplica ni es corporativo, así que no hay faenas que medir.{" "}
+                  {emptyReason?.detail ?? "Falta declarar las faenas del programa."}
+                </p>
+                {emptyReason?.href && emptyReason.hrefLabel && (
+                  <Button asChild className="mt-4" size="sm" variant="secondary">
+                    <Link href={emptyReason.href}>{emptyReason.hrefLabel}</Link>
+                  </Button>
+                )}
+              </Card>
+            )
+          }
+          if (kind === "outside_user_scope") {
+            return (
+              <Card variant="floating" className="px-4 py-12 text-center">
+                <p className="font-semibold text-[var(--color-text)]">Ninguna de tus faenas está en este programa</p>
+                <p className="mx-auto mt-1 max-w-prose text-sm text-[var(--color-text-muted)]">
+                  El programa declara otras faenas. Si te corresponde verlo, pide que te asignen a una de ellas.
+                </p>
+              </Card>
+            )
+          }
+          return (
+            <Card variant="floating" className="px-4 py-12 text-center">
+              <p className="font-semibold text-[var(--color-text)]">Sin faenas asignadas a tu usuario</p>
+              <p className="mx-auto mt-1 max-w-prose text-sm text-[var(--color-text-muted)]">
+                El cumplimiento se calcula sobre las faenas que tienes autorizadas y hoy no
+                tienes ninguna. Pide a un administrador que te asigne al menos una faena.
+              </p>
+            </Card>
+          )
+        })()
       ) : (
         <div className="space-y-6">
           {emptyReason && (

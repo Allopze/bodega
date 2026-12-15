@@ -18,6 +18,8 @@ import {
   type InspectionAccess,
 } from "@/lib/services/prevention-inspections-access"
 import { nanoid } from "@/lib/id"
+import { notifyAfterCommit } from "@/lib/services/notification-create"
+import { notifyTemplateParityPending } from "./template-parity-notice"
 import { allowedDocumentConfidentialities } from "@/lib/services/prevention-documents/utils"
 import { TRANSITION_REASON_MIN_LENGTH, type InspectionItemSpec } from "@/lib/prevention/inspections"
 import { CHECKLIST_DEFINITIONS, isNonInspectionDefinition, isPersonEvaluationDefinition } from "@/lib/sst/definitions"
@@ -306,7 +308,7 @@ export async function importInspectionTemplate(input: unknown, access: Inspectio
   const catalogDefaults = catalogDefaultsFor(data.definitionCode)
 
   try {
-    return await db.transaction(async (tx) => {
+    const imported = await db.transaction(async (tx) => {
       const sourceSnapshot = data.sourceDocumentVersionId
         ? await resolveTemplateSourceSnapshot(tx, {
             sourceDocumentVersionId: data.sourceDocumentVersionId,
@@ -372,6 +374,9 @@ export async function importInspectionTemplate(input: unknown, access: Inspectio
       })
       return created
     })
+    // F33: una plantilla oficial no se habilita sin la paridad de OTRA persona con permiso de aprobar: se le avisa.
+    if (imported.provenanceKind === "official_document") notifyAfterCommit(() => notifyTemplateParityPending(imported, access.userId))
+    return imported
   } catch (error) {
     // C-10: sin esto el usuario veía el texto crudo de Postgres
     // ("duplicate key value violates unique constraint …").
@@ -600,7 +605,7 @@ export async function linkInspectionTemplateSource(input: unknown, access: Inspe
   }).parse(input)
   requireAccess(access, "prevention:inspections:manage")
 
-  return db.transaction(async (tx) => {
+  const linked = await db.transaction(async (tx) => {
     const [template] = await tx.select().from(preventionInspectionTemplates)
       .where(eq(preventionInspectionTemplates.id, data.templateId)).limit(1)
     if (!template) throw new Error(NOT_FOUND)
@@ -646,6 +651,9 @@ export async function linkInspectionTemplateSource(input: unknown, access: Inspe
     })
     return updated
   })
+  // Vincular la planilla es lo que deja la paridad declarable: se avisa a quien puede declararla (F33).
+  notifyAfterCommit(() => notifyTemplateParityPending(linked, access.userId))
+  return linked
 }
 
 /**

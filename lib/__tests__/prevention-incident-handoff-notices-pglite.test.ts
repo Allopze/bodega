@@ -47,6 +47,8 @@ afterAll(async () => {
 
 const ACTOR = "u-actor"
 const RESP = "u-diat"
+/** Registra avisos pero no abre datos reservados: no puede ser responsable de la DIAT (F73). */
+const NO_SENSITIVE = "u-sin-reservados"
 const WS_ID = "ws-handoff-1"
 const OCCURRED_AT = new Date(Date.now() - 60 * 60_000).toISOString()
 const KNOWN_AT = new Date(Date.now() - 50 * 60_000).toISOString()
@@ -69,12 +71,26 @@ beforeEach(async () => {
   await inMemoryDb.delete(schema.preventionCommitteeMeetingSuggestions)
   await inMemoryDb.delete(schema.preventionCommittees)
   await inMemoryDb.delete(schema.worksites)
+  await inMemoryDb.delete(schema.userPermissions)
+  await inMemoryDb.delete(schema.worksiteUsers)
+  await inMemoryDb.delete(schema.permissions)
   await inMemoryDb.delete(schema.users)
   await inMemoryDb.insert(schema.users).values([
     { id: ACTOR, name: "Quien reporta", email: "actor@example.test", hashedPassword: "x" },
     { id: RESP, name: "Responsable DIAT", email: "diat@example.test", hashedPassword: "x" },
+    { id: NO_SENSITIVE, name: "Prevencionista sin reservados", email: "sin-reservados@example.test", hashedPassword: "x" },
   ])
   await inMemoryDb.insert(schema.worksites).values({ id: WS_ID, name: "Faena traspaso", code: "FHND", isActive: true })
+  // F73: la DIAT la completa quien registra avisos Y abre datos reservados, en la faena del evento.
+  await inMemoryDb.insert(schema.permissions).values([
+    { id: "perm-notify", name: "prevention:incidents:notify", module: "prevention" },
+    { id: "perm-sensitive", name: "prevention:incidents:view_sensitive", module: "prevention" },
+  ])
+  await inMemoryDb.insert(schema.userPermissions).values([
+    { userId: RESP, permissionId: "perm-notify" }, { userId: RESP, permissionId: "perm-sensitive" },
+    { userId: NO_SENSITIVE, permissionId: "perm-notify" },
+  ])
+  await inMemoryDb.insert(schema.worksiteUsers).values([RESP, NO_SENSITIVE].map((userId) => ({ userId, worksiteId: WS_ID })))
 })
 
 let seq = 0
@@ -135,6 +151,28 @@ describe("PV-1: el evento nuevo avisa a Prevención", () => {
     expect(recipients).toEqual([RESP])
     expect(payload.title).toMatch(/Eres responsable de la DIAT/)
     expect(payload.entityHref).toBe(`/prevencion/incidentes/${incident.id}?etapa=diat`)
+  })
+
+  // F73: el selector ya no ofrece a quien no puede abrir datos reservados, y el servidor tampoco lo acepta.
+  it("el triage rechaza como responsable de la DIAT a quien no puede abrir datos reservados, y no deja el evento a medias", async () => {
+    const { triagePreventionIncident } = await import("@/lib/services/prevention-incidents")
+    const incident = await report()
+    await vi.waitFor(() => expect(mocks.createNotifications).toHaveBeenCalledTimes(1))
+    const input = (notificationResponsibleUserId: string | null) => ({
+      incidentId: incident.id, expectedVersion: incident.version,
+      actualSeverity: "lost_time", potentialSeverity: "high", isFatalOrSerious: false,
+      operationsSuspended: false, evacuated: false,
+      immediateMeasures: "Atención en mutualidad y área señalizada.",
+      reason: "Clasificación inicial.", notificationResponsibleUserId,
+    })
+    await expect(triagePreventionIncident({ access, input: input(NO_SENSITIVE) }))
+      .rejects.toThrow(/responsable de la DIAT\/DIEP no puede abrir datos reservados/)
+    // Sin cambios: el evento sigue por clasificar y nadie recibió el aviso de responsable.
+    const [row] = await inMemoryDb.select().from(schema.preventionIncidents)
+    expect(row?.status).toBe("reported")
+    expect(mocks.createNotifications).toHaveBeenCalledTimes(1)
+    // Sin responsable (regularizar después) sí se puede, y quien sí puede abrirlos también.
+    await expect(triagePreventionIncident({ access, input: input(null) })).resolves.toBeTruthy()
   })
 })
 

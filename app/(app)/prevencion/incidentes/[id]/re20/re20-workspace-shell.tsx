@@ -15,7 +15,7 @@ import { Re20ConflictDialog } from "./conflict-dialog"
 import { RE20_OPEN_STAGE_EVENT, type Re20OpenStageDetail } from "./open-stage"
 import { Re20SensitiveVeil } from "./sensitive-veil"
 import { Re20CommitteePart, Re20MissingList, Re20MobileBar, Re20NextStep, Re20SaveIndicator, Re20StageNav } from "./shell-parts"
-import { RE20_STAGE_MODULES, re20StageViews } from "./stages"
+import { RE20_STAGE_MODULES, re20StageViews, re20StagesUnrecordedAtClose } from "./stages"
 import type { Re20WorkspaceProps } from "./types"
 import { isRe20StageId, Re20WorkspaceContext, useRe20Workspace } from "./use-re20-workspace"
 import { cn } from "@/lib/utils"
@@ -39,6 +39,8 @@ export function Re20WorkspaceShell(props: Re20WorkspaceProps) {
   const conflictCount = ws.conflicts.filter((item) => !item.choice).length + (ws.sensitiveConflict ? 1 : 0)
   const statusLabel = INCIDENT_STATUS_LABELS[ws.incident.status as IncidentStatus] ?? "Estado sin definir"
   const closed = ws.incident.status === "closed"
+  // Un expediente anterior al RE-20 trae su investigación en otro módulo: sus etapas vacías no son «sin registrar».
+  const unrecordedAtClose = closed && !ws.legacyInvestigation ? re20StagesUnrecordedAtClose(views) : []
 
   // IR-5: el panel de estado del caso, que está fuera del expediente, le pide abrir la etapa donde se resuelve un faltante.
   const wsRef = React.useRef(ws)
@@ -102,6 +104,12 @@ export function Re20WorkspaceShell(props: Re20WorkspaceProps) {
                 ? "El expediente sustentó el cierre del incidente: las etapas 1 a 5 ya no se pueden modificar. La difusión (etapa 6) y el seguimiento de las medidas (etapa 7) siguen abiertos, y lo que registres ahí queda en la línea de tiempo como adición posterior al cierre."
                 : "El expediente sustentó el cierre del incidente y ya no se puede modificar."
               : "Puedes revisar el expediente, pero tu perfil no permite editar la investigación."}
+            {/* M15: el estado del caso y las etapas avanzan por separado; la ficha cerrada dice qué etapas quedaron sin registrar. */}
+            {unrecordedAtClose.length > 0 && (
+              <p className="mt-2">
+                Al cerrar el caso quedaron sin registrar: {unrecordedAtClose.map((view) => `${view.number}. ${view.title}`).join(", ")}. Esas etapas ya no se completan en el expediente.
+              </p>
+            )}
           </Callout>
         )}
 

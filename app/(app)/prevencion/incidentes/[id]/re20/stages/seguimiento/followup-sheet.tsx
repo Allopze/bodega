@@ -22,6 +22,7 @@ import {
   levelAtLeast,
   levelFlags,
   verifierRuleHint,
+  withFollowupDate,
   type FollowupForm,
   type FollowupRecord,
   type MeasureLevel,
@@ -104,7 +105,7 @@ export function FollowupSheet({ ws, measure, kind, initialLevel, effectiveLabel,
           </dl>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Re20Date id={FOLLOWUP_ID("followupDate")} label="Fecha del seguimiento" required value={form.followupDate} onChange={set("followupDate")} error={errorFor(FOLLOWUP_ID("followupDate"))} />
+            <Re20Date id={FOLLOWUP_ID("followupDate")} label="Fecha del seguimiento" required value={form.followupDate} onChange={(value) => setForm((current) => withFollowupDate(current, value ?? ""))} error={errorFor(FOLLOWUP_ID("followupDate"))} />
             <Re20CatalogSelect id={FOLLOWUP_ID("controlType")} label="Tipo de control" category="control_type" value={form.controlType} onChange={set("controlType")} />
           </div>
           <Re20TextArea id={FOLLOWUP_ID("note")} label="Qué se constató" required rows={3} maxLength={5000} value={form.note} onChange={set("note")} error={errorFor(FOLLOWUP_ID("note"))} helper="Avance, obstáculos y lo que se acordó en esta revisión." />

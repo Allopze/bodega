@@ -61,6 +61,15 @@ export const INCIDENT_ACTUAL_SEVERITY_HELP: Record<string, string> = {
   fatal: "Murió una persona.",
 }
 
+/**
+ * F73: la DIAT/DIEP la completa quien registra avisos legales Y abre los datos reservados (la etapa está tras ese velo).
+ * El selector del triage dice el motivo a quien no puede, y el servidor lo rechaza con las mismas palabras.
+ */
+export const DIAT_RESPONSIBLE_CANNOT_OPEN_REASON = "no puede abrir datos reservados"
+export const DIAT_RESPONSIBLE_CANNOT_NOTIFY_REASON = "no puede registrar avisos legales"
+/** Nadie de la faena puede completarla: se dice en el formulario en vez de dejar solo «Sin asignar». */
+export const DIAT_NOBODY_CAN_COMPLETE = "Nadie de esta faena puede abrir datos reservados todavía: pide a Administración que lo habilite en quien completará la DIAT/DIEP."
+
 /** Ayuda por nivel de gravedad potencial: lo peor que razonablemente pudo pasar. */
 export const INCIDENT_POTENTIAL_HELP: Record<string, string> = {
   low: "Lo peor que podía pasar era una molestia o una lesión leve.",

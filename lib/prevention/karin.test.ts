@@ -7,6 +7,7 @@ import {
   karinCaseStage,
   karinCountdown,
   karinDeadlineInstants,
+  karinAwaitsDerivation,
   karinDeadlines,
   karinDerivationOverdue,
   karinListCountdown,
@@ -16,6 +17,20 @@ import {
 } from "./karin"
 
 const open = { status: "abierto", derivedToDtAt: null, reportSentToDtAt: null, closedAt: null }
+
+describe("F102: «Derivar a la IT hasta» solo mientras el caso espera esa decisión", () => {
+  it("un caso recién recibido espera derivar o investigar", () => {
+    expect(karinAwaitsDerivation(open)).toBe(true)
+  })
+
+  it("derivado, en investigación, con informe enviado a la DT o cerrado ya no tiene esa fecha pendiente", () => {
+    expect(karinAwaitsDerivation({ ...open, derivedToDtAt: "2026-06-12T03:00:00.000Z" })).toBe(false)
+    expect(karinAwaitsDerivation({ ...open, status: "en_investigacion" })).toBe(false)
+    expect(karinAwaitsDerivation({ ...open, status: "en_investigacion", reportSentToDtAt: "2026-06-20T03:00:00.000Z" })).toBe(false)
+    expect(karinAwaitsDerivation({ ...open, status: "cerrado", closedAt: "2026-06-25T03:00:00.000Z", reportSentToDtAt: "2026-06-20T03:00:00.000Z" })).toBe(false)
+    expect(karinAwaitsDerivation({ ...open, status: "archivado" })).toBe(false)
+  })
+})
 
 describe("plazos de Ley Karin", () => {
   it("fija 30 días de investigación y 3 de derivación", () => {

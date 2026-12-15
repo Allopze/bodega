@@ -1186,6 +1186,18 @@ export function assessEnrichmentCoverage(items: InspectionItemSpec[]): Enrichmen
   }
 }
 
+/** Largo mínimo de la «Acción correctiva» al derivar un hallazgo a CAPA (el del formulario y el del servidor). */
+export const CAPA_ACTION_MIN_LENGTH = 10
+
+/**
+ * M17: la «Acción correctiva» de la CAPA parte con la medida que el hallazgo ya traía (la del ítem o la del catálogo), si
+ * alcanza como texto de una acción. Vacía si el hallazgo no trae nada razonable: se escribe a mano, como siempre.
+ */
+export function capaActionFromFinding(finding: { immediateMeasure?: string | null }): string {
+  const text = finding.immediateMeasure?.trim() ?? ""
+  return text.length >= CAPA_ACTION_MIN_LENGTH ? text : ""
+}
+
 export function addDays(date: string, days: number): string {
   const value = new Date(`${date}T12:00:00.000Z`)
   value.setUTCDate(value.getUTCDate() + days)

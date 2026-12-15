@@ -2,7 +2,7 @@
 
 import type * as React from "react"
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 
 const actions = vi.hoisted(() => ({
   addPreventionIncidentEvidenceAction: vi.fn(async () => ({ ok: false, message: "La referencia no es verificable." })),
@@ -341,5 +341,42 @@ describe("IR-14 (F77): triage sin medidas inmediatas o sin fundamento", () => {
     expect((actions.triagePreventionIncidentAction.mock.calls as unknown[][])[0]![0]).toMatchObject({
       incidentId: "inc-1", immediateMeasures: "Se acordonó la zona y se detuvo el trabajo.", reason: "Lesión menor sin tratamiento",
     })
+  })
+})
+
+describe("F73: el responsable de la DIAT/DIEP solo puede ser quien abre datos reservados", () => {
+  const reported = { id: "inc-1", status: "reported", version: 3, actualSeverity: "minor", potentialSeverity: "low", isFatalOrSerious: false, operationsSuspended: false, evacuated: false, immediateMeasures: null }
+  const responsibles = [
+    { id: "u-jefa", name: "Jefa de Prevención", email: "jefa@example.test", canSensitive: true },
+    { id: "u-faena", name: "Prevencionista de faena", email: "faena@example.test", canSensitive: false },
+  ]
+  // jsdom no trae lo que Radix Select usa al abrir la lista.
+  beforeAll(() => { Element.prototype.scrollIntoView ??= () => {}; Element.prototype.hasPointerCapture ??= () => false })
+  const open = () => {
+    const view = renderPanel({ incident: reported, responsibles, permissions: ["prevention:incidents:triage"] })
+    fireEvent.keyDown(view.getByRole("combobox", { name: /Responsable DIAT/ }), { key: "Enter" })
+    return view
+  }
+
+  it("quien no puede abrir datos reservados queda deshabilitado y con el motivo a la vista", async () => {
+    const { findByRole } = open()
+    const blocked = await findByRole("option", { name: /Prevencionista de faena/ })
+    expect(blocked.textContent).toContain("no puede abrir datos reservados")
+    expect(blocked.getAttribute("aria-disabled")).toBe("true")
+    expect((await findByRole("option", { name: "Jefa de Prevención" })).getAttribute("aria-disabled")).not.toBe("true")
+  })
+
+  it("el triage se guarda con el primero que sí puede, no con quien no puede", async () => {
+    const { container, getByRole } = renderPanel({ incident: reported, responsibles: [...responsibles].reverse(), permissions: ["prevention:incidents:triage"] })
+    fireEvent.change(field(container, "immediateMeasures"), { target: { value: "Se acordonó la zona y se detuvo el trabajo." } })
+    fireEvent.change(field(container, "reason"), { target: { value: "Lesión menor sin tratamiento" } })
+    await act(async () => { getByRole("button", { name: "Guardar triage" }).click() })
+    await waitFor(() => expect(actions.triagePreventionIncidentAction).toHaveBeenCalledTimes(1))
+    expect((actions.triagePreventionIncidentAction.mock.calls as unknown[][])[0]![0]).toMatchObject({ notificationResponsibleUserId: "u-jefa" })
+  })
+
+  it("si nadie de la faena puede abrirlos, el formulario lo dice en vez de ofrecer solo «Sin asignar»", () => {
+    const { container } = renderPanel({ incident: reported, responsibles: [responsibles[1]!], permissions: ["prevention:incidents:triage"] })
+    expect(container.textContent).toContain("Nadie de esta faena puede abrir datos reservados")
   })
 })

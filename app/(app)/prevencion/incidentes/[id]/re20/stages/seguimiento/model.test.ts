@@ -3,7 +3,7 @@ import { DEFAULT_RE20_SLA_POLICY } from "@/lib/prevention/incidents"
 import { normalizeRe20Data } from "../../workspace-data"
 import {
   LEVEL_HINTS, applyFollowupToData, defaultVerifierId, emptyFollowupForm, followupBlockers, followupKind, followupPayload, levelFromFlags, measureLevel, nextFollowupDue,
-  parseMeetingNotes, serializeMeetingNotes, verifierRuleHint, type FollowupForm, type FollowupRecord,
+  parseMeetingNotes, serializeMeetingNotes, verifierRuleHint, withFollowupDate, type FollowupForm, type FollowupRecord,
 } from "./model"
 
 const base = normalizeRe20Data({
@@ -16,7 +16,8 @@ const m1 = base.measures[0]!
 const m2 = base.measures[1]!
 
 function form(patch: Partial<FollowupForm>): FollowupForm {
-  return { ...emptyFollowupForm(m1), followupDate: "2026-10-20", note: "Se revisó en terreno el avance", ...patch }
+  // Las dos fechas parten vacías: estas pruebas miran qué exige cada estado, no la precarga (F54, más abajo).
+  return { ...emptyFollowupForm(m1), followupDate: "2026-10-20", implementedAt: "", verifiedAt: "", note: "Se revisó en terreno el avance", ...patch }
 }
 
 describe("seguimiento quincenal de medidas", () => {
@@ -89,6 +90,36 @@ describe("reunión post accidente", () => {
 
   it("conserva una nota anterior sin encabezados", () => {
     expect(parseMeetingNotes("Reunión hecha el lunes")).toEqual({ causes: "Reunión hecha el lunes", newMeasures: "", reinstruction: "" })
+  })
+})
+
+describe("F54: las fechas de implementación y de verificación parten con la del seguimiento", () => {
+  it("se precargan con la fecha del seguimiento (hoy) y se pueden cambiar", () => {
+    const empty = emptyFollowupForm(m1, "verified", "me")
+    expect(empty.implementedAt).toBe(empty.followupDate)
+    expect(empty.verifiedAt).toBe(empty.followupDate)
+    expect(empty.followupDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    // Con las fechas precargadas, lo único que falta para verificar es lo que la persona debe decidir.
+    expect(followupBlockers({ ...empty, note: "Se revisó en terreno el avance", residualRisk: "Bajo" }, m1)).toEqual([])
+  })
+
+  it("acompañan al seguimiento mientras nadie las cambió", () => {
+    const empty = emptyFollowupForm(m1, "verified", "me")
+    const moved = withFollowupDate(empty, "2026-10-01")
+    expect(moved).toMatchObject({ followupDate: "2026-10-01", implementedAt: "2026-10-01", verifiedAt: "2026-10-01" })
+  })
+
+  it("una fecha que la persona ya eligió no se mueve", () => {
+    const edited = { ...emptyFollowupForm(m1, "verified", "me"), implementedAt: "2026-09-15" }
+    const moved = withFollowupDate(edited, "2026-10-01")
+    expect(moved).toMatchObject({ followupDate: "2026-10-01", implementedAt: "2026-09-15", verifiedAt: "2026-10-01" })
+  })
+
+  it("la fecha precargada viaja en el envío solo si el estado la pide", () => {
+    const empty = emptyFollowupForm(m1, "pending", "me")
+    expect(followupPayload({ ...empty, note: "Se revisó en terreno el avance" }, m1, "accident")).not.toHaveProperty("implementedAt")
+    const implemented = followupPayload({ ...empty, level: "implemented", note: "Se revisó en terreno el avance" }, m1, "accident")
+    expect(implemented).toMatchObject({ implementedAt: empty.followupDate })
   })
 })
 

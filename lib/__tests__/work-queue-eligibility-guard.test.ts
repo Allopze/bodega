@@ -74,8 +74,18 @@ describe("elegibilidad de la cola", () => {
       expect(WORK_QUEUE_ACTION_PERMISSIONS[source], source).toEqual([spec.permission])
       expect(WORK_QUEUE_ALSO_REQUIRED[source], source).toEqual(spec.requires)
     }
-    // Todo lo que la cola exige además de la acción tiene su regla de aviso con los mismos permisos.
-    expect(Object.keys(WORK_QUEUE_ALSO_REQUIRED).sort()).toEqual(pairs.map((pair) => pair.source).sort())
+    // Todo lo que la cola exige además de la acción tiene su regla de aviso con los mismos permisos…
+    // …salvo la fila de casos reservados, cuyo aviso va a los MIEMBROS del caso (`notifyNewReservedCase`) y no a un titular de
+    // permiso: no hay `NOTICE_OWNER_RULES` que alinear, y el test de abajo fija sus dos permisos.
+    const sinRegla = ["reserved_case"]
+    expect(Object.keys(WORK_QUEUE_ALSO_REQUIRED).sort()).toEqual([...pairs.map((pair) => pair.source), ...sinRegla].sort())
+  })
+
+  // C1: «Mis pendientes» de Legal y RRHH trae el caso reservado. La fila exige los dos permisos del caso (investigar para
+  // registrar la etapa, ver para abrir su pantalla) y, además, ser miembro: eso lo comprueba la fuente en el SQL.
+  it("la fila del caso reservado pide investigar y ver, igual que la pantalla del caso", () => {
+    expect(WORK_QUEUE_ACTION_PERMISSIONS.reserved_case).toEqual(["prevention:reserved_case:investigate"])
+    expect(WORK_QUEUE_ALSO_REQUIRED.reserved_case).toEqual(["prevention:reserved_case:view"])
   })
 
   it("el traspaso de declaraciones, entrevista y DIAT usa las reglas de dos permisos; el resto del RE-20 no cambia", () => {

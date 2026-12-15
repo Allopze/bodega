@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   RE20_VERSION_CONFLICT_MESSAGE,
+  appliedAfterSave,
   getIn,
   isRe20VersionConflict,
   mergeWorkspaceDraft,
@@ -265,5 +266,21 @@ describe("expediente RE-20: precarga desde el reporte", () => {
     const { data, fields } = re20PrefillFromReport(normalizeRe20Data({}), { ...source, potentialSeverity: "low", potentialUnsure: true })
     expect(data.nearMiss.potential).toBeUndefined()
     expect(fields).not.toContain("potential")
+  })
+})
+
+describe("expediente RE-20: lo que se ve tras confirmarse un guardado con cambio incluido (F55)", () => {
+  const before = normalizeRe20Data({ preliminary: { weather: "Lluvia" } })
+  const sent = withRe20TaskStatus(before, "diat", "completed", "2026-12-15T12:00:00.000Z")
+
+  it("sin nada escrito mientras tanto, es exactamente lo confirmado", () => {
+    expect(appliedAfterSave(before, before, sent)).toBe(sent)
+  })
+
+  it("lo escrito mientras el servidor respondía se conserva y se le suma lo confirmado", () => {
+    const typed = normalizeRe20Data({ ...before, preliminary: { weather: "Lluvia", managerName: "Juan Soto" } })
+    const shown = appliedAfterSave(before, typed, sent)
+    expect(shown.preliminary.managerName).toBe("Juan Soto")
+    expect(re20TaskOf(shown, "diat")).toMatchObject({ status: "completed", completedAt: "2026-12-15T12:00:00.000Z" })
   })
 })
