@@ -471,6 +471,22 @@ describe("incorporar una plantilla", () => {
     expect(dialog.textContent).not.toContain("—puedes ser tú—")
   })
 
+  it("el aviso a quienes pueden aprobar sólo se promete si sale: con la planilla vinculada, «Les avisamos»; sin ella, «Les avisaremos cuando la vincules» (F109)", () => {
+    // Con la planilla en la Biblioteca llega elegida y el aviso sale al incorporar.
+    const conPlanilla = openImport([definition()], [source("v1", "abc")])
+    expect(conPlanilla.textContent).toContain("no puedes ser tú, que la incorporas. Les avisamos a quienes pueden.")
+    expect(conPlanilla.textContent).not.toContain("Les avisaremos")
+    cleanup()
+    // Sin planilla (`noMatch`) no sale ningún aviso todavía: sale al vincularla.
+    const sinPlanilla = openImport([definition()], [source("v2", "zzz")])
+    expect(sinPlanilla.textContent).toContain("no puedes ser tú, que la incorporas. Les avisaremos cuando vincules la planilla oficial.")
+    expect(sinPlanilla.textContent).not.toContain("Les avisamos")
+    cleanup()
+    // Un instrumento sin anexo oficial no pide paridad y no promete ningún aviso.
+    const sinAnexo = openImport([definition({ needsOfficialSource: false, officialChecksumSha256: null })], [])
+    expect(sinAnexo.textContent).not.toMatch(/Les avis/)
+  })
+
   it("un anexo oficial llega con su planilla elegida y la incorpora con ella", async () => {
     const dialog = openImport([definition()], [source("v1", "abc"), source("v2", "zzz")])
     expect(within(dialog).getByText("Obligatoria: este instrumento transcribe un anexo oficial.")).toBeTruthy()
