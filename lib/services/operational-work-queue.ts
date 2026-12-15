@@ -80,12 +80,19 @@ import {
   type OperationalSort,
   type WorkPriority,
 } from "@/lib/work-queue"
-import { orderAwaitsDirectFaenaSql, orderAwaitsOfficeArrivalSql, orderAwaitsViaOfficeFaenaSql } from "@/lib/services/order-awaits"
+import {
+  GUIDE_STATUSES_TO_CONFIRM,
+  LIVE_GUIDE_STATUSES,
+  liveGuideIdSql,
+  orderAwaitsFaenaFormSql,
+  orderAwaitsGuideConfirmSql,
+  orderAwaitsGuideDispatchSql,
+  orderAwaitsOfficeArrivalSql,
+} from "@/lib/services/order-awaits"
 import { orderLinesToReceiveLabelSql, receiveInWorksiteTitleSql } from "@/lib/services/order-lines-label"
 import { resolvePdtpFulfillmentTarget } from "@/lib/services/pdtp/fulfillment"
 import { pdtpExecutableInstancesQueueSql } from "@/lib/services/pdtp/executable-instances"
 import type { OperationalModule } from "@/lib/work-queue.types"
-import type { OcActiveGuideStatus } from "@/lib/work-queue-builders"
 
 const DEFAULT_PAGE_SIZE = 50
 const MAX_PAGE_SIZE = 100
@@ -96,35 +103,10 @@ const CHILE_DATE_FORMATTER = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 })
 
-/**
- * Guía de despacho «viva» de una OC: la que todavía tiene un paso pendiente.
- * Es la misma definición que usan la bandeja de Recepción y el detalle de la OC
- * (`OcActiveGuideStatus`).
- *
- * Una OC vía oficina con guía viva no se recibe en faena por el formulario
- * genérico: `registerReceipt` lo rechaza («La recepción final debe cotejarse
- * con la guía …»). La cola mandaba igual ahí, y en ese formulario el botón
- * «Registrar recepción en faena» no podía guardar nunca (OC-2026-0065,
- * 2026-11-20; ese día eran 19 de las 22 OC por recibir en faena).
- */
-const LIVE_GUIDE_STATUSES = ["draft", "dispatched", "partially_received"] as const satisfies readonly OcActiveGuideStatus[]
-/** Despachada o con llegada parcial: lo que falta es confirmar en faena. */
-const GUIDE_STATUSES_TO_CONFIRM = ["dispatched", "partially_received"] as const satisfies readonly OcActiveGuideStatus[]
 // Los mismos verbos que la bandeja de Recepción y el detalle de la OC (ADQ-11,
 // `receiptGuideActionLabel` en app/(app)/recepcion/recepcion-table.helpers.ts).
 const GUIDE_CTA_CONFIRM_ARRIVAL = "Confirmar llegada a faena"
 const GUIDE_CTA_COMPLETE_DISPATCH = "Completar despacho"
-
-/** Id de la primera guía de la OC en esos estados, o NULL si no hay. */
-function liveGuideIdSql(statuses: readonly OcActiveGuideStatus[]): SQL {
-  return sql`(
-    SELECT ${dispatchGuides.id} FROM ${dispatchGuides}
-    WHERE ${dispatchGuides.purchaseOrderId} = ${purchaseOrders.id}
-      AND ${inArray(dispatchGuides.status, [...statuses])}
-    ORDER BY ${dispatchGuides.createdAt}, ${dispatchGuides.id}
-    LIMIT 1
-  )`
-}
 
 /**
  * OC sin ninguna factura adjunta.
@@ -909,13 +891,9 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
     SELECT ${orderFields('receive_office', 'recepciones', sql`CONCAT('Registrar llegada de ', ${purchaseOrders.code})`, 'Recepción en oficina', sql`CONCAT('/recepcion/nueva?oc=', ${purchaseOrders.id})`, 'Registrar llegada', sql`COALESCE(${purchaseOrders.sentAt}, ${purchaseOrders.createdAt}::text)`)}
     ${orderBase} AND ${orderAwaitsOfficeArrivalSql}
   `)
-  const viaOfficeAwaitingFaena = orderAwaitsViaOfficeFaenaSql
   if (hasPermission(session, "receiving:register_faena")) add("recepciones", sql`
     SELECT ${orderFields('receive_worksite', 'recepciones', receiveInWorksiteTitleSql(sql`${purchaseOrders.code}`), 'Pendiente de faena', sql`CONCAT('/recepcion/nueva?oc=', ${purchaseOrders.id})`, 'Registrar recepción', sql`COALESCE(${purchaseOrders.sentAt}, ${purchaseOrders.createdAt}::text)`)}
-    ${orderBase} AND (
-      ${orderAwaitsDirectFaenaSql}
-      OR (${viaOfficeAwaitingFaena} AND ${liveGuideIdSql(LIVE_GUIDE_STATUSES)} IS NULL)
-    )
+    ${orderBase} AND ${orderAwaitsFaenaFormSql}
   `)
   // Con una guía viva el mismo pendiente se resuelve en la guía, y lo resuelve
   // quien puede hacer lo que ella pide: confirmar la llegada, o despacharla si
@@ -923,11 +901,11 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
   // con otro destino, y las asignaciones de la cola se guardan por esa llave.
   if (hasPermission(session, "warehouse:receive_guide")) add("recepciones", sql`
     SELECT ${orderFields('receive_worksite', 'recepciones', receiveInWorksiteTitleSql(sql`${purchaseOrders.code}`), 'Pendiente de faena', sql`CONCAT('/bodega/guias/', ${liveGuideIdSql(GUIDE_STATUSES_TO_CONFIRM)})`, GUIDE_CTA_CONFIRM_ARRIVAL, sql`COALESCE(${purchaseOrders.sentAt}, ${purchaseOrders.createdAt}::text)`)}
-    ${orderBase} AND ${viaOfficeAwaitingFaena} AND ${liveGuideIdSql(GUIDE_STATUSES_TO_CONFIRM)} IS NOT NULL
+    ${orderBase} AND ${orderAwaitsGuideConfirmSql}
   `)
   if (hasPermission(session, "warehouse:dispatch_guide")) add("recepciones", sql`
     SELECT ${orderFields('dispatch_guide', 'recepciones', sql`CONCAT('Despachar ', ${purchaseOrders.code}, ' a faena')`, 'Guía en borrador', sql`CONCAT('/bodega/guias/', ${liveGuideIdSql(["draft"])})`, GUIDE_CTA_COMPLETE_DISPATCH, sql`COALESCE(${purchaseOrders.sentAt}, ${purchaseOrders.createdAt}::text)`)}
-    ${orderBase} AND ${viaOfficeAwaitingFaena} AND ${liveGuideIdSql(["draft"])} IS NOT NULL
+    ${orderBase} AND ${orderAwaitsGuideDispatchSql}
   `)
   // Llegó mercadería y la OC sigue sin factura. Sin esta fuente nadie perseguía
   // el adjuntar. Una OC cerrada sólo reaparece si tiene diferencias pendientes.

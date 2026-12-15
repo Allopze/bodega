@@ -25,7 +25,7 @@ import { badgeCountsTags } from "@/lib/services/operational-cache"
 import { countPendingPurchaseRequests } from "@/lib/services/purchasing-module/pending-purchase-queue"
 import { countFuelInboxPending, fuelInboxDecidableKinds } from "@/lib/combustibles/inbox/queries"
 import type { FuelInboxKind } from "@/lib/combustibles/inbox/types"
-import { orderAwaitsReceptionSql } from "@/lib/services/order-awaits"
+import { orderAwaitsReceptionForSql, receptionGrantsOf, type ReceptionGrants } from "@/lib/services/order-awaits"
 import type { Session } from "next-auth"
 
 // P-01: Cache badge counts per user for 30s. Prevents repeated badge queries
@@ -38,7 +38,7 @@ import type { Session } from "next-auth"
 // request porque `unstable_cache` fija sus `tags` al crearse; la clave sigue
 // saliendo de `keyParts` + argumentos, así que la entrada es la misma.
 const badgeCountsLoader = (tags: string[]) => unstable_cache(
-  async (userId: string, isGlobal: boolean, wsIds: string[], canViewAllRequests: boolean, fuelDecidableKinds: FuelInboxKind[]) => {
+  async (userId: string, isGlobal: boolean, wsIds: string[], canViewAllRequests: boolean, fuelDecidableKinds: FuelInboxKind[], receptionGrants: ReceptionGrants) => {
     // Predicado compartido con /aprobaciones (lib/approvals-queue.ts). Antes
     // estaba duplicado aquí y derivó: excluía sólo 'repuestos', mientras la
     // página excluía también 'servicios', así que el badge contaba solicitudes
@@ -55,14 +55,16 @@ const badgeCountsLoader = (tags: string[]) => unstable_cache(
         )
 
     // TRV-01 (auditoría 2026-10-05): "te toca", no "todo lo abierto". Recepción
-    // cuenta las OC con una acción de recepción pendiente. F41: el criterio de
-    // estado es el mismo fragmento SQL que usa la cola de Mis pendientes
-    // (`orderAwaits*`). No mira permisos de etapa ni guías vivas, así que es el
-    // techo de lo que la cola puede mostrar, no un conteo idéntico por persona.
+    // cuenta las OC con una acción de recepción que ESTA sesión puede resolver
+    // (F41): el mismo criterio de estado y vía que las ramas de recepción de la cola
+    // de Mis pendientes, una por permiso de etapa (`orderAwaitsReceptionForSql`). Quien
+    // sólo recibe en faena no cuenta la OC vía oficina que aún debe llegar a la
+    // oficina: esa llegada sólo la registra quien tiene `receiving:register_office`.
+    const receptionAwaits = orderAwaitsReceptionForSql(receptionGrants)
     const receivingFilter = isGlobal
-      ? orderAwaitsReceptionSql
+      ? receptionAwaits
       : and(
-          orderAwaitsReceptionSql,
+          receptionAwaits,
           wsIds.length > 0 ? inArray(purchaseOrders.worksiteId, wsIds) : sql`false`
         )
 
@@ -177,7 +179,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     session.user.primaryWorksiteId
       ? db.query.worksites.findFirst({ where: eq(worksites.id, session.user.primaryWorksiteId) })
       : Promise.resolve(undefined),
-    badgeCountsLoader(badgeTags)(session.user.id, isGlobal, wsIds, canViewAllRequests, fuelInboxDecidableKinds(session)),
+    badgeCountsLoader(badgeTags)(session.user.id, isGlobal, wsIds, canViewAllRequests, fuelInboxDecidableKinds(session), receptionGrantsOf(session.user.permissions ?? [])),
     canViewOperations || hasMantencionWork
       ? operationalWorkCountsLoader(badgeTags)(session.user.id, session.user.roles, session.user.permissions, wsIds, isGlobal)
       : Promise.resolve(NO_WORK_COUNTS),
