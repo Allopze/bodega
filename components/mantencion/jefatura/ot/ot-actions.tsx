@@ -44,6 +44,8 @@ export interface OtActionsProps {
   estimatedDeliveryDate: string | null
   items: WorkOrderItemDetail[]
   assignedToUserId: string | null
+  /** Quien pidió la OT desde la app (MEC-OT-REQ, D26): «Asignar» lo trae elegido. Sin él, el diálogo parte sin elegir. */
+  suggestedMechanicId?: string | null
   /** Sólo se carga cuando `assign` está permitida. */
   mechanics: MechanicOption[] | null
   /** Faena actual del equipo: en «Asignar», sus mecánicos van primero. Sin ella, la faena de la OT. */
@@ -345,6 +347,7 @@ export function OtActions(props: OtActionsProps) {
           {...dialogProps}
           mechanics={props.mechanics}
           currentUserId={props.assignedToUserId}
+          suggestedMechanicId={props.suggestedMechanicId}
           worksite={props.equipmentWorksite ?? { id: props.request.worksiteId, name: props.request.worksiteName }}
         />
       )}

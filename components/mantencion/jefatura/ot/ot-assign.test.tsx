@@ -22,6 +22,7 @@ vi.mock("@/lib/toast", () => ({ toast: { success: (...args: unknown[]) => toastS
 
 const { OtTable } = await import("./ot-table")
 const { OtAssignBulkBar, OtAssignProvider, batchOutcome, foliosText } = await import("./ot-assign")
+const { AssignDialog, initialMechanicId } = await import("./ot-action-dialogs/assign-dialog")
 const { groupMechanicsByWorksite, mechanicLoadText } = await import("./ot-action-dialogs/mechanic-picker")
 const { workOrderKindText } = await import("./ot-labels")
 
@@ -89,6 +90,88 @@ describe("«Asignar» en la fila", () => {
     expect(desk().queryByRole("checkbox", { name: "Elegir la OT OT-BIO-0002" })).toBeNull()
     const cardButton = within(screen.getByRole("list", { name: "Órdenes de trabajo como tarjetas" })).getByRole("button", { name: "Asignar OT-BIO-0001" })
     expect(cardButton.className).toContain("min-h-11")
+  })
+})
+
+/**
+ * D26 (2026-12-14): la OT que el mecánico pidió desde la app sigue «por asignar» y la asigna la jefatura, pero su diálogo de
+ * «Asignar» trae elegido a quien la pidió, rotulado, para confirmarlo con un toque.
+ */
+describe("«Asignar» con quien pidió la OT ya elegido (D26)", () => {
+  function renderSuggested(suggestedMechanicId: string | null) {
+    const row = pending("ot-1", "OT-BIO-0001")
+    const assignRows = [{ id: row.id, folio: row.folio, version: row.version ?? 1, worksiteId: row.equipmentWorksiteId, worksiteName: row.equipmentWorksiteName, canAssign: true, suggestedMechanicId }]
+    return render(
+      <OtAssignProvider rows={assignRows} mechanics={MECHANICS}>
+        <OtTable tab="solicitada" rows={[row]} assignable={new Set(["ot-1"])} />
+        <OtAssignBulkBar />
+      </OtAssignProvider>,
+    )
+  }
+
+  it("el diálogo abre con el solicitante elegido y rotulado, y un toque en «Asignar» lo asigna a él", async () => {
+    assignWorkOrderAction.mockResolvedValue({ ok: true, data: { version: 3, status: "asignada" } })
+    renderSuggested("u-luis")
+    fireEvent.click(desk().getByRole("button", { name: "Asignar OT-BIO-0001" }))
+    const dialog = within(await screen.findByRole("dialog", { name: "Asignar OT-BIO-0001" }))
+    expect((dialog.getByRole("radio", { name: /Luis Campos/ }) as HTMLInputElement).checked).toBe(true)
+    expect(dialog.getByRole("radio", { name: /Luis Campos\s*\(pidió la OT desde la app\)/ })).toBeTruthy()
+    // Nadie más viene elegido ni rotulado.
+    expect(dialog.getAllByRole("radio").filter((radio) => (radio as HTMLInputElement).checked)).toHaveLength(1)
+    expect(dialog.getAllByText(/pidió la OT desde la app/)).toHaveLength(1)
+    const assign = dialog.getByRole("button", { name: "Asignar" }) as HTMLButtonElement
+    expect(assign.disabled).toBe(false)
+    fireEvent.click(assign)
+    await waitFor(() => expect(assignWorkOrderAction).toHaveBeenCalledWith({ workOrderId: "ot-1", expectedVersion: 2, assignedToUserId: "u-luis" }))
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("OT-BIO-0001 asignada a Luis Campos"))
+  })
+
+  it("la jefatura puede elegir a otro: lo que se envía es lo último que eligió", async () => {
+    assignWorkOrderAction.mockResolvedValue({ ok: true, data: { version: 3, status: "asignada" } })
+    renderSuggested("u-luis")
+    fireEvent.click(desk().getByRole("button", { name: "Asignar OT-BIO-0001" }))
+    const dialog = within(await screen.findByRole("dialog"))
+    fireEvent.click(dialog.getByRole("radio", { name: /Pedro Roa/ }))
+    fireEvent.click(dialog.getByRole("button", { name: "Asignar" }))
+    await waitFor(() => expect(assignWorkOrderAction).toHaveBeenCalledWith({ workOrderId: "ot-1", expectedVersion: 2, assignedToUserId: "u-pedro" }))
+  })
+
+  it("sin sugerido, o con un sugerido que ya no puede ejecutar órdenes (no está en la lista), no viene nadie elegido y «Asignar» espera", async () => {
+    for (const suggested of [null, "u-ya-no-ejecuta"]) {
+      const view = renderSuggested(suggested)
+      fireEvent.click(desk().getByRole("button", { name: "Asignar OT-BIO-0001" }))
+      const dialog = within(await screen.findByRole("dialog"))
+      expect(dialog.getAllByRole("radio").filter((radio) => (radio as HTMLInputElement).checked)).toHaveLength(0)
+      expect(dialog.queryByText(/pidió la OT desde la app/)).toBeNull()
+      expect((dialog.getByRole("button", { name: "Asignar" }) as HTMLButtonElement).disabled).toBe(true)
+      view.unmount()
+    }
+    expect(assignWorkOrderAction).not.toHaveBeenCalled()
+  })
+
+  it("al reasignar no se sugiere a nadie: ya hubo una decisión; y «Asignar a…» en lote tampoco preselecciona", async () => {
+    render(
+      <AssignDialog open onOpenChange={() => {}} base={{ workOrderId: "ot-1", expectedVersion: 2 }} folio="OT-BIO-0001" mechanics={MECHANICS} currentUserId="u-pedro" suggestedMechanicId="u-luis" worksite={{ id: "ws-1", name: "Biodiversa" }} />,
+    )
+    const dialog = within(await screen.findByRole("dialog", { name: "Reasignar OT-BIO-0001" }))
+    expect(dialog.getAllByRole("radio").filter((radio) => (radio as HTMLInputElement).checked)).toHaveLength(0)
+    expect(dialog.queryByText(/pidió la OT desde la app/)).toBeNull()
+    cleanup()
+
+    renderSuggested("u-luis")
+    fireEvent.click(desk().getByRole("checkbox", { name: "Elegir la OT OT-BIO-0001" }))
+    fireEvent.click(within(screen.getByRole("region", { name: "Acciones sobre las órdenes elegidas" })).getByRole("button", { name: /Asignar a/ }))
+    const batch = within(await screen.findByRole("dialog", { name: "Asignar 1 orden" }))
+    expect(batch.getAllByRole("radio").filter((radio) => (radio as HTMLInputElement).checked)).toHaveLength(0)
+    expect(batch.queryByText(/pidió la OT desde la app/)).toBeNull()
+  })
+
+  it("initialMechanicId: sólo con la OT sin asignar y el sugerido entre los asignables", () => {
+    expect(initialMechanicId("u-luis", null, MECHANICS)).toBe("u-luis")
+    expect(initialMechanicId("u-luis", "u-pedro", MECHANICS)).toBe("")
+    expect(initialMechanicId("u-otro", null, MECHANICS)).toBe("")
+    expect(initialMechanicId(null, null, MECHANICS)).toBe("")
+    expect(initialMechanicId(undefined, null, MECHANICS)).toBe("")
   })
 })
 

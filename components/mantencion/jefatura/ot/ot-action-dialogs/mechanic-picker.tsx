@@ -66,7 +66,7 @@ function namesText(names: readonly string[]): string {
 }
 
 export function MechanicPicker({
-  mechanics, worksites, value, onChange, currentUserId = null, disabled = false,
+  mechanics, worksites, value, onChange, currentUserId = null, suggestedId = null, disabled = false,
 }: {
   mechanics: readonly MechanicOption[]
   /** Faenas de la OT (o de las OT del lote): quienes son de ellas van primero. */
@@ -75,6 +75,8 @@ export function MechanicPicker({
   onChange: (id: string) => void
   /** El mecánico que ya la tiene (al reasignar): se rotula «actual». */
   currentUserId?: string | null
+  /** Quien pidió la OT desde la app (MEC-OT-REQ, D26): se rotula «pidió la OT» para que se entienda por qué viene elegido. */
+  suggestedId?: string | null
   disabled?: boolean
 }) {
   const name = React.useId()
@@ -112,6 +114,7 @@ export function MechanicPicker({
             <span className="block text-sm text-[var(--color-text)]">
               {mechanic.name}
               {mechanic.id === currentUserId && <span className="text-[var(--color-text-muted)]"> (actual)</span>}
+              {mechanic.id === suggestedId && <span className="text-[var(--color-text-muted)]"> (pidió la OT desde la app)</span>}
             </span>
             {shown.length > 0 && <span className="block truncate text-xs text-[var(--color-text-muted)]">{shown.join(", ")}</span>}
             {/* Sin app conectada la orden sólo le llega por correo: se dice con texto, no sólo con color. */}

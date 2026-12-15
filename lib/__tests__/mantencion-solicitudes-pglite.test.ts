@@ -48,6 +48,7 @@ const { getUserRbacById } = await import("@/lib/auth/rbac")
 const { buildCatalog } = await import("@/lib/services/mantencion/catalog")
 const { catalogVersion } = await import("@/lib/services/mantencion/sync-catalog-version")
 const { listWorkOrders } = await import("@/lib/services/mantencion/work-orders/query/list")
+const { suggestedMechanicsForOrders } = await import("@/lib/services/mantencion/requests/suggested-mechanic")
 const { createWorkOrder } = await import("@/lib/services/mantencion/work-orders/create")
 const transitions = await import("@/lib/services/mantencion/work-orders/transitions")
 const solicitudesRoute = await import("@/app/api/mantencion/sync/solicitudes/route")
@@ -162,7 +163,7 @@ describe("pedir una OT desde la app", () => {
     })
     expect(created[0]!.body).toContain("Javier Roa pide la OT")
     expect(created[0]!.body).toContain("«Se cortó una manguera del turbo y perdió aceite»")
-    expect(created[0]!.body).toContain("por asignar")
+    expect(created[0]!.body).toContain("Quedó por asignar: al abrir «Asignar» viene elegido quien la pide.")
 
     // Reenviar el mismo pedido no repite el aviso.
     await send(IDS.mecBio, payload)
@@ -299,6 +300,35 @@ describe("la jefatura y el catálogo ven el pedido", () => {
     const list = await listWorkOrders(jefe, { tab: "solicitada", page: 1, pageSize: 20 })
     expect(list.rows).toHaveLength(1)
     expect(list.rows[0]).toMatchObject({ status: "solicitada", requesterName: "Javier Roa", equipmentCode: "KA-135", problem: "Se cortó una manguera del turbo y perdió aceite" })
+  })
+
+  it("D26: la OT pedida desde la app sugiere a quien la pidió; sigue «por asignar», sin asignado, y asigna la jefatura", async () => {
+    const mine = await send(IDS.mecBio, parsed())
+    const other = await send(IDS.mecBio2, parsed())
+    if (!mine.body.ok || !other.body.ok) throw new Error("se esperaba éxito")
+    expect((await orders()).map((order) => [order.status, order.assignedToUserId, order.assignedByUserId])).toEqual([
+      ["solicitada", null, null], ["solicitada", null, null],
+    ])
+    // Cada OT sugiere a SU solicitante; nada más cambia en la OT.
+    const suggested = await suggestedMechanicsForOrders([mine.body.workOrderId!, other.body.workOrderId!])
+    expect(Object.fromEntries(suggested)).toEqual({ [mine.body.workOrderId!]: IDS.mecBio, [other.body.workOrderId!]: IDS.mecBio2 })
+    // Quien asigna sigue siendo la jefatura: la sugerencia no asigna sola, y asignar a otro es posible.
+    const assign = await transitions.assignWorkOrder(await actorOf(IDS.jefe), { workOrderId: mine.body.workOrderId!, assignedToUserId: IDS.mecCho })
+    expect(assign.ok).toBe(true)
+    const [assigned] = await testDb.select().from(schema.mantWorkOrders).where(eq(schema.mantWorkOrders.id, mine.body.workOrderId!))
+    expect(assigned).toMatchObject({ assignedToUserId: IDS.mecCho, assignedByUserId: IDS.jefe, requestedByUserId: IDS.mecBio })
+  })
+
+  it("D26: la OT que dio de alta la jefatura en la web no sugiere a nadie (su solicitante no es un pedido del mecánico), ni una que no existe", async () => {
+    const created = await createWorkOrder(await actorOf(IDS.jefe), createWorkOrderSchema.parse({
+      clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: todayInChile(), requesterName: "Ana Contrato",
+      repairDescription: "Cambio de neumático delantero", observations: null, annexItems: [], maintenanceItems: [], assignedToUserId: null,
+    }))
+    if (!created.ok) throw new Error(created.message)
+    const [order] = await orders()
+    expect(order).toMatchObject({ requestedByUserId: IDS.jefe, status: "solicitada" })
+    expect((await suggestedMechanicsForOrders([order!.id, "ot-que-no-existe"])).size).toBe(0)
+    expect((await suggestedMechanicsForOrders([])).size).toBe(0)
   })
 
   it("el catálogo del mecánico trae el pedido mientras la OT sigue por asignar (formato 13) y lo suelta al asignarse", async () => {

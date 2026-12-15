@@ -124,7 +124,7 @@ export async function sendRequestNotification(plan: RequestNotificationPlan): Pr
       `${plan.actorName} pide la OT ${order.folio}`,
       plan.equipment,
       `«${text}»`,
-      "Quedó por asignar, a nombre de quien la pide.",
+      "Quedó por asignar: al abrir «Asignar» viene elegido quien la pide.",
     ].filter(Boolean).join(" · "),
     entityType: "mant_work_order",
     entityId: order.id,

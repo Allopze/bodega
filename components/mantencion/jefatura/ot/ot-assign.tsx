@@ -33,6 +33,8 @@ export interface AssignableRow {
   worksiteId: string
   worksiteName: string
   canAssign: boolean
+  /** Quien pidió la OT desde la app (MEC-OT-REQ, D26): el diálogo de una sola OT lo trae elegido. */
+  suggestedMechanicId?: string | null
 }
 
 interface AssignContextValue {
@@ -108,6 +110,7 @@ export function OtAssignProvider({ rows, mechanics, children }: { rows: Assignab
           folio={single.row.folio}
           mechanics={mechanics}
           currentUserId={null}
+          suggestedMechanicId={single.row.suggestedMechanicId}
           worksite={{ id: single.row.worksiteId, name: single.row.worksiteName }}
           onAssigned={() => {
             focusAfter.current = nextFocusTarget(single.trigger)
