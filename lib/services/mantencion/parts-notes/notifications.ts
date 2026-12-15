@@ -1,8 +1,10 @@
 import { and, desc, eq, inArray, isNull } from "drizzle-orm"
 import { db } from "@/db"
-import { mantPartsNoteEvents, mantPartsNoteItems, mantPartsNotes, purchaseRequestItems, purchaseRequests, worksites } from "@/db/schema"
+import { mantPartsNoteEvents, mantPartsNoteItems, mantPartsNotes, mantWorkOrders, purchaseRequestItems, purchaseRequests, worksites } from "@/db/schema"
 import type { NotificationType } from "@/db/schema/audit"
+import { mantAppNotesHref, mantAppOtHref } from "@/lib/mantencion/app-links"
 import { notifyManyUser } from "@/lib/services/notification-create"
+import { notifyHandoff } from "@/lib/services/notification-handoff"
 import { resolveWorksiteOwners } from "@/lib/services/notification-owners"
 import { countOf } from "@/lib/utils"
 
@@ -27,6 +29,17 @@ async function recipientsOf(worksiteId: string, actorUserId: string): Promise<{ 
     resolveWorksiteOwners("np_approve", worksiteId, { exclude: [actorUserId] }),
   ])
   return { managers, approvers: owners.filter((id) => !managers.includes(id)) }
+}
+
+/**
+ * Adónde abre en la app del mecánico el aviso de una nota a su autor (F3). Una nota con OT abre esa OT sólo si el autor es quien
+ * la ejecuta (`?ot=` sólo abre las OT asignadas a quien usa el teléfono: a otra persona le diría «Esa OT no está en tu lista»);
+ * en cualquier otro caso, y siempre sin OT, abre «Mis notas», donde está toda nota propia, abierta o cerrada.
+ */
+async function authorAppHref(workOrderId: string | null, authorUserId: string): Promise<string> {
+  if (!workOrderId) return mantAppNotesHref()
+  const [order] = await db.select({ assignedToUserId: mantWorkOrders.assignedToUserId }).from(mantWorkOrders).where(eq(mantWorkOrders.id, workOrderId)).limit(1)
+  return order?.assignedToUserId === authorUserId ? mantAppOtHref(workOrderId) : mantAppNotesHref()
 }
 
 export interface PartsNoteCreatedNotice {
@@ -85,7 +98,8 @@ export interface PartsNoteRejectedNotice {
 /** Aviso al autor de la NP de que jefatura rechazó una línea: «Rechazado: {motivo}». */
 export async function notifyPartsNoteItemRejected(notice: PartsNoteRejectedNotice): Promise<void> {
   if (!notice.authorUserId || notice.authorUserId === notice.actorUserId) return
-  await notifyManyUser([notice.authorUserId], {
+  // Quien tiene la app conectada lo abre ahí (F3); el resto, en la página de PC.
+  await notifyHandoff([notice.authorUserId], {
     type: NP_REJECTED,
     title: `Se rechazó un repuesto de ${notice.code}`,
     body: `${notice.description} · Rechazado: ${notice.reason}`,
@@ -93,6 +107,7 @@ export async function notifyPartsNoteItemRejected(notice: PartsNoteRejectedNotic
     entityId: notice.noteId,
     entityHref: notice.workOrderId ? `/mantencion/ot/${notice.workOrderId}` : `/mantencion/notas-pedido/${notice.noteId}`,
     dedupeKey: notice.dedupeKey ?? `mant-np:${notice.noteItemId}:rejected`,
+    appHref: await authorAppHref(notice.workOrderId, notice.authorUserId),
   })
 }
 
@@ -138,7 +153,8 @@ export async function notifyPartsNoteLinesArrived(notice: PartsNoteArrivedNotice
   }
   for (const [noteId, entry] of byNote) {
     const what = entry.descriptions.length === 1 ? entry.descriptions[0]! : `${entry.descriptions[0]!} y ${entry.descriptions.length - 1} más`
-    await notifyManyUser([entry.authorId], {
+    // Nota sin OT: quien tiene la app conectada la abre en «Mis notas» (F3); el resto, en la página de PC.
+    await notifyHandoff([entry.authorId], {
       type: NP_ARRIVED,
       title: `${entry.descriptions.length === 1 ? "Llegó" : "Llegaron"} a faena: ${what} · ${entry.code}`,
       body: `${entry.worksiteName} · ${entry.descriptions.join("; ")}. Ya está en la bodega de la faena.`,
@@ -146,6 +162,7 @@ export async function notifyPartsNoteLinesArrived(notice: PartsNoteArrivedNotice
       entityId: noteId,
       entityHref: `/mantencion/notas-pedido/${noteId}`,
       dedupeKey: `mant-np-arrived:${noteId}:${notice.receiptId}`,
+      appHref: mantAppNotesHref(),
     })
   }
 }
@@ -187,13 +204,15 @@ export async function notifyPartsNoteStatusChanged(noteIds: readonly string[], n
     const text = STATUS_NOTICES[event.toStatus]
     if (!text || event.actorUserId === note.authorId) continue
     if (now - new Date(event.createdAt).getTime() > STATUS_NOTICE_FRESH_MS) continue
-    await notifyManyUser([note.authorId], {
+    // Quien tiene la app conectada lo abre ahí (F3): su OT o «Mis notas»; el resto, en la página de PC.
+    await notifyHandoff([note.authorId], {
       type: NP_STATUS,
       ...text({ code: note.code, reason: event.reason }),
       entityType: "mant_parts_note",
       entityId: noteId,
       entityHref: note.workOrderId ? `/mantencion/ot/${note.workOrderId}` : `/mantencion/notas-pedido/${noteId}`,
       dedupeKey: `mant-np-status:${event.id}`,
+      appHref: await authorAppHref(note.workOrderId, note.authorId),
     })
   }
 }

@@ -69,6 +69,8 @@ const run = (itemId: string, overrides: Partial<Parameters<typeof markItemUnavai
   markItemUnavailable({ itemId, reason: REASON, actor, scope: "all", ...overrides })
 
 beforeEach(async () => {
+  // Los avisos de un test que no los esperó (salen después del commit) terminan aquí, antes de vaciar usuarios y faenas.
+  await Promise.allSettled(pending)
   notified.length = 0
   pending.length = 0
   // Los eventos de la nota son sólo de inserción (sin DELETE): se vacía por TRUNCATE en cascada.
@@ -223,6 +225,24 @@ describe("«No se consigue»", () => {
     const { notifyPartsNoteItemRejected } = await import("@/lib/services/mantencion/parts-notes/notifications")
     await notifyPartsNoteItemRejected({ noteId: "np-1", noteItemId: "npi-1", code: "NP-2026-0007", workOrderId: null, description: "Filtro", reason: "motivo largo", authorUserId: AUTOR, actorUserId: JEFE })
     expect(notified.at(-1)!.input.dedupeKey).toBe("mant-np:npi-1:rejected")
+  })
+
+  it("el aviso de rechazo abre en la app si el autor la tiene conectada, y en la página de PC si no (F3)", async () => {
+    const { notifyPartsNoteItemRejected } = await import("@/lib/services/mantencion/parts-notes/notifications")
+    const notice = { noteId: "np-1", noteItemId: "npi-1", code: "NP-2026-0007", workOrderId: null, description: "Filtro", reason: "motivo largo", authorUserId: AUTOR, actorUserId: JEFE }
+    await notifyPartsNoteItemRejected(notice)
+    expect(notified.at(-1)!.input.entityHref).toBe("/mantencion/notas-pedido/np-1")
+
+    await inMemoryDb.insert(schema.mantDeviceCredentials).values({
+      id: "cred-autor", userId: AUTOR, deviceId: "dev-autor", tokenHash: "hash-autor", expiresAt: new Date(Date.now() + 10 * 86_400_000).toISOString(),
+    })
+    try {
+      await notifyPartsNoteItemRejected({ ...notice, dedupeKey: "mant-np:npi-1:rejected:con-app" })
+      expect(notified.at(-1)!.input).toMatchObject({ entityHref: "/m/mantencion?notas=1", dedupeKey: "mant-np:npi-1:rejected:con-app" })
+      expect(notified.at(-1)!.userIds).toEqual([AUTOR])
+    } finally {
+      await inMemoryDb.delete(schema.mantDeviceCredentials).where(eq(schema.mantDeviceCredentials.id, "cred-autor"))
+    }
   })
 
   it("si quien pidió la solicitud es también jefatura, recibe un solo aviso", async () => {
