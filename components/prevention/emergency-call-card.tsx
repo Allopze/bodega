@@ -27,6 +27,25 @@ function telHref(phone: string) {
   return `tel:${phone.replace(/[^\d+]/g, "")}`
 }
 
+/**
+ * F101: quien entra al expediente como integrante del Comité Paritario no hace el aviso por teléfono (no registra los
+ * avisos legales): la tarjeta roja, entera, le empujaba «Tu parte» bajo el pliegue. Para esa vista la tarjeta queda
+ * plegada en una línea, y sigue a un toque. Sin hooks, igual que la tarjeta: `<details>` nativo.
+ */
+export function FoldedEmergencyCallCard({ preventionPhone, className }: Pick<EmergencyCallCardProps, "preventionPhone" | "className">) {
+  return (
+    <details className={cn("rounded-[var(--radius-lg)] border border-[var(--color-danger-line)] bg-[var(--color-danger-tint)]", className)}>
+      <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-2 px-4 text-sm font-semibold text-[var(--color-danger-ink)]">
+        Ver avisos legales
+        <span className="font-normal">· accidente grave o fatal: el aviso por teléfono a la autoridad sigue pendiente</span>
+      </summary>
+      <div className="px-2 pb-2">
+        <EmergencyCallCard variant="detail" preventionPhone={preventionPhone} />
+      </div>
+    </details>
+  )
+}
+
 export function EmergencyCallCard({ preventionPhone, variant = "report", className }: EmergencyCallCardProps) {
   const title =
     variant === "detail"

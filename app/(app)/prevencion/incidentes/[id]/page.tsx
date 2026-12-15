@@ -30,7 +30,7 @@ import {
   suspensionLabel,
   type NotificationChannel,
 } from "@/lib/prevention/incidents"
-import { EmergencyCallCard } from "@/components/prevention/emergency-call-card"
+import { EmergencyCallCard, FoldedEmergencyCallCard } from "@/components/prevention/emergency-call-card"
 import { getPreventionCompanyProfile } from "@/lib/services/system-settings"
 import {
   getPreventionIncidentDetail,
@@ -207,6 +207,13 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
   // `toISOString()` medía en UTC y después de las 20:00 sumaba un día.
   const defaultTargetDate = addDaysToPlainDate(todayInChile(incident.updatedAt), 7)
 
+  // IR-9: quien entra como integrante del Comité Paritario abre en su parte (etapa 7) y no trabaja las etapas 1 a 6.
+  const committeeView = isCommitteeMemberView({
+    roles: session.user.roles ?? [],
+    canTriage: can(session, "prevention:incidents:triage"),
+    canReviewQuality: can(session, "prevention:incidents:review_quality"),
+  })
+
   return (
     <PageContainer width="workbench">
       <Re20PwaRegister />
@@ -227,7 +234,7 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
           <p className="text-xs text-[var(--color-text-subtle)]">Código anterior: {incident.legacyCode}</p>
         )}
         {/* INC-01: grave o fatal con aviso a la autoridad pendiente: qué hacer y a quién llamar, arriba de todo. */}
-        {pendingImmediateNotice && <EmergencyCallCard variant="detail" preventionPhone={preventionPhone} />}
+        {pendingImmediateNotice && !committeeView && <EmergencyCallCard variant="detail" preventionPhone={preventionPhone} />}
         <section className={cn(cardSurface(), "grid gap-4 p-4 md:grid-cols-2 lg:grid-cols-4")}>
           <div><p className="text-eyebrow">Estado</p><MetaBadge meta={{ label: `${INCIDENT_STATUS_LABELS[incident.status as IncidentStatus] ?? incident.status}`, variant: incidentStatusBadgeVariant(incident.status) }} className="mt-2" /></div>
           <div><p className="text-eyebrow">Ocurrencia</p><p className="mt-2 text-sm font-medium">{dateTime(incident.occurredAt)}</p></div>
@@ -297,12 +304,11 @@ export default async function IncidentDetailPage({ params, searchParams }: PageP
           capa={bundle.capa.map((item) => ({ id: item.id, code: item.code, status: item.status }))}
           initialPurpose={query.purpose ?? ""}
           initialStage={query.etapa ?? null}
-          committeeView={isCommitteeMemberView({
-            roles: session.user.roles ?? [],
-            canTriage: can(session, "prevention:incidents:triage"),
-            canReviewQuality: can(session, "prevention:incidents:review_quality"),
-          })}
+          committeeView={committeeView}
         />
+
+        {/* F101: al integrante del Comité (que no hace el aviso por teléfono) la tarjeta roja no le tapa «Tu parte»: queda plegada. */}
+        {pendingImmediateNotice && committeeView && <FoldedEmergencyCallCard preventionPhone={preventionPhone} />}
 
         <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(18rem,0.55fr)]">
           <div className="space-y-5">
