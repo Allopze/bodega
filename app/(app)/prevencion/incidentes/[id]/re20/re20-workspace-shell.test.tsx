@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { DEFAULT_RE20_SLA_POLICY } from "@/lib/prevention/incidents"
 import type { Re20WorkspaceProps } from "./types"
@@ -179,6 +179,35 @@ describe("Re20WorkspaceShell", () => {
       expect(screen.getByText(/las etapas 1 a 5 ya no se pueden modificar/)).toBeTruthy()
       expect(screen.getByText(/La difusión \(etapa 6\) y el seguimiento de las medidas \(etapa 7\) siguen abiertos/)).toBeTruthy()
       expect(screen.queryByRole("button", { name: "Guardar" })).toBeNull()
+    })
+
+    // La línea de M15 vive en su propio párrafo dentro del aviso «Caso cerrado».
+    const unrecordedLine = () => screen.queryByText(/Al cerrar el caso quedaron sin registrar/)?.textContent ?? null
+
+    it("dice qué etapas del 1 al 5 quedaron sin registrar al cerrar, sin tocar el estado del caso (M15)", () => {
+      render(<Re20WorkspaceShell {...closedProps()} />)
+      expect(unrecordedLine()).toBe("Al cerrar el caso quedaron sin registrar: 1. Aviso y preliminar, 2. Declaraciones, 3. DIAT, 4. Investigación, 5. Revisión de calidad. Esas etapas ya no se completan en el expediente.")
+      // La difusión y el seguimiento siguen abiertos: no son «sin registrar».
+      expect(unrecordedLine()).not.toContain("Difusión")
+      expect(unrecordedLine()).not.toContain("Seguimiento")
+    })
+
+    it("una etapa que sí se terminó no se lista; un caso abierto no dice nada de esto", () => {
+      const done = (id: string, label: string) => ({ id, sheet: "S", label, status: "completed", completedAt: "2026-10-20T12:00:00.000Z" })
+      const tasks = [done("notify", "Aviso"), done("preliminary_report", "Preliminar"), done("diat", "DIAT")]
+      render(<Re20WorkspaceShell {...closedProps({ workspace: { version: 2, data: { tasks }, updatedAt: "2026-10-20T11:00:00.000Z" } })} />)
+      expect(unrecordedLine()).toContain("quedaron sin registrar: 2. Declaraciones, 4. Investigación, 5. Revisión de calidad.")
+      expect(unrecordedLine()).not.toContain("1. Aviso y preliminar")
+      expect(unrecordedLine()).not.toContain("3. DIAT")
+      cleanup()
+      render(<Re20WorkspaceShell {...props()} />)
+      expect(unrecordedLine()).toBeNull()
+    })
+
+    it("un expediente anterior al RE-20, con su investigación en el módulo anterior, no dice que quedó todo sin registrar", () => {
+      const legacy = { methodology: "Árbol de causas", preliminaryReportText: "Informe", preliminaryReportAt: null, conclusions: "Conclusión", immediateCauses: [], basicCauses: [], organizationalCauses: [] }
+      render(<Re20WorkspaceShell {...closedProps({ legacyInvestigation: legacy })} />)
+      expect(unrecordedLine()).toBeNull()
     })
 
     it("sin permiso para investigar el caso cerrado queda de solo lectura, como antes", () => {
