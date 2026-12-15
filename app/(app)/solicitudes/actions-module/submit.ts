@@ -8,7 +8,7 @@ import { can, canAccessWorksite, requireAuth } from "@/lib/auth/can"
 import { notifyManyUser, getUserIdsWithPermission, notifyAfterCommit } from "@/lib/services/notifications"
 import { type ActionState, type RequestFormData } from "@/lib/validation/operations"
 import { logger } from "@/lib/logger"
-import { isRequestType, permissionForRequestType, QUOTATION_TYPES, type RequestType } from "@/lib/request-types"
+import { approverHrefForRequest, isRequestType, permissionForRequestType, QUOTATION_TYPES, type RequestType } from "@/lib/request-types"
 import { submitRepuestoRequest } from "@/lib/services/repuestos"
 import { submitServiceRequest } from "@/lib/services/servicios"
 import { createSubmittedRequest } from "@/lib/services/requests-draft"
@@ -72,7 +72,8 @@ function notifyApprovers(args: {
       body:       `${args.actor} envió una solicitud con ${args.itemCount} ítem${args.itemCount !== 1 ? "s" : ""}`,
       entityType: "purchase_request",
       entityId:   args.requestId,
-      entityHref: `/solicitudes/${args.requestId}`,
+      // F65: quien aprueba EPP/otro llega a la pantalla donde puede aprobar, no al detalle.
+      entityHref: approverHrefForRequest(args.requestType, args.requestId),
     }),
   ))
 }
