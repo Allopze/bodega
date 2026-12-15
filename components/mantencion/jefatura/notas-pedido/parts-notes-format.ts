@@ -9,6 +9,7 @@ import { isCivilDate } from "@/lib/validation/dates"
 import type { Permission } from "@/modules/permissions"
 import { formatDateRelative, formatQty } from "@/lib/utils"
 import { IN_FAENA_STAGE_TEXT, LINE_STAGE_TEXT, LINE_STAGE_TONE, PARTIAL_ARRIVAL_TEXT } from "@/lib/mantencion/parts-note-status"
+import { noteDeliveryText } from "@/lib/mantencion/parts-note-delivery"
 import { parseQuantity } from "@/lib/mantencion/quantity"
 import { toCents } from "@/lib/stock/quantity"
 import { REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
@@ -317,6 +318,15 @@ export function chargesText(charges: readonly string[], shown = 2): string {
 export function ageText(createdAt: string, now: Date = new Date()): string {
   const text = formatDateRelative(createdAt, now)
   return text === "—" ? text : text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+/**
+ * Cuándo llega lo que falta de una nota en curso (M13), con la misma frase de la app del mecánico: «Llega el 18-12-2026» con la fecha
+ * de la OC; con la nota en compra (o con una parte llegada) y sin fecha, «Sin fecha de llegada todavía». Una nota cerrada, rechazada
+ * o anulada ya no espera nada, y en los demás estados (aún no se compra) no hay nada que decir: `null`.
+ */
+export function arrivalText(note: { status: PartsNoteStatus; estimatedDelivery: string | null }, now: number = Date.now()): string | null {
+  return isPartsNoteOpen(note.status) ? noteDeliveryText({ state: note.status, estimatedDelivery: note.estimatedDelivery }, now) : null
 }
 
 // ── Etapa de una línea ───────────────────────────────────────────────────────

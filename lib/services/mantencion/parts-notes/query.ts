@@ -11,6 +11,7 @@ import type { NoteItemResolution, PartsNoteDetail, PartsNoteDetailLine, PartsNot
 import { canSeeNote, inWorksiteScope, NP_PERMISSIONS, noteVisibility, stockWorksiteOf } from "./access"
 import { loadNoteEvents } from "./history"
 import { isImportedClosedNote, loadLineStates, loadPurchases } from "./lines"
+import { estimatedDeliveryOfNotes } from "./overview"
 import { allowedNoteActions, voidBlockerOf, type VoidBlocker } from "./transitions"
 
 export { listPartsNotes, type PartsNotesList } from "./inbox"
@@ -165,6 +166,8 @@ export async function getPartsNote(viewer: MantViewer, noteId: string): Promise<
     quantity: Number(item.quantity),
     importedClosed: isImportedClosedNote(note),
   })))
+  // M13: cuándo llega lo que falta (la OC viva más próxima), la misma cuenta que la app del mecánico.
+  const estimatedDelivery = (await estimatedDeliveryOfNotes(items.map((item) => ({ id: item.id, noteId, quantity: Number(item.quantity) })), states)).get(noteId) ?? null
   // Lo que se puede sacar de bodega es lo de la faena que abastece la NP: la de ejecución de la OT, la del equipo hoy, o la de la NP.
   const stockWorksiteId = stockWorksiteOf({ executionWorksiteId: note.executionWorksiteId, vehicleWorksiteId: note.vehicleWorksiteId, worksiteId: note.worksiteId })
   // Repuesto efectivo de cada línea: el elegido o, si llegó por una compra sin elegirlo, el de la reserva que la atendió.
@@ -242,6 +245,7 @@ export async function getPartsNote(viewer: MantViewer, noteId: string): Promise<
     status: note.status as PartsNoteStatus,
     // El último evento dice desde cuándo está en este estado.
     statusSince: events.at(-1)?.createdAt ?? iso(note.createdAt),
+    estimatedDelivery,
     workOrderId: note.workOrderId,
     workOrderFolio: note.workOrderFolio,
     equipmentCode: note.equipmentCode ?? "",

@@ -14,7 +14,7 @@ import { NoteHistory } from "./note-history"
 import { NotePeopleLine } from "./note-people-line"
 import { NoteLineActions } from "./note-line-actions"
 import { NotePriorityFlag, NoteStatusBadge } from "./note-status-badge"
-import { ageText, isNotePending, lineActionsCoveredByHeader, quantityWithUnit, stageMeta } from "./parts-notes-format"
+import { ageText, arrivalText, isNotePending, lineActionsCoveredByHeader, quantityWithUnit, stageMeta } from "./parts-notes-format"
 import { isPartsNoteOpen } from "@/lib/mantencion/contracts"
 
 /** La nota con lo que impide anularla (`getPartsNote`): sólo quien puede anular recibe `voidBlocker` distinto de `null`. */
@@ -179,6 +179,7 @@ export function PartsNoteDetailView({ note, buyHref, canOpenWorkOrder, canOpenRe
   // En espera las líneas no se resuelven (el servidor lo rechaza): se acepta primero. Quien sólo compra ve únicamente «Comprar».
   const canAct = open && note.status !== "en_espera" && (note.canManage || note.canBuy || note.canApprove)
   const inHeader = lineActionsCoveredByHeader(pendingLines, note.actions)
+  const arrival = arrivalText(note)
   return (
     <div className="flex flex-col gap-4">
       {/* Quién pide y la última acción del historial, justo bajo el título de la página. */}
@@ -204,6 +205,8 @@ export function PartsNoteDetailView({ note, buyHref, canOpenWorkOrder, canOpenRe
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <NoteStatusBadge status={note.status} />
                 <span className="text-xs text-[var(--color-text-muted)]" title={formatDateTime(note.statusSince)}>{ageText(note.statusSince)}</span>
+                {/* M13: con fecha, destacada; sin ella, en tono de ayuda: avisa que todavía no se sabe, no que todo va bien. */}
+                {arrival && <span className={note.estimatedDelivery ? "text-xs font-medium text-[var(--color-text)]" : "text-xs text-[var(--color-text-muted)]"}>{arrival}</span>}
               </span>
             )}
           />

@@ -1,6 +1,6 @@
 import { isPartsNoteOpen, type CatalogPartsNote, type CatalogPartsNoteLine, type MantCatalog, type PartsNoteStatus } from "../contracts"
 import { civilDaysBetween } from "@/lib/expiry"
-import { formatDate, todayInChile } from "@/lib/utils"
+import { todayInChile } from "@/lib/utils"
 import { NOTE_STATUS_DETAIL, NOTE_STATUS_TEXT, NOTE_STATUS_TONE, type NoteStatusTone } from "../parts-note-status"
 import { equipmentLabel } from "./fleet-view"
 import { SYNC_LABEL } from "./sync-labels"
@@ -225,32 +225,8 @@ export function splitMyNotes(notes: readonly MyNote[]): { open: MyNote[]; closed
   return { open: notes.filter((note) => note.open), closed: notes.filter((note) => !note.open) }
 }
 
-/**
- * Cuándo llega lo que falta: «Llega el 18-12-2026», «Llega hoy» o, si la fecha ya pasó, «Se esperaba el 10-12-2026». Nunca
- * promete lo que no sabe: sin fecha de compra devuelve `null` y la tarjeta no dice nada.
- */
-export function deliveryText(estimatedDelivery: string | null, now: number): string | null {
-  if (!estimatedDelivery) return null
-  const days = civilDaysBetween(todayInChile(new Date(now)), estimatedDelivery)
-  if (Number.isNaN(days)) return null
-  if (days === 0) return "Llega hoy"
-  return days > 0 ? `Llega el ${formatDate(estimatedDelivery)}` : `Se esperaba el ${formatDate(estimatedDelivery)}`
-}
-
-/** Lo que la tarjeta dice mientras una nota espera su compra y ninguna OC trae fecha: no es un silencio, es «todavía no se sabe». */
-export const NO_DELIVERY_DATE_TEXT = "Sin fecha de llegada todavía"
-
-/** Estados en que la nota espera que llegue algo comprado: ahí el mecánico quiere saber cuándo. */
-const WAITING_FOR_ARRIVAL: ReadonlySet<MyNoteState> = new Set<MyNoteState>(["en_compra", "recibida_parcial"])
-
-/**
- * La línea de llegada de una nota en curso (M13): la fecha de `deliveryText` si la compra emitida trae una; con la nota en compra
- * (o con una parte ya llegada) y sin fecha, «Sin fecha de llegada todavía», para que el mecánico sepa que no es que la app no
- * la muestre sino que todavía no se la han dado. En los demás estados (pedido, aceptada, en espera…) nada que decir: aún no se compra.
- */
-export function noteDeliveryText(note: Pick<MyNote, "state" | "estimatedDelivery">, now: number): string | null {
-  return deliveryText(note.estimatedDelivery, now) ?? (WAITING_FOR_ARRIVAL.has(note.state) ? NO_DELIVERY_DATE_TEXT : null)
-}
+// El texto de «cuándo llega» es el mismo en la app, en la ficha de la nota y en «Mis pendientes» (M13): vive en un módulo común.
+export { deliveryText, NO_DELIVERY_DATE_TEXT, noteDeliveryText } from "../parts-note-delivery"
 
 /** «Desde hace 3 días» / «Desde ayer» / «Desde hoy» en su estado actual (días civiles de Chile); `null` sin dato. */
 export function statusSinceText(statusSince: string | null, now: number): string | null {

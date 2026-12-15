@@ -417,6 +417,21 @@ describe("escalamiento: la fila sube al jefe cuando el nivel más cercano no exi
     await insertNote({ id: "np-fu-evento", code: "NP-FU-0006", ...base, status: "en_compra", stopped: true, createdAt: daysAgo(10) })
     // Esta nota lleva 10 días creada, pero pasó a «En compra» hoy: la antigüedad cuenta desde el último cambio de estado.
     await testDb.insert(schema.mantPartsNoteEvents).values({ id: "ev-fu-1", noteId: "np-fu-evento", kind: "transicion", fromStatus: "en_gestion", toStatus: "en_compra", actorUserId: IDS.jefe })
+    // M13: la compra de la línea de la nota vieja está en una OC enviada con entrega estimada; la nota parcial no tiene ninguna OC.
+    const nowText = new Date().toISOString()
+    await testDb.insert(schema.suppliers).values({ id: "sup-fu", name: "Repuestos del Sur", isActive: true, createdAt: nowText, updatedAt: nowText })
+    await testDb.insert(schema.purchaseRequests).values({
+      id: "req-fu", code: "REP-FU-0001", worksiteId: IDS.wsBio, requesterId: IDS.jefe, requestType: "repuestos", urgency: "normal", status: "in_purchasing", createdAt: nowText, updatedAt: nowText,
+    })
+    await testDb.insert(schema.purchaseRequestItems).values({
+      id: "ri-fu", requestId: "req-fu", productNameFree: "Repuesto 1", quantity: 1, unitOfMeasure: "unidad", status: "in_purchase_order", partsNoteItemId: "np-fu-vieja-l0", createdAt: nowText, updatedAt: nowText,
+    })
+    await testDb.insert(schema.purchaseOrders).values({
+      id: "oc-fu", code: "OC-FU-0001", worksiteId: IDS.wsBio, supplierId: "sup-fu", createdBy: IDS.jefe, status: "sent", estimatedDelivery: "2099-12-18", createdAt: nowText, updatedAt: nowText,
+    })
+    await testDb.insert(schema.purchaseOrderItems).values({
+      id: "oci-fu", purchaseOrderId: "oc-fu", requestItemId: "ri-fu", productNameFree: "Repuesto 1", quantity: 1, unitOfMeasure: "unidad", unitPrice: 1000, subtotal: 1000, status: "issued",
+    })
     try {
       const followUps = async (userId: string) => mantencion((await queueOf(userId)).items).filter((item) => item.actionKey === "follow_up")
       const rows = await followUps(IDS.jefe)
@@ -424,9 +439,10 @@ describe("escalamiento: la fila sube al jefe cuando el nivel más cercano no exi
       const byId = Object.fromEntries(rows.map((item) => [item.sourceId, item]))
       expect(byId["np-fu-vieja"]).toMatchObject({
         sourceType: "mant_parts_note", title: "Seguimiento de repuestos de KA-135", code: "NP-FU-0001", priority: "high", status: "en_compra", statusLabel: "En compra",
-        ctaLabel: "Dar seguimiento", subtitle: `OT ${FOLIO("taller-bio")} · equipo detenido · En compra desde hace 10 días`, href: "/mantencion/notas-pedido/np-fu-vieja", worksiteName: "Biodiversa",
+        ctaLabel: "Dar seguimiento", subtitle: `OT ${FOLIO("taller-bio")} · equipo detenido · En compra desde hace 10 días · Llega el 18-12-2099`, href: "/mantencion/notas-pedido/np-fu-vieja", worksiteName: "Biodiversa",
       })
-      expect(byId["np-fu-parcial"]).toMatchObject({ statusLabel: "Llegó una parte", subtitle: `OT ${FOLIO("taller-bio")} · equipo detenido · Llegó una parte desde hace 5 días` })
+      // M13: con la OC con fecha, la fila dice cuándo llega; sin ninguna OC con fecha, dice que todavía no se sabe.
+      expect(byId["np-fu-parcial"]).toMatchObject({ statusLabel: "Llegó una parte", subtitle: `OT ${FOLIO("taller-bio")} · equipo detenido · Llegó una parte desde hace 5 días · Sin fecha de llegada todavía` })
       // Un seguimiento sólo le llega a quien resuelve notas: ni supervisor, ni administrador de contrato, ni el mecánico que la pidió.
       for (const userId of [IDS.supBio, IDS.adminBio, IDS.mecBio]) expect(await followUps(userId), userId).toEqual([])
       await expectActionable(IDS.jefe)
@@ -438,6 +454,11 @@ describe("escalamiento: la fila sube al jefe cuando el nivel más cercano no exi
       const ids = ["np-fu-vieja", "np-fu-parcial", "np-fu-reciente", "np-fu-sin-detener", "np-fu-cerrada", "np-fu-evento"]
       // El historial es de sólo añadir: se limpia con el mismo ayudante que usan las suites de notas (la fixture no deja otros eventos).
       await clearNoteHistory(testDb)
+      await testDb.delete(schema.purchaseOrderItems).where(eq(schema.purchaseOrderItems.id, "oci-fu"))
+      await testDb.delete(schema.purchaseOrders).where(eq(schema.purchaseOrders.id, "oc-fu"))
+      await testDb.delete(schema.purchaseRequestItems).where(eq(schema.purchaseRequestItems.id, "ri-fu"))
+      await testDb.delete(schema.purchaseRequests).where(eq(schema.purchaseRequests.id, "req-fu"))
+      await testDb.delete(schema.suppliers).where(eq(schema.suppliers.id, "sup-fu"))
       await testDb.delete(schema.mantPartsNoteItems).where(inArray(schema.mantPartsNoteItems.noteId, ids))
       await testDb.delete(schema.mantPartsNotes).where(inArray(schema.mantPartsNotes.id, ids))
     }

@@ -37,6 +37,25 @@ describe("PartsNoteDetailView: cabecera", () => {
     expect(header.getByText("Equipo detenido")).toBeTruthy()
   })
 
+  it("M13: una nota en compra dice cuándo llega con la fecha de la OC, o «Sin fecha de llegada todavía»; el resto de los estados no dice nada", () => {
+    view({ note: noteDetail({ status: "en_compra", estimatedDelivery: "2099-12-18" }) })
+    expect(screen.getByText("Llega el 18-12-2099")).toBeTruthy()
+    expect(screen.queryByText("Sin fecha de llegada todavía")).toBeNull()
+    cleanup()
+    view({ note: noteDetail({ status: "recibida_parcial", estimatedDelivery: null }) })
+    expect(screen.getByText("Sin fecha de llegada todavía")).toBeTruthy()
+    cleanup()
+    // Una fecha que ya pasó no promete: dice «Se esperaba…».
+    view({ note: noteDetail({ status: "en_compra", estimatedDelivery: "2020-01-05" }) })
+    expect(screen.getByText("Se esperaba el 05-01-2020")).toBeTruthy()
+    // Aún no se compra, o ya terminó: nada que decir.
+    for (const status of ["enviada", "aceptada", "en_espera", "cerrada", "anulada"] as const) {
+      cleanup()
+      view({ note: noteDetail({ status, estimatedDelivery: status === "cerrada" ? "2099-12-18" : null }) })
+      expect(screen.queryByText(/Llega el|Sin fecha de llegada|Se esperaba/), status).toBeNull()
+    }
+  })
+
   it("las dos tarjetas se llaman «Datos de la nota» y «Líneas de la nota», sin descripciones que repitan los botones", () => {
     view()
     expect(screen.getByRole("heading", { name: "Datos de la nota" })).toBeTruthy()

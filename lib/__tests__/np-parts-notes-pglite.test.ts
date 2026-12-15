@@ -950,6 +950,33 @@ describe("detalle de la NP: etapa, llegado, usado, compras y libre en la faena",
     expect((await query.listPartsNotes(jefe, { tab: "por_revisar", page: 1, pageSize: 25 })).rows.map((item) => item.id)).not.toContain(note.noteId)
     expect((await query.listPartsNotes(jefe, { tab: "cerradas", page: 1, pageSize: 25 })).rows.map((item) => item.id)).not.toContain(note.noteId)
   })
+
+  it("el detalle dice cuándo llega lo que falta: la fecha más próxima de las OC vivas; una fecha en texto libre no cuenta (M13)", async () => {
+    const jefe = await viewerOf(IDS.jefe)
+    const note = await createNote(IDS.mecBio, OT.a, {
+      lines: ["uno", "dos"].map((name) => ({ description: `Repuesto ${name}`, quantity: 2, unitOfMeasure: "unidad", partNumber: null, productId: null })),
+    })
+    const [first, second] = note.itemIds as [string, string]
+    const near = await insertPurchase({ noteItemId: first, workOrderId: OT.a, itemStatus: "in_purchase_order", withOrder: true })
+    const far = await insertPurchase({ noteItemId: second, workOrderId: OT.a, itemStatus: "in_purchase_order", withOrder: true })
+    for (const itemId of note.itemIds) await markInPurchase(itemId)
+    const estimateOf = async () => (await query.getPartsNote(jefe, note.noteId))!.estimatedDelivery
+    const setDelivery = (orderCode: string | null, estimatedDelivery: string) =>
+      testDb.update(schema.purchaseOrders).set({ estimatedDelivery }).where(eq(schema.purchaseOrders.code, orderCode!))
+
+    // Ninguna OC trae fecha: no hay nada que decir (la pantalla escribe «Sin fecha de llegada todavía»).
+    expect(await estimateOf()).toBeNull()
+    await setDelivery(far.orderCode, "2099-12-30")
+    expect(await estimateOf()).toBe("2099-12-30")
+    await setDelivery(near.orderCode, "2099-12-18")
+    expect(await estimateOf()).toBe("2099-12-18")
+    // `estimated_delivery` es texto libre: lo que no es una fecha `YYYY-MM-DD` no cuenta.
+    await setDelivery(near.orderCode, "la próxima semana")
+    expect(await estimateOf()).toBe("2099-12-30")
+    // Una OC ya recibida no promete nada: sin fecha vigente vuelve a null.
+    await testDb.update(schema.purchaseOrders).set({ status: "received" }).where(eq(schema.purchaseOrders.code, far.orderCode!))
+    expect(await estimateOf()).toBeNull()
+  })
 })
 
 describe("prellenado de la solicitud de repuestos", () => {
