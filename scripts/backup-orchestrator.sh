@@ -332,7 +332,7 @@ ENV_WHITELIST=(
   # cifradas viven en system_settings y viajan en el dump PG). Mismo caso que
   # Copec: sin ellas un restore se queda sin acceso al WebDAV.
   SST_STORAGE_BACKEND CLOUDREVE_BASE_URL CLOUDREVE_USERNAME CLOUDREVE_PASSWORD
-  CLOUDREVE_SST_PATH CLOUDREVE_REQUEST_TIMEOUT_MS
+  CLOUDREVE_SST_PATH CLOUDREVE_REQUEST_TIMEOUT_MS CLOUDREVE_INTERNAL_BASE_URL
   # Llave que habilita archivar documentos generados en Cloudreve: un restore
   # en producción debe quedar con el archivado habilitado igual que antes.
   GENERATED_DOCS_ARCHIVE_ENABLED

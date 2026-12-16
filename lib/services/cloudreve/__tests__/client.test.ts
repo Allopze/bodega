@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mockFetch = vi.hoisted(() => vi.fn())
 
@@ -84,6 +84,55 @@ describe("cloudreve WebDAV client", () => {
     const [url, init] = mockFetch.mock.calls[0] as [URL, RequestInit]
     expect(init.method).toBe("GET")
     expect(url.href).toBe("https://cloudreve.example.test/dav/storage/sst-documents/abc.pdf")
+  })
+
+  describe("CLOUDREVE_INTERNAL_BASE_URL", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    it("sends WebDAV traffic to the internal address instead of the public one", async () => {
+      vi.stubEnv("CLOUDREVE_INTERNAL_BASE_URL", "http://host.docker.internal:5212")
+      mockFetch.mockResolvedValueOnce(jsonResponse(200))
+      await putCloudreveFile("storage/sst-documents/abc.pdf", Buffer.from("pdf"))
+
+      const [url, init] = mockFetch.mock.calls[0] as [URL, RequestInit]
+      expect(url.href).toBe("http://host.docker.internal:5212/dav/storage/sst-documents/abc.pdf")
+      expect((init.headers as Record<string, string>).Authorization).toBe(
+        `Basic ${Buffer.from("bodega-sst:s3cret").toString("base64")}`,
+      )
+    })
+
+    it("also routes the backup snapshot folder through it", async () => {
+      vi.stubEnv("CLOUDREVE_INTERNAL_BASE_URL", "http://172.17.0.1:5212/")
+      mockFetch.mockResolvedValueOnce(new Response(
+        `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">`
+          + `<D:response><D:href>/dav/backups/plataforma/</D:href><D:propstat><D:prop><D:resourcetype><D:collection xmlns:D="DAV:"/></D:resourcetype></D:prop></D:propstat></D:response>`
+          + `<D:response><D:href>/dav/backups/plataforma/2026-12-16/</D:href><D:propstat><D:prop><D:resourcetype><D:collection xmlns:D="DAV:"/></D:resourcetype></D:prop></D:propstat></D:response>`
+          + `</D:multistatus>`,
+        { status: 207 },
+      ))
+
+      expect(await listCloudreveBackupDates("backups/plataforma")).toEqual(["2026-12-16"])
+      const [url] = mockFetch.mock.calls[0] as [URL]
+      expect(url.href).toBe("http://172.17.0.1:5212/dav/backups/plataforma/")
+    })
+
+    it("falls back to the stored base URL when blank", async () => {
+      vi.stubEnv("CLOUDREVE_INTERNAL_BASE_URL", "   ")
+      mockFetch.mockResolvedValueOnce(jsonResponse(200))
+      await putCloudreveFile("storage/sst-documents/abc.pdf", Buffer.from("pdf"))
+
+      const [url] = mockFetch.mock.calls[0] as [URL]
+      expect(url.href).toBe("https://cloudreve.example.test/dav/storage/sst-documents/abc.pdf")
+    })
+
+    it("names the env var when the internal address is invalid", async () => {
+      vi.stubEnv("CLOUDREVE_INTERNAL_BASE_URL", "host.docker.internal:5212")
+      await expect(putCloudreveFile("storage/sst-documents/abc.pdf", Buffer.from("pdf")))
+        .rejects.toThrow(/CLOUDREVE_INTERNAL_BASE_URL/)
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
   })
 
   it("rejects paths outside the SST space (anti-traversal)", async () => {
