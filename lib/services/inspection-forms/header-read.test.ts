@@ -46,6 +46,8 @@ describe("normalización de lo leído", () => {
     expect(normFecha("0212")).toEqual({ day: 2, month: 12 })
     expect(normFecha("M-12")).toEqual({ day: 11, month: 12 })
     expect(normFecha("O5-I2")).toEqual({ day: 5, month: 12 })
+    expect(normFecha("3011-26")).toEqual({ day: 30, month: 11 })
+    expect(normFecha("2026-11-30")).toBeNull()
     expect(normFecha("32-12")).toBeNull()
     expect(normFecha("null")).toBeNull()
     expect(normFecha("-")).toBeNull()

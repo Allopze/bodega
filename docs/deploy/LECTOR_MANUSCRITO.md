@@ -57,6 +57,37 @@ el repositorio porque tienen datos personales.
   `PAPER_READER_THREADS` por debajo del número de núcleos y mide antes de
   dejarlo así. Eso no se midió.
 
+### El encabezado con Claude Opus 5.5 alto (2026-12-16)
+
+Mismas 56 páginas, con una transcripción hecha de nuevo a mano antes de ver
+las respuestas, y con las reglas de la app: la flota de la faena, la ventana de
+fechas, el turno por inicial y los horómetros conocidos, simulados con las otras
+páginas y sus fechas. Tres datos dudosos también para una persona no se
+contaron.
+
+| Campo | Bien | Vacío y corresponde | Vacío, hay que teclear | Mal |
+| --- | --- | --- | --- | --- |
+| Fecha | 49 | 2 | 3 | 1 |
+| Equipo | 55 | 1 | 0 | 0 |
+| Turno | 22 | 34 | 0 | 0 |
+| Horómetro inicio | 53 | 2 | 1 | 0 |
+| Horómetro término | 41 | 12 | 1 | 0 |
+| **Total (277)** | **220 (79 %)** | **51 (18 %)** | **5 (2 %)** | **1 (0,4 %)** |
+
+- **«Vacío y corresponde»:** el papel no trae un valor válido. Puede ser un
+  turno en blanco, una «B» o un número en el renglón del turno, un término sin
+  escribir, o un horómetro o una fecha escritos con un error evidente (por
+  ejemplo, «04.11.26» en un papel del 03-12).
+- **Lectura cruda:** los horómetros salieron exactos (98 de 98). El código del
+  equipo salió exacto en 45 de 55, y las reglas lo dejan bien en las 55 con la
+  flota de la faena y los horómetros conocidos.
+- **El único error:** «20-10-26» leído donde el papel dice «30-10-26». Cae
+  dentro de la ventana de fechas, así que se propone.
+- **Tiempo y costo:** 66 s las 56 páginas, ≈US$0,53. Con el detalle, la página
+  completa cuesta unos US$0,03.
+- **Comparado con el local:** con Qwen3-VL-2B, el 2026-12-10, salieron 8 datos
+  propuestos mal (3 %) con otra transcripción. Con Opus alto sale 1 (0,4 %).
+
 ## Lo instala el deploy
 
 `npm run deploy:prod` lo deja andando sin pasos a mano. Al final, después de

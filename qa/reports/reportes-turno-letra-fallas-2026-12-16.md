@@ -151,13 +151,25 @@ Montaje:
   - Tokens y costo: 48 mil tokens de salida, ≈US$1,65.
   - Lee igual que alto, más lento y un 27 % más caro.
 
+## Encabezado con Claude Opus 5.5 alto (pedido del usuario)
+
+Se transcribió de nuevo el encabezado de las 56 páginas: la transcripción del 2026-12-10 se
+perdió con el scratchpad de esa sesión. Opus 5.5 alto lo leyó en 66 s, por ≈US$0,53, y se aplicaron
+las reglas de la app.
+
+- **Total sobre 277 datos:** 220 bien, 51 vacíos que corresponden (el papel no trae un valor
+  válido), 5 vacíos que hay que teclear y 1 mal («20-10» por «30-10»).
+- **Equipo y turno:** sin errores.
+- **Horómetros:** exactos en la lectura cruda, 98 de 98.
+- **Regla nueva de fecha:** se agregó «3011-26» (día y mes pegados). Antes se descartaba.
+
 ## Pendiente y riesgos
 
 - **El detalle no se midió con el modelo local (Qwen3-VL-2B).** Con Claude se midió arriba. Con el
   2B local, el texto libre y los nombres pueden llegar con más errores. Todo llega como propuesta
   con «Leído del papel: confírmalo con la foto».
-- El encabezado no se volvió a medir con Claude: sus reglas se calibraron con el modelo local el
-  2026-12-10.
+- El encabezado con Claude se midió con una transcripción nueva y las reglas calibradas con el
+  modelo local. No se recalibraron: con Opus alto dejan 1 error en 277.
 - Son **dos consultas por página**. Con el lector local, el tiempo de lectura casi se duplica; con
   un proveedor externo, el costo también. Con proveedor externo ahora sale el nombre del
   operador; el diálogo «Lector de letra» y `docs/deploy/LECTOR_MANUSCRITO.md` lo dicen.

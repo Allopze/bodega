@@ -117,7 +117,10 @@ export function normFecha(raw: string | null | undefined): { day: number; month:
   const groups = toDigits(text.replace(/(^|[^A-Za-z])[MmNn](?=[^A-Za-z]|$)/g, "$111")).match(/\d+/g)
   if (!groups) return null
   let day: number, month: number
-  if (groups.length >= 2) {
+  if (groups.length === 2 && groups[0]!.length === 4) {
+    // «3011-26»: día y mes pegados antes del año (medido 2026-12-16 con Claude Opus 5.5).
+    day = Number(groups[0]!.slice(0, 2)); month = Number(groups[0]!.slice(2, 4))
+  } else if (groups.length >= 2) {
     day = Number(groups[0]); month = Number(groups[1])
   } else if (groups[0]!.length >= 4) {
     day = Number(groups[0]!.slice(0, 2)); month = Number(groups[0]!.slice(2, 4))
