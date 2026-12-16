@@ -75,6 +75,10 @@ export default async function FleetReportSettingsPage() {
   const people: FleetReportPerson[] = [...candidates, ...missing]
 
   const summary = lastRun ? lastRunSummary(lastRun) : null
+  // A quién se puede mandar una prueba: quien no apagó los correos, y siempre uno mismo.
+  const previewOptions = candidates
+    .filter((person) => person.emailNotifications || person.id === session.user.id)
+    .map(({ id, name, email }) => ({ id, name, email }))
 
   return (
     <PageContainer>
@@ -87,7 +91,7 @@ export default async function FleetReportSettingsPage() {
           { label: "Parámetros de negocio" },
           { label: "Informe de flota" },
         ]}
-        actions={<FleetReportPreviewButton email={session.user.email ?? null} />}
+        actions={<FleetReportPreviewButton selfId={session.user.id} options={previewOptions} />}
       />
 
       <FleetReportSettingsForm
