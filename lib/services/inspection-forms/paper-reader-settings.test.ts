@@ -30,6 +30,19 @@ describe("lector de letra: configuración vigente", () => {
     expect(settingsFromValues(stored, { PAPER_READER_URL: "" }).config).not.toBeNull()
   })
 
+  it("con Anthropic y sin razonamiento elegido rige el recomendado: Claude Opus 5.5 alto", () => {
+    const stored = { ...EMPTY, provider: "anthropic", enabled: "true", anthropicApiKey: "sk-ant" }
+    expect(settingsFromValues(stored, ENV)).toMatchObject({
+      model: "claude-opus-5-5", effort: "high",
+      config: { provider: "anthropic", model: "claude-opus-5-5", effort: "high" },
+    })
+    // Lo que se elija explícitamente se respeta.
+    expect(settingsFromValues({ ...stored, effort: "medium" }, ENV).config).toMatchObject({ effort: "medium" })
+    // Command Code sigue con el del modelo: no todos sus modelos aceptan el parámetro.
+    const command = { ...EMPTY, provider: "commandcode", enabled: "true", commandcodeApiKey: "cc" }
+    expect(settingsFromValues(command, ENV).config).toMatchObject({ effort: "" })
+  })
+
   it("un proveedor externo sin su llave no lee; la llave del otro no sirve", () => {
     const stored = { ...EMPTY, provider: "commandcode", enabled: "true", anthropicApiKey: "sk-ant" }
     expect(settingsFromValues(stored, ENV)).toMatchObject({ provider: "commandcode", config: null })

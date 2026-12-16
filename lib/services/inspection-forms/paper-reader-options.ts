@@ -57,6 +57,23 @@ export const COMMANDCODE_READER_MODELS: readonly PaperReaderModelOption[] = [
   { id: "xiaomi/mimo-v2.6-flash", label: "MiMo V2.6 Flash" },
 ]
 
+/**
+ * El razonamiento que rige si nadie elige otro. Con la API de Anthropic, alto:
+ * medido el 2026-12-16 sobre las 56 páginas reales, Claude Opus 5.5 alto sacó
+ * las fallas exactas en las dos pasadas por un 5 % más que medio (el de omisión
+ * del modelo), y muy alto y máximo tardaron y costaron más sin leer mejor. Con
+ * Command Code, el del modelo: no todos sus modelos aceptan el parámetro.
+ */
+export const DEFAULT_READER_EFFORT: Record<Exclude<PaperReaderProvider, "local">, PaperReaderEffort> = {
+  anthropic: "high",
+  commandcode: "",
+}
+
+/** Los niveles que ofrece la pantalla: con Anthropic siempre uno explícito, sin «El del modelo». */
+export function readerEffortsFor(provider: PaperReaderProvider): readonly PaperReaderEffort[] {
+  return provider === "anthropic" ? PAPER_READER_EFFORTS.filter((effort) => effort !== "") : PAPER_READER_EFFORTS
+}
+
 export const DEFAULT_READER_MODEL: Record<Exclude<PaperReaderProvider, "local">, string> = {
   anthropic: "claude-opus-5-5",
   commandcode: "claude-opus-5-5",

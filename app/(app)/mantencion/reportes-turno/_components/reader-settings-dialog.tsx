@@ -10,11 +10,12 @@ import { OptionSelect } from "@/components/ui/option-select"
 import {
   ANTHROPIC_READER_MODELS,
   COMMANDCODE_READER_MODELS,
+  DEFAULT_READER_EFFORT,
   DEFAULT_READER_MODEL,
   PAPER_READER_EFFORT_LABEL,
-  PAPER_READER_EFFORTS,
   PAPER_READER_PROVIDER_LABEL,
   PAPER_READER_PROVIDERS,
+  readerEffortsFor,
   type PaperReaderModelOption,
   type PaperReaderProvider,
 } from "@/lib/services/inspection-forms/paper-reader-options"
@@ -101,7 +102,12 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
           id="lector-provider"
           name="provider"
           value={provider}
-          onValueChange={(value) => setProvider(value as PaperReaderProvider)}
+          onValueChange={(value) => {
+            const next = value as PaperReaderProvider
+            setProvider(next)
+            // Con Anthropic no hay «El del modelo»: parte en el recomendado (alto).
+            if (next === "anthropic" && effort === "") setEffort(DEFAULT_READER_EFFORT.anthropic)
+          }}
           options={PAPER_READER_PROVIDERS.map((value) => ({ value, label: PAPER_READER_PROVIDER_LABEL[value] }))}
         />
       </Field>
@@ -174,15 +180,17 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
         <Field
           label="Razonamiento"
           htmlFor="lector-effort"
-          helper={withOrigin(status, "effort", "Más razonamiento puede leer mejor la letra difícil, pero tarda y cuesta más.")}
+          helper={withOrigin(status, "effort", provider === "anthropic"
+            ? "Alto es el recomendado: con Claude Opus 5.5 leyó mejor los papeles reales que medio, casi al mismo costo. Muy alto y máximo tardan y cuestan más sin leer mejor."
+            : "Más razonamiento puede leer mejor la letra difícil, pero tarda y cuesta más.")}
         >
           <OptionSelect
             id="lector-effort"
             name="effort"
             value={effort}
             onValueChange={setEffort}
-            emptyLabel={PAPER_READER_EFFORT_LABEL[""]}
-            options={PAPER_READER_EFFORTS.filter(Boolean).map((value) => ({ value, label: PAPER_READER_EFFORT_LABEL[value] }))}
+            emptyLabel={provider === "anthropic" ? undefined : PAPER_READER_EFFORT_LABEL[""]}
+            options={readerEffortsFor(provider).filter(Boolean).map((value) => ({ value, label: PAPER_READER_EFFORT_LABEL[value] }))}
           />
         </Field>
       )}

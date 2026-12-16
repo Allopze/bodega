@@ -115,9 +115,12 @@ En **Mantención › Reportes de turno › Lector de letra** (botón visible só
   catálogo vivo de la cuenta (`/v1/models`), con búsqueda. Los modelos Claude
   (y los que el catálogo marque así) van por `/messages` con el SDK de
   Anthropic; el resto por `/chat/completions`.
-- **Razonamiento**: el del modelo, o bajo/medio/alto/muy alto/máximo
+- **Razonamiento**: bajo, medio, alto, muy alto o máximo
   (`output_config.effort` en Anthropic; `reasoning_effort` en
-  `/chat/completions`).
+  `/chat/completions`). Con Command Code también «el del modelo».
+- **Lo recomendado con Anthropic** (desde el 2026-12-16): Claude Opus 5.5 con
+  razonamiento alto. Es lo que rige si nadie elige otra cosa, y el diálogo lo
+  trae preseleccionado. Ver «Lo medido del detalle» más abajo.
 - **Lectura automática**: el interruptor de siempre.
 
 También se puede configurar en el `.env` del servidor (tabla de «Variables»).
@@ -312,7 +315,7 @@ guarda `provider`, `model` y la versión del recorte (`DETAIL_READER_VERSION`).
 | `PAPER_READER_MMPROJ` | `lector-manuscrito` | `mmproj-Qwen3VL-2B-Instruct-F16.gguf` | Proyector de visión en el volumen. |
 | `PAPER_READER_PROVIDER` | `app` | (vacío = `local`) | `local`, `anthropic` o `commandcode`. |
 | `PAPER_READER_AI_MODEL` | `app` | `claude-opus-5-5` | Modelo del lector externo. No confundir con `PAPER_READER_MODEL` (el GGUF local). |
-| `PAPER_READER_EFFORT` | `app` | (vacío = el del modelo) | `low`, `medium`, `high`, `xhigh` o `max`. |
+| `PAPER_READER_EFFORT` | `app` | (vacío = `high` con Anthropic; el del modelo con Command Code) | `low`, `medium`, `high`, `xhigh` o `max`. |
 | `PAPER_READER_ANTHROPIC_API_KEY` | `app` | — | Llave de la API de Anthropic. |
 | `PAPER_READER_COMMANDCODE_API_KEY` | `app` | — | Llave de Command Code. |
 | `PAPER_READER_MIN_FREE_MB` | quien corre el deploy | `4608` | Memoria disponible que exige el deploy para levantarlo. |

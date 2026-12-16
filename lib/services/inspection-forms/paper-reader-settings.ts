@@ -39,6 +39,7 @@ import {
 } from "@/lib/services/encrypted-settings"
 
 import {
+  DEFAULT_READER_EFFORT,
   DEFAULT_READER_MODEL,
   isPaperReaderEffort,
   isPaperReaderProvider,
@@ -113,7 +114,9 @@ export function settingsFromValues(values: Record<PaperReaderSettingField, strin
   const provider: PaperReaderProvider = isPaperReaderProvider(providerValue) ? providerValue : "local"
   const enabled = values.enabled.trim() !== "false"
   const effortValue = values.effort.trim()
-  const effort: PaperReaderEffort = isPaperReaderEffort(effortValue) ? effortValue : ""
+  const chosen: PaperReaderEffort = isPaperReaderEffort(effortValue) ? effortValue : ""
+  // Sin razonamiento elegido, el recomendado del proveedor (con Anthropic, alto).
+  const effort: PaperReaderEffort = provider === "local" ? chosen : chosen || DEFAULT_READER_EFFORT[provider]
   const model = provider === "local" ? "" : values.model.trim() || DEFAULT_READER_MODEL[provider]
 
   let config: PaperReaderConfig | null = null
