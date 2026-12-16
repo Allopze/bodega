@@ -638,4 +638,53 @@ describe("renderFleetDailyReport", () => {
     expect(text).not.toContain("<!doctype")
     expect(text).not.toContain("<div")
   })
+
+  it("omite del correo y de su resumen las secciones apagadas en /admin/parametros/flota", () => {
+    const model = { ...baseModel(), sections: { speeding: false, route: false, coverage: false } }
+    const { html, text } = renderFleetDailyReport(model, BASE_URL)
+
+    // «Excesos de velocidad» sigue como fila de «Alertas por tipo» del resumen operativo,
+    // que está encendido: se busca lo propio de la sección.
+    expect(html).not.toMatch(/>Excesos de velocidad<\/h2>/)
+    expect(text).not.toMatch(/^Excesos de velocidad$/m)
+    for (const part of [html, text]) {
+      expect(part).not.toContain("Equipos con más episodios de exceso")
+      expect(part).not.toContain("hueco máximo")
+      expect(part).not.toContain("Salida de ruta habitual")
+      expect(part).not.toContain("Sincronizaciones")
+      expect(part).not.toMatch(/episodios? de exceso/)
+      expect(part).not.toMatch(/avisos? de ruta/)
+      // Lo encendido sigue: ralentí, señal GPS y resumen operativo.
+      expect(part).toContain("Ralentí VisionLink")
+      expect(part).toContain("Resumen operativo")
+      expect(part).toMatch(/sin señal GPS/)
+    }
+  })
+
+  it("con todas las secciones apagadas salvo una, el correo no deja bloques vacíos ni cifras huérfanas", () => {
+    const model = {
+      ...baseModel(),
+      sections: { speeding: false, route: false, idle: false, gps: false, operational: false, coverage: true },
+    }
+    const { html, text } = renderFleetDailyReport(model, BASE_URL)
+
+    expect(html).toContain("Cobertura")
+    expect(html).not.toContain(`class="report-operations"`)
+    expect(html).not.toContain("Ralentí de la flota")
+    expect(html).not.toContain("Ralentí VisionLink")
+    expect(text).not.toContain("Resumen operativo")
+    expect(text).not.toContain("Equipos sin señal GPS")
+  })
+
+  it("nombra las horas sin señal y la separación de episodios configuradas", () => {
+    const model = { ...baseModel(), gpsSilentHours: 12, speedingGapMinutes: 8 }
+    const { html, text } = renderFleetDailyReport(model, BASE_URL)
+
+    expect(text).toContain("Equipos sin señal GPS (>12 h):")
+    expect(html).toContain("&gt;12 h o sin fecha")
+    for (const part of [html, text]) {
+      expect(part).toContain("hueco máximo de 8 min entre alertas del mismo equipo")
+      expect(part).not.toContain("24 h")
+    }
+  })
 })

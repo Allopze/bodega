@@ -59,6 +59,23 @@ export const SETTING_KEYS = {
   // Facturación
   billingMatchAmountToleranceClp: "billing.match.amount_tolerance_clp",
   billingMatchDateWindowDays: "billing.match.date_window_days",
+
+  // Informe diario de flota (GPS y ralentí); ver lib/settings/fleet-report.ts
+  fleetReportEnabled: "fleet.daily_report.enabled",
+  fleetReportRecipientIds: "fleet.daily_report.recipient_ids",
+  fleetReportSectionSpeeding: "fleet.daily_report.section.speeding",
+  fleetReportSectionRoute: "fleet.daily_report.section.route",
+  fleetReportSectionIdle: "fleet.daily_report.section.idle",
+  fleetReportSectionGps: "fleet.daily_report.section.gps",
+  fleetReportSectionOperational: "fleet.daily_report.section.operational",
+  fleetReportSectionCoverage: "fleet.daily_report.section.coverage",
+  fleetReportSpeedingDetailLimit: "fleet.daily_report.speeding_detail_limit",
+  fleetGpsSpeedingGapMinutes: "fleet.gps.speeding_gap_minutes",
+  fleetGpsRouteDeviationKm: "fleet.gps.route_deviation_km",
+  fleetGpsRouteDeviationMinMinutes: "fleet.gps.route_deviation_min_minutes",
+  fleetGpsRouteBaselineDays: "fleet.gps.route_baseline_days",
+  fleetGpsRouteMinBaselineDays: "fleet.gps.route_min_baseline_days",
+  fleetGpsSilentHours: "fleet.gps.silent_hours",
 } as const
 
 export type SettingKey = (typeof SETTING_KEYS)[keyof typeof SETTING_KEYS]

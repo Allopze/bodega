@@ -23,14 +23,7 @@ import {
 import { countableLoadSql } from "@/lib/combustibles/control/filters"
 import { getAppBaseUrl, sendEmail } from "@/lib/email/smtp"
 import { notPersonalUseOnDaySql } from "@/lib/fleet/personal-use-sql"
-import {
-  detectVehicleRouteDeviations,
-  ROUTE_BASELINE_DAYS,
-  ROUTE_DEVIATION_KM,
-  ROUTE_DEVIATION_MIN_MINUTES,
-  ROUTE_MIN_BASELINE_DAYS,
-  type GeoPoint,
-} from "@/lib/fleet/route-deviation"
+import { detectVehicleRouteDeviations, type GeoPoint } from "@/lib/fleet/route-deviation"
 import { routeLocation } from "@/lib/fleet/route-location"
 import {
   groupSpeedingAlertsIntoEpisodes,
@@ -39,6 +32,7 @@ import {
 import { summarizeSyncCoverage } from "@/lib/fleet/sync-coverage"
 import { stayWorksiteOnDaySql } from "@/lib/fleet/stays-sql"
 import { VISIONLINK_API_SOURCE } from "@/lib/integrations/visionlink/visionlink-sync"
+import { getFleetReportSettings, type FleetReportSettings } from "@/lib/settings/fleet-report"
 import { addDaysToPlainDate, chileDayStartInstant, todayInChile } from "@/lib/utils"
 import { getFleetIdleReport } from "./fleet-shifts-views"
 import { classifyGpsAlert } from "./fleet-gps-alert-class"
@@ -64,8 +58,8 @@ export interface FleetDailyReportResult {
 }
 
 const REPORT_MARKER_KEY = "fleet_daily_report.sent_users"
-const GPS_SILENT_HOURS = 24
-const SPEEDING_DETAIL_LIMIT = 50
+/** Desenlace de la última corrida programada, para mostrarlo en `/admin/parametros/flota`. */
+const LAST_RUN_KEY = "fleet_daily_report.last_run"
 const SPEEDING_LIMIT_RE = /l[ií]mite\s+de\s+(?:velocidad\s+)?(\d+(?:[.,]\d+)?)\s*km\s*\/\s*h/i
 
 interface SpeedingAlertDraft extends SpeedingAlertPoint {
@@ -106,30 +100,45 @@ function extractSpeedLimit(title: string): number | null {
   return Number.isFinite(value) ? value : null
 }
 
-function resolveRange(now: Date) {
-  const reportDay = addDaysToPlainDate(todayInChile(now), -1)
+function reportDayFor(now: Date): string {
+  return addDaysToPlainDate(todayInChile(now), -1)
+}
+
+function resolveRange(now: Date, baselineDays: number) {
+  const reportDay = reportDayFor(now)
   return {
     reportDay,
     dayStart: chileDayStartInstant(reportDay),
     dayEnd: chileDayStartInstant(addDaysToPlainDate(reportDay, 1)),
-    baselineStart: chileDayStartInstant(addDaysToPlainDate(reportDay, -ROUTE_BASELINE_DAYS)),
+    baselineStart: chileDayStartInstant(addDaysToPlainDate(reportDay, -baselineDays)),
     previousStart: chileDayStartInstant(addDaysToPlainDate(reportDay, -7)),
   }
 }
 
-async function resolveRecipients(): Promise<Array<{ id: string; name: string; email: string }>> {
-  const rows = await db
-    .select({ id: users.id, name: users.name, email: users.email })
-    .from(users)
-    .innerJoin(userRoles, eq(userRoles.userId, users.id))
-    .innerJoin(roles, eq(roles.id, userRoles.roleId))
-    .where(and(
-      eq(users.isActive, true),
-      eq(users.emailNotifications, true),
-      eq(roles.name, "jefa_chome"),
-      eq(roles.isGlobal, true),
-      isNotNull(users.email),
-    ))
+/** Rol que recibe el informe mientras nadie haya fijado una lista en `/admin/parametros/flota`. */
+const DEFAULT_RECIPIENT_ROLE = "jefa_chome"
+
+async function resolveRecipients(
+  recipientIds: readonly string[] | null,
+): Promise<Array<{ id: string; name: string; email: string }>> {
+  const reachable = and(
+    eq(users.isActive, true),
+    eq(users.emailNotifications, true),
+    isNotNull(users.email),
+  )
+  const rows = recipientIds === null
+    ? await db
+      .select({ id: users.id, name: users.name, email: users.email })
+      .from(users)
+      .innerJoin(userRoles, eq(userRoles.userId, users.id))
+      .innerJoin(roles, eq(roles.id, userRoles.roleId))
+      .where(and(reachable, eq(roles.name, DEFAULT_RECIPIENT_ROLE), eq(roles.isGlobal, true)))
+    : recipientIds.length === 0
+      ? []
+      : await db
+        .select({ id: users.id, name: users.name, email: users.email })
+        .from(users)
+        .where(and(reachable, inArray(users.id, [...recipientIds])))
 
   const byId = new Map<string, { id: string; name: string; email: string }>()
   for (const row of rows) {
@@ -182,9 +191,12 @@ function isEmailDisabledReason(reason: string): boolean {
   return text.includes("desactivad") || text.includes("no configurad")
 }
 
-export async function buildFleetDailyReportModel(options: { now?: Date } = {}): Promise<FleetDailyReportModel> {
+export async function buildFleetDailyReportModel(
+  options: { now?: Date; settings?: FleetReportSettings } = {},
+): Promise<FleetDailyReportModel> {
   const now = options.now ?? new Date()
-  const { reportDay, dayStart, dayEnd, baselineStart, previousStart } = resolveRange(now)
+  const { sections, thresholds } = options.settings ?? await getFleetReportSettings()
+  const { reportDay, dayStart, dayEnd, baselineStart, previousStart } = resolveRange(now, thresholds.routeBaselineDays)
 
   const activeRows = await db
     .select({
@@ -434,7 +446,7 @@ export async function buildFleetDailyReportModel(options: { now?: Date } = {}): 
       const ms = Date.parse(effective)
       if (Number.isFinite(ms) && (latestMs === null || ms > latestMs)) latestMs = ms
     }
-    if (latestMs === null || now.getTime() - latestMs > GPS_SILENT_HOURS * 3_600_000) {
+    if (latestMs === null || now.getTime() - latestMs > thresholds.gpsSilentHours * 3_600_000) {
       gpsSignalLost.push({
         vehicleLabel: label,
         lastReportAt: latestMs === null ? null : new Date(latestMs).toISOString(),
@@ -485,7 +497,8 @@ export async function buildFleetDailyReportModel(options: { now?: Date } = {}): 
     })
   }
 
-  const groupedSpeeding = groupSpeedingAlertsIntoEpisodes(speedingAlerts)
+  const episodeOptions = { maxGapMinutes: thresholds.speedingGapMinutes }
+  const groupedSpeeding = groupSpeedingAlertsIntoEpisodes(speedingAlerts, episodeOptions)
   const speedingEpisodes: FleetDailyReportSpeedingEpisode[] = groupedSpeeding.map((episode) => {
     const peak = episode.peak
     return {
@@ -534,7 +547,7 @@ export async function buildFleetDailyReportModel(options: { now?: Date } = {}): 
       speedKph: numOrNull(row.speedKph),
     }]
   })
-  const previousEpisodes = groupSpeedingAlertsIntoEpisodes(previousSpeedingAlerts)
+  const previousEpisodes = groupSpeedingAlertsIntoEpisodes(previousSpeedingAlerts, episodeOptions)
   const previousDays = Array.from({ length: 7 }, (_, index) =>
     addDaysToPlainDate(reportDay, index - 7),
   )
@@ -708,6 +721,11 @@ export async function buildFleetDailyReportModel(options: { now?: Date } = {}): 
     }
   }
 
+  const routeOptions = {
+    distanceKm: thresholds.routeDeviationKm,
+    minMinutes: thresholds.routeDeviationMinMinutes,
+    minBaselineDays: thresholds.routeMinBaselineDays,
+  }
   const routeDeviations: FleetDailyReportRouteDeviation[] = []
   const notEvaluated: FleetDailyReportRouteSection["notEvaluated"] = []
   let routeEvaluatedVehicles = 0
@@ -730,7 +748,7 @@ export async function buildFleetDailyReportModel(options: { now?: Date } = {}): 
       latitude: Number(row.latitude),
       longitude: Number(row.longitude),
     }))
-    const result = detectVehicleRouteDeviations({ baseline, day: dayPoints })
+    const result = detectVehicleRouteDeviations({ baseline, day: dayPoints, options: routeOptions })
     if (!result.evaluable) {
       notEvaluated.push({ vehicleLabel: label, reason: "sin_historial" })
       continue
@@ -802,7 +820,7 @@ export async function buildFleetDailyReportModel(options: { now?: Date } = {}): 
         totalDays: previousCoverage.totalDays,
         excludedDays: previousCoverage.excludedDays,
       },
-      episodes: speedingEpisodes.slice(0, SPEEDING_DETAIL_LIMIT),
+      episodes: speedingEpisodes.slice(0, thresholds.speedingDetailLimit),
       topVehicles,
       topDrivers,
       coveredVehicles: onwayCovered,
@@ -816,10 +834,10 @@ export async function buildFleetDailyReportModel(options: { now?: Date } = {}): 
       totalActiveVehicles: totalActive,
       notEvaluated,
       parameters: {
-        baselineDays: ROUTE_BASELINE_DAYS,
-        distanceKm: ROUTE_DEVIATION_KM,
-        minMinutes: ROUTE_DEVIATION_MIN_MINUTES,
-        minHistoryDays: ROUTE_MIN_BASELINE_DAYS,
+        baselineDays: thresholds.routeBaselineDays,
+        distanceKm: thresholds.routeDeviationKm,
+        minMinutes: thresholds.routeDeviationMinMinutes,
+        minHistoryDays: thresholds.routeMinBaselineDays,
       },
     },
     idle,
@@ -836,6 +854,9 @@ export async function buildFleetDailyReportModel(options: { now?: Date } = {}): 
       onwayCoveredVehicles: onwayCovered,
       totalActiveVehicles: totalActive,
     },
+    sections,
+    gpsSilentHours: thresholds.gpsSilentHours,
+    speedingGapMinutes: thresholds.speedingGapMinutes,
     generatedAt: now.toISOString(),
   }
 }
@@ -856,18 +877,28 @@ async function loadReportLogo() {
 
 export async function runFleetDailyReport(options: { now?: Date } = {}): Promise<FleetDailyReportResult> {
   const now = options.now ?? new Date()
-  const { reportDay } = resolveRange(now)
+  const result = await runFleetDailyReportOnce(now)
+  await recordLastRun(result, now)
+  return result
+}
 
-  const recipients = await resolveRecipients()
+async function runFleetDailyReportOnce(now: Date): Promise<FleetDailyReportResult> {
+  const reportDay = reportDayFor(now)
+  const settings = await getFleetReportSettings()
+  const empty = { reportDay, recipients: 0, sent: 0, failed: 0, skipped: 0 }
+
+  if (!settings.enabled) {
+    return { ...empty, outcome: "disabled", reason: "El envío está apagado en Administración › Parámetros › Flota." }
+  }
+
+  const recipients = await resolveRecipients(settings.recipientIds)
   if (recipients.length === 0) {
     return {
+      ...empty,
       outcome: "disabled",
-      reportDay,
-      recipients: 0,
-      sent: 0,
-      failed: 0,
-      skipped: 0,
-      reason: "Sin destinatarios activos con rol jefa_chome.",
+      reason: settings.recipientIds === null
+        ? "Sin destinatarios activos con rol jefa_chome."
+        : "Ningún destinatario de la lista está activo, con correo y con los avisos por correo encendidos.",
     }
   }
 
@@ -885,7 +916,7 @@ export async function runFleetDailyReport(options: { now?: Date } = {}): Promise
     }
   }
 
-  const model = await buildFleetDailyReportModel({ now })
+  const model = await buildFleetDailyReportModel({ now, settings })
   const logo = await loadReportLogo()
   const rendered = renderFleetDailyReport(model, getAppBaseUrl(), { showLogo: Boolean(logo) })
 
@@ -927,4 +958,144 @@ export async function runFleetDailyReport(options: { now?: Date } = {}): Promise
     skipped,
     ...(failureReasons[0] ? { reason: failureReasons[0] } : {}),
   }
+}
+
+// ── Estado y apoyo para `/admin/parametros/flota` ───────────────────────────
+
+export interface FleetDailyReportLastRun extends FleetDailyReportResult {
+  /** Instante de la corrida (ISO). */
+  ranAt: string
+}
+
+/**
+ * Una sola fila con el desenlace de la última corrida programada. Escribirla
+ * nunca tumba el envío: es para mostrarlo, no para decidir nada.
+ */
+async function recordLastRun(result: FleetDailyReportResult, now: Date): Promise<void> {
+  const nowIso = now.toISOString()
+  const value = JSON.stringify({ ...result, ranAt: nowIso } satisfies FleetDailyReportLastRun)
+  try {
+    await db
+      .insert(systemSettings)
+      .values({ key: LAST_RUN_KEY, value, updatedAt: nowIso })
+      .onConflictDoUpdate({ target: systemSettings.key, set: { value, updatedAt: nowIso } })
+  } catch (error) {
+    console.warn("[fleet-daily-report] No se pudo registrar el desenlace de la corrida", error)
+  }
+}
+
+const OUTCOMES: readonly FleetDailyReportOutcome[] = ["success", "disabled", "partial", "failed"]
+
+export async function getFleetDailyReportLastRun(): Promise<FleetDailyReportLastRun | null> {
+  const [row] = await db
+    .select({ value: systemSettings.value })
+    .from(systemSettings)
+    .where(eq(systemSettings.key, LAST_RUN_KEY))
+    .limit(1)
+  if (!row?.value) return null
+  try {
+    const parsed = JSON.parse(row.value) as Partial<FleetDailyReportLastRun>
+    if (
+      typeof parsed.ranAt !== "string"
+      || typeof parsed.reportDay !== "string"
+      || !OUTCOMES.includes(parsed.outcome as FleetDailyReportOutcome)
+    ) return null
+    return {
+      outcome: parsed.outcome as FleetDailyReportOutcome,
+      reportDay: parsed.reportDay,
+      ranAt: parsed.ranAt,
+      recipients: Number(parsed.recipients) || 0,
+      sent: Number(parsed.sent) || 0,
+      failed: Number(parsed.failed) || 0,
+      skipped: Number(parsed.skipped) || 0,
+      ...(typeof parsed.reason === "string" ? { reason: parsed.reason } : {}),
+    }
+  } catch {
+    return null
+  }
+}
+
+export interface FleetReportCandidate {
+  id: string
+  name: string
+  email: string
+  /** `false`: apagó los correos en Mi perfil o se los apagaron; no le llega aunque esté en la lista. */
+  emailNotifications: boolean
+  isActive: boolean
+}
+
+/** Usuarios activos con correo: los que se pueden elegir como destinatarios. */
+export async function listFleetReportCandidates(): Promise<FleetReportCandidate[]> {
+  const rows = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      emailNotifications: users.emailNotifications,
+      isActive: users.isActive,
+    })
+    .from(users)
+    .where(and(eq(users.isActive, true), isNotNull(users.email)))
+  return rows
+    .flatMap((row) => row.email ? [{ ...row, email: row.email }] : [])
+    .sort((a, b) => a.name.localeCompare(b.name, "es"))
+}
+
+/** Usuarios de una lista guardada que ya no se pueden elegir (desactivados o sin correo). */
+export async function listFleetReportUsersByIds(ids: readonly string[]): Promise<FleetReportCandidate[]> {
+  if (ids.length === 0) return []
+  const rows = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      emailNotifications: users.emailNotifications,
+      isActive: users.isActive,
+    })
+    .from(users)
+    .where(inArray(users.id, [...ids]))
+  return rows.map((row) => ({ ...row, email: row.email ?? "" }))
+}
+
+/**
+ * Quienes reciben el informe mientras no haya lista guardada: activos, con
+ * correo y con el rol global `jefa_chome`. Incluye a quien tiene los correos
+ * apagados, para que la pantalla lo muestre con su advertencia.
+ */
+export async function listFleetReportRoleUserIds(): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ id: users.id })
+    .from(users)
+    .innerJoin(userRoles, eq(userRoles.userId, users.id))
+    .innerJoin(roles, eq(roles.id, userRoles.roleId))
+    .where(and(
+      eq(users.isActive, true),
+      isNotNull(users.email),
+      eq(roles.name, DEFAULT_RECIPIENT_ROLE),
+      eq(roles.isGlobal, true),
+    ))
+  return rows.map((row) => row.id)
+}
+
+/**
+ * Manda el informe del día anterior sólo a `to`, con lo guardado, aunque el
+ * envío esté apagado: sirve para revisar antes de encenderlo. No marca el día
+ * como enviado ni toca el desenlace de la corrida programada.
+ */
+export async function sendFleetDailyReportPreview(input: { to: string; now?: Date }): Promise<
+  { sent: true; reportDay: string } | { sent: false; reason: string }
+> {
+  const now = input.now ?? new Date()
+  const settings = await getFleetReportSettings()
+  const model = await buildFleetDailyReportModel({ now, settings })
+  const logo = await loadReportLogo()
+  const rendered = renderFleetDailyReport(model, getAppBaseUrl(), { showLogo: Boolean(logo) })
+  const result = await sendEmail({
+    to: input.to,
+    subject: `[Prueba] ${rendered.subject}`,
+    text: rendered.text,
+    html: rendered.html,
+    ...(logo ? { attachments: [logo] } : {}),
+  })
+  return result.sent ? { sent: true, reportDay: model.coverage.reportDay } : { sent: false, reason: result.reason }
 }

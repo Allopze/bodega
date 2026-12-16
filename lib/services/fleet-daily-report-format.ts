@@ -1,5 +1,6 @@
 import type { IdleMetrics, IdleSite } from "@/lib/fleet/shifts/idle-report"
 import { SPEEDING_EPISODE_GAP_MINUTES } from "@/lib/fleet/speeding-episodes"
+import type { FleetReportSectionKey } from "@/lib/settings/fleet-report"
 import { escapeHtml, formatDate, formatDateTime } from "@/lib/utils"
 
 export interface FleetDailyReportCoverage {
@@ -115,7 +116,26 @@ export interface FleetDailyReportModel {
   route: FleetDailyReportRouteSection
   idle: FleetDailyReportIdle
   operational: FleetDailyReportOperational
+  /**
+   * Secciones que lleva el correo (`/admin/parametros/flota`). Una clave
+   * ausente cuenta como encendida: un modelo armado sin ajustes sale completo.
+   */
+  sections?: Partial<Record<FleetReportSectionKey, boolean>>
+  /** Horas sin reportar desde las que un equipo cuenta como sin señal GPS. */
+  gpsSilentHours?: number
+  /** Minutos máximos entre alertas del mismo episodio de velocidad. */
+  speedingGapMinutes?: number
   generatedAt: string
+}
+
+const DEFAULT_GPS_SILENT_HOURS = 24
+
+function shows(model: FleetDailyReportModel, section: FleetReportSectionKey): boolean {
+  return model.sections?.[section] !== false
+}
+
+function silentHours(model: FleetDailyReportModel): number {
+  return model.gpsSilentHours ?? DEFAULT_GPS_SILENT_HOURS
 }
 
 const INT_FORMAT = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 0 })
@@ -213,13 +233,13 @@ function coverageNotices(model: FleetDailyReportModel): {
     if (run.status === "failed") incomplete.push(message)
     else if (run.status === "partial") advisory.push(message)
   }
-  if (!model.coverage.visionlinkSyncRan) {
+  if (shows(model, "idle") && !model.coverage.visionlinkSyncRan) {
     incomplete.push(model.idle.detail?.sites.length
       ? "Falta la sincronización diaria de VisionLink. Los turnos usan telemetría horaria independiente."
       : "Sin dato de ralentí: no corrió la sincronización diaria de VisionLink.")
   }
   const coverage = model.speeding.previous7DayCoverage
-  if (coverage.coveredDays < coverage.totalDays) {
+  if (shows(model, "speeding") && coverage.coveredDays < coverage.totalDays) {
     incomplete.push(
       `Cobertura histórica insuficiente: ${fmtInt(coverage.coveredDays)} de ${fmtInt(coverage.totalDays)} días previos con cobertura completa.`,
     )
@@ -315,11 +335,11 @@ function summaryLine(model: FleetDailyReportModel): string {
   const { speeding, idle, route, operational } = model
   const pct = idlePercentage(idle)
   const figures = [
-    quantity(speeding.totalEpisodes, "episodio de exceso", "episodios de exceso"),
-    pct ? `${pct} de ralentí` : idle.detail?.sites.length ? "Sin porcentaje global de ralentí" : "Ralentí sin dato",
-    quantity(route.totalDeviations, "aviso de ruta", "avisos de ruta"),
-    quantity(operational.gpsSignalLost.length, "equipo sin señal GPS", "equipos sin señal GPS"),
-  ]
+    shows(model, "speeding") && quantity(speeding.totalEpisodes, "episodio de exceso", "episodios de exceso"),
+    shows(model, "idle") && (pct ? `${pct} de ralentí` : idle.detail?.sites.length ? "Sin porcentaje global de ralentí" : "Ralentí sin dato"),
+    shows(model, "route") && quantity(route.totalDeviations, "aviso de ruta", "avisos de ruta"),
+    shows(model, "gps") && quantity(operational.gpsSignalLost.length, "equipo sin señal GPS", "equipos sin señal GPS"),
+  ].filter((figure): figure is string => Boolean(figure))
   if (coverageNotices(model).incomplete.length) figures.unshift("Datos incompletos")
   return figures.join(" · ")
 }
@@ -352,10 +372,16 @@ function headerHtml(model: FleetDailyReportModel, day: string, showLogo: boolean
     ? `<td width="56" valign="middle"><img src="cid:${FLEET_REPORT_LOGO_CID}" width="46" height="46" alt="" style="display:block;border:0;width:46px;height:46px;"></td>` : ""
   const heading = `<h1 class="report-title" style="margin:20px 0 4px;font:600 28px/1.1 ${FONT_DISPLAY};color:${C.surface};">GPS y ralentí</h1>
     <div class="report-subtitle" style="margin-bottom:20px;font-size:13px;color:${C.primaryTint};">Resumen diario de flota · ${quantity(coverage.activeVehicles, "equipo activo", "equipos activos")}</div>`
-  const figures = `<table ${LAYOUT} style="${GRID}"><tr>
-    ${headline("Excesos de velocidad", fmtInt(speeding.totalEpisodes), speedingAverageHeadline(speeding))}
-    ${headline(idle.detail?.sites.length ? "Ralentí de la flota" : "Ralentí VisionLink", pct ?? "Sin dato", idleDetail, true)}
-  </tr></table>`
+  const showSpeeding = shows(model, "speeding")
+  const cells = [
+    showSpeeding ? headline("Excesos de velocidad", fmtInt(speeding.totalEpisodes), speedingAverageHeadline(speeding)) : "",
+    shows(model, "idle")
+      ? headline(idle.detail?.sites.length ? "Ralentí de la flota" : "Ralentí VisionLink", pct ?? "Sin dato", idleDetail, showSpeeding)
+      : "",
+  ].join("")
+  const figures = cells ? `<table ${LAYOUT} style="${GRID}"><tr>
+    ${cells}
+  </tr></table>` : ""
   return `<tr>
     <td class="content-pad" bgcolor="${C.primary}" style="padding:18px 16px 24px;color:${C.surface};border-bottom:4px solid ${C.accent};">
       <table ${LAYOUT} style="${GRID}color:${C.surface};">
@@ -385,18 +411,25 @@ function summaryHtml(model: FleetDailyReportModel, baseUrl: string): string {
     noticeBlock("Datos incompletos", incomplete, C.warningTint, C.warningInk),
     noticeBlock("Avisos de sincronización", advisory, C.primaryTint, C.primaryInk),
   ].filter(Boolean).join("")
-  const counts = `<table ${LAYOUT} style="${GRID}">
-      <tr>
-        <td valign="top" style="padding:16px 8px 16px 0;">
+  const countCells = [
+    shows(model, "route")
+      ? `<td valign="top" style="padding:16px 8px 16px 0;">
           <div style="font-weight:600;">${quantity(route.totalDeviations, "aviso de ruta", "avisos de ruta")}</div>
           <div style="${META}">${quantity(route.evaluatedVehicles, "equipo evaluado", "equipos evaluados")}</div>
-        </td>
-        <td valign="top" style="padding:16px 0 16px 16px;">
+        </td>`
+      : "",
+    shows(model, "gps")
+      ? `<td valign="top" style="padding:16px 0 16px ${shows(model, "route") ? 16 : 0}px;">
           <div style="font-weight:600;">${fmtInt(operational.gpsSignalLost.length)} sin señal GPS</div>
-          <div style="${META}">&gt;24 h o sin fecha</div>
-        </td>
+          <div style="${META}">&gt;${fmtInt(silentHours(model))} h o sin fecha</div>
+        </td>`
+      : "",
+  ].join("")
+  const counts = countCells ? `<table ${LAYOUT} style="${GRID}">
+      <tr>
+        ${countCells}
       </tr>
-    </table>`
+    </table>` : ""
   const links = `<div role="navigation" aria-label="Enlaces de flota">
       <table ${LAYOUT} style="${GRID}">
         <tr>
@@ -480,14 +513,14 @@ function speedingCoverage(speeding: FleetDailyReportSpeeding): string {
 // cronológico y dejar el resto en el mismo correo, después del resumen.
 const INLINE_EPISODES = 5
 
-function speedingGrouping(speeding: FleetDailyReportSpeeding): string {
-  return `Alertas OnWay: ${fmtInt(speeding.totalAlerts)} en ${quantity(speeding.totalEpisodes, "episodio", "episodios")} (hueco máximo de ${SPEEDING_EPISODE_GAP_MINUTES} min entre alertas del mismo equipo).`
+function speedingGrouping(speeding: FleetDailyReportSpeeding, gapMinutes: number): string {
+  return `Alertas OnWay: ${fmtInt(speeding.totalAlerts)} en ${quantity(speeding.totalEpisodes, "episodio", "episodios")} (hueco máximo de ${fmtInt(gapMinutes)} min entre alertas del mismo equipo).`
 }
 
-function speedingHtml(speeding: FleetDailyReportSpeeding, day: string) {
+function speedingHtml(speeding: FleetDailyReportSpeeding, day: string, gapMinutes: number) {
   const { episodes, totalEpisodes, topVehicles, topDrivers } = speeding
   const baselineNote = speedingBaselineNote(speeding)
-  const head = sectionTitle("Excesos de velocidad") + `<p class="report-intro" style="margin:0 0 12px;${META}">${escapeHtml(speedingCoverage(speeding))} ${escapeHtml(speedingGrouping(speeding))}</p>${baselineNote ? note(baselineNote) : ""}`
+  const head = sectionTitle("Excesos de velocidad") + `<p class="report-intro" style="margin:0 0 12px;${META}">${escapeHtml(speedingCoverage(speeding))} ${escapeHtml(speedingGrouping(speeding, gapMinutes))}</p>${baselineNote ? note(baselineNote) : ""}`
   if (!totalEpisodes) return { summary: head + note("Sin excesos de velocidad registrados ayer"), continuation: "" }
 
   const table = (items: FleetDailyReportSpeedingEpisode[], compact = false) =>
@@ -737,7 +770,8 @@ function routeHtml(model: FleetDailyReportModel): string {
     ${route.deviations.some(item => item.farthest) ? note("Referencia aproximada del punto GPS más alejado. Localidades de GeoNames (CC BY 4.0).") : ""}`
 }
 
-function operationalHtml(op: FleetDailyReportOperational): string {
+function operationalHtml(model: FleetDailyReportModel): string {
+  const { operational: op } = model
   const alerts = "Alertas OnWay por tipo"
   const lost = "Equipos sin señal GPS"
   const { speeding, harsh_driving: harsh, pothole, idle } = op.alertCounts
@@ -749,7 +783,7 @@ function operationalHtml(op: FleetDailyReportOperational): string {
   ]
   const devices = `${sectionTitle(lost)}
     ${op.gpsSignalLost.length
-      ? note("Último reporte hace más de 24 h o sin fecha registrada.") +
+      ? note(`Último reporte hace más de ${fmtInt(silentHours(model))} h o sin fecha registrada.`) +
         dataRows("Último reporte GPS", op.gpsSignalLost.map((item) => ({
           label: item.vehicleLabel,
           value: item.lastReportAt ? formatDateTime(item.lastReportAt) : "sin fecha",
@@ -765,7 +799,11 @@ function operationalHtml(op: FleetDailyReportOperational): string {
       { label: "Cargas sin vehículo asignado", value: fmtInt(op.fuelLoadsWithoutVehicle) },
     ])}`
   const alertTotals = sectionTitle(alerts) + dataRows(alerts, counts.map(row => ({ ...row, value: fmtInt(row.amount) })))
-  return `<div class="report-operations"><div>${devices}</div><div class="report-activity">${activity}</div><div>${alertTotals}</div></div>`
+  const cells = [
+    shows(model, "gps") ? `<div>${devices}</div>` : "",
+    shows(model, "operational") ? `<div class="report-activity">${activity}</div><div>${alertTotals}</div>` : "",
+  ].join("")
+  return cells ? `<div class="report-operations">${cells}</div>` : ""
 }
 
 function coverageHtml(coverage: FleetDailyReportCoverage): string {
@@ -793,9 +831,12 @@ function coverageHtml(coverage: FleetDailyReportCoverage): string {
 }
 
 function renderHtml(model: FleetDailyReportModel, baseUrl: string, showLogo: boolean): string {
-  const { coverage, speeding, idle, operational } = model
+  const { coverage, speeding, idle } = model
   const day = formatDate(coverage.reportDay)
-  const { summary, continuation } = speedingHtml(speeding, day)
+  const gapMinutes = model.speedingGapMinutes ?? SPEEDING_EPISODE_GAP_MINUTES
+  const { summary, continuation } = shows(model, "speeding")
+    ? speedingHtml(speeding, day, gapMinutes)
+    : { summary: "", continuation: "" }
   return `<!doctype html>
 <html lang="es-CL">
 <head>
@@ -855,15 +896,15 @@ function renderHtml(model: FleetDailyReportModel, baseUrl: string, showLogo: boo
         <tr>
           <td class="content-pad" style="padding:0 16px 24px;">
             ${summaryHtml(model, baseUrl)}
-            ${columns(summary, routeHtml(model), "report-gps")}
-            ${idleHtml(idle, coverage.reportDay, baseUrl)}
-            ${operationalHtml(operational)}
+            ${columns(summary, shows(model, "route") ? routeHtml(model) : "", "report-gps")}
+            ${shows(model, "idle") ? idleHtml(idle, coverage.reportDay, baseUrl) : ""}
+            ${operationalHtml(model)}
             ${continuation}
           </td>
         </tr>
         <tr>
           <td class="content-pad" bgcolor="${C.bg}" style="${RULE}padding:0 16px 24px;">
-            ${coverageHtml(coverage)}
+            ${shows(model, "coverage") ? coverageHtml(coverage) : ""}
             <p style="${RULE}margin:12px 0 0;padding-top:16px;${META}">Plataforma Chome · Generado el ${escapeHtml(formatDateTime(model.generatedAt))}</p>
           </td>
         </tr>
@@ -901,152 +942,165 @@ function renderText(model: FleetDailyReportModel, baseUrl: string): string {
   lines.push(`- Indicadores de flota: ${indicadoresUrl}`)
 
   lines.push("")
-  lines.push("Excesos de velocidad")
-  lines.push(`- Total del día: ${quantity(s.totalEpisodes, "episodio de exceso", "episodios de exceso")}`)
-  lines.push(`- Alertas OnWay: ${quantity(s.totalAlerts, "alerta", "alertas")}`)
-  lines.push(`- ${speedingAverageHeadline(s)}`)
-  const baselineNote = speedingBaselineNote(s)
-  if (baselineNote) lines.push(`- ${baselineNote}`)
-  lines.push(speedingCoverage(s))
-  lines.push(speedingGrouping(s))
-  if (s.totalEpisodes === 0) {
-    lines.push("Sin excesos de velocidad registrados ayer")
-  } else {
-    if (s.episodes.length > 0) {
-      lines.push("Episodios:")
-      for (const episode of s.episodes) {
-        const map = episode.mapUrl ?? "—"
-        lines.push(
-          `- ${formatDateTime(episode.startedAt)} | Equipo: ${episode.vehicleLabel}${episode.title ? ` (${episode.title})` : ""} | Conductor: ${
-            episode.driverName || "sin conductor vinculado"
-          } | Faena: ${episode.worksiteName || "sin faena"} | Duración: ${fmtNum(episode.durationMinutes)} min | Velocidad máxima: ${
-            fmtSpeed(episode.maxSpeedKph)
-          } | Límite: ${fmtSpeed(episode.speedLimitKph)} | Exceso máximo: ${fmtOverLimit(episode.overLimitKph)} | Alertas: ${fmtInt(episode.alertCount)} | Mapa: ${map}`,
-        )
-      }
-    }
-    if (s.totalEpisodes > s.episodes.length) {
-      lines.push(`y ${quantity(s.totalEpisodes - s.episodes.length, "episodio", "episodios")} más`)
-    }
-  }
-  lines.push("Equipos con más episodios de exceso:")
-  if (s.topVehicles.length === 0) {
-    lines.push("- Sin datos")
-  } else {
-    for (const item of s.topVehicles) {
-      lines.push(`- ${item.vehicleLabel}: ${fmtInt(item.count)}`)
-    }
-  }
-  if (s.topDrivers.length) {
-    lines.push("Conductores con más episodios de exceso:")
-    for (const item of s.topDrivers) {
-      lines.push(`- ${item.driverName}: ${fmtInt(item.count)}`)
-    }
-  }
-  lines.push("")
-
-  lines.push("Salida de ruta habitual")
-  lines.push(disclaimer)
-  lines.push(
-    routeCoverage(model),
-    `Desvíos detectados: ${fmtInt(r.totalDeviations)}`,
-  )
-  if (r.deviations.length === 0) {
-    lines.push(routeEmpty(r))
-  } else {
-    lines.push("Desvíos:")
-    for (const deviation of r.deviations) {
-      const peak = deviation.farthest
-      if (peak) lines.push(`${deviation.vehicleLabel} · ${peak.location} · Punto más alejado el ${formatDateTime(peak.occurredAt)} ${peak.mapUrl ?? ""}`)
-      const lastPosition = deviation.lastPositionUrl ?? "—"
-      lines.push(
-        `- Inicio: ${formatDateTime(deviation.startedAt)} | Fin: ${formatDateTime(deviation.endedAt)} | Equipo: ${deviation.vehicleLabel} | Conductor: ${
-          deviation.driverName || "sin vincular"
-        } | Faena: ${deviation.worksiteName || "sin faena"} | Duración: ${fmtNum(deviation.durationMinutes)} min | Distancia máxima: ${fmtDistanceKm(deviation.maxDistanceKm)} | Última posición: ${lastPosition}`,
-      )
-    }
-  }
-  if (r.deviations.some(item => item.farthest)) lines.push("Referencia aproximada del punto GPS más alejado. Localidades de GeoNames (CC BY 4.0).")
-  lines.push("")
-
-  lines.push("Ralentí VisionLink")
-  if (idle.detail?.sites.length) {
-    if (idlePercentage(idle)) lines.push(`Ralentí de la flota · ${fmtHours(idle.idleHours)} de ${fmtHours(idle.operatingHours)} · ${fmtPct(idle.idlePct)}`)
-    lines.push(`Equipos con telemetría VisionLink: ${fmtInt(idle.vehiclesWithData)} con dato, ${fmtInt(idle.vehiclesFetched)} consultados, de ${fmtInt(idle.totalActiveVehicles)} activos.`)
-    lines.push(idleDetail(idle.detail, c.reportDay, baseUrl, false))
-  } else if (!idle.hasData) {
-    lines.push("Sin dato (no corrió la sincronización diaria de VisionLink)")
-  } else if (idle.vehiclesWithData === 0) {
-    lines.push(`Sin lecturas de ralentí en ${quantity(idle.vehiclesFetched, "equipo consultado", "equipos consultados")}.`)
-  } else {
-    lines.push(`- Horas de funcionamiento: ${fmtHours(idle.operatingHours)}`)
-    lines.push(`- Horas de ralentí: ${fmtHours(idle.idleHours)}`)
-    lines.push(`- Porcentaje de ralentí: ${fmtPct(idle.idlePct)}`)
-    lines.push("Equipos con más horas de ralentí:")
-    if (idle.topVehicles.length === 0) {
-      lines.push("- Sin detalle por equipo")
+  if (shows(model, "speeding")) {
+    lines.push("Excesos de velocidad")
+    lines.push(`- Total del día: ${quantity(s.totalEpisodes, "episodio de exceso", "episodios de exceso")}`)
+    lines.push(`- Alertas OnWay: ${quantity(s.totalAlerts, "alerta", "alertas")}`)
+    lines.push(`- ${speedingAverageHeadline(s)}`)
+    const baselineNote = speedingBaselineNote(s)
+    if (baselineNote) lines.push(`- ${baselineNote}`)
+    lines.push(speedingCoverage(s))
+    lines.push(speedingGrouping(s, model.speedingGapMinutes ?? SPEEDING_EPISODE_GAP_MINUTES))
+    if (s.totalEpisodes === 0) {
+      lines.push("Sin excesos de velocidad registrados ayer")
     } else {
-      for (const vehicle of idle.topVehicles) {
+      if (s.episodes.length > 0) {
+        lines.push("Episodios:")
+        for (const episode of s.episodes) {
+          const map = episode.mapUrl ?? "—"
+          lines.push(
+            `- ${formatDateTime(episode.startedAt)} | Equipo: ${episode.vehicleLabel}${episode.title ? ` (${episode.title})` : ""} | Conductor: ${
+              episode.driverName || "sin conductor vinculado"
+            } | Faena: ${episode.worksiteName || "sin faena"} | Duración: ${fmtNum(episode.durationMinutes)} min | Velocidad máxima: ${
+              fmtSpeed(episode.maxSpeedKph)
+            } | Límite: ${fmtSpeed(episode.speedLimitKph)} | Exceso máximo: ${fmtOverLimit(episode.overLimitKph)} | Alertas: ${fmtInt(episode.alertCount)} | Mapa: ${map}`,
+          )
+        }
+      }
+      if (s.totalEpisodes > s.episodes.length) {
+        lines.push(`y ${quantity(s.totalEpisodes - s.episodes.length, "episodio", "episodios")} más`)
+      }
+    }
+    lines.push("Equipos con más episodios de exceso:")
+    if (s.topVehicles.length === 0) {
+      lines.push("- Sin datos")
+    } else {
+      for (const item of s.topVehicles) {
+        lines.push(`- ${item.vehicleLabel}: ${fmtInt(item.count)}`)
+      }
+    }
+    if (s.topDrivers.length) {
+      lines.push("Conductores con más episodios de exceso:")
+      for (const item of s.topDrivers) {
+        lines.push(`- ${item.driverName}: ${fmtInt(item.count)}`)
+      }
+    }
+    lines.push("")
+  }
+
+  if (shows(model, "route")) {
+    lines.push("Salida de ruta habitual")
+    lines.push(disclaimer)
+    lines.push(
+      routeCoverage(model),
+      `Desvíos detectados: ${fmtInt(r.totalDeviations)}`,
+    )
+    if (r.deviations.length === 0) {
+      lines.push(routeEmpty(r))
+    } else {
+      lines.push("Desvíos:")
+      for (const deviation of r.deviations) {
+        const peak = deviation.farthest
+        if (peak) lines.push(`${deviation.vehicleLabel} · ${peak.location} · Punto más alejado el ${formatDateTime(peak.occurredAt)} ${peak.mapUrl ?? ""}`)
+        const lastPosition = deviation.lastPositionUrl ?? "—"
         lines.push(
-          `- ${vehicle.vehicleLabel}: ralentí ${fmtHours(vehicle.idleHours)} | funcionamiento ${fmtHours(vehicle.operatingHours)} | ${fmtPct(vehicle.idlePct)}`,
+          `- Inicio: ${formatDateTime(deviation.startedAt)} | Fin: ${formatDateTime(deviation.endedAt)} | Equipo: ${deviation.vehicleLabel} | Conductor: ${
+            deviation.driverName || "sin vincular"
+          } | Faena: ${deviation.worksiteName || "sin faena"} | Duración: ${fmtNum(deviation.durationMinutes)} min | Distancia máxima: ${fmtDistanceKm(deviation.maxDistanceKm)} | Última posición: ${lastPosition}`,
         )
       }
     }
+    if (r.deviations.some(item => item.farthest)) lines.push("Referencia aproximada del punto GPS más alejado. Localidades de GeoNames (CC BY 4.0).")
+    lines.push("")
+  }
+
+  if (shows(model, "idle")) {
+    lines.push("Ralentí VisionLink")
+    if (idle.detail?.sites.length) {
+      if (idlePercentage(idle)) lines.push(`Ralentí de la flota · ${fmtHours(idle.idleHours)} de ${fmtHours(idle.operatingHours)} · ${fmtPct(idle.idlePct)}`)
+      lines.push(`Equipos con telemetría VisionLink: ${fmtInt(idle.vehiclesWithData)} con dato, ${fmtInt(idle.vehiclesFetched)} consultados, de ${fmtInt(idle.totalActiveVehicles)} activos.`)
+      lines.push(idleDetail(idle.detail, c.reportDay, baseUrl, false))
+    } else if (!idle.hasData) {
+      lines.push("Sin dato (no corrió la sincronización diaria de VisionLink)")
+    } else if (idle.vehiclesWithData === 0) {
+      lines.push(`Sin lecturas de ralentí en ${quantity(idle.vehiclesFetched, "equipo consultado", "equipos consultados")}.`)
+    } else {
+      lines.push(`- Horas de funcionamiento: ${fmtHours(idle.operatingHours)}`)
+      lines.push(`- Horas de ralentí: ${fmtHours(idle.idleHours)}`)
+      lines.push(`- Porcentaje de ralentí: ${fmtPct(idle.idlePct)}`)
+      lines.push("Equipos con más horas de ralentí:")
+      if (idle.topVehicles.length === 0) {
+        lines.push("- Sin detalle por equipo")
+      } else {
+        for (const vehicle of idle.topVehicles) {
+          lines.push(
+            `- ${vehicle.vehicleLabel}: ralentí ${fmtHours(vehicle.idleHours)} | funcionamiento ${fmtHours(vehicle.operatingHours)} | ${fmtPct(vehicle.idlePct)}`,
+          )
+        }
+      }
+      lines.push(
+        `Equipos con telemetría VisionLink: ${fmtInt(idle.vehiclesWithData)} con dato, ${fmtInt(idle.vehiclesFetched)} consultados, de ${fmtInt(idle.totalActiveVehicles)} activos.`,
+      )
+    }
+    lines.push("")
+  }
+
+  if (shows(model, "operational")) {
+    lines.push("Resumen operativo")
+    lines.push(`- Viajes OnWay: ${fmtInt(op.trips)}`)
+    lines.push(`- Kilómetros OnWay: ${fmtNum(op.tripsKm)} km`)
+    lines.push(`- Alertas — Excesos de velocidad: ${fmtInt(op.alertCounts.speeding)}`)
+    lines.push(`- Alertas — Conducción brusca: ${fmtInt(op.alertCounts.harsh_driving)}`)
+    lines.push(`- Alertas — Baches: ${fmtInt(op.alertCounts.pothole)}`)
+    lines.push(`- Alertas — Motor en vacío: ${fmtInt(op.alertCounts.idle)}`)
+    lines.push(`- Combustible: ${fmtDec(op.fuelLiters)} litros`)
+    lines.push(`- Cargas de combustible: ${fmtInt(op.fuelLoads)}`)
+    lines.push(`- Cargas sin vehículo asignado: ${fmtInt(op.fuelLoadsWithoutVehicle)}`)
     lines.push(
-      `Equipos con telemetría VisionLink: ${fmtInt(idle.vehiclesWithData)} con dato, ${fmtInt(idle.vehiclesFetched)} consultados, de ${fmtInt(idle.totalActiveVehicles)} activos.`,
+      `- Cobertura OnWay: ${fmtInt(op.onwayCoveredVehicles)} de ${fmtInt(op.totalActiveVehicles)} equipos activos`,
     )
+    lines.push("")
   }
-  lines.push("")
-
-  lines.push("Resumen operativo")
-  lines.push(`- Viajes OnWay: ${fmtInt(op.trips)}`)
-  lines.push(`- Kilómetros OnWay: ${fmtNum(op.tripsKm)} km`)
-  lines.push(`- Alertas — Excesos de velocidad: ${fmtInt(op.alertCounts.speeding)}`)
-  lines.push(`- Alertas — Conducción brusca: ${fmtInt(op.alertCounts.harsh_driving)}`)
-  lines.push(`- Alertas — Baches: ${fmtInt(op.alertCounts.pothole)}`)
-  lines.push(`- Alertas — Motor en vacío: ${fmtInt(op.alertCounts.idle)}`)
-  lines.push(`- Combustible: ${fmtDec(op.fuelLiters)} litros`)
-  lines.push(`- Cargas de combustible: ${fmtInt(op.fuelLoads)}`)
-  lines.push(`- Cargas sin vehículo asignado: ${fmtInt(op.fuelLoadsWithoutVehicle)}`)
-  lines.push(
-    `- Cobertura OnWay: ${fmtInt(op.onwayCoveredVehicles)} de ${fmtInt(op.totalActiveVehicles)} equipos activos`,
-  )
-  lines.push("Equipos sin señal GPS (>24 h):")
-  if (op.gpsSignalLost.length === 0) {
-    lines.push("- ninguno")
-  } else {
-    for (const item of op.gpsSignalLost) {
-      lines.push(
-        `- ${item.vehicleLabel} — último reporte: ${item.lastReportAt ? formatDateTime(item.lastReportAt) : "sin fecha"}`,
-      )
+  if (shows(model, "gps")) {
+    lines.push(`Equipos sin señal GPS (>${fmtInt(silentHours(model))} h):`)
+    if (op.gpsSignalLost.length === 0) {
+      lines.push("- ninguno")
+    } else {
+      for (const item of op.gpsSignalLost) {
+        lines.push(
+          `- ${item.vehicleLabel} — último reporte: ${item.lastReportAt ? formatDateTime(item.lastReportAt) : "sin fecha"}`,
+        )
+      }
     }
-  }
-  if (op.personalUse.length) {
-    lines.push("Uso personal ayer:")
-    for (const vehicleLabel of op.personalUse) lines.push(`- ${vehicleLabel}`)
-  }
-  lines.push("")
-
-  lines.push("Cobertura")
-  lines.push(`- Flota activa: ${fmtInt(c.activeVehicles)}`)
-  lines.push(`- Equipos con OnWay: ${fmtInt(c.onwayVehicles)}`)
-  lines.push(`- Equipos con VisionLink: ${fmtInt(c.visionlinkVehicles)}`)
-  lines.push(`- Equipos con Wialon: ${fmtInt(c.wialonVehicles)}`)
-  lines.push(`- Sin posición GPS registrada: ${fmtInt(c.activeVehicles - c.gpsVehicles)}`)
-  lines.push("Sincronizaciones:")
-  if (c.syncRuns.length === 0) {
-    lines.push("- Sin corridas registradas")
-  } else {
-    for (const run of c.syncRuns) {
-      const started = formatDateTime(run.startedAt)
-      const finished = run.finishedAt ? formatDateTime(run.finishedAt) : "—"
-      const error = run.errorCode ?? "—"
-      lines.push(
-        `- ${providerLabel(run.provider)}: ${syncStatusLabel(run.status)} | inicio: ${started} | fin: ${finished} | error: ${error}`,
-      )
+    if (op.personalUse.length) {
+      lines.push("Uso personal ayer:")
+      for (const vehicleLabel of op.personalUse) lines.push(`- ${vehicleLabel}`)
     }
+    lines.push("")
   }
-  lines.push("")
+
+  if (shows(model, "coverage")) {
+    lines.push("Cobertura")
+    lines.push(`- Flota activa: ${fmtInt(c.activeVehicles)}`)
+    lines.push(`- Equipos con OnWay: ${fmtInt(c.onwayVehicles)}`)
+    lines.push(`- Equipos con VisionLink: ${fmtInt(c.visionlinkVehicles)}`)
+    lines.push(`- Equipos con Wialon: ${fmtInt(c.wialonVehicles)}`)
+    lines.push(`- Sin posición GPS registrada: ${fmtInt(c.activeVehicles - c.gpsVehicles)}`)
+    lines.push("Sincronizaciones:")
+    if (c.syncRuns.length === 0) {
+      lines.push("- Sin corridas registradas")
+    } else {
+      for (const run of c.syncRuns) {
+        const started = formatDateTime(run.startedAt)
+        const finished = run.finishedAt ? formatDateTime(run.finishedAt) : "—"
+        const error = run.errorCode ?? "—"
+        lines.push(
+          `- ${providerLabel(run.provider)}: ${syncStatusLabel(run.status)} | inicio: ${started} | fin: ${finished} | error: ${error}`,
+        )
+      }
+    }
+    lines.push("")
+  }
 
   lines.push(`Generado el ${formatDateTime(model.generatedAt)}`)
 
