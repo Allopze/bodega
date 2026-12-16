@@ -334,6 +334,69 @@ tolera una letra en las raíces largas: coincide en 55 de 56.
 en él con ese modelo, compara las primeras páginas con la foto. Cada lectura
 guarda `provider`, `model` y la versión del recorte (`DETAIL_READER_VERSION`).
 
+## Registro automático de las páginas limpias (2026-12-16)
+
+Con Claude (API de Anthropic) como lector, una página **limpia** se registra
+sola apenas terminan sus dos lecturas, por el mismo camino que la revisión
+(`registerIntakePage`): completa el reporte programado del equipo y día y adjunta
+la foto. Lo que no está limpio queda en Pendientes, y la revisión dice por qué
+(«No se registró sola»).
+
+Una página está limpia si se cumple todo esto:
+
+- La leyó Claude (encabezado y detalle). Con el lector local o Command Code no
+  aplica: no se midieron contra los papeles.
+- Se leyeron el equipo y la fecha, la fecha no es posterior a hoy y el equipo
+  tiene un reporte **programado sin registrar** ese día. Nunca crea un reporte
+  nuevo, así que no duplica un día.
+- Todo lo escrito quedó propuesto: un horómetro que no cuadra o un renglón con
+  tinta que no se pudo leer la dejan para revisar. El turno rotativo («A», «B»,
+  «C») no la frena: la plantilla no tiene dónde guardarlo y la persona también
+  lo deja en blanco.
+- El operador y el área ya figuran en reportes registrados de la faena. Un
+  nombre nuevo lo confirma una persona la primera vez. Con una faena sin
+  historial no se registra ninguna página hasta que alguien revise las primeras.
+- Todas las filas que le tocan al equipo tienen una marca clara y **ninguna
+  está en Falla**. Las fallas siempre las ve una persona, porque levantan
+  hallazgos y pueden dejar el equipo en «No operar».
+- No trae observaciones ni nada solucionado en el turno, salvo un «Sin
+  novedad», «S/O», «OK» o algo parecido. Lo que se escribe ahí casi siempre es
+  un problema. En las 56 páginas, el único texto sin palabra de falla era una
+  falla: «queda pegado el pedal de acercamiento».
+- Cumple lo que exige la versión aprobada: en la v02, turno, área, operador,
+  horómetros y las tres firmas.
+
+**A nombre de quién.** Queda a nombre de quien subió la página, con sus permisos
+de hoy: debe poder registrar reportes (`prevention:inspections:execute` e
+`ingest`) en esa faena. Si no puede, la página queda para revisar. El historial
+dice «registrado solo… lo leyó Claude y no traía fallas ni datos dudosos», y la
+revisión de la inspección dice «Cerrada sola».
+
+**Dónde queda la decisión.** En `extraction.autoRegister` de la página (sin
+migración), con la versión de las reglas (`AUTO_REGISTER_VERSION`). Volver a
+leer la página la borra y se decide de nuevo. Si cambian las reglas, las
+pendientes se vuelven a evaluar.
+
+**Cuántas se registran solas.** Se estimó con las 56 páginas reales, la lectura
+de marcas de la app y lo que leyó Opus 5.5 alto. Se supuso que cada equipo tenía
+su reporte programado y que la faena ya conocía a los operadores de las otras
+páginas.
+
+- Según la transcripción, 18 páginas están de verdad limpias. Las otras 38
+  traen fallas marcadas u observaciones.
+- Con la v03 se registran solas 7 y con la v02 (prod), 3. En ninguna se cuela un
+  dato distinto de lo escrito.
+- Las 11 limpias que quedan para revisar caen, sobre todo, por filas sin una
+  marca clara (8). Además, 3 tienen una fecha escrita fuera de rango, 3 traen
+  tinta en el control o en las observaciones que el modelo no leyó, 2 un
+  horómetro que no cuadra, 1 un equipo ilegible y 1 un operador nuevo (una
+  página puede tener varios motivos).
+
+**Apagarlo.** En «Lector de letra», el interruptor «Registrar solas las páginas
+limpias» (sólo aparece con Claude). Desde el servidor, con
+`PAPER_READER_AUTO_REGISTER=off`. Lo guardado en la plataforma manda sobre el
+`.env`, y por defecto está encendido.
+
 ## Variables
 
 | Variable | Dónde | Por defecto | Para qué |
@@ -349,6 +412,7 @@ guarda `provider`, `model` y la versión del recorte (`DETAIL_READER_VERSION`).
 | `PAPER_READER_EFFORT` | `app` | (vacío = `high` con Anthropic; el del modelo con Command Code) | `low`, `medium`, `high`, `xhigh` o `max`. |
 | `PAPER_READER_ANTHROPIC_API_KEY` | `app` | — | Llave de la API de Anthropic. |
 | `PAPER_READER_COMMANDCODE_API_KEY` | `app` | — | Llave de Command Code. |
+| `PAPER_READER_AUTO_REGISTER` | `app` | (vacío = encendido) | `off` apaga el registro automático de las páginas limpias (sólo rige con Claude). |
 | `PAPER_READER_MIN_FREE_MB` | quien corre el deploy | `4608` | Memoria disponible que exige el deploy para levantarlo. |
 | `DEV_PAPER_READER` | quien corre `deploy:dev` | `0` | `1` lo levanta también en dev. |
 
@@ -379,6 +443,12 @@ modelo leyó cada página.
   tabla una sola vez para los dos recortes.
 - `lib/services/inspection-forms/detail-read.ts`: normaliza el detalle, arma su
   propuesta y cruza las observaciones con las filas del papel.
+- `lib/services/prevention-inspections/paper-intake-auto.ts`: qué página está
+  limpia y por qué no (puro). Arma el formulario con
+  `paper-intake-form.ts`, el mismo de la pantalla de revisión.
+- `lib/services/prevention-inspections/paper-intake-auto-register.ts`: decide y
+  registra las limpias a nombre de quien las subió; la cola lo llama al terminar
+  cada página y al final de cada corrida.
 - `lib/services/prevention-inspections/paper-header-reads.ts`: la cola en
   segundo plano. Guarda el resultado en `extraction.header` y
   `extraction.detail` de cada página, sin migración. Las páginas que ya tenían

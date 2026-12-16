@@ -1,6 +1,6 @@
 # Reportes de turno: bloques por tipo de equipo, resto de la letra y fallas (2026-12-16)
 
-Rama `feat/reportes-turno-letra-fallas`, tres commits sobre `main` (`cb8de336b`):
+Rama `feat/reportes-turno-letra-fallas` sobre `main` (`cb8de336b`). Los tres primeros commits:
 
 - `89df848e5`: el acoplado, el ampliroll y las filas de cargador sólo aparecen si corresponden al
   tipo del equipo.
@@ -163,7 +163,83 @@ las reglas de la app.
 - **Horómetros:** exactos en la lectura cruda, 98 de 98.
 - **Regla nueva de fecha:** se agregó «3011-26» (día y mes pegados). Antes se descartaba.
 
+## Registro automático de las páginas limpias (pedido del usuario)
+
+Pedido: «haz que se registren solas las páginas limpias». Las reglas, a nombre de quién queda y
+cómo se apaga están en `docs/deploy/LECTOR_MANUSCRITO.md` («Registro automático de las páginas
+limpias»).
+
+- **Qué es limpia.** La leyó Claude y no queda nada que decidir: equipo y fecha leídos, con
+  reporte programado ese día; todo lo escrito propuesto; operador y área conocidos en la faena;
+  todas las filas con una marca clara y ninguna en Falla; sin observaciones (salvo «Sin novedad»);
+  y lo que exige la versión aprobada.
+- **Cómo se registra.** Lo hace la cola en segundo plano, al terminar la lectura, por
+  `registerIntakePage` en modo `auto`. Sólo completa el reporte programado. Queda a nombre de quien
+  subió el papel, con sus permisos de hoy, y la inspección dice «Cerrada sola».
+- **Lo que ve la persona.** En la cola, «Comprobando si se registra sola» mientras se decide y «Se
+  registró sola» en Registrados. En la revisión, «No se registró sola» con la lista de motivos.
+- **Interruptor.** En «Lector de letra» (sólo con Claude) y `PAPER_READER_AUTO_REGISTER=off`.
+- La lógica pura de la revisión pasó de `app/(app)/mantencion/reportes-turno/_lib/review-form.ts`
+  a `lib/services/prevention-inspections/paper-intake-form.ts`, porque el servidor arma el mismo
+  formulario.
+
+### Estimación con los 56 papeles
+
+Se corrió con la lectura de marcas de la app, lo que leyó Opus 5.5 alto y la regla nueva.
+Supuestos: todos los equipos tenían su programado y la faena conocía a los operadores y áreas de
+las otras páginas.
+
+- Según mi transcripción, 18 páginas están limpias. Las otras 38 traen fallas marcadas u
+  observaciones, así que van siempre a una persona.
+- **Se registran solas 7 con la v03 y 3 con la v02 (prod).** Las 10 están entre las 18 limpias, y
+  ninguna se registra con un dato distinto de lo escrito (fecha, equipo, horómetros, operador,
+  área, filas).
+- La primera versión de la regla buscaba palabras de falla en las observaciones, y registraba
+  la p04 del 07-12: «Máquina queda pegado pedal de acercamiento» no trae ninguna. Por eso ahora
+  cualquier texto en observaciones o solucionado va a una persona, salvo un «Sin novedad» o
+  parecido.
+- Lo que más frena a las limpias son las filas sin una marca clara (8 de las 11 que quedan). Sigue
+  la fecha escrita fuera de rango (3: «4/11/26» en un papel del 04-12, por ejemplo). Después, tinta
+  en el control o en las observaciones que el modelo no leyó (3).
+
+### Verificación
+
+- **Pruebas unitarias:**
+  - `paper-intake-auto.test.ts` (10): la página limpia, cada motivo y lo que muestran la cola y la
+    revisión.
+  - `detail-read.test.ts`: lo que cuenta como «nada que informar».
+  - `paper-reader-settings.test.ts`: el interruptor y `PAPER_READER_AUTO_REGISTER`.
+  - Cola, página y revisión.
+- **PGlite** (`prevention-paper-header-reads-pglite.test.ts`, 5 casos nuevos):
+  - Una página limpia leída con Claude se registra sola en el programado, a nombre de quien la
+    subió, con revisión «Cerrada sola» e historial.
+  - Una con falla queda para revisar con su motivo.
+  - Leerla otra vez borra la decisión.
+  - Quien sube sin permiso de registrar la deja para revisar.
+  - Apagado no decide nada; al encenderlo, la ya leída se registra en la corrida siguiente.
+- **Navegador**, sobre la base desechable `bodega_e2e_letra` con una API de Anthropic falsa en
+  `:18081` (`ANTHROPIC_BASE_URL`), que devuelve lo que Opus 5.5 alto leyó de verdad en cada página.
+  No salió nada a Anthropic.
+  - La p05 del 23-11 (H-4) se registró sola en el programado `INSP-2026-0901`: revisión «Cerrada
+    sola», a nombre de quien subió la página. Opus había leído «RL-4», y la app lo corrigió a H-4
+    por el horómetro.
+  - En Registrados se ve «Se registró sola», y la revisión dice «Esta página se registró sola».
+  - La p04 del 07-12 quedó pendiente, con los motivos a la vista: sin programado para ese día,
+    operador nuevo, la observación del pedal, falta el turno y faltan las tres firmas (v02).
+  - El interruptor aparece encendido en «Lector de letra».
+  - A 390 px no hay desborde. No hubo errores de consola ni respuestas ≥ 400.
+- `npm run typecheck`, lint de lo tocado, 215 pruebas unitarias de la zona y 33 PGlite: en verde.
+
 ## Pendiente y riesgos
+
+- **Registro automático:**
+  - Se midió con Opus 5.5 alto y la v02/v03 en una base desechable, no en prod.
+  - En prod corre la v02, que exige turno, área, horómetros y tres firmas: según la estimación,
+    se registraría sola 1 de cada 19 páginas. Con la v03 aprobada, 1 de cada 8.
+  - Una faena sin reportes registrados no tiene operadores conocidos, así que ninguna página se
+    registra sola hasta que alguien revise las primeras.
+  - Queda a nombre de quien subió el papel: el historial y la inspección dicen que se registró
+    sola, pero la ejecución figura como suya.
 
 - **El detalle no se midió con el modelo local (Qwen3-VL-2B).** Con Claude se midió arriba. Con el
   2B local, el texto libre y los nombres pueden llegar con más errores. Todo llega como propuesta
