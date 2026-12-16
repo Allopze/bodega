@@ -107,6 +107,15 @@ Montaje:
   el mismo apellido. Áreas con hasta 40 % de ediciones si los números coinciden.
 - **Tiempo y costo:** 91 s las 56 páginas con 4 en paralelo (3 a 11 s cada una). Unos US$1,25 por
   pasada (≈US$0,02 por página). Se hicieron dos pasadas.
+- **Sonnet 5.5 con razonamiento bajo** (misma consulta y referencia, pedido del usuario):
+  - Operador: 48 bien, 4 casi, 2 mal.
+  - Área y control: igual que Opus.
+  - Observaciones: similitud 0,953, con 4 bajo 0,85. Cambia palabras ilegibles por otras
+    plausibles («pedal de acelerador» por «acercamiento»).
+  - Fallas: 40 de 42, sin ninguna de más.
+  - Tiempo: 38 s las 56 (mediana 2,3 s por página).
+  - Costo: ≈US$0,46 por pasada.
+  - Para el texto libre conviene Opus.
 
 ## Pendiente y riesgos
 
