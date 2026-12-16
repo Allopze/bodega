@@ -31,7 +31,7 @@ import {
   type CountedGpsAlertClass,
   type GpsAlertClass,
 } from "./fleet-gps-alert-class"
-import { SPEEDING_EPISODE_GAP_MINUTES } from "@/lib/fleet/speeding-episodes"
+import { getSpeedingEpisodeGapMinutes } from "@/lib/settings/fleet-report"
 
 /**
  * Indicadores GPS de Control operacional (`/flota/indicadores`): uso de la flota
@@ -642,8 +642,8 @@ const emptyCounts = (): Record<CountedGpsAlertClass, number> => ({ speeding: 0, 
 /**
  * Agregación pura de los episodios de alertas ya agrupados por equipo, día y clase.
  * La consulta SQL hace la clasificación y el agrupamiento por episodio (misma
- * regla que `groupSpeedingAlertsIntoEpisodes`: hueco de hasta
- * `SPEEDING_EPISODE_GAP_MINUTES` minutos entre alertas del mismo equipo y clase,
+ * regla que `groupSpeedingAlertsIntoEpisodes`: hueco de hasta la separación de
+ * `/admin/parametros/flota` (5 minutos de fábrica) entre alertas del mismo equipo y clase,
  * asignado al día de la primera alerta); aquí sólo se reparten entre baldes,
  * período y período anterior.
  */
@@ -743,7 +743,8 @@ function driverRows<T>(result: unknown): T[] {
  *
  * Los conteos de alertas son episodios por equipo y clase (no alertas crudas):
  * dos alertas de la misma clase en el mismo equipo entran al mismo episodio si
- * están a lo más `SPEEDING_EPISODE_GAP_MINUTES` minutos; el episodio se asigna
+ * están a lo más la separación configurada (`getSpeedingEpisodeGapMinutes`, la misma
+ * del informe diario por correo); el episodio se asigna
  * al día chileno de su primera alerta. La agrupación se hace en la base con
  * funciones de ventana, porque la serie puede cubrir seis meses.
  */
@@ -753,6 +754,7 @@ export async function getGpsDrivingIndicators(session: Session, input: GpsIndica
   // ambas consultas agrupan por día, así que `buildGpsAlertAggregates` y el bucle de viajes
   // reparten cada día entre serie, período y anterior sin volver a la base.
   const { start, end } = instantRange(earliestDay(input), input.to)
+  const gapMinutes = await getSpeedingEpisodeGapMinutes()
   const tripDay = chileDay(fleetGpsTrips.startedAt)
   const alertDay = chileDay(fleetGpsAlerts.occurredAt)
   // Alcance y faena elegida por la faena del equipo el día del viaje o la alerta, no la actual: tras un
@@ -831,7 +833,7 @@ export async function getGpsDrivingIndicators(session: Session, input: GpsIndica
     inner join ${fuelVehicles} v on v.id = o.vehicle_id
     inner join ${fuelEquipmentTypes} et on et.id = v.equipment_type_id
     where o.prev_at is null
-      or o.occurred_at - o.prev_at > (${SPEEDING_EPISODE_GAP_MINUTES}::int * interval '1 minute')
+      or o.occurred_at - o.prev_at > (${gapMinutes}::int * interval '1 minute')
     group by o.vehicle_id, ${chileDay(sql`o.occurred_at`)}, o.alert_class, v.code, v.plate, et.name
   `
 

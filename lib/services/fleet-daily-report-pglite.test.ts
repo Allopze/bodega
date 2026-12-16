@@ -34,7 +34,13 @@ vi.mock("@/lib/email/smtp", () => ({
   getAppBaseUrl: mocks.getAppBaseUrl,
 }))
 
-const { buildFleetDailyReportModel, runFleetDailyReport } = await import("./fleet-daily-report")
+const {
+  buildFleetDailyReportModel,
+  getFleetDailyReportLastRun,
+  runFleetDailyReport,
+  sendFleetDailyReportPreview,
+} = await import("./fleet-daily-report")
+const { getFleetReportSettings, updateFleetReportSettings } = await import("@/lib/settings/fleet-report")
 
 const NOW = new Date("2026-12-15T10:00:00.000Z") // 07:00 America/Santiago
 const REPORT_DAY = "2026-12-14"
@@ -1202,3 +1208,169 @@ describe("runFleetDailyReport", () => {
     expect(parsed?.day).not.toBe("2026-12-17")
   })
 })
+
+describe("ajustes de /admin/parametros/flota", () => {
+  const ACTOR = { userId: USER_JEFA, userEmail: "jefa@example.cl" }
+  const DEFAULT_THRESHOLDS = {
+    speedingGapMinutes: "5",
+    speedingDetailLimit: "50",
+    routeDeviationKm: "2",
+    routeDeviationMinMinutes: "5",
+    routeBaselineDays: "30",
+    routeMinBaselineDays: "5",
+    gpsSilentHours: "24",
+  }
+  const ALL_SECTIONS = { speeding: true, route: true, idle: true, gps: true, operational: true, coverage: true }
+
+  async function resetReportSettings() {
+    await testDb.delete(schema.systemSettings).where(and(
+      gte(schema.systemSettings.key, "fleet.daily_report."),
+      lt(schema.systemSettings.key, "fleet.daily_report/"),
+    ))
+    await testDb.delete(schema.systemSettings).where(and(
+      gte(schema.systemSettings.key, "fleet.gps."),
+      lt(schema.systemSettings.key, "fleet.gps/"),
+    ))
+  }
+
+  it("sin ajustes guardados lee los de fábrica y el rol jefa_chome decide", async () => {
+    await resetReportSettings()
+    const settings = await getFleetReportSettings()
+    expect(settings.enabled).toBe(true)
+    expect(settings.recipientIds).toBeNull()
+    expect(Object.values(settings.sections).every(Boolean)).toBe(true)
+    expect(settings.thresholds).toMatchObject({ speedingGapMinutes: 5, gpsSilentHours: 24, routeBaselineDays: 30 })
+  })
+
+  it("apagado: no envía a nadie y deja el desenlace a la vista", async () => {
+    await resetReportSettings()
+    await updateFleetReportSettings(
+      { enabled: false, recipientIds: [], sections: ALL_SECTIONS, thresholds: DEFAULT_THRESHOLDS },
+      ACTOR,
+    )
+    mocks.sendEmail.mockReset()
+    mocks.sendEmail.mockResolvedValue({ sent: true })
+
+    const result = await runFleetDailyReport({ now: new Date("2026-12-20T10:00:00.000Z") })
+    expect(result.outcome).toBe("disabled")
+    expect(result.reason).toContain("apagado")
+    expect(mocks.sendEmail).not.toHaveBeenCalled()
+
+    const lastRun = await getFleetDailyReportLastRun()
+    expect(lastRun).toMatchObject({ outcome: "disabled", reportDay: "2026-12-19", sent: 0 })
+    expect(lastRun?.ranAt).toBe("2026-12-20T10:00:00.000Z")
+  })
+
+  it("lista fija: envía sólo a los elegidos que están activos y con correos encendidos, no al rol", async () => {
+    await resetReportSettings()
+    await updateFleetReportSettings(
+      {
+        enabled: true,
+        // La operadora no tiene el rol; la que apagó los correos y la inactiva quedan fuera igual.
+        recipientIds: [USER_OTRA, USER_JEFA_OPT_OUT, USER_JEFA_INACTIVE],
+        sections: { ...ALL_SECTIONS, route: false },
+        thresholds: { ...DEFAULT_THRESHOLDS, gpsSilentHours: "12" },
+      },
+      ACTOR,
+    )
+    mocks.sendEmail.mockReset()
+    mocks.sendEmail.mockResolvedValue({ sent: true })
+
+    const result = await runFleetDailyReport({ now: new Date("2026-12-21T10:00:00.000Z") })
+    expect(result).toMatchObject({ outcome: "success", recipients: 1, sent: 1 })
+    expect(mocks.sendEmail).toHaveBeenCalledTimes(1)
+    const message = mocks.sendEmail.mock.calls[0]![0] as { to: string; html: string; text: string }
+    expect(message.to).toBe("operadora@example.cl")
+    expect(message.text).not.toContain("Salida de ruta habitual")
+    expect(message.text).toContain("Equipos sin señal GPS (>12 h):")
+
+    expect(await getFleetDailyReportLastRun()).toMatchObject({ outcome: "success", sent: 1, recipients: 1 })
+  })
+
+  it("lista fija sin nadie alcanzable: no envía y lo explica", async () => {
+    await resetReportSettings()
+    await updateFleetReportSettings(
+      { enabled: true, recipientIds: [USER_JEFA_INACTIVE], sections: ALL_SECTIONS, thresholds: DEFAULT_THRESHOLDS },
+      ACTOR,
+    )
+    mocks.sendEmail.mockReset()
+    const result = await runFleetDailyReport({ now: new Date("2026-12-22T10:00:00.000Z") })
+    expect(result.outcome).toBe("disabled")
+    expect(result.reason).toContain("Ningún destinatario de la lista")
+    expect(mocks.sendEmail).not.toHaveBeenCalled()
+  })
+
+  it("la prueba llega sólo a quien la pide, aunque esté apagado, y no marca el día como enviado", async () => {
+    await resetReportSettings()
+    await updateFleetReportSettings(
+      { enabled: false, recipientIds: [], sections: ALL_SECTIONS, thresholds: DEFAULT_THRESHOLDS },
+      ACTOR,
+    )
+    const [markerBefore] = await testDb.select().from(schema.systemSettings)
+      .where(eq(schema.systemSettings.key, "fleet_daily_report.sent_users"))
+    const lastRunBefore = await getFleetDailyReportLastRun()
+    mocks.sendEmail.mockReset()
+    mocks.sendEmail.mockResolvedValue({ sent: true })
+
+    const result = await sendFleetDailyReportPreview({ to: "admin@example.cl", now: new Date("2026-12-23T10:00:00.000Z") })
+    expect(result).toEqual({ sent: true, reportDay: "2026-12-22" })
+    expect(mocks.sendEmail).toHaveBeenCalledTimes(1)
+    const message = mocks.sendEmail.mock.calls[0]![0] as { to: string; subject: string }
+    expect(message.to).toBe("admin@example.cl")
+    expect(message.subject).toBe("[Prueba] Resumen diario de flota — 22-12-2026")
+
+    const [markerAfter] = await testDb.select().from(schema.systemSettings)
+      .where(eq(schema.systemSettings.key, "fleet_daily_report.sent_users"))
+    expect(markerAfter?.value).toBe(markerBefore?.value)
+    expect(await getFleetDailyReportLastRun()).toEqual(lastRunBefore)
+  })
+
+  it("rechaza encenderlo sin destinatarios o con el mínimo de historial mayor que el historial, sin escribir nada", async () => {
+    await resetReportSettings()
+    await expect(updateFleetReportSettings(
+      { enabled: true, recipientIds: [], sections: ALL_SECTIONS, thresholds: DEFAULT_THRESHOLDS },
+      ACTOR,
+    )).rejects.toMatchObject({ field: "recipientIds" })
+    await expect(updateFleetReportSettings(
+      {
+        enabled: true,
+        recipientIds: [USER_JEFA],
+        sections: ALL_SECTIONS,
+        thresholds: { ...DEFAULT_THRESHOLDS, routeBaselineDays: "10", routeMinBaselineDays: "20" },
+      },
+      ACTOR,
+    )).rejects.toMatchObject({ field: "routeMinBaselineDays" })
+    expect((await getFleetReportSettings()).recipientIds).toBeNull()
+  })
+
+  it("guarda con una sola fila de auditoría y un valor corrupto vuelve al de fábrica", async () => {
+    await resetReportSettings()
+    const auditBefore = await testDb.select().from(schema.auditLog)
+      .where(eq(schema.auditLog.entityType, "fleet_report_settings"))
+    const saved = await updateFleetReportSettings(
+      {
+        enabled: true,
+        recipientIds: [USER_JEFA, USER_JEFA],
+        sections: ALL_SECTIONS,
+        thresholds: { ...DEFAULT_THRESHOLDS, routeDeviationKm: "1,5", speedingGapMinutes: "8" },
+      },
+      ACTOR,
+    )
+    expect(saved.recipientIds).toEqual([USER_JEFA])
+    expect(saved.thresholds.routeDeviationKm).toBe(1.5)
+    expect(saved.thresholds.speedingGapMinutes).toBe(8)
+    const auditAfter = await testDb.select().from(schema.auditLog)
+      .where(eq(schema.auditLog.entityType, "fleet_report_settings"))
+    expect(auditAfter).toHaveLength(auditBefore.length + 1)
+
+    await testDb.update(schema.systemSettings).set({ value: "no-es-número" })
+      .where(eq(schema.systemSettings.key, "fleet.gps.silent_hours"))
+    await testDb.update(schema.systemSettings).set({ value: "{roto" })
+      .where(eq(schema.systemSettings.key, "fleet.daily_report.recipient_ids"))
+    const degraded = await getFleetReportSettings()
+    expect(degraded.thresholds.gpsSilentHours).toBe(24)
+    expect(degraded.recipientIds).toBeNull()
+    await resetReportSettings()
+  })
+})
+

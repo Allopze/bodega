@@ -69,6 +69,7 @@ export const ADMIN_AREAS: AreaNode[] = [
       { label: "Compras y aprobaciones",    href: "/admin/parametros/compras",    iconName: "ShoppingCart",  permissions: ["admin:ops_settings"] },
       { label: "Días de aviso",             href: "/admin/parametros/alertas",    iconName: "EnvelopeSimple", permissions: ["admin:ops_settings"] },
       { label: "Mantención",                href: "/admin/parametros/mantencion", iconName: "Wrench",        permissions: ["admin:ops_settings"] },
+      { label: "Informe de flota",          href: "/admin/parametros/flota",      iconName: "Truck",         permissions: ["admin:ops_settings"] },
       { label: "Prevención (CAPA)",         href: "/admin/parametros/prevencion", iconName: "ShieldCheck",   permissions: ["admin:ops_settings"] },
       { label: "TI (SLA y avisos)",         href: "/admin/parametros/ti",         iconName: "Laptop",        permissions: ["admin:ops_settings"] },
       { label: "Analítica",                 href: "/admin/parametros/analitica",  iconName: "ChartBar",      permissions: ["admin:ops_settings"] },
