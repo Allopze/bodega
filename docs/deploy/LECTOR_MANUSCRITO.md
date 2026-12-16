@@ -263,6 +263,11 @@ corridas iguales.
 - **Opus alto contra medio:** cuesta un 5 % más y tarda lo mismo. En lo
   demás, las diferencias caben en lo que varía una corrida a otra. Lo único
   que se repite es que saca las fallas exactas.
+- **Opus 5.5 muy alto (xhigh):** lee igual que alto.
+  - Fallas: 42 de 42 exactas. Observaciones: similitud 0,982.
+  - Operador: 3 mal. Área: 0 mal. Control: 13/14.
+  - Tiempo: 8 s por página, hasta 22 s.
+  - Costo: ≈US$1,65 las 56, un 27 % más que alto sin ganancia medible.
 - **Sonnet, con cualquier razonamiento:** lee «pedal de acelerador» donde el
   papel dice «pedal de acercamiento», en las dos páginas que lo traen. Opus lo
   lee bien.

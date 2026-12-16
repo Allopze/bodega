@@ -144,6 +144,12 @@ Montaje:
   - Costo: ≈US$1,30 por pasada, 31 mil tokens de salida.
   - Frente a Opus medio cuesta un 5 % más. Las diferencias caben en lo que varía una corrida a
     otra.
+- **Opus 5.5 con razonamiento xhigh** (pedido del usuario):
+  - Fallas: 42 de 42 exactas. Observaciones: similitud 0,982.
+  - Operador: 3 mal. Área: 0 mal. Control: 13/14.
+  - Tiempo: 143 s las 56 (mediana 8 s, máximo 22 s por página).
+  - Tokens y costo: 48 mil tokens de salida, ≈US$1,65.
+  - Lee igual que alto, más lento y un 27 % más caro.
 
 ## Pendiente y riesgos
 
