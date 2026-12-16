@@ -20,6 +20,7 @@ vi.mock("@/db", () => ({
 await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
 
 import { getGlobalUserIdsWithAllPermissions, getUserIdsWithPermission, getUserIdsWithPermissionForWorksite } from "@/lib/services/notifications"
+import { getTechAlertRecipientIds } from "@/lib/services/notification-targeting"
 
 describe("getUserIdsWithPermission", () => {
   beforeEach(async () => {
@@ -300,5 +301,49 @@ describe("getUserIdsWithPermission", () => {
 
     await expect(getGlobalUserIdsWithAllPermissions("combustibles:view", "combustibles:view_costs"))
       .resolves.toEqual(["u-global-both"])
+  })
+
+  it("sends technical alerts only to active tecnico_ti holders of the permission", async () => {
+    const now = new Date().toISOString()
+    await inMemoryDb.insert(schema.permissions).values({
+      id: "perm-backups", name: "admin:backups", description: null, module: "admin",
+    })
+    await inMemoryDb.insert(schema.roles).values([
+      { id: "rol-admin", name: "administrador", label: "Administrador", isGlobal: true },
+      { id: "rol-jefa", name: "jefa_chome", label: "Jefa Chome", isGlobal: true },
+      { id: "rol-ti", name: "tecnico_ti", label: "Técnico TI", isGlobal: true },
+    ])
+    await inMemoryDb.insert(schema.rolePermissions).values([
+      { roleId: "rol-admin", permissionId: "perm-backups" },
+      { roleId: "rol-jefa", permissionId: "perm-backups" },
+    ])
+    const user = (id: string, isActive = true) => ({
+      id, name: id, email: `${id}@chome.cl`, hashedPassword: "$2a$12$test", isActive, createdAt: now, updatedAt: now,
+    })
+    await inMemoryDb.insert(schema.users).values([
+      user("u-gerencia"), // jefa_chome: tiene el permiso, no es TI
+      user("u-admin"), // administrador: tiene todo, no es TI
+      user("u-ti-admin"), // TI con el permiso (vía administrador)
+      user("u-ti-sin-permiso"), // TI sin el permiso: no podría abrir la pantalla
+      user("u-ti-inactivo", false),
+    ])
+    await inMemoryDb.insert(schema.userRoles).values([
+      { userId: "u-gerencia", roleId: "rol-jefa" },
+      { userId: "u-admin", roleId: "rol-admin" },
+      { userId: "u-ti-admin", roleId: "rol-admin" },
+      { userId: "u-ti-admin", roleId: "rol-ti" },
+      { userId: "u-ti-sin-permiso", roleId: "rol-ti" },
+      { userId: "u-ti-inactivo", roleId: "rol-admin" },
+      { userId: "u-ti-inactivo", roleId: "rol-ti" },
+    ])
+
+    await expect(getTechAlertRecipientIds("admin:backups")).resolves.toEqual(["u-ti-admin"])
+  })
+
+  it("returns nobody for technical alerts when no tecnico_ti holds the permission", async () => {
+    await inMemoryDb.insert(schema.permissions).values({
+      id: "perm-dte", name: "admin:dte_sync", description: null, module: "admin",
+    })
+    await expect(getTechAlertRecipientIds("admin:dte_sync")).resolves.toEqual([])
   })
 })

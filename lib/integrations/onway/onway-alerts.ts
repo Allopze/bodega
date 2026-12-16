@@ -26,10 +26,10 @@
 import { logger } from "@/lib/logger"
 import { formatDateTime, todayInChile } from "@/lib/utils"
 import { createNotifications } from "@/lib/services/notification-create"
-import { getUserIdsWithPermission } from "@/lib/services/notification-targeting"
+import { getTechAlertRecipientIds } from "@/lib/services/notification-targeting"
 import type { OnwayClientErrorCode } from "./onway-client"
 
-/** Quien puede resolver la verificación asistida es quien debe enterarse. */
+/** Quien puede resolver la verificación asistida es quien debe enterarse; además debe tener el rol tecnico_ti. */
 export const ONWAY_ALERT_RECIPIENT_PERMISSION = "flota:manage_gps"
 
 const MONITORING_HREF = "/flota/monitoreo"
@@ -96,9 +96,9 @@ export async function alertOnwayNeedsAttention(input: OnwayAlertInput): Promise<
   if (!ACTIONABLE_CODES.has(input.code)) return
   const now = input.now ?? new Date()
   try {
-    const recipients = await getUserIdsWithPermission(ONWAY_ALERT_RECIPIENT_PERMISSION)
+    const recipients = await getTechAlertRecipientIds(ONWAY_ALERT_RECIPIENT_PERMISSION)
     if (recipients.length === 0) {
-      logger.error("[flota/onway/alerta] nadie a quien avisar: ningún usuario activo tiene flota:manage_gps")
+      logger.error("[flota/onway/alerta] nadie a quien avisar: ningún usuario activo con rol tecnico_ti tiene flota:manage_gps")
       return
     }
     const { title, body } = messageFor({ ...input, now })

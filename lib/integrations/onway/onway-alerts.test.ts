@@ -16,7 +16,7 @@ interface NotifiedUser {
 
 const mocks = vi.hoisted(() => ({
   createNotifications: vi.fn(async (_userIds: string[], _input: NotifiedUser) => undefined),
-  getUserIdsWithPermission: vi.fn(async (_permission: string): Promise<string[]> => ["user-gps-1"]),
+  getTechAlertRecipientIds: vi.fn(async (_permission: string): Promise<string[]> => ["user-gps-1"]),
 }))
 
 /** El aviso que se intentó crear en la llamada `index` (0 = el último caso probado). */
@@ -31,7 +31,7 @@ vi.mock("@/lib/services/notification-create", () => ({
   createNotifications: (...args: unknown[]) => Reflect.apply(mocks.createNotifications, null, args),
 }))
 vi.mock("@/lib/services/notification-targeting", () => ({
-  getUserIdsWithPermission: (...args: unknown[]) => Reflect.apply(mocks.getUserIdsWithPermission, null, args),
+  getTechAlertRecipientIds: (...args: unknown[]) => Reflect.apply(mocks.getTechAlertRecipientIds, null, args),
 }))
 
 const { alertOnwayNeedsAttention, ONWAY_ALERT_RECIPIENT_PERMISSION } = await import("./onway-alerts")
@@ -40,14 +40,14 @@ const NOW = new Date("2026-11-24T18:00:00.000Z")
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mocks.getUserIdsWithPermission.mockResolvedValue(["user-gps-1"])
+  mocks.getTechAlertRecipientIds.mockResolvedValue(["user-gps-1"])
 })
 
 describe("avisos de OnWay", () => {
   it("avisa a quien puede resolver la verificación, no a todo el mundo", async () => {
     await alertOnwayNeedsAttention({ code: "ONWAY_INTERACTIVE_AUTH_REQUIRED", now: NOW })
 
-    expect(mocks.getUserIdsWithPermission).toHaveBeenCalledWith(ONWAY_ALERT_RECIPIENT_PERMISSION)
+    expect(mocks.getTechAlertRecipientIds).toHaveBeenCalledWith(ONWAY_ALERT_RECIPIENT_PERMISSION)
     expect(mocks.createNotifications).toHaveBeenCalledWith(["user-gps-1"], expect.objectContaining({
       type: "system_alert",
       entityHref: "/flota/monitoreo",
@@ -104,7 +104,7 @@ describe("avisos de OnWay", () => {
   })
 
   it("si nadie tiene el permiso, lo registra y no revienta", async () => {
-    mocks.getUserIdsWithPermission.mockResolvedValue([])
+    mocks.getTechAlertRecipientIds.mockResolvedValue([])
 
     await expect(alertOnwayNeedsAttention({ code: "ONWAY_INTERACTIVE_AUTH_REQUIRED", now: NOW })).resolves.toBeUndefined()
     expect(mocks.createNotifications).not.toHaveBeenCalled()
