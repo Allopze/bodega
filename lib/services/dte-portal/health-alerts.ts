@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm"
 import { db } from "@/db"
 import { systemSettings } from "@/db/schema"
 import { createNotifications } from "@/lib/services/notification-create"
-import { getUserIdsWithPermission } from "@/lib/services/notification-targeting"
+import { getTechAlertRecipientIds } from "@/lib/services/notification-targeting"
 import type { DteHealthDomain, DteSyncHealthEvaluation } from "./health"
 
 const ALERT_STATE_KEY = "dte.sync_health_alert_state.v1"
@@ -123,7 +123,7 @@ export async function notifyDteSyncHealthChange(evaluation: DteSyncHealthEvaluat
   if (!decision) return
 
   if (decision.kind === "alert") {
-    const recipients = await getUserIdsWithPermission("admin:dte_sync")
+    const recipients = await getTechAlertRecipientIds("admin:dte_sync")
     await createNotifications(recipients, {
       type: "system_alert",
       title: decision.title,
@@ -137,7 +137,7 @@ export async function notifyDteSyncHealthChange(evaluation: DteSyncHealthEvaluat
     return
   }
 
-  const recipients = await getUserIdsWithPermission("admin:dte_sync")
+  const recipients = await getTechAlertRecipientIds("admin:dte_sync")
   await createNotifications(recipients, {
     type: "system_alert",
     title: decision.title,

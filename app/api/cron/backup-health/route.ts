@@ -15,7 +15,7 @@ import { safeActionMessage } from "@/lib/action-error"
 import { verifyCronSecret } from "@/lib/security/cron-auth"
 import { backupCronContractFor, type BackupCronHealth } from "@/lib/services/backup-cron-contract"
 import { createNotifications } from "@/lib/services/notification-create"
-import { getUserIdsWithPermission } from "@/lib/services/notification-targeting"
+import { getTechAlertRecipientIds } from "@/lib/services/notification-targeting"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -35,9 +35,9 @@ export const dynamic = "force-dynamic"
  */
 async function notifyBackupCritical(alerts: string[], lastBackupAt: string | null): Promise<void> {
   try {
-    const recipients = await getUserIdsWithPermission("admin:backups")
+    const recipients = await getTechAlertRecipientIds("admin:backups")
     if (recipients.length === 0) {
-      logger.error("[cron/backup-health] estado crítico sin nadie a quien avisar: ningún usuario tiene admin:backups")
+      logger.error("[cron/backup-health] estado crítico sin nadie a quien avisar: ningún usuario activo con rol tecnico_ti tiene admin:backups")
       return
     }
     await createNotifications(recipients, {

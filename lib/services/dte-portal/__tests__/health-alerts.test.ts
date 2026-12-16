@@ -4,7 +4,7 @@ import type { DteSyncHealthEvaluation } from "../health"
 const mocks = vi.hoisted(() => ({
   stateRows: vi.fn(),
   insertValues: vi.fn(),
-  getUserIdsWithPermission: vi.fn(),
+  getTechAlertRecipientIds: vi.fn(),
   createNotifications: vi.fn(),
 }))
 
@@ -18,7 +18,7 @@ vi.mock("@/db", () => ({
   },
 }))
 vi.mock("@/lib/services/notification-targeting", () => ({
-  getUserIdsWithPermission: (...args: unknown[]) => mocks.getUserIdsWithPermission(...args),
+  getTechAlertRecipientIds: (...args: unknown[]) => mocks.getTechAlertRecipientIds(...args),
 }))
 vi.mock("@/lib/services/notification-create", () => ({
   createNotifications: (...args: unknown[]) => mocks.createNotifications(...args),
@@ -65,7 +65,7 @@ describe("DTE health alert delivery", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.stateRows.mockResolvedValue([])
-    mocks.getUserIdsWithPermission.mockResolvedValue(["admin-1", "manager-2"])
+    mocks.getTechAlertRecipientIds.mockResolvedValue(["admin-1", "manager-2"])
     mocks.createNotifications.mockResolvedValue(undefined)
     mocks.insertValues.mockReturnValue(undefined)
   })
@@ -73,7 +73,7 @@ describe("DTE health alert delivery", () => {
   it("targets only the DTE permission audience and persists a redacted alert state", async () => {
     await notifyDteSyncHealthChange(evaluation("critical"))
 
-    expect(mocks.getUserIdsWithPermission).toHaveBeenCalledWith("admin:dte_sync")
+    expect(mocks.getTechAlertRecipientIds).toHaveBeenCalledWith("admin:dte_sync")
     expect(mocks.createNotifications).toHaveBeenCalledWith(["admin-1", "manager-2"], expect.objectContaining({
       type: "system_alert",
       entityHref: "/admin/dte",

@@ -60,6 +60,30 @@ export async function getUserIdsWithPermission(permissionName: string): Promise<
   return [...userIds]
 }
 
+/** Rol que recibe las alertas técnicas de la plataforma. */
+export const TECH_ALERT_ROLE = "tecnico_ti"
+
+/**
+ * Destinatarios de una alerta técnica (respaldos, sincronización DTE, sesión de
+ * OnWay): usuarios activos con el rol `tecnico_ti` que además tienen
+ * `permissionName`, el que abre la pantalla a la que lleva el aviso.
+ *
+ * Antes iban a todo quien tuviera el permiso, y como `administrador` recibe
+ * todos los permisos y `jefa_chome` éstos, gerencia recibía cada noche avisos
+ * que sólo TI puede resolver. Filtrar por un permiso no alcanza para excluir a
+ * `administrador`; por eso se exige el rol (decisión del usuario, 2026-12-16).
+ * Sin nadie así devuelve `[]` y quien llama lo registra.
+ */
+export async function getTechAlertRecipientIds(permissionName: string): Promise<string[]> {
+  const candidateIds = await getUserIdsWithPermission(permissionName)
+  if (candidateIds.length === 0) return []
+  const rows = await db.select({ userId: userRoles.userId })
+    .from(userRoles)
+    .innerJoin(roles, eq(roles.id, userRoles.roleId))
+    .where(and(inArray(userRoles.userId, candidateIds), eq(roles.name, TECH_ALERT_ROLE)))
+  return [...new Set(rows.map((row) => row.userId))]
+}
+
 /** Destinatarios activos que además poseen al menos un rol de alcance global. */
 export async function getGlobalUserIdsWithPermission(permissionName: string): Promise<string[]> {
   return getGlobalUserIdsWithAllPermissions(permissionName)
