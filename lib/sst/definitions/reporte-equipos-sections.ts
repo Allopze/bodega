@@ -229,3 +229,19 @@ export const REPORTE_EQUIPOS_SECTIONS: ChecklistSection[] = [
     ],
   },
 ]
+
+/**
+ * Tipos de equipo de cada bloque condicional, tal como los fija esta definición
+ * (v03). La carga de papeles (`paper-intake.ts`) los usa cuando la versión
+ * APROBADA no los declara: la v02 no tenía `appliesToVehicleTypes` y a una grúa
+ * horquilla le mostraba el acoplado, el ampliroll y los ítems de cargador
+ * (pedido del usuario 2026-12-16, «si el report es de la H-14 es innecesario que
+ * salgan las opciones de acoplado»). Esos bloques no puntúan el cumplimiento ni
+ * traen ítems obligatorios en ninguna versión, así que omitirlos no deja el
+ * reporte incompleto. Lo que declare la versión aprobada siempre gana.
+ */
+export const REPORTE_EQUIPOS_SECTION_VEHICLE_TYPES: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
+  REPORTE_EQUIPOS_SECTIONS
+    .filter((section) => (section.appliesToVehicleTypes?.length ?? 0) > 0)
+    .map((section) => [section.id, section.appliesToVehicleTypes as readonly string[]]),
+)

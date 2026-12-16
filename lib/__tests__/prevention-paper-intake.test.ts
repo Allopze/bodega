@@ -14,6 +14,7 @@ import {
   dateFromFileName,
   extractionToLegacy,
   intakeDocumentCaption,
+  sectionVehicleTypesOf,
   SIGNATURE_WITHOUT_NAME,
 } from "@/lib/services/prevention-inspections/paper-intake"
 import type { RegisterIntakePageInput } from "@/lib/services/prevention-inspections/paper-intake-types"
@@ -89,6 +90,25 @@ describe("buildIntakeAnswers", () => {
     // Tipo desconocido: se conserva todo lo que exista en la plantilla, como el motor.
     const unknown = buildIntakeAnswers(input, definition, null).filter((row) => row.result !== "recorded")
     expect(unknown.map((row) => row.itemId)).toEqual(["luces", "freno_servicio", "estado_balde", "acoplado_luces"])
+  })
+
+  it("con una versión aprobada que no declara tipos (v02) rigen los de la definición vigente", () => {
+    // La v02 no tenía `appliesToVehicleTypes`: a una grúa horquilla le habría grabado acoplado y balde.
+    const v02 = { ...definition, sections: definition.sections.map(({ appliesToVehicleTypes: _types, ...section }) => section) }
+    const input = baseInput({
+      marks: [
+        { itemId: "luces", result: "conforming", comment: null },
+        { itemId: "estado_balde", result: "non_conforming", comment: null },
+        { itemId: "estado_ampliroll", result: "conforming", comment: null },
+        { itemId: "acoplado_luces", result: "conforming", comment: null },
+      ],
+    })
+    const grua = buildIntakeAnswers(input, v02, "grua_horquilla").filter((row) => row.result !== "recorded")
+    expect(grua.map((row) => row.itemId)).toEqual(["luces"])
+    expect(sectionVehicleTypesOf({ id: "estado_acoplado" })).toEqual(["camion", "tracto"])
+    expect(sectionVehicleTypesOf({ id: "estado_camion" })).toBeNull()
+    // Lo que declare la versión aprobada gana sobre la definición vigente.
+    expect(sectionVehicleTypesOf({ id: "estado_acoplado", appliesToVehicleTypes: ["grua_horquilla"] })).toEqual(["grua_horquilla"])
   })
 
   it("una fila marcada dos veces queda con la última marca", () => {

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  acopladoColumn,
   acopladoUsedOnPaper,
   applyHeaderSuggestion,
   buildRegisterInput,
   defaultClosingResult,
   discardReasonText,
   fillUnansweredNormal,
-  hasAcopladoColumn,
   headerFieldNote,
   initialFormState,
   markTotals,
@@ -22,13 +22,19 @@ import { EMPTY_SUGGESTION, type HeaderSuggestion } from "@/lib/services/inspecti
 import type { IntakeHeaderReview } from "@/lib/services/prevention-inspections/paper-intake-types"
 import { SECTION_VEHICLE_TYPES, readOf, reviewOf } from "./test-fixtures"
 
+/** Las 19 filas comunes marcadas Normal en la columna indicada. */
+const fullColumn = Object.fromEntries(Array.from({ length: 19 }, (_, index) => [index, "normal" as const]))
+
+/** Layout con la columna del acoplado abierta: como antes del pliegue, para las pruebas que no tratan de él. */
+const OPEN = { extraction: readOf(), acopladoOpen: true }
+
 function ctxFor(review = reviewOf(), type: string | null = "camion") {
-  const groups = stateGroupsFor(type, SECTION_VEHICLE_TYPES)
+  const groups = stateGroupsFor(type, SECTION_VEHICLE_TYPES, { extraction: review.extraction, acopladoOpen: true })
   return {
     requirements: review.requirements!,
     vehicles: review.vehicles,
     groups,
-    acopladoUsed: hasAcopladoColumn(type, SECTION_VEHICLE_TYPES) && acopladoUsedOnPaper(review.extraction),
+    acopladoUsed: acopladoColumn(type, SECTION_VEHICLE_TYPES, review.extraction) === "used",
   }
 }
 
@@ -37,21 +43,50 @@ function filled(over: Partial<ReviewFormState> = {}, review = reviewOf()): Revie
 }
 
 describe("filas según el tipo del equipo", () => {
-  it("un camión ve estado, ampliroll y acoplado, y no las filas de carga", () => {
-    const groups = stateGroupsFor("camion", SECTION_VEHICLE_TYPES)
+  it("un camión ve estado, ampliroll y acoplado (abierto), y no las filas de carga", () => {
+    const groups = stateGroupsFor("camion", SECTION_VEHICLE_TYPES, OPEN)
     expect(groups.map((group) => group.sectionId)).toEqual(["estado_camion", "exclusivo_camion"])
     expect(groups[0]?.rows).toHaveLength(19)
     expect(groups.every((group) => group.rows.every((row) => row.acopladoId === `acoplado_${row.id}`))).toBe(true)
   })
 
   it("un cargador ve las filas de carga y no lleva acoplado", () => {
-    const groups = stateGroupsFor("cargador", SECTION_VEHICLE_TYPES)
+    const groups = stateGroupsFor("cargador", SECTION_VEHICLE_TYPES, OPEN)
     expect(groups.map((group) => group.sectionId)).toEqual(["estado_camion", "exclusivo_carga"])
     expect(groups.flatMap((group) => group.rows).every((row) => row.acopladoId === null)).toBe(true)
   })
 
-  it("sin equipo (o con tipo desconocido) salen las 25 filas", () => {
-    const groups = stateGroupsFor(null, SECTION_VEHICLE_TYPES)
+  it("una grúa horquilla (H-14) ve sólo las 19 filas comunes, sin acoplado ni bloques exclusivos", () => {
+    // Aunque el papel traiga un tachado de «no aplica» en garra y balde, que se lee como marca.
+    const extraction = readOf({ camion: { ...fullColumn, 20: "falla", 23: "falla" }, acoplado: { 9: "normal" } })
+    const groups = stateGroupsFor("grua_horquilla", SECTION_VEHICLE_TYPES, { extraction, acopladoOpen: true })
+    expect(groups.map((group) => group.sectionId)).toEqual(["estado_camion"])
+    expect(visibleMarkIds(groups)).toHaveLength(19)
+    expect(acopladoColumn("grua_horquilla", SECTION_VEHICLE_TYPES, extraction)).toBe("excluded")
+  })
+
+  it("el acoplado se pliega si el papel no lo trae y se muestra al abrirlo", () => {
+    const extraction = readOf({ camion: fullColumn })
+    expect(acopladoColumn("camion", SECTION_VEHICLE_TYPES, extraction)).toBe("collapsed")
+    const closed = stateGroupsFor("camion", SECTION_VEHICLE_TYPES, { extraction, acopladoOpen: false })
+    expect(closed.flatMap((group) => group.rows).every((row) => row.acopladoId === null)).toBe(true)
+    const open = stateGroupsFor("camion", SECTION_VEHICLE_TYPES, { extraction, acopladoOpen: true })
+    expect(open.flatMap((group) => group.rows).every((row) => row.acopladoId !== null)).toBe(true)
+    const used = readOf({ camion: fullColumn, acoplado: fullColumn })
+    expect(acopladoColumn("camion", SECTION_VEHICLE_TYPES, used)).toBe("used")
+    expect(stateGroupsFor("camion", SECTION_VEHICLE_TYPES, { extraction: used, acopladoOpen: false })[0]?.rows[0]?.acopladoId).toBe("acoplado_luces")
+  })
+
+  it("sin tipo conocido salen las comunes y sólo los bloques exclusivos con marcas en el papel", () => {
+    const plain = stateGroupsFor(null, SECTION_VEHICLE_TYPES, { extraction: readOf({ camion: fullColumn }), acopladoOpen: false })
+    expect(plain.map((group) => group.sectionId)).toEqual(["estado_camion"])
+    const withBalde = stateGroupsFor(null, SECTION_VEHICLE_TYPES, { extraction: readOf({ camion: { ...fullColumn, 23: "normal" } }), acopladoOpen: false })
+    expect(withBalde.map((group) => group.sectionId)).toEqual(["estado_camion", "exclusivo_carga"])
+  })
+
+  it("sin tabla reconocida y sin tipo salen las 25 filas: la persona marca mirando la foto", () => {
+    const extraction = { ...readOf(), tableFound: false, rows: [], ink: null, folio: null, regions: null }
+    const groups = stateGroupsFor(null, SECTION_VEHICLE_TYPES, { extraction, acopladoOpen: true })
     expect(groups.flatMap((group) => group.rows)).toHaveLength(25)
     expect(visibleMarkIds(groups)).toHaveLength(50)
   })
@@ -96,7 +131,7 @@ describe("estado inicial", () => {
 describe("marcas", () => {
   it("«Marcar como Normal» completa sólo lo visible y no inventa un acoplado que el papel no trae", () => {
     const review = reviewOf({ extraction: readOf({ camion: { 0: "falla" } }) })
-    const groups = stateGroupsFor("camion", SECTION_VEHICLE_TYPES)
+    const groups = stateGroupsFor("camion", SECTION_VEHICLE_TYPES, { extraction: review.extraction, acopladoOpen: true })
     const next = fillUnansweredNormal(initialFormState(review, "2026-11-14"), groups, false)
     expect(next.marks.luces?.result).toBe("non_conforming")
     expect(next.marks.baliza?.result).toBe("conforming")
@@ -159,7 +194,7 @@ describe("armado del envío", () => {
     state.marks.baliza = { result: "non_conforming", comment: " no enciende " }
     state.marks.luces = { result: "conforming", comment: "se ignora" }
     state.marks.acoplado_luces = { result: "conforming", comment: "" }
-    const groups = stateGroupsFor("camion", SECTION_VEHICLE_TYPES)
+    const groups = stateGroupsFor("camion", SECTION_VEHICLE_TYPES, OPEN)
     const input = buildRegisterInput("inspg-1", state, groups)
     expect(input.marks).toEqual([
       { itemId: "luces", result: "conforming", comment: null },
@@ -177,7 +212,7 @@ describe("armado del envío", () => {
   it("un resultado elegido a mano no lo pisan las fallas, y las secciones ocultas no viajan", () => {
     const state = filled({ resultado: "fuera_de_servicio" })
     state.marks.estado_garra = { result: "non_conforming", comment: "" }
-    const input = buildRegisterInput("inspg-1", state, stateGroupsFor("camion", SECTION_VEHICLE_TYPES))
+    const input = buildRegisterInput("inspg-1", state, stateGroupsFor("camion", SECTION_VEHICLE_TYPES, OPEN))
     expect(input.closing.result).toBe("fuera_de_servicio")
     expect(input.marks.map((mark) => mark.itemId)).not.toContain("estado_garra")
   })

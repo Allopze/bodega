@@ -59,6 +59,7 @@ import type {
   RegisterIntakePageResult,
 } from "./paper-intake-types"
 import type { ChecklistDefinition } from "@/lib/sst/types"
+import { REPORTE_EQUIPOS_SECTION_VEHICLE_TYPES } from "@/lib/sst/definitions/reporte-equipos-sections"
 import { generateStorageName } from "@/lib/services/prevention-documents/utils"
 import { mkdirp, removeFile, writeBuffer } from "@/lib/storage/helpers"
 import { createInspectionEvidencePath, resolveInspectionEvidenceDir, resolveStorageFile } from "@/lib/storage/config"
@@ -127,12 +128,25 @@ type SectionIndex = {
   sectionTypes: Map<string, string[] | null>
 }
 
+/**
+ * Tipos de equipo de una sección: los que declara la versión aprobada y, si no
+ * declara ninguno (la v02), los de la definición vigente. Así la grúa horquilla
+ * no ve ni registra el acoplado, el ampliroll ni los ítems de cargador aunque
+ * Prevención todavía no apruebe la v03.
+ */
+export function sectionVehicleTypesOf(section: { id: string; appliesToVehicleTypes?: readonly string[] | null }): string[] | null {
+  const declared = section.appliesToVehicleTypes
+  if (declared && declared.length > 0) return [...declared]
+  const fallback = REPORTE_EQUIPOS_SECTION_VEHICLE_TYPES[section.id]
+  return fallback ? [...fallback] : null
+}
+
 function indexDefinition(definition: ChecklistDefinition): SectionIndex {
   const markSection = new Map<string, string>()
   const controlItems = new Set<string>()
   const sectionTypes = new Map<string, string[] | null>()
   for (const section of definition.sections) {
-    sectionTypes.set(section.id, section.appliesToVehicleTypes ?? null)
+    sectionTypes.set(section.id, sectionVehicleTypesOf(section))
     if (section.id === "control_mantencion") {
       for (const item of section.items) controlItems.add(item.id)
     } else if (!FREE_SECTIONS.has(section.id)) {
@@ -338,7 +352,7 @@ function requirementsOf(template: NonNullable<Awaited<ReturnType<typeof approved
     requiredItemIds: items.filter((item) => item.required).map((item) => item.id),
     allowMissingSignatures: definition.closingAct?.allowMissingSignatures === true,
     turnoOptions: (items.find((item) => item.id === "turno")?.options ?? []).map((option) => ({ value: option.value, label: option.label })),
-    sectionVehicleTypes: Object.fromEntries(definition.sections.map((section) => [section.id, section.appliesToVehicleTypes ?? null])),
+    sectionVehicleTypes: Object.fromEntries(definition.sections.map((section) => [section.id, sectionVehicleTypesOf(section)])),
   }
 }
 

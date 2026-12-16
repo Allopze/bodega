@@ -45,8 +45,9 @@ describe("ReviewScreen", () => {
   it("resalta «Revisar» las filas sin propuesta y «Marcar como Normal» las completa", async () => {
     const review = reviewOf({ extraction: readOf({ camion: { 0: "normal", 1: "falla" } }) })
     const { container } = render(<ReviewScreen review={review} reviewDate="2026-11-14" />)
-    // Sin equipo se muestran las 25 filas: 23 sin propuesta.
-    expect(container.querySelectorAll("[data-review='true']")).toHaveLength(23)
+    // Sin equipo van las 19 comunes (los bloques exclusivos no traen marcas en el papel): 17 sin propuesta.
+    expect(container.querySelectorAll("[data-review='true']")).toHaveLength(17)
+    expect(screen.queryByRole("group", { name: "Estado de rotor Camión" })).toBeNull()
     expect(screen.getByRole("group", { name: "Luces Camión" }).querySelector("[aria-pressed='true']")?.textContent).toBe("Normal")
     expect(screen.getByRole("group", { name: "Baliza Camión" }).querySelector("[aria-pressed='true']")?.textContent).toBe("Falla")
 
@@ -76,6 +77,33 @@ describe("ReviewScreen", () => {
     // Camión: 19 + ampliroll 1 = 20 filas con respuesta, más las del acoplado sin papel que no viajan.
     expect(input.marks).toHaveLength(20)
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/mantencion/reportes-turno/inspg-2"))
+  })
+
+  it("a una grúa horquilla no le muestra el acoplado ni los bloques exclusivos, y no los envía", async () => {
+    register.mockResolvedValue({ ok: true, data: { runId: "r1", runCode: "INSP-0124", findings: 0, nextPendingPageId: null } })
+    const base = reviewOf({ extraction: readOf({ camion: { 20: "falla", 23: "falla" } }) })
+    const review = { ...base, vehicles: [{ ...base.vehicles[0]!, type: "grua_horquilla" }, base.vehicles[1]!] }
+    render(<ReviewScreen review={review} reviewDate="2026-11-14" />)
+    await click(within(screen.getByRole("group", { name: "Equipos con reporte programado" })).getByRole("button", { name: /H-14/ }))
+    expect(screen.queryByRole("group", { name: "Luces Acoplado" })).toBeNull()
+    expect(screen.queryByRole("group", { name: "Estado de garra Camión" })).toBeNull()
+    expect(screen.queryByText(/columna del acoplado/)).toBeNull()
+    fireEvent.change(screen.getByLabelText(/Operador entrante/), { target: { value: "Juan Pérez" } })
+    await click(screen.getByRole("button", { name: "Marcar como Normal las filas sin responder" }))
+    await click(screen.getByRole("button", { name: "Registrar y siguiente" }))
+    await waitFor(() => expect(register).toHaveBeenCalledTimes(1))
+    const input = register.mock.calls[0]?.[0]
+    expect(input.marks).toHaveLength(19)
+    expect(input.marks.some((mark: { itemId: string }) => mark.itemId === "estado_garra" || mark.itemId.startsWith("acoplado_"))).toBe(false)
+    expect(input.closing.result).toBe("operativo")
+  })
+
+  it("a un camión le pliega el acoplado si el papel no lo trae, y lo muestra al pedirlo", async () => {
+    render(<ReviewScreen review={reviewOf()} reviewDate="2026-11-14" />)
+    await click(within(screen.getByRole("group", { name: "Equipos con reporte programado" })).getByRole("button", { name: /H-14/ }))
+    expect(screen.queryByRole("group", { name: "Luces Acoplado" })).toBeNull()
+    await click(screen.getByRole("button", { name: "Mostrar la columna del acoplado" }))
+    expect(screen.getByRole("group", { name: "Luces Acoplado" })).toBeDefined()
   })
 
   it("muestra el error del servicio y no navega", async () => {

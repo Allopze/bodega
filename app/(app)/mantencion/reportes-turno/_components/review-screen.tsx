@@ -19,13 +19,12 @@ import type { IntakePageReview } from "@/lib/services/prevention-inspections/pap
 import { registerIntakePageAction } from "../actions"
 import { QUEUE_PATH, pageTitle } from "../_lib/queue"
 import {
-  acopladoUsedOnPaper,
+  acopladoColumn,
   applyHeaderSuggestion,
   buildRegisterInput,
   controlMantencionItems,
   defaultClosingResult,
   fillUnansweredNormal,
-  hasAcopladoColumn,
   headerFieldNote,
   hintsFor,
   initialFormState,
@@ -176,10 +175,15 @@ export function ReviewScreen({ review, reviewDate }: {
 
   const sectionVehicleTypes = React.useMemo(() => requirements?.sectionVehicleTypes ?? {}, [requirements])
   const vehicleType = state.vehicleId ? vehicleLabelledType(vehicles, state.vehicleId) : null
-  const groups = React.useMemo(() => stateGroupsFor(vehicleType, sectionVehicleTypes), [vehicleType, sectionVehicleTypes])
-  const withAcoplado = hasAcopladoColumn(vehicleType, sectionVehicleTypes)
+  // El acoplado sólo se muestra si el equipo puede llevarlo y el papel lo trae; si no lo trae, se pliega.
+  const [acopladoOpen, setAcopladoOpen] = React.useState(false)
+  const column = acopladoColumn(vehicleType, sectionVehicleTypes, extraction)
+  const groups = React.useMemo(
+    () => stateGroupsFor(vehicleType, sectionVehicleTypes, { extraction, acopladoOpen }),
+    [vehicleType, sectionVehicleTypes, extraction, acopladoOpen],
+  )
   // Sólo se pide revisar el acoplado si el papel trae algo en esa columna (si no, el equipo no lo lleva).
-  const acopladoUsed = withAcoplado && acopladoUsedOnPaper(extraction)
+  const acopladoUsed = column === "used"
   const totals = markTotals(state, groups, acopladoUsed)
   const selectedHints = state.vehicleId ? hintsFor(hints, state.vehicleId) : null
   const planned = React.useMemo(() => plannedVehicles(vehicles), [vehicles])
@@ -411,8 +415,21 @@ export function ReviewScreen({ review, reviewDate }: {
             {/* Estado del equipo */}
             <section className="space-y-2" aria-label="Estado del equipo" id="rf-marks">
               <SectionTitle>Estado del equipo</SectionTitle>
-              {!state.vehicleId && <p className="text-xs text-[var(--color-text-subtle)]">Sin equipo elegido se muestran todas las filas; al elegirlo quedan las que le corresponden.</p>}
+              {!vehicleType && <p className="text-xs text-[var(--color-text-subtle)]">Sin el tipo del equipo se muestran las filas comunes y los bloques exclusivos que el papel trae marcados; al elegir el equipo quedan las que le corresponden.</p>}
               <StateTableActions unanswered={totals.unanswered} falla={totals.falla} onFillNormal={() => setState((current) => fillUnansweredNormal(current, groups, acopladoUsed))} />
+              {column === "collapsed" && (
+                <p className="text-xs text-[var(--color-text-subtle)]">
+                  El papel no trae marcas en la columna del acoplado.{" "}
+                  <button
+                    type="button"
+                    aria-expanded={acopladoOpen}
+                    onClick={() => setAcopladoOpen((open) => !open)}
+                    className="inline-flex min-h-11 items-center font-semibold text-[var(--color-primary-ink)] hover:underline sm:min-h-0"
+                  >
+                    {acopladoOpen ? "Ocultar la columna del acoplado" : "Mostrar la columna del acoplado"}
+                  </button>
+                </p>
+              )}
               {errorFor("marks") && <p role="alert" className="text-xs text-[var(--color-danger)]">{errorFor("marks")}</p>}
               <StateTable groups={groups} state={state} acopladoUsed={acopladoUsed} onMark={setMark} />
             </section>

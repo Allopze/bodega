@@ -91,27 +91,58 @@ export function vehicleLabelledType(vehicles: readonly IntakeVehicleOption[], ve
   return vehicles.find((vehicle) => vehicle.id === vehicleId)?.type ?? null
 }
 
-/** `true` si el equipo lleva la columna del acoplado. */
-export function hasAcopladoColumn(
+/**
+ * Cómo va la columna del acoplado en la revisión:
+ * - `excluded`: el tipo del equipo no lleva acoplado (grúa horquilla, cargador…): no se muestra.
+ * - `used`: el papel trae la columna llena: se muestra y sus filas sin responder piden revisión.
+ * - `collapsed`: el equipo podría llevarlo (o no se sabe su tipo) pero el papel no trae marcas ahí: se
+ *   pliega tras «Mostrar la columna del acoplado», por si la lectura no vio unas marcas que sí están.
+ */
+export type AcopladoColumn = "excluded" | "used" | "collapsed"
+
+export function acopladoColumn(
   vehicleType: string | null,
   sectionVehicleTypes: Record<string, string[] | null>,
-): boolean {
-  return sectionApplies(ACOPLADO_SECTION_ID, vehicleType, sectionVehicleTypes)
+  extraction: IntakePageReview["extraction"],
+): AcopladoColumn {
+  if (!sectionApplies(ACOPLADO_SECTION_ID, vehicleType, sectionVehicleTypes)) return "excluded"
+  return acopladoUsedOnPaper(extraction) ? "used" : "collapsed"
+}
+
+/** Lo que decide qué filas y columnas se ven, además del tipo del equipo. */
+export interface StateLayout {
+  /** La lectura del papel: con el tipo del equipo desconocido, los bloques exclusivos salen sólo si traen marcas. */
+  extraction: IntakePageReview["extraction"]
+  /** La persona abrió la columna plegada del acoplado. */
+  acopladoOpen: boolean
+}
+
+/** ¿El papel trae alguna marca (en la columna del camión) en estas filas? */
+function paperMarksIn(extraction: IntakePageReview["extraction"], itemIds: ReadonlySet<string>): boolean {
+  return extraction.rows.some((row) => itemIds.has(row.itemId) && row.camion.mark !== "blank")
 }
 
 /**
- * Las filas de las secciones de estado que le corresponden al tipo del equipo. Sin equipo elegido
- * (`vehicleType === null`) salen todas, como en la definición aprobada.
+ * Las filas de las secciones de estado que le corresponden al equipo. Con el tipo conocido manda la
+ * regla de la sección (la de la versión aprobada o, si no declara, la de la definición vigente). Sin
+ * equipo elegido o con un tipo desconocido van las filas comunes y los bloques exclusivos que el papel
+ * trae marcados (con la tabla sin reconocer, todos: la persona marca mirando la foto).
  */
 export function stateGroupsFor(
   vehicleType: string | null,
   sectionVehicleTypes: Record<string, string[] | null>,
+  layout: StateLayout,
 ): StateGroupDef[] {
-  const withAcoplado = hasAcopladoColumn(vehicleType, sectionVehicleTypes)
+  const column = acopladoColumn(vehicleType, sectionVehicleTypes, layout.extraction)
+  const withAcoplado = column === "used" || (column === "collapsed" && layout.acopladoOpen)
+  const typeKnown = Boolean(vehicleType?.trim())
   const groups: StateGroupDef[] = []
   for (const sectionId of CAMION_SECTION_IDS) {
     const section = sectionById(sectionId)
     if (!section || !sectionApplies(sectionId, vehicleType, sectionVehicleTypes)) continue
+    const conditional = (sectionVehicleTypes[sectionId]?.length ?? 0) > 0
+    if (conditional && !typeKnown && layout.extraction.tableFound
+      && !paperMarksIn(layout.extraction, new Set(section.items.map((item) => item.id)))) continue
     groups.push({
       sectionId,
       title: plainTitle(section.title),
