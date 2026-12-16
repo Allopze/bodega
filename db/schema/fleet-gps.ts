@@ -213,7 +213,7 @@ export const fleetGpsPositionHistory = pgTable("fleet_gps_position_history", {
     foreignColumns: [fuelVehicles.id],
     name: "fleet_gps_position_history_vehicle_fk",
   }).onDelete("cascade"),
-  check("fleet_gps_position_history_provider_valid", sql`${table.provider} IN ('onway')`),
+  check("fleet_gps_position_history_provider_valid", sql`${table.provider} IN ('onway', 'wialon')`),
   check("fleet_gps_position_history_scope_consistent", sql`(${table.vehicleId} IS NULL AND ${table.worksiteId} IS NULL) OR (${table.vehicleId} IS NOT NULL AND ${table.worksiteId} IS NOT NULL)`),
   check("fleet_gps_position_history_coordinates_valid", sql`${table.latitude} BETWEEN -90 AND 90 AND ${table.longitude} BETWEEN -180 AND 180`),
   check("fleet_gps_position_history_speed_valid", sql`${table.speedKph} BETWEEN 0 AND 400`),

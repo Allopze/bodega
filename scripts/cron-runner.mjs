@@ -99,6 +99,14 @@ const JOBS = Object.freeze({
     internalSecretEnv: "FLEET_GPS_CRON_INTERNAL_SECRET",
     internalSecretHeader: "X-Fleet-Gps-Cron-Secret",
   },
+  // Informe diario de flota (07:00 America/Santiago). Contrato sync estándar
+  // con prefijo propio; corre después de los sync GPS y de VisionLink.
+  "fleet-daily-report": {
+    url: "http://app:3000/api/cron/fleet-daily-report",
+    timeoutMs: 5 * 60 * 1_000,
+    kind: "sync",
+    codePrefix: "FLEET_DAILY_REPORT_",
+  },
   // Talana (RR. HH.) → trabajadores: lectura diaria de contratos y ausencias.
   // Sólo `Authorization: Bearer CRON_SECRET`: la ruta no tiene camino de secreto
   // interno ni de origen, igual que los jobs DTE.

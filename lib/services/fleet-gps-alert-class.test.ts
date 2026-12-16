@@ -6,6 +6,9 @@ describe("classifyGpsAlert", () => {
     ["El dispositivo KA-144 ha excedido la velocidad en segmento vial, límite de 50 km/h.", "speeding"],
     ["El vehículo KA-12 excedió la velocidad permitida", "speeding"],
     ["Exceso de velocidad, dispositivo GR-11", "speeding"],
+    ["El dispositivo KA-141 J.M.SEGUEL excedió el límite de velocidad 30 km/h dentro de zona VELOCIDAD ACCESO CT CABBRERO VELOCIDAD BIODIVERSA", "speeding"],
+    ["El dispositivo KA-141 llegó a VELOCIDAD ACCESO CT CABBRERO VELOCIDAD BIODIVERSA", "other"],
+    ["El dispositivo KA-141 salió de VELOCIDAD ACCESO CT CABBRERO VELOCIDAD BIODIVERSA", "other"],
     ["El dispositivo KA-140 tiene alerta de bache.", "pothole"],
     ["El dispositivo KA-140 detectó baches en la ruta", "pothole"],
     ["El dispositivo KA-9 frenó bruscamente", "harsh_driving"],
@@ -30,6 +33,7 @@ describe("classifyGpsAlert", () => {
 
   it("el límite de velocidad con otra cifra sigue siendo exceso", () => {
     expect(classifyGpsAlert("... límite de 30 km/h.")).toBe("speeding")
+    expect(classifyGpsAlert("... límite de velocidad 50 km/h dentro de zona")).toBe("speeding")
   })
 
   it("las operacionales no se cuentan y las demás sí", () => {

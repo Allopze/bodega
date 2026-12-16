@@ -46,7 +46,7 @@ function normalize(title: string): string {
 // «ralentí» a secas, y las alertas de conducción antes que el «se movió» genérico.
 const FIN_RALENTI = /\bfin de ralenti\b/
 const INICIO_RALENTI = /\binicio de ralenti\b|\bralenti\b/
-const SPEEDING = /exced\w*\s+(?:de\s+|la\s+)?velocidad|exceso de velocidad|limite de \d+\s*km\s*\/\s*h/
+const SPEEDING = /exced\w*\s+(?:(?:de\s+|la\s+)?velocidad|el\s+limite\s+de\s+velocidad)|exceso de velocidad|limite de (?:velocidad\s+)?\d+(?:[.,]\d+)?\s*km\s*\/\s*h/
 const HARSH = /brusc/
 const POTHOLE = /\bbaches?\b/
 const OPERATIONAL = /\bfue (?:apagado|encendido)\b|\b(?:apagado|encendido)\b|\bse (?:movio|detuvo)\b|\bmovimiento\b|\bdetenido\b|\bdetencion\b/
