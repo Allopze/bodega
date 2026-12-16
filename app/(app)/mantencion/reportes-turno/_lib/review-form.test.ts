@@ -14,6 +14,7 @@ import {
   hasControlSuggestion,
   headerFieldNote,
   initialFormState,
+  initialMarks,
   markNeedsConfirm,
   markTotals,
   meterWarning,
@@ -372,6 +373,20 @@ describe("las fallas: observaciones cruzadas con las filas del papel", () => {
     const { marks } = marksOf({ tableros_instrumentos: "falla" })
     marks.tableros_instrumentos = { result: "non_conforming", comment: "Testigo del motor encendido" }
     expect(fuseObservationMarks(marks, extraction, "Código de falla = #522736-4")).toBe(marks)
+  })
+
+  it("lo solucionado en el turno completa el comentario de una falla sin él, sin proponer ni avisar nada", () => {
+    // Papel real de una grúa: FALLA en neumáticos y «Neumáticos 50%» bajo «solucionado durante el turno».
+    const extraction = readOf({ camion: { 10: "falla", 0: "normal" } })
+    const marks = initialMarks(extraction)
+    const next = fuseObservationMarks(marks, extraction, "Vidrio trizado frontal", "Neumáticos 50%")
+    expect(next.neumaticos_llantas).toMatchObject({ result: "non_conforming", comment: "Solucionado en el turno: Neumáticos 50%" })
+    // Lo solucionado no propone una falla ni deja aviso en una fila que el papel no marcó.
+    const quiet = fuseObservationMarks(marks, extraction, null, "Se cambió ampolleta de luces")
+    expect(quiet.luces).toEqual(marks.luces)
+    // Un comentario que ya trae algo (de la observación o tecleado) no se pisa.
+    const withComment = { ...marks, neumaticos_llantas: { result: "non_conforming" as const, comment: "Rueda trasera baja" } }
+    expect(fuseObservationMarks(withComment, extraction, null, "Neumáticos 50%").neumaticos_llantas?.comment).toBe("Rueda trasera baja")
   })
 
   it("una fila sin decidir que las observaciones dan por mala se propone en Falla, con su aviso", () => {

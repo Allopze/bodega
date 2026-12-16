@@ -289,15 +289,19 @@ export function headerFieldNote(
  * - una fila sin responder que la observación da por mala se propone en Falla, con su aviso;
  * - una fila en Normal que la observación da por mala conserva el resultado y lleva el aviso;
  * - una fila que la persona ya tocó (`confirmed`) no se toca nunca.
- * Devuelve el mismo objeto si no cambió nada.
+ * Lo de «solucionado durante el turno» sólo completa el comentario de una falla que siga sin él
+ * (el papel de la H-15 del 23-11: FALLA en neumáticos y «Neumáticos 50%» en solucionado); no propone
+ * ni avisa nada. Devuelve el mismo objeto si no cambió nada.
  */
 export function fuseObservationMarks(
   marks: Record<string, MarkState>,
   extraction: IntakePageReview["extraction"],
   observaciones: string | null,
+  solucionado: string | null = null,
 ): Record<string, MarkState> {
   const byRow = observationsByRow(observaciones)
-  if (byRow.size === 0) return marks
+  const solved = observationsByRow(solucionado)
+  if (byRow.size === 0 && solved.size === 0) return marks
   const camionRows = new Set(extraction.rows.map((row) => row.itemId))
   let next = marks
   for (const [itemId, { fragments, failure }] of byRow) {
@@ -319,6 +323,13 @@ export function fuseObservationMarks(
     if (!patch) continue
     if (next === marks) next = { ...marks }
     next[itemId] = { ...current, ...patch }
+  }
+  for (const [itemId, { fragments }] of solved) {
+    if (!camionRows.has(itemId)) continue
+    const current = next[itemId] ?? { result: null, comment: "" }
+    if (current.confirmed || current.result !== "non_conforming" || current.comment.trim() !== "") continue
+    if (next === marks) next = { ...marks }
+    next[itemId] = { ...current, comment: `Solucionado en el turno: ${observationComment(fragments)}`.slice(0, 500) }
   }
   return next
 }
@@ -348,7 +359,7 @@ export function applyDetailSuggestion(
   next.controlMantencion = control
   if (!next.observaciones.trim() && suggestion.observaciones) next.observaciones = suggestion.observaciones
   if (!next.solucionado.trim() && suggestion.solucionado) next.solucionado = suggestion.solucionado
-  next.marks = fuseObservationMarks(state.marks, extraction, suggestion.observaciones)
+  next.marks = fuseObservationMarks(state.marks, extraction, suggestion.observaciones, suggestion.solucionado)
   return next
 }
 

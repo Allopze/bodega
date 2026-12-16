@@ -66,7 +66,7 @@ import type {
   RegisterIntakePageResult,
 } from "./paper-intake-types"
 import type { ChecklistDefinition } from "@/lib/sst/types"
-import { REPORTE_EQUIPOS_SECTION_VEHICLE_TYPES } from "@/lib/sst/definitions/reporte-equipos-sections"
+import { REPORTE_EQUIPOS_SECTION_VEHICLE_TYPES, REPORTE_EQUIPOS_SECTIONS } from "@/lib/sst/definitions/reporte-equipos-sections"
 import { generateStorageName } from "@/lib/services/prevention-documents/utils"
 import { mkdirp, removeFile, writeBuffer } from "@/lib/storage/helpers"
 import { createInspectionEvidencePath, resolveInspectionEvidenceDir, resolveStorageFile } from "@/lib/storage/config"
@@ -91,6 +91,17 @@ const PERMISSION_EXECUTE = "prevention:inspections:execute"
 
 /** Cuando el papel trae la firma pero no se reconoce el nombre, la plataforma lo dice en vez de inventarlo. */
 export const SIGNATURE_WITHOUT_NAME = "Firma sin nombre en el papel"
+
+/**
+ * Filas comunes del papel (1 a 19): las que le tocan a todo equipo. Las de los
+ * bloques exclusivos (cargador, ampliroll) sólo cuentan para la cola si el papel
+ * trae una marca en ellas: en blanco, la revisión las oculta mientras no sepa el
+ * tipo del equipo, y la cola no sabe el tipo (2026-12-16: a cada grúa le sumaba
+ * 6 «filas por revisar» que la revisión no muestra).
+ */
+const COMMON_ROW_IDS: ReadonlySet<string> = new Set(
+  REPORTE_EQUIPOS_SECTIONS.find((section) => section.id === "estado_camion")?.items.map((item) => item.id) ?? [],
+)
 
 /** Secciones del papel que NO son una fila NORMAL/FALLA. */
 const FREE_SECTIONS = new Set(["identificacion", "horometro", "control_mantencion", "observaciones"])
@@ -291,7 +302,8 @@ function summarize(
     fallaRows: camion.filter((entry) => entry.camion.mark === "falla").length,
     // Sin tabla reconocida no se propone nada: las 25 filas las decide la persona.
     undecidedRows: extraction.tableFound
-      ? camion.filter((entry) => proposedResult(entry.camion) === null).length
+      ? camion.filter((entry) => proposedResult(entry.camion) === null
+        && (COMMON_ROW_IDS.has(entry.itemId) || entry.camion.mark !== "blank")).length
       : PAPER_ROW_ITEM_IDS.length,
     headerRead: headerReadView(extraction.header, readerAvailable),
     // Mismo ciclo que el encabezado: sin tabla reconocida, la corrida la deja fallada al tomarla.
