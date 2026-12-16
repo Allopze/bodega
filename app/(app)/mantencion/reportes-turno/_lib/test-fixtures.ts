@@ -60,6 +60,7 @@ export function summaryOf(over: Partial<IntakePageSummary> = {}): IntakePageSumm
     undecidedRows: 3,
     headerRead: "off",
     detailRead: "off",
+    autoRegister: { state: "off" },
     uploadedAt: "2026-11-15T12:00:00.000Z",
     uploadedByName: "Supervisor",
     run: null,

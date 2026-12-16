@@ -73,6 +73,28 @@ export interface PaperReadResult {
    * (2026-12-16). Falta en las páginas leídas antes o con el lector apagado.
    */
   detail?: PaperDetailRead | null
+  /**
+   * Lo que decidió el registro automático de las páginas limpias
+   * (`paper-intake-auto-register.ts`, 2026-12-16), una vez terminadas las dos
+   * lecturas. Falta mientras no se evalúa; volver a leer la página lo borra.
+   */
+  autoRegister?: PaperAutoRegister | null
+}
+
+/**
+ * El registro automático de una página:
+ * - `registered`: se registró sola (sin fallas, sin dudas y con todo lo que la plantilla exige);
+ * - `skipped`: queda para revisar, con los motivos para la persona;
+ * - `failed`: estaba limpia pero el registro falló (el motivo dice por qué).
+ */
+export interface PaperAutoRegister {
+  /** Versión de las reglas con que se decidió: con reglas nuevas se vuelve a evaluar. */
+  version: string
+  status: "registered" | "skipped" | "failed"
+  /** Motivos legibles; vacío al registrarse. */
+  reasons: string[]
+  /** Instante ISO de la decisión. */
+  at: string
 }
 
 export const EMPTY_READ: PaperReadResult = {

@@ -18,6 +18,10 @@ import type {
  * formulario, sus valores iniciales (lo que leyó la máquina), qué filas le corresponden al equipo,
  * la validación previa al envío y el armado de `RegisterIntakePageInput`. Sin React ni servidor,
  * para poder probarla sin montar la pantalla.
+ *
+ * Vive en `lib/` y no junto a la pantalla porque el registro automático de las páginas limpias
+ * (`paper-intake-auto.ts`) arma el mismo formulario en el servidor: lo que se registra solo es
+ * exactamente lo que la revisión habría propuesto, sin que nadie toque nada.
  */
 
 export type ClosingResult = RegisterIntakePageInput["closing"]["result"]

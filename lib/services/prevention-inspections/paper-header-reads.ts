@@ -42,7 +42,8 @@ import { logger } from "@/lib/logger"
  * horómetros conocidos y de los operadores de la faena de ese momento.
  *
  * Quién la dispara: la subida (`after()` de la ruta) y la cola y la revisión al
- * abrirse, por si el lector estaba caído al subir. Un candado de Postgres
+ * abrirse, por si el lector estaba caído al subir. Al terminar cada página, las
+ * limpias se registran solas (`paper-intake-auto-register.ts`, 2026-12-16). Un candado de Postgres
  * (`withCronLock`, sin bitácora) deja una sola corrida a la vez en todo el
  * servidor; cada página se toma con `FOR UPDATE SKIP LOCKED`. Las páginas que ya
  * tenían el encabezado leído antes del detalle se toman igual: sólo se les lee
@@ -63,6 +64,7 @@ type PartJson = PaperHeaderRead | PaperDetailRead
 const PART_VERSION: Record<PartKey, string> = { header: HEADER_READER_VERSION, detail: DETAIL_READER_VERSION }
 const PART_PATH: Record<PartKey, SQL> = { header: sql.raw(`'{header}'`), detail: sql.raw(`'{detail}'`) }
 const PART_KEY: Record<PartKey, SQL> = { header: sql.raw(`'header'`), detail: sql.raw(`'detail'`) }
+const AUTO_REGISTER_KEY = sql.raw(`'autoRegister'::text`)
 
 function partState(key: PartKey, previous: Partial<PartJson> | null, patch: Partial<PartJson>): PartJson {
   return {
@@ -75,10 +77,12 @@ function partState(key: PartKey, previous: Partial<PartJson> | null, patch: Part
   } as PartJson
 }
 
-async function writePart(pageId: string, key: PartKey, value: PartJson): Promise<void> {
-  // Sólo esa clave: el resto de la lectura (marcas, folio, la otra parte) no se toca.
+async function writePart(pageId: string, key: PartKey, value: PartJson, options: { resetAutoRegister?: boolean } = {}): Promise<void> {
+  // Sólo esa clave: el resto de la lectura (marcas, folio, la otra parte) no se toca. Una lectura nueva
+  // borra lo que decidió el registro automático: se vuelve a decidir con lo recién leído.
+  const updated = sql`jsonb_set(${preventionInspectionIntakePages.extraction}, ${PART_PATH[key]}, ${JSON.stringify(value)}::jsonb)`
   await db.update(preventionInspectionIntakePages)
-    .set({ extraction: sql`jsonb_set(${preventionInspectionIntakePages.extraction}, ${PART_PATH[key]}, ${JSON.stringify(value)}::jsonb)` })
+    .set({ extraction: options.resetAutoRegister ? sql`(${updated}) - ${AUTO_REGISTER_KEY}` : updated })
     .where(eq(preventionInspectionIntakePages.id, pageId))
 }
 
@@ -172,7 +176,7 @@ async function readPart(
 ): Promise<PartOutcome> {
   try {
     const { raw, ink, model, ms } = await read()
-    await writePart(page.id, key, partState(key, part, { status: "done", raw, ink, provider: config.provider, model, ms, error: null } as Partial<PartJson>))
+    await writePart(page.id, key, partState(key, part, { status: "done", raw, ink, provider: config.provider, model, ms, error: null } as Partial<PartJson>), { resetAutoRegister: true })
     return "done"
   } catch (error) {
     const deferred = part.deferred ?? 0
@@ -252,6 +256,8 @@ export interface DrainResult {
   read: number
   /** Páginas con alguna lectura fallada. */
   failed: number
+  /** Páginas limpias que se registraron solas (las recién leídas y las que esperaban decisión). */
+  registered: number
   /** Por qué no se leyó nada: lector apagado o sin responder. */
   skipped?: "disabled" | "unavailable"
 }
@@ -263,12 +269,12 @@ export interface DrainResult {
  */
 export async function drainPaperHeaderReads(options: { deadlineMs?: number } = {}): Promise<DrainResult> {
   const { config } = await loadPaperReaderSettings()
-  if (!config) return { read: 0, failed: 0, skipped: "disabled" }
+  if (!config) return { read: 0, failed: 0, registered: 0, skipped: "disabled" }
   const healthy = await paperReaderHealthy(config)
   rememberAvailability(healthy)
-  if (!healthy) return { read: 0, failed: 0, skipped: "unavailable" }
+  if (!healthy) return { read: 0, failed: 0, registered: 0, skipped: "unavailable" }
   const deadline = Date.now() + (options.deadlineMs ?? 30 * 60_000)
-  const result: DrainResult = { read: 0, failed: 0 }
+  const result: DrainResult = { read: 0, failed: 0, registered: 0 }
   while (Date.now() < deadline) {
     const page = await claimNextPage()
     if (!page) break
@@ -278,11 +284,33 @@ export async function drainPaperHeaderReads(options: { deadlineMs?: number } = {
       result.skipped = "unavailable"
       break
     }
-    if (outcome === "done") result.read++
-    else result.failed++
+    if (outcome === "done") {
+      result.read++
+      // Recién leída: si quedó limpia, se registra sola ahora y la cola ya la muestra registrada.
+      result.registered += await registerCleanPages([page.id])
+    } else {
+      result.failed++
+    }
   }
-  if (result.read + result.failed > 0) logger.info("[paper-header-reads] corrida", result)
+  // Las leídas en otra corrida o antes de encender el registro automático, que siguen sin decisión.
+  if (result.skipped !== "unavailable") result.registered += await registerCleanPages()
+  if (result.read + result.failed + result.registered > 0) logger.info("[paper-header-reads] corrida", result)
   return result
+}
+
+/**
+ * El registro automático de las páginas limpias. Vive en `paper-intake-auto-register.ts`, que
+ * importa `paper-intake.ts`, que a su vez dispara esta corrida: se importa al usarlo para no cerrar
+ * un ciclo entre módulos. Nunca lanza: si falla, las páginas quedan para revisar como siempre.
+ */
+async function registerCleanPages(pageIds?: string[]): Promise<number> {
+  try {
+    const { autoRegisterReadPages } = await import("./paper-intake-auto-register")
+    return (await autoRegisterReadPages(pageIds ? { pageIds } : {})).registered
+  } catch (error) {
+    logger.error("[paper-header-reads] falló el registro automático de las páginas limpias", error)
+    return 0
+  }
 }
 
 /*

@@ -376,4 +376,36 @@ describe("ReviewScreen: el resto de la letra y las fallas", () => {
     expect(input.marks).toContainEqual({ itemId: "alarma_retroceso", result: "non_conforming", comment: "Alarma de retroceso mala" })
     expect(input.closing.result).toBe("operativo_con_observaciones")
   })
+
+  it("ya leída, espera a saber si se registra sola y sigue refrescando mientras tanto", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] })
+    const waiting = readingOf({ header: "done", detail: "done" })
+    render(<ReviewScreen review={{ ...waiting, page: { ...waiting.page, autoRegister: { state: "waiting" } } }} reviewDate="2026-11-14" />)
+    expect(screen.getByText("Comprobando si se registra sola")).toBeDefined()
+    await act(async () => { vi.advanceTimersByTime(5_000) })
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("si no se registró sola, dice por qué y deja revisarla", () => {
+    const base = readingOf({ header: "done", detail: "done" })
+    const reasons = ["El papel marca 1 fila en Falla.", "El operador «Pedro Rojas» no figura en reportes anteriores de la faena: la primera vez lo confirma una persona."]
+    render(<ReviewScreen review={{ ...base, page: { ...base.page, autoRegister: { state: "skipped", reasons } } }} reviewDate="2026-11-14" />)
+    const callout = screen.getByText("No se registró sola").closest("[role]") ?? document.body
+    for (const reason of reasons) expect(within(callout as HTMLElement).getByText(reason)).toBeDefined()
+    expect(screen.getByRole("button", { name: "Registrar y siguiente" })).toBeDefined()
+  })
+
+  it("una página que se registró sola lo dice y lleva a la inspección", () => {
+    const base = reviewOf()
+    const page = summaryOf({
+      status: "registered",
+      autoRegister: { state: "registered" },
+      run: { id: "r9", code: "INSP-2026-0009", subjectLabel: "H-14", scheduledFor: "2026-11-14" },
+    })
+    render(<ReviewScreen review={{ ...base, page }} reviewDate="2026-11-14" />)
+    expect(screen.getByText("Esta página se registró sola")).toBeDefined()
+    expect(screen.getByText(/La leyó Claude y no traía fallas ni datos dudosos/)).toBeDefined()
+    expect(screen.getByRole("link", { name: "Abrir la inspección" }).getAttribute("href")).toBe("/prevencion/inspecciones/r9")
+    expect(screen.queryByRole("button", { name: "Registrar y siguiente" })).toBeNull()
+  })
 })

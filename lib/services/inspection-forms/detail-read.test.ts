@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest"
 import {
+  reportableFragments,
   DETAIL_CONTROL_FIELDS,
   DETAIL_FIELDS,
   EMPTY_DETAIL_VALUES,
@@ -235,5 +236,24 @@ describe("las fallas en las observaciones", () => {
     expect(failing.get("bocina")).toEqual({ fragments: ["Bocina mala", "bocina suelta"], failure: true })
     expect(observationComment(["Bocina mala", "bocina suelta"])).toBe("Bocina mala; bocina suelta")
     expect(observationComment(["x".repeat(600)])).toHaveLength(500)
+  })
+})
+
+describe("lo escrito que una persona tiene que leer", () => {
+  it("todo lo que informa algo, use o no una palabra de falla", () => {
+    // Conservador: «luces ok» nombra una fila y no es un «sin novedad», así que también se lee.
+    expect(reportableFragments("Cadena de levante mala; luces ok")).toEqual(["Cadena de levante mala", "luces ok"])
+    // El caso real que una lista de fallas no ve (07-12, p. 4).
+    expect(reportableFragments("Máquina queda pegado pedal de acercamiento")).toEqual(["Máquina queda pegado pedal de acercamiento"])
+    expect(reportableFragments("Equipo fuera de servicio")).toEqual(["Equipo fuera de servicio"])
+    expect(reportableFragments("Cambio de aceite realizado")).toEqual(["Cambio de aceite realizado"])
+  })
+
+  it("lo que dice que no hay nada que informar no cuenta", () => {
+    for (const text of ["Sin novedad", "Sin novedades, equipo operativo", "S/O", "OK.", "Todo bien", "Máquina operativa", "Sin observaciones", "N/A", "Sin fallas", "Ninguna"]) {
+      expect(reportableFragments(text), text).toEqual([])
+    }
+    expect(reportableFragments(null)).toEqual([])
+    expect(reportableFragments("   ")).toEqual([])
   })
 })

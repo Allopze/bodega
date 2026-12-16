@@ -486,3 +486,26 @@ export function observationsByRow(text: string | null | undefined): Map<string, 
 export function observationComment(fragments: readonly string[]): string {
   return fragments.join("; ").slice(0, 500)
 }
+
+/**
+ * Lo que dice «nada que informar» (ya sin tildes ni signos, como `textKey`): «Sin novedad», «S/O»,
+ * «Equipo operativo», «OK». Es una lista de lo NEUTRO y no de las fallas a propósito: lo que se
+ * escribe en observaciones casi siempre es un problema y se escribe de mil formas («queda pegado el
+ * pedal de acercamiento» no trae ninguna palabra de falla), así que una lista de fallas siempre se
+ * queda corta.
+ */
+const NOTHING_TO_REPORT = new RegExp(
+  "^(?:(?:el |la )?(?:equipo|maquina|unidad|todo) )?"
+  + "(?:sin (?:novedad(?:es)?|observacion(?:es)?|obs|comentarios?|fallas?|problemas?|detalles?)"
+  + "|ok|bien|normal|operativ[oa]|en buen estado|buen estado|ninguna?|nada|no hay|n a|na|s o|so)$",
+)
+
+/**
+ * Los trozos de un texto libre (observaciones, lo solucionado) que informan algo: todos menos los que
+ * dicen que no hay nada que informar. Vacío = el texto no dice nada que una persona tenga que leer.
+ */
+export function reportableFragments(text: string | null | undefined): string[] {
+  const value = present(text)
+  if (value == null) return []
+  return splitObservations(value).filter((fragment) => !NOTHING_TO_REPORT.test(textKey(fragment)))
+}

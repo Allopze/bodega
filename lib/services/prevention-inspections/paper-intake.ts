@@ -51,6 +51,8 @@ import {
   suggestFromDetail,
 } from "@/lib/services/inspection-forms/detail-read"
 import { kickPaperHeaderReads, paperHeaderReaderAvailable } from "./paper-header-reads"
+import { autoRegisterView } from "./paper-intake-auto"
+import { autoRegisterActive, loadPaperReaderSettings } from "@/lib/services/inspection-forms/paper-reader-settings"
 import { effectiveMeterSql } from "@/lib/services/mantencion/unit-sql"
 import type {
   IngestUploadResult,
@@ -285,10 +287,13 @@ function summarize(
   row: PageRow,
   names: { worksiteName: string; uploadedByName: string | null },
   run: IntakePageSummary["run"],
-  readerAvailable: boolean,
+  reader: { available: boolean; autoRegister: boolean },
 ): IntakePageSummary {
   const extraction = row.extraction as PaperReadResult
   const camion = extraction.tableFound ? extraction.rows : []
+  const headerRead = headerReadView(extraction.header, reader.available)
+  // Mismo ciclo que el encabezado: sin tabla reconocida, la corrida la deja fallada al tomarla.
+  const detailRead = detailReadView(extraction.detail, reader.available)
   return {
     id: row.id,
     worksiteId: row.worksiteId,
@@ -305,9 +310,14 @@ function summarize(
       ? camion.filter((entry) => proposedResult(entry.camion) === null
         && (COMMON_ROW_IDS.has(entry.itemId) || entry.camion.mark !== "blank")).length
       : PAPER_ROW_ITEM_IDS.length,
-    headerRead: headerReadView(extraction.header, readerAvailable),
-    // Mismo ciclo que el encabezado: sin tabla reconocida, la corrida la deja fallada al tomarla.
-    detailRead: detailReadView(extraction.detail, readerAvailable),
+    headerRead,
+    detailRead,
+    autoRegister: autoRegisterView({
+      status: row.status as IntakePageStatus,
+      decided: extraction.autoRegister ?? null,
+      readsDone: headerRead === "done" && detailRead === "done",
+      active: reader.autoRegister,
+    }),
     uploadedAt: row.createdAt,
     uploadedByName: names.uploadedByName,
     run,
@@ -332,12 +342,17 @@ async function selectSummaries(access: InspectionAccess, where: ReturnType<typeo
     .leftJoin(preventionInspectionRuns, eq(preventionInspectionRuns.id, preventionInspectionIntakePages.runId))
     .where(and(where, scopeCondition(access.scope, preventionInspectionIntakePages.worksiteId)))
     .orderBy(asc(preventionInspectionIntakePages.createdAt), asc(preventionInspectionIntakePages.id))
-  const [rows, readerAvailable] = await Promise.all([limit ? query.limit(limit) : query, paperHeaderReaderAvailable()])
+  const [rows, readerAvailable, readerSettings] = await Promise.all([
+    limit ? query.limit(limit) : query,
+    paperHeaderReaderAvailable(),
+    loadPaperReaderSettings(),
+  ])
+  const reader = { available: readerAvailable, autoRegister: autoRegisterActive(readerSettings) }
   return rows.map((row) => summarize(
     row.page,
     { worksiteName: row.worksiteName, uploadedByName: row.uploadedByName },
     row.runId ? { id: row.runId, code: row.runCode!, subjectLabel: row.runSubject, scheduledFor: row.runScheduledFor } : null,
-    readerAvailable,
+    reader,
   ))
 }
 
@@ -545,7 +560,11 @@ async function nextPendingPage(worksiteId: string, exceptPageId: string): Promis
 export async function getIntakePageForReview(
   pageId: string,
   access: InspectionAccess,
-  options: { date?: string } = {},
+  options: {
+    date?: string
+    /** `false` desde la propia corrida en segundo plano (el registro automático): no se vuelve a disparar. */
+    kickReads?: boolean
+  } = {},
 ): Promise<IntakePageReview> {
   const [row] = await db.select({ worksiteId: preventionInspectionIntakePages.worksiteId })
     .from(preventionInspectionIntakePages).where(eq(preventionInspectionIntakePages.id, pageId)).limit(1)
@@ -562,9 +581,13 @@ export async function getIntakePageForReview(
   const referenceDate = page.suggestedDate ?? todayInChile()
   const headerDate = headerView === "done" && extraction.header ? resolvePaperDate(inkGated(extraction.header).fecha, referenceDate) : null
   const date = options.date && isRealDate(options.date) ? options.date : (headerDate ?? referenceDate)
-  // Si la página espera lectura (o el lector no respondía y quizá ya volvió), se dispara ahora.
+  // Si la página espera lectura (o el lector no respondía y quizá ya volvió), o ya se leyó y falta decidir
+  // si se registra sola, se dispara ahora.
   const detailView = page.detailRead
-  if (page.status === "pending" && (headerReadWanted(headerView) || headerReadWanted(detailView))) kickPaperHeaderReads()
+  const wantsRun = headerReadWanted(headerView) || headerReadWanted(detailView) || page.autoRegister.state === "waiting"
+  if (page.status === "pending" && wantsRun && options.kickReads !== false) {
+    kickPaperHeaderReads()
+  }
   const template = await approvedTemplate()
 
   const vehicleRows = await db.select({
@@ -781,9 +804,23 @@ export async function ingestPaperUpload(
 
 type RunRow = typeof preventionInspectionRuns.$inferSelect
 
+/** Lo que queda en la revisión de un reporte que se registró solo (no lo transcribió una persona). */
+export const AUTO_REGISTER_REVIEW_COMMENT =
+  "Cerrada sola: la plataforma leyó el reporte firmado con Claude y no encontró fallas ni datos dudosos. Figura a nombre de quien subió el papel."
+
+export interface RegisterIntakePageOptions {
+  /**
+   * Registro automático de una página limpia (`paper-intake-auto-register.ts`): sólo completa la
+   * ejecución programada del equipo y día (nunca crea otra: si alguien ya la registró, no duplica el
+   * día) y el historial y la revisión dicen que no la registró una persona.
+   */
+  auto?: boolean
+}
+
 export async function registerIntakePage(
   input: RegisterIntakePageInput,
   access: InspectionAccess,
+  options: RegisterIntakePageOptions = {},
 ): Promise<RegisterIntakePageResult> {
   const [page] = await db.select().from(preventionInspectionIntakePages)
     .where(eq(preventionInspectionIntakePages.id, input.pageId)).limit(1)
@@ -829,6 +866,8 @@ export async function registerIntakePage(
   let run: RunRow
   if (scheduled) {
     run = scheduled
+  } else if (options.auto) {
+    throw new Error("El reporte programado de ese equipo y día ya no está pendiente.")
   } else {
     const created = await createInspectionRun({
       templateId: template.id,
@@ -894,6 +933,7 @@ export async function registerIntakePage(
         // avisa: el equipo pudo repararse hace semanas. Las 48 h corren desde el
         // final del día del papel, para que el reporte de ayer siga contando.
         holdPolicy: holdPolicyForInspectionDate(`${input.date}T23:59:59-03:00`),
+        ...(options.auto ? { reviewComment: AUTO_REGISTER_REVIEW_COMMENT } : {}),
       })
       findings = completed.findings
     } catch (error) {
@@ -912,9 +952,13 @@ export async function registerIntakePage(
     registeredByUserId: access.userId,
     registeredAt: new Date().toISOString(),
   }).where(and(eq(preventionInspectionIntakePages.id, page.id), eq(preventionInspectionIntakePages.status, "pending"))).returning()
+  const origin = `la página ${page.pageNumber} de «${page.sourceFileName ?? "archivo"}»`
   await history(db, {
     entityType: "run", entityId: run.id, worksiteId: page.worksiteId,
-    changeType: "intake_registered", reason: `Reporte en papel cargado desde la página ${page.pageNumber} de «${page.sourceFileName ?? "archivo"}»`,
+    changeType: "intake_registered",
+    reason: options.auto
+      ? `Reporte en papel registrado solo desde ${origin}: lo leyó Claude y no traía fallas ni datos dudosos (a nombre de quien subió el papel)`
+      : `Reporte en papel cargado desde ${origin}`,
     actorUserId: access.userId,
   })
   if (!marked) return registeredResult((await db.select().from(preventionInspectionIntakePages).where(eq(preventionInspectionIntakePages.id, page.id)).limit(1))[0]!)

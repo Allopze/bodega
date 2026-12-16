@@ -31,8 +31,11 @@ export function statusOfTab(value: string | undefined): IntakePageStatus {
 export interface QueueNotice {
   key: string
   label: string
-  /** `danger` sólo para lo que el papel reportó como falla; `info`, lo que la máquina todavía está leyendo. */
-  tone: "danger" | "warning" | "info"
+  /**
+   * `danger` sólo para lo que el papel reportó como falla; `info`, lo que la máquina todavía está leyendo o
+   * decidiendo; `neutral`, cómo se registró.
+   */
+  tone: "danger" | "warning" | "info" | "neutral"
 }
 
 function countLabel(count: number, one: string, many: string): string {
@@ -40,15 +43,22 @@ function countLabel(count: number, one: string, many: string): string {
 }
 
 /** Los avisos de una página pendiente: lo que conviene saber antes de abrirla. */
-export function pageNotices(page: Pick<IntakePageSummary, "tableFound" | "fallaRows" | "undecidedRows" | "headerRead" | "detailRead">): QueueNotice[] {
+export function pageNotices(page: Pick<IntakePageSummary, "tableFound" | "fallaRows" | "undecidedRows" | "headerRead" | "detailRead" | "autoRegister">): QueueNotice[] {
   if (!page.tableFound) return [{ key: "table", label: "Tabla no reconocida", tone: "warning" }]
   const notices: QueueNotice[] = []
   // Equipo, fecha, turno, horómetros, operador, área, control y observaciones llegan propuestos cuando
   // terminan las dos lecturas de la página (encabezado y detalle).
   if (page.headerRead === "pending" || page.detailRead === "pending") notices.push({ key: "reading", label: "Leyendo la letra", tone: "info" })
+  // Ya leída: en segundos se registra sola si está limpia, o queda acá para revisar.
+  else if (page.autoRegister.state === "waiting") notices.push({ key: "auto", label: "Comprobando si se registra sola", tone: "info" })
   if (page.fallaRows > 0) notices.push({ key: "falla", label: countLabel(page.fallaRows, "fila en falla", "filas en falla"), tone: "danger" })
   if (page.undecidedRows > 0) notices.push({ key: "undecided", label: countLabel(page.undecidedRows, "fila por revisar", "filas por revisar"), tone: "warning" })
   return notices
+}
+
+/** Cómo se registró una página: las que se registraron solas lo dicen. */
+export function registeredNotices(page: Pick<IntakePageSummary, "autoRegister">): QueueNotice[] {
+  return page.autoRegister.state === "registered" ? [{ key: "auto", label: "Se registró sola", tone: "neutral" }] : []
 }
 
 /** «reporte-14-12-2026.pdf · pág. 3». */

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import type { IntakeMarkResult } from "@/lib/services/prevention-inspections/paper-intake-types"
-import { markNeedsConfirm, markOf, type MarkState, type ReviewFormState, type StateGroupDef } from "../_lib/review-form"
+import { markNeedsConfirm, markOf, type MarkState, type ReviewFormState, type StateGroupDef } from "@/lib/services/prevention-inspections/paper-intake-form"
 
 const OPTIONS: { value: IntakeMarkResult; label: string; selected: string }[] = [
   { value: "conforming", label: "Normal", selected: "border-[var(--color-success-line)] bg-[var(--color-success-tint)] text-[var(--color-success-ink)]" },

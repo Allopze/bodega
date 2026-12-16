@@ -7,6 +7,7 @@ import { Callout } from "@/components/ui/callout"
 import { Combobox } from "@/components/ui/combobox"
 import { Field } from "@/components/ui/field"
 import { OptionSelect } from "@/components/ui/option-select"
+import { Switch } from "@/components/ui/switch"
 import {
   ANTHROPIC_READER_MODELS,
   COMMANDCODE_READER_MODELS,
@@ -28,6 +29,8 @@ export interface ReaderSettingsView {
   enabled: boolean
   model: string
   effort: string
+  /** Registrar solas las páginas limpias (rige sólo con Claude). */
+  autoRegister: boolean
   /** URL del lector local según el `.env`; `null` si el servidor no tiene. */
   localUrl: string | null
   /** Catálogo vivo de Command Code (con la llave guardada); `null` si no se pudo leer. */
@@ -62,6 +65,7 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
     commandcode: settings.provider === "commandcode" ? settings.model : DEFAULT_READER_MODEL.commandcode,
   })
   const [effort, setEffort] = React.useState(settings.effort)
+  const [autoRegister, setAutoRegister] = React.useState(settings.autoRegister)
 
   const commandCodeOptions = React.useMemo(() => {
     const live = settings.commandCodeModels ?? []
@@ -195,6 +199,26 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
         </Field>
       )}
       {!external && <input type="hidden" name="effort" value={effort} />}
+
+      {/* Va siempre en el envío: guardar con otro lector no debe apagarlo sin que nadie lo toque. */}
+      <input type="hidden" name="autoRegister" value={autoRegister ? "on" : ""} />
+      {provider === "anthropic" && (
+        <div className="flex items-center justify-between gap-4 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2.5">
+          <div>
+            <p className="text-sm font-medium text-[var(--color-text)]">Registrar solas las páginas limpias</p>
+            <p className="text-xs text-[var(--color-text-muted)]">
+              Una página sin fallas, sin dudas y con todo lo que exige la plantilla se registra sola, a nombre de quien la
+              subió. Las que tienen fallas, datos que no cuadran o un operador nuevo quedan para revisar, con el motivo.
+            </p>
+          </div>
+          <Switch
+            checked={autoRegister}
+            onCheckedChange={setAutoRegister}
+            label="Registrar solas las páginas limpias"
+            id="lector-auto-register"
+          />
+        </div>
+      )}
 
       {externalNote}
     </IntegrationSettingsDialog>

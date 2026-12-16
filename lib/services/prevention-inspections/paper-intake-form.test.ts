@@ -24,12 +24,12 @@ import {
   validateReview,
   visibleMarkIds,
   type ReviewFormState,
-} from "./review-form"
+} from "./paper-intake-form"
 import { EMPTY_SUGGESTION, type HeaderSuggestion } from "@/lib/services/inspection-forms/header-read"
 import { EMPTY_DETAIL_SUGGESTION, EMPTY_DETAIL_VALUES, type DetailSuggestion } from "@/lib/services/inspection-forms/detail-read"
 import { REPORTE_EQUIPOS_FILAS } from "@/lib/sst/definitions/reporte-equipos-sections"
 import type { IntakeDetailReview, IntakeHeaderReview } from "@/lib/services/prevention-inspections/paper-intake-types"
-import { SECTION_VEHICLE_TYPES, readOf, reviewOf } from "./test-fixtures"
+import { SECTION_VEHICLE_TYPES, readOf, reviewOf } from "@/app/(app)/mantencion/reportes-turno/_lib/test-fixtures"
 
 /** Las 19 filas comunes marcadas Normal en la columna indicada. */
 const fullColumn = Object.fromEntries(Array.from({ length: 19 }, (_, index) => [index, "normal" as const]))

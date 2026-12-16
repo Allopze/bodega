@@ -709,7 +709,7 @@ export async function completeInspectionRun(input: unknown, access: InspectionAc
       ...(autoCloses ? {
         reviewedByUserId: access.userId,
         reviewedAt: now,
-        reviewComment: "Cerrada al declararse ejecutada: transcribir el reporte firmado es su revisión.",
+        reviewComment: options.reviewComment ?? "Cerrada al declararse ejecutada: transcribir el reporte firmado es su revisión.",
       } : {}),
       conformingCount: summary.conforming,
       partialCount: summary.partial,

@@ -47,7 +47,7 @@ beforeEach(() => {
   getReview.mockReset()
   kickReads.mockReset()
   for (const mock of Object.values(reader)) mock.mockReset()
-  reader.settings.mockResolvedValue({ provider: "local", enabled: false, model: "", effort: "", config: null })
+  reader.settings.mockResolvedValue({ provider: "local", enabled: false, model: "", effort: "", autoRegister: true, config: null })
 })
 
 describe("/mantencion/reportes-turno", () => {
@@ -83,7 +83,7 @@ describe("/mantencion/reportes-turno", () => {
     const status = { fields: {}, hasStoredSettings: true, canStoreSecrets: true }
     reader.status.mockResolvedValue(status)
     reader.settings.mockResolvedValue({
-      provider: "commandcode", enabled: true, model: "claude-sonnet-5-5", effort: "low",
+      provider: "commandcode", enabled: true, model: "claude-sonnet-5-5", effort: "low", autoRegister: false,
       config: { provider: "commandcode", apiKey: "cc-secreta", model: "claude-sonnet-5-5", effort: "low" },
     })
     reader.commandCodeKey.mockResolvedValue("cc-secreta")
@@ -96,7 +96,7 @@ describe("/mantencion/reportes-turno", () => {
 
     expect(reader.catalog).toHaveBeenCalledWith("cc-secreta")
     expect(element.props.readerSettings).toEqual({
-      status, provider: "commandcode", enabled: true, model: "claude-sonnet-5-5", effort: "low",
+      status, provider: "commandcode", enabled: true, model: "claude-sonnet-5-5", effort: "low", autoRegister: false,
       localUrl: "http://lector-manuscrito:8080",
       commandCodeModels: [{ id: "a/vision", label: "Vision" }],
     })
@@ -120,6 +120,9 @@ describe("/mantencion/reportes-turno", () => {
     expect(await kicked([summaryOf({ headerRead: "off", detailRead: "done" })])).toBe(1)
     // Una página ya registrada no se lee más.
     expect(await kicked([summaryOf({ status: "registered", headerRead: "off", detailRead: "pending" })])).toBe(0)
+    // Ya leída y sin decidir si se registra sola (el registro recién encendido, por ejemplo): se dispara.
+    expect(await kicked([summaryOf({ headerRead: "done", detailRead: "done", autoRegister: { state: "waiting" } })])).toBe(1)
+    expect(await kicked([summaryOf({ headerRead: "done", detailRead: "done", autoRegister: { state: "skipped", reasons: ["Motivo"] } })])).toBe(0)
   })
 
   it("?estado=registrados muestra las registradas", async () => {

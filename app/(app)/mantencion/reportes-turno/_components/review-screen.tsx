@@ -42,7 +42,7 @@ import {
   type ClosingResult,
   type MarkState,
   type ReviewFormState,
-} from "../_lib/review-form"
+} from "@/lib/services/prevention-inspections/paper-intake-form"
 import { DiscardDialog } from "./discard-dialog"
 import { PageViewer } from "./page-viewer"
 import { StateTable, StateTableActions } from "./state-table"
@@ -169,10 +169,14 @@ export function ReviewScreen({ review, reviewDate }: {
   const detailView = review.detail.view
   const reading = headerView === "pending" || detailView === "pending"
   const readFailed = headerView === "failed" || detailView === "failed"
+  // Ya leída, falta decidir si se registra sola (segundos): se sigue refrescando hasta saberlo, para no
+  // registrar a mano una página que la plataforma está registrando.
+  const autoRegister = page.autoRegister
+  const autoWaiting = autoRegister.state === "waiting"
   const openedDate = React.useRef(reviewDate)
   const appliedHeader = React.useRef(headerView === "done")
   const appliedDetail = React.useRef(detailView === "done")
-  const readSlow = useRefreshWhileReading(reading && page.status === "pending")
+  const readSlow = useRefreshWhileReading((reading || autoWaiting) && page.status === "pending")
   React.useEffect(() => {
     if (headerView !== "done" || appliedHeader.current) return
     appliedHeader.current = true
@@ -269,10 +273,31 @@ export function ReviewScreen({ review, reviewDate }: {
 
       <div role="group" aria-label="Datos del reporte" className="min-w-0 space-y-5">
         {readOnly && (
-          <Callout tone="info" title={page.status === "registered" ? "Esta página ya está registrada" : "Esta página fue descartada"}>
+          <Callout
+            tone="info"
+            title={page.status === "registered"
+              ? autoRegister.state === "registered" ? "Esta página se registró sola" : "Esta página ya está registrada"
+              : "Esta página fue descartada"}
+          >
             {page.status === "registered" && page.run
-              ? <>Es el reporte {page.run.code}{page.run.subjectLabel ? ` de ${page.run.subjectLabel}` : ""}. <Link className="font-semibold underline" href={`/prevencion/inspecciones/${page.run.id}`}>Abrir la inspección</Link></>
+              ? <>
+                {autoRegister.state === "registered" && "La leyó Claude y no traía fallas ni datos dudosos. "}
+                Es el reporte {page.run.code}{page.run.subjectLabel ? ` de ${page.run.subjectLabel}` : ""}.{" "}
+                <Link className="font-semibold underline" href={`/prevencion/inspecciones/${page.run.id}`}>Abrir la inspección</Link>
+              </>
               : page.discardedReason ?? "Sin motivo registrado."}
+          </Callout>
+        )}
+        {!readOnly && autoWaiting && !readSlow && (
+          <Callout tone="info" title="Comprobando si se registra sola">
+            Si la página no trae fallas ni datos dudosos, se registra sola en unos segundos. Si no, queda aquí para revisarla.
+          </Callout>
+        )}
+        {!readOnly && autoRegister.state === "skipped" && autoRegister.reasons.length > 0 && (
+          <Callout tone="info" title="No se registró sola">
+            <ul className="list-disc space-y-0.5 pl-4">
+              {autoRegister.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+            </ul>
           </Callout>
         )}
         {!requirements && (

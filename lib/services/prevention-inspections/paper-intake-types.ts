@@ -12,6 +12,10 @@ import type { DetailSuggestion, DetailValues } from "@/lib/services/inspection-f
  * nueva), con la foto como documento fuente, por el mismo camino que una
  * transcripción a mano (`completeInspectionRun`).
  *
+ * Desde el 2026-12-16 una página LIMPIA (leída con Claude, sin fallas, sin dudas
+ * y con todo lo que la plantilla exige) se registra sola por ese mismo camino,
+ * a nombre de quien la subió (`paper-intake-auto-register.ts`).
+ *
  * Los tipos viven aparte del servicio para que la UI los importe sin arrastrar
  * dependencias de servidor.
  */
@@ -40,12 +44,27 @@ export interface IntakePageSummary {
   headerRead: HeaderReadView
   /** Estado de la lectura del resto de lo manuscrito (operador, área, control, observaciones). */
   detailRead: HeaderReadView
+  /** Si la página se registra sola cuando está limpia (sin fallas ni dudas) y qué pasó. */
+  autoRegister: IntakeAutoRegisterView
   uploadedAt: string
   uploadedByName: string | null
   /** Registrada: la ejecución creada o completada. */
   run: { id: string; code: string; subjectLabel: string | null; scheduledFor: string | null } | null
   discardedReason: string | null
 }
+
+/**
+ * El registro automático de las páginas limpias, visto desde la cola y la revisión:
+ * - `off`: no aplica (apagado, o el lector no es Claude): la página espera a una persona;
+ * - `waiting`: las dos lecturas terminaron y falta decidir (unos segundos);
+ * - `registered`: se registró sola;
+ * - `skipped`: queda para revisar; `reasons` dice por qué (también si el registro falló).
+ */
+export type IntakeAutoRegisterView =
+  | { state: "off" }
+  | { state: "waiting" }
+  | { state: "registered" }
+  | { state: "skipped"; reasons: string[] }
 
 /** Equipo elegible al revisar una página. */
 export interface IntakeVehicleOption {

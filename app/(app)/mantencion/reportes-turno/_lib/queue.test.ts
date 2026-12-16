@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
-  EMPTY_TOTALS, addUploadFailure, addUploadResult, isCleanUpload, pageNotices, pageTitle, statusOfTab, tabCounts, uploadFileProblem, uploadSummary,
+  EMPTY_TOTALS, addUploadFailure, addUploadResult, isCleanUpload, pageNotices, pageTitle, registeredNotices, statusOfTab, tabCounts,
+  uploadFileProblem, uploadSummary,
 } from "./queue"
 import { summaryOf } from "./test-fixtures"
 
@@ -33,6 +34,18 @@ describe("cola", () => {
     expect(reading("done", "done")).toEqual([])
     expect(reading("failed", "off")).toEqual([])
     expect(pageNotices(summaryOf({ detailRead: "pending", tableFound: false })).map((n) => n.label)).toEqual(["Tabla no reconocida"])
+  })
+
+  it("ya leída, dice que está comprobando si se registra sola; las registradas solas lo dicen", () => {
+    const waiting = summaryOf({ headerRead: "done", detailRead: "done", fallaRows: 0, undecidedRows: 0, autoRegister: { state: "waiting" } })
+    expect(pageNotices(waiting).map((n) => [n.label, n.tone])).toEqual([["Comprobando si se registra sola", "info"]])
+    // Mientras se lee, manda «Leyendo la letra».
+    expect(pageNotices({ ...waiting, detailRead: "pending" }).map((n) => n.label)).toEqual(["Leyendo la letra"])
+    // Quedó para revisar: los motivos están en la revisión, la cola no agrega nada.
+    expect(pageNotices({ ...waiting, autoRegister: { state: "skipped", reasons: ["Motivo"] } })).toEqual([])
+    expect(registeredNotices(summaryOf({ status: "registered", autoRegister: { state: "registered" } })).map((n) => [n.label, n.tone]))
+      .toEqual([["Se registró sola", "neutral"]])
+    expect(registeredNotices(summaryOf({ status: "registered" }))).toEqual([])
   })
 
   it("la pestaña sin parámetro es Pendientes y un valor desconocido también", () => {
