@@ -245,19 +245,24 @@ páginas, igual que harán los reportes ya registrados.
 - **Tiempo y costo:** de 3 a 11 s por página, 91 s las 56 con 4 en paralelo.
   Unos US$1,25 las 56 páginas (≈US$0,02 por página) sólo por el detalle.
 
-Comparado con **Claude Sonnet 5.5** con razonamiento bajo y alto (misma consulta,
-mismos mosaicos y misma transcripción):
+Comparado con otras configuraciones, con la misma consulta, los mismos mosaicos
+y la misma transcripción. En Opus 5.5, «El del modelo» es razonamiento medio;
+en Sonnet 5.5, alto. Opus alto se corrió dos veces para ver cuánto varía entre
+corridas iguales.
 
-| | Opus 5.5 (el del modelo) | Sonnet 5.5 alto | Sonnet 5.5 bajo |
-| --- | --- | --- | --- |
-| Operador | 47 bien, 3 casi, 4 mal | 47 bien, 3 casi, 4 mal | 48 bien, 4 casi, 2 mal |
-| Área de trabajo | 46/47 | 46/47 | 46/47 |
-| Control de mantención | 14/14 | 13/14 | 14/14 |
-| Observaciones (similitud media) | 0,981; ninguna bajo 0,85 | 0,966; 2 bajo 0,85 | 0,953; 4 bajo 0,85 |
-| Fallas que saca el cruce | 42 de 42 y 1 de más | 42 de 42, ninguna de más | 40 de 42, ninguna de más |
-| Tiempo por página (mediana / máximo) | 5,5 s / 12,7 s | 2,4 s / 8,7 s | 2,3 s / 3,8 s |
-| Costo de las 56 páginas | ≈US$1,24 | ≈US$0,48 | ≈US$0,46 |
+| | Opus 5.5 alto (2 pasadas) | Opus 5.5 medio | Sonnet 5.5 alto | Sonnet 5.5 bajo |
+| --- | --- | --- | --- | --- |
+| Operador mal (misma persona y casi aparte) | 3 y 4 | 4 | 4 | 2 |
+| Área mal | 1 y 0 | 0 | 0 | 0 |
+| Control de mantención | 13/14 y 14/14 | 14/14 | 13/14 | 14/14 |
+| Observaciones (similitud media) | 0,983 y 0,978 | 0,981 | 0,966 | 0,953 |
+| Fallas que saca el cruce | 42 de 42 exactas, las dos veces | 42 de 42 y 1 de más | 42 de 42 exactas | 40 de 42 |
+| Tiempo por página (mediana / máximo) | 6 s / 16 s | 5,5 s / 12,7 s | 2,4 s / 8,7 s | 2,3 s / 3,8 s |
+| Costo de las 56 páginas | ≈US$1,30 | ≈US$1,24 | ≈US$0,48 | ≈US$0,46 |
 
+- **Opus alto contra medio:** cuesta un 5 % más y tarda lo mismo. En lo
+  demás, las diferencias caben en lo que varía una corrida a otra. Lo único
+  que se repite es que saca las fallas exactas.
 - **Sonnet, con cualquier razonamiento:** lee «pedal de acelerador» donde el
   papel dice «pedal de acercamiento», en las dos páginas que lo traen. Opus lo
   lee bien.
@@ -267,7 +272,9 @@ mismos mosaicos y misma transcripción):
   exactas.
 - **Diferencias:** entre Opus y Sonnet alto son de una o dos páginas, poco para
   56. Lo constante es que Opus copia mejor el texto libre.
-- **Sonnet 5.5 con razonamiento máximo no conviene:**
+- **Sonnet 5.5 con razonamiento máximo no conviene** (medido con el tope de
+  16.000; desde el 2026-12-16 la API de Anthropic va por streaming con tope de
+  64.000, y no se volvió a medir):
   - En 4 de las 56 páginas, las de letra más desordenada, gastó pensando los
     16.000 tokens de la respuesta y no alcanzó a contestar. En la app, esas
     páginas quedan como lectura fallida, se reintentan y cada intento se cobra.
@@ -275,7 +282,8 @@ mismos mosaicos y misma transcripción):
     Opus.
   - En las 52 que sí leyó, el texto salió el más fiel de todos (similitud
     0,984).
-  - En «Lector de letra», mejor «El del modelo» o «Alto».
+  - En «Lector de letra», mejor «El del modelo» o «Alto». Con Opus 5.5,
+    «Alto» cuesta casi lo mismo que «El del modelo» (medio).
 
 En la primera pasada el texto pedía transcribir sin corregir. El modelo
 copiaba las faltas del papel («parabriza», «paribrisas no fuciona», «Código

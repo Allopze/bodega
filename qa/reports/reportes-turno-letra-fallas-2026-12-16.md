@@ -132,6 +132,18 @@ Montaje:
   - En las 52 leídas: operador 46 bien, 1 casi, 3 mal; área y control sin errores; observaciones
     con similitud 0,984.
   - No conviene.
+- **Tope de respuesta:** con la API de Anthropic la lectura pasó a streaming, con tope de 64.000
+  (commit `10bc15fd3`). Sin streaming, el plazo de la conexión corre durante toda la
+  generación. Command Code queda igual porque no se probó.
+- **Opus 5.5 con razonamiento alto** (dos pasadas con el tope nuevo, pedido del usuario):
+  - Fallas: 42 de 42 exactas, las dos veces.
+  - Observaciones: similitud 0,983 y 0,978.
+  - Operador: 3 y 4 mal (sin contar la misma persona con el apellido completo).
+  - Área: 1 y 0 mal. Control: 13/14 y 14/14.
+  - Tiempo: 98 y 96 s las 56 (mediana 6 s por página).
+  - Costo: ≈US$1,30 por pasada, 31 mil tokens de salida.
+  - Frente a Opus medio cuesta un 5 % más. Las diferencias caben en lo que varía una corrida a
+    otra.
 
 ## Pendiente y riesgos
 
