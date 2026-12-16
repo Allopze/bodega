@@ -40,6 +40,11 @@ services:
     # zombie, todos hijos muertos de Playwright que nadie cosechaba. Con un init
     # delante, cada hijo que termina se recoge y deja de ocupar una entrada.
     init: true
+    # `host.docker.internal` = el host. Cloudreve corre en esta misma máquina
+    # (puerto 5212) y CLOUDREVE_INTERNAL_BASE_URL apunta acá para no subir los
+    # respaldos por Cloudflare, que corta todo cuerpo de más de 100 MB.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -180,6 +185,9 @@ services:
       - CLOUDREVE_USERNAME=${CLOUDREVE_USERNAME:-}
       - CLOUDREVE_PASSWORD=${CLOUDREVE_PASSWORD:-}
       - CLOUDREVE_REQUEST_TIMEOUT_MS=${CLOUDREVE_REQUEST_TIMEOUT_MS:-}
+      # Dirección directa a Cloudreve desde este servidor (sin Cloudflare), p. ej.
+      # http://host.docker.internal:5212. Vacía, se usa la URL guardada.
+      - CLOUDREVE_INTERNAL_BASE_URL=${CLOUDREVE_INTERNAL_BASE_URL:-}
       # Carpeta remota dentro del WebDAV para los documentos SST (default
       # storage/sst-documents). Ej: Prevención/Plataforma si la app usa una
       # subcarpeta propia dentro de la carpeta compartida del drive de Chome.
@@ -240,6 +248,9 @@ services:
       context: .
       target: prod
     image: ghcr.io/${GITHUB_REPOSITORY:-chome/bodega}:${IMAGE_TAG:-latest}
+    # Igual que `app`: llega a Cloudreve por el host, sin pasar por Cloudflare.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
     depends_on:
       migrate:
@@ -268,6 +279,7 @@ services:
       - CLOUDREVE_USERNAME=${CLOUDREVE_USERNAME:-}
       - CLOUDREVE_PASSWORD=${CLOUDREVE_PASSWORD:-}
       - CLOUDREVE_REQUEST_TIMEOUT_MS=${CLOUDREVE_REQUEST_TIMEOUT_MS:-}
+      - CLOUDREVE_INTERNAL_BASE_URL=${CLOUDREVE_INTERNAL_BASE_URL:-}
       - CLOUDREVE_SST_PATH=${CLOUDREVE_SST_PATH:-}
       - DTE_SETTINGS_KEYRING=${DTE_SETTINGS_KEYRING:-}
       - DTE_SETTINGS_ACTIVE_KEY_ID=${DTE_SETTINGS_ACTIVE_KEY_ID:-}

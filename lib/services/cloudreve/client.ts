@@ -49,6 +49,20 @@ export function readCloudreveRequestTimeout(): number {
 }
 
 /**
+ * Dirección por la que ESTE servidor llega a Cloudreve sin salir a internet
+ * (`CLOUDREVE_INTERNAL_BASE_URL`, p. ej. `http://host.docker.internal:5212`).
+ * La URL guardada en Administración es la pública, que pasa por Cloudflare, y
+ * Cloudflare corta todo cuerpo de más de 100 MB: desde el 2026-12-12 el
+ * `storage.tar.gz` del respaldo nocturno lo superaba y cada respaldo fallaba en
+ * la subida. Con esta variable el tráfico WebDAV del servidor va directo; la
+ * cuenta, las carpetas y la URL guardada no cambian. Vacía, se usa la guardada.
+ */
+export function readCloudreveInternalBaseUrl(): string | null {
+  const raw = process.env.CLOUDREVE_INTERNAL_BASE_URL?.trim()
+  return raw ? raw : null
+}
+
+/**
  * `<baseUrl>/dav/<clave remota>`, el único punto donde se arma una URL del
  * WebDAV. Una URL base mal escrita (`cloudreve.chome.cl`, sin esquema) hacía
  * que `new URL` lanzara un `TypeError: Invalid URL` crudo en mitad de cada
@@ -56,7 +70,10 @@ export function readCloudreveRequestTimeout(): number {
  * CloudreveError accionable que nombra dónde corregirlo.
  */
 function davUrlFromKey(baseUrl: string, remoteKey: string, isCollection = false): URL {
-  const base = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`
+  const internalBaseUrl = readCloudreveInternalBaseUrl()
+  const effectiveBaseUrl = internalBaseUrl ?? baseUrl
+  const invalidMessage = internalBaseUrl ? INVALID_INTERNAL_BASE_URL_MESSAGE : INVALID_BASE_URL_MESSAGE
+  const base = effectiveBaseUrl.endsWith("/") ? effectiveBaseUrl : `${effectiveBaseUrl}/`
   const suffix = remoteKey.split("/").filter(Boolean).map(encodeURIComponent).join("/")
   const href = encodeURI(`${base}dav/`) + suffix + (isCollection && suffix ? "/" : "")
 
@@ -64,16 +81,19 @@ function davUrlFromKey(baseUrl: string, remoteKey: string, isCollection = false)
   try {
     url = new URL(href)
   } catch {
-    throw new CloudreveError("CLOUDREVE_NOT_CONFIGURED", INVALID_BASE_URL_MESSAGE)
+    throw new CloudreveError("CLOUDREVE_NOT_CONFIGURED", invalidMessage)
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new CloudreveError("CLOUDREVE_NOT_CONFIGURED", INVALID_BASE_URL_MESSAGE)
+    throw new CloudreveError("CLOUDREVE_NOT_CONFIGURED", invalidMessage)
   }
   return url
 }
 
 const INVALID_BASE_URL_MESSAGE =
   "La URL base de Cloudreve no es una dirección http(s) válida. Corríjala en Administración › Almacenamiento de documentos."
+
+const INVALID_INTERNAL_BASE_URL_MESSAGE =
+  "CLOUDREVE_INTERNAL_BASE_URL no es una dirección http(s) válida. Corríjala en el .env del servidor."
 
 async function request(
   filePath: string,
