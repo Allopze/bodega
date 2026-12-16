@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
 import { discardIntakePageAction } from "../actions"
-import { DISCARD_REASONS, discardReasonText, type DiscardReasonValue } from "../_lib/review-form"
+import { DISCARD_REASONS, discardReasonText, type DiscardReasonValue } from "@/lib/services/prevention-inspections/paper-intake-form"
 
 /**
  * Descartar una página: no es un reporte, está duplicada, es ilegible u otro motivo. El motivo queda

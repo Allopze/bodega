@@ -12,6 +12,13 @@ export type EquipmentHoldPolicy = "open" | "finding_only"
 export type CompleteInspectionRunOptions = {
   /** Por omisión `open`. */
   holdPolicy?: EquipmentHoldPolicy
+  /**
+   * Comentario de la revisión cuando la plantilla se cierra al declararse
+   * ejecutada (`closesOnCompletion`). Por omisión, que transcribir el reporte
+   * firmado es su revisión; el registro automático de un papel limpio dice que
+   * no lo transcribió una persona.
+   */
+  reviewComment?: string
 }
 
 /** Un reporte es «reciente» si su fecha de inspección está dentro de estas horas. */

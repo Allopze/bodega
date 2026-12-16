@@ -10,7 +10,7 @@ import { PageHeader } from "@/components/ui/page-header"
 import { StageTabs, type StageTab } from "@/components/ui/stage-tabs"
 import { formatDate } from "@/lib/utils"
 import type { IntakePageStatus, IntakePageSummary } from "@/lib/services/prevention-inspections/paper-intake-types"
-import { QUEUE_TABS, pageImageUrl, pageNotices, pageTitle, reviewHref } from "../_lib/queue"
+import { QUEUE_TABS, pageImageUrl, pageNotices, pageTitle, registeredNotices, reviewHref } from "../_lib/queue"
 import { ReaderSettingsDialog, type ReaderSettingsView } from "./reader-settings-dialog"
 import { UploadDialog } from "./upload-dialog"
 
@@ -18,7 +18,7 @@ import { UploadDialog } from "./upload-dialog"
 const MAX_ROWS = 200
 
 function PageRow({ page, showWorksite, status }: { page: IntakePageSummary; showWorksite: boolean; status: IntakePageStatus }) {
-  const notices = status === "pending" ? pageNotices(page) : []
+  const notices = status === "pending" ? pageNotices(page) : status === "registered" ? registeredNotices(page) : []
   return (
     <li>
       <Link

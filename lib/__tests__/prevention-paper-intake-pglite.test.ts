@@ -16,6 +16,7 @@ import type { DB } from "@/db"
 import type { WorksiteScope } from "@/lib/auth/scope"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { REPORTE_EQUIPOS } from "@/lib/sst/definitions/reporte-equipos"
+import { REPORTE_EQUIPOS_FILAS } from "@/lib/sst/definitions/reporte-equipos-sections"
 import { isVitalItem } from "@/lib/prevention/inspection-no-operar"
 import { todayInChile } from "@/lib/utils"
 
@@ -257,6 +258,27 @@ describe("carga masiva del Reporte de Equipos en papel", () => {
       .where(eq(schema.preventionInspectionIntakePages.id, pageId))
     const review = await getIntakePageForReview(pageId, access)
     expect(review.duplicateOf).toEqual({ pageId: registered!.id, runCode: expect.stringMatching(/^INSP-/) })
+  })
+
+  it("la cola no cuenta como «por revisar» las filas exclusivas que el papel trae en blanco", async () => {
+    const uploaded = await upload(55, "Report De Equipos 06-12-2026.jpg")
+    const pageId = uploaded.created[0]!.id
+    // Papel de una grúa: las 19 comunes marcadas salvo una, los bloques de cargador y ampliroll en blanco
+    // y un rayón dudoso en «Estado de balde».
+    const rows = REPORTE_EQUIPOS_FILAS.map((item, rowIndex) => ({
+      rowIndex,
+      itemId: item.id,
+      camion: rowIndex === 2 ? { mark: "blank", confidence: 1 } : rowIndex === 23 ? { mark: "both", confidence: 1 } : rowIndex < 19 ? { mark: "normal", confidence: 1 } : { mark: "blank", confidence: 1 },
+      acoplado: { mark: "blank", confidence: 1 },
+    }))
+    const [stored] = await testDb.select().from(schema.preventionInspectionIntakePages).where(eq(schema.preventionInspectionIntakePages.id, pageId))
+    await testDb.update(schema.preventionInspectionIntakePages)
+      .set({ extraction: { ...(stored!.extraction as object), tableFound: true, rows, warning: null } })
+      .where(eq(schema.preventionInspectionIntakePages.id, pageId))
+    const page = (await listIntakePages(access, { worksiteId, status: "pending" })).find((entry) => entry.id === pageId)
+    // La común en blanco y el rayón del balde; no las otras 5 exclusivas en blanco.
+    expect(page?.undecidedRows).toBe(2)
+    await discardIntakePage({ pageId, reason: "prueba de la cola" }, access)
   })
 
   it("la ejecución que dejó un intento rechazado se cancela si la página va a la programada o se descarta", async () => {

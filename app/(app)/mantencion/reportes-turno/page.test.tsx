@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "next-auth"
 
-const { requirePermission, listIntakePages, listWorksites, getReview, reader } = vi.hoisted(() => ({
-  requirePermission: vi.fn(), listIntakePages: vi.fn(), listWorksites: vi.fn(), getReview: vi.fn(),
+const { requirePermission, listIntakePages, listWorksites, getReview, kickReads, reader } = vi.hoisted(() => ({
+  requirePermission: vi.fn(), listIntakePages: vi.fn(), listWorksites: vi.fn(), getReview: vi.fn(), kickReads: vi.fn(),
   reader: { status: vi.fn(), settings: vi.fn(), commandCodeKey: vi.fn(), catalog: vi.fn() },
 }))
 
@@ -24,6 +24,7 @@ vi.mock("@/lib/services/inspection-forms/paper-reader-client", () => ({ listComm
 vi.mock("@/lib/auth/scope", () => ({ resolveWorksiteScope: () => ({ mode: "all" }) }))
 vi.mock("@/lib/services/prevention-inspections", () => ({ listInspectionWorksites: listWorksites }))
 vi.mock("@/lib/services/prevention-inspections-access", () => ({ NOT_FOUND: "Inspección no encontrada o fuera de alcance." }))
+vi.mock("@/lib/services/prevention-inspections/paper-header-reads", () => ({ kickPaperHeaderReads: kickReads }))
 vi.mock("@/lib/services/prevention-inspections/paper-intake", () => ({
   listIntakePages, getIntakePageForReview: getReview,
 }))
@@ -44,8 +45,9 @@ beforeEach(() => {
   listIntakePages.mockReset()
   listWorksites.mockReset().mockResolvedValue([{ id: "ws-1", name: "Santa Fe" }])
   getReview.mockReset()
+  kickReads.mockReset()
   for (const mock of Object.values(reader)) mock.mockReset()
-  reader.settings.mockResolvedValue({ provider: "local", enabled: false, model: "", effort: "", config: null })
+  reader.settings.mockResolvedValue({ provider: "local", enabled: false, model: "", effort: "", autoRegister: true, config: null })
 })
 
 describe("/mantencion/reportes-turno", () => {
@@ -81,7 +83,7 @@ describe("/mantencion/reportes-turno", () => {
     const status = { fields: {}, hasStoredSettings: true, canStoreSecrets: true }
     reader.status.mockResolvedValue(status)
     reader.settings.mockResolvedValue({
-      provider: "commandcode", enabled: true, model: "claude-sonnet-5-5", effort: "low",
+      provider: "commandcode", enabled: true, model: "claude-sonnet-5-5", effort: "low", autoRegister: false,
       config: { provider: "commandcode", apiKey: "cc-secreta", model: "claude-sonnet-5-5", effort: "low" },
     })
     reader.commandCodeKey.mockResolvedValue("cc-secreta")
@@ -94,11 +96,33 @@ describe("/mantencion/reportes-turno", () => {
 
     expect(reader.catalog).toHaveBeenCalledWith("cc-secreta")
     expect(element.props.readerSettings).toEqual({
-      status, provider: "commandcode", enabled: true, model: "claude-sonnet-5-5", effort: "low",
+      status, provider: "commandcode", enabled: true, model: "claude-sonnet-5-5", effort: "low", autoRegister: false,
       localUrl: "http://lector-manuscrito:8080",
       commandCodeModels: [{ id: "a/vision", label: "Vision" }],
     })
     expect(JSON.stringify(element.props.readerSettings)).not.toContain("cc-secreta")
+  })
+
+  it("dispara la lectura de la letra si el encabezado o el detalle de una página pendiente todavía pueden leerse", async () => {
+    const kicked = async (pages: ReturnType<typeof summaryOf>[]) => {
+      kickReads.mockReset()
+      listIntakePages.mockResolvedValue(pages)
+      await ReportesTurnoPage({ searchParams: Promise.resolve({}) })
+      return kickReads.mock.calls.length
+    }
+    // Todo leído (o fallido sin remedio): no hay nada que disparar.
+    expect(await kicked([summaryOf({ headerRead: "done", detailRead: "done" }), summaryOf({ headerRead: "failed", detailRead: "failed" })])).toBe(0)
+    // El encabezado ya se leyó pero el detalle espera turno o no se leyó: se dispara.
+    expect(await kicked([summaryOf({ headerRead: "done", detailRead: "pending" })])).toBe(1)
+    expect(await kicked([summaryOf({ headerRead: "done", detailRead: "off" })])).toBe(1)
+    // Y al revés.
+    expect(await kicked([summaryOf({ headerRead: "pending", detailRead: "done" })])).toBe(1)
+    expect(await kicked([summaryOf({ headerRead: "off", detailRead: "done" })])).toBe(1)
+    // Una página ya registrada no se lee más.
+    expect(await kicked([summaryOf({ status: "registered", headerRead: "off", detailRead: "pending" })])).toBe(0)
+    // Ya leída y sin decidir si se registra sola (el registro recién encendido, por ejemplo): se dispara.
+    expect(await kicked([summaryOf({ headerRead: "done", detailRead: "done", autoRegister: { state: "waiting" } })])).toBe(1)
+    expect(await kicked([summaryOf({ headerRead: "done", detailRead: "done", autoRegister: { state: "skipped", reasons: ["Motivo"] } })])).toBe(0)
   })
 
   it("?estado=registrados muestra las registradas", async () => {

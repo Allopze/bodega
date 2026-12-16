@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import type { IntakeMarkResult } from "@/lib/services/prevention-inspections/paper-intake-types"
-import { markOf, type MarkState, type ReviewFormState, type StateGroupDef } from "../_lib/review-form"
+import { markNeedsConfirm, markOf, type MarkState, type ReviewFormState, type StateGroupDef } from "@/lib/services/prevention-inspections/paper-intake-form"
 
 const OPTIONS: { value: IntakeMarkResult; label: string; selected: string }[] = [
   { value: "conforming", label: "Normal", selected: "border-[var(--color-success-line)] bg-[var(--color-success-tint)] text-[var(--color-success-ink)]" },
@@ -52,7 +52,8 @@ function MarkToggle({ label, value, onChange }: {
 /**
  * Las filas de estado del equipo. Cada fila lleva el control del camión y, si el equipo lleva acoplado,
  * el del acoplado. Lo que el lector no pudo decidir queda sin responder y resaltado «Revisar»: la persona
- * lo resuelve mirando la foto. Una falla abre un comentario.
+ * lo resuelve mirando la foto. Lo mismo con una fila que las observaciones contradicen o proponen (lleva su
+ * aviso debajo hasta que la persona la toca). Una falla abre un comentario.
  */
 export function StateTable({ groups, state, acopladoUsed, onMark }: {
   groups: readonly StateGroupDef[]
@@ -70,7 +71,8 @@ export function StateTable({ groups, state, acopladoUsed, onMark }: {
             {group.rows.map((row) => {
               const camion = markOf(state, row.id)
               const acoplado = row.acopladoId ? markOf(state, row.acopladoId) : null
-              const toReview = camion.result === null || (acopladoUsed && acoplado !== null && acoplado.result === null)
+              const awaitingConfirm = markNeedsConfirm(camion)
+              const toReview = camion.result === null || awaitingConfirm || (acopladoUsed && acoplado !== null && acoplado.result === null)
               const failing = [
                 camion.result === "non_conforming" ? { id: row.id, mark: camion, who: "camión" } : null,
                 row.acopladoId && acoplado?.result === "non_conforming" ? { id: row.acopladoId, mark: acoplado, who: "acoplado" } : null,
@@ -97,6 +99,7 @@ export function StateTable({ groups, state, acopladoUsed, onMark }: {
                       </div>
                     )}
                   </div>
+                  {awaitingConfirm && <p className="mt-1 text-xs text-[var(--color-warning-ink)]">{camion.note}</p>}
                   {failing.map((entry) => (
                     <Input
                       key={entry.id}

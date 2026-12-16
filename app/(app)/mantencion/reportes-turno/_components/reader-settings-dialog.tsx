@@ -7,14 +7,16 @@ import { Callout } from "@/components/ui/callout"
 import { Combobox } from "@/components/ui/combobox"
 import { Field } from "@/components/ui/field"
 import { OptionSelect } from "@/components/ui/option-select"
+import { Switch } from "@/components/ui/switch"
 import {
   ANTHROPIC_READER_MODELS,
   COMMANDCODE_READER_MODELS,
+  DEFAULT_READER_EFFORT,
   DEFAULT_READER_MODEL,
   PAPER_READER_EFFORT_LABEL,
-  PAPER_READER_EFFORTS,
   PAPER_READER_PROVIDER_LABEL,
   PAPER_READER_PROVIDERS,
+  readerEffortsFor,
   type PaperReaderModelOption,
   type PaperReaderProvider,
 } from "@/lib/services/inspection-forms/paper-reader-options"
@@ -27,6 +29,8 @@ export interface ReaderSettingsView {
   enabled: boolean
   model: string
   effort: string
+  /** Registrar solas las páginas limpias (rige sólo con Claude). */
+  autoRegister: boolean
   /** URL del lector local según el `.env`; `null` si el servidor no tiene. */
   localUrl: string | null
   /** Catálogo vivo de Command Code (con la llave guardada); `null` si no se pudo leer. */
@@ -34,7 +38,7 @@ export interface ReaderSettingsView {
 }
 
 const PROVIDER_HINT: Record<PaperReaderProvider, string> = {
-  local: "Qwen3-VL-2B en el servidor. Nada sale de la plataforma; unos 20 s por página.",
+  local: "Qwen3-VL-2B en el servidor. Corre en segundo plano y nada sale de la plataforma.",
   anthropic: "Claude por la API de Anthropic, con la llave de la cuenta de la empresa.",
   commandcode: "Los modelos de la cuenta de Command Code (Claude, GPT, Gemini, Qwen…).",
 }
@@ -47,8 +51,9 @@ function withOrigin(status: PaperReaderAdminStatus, field: "provider" | "model" 
 }
 
 /**
- * «Lector de letra» de Reportes de turno: quién lee lo manuscrito del
- * encabezado, con qué modelo y cuánto razona. Sólo lo ve quien tiene
+ * «Lector de letra» de Reportes de turno: quién lee lo manuscrito (encabezado,
+ * operador, área, control de mantención y observaciones), con qué modelo y
+ * cuánto razona. Sólo lo ve quien tiene
  * `admin:config` (las acciones lo vuelven a exigir). Las llaves no vuelven al
  * navegador: el campo parte vacío y vacío conserva la guardada.
  */
@@ -60,6 +65,7 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
     commandcode: settings.provider === "commandcode" ? settings.model : DEFAULT_READER_MODEL.commandcode,
   })
   const [effort, setEffort] = React.useState(settings.effort)
+  const [autoRegister, setAutoRegister] = React.useState(settings.autoRegister)
 
   const commandCodeOptions = React.useMemo(() => {
     const live = settings.commandCodeModels ?? []
@@ -72,9 +78,10 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
   const external = provider !== "local"
   const externalNote = external && (
     <Callout tone="info">
-      Con un proveedor externo sale de la plataforma sólo el recorte del encabezado (fecha, equipo, turno y horómetros),
-      no la página. Cada página se cobra a la cuenta del proveedor. Las reglas que validan lo leído se midieron con el
-      modelo local: con otro modelo conviene revisar las primeras propuestas con la foto.
+      Con un proveedor externo salen de la plataforma sólo los recortes de lo manuscrito (el encabezado, el operador y
+      el área, el control de mantención y las observaciones, con el nombre del operador), nunca la página completa ni las
+      firmas. Cada página se cobra a la cuenta del proveedor: son dos consultas por página. Las reglas que validan lo
+      leído se midieron con el modelo local: con otro modelo conviene revisar las primeras propuestas con la foto.
     </Callout>
   )
 
@@ -83,13 +90,13 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
       idPrefix="lector"
       providerName="el lector de letra"
       triggerLabel="Lector de letra"
-      description="Quién lee lo escrito a mano en el encabezado de cada reporte (fecha, equipo, turno y horómetros) para proponerlo en la revisión."
+      description="Quién lee lo escrito a mano en cada reporte (encabezado, operador, área, control de mantención y observaciones) para proponerlo en la revisión."
       canStoreSecrets={status.canStoreSecrets}
       withoutKeyringNote="El proveedor, el modelo y el interruptor sí se pueden guardar; las llaves de Anthropic y Command Code no."
       hasStoredSettings={status.hasStoredSettings}
       syncEnabled={settings.enabled}
       syncLabel="Lectura automática"
-      syncDescription="Lee cada página al subirla, en segundo plano. Apagada, el encabezado se teclea mirando la foto."
+      syncDescription="Lee cada página al subirla, en segundo plano. Apagada, lo manuscrito se teclea mirando la foto."
       saveAction={savePaperReaderSettingsAction}
       clearAction={clearPaperReaderSettingsAction}
       testAction={testPaperReaderAction}
@@ -99,7 +106,12 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
           id="lector-provider"
           name="provider"
           value={provider}
-          onValueChange={(value) => setProvider(value as PaperReaderProvider)}
+          onValueChange={(value) => {
+            const next = value as PaperReaderProvider
+            setProvider(next)
+            // Con Anthropic no hay «El del modelo»: parte en el recomendado (alto).
+            if (next === "anthropic" && effort === "") setEffort(DEFAULT_READER_EFFORT.anthropic)
+          }}
           options={PAPER_READER_PROVIDERS.map((value) => ({ value, label: PAPER_READER_PROVIDER_LABEL[value] }))}
         />
       </Field>
@@ -172,19 +184,41 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
         <Field
           label="Razonamiento"
           htmlFor="lector-effort"
-          helper={withOrigin(status, "effort", "Más razonamiento puede leer mejor la letra difícil, pero tarda y cuesta más.")}
+          helper={withOrigin(status, "effort", provider === "anthropic"
+            ? "Alto es el recomendado: con Claude Opus 5.5 leyó mejor los papeles reales que medio, casi al mismo costo. Muy alto y máximo tardan y cuestan más sin leer mejor."
+            : "Más razonamiento puede leer mejor la letra difícil, pero tarda y cuesta más.")}
         >
           <OptionSelect
             id="lector-effort"
             name="effort"
             value={effort}
             onValueChange={setEffort}
-            emptyLabel={PAPER_READER_EFFORT_LABEL[""]}
-            options={PAPER_READER_EFFORTS.filter(Boolean).map((value) => ({ value, label: PAPER_READER_EFFORT_LABEL[value] }))}
+            emptyLabel={provider === "anthropic" ? undefined : PAPER_READER_EFFORT_LABEL[""]}
+            options={readerEffortsFor(provider).filter(Boolean).map((value) => ({ value, label: PAPER_READER_EFFORT_LABEL[value] }))}
           />
         </Field>
       )}
       {!external && <input type="hidden" name="effort" value={effort} />}
+
+      {/* Va siempre en el envío: guardar con otro lector no debe apagarlo sin que nadie lo toque. */}
+      <input type="hidden" name="autoRegister" value={autoRegister ? "on" : ""} />
+      {provider === "anthropic" && (
+        <div className="flex items-center justify-between gap-4 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2.5">
+          <div>
+            <p className="text-sm font-medium text-[var(--color-text)]">Registrar solas las páginas limpias</p>
+            <p className="text-xs text-[var(--color-text-muted)]">
+              Una página sin fallas, sin dudas y con todo lo que exige la plantilla se registra sola, a nombre de quien la
+              subió. Las que tienen fallas, datos que no cuadran o un operador nuevo quedan para revisar, con el motivo.
+            </p>
+          </div>
+          <Switch
+            checked={autoRegister}
+            onCheckedChange={setAutoRegister}
+            label="Registrar solas las páginas limpias"
+            id="lector-auto-register"
+          />
+        </div>
+      )}
 
       {externalNote}
     </IntegrationSettingsDialog>

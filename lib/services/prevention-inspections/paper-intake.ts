@@ -44,10 +44,19 @@ import {
   suggestFromHeader,
   type KnownMeterReading,
 } from "@/lib/services/inspection-forms/header-read"
+import {
+  EMPTY_DETAIL_SUGGESTION,
+  detailInkGated,
+  detailReadView,
+  suggestFromDetail,
+} from "@/lib/services/inspection-forms/detail-read"
 import { kickPaperHeaderReads, paperHeaderReaderAvailable } from "./paper-header-reads"
+import { autoRegisterView } from "./paper-intake-auto"
+import { autoRegisterActive, loadPaperReaderSettings } from "@/lib/services/inspection-forms/paper-reader-settings"
 import { effectiveMeterSql } from "@/lib/services/mantencion/unit-sql"
 import type {
   IngestUploadResult,
+  IntakeDetailReview,
   IntakeHeaderReview,
   IntakePageReview,
   IntakePageStatus,
@@ -59,6 +68,7 @@ import type {
   RegisterIntakePageResult,
 } from "./paper-intake-types"
 import type { ChecklistDefinition } from "@/lib/sst/types"
+import { REPORTE_EQUIPOS_SECTION_VEHICLE_TYPES, REPORTE_EQUIPOS_SECTIONS } from "@/lib/sst/definitions/reporte-equipos-sections"
 import { generateStorageName } from "@/lib/services/prevention-documents/utils"
 import { mkdirp, removeFile, writeBuffer } from "@/lib/storage/helpers"
 import { createInspectionEvidencePath, resolveInspectionEvidenceDir, resolveStorageFile } from "@/lib/storage/config"
@@ -83,6 +93,17 @@ const PERMISSION_EXECUTE = "prevention:inspections:execute"
 
 /** Cuando el papel trae la firma pero no se reconoce el nombre, la plataforma lo dice en vez de inventarlo. */
 export const SIGNATURE_WITHOUT_NAME = "Firma sin nombre en el papel"
+
+/**
+ * Filas comunes del papel (1 a 19): las que le tocan a todo equipo. Las de los
+ * bloques exclusivos (cargador, ampliroll) sólo cuentan para la cola si el papel
+ * trae una marca en ellas: en blanco, la revisión las oculta mientras no sepa el
+ * tipo del equipo, y la cola no sabe el tipo (2026-12-16: a cada grúa le sumaba
+ * 6 «filas por revisar» que la revisión no muestra).
+ */
+const COMMON_ROW_IDS: ReadonlySet<string> = new Set(
+  REPORTE_EQUIPOS_SECTIONS.find((section) => section.id === "estado_camion")?.items.map((item) => item.id) ?? [],
+)
 
 /** Secciones del papel que NO son una fila NORMAL/FALLA. */
 const FREE_SECTIONS = new Set(["identificacion", "horometro", "control_mantencion", "observaciones"])
@@ -127,12 +148,25 @@ type SectionIndex = {
   sectionTypes: Map<string, string[] | null>
 }
 
+/**
+ * Tipos de equipo de una sección: los que declara la versión aprobada y, si no
+ * declara ninguno (la v02), los de la definición vigente. Así la grúa horquilla
+ * no ve ni registra el acoplado, el ampliroll ni los ítems de cargador aunque
+ * Prevención todavía no apruebe la v03.
+ */
+export function sectionVehicleTypesOf(section: { id: string; appliesToVehicleTypes?: readonly string[] | null }): string[] | null {
+  const declared = section.appliesToVehicleTypes
+  if (declared && declared.length > 0) return [...declared]
+  const fallback = REPORTE_EQUIPOS_SECTION_VEHICLE_TYPES[section.id]
+  return fallback ? [...fallback] : null
+}
+
 function indexDefinition(definition: ChecklistDefinition): SectionIndex {
   const markSection = new Map<string, string>()
   const controlItems = new Set<string>()
   const sectionTypes = new Map<string, string[] | null>()
   for (const section of definition.sections) {
-    sectionTypes.set(section.id, section.appliesToVehicleTypes ?? null)
+    sectionTypes.set(section.id, sectionVehicleTypesOf(section))
     if (section.id === "control_mantencion") {
       for (const item of section.items) controlItems.add(item.id)
     } else if (!FREE_SECTIONS.has(section.id)) {
@@ -253,10 +287,13 @@ function summarize(
   row: PageRow,
   names: { worksiteName: string; uploadedByName: string | null },
   run: IntakePageSummary["run"],
-  readerAvailable: boolean,
+  reader: { available: boolean; autoRegister: boolean },
 ): IntakePageSummary {
   const extraction = row.extraction as PaperReadResult
   const camion = extraction.tableFound ? extraction.rows : []
+  const headerRead = headerReadView(extraction.header, reader.available)
+  // Mismo ciclo que el encabezado: sin tabla reconocida, la corrida la deja fallada al tomarla.
+  const detailRead = detailReadView(extraction.detail, reader.available)
   return {
     id: row.id,
     worksiteId: row.worksiteId,
@@ -270,9 +307,17 @@ function summarize(
     fallaRows: camion.filter((entry) => entry.camion.mark === "falla").length,
     // Sin tabla reconocida no se propone nada: las 25 filas las decide la persona.
     undecidedRows: extraction.tableFound
-      ? camion.filter((entry) => proposedResult(entry.camion) === null).length
+      ? camion.filter((entry) => proposedResult(entry.camion) === null
+        && (COMMON_ROW_IDS.has(entry.itemId) || entry.camion.mark !== "blank")).length
       : PAPER_ROW_ITEM_IDS.length,
-    headerRead: headerReadView(extraction.header, readerAvailable),
+    headerRead,
+    detailRead,
+    autoRegister: autoRegisterView({
+      status: row.status as IntakePageStatus,
+      decided: extraction.autoRegister ?? null,
+      readsDone: headerRead === "done" && detailRead === "done",
+      active: reader.autoRegister,
+    }),
     uploadedAt: row.createdAt,
     uploadedByName: names.uploadedByName,
     run,
@@ -297,12 +342,17 @@ async function selectSummaries(access: InspectionAccess, where: ReturnType<typeo
     .leftJoin(preventionInspectionRuns, eq(preventionInspectionRuns.id, preventionInspectionIntakePages.runId))
     .where(and(where, scopeCondition(access.scope, preventionInspectionIntakePages.worksiteId)))
     .orderBy(asc(preventionInspectionIntakePages.createdAt), asc(preventionInspectionIntakePages.id))
-  const [rows, readerAvailable] = await Promise.all([limit ? query.limit(limit) : query, paperHeaderReaderAvailable()])
+  const [rows, readerAvailable, readerSettings] = await Promise.all([
+    limit ? query.limit(limit) : query,
+    paperHeaderReaderAvailable(),
+    loadPaperReaderSettings(),
+  ])
+  const reader = { available: readerAvailable, autoRegister: autoRegisterActive(readerSettings) }
   return rows.map((row) => summarize(
     row.page,
     { worksiteName: row.worksiteName, uploadedByName: row.uploadedByName },
     row.runId ? { id: row.runId, code: row.runCode!, subjectLabel: row.runSubject, scheduledFor: row.runScheduledFor } : null,
-    readerAvailable,
+    reader,
   ))
 }
 
@@ -338,7 +388,7 @@ function requirementsOf(template: NonNullable<Awaited<ReturnType<typeof approved
     requiredItemIds: items.filter((item) => item.required).map((item) => item.id),
     allowMissingSignatures: definition.closingAct?.allowMissingSignatures === true,
     turnoOptions: (items.find((item) => item.id === "turno")?.options ?? []).map((option) => ({ value: option.value, label: option.label })),
-    sectionVehicleTypes: Object.fromEntries(definition.sections.map((section) => [section.id, section.appliesToVehicleTypes ?? null])),
+    sectionVehicleTypes: Object.fromEntries(definition.sections.map((section) => [section.id, sectionVehicleTypesOf(section)])),
   }
 }
 
@@ -510,7 +560,11 @@ async function nextPendingPage(worksiteId: string, exceptPageId: string): Promis
 export async function getIntakePageForReview(
   pageId: string,
   access: InspectionAccess,
-  options: { date?: string } = {},
+  options: {
+    date?: string
+    /** `false` desde la propia corrida en segundo plano (el registro automático): no se vuelve a disparar. */
+    kickReads?: boolean
+  } = {},
 ): Promise<IntakePageReview> {
   const [row] = await db.select({ worksiteId: preventionInspectionIntakePages.worksiteId })
     .from(preventionInspectionIntakePages).where(eq(preventionInspectionIntakePages.id, pageId)).limit(1)
@@ -527,8 +581,13 @@ export async function getIntakePageForReview(
   const referenceDate = page.suggestedDate ?? todayInChile()
   const headerDate = headerView === "done" && extraction.header ? resolvePaperDate(inkGated(extraction.header).fecha, referenceDate) : null
   const date = options.date && isRealDate(options.date) ? options.date : (headerDate ?? referenceDate)
-  // Si la página espera lectura (o el lector no respondía y quizá ya volvió), se dispara ahora.
-  if (page.status === "pending" && headerReadWanted(headerView)) kickPaperHeaderReads()
+  // Si la página espera lectura (o el lector no respondía y quizá ya volvió), o ya se leyó y falta decidir
+  // si se registra sola, se dispara ahora.
+  const detailView = page.detailRead
+  const wantsRun = headerReadWanted(headerView) || headerReadWanted(detailView) || page.autoRegister.state === "waiting"
+  if (page.status === "pending" && wantsRun && options.kickReads !== false) {
+    kickPaperHeaderReads()
+  }
   const template = await approvedTemplate()
 
   const vehicleRows = await db.select({
@@ -583,6 +642,22 @@ export async function getIntakePageForReview(
     }
   }
 
+  // El resto de lo manuscrito: el operador y el área se ajustan a los ya usados en la faena (los del equipo leído primero).
+  let detail: IntakeDetailReview = { view: detailView, suggestion: EMPTY_DETAIL_SUGGESTION, read: null }
+  if (detailView === "done" && extraction.detail) {
+    const suggestedVehicle = header.suggestion.vehicleId
+    const ordered = [...hints].sort((a, b) => Number(b.vehicleId === suggestedVehicle) - Number(a.vehicleId === suggestedVehicle))
+    const unique = (values: string[]) => [...new Set(values)]
+    detail = {
+      view: detailView,
+      read: detailInkGated(extraction.detail),
+      suggestion: suggestFromDetail(extraction.detail, {
+        operators: unique(ordered.flatMap((hint) => hint.operators)),
+        areas: unique(ordered.flatMap((hint) => hint.areas)),
+      }),
+    }
+  }
+
   // Mismo N° impreso ya registrado en la faena: posible papel subido dos veces.
   let duplicateOf: IntakePageReview["duplicateOf"] = null
   if (extraction.folio) {
@@ -603,6 +678,7 @@ export async function getIntakePageForReview(
     page,
     date,
     header,
+    detail,
     imageUrl: `/api/prevencion/inspecciones/intake/${pageId}/imagen`,
     extraction,
     requirements,
@@ -728,9 +804,23 @@ export async function ingestPaperUpload(
 
 type RunRow = typeof preventionInspectionRuns.$inferSelect
 
+/** Lo que queda en la revisión de un reporte que se registró solo (no lo transcribió una persona). */
+export const AUTO_REGISTER_REVIEW_COMMENT =
+  "Cerrada sola: la plataforma leyó el reporte firmado con Claude y no encontró fallas ni datos dudosos. Figura a nombre de quien subió el papel."
+
+export interface RegisterIntakePageOptions {
+  /**
+   * Registro automático de una página limpia (`paper-intake-auto-register.ts`): sólo completa la
+   * ejecución programada del equipo y día (nunca crea otra: si alguien ya la registró, no duplica el
+   * día) y el historial y la revisión dicen que no la registró una persona.
+   */
+  auto?: boolean
+}
+
 export async function registerIntakePage(
   input: RegisterIntakePageInput,
   access: InspectionAccess,
+  options: RegisterIntakePageOptions = {},
 ): Promise<RegisterIntakePageResult> {
   const [page] = await db.select().from(preventionInspectionIntakePages)
     .where(eq(preventionInspectionIntakePages.id, input.pageId)).limit(1)
@@ -776,6 +866,8 @@ export async function registerIntakePage(
   let run: RunRow
   if (scheduled) {
     run = scheduled
+  } else if (options.auto) {
+    throw new Error("El reporte programado de ese equipo y día ya no está pendiente.")
   } else {
     const created = await createInspectionRun({
       templateId: template.id,
@@ -841,6 +933,7 @@ export async function registerIntakePage(
         // avisa: el equipo pudo repararse hace semanas. Las 48 h corren desde el
         // final del día del papel, para que el reporte de ayer siga contando.
         holdPolicy: holdPolicyForInspectionDate(`${input.date}T23:59:59-03:00`),
+        ...(options.auto ? { reviewComment: AUTO_REGISTER_REVIEW_COMMENT } : {}),
       })
       findings = completed.findings
     } catch (error) {
@@ -859,9 +952,13 @@ export async function registerIntakePage(
     registeredByUserId: access.userId,
     registeredAt: new Date().toISOString(),
   }).where(and(eq(preventionInspectionIntakePages.id, page.id), eq(preventionInspectionIntakePages.status, "pending"))).returning()
+  const origin = `la página ${page.pageNumber} de «${page.sourceFileName ?? "archivo"}»`
   await history(db, {
     entityType: "run", entityId: run.id, worksiteId: page.worksiteId,
-    changeType: "intake_registered", reason: `Reporte en papel cargado desde la página ${page.pageNumber} de «${page.sourceFileName ?? "archivo"}»`,
+    changeType: "intake_registered",
+    reason: options.auto
+      ? `Reporte en papel registrado solo desde ${origin}: lo leyó Claude y no traía fallas ni datos dudosos (a nombre de quien subió el papel)`
+      : `Reporte en papel cargado desde ${origin}`,
     actorUserId: access.userId,
   })
   if (!marked) return registeredResult((await db.select().from(preventionInspectionIntakePages).where(eq(preventionInspectionIntakePages.id, page.id)).limit(1))[0]!)

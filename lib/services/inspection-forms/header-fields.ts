@@ -216,6 +216,19 @@ export const FIELD_INK_THRESHOLD = 0.005
  * arriba (componentes que no bajan al renglón). Fracción del área.
  */
 export async function fieldInk(crop: Buffer, field: HeaderField): Promise<number> {
+  return strokeInk(crop, {
+    leftCut: field === "inicio" ? 30 : field === "termino" ? 22 : 0,
+    reach: field === "fecha" ? 0 : 0.42,
+  })
+}
+
+/**
+ * La medición de `fieldInk` con sus dos perillas a la vista, para otros recortes
+ * (el operador y el área del detalle, `detail-fields.ts`). `leftCut`: columnas
+ * que se blanquean a la izquierda (cola del rótulo); `reach`: fracción del alto
+ * a la que debe bajar un trazo para contar (0 = todos).
+ */
+export async function strokeInk(crop: Buffer, options: { leftCut: number; reach: number }): Promise<number> {
   const { data, info } = await sharp(crop).greyscale().normalise().raw().toBuffer({ resolveWithObject: true })
   const W = info.width, H = info.height, channels = info.channels
   const d = new Uint8Array(W * H)
@@ -249,7 +262,7 @@ export async function fieldInk(crop: Buffer, field: HeaderField): Promise<number
     }
   }
   for (let i = 0; i < W * H; i++) if (kill[i]) d[i] = 255
-  const leftCut = field === "inicio" ? 30 : field === "termino" ? 22 : 0
+  const leftCut = options.leftCut
   for (let y = 0; y < H; y++) for (let x = 0; x < leftCut && x < W; x++) d[y * W + x] = 255
 
   // Componentes conexas: fuera las motas y las que no bajan al renglón (texto del renglón de arriba).
@@ -277,7 +290,7 @@ export async function fieldInk(crop: Buffer, field: HeaderField): Promise<number
     }
     components.push({ maxY, size })
   }
-  const reach = field === "fecha" ? 0 : 0.42 * H
+  const reach = options.reach * H
   let ink = 0
   for (let i = 0; i < W * H; i++) {
     const component = labels[i] ? components[labels[i]!] : undefined
@@ -320,9 +333,12 @@ export interface PreparedHeader {
   ink: Record<HeaderField, number>
 }
 
-/** Recortes, tinta y mosaico de una página; `null` si no se reconoce la tabla (sin ella no hay encabezado que ubicar). */
-export async function prepareHeader(image: Buffer): Promise<PreparedHeader | null> {
-  const analysis = await analyzeReporteEquiposPage(image)
+/**
+ * Recortes, tinta y mosaico de una página; `null` si no se reconoce la tabla (sin ella no hay encabezado que ubicar).
+ * `analysis`: la tabla ya ubicada, si quien llama también arma el detalle (se ubica una sola vez).
+ */
+export async function prepareHeader(image: Buffer, analysis?: PageAnalysis | null): Promise<PreparedHeader | null> {
+  if (analysis === undefined) analysis = await analyzeReporteEquiposPage(image)
   if (!analysis) return null
   const rect = await rectifyHeader(image, analysis)
   const crops = await cropFields(rect)

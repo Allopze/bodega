@@ -22,6 +22,9 @@
  * `PAPER_READER_URL=off` como antes. `PAPER_READER_MODEL` NO es el modelo
  * externo: es el archivo GGUF del servicio local.
  *
+ * Registro automático (2026-12-16): con Claude, las páginas limpias se
+ * registran solas salvo que se apague aquí o con `PAPER_READER_AUTO_REGISTER=off`.
+ *
  * Cambiar de proveedor o de modelo obliga a volver a medir contra las 56
  * páginas transcritas: las reglas de `header-read.ts` se calibraron con
  * Qwen3-VL-2B.
@@ -39,6 +42,7 @@ import {
 } from "@/lib/services/encrypted-settings"
 
 import {
+  DEFAULT_READER_EFFORT,
   DEFAULT_READER_MODEL,
   isPaperReaderEffort,
   isPaperReaderProvider,
@@ -50,7 +54,7 @@ export * from "./paper-reader-options"
 
 type EnvSource = Readonly<Record<string, string | undefined>>
 
-export type PaperReaderSettingField = "provider" | "enabled" | "model" | "effort" | "anthropicApiKey" | "commandcodeApiKey"
+export type PaperReaderSettingField = "provider" | "enabled" | "model" | "effort" | "autoRegister" | "anthropicApiKey" | "commandcodeApiKey"
 
 /** Las llaves están registradas en `settings-secret-keys.ts`. */
 export const PAPER_READER_SETTINGS = defineSettingsGroup<PaperReaderSettingField>({
@@ -62,6 +66,7 @@ export const PAPER_READER_SETTINGS = defineSettingsGroup<PaperReaderSettingField
     enabled: { key: "mantencion.paper_reader.enabled", secret: false },
     model: { key: "mantencion.paper_reader.model", secret: false },
     effort: { key: "mantencion.paper_reader.effort", secret: false },
+    autoRegister: { key: "mantencion.paper_reader.auto_register", secret: false },
     anthropicApiKey: { key: "mantencion.paper_reader.anthropic_api_key", secret: true },
     commandcodeApiKey: { key: "mantencion.paper_reader.commandcode_api_key", secret: true },
   },
@@ -89,8 +94,25 @@ export interface PaperReaderSettings {
   enabled: boolean
   model: string
   effort: PaperReaderEffort
+  /**
+   * Registrar solas las páginas limpias (2026-12-16). Encendido salvo que se apague: sólo rige con
+   * Claude, el único lector medido contra los papeles (`autoRegisterActive`).
+   */
+  autoRegister: boolean
   /** Listo para leer: encendido y con lo que el proveedor exige. */
   config: PaperReaderConfig | null
+}
+
+/** ¿Se registran solas las páginas limpias? Con el lector encendido, con Claude y con el interruptor. */
+export function autoRegisterActive(settings: Pick<PaperReaderSettings, "autoRegister" | "config">): boolean {
+  return settings.autoRegister && settings.config?.provider === "anthropic"
+}
+
+/** `PAPER_READER_AUTO_REGISTER=off` (o false, 0, no) apaga el registro automático; sin valor rige el de omisión. */
+function autoRegisterEnvValue(raw: string | undefined): string | undefined {
+  const value = raw?.trim().toLowerCase()
+  if (!value) return undefined
+  return OFF_VALUES.has(value) ? "false" : "true"
 }
 
 /** Exportada para las pruebas. */
@@ -103,6 +125,7 @@ export function paperReaderEnvValues(env: EnvSource): SettingsEnvValues<PaperRea
     provider: env.PAPER_READER_PROVIDER?.trim().toLowerCase(),
     model: env.PAPER_READER_AI_MODEL?.trim(),
     effort: env.PAPER_READER_EFFORT?.trim().toLowerCase(),
+    autoRegister: autoRegisterEnvValue(env.PAPER_READER_AUTO_REGISTER),
     anthropicApiKey: env.PAPER_READER_ANTHROPIC_API_KEY?.trim(),
     commandcodeApiKey: env.PAPER_READER_COMMANDCODE_API_KEY?.trim(),
   }
@@ -112,8 +135,11 @@ export function settingsFromValues(values: Record<PaperReaderSettingField, strin
   const providerValue = values.provider.trim()
   const provider: PaperReaderProvider = isPaperReaderProvider(providerValue) ? providerValue : "local"
   const enabled = values.enabled.trim() !== "false"
+  const autoRegister = values.autoRegister.trim() !== "false"
   const effortValue = values.effort.trim()
-  const effort: PaperReaderEffort = isPaperReaderEffort(effortValue) ? effortValue : ""
+  const chosen: PaperReaderEffort = isPaperReaderEffort(effortValue) ? effortValue : ""
+  // Sin razonamiento elegido, el recomendado del proveedor (con Anthropic, alto).
+  const effort: PaperReaderEffort = provider === "local" ? chosen : chosen || DEFAULT_READER_EFFORT[provider]
   const model = provider === "local" ? "" : values.model.trim() || DEFAULT_READER_MODEL[provider]
 
   let config: PaperReaderConfig | null = null
@@ -126,7 +152,7 @@ export function settingsFromValues(values: Record<PaperReaderSettingField, strin
       config = apiKey ? { provider, apiKey, model, effort } : null
     }
   }
-  return { provider, enabled, model, effort, config }
+  return { provider, enabled, model, effort, autoRegister, config }
 }
 
 /** Configuración vigente: lo guardado en la plataforma, con el `.env` de respaldo; sin ninguno, el lector local de siempre. */
@@ -151,6 +177,8 @@ export interface PaperReaderSettingsInput {
   enabled: boolean
   model?: string
   effort: PaperReaderEffort
+  /** Registrar solas las páginas limpias; ausente conserva lo guardado. */
+  autoRegister?: boolean
   /** Vacío o ausente conserva la llave actual. */
   anthropicApiKey?: string
   commandcodeApiKey?: string
@@ -170,6 +198,7 @@ export async function savePaperReaderSettings(
     set: {
       provider: input.provider !== current.provider ? input.provider : undefined,
       enabled: input.enabled !== current.enabled ? String(input.enabled) : undefined,
+      autoRegister: input.autoRegister !== undefined && input.autoRegister !== current.autoRegister ? String(input.autoRegister) : undefined,
       model: model && model !== current.model ? model : undefined,
       anthropicApiKey: input.anthropicApiKey?.trim() || undefined,
       commandcodeApiKey: input.commandcodeApiKey?.trim() || undefined,

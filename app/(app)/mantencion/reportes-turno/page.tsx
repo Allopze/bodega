@@ -46,8 +46,12 @@ export default async function ReportesTurnoPage({ searchParams }: { searchParams
     listInspectionWorksites(access).catch(() => []),
   ])
   const pages = allPages.filter((page) => page.status === status)
-  // Páginas cuya letra no se ha leído (el lector estaba caído al subir o recién volvió): se dispara la lectura.
-  if (allPages.some((page) => page.status === "pending" && headerReadWanted(page.headerRead))) kickPaperHeaderReads()
+  // Páginas cuya letra no se ha leído (el lector estaba caído al subir o recién volvió): se dispara la lectura,
+  // sea la del encabezado o la del detalle (operador, área, control y observaciones). También las ya leídas
+  // que esperan decidir si se registran solas (el registro automático recién encendido, por ejemplo).
+  const wantsRun = (page: (typeof allPages)[number]) =>
+    headerReadWanted(page.headerRead) || headerReadWanted(page.detailRead) || page.autoRegister.state === "waiting"
+  if (allPages.some((page) => page.status === "pending" && wantsRun(page))) kickPaperHeaderReads()
   const readerSettings = can(session, "admin:config") ? await loadReaderSettingsView() : null
   const fallbackWorksites = Array.from(new Map(allPages.map((page) => [page.worksiteId, { id: page.worksiteId, name: page.worksiteName }])).values())
 
@@ -81,6 +85,7 @@ async function loadReaderSettingsView(): Promise<ReaderSettingsView> {
     enabled: settings.enabled,
     model: settings.model,
     effort: settings.effort,
+    autoRegister: settings.autoRegister,
     localUrl: localReaderUrl(),
     commandCodeModels,
   }

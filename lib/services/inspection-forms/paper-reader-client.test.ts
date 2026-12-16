@@ -6,8 +6,10 @@ import {
   PaperReaderError,
   paperReaderHealthy,
   parseCommandCodeCatalog,
+  parseDetailContent,
   parseReaderContent,
   testPaperReader,
+  transcribeDetailMosaic,
   transcribeHeaderMosaic,
 } from "./paper-reader-client"
 import type { PaperReaderConfig } from "./paper-reader-settings"
@@ -31,6 +33,26 @@ function anthropicReply(text: string, extra: Record<string, unknown> = {}) {
     content: [{ type: "text", text }], stop_reason: "end_turn", stop_sequence: null,
     usage: { input_tokens: 10, output_tokens: 10 }, ...extra,
   })
+}
+
+/** La respuesta de la API de Anthropic por streaming (SSE): así lee la app desde el 2026-12-16. */
+function anthropicStream(text: string, extra: { stop_reason?: string; model?: string } = {}) {
+  const model = extra.model ?? "claude-opus-5-5"
+  const events: [string, unknown][] = [
+    ["message_start", {
+      type: "message_start",
+      message: { id: "msg_1", type: "message", role: "assistant", model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 0 } },
+    }],
+    ...(text ? [
+      ["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }],
+      ["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } }],
+      ["content_block_stop", { type: "content_block_stop", index: 0 }],
+    ] as [string, unknown][] : []),
+    ["message_delta", { type: "message_delta", delta: { stop_reason: extra.stop_reason ?? "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } }],
+    ["message_stop", { type: "message_stop" }],
+  ]
+  const body = events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join("")
+  return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } })
 }
 
 /** URL, cabeceras y cuerpo de la llamada `n` del `fetch` simulado (el SDK pasa un `Request` o url + init). */
@@ -116,8 +138,8 @@ describe("lector local", () => {
 })
 
 describe("API de Anthropic", () => {
-  it("manda la imagen, la salida estructurada y el razonamiento elegido con la llave", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(anthropicReply(JSON.stringify(FIELDS)))
+  it("manda la imagen, la salida estructurada y el razonamiento elegido con la llave, por streaming y con tope holgado", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(anthropicStream(JSON.stringify(FIELDS)))
     vi.stubGlobal("fetch", fetchMock)
 
     const result = await transcribeHeaderMosaic(ANTHROPIC, Buffer.from("jpeg"))
@@ -132,10 +154,13 @@ describe("API de Anthropic", () => {
     expect(body.output_config.effort).toBe("low")
     expect(body.output_config.format).toMatchObject({ type: "json_schema", schema: { additionalProperties: false } })
     expect(body.messages[0].content[0]).toEqual({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: Buffer.from("jpeg").toString("base64") } })
+    // El razonamiento cuenta dentro del tope: con 16.000, Sonnet 5.5 máximo se quedaba sin respuesta.
+    expect(body.stream).toBe(true)
+    expect(body.max_tokens).toBe(64000)
   })
 
   it("con el razonamiento del modelo no manda `effort`", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(anthropicReply(JSON.stringify(FIELDS)))
+    const fetchMock = vi.fn().mockResolvedValue(anthropicStream(JSON.stringify(FIELDS)))
     vi.stubGlobal("fetch", fetchMock)
     await transcribeHeaderMosaic({ ...ANTHROPIC, effort: "" }, Buffer.from("jpeg"))
     expect(call(fetchMock).body.output_config.effort).toBeUndefined()
@@ -147,10 +172,10 @@ describe("API de Anthropic", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply({ type: "error", error: { type: "authentication_error", message: "bad key sk-ant-api03-abcdefghijkl" } }, 401)))
     await expect(transcribeHeaderMosaic(ANTHROPIC, Buffer.from("x"))).rejects.toMatchObject({ message: "La API de Anthropic rechazó la llave (bad key …)." })
 
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(anthropicReply("", { content: [], stop_reason: "refusal" })))
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(anthropicStream("", { stop_reason: "refusal" })))
     await expect(transcribeHeaderMosaic(ANTHROPIC, Buffer.from("x"))).rejects.toThrow(/se negó/)
 
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(anthropicReply("{", { stop_reason: "max_tokens" })))
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(anthropicStream("{", { stop_reason: "max_tokens" })))
     await expect(transcribeHeaderMosaic(ANTHROPIC, Buffer.from("x"))).rejects.toThrow(/cortó/)
 
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "slow" } }), {
@@ -183,6 +208,9 @@ describe("Command Code", () => {
     expect(headers.get("authorization")).toBe("Bearer cc-prueba")
     expect(body.output_config).toMatchObject({ format: { type: "json_schema" } })
     expect(body.output_config.effort).toBeUndefined()
+    // Command Code sigue sin streaming y con el tope de antes: no se probó otra cosa con su servicio.
+    expect(body.stream).toBeUndefined()
+    expect(body.max_tokens).toBe(16000)
   })
 
   it("otro modelo va por /chat/completions con Bearer y `reasoning_effort`, y se acepta el JSON en un bloque de código", async () => {
@@ -290,5 +318,55 @@ describe("respuesta del modelo", () => {
 
   it("acepta el objeto con texto alrededor", () => {
     expect(parseReaderContent(`Aquí va: ${JSON.stringify(FIELDS)} listo.`)).toEqual(VALUES)
+  })
+})
+
+describe("consulta del detalle", () => {
+  const DETAIL = {
+    operador: "Javier Garcés C.", area_trabajo: "Transversal", faltante_ac_motor: null, faltante_ac_transmision: null,
+    faltante_ac_corona: null, faltante_otro: null, lavado_hora_1: null, lavado_hora_2: null, sopleteo_hora_1: null,
+    sopleteo_hora_2: null, sopleteo_hora_3: null, engrase_hora_1: null, carga_combustible: "34",
+    observaciones: "Código de falla = #522736-4.", solucionado: null,
+  }
+
+  it("al lector local le manda su propio esquema y más tope de respuesta, y guarda el área como `area`", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(reply({ model: "/models/q.gguf", choices: [{ message: { content: JSON.stringify(DETAIL) } }] }))
+    vi.stubGlobal("fetch", fetchMock)
+    const result = await transcribeDetailMosaic(LOCAL, Buffer.from("jpeg"))
+    expect(result.values).toMatchObject({ operador: "Javier Garcés C.", area: "Transversal", carga_combustible: "34", observaciones: "Código de falla = #522736-4." })
+    const { body } = call(fetchMock)
+    expect(body).toMatchObject({ temperature: 0, max_tokens: 900, response_format: { json_schema: { name: "detalle" } } })
+    expect(body.response_format.json_schema.schema.required).toContain("area_trabajo")
+    expect(body.response_format.json_schema.schema.required).toContain("carga_combustible")
+    expect(body.messages[0].content[1].text).toContain("CONTROL DE MANTENCIÓN")
+  })
+
+  it("a la API de Anthropic le pide la salida estructurada del detalle", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(anthropicStream(JSON.stringify(DETAIL)))
+    vi.stubGlobal("fetch", fetchMock)
+    const result = await transcribeDetailMosaic(ANTHROPIC, Buffer.from("jpeg"))
+    expect(result.values.operador).toBe("Javier Garcés C.")
+    const { body } = call(fetchMock)
+    expect(body.output_config.format.schema.required).toContain("observaciones")
+    expect(body.output_config.format.schema.additionalProperties).toBe(false)
+  })
+
+  it("la respuesta del detalle: con texto alrededor, faltantes como null y tope de largo", () => {
+    const values = parseDetailContent(`Listo:\n{"operador":"Ana","area_trabajo":null,"observaciones":"${"x".repeat(2500)}"}`)
+    expect(values.operador).toBe("Ana")
+    expect(values.area).toBeNull()
+    expect(values.carga_combustible).toBeNull()
+    expect(values.observaciones).toHaveLength(2000)
+    expect(() => parseDetailContent("sin json")).toThrow(PaperReaderError)
+  })
+
+  it("la consulta del encabezado no cambió: mismo esquema y tope que lo medido", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(reply({ choices: [{ message: { content: JSON.stringify(FIELDS) } }] }))
+    vi.stubGlobal("fetch", fetchMock)
+    await transcribeHeaderMosaic(LOCAL, Buffer.from("jpeg"))
+    const { body } = call(fetchMock)
+    expect(body.max_tokens).toBe(200)
+    expect(body.response_format.json_schema.name).toBe("campos")
+    expect(parseReaderContent(JSON.stringify(FIELDS))).toEqual(VALUES)
   })
 })
