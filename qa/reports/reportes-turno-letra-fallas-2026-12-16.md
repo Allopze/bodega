@@ -116,6 +116,14 @@ Montaje:
   - Tiempo: 38 s las 56 (mediana 2,3 s por página).
   - Costo: ≈US$0,46 por pasada.
   - Para el texto libre conviene Opus.
+- **Sonnet 5.5 con razonamiento alto** (misma consulta y referencia):
+  - Operador: 47 bien, 3 casi, 4 mal, igual que Opus.
+  - Área: igual que Opus. Control: 13/14 (un «779» leído «119» en la foto ondulada).
+  - Observaciones: similitud 0,966, con 2 bajo 0,85 (las dos «pedal de acelerador»).
+  - Fallas: 42 de 42, sin ninguna de más.
+  - Tiempo: 45 s las 56 (mediana 2,4 s por página).
+  - Costo: ≈US$0,48 por pasada.
+  - Queda muy cerca de Opus a un tercio del costo. La diferencia está en el texto libre.
 
 ## Pendiente y riesgos
 

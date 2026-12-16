@@ -245,22 +245,28 @@ páginas, igual que harán los reportes ya registrados.
 - **Tiempo y costo:** de 3 a 11 s por página, 91 s las 56 con 4 en paralelo.
   Unos US$1,25 las 56 páginas (≈US$0,02 por página) sólo por el detalle.
 
-Comparado con **Claude Sonnet 5.5 con razonamiento bajo**, misma consulta, mismos
-mosaicos y misma transcripción:
+Comparado con **Claude Sonnet 5.5** con razonamiento bajo y alto (misma consulta,
+mismos mosaicos y misma transcripción):
 
-| | Opus 5.5 (el del modelo) | Sonnet 5.5 (bajo) |
-| --- | --- | --- |
-| Operador | 47 bien, 3 casi, 4 mal | 48 bien, 4 casi, 2 mal |
-| Área y control | 46/47 y 14/14 | Igual |
-| Observaciones (similitud media) | 0,981; ninguna bajo 0,85 | 0,953; 4 bajo 0,85 |
-| Fallas que saca el cruce | 42 de 42 y 1 de más | 40 de 42 y ninguna de más |
-| Tiempo por página (mediana / máximo) | 5,5 s / 12,7 s | 2,3 s / 3,8 s |
-| Costo de las 56 páginas | ≈US$1,24 | ≈US$0,46 |
+| | Opus 5.5 (el del modelo) | Sonnet 5.5 alto | Sonnet 5.5 bajo |
+| --- | --- | --- | --- |
+| Operador | 47 bien, 3 casi, 4 mal | 47 bien, 3 casi, 4 mal | 48 bien, 4 casi, 2 mal |
+| Área de trabajo | 46/47 | 46/47 | 46/47 |
+| Control de mantención | 14/14 | 13/14 | 14/14 |
+| Observaciones (similitud media) | 0,981; ninguna bajo 0,85 | 0,966; 2 bajo 0,85 | 0,953; 4 bajo 0,85 |
+| Fallas que saca el cruce | 42 de 42 y 1 de más | 42 de 42, ninguna de más | 40 de 42, ninguna de más |
+| Tiempo por página (mediana / máximo) | 5,5 s / 12,7 s | 2,4 s / 8,7 s | 2,3 s / 3,8 s |
+| Costo de las 56 páginas | ≈US$1,24 | ≈US$0,48 | ≈US$0,46 |
 
-Con letra desordenada, Sonnet bajo cambia más palabras por otras que suenan
-bien: «pedal de acelerador» por «pedal de acercamiento», o «brazo frizado» por
-«vidrio trizado». Con eso pierde dos fallas. Como la lectura corre en segundo
-plano y el costo por página es de centavos en los dos, conviene Opus 5.5.
+- **Sonnet, con cualquier razonamiento:** lee «pedal de acelerador» donde el
+  papel dice «pedal de acercamiento», en las dos páginas que lo traen. Opus lo
+  lee bien.
+- **Sonnet bajo:** además cambia «vidrio trizado» por «brazo frizado» y pierde
+  dos fallas.
+- **Sonnet alto:** cuesta casi lo mismo que el bajo y saca las 42 fallas
+  exactas.
+- **Diferencias:** entre Opus y Sonnet alto son de una o dos páginas, poco para
+  56. Lo constante es que Opus copia mejor el texto libre.
 
 En la primera pasada el texto pedía transcribir sin corregir. El modelo
 copiaba las faltas del papel («parabriza», «paribrisas no fuciona», «Código
