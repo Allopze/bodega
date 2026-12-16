@@ -49,6 +49,7 @@ function baseModel(): FleetDailyReportModel {
       totalEpisodes: 5,
       totalAlerts: 9,
       previous7DayDailyAverage: 1.5,
+      previous7DayCoverage: { coveredDays: 7, totalDays: 7, excludedDays: [] },
       episodes: [
         {
           startedAt: "2026-12-15T14:30:00.000Z",
@@ -410,6 +411,27 @@ describe("renderFleetDailyReport", () => {
     expect(noOverLimit.html).not.toContain("10 km/h")
   })
 
+  it("muestra «—» y no «0 km/h» cuando la velocidad apenas iguala el límite", () => {
+    const model = baseModel()
+    model.speeding.episodes = [
+      {
+        ...model.speeding.episodes[0]!,
+        maxSpeedKph: 50,
+        speedLimitKph: 50,
+        overLimitKph: null,
+      },
+    ]
+    model.speeding.totalEpisodes = 1
+    model.speeding.totalAlerts = 1
+
+    const { html, text } = renderFleetDailyReport(model, BASE_URL)
+    expect(html).toContain("Velocidad máxima 50 km/h · Límite 50 km/h")
+    expect(html).toContain(">—</span>")
+    expect(text).toContain("Exceso máximo: —")
+    expect(html).not.toMatch(/>0(?:,0)? km\/h</)
+    expect(text).not.toContain("Exceso máximo: 0")
+  })
+
   it("informa todos los episodios sin presentar la automatización como gestión humana", () => {
     const model = baseModel()
     const template = model.speeding.episodes[0]!
@@ -453,11 +475,77 @@ describe("renderFleetDailyReport", () => {
     for (const output of [html, text]) {
       expect(output).toContain("Sincronización de OnWay con estado parcial")
       expect(output).toContain("Sincronización de VisionLink con estado fallida")
+      expect(output).toContain("Avisos de sincronización")
+      expect(output).toContain("Datos incompletos")
     }
     for (const output of [html, text]) {
       expect(output).toContain("ONWAY_TIMEOUT")
       expect(output.indexOf("ONWAY_TIMEOUT")).toBeGreaterThan(output.indexOf("Sincronizaciones"))
     }
+  })
+
+  it("no marca como datos incompletos una sincronización parcial por sí sola", () => {
+    const model = baseModel()
+    model.coverage.syncRuns = [
+      {
+        provider: "OnWay",
+        status: "partial",
+        startedAt: "2026-12-15T11:00:00.000Z",
+        finishedAt: "2026-12-15T11:05:00.000Z",
+        errorCode: "ONWAY_UNMATCHED",
+      },
+    ]
+
+    const { html, text } = renderFleetDailyReport(model, BASE_URL)
+    for (const output of [html, text]) {
+      expect(output).toContain("Sincronización de OnWay con estado parcial")
+      expect(output).toContain("Avisos de sincronización")
+      expect(output).not.toContain("Datos incompletos")
+      expect(output).not.toContain("Cobertura histórica insuficiente")
+    }
+  })
+
+  it("muestra los tres estados de cobertura del promedio de 7 días", () => {
+    const full = renderFleetDailyReport(baseModel(), BASE_URL)
+    for (const output of [full.html, full.text]) {
+      expect(output).toContain("Promedio 7 días: 1,5 episodios/día")
+      expect(output).not.toContain("días con cobertura")
+      expect(output).not.toContain("Días excluidos del promedio")
+    }
+
+    const partialModel = baseModel()
+    partialModel.speeding.previous7DayDailyAverage = 0.8
+    partialModel.speeding.previous7DayCoverage = {
+      coveredDays: 5,
+      totalDays: 7,
+      excludedDays: ["2026-12-09", "2026-12-11"],
+    }
+    const partial = renderFleetDailyReport(partialModel, BASE_URL)
+    for (const output of [partial.html, partial.text]) {
+      expect(output).toContain("Promedio 5 días con cobertura: 0,8 episodios/día")
+      expect(output).toContain("Días excluidos del promedio: 09-12-2026, 11-12-2026")
+      expect(output).toContain("Datos incompletos")
+      expect(output).not.toContain("Promedio 7 días:")
+    }
+
+    const noneModel = baseModel()
+    noneModel.speeding.previous7DayDailyAverage = null
+    noneModel.speeding.previous7DayCoverage = {
+      coveredDays: 0,
+      totalDays: 7,
+      excludedDays: [
+        "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10",
+        "2026-12-11", "2026-12-12", "2026-12-13",
+      ],
+    }
+    const none = renderFleetDailyReport(noneModel, BASE_URL)
+    for (const output of [none.html, none.text]) {
+      expect(output).toContain("Sin base comparable: ningún día con cobertura completa")
+      expect(output).toContain("13-12-2026")
+      expect(output).toContain("Sin base comparable")
+      expect(output).not.toContain("Promedio 7 días:")
+    }
+    expect(none.html).not.toContain("NaN")
   })
 
   it("indica sin corridas registradas y avisa si no corrió VisionLink", () => {
@@ -468,6 +556,7 @@ describe("renderFleetDailyReport", () => {
     const { html, text } = renderFleetDailyReport(withoutRuns, BASE_URL)
     for (const output of [html, text]) {
       expect(output).toContain("Sin corridas registradas")
+      expect(output).toContain("Datos incompletos")
       expect(output).toContain(
         "Sin dato de ralentí: no corrió la sincronización diaria de VisionLink.",
       )

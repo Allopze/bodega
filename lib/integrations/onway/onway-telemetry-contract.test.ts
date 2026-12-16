@@ -170,6 +170,33 @@ describe("OnWay telemetry contracts", () => {
     expect(result.incomplete).toBe(true)
   })
 
+  it("deduplica la misma alerta repetida con otro message_key dentro de la respuesta", () => {
+    const base = {
+      alert_id: 68,
+      message: { es: "Exceso de velocidad" },
+      generate_time: "2026-08-28T13:10:00Z",
+      latitude: -33.45,
+      longitude: -70.66,
+      speed: 112,
+      unit_imei: "device-imei",
+      priority: 2,
+    }
+    const refs = [{ deviceId: "device-42", unitId: "unit-42", imei: "device-imei" }]
+
+    const duplicates = parseOnwayAlertRows([
+      { ...base, message_key: "msg-a" },
+      { ...base, message_key: "msg-b" },
+    ], refs)
+    expect(duplicates.alerts).toHaveLength(1)
+    expect(duplicates.incomplete).toBe(false)
+
+    const distinct = parseOnwayAlertRows([
+      { ...base, message_key: "msg-a" },
+      { ...base, message_key: "msg-c", speed: 113 },
+    ], refs)
+    expect(distinct.alerts).toHaveLength(2)
+  })
+
   it("keeps only bounded route and trip values with real timestamps", () => {
     expect(parseOnwayHistory([{ sequence: 1, generate_time: "2026-08-28T13:00:00Z", latitude: -33.45, longitude: -70.66, speed: 32, directionHeading: 90, ignition: true }]))
       .toEqual([{ sourceSequence: "1", occurredAt: "2026-08-28T13:00:00.000Z", latitude: -33.45, longitude: -70.66, speedKph: 32, headingDegrees: 90, ignition: true }])

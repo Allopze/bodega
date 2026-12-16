@@ -27,10 +27,11 @@ import type { ControlFilters } from "@/lib/combustibles/control/filters"
 import { bucketKey, listBuckets, rangeLengthDays, type DateRange, type IndicatorGranularity } from "@/lib/indicators/period"
 import { addDaysToPlainDate, chileDayStartInstant, todayInChile } from "@/lib/utils"
 import {
-  classifyGpsAlert,
   isCountedGpsAlertClass,
   type CountedGpsAlertClass,
+  type GpsAlertClass,
 } from "./fleet-gps-alert-class"
+import { SPEEDING_EPISODE_GAP_MINUTES } from "@/lib/fleet/speeding-episodes"
 
 /**
  * Indicadores GPS de Control operacional (`/flota/indicadores`): uso de la flota
@@ -626,21 +627,28 @@ export interface GpsDrivingIndicators {
   /** La serie de la ventana del gráfico; `trips` y `coverageDays` son del período. */
   tripBuckets: GpsTripBucket[]
   alertGranularity: AlertGranularity
-  /** La serie de la ventana del gráfico (semanas o meses), no del período. */
+  /** La serie de la ventana del gráfico (semanas o meses), no del período; cuenta episodios por clase. */
   alertBuckets: GpsAlertBucket[]
-  /** Total del período por clase (sin las operacionales). */
+  /** Total del período por clase (sin las operacionales): episodios, no alertas crudas. */
   alertTotals: Record<CountedGpsAlertClass, number>
   speeding: { current: number; previous: number }
   topSpeeding: GpsSpeedingVehicle[]
-  /** Equipos con algún exceso en el período: el ranking muestra los primeros. */
+  /** Equipos con algún episodio de exceso en el período: el ranking muestra los primeros. */
   speedingVehicles: number
 }
 
 const emptyCounts = (): Record<CountedGpsAlertClass, number> => ({ speeding: 0, harsh_driving: 0, pothole: 0, idle: 0, other: 0 })
 
-/** Agregación pura de las filas de alertas ya agrupadas por equipo, día y título. */
+/**
+ * Agregación pura de los episodios de alertas ya agrupados por equipo, día y clase.
+ * La consulta SQL hace la clasificación y el agrupamiento por episodio (misma
+ * regla que `groupSpeedingAlertsIntoEpisodes`: hueco de hasta
+ * `SPEEDING_EPISODE_GAP_MINUTES` minutos entre alertas del mismo equipo y clase,
+ * asignado al día de la primera alerta); aquí sólo se reparten entre baldes,
+ * período y período anterior.
+ */
 export function buildGpsAlertAggregates(input: {
-  rows: ReadonlyArray<{ vehicleId: string | null; day: string; title: string; n: number }>
+  rows: ReadonlyArray<{ vehicleId: string | null; day: string; alertClass: GpsAlertClass; n: number }>
   vehicles: ReadonlyMap<string, { code: string | null; plate: string; typeName: string }>
   period: GpsIndicatorsInput
 }): Pick<GpsDrivingIndicators, "alertGranularity" | "alertBuckets" | "alertTotals" | "speeding" | "topSpeeding" | "speedingVehicles"> {
@@ -653,7 +661,7 @@ export function buildGpsAlertAggregates(input: {
   const speedingByVehicle = new Map<string, number>()
 
   for (const row of rows) {
-    const cls = classifyGpsAlert(row.title)
+    const cls = row.alertClass
     if (!isCountedGpsAlertClass(cls)) continue
     const inChart = row.day >= period.chart.from && row.day <= period.chart.to
     const inCurrent = row.day >= period.from && row.day <= period.to
@@ -688,8 +696,56 @@ export function buildGpsAlertAggregates(input: {
 }
 
 /**
+ * Clasificación SQL equivalente a `classifyGpsAlert`: mismo orden de reglas y
+ * mismas expresiones, sobre el título normalizado a minúsculas y sin tildes.
+ * Se evalúa en la consulta de episodios para no traer las alertas crudas a JS.
+ */
+const GPS_ALERT_ACCENTED = ["áàâäãå", "éèêë", "íìîï", "óòôöõ", "úùûü", "ñçýÿ"].join("")
+const GPS_ALERT_PLAIN = ["aaaaaa", "eeee", "iiii", "ooooo", "uuuu", "ncyy"].join("")
+const GPS_ALERT_COMBINING_MARKS = "[\\u0300-\\u036f]"
+const gpsAlertWord = (body: string) => `(^|[^a-z0-9_])${body}([^a-z0-9_]|$)`
+const GPS_ALERT_RX_FIN_RALENTI = gpsAlertWord("fin de ralenti")
+const GPS_ALERT_RX_INICIO_RALENTI = [gpsAlertWord("inicio de ralenti"), gpsAlertWord("ralenti")].join("|")
+const GPS_ALERT_RX_SPEEDING = [
+  "exced[a-z0-9_]*\\s+((de\\s+|la\\s+)?velocidad|el\\s+limite\\s+de\\s+velocidad)",
+  "exceso de velocidad",
+  "limite de (velocidad\\s+)?[0-9]+([.,][0-9]+)?\\s*km\\s*/\\s*h",
+].join("|")
+const GPS_ALERT_RX_HARSH = "brusc"
+const GPS_ALERT_RX_POTHOLE = gpsAlertWord("baches?")
+const GPS_ALERT_RX_OPERATIONAL = [
+  gpsAlertWord("fue (apagado|encendido)"),
+  gpsAlertWord("(apagado|encendido)"),
+  gpsAlertWord("se (movio|detuvo)"),
+  gpsAlertWord("movimiento"),
+  gpsAlertWord("detenido"),
+  gpsAlertWord("detencion"),
+].join("|")
+
+type GpsAlertAggregateRow = {
+  vehicleId: string | null
+  day: string
+  alertClass: GpsAlertClass
+  n: number
+  code: string | null
+  plate: string
+  typeName: string
+}
+
+/** Normaliza la respuesta de `db.execute`: postgres.js devuelve un array y PGlite `{ rows }`. */
+function driverRows<T>(result: unknown): T[] {
+  return (Array.isArray(result) ? result : (result as { rows?: T[] }).rows) ?? []
+}
+
+/**
  * Viajes por balde y alertas por semana o mes, con el período anterior para las
  * variaciones. Son historial de recorridos: exige `flota:view_gps_history`.
+ *
+ * Los conteos de alertas son episodios por equipo y clase (no alertas crudas):
+ * dos alertas de la misma clase en el mismo equipo entran al mismo episodio si
+ * están a lo más `SPEEDING_EPISODE_GAP_MINUTES` minutos; el episodio se asigna
+ * al día chileno de su primera alerta. La agrupación se hace en la base con
+ * funciones de ventana, porque la serie puede cubrir seis meses.
  */
 export async function getGpsDrivingIndicators(session: Session, input: GpsIndicatorsInput): Promise<GpsDrivingIndicators> {
   if (!can(session, "flota:view") || !can(session, "flota:view_gps_history")) throw new Error("Sin permisos para ver el historial GPS")
@@ -704,7 +760,82 @@ export async function getGpsDrivingIndicators(session: Session, input: GpsIndica
   const tripScope = worksiteScopeSql(session, stayWorksiteOnDaySql(fleetGpsTrips.vehicleId, tripDay), input.worksiteId)
   const alertScope = worksiteScopeSql(session, stayWorksiteOnDaySql(fleetGpsAlerts.vehicleId, alertDay), input.worksiteId)
 
-  const [tripRows, alertRows] = await Promise.all([
+  // Filtros de la consulta cruda de alertas, con el alias `a` de `fleet_gps_alerts`:
+  // las mismas condiciones que usa la consulta de viajes y la de días de cobertura.
+  const rawAlertDay = chileDay(sql`a.occurred_at`)
+  const rawAlertScope = worksiteScopeSql(session, stayWorksiteOnDaySql(sql`a.vehicle_id`, rawAlertDay), input.worksiteId)
+  const rawNotPersonalUse = notPersonalUseOnDaySql(sql`a.vehicle_id`, rawAlertDay)
+
+  const alertEpisodeQuery = sql`
+    with candidate as (
+      select a.id, a.vehicle_id, a.occurred_at, a.title
+      from ${fleetGpsAlerts} a
+      inner join ${fuelVehicles} v on v.id = a.vehicle_id
+      where v.is_active = true
+        and a.vehicle_id is not null
+        and a.occurred_at >= ${start}
+        and a.occurred_at < ${end}
+        and ${rawAlertScope ?? sql`true`}
+        and ${rawNotPersonalUse}
+    ),
+    normalized as (
+      select
+        c.vehicle_id,
+        c.occurred_at,
+        c.id,
+        regexp_replace(
+          translate(lower(coalesce(c.title, '')), ${GPS_ALERT_ACCENTED}, ${GPS_ALERT_PLAIN}),
+          ${GPS_ALERT_COMBINING_MARKS},
+          '',
+          'g'
+        ) as title_norm
+      from candidate c
+    ),
+    classified as (
+      select
+        vehicle_id,
+        occurred_at,
+        id,
+        case
+          when title_norm ~ ${GPS_ALERT_RX_FIN_RALENTI} then 'operational'
+          when title_norm ~ ${GPS_ALERT_RX_INICIO_RALENTI} then 'idle'
+          when title_norm ~ ${GPS_ALERT_RX_SPEEDING} then 'speeding'
+          when title_norm ~ ${GPS_ALERT_RX_HARSH} then 'harsh_driving'
+          when title_norm ~ ${GPS_ALERT_RX_POTHOLE} then 'pothole'
+          when title_norm ~ ${GPS_ALERT_RX_OPERATIONAL} then 'operational'
+          else 'other'
+        end as alert_class
+      from normalized
+    ),
+    ordered as (
+      select
+        vehicle_id,
+        occurred_at,
+        alert_class,
+        lag(occurred_at) over (
+          partition by vehicle_id, alert_class
+          order by occurred_at, id
+        ) as prev_at
+      from classified
+      where alert_class <> 'operational'
+    )
+    select
+      ${chileDay(sql`o.occurred_at`)} as "day",
+      o.vehicle_id as "vehicleId",
+      o.alert_class as "alertClass",
+      count(*)::int as "n",
+      v.code as "code",
+      v.plate as "plate",
+      et.name as "typeName"
+    from ordered o
+    inner join ${fuelVehicles} v on v.id = o.vehicle_id
+    inner join ${fuelEquipmentTypes} et on et.id = v.equipment_type_id
+    where o.prev_at is null
+      or o.occurred_at - o.prev_at > (${SPEEDING_EPISODE_GAP_MINUTES}::int * interval '1 minute')
+    group by o.vehicle_id, ${chileDay(sql`o.occurred_at`)}, o.alert_class, v.code, v.plate, et.name
+  `
+
+  const [tripRows, episodeResult, alertDayRows] = await Promise.all([
     db.select({
       day: tripDay,
       n: sql<number>`count(*)::int`,
@@ -722,20 +853,12 @@ export async function getGpsDrivingIndicators(session: Session, input: GpsIndica
         notPersonalUseOnDaySql(fleetGpsTrips.vehicleId, tripDay),
       ))
       .groupBy(tripDay),
-    // El título nombra al dispositivo, así que se agrupa por equipo, día y título: las
-    // alertas repetidas el mismo día se cuentan en la base y no una por una.
-    db.select({
-      vehicleId: fleetGpsAlerts.vehicleId,
-      day: alertDay,
-      title: fleetGpsAlerts.title,
-      n: sql<number>`count(*)::int`,
-      code: fuelVehicles.code,
-      plate: fuelVehicles.plate,
-      typeName: fuelEquipmentTypes.name,
-    })
+    db.execute<GpsAlertAggregateRow>(alertEpisodeQuery),
+    // Días con cualquier alerta (incluidas las operacionales) para `coverageDays`: los episodios
+    // no traen las operacionales, pero la definición de cobertura no cambió.
+    db.selectDistinct({ day: alertDay })
       .from(fleetGpsAlerts)
       .innerJoin(fuelVehicles, eq(fuelVehicles.id, fleetGpsAlerts.vehicleId))
-      .innerJoin(fuelEquipmentTypes, eq(fuelEquipmentTypes.id, fuelVehicles.equipmentTypeId))
       .where(and(
         ACTIVE_VEHICLE,
         alertScope,
@@ -745,8 +868,7 @@ export async function getGpsDrivingIndicators(session: Session, input: GpsIndica
         // Uso personal: los excesos y demás alertas de esos días (día de Chile, el mismo de `alertDay`) no entran
         // al ranking de la faena. Monitoreo GPS y el historial crudo de alertas no cambian.
         notPersonalUseOnDaySql(fleetGpsAlerts.vehicleId, alertDay),
-      ))
-      .groupBy(fleetGpsAlerts.vehicleId, alertDay, fleetGpsAlerts.title, fuelVehicles.code, fuelVehicles.plate, fuelEquipmentTypes.name),
+      )),
   ])
 
   const tripKeys = listBuckets(input.chart.from, input.chart.to, input.chart.granularity)
@@ -765,10 +887,18 @@ export async function getGpsDrivingIndicators(session: Session, input: GpsIndica
     }
   }
 
+  const episodeRows = driverRows<GpsAlertAggregateRow>(episodeResult)
+  const alertRows = episodeRows.map((row) => ({
+    vehicleId: row.vehicleId,
+    day: row.day,
+    alertClass: row.alertClass as GpsAlertClass,
+    n: Number(row.n),
+  }))
+  const alertDays = alertDayRows.map((row) => row.day)
   const daysIn = (range: DateRange) => new Set(
-    [...tripRows.map((row) => row.day), ...alertRows.map((row) => row.day)].filter((day) => day >= range.from && day <= range.to),
+    [...tripRows.map((row) => row.day), ...alertDays].filter((day) => day >= range.from && day <= range.to),
   ).size
-  const vehicles = new Map(alertRows.flatMap((row) => row.vehicleId ? [[row.vehicleId, { code: row.code, plate: row.plate, typeName: row.typeName }] as const] : []))
+  const vehicles = new Map(episodeRows.flatMap((row) => row.vehicleId ? [[row.vehicleId, { code: row.code, plate: row.plate, typeName: row.typeName }] as const] : []))
   return {
     coverageDays: { current: daysIn({ from: input.from, to: input.to }), previous: daysIn(input.previous) },
     trips,

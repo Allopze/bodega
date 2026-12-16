@@ -10,7 +10,9 @@ vi.mock("./gps-charts-lazy", () => ({
   GpsUsageChart: ({ description, granularity }: { description: string; granularity: string }) => <div data-chart="uso" data-granularity={granularity}>{description}</div>,
   GpsIdleChart: ({ description }: { description: string }) => <div data-chart="ralenti">{description}</div>,
   GpsTripsChart: ({ description, granularity }: { description: string; granularity: string }) => <div data-chart="viajes" data-granularity={granularity}>{description}</div>,
-  GpsAlertsChart: ({ description }: { description: string }) => <div data-chart="alertas">{description}</div>,
+  GpsAlertsChart: ({ description, totalCaption }: { description: string; totalCaption?: string }) => (
+    <div data-chart="alertas" data-total-caption={totalCaption}>{description}</div>
+  ),
 }))
 
 // Los rankings son gráficos de barras (recharts, diferido): aquí un stub con sus filas y enlaces.
@@ -184,8 +186,25 @@ describe("DrivingSection", () => {
     expect(html).toContain("Por mes · Últimos 6 meses, hasta noviembre de 2026 · telemetría VisionLink")
     expect(html).toContain('data-chart="viajes" data-granularity="month"')
     expect(html).toContain("Por mes · Últimos 6 meses, hasta noviembre de 2026 · Entel OnWay")
-    expect(html).toContain("Por semana · Últimos 6 meses, hasta noviembre de 2026 · Entel OnWay · sin encendido")
-    expect(html).toContain("Alertas de exceso de velocidad por equipo · 01-11-2026 al 10-11-2026") // el ranking, del período
+    expect(html).toContain("Por semana · Últimos 6 meses, hasta noviembre de 2026 · Entel OnWay · episodios de alerta; sin encendido")
+    expect(html).toContain('data-total-caption="episodios en los últimos 6 meses"')
+    expect(html).toContain("Episodios de exceso de velocidad por equipo · 01-11-2026 al 10-11-2026") // el ranking, del período
+  })
+
+  it("habla de episodios en la tira, el gráfico, el ranking y la cobertura", () => {
+    const html = renderToStaticMarkup(<DrivingSection idle={idle} driving={driving} period={period} canViewIdle />)
+    expect(html).toContain("Episodios de exceso de velocidad")
+    expect(html).toContain("Registrados por Entel OnWay")
+    expect(html).toContain('data-total-caption="episodios en el período"')
+    expect(html).toContain("Por semana · 01-11-2026 al 10-11-2026 · Entel OnWay · episodios de alerta; sin encendido, apagado ni movimiento")
+    expect(html).toContain("Equipos con más episodios de exceso de velocidad")
+    expect(html).toContain("Episodios de exceso de velocidad por equipo · 01-11-2026 al 10-11-2026")
+    expect(html).toContain('aria-label="Equipos con más episodios de exceso de velocidad"')
+    expect(html).toContain("de los episodios son de KA-1")
+    expect(html).toContain(">Episodios</th>")
+    expect(html).toContain("Los viajes y los episodios de alerta, sólo equipos con Entel OnWay.")
+    const several = renderToStaticMarkup(<DrivingSection idle={idle} driving={{ ...driving, speedingVehicles: 20 }} period={period} canViewIdle />)
+    expect(several).toContain("Episodios de exceso de velocidad, los 1 con más de 20 equipos · 01-11-2026 al 10-11-2026")
   })
 
   it("con todos los permisos resume tres cifras en la tira, con el vínculo a Motor en vacío", () => {
@@ -193,12 +212,13 @@ describe("DrivingSection", () => {
     expect(count(html, "data-kpi-card")).toBe(0)
     expect(html).toContain("% de horas de motor en vacío")
     expect(html).toContain("Viajes")
-    expect(html).toContain("Excesos de velocidad")
+    expect(html).toContain("Episodios de exceso de velocidad")
+    expect(html).toContain("Registrados por Entel OnWay")
     expect(html).toContain('href="/combustibles/consumo/motor-en-vacio"')
     expect(html).toContain("data-chart=\"ralenti\"")
     expect(html).toContain("data-chart=\"viajes\"")
     expect(html).toContain("data-chart=\"alertas\"")
-    expect(html).toContain("data-chart=\"ranking\"") // equipos con más excesos
+    expect(html).toContain("data-chart=\"ranking\"") // equipos con más episodios de exceso
     expect(html).toContain('href="/flota/v1"')
   })
 
@@ -210,15 +230,16 @@ describe("DrivingSection", () => {
   it("sin permiso de combustibles no muestra el motor en vacío", () => {
     const html = renderToStaticMarkup(<DrivingSection idle={null} driving={driving} period={period} canViewIdle={false} />)
     expect(html).not.toContain("% de horas de motor en vacío")
-    expect(html).toContain("Excesos de velocidad")
+    expect(html).toContain("Episodios de exceso de velocidad")
     expect(html).not.toContain("data-chart=\"ralenti\"")
     expect(html).not.toContain("motor-en-vacio")
   })
 
-  it("sin viajes, alertas ni horas de motor dice qué significa", () => {
+  it("sin viajes, episodios de alerta ni horas de motor dice qué significa", () => {
     const empty: GpsDrivingIndicators = { ...driving, trips: { current: 0, previous: 0, km: 0 }, tripBuckets: [], alertBuckets: [], alertTotals: { speeding: 0, harsh_driving: 0, pothole: 0, idle: 0, other: 0 }, speeding: { current: 0, previous: 0 }, topSpeeding: [] }
     const html = renderToStaticMarkup(<DrivingSection idle={{ ...idle, months: [], idlePct: null }} driving={empty} period={period} canViewIdle />)
     expect(count(html, "data-kpi-card")).toBe(0)
-    expect(html).toContain("Sin viajes, alertas ni horas de motor en este período")
+    expect(html).toContain("Sin viajes, episodios de alerta ni horas de motor en este período")
+    expect(html).toContain("Viajes y episodios de alerta vienen de Entel OnWay")
   })
 })

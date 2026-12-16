@@ -155,6 +155,33 @@ function externalEventKey(row: Record<string, unknown>, alertType: string, occur
     .digest("hex")
 }
 
+/**
+ * Huella semántica para el índice único de `fleet_gps_alerts`: no depende del
+ * `message_key` del portal. Debe coincidir con el SQL de la migración
+ * `0431_onway_alert_content_hash.sql` (mismo orden, `toFixed`/`numeric` y UTC al
+ * segundo).
+ */
+export function onwayAlertContentHash(input: {
+  alertType: string
+  occurredAt: string
+  title: string
+  latitude: number | null
+  longitude: number | null
+  speedKph: number | null
+}): string {
+  const occurredSecond = `${new Date(input.occurredAt).toISOString().slice(0, 19)}Z`
+  return createHash("md5")
+    .update([
+      input.alertType,
+      occurredSecond,
+      input.latitude === null ? "" : input.latitude.toFixed(7),
+      input.longitude === null ? "" : input.longitude.toFixed(7),
+      input.speedKph === null ? "" : input.speedKph.toFixed(2),
+      input.title.trim(),
+    ].join("|"))
+    .digest("hex")
+}
+
 export function parseOnwayDeviceDetail(input: unknown, options: OnwayWallClockOptions = {}): OnwayDeviceTelemetry | null {
   if (!isRecord(input)) return null
   const deviceId = typeof input.device_id === "number" && Number.isInteger(input.device_id) && input.device_id > 0
@@ -232,6 +259,7 @@ export function parseOnwayAlertRows(
   const deviceIdByImei = new Map(refs.flatMap((ref) => ref.imei ? [[ref.imei, ref.deviceId] as const] : []))
   const deviceIdByUnitId = new Map(refs.map((ref) => [ref.unitId, ref.deviceId]))
   const alerts: OnwayAlertSnapshot[] = []
+  const seenContent = new Set<string>()
   let incomplete = false
   for (const row of input) {
     const parsed = parseOnwayAlertHistory(row, options)
@@ -246,6 +274,11 @@ export function parseOnwayAlertRows(
       incomplete = true
       continue
     }
+    // OnWay a veces repite la misma alerta en la respuesta con otro
+    // `message_key`; se deduplica por contenido normalizado dentro de la página.
+    const contentKey = `${externalDeviceId}|${onwayAlertContentHash(parsed)}`
+    if (seenContent.has(contentKey)) continue
+    seenContent.add(contentKey)
     alerts.push({ ...parsed, externalDeviceId })
   }
   return { alerts, incomplete }

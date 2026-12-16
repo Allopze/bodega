@@ -340,8 +340,8 @@ export function DrivingSection({ idle, driving, period, canViewIdle, excel }: {
         title="Motor en vacío y conducción"
         links={links}
         charts={<EmptyBlock
-          title="Sin viajes, alertas ni horas de motor en este período"
-          description="Viajes y alertas vienen de Entel OnWay; horas en vacío, de VisionLink. Amplía el período o revisa las fuentes en Monitoreo GPS."
+          title="Sin viajes, episodios de alerta ni horas de motor en este período"
+          description="Viajes y episodios de alerta vienen de Entel OnWay; horas en vacío, de VisionLink. Amplía el período o revisa las fuentes en Monitoreo GPS."
           ctaLabel="Ver Monitoreo GPS"
           ctaHref={MONITORING}
         />}
@@ -408,10 +408,10 @@ export function DrivingSection({ idle, driving, period, canViewIdle, excel }: {
       },
       {
         key: "excesos",
-        label: "Excesos de velocidad",
+        label: "Episodios de exceso de velocidad",
         value: speedingTotal,
         hint: trendHint(drivingComparable ? percentChange(speedingTotal, driving.speeding.previous) : null, "%"),
-        secondary: "Alertas de Entel OnWay",
+        secondary: "Registrados por Entel OnWay",
         tone: "signal" as const,
         href: MONITORING,
       },
@@ -425,7 +425,7 @@ export function DrivingSection({ idle, driving, period, canViewIdle, excel }: {
       links={links}
       coverage={
         <CoverageLine>
-          {`${idle ? `El motor en vacío sólo incluye equipos con telemetría VisionLink (${idle.vehicles}). ` : ""}Los viajes y las alertas, sólo equipos con Entel OnWay.`}
+          {`${idle ? `El motor en vacío sólo incluye equipos con telemetría VisionLink (${idle.vehicles}). ` : ""}Los viajes y los episodios de alerta, sólo equipos con Entel OnWay.`}
         </CoverageLine>
       }
       summary={drivingStats.length > 0 ? <SummaryBar board numerals="sans" stats={drivingStats} /> : undefined}
@@ -447,8 +447,8 @@ export function DrivingSection({ idle, driving, period, canViewIdle, excel }: {
             <GpsAlertsChart
               data={alertData}
               totals={alertChartTotals}
-              totalCaption={chart.isHistory ? `alertas en los últimos ${CHART_HISTORY_MONTHS} meses` : "alertas en el período"}
-              description={`Por ${driving.alertGranularity === "week" ? "semana" : "mes"} · ${chartWindowCaption(chart, rangeText)} · Entel OnWay · sin encendido, apagado ni movimiento`}
+              totalCaption={chart.isHistory ? `episodios en los últimos ${CHART_HISTORY_MONTHS} meses` : "episodios en el período"}
+              description={`Por ${driving.alertGranularity === "week" ? "semana" : "mes"} · ${chartWindowCaption(chart, rangeText)} · Entel OnWay · episodios de alerta; sin encendido, apagado ni movimiento`}
               excel={excel?.chart}
             />
           ),
@@ -458,17 +458,17 @@ export function DrivingSection({ idle, driving, period, canViewIdle, excel }: {
           kind: "one" as const,
           node: (
             <Ranking
-              title="Equipos con más excesos de velocidad"
-              description={rankingScope("Alertas de exceso de velocidad", speedingTop.length, driving?.speedingVehicles ?? speedingTop.length, rangeText(period))}
+              title="Equipos con más episodios de exceso de velocidad"
+              description={rankingScope("Episodios de exceso de velocidad", speedingTop.length, driving?.speedingVehicles ?? speedingTop.length, rangeText(period))}
               headline={sharePct(speedingTop[0]!.count, speedingTotal)}
-              caption={`de los excesos son de ${leaderName(speedingTop[0]!)}`}
+              caption={`de los episodios son de ${leaderName(speedingTop[0]!)}`}
               items={speedingTop.map((row) => {
                 const { primary, secondary } = vehicleIdentityParts({ code: row.code, plate: row.plate, type: row.typeName })
                 return { key: row.vehicleId, label: primary, value: row.count, detail: secondary ?? undefined, href: vehicleFichaHref(row.vehicleId) }
               })}
               unit=""
-              ariaLabel="Equipos con más excesos de velocidad"
-              dataHeaders={["Equipo", "Excesos"]}
+              ariaLabel="Equipos con más episodios de exceso de velocidad"
+              dataHeaders={["Equipo", "Episodios"]}
               dataRows={speedingTop.map((row) => [row.code ?? row.plate, String(row.count)])}
               excel={excel?.scope}
             />

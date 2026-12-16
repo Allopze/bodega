@@ -364,3 +364,57 @@ describe("indicadores GPS por la faena del día", () => {
     expect(scoped.alertTotals).toMatchObject({ speeding: 2, harsh_driving: 2 })
   })
 })
+
+/**
+ * Los indicadores cuentan episodios, no alertas crudas: alertas del mismo equipo y
+ * clase separadas por <= 5 min forman un episodio; el episodio cae en el día de su
+ * primera alerta. Incluye la redacción de velocidad por zona, con tildes y mayúsculas.
+ */
+describe("indicadores GPS: episodios de alerta por clase", () => {
+  const EPV = "veh-gps-episodios"
+  const periodDec = {
+    from: "2026-12-10",
+    to: "2026-12-10",
+    previous: { from: "2026-12-01", to: "2026-12-09" },
+    granularity: "day" as const,
+    chart: { from: "2026-12-10", to: "2026-12-10", granularity: "day" as const },
+  }
+  const speed = "El dispositivo EP-1 ha excedido la velocidad en segmento vial, límite de 50 km/h."
+
+  beforeAll(async () => {
+    await testDb.insert(schema.fuelVehicles).values({
+      id: EPV, plate: "EP-0001", code: "EP-1", type: "x", equipmentTypeId: IDS.eqType,
+      meterType: "odometer", performanceUnit: "km_per_liter", worksiteId: IDS.wsA,
+    })
+    const alert = (key: string, occurredAt: string, title: string) => ({
+      id: `alert-${key}`, provider: "onway", externalDeviceId: `dev-${key}`, externalEventKey: key, vehicleId: EPV,
+      worksiteId: IDS.wsA, alertType: "1", title, occurredAt,
+    })
+    await testDb.insert(schema.fleetGpsAlerts).values([
+      // Ráfaga de velocidad: 12:00, 12:03 y 12:06:30 (Chile) => 1 episodio; 12:20 => otro.
+      alert("ep-s1", "2026-12-10T15:00:00.000Z", speed),
+      alert("ep-s2", "2026-12-10T15:03:00.000Z", speed),
+      alert("ep-s3", "2026-12-10T15:06:30.000Z", speed),
+      alert("ep-s4", "2026-12-10T15:20:00.000Z", speed),
+      // Alerta por zona con mayúsculas y tildes => otro episodio de velocidad.
+      alert("ep-sz", "2026-12-10T16:00:00.000Z", "El dispositivo EP-1 EXCEDIÓ EL LÍMITE DE VELOCIDAD 30 km/h dentro de zona VELOCIDAD ACCESO"),
+      // Conducción brusca: dos juntas (<=5 min) + una separada => 2 episodios.
+      alert("ep-h1", "2026-12-10T17:00:00.000Z", "El dispositivo EP-1 frenó bruscamente"),
+      alert("ep-h2", "2026-12-10T17:04:00.000Z", "El dispositivo EP-1 frenó bruscamente"),
+      alert("ep-h3", "2026-12-10T17:20:00.000Z", "El dispositivo EP-1 frenó bruscamente"),
+      alert("ep-p1", "2026-12-10T18:00:00.000Z", "El dispositivo EP-1 tiene alerta de bache."),
+      // Operacional: queda fuera de los conteos.
+      alert("ep-o1", "2026-12-10T18:05:00.000Z", "El vehículo EP-1 fue apagado"),
+    ])
+  })
+
+  it("agrupa ráfagas en episodios, separa huecos >5 min e incluye la alerta por zona", async () => {
+    const data = await getGpsDrivingIndicators(session("global"), periodDec)
+
+    expect(data.alertTotals).toEqual({ speeding: 3, harsh_driving: 2, pothole: 1, idle: 0, other: 0 })
+    expect(data.speeding).toEqual({ current: 3, previous: 0 })
+    expect(data.topSpeeding.map((row) => [row.vehicleId, row.count])).toEqual([[EPV, 3]])
+    expect(data.speedingVehicles).toBe(1)
+    expect(data.coverageDays).toEqual({ current: 1, previous: 0 })
+  })
+})

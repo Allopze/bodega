@@ -264,15 +264,14 @@ describe("buildGpsAlertAggregates", () => {
     ["v1", { code: "KA-1", plate: "AA-0001", typeName: "Camión" }],
     ["v2", { code: "KA-2", plate: "BB-0002", typeName: "Camión" }],
   ])
-  const speed = "El dispositivo KA-1 ha excedido la velocidad en segmento vial, límite de 50 km/h."
-  const rows = [
-    { vehicleId: "v1", day: "2026-11-03", title: speed, n: 4 },
-    { vehicleId: "v2", day: "2026-11-10", title: speed, n: 1 },
-    { vehicleId: "v1", day: "2026-11-10", title: "Inicio de ralentí, dispositivo KA-1", n: 2 },
-    { vehicleId: "v1", day: "2026-11-10", title: "Fin de ralentí, dispositivo KA-1", n: 2 },
-    { vehicleId: "v1", day: "2026-11-11", title: "El vehículo KA-1 fue apagado", n: 9 },
-    { vehicleId: "v2", day: "2026-11-11", title: "El dispositivo KA-2 frenó bruscamente", n: 3 },
-    { vehicleId: "v2", day: "2026-10-25", title: speed, n: 7 },
+  const rows: Parameters<typeof buildGpsAlertAggregates>[0]["rows"][number][] = [
+    { vehicleId: "v1", day: "2026-11-03", alertClass: "speeding", n: 4 },
+    { vehicleId: "v2", day: "2026-11-10", alertClass: "speeding", n: 1 },
+    { vehicleId: "v1", day: "2026-11-10", alertClass: "idle", n: 2 },
+    { vehicleId: "v1", day: "2026-11-10", alertClass: "operational", n: 2 },
+    { vehicleId: "v1", day: "2026-11-11", alertClass: "operational", n: 9 },
+    { vehicleId: "v2", day: "2026-11-11", alertClass: "harsh_driving", n: 3 },
+    { vehicleId: "v2", day: "2026-10-25", alertClass: "speeding", n: 7 },
   ]
   const out = buildGpsAlertAggregates({ rows, vehicles, period })
 
@@ -294,7 +293,7 @@ describe("buildGpsAlertAggregates", () => {
 
   it("con una ventana de seis meses la serie la sigue y los totales siguen al período", () => {
     const history = buildGpsAlertAggregates({
-      rows: [...rows, { vehicleId: "v1", day: "2026-07-14", title: speed, n: 6 }],
+      rows: [...rows, { vehicleId: "v1", day: "2026-07-14", alertClass: "speeding", n: 6 }],
       vehicles,
       period: { ...period, chart: { from: "2026-06-01", to: "2026-11-15", granularity: "month" } },
     })

@@ -386,7 +386,7 @@ export function GpsTripsChart({ data, description, totalTrips, granularity, exce
   )
 }
 
-// ── Alertas por clase (OnWay) ────────────────────────────────────────────────
+// ── Episodios de alerta por clase (OnWay) ────────────────────────────────────
 
 export interface GpsAlertPoint {
   key: string
@@ -407,13 +407,13 @@ const ALERT_COLORS: Record<CountedGpsAlertClass, string> = {
 }
 const ALERT_ORDER: CountedGpsAlertClass[] = ["speeding", "harsh_driving", "pothole", "idle", "other"]
 
-export function GpsAlertsChart({ data, description, totals, totalCaption = "alertas en el período", excel }: {
+export function GpsAlertsChart({ data, description, totals, totalCaption = "episodios en el período", excel }: {
   data: GpsAlertPoint[]
   description: string
   excel?: ChartDataExcel
-  /** Total por clase de la ventana que dibuja el gráfico (la suma de sus baldes). */
+  /** Total de episodios por clase de la ventana que dibuja el gráfico (la suma de sus baldes). */
   totals: Record<CountedGpsAlertClass, number>
-  /** Cómo se llama el total de la cabecera en reposo: el período o, con historia, la ventana. */
+  /** Cómo se llama el total de episodios de la cabecera en reposo: el período o, con historia, la ventana. */
   totalCaption?: string
 }) {
   const motion = useChartMotion()
@@ -441,17 +441,17 @@ export function GpsAlertsChart({ data, description, totals, totalCaption = "aler
 
   return (
     <ChartFrame
-      title="Alertas de conducción"
+      title="Episodios de alerta de conducción"
       description={`${description}${partialFrom >= 0 ? " · el último tramo es parcial" : ""}`}
       headline={
         <>
           <ChartHeadlineValue>{num(atTotal ?? total)}</ChartHeadlineValue>
-          <ChartHeadlineCaption>{at ? `alertas · ${at.title}` : totalCaption}</ChartHeadlineCaption>
+          <ChartHeadlineCaption>{at ? `episodios · ${at.title}` : totalCaption}</ChartHeadlineCaption>
         </>
       }
     >
       <ChartContainer config={config} className="h-60 w-full" data-chart-kind="bars">
-        <BarChart accessibilityLayer aria-label="Alertas de conducción por clase y período" data={rows} margin={{ top: 12, right: 0, left: 0, bottom: 0 }}>
+        <BarChart accessibilityLayer aria-label="Episodios de alerta de conducción por clase y período" data={rows} margin={{ top: 12, right: 0, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" vertical={false} />
           <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} fontSize={11} interval="preserveStartEnd" minTickGap={16} />
           <ChartActiveSync labels={rows.map((row) => row.label)} onIndex={active.setActiveIndex} />
@@ -476,9 +476,9 @@ export function GpsAlertsChart({ data, description, totals, totalCaption = "aler
           ))}
         </BarChart>
       </ChartContainer>
-      <InteractiveLegend entries={legend} focus={focus} label="Clases de alerta" />
+      <InteractiveLegend entries={legend} focus={focus} label="Clases de episodios de alerta" />
       <ChartDataTable
-        caption="Alertas de conducción por clase y período"
+        caption="Episodios de alerta de conducción por clase y período"
         headers={["Período", ...classes.map((cls) => GPS_ALERT_CLASS_LABELS[cls])]}
         rows={data.map((point) => [point.title, ...classes.map((cls) => num(point.counts[cls]))])}
         excel={excel}

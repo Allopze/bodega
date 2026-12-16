@@ -36,6 +36,7 @@ import {
   groupSpeedingAlertsIntoEpisodes,
   type SpeedingAlertPoint,
 } from "@/lib/fleet/speeding-episodes"
+import { summarizeSyncCoverage } from "@/lib/fleet/sync-coverage"
 import { stayWorksiteOnDaySql } from "@/lib/fleet/stays-sql"
 import { VISIONLINK_API_SOURCE } from "@/lib/integrations/visionlink/visionlink-sync"
 import { addDaysToPlainDate, chileDayStartInstant, todayInChile } from "@/lib/utils"
@@ -208,6 +209,7 @@ export async function buildFleetDailyReportModel(options: { now?: Date } = {}): 
   const tripDayExpr = sql<string>`to_char((${fleetGpsTrips.startedAt} at time zone 'America/Santiago'), 'YYYY-MM-DD')`
   const historyDayExpr = sql<string>`to_char((${fleetGpsPositionHistory.occurredAt} at time zone 'America/Santiago'), 'YYYY-MM-DD')`
   const fuelDayExpr = sql<string>`to_char((${fuelEquipmentLoads.occurredAt} at time zone 'America/Santiago'), 'YYYY-MM-DD')`
+  const syncRunDayExpr = sql<string>`to_char((${fleetGpsSyncRuns.startedAt} at time zone 'America/Santiago'), 'YYYY-MM-DD')`
 
   const [
     personalRows,
@@ -219,6 +221,7 @@ export async function buildFleetDailyReportModel(options: { now?: Date } = {}): 
     tripAggRows,
     monthRows,
     fuelAggRows,
+    previousSyncCoverageRows,
   ] = await Promise.all([
     db
       .select({ vehicleId: fuelVehiclePersonalUsePeriods.vehicleId })
@@ -370,6 +373,22 @@ export async function buildFleetDailyReportModel(options: { now?: Date } = {}): 
           ),
         ),
       )),
+    // Corridas automáticas completadas por día civil chileno para medir la
+    // cobertura de la línea base de excesos (ver lib/fleet/sync-coverage.ts).
+    db
+      .select({
+        day: syncRunDayExpr,
+        completedRuns: sql<number>`count(*)::int`,
+      })
+      .from(fleetGpsSyncRuns)
+      .where(and(
+        eq(fleetGpsSyncRuns.provider, "onway"),
+        eq(fleetGpsSyncRuns.trigger, "cron"),
+        inArray(fleetGpsSyncRuns.status, ["success", "partial"]),
+        gte(fleetGpsSyncRuns.startedAt, previousStart),
+        lt(fleetGpsSyncRuns.startedAt, dayStart),
+      ))
+      .groupBy(syncRunDayExpr),
   ])
 
   const personalUseIds = new Set(personalRows.map((row) => row.vehicleId).filter((id) => activeSet.has(id)))
@@ -437,7 +456,7 @@ export async function buildFleetDailyReportModel(options: { now?: Date } = {}): 
 
     const speedKph = numOrNull(row.speedKph)
     const speedLimitKph = extractSpeedLimit(row.title)
-    const overLimitKph = speedKph !== null && speedLimitKph !== null
+    const overLimitKph = speedKph !== null && speedLimitKph !== null && speedKph > speedLimitKph
       ? Number((speedKph - speedLimitKph).toFixed(1))
       : null
     const latitude = numOrNull(row.latitude)
@@ -515,7 +534,26 @@ export async function buildFleetDailyReportModel(options: { now?: Date } = {}): 
       speedKph: numOrNull(row.speedKph),
     }]
   })
-  const previousEpisodes = groupSpeedingAlertsIntoEpisodes(previousSpeedingAlerts).length
+  const previousEpisodes = groupSpeedingAlertsIntoEpisodes(previousSpeedingAlerts)
+  const previousDays = Array.from({ length: 7 }, (_, index) =>
+    addDaysToPlainDate(reportDay, index - 7),
+  )
+  const previousCoverage = summarizeSyncCoverage(previousDays, previousSyncCoverageRows)
+  const previousEpisodeCountByDay = new Map<string, number>()
+  for (const episode of previousEpisodes) {
+    const day = todayInChile(episode.startedAt)
+    previousEpisodeCountByDay.set(day, (previousEpisodeCountByDay.get(day) ?? 0) + 1)
+  }
+  const coveredPreviousDays = previousCoverage.days
+    .filter((day) => day.covered)
+    .map((day) => day.day)
+  const previousEpisodesOnCoveredDays = coveredPreviousDays.reduce(
+    (sum, day) => sum + (previousEpisodeCountByDay.get(day) ?? 0),
+    0,
+  )
+  const previous7DayDailyAverage = coveredPreviousDays.length > 0
+    ? previousEpisodesOnCoveredDays / coveredPreviousDays.length
+    : null
 
   // ── Viajes, ralentí y combustible ─────────────────────────────────────────
   const tripAgg = tripAggRows[0]
@@ -758,7 +796,12 @@ export async function buildFleetDailyReportModel(options: { now?: Date } = {}): 
     speeding: {
       totalEpisodes,
       totalAlerts,
-      previous7DayDailyAverage: previousEpisodes / 7,
+      previous7DayDailyAverage,
+      previous7DayCoverage: {
+        coveredDays: coveredPreviousDays.length,
+        totalDays: previousCoverage.totalDays,
+        excludedDays: previousCoverage.excludedDays,
+      },
       episodes: speedingEpisodes.slice(0, SPEEDING_DETAIL_LIMIT),
       topVehicles,
       topDrivers,

@@ -8,7 +8,7 @@ import type { DB } from "@/db"
 import { setVehicleWorksiteForTest } from "@/lib/testing/fleet-stays"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import type { OnwayTelemetryBundle } from "./onway-client"
-import type { OnwayDeviceTelemetry } from "./onway-telemetry-contract"
+import { onwayAlertContentHash, type OnwayDeviceTelemetry } from "./onway-telemetry-contract"
 
 /**
  * 2026-11-02 → 11-08: el portal aceptaba la sesión pero devolvía `devices: []`
@@ -362,5 +362,54 @@ describe("syncOnway: faena del día de cada evento", () => {
     expect(Object.fromEntries(trips.map((row) => [row.externalTripKey.split(":")[0], row.worksiteId]))).toEqual({ "t-antes": WS_OLD, "t-despues": WS_NEW })
     const [position] = await testDb.select().from(schema.fleetGpsLatestPositions).where(eq(schema.fleetGpsLatestPositions.externalDeviceId, "9300"))
     expect(position).toMatchObject({ vehicleId: V, worksiteId: WS_NEW })
+  })
+
+  it("deduplica la misma alerta entre corridas con distinto external_event_key y usa la huella SQL", async () => {
+    const title = "El dispositivo PQ-RS-77 ha excedido la velocidad en segmento vial, límite de 50 km/h."
+    const baseAlert = {
+      externalDeviceId: "9300",
+      alertType: "111",
+      title,
+      priority: "high",
+      occurredAt: "2026-11-19T12:00:00.000Z",
+      latitude: -36.8,
+      longitude: -73.05,
+      speedKph: 72.5,
+    }
+    const device = {
+      externalDeviceId: "9300", groupId: "10", sourcePlate: "PQRS-77", normalizedPlate: "PQRS77",
+      latitude: -36.8, longitude: -73.05, speedKph: 0, headingDegrees: 0, ignition: false, sourceStatus: "1",
+    }
+
+    for (const [externalEventKey, now] of [["dup-alerta-1", "2026-11-19T12:01:00.000Z"], ["dup-alerta-2", "2026-11-19T12:06:00.000Z"]] as const) {
+      mocks.fetchOnwayTelemetry.mockResolvedValue({
+        ...telemetry({ devices: [device], rejected: [] }),
+        alerts: [{ ...baseAlert, externalEventKey }],
+      })
+      await syncOnway({ trigger: "cron", includeHistory: false, now: new Date(now) })
+    }
+
+    const rows = await testDb.select().from(schema.fleetGpsAlerts).where(and(
+      eq(schema.fleetGpsAlerts.vehicleId, V),
+      eq(schema.fleetGpsAlerts.title, title),
+    ))
+    expect(rows).toHaveLength(1)
+    const row = rows[0]!
+    expect(row.externalEventKey).toBe("dup-alerta-1")
+    expect(row.contentHash).toBe(onwayAlertContentHash(baseAlert))
+
+    const sqlHash = await pg.query<{ hash: string }>(
+      `select md5(concat_ws('|',
+        alert_type,
+        to_char(date_trunc('second', occurred_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+        coalesce(latitude::text, ''),
+        coalesce(longitude::text, ''),
+        coalesce(speed_kph::text, ''),
+        btrim(title)
+      )) as hash
+      from fleet_gps_alerts where id = $1`,
+      [row.id],
+    )
+    expect(row.contentHash).toBe(sqlHash.rows[0]?.hash)
   })
 })

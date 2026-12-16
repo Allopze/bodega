@@ -259,6 +259,13 @@ export const fleetGpsAlerts = pgTable("fleet_gps_alerts", {
   provider: text("provider").notNull().default("onway"),
   externalDeviceId: text("external_device_id").notNull(),
   externalEventKey: text("external_event_key").notNull(),
+  /**
+   * Huella semántica de la alerta (tipo, instante al segundo, título, coordenadas
+   * y velocidad). Es independiente de `external_event_key`: OnWay repite la
+   * misma alerta con otro `message_key`, y el índice único de abajo impide
+   * duplicarla entre corridas. Las filas históricas se rellenan en la migración.
+   */
+  contentHash: text("content_hash"),
   vehicleId: text("vehicle_id"),
   worksiteId: text("worksite_id"),
   driverMappingId: text("driver_mapping_id").references(() => fleetGpsDriverMappings.id, { onDelete: "set null" }),
@@ -296,6 +303,7 @@ export const fleetGpsAlerts = pgTable("fleet_gps_alerts", {
   check("fleet_gps_alerts_status_valid", sql`${table.processingStatus} IN ('new', 'actioned', 'ignored', 'blocked')`),
   check("fleet_gps_alerts_link_valid", sql`(${table.linkedEntityType} IS NULL AND ${table.linkedEntityId} IS NULL) OR (${table.linkedEntityType} = 'capa' AND ${table.linkedEntityId} IS NOT NULL)`),
   uniqueIndex("fleet_gps_alerts_external_unique").on(table.provider, table.externalDeviceId, table.externalEventKey),
+  uniqueIndex("fleet_gps_alerts_content_unique").on(table.provider, table.externalDeviceId, table.contentHash),
   index("fleet_gps_alerts_worksite_status_idx").on(table.worksiteId, table.processingStatus, table.occurredAt),
   index("fleet_gps_alerts_vehicle_occurred_idx").on(table.vehicleId, table.occurredAt),
 ])

@@ -1,4 +1,4 @@
-import { and, desc, eq, sql, type SQL } from "drizzle-orm"
+import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm"
 import { db } from "@/db"
 import {
   fleetGpsAlerts,
@@ -21,6 +21,7 @@ import {
   type OnwayRunAttempt,
 } from "./onway-auth-cooldown"
 import { fetchOnwayTelemetry, OnwayClientError } from "./onway-client"
+import { onwayAlertContentHash } from "./onway-telemetry-contract"
 import { resolveOnwayDriverMappings } from "./onway-driver-mappings"
 import { reconcileOnwayDevices, type OnwayDeviceLink } from "./onway-reconciliation"
 import { readOnwayConfig } from "./onway-settings"
@@ -310,6 +311,7 @@ export async function syncOnway(options: SyncOnwayOptions = {}): Promise<SyncOnw
           provider: "onway" as const,
           externalDeviceId: alert.externalDeviceId!,
           externalEventKey: alert.externalEventKey,
+          contentHash: onwayAlertContentHash(alert),
           vehicleId: match.vehicleId,
           worksiteId: eventWorksiteSql(match.vehicleId, alert.occurredAt, match.worksiteId),
           driverMappingId: driverMappingIdForDevice(match.device.externalDeviceId),
@@ -325,11 +327,47 @@ export async function syncOnway(options: SyncOnwayOptions = {}): Promise<SyncOnw
         }] : []
       })
       await insertInBatches(alerts, 500, async (batch) => {
-        await tx.insert(fleetGpsAlerts).values(batch).onConflictDoUpdate({
+        const byExternal = new Map<string, (typeof batch)[number]>()
+        for (const row of batch) byExternal.set(`${row.externalDeviceId}|${row.externalEventKey}`, row)
+        const rows: Array<(typeof batch)[number]> = []
+        const seenContent = new Set<string>()
+        for (const row of byExternal.values()) {
+          const contentKey = `${row.externalDeviceId}|${row.contentHash}`
+          if (seenContent.has(contentKey)) continue
+          seenContent.add(contentKey)
+          rows.push(row)
+        }
+        if (rows.length === 0) return
+
+        const existing = await tx
+          .select({
+            externalDeviceId: fleetGpsAlerts.externalDeviceId,
+            externalEventKey: fleetGpsAlerts.externalEventKey,
+            contentHash: fleetGpsAlerts.contentHash,
+          })
+          .from(fleetGpsAlerts)
+          .where(and(
+            eq(fleetGpsAlerts.provider, "onway"),
+            inArray(fleetGpsAlerts.externalDeviceId, [...new Set(rows.map((row) => row.externalDeviceId))]),
+            inArray(fleetGpsAlerts.contentHash, [...new Set(rows.map((row) => row.contentHash))]),
+          ))
+        const existingByContent = new Map<string, string>(
+          existing.flatMap((row) => row.contentHash
+            ? [[`${row.externalDeviceId}|${row.contentHash}`, row.externalEventKey] as const]
+            : []),
+        )
+        const toUpsert = rows.filter((row) => {
+          const existingKey = existingByContent.get(`${row.externalDeviceId}|${row.contentHash}`)
+          return existingKey === undefined || existingKey === row.externalEventKey
+        })
+        if (toUpsert.length === 0) return
+
+        await tx.insert(fleetGpsAlerts).values(toUpsert).onConflictDoUpdate({
           target: [fleetGpsAlerts.provider, fleetGpsAlerts.externalDeviceId, fleetGpsAlerts.externalEventKey],
           set: {
             title: sqlExcluded("title"), priority: sqlExcluded("priority"), occurredAt: sqlExcluded("occurred_at"),
-            latitude: sqlExcluded("latitude"), longitude: sqlExcluded("longitude"), speedKph: sqlExcluded("speed_kph"), updatedAt,
+            latitude: sqlExcluded("latitude"), longitude: sqlExcluded("longitude"), speedKph: sqlExcluded("speed_kph"),
+            contentHash: sqlExcluded("content_hash"), updatedAt,
           },
         })
       })
