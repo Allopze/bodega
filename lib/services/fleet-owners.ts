@@ -175,6 +175,8 @@ export async function setFleetOwnerActiveTx(
 
 export interface VehicleOwnershipInput {
   vehicleId: string
+  /** Faena que la persona vio al confirmar la ubicación. Se compara con la fila bloqueada. */
+  expectedWorksiteId?: string
   /** `undefined` = no tocar; `null` = sin informar. */
   ownerId?: string | null
   locationPendingConfirmation?: boolean
@@ -204,6 +206,9 @@ export async function setVehicleOwnershipTx(
   if (!vehicle) return { ok: false, message: "Vehículo no encontrado." }
   if (input.canAccessWorksite && !input.canAccessWorksite(vehicle.worksiteId)) {
     return { ok: false, message: "No puedes gestionar vehículos de esta faena." }
+  }
+  if (input.expectedWorksiteId !== undefined && input.expectedWorksiteId !== vehicle.worksiteId) {
+    return { ok: false, message: "La faena del equipo cambió. Recarga la ficha antes de confirmar la ubicación." }
   }
 
   let owner: { id: string; name: string; isActive: boolean } | null = null

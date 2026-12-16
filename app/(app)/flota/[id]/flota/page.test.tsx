@@ -34,7 +34,7 @@ vi.mock("../_ficha/ficha-chrome", () => ({
   VehicleFichaTabs: () => <nav aria-label="Ficha de KA-115" />,
   VehicleFichaEditAction: () => null,
   VehicleFichaPersonalUseBadge: () => null,
-  VehicleFichaOwnership: () => null,
+  VehicleFichaIdentity: () => null,
 }))
 vi.mock("../_ficha/equipment-hold-notice", () => ({ VehicleFichaEquipmentHold: () => null }))
 vi.mock("@/lib/services/fleet", () => ({ getFleetVehicleDetail: mocks.detail }))

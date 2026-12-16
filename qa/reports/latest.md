@@ -1,3 +1,7 @@
+# Ficha de vehículo · 16 de diciembre de 2026
+
+Se verificaron la navegación del resumen, la confirmación de ubicación con permisos y la presentación entre 320 y 1456 px. El [informe de la ficha de vehículo](ficha-vehiculo-2026-12-16.md) detalla los hallazgos, las pruebas y los límites de cobertura.
+
 # Mantención: «Mis pendientes», reglas de notas de pedido, OT-1 y fixture E2E — 2026-11-26
 
 Segunda tanda sobre la misma rama `fix/mantencion-encontrabilidad`, fusionada a `main` local sin push. Detalle: [mantencion-arreglos-2026-11-26.md](mantencion-arreglos-2026-11-26.md), sección «Segunda tanda».

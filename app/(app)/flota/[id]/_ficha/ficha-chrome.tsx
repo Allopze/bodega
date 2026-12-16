@@ -1,16 +1,18 @@
 import type { BreadcrumbItem } from "@/components/ui/page-header"
 import { Badge } from "@/components/ui/badge"
 import { SectionNav } from "@/components/ui/section-nav"
-import { FLEET_STATE_META, fleetStateKey } from "@/components/states/state-badge"
+import { StateBadge, fleetStateKey } from "@/components/states/state-badge"
 import type { PersonalUsePeriod } from "@/lib/fleet/personal-use"
 import { FUEL_PERIOD_PARAMS } from "@/lib/combustibles/period/types"
 import { VEHICLE_FICHA_TAB_LABELS, vehicleFichaHref, type VehicleFichaTab } from "@/lib/routing/vehicle-ficha"
 import type { VehicleFichaContext } from "@/lib/services/vehicle-ficha"
 import { todayInChile } from "@/lib/utils"
 import { VehicleFichaMoreActions } from "./vehicle-ficha-more-actions"
-import { eq } from "drizzle-orm"
-import { db } from "@/db"
-import { fleetOwners, fuelVehicles } from "@/db/schema"
+import { MapPin } from "@phosphor-icons/react/dist/ssr"
+import { vehicleIdentityParts } from "@/components/fleet/vehicle-identity"
+import { Callout } from "@/components/ui/callout"
+import { DetailItem } from "@/components/ui/detail-item"
+import { ConfirmVehicleLocation } from "./vehicle-ownership-button"
 
 /**
  * Lo común a las cuatro pestañas de la ficha del vehículo: el nombre, la línea que lo
@@ -19,13 +21,10 @@ import { fleetOwners, fuelVehicles } from "@/db/schema"
  * piezas, así que el título y la descripción son los mismos en todas.
  */
 
-/** «Camión · DZTH-66 · Santa Fe · Residuos · Operativo». El contrato sólo si tiene uno. La patente sólo si no es ya el título. */
+/** El código ya es el título. El estado y la faena necesitan espacio incluso en una cabecera estrecha. */
 export function vehicleFichaDescription({ vehicle }: VehicleFichaContext): string {
-  const plate = vehicle.noPlate
-    ? "Sin patente"
-    : vehicle.code && vehicle.plate !== vehicle.code ? vehicle.plate : null
-  const state = FLEET_STATE_META[fleetStateKey(vehicle)]?.label ?? null
-  return [vehicle.typeName, plate, vehicle.worksiteName, vehicle.contractName, state].filter(Boolean).join(" · ")
+  if (vehicle.noPlate) return `${vehicle.typeName} · Sin patente`
+  return vehicleIdentityParts({ code: vehicle.code, plate: vehicle.plate, type: vehicle.typeName }).secondary ?? ""
 }
 
 /**
@@ -98,29 +97,31 @@ export function VehicleFichaPersonalUseBadge({ periods }: { periods: ReadonlyArr
   return periods.some((period) => period.endedOn === null) ? <Badge variant="warning">En uso personal</Badge> : null
 }
 
-/**
- * Propietario y marca «Ubicación por confirmar» del equipo (Trinorma), a la vista bajo la cabecera de
- * todas las pestañas y no sólo dentro del diálogo que los edita. Sin ninguno de los dos, no dibuja nada.
- * La marca avisa que la faena de origen está registrada pero falta confirmar dónde está el equipo hoy.
- */
-export async function VehicleFichaOwnership({ vehicleId }: { vehicleId: string }) {
-  const [row] = await db.select({
-    ownerName: fleetOwners.name,
-    pending: fuelVehicles.locationPendingConfirmation,
-  })
-    .from(fuelVehicles)
-    .leftJoin(fleetOwners, eq(fleetOwners.id, fuelVehicles.ownerId))
-    .where(eq(fuelVehicles.id, vehicleId))
-    .limit(1)
-  if (!row || (!row.ownerName && !row.pending)) return null
+/** Datos comunes a las cuatro pestañas. La faena registrada no acredita la ubicación física. */
+export function VehicleFichaIdentity({ ctx }: { ctx: VehicleFichaContext }) {
+  const { vehicle, label } = ctx
   return (
-    <p className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[var(--color-text-muted)]">
-      {row.ownerName ? <span>Propietario: <span className="font-medium text-[var(--color-text)]">{row.ownerName}</span></span> : null}
-      {row.pending ? (
-        <span className="font-medium text-[var(--color-warning-ink)]" title="La faena de origen es la registrada, pero falta confirmar dónde está el equipo hoy.">
-          Ubicación por confirmar
-        </span>
-      ) : null}
-    </p>
+    <>
+      <dl className="mb-3 flex flex-wrap items-start gap-x-7 gap-y-2 text-sm [overflow-wrap:anywhere]">
+        <DetailItem layout="stacked" label="Estado" value={<StateBadge entity="fleet" state={fleetStateKey(vehicle)} />} />
+        <DetailItem layout="stacked" label="Faena registrada" value={vehicle.worksiteName} />
+        {vehicle.ownerName && <DetailItem layout="stacked" label="Propietario" value={vehicle.ownerName} />}
+        {vehicle.contractName && <DetailItem layout="stacked" label="Contrato" value={vehicle.contractName} />}
+      </dl>
+      {vehicle.locationPendingConfirmation && (
+        <Callout tone="warning" className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+          <div className="flex items-start gap-2">
+            <MapPin size={18} className="mt-0.5 shrink-0" aria-hidden />
+            <div>
+              <p className="font-semibold">Ubicación por confirmar</p>
+              <p>Falta verificar si el equipo está en {vehicle.worksiteName}.</p>
+            </div>
+          </div>
+          {ctx.canEditVehicle && (
+            <ConfirmVehicleLocation vehicleId={vehicle.id} label={label} worksiteId={vehicle.worksiteId} worksiteName={vehicle.worksiteName} />
+          )}
+        </Callout>
+      )}
+    </>
   )
 }

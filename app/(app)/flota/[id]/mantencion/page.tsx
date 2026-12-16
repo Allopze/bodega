@@ -38,7 +38,7 @@ import { listSchedules } from "@/lib/services/mantencion/schedules"
 import { getCurrentScheduleSnapshots } from "@/lib/services/mantencion/schedule-versions"
 import { PERFORMANCE_UNIT_LABELS } from "@/lib/combustibles/control/contracts"
 import { openVehicleFichaArea } from "../_ficha/access"
-import { vehicleFichaBreadcrumb, vehicleFichaDescription, VehicleFichaEditAction, VehicleFichaOwnership, VehicleFichaPersonalUseBadge, VehicleFichaTabs } from "../_ficha/ficha-chrome"
+import { vehicleFichaBreadcrumb, vehicleFichaDescription, VehicleFichaEditAction, VehicleFichaIdentity, VehicleFichaPersonalUseBadge, VehicleFichaTabs } from "../_ficha/ficha-chrome"
 import { listPersonalUsePeriods } from "@/lib/services/fleet-personal-use"
 
 export const metadata: Metadata = { title: "Vehículo · Mantención" }
@@ -65,7 +65,13 @@ export default async function EquipmentDetailPage({
   const personalUsePeriods = await listPersonalUsePeriods(id).catch(() => [])
   const viewer = viewerFromSession(session)
   const header = { title: ctx.label, description: vehicleFichaDescription(ctx), breadcrumb: vehicleFichaBreadcrumb(ctx, "mantencion") }
-  const tabs = <><VehicleFichaOwnership vehicleId={ctx.vehicle.id} /><VehicleFichaEquipmentHold vehicleId={ctx.vehicle.id} session={session} /><VehicleFichaTabs ctx={ctx} active="mantencion" /></>
+  const tabs = (
+    <>
+      <VehicleFichaEquipmentHold vehicleId={ctx.vehicle.id} session={session} />
+      <VehicleFichaIdentity ctx={ctx} />
+      <VehicleFichaTabs ctx={ctx} active="mantencion" />
+    </>
+  )
 
   // Un vehículo de la flota que todavía no está en el plan de mantención: la pestaña dice qué
   // falta y, a quien puede, cómo incorporarlo. Antes la ficha de Flota escondía el botón.
@@ -255,6 +261,7 @@ export default async function EquipmentDetailPage({
     <EquipmentDetailView
       data={data}
       edit={edit}
+      openPlan={query.editar === "plan" && edit !== null}
       canSeeSchedules={can(session, "mant:schedules:manage")}
       canExport={can(session, "mant:export")}
       justCreated={justCreated}

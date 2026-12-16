@@ -114,6 +114,7 @@ function EquipmentMoreActions({ vehicleId, canExport, onEditPlan, vehicleEditabl
 export function EquipmentDetailView({
   data,
   edit,
+  openPlan = false,
   canSeeSchedules,
   canExport,
   justCreated,
@@ -151,6 +152,8 @@ export function EquipmentDetailView({
   showInsurance?: boolean
   /** `null` si la persona no puede administrar equipos: la ficha es sólo de lectura. */
   edit: EquipmentEditData | null
+  /** El Resumen enlaza el plan incompleto. Sólo se abre si el servidor entregó la edición. */
+  openPlan?: boolean
   canSeeSchedules: boolean
   /** `mant:export`: muestra «Exportar Excel» en «Más acciones» (el servidor lo vuelve a exigir). */
   canExport: boolean
@@ -161,7 +164,7 @@ export function EquipmentDetailView({
    */
   newOrder?: NewOtSheetProps | null
 }) {
-  const [editing, setEditing] = React.useState(false)
+  const [editing, setEditing] = React.useState(openPlan && edit !== null)
   const router = useRouter()
   const pathname = usePathname()
 
@@ -178,8 +181,13 @@ export function EquipmentDetailView({
   // Al cerrar el plan (guardado o cancelado) el foco vuelve a «Más acciones», desde donde se abrió (UI-FIC-5).
   const closePlan = React.useCallback(() => {
     setEditing(false)
+    if (openPlan) {
+      const params = new URLSearchParams(window.location.search)
+      params.delete("editar")
+      router.replace(params.size ? `${pathname}?${params}` : pathname, { scroll: false })
+    }
     requestAnimationFrame(focusVisibleMoreActions)
-  }, [])
+  }, [openPlan, pathname, router])
 
   // El seguro sólo ocupa el primer lugar de la columna cuando hay algo que hacer con él (por vencer o vencido);
   // con datos al día, o sin datos, va después del historial: no es lo primero que se busca en un equipo.

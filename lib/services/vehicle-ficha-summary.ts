@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull } from "drizzle-orm"
 import type { Session } from "next-auth"
 import { db } from "@/db"
-import { fleetVehicleDocuments, fuelVehicleOperationalIntervals, fuelVehicles } from "@/db/schema"
+import { fleetVehicleDocuments, fuelVehicleOperationalIntervals, fuelVehicles, users } from "@/db/schema"
 import { getEquipmentFuelSummary } from "@/lib/combustibles/equipment/get-equipment-file"
 import type { ResolvedFuelPeriod } from "@/lib/combustibles/period/types"
 import { expiryState, type ExpiryStatus } from "@/lib/expiry"
@@ -14,33 +14,46 @@ import { todayInChile } from "@/lib/utils"
 import { expiringDocuments } from "@/lib/validation/fleet-documents"
 
 /**
- * Datos del «Resumen» de la ficha del vehículo: una línea por área visible, lo justo para
- * contestar «¿cómo está?» sin abrir las pestañas. Cada cargador es independiente (la página
- * los resuelve con `settle`): si uno cae, sólo su línea lo dice.
+ * Datos del Resumen. Cada área se consulta por separado y sólo si está autorizada.
  */
 
 export interface FichaStateSummary {
+  model: string | null
+  year: number | null
+  responsibleName: string | null
   /** `inactivo` para un vehículo dado de baja, sea cual sea su último estado operativo. */
   status: string
   since: string | null
   reason: string | null
 }
 
-/** Estado operativo vigente y desde cuándo (el intervalo abierto del historial de estado). */
-export async function loadFichaState(vehicle: { id: string; operationalStatus: string; isActive: boolean }): Promise<FichaStateSummary> {
+/** Flota. Incluso sin historial de estado, la ficha conserva el modelo y el responsable. */
+export async function loadFichaState(vehicle: { id: string; worksiteId: string; operationalStatus: string; isActive: boolean }): Promise<FichaStateSummary> {
   const [interval] = await db.select({
+    model: fuelVehicles.model,
+    year: fuelVehicles.year,
+    responsibleName: users.name,
     status: fuelVehicleOperationalIntervals.status,
     startedAt: fuelVehicleOperationalIntervals.startedAt,
     reason: fuelVehicleOperationalIntervals.reason,
   })
-    .from(fuelVehicleOperationalIntervals)
-    .where(and(eq(fuelVehicleOperationalIntervals.vehicleId, vehicle.id), isNull(fuelVehicleOperationalIntervals.endedAt)))
+    .from(fuelVehicles)
+    .leftJoin(users, eq(users.id, fuelVehicles.responsibleUserId))
+    .leftJoin(fuelVehicleOperationalIntervals, and(
+      eq(fuelVehicleOperationalIntervals.vehicleId, fuelVehicles.id),
+      isNull(fuelVehicleOperationalIntervals.endedAt),
+    ))
+    .where(and(eq(fuelVehicles.id, vehicle.id), eq(fuelVehicles.worksiteId, vehicle.worksiteId)))
     .orderBy(desc(fuelVehicleOperationalIntervals.startedAt))
     .limit(1)
+  if (!interval) throw new Error("Vehículo no encontrado")
   const status = vehicle.isActive ? vehicle.operationalStatus : "inactivo"
   // El intervalo abierto describe el estado guardado; si no coincide (dato heredado), no se inventa un «desde».
-  const matches = interval && interval.status === vehicle.operationalStatus && vehicle.isActive
-  return { status, since: matches ? interval.startedAt : null, reason: matches ? interval.reason : null }
+  const matches = interval.status === vehicle.operationalStatus && vehicle.isActive
+  return {
+    model: interval.model, year: interval.year, responsibleName: interval.responsibleName,
+    status, since: matches ? interval.startedAt : null, reason: matches ? interval.reason : null,
+  }
 }
 
 export interface FichaDocumentsSummary {

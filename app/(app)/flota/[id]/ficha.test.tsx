@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   session: { user: { id: "u1", permissions: [], worksiteIds: [], isGlobal: true } } as unknown,
   requireAny: vi.fn(),
+  can: vi.fn(),
+  save: vi.fn(),
   ctx: vi.fn(),
   state: vi.fn(),
   maintenance: vi.fn(),
@@ -26,7 +28,7 @@ vi.mock("next/navigation", () => ({
 }))
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }))
 vi.mock("@/lib/auth/auth", () => ({ auth: async () => mocks.session }))
-vi.mock("@/lib/auth/can", () => ({ requireAnyPermission: (...args: unknown[]) => mocks.requireAny(...args) }))
+vi.mock("@/lib/auth/can", () => ({ can: mocks.can, requireAnyPermission: (...args: unknown[]) => mocks.requireAny(...args) }))
 vi.mock("@/lib/services/vehicle-ficha", () => ({
   loadVehicleFichaContext: (...args: unknown[]) => mocks.ctx(...args),
   VEHICLE_FICHA_AREA_PERMISSIONS: { flota: ["flota:view"], mantencion: ["mant:records:view_worksite"], combustible: ["combustibles:view"] },
@@ -45,9 +47,9 @@ vi.mock("@/components/ui/page-header", () => ({
 }))
 // «Editar vehículo» pide el formulario al abrirse; su acción trae la base de datos consigo.
 vi.mock("./_ficha/edit-vehicle-action", () => ({ loadVehicleEditAction: vi.fn(), loadVehicleOwnershipAction: vi.fn() }))
-// El propietario lee su fila de la base y es un componente de servidor asíncrono: acá no interesa.
-vi.mock("./_ficha/ficha-chrome", async (importOriginal) => ({ ...(await importOriginal<typeof import("./_ficha/ficha-chrome")>()), VehicleFichaOwnership: () => null }))
-// Componente de servidor asíncrono (la línea «Dado de baja desde…»): no se renderiza en jsdom, igual que el propietario.
+vi.mock("../actions", () => ({ saveVehicleOwnershipAction: mocks.save }))
+vi.mock("@/lib/services/fleet-personal-use", () => ({ listPersonalUsePeriods: async () => [] }))
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock("./_estado/vehicle-estado-control", () => ({ VehicleFichaEstado: () => null }))
 vi.mock("./_ficha/equipment-hold-notice", () => ({ VehicleFichaEquipmentHold: () => null }))
 vi.mock("@/components/ui/section-nav", () => ({
@@ -80,7 +82,8 @@ const summaryPage = (sp: Record<string, string> = {}) => VehicleSummaryPage({ pa
 
 beforeEach(() => {
   mocks.requireAny.mockResolvedValue(mocks.session)
-  mocks.state.mockResolvedValue({ status: "mantencion", since: "2026-11-02T12:00:00.000Z", reason: "Cambio de neumáticos" })
+  mocks.can.mockReturnValue(false)
+  mocks.state.mockResolvedValue({ model: "Volvo FMX", year: 2021, responsibleName: "Juan", status: "mantencion", since: "2026-11-02T12:00:00.000Z", reason: "Cambio de neumáticos" })
   mocks.maintenance.mockResolvedValue({
     inPlan: true,
     status: { state: "proxima", remaining: 141, nextIntervalValue: 40_000 },
@@ -136,24 +139,29 @@ describe("Resumen", () => {
     await expect(summaryPage({ periodo: "2026-10" })).rejects.toThrow("REDIRECT /flota/veh-1/combustible?periodo=2026-10")
   })
 
-  it("una línea por área visible, cada una con su enlace; las pestañas con Resumen activo", async () => {
-    mocks.ctx.mockResolvedValue(ctx(["flota", "mantencion", "combustible"]))
+  it("una tarjeta por tema, con el estado en la cabecera y destinos específicos", async () => {
+    const context = ctx(["flota", "mantencion", "combustible"])
+    context.vehicle.operationalStatus = "mantencion"
+    mocks.ctx.mockResolvedValue(context)
     render(await summaryPage({ periodo: "2026-11" }))
 
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("KA-115")
     const tabs = screen.getByRole("navigation", { name: "Ficha de KA-115" })
     expect(within(tabs).getByRole("link", { name: "Resumen" }).getAttribute("aria-current")).toBe("page")
 
-    const card = screen.getByRole("heading", { name: "Cómo está KA-115" }).closest("div")!.parentElement!
+    const card = screen.getByRole("list", { name: "Resumen del equipo" })
     const links = within(card).getAllByRole("link")
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
-      "/flota/veh-1/flota#historial-estado",
-      "/flota/veh-1/mantencion",
+      "/flota/veh-1/flota?periodo=2026-11#historial-estado",
+      "/flota/veh-1/mantencion?periodo=2026-11",
       // El período viaja a la pestaña Combustible: la cifra que lleva es la del mismo período.
-      "/flota/veh-1/combustible?periodo=2026-11",
-      "/flota/veh-1/flota#documentos",
+      "/flota/veh-1/combustible?periodo=2026-11#pendiente-title",
+      "/flota/veh-1/flota?periodo=2026-11#documentos",
     ])
-    expect(links[0]!.textContent).toContain("En mantención")
+    expect(screen.getAllByText("En mantención")).toHaveLength(1)
+    expect(screen.getByText("Volvo FMX · 2021")).toBeDefined()
+    expect(screen.getByText("Responsable · Juan")).toBeDefined()
+    expect(screen.getByText("Estado actual desde el 02-11-2026")).toBeDefined()
     expect(links[0]!.textContent).toContain("Cambio de neumáticos")
     expect(links[1]!.textContent).toContain("Toca la de 40.000 km · faltan 141 km")
     expect(links[1]!.textContent).toContain("3 órdenes abiertas; la más reciente, OT-0412 asignada")
@@ -169,14 +177,14 @@ describe("Resumen", () => {
     expect(mocks.state).not.toHaveBeenCalled()
     expect(mocks.documents).not.toHaveBeenCalled()
     const lines = within(screen.getByRole("list")).getAllByRole("link")
-    expect(lines.map((link) => link.getAttribute("href"))).toEqual(["/flota/veh-1/mantencion", "/flota/veh-1/combustible"])
+    expect(lines.map((link) => link.getAttribute("href"))).toEqual(["/flota/veh-1/mantencion", "/flota/veh-1/combustible#pendiente-title"])
   })
 
-  it("una línea que no carga lo dice y no tumba el resto", async () => {
+  it("una tarjeta que no carga conserva la navegación y no tumba el resto", async () => {
     mocks.ctx.mockResolvedValue(ctx(["flota", "mantencion", "combustible"]))
     mocks.fuel.mockRejectedValue(new Error("caída"))
     render(await summaryPage())
-    expect(screen.getByText("No se pudo cargar. La pestaña tiene el detalle.")).toBeDefined()
+    expect(screen.getByText("No se pudo cargar el resumen de esta área.")).toBeDefined()
     expect(screen.getByText(/Toca la de 40\.000 km/)).toBeDefined()
   })
 
@@ -184,7 +192,9 @@ describe("Resumen", () => {
     mocks.ctx.mockResolvedValue(ctx(["flota", "mantencion"]))
     mocks.maintenance.mockResolvedValue({ inPlan: false, status: null, unit: null, workshop: null, openOrders: { count: 0, latest: null } })
     render(await summaryPage())
-    expect(screen.getByText("No está en el plan de mantención.")).toBeDefined()
+    expect(screen.getByText("Fuera del plan de mantención")).toBeDefined()
+    expect(screen.getByRole("link", { name: /Consultar requisitos/ })).toHaveAttribute("href", "/flota/veh-1/mantencion")
+    expect(screen.queryByRole("link", { name: /Incorporar a Mantención/ })).toBeNull()
   })
 })
 
@@ -216,13 +226,83 @@ describe("«Editar vehículo» en «Más acciones» de la cabecera (paso 4b, UIU
   })
 })
 
-describe("descripción de la cabecera", () => {
-  it("la descripción incluye el contrato después de la faena", () => {
+describe("Identidad del equipo y ubicación", () => {
+  function pendingVehicle(editable: boolean) {
+    const base = ctx(["flota", "mantencion"])
+    return {
+      ...base,
+      canEditVehicle: editable,
+      vehicle: { ...base.vehicle, ownerName: "CHOME", locationPendingConfirmation: true, contractName: "Residuos Santa Fe" },
+    }
+  }
+
+  it("distingue la faena registrada de la ubicación física y sólo ofrece confirmar a quien puede editar", async () => {
+    mocks.ctx.mockResolvedValue(pendingVehicle(false))
+    render(await summaryPage())
+    expect(screen.getByText("Camión · RBYD-98")).toBeDefined()
+    expect(screen.getByText("Faena registrada").nextElementSibling?.textContent).toBe("Santa Fe")
+    expect(screen.getByText("Contrato").nextElementSibling?.textContent).toBe("Residuos Santa Fe")
+    expect(screen.getByText("Propietario").nextElementSibling?.textContent).toBe("CHOME")
+    expect(screen.getByText("Ubicación por confirmar")).toBeDefined()
+    expect(screen.queryByRole("button", { name: "Confirmar ubicación" })).toBeNull()
+  })
+
+  it("requiere confirmación explícita y mantiene a la vista el rechazo por traslado concurrente", async () => {
+    mocks.ctx.mockResolvedValue(pendingVehicle(true))
+    mocks.save.mockResolvedValue({ ok: false, message: "La faena cambió" })
+    render(await summaryPage())
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar ubicación" }))
+    const dialog = screen.getByRole("dialog", { name: "¿Está KA-115 en Santa Fe?" })
+    expect(mocks.save).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sí, confirmar ubicación" }))
+    expect((await within(dialog).findByRole("alert")).textContent).toBe("La faena cambió")
+    expect(mocks.save).toHaveBeenCalledWith({ vehicleId: "veh-1", confirmAtWorksiteId: "ws-1", locationPendingConfirmation: false })
+  })
+
+  it("sin marca pendiente no ofrece confirmar aunque el usuario edite el padrón", async () => {
+    mocks.ctx.mockResolvedValue(ctx(["flota", "mantencion"], ["flota", "mantencion"], true))
+    render(await summaryPage())
+    expect(screen.queryByText("Ubicación por confirmar")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Confirmar ubicación" })).toBeNull()
+  })
+
+  it("oculta la patente de relleno y evita repetir la patente cuando ya es el título", () => {
     const base = ctx(["flota"])
     type Ctx = Parameters<typeof vehicleFichaDescription>[0]
-    const withContract = { ...base, vehicle: { ...base.vehicle, contractName: "Residuos Santa Fe" } } as unknown as Ctx
-    expect(vehicleFichaDescription(withContract)).toBe("Camión · RBYD-98 · Santa Fe · Residuos Santa Fe · Operativo")
-    // Sin contrato (o sin la propiedad) no deja un hueco ni un separador de más.
-    expect(vehicleFichaDescription({ ...base, vehicle: { ...base.vehicle, contractName: null } } as unknown as Ctx)).toBe("Camión · RBYD-98 · Santa Fe · Operativo")
+    expect(vehicleFichaDescription({ ...base, vehicle: { ...base.vehicle, noPlate: true } } as unknown as Ctx)).toBe("Camión · Sin patente")
+    expect(vehicleFichaDescription({ ...base, vehicle: { ...base.vehicle, code: null } } as unknown as Ctx)).toBe("Camión")
+  })
+})
+
+describe("Acciones de los datos faltantes", () => {
+  beforeEach(() => {
+    mocks.ctx.mockResolvedValue(ctx(["flota", "mantencion", "combustible"]))
+    mocks.maintenance.mockResolvedValue({ inPlan: true, status: { state: "sin_lecturas" }, unit: "h", openOrders: null })
+    mocks.documents.mockResolvedValue({ next: null, warningDays: 30 })
+    mocks.fuel.mockResolvedValue({ vehicle: { unit: "liters_per_hour" }, performance: null, pending: { carga: 0, pedido: 0, caso: 0 } })
+  })
+
+  it("en consulta explica la lectura faltante, evita instrucciones de edición y conserva el período de las cargas", async () => {
+    render(await summaryPage({ periodo: "2026-11" }))
+    expect(screen.getByText("Falta la lectura inicial del horómetro.")).toBeDefined()
+    expect(screen.queryByText(/órdenes de trabajo/)).toBeNull()
+    expect(screen.queryByText("Editar plan de mantención")).toBeNull()
+    expect(screen.queryByText("Gestionar vencimientos")).toBeNull()
+    expect(screen.getByRole("link", { name: /Revisar cargas/ })).toHaveAttribute("href", "/flota/veh-1/combustible?periodo=2026-11#cargas")
+  })
+
+  it("lleva al editor del plan y a los vencimientos con los permisos de cada área", async () => {
+    mocks.can.mockReturnValue(true)
+    render(await summaryPage({ periodo: "2026-11" }))
+    expect(screen.getByRole("link", { name: /Editar plan de mantención/ })).toHaveAttribute("href", "/flota/veh-1/mantencion?periodo=2026-11&editar=plan")
+    expect(screen.getByRole("link", { name: /Gestionar vencimientos/ })).toHaveAttribute("href", "/flota/veh-1/flota?periodo=2026-11#documentos")
+  })
+
+  it("enlaza al alta con el vehículo elegido sólo si se puede incorporar", async () => {
+    mocks.can.mockImplementation((_, permission) => permission === "mant:equipment:manage")
+    mocks.maintenance.mockResolvedValue({ inPlan: false, status: null, unit: null, openOrders: null })
+    render(await summaryPage())
+    expect(screen.getByRole("link", { name: /Incorporar a Mantención/ })).toHaveAttribute("href", "/mantencion/equipos/incorporar?vehiculo=veh-1")
+    expect(screen.queryByText("Gestionar vencimientos")).toBeNull()
   })
 })

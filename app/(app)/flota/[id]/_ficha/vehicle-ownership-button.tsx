@@ -3,6 +3,7 @@
 import * as React from "react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -15,6 +16,37 @@ import { loadVehicleOwnershipAction, type VehicleOwnershipPayload } from "./edit
 
 const NONE = "__none__"
 const NEW = "__new__"
+
+/** El aviso confirma sólo la ubicación. El propietario se edita por «Más acciones». */
+export function ConfirmVehicleLocation({ vehicleId, label, worksiteId, worksiteName }: {
+  vehicleId: string
+  label: string
+  worksiteId: string
+  worksiteName: string
+}) {
+  const [open, setOpen] = React.useState(false)
+  const { pending, message, setMessage, run } = useOperation()
+  return (
+    <>
+      <Button size="sm" variant="primary" onClick={() => { setMessage(""); setOpen(true) }}>
+        Confirmar ubicación
+      </Button>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={`¿Está ${label} en ${worksiteName}?`}
+        description="Confirma solo si verificaste que el equipo está en esta faena. Si está en otra, cancela y solicita el traslado."
+        confirmLabel="Sí, confirmar ubicación"
+        loading={pending}
+        error={message}
+        onConfirm={() => run(
+          () => saveVehicleOwnershipAction({ vehicleId, confirmAtWorksiteId: worksiteId, locationPendingConfirmation: false }),
+          (result) => { setOpen(false); toast.success(result.message ?? "Ubicación confirmada.") },
+        )}
+      />
+    </>
+  )
+}
 
 /**
  * Propietario y ubicación de la ficha: el hook devuelve la apertura y el diálogo, para que quien lo abre desde

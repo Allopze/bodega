@@ -26,7 +26,8 @@ import { VehicleExpiries } from "../vehicle-expiries"
 import { VehicleStaysCard } from "./vehicle-stays-card"
 import { VehicleTransfersCard } from "../_faena/vehicle-transfers-card"
 import { openVehicleFichaArea } from "../_ficha/access"
-import { vehicleFichaBreadcrumb, vehicleFichaDescription, VehicleFichaEditAction, VehicleFichaPersonalUseBadge, VehicleFichaOwnership, VehicleFichaTabs } from "../_ficha/ficha-chrome"
+import { FichaAnchor } from "../_ficha/ficha-anchor"
+import { vehicleFichaBreadcrumb, vehicleFichaDescription, VehicleFichaEditAction, VehicleFichaPersonalUseBadge, VehicleFichaIdentity, VehicleFichaTabs } from "../_ficha/ficha-chrome"
 import { VehicleContractCard } from "./vehicle-contract-card"
 import { VehiclePersonalUseCard } from "./vehicle-personal-use-card"
 
@@ -97,9 +98,10 @@ export default async function FlotaVehiclePage({
   return (
     <PageContainer width="workbench">
       <PageHeader title={ctx.label} description={vehicleFichaDescription(ctx)} breadcrumb={vehicleFichaBreadcrumb(ctx, "flota")} actions={<><VehicleFichaPersonalUseBadge periods={personalUsePeriods} />{canTransfer && <TransferButton initialVehicleId={vehicle.id} label="Cambiar faena" title="Cambiar faena" variant="secondary" />}<VehicleFichaEditAction ctx={ctx} /></>} />
-      <VehicleFichaOwnership vehicleId={ctx.vehicle.id} />
       <VehicleFichaEquipmentHold vehicleId={ctx.vehicle.id} session={session} />
+      <VehicleFichaIdentity ctx={ctx} />
       <VehicleFichaTabs ctx={ctx} active="flota" />
+      <FichaAnchor />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Card>
@@ -124,7 +126,7 @@ export default async function FlotaVehiclePage({
         </Card>
 
         {/* Vencimientos, seguro y archivos en una sola tarjeta: eran tres, con «Próximo vencimiento» dicho dos veces. */}
-        <Card id="documentos" className="scroll-mt-4 lg:col-span-2">
+        <Card id="documentos" tabIndex={-1} className="scroll-mt-4 lg:col-span-2">
           <CardHeader className="flex-row items-center justify-between gap-3">
             <CardTitle as="h2" className="text-base">Documentos</CardTitle>
             {can(session, "flota:manage_documents") && <FleetDocumentUpload vehicleId={vehicle.id} />}
@@ -242,7 +244,7 @@ export default async function FlotaVehiclePage({
         today={todayInChile()}
       />
 
-      <Card id="historial-estado" className="scroll-mt-4">
+      <Card id="historial-estado" tabIndex={-1} className="scroll-mt-4">
         <CardHeader><CardTitle as="h2" className="text-base">Historial de estado operacional</CardTitle></CardHeader>
         <CardContent>
           {detail.operationalIntervals.length === 0 ? (

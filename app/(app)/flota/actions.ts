@@ -481,6 +481,8 @@ export async function exportFleetXlsxAction(filters: FleetOverviewFilters = {}) 
 
 const vehicleOwnershipSchema = z.object({
   vehicleId: z.string().trim().min(1).max(64),
+  /** Desde el aviso sólo se confirma la ubicación en esta faena, sin reenviar el propietario. */
+  confirmAtWorksiteId: z.string().trim().min(1).max(64).optional(),
   /** Id de una empresa del catálogo; vacío = sin informar. Se ignora si viene `newOwner`. */
   ownerId: z.string().trim().max(64).nullable().optional(),
   /** Empresa nueva, creada en la misma transacción (o la existente con ese nombre). */
@@ -500,7 +502,10 @@ export async function saveVehicleOwnershipAction(input: VehicleOwnershipInput): 
   catch { return { ok: false, message: "No tienes permiso para editar vehículos." } }
   const parsed = vehicleOwnershipSchema.safeParse(input)
   if (!parsed.success) return { ok: false, message: "Revisa los datos del propietario." }
-  const { vehicleId, ownerId, newOwner, locationPendingConfirmation } = parsed.data
+  const { vehicleId, ownerId, newOwner, locationPendingConfirmation, confirmAtWorksiteId } = parsed.data
+  if (confirmAtWorksiteId && (ownerId !== undefined || newOwner || locationPendingConfirmation)) {
+    return { ok: false, message: "Confirma la ubicación sin cambiar el propietario." }
+  }
   if (newOwner && !isFleetOwnerKind(newOwner.kind)) {
     return { ok: false, message: "Elige el tipo de la empresa nueva.", fieldErrors: { newOwnerKind: ["Elige el tipo de empresa"] } }
   }
@@ -512,18 +517,23 @@ export async function saveVehicleOwnershipAction(input: VehicleOwnershipInput): 
 
     const actor = { userId: session.user.id, email: session.user.email }
     const result = await db.transaction(async (tx) => {
-      let nextOwnerId: string | null = ownerId || null
+      // Sin ownerId, setVehicleOwnershipTx conserva incluso un cambio de propietario concurrente.
+      let nextOwnerId = ownerId === undefined ? undefined : ownerId || null
       if (newOwner) {
         const created = await createFleetOwnerTx(tx, actor, newOwner)
         if (!created.ok) return { ok: false as const, message: created.message, fieldErrors: { newOwnerName: [created.message] } }
         nextOwnerId = created.data.id
       }
-      return setVehicleOwnershipTx(tx, actor, { vehicleId, ownerId: nextOwnerId, locationPendingConfirmation, canAccessWorksite: (worksiteId) => canAccessWorksite(session, worksiteId) })
+      return setVehicleOwnershipTx(tx, actor, {
+        vehicleId, ownerId: nextOwnerId, locationPendingConfirmation,
+        expectedWorksiteId: confirmAtWorksiteId,
+        canAccessWorksite: (worksiteId) => canAccessWorksite(session, worksiteId),
+      })
     })
     if (!result.ok) return result
     revalidatePath("/flota")
     revalidateVehicleFicha(vehicleId)
-    return { ok: true, message: result.message }
+    return { ok: true, message: confirmAtWorksiteId && result.data.changed ? "Ubicación confirmada." : result.message }
   } catch (e) {
     logger.error("[saveVehicleOwnershipAction]", e)
     return { ok: false, message: safeActionMessage(e, "No se pudo guardar el propietario") }

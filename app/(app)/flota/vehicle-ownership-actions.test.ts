@@ -56,6 +56,22 @@ beforeEach(() => {
 })
 
 describe("saveVehicleOwnershipAction", () => {
+  it("la confirmación desde el aviso conserva el propietario y exige la faena que se mostró", async () => {
+    const result = await saveVehicleOwnershipAction({ vehicleId: "veh-1", confirmAtWorksiteId: "w-a", locationPendingConfirmation: false })
+    expect(result).toEqual({ ok: true, message: "Ubicación confirmada." })
+    expect(mocks.setOwnership).toHaveBeenCalledWith({}, expect.anything(), {
+      vehicleId: "veh-1", expectedWorksiteId: "w-a", ownerId: undefined,
+      locationPendingConfirmation: false, canAccessWorksite: expect.any(Function),
+    })
+    expect(mocks.createOwner).not.toHaveBeenCalled()
+  })
+
+  it("no permite mezclar una confirmación de ubicación con una reasignación de propietario", async () => {
+    const result = await saveVehicleOwnershipAction({ ...input, confirmAtWorksiteId: "w-a", locationPendingConfirmation: false })
+    expect(result.ok).toBe(false)
+    expect(mocks.setOwnership).not.toHaveBeenCalled()
+  })
+
   it("sin permiso rechaza y no escribe", async () => {
     mocks.requirePermission.mockRejectedValue(new Error("Forbidden"))
     expect(await saveVehicleOwnershipAction(input)).toMatchObject({ ok: false })

@@ -36,7 +36,8 @@ import { EquipmentLitersChart } from "./equipment-liters-chart-lazy"
 import { EquipmentLoadsTable } from "./equipment-loads-table"
 import { EquipmentPerformanceChart } from "./equipment-performance-chart-lazy"
 import { openVehicleFichaArea } from "../_ficha/access"
-import { vehicleFichaDescription, VehicleFichaEditAction, VehicleFichaPersonalUseBadge, VehicleFichaOwnership, VehicleFichaTabs } from "../_ficha/ficha-chrome"
+import { FichaAnchor } from "../_ficha/ficha-anchor"
+import { vehicleFichaDescription, VehicleFichaEditAction, VehicleFichaPersonalUseBadge, VehicleFichaIdentity, VehicleFichaTabs } from "../_ficha/ficha-chrome"
 import { listPersonalUsePeriods } from "@/lib/services/fleet-personal-use"
 
 export const metadata: Metadata = { title: "Equipo" }
@@ -99,16 +100,16 @@ export default async function FichaEquipoPage({ params, searchParams }: { params
         ]} />}
         actions={<><FuelHeaderActions period={period} /><VehicleFichaPersonalUseBadge periods={personalUsePeriods} /><VehicleFichaEditAction ctx={ctx} /></>}
       />
-      <VehicleFichaOwnership vehicleId={ctx.vehicle.id} />
       <VehicleFichaEquipmentHold vehicleId={ctx.vehicle.id} session={session} />
+      <VehicleFichaIdentity ctx={ctx} />
       <VehicleFichaTabs ctx={ctx} active="combustible" />
+      <FichaAnchor />
       <DegradedDataBanner degraded={degraded} total={sourceCount} />
-      {!vehicle.isActive ? <p className="mb-4"><Badge variant="neutral" size="sm">Equipo inactivo</Badge></p> : null}
 
       <SummaryBar stats={stats} className="mb-8" />
 
       <div className="mb-10 grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <Card id="rendimiento" className="p-6">
+        <Card id="rendimiento" tabIndex={-1} className="scroll-mt-4 p-6">
           <CardHeader className="p-0 pb-3">
             <CardTitle className="text-base">Rendimiento carga a carga</CardTitle>
             <CardDescription>
@@ -137,7 +138,7 @@ export default async function FichaEquipoPage({ params, searchParams }: { params
         <div className="grid content-start gap-6">
           <Card className="p-6" aria-labelledby="pendiente-title">
             <CardHeader className="p-0 pb-3">
-              <CardTitle id="pendiente-title" className="text-base">Pendiente</CardTitle>
+              <CardTitle id="pendiente-title" tabIndex={-1} className="scroll-mt-4 text-base">Pendiente</CardTitle>
               <CardDescription>Cargas por decidir, casos y pedidos de revisión de este equipo.</CardDescription>
             </CardHeader>
             <CardContent className="p-0">
@@ -198,7 +199,7 @@ export default async function FichaEquipoPage({ params, searchParams }: { params
         </section>
       ) : null}
 
-      <section id="cargas" aria-labelledby="cargas-title" className="mb-10 scroll-mt-4">
+      <section id="cargas" tabIndex={-1} aria-labelledby="cargas-title" className="mb-10 scroll-mt-4">
         <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
           <div>
             <h2 id="cargas-title" className="text-h2 text-[var(--color-text)]">Últimas cargas</h2>

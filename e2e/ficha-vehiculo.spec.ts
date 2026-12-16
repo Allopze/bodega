@@ -24,7 +24,7 @@ test.describe("Ficha única del vehículo", () => {
     await login(page)
   })
 
-  test("abre en el Resumen, con una pestaña por área y una línea por área que lleva a su pestaña", async ({ page }) => {
+  test("abre en el Resumen con una pestaña por área y accesos a las tareas del equipo", async ({ page }) => {
     await page.goto(`/flota/${VEHICLE}`)
     const tabs = fichaTabs(page)
     await expect(tabs).toBeVisible()
@@ -32,11 +32,63 @@ test.describe("Ficha única del vehículo", () => {
       await expect(tabs.getByRole("link", { name, exact: true })).toBeVisible()
     }
     await expect(tabs.getByRole("link", { name: "Resumen", exact: true })).toHaveAttribute("aria-current", "page")
-    await expect(page.getByRole("heading", { name: /^Cómo está / })).toBeVisible()
-    await expect(page.getByRole("link", { name: /Ver Mantención/ })).toHaveAttribute("href", `/flota/${VEHICLE}/mantencion`)
-    await expect(page.getByRole("link", { name: /Ver documentos/ })).toHaveAttribute("href", `/flota/${VEHICLE}/flota#documentos`)
+    const summary = page.getByRole("list", { name: "Resumen del equipo" })
+    await expect(summary.getByRole("heading")).toHaveText(["Equipo", "Mantención", "Combustible", "Documentos"])
+    await expect(summary.getByRole("link", { name: /Historial de estado/ })).toHaveAttribute("href", `/flota/${VEHICLE}/flota#historial-estado`)
+    await expect(summary.getByRole("link", { name: /Incorporar a Mantención/ })).toHaveAttribute("href", `/mantencion/equipos/incorporar?vehiculo=${VEHICLE}`)
+    await expect(summary.getByRole("link", { name: /^Documentos/ })).toHaveAttribute("href", `/flota/${VEHICLE}/flota#documentos`)
     // La ficha no tiene una lista que el buscador de la TopBar pueda filtrar.
     await expect(page.getByRole("searchbox", { name: "Filtrar en esta página" })).toHaveCount(0)
+  })
+
+  test("en móvil se puede cancelar y luego confirmar la ubicación sin cambiar la faena", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`/flota/${VEHICLE}`)
+    await fichaTabs(page).waitFor()
+    const trigger = page.getByRole("button", { name: "Confirmar ubicación", exact: true })
+    // En un reintento el equipo de prueba puede seguir marcado.
+    if (!(await trigger.isVisible())) {
+      await page.getByRole("button", { name: "Más acciones", exact: true }).click()
+      await page.getByRole("menuitem", { name: "Propietario y ubicación" }).click()
+      const editor = page.getByRole("dialog", { name: "Propietario y ubicación" })
+      await editor.getByRole("checkbox", { name: "Ubicación por confirmar" }).check()
+      await editor.getByRole("button", { name: "Guardar", exact: true }).click()
+      await expect(editor).toBeHidden()
+    }
+    await trigger.click()
+    const question = page.getByRole("dialog", { name: /¿Está (E2E-01|E2E-FUEL-1) en Faena E2E/ })
+    await question.getByRole("button", { name: "Cancelar" }).click()
+    await expect(question).toBeHidden()
+    await trigger.click()
+    await question.getByRole("button", { name: "Sí, confirmar ubicación" }).click()
+    // Mientras el diálogo está abierto, el disparador queda fuera del árbol accesible.
+    // Espera el cierre tras el guardado antes de comprobar que ya no aparece y recargar.
+    await expect(question).toBeHidden()
+    await expect(trigger).toHaveCount(0)
+    await page.reload()
+    await expect(fichaTabs(page)).toBeVisible()
+    await expect(trigger).toHaveCount(0)
+    await expect(page.getByRole("definition").filter({ hasText: "Faena E2E" })).toBeVisible()
+    const shell = page.locator("[data-shell-scroll]")
+    expect(await shell.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  })
+
+  test("los accesos del resumen llevan el foco a la sección visible incluso al volver a la misma pestaña", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`/flota/${VEHICLE}?periodo=2026-10`)
+    const summary = page.getByRole("list", { name: "Resumen del equipo" })
+    for (const name of [/^Documentos/, /Historial de estado/, /^Combustible/]) {
+      const link = summary.getByRole("link", { name })
+      const href = await link.getAttribute("href")
+      expect(href).toMatch(/#(documentos|historial-estado|cargas|pendiente-title|rendimiento)$/)
+      await link.click()
+      const target = page.locator(new URL(href!, page.url()).hash)
+      await expect(target).toBeFocused()
+      await expect(target).toBeInViewport()
+      await fichaTabs(page).getByRole("link", { name: "Resumen", exact: true }).click()
+      await expect(summary).toBeVisible()
+      await expect(page).toHaveURL(new RegExp(`/flota/${VEHICLE}\\?periodo=2026-10$`))
+    }
   })
 
   test("las pestañas son rutas: cada una se marca activa y ninguna ofrece el buscador de la shell", async ({ page }) => {

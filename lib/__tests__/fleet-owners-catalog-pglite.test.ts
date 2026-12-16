@@ -141,6 +141,24 @@ describe("setFleetOwnerActiveTx", () => {
 })
 
 describe("setVehicleOwnershipTx: faena revalidada bajo bloqueo (FLO-5)", () => {
+  it("sólo confirma la faena mostrada, aunque el usuario vea ambas, y sólo audita la marca", async () => {
+    await setVehicleOwnershipTx(tx, actor, { vehicleId: "v1", locationPendingConfirmation: true })
+    const confirm = (expectedWorksiteId: string) => setVehicleOwnershipTx(tx, actor, {
+      vehicleId: "v1", expectedWorksiteId, locationPendingConfirmation: false, canAccessWorksite: () => true,
+    })
+    const vehicle = () => inMemoryDb.query.fuelVehicles.findFirst({ where: eq(schema.fuelVehicles.id, "v1") })
+    const audits = () => inMemoryDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, "v1"))
+    expect(await confirm("otra-faena")).toMatchObject({ ok: false, message: expect.stringContaining("faena del equipo cambió") })
+    expect(await vehicle()).toMatchObject({ locationPendingConfirmation: true, ownerId: "o-asir", worksiteId: "w1" })
+    expect(await audits()).toHaveLength(1)
+    expect(await confirm("w1")).toMatchObject({ ok: true, data: { changed: true } })
+    expect(await vehicle()).toMatchObject({ locationPendingConfirmation: false, ownerId: "o-asir", worksiteId: "w1" })
+    expect(await confirm("w1")).toMatchObject({ ok: true, data: { changed: false } })
+    const events = await audits()
+    expect(events).toHaveLength(2)
+    expect(events.map((entry) => state(entry.newState))).toContainEqual({ locationPendingConfirmation: false })
+  })
+
   it("rechaza al llamador que ya no ve la faena vigente del equipo y no escribe ni audita", async () => {
     const before = await ownerAudit()
 

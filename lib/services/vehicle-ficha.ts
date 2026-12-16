@@ -2,7 +2,7 @@ import { cache } from "react"
 import { and, asc, eq, gte, isNull, lte, or } from "drizzle-orm"
 import type { Session } from "next-auth"
 import { db } from "@/db"
-import { contractVehicleAssignments, contracts, fuelEquipmentTypes, fuelVehicles, mantBrands, mantEquipmentProfiles, worksites } from "@/db/schema"
+import { contractVehicleAssignments, contracts, fleetOwners, fuelEquipmentTypes, fuelVehicles, mantBrands, mantEquipmentProfiles, worksites } from "@/db/schema"
 import { can, canAccessWorksite, canAny } from "@/lib/auth/can"
 import { VEHICLE_FICHA_AREAS, type VehicleFichaArea, type VehicleFichaTab } from "@/lib/routing/vehicle-ficha"
 import { listVehicleAssignmentHistory, type VehicleAssignmentRow } from "@/lib/services/contracts/assignments"
@@ -53,6 +53,8 @@ export interface VehicleFichaVehicle {
    * Antes cada pestaña leía la suya y un mismo camión decía «Volvo» en una y «VOLVO FH» en otra.
    */
   brand: string | null
+  ownerName: string | null
+  locationPendingConfirmation: boolean
   worksiteId: string
   worksiteName: string
   /**
@@ -100,6 +102,8 @@ const loadFichaVehicle = cache(async (vehicleId: string): Promise<(VehicleFichaV
     plate: fuelVehicles.plate,
     typeName: fuelEquipmentTypes.name,
     fleetBrand: fuelVehicles.brand,
+    ownerName: fleetOwners.name,
+    locationPendingConfirmation: fuelVehicles.locationPendingConfirmation,
     maintenanceBrand: mantBrands.name,
     worksiteId: fuelVehicles.worksiteId,
     worksiteName: worksites.name,
@@ -112,6 +116,7 @@ const loadFichaVehicle = cache(async (vehicleId: string): Promise<(VehicleFichaV
     .from(fuelVehicles)
     .innerJoin(fuelEquipmentTypes, eq(fuelEquipmentTypes.id, fuelVehicles.equipmentTypeId))
     .innerJoin(worksites, eq(worksites.id, fuelVehicles.worksiteId))
+    .leftJoin(fleetOwners, eq(fleetOwners.id, fuelVehicles.ownerId))
     .leftJoin(mantEquipmentProfiles, eq(mantEquipmentProfiles.vehicleId, fuelVehicles.id))
     .leftJoin(mantBrands, eq(mantBrands.id, mantEquipmentProfiles.brandId))
     .leftJoin(contractVehicleAssignments, and(

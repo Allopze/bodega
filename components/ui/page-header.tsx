@@ -15,6 +15,8 @@ interface PageHeaderProps {
   title:       string
   description?: string
   actions?:    React.ReactNode
+  /** Una acción corta junto al título en móvil. Si no cabe, pasa debajo. */
+  inlineMobileActions?: boolean
   headerActions?: React.ReactNode
   breadcrumb?: React.ReactNode | BreadcrumbItem[]
   className?:  string
@@ -30,7 +32,7 @@ interface PageHeaderProps {
   newShortcutHref?: string
 }
 
-export function PageHeader({ title, description, actions, headerActions, breadcrumb, className, eyebrow, newShortcutHref }: PageHeaderProps) {
+export function PageHeader({ title, description, actions, inlineMobileActions, headerActions, breadcrumb, className, eyebrow, newShortcutHref }: PageHeaderProps) {
   const pathname = usePathname()
   const router = useRouter()
   const { setHeader } = useShellHeader()
@@ -79,7 +81,10 @@ export function PageHeader({ title, description, actions, headerActions, breadcr
 
   return (
     <div className={cn("mb-3 pb-2 lg:sr-only", className)}>
-      <div className="flex min-h-[2rem] flex-col gap-4 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
+      <div className={cn(
+        "flex min-h-[2rem] flex-col gap-4 sm:flex-row sm:items-end sm:justify-between sm:gap-6",
+        inlineMobileActions && "max-sm:flex-row max-sm:flex-wrap max-sm:items-center max-sm:justify-between max-sm:gap-2",
+      )}>
         <div className="min-w-0">
           {eyebrow && (
             <p className="text-eyebrow mb-1.5">{eyebrow}</p>
@@ -98,7 +103,7 @@ export function PageHeader({ title, description, actions, headerActions, breadcr
           // propio `<div className="flex items-center gap-2">`. Ese div no
           // envolvía y, a 390 px, la fila se salía del pozo del shell (7 px en
           // /prevencion/pdtp). Se corrige aquí y no página por página.
-          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0 lg:hidden [&>div]:flex-wrap">
+          <div className={cn("flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0 lg:hidden [&>div]:flex-wrap", inlineMobileActions && "max-sm:w-auto")}>
             {actions}
           </div>
         )}

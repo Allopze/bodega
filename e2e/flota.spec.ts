@@ -129,8 +129,8 @@ test.describe("Flota module", () => {
       await page.getByRole("button", { name: "Más acciones", exact: true }).filter({ visible: true }).click()
       await expect(page.getByRole("menuitem", { name: "Dar de baja", exact: true })).toHaveCount(0)
       await page.keyboard.press("Escape")
-      // La cabecera de la ficha lo dice como estado del equipo («Camioneta · … · Dado de baja»).
-      await expect(page.getByText(/ · Dado de baja$/).first()).toBeVisible()
+      // El estado de cabecera se muestra como insignia junto a la faena registrada.
+      await expect(page.getByRole("definition").filter({ hasText: /^Dado de baja$/ })).toBeVisible()
 
       // Reactivar es excepcional y con motivo: el equipo vuelve «Operativo» y la ficha recupera «Dar de baja».
       await page.getByRole("button", { name: "Más acciones", exact: true }).filter({ visible: true }).click()

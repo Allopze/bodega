@@ -174,11 +174,11 @@ const TopBarInner = React.memo(function TopBarInner({
       // izquierda, así que con 56px de alto el título se centraba a 28px —dentro
       // de la curva— y toda la fila quedaba pegada al borde. A 72px el centro
       // cae justo en los 36px del radio y la fila respira por arriba y por abajo.
-      // Móvil no tiene pozo ni curva: se queda en 3.5rem.
+      // A 320 px la marca puede ocupar más de dos líneas. Deja crecer la barra sin recortarla.
       // `min-h` y no `h` en desktop: las acciones ahora envuelven (ver su
       // contenedor) y con alto fijo una segunda fila se montaba sobre el
       // contenido. En el caso normal, una sola fila, mide lo mismo que antes.
-      "flex items-center h-[3.5rem] lg:h-auto lg:min-h-[4.5rem] lg:py-2 gap-3",
+      "flex items-center min-h-[3.5rem] py-1 lg:min-h-[4.5rem] lg:py-2 gap-3",
       // Misma columna que el contenido (`PageContainer`): mismo gutter y mismo
       // tope centrado con `mx-auto`. Con `md:px-6` la ruta y el título empezaban
       // 8 px CSS antes que pestañas y filtros, y en una ventana más ancha que

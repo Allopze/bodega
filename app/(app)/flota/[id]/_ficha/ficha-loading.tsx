@@ -13,6 +13,7 @@ export function VehicleFichaLoading({ children }: { children: React.ReactNode })
   return (
     <PageContainer width="workbench">
       <PageHeader title="Vehículo" breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Vehículos", href: "/flota" }]} />
+      <Skeleton className="mb-3 h-10 w-full max-w-sm" aria-hidden />
       <SectionNavSkeleton tabs={4} />
       <div role="status" aria-label="Cargando la ficha del vehículo">{children}</div>
     </PageContainer>
