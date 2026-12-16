@@ -304,6 +304,19 @@ async function errorDetail(response: Response): Promise<string> {
 
 const isClaudeModel = (model: string) => model.toLowerCase().startsWith("claude-")
 
+/**
+ * Tope de la respuesta, en tokens. El razonamiento cuenta dentro de él: con
+ * 16.000, Claude Sonnet 5.5 con razonamiento máximo gastó todo pensando y no
+ * alcanzó a contestar en 4 de 56 páginas (medido 2026-12-16). Con la API de
+ * Anthropic la lectura va por streaming, así que un tope alto no choca con el
+ * plazo de la conexión: sin streaming, ese plazo corre durante toda la
+ * generación; con streaming, sólo hasta que empiezan a llegar datos.
+ * Command Code sigue sin streaming y con el tope de antes: no se probó si su
+ * servicio acepta streaming ni si sus modelos admiten un tope mayor.
+ */
+const ANTHROPIC_MAX_TOKENS = 64_000
+const COMMANDCODE_MAX_TOKENS = 16_000
+
 function commandCodeClient(apiKey: string): Anthropic {
   // El SDK agrega `/v1/messages` y manda la llave como Bearer, que Command Code acepta en toda ruta.
   return new Anthropic({ apiKey, baseURL: COMMANDCODE_BASE_URL, timeout: READ_TIMEOUT_MS, maxRetries: 1 })
@@ -321,21 +334,23 @@ async function anthropicMessages<T>(
     ...(structured ? { format: { type: "json_schema", schema: task.anthropicSchema as Record<string, unknown> } } : {}),
     ...(config.effort ? { effort: config.effort } : {}),
   }
+  const params: Anthropic.MessageCreateParamsNonStreaming = {
+    model: config.model,
+    max_tokens: config.provider === "anthropic" ? ANTHROPIC_MAX_TOKENS : COMMANDCODE_MAX_TOKENS,
+    ...(Object.keys(outputConfig).length > 0 ? { output_config: outputConfig } : {}),
+    messages: [{
+      role: "user",
+      content: [
+        { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } },
+        { type: "text", text: structured ? task.prompt : task.prompt + task.jsonOnly },
+      ],
+    }],
+  }
   let message: Anthropic.Message
   try {
-    message = await client.messages.create({
-      model: config.model,
-      // Holgado: en los modelos que siempre razonan, el razonamiento cuenta contra este tope.
-      max_tokens: 16000,
-      ...(Object.keys(outputConfig).length > 0 ? { output_config: outputConfig } : {}),
-      messages: [{
-        role: "user",
-        content: [
-          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } },
-          { type: "text", text: structured ? task.prompt : task.prompt + task.jsonOnly },
-        ],
-      }],
-    })
+    message = config.provider === "anthropic"
+      ? await client.messages.stream(params).finalMessage()
+      : await client.messages.create(params)
   } catch (error) {
     throw anthropicError(label, error)
   }
