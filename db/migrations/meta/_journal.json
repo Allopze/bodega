@@ -3018,6 +3018,13 @@
       "when": 1797385316372,
       "tag": "0430_wialon_position_history",
       "breakpoints": true
+    },
+    {
+      "idx": 431,
+      "version": "7",
+      "when": 1797391275061,
+      "tag": "0431_onway_alert_content_hash",
+      "breakpoints": true
     }
   ]
 }

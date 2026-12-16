@@ -74,7 +74,7 @@ test.describe("Indicadores GPS", () => {
     // Sin lecturas en la base E2E no hay rankings: entonces sólo se comprueba que ninguno quedó como lista.
     await expect(page.locator("[data-rank-fill]"), "un ranking quedó como lista de barras HTML").toHaveCount(0)
     // Una imagen con nombre, o un grupo con nombre si sus barras enlazan a la ficha (paso 6).
-    const nombres = /^(Km recorridos por faena|Horas de motor por faena|Equipos con más km recorridos|Equipos con más horas de motor|Equipos con más excesos de velocidad)/
+    const nombres = /^(Km recorridos por faena|Horas de motor por faena|Equipos con más km recorridos|Equipos con más horas de motor|Equipos con más episodios de exceso de velocidad)/
     const rankings = page.getByRole("img", { name: nombres }).or(page.getByRole("group", { name: nombres }))
     for (const ranking of await rankings.all()) {
       await expect(ranking.locator("svg.recharts-surface")).toBeVisible()

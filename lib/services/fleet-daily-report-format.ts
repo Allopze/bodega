@@ -35,10 +35,18 @@ export interface FleetDailyReportSpeedingEpisode {
   alertCount: number
 }
 
+export interface FleetDailyReportPrevious7DayCoverage {
+  coveredDays: number
+  totalDays: number
+  /** Días civiles chilenos excluidos, en formato YYYY-MM-DD. */
+  excludedDays: string[]
+}
+
 export interface FleetDailyReportSpeeding {
   totalEpisodes: number
   totalAlerts: number
-  previous7DayDailyAverage: number
+  previous7DayDailyAverage: number | null
+  previous7DayCoverage: FleetDailyReportPrevious7DayCoverage
   episodes: FleetDailyReportSpeedingEpisode[]
   topVehicles: Array<{ vehicleLabel: string; count: number }>
   topDrivers: Array<{ driverName: string; count: number }>
@@ -144,7 +152,7 @@ function fmtSpeed(value: number | null): string {
 }
 
 function fmtOverLimit(value: number | null): string {
-  return typeof value === "number" && Number.isFinite(value) ? `${fmtNum(value)} km/h` : "—"
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? `${fmtNum(value)} km/h` : "—"
 }
 
 function fmtDistanceKm(value: number): string {
@@ -194,16 +202,53 @@ function reportSubject(model: FleetDailyReportModel): string {
   return `Resumen diario de flota — ${formatDate(model.coverage.reportDay)}`
 }
 
-function coverageNotices(model: FleetDailyReportModel): string[] {
-  const notices = model.coverage.syncRuns
-    .filter((run) => run.status === "partial" || run.status === "failed")
-    .map((run) => `Sincronización de ${providerLabel(run.provider)} con estado ${syncStatusLabel(run.status)}.`)
+function coverageNotices(model: FleetDailyReportModel): {
+  incomplete: string[]
+  advisory: string[]
+} {
+  const incomplete: string[] = []
+  const advisory: string[] = []
+  for (const run of model.coverage.syncRuns) {
+    const message = `Sincronización de ${providerLabel(run.provider)} con estado ${syncStatusLabel(run.status)}.`
+    if (run.status === "failed") incomplete.push(message)
+    else if (run.status === "partial") advisory.push(message)
+  }
   if (!model.coverage.visionlinkSyncRan) {
-    notices.push(model.idle.detail?.sites.length
+    incomplete.push(model.idle.detail?.sites.length
       ? "Falta la sincronización diaria de VisionLink. Los turnos usan telemetría horaria independiente."
       : "Sin dato de ralentí: no corrió la sincronización diaria de VisionLink.")
   }
-  return notices
+  const coverage = model.speeding.previous7DayCoverage
+  if (coverage.coveredDays < coverage.totalDays) {
+    incomplete.push(
+      `Cobertura histórica insuficiente: ${fmtInt(coverage.coveredDays)} de ${fmtInt(coverage.totalDays)} días previos con cobertura completa.`,
+    )
+  }
+  return { incomplete, advisory }
+}
+
+function excludedDaysLabel(coverage: FleetDailyReportPrevious7DayCoverage): string {
+  return coverage.excludedDays.map((day) => formatDate(day)).join(", ")
+}
+
+function speedingAverageHeadline(speeding: FleetDailyReportSpeeding): string {
+  const { previous7DayCoverage: coverage, previous7DayDailyAverage: average } = speeding
+  if (coverage.coveredDays <= 0 || average === null) return "Sin base comparable"
+  if (coverage.coveredDays >= coverage.totalDays) {
+    return `Promedio ${fmtInt(coverage.totalDays)} días: ${fmtDec(average)} episodios/día`
+  }
+  return `Promedio ${fmtInt(coverage.coveredDays)} días con cobertura: ${fmtDec(average)} episodios/día`
+}
+
+function speedingBaselineNote(speeding: FleetDailyReportSpeeding): string | null {
+  const { previous7DayCoverage: coverage } = speeding
+  if (coverage.coveredDays >= coverage.totalDays) return null
+  const excluded = excludedDaysLabel(coverage)
+  const excludedNote = excluded ? ` Días excluidos del promedio: ${excluded}.` : ""
+  if (coverage.coveredDays <= 0 || speeding.previous7DayDailyAverage === null) {
+    return `Sin base comparable: ningún día con cobertura completa.${excludedNote}`
+  }
+  return `Promedio calculado sobre ${fmtInt(coverage.coveredDays)} de ${fmtInt(coverage.totalDays)} días con cobertura.${excludedNote}`
 }
 
 function routeDisclaimer(model: FleetDailyReportModel): string {
@@ -275,7 +320,7 @@ function summaryLine(model: FleetDailyReportModel): string {
     quantity(route.totalDeviations, "aviso de ruta", "avisos de ruta"),
     quantity(operational.gpsSignalLost.length, "equipo sin señal GPS", "equipos sin señal GPS"),
   ]
-  if (coverageNotices(model).length) figures.unshift("Datos incompletos")
+  if (coverageNotices(model).incomplete.length) figures.unshift("Datos incompletos")
   return figures.join(" · ")
 }
 
@@ -308,9 +353,9 @@ function headerHtml(model: FleetDailyReportModel, day: string, showLogo: boolean
   const heading = `<h1 class="report-title" style="margin:20px 0 4px;font:600 28px/1.1 ${FONT_DISPLAY};color:${C.surface};">GPS y ralentí</h1>
     <div class="report-subtitle" style="margin-bottom:20px;font-size:13px;color:${C.primaryTint};">Resumen diario de flota · ${quantity(coverage.activeVehicles, "equipo activo", "equipos activos")}</div>`
   const figures = `<table ${LAYOUT} style="${GRID}"><tr>
-      ${headline("Excesos de velocidad", fmtInt(speeding.totalEpisodes), `Promedio 7 días: ${fmtDec(speeding.previous7DayDailyAverage)} episodios/día`)}
-      ${headline(idle.detail?.sites.length ? "Ralentí de la flota" : "Ralentí VisionLink", pct ?? "Sin dato", idleDetail, true)}
-    </tr></table>`
+    ${headline("Excesos de velocidad", fmtInt(speeding.totalEpisodes), speedingAverageHeadline(speeding))}
+    ${headline(idle.detail?.sites.length ? "Ralentí de la flota" : "Ralentí VisionLink", pct ?? "Sin dato", idleDetail, true)}
+  </tr></table>`
   return `<tr>
     <td class="content-pad" bgcolor="${C.primary}" style="padding:18px 16px 24px;color:${C.surface};border-bottom:4px solid ${C.accent};">
       <table ${LAYOUT} style="${GRID}color:${C.surface};">
@@ -325,15 +370,21 @@ function headerHtml(model: FleetDailyReportModel, day: string, showLogo: boolean
   </tr>`
 }
 
-function summaryHtml(model: FleetDailyReportModel, baseUrl: string): string {
-  const { route, operational } = model
-  const notices = coverageNotices(model)
-  const warnings = notices.length
-    ? `<div class="report-notice" style="padding:12px 16px;margin-top:12px;background-color:${C.warningTint};color:${C.warningInk};font-size:13px;">
-        <strong>Datos incompletos</strong>
+function noticeBlock(title: string, notices: string[], background: string, color: string): string {
+  if (notices.length === 0) return ""
+  return `<div class="report-notice" style="padding:12px 16px;margin-top:12px;background-color:${background};color:${color};font-size:13px;">
+        <strong>${escapeHtml(title)}</strong>
         ${notices.map((notice) => `<div>${escapeHtml(notice)}</div>`).join("")}
       </div>`
-    : ""
+}
+
+function summaryHtml(model: FleetDailyReportModel, baseUrl: string): string {
+  const { route, operational } = model
+  const { incomplete, advisory } = coverageNotices(model)
+  const warnings = [
+    noticeBlock("Datos incompletos", incomplete, C.warningTint, C.warningInk),
+    noticeBlock("Avisos de sincronización", advisory, C.primaryTint, C.primaryInk),
+  ].filter(Boolean).join("")
   const counts = `<table ${LAYOUT} style="${GRID}">
       <tr>
         <td valign="top" style="padding:16px 8px 16px 0;">
@@ -435,7 +486,8 @@ function speedingGrouping(speeding: FleetDailyReportSpeeding): string {
 
 function speedingHtml(speeding: FleetDailyReportSpeeding, day: string) {
   const { episodes, totalEpisodes, topVehicles, topDrivers } = speeding
-  const head = sectionTitle("Excesos de velocidad") + `<p class="report-intro" style="margin:0 0 12px;${META}">${escapeHtml(speedingCoverage(speeding))} ${escapeHtml(speedingGrouping(speeding))}</p>`
+  const baselineNote = speedingBaselineNote(speeding)
+  const head = sectionTitle("Excesos de velocidad") + `<p class="report-intro" style="margin:0 0 12px;${META}">${escapeHtml(speedingCoverage(speeding))} ${escapeHtml(speedingGrouping(speeding))}</p>${baselineNote ? note(baselineNote) : ""}`
   if (!totalEpisodes) return { summary: head + note("Sin excesos de velocidad registrados ayer"), continuation: "" }
 
   const table = (items: FleetDailyReportSpeedingEpisode[], compact = false) =>
@@ -767,6 +819,7 @@ function renderHtml(model: FleetDailyReportModel, baseUrl: string, showLogo: boo
       .report-title { margin:0 0 6px !important; font-size:34px !important; }
       .report-subtitle { margin:0 !important; font-size:15px !important; }
       .report-notice { margin-top:0 !important; }
+      .report-notice + .report-notice { margin-top:8px !important; }
       .report-notice div { display:inline; margin-left:12px; }
       .report-gps { border-bottom:1px solid ${C.border}; }
       .report-intro { min-height:38px; }
@@ -825,7 +878,7 @@ function renderHtml(model: FleetDailyReportModel, baseUrl: string, showLogo: boo
 
 function renderText(model: FleetDailyReportModel, baseUrl: string): string {
   const { coverage: c, speeding: s, route: r, idle, operational: op } = model
-  const notices = coverageNotices(model)
+  const { incomplete, advisory } = coverageNotices(model)
   const disclaimer = routeDisclaimer(model)
   const monitoreoUrl = `${baseUrl}/flota/monitoreo`
   const indicadoresUrl = `${baseUrl}/flota/indicadores`
@@ -834,9 +887,13 @@ function renderText(model: FleetDailyReportModel, baseUrl: string): string {
   lines.push(COMPANY, "GPS y ralentí · Resumen diario de flota")
   lines.push(`Día reportado: ${formatDate(c.reportDay)}`)
   lines.push(summaryLine(model))
-  if (notices.length > 0) {
-    lines.push("Avisos:")
-    for (const notice of notices) lines.push(`- ${notice}`)
+  if (incomplete.length > 0) {
+    lines.push("Datos incompletos:")
+    for (const notice of incomplete) lines.push(`- ${notice}`)
+  }
+  if (advisory.length > 0) {
+    lines.push("Avisos de sincronización:")
+    for (const notice of advisory) lines.push(`- ${notice}`)
   }
   lines.push("")
   lines.push("Enlaces")
@@ -847,7 +904,9 @@ function renderText(model: FleetDailyReportModel, baseUrl: string): string {
   lines.push("Excesos de velocidad")
   lines.push(`- Total del día: ${quantity(s.totalEpisodes, "episodio de exceso", "episodios de exceso")}`)
   lines.push(`- Alertas OnWay: ${quantity(s.totalAlerts, "alerta", "alertas")}`)
-  lines.push(`- Promedio diario de los 7 días previos: ${fmtDec(s.previous7DayDailyAverage)} episodios/día`)
+  lines.push(`- ${speedingAverageHeadline(s)}`)
+  const baselineNote = speedingBaselineNote(s)
+  if (baselineNote) lines.push(`- ${baselineNote}`)
   lines.push(speedingCoverage(s))
   lines.push(speedingGrouping(s))
   if (s.totalEpisodes === 0) {

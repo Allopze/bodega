@@ -1,13 +1,14 @@
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
-import { eq } from "drizzle-orm"
+import { and, eq, gte, lt } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/pglite"
 import { beforeAll, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import type { DB } from "@/db"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { renderFleetDailyReport } from "./fleet-daily-report-format"
-import { chileDayStartInstant, formatDate } from "@/lib/utils"
+import { ONWAY_EXPECTED_CRON_RUNS_PER_DAY } from "@/lib/fleet/sync-coverage"
+import { addDaysToPlainDate, chileDayStartInstant, formatDate } from "@/lib/utils"
 
 /**
  * Informe diario de flota (`runFleetDailyReport` / `buildFleetDailyReportModel`):
@@ -37,6 +38,10 @@ const { buildFleetDailyReportModel, runFleetDailyReport } = await import("./flee
 
 const NOW = new Date("2026-12-15T10:00:00.000Z") // 07:00 America/Santiago
 const REPORT_DAY = "2026-12-14"
+const PREVIOUS_COVERAGE_DAYS = Array.from({ length: 7 }, (_, index) =>
+  addDaysToPlainDate(REPORT_DAY, index - 7),
+)
+const COVERAGE_RUN_STATUS = "partial"
 
 const WS_A = "ws-report-a"
 const WS_B = "ws-report-b"
@@ -81,6 +86,32 @@ function atChile(day: string, hours: number, minutes = 0): string {
   return new Date(
     Date.parse(chileDayStartInstant(day)) + (hours * 60 + minutes) * 60_000,
   ).toISOString()
+}
+
+function coverageRunRowsForDay(day: string): Array<typeof schema.fleetGpsSyncRuns.$inferInsert> {
+  return Array.from({ length: ONWAY_EXPECTED_CRON_RUNS_PER_DAY }, (_, index) => {
+    const startedAt = atChile(day, Math.floor(index / 12), (index % 12) * 5)
+    return {
+      id: `run-cov-${day}-${String(index).padStart(3, "0")}`,
+      provider: "onway" as const,
+      trigger: "cron" as const,
+      status: COVERAGE_RUN_STATUS,
+      startedAt,
+      finishedAt: new Date(Date.parse(startedAt) + 30_000).toISOString(),
+    }
+  })
+}
+
+async function setCoverageDayStatus(day: string, status: string) {
+  await testDb
+    .update(schema.fleetGpsSyncRuns)
+    .set({ status })
+    .where(and(
+      eq(schema.fleetGpsSyncRuns.provider, "onway"),
+      eq(schema.fleetGpsSyncRuns.trigger, "cron"),
+      gte(schema.fleetGpsSyncRuns.startedAt, chileDayStartInstant(day)),
+      lt(schema.fleetGpsSyncRuns.startedAt, chileDayStartInstant(addDaysToPlainDate(day, 1))),
+    ))
 }
 
 function hasLabel(labels: readonly string[], code: string): boolean {
@@ -344,6 +375,11 @@ beforeAll(async () => {
       finishedAt: RUN_WIALON_FINISHED,
     },
   ])
+  // 288 corridas cron completadas (`partial`) por cada uno de los 7 días previos:
+  // así todos los días quedan cubiertos sobre el umbral del 50 % (144).
+  for (const day of PREVIOUS_COVERAGE_DAYS) {
+    await testDb.insert(schema.fleetGpsSyncRuns).values(coverageRunRowsForDay(day))
+  }
 
   await testDb.insert(schema.fleetGpsDeviceLinks).values([
     {
@@ -503,7 +539,8 @@ beforeAll(async () => {
       { speedKph: 90 },
     ),
   ]
-  // 7 excesos repartidos en los 7 días previos (D-7..D-1) → promedio diario = 1.
+  // Un episodio por cada uno de los 7 días previos (D-7..D-1) → promedio diario = 1.
+  // El día con dos alertas a 2 min (offset 3) sigue siendo un solo episodio (hueco ≤5 min).
   for (let offset = 7; offset >= 1; offset -= 1) {
     const day = new Date(Date.parse(`${REPORT_DAY}T00:00:00Z`) - offset * 86_400_000)
       .toISOString()
@@ -719,6 +756,11 @@ describe("buildFleetDailyReportModel", () => {
     expect(speeding.totalAlerts).toBe(4)
     expect(speeding.episodes).toHaveLength(2)
     expect(speeding.previous7DayDailyAverage).toBeCloseTo(1, 5)
+    expect(speeding.previous7DayCoverage).toEqual({
+      coveredDays: 7,
+      totalDays: 7,
+      excludedDays: [],
+    })
     expect(speeding.coveredVehicles).toBe(3)
     expect(speeding.totalActiveVehicles).toBe(4)
     expect(speeding.uncoveredVehicles).toBe(1)
@@ -867,6 +909,87 @@ describe("buildFleetDailyReportModel", () => {
     expect(op.totalActiveVehicles).toBe(4)
   })
 
+  it("excluye del promedio los días previos sin cobertura suficiente", async () => {
+    const excludedDay = "2026-12-11"
+    const extraAlert = gpsAlert(
+      V1,
+      WS_A,
+      atChile(excludedDay, 14),
+      "El dispositivo KA-1 ha excedido la velocidad en segmento vial, límite de 50 km/h.",
+      { speedKph: 65 },
+    )
+    await testDb.insert(schema.fleetGpsAlerts).values(extraAlert)
+    await setCoverageDayStatus(excludedDay, "failed")
+    try {
+      const model = await buildFleetDailyReportModel({ now: NOW })
+      expect(model.speeding.previous7DayCoverage).toEqual({
+        coveredDays: 6,
+        totalDays: 7,
+        excludedDays: [excludedDay],
+      })
+      expect(model.speeding.previous7DayDailyAverage).toBeCloseTo(1, 5)
+      const { html, text } = renderFleetDailyReport(model, "https://app.chome.cl")
+      for (const output of [html, text]) {
+        expect(output).toContain("Promedio 6 días con cobertura: 1,0 episodios/día")
+        expect(output).toContain(`Días excluidos del promedio: ${formatDate(excludedDay)}`)
+        expect(output).toContain("Datos incompletos")
+      }
+    } finally {
+      await testDb.delete(schema.fleetGpsAlerts).where(eq(schema.fleetGpsAlerts.id, extraAlert.id))
+      await setCoverageDayStatus(excludedDay, COVERAGE_RUN_STATUS)
+    }
+  })
+
+  it("deja el promedio en null cuando ningún día previo tiene cobertura", async () => {
+    for (const day of PREVIOUS_COVERAGE_DAYS) await setCoverageDayStatus(day, "failed")
+    try {
+      const model = await buildFleetDailyReportModel({ now: NOW })
+      expect(model.speeding.previous7DayDailyAverage).toBeNull()
+      expect(model.speeding.previous7DayCoverage).toEqual({
+        coveredDays: 0,
+        totalDays: 7,
+        excludedDays: PREVIOUS_COVERAGE_DAYS,
+      })
+      const { html, text } = renderFleetDailyReport(model, "https://app.chome.cl")
+      for (const output of [html, text]) {
+        expect(output).toContain("Sin base comparable: ningún día con cobertura completa")
+        expect(output).toContain("Sin base comparable")
+        expect(output).toContain("Datos incompletos")
+        expect(output).toContain("Cobertura histórica insuficiente: 0 de 7 días previos con cobertura completa.")
+      }
+      expect(html).not.toContain("NaN")
+    } finally {
+      for (const day of PREVIOUS_COVERAGE_DAYS) {
+        await setCoverageDayStatus(day, COVERAGE_RUN_STATUS)
+      }
+    }
+  })
+
+  it("trata la velocidad igual al límite como ausencia de exceso numérico", async () => {
+    const equalLimitAlert = gpsAlert(
+      V2,
+      WS_B,
+      atChile(REPORT_DAY, 11),
+      "El dispositivo KB-2 ha excedido la velocidad en segmento vial, límite de 50 km/h.",
+      { speedKph: 50 },
+    )
+    await testDb.insert(schema.fleetGpsAlerts).values(equalLimitAlert)
+    try {
+      const model = await buildFleetDailyReportModel({ now: NOW })
+      const episode = model.speeding.episodes.find(
+        (item) => Date.parse(item.startedAt) === Date.parse(atChile(REPORT_DAY, 11)),
+      )
+      expect(episode).toBeDefined()
+      expect(episode!.overLimitKph).toBeNull()
+      const { html, text } = renderFleetDailyReport(model, "https://app.chome.cl")
+      expect(html).toContain("Velocidad máxima 50 km/h · Límite 50 km/h")
+      expect(text).toContain("Exceso máximo: —")
+      expect(text).not.toContain("Exceso máximo: 0")
+    } finally {
+      await testDb.delete(schema.fleetGpsAlerts).where(eq(schema.fleetGpsAlerts.id, equalLimitAlert.id))
+    }
+  })
+
   it("conserva litros diarios sin atribuir cero horas cuando solo se conoce el motor encendido", async () => {
     const model = await buildFleetDailyReportModel({ now: NOW })
     const equipment = model.idle.detail!.sites[0]!.equipment
@@ -980,6 +1103,9 @@ describe("runFleetDailyReport", () => {
     expect(message.html).toContain("KA-1")
     for (const part of [message.html, message.text]) {
       expect(part).toContain("Servicios Industriales Chome")
+      expect(part).toContain("Promedio 7 días: 1,0 episodios/día")
+      expect(part).not.toContain("Datos incompletos")
+      expect(part).toContain("Avisos de sincronización")
       expect(part).toContain("El Salto, Viña del Mar")
       expect(part).toContain("https://www.google.com/maps?q=-33.041,-71.5")
       expect(part).toContain("Revisar turnos del 14-12-2026")
