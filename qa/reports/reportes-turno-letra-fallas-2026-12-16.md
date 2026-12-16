@@ -83,13 +83,38 @@ Montaje:
 | Teléfono (390 px) | Cola y revisión sin desborde horizontal |
 | Consola y red | Sin errores de consola ni respuestas ≥ 400 |
 
+## Medición con Claude Opus 5.5 (autorizada por el usuario)
+
+- **Montaje:** las 56 páginas por el mismo camino que la app (`prepareDetail` →
+  `transcribeDetailMosaic`), con la llave del `.env.local` cargada sin leerla. Se comparó contra
+  una transcripción hecha a mano antes de ver las respuestas.
+- **Qué se mandó:** sólo los mosaicos del detalle: bloque del operador y el área, control de
+  mantención, observaciones y solucionado.
+- **Resultado** (historial de la faena simulado con las otras páginas):
+  - Operador: 47 bien, 3 casi, 4 mal y 2 vacíos bien. «Casi» incluye la misma persona con el
+    apellido completo.
+  - Área: 46 bien, 1 casi, 0 mal y 9 vacíos bien.
+  - Control: 14/14, sin inventados ni omitidos. Hubo 5 dudosos también para una persona.
+  - Observaciones: presencia 56/56 y similitud media 0,981.
+  - Solucionado: 2/2.
+- **Las fallas:** el cruce sacó las 42 filas en falla esperadas y 1 de más, por un renglón mal
+  leído. Los términos se ajustaron con estas mismas páginas, así que la cifra es optimista para
+  frases nuevas.
+- **Primera pasada:** sin corregir ortografía, el modelo copiaba las faltas y el cruce coincidía
+  en 41/56. Se cambió el texto de la consulta para corregir lo libre (no nombres ni números), y el
+  cruce pasó a tolerar una letra en raíces de 6 o más.
+- **Ajuste a lo ya usado en la faena:** nombre de pila + inicial del apellido + inicial final, o
+  el mismo apellido. Áreas con hasta 40 % de ediciones si los números coinciden.
+- **Tiempo y costo:** 91 s las 56 páginas con 4 en paralelo (3 a 11 s cada una). Unos US$1,25 por
+  pasada (≈US$0,02 por página). Se hicieron dos pasadas.
+
 ## Pendiente y riesgos
 
-- **El detalle no se midió con un modelo real.** No se probó con el Qwen3-VL-2B local ni con
-  Claude: la verificación usó transcripciones correctas. El encabezado se midió el 2026-12-10, el
-  detalle no. Con el 2B local, el texto libre de observaciones y los nombres pueden llegar con
-  errores. Todo llega como propuesta con «Leído del papel: confírmalo con la foto», pero conviene
-  medir con las primeras páginas.
+- **El detalle no se midió con el modelo local (Qwen3-VL-2B).** Con Claude se midió arriba. Con el
+  2B local, el texto libre y los nombres pueden llegar con más errores. Todo llega como propuesta
+  con «Leído del papel: confírmalo con la foto».
+- El encabezado no se volvió a medir con Claude: sus reglas se calibraron con el modelo local el
+  2026-12-10.
 - Son **dos consultas por página**. Con el lector local, el tiempo de lectura casi se duplica; con
   un proveedor externo, el costo también. Con proveedor externo ahora sale el nombre del
   operador; el diálogo «Lector de letra» y `docs/deploy/LECTOR_MANUSCRITO.md` lo dicen.

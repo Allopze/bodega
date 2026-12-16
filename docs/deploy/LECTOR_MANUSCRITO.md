@@ -215,10 +215,45 @@ corresponden al tipo del equipo. La regla es la de la plantilla v03, y rige
 aunque la versión aprobada sea la v02. El acoplado se pliega si el papel no lo
 trae.
 
-**El detalle no se midió contra transcripciones**, como sí se hizo con el
-encabezado. Antes de confiar en él con un modelo, compara las primeras páginas
-con la foto. Cada lectura guarda `provider`, `model` y la versión del recorte
-(`DETAIL_READER_VERSION`).
+### Lo medido del detalle (2026-12-16, Claude Opus 5.5)
+
+Se leyeron las 56 páginas reales con la API de Anthropic, por el mismo camino
+que la app, con el razonamiento del modelo. El resultado se comparó con una
+transcripción hecha a mano antes de ver la respuesta. Para el ajuste del
+operador y del área se usó como historial de la faena lo que traen las otras
+páginas, igual que harán los reportes ya registrados.
+
+| Campo | Bien | Casi | Mal | Vacío y bien |
+| --- | --- | --- | --- | --- |
+| Operador | 47 | 3 | 4 | 2 |
+| Área de trabajo | 46 | 1 | 0 | 9 |
+
+- **Operador:** «casi» incluye una diferencia de dos letras o menos y un caso
+  con la misma persona escrita con el apellido completo. Los 4 mal son
+  apellidos mal leídos en letra muy desordenada (otro apellido u otra inicial).
+  No se ajustan a propósito: otra inicial puede ser otra persona.
+- **Control de mantención:** 14 de 14 valores bien, ninguno inventado ni
+  omitido. Otros 5 son dudosos también para una persona y no se contaron
+  (un «61» que puede ser «81», un visto en una casilla de hora).
+- **Observaciones:** las 37 con texto se leyeron y las 19 vacías quedaron
+  vacías. Similitud media con la transcripción: 0,981 (33 de 37 sobre 0,95).
+- **Solucionado:** 2 de 2.
+- **Las fallas:** el cruce con las filas sacó las 42 filas en falla que dicen
+  las observaciones y una de más. La de más viene de un renglón muy desordenado
+  que el modelo leyó como otra cosa. Los términos del cruce se ajustaron con
+  estas mismas páginas, así que con frases nuevas puede rendir menos.
+- **Tiempo y costo:** de 3 a 11 s por página, 91 s las 56 con 4 en paralelo.
+  Unos US$1,25 las 56 páginas (≈US$0,02 por página) sólo por el detalle.
+
+En la primera pasada el texto pedía transcribir sin corregir. El modelo
+copiaba las faltas del papel («parabriza», «paribrisas no fuciona», «Código
+Fallo»), y el cruce coincidía sólo en 41 de 56 páginas. Ahora se pide corregir
+la ortografía evidente de lo libre, sin tocar nombres ni números, y el cruce
+tolera una letra en las raíces largas: coincide en 55 de 56.
+
+**El detalle no se midió con el modelo local (Qwen3-VL-2B).** Antes de confiar
+en él con ese modelo, compara las primeras páginas con la foto. Cada lectura
+guarda `provider`, `model` y la versión del recorte (`DETAIL_READER_VERSION`).
 
 ## Variables
 

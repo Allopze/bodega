@@ -167,6 +167,67 @@ export function snapText(value: string | null, known: readonly string[]): string
   return best.distance <= Math.max(1, Math.floor(key.length * 0.2)) ? best.text : value
 }
 
+/** El candidato con menor distancia, si le gana al segundo (de otra clave) por al menos `margin` ediciones. */
+function clearBest(key: string, candidates: readonly string[], margin: number): { text: string; distance: number } | null {
+  const scored = candidates
+    .map((text) => ({ text, key: textKey(text) }))
+    .filter((entry) => entry.key)
+    .map((entry) => ({ ...entry, distance: levenshtein(key, entry.key) }))
+    .sort((a, b) => a.distance - b.distance)
+  const [best] = scored
+  if (!best) return null
+  const second = scored.find((entry) => entry.key !== best.key)
+  return second && second.distance - best.distance < margin ? null : best
+}
+
+/**
+ * El nombre del operador ajustado a uno ya registrado en la faena. Primero como
+ * cualquier texto (hasta un 20 % de ediciones). Si no calza, la letra de un
+ * apellido suele llegar mal leída («Javier Garrido C.» por «Javier Garcés C.»):
+ * se acepta el registrado con el mismo nombre de pila, la misma inicial del
+ * apellido y la misma inicial final, o con el mismo apellido aunque falle el
+ * nombre («Danilo Garcés C.»). Siempre que le gane claro al segundo. Un
+ * apellido con otra inicial es otra persona: no se ajusta.
+ */
+export function snapName(value: string | null, known: readonly string[]): string | null {
+  if (value == null) return null
+  const direct = snapText(value, known)
+  if (direct !== value || known.length === 0) return direct
+  const tokens = textKey(value).split(" ")
+  if (tokens.length < 2) return value
+  const [first, second] = tokens as [string, string]
+  const rest = tokens.slice(1).join(" ")
+  const last = tokens[tokens.length - 1]!
+  const eligible = known.filter((candidate) => {
+    const parts = textKey(candidate).split(" ")
+    if (parts.length < 2) return false
+    const candidateRest = parts.slice(1).join(" ")
+    const sameSurname = levenshtein(rest, candidateRest) <= Math.max(1, Math.floor(candidateRest.length * 0.25))
+    const sameShape = levenshtein(parts[0]!, first) <= 1
+      && parts[1]![0] === second[0]
+      && parts[parts.length - 1]![0] === last[0]
+    return sameSurname || sameShape
+  })
+  return clearBest(textKey(value), eligible, 2)?.text ?? value
+}
+
+/**
+ * El área ajustada a una ya registrada en la faena: hasta un 40 % de ediciones
+ * («Tranque sal» → «Transversal»), si le gana claro a la segunda y los números
+ * coinciden («Patio 2» nunca pasa a «Patio 1»).
+ */
+export function snapArea(value: string | null, known: readonly string[]): string | null {
+  if (value == null) return null
+  const key = textKey(value)
+  const digits = (text: string) => text.replace(/\D/g, "")
+  const eligible = known.filter((candidate) => digits(textKey(candidate)) === digits(key))
+  const direct = snapText(value, eligible)
+  if (direct !== value) return direct
+  const best = clearBest(key, eligible, 2)
+  if (!best) return value
+  return best.distance <= Math.floor(Math.max(key.length, textKey(best.text).length) * 0.4) ? best.text : value
+}
+
 /** Unidades que se escriben junto al número («34 lts», «120 hrs») y que no son dígitos confundidos. */
 const UNIT_WORDS = /\b(?:litros?|lts?|hrs?|horas?|kms?|km|l|h)\b\.?/gi
 
@@ -250,8 +311,8 @@ export function suggestFromDetail(read: Pick<PaperDetailRead, "raw" | "ink">, co
     if (value != null) controlMantencion[field] = value
   }
   return {
-    operador: snapText(normPersonName(gated.operador), context.operators),
-    area: snapText(normArea(gated.area), context.areas),
+    operador: snapName(normPersonName(gated.operador), context.operators),
+    area: snapArea(normArea(gated.area), context.areas),
     controlMantencion,
     observaciones: normFreeText(gated.observaciones),
     solucionado: normFreeText(gated.solucionado),
@@ -269,7 +330,8 @@ export function suggestFromDetail(read: Pick<PaperDetailRead, "raw" | "ink">, co
  * en las observaciones.
  */
 const ROW_TERMS: readonly { itemId: string; terms: readonly string[]; weak?: readonly string[]; unless?: readonly string[] }[] = [
-  { itemId: "luces", terms: ["luz", "luces", "foco*", "ampollet*", "faro*"] },
+  // «Luz del check prendida» es el tablero, no las luces del equipo.
+  { itemId: "luces", terms: ["foco*", "ampollet*", "faro*"], weak: ["luz", "luces"], unless: ["check", "testigo*", "tablero*", "indicador*"] },
   { itemId: "baliza", terms: ["baliza*", "circulina*"] },
   { itemId: "bocina", terms: ["bocina*"] },
   { itemId: "alarma_retroceso", terms: ["alarma*", "retroceso"] },
@@ -284,13 +346,28 @@ const ROW_TERMS: readonly { itemId: string; terms: readonly string[]; weak?: rea
     unless: ["freno de mano", "freno mano", "estacionamiento", "luz de freno", "luces de freno", "luz freno", "luces freno"],
   },
   { itemId: "freno_estacionamiento", terms: ["freno de mano", "freno mano", "estacionamiento"] },
-  { itemId: "estado_carroceria", terms: ["carroceria*", "vidrio*", "parabrisa*", "puerta*", "cabina*", "abolladura*", "ventana*"] },
+  // El techo y los vidrios son de la cabina. «Limpia parabrisas» no: es el limpiador, que no tiene fila.
+  {
+    itemId: "estado_carroceria",
+    terms: ["carroceria*", "vidrio*", "techo*", "puerta*", "cabina*", "abolladura*", "ventana*"],
+    weak: ["parabrisa*"],
+    unless: ["limpia*", "limpiaparabrisa*"],
+  },
   { itemId: "neumaticos_llantas", terms: ["neumatic*", "llanta*", "pinchaz*", "pinchad*"], weak: ["rueda*", "goma*"], unless: ["perno*", "tuerca*"] },
   { itemId: "nivel_agua", terms: ["agua", "refrigerante*", "radiador*"] },
   { itemId: "nivel_aceite_motor", terms: ["aceite motor", "aceite de motor", "aceite del motor"] },
-  { itemId: "nivel_aceite_hidraulico", terms: ["hidraulic*"] },
+  // «Cilindro hidráulico con juego» es el cilindro, no el nivel del aceite.
+  {
+    itemId: "nivel_aceite_hidraulico",
+    terms: ["aceite hidraulic*", "nivel hidraulic*", "nivel de aceite hidraulic*"],
+    weak: ["hidraulic*"],
+    unless: ["cilindro*", "manguera*", "piston*", "bomba*", "gato*", "fuga*", "juego*"],
+  },
   { itemId: "extintor", terms: ["extintor*", "extinguidor*"] },
-  { itemId: "tableros_instrumentos", terms: ["tablero*", "instrumento*", "testigo*", "indicador*", "pantalla*", "codigo de falla", "codigo falla", "cod falla", "check"] },
+  {
+    itemId: "tableros_instrumentos",
+    terms: ["tablero*", "instrumento*", "testigo*", "indicador*", "pantalla*", "codigo de falla", "codigo falla", "codigo de fallo", "codigo fallo", "cod falla", "check"],
+  },
   { itemId: "direccion", terms: ["direccion*", "volante*"] },
   { itemId: "estado_asiento", terms: ["asiento*"] },
   { itemId: "pernos_tuercas_rueda", terms: ["perno*", "tuerca*"] },
@@ -304,18 +381,45 @@ const ROW_TERMS: readonly { itemId: string; terms: readonly string[]; weak?: rea
 
 /** Lo que dice que algo está mal, no sólo que se revisó. */
 const FAILURE_TERMS: readonly string[] = [
-  "mal", "malo*", "mala*", "falla*", "fallando", "averia*", "averiad*", "defectuos*", "deficiente*",
+  "mal", "malo*", "mala*", "falla*", "fallo*", "fallando", "averia*", "averiad*", "defectuos*", "deficiente*",
   "no funciona*", "no enciende*", "no prende*", "no suena*", "no anda*", "no marca*", "no tiene", "sin funcionar",
-  "roto*", "rota*", "quebrad*", "trizad*", "cortad*", "reventad*", "danad*", "dano*",
-  "falta*", "fuga*", "gotea*", "pierde*", "bota*", "suelt*", "desgast*", "holgur*", "holgad*",
+  "roto*", "rota*", "quebrad*", "trizad*", "cortad*", "reventad*", "danad*", "dano*", "despegad*", "quemad*",
+  "falta*", "fuga*", "gotea*", "pierde*", "bota*", "suelt*", "desgast*", "gastad*", "holgur*", "holgad*",
   "bajo", "baja", "pinchad*", "pinchaz*", "debil*", "problema*", "dificultad*", "cuesta", "ruido*", "recalienta*",
+  // Una luz de «check» sólo se anota cuando está encendida: es un aviso de falla.
+  "check",
 ]
 
 /** Frases que niegan una falla («sin fallas», «no presenta problemas»): se quitan antes de buscar las de arriba. */
 const NO_FAILURE = /\b(?:sin|no presenta|no tiene|no hay) (?:fallas?|problemas?|novedad(?:es)?|danos?)\b/g
 
+/**
+ * Raíces desde las cuales se tolera una letra de diferencia: lo escrito a mano
+ * llega con faltas («parabriza», «trisado», «paribrisas no fuciona»), y el lector
+ * lo transcribe tal cual. Con raíces más cortas la tolerancia confunde palabras
+ * distintas («motor» con «rotor», «barra» con «garra»).
+ */
+const FUZZY_FROM = 6
+
+function wordMatches(word: string, termWord: string, prefix: boolean): boolean {
+  if (prefix ? word.startsWith(termWord) : word === termWord) return true
+  if (termWord.length < FUZZY_FROM) return false
+  if (!prefix) return levenshtein(word, termWord) <= 1
+  for (const length of [termWord.length - 1, termWord.length, termWord.length + 1]) {
+    if (word.length >= length && levenshtein(word.slice(0, length), termWord) <= 1) return true
+  }
+  return false
+}
+
+/** ¿El trozo (clave con espacios a los lados) trae el término? Varias palabras van seguidas; el `*` vale en la última. */
 function hasTerm(paddedKey: string, term: string): boolean {
-  return term.endsWith("*") ? paddedKey.includes(` ${term.slice(0, -1)}`) : paddedKey.includes(` ${term} `)
+  const prefix = term.endsWith("*")
+  const termWords = (prefix ? term.slice(0, -1) : term).split(" ")
+  const words = paddedKey.trim().split(" ")
+  for (let start = 0; start + termWords.length <= words.length; start++) {
+    if (termWords.every((termWord, index) => wordMatches(words[start + index]!, termWord, prefix && index === termWords.length - 1))) return true
+  }
+  return false
 }
 
 /**

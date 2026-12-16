@@ -18,6 +18,8 @@ import {
   normPersonName,
   observationComment,
   observationsByRow,
+  snapArea,
+  snapName,
   snapText,
   splitObservations,
   suggestFromDetail,
@@ -79,6 +81,26 @@ describe("normalización", () => {
     expect(normFreeText("  Bocina   no funciona \n\n alarma mala ")).toBe("Bocina no funciona\nalarma mala")
     expect(normFreeText("null")).toBeNull()
     expect(normFreeText("x".repeat(3000))?.length).toBe(2000)
+  })
+
+  it("el operador se ajusta al registrado cuando falla la letra de un apellido, nunca a otra persona", () => {
+    const known = ["Javier Garcés C.", "Javier Garcés Contreras", "Luis Montanares", "Luis Montanares S.", "Juan Avendaño L"]
+    expect(snapName("Javier Garrido C.", known)).toBe("Javier Garcés C.")
+    expect(snapName("Danilo Garcés C.", known)).toBe("Javier Garcés C.")
+    expect(snapName("Luis Montalvara", known)).toBe("Luis Montanares")
+    // Otra inicial de apellido es otra persona: queda como se leyó.
+    expect(snapName("Luis Orellana S.", known)).toBe("Luis Orellana S.")
+    expect(snapName("Pedro Soto", known)).toBe("Pedro Soto")
+    expect(snapName("Javier Garces", [])).toBe("Javier Garces")
+  })
+
+  it("el área se ajusta con más holgura, pero no si cambian los números", () => {
+    const known = ["Transversal", "Transversal Planta", "General Planta", "Planta en general", "CMPC"]
+    expect(snapArea("Tranque sal", known)).toBe("Transversal")
+    expect(snapArea("Gemomi planta", known)).toBe("General Planta")
+    expect(snapArea("Plata en general", known)).toBe("Planta en general")
+    expect(snapArea("Bodega", known)).toBe("Bodega")
+    expect(snapArea("Patio 2", ["Patio 1"])).toBe("Patio 2")
   })
 
   it("ajusta a lo conocido con pocas ediciones y deja el valor si dos empatan o ninguno calza", () => {
@@ -177,9 +199,38 @@ describe("las fallas en las observaciones", () => {
     expect(matchObservationRows("Nivel de aceite bajo")).toEqual([])
   })
 
+  it("tolera las faltas del papel, que el lector transcribe tal cual (medido 2026-12-16 con Claude)", () => {
+    expect(matchObservationRows("Máquina con parabriza trizado")).toEqual([
+      { itemId: "estado_carroceria", fragment: "Máquina con parabriza trizado", failure: true },
+    ])
+    expect(matchObservationRows("Vidrio parabrisa trisado").map((match) => match.failure)).toEqual([true])
+    expect(matchObservationRows("Vidrio trizdo lado izquierdo")[0]).toMatchObject({ itemId: "estado_carroceria", failure: true })
+    expect(matchObservationRows("Código Fallo tablero = 522736-4")).toEqual([
+      { itemId: "tableros_instrumentos", fragment: "Código Fallo tablero = 522736-4", failure: true },
+    ])
+    // La tolerancia es sólo en raíces largas: «motor» no es «rotor» ni «barra» es «garra».
+    expect(matchObservationRows("Problemas de motor, barra suelta")).toEqual([])
+  })
+
+  it("con las frases que se repiten en los papeles de las grúas", () => {
+    const rows = (text: string) => matchObservationRows(text).map((match) => `${match.itemId}${match.failure ? "!" : ""}`)
+    // El limpiaparabrisas no tiene fila: no es la carrocería.
+    expect(rows("limpia parabriza malo")).toEqual([])
+    expect(rows("Limpia paribrisas no fuciona")).toEqual([])
+    // El cilindro hidráulico tampoco es el nivel de aceite; con fugas sí es una fuga.
+    expect(rows("Cilindro hidráulico con juego")).toEqual([])
+    expect(rows("Cilindro hidráulico con fugas")).toEqual(["fuga_aceite_frenos!"])
+    expect(rows("neumáticos gastado")).toEqual(["neumaticos_llantas!"])
+    expect(rows("techo de máquina en mal estado se gotea")).toEqual(["estado_carroceria!"])
+    expect(rows("ampolleta lado izquierdo quemada")).toEqual(["luces!"])
+    // La luz del check es el tablero, y anotarla ya es un aviso.
+    expect(rows("Luz del check prendida")).toEqual(["tableros_instrumentos!"])
+    expect(rows("Todo normal")).toEqual([])
+  })
+
   it("agrupa por fila y arma el comentario", () => {
     const byRow = observationsByRow("Luces ok. Luces traseras quemadas")
-    expect(byRow.get("luces")).toEqual({ fragments: ["Luces ok", "Luces traseras quemadas"], failure: false })
+    expect(byRow.get("luces")).toEqual({ fragments: ["Luces ok", "Luces traseras quemadas"], failure: true })
     const failing = observationsByRow("Bocina mala; bocina suelta")
     expect(failing.get("bocina")).toEqual({ fragments: ["Bocina mala", "bocina suelta"], failure: true })
     expect(observationComment(["Bocina mala", "bocina suelta"])).toBe("Bocina mala; bocina suelta")

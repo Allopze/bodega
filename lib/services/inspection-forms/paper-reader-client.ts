@@ -128,12 +128,18 @@ export function parseDetailContent(content: string): DetailValues {
 
 /* ── Qué se le pide al modelo ─────────────────────────────────────────────── */
 
-/** El texto con que se midió el detalle: el modelo ve los cuatro recortes, cada uno con sus rótulos impresos. */
+/**
+ * El texto con que se midió el detalle (2026-12-16, Claude Opus 5.5 sobre las 56
+ * páginas): el modelo ve los cuatro recortes, cada uno con sus rótulos impresos.
+ * Corrige la ortografía de lo libre porque, transcrito tal cual («parabriza»,
+ * «paribrisas no fuciona»), queda ilegible en el reporte y el cruce con las
+ * filas no lo encuentra; el nombre y los números no se tocan.
+ */
 const DETAIL_PROMPT = `La imagen tiene cuatro recortes de un formulario chileno «Reporte de Equipos» llenado a mano, separados por rayas grises. Cada recorte trae impresos sus rótulos. Transcribe lo manuscrito de cada campo:
 1. Recorte de arriba (FAENA, OPERADOR, ÁREA DE TRABAJO, HORÓMETRO INICIO): operador es lo escrito en el renglón OPERADOR (el nombre de una persona) y area_trabajo lo escrito en el renglón ÁREA DE TRABAJO. Ignora la faena y los horómetros.
 2 y 3. La tabla CONTROL DE MANTENCIÓN, partida en dos mitades: cada valor va en la fila de abajo, bajo su rótulo. faltante_ac_motor (AC. MOTOR), faltante_ac_transmision (AC. TRANSMISIÓN), faltante_ac_corona (AC. CORONA) y faltante_otro (OTRO) son las HR/KM faltantes para la próxima mantención; lavado_hora_1 y lavado_hora_2 (LAVADO, HORA 1 y HORA 2); sopleteo_hora_1, sopleteo_hora_2 y sopleteo_hora_3 (SOPLETEO, HORA 1 a 3); engrase_hora_1 (ENGRASE, HORA 1); carga_combustible (CARGA COMBUSTIBLE, LITROS).
 4. Recorte de abajo: observaciones es todo lo escrito bajo OBSERVACIONES y solucionado todo lo escrito bajo SOLUCIONADO DURANTE EL TURNO, renglón por renglón, separados por un salto de línea.
-Transcribe tal como está escrito, con tildes y mayúsculas normales: no corrijas, no completes palabras y no agregues nada. Ignora el texto impreso, las rayas y las firmas. Si un campo está en blanco o no se puede leer, usa null. No inventes valores.`
+En las observaciones, lo solucionado y el área de trabajo, escribe lo que dice con la ortografía corregida (tildes, s/z/c, letras que faltan o sobran, palabras pegadas o partidas), sin cambiar el sentido ni agregar nada que no esté escrito. El nombre del operador y los números van tal como están escritos. Ignora el texto impreso, las rayas y las firmas. Si un campo está en blanco o no se puede leer, usa null. No inventes valores.`
 
 const DETAIL_KEYS = DETAIL_FIELDS.map((field) => (field === "area" ? "area_trabajo" : field))
 
