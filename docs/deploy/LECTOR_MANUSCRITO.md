@@ -267,6 +267,15 @@ mismos mosaicos y misma transcripción):
   exactas.
 - **Diferencias:** entre Opus y Sonnet alto son de una o dos páginas, poco para
   56. Lo constante es que Opus copia mejor el texto libre.
+- **Sonnet 5.5 con razonamiento máximo no conviene:**
+  - En 4 de las 56 páginas, las de letra más desordenada, gastó pensando los
+    16.000 tokens de la respuesta y no alcanzó a contestar. En la app, esas
+    páginas quedan como lectura fallida, se reintentan y cada intento se cobra.
+  - Tardó 25 s por página (hasta 2 minutos) y costó ≈US$3,47 las 56: más que
+    Opus.
+  - En las 52 que sí leyó, el texto salió el más fiel de todos (similitud
+    0,984).
+  - En «Lector de letra», mejor «El del modelo» o «Alto».
 
 En la primera pasada el texto pedía transcribir sin corregir. El modelo
 copiaba las faltas del papel («parabriza», «paribrisas no fuciona», «Código

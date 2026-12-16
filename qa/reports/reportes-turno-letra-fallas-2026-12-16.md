@@ -124,6 +124,14 @@ Montaje:
   - Tiempo: 45 s las 56 (mediana 2,4 s por página).
   - Costo: ≈US$0,48 por pasada.
   - Queda muy cerca de Opus a un tercio del costo. La diferencia está en el texto libre.
+- **Sonnet 5.5 con razonamiento máximo:**
+  - 4 de 56 páginas se cortaron por largo: el pensamiento se comió los 16.000 tokens de la
+    respuesta. Por eso pierde 4 de las 42 fallas.
+  - Tiempo: 633 s las 56 (mediana 25 s, máximo 117 s por página).
+  - Tokens: 313 mil de salida, ≈US$3,47 por pasada.
+  - En las 52 leídas: operador 46 bien, 1 casi, 3 mal; área y control sin errores; observaciones
+    con similitud 0,984.
+  - No conviene.
 
 ## Pendiente y riesgos
 
