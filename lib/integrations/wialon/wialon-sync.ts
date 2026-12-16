@@ -15,9 +15,11 @@
  */
 import { and, desc, eq, notInArray, sql } from "drizzle-orm"
 import { db } from "@/db"
-import { fleetGpsDeviceLinks, fleetGpsLatestPositions, fleetGpsSyncRuns, fuelVehicles } from "@/db/schema"
+import { fleetGpsDeviceLinks, fleetGpsLatestPositions, fleetGpsPositionHistory, fleetGpsSyncRuns, fuelVehicles } from "@/db/schema"
 import { saveMeterReadings, type ParsedMeterReading } from "@/lib/combustibles/meter-readings"
 import { nanoid } from "@/lib/id"
+import { stayWorksiteOnDaySql } from "@/lib/fleet/stays-sql"
+import { todayInChile } from "@/lib/utils"
 import { logger } from "@/lib/logger"
 import {
   buildVehicleIdentityIndex,
@@ -330,6 +332,7 @@ export async function syncWialon(options: SyncWialonOptions = {}): Promise<SyncW
     if (fetched.truncated) warnings.push("WIALON_UNIT_LIMIT")
 
     await db.transaction(async (tx) => {
+      let pointsReceived = 0
       for (const unit of withPosition) {
         const telemetry = telemetryByUnit.get(unit.id)!
         const match = matchedByUnit.get(unit.id)
@@ -392,6 +395,30 @@ export async function syncWialon(options: SyncWialonOptions = {}): Promise<SyncW
             },
           })
         positionsUpserted++
+
+        // Sólo la sincronización completa aporta muestras al recorrido. No convertir
+        // un refresco de pantalla o un mensaje sin hora GPS en otra posición.
+        const occurredAt = telemetry.gpsReportedAt
+        if (!vehicle || !unit.position?.t || unit.position.t <= 0 || !occurredAt) continue
+        const age = now.getTime() - Date.parse(occurredAt)
+        if (!(age >= 0 && age < 30 * 86_400_000)) continue
+        const day = todayInChile(occurredAt)
+        const site = stayWorksiteOnDaySql(sql`${vehicle.id}`, sql`${day}`)
+        await tx.insert(fleetGpsPositionHistory).values({
+          id: `gpshist-${nanoid()}`,
+          provider: "wialon",
+          externalDeviceId: unit.id,
+          externalPointKey: occurredAt,
+          vehicleId: vehicle.id,
+          worksiteId: sql`coalesce(${site}, ${vehicle.worksiteId})`,
+          occurredAt,
+          latitude: telemetry.latitude,
+          longitude: telemetry.longitude,
+          speedKph: telemetry.speedKph,
+          headingDegrees: telemetry.headingDegrees,
+          ignition: telemetry.ignition,
+        }).onConflictDoNothing()
+        pointsReceived++
       }
 
       // Un equipo que desaparece de Wialon no puede seguir apareciendo para
@@ -455,7 +482,7 @@ export async function syncWialon(options: SyncWialonOptions = {}): Promise<SyncW
         // lo saca de lo pendiente.
         devicesUnmatched: plan.unmatched.length + plan.ambiguous.length,
         alertsReceived: 0,
-        pointsReceived: 0,
+        pointsReceived,
         tripsReceived: 0,
         // La hora real de término; `observedAt` es la de inicio de la lectura.
         finishedAt: new Date().toISOString(),

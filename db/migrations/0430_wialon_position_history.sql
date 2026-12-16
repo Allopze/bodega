@@ -1,0 +1,2 @@
+ALTER TABLE "fleet_gps_position_history" DROP CONSTRAINT IF EXISTS "fleet_gps_position_history_provider_valid";--> statement-breakpoint
+ALTER TABLE "fleet_gps_position_history" ADD CONSTRAINT "fleet_gps_position_history_provider_valid" CHECK ("fleet_gps_position_history"."provider" IN ('onway', 'wialon'));

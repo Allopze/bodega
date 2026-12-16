@@ -3011,6 +3011,13 @@
       "when": 1797291165972,
       "tag": "0429_solid_ted_forrester",
       "breakpoints": true
+    },
+    {
+      "idx": 430,
+      "version": "7",
+      "when": 1797385316372,
+      "tag": "0430_wialon_position_history",
+      "breakpoints": true
     }
   ]
 }

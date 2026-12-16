@@ -17,6 +17,7 @@ import {
   type VehicleTelemetry,
 } from "@/lib/fleet/shifts/calc"
 import { HOURLY_SOURCE, shiftPresetLabel } from "@/lib/fleet/shifts/constants"
+import { buildIdleReport, type IdleDailyReading } from "@/lib/fleet/shifts/idle-report"
 import { daysBetween } from "@/lib/fleet/shifts/hours"
 import { loadVehicleTelemetry } from "@/lib/fleet/shifts/telemetry-loader"
 import type { PlainDate, ShiftWindow } from "@/lib/fleet/shifts/types"
@@ -318,6 +319,33 @@ function stateOnDay(intervals: StateInterval[] | undefined, bounds: { start: num
 
 function teleOf(map: Map<string, VehicleTelemetry>, vehicleId: string): VehicleTelemetry {
   return map.get(vehicleId) ?? { linked: false, hours: new Map(), segmentsFetchedAt: new Map(), lastReportDay: null, signalLost: false }
+}
+
+/** Consulta global del correo de jefatura. Las mismas estadías, estados y turnos que en Flota. */
+export async function getFleetIdleReport(
+  vehicles: { id: string; code: string | null; plate: string }[],
+  siteNames: Map<string, string>,
+  daily: IdleDailyReading[],
+  day: PlainDate,
+) {
+  const from = day.slice(0, 8) + "01"
+  const today = addDaysToPlainDate(day, 1)
+  const ids = vehicles.map(vehicle => vehicle.id)
+  const [target, shifts, telemetry, intervals, stays, personal] = await Promise.all([
+    getIdleTarget(),
+    loadShifts("all", { from: addDaysToPlainDate(from, -1), to: day }),
+    loadVehicleTelemetry(ids, from, day, today),
+    loadStateIntervals(ids, from, day),
+    loadStays(ids),
+    loadPersonalUseIndex(ids),
+  ])
+  const bounds = new Map(daysBetween(from, day).map(date => [date, dayBoundsMs(date)]))
+  return buildIdleReport({
+    vehicles, siteNames, daily, day, target, shifts, telemetry,
+    siteOnDay: (id, date) => stayOnDay(stays.get(id), date),
+    personal: (id, date) => isPersonalUseDay(personal, id, date, today),
+    outOfService: (id, date) => stateOnDay(intervals.get(id), bounds.get(date)!) !== null,
+  })
 }
 
 const EMPTY_DAY_VIEW = (day: string, target: number) => ({ day, target, vehicles: [] as EquipmentDayRow[], shifts: [] as ShiftRow[] })

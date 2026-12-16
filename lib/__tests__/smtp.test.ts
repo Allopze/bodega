@@ -57,6 +57,15 @@ describe("sendEmail", () => {
     })
   })
 
+  it("passes inline images to Resend only when the caller supplies them", async () => {
+    const message = { to: "a@b.cl", subject: "report", text: "Chome", html: '<img src="cid:brand" alt="">' }
+    const attachments = [{ content: Buffer.from("logo"), contentId: "brand", filename: "logo.png" }]
+    await sendEmail({ ...message, attachments })
+    expect(mockSend.mock.calls[0]![0]).toMatchObject({ ...message, attachments })
+    await sendEmail({ ...message, html: "Chome" })
+    expect(mockSend.mock.calls[1]![0]).not.toHaveProperty("attachments")
+  })
+
   it("returns { sent: false } when no Resend key is configured", async () => {
     mockReadResendConfig.mockResolvedValue(KEY_MISSING)
     const result = await sendEmail({ to: "a@b.cl", subject: "x", text: "x", html: "x" })

@@ -258,6 +258,20 @@ describe("syncWialon", () => {
     expect(new Date(position!.observedAt).toISOString()).toBe("2026-11-12T12:31:00.000Z")
   })
 
+  it("registra cada punto GPS de una unidad vinculada una sola vez y descarta mensajes antiguos", async () => {
+    const now = new Date("2026-11-12T12:35:00Z")
+    const t = now.getTime() / 1000 - 60
+    const fresh = units.map(unit => ({ ...unit, pos: unit.pos && { ...unit.pos, t } }))
+    for (const data of [fresh, fresh, units]) {
+      await syncWialon({ trigger: "cron", now, fetchImpl: wialonFetch(data) })
+    }
+    const history = await testDb.select().from(schema.fleetGpsPositionHistory)
+      .where(eq(schema.fleetGpsPositionHistory.provider, "wialon"))
+    expect(history).toHaveLength(1)
+    expect(history[0]).toMatchObject({ vehicleId: IDS.vA, worksiteId: IDS.wsA, externalDeviceId: "101" })
+    expect(Date.parse(history[0]!.occurredAt)).toBe(t * 1000)
+  })
+
   it("una corrida Wialon no se confunde con una de OnWay al buscar una corrida colgada", async () => {
     // La corrida Wialon del test anterior sigue `running` si el proceso se cortara;
     // el chequeo de OnWay debe mirar sólo su proveedor.

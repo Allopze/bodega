@@ -1,0 +1,887 @@
+import { readFile } from "node:fs/promises"
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm"
+import { db } from "@/db"
+import {
+  fleetGpsAlerts,
+  fleetGpsDriverMappings,
+  fleetGpsLatestPositions,
+  fleetGpsPositionHistory,
+  fleetGpsSyncRuns,
+  fleetGpsTrips,
+  fuelEquipmentLoads,
+  fuelTelemetryDaily,
+  fuelTelemetryFetches,
+  fuelVehiclePersonalUsePeriods,
+  fuelVehicles,
+  roles,
+  systemSettings,
+  userRoles,
+  users,
+  workers,
+  worksites,
+} from "@/db/schema"
+import { countableLoadSql } from "@/lib/combustibles/control/filters"
+import { getAppBaseUrl, sendEmail } from "@/lib/email/smtp"
+import { notPersonalUseOnDaySql } from "@/lib/fleet/personal-use-sql"
+import {
+  detectVehicleRouteDeviations,
+  ROUTE_BASELINE_DAYS,
+  ROUTE_DEVIATION_KM,
+  ROUTE_DEVIATION_MIN_MINUTES,
+  ROUTE_MIN_BASELINE_DAYS,
+  type GeoPoint,
+} from "@/lib/fleet/route-deviation"
+import { routeLocation } from "@/lib/fleet/route-location"
+import {
+  groupSpeedingAlertsIntoEpisodes,
+  type SpeedingAlertPoint,
+} from "@/lib/fleet/speeding-episodes"
+import { stayWorksiteOnDaySql } from "@/lib/fleet/stays-sql"
+import { VISIONLINK_API_SOURCE } from "@/lib/integrations/visionlink/visionlink-sync"
+import { addDaysToPlainDate, chileDayStartInstant, todayInChile } from "@/lib/utils"
+import { getFleetIdleReport } from "./fleet-shifts-views"
+import { classifyGpsAlert } from "./fleet-gps-alert-class"
+import {
+  FLEET_REPORT_LOGO_CID,
+  renderFleetDailyReport,
+  type FleetDailyReportModel,
+  type FleetDailyReportRouteDeviation,
+  type FleetDailyReportRouteSection,
+  type FleetDailyReportSpeedingEpisode,
+} from "./fleet-daily-report-format"
+
+export type FleetDailyReportOutcome = "success" | "disabled" | "partial" | "failed"
+
+export interface FleetDailyReportResult {
+  outcome: FleetDailyReportOutcome
+  reportDay: string
+  recipients: number
+  sent: number
+  failed: number
+  skipped: number
+  reason?: string
+}
+
+const REPORT_MARKER_KEY = "fleet_daily_report.sent_users"
+const GPS_SILENT_HOURS = 24
+const SPEEDING_DETAIL_LIMIT = 50
+const SPEEDING_LIMIT_RE = /l[ií]mite\s+de\s+(?:velocidad\s+)?(\d+(?:[.,]\d+)?)\s*km\s*\/\s*h/i
+
+interface SpeedingAlertDraft extends SpeedingAlertPoint {
+  speedLimitKph: number | null
+  overLimitKph: number | null
+  vehicleLabel: string
+  driverName: string | null
+  worksiteName: string | null
+  mapUrl: string | null
+  title: string
+}
+
+function vehicleLabel(vehicle: { code?: string | null; plate?: string | null }): string {
+  const parts = [vehicle.code, vehicle.plate]
+    .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
+    .map((part) => part.trim())
+  return parts.join(" · ")
+}
+
+function numOrNull(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+  return null
+}
+
+function mapsUrl(latitude: number | null, longitude: number | null): string | null {
+  if (latitude === null || longitude === null) return null
+  return `https://www.google.com/maps?q=${latitude},${longitude}`
+}
+
+function extractSpeedLimit(title: string): number | null {
+  const match = SPEEDING_LIMIT_RE.exec(title)
+  if (!match?.[1]) return null
+  const value = Number(match[1].replace(",", "."))
+  return Number.isFinite(value) ? value : null
+}
+
+function resolveRange(now: Date) {
+  const reportDay = addDaysToPlainDate(todayInChile(now), -1)
+  return {
+    reportDay,
+    dayStart: chileDayStartInstant(reportDay),
+    dayEnd: chileDayStartInstant(addDaysToPlainDate(reportDay, 1)),
+    baselineStart: chileDayStartInstant(addDaysToPlainDate(reportDay, -ROUTE_BASELINE_DAYS)),
+    previousStart: chileDayStartInstant(addDaysToPlainDate(reportDay, -7)),
+  }
+}
+
+async function resolveRecipients(): Promise<Array<{ id: string; name: string; email: string }>> {
+  const rows = await db
+    .select({ id: users.id, name: users.name, email: users.email })
+    .from(users)
+    .innerJoin(userRoles, eq(userRoles.userId, users.id))
+    .innerJoin(roles, eq(roles.id, userRoles.roleId))
+    .where(and(
+      eq(users.isActive, true),
+      eq(users.emailNotifications, true),
+      eq(roles.name, "jefa_chome"),
+      eq(roles.isGlobal, true),
+      isNotNull(users.email),
+    ))
+
+  const byId = new Map<string, { id: string; name: string; email: string }>()
+  for (const row of rows) {
+    if (row.email && !byId.has(row.id)) byId.set(row.id, { id: row.id, name: row.name, email: row.email })
+  }
+  return [...byId.values()]
+}
+
+async function readSentMarker(reportDay: string): Promise<Set<string>> {
+  const [row] = await db
+    .select({ value: systemSettings.value })
+    .from(systemSettings)
+    .where(eq(systemSettings.key, REPORT_MARKER_KEY))
+    .limit(1)
+  if (!row?.value) return new Set()
+
+  try {
+    const parsed = JSON.parse(row.value) as unknown
+    if (
+      parsed
+      && typeof parsed === "object"
+      && "day" in parsed
+      && "userIds" in parsed
+      && (parsed as { day: unknown }).day === reportDay
+      && Array.isArray((parsed as { userIds: unknown }).userIds)
+    ) {
+      return new Set(
+        ((parsed as { userIds: unknown[] }).userIds).filter((id): id is string => typeof id === "string"),
+      )
+    }
+  } catch {
+    // Un valor corrupto no impide el envío: se trata como si no hubiera marca.
+  }
+  return new Set()
+}
+
+async function markSent(reportDay: string, userIds: ReadonlySet<string>, nowIso: string): Promise<void> {
+  const value = JSON.stringify({ day: reportDay, userIds: [...userIds] })
+  await db
+    .insert(systemSettings)
+    .values({ key: REPORT_MARKER_KEY, value, updatedAt: nowIso })
+    .onConflictDoUpdate({
+      target: systemSettings.key,
+      set: { value, updatedAt: nowIso },
+    })
+}
+
+function isEmailDisabledReason(reason: string): boolean {
+  const text = reason.toLowerCase()
+  return text.includes("desactivad") || text.includes("no configurad")
+}
+
+export async function buildFleetDailyReportModel(options: { now?: Date } = {}): Promise<FleetDailyReportModel> {
+  const now = options.now ?? new Date()
+  const { reportDay, dayStart, dayEnd, baselineStart, previousStart } = resolveRange(now)
+
+  const activeRows = await db
+    .select({
+      id: fuelVehicles.id,
+      code: fuelVehicles.code,
+      plate: fuelVehicles.plate,
+      currentWorksiteId: fuelVehicles.worksiteId,
+      worksiteOnDay: stayWorksiteOnDaySql(fuelVehicles.id, sql`${reportDay}`),
+    })
+    .from(fuelVehicles)
+    .where(eq(fuelVehicles.isActive, true))
+
+  const activeIds = activeRows.map((row) => row.id)
+  const activeSet = new Set(activeIds)
+  const vehicleLabelById = new Map(activeRows.map((row) => [row.id, vehicleLabel(row)]))
+  const reportWorksiteByVehicle = new Map(activeRows.map((row) => [row.id, row.worksiteOnDay ?? row.currentWorksiteId]))
+
+  const worksiteRows = await db.select({ id: worksites.id, name: worksites.name }).from(worksites)
+  const worksiteNameById = new Map(worksiteRows.map((row) => [row.id, row.name]))
+
+  const alertDayExpr = sql<string>`to_char((${fleetGpsAlerts.occurredAt} at time zone 'America/Santiago'), 'YYYY-MM-DD')`
+  const tripDayExpr = sql<string>`to_char((${fleetGpsTrips.startedAt} at time zone 'America/Santiago'), 'YYYY-MM-DD')`
+  const historyDayExpr = sql<string>`to_char((${fleetGpsPositionHistory.occurredAt} at time zone 'America/Santiago'), 'YYYY-MM-DD')`
+  const fuelDayExpr = sql<string>`to_char((${fuelEquipmentLoads.occurredAt} at time zone 'America/Santiago'), 'YYYY-MM-DD')`
+
+  const [
+    personalRows,
+    fetchRows,
+    latestRows,
+    syncRunRows,
+    dayAlertRows,
+    previousAlertRows,
+    tripAggRows,
+    monthRows,
+    fuelAggRows,
+  ] = await Promise.all([
+    db
+      .select({ vehicleId: fuelVehiclePersonalUsePeriods.vehicleId })
+      .from(fuelVehiclePersonalUsePeriods)
+      .innerJoin(fuelVehicles, eq(fuelVehicles.id, fuelVehiclePersonalUsePeriods.vehicleId))
+      .where(and(
+        eq(fuelVehicles.isActive, true),
+        lte(fuelVehiclePersonalUsePeriods.startedOn, reportDay),
+        or(
+          isNull(fuelVehiclePersonalUsePeriods.endedOn),
+          gte(fuelVehiclePersonalUsePeriods.endedOn, reportDay),
+        ),
+      )),
+    db
+      .select({ vehicleId: fuelTelemetryFetches.vehicleId })
+      .from(fuelTelemetryFetches)
+      .innerJoin(fuelVehicles, eq(fuelVehicles.id, fuelTelemetryFetches.vehicleId))
+      .where(and(
+        eq(fuelTelemetryFetches.day, reportDay),
+        isNotNull(fuelTelemetryFetches.dailyFetchedAt),
+        eq(fuelVehicles.isActive, true),
+      )),
+    activeIds.length === 0
+      ? Promise.resolve([] as Array<{
+          provider: string
+          vehicleId: string | null
+          gpsReportedAt: string | null
+          observedAt: string
+        }>)
+      : db
+        .select({
+          provider: fleetGpsLatestPositions.provider,
+          vehicleId: fleetGpsLatestPositions.vehicleId,
+          gpsReportedAt: fleetGpsLatestPositions.gpsReportedAt,
+          observedAt: fleetGpsLatestPositions.observedAt,
+        })
+        .from(fleetGpsLatestPositions)
+        .where(and(
+          inArray(fleetGpsLatestPositions.vehicleId, activeIds),
+          isNotNull(fleetGpsLatestPositions.vehicleId),
+        )),
+    db
+      .selectDistinctOn([fleetGpsSyncRuns.provider], {
+        provider: fleetGpsSyncRuns.provider,
+        status: fleetGpsSyncRuns.status,
+        startedAt: fleetGpsSyncRuns.startedAt,
+        finishedAt: fleetGpsSyncRuns.finishedAt,
+        errorCode: fleetGpsSyncRuns.errorCode,
+      })
+      .from(fleetGpsSyncRuns)
+      .where(and(
+        inArray(fleetGpsSyncRuns.provider, ["onway", "wialon"]),
+        lte(fleetGpsSyncRuns.startedAt, now.toISOString()),
+      ))
+      .orderBy(fleetGpsSyncRuns.provider, desc(fleetGpsSyncRuns.startedAt)),
+    db
+      .select({
+        id: fleetGpsAlerts.id,
+        vehicleId: fleetGpsAlerts.vehicleId,
+        title: fleetGpsAlerts.title,
+        occurredAt: fleetGpsAlerts.occurredAt,
+        speedKph: fleetGpsAlerts.speedKph,
+        latitude: fleetGpsAlerts.latitude,
+        longitude: fleetGpsAlerts.longitude,
+        worksiteOnDay: stayWorksiteOnDaySql(fleetGpsAlerts.vehicleId, alertDayExpr),
+        vehicleCode: fuelVehicles.code,
+        vehiclePlate: fuelVehicles.plate,
+        driverFirstName: workers.firstName,
+        driverLastName: workers.lastName,
+      })
+      .from(fleetGpsAlerts)
+      .innerJoin(fuelVehicles, eq(fuelVehicles.id, fleetGpsAlerts.vehicleId))
+      .leftJoin(
+        fleetGpsDriverMappings,
+        and(
+          eq(fleetGpsDriverMappings.id, fleetGpsAlerts.driverMappingId),
+          eq(fleetGpsDriverMappings.isActive, true),
+        ),
+      )
+      .leftJoin(workers, eq(workers.id, fleetGpsDriverMappings.workerId))
+      .where(and(
+        gte(fleetGpsAlerts.occurredAt, dayStart),
+        lt(fleetGpsAlerts.occurredAt, dayEnd),
+        eq(fuelVehicles.isActive, true),
+        notPersonalUseOnDaySql(fleetGpsAlerts.vehicleId, alertDayExpr),
+      )),
+    db
+      .select({
+        vehicleId: fleetGpsAlerts.vehicleId,
+        occurredAt: fleetGpsAlerts.occurredAt,
+        speedKph: fleetGpsAlerts.speedKph,
+        title: fleetGpsAlerts.title,
+      })
+      .from(fleetGpsAlerts)
+      .innerJoin(fuelVehicles, eq(fuelVehicles.id, fleetGpsAlerts.vehicleId))
+      .where(and(
+        gte(fleetGpsAlerts.occurredAt, previousStart),
+        lt(fleetGpsAlerts.occurredAt, dayStart),
+        eq(fuelVehicles.isActive, true),
+        notPersonalUseOnDaySql(fleetGpsAlerts.vehicleId, alertDayExpr),
+      )),
+    db
+      .select({
+        trips: sql<number>`count(*)::int`,
+        km: sql<number>`coalesce(sum(${fleetGpsTrips.distanceKm}), 0)::float8`,
+      })
+      .from(fleetGpsTrips)
+      .innerJoin(fuelVehicles, eq(fuelVehicles.id, fleetGpsTrips.vehicleId))
+      .where(and(
+        gte(fleetGpsTrips.startedAt, dayStart),
+        lt(fleetGpsTrips.startedAt, dayEnd),
+        eq(fuelVehicles.isActive, true),
+        notPersonalUseOnDaySql(fleetGpsTrips.vehicleId, tripDayExpr),
+      )),
+    db
+      .select({
+        vehicleId: fuelTelemetryDaily.vehicleId,
+        day: fuelTelemetryDaily.day,
+        litersIdle: fuelTelemetryDaily.litersIdle,
+        operatingHours: fuelTelemetryDaily.operatingHours,
+        idleHours: fuelTelemetryDaily.idleHours,
+      })
+      .from(fuelTelemetryDaily)
+      .innerJoin(fuelVehicles, eq(fuelVehicles.id, fuelTelemetryDaily.vehicleId))
+      .where(and(
+        gte(fuelTelemetryDaily.day, reportDay.slice(0, 8) + "01"),
+        lte(fuelTelemetryDaily.day, reportDay),
+        eq(fuelTelemetryDaily.source, VISIONLINK_API_SOURCE),
+        eq(fuelVehicles.isActive, true),
+        notPersonalUseOnDaySql(fuelTelemetryDaily.vehicleId, sql`${fuelTelemetryDaily.day}`),
+      )),
+    db
+      .select({
+        liters: sql<number>`coalesce(sum(${fuelEquipmentLoads.liters}), 0)::float8`,
+        loads: sql<number>`count(*)::int`,
+        withoutVehicle: sql<number>`(count(*) filter (where ${fuelEquipmentLoads.vehicleId} is null))::int`,
+      })
+      .from(fuelEquipmentLoads)
+      .leftJoin(fuelVehicles, eq(fuelVehicles.id, fuelEquipmentLoads.vehicleId))
+      .where(and(
+        gte(fuelEquipmentLoads.occurredAt, dayStart),
+        lt(fuelEquipmentLoads.occurredAt, dayEnd),
+        countableLoadSql,
+        or(
+          isNull(fuelEquipmentLoads.vehicleId),
+          and(
+            eq(fuelVehicles.isActive, true),
+            notPersonalUseOnDaySql(fuelEquipmentLoads.vehicleId, fuelDayExpr),
+          ),
+        ),
+      )),
+  ])
+
+  const personalUseIds = new Set(personalRows.map((row) => row.vehicleId).filter((id) => activeSet.has(id)))
+  const personalUse = activeRows
+    .filter((row) => personalUseIds.has(row.id))
+    .map((row) => vehicleLabel(row))
+    .sort((a, b) => a.localeCompare(b, "es"))
+
+  const fetchedVehicleIds = new Set(fetchRows.map((row) => row.vehicleId).filter((id) => activeSet.has(id)))
+  const visionlinkSyncRan = fetchedVehicleIds.size > 0
+
+  const latestByVehicle = new Map<string, typeof latestRows>()
+  for (const row of latestRows) {
+    if (!row.vehicleId) continue
+    const list = latestByVehicle.get(row.vehicleId)
+    if (list) list.push(row)
+    else latestByVehicle.set(row.vehicleId, [row])
+  }
+  const onwayVehicleIds = new Set(
+    latestRows
+      .filter((row) => row.provider === "onway" && row.vehicleId && activeSet.has(row.vehicleId))
+      .map((row) => row.vehicleId as string),
+  )
+
+  // Un equipo con ambos proveedores aporta un solo recorrido.
+  const wialonVehicleIds = new Set(latestRows.flatMap(row =>
+    row.provider === "wialon" && row.vehicleId ? [row.vehicleId] : [],
+  ))
+  const routeGpsIds = new Set([...onwayVehicleIds, ...wialonVehicleIds])
+
+  const gpsSignalLost: FleetDailyReportModel["operational"]["gpsSignalLost"] = []
+  const gpsNoDevice: string[] = []
+  for (const vehicle of activeRows) {
+    const rows = latestByVehicle.get(vehicle.id) ?? []
+    const label = vehicleLabelById.get(vehicle.id) ?? vehicleLabel(vehicle)
+    if (rows.length === 0) {
+      gpsNoDevice.push(label)
+      continue
+    }
+    let latestMs: number | null = null
+    for (const row of rows) {
+      const effective = row.gpsReportedAt ?? row.observedAt
+      const ms = Date.parse(effective)
+      if (Number.isFinite(ms) && (latestMs === null || ms > latestMs)) latestMs = ms
+    }
+    if (latestMs === null || now.getTime() - latestMs > GPS_SILENT_HOURS * 3_600_000) {
+      gpsSignalLost.push({
+        vehicleLabel: label,
+        lastReportAt: latestMs === null ? null : new Date(latestMs).toISOString(),
+      })
+    }
+  }
+  gpsSignalLost.sort((a, b) => a.vehicleLabel.localeCompare(b.vehicleLabel, "es"))
+  gpsNoDevice.sort((a, b) => a.localeCompare(b, "es"))
+
+  // ── Excesos de velocidad y conteos de alertas ─────────────────────────────
+  const alertCounts = { speeding: 0, harsh_driving: 0, pothole: 0, idle: 0 }
+  const speedingAlerts: SpeedingAlertDraft[] = []
+
+  for (const row of dayAlertRows) {
+    const cls = classifyGpsAlert(row.title)
+    if (cls === "operational" || cls === "other") continue
+    alertCounts[cls] += 1
+    if (cls !== "speeding" || !row.vehicleId) continue
+
+    const speedKph = numOrNull(row.speedKph)
+    const speedLimitKph = extractSpeedLimit(row.title)
+    const overLimitKph = speedKph !== null && speedLimitKph !== null
+      ? Number((speedKph - speedLimitKph).toFixed(1))
+      : null
+    const latitude = numOrNull(row.latitude)
+    const longitude = numOrNull(row.longitude)
+    const driverName = [row.driverFirstName, row.driverLastName]
+      .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
+      .map((part) => part.trim())
+      .join(" ") || null
+    const vehicle = activeRows.find((item) => item.id === row.vehicleId)
+    const label = vehicle
+      ? vehicleLabel(vehicle)
+      : vehicleLabel({ code: row.vehicleCode, plate: row.vehiclePlate })
+    const worksiteName = row.worksiteOnDay ? (worksiteNameById.get(row.worksiteOnDay) ?? null) : null
+
+    speedingAlerts.push({
+      vehicleId: row.vehicleId,
+      occurredAt: row.occurredAt,
+      speedKph,
+      speedLimitKph,
+      overLimitKph,
+      vehicleLabel: label,
+      driverName,
+      worksiteName,
+      mapUrl: mapsUrl(latitude, longitude),
+      title: row.title,
+    })
+  }
+
+  const groupedSpeeding = groupSpeedingAlertsIntoEpisodes(speedingAlerts)
+  const speedingEpisodes: FleetDailyReportSpeedingEpisode[] = groupedSpeeding.map((episode) => {
+    const peak = episode.peak
+    return {
+      vehicleLabel: peak.vehicleLabel,
+      driverName: peak.driverName,
+      worksiteName: peak.worksiteName,
+      startedAt: episode.startedAt,
+      endedAt: episode.endedAt,
+      durationMinutes: episode.durationMinutes,
+      maxSpeedKph: episode.maxSpeedKph,
+      speedLimitKph: peak.speedLimitKph,
+      overLimitKph: peak.overLimitKph,
+      mapUrl: peak.mapUrl,
+      title: peak.title,
+      alertCount: episode.alertCount,
+    }
+  })
+  const totalAlerts = speedingAlerts.length
+  const totalEpisodes = speedingEpisodes.length
+
+  const episodesByVehicle = new Map<string, { vehicleLabel: string; count: number }>()
+  const episodesByDriver = new Map<string, number>()
+  for (const episode of groupedSpeeding) {
+    const vehicle = episodesByVehicle.get(episode.vehicleId)
+    if (vehicle) vehicle.count += 1
+    else episodesByVehicle.set(episode.vehicleId, { vehicleLabel: episode.peak.vehicleLabel, count: 1 })
+    if (episode.peak.driverName) {
+      const driverName = episode.peak.driverName
+      episodesByDriver.set(driverName, (episodesByDriver.get(driverName) ?? 0) + 1)
+    }
+  }
+
+  const topVehicles = [...episodesByVehicle.values()]
+    .sort((a, b) => b.count - a.count || a.vehicleLabel.localeCompare(b.vehicleLabel, "es"))
+    .slice(0, 5)
+  const topDrivers = [...episodesByDriver.entries()]
+    .map(([driverName, count]) => ({ driverName, count }))
+    .sort((a, b) => b.count - a.count || a.driverName.localeCompare(b.driverName, "es"))
+    .slice(0, 5)
+
+  const previousSpeedingAlerts: SpeedingAlertPoint[] = previousAlertRows.flatMap((row) => {
+    if (!row.vehicleId || classifyGpsAlert(row.title) !== "speeding") return []
+    return [{
+      vehicleId: row.vehicleId,
+      occurredAt: row.occurredAt,
+      speedKph: numOrNull(row.speedKph),
+    }]
+  })
+  const previousEpisodes = groupSpeedingAlertsIntoEpisodes(previousSpeedingAlerts).length
+
+  // ── Viajes, ralentí y combustible ─────────────────────────────────────────
+  const tripAgg = tripAggRows[0]
+  const trips = Number(tripAgg?.trips ?? 0)
+  const tripsKm = Number(tripAgg?.km ?? 0)
+
+  // Una consulta horaria puede haber terminado aunque falle la de utilización diaria.
+  // No usar filas diarias antiguas sin constancia de consulta para el día del informe.
+  const dailyReadings = monthRows.filter(row => row.day !== reportDay || fetchedVehicleIds.has(row.vehicleId))
+  const idleRows = dailyReadings.filter(row => row.day === reportDay)
+  const idleVehicleIds = new Set(idleRows.map((row) => row.vehicleId))
+  const idleOperating = idleRows.reduce((sum, row) => sum + Number(row.operatingHours ?? 0), 0)
+  const idleIdle = idleRows.reduce((sum, row) => sum + Number(row.idleHours ?? 0), 0)
+  const idle = {
+    detail: await getFleetIdleReport(activeRows, worksiteNameById, dailyReadings, reportDay),
+    hasData: visionlinkSyncRan,
+    operatingHours: visionlinkSyncRan ? idleOperating : null,
+    idleHours: visionlinkSyncRan ? idleIdle : null,
+    idlePct: visionlinkSyncRan && idleOperating > 0 ? (idleIdle / idleOperating) * 100 : null,
+    vehiclesWithData: idleVehicleIds.size,
+    vehiclesFetched: fetchedVehicleIds.size,
+    totalActiveVehicles: activeRows.length,
+    topVehicles: visionlinkSyncRan
+      ? idleRows
+          .map((row) => {
+            const operating = Number(row.operatingHours ?? 0)
+            const idleHours = Number(row.idleHours ?? 0)
+            return {
+              vehicleLabel: vehicleLabelById.get(row.vehicleId) ?? row.vehicleId,
+              idleHours,
+              operatingHours: operating,
+              idlePct: operating > 0 ? (idleHours / operating) * 100 : null,
+            }
+          })
+          .sort((a, b) => b.idleHours - a.idleHours || a.vehicleLabel.localeCompare(b.vehicleLabel, "es"))
+          .slice(0, 5)
+      : [],
+  }
+
+  const fuelAgg = fuelAggRows[0]
+  const fuelLiters = Number(fuelAgg?.liters ?? 0)
+  const fuelLoads = Number(fuelAgg?.loads ?? 0)
+  const fuelLoadsWithoutVehicle = Number(fuelAgg?.withoutVehicle ?? 0)
+
+  // ── Aviso de salida de ruta habitual ──────────────────────────────────────
+  const routeCandidateIds = activeRows
+    .filter((row) => routeGpsIds.has(row.id) && !personalUseIds.has(row.id))
+    .map((row) => row.id)
+
+  const [baselineRows, dayPointRows] = routeCandidateIds.length === 0
+    ? [[], []] as [
+        Array<{
+          vehicleId: string | null
+          occurredAt: string
+          latitude: number
+          longitude: number
+          worksiteId: string | null
+        }>,
+        Array<{
+          vehicleId: string | null
+          occurredAt: string
+          latitude: number
+          longitude: number
+          worksiteId: string | null
+          driverMappingId: string | null
+        }>,
+      ]
+    : await Promise.all([
+        db
+          .select({
+            vehicleId: fleetGpsPositionHistory.vehicleId,
+            occurredAt: fleetGpsPositionHistory.occurredAt,
+            latitude: fleetGpsPositionHistory.latitude,
+            longitude: fleetGpsPositionHistory.longitude,
+            worksiteId: fleetGpsPositionHistory.worksiteId,
+          })
+          .from(fleetGpsPositionHistory)
+          .where(and(
+            inArray(fleetGpsPositionHistory.vehicleId, routeCandidateIds),
+            gte(fleetGpsPositionHistory.occurredAt, baselineStart),
+            lt(fleetGpsPositionHistory.occurredAt, dayStart),
+            notPersonalUseOnDaySql(fleetGpsPositionHistory.vehicleId, historyDayExpr),
+          )),
+        db
+          .select({
+            vehicleId: fleetGpsPositionHistory.vehicleId,
+            occurredAt: fleetGpsPositionHistory.occurredAt,
+            latitude: fleetGpsPositionHistory.latitude,
+            longitude: fleetGpsPositionHistory.longitude,
+            worksiteId: fleetGpsPositionHistory.worksiteId,
+            driverMappingId: fleetGpsPositionHistory.driverMappingId,
+          })
+          .from(fleetGpsPositionHistory)
+          .where(and(
+            inArray(fleetGpsPositionHistory.vehicleId, routeCandidateIds),
+            gte(fleetGpsPositionHistory.occurredAt, dayStart),
+            lt(fleetGpsPositionHistory.occurredAt, dayEnd),
+            notPersonalUseOnDaySql(fleetGpsPositionHistory.vehicleId, historyDayExpr),
+          )),
+      ])
+
+  const baselineByVehicle = new Map<string, GeoPoint[]>()
+  for (const row of baselineRows) {
+    if (!row.vehicleId) continue
+    if (row.worksiteId !== reportWorksiteByVehicle.get(row.vehicleId)) continue
+    const point: GeoPoint = {
+      occurredAt: row.occurredAt,
+      latitude: Number(row.latitude),
+      longitude: Number(row.longitude),
+    }
+    const list = baselineByVehicle.get(row.vehicleId)
+    if (list) list.push(point)
+    else baselineByVehicle.set(row.vehicleId, [point])
+  }
+
+  const dayPointRowsByVehicle = new Map<string, typeof dayPointRows>()
+  for (const row of dayPointRows) {
+    if (!row.vehicleId) continue
+    if (row.worksiteId !== reportWorksiteByVehicle.get(row.vehicleId)) continue
+    const list = dayPointRowsByVehicle.get(row.vehicleId)
+    if (list) list.push(row)
+    else dayPointRowsByVehicle.set(row.vehicleId, [row])
+  }
+
+  const driverMappingIds = [
+    ...new Set(
+      dayPointRows
+        .map((row) => row.driverMappingId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    ),
+  ]
+  const driverNameByMapping = new Map<string, string>()
+  if (driverMappingIds.length > 0) {
+    const driverRows = await db
+      .select({
+        mappingId: fleetGpsDriverMappings.id,
+        firstName: workers.firstName,
+        lastName: workers.lastName,
+      })
+      .from(fleetGpsDriverMappings)
+      .innerJoin(workers, eq(workers.id, fleetGpsDriverMappings.workerId))
+      .where(and(
+        inArray(fleetGpsDriverMappings.id, driverMappingIds),
+        eq(fleetGpsDriverMappings.isActive, true),
+      ))
+    for (const row of driverRows) {
+      const name = [row.firstName, row.lastName]
+        .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
+        .map((part) => part.trim())
+        .join(" ")
+      if (name) driverNameByMapping.set(row.mappingId, name)
+    }
+  }
+
+  const routeDeviations: FleetDailyReportRouteDeviation[] = []
+  const notEvaluated: FleetDailyReportRouteSection["notEvaluated"] = []
+  let routeEvaluatedVehicles = 0
+
+  for (const vehicle of activeRows) {
+    const label = vehicleLabelById.get(vehicle.id) ?? vehicleLabel(vehicle)
+    if (!routeGpsIds.has(vehicle.id)) {
+      notEvaluated.push({ vehicleLabel: label, reason: "sin_gps" })
+      continue
+    }
+    if (personalUseIds.has(vehicle.id)) {
+      notEvaluated.push({ vehicleLabel: label, reason: "uso_personal" })
+      continue
+    }
+
+    const baseline = baselineByVehicle.get(vehicle.id) ?? []
+    const rawDayRows = dayPointRowsByVehicle.get(vehicle.id) ?? []
+    const dayPoints: GeoPoint[] = rawDayRows.map((row) => ({
+      occurredAt: row.occurredAt,
+      latitude: Number(row.latitude),
+      longitude: Number(row.longitude),
+    }))
+    const result = detectVehicleRouteDeviations({ baseline, day: dayPoints })
+    if (!result.evaluable) {
+      notEvaluated.push({ vehicleLabel: label, reason: "sin_historial" })
+      continue
+    }
+
+    if (!dayPoints.length) {
+      notEvaluated.push({ vehicleLabel: label, reason: "sin_posiciones" })
+      continue
+    }
+    routeEvaluatedVehicles += 1
+    const worksiteId = reportWorksiteByVehicle.get(vehicle.id) ?? null
+    const worksiteName = worksiteId ? (worksiteNameById.get(worksiteId) ?? null) : null
+    for (const deviation of result.deviations) {
+      const { lastPoint, farthestPoint: peak } = deviation
+      const peakRow = rawDayRows.find((row) =>
+        row.occurredAt === peak.occurredAt
+        && Number(row.latitude) === peak.latitude
+        && Number(row.longitude) === peak.longitude,
+      )
+      const driverName = peakRow?.driverMappingId
+        ? (driverNameByMapping.get(peakRow.driverMappingId) ?? null)
+        : null
+      routeDeviations.push({
+        vehicleLabel: label,
+        driverName,
+        worksiteName,
+        startedAt: deviation.startedAt,
+        endedAt: deviation.endedAt,
+        durationMinutes: deviation.durationMinutes,
+        maxDistanceKm: deviation.maxDistanceKm,
+        farthest: {
+          location: routeLocation(peak) ?? `${peak.latitude.toFixed(5)}, ${peak.longitude.toFixed(5)}`,
+          occurredAt: peak.occurredAt,
+          mapUrl: mapsUrl(peak.latitude, peak.longitude),
+        },
+        lastPositionUrl: mapsUrl(lastPoint.latitude, lastPoint.longitude),
+      })
+    }
+  }
+  routeDeviations.sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))
+
+  const onwayCovered = onwayVehicleIds.size
+  const totalActive = activeRows.length
+
+  return {
+    coverage: {
+      reportDay,
+      activeVehicles: totalActive,
+      onwayVehicles: onwayCovered,
+      wialonVehicles: wialonVehicleIds.size,
+      gpsVehicles: routeGpsIds.size,
+      visionlinkVehicles: fetchedVehicleIds.size,
+      routeEvaluatedVehicles,
+      syncRuns: syncRunRows.map((row) => ({
+        provider: row.provider,
+        status: row.status,
+        startedAt: row.startedAt,
+        finishedAt: row.finishedAt,
+        errorCode: row.errorCode,
+      })),
+      visionlinkSyncRan,
+    },
+    speeding: {
+      totalEpisodes,
+      totalAlerts,
+      previous7DayDailyAverage: previousEpisodes / 7,
+      episodes: speedingEpisodes.slice(0, SPEEDING_DETAIL_LIMIT),
+      topVehicles,
+      topDrivers,
+      coveredVehicles: onwayCovered,
+      totalActiveVehicles: totalActive,
+      uncoveredVehicles: Math.max(0, totalActive - onwayCovered),
+    },
+    route: {
+      deviations: routeDeviations,
+      totalDeviations: routeDeviations.length,
+      evaluatedVehicles: routeEvaluatedVehicles,
+      totalActiveVehicles: totalActive,
+      notEvaluated,
+      parameters: {
+        baselineDays: ROUTE_BASELINE_DAYS,
+        distanceKm: ROUTE_DEVIATION_KM,
+        minMinutes: ROUTE_DEVIATION_MIN_MINUTES,
+        minHistoryDays: ROUTE_MIN_BASELINE_DAYS,
+      },
+    },
+    idle,
+    operational: {
+      trips,
+      tripsKm,
+      alertCounts,
+      fuelLiters,
+      fuelLoads,
+      fuelLoadsWithoutVehicle,
+      gpsSignalLost,
+      gpsNoDevice,
+      personalUse,
+      onwayCoveredVehicles: onwayCovered,
+      totalActiveVehicles: totalActive,
+    },
+    generatedAt: now.toISOString(),
+  }
+}
+
+// Una sola conversión por corrida. El correo lleva el mismo emblema que la
+// plataforma y puede abrirse sin descargar imágenes del servidor de Chome.
+async function loadReportLogo() {
+  try {
+    const { default: sharp } = await import("sharp")
+    const svg = await readFile("public/chome_logo_white.svg")
+    const content = await sharp(svg).resize(144, 144).png().toBuffer()
+    return { content, contentId: FLEET_REPORT_LOGO_CID, filename: "chome.png" }
+  } catch (error) {
+    console.warn("[fleet-daily-report] Se usará la cabecera de texto porque falló la carga del logo", error)
+    return null
+  }
+}
+
+export async function runFleetDailyReport(options: { now?: Date } = {}): Promise<FleetDailyReportResult> {
+  const now = options.now ?? new Date()
+  const { reportDay } = resolveRange(now)
+
+  const recipients = await resolveRecipients()
+  if (recipients.length === 0) {
+    return {
+      outcome: "disabled",
+      reportDay,
+      recipients: 0,
+      sent: 0,
+      failed: 0,
+      skipped: 0,
+      reason: "Sin destinatarios activos con rol jefa_chome.",
+    }
+  }
+
+  const alreadySent = await readSentMarker(reportDay)
+  const skipped = recipients.filter((recipient) => alreadySent.has(recipient.id)).length
+  const pending = recipients.filter((recipient) => !alreadySent.has(recipient.id))
+  if (pending.length === 0) {
+    return {
+      outcome: "success",
+      reportDay,
+      recipients: recipients.length,
+      sent: 0,
+      failed: 0,
+      skipped,
+    }
+  }
+
+  const model = await buildFleetDailyReportModel({ now })
+  const logo = await loadReportLogo()
+  const rendered = renderFleetDailyReport(model, getAppBaseUrl(), { showLogo: Boolean(logo) })
+
+  let sent = 0
+  let failed = 0
+  const failureReasons: string[] = []
+  const marked = new Set(alreadySent)
+
+  for (const recipient of pending) {
+    const result = await sendEmail({
+      to: recipient.email,
+      subject: rendered.subject,
+      text: rendered.text,
+      html: rendered.html,
+      ...(logo ? { attachments: [logo] } : {}),
+    })
+    if (result.sent) {
+      sent += 1
+      marked.add(recipient.id)
+      await markSent(reportDay, marked, now.toISOString())
+    } else {
+      failed += 1
+      failureReasons.push(result.reason)
+    }
+  }
+
+  let outcome: FleetDailyReportOutcome
+  if (sent > 0 && failed > 0) outcome = "partial"
+  else if (sent > 0) outcome = "success"
+  else if (failureReasons.length > 0 && failureReasons.every(isEmailDisabledReason)) outcome = "disabled"
+  else outcome = "failed"
+
+  return {
+    outcome,
+    reportDay,
+    recipients: recipients.length,
+    sent,
+    failed,
+    skipped,
+    ...(failureReasons[0] ? { reason: failureReasons[0] } : {}),
+  }
+}

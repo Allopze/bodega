@@ -78,6 +78,7 @@ export async function sendEmail(message: {
   subject: string
   text: string
   html: string
+  attachments?: Array<{ filename: string; content: Buffer; contentId: string }>
 }): Promise<SendResult> {
   const gate = await canSend()
   if (!gate.ok) return { sent: false, reason: gate.reason }
@@ -88,6 +89,7 @@ export async function sendEmail(message: {
     subject: message.subject,
     text: message.text,
     html: message.html,
+    ...(message.attachments?.length ? { attachments: message.attachments } : {}),
   })
 
   if (error) return { sent: false, reason: error.message }

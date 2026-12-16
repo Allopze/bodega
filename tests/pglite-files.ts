@@ -717,6 +717,8 @@ export const pgliteTestFiles = [
   // Indicadores GPS (/flota/indicadores): avance de medidor por día sin encadenar
   // proveedores, viajes por día chileno, alertas clasificadas y alcance por faena.
   "lib/services/fleet-gps-indicators-pglite.test.ts",
+  // Informe diario de flota (Jefatura): ventana D-1, excesos, aviso de zona habitual, ralentí y resumen.
+  "lib/services/fleet-daily-report-pglite.test.ts",
   // Gráficos del Panel de combustible (/combustibles): cifras del Panel con
   // filtro de faena (paridad con `getPanelFigures`), litros por faena y por tipo
   // de equipo.

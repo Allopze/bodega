@@ -128,6 +128,18 @@ describe("cron runner", () => {
     expect(success).toBe(0)
   })
 
+  // Informe diario de flota: contrato sync estándar con prefijo propio.
+  it("accepts the FLEET_DAILY_REPORT_ contract for the fleet daily report", async () => {
+    const run = (status: number, body: Record<string, unknown>) => runCronJob("fleet-daily-report", {
+      secret: "cron-secret",
+      log: vi.fn(),
+      fetchImpl: vi.fn().mockResolvedValue(jsonResponse(status, body)),
+    })
+    expect(await run(200, { ok: true, outcome: "success", code: "FLEET_DAILY_REPORT_SUCCESS" })).toBe(0)
+    expect(await run(200, { ok: true, outcome: "disabled", code: "FLEET_DAILY_REPORT_DISABLED" })).toBe(0)
+    expect(await run(503, { ok: false, outcome: "failed", code: "FLEET_DAILY_REPORT_FAILED" })).toBe(1)
+  })
+
   it("accepts the TALANA_CRON_ contract and calls Talana with the Bearer only", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(200, {
       ok: true,
