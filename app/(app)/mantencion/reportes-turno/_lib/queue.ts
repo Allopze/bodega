@@ -40,11 +40,12 @@ function countLabel(count: number, one: string, many: string): string {
 }
 
 /** Los avisos de una página pendiente: lo que conviene saber antes de abrirla. */
-export function pageNotices(page: Pick<IntakePageSummary, "tableFound" | "fallaRows" | "undecidedRows" | "headerRead">): QueueNotice[] {
+export function pageNotices(page: Pick<IntakePageSummary, "tableFound" | "fallaRows" | "undecidedRows" | "headerRead" | "detailRead">): QueueNotice[] {
   if (!page.tableFound) return [{ key: "table", label: "Tabla no reconocida", tone: "warning" }]
   const notices: QueueNotice[] = []
-  // Equipo, fecha, turno y horómetros llegan propuestos cuando termina la lectura (~20 s por página).
-  if (page.headerRead === "pending") notices.push({ key: "header", label: "Leyendo la letra", tone: "info" })
+  // Equipo, fecha, turno, horómetros, operador, área, control y observaciones llegan propuestos cuando
+  // terminan las dos lecturas de la página (encabezado y detalle).
+  if (page.headerRead === "pending" || page.detailRead === "pending") notices.push({ key: "reading", label: "Leyendo la letra", tone: "info" })
   if (page.fallaRows > 0) notices.push({ key: "falla", label: countLabel(page.fallaRows, "fila en falla", "filas en falla"), tone: "danger" })
   if (page.undecidedRows > 0) notices.push({ key: "undecided", label: countLabel(page.undecidedRows, "fila por revisar", "filas por revisar"), tone: "warning" })
   return notices

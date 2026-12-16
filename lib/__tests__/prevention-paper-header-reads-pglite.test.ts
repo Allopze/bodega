@@ -1,10 +1,11 @@
 /**
- * Lectura en segundo plano de lo manuscrito del encabezado (2026-12-10) a
- * través del servicio real: la cola toma las páginas, guarda lo leído en
- * `extraction.header`, reintenta lo que falla y no gasta intentos con el lector
- * caído; la revisión arma la propuesta con la flota y los horómetros conocidos.
- * El recorte (sharp) y el modelo van simulados: su paridad con la medición se
- * comprobó aparte contra las 56 páginas reales.
+ * Lectura en segundo plano de lo manuscrito (encabezado 2026-12-10, detalle
+ * 2026-12-16) a través del servicio real: la cola toma las páginas, guarda lo
+ * leído en `extraction.header` y `extraction.detail`, reintenta lo que falla y no
+ * gasta intentos con el lector caído; la revisión arma la propuesta con la flota,
+ * los horómetros conocidos y los operadores de la faena. El recorte (sharp) y el
+ * modelo van simulados: su paridad con la medición se comprobó aparte contra las
+ * 56 páginas reales.
  */
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
@@ -20,6 +21,7 @@ import type { WorksiteScope } from "@/lib/auth/scope"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { REPORTE_EQUIPOS } from "@/lib/sst/definitions/reporte-equipos"
 import type { PaperHeaderRead } from "@/lib/services/inspection-forms/header-read"
+import { EMPTY_DETAIL_VALUES, type PaperDetailRead } from "@/lib/services/inspection-forms/detail-read"
 import { PaperReaderError } from "@/lib/services/inspection-forms/paper-reader-client"
 
 const storageDir = mkdtempSync(path.join(tmpdir(), "paper-header-"))
@@ -36,20 +38,24 @@ vi.mock("@/db", () => ({
 }))
 
 const reader = vi.hoisted(() => ({
-  prepareHeader: vi.fn(),
+  preparePage: vi.fn(),
   healthy: vi.fn(),
   transcribe: vi.fn(),
+  transcribeDetail: vi.fn(),
   cronLock: vi.fn(),
 }))
 
 vi.mock("@/lib/services/inspection-forms/header-fields", () => ({
   FIELD_INK_THRESHOLD: 0.005,
-  prepareHeader: reader.prepareHeader,
+}))
+vi.mock("@/lib/services/inspection-forms/prepare-page", () => ({
+  preparePageCrops: reader.preparePage,
 }))
 vi.mock("@/lib/services/inspection-forms/paper-reader-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/services/inspection-forms/paper-reader-client")>()),
   paperReaderHealthy: reader.healthy,
   transcribeHeaderMosaic: reader.transcribe,
+  transcribeDetailMosaic: reader.transcribeDetail,
 }))
 // El disparo en segundo plano se observa, no se corre: la prueba llama a la cola a mano.
 vi.mock("@/lib/services/cron-lock", async (importOriginal) => ({
@@ -67,6 +73,9 @@ const access = { userId, scope: { mode: "some", ids: [worksiteId] } as WorksiteS
 const READER_URL = "http://lector.test:8080"
 
 const INKED = { fecha: 0.03, equipo: 0.03, turno: 0.03, inicio: 0.03, termino: 0.03 }
+const DETAIL_CROP = { mosaic: Buffer.from("detalle"), ink: { operador: true, area: true }, inkRatio: { operador: 0.05, area: 0.05 } }
+const crops = (header: object | null = { mosaic: Buffer.from("mosaico"), ink: INKED }, detail: object | null = DETAIL_CROP) => ({ header, detail })
+const NOTHING_READ = { values: { ...EMPTY_DETAIL_VALUES }, model: "m.gguf", ms: 1 }
 
 async function upload(seed: number): Promise<string> {
   const buffer = await sharp({ create: { width: 300, height: 400, channels: 3, background: { r: (seed * 53) % 256, g: (seed * 97) % 256, b: (seed * 29) % 256 } } }).jpeg().toBuffer()
@@ -75,17 +84,25 @@ async function upload(seed: number): Promise<string> {
   return result.created[0]!.id
 }
 
-async function storedHeader(pageId: string): Promise<PaperHeaderRead | null> {
+async function stored(pageId: string): Promise<{ header?: PaperHeaderRead | null; detail?: PaperDetailRead | null } | null> {
   const [row] = await testDb.select({ extraction: schema.preventionInspectionIntakePages.extraction })
     .from(schema.preventionInspectionIntakePages).where(eq(schema.preventionInspectionIntakePages.id, pageId))
-  return ((row?.extraction as { header?: PaperHeaderRead | null } | null)?.header) ?? null
+  return (row?.extraction as { header?: PaperHeaderRead | null; detail?: PaperDetailRead | null } | null) ?? null
 }
 
-/** Corre el reloj de la página hacia atrás: el reintento espera unos minutos. */
-async function ageHeader(pageId: string, minutes: number) {
+async function storedHeader(pageId: string): Promise<PaperHeaderRead | null> {
+  return (await stored(pageId))?.header ?? null
+}
+
+async function storedDetail(pageId: string): Promise<PaperDetailRead | null> {
+  return (await stored(pageId))?.detail ?? null
+}
+
+/** Corre el reloj de una lectura de la página hacia atrás: el reintento espera unos minutos. */
+async function ageHeader(pageId: string, minutes: number, part: "header" | "detail" = "header") {
   await testDb.execute(sql`
     update prevention_inspection_intake_pages
-    set extraction = jsonb_set(extraction, '{header,updatedAt}', to_jsonb((now() - ${`${minutes} minutes`}::interval)::text))
+    set extraction = jsonb_set(extraction, ${`{${part},updatedAt}`}::text[], to_jsonb((now() - ${`${minutes} minutes`}::interval)::text))
     where id = ${pageId}`)
 }
 
@@ -125,7 +142,8 @@ describe("lectura del encabezado manuscrito en segundo plano", () => {
     forgetPaperReaderAvailability()
     vi.stubEnv("PAPER_READER_URL", READER_URL)
     reader.healthy.mockResolvedValue(true)
-    reader.prepareHeader.mockResolvedValue({ mosaic: Buffer.from("mosaico"), ink: INKED })
+    reader.preparePage.mockResolvedValue(crops())
+    reader.transcribeDetail.mockResolvedValue(NOTHING_READ)
     reader.cronLock.mockResolvedValue({ skipped: true, reason: "prueba" })
   })
 
@@ -169,7 +187,7 @@ describe("lectura del encabezado manuscrito en segundo plano", () => {
 
   it("un horómetro que no calza con la telemetría del equipo y un campo sin tinta no se proponen", async () => {
     const pageId = await upload(2)
-    reader.prepareHeader.mockResolvedValueOnce({ mosaic: Buffer.from("mosaico"), ink: { ...INKED, turno: 0.001 } })
+    reader.preparePage.mockResolvedValueOnce(crops({ mosaic: Buffer.from("mosaico"), ink: { ...INKED, turno: 0.001 } }))
     reader.transcribe.mockResolvedValueOnce({
       values: { fecha: "1-12", equipo: "H-13", turno: "D", inicio: "7205", termino: null },
       model: "m.gguf", ms: 1,
@@ -188,7 +206,7 @@ describe("lectura del encabezado manuscrito en segundo plano", () => {
 
     expect(await drainPaperHeaderReads()).toEqual({ read: 0, failed: 0, skipped: "unavailable" })
     expect(await storedHeader(pageId)).toBeNull()
-    expect(reader.prepareHeader).not.toHaveBeenCalled()
+    expect(reader.preparePage).not.toHaveBeenCalled()
 
     // No queda «Leyendo la letra» para siempre: se teclea, y si el lector vuelve, se lee.
     const review = await getIntakePageForReview(pageId, access)
@@ -253,24 +271,114 @@ describe("lectura del encabezado manuscrito en segundo plano", () => {
 
   it("una lectura que quedó a medias (el proceso cayó) se vuelve a tomar pasados diez minutos", async () => {
     const pageId = await upload(6)
+    const reading = JSON.stringify({ status: "reading", attempts: 1, updatedAt: new Date().toISOString(), readerVersion: "x" })
     await testDb.execute(sql`
       update prevention_inspection_intake_pages
-      set extraction = jsonb_set(extraction, '{header}', ${JSON.stringify({ status: "reading", attempts: 1, updatedAt: new Date().toISOString(), readerVersion: "x" })}::jsonb)
+      set extraction = jsonb_set(jsonb_set(extraction, '{header}', ${reading}::jsonb), '{detail}', ${reading}::jsonb)
       where id = ${pageId}`)
     reader.transcribe.mockResolvedValue({ values: { fecha: null, equipo: "H-16", turno: null, inicio: null, termino: null }, model: "m.gguf", ms: 1 })
 
     expect(await drainPaperHeaderReads()).toEqual({ read: 0, failed: 0 })
     await ageHeader(pageId, 11)
+    await ageHeader(pageId, 11, "detail")
     expect(await drainPaperHeaderReads()).toEqual({ read: 1, failed: 0 })
     expect(await storedHeader(pageId)).toMatchObject({ status: "done", attempts: 2 })
+    expect(await storedDetail(pageId)).toMatchObject({ status: "done", attempts: 2 })
   })
 
   it("una página sin tabla reconocible falla de una vez: reintentar no cambia nada", async () => {
     const pageId = await upload(7)
-    reader.prepareHeader.mockResolvedValueOnce(null)
+    reader.preparePage.mockResolvedValueOnce(null)
     expect(await drainPaperHeaderReads()).toEqual({ read: 0, failed: 1 })
     expect(await storedHeader(pageId)).toMatchObject({ status: "failed", attempts: 3, error: "No se reconoció la tabla de la página." })
+    expect(await storedDetail(pageId)).toMatchObject({ status: "failed", attempts: 3, error: "No se reconoció la tabla de la página." })
     expect(reader.transcribe).not.toHaveBeenCalled()
-    expect((await getIntakePageForReview(pageId, access)).header.view).toBe("failed")
+    expect(reader.transcribeDetail).not.toHaveBeenCalled()
+    const review = await getIntakePageForReview(pageId, access)
+    expect(review.header.view).toBe("failed")
+    expect(review.detail.view).toBe("failed")
+  })
+
+  it("lee también el detalle y la revisión propone operador, área, control y observaciones", async () => {
+    const pageId = await upload(10)
+    reader.transcribe.mockResolvedValueOnce({ values: { fecha: "1-12-26", equipo: "H-13", turno: "D", inicio: "1205", termino: "1213" }, model: "m.gguf", ms: 1 })
+    reader.transcribeDetail.mockResolvedValueOnce({
+      values: { ...EMPTY_DETAIL_VALUES, operador: "javier garces c", area: "TRANSVERSAL", carga_combustible: "34 lts", observaciones: "Código de falla = #522736-4." },
+      model: "claude-opus-5-5", ms: 3_000,
+    })
+
+    expect(await drainPaperHeaderReads()).toEqual({ read: 1, failed: 0 })
+    // Un solo análisis de la página para los dos recortes.
+    expect(reader.preparePage).toHaveBeenCalledTimes(1)
+    expect(reader.preparePage).toHaveBeenCalledWith(expect.any(Buffer), { header: true, detail: true })
+    expect(reader.transcribeDetail).toHaveBeenCalledWith({ provider: "local", url: READER_URL }, Buffer.from("detalle"))
+    expect(await storedDetail(pageId)).toMatchObject({
+      status: "done", attempts: 1, provider: "local", model: "claude-opus-5-5", ms: 3_000, error: null,
+      raw: { operador: "javier garces c", carga_combustible: "34 lts" },
+      // La foto de prueba no trae tabla: la tinta de la subida no se midió y no se filtra nada.
+      ink: { operador: true, area: true, control: null, observaciones: null, solucionado: null },
+    })
+
+    const review = await getIntakePageForReview(pageId, access)
+    expect(review.page.detailRead).toBe("done")
+    expect(review.detail).toEqual({
+      view: "done",
+      read: expect.objectContaining({ operador: "javier garces c", area: "TRANSVERSAL" }),
+      suggestion: {
+        operador: "Javier Garces C",
+        area: "Transversal",
+        controlMantencion: { carga_combustible: "34" },
+        observaciones: "Código de falla = #522736-4.",
+        solucionado: null,
+      },
+    })
+  })
+
+  it("lo que el detector dice que no tiene tinta no se propone aunque el modelo lo transcriba", async () => {
+    const pageId = await upload(11)
+    reader.preparePage.mockResolvedValueOnce(crops(undefined, { ...DETAIL_CROP, ink: { operador: true, area: false } }))
+    reader.transcribe.mockResolvedValueOnce({ values: { fecha: null, equipo: null, turno: null, inicio: null, termino: null }, model: "m.gguf", ms: 1 })
+    reader.transcribeDetail.mockResolvedValueOnce({ values: { ...EMPTY_DETAIL_VALUES, operador: "Ana Soto", area: "Patio" }, model: "m.gguf", ms: 1 })
+    await drainPaperHeaderReads()
+    const review = await getIntakePageForReview(pageId, access)
+    expect(review.detail.suggestion).toMatchObject({ operador: "Ana Soto", area: null })
+    expect(review.detail.read).toMatchObject({ area: null })
+  })
+
+  it("una página con el encabezado leído antes del detalle se lee sólo el detalle", async () => {
+    const pageId = await upload(12)
+    const done = { status: "done", attempts: 1, updatedAt: new Date().toISOString(), readerVersion: "encabezado/mosaico-2026-12-10", raw: { fecha: null, equipo: "H-16", turno: null, inicio: null, termino: null }, ink: null }
+    await testDb.execute(sql`
+      update prevention_inspection_intake_pages
+      set extraction = jsonb_set(extraction, '{header}', ${JSON.stringify(done)}::jsonb)
+      where id = ${pageId}`)
+
+    expect(await drainPaperHeaderReads()).toEqual({ read: 1, failed: 0 })
+    expect(reader.preparePage).toHaveBeenCalledWith(expect.any(Buffer), { header: false, detail: true })
+    expect(reader.transcribe).not.toHaveBeenCalled()
+    expect(await storedHeader(pageId)).toMatchObject({ status: "done", attempts: 1, raw: { equipo: "H-16" } })
+    expect(await storedDetail(pageId)).toMatchObject({ status: "done", attempts: 1 })
+  })
+
+  it("si el proveedor deja de atender en el encabezado, el detalle tomado vuelve a la cola sin gastar intento", async () => {
+    const pageId = await upload(13)
+    reader.transcribe.mockRejectedValueOnce(new PaperReaderError("La API de Anthropic limitó las consultas.", true))
+    expect(await drainPaperHeaderReads()).toEqual({ read: 0, failed: 0, skipped: "unavailable" })
+    expect(reader.transcribeDetail).not.toHaveBeenCalled()
+    expect(await storedDetail(pageId)).toMatchObject({ status: "queued", attempts: 0 })
+    expect((await storedDetail(pageId))?.deferred ?? 0).toBe(0)
+  })
+
+  it("si deja de atender en el detalle, el encabezado queda leído y el detalle vuelve a la cola", async () => {
+    const pageId = await upload(14)
+    reader.transcribe.mockResolvedValueOnce({ values: { fecha: null, equipo: "H-16", turno: null, inicio: null, termino: null }, model: "m.gguf", ms: 1 })
+    reader.transcribeDetail.mockRejectedValueOnce(new PaperReaderError("Command Code no está disponible.", true))
+    expect(await drainPaperHeaderReads()).toEqual({ read: 0, failed: 0, skipped: "unavailable" })
+    expect(await storedHeader(pageId)).toMatchObject({ status: "done" })
+    expect(await storedDetail(pageId)).toMatchObject({ status: "queued", attempts: 0, deferred: 1 })
+    // La próxima corrida toma sólo el detalle.
+    forgetPaperReaderAvailability()
+    expect(await drainPaperHeaderReads()).toEqual({ read: 1, failed: 0 })
+    expect(await storedDetail(pageId)).toMatchObject({ status: "done", attempts: 1 })
   })
 })

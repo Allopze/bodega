@@ -1,10 +1,19 @@
 # Lector de letra manuscrita (Reportes de turno)
 
 Cuando un supervisor sube las fotos de los Reportes de Equipos en
-**Mantención › Reportes de turno**, la app lee en segundo plano el encabezado
-escrito a mano de cada página (fecha, código del equipo, turno, horómetro de
-inicio y de término) y lo deja propuesto en la pantalla de revisión. La persona
+**Mantención › Reportes de turno**, la app lee en segundo plano lo escrito a
+mano en cada página y lo deja propuesto en la pantalla de revisión. La persona
 confirma o corrige mirando la foto; nada se registra sin su confirmación.
+
+Son dos lecturas por página, cada una con su recorte:
+
+- **Encabezado**: fecha, código del equipo, turno y horómetros de inicio y de
+  término (la que se midió el 2026-12-10, sin cambios).
+- **Detalle** (desde el 2026-12-16): operador, área de trabajo, la tabla
+  «Control de mantención» (HR/KM faltantes, horas de lavado, sopleteo y
+  engrase, litros de combustible), las observaciones y lo solucionado durante
+  el turno. Con las observaciones la revisión completa también **las fallas**:
+  ver «El detalle y las fallas» más abajo.
 
 Por omisión todo pasa dentro del servidor. La app recorta el encabezado y se lo
 manda al servicio `lector-manuscrito` de `docker-compose.yml`: llama.cpp con el
@@ -123,9 +132,13 @@ Las llaves guardadas en la plataforma se cifran con el llavero de la app
 valor. Sin llavero no se pueden guardar llaves. «Restaurar la configuración del
 servidor» borra todo lo guardado y vuelve el lector local.
 
-**Qué sale del servidor** con un lector externo: sólo el mosaico del
-encabezado (los cinco renglones recortados), nunca la página completa. Cada
-página se cobra a la cuenta del proveedor.
+**Qué sale del servidor** con un lector externo: sólo los dos mosaicos de
+cada página. El del encabezado lleva los cinco renglones recortados. El del
+detalle lleva el bloque del operador y el área (con la faena y los
+horómetros, que van en los mismos renglones), la tabla de control de
+mantención y los bloques de observaciones y solucionado. Ahí va el nombre del
+operador. Nunca salen la página completa ni las firmas. Son dos consultas por
+página y cada una se cobra a la cuenta del proveedor.
 
 «Probar conexión» no lee ninguna página. Con Anthropic consulta el modelo
 (`/v1/models/<id>`). Con Command Code revisa el catálogo y manda una consulta
@@ -155,10 +168,57 @@ docker compose --profile lector stop lector-manuscrito
 ```
 
 Si el lector se cae, las páginas quedan en cola sin gastar intentos. Si responde
-pero falla con una página, esa página tiene 3 intentos. Si fallan los 3, la
-revisión dice «No se pudo leer la letra» y el encabezado se teclea. Si una
-lectura tarda más de 5 minutos, la revisión deja de esperar y pide completar el
-encabezado mirando la foto.
+pero falla con una página, cada lectura (encabezado y detalle) tiene 3
+intentos. Si fallan los 3, la revisión dice «No se pudo leer parte de la letra»
+y lo que falte se teclea. Si una lectura tarda más de 5 minutos, la revisión
+deja de esperar y pide completar lo que falte mirando la foto.
+
+## El detalle y las fallas (2026-12-16)
+
+El recorte del detalle (`detail-fields.ts`) no corta campo por campo como el
+del encabezado. Cada pedazo lleva adentro sus rótulos impresos (OPERADOR, ÁREA
+DE TRABAJO, AC. MOTOR… LITROS, OBSERVACIONES, SOLUCIONADO). En las fotos con la
+hoja curvada, la extrapolación desde la tabla se corre hasta un renglón (medido
+sobre las 56 páginas), y con el rótulo a la vista el modelo sigue sabiendo qué
+es cada cosa.
+
+Lo que no tiene tinta no se propone, aunque el modelo transcriba algo:
+
+- El operador y el área se miden en sus renglones. Umbral 0,02: un renglón
+  vacío mide hasta 0,015, porque la «J» de un nombre del renglón de arriba baja
+  hasta él, y el área escrita más corta («CMPC») mide 0,031. Si los renglones
+  no se ubican (7 de las 56 páginas, todas fotos torcidas), no se filtra.
+- El control, las observaciones y lo solucionado usan la tinta que ya midió la
+  subida.
+
+El operador y el área se ajustan a los ya registrados en reportes de la faena
+cuando calzan con pocas ediciones («Javier Garces» → «Javier Garcés C.»). Las
+horas del control quedan como HH:MM y los litros y HR/KM como número.
+
+**Las fallas.** La tabla NORMAL/FALLA la sigue leyendo la grilla de la subida.
+Las observaciones se parten en trozos, y cada trozo se asigna a la fila del
+papel que nombra (`detail-read.ts`, términos por fila: «espejo» y
+«retrovisor» van a Espejos, «código de falla» a Tableros de instrumentos, etc.).
+En la revisión:
+
+- Una fila marcada FALLA recibe como comentario lo que la observación dice de
+  ella. Por ejemplo, «Código de falla = #522736-4» en Tableros de instrumentos.
+- Una fila que la grilla no pudo decidir y que la observación da por mala
+  («Alarma de retroceso mala») se propone en Falla, resaltada para confirmarla.
+- Una fila en Normal que la observación da por mala conserva el Normal, pero
+  se resalta con el aviso.
+- Lo que no es una fila del papel («cadena de levante holgada», «problemas de
+  arranque») queda en las observaciones.
+
+Además, el acoplado, el ampliroll y las filas de cargador sólo aparecen si
+corresponden al tipo del equipo. La regla es la de la plantilla v03, y rige
+aunque la versión aprobada sea la v02. El acoplado se pliega si el papel no lo
+trae.
+
+**El detalle no se midió contra transcripciones**, como sí se hizo con el
+encabezado. Antes de confiar en él con un modelo, compara las primeras páginas
+con la foto. Cada lectura guarda `provider`, `model` y la versión del recorte
+(`DETAIL_READER_VERSION`).
 
 ## Variables
 
@@ -200,6 +260,12 @@ modelo leyó cada página.
 - `lib/services/inspection-forms/header-read.ts`: normaliza lo leído y decide
   qué proponer: ventana de fechas, código de equipo más cercano de la flota de
   la faena, regla del turno y cuadre de horómetros con las lecturas conocidas.
+- `lib/services/inspection-forms/detail-fields.ts`: el recorte y el mosaico
+  del detalle, y la tinta del operador y del área. `prepare-page.ts` ubica la
+  tabla una sola vez para los dos recortes.
+- `lib/services/inspection-forms/detail-read.ts`: normaliza el detalle, arma su
+  propuesta y cruza las observaciones con las filas del papel.
 - `lib/services/prevention-inspections/paper-header-reads.ts`: la cola en
-  segundo plano. Guarda el resultado en `extraction.header` de cada página, sin
-  migración.
+  segundo plano. Guarda el resultado en `extraction.header` y
+  `extraction.detail` de cada página, sin migración. Las páginas que ya tenían
+  el encabezado leído se toman igual, y sólo se les lee el detalle.

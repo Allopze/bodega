@@ -46,8 +46,9 @@ export default async function ReportesTurnoPage({ searchParams }: { searchParams
     listInspectionWorksites(access).catch(() => []),
   ])
   const pages = allPages.filter((page) => page.status === status)
-  // Páginas cuya letra no se ha leído (el lector estaba caído al subir o recién volvió): se dispara la lectura.
-  if (allPages.some((page) => page.status === "pending" && headerReadWanted(page.headerRead))) kickPaperHeaderReads()
+  // Páginas cuya letra no se ha leído (el lector estaba caído al subir o recién volvió): se dispara la lectura,
+  // sea la del encabezado o la del detalle (operador, área, control y observaciones).
+  if (allPages.some((page) => page.status === "pending" && (headerReadWanted(page.headerRead) || headerReadWanted(page.detailRead)))) kickPaperHeaderReads()
   const readerSettings = can(session, "admin:config") ? await loadReaderSettingsView() : null
   const fallbackWorksites = Array.from(new Map(allPages.map((page) => [page.worksiteId, { id: page.worksiteId, name: page.worksiteName }])).values())
 

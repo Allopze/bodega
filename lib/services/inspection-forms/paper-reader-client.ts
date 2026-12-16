@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk"
 import type { HeaderValues } from "./header-read"
+import { DETAIL_FIELDS, type DetailValues } from "./detail-read"
 import type { PaperReaderEffort, PaperReaderModelOption } from "./paper-reader-options"
 import type { PaperReaderConfig } from "./paper-reader-settings"
 
@@ -15,8 +16,11 @@ import type { PaperReaderConfig } from "./paper-reader-settings"
  *   que su catálogo marca así) van por `/messages`, que habla el formato de
  *   Anthropic y usa el mismo SDK; el resto por `/chat/completions`.
  *
- * Los tres reciben el mismo mosaico y el mismo texto, y devuelven los cinco
- * campos tal cual: las reglas de `header-read.ts` deciden qué se propone.
+ * Los tres reciben el mismo mosaico y el mismo texto, y devuelven los campos
+ * tal cual: las reglas de `header-read.ts` (encabezado) y `detail-read.ts`
+ * (operador, área, control de mantención, observaciones; 2026-12-16) deciden
+ * qué se propone. Son dos consultas por página, cada una con su mosaico, para
+ * que la del encabezado siga siendo exactamente la que se midió.
  */
 
 /** Tope de una lectura. En la A1 de Oracle (4 núcleos) una página local tarda ~20 s; con la CPU ocupada, hasta ~45 s. */
@@ -70,12 +74,8 @@ export class PaperReaderError extends Error {
 
 const asText = (value: unknown): string | null => (value == null ? null : String(value).slice(0, 80))
 
-/**
- * La respuesta del modelo como valores por campo. Acepta el JSON envuelto en
- * un bloque de código o con texto alrededor (modelos sin salida estructurada).
- * Exportada para las pruebas.
- */
-export function parseReaderContent(content: string): HeaderValues {
+/** El objeto JSON de la respuesta, también envuelto en un bloque de código o con texto alrededor. */
+function parseJsonObject(content: string): Record<string, unknown> {
   let parsed: unknown
   try {
     parsed = JSON.parse(content)
@@ -90,7 +90,16 @@ export function parseReaderContent(content: string): HeaderValues {
     }
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new PaperReaderError("El lector devolvió un JSON inesperado.")
-  const value = parsed as Record<string, unknown>
+  return parsed as Record<string, unknown>
+}
+
+/**
+ * La respuesta del modelo como valores por campo. Acepta el JSON envuelto en
+ * un bloque de código o con texto alrededor (modelos sin salida estructurada).
+ * Exportada para las pruebas.
+ */
+export function parseReaderContent(content: string): HeaderValues {
+  const value = parseJsonObject(content)
   return {
     fecha: asText(value.fecha),
     equipo: asText(value.codigo_equipo),
@@ -100,7 +109,81 @@ export function parseReaderContent(content: string): HeaderValues {
   }
 }
 
-export interface ReaderResult { values: HeaderValues; model: string | null; ms: number }
+/** Topes de largo de lo que se guarda del detalle: un nombre o una casilla, y el texto libre. */
+const DETAIL_SHORT = 120
+const DETAIL_LONG = 2000
+
+const textUpTo = (value: unknown, max: number): string | null => (value == null ? null : String(value).slice(0, max))
+
+/** La respuesta de la consulta del detalle (exportada para las pruebas). `area_trabajo` se guarda como `area`. */
+export function parseDetailContent(content: string): DetailValues {
+  const value = parseJsonObject(content)
+  const out = {} as DetailValues
+  for (const field of DETAIL_FIELDS) {
+    const raw = field === "area" ? value.area_trabajo : value[field]
+    out[field] = textUpTo(raw, field === "observaciones" || field === "solucionado" ? DETAIL_LONG : DETAIL_SHORT)
+  }
+  return out
+}
+
+/* ── Qué se le pide al modelo ─────────────────────────────────────────────── */
+
+/** El texto con que se midió el detalle: el modelo ve los cuatro recortes, cada uno con sus rótulos impresos. */
+const DETAIL_PROMPT = `La imagen tiene cuatro recortes de un formulario chileno «Reporte de Equipos» llenado a mano, separados por rayas grises. Cada recorte trae impresos sus rótulos. Transcribe lo manuscrito de cada campo:
+1. Recorte de arriba (FAENA, OPERADOR, ÁREA DE TRABAJO, HORÓMETRO INICIO): operador es lo escrito en el renglón OPERADOR (el nombre de una persona) y area_trabajo lo escrito en el renglón ÁREA DE TRABAJO. Ignora la faena y los horómetros.
+2 y 3. La tabla CONTROL DE MANTENCIÓN, partida en dos mitades: cada valor va en la fila de abajo, bajo su rótulo. faltante_ac_motor (AC. MOTOR), faltante_ac_transmision (AC. TRANSMISIÓN), faltante_ac_corona (AC. CORONA) y faltante_otro (OTRO) son las HR/KM faltantes para la próxima mantención; lavado_hora_1 y lavado_hora_2 (LAVADO, HORA 1 y HORA 2); sopleteo_hora_1, sopleteo_hora_2 y sopleteo_hora_3 (SOPLETEO, HORA 1 a 3); engrase_hora_1 (ENGRASE, HORA 1); carga_combustible (CARGA COMBUSTIBLE, LITROS).
+4. Recorte de abajo: observaciones es todo lo escrito bajo OBSERVACIONES y solucionado todo lo escrito bajo SOLUCIONADO DURANTE EL TURNO, renglón por renglón, separados por un salto de línea.
+Transcribe tal como está escrito, con tildes y mayúsculas normales: no corrijas, no completes palabras y no agregues nada. Ignora el texto impreso, las rayas y las firmas. Si un campo está en blanco o no se puede leer, usa null. No inventes valores.`
+
+const DETAIL_KEYS = DETAIL_FIELDS.map((field) => (field === "area" ? "area_trabajo" : field))
+
+const DETAIL_JSON_ONLY = `
+Responde sólo con un objeto JSON con las claves ${DETAIL_KEYS.join(", ")} (texto o null), sin nada antes ni después.`
+
+const nullableText = (names: readonly string[]) => ({
+  schema: {
+    type: "object",
+    properties: Object.fromEntries(names.map((name) => [name, { type: ["string", "null"] }])),
+    required: [...names],
+  },
+  anthropic: {
+    type: "object",
+    properties: Object.fromEntries(names.map((name) => [name, { anyOf: [{ type: "string" }, { type: "null" }] }])),
+    required: [...names],
+    additionalProperties: false,
+  },
+})
+
+/** Una consulta: texto, esquema y cómo se lee la respuesta. */
+interface ReadTask<T> {
+  /** Nombre del esquema para llama.cpp y `/chat/completions`. */
+  name: string
+  prompt: string
+  jsonOnly: string
+  schema: object
+  anthropicSchema: object
+  /** Tope de la respuesta del lector local (el encabezado se midió con 200). */
+  localMaxTokens: number
+  parse: (content: string) => T
+}
+
+const HEADER_TASK: ReadTask<HeaderValues> = {
+  name: "campos", prompt: PROMPT, jsonOnly: JSON_ONLY, schema: SCHEMA, anthropicSchema: ANTHROPIC_SCHEMA, localMaxTokens: 200, parse: parseReaderContent,
+}
+
+const DETAIL_SCHEMAS = nullableText(DETAIL_KEYS)
+const DETAIL_TASK: ReadTask<DetailValues> = {
+  name: "detalle",
+  prompt: DETAIL_PROMPT,
+  jsonOnly: DETAIL_JSON_ONLY,
+  schema: DETAIL_SCHEMAS.schema,
+  anthropicSchema: DETAIL_SCHEMAS.anthropic,
+  // Las observaciones pueden ser varios renglones.
+  localMaxTokens: 900,
+  parse: parseDetailContent,
+}
+
+export interface ReaderResult<T = HeaderValues> { values: T; model: string | null; ms: number }
 
 /** `true` si el lector puede atender. El local responde `/health` (503 mientras carga el modelo); uno externo con llave se da por disponible. */
 export async function paperReaderHealthy(config: PaperReaderConfig, timeoutMs = HEALTH_TIMEOUT_MS): Promise<boolean> {
@@ -114,26 +197,36 @@ export async function paperReaderHealthy(config: PaperReaderConfig, timeoutMs = 
 }
 
 /** Transcribe el mosaico del encabezado. Lanza `PaperReaderError` si el proveedor falla o responde mal. */
-export async function transcribeHeaderMosaic(config: PaperReaderConfig, mosaic: Buffer): Promise<ReaderResult> {
+export function transcribeHeaderMosaic(config: PaperReaderConfig, mosaic: Buffer): Promise<ReaderResult<HeaderValues>> {
+  return transcribe(config, mosaic, HEADER_TASK)
+}
+
+/** Transcribe el mosaico del detalle (operador, área, control de mantención, observaciones y solucionado). */
+export function transcribeDetailMosaic(config: PaperReaderConfig, mosaic: Buffer): Promise<ReaderResult<DetailValues>> {
+  return transcribe(config, mosaic, DETAIL_TASK)
+}
+
+async function transcribe<T>(config: PaperReaderConfig, mosaic: Buffer, task: ReadTask<T>): Promise<ReaderResult<T>> {
   const started = Date.now()
   const image = mosaic.toString("base64")
-  let result: Omit<ReaderResult, "ms">
+  let result: Omit<ReaderResult<T>, "ms">
   if (config.provider === "local") {
-    result = await chatCompletions({ url: `${config.url}/v1/chat/completions`, model: "lector-manuscrito", image, local: true })
+    result = await chatCompletions({ url: `${config.url}/v1/chat/completions`, model: "lector-manuscrito", image, local: true, task })
     // llama-server informa la ruta del GGUF: basta el nombre del archivo.
     result.model = result.model?.split("/").pop() ?? null
   } else if (config.provider === "anthropic") {
-    result = await anthropicMessages(new Anthropic({ apiKey: config.apiKey, timeout: READ_TIMEOUT_MS, maxRetries: 1 }), config, image, true)
+    result = await anthropicMessages(new Anthropic({ apiKey: config.apiKey, timeout: READ_TIMEOUT_MS, maxRetries: 1 }), config, image, true, task)
   } else {
     const endpoint = await commandCodeEndpoint(config.apiKey, config.model)
     result = endpoint === "messages"
-      ? await anthropicMessages(commandCodeClient(config.apiKey), config, image, isClaudeModel(config.model))
+      ? await anthropicMessages(commandCodeClient(config.apiKey), config, image, isClaudeModel(config.model), task)
       : await chatCompletions({
         url: `${COMMANDCODE_BASE_URL}/v1/chat/completions`,
         model: config.model,
         image,
         apiKey: config.apiKey,
         effort: config.effort,
+        task,
       })
   }
   return { ...result, ms: Date.now() - started }
@@ -141,14 +234,16 @@ export async function transcribeHeaderMosaic(config: PaperReaderConfig, mosaic: 
 
 /* ── Formato OpenAI: llama.cpp local y `/chat/completions` de Command Code ── */
 
-async function chatCompletions(options: {
+async function chatCompletions<T>(options: {
   url: string
   model: string
   image: string
   local?: boolean
   apiKey?: string
   effort?: PaperReaderEffort
-}): Promise<Omit<ReaderResult, "ms">> {
+  task: ReadTask<T>
+}): Promise<Omit<ReaderResult<T>, "ms">> {
+  const { task } = options
   const label = options.local ? "El lector de letra manuscrita" : "Command Code"
   let response: Response
   try {
@@ -163,14 +258,14 @@ async function chatCompletions(options: {
       body: JSON.stringify({
         model: options.model,
         // El local se midió con temperatura 0; a uno externo no se le impone.
-        ...(options.local ? { temperature: 0, max_tokens: 200 } : { max_tokens: 4000 }),
+        ...(options.local ? { temperature: 0, max_tokens: task.localMaxTokens } : { max_tokens: 4000 }),
         ...(options.effort ? { reasoning_effort: options.effort } : {}),
-        response_format: { type: "json_schema", json_schema: { name: "campos", schema: SCHEMA } },
+        response_format: { type: "json_schema", json_schema: { name: task.name, schema: task.schema } },
         messages: [{
           role: "user",
           content: [
             { type: "image_url", image_url: { url: `data:image/jpeg;base64,${options.image}` } },
-            { type: "text", text: options.local ? PROMPT : PROMPT + JSON_ONLY },
+            { type: "text", text: options.local ? task.prompt : task.prompt + task.jsonOnly },
           ],
         }],
       }),
@@ -190,7 +285,7 @@ async function chatCompletions(options: {
   } | null
   const content = body?.choices?.[0]?.message?.content
   if (typeof content !== "string") throw new PaperReaderError(`${label} no devolvió texto.`)
-  return { values: parseReaderContent(content), model: typeof body?.model === "string" ? body.model : options.model }
+  return { values: task.parse(content), model: typeof body?.model === "string" ? body.model : options.model }
 }
 
 async function errorDetail(response: Response): Promise<string> {
@@ -208,15 +303,16 @@ function commandCodeClient(apiKey: string): Anthropic {
   return new Anthropic({ apiKey, baseURL: COMMANDCODE_BASE_URL, timeout: READ_TIMEOUT_MS, maxRetries: 1 })
 }
 
-async function anthropicMessages(
+async function anthropicMessages<T>(
   client: Anthropic,
   config: Extract<PaperReaderConfig, { provider: "anthropic" | "commandcode" }>,
   image: string,
   structured: boolean,
-): Promise<Omit<ReaderResult, "ms">> {
+  task: ReadTask<T>,
+): Promise<Omit<ReaderResult<T>, "ms">> {
   const label = config.provider === "anthropic" ? "La API de Anthropic" : "Command Code"
   const outputConfig: Anthropic.OutputConfig = {
-    ...(structured ? { format: { type: "json_schema", schema: ANTHROPIC_SCHEMA } } : {}),
+    ...(structured ? { format: { type: "json_schema", schema: task.anthropicSchema as Record<string, unknown> } } : {}),
     ...(config.effort ? { effort: config.effort } : {}),
   }
   let message: Anthropic.Message
@@ -230,7 +326,7 @@ async function anthropicMessages(
         role: "user",
         content: [
           { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } },
-          { type: "text", text: structured ? PROMPT : PROMPT + JSON_ONLY },
+          { type: "text", text: structured ? task.prompt : task.prompt + task.jsonOnly },
         ],
       }],
     })
@@ -241,7 +337,7 @@ async function anthropicMessages(
   if (message.stop_reason === "max_tokens") throw new PaperReaderError(`${label} cortó la respuesta por largo.`)
   const text = message.content.filter((block) => block.type === "text").map((block) => block.text).join("")
   if (!text) throw new PaperReaderError(`${label} no devolvió texto.`)
-  return { values: parseReaderContent(text), model: message.model }
+  return { values: task.parse(text), model: message.model }
 }
 
 /** El motivo que da la API (p. ej. «invalid x-api-key»), sin nada que parezca una llave. */

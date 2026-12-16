@@ -76,7 +76,10 @@ export function headerReadWanted(view: HeaderReadView): boolean {
   return view === "pending" || view === "off"
 }
 
-export function headerReadView(header: PaperHeaderRead | null | undefined, enabled: boolean, now = Date.now()): HeaderReadView {
+/** Lo mínimo de una lectura en segundo plano para saber en qué va (encabezado o detalle). */
+export type BackgroundRead = Pick<PaperHeaderRead, "status" | "attempts" | "updatedAt">
+
+export function headerReadView(header: BackgroundRead | null | undefined, enabled: boolean, now = Date.now()): HeaderReadView {
   if (header?.status === "done") return "done"
   if (!enabled) return "off"
   if (!header || header.status === "queued") return "pending"
@@ -95,12 +98,12 @@ const DIGIT_FIX: Record<string, string> = {
   O: "0", D: "0", Q: "0", I: "1", L: "1", "|": "1", l: "1", S: "5", s: "5", Z: "2", z: "2",
   B: "8", G: "6", b: "6", g: "9", q: "9", T: "7", A: "4",
 }
-const toDigits = (value: string) => [...value].map((char) => DIGIT_FIX[char] ?? char).join("")
+export const toDigits = (value: string) => [...value].map((char) => DIGIT_FIX[char] ?? char).join("")
 
 /** «null», «N/A», «-», «vacío»… son un campo en blanco, no un valor. */
 const NULLISH = /^\s*(null|none|n\/?a|vac[ií]o|-+|\.+)?\s*$/i
 
-function present(raw: string | null | undefined): string | null {
+export function present(raw: string | null | undefined): string | null {
   if (raw == null) return null
   const text = String(raw)
   return NULLISH.test(text) ? null : text

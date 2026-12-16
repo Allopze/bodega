@@ -1,5 +1,6 @@
 import { REPORTE_EQUIPOS_FILAS } from "@/lib/sst/definitions/reporte-equipos-sections"
 import type { PaperHeaderRead } from "./header-read"
+import type { PaperDetailRead } from "./detail-read"
 
 /**
  * Lo puro de la lectura del «Reporte de Equipos» en papel: los tipos, la
@@ -66,6 +67,12 @@ export interface PaperReadResult {
    * páginas que nadie ha leído todavía o subidas con el lector apagado.
    */
   header?: PaperHeaderRead | null
+  /**
+   * Lo manuscrito fuera del encabezado (operador, área, control de mantención,
+   * observaciones y solucionado), leído en la misma corrida en segundo plano
+   * (2026-12-16). Falta en las páginas leídas antes o con el lector apagado.
+   */
+  detail?: PaperDetailRead | null
 }
 
 export const EMPTY_READ: PaperReadResult = {

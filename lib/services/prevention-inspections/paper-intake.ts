@@ -44,10 +44,17 @@ import {
   suggestFromHeader,
   type KnownMeterReading,
 } from "@/lib/services/inspection-forms/header-read"
+import {
+  EMPTY_DETAIL_SUGGESTION,
+  detailInkGated,
+  detailReadView,
+  suggestFromDetail,
+} from "@/lib/services/inspection-forms/detail-read"
 import { kickPaperHeaderReads, paperHeaderReaderAvailable } from "./paper-header-reads"
 import { effectiveMeterSql } from "@/lib/services/mantencion/unit-sql"
 import type {
   IngestUploadResult,
+  IntakeDetailReview,
   IntakeHeaderReview,
   IntakePageReview,
   IntakePageStatus,
@@ -287,6 +294,8 @@ function summarize(
       ? camion.filter((entry) => proposedResult(entry.camion) === null).length
       : PAPER_ROW_ITEM_IDS.length,
     headerRead: headerReadView(extraction.header, readerAvailable),
+    // Mismo ciclo que el encabezado: sin tabla reconocida, la corrida la deja fallada al tomarla.
+    detailRead: detailReadView(extraction.detail, readerAvailable),
     uploadedAt: row.createdAt,
     uploadedByName: names.uploadedByName,
     run,
@@ -542,7 +551,8 @@ export async function getIntakePageForReview(
   const headerDate = headerView === "done" && extraction.header ? resolvePaperDate(inkGated(extraction.header).fecha, referenceDate) : null
   const date = options.date && isRealDate(options.date) ? options.date : (headerDate ?? referenceDate)
   // Si la página espera lectura (o el lector no respondía y quizá ya volvió), se dispara ahora.
-  if (page.status === "pending" && headerReadWanted(headerView)) kickPaperHeaderReads()
+  const detailView = page.detailRead
+  if (page.status === "pending" && (headerReadWanted(headerView) || headerReadWanted(detailView))) kickPaperHeaderReads()
   const template = await approvedTemplate()
 
   const vehicleRows = await db.select({
@@ -597,6 +607,22 @@ export async function getIntakePageForReview(
     }
   }
 
+  // El resto de lo manuscrito: el operador y el área se ajustan a los ya usados en la faena (los del equipo leído primero).
+  let detail: IntakeDetailReview = { view: detailView, suggestion: EMPTY_DETAIL_SUGGESTION, read: null }
+  if (detailView === "done" && extraction.detail) {
+    const suggestedVehicle = header.suggestion.vehicleId
+    const ordered = [...hints].sort((a, b) => Number(b.vehicleId === suggestedVehicle) - Number(a.vehicleId === suggestedVehicle))
+    const unique = (values: string[]) => [...new Set(values)]
+    detail = {
+      view: detailView,
+      read: detailInkGated(extraction.detail),
+      suggestion: suggestFromDetail(extraction.detail, {
+        operators: unique(ordered.flatMap((hint) => hint.operators)),
+        areas: unique(ordered.flatMap((hint) => hint.areas)),
+      }),
+    }
+  }
+
   // Mismo N° impreso ya registrado en la faena: posible papel subido dos veces.
   let duplicateOf: IntakePageReview["duplicateOf"] = null
   if (extraction.folio) {
@@ -617,6 +643,7 @@ export async function getIntakePageForReview(
     page,
     date,
     header,
+    detail,
     imageUrl: `/api/prevencion/inspecciones/intake/${pageId}/imagen`,
     extraction,
     requirements,

@@ -1,6 +1,7 @@
 import { REPORTE_EQUIPOS_FILAS } from "@/lib/sst/definitions/reporte-equipos-sections"
 import type { PaperCellRead, PaperMark, PaperReadResult } from "@/lib/services/inspection-forms/paper-read"
 import { EMPTY_SUGGESTION } from "@/lib/services/inspection-forms/header-read"
+import { EMPTY_DETAIL_SUGGESTION } from "@/lib/services/inspection-forms/detail-read"
 import type { IntakePageReview, IntakePageSummary } from "@/lib/services/prevention-inspections/paper-intake-types"
 
 export const SECTION_VEHICLE_TYPES: Record<string, string[] | null> = {
@@ -58,6 +59,7 @@ export function summaryOf(over: Partial<IntakePageSummary> = {}): IntakePageSumm
     fallaRows: 0,
     undecidedRows: 3,
     headerRead: "off",
+    detailRead: "off",
     uploadedAt: "2026-11-15T12:00:00.000Z",
     uploadedByName: "Supervisor",
     run: null,
@@ -71,6 +73,7 @@ export function reviewOf(over: Partial<IntakePageReview> = {}): IntakePageReview
     page: summaryOf(),
     date: "2026-11-14",
     header: { view: "off", suggestion: EMPTY_SUGGESTION, read: null },
+    detail: { view: "off", suggestion: EMPTY_DETAIL_SUGGESTION, read: null },
     imageUrl: "/api/prevencion/inspecciones/intake/inspg-1/imagen",
     extraction: readOf(),
     requirements: {

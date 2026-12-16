@@ -24,6 +24,17 @@ describe("cola", () => {
     }
   })
 
+  it("«Leyendo la letra» sale si el encabezado o el detalle siguen pendientes, y una sola vez", () => {
+    const reading = (headerRead: "off" | "pending" | "done" | "failed", detailRead: "off" | "pending" | "done" | "failed") =>
+      pageNotices(summaryOf({ headerRead, detailRead, fallaRows: 0, undecidedRows: 0 })).map((n) => [n.label, n.tone])
+    expect(reading("done", "pending")).toEqual([["Leyendo la letra", "info"]])
+    expect(reading("pending", "done")).toEqual([["Leyendo la letra", "info"]])
+    expect(reading("pending", "pending")).toEqual([["Leyendo la letra", "info"]])
+    expect(reading("done", "done")).toEqual([])
+    expect(reading("failed", "off")).toEqual([])
+    expect(pageNotices(summaryOf({ detailRead: "pending", tableFound: false })).map((n) => n.label)).toEqual(["Tabla no reconocida"])
+  })
+
   it("la pestaña sin parámetro es Pendientes y un valor desconocido también", () => {
     expect(statusOfTab(undefined)).toBe("pending")
     expect(statusOfTab("registrados")).toBe("registered")

@@ -1,0 +1,188 @@
+/**
+ * Reglas con que se propone lo manuscrito fuera del encabezado y se cruzan las
+ * observaciones con las filas del papel (2026-12-16). Las frases imitan las de
+ * los papeles reales de nov–dic 2026; los nombres son inventados.
+ */
+import { describe, expect, it } from "vitest"
+import {
+  DETAIL_CONTROL_FIELDS,
+  DETAIL_FIELDS,
+  EMPTY_DETAIL_VALUES,
+  detailInkGated,
+  detailReadView,
+  matchObservationRows,
+  normArea,
+  normFreeText,
+  normHour,
+  normNumber,
+  normPersonName,
+  observationComment,
+  observationsByRow,
+  snapText,
+  splitObservations,
+  suggestFromDetail,
+  type DetailValues,
+  type PaperDetailRead,
+} from "./detail-read"
+
+const read = (raw: Partial<DetailValues>, ink?: PaperDetailRead["ink"]): Pick<PaperDetailRead, "raw" | "ink"> => ({
+  raw: { ...EMPTY_DETAIL_VALUES, ...raw },
+  ink: ink ?? null,
+})
+
+describe("campos del detalle", () => {
+  it("los del control de mantención son los ítems de la plantilla", () => {
+    expect(DETAIL_CONTROL_FIELDS).toContain("carga_combustible")
+    expect(DETAIL_FIELDS).toEqual(["operador", "area", ...DETAIL_CONTROL_FIELDS, "observaciones", "solucionado"])
+  })
+})
+
+describe("normalización", () => {
+  it("nombres: mayúscula inicial, partículas en minúscula, sin basura", () => {
+    expect(normPersonName("JUAN avendaño l.")).toBe("Juan Avendaño L.")
+    expect(normPersonName("  pedro   de la  fuente ")).toBe("Pedro de la Fuente")
+    expect(normPersonName("Luis 3 Soto")).toBe("Luis Soto")
+    expect(normPersonName("null")).toBeNull()
+    expect(normPersonName("-")).toBeNull()
+    expect(normPersonName("x")).toBeNull()
+  })
+
+  it("área: frase con mayúscula inicial", () => {
+    expect(normArea("TRANSVERSAL planta")).toBe("Transversal planta")
+    expect(normArea("Patio #2")).toBe("Patio #2")
+    expect(normArea("N/A")).toBeNull()
+  })
+
+  it("números del control: unidades fuera, letras confundidas a dígitos, coma decimal", () => {
+    expect(normNumber("34")).toBe("34")
+    expect(normNumber("34 lts")).toBe("34")
+    expect(normNumber("120 L")).toBe("120")
+    expect(normNumber("25O")).toBe("250")
+    expect(normNumber("12,5")).toBe("12.5")
+    expect(normNumber("abc")).toBeNull()
+    expect(normNumber("123456789")).toBeNull()
+  })
+
+  it("horas del día como HH:MM", () => {
+    expect(normHour("10:30")).toBe("10:30")
+    expect(normHour("10.30")).toBe("10:30")
+    expect(normHour("1030")).toBe("10:30")
+    expect(normHour("830")).toBe("08:30")
+    expect(normHour("8")).toBe("08:00")
+    expect(normHour("8 hrs")).toBe("08:00")
+    expect(normHour("25:00")).toBeNull()
+    expect(normHour("10:75")).toBeNull()
+    expect(normHour("tarde")).toBeNull()
+  })
+
+  it("texto libre: renglones limpios y sin vacíos", () => {
+    expect(normFreeText("  Bocina   no funciona \n\n alarma mala ")).toBe("Bocina no funciona\nalarma mala")
+    expect(normFreeText("null")).toBeNull()
+    expect(normFreeText("x".repeat(3000))?.length).toBe(2000)
+  })
+
+  it("ajusta a lo conocido con pocas ediciones y deja el valor si dos empatan o ninguno calza", () => {
+    expect(snapText("Javier Garces", ["Javier Garcés C.", "Juan Avendaño L."])).toBe("Javier Garcés C.")
+    expect(snapText("Juan Aveudaño I", ["Juan Avendaño L.", "Luis Soto"])).toBe("Juan Avendaño L.")
+    expect(snapText("Luis Sotu", ["Luis Soto", "Luis Sota"])).toBe("Luis Sotu")
+    expect(snapText("Pedro Pérez", ["Juan Avendaño L."])).toBe("Pedro Pérez")
+    expect(snapText(null, ["Luis Soto"])).toBeNull()
+  })
+})
+
+describe("propuesta", () => {
+  it("propone operador, área, control, observaciones y solucionado, ajustados a la faena", () => {
+    const suggestion = suggestFromDetail(read({
+      operador: "javier garces c",
+      area: "TRANSVERSAL",
+      carga_combustible: "34 lts",
+      lavado_hora_1: "10.30",
+      faltante_ac_motor: "null",
+      observaciones: "Codigo de falla = #522736-4.",
+      solucionado: null,
+    }), { operators: ["Javier Garcés C."], areas: ["Transversal"] })
+    expect(suggestion).toEqual({
+      operador: "Javier Garcés C.",
+      area: "Transversal",
+      controlMantencion: { carga_combustible: "34", lavado_hora_1: "10:30" },
+      observaciones: "Codigo de falla = #522736-4.",
+      solucionado: null,
+    })
+  })
+
+  it("lo que el detector dice que no tiene tinta queda en blanco aunque el modelo transcriba algo", () => {
+    const gated = detailInkGated(read(
+      { operador: "Luis Soto", area: "Patio", carga_combustible: "40", observaciones: "Bocina mala", solucionado: "Se cambió" },
+      { operador: true, area: false, control: false, observaciones: true, solucionado: false },
+    ))
+    expect(gated.operador).toBe("Luis Soto")
+    expect(gated.area).toBeNull()
+    expect(gated.carga_combustible).toBeNull()
+    expect(gated.observaciones).toBe("Bocina mala")
+    expect(gated.solucionado).toBeNull()
+    // Sin medición (null) no se filtra.
+    expect(detailInkGated(read({ area: "Patio" }, { area: null })).area).toBe("Patio")
+  })
+
+  it("el estado de la lectura sigue la regla del encabezado", () => {
+    const now = Date.parse("2026-12-16T12:00:00Z")
+    expect(detailReadView(null, true, now)).toBe("pending")
+    expect(detailReadView(null, false, now)).toBe("off")
+    expect(detailReadView({ status: "done", attempts: 1, updatedAt: "2026-12-16T11:59:00Z", readerVersion: "x" }, false, now)).toBe("done")
+    expect(detailReadView({ status: "failed", attempts: 3, updatedAt: "2026-12-16T11:00:00Z", readerVersion: "x" }, true, now)).toBe("failed")
+  })
+})
+
+describe("las fallas en las observaciones", () => {
+  it("parte por renglón, guion entre espacios, coma y punto, sin romper números ni códigos", () => {
+    expect(splitObservations("Falta espejo retrovisor - Cadena de levante más holgada.\nAl echar la parrilla a pecho, esta se devuelve")).toEqual([
+      "Falta espejo retrovisor", "Cadena de levante más holgada", "Al echar la parrilla a pecho", "esta se devuelve",
+    ])
+    expect(splitObservations("Código de falla = #522736-4.")).toEqual(["Código de falla = #522736-4"])
+    expect(splitObservations("horómetro 6.706, neumático 2,5 mm")).toEqual(["horómetro 6.706", "neumático 2,5 mm"])
+  })
+
+  it("asigna cada trozo a su fila y dice si es una falla", () => {
+    expect(matchObservationRows("Máquina consta caudalímetro malo, vidrio trizado frontal,\nAlarma de retroceso mala")).toEqual([
+      { itemId: "estado_carroceria", fragment: "vidrio trizado frontal", failure: true },
+      { itemId: "alarma_retroceso", fragment: "Alarma de retroceso mala", failure: true },
+    ])
+    expect(matchObservationRows("Falta espejo retrovisor - Cadena de levante más holgada")).toEqual([
+      { itemId: "espejos", fragment: "Falta espejo retrovisor", failure: true },
+    ])
+    expect(matchObservationRows("- Código de falla = #522736-4.")).toEqual([
+      { itemId: "tableros_instrumentos", fragment: "Código de falla = #522736-4", failure: true },
+    ])
+  })
+
+  it("lo que no es una fila del papel no se asigna", () => {
+    expect(matchObservationRows("Problemas de arranque, cuesta que parta.")).toEqual([])
+    expect(matchObservationRows("Rodamientos malos de la torre. Se gotea con lluvia, calefa mala")).toEqual([])
+    expect(matchObservationRows(null)).toEqual([])
+  })
+
+  it("una mención sin falla («ok», «sin novedad») no cuenta como falla", () => {
+    expect(matchObservationRows("Luces ok")).toEqual([{ itemId: "luces", fragment: "Luces ok", failure: false }])
+    expect(matchObservationRows("Frenos sin fallas")).toEqual([{ itemId: "freno_servicio", fragment: "Frenos sin fallas", failure: false }])
+    expect(matchObservationRows("Bocina no funciona")).toEqual([{ itemId: "bocina", fragment: "Bocina no funciona", failure: true }])
+  })
+
+  it("desambigua frenos, ruedas y aceite", () => {
+    expect(matchObservationRows("Freno de mano no sujeta").map((match) => match.itemId)).toEqual(["freno_estacionamiento"])
+    expect(matchObservationRows("Luz de freno quemada").map((match) => match.itemId)).toEqual(["luces"])
+    expect(matchObservationRows("Frenos débiles").map((match) => match.itemId)).toEqual(["freno_servicio"])
+    expect(matchObservationRows("Perno de rueda suelto").map((match) => match.itemId)).toEqual(["pernos_tuercas_rueda"])
+    expect(matchObservationRows("Rueda delantera baja").map((match) => match.itemId)).toEqual(["neumaticos_llantas"])
+    expect(matchObservationRows("Bota aceite hidráulico").map((match) => match.itemId)).toEqual(["fuga_aceite_frenos", "nivel_aceite_hidraulico"])
+    expect(matchObservationRows("Nivel de aceite bajo")).toEqual([])
+  })
+
+  it("agrupa por fila y arma el comentario", () => {
+    const byRow = observationsByRow("Luces ok. Luces traseras quemadas")
+    expect(byRow.get("luces")).toEqual({ fragments: ["Luces ok", "Luces traseras quemadas"], failure: false })
+    const failing = observationsByRow("Bocina mala; bocina suelta")
+    expect(failing.get("bocina")).toEqual({ fragments: ["Bocina mala", "bocina suelta"], failure: true })
+    expect(observationComment(["Bocina mala", "bocina suelta"])).toBe("Bocina mala; bocina suelta")
+    expect(observationComment(["x".repeat(600)])).toHaveLength(500)
+  })
+})

@@ -3,23 +3,31 @@ import { describe, expect, it } from "vitest"
 import {
   acopladoColumn,
   acopladoUsedOnPaper,
+  applyDetailSuggestion,
   applyHeaderSuggestion,
   buildRegisterInput,
   defaultClosingResult,
+  detailFieldNote,
   discardReasonText,
   fillUnansweredNormal,
+  fuseObservationMarks,
+  hasControlSuggestion,
   headerFieldNote,
   initialFormState,
+  markNeedsConfirm,
   markTotals,
   meterWarning,
   parseMeter,
+  patchMark,
   stateGroupsFor,
   validateReview,
   visibleMarkIds,
   type ReviewFormState,
 } from "./review-form"
 import { EMPTY_SUGGESTION, type HeaderSuggestion } from "@/lib/services/inspection-forms/header-read"
-import type { IntakeHeaderReview } from "@/lib/services/prevention-inspections/paper-intake-types"
+import { EMPTY_DETAIL_SUGGESTION, EMPTY_DETAIL_VALUES, type DetailSuggestion } from "@/lib/services/inspection-forms/detail-read"
+import { REPORTE_EQUIPOS_FILAS } from "@/lib/sst/definitions/reporte-equipos-sections"
+import type { IntakeDetailReview, IntakeHeaderReview } from "@/lib/services/prevention-inspections/paper-intake-types"
 import { SECTION_VEHICLE_TYPES, readOf, reviewOf } from "./test-fixtures"
 
 /** Las 19 filas comunes marcadas Normal en la columna indicada. */
@@ -275,5 +283,186 @@ describe("encabezado leído del papel", () => {
     expect(headerFieldNote("horometroInicio", "", sinCalzar)).toBe("Se leyó «4210», pero no calza: revísalo en la foto.")
     expect(headerFieldNote("turno", "noche", { view: "pending", suggestion: EMPTY_SUGGESTION, read: null })).toBeUndefined()
     expect(headerFieldNote("turno", "noche", undefined)).toBeUndefined()
+  })
+})
+
+describe("el resto de la letra leído del papel", () => {
+  const suggestion: DetailSuggestion = {
+    operador: "Juan Pérez",
+    area: "Patio madera",
+    controlMantencion: { faltante_ac_motor: "250", lavado_hora_1: "08:30" },
+    observaciones: "Hidráulico bajo",
+    solucionado: "Se cambió la ampolleta",
+  }
+  const done = (over: Partial<IntakeDetailReview> = {}): IntakeDetailReview => ({
+    view: "done",
+    suggestion,
+    read: { ...EMPTY_DETAIL_VALUES, operador: "juan perez", area: "patio madera", observaciones: "hidraulico bajo", solucionado: "se cambió la ampolleta" },
+    ...over,
+  })
+
+  it("llega propuesto al abrir si la lectura ya terminó; pendiente o sin leer no propone nada", () => {
+    const state = initialFormState(reviewOf({ detail: done() }), "2026-11-14")
+    expect(state).toMatchObject({
+      operadorEntrante: "Juan Pérez", area: "Patio madera", observaciones: "Hidráulico bajo", solucionado: "Se cambió la ampolleta",
+      controlMantencion: { faltante_ac_motor: "250", lavado_hora_1: "08:30" },
+    })
+    for (const view of ["pending", "failed", "off"] as const) {
+      const empty = initialFormState(reviewOf({ detail: done({ view }) }), "2026-11-14")
+      expect(empty).toMatchObject({ operadorEntrante: "", area: "", observaciones: "", solucionado: "", controlMantencion: {} })
+    }
+  })
+
+  it("si termina con la pantalla abierta, completa sólo lo vacío y nunca pisa lo tecleado", () => {
+    const opened = initialFormState(reviewOf(), "2026-11-14")
+    const touched: ReviewFormState = {
+      ...opened, operadorEntrante: "Luis Soto", observaciones: "Escribí otra cosa", controlMantencion: { faltante_ac_motor: "999" },
+    }
+    const next = applyDetailSuggestion(touched, suggestion, readOf())
+    expect(next).toMatchObject({
+      operadorEntrante: "Luis Soto", area: "Patio madera", observaciones: "Escribí otra cosa", solucionado: "Se cambió la ampolleta",
+      controlMantencion: { faltante_ac_motor: "999", lavado_hora_1: "08:30" },
+    })
+    // Un campo con sólo espacios cuenta como vacío.
+    expect(applyDetailSuggestion({ ...opened, area: "  " }, suggestion, readOf()).area).toBe("Patio madera")
+  })
+
+  it("sin propuesta no cambia nada", () => {
+    const opened = initialFormState(reviewOf(), "2026-11-14")
+    expect(applyDetailSuggestion(opened, EMPTY_DETAIL_SUGGESTION, readOf())).toEqual(opened)
+    expect(hasControlSuggestion(EMPTY_DETAIL_SUGGESTION)).toBe(false)
+    expect(hasControlSuggestion(suggestion)).toBe(true)
+    expect(hasControlSuggestion({ ...suggestion, controlMantencion: {} })).toBe(false)
+  })
+
+  it("bajo cada campo: confirmar lo propuesto, o qué se leyó si no hubo propuesta", () => {
+    expect(detailFieldNote("operadorEntrante", "Juan Pérez", done())).toBe("Leído del papel: confírmalo con la foto.")
+    expect(detailFieldNote("area", "Patio madera", done())).toBe("Leído del papel: confírmalo con la foto.")
+    // Lo propuesto ya se editó: no hay nada que confirmar.
+    expect(detailFieldNote("operadorEntrante", "Juan P.", done())).toBeUndefined()
+    // Sin propuesta pero con algo transcrito: se dice qué (30 caracteres, en un renglón).
+    const sinCalzar = done({
+      suggestion: { ...suggestion, operador: null, observaciones: null },
+      read: { ...EMPTY_DETAIL_VALUES, operador: "j. p.", observaciones: "Hidráulico bajo\ny una pérdida de aceite en el costado derecho" },
+    })
+    expect(detailFieldNote("operadorEntrante", "", sinCalzar)).toBe("Se leyó «j. p.»: revísalo en la foto.")
+    expect(detailFieldNote("observaciones", "", sinCalzar)).toBe("Se leyó «Hidráulico bajo y una pérdida»: revísalo en la foto.")
+    expect(detailFieldNote("solucionado", "", done({ suggestion: { ...suggestion, solucionado: null }, read: null }))).toBeUndefined()
+    expect(detailFieldNote("operadorEntrante", "Juan Pérez", done({ view: "pending" }))).toBeUndefined()
+    expect(detailFieldNote("operadorEntrante", "Juan Pérez", undefined)).toBeUndefined()
+  })
+})
+
+describe("las fallas: observaciones cruzadas con las filas del papel", () => {
+  const rowIndex = (itemId: string) => REPORTE_EQUIPOS_FILAS.findIndex((item) => item.id === itemId)
+  const marksOf = (camion: Record<string, "normal" | "falla">) =>
+    initialFormState(reviewOf({ extraction: readOf({ camion: Object.fromEntries(Object.entries(camion).map(([id, mark]) => [rowIndex(id), mark])) }) }), "2026-11-14")
+  const extraction = readOf()
+
+  it("una falla del papel sin comentario recibe lo que dicen las observaciones de esa fila", () => {
+    const { marks } = marksOf({ tableros_instrumentos: "falla" })
+    const next = fuseObservationMarks(marks, extraction, "Código de falla = #522736-4")
+    expect(next.tableros_instrumentos).toMatchObject({ result: "non_conforming", comment: "Código de falla = #522736-4" })
+    // Ya venía en falla: no hace falta pedir confirmación ni se marca la fila.
+    expect(next.tableros_instrumentos?.note).toBeUndefined()
+    expect(markNeedsConfirm(next.tableros_instrumentos!)).toBe(false)
+  })
+
+  it("una falla con comentario ya escrito no se pisa", () => {
+    const { marks } = marksOf({ tableros_instrumentos: "falla" })
+    marks.tableros_instrumentos = { result: "non_conforming", comment: "Testigo del motor encendido" }
+    expect(fuseObservationMarks(marks, extraction, "Código de falla = #522736-4")).toBe(marks)
+  })
+
+  it("una fila sin decidir que las observaciones dan por mala se propone en Falla, con su aviso", () => {
+    const { marks } = marksOf({})
+    expect(marks.alarma_retroceso?.result).toBeNull()
+    const next = fuseObservationMarks(marks, extraction, "Alarma de retroceso mala")
+    expect(next.alarma_retroceso).toEqual({
+      result: "non_conforming",
+      comment: "Alarma de retroceso mala",
+      note: "Propuesto por las observaciones: «Alarma de retroceso mala». Confírmalo con la foto.",
+    })
+    expect(markNeedsConfirm(next.alarma_retroceso!)).toBe(true)
+    // El resto de las filas queda como estaba.
+    expect(next.luces).toEqual(marks.luces)
+  })
+
+  it("una fila en Normal que las observaciones dan por mala conserva el resultado y lleva el aviso", () => {
+    const { marks } = marksOf({ alarma_retroceso: "normal" })
+    const next = fuseObservationMarks(marks, extraction, "Alarma de retroceso mala")
+    expect(next.alarma_retroceso).toEqual({
+      result: "conforming",
+      comment: "",
+      note: "Las observaciones dicen «Alarma de retroceso mala»: revisa la foto.",
+    })
+    expect(markNeedsConfirm(next.alarma_retroceso!)).toBe(true)
+  })
+
+  it("una fila que la persona ya tocó no se toca, sea cual sea su resultado", () => {
+    const { marks } = marksOf({ tableros_instrumentos: "falla", luces: "normal" })
+    marks.tableros_instrumentos = { result: "non_conforming", comment: "", confirmed: true }
+    marks.luces = { result: "conforming", comment: "", confirmed: true }
+    marks.alarma_retroceso = { result: null, comment: "", confirmed: true }
+    const next = fuseObservationMarks(marks, extraction, "Código de falla = #522736-4; luces malas; alarma de retroceso mala")
+    expect(next).toBe(marks)
+  })
+
+  it("lo que sólo menciona la fila sin decir que está mal no cambia nada, ni lo que no es una fila", () => {
+    const { marks } = marksOf({ alarma_retroceso: "normal" })
+    expect(fuseObservationMarks(marks, extraction, "Se revisó la alarma de retroceso")).toBe(marks)
+    expect(fuseObservationMarks(marks, extraction, "Cadena de levante floja")).toBe(marks)
+    expect(fuseObservationMarks(marks, extraction, null)).toBe(marks)
+    expect(fuseObservationMarks(marks, extraction, "   ")).toBe(marks)
+  })
+
+  it("sin la fila en la lectura del papel no se inventa nada, y el acoplado nunca se toca", () => {
+    const { marks } = marksOf({})
+    const sinTabla = { ...extraction, tableFound: false, rows: [] }
+    expect(fuseObservationMarks(marks, sinTabla, "Alarma de retroceso mala")).toBe(marks)
+    const next = fuseObservationMarks(marks, extraction, "Alarma de retroceso mala")
+    expect(next.acoplado_alarma_retroceso).toEqual(marks.acoplado_alarma_retroceso)
+  })
+
+  it("junta los trozos de una misma fila en el comentario y en el aviso", () => {
+    const { marks } = marksOf({})
+    const next = fuseObservationMarks(marks, extraction, "Bocina mala; la bocina suena bajo")
+    expect(next.bocina?.comment).toBe("Bocina mala; la bocina suena bajo")
+    expect(next.bocina?.note).toBe("Propuesto por las observaciones: «Bocina mala; la bocina suena bajo». Confírmalo con la foto.")
+  })
+
+  it("al abrir con la lectura lista, el cruce llega con el prellenado y la propuesta de Falla cuenta en el resumen", () => {
+    const detail: IntakeDetailReview = {
+      view: "done",
+      suggestion: { ...EMPTY_DETAIL_SUGGESTION, observaciones: "Alarma de retroceso mala. Código de falla = #522736-4" },
+      read: null,
+    }
+    const review = reviewOf({ detail, extraction: readOf({ camion: { [rowIndex("tableros_instrumentos")]: "falla" } }) })
+    const state = initialFormState(review, "2026-11-14")
+    expect(state.marks.alarma_retroceso).toMatchObject({ result: "non_conforming", comment: "Alarma de retroceso mala" })
+    expect(state.marks.tableros_instrumentos).toMatchObject({ result: "non_conforming", comment: "Código de falla = #522736-4" })
+    const groups = stateGroupsFor("camion", SECTION_VEHICLE_TYPES, { extraction: review.extraction, acopladoOpen: false })
+    expect(markTotals(state, groups, false).falla).toBe(2)
+  })
+
+  it("llegar tarde no pisa lo que la persona ya decidió en esa fila", () => {
+    const opened = marksOf({})
+    // La persona dejó la alarma en Normal con la foto delante.
+    const touched: ReviewFormState = { ...opened, marks: patchMark(opened.marks, "alarma_retroceso", { result: "conforming" }) }
+    const next = applyDetailSuggestion(touched, { ...EMPTY_DETAIL_SUGGESTION, observaciones: "Alarma de retroceso mala" }, extraction)
+    expect(next.marks.alarma_retroceso).toEqual({ result: "conforming", comment: "", confirmed: true })
+  })
+
+  it("elegir un resultado confirma la fila; escribir el comentario no, y el aviso se conserva", () => {
+    const { marks } = marksOf({})
+    const proposed = fuseObservationMarks(marks, extraction, "Alarma de retroceso mala")
+    const commented = patchMark(proposed, "alarma_retroceso", { comment: "No suena al retroceder" })
+    expect(markNeedsConfirm(commented.alarma_retroceso!)).toBe(true)
+    expect(commented.alarma_retroceso?.confirmed).toBeUndefined()
+    const confirmed = patchMark(commented, "alarma_retroceso", { result: "non_conforming" })
+    expect(confirmed.alarma_retroceso).toMatchObject({ result: "non_conforming", comment: "No suena al retroceder", confirmed: true })
+    expect(markNeedsConfirm(confirmed.alarma_retroceso!)).toBe(false)
+    // Dejarla sin responder también cuenta como tocarla.
+    expect(patchMark(proposed, "alarma_retroceso", { result: null }).alarma_retroceso).toMatchObject({ result: null, confirmed: true })
   })
 })

@@ -6,8 +6,10 @@ import {
   PaperReaderError,
   paperReaderHealthy,
   parseCommandCodeCatalog,
+  parseDetailContent,
   parseReaderContent,
   testPaperReader,
+  transcribeDetailMosaic,
   transcribeHeaderMosaic,
 } from "./paper-reader-client"
 import type { PaperReaderConfig } from "./paper-reader-settings"
@@ -290,5 +292,55 @@ describe("respuesta del modelo", () => {
 
   it("acepta el objeto con texto alrededor", () => {
     expect(parseReaderContent(`Aquí va: ${JSON.stringify(FIELDS)} listo.`)).toEqual(VALUES)
+  })
+})
+
+describe("consulta del detalle", () => {
+  const DETAIL = {
+    operador: "Javier Garcés C.", area_trabajo: "Transversal", faltante_ac_motor: null, faltante_ac_transmision: null,
+    faltante_ac_corona: null, faltante_otro: null, lavado_hora_1: null, lavado_hora_2: null, sopleteo_hora_1: null,
+    sopleteo_hora_2: null, sopleteo_hora_3: null, engrase_hora_1: null, carga_combustible: "34",
+    observaciones: "Código de falla = #522736-4.", solucionado: null,
+  }
+
+  it("al lector local le manda su propio esquema y más tope de respuesta, y guarda el área como `area`", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(reply({ model: "/models/q.gguf", choices: [{ message: { content: JSON.stringify(DETAIL) } }] }))
+    vi.stubGlobal("fetch", fetchMock)
+    const result = await transcribeDetailMosaic(LOCAL, Buffer.from("jpeg"))
+    expect(result.values).toMatchObject({ operador: "Javier Garcés C.", area: "Transversal", carga_combustible: "34", observaciones: "Código de falla = #522736-4." })
+    const { body } = call(fetchMock)
+    expect(body).toMatchObject({ temperature: 0, max_tokens: 900, response_format: { json_schema: { name: "detalle" } } })
+    expect(body.response_format.json_schema.schema.required).toContain("area_trabajo")
+    expect(body.response_format.json_schema.schema.required).toContain("carga_combustible")
+    expect(body.messages[0].content[1].text).toContain("CONTROL DE MANTENCIÓN")
+  })
+
+  it("a la API de Anthropic le pide la salida estructurada del detalle", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(anthropicReply(JSON.stringify(DETAIL)))
+    vi.stubGlobal("fetch", fetchMock)
+    const result = await transcribeDetailMosaic(ANTHROPIC, Buffer.from("jpeg"))
+    expect(result.values.operador).toBe("Javier Garcés C.")
+    const { body } = call(fetchMock)
+    expect(body.output_config.format.schema.required).toContain("observaciones")
+    expect(body.output_config.format.schema.additionalProperties).toBe(false)
+  })
+
+  it("la respuesta del detalle: con texto alrededor, faltantes como null y tope de largo", () => {
+    const values = parseDetailContent(`Listo:\n{"operador":"Ana","area_trabajo":null,"observaciones":"${"x".repeat(2500)}"}`)
+    expect(values.operador).toBe("Ana")
+    expect(values.area).toBeNull()
+    expect(values.carga_combustible).toBeNull()
+    expect(values.observaciones).toHaveLength(2000)
+    expect(() => parseDetailContent("sin json")).toThrow(PaperReaderError)
+  })
+
+  it("la consulta del encabezado no cambió: mismo esquema y tope que lo medido", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(reply({ choices: [{ message: { content: JSON.stringify(FIELDS) } }] }))
+    vi.stubGlobal("fetch", fetchMock)
+    await transcribeHeaderMosaic(LOCAL, Buffer.from("jpeg"))
+    const { body } = call(fetchMock)
+    expect(body.max_tokens).toBe(200)
+    expect(body.response_format.json_schema.name).toBe("campos")
+    expect(parseReaderContent(JSON.stringify(FIELDS))).toEqual(VALUES)
   })
 })

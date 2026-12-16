@@ -2,7 +2,9 @@ import { sectionAppliesToVehicleType } from "@/lib/prevention/inspections"
 import { REPORTE_EQUIPOS_SECTIONS } from "@/lib/sst/definitions/reporte-equipos-sections"
 import { proposedResult } from "@/lib/services/inspection-forms/paper-read"
 import type { HeaderSuggestion } from "@/lib/services/inspection-forms/header-read"
+import { observationComment, observationsByRow, type DetailSuggestion } from "@/lib/services/inspection-forms/detail-read"
 import type {
+  IntakeDetailReview,
   IntakeHeaderReview,
   IntakeMarkResult,
   IntakePageReview,
@@ -24,6 +26,13 @@ export interface MarkState {
   /** `null` = sin responder: la persona decide mirando la foto. */
   result: IntakeMarkResult | null
   comment: string
+  /**
+   * Aviso para la persona: la fila quedó así por lo que dicen las observaciones y conviene mirarla en la
+   * foto. Se resalta «Revisar» hasta que la persona la toque (`confirmed`).
+   */
+  note?: string | null
+  /** La persona cambió el resultado de la fila: lo que lean las observaciones ya no la toca. */
+  confirmed?: boolean
 }
 
 export interface ReviewFormState {
@@ -203,7 +212,7 @@ export function initialFormState(review: IntakePageReview, date: string): Review
   const firmas = extraction.ink?.firmas
   // Lo manuscrito que leyó la máquina (si ya terminó): equipo, turno y horómetros llegan propuestos.
   const suggestion = review.header?.suggestion
-  return {
+  const state: ReviewFormState = {
     vehicleId: suggestion?.vehicleId && review.vehicles.some((vehicle) => vehicle.id === suggestion.vehicleId) ? suggestion.vehicleId : "",
     date,
     folio: extraction.folio ?? page.folio ?? "",
@@ -222,6 +231,8 @@ export function initialFormState(review: IntakePageReview, date: string): Review
     firmas: { entrante: firmas?.entrante ?? false, saliente: firmas?.saliente ?? false, supervisor: firmas?.supervisor ?? false },
     supervisorName: "",
   }
+  // El resto de la letra (operador, área, control, observaciones) y las fallas que éstas nombran.
+  return review.detail?.view === "done" ? applyDetailSuggestion(state, review.detail.suggestion, extraction) : state
 }
 
 /**
@@ -270,8 +281,123 @@ export function headerFieldNote(
   return undefined
 }
 
+/* ── El resto de la letra: operador, área, control, observaciones y las fallas ── */
+
+/**
+ * Cruza las observaciones con las filas del papel (columna del camión; el acoplado no se toca):
+ * - una falla sin comentario recibe lo que la observación dice de esa fila;
+ * - una fila sin responder que la observación da por mala se propone en Falla, con su aviso;
+ * - una fila en Normal que la observación da por mala conserva el resultado y lleva el aviso;
+ * - una fila que la persona ya tocó (`confirmed`) no se toca nunca.
+ * Devuelve el mismo objeto si no cambió nada.
+ */
+export function fuseObservationMarks(
+  marks: Record<string, MarkState>,
+  extraction: IntakePageReview["extraction"],
+  observaciones: string | null,
+): Record<string, MarkState> {
+  const byRow = observationsByRow(observaciones)
+  if (byRow.size === 0) return marks
+  const camionRows = new Set(extraction.rows.map((row) => row.itemId))
+  let next = marks
+  for (const [itemId, { fragments, failure }] of byRow) {
+    if (!camionRows.has(itemId)) continue
+    const current = marks[itemId] ?? { result: null, comment: "" }
+    if (current.confirmed) continue
+    let patch: Partial<MarkState> | null = null
+    if (current.result === "non_conforming" && current.comment.trim() === "") {
+      patch = { comment: observationComment(fragments) }
+    } else if (current.result === null && failure) {
+      patch = {
+        result: "non_conforming",
+        comment: observationComment(fragments),
+        note: `Propuesto por las observaciones: «${fragments.join("; ")}». Confírmalo con la foto.`,
+      }
+    } else if (current.result === "conforming" && failure) {
+      patch = { note: `Las observaciones dicen «${fragments.join("; ")}»: revisa la foto.` }
+    }
+    if (!patch) continue
+    if (next === marks) next = { ...marks }
+    next[itemId] = { ...current, ...patch }
+  }
+  return next
+}
+
+/** Algún ítem de «Control de mantención» llegó propuesto. */
+export function hasControlSuggestion(suggestion: DetailSuggestion): boolean {
+  return Object.values(suggestion.controlMantencion).some((value) => Boolean(value))
+}
+
+/**
+ * Lo leído del resto de la letra del papel: operador, área, control de mantención, observaciones y
+ * solucionado completan sólo lo que la persona no tocó (campo vacío), y las observaciones se cruzan con
+ * las filas del estado. Sirve al abrir la página y cuando la lectura termina con la pantalla abierta.
+ */
+export function applyDetailSuggestion(
+  state: ReviewFormState,
+  suggestion: DetailSuggestion,
+  extraction: IntakePageReview["extraction"],
+): ReviewFormState {
+  const next = { ...state }
+  if (!next.operadorEntrante.trim() && suggestion.operador) next.operadorEntrante = suggestion.operador
+  if (!next.area.trim() && suggestion.area) next.area = suggestion.area
+  const control = { ...state.controlMantencion }
+  for (const [itemId, value] of Object.entries(suggestion.controlMantencion)) {
+    if (value && !(control[itemId] ?? "").trim()) control[itemId] = value
+  }
+  next.controlMantencion = control
+  if (!next.observaciones.trim() && suggestion.observaciones) next.observaciones = suggestion.observaciones
+  if (!next.solucionado.trim() && suggestion.solucionado) next.solucionado = suggestion.solucionado
+  next.marks = fuseObservationMarks(state.marks, extraction, suggestion.observaciones)
+  return next
+}
+
+/** Campo del formulario ↔ campo del detalle leído. */
+const DETAIL_FIELD_OF = {
+  operadorEntrante: "operador",
+  area: "area",
+  observaciones: "observaciones",
+  solucionado: "solucionado",
+} as const
+
+/** Lo que se muestra de lo leído: en un renglón y sin pasar de 30 caracteres. */
+const READ_PREVIEW_CHARS = 30
+
+/**
+ * El aviso bajo un campo del detalle según lo leído: si el valor es el propuesto, que se confirme con la
+ * foto; si no hubo propuesta pero se transcribió algo (la zona del papel trae tinta), qué se leyó para que
+ * la persona lo busque en la foto. `undefined` = nada que decir.
+ */
+export function detailFieldNote(
+  field: keyof typeof DETAIL_FIELD_OF,
+  value: string,
+  detail: IntakeDetailReview | undefined,
+): string | undefined {
+  if (!detail || detail.view !== "done") return undefined
+  const key = DETAIL_FIELD_OF[field]
+  const proposal = detail.suggestion[key]
+  if (proposal && value === proposal) return "Leído del papel: confírmalo con la foto."
+  const raw = detail.read?.[key]?.replace(/\s+/g, " ").trim()
+  if (!proposal && raw) return `Se leyó «${raw.slice(0, READ_PREVIEW_CHARS).trimEnd()}»: revísalo en la foto.`
+  return undefined
+}
+
 export function markOf(state: Pick<ReviewFormState, "marks">, itemId: string): MarkState {
   return state.marks[itemId] ?? { result: null, comment: "" }
+}
+
+/**
+ * Cambia una fila por lo que hizo la persona. Elegir un resultado (o dejarlo sin responder) la da por
+ * confirmada: el aviso de las observaciones y el cruce posterior ya no la tocan.
+ */
+export function patchMark(marks: Record<string, MarkState>, itemId: string, patch: Partial<MarkState>): Record<string, MarkState> {
+  const current = marks[itemId] ?? { result: null, comment: "" }
+  return { ...marks, [itemId]: { ...current, ...patch, ...(patch.result !== undefined ? { confirmed: true } : {}) } }
+}
+
+/** ¿La fila trae un aviso de las observaciones que la persona todavía no resolvió? */
+export function markNeedsConfirm(mark: MarkState): boolean {
+  return Boolean(mark.note) && !mark.confirmed
 }
 
 /** El resultado de cierre que sigue a las fallas mientras la persona no elija uno. */

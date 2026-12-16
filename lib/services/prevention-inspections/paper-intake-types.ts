@@ -1,5 +1,6 @@
 import type { PaperReadResult } from "@/lib/services/inspection-forms/paper-read"
 import type { HeaderReadView, HeaderSuggestion, HeaderValues } from "@/lib/services/inspection-forms/header-read"
+import type { DetailSuggestion, DetailValues } from "@/lib/services/inspection-forms/detail-read"
 
 /**
  * Contrato de la carga de «Reporte de Equipos» en papel (2026-12-09).
@@ -37,6 +38,8 @@ export interface IntakePageSummary {
   undecidedRows: number
   /** Estado de la lectura de lo manuscrito del encabezado. */
   headerRead: HeaderReadView
+  /** Estado de la lectura del resto de lo manuscrito (operador, área, control, observaciones). */
+  detailRead: HeaderReadView
   uploadedAt: string
   uploadedByName: string | null
   /** Registrada: la ejecución creada o completada. */
@@ -87,12 +90,22 @@ export interface IntakeHeaderReview {
   read: HeaderValues | null
 }
 
+/** Lo manuscrito fuera del encabezado, para la revisión. */
+export interface IntakeDetailReview {
+  view: HeaderReadView
+  /** Propuesta para el formulario; con `view !== "done"`, vacía (`EMPTY_DETAIL_SUGGESTION`). */
+  suggestion: DetailSuggestion
+  /** Lo transcrito, sin las zonas que no traen tinta: para decir «en el papel parece decir…». */
+  read: DetailValues | null
+}
+
 /** Todo lo que necesita la pantalla de revisión de una página. */
 export interface IntakePageReview {
   page: IntakePageSummary
   /** El día con que se calcularon los programados: `?fecha=`, la leída del papel, la sugerida u hoy. */
   date: string
   header: IntakeHeaderReview
+  detail: IntakeDetailReview
   /** URL de la imagen de la página (ruta autenticada). */
   imageUrl: string
   extraction: PaperReadResult

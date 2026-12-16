@@ -20,16 +20,20 @@ import { registerIntakePageAction } from "../actions"
 import { QUEUE_PATH, pageTitle } from "../_lib/queue"
 import {
   acopladoColumn,
+  applyDetailSuggestion,
   applyHeaderSuggestion,
   buildRegisterInput,
   controlMantencionItems,
   defaultClosingResult,
+  detailFieldNote,
   fillUnansweredNormal,
+  hasControlSuggestion,
   headerFieldNote,
   hintsFor,
   initialFormState,
   markTotals,
   meterWarning,
+  patchMark,
   plannedVehicles,
   stateGroupsFor,
   validateReview,
@@ -113,10 +117,10 @@ const HEADER_POLL_MS = 5_000
 const HEADER_POLL_MAX_MS = 5 * 60_000
 
 /**
- * Mientras la máquina lee la letra del encabezado, refresca la revisión cada pocos segundos. El
- * refresco no desmonta la pantalla: lo tecleado se conserva y lo leído entra por `applyHeaderSuggestion`.
- * Devuelve `true` cuando deja de esperar (el lector puede estar caído): la pantalla deja de prometer
- * que lo leído llega en segundos.
+ * Mientras la máquina lee la letra (el encabezado o el detalle), refresca la revisión cada pocos
+ * segundos. El refresco no desmonta la pantalla: lo tecleado se conserva y lo leído entra por
+ * `applyHeaderSuggestion` y `applyDetailSuggestion`. Devuelve `true` cuando deja de esperar (el lector
+ * puede estar caído): la pantalla deja de prometer que lo leído llega en segundos.
  */
 function useRefreshWhileReading(active: boolean): boolean {
   const router = useRouter()
@@ -155,15 +159,20 @@ export function ReviewScreen({ review, reviewDate }: {
   const [dateLoading, startDateTransition] = React.useTransition()
   const [state, setState] = React.useState<ReviewFormState>(() => initialFormState(review, reviewDate))
   const [errors, setErrors] = React.useState<Record<string, string>>({})
-  const [controlOpen, setControlOpen] = React.useState(extraction.ink?.controlMantencion ?? false)
+  // Control de mantención parte abierto si el papel trae tinta ahí o si la lectura ya propone algún valor.
+  const [controlOpen, setControlOpen] = React.useState(() => (extraction.ink?.controlMantencion ?? false) || hasControlSuggestion(review.detail.suggestion))
   const [discardOpen, setDiscardOpen] = React.useState(false)
 
-  // La letra del encabezado se lee en segundo plano: si todavía no termina, se espera y lo leído
-  // completa sólo los campos que sigan sin tocar.
+  // La letra se lee en segundo plano (el encabezado y, aparte, el detalle: operador, área, control,
+  // observaciones): si todavía no termina, se espera y lo leído completa sólo los campos que sigan sin tocar.
   const headerView = review.header.view
+  const detailView = review.detail.view
+  const reading = headerView === "pending" || detailView === "pending"
+  const readFailed = headerView === "failed" || detailView === "failed"
   const openedDate = React.useRef(reviewDate)
   const appliedHeader = React.useRef(headerView === "done")
-  const headerSlow = useRefreshWhileReading(headerView === "pending" && page.status === "pending")
+  const appliedDetail = React.useRef(detailView === "done")
+  const readSlow = useRefreshWhileReading(reading && page.status === "pending")
   React.useEffect(() => {
     if (headerView !== "done" || appliedHeader.current) return
     appliedHeader.current = true
@@ -172,6 +181,12 @@ export function ReviewScreen({ review, reviewDate }: {
       vehicleIds: vehicles.map((vehicle) => vehicle.id),
     }))
   }, [headerView, review.header.suggestion, vehicles])
+  React.useEffect(() => {
+    if (detailView !== "done" || appliedDetail.current) return
+    appliedDetail.current = true
+    setState((current) => applyDetailSuggestion(current, review.detail.suggestion, extraction))
+    if (hasControlSuggestion(review.detail.suggestion)) setControlOpen(true)
+  }, [detailView, review.detail.suggestion, extraction])
 
   const sectionVehicleTypes = React.useMemo(() => requirements?.sectionVehicleTypes ?? {}, [requirements])
   const vehicleType = state.vehicleId ? vehicleLabelledType(vehicles, state.vehicleId) : null
@@ -195,6 +210,10 @@ export function ReviewScreen({ review, reviewDate }: {
   const startWarning = selectedHints ? meterWarning(state.horometroInicio, selectedHints.lastMeter) : null
   const closingResult = state.resultado ?? defaultClosingResult(visibleMarkIds(groups).map((id) => state.marks[id] ?? { result: null }))
   const showClosingFailureNote = totals.falla > 0 && closingResult === "operativo"
+  // «Control de mantención»: el papel trae tinta o la lectura propuso valores; y si alguno sigue como llegó, se pide confirmarlo.
+  const paperHasControl = (extraction.ink?.controlMantencion ?? false) || hasControlSuggestion(review.detail.suggestion)
+  const controlProposed = review.detail.view === "done"
+    && Object.entries(review.detail.suggestion.controlMantencion).some(([itemId, value]) => Boolean(value) && state.controlMantencion[itemId] === value)
 
   function set<K extends keyof ReviewFormState>(key: K, value: ReviewFormState[K]) {
     setState((current) => ({ ...current, [key]: value }))
@@ -202,10 +221,8 @@ export function ReviewScreen({ review, reviewDate }: {
   }
 
   function setMark(itemId: string, patch: Partial<MarkState>) {
-    setState((current) => ({
-      ...current,
-      marks: { ...current.marks, [itemId]: { result: current.marks[itemId]?.result ?? null, comment: current.marks[itemId]?.comment ?? "", ...patch } },
-    }))
+    // Cambiar el resultado deja la fila confirmada: las observaciones ya no la tocan.
+    setState((current) => ({ ...current, marks: patchMark(current.marks, itemId, patch) }))
     if (errors.marks) setErrors((current) => { const next = { ...current }; delete next.marks; return next })
   }
 
@@ -264,16 +281,16 @@ export function ReviewScreen({ review, reviewDate }: {
           </Callout>
         )}
         {extraction.warning && <Callout tone="warning">{extraction.warning}</Callout>}
-        {!readOnly && headerView === "pending" && headerSlow && (
-          <Callout tone="info">La lectura de la letra está tardando: completa el encabezado mirando la foto.</Callout>
+        {!readOnly && reading && readSlow && (
+          <Callout tone="info">La lectura de la letra está tardando: completa lo que falte mirando la foto.</Callout>
         )}
-        {!readOnly && headerView === "pending" && !headerSlow && (
-          <Callout tone="info" title="Leyendo la letra del encabezado">
-            Equipo, fecha, turno y horómetros llegan propuestos en unos segundos. Puedes empezar: lo leído sólo completa lo que sigas sin tocar.
+        {!readOnly && reading && !readSlow && (
+          <Callout tone="info" title="Leyendo la letra del papel">
+            Equipo, fecha, turno, horómetros, operador, área, control de mantención y observaciones llegan propuestos en unos segundos. Puedes empezar: lo leído sólo completa lo que sigas sin tocar.
           </Callout>
         )}
-        {!readOnly && headerView === "failed" && (
-          <Callout tone="info">No se pudo leer la letra de esta página: completa el encabezado mirando la foto.</Callout>
+        {!readOnly && readFailed && (
+          <Callout tone="info">No se pudo leer parte de la letra de esta página: completa lo que falte mirando la foto.</Callout>
         )}
         {duplicateOf && (
           <Callout tone="warning" title="Posible duplicado">
@@ -357,14 +374,19 @@ export function ReviewScreen({ review, reviewDate }: {
                 </div>
               )}
               <div id="rf-area">
-                <Field label="Área de trabajo" error={errorFor("area")}>
+                <Field label="Área de trabajo" error={errorFor("area")} helper={detailFieldNote("area", state.area, review.detail)}>
                   <Input value={state.area} list="rf-areas" maxLength={120} onChange={(event) => set("area", event.target.value)} />
                 </Field>
                 <SuggestionChips label="Áreas usadas por este equipo" values={selectedHints?.areas ?? []} current={state.area} onPick={(value) => set("area", value)} />
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div id="rf-operadorEntrante">
-                  <Field label="Operador entrante" required={requirements?.requiredItemIds.includes("operador_entrante")} error={errorFor("operadorEntrante")}>
+                  <Field
+                    label="Operador entrante"
+                    required={requirements?.requiredItemIds.includes("operador_entrante")}
+                    error={errorFor("operadorEntrante")}
+                    helper={detailFieldNote("operadorEntrante", state.operadorEntrante, review.detail)}
+                  >
                     <Input value={state.operadorEntrante} list="rf-operadores" maxLength={120} onChange={(event) => set("operadorEntrante", event.target.value)} />
                   </Field>
                   <SuggestionChips label="Operadores de este equipo" values={selectedHints?.operators ?? []} current={state.operadorEntrante} onPick={(value) => set("operadorEntrante", value)} />
@@ -415,7 +437,13 @@ export function ReviewScreen({ review, reviewDate }: {
             {/* Estado del equipo */}
             <section className="space-y-2" aria-label="Estado del equipo" id="rf-marks">
               <SectionTitle>Estado del equipo</SectionTitle>
-              {!vehicleType && <p className="text-xs text-[var(--color-text-subtle)]">Sin el tipo del equipo se muestran las filas comunes y los bloques exclusivos que el papel trae marcados; al elegir el equipo quedan las que le corresponden.</p>}
+              {!vehicleType && (
+                <p className="text-xs text-[var(--color-text-subtle)]">
+                  {selectedVehicle
+                    ? "El equipo no tiene tipo en la flota: se muestran las filas comunes y los bloques exclusivos que el papel trae marcados. Con el tipo cargado en su ficha quedarían sólo las que le corresponden."
+                    : "Sin equipo elegido se muestran las filas comunes y los bloques exclusivos que el papel trae marcados; al elegirlo quedan las que le corresponden."}
+                </p>
+              )}
               <StateTableActions unanswered={totals.unanswered} falla={totals.falla} onFillNormal={() => setState((current) => fillUnansweredNormal(current, groups, acopladoUsed))} />
               {column === "collapsed" && (
                 <p className="text-xs text-[var(--color-text-subtle)]">
@@ -444,11 +472,12 @@ export function ReviewScreen({ review, reviewDate }: {
               >
                 <span>Control de mantención</span>
                 <span className="text-xs font-normal text-[var(--color-text-subtle)]">
-                  {extraction.ink?.controlMantencion ? "El papel trae anotaciones" : "Sin anotaciones en el papel"} · {controlOpen ? "Ocultar" : "Mostrar"}
+                  {paperHasControl ? "El papel trae anotaciones" : "Sin anotaciones en el papel"} · {controlOpen ? "Ocultar" : "Mostrar"}
                 </span>
               </button>
               {controlOpen && (
                 <div className="grid gap-3 border-t border-[var(--color-border)] p-3 sm:grid-cols-2">
+                  {controlProposed && <p className="text-xs text-[var(--color-text-subtle)] sm:col-span-2">Valores leídos del papel: confírmalos con la foto.</p>}
                   {controlMantencionItems().map((item) => (
                     <Field key={item.id} label={item.label.replace(/\.$/, "")}>
                       <Input
@@ -466,14 +495,14 @@ export function ReviewScreen({ review, reviewDate }: {
             {/* Observaciones */}
             <section className="space-y-3" aria-label="Observaciones">
               <SectionTitle>Observaciones</SectionTitle>
-              <Field label="Observaciones">
+              <Field label="Observaciones" helper={detailFieldNote("observaciones", state.observaciones, review.detail)}>
                 <Textarea value={state.observaciones} rows={3} onChange={(event) => set("observaciones", event.target.value)} />
               </Field>
-              {extraction.ink?.observaciones && <p className="text-xs font-medium text-[var(--color-warning-ink)]">El papel trae algo escrito en observaciones: pásalo aquí.</p>}
-              <Field label="Solucionado durante el turno">
+              {extraction.ink?.observaciones && state.observaciones.trim() === "" && <p className="text-xs font-medium text-[var(--color-warning-ink)]">El papel trae algo escrito en observaciones: pásalo aquí.</p>}
+              <Field label="Solucionado durante el turno" helper={detailFieldNote("solucionado", state.solucionado, review.detail)}>
                 <Textarea value={state.solucionado} rows={2} onChange={(event) => set("solucionado", event.target.value)} />
               </Field>
-              {extraction.ink?.solucionado && <p className="text-xs font-medium text-[var(--color-warning-ink)]">El papel trae algo escrito en «solucionado durante el turno»: pásalo aquí.</p>}
+              {extraction.ink?.solucionado && state.solucionado.trim() === "" && <p className="text-xs font-medium text-[var(--color-warning-ink)]">El papel trae algo escrito en «solucionado durante el turno»: pásalo aquí.</p>}
             </section>
 
             {/* Cierre */}
