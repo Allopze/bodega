@@ -105,7 +105,9 @@ test.describe("Borradores locales sin señal", () => {
     const reopened = page.getByRole("dialog", { name: "Registrar entrega" })
     await expect(reopened).toBeVisible({ timeout: 30_000 })
     await expect(reopened.getByLabel("Recibido por")).toHaveValue(RECIBE)
-    await expect(reopened.getByText(/Casco EPP E2E/).first()).toBeVisible()
+    // La línea restaurada, con su cantidad. No con `getByText(...).first()`: el primer nodo con ese texto es la <option> del
+    // <select> nativo oculto que pinta Radix, y esa nunca es visible (la línea real viene después en el DOM).
+    await expect(reopened.getByRole("spinbutton", { name: "Cantidad de Casco EPP E2E" })).toHaveValue("1")
     await expect(reopened.getByText(/La firma de quien recibe y el comprobante no se guardan/)).toBeVisible()
     // Con EPP en la línea la firma sigue siendo obligatoria: restaurar no la saltó.
     await expect(reopened.getByRole("button", { name: "Registrar entrega" })).toBeDisabled()

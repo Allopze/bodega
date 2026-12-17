@@ -18,7 +18,19 @@ import { expect, test } from "@playwright/test"
 // catálogo), así que el enlace firmado es lo único que la respalda. Las demás
 // pruebas siguen entrando por "/ppa" a secas: verifican el Service Worker y el
 // encolado offline, que nunca tocan el servidor.
-import { fillManualPpaForm, ppaAccreditedPath } from "./helpers"
+import { clearRateLimits, fillManualPpaForm, ppaAccreditedPath } from "./helpers"
+
+/*
+ * Estos PPA se identifican a mano, sin RUT ni id de trabajador, así que su cuota de identidad cae a la IP del cliente
+ * (`ppa:<ip>`, 5 envíos cada 15 min, `SUBMIT_IDENTITY_QUOTA`) y TODOS los envíos de este archivo la comparten. Sumando
+ * los que sincronizan de verdad, el sexto se rechaza por cuota. Desde 9bc256ed5 ese rechazo es `retryable` y el ítem
+ * vuelve a `pending` —antes quedaba `failed` y salía de «pendientes»—, de modo que «syncOne falla no bloquea…» dejaba su
+ * botón «Enviar ahora» a la vista. La cuota es un comportamiento que se quiere conservar: lo que se reinicia es el
+ * contador de la prueba, no la regla.
+ */
+test.beforeEach(async () => {
+  await clearRateLimits()
+})
 
 /* ── Tests ──────────────────────────────────────────────────────────────── */
 
@@ -54,8 +66,9 @@ test.describe("PPA Digital — modo offline", () => {
     // navigation — router.push("/ppa?saved=offline") would need an RSC
     // roundtrip that can't complete offline, and the SW (which only caches
     // "/ppa" without query) would serve its generic offline fallback HTML
-    // instead of the real confirmation. The URL stays "/ppa".
-    await expect(page).toHaveURL(/\/ppa$/, { timeout: 10_000 })
+    // instead of the real confirmation. The URL stays the faena link it was
+    // opened with ("/ppa?faena=…&t=…", since a65405c7a): no "saved" param.
+    await expect(page).toHaveURL((url) => url.pathname === "/ppa" && !url.searchParams.has("saved"), { timeout: 10_000 })
 
     // The confirmation page should be visible. Match the heading exactly —
     // the sonner toast fired by doSubmit() carries the same "guardado
@@ -639,8 +652,11 @@ test.describe("PPA Digital — resilience", () => {
   })
 
   test("el banner offline se muestra cuando la red cae", async ({ page, context }) => {
-    // Load the page normally
-    await page.goto("/ppa")
+    // Load the page normally, opened from the accredited faena link (as the QR
+    // Prevención hands out). Without it ("/ppa" alone) the banner is hidden on
+    // purpose since 3ab6489d1 (F99): with no link and no identified person there
+    // is nothing to save offline, and the identification step says so itself.
+    await page.goto(ppaAccreditedPath())
     await expect(page.locator("#rutSearch")).toBeVisible({ timeout: 15_000 })
 
     // Simulate going offline via the browser context
