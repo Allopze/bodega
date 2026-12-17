@@ -1,8 +1,10 @@
 import { and, asc, desc, eq, gte, inArray, or } from "drizzle-orm"
+import { alias } from "drizzle-orm/pg-core"
 import { db } from "@/db"
 import { fuelVehicles, mantRecords, mantWorkOrderEvents, mantWorkOrderItems, mantWorkOrders, users, worksites } from "@/db/schema"
 import type { CatalogWorkOrder } from "@/lib/mantencion/contracts"
 import type { OtItemDone, OtItemKind, OtItemOrigin, OtStatus, OtWorkshopKind } from "@/lib/mantencion/work-order-states"
+import { workshopDisplayName } from "@/lib/mantencion/workshops"
 import type { MantViewer } from "../access"
 import { loadCatalogPartsForWorkOrders } from "../parts-notes/overview"
 import { currentUnitsOf } from "./current-unit"
@@ -20,7 +22,15 @@ const OPEN_FOR_ME = ["asignada", "en_ejecucion", "trabajo_terminado", "recepcion
 
 const iso = (value: string) => new Date(value).toISOString()
 
-async function hydrate(viewer: MantViewer, rows: Array<{ ot: typeof mantWorkOrders.$inferSelect; worksiteName: string; assignedToName: string | null }>): Promise<CatalogWorkOrder[]> {
+interface CatalogWorkOrderRow {
+  ot: typeof mantWorkOrders.$inferSelect
+  worksiteName: string
+  /** Nombre de la faena de ejecución (`execution_worksite_id`), si la OT tiene una. */
+  executionWorksiteName: string | null
+  assignedToName: string | null
+}
+
+async function hydrate(viewer: MantViewer, rows: CatalogWorkOrderRow[]): Promise<CatalogWorkOrder[]> {
   if (rows.length === 0) return []
   const ids = rows.map((row) => row.ot.id)
   const [items, returns, records, parts] = await Promise.all([
@@ -46,7 +56,7 @@ async function hydrate(viewer: MantViewer, rows: Array<{ ot: typeof mantWorkOrde
   const units = await currentUnitsOf(rows.map((row) => row.ot.vehicleId))
   // La faena VIGENTE del equipo (UI-APP-12): un traslado la cambia; la de imputación de la OT no.
   const worksitesNow = await currentWorksitesOf(rows.map((row) => row.ot.vehicleId))
-  return rows.map(({ ot, worksiteName, assignedToName }): CatalogWorkOrder => {
+  return rows.map(({ ot, worksiteName, executionWorksiteName, assignedToName }): CatalogWorkOrder => {
     const current = worksitesNow.get(ot.vehicleId)
     const currentWorksiteId = current?.worksiteId ?? ot.worksiteId
     const back = lastReturn.get(ot.id)
@@ -65,6 +75,9 @@ async function hydrate(viewer: MantViewer, rows: Array<{ ot: typeof mantWorkOrde
       worksiteName,
       currentWorksiteName: current?.worksiteName ?? worksiteName,
       outOfWorksite: !viewer.isGlobal && !viewer.worksiteIds.includes(currentWorksiteId),
+      // Dónde se ejecuta (formato 18): el ingreso propio preselecciona el taller de esa faena y avisa si el elegido es de otra.
+      executionWorksiteId: ot.executionWorksiteId ?? null,
+      executionWorksiteName: ot.executionWorksiteId ? executionWorksiteName : null,
       repair: ot.repair,
       maintenance: ot.maintenance,
       requestDate: ot.requestDate,
@@ -80,7 +93,8 @@ async function hydrate(viewer: MantViewer, rows: Array<{ ot: typeof mantWorkOrde
       entry: ot.workshopEntryAt && ot.workshopKind && ot.estimatedDeliveryDate
         ? {
           workshopKind: ot.workshopKind as OtWorkshopKind,
-          workshopName: ot.workshopName,
+          // Un ingreso propio sin taller guarda el texto de relleno «Taller interno»: al teléfono le llega sin nombre (formato 18).
+          workshopName: workshopDisplayName({ workshopKind: ot.workshopKind as OtWorkshopKind, workshopId: ot.workshopId, workshopName: ot.workshopName }),
           workshopManagerName: ot.workshopManagerName,
           operatorName: ot.operatorName,
           entryAt: iso(ot.workshopEntryAt),
@@ -124,8 +138,10 @@ async function currentWorksitesOf(vehicleIds: readonly string[]): Promise<Map<st
 export async function loadCatalogWorkOrders(viewer: MantViewer): Promise<{ workOrders: CatalogWorkOrder[] }> {
   const closedSince = new Date(Date.now() - CLOSED_WINDOW_DAYS * 86_400_000).toISOString()
   const assignee = users
-  const mine = await db.select({ ot: mantWorkOrders, worksiteName: worksites.name, assignedToName: assignee.name }).from(mantWorkOrders)
+  const executionWorksite = alias(worksites, "catalog_execution_worksite")
+  const mine = await db.select({ ot: mantWorkOrders, worksiteName: worksites.name, executionWorksiteName: executionWorksite.name, assignedToName: assignee.name }).from(mantWorkOrders)
     .innerJoin(worksites, eq(worksites.id, mantWorkOrders.worksiteId))
+    .leftJoin(executionWorksite, eq(executionWorksite.id, mantWorkOrders.executionWorksiteId))
     .leftJoin(assignee, eq(assignee.id, mantWorkOrders.assignedToUserId))
     .where(and(
       eq(mantWorkOrders.assignedToUserId, viewer.userId),

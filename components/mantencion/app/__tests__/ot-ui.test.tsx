@@ -2,12 +2,12 @@
 import "fake-indexeddb/auto"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { ENTRY, UUID, account, catalog, equipment, freshDb, otOpItem, workOrder } from "@/lib/mantencion/client/__tests__/fixtures"
+import { ENTRY, OWN_WORKSHOPS, UUID, account, catalog, equipment, freshDb, otOpItem, workOrder } from "@/lib/mantencion/client/__tests__/fixtures"
 import { buildRows } from "@/lib/mantencion/client/fleet-view"
 import { buildOtViews, type OtView } from "@/lib/mantencion/client/ot-model"
 import { listQueue } from "@/lib/mantencion/client/queue"
 import type { QueueItem, QueueWorkOrderItem, StoredCatalog } from "@/lib/mantencion/client/types"
-import type { CatalogWorkOrder } from "@/lib/mantencion/contracts"
+import type { CatalogWorkOrder, MantCatalog } from "@/lib/mantencion/contracts"
 import { ownRequest, requestItem } from "@/lib/mantencion/client/__tests__/request-fixtures"
 import { OT_STATUSES, OT_STATUS_TONES } from "@/lib/mantencion/work-order-states"
 import { AppActionsProvider, AppDataProvider, type AppActions, type AppData } from "../app-context"
@@ -18,10 +18,10 @@ import { OtSheet, otNextStep } from "../ot-sheet"
 const USER = { id: "u-1", name: "Javier Roa" }
 const actions = (): AppActions => ({ syncNow: vi.fn(), refreshCatalog: vi.fn(async () => "unchanged" as const), toast: vi.fn() })
 
-function stored(workOrders: CatalogWorkOrder[]): StoredCatalog {
+function stored(workOrders: CatalogWorkOrder[], ownWorkshops?: MantCatalog["ownWorkshops"]): StoredCatalog {
   return {
     userId: "u-1", etag: '"v1"', fetchedAt: "2026-10-28T12:00:00.000Z",
-    catalog: { ...catalog("u-1", [equipment()]), workOrders }, others: null,
+    catalog: { ...catalog("u-1", [equipment()]), workOrders, ...(ownWorkshops ? { ownWorkshops } : {}) }, others: null,
   }
 }
 
@@ -280,7 +280,7 @@ describe("hoja de la OT", () => {
     fireEvent.change(screen.getByLabelText("Entrega estimada"), { target: { value: "" } })
 
     click("Registrar ingreso")
-    expect(await screen.findByText("Elige si es taller interno o externo.")).toBeTruthy()
+    expect(await screen.findByText("Elige si es taller propio o externo.")).toBeTruthy()
     expect(screen.getByText("Ingresa la lectura del odómetro.")).toBeTruthy()
     expect(screen.getByText("Indica la entrega estimada.")).toBeTruthy()
     expect(await queued()).toHaveLength(0)
@@ -314,12 +314,183 @@ describe("hoja de la OT", () => {
     const base = stored([workOrder()])
     renderSheet(views(base).mine[0]!, base)
     click("Registrar ingreso a taller")
-    click("Interno")
+    click("Propio")
     fireEvent.change(screen.getByLabelText("Odómetro al ingresar"), { target: { value: "40500" } })
     click("Registrar ingreso")
     await waitFor(async () => expect(await queued()).toHaveLength(1))
+    // Un catálogo sin talleres propios deja elegido «Sin taller (en la faena)»: se envía sin taller.
     expect((await queued())[0]?.payload).toMatchObject({
-      action: "start", entry: { workshopKind: "interno", workshopManagerName: null, operatorDriverId: null, estimatedDeliveryDate: estimateDay(3) },
+      action: "start", entry: { workshopKind: "interno", workshopId: null, workshopManagerName: null, operatorDriverId: null, estimatedDeliveryDate: estimateDay(3) },
+    })
+  })
+
+  describe("ingreso: Propio / Externo y el taller propio (2026-12-17)", () => {
+    const NOTICE_CHO_EN_BIO = "Taller Cholguán es de Cholguán y esta orden se ejecuta en Biodiversa. Los repuestos se siguen recibiendo en Biodiversa; si la faena de ejecución cambia, la corrige la jefatura en la orden."
+    const ownSelect = () => screen.getByLabelText("Taller propio") as HTMLSelectElement
+    const optionsOf = (select: HTMLSelectElement) => Array.from(select.options).map((option) => option.textContent)
+    const chosen = (select: HTMLSelectElement) => select.selectedOptions[0]?.textContent
+    const openEntry = (base: StoredCatalog) => {
+      renderSheet(views(base).mine[0]!, base)
+      click("Registrar ingreso a taller")
+    }
+    const typeReading = () => fireEvent.change(screen.getByLabelText("Odómetro al ingresar"), { target: { value: "40500" } })
+
+    it("el grupo «Taller» ofrece «Propio» y «Externo» con aria-pressed; el select «Taller propio» sólo aparece con Propio", () => {
+      openEntry(stored([workOrder()], OWN_WORKSHOPS))
+      const group = within(screen.getByRole("group", { name: "Taller" }))
+      expect(group.getAllByRole("button").map((button) => button.textContent)).toEqual(["Propio", "Externo"])
+      expect(screen.queryByRole("button", { name: "Interno" })).toBeNull()
+      expect(screen.queryByLabelText("Taller propio")).toBeNull()
+      expect(screen.queryByLabelText("Taller externo")).toBeNull()
+
+      click("Propio")
+      expect(group.getByRole("button", { name: "Propio" }).getAttribute("aria-pressed")).toBe("true")
+      expect(group.getByRole("button", { name: "Externo" }).getAttribute("aria-pressed")).toBe("false")
+      expect(ownSelect()).toBeTruthy()
+      expect(screen.queryByLabelText("Taller externo")).toBeNull()
+
+      click("Externo")
+      expect(screen.queryByLabelText("Taller propio")).toBeNull()
+      // «Externo: como hoy»: sólo los talleres externos del catálogo, nunca un propio.
+      expect(optionsOf(screen.getByLabelText("Taller externo") as HTMLSelectElement)).toEqual(["Elige…", "Maestranza Melo"])
+    })
+
+    it("Propio ofrece «Elige…», los talleres propios y «Sin taller (en la faena)»; con un solo taller en la faena de la OT, queda elegido y sin aviso", async () => {
+      openEntry(stored([workOrder()], OWN_WORKSHOPS))
+      click("Propio")
+      expect(optionsOf(ownSelect())).toEqual(["Elige…", "Taller Biodiversa", "Taller Cholguán", "Taller sin faena", "Sin taller (en la faena)"])
+      // La OT es de Biodiversa y Biodiversa tiene exactamente un taller propio: queda elegido.
+      expect(ownSelect().value).toBe("wp-bio")
+      expect(document.getElementById("ot-taller-propio-aviso")).toBeNull()
+      expect(screen.queryByText(/Los repuestos se siguen recibiendo/)).toBeNull()
+
+      typeReading()
+      click("Registrar ingreso")
+      await waitFor(async () => expect(await queued()).toHaveLength(1))
+      expect((await queued())[0]?.payload).toMatchObject({ action: "start", entry: { workshopKind: "interno", workshopId: "wp-bio", odometer: 40_500 } })
+    })
+
+    it("elegir un taller de otra faena sólo avisa, con el texto del contrato, y el ingreso se guarda igual", async () => {
+      openEntry(stored([workOrder()], OWN_WORKSHOPS))
+      click("Propio")
+      fireEvent.change(ownSelect(), { target: { value: "wp-cho" } })
+      const notice = screen.getByText(NOTICE_CHO_EN_BIO)
+      expect(notice.className).toBe("hint")
+      // El aviso queda ligado al select para quien lo lee con lector de pantalla.
+      expect(ownSelect().getAttribute("aria-describedby")).toBe(notice.id)
+      expect(screen.queryByRole("alert")).toBeNull()
+
+      // Un taller suelto (sin faena) no avisa nada.
+      fireEvent.change(ownSelect(), { target: { value: "wp-suelto" } })
+      expect(screen.queryByText(/Los repuestos se siguen recibiendo/)).toBeNull()
+      expect(ownSelect().getAttribute("aria-describedby")).toBeNull()
+
+      fireEvent.change(ownSelect(), { target: { value: "wp-cho" } })
+      typeReading()
+      click("Registrar ingreso")
+      await waitFor(async () => expect(await queued()).toHaveLength(1))
+      expect((await queued())[0]?.payload).toMatchObject({ action: "start", entry: { workshopKind: "interno", workshopId: "wp-cho" } })
+    })
+
+    it("la faena de ejecución de la OT manda sobre la de imputación: preselecciona su taller y compara contra ella", () => {
+      const order = workOrder({ executionWorksiteId: "ws-cho", executionWorksiteName: "Cholguán" })
+      openEntry(stored([order], OWN_WORKSHOPS))
+      click("Propio")
+      expect(ownSelect().value).toBe("wp-cho")
+      expect(screen.queryByText(/Los repuestos se siguen recibiendo/)).toBeNull()
+      fireEvent.change(ownSelect(), { target: { value: "wp-bio" } })
+      expect(screen.getByText("Taller Biodiversa es de Biodiversa y esta orden se ejecuta en Cholguán. Los repuestos se siguen recibiendo en Cholguán; si la faena de ejecución cambia, la corrige la jefatura en la orden.")).toBeTruthy()
+    })
+
+    it("una faena sin taller propio deja elegido «Sin taller (en la faena)»: se envía sin taller y sin aviso", async () => {
+      openEntry(stored([workOrder()], OWN_WORKSHOPS.filter((workshop) => workshop.worksiteId !== "ws-bio")))
+      click("Propio")
+      expect(chosen(ownSelect())).toBe("Sin taller (en la faena)")
+      expect(screen.queryByText(/Los repuestos se siguen recibiendo/)).toBeNull()
+      typeReading()
+      click("Registrar ingreso")
+      await waitFor(async () => expect(await queued()).toHaveLength(1))
+      expect((await queued())[0]?.payload).toMatchObject({ action: "start", entry: { workshopKind: "interno", workshopId: null } })
+    })
+
+    it("un catálogo anterior al formato 18 (sin `ownWorkshops`) ofrece sólo «Sin taller (en la faena)», ya elegido", async () => {
+      openEntry(stored([workOrder()]))
+      click("Propio")
+      expect(optionsOf(ownSelect())).toEqual(["Elige…", "Sin taller (en la faena)"])
+      expect(chosen(ownSelect())).toBe("Sin taller (en la faena)")
+      typeReading()
+      click("Registrar ingreso")
+      await waitFor(async () => expect(await queued()).toHaveLength(1))
+      expect((await queued())[0]?.payload).toMatchObject({ action: "start", entry: { workshopKind: "interno", workshopId: null } })
+    })
+
+    it("con varios talleres propios en la faena no se adivina: queda en «Elige…», bloquea el envío con su motivo y se desbloquea al elegir", async () => {
+      const two = [...OWN_WORKSHOPS, { id: "wp-bio-2", name: "Taller Biodiversa Norte", worksiteId: "ws-bio", worksiteName: "Biodiversa" }]
+      openEntry(stored([workOrder()], two))
+      click("Propio")
+      expect(ownSelect().value).toBe("")
+      expect(chosen(ownSelect())).toBe("Elige…")
+
+      typeReading()
+      click("Registrar ingreso")
+      expect(await screen.findByText("Elige el taller propio o «Sin taller (en la faena)».")).toBeTruthy()
+      expect(ownSelect().getAttribute("aria-invalid")).toBe("true")
+      expect(await queued()).toHaveLength(0)
+
+      fireEvent.change(ownSelect(), { target: { value: "wp-bio-2" } })
+      expect(screen.queryByText("Elige el taller propio o «Sin taller (en la faena)».")).toBeNull()
+      click("Registrar ingreso")
+      await waitFor(async () => expect(await queued()).toHaveLength(1))
+      expect((await queued())[0]?.payload).toMatchObject({ action: "start", entry: { workshopKind: "interno", workshopId: "wp-bio-2" } })
+    })
+
+    it("volver a «Elige…» también bloquea: «Sin taller» es una elección explícita, no la ausencia de elección", async () => {
+      openEntry(stored([workOrder()], OWN_WORKSHOPS))
+      click("Propio")
+      fireEvent.change(ownSelect(), { target: { value: "" } })
+      typeReading()
+      click("Registrar ingreso")
+      expect(await screen.findByText("Elige el taller propio o «Sin taller (en la faena)».")).toBeTruthy()
+      expect(await queued()).toHaveLength(0)
+    })
+
+    it("cambiar de Propio a Externo y volver respeta lo ya elegido; Externo no arrastra el taller propio", async () => {
+      openEntry(stored([workOrder()], OWN_WORKSHOPS))
+      click("Propio")
+      fireEvent.change(ownSelect(), { target: { value: "wp-cho" } })
+      click("Externo")
+      click("Propio")
+      expect(ownSelect().value).toBe("wp-cho")
+
+      click("Externo")
+      fireEvent.change(screen.getByLabelText("Taller externo"), { target: { value: "w-1" } })
+      typeReading()
+      click("Registrar ingreso")
+      await waitFor(async () => expect(await queued()).toHaveLength(1))
+      expect((await queued())[0]?.payload).toMatchObject({ action: "start", entry: { workshopKind: "externo", workshopId: "w-1" } })
+    })
+  })
+
+  describe("ficha de la OT: fila «Taller»", () => {
+    const rowOf = (entry: Partial<NonNullable<CatalogWorkOrder["entry"]>>) => {
+      const base = stored([workOrder({ status: "en_ejecucion", entry: { ...ENTRY, ...entry } })])
+      renderSheet(views(base).mine[0]!, base)
+      fireEvent.click(screen.getByRole("button", { name: "Datos de la orden" }))
+      return screen.getByText("Taller").nextElementSibling?.textContent
+    }
+
+    it("dice «Propio · <taller>», «Propio · sin taller asignado» y «Externo · <taller>»", () => {
+      expect(rowOf({ workshopKind: "interno", workshopName: "Taller Cholguán" })).toBe("Propio · Taller Cholguán")
+      cleanup()
+      document.body.innerHTML = '<div id="mant-content"></div><div id="mant-modals"></div>'
+      expect(rowOf({ workshopKind: "interno", workshopName: null })).toBe("Propio · sin taller asignado")
+      cleanup()
+      document.body.innerHTML = '<div id="mant-content"></div><div id="mant-modals"></div>'
+      expect(rowOf({ workshopKind: "externo", workshopName: "Salfa" })).toBe("Externo · Salfa")
+    })
+
+    it("un catálogo guardado antes del formato 18 trae el texto de relleno «Taller interno»: no se muestra", () => {
+      expect(rowOf({ workshopKind: "interno", workshopName: "Taller interno" })).toBe("Propio · sin taller asignado")
     })
   })
 

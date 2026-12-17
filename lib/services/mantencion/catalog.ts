@@ -6,7 +6,7 @@ import type {
 } from "@/lib/mantencion/contracts"
 import type { MantRecordKind, MantReview, MantRecordStatus, MantUnit } from "@/lib/mantencion/types"
 import type { MantViewer } from "./access"
-import { listMantCatalogs } from "./catalogs"
+import { listMantCatalogs, listOwnWorkshops } from "./catalogs"
 import { loadFleet, type FleetRow, type MantWorksiteScope } from "./fleet"
 import { schedulePools, type SchedulePool } from "./schedule-pool"
 import { getCurrentScheduleSnapshots } from "./schedule-versions"
@@ -262,9 +262,11 @@ export async function buildCatalog(
   // Pedir repuestos sin OT y ver sus notas (con y sin OT): `mant:np:create`; `mant:np:view_own` sólo ve las propias.
   const canRequestParts = viewer.permissions.includes(NP_PERMISSIONS.create)
   const withOwnNotes = canRequestParts || viewer.permissions.includes(NP_PERMISSIONS.viewOwn)
-  const [fleet, catalogs, scheduleRows, mechanics, myRecords, observations, workOrderLists, ownRequests, correctionSeeds, ownPartsNotes, partsCostCenters, spareParts] = await Promise.all([
+  const [fleet, catalogs, ownWorkshops, scheduleRows, mechanics, myRecords, observations, workOrderLists, ownRequests, correctionSeeds, ownPartsNotes, partsCostCenters, spareParts] = await Promise.all([
     loadFleet({ scope: places.scope, includeRetired: false }),
     listMantCatalogs(),
+    // Talleres PROPIOS activos con su faena (formato 18): `workshops` trae sólo los externos.
+    listOwnWorkshops(),
     db.select({ id: mantSchedules.id }).from(mantSchedules).where(isNull(mantSchedules.deletedAt)),
     findAppUsers(db, places.scope === "all" ? {} : { worksiteIds: places.mine.map((row) => row.id) }),
     loadOwnRecords(viewer.userId),
@@ -297,6 +299,7 @@ export async function buildCatalog(
     schedules,
     brands: brief(catalogs.brands),
     workshops: brief(catalogs.workshops),
+    ownWorkshops: ownWorkshops.map((workshop) => ({ id: workshop.id, name: workshop.name, worksiteId: workshop.worksiteId, worksiteName: workshop.worksiteName })),
     drivers: brief(catalogs.drivers),
     workTypes: brief(catalogs.workTypes),
     oils: brief(catalogs.oils),

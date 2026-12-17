@@ -65,7 +65,10 @@ import type { MantViewer } from "./access"
 //    (`purchaseOrders`, por donde entra una compra nueva), y desde este formato también lo son las solicitudes con equipo
 //    (`purchaseRequestItems`, `purchaseRequests`), porque cancelar o rechazar la solicitud saca el repuesto de la lista aunque la OC
 //    siga emitida.
-export const CATALOG_FORMAT = 17
+// 18 (2026-12-17): `ownWorkshops` (talleres propios con su faena), `workOrders[].executionWorksiteId/Name` y `entry.workshopName` sin el
+//    texto de relleno; `workshops` deja fuera los propios. Sus fuentes ya alimentan la huella: `mant_workshops` (alta, edición, desactivación,
+//    tipo y faena del taller: toda edición del catálogo sella `updated_at`) y `worksites` (el nombre de la faena del taller).
+export const CATALOG_FORMAT = 18
 
 /** Tabla, sus marcas de tiempo y, si el catálogo sólo trae un subconjunto de sus filas, el filtro que lo define. */
 type Source = readonly [AnyPgTable, readonly AnyPgColumn[], SQL?]

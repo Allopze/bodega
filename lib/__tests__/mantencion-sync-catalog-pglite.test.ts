@@ -1,11 +1,12 @@
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
-import { eq, sql } from "drizzle-orm"
+import { eq, inArray, sql } from "drizzle-orm"
 import path from "node:path"
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import type { DB } from "@/db"
 import type { MantCatalog, MantCatalogOthers } from "@/lib/mantencion/contracts"
+import { nameKey } from "@/lib/mantencion/normalize"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { configureZodLocale } from "@/lib/validation/zod-locale"
 import { daysAgo, IDS, insertOrphanPhoto, seedMantFixtures } from "./mantencion-sync-fixtures"
@@ -29,6 +30,7 @@ vi.mock("@/db", () => ({
 const { issueDeviceCredential } = await import("@/lib/services/mantencion/device-credentials")
 const { observeRecord, replyObservation, voidRecord } = await import("@/lib/services/mantencion/record-lifecycle")
 const { getUserRbacById } = await import("@/lib/auth/rbac")
+const { CATALOG_FORMAT } = await import("@/lib/services/mantencion/sync-catalog-version")
 const catalogo = await import("@/app/api/mantencion/sync/catalogo/route")
 const registros = await import("@/app/api/mantencion/sync/registros/route")
 const taller = await import("@/app/api/mantencion/sync/taller/route")
@@ -467,5 +469,113 @@ describe("catálogo · registros anulados para corregir (formato 15, MEC-COR-3, 
     // Sólo cambia la fila de la anulación (otro motivo): la huella lo nota.
     await testDb.update(schema.mantRecordVoids).set({ createdAt: sql`now() + interval '1 minute'` }).where(eq(schema.mantRecordVoids.recordId, created.id))
     expect((await fetchCatalog(IDS.mecBio)).body.version).not.toBe(before)
+  })
+})
+
+describe("catálogo · talleres propios (formato 18, 2026-12-17)", () => {
+  const OWN_BIO = "wk-own-bio"
+  const OWN_CHO = "wk-own-cho"
+  const OWN_LOOSE = "wk-own-suelto"
+  const OWN_OFF = "wk-own-off"
+  const EXTRA_SITE = "ws-qa-taller"
+  const OT_NO_WORKSHOP = "ot-wp-sin-taller"
+  const OT_WITH_WORKSHOP = "ot-wp-con-taller"
+  const OT_PENDING = "ot-wp-sin-ingreso"
+  const OT_IDS = [OT_NO_WORKSHOP, OT_WITH_WORKSHOP, OT_PENDING]
+
+  const workshop = (id: string, name: string, over: Partial<typeof schema.mantWorkshops.$inferInsert> = {}): typeof schema.mantWorkshops.$inferInsert =>
+    ({ id, name, nameKey: nameKey(name), kind: "interno", ...over })
+
+  const workOrder = (id: string, folio: string, over: Partial<typeof schema.mantWorkOrders.$inferInsert> = {}): typeof schema.mantWorkOrders.$inferInsert => ({
+    id, folio, vehicleId: IDS.truckBio, worksiteId: IDS.wsBio, repair: true, maintenance: false, requestDate: daysAgo(5),
+    equipmentSnapshot: { code: "KA-135", plate: "RBYD-98", noPlate: false, type: "Camión", brand: "Scania", model: "R450", year: 2021, worksite: "Biodiversa", unit: "km" },
+    requestedByUserId: IDS.jefe, requesterName: "Alexis Morales", repairDescription: "Cambio de manguera de aire", status: "en_ejecucion",
+    assignedToUserId: IDS.mecBio, assignedByUserId: IDS.jefe, assignedAt: "2026-12-01T12:00:00Z",
+    workshopEntryAt: "2026-12-02T08:00:00Z", estimatedDeliveryDate: "2026-12-30", startedAt: "2026-12-02T08:00:00Z", startedByUserId: IDS.mecBio,
+    ...over,
+  })
+
+  beforeEach(async () => {
+    const now = new Date().toISOString()
+    await testDb.insert(schema.worksites).values({ id: EXTRA_SITE, name: "Faena QA talleres", code: "FN-QAT", isActive: true, createdAt: now, updatedAt: now })
+    await testDb.insert(schema.mantWorkshops).values([
+      // Un taller propio por faena, uno suelto y uno desactivado; Maestranza Melo (externo) viene de las fixtures.
+      workshop(OWN_BIO, "Taller Biodiversa", { worksiteId: IDS.wsBio }),
+      workshop(OWN_CHO, "Taller Cholguán", { worksiteId: IDS.wsCho }),
+      workshop(OWN_LOOSE, "Taller sin faena QA"),
+      workshop(OWN_OFF, "Taller propio cerrado", { worksiteId: IDS.wsBio, isActive: false }),
+    ])
+  })
+
+  afterEach(async () => {
+    await testDb.delete(schema.mantWorkOrders).where(inArray(schema.mantWorkOrders.id, OT_IDS))
+    await testDb.delete(schema.mantWorkshops).where(inArray(schema.mantWorkshops.id, [OWN_BIO, OWN_CHO, OWN_LOOSE, OWN_OFF]))
+    await testDb.delete(schema.worksites).where(eq(schema.worksites.id, EXTRA_SITE))
+  })
+
+  it("`workshops` sigue trayendo sólo los externos; los propios viajan en `ownWorkshops`, activos y con su faena", async () => {
+    const { body } = await fetchCatalog(IDS.mecBio)
+    expect(body.workshops).toEqual([{ id: IDS.workshop, name: "Maestranza Melo" }])
+    expect(body.workshops.map((entry) => entry.id)).not.toContain(OWN_BIO)
+    // Orden del catálogo (sort_order, nombre). El desactivado no baja; el suelto lleva la faena en null; Cholguán baja aunque el mecánico sea de Biodiversa.
+    expect(body.ownWorkshops).toEqual([
+      { id: OWN_BIO, name: "Taller Biodiversa", worksiteId: IDS.wsBio, worksiteName: "Biodiversa" },
+      { id: OWN_CHO, name: "Taller Cholguán", worksiteId: IDS.wsCho, worksiteName: "Cholguán" },
+      { id: OWN_LOOSE, name: "Taller sin faena QA", worksiteId: null, worksiteName: null },
+    ])
+  })
+
+  it("sin talleres propios `ownWorkshops` baja vacío (no ausente): el catálogo ya es del formato 18", async () => {
+    await testDb.delete(schema.mantWorkshops).where(inArray(schema.mantWorkshops.id, [OWN_BIO, OWN_CHO, OWN_LOOSE, OWN_OFF]))
+    expect((await fetchCatalog(IDS.mecBio)).body.ownWorkshops).toEqual([])
+  })
+
+  it("el formato del catálogo es 18, y entra en la huella: un taller propio nuevo o la faena renombrada cambia la versión", async () => {
+    expect(CATALOG_FORMAT).toBe(18)
+    const before = (await fetchCatalog(IDS.mecBio)).body.version
+    await testDb.insert(schema.mantWorkshops).values(workshop("wk-own-nuevo", "Taller nuevo QA", { worksiteId: EXTRA_SITE }))
+    try {
+      const withNew = (await fetchCatalog(IDS.mecBio)).body.version
+      expect(withNew).not.toBe(before)
+      // Renombrar la faena del taller (sólo `worksites.updated_at` cambia) también invalida el catálogo del teléfono.
+      await testDb.update(schema.worksites).set({ name: "Faena QA renombrada", updatedAt: sql`now() + interval '1 minute'` }).where(eq(schema.worksites.id, EXTRA_SITE))
+      expect((await fetchCatalog(IDS.mecBio)).body.version).not.toBe(withNew)
+    } finally {
+      await testDb.delete(schema.mantWorkshops).where(eq(schema.mantWorkshops.id, "wk-own-nuevo"))
+    }
+  })
+
+  it("las OT traen su faena de ejecución, y un ingreso propio sin taller baja sin el texto de relleno «Taller interno»", async () => {
+    await testDb.insert(schema.mantWorkOrders).values([
+      // Ingreso propio SIN taller: la base guarda el texto de relleno de siempre; el teléfono no debe verlo.
+      workOrder(OT_NO_WORKSHOP, "OT-BIO-0901", { workshopKind: "interno", workshopId: null, workshopName: "Taller interno" }),
+      // Ingreso propio con el taller del catálogo, y la OT se ejecuta en otra faena.
+      workOrder(OT_WITH_WORKSHOP, "OT-BIO-0902", { workshopKind: "interno", workshopId: OWN_CHO, workshopName: "Taller Cholguán", executionWorksiteId: IDS.wsCho }),
+      // Asignada y sin ingreso todavía: sin entry ni faena de ejecución.
+      workOrder(OT_PENDING, "OT-BIO-0903", { status: "asignada", workshopEntryAt: null, estimatedDeliveryDate: null, startedAt: null, startedByUserId: null }),
+    ])
+    const { body } = await fetchCatalog(IDS.mecBio)
+    const byId = new Map((body.workOrders ?? []).map((order) => [order.id, order]))
+
+    const noWorkshop = byId.get(OT_NO_WORKSHOP)!
+    expect(noWorkshop.entry).toMatchObject({ workshopKind: "interno", workshopName: null })
+    expect(noWorkshop).toMatchObject({ executionWorksiteId: null, executionWorksiteName: null })
+
+    const withWorkshop = byId.get(OT_WITH_WORKSHOP)!
+    expect(withWorkshop.entry).toMatchObject({ workshopKind: "interno", workshopName: "Taller Cholguán" })
+    expect(withWorkshop).toMatchObject({ executionWorksiteId: IDS.wsCho, executionWorksiteName: "Cholguán" })
+
+    const pending = byId.get(OT_PENDING)!
+    expect(pending.entry).toBeNull()
+    expect(pending).toMatchObject({ executionWorksiteId: null, executionWorksiteName: null })
+
+    // Ninguna pantalla del teléfono ve el texto de relleno: ni en el ingreso ni en ninguna otra parte del catálogo.
+    expect(JSON.stringify(body)).not.toContain("Taller interno")
+  })
+
+  it("un ingreso externo conserva su nombre, y el de un propio de un taller del catálogo es el del taller", async () => {
+    await testDb.insert(schema.mantWorkOrders).values(workOrder(OT_NO_WORKSHOP, "OT-BIO-0901", { workshopKind: "externo", workshopId: IDS.workshop, workshopName: "Maestranza Melo" }))
+    const { body } = await fetchCatalog(IDS.mecBio)
+    expect(body.workOrders?.find((order) => order.id === OT_NO_WORKSHOP)?.entry).toMatchObject({ workshopKind: "externo", workshopName: "Maestranza Melo" })
   })
 })

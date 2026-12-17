@@ -151,7 +151,18 @@ function describeUnmarked(count: number): string {
 }
 
 /** Aplica una operación a la OT si su estado todavía la admite; si no, la deja igual. */
-export function applyOp(ot: CatalogWorkOrder, op: WorkOrderOpRequest, context: { userId: string; userName: string; workshops: ReadonlyArray<{ id: string; name: string }> }): CatalogWorkOrder {
+export function applyOp(
+  ot: CatalogWorkOrder,
+  op: WorkOrderOpRequest,
+  context: {
+    userId: string
+    userName: string
+    /** Talleres externos del catálogo. */
+    workshops: ReadonlyArray<{ id: string; name: string }>
+    /** Talleres propios del catálogo (formato 18). Opcional: un catálogo anterior no los trae. */
+    ownWorkshops?: ReadonlyArray<{ id: string; name: string }>
+  },
+): CatalogWorkOrder {
   switch (op.action) {
     case "take":
       // Retirado: el servidor lo rechaza; no se adelanta nada.
@@ -159,7 +170,10 @@ export function applyOp(ot: CatalogWorkOrder, op: WorkOrderOpRequest, context: {
     case "start": {
       if (ot.status !== "asignada") return ot
       const { workshopId, operatorDriverId: _operatorDriverId, ...entry } = op.entry
-      const workshopName = workshopId ? context.workshops.find((workshop) => workshop.id === workshopId)?.name ?? null : null
+      // El taller es de un catálogo o del otro (un id no se repite entre propios y externos). Un ingreso propio sin taller no lleva id: queda sin nombre.
+      const workshopName = workshopId
+        ? [...context.workshops, ...(context.ownWorkshops ?? [])].find((workshop) => workshop.id === workshopId)?.name ?? null
+        : null
       return { ...ot, status: "en_ejecucion", entry: { ...entry, workshopName } }
     }
     case "estimate":
@@ -409,7 +423,7 @@ export function isClosedStatus(status: OtStatus): boolean {
  * la lista y se toma como vacía.
  */
 export function buildOtViews(catalog: MantCatalog | null | undefined, queue: readonly QueueItem[], user: { id: string; name: string }, catalogGeneratedAt?: string): OtViews {
-  const context = { userId: user.id, userName: user.name, workshops: catalog?.workshops ?? [] }
+  const context = { userId: user.id, userName: user.name, workshops: catalog?.workshops ?? [], ownWorkshops: catalog?.ownWorkshops ?? [] }
   const generatedAt = catalogGeneratedAt ?? catalog?.generatedAt
   const ops = queue
     .filter((item): item is QueueWorkOrderItem => item.type === "ot" && item.authorUserId === user.id && appliesOver(item, generatedAt))

@@ -9,6 +9,7 @@ import type { OtView } from "@/lib/mantencion/client/ot-model"
 import { closureTextErrors, closureTextRequired, reportedFailureMissing, type ClosureTextErrors } from "@/lib/mantencion/client/ot-closure"
 import { OT_ITEM_KIND_LABELS, OT_STATUS_LABELS, OT_STATUS_TONES, workOrderTypeText, type OtItemKind } from "@/lib/mantencion/work-order-states"
 import { recordOptions } from "@/lib/mantencion/record-options"
+import { workshopSummary } from "@/lib/mantencion/workshops"
 import type { MantRecordKind } from "@/lib/mantencion/types"
 import { SYNC_LABEL } from "@/lib/mantencion/client/sync-labels"
 import type { WorkOrderOpRequest } from "@/lib/mantencion/contracts"
@@ -372,7 +373,7 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
               {ot.observations ? <Row label="Observaciones">{ot.observations}</Row> : null}
               {entry ? (
                 <>
-                  <Row label="Taller">{entry.workshopKind === "interno" ? "Interno" : "Externo"}{entry.workshopName ? ` · ${entry.workshopName}` : ""}</Row>
+                  <Row label="Taller">{workshopSummary({ workshopKind: entry.workshopKind, workshopName: entry.workshopName })}</Row>
                   {entry.workshopManagerName ? <Row label="Encargado">{entry.workshopManagerName}</Row> : null}
                   {entry.operatorName ? <Row label="Operador">{entry.operatorName}</Row> : null}
                   <Row label="Ingreso"><span className="mono nw">{formatDateTime(entry.entryAt)}</span></Row>
