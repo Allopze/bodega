@@ -65,7 +65,7 @@ export function AssetTypeList({ rows: assetTypes, canCreate }: AssetTypeListProp
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <h2 title={t.name} className="truncate text-sm font-medium text-[var(--color-text)]">{t.name}</h2>
-                  <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">{IT_ASSET_CATEGORY_META[t.category] ?? t.category}</p>
+                  <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">{IT_ASSET_CATEGORY_META[t.category] ?? t.category} · Prefijo {t.codePrefix}</p>
                 </div>
                 <MetaBadge meta={{ label: t.isActive ? "Activo" : "Inactivo", variant: t.isActive ? "success" : "default" }} dot />
               </div>
@@ -92,6 +92,7 @@ export function AssetTypeList({ rows: assetTypes, canCreate }: AssetTypeListProp
           return (
             <TableRow key={t.id}>
               <TableCell className="font-medium">{t.name}</TableCell>
+              <TableCell className="font-mono text-xs text-[var(--color-text-muted)]">{t.codePrefix}</TableCell>
               <TableCell className="text-[var(--color-text-muted)]">{IT_ASSET_CATEGORY_META[t.category] ?? t.category}</TableCell>
               <TableCell className="text-[var(--color-text-muted)]">{t.hasSpecs ? "Sí" : "No"}</TableCell>
               <TableCell>

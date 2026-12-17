@@ -46,7 +46,7 @@ describe("fixtures de captura frente a las restricciones de la base", () => {
       id: "worker-audit-1", rut: "18.111.222-3", firstName: "Daniela", lastName: "Fuentes", position: "Operadora", worksiteId, isActive: true, createdAt: now,
     })
     await db.insert(schema.itAssetTypes).values({
-      id: "it-asset-type-audit-1", name: "Notebook corporativo", category: "computacion", hasSpecs: true, isActive: true, createdAt: now, updatedAt: now,
+      id: "it-asset-type-audit-1", name: "Notebook corporativo", codePrefix: "NC", category: "computacion", hasSpecs: true, isActive: true, createdAt: now, updatedAt: now,
     })
     await db.insert(schema.itAssets).values({
       id: "it-asset-audit-1", code: "TI-NB-0001", assetTypeId: "it-asset-type-audit-1", brand: "Lenovo", model: "ThinkPad T14",

@@ -46,7 +46,7 @@ describe("TI: Atención hoy y reportes", () => {
       { id: W2, name: "Oficina Central", code: "FN-W2" },
     ])
     await t.insert(schema.users).values({ id: USER, name: "Técnica", email: "t@x.cl", hashedPassword: "x" })
-    await t.insert(schema.itAssetTypes).values({ id: TYPE, name: "Notebook", category: "computacion" })
+    await t.insert(schema.itAssetTypes).values({ id: TYPE, name: "Notebook", codePrefix: "NB", category: "computacion" })
 
     const worker = (id: string, w: string, active: boolean) => t.insert(schema.workers)
       .values({ id, firstName: "Ana", lastName: id.slice(0, 4), worksiteId: w, isActive: active })

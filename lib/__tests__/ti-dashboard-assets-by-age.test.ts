@@ -36,7 +36,7 @@ describe("getAssetsByAge", () => {
   beforeAll(async () => {
     const now = new Date().toISOString()
     await inMemoryDb.insert(schema.itAssetTypes)
-      .values({ id: assetTypeId, name: "Notebook", category: "computacion", createdAt: now, updatedAt: now })
+      .values({ id: assetTypeId, name: "Notebook", codePrefix: "NB", category: "computacion", createdAt: now, updatedAt: now })
 
     // Un activo por tramo, más uno sin fecha y uno dado de baja (excluido).
     const assets: Array<{ purchaseDate: string | null; status?: string }> = [

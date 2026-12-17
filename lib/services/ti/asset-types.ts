@@ -9,6 +9,7 @@ import { isUniqueViolation } from "@/lib/action-error"
 export interface UpsertAssetTypeInput {
   id?: string
   name: string
+  codePrefix: string
   category: ItAssetCategory
   hasSpecs: boolean
   isActive?: boolean
@@ -20,6 +21,7 @@ export async function upsertAssetType(
 ): Promise<string> {
   const id = input.id ?? nanoid()
   const normalizedName = input.name.trim()
+  const normalizedPrefix = input.codePrefix.trim().toUpperCase()
   try {
     await db.transaction(async (tx) => {
       // La comparación es por `lower(name)` y el índice único hace de guarda
@@ -31,11 +33,18 @@ export async function upsertAssetType(
       const [conflict] = await tx.select({ id: itAssetTypes.id }).from(itAssetTypes).where(nameConflictWhere)
       if (conflict) throw new Error("Ya existe un tipo de activo con ese nombre")
 
+      const prefixConflictWhere = input.id
+        ? and(eq(itAssetTypes.codePrefix, normalizedPrefix), ne(itAssetTypes.id, input.id))
+        : eq(itAssetTypes.codePrefix, normalizedPrefix)
+      const [prefixConflict] = await tx.select({ id: itAssetTypes.id }).from(itAssetTypes).where(prefixConflictWhere)
+      if (prefixConflict) throw new Error(`Ya existe un tipo de activo con el prefijo ${normalizedPrefix}`)
+
       if (input.id) {
         const [existing] = await tx.select().from(itAssetTypes).where(eq(itAssetTypes.id, input.id)).for("update")
         if (!existing) throw new Error("Tipo de activo no encontrado")
         await tx.update(itAssetTypes).set({
           name: normalizedName,
+          codePrefix: normalizedPrefix,
           category: input.category,
           hasSpecs: input.hasSpecs,
           isActive: input.isActive ?? existing.isActive,
@@ -47,13 +56,14 @@ export async function upsertAssetType(
           action: "update",
           entityType: "it_asset_type",
           entityId: id,
-          oldState: { name: existing.name, category: existing.category, hasSpecs: existing.hasSpecs },
-          newState: { name: normalizedName, category: input.category, hasSpecs: input.hasSpecs },
+          oldState: { name: existing.name, codePrefix: existing.codePrefix, category: existing.category, hasSpecs: existing.hasSpecs },
+          newState: { name: normalizedName, codePrefix: normalizedPrefix, category: input.category, hasSpecs: input.hasSpecs },
         }, tx)
       } else {
         await tx.insert(itAssetTypes).values({
           id,
           name: normalizedName,
+          codePrefix: normalizedPrefix,
           category: input.category,
           hasSpecs: input.hasSpecs,
           isActive: input.isActive ?? true,
@@ -64,7 +74,7 @@ export async function upsertAssetType(
           action: "create",
           entityType: "it_asset_type",
           entityId: id,
-          newState: { name: normalizedName, category: input.category, hasSpecs: input.hasSpecs },
+          newState: { name: normalizedName, codePrefix: normalizedPrefix, category: input.category, hasSpecs: input.hasSpecs },
         }, tx)
       }
     })
@@ -72,6 +82,9 @@ export async function upsertAssetType(
     // El chequeo previo no cubre dos pestañas simultáneas: el índice único sí.
     if (isUniqueViolation(error, "it_asset_types_name_lower_unique")) {
       throw new Error("Ya existe un tipo de activo con ese nombre")
+    }
+    if (isUniqueViolation(error, "it_asset_types_code_prefix_unique")) {
+      throw new Error(`Ya existe un tipo de activo con el prefijo ${normalizedPrefix}`)
     }
     throw error
   }

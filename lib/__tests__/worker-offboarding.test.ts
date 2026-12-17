@@ -55,7 +55,7 @@ async function clearPendings() {
 /** Un acta de asignación TI abierta (sin devolución registrada). */
 async function giveAsset(code: string) {
   await testDb.insert(schema.itAssetTypes)
-    .values({ id: `at-${code}`, name: `Tipo ${code}`, category: "computacion" })
+    .values({ id: `at-${code}`, name: `Tipo ${code}`, codePrefix: `T${code.replace(/\D/g, "").slice(-2)}`, category: "computacion" })
     .onConflictDoNothing()
   await testDb.insert(schema.itAssets).values({
     id: `as-${code}`, code: `INV-${code}`, assetTypeId: `at-${code}`, status: "asignado", worksiteId: WS,

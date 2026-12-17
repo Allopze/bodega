@@ -63,9 +63,9 @@ export async function seedGaps(context: SeedContext): Promise<SeedResult> {
 
   /* ── TI ─────────────────────────────────────────────────────────────────── */
   const assetTypes = [
-    { id: "dev-it-type-notebook", name: "Notebook demo", category: "computacion" },
-    { id: "dev-it-type-monitor", name: "Monitor demo", category: "periferico" },
-    { id: "dev-it-type-celular", name: "Celular demo", category: "movilidad" },
+    { id: "dev-it-type-notebook", name: "Notebook demo", codePrefix: "NB", category: "computacion" },
+    { id: "dev-it-type-monitor", name: "Monitor demo", codePrefix: "MO", category: "periferico" },
+    { id: "dev-it-type-celular", name: "Celular demo", codePrefix: "CE", category: "movilidad" },
   ]
   await insertMany("it_asset_types", 3, assetTypes, async (rows) =>
     (await db.insert(schema.itAssetTypes).values(rows).onConflictDoNothing().returning({ id: schema.itAssetTypes.id })).length)
