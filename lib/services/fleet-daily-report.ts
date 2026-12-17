@@ -868,7 +868,16 @@ async function loadReportLogo() {
     const { default: sharp } = await import("sharp")
     const svg = await readFile("public/chome_logo_white.svg")
     const content = await sharp(svg).resize(144, 144).png().toBuffer()
-    return { content, contentId: FLEET_REPORT_LOGO_CID, filename: "chome.png" }
+    // Brevo no admite imágenes CID por API: ahí el adaptador reemplaza `cid:` por
+    // esta URL pública (el mismo emblema, ya convertido en public/email). Los
+    // archivos con punto no pasan por el matcher de `proxy.ts`, así que se sirven
+    // sin sesión; Resend sigue usando el adjunto inline.
+    return {
+      content,
+      contentId: FLEET_REPORT_LOGO_CID,
+      filename: "chome.png",
+      publicUrl: `${getAppBaseUrl()}/email/chome-logo.png`,
+    }
   } catch (error) {
     console.warn("[fleet-daily-report] Se usará la cabecera de texto porque falló la carga del logo", error)
     return null

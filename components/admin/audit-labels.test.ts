@@ -15,6 +15,12 @@ describe("etiquetas del log de auditoría (UIUX-33)", () => {
     expect(auditEntityLabel("dispatch_guide")).toBe("Guía de despacho")
     expect(auditEntityLabel("mant_record_void_request")).toBe("Pedido de anulación de registro")
   })
+  it("nombra los ajustes del correo saliente: pruebas, clave de cada proveedor y ruta", () => {
+    expect(auditEntityLabel("smtp_delivery_test")).toBe("Prueba de envío de correo")
+    expect(auditEntityLabel("resend_settings")).toBe("Configuración de correo")
+    expect(auditEntityLabel("brevo_settings")).toBe("Clave de Brevo")
+    expect(auditEntityLabel("email_routing_settings")).toBe("Ruta de envío de correo")
+  })
   it("no imprime una clave desconocida en crudo", () => {
     expect(auditEntityLabel("nueva_tabla_interna")).toBe("Nueva tabla interna")
     expect(auditActionLabel("approve")).toBe("Approve")

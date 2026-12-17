@@ -20,10 +20,10 @@ const mockSelect = vi.hoisted(() => vi.fn())
 vi.mock("@/db", () => ({ db: { select: mockSelect } }))
 
 const mockGetLastDeliveryTest = vi.hoisted(() => vi.fn())
-const mockGetResendStatus = vi.hoisted(() => vi.fn())
+const mockGetEmailDeliveryStatus = vi.hoisted(() => vi.fn())
 vi.mock("./smtp-settings", () => ({
-  getLastDeliveryTest: mockGetLastDeliveryTest,
-  getResendStatus:     mockGetResendStatus,
+  getLastDeliveryTest:    mockGetLastDeliveryTest,
+  getEmailDeliveryStatus: mockGetEmailDeliveryStatus,
 }))
 
 const mockGetPlatformHealth = vi.hoisted(() => vi.fn())
@@ -34,6 +34,11 @@ import { buildAdminSignals, getAdminHealthFacts, visibleAdminHrefs } from "./adm
 
 const NOW = new Date("2026-09-12T12:00:00.000Z")
 const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000).toISOString()
+
+/** Sólo importa `configured`: es lo único que el tile toma del estado de envío. */
+const deliveryStatus = (configured: boolean) => ({
+  primary: "brevo", secondary: "resend", route: ["brevo", "resend"], configured, from: "x",
+})
 
 function signal(facts: Parameters<typeof buildAdminSignals>[0], id: string) {
   return buildAdminSignals(facts, NOW).find((s) => s.id === id)
@@ -345,7 +350,7 @@ describe("getAdminHealthFacts · sólo lee lo que la sesión ve", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    mockGetResendStatus.mockResolvedValue({ configured: true, source: "environment", from: "x", hasStoredSettings: false, canStoreSecrets: true })
+    mockGetEmailDeliveryStatus.mockResolvedValue(deliveryStatus(true))
     mockGetLastDeliveryTest.mockResolvedValue(null)
     mockGetPlatformHealth.mockResolvedValue({
       status: "ok", db: "connected", storage: "writable",
@@ -423,28 +428,29 @@ describe("getAdminHealthFacts · sólo lee lo que la sesión ve", () => {
   })
 
   /**
-   * La clave de Resend puede estar guardada en la plataforma (se lee de la BD,
-   * por eso el estado es asíncrono): el tile tiene que reflejar lo que el
-   * servicio resuelva, no sólo el entorno.
+   * Las claves pueden estar guardadas en la plataforma (se leen de la BD, por eso
+   * el estado es asíncrono): el tile tiene que reflejar lo que el servicio
+   * resuelva —«hay algún proveedor con clave en la ruta activa»—, no sólo el
+   * entorno. Cómo se decide `configured` se prueba en `smtp-settings.test.ts`.
    */
-  it("espera el estado asíncrono de Resend y lo entrega como `configured`", async () => {
-    mockGetResendStatus.mockResolvedValue({ configured: false, source: "missing", from: "x", hasStoredSettings: false, canStoreSecrets: true })
+  it("espera el estado asíncrono del envío y lo entrega como `configured`", async () => {
+    mockGetEmailDeliveryStatus.mockResolvedValue(deliveryStatus(false))
     const sinClave = await getAdminHealthFacts([area("Correo", "/admin/correo-smtp")])
     expect(sinClave.email?.configured).toBe(false)
 
-    mockGetResendStatus.mockResolvedValue({ configured: true, source: "system_settings", from: "x", hasStoredSettings: true, canStoreSecrets: true })
+    mockGetEmailDeliveryStatus.mockResolvedValue(deliveryStatus(true))
     const conClave = await getAdminHealthFacts([area("Correo", "/admin/correo-smtp")])
     expect(conClave.email?.configured).toBe(true)
   })
 
-  it("no consulta el estado de Resend a quien no ve /admin/correo-smtp", async () => {
+  it("no consulta el estado del envío a quien no ve /admin/correo-smtp", async () => {
     await getAdminHealthFacts([area("Respaldos", "/admin/backups")])
-    expect(mockGetResendStatus).not.toHaveBeenCalled()
+    expect(mockGetEmailDeliveryStatus).not.toHaveBeenCalled()
   })
 
   /** Si no se pudo leer la clave no se afirma «sin configurar»: se omite el tile. */
-  it("omite el tile de correo si el estado de Resend no se puede leer", async () => {
-    mockGetResendStatus.mockRejectedValue(new Error("llavero roto"))
+  it("omite el tile de correo si el estado del envío no se puede leer", async () => {
+    mockGetEmailDeliveryStatus.mockRejectedValue(new Error("llavero roto"))
     const facts = await getAdminHealthFacts([area("Correo", "/admin/correo-smtp")])
     expect(facts.email).toBeUndefined()
   })

@@ -294,7 +294,8 @@ ENV_WHITELIST=(
   # restore debe emitir enlaces con el mismo plazo que antes.
   PREVENTION_ACK_TTL_DAYS PREVENTION_ACK_LEGACY_UNTIL
   APP_URL PDF_RENDER_ORIGIN
-  RESEND_API_KEY
+  # Correo: Brevo principal y Resend de respaldo, con su orden.
+  BREVO_API_KEY RESEND_API_KEY EMAIL_PROVIDER_PRIMARY EMAIL_PROVIDER_SECONDARY
   # Avisos al teléfono (web push). La clave privada no tiene otra copia: rotarla
   # invalida las suscripciones de todos los teléfonos.
   VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY VAPID_SUBJECT
@@ -321,7 +322,7 @@ ENV_WHITELIST=(
   # Lector externo: respaldo del .env (lo guardado en la plataforma va cifrado en el dump).
   PAPER_READER_PROVIDER PAPER_READER_AI_MODEL PAPER_READER_EFFORT
   PAPER_READER_ANTHROPIC_API_KEY PAPER_READER_COMMANDCODE_API_KEY
-  # Talana, Copec, VisionLink y Resend: estas variables son el respaldo del servidor.
+  # Talana, Copec, VisionLink, Brevo y Resend: estas variables son el respaldo del servidor.
   # Lo que se guarde desde la plataforma vive cifrado en system_settings (va en el
   # dump) y sólo se abre con DTE_SETTINGS_KEYRING, que también se respalda acá.
   TALANA_API_TOKEN TALANA_SYNC_MODE

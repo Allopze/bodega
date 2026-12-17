@@ -37,8 +37,10 @@ export const SHARED_KEYRING_SECRET_KEYS = [
   // Copec TCT/TAE (lib/combustibles/copec-settings.ts)
   "combustibles.copec.username",
   "combustibles.copec.password",
-  // Resend (lib/services/smtp-settings.ts)
+  // Resend (lib/services/resend-settings.ts)
   "email.resend.api_key",
+  // Brevo (lib/services/email-delivery-settings.ts)
+  "email.brevo.api_key",
   // Lector de letra de Reportes de turno (lib/services/inspection-forms/paper-reader-settings.ts)
   "mantencion.paper_reader.anthropic_api_key",
   "mantencion.paper_reader.commandcode_api_key",

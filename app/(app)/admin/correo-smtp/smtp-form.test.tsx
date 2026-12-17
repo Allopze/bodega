@@ -3,9 +3,13 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { INITIAL_STATE } from "@/lib/form-state"
 
-const mockTestResendAction = vi.hoisted(() => vi.fn())
+const mockTestProviderAction = vi.hoisted(() => vi.fn())
+const mockSaveBrevoApiKeyAction = vi.hoisted(() => vi.fn())
 const mockSaveResendApiKeyAction = vi.hoisted(() => vi.fn())
+const mockRestoreBrevoSettingsAction = vi.hoisted(() => vi.fn())
 const mockRestoreResendSettingsAction = vi.hoisted(() => vi.fn())
+const mockSaveEmailRoutingAction = vi.hoisted(() => vi.fn())
+const mockRestoreEmailRoutingAction = vi.hoisted(() => vi.fn())
 
 vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
@@ -13,9 +17,13 @@ vi.mock("@/lib/toast", () => ({
 
 vi.mock("./actions", () => ({
   setEmailsEnabledAction: vi.fn(async () => INITIAL_STATE),
-  testResendAction: mockTestResendAction,
+  testProviderAction: mockTestProviderAction,
+  saveBrevoApiKeyAction: mockSaveBrevoApiKeyAction,
   saveResendApiKeyAction: mockSaveResendApiKeyAction,
+  restoreBrevoSettingsAction: mockRestoreBrevoSettingsAction,
   restoreResendSettingsAction: mockRestoreResendSettingsAction,
+  saveEmailRoutingAction: mockSaveEmailRoutingAction,
+  restoreEmailRoutingAction: mockRestoreEmailRoutingAction,
 }))
 
 vi.mock("@/components/ui/submit-button", () => ({
@@ -26,204 +34,496 @@ vi.mock("@/components/ui/submit-button", () => ({
 
 import { CorreoForms } from "./smtp-form"
 import { toast } from "@/lib/toast"
-import type { ResendStatus } from "@/lib/services/smtp-settings"
+import type { EmailProviderId } from "@/lib/email/providers/types"
+import type { SettingSource } from "@/lib/services/encrypted-settings"
+import type { EmailDeliveryStatus, LastDeliveryTest } from "@/lib/services/smtp-settings"
 
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
 })
 
-// Estado seguro que llega del servidor: dice si hay clave y de dónde, nunca la clave.
-const configuredStatus: ResendStatus = {
-  configured: true,
-  source: "environment",
-  hasStoredSettings: false,
-  canStoreSecrets: true,
-  from: "plataforma@portalchome.cl",
+/* ── Fixtures ────────────────────────────────────────────────────────────── */
+
+type ProviderStatus = EmailDeliveryStatus["providers"][EmailProviderId]
+
+const KEY_FROM_ENV: ProviderStatus = { configured: true, source: "environment", hasStoredSettings: false }
+const KEY_STORED: ProviderStatus = { configured: true, source: "system_settings", hasStoredSettings: true }
+const KEY_MISSING: ProviderStatus = { configured: false, source: "missing", hasStoredSettings: false }
+
+/**
+ * Estado seguro que llega del servidor: dice si hay clave y de dónde, nunca la
+ * clave. `route` y `configured` se derivan como en `getEmailDeliveryStatus`.
+ */
+function makeStatus(options: {
+  primary?: EmailProviderId
+  secondary?: EmailProviderId | "none"
+  brevo?: ProviderStatus
+  resend?: ProviderStatus
+  routingSource?: { primary: SettingSource; secondary: SettingSource }
+  hasStoredRouting?: boolean
+  canStoreSecrets?: boolean
+} = {}): EmailDeliveryStatus {
+  const primary = options.primary ?? "brevo"
+  const secondary = options.secondary ?? "resend"
+  const providers = { brevo: options.brevo ?? KEY_FROM_ENV, resend: options.resend ?? KEY_FROM_ENV }
+  const route: EmailProviderId[] = secondary === "none" ? [primary] : [primary, secondary]
+  return {
+    primary,
+    secondary,
+    routingSource: options.routingSource ?? { primary: "environment", secondary: "environment" },
+    hasStoredRouting: options.hasStoredRouting ?? false,
+    providers,
+    canStoreSecrets: options.canStoreSecrets ?? true,
+    from: "plataforma@portalchome.cl",
+    configured: route.some((id) => providers[id].configured),
+    route,
+  }
 }
 
-const storedStatus: ResendStatus = {
-  ...configuredStatus,
-  source: "system_settings",
-  hasStoredSettings: true,
+function lastTestOf(provider: EmailProviderId | null, patch: Partial<LastDeliveryTest> = {}): LastDeliveryTest {
+  return {
+    attemptedAt: "2026-08-03T12:00:00.000Z",
+    recipient: "admin@x.cl",
+    ok: true,
+    error: null,
+    provider,
+    ...patch,
+  }
 }
 
-const unconfiguredStatus: ResendStatus = {
-  configured: false,
-  source: "missing",
-  hasStoredSettings: false,
-  canStoreSecrets: true,
-  from: "plataforma@portalchome.cl",
+function renderForms(options: {
+  status?: EmailDeliveryStatus
+  emailsEnabled?: boolean
+  lastTest?: LastDeliveryTest | null
+  providerTests?: Partial<Record<EmailProviderId, LastDeliveryTest | null>>
+} = {}) {
+  const props = {
+    status: options.status ?? makeStatus(),
+    initialEmailsEnabled: options.emailsEnabled ?? true,
+    lastTest: options.lastTest ?? null,
+    providerTests: { brevo: null, resend: null, ...options.providerTests },
+  }
+  const view = render(<CorreoForms {...props} />)
+  return { ...view, props }
 }
 
-describe("CorreoForms — Resend status card", () => {
-  it("shows configured state and test button when key is present", () => {
-    render(<CorreoForms resendStatus={configuredStatus} initialEmailsEnabled={true} lastTest={null} />)
-    expect(screen.getByText("Configurado: prueba de envío pendiente")).toBeInTheDocument()
-    expect(screen.getByText("Configurado; requiere prueba")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Enviar correo de prueba" })).toBeInTheDocument()
-    expect(screen.queryByText(/Guarda una clave de API/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/RESEND_API_KEY/)).not.toBeInTheDocument()
+const card = (name: string) => screen.getByRole("region", { name })
+const hiddenValue = (container: HTMLElement, name: string) =>
+  (container.querySelector(`input[type="hidden"][name="${name}"]`) as HTMLInputElement | null)?.value
+
+/* ── Estado general y ruta ───────────────────────────────────────────────── */
+
+describe("CorreoForms: estado general y ruta", () => {
+  it("muestra la ruta Brevo → Resend con respaldo automático", () => {
+    renderForms()
+    expect(screen.getByText("Ruta: Brevo → Resend (respaldo automático)")).toBeInTheDocument()
   })
 
-  it("hides the test button and shows warning when key is absent", () => {
-    render(<CorreoForms resendStatus={unconfiguredStatus} initialEmailsEnabled={true} lastTest={null} />)
-    expect(screen.getByText("Suspendido: proveedor no configurado")).toBeInTheDocument()
-    expect(screen.getByText("No configurado")).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Enviar correo de prueba" })).not.toBeInTheDocument()
-    expect(screen.getByText(/Guarda una clave de API de Resend/)).toBeInTheDocument()
-    expect(screen.queryByText(/RESEND_API_KEY/)).not.toBeInTheDocument()
+  it("sin respaldo, la ruta es sólo el principal", () => {
+    renderForms({ status: makeStatus({ secondary: "none" }) })
+    expect(screen.getByText("Ruta: sólo Brevo")).toBeInTheDocument()
   })
 
-  it("reports that the global switch suspends delivery even with a configured provider", () => {
-    render(<CorreoForms resendStatus={configuredStatus} initialEmailsEnabled={false} lastTest={null} />)
+  it("marca el proveedor de la ruta que no tiene clave porque el envío lo salta", () => {
+    renderForms({ status: makeStatus({ resend: KEY_MISSING }) })
+    expect(screen.getByText("Ruta: Brevo → Resend (sin clave, se salta) (respaldo automático)")).toBeInTheDocument()
+    // Con el principal sin clave y el respaldo con ella, el correo sale: no está suspendido.
+    cleanup()
+    renderForms({ status: makeStatus({ brevo: KEY_MISSING }) })
+    expect(screen.getByText("Ruta: Brevo (sin clave, se salta) → Resend (respaldo automático)")).toBeInTheDocument()
+    expect(screen.queryByText(/^Suspendido/)).not.toBeInTheDocument()
+  })
+
+  it("queda suspendido si ningún proveedor de la ruta tiene clave", () => {
+    renderForms({ status: makeStatus({ brevo: KEY_MISSING, resend: KEY_MISSING }) })
+    expect(screen.getByText("Suspendido: ningún proveedor configurado")).toBeInTheDocument()
+    expect(screen.getByText(/hasta guardar una clave de API de Brevo o Resend/)).toBeInTheDocument()
+  })
+
+  it("la clave de un proveedor fuera de la ruta no cuenta", () => {
+    renderForms({ status: makeStatus({ primary: "brevo", secondary: "none", brevo: KEY_MISSING, resend: KEY_FROM_ENV }) })
+    expect(screen.getByText("Suspendido: ningún proveedor configurado")).toBeInTheDocument()
+    expect(screen.getByText(/hasta guardar una clave de API de Brevo\./)).toBeInTheDocument()
+  })
+
+  it("queda suspendido con el interruptor global apagado aunque haya proveedores", () => {
+    renderForms({ emailsEnabled: false })
     expect(screen.getByText("Suspendido: envíos globales desactivados")).toBeInTheDocument()
+  })
+
+  it("con clave y sin pruebas, la prueba de envío está pendiente", () => {
+    renderForms()
+    expect(screen.getByText("Configurado: prueba de envío pendiente")).toBeInTheDocument()
   })
 
   // El estado "pendiente" no podía cambiar nunca: la prueba se registraba en la
   // auditoría y la pantalla no la leía. Verde sólo con entrega aceptada.
-  it("reports confirmed delivery once the provider accepted a test", () => {
-    render(<CorreoForms
-      resendStatus={configuredStatus}
-      initialEmailsEnabled={true}
-      lastTest={{ attemptedAt: "2026-08-03T12:00:00.000Z", recipient: "admin@x.cl", ok: true, error: null }}
-    />)
+  it("confirma la entrega y dice qué proveedor aceptó la última prueba", () => {
+    const lastTest = lastTestOf("brevo")
+    renderForms({ lastTest, providerTests: { brevo: lastTest } })
     expect(screen.getByText("Entrega confirmada")).toBeInTheDocument()
-    expect(screen.getByText(/admin@x\.cl/)).toBeInTheDocument()
+    expect(screen.getByText(/Brevo aceptó el último correo de prueba a admin@x\.cl/)).toBeInTheDocument()
+    expect(screen.getByText(/Última prueba \(Brevo\):/)).toBeInTheDocument()
     expect(screen.queryByText("Configurado: prueba de envío pendiente")).not.toBeInTheDocument()
   })
 
-  it("names the cause when the last test failed", () => {
-    render(<CorreoForms
-      resendStatus={configuredStatus}
-      initialEmailsEnabled={true}
-      lastTest={{ attemptedAt: "2026-08-03T12:00:00.000Z", recipient: "admin@x.cl", ok: false, error: "Dominio no verificado" }}
-    />)
+  it("nombra la causa cuando falló la última prueba", () => {
+    const lastTest = lastTestOf("resend", { ok: false, error: "Dominio no verificado" })
+    // Resend es quien envía: Brevo, el principal, no tiene clave y se salta.
+    renderForms({ status: makeStatus({ brevo: KEY_MISSING }), lastTest, providerTests: { resend: lastTest } })
     expect(screen.getByText("La última prueba de envío falló")).toBeInTheDocument()
-    expect(screen.getByText("Dominio no verificado")).toBeInTheDocument()
+    // Aparece en el semáforo y en la tarjeta del proveedor que falló.
+    expect(screen.getAllByText("Dominio no verificado").length).toBeGreaterThanOrEqual(2)
+    expect(within(card("Resend")).getByText("Dominio no verificado")).toBeInTheDocument()
+    expect(within(card("Brevo")).queryByText("Dominio no verificado")).not.toBeInTheDocument()
   })
 
-  it("shows the from address", () => {
-    render(<CorreoForms resendStatus={configuredStatus} initialEmailsEnabled={true} lastTest={null} />)
-    expect(screen.getByText("plataforma@portalchome.cl")).toBeInTheDocument()
+  // La prueba correcta del respaldo no puede pintar verde mientras el principal,
+  // que es el que envía, falla: cada correo real gastaría un intento fallido.
+  it("se basa en la prueba del proveedor que envía, no en la última de cualquiera", () => {
+    const brevoFailed = lastTestOf("brevo", { ok: false, error: "Key not found", attemptedAt: "2026-08-03T11:00:00.000Z" })
+    const resendOk = lastTestOf("resend")
+    renderForms({ lastTest: resendOk, providerTests: { brevo: brevoFailed, resend: resendOk } })
+    expect(screen.getByText("La última prueba de envío falló")).toBeInTheDocument()
+    expect(screen.queryByText("Entrega confirmada")).not.toBeInTheDocument()
   })
 
-  it("shows success toast when test send succeeds", async () => {
-    mockTestResendAction.mockResolvedValueOnce({ ok: true, message: "Enviado a admin@x.cl" })
-    render(<CorreoForms resendStatus={configuredStatus} initialEmailsEnabled={true} lastTest={null} />)
-
-    fireEvent.click(screen.getByRole("button", { name: "Enviar correo de prueba" }))
-
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Enviado a admin@x.cl"))
-    expect(mockTestResendAction).toHaveBeenCalledOnce()
-  })
-
-  it("shows error toast when test send fails", async () => {
-    mockTestResendAction.mockResolvedValueOnce({ ok: false, message: "Clave de Resend no configurada" })
-    render(<CorreoForms resendStatus={configuredStatus} initialEmailsEnabled={true} lastTest={null} />)
-
-    fireEvent.click(screen.getByRole("button", { name: "Enviar correo de prueba" }))
-
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Clave de Resend no configurada"))
+  it("si el proveedor que envía no tiene pruebas, la prueba queda pendiente", () => {
+    const resendOk = lastTestOf("resend")
+    renderForms({ lastTest: resendOk, providerTests: { brevo: null, resend: resendOk } })
+    expect(screen.getByText("Configurado: prueba de envío pendiente")).toBeInTheDocument()
   })
 })
 
-describe("CorreoForms — clave de API de Resend", () => {
-  it("muestra de dónde viene la clave en lugar de un prefijo", () => {
-    const { rerender } = render(<CorreoForms resendStatus={configuredStatus} initialEmailsEnabled={true} lastTest={null} />)
-    expect(screen.getByText("Origen de la clave API")).toBeInTheDocument()
-    expect(screen.getByText("Del servidor (.env)")).toBeInTheDocument()
-    expect(screen.queryByText("Clave API (prefijo)")).not.toBeInTheDocument()
+/* ── Ruta de envío ───────────────────────────────────────────────────────── */
 
-    rerender(<CorreoForms resendStatus={storedStatus} initialEmailsEnabled={true} lastTest={null} />)
-    expect(screen.getByText("Guardado en la plataforma")).toBeInTheDocument()
-
-    rerender(<CorreoForms resendStatus={unconfiguredStatus} initialEmailsEnabled={true} lastTest={null} />)
-    expect(screen.getByText("Sin configurar")).toBeInTheDocument()
+describe("CorreoForms: ruta de envío", () => {
+  it("los selectores parten del valor vigente y se envían por name", () => {
+    const { container } = renderForms()
+    expect(screen.getByRole("combobox", { name: "Proveedor principal" })).toHaveTextContent("Brevo")
+    expect(screen.getByRole("combobox", { name: "Respaldo automático" })).toHaveTextContent("Resend")
+    expect(hiddenValue(container, "primary")).toBe("brevo")
+    expect(hiddenValue(container, "secondary")).toBe("resend")
   })
 
-  it("el campo es de solo escritura: parte vacío, enmascarado y sin valor en el HTML", () => {
-    const { container } = render(<CorreoForms resendStatus={storedStatus} initialEmailsEnabled={true} lastTest={null} />)
-    const input = screen.getByLabelText("Clave API de Resend")
-    expect(input).toHaveValue("")
-    expect(input).toHaveAttribute("type", "password")
-    expect(input).not.toHaveAttribute("value")
-    // Ni la clave ni un prefijo (el prefijo de antes: «re_liv…») viajan al navegador.
+  it("sin respaldo el selector dice «Ninguno» y viaja como none", () => {
+    const { container } = renderForms({ status: makeStatus({ secondary: "none" }) })
+    expect(screen.getByRole("combobox", { name: "Respaldo automático" })).toHaveTextContent("Ninguno (sin respaldo)")
+    expect(hiddenValue(container, "secondary")).toBe("none")
+    expect(screen.getByText(/Sin respaldo, si el principal falla el correo no sale/)).toBeInTheDocument()
+  })
+
+  it("explica el origen de cada valor, con «Valor por defecto» cuando no hay nada", () => {
+    renderForms({ status: makeStatus({ routingSource: { primary: "system_settings", secondary: "missing" } }) })
+    const routing = card("Ruta de envío")
+    expect(within(routing).getByText("Guardado en la plataforma")).toBeInTheDocument()
+    expect(within(routing).getByText("Valor por defecto")).toBeInTheDocument()
+  })
+
+  it("avisa que el respaldo queda apagado si principal y respaldo coinciden", () => {
+    const { container } = renderForms()
+    const routing = card("Ruta de envío")
+    expect(within(routing).queryByText(/el respaldo queda apagado/)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Respaldo automático" }))
+    fireEvent.click(screen.getByRole("option", { name: "Brevo" }))
+    expect(within(routing).getByText(/El principal y el respaldo son el mismo proveedor: al guardar, el respaldo queda apagado/)).toBeInTheDocument()
+    expect(hiddenValue(container, "secondary")).toBe("brevo")
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Respaldo automático" }))
+    fireEvent.click(screen.getByRole("option", { name: "Resend" }))
+    expect(within(routing).queryByText(/el respaldo queda apagado/)).not.toBeInTheDocument()
+  })
+
+  it("guarda la ruta elegida y avisa el resultado", async () => {
+    mockSaveEmailRoutingAction.mockResolvedValueOnce({ ok: true, message: "Ruta de envío guardada: Resend → Brevo" })
+    renderForms()
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Proveedor principal" }))
+    fireEvent.click(screen.getByRole("option", { name: "Resend" }))
+    fireEvent.click(screen.getByRole("combobox", { name: "Respaldo automático" }))
+    fireEvent.click(screen.getByRole("option", { name: "Brevo" }))
+    fireEvent.click(within(card("Ruta de envío")).getByRole("button", { name: "Guardar ruta" }))
+
+    await waitFor(() => expect(mockSaveEmailRoutingAction).toHaveBeenCalledOnce())
+    const formData = mockSaveEmailRoutingAction.mock.calls[0]![1] as FormData
+    expect(formData.get("primary")).toBe("resend")
+    expect(formData.get("secondary")).toBe("brevo")
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Ruta de envío guardada: Resend → Brevo"))
+  })
+
+  it("pinta el error del campo en el campo, sin un aviso aparte", async () => {
+    mockSaveEmailRoutingAction.mockResolvedValueOnce({
+      ok: false,
+      message: "El proveedor principal no es válido.",
+      fieldErrors: { primary: ["Elige Brevo o Resend como proveedor principal."] },
+    })
+    renderForms()
+
+    fireEvent.click(within(card("Ruta de envío")).getByRole("button", { name: "Guardar ruta" }))
+
+    expect(await screen.findByText("Elige Brevo o Resend como proveedor principal.")).toBeInTheDocument()
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it("«Restaurar» el orden sólo aparece si hay uno guardado y pide confirmación", async () => {
+    const view = renderForms()
+    expect(within(card("Ruta de envío")).queryByRole("button", { name: "Restaurar la configuración del servidor" })).not.toBeInTheDocument()
+    view.unmount()
+
+    mockRestoreEmailRoutingAction.mockResolvedValueOnce({ ok: true, message: "Se restauró el orden del servidor" })
+    renderForms({ status: makeStatus({ hasStoredRouting: true }) })
+    fireEvent.click(within(card("Ruta de envío")).getByRole("button", { name: "Restaurar la configuración del servidor" }))
+
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByText("¿Restaurar el orden del servidor?")).toBeInTheDocument()
+    expect(mockRestoreEmailRoutingAction).not.toHaveBeenCalled()
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restaurar" }))
+    await waitFor(() => expect(mockRestoreEmailRoutingAction).toHaveBeenCalledOnce())
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Se restauró el orden del servidor"))
+  })
+
+  it("la ruta se guarda aunque el servidor no tenga llavero: no hay secretos", () => {
+    renderForms({ status: makeStatus({ canStoreSecrets: false }) })
+    expect(within(card("Ruta de envío")).getByRole("button", { name: "Guardar ruta" })).toBeEnabled()
+    expect(screen.getByRole("combobox", { name: "Proveedor principal" })).toBeEnabled()
+  })
+})
+
+/* ── Una tarjeta por proveedor ───────────────────────────────────────────── */
+
+describe("CorreoForms: tarjetas de proveedor", () => {
+  const titles = () =>
+    screen
+      .getAllByRole("heading", { level: 2 })
+      .map((heading) => heading.textContent)
+      .filter((text) => text === "Brevo" || text === "Resend")
+
+  it("ordena las tarjetas según la ruta, con el principal primero", () => {
+    renderForms()
+    expect(titles()).toEqual(["Brevo", "Resend"])
+    expect(within(card("Brevo")).getByText("Principal")).toBeInTheDocument()
+    expect(within(card("Resend")).getByText("Respaldo")).toBeInTheDocument()
+
+    cleanup()
+    renderForms({ status: makeStatus({ primary: "resend", secondary: "brevo" }) })
+    expect(titles()).toEqual(["Resend", "Brevo"])
+    expect(within(card("Resend")).getByText("Principal")).toBeInTheDocument()
+    expect(within(card("Brevo")).getByText("Respaldo")).toBeInTheDocument()
+  })
+
+  it("deja al final y marca al proveedor que no está en la ruta", () => {
+    renderForms({ status: makeStatus({ primary: "resend", secondary: "none" }) })
+    expect(titles()).toEqual(["Resend", "Brevo"])
+    expect(within(card("Brevo")).getByText("Fuera de la ruta")).toBeInTheDocument()
+    expect(within(card("Resend")).queryByText("Fuera de la ruta")).not.toBeInTheDocument()
+  })
+
+  it("muestra estado, origen de la clave y remitente por proveedor", () => {
+    renderForms({ status: makeStatus({ brevo: KEY_STORED, resend: KEY_MISSING }) })
+    const brevo = card("Brevo")
+    expect(within(brevo).getByText("Configurado; requiere prueba")).toBeInTheDocument()
+    expect(within(brevo).getByText("Origen de la clave")).toBeInTheDocument()
+    expect(within(brevo).getByText("Guardado en la plataforma")).toBeInTheDocument()
+    expect(within(brevo).getByText("plataforma@portalchome.cl")).toBeInTheDocument()
+
+    const resend = card("Resend")
+    expect(within(resend).getByText("No configurado")).toBeInTheDocument()
+    expect(within(resend).getByText("Sin configurar")).toBeInTheDocument()
+    expect(within(resend).getByText(/Guarda una clave de API de Resend/)).toBeInTheDocument()
+    expect(within(brevo).queryByText(/Guarda una clave de API/)).not.toBeInTheDocument()
+  })
+
+  it("no pide la clave de un proveedor fuera de la ruta que no tiene clave", () => {
+    renderForms({ status: makeStatus({ secondary: "none", resend: KEY_MISSING }) })
+    expect(within(card("Resend")).getByText("No configurado")).toBeInTheDocument()
+    expect(within(card("Resend")).queryByText(/Guarda una clave de API/)).not.toBeInTheDocument()
+  })
+
+  it("cada tarjeta muestra su última prueba", () => {
+    renderForms({
+      providerTests: {
+        brevo: lastTestOf("brevo"),
+        resend: lastTestOf("resend", { ok: false, error: "Límite diario superado" }),
+      },
+    })
+    const brevo = card("Brevo")
+    expect(within(brevo).getByText("Aceptada por el proveedor")).toBeInTheDocument()
+    expect(within(brevo).getByText("Configurado; última prueba correcta")).toBeInTheDocument()
+
+    const resend = card("Resend")
+    expect(within(resend).getByText("Falló")).toBeInTheDocument()
+    expect(within(resend).getByText("Límite diario superado")).toBeInTheDocument()
+    expect(within(resend).getByText("Configurado; la última prueba falló")).toBeInTheDocument()
+  })
+
+  it("sin pruebas dice que no las hay", () => {
+    renderForms()
+    expect(within(card("Brevo")).getByText("Sin pruebas todavía")).toBeInTheDocument()
+  })
+})
+
+/* ── Prueba de envío por proveedor ───────────────────────────────────────── */
+
+describe("CorreoForms: prueba de envío", () => {
+  it("el botón sólo aparece en los proveedores configurados", () => {
+    renderForms({ status: makeStatus({ resend: KEY_MISSING }) })
+    expect(screen.getByRole("button", { name: "Enviar prueba por Brevo" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Enviar prueba por Resend" })).not.toBeInTheDocument()
+    expect(screen.getByText(/La prueba usa sólo Brevo, sin respaldo/)).toBeInTheDocument()
+  })
+
+  it("llama a la acción con el proveedor de la tarjeta y avisa el éxito", async () => {
+    mockTestProviderAction.mockResolvedValueOnce({ ok: true, message: "Correo de prueba enviado por Resend a admin@x.cl" })
+    renderForms()
+
+    fireEvent.click(within(card("Resend")).getByRole("button", { name: "Enviar prueba por Resend" }))
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Correo de prueba enviado por Resend a admin@x.cl"))
+    expect(mockTestProviderAction).toHaveBeenCalledOnce()
+    expect(mockTestProviderAction).toHaveBeenCalledWith("resend")
+  })
+
+  it("la tarjeta de Brevo prueba a Brevo", async () => {
+    mockTestProviderAction.mockResolvedValueOnce({ ok: true, message: "Enviado" })
+    renderForms()
+
+    fireEvent.click(within(card("Brevo")).getByRole("button", { name: "Enviar prueba por Brevo" }))
+
+    await waitFor(() => expect(mockTestProviderAction).toHaveBeenCalledWith("brevo"))
+    expect(mockTestProviderAction).toHaveBeenCalledOnce()
+  })
+
+  it("avisa el motivo cuando el proveedor rechaza la prueba", async () => {
+    mockTestProviderAction.mockResolvedValueOnce({ ok: false, message: "Clave de Brevo inválida" })
+    renderForms()
+
+    fireEvent.click(screen.getByRole("button", { name: "Enviar prueba por Brevo" }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Clave de Brevo inválida"))
+  })
+})
+
+/* ── Clave de API por proveedor ──────────────────────────────────────────── */
+
+describe("CorreoForms: clave de API", () => {
+  it("cada proveedor tiene su campo, de sólo escritura: parte vacío, enmascarado y sin valor en el HTML", () => {
+    renderForms({ status: makeStatus({ brevo: KEY_STORED, resend: KEY_STORED }) })
+    for (const label of ["Clave API de Brevo", "Clave API de Resend"]) {
+      const input = screen.getByLabelText(label)
+      expect(input).toHaveValue("")
+      expect(input).toHaveAttribute("type", "password")
+      expect(input).not.toHaveAttribute("value")
+    }
+  })
+
+  it("el placeholder orienta el formato de cada clave cuando aún no hay ninguna", () => {
+    renderForms({ status: makeStatus({ brevo: KEY_MISSING, resend: KEY_MISSING }) })
+    expect(screen.getByLabelText("Clave API de Brevo")).toHaveAttribute("placeholder", "xkeysib-...")
+    expect(screen.getByLabelText("Clave API de Resend")).toHaveAttribute("placeholder", "re_...")
+  })
+
+  it("nunca pinta una clave ni un prefijo de clave", () => {
+    const { container } = renderForms({ status: makeStatus({ brevo: KEY_STORED, resend: KEY_STORED }) })
+    expect(container.innerHTML).not.toMatch(/xkeysib-[A-Za-z0-9]{4,}/)
+    expect(container.innerHTML).not.toMatch(/\bre_[A-Za-z0-9]{4,}/)
     expect(container.innerHTML).not.toContain("re_liv")
   })
 
-  it("ofrece borrar sólo lo que se guardó desde la pantalla", () => {
-    const { rerender } = render(<CorreoForms resendStatus={storedStatus} initialEmailsEnabled={true} lastTest={null} />)
-    expect(screen.getByLabelText("Borrar el valor guardado (Clave API de Resend)")).toBeInTheDocument()
+  it("explica de dónde viene cada clave", () => {
+    renderForms({ status: makeStatus({ brevo: KEY_FROM_ENV, resend: KEY_STORED }) })
+    expect(within(card("Brevo")).getByText("Del servidor (.env)")).toBeInTheDocument()
+    expect(within(card("Resend")).getByText("Guardado en la plataforma")).toBeInTheDocument()
+  })
 
-    rerender(<CorreoForms resendStatus={configuredStatus} initialEmailsEnabled={true} lastTest={null} />)
+  it("ofrece borrar sólo lo que se guardó desde la pantalla", () => {
+    renderForms({ status: makeStatus({ brevo: KEY_STORED, resend: KEY_FROM_ENV }) })
+    expect(screen.getByLabelText("Borrar el valor guardado (Clave API de Brevo)")).toBeInTheDocument()
     expect(screen.queryByLabelText("Borrar el valor guardado (Clave API de Resend)")).not.toBeInTheDocument()
   })
 
-  it("con llavero el botón de guardar está habilitado y no hay aviso", () => {
-    render(<CorreoForms resendStatus={configuredStatus} initialEmailsEnabled={true} lastTest={null} />)
-    expect(screen.getByRole("button", { name: "Guardar clave" })).toBeEnabled()
-    expect(screen.queryByText("No hay llavero de cifrado en el servidor")).not.toBeInTheDocument()
+  it("envía la clave escrita sólo a la acción de su proveedor y avisa el resultado", async () => {
+    mockSaveBrevoApiKeyAction.mockResolvedValueOnce({ ok: true, message: "Clave de Brevo guardada" })
+    renderForms()
+
+    fireEvent.change(screen.getByLabelText("Clave API de Brevo"), { target: { value: "xkeysib-nueva" } })
+    fireEvent.click(within(card("Brevo")).getByRole("button", { name: "Guardar clave" }))
+
+    await waitFor(() => expect(mockSaveBrevoApiKeyAction).toHaveBeenCalledOnce())
+    const formData = mockSaveBrevoApiKeyAction.mock.calls[0]![1] as FormData
+    expect(formData.get("apiKey")).toBe("xkeysib-nueva")
+    expect(mockSaveResendApiKeyAction).not.toHaveBeenCalled()
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Clave de Brevo guardada"))
   })
 
-  it("sin llavero deshabilita el guardado y explica por qué, sin quitar la prueba de envío", () => {
-    render(<CorreoForms resendStatus={{ ...configuredStatus, canStoreSecrets: false }} initialEmailsEnabled={true} lastTest={null} />)
-    expect(screen.getByText("No hay llavero de cifrado en el servidor")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Guardar clave" })).toBeDisabled()
-    expect(screen.getByLabelText("Clave API de Resend")).toBeDisabled()
-    expect(screen.getByRole("button", { name: "Enviar correo de prueba" })).toBeEnabled()
-  })
-
-  it("envía la clave escrita a la acción y avisa el resultado", async () => {
+  it("la clave de Resend va a la acción de Resend", async () => {
     mockSaveResendApiKeyAction.mockResolvedValueOnce({ ok: true, message: "Clave de Resend guardada" })
-    render(<CorreoForms resendStatus={configuredStatus} initialEmailsEnabled={true} lastTest={null} />)
+    renderForms()
 
-    fireEvent.change(screen.getByLabelText("Clave API de Resend"), { target: { value: "re_new_key" } })
-    fireEvent.click(screen.getByRole("button", { name: "Guardar clave" }))
+    fireEvent.change(screen.getByLabelText("Clave API de Resend"), { target: { value: "re_nueva_clave" } })
+    fireEvent.click(within(card("Resend")).getByRole("button", { name: "Guardar clave" }))
 
     await waitFor(() => expect(mockSaveResendApiKeyAction).toHaveBeenCalledOnce())
-    const formData = mockSaveResendApiKeyAction.mock.calls[0]![1] as FormData
-    expect(formData.get("apiKey")).toBe("re_new_key")
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Clave de Resend guardada"))
+    expect((mockSaveResendApiKeyAction.mock.calls[0]![1] as FormData).get("apiKey")).toBe("re_nueva_clave")
+    expect(mockSaveBrevoApiKeyAction).not.toHaveBeenCalled()
   })
 
   it("muestra el error del servidor cuando el guardado falla", async () => {
-    mockSaveResendApiKeyAction.mockResolvedValueOnce({ ok: false, message: "No hay llavero de cifrado activo" })
-    render(<CorreoForms resendStatus={configuredStatus} initialEmailsEnabled={true} lastTest={null} />)
+    mockSaveBrevoApiKeyAction.mockResolvedValueOnce({ ok: false, message: "No hay llavero de cifrado activo" })
+    renderForms()
 
-    fireEvent.change(screen.getByLabelText("Clave API de Resend"), { target: { value: "re_new_key" } })
-    fireEvent.click(screen.getByRole("button", { name: "Guardar clave" }))
+    fireEvent.change(screen.getByLabelText("Clave API de Brevo"), { target: { value: "xkeysib-nueva" } })
+    fireEvent.click(within(card("Brevo")).getByRole("button", { name: "Guardar clave" }))
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No hay llavero de cifrado activo"))
   })
 
-  it("«Restaurar» sólo aparece si hay algo guardado en la plataforma", () => {
-    const { rerender } = render(<CorreoForms resendStatus={storedStatus} initialEmailsEnabled={true} lastTest={null} />)
-    expect(screen.getByRole("button", { name: "Restaurar la configuración del servidor" })).toBeInTheDocument()
+  it("sin llavero deshabilita el guardado de claves y explica por qué, sin quitar la prueba de envío", () => {
+    renderForms({ status: makeStatus({ canStoreSecrets: false }) })
+    expect(screen.getAllByText("No hay llavero de cifrado en el servidor")).toHaveLength(2)
+    for (const name of ["Brevo", "Resend"]) {
+      expect(within(card(name)).getByRole("button", { name: "Guardar clave" })).toBeDisabled()
+      expect(within(card(name)).getByLabelText(`Clave API de ${name}`)).toBeDisabled()
+      expect(within(card(name)).getByRole("button", { name: `Enviar prueba por ${name}` })).toBeEnabled()
+    }
+  })
 
-    rerender(<CorreoForms resendStatus={configuredStatus} initialEmailsEnabled={true} lastTest={null} />)
-    expect(screen.queryByRole("button", { name: "Restaurar la configuración del servidor" })).not.toBeInTheDocument()
+  it("con llavero el guardado está habilitado y no hay aviso", () => {
+    renderForms()
+    expect(screen.getAllByRole("button", { name: "Guardar clave" })).toHaveLength(2)
+    for (const button of screen.getAllByRole("button", { name: "Guardar clave" })) expect(button).toBeEnabled()
+    expect(screen.queryByText("No hay llavero de cifrado en el servidor")).not.toBeInTheDocument()
+  })
+
+  it("«Restaurar» aparece sólo en el proveedor que tiene algo guardado", () => {
+    renderForms({ status: makeStatus({ brevo: KEY_FROM_ENV, resend: KEY_STORED }) })
+    expect(within(card("Brevo")).queryByRole("button", { name: "Restaurar la configuración del servidor" })).not.toBeInTheDocument()
+    expect(within(card("Resend")).getByRole("button", { name: "Restaurar la configuración del servidor" })).toBeInTheDocument()
   })
 
   it("restaurar pide confirmación y no llama a la acción hasta confirmar", async () => {
-    mockRestoreResendSettingsAction.mockResolvedValueOnce({ ok: true, message: "Se restauró la configuración del servidor" })
-    render(<CorreoForms resendStatus={storedStatus} initialEmailsEnabled={true} lastTest={null} />)
+    mockRestoreBrevoSettingsAction.mockResolvedValueOnce({ ok: true, message: "Se restauró la configuración del servidor" })
+    renderForms({ status: makeStatus({ brevo: KEY_STORED }) })
 
-    fireEvent.click(screen.getByRole("button", { name: "Restaurar la configuración del servidor" }))
+    fireEvent.click(within(card("Brevo")).getByRole("button", { name: "Restaurar la configuración del servidor" }))
     const dialog = await screen.findByRole("dialog")
     expect(within(dialog).getByText("¿Restaurar la configuración del servidor?")).toBeInTheDocument()
-    expect(mockRestoreResendSettingsAction).not.toHaveBeenCalled()
+    expect(within(dialog).getByText(/clave de Brevo guardada en la plataforma/)).toBeInTheDocument()
+    expect(mockRestoreBrevoSettingsAction).not.toHaveBeenCalled()
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Restaurar" }))
-    await waitFor(() => expect(mockRestoreResendSettingsAction).toHaveBeenCalledOnce())
+    await waitFor(() => expect(mockRestoreBrevoSettingsAction).toHaveBeenCalledOnce())
+    expect(mockRestoreResendSettingsAction).not.toHaveBeenCalled()
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Se restauró la configuración del servidor"))
   })
 
   it("si restaurar falla, el motivo queda dentro del diálogo, que sigue abierto", async () => {
     mockRestoreResendSettingsAction.mockResolvedValueOnce({ ok: false, message: "No fue posible restaurar" })
-    render(<CorreoForms resendStatus={storedStatus} initialEmailsEnabled={true} lastTest={null} />)
+    renderForms({ status: makeStatus({ resend: KEY_STORED }) })
 
-    fireEvent.click(screen.getByRole("button", { name: "Restaurar la configuración del servidor" }))
+    fireEvent.click(within(card("Resend")).getByRole("button", { name: "Restaurar la configuración del servidor" }))
     const dialog = await screen.findByRole("dialog")
     fireEvent.click(within(dialog).getByRole("button", { name: "Restaurar" }))
 

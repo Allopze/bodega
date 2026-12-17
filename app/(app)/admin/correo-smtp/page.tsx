@@ -4,7 +4,7 @@ import { requirePermission } from "@/lib/auth/can"
 import { PageHeader } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { getEmailsEnabled } from "@/lib/services/system-settings"
-import { getLastDeliveryTest, getResendStatus } from "@/lib/services/smtp-settings"
+import { getEmailDeliveryStatus, getLastDeliveryTest } from "@/lib/services/smtp-settings"
 import { CorreoForms } from "./smtp-form"
 
 export const metadata: Metadata = { title: "Configuración de correo" }
@@ -16,24 +16,31 @@ export default async function CorreoSmtpPage() {
     redirect("/forbidden")
   }
 
-  const [resendStatus, emailsEnabled, lastTest] = await Promise.all([
-    getResendStatus(),
+  const [status, emailsEnabled, lastTest, brevoTest, resendTest] = await Promise.all([
+    getEmailDeliveryStatus(),
     getEmailsEnabled(),
     getLastDeliveryTest(),
+    getLastDeliveryTest("brevo"),
+    getLastDeliveryTest("resend"),
   ])
 
   return (
     <PageContainer>
       <PageHeader
         title="Configuración de correo"
-        description="Estado del servicio de envío de correos y configuración global de notificaciones."
+        description="Proveedores de envío (Brevo y Resend), su orden y la configuración global de notificaciones."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },
           { label: "Correo" },
         ]}
       />
-      <CorreoForms resendStatus={resendStatus} initialEmailsEnabled={emailsEnabled} lastTest={lastTest} />
+      <CorreoForms
+        status={status}
+        initialEmailsEnabled={emailsEnabled}
+        lastTest={lastTest}
+        providerTests={{ brevo: brevoTest, resend: resendTest }}
+      />
     </PageContainer>
   )
 }

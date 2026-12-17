@@ -8,6 +8,8 @@ const { ONWAY_SETTING_KEYS } = await import("@/lib/integrations/onway/onway-sett
 const { WIALON_SETTINGS } = await import("@/lib/integrations/wialon/wialon-settings")
 const { CLOUDREVE_SETTING_KEYS } = await import("@/lib/services/cloudreve/setting-keys")
 const { PAPER_READER_SETTINGS } = await import("@/lib/services/inspection-forms/paper-reader-settings")
+const { RESEND_SETTINGS_GROUP } = await import("@/lib/services/resend-settings")
+const { BREVO_SETTINGS_GROUP } = await import("@/lib/services/email-delivery-settings")
 
 /**
  * El re-cifrado del llavero sólo re-envuelve lo que está en esta lista. Si una
@@ -25,6 +27,8 @@ describe("SHARED_KEYRING_SECRET_KEYS", () => {
       WIALON_SETTINGS.fields.token.key,
       CLOUDREVE_SETTING_KEYS.username,
       CLOUDREVE_SETTING_KEYS.password,
+      RESEND_SETTINGS_GROUP.fields.apiKey.key,
+      BREVO_SETTINGS_GROUP.fields.apiKey.key,
       PAPER_READER_SETTINGS.fields.anthropicApiKey.key,
       PAPER_READER_SETTINGS.fields.commandcodeApiKey.key,
     ]) {

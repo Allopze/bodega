@@ -36,8 +36,10 @@ vi.mock("@/lib/services/system-settings", () => ({
   setPdfMaxSizeMb: mockSetPdfMaxSizeMb,
   setEmailsEnabled: mockSetEmailsEnabled,
 }))
+// La acción de prueba ahora pasa por `testProviderConnection(proveedor, destino)`;
+// estos casos sólo miran el resultado, así que comparte el mismo doble.
 vi.mock("@/lib/services/smtp-settings", () => ({
-  testResendConnection: mockTestResendConnection,
+  testProviderConnection: mockTestResendConnection,
 }))
 // Las acciones de la clave de Resend (guardar/restaurar) se prueban en
 // `app/(app)/admin/correo-smtp/actions.test.ts`; acá sólo hay que poder cargar el módulo.
@@ -136,18 +138,18 @@ describe("correo-smtp actions", () => {
     })
   })
 
-  describe("testResendAction", () => {
+  describe("testProviderAction (Resend)", () => {
     it("denies without admin:smtp", async () => {
       mockAuthFn.mockResolvedValue(makeSession("other:perm"))
-      const { testResendAction } = await import("@/app/(app)/admin/correo-smtp/actions")
-      const r = await testResendAction(null, new FormData())
+      const { testProviderAction } = await import("@/app/(app)/admin/correo-smtp/actions")
+      const r = await testProviderAction("resend")
       expect(r.ok).toBe(false)
     })
 
     it("sends test email", async () => {
       mockAuthFn.mockResolvedValue(makeSession("admin:smtp"))
-      const { testResendAction } = await import("@/app/(app)/admin/correo-smtp/actions")
-      const r = await testResendAction(null, new FormData())
+      const { testProviderAction } = await import("@/app/(app)/admin/correo-smtp/actions")
+      const r = await testProviderAction("resend")
       expect(r.ok).toBe(true); expect(r.message).toContain("enviado")
       expect(mockRecordAudit).toHaveBeenCalledWith(expect.objectContaining({
         entityType: "smtp_delivery_test",
@@ -159,16 +161,16 @@ describe("correo-smtp actions", () => {
     it("propagates service error", async () => {
       mockAuthFn.mockResolvedValue(makeSession("admin:smtp"))
       mockTestResendConnection.mockResolvedValue({ ok: false, error: "API key inválida" })
-      const { testResendAction } = await import("@/app/(app)/admin/correo-smtp/actions")
-      const r = await testResendAction(null, new FormData())
+      const { testProviderAction } = await import("@/app/(app)/admin/correo-smtp/actions")
+      const r = await testProviderAction("resend")
       expect(r.ok).toBe(false); expect(r.message).toContain("API key")
     })
 
     it("audits a provider exception as a failed delivery test", async () => {
       mockAuthFn.mockResolvedValue(makeSession("admin:smtp"))
       mockTestResendConnection.mockRejectedValue(new Error("Proveedor no disponible"))
-      const { testResendAction } = await import("@/app/(app)/admin/correo-smtp/actions")
-      const r = await testResendAction(null, new FormData())
+      const { testProviderAction } = await import("@/app/(app)/admin/correo-smtp/actions")
+      const r = await testProviderAction("resend")
       expect(r.ok).toBe(false)
       expect(r.message).toContain("Proveedor no disponible")
       expect(mockRecordAudit).toHaveBeenCalledWith(expect.objectContaining({
