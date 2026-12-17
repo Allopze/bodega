@@ -231,6 +231,9 @@ export const ROUTE_OWNER_ALIASES: RouteOwnerRule[] = [
   // Wialon es la segunda fuente de Monitoreo GPS; apagar Flota detiene también
   // su refresco, igual que OnWay.
   { moduleId: "flota", submoduleHref: "/flota/monitoreo", prefix: "/api/cron/fleet-wialon-sync" },
+  // Informe diario de flota (07:00): resume el GPS y el ralentí del día anterior. Con Flota o su Monitoreo GPS apagados
+  // no hay de qué informar, igual que se detienen las sincronizaciones de OnWay y Wialon.
+  { moduleId: "flota", submoduleHref: "/flota/monitoreo", prefix: "/api/cron/fleet-daily-report" },
   // Refresco en vivo que pide la propia página de Monitoreo GPS.
   { moduleId: "flota", submoduleHref: "/flota/monitoreo", prefix: "/api/flota/monitoreo" },
   { moduleId: "warehouse", submoduleHref: "/seguimiento", prefix: "/api/cron/operational-integrity-scan" },
