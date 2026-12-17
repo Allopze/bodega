@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { and, asc, desc, eq, gt, gte, inArray, lt, lte, ne, sql } from "drizzle-orm"
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, lt, lte, ne, sql } from "drizzle-orm"
 import { db } from "@/db"
 import {
   fuelEquipmentTypes,
@@ -13,7 +13,10 @@ import {
   preventionInspectionRuns,
   preventionInspectionTemplates,
   users,
+  workerPositions,
+  workers,
   worksites,
+  worksiteUsers,
 } from "@/db/schema"
 import {
   history,
@@ -49,6 +52,7 @@ import {
   detailInkGated,
   detailReadView,
   suggestFromDetail,
+  textKey,
 } from "@/lib/services/inspection-forms/detail-read"
 import { kickPaperHeaderReads, paperHeaderReaderAvailable } from "./paper-header-reads"
 import { autoRegisterView } from "./paper-intake-auto"
@@ -61,6 +65,7 @@ import type {
   IntakePageReview,
   IntakePageStatus,
   IntakePageSummary,
+  IntakePerson,
   IntakeTemplateRequirements,
   IntakeVehicleHints,
   IntakeVehicleOption,
@@ -68,6 +73,7 @@ import type {
   RegisterIntakePageResult,
 } from "./paper-intake-types"
 import type { ChecklistDefinition } from "@/lib/sst/types"
+import type { WorksiteScope } from "@/lib/auth/scope"
 import { REPORTE_EQUIPOS_SECTION_VEHICLE_TYPES, REPORTE_EQUIPOS_SECTIONS } from "@/lib/sst/definitions/reporte-equipos-sections"
 import { generateStorageName } from "@/lib/services/prevention-documents/utils"
 import { mkdirp, removeFile, writeBuffer } from "@/lib/storage/helpers"
@@ -195,6 +201,17 @@ const text = (value: string | null | undefined) => {
 }
 
 /**
+ * Los nombres de las personas elegidas en la revisión, ya resueltos desde la
+ * lista de la página (`resolveIntakePeople`): el formulario manda claves, nunca
+ * un nombre tecleado.
+ */
+export interface IntakePeopleNames {
+  operadorEntrante: string | null
+  operadorSaliente: string | null
+  supervisor: string | null
+}
+
+/**
  * Respuestas del run a partir de lo que confirmó la persona. Pura: es lo que
  * decide qué dice el reporte. Lo vacío no se envía (el motor lo toma como «sin
  * responder»), las filas de una sección que no corresponde al equipo se omiten
@@ -204,6 +221,7 @@ export function buildIntakeAnswers(
   input: RegisterIntakePageInput,
   definition: ChecklistDefinition,
   vehicleType: string | null,
+  names: IntakePeopleNames,
 ): IntakeAnswerRow[] {
   const index = indexDefinition(definition)
   const rows: IntakeAnswerRow[] = []
@@ -213,8 +231,8 @@ export function buildIntakeAnswers(
   }
   recorded("identificacion", "turno", input.turno)
   recorded("identificacion", "area_trabajo", input.area)
-  recorded("identificacion", "operador_entrante", input.operadorEntrante)
-  recorded("identificacion", "operador_saliente", input.operadorSaliente)
+  recorded("identificacion", "operador_entrante", names.operadorEntrante)
+  recorded("identificacion", "operador_saliente", names.operadorSaliente)
   recorded("identificacion", "folio_papel", input.folio)
   recorded("horometro", "horometro_inicio", input.horometroInicio)
   recorded("horometro", "horometro_termino", input.horometroTermino)
@@ -237,16 +255,36 @@ export function buildIntakeAnswers(
 
 /**
  * Firmas del acta: sólo las que el papel trae. El nombre del operador saliente
- * y del supervisor no se inventa: sin nombre se registra «Firma sin nombre en
- * el papel». El entrante es el operador del encabezado.
+ * y del supervisor no se inventa: sin elegir a nadie se registra «Firma sin
+ * nombre en el papel». El entrante es el operador del encabezado.
  */
-export function buildIntakeSignatures(input: RegisterIntakePageInput): { role: string; name: string }[] {
+export function buildIntakeSignatures(input: RegisterIntakePageInput, names: IntakePeopleNames): { role: string; name: string }[] {
   const signatures: { role: string; name: string }[] = []
   const { signatures: present } = input.closing
-  if (present.entrante) signatures.push({ role: "operador_entrante", name: text(input.operadorEntrante) ?? SIGNATURE_WITHOUT_NAME })
-  if (present.saliente) signatures.push({ role: "operador_saliente", name: text(input.operadorSaliente) ?? SIGNATURE_WITHOUT_NAME })
-  if (present.supervisor) signatures.push({ role: "supervisor_turno", name: text(input.closing.supervisorName) ?? SIGNATURE_WITHOUT_NAME })
+  if (present.entrante) signatures.push({ role: "operador_entrante", name: text(names.operadorEntrante) ?? SIGNATURE_WITHOUT_NAME })
+  if (present.saliente) signatures.push({ role: "operador_saliente", name: text(names.operadorSaliente) ?? SIGNATURE_WITHOUT_NAME })
+  if (present.supervisor) signatures.push({ role: "supervisor_turno", name: text(names.supervisor) ?? SIGNATURE_WITHOUT_NAME })
   return signatures
+}
+
+/**
+ * Las personas elegidas, resueltas desde la lista de la página. Una clave que
+ * no está en la lista (otra faena fuera de alcance, un trabajador dado de baja
+ * mientras se revisaba, una clave inventada) no se registra.
+ */
+export function resolveIntakePeople(input: RegisterIntakePageInput, people: readonly IntakePerson[]): IntakePeopleNames {
+  const byKey = new Map(people.map((person) => [person.key, person.name]))
+  const pick = (key: string | null, who: string) => {
+    if (!key) return null
+    const name = byKey.get(key)
+    if (!name) throw new Error(`${who} ya no figura en la lista de personas: elígelo de nuevo.`)
+    return name
+  }
+  return {
+    operadorEntrante: pick(input.operadorEntrante, "El operador entrante elegido"),
+    operadorSaliente: pick(input.operadorSaliente, "El operador saliente elegido"),
+    supervisor: pick(input.closing.supervisor, "El supervisor de turno elegido"),
+  }
 }
 
 /**
@@ -463,6 +501,94 @@ async function hintsFor(vehicleIds: string[]): Promise<{ hints: IntakeVehicleHin
   return { hints: [...hints.values()], readings }
 }
 
+const peopleCollator = new Intl.Collator("es", { sensitivity: "base" })
+
+/** Cargos de quien maneja un equipo: «Operador de maquinaria», «Conductor de camión», «Chofer»… */
+const OPERATOR_POSITION = /^(?:operador|operadora|conductor|conductora|chofer)\b/
+
+/**
+ * Las personas elegibles como operador entrante, saliente o supervisor de una
+ * página (2026-12-16): los trabajadores activos de las faenas que ve quien
+ * revisa —los operadores están ahí: no tienen cuenta— y las cuentas activas
+ * asignadas a la faena de la página que no son ya uno de esos trabajadores (por
+ * vínculo o por llamarse igual que uno de la faena). Mismo registro que la
+ * lista de operadores de Turnos de flota. En orden alfabético.
+ */
+export async function listIntakePeople(worksiteId: string, scope: WorksiteScope): Promise<IntakePerson[]> {
+  const [workerRows, accountRows, linkedRows] = await Promise.all([
+    db.select({
+      id: workers.id,
+      firstName: workers.firstName,
+      lastName: workers.lastName,
+      worksiteId: workers.worksiteId,
+      worksiteName: worksites.name,
+      positionName: workerPositions.name,
+      legacyPosition: workers.position,
+    })
+      .from(workers)
+      .leftJoin(workerPositions, eq(workerPositions.id, workers.positionId))
+      .leftJoin(worksites, eq(worksites.id, workers.worksiteId))
+      .where(and(eq(workers.isActive, true), scopeCondition(scope, workers.worksiteId))),
+    db.select({ id: users.id, name: users.name, workerId: users.workerId })
+      .from(users)
+      .innerJoin(worksiteUsers, and(eq(worksiteUsers.userId, users.id), eq(worksiteUsers.worksiteId, worksiteId)))
+      .where(eq(users.isActive, true)),
+    db.select({ workerId: users.workerId }).from(users).where(and(eq(users.isActive, true), isNotNull(users.workerId))),
+  ])
+  const withAccount = new Set(linkedRows.map((row) => row.workerId))
+  const people: IntakePerson[] = workerRows.map((worker) => {
+    const position = worker.positionName ?? worker.legacyPosition?.trim() ?? null
+    const elsewhere = worker.worksiteId !== worksiteId ? worker.worksiteName : null
+    return {
+      key: `w:${worker.id}`,
+      name: `${worker.firstName} ${worker.lastName}`.replace(/\s+/g, " ").trim(),
+      hint: [position, elsewhere].filter(Boolean).join(" · ") || null,
+      inWorksite: worker.worksiteId === worksiteId,
+      hasAccount: withAccount.has(worker.id),
+      operatesEquipment: OPERATOR_POSITION.test(textKey(position ?? "")),
+    }
+  })
+  const workerIds = new Set(workerRows.map((worker) => worker.id))
+  const namesHere = new Set(people.filter((person) => person.inWorksite).map((person) => textKey(person.name)))
+  for (const account of accountRows) {
+    if (account.workerId && workerIds.has(account.workerId)) continue
+    if (namesHere.has(textKey(account.name))) continue
+    people.push({ key: `u:${account.id}`, name: account.name.trim(), hint: "Cuenta de la plataforma", inWorksite: true, hasAccount: true, operatesEquipment: false })
+  }
+  return people.sort((a, b) => peopleCollator.compare(a.name, b.name))
+}
+
+/** Supervisores distintos que se miran en el historial de la faena. */
+const RECENT_SUPERVISORS = 5
+
+/**
+ * Supervisores que firmaron con nombre los últimos reportes registrados de la
+ * faena, del más reciente al más antiguo: el papel trae sólo su firma, así que
+ * la lista los pone primero.
+ */
+async function recentSupervisorNames(worksiteId: string): Promise<string[]> {
+  const rows = await db.select({ signatures: preventionInspectionRuns.closingSignatures })
+    .from(preventionInspectionRuns)
+    .innerJoin(preventionInspectionTemplates, eq(preventionInspectionTemplates.id, preventionInspectionRuns.templateId))
+    .where(and(
+      eq(preventionInspectionTemplates.sourceDefinitionCode, TEMPLATE_CODE),
+      eq(preventionInspectionRuns.worksiteId, worksiteId),
+      inArray(preventionInspectionRuns.status, ["completed", "reviewed"]),
+      isNotNull(preventionInspectionRuns.closingSignatures),
+    ))
+    .orderBy(desc(preventionInspectionRuns.scheduledFor), desc(preventionInspectionRuns.createdAt))
+    .limit(200)
+  const names: string[] = []
+  for (const row of rows) {
+    for (const signature of row.signatures ?? []) {
+      const name = signature.role === "supervisor_turno" ? signature.name.trim() : ""
+      if (name && name !== SIGNATURE_WITHOUT_NAME && !names.includes(name)) names.push(name)
+    }
+    if (names.length >= RECENT_SUPERVISORS) break
+  }
+  return names.slice(0, RECENT_SUPERVISORS)
+}
+
 /** Lecturas por equipo y por fuente que bastan para validar un horómetro leído. */
 const KNOWN_READINGS_PER_SOURCE = 6
 /** Lecturas más lejanas que esto de la fecha del papel no discriminan (la ventana crece 24 h por día). */
@@ -625,7 +751,11 @@ export async function getIntakePageForReview(
   vehicles.sort((a, b) => Number(b.plannedRunId !== null) - Number(a.plannedRunId !== null))
 
   const vehicleIds = vehicles.map((vehicle) => vehicle.id)
-  const { hints, readings: paperReadings } = await hintsFor(vehicleIds)
+  const [{ hints, readings: paperReadings }, people, recentSupervisors] = await Promise.all([
+    hintsFor(vehicleIds),
+    listIntakePeople(page.worksiteId, access.scope),
+    recentSupervisorNames(page.worksiteId),
+  ])
   const requirements = template ? requirementsOf(template) : null
   let header: IntakeHeaderReview = { view: headerView, suggestion: EMPTY_SUGGESTION, read: null }
   if (headerView === "done" && extraction.header) {
@@ -684,6 +814,8 @@ export async function getIntakePageForReview(
     requirements,
     vehicles,
     hints,
+    people,
+    recentSupervisors,
     duplicateOf,
     nextPendingPageId: await nextPendingPage(page.worksiteId, pageId),
   }
@@ -849,8 +981,10 @@ export async function registerIntakePage(
     .limit(1)
   if (!vehicle) throw new Error("El equipo no existe o pertenece a otra faena.")
 
-  const answers = buildIntakeAnswers(input, definition, canonicalVehicleType(vehicle.slug, vehicle.legacyType))
-  const signatures = buildIntakeSignatures(input)
+  // Los nombres salen de la lista de personas, no del formulario.
+  const names = resolveIntakePeople(input, await listIntakePeople(page.worksiteId, access.scope))
+  const answers = buildIntakeAnswers(input, definition, canonicalVehicleType(vehicle.slug, vehicle.legacyType), names)
+  const signatures = buildIntakeSignatures(input, names)
 
   // 1. La ejecución: la programada del equipo y día, o una nueva (idempotente por página).
   const [scheduled] = await db.select().from(preventionInspectionRuns)

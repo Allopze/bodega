@@ -3,11 +3,13 @@ import { REPORTE_EQUIPOS_SECTIONS } from "@/lib/sst/definitions/reporte-equipos-
 import { proposedResult } from "@/lib/services/inspection-forms/paper-read"
 import type { HeaderSuggestion } from "@/lib/services/inspection-forms/header-read"
 import { observationComment, observationsByRow, type DetailSuggestion } from "@/lib/services/inspection-forms/detail-read"
+import { keysForNames, matchPerson, orderPeople } from "@/lib/services/prevention-inspections/paper-intake-people"
 import type {
   IntakeDetailReview,
   IntakeHeaderReview,
   IntakeMarkResult,
   IntakePageReview,
+  IntakePerson,
   IntakeVehicleHints,
   IntakeVehicleOption,
   RegisterIntakePageInput,
@@ -46,7 +48,9 @@ export interface ReviewFormState {
   folio: string
   turno: string
   area: string
+  /** Clave de la persona elegida de la lista (`IntakePerson.key`); "" = sin elegir. Nunca un nombre tecleado. */
   operadorEntrante: string
+  /** Ídem; "" = el papel no lo nombra. */
   operadorSaliente: string
   horometroInicio: string
   horometroTermino: string
@@ -59,7 +63,8 @@ export interface ReviewFormState {
   resultado: ClosingResult | null
   restrictions: string
   firmas: { entrante: boolean; saliente: boolean; supervisor: boolean }
-  supervisorName: string
+  /** Clave del supervisor de turno elegido; "" = sin nombre (su firma queda «Firma sin nombre en el papel»). */
+  supervisor: string
 }
 
 /* ── Qué filas le corresponden al equipo ──────────────────────────────────── */
@@ -233,10 +238,10 @@ export function initialFormState(review: IntakePageReview, date: string): Review
     resultado: null,
     restrictions: "",
     firmas: { entrante: firmas?.entrante ?? false, saliente: firmas?.saliente ?? false, supervisor: firmas?.supervisor ?? false },
-    supervisorName: "",
+    supervisor: "",
   }
   // El resto de la letra (operador, área, control, observaciones) y las fallas que éstas nombran.
-  return review.detail?.view === "done" ? applyDetailSuggestion(state, review.detail.suggestion, extraction) : state
+  return review.detail?.view === "done" ? applyDetailSuggestion(state, review.detail.suggestion, extraction, review.people) : state
 }
 
 /**
@@ -346,15 +351,18 @@ export function hasControlSuggestion(suggestion: DetailSuggestion): boolean {
 /**
  * Lo leído del resto de la letra del papel: operador, área, control de mantención, observaciones y
  * solucionado completan sólo lo que la persona no tocó (campo vacío), y las observaciones se cruzan con
- * las filas del estado. Sirve al abrir la página y cuando la lectura termina con la pantalla abierta.
+ * las filas del estado. El operador entra como la persona de la lista que corresponde a lo leído, si
+ * hay una clara (`matchPerson`, nivel `probable`). Sirve al abrir la página y cuando la lectura termina
+ * con la pantalla abierta.
  */
 export function applyDetailSuggestion(
   state: ReviewFormState,
   suggestion: DetailSuggestion,
   extraction: IntakePageReview["extraction"],
+  people: readonly IntakePerson[],
 ): ReviewFormState {
   const next = { ...state }
-  if (!next.operadorEntrante.trim() && suggestion.operador) next.operadorEntrante = suggestion.operador
+  if (!next.operadorEntrante && suggestion.operador) next.operadorEntrante = matchPerson(suggestion.operador, people, "probable")?.key ?? ""
   if (!next.area.trim() && suggestion.area) next.area = suggestion.area
   const control = { ...state.controlMantencion }
   for (const [itemId, value] of Object.entries(suggestion.controlMantencion)) {
@@ -367,9 +375,8 @@ export function applyDetailSuggestion(
   return next
 }
 
-/** Campo del formulario ↔ campo del detalle leído. */
+/** Campo del formulario ↔ campo del detalle leído (el operador tiene su propio aviso: `operatorReadNote`). */
 const DETAIL_FIELD_OF = {
-  operadorEntrante: "operador",
   area: "area",
   observaciones: "observaciones",
   solucionado: "solucionado",
@@ -395,6 +402,51 @@ export function detailFieldNote(
   const raw = detail.read?.[key]?.replace(/\s+/g, " ").trim()
   if (!proposal && raw) return `Se leyó «${raw.slice(0, READ_PREVIEW_CHARS).trimEnd()}»: revísalo en la foto.`
   return undefined
+}
+
+/* ── Personas: operador entrante, saliente y supervisor ───────────────────── */
+
+/**
+ * El aviso bajo el operador entrante: qué se leyó en el papel, para compararlo con la persona elegida.
+ * Si la lectura no calza con nadie de la lista, lo dice. `undefined` = no hay nada leído.
+ */
+export function operatorReadNote(selectedKey: string, review: Pick<IntakePageReview, "detail" | "people">): string | undefined {
+  if (review.detail.view !== "done") return undefined
+  const written = review.detail.suggestion.operador
+  const raw = review.detail.read?.operador?.replace(/\s+/g, " ").trim() || written
+  if (!raw) return undefined
+  const shown = raw.slice(0, READ_PREVIEW_CHARS).trimEnd()
+  const proposed = matchPerson(written, review.people, "probable")
+  if (proposed && proposed.key === selectedKey) return `En el papel se leyó «${shown}»: confírmalo con la foto.`
+  if (!proposed && !selectedKey) return `En el papel se leyó «${shown}», pero no calza claro con nadie de la lista: búscalo por nombre.`
+  return `En el papel se leyó «${shown}».`
+}
+
+/** Quienes operaron el equipo en sus últimos reportes, ya como personas de la lista. */
+function vehicleOperatorKeys(review: Pick<IntakePageReview, "hints" | "people">, vehicleId: string): string[] {
+  return keysForNames(vehicleId ? hintsFor(review.hints, vehicleId)?.operators ?? [] : [], review.people)
+}
+
+/** Operador entrante: primero lo más parecido a lo escrito en el papel; después, quienes operaron el equipo. */
+export function entranteChoices(review: Pick<IntakePageReview, "detail" | "hints" | "people">, vehicleId: string): IntakePerson[] {
+  return orderPeople(review.people, {
+    written: review.detail.view === "done" ? review.detail.suggestion.operador : null,
+    preferredKeys: vehicleOperatorKeys(review, vehicleId),
+    prefer: "operators",
+  })
+}
+
+/**
+ * Operador saliente: el papel trae sólo su firma. Entrega el equipo al entrante, así que primero van
+ * quienes lo operaron en los últimos reportes (sin repetir al entrante elegido).
+ */
+export function salienteChoices(review: Pick<IntakePageReview, "hints" | "people">, vehicleId: string, entranteKey: string): IntakePerson[] {
+  return orderPeople(review.people, { preferredKeys: vehicleOperatorKeys(review, vehicleId), exclude: entranteKey ? [entranteKey] : [], prefer: "operators" })
+}
+
+/** Supervisor de turno: el papel trae sólo su firma. Primero quienes firmaron con nombre los últimos reportes de la faena. */
+export function supervisorChoices(review: Pick<IntakePageReview, "recentSupervisors" | "people">): IntakePerson[] {
+  return orderPeople(review.people, { preferredKeys: keysForNames(review.recentSupervisors, review.people), prefer: "accounts" })
 }
 
 export function markOf(state: Pick<ReviewFormState, "marks">, itemId: string): MarkState {
@@ -582,8 +634,8 @@ export function buildRegisterInput(
     folio: textOrNull(state.folio),
     turno: textOrNull(state.turno),
     area: textOrNull(state.area),
-    operadorEntrante: textOrNull(state.operadorEntrante),
-    operadorSaliente: textOrNull(state.operadorSaliente),
+    operadorEntrante: state.operadorEntrante || null,
+    operadorSaliente: state.operadorSaliente || null,
     horometroInicio: meterOrNull(state.horometroInicio),
     horometroTermino: meterOrNull(state.horometroTermino),
     controlMantencion,
@@ -594,7 +646,7 @@ export function buildRegisterInput(
       result: resultado,
       restrictions: textOrNull(state.restrictions),
       signatures: { ...state.firmas },
-      supervisorName: textOrNull(state.supervisorName),
+      supervisor: state.supervisor || null,
     },
   }
 }

@@ -2,7 +2,7 @@ import { REPORTE_EQUIPOS_FILAS } from "@/lib/sst/definitions/reporte-equipos-sec
 import type { PaperCellRead, PaperMark, PaperReadResult } from "@/lib/services/inspection-forms/paper-read"
 import { EMPTY_SUGGESTION } from "@/lib/services/inspection-forms/header-read"
 import { EMPTY_DETAIL_SUGGESTION } from "@/lib/services/inspection-forms/detail-read"
-import type { IntakePageReview, IntakePageSummary } from "@/lib/services/prevention-inspections/paper-intake-types"
+import type { IntakePageReview, IntakePageSummary, IntakePerson } from "@/lib/services/prevention-inspections/paper-intake-types"
 
 export const SECTION_VEHICLE_TYPES: Record<string, string[] | null> = {
   estado_camion: null,
@@ -69,6 +69,15 @@ export function summaryOf(over: Partial<IntakePageSummary> = {}): IntakePageSumm
   }
 }
 
+/** La lista de personas de la faena (nombres inventados), en orden alfabético como la entrega el servidor. */
+export const PEOPLE: IntakePerson[] = [
+  { key: "w:ana", name: "Ana Rojas Vidal", hint: "Operadora de maquinaria", inWorksite: true, hasAccount: false, operatesEquipment: true },
+  { key: "w:juan", name: "Juan Pérez Soto", hint: "Operador de maquinaria", inWorksite: true, hasAccount: false, operatesEquipment: true },
+  { key: "w:luis", name: "Luis Soto Rivas", hint: "Operador de maquinaria", inWorksite: true, hasAccount: false, operatesEquipment: true },
+  { key: "u:marta", name: "Marta Díaz Ulloa", hint: "Cuenta de la plataforma", inWorksite: true, hasAccount: true, operatesEquipment: false },
+  { key: "w:pedro", name: "Pedro Muñoz Lagos", hint: "Operador de maquinaria · Biodiversa", inWorksite: false, hasAccount: false, operatesEquipment: true },
+]
+
 export function reviewOf(over: Partial<IntakePageReview> = {}): IntakePageReview {
   return {
     page: summaryOf(),
@@ -90,6 +99,8 @@ export function reviewOf(over: Partial<IntakePageReview> = {}): IntakePageReview
       { id: "v-2", code: "KPL-133", plate: null, type: "cargador", plannedRunId: null },
     ],
     hints: [{ vehicleId: "v-1", operators: ["Juan Pérez", "Luis Soto"], areas: ["Patio madera"], lastMeter: { value: "134122", date: "2026-11-13" } }],
+    people: PEOPLE,
+    recentSupervisors: ["Marta Díaz"],
     duplicateOf: null,
     nextPendingPageId: "inspg-2",
     ...over,

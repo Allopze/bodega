@@ -16,6 +16,7 @@ import {
   vehicleLabelledType,
   visibleMarkIds,
 } from "./paper-intake-form"
+import { matchPerson } from "./paper-intake-people"
 import type { IntakeAutoRegisterView, IntakePageReview, IntakePageStatus, RegisterIntakePageInput } from "./paper-intake-types"
 
 /**
@@ -30,8 +31,10 @@ import type { IntakeAutoRegisterView, IntakePageReview, IntakePageStatus, Regist
  * - el equipo y la fecha quedaron leídos y ese equipo tiene un reporte programado sin registrar ese día;
  * - todo lo escrito a mano quedó propuesto: un horómetro que no cuadra o un renglón ilegible la dejan
  *   para revisar (un turno rotativo «B» no: la plantilla no tiene dónde guardarlo);
- * - el operador y el área ya figuran en reportes registrados de la faena: un nombre nuevo lo confirma
- *   una persona la primera vez (los nombres son lo que más se lee mal);
+ * - el operador leído calza sin dudas con una persona de la faena en la lista de la plataforma
+ *   (`matchPerson`, nivel `strict`: casi exacto y sin otro parecido); los nombres son lo que más se lee
+ *   mal, así que uno dudoso lo elige una persona. El área ya figura en reportes registrados de la faena:
+ *   una nueva la confirma una persona la primera vez;
  * - todas las filas que le tocan al equipo traen una marca clara y ninguna en Falla: las fallas siempre
  *   las ve una persona, porque levantan hallazgos y pueden dejar el equipo en «No operar»;
  * - no trae observaciones ni nada solucionado en el turno, salvo un «Sin novedad» o parecido: lo que se
@@ -41,7 +44,7 @@ import type { IntakeAutoRegisterView, IntakePageReview, IntakePageStatus, Regist
  */
 
 /** Versión de estas reglas: guardada con cada decisión, para volver a evaluar si cambian. */
-export const AUTO_REGISTER_VERSION = "limpia/2026-12-16"
+export const AUTO_REGISTER_VERSION = "limpia/2026-12-16-personas"
 
 /** Proveedores cuya lectura puede registrarse sola: sólo el medido contra los papeles. */
 export const AUTO_REGISTER_PROVIDERS: readonly string[] = ["anthropic"]
@@ -141,16 +144,22 @@ export function autoRegisterVerdict(review: IntakePageReview, options: { today: 
     reasons.push("El horómetro de inicio es menor que la última lectura registrada del equipo.")
   }
 
-  /* El resto de la letra: nombres ya conocidos en la faena y nada sin leer. */
+  /* El resto de la letra: el operador es alguien de la faena sin dudas, el área ya se usó y nada sin leer. */
   const detailRead = detail.read
   const detailInk = extraction.detail?.ink
-  const knownOperators = new Set(hints.flatMap((hint) => hint.operators).map(textKey))
   const knownAreas = new Set(hints.flatMap((hint) => hint.areas).map(textKey))
   const operador = detail.suggestion.operador
+  // Con el motivo del operador ya dicho, «Falta el operador entrante» de la validación sobra.
+  let operatorExplained = false
   if (operador) {
-    if (!knownOperators.has(textKey(operador))) reasons.push(`El operador ${quote(operador)} no figura en reportes anteriores de la faena: la primera vez lo confirma una persona.`)
+    const person = matchPerson(operador, review.people, "strict")
+    if (!person || person.key !== state.operadorEntrante) {
+      reasons.push(`El operador leído (${quote(operador)}) no calza sin dudas con nadie de la faena en la lista de personas: lo elige una persona.`)
+      operatorExplained = true
+    }
   } else if (detailRead?.operador || detailInk?.operador === true) {
     reasons.push("No se pudo leer el operador.")
+    operatorExplained = true
   }
   const area = detail.suggestion.area
   if (area) {
@@ -193,6 +202,7 @@ export function autoRegisterVerdict(review: IntakePageReview, options: { today: 
   const errors = validateReview(state, { requirements, vehicles, groups, acopladoUsed })
   for (const [key, message] of Object.entries(errors)) {
     if (key === "vehicleId" || key === "date" || (key === "marks" && totals.unanswered > 0)) continue
+    if (key === "operadorEntrante" && operatorExplained) continue
     const reason = key === "firmas" ? "El papel no trae las tres firmas que exige la versión aprobada." : message
     if (!reasons.includes(reason)) reasons.push(reason)
   }

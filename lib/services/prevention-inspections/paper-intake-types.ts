@@ -91,6 +91,26 @@ export interface IntakeTemplateRequirements {
   sectionVehicleTypes: Record<string, string[] | null>
 }
 
+/**
+ * Persona elegible como operador entrante, saliente o supervisor de turno (2026-12-16): esos tres
+ * nombres se eligen de una lista, nunca se escriben. La lista son los trabajadores registrados
+ * (`workers`, donde están los operadores: no tienen cuenta) de las faenas que ve quien revisa, más las
+ * cuentas asignadas a la faena de la página que no son ya uno de esos trabajadores.
+ */
+export interface IntakePerson {
+  /** `w:<id del trabajador>` o `u:<id de la cuenta>`. Es lo que viaja al registrar, nunca el nombre. */
+  key: string
+  name: string
+  /** Cargo (o «Cuenta de la plataforma») y, si es de otra faena, cuál: distingue a dos con el mismo nombre. */
+  hint: string | null
+  /** Trabajador de la faena de la página, o cuenta asignada a ella. */
+  inWorksite: boolean
+  /** Tiene cuenta en la plataforma: los supervisores suelen tenerla, los operadores no. */
+  hasAccount: boolean
+  /** Su cargo es de operador o conductor: en la lista del operador van primero (como en Turnos de flota). */
+  operatesEquipment: boolean
+}
+
 /** Sugerencias para teclear menos, por equipo (de sus reportes ya registrados). */
 export interface IntakeVehicleHints {
   vehicleId: string
@@ -133,6 +153,10 @@ export interface IntakePageReview {
   /** Equipos de la faena de la página, con su ejecución programada para `suggestedDate`. */
   vehicles: IntakeVehicleOption[]
   hints: IntakeVehicleHints[]
+  /** De dónde se eligen el operador entrante, el saliente y el supervisor, en orden alfabético. */
+  people: IntakePerson[]
+  /** Supervisores que firmaron con nombre los últimos reportes de la faena, del más reciente al más antiguo. */
+  recentSupervisors: string[]
   /** Otra página registrada con el mismo N° impreso (posible duplicado). */
   duplicateOf: { pageId: string; runCode: string | null } | null
   /** Siguiente página pendiente de la misma faena, para «Registrar y siguiente». */
@@ -150,7 +174,9 @@ export interface RegisterIntakePageInput {
   folio: string | null
   turno: string | null
   area: string | null
+  /** Clave de la persona elegida (`IntakePerson.key`); el nombre lo pone el servidor desde la lista. */
   operadorEntrante: string | null
+  /** Clave de la persona elegida, o `null` si el papel no la nombra. */
   operadorSaliente: string | null
   horometroInicio: string | null
   horometroTermino: string | null
@@ -165,8 +191,8 @@ export interface RegisterIntakePageInput {
     restrictions: string | null
     /** Qué firmas trae el papel. */
     signatures: { entrante: boolean; saliente: boolean; supervisor: boolean }
-    /** Nombre del supervisor de turno si se reconoce; si no, se registra «Firma sin nombre en el papel». */
-    supervisorName: string | null
+    /** Clave del supervisor de turno elegido; sin elegir, su firma se registra «Firma sin nombre en el papel». */
+    supervisor: string | null
   }
 }
 

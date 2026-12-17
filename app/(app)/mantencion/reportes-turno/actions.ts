@@ -38,6 +38,8 @@ function revalidateQueue() {
 const text = z.string().max(4000).nullable()
 const shortText = z.string().max(200).nullable()
 const meter = z.string().max(20).nullable()
+/** Una persona de la lista (`w:` trabajador, `u:` cuenta): los nombres no se escriben, se eligen. */
+const personKey = z.string().regex(/^[wu]:\S{1,80}$/, "Elige a la persona de la lista.").nullable()
 
 const registerSchema = z.object({
   pageId: z.string().min(1),
@@ -46,8 +48,8 @@ const registerSchema = z.object({
   folio: shortText,
   turno: shortText,
   area: shortText,
-  operadorEntrante: shortText,
-  operadorSaliente: shortText,
+  operadorEntrante: personKey,
+  operadorSaliente: personKey,
   horometroInicio: meter,
   horometroTermino: meter,
   controlMantencion: z.record(z.string(), z.string().max(200)),
@@ -62,7 +64,7 @@ const registerSchema = z.object({
     result: z.enum(["operativo", "operativo_con_observaciones", "fuera_de_servicio"]),
     restrictions: text,
     signatures: z.object({ entrante: z.boolean(), saliente: z.boolean(), supervisor: z.boolean() }),
-    supervisorName: shortText,
+    supervisor: personKey,
   }),
 })
 

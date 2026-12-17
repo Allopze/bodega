@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
 import { cn, formatDate } from "@/lib/utils"
-import type { IntakePageReview } from "@/lib/services/prevention-inspections/paper-intake-types"
+import type { IntakePageReview, IntakePerson } from "@/lib/services/prevention-inspections/paper-intake-types"
 import { registerIntakePageAction } from "../actions"
 import { QUEUE_PATH, pageTitle } from "../_lib/queue"
 import {
@@ -26,6 +26,7 @@ import {
   controlMantencionItems,
   defaultClosingResult,
   detailFieldNote,
+  entranteChoices,
   fillUnansweredNormal,
   hasControlSuggestion,
   headerFieldNote,
@@ -33,9 +34,12 @@ import {
   initialFormState,
   markTotals,
   meterWarning,
+  operatorReadNote,
   patchMark,
   plannedVehicles,
+  salienteChoices,
   stateGroupsFor,
+  supervisorChoices,
   validateReview,
   vehicleLabelledType,
   visibleMarkIds,
@@ -77,6 +81,14 @@ function SuggestionChips({ values, current, onPick, label }: {
     </div>
   )
 }
+
+/** Personas para el `Combobox`: el nombre y, al lado, el cargo o la faena (distingue a dos con el mismo nombre). */
+function personOptions(people: readonly IntakePerson[]) {
+  return people.map((person) => ({ value: person.key, label: person.name, hint: person.hint ?? undefined }))
+}
+
+/** Sin nadie a quien elegir, la lista no sirve: se dice dónde se registran. */
+const NO_PEOPLE_HELP = "No hay trabajadores registrados en tus faenas: hay que registrarlos en Trabajadores para poder elegirlos."
 
 function Chip({ active, onClick, children, className }: { active: boolean; onClick: () => void; children: React.ReactNode; className?: string }) {
   return (
@@ -188,9 +200,9 @@ export function ReviewScreen({ review, reviewDate }: {
   React.useEffect(() => {
     if (detailView !== "done" || appliedDetail.current) return
     appliedDetail.current = true
-    setState((current) => applyDetailSuggestion(current, review.detail.suggestion, extraction))
+    setState((current) => applyDetailSuggestion(current, review.detail.suggestion, extraction, review.people))
     if (hasControlSuggestion(review.detail.suggestion)) setControlOpen(true)
-  }, [detailView, review.detail.suggestion, extraction])
+  }, [detailView, review.detail.suggestion, extraction, review.people])
 
   const sectionVehicleTypes = React.useMemo(() => requirements?.sectionVehicleTypes ?? {}, [requirements])
   const vehicleType = state.vehicleId ? vehicleLabelledType(vehicles, state.vehicleId) : null
@@ -211,6 +223,14 @@ export function ReviewScreen({ review, reviewDate }: {
     [vehicles],
   )
   const selectedVehicle = vehicles.find((vehicle) => vehicle.id === state.vehicleId) ?? null
+  // Las tres personas se eligen de la lista, cada una en el orden que más le acomoda (lo leído, el historial).
+  const entranteOptions = React.useMemo(() => personOptions(entranteChoices(review, state.vehicleId)), [review, state.vehicleId])
+  const salienteOptions = React.useMemo(
+    () => personOptions(salienteChoices(review, state.vehicleId, state.operadorEntrante)),
+    [review, state.vehicleId, state.operadorEntrante],
+  )
+  const supervisorOptions = React.useMemo(() => personOptions(supervisorChoices(review)), [review])
+  const noPeople = review.people.length === 0
   const startWarning = selectedHints ? meterWarning(state.horometroInicio, selectedHints.lastMeter) : null
   const closingResult = state.resultado ?? defaultClosingResult(visibleMarkIds(groups).map((id) => state.marks[id] ?? { result: null }))
   const showClosingFailureNote = totals.falla > 0 && closingResult === "operativo"
@@ -408,23 +428,39 @@ export function ReviewScreen({ review, reviewDate }: {
                 <div id="rf-operadorEntrante">
                   <Field
                     label="Operador entrante"
+                    htmlFor="rf-operadorEntrante-input"
                     required={requirements?.requiredItemIds.includes("operador_entrante")}
                     error={errorFor("operadorEntrante")}
-                    helper={detailFieldNote("operadorEntrante", state.operadorEntrante, review.detail)}
+                    helper={noPeople ? NO_PEOPLE_HELP : operatorReadNote(state.operadorEntrante, review) ?? "Primero, lo más parecido a lo escrito en el papel."}
                   >
-                    <Input value={state.operadorEntrante} list="rf-operadores" maxLength={120} onChange={(event) => set("operadorEntrante", event.target.value)} />
+                    <Combobox
+                      id="rf-operadorEntrante-input"
+                      options={entranteOptions}
+                      value={state.operadorEntrante}
+                      onChange={(value) => set("operadorEntrante", value)}
+                      placeholder="Busca por nombre o cargo…"
+                    />
                   </Field>
-                  <SuggestionChips label="Operadores de este equipo" values={selectedHints?.operators ?? []} current={state.operadorEntrante} onPick={(value) => set("operadorEntrante", value)} />
                 </div>
                 <div id="rf-operadorSaliente">
-                  <Field label="Operador saliente" error={errorFor("operadorSaliente")}>
-                    <Input value={state.operadorSaliente} list="rf-operadores" maxLength={120} onChange={(event) => set("operadorSaliente", event.target.value)} />
+                  <Field
+                    label="Operador saliente"
+                    htmlFor="rf-operadorSaliente-input"
+                    error={errorFor("operadorSaliente")}
+                    helper={noPeople ? undefined : "El papel trae sólo su firma: primero, quienes operaron este equipo en sus últimos reportes."}
+                  >
+                    <Combobox
+                      id="rf-operadorSaliente-input"
+                      options={salienteOptions}
+                      value={state.operadorSaliente}
+                      onChange={(value) => set("operadorSaliente", value)}
+                      clearLabel="Sin nombre en el papel"
+                      placeholder="Busca por nombre o cargo…"
+                    />
                   </Field>
-                  <SuggestionChips label="Operadores de este equipo (saliente)" values={selectedHints?.operators ?? []} current={state.operadorSaliente} onPick={(value) => set("operadorSaliente", value)} />
                 </div>
               </div>
               <datalist id="rf-areas">{(selectedHints?.areas ?? []).map((value) => <option key={value} value={value} />)}</datalist>
-              <datalist id="rf-operadores">{(selectedHints?.operators ?? []).map((value) => <option key={value} value={value} />)}</datalist>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div id="rf-horometroInicio">
                   <Field label="Horómetro inicio" error={errorFor("horometroInicio")} helper={headerFieldNote("horometroInicio", state.horometroInicio, review.header) ?? "Sin separador de miles."}>
@@ -559,8 +595,21 @@ export function ReviewScreen({ review, reviewDate }: {
                   </p>
                 )}
               </div>
-              <Field label="Nombre del supervisor de turno (opcional)" helper="Sin nombre se registra «Firma sin nombre en el papel».">
-                <Input value={state.supervisorName} maxLength={120} onChange={(event) => set("supervisorName", event.target.value)} />
+              <Field
+                label="Supervisor de turno (opcional)"
+                htmlFor="rf-supervisor-input"
+                helper={noPeople
+                  ? NO_PEOPLE_HELP
+                  : "El papel trae sólo su firma: primero, quienes firmaron como supervisor los últimos reportes de la faena. Sin elegir a nadie, se registra «Firma sin nombre en el papel»."}
+              >
+                <Combobox
+                  id="rf-supervisor-input"
+                  options={supervisorOptions}
+                  value={state.supervisor}
+                  onChange={(value) => set("supervisor", value)}
+                  clearLabel="Sin nombre en el papel"
+                  placeholder="Busca por nombre o cargo…"
+                />
               </Field>
             </section>
           </>
