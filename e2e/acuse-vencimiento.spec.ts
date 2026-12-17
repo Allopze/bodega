@@ -19,7 +19,8 @@ test("un enlace vencido dice que venció, sin sesión y sin revelar el destino",
   const response = await page.goto(preventionAckPathWithExpiry(TARGET, haceUnMes))
   expect(response?.status()).toBe(200)
   await expect(page.getByRole("heading", { name: "Enlace vencido" })).toBeVisible()
-  await expect(page.getByRole("status")).toHaveText("El enlace venció; pide uno nuevo a tu supervisor.")
+  // Desde 5c5a2a2f8 (2026-12-13) dice también cuándo venció, con la fecha del enlace.
+  await expect(page.getByRole("status")).toHaveText(/^El enlace venció; pide uno nuevo a tu supervisor\. Venció el \d{2}-\d{2}-\d{4}\.$/)
   await expect(page.getByRole("button", { name: /acus/i })).toHaveCount(0)
 })
 

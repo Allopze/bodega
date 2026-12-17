@@ -219,7 +219,11 @@ test.describe("Inspecciones — catálogo de instrumentos", () => {
     await expect(dialog.getByText("Opcional por ahora: todavía no hay un archivo que vincular.")).toBeVisible()
     await expect(dialog.getByText("Obligatoria: este instrumento transcribe un anexo oficial.")).toHaveCount(0)
     await expect(dialog.getByText(/No hay en la Biblioteca SST una versión vigente con el checksum del anexo oficial/)).toBeVisible()
-    await expect(dialog.getByText(/alguien con permiso de aprobación —puedes ser tú—/)).toBeVisible()
+    // F33/F109 (8420e4d24, 900bcbdcf): un anexo oficial lo contrasta OTRA persona —ya no dice «puedes ser tú»— y,
+    // sin planilla en la Biblioteca, no promete un aviso que todavía no sale: sale al vincularla.
+    await expect(dialog.getByText(/otra persona con permiso de aprobación contrasta la transcripción con la planilla oficial/)).toBeVisible()
+    await expect(dialog.getByText(/no puedes ser tú, que la incorporas\. Les avisaremos cuando vincules la planilla oficial\./)).toBeVisible()
+    await expect(dialog.getByText("—puedes ser tú—")).toHaveCount(0)
     // Sin el archivo no hay con qué cumplirla: el borrador se puede incorporar y la planilla se vincula después.
     await expect(dialog.getByRole("button", { name: "Incorporar como borrador" })).toBeEnabled()
     await dialog.getByRole("button", { name: "Cancelar" }).click()

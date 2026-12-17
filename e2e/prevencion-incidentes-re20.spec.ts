@@ -65,6 +65,8 @@ const REVISOR = { email: "comprador@e2e.chome.cl", nombre: "Comprador E2E" }
 const PROPOSITO = "Investigación E2E del accidente"
 
 const hoyChile = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" })
+/** Hoy como lo pinta un `DatePicker` (`formatDate`: día-mes-año). */
+const hoyEnPantalla = () => hoyChile().split("-").reverse().join("-")
 
 /* ── Datos y navegación ─────────────────────────────────────────────────── */
 
@@ -343,6 +345,10 @@ test.describe("Prevención — Incidentes y denuncias RE-20", () => {
     await page.getByRole("combobox", { name: "Faena", exact: true }).click()
     await page.getByRole("option", { name: /Faena E2E/ }).click()
     await page.locator('input[name="companyName"]').fill("Constructora E2E Ltda.")
+    // La gravedad potencial no trae valor por defecto y el reporte exige elegir una (e7808eaaf, IR-2): sin
+    // ella el formulario marca «Elige la gravedad potencial» y no envía, así que la URL no cambia.
+    await page.getByRole("combobox", { name: "Gravedad potencial" }).click()
+    await page.getByRole("option", { name: "Baja", exact: true }).click()
     await page.locator('input[name="location"]').fill(lugar)
     await page.locator('textarea[name="initialNarrative"]').fill(descripcion)
 
@@ -446,7 +452,10 @@ test.describe.serial("RE-20 — accidente con tiempo perdido, de punta a punta",
     // Los bloques abiertos «porque falta su dato» siguen abiertos mientras se escribe en ellos.
     await abrirBloque(page, /^Datos del informe/)
     await campo(page, "re20-preliminar-managerName").fill("Jefe de Terreno E2E")
-    await elegirHoy(page, campo(page, "re20-preliminar-reportDate"))
+    // IR-1 (e7808eaaf): la fecha del informe ya llega con la de hoy, tomada del reporte («Viene del reporte»).
+    // No hay nada que «elegir»: un clic sobre el día ya elegido no cierra el calendario (el DatePicker descarta
+    // el vacío que devuelve react-day-picker) y `elegirHoy` esperaba verlo cerrado. Se comprueba que traiga hoy.
+    await expect(campo(page, "re20-preliminar-reportDate")).toContainText(hoyEnPantalla())
     await abrirBloque(page, /^Qué pasó/)
     await campo(page, "re20-preliminar-potential").click()
     await page.getByRole("option", { name: "Alto", exact: true }).click()
@@ -692,11 +701,14 @@ test.describe.serial("RE-20 — accidente con tiempo perdido, de punta a punta",
     await expect(page.getByRole("status").filter({ hasText: "La difusión espera la revisión de calidad" })).toBeVisible()
     await expect(page.getByRole("button", { name: "Publicar el ONE PAGE", exact: true })).toBeDisabled()
 
-    // Y sin la aprobación de calidad el servidor no deja pasar a CAPA.
+    // Y sin la aprobación de calidad no se puede pasar a CAPA. Desde IR-5 (eb3dbec6f) la pantalla ya no deja pulsar
+    // «Avanzar» para que el servidor lo rechace: lo deshabilita y lista lo que falta con la misma regla del servidor
+    // (`incidentTransitionIssues`), con el enlace a la etapa donde se resuelve.
     await expect(textoVisible(page, "Siguiente etapa: Pendiente CAPA")).toBeVisible()
-    await waitForToastsToClear(page)
-    await page.getByRole("button", { name: "Avanzar", exact: true }).click()
-    await expect(aviso(page, "La clasificación exige completar la investigación antes de pasar a CAPA.")).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole("button", { name: "Avanzar", exact: true })).toBeDisabled()
+    const falta = page.getByRole("region", { name: "Antes de avanzar a «Pendiente CAPA» falta:" })
+    await expect(falta).toContainText("Aprobar la revisión de calidad del informe definitivo")
+    await expect(falta.getByRole("link", { name: "Abrir «Revisión de calidad»" })).toBeVisible()
   })
 
   test("la revisora ajena al equipo pide correcciones: el informe definitivo vuelve a «en curso»", async ({ page }) => {
@@ -852,7 +864,9 @@ test.describe.serial("RE-20 — accidente con tiempo perdido, de punta a punta",
     await campo(page, "re20-seguimiento-form-note").fill("Se instaló el resguardo fijo y se comprobó el bloqueo de energía.")
     // El estado es triple y acumulativo: «Implementada» exige la fecha en que se implementó.
     await hoja.getByRole("radiogroup", { name: "Estado de la medida" }).getByRole("radio", { name: "Implementada", exact: true }).click()
-    await elegirHoy(page, campo(page, "re20-seguimiento-form-implementedAt"))
+    // F54 (83442dfce): la fecha de implementación parte con la del seguimiento (hoy), así que no se «elige»: un clic
+    // sobre el día ya elegido no cierra el calendario, que es lo que espera `elegirHoy`. Se comprueba que traiga hoy.
+    await expect(campo(page, "re20-seguimiento-form-implementedAt")).toContainText(hoyEnPantalla())
     await hoja.getByRole("button", { name: "Registrar seguimiento", exact: true }).click()
     await expect(aviso(page, /Seguimiento registrado/)).toBeVisible({ timeout: 30_000 })
     await expect(hoja).toBeHidden()
@@ -892,6 +906,8 @@ test.describe.serial("RE-20 — accidente con tiempo perdido, de punta a punta",
     await expect(page.getByText(/las etapas 1 a 5 ya no se pueden modificar/)).toBeVisible()
     // La difusión sigue abierta: se puede publicar una versión nueva del ONE PAGE (ya publicado antes del cierre).
     await expect(page.getByRole("heading", { level: 3, name: /^6\. Difusión/ })).toBeVisible()
+    // Con el ONE PAGE ya publicado su bloque parte plegado (`defaultOpen={!published}`): se abre para ver el botón.
+    await abrirBloque(page, /^ONE PAGE/)
     await expect(page.getByRole("button", { name: "Publicar una versión nueva", exact: true })).toBeEnabled()
 
     // El seguimiento también: se puede registrar el seguimiento de una medida.
@@ -1099,7 +1115,13 @@ test.describe("RE-20 — regresiones del expediente", () => {
       persona: true,
     })
     await abrirCaso(page, id, { etapa: "preliminar" })
-    // «Datos del informe» y «Acciones inmediatas» se abren porque falta su dato: escribirlo o marcarlo no los pliega.
+    // «Acciones inmediatas» se abre porque falta su dato: marcarlo no lo pliega (más abajo).
+    // «Datos del informe» ya no parte abierto: desde IR-1 (e7808eaaf) la jefatura y la fecha vienen del reporte y el
+    // bloque llega completo y cerrado. Se abre y se borra la jefatura para que vuelva a faltar su dato: al escribirla de
+    // nuevo el bloque pasa a completo, y eso es lo que lo plegaba cuando `defaultOpen` iba atado a `open`.
+    await expect(page.locator("#re20-preliminar-block-header")).toHaveJSProperty("open", false)
+    await abrirBloque(page, /^Datos del informe/)
+    await campo(page, "re20-preliminar-managerName").fill("")
     await page.locator("#re20-preliminar-managerName").pressSequentially("Jefe de Terreno", { delay: 50 })
     await expect(page.locator("#re20-preliminar-block-header")).toHaveJSProperty("open", true)
     await expect(campo(page, "re20-preliminar-managerName")).toHaveValue("Jefe de Terreno")
@@ -1662,6 +1684,11 @@ test.describe("RE-20 — anexos", () => {
     const id = await reportarAccidente(page, `Taller de soldadura E2E-${RUN}`, `Una chispa quemó el guante de un soldador E2E-${RUN}.`)
     await abrirFotografias(page, id)
 
+    // Un expediente nunca guardado trae lo del reporte (IR-1) y «Guardar» queda habilitado hasta guardarlo, aunque el
+    // indicador diga «Guardado» (ffa1b7617). Se guarda antes para partir sin nada pendiente: lo que se prueba es que el
+    // archivo rechazado no deja nada por enviar.
+    await guardar(page)
+    await waitForToastsToClear(page)
     await entradaDeFotos(page).setInputFiles({ name: "falsa-foto.png", mimeType: "image/png", buffer: BASURA_BINARIA })
 
     // El tipo se toma del contenido, no de la extensión ni de lo que declara el navegador.
@@ -1735,6 +1762,11 @@ test.describe("RE-20 — trabajo sin conexión", () => {
     await abrirCaso(page, id, { etapa: "preliminar" })
     const estado = page.locator("[data-save-state]").filter({ visible: true })
     await expect(estado).toHaveAttribute("data-save-state", "saved")
+    // Un expediente nunca guardado trae lo del reporte (IR-1) y «Guardar» queda habilitado hasta guardarlo, aunque el
+    // indicador diga «Guardado» (ffa1b7617). Se guarda con conexión para partir sin nada pendiente: sin ediciones, sin
+    // red no hay nada que guardar en el equipo.
+    await guardar(page)
+    await waitForToastsToClear(page)
 
     // Nada que preparar: no hay bóveda, ni frase, ni botón para «preparar». Con conexión no se guarda nada aparte.
     await expect(page.getByRole("button", { name: "Preparar para trabajar sin conexión" })).toHaveCount(0)
@@ -1750,6 +1782,8 @@ test.describe("RE-20 — trabajo sin conexión", () => {
     await expect(page.getByRole("button", { name: "Guardar en este equipo" })).toBeDisabled()
 
     // Se edita sin red: se guarda solo, sin pedir nada, y la copia llega a IndexedDB.
+    // «Datos del informe» llega cerrado: la jefatura ya viene del reporte (IR-1, e7808eaaf).
+    await abrirBloque(page, /^Datos del informe/)
     await campo(page, "re20-preliminar-managerName").fill(jefe)
     await expect(estado).toHaveAttribute("data-save-state", "offline")
     await expect(estado).toHaveText("Sin conexión · tus cambios se guardan en este equipo")
