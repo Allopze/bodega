@@ -21,12 +21,10 @@ import { expect, test } from "@playwright/test"
 import { clearRateLimits, fillManualPpaForm, ppaAccreditedPath } from "./helpers"
 
 /*
- * Estos PPA se identifican a mano, sin RUT ni id de trabajador, así que su cuota de identidad cae a la IP del cliente
- * (`ppa:<ip>`, 5 envíos cada 15 min, `SUBMIT_IDENTITY_QUOTA`) y TODOS los envíos de este archivo la comparten. Sumando
- * los que sincronizan de verdad, el sexto se rechaza por cuota. Desde 9bc256ed5 ese rechazo es `retryable` y el ítem
- * vuelve a `pending` —antes quedaba `failed` y salía de «pendientes»—, de modo que «syncOne falla no bloquea…» dejaba su
- * botón «Enviar ahora» a la vista. La cuota es un comportamiento que se quiere conservar: lo que se reinicia es el
- * contador de la prueba, no la regla.
+ * Todos estos PPA salen de la misma conexión. Hasta el 2026-12-17 los manuales sin RUT gastaban una cuota «por persona»
+ * contada por IP (5 cada 15 min) y el sexto envío del archivo se rechazaba; desde entonces sin RUT ni id no hay cuota por
+ * persona y sólo cuentan la de IP y la de faena. Igual se reinician las cuotas antes de cada prueba, para que ninguna
+ * dependa de lo que enviaron las anteriores (ni las otras specs del mismo shard en el CI).
  */
 test.beforeEach(async () => {
   await clearRateLimits()
