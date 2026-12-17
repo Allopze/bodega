@@ -79,14 +79,15 @@ export async function abrirOtEnApp(app: Page, folio: string) {
 }
 
 /**
- * «Registrar ingreso a taller» de una OT asignada, con señal: abre la hoja desde el inicio, lo registra (taller interno, lectura
- * un poco sobre la última del equipo) y espera a que el servidor la tenga «En taller». Deja la hoja abierta y devuelve la lectura.
+ * «Registrar ingreso a taller» de una OT asignada, con señal: abre la hoja desde el inicio, lo registra (taller propio; las faenas
+ * del fixture no tienen uno, así que queda «Sin taller (en la faena)» preseleccionado; lectura un poco sobre la última del equipo)
+ * y espera a que el servidor la tenga «En taller». Deja la hoja abierta y devuelve la lectura.
  */
 export async function registrarIngresoEnApp(app: Page, folio: string): Promise<number> {
   const hoja = await abrirOtEnApp(app, folio)
   await hoja.getByRole("button", { name: "Registrar ingreso a taller", exact: true }).click()
   const ingreso = app.getByRole("dialog", { name: "Ingreso a taller", exact: true })
-  await ingreso.getByRole("button", { name: "Interno", exact: true }).click()
+  await ingreso.getByRole("button", { name: "Propio", exact: true }).click()
   const sugerida = await ingreso.getByText(/Última lectura del [^:]+: [\d.]+/).innerText().catch(() => "")
   const lectura = Number(/: ([\d.]+)/.exec(sugerida)?.[1]?.replace(/\./g, "") ?? "40000") + 5
   await ingreso.getByLabel(/^Odómetro al ingresar|^Horómetro al ingresar/).fill(String(lectura))

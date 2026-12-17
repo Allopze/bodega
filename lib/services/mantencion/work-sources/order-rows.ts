@@ -7,6 +7,7 @@ import { db } from "@/db"
 import { fuelEquipmentTypes, fuelVehicles, mantWorkOrders, worksites } from "@/db/schema"
 import { workOrderActionType } from "@/lib/mantencion/action-type"
 import { formatReading } from "@/lib/mantencion/format"
+import { workshopDisplayName } from "@/lib/mantencion/workshops"
 import { vehicleNowInWorksitesSql } from "../work-orders/access"
 import { equipmentText, textOrNull, workScope, type MaintenanceWorkRow, type RowFilter } from "./common"
 import { workshopDaysBetween, workshopDaysWithinPeriod } from "./workshop-days"
@@ -42,6 +43,7 @@ export async function loadOrderRows(filter: RowFilter): Promise<MaintenanceWorkR
     // trae, las del registro vigente que la sigue. Así «Hoy» y «Correctivo» suman lo mismo.
     laborHours: sql<number | null>`coalesce(${mantWorkOrders.laborHours}, (select c.hours from mant_record_correctives c join mant_records r on r.id = c.record_id where r.work_order_id = ${mantWorkOrders.id} and r.status = 'vigente' order by r.work_date desc limit 1))::float8`,
     workshopKind: mantWorkOrders.workshopKind,
+    workshopId: detail ? mantWorkOrders.workshopId : sql<string | null>`NULL`,
     workshopName: detail ? mantWorkOrders.workshopName : sql<string | null>`NULL`,
     workPerformed: detail ? mantWorkOrders.workPerformed : sql<string | null>`NULL`,
     repairDescription: detail ? mantWorkOrders.repairDescription : sql<string | null>`NULL`,
@@ -67,6 +69,8 @@ export async function loadOrderRows(filter: RowFilter): Promise<MaintenanceWorkR
     ))
   return rows.map((row) => {
     const open = !!row.entryDay && !row.exitDay
+    // La columna es texto libre en el tipo: sólo `interno` y `externo` son talleres (el check de la base lo garantiza).
+    const workshopKind = row.workshopKind === "interno" || row.workshopKind === "externo" ? row.workshopKind : null
     return {
       id: `ot:${row.id}`,
       source: "ot" as const,
@@ -86,13 +90,17 @@ export async function loadOrderRows(filter: RowFilter): Promise<MaintenanceWorkR
       inWorkshop: open,
       external: row.workshopKind ? row.workshopKind === "externo" : null,
       ...(detail ? {
+        // El taller propio del catálogo (talleres propios, 2026-12-17): lo que filtra «Hecho por».
+        ownWorkshopId: workshopKind === "interno" ? row.workshopId ?? null : null,
         detail: {
           description: textOrNull(row.workPerformed) ?? textOrNull(row.repairDescription) ?? textOrNull(row.observations) ?? "",
           entryDate: row.entryDay,
           exitDate: row.exitDay,
           reading: orderReading(row.entryOdometer, row.entryHourmeter),
           orderText: null,
-          responsible: row.workshopKind === "externo" ? textOrNull(row.workshopName) : null,
+          // Externo: su nombre. Propio: el del taller del catálogo; un propio sin taller asignado no trae nombre (su
+          // `workshop_name` es el texto de relleno «Taller interno»: `workshopDisplayName` lo trata como «sin taller»).
+          responsible: workshopKind ? workshopDisplayName({ workshopKind, workshopId: row.workshopId, workshopName: row.workshopName }) : null,
           specialties: row.specialties ?? [],
           contract: null,
           href: `/mantencion/ot/${row.id}`,

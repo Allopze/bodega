@@ -6,8 +6,10 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import type { DB } from "@/db"
 import { syncRecordSchema, type WorkOrderEntryPayload } from "@/lib/mantencion/contracts"
+import { nameKey } from "@/lib/mantencion/normalize"
 import { OT_STATUSES, type OtStatus, type OtTransition } from "@/lib/mantencion/work-order-states"
 import { createWorkOrderSchema } from "@/lib/mantencion/work-order-schemas"
+import { UNASSIGNED_OWN_WORKSHOP_NAME } from "@/lib/mantencion/workshops"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { configureZodLocale } from "@/lib/validation/zod-locale"
@@ -40,7 +42,7 @@ vi.mock("@/lib/email/smtp", () => ({
 const { createWorkOrder, createWorkOrderWithClient, notifyWorkOrderCreated } = await import("@/lib/services/mantencion/work-orders/create")
 const transitions = await import("@/lib/services/mantencion/work-orders/transitions")
 const { allowedTransitions, canActOnWorkOrder } = await import("@/lib/services/mantencion/work-orders/access")
-const { listWorkOrders, loadWorkOrderDetail, listAssignableMechanics } = await import("@/lib/services/mantencion/work-orders/query")
+const { listWorkOrders, loadWorkOrderDetail, listAssignableMechanics, loadWorkOrderEntryCatalogs } = await import("@/lib/services/mantencion/work-orders/query")
 const { exportWorkOrders } = await import("@/lib/services/mantencion/work-orders/export")
 const { createRecord } = await import("@/lib/services/mantencion/records-create")
 const { getUserRbacById } = await import("@/lib/auth/rbac")
@@ -96,6 +98,9 @@ const entry = (overrides: Partial<WorkOrderEntryPayload> = {}): WorkOrderEntryPa
   odometer: 12_000, hourmeter: null,
   estimatedDeliveryDate: addDaysToPlainDate(today, 3), ...overrides,
 })
+
+/** Talleres propios (2026-12-17): de Cholguán y de Biodiversa, uno suelto (sin faena), uno desactivado y uno que se desactiva en su prueba. */
+const OWN = { cho: "wk-own-cho", bio: "wk-own-bio", loose: "wk-own-loose", off: "wk-own-off", retiring: "wk-own-retiring" }
 
 let readingCounter = 0
 /** Una correctiva firmada y enlazada a la OT (la que habilita «terminar»). */
@@ -177,6 +182,11 @@ beforeAll(async () => {
   configureZodLocale()
   await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
   await seedMantFixtures(testDb)
+  const own = (id: string, name: string, worksiteId: string | null, isActive = true) => ({ id, name, nameKey: nameKey(name), kind: "interno", worksiteId, isActive })
+  await testDb.insert(schema.mantWorkshops).values([
+    own(OWN.cho, "Taller Cholguán", IDS.wsCho), own(OWN.bio, "Taller Biodiversa", IDS.wsBio), own(OWN.loose, "Taller suelto", null),
+    own(OWN.off, "Taller Antiguo", IDS.wsCho, false), own(OWN.retiring, "Taller en retiro", IDS.wsBio),
+  ])
 })
 
 beforeEach(async () => {
@@ -504,6 +514,151 @@ describe("ingreso a taller", () => {
     expect(refused(await transitions.updateWorkOrderEntry(mecanico, {
       workOrderId: id, entry: entry({ workshopKind: "externo", workshopId: IDS.workshop, operatorDriverId: "dr-ya-no-existe", odometer: 12_100 }),
     })).field).toBe("operatorDriverId")
+  })
+
+  describe("talleres propios (2026-12-17)", () => {
+    const start = async (id: string, overrides: Partial<WorkOrderEntryPayload>, mechanic: string = IDS.mecBio) =>
+      transitions.startWorkOrder(await actorOf(mechanic), { workOrderId: id, entry: entry(overrides) })
+
+    it("un ingreso propio con taller del catálogo guarda su id y su nombre, también en el historial de la OT", async () => {
+      const id = await assigned()
+      ok(await start(id, { workshopKind: "interno", workshopId: OWN.bio }))
+      expect(await row(id)).toMatchObject({ status: "en_ejecucion", workshopKind: "interno", workshopId: OWN.bio, workshopName: "Taller Biodiversa" })
+      expect((await eventsOf(id)).find((event) => event.type === "started")?.changeSet).toMatchObject({
+        workshopKind: "interno", workshopId: OWN.bio, workshopName: "Taller Biodiversa",
+      })
+      expect((await loadWorkOrderDetail(await viewerOf(IDS.jefe), id))?.entry).toMatchObject({ workshopKind: "interno", workshopId: OWN.bio, workshopName: "Taller Biodiversa" })
+    })
+
+    it("un ingreso propio sin taller («Sin taller (en la faena)» o una app anterior) guarda id null y el texto de siempre: el servidor no adivina", async () => {
+      const id = await assigned()
+      ok(await start(id, { workshopKind: "interno", workshopId: null }))
+      expect(await row(id)).toMatchObject({ workshopKind: "interno", workshopId: null, workshopName: UNASSIGNED_OWN_WORKSHOP_NAME })
+      expect(UNASSIGNED_OWN_WORKSHOP_NAME).toBe("Taller interno")
+    })
+
+    it("un taller propio sólo vale como propio y uno externo sólo como externo: el cruce se rechaza con su campo", async () => {
+      const id = await assigned()
+      const asOwn = refused(await start(id, { workshopKind: "interno", workshopId: IDS.workshop }))
+      expect(asOwn).toMatchObject({ code: "invalid", field: "workshopId" })
+      expect(asOwn.message).toBe("Ese taller propio ya no está disponible. Actualiza y vuelve a elegirlo.")
+      const asExternal = refused(await start(id, { workshopKind: "externo", workshopId: OWN.bio }))
+      expect(asExternal).toMatchObject({ code: "invalid", field: "workshopId" })
+      expect(asExternal.message).toBe("Ese taller ya no está disponible. Actualiza y vuelve a elegirlo.")
+      expect(refused(await start(id, { workshopKind: "interno", workshopId: "wk-inexistente" })).field).toBe("workshopId")
+      expect((await row(id)).status).toBe("asignada")
+      expect(await vehicleStatus(IDS.truckBio)).toBe("operativo")
+    })
+
+    it("un taller propio desactivado no se puede elegir al registrar el ingreso", async () => {
+      const id = await assigned()
+      const refusal = refused(await start(id, { workshopKind: "interno", workshopId: OWN.off }))
+      expect(refusal).toMatchObject({ code: "invalid", field: "workshopId" })
+      expect(refusal.message).toBe("Ese taller propio ya no está disponible. Actualiza y vuelve a elegirlo.")
+      expect((await row(id)).status).toBe("asignada")
+    })
+
+    it("OT-4: al corregir, un taller propio que ya estaba y se desactivó se conserva; elegir otro desactivado, no; pasar a «sin taller» sí", async () => {
+      const id = await assigned()
+      ok(await start(id, { workshopKind: "interno", workshopId: OWN.retiring }))
+      await testDb.update(schema.mantWorkshops).set({ isActive: false }).where(eq(schema.mantWorkshops.id, OWN.retiring))
+      const mecanico = await actorOf(IDS.mecBio)
+      const correct = (overrides: Partial<WorkOrderEntryPayload>) =>
+        transitions.updateWorkOrderEntry(mecanico, { workOrderId: id, entry: entry({ workshopKind: "interno", workshopId: OWN.retiring, ...overrides }) })
+      ok(await correct({ odometer: 12_100 }))
+      expect(await row(id)).toMatchObject({ entryOdometer: 12_100, workshopKind: "interno", workshopId: OWN.retiring, workshopName: "Taller en retiro" })
+      // Otro taller que tampoco está activo sí se revalida.
+      expect(refused(await correct({ workshopId: OWN.off, odometer: 12_100 })).field).toBe("workshopId")
+      expect(await row(id)).toMatchObject({ workshopId: OWN.retiring })
+      // Cambiar a otro taller activo y luego a «sin taller»: queda dicho en el historial.
+      ok(await correct({ workshopId: OWN.bio, odometer: 12_100 }))
+      expect(await row(id)).toMatchObject({ workshopId: OWN.bio, workshopName: "Taller Biodiversa" })
+      ok(await correct({ workshopId: null, odometer: 12_100 }))
+      expect(await row(id)).toMatchObject({ workshopKind: "interno", workshopId: null, workshopName: UNASSIGNED_OWN_WORKSHOP_NAME })
+      const changes = (await eventsOf(id)).filter((event) => event.type === "entry_updated").map((event) => event.changeSet as { before: Record<string, unknown>; after: Record<string, unknown> })
+      expect(changes.at(-1)).toMatchObject({ before: { workshopId: OWN.bio, workshopName: "Taller Biodiversa" }, after: { workshopId: null, workshopName: UNASSIGNED_OWN_WORKSHOP_NAME } })
+    })
+
+    it("un taller propio cuya faena cerró no se ofrece ni se elige de nuevo; al corregir, el que ya estaba se conserva y viaja aparte con el motivo", async () => {
+      await testDb.insert(schema.worksites).values({ id: "ws-wo-cierra", name: "Faena que cierra", code: "FN-WOC", isActive: true })
+      await testDb.insert(schema.mantWorkshops).values({
+        id: "wk-own-cierra", name: "Taller que cierra", nameKey: nameKey("Taller que cierra"), kind: "interno", worksiteId: "ws-wo-cierra", isActive: true,
+      })
+      const id = await assigned()
+      ok(await start(id, { workshopKind: "interno", workshopId: "wk-own-cierra" }))
+      // La faena cierra; nadie desactiva el taller.
+      await testDb.update(schema.worksites).set({ isActive: false }).where(eq(schema.worksites.id, "ws-wo-cierra"))
+
+      expect((await loadWorkOrderEntryCatalogs()).ownWorkshops.map((workshop) => workshop.id)).not.toContain("wk-own-cierra")
+      expect((await loadWorkOrderEntryCatalogs({ currentWorkshopId: "wk-own-cierra" })).currentOwnWorkshop).toEqual({
+        id: "wk-own-cierra", name: "Taller que cierra", worksiteId: "ws-wo-cierra", worksiteName: "Faena que cierra", unavailable: "faena cerrada",
+      })
+
+      // OT-4: corregir sin tocar el taller lo conserva.
+      const mecanico = await actorOf(IDS.mecBio)
+      const correct = (overrides: Partial<WorkOrderEntryPayload>) =>
+        transitions.updateWorkOrderEntry(mecanico, { workOrderId: id, entry: entry({ workshopKind: "interno", workshopId: "wk-own-cierra", ...overrides }) })
+      ok(await correct({ odometer: 12_100 }))
+      expect(await row(id)).toMatchObject({ entryOdometer: 12_100, workshopId: "wk-own-cierra", workshopName: "Taller que cierra" })
+      // Elegirlo de nuevo (desde otro taller), no: es lo que haría un teléfono con el catálogo viejo.
+      ok(await correct({ workshopId: OWN.bio, odometer: 12_100 }))
+      const refusal = refused(await correct({ odometer: 12_100 }))
+      expect(refusal).toMatchObject({ code: "invalid", field: "workshopId" })
+      expect(refusal.message).toBe("Ese taller propio ya no está disponible. Actualiza y vuelve a elegirlo.")
+      expect(await row(id)).toMatchObject({ workshopId: OWN.bio })
+    })
+
+    it("corregir un ingreso propio sin taller (OT anterior a los talleres propios) sin tocar el taller no deja cambios de taller", async () => {
+      const id = await inWorkshop()
+      expect(await row(id)).toMatchObject({ workshopId: null, workshopName: UNASSIGNED_OWN_WORKSHOP_NAME })
+      ok(await transitions.updateWorkOrderEntry(await actorOf(IDS.mecBio), { workOrderId: id, entry: entry({ odometer: 12_050 }) }))
+      expect(await row(id)).toMatchObject({ entryOdometer: 12_050, workshopId: null, workshopName: UNASSIGNED_OWN_WORKSHOP_NAME })
+      const change = (await eventsOf(id)).find((event) => event.type === "entry_updated")?.changeSet as { before: Record<string, unknown>; after: Record<string, unknown> }
+      expect(change.after).toMatchObject({ entryOdometer: 12_050 })
+      for (const key of ["workshopKind", "workshopId", "workshopName"]) expect(change.after).not.toHaveProperty(key)
+    })
+
+    it("un taller propio de otra faena (o suelto) se acepta y NO cambia la faena de ejecución de la OT", async () => {
+      const own = await assigned()
+      ok(await start(own, { workshopKind: "interno", workshopId: OWN.cho }))
+      expect(await row(own)).toMatchObject({ workshopId: OWN.cho, workshopName: "Taller Cholguán", worksiteId: IDS.wsBio, executionWorksiteId: null })
+
+      // Con una faena de ejecución distinta de la del equipo, tampoco se toca.
+      const elsewhere = await assigned(IDS.mecBio2, { vehicleId: IDS.machineBio, executionWorksiteId: IDS.wsAra })
+      ok(await start(elsewhere, { workshopKind: "interno", workshopId: OWN.cho, odometer: null, hourmeter: 920 }, IDS.mecBio2))
+      expect(await row(elsewhere)).toMatchObject({ workshopId: OWN.cho, worksiteId: IDS.wsBio, executionWorksiteId: IDS.wsAra })
+
+      // Un taller suelto (sin faena) también.
+      const loose = await assigned(IDS.mecCho, { vehicleId: IDS.truckCho })
+      // Cholguán parte de una lectura inicial de 20.000 km.
+      ok(await start(loose, { workshopKind: "interno", workshopId: OWN.loose, odometer: 25_000 }, IDS.mecCho))
+      expect(await row(loose)).toMatchObject({ workshopId: OWN.loose, workshopName: "Taller suelto", worksiteId: IDS.wsCho, executionWorksiteId: null })
+    })
+
+    it("`loadWorkOrderEntryCatalogs`: externos activos, propios activos con su faena (sin los desactivados) y conductores", async () => {
+      // La prueba de OT-4 de arriba deja desactivado a «Maestranza Melo»: aquí se vuelve a activar.
+      await testDb.update(schema.mantWorkshops).set({ isActive: true }).where(eq(schema.mantWorkshops.id, IDS.workshop))
+      const catalogs = await loadWorkOrderEntryCatalogs()
+      expect(catalogs.workshops).toEqual([{ id: IDS.workshop, name: "Maestranza Melo" }])
+      expect(catalogs.ownWorkshops).toEqual(expect.arrayContaining([
+        { id: OWN.cho, name: "Taller Cholguán", worksiteId: IDS.wsCho, worksiteName: "Cholguán" },
+        { id: OWN.bio, name: "Taller Biodiversa", worksiteId: IDS.wsBio, worksiteName: "Biodiversa" },
+        { id: OWN.loose, name: "Taller suelto", worksiteId: null, worksiteName: null },
+      ]))
+      expect(catalogs.ownWorkshops.map((workshop) => workshop.id)).not.toContain(OWN.off)
+      expect(catalogs.drivers.map((driver) => driver.id)).toEqual(expect.arrayContaining([IDS.driver1, IDS.driver2]))
+      expect(catalogs.currentOwnWorkshop).toBeUndefined()
+    })
+
+    it("`loadWorkOrderEntryCatalogs` al corregir: el taller propio desactivado del ingreso viaja aparte, con su faena, y no se ofrece", async () => {
+      const correcting = await loadWorkOrderEntryCatalogs({ currentWorkshopId: OWN.off })
+      expect(correcting.currentOwnWorkshop).toEqual({ id: OWN.off, name: "Taller Antiguo", worksiteId: IDS.wsCho, worksiteName: "Cholguán", unavailable: "inactivo" })
+      expect(correcting.ownWorkshops.map((workshop) => workshop.id)).not.toContain(OWN.off)
+      // Uno activo ya está entre los ofrecidos: no se repite aparte. Un id de taller externo o inexistente tampoco trae nada.
+      expect((await loadWorkOrderEntryCatalogs({ currentWorkshopId: OWN.cho })).currentOwnWorkshop).toBeUndefined()
+      expect((await loadWorkOrderEntryCatalogs({ currentWorkshopId: IDS.workshop })).currentOwnWorkshop).toBeUndefined()
+      expect((await loadWorkOrderEntryCatalogs({ currentWorkshopId: "no-existe" })).currentOwnWorkshop).toBeUndefined()
+    })
   })
 })
 
@@ -1384,6 +1539,40 @@ describe("lectura: lista, detalle, filtros y Excel", () => {
     expect(values).toEqual(expect.arrayContaining(["Sí", "No"]))
     expect(values).not.toContain("SÍ")
     expect(values).not.toContain("NO")
+  })
+
+  it("el Excel rotula el taller «Propio» / «Externo» y trae el nombre del taller; un ingreso propio sin taller dice «Sin taller asignado»", async () => {
+    await testDb.update(schema.mantWorkshops).set({ isActive: true }).where(eq(schema.mantWorkshops.id, IDS.workshop))
+    const startOn = async (mechanic: string, vehicleId: string, overrides: Partial<WorkOrderEntryPayload>) => {
+      const id = await assigned(mechanic, { vehicleId })
+      ok(await transitions.startWorkOrder(await actorOf(mechanic), { workOrderId: id, entry: entry(overrides) }))
+      return (await row(id)).folio
+    }
+    const own = await startOn(IDS.mecBio, IDS.truckBio, { workshopKind: "interno", workshopId: OWN.bio })
+    const external = await startOn(IDS.mecCho, IDS.truckCho, { workshopKind: "externo", workshopId: IDS.workshop, odometer: 25_000 })
+    const unassigned = await startOn(IDS.mecBio2, IDS.machineBio, { workshopKind: "interno", workshopId: null, odometer: null, hourmeter: 920 })
+
+    const { rbac } = await contextOf(IDS.jefe)
+    const session = { user: { id: rbac.id, email: rbac.email, name: rbac.name, permissions: rbac.permissions, worksiteIds: rbac.worksiteIds, isGlobal: rbac.isGlobal, roles: [] } }
+    const outcome = await exportWorkOrders({ session: session as never, filters: { tab: "en_ejecucion" } })
+    if (!outcome.ok) throw new Error(outcome.message)
+    const ExcelJS = (await import("exceljs")).default
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(Buffer.from(outcome.data.base64, "base64") as never)
+    const sheet = workbook.getWorksheet("Órdenes de trabajo")!
+    const headers = (sheet.getRow(1).values as unknown[]).map((value) => String(value ?? ""))
+    const column = (name: string) => headers.indexOf(name)
+    expect(column("Taller")).toBeGreaterThan(0)
+    expect(column("Nombre del taller")).toBe(column("Taller") + 1)
+    const byFolio = new Map<string, { kind: unknown; name: unknown }>()
+    sheet.eachRow((excelRow, index) => {
+      if (index === 1) return
+      byFolio.set(String(excelRow.getCell(column("Folio")).value), { kind: excelRow.getCell(column("Taller")).value, name: excelRow.getCell(column("Nombre del taller")).value })
+    })
+    expect(byFolio.get(own)).toEqual({ kind: "Propio", name: "Taller Biodiversa" })
+    expect(byFolio.get(external)).toEqual({ kind: "Externo", name: "Maestranza Melo" })
+    // Propio sin taller: como la ficha, «Sin taller asignado»; nunca el texto de relleno «Taller interno» como si fuera un taller.
+    expect(byFolio.get(unassigned)).toEqual({ kind: "Propio", name: "Sin taller asignado" })
   })
 })
 

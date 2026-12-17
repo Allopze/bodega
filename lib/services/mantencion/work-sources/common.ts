@@ -42,6 +42,12 @@ export interface MaintenanceWorkRow {
   vehiclePlate?: string | null
   /** Tipo del equipo (`fuel_equipment_types.name`); `null` si no está vinculado. */
   vehicleType?: string | null
+  /**
+   * Sólo OT con `detail` (el Panel no filtra por taller): el taller propio del catálogo donde se hizo el trabajo
+   * (`workshop_kind = 'interno'` con `workshop_id`). `null` = la OT no pasó por un taller propio del catálogo (externa,
+   * propia sin taller asignado, sin tipo); los formularios anteriores y los registros no lo traen. Filtra «Hecho por».
+   */
+  ownWorkshopId?: string | null
   /** Sólo con `detail` (el Historial de mantenciones y la línea de tiempo): el Panel no carga textos largos. */
   detail?: MaintenanceWorkDetail
 }
@@ -62,7 +68,10 @@ export interface MaintenanceWorkDetail {
   readingWithoutUnit?: boolean
   /** Nº de orden que escribieron en el formulario (el folio de la OT ya va en `reference`). */
   orderText: string | null
-  /** Nombre del taller o ejecutor externo, si el trabajo lo informa. */
+  /**
+   * Nombre del taller o ejecutor, si el trabajo lo informa: el externo, o el taller propio del catálogo de una OT
+   * (2026-12-17). Un ingreso propio sin taller, un formulario anterior propio y un registro propio no traen nombre.
+   */
   responsible: string | null
   /** Claves de `SPECIALTIES`. */
   specialties: string[]

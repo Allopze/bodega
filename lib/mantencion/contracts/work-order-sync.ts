@@ -34,8 +34,13 @@ const finishDiagnosis = z.string().trim().max(4000)
 const finishWorkPerformed = z.string().trim().max(4000)
 
 export const workOrderEntrySchema = z.object({
+  /** `interno` se muestra «Propio» (2026-12-17); el valor no cambia. */
   workshopKind: z.enum(["interno", "externo"]),
-  /** Obligatorio si `externo` (catálogo de talleres). */
+  /**
+   * Taller del catálogo, del MISMO tipo que `workshopKind` (lo exige el servidor y la FK compuesta de la OT). Obligatorio si
+   * `externo`. En `interno`, un taller propio o `null` = «Sin taller (en la faena)», que es también lo que manda una app
+   * anterior a los talleres propios.
+   */
   workshopId: id.nullable(),
   workshopManagerName: z.string().trim().max(120).nullable(),
   operatorDriverId: id.nullable(),

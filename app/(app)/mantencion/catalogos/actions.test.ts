@@ -1,20 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 /**
- * Las tres acciones de Catálogos exigen `mant:equipment:manage` en el servidor (el menú sólo lo
+ * Las acciones de Catálogos exigen `mant:equipment:manage` en el servidor (el menú sólo lo
  * refleja), validan la forma de lo recibido y sólo revalidan la página cuando el cambio se hizo.
+ * Los talleres (2026-12-17) suman `kind` y `worksiteId` al alta y una acción de edición propia.
  */
 
 const guard = vi.hoisted(() => vi.fn())
 const revalidatePath = vi.hoisted(() => vi.fn())
-const service = vi.hoisted(() => ({ createCatalogEntry: vi.fn(), renameCatalogEntry: vi.fn(), setCatalogEntryActive: vi.fn() }))
+const service = vi.hoisted(() => ({ createCatalogEntry: vi.fn(), renameCatalogEntry: vi.fn(), setCatalogEntryActive: vi.fn(), updateWorkshopEntry: vi.fn() }))
 
 vi.mock("@/db", () => ({ db: {} }))
 vi.mock("next/cache", () => ({ revalidatePath }))
 vi.mock("@/lib/auth/can", () => ({ guardPermission: guard }))
 vi.mock("@/lib/services/mantencion/catalog-admin", () => service)
 
-const { createCatalogEntryAction, renameCatalogEntryAction, setCatalogEntryActiveAction } = await import("./actions")
+const { createCatalogEntryAction, renameCatalogEntryAction, setCatalogEntryActiveAction, updateWorkshopAction } = await import("./actions")
 
 const SESSION = { user: { id: "u-jefe", email: "jefe@example.test", permissions: ["mant:equipment:manage", "mant:records:view_all"], worksiteIds: [], isGlobal: true } }
 /** Encargado de una faena: administra equipos, pero los catálogos son comunes a todas. */
@@ -102,5 +103,85 @@ describe("renombrar una marca revalida también la flota y los equipos de Manten
     service.renameCatalogEntry.mockResolvedValueOnce({ ok: false, field: "name", message: "Ya existe una marca llamada «Volvo»." })
     expect(await renameCatalogEntryAction({ catalog: "brands", id: "b1", name: "Volvo" })).toMatchObject({ ok: false, field: "name" })
     expect(revalidatePath).not.toHaveBeenCalled()
+  })
+})
+
+describe("talleres: alta con tipo y faena, y edición", () => {
+  const ACTOR = { userId: "u-jefe", email: "jefe@example.test" }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    guard.mockResolvedValue({ session: SESSION, error: null })
+  })
+
+  it("el alta pasa el tipo y la faena al servicio (propio con faena, suelto y externo) y revalida", async () => {
+    service.createCatalogEntry.mockResolvedValue({ ok: true, message: "Agregado «Taller Cholguán».", data: { id: "w1", name: "Taller Cholguán", reactivated: false } })
+    await createCatalogEntryAction({ catalog: "workshops", name: "Taller Cholguán", kind: "interno", worksiteId: "ws-cholguan" })
+    expect(service.createCatalogEntry).toHaveBeenLastCalledWith({ catalog: "workshops", name: "Taller Cholguán", kind: "interno", worksiteId: "ws-cholguan", actor: ACTOR })
+    await createCatalogEntryAction({ catalog: "workshops", name: "Taller Suelto", kind: "interno", worksiteId: null })
+    expect(service.createCatalogEntry).toHaveBeenLastCalledWith({ catalog: "workshops", name: "Taller Suelto", kind: "interno", worksiteId: null, actor: ACTOR })
+    await createCatalogEntryAction({ catalog: "workshops", name: "Salfa", kind: "externo", worksiteId: null })
+    expect(service.createCatalogEntry).toHaveBeenLastCalledWith({ catalog: "workshops", name: "Salfa", kind: "externo", worksiteId: null, actor: ACTOR })
+    expect(revalidatePath).toHaveBeenCalledWith("/mantencion/catalogos")
+  })
+
+  it("las marcas siguen dándose de alta sólo con el nombre (tipo y faena quedan sin definir)", async () => {
+    service.createCatalogEntry.mockResolvedValue({ ok: true, data: { id: "b1", name: "Kia", reactivated: false } })
+    await createCatalogEntryAction({ catalog: "brands", name: "Kia" })
+    expect(service.createCatalogEntry).toHaveBeenCalledWith({ catalog: "brands", name: "Kia", kind: undefined, worksiteId: undefined, actor: ACTOR })
+  })
+
+  it("el servicio decide si falta el tipo: el error con su campo llega tal cual y no revalida", async () => {
+    service.createCatalogEntry.mockResolvedValue({ ok: false, field: "kind", message: "Elige si el taller es propio o externo." })
+    expect(await createCatalogEntryAction({ catalog: "workshops", name: "Taller" })).toEqual({ ok: false, field: "kind", message: "Elige si el taller es propio o externo." })
+    expect(revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it("rechaza un tipo que no es propio ni externo, y una faena vacía o que no es texto", async () => {
+    expect(await createCatalogEntryAction({ catalog: "workshops", name: "Taller", kind: "propio" })).toMatchObject({ ok: false })
+    expect(await createCatalogEntryAction({ catalog: "workshops", name: "Taller", kind: "" })).toMatchObject({ ok: false })
+    expect(await createCatalogEntryAction({ catalog: "workshops", name: "Taller", kind: "interno", worksiteId: "  " })).toMatchObject({ ok: false })
+    expect(await createCatalogEntryAction({ catalog: "workshops", name: "Taller", kind: "interno", worksiteId: 7 as unknown as string })).toMatchObject({ ok: false })
+    expect(service.createCatalogEntry).not.toHaveBeenCalled()
+  })
+
+  it("editar un taller pasa nombre, tipo y faena con el actor de la sesión y revalida", async () => {
+    service.updateWorkshopEntry.mockResolvedValue({ ok: true, message: "«Taller Cholguán» actualizado.", data: { id: "w1", name: "Taller Cholguán", kind: "interno", worksiteId: "ws-2" } })
+    expect(await updateWorkshopAction({ id: "w1", name: "Taller Cholguán", kind: "interno", worksiteId: "ws-2" })).toMatchObject({ ok: true })
+    expect(service.updateWorkshopEntry).toHaveBeenCalledWith({ id: "w1", name: "Taller Cholguán", kind: "interno", worksiteId: "ws-2", actor: ACTOR })
+    expect(revalidatePath).toHaveBeenCalledWith("/mantencion/catalogos")
+  })
+
+  it("editar sin tipo ni faena los deja sin definir (no cambian)", async () => {
+    service.updateWorkshopEntry.mockResolvedValue({ ok: true, message: "No hubo cambios.", data: { id: "w1", name: "Salfa", kind: "externo", worksiteId: null } })
+    await updateWorkshopAction({ id: "w1", name: "Salfa" })
+    expect(service.updateWorkshopEntry).toHaveBeenCalledWith({ id: "w1", name: "Salfa", kind: undefined, worksiteId: undefined, actor: ACTOR })
+  })
+
+  it("el error del servicio (tipo con uso, nombre repetido) llega con su campo y no revalida", async () => {
+    service.updateWorkshopEntry.mockResolvedValue({ ok: false, field: "kind", message: "El tipo no cambia: el taller ya tiene uso." })
+    expect(await updateWorkshopAction({ id: "w1", name: "Salfa", kind: "interno" })).toEqual({ ok: false, field: "kind", message: "El tipo no cambia: el taller ya tiene uso." })
+    expect(revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it("editar exige el permiso y el alcance global, igual que las demás acciones", async () => {
+    guard.mockResolvedValue({ session: null, error: DENIED })
+    expect(await updateWorkshopAction({ id: "w1", name: "Salfa" })).toEqual(DENIED)
+    guard.mockResolvedValue({ session: SCOPED, error: null })
+    expect(await updateWorkshopAction({ id: "w1", name: "Salfa" })).toMatchObject({ ok: false, message: expect.stringContaining("comunes a todas las faenas") })
+    expect(await createCatalogEntryAction({ catalog: "workshops", name: "Taller", kind: "interno", worksiteId: null })).toMatchObject({ ok: false, message: expect.stringContaining("comunes a todas las faenas") })
+    expect(service.updateWorkshopEntry).not.toHaveBeenCalled()
+    expect(service.createCatalogEntry).not.toHaveBeenCalled()
+    expect(revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it("pide mant:equipment:manage con la ruta de la página, y rechaza un id vacío o un tipo inválido", async () => {
+    await updateWorkshopAction({ id: "w1", name: "Salfa" })
+    expect(guard).toHaveBeenCalledWith("mant:equipment:manage", "/mantencion/catalogos")
+    expect(await updateWorkshopAction({ id: "  ", name: "Salfa" })).toMatchObject({ ok: false })
+    expect(await updateWorkshopAction({ id: "w1", name: "Salfa", kind: "interior" })).toMatchObject({ ok: false })
+    expect(await updateWorkshopAction({ id: "w1", name: "x".repeat(401) })).toMatchObject({ ok: false })
+    // La primera llamada (válida) llegó al servicio; las tres inválidas no.
+    expect(service.updateWorkshopEntry).toHaveBeenCalledTimes(1)
   })
 })

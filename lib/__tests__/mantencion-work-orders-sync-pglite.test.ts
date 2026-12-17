@@ -6,6 +6,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import type { DB } from "@/db"
 import { syncRecordSchema, workOrderOpRequestSchema, type MantCatalog, type WorkOrderEntryPayload } from "@/lib/mantencion/contracts"
+import { nameKey } from "@/lib/mantencion/normalize"
 import { createWorkOrderSchema } from "@/lib/mantencion/work-order-schemas"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
@@ -60,6 +61,8 @@ async function actorOf(userId: string) {
   const { rbac } = await contextOf(userId)
   return { userId: rbac.id, name: rbac.name, permissions: rbac.permissions, worksiteIds: rbac.worksiteIds, isGlobal: rbac.isGlobal }
 }
+
+const OWN = { bio: "wk-own-bio", cho: "wk-own-cho", off: "wk-own-off" }
 
 const tokens = new Map<string, string>()
 async function tokenOf(userId: string) {
@@ -134,6 +137,11 @@ beforeAll(async () => {
   configureZodLocale()
   await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
   await seedMantFixtures(testDb)
+  // Talleres propios (2026-12-17): uno de la faena de la OT, uno de otra faena y uno desactivado.
+  const own = (id: string, name: string, worksiteId: string, isActive = true) => ({ id, name, nameKey: nameKey(name), kind: "interno", worksiteId, isActive })
+  await testDb.insert(schema.mantWorkshops).values([
+    own(OWN.bio, "Taller Biodiversa", IDS.wsBio), own(OWN.cho, "Taller Cholguán", IDS.wsCho), own(OWN.off, "Taller Antiguo", IDS.wsBio, false),
+  ])
 })
 
 beforeEach(async () => {
@@ -289,6 +297,38 @@ describe("POST /sync/ot: el flujo del mecánico", () => {
     // Con el submódulo apagado la ruta responde que el módulo está inactivo.
     await setSubmoduleToggle("mantencion_equipos", "/mantencion/ot", false, { userId: IDS.jefe })
     expect((await otRoute.POST(jsonRequest("/api/mantencion/sync/ot", await tokenOf(IDS.mecBio), { ...base(id), action: "estimate", estimatedDeliveryDate: today, reason: "Repuesto" }))).status).toBe(503)
+  })
+})
+
+describe("POST /sync/ot: taller propio en el ingreso (2026-12-17)", () => {
+  it("la operación `start` con el taller propio elegido en el teléfono lo deja guardado con su nombre", async () => {
+    const id = await assignedTo()
+    const start = await send(IDS.mecBio, { ...base(id), action: "start", entry: entry({ workshopKind: "interno", workshopId: OWN.bio }) })
+    expect(start.status).toBe(200)
+    expect(await row(id)).toMatchObject({ status: "en_ejecucion", workshopKind: "interno", workshopId: OWN.bio, workshopName: "Taller Biodiversa" })
+    expect((await eventsOf(id)).find((event) => event.type === "started")?.changeSet).toMatchObject({ workshopId: OWN.bio, workshopName: "Taller Biodiversa" })
+  })
+
+  it("un taller propio de otra faena se acepta (el mecánico lo eligió) y la faena de la OT no cambia", async () => {
+    const id = await assignedTo()
+    expect((await send(IDS.mecBio, { ...base(id), action: "start", entry: entry({ workshopKind: "interno", workshopId: OWN.cho }) })).status).toBe(200)
+    expect(await row(id)).toMatchObject({ workshopId: OWN.cho, workshopName: "Taller Cholguán", worksiteId: IDS.wsBio, executionWorksiteId: null })
+  })
+
+  it("una app anterior manda «propio» sin taller (`workshopId: null`): se acepta como ingreso propio sin taller, con el texto de siempre", async () => {
+    const id = await assignedTo()
+    const start = await send(IDS.mecBio, { ...base(id), action: "start", entry: entry({ workshopKind: "interno", workshopId: null }) })
+    expect(start.status).toBe(200)
+    expect(await row(id)).toMatchObject({ status: "en_ejecucion", workshopKind: "interno", workshopId: null, workshopName: "Taller interno" })
+  })
+
+  it("un taller propio desactivado, o uno propio enviado como externo, se rechaza con 422 y la OT sigue asignada", async () => {
+    const id = await assignedTo()
+    const off = await send(IDS.mecBio, { ...base(id), action: "start", entry: entry({ workshopKind: "interno", workshopId: OWN.off }) })
+    expect(off).toMatchObject({ status: 422, body: { ok: false, field: "workshopId" } })
+    const crossed = await send(IDS.mecBio, { ...base(id), action: "start", entry: entry({ workshopKind: "externo", workshopId: OWN.bio }) })
+    expect(crossed).toMatchObject({ status: 422, body: { ok: false, field: "workshopId" } })
+    expect((await row(id)).status).toBe("asignada")
   })
 })
 

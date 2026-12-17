@@ -78,7 +78,7 @@ describe("talonario de la OT para imprimir", () => {
       expect(screen.getByRole("heading", { name })).toBeTruthy()
     }
     const ingreso = within(screen.getByRole("heading", { name: "Ingreso a taller" }).closest("section")!)
-    for (const text of ["Luis Mena", "Taller Los Aromos", "Pedro Díaz", "120.500 km", "05-11-2026"]) expect(ingreso.getByText(text)).toBeTruthy()
+    for (const text of ["Luis Mena", "Externo · Taller Los Aromos", "Pedro Díaz", "120.500 km", "05-11-2026"]) expect(ingreso.getByText(text)).toBeTruthy()
     const recepcion = within(screen.getByRole("heading", { name: "Recepción del equipo" }).closest("section")!)
     expect(recepcion.getByText("Marco Vera")).toBeTruthy()
     const faena = within(screen.getByRole("heading", { name: "Conformidad en faena (Recepción en faena)" }).closest("section")!)
@@ -86,6 +86,21 @@ describe("talonario de la OT para imprimir", () => {
     // «Sr.» era abreviatura del papel: impreso se leía como un título.
     expect(faena.getByText("Recibido por")).toBeTruthy()
     expect(screen.queryByText("Sr.")).toBeNull()
+  })
+
+  it("el ítem «Taller» imprime «Propio · <taller>» o «Propio · sin taller asignado», nunca «Interno» (2026-12-17)", () => {
+    const taller = (entry: Partial<NonNullable<ReturnType<typeof otDetail>["entry"]>>) => {
+      const { unmount } = render(<OtDocument detail={otDetail({ entry: { ...otDetail().entry!, ...entry } })} linkedWork={[]} logoSrc="/x.svg" />)
+      const section = screen.getByRole("heading", { name: "Ingreso a taller" }).closest("section")!
+      const text = within(section).getByText("Taller").closest("div")!.textContent ?? ""
+      unmount()
+      return text
+    }
+    expect(taller({ workshopKind: "interno", workshopId: "own-cho", workshopName: "Taller Cholguán" })).toContain("Propio · Taller Cholguán")
+    const unassigned = taller({ workshopKind: "interno", workshopId: null, workshopName: "Taller interno" })
+    expect(unassigned).toContain("Propio · sin taller asignado")
+    expect(unassigned).not.toContain("Interno")
+    expect(taller({ workshopKind: "externo", workshopId: "w-2", workshopName: "Salfa" })).toContain("Externo · Salfa")
   })
 
   it("abre con el resultado: conforme, devoluciones con su último motivo y el plazo contra lo estimado", () => {

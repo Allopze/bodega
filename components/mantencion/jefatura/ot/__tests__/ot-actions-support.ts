@@ -5,13 +5,23 @@ import { otDetail } from "./ot-fixtures"
 
 type Props = React.ComponentProps<typeof OtActions>
 
+/**
+ * Talleres propios de prueba (2026-12-17): uno en la faena de la OT (ws-1, Biodiversa), uno en otra (ws-2, Santa Fe) y uno suelto.
+ * La faena de ejecución por defecto es la de la OT (`request.worksiteId` = ws-1): su taller propio parte elegido.
+ */
+const OWN_WORKSHOPS: NonNullable<Props["entryCatalogs"]>["ownWorkshops"] = [
+  { id: "own-bio", name: "Taller Biodiversa", worksiteId: "ws-1", worksiteName: "Biodiversa" },
+  { id: "own-sfe", name: "Taller Santa Fe", worksiteId: "ws-2", worksiteName: "Santa Fe" },
+  { id: "own-loose", name: "Taller suelto", worksiteId: null, worksiteName: null },
+]
+
 function props(overrides: Partial<Props> = {}): Props {
   const detail = otDetail()
   return {
     workOrderId: detail.id, folio: detail.folio, version: 4, status: "en_ejecucion", allowedTransitions: [], canEditExecution: false, unit: "km",
     entry: detail.entry, estimatedDeliveryDate: "2026-11-05", items: detail.items, assignedToUserId: "u-mec",
     mechanics: [{ id: "u-mec", name: "Javier Roa", worksiteNames: ["Biodiversa"] }, { id: "u-2", name: "Marta Lillo", worksiteNames: ["Santa Fe", "Mininco"] }],
-    entryCatalogs: { workshops: [{ id: "w-1", name: "Taller Los Aromos" }], drivers: [] }, actorName: "Ana Pérez", pdfHref: "/api/mantencion/ot/ot-1/pdf",
+    entryCatalogs: { workshops: [{ id: "w-1", name: "Taller Los Aromos" }], ownWorkshops: OWN_WORKSHOPS, drivers: [] }, actorName: "Ana Pérez", pdfHref: "/api/mantencion/ot/ot-1/pdf",
     canDownloadPdf: true,
     repair: true, maintenance: false, needsLinkedRecord: false, recordForm: null, actorUserId: "u-mec", partsRequestHref: null,
     canEditRequest: false, canReclassify: false, executionWorksites: [{ id: "ws-1", name: "Biodiversa" }, { id: "ws-2", name: "Santa Fe" }], actionTypeRequired: false,
@@ -77,5 +87,5 @@ function slowMenuExit() {
 /** El `data-state` del menú que está en el DOM (abierto, o cerrándose); `undefined` si ya no existe. */
 const menuState = () => document.querySelector('[role="menu"]')?.getAttribute("data-state")
 
-export { props, visibleButtons, openMenu, pdfLink, chooseFromMenu, HOURS_READINGS, slowMenuExit, menuState }
+export { props, visibleButtons, openMenu, pdfLink, chooseFromMenu, HOURS_READINGS, OWN_WORKSHOPS, slowMenuExit, menuState }
 export type { Props }

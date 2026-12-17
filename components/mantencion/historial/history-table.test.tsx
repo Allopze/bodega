@@ -131,6 +131,16 @@ describe("HistoryTable: una fila de escritorio y una tarjeta móvil por trabajo"
     expect(cells[3]!.textContent).toContain("Hecho por: Externo · Taller de prueba")
   })
 
+  it("«Hecho por» dice «Propio · <taller>» si la OT entró a un taller propio del catálogo, y «Propio» si no informa cuál", () => {
+    const { table } = renderTable([
+      row({ id: "ot:1", source: "ot", external: false, ownWorkshopId: "wk-1", detail: { description: "Con taller propio", responsible: "Taller de prueba" } }),
+      row({ id: "ot:2", source: "ot", external: false, ownWorkshopId: null, detail: { description: "Sin taller asignado", responsible: null } }),
+    ])
+    expect(within(rowOf(table, "Con taller propio")).getByText("Hecho por: Propio · Taller de prueba")).toBeDefined()
+    expect(within(rowOf(table, "Sin taller asignado")).getByText("Hecho por: Propio")).toBeDefined()
+    expect(table.textContent).not.toContain("Interno")
+  })
+
   it("un trabajo sin faena lo dice con «Sin faena» en la fila", () => {
     const { table } = renderTable([row({ worksiteId: null, worksiteName: null })])
     expect(within(rowOf(table, "Cambio de bomba hidráulica")).getByText("Sin faena")).toBeDefined()

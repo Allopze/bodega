@@ -134,6 +134,16 @@ export function workOrder(overrides: Partial<CatalogWorkOrder> = {}): CatalogWor
   }
 }
 
+/**
+ * Talleres propios del catálogo (formato 18): uno en Biodiversa, uno en Cholguán y uno suelto (sin faena). `catalog()` no los trae
+ * (es un catálogo anterior al formato 18); las pruebas que los necesitan los agregan con `ownWorkshops`.
+ */
+export const OWN_WORKSHOPS: NonNullable<MantCatalog["ownWorkshops"]> = [
+  { id: "wp-bio", name: "Taller Biodiversa", worksiteId: "ws-bio", worksiteName: "Biodiversa" },
+  { id: "wp-cho", name: "Taller Cholguán", worksiteId: "ws-cho", worksiteName: "Cholguán" },
+  { id: "wp-suelto", name: "Taller sin faena", worksiteId: null, worksiteName: null },
+]
+
 export const ENTRY = {
   workshopKind: "interno" as const, workshopName: null, workshopManagerName: "Pedro Silva", operatorName: "José Aedo", entryAt: "2026-10-28T13:00:00.000Z",
   odometer: 40_400, hourmeter: null, estimatedDeliveryDate: "2026-10-30",

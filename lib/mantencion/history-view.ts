@@ -2,6 +2,7 @@ import { CHART_COLORS } from "@/lib/chart-palette"
 import { bucketLabel, listBuckets } from "@/lib/indicators/period"
 import { ACTION_TYPES, SPECIALTIES, type ActionTypeOrUnknown, type Specialty } from "@/lib/mantencion/action-type"
 import { compactSearchKey, nameKey } from "@/lib/mantencion/normalize"
+import { WORKSHOP_KIND_LABELS, workshopSummary } from "@/lib/mantencion/workshops"
 import type { MaintenanceHistoryRow, WorkSource } from "@/lib/services/mantencion/maintenance-work"
 
 /**
@@ -45,6 +46,12 @@ export const HISTORY_SORTS = ["fecha", "equipo", "tipo", "dias", "horas"] as con
 export type HistorySort = (typeof HISTORY_SORTS)[number]
 export type HistoryGroup = "equipo" | "mes"
 export type HistoryWorkshop = "interno" | "externo"
+/** Un taller propio tal como lo ofrece el filtro «Hecho por» (`listOwnWorkshops({ includeInactive: true })`). */
+export interface HistoryOwnWorkshop {
+  id: string
+  name: string
+  isActive: boolean
+}
 export type HistoryPeriodKind = "12m" | "todo" | "personalizado"
 
 export const HISTORY_PAGE_SIZE = 25
@@ -70,7 +77,16 @@ export interface HistoryParams {
   periodInvalid: boolean
   source: WorkSource | null
   type: ActionTypeOrUnknown | null
+  /**
+   * «Hecho por»: `taller=interno` (Propio) o `taller=externo`. Con `taller=<id de un taller propio>` vale `null` y el
+   * taller va en `ownWorkshopId`: son dos formas del mismo parámetro, nunca vienen las dos.
+   */
   workshop: HistoryWorkshop | null
+  /**
+   * El id de un taller propio de la URL, sólo con la forma de un id. Que exista lo valida quien lee el catálogo
+   * (`withKnownOwnWorkshop`): un id desconocido cuenta como SIN filtro, no como una lista vacía.
+   */
+  ownWorkshopId: string | null
   specialty: Specialty | null
   sort: HistorySort
   dir: "asc" | "desc"
@@ -125,6 +141,16 @@ export function resolveHistoryPeriod(raw: RawParams, today: string): { from: str
 
 const oneOf = <T extends string>(value: string, options: readonly T[]): T | null => (options as readonly string[]).includes(value) ? (value as T) : null
 
+/** La forma de un id de taller (nanoid o los ids de las pruebas): letras, números, `_` y `-`. */
+const OWN_WORKSHOP_ID = /^[\w-]{1,64}$/
+
+/** `taller=`: «interno», «externo» o el id de un taller propio. Cualquier otra cosa es ningún filtro. */
+function parseWorkshopParam(value: string): { workshop: HistoryWorkshop | null; ownWorkshopId: string | null } {
+  const workshop = oneOf(value, ["interno", "externo"] as const)
+  if (workshop) return { workshop, ownWorkshopId: null }
+  return { workshop: null, ownWorkshopId: OWN_WORKSHOP_ID.test(value) ? value : null }
+}
+
 export function parseHistoryParams(raw: RawParams, today: string): HistoryParams {
   const period = resolveHistoryPeriod(raw, today)
   const pageNumber = Number(first(raw.page))
@@ -142,7 +168,7 @@ export function parseHistoryParams(raw: RawParams, today: string): HistoryParams
     periodInvalid: period.invalid,
     source: oneOf(first(raw.origen), HISTORY_SOURCES),
     type: oneOf(first(raw.tipo), [...ACTION_TYPES, "sin_clasificar"] as const),
-    workshop: oneOf(first(raw.taller), ["interno", "externo"] as const),
+    ...parseWorkshopParam(first(raw.taller).trim()),
     specialty: oneOf(first(raw.especialidad), SPECIALTIES),
     sort,
     dir: first(raw.dir) === "asc" ? "asc" : first(raw.dir) === "desc" ? "desc" : sort === "fecha" ? "desc" : "asc",
@@ -162,7 +188,10 @@ export type HistoryOverrides = Partial<{
   period: HistoryPeriodKind
   source: WorkSource | null
   type: ActionTypeOrUnknown | null
+  /** «Propio» o «Externo». Quitarlo (`null`) o cambiarlo también quita el taller propio elegido. */
   workshop: HistoryWorkshop | null
+  /** Un taller propio en particular. Cambiarlo también quita «Propio»/«Externo»: comparten el parámetro `taller`. */
+  ownWorkshopId: string | null
   specialty: Specialty | null
   sort: HistorySort
   dir: "asc" | "desc"
@@ -178,6 +207,9 @@ export function historyHref(params: HistoryParams, overrides: HistoryOverrides =
   const next = { ...params, ...overrides } as HistoryParams
   // Al elegir otra columna, el sentido vuelve al de esa columna (la fecha baja; el resto sube), salvo que se pida uno.
   if (overrides.sort !== undefined && overrides.dir === undefined) next.dir = next.sort === "fecha" ? "desc" : "asc"
+  // «Propio»/«Externo» y un taller propio en particular son dos valores del mismo parámetro `taller`: el último que se pide gana.
+  if (overrides.workshop !== undefined && overrides.ownWorkshopId === undefined) next.ownWorkshopId = null
+  if (overrides.ownWorkshopId !== undefined && overrides.workshop === undefined) next.workshop = null
   const resetsPage = Object.keys(overrides).some((key) => key !== "page")
   const query = new URLSearchParams()
   const set = (key: string, value: string | null | undefined) => { if (value) query.set(key, value) }
@@ -189,7 +221,7 @@ export function historyHref(params: HistoryParams, overrides: HistoryOverrides =
   else if (next.period === "personalizado") { set("desde", next.from); set("hasta", next.to) }
   set("origen", next.source)
   set("tipo", next.type)
-  set("taller", next.workshop)
+  set("taller", next.ownWorkshopId ?? next.workshop)
   set("especialidad", next.specialty)
   if (next.sort !== "fecha") set("orden", next.sort)
   const defaultDir = next.sort === "fecha" ? "desc" : "asc"
@@ -199,6 +231,32 @@ export function historyHref(params: HistoryParams, overrides: HistoryOverrides =
   if (page > 1) query.set("page", String(page))
   const text = query.toString()
   return text ? `${HISTORY_PATH}?${text}` : HISTORY_PATH
+}
+
+// ── Hecho por: talleres propios ────────────────────────────────────────────
+
+/**
+ * Un id de taller propio que el catálogo no conoce (inventado en la URL, o de un taller que ya no existe) cuenta como SIN
+ * filtro, igual que una faena fuera del alcance: la lista y el Excel se calculan con lo que devuelve esto.
+ */
+export function withKnownOwnWorkshop<T extends Pick<HistoryParams, "ownWorkshopId">>(params: T, ownWorkshops: ReadonlyArray<Pick<HistoryOwnWorkshop, "id">>): T {
+  if (!params.ownWorkshopId || ownWorkshops.some((workshop) => workshop.id === params.ownWorkshopId)) return params
+  return { ...params, ownWorkshopId: null }
+}
+
+/**
+ * Cómo se dice el filtro «Hecho por» (el chip y «Filtros aplicados» del Excel): «Propio», «Externo» o «Propio · <taller>».
+ * `null` = sin filtro (o un id que el catálogo no conoce).
+ */
+export function historyWorkshopLabel(
+  params: Pick<HistoryParams, "workshop" | "ownWorkshopId">,
+  ownWorkshops: ReadonlyArray<Pick<HistoryOwnWorkshop, "id" | "name">>,
+): string | null {
+  if (params.ownWorkshopId) {
+    const found = ownWorkshops.find((workshop) => workshop.id === params.ownWorkshopId)
+    return found ? workshopSummary({ workshopKind: "interno", workshopId: found.id, workshopName: found.name }) : null
+  }
+  return params.workshop ? WORKSHOP_KIND_LABELS[params.workshop] : null
 }
 
 // ── Lista de origen (`?lista=`) ────────────────────────────────────────────
@@ -257,7 +315,7 @@ const rowSearchText = (row: MaintenanceHistoryRow) => nameKey([
 const rowIdentityFields = (row: MaintenanceHistoryRow) => [row.reference, row.equipmentLabel, row.detail.orderText ?? ""]
 
 /**
- * Aplica la búsqueda, el origen, el tipo, el taller y la especialidad. `skip` deja sin aplicar uno de ellos: así los
+ * Aplica la búsqueda, el origen, el tipo, el taller (propio, externo o un taller propio) y la especialidad. `skip` deja sin aplicar uno de ellos: así los
  * conteos del selector de tipo se calculan con todos los demás filtros puestos. La búsqueda encuentra el folio del
  * trabajo, el equipo, el nº de orden, la faena, la descripción, el taller, el contrato y la lectura.
  */
@@ -269,6 +327,8 @@ export function filterHistoryRows(rows: readonly MaintenanceHistoryRow[], params
     if (params.source && row.source !== params.source) return false
     if (skip !== "type" && params.type && row.actionType !== params.type) return false
     if (params.workshop && row.external !== (params.workshop === "externo")) return false
+    // Un taller propio en particular: sólo las OT que entraron a ese taller (los formularios y registros no lo traen).
+    if (params.ownWorkshopId && row.ownWorkshopId !== params.ownWorkshopId) return false
     if (params.specialty && !row.detail.specialties.includes(params.specialty)) return false
     if (!query || rowSearchText(row).includes(query)) return true
     return compact !== "" && rowIdentityFields(row).some((field) => compactSearchKey(field).includes(compact))

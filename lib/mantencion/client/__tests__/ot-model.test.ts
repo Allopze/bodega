@@ -4,7 +4,7 @@ import { buildRows } from "../fleet-view"
 import { applyOp, buildOtViews, equipmentFromWorkOrder, findWorkOrder, otEntryReadingText } from "../ot-model"
 import { newRecordItem } from "../queue"
 import type { QueueItem } from "../types"
-import { ENTRY, UUID, catalog, correctivePayload, legacyTakeItem, otOpItem, storedCatalog, workOrder } from "./fixtures"
+import { ENTRY, OWN_WORKSHOPS, UUID, catalog, correctivePayload, legacyTakeItem, otOpItem, storedCatalog, workOrder } from "./fixtures"
 
 const USER = { id: "u-1", name: "Javier Roa" }
 const WITH = (extra: Partial<MantCatalog>): MantCatalog => ({ ...catalog(), ...extra })
@@ -40,6 +40,47 @@ describe("ot-model: catálogo + cola", () => {
     expect(view?.ot.status).toBe("en_ejecucion")
     expect(view?.ot.entry).toMatchObject({ workshopKind: "externo", workshopName: "Maestranza Melo", estimatedDeliveryDate: "2026-10-30" })
     expect(view?.flags).toMatchObject({ canStart: false, canWork: true, canFinish: false })
+  })
+
+  describe("ingreso con un taller propio (formato 18)", () => {
+    const startWith = (workshopKind: "interno" | "externo", workshopId: string | null) => otOpItem(1, {
+      action: "start",
+      entry: { workshopKind, workshopId, workshopManagerName: null, operatorDriverId: null, operatorName: null, entryAt: ENTRY.entryAt, odometer: 40_400, hourmeter: null, estimatedDeliveryDate: "2026-10-30" },
+    })
+
+    it("el nombre del taller propio sale de `ownWorkshops`", () => {
+      const base = WITH({ workOrders: [workOrder()], ownWorkshops: OWN_WORKSHOPS })
+      const [view] = buildOtViews(base, [startWith("interno", "wp-cho")], USER).mine
+      expect(view?.ot.status).toBe("en_ejecucion")
+      expect(view?.ot.entry).toMatchObject({ workshopKind: "interno", workshopName: "Taller Cholguán" })
+      // El id no viaja en la vista: es de la operación, no de la OT del catálogo.
+      expect(view?.ot.entry).not.toHaveProperty("workshopId")
+    })
+
+    it("un propio sin taller (`workshopId: null`) queda sin nombre, no «Taller interno»", () => {
+      const base = WITH({ workOrders: [workOrder()], ownWorkshops: OWN_WORKSHOPS })
+      const [view] = buildOtViews(base, [startWith("interno", null)], USER).mine
+      expect(view?.ot.entry).toMatchObject({ workshopKind: "interno", workshopName: null })
+    })
+
+    it("un externo sigue saliendo de `workshops`, y un taller propio no se confunde con uno externo", () => {
+      const base = WITH({ workOrders: [workOrder()], ownWorkshops: OWN_WORKSHOPS })
+      expect(buildOtViews(base, [startWith("externo", "w-1")], USER).mine[0]?.ot.entry).toMatchObject({ workshopKind: "externo", workshopName: "Maestranza Melo" })
+    })
+
+    it("un catálogo anterior al formato 18 (sin `ownWorkshops`) no rompe: el nombre queda sin resolver", () => {
+      const base = WITH({ workOrders: [workOrder()] })
+      expect(base.ownWorkshops).toBeUndefined()
+      const [view] = buildOtViews(base, [startWith("interno", "wp-cho")], USER).mine
+      expect(view?.ot.status).toBe("en_ejecucion")
+      expect(view?.ot.entry).toMatchObject({ workshopKind: "interno", workshopName: null })
+    })
+
+    it("`applyOp` acepta el contexto de antes (sin `ownWorkshops`) y también el nuevo", () => {
+      const op = startWith("interno", "wp-bio").payload
+      expect(applyOp(workOrder(), op, { userId: "u-1", userName: "Javier", workshops: [] }).entry?.workshopName).toBeNull()
+      expect(applyOp(workOrder(), op, { userId: "u-1", userName: "Javier", workshops: [], ownWorkshops: OWN_WORKSHOPS }).entry?.workshopName).toBe("Taller Biodiversa")
+    })
   })
 
   it("marcar ítems, agregar uno del taller y cambiar la fecha se aplican en orden", () => {

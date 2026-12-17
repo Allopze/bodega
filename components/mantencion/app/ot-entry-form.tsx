@@ -6,6 +6,8 @@ import { formatReading, meterName, parseReadingInput, readingFromTyping } from "
 import { checkEntryReading } from "@/lib/mantencion/readings"
 import type { OtView } from "@/lib/mantencion/client/ot-model"
 import { DEFAULT_ESTIMATE_DAYS, ESTIMATE_SHORTCUT_DAYS, estimateDay, isFuture, nowLocalMax, nowLocalValue } from "@/lib/mantencion/client/ot-time"
+import type { OtWorkshopKind } from "@/lib/mantencion/work-order-states"
+import { NO_OWN_WORKSHOP_LABEL, WORKSHOP_KIND_LABELS, defaultOwnWorkshopId, ownWorkshopNotice, type OwnWorkshopOption } from "@/lib/mantencion/workshops"
 import { todayInChile } from "@/lib/utils"
 import { useAppData } from "./app-context"
 import { useSheetDirty, useSheetGuard } from "./dialog"
@@ -14,13 +16,31 @@ import type { OtOpBody } from "./use-ot-op"
 import { FieldError, Label } from "./ui"
 
 const OTHER = "__otro__"
+/** Valor de la opción «Sin taller (en la faena)» del select de talleres propios: no es un id (`""` es «sin elegir»). */
+const NO_OWN_WORKSHOP = "__sin_taller__"
 
-type Errors = Partial<Record<"kind" | "workshop" | "entryAt" | "reading" | "estimate", string>>
+type Errors = Partial<Record<"kind" | "workshop" | "ownWorkshop" | "entryAt" | "reading" | "estimate", string>>
 
 /**
- * «Ingreso a taller», como en el talonario: taller (interno o externo), fecha y hora de ingreso, lectura del equipo y
+ * Lo que el select de talleres propios deja elegido al tocar «Propio»: el único taller propio de la faena donde se ejecuta la OT;
+ * si esa faena no tiene ninguno (o el catálogo es anterior a los talleres propios), «Sin taller (en la faena)»; si tiene varios,
+ * nada (`""`): no se adivina.
+ */
+function ownWorkshopPreselection(options: readonly OwnWorkshopOption[], worksiteId: string): string {
+  const only = defaultOwnWorkshopId(options, worksiteId)
+  if (only) return only
+  return options.some((option) => option.worksiteId === worksiteId) ? "" : NO_OWN_WORKSHOP
+}
+
+/**
+ * «Ingreso a taller», como en el talonario: taller (propio o externo), fecha y hora de ingreso, lectura del equipo y
  * entrega estimada; el encargado y el operador, que son opcionales, van plegados en «Más datos». Con la lectura en la
  * unidad del equipo (odómetro o horómetro).
+ *
+ * Propio: se elige el taller propio del catálogo (`ownWorkshops`) o «Sin taller (en la faena)». Al tocar «Propio» queda elegido
+ * el de la faena donde se ejecuta la OT si es el único; elegir uno de otra faena sólo avisa (el ingreso no cambia la faena de
+ * ejecución: eso es de la jefatura, con motivo). La preselección nace de tocar «Propio», que ya cuenta como cambio de la hoja:
+ * no suma un cambio propio.
  *
  * La entrega estimada llega con +3 días elegidos y los atajos «Hoy», «+3» y «+7» (D24): no hay que adivinarla ni abrir el
  * selector de fecha para lo habitual. Precargada no cuenta como cambio sin guardar.
@@ -36,8 +56,10 @@ export function OtEntryForm({ view, saving, error, onSubmit, onBack }: {
   const catalog = stored?.catalog
   const { ot } = view
   const row = rows.find((entry) => entry.eq.id === ot.vehicleId) ?? null
-  const [kind, setKind] = useState<"interno" | "externo" | null>(null)
+  const [kind, setKind] = useState<OtWorkshopKind | null>(null)
   const [workshopId, setWorkshopId] = useState("")
+  // Taller propio: `""` = sin elegir (bloquea el envío), `NO_OWN_WORKSHOP` = «Sin taller (en la faena)», si no, el id del taller.
+  const [ownWorkshopId, setOwnWorkshopId] = useState("")
   const [manager, setManager] = useState("")
   const [operator, setOperator] = useState("")
   const [operatorName, setOperatorName] = useState("")
@@ -56,9 +78,26 @@ export function OtEntryForm({ view, saving, error, onSubmit, onBack }: {
   const last = row?.status.currentReading ?? null
   const entryDay = entryAt ? todayInChile(new Date(entryAt)) : null
 
+  // Faena donde se ejecuta la OT: la de ejecución si la tiene, si no la de imputación. Con ella se preselecciona y se avisa.
+  const ownOptions = catalog?.ownWorkshops ?? []
+  const executionSite = ot.executionWorksiteId
+    ? { id: ot.executionWorksiteId, name: ot.executionWorksiteName ?? "la faena de ejecución" }
+    : { id: ot.worksiteId, name: ot.worksiteName }
+  // Si el catálogo se renovó con la hoja abierta y el taller elegido ya no está, vuelve a «sin elegir».
+  const ownValue = ownWorkshopId === NO_OWN_WORKSHOP || ownOptions.some((option) => option.id === ownWorkshopId) ? ownWorkshopId : ""
+  const ownNotice = ownWorkshopNotice(ownOptions.find((option) => option.id === ownValue), executionSite)
+
+  const chooseKind = (next: OtWorkshopKind) => {
+    setKind(next)
+    // Sólo de partida: si ya había elegido un taller propio, volver a «Propio» lo respeta.
+    if (next === "interno" && ownValue === "") setOwnWorkshopId(ownWorkshopPreselection(ownOptions, executionSite.id))
+    setErrors({})
+  }
+
   const submit = () => {
     const next: Errors = {}
-    if (!kind) next.kind = "Elige si es taller interno o externo."
+    if (!kind) next.kind = "Elige si es taller propio o externo."
+    if (kind === "interno" && !ownValue) next.ownWorkshop = `Elige el taller propio o «${NO_OWN_WORKSHOP_LABEL}».`
     if (kind === "externo" && !workshopId) next.workshop = "Elige el taller externo."
     const when = entryAt ? new Date(entryAt) : null
     if (!when || Number.isNaN(when.getTime())) next.entryAt = "Indica la fecha y la hora de ingreso."
@@ -80,7 +119,8 @@ export function OtEntryForm({ view, saving, error, onSubmit, onBack }: {
 
     const candidate = {
       workshopKind: kind,
-      workshopId: kind === "externo" ? workshopId : null,
+      // «Sin taller (en la faena)» va como `null`: es una elección válida, el servidor no adivina el taller.
+      workshopId: kind === "externo" ? workshopId : ownValue === NO_OWN_WORKSHOP ? null : ownValue,
       workshopManagerName: manager.trim() || null,
       operatorDriverId: operator && operator !== OTHER ? operator : null,
       operatorName: operator === OTHER ? operatorName.trim() || null : null,
@@ -100,11 +140,24 @@ export function OtEntryForm({ view, saving, error, onSubmit, onBack }: {
       <div>
         <div className="lbl" id="ot-kind">Taller</div>
         <div className="seg" role="group" aria-labelledby="ot-kind" style={{ gridTemplateColumns: "1fr 1fr" }}>
-          <button type="button" aria-pressed={kind === "interno"} onClick={() => { setKind("interno"); setErrors({}) }}>Interno</button>
-          <button type="button" aria-pressed={kind === "externo"} onClick={() => { setKind("externo"); setErrors({}) }}>Externo</button>
+          <button type="button" aria-pressed={kind === "interno"} onClick={() => chooseKind("interno")}>{WORKSHOP_KIND_LABELS.interno}</button>
+          <button type="button" aria-pressed={kind === "externo"} onClick={() => chooseKind("externo")}>{WORKSHOP_KIND_LABELS.externo}</button>
         </div>
         <FieldError message={errors.kind} />
       </div>
+      {kind === "interno" ? (
+        <div>
+          <Label htmlFor="ot-taller-propio">Taller propio</Label>
+          <select id="ot-taller-propio" className={errors.ownWorkshop ? "inp bad" : "inp"} value={ownValue} aria-invalid={Boolean(errors.ownWorkshop)} aria-describedby={ownNotice ? "ot-taller-propio-aviso" : undefined}
+            onChange={(event) => { setOwnWorkshopId(event.target.value); setErrors({}) }}>
+            <option value="">Elige…</option>
+            {ownOptions.map((workshop) => <option key={workshop.id} value={workshop.id}>{workshop.name}</option>)}
+            <option value={NO_OWN_WORKSHOP}>{NO_OWN_WORKSHOP_LABEL}</option>
+          </select>
+          <FieldError message={errors.ownWorkshop} />
+          {ownNotice ? <p className="hint" id="ot-taller-propio-aviso">{ownNotice}</p> : null}
+        </div>
+      ) : null}
       {kind === "externo" ? (
         <div>
           <Label htmlFor="ot-taller">Taller externo</Label>

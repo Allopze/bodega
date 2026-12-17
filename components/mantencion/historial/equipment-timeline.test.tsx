@@ -124,14 +124,14 @@ describe("«Historial de mantenciones» de la hoja de vida", () => {
     expect(li.getByText("Externo · Taller de prueba")).toBeDefined()
   })
 
-  it("un trabajo sin datos no inventa metadatos: no dice «Interno», ni días, ni lectura", () => {
+  it("un trabajo sin datos no inventa metadatos: no dice «Propio», ni días, ni lectura", () => {
     render(<EquipmentTimelineCard vehicleId="veh-1" timeline={timeline([work("h-1", "2026-10-03", { detail: { description: "" } })])} />)
     const text = items()[0]!.textContent ?? ""
     expect(text).toContain("Sin descripción")
-    expect(text).not.toMatch(/Interno|Externo|días? en taller|Lectura|hombre/)
+    expect(text).not.toMatch(/Propio|Interno|Externo|días? en taller|Lectura|hombre/)
   })
 
-  it("«En taller» cuando el trabajo sigue en taller sin días calculables; «Interno» cuando el taller es propio", () => {
+  it("«En taller» cuando el trabajo sigue en taller sin días calculables; «Propio» cuando el taller es propio y no informa cuál", () => {
     render(
       <EquipmentTimelineCard
         vehicleId="veh-1"
@@ -141,7 +141,20 @@ describe("«Historial de mantenciones» de la hoja de vida", () => {
       />,
     )
     expect(within(items()[0]!).getByText("En taller")).toBeDefined()
-    expect(within(items()[0]!).getByText("Interno")).toBeDefined()
+    expect(within(items()[0]!).getByText("Propio")).toBeDefined()
+    expect(items()[0]!.textContent).not.toContain("Interno")
+  })
+
+  it("una OT que entró a un taller propio del catálogo dice «Propio · <taller>»", () => {
+    render(
+      <EquipmentTimelineCard
+        vehicleId="veh-1"
+        timeline={timeline([
+          work("ot-1", "2026-10-03", { source: "ot", external: false, ownWorkshopId: "wk-1", detail: { responsible: "Taller de prueba" } }),
+        ])}
+      />,
+    )
+    expect(within(items()[0]!).getByText("Propio · Taller de prueba")).toBeDefined()
   })
 
   it("mientras sigue en taller dice lo mismo que la lista del Historial: «3 días · sigue en taller»", () => {

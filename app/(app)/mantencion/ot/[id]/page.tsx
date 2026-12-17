@@ -93,7 +93,10 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
     allowed.has("assign") ? listAssignableMechanics() : Promise.resolve(null),
     // Pedida desde la app (MEC-OT-REQ, D26): «Asignar» trae elegido a quien la pidió. Sólo mientras nadie la tenga: reasignar no sugiere.
     allowed.has("assign") && !detail.assignedToUserId ? suggestedMechanicsForOrders([detail.id]) : Promise.resolve(null),
-    needsEntryCatalogs ? loadWorkOrderEntryCatalogs() : Promise.resolve(null),
+    // Con el taller propio del ingreso (si lo hay): al corregirlo, uno ya desactivado llega con su faena para el aviso.
+    needsEntryCatalogs
+      ? loadWorkOrderEntryCatalogs({ currentWorkshopId: detail.entry?.workshopKind === "interno" ? detail.entry.workshopId : null })
+      : Promise.resolve(null),
     needsEntryCatalogs ? loadEntryReadings(detail.vehicleId) : Promise.resolve(null),
     detail.canRegisterRecord ? loadWorkOrderRecordForm(viewer, detail) : Promise.resolve(null),
     // «Editar orden» y «Corregir tipo de acción» eligen la faena de ejecución y marcan el tipo de acción como obligatorio.
@@ -142,6 +145,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
             suggestedMechanicId={suggestedMechanics?.get(detail.id) ?? null}
             mechanics={mechanics}
             equipmentWorksite={{ id: detail.equipmentWorksiteId, name: detail.equipmentWorksiteName }}
+            executionWorksite={detail.executionWorksiteId ? { id: detail.executionWorksiteId, name: detail.executionWorksiteName ?? detail.worksiteName } : { id: detail.worksiteId, name: detail.worksiteName }}
             entryCatalogs={entryCatalogs}
             entryReadings={entryReadings}
             actorName={session.user.name ?? ""}

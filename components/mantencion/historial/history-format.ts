@@ -1,3 +1,4 @@
+import { WORKSHOP_KIND_LABELS } from "@/lib/mantencion/workshops"
 import type { MaintenanceHistoryRow } from "@/lib/services/mantencion/maintenance-work"
 
 /**
@@ -15,9 +16,12 @@ export function workshopText(row: Pick<MaintenanceHistoryRow, "workshopDays" | "
   return row.inWorkshop ? `${days} · sigue en taller` : days
 }
 
-/** «Interno», «Externo» o «Externo · MAESTRANZA MELO»; «—» cuando el trabajo no lo informa. */
+/**
+ * «Propio», «Propio · Taller Cholguán», «Externo» o «Externo · MAESTRANZA MELO»; «—» cuando el trabajo no lo informa. Los
+ * rótulos son los de `WORKSHOP_KIND_LABELS` (en la base el tipo propio sigue siendo `interno`).
+ */
 export function responsibleText(row: Pick<MaintenanceHistoryRow, "external"> & { detail: Pick<MaintenanceHistoryRow["detail"], "responsible"> }): string {
   if (row.external === null) return DASH
-  if (!row.external) return "Interno"
-  return row.detail.responsible ? `Externo · ${row.detail.responsible}` : "Externo"
+  const label = WORKSHOP_KIND_LABELS[row.external ? "externo" : "interno"]
+  return row.detail.responsible ? `${label} · ${row.detail.responsible}` : label
 }

@@ -4,6 +4,8 @@ import { beforeAll, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import type { DB } from "@/db"
 import { FORMS_CUTOVER_DATE } from "@/lib/mantencion/forms-cutover"
+import { filterHistoryRows, parseHistoryParams } from "@/lib/mantencion/history-view"
+import { UNASSIGNED_OWN_WORKSHOP_NAME } from "@/lib/mantencion/workshops"
 import type { MantViewer } from "@/lib/services/mantencion/access"
 import type { MaintenanceHistoryRow, MaintenanceWorkQuery } from "@/lib/services/mantencion/maintenance-work"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
@@ -18,7 +20,9 @@ import { migratePGlite } from "@/lib/testing/pglite-migrate"
  * - pruebas, OT anuladas, OT sin ingreso a taller y el registro que ya cuenta su OT no se cuelan ni se repiten;
  * - alcance por faena, y «la hoja de vida sigue al equipo» sólo con un equipo elegido (no con `?faena=`);
  * - el detalle de cada fuente (ficha, descripción, lectura, responsable, especialidades, equipo sin vincular);
- * - vecinos del historial (anterior/siguiente del mismo equipo) y contador de pendientes.
+ * - vecinos del historial (anterior/siguiente del mismo equipo) y contador de pendientes;
+ * - talleres propios (2026-12-17): una OT que entró a un taller propio del catálogo trae `ownWorkshopId` y su nombre como
+ *   responsable; una propia sin taller asignado, ninguno; «Hecho por» filtra por un taller propio, por «Propio» y por «Externo».
  *
  * Vecinos del historial: «anterior» = el trabajo hecho antes y «siguiente» = el hecho después (orden cronológico).
  * A igual fecha de trabajo la lista pone la clave de origen menor encima, es decir, más reciente.
@@ -47,6 +51,8 @@ const WS = { a: "ws-hist-a", b: "ws-hist-b" } as const
 const V = { a: "v-hist-a", b: "v-hist-b", moved: "v-hist-m", n: "v-hist-n" } as const
 const U = { jefe: "u-hist-jefe", mech: "u-hist-mech", own: "u-hist-own" } as const
 const WK = "wk-hist"
+/** Talleres propios del catálogo: uno de la faena A y uno suelto (sin faena). */
+const OWN = { a: "wk-hist-own-a", loose: "wk-hist-own-loose" } as const
 const EQUIPMENT: Record<string, { code: string; plate: string }> = {
   [V.a]: { code: "KA-HA1", plate: "AAAA-01" },
   [V.b]: { code: "KA-HB1", plate: "BBBB-01" },
@@ -223,7 +229,7 @@ const ORDERS: OrderInsert[] = [
   // Casilla de mantención sola: tipo preventiva; sin trabajo realizado ni reparación, la descripción son las observaciones.
   orderRow({
     id: "o-m1", vehicleId: V.moved, worksiteId: WS.a, status: "trabajo_terminado", maintenance: true, observations: "Cambio de filtros en taller",
-    laborHours: 2, workshopKind: "interno", workshopEntryAt: "2026-11-27T15:00:00Z", workshopExitAt: "2026-11-29T15:00:00Z",
+    laborHours: 2, workshopKind: "interno", workshopId: OWN.a, workshopName: "Taller Propio A", workshopEntryAt: "2026-11-27T15:00:00Z", workshopExitAt: "2026-11-29T15:00:00Z",
     finishedAt: "2026-11-29T16:00:00Z", finishedByUserId: U.mech, startedAt: "2026-11-27T16:00:00Z", startedByUserId: U.mech,
     estimatedDeliveryDate: "2026-11-29", assignedToUserId: U.mech, assignedByUserId: U.jefe, assignedAt: "2026-11-26T12:00:00Z", requestDate: "2026-11-26",
   }),
@@ -237,14 +243,14 @@ const ORDERS: OrderInsert[] = [
   // La OT que pidió quien sólo ve sus OT: no debe aparecer en su lista.
   orderRow({
     id: "o-own", vehicleId: V.a, worksiteId: WS.a, requestedByUserId: U.own, requesterName: "Quien pidió la OT", status: "en_ejecucion",
-    repair: true, repairDescription: "Cambio de neumático", actionType: "correctiva", workshopKind: "interno",
+    repair: true, repairDescription: "Cambio de neumático", actionType: "correctiva", workshopKind: "interno", workshopName: UNASSIGNED_OWN_WORKSHOP_NAME,
     workshopEntryAt: "2026-11-30T15:00:00Z", startedAt: "2026-11-30T16:00:00Z", startedByUserId: U.mech, estimatedDeliveryDate: "2026-12-30",
     assignedToUserId: U.mech, assignedByUserId: U.jefe, assignedAt: "2026-11-29T12:00:00Z", requestDate: "2026-11-29",
   }),
   // En taller desde el 02-12 (después del corte): la OT cuenta siempre; su registro vinculado no se repite.
   orderRow({
     id: "o-rec", vehicleId: V.a, worksiteId: WS.a, status: "en_ejecucion", repair: true, repairDescription: "Reparación de compresor",
-    actionType: "correctiva", workshopKind: "interno", workshopEntryAt: "2026-12-02T15:00:00Z", startedAt: "2026-12-02T16:00:00Z",
+    actionType: "correctiva", workshopKind: "interno", workshopId: OWN.loose, workshopName: "Taller Propio Suelto", workshopEntryAt: "2026-12-02T15:00:00Z", startedAt: "2026-12-02T16:00:00Z",
     startedByUserId: U.mech, estimatedDeliveryDate: "2026-12-30", assignedToUserId: U.mech, assignedByUserId: U.jefe,
     assignedAt: "2026-12-01T12:00:00Z", requestDate: "2026-12-01",
   }),
@@ -299,7 +305,11 @@ beforeAll(async () => {
   })
   // `moved` figura HOY en la faena B aunque sus trabajos antiguos sean de A y de B.
   await testDb.insert(schema.fuelVehicles).values([vehicle(V.a, WS.a), vehicle(V.b, WS.b), vehicle(V.moved, WS.b), vehicle(V.n, WS.a)])
-  await testDb.insert(schema.mantWorkshops).values({ id: WK, name: "Taller Externo Hist", nameKey: "taller externo hist" })
+  await testDb.insert(schema.mantWorkshops).values([
+    { id: WK, name: "Taller Externo Hist", nameKey: "taller externo hist" },
+    { id: OWN.a, name: "Taller Propio A", nameKey: "taller propio a", kind: "interno", worksiteId: WS.a },
+    { id: OWN.loose, name: "Taller Propio Suelto", nameKey: "taller propio suelto", kind: "interno" },
+  ])
   for (const seed of HISTORIAL) await insertHistorical(seed)
   await testDb.insert(schema.mantWorkOrders).values(ORDERS)
   await testDb.insert(schema.mantRecords).values(RECORDS)
@@ -552,6 +562,31 @@ describe("detalle de cada trabajo", () => {
     expect(rowOf(rows, "r:r-c-b-inshop").detail.responsible).toBe("Taller Externo Hist")
   })
 
+  it("una OT propia con taller del catálogo trae `ownWorkshopId` y su nombre; propia sin taller, externa, formularios y registros, ninguno", async () => {
+    const rows = await historyRows(GLOBAL, PANEL)
+    // Propio con taller: el de la faena A y el suelto.
+    expect(rowOf(rows, "ot:o-m1")).toMatchObject({ external: false, ownWorkshopId: OWN.a })
+    expect(rowOf(rows, "ot:o-m1").detail.responsible).toBe("Taller Propio A")
+    expect(rowOf(rows, "ot:o-rec")).toMatchObject({ external: false, ownWorkshopId: OWN.loose })
+    expect(rowOf(rows, "ot:o-rec").detail.responsible).toBe("Taller Propio Suelto")
+    // Propio sin taller asignado: con el texto de relleno («Taller interno», los ingresos nuevos) o con otro texto de las OT anteriores.
+    for (const id of ["ot:o-own", "ot:o-a1"]) {
+      expect(rowOf(rows, id), id).toMatchObject({ external: false, ownWorkshopId: null })
+      expect(rowOf(rows, id).detail.responsible, id).toBeNull()
+    }
+    // Una OT externa no es de un taller propio; su nombre sigue saliendo como responsable.
+    expect(rowOf(rows, "ot:o-b1")).toMatchObject({ external: true, ownWorkshopId: null })
+    expect(rowOf(rows, "ot:o-b1").detail.responsible).toBe("Taller Externo Hist")
+    // Los formularios y los registros no traen taller propio.
+    for (const id of ["h:h-a1", "h:h-b1", "r:r-p-a-after", "r:r-c-b-inshop"]) expect(rowOf(rows, id).ownWorkshopId, id).toBeUndefined()
+  })
+
+  it("la línea de tiempo del equipo trae el taller propio de sus OT", async () => {
+    const timeline = await loadEquipmentTimeline(GLOBAL, V.moved, { today: TODAY })
+    expect(rowOf(timeline.rows, "ot:o-m1")).toMatchObject({ ownWorkshopId: OWN.a })
+    expect(rowOf(timeline.rows, "ot:o-m1").detail.responsible).toBe("Taller Propio A")
+  })
+
   it("las especialidades salen de la fuente y el equipo o la faena sin vincular se marcan", async () => {
     const rows = await historyRows(GLOBAL, PANEL)
     expect(rowOf(rows, "h:h-a1").detail.specialties).toEqual(["mecanica"])
@@ -578,6 +613,38 @@ describe("detalle de cada trabajo", () => {
     const { rows } = await loadMaintenanceWork(GLOBAL, PANEL)
     expect(rows.length).toBeGreaterThan(0)
     for (const row of rows) expect(row).not.toHaveProperty("detail")
+    // Tampoco el taller propio: el Panel no filtra por él.
+    for (const row of rows) expect(row).not.toHaveProperty("ownWorkshopId")
+  })
+})
+
+describe("«Hecho por»: filtro por taller propio", () => {
+  const otIds = (rows: ReadonlyArray<MaintenanceHistoryRow>, taller?: string) =>
+    filterHistoryRows(rows, parseHistoryParams(taller ? { taller } : {}, TODAY)).filter((row) => row.source === "ot").map((row) => row.id).sort()
+
+  it("un taller propio deja sólo las OT que entraron a él; «Propio» todas las propias; «Externo» las externas", async () => {
+    const rows = await historyRows(GLOBAL, PANEL)
+    expect(otIds(rows)).toEqual(sorted("ot:o-a1", "ot:o-b1", "ot:o-m1", "ot:o-own", "ot:o-rec"))
+    expect(otIds(rows, OWN.a)).toEqual(["ot:o-m1"])
+    expect(otIds(rows, OWN.loose)).toEqual(["ot:o-rec"])
+    expect(otIds(rows, "interno")).toEqual(sorted("ot:o-a1", "ot:o-m1", "ot:o-own", "ot:o-rec"))
+    expect(otIds(rows, "externo")).toEqual(["ot:o-b1"])
+  })
+
+  it("filtrar por un taller propio no deja pasar formularios ni registros, que no traen taller propio", async () => {
+    const rows = await historyRows(GLOBAL, PANEL)
+    expect(filterHistoryRows(rows, parseHistoryParams({ taller: OWN.a }, TODAY)).map((row) => row.id)).toEqual(["ot:o-m1"])
+    expect(filterHistoryRows(rows, parseHistoryParams({ taller: OWN.loose }, TODAY)).map((row) => row.id)).toEqual(["ot:o-rec"])
+  })
+
+  it("el filtro trabaja sobre lo que el alcance deja ver: la faena B no encuentra el taller de la faena A", async () => {
+    expect(filterHistoryRows(await historyRows(SUP_A, PANEL), parseHistoryParams({ taller: OWN.a }, TODAY)).map((row) => row.id)).toEqual(["ot:o-m1"])
+    expect(filterHistoryRows(await historyRows(SUP_B, PANEL), parseHistoryParams({ taller: OWN.a }, TODAY))).toEqual([])
+  })
+
+  it("la búsqueda de texto encuentra las OT por el nombre de su taller propio", async () => {
+    const rows = await historyRows(GLOBAL, PANEL)
+    expect(filterHistoryRows(rows, parseHistoryParams({ q: "propio suelto" }, TODAY)).map((row) => row.id)).toEqual(["ot:o-rec"])
   })
 })
 

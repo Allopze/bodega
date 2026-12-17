@@ -100,7 +100,13 @@ export interface MantCatalog {
   equipment: CatalogEquipment[]
   schedules: MantScheduleSnapshot[]
   brands: Array<{ id: string; name: string }>
+  /** Talleres EXTERNOS activos (la correctiva «hecha por un externo» y el ingreso externo). Nunca trae los propios. */
   workshops: Array<{ id: string; name: string }>
+  /**
+   * Talleres PROPIOS activos (2026-12-17), con su faena (null = taller suelto): el ingreso «Propio» de una OT. Opcional:
+   * catálogos de formato < 18 no lo traen y la app ofrece sólo «Sin taller (en la faena)».
+   */
+  ownWorkshops?: Array<{ id: string; name: string; worksiteId: string | null; worksiteName: string | null }>
   drivers: Array<{ id: string; name: string }>
   workTypes: Array<{ id: string; name: string }>
   oils: Array<{ id: string; name: string }>

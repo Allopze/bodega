@@ -55,9 +55,25 @@ export const mantBrands = pgTable("mant_brands", catalogColumns(), (table) => [
   uniqueIndex("mant_brands_name_key_unique").on(table.nameKey),
 ])
 
-/** Talleres externos que pueden ejecutar una correctiva. */
-export const mantWorkshops = pgTable("mant_workshops", catalogColumns(), (table) => [
+/**
+ * Talleres donde se atiende un equipo (2026-12-17): los **propios** de Chome (`kind = 'interno'`, con su faena o
+ * sueltos, sin faena) y los **externos** (`kind = 'externo'`, nunca con faena). `kind` usa el vocabulario de
+ * `mant_work_orders.workshop_kind` para que las FK compuestas `(id, kind)` de la OT y del registro garanticen en la base
+ * que una OT propia apunte a un taller propio y que una correctiva «hecha por un externo» apunte a un taller externo.
+ * El tipo es fijo una vez que alguien usa el taller (lo cuida el servicio; las FK lo harían fallar de todos modos).
+ */
+export const mantWorkshops = pgTable("mant_workshops", {
+  ...catalogColumns(),
+  kind:       text("kind").notNull().default("externo"),
+  /** Faena donde está el taller propio; null = taller suelto (o externo, que nunca la lleva). */
+  worksiteId: text("worksite_id").references(() => worksites.id, { onDelete: "restrict" }),
+}, (table) => [
   uniqueIndex("mant_workshops_name_key_unique").on(table.nameKey),
+  // Destino de las FK compuestas de `mant_work_orders` y `mant_records`.
+  uniqueIndex("mant_workshops_id_kind_unique").on(table.id, table.kind),
+  index("mant_workshops_worksite_idx").on(table.worksiteId),
+  check("mant_workshops_kind_valid", sql`${table.kind} IN ('interno', 'externo')`),
+  check("mant_workshops_worksite_only_own", sql`${table.kind} = 'interno' OR ${table.worksiteId} IS NULL`),
 ])
 
 /** Tipos de trabajo de una correctiva (Mecánico, Soldadura…). */

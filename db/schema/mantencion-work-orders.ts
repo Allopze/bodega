@@ -162,11 +162,20 @@ export const mantWorkOrders = pgTable("mant_work_orders", {
     ${table.status} NOT IN ('en_ejecucion', 'trabajo_terminado', 'recepcionada', 'cerrada')
     OR (${table.workshopEntryAt} IS NOT NULL AND ${table.estimatedDeliveryDate} IS NOT NULL AND ${table.startedAt} IS NOT NULL AND ${table.workshopKind} IS NOT NULL)
   `),
+  // Propio (`interno`) con o sin taller del catálogo: sin taller = «Sin taller (en la faena)» y las OT anteriores a los
+  // talleres propios (2026-12-17). Externo, siempre con su taller. Que el taller sea del mismo tipo lo garantiza la FK
+  // compuesta de abajo.
   check("mant_work_orders_workshop_valid", sql`
     ${table.workshopKind} IS NULL
-    OR (${table.workshopKind} = 'interno' AND ${table.workshopId} IS NULL)
+    OR ${table.workshopKind} = 'interno'
     OR (${table.workshopKind} = 'externo' AND ${table.workshopId} IS NOT NULL)
   `),
+  // Con taller, su tipo es el de la OT (MATCH SIMPLE: sin taller no se comprueba). Nombre explícito: el automático pasa de 63 bytes.
+  foreignKey({
+    columns: [table.workshopId, table.workshopKind],
+    foreignColumns: [mantWorkshops.id, mantWorkshops.kind],
+    name: "mant_work_orders_workshop_kind_fk",
+  }).onDelete("restrict"),
   check("mant_work_orders_exit_valid", sql`
     (${table.status} IN ('trabajo_terminado', 'recepcionada', 'cerrada')
       AND ${table.workshopExitAt} IS NOT NULL AND ${table.finishedAt} IS NOT NULL AND ${table.workshopExitAt} >= ${table.workshopEntryAt})

@@ -176,7 +176,7 @@ describe("secciones del detalle, en el orden del talonario", () => {
     const stages = within(screen.getByRole("list", { name: "Etapas de la orden" })).getAllByRole("listitem")
     expect(stages).toHaveLength(4)
     for (const stage of stages) expect(stage.textContent).not.toContain("Pendiente")
-    expect(stages[0]!.textContent).toContain("Taller Los Aromos (externo)")
+    expect(stages[0]!.textContent).toContain("Externo · Taller Los Aromos")
     expect(stages[0]!.textContent).toContain("Encargado Luis Mena")
     expect(stages[0]!.textContent).toContain("Operador Pedro Díaz")
     expect(stages[0]!.textContent).toContain("Odómetro 120.500 km")
@@ -185,6 +185,22 @@ describe("secciones del detalle, en el orden del talonario", () => {
     expect(stages[3]!.textContent).toContain("Recibió Ana Pérez")
     expect(screen.queryByText("Sr.")).toBeNull()
     expect(screen.getByText("La orden está cerrada.")).toBeTruthy()
+  })
+
+  it("el taller de la etapa de ingreso dice «Propio · <taller>», «Propio · sin taller asignado» o «Externo · <taller>» (2026-12-17)", () => {
+    const stage = (entry: Partial<NonNullable<ReturnType<typeof otDetail>["entry"]>>) => {
+      const { unmount } = render(<OtProgressSection detail={otDetail({ entry: { ...otDetail().entry!, ...entry } })} />)
+      const text = within(screen.getByRole("list", { name: "Etapas de la orden" })).getAllByRole("listitem")[0]!.textContent ?? ""
+      unmount()
+      return text
+    }
+    expect(stage({ workshopKind: "interno", workshopId: "own-cho", workshopName: "Taller Cholguán" })).toContain("Propio · Taller Cholguán")
+    // Propio sin taller del catálogo: se guarda el texto de relleno «Taller interno», que no se muestra como si fuera un taller.
+    const unassigned = stage({ workshopKind: "interno", workshopId: null, workshopName: "Taller interno" })
+    expect(unassigned).toContain("Propio · sin taller asignado")
+    expect(unassigned).not.toContain("Taller interno")
+    expect(stage({ workshopKind: "externo", workshopId: "w-2", workshopName: "Salfa" })).toContain("Externo · Salfa")
+    expect(stage({ workshopKind: "externo", workshopId: "w-2", workshopName: "Salfa" })).not.toContain("(externo)")
   })
 
   it("el siguiente paso sigue la cadena de estados y la entrega estimada sólo aparece mientras el equipo está en taller", () => {

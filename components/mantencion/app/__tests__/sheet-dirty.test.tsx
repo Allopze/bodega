@@ -3,11 +3,11 @@ import "fake-indexeddb/auto"
 import { readFileSync } from "node:fs"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { ENTRY, UUID, account, catalog, equipment, freshDb, workOrder } from "@/lib/mantencion/client/__tests__/fixtures"
+import { ENTRY, OWN_WORKSHOPS, UUID, account, catalog, equipment, freshDb, workOrder } from "@/lib/mantencion/client/__tests__/fixtures"
 import { buildRows, type WorkshopEntry } from "@/lib/mantencion/client/fleet-view"
 import { buildOtViews } from "@/lib/mantencion/client/ot-model"
 import type { StoredCatalog } from "@/lib/mantencion/client/types"
-import type { CatalogObservation, CatalogWorkOrder } from "@/lib/mantencion/contracts"
+import type { CatalogObservation, CatalogWorkOrder, MantCatalog } from "@/lib/mantencion/contracts"
 import { AppActionsProvider, AppDataProvider, TOAST_MS, type AppActions, type AppData } from "../app-context"
 import { Sheet } from "../dialog"
 import { ObservationSheet } from "../observation-sheet"
@@ -18,8 +18,8 @@ import { WorkshopSheet } from "../workshop-sheet"
 const USER = { id: "u-1", name: "Javier Roa" }
 const ASK = "¿Descartar lo que escribiste?"
 
-function stored(workOrders: CatalogWorkOrder[] = []): StoredCatalog {
-  return { userId: "u-1", etag: '"v1"', fetchedAt: "2026-10-28T12:00:00.000Z", catalog: { ...catalog("u-1", [equipment()]), workOrders }, others: null }
+function stored(workOrders: CatalogWorkOrder[] = [], ownWorkshops?: MantCatalog["ownWorkshops"]): StoredCatalog {
+  return { userId: "u-1", etag: '"v1"', fetchedAt: "2026-10-28T12:00:00.000Z", catalog: { ...catalog("u-1", [equipment()]), workOrders, ...(ownWorkshops ? { ownWorkshops } : {}) }, others: null }
 }
 
 function withApp(node: React.ReactNode, catalogStored: StoredCatalog = stored()) {
@@ -36,8 +36,8 @@ const tapBackdrop = () => fireEvent.click(backdrop())
 const pressEsc = () => fireEvent.keyDown(document, { key: "Escape" })
 const asking = () => screen.queryByRole("alertdialog", { name: ASK })
 
-function openOt(order: CatalogWorkOrder, onClose = vi.fn()) {
-  const base = stored([order])
+function openOt(order: CatalogWorkOrder, onClose = vi.fn(), ownWorkshops?: MantCatalog["ownWorkshops"]) {
+  const base = stored([order], ownWorkshops)
   const view = buildOtViews(base.catalog, [], USER).mine[0]!
   withApp(<OtSheet view={view} onClose={onClose} onRegister={() => {}} />, base)
   return onClose
@@ -166,10 +166,40 @@ describe("cada hoja con formulario avisa cuando hay algo escrito", () => {
 
     const again = openOt(workOrder())
     fireEvent.click(screen.getByRole("button", { name: "Registrar ingreso a taller" }))
-    fireEvent.click(screen.getByRole("button", { name: "Interno" }))
+    fireEvent.click(screen.getByRole("button", { name: "Propio" }))
     tapBackdrop()
     expect(asking()).toBeTruthy()
     expect(again).not.toHaveBeenCalled()
+  })
+
+  it("OtEntryForm: abrir la hoja no preselecciona nada (cierra directo); la preselección nace de tocar «Propio», que ya es el cambio", () => {
+    // Abrir la hoja no preselecciona nada: el select de talleres propios ni existe hasta tocar «Propio», y el fondo cierra directo.
+    const onClose = openOt(workOrder(), vi.fn(), OWN_WORKSHOPS)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar ingreso a taller" }))
+    expect(screen.queryByLabelText("Taller propio")).toBeNull()
+    tapBackdrop()
+    expect(onClose).toHaveBeenCalledTimes(1)
+    cleanup()
+    document.body.innerHTML = '<div id="mant-content"></div><div id="mant-modals"></div>'
+
+    // Al tocar «Propio» queda elegido el taller de la faena de la OT (Biodiversa): ése es el cambio, y pregunta una sola vez.
+    const again = openOt(workOrder(), vi.fn(), OWN_WORKSHOPS)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar ingreso a taller" }))
+    fireEvent.click(screen.getByRole("button", { name: "Propio" }))
+    expect((screen.getByLabelText("Taller propio") as HTMLSelectElement).value).toBe("wp-bio")
+    tapBackdrop()
+    expect(asking()).toBeTruthy()
+    expect(again).not.toHaveBeenCalled()
+  })
+
+  it("OtEntryForm: con «Sin taller (en la faena)» preseleccionado (faena sin taller propio) la hoja también pregunta al cerrar", () => {
+    const onClose = openOt(workOrder(), vi.fn())
+    fireEvent.click(screen.getByRole("button", { name: "Registrar ingreso a taller" }))
+    fireEvent.click(screen.getByRole("button", { name: "Propio" }))
+    expect((screen.getByLabelText("Taller propio") as HTMLSelectElement).selectedOptions[0]?.textContent).toBe("Sin taller (en la faena)")
+    pressEsc()
+    expect(asking()).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it("Cambiar entrega estimada: escribir el motivo pregunta", () => {

@@ -388,6 +388,17 @@ describe("registro correctivo", () => {
       const refused = failure(await createRecord(await corrective(IDS.mecBio, { executor: { kind: "otro_mecanico", userId } }), ctx))
       expect(refused).toMatchObject({ code: "rejected", field: "executor" })
     }
+
+    // Un taller PROPIO (2026-12-17) no puede figurar como «taller externo»: se rechaza limpio, con el mensaje de «no
+    // disponible», en vez de chocar con la FK compuesta de `mant_records` (500).
+    await testDb.insert(schema.mantWorkshops).values({ id: "ws-propio-sync", name: "Taller Propio Sync", nameKey: "taller propio sync", kind: "interno" })
+    try {
+      const ownAsExternal = failure(await createRecord(await corrective(IDS.mecBio, { executor: { kind: "externo", workshopId: "ws-propio-sync" } }), ctx))
+      expect(ownAsExternal).toMatchObject({ code: "rejected", field: "executor" })
+      expect(ownAsExternal.message).toContain("El taller externo ya no está disponible")
+    } finally {
+      await testDb.delete(schema.mantWorkshops).where(eq(schema.mantWorkshops.id, "ws-propio-sync"))
+    }
   })
 
   it("en taller exige fecha de ingreso no futura, y un catálogo desconocido se rechaza", async () => {

@@ -21,10 +21,11 @@ import { FORMS_CUTOVER_DATE, FORMS_LAST_COUNTED_DATE } from "@/lib/mantencion/fo
 import { plural } from "@/lib/mantencion/format"
 import {
   HISTORY_PAGE_SIZE, HISTORY_PATH, buildWorkMatrix, countByType, filterHistoryRows, historyHref, historyMonths, parseHistoryParams,
-  sortHistoryRows, type HistoryParams,
+  sortHistoryRows, withKnownOwnWorkshop, type HistoryParams,
 } from "@/lib/mantencion/history-view"
 import { resolvePagination } from "@/lib/pagination"
 import { equipmentScope, viewerFromSession } from "@/lib/services/mantencion/access"
+import { listOwnWorkshops } from "@/lib/services/mantencion/catalogs"
 import { resolveHistoricalWorksiteFilter, countHistoricalPending } from "@/lib/services/mantencion/historical-import"
 import { loadHistoryWorksites } from "@/lib/services/mantencion/history-options"
 import { loadMaintenanceHistory, resolvePanelEquipmentInScope, summarizeMaintenanceWork } from "@/lib/services/mantencion/maintenance-work"
@@ -120,8 +121,10 @@ export default async function MaintenanceHistoryPage({ searchParams }: { searchP
 
   // Una faena fuera del alcance (o inventada en la URL) no se pasa al cargador: se trata como «sin filtro», igual que en el Panel.
   const worksite = await resolveHistoricalWorksiteFilter(viewer, params.worksiteId || undefined)
-  const [worksites, loaded, vehicle] = await Promise.all([
+  const [worksites, ownWorkshops, loaded, vehicle] = await Promise.all([
     loadHistoryWorksites(viewer),
+    // «Hecho por» ofrece cada taller propio, también los desactivados: lo ya registrado en ellos se sigue pudiendo filtrar.
+    listOwnWorkshops({ includeInactive: true }),
     loadMaintenanceHistory(viewer, {
       from: params.from,
       to: params.to,
@@ -132,7 +135,8 @@ export default async function MaintenanceHistoryPage({ searchParams }: { searchP
     // El rótulo del equipo sale de su id, no de las filas cargadas: un equipo sin trabajos en el período también se nombra (UI-HIS-16).
     resolvePanelEquipmentInScope(viewer, params.vehicleId || undefined),
   ])
-  const effective: HistoryParams = worksite || !params.worksiteId ? params : { ...params, worksiteId: "" }
+  // Igual con un taller propio que el catálogo no conoce (`?taller=<id>` inventado): cuenta como «sin filtro».
+  const effective: HistoryParams = withKnownOwnWorkshop(worksite || !params.worksiteId ? params : { ...params, worksiteId: "" }, ownWorkshops)
   const filtered = filterHistoryRows(loaded.rows, effective)
   const typeCounts = countByType(filterHistoryRows(loaded.rows, effective, "type"))
   const allTypes = typeCounts.correctiva + typeCounts.preventiva + typeCounts.predictiva + typeCounts.sin_clasificar
@@ -152,7 +156,7 @@ export default async function MaintenanceHistoryPage({ searchParams }: { searchP
   const summary = filtered.length > 0
     ? summarizeMaintenanceWork(filtered, { from: effective.from, to: effective.to, chart: { from: `${months[0]}-01`, to: effective.to, granularity: "month" }, today })
     : null
-  const hasFilters = Boolean(effective.q || effective.vehicleId || effective.worksiteId || effective.source || effective.type || effective.workshop || effective.specialty)
+  const hasFilters = Boolean(effective.q || effective.vehicleId || effective.worksiteId || effective.source || effective.type || effective.workshop || effective.ownWorkshopId || effective.specialty)
   // Hasta el corte, los registros firmados cuentan desde el 01-12-2026: un período que empieza antes no lo muestra todo (UI-HIS-15).
   const showCutoverNotice = effective.view !== "formularios" && effective.from < FORMS_CUTOVER_DATE
   const recordsHref = effective.vehicleId ? `/mantencion/registros?equipo=${encodeURIComponent(effective.vehicleId)}` : "/mantencion/registros"
@@ -168,6 +172,7 @@ export default async function MaintenanceHistoryPage({ searchParams }: { searchP
       )}
       <HistoryFilters
         worksites={worksites}
+        ownWorkshops={ownWorkshops}
         state={{
           period: effective.period,
           from: effective.from,

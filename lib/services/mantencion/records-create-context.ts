@@ -177,7 +177,11 @@ export interface CatalogNames {
   drivers: Map<string, string>
 }
 
-/** Nombres de los catálogos citados, sólo de filas ACTIVAS: un id inactivo o inexistente simplemente no aparece. */
+/**
+ * Nombres de los catálogos citados, sólo de filas ACTIVAS: un id inactivo o inexistente simplemente no aparece. Los talleres
+ * son los de quien hizo el trabajo, que es EXTERNO: un taller propio (2026-12-17) tampoco aparece y la correctiva se rechaza
+ * con el mismo mensaje de «no disponible» en vez de chocar con la FK compuesta de `mant_records`.
+ */
 export async function loadCatalogNames(
   tx: Tx,
   ids: { workTypes: string[]; oils: string[]; workshops: string[]; drivers: string[] },
@@ -194,7 +198,7 @@ export async function loadCatalogNames(
       : none,
     ids.workshops.length
       ? tx.select({ id: mantWorkshops.id, name: mantWorkshops.name }).from(mantWorkshops)
-        .where(and(inArray(mantWorkshops.id, ids.workshops), eq(mantWorkshops.isActive, true)))
+        .where(and(inArray(mantWorkshops.id, ids.workshops), eq(mantWorkshops.isActive, true), eq(mantWorkshops.kind, "externo")))
       : none,
     ids.drivers.length
       ? tx.select({ id: mantDrivers.id, name: mantDrivers.name }).from(mantDrivers)

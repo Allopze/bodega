@@ -31,6 +31,12 @@ export interface CatalogWorkOrder {
   currentWorksiteName?: string | null
   /** El equipo está hoy en una faena que no es del mecánico (sólo un aviso; puede trabajarla igual). Mide la faena ACTUAL (UI-APP-12). */
   outOfWorksite: boolean
+  /**
+   * Faena donde se ejecuta la OT si no es la de imputación (un taller de otra faena); null = la de imputación. El ingreso la usa
+   * para preseleccionar el taller propio y avisar si el elegido es de otra faena (2026-12-17). Opcionales: formato < 18 no los trae.
+   */
+  executionWorksiteId?: string | null
+  executionWorksiteName?: string | null
   repair: boolean
   maintenance: boolean
   requestDate: string

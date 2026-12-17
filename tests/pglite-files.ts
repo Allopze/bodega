@@ -57,6 +57,8 @@ export const pgliteTestFiles = [
   "db/__tests__/purchase-credit-note-constraints.test.ts",
   // COM-002: el CHECK que impide declarar un medidor reemplazado sin motivo.
   "db/__tests__/fuel-load-meter-replacement-constraints.test.ts",
+  // Talleres propios (0432): tipo y faena del taller, y FK compuestas desde la OT y la correctiva.
+  "db/__tests__/mant-workshops-kind-constraints.test.ts",
   "db/__tests__/container-subject-constraints.test.ts",
   "lib/services/billing/__tests__/sync-integration.test.ts",
   "lib/services/billing/__tests__/queries-scope.test.ts",

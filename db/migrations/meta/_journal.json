@@ -3025,6 +3025,13 @@
       "when": 1797391275061,
       "tag": "0431_onway_alert_content_hash",
       "breakpoints": true
+    },
+    {
+      "idx": 432,
+      "version": "7",
+      "when": 1797519651865,
+      "tag": "0432_mant_talleres_propios",
+      "breakpoints": true
     }
   ]
 }

@@ -119,6 +119,14 @@ export const mantRecords = pgTable("mant_records", {
     OR (${table.executorKind} = 'otro_mecanico' AND ${table.executorUserId} IS NOT NULL AND ${table.executorWorkshopId} IS NULL)
     OR (${table.executorKind} = 'externo' AND ${table.executorWorkshopId} IS NOT NULL AND ${table.executorUserId} IS NULL)
   `),
+  // El taller de quien hizo el trabajo es EXTERNO: con el check de arriba, `executor_kind` vale 'externo' siempre que
+  // hay taller, y la FK compuesta exige que el taller sea de ese tipo (un taller propio no puede figurar como ejecutor
+  // externo, 2026-12-17). Sin taller (MATCH SIMPLE) no se comprueba.
+  foreignKey({
+    columns: [table.executorWorkshopId, table.executorKind],
+    foreignColumns: [mantWorkshops.id, mantWorkshops.kind],
+    name: "mant_records_executor_workshop_kind_fk",
+  }).onDelete("restrict"),
   check("mant_records_preventive_complete", sql`
     ${table.kind} <> 'P' OR (
       ${table.scheduleVersion} IS NOT NULL AND ${table.scheduleNameSnapshot} IS NOT NULL

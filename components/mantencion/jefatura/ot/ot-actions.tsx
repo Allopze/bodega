@@ -15,7 +15,7 @@ import type { MantUnit } from "@/lib/mantencion/types"
 import type { MechanicOption } from "./ot-action-dialogs/mechanic-picker"
 import type { OtStatus, OtTransition } from "@/lib/mantencion/work-order-states"
 import type { WorkOrderRecordForm } from "@/lib/services/mantencion/web-record"
-import type { WorkOrderDetail, WorkOrderItemDetail } from "@/lib/services/mantencion/work-orders/types"
+import type { WorkOrderDetail, WorkOrderEntryCatalogs, WorkOrderItemDetail } from "@/lib/services/mantencion/work-orders/types"
 import type { WorkOrderAvailablePart } from "@/lib/services/mantencion/parts/types"
 import { toast } from "@/lib/toast"
 import { reservedUnusedText, type ReservedUnusedNotice } from "../notas-pedido/reserved-unused"
@@ -50,8 +50,13 @@ export interface OtActionsProps {
   mechanics: MechanicOption[] | null
   /** Faena actual del equipo: en «Asignar», sus mecánicos van primero. Sin ella, la faena de la OT. */
   equipmentWorksite?: { id: string; name: string }
-  /** Sólo se carga cuando se puede registrar o corregir el ingreso. */
-  entryCatalogs: { workshops: Array<{ id: string; name: string }>; drivers: Array<{ id: string; name: string }> } | null
+  /**
+   * Faena donde se ejecuta la OT (la de ejecución si la hay, si no la de la OT): «Registrar ingreso» preselecciona su taller
+   * propio y avisa si el elegido es de otra faena. Sin ella, la faena de la OT. No confundir con `executionWorksites`, la lista.
+   */
+  executionWorksite?: { id: string; name: string }
+  /** Sólo se carga cuando se puede registrar o corregir el ingreso: talleres externos y propios (con su faena) y conductores. */
+  entryCatalogs: WorkOrderEntryCatalogs | null
   /**
    * Las lecturas del equipo, para que «Registrar ingreso» diga la última y valide la que se escribe como la app. Se
    * carga con `entryCatalogs`; `null` si no se pudo cargar (el diálogo igual lee bien el número, sin compararlo).
@@ -352,7 +357,15 @@ export function OtActions(props: OtActionsProps) {
         />
       )}
       {dialog === "entry" && props.entryCatalogs && (
-        <EntryDialog {...dialogProps} unit={props.unit} entry={props.entry} catalogs={props.entryCatalogs} correcting={!!props.entry} readings={props.entryReadings ?? null} />
+        <EntryDialog
+          {...dialogProps}
+          unit={props.unit}
+          entry={props.entry}
+          catalogs={props.entryCatalogs}
+          executionWorksite={props.executionWorksite ?? { id: props.request.worksiteId, name: props.request.worksiteName }}
+          correcting={!!props.entry}
+          readings={props.entryReadings ?? null}
+        />
       )}
       {dialog === "estimate" && <EstimateDialog {...dialogProps} current={props.estimatedDeliveryDate} />}
       {dialog === "items" && <ItemsDialog {...dialogProps} items={props.items} />}

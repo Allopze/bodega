@@ -2,6 +2,7 @@ import type { ActionType, ActionTypeOrUnknown, Specialty } from "@/lib/mantencio
 import type { PendingNoteLine } from "@/lib/mantencion/parts-notes-closure"
 import type { PartsWait } from "@/lib/mantencion/parts-wait"
 import type { MantUnit } from "@/lib/mantencion/types"
+import type { OwnWorkshopOption } from "@/lib/mantencion/workshops"
 import type {
   OtEventType,
   OtItemDone,
@@ -282,4 +283,24 @@ export interface SystemWorkOrderInput {
    * crea una segunda OT. Sin él (un hallazgo de inspección) la OT no lleva clave de cliente.
    */
   clientRequestId?: string | null
+}
+
+/**
+ * Catálogos del formulario de «Ingreso a taller» en el PC (2026-12-17): los talleres EXTERNOS activos, los PROPIOS que se
+ * ofrecen (activos y de una faena activa o sueltos), con su faena (para preseleccionar el de la faena y avisar si el elegido
+ * es de otra), y los conductores/operadores.
+ */
+export interface WorkOrderEntryCatalogs {
+  workshops: Array<{ id: string; name: string }>
+  ownWorkshops: OwnWorkshopOption[]
+  /**
+   * El taller propio del ingreso que se corrige cuando YA NO se ofrece (no está en `ownWorkshops`), con su faena: el diálogo
+   * lo muestra elegido, con el motivo, y avisa si es de otra faena. No se ofrece a otros ingresos. Ausente si no hay
+   * corrección o si se sigue ofreciendo.
+   */
+  currentOwnWorkshop?: (OwnWorkshopOption & {
+    /** Por qué ya no se ofrece: se desactivó o su faena cerró. Sin él, el diálogo dice «inactivo». */
+    unavailable?: "inactivo" | "faena cerrada"
+  }) | null
+  drivers: Array<{ id: string; name: string }>
 }
