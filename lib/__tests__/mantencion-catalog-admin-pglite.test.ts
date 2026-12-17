@@ -421,6 +421,30 @@ describe("talleres · filas de la administración", () => {
   })
 })
 
+describe("talleres · faena cerrada", () => {
+  it("un taller propio cuya faena cerró deja de ofrecerse aunque siga activo; la administración lo marca; suelto, vuelve", async () => {
+    // Una faena cerrada no recibe talleres nuevos: el taller se crea con la faena abierta y la faena cierra después.
+    await testDb.insert(schema.worksites).values({ id: "ws-cat-cierra", name: "Faena que cierra", code: "FN-CCI", isActive: true })
+    const own = await createWorkshop("Taller De Faena Que Cierra", "interno", "ws-cat-cierra")
+    const loose = await createWorkshop("Taller Suelto Ofrecido", "interno")
+    expect((await listOwnWorkshops()).map((entry) => entry.id)).toEqual(expect.arrayContaining([own, loose]))
+
+    await testDb.update(schema.worksites).set({ isActive: false }).where(eq(schema.worksites.id, "ws-cat-cierra"))
+    const offered = (await listOwnWorkshops()).map((entry) => entry.id)
+    expect(offered).not.toContain(own)
+    expect(offered).toContain(loose)
+    // Para filtrar lo ya registrado sigue estando, con la faena marcada como cerrada.
+    expect((await listOwnWorkshops({ includeInactive: true })).find((entry) => entry.id === own))
+      .toMatchObject({ isActive: true, worksiteId: "ws-cat-cierra", worksiteName: "Faena que cierra", worksiteIsActive: false })
+    expect(await workshopRows(own)).toMatchObject({ isActive: true, worksiteName: "Faena que cierra", worksiteIsActive: false })
+    expect(await workshopRows(loose)).toMatchObject({ worksiteId: null, worksiteIsActive: null })
+
+    // La jefatura lo deja suelto (la faena sin cambios no se le exige activa): se vuelve a ofrecer.
+    expect(await updateWorkshopEntry({ id: own, name: "Taller De Faena Que Cierra", worksiteId: null, actor })).toMatchObject({ ok: true })
+    expect((await listOwnWorkshops()).map((entry) => entry.id)).toContain(own)
+  })
+})
+
 describe("talleres · edición (nombre, faena y tipo en una transacción)", () => {
   it("cambia nombre y faena a la vez y audita el antes y el después", async () => {
     const id = await createWorkshop("Taller Edit Uno", "interno", "ws-cat")

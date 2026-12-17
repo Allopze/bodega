@@ -286,16 +286,21 @@ export interface SystemWorkOrderInput {
 }
 
 /**
- * Catálogos del formulario de «Ingreso a taller» en el PC (2026-12-17): los talleres EXTERNOS activos, los PROPIOS activos
- * con su faena (para preseleccionar el de la faena y avisar si el elegido es de otra) y los conductores/operadores.
+ * Catálogos del formulario de «Ingreso a taller» en el PC (2026-12-17): los talleres EXTERNOS activos, los PROPIOS que se
+ * ofrecen (activos y de una faena activa o sueltos), con su faena (para preseleccionar el de la faena y avisar si el elegido
+ * es de otra), y los conductores/operadores.
  */
 export interface WorkOrderEntryCatalogs {
   workshops: Array<{ id: string; name: string }>
   ownWorkshops: OwnWorkshopOption[]
   /**
-   * El taller propio del ingreso que se corrige cuando YA NO está activo (no está en `ownWorkshops`), con su faena: el diálogo
-   * lo muestra elegido y avisa si es de otra faena. No se ofrece a otros ingresos. Ausente si no hay corrección o si sigue activo.
+   * El taller propio del ingreso que se corrige cuando YA NO se ofrece (no está en `ownWorkshops`), con su faena: el diálogo
+   * lo muestra elegido, con el motivo, y avisa si es de otra faena. No se ofrece a otros ingresos. Ausente si no hay
+   * corrección o si se sigue ofreciendo.
    */
-  currentOwnWorkshop?: OwnWorkshopOption | null
+  currentOwnWorkshop?: (OwnWorkshopOption & {
+    /** Por qué ya no se ofrece: se desactivó o su faena cerró. Sin él, el diálogo dice «inactivo». */
+    unavailable?: "inactivo" | "faena cerrada"
+  }) | null
   drivers: Array<{ id: string; name: string }>
 }

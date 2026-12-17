@@ -8,7 +8,7 @@ import { nanoid } from "@/lib/id"
 import {
   OT_ITEM_KIND_LABELS, OT_STATUS_LABELS, type OtEventType, type OtItemKind, type OtStatus, type OtWorkshopKind,
 } from "@/lib/mantencion/work-order-states"
-import { WORKSHOP_KIND_LABELS, workshopDisplayName } from "@/lib/mantencion/workshops"
+import { UNASSIGNED_OWN_WORKSHOP_LABEL, WORKSHOP_KIND_LABELS, workshopDisplayName } from "@/lib/mantencion/workshops"
 import { EXCEL_DATE_FORMAT, EXCEL_DATETIME_FORMAT, excelDateTime, excelPlainDate } from "@/lib/reports/excel-dates"
 import { buildXlsxBuffer } from "@/lib/reports/export-module/excel-builder"
 import type { ReportCell, ReportData, ReportSheet } from "@/lib/reports/export-module/types"
@@ -105,9 +105,13 @@ export async function exportWorkOrders(input: {
     assignedToName ?? "",
     ot.repairDescription ?? "",
     ot.observations ?? "",
-    // «Propio» / «Externo» (2026-12-17); «Nombre del taller» vacío si el ingreso fue propio sin taller del catálogo.
+    // «Propio» / «Externo» (2026-12-17); «Nombre del taller» dice «Sin taller asignado» si el ingreso fue propio sin taller del
+    // catálogo, como la ficha (nunca el texto de relleno «Taller interno»). Sin ingreso, las dos vacías.
     ot.workshopKind ? WORKSHOP_KIND_LABELS[ot.workshopKind as OtWorkshopKind] : "",
-    ot.workshopKind ? workshopDisplayName({ workshopKind: ot.workshopKind as OtWorkshopKind, workshopId: ot.workshopId, workshopName: ot.workshopName }) ?? "" : "",
+    ot.workshopKind
+      ? workshopDisplayName({ workshopKind: ot.workshopKind as OtWorkshopKind, workshopId: ot.workshopId, workshopName: ot.workshopName })
+        ?? (ot.workshopKind === "interno" ? UNASSIGNED_OWN_WORKSHOP_LABEL : "")
+      : "",
     ot.workshopManagerName ?? "",
     ot.operatorName ?? "",
     excelDateTime(ot.workshopEntryAt),

@@ -172,6 +172,20 @@ describe("talleres: la tabla", () => {
     expect(tableRow("Taller Antiguo").getByText("Biodiversa")).toBeTruthy()
   })
 
+  it("un propio cuya faena cerró muestra su faena con la marca «Faena cerrada»; los demás no la llevan", () => {
+    renderWorkshops([
+      ...WORKSHOP_ROWS,
+      { id: "w5", name: "Taller Pacífico", isActive: true, usage: 1, usageText: "1 OT", kind: "interno", worksiteId: "ws-pac", worksiteName: "Pacífico", worksiteIsActive: false },
+    ])
+    const closed = tableRow("Taller Pacífico")
+    expect(closed.getByText("Pacífico")).toBeTruthy()
+    expect(closed.getByText("Faena cerrada")).toBeTruthy()
+    expect(closed.getByText("Activa")).toBeTruthy()
+    for (const name of ["Taller Cholguán", "Taller Suelto", "Maestranza Melo", "Taller Antiguo"]) {
+      expect(tableRow(name).queryByText("Faena cerrada")).toBeNull()
+    }
+  })
+
   it("la fila de un taller ofrece «Editar» (no «Renombrar») y conserva Desactivar / Activar", () => {
     renderWorkshops()
     expect(tableRow("Taller Cholguán").getByRole("button", { name: "Editar «Taller Cholguán»" })).toBeTruthy()

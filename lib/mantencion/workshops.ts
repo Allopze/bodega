@@ -19,6 +19,9 @@ export const NO_OWN_WORKSHOP_LABEL = "Sin taller (en la faena)"
  */
 export const UNASSIGNED_OWN_WORKSHOP_NAME = "Taller interno"
 
+/** Cómo se muestra un ingreso propio sin taller del catálogo (ficha, impresión y Excel de OT). */
+export const UNASSIGNED_OWN_WORKSHOP_LABEL = "Sin taller asignado"
+
 /** Un taller propio tal como lo ofrecen los formularios. */
 export interface OwnWorkshopOption {
   id: string
@@ -56,7 +59,7 @@ export function workshopSummary(entry: WorkshopEntryLike): string {
   const label = WORKSHOP_KIND_LABELS[entry.workshopKind]
   const name = workshopDisplayName(entry)
   if (name) return `${label} · ${name}`
-  return entry.workshopKind === "interno" ? `${label} · sin taller asignado` : label
+  return entry.workshopKind === "interno" ? `${label} · ${UNASSIGNED_OWN_WORKSHOP_LABEL.toLowerCase()}` : label
 }
 
 /**

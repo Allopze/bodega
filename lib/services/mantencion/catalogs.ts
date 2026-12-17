@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm"
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
 import { fuelEquipmentTypes, mantBrands, mantDrivers, mantOils, mantWorkTypes, mantWorkshops, workers, worksites } from "@/db/schema"
 import { nanoid } from "@/lib/id"
@@ -85,13 +85,26 @@ export interface OwnWorkshopEntry {
   isActive: boolean
   worksiteId: string | null
   worksiteName: string | null
+  /** Si su faena sigue activa; `null` en un taller suelto. */
+  worksiteIsActive: boolean | null
 }
 
 /**
- * Talleres propios de Chome (`kind = 'interno'`, 2026-12-17), en el orden del catálogo. Sin `includeInactive`, sólo los
- * activos: los que se ofrecen al registrar un ingreso. Con él, también los desactivados (para filtrar lo ya registrado).
+ * Si un taller propio se ofrece al registrar un ingreso: activo y, si tiene faena, con la faena activa. El de una faena que
+ * cerró deja de ofrecerse aunque nadie lo haya desactivado; Catálogos lo marca para que la jefatura lo desactive o lo deje
+ * suelto.
+ */
+export function isOwnWorkshopOffered(entry: Pick<OwnWorkshopEntry, "isActive" | "worksiteId" | "worksiteIsActive">): boolean {
+  return entry.isActive && (entry.worksiteId === null || entry.worksiteIsActive === true)
+}
+
+/**
+ * Talleres propios de Chome (`kind = 'interno'`, 2026-12-17), en el orden del catálogo. Sin `includeInactive`, sólo los que
+ * se ofrecen al registrar un ingreso (`isOwnWorkshopOffered`). Con él, todos: también los desactivados y los de faenas
+ * cerradas (para filtrar lo ya registrado).
  */
 export async function listOwnWorkshops(opts: { includeInactive?: boolean } = {}, client: Reader = db): Promise<OwnWorkshopEntry[]> {
+  const offered = and(eq(mantWorkshops.isActive, true), or(isNull(mantWorkshops.worksiteId), eq(worksites.isActive, true)))
   return client
     .select({
       id: mantWorkshops.id,
@@ -99,10 +112,11 @@ export async function listOwnWorkshops(opts: { includeInactive?: boolean } = {},
       isActive: mantWorkshops.isActive,
       worksiteId: mantWorkshops.worksiteId,
       worksiteName: worksites.name,
+      worksiteIsActive: worksites.isActive,
     })
     .from(mantWorkshops)
     .leftJoin(worksites, eq(worksites.id, mantWorkshops.worksiteId))
-    .where(and(eq(mantWorkshops.kind, "interno"), opts.includeInactive ? undefined : eq(mantWorkshops.isActive, true)))
+    .where(and(eq(mantWorkshops.kind, "interno"), opts.includeInactive ? undefined : offered))
     .orderBy(asc(mantWorkshops.sortOrder), asc(mantWorkshops.name))
 }
 

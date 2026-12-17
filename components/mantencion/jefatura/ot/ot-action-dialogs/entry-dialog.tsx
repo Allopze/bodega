@@ -88,12 +88,14 @@ export function EntryDialog({
   // La lectura no desactiva el botón: si no se entiende o choca, el motivo se dice junto al campo.
   const valid = !!entryAt && !!estimate && (workshopKind === "interno" || !!workshopId)
 
-  // Talleres propios a elegir: los activos y, al corregir, el que ya tenía el ingreso aunque se haya desactivado (para que se vea
-  // y se conserve). El servidor lo manda con su faena en `currentOwnWorkshop`, así que el aviso de otra faena también vale para
-  // él; si no llegó (catálogo sin él), queda sólo con el nombre guardado y sin aviso.
+  // Talleres propios a elegir: los que se ofrecen y, al corregir, el que ya tenía el ingreso aunque ya no se ofrezca (se
+  // desactivó o su faena cerró), para que se vea y se conserve. El servidor lo manda con su faena y el motivo en
+  // `currentOwnWorkshop`, así que el aviso de otra faena también vale para él; si no llegó (catálogo sin él), queda sólo con el
+  // nombre guardado, «inactivo» y sin aviso.
   const inactiveOwnId = entry?.workshopKind === "interno" && entry.workshopId && !catalogs.ownWorkshops.some((workshop) => workshop.id === entry.workshopId)
     ? entry.workshopId
     : null
+  const unavailableNote = (catalogs.currentOwnWorkshop?.id === inactiveOwnId && catalogs.currentOwnWorkshop?.unavailable) || "inactivo"
   const ownOptions = React.useMemo<OwnWorkshopOption[]>(() => {
     const options = [...catalogs.ownWorkshops]
     if (inactiveOwnId) {
@@ -171,7 +173,7 @@ export function EntryDialog({
                     id="ot-entry-own-workshop"
                     placeholder="Elige el taller propio"
                     options={[
-                      ...ownOptions.map((item) => ({ value: item.id, label: item.id === inactiveOwnId ? `${item.name} (inactivo)` : item.name })),
+                      ...ownOptions.map((item) => ({ value: item.id, label: item.id === inactiveOwnId ? `${item.name} (${unavailableNote})` : item.name })),
                       { value: NO_OWN_WORKSHOP, label: NO_OWN_WORKSHOP_LABEL },
                     ]}
                     value={ownWorkshopId}

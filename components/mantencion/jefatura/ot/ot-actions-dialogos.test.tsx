@@ -471,6 +471,22 @@ describe("OtActions: ingreso en un taller propio o externo (2026-12-17)", () => 
     expect(screen.queryByRole("option", { name: /Taller Antiguo/ })).toBeNull()
   })
 
+  it("al corregir con un taller propio cuya faena cerró, se rotula «(faena cerrada)», se conserva y avisa de la otra faena", async () => {
+    const base = props()
+    const withCurrent = {
+      entryCatalogs: {
+        ...base.entryCatalogs!,
+        currentOwnWorkshop: { id: "own-closed", name: "Taller Pacífico", worksiteId: "ws-closed", worksiteName: "Pacífico", unavailable: "faena cerrada" as const },
+      },
+    }
+    const dialog = await openCorrection({ workshopKind: "interno", workshopId: "own-closed", workshopName: "Taller Pacífico" }, withCurrent)
+    expect(own(dialog).textContent).toBe("Taller Pacífico (faena cerrada)")
+    expect(dialog.getByText(/^Taller Pacífico es de Pacífico y esta orden se ejecuta en Biodiversa\./)).toBeTruthy()
+    fireEvent.click(dialog.getByRole("button", { name: "Guardar corrección" }))
+    await waitFor(() => expect(actions.updateWorkOrderEntryAction).toHaveBeenCalled())
+    expect(saved()).toMatchObject({ workshopKind: "interno", workshopId: "own-closed" })
+  })
+
   it("corregir un ingreso propio sin taller muestra «Sin taller (en la faena)» y envía `workshopId: null`", async () => {
     const dialog = await openCorrection({ workshopKind: "interno", workshopId: null, workshopName: "Taller interno" })
     expect(own(dialog).textContent).toBe("Sin taller (en la faena)")

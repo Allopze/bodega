@@ -2,7 +2,7 @@ import { and, asc, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { fuelEquipmentTypes, fuelVehicles, mantEquipmentProfiles, worksites } from "@/db/schema"
 import { type MantViewer } from "../../access"
-import { listMantCatalogs, listOwnWorkshops } from "../../catalogs"
+import { isOwnWorkshopOffered, listMantCatalogs, listOwnWorkshops } from "../../catalogs"
 import { unitFromMeter } from "../../fleet"
 import { effectiveMeterSql } from "../../unit-sql"
 import { workOrderVisibility } from "../access"
@@ -97,23 +97,27 @@ export async function listWorksiteMechanics(viewer: MantViewer): Promise<Worksit
 }
 
 /**
- * Catálogos del formulario de ingreso: talleres EXTERNOS activos, talleres PROPIOS activos (con su faena, para preseleccionar
- * el de la faena de la OT y avisar si el elegido es de otra) y conductores/operadores.
+ * Catálogos del formulario de ingreso: talleres EXTERNOS activos, talleres PROPIOS que se ofrecen (activos y de una faena
+ * activa o sueltos; con su faena, para preseleccionar el de la faena de la OT y avisar si el elegido es de otra) y
+ * conductores/operadores.
  *
- * `currentWorkshopId`: el taller del ingreso que se va a corregir. Si es un taller propio que ya se desactivó, viaja aparte en
- * `currentOwnWorkshop`, con su faena, para que el diálogo lo muestre elegido y avise si es de otra faena; no entra a
- * `ownWorkshops`, así que no se ofrece a otros ingresos.
+ * `currentWorkshopId`: el taller del ingreso que se va a corregir. Si es un taller propio que ya no se ofrece (se desactivó o
+ * su faena cerró), viaja aparte en `currentOwnWorkshop`, con su faena y el motivo, para que el diálogo lo muestre elegido y
+ * avise si es de otra faena; no entra a `ownWorkshops`, así que no se ofrece a otros ingresos.
  */
 export async function loadWorkOrderEntryCatalogs(opts: { currentWorkshopId?: string | null } = {}): Promise<WorkOrderEntryCatalogs> {
   const currentWorkshopId = opts.currentWorkshopId || null
   const [catalogs, own] = await Promise.all([listMantCatalogs(), listOwnWorkshops({ includeInactive: currentWorkshopId !== null })])
   const brief = (entries: Array<{ id: string; name: string }>) => entries.map((entry) => ({ id: entry.id, name: entry.name }))
   const option = (workshop: (typeof own)[number]) => ({ id: workshop.id, name: workshop.name, worksiteId: workshop.worksiteId, worksiteName: workshop.worksiteName })
-  const current = currentWorkshopId ? own.find((workshop) => workshop.id === currentWorkshopId && !workshop.isActive) : undefined
+  const current = currentWorkshopId ? own.find((workshop) => workshop.id === currentWorkshopId && !isOwnWorkshopOffered(workshop)) : undefined
+  const currentOwnWorkshop: WorkOrderEntryCatalogs["currentOwnWorkshop"] = current
+    ? { ...option(current), unavailable: current.isActive ? "faena cerrada" : "inactivo" }
+    : undefined
   return {
     workshops: brief(catalogs.workshops),
-    ownWorkshops: own.filter((workshop) => workshop.isActive).map(option),
-    ...(current ? { currentOwnWorkshop: option(current) } : {}),
+    ownWorkshops: own.filter(isOwnWorkshopOffered).map(option),
+    ...(currentOwnWorkshop ? { currentOwnWorkshop } : {}),
     drivers: brief(catalogs.drivers),
   }
 }

@@ -1,6 +1,6 @@
-import { and, eq } from "drizzle-orm"
+import { and, eq, isNull, or } from "drizzle-orm"
 import type { Tx } from "@/db"
-import { mantDrivers, mantWorkshops } from "@/db/schema"
+import { mantDrivers, mantWorkshops, worksites } from "@/db/schema"
 import type { WorkOrderEntryPayload } from "@/lib/mantencion/contracts"
 import { checkReading } from "@/lib/mantencion/readings"
 import type { MantReading, MantUnit } from "@/lib/mantencion/types"
@@ -117,10 +117,18 @@ async function resolveWorkshop(
   if (previous && previous.workshopKind === kind && previous.workshopId === workshopId && previous.workshopName) {
     return { id: workshopId, name: previous.workshopName }
   }
+  // Un taller elegido de nuevo tiene que estar activo y, si es propio de una faena, con la faena activa: lo mismo que ofrecen
+  // los formularios (`isOwnWorkshopOffered`), para que un teléfono con el catálogo viejo no elija el de una faena que cerró.
   const [workshop] = await tx
     .select({ id: mantWorkshops.id, name: mantWorkshops.name })
     .from(mantWorkshops)
-    .where(and(eq(mantWorkshops.id, workshopId), eq(mantWorkshops.kind, kind), eq(mantWorkshops.isActive, true)))
+    .leftJoin(worksites, eq(worksites.id, mantWorkshops.worksiteId))
+    .where(and(
+      eq(mantWorkshops.id, workshopId),
+      eq(mantWorkshops.kind, kind),
+      eq(mantWorkshops.isActive, true),
+      or(isNull(mantWorkshops.worksiteId), eq(worksites.isActive, true)),
+    ))
     .limit(1)
   if (!workshop) {
     const which = kind === "interno" ? "Ese taller propio" : "Ese taller"

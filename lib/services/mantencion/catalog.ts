@@ -265,7 +265,8 @@ export async function buildCatalog(
   const [fleet, catalogs, ownWorkshops, scheduleRows, mechanics, myRecords, observations, workOrderLists, ownRequests, correctionSeeds, ownPartsNotes, partsCostCenters, spareParts] = await Promise.all([
     loadFleet({ scope: places.scope, includeRetired: false }),
     listMantCatalogs(),
-    // Talleres PROPIOS activos con su faena (formato 18): `workshops` trae sólo los externos.
+    // Talleres PROPIOS que se ofrecen (activos, de una faena activa o sueltos), con su faena (formato 18): `workshops` trae
+    // sólo los externos.
     listOwnWorkshops(),
     db.select({ id: mantSchedules.id }).from(mantSchedules).where(isNull(mantSchedules.deletedAt)),
     findAppUsers(db, places.scope === "all" ? {} : { worksiteIds: places.mine.map((row) => row.id) }),

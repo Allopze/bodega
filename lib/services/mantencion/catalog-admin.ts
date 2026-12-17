@@ -50,6 +50,8 @@ export interface CatalogAdminRow {
   worksiteId?: string | null
   /** Sólo en los talleres: el nombre de esa faena. */
   worksiteName?: string | null
+  /** Sólo en los talleres propios con faena: si esa faena sigue activa (`false` = cerró; el taller ya no se ofrece). */
+  worksiteIsActive?: boolean | null
 }
 
 type UsageSource = { table: AnyPgTable; column: AnyPgColumn; singular: string; plural: string }
@@ -91,7 +93,7 @@ async function countByReference(client: Pick<Tx, "select">, source: UsageSource)
 export async function listCatalogAdminRows(key: MantCatalogKey): Promise<CatalogAdminRow[]> {
   const table = catalogTable(key)
   // Los talleres traen además su tipo y su faena (los propios; un externo nunca la lleva).
-  const entries: Array<Pick<CatalogAdminRow, "id" | "name" | "isActive" | "kind" | "worksiteId" | "worksiteName">> = key === "workshops"
+  const entries: Array<Pick<CatalogAdminRow, "id" | "name" | "isActive" | "kind" | "worksiteId" | "worksiteName" | "worksiteIsActive">> = key === "workshops"
     ? (await db
       .select({
         id: mantWorkshops.id,
@@ -100,6 +102,7 @@ export async function listCatalogAdminRows(key: MantCatalogKey): Promise<Catalog
         kind: mantWorkshops.kind,
         worksiteId: mantWorkshops.worksiteId,
         worksiteName: worksites.name,
+        worksiteIsActive: worksites.isActive,
       })
       .from(mantWorkshops)
       .leftJoin(worksites, eq(worksites.id, mantWorkshops.worksiteId))

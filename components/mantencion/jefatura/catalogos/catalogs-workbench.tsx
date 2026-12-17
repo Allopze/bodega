@@ -33,6 +33,16 @@ function worksiteText(row: Row): string {
   return row.worksiteName ?? "Sin faena"
 }
 
+/**
+ * Un taller propio cuya faena cerró: ya no se ofrece en los ingresos aunque siga activo. Se marca para que la jefatura lo
+ * desactive o lo deje suelto (editándolo).
+ */
+function worksiteClosed(row: Row): boolean {
+  return row.kind === "interno" && !!row.worksiteId && row.worksiteIsActive === false
+}
+
+const WORKSITE_CLOSED_BADGE = <Badge variant="warning">Faena cerrada</Badge>
+
 function columnsFor(catalog: MantCatalogKey): ColumnDef[] {
   const columns: ColumnDef[] = [{ key: "name", label: "Nombre", sortable: true }]
   // Los talleres dicen si son propios o externos y, los propios, en qué faena están (o que son sueltos).
@@ -162,7 +172,13 @@ export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true, works
                 <TableRow key={row.id}>
                   <TableCell className={row.isActive ? "font-medium" : "font-medium text-[var(--color-text-muted)]"}>{row.name}</TableCell>
                   {isWorkshops && <TableCell>{row.kind ? WORKSHOP_KIND_LABELS[row.kind] : "—"}</TableCell>}
-                  {isWorkshops && <TableCell className={row.kind === "interno" && row.worksiteName ? undefined : "text-[var(--color-text-muted)]"}>{worksiteText(row)}</TableCell>}
+                  {isWorkshops && (
+                    <TableCell className={row.kind === "interno" && row.worksiteName ? undefined : "text-[var(--color-text-muted)]"}>
+                      {worksiteClosed(row)
+                        ? <span className="inline-flex flex-wrap items-center gap-1.5">{worksiteText(row)}{WORKSITE_CLOSED_BADGE}</span>
+                        : worksiteText(row)}
+                    </TableCell>
+                  )}
                   <TableCell>{row.isActive ? <Badge variant="success">Activa</Badge> : <Badge variant="neutral">Inactiva</Badge>}</TableCell>
                   {row.usage !== null && <TableCell><UsageText row={row} /></TableCell>}
                   <TableCell>{rowActions(row)}</TableCell>
@@ -178,8 +194,9 @@ export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true, works
                     {row.isActive ? <Badge variant="success">Activa</Badge> : <Badge variant="neutral">Inactiva</Badge>}
                   </div>
                   {isWorkshops && row.kind && (
-                    <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-                      {WORKSHOP_KIND_LABELS[row.kind]}{row.kind === "interno" ? ` · ${worksiteText(row)}` : ""}
+                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[var(--color-text-muted)]">
+                      <span>{WORKSHOP_KIND_LABELS[row.kind]}{row.kind === "interno" ? ` · ${worksiteText(row)}` : ""}</span>
+                      {worksiteClosed(row) && WORKSITE_CLOSED_BADGE}
                     </p>
                   )}
                   {row.usage !== null && <p className="mt-1 text-xs text-[var(--color-text-muted)]"><UsageText row={row} /></p>}

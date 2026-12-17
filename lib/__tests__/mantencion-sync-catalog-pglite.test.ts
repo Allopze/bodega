@@ -545,6 +545,22 @@ describe("catálogo · talleres propios (formato 18, 2026-12-17)", () => {
     }
   })
 
+  it("el taller propio de una faena que cerró deja de bajar al teléfono, y el cierre cambia la versión del catálogo", async () => {
+    await testDb.insert(schema.mantWorkshops).values(workshop("wk-own-cierra", "Taller de faena que cierra", { worksiteId: EXTRA_SITE }))
+    try {
+      const open = (await fetchCatalog(IDS.mecBio)).body
+      expect(open.ownWorkshops?.map((entry) => entry.id)).toContain("wk-own-cierra")
+      // `setWorksiteActive` sella `updated_at` al cerrar la faena: el teléfono baja el catálogo nuevo.
+      await testDb.update(schema.worksites).set({ isActive: false, updatedAt: sql`now() + interval '1 minute'` }).where(eq(schema.worksites.id, EXTRA_SITE))
+      const closed = (await fetchCatalog(IDS.mecBio)).body
+      expect(closed.version).not.toBe(open.version)
+      expect(closed.ownWorkshops?.map((entry) => entry.id)).not.toContain("wk-own-cierra")
+      expect(closed.ownWorkshops?.map((entry) => entry.id)).toEqual(expect.arrayContaining([OWN_BIO, OWN_CHO, OWN_LOOSE]))
+    } finally {
+      await testDb.delete(schema.mantWorkshops).where(eq(schema.mantWorkshops.id, "wk-own-cierra"))
+    }
+  })
+
   it("las OT traen su faena de ejecución, y un ingreso propio sin taller baja sin el texto de relleno «Taller interno»", async () => {
     await testDb.insert(schema.mantWorkOrders).values([
       // Ingreso propio SIN taller: la base guarda el texto de relleno de siempre; el teléfono no debe verlo.
