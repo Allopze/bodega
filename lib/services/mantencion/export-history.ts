@@ -3,12 +3,16 @@ import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
 import { ACTION_TYPE_LABELS, SPECIALTY_LABELS, type Specialty } from "@/lib/mantencion/action-type"
 import { FORMS_CUTOVER_DATE, FORMS_LAST_COUNTED_DATE } from "@/lib/mantencion/forms-cutover"
-import { filterHistoryRows, HISTORY_MAX_ROWS, HISTORY_SOURCE_LABELS, historyReadingText, sortHistoryRows, type HistoryParams } from "@/lib/mantencion/history-view"
+import {
+  filterHistoryRows, HISTORY_MAX_ROWS, HISTORY_SOURCE_LABELS, historyReadingText, historyWorkshopLabel, sortHistoryRows, withKnownOwnWorkshop,
+  type HistoryParams,
+} from "@/lib/mantencion/history-view"
 import { EXCEL_DATE_FORMAT, excelPlainDate } from "@/lib/reports/excel-dates"
 import { buildXlsxBuffer } from "@/lib/reports/export-module/excel-builder"
 import type { ReportCell, ReportData } from "@/lib/reports/export-module/types"
 import { formatDate, todayInChile } from "@/lib/utils"
 import { viewerFromSession } from "./access"
+import { listOwnWorkshops } from "./catalogs"
 import { resolveHistoricalWorksiteFilter } from "./historical-import"
 import type { ExportOutcome } from "./export-records"
 import { loadMaintenanceHistory, resolvePanelEquipmentInScope, type MaintenanceHistoryRow } from "./maintenance-work"
@@ -22,7 +26,7 @@ import { loadMaintenanceHistory, resolvePanelEquipmentInScope, type MaintenanceH
 
 export const HISTORY_EXPORT_HEADERS = [
   "Fecha", "Equipo", "Faena", "Origen", "Referencia", "Nº de orden", "Tipo", "Trabajo", "Lectura", "Horas hombre",
-  "Ingreso a taller", "Salida de taller", "Días en taller", "En taller", "Taller externo", "Taller o ejecutor externo",
+  "Ingreso a taller", "Salida de taller", "Días en taller", "En taller", "Taller externo", "Taller o ejecutor",
   "Especialidades", "Contrato", "Observación de calidad",
 ] as const
 
@@ -48,6 +52,7 @@ export function historySheetRow(row: MaintenanceHistoryRow): ReportCell[] {
     row.workshopDays,
     row.inWorkshop ? "Sí" : "No",
     row.external === null ? "No informado" : row.external ? "Sí" : "No",
+    // El taller o ejecutor externo, o el taller propio del catálogo de una OT (2026-12-17); vacío si el trabajo no lo informa.
     detail.responsible,
     detail.specialties.map((key) => SPECIALTY_LABELS[key as Specialty] ?? key).join(", ") || null,
     detail.contract,
@@ -65,13 +70,18 @@ export async function exportHistory(input: { session: Session; params: HistoryPa
   }
   // Igual que la lista: una faena fuera del alcance (o inventada en la URL) se trata como «sin filtro», no como un libro vacío.
   const worksite = await resolveHistoricalWorksiteFilter(viewer, params.worksiteId || undefined)
-  const loaded = await loadMaintenanceHistory(viewer, {
-    from: params.from,
-    to: params.to,
-    ...(worksite ? { worksiteId: worksite.id } : {}),
-    ...(params.vehicleId ? { vehicleId: params.vehicleId } : {}),
-  })
-  const ordered = sortHistoryRows(filterHistoryRows(loaded.rows, params), params.sort, params.dir)
+  const [loaded, ownWorkshops] = await Promise.all([
+    loadMaintenanceHistory(viewer, {
+      from: params.from,
+      to: params.to,
+      ...(worksite ? { worksiteId: worksite.id } : {}),
+      ...(params.vehicleId ? { vehicleId: params.vehicleId } : {}),
+    }),
+    listOwnWorkshops({ includeInactive: true }),
+  ])
+  // Igual que la lista: un taller propio que el catálogo no conoce (`taller=<id>` inventado) cuenta como «sin filtro».
+  const effective = withKnownOwnWorkshop(params, ownWorkshops)
+  const ordered = sortHistoryRows(filterHistoryRows(loaded.rows, effective), params.sort, params.dir)
   if (ordered.length === 0) return { ok: false, message: "No hay trabajos para exportar con estos filtros." }
   const truncated = ordered.length > HISTORY_MAX_ROWS
   const kept = truncated ? ordered.slice(0, HISTORY_MAX_ROWS) : ordered
@@ -83,7 +93,8 @@ export async function exportHistory(input: { session: Session; params: HistoryPa
     equipo: params.vehicleId ? (vehicle?.label ?? "El elegido") : undefined,
     origen: params.source ? HISTORY_SOURCE_LABELS[params.source] : undefined,
     tipo: params.type ? ACTION_TYPE_LABELS[params.type] : undefined,
-    taller: params.workshop,
+    // «Propio», «Externo» o «Propio · <taller>»: nunca el id.
+    taller: historyWorkshopLabel(effective, ownWorkshops) ?? undefined,
     especialidad: params.specialty ? SPECIALTY_LABELS[params.specialty] : undefined,
     busqueda: params.q || undefined,
   }

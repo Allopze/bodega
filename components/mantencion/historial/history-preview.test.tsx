@@ -137,6 +137,14 @@ describe("vista previa del trabajo", () => {
     expect(fact(dialog, "Especialidades")).toBe("Mecánica, Hidráulica")
   })
 
+  it("«Hecho por» dice «Propio · <taller>» con un taller propio del catálogo y «Propio» sin él", () => {
+    const withWorkshop = renderTable([row({ source: "ot", external: false, ownWorkshopId: "wk-1", detail: { responsible: "Taller de prueba" } })])
+    expect(fact(openFromTable(withWorkshop.table, "Cambio de bomba hidráulica"), "Hecho por")).toBe("Propio · Taller de prueba")
+    cleanup()
+    const without = renderTable([row({ source: "ot", external: false, ownWorkshopId: null })])
+    expect(fact(openFromTable(without.table, "Cambio de bomba hidráulica"), "Hecho por")).toBe("Propio")
+  })
+
   it("el nº de orden y el contrato aparecen sólo cuando el trabajo los trae", () => {
     const { table } = renderTable([fullRow()])
     const dialog = openFromTable(table, "Cambio de bomba hidráulica")

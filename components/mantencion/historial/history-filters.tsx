@@ -6,14 +6,29 @@ import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-too
 import { OptionSelect, type OptionSelectOption } from "@/components/ui/option-select"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { ACTION_TYPE_LABELS, SPECIALTIES, SPECIALTY_LABELS, type ActionTypeOrUnknown } from "@/lib/mantencion/action-type"
-import { HISTORY_SOURCES, HISTORY_SOURCE_LABELS, monthStart, type HistoryPeriodKind } from "@/lib/mantencion/history-view"
+import { HISTORY_SOURCES, HISTORY_SOURCE_LABELS, monthStart, type HistoryOwnWorkshop, type HistoryPeriodKind } from "@/lib/mantencion/history-view"
+import { WORKSHOP_KIND_LABELS, workshopSummary } from "@/lib/mantencion/workshops"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { formatDate } from "@/lib/utils"
 
 const SELECT_CLASS = "h-11 text-xs sm:h-8"
 
 const SOURCE_OPTIONS: OptionSelectOption[] = HISTORY_SOURCES.map((value) => ({ value, label: HISTORY_SOURCE_LABELS[value] }))
-const WORKSHOP_OPTIONS: OptionSelectOption[] = [{ value: "interno", label: "Interno" }, { value: "externo", label: "Externo" }]
+/** «Propio · Taller Cholguán»: el taller propio como lo dicen la opción, el chip y el Excel. */
+const ownWorkshopLabel = (workshop: HistoryOwnWorkshop) => workshopSummary({ workshopKind: "interno", workshopId: workshop.id, workshopName: workshop.name })
+
+/**
+ * «Hecho por»: «Propio» y «Externo» (el tipo) y, por cada taller propio del catálogo, «Propio · <taller>». Todos viajan en el
+ * parámetro `taller` (`interno`, `externo` o el id del taller). Un taller desactivado sigue en la lista —lo ya registrado en
+ * él se puede filtrar— y se rotula «(inactivo)» (la misma convención de las faenas cerradas).
+ */
+function workshopOptions(ownWorkshops: readonly HistoryOwnWorkshop[]): OptionSelectOption[] {
+  return [
+    { value: "interno", label: WORKSHOP_KIND_LABELS.interno },
+    { value: "externo", label: WORKSHOP_KIND_LABELS.externo },
+    ...ownWorkshops.map((workshop) => ({ value: workshop.id, label: workshop.isActive ? ownWorkshopLabel(workshop) : `${ownWorkshopLabel(workshop)} (inactivo)` })),
+  ]
+}
 const SPECIALTY_OPTIONS: OptionSelectOption[] = SPECIALTIES.map((value) => ({ value, label: SPECIALTY_LABELS[value] }))
 /** Los tipos que se eligen (el orden de la lista y de los conteos). */
 const TYPE_OPTIONS: ReadonlyArray<{ type: ActionTypeOrUnknown; label: string }> = [
@@ -48,8 +63,10 @@ export interface HistoryTypeCounts {
  * no tiene control propio: se ve como pastilla removible. La vista («Ver como») no está aquí: es el control segmentado
  * de la página (una dimensión, una representación).
  */
-export function HistoryFilters({ worksites, state, typeCounts, allWorksitesLabel }: {
+export function HistoryFilters({ worksites, ownWorkshops = [], state, typeCounts, allWorksitesLabel }: {
   worksites: Array<{ id: string; name: string; isActive: boolean }>
+  /** Talleres propios del catálogo, activos e inactivos, para «Hecho por» (`listOwnWorkshops({ includeInactive: true })`). */
+  ownWorkshops?: readonly HistoryOwnWorkshop[]
   state: HistoryFiltersState
   typeCounts: HistoryTypeCounts
   /** «Todas las faenas» o «Todas tus faenas», según el alcance de quien mira (UI-REG-8). */
@@ -61,8 +78,14 @@ export function HistoryFilters({ worksites, state, typeCounts, allWorksitesLabel
   const vehicleId = getFilter("equipo")
   const source = getFilter("origen")
   const type = getFilter("tipo")
-  const workshop = getFilter("taller")
   const specialty = getFilter("especialidad")
+
+  // `taller` es «interno», «externo» o el id de un taller propio. Uno que el catálogo no conoce no filtra nada (la página lo
+  // trata como «sin filtro»): ni chip ni cuenta.
+  const workshopChoices = workshopOptions(ownWorkshops)
+  const workshopValue = getFilter("taller")
+  const workshop = workshopChoices.some((option) => option.value === workshopValue) ? workshopValue : ""
+  const ownWorkshop = ownWorkshops.find((item) => item.id === workshop)
 
   const typeOption = TYPE_OPTIONS.find((option) => option.type === type)
   const moreCount = [type, workshop, specialty].filter(Boolean).length
@@ -78,7 +101,10 @@ export function HistoryFilters({ worksites, state, typeCounts, allWorksitesLabel
   if (vehicleId) chips.push({ key: "equipo", label: "Equipo", value: vehicleId, displayValue: state.vehicleLabel ?? "El elegido" })
   if (source) chips.push({ key: "origen", label: "Origen", value: source, displayValue: String(SOURCE_OPTIONS.find((option) => option.value === source)?.label ?? source), inBar: SOURCE_OPTIONS.some((option) => option.value === source) })
   if (typeOption) chips.push({ key: "tipo", label: "Tipo", value: typeOption.type, displayValue: typeOption.label })
-  if (workshop) chips.push({ key: "taller", label: "Hecho por", value: workshop, displayValue: workshop === "externo" ? "Externo" : "Interno" })
+  if (workshop) chips.push({
+    key: "taller", label: "Hecho por", value: workshop,
+    displayValue: ownWorkshop ? ownWorkshopLabel(ownWorkshop) : workshop === "externo" ? WORKSHOP_KIND_LABELS.externo : WORKSHOP_KIND_LABELS.interno,
+  })
   if (specialty) chips.push({ key: "especialidad", label: "Especialidad", value: specialty, displayValue: String(SPECIALTY_OPTIONS.find((option) => option.value === specialty)?.label ?? specialty) })
   if (state.period === "todo") chips.push({ key: "periodo", label: "Período", value: "todo", displayValue: "Todo el historial", inBar: true })
   if (state.period === "personalizado") {
@@ -119,7 +145,7 @@ export function HistoryFilters({ worksites, state, typeCounts, allWorksitesLabel
       overflowFilters={(
         <>
           <SegmentedControl ariaLabel="Filtrar por tipo de trabajo" variant="pills" items={typeItems} />
-          <OptionSelect aria-label="Filtrar por taller interno o externo" className={SELECT_CLASS} emptyLabel="Interno y externo" options={WORKSHOP_OPTIONS} value={workshop} onValueChange={(value) => setFilter("taller", value)} />
+          <OptionSelect aria-label="Filtrar por taller propio o externo (hecho por)" className={SELECT_CLASS} emptyLabel="Propio y externo" options={workshopChoices} value={workshop} onValueChange={(value) => setFilter("taller", value)} />
           <OptionSelect aria-label="Filtrar por especialidad" className={SELECT_CLASS} emptyLabel="Todas las especialidades" options={SPECIALTY_OPTIONS} value={specialty} onValueChange={(value) => setFilter("especialidad", value)} />
         </>
       )}

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest"
 import type { MaintenanceHistoryRow } from "@/lib/services/mantencion/maintenance-work"
 import {
   HISTORY_PATH, buildWorkMatrix, countByType, filterHistoryRows, groupHistoryRows, historyHref, historyListFromRaw, historyListQuery, historyMonths,
-  historyReadingText, matrixCellKind, monthRange, parseHistoryParams, resolveHistoryPeriod, sortHistoryRows, withHistoryList,
+  historyReadingText, historyWorkshopLabel, matrixCellKind, monthRange, parseHistoryParams, resolveHistoryPeriod, sortHistoryRows, withHistoryList,
+  withKnownOwnWorkshop,
 } from "./history-view"
 
 const TODAY = "2026-11-25"
@@ -55,9 +56,21 @@ describe("parseHistoryParams / historyHref", () => {
     expect(params).toMatchObject({ view: "historial", sort: "fecha", dir: "desc", page: 1, source: null, type: null, group: null })
   })
   it("ignora valores desconocidos y acota la búsqueda", () => {
-    const params = parseHistoryParams({ origen: "otro", tipo: "x", taller: "z", especialidad: "pintura", orden: "color", q: "a".repeat(300), page: "-4" }, TODAY)
-    expect(params).toMatchObject({ source: null, type: null, workshop: null, specialty: null, sort: "fecha", page: 1 })
+    const params = parseHistoryParams({ origen: "otro", tipo: "x", taller: "z z!", especialidad: "pintura", orden: "color", q: "a".repeat(300), page: "-4" }, TODAY)
+    expect(params).toMatchObject({ source: null, type: null, workshop: null, ownWorkshopId: null, specialty: null, sort: "fecha", page: 1 })
     expect(params.q).toHaveLength(100)
+  })
+  it("`taller` acepta «interno», «externo» o el id de un taller propio, y nunca los dos a la vez", () => {
+    expect(parseHistoryParams({ taller: "interno" }, TODAY)).toMatchObject({ workshop: "interno", ownWorkshopId: null })
+    expect(parseHistoryParams({ taller: "externo" }, TODAY)).toMatchObject({ workshop: "externo", ownWorkshopId: null })
+    expect(parseHistoryParams({ taller: "wk_Cholguan-01" }, TODAY)).toMatchObject({ workshop: null, ownWorkshopId: "wk_Cholguan-01" })
+    expect(parseHistoryParams({ taller: "" }, TODAY)).toMatchObject({ workshop: null, ownWorkshopId: null })
+    expect(parseHistoryParams({}, TODAY)).toMatchObject({ workshop: null, ownWorkshopId: null })
+  })
+  it("un `taller` que no tiene forma de id (espacios, símbolos, demasiado largo) no es filtro", () => {
+    for (const taller of ["a b", "a/b", "a;b", "x".repeat(65), "<script>"]) {
+      expect(parseHistoryParams({ taller }, TODAY), taller).toMatchObject({ workshop: null, ownWorkshopId: null })
+    }
   })
   it("un enlace con `vinculo` (la conciliación de antes) abre «Respuestas de formularios»", () => {
     expect(parseHistoryParams({ vinculo: "equipment" }, TODAY).view).toBe("formularios")
@@ -89,6 +102,22 @@ describe("parseHistoryParams / historyHref", () => {
     const params = parseHistoryParams({ desde: "2026-03-01" }, TODAY)
     expect(params).toMatchObject({ period: "personalizado", from: "2026-03-01", to: TODAY })
     expect(parseHistoryParams(Object.fromEntries(new URL(`http://x${historyHref(params)}`).searchParams), TODAY)).toEqual(params)
+  })
+  it("el taller propio elegido viaja en `taller` con su id, y el enlace armado se lee igual", () => {
+    const params = parseHistoryParams({ taller: "wk-own-1", tipo: "correctiva" }, TODAY)
+    expect(historyHref(params)).toBe(`${HISTORY_PATH}?tipo=correctiva&taller=wk-own-1`)
+    expect(parseHistoryParams(Object.fromEntries(new URL(`http://x${historyHref(params)}`).searchParams), TODAY)).toEqual(params)
+  })
+  it("«Propio»/«Externo» y un taller propio comparten `taller`: el último que se pide gana, y quitarlo quita ambos", () => {
+    const own = parseHistoryParams({ taller: "wk-own-1" }, TODAY)
+    expect(historyHref(own, { workshop: "externo" })).toBe(`${HISTORY_PATH}?taller=externo`)
+    expect(historyHref(own, { workshop: null })).toBe(HISTORY_PATH)
+    expect(historyHref(own, { ownWorkshopId: null })).toBe(HISTORY_PATH)
+    const kind = parseHistoryParams({ taller: "externo" }, TODAY)
+    expect(historyHref(kind, { ownWorkshopId: "wk-own-2" })).toBe(`${HISTORY_PATH}?taller=wk-own-2`)
+    expect(historyHref(kind, { workshop: "interno" })).toBe(`${HISTORY_PATH}?taller=interno`)
+    // Cambiar otro filtro no toca el taller.
+    expect(historyHref(own, { source: "ot" })).toBe(`${HISTORY_PATH}?origen=ot&taller=wk-own-1`)
   })
   it("quitar un filtro con null lo saca del enlace", () => {
     const params = parseHistoryParams({ tipo: "correctiva", equipo: "veh-1" }, TODAY)
@@ -142,6 +171,34 @@ describe("filterHistoryRows", () => {
     expect(filterHistoryRows(rows, params({ taller: "externo" })).map((r) => r.id)).toEqual(["ot:1"])
     expect(filterHistoryRows(rows, params({ taller: "interno" })).map((r) => r.id)).toEqual(["h:1"])
     expect(filterHistoryRows(rows, params({ especialidad: "mecanica" })).map((r) => r.id)).toEqual(["ot:1"])
+  })
+  it("un taller propio deja sólo las OT que entraron a ese taller; «Propio» incluye también las OT sin taller asignado", () => {
+    const own = [
+      row({ id: "ot:a", source: "ot", external: false, ownWorkshopId: "wk-a", detail: { responsible: "Taller Norte" } as never }),
+      row({ id: "ot:b", source: "ot", external: false, ownWorkshopId: "wk-b", detail: { responsible: "Taller Sur" } as never }),
+      row({ id: "ot:sin", source: "ot", external: false, ownWorkshopId: null }),
+      row({ id: "ot:ext", source: "ot", external: true, ownWorkshopId: null, detail: { responsible: "MAESTRANZA MELO" } as never }),
+      row({ id: "h:1", external: false }),
+      row({ id: "h:nd", external: null }),
+    ]
+    const ids = (raw: Record<string, string>) => filterHistoryRows(own, params(raw)).map((r) => r.id)
+    expect(ids({ taller: "wk-a" })).toEqual(["ot:a"])
+    expect(ids({ taller: "wk-b" })).toEqual(["ot:b"])
+    expect(ids({ taller: "interno" })).toEqual(["ot:a", "ot:b", "ot:sin", "h:1"])
+    expect(ids({ taller: "externo" })).toEqual(["ot:ext"])
+    // Un id que ninguna fila trae deja la lista vacía aquí: que el id exista lo decide quien lee el catálogo (`withKnownOwnWorkshop`).
+    expect(ids({ taller: "wk-desconocido" })).toEqual([])
+    expect(ids({})).toHaveLength(own.length)
+  })
+  it("el filtro de taller propio se combina con los demás y con la búsqueda por el nombre del taller", () => {
+    const own = [
+      row({ id: "ot:a", source: "ot", external: false, ownWorkshopId: "wk-a", actionType: "preventiva", detail: { responsible: "Taller Norte" } as never }),
+      row({ id: "ot:a2", source: "ot", external: false, ownWorkshopId: "wk-a", actionType: "correctiva", detail: { responsible: "Taller Norte" } as never }),
+      row({ id: "ot:b", source: "ot", external: false, ownWorkshopId: "wk-b", actionType: "correctiva", detail: { responsible: "Taller Sur" } as never }),
+    ]
+    expect(filterHistoryRows(own, params({ taller: "wk-a", tipo: "correctiva" })).map((r) => r.id)).toEqual(["ot:a2"])
+    expect(filterHistoryRows(own, params({ q: "norte" })).map((r) => r.id)).toEqual(["ot:a", "ot:a2"])
+    expect(filterHistoryRows(own, params({ q: "norte", taller: "wk-b" }))).toEqual([])
   })
   it("`skip: type` deja el tipo sin aplicar para contar el selector con los demás filtros puestos", () => {
     const withType = params({ tipo: "correctiva", origen: "historial" })
@@ -293,5 +350,29 @@ describe("buildWorkMatrix: identidad del equipo (UI-TRV-2)", () => {
   it("sin datos de identidad (equipo no vinculado) la fila sale con código, patente y tipo en null", () => {
     const matrix = buildWorkMatrix([row()], ["2026-11"])
     expect(matrix.rows[0]).toMatchObject({ code: null, plate: null, type: null })
+  })
+})
+
+describe("talleres propios: validación contra el catálogo y rótulos", () => {
+  const catalog = [{ id: "wk-a", name: "Taller Norte", isActive: true }, { id: "wk-b", name: "Taller Sur", isActive: false }]
+
+  it("un id que el catálogo no conoce cuenta como sin filtro; uno conocido (activo o no) se conserva", () => {
+    const unknown = parseHistoryParams({ taller: "wk-inventado", tipo: "correctiva" }, TODAY)
+    expect(withKnownOwnWorkshop(unknown, catalog)).toMatchObject({ ownWorkshopId: null, workshop: null, type: "correctiva" })
+    expect(withKnownOwnWorkshop(parseHistoryParams({ taller: "wk-a" }, TODAY), catalog).ownWorkshopId).toBe("wk-a")
+    expect(withKnownOwnWorkshop(parseHistoryParams({ taller: "wk-b" }, TODAY), catalog).ownWorkshopId).toBe("wk-b")
+    // «Propio»/«Externo» y la ausencia de filtro pasan intactos, sin copiar los parámetros.
+    const kind = parseHistoryParams({ taller: "interno" }, TODAY)
+    expect(withKnownOwnWorkshop(kind, [])).toBe(kind)
+  })
+
+  it("el filtro se dice «Propio», «Externo» o «Propio · <taller>» (nunca el id); sin filtro o con un id desconocido, nada", () => {
+    const label = (raw: Record<string, string>) => historyWorkshopLabel(parseHistoryParams(raw, TODAY), catalog)
+    expect(label({ taller: "interno" })).toBe("Propio")
+    expect(label({ taller: "externo" })).toBe("Externo")
+    expect(label({ taller: "wk-a" })).toBe("Propio · Taller Norte")
+    expect(label({ taller: "wk-b" })).toBe("Propio · Taller Sur")
+    expect(label({ taller: "wk-desconocido" })).toBeNull()
+    expect(label({})).toBeNull()
   })
 })

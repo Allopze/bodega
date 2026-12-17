@@ -24,8 +24,18 @@ describe("responsibleText: responsable del trabajo", () => {
     expect(responsibleText({ external: null, detail: { responsible: "Taller de prueba" } })).toBe("—")
   })
 
-  it("dice «Interno» cuando el taller es propio", () => {
-    expect(responsibleText({ external: false, detail: { responsible: null } })).toBe("Interno")
+  it("dice «Propio» cuando el taller es propio y el trabajo no informa cuál (formularios, registros y OT sin taller asignado)", () => {
+    expect(responsibleText({ external: false, detail: { responsible: null } })).toBe("Propio")
+  })
+
+  it("dice «Propio · nombre» cuando la OT entró a un taller propio del catálogo", () => {
+    expect(responsibleText({ external: false, detail: { responsible: "Taller de prueba" } })).toBe("Propio · Taller de prueba")
+  })
+
+  it("nunca dice «Interno»: ese es el valor de la base, no el rótulo", () => {
+    for (const external of [false, true, null]) {
+      expect(responsibleText({ external, detail: { responsible: "Taller de prueba" } })).not.toMatch(/Interno/)
+    }
   })
 
   it("dice «Externo · nombre» cuando el taller externo informa su nombre", () => {

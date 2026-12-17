@@ -22,6 +22,8 @@ import { setVehicleWorksiteForTest } from "@/lib/testing/fleet-stays"
  *   (01-12-2026), las pruebas y las OT anuladas quedan fuera; la OT que entró a taller, dentro;
  * - los filtros (origen, tipo, taller, especialidad, búsqueda y orden) se vuelven a leer en el servidor;
  * - cada celda: textos, horas sin dato vacías (nunca 0), fechas como celdas de fecha reales y ninguna fórmula;
+ * - talleres propios (2026-12-17): la columna «Taller o ejecutor» trae también el nombre del taller propio de una OT, «Hecho por»
+ *   filtra por él y «Filtros aplicados» lo rotula «Propio · <taller>» (nunca el id);
  * - una fila de bitácora por libro: quién, cuántas filas, si se truncó y el nombre del archivo;
  * - la hoja de metadatos nombra el período (sin inventar un 01-01-2000) y avisa si no se ven todas las OT;
  * - el tope de filas corta el libro, lo dice dentro del archivo y lo registra.
@@ -63,6 +65,8 @@ const { resolveHistoricalWorksiteFilter } = await import("@/lib/services/mantenc
 const WS = { a: "ws-hx-a", b: "ws-hx-b" } as const
 const V = { a: "v-hx-a", b: "v-hx-b" } as const
 const WK = "wk-hx"
+/** Un taller propio del catálogo, de la faena A (el que usa la OT propia de la prueba). */
+const OWN_WK = "wk-hx-own"
 const U = { jefe: "u-hx-jefe", sup: "u-hx-sup", rec: "u-hx-rec", mech: "u-hx-mech", own: "u-hx-own" } as const
 const EQUIPMENT: Record<string, { code: string; plate: string }> = {
   [V.a]: { code: "KA-HX1", plate: "HXA-001" },
@@ -132,7 +136,7 @@ interface HistoricalSeed {
   specialties?: string[]
   contractText?: string
   qualityNotes?: string
-  /** Texto del campo EXTERNO del formulario (lo lee el libro como «Taller o ejecutor externo»). */
+  /** Texto del campo EXTERNO del formulario (lo lee el libro como «Taller o ejecutor»). */
   external?: string
   isTest?: boolean
 }
@@ -192,6 +196,7 @@ const ORDERS: OrderInsert[] = [
   orderRow({
     id: "o-hx-a1", folio: REF.otA1, vehicleId: V.a, worksiteId: WS.a, status: "trabajo_terminado", repair: true, actionType: "correctiva",
     repairDescription: "Compresor", workPerformed: "Reparación de compresor en A", specialties: ["mecanica"], laborHours: 6, workshopKind: "interno",
+    workshopId: OWN_WK, workshopName: "Taller Propio HX",
     workshopEntryAt: "2026-11-20T15:00:00Z", workshopExitAt: "2026-11-24T15:00:00Z", finishedAt: "2026-11-24T16:00:00Z", finishedByUserId: U.mech,
     startedAt: "2026-11-20T16:00:00Z", startedByUserId: U.mech, estimatedDeliveryDate: "2026-11-24",
     assignedToUserId: U.mech, assignedByUserId: U.jefe, assignedAt: "2026-11-19T12:00:00Z", entryOdometer: 12345, entryHourmeter: 1234,
@@ -284,7 +289,10 @@ beforeAll(async () => {
     id, code: EQUIPMENT[id]!.code, plate: EQUIPMENT[id]!.plate, type: "Camión", equipmentTypeId: "fet-hx",
     worksiteId: id === V.a ? WS.a : WS.b, model: "R450", year: 2021, brand: "Scania",
   })))
-  await testDb.insert(schema.mantWorkshops).values({ id: WK, name: "Taller Externo HX", nameKey: "taller externo hx" })
+  await testDb.insert(schema.mantWorkshops).values([
+    { id: WK, name: "Taller Externo HX", nameKey: "taller externo hx" },
+    { id: OWN_WK, name: "Taller Propio HX", nameKey: "taller propio hx", kind: "interno", worksiteId: WS.a },
+  ])
   for (const seed of HISTORIAL) await insertHistorical(seed)
   await testDb.insert(schema.mantWorkOrders).values(ORDERS)
   await testDb.insert(schema.mantRecords).values(RECORDS)
@@ -464,6 +472,8 @@ describe("filtros que el servidor vuelve a leer", () => {
     ["origen=ot", { origen: "ot" }, [REF.otA1, REF.otExt].sort()],
     ["tipo=correctiva", { tipo: "correctiva" }, [REF.hA1, REF.hB1, REF.hNoEq, REF.otA1, REF.otExt, REF.rCA, REF.rCOpen].sort()],
     ["taller=externo", { taller: "externo" }, [REF.hA1, REF.otExt, REF.rCA].sort()],
+    ["taller=interno (Propio)", { taller: "interno" }, [REF.hA2, REF.otA1, REF.rPA, REF.rCOpen, REF.rPB].sort()],
+    ["taller=<id de un taller propio>", { taller: OWN_WK }, [REF.otA1]],
     ["especialidad=mecanica", { especialidad: "mecanica" }, [REF.hA1, REF.hB1, REF.otA1].sort()],
     ["q=revision (sin acentos)", { q: "revision" }, [REF.hA2]],
     ["q=hxa-001 (por la patente)", { q: "hxa-001" }, [REF.hA1, REF.hA2, REF.hInj, REF.otA1, REF.rPA, REF.rCA, REF.rCOpen].sort()],
@@ -499,6 +509,24 @@ describe("celdas del libro", () => {
     expect(headers).toEqual([...HISTORY_EXPORT_HEADERS])
   })
 
+  it("«Taller externo» (Sí/No/No informado) no cambia y «Taller o ejecutor» ya no dice «externo» en su encabezado", async () => {
+    const headers = (await bookOf(await exportHistory({ session: JEFE, params: PARAMS }))).getWorksheet("Historial")!.getRow(1).values as unknown[]
+    expect(headers).toContain("Taller externo")
+    expect(headers).toContain("Taller o ejecutor")
+    expect(headers).not.toContain("Taller o ejecutor externo")
+  })
+
+  it("«Taller o ejecutor» trae el nombre del taller propio de una OT; vacío si el trabajo propio no informa cuál", async () => {
+    const rows = rowsOf(await bookOf(await exportHistory({ session: JEFE, params: PARAMS })))
+    const byRef = (ref: string) => rows.find((item) => item["Referencia"] === ref)!
+    // La OT propia que entró a un taller del catálogo: «Taller externo» = No, y el taller con su nombre.
+    expect(byRef(REF.otA1)).toMatchObject({ "Taller externo": "No", "Taller o ejecutor": "Taller Propio HX" })
+    // Formulario y registro propios: no informan taller.
+    expect(byRef(REF.hA2)).toMatchObject({ "Taller externo": "No" })
+    expect(isEmpty(byRef(REF.hA2)["Taller o ejecutor"])).toBe(true)
+    expect(isEmpty(byRef(REF.rCOpen)["Taller o ejecutor"])).toBe(true)
+  })
+
   it("formulario vinculado: origen, tipo, trabajo, lectura, horas, fechas, taller, especialidades, contrato y observación", async () => {
     const row = rowsOf(await bookOf(await exportHistory({ session: JEFE, params: PARAMS }))).find((item) => item["Referencia"] === REF.hA1)!
     expect(row).toMatchObject({
@@ -517,7 +545,7 @@ describe("celdas del libro", () => {
       "Días en taller": 2,
       "En taller": "No",
       "Taller externo": "Sí",
-      "Taller o ejecutor externo": "MAESTRANZA MELO",
+      "Taller o ejecutor": "MAESTRANZA MELO",
       "Especialidades": "Mecánica",
       "Contrato": "Residuos",
       "Observación de calidad": "Revisar lectura",
@@ -531,16 +559,16 @@ describe("celdas del libro", () => {
     expect(byRef(REF.otA1)).toMatchObject({
       "Origen": "Orden de trabajo", "Tipo": "Correctiva", "Trabajo": "Reparación de compresor en A", "Lectura": "12.345 km · 1.234 h",
       "Horas hombre": 6, "Ingreso a taller": day("2026-11-20"), "Salida de taller": day("2026-11-24"), "Días en taller": 4,
-      "En taller": "No", "Taller externo": "No", "Especialidades": "Mecánica",
+      "En taller": "No", "Taller externo": "No", "Taller o ejecutor": "Taller Propio HX", "Especialidades": "Mecánica",
     })
     expect(isEmpty(byRef(REF.otA1)["Contrato"])).toBe(true)
     expect(byRef(REF.otExt)).toMatchObject({
-      "Faena": "Faena HX B", "Taller externo": "Sí", "Taller o ejecutor externo": "Taller Externo HX", "Especialidades": "Hidráulica", "Días en taller": 2,
+      "Faena": "Faena HX B", "Taller externo": "Sí", "Taller o ejecutor": "Taller Externo HX", "Especialidades": "Hidráulica", "Días en taller": 2,
     })
     expect(byRef(REF.rCA)).toMatchObject({
       "Origen": "Registro firmado", "Tipo": "Correctiva", "Trabajo": "Cambio de sensor de temperatura", "Lectura": "500 km",
       "Horas hombre": 2, "Ingreso a taller": day("2026-12-04"), "Salida de taller": day("2026-12-07"), "Días en taller": 3,
-      "En taller": "No", "Taller externo": "Sí", "Taller o ejecutor externo": "Taller Externo HX",
+      "En taller": "No", "Taller externo": "Sí", "Taller o ejecutor": "Taller Externo HX",
     })
     // Un registro en taller hoy: sin salida, cuenta hasta el día del libro (20-12).
     expect(byRef(REF.rCOpen)).toMatchObject({
@@ -663,6 +691,36 @@ describe("metadatos del libro", () => {
     const outcome = await exportHistory({ session: JEFE, params: parseHistoryParams({ equipo: V.a, desde: "2026-11-01", hasta: "2026-12-31" }, TODAY) })
     const applied = metaValues(metadataOf(await bookOf(outcome)), "Filtros aplicados")
     expect(JSON.parse(applied[0]!)).toEqual({ equipo: "KA-HX1 · HXA-001" })
+  })
+
+  it("«Filtros aplicados» rotula «Hecho por» como la pantalla: «Propio», «Externo» o «Propio · <taller>», nunca el id", async () => {
+    const applied = async (taller: string) => {
+      const outcome = await exportHistory({ session: JEFE, params: parseHistoryParams({ taller, desde: "2026-11-01", hasta: "2026-12-31" }, TODAY) })
+      return JSON.parse(metaValues(metadataOf(await bookOf(outcome)), "Filtros aplicados")[0]!)
+    }
+    expect(await applied("interno")).toEqual({ taller: "Propio" })
+    expect(await applied("externo")).toEqual({ taller: "Externo" })
+    expect(await applied(OWN_WK)).toEqual({ taller: "Propio · Taller Propio HX" })
+    expect(JSON.stringify(await applied(OWN_WK))).not.toContain(OWN_WK)
+  })
+
+  it("el rótulo del taller propio también queda en la bitácora, no su id", async () => {
+    const before = new Set(await exportAuditIds())
+    const out = await exportHistory({ session: JEFE, params: parseHistoryParams({ taller: OWN_WK, desde: "2026-11-01", hasta: "2026-12-31" }, TODAY) })
+    expect(out.ok).toBe(true)
+    const added = (await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityType, "mant_history_export"))).filter((row) => !before.has(row.id))
+    expect(added).toHaveLength(1)
+    expect(JSON.parse(added[0]!.newState ?? "{}")).toMatchObject({ rowCount: 1, filters: { taller: "Propio · Taller Propio HX" } })
+    expect(added[0]!.newState).not.toContain(OWN_WK)
+  })
+
+  it("un taller propio que el catálogo no conoce cuenta como «sin filtro»: el libro trae todo y no lo nombra en «Filtros aplicados»", async () => {
+    const params = parseHistoryParams({ taller: "wk-hx-inventado", desde: "2026-11-01", hasta: "2026-12-31" }, TODAY)
+    expect(params.ownWorkshopId).toBe("wk-hx-inventado")
+    const outcome = await exportHistory({ session: JEFE, params })
+    const book = await bookOf(outcome)
+    expect(refsOfBook(book)).toEqual(ALL_REFS)
+    expect(JSON.parse(metaValues(metadataOf(book), "Filtros aplicados")[0]!)).toEqual({})
   })
 
   it("«Filtros aplicados» no lista un filtro que no se aplicó (nada de «taller: null» sin filtro de taller)", async () => {

@@ -30,14 +30,19 @@ const WORKSITES = [
   { id: "ws-1", name: "Faena de prueba", isActive: true },
   { id: "ws-2", name: "Faena cerrada de prueba", isActive: false },
 ]
+/** Un taller propio activo, uno desactivado y uno suelto (sin faena: el filtro no distingue la faena). */
+const OWN_WORKSHOPS = [
+  { id: "wk-1", name: "Taller de prueba", isActive: true },
+  { id: "wk-2", name: "Taller cerrado de prueba", isActive: false },
+]
 const TODAY = "2026-11-25"
 const DEFAULT_PERIOD: HistoryFiltersState = { period: "12m", from: "2025-12-01", to: TODAY, today: TODAY }
 const TYPE_COUNTS: HistoryTypeCounts = { total: 10, byType: { correctiva: 4, preventiva: 3, predictiva: 1, sin_clasificar: 2 } }
 
-function renderFilters(query: string, state: Partial<HistoryFiltersState> = {}, worksites = WORKSITES, allWorksitesLabel = "Todas las faenas") {
+function renderFilters(query: string, state: Partial<HistoryFiltersState> = {}, worksites = WORKSITES, allWorksitesLabel = "Todas las faenas", ownWorkshops = OWN_WORKSHOPS) {
   nav.params = new URLSearchParams(query)
   return render(
-    <HistoryFilters worksites={worksites} state={{ ...DEFAULT_PERIOD, ...state }} typeCounts={TYPE_COUNTS} allWorksitesLabel={allWorksitesLabel} />,
+    <HistoryFilters worksites={worksites} ownWorkshops={ownWorkshops} state={{ ...DEFAULT_PERIOD, ...state }} typeCounts={TYPE_COUNTS} allWorksitesLabel={allWorksitesLabel} />,
   )
 }
 
@@ -91,6 +96,34 @@ describe("chips de filtros activos", () => {
     }
     // El conteo no cambia: «Limpiar filtros» sigue disponible.
     expect(screen.getByRole("button", { name: "Limpiar filtros" })).toBeDefined()
+  })
+
+  it("«Hecho por» dice «Propio», «Externo» o «Propio · <taller>» (nunca «Interno» ni el id del taller)", () => {
+    const { unmount } = renderFilters("taller=interno")
+    expect(chip("Hecho por").textContent).toBe("Hecho por:Propio")
+    unmount()
+    const second = renderFilters("taller=externo")
+    expect(chip("Hecho por").textContent).toBe("Hecho por:Externo")
+    second.unmount()
+    renderFilters("taller=wk-1")
+    expect(chip("Hecho por").textContent).toBe("Hecho por:Propio · Taller de prueba")
+  })
+
+  it("un taller desactivado se nombra en el chip sin el «(inactivo)» de la lista", () => {
+    renderFilters("taller=wk-2")
+    expect(chip("Hecho por").textContent).toBe("Hecho por:Propio · Taller cerrado de prueba")
+  })
+
+  it("un `taller` que ni es «interno» ni «externo» ni un taller propio del catálogo no filtra: ni chip ni cuenta", () => {
+    renderFilters("taller=wk-inventado")
+    expect(screen.queryByRole("button", { name: "Eliminar filtro Hecho por" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Más filtros" })).toBeDefined()
+  })
+
+  it("quitar el chip de «Hecho por» escribe sólo `taller` en la URL", () => {
+    renderFilters("taller=wk-1")
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Hecho por" }))
+    expect(nav.setFilter).toHaveBeenCalledWith("taller", null)
   })
 
   it("el tipo elegido es un chip con su nombre, aunque su control esté en «Más filtros»", () => {
@@ -147,11 +180,14 @@ describe("«Más filtros»", () => {
     expect(screen.queryByRole("dialog")).toBeNull()
   })
 
-  it("con taller o especialidad activos, el contador lo dice", () => {
+  it("con taller o especialidad activos, el contador lo dice (también con un taller propio en particular)", () => {
     const { unmount } = renderFilters("taller=externo&especialidad=mecanica")
     expect(screen.getByRole("button", { name: "Más filtros (2 activos)" })).toBeDefined()
     unmount()
-    renderFilters("taller=interno")
+    const second = renderFilters("taller=interno")
+    expect(screen.getByRole("button", { name: "Más filtros (1 activo)" })).toBeDefined()
+    second.unmount()
+    renderFilters("taller=wk-1")
     expect(screen.getByRole("button", { name: "Más filtros (1 activo)" })).toBeDefined()
   })
 
@@ -174,6 +210,41 @@ describe("«Más filtros»", () => {
     fireEvent.click(within(tipos).getByRole("button", { name: "Preventivas (3)" }))
     expect(nav.setFilter).toHaveBeenCalledWith("tipo", "preventiva")
     expect(nav.setFilters).not.toHaveBeenCalled()
+  })
+
+  it("«Hecho por» ofrece exactamente «Propio», «Externo» y «Propio · <taller>» por cada taller propio, con «(inactivo)» en los desactivados", () => {
+    renderFilters("")
+    openMoreFilters()
+    expect(optionsOf("Filtrar por taller propio o externo (hecho por)")).toEqual([
+      "Propio y externo", "Propio", "Externo", "Propio · Taller de prueba", "Propio · Taller cerrado de prueba (inactivo)",
+    ])
+  })
+
+  it("sin talleres propios en el catálogo, «Hecho por» ofrece sólo «Propio» y «Externo»", () => {
+    renderFilters("", {}, WORKSITES, "Todas las faenas", [])
+    openMoreFilters()
+    expect(optionsOf("Filtrar por taller propio o externo (hecho por)")).toEqual(["Propio y externo", "Propio", "Externo"])
+  })
+
+  it("elegir «Propio», «Externo» o un taller propio escribe `taller` con interno, externo o el id del taller", () => {
+    renderFilters("")
+    openMoreFilters()
+    optionsOf("Filtrar por taller propio o externo (hecho por)")
+    fireEvent.click(screen.getByRole("option", { name: "Propio · Taller de prueba" }))
+    expect(nav.setFilter).toHaveBeenLastCalledWith("taller", "wk-1")
+    optionsOf("Filtrar por taller propio o externo (hecho por)")
+    fireEvent.click(screen.getByRole("option", { name: "Propio" }))
+    expect(nav.setFilter).toHaveBeenLastCalledWith("taller", "interno")
+    optionsOf("Filtrar por taller propio o externo (hecho por)")
+    fireEvent.click(screen.getByRole("option", { name: "Externo" }))
+    expect(nav.setFilter).toHaveBeenLastCalledWith("taller", "externo")
+    expect(nav.setFilters).not.toHaveBeenCalled()
+  })
+
+  it("el select muestra el taller que trae la URL", () => {
+    renderFilters("taller=wk-1")
+    openMoreFilters()
+    expect(screen.getByRole("combobox", { name: "Filtrar por taller propio o externo (hecho por)" })).toHaveTextContent("Propio · Taller de prueba")
   })
 
   it("«Todos» quita el tipo de la URL", () => {
