@@ -225,9 +225,11 @@ Lo que no tiene tinta no se propone, aunque el modelo transcriba algo:
 - El control, las observaciones y lo solucionado usan la tinta que ya midió la
   subida.
 
-El operador y el área se ajustan a los ya registrados en reportes de la faena
-cuando calzan con pocas ediciones («Javier Garces» → «Javier Garcés C.»). Las
-horas del control quedan como HH:MM y los litros y HR/KM como número.
+El área se ajusta a las ya registradas en reportes de la faena cuando calza con
+pocas ediciones. El operador no se escribe: se elige de la lista de personas,
+con lo leído como primera opción (ver «Operador, saliente y supervisor» más
+abajo). Las horas del control quedan como HH:MM y los litros y HR/KM como
+número.
 
 **Las fallas.** La tabla NORMAL/FALLA la sigue leyendo la grilla de la subida.
 Las observaciones se parten en trozos, y cada trozo se asigna a la fila del
@@ -353,9 +355,13 @@ Una página está limpia si se cumple todo esto:
   tinta que no se pudo leer la dejan para revisar. El turno rotativo («A», «B»,
   «C») no la frena: la plantilla no tiene dónde guardarlo y la persona también
   lo deja en blanco.
-- El operador y el área ya figuran en reportes registrados de la faena. Un
-  nombre nuevo lo confirma una persona la primera vez. Con una faena sin
-  historial no se registra ninguna página hasta que alguien revise las primeras.
+- El operador leído calza **sin dudas** con una persona de la faena en la lista
+  de personas: casi exacto (hasta un 20 % de las letras cambiadas, mínimo una) y
+  sin otra persona a menos de dos letras. La inicial del segundo apellido
+  cambiada pasa; un apellido mal leído, un homónimo o alguien de otra faena no:
+  lo elige una persona. El área ya figura en reportes registrados de la faena;
+  una nueva la confirma una persona la primera vez (con una faena sin historial,
+  hasta que alguien revise las primeras).
 - Todas las filas que le tocan al equipo tienen una marca clara y **ninguna
   está en Falla**. Las fallas siempre las ve una persona, porque levantan
   hallazgos y pueden dejar el equipo en «No operar».
@@ -391,6 +397,66 @@ páginas.
   tinta en el control o en las observaciones que el modelo no leyó, 2 un
   horómetro que no cuadra, 1 un equipo ilegible y 1 un operador nuevo (una
   página puede tener varios motivos).
+- Esta estimación es de antes de la lista de personas: el operador se comparaba
+  con los nombres de reportes anteriores. Desde el 2026-12-16 se compara con el
+  registro de trabajadores, que no se midió contra prod (ver la sección
+  siguiente).
+
+## Operador, saliente y supervisor: se eligen de una lista (2026-12-16)
+
+En la revisión, el operador entrante, el saliente y el supervisor de turno no
+se escriben: se eligen de una lista desplegable con búsqueda (el `Combobox` de
+las personas del RE-20). Lo que se registra es el nombre de la persona en la
+plataforma; el formulario manda su clave (`w:` trabajador, `u:` cuenta) y el
+servidor la resuelve contra la misma lista (`resolveIntakePeople`). Una clave
+que no está en la lista no se registra.
+
+**Quiénes están.** Los trabajadores activos (`workers`) de las faenas que ve
+quien revisa: los operadores están ahí, porque no tienen cuenta. Más las
+cuentas activas asignadas a la faena de la página que no son ya uno de esos
+trabajadores (por vínculo o por llamarse igual). Es el mismo registro que usa
+la lista de operadores de Turnos de flota. Si alguien no aparece, hay que
+registrarlo en Trabajadores (`/admin/trabajadores`).
+
+**En qué orden.**
+
+- Operador entrante: primero las personas más parecidas a lo escrito en el
+  papel; después quienes operaron el equipo en sus últimos reportes; luego los
+  de la faena con cargo de operador o conductor, los demás trabajadores y las
+  cuentas; al final los de otras faenas.
+- Operador saliente: el papel trae sólo su firma. Primero quienes operaron el
+  equipo en sus últimos reportes (sin repetir al entrante). Se puede dejar
+  «Sin nombre en el papel».
+- Supervisor de turno: también sólo su firma. Primero quienes firmaron como
+  supervisor los últimos reportes de la faena, después las cuentas de la faena.
+  Sin elegir a nadie, su firma queda «Firma sin nombre en el papel».
+
+**Qué llega elegido.** Sólo el operador entrante, y sólo si lo leído se parece a
+una persona (hasta la mitad de las letras cambiadas) y le gana por letra y media
+a la segunda. Bajo el campo se ve lo que se leyó, para compararlo con la foto.
+Dos personas con el mismo nombre empatan: no llega nadie elegido y la lista
+muestra a las dos con su cargo. El saliente y el supervisor nunca llegan
+elegidos: el papel no trae su nombre.
+
+**Cómo se compara.** Palabra por palabra y en el orden del papel, sin tildes ni
+partículas (`paper-intake-people.ts`). El papel trae el nombre y el primer
+apellido, a veces con la inicial del segundo; el registro, nombres y apellidos
+completos. Por eso una palabra que el papel no trae casi no cuenta y una inicial
+vale por la palabra que empieza con ella.
+
+**Lo medido.** Con las 15 lecturas de operador que Opus 5.5 alto erró en las 56
+páginas, más 3 que leyó bien, contra un registro inventado con apellidos
+completos y homónimos parecidos:
+
+- La primera opción de la lista fue la persona correcta en 17 de 18.
+- Llegó elegida en 16, todas bien.
+- El umbral estricto del registro automático aceptó 9, todas bien.
+- La que falló fue «J.C. Medina», escrita «S.C.»: empató con un homónimo
+  puesto a propósito y no llegó nadie elegido.
+
+No se midió contra el registro de trabajadores de prod: si los operadores no
+están cargados ahí, la lista no los trae y la página no se puede registrar
+hasta que alguien los registre.
 
 **Apagarlo.** En «Lector de letra», el interruptor «Registrar solas las páginas
 limpias» (sólo aparece con Claude). Desde el servidor, con
@@ -443,6 +509,9 @@ modelo leyó cada página.
   tabla una sola vez para los dos recortes.
 - `lib/services/inspection-forms/detail-read.ts`: normaliza el detalle, arma su
   propuesta y cruza las observaciones con las filas del papel.
+- `lib/services/prevention-inspections/paper-intake-people.ts`: a quién de la
+  lista corresponde un nombre escrito y en qué orden sale cada lista (puro). La
+  lista la arma `listIntakePeople` en `paper-intake.ts`.
 - `lib/services/prevention-inspections/paper-intake-auto.ts`: qué página está
   limpia y por qué no (puro). Arma el formulario con
   `paper-intake-form.ts`, el mismo de la pantalla de revisión.
