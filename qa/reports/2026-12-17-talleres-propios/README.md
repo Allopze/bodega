@@ -50,6 +50,32 @@ Lo hizo una spec temporal que no se versiona. Las capturas `.png` quedan en esta
    - El Excel trae el encabezado «Taller o ejecutor» (no «… externo») y el nombre del taller en las filas y en los filtros aplicados.
 6. **Consola.** Sin errores de consola en ningún paso; en el paso sin señal se toleran los errores de red esperados.
 
+## Segunda pasada: talleres de faenas cerradas y Excel de OT
+
+Dos puntos que habían quedado diferidos, en el commit `c4bdb3692`:
+
+- Un taller propio cuya faena cerró deja de ofrecerse en el PC y en la app, y el servidor rechaza elegirlo de nuevo. Catálogos lo marca «Faena cerrada».
+- El Excel de OT dice «Sin taller asignado» en vez de dejar la celda en blanco.
+
+| Qué | Resultado |
+|---|---|
+| `npm run typecheck`, `npm run lint` | exit 0 |
+| Unitarias: `catalogs-workbench`, `ot-actions-dialogos`, `workshops` | 3 archivos, 74 pruebas |
+| PGlite: `mantencion-catalog-admin`, `mantencion-work-orders`, `mantencion-sync-catalog`, `mantencion-sync` | 4 archivos, 184 pruebas. Incluye pruebas nuevas: el taller no se ofrece y el servidor lo rechaza; la corrección lo conserva con el motivo; el cierre de la faena cambia la versión del catálogo del teléfono; el Excel dice «Sin taller asignado» |
+| E2E `mantencion-historial` | 9/9. Incluye «la búsqueda, el orden y la agrupación viajan en la URL», que falla en el CI de `main` (corrida 49933705070); con esta rama pasa en local |
+| E2E `mantencion-7-talleres-propios` | 4/4 |
+| E2E `mantencion-5-ot` | 8/8 |
+
+Recorrido en el navegador con otra spec temporal (3/3, sin errores de consola). Se arma por SQL una faena con un taller propio:
+
+1. Con la faena abierta, el ingreso desde el PC ofrece el taller y avisa que es de otra faena.
+2. Se cierra la faena por SQL, como lo deja `setWorksiteActive`.
+   - Catálogos muestra la fila «Activa» con su faena y la marca «Faena cerrada» (`13`). Al editarla, «Faena» la muestra como «(inactiva)».
+   - «Corregir ingreso» de la OT que ya tenía ese taller lo conserva elegido, rotulado «(faena cerrada)» y con el aviso de otra faena (`14`).
+3. En otra OT, la lista «Taller propio» ya no lo ofrece y solo queda «Sin taller (en la faena)» (`15`).
+
+Detalle visto: un nombre de taller largo se corta en el selector y oculta el «(faena cerrada)» del final. Con nombres reales («Taller Cholguán (faena cerrada)») cabe.
+
 ## Producción (solo lectura, 2026-12-17)
 
 Consulta dentro de `BEGIN READ ONLY … ROLLBACK`:
