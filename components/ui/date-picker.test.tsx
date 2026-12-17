@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { DatePicker } from "./date-picker"
 
 describe("DatePicker", () => {
@@ -34,6 +34,24 @@ describe("DatePicker con teclado", () => {
     fireEvent.keyDown(next, { key: "Escape" })
     await waitFor(() => expect(screen.queryByRole("grid")).toBeNull())
     expect(document.activeElement).toBe(trigger)
+  })
+
+  it("pulsar el día ya elegido cierra el calendario sin cambiar la fecha ni avisar un cambio", async () => {
+    const onChange = vi.fn()
+    render(<DatePicker id="fecha" value="2026-10-15" onChange={onChange} />)
+    const trigger = screen.getByRole("button")
+    fireEvent.click(trigger)
+    // Antes, react-day-picker lo «deseleccionaba» (`undefined`), el selector lo ignoraba y el calendario quedaba abierto.
+    fireEvent.click(await screen.findByRole("button", { name: /^jueves, 15 de octubre de 2026/ }))
+    await waitFor(() => expect(screen.queryByRole("grid")).toBeNull())
+    expect(onChange).not.toHaveBeenCalled()
+    expect(trigger.textContent).toContain("15-10-2026")
+
+    // Elegir otro día sigue funcionando igual: cambia y cierra.
+    fireEvent.click(trigger)
+    fireEvent.click(await screen.findByRole("button", { name: "viernes, 16 de octubre de 2026" }))
+    await waitFor(() => expect(screen.queryByRole("grid")).toBeNull())
+    expect(onChange).toHaveBeenCalledWith("2026-10-16")
   })
 
   it("el calendario no ofrece los días del mes vecino: sólo los del mes mostrado", () => {

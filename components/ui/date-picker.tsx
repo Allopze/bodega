@@ -77,8 +77,9 @@ export function DatePicker({
     ?? (fromDate && today < fromDate ? fromDate : toDate && today > toDate ? toDate : today)
 
   function handleSelect(date: Date | undefined) {
-    if (!date) return
-    setIso(localDateToISO(date))
+    // Pulsar el día ya elegido lo «deselecciona» (react-day-picker llama con `undefined`): es confirmarlo. Se cierra sin tocar
+    // el valor —este selector no se vacía desde el calendario; para eso está `ClearableDatePicker`— y sin avisar un cambio.
+    if (date) setIso(localDateToISO(date))
     setOpen(false)
   }
 

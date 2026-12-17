@@ -222,6 +222,15 @@ describe("submitPpaAction - Rate Limiting", () => {
     expect(quotaCounters.get("ppa-ip:203.0.113.1")).toBe(2)
   })
 
+  it("sin RUT ni id (identificación manual) no hay cuota por persona: ya no cae a la IP con 5 cada 15 min", async () => {
+    const manual = { ...baseInput, workerRut: "" }
+    for (let i = 0; i < 7; i++) expect((await submitPpaAction(manual)).ok).toBe(true)
+    expect(mockCreatePpaSubmission).toHaveBeenCalledTimes(7)
+    expect([...quotaCounters.keys()].filter((key) => key.startsWith("ppa:"))).toEqual([])
+    // La cuota por IP sigue contando cada envío: es la que el cliente no puede rotar.
+    expect(quotaCounters.get("ppa-ip:203.0.113.1")).toBe(7)
+  })
+
   it("S-PPA-01: rechaza un RUT sin dígito verificador válido antes de tocar la base", async () => {
     const res = await submitPpaAction({ ...baseInput, workerRut: "12345678-9" })
     expect(res.ok).toBe(false)
@@ -357,6 +366,16 @@ describe("PPA-6: cuotas por IP con y sin enlace de faena", () => {
     const invalid = await submitPpaAction({ ...base, workerId: "w-otro", workerName: "" })
     expect(invalid.ok).toBe(false)
     expect(invalid.retryable).toBeUndefined()
+  })
+
+  it("con enlace, una faena entera que se identifica a mano (sin RUT) desde una conexión sigue enviando; limitan la IP y la faena", async () => {
+    let sent = 0
+    for (let i = 0; i < 20; i++) if ((await submitPpaAction({ ...base, workerName: `Trabajador ${i}` })).ok) sent++
+    expect(sent).toBe(20)
+    const keys = calls().map(([key]) => key)
+    expect(keys.some((key) => key.startsWith("ppa:"))).toBe(false)
+    expect(keys.filter((key) => key === "ppa-ip-token:203.0.113.1")).toHaveLength(20)
+    expect(keys.filter((key) => key === "ppa-worksite:ws-1")).toHaveLength(20)
   })
 
   describe("consulta por RUT", () => {

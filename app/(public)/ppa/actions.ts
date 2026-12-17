@@ -26,6 +26,10 @@ import { cleanRut, validateRut } from "@/lib/rut"
  *   cada trabajador de sus compañeros tras un NAT compartido. Pero es el propio
  *   cliente quien la declara — `workerId` es opcional y libre —, así que por sí
  *   sola no limita nada: rotarla da escrituras ilimitadas sin autenticación.
+ *   Sin identidad (identificación manual sin RUT) no se aplica: antes caía a la
+ *   IP con su tope de 5 cada 15 min y dejaba esperando al sexto trabajador de
+ *   una faena que comparte teléfono o red, más estricta que la propia cuota de
+ *   IP pensada para la faena entera (2026-12-17).
  * - IP: es la única que el cliente no puede rotar. Cuenta también los envíos
  *   exitosos (`consumeFixedWindowLimit`; `recordFailure` sólo servía cuando el
  *   "intento" era un fallo de login).
@@ -136,15 +140,17 @@ export async function submitPpaAction(
   }
 
   // Identidad estable (id de la lista controlada, luego RUT normalizado —ya
-  // validado con dígito verificador por el schema—). Caemos a IP sólo cuando el
-  // envío no trae ninguna identidad.
+  // validado con dígito verificador por el schema—). Sin ninguna de las dos no
+  // hay persona a la que cuidar: ese envío ya pasó por la cuota de IP (y la de
+  // la faena, con enlace), que son las que el cliente no puede rotar.
   const identity = parsed.data.workerId
     || (parsed.data.workerRut ? cleanRut(parsed.data.workerRut) : "")
-    || clientIp
-  const identityQuota = await consumeFixedWindowLimit(`ppa:${identity}`, SUBMIT_IDENTITY_QUOTA)
-  if (!identityQuota.allowed) {
-    warnQuotaExhausted("submit", "identity", clientIp, linkedWorksiteId ?? undefined)
-    return { ok: false, message: SUBMIT_IDENTITY_MESSAGE, retryable: true }
+  if (identity) {
+    const identityQuota = await consumeFixedWindowLimit(`ppa:${identity}`, SUBMIT_IDENTITY_QUOTA)
+    if (!identityQuota.allowed) {
+      warnQuotaExhausted("submit", "identity", clientIp, linkedWorksiteId ?? undefined)
+      return { ok: false, message: SUBMIT_IDENTITY_MESSAGE, retryable: true }
+    }
   }
 
   try {
