@@ -2,11 +2,12 @@ import { and, asc, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { fuelEquipmentTypes, fuelVehicles, mantEquipmentProfiles, worksites } from "@/db/schema"
 import { type MantViewer } from "../../access"
-import { listMantCatalogs } from "../../catalogs"
+import { listMantCatalogs, listOwnWorkshops } from "../../catalogs"
 import { unitFromMeter } from "../../fleet"
 import { effectiveMeterSql } from "../../unit-sql"
 import { workOrderVisibility } from "../access"
 import { findAssignableMechanics, findWorksiteMechanics, listAssignableMechanicsWithWorksites, type AssignableMechanicOption, type WorksiteMechanic } from "../mechanics"
+import type { WorkOrderEntryCatalogs } from "../types"
 
 export interface WorkOrderFilterOptions {
   worksites: Array<{ id: string; name: string }>
@@ -95,9 +96,16 @@ export async function listWorksiteMechanics(viewer: MantViewer): Promise<Worksit
   return findWorksiteMechanics(db, viewer.isGlobal ? "all" : viewer.worksiteIds)
 }
 
-/** Talleres externos y conductores/operadores para el formulario de ingreso. */
-export async function loadWorkOrderEntryCatalogs(): Promise<{ workshops: Array<{ id: string; name: string }>; drivers: Array<{ id: string; name: string }> }> {
-  const catalogs = await listMantCatalogs()
+/**
+ * Catálogos del formulario de ingreso: talleres EXTERNOS activos, talleres PROPIOS activos (con su faena, para preseleccionar
+ * el de la faena de la OT y avisar si el elegido es de otra) y conductores/operadores.
+ */
+export async function loadWorkOrderEntryCatalogs(): Promise<WorkOrderEntryCatalogs> {
+  const [catalogs, own] = await Promise.all([listMantCatalogs(), listOwnWorkshops()])
   const brief = (entries: Array<{ id: string; name: string }>) => entries.map((entry) => ({ id: entry.id, name: entry.name }))
-  return { workshops: brief(catalogs.workshops), drivers: brief(catalogs.drivers) }
+  return {
+    workshops: brief(catalogs.workshops),
+    ownWorkshops: own.map((workshop) => ({ id: workshop.id, name: workshop.name, worksiteId: workshop.worksiteId, worksiteName: workshop.worksiteName })),
+    drivers: brief(catalogs.drivers),
+  }
 }

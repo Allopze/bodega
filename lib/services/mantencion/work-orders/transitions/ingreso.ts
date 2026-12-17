@@ -4,6 +4,7 @@ import { mantDrivers, mantWorkshops } from "@/db/schema"
 import type { WorkOrderEntryPayload } from "@/lib/mantencion/contracts"
 import { checkReading } from "@/lib/mantencion/readings"
 import type { MantReading, MantUnit } from "@/lib/mantencion/types"
+import { UNASSIGNED_OWN_WORKSHOP_NAME } from "@/lib/mantencion/workshops"
 import { isValidReason, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 import { todayInChile } from "@/lib/utils"
 import { canActOnWorkOrder, canEditExecution } from "../access"
@@ -96,6 +97,39 @@ const notesChangeSet = (notes: EntryNotes): Record<string, unknown> => ({
 })
 
 /**
+ * El taller del ingreso (snapshot). Un taller del catálogo debe ser activo y del MISMO tipo que declara el ingreso: la base
+ * lo exige también (FK compuesta `(workshop_id, workshop_kind)`), aquí se dice con un mensaje legible.
+ *
+ * - Externo: obligatorio.
+ * - Propio con `workshopId`: un taller propio del catálogo (de la faena que sea: un equipo de una faena puede ir al taller
+ *   de otra, y eso NO cambia la faena de ejecución de la OT). Guarda su id y su nombre.
+ * - Propio sin `workshopId` (`null`): «Sin taller (en la faena)», o una app anterior a los talleres propios. El servidor
+ *   NO adivina un taller: guarda el texto de siempre, que la pantalla muestra como «sin taller asignado».
+ */
+async function resolveWorkshop(
+  tx: Tx,
+  entry: WorkOrderEntryPayload,
+  previous: OtRow | undefined,
+): Promise<{ id: string | null; name: string }> {
+  const { workshopKind: kind, workshopId } = entry
+  if (kind === "externo" && !workshopId) refuse("Elige el taller externo.", "invalid", "workshopId")
+  if (!workshopId) return { id: null, name: UNASSIGNED_OWN_WORKSHOP_NAME }
+  if (previous && previous.workshopKind === kind && previous.workshopId === workshopId && previous.workshopName) {
+    return { id: workshopId, name: previous.workshopName }
+  }
+  const [workshop] = await tx
+    .select({ id: mantWorkshops.id, name: mantWorkshops.name })
+    .from(mantWorkshops)
+    .where(and(eq(mantWorkshops.id, workshopId), eq(mantWorkshops.kind, kind), eq(mantWorkshops.isActive, true)))
+    .limit(1)
+  if (!workshop) {
+    const which = kind === "interno" ? "Ese taller propio" : "Ese taller"
+    refuse(`${which} ya no está disponible. Actualiza y vuelve a elegirlo.`, "invalid", "workshopId")
+  }
+  return { id: workshop.id, name: workshop.name }
+}
+
+/**
  * Valida el INGRESO A TALLER y resuelve los nombres (snapshot) del taller y del operador.
  * La lectura sigue la misma regla que los registros (EQ-2): contra la historia vigente del equipo, no baja de la
  * última lectura ni pasa la siguiente, y un salto exige confirmación explícita (salvo el teléfono, ver `EntryOptions`).
@@ -131,26 +165,9 @@ async function resolveEntry(tx: Tx, ot: OtRow, entry: WorkOrderEntryPayload, opt
   }
 
   // OT-4: taller y conductor sólo se revalidan si la corrección los cambia; si no, un taller o un conductor ya dado de baja
-  // dejaba corregir la lectura sin poder hacerlo.
+  // dejaba corregir la lectura sin poder hacerlo. Vale también para un taller propio desactivado.
   const previous = opts.previous
-  let workshopId: string | null = null
-  let workshopName = "Taller interno"
-  if (entry.workshopKind === "externo") {
-    if (!entry.workshopId) refuse("Elige el taller externo.", "invalid", "workshopId")
-    if (previous && previous.workshopKind === "externo" && previous.workshopId === entry.workshopId && previous.workshopName) {
-      workshopId = entry.workshopId
-      workshopName = previous.workshopName
-    } else {
-      const [workshop] = await tx
-        .select({ id: mantWorkshops.id, name: mantWorkshops.name })
-        .from(mantWorkshops)
-        .where(and(eq(mantWorkshops.id, entry.workshopId), eq(mantWorkshops.isActive, true)))
-        .limit(1)
-      if (!workshop) refuse("Ese taller ya no está disponible. Actualiza y vuelve a elegirlo.", "invalid", "workshopId")
-      workshopId = workshop.id
-      workshopName = workshop.name
-    }
-  }
+  const workshop = await resolveWorkshop(tx, entry, previous)
 
   let operatorName = entry.operatorName?.trim() || null
   if (entry.operatorDriverId) {
@@ -170,8 +187,8 @@ async function resolveEntry(tx: Tx, ot: OtRow, entry: WorkOrderEntryPayload, opt
   return {
     fields: {
       workshopKind: entry.workshopKind,
-      workshopId,
-      workshopName,
+      workshopId: workshop.id,
+      workshopName: workshop.name,
       workshopManagerName: entry.workshopManagerName?.trim() || null,
       operatorDriverId: entry.operatorDriverId,
       operatorName,

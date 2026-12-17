@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { startWorkOrderAction, updateWorkOrderEntryAction } from "@/app/(app)/mantencion/ot/[id]/actions"
+import { Callout } from "@/components/ui/callout"
 import { Combobox } from "@/components/ui/combobox"
 import { DatePicker } from "@/components/ui/date-picker"
 import { DateTimePicker } from "@/components/ui/date-time-picker"
@@ -11,7 +12,10 @@ import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { meterName, parseReadingInput, readingFromTyping } from "@/lib/mantencion/format"
 import type { MantUnit } from "@/lib/mantencion/types"
-import type { WorkOrderDetail } from "@/lib/services/mantencion/work-orders/types"
+import {
+  defaultOwnWorkshopId, NO_OWN_WORKSHOP_LABEL, ownWorkshopNotice, WORKSHOP_KIND_LABELS, type OwnWorkshopOption,
+} from "@/lib/mantencion/workshops"
+import type { WorkOrderDetail, WorkOrderEntryCatalogs } from "@/lib/services/mantencion/work-orders/types"
 import { chileLocalDateTimeToUtc } from "@/lib/utils"
 import { checkEntryReading, lastReadingText, readingToText, type EntryReadings } from "../ot-entry-reading"
 import { AskCallout } from "../record/record-step-lectura"
@@ -23,12 +27,33 @@ import { isoToChileLocal, chileNowLocal } from "./ot-clock"
 
 type Entry = NonNullable<WorkOrderDetail["entry"]>
 
+/**
+ * Valor de «Sin taller (en la faena)» en el select de taller propio: se envía como `workshopId: null`. El valor vacío es
+ * «sin elegir» y bloquea el envío: el servidor no adivina un taller (decisión 2026-12-17).
+ */
+const NO_OWN_WORKSHOP = "__sin_taller__"
+const OWN_WORKSHOP_REQUIRED = "Elige el taller propio o «Sin taller (en la faena)»."
+
+/**
+ * El taller propio con que parte el formulario. Al corregir un ingreso propio, el que tenía (o «Sin taller»). Al registrar —o
+ * al pasar de externo a propio—, el de la faena de ejecución si tiene exactamente uno; si la faena no tiene ninguno, «Sin
+ * taller (en la faena)»; si tiene varios, nada: no se adivina.
+ */
+function initialOwnWorkshop(entry: Entry | null, own: readonly OwnWorkshopOption[], executionWorksiteId: string): string {
+  if (entry?.workshopKind === "interno") return entry.workshopId ?? NO_OWN_WORKSHOP
+  const preset = defaultOwnWorkshopId(own, executionWorksiteId)
+  if (preset) return preset
+  return own.some((workshop) => workshop.worksiteId === executionWorksiteId) ? "" : NO_OWN_WORKSHOP
+}
+
 export function EntryDialog({
-  open, onOpenChange, base, folio, unit, entry, catalogs, correcting, readings = null,
+  open, onOpenChange, base, folio, unit, entry, catalogs, executionWorksite, correcting, readings = null,
 }: DialogProps & {
   unit: MantUnit
   entry: Entry | null
-  catalogs: { workshops: Array<{ id: string; name: string }>; drivers: Array<{ id: string; name: string }> }
+  catalogs: WorkOrderEntryCatalogs
+  /** Faena donde se ejecuta la OT: de ahí sale el taller propio preseleccionado y contra ella se compara el elegido. */
+  executionWorksite: { id: string; name: string }
   /** Ya hay un ingreso: el diálogo lo corrige en vez de registrarlo. */
   correcting: boolean
   /** Las lecturas del equipo, para decir la última y validar la que se escribe. `null` = no se pudieron cargar. */
@@ -36,7 +61,9 @@ export function EntryDialog({
 }) {
   const frozen = useFrozenBase(base)
   const [workshopKind, setWorkshopKind] = React.useState<"interno" | "externo">(entry?.workshopKind ?? "interno")
-  const [workshopId, setWorkshopId] = React.useState(entry?.workshopId ?? "")
+  // Taller externo y taller propio van en estados distintos: cambiar de uno a otro y volver no pierde lo elegido.
+  const [workshopId, setWorkshopId] = React.useState(entry?.workshopKind === "externo" ? entry.workshopId ?? "" : "")
+  const [ownWorkshopId, setOwnWorkshopId] = React.useState(() => initialOwnWorkshop(entry, catalogs.ownWorkshops, executionWorksite.id))
   const [manager, setManager] = React.useState(entry?.workshopManagerName ?? "")
   const [operatorDriverId, setOperatorDriverId] = React.useState<string | null>(entry?.operatorDriverId ?? null)
   const [operatorName, setOperatorName] = React.useState(entry?.operatorName ?? "")
@@ -61,6 +88,19 @@ export function EntryDialog({
   // La lectura no desactiva el botón: si no se entiende o choca, el motivo se dice junto al campo.
   const valid = !!entryAt && !!estimate && (workshopKind === "interno" || !!workshopId)
 
+  // Talleres propios a elegir: los activos y, al corregir, el que ya tenía el ingreso aunque se haya desactivado (para que se vea).
+  const ownOptions = React.useMemo<OwnWorkshopOption[]>(() => {
+    const options = [...catalogs.ownWorkshops]
+    if (entry?.workshopKind === "interno" && entry.workshopId && !options.some((workshop) => workshop.id === entry.workshopId)) {
+      options.push({ id: entry.workshopId, name: entry.workshopName ?? "Taller propio", worksiteId: null })
+    }
+    return options
+  }, [catalogs.ownWorkshops, entry])
+  const ownMissing = workshopKind === "interno" && !ownWorkshopId
+  const chosenOwn = workshopKind === "interno" ? ownOptions.find((workshop) => workshop.id === ownWorkshopId) ?? null : null
+  // Aviso, no bloqueo: el ingreso no cambia la faena de ejecución (decide dónde se reciben los repuestos).
+  const ownNotice = ownWorkshopNotice(chosenOwn, executionWorksite)
+
   const driverOptions = catalogs.drivers.map((driver) => ({ value: driver.id, label: driver.name }))
   const operatorValue = operatorDriverId ?? operatorName
 
@@ -75,7 +115,7 @@ export function EntryDialog({
       ...frozen,
       entry: {
         workshopKind,
-        workshopId: workshopKind === "externo" ? workshopId || null : null,
+        workshopId: workshopKind === "externo" ? workshopId || null : ownWorkshopId === NO_OWN_WORKSHOP ? null : ownWorkshopId || null,
         workshopManagerName: manager.trim() || null,
         operatorDriverId,
         operatorName: operatorName.trim() || null,
@@ -94,6 +134,8 @@ export function EntryDialog({
     event.preventDefault()
     setAttempted(true)
     if (!result.ok) { readingRef.current?.focus(); return }
+    // Propio sin elegir: el motivo queda junto al campo (no se envía sin taller ni «Sin taller» elegido a propósito).
+    if (ownMissing) return
     // Un salto de lectura se confirma: el aviso queda en pantalla con «Sí, está bien» y «Corregir la lectura».
     if (jumpPending) return
     send(result.value)
@@ -112,11 +154,29 @@ export function EntryDialog({
               <Field label="Taller" htmlFor="ot-entry-kind" required>
                 <OptionSelect
                   id="ot-entry-kind"
-                  options={[{ value: "interno", label: "Taller interno" }, { value: "externo", label: "Taller externo" }]}
+                  options={[{ value: "interno", label: WORKSHOP_KIND_LABELS.interno }, { value: "externo", label: WORKSHOP_KIND_LABELS.externo }]}
                   value={workshopKind}
                   onValueChange={(value) => setWorkshopKind(value === "externo" ? "externo" : "interno")}
                 />
               </Field>
+              {workshopKind === "interno" && (
+                <Field label="Taller propio" htmlFor="ot-entry-own-workshop" required error={attempted && ownMissing ? OWN_WORKSHOP_REQUIRED : undefined}>
+                  <OptionSelect
+                    id="ot-entry-own-workshop"
+                    placeholder="Elige el taller propio"
+                    options={[
+                      ...ownOptions.map((item) => ({ value: item.id, label: item.name })),
+                      { value: NO_OWN_WORKSHOP, label: NO_OWN_WORKSHOP_LABEL },
+                    ]}
+                    value={ownWorkshopId}
+                    onValueChange={setOwnWorkshopId}
+                    error={attempted && ownMissing}
+                  />
+                </Field>
+              )}
+              {workshopKind === "interno" && ownNotice && (
+                <Callout tone="warning" role="status" className="sm:col-span-2">{ownNotice}</Callout>
+              )}
               {workshopKind === "externo" && (
                 <Field label="Taller externo" htmlFor="ot-entry-workshop" required>
                   <OptionSelect id="ot-entry-workshop" placeholder="Elige el taller" options={catalogs.workshops.map((item) => ({ value: item.id, label: item.name }))} value={workshopId} onValueChange={setWorkshopId} />
@@ -169,7 +229,7 @@ export function EntryDialog({
                 confirm={{
                   label: "Sí, está bien",
                   // Confirmar y enviar en un solo gesto, como en el registro desde el PC; si falta otro dato, sólo se confirma.
-                  onClick: () => { setAckJump({ reading: result.value, workDate }); if (valid) send(result.value) },
+                  onClick: () => { setAckJump({ reading: result.value, workDate }); if (valid && !ownMissing) send(result.value) },
                 }}
                 revise={{ label: "Corregir la lectura", onClick: () => readingRef.current?.focus() }}
               />

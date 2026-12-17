@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { OtTransition } from "@/lib/mantencion/work-order-states"
-import { props, chooseFromMenu, HOURS_READINGS, type Props, openMenu, menuState, slowMenuExit } from "./__tests__/ot-actions-support"
+import { props, chooseFromMenu, HOURS_READINGS, OWN_WORKSHOPS, type Props, openMenu, menuState, slowMenuExit } from "./__tests__/ot-actions-support"
 
 // jsdom no implementa `scrollIntoView`, que Radix Select llama al abrir la lista.
 Element.prototype.scrollIntoView = function scrollIntoView() {}
@@ -347,5 +347,166 @@ describe("OtActions: diálogos y envío con expectedVersion", () => {
     await waitFor(() => expect(actions.markWorkOrderItemsAction).toHaveBeenCalledWith({
       workOrderId: "ot-1", expectedVersion: 4, marks: [{ itemId: "i2", done: "si", note: null }], added: [],
     }))
+  })
+})
+
+describe("OtActions: ingreso en un taller propio o externo (2026-12-17)", () => {
+  beforeEach(() => vi.clearAllMocks())
+  afterEach(cleanup)
+
+  const NOTICE_SFE = "Taller Santa Fe es de Santa Fe y esta orden se ejecuta en Biodiversa. Los repuestos se siguen recibiendo en Biodiversa; si la faena de ejecución cambia, la corrige la jefatura en la orden."
+
+  async function openRegistration(overrides: Partial<Props> = {}) {
+    render(<OtActions {...props({ status: "asignada", entry: null, allowedTransitions: ["start"], unit: "km", ...overrides })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar ingreso" }))
+    return within(await screen.findByRole("dialog"))
+  }
+
+  /** Corrige el ingreso de un equipo en km (sin lecturas del equipo: el número se lee pero no se compara). */
+  async function openCorrection(entry: Partial<NonNullable<Props["entry"]>> = {}, overrides: Partial<Props> = {}) {
+    actions.updateWorkOrderEntryAction.mockResolvedValue({ ok: true, data: { version: 5, status: "en_ejecucion" } })
+    render(<OtActions {...props({ allowedTransitions: ["finish"], canEditExecution: true, unit: "km", entry: { ...otDetail().entry!, ...entry }, ...overrides })} />)
+    openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Corregir ingreso" }))
+    return within(await screen.findByRole("dialog"))
+  }
+
+  /** Abre el select por su nombre y elige una opción (la lista sale en un portal, fuera del diálogo). */
+  async function choose(dialog: ReturnType<typeof within>, field: string, option: string) {
+    fireEvent.click(dialog.getByRole("combobox", { name: field }))
+    fireEvent.click(await screen.findByRole("option", { name: option }))
+  }
+
+  const own = (dialog: ReturnType<typeof within>) => dialog.getByRole("combobox", { name: "Taller propio" })
+  const saved = () => actions.updateWorkOrderEntryAction.mock.calls[0]![0].entry
+
+  it("«Taller» ofrece «Propio» y «Externo» (ya no «Taller interno»), parte en Propio y pide el «Taller propio»", async () => {
+    const dialog = await openRegistration()
+    const kind = dialog.getByRole("combobox", { name: "Taller" })
+    expect(kind.textContent).toBe("Propio")
+    fireEvent.click(kind)
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Propio", "Externo"])
+    fireEvent.click(screen.getByRole("option", { name: "Propio" }))
+    expect(dialog.queryByRole("combobox", { name: "Taller externo" })).toBeNull()
+    expect(screen.queryByText(/Taller interno|Taller externo/)).toBeNull()
+  })
+
+  it("el «Taller propio» ofrece los talleres con su nombre y «Sin taller (en la faena)»", async () => {
+    const dialog = await openRegistration()
+    fireEvent.click(own(dialog))
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual([
+      "Taller Biodiversa", "Taller Santa Fe", "Taller suelto", "Sin taller (en la faena)",
+    ])
+  })
+
+  it("preselecciona el taller propio de la faena de ejecución cuando hay exactamente uno, sin aviso", async () => {
+    const dialog = await openRegistration()
+    expect(own(dialog).textContent).toBe("Taller Biodiversa")
+    expect(dialog.queryByText(/Los repuestos se siguen recibiendo/)).toBeNull()
+    cleanup()
+    // La faena de ejecución manda sobre la de la OT.
+    const elsewhere = await openRegistration({ executionWorksite: { id: "ws-2", name: "Santa Fe" } })
+    expect(own(elsewhere).textContent).toBe("Taller Santa Fe")
+  })
+
+  it("una faena sin taller propio parte en «Sin taller (en la faena)»; con varios, parte sin elegir", async () => {
+    const none = await openRegistration({ executionWorksite: { id: "ws-9", name: "Mininco" } })
+    expect(own(none).textContent).toBe("Sin taller (en la faena)")
+    cleanup()
+    const two = [...OWN_WORKSHOPS, { id: "own-bio-2", name: "Taller Biodiversa 2", worksiteId: "ws-1", worksiteName: "Biodiversa" }]
+    const many = await openRegistration({ entryCatalogs: { workshops: [], ownWorkshops: two, drivers: [] } })
+    expect(own(many).textContent).toBe("Elige el taller propio")
+  })
+
+  it("avisa, sin bloquear, que el taller elegido es de otra faena; un taller suelto o de la misma faena no avisa", async () => {
+    const dialog = await openRegistration()
+    await choose(dialog, "Taller propio", "Taller Santa Fe")
+    expect(own(dialog).textContent).toBe("Taller Santa Fe")
+    expect(dialog.getByText(NOTICE_SFE)).toBeTruthy()
+    await choose(dialog, "Taller propio", "Taller suelto")
+    expect(dialog.queryByText(/Los repuestos se siguen recibiendo/)).toBeNull()
+    await choose(dialog, "Taller propio", "Taller Santa Fe")
+    expect(dialog.getByText(NOTICE_SFE)).toBeTruthy()
+    await choose(dialog, "Taller propio", "Sin taller (en la faena)")
+    expect(dialog.queryByText(/Los repuestos se siguen recibiendo/)).toBeNull()
+    // El aviso no desactiva el envío: sólo falta la fecha estimada, como siempre.
+    expect((dialog.getByRole("button", { name: "Registrar ingreso" }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it("«Externo» pide el taller externo del catálogo y oculta el propio", async () => {
+    const dialog = await openRegistration()
+    await choose(dialog, "Taller", "Externo")
+    expect(dialog.queryByRole("combobox", { name: "Taller propio" })).toBeNull()
+    expect(dialog.getByRole("combobox", { name: "Taller externo" })).toBeTruthy()
+    expect(dialog.queryByText(/Los repuestos se siguen recibiendo/)).toBeNull()
+  })
+
+  it("corregir un ingreso propio conserva su taller y lo envía; el nombre del taller se ve aunque ya esté desactivado", async () => {
+    const dialog = await openCorrection({ workshopKind: "interno", workshopId: "own-bio", workshopName: "Taller Biodiversa" })
+    expect(own(dialog).textContent).toBe("Taller Biodiversa")
+    fireEvent.click(dialog.getByRole("button", { name: "Guardar corrección" }))
+    await waitFor(() => expect(actions.updateWorkOrderEntryAction).toHaveBeenCalled())
+    expect(saved()).toMatchObject({ workshopKind: "interno", workshopId: "own-bio" })
+    cleanup()
+    vi.clearAllMocks()
+
+    // «Taller Antiguo» ya no está entre los talleres activos: se incluye igual para que se vea y se conserve.
+    const old = await openCorrection({ workshopKind: "interno", workshopId: "own-old", workshopName: "Taller Antiguo" })
+    expect(own(old).textContent).toBe("Taller Antiguo")
+    fireEvent.click(old.getByRole("button", { name: "Guardar corrección" }))
+    await waitFor(() => expect(actions.updateWorkOrderEntryAction).toHaveBeenCalled())
+    expect(saved()).toMatchObject({ workshopKind: "interno", workshopId: "own-old" })
+  })
+
+  it("corregir un ingreso propio sin taller muestra «Sin taller (en la faena)» y envía `workshopId: null`", async () => {
+    const dialog = await openCorrection({ workshopKind: "interno", workshopId: null, workshopName: "Taller interno" })
+    expect(own(dialog).textContent).toBe("Sin taller (en la faena)")
+    fireEvent.click(dialog.getByRole("button", { name: "Guardar corrección" }))
+    await waitFor(() => expect(actions.updateWorkOrderEntryAction).toHaveBeenCalled())
+    expect(saved()).toMatchObject({ workshopKind: "interno", workshopId: null })
+    // «Sin taller» se puede cambiar por un taller del catálogo.
+    cleanup()
+    vi.clearAllMocks()
+    const again = await openCorrection({ workshopKind: "interno", workshopId: null, workshopName: "Taller interno" })
+    await choose(again, "Taller propio", "Taller suelto")
+    fireEvent.click(again.getByRole("button", { name: "Guardar corrección" }))
+    await waitFor(() => expect(actions.updateWorkOrderEntryAction).toHaveBeenCalled())
+    expect(saved()).toMatchObject({ workshopKind: "interno", workshopId: "own-loose" })
+  })
+
+  it("corregir un ingreso externo sigue mandando su taller externo; pasarlo a Propio parte con el taller de la faena", async () => {
+    const dialog = await openCorrection()
+    expect(dialog.getByRole("combobox", { name: "Taller externo" }).textContent).toBe("Taller Los Aromos")
+    fireEvent.click(dialog.getByRole("button", { name: "Guardar corrección" }))
+    await waitFor(() => expect(actions.updateWorkOrderEntryAction).toHaveBeenCalled())
+    expect(saved()).toMatchObject({ workshopKind: "externo", workshopId: "w-1" })
+    cleanup()
+    vi.clearAllMocks()
+
+    const toOwn = await openCorrection()
+    await choose(toOwn, "Taller", "Propio")
+    expect(own(toOwn).textContent).toBe("Taller Biodiversa")
+    fireEvent.click(toOwn.getByRole("button", { name: "Guardar corrección" }))
+    await waitFor(() => expect(actions.updateWorkOrderEntryAction).toHaveBeenCalled())
+    expect(saved()).toMatchObject({ workshopKind: "interno", workshopId: "own-bio" })
+  })
+
+  it("con el taller propio sin elegir («»), el envío se bloquea con su motivo junto al campo y no llama a la acción", async () => {
+    const two = [...OWN_WORKSHOPS, { id: "own-bio-2", name: "Taller Biodiversa 2", worksiteId: "ws-1", worksiteName: "Biodiversa" }]
+    const dialog = await openCorrection({}, { entryCatalogs: { workshops: [{ id: "w-1", name: "Taller Los Aromos" }], ownWorkshops: two, drivers: [] } })
+    await choose(dialog, "Taller", "Propio")
+    // La faena de la OT tiene dos talleres propios: no se adivina.
+    expect(own(dialog).textContent).toBe("Elige el taller propio")
+    expect(dialog.queryByRole("alert")).toBeNull()
+    fireEvent.click(dialog.getByRole("button", { name: "Guardar corrección" }))
+    expect((await dialog.findByRole("alert")).textContent).toBe("Elige el taller propio o «Sin taller (en la faena)».")
+    expect(actions.updateWorkOrderEntryAction).not.toHaveBeenCalled()
+    expect(screen.getByRole("dialog")).toBeTruthy()
+    // Elegido, el motivo se va y se envía.
+    await choose(dialog, "Taller propio", "Taller Biodiversa 2")
+    expect(dialog.queryByRole("alert")).toBeNull()
+    fireEvent.click(dialog.getByRole("button", { name: "Guardar corrección" }))
+    await waitFor(() => expect(actions.updateWorkOrderEntryAction).toHaveBeenCalled())
+    expect(saved()).toMatchObject({ workshopKind: "interno", workshopId: "own-bio-2" })
   })
 })

@@ -10,6 +10,7 @@ import { MetaBadge, StateBadge } from "@/components/states/state-badge"
 import { formatNumber, formatReading } from "@/lib/mantencion/format"
 import { closureBlockerItems, closureBlockerLine } from "@/lib/mantencion/parts-notes-closure"
 import { OT_ITEM_KIND_LABELS, type OtItemKind } from "@/lib/mantencion/work-order-states"
+import { workshopSummary } from "@/lib/mantencion/workshops"
 import type { WorkOrderDetail, WorkOrderItemDetail, WorkOrderPartsRequest } from "@/lib/services/mantencion/work-orders/types"
 import { SparePartIdentity, SparePartName, SparePartReference, sparePartIdentity } from "@/components/mantencion/spare-part-reference"
 import type { WorkOrderPartsOverview } from "@/lib/services/mantencion/parts/types"
@@ -44,12 +45,8 @@ interface Stage {
 
 function stagesOf(detail: WorkOrderDetail): Stage[] {
   const { entry, exit, reception, faenaReception } = detail
-  // UI-OT-28: el taller interno se nombra una vez; el externo lleva su marca.
-  const workshop = entry
-    ? entry.workshopName
-      ? entry.workshopKind === "interno" ? entry.workshopName : `${entry.workshopName} (externo)`
-      : entry.workshopKind === "interno" ? "Taller interno" : "Taller externo"
-    : null
+  // «Propio · Taller Cholguán», «Propio · sin taller asignado», «Externo · Salfa» (2026-12-17): el tipo y el taller, sin repetirse.
+  const workshop = entry ? workshopSummary(entry) : null
   const join = (...parts: Array<string | null | undefined | false>) => parts.filter(Boolean).join(" · ")
   const recorded = (name: string | null, at: string) => (name ? `Registrada por ${name} · ${formatDateTime(at)}` : `Registrada el ${formatDateTime(at)}`)
   return [

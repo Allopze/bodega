@@ -5,6 +5,7 @@ import { formatTimeOnly, scheduleText } from "@/components/mantencion/jefatura/o
 import { formatNumber, plural } from "@/lib/mantencion/format"
 import { daysBetween } from "@/lib/mantencion/readings"
 import type { OtItemKind } from "@/lib/mantencion/work-order-states"
+import { workshopSummary } from "@/lib/mantencion/workshops"
 import type { WorkOrderLinkedWork } from "@/lib/services/mantencion/work-orders/linked-work"
 import type { WorkOrderDetail } from "@/lib/services/mantencion/work-orders/types"
 import { formatDate, formatDateTime, todayInChile } from "@/lib/utils"
@@ -110,7 +111,7 @@ export function OtDocument({ detail, linkedWork, logoSrc }: { detail: WorkOrderD
           <Item label="Fecha ingreso" value={entry ? formatDate(entry.entryAt) : "—"} mono />
           <Item label="Hora ingreso" value={entry ? formatTimeOnly(entry.entryAt) : "—"} mono />
           <Item label={OT_STAGE_LABELS.estimate} value={entry ? formatDate(entry.estimatedDeliveryDate) : "—"} mono />
-          <Item label="Taller" value={entry ? entry.workshopName ?? (entry.workshopKind === "interno" ? "Interno" : "Externo") : "—"} />
+          <Item label="Taller" value={entry ? workshopSummary(entry) : "—"} />
           <Item label="Encargado" value={entry?.workshopManagerName ?? "—"} />
           <Item label="Operador" value={entry?.operatorName ?? "—"} />
           <Item label="Kilometraje" value={entry?.odometer != null ? `${formatNumber(entry.odometer)} km` : "—"} mono />

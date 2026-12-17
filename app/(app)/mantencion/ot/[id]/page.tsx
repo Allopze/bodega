@@ -142,6 +142,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
             suggestedMechanicId={suggestedMechanics?.get(detail.id) ?? null}
             mechanics={mechanics}
             equipmentWorksite={{ id: detail.equipmentWorksiteId, name: detail.equipmentWorksiteName }}
+            executionWorksite={detail.executionWorksiteId ? { id: detail.executionWorksiteId, name: detail.executionWorksiteName ?? detail.worksiteName } : { id: detail.worksiteId, name: detail.worksiteName }}
             entryCatalogs={entryCatalogs}
             entryReadings={entryReadings}
             actorName={session.user.name ?? ""}
