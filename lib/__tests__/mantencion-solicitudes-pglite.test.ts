@@ -226,13 +226,9 @@ describe("pedir una OT desde la app", () => {
     expect(await orders()).toHaveLength(1)
   })
 
-  it("el servidor decide el permiso, el alcance y el estado del equipo; un rechazo no deja ni OT ni pedido ni aviso", async () => {
+  it("el servidor decide el permiso y el estado del equipo; un rechazo no deja ni OT ni pedido ni aviso", async () => {
     // Sin `mant:ot:execute` (administración de contrato): no pide OT desde la app.
     expect(await send(IDS.adminBio, parsed())).toMatchObject({ status: 403, body: { ok: false, message: expect.stringContaining("Habla con tu jefatura") } })
-    // Un equipo de otra faena: como el alta web, tiene que ser de una faena suya.
-    expect(await send(IDS.mecBio, parsed({ vehicleId: IDS.truckCho }))).toMatchObject({
-      status: 422, body: { ok: false, code: "invalid", field: "vehicleId", message: "El equipo KA-200 es de Cholguán, que no está entre tus faenas." },
-    })
     // Un equipo dado de baja y uno que no existe.
     expect(await send(IDS.mecBio, parsed({ vehicleId: IDS.retired }))).toMatchObject({ status: 422, body: { ok: false, field: "vehicleId", message: expect.stringContaining("dado de baja") } })
     expect(await send(IDS.mecBio, parsed({ vehicleId: "v-no-existe" }))).toMatchObject({ status: 422, body: { ok: false, field: "vehicleId", message: expect.stringContaining("no existe") } })
@@ -241,6 +237,23 @@ describe("pedir una OT desde la app", () => {
     expect(await orders()).toEqual([])
     expect(await notices("mant_ot_created")).toEqual([])
     expect(await audits()).toEqual([])
+  })
+
+  it("un mecánico pide la OT de un equipo de otra faena: nace en la faena del equipo, avisa allí y sugiere a quien la pidió", async () => {
+    // Decisión del usuario (2026-12-17): el mecánico elige cualquier equipo de cualquier faena.
+    const outcome = await send(IDS.mecBio, parsed({ vehicleId: IDS.truckCho }))
+    if (!outcome.body.ok) throw new Error(`se esperaba éxito: ${JSON.stringify(outcome.body)}`)
+    expect(outcome.status).toBe(200)
+    expect(await orders()).toEqual([expect.objectContaining({
+      id: outcome.body.workOrderId, worksiteId: IDS.wsCho, vehicleId: IDS.truckCho, requestedByUserId: IDS.mecBio, status: "solicitada", assignedToUserId: null,
+    })])
+    expect(await requests()).toEqual([expect.objectContaining({ requestedByUserId: IDS.mecBio, worksiteId: IDS.wsCho, vehicleId: IDS.truckCho })])
+    // El aviso va a quien asigna OT en Cholguán (la faena del equipo), nunca a quien pide.
+    await vi.waitFor(async () => expect((await notices("mant_ot_created")).length).toBeGreaterThan(0))
+    expect((await notices("mant_ot_created")).map((notice) => notice.userId)).toEqual([IDS.jefe])
+    // Al asignar viene elegido quien la pidió, aunque sea de otra faena (los asignables son de todas).
+    const suggested = await suggestedMechanicsForOrders([outcome.body.workOrderId!])
+    expect(Object.fromEntries(suggested)).toEqual({ [outcome.body.workOrderId!]: IDS.mecBio })
   })
 
   it("un rol global pide para el equipo de cualquier faena", async () => {
@@ -352,9 +365,14 @@ describe("una OT por equipo y por persona mientras siga «por asignar» (F95)", 
     expect(folios.size).toBe(1)
   })
 
-  it("las validaciones van antes: un equipo fuera de su alcance se rechaza aunque exista un pedido esperando", async () => {
-    await send(IDS.mecBio, parsed())
-    expect(await send(IDS.mecBio, parsed({ vehicleId: IDS.truckCho }))).toMatchObject({ status: 422, body: { ok: false, field: "vehicleId" } })
+  it("las validaciones van antes: un equipo dado de baja se rechaza aunque exista un pedido esperando para él", async () => {
+    expect((await send(IDS.mecBio, parsed())).status).toBe(200)
+    await testDb.update(schema.fuelVehicles).set({ isActive: false }).where(eq(schema.fuelVehicles.id, IDS.truckBio))
+    try {
+      expect(await send(IDS.mecBio, parsed())).toMatchObject({ status: 422, body: { ok: false, field: "vehicleId" } })
+    } finally {
+      await testDb.update(schema.fuelVehicles).set({ isActive: true }).where(eq(schema.fuelVehicles.id, IDS.truckBio))
+    }
   })
 
   it("la ruta contesta `alreadyRequested` y acepta `allowDuplicate` en el cuerpo", async () => {
@@ -396,8 +414,10 @@ describe("POST /sync/solicitudes", () => {
     const again = await solicitudesRoute.POST(jsonRequest(PATH, token, payload))
     expect(await readJson(again)).toMatchObject({ ok: true, duplicate: true })
 
-    const outOfScope = await solicitudesRoute.POST(jsonRequest(PATH, token, body({ vehicleId: IDS.truckCho })))
-    expect(outOfScope.status).toBe(422)
+    // Un rechazo del servicio (equipo dado de baja) llega tal cual por la ruta.
+    const retired = await solicitudesRoute.POST(jsonRequest(PATH, token, body({ vehicleId: IDS.retired })))
+    expect(retired.status).toBe(422)
+    expect(await readJson(retired)).toMatchObject({ ok: false, field: "vehicleId", message: expect.stringContaining("dado de baja") })
     expect(await orders()).toHaveLength(1)
   })
 

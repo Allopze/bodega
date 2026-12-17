@@ -93,10 +93,15 @@ async function assignedOt(mechanic: string = IDS.mecBio, vehicleId: string = IDS
 
 /** Un «tomar» retirado: el servidor lo rechaza con 422 y un motivo legible (la OT existe y es del mecánico). */
 const takeBody = (workOrderId: string, id: string = crypto.randomUUID()) => ({ id, workOrderId, action: "take", createdAt: new Date().toISOString(), deviceId: crypto.randomUUID() })
-/** «Avisar a mi jefatura» con un equipo de otra faena: 422 `invalid` con campo. */
+/**
+ * Equipo de OTRA faena (Cholguán) dado de baja. Desde el 2026-12-17 el mecánico puede pedir la OT de un equipo activo de
+ * cualquier faena, así que el rechazo de «otra faena» se arma con un equipo ajeno que el servidor igual rechaza.
+ */
+const FOREIGN_RETIRED = "v-ka998-cho"
+/** «Avisar a mi jefatura» con un equipo de otra faena dado de baja: 422 `invalid` con campo. */
 const foreignRequest = (id: string = crypto.randomUUID()) => ({
   kind: "work_order", id, deviceId: crypto.randomUUID(), appVersion: "test", createdAt: new Date().toISOString(),
-  vehicleId: IDS.truckCho, text: "Se cortó una manguera del turbo y perdió aceite",
+  vehicleId: FOREIGN_RETIRED, text: "Se cortó una manguera del turbo y perdió aceite",
 })
 
 const rejections = () => testDb.select().from(schema.mantSyncRejections).orderBy(asc(schema.mantSyncRejections.createdAt))
@@ -106,6 +111,14 @@ beforeAll(async () => {
   configureZodLocale()
   await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
   await seedMantFixtures(testDb)
+  await testDb.insert(schema.fuelVehicles).values({
+    id: FOREIGN_RETIRED, code: "KA-998", plate: "PRST-57", type: "Camión", equipmentTypeId: "fet-test-km", worksiteId: IDS.wsCho,
+    isActive: false, model: "R450", year: 2021, brand: "Scania",
+  })
+  await testDb.insert(schema.mantEquipmentProfiles).values({
+    vehicleId: FOREIGN_RETIRED, brandId: IDS.brandVolvo, scheduleId: IDS.schKm, initialReading: 1_000, initialReadingDate: "2026-06-01",
+    retiredReason: "Siniestro",
+  })
 })
 
 afterAll(() => rmSync(storageRoot, { recursive: true, force: true }))
@@ -138,7 +151,7 @@ describe("un rechazo definitivo queda en la plataforma", () => {
     expect(row!.deviceId).toEqual(expect.any(String))
   })
 
-  it("«Avisar a mi jefatura» con un equipo de otra faena: la fila queda en la faena del AUTOR (no en la del equipo ajeno) y con el campo que falló", async () => {
+  it("«Avisar a mi jefatura» rechazado con un equipo de otra faena: la fila queda en la faena del AUTOR (no en la del equipo ajeno) y con el campo que falló", async () => {
     const payload = foreignRequest()
     const response = await solicitudesRoute.POST(jsonRequest(REQUESTS_PATH, await tokenOf(IDS.mecBio), payload))
     expect(response.status).toBe(422)
@@ -409,7 +422,8 @@ describe("quién ve y quién revisa", () => {
   async function seedRejections() {
     const otBio = await assignedOt()
     await otRoute.POST(jsonRequest(OT_PATH, await tokenOf(IDS.mecBio), takeBody(otBio.id)))
-    await solicitudesRoute.POST(jsonRequest(REQUESTS_PATH, await tokenOf(IDS.mecCho), { ...foreignRequest(), vehicleId: IDS.truckBio }))
+    // El equipo dado de baja de Biodiversa: para el mecánico de Cholguán es de otra faena y se rechaza.
+    await solicitudesRoute.POST(jsonRequest(REQUESTS_PATH, await tokenOf(IDS.mecCho), { ...foreignRequest(), vehicleId: IDS.retired }))
     await solicitudesRoute.POST(jsonRequest(REQUESTS_PATH, await tokenOf(IDS.mecBio), foreignRequest()))
     await settle()
     return otBio
