@@ -1,3 +1,5 @@
+import type { FamilyVariantSibling } from "@/lib/services/product-family-prices"
+
 export interface Category  { id: string; name: string; slug: string; isEpp?: boolean; requiresPrevencion?: boolean }
 export interface Supplier  { id: string; name: string }
 export interface ProductUnitOption { code: string; label: string; isActive?: boolean }
@@ -41,6 +43,8 @@ export interface ProductForEdit {
   family?:            ProductFamilyFicha | null
   attributes:         AttributeRow[]
   suppliers:          SupplierRow[]
+  /** Las otras tallas o colores de la familia: un cambio de precio puede aplicarse a todas. */
+  familyVariants?:    FamilyVariantSibling[]
 }
 
 /** Lo que es común a todas las variantes de un EPP y se edita en la familia. */

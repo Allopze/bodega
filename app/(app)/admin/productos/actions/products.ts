@@ -10,6 +10,7 @@ import { requirePermission } from "@/lib/auth/can"
 import { logger } from "@/lib/logger"
 import { setProductSupplierPriceTx } from "@/lib/services/product-supplier-prices"
 import { lockCatalogProductsForUpdateTx } from "@/lib/services/catalog-product-locks"
+import { applyPriceChangeToVariantsTx, changedSupplierPrices, findVariantSiblingIds, getVariantSiblings, sameCatalogPrice, type FamilyPriceResult } from "@/lib/services/product-family-prices"
 import { productSchema, type ActionState } from "@/lib/validation/masters"
 import { safeActionMessage } from "@/lib/action-error"
 import { resolveActiveUnitCode } from "@/lib/services/product-unit-catalog"
@@ -202,6 +203,16 @@ export async function updateProduct(_prev: ActionState, formData: FormData): Pro
   if (!current) return { ok: false, message: "Producto no encontrado" }
   const sku = current.sku
 
+  // Un cambio de precio puede aplicarse a todas las tallas de la familia
+  // (`product-family-prices.ts`). Las hermanas se leen antes de bloquear para
+  // poder tomar todos los candados de una vez y en el orden de siempre.
+  const applyReferenceToFamily = formData.get("applyReferencePriceToFamily") === "on"
+  const applySupplierToFamily = formData.get("applySupplierPriceToFamily") === "on"
+  const siblingIds = applyReferenceToFamily || applySupplierToFamily
+    ? await findVariantSiblingIds(db, current)
+    : []
+  let familyPrices: FamilyPriceResult | null = null
+
   // Catálogo de repuestos: un producto común no se mueve a «Repuestos».
   if (await isSparePartsCategoryId(db, d.categoryId)) {
     return { ok: false, fieldErrors: { categoryId: [SPARE_PARTS_CATEGORY_RESERVED_MESSAGE] } }
@@ -222,7 +233,7 @@ export async function updateProduct(_prev: ActionState, formData: FormData): Pro
     // Match bulk EPP import's product → family order. Taking the existing
     // product lock first prevents a cycle when both flows converge on a new
     // EPP family identity.
-    const lockedProductIds = await lockCatalogProductsForUpdateTx(tx, [productId])
+    const lockedProductIds = await lockCatalogProductsForUpdateTx(tx, [productId, ...siblingIds])
     if (!lockedProductIds.has(productId)) throw new Error("Producto no encontrado")
     const lockedProduct = await tx.query.products.findFirst({ where: eq(products.id, productId) })
     if (!lockedProduct) throw new Error("Producto no encontrado")
@@ -428,6 +439,22 @@ export async function updateProduct(_prev: ActionState, formData: FormData): Pro
         deleteRelationWhenNull: true,
       })
     }
+
+    if (siblingIds.length > 0) {
+      const lockedSiblingIds = siblingIds.filter((id) => lockedProductIds.has(id))
+      const newReference = d.referencePrice ?? null
+      familyPrices = await applyPriceChangeToVariantsTx(tx, {
+        sourceProductId: productId,
+        sourceSku: sku,
+        siblingIds: lockedSiblingIds,
+        referencePrice: applyReferenceToFamily && !sameCatalogPrice(lockedProduct.referencePrice, newReference)
+          ? newReference
+          : undefined,
+        supplierPrices: applySupplierToFamily ? changedSupplierPrices(existingSuppliers, d.suppliers) : [],
+        userId: session.user.id,
+        userEmail: session.user.email ?? undefined,
+      })
+    }
   })
   } catch (e) {
     // CAT-002: el bloqueo de identidad se devuelve sobre el campo que se
@@ -446,7 +473,16 @@ export async function updateProduct(_prev: ActionState, formData: FormData): Pro
   await recordAudit({ userId: session.user.id, userEmail: session.user.email ?? undefined, action: "update", entityType: "product", entityId: productId, entityCode: sku, oldState: { name: current.name, isActive: current.isActive }, newState: { name: d.name, isActive: d.isActive } })
 
   revalidatePath(REVALIDATE)
-  return { ok: true as const, message: `Producto ${sku} actualizado` }
+  return { ok: true as const, message: `Producto ${sku} actualizado${describeFamilyPrices(familyPrices)}` }
+}
+
+/** «. Precio aplicado a 4 tallas más…» para el aviso de guardado; vacío si no hubo propagación. */
+function describeFamilyPrices(result: FamilyPriceResult | null): string {
+  if (!result) return ""
+  const counts = [result.referenceUpdated, ...result.suppliers.map((s) => s.updated)]
+  const touched = Math.max(0, ...counts)
+  if (touched === 0) return ""
+  return `. Precio aplicado también a ${touched} variante${touched === 1 ? "" : "s"} más de la familia`
 }
 
 // ── Read for edit ─────────────────────────────────────────────────────────────
@@ -469,7 +505,11 @@ export async function getProductForEdit(id: string) {
 
   if (!product) return null
 
+  // Las otras tallas de la familia: la ficha ofrece aplicarles un cambio de precio.
+  const familyVariants = product.isSparePart ? [] : await getVariantSiblings(product)
+
   return {
+    familyVariants,
     id:                 product.id,
     sku:                product.sku,
     name:               product.name,

@@ -26,7 +26,7 @@ import {
   ADVANCED_ATTRIBUTE_TYPES, blankAdvancedAttribute, setQuantityDriver, duplicateAttributeNames,
   normalizeProductAttributeName, variantComboKey, splitEditColors, buildExtraColorVariants, extraColorAxes, type AdvancedAttributeType,
 } from "./product-form.helpers"
-import type { ProductFormProps, ProductFormMode, WizardStep, WizardGeneralState, WizardSupplierState, AttributeMultiValues, VariantCombo, SupplierRow, AttributeRow, SizeFamilyOption, ProductUnitOption, ProductFamilyFicha } from "./product-form.types"
+import type { ProductFormProps, ProductFormMode, WizardStep, WizardGeneralState, WizardSupplierState, AttributeMultiValues, VariantCombo, SupplierRow, AttributeRow, SizeFamilyOption, ProductUnitOption, ProductFamilyFicha, ProductForEdit } from "./product-form.types"
 import { PRODUCT_UNITS } from "@/lib/products/units"
 import { isSizeAttributeName } from "@/lib/products/product-size"
 import { defaultScaleCodes, suggestSizeScale } from "./size-scale.helpers"
@@ -172,6 +172,23 @@ export function ProductForm({ open, onClose, categories, allSuppliers, sizeFamil
       hasSupplier: !!primary,
     }
   })
+
+  // ── Precio para toda la familia ───────────────────────────────────────────
+  // Editar el precio de una talla lo aplica también a las demás (casilla
+  // marcada por defecto). Sólo se ofrece si el precio cambió: lo que se
+  // propaga es el cambio, así una talla con precio propio no se pisa al
+  // guardar otra cosa.
+  const familyVariants = editProduct?.familyVariants ?? []
+  const [applyReferenceToFamily, setApplyReferenceToFamily] = React.useState(true)
+  const [applySupplierToFamily, setApplySupplierToFamily] = React.useState(true)
+  const referencePriceChanged = isEdit && familyVariants.length > 0
+    && priceFromInput(general.referencePrice) !== (editProduct!.referencePrice ?? null)
+  const supplierPriceChanged = isEdit && supplier.hasSupplier && !!supplier.supplierId
+    && priceFromInput(supplier.unitPrice) !== null
+    && priceFromInput(supplier.unitPrice) !== savedSupplierPrice(editProduct!, supplier.supplierId)
+  const variantsWithSupplier = supplierPriceChanged
+    ? familyVariants.filter((v) => v.supplierIds.includes(supplier.supplierId))
+    : []
 
   // ── Derived: unit options ─────────────────────────────────────────────────
   // Un producto con un código histórico fuera de la lista lo conserva visible.
@@ -598,6 +615,16 @@ export function ProductForm({ open, onClose, categories, allSuppliers, sizeFamil
               </Field>
             </div>
 
+            {referencePriceChanged && (
+              <FamilyPriceScope
+                id="p-price-family"
+                checked={applyReferenceToFamily}
+                onChange={setApplyReferenceToFamily}
+                label={`Aplicar el nuevo precio ref. también a ${variantCountLabel(familyVariants.length)} de la familia`}
+                variants={familyVariants}
+              />
+            )}
+
             <Field label="Notas" htmlFor="p-notes">
               <Textarea
                 id="p-notes"
@@ -911,6 +938,16 @@ export function ProductForm({ open, onClose, categories, allSuppliers, sizeFamil
                   />
                 </Field>
 
+                {variantsWithSupplier.length > 0 && (
+                  <FamilyPriceScope
+                    id="p-unit-price-family"
+                    checked={applySupplierToFamily}
+                    onChange={setApplySupplierToFamily}
+                    label={`Aplicar el nuevo precio de ${allSuppliers.find((s) => s.id === supplier.supplierId)?.name ?? "este proveedor"} también a ${variantCountLabel(variantsWithSupplier.length)} que se le compran`}
+                    variants={variantsWithSupplier}
+                  />
+                )}
+
                 <Field label="Notas" htmlFor="p-sup-notes">
                   <Input
                     id="p-sup-notes"
@@ -982,6 +1019,8 @@ export function ProductForm({ open, onClose, categories, allSuppliers, sizeFamil
         )}
         <input type="hidden" name="unitOfMeasure" value={general.unitOfMeasure} />
         <input type="hidden" name="referencePrice" value={general.referencePrice} />
+        {referencePriceChanged && applyReferenceToFamily && <input type="hidden" name="applyReferencePriceToFamily" value="on" />}
+        {variantsWithSupplier.length > 0 && applySupplierToFamily && <input type="hidden" name="applySupplierPriceToFamily" value="on" />}
         <input type="hidden" name="notes" value={general.notes} />
         {general.isEpp && <input type="hidden" name="isEpp" value="on" />}
         {general.requiresPrevencion && <input type="hidden" name="requiresPrevencion" value="on" />}
@@ -1121,6 +1160,51 @@ export function ProductForm({ open, onClose, categories, allSuppliers, sizeFamil
         }}
       />
     </>
+  )
+}
+
+/** Precio escrito en un input numérico; vacío es «sin precio». */
+function priceFromInput(value: string): number | null {
+  if (value.trim() === "") return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? Math.round(parsed * 100) / 100 : null
+}
+
+/** Precio guardado de la variante con ese proveedor, o `null` si no lo tenía. */
+function savedSupplierPrice(product: ProductForEdit, supplierId: string): number | null {
+  const saved = product.suppliers.find((s) => s.supplierId === supplierId)
+  return saved ? priceFromInput(saved.unitPrice) : null
+}
+
+function variantCountLabel(count: number) {
+  return count === 1 ? "la otra variante" : `las otras ${count} variantes`
+}
+
+/** Hasta cuántas variantes se nombran antes de resumir con «y N más». */
+const FAMILY_SCOPE_NAMED = 8
+
+/**
+ * Casilla «aplicar a toda la familia» bajo un precio que cambió, con las
+ * variantes que alcanzaría: quien edita ve a qué tallas llega el cambio antes
+ * de guardar.
+ */
+function FamilyPriceScope({ id, checked, onChange, label, variants }: {
+  id: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+  label: string
+  variants: NonNullable<ProductForEdit["familyVariants"]>
+}) {
+  const named = variants.slice(0, FAMILY_SCOPE_NAMED)
+    .map((v) => (v.isActive ? v.label : `${v.label} (inactiva)`))
+  const rest = variants.length - named.length
+  return (
+    <div className="-mt-1 rounded-(--radius) bg-(--color-surface-2) px-3 py-2">
+      <Checkbox id={id} checked={checked} onChange={(e) => onChange(e.target.checked)} label={label} />
+      <p className="mt-1 ml-6 text-xs text-[var(--color-text-muted)]">
+        {named.join(", ")}{rest > 0 ? ` y ${rest} más` : ""}
+      </p>
+    </div>
   )
 }
 
