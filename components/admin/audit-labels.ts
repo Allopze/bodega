@@ -79,6 +79,8 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   email_template: "Plantilla de correo",
   smtp_delivery_test: "Prueba de envío de correo",
   resend_settings: "Configuración de correo",
+  brevo_settings: "Clave de Brevo",
+  email_routing_settings: "Ruta de envío de correo",
   dte_portal_settings: "Configuración DTE",
   dte_portal_settings_encryption: "Cifrado de credenciales DTE",
   cloudreve_storage_settings: "Configuración Cloudreve",

@@ -27,8 +27,22 @@
  *
  * Si la BD no responde se usa el `.env` (semántica del helper), y ese resultado
  * también queda en caché hasta 30 s: es el costo de no consultar la BD por correo.
+ *
+ * ## Resend como proveedor secundario
+ *
+ * Desde que Brevo es el proveedor principal, quien envía no lee esta clave por
+ * su cuenta sino a través de `readEmailDeliveryConfig()`
+ * (`email-delivery-settings.ts`), que la junta con la de Brevo y el orden de
+ * proveedores en su propia caché. Por eso guardar o restaurar acá también purga
+ * esa caché: si no, la clave nueva tardaría hasta 30 s en usarse. `readResendConfig`
+ * sigue vigente para quien necesite sólo la clave de Resend.
+ *
+ * `email-delivery-settings.ts` importa `RESEND_SETTINGS_GROUP` de este módulo y
+ * este importa la invalidación de aquel: es un ciclo de módulos inocuo porque
+ * ninguno toca al otro mientras se evalúa (sólo dentro de funciones).
  */
 
+import { invalidateEmailDeliveryConfigCache } from "@/lib/services/email-delivery-settings"
 import {
   clearSettingsGroup,
   defineSettingsGroup,
@@ -149,7 +163,8 @@ export interface SaveResendSettingsInput {
 
 /**
  * Guarda (o borra) la clave. Sin llavero activo lanza `EncryptedSettingsError`
- * `SETTINGS_KEYRING_REQUIRED` sin tocar nada. Siempre purga la caché.
+ * `SETTINGS_KEYRING_REQUIRED` sin tocar nada. Siempre purga la caché, la propia
+ * y la de la configuración de envío (que también guarda esta clave).
  */
 export async function saveResendSettings(input: SaveResendSettingsInput, actor: SettingsActor) {
   try {
@@ -163,14 +178,16 @@ export async function saveResendSettings(input: SaveResendSettingsInput, actor: 
     )
   } finally {
     invalidateResendConfigCache()
+    invalidateEmailDeliveryConfigCache()
   }
 }
 
-/** Borra lo guardado y devuelve el mando al `.env` del servidor. Purga la caché. */
+/** Borra lo guardado y devuelve el mando al `.env` del servidor. Purga las cachés. */
 export async function clearResendSettings(actor: SettingsActor) {
   try {
     return await clearSettingsGroup(RESEND_SETTINGS_GROUP, actor)
   } finally {
     invalidateResendConfigCache()
+    invalidateEmailDeliveryConfigCache()
   }
 }

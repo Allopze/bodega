@@ -30,7 +30,7 @@ import { backupLog, dteSyncRuns, rateLimits } from "@/db/schema"
 import type { AreaNode } from "@/components/layout/nav-items"
 import { formatDateRelative } from "@/lib/utils"
 import { getPlatformHealth } from "./platform-health"
-import { getLastDeliveryTest, getResendStatus } from "./smtp-settings"
+import { getEmailDeliveryStatus, getLastDeliveryTest } from "./smtp-settings"
 
 /** Horas tras las cuales un respaldo correcto deja de considerarse al día. */
 const BACKUP_STALE_HOURS = 26
@@ -334,11 +334,13 @@ export async function getAdminHealthFacts(areas: AreaNode[]): Promise<AdminHealt
     try { return await getLastDeliveryTest() } catch { return null }
   }
 
-  // La clave de Resend puede estar guardada en la plataforma o venir del
-  // `.env`, así que saber si hay una exige leer la BD (antes bastaba el entorno).
+  // Las claves pueden estar guardadas en la plataforma o venir del `.env`, así
+  // que saber si hay una exige leer la BD (antes bastaba el entorno). Cuenta la
+  // ruta activa: con Brevo → Resend basta una de las dos; una clave de un
+  // proveedor que quedó fuera de la ruta no hace que salgan correos.
   // Si la lectura falla se omite el tile en vez de afirmar «sin configurar».
   const emailConfigured = async (): Promise<boolean | null> => {
-    try { return (await getResendStatus()).configured } catch { return null }
+    try { return (await getEmailDeliveryStatus()).configured } catch { return null }
   }
 
   // `getPlatformHealth` escribe un archivo de sonda y ejecuta `df`; se paga
