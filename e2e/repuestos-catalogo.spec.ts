@@ -144,6 +144,20 @@ async function crearOt(page: Page, equipo: { code: string }) {
   return { otId, folio }
 }
 
+/**
+ * La fila de una línea en «Nueva OC», por el campo de precio de la línea (`#price-<id del ítem>`, que existe mientras la línea
+ * está elegida). Se resuelve por contenido y no por estructura: los ancestros vienen en orden de documento, así que `.last()`
+ * es el más interno que contiene a la vez una casilla y ese precio, o sea la fila (el envoltorio de la casilla y el del precio
+ * no contienen a los dos). Mismo criterio que `ocFormItemRow` de `correlativos-secciones.spec.ts`.
+ */
+function filaDeLineaOc(page: Page, itemId: string) {
+  return page
+    .locator("div")
+    .filter({ has: page.getByRole("checkbox") })
+    .filter({ has: page.locator(`#price-${itemId}`) })
+    .last()
+}
+
 /** La lista de OT con el filtro «esperando repuesto», releída hasta que el servidor confirme el estado esperado. */
 async function expectOtEsperando(page: Page, folio: string, esperando: boolean) {
   const fila = page.getByRole("row").filter({ hasText: folio })
@@ -186,10 +200,13 @@ test("pedir desde la OT con el catálogo, catalogar al armar la OC, precio al em
   await expect(page.getByLabel("Precio unitario estimado (CLP)").first()).toHaveValue(String(vehiclePart.preferredPrice))
 
   // Segunda línea en texto libre: Compras la catalogará al armar la OC.
+  // ac0332144: el ítem nuevo entra ARRIBA de la lista, así que su precio es el `first()`; el `nth(1)` de antes era
+  // el de la línea del catálogo y la libre se guardaba sin precio (y sin precio no se envía sin cotización).
   await page.getByRole("button", { name: /Agregar ítem/ }).click()
   await page.getByPlaceholder("Describe el ítem requerido...").fill(libre)
   await page.getByPlaceholder("OEM o fabricante").fill(libreParte)
-  await page.getByLabel("Precio unitario estimado (CLP)").nth(1).fill("45000")
+  await page.getByLabel("Precio unitario estimado (CLP)").first().fill("45000")
+  await expect(page.getByLabel("Precio unitario estimado (CLP)").nth(1)).toHaveValue(String(vehiclePart.preferredPrice))
   await pickCurrentMonthDate(page, "Seleccionar fecha")
   await page.getByRole("button", { name: /Guardar borrador/ }).click()
   await expect(textoVisible(page, /^Borrador guardado/).first()).toBeVisible({ timeout: 30_000 })
@@ -219,7 +236,7 @@ test("pedir desde la OT con el catálogo, catalogar al armar la OC, precio al em
   await dialogoAprobar.getByRole("button", { name: "Confirmar aprobación" }).click()
   await expect(textoVisible(page, "Aprobada").first()).toBeVisible({ timeout: 15_000 })
 
-  const { worksiteId, libreItemId } = await withSql(async (sql) => {
+  const { worksiteId, libreItemId, catalogoItemId } = await withSql(async (sql) => {
     const rows = await sql`
       select r.worksite_id, i.id, i.product_id, i.product_name_free
       from purchase_request_items i join purchase_requests r on r.id = i.request_id
@@ -228,16 +245,20 @@ test("pedir desde la OT con el catálogo, catalogar al armar la OC, precio al em
     const libreRow = rows.find((row) => row.product_name_free === libre)
     expect(libreRow, "la línea libre se guardó como texto").toBeTruthy()
     expect(libreRow!.product_id).toBeNull()
-    expect(rows.find((row) => row.product_id === vehiclePart.id), "la línea del catálogo guardó su repuesto").toBeTruthy()
-    return { worksiteId: rows[0]!.worksite_id as string, libreItemId: libreRow!.id as string }
+    const catalogoRow = rows.find((row) => row.product_id === vehiclePart.id)
+    expect(catalogoRow, "la línea del catálogo guardó su repuesto").toBeTruthy()
+    return { worksiteId: rows[0]!.worksite_id as string, libreItemId: libreRow!.id as string, catalogoItemId: catalogoRow!.id as string }
   })
 
   await page.goto(`/compras/nueva?faena=${worksiteId}&solicitud=${requestId}`)
   await page.waitForLoadState("networkidle").catch(() => undefined)
   await selectRadixById(page, "supplierId", "Proveedor E2E")
-  // Sólo la línea en texto libre se ofrece para catalogar: la otra ya es un repuesto del catálogo.
-  const catalogar = page.getByRole("button", { name: "Catalogar", exact: true })
+  // Sólo la línea en texto libre se ofrece para catalogar: la otra ya es un repuesto del catálogo. El selector de la OC
+  // lista TODO lo pendiente de la faena y otras specs (p. ej. mantencion-6) dejan sus líneas libres, así que el botón se
+  // ancla a la fila de cada línea y no se cuenta en toda la página.
+  const catalogar = filaDeLineaOc(page, libreItemId).getByRole("button", { name: "Catalogar", exact: true })
   await expect(catalogar).toHaveCount(1)
+  await expect(filaDeLineaOc(page, catalogoItemId).getByRole("button", { name: "Catalogar", exact: true })).toHaveCount(0)
   await catalogar.click()
   const hoja = page.getByRole("dialog", { name: "Catalogar repuesto" })
   await expect(hoja).toBeVisible()

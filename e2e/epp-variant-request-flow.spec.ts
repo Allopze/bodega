@@ -48,13 +48,16 @@ test("crear solicitud EPP con variantes: una talla por ítem", async ({ page }) 
   await firstQty.fill("2")
 
   // ── Ítem 2: la otra talla va en su propio ítem ──────────────────────────
+  // ac0332144: «Agregar ítem» pone el ítem nuevo ARRIBA de la lista, así que el
+  // segundo ítem es el `first()` de los selectores de talla y cantidad (el
+  // ítem 1 ya elegido pasa al final); con `last()` se reescribía el ítem 1.
   await page.getByRole("button", { name: /Agregar ítem/i }).click()
-  const secondPicker = page.getByPlaceholder(/Buscar en catálogo o escribir producto/i).last()
+  const secondPicker = page.getByPlaceholder(/Buscar en catálogo o escribir producto/i).first()
   await secondPicker.fill("Casco E2E")
   await expect(listbox.getByRole("option").first()).toBeVisible({ timeout: 10_000 })
   await listbox.getByRole("option").first().click()
 
-  const secondSize = page.locator('button[id^="size-"]').last()
+  const secondSize = page.locator('button[id^="size-"]').first()
   await expect(secondSize).toBeVisible({ timeout: 10_000 })
   await secondSize.click()
   const otherSize = page.getByRole("option", { name: "L", exact: true })
@@ -62,10 +65,15 @@ test("crear solicitud EPP con variantes: una talla por ítem", async ({ page }) 
   await otherSize.click()
   await expect(secondSize).toContainText("L")
 
-  await page.locator('input[id^="qty-"]').last().fill("3")
+  await page.locator('input[id^="qty-"]').first().fill("3")
 
-  // Dos ítems, cada uno con su talla y su cantidad.
+  // Dos ítems, cada uno con su talla y su cantidad: el nuevo (L, 3) arriba y
+  // el primero (M, 2) intacto debajo.
   await expect(page.locator('input[id^="qty-"]')).toHaveCount(2)
+  await expect(page.locator('input[id^="qty-"]').first()).toHaveValue("3")
+  await expect(page.locator('input[id^="qty-"]').last()).toHaveValue("2")
+  await expect(page.locator('button[id^="size-"]').first()).toContainText("L")
+  await expect(page.locator('button[id^="size-"]').last()).toContainText("M")
   await expect(page.getByRole("heading", { name: /Ítems solicitados/ })).toContainText("2 ítems")
 
   await page.getByRole("button", { name: /enviar a aprobación/i }).click()
