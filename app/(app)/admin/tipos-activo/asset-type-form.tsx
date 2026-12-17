@@ -12,6 +12,7 @@ import { createItAssetTypeAction, updateItAssetTypeAction } from "./actions"
 export interface AssetTypeRow {
   id: string
   name: string
+  codePrefix: string
   category: string
   hasSpecs: boolean
   assetCount: number
@@ -49,6 +50,22 @@ export function AssetTypeForm({ open, onClose, editRow }: AssetTypeFormProps) {
               defaultValue={editRow?.name ?? ""}
               error={!!state.fieldErrors?.name}
               placeholder="Notebook"
+            />
+          </Field>
+          <Field
+            label="Prefijo del código"
+            htmlFor="iat-code-prefix"
+            required
+            error={state.fieldErrors?.codePrefix?.[0]}
+            helper="Se usa para generar el código interno al registrar un activo de este tipo (ej. TA → TA-001). De 2 a 5 caracteres, comienza con una letra."
+          >
+            <Input
+              id="iat-code-prefix"
+              name="codePrefix"
+              defaultValue={editRow?.codePrefix ?? ""}
+              error={!!state.fieldErrors?.codePrefix}
+              placeholder="TA"
+              maxLength={5}
             />
           </Field>
           <Field label="Categoría" htmlFor="iat-category" required error={state.fieldErrors?.category?.[0]}>

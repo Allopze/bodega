@@ -7,6 +7,7 @@ import { worksites, workers, suppliers } from "./worksites"
 export const itAssetTypes = pgTable("it_asset_types", {
   id:       text("id").primaryKey(),
   name:     text("name").notNull(),
+  codePrefix: text("code_prefix").notNull(), // prefijo del código interno autogenerado (TA → TA-001)
   category: text("category").notNull(), // computacion | periferico | red | telefonia | movilidad | almacenamiento | otro
   /** true si aplican specs técnicas (procesador/RAM/almacenamiento/SO). */
   hasSpecs: boolean("has_specs").notNull().default(false),
@@ -15,11 +16,13 @@ export const itAssetTypes = pgTable("it_asset_types", {
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 }, (table) => [
   check("it_asset_types_category_valid", sql`${table.category} IN ('computacion', 'periferico', 'red', 'telefonia', 'movilidad', 'almacenamiento', 'otro')`),
+  check("it_asset_types_code_prefix_valid", sql`${table.codePrefix} ~ '^[A-Z][A-Z0-9]{1,4}$'`),
   index("it_asset_types_active_idx").on(table.isActive),
   // «Notebook» y «notebook» son el mismo tipo: sin esto el catálogo se llenaba
   // de duplicados que solo se distinguían por mayúsculas, y el `eq` del
   // servicio era sensible a ellas (mismo criterio que los sistemas de acceso).
   uniqueIndex("it_asset_types_name_lower_unique").on(sql`lower(${table.name})`),
+  uniqueIndex("it_asset_types_code_prefix_unique").on(table.codePrefix),
 ])
 
 /* ── Activos TI ───────────────────────────────────────────────────────────── */
@@ -62,6 +65,14 @@ export const itAssets = pgTable("it_assets", {
   index("it_assets_supplier_idx").on(table.supplierId),
   index("it_assets_warranty_idx").on(table.warrantyEndDate),
   index("it_assets_deleted_idx").on(table.deletedAt),
+])
+
+export const itAssetCodeCounters = pgTable("it_asset_code_counters", {
+  prefix:    text("prefix").primaryKey(),
+  last:      integer("last").notNull().default(0),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [
+  check("it_asset_code_counters_last_valid", sql`${table.last} >= 0`),
 ])
 
 /* ── Asignaciones / custodia ──────────────────────────────────────────────── */
@@ -547,6 +558,7 @@ export const itSupplierLinksRelations = relations(itSupplierLinks, ({ one }) => 
 /* ── Inferred types ───────────────────────────────────────────────────────── */
 export type ItAssetType        = typeof itAssetTypes.$inferSelect
 export type ItAsset            = typeof itAssets.$inferSelect
+export type ItAssetCodeCounter = typeof itAssetCodeCounters.$inferSelect
 export type ItAssetAssignment  = typeof itAssetAssignments.$inferSelect
 export type ItAssignmentAccessory = typeof itAssignmentAccessories.$inferSelect
 export type ItAssignmentPhoto  = typeof itAssignmentPhotos.$inferSelect

@@ -27,9 +27,10 @@ export async function createItAssetTypeAction(_prev: ActionState, formData: Form
   }
 
   const parsed = itAssetTypeSchema.safeParse({
-    name:     formData.get("name"),
-    category: formData.get("category"),
-    hasSpecs: formData.get("hasSpecs") === "on",
+    name:       formData.get("name"),
+    codePrefix: formData.get("codePrefix"),
+    category:   formData.get("category"),
+    hasSpecs:   formData.get("hasSpecs") === "on",
   })
   if (!parsed.success) {
     return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors as Record<string, string[]> }
@@ -38,7 +39,7 @@ export async function createItAssetTypeAction(_prev: ActionState, formData: Form
 
   try {
     await upsertAssetType(
-      { name: d.name, category: d.category, hasSpecs: d.hasSpecs },
+      { name: d.name, codePrefix: d.codePrefix, category: d.category, hasSpecs: d.hasSpecs },
       { userId: session.user.id, userEmail: session.user.email ?? undefined },
     )
   } catch (e) {
@@ -58,10 +59,11 @@ export async function updateItAssetTypeAction(_prev: ActionState, formData: Form
   }
 
   const parsed = itAssetTypeSchema.safeParse({
-    id:       formData.get("id") || undefined,
-    name:     formData.get("name"),
-    category: formData.get("category"),
-    hasSpecs: formData.get("hasSpecs") === "on",
+    id:         formData.get("id") || undefined,
+    name:       formData.get("name"),
+    codePrefix: formData.get("codePrefix"),
+    category:   formData.get("category"),
+    hasSpecs:   formData.get("hasSpecs") === "on",
   })
   if (!parsed.success) {
     return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors as Record<string, string[]> }
@@ -71,7 +73,7 @@ export async function updateItAssetTypeAction(_prev: ActionState, formData: Form
 
   try {
     await upsertAssetType(
-      { id: d.id, name: d.name, category: d.category, hasSpecs: d.hasSpecs },
+      { id: d.id, name: d.name, codePrefix: d.codePrefix, category: d.category, hasSpecs: d.hasSpecs },
       { userId: session.user.id, userEmail: session.user.email ?? undefined },
     )
   } catch (e) {

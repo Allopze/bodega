@@ -29,9 +29,17 @@ const text = (max: number, required = false) => {
 export const IT_ASSET_CATEGORIES = ["computacion", "periferico", "red", "telefonia", "movilidad", "almacenamiento", "otro"] as const
 export type ItAssetCategory = typeof IT_ASSET_CATEGORIES[number]
 
+const assetCodePrefixSchema = z.string()
+  .trim()
+  .min(2, "Prefijo requerido (2 a 5 caracteres)")
+  .max(5, "Máximo 5 caracteres")
+  .transform((v) => v.toUpperCase())
+  .refine((v) => /^[A-Z][A-Z0-9]{1,4}$/.test(v), "Usa 2 a 5 caracteres, comenzando por una letra (ej. TA)")
+
 export const itAssetTypeSchema = z.object({
   id: z.string().optional(),
   name: z.string().trim().min(2, "Nombre requerido").max(80),
+  codePrefix: assetCodePrefixSchema,
   category: z.enum(IT_ASSET_CATEGORIES, { message: "Categoría no reconocida" }),
   hasSpecs: z.coerce.boolean().default(false),
   isActive: z.coerce.boolean().default(true),
@@ -47,16 +55,11 @@ export type ItAssetStatus = typeof IT_ASSET_STATUSES[number]
 // "loan"), igual que 'asignado' — no es un estado que se fije a mano.
 export const MANUAL_ASSET_STATUSES: readonly ItAssetStatus[] = ["disponible", "en_reparacion", "en_bodega", "perdido", "robado"]
 
-export const itAssetCreateSchema = z.object({
-  code: z.string().trim().min(2, "Código interno requerido").max(40),
+const itAssetEditableFields = {
   assetTypeId: z.string().min(1, "Selecciona el tipo de activo"),
   brand: text(80),
   model: text(80),
   serialNumber: text(80),
-  // La custodia y las bajas son las únicas que cambian el estado. Un activo
-  // recién registrado todavía no tiene acta ni custodio, por lo que parte
-  // siempre disponible.
-  status: z.literal("disponible").default("disponible"),
   worksiteId: z.string().nullable().optional().or(z.literal("")),
   location: text(120),
   purchaseDate: optionalCivilDate,
@@ -70,16 +73,29 @@ export const itAssetCreateSchema = z.object({
   storage: text(80),
   os: text(80),
   observations: text(500),
+}
+
+export const itAssetCreateSchema = z.object({
+  ...itAssetEditableFields,
+  // La custodia y las bajas son las únicas que cambian el estado. Un activo
+  // recién registrado todavía no tiene acta ni custodio, por lo que parte
+  // siempre disponible.
+  status: z.literal("disponible").default("disponible"),
 })
 
-export type ItAssetFormData = z.infer<typeof itAssetCreateSchema>
+export type ItAssetCreateData = z.infer<typeof itAssetCreateSchema>
 
 // La edición no altera el estado: ese dato se conserva y solo cambia por los
 // flujos trazables de custodia, baja o control de estado. Por eso no reutiliza
-// el `status: "disponible"` propio del alta de un activo nuevo.
-export const itAssetUpdateSchema = itAssetCreateSchema
-  .omit({ status: true })
-  .extend({ id: z.string().min(1) })
+// el `status: "disponible"` propio del alta de un activo nuevo. El código
+// interno sí se puede corregir a mano después del alta.
+export const itAssetUpdateSchema = z.object({
+  ...itAssetEditableFields,
+  code: z.string().trim().min(2, "Código interno requerido").max(40),
+  id: z.string().min(1),
+})
+
+export type ItAssetFormData = ItAssetCreateData & { code: string }
 
 /** Cambio manual de estado: exige motivo para que la timeline nunca quede muda. */
 export const itAssetStatusChangeSchema = z.object({

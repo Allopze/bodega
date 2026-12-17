@@ -57,22 +57,30 @@ describe("createItAssetTypeAction", () => {
 
   it("exige el permiso del catálogo", async () => {
     mockRequirePermission.mockRejectedValue(new Error("forbidden"))
-    const result = await createItAssetTypeAction(prevState, formOf({ name: "Notebook", category: "computacion" }))
+    const result = await createItAssetTypeAction(prevState, formOf({ name: "Notebook", codePrefix: "NB", category: "computacion" }))
     expect(result.ok).toBe(false)
     expect(mockUpsertAssetType).not.toHaveBeenCalled()
   })
 
   it("rechaza un nombre demasiado corto sin llamar al servicio", async () => {
     mockRequirePermission.mockResolvedValue(makeSession())
-    const result = await createItAssetTypeAction(prevState, formOf({ name: "N", category: "computacion" }))
+    const result = await createItAssetTypeAction(prevState, formOf({ name: "N", codePrefix: "NB", category: "computacion" }))
     expect(result.ok).toBe(false)
     expect(result.fieldErrors?.name).toBeDefined()
     expect(mockUpsertAssetType).not.toHaveBeenCalled()
   })
 
+  it("rechaza un prefijo fuera de formato", async () => {
+    mockRequirePermission.mockResolvedValue(makeSession())
+    const result = await createItAssetTypeAction(prevState, formOf({ name: "Notebook", codePrefix: "1X", category: "computacion" }))
+    expect(result.ok).toBe(false)
+    expect(result.fieldErrors?.codePrefix).toBeDefined()
+    expect(mockUpsertAssetType).not.toHaveBeenCalled()
+  })
+
   it("rechaza una categoría fuera del catálogo", async () => {
     mockRequirePermission.mockResolvedValue(makeSession())
-    const result = await createItAssetTypeAction(prevState, formOf({ name: "Notebook", category: "inventada" }))
+    const result = await createItAssetTypeAction(prevState, formOf({ name: "Notebook", codePrefix: "NB", category: "inventada" }))
     expect(result.ok).toBe(false)
     expect(result.fieldErrors?.category).toBeDefined()
     expect(mockUpsertAssetType).not.toHaveBeenCalled()
@@ -82,11 +90,11 @@ describe("createItAssetTypeAction", () => {
     mockRequirePermission.mockResolvedValue(makeSession())
     mockUpsertAssetType.mockResolvedValue("iat-1")
 
-    const result = await createItAssetTypeAction(prevState, formOf({ name: "Notebook", category: "computacion" }))
+    const result = await createItAssetTypeAction(prevState, formOf({ name: "Notebook", codePrefix: "nb", category: "computacion" }))
 
     expect(result.ok).toBe(true)
     expect(mockUpsertAssetType).toHaveBeenCalledWith(
-      { name: "Notebook", category: "computacion", hasSpecs: false },
+      { name: "Notebook", codePrefix: "NB", category: "computacion", hasSpecs: false },
       expect.objectContaining({ userId: "user-1" }),
     )
     expect(mockRevalidatePath).toHaveBeenCalledWith("/admin/tipos-activo")
@@ -96,7 +104,7 @@ describe("createItAssetTypeAction", () => {
   it("devuelve el mensaje del servicio cuando falla", async () => {
     mockRequirePermission.mockResolvedValue(makeSession())
     mockUpsertAssetType.mockRejectedValue(new Error("Ya existe un tipo de activo con ese nombre"))
-    const result = await createItAssetTypeAction(prevState, formOf({ name: "Notebook", category: "computacion" }))
+    const result = await createItAssetTypeAction(prevState, formOf({ name: "Notebook", codePrefix: "NB", category: "computacion" }))
     expect(result.ok).toBe(false)
     expect(result.message).toMatch(/Ya existe un tipo de activo/)
   })
@@ -107,7 +115,7 @@ describe("updateItAssetTypeAction", () => {
 
   it("exige id", async () => {
     mockRequirePermission.mockResolvedValue(makeSession())
-    const result = await updateItAssetTypeAction(prevState, formOf({ name: "Notebook", category: "computacion" }))
+    const result = await updateItAssetTypeAction(prevState, formOf({ name: "Notebook", codePrefix: "NB", category: "computacion" }))
     expect(result.ok).toBe(false)
     expect(mockUpsertAssetType).not.toHaveBeenCalled()
   })
@@ -117,12 +125,12 @@ describe("updateItAssetTypeAction", () => {
     mockUpsertAssetType.mockResolvedValue("iat-1")
 
     const result = await updateItAssetTypeAction(prevState, formOf({
-      id: "iat-1", name: "Notebook 14\"", category: "computacion", hasSpecs: "on",
+      id: "iat-1", name: "Notebook 14\"", codePrefix: "nb", category: "computacion", hasSpecs: "on",
     }))
 
     expect(result.ok).toBe(true)
     expect(mockUpsertAssetType).toHaveBeenCalledWith(
-      { id: "iat-1", name: "Notebook 14\"", category: "computacion", hasSpecs: true },
+      { id: "iat-1", name: "Notebook 14\"", codePrefix: "NB", category: "computacion", hasSpecs: true },
       expect.anything(),
     )
   })

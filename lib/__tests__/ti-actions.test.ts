@@ -106,7 +106,7 @@ describe("ti:createAssetAction", () => {
 
   it("niega sin ti:manage_assets sin tocar el servicio", async () => {
     mockAuthFn.mockResolvedValue(makeSession(["ti:view"]))
-    const result = await createAssetAction({ ok: false, message: "" }, formOf({ code: "TI-NB-1", assetTypeId: "t1" }))
+    const result = await createAssetAction({ ok: false, message: "" }, formOf({ assetTypeId: "t1" }))
     expect(result.ok).toBe(false)
     expect(result.message).toContain("Sin permisos para crear activos")
     expect(mockCreateAsset).not.toHaveBeenCalled()
@@ -114,7 +114,7 @@ describe("ti:createAssetAction", () => {
 
   it("valida el formulario antes de llamar al servicio", async () => {
     mockAuthFn.mockResolvedValue(makeSession(["ti:manage_assets"]))
-    const result = await createAssetAction({ ok: false, message: "" }, formOf({ code: "", assetTypeId: "t1" }))
+    const result = await createAssetAction({ ok: false, message: "" }, formOf({ assetTypeId: "" }))
     expect(result.ok).toBe(false)
     expect(result.fieldErrors).toBeTruthy()
     expect(mockCreateAsset).not.toHaveBeenCalled()
@@ -122,25 +122,23 @@ describe("ti:createAssetAction", () => {
 
   it("propaga el error del servicio como mensaje seguro", async () => {
     mockAuthFn.mockResolvedValue(makeSession(["ti:manage_assets"]))
-    mockCreateAsset.mockRejectedValue(new Error("Ya existe un activo con el código TI-NB-1"))
-    const result = await createAssetAction({ ok: false, message: "" }, formOf({ code: "TI-NB-1", assetTypeId: "t1", status: "disponible" }))
+    mockCreateAsset.mockRejectedValue(new Error("Ya existe un número de serie"))
+    const result = await createAssetAction({ ok: false, message: "" }, formOf({ assetTypeId: "t1", status: "disponible" }))
     expect(result.ok).toBe(false)
-    expect(String(result.message)).toContain("TI-NB-1")
+    expect(String(result.message)).toContain("número de serie")
   })
 
-  it("crea el activo y devuelve el id", async () => {
+  it("crea el activo sin enviar código: el servicio lo genera automáticamente", async () => {
     mockAuthFn.mockResolvedValue(makeSession(["ti:manage_assets"]))
     const result = await createAssetAction(
       { ok: false, message: "" },
-      formOf({ code: "TI-NB-0042", assetTypeId: "t1", brand: "Lenovo", cost: "1000", status: "disponible" }),
+      formOf({ assetTypeId: "t1", brand: "Lenovo", cost: "1000", status: "disponible" }),
     )
     expect(result.ok).toBe(true)
     expect(result.data).toEqual({ id: "asset-1" })
-    expect(mockCreateAsset).toHaveBeenCalledWith(
-      expect.objectContaining({ code: "TI-NB-0042", cost: 1000 }),
-      expect.objectContaining({ userId: "user-ti-1" }),
-      expect.anything(),
-    )
+    const sentInput = mockCreateAsset.mock.calls[0]?.[0] as Record<string, unknown>
+    expect(sentInput).toMatchObject({ assetTypeId: "t1", cost: 1000 })
+    expect(sentInput).not.toHaveProperty("code")
   })
 })
 

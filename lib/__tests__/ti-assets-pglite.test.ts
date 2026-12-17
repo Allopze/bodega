@@ -352,4 +352,58 @@ describe("módulo TI — activos", () => {
       expect(rows.map((a) => a.id)).not.toContain(recent)
     })
   })
+
+  describe("código interno automático en el alta", () => {
+    let androidTypeId: string
+
+    beforeAll(async () => {
+      androidTypeId = await seedAssetType(testDb, {
+        id: "type-ti-android", name: "Telefono Android", codePrefix: "TA", category: "telefonia", hasSpecs: false,
+      })
+    })
+
+    it("genera TA-001, TA-002… con el prefijo del tipo sin recibir código", async () => {
+      const first = await createAsset({ assetTypeId: androidTypeId }, actor)
+      const second = await createAsset({ assetTypeId: androidTypeId }, actor)
+
+      expect((await getAssetById(first))?.code).toBe("TA-001")
+      expect((await getAssetById(second))?.code).toBe("TA-002")
+      const history = await getAssetHistory(first)
+      expect(history.find((h) => h.action === "created")?.detail).toContain("TA-001")
+    })
+
+    it("lleva una serie independiente por prefijo", async () => {
+      const iphoneTypeId = await seedAssetType(testDb, {
+        id: "type-ti-iphone", name: "Telefono iPhone", codePrefix: "TI", category: "telefonia", hasSpecs: false,
+      })
+      const iphone = await createAsset({ assetTypeId: iphoneTypeId }, actor)
+      const android = await createAsset({ assetTypeId: androidTypeId }, actor)
+
+      expect((await getAssetById(iphone))?.code).toBe("TI-001")
+      expect((await getAssetById(android))?.code).toBe("TA-003")
+    })
+
+    it("no reutiliza el código de un activo eliminado lógicamente", async () => {
+      const deleted = await createAsset({ assetTypeId: androidTypeId }, actor)
+      const deletedCode = (await getAssetById(deleted))?.code
+      expect(deletedCode).toBe("TA-004")
+
+      await softDeleteAsset(deleted, actor)
+      const next = await createAsset({ assetTypeId: androidTypeId }, actor)
+      expect((await getAssetById(next))?.code).toBe("TA-005")
+    })
+
+    it("respeta el mayor código ya emitido aunque el contador esté atrás", async () => {
+      await testDb.insert(schema.itAssets).values({
+        id: "asset-ti-legacy-ta", code: "TA-020", assetTypeId: androidTypeId, status: "disponible",
+      })
+      await testDb.delete(schema.itAssetCodeCounters)
+
+      const next = await createAsset({ assetTypeId: androidTypeId }, actor)
+      expect((await getAssetById(next))?.code).toBe("TA-021")
+      const [counter] = await testDb.select().from(schema.itAssetCodeCounters)
+        .where(eq(schema.itAssetCodeCounters.prefix, "TA"))
+      expect(counter?.last).toBe(21)
+    })
+  })
 })

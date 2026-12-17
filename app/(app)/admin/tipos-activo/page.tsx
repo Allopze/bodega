@@ -22,6 +22,7 @@ export default async function AssetTypesPage() {
   const rows = await db.select({
     id:         itAssetTypes.id,
     name:       itAssetTypes.name,
+    codePrefix: itAssetTypes.codePrefix,
     category:   itAssetTypes.category,
     hasSpecs:   itAssetTypes.hasSpecs,
     isActive:   itAssetTypes.isActive,

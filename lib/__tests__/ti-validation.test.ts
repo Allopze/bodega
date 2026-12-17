@@ -27,15 +27,18 @@ const ok = (schema: Parameters<typeof itAssetTypeSchema.safeParse>[0]) => schema
 
 describe("validación zod del módulo TI", () => {
   it("valida el catálogo de tipos de activo", () => {
-    expect(itAssetTypeSchema.safeParse({ name: "Notebook", category: "computacion", hasSpecs: "true" }).success).toBe(true)
-    expect(itAssetTypeSchema.safeParse({ name: "X", category: "computacion" }).success).toBe(false) // nombre corto
-    expect(itAssetTypeSchema.safeParse({ name: "Notebook", category: "no-existe" }).success).toBe(false)
+    expect(itAssetTypeSchema.safeParse({ name: "Notebook", codePrefix: "NB", category: "computacion", hasSpecs: "true" }).success).toBe(true)
+    expect(itAssetTypeSchema.safeParse({ name: "Notebook", codePrefix: "nb", category: "computacion" }).data).toMatchObject({ codePrefix: "NB" })
+    expect(itAssetTypeSchema.safeParse({ name: "Notebook", codePrefix: "1A", category: "computacion" }).success).toBe(false)
+    expect(itAssetTypeSchema.safeParse({ name: "Notebook", category: "computacion" }).success).toBe(false)
+    expect(itAssetTypeSchema.safeParse({ name: "X", codePrefix: "NB", category: "computacion" }).success).toBe(false) // nombre corto
+    expect(itAssetTypeSchema.safeParse({ name: "Notebook", codePrefix: "NB", category: "no-existe" }).success).toBe(false)
   })
 
-  it("valida alta de activo: código, estado y specs opcionales", () => {
-    const base = { code: "TI-NB-0001", assetTypeId: "t1" }
+  it("valida alta de activo: sin código (es automático), estado y specs opcionales", () => {
+    const base = { assetTypeId: "t1" }
     expect(itAssetCreateSchema.safeParse(base).success).toBe(true)
-    expect(itAssetCreateSchema.safeParse({ ...base, code: "" }).success).toBe(false)
+    expect(itAssetCreateSchema.safeParse({ ...base, code: "TA-001" }).success).toBe(true)
     // El alta siempre parte disponible: los cambios de estado deben pasar por
     // el flujo trazable de custodia o cambio manual con motivo.
     expect(itAssetCreateSchema.safeParse({ ...base, status: "en_reparacion" }).success).toBe(false)

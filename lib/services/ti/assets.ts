@@ -3,7 +3,7 @@ import { eq, and, isNull, desc, asc, sql, notInArray, inArray, type SQL } from "
 import { IT_RETIRED_STATUSES, itStatusLabel, isRetiredStatus } from "./constants"
 import { db } from "@/db"
 import {
-  itAssets, itAssetTypes, itMaintenances, itTickets,
+  itAssets, itAssetTypes, itAssetCodeCounters, itMaintenances, itTickets,
   itAssetAssignments, itAssetRetirements, users, workers, worksites,
 } from "@/db/schema"
 import { nanoid } from "@/lib/id"
@@ -17,7 +17,7 @@ import { MANUAL_ASSET_STATUSES } from "@/lib/validation/ti"
 import { todayInChile, escapeLikePattern } from "@/lib/utils"
 
 export interface CreateAssetInput {
-  code: string
+  code?: string
   assetTypeId: string
   brand?: string | null
   model?: string | null
@@ -40,6 +40,7 @@ export interface CreateAssetInput {
 
 export interface UpdateAssetInput extends CreateAssetInput {
   id: string
+  code: string
 }
 
 function cleanSpecs(input: CreateAssetInput, assetType: { hasSpecs: boolean }) {
@@ -61,6 +62,31 @@ const textOrNull = (v: string | null | undefined, max = 500) => {
 }
 
 type AssetTx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+function driverRows<T>(result: unknown): T[] {
+  return (Array.isArray(result) ? result : (result as { rows?: T[] }).rows) ?? []
+}
+
+async function nextAssetCodeTx(tx: AssetTx, prefix: string): Promise<string> {
+  const normalizedPrefix = prefix.trim().toUpperCase()
+  const floorResult = await tx.execute(sql`
+    SELECT COALESCE(MAX(substring(${itAssets.code} from '[0-9]+$')::int), 0) AS max_seq
+      FROM ${itAssets}
+     WHERE ${itAssets.code} ~ ${`^${normalizedPrefix}-[0-9]{1,9}$`}
+  `)
+  const highestEmitted = Number(driverRows<{ max_seq: number | string }>(floorResult)[0]?.max_seq ?? 0)
+  const counterResult = await tx.execute(sql`
+    INSERT INTO ${itAssetCodeCounters} ("prefix", "last")
+    VALUES (${normalizedPrefix}, ${highestEmitted + 1})
+    ON CONFLICT ("prefix") DO UPDATE
+      SET "last" = GREATEST(${itAssetCodeCounters.last}, ${highestEmitted}) + 1,
+          "updated_at" = now()
+    RETURNING "last"
+  `)
+  const row = driverRows<{ last: number | string }>(counterResult)[0]
+  if (!row) throw new Error(`No se pudo generar el código para el prefijo ${normalizedPrefix}`)
+  return `${normalizedPrefix}-${String(Number(row.last)).padStart(3, "0")}`
+}
 
 /**
  * Valida código y número de serie contra TODOS los activos, incluidos los
@@ -111,11 +137,12 @@ export async function createAsset(
     if (!assetType) throw new Error("Tipo de activo no encontrado")
     if (!assetType.isActive) throw new Error("El tipo de activo está inactivo")
 
-    await assertUniqueIdentifiers(tx, { code: input.code, serialNumber: textOrNull(input.serialNumber, 80) })
+    const code = input.code?.trim() || await nextAssetCodeTx(tx, assetType.codePrefix)
+    await assertUniqueIdentifiers(tx, { code, serialNumber: textOrNull(input.serialNumber, 80) })
 
     await tx.insert(itAssets).values({
       id,
-      code: input.code,
+      code,
       assetTypeId: input.assetTypeId,
       brand: textOrNull(input.brand, 80),
       model: textOrNull(input.model, 80),
@@ -136,7 +163,7 @@ export async function createAsset(
     await appendAssetHistory({
       assetId: id,
       action: "created",
-      detail: `Activo ${input.code} ingresado al inventario.`,
+      detail: `Activo ${code} ingresado al inventario.`,
       changes: { status: "disponible" },
       actorUserId: actor.userId,
     }, tx)
@@ -146,8 +173,8 @@ export async function createAsset(
       action: "create",
       entityType: "it_asset",
       entityId: id,
-      entityCode: input.code,
-      newState: { code: input.code, assetTypeId: input.assetTypeId, status: "disponible" },
+      entityCode: code,
+      newState: { code, assetTypeId: input.assetTypeId, status: "disponible" },
     }, tx)
   })
   return id

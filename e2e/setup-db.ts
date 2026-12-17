@@ -256,6 +256,7 @@ async function main() {
   await db.insert(schema.itAssetTypes).values({
     id: "it-type-e2e",
     name: "Notebook",
+    codePrefix: "NB",
     category: "computacion",
     hasSpecs: true,
     isActive: true,

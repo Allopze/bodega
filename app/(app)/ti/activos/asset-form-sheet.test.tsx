@@ -12,7 +12,7 @@ vi.mock("./actions", () => actions)
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError: vi.fn() }))
 
-import { EditAssetCta } from "./asset-form-sheet"
+import { EditAssetCta, NewAssetCta } from "./asset-form-sheet"
 
 afterEach(() => {
   cleanup()
@@ -74,5 +74,21 @@ describe("Editar activo · la hoja reabre con el registro, no con lo rechazado",
     fireEvent.click(screen.getByRole("button", { name: /Editar/ }))
     expect((screen.getByLabelText(/Código interno/) as HTMLInputElement).value).toBe("TI-NB-0042")
     expect(screen.queryByText("Ya existe un activo con ese código")).toBeNull()
+  })
+})
+
+describe("Nuevo activo · código interno automático", () => {
+  it("no pide código interno y muestra que se genera automáticamente", () => {
+    render(
+      <NewAssetCta
+        assetTypes={[{ id: "type-ta", name: "Telefono Android", category: "telefonia", hasSpecs: false, codePrefix: "TA" }]}
+        suppliers={[]}
+        worksites={[]}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: /Nuevo activo/ }))
+    expect(screen.queryByRole("textbox", { name: /Código interno/ })).toBeNull()
+    expect(screen.getByText("Automático")).toBeDefined()
   })
 })

@@ -21,18 +21,17 @@ function requireTiManage() {
   return requirePermission("ti:manage_assets")
 }
 
-function parseAssetForm(formData: FormData, schema: typeof itAssetCreateSchema | typeof itAssetUpdateSchema) {
+function parseAssetForm<T>(formData: FormData, schema: z.ZodType<T>) {
   const raw: Record<string, unknown> = {}
   for (const key of ["code", "assetTypeId", "brand", "model", "serialNumber", "status", "worksiteId", "location", "purchaseDate", "supplierId", "purchaseDocType", "purchaseDocRef", "cost", "warrantyEndDate", "processor", "ram", "storage", "os", "observations", "id"]) {
     const value = formData.get(key)
     raw[key] = value
   }
-  return parseZ(schema as z.ZodType<ItAssetFormData & { id?: string }>, raw, "Revisa los datos del activo")
+  return parseZ(schema, raw, "Revisa los datos del activo")
 }
 
-function formToInput(data: ItAssetFormData) {
+function formToInput(data: Omit<ItAssetFormData, "code" | "status"> & { status?: string }) {
   return {
-    code: data.code,
     assetTypeId: data.assetTypeId,
     brand: data.brand || null,
     model: data.model || null,
@@ -70,7 +69,7 @@ export async function createAssetAction(_prev: ActionState, formData: FormData):
     revalidatePath("/ti")
     revalidatePath("/ti/activos")
     revalidatePath(`/ti/activos/${id}`)
-    return { ok: true, message: `Activo ${parsed.data.code} creado`, data: { id } }
+    return { ok: true, message: "Activo creado", data: { id } }
   } catch (error) {
     logger.error("[ti:createAsset]", error)
     return { ok: false, message: safeActionMessage(error, "Error al crear el activo") }
@@ -85,9 +84,9 @@ export async function updateAssetAction(_prev: ActionState, formData: FormData):
   const parsed = parseAssetForm(formData, itAssetUpdateSchema)
   if (!parsed.ok) return parsed
 
-  const { id, ...rest } = parsed.data as ItAssetFormData & { id: string }
+  const { id, ...rest } = parsed.data
   try {
-    await updateAsset({ ...formToInput(rest as ItAssetFormData), id }, {
+    await updateAsset({ ...formToInput(rest), id, code: rest.code }, {
       userId: session.user.id,
       userEmail: session.user.email ?? undefined,
     }, serviceWorksiteScope(session))

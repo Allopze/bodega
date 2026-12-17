@@ -25,7 +25,7 @@ import type { ItAssetFormData } from "@/lib/validation/ti"
 
 interface AssetFormSheetProps {
   trigger: React.ReactNode
-  assetTypes: { id: string; name: string; category: string; hasSpecs: boolean; isActive?: boolean }[]
+  assetTypes: { id: string; name: string; category: string; hasSpecs: boolean; isActive?: boolean; codePrefix?: string }[]
   suppliers: { id: string; name: string }[]
   worksites: { id: string; name: string }[]
   /** El usuario administra el catálogo de tipos: el alta sin tipos le enlaza ahí. */
@@ -95,8 +95,23 @@ function AssetForm({ assetTypes, worksites, suppliers, editAsset, canManageTypes
 
         <FieldGroup>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Código interno" required error={state.fieldErrors?.code?.[0]}>
-              <Input name="code" defaultValue={kept("code") ?? editAsset?.code ?? EMPTY_FORM["code"]} placeholder="TI-NB-0042" maxLength={40} />
+            <Field
+              label="Código interno"
+              required={Boolean(editAsset)}
+              error={editAsset ? state.fieldErrors?.code?.[0] : undefined}
+              helper={editAsset
+                ? undefined
+                : selectedType?.codePrefix
+                  ? `Se genera automáticamente al guardar con el prefijo ${selectedType.codePrefix} (ej. ${selectedType.codePrefix}-001).`
+                  : "Se genera automáticamente al guardar según el tipo de activo."}
+            >
+              {editAsset ? (
+                <Input name="code" defaultValue={kept("code") ?? editAsset.code ?? EMPTY_FORM["code"]} placeholder="TI-NB-0042" maxLength={40} />
+              ) : (
+                <p className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2 text-sm text-[var(--color-text-muted)]">
+                  Automático
+                </p>
+              )}
             </Field>
             <Field label="Tipo de activo" required error={state.fieldErrors?.assetTypeId?.[0]}>
               {activeTypes.length === 0 && !editAsset ? (

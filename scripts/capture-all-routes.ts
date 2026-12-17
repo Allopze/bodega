@@ -2151,7 +2151,7 @@ async function prepareDatabase(captureDbUrl: string) {
   // Detalles TI: las páginas dinámicas y el acta se respaldan en una misma
   // custodia abierta, no en IDs inventados que oculten un 404 durante la QA.
   await db.insert(schema.itAssetTypes).values({
-    id: "it-asset-type-audit-1", name: "Notebook corporativo", category: "computacion", hasSpecs: true, isActive: true, createdAt: now, updatedAt: now,
+    id: "it-asset-type-audit-1", name: "Notebook corporativo", codePrefix: "NC", category: "computacion", hasSpecs: true, isActive: true, createdAt: now, updatedAt: now,
   })
   await db.insert(schema.itAssets).values({
     id: "it-asset-audit-1", code: "TI-NB-0001", assetTypeId: "it-asset-type-audit-1", brand: "Lenovo", model: "ThinkPad T14", serialNumber: "CAPTURE-TI-0001", status: "asignado", workerId: "worker-audit-1", worksiteId, location: "Oficina de operaciones", createdAt: now, updatedAt: now,

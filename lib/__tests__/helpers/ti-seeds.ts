@@ -46,15 +46,24 @@ export async function seedTiBase(db: DB): Promise<TiSeedData> {
   return data
 }
 
+function derivedPrefix(name: string): string {
+  const normalized = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase()
+  const words = normalized.split(/[^A-Z0-9]+/).filter(Boolean)
+  const base = words.length === 1 ? (words[0] ?? "").slice(0, 3) : words.map((w) => w[0]).join("").slice(0, 5)
+  return (base || "TP").padEnd(2, "X")
+}
+
 /** Crea un tipo de activo (por defecto computación con specs). */
 export async function seedAssetType(
   db: DB,
-  options?: { id?: string; name?: string; category?: string; hasSpecs?: boolean; isActive?: boolean },
+  options?: { id?: string; name?: string; codePrefix?: string; category?: string; hasSpecs?: boolean; isActive?: boolean },
 ): Promise<string> {
   const id = options?.id ?? "type-ti-notebook"
+  const name = options?.name ?? "Notebook"
   await db.insert(schema.itAssetTypes).values({
     id,
-    name: options?.name ?? "Notebook",
+    name,
+    codePrefix: options?.codePrefix ?? derivedPrefix(name),
     category: options?.category ?? "computacion",
     hasSpecs: options?.hasSpecs ?? true,
     isActive: options?.isActive ?? true,
