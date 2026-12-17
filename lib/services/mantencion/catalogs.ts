@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
-import { fuelEquipmentTypes, mantBrands, mantDrivers, mantOils, mantWorkTypes, mantWorkshops, workers } from "@/db/schema"
+import { fuelEquipmentTypes, mantBrands, mantDrivers, mantOils, mantWorkTypes, mantWorkshops, workers, worksites } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { cleanName, nameKey } from "@/lib/mantencion/normalize"
 import type { MantUnit } from "@/lib/mantencion/types"
@@ -50,13 +50,20 @@ type Reader = Pick<Tx, "select">
 
 async function readCatalog(client: Reader, key: MantCatalogKey, includeInactive: boolean): Promise<CatalogEntry[]> {
   const table = TABLES[key]
+  // Talleres: sólo los EXTERNOS. Los propios (2026-12-17) tienen su propia lectura con su faena (`listOwnWorkshops`); así
+  // toda lista de «taller externo» (la correctiva, el ingreso, la app) sigue siendo de externos sin cambiar a quien la usa.
+  const onlyExternal = key === "workshops" ? eq(mantWorkshops.kind, "externo") : undefined
   return client
     .select({ id: table.id, name: table.name, isActive: table.isActive })
     .from(table)
-    .where(includeInactive ? undefined : eq(table.isActive, true))
+    .where(and(onlyExternal, includeInactive ? undefined : eq(table.isActive, true)))
     .orderBy(asc(table.sortOrder), asc(table.name))
 }
 
+/**
+ * Los cinco catálogos. `workshops` trae sólo los talleres EXTERNOS; los propios se leen con `listOwnWorkshops`. La
+ * administración del catálogo (`catalog-admin.ts`) lista ambos tipos por su cuenta.
+ */
 export async function listMantCatalogs(opts: { includeInactive?: boolean } = {}): Promise<{
   brands: CatalogEntry[]
   workshops: CatalogEntry[]
@@ -69,6 +76,34 @@ export async function listMantCatalogs(opts: { includeInactive?: boolean } = {})
     MANT_CATALOG_KEYS.map((key) => readCatalog(db, key, includeInactive)),
   )
   return { brands: brands!, workshops: workshops!, drivers: drivers!, workTypes: workTypes!, oils: oils! }
+}
+
+/** Un taller propio con su faena (null = taller suelto). */
+export interface OwnWorkshopEntry {
+  id: string
+  name: string
+  isActive: boolean
+  worksiteId: string | null
+  worksiteName: string | null
+}
+
+/**
+ * Talleres propios de Chome (`kind = 'interno'`, 2026-12-17), en el orden del catálogo. Sin `includeInactive`, sólo los
+ * activos: los que se ofrecen al registrar un ingreso. Con él, también los desactivados (para filtrar lo ya registrado).
+ */
+export async function listOwnWorkshops(opts: { includeInactive?: boolean } = {}, client: Reader = db): Promise<OwnWorkshopEntry[]> {
+  return client
+    .select({
+      id: mantWorkshops.id,
+      name: mantWorkshops.name,
+      isActive: mantWorkshops.isActive,
+      worksiteId: mantWorkshops.worksiteId,
+      worksiteName: worksites.name,
+    })
+    .from(mantWorkshops)
+    .leftJoin(worksites, eq(worksites.id, mantWorkshops.worksiteId))
+    .where(and(eq(mantWorkshops.kind, "interno"), opts.includeInactive ? undefined : eq(mantWorkshops.isActive, true)))
+    .orderBy(asc(mantWorkshops.sortOrder), asc(mantWorkshops.name))
 }
 
 /**
@@ -115,6 +150,10 @@ export async function ensureCatalogEntry(
  * Versión en lote de `ensureCatalogEntry` (la carga inicial agrega cientos de
  * entradas): una lectura, un insert y una relectura, en vez de una consulta por
  * nombre. Las entradas nuevas quedan al final del orden del catálogo.
+ *
+ * Un taller creado por aquí queda EXTERNO (el valor por defecto de `kind`): es lo
+ * que siembra la carga inicial. Un taller propio se da de alta en «Catálogos»,
+ * con su faena. Si el nombre ya existe, se devuelve el existente sea del tipo que sea.
  */
 export async function ensureCatalogEntries(
   tx: Tx,
