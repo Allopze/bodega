@@ -6,7 +6,7 @@ import { toast } from "@/lib/toast"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { createOrderAction } from "./actions"
 import { computeOrderTotals } from "@/lib/order-totals"
-import { itemSupplierId, suggestedPrice, applySuggestedPrices, applyLinkedPart, lineNeedsCatalog, missingSupplierText } from "./oc-form.helpers"
+import { itemSupplierId, suggestedPrice, applySuggestedPrices, applyLinkedPart, lineNeedsCatalog, missingSupplierText, variantSiblingsToFollow } from "./oc-form.helpers"
 import type { ActionState } from "@/lib/validation/operations"
 import type { SupplierOption, WorksiteOption, PendingItemOption, OcItemRow, LinkedSparePart } from "./oc-form.types"
 
@@ -152,14 +152,21 @@ export function useOcForm({
   }
 
   function setItemPrice(itemId: string, value: string) {
+    const item = allItems.find((i) => i.id === itemId)
     // Vaciar el campo de un servicio es la forma de decir "todavía no se sabe";
     // en cualquier otro ítem sigue significando 0, como antes.
-    if (value.trim() === "") {
-      const item = allItems.find((i) => i.id === itemId)
-      setUnitPrices((p) => ({ ...p, [itemId]: item?.isService ? null : 0 }))
-      return
+    const next = value.trim() === "" ? (item?.isService ? null : 0) : (parseFloat(value) || 0)
+    const updates: Record<string, number | null> = { [itemId]: next }
+    // Las otras tallas del mismo ítem siguen a la editada si iban con ella:
+    // mismo proveedor y mismo precio antes del cambio. Una talla con precio
+    // propio (una 3XL más cara) no se toca. Así subir el Buzo Tyvek no obliga a
+    // escribir el precio talla por talla.
+    if (item) {
+      for (const sibling of variantSiblingsToFollow(allItems, item, {
+        selected: selectedItems, price: itemPrice, supplierFor: (i) => resolveItemSupplierId(i),
+      })) updates[sibling.id] = next
     }
-    setUnitPrices((p) => ({ ...p, [itemId]: parseFloat(value) || 0 }))
+    setUnitPrices((p) => ({ ...p, ...updates }))
   }
 
   function setItemDiscount(itemId: string, value: string) {

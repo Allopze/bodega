@@ -14,7 +14,7 @@ import { formatCLP } from "@/lib/utils"
 import {
   OC_DELIVERY_MECHANIC_HELPER, applyLinkedPart, applySuggestedPrices, awardedUnitPrice, canCatalogLine, deliveryHelper, itemSupplierId,
   missingSupplierText, ocSubmitLabel, priceHint,
-  priceSourceLabel, sparePartDraftFromLine, sparePartTag, suggestedPrice,
+  priceSourceLabel, sparePartDraftFromLine, sparePartTag, suggestedPrice, variantSiblingsToFollow,
 } from "./oc-form.helpers"
 import type { LinkedSparePart, PendingItemOption } from "./oc-form.types"
 
@@ -326,5 +326,38 @@ describe("deliveryHelper (M13)", () => {
   it("sin líneas de ese tipo (o sin líneas) no dice nada: la fecha sigue siendo opcional y sin obligar a nadie", () => {
     expect(deliveryHelper([item(), item({ id: "item-2", forMechanic: false })])).toBeUndefined()
     expect(deliveryHelper([])).toBeUndefined()
+  })
+})
+
+describe("variantSiblingsToFollow", () => {
+  // Buzo Tyvek en tallas M, L y XL a APRO, más una 3XL con precio propio y un
+  // guante del mismo proveedor (2026-12-17, OC-2026-0073).
+  const tallas = [
+    item({ id: "m", productId: "tyvek-m", variantGroup: "fam-tyvek" }),
+    item({ id: "l", productId: "tyvek-l", variantGroup: "fam-tyvek" }),
+    item({ id: "xl", productId: "tyvek-xl", variantGroup: "fam-tyvek" }),
+    item({ id: "3xl", productId: "tyvek-3xl", variantGroup: "fam-tyvek" }),
+    item({ id: "guante", productId: "guante-m", variantGroup: "fam-guante" }),
+  ]
+  const prices: Record<string, number> = { m: 3790, l: 3790, xl: 3790, "3xl": 4500, guante: 3790 }
+  const ctx = (selected: string[], suppliers: Record<string, string> = {}) => ({
+    selected: new Set(selected),
+    price: (i: PendingItemOption) => prices[i.id] ?? 0,
+    supplierFor: (i: PendingItemOption) => suppliers[i.id] ?? "sup-apro",
+  })
+
+  it("lleva el precio a las otras tallas que iban con el mismo precio y proveedor", () => {
+    const ids = variantSiblingsToFollow(tallas, tallas[0]!, ctx(["m", "l", "xl", "3xl", "guante"])).map((i) => i.id)
+    expect(ids).toEqual(["l", "xl"])
+  })
+
+  it("no toca tallas no seleccionadas ni las de otro proveedor", () => {
+    const ids = variantSiblingsToFollow(tallas, tallas[0]!, ctx(["m", "l", "xl"], { xl: "sup-treck" })).map((i) => i.id)
+    expect(ids).toEqual(["l"])
+  })
+
+  it("una línea sin familia de variantes no arrastra a nadie", () => {
+    const libre = item({ id: "libre", variantGroup: null })
+    expect(variantSiblingsToFollow([libre, ...tallas], libre, ctx(["libre", "m", "l"]))).toEqual([])
   })
 })

@@ -716,6 +716,8 @@ export const pgliteTestFiles = [
   // Catálogo de repuestos: la categoría «Repuestos» no admite productos comunes
   // y su slug no se cambia (/admin/productos).
   "lib/__tests__/admin-categoria-repuestos-pglite.test.ts",
+  // Precio de un ítem con tallas: un cambio en la ficha de una talla llega a toda la familia.
+  "lib/__tests__/precio-familia-variantes-pglite.test.ts",
   // Indicadores GPS (/flota/indicadores): avance de medidor por día sin encadenar
   // proveedores, viajes por día chileno, alertas clasificadas y alcance por faena.
   "lib/services/fleet-gps-indicators-pglite.test.ts",

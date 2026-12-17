@@ -40,6 +40,11 @@ export interface PendingItemOption {
   productName:         string
   productSku:          string | null
   productId:           string | null
+  /**
+   * Familia de variantes del producto (`variantGroupKey`): las tallas de un mismo ítem. Cambiar el precio de una
+   * línea lo lleva a las otras tallas de la OC con el mismo proveedor y el mismo precio anterior.
+   */
+  variantGroup?:       string | null
   productNameFree:     string | null
   quantity:            number
   unitOfMeasure:       string
