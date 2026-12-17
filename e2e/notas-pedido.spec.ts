@@ -153,7 +153,7 @@ test.describe("Notas de pedido de repuestos", () => {
     await sheet.getByRole("button", { name: "Registrar ingreso a taller", exact: true }).click()
     // La hoja cambia de título al entrar al formulario del ingreso.
     const ingreso = app.getByRole("dialog", { name: "Ingreso a taller", exact: true })
-    await ingreso.getByRole("button", { name: "Interno", exact: true }).click()
+    await ingreso.getByRole("button", { name: "Propio", exact: true }).click()
     const sugerida = await ingreso.getByText(/Última lectura del [^:]+: [\d.]+/).innerText().catch(() => "")
     lectura = Number(/: ([\d.]+)/.exec(sugerida)?.[1]?.replace(/\./g, "") ?? "40000") + 5
     await ingreso.getByLabel(/^Odómetro al ingresar|^Horómetro al ingresar/).fill(String(lectura))

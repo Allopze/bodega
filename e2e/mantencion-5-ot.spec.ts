@@ -311,7 +311,7 @@ test.describe("Orden de trabajo (OT)", () => {
 
     // Ingreso a taller: lectura del equipo y fecha estimada de entrega.
     await hoja.getByRole("button", { name: "Registrar ingreso a taller", exact: true }).click()
-    await hoja.getByRole("button", { name: "Interno", exact: true }).click()
+    await hoja.getByRole("button", { name: "Propio", exact: true }).click()
     const sugerida = await hoja.getByText(/Última lectura del [^:]+: [\d.]+/).innerText().catch(() => "")
     lectura = Number(/: ([\d.]+)/.exec(sugerida)?.[1]?.replace(/\./g, "") ?? "40000") + 5
     await hoja.getByLabel(/^(Odómetro|Horómetro) al ingresar$/).fill(String(lectura))
