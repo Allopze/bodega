@@ -450,12 +450,25 @@ describe("OtActions: ingreso en un taller propio o externo (2026-12-17)", () => 
     cleanup()
     vi.clearAllMocks()
 
-    // «Taller Antiguo» ya no está entre los talleres activos: se incluye igual para que se vea y se conserve.
+    // «Taller Antiguo» ya no está entre los talleres activos: se incluye igual, rotulado «(inactivo)», para que se vea y se conserve.
     const old = await openCorrection({ workshopKind: "interno", workshopId: "own-old", workshopName: "Taller Antiguo" })
-    expect(own(old).textContent).toBe("Taller Antiguo")
+    expect(own(old).textContent).toBe("Taller Antiguo (inactivo)")
     fireEvent.click(old.getByRole("button", { name: "Guardar corrección" }))
     await waitFor(() => expect(actions.updateWorkOrderEntryAction).toHaveBeenCalled())
     expect(saved()).toMatchObject({ workshopKind: "interno", workshopId: "own-old" })
+  })
+
+  it("al corregir con un taller propio desactivado de OTRA faena, el aviso sale igual (el servidor lo manda con su faena)", async () => {
+    const base = props()
+    const withCurrent = { entryCatalogs: { ...base.entryCatalogs!, currentOwnWorkshop: { id: "own-old", name: "Taller Antiguo", worksiteId: "ws-2", worksiteName: "Santa Fe" } } }
+    const dialog = await openCorrection({ workshopKind: "interno", workshopId: "own-old", workshopName: "Taller Antiguo" }, withCurrent)
+    expect(own(dialog).textContent).toBe("Taller Antiguo (inactivo)")
+    expect(dialog.getByText("Taller Antiguo es de Santa Fe y esta orden se ejecuta en Biodiversa. Los repuestos se siguen recibiendo en Biodiversa; si la faena de ejecución cambia, la corrige la jefatura en la orden.")).toBeTruthy()
+    // El desactivado no se ofrece como taller de la faena a otros ingresos: sólo acompaña al ingreso que lo tenía.
+    cleanup()
+    const fresh = await openCorrection({ workshopKind: "interno", workshopId: "own-bio", workshopName: "Taller Biodiversa" }, withCurrent)
+    fireEvent.click(own(fresh))
+    expect(screen.queryByRole("option", { name: /Taller Antiguo/ })).toBeNull()
   })
 
   it("corregir un ingreso propio sin taller muestra «Sin taller (en la faena)» y envía `workshopId: null`", async () => {

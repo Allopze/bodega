@@ -99,13 +99,21 @@ export async function listWorksiteMechanics(viewer: MantViewer): Promise<Worksit
 /**
  * Catálogos del formulario de ingreso: talleres EXTERNOS activos, talleres PROPIOS activos (con su faena, para preseleccionar
  * el de la faena de la OT y avisar si el elegido es de otra) y conductores/operadores.
+ *
+ * `currentWorkshopId`: el taller del ingreso que se va a corregir. Si es un taller propio que ya se desactivó, viaja aparte en
+ * `currentOwnWorkshop`, con su faena, para que el diálogo lo muestre elegido y avise si es de otra faena; no entra a
+ * `ownWorkshops`, así que no se ofrece a otros ingresos.
  */
-export async function loadWorkOrderEntryCatalogs(): Promise<WorkOrderEntryCatalogs> {
-  const [catalogs, own] = await Promise.all([listMantCatalogs(), listOwnWorkshops()])
+export async function loadWorkOrderEntryCatalogs(opts: { currentWorkshopId?: string | null } = {}): Promise<WorkOrderEntryCatalogs> {
+  const currentWorkshopId = opts.currentWorkshopId || null
+  const [catalogs, own] = await Promise.all([listMantCatalogs(), listOwnWorkshops({ includeInactive: currentWorkshopId !== null })])
   const brief = (entries: Array<{ id: string; name: string }>) => entries.map((entry) => ({ id: entry.id, name: entry.name }))
+  const option = (workshop: (typeof own)[number]) => ({ id: workshop.id, name: workshop.name, worksiteId: workshop.worksiteId, worksiteName: workshop.worksiteName })
+  const current = currentWorkshopId ? own.find((workshop) => workshop.id === currentWorkshopId && !workshop.isActive) : undefined
   return {
     workshops: brief(catalogs.workshops),
-    ownWorkshops: own.map((workshop) => ({ id: workshop.id, name: workshop.name, worksiteId: workshop.worksiteId, worksiteName: workshop.worksiteName })),
+    ownWorkshops: own.filter((workshop) => workshop.isActive).map(option),
+    ...(current ? { currentOwnWorkshop: option(current) } : {}),
     drivers: brief(catalogs.drivers),
   }
 }

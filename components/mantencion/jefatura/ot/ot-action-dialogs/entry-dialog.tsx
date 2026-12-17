@@ -88,14 +88,20 @@ export function EntryDialog({
   // La lectura no desactiva el botón: si no se entiende o choca, el motivo se dice junto al campo.
   const valid = !!entryAt && !!estimate && (workshopKind === "interno" || !!workshopId)
 
-  // Talleres propios a elegir: los activos y, al corregir, el que ya tenía el ingreso aunque se haya desactivado (para que se vea).
+  // Talleres propios a elegir: los activos y, al corregir, el que ya tenía el ingreso aunque se haya desactivado (para que se vea
+  // y se conserve). El servidor lo manda con su faena en `currentOwnWorkshop`, así que el aviso de otra faena también vale para
+  // él; si no llegó (catálogo sin él), queda sólo con el nombre guardado y sin aviso.
+  const inactiveOwnId = entry?.workshopKind === "interno" && entry.workshopId && !catalogs.ownWorkshops.some((workshop) => workshop.id === entry.workshopId)
+    ? entry.workshopId
+    : null
   const ownOptions = React.useMemo<OwnWorkshopOption[]>(() => {
     const options = [...catalogs.ownWorkshops]
-    if (entry?.workshopKind === "interno" && entry.workshopId && !options.some((workshop) => workshop.id === entry.workshopId)) {
-      options.push({ id: entry.workshopId, name: entry.workshopName ?? "Taller propio", worksiteId: null })
+    if (inactiveOwnId) {
+      const current = catalogs.currentOwnWorkshop?.id === inactiveOwnId ? catalogs.currentOwnWorkshop : null
+      options.push(current ?? { id: inactiveOwnId, name: entry?.workshopName ?? "Taller propio", worksiteId: null })
     }
     return options
-  }, [catalogs.ownWorkshops, entry])
+  }, [catalogs.ownWorkshops, catalogs.currentOwnWorkshop, inactiveOwnId, entry?.workshopName])
   const ownMissing = workshopKind === "interno" && !ownWorkshopId
   const chosenOwn = workshopKind === "interno" ? ownOptions.find((workshop) => workshop.id === ownWorkshopId) ?? null : null
   // Aviso, no bloqueo: el ingreso no cambia la faena de ejecución (decide dónde se reciben los repuestos).
@@ -165,7 +171,7 @@ export function EntryDialog({
                     id="ot-entry-own-workshop"
                     placeholder="Elige el taller propio"
                     options={[
-                      ...ownOptions.map((item) => ({ value: item.id, label: item.name })),
+                      ...ownOptions.map((item) => ({ value: item.id, label: item.id === inactiveOwnId ? `${item.name} (inactivo)` : item.name })),
                       { value: NO_OWN_WORKSHOP, label: NO_OWN_WORKSHOP_LABEL },
                     ]}
                     value={ownWorkshopId}

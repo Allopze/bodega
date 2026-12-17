@@ -292,5 +292,10 @@ export interface SystemWorkOrderInput {
 export interface WorkOrderEntryCatalogs {
   workshops: Array<{ id: string; name: string }>
   ownWorkshops: OwnWorkshopOption[]
+  /**
+   * El taller propio del ingreso que se corrige cuando YA NO está activo (no está en `ownWorkshops`), con su faena: el diálogo
+   * lo muestra elegido y avisa si es de otra faena. No se ofrece a otros ingresos. Ausente si no hay corrección o si sigue activo.
+   */
+  currentOwnWorkshop?: OwnWorkshopOption | null
   drivers: Array<{ id: string; name: string }>
 }

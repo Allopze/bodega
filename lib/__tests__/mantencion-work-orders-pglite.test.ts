@@ -618,6 +618,17 @@ describe("ingreso a taller", () => {
       ]))
       expect(catalogs.ownWorkshops.map((workshop) => workshop.id)).not.toContain(OWN.off)
       expect(catalogs.drivers.map((driver) => driver.id)).toEqual(expect.arrayContaining([IDS.driver1, IDS.driver2]))
+      expect(catalogs.currentOwnWorkshop).toBeUndefined()
+    })
+
+    it("`loadWorkOrderEntryCatalogs` al corregir: el taller propio desactivado del ingreso viaja aparte, con su faena, y no se ofrece", async () => {
+      const correcting = await loadWorkOrderEntryCatalogs({ currentWorkshopId: OWN.off })
+      expect(correcting.currentOwnWorkshop).toEqual({ id: OWN.off, name: "Taller Antiguo", worksiteId: IDS.wsCho, worksiteName: "Cholguán" })
+      expect(correcting.ownWorkshops.map((workshop) => workshop.id)).not.toContain(OWN.off)
+      // Uno activo ya está entre los ofrecidos: no se repite aparte. Un id de taller externo o inexistente tampoco trae nada.
+      expect((await loadWorkOrderEntryCatalogs({ currentWorkshopId: OWN.cho })).currentOwnWorkshop).toBeUndefined()
+      expect((await loadWorkOrderEntryCatalogs({ currentWorkshopId: IDS.workshop })).currentOwnWorkshop).toBeUndefined()
+      expect((await loadWorkOrderEntryCatalogs({ currentWorkshopId: "no-existe" })).currentOwnWorkshop).toBeUndefined()
     })
   })
 })
