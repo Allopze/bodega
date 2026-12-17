@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 import { cerrarSesion, listRecord, textoVisible } from "./helpers"
 import { APROBADOR, JEFE, entrarPlataforma, vigilarConsola } from "./notas-pedido-helpers"
 import { comprasDeNota, decisionesDeSolicitud, escapar, esperarEstadoDeNota, eventosDeNota, notaPorId } from "./notas-pedido-ciclo-helpers"
@@ -43,7 +43,41 @@ test.describe("Bandeja de notas de pedido · pestañas, lote, antigüedad y urge
 
   const filaDe = (page: Page, nota: NotaSembrada) => listRecord(page, nota.code)
   const barra = (page: Page) => page.getByRole("region", { name: "Acciones sobre las líneas elegidas", exact: true })
+  /** El contador de «Por aprobar», la pestaña que sólo tiene quien aprueba y no resuelve (`leerPestanas` lee las cuatro de siempre). */
+  const leerPorAprobar = async (page: Page) =>
+    Number(/(\d+)\s*$/.exec(await pestanas(page).getByRole("link", { name: /^Por aprobar\s+\d+$/ }).innerText())?.[1])
   const pestana = (page: Page, nombre: Pestana) => pestanas(page).getByRole("link", { name: new RegExp(`^${nombre}\\s+\\d+$`) })
+
+  /**
+   * Pulsa un enlace hasta que su efecto se ve. Con la CPU lenta (el CI: VM de 4 núcleos y 1 worker) un clic anterior a la hidratación
+   * no hace nada —ni navega ni se reproduce después—: se midió con la CPU del navegador x6 y la URL no cambió en 45 s, y repetido a
+   * los ~1 s funcionó. `yaHecho` evita volver a pulsar un enlace que, ya activo, se desactivaría (los tramos del gráfico).
+   */
+  async function pulsarHastaQue(enlace: Locator, confirmar: () => Promise<void>, yaHecho?: () => boolean) {
+    await expect(async () => {
+      if (yaHecho?.()) return
+      await enlace.click({ timeout: 3_000 })
+      await confirmar()
+    }).toPass({ timeout: 30_000 })
+  }
+
+  /**
+   * Marca la casilla de una nota (elige todas sus líneas) y espera a que la barra de acciones lo confirme. Un clic anterior a la
+   * hidratación marca la casilla del navegador pero no la selección de React: React la devuelve a su estado y Playwright dice
+   * «Clicking the checkbox did not change its state» (así falló el CI, VM de 4 núcleos y 1 worker). Se desmarca y se vuelve a marcar
+   * hasta que la barra aparece; la aserción sigue siendo la misma: sin barra, la selección no existe.
+   */
+  async function elegirNota(page: Page, nota: NotaSembrada) {
+    const casilla = page.getByRole("checkbox", { name: `Elegir las ${nota.lineas.length} líneas pendientes de ${nota.code}`, exact: true })
+    await expect(casilla).toBeVisible({ timeout: 30_000 })
+    await expect(async () => {
+      // Hecho sólo si ESTA casilla quedó marcada y la barra lo refleja (con otra nota ya elegida, la barra sola no basta).
+      if (await casilla.isChecked() && await barra(page).isVisible()) return
+      await casilla.setChecked(false, { timeout: 3_000 })
+      await casilla.check({ timeout: 3_000 })
+      await expect(barra(page)).toBeVisible({ timeout: 2_000 })
+    }).toPass({ timeout: 30_000 })
+  }
 
   async function abrirBandeja(page: Page, estado = "por_revisar", email = JEFE) {
     await entrarPlataforma(page, email)
@@ -90,8 +124,7 @@ test.describe("Bandeja de notas de pedido · pestañas, lote, antigüedad y urge
       "Pendientes": ["a", "b", "c", "urgente", "antigua"], "En compra": [], "En recepción": ["recibida"], "Cerradas": ["cerrada"],
     }
     for (const nombre of PESTANAS) {
-      await pestana(page, nombre).click()
-      await expect(pestana(page, nombre)).toHaveAttribute("aria-current", "page", { timeout: 30_000 })
+      await pulsarHastaQue(pestana(page, nombre), () => expect(pestana(page, nombre)).toHaveAttribute("aria-current", "page", { timeout: 4_000 }))
       for (const clave of Object.keys(notas) as Clave[]) {
         const aqui = dondeEsta[nombre].includes(clave)
         if (aqui) await expect(filaDe(page, notas[clave]), `«${nombre}» lista ${notas[clave].code}`).toBeVisible({ timeout: 30_000 })
@@ -114,7 +147,7 @@ test.describe("Bandeja de notas de pedido · pestañas, lote, antigüedad y urge
     await expect(barra(page)).toHaveCount(0)
 
     // La jefatura resuelve (sacar de bodega, rechazar) pero NO aprueba (2026-12-02): la barra no le ofrece «Enviar a compra».
-    await page.getByRole("checkbox", { name: `Elegir las 2 líneas pendientes de ${notas.a.code}`, exact: true }).check()
+    await elegirNota(page, notas.a)
     await expect(barra(page)).toContainText("2 líneas de 1 nota")
     await expect(barra(page).getByRole("button", { name: "Rechazar", exact: true })).toBeVisible()
     // Sin OT no hay stock que sacar: «Reservar de bodega» queda apagado con su motivo.
@@ -123,11 +156,13 @@ test.describe("Bandeja de notas de pedido · pestañas, lote, antigüedad y urge
 
     // Quien aprueba (rol «aprobador_np») elige las líneas y las envía.
     await cerrarSesion(page)
-    await abrirBandeja(page, "por_revisar", APROBADOR)
+    // Desde 2026-12-13 (dd618dccc) quien aprueba y no resuelve tiene su propia pestaña «Por aprobar» y abre ahí: sus «Pendientes» ya
+    // no repiten las notas «enviadas» (cada nota está en una sola pestaña). Es en «Por aprobar» donde elige y envía.
+    await abrirBandeja(page, "por_aprobar", APROBADOR)
     await expect(barra(page)).toHaveCount(0)
 
     // La casilla de la nota elige todas sus líneas; desplegada la otra, se eligen una por una.
-    await page.getByRole("checkbox", { name: `Elegir las 2 líneas pendientes de ${notas.a.code}`, exact: true }).check()
+    await elegirNota(page, notas.a)
     await expect(barra(page)).toContainText("2 líneas de 1 nota")
     await page.getByRole("button", { name: `Ver las líneas pendientes de ${notas.b.code}`, exact: true }).click()
     const lineasB = page.getByRole("list", { name: `Líneas pendientes de ${notas.b.code}`, exact: true })
@@ -169,10 +204,12 @@ test.describe("Bandeja de notas de pedido · pestañas, lote, antigüedad y urge
       expect((await eventosDeNota(nota.id)).at(-1)).toMatchObject({ kind: "transicion", to: "en_compra" })
     }
 
-    // Las dos notas salieron de «Pendientes» y están en «En compra» (esperan su orden de compra).
+    // Las dos notas salieron de «Por aprobar» y están en «En compra» (esperan su orden de compra). Para quien aprueba y no resuelve
+    // «Pendientes» no repite las «enviadas»: quedan 3 por aprobar (c, la urgente y la antigua) y ninguna otra por revisar.
     await expect(filaDe(page, notas.a)).toHaveCount(0, { timeout: 30_000 })
     await expect(filaDe(page, notas.b)).toHaveCount(0)
-    await expect.poll(() => leerPestanas(page), { timeout: 30_000 }).toEqual({ "Pendientes": 3, "En compra": 2, "En recepción": 1, "Cerradas": 1 })
+    await expect.poll(async () => ({ "Por aprobar": await leerPorAprobar(page), ...(await leerPestanas(page)) }), { timeout: 30_000 })
+      .toEqual({ "Por aprobar": 3, "Pendientes": 0, "En compra": 2, "En recepción": 1, "Cerradas": 1 })
     await pestana(page, "En compra").click()
     await expect(pestana(page, "En compra")).toHaveAttribute("aria-current", "page", { timeout: 30_000 })
     for (const nota of [notas.a, notas.b]) {
@@ -188,7 +225,7 @@ test.describe("Bandeja de notas de pedido · pestañas, lote, antigüedad y urge
     expect(notas.c?.id, "depende del paso 1").toBeTruthy()
     const errores = vigilarConsola(page)
     await abrirBandeja(page)
-    await page.getByRole("checkbox", { name: `Elegir las 2 líneas pendientes de ${notas.c.code}`, exact: true }).check()
+    await elegirNota(page, notas.c)
     await expect(barra(page)).toContainText("2 líneas de 1 nota")
 
     await barra(page).getByRole("button", { name: "Rechazar", exact: true }).click()
@@ -242,8 +279,9 @@ test.describe("Bandeja de notas de pedido · pestañas, lote, antigüedad y urge
     await expect(page.getByRole("img", { name: /^Notas de pedido por antigüedad en su estado actual\./ })).toBeVisible()
     const tramo = (nombre: string) => page.getByRole("link", { name: new RegExp(`^${nombre}\\s+\\d+$`) })
 
-    await tramo("14 días o más").click()
-    await expect(page).toHaveURL(/antiguedad=14(%2B|\+)/, { timeout: 30_000 })
+    const tramo14 = /antiguedad=14(%2B|\+)/
+    await pulsarHastaQue(tramo("14 días o más"), () => expect(page).toHaveURL(tramo14, { timeout: 4_000 }), () => tramo14.test(page.url()))
+    await expect(page).toHaveURL(tramo14, { timeout: 30_000 })
     await expect(tramo("14 días o más")).toHaveAttribute("aria-current", "true")
     await expect(filaDe(page, notas.antigua)).toBeVisible()
     await expect(filaDe(page, notas.urgente)).toHaveCount(0)
@@ -279,7 +317,7 @@ test.describe("Bandeja de notas de pedido · pestañas, lote, antigüedad y urge
     await expect(chip).toBeVisible({ timeout: 30_000 })
     expect(Number(/^(\d+)/.exec(await chip.innerText())?.[1])).toBeGreaterThanOrEqual(1)
 
-    await chip.click()
+    await pulsarHastaQue(chip, () => expect(page).toHaveURL(/urgencia=urgente/, { timeout: 4_000 }), () => /urgencia=urgente/.test(page.url()))
     await expect(page).toHaveURL(/urgencia=urgente/, { timeout: 30_000 })
     await expect(filaDe(page, notas.urgente)).toBeVisible({ timeout: 30_000 })
     await expect(filaDe(page, notas.antigua)).toHaveCount(0)

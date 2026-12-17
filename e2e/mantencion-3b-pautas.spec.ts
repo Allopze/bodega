@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { expect, test, type Browser } from "@playwright/test"
 import { expectPageTitle, login, selectRadixById, waitForToastsToClear } from "./helpers"
-import { MECANICO, SCHEDULE, ITEM, asJefe, trackConsole, withSql, fichaValue, idFromPath, scheduleState } from "./mantencion-3-helpers"
+import { MECANICO, SCHEDULE, ITEM, asJefe, trackConsole, withSql, fichaValue, planValue, idFromPath, scheduleState } from "./mantencion-3-helpers"
 import type { MantCatalog } from "../lib/mantencion/contracts"
 
 /**
@@ -540,7 +540,7 @@ test.describe("E2E 7 · Pautas", () => {
       await page.getByRole("button", { name: "Guardar cambios", exact: true }).click()
       // Dar de baja pide confirmar (UI-FIC-1).
       await page.getByRole("dialog", { name: /^¿Dar de baja / }).getByRole("button", { name: "Dar de baja", exact: true }).click()
-      await expect(fichaValue(page, "Estado")).toContainText("Dado de baja")
+      await expect(planValue(page, "Estado")).toContainText("Dado de baja")
     }
   })
 })

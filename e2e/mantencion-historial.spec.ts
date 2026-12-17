@@ -108,15 +108,28 @@ test("la lista une formularios y órdenes de trabajo, cuenta lo mismo que el Pan
 test("la búsqueda, el orden y la agrupación viajan en la URL y las filas los siguen", async ({ page }) => {
   await login(page, ADMIN)
   await page.goto(FAENA_A)
-  await page.getByRole("searchbox", { name: "Buscar en el historial de mantenciones" }).fill("masivo 7")
-  await expect(page).toHaveURL(/q=masivo\+7|q=masivo%207/)
+  // El HTML del servidor ya trae la tabla y el buscador, pero un gesto anterior a la hidratación se pierde: lo tecleado lo borra
+  // React al hidratar y un clic en un `<Link>` ni navega ni se reproduce después (medido con la CPU del navegador x6: el clic a los
+  // ~0,7 s de cargar no hizo nada en 45 s; repetido a los ~1 s, funcionó). En el CI (VM de 4 núcleos, 1 worker) eso fue
+  // `Expected pattern: /orden=equipo/` con la URL intacta. Se repite el gesto hasta que la URL lo refleja; la aserción es la misma.
+  const buscador = page.getByRole("searchbox", { name: "Buscar en el historial de mantenciones" })
+  await expect(async () => {
+    await buscador.fill("masivo 7")
+    await expect(page).toHaveURL(/q=masivo\+7|q=masivo%207/, { timeout: 3_000 })
+  }).toPass({ timeout: 30_000 })
   await expect(rows(page)).toHaveCount(1)
   await expect(rows(page).first()).toContainText("QA_ Trabajo masivo 7")
 
   // Orden por equipo: el enlace de la cabecera cambia la URL y la primera fila es la del equipo que va primero.
   await page.goto(FAENA_A)
   // El nombre accesible de una cabecera ordenable incluye su estado oculto («Equipo, ordenar»): se busca por el rótulo.
-  await page.getByRole("region", { name: TABLE }).getByRole("link", { name: /^Equipo\b/ }).click()
+  const cabeceraEquipo = page.getByRole("region", { name: TABLE }).getByRole("link", { name: /^Equipo\b/ })
+  await expect(async () => {
+    // Con la URL ya ordenada no se vuelve a pulsar: el mismo enlace, ya activo, invertiría el sentido (`dir=desc`).
+    if (/orden=equipo/.test(page.url())) return
+    await cabeceraEquipo.click({ timeout: 3_000 })
+    await expect(page).toHaveURL(/orden=equipo/, { timeout: 3_000 })
+  }).toPass({ timeout: 30_000 })
   await expect(page).toHaveURL(/orden=equipo/)
   await expect(rows(page).first()).toContainText(QA.a1.code)
   await expect(rows(page).first()).toContainText(QA.a1.plate)

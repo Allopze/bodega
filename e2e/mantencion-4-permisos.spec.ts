@@ -47,10 +47,18 @@ test("un mecánico no entra a las vistas de jefatura por URL (sí a sus órdenes
     await expect(page.getByRole("heading", { name: "Sin permisos suficientes", level: 1 }), `${url} debe quedar bloqueada para un mecánico`).toBeVisible()
   }
   // Las órdenes de trabajo sí: el mecánico trabaja desde el PC las que tiene asignadas.
-  await page.goto("/mantencion/ot")
+  // Sin pestaña en la URL, `/mantencion/ot` y `/mantencion/registros` redirigen a `?estado=` / `?revision=` DESPUÉS de servir el
+  // esqueleto de carga (que ya trae el h1): con `loading.tsx` la redirección va por el cliente, no es un 307 (docs de `redirect`
+  // en streaming). Un `goto` lanzado con esa redirección pendiente se aborta con `net::ERR_ABORTED`: en el CI, la primera visita a
+  // /mantencion/registros tardaba más que la redirección de /mantencion/ot (la respuesta de la ruta en frío es lenta; se reprodujo
+  // con 1,5 s de retardo en esa respuesta). Por eso el `goto` no espera `load` y se espera la URL final antes de seguir.
+  await page.goto("/mantencion/ot", { waitUntil: "commit" })
+  await expect(page).toHaveURL(/\/mantencion\/ot\?estado=/)
   await expect(page.getByRole("heading", { level: 1, name: "Órdenes de trabajo" })).toBeVisible()
   // La app del mecánico no está en el menú de la plataforma: es una PWA aparte.
-  await page.goto("/mantencion/registros")
+  await page.goto("/mantencion/registros", { waitUntil: "commit" })
+  await expect(page).toHaveURL(/\/mantencion\/registros\?revision=todos/)
+  await expect(page.getByRole("heading", { level: 1, name: "Registros firmados" })).toBeVisible()
   await expect(page.getByRole("link", { name: "App del mecánico", exact: true })).toHaveCount(0)
   // «Ayuda» de Mantención sigue el permiso del Panel: el mecánico no la ve en el menú.
   await expect(page.getByRole("link", { name: "Ayuda", exact: true })).toHaveCount(0)

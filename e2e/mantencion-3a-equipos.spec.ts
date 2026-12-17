@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 import ExcelJS from "exceljs"
 import { expectPageTitle, selectRadixById } from "./helpers"
-import { chileDay, dayMonthYear, asJefe, trackConsole, withSql, fichaValue, idFromPath, fillEquipmentForm, importWorkbook } from "./mantencion-3-helpers"
+import { chileDay, dayMonthYear, asJefe, trackConsole, withSql, fichaValue, planValue, idFromPath, fillEquipmentForm, importWorkbook } from "./mantencion-3-helpers"
 
 /** «Más acciones» de la ficha: en «Más acciones» van «Editar plan», «Editar vehículo», «Propietario» y «Exportar Excel» (UI-FIC-7). La cabecera existe dos veces: se usa la visible. */
 async function openFichaMore(page: Page) {
@@ -110,7 +110,8 @@ test.describe("E2E 6 · Equipos", () => {
     // El código se normalizó y la patente quedó con guion; la faena es la elegida y no se creó ninguna.
     // La identidad va en la cabecera de la ficha; la tarjeta de Mantención dice lo suyo (paso 4b).
     await expect(page.getByRole("banner")).toContainText("ZZZB-71")
-    await expect(page.getByRole("banner")).toContainText("Cholguan")
+    // Desde 1fa0a6d7c (2026-12-16) la faena no va en el subtítulo de la cabecera: es un dato de la ficha, «Faena registrada».
+    await expect(fichaValue(page, "Faena registrada")).toHaveText("Cholguan")
     await expect(fichaValue(page, "Pauta")).toHaveText("Camiones y tractos")
     expect(await withSql(async (sql) => Number((await sql`select count(*) as n from worksites`)[0]?.n))).toBe(worksitesBefore)
     // El historial dice que se creó, con fecha y autor en una línea.
@@ -201,7 +202,7 @@ test.describe("E2E 6 · Equipos", () => {
 
     await expect(page.getByText("Vehículo actualizado")).toBeVisible()
     await expect(sheet).toHaveCount(0)
-    await expect(page.getByRole("banner")).toContainText("Cholguan")
+    await expect(fichaValue(page, "Faena registrada")).toHaveText("Cholguan")
     await expect(page.getByText(/Editado en Vehículos · Modelo: R450 → R500/)).toBeVisible()
     await expect(page.getByText(/Faena: Cholguan → /)).toHaveCount(0)
     expect(errors).toEqual([])
@@ -293,7 +294,7 @@ test.describe("E2E 6 · Equipos", () => {
     await expect(page.getByRole("dialog", { name: "¿Dar de baja QA-IM1?" }).getByText("Vendido a un tercero")).toBeVisible()
     await confirmarBaja()
     await expect(page.getByText("Cambios guardados en QA-IM1.")).toBeVisible()
-    await expect(fichaValue(page, "Estado")).toHaveText("Dado de baja · Vendido a un tercero")
+    await expect(planValue(page, "Estado")).toHaveText("Dado de baja · Vendido a un tercero")
     await expect(page.getByText(/Dado de baja: Vendido a un tercero/)).toBeVisible()
 
     await page.goto("/mantencion/equipos")
@@ -321,7 +322,7 @@ test.describe("E2E 6 · Equipos", () => {
     await page.getByRole("menuitem", { name: "Editar plan de mantención", exact: true }).click()
     await page.getByRole("radio", { name: "Activo", exact: true }).check()
     await page.getByRole("button", { name: "Guardar cambios", exact: true }).click()
-    await expect(fichaValue(page, "Estado")).toHaveText("Activo")
+    await expect(planValue(page, "Estado")).toHaveText("Activo")
     expect(await withSql(async (sql) => (await sql`select action from mant_equipment_history where vehicle_id = ${ids.im1} order by created_at desc, id desc limit 2`).map((row) => row.action))).toEqual(["reactivate", "retire"])
     expect(errors).toEqual([])
   })

@@ -46,6 +46,20 @@ export function fichaValue(page: Page, label: string): Locator {
   return page.locator("dl > div").filter({ has: page.locator("dt", { hasText: new RegExp(`^${label}$`) }) }).locator("dd")
 }
 
+/**
+ * Valor de la tarjeta «Plan de mantención» de la ficha. Hace falta para «Estado»: desde 1fa0a6d7c (2026-12-16) la cabecera
+ * común de la ficha trae también un «Estado» (el de Flota: «Operativo», «Inactivo»…), y el del plan es otro («Activo»,
+ * «Dado de baja · <motivo>»). La tarjeta es el contenedor más interno que tiene a la vez su título y ese dato.
+ */
+export function planValue(page: Page, label: string): Locator {
+  const term = page.locator("dt", { hasText: new RegExp(`^${label}$`) })
+  const card = page.locator("div, section")
+    .filter({ has: page.getByRole("heading", { level: 2, name: "Plan de mantención", exact: true }) })
+    .filter({ has: term })
+    .last()
+  return card.locator("dl > div").filter({ has: term }).locator("dd")
+}
+
 /** El id del equipo en la URL: la ficha única es `/flota/<id>/mantencion` (crítica 2026-11-15). */
 export function idFromPath(page: Page): string {
   const parts = new URL(page.url()).pathname.split("/")
