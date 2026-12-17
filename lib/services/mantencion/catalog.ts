@@ -30,7 +30,8 @@ import { loadOwnPartsNotes } from "./parts-notes/overview"
  * - `alcance=mias` (por defecto): equipos activos de sus faenas, completos, más
  *   pautas, catálogos, sus últimos registros y sus observaciones.
  * - `alcance=todos`: el resto de los equipos activos, en versión liviana, para
- *   registrar en un equipo de otra faena (queda marcado «fuera de faena»).
+ *   pedir la OT de un equipo de otra faena («Avisar a mi jefatura») y trabajar
+ *   la que le asignen (el registro queda marcado «fuera de faena»).
  */
 
 const OWN_RECORDS_LIMIT = 20

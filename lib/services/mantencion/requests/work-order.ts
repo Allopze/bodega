@@ -7,7 +7,6 @@ import type { SyncWorkOrderRequest } from "@/lib/mantencion/contracts"
 import { OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
 import { isVehicleDecommissioned } from "@/lib/services/fleet-decommission"
 import type { SyncContext } from "../sync-auth"
-import { inWorksiteScope } from "../work-orders/access"
 import { createWorkOrderWithClient } from "../work-orders/create"
 import { lockVehicle } from "../work-orders/core"
 import {
@@ -102,10 +101,9 @@ async function createInTransaction(tx: Tx, payload: SyncWorkOrderRequest, contex
   if (!vehicle.isActive || (await isVehicleDecommissioned(tx, vehicle.vehicleId))) {
     throw new RequestRefusal(422, `El equipo ${vehicle.code} está dado de baja: no admite órdenes de trabajo.`, "vehicleId")
   }
-  // Como el alta web: el equipo tiene que ser de una faena del mecánico (un rol global, de todas).
-  if (!inWorksiteScope(viewer, vehicle.worksiteId)) {
-    throw new RequestRefusal(422, `El equipo ${vehicle.code} es de ${vehicle.worksiteName}, que no está entre tus faenas.`, "vehicleId")
-  }
+  // El equipo puede ser de CUALQUIER faena (decisión del usuario, 2026-12-17): el mecánico atiende lo que le llega, aunque sea de
+  // otra. La OT nace en la faena del equipo y el aviso va a quien asigna allí; quien la pidió viene elegido al asignar (los
+  // asignables son de todas las faenas). El alta web de la administración de contrato sí sigue acotada a sus faenas.
 
   // Con el equipo bloqueado y el pedido ya validado: quien ya espera una OT para este equipo no crea otra salvo que lo pida a propósito.
   if (!payload.allowDuplicate) {

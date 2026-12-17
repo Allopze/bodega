@@ -13,7 +13,8 @@ import { FieldError, Label } from "./ui"
 
 /**
  * «Avisar a mi jefatura» (MEC-OT-REQ, M19): pedir una OT desde el teléfono cuando el equipo no tiene ninguna. El mecánico elige el
- * equipo y escribe en una línea qué necesita; el pedido se valida con el MISMO esquema del servidor antes de encolarse y se envía
+ * equipo, de su faena o de cualquier otra (2026-12-17: la OT nace en la faena del equipo y avisa a su jefatura), y escribe en una
+ * línea qué necesita; el pedido se valida con el MISMO esquema del servidor antes de encolarse y se envía
  * solo, también sin señal. La plataforma crea la OT «por asignar» y avisa a la jefatura: no se registra ningún trabajo hasta que
  * la OT esté asignada, como siempre (Trinorma 2026-12).
  *
