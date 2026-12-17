@@ -40,7 +40,7 @@ function workshopText(row: MaintenanceHistoryRow): string | null {
   return row.workshopDays ? plural(row.workshopDays, "día en taller", "días en taller") : null
 }
 
-/** «Externo · {responsable}», «Externo» o «Interno»; `null` si el trabajo no lo informa. */
+/** «Externo · {taller}», «Externo», «Propio · {taller}» o «Propio»; `null` si el trabajo no lo informa. */
 function executorText(row: MaintenanceHistoryRow): string | null {
   // El mismo texto que la lista y la vista previa; el trabajo que no lo informa no lo dice.
   const text = responsibleText(row)

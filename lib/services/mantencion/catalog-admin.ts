@@ -7,7 +7,7 @@ import { recordAudit } from "@/lib/audit"
 import { CATALOG_LABELS, CATALOG_NAME_MAX, CATALOG_NAME_MIN } from "@/lib/mantencion/catalog-labels"
 import { cleanName, nameKey } from "@/lib/mantencion/normalize"
 import { OT_WORKSHOP_KINDS, type OtWorkshopKind } from "@/lib/mantencion/work-order-states"
-import { WORKSHOP_KIND_LABELS } from "@/lib/mantencion/workshops"
+import { UNASSIGNED_OWN_WORKSHOP_NAME, WORKSHOP_KIND_LABELS } from "@/lib/mantencion/workshops"
 import { catalogTable, ensureCatalogEntry, type MantCatalogKey } from "./catalogs"
 import type { MantActionResult } from "./result"
 
@@ -230,6 +230,12 @@ const KIND_REQUIRED = "Elige si el taller es propio o externo."
 const EXTERNAL_NO_WORKSITE = "Un taller externo no lleva faena."
 const KIND_LOCKED = "El tipo no cambia: el taller ya tiene uso."
 const WORKSHOP_NOT_FOUND = "Ese taller ya no existe. Recarga la página."
+/**
+ * «Taller interno» es el texto que guarda un ingreso propio SIN taller (`UNASSIGNED_OWN_WORKSHOP_NAME`), y la app lo muestra
+ * como «sin taller asignado» cuando no conoce el id: un taller del catálogo con ese nombre se vería como si no hubiera taller.
+ */
+const RESERVED_WORKSHOP_KEY = nameKey(UNASSIGNED_OWN_WORKSHOP_NAME)
+const RESERVED_WORKSHOP_NAME = `«${UNASSIGNED_OWN_WORKSHOP_NAME}» está reservado: así se muestran los ingresos propios sin taller asignado. Elige otro nombre.`
 
 const isWorkshopKind = (value: unknown): value is OtWorkshopKind => (OT_WORKSHOP_KINDS as readonly unknown[]).includes(value)
 /** «propio» / «externo», en minúsculas para frases. */
@@ -274,6 +280,7 @@ export async function createWorkshopEntry(input: {
 }): Promise<MantActionResult<CreateCatalogEntryResult>> {
   const checked = checkName(input.name)
   if (!checked.ok) return checked
+  if (checked.key === RESERVED_WORKSHOP_KEY) return { ok: false, field: "name", message: RESERVED_WORKSHOP_NAME }
   if (!isWorkshopKind(input.kind)) return { ok: false, field: "kind", message: KIND_REQUIRED }
   const kind = input.kind
   const requestedWorksite = input.worksiteId || null
@@ -402,6 +409,7 @@ export async function updateWorkshopEntry(input: {
       if (kindChanges && (await workshopUsage(tx, current.id)) > 0) return { ok: false, field: "kind", message: KIND_LOCKED }
 
       if (checked.key !== current.nameKey) {
+        if (checked.key === RESERVED_WORKSHOP_KEY) return { ok: false, field: "name", message: RESERVED_WORKSHOP_NAME }
         const [clash] = await tx
           .select({ id: mantWorkshops.id, name: mantWorkshops.name })
           .from(mantWorkshops)
@@ -491,6 +499,7 @@ export async function renameCatalogEntry(input: {
       if (current.name === checked.name) return { ok: true, message: "El nombre no cambió.", data: { id: current.id, name: current.name } }
 
       if (checked.key !== current.nameKey) {
+        if (input.catalog === "workshops" && checked.key === RESERVED_WORKSHOP_KEY) return { ok: false, field: "name", message: RESERVED_WORKSHOP_NAME }
         const [clash] = await tx
           .select({ id: table.id, name: table.name })
           .from(table)

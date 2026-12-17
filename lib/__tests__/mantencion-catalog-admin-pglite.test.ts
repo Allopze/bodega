@@ -328,6 +328,18 @@ describe("talleres · alta con tipo y faena", () => {
     expect(otherKind).toEqual({ ok: false, field: "name", message: "Ya existe un taller externo llamado «Maestranza Ejemplo». Usa otro nombre." })
   })
 
+  it("«Taller interno» está reservado (es como se ve un ingreso propio sin taller): no se crea, edita ni renombra hacia él", async () => {
+    const reserved = "«Taller interno» está reservado: así se muestran los ingresos propios sin taller asignado. Elige otro nombre."
+    expect(await createCatalogEntry({ catalog: "workshops", name: "taller  INTERNO", kind: "interno", actor })).toEqual({ ok: false, field: "name", message: reserved })
+    expect(await createCatalogEntry({ catalog: "workshops", name: "Taller Interno", kind: "externo", actor })).toEqual({ ok: false, field: "name", message: reserved })
+    const id = await createWorkshop("Taller Casi Interno", "interno", "ws-cat")
+    expect(await updateWorkshopEntry({ id, name: "Taller interno", actor })).toEqual({ ok: false, field: "name", message: reserved })
+    expect(await renameCatalogEntry({ catalog: "workshops", id, name: "Taller Interno", actor })).toEqual({ ok: false, field: "name", message: reserved })
+    expect(await testDb.select().from(schema.mantWorkshops).where(eq(schema.mantWorkshops.nameKey, "taller interno"))).toHaveLength(0)
+    // En otro catálogo el nombre no está reservado.
+    expect(await createCatalogEntry({ catalog: "workTypes", name: "Taller interno", actor })).toMatchObject({ ok: true })
+  })
+
   it("reactivar por nombre un taller desactivado del mismo tipo lo reactiva y toma la faena pedida, con su antes y después", async () => {
     const id = await createWorkshop("Taller Reactivable", "interno", "ws-cat")
     await setCatalogEntryActive({ catalog: "workshops", id, active: false, actor })
