@@ -1,5 +1,6 @@
 import { devices, expect, test, webkit, chromium, type Browser, type BrowserContext, type Page } from "@playwright/test"
 import { existsSync } from "node:fs"
+import { cerrarSesion } from "./helpers"
 import { withSql } from "./mantencion-3-helpers"
 import { abrirDatosDeLaOrden, campoLectura, definirPin, entrar, jpeg, nuevoContexto, registrarDesdeLaOt } from "./mantencion-app-helpers"
 import { abrirOtEnApp, crearOtsEnContextoPropio, registrarIngresoEnApp, type OtCreada } from "./mantencion-ot-helpers"
@@ -196,7 +197,10 @@ test.describe("Ajustes de taller (reunión 2026-12-11)", () => {
     await expect.poll(async () => withSql(async (sql) => (await sql`select status from mant_parts_notes where id = ${taller.id}`)[0]?.status), { timeout: 30_000 }).not.toBe("enviada")
 
     const faena = (await notaDeLaOt(ot.otId))!
-    await page.context().clearCookies()
+    // `clearCookies()` a secas es una carrera (ver `cerrarSesion`): las precargas RSC y el `POST /api/apps/visita` de la pantalla
+    // anterior siguen en vuelo y su respuesta vuelve a sembrar la sesión, así que `/login` responde 307 a `/dashboard` y el
+    // formulario no aparece nunca (así falló en el CI: «waiting for getByLabel('Correo electrónico')» 15 s).
+    await cerrarSesion(page)
     await entrarPlataforma(page, JEFE)
     await page.goto(`/mantencion/notas-pedido/${faena.id}`)
     await expect(page.getByText("Faena (equipo o reparación)")).toBeVisible()

@@ -16,7 +16,8 @@ test.describe("Prevención — Comité Paritario CPHS", () => {
     await page.goto("/prevencion/cphs")
     await expect(page).toHaveURL(/\/prevencion\/cphs/)
 
-    // Título de la página
-    await expect(page.getByRole("heading", { name: /Comité Paritario|CPHS/i })).toBeVisible()
+    // Título de la página. e67f32de3 renombró «CPHS y gobernanza» a «Comités paritarios» (plural: no
+    // calza «Comité Paritario»), y un solo nombre es lo que se quiere probar.
+    await expect(page.getByRole("heading", { level: 1, name: "Comités paritarios" })).toBeVisible()
   })
 })

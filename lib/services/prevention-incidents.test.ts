@@ -234,6 +234,26 @@ describe("prevention incident legal workflow", () => {
       expect(issues.map((issue) => issue.code)).toEqual(["notices_pending", "notices_evidence"])
     })
 
+    // Antes lo probaba la E2E de RE-20 pulsando «Avanzar»; desde IR-5 la pantalla deshabilita el botón y lista el faltante,
+    // así que la regla del servidor queda cubierta aquí.
+    it("pasar a CAPA con la investigación sin terminar lo lista, y el servidor lo rechaza con ese mensaje", () => {
+      const toCapa = {
+        ...facts,
+        incident: { ...incident, status: "under_investigation" },
+        permissions: ["prevention:incidents:investigate"],
+        toStatus: "pending_capa" as const,
+      }
+      const pending = { ...toCapa, investigationCompleted: false, definitiveReportCompleted: true }
+      expect(incidentTransitionIssues(pending)).toEqual([expect.objectContaining({
+        code: "investigation",
+        target: "calidad",
+        label: "Aprobar la revisión de calidad del informe definitivo",
+        message: "La clasificación exige completar la investigación antes de pasar a CAPA.",
+      })])
+      expect(() => assertIncidentTransition(pending)).toThrow("La clasificación exige completar la investigación antes de pasar a CAPA.")
+      expect(incidentTransitionIssues(toCapa)).toEqual([])
+    })
+
     it("una transición inválida o sin permiso devuelve solo eso", () => {
       expect(incidentTransitionIssues({ ...facts, toStatus: "pending_capa" })).toEqual([expect.objectContaining({ code: "invalid_transition" })])
       expect(incidentTransitionIssues({ ...facts, permissions: [], toStatus: "closed" })).toEqual([expect.objectContaining({ code: "forbidden" })])

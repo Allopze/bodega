@@ -485,7 +485,8 @@ test.describe("Notas de pedido de repuestos", () => {
     // y a quién le toca, y no deja confirmar (F36); el cierre no la rechaza solo (ADR 0001, D36). La reservada no cuenta: ya está en la
     // faena. El servidor igual lo rechazaría (`assertNoPendingPartsNotesTx`, con su propio mensaje).
     const intento = await abrirConformidad(page)
-    await expect(intento.getByRole("alert")).toContainText(`Tiene 1 línea de nota de pedido sin recibir (${nota.code} «${REPUESTO_LIBRE}», sin resolver).`)
+    // Texto de `closureBlockerItems` (MEC-CIE-1, cd4b55dc1): la cuenta y, tras dos puntos, cuál es.
+    await expect(intento.getByRole("alert")).toContainText(`Tiene 1 línea de nota de pedido sin recibir: ${nota.code} «${REPUESTO_LIBRE}», sin resolver.`)
     await expect(intento.getByRole("alert")).toContainText("Lo resuelve la jefatura de mantención.")
     await expect(intento.getByRole("button", { name: "Dar conformidad", exact: true })).toBeDisabled()
     await page.keyboard.press("Escape")

@@ -14,10 +14,19 @@
  */
 import path from "node:path"
 import { expect, test, type Page } from "@playwright/test"
-import { continuePpaStep, login, ppaAccreditedPath, pickCurrentMonthDate, selectRadixById } from "./helpers"
+import { clearRateLimits, continuePpaStep, login, ppaAccreditedPath, pickCurrentMonthDate, selectRadixById } from "./helpers"
 
 const FAENA = "Faena E2E"
 const RUT = "11111111-1"
+
+/*
+ * Todas estas pruebas envían como el mismo trabajador (RUT de arriba), y la cuota de identidad del envío público es de 5
+ * cada 15 min por trabajador (`SUBMIT_IDENTITY_QUOTA`). El archivo envía 7: se reinicia el contador antes de cada prueba,
+ * no la regla.
+ */
+test.beforeEach(async () => {
+  await clearRateLimits()
+})
 
 /** Navega con reintento para manejar errores transitorios de conexión. */
 async function gotoWithRetry(page: Page, url: string) {
@@ -100,7 +109,8 @@ test.describe("PPA Digital — formulario público", () => {
     await continuePpaStep(page)
     await page.getByTestId("seguro-si").click()
     await page.getByRole("button", { name: "Enviar PPA" }).click()
-    await expect(page.getByText(/El trabajo se detendrá/i)).toBeVisible()
+    // El aviso de confirmación, por su nombre: desde 7e45c5dbd su descripción repite «el trabajo se detendrá».
+    await expect(page.getByRole("dialog", { name: "El trabajo se detendrá" })).toBeVisible()
     await page.getByRole("button", { name: "Enviar de todos modos" }).click()
     await expect(page).toHaveURL(/\/ppa\/result\//)
     await expect(page.getByText(/Detenga el trabajo/i)).toBeVisible()
@@ -114,8 +124,8 @@ test.describe("PPA Digital — formulario público", () => {
     await page.getByTestId("seguro-no").click()
     await page.getByRole("button", { name: "Enviar PPA" }).click()
 
-    // Confirmación antes de enviar una respuesta crítica.
-    await expect(page.getByText(/El trabajo se detendrá/i)).toBeVisible()
+    // Confirmación antes de enviar una respuesta crítica (el diálogo, por su nombre).
+    await expect(page.getByRole("dialog", { name: "El trabajo se detendrá" })).toBeVisible()
     await page.getByRole("button", { name: "Enviar de todos modos" }).click()
 
     await expect(page).toHaveURL(/\/ppa\/result\//)

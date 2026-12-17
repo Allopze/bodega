@@ -54,6 +54,8 @@ const MANAGEMENT_FILES = [
   "lib/combustibles/equipment/get-equipment-file.ts",
   // Turnos y ralentí: agrega en memoria (no lo detecta el escaneo de sum/avg), por eso va explícito.
   "lib/services/fleet-shifts-views.ts",
+  // Informe diario de flota: km del GPS y ralentí del día sin los equipos en uso personal (`notPersonalUseOnDaySql`).
+  "lib/services/fleet-daily-report.ts",
   // Detectores: el uso personal no abre casos
   "lib/combustibles/anomaly-detector.ts",
   "lib/services/fuel-tae/anomalies.ts",

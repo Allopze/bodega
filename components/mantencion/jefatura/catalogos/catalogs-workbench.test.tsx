@@ -405,7 +405,8 @@ describe("talleres: el diálogo «Editar taller»", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Guardar cambios" }))
     expect((await within(dialog).findByText("Ya existe un taller llamado «Maestranza Melo».")).id).toBe("catalog-entry-name-error")
     actions.updateWorkshopAction.mockResolvedValueOnce({ ok: false, field: "kind", message: "El tipo no cambia: el taller ya tiene uso." })
-    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar cambios" }))
+    // El error se pinta antes de que el botón deje «Guardando…»: en una máquina lenta (CI) hay que esperar a que vuelva.
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Guardar cambios" }))
     expect((await within(dialog).findByText("El tipo no cambia: el taller ya tiene uso.")).id).toBe("workshop-kind-error")
   })
 

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test"
-import { cerrarSesion, login } from "./helpers"
+import { cerrarSesion, login, ppaAccreditedPath } from "./helpers"
 
 /**
  * Matriz transversal de estados (TASK-UI-016).
@@ -130,7 +130,9 @@ test.describe("Estados — doble envío", () => {
 
 test.describe("Estados — offline", () => {
   test("la caída de red se anuncia y no se confunde con una pantalla vacía", async ({ page, context }) => {
-    await page.goto("/ppa")
+    // Con el enlace de faena acreditado, como el QR de Prevención: sin él (`/ppa` a secas) el banner general no se muestra a
+    // propósito (3ab6489d1, F99), porque sin enlace ni persona identificada no hay con qué guardar el PPA sin señal.
+    await page.goto(ppaAccreditedPath())
     await expect(page.getByRole("heading").first()).toBeVisible()
 
     await context.setOffline(true)

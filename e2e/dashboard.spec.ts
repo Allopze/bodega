@@ -425,7 +425,9 @@ test.describe("Dashboard con rol restringido", () => {
     const flow = page.getByRole("region", { name: "Flujo del mes" })
     await expect(flow).toBeVisible()
 
-    await expect(flow.getByText("Solicitudes creadas", { exact: false })).toBeVisible()
+    // b07660654 (F46): «Solicitudes creadas» cuenta toda la faena y sale sólo con
+    // `requests:view_all`; este rol tiene `view_own` (arriba), así que no la ve.
+    await expect(flow.getByText("Solicitudes creadas", { exact: false })).toHaveCount(0)
     await expect(flow.getByText("Recepciones", { exact: false })).toBeVisible()
     await expect(flow.getByText("OC emitidas", { exact: false })).toHaveCount(0)
     await expect(flow.getByText("Gasto en OC", { exact: false })).toHaveCount(0)
