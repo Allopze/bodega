@@ -23,7 +23,7 @@ import { readStockGlance, stockGlanceKey } from "@/lib/services/stock-glance"
 import { isStockCoverableRequestType } from "@/lib/services/item-state-module/stock-cover"
 import { findSheetLinkedItemIds } from "@/lib/services/purchasing-module/spare-part-item-link"
 import { getProductAttributesByIds, getRequestItemAttributesByIds } from "@/lib/services/product-sizes"
-import { formatVariantProductName } from "@/lib/products/variant-grouping"
+import { formatVariantProductName, variantGroupKey } from "@/lib/products/variant-grouping"
 import { REPUESTO_ATTRIBUTE_NAMES } from "@/lib/validation/repuestos"
 import { vehicleLabel } from "@/lib/services/fleet"
 import { getIvaAt } from "@/lib/settings/taxes"
@@ -122,6 +122,7 @@ export default async function NuevaOcPage({
       ? db
           .select({
             id: products.id, sku: products.sku, name: products.name, isService: products.isService,
+            familyId: products.familyId,
             isSparePart: products.isSparePart, partNumber: products.partNumber,
           })
           .from(products)
@@ -247,6 +248,8 @@ export default async function NuevaOcPage({
           : item.productNameFree ?? "(sin nombre)",
         productSku:      product?.sku ?? null,
         productId:       item.productId,
+        // Las tallas de un mismo ítem comparten precio: cambiarlo en una línea lo lleva a las demás (`use-oc-form`).
+        variantGroup:    product && !product.isSparePart ? variantGroupKey(product) : null,
         // Un servicio entra a la OC sin precio si todavía no se conoce.
         isService:       product?.isService ?? false,
         // Catalogar al comprar: la línea de repuesto sin producto se puede vincular

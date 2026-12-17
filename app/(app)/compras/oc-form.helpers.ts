@@ -206,3 +206,29 @@ export function sparePartDraftFromLine(item: PendingItemOption): { name: string;
     partNumber: (item.requestedPartNumber ?? "").trim(),
   }
 }
+
+/**
+ * Las otras tallas del mismo ítem que deben seguir un cambio de precio de
+ * `edited`: seleccionadas en la OC, de la misma familia de variantes, con el
+ * mismo proveedor y con el mismo precio que tenía la editada antes del cambio.
+ * Una talla con precio distinto se considera deliberada y no se toca.
+ */
+export function variantSiblingsToFollow(
+  items: readonly PendingItemOption[],
+  edited: PendingItemOption,
+  ctx: {
+    selected: ReadonlySet<string>
+    price: (item: PendingItemOption) => number | null
+    supplierFor: (item: PendingItemOption) => string
+  },
+): PendingItemOption[] {
+  if (!edited.variantGroup || !ctx.selected.has(edited.id)) return []
+  const previous = ctx.price(edited)
+  const supplier = ctx.supplierFor(edited)
+  return items.filter((item) => item.id !== edited.id
+    && ctx.selected.has(item.id)
+    && item.variantGroup === edited.variantGroup
+    && item.unitOfMeasure === edited.unitOfMeasure
+    && ctx.supplierFor(item) === supplier
+    && ctx.price(item) === previous)
+}
