@@ -14,10 +14,12 @@ import { StageTabs } from "@/components/ui/stage-tabs"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { CATALOG_LABELS, CATALOG_ORDER, CATALOG_SLUGS } from "@/lib/mantencion/catalog-labels"
+import { WORKSHOP_KIND_LABELS } from "@/lib/mantencion/workshops"
 import type { CatalogAdminRow } from "@/lib/services/mantencion/catalog-admin"
 import type { MantCatalogKey } from "@/lib/services/mantencion/catalogs"
 import { setCatalogEntryActiveAction } from "@/app/(app)/mantencion/catalogos/actions"
 import { CatalogEntryDialog, type CatalogEntryDialogState } from "./catalog-entry-dialog"
+import type { WorksiteChoice } from "./workshop-entry-form"
 
 type Row = CatalogAdminRow & Record<string, unknown>
 
@@ -25,11 +27,22 @@ type Row = CatalogAdminRow & Record<string, unknown>
 /** Total de entradas de cada catálogo, para el contador de su pestaña. */
 export type CatalogCounts = Record<MantCatalogKey, number>
 
+/** Lo que dice la columna «Faena» de un taller: el externo no tiene (—), el propio suelto dice «Sin faena». */
+function worksiteText(row: Row): string {
+  if (row.kind !== "interno") return "—"
+  return row.worksiteName ?? "Sin faena"
+}
+
 function columnsFor(catalog: MantCatalogKey): ColumnDef[] {
-  const columns: ColumnDef[] = [
-    { key: "name", label: "Nombre", sortable: true },
-    { key: "isActive", label: "Estado", sortable: true, sortValue: (row: Row) => (row.isActive ? 0 : 1) },
-  ]
+  const columns: ColumnDef[] = [{ key: "name", label: "Nombre", sortable: true }]
+  // Los talleres dicen si son propios o externos y, los propios, en qué faena están (o que son sueltos).
+  if (catalog === "workshops") {
+    columns.push(
+      { key: "kind", label: "Tipo", sortable: true, sortValue: (row: Row) => (row.kind === "interno" ? 0 : 1) },
+      { key: "worksiteName", label: "Faena", sortable: true, sortValue: (row: Row) => worksiteText(row) },
+    )
+  }
+  columns.push({ key: "isActive", label: "Estado", sortable: true, sortValue: (row: Row) => (row.isActive ? 0 : 1) })
   // Los aceites no se cuentan: una correctiva guarda el nombre elegido, no una referencia a la fila.
   if (catalog !== "oils") columns.push({ key: "usage", label: "En uso", sortable: true, sortValue: (row: Row) => row.usage ?? 0 })
   columns.push({ key: "actions", label: "Acciones", toggleable: false })
@@ -46,12 +59,14 @@ function UsageText({ row }: { row: Row }) {
  * Catálogos de la mantención: una pestaña por catálogo (la elegida viaja en la URL) y una sola
  * tabla, cuya búsqueda es la de la barra superior. «Nuevo …» vive en la cabecera de la página.
  */
-export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true }: {
+export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true, worksites = [] }: {
   catalog: MantCatalogKey
   rows: CatalogAdminRow[]
   counts: CatalogCounts
   /** Los catálogos son comunes a todas las faenas: sólo quien ve todas los edita. */
   canEdit?: boolean
+  /** Faenas activas: el taller propio se asigna a una de ellas (sólo las pide el diálogo de talleres). */
+  worksites?: WorksiteChoice[]
 }) {
   const labels = CATALOG_LABELS[catalog]
   const [dialog, setDialog] = React.useState<CatalogEntryDialogState | null>(null)
@@ -73,11 +88,29 @@ export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true }: {
   const create = () => setDialog({ mode: "create" })
   const hasRows = rows.length > 0
 
+  const isWorkshops = catalog === "workshops"
+  // Un taller se edita entero (nombre, tipo y faena); el resto de los catálogos sólo se renombra.
+  const editWorkshop = (row: Row) => setDialog({
+    mode: "edit",
+    id: row.id,
+    name: row.name,
+    kind: row.kind ?? "externo",
+    worksiteId: row.worksiteId ?? null,
+    worksiteName: row.worksiteName ?? null,
+    usage: row.usage ?? 0,
+  })
+
   const rowActions = (row: Row) => !canEdit ? null : (
     <div className="flex justify-end gap-1">
-      <Button variant="ghost" size="sm" onClick={() => setDialog({ mode: "rename", id: row.id, name: row.name })} aria-label={`Renombrar «${row.name}»`}>
-        <PencilSimple size={14} aria-hidden />Renombrar
-      </Button>
+      {isWorkshops ? (
+        <Button variant="ghost" size="sm" onClick={() => editWorkshop(row)} aria-label={`Editar «${row.name}»`}>
+          <PencilSimple size={14} aria-hidden />Editar
+        </Button>
+      ) : (
+        <Button variant="ghost" size="sm" onClick={() => setDialog({ mode: "rename", id: row.id, name: row.name })} aria-label={`Renombrar «${row.name}»`}>
+          <PencilSimple size={14} aria-hidden />Renombrar
+        </Button>
+      )}
       {row.isActive
         ? <Button variant="ghost" size="sm" onClick={() => setDeactivating({ id: row.id, name: row.name })} aria-label={`Desactivar «${row.name}»`}>Desactivar</Button>
         : <Button variant="ghost" size="sm" disabled={op.pending} onClick={() => activate(row)} aria-label={`Activar «${row.name}»`}>Activar</Button>}
@@ -118,7 +151,7 @@ export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true }: {
             caption={labels.tab}
             columns={columnsFor(catalog)}
             rows={rows as Row[]}
-            searchKeys={["name"]}
+            searchKeys={isWorkshops ? ["name", "worksiteName"] : ["name"]}
             hideDensityToggle
             pageSize={50}
             emptyTitle="Ninguna entrada coincide"
@@ -128,6 +161,8 @@ export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true }: {
               return (
                 <TableRow key={row.id}>
                   <TableCell className={row.isActive ? "font-medium" : "font-medium text-[var(--color-text-muted)]"}>{row.name}</TableCell>
+                  {isWorkshops && <TableCell>{row.kind ? WORKSHOP_KIND_LABELS[row.kind] : "—"}</TableCell>}
+                  {isWorkshops && <TableCell className={row.kind === "interno" && row.worksiteName ? undefined : "text-[var(--color-text-muted)]"}>{worksiteText(row)}</TableCell>}
                   <TableCell>{row.isActive ? <Badge variant="success">Activa</Badge> : <Badge variant="neutral">Inactiva</Badge>}</TableCell>
                   {row.usage !== null && <TableCell><UsageText row={row} /></TableCell>}
                   <TableCell>{rowActions(row)}</TableCell>
@@ -142,6 +177,11 @@ export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true }: {
                     <p className="min-w-0 break-words font-semibold">{row.name}</p>
                     {row.isActive ? <Badge variant="success">Activa</Badge> : <Badge variant="neutral">Inactiva</Badge>}
                   </div>
+                  {isWorkshops && row.kind && (
+                    <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+                      {WORKSHOP_KIND_LABELS[row.kind]}{row.kind === "interno" ? ` · ${worksiteText(row)}` : ""}
+                    </p>
+                  )}
                   {row.usage !== null && <p className="mt-1 text-xs text-[var(--color-text-muted)]"><UsageText row={row} /></p>}
                   <div className="mt-2">{rowActions(row)}</div>
                 </div>
@@ -157,7 +197,7 @@ export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true }: {
         )}
       </div>
 
-      <CatalogEntryDialog catalog={catalog} state={dialog} onClose={() => setDialog(null)} />
+      <CatalogEntryDialog catalog={catalog} state={dialog} onClose={() => setDialog(null)} worksites={worksites} />
       <ConfirmDialog
         open={deactivating !== null}
         onOpenChange={(open) => { if (!open) setDeactivating(null) }}

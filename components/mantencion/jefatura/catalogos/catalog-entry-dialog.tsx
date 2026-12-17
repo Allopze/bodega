@@ -10,10 +10,13 @@ import { CATALOG_LABELS, CATALOG_NAME_MAX } from "@/lib/mantencion/catalog-label
 import type { MantCatalogKey } from "@/lib/services/mantencion/catalogs"
 import { toast } from "@/lib/toast"
 import { createCatalogEntryAction, renameCatalogEntryAction } from "@/app/(app)/mantencion/catalogos/actions"
+import { WorkshopEntryForm, type EditableWorkshop, type WorksiteChoice } from "./workshop-entry-form"
 
 export type CatalogEntryDialogState =
   | { mode: "create" }
   | { mode: "rename"; id: string; name: string }
+  /** Sólo talleres: nombre, tipo y faena en un solo diálogo. */
+  | ({ mode: "edit" } & EditableWorkshop)
 
 /**
  * Qué cambia al renombrar, según cómo guarda cada catálogo (UI-CAT-1). Los aceites guardan el nombre como texto en
@@ -25,16 +28,27 @@ function renameNote(catalog: MantCatalogKey): string {
     : "Cambia en las listas y en lo que enlaza a esta entrada; los documentos ya firmados conservan el nombre con que se firmaron."
 }
 
-/** Alta o renombre de una entrada: un solo campo, con el error del servidor (duplicado, largo) bajo él. */
-export function CatalogEntryDialog({ catalog, state, onClose }: { catalog: MantCatalogKey; state: CatalogEntryDialogState | null; onClose: () => void }) {
+/**
+ * Alta o renombre de una entrada: un solo campo, con el error del servidor (duplicado, largo) bajo él. Los talleres llevan
+ * además tipo y faena (`WorkshopEntryForm`): se dan de alta y se editan con tres campos.
+ */
+export function CatalogEntryDialog({ catalog, state, onClose, worksites = [] }: {
+  catalog: MantCatalogKey
+  state: CatalogEntryDialogState | null
+  onClose: () => void
+  /** Faenas activas, para el taller propio. */
+  worksites?: WorksiteChoice[]
+}) {
   return (
     <Dialog open={state !== null} onOpenChange={(open) => { if (!open) onClose() }}>
-      {state && <EntryForm key={state.mode === "rename" ? state.id : "create"} catalog={catalog} state={state} onClose={onClose} />}
+      {state && (catalog === "workshops" && state.mode !== "rename"
+        ? <WorkshopEntryForm key={state.mode === "edit" ? state.id : "create"} workshop={state.mode === "edit" ? state : undefined} worksites={worksites} onClose={onClose} />
+        : state.mode !== "edit" && <EntryForm key={state.mode === "rename" ? state.id : "create"} catalog={catalog} state={state} onClose={onClose} />)}
     </Dialog>
   )
 }
 
-function EntryForm({ catalog, state, onClose }: { catalog: MantCatalogKey; state: CatalogEntryDialogState; onClose: () => void }) {
+function EntryForm({ catalog, state, onClose }: { catalog: MantCatalogKey; state: Exclude<CatalogEntryDialogState, { mode: "edit" }>; onClose: () => void }) {
   const labels = CATALOG_LABELS[catalog]
   const [name, setName] = React.useState(state.mode === "rename" ? state.name : "")
   const op = useOperation()

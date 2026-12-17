@@ -40,10 +40,10 @@ export const CATALOG_LABELS: Record<MantCatalogKey, CatalogLabels> = {
   workshops: {
     keeps: "Los registros y las OT que ya la usan la conservan",
     tab: "Talleres", singular: "taller", plural: "talleres", feminine: false, create: "Nuevo taller",
-    purpose: "Talleres externos que pueden ejecutar una mantención correctiva.",
+    purpose: "Talleres propios (de una faena o sueltos) y externos donde se atienden los equipos.",
     emptyTitle: "Todavía no hay talleres",
-    emptyDescription: "Los talleres que agregues se ofrecen al registrar una correctiva ejecutada fuera de la faena. Agrega el primero con «Nuevo taller».",
-    nameLabel: "Nombre del taller", namePlaceholder: "Ej: Taller Mecánico Los Aromos",
+    emptyDescription: "Los talleres propios y externos que agregues se ofrecen al registrar el ingreso a taller de una orden y las correctivas ejecutadas fuera de la faena. Agrega el primero con «Nuevo taller».",
+    nameLabel: "Nombre del taller", namePlaceholder: "Ej: Taller Cholguán",
   },
   drivers: {
     keeps: "Los registros y las OT que ya lo usan lo conservan",
