@@ -110,9 +110,10 @@ test.describe.serial("Talleres propios", () => {
     await dialogo.getByRole("button", { name: "Agregar", exact: true }).click()
     await expect(dialogo).toHaveCount(0, { timeout: 30_000 })
 
-    // La tabla agrega las columnas «Tipo» y «Faena»; la fila del taller suelto dice «Propio» y «Sin faena».
-    await expect(page.getByRole("columnheader", { name: /^Tipo/ })).toBeVisible()
-    await expect(page.getByRole("columnheader", { name: /^Faena/ })).toBeVisible()
+    // La tabla agrega las columnas «Tipo» y «Faena»; la fila del taller suelto dice «Propio» y «Sin faena». Las columnas
+    // ordenables se nombran por su botón («Ordenar por Tipo»).
+    await expect(page.getByRole("columnheader", { name: "Ordenar por Tipo", exact: true })).toBeVisible()
+    await expect(page.getByRole("columnheader", { name: "Ordenar por Faena", exact: true })).toBeVisible()
     const fila = page.getByRole("row").filter({ hasText: TALLER })
     await expect(fila).toHaveCount(1, { timeout: 30_000 })
     await expect(fila.getByRole("cell", { name: "Propio", exact: true })).toBeVisible()
