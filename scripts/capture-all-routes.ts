@@ -980,6 +980,7 @@ const routeTargets: RouteTarget[] = [
   { slug: "admin-centros-costo", path: "/admin/centros-costo", auth: true },
   { slug: "admin-configuracion", path: "/admin/configuracion", auth: true },
   { slug: "admin-correo-smtp", path: "/admin/correo-smtp", auth: true },
+  { slug: "admin-lector-letra", path: "/admin/lector-letra", auth: true },
   { slug: "admin-dte", path: "/admin/dte", auth: true, notes: "Credenciales del portal DTE e historial de corridas." },
   { slug: "admin-equipos", path: "/admin/equipos", auth: true },
   { slug: "admin-inventario-faena", path: "/admin/inventario-faena", auth: true, notes: "Padrón físico por faena (extintores, kits). Prevención lo consume; el alta y la carga masiva viven acá." },

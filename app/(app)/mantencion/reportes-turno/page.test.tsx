@@ -69,38 +69,14 @@ describe("/mantencion/reportes-turno", () => {
     expect(element.props.worksites).toEqual([{ id: "ws-1", name: "Santa Fe" }])
   })
 
-  it("quien sólo sube papeles no ve ni lee la configuración del lector", async () => {
-    listIntakePages.mockResolvedValue([])
-    const element = await ReportesTurnoPage({ searchParams: Promise.resolve({}) }) as unknown as Element
-    expect(element.props.readerSettings).toBeNull()
-    expect(reader.status).not.toHaveBeenCalled()
-    expect(reader.commandCodeKey).not.toHaveBeenCalled()
-  })
-
-  it("con admin:config recibe la configuración y el catálogo de Command Code, sin ninguna llave", async () => {
+  it("la cola ya no lee la configuración del lector, ni siquiera con admin:config (vive en Administración)", async () => {
     requirePermission.mockResolvedValue({ user: { id: "u-1", permissions: ["prevention:inspections:ingest", "admin:config"] } })
     listIntakePages.mockResolvedValue([])
-    const status = { fields: {}, hasStoredSettings: true, canStoreSecrets: true }
-    reader.status.mockResolvedValue(status)
-    reader.settings.mockResolvedValue({
-      provider: "commandcode", enabled: true, model: "claude-sonnet-5-5", effort: "low", autoRegister: false,
-      config: { provider: "commandcode", apiKey: "cc-secreta", model: "claude-sonnet-5-5", effort: "low" },
-    })
-    reader.commandCodeKey.mockResolvedValue("cc-secreta")
-    reader.catalog.mockResolvedValue([
-      { id: "a/vision", label: "Vision", endpoints: [], vision: true },
-      { id: "b/texto", label: "Texto", endpoints: [], vision: false },
-    ])
-
     const element = await ReportesTurnoPage({ searchParams: Promise.resolve({}) }) as unknown as Element
-
-    expect(reader.catalog).toHaveBeenCalledWith("cc-secreta")
-    expect(element.props.readerSettings).toEqual({
-      status, provider: "commandcode", enabled: true, model: "claude-sonnet-5-5", effort: "low", autoRegister: false,
-      localUrl: "http://lector-manuscrito:8080",
-      commandCodeModels: [{ id: "a/vision", label: "Vision" }],
-    })
-    expect(JSON.stringify(element.props.readerSettings)).not.toContain("cc-secreta")
+    expect(element.props).not.toHaveProperty("readerSettings")
+    expect(reader.status).not.toHaveBeenCalled()
+    expect(reader.commandCodeKey).not.toHaveBeenCalled()
+    expect(reader.catalog).not.toHaveBeenCalled()
   })
 
   it("dispara la lectura de la letra si el encabezado o el detalle de una página pendiente todavía pueden leerse", async () => {

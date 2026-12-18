@@ -21,7 +21,7 @@ import {
   type PaperReaderProvider,
 } from "@/lib/services/inspection-forms/paper-reader-options"
 import type { PaperReaderAdminStatus } from "@/lib/services/inspection-forms/paper-reader-settings"
-import { clearPaperReaderSettingsAction, savePaperReaderSettingsAction, testPaperReaderAction } from "../actions"
+import { clearPaperReaderSettingsAction, savePaperReaderSettingsAction, testPaperReaderAction } from "./actions"
 
 export interface ReaderSettingsView {
   status: PaperReaderAdminStatus
@@ -51,11 +51,12 @@ function withOrigin(status: PaperReaderAdminStatus, field: "provider" | "model" 
 }
 
 /**
- * «Lector de letra» de Reportes de turno: quién lee lo manuscrito (encabezado,
- * operador, área, control de mantención y observaciones), con qué modelo y
- * cuánto razona. Sólo lo ve quien tiene
- * `admin:config` (las acciones lo vuelven a exigir). Las llaves no vuelven al
- * navegador: el campo parte vacío y vacío conserva la guardada.
+ * «Configurar» de Administración › Lector de letra: quién lee lo manuscrito de los
+ * Reportes de turno (encabezado, operador, área, control de mantención y
+ * observaciones), con qué modelo y cuánto razona. Vivía en Reportes de turno y se
+ * movió a Administración el 2026-12-18 (pedido del usuario): es configuración del
+ * sistema, `admin:config`, que las acciones vuelven a exigir. Las llaves no vuelven
+ * al navegador: el campo parte vacío y vacío conserva la guardada.
  */
 export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsView }) {
   const { status } = settings
@@ -89,7 +90,6 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
     <IntegrationSettingsDialog
       idPrefix="lector"
       providerName="el lector de letra"
-      triggerLabel="Lector de letra"
       description="Quién lee lo escrito a mano en cada reporte (encabezado, operador, área, control de mantención y observaciones) para proponerlo en la revisión."
       canStoreSecrets={status.canStoreSecrets}
       withoutKeyringNote="El proveedor, el modelo y el interruptor sí se pueden guardar; las llaves de Anthropic y Command Code no."

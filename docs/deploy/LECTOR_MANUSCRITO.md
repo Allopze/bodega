@@ -136,8 +136,12 @@ docker compose --profile lector logs --tail=50 lector-manuscrito
 
 ## Elegir quién lee
 
-En **Mantención › Reportes de turno › Lector de letra** (botón visible sólo con
-`admin:config`, que también exigen las acciones) se elige:
+Hasta el 2026-12-18 era un botón de Reportes de turno; se movió a
+Administración porque es configuración del sistema. Ahora está en
+**Administración › Comunicaciones e integraciones › Lector de letra**
+(`/admin/lector-letra`, visible sólo con `admin:config`, que también exigen la
+página y sus acciones). Ahí se ve la configuración vigente y, con
+«Configurar», se elige:
 
 - **Quién lee**: el modelo local (el de siempre), la **API de Anthropic** o
   **Command Code** (su Provider API, `https://api.commandcode.ai/provider`).

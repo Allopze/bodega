@@ -1,19 +1,11 @@
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
-import { can, requirePermission } from "@/lib/auth/can"
+import { requirePermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { listInspectionWorksites, type InspectionAccess } from "@/lib/services/prevention-inspections"
 import { listIntakePages } from "@/lib/services/prevention-inspections/paper-intake"
 import { kickPaperHeaderReads } from "@/lib/services/prevention-inspections/paper-header-reads"
 import { headerReadWanted } from "@/lib/services/inspection-forms/header-read"
-import { listCommandCodeModels } from "@/lib/services/inspection-forms/paper-reader-client"
-import {
-  loadCommandCodeApiKey,
-  loadPaperReaderSettings,
-  localReaderUrl,
-  readPaperReaderAdminStatus,
-} from "@/lib/services/inspection-forms/paper-reader-settings"
-import type { ReaderSettingsView } from "./_components/reader-settings-dialog"
 import { QueueScreen } from "./_components/queue-screen"
 import { statusOfTab, tabCounts } from "./_lib/queue"
 
@@ -52,7 +44,6 @@ export default async function ReportesTurnoPage({ searchParams }: { searchParams
   const wantsRun = (page: (typeof allPages)[number]) =>
     headerReadWanted(page.headerRead) || headerReadWanted(page.detailRead) || page.autoRegister.state === "waiting"
   if (allPages.some((page) => page.status === "pending" && wantsRun(page))) kickPaperHeaderReads()
-  const readerSettings = can(session, "admin:config") ? await loadReaderSettingsView() : null
   const fallbackWorksites = Array.from(new Map(allPages.map((page) => [page.worksiteId, { id: page.worksiteId, name: page.worksiteName }])).values())
 
   return (
@@ -61,32 +52,6 @@ export default async function ReportesTurnoPage({ searchParams }: { searchParams
       status={status}
       counts={tabCounts(allPages)}
       worksites={worksites.length > 0 ? worksites : fallbackWorksites}
-      readerSettings={readerSettings}
     />
   )
-}
-
-/** Lo que el diálogo «Lector de letra» necesita, sin ninguna llave. */
-async function loadReaderSettingsView(): Promise<ReaderSettingsView> {
-  const [status, settings, commandCodeKey] = await Promise.all([
-    readPaperReaderAdminStatus(),
-    loadPaperReaderSettings(),
-    loadCommandCodeApiKey(),
-  ])
-  // El catálogo vivo es un extra: si Command Code no responde, queda la lista de partida.
-  const commandCodeModels = commandCodeKey
-    ? await listCommandCodeModels(commandCodeKey)
-      .then((models) => models.filter((model) => model.vision !== false).map(({ id, label }) => ({ id, label })))
-      .catch(() => null)
-    : null
-  return {
-    status,
-    provider: settings.provider,
-    enabled: settings.enabled,
-    model: settings.model,
-    effort: settings.effort,
-    autoRegister: settings.autoRegister,
-    localUrl: localReaderUrl(),
-    commandCodeModels,
-  }
 }
