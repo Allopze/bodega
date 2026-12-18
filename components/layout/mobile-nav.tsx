@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { usePathname } from "next/navigation"
 import type { Session } from "next-auth"
 import * as Collapsible from "@radix-ui/react-collapsible"
@@ -57,6 +58,7 @@ const MobileNavInner = React.memo(function MobileNavInner({ session, worksiteNam
         <Link
           href={DASHBOARD_ITEM.href}
           onClick={onNavigate}
+          transitionTypes={navTransition("navegar")}
           aria-current={dashActive ? "page" : undefined}
           data-pressable
           className={cn(navRowClass(dashActive), "mb-1")}
@@ -86,6 +88,7 @@ const MobileNavInner = React.memo(function MobileNavInner({ session, worksiteNam
           <Link
             href="/soporte"
             onClick={onNavigate}
+            transitionTypes={navTransition("navegar")}
             aria-current={soporteActive ? "page" : undefined}
             data-pressable
             className={navRowClass(soporteActive)}

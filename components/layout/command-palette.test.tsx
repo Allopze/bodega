@@ -64,14 +64,14 @@ describe("atajos de folio de Mantención", () => {
     // Dice dónde está: el área y el grupo del menú.
     expect(salto!.textContent).toContain("Control operacional · Mantención")
     pulsar(salto!)
-    expect(push).toHaveBeenCalledWith(destino)
+    expect(push).toHaveBeenCalledWith(destino, { transitionTypes: ["navegar"] })
   })
 
   it("Enter sobre el atajo (primera fila) abre el folio, sin tocar el ratón", async () => {
     const input = await abrir(sessionWith(OT))
     escribir(input, "OT-BIO-0001")
     fireEvent.keyDown(input, { key: "Enter" })
-    expect(push).toHaveBeenCalledWith("/mantencion/ir?folio=OT-BIO-0001")
+    expect(push).toHaveBeenCalledWith("/mantencion/ir?folio=OT-BIO-0001", { transitionTypes: ["navegar"] })
   })
 
   it("cada atajo se ofrece sólo a quien ve la lista correspondiente", async () => {
@@ -124,7 +124,7 @@ describe("atajos de folio de Mantención", () => {
     const salto = opcion(/Órdenes de trabajo/)
     expect(salto).toBeTruthy()
     pulsar(salto!)
-    expect(push).toHaveBeenCalledWith("/mantencion/ot")
+    expect(push).toHaveBeenCalledWith("/mantencion/ot", { transitionTypes: ["navegar"] })
   })
 
   it("el cuadro de búsqueda cuenta qué folios entiende", async () => {

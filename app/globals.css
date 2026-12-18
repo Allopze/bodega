@@ -771,3 +771,57 @@ strong, b {
   --mant-orange: #f39200;
   --mant-orange-edge: #b35c00;
 }
+
+/* ─── Transiciones de página (`<ViewTransition>`, fase 5) ───────────────────
+   `PageTransition` (components/layout/page-transition.tsx) envuelve el contenido de
+   `<main>` y sólo anima cuando la navegación trae un tipo (`lib/navigation/transition-types.ts`).
+   La raíz queda sin nombre: sin esto el navegador funde la página ENTERA (menú lateral y
+   TopBar incluidos) en cada transición; así sólo se mueve el contenido.
+   Duraciones: la salida es corta para no competir con lo que llega; la entrada no pasa de
+   `--duration-slow` en total. Desplazamiento de 24 px: dice la dirección sin obligar a
+   seguir un bloque que cruza la pantalla. */
+:root { view-transition-name: none; }
+
+/* Clics durante la transición: que lleguen a la página viva, no a la capa del overlay. */
+::view-transition { pointer-events: none; }
+
+@keyframes vt-fade-in  { from { opacity: 0; } }
+@keyframes vt-fade-out { to   { opacity: 0; } }
+@keyframes vt-slide-from { from { translate: var(--vt-offset) 0; } }
+@keyframes vt-slide-to   { to   { translate: var(--vt-offset) 0; } }
+
+::view-transition-group(.pagina-fundido),
+::view-transition-group(.pagina-avanzar),
+::view-transition-group(.pagina-volver) {
+  animation-duration: var(--duration-slow);
+}
+
+::view-transition-old(.pagina-fundido) { animation: vt-fade-out var(--duration-fast) var(--ease-out) both; }
+::view-transition-new(.pagina-fundido) { animation: vt-fade-in var(--duration-default) var(--ease-out) both; }
+
+::view-transition-old(.pagina-avanzar) {
+  --vt-offset: -24px;
+  animation: vt-fade-out var(--duration-fast) var(--ease-out) both, vt-slide-to var(--duration-fast) var(--ease-out) both;
+}
+::view-transition-new(.pagina-avanzar) {
+  --vt-offset: 24px;
+  animation: vt-fade-in var(--duration-slow) var(--ease-out) both, vt-slide-from var(--duration-slow) var(--ease-out) both;
+}
+::view-transition-old(.pagina-volver) {
+  --vt-offset: 24px;
+  animation: vt-fade-out var(--duration-fast) var(--ease-out) both, vt-slide-to var(--duration-fast) var(--ease-out) both;
+}
+::view-transition-new(.pagina-volver) {
+  --vt-offset: -24px;
+  animation: vt-fade-in var(--duration-slow) var(--ease-out) both, vt-slide-from var(--duration-slow) var(--ease-out) both;
+}
+
+/* Movimiento reducido: el contenido cambia de una vez (el kill switch global no alcanza a
+   los pseudo-elementos de la transición, que no heredan de `*`). */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

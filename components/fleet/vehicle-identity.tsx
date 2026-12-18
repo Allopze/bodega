@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { cn } from "@/lib/utils"
 
 /**
@@ -44,6 +45,7 @@ export function VehicleIdentity({ code, plate, type, href, linkLabel, className 
       {href ? (
         <Link
           href={href}
+          transitionTypes={navTransition("avanzar")}
           aria-label={linkLabel ?? `Ver ficha de ${primary}`}
           className={cn(primaryClass, "text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline")}
         >

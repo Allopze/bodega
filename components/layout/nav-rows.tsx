@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link, { useLinkStatus } from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import * as Collapsible from "@radix-ui/react-collapsible"
 import { CaretDown } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
@@ -111,6 +112,7 @@ function LeafRow({
     <Link
       href={item.href}
       onClick={onNavigate}
+      transitionTypes={navTransition("navegar")}
       aria-current={active ? "page" : undefined}
       data-pressable
       className={navRowClass(active)}
@@ -164,6 +166,7 @@ function BranchRow({
         <Link
           href={item.href}
           onClick={onNavigate}
+          transitionTypes={navTransition("navegar")}
           aria-current={active ? "page" : undefined}
           data-pressable
           className="flex min-w-0 flex-1 items-center gap-3 self-stretch py-1.5 text-left"
@@ -188,6 +191,7 @@ function BranchRow({
                 <Link
                   href={child.href}
                   onClick={onNavigate}
+                  transitionTypes={navTransition("navegar")}
                   aria-current={ca ? "page" : undefined}
                   data-pressable
                   className={cn(
