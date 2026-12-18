@@ -114,7 +114,7 @@ export function recordAlertTags(detail: AlertSource, options: RecordAlertOptions
         ? `Se registró en la faena ${detail.worksiteName}, pero el equipo pertenece a ${own}.`
         : `El equipo no pertenece a la faena ${detail.worksiteName}, donde se registró.`,
       action: `Confirma que el equipo trabajó ahí; si se registró en el equipo equivocado, ${canVoidHere(options) ? "anula el registro" : askToVoid(options, "lo anule")}.`,
-      anchor: { href: "#equipo", label: "Ver el equipo" },
+      anchor: { href: DATA_ANCHOR, label: "Ver la faena del equipo" },
     })
   }
 

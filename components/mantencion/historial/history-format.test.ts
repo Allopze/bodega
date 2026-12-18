@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { responsibleText, workshopText } from "./history-format"
+import { responsibleText, showCutoverNotice, workshopText } from "./history-format"
 
 describe("workshopText: días en taller", () => {
   it("dice «1 día» en singular y «N días» en plural, también para cero", () => {
@@ -44,5 +44,24 @@ describe("responsibleText: responsable del trabajo", () => {
 
   it("dice sólo «Externo» cuando el taller externo no informa nombre", () => {
     expect(responsibleText({ external: true, detail: { responsible: null } })).toBe("Externo")
+  })
+})
+
+describe("showCutoverNotice: el aviso del corte del 01-12 (SIM-HIS-2)", () => {
+  const base = { view: "historial" as const, from: "2026-01-01", period: "12m" as const, vehicleId: "" }
+
+  it("no se dice en la vista por defecto (últimos 12 meses, sin equipo): ahí el aviso era ruido fijo", () => {
+    expect(showCutoverNotice(base)).toBe(false)
+  })
+
+  it("se dice con un equipo filtrado o con un período elegido a mano, si el período empieza antes del corte", () => {
+    expect(showCutoverNotice({ ...base, vehicleId: "veh-1" })).toBe(true)
+    expect(showCutoverNotice({ ...base, period: "personalizado" })).toBe(true)
+    expect(showCutoverNotice({ ...base, period: "todo" })).toBe(true)
+  })
+
+  it("no se dice si el período ya empieza en el corte o después, ni en la vista de formularios", () => {
+    expect(showCutoverNotice({ ...base, from: "2026-12-01", vehicleId: "veh-1" })).toBe(false)
+    expect(showCutoverNotice({ ...base, view: "formularios", vehicleId: "veh-1" })).toBe(false)
   })
 })

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HistoricalPreview, HistoricalSummary } from "@/lib/services/mantencion/historical-import"
 
@@ -41,20 +41,58 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-describe("importación del historial: lo que se omite y lo que no se entendió", () => {
-  it("la vista previa dice cuántas filas se omiten, cuáles (con su motivo) y qué horas no se entendieron", async () => {
+/** El texto de la fila del caso en la tabla: caso, cantidad y qué pasa. */
+function caseRow(table: HTMLElement, label: string): HTMLElement {
+  const cell = within(table).getByText(label, { selector: "td" })
+  return cell.closest("tr") as HTMLElement
+}
+
+describe("importación del historial: una tabla caso, cantidad y qué pasa (SIM-HIS-6)", () => {
+  it("la vista previa dice cada caso una vez, con su cifra, su efecto y la lista de filas plegada (omitidas con su motivo, horas no entendidas)", async () => {
     render(<HistoricalImportPanel />)
     chooseFile()
-    await waitFor(() => expect(document.body.textContent).toContain("Filas que no se importarán"))
-    const text = document.body.textContent ?? ""
-    expect(text).toContain("2 filas se omitirán")
-    expect(text).toContain("Fila 5 de «MANTENCIONES»: Sin correo de envío")
-    expect(text).toContain("Se muestran 1 de 2.")
-    expect(text).toContain("1 filas tienen un dato que no se entendió")
-    expect(text).toContain("Fila 7 de «MANTENCIONES»: Horas: «5.4005» no se entiende")
+    const table = await screen.findByRole("region", { name: "Qué pasará con cada caso" })
+    expect(screen.queryAllByRole("table")).toHaveLength(1)
+    const skipped = caseRow(table, "Filas que no se importarán")
+    expect(within(skipped).getByText("2")).toBeDefined()
+    expect(skipped.textContent).toContain("No se guardan.")
+    expect(skipped.textContent).toContain("Fila 5 de «MANTENCIONES»: Sin correo de envío")
+    expect(skipped.textContent).toContain("Se muestran 1 de 2.")
+    // La lista de cada caso va en un desplegable: cerrada por omisión.
+    const details = skipped.querySelector("details") as HTMLDetailsElement
+    expect(details.open).toBe(false)
+    expect(within(details).getByText("Ver las filas")).toBeDefined()
+    const warned = caseRow(table, "Datos que no se entendieron")
+    expect(within(warned).getByText("1")).toBeDefined()
+    expect(warned.textContent).toContain("Fila 7 de «MANTENCIONES»: Horas: «5.4005» no se entiende")
+    // Ya no hay seis avisos con los mismos textos.
+    expect(screen.queryByText("Posteriores al corte de formularios")).toBeNull()
   })
 
-  it("el resultado de la importación cuenta las completadas, las omitidas y los datos no entendidos", async () => {
+  it("los casos sin filas no se dibujan; los duplicados, el corte y el equipo sin identificar sí, con su efecto", async () => {
+    previewHistoricalAction.mockResolvedValue({
+      ok: true, message: "", data: {
+        summary: summary({ created: 5, possibleDuplicates: 1, afterCutover: 2, unmatched: 1, conflicts: 1, unresolvedWorksites: 3 }),
+        pending: [{ sheet: "MANTENCIONES", rowNumber: 9, equipment: "KX-999", worksite: "", issue: "Equipo sin coincidencia" }],
+        duplicates: [{ sheet: "MANTENCIONES", rowNumber: 3, message: "Se parece a la fila 2" }],
+        skipped: [], readWarnings: [],
+      },
+    })
+    render(<HistoricalImportPanel />)
+    chooseFile()
+    const table = await screen.findByRole("region", { name: "Qué pasará con cada caso" })
+    expect(within(table).queryByText("Filas que no se importarán")).toBeNull()
+    expect(within(table).queryByText("Datos que no se entendieron")).toBeNull()
+    expect(caseRow(table, "Posibles duplicados").textContent).toContain("Fila 3 de «MANTENCIONES»: Se parece a la fila 2")
+    expect(caseRow(table, "Del 01-12-2026 o posteriores").textContent).toContain("no cuentan en el Panel")
+    const equipment = caseRow(table, "Equipo sin identificar o dudoso")
+    expect(within(equipment).getByText("2")).toBeDefined()
+    expect(equipment.textContent).toContain("Fila 9 de «MANTENCIONES» (KX-999 · sin faena): Equipo sin coincidencia")
+    // La lista de pendientes sale una sola vez, bajo el primer caso.
+    expect(caseRow(table, "Faena sin identificar").querySelector("details")).toBeNull()
+  })
+
+  it("el resultado de la importación es la misma tabla: guardadas, completadas, omitidas y datos no entendidos", async () => {
     commitHistoricalAction.mockResolvedValue({
       ok: true, message: "", data: summary({ created: 1, completed: 4, skipped: 2, readWarnings: 1 }),
     })
@@ -62,11 +100,15 @@ describe("importación del historial: lo que se omite y lo que no se entendió",
     chooseFile()
     await waitFor(() => expect(screen.getByRole("button", { name: "Importar respuestas de formularios" })).toBeDefined())
     fireEvent.click(screen.getByRole("button", { name: "Importar respuestas de formularios" }))
-    await waitFor(() => expect(document.body.textContent).toContain("Importación terminada"))
-    const text = document.body.textContent ?? ""
-    expect(text).toContain("4 ya cargadas recibieron horas, tipo de acción o prueba donde estaban vacíos.")
-    expect(text).toContain("2 filas se omitieron")
-    expect(text).toContain("1 filas tienen un dato que no se entendió")
+    const table = await screen.findByRole("region", { name: "Resultado de la importación" })
+    expect(document.body.textContent).toContain("Importación terminada")
+    expect(within(caseRow(table, "Trabajos guardados")).getByText("1")).toBeDefined()
+    const completed = caseRow(table, "Ya cargadas, completadas")
+    expect(within(completed).getByText("4")).toBeDefined()
+    expect(completed.textContent).toContain("Recibieron horas, tipo de acción o prueba donde estaban vacíos.")
+    expect(caseRow(table, "Filas omitidas").textContent).toContain("2")
+    expect(caseRow(table, "Datos que no se entendieron").textContent).toContain("1")
+    expect(within(table).queryByText("Posibles duplicados")).toBeNull()
   })
 
   it("si la importación falla, el motivo queda visible bajo el botón y la vista previa sigue, sin perderse en un aviso que desaparece (UI-HIS-5)", async () => {

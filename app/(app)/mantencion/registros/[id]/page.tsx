@@ -8,7 +8,7 @@ import { PhotoGallery } from "@/components/mantencion/jefatura/registros/photo-g
 import { photoCaption } from "@/components/mantencion/jefatura/registros/photo-labels"
 import { RecordActions } from "@/components/mantencion/jefatura/registros/record-actions"
 import { RecordListNav } from "@/components/mantencion/jefatura/registros/record-list-nav"
-import { CorrectiveSections, EquipmentSection, PreventiveSection, RecordAlerts, RecordDataSection } from "@/components/mantencion/jefatura/registros/record-sections"
+import { CorrectiveSections, PreventiveSection, RecordAlerts, RecordDataSection } from "@/components/mantencion/jefatura/registros/record-sections"
 import { RecordAside } from "@/components/mantencion/jefatura/registros/record-aside"
 import { RecordStatusBadges } from "@/components/mantencion/jefatura/shared/record-badges"
 import { isOwnRecord } from "@/lib/mantencion/record-review-batch"
@@ -155,11 +155,10 @@ export default async function RecordDetailPage({ params, searchParams }: { param
       <RecordAlerts detail={detail} canConfirmMilestone={detail.canAct && can(session, "mant:schedules:manage")} canVoid={mayVoid} canRequestVoid={mayRequestVoid} />
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
-        {/* Orden de lectura: lo que se hizo, luego los datos del registro y, al final, el equipo (el aviso va arriba). */}
+        {/* Orden de lectura: lo que se hizo, luego los datos del registro, con el equipo como estaba al firmar (el aviso va arriba). */}
         <div className="flex min-w-0 flex-col gap-4">
           {detail.kind === "P" ? <PreventiveSection detail={detail} /> : <CorrectiveSections detail={detail} workOrder={workOrder} />}
-          <RecordDataSection detail={detail} />
-          <EquipmentSection detail={detail} fichaHref={fichaHref} />
+          <RecordDataSection detail={detail} fichaHref={fichaHref} />
         </div>
         <RecordAside detail={detail} photos={<PhotoGallery photos={photos} />} historyHref={historyHref} />
       </div>

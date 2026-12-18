@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it } from "vitest"
 import type { RecordDetail } from "@/lib/services/mantencion/records-detail"
 import type { RecordListRow } from "@/lib/services/mantencion/records-query"
 import { RecordAside } from "./record-aside"
-import { CorrectiveSections, EquipmentSection, PreventiveSection, RecordAlerts, RecordDataSection } from "./record-sections"
+import { CorrectiveSections, PreventiveSection, RecordAlerts, RecordDataSection } from "./record-sections"
 import { RecordsTable } from "./records-table"
+import { RecordStatusBadges } from "../shared/record-badges"
 import { SummaryBar } from "@/components/ui/summary-bar"
 import { recordIndicatorStats } from "@/lib/services/mantencion/records-filters"
 
@@ -81,6 +82,15 @@ describe("lista de registros", () => {
     expect(t.getByText("Anulado")).toBeTruthy()
     // «Completa» + «Revisado»: el resultado y la revisión no se mezclan en una misma línea.
     expect(t.getByText("Revisado").textContent).toBe("Revisado")
+  })
+
+  it("«Anulado» sale de `RecordStatusBadges`: el mismo rojo que en el detalle, no una insignia propia de la tabla (SIM-TRV-4)", () => {
+    const { unmount } = render(<RecordStatusBadges status="anulado" review="pendiente" />)
+    const reference = screen.getByText("Anulado").className
+    unmount()
+    render(<RecordsTable sort="fecha" dir="desc" sortHref={sortHref} listQuery="" rows={[row({ id: "c", folio: "MP-C", status: "anulado" })]} />)
+    expect(table().getByText("Anulado").className).toBe(reference)
+    expect(reference).toContain("danger")
   })
 
   it("«Sin actualizar» y «Observado» van en tono de señal, nunca en rojo", () => {
@@ -421,30 +431,67 @@ describe("detalle de un registro", () => {
     expect(screen.getByText("Sin actualizar hace más de 2 días.")).toBeTruthy()
     expect(screen.getByText(/Esperando repuesto/)).toBeTruthy()
     expect(screen.getByText("AEDO POLANCO JOSE A.")).toBeTruthy()
+    // Con ingreso a taller, la tarjeta «Taller» existe y no repite «No pasó por taller».
+    expect(screen.getByRole("heading", { name: "Taller" })).toBeTruthy()
+    expect(screen.queryByText("No pasó por taller")).toBeNull()
   })
 
-  it("el snapshot del equipo no cambia aunque la ficha cambie: lo muestra tal cual se firmó", () => {
-    render(<EquipmentSection detail={detail()} />)
-    expect(screen.getByText("Scania R450")).toBeTruthy()
-    expect(screen.getByText(/editarla después no cambia el registro/)).toBeTruthy()
-    // Sin permiso para la ficha, el código es texto y no hay enlace (SIM-REG-1).
+  it("el equipo va dentro de «Datos del registro», como estaba al firmar, sin repetir código, patente ni faena (SIM-REG-2)", () => {
+    render(<RecordDataSection detail={detail()} />)
+    expect(screen.getByText("Camión · Scania R450 · 2021, como estaba en la ficha al firmar.")).toBeTruthy()
+    // No hay una tarjeta «Equipo» aparte; código, patente y faena ya están en el título de la página.
+    expect(screen.queryByRole("heading", { name: "Equipo" })).toBeNull()
+    expect(screen.queryByText("Patente")).toBeNull()
+    expect(screen.queryByText("Faena")).toBeNull()
+    expect(screen.queryByText("Faena del equipo")).toBeNull()
+    // Sin permiso para la ficha, no hay enlace (SIM-REG-1).
     expect(screen.queryByRole("link")).toBeNull()
   })
 
-  it("con permiso, el código del equipo enlaza a su ficha de Mantención", () => {
-    render(<EquipmentSection detail={detail()} fichaHref="/flota/veh-1/mantencion" />)
-    const link = screen.getByRole("link", { name: /Ver ficha de/ })
+  it("fuera de faena, los datos dicen de qué faena es el equipo (lo que explica la alerta)", () => {
+    render(<RecordDataSection detail={detail({ outOfWorksite: true })} />)
+    expect(screen.getByText("Faena del equipo").nextElementSibling?.textContent).toBe("Biodiversa")
+  })
+
+  it("con permiso, la tarjeta enlaza a la ficha de Mantención del equipo", () => {
+    render(<RecordDataSection detail={detail()} fichaHref="/flota/veh-1/mantencion" />)
+    const link = screen.getByRole("link", { name: "Ver ficha de KA-135" })
     expect(link.getAttribute("href")).toBe("/flota/veh-1/mantencion")
-    expect(link.textContent).toBe(detail().equipment.code)
+  })
+
+  it("«Notas del mecánico» sólo existe si hay notas (SIM-REG-2)", () => {
+    const { unmount } = render(<PreventiveSection detail={detail({ notes: null })} />)
+    expect(screen.queryByRole("heading", { name: "Notas del mecánico" })).toBeNull()
+    unmount()
+    render(<PreventiveSection detail={detail({ notes: "   " })} />)
+    expect(screen.queryByRole("heading", { name: "Notas del mecánico" })).toBeNull()
+  })
+
+  it("correctiva que no pasó por taller: sin tarjeta «Taller», una línea en «Trabajo realizado» (SIM-REG-2)", () => {
+    const corrective = {
+      workTypes: [], oils: [], description: "Cambio de manguera", hours: 1, inWorkshop: false, workshopEntryDate: null,
+      workOrder: null, workshopReason: null, jobs: [], drivers: ["AEDO POLANCO JOSE A.", "ROA PEREZ LUIS"], workshop: null, updates: [],
+    }
+    render(<CorrectiveSections detail={detail({ kind: "C", schedule: null, groups: [], corrective })} />)
+    expect(screen.queryByRole("heading", { name: "Taller" })).toBeNull()
+    expect(screen.getByText("Taller").nextElementSibling?.textContent).toBe("No pasó por taller")
+    // Los conductores son un dato más de «Trabajo realizado», no una tarjeta.
+    expect(screen.queryByRole("heading", { name: /Conductores/ })).toBeNull()
+    expect(screen.getByText("Conductores de las últimas 24 h").nextElementSibling?.textContent).toBe("AEDO POLANCO JOSE A., ROA PEREZ LUIS")
   })
 
   it("la tarjeta lateral habla de registros FIRMADOS: sin otros, no dice que sea el único registro del equipo", () => {
     render(<RecordAside photos={<p>Galería</p>} detail={detail({ history: [] })} historyHref="/mantencion/registros/historicos?equipo=veh-1&periodo=todo" />)
     expect(screen.getByRole("heading", { name: "Registros firmados del equipo" })).toBeTruthy()
     expect(screen.queryByRole("heading", { name: "Historial de mantenciones del equipo" })).toBeNull()
-    expect(screen.getByText("Es el único registro firmado de este equipo.")).toBeTruthy()
+    expect(screen.getByText("Es el único registro firmado de este equipo")).toBeTruthy()
     expect(screen.queryByText("Este es el único registro del equipo.")).toBeNull()
     expect(screen.getByRole("link", { name: "Ver el historial completo" }).getAttribute("href")).toBe("/mantencion/registros/historicos?equipo=veh-1&periodo=todo")
+  })
+
+  it("el lateral se nombra por lo que tiene: fotos, observaciones e historial (ya no trae la firma)", () => {
+    render(<RecordAside photos={<p>Galería</p>} detail={detail({ history: [] })} />)
+    expect(screen.getByRole("complementary", { name: "Fotos, observaciones e historial" })).toBeTruthy()
   })
 
   it("sin permiso para el historial (el mecánico), la tarjeta lateral no lo enlaza", () => {

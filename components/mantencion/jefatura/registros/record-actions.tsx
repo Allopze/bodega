@@ -74,6 +74,9 @@ export interface RecordActionsProps {
   queue: { nextHref: string | null; listHref: string } | null
 }
 
+/** Mínimo de caracteres de una observación: el mismo que pide el servidor (`observationSchema` de `[id]/actions.ts`). */
+export const OBSERVATION_MIN_LENGTH = 3
+
 /** Lo que hay abierto encima de la página: mientras esté, la tecla R no marca nada detrás. */
 const OPEN_LAYER_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"]'
 
@@ -308,7 +311,7 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
                 El mecánico la verá en su inicio y podrá responderla. Queda con tu nombre.
               </DialogDescription>
             </DialogHeader>
-            <Field label="¿Qué hay que revisar?" htmlFor="mant-observation-text" required>
+            <Field label="¿Qué hay que revisar?" htmlFor="mant-observation-text" required helper={`Mínimo ${OBSERVATION_MIN_LENGTH} caracteres.`}>
               <Textarea
                 id="mant-observation-text"
                 value={text}
@@ -322,7 +325,7 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
             {observe.message && <p role="alert" className="mt-2 text-sm text-[var(--color-danger-ink)]">{observe.message}</p>}
             <DialogFooter>
               <Button type="button" variant="secondary" onClick={closeObserve} disabled={observe.pending}>Cancelar</Button>
-              <Button type="submit" loading={observe.pending} disabled={text.trim().length < 3}>Enviar observación</Button>
+              <Button type="submit" loading={observe.pending} disabled={text.trim().length < OBSERVATION_MIN_LENGTH}>Enviar observación</Button>
             </DialogFooter>
           </form>
         </DialogContent>

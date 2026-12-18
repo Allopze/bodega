@@ -2,7 +2,6 @@ import type { ReactNode } from "react"
 import Link from "next/link"
 import { CaretDown, CaretUp, CaretUpDown, Warning } from "@phosphor-icons/react/dist/ssr"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
@@ -10,6 +9,7 @@ import { executorText, formatReading, plural, recordKindText } from "@/lib/mante
 import type { RecordListRow } from "@/lib/services/mantencion/records-query"
 import { RECORD_ALERT_ACTION, RECORD_ALERT_LABEL, RECORD_ROW_ALERTS, recordDetailHref, type RecordSortKey, type SortDirection } from "@/lib/services/mantencion/records-filters"
 import { formatDate } from "@/lib/utils"
+import { RecordStatusBadges } from "../shared/record-badges"
 import { RecordOwnNote, RecordSelectCheckbox } from "./record-selection"
 
 interface SortableColumn {
@@ -81,7 +81,8 @@ export function RecordState({ row }: { row: RecordListRow }) {
   if (row.status === "anulado") {
     return (
       <div className="flex flex-col items-start gap-1">
-        <Badge variant="danger">Anulado</Badge>
+        {/* El mismo «Anulado» que el detalle y la OT: un solo tono (SIM-TRV-4). */}
+        <RecordStatusBadges status={row.status} review={row.review} />
         <span className={`text-xs ${QUIET}`}>No cuenta en el Panel</span>
       </div>
     )

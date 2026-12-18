@@ -1,6 +1,5 @@
 import Link from "next/link"
 import { Warning } from "@phosphor-icons/react/dist/ssr"
-import { Badge } from "@/components/ui/badge"
 import { Callout } from "@/components/ui/callout"
 import { DetailItem } from "@/components/ui/detail-item"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
@@ -73,47 +72,38 @@ export function RecordAlerts({ detail, canConfirmMilestone = false, canVoid = tr
   )
 }
 
-export function EquipmentSection({ detail, fichaHref = null }: {
+/**
+ * «Datos del registro» lleva también el equipo (SIM-REG-2): código, patente y faena ya están en el título y la
+ * descripción de la página, así que aquí sólo queda lo que la ficha decía al firmar, en la bajada de la tarjeta.
+ * La ficha del equipo (pestaña Mantención) se abre desde la acción de la tarjeta, sólo para quien puede abrirla.
+ */
+export function RecordDataSection({ detail, fichaHref = null }: {
   detail: RecordDetail
-  /** Ficha del equipo (pestaña Mantención): sólo para quien puede abrirla; sin ella, el código es texto. */
+  /** Ficha del equipo (pestaña Mantención): sólo para quien puede abrirla; sin ella, no hay enlace. */
   fichaHref?: string | null
 }) {
   const equipment = detail.equipment
-  const plate = equipment.noPlate || equipment.plate === equipment.code ? "Sin patente" : equipment.plate
-  return (
-    <div id="equipo" className="scroll-mt-4">
-      <SectionCard title="Equipo" description="Como estaba en la ficha al firmar; editarla después no cambia el registro.">
-        <dl className={GRID}>
-          <DetailItem
-            layout="stacked"
-            label="Código"
-            value={fichaHref ? (
-              <Link href={fichaHref} aria-label={`Ver ficha de ${equipment.code}`} className="text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline">
-                {equipment.code}
-              </Link>
-            ) : equipment.code}
-            mono
-          />
-          <DetailItem layout="stacked" label="Patente" value={plate} mono />
-          <DetailItem layout="stacked" label="Tipo" value={equipment.type} />
-          <DetailItem layout="stacked" label="Marca y modelo" value={[equipment.brand, equipment.model].filter(Boolean).join(" ") || null} />
-          <DetailItem layout="stacked" label="Año" value={equipment.year ? String(equipment.year) : null} mono />
-          <DetailItem layout="stacked" label="Faena" value={detail.worksiteName} />
-        </dl>
-      </SectionCard>
-    </div>
-  )
-}
-
-export function RecordDataSection({ detail }: { detail: RecordDetail }) {
+  const snapshot = [equipment.type, [equipment.brand, equipment.model].filter(Boolean).join(" "), equipment.year ? String(equipment.year) : ""].filter(Boolean).join(" · ")
+  // Sin tipo, marca ni año (equipo sin ficha completa) no hay bajada que dar.
+  const description = snapshot ? `${snapshot}, como estaba en la ficha al firmar.` : undefined
   // Sin fila de hito (registro anterior a los hitos) vale la comparación de siempre; con ella, el hito lo dice mejor.
   const manual = !!detail.schedule && !detail.milestone && detail.schedule.intervalValue !== detail.schedule.suggestedIntervalValue
   const milestone = milestoneText(detail.milestone, detail.unit)
   const proxy = detail.executorKind !== "yo"
   return (
     <div id="datos-del-registro" className="scroll-mt-4">
-      <SectionCard title="Datos del registro">
+      <SectionCard
+        title="Datos del registro"
+        description={description}
+        action={fichaHref ? (
+          <Link href={fichaHref} className="inline-flex min-h-11 shrink-0 items-center text-sm font-medium text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline sm:min-h-6">
+            Ver ficha de {equipment.code}
+          </Link>
+        ) : undefined}
+      >
         <dl className={GRID}>
+          {/* La faena del equipo sólo se dice cuando difiere de la del registro: es lo que explica la alerta «Fuera de faena». */}
+          {detail.outOfWorksite && <DetailItem layout="stacked" label="Faena del equipo" value={equipment.worksite} />}
           <DetailItem layout="stacked" label="Fecha del trabajo" value={formatDate(detail.workDate)} mono />
           <DetailItem layout="stacked" label="Hecho por" value={detail.executorName} />
           <DetailItem layout="stacked" label="Registrado por" value={detail.registeredByName} />
@@ -224,9 +214,12 @@ export function PreventiveSection({ detail }: { detail: RecordDetail }) {
           </Table>
         </TableRoot>
       </SectionCard>
-      <SectionCard title="Notas del mecánico">
-        <p className="whitespace-pre-wrap text-sm text-[var(--color-text)]">{detail.notes ?? "—"}</p>
-      </SectionCard>
+      {/* Sin notas no hay tarjeta: antes decía «—» (SIM-REG-2). */}
+      {detail.notes?.trim() && (
+        <SectionCard title="Notas del mecánico">
+          <p className="whitespace-pre-wrap text-sm text-[var(--color-text)]">{detail.notes}</p>
+        </SectionCard>
+      )}
     </>
   )
 }
@@ -245,6 +238,8 @@ export function CorrectiveSections({ detail, workOrder }: { detail: RecordDetail
   const entryViaOrder = !corrective.workshopEntryDate && workOrder?.workshopEntryAt ? workOrder : null
   // Con el taller de la OT, sus días van de la entrada a la salida en fechas civiles de Chile (como en la OT).
   const orderDays = entryViaOrder ? workshopDaysBetween(chileDate(entryViaOrder.workshopEntryAt!), entryViaOrder.workshopExitAt ? chileDate(entryViaOrder.workshopExitAt) : null) : null
+  // «Taller» es una tarjeta sólo si hubo ingreso o novedades; si no, una línea en «Trabajo realizado» (SIM-REG-2).
+  const wentToWorkshop = !!corrective.workshopEntryDate || !!entryViaOrder || !!workshop?.inWorkshop || corrective.updates.length > 0 || !!corrective.workshopReason
   return (
     <>
       <SectionCard title="Trabajo realizado">
@@ -263,6 +258,9 @@ export function CorrectiveSections({ detail, workOrder }: { detail: RecordDetail
               mono
             />
           )}
+          {/* El conductor dejó de pedirse el 2026-12-11: sólo los registros de antes lo traen. */}
+          {corrective.drivers.length > 0 && <DetailItem layout="stacked" label="Conductores de las últimas 24 h" value={corrective.drivers.join(", ")} />}
+          {!wentToWorkshop && <DetailItem layout="stacked" label="Taller" value="No pasó por taller" />}
         </dl>
       </SectionCard>
 
@@ -295,63 +293,56 @@ export function CorrectiveSections({ detail, workOrder }: { detail: RecordDetail
         </p>
       </SectionCard>
 
-      <SectionCard title="Taller">
-        <dl className={GRID}>
-          <DetailItem
-            layout="stacked"
-            label="Entró a taller"
-            value={corrective.workshopEntryDate
-              ? formatDate(corrective.workshopEntryDate)
-              : entryViaOrder
-                ? `Por la ${entryViaOrder.folio}, el ${formatDate(entryViaOrder.workshopEntryAt!)}`
-                : "No pasó por taller"}
-            // Sólo la fecha es dato: la frase con la OT va en sans para que no se parta en mono.
-            mono={!entryViaOrder}
-          />
-          <DetailItem
-            layout="stacked"
-            label="Salida de taller"
-            value={entryViaOrder
-              ? (entryViaOrder.workshopExitAt ? formatDate(entryViaOrder.workshopExitAt) : <span className="text-[var(--color-signal-ink)]">Aún en taller</span>)
-              : workshop ? (workshop.inWorkshop ? <span className="text-[var(--color-signal-ink)]">Aún en taller</span> : workshop.exitDate ? formatDate(workshop.exitDate) : null) : null}
-            mono
-          />
-          <DetailItem
-            layout="stacked"
-            label="Días en taller"
-            value={entryViaOrder
-              ? (orderDays != null ? plural(orderDays, "día", "días") : null)
-              : workshop?.daysStopped != null ? plural(workshop.daysStopped, "día", "días") : null}
-            mono
-          />
-          {corrective.workshopReason && <DetailItem layout="stacked" label="Motivo de seguir en taller" value={corrective.workshopReason} />}
-        </dl>
-        {workshop?.inWorkshop && workshop.stale && (
-          <p className="mt-3 text-sm font-medium text-[var(--color-signal-ink)]">Sin actualizar hace más de 2 días.</p>
-        )}
-        {corrective.updates.length > 0 && (
-          <ul className="mt-4 divide-y divide-[var(--color-border)] text-sm">
-            {corrective.updates.map((update) => (
-              <li key={update.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5">
-                <span>
-                  {update.kind === "salio"
-                    ? <><strong className="font-semibold">Salió de taller</strong> el {update.exitDate ? formatDate(update.exitDate) : "—"}</>
-                    : <><strong className="font-semibold">Sigue en taller:</strong> {update.note}</>}
-                  <span className="block text-[var(--color-text-muted)]">{update.userName}</span>
-                </span>
-                <time className="font-mono text-xs tabular-nums text-[var(--color-text-muted)]">{formatDateTime(update.createdAt)}</time>
-              </li>
-            ))}
-          </ul>
-        )}
-      </SectionCard>
-
-      {/* El conductor dejó de pedirse el 2026-12-11: sólo los registros de antes lo traen. */}
-      {corrective.drivers.length > 0 && (
-        <SectionCard title="Conductores de las últimas 24 h">
-          <ul className="flex flex-wrap gap-2">
-            {corrective.drivers.map((name) => <li key={name}><Badge variant="outline" size="lg">{name}</Badge></li>)}
-          </ul>
+      {wentToWorkshop && (
+        <SectionCard title="Taller">
+          <dl className={GRID}>
+            <DetailItem
+              layout="stacked"
+              label="Entró a taller"
+              value={corrective.workshopEntryDate
+                ? formatDate(corrective.workshopEntryDate)
+                : entryViaOrder
+                  ? `Por la ${entryViaOrder.folio}, el ${formatDate(entryViaOrder.workshopEntryAt!)}`
+                  : null}
+              // Sólo la fecha es dato: la frase con la OT va en sans para que no se parta en mono.
+              mono={!entryViaOrder}
+            />
+            <DetailItem
+              layout="stacked"
+              label="Salida de taller"
+              value={entryViaOrder
+                ? (entryViaOrder.workshopExitAt ? formatDate(entryViaOrder.workshopExitAt) : <span className="text-[var(--color-signal-ink)]">Aún en taller</span>)
+                : workshop ? (workshop.inWorkshop ? <span className="text-[var(--color-signal-ink)]">Aún en taller</span> : workshop.exitDate ? formatDate(workshop.exitDate) : null) : null}
+              mono
+            />
+            <DetailItem
+              layout="stacked"
+              label="Días en taller"
+              value={entryViaOrder
+                ? (orderDays != null ? plural(orderDays, "día", "días") : null)
+                : workshop?.daysStopped != null ? plural(workshop.daysStopped, "día", "días") : null}
+              mono
+            />
+            {corrective.workshopReason && <DetailItem layout="stacked" label="Motivo de seguir en taller" value={corrective.workshopReason} />}
+          </dl>
+          {workshop?.inWorkshop && workshop.stale && (
+            <p className="mt-3 text-sm font-medium text-[var(--color-signal-ink)]">Sin actualizar hace más de 2 días.</p>
+          )}
+          {corrective.updates.length > 0 && (
+            <ul className="mt-4 divide-y divide-[var(--color-border)] text-sm">
+              {corrective.updates.map((update) => (
+                <li key={update.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5">
+                  <span>
+                    {update.kind === "salio"
+                      ? <><strong className="font-semibold">Salió de taller</strong> el {update.exitDate ? formatDate(update.exitDate) : "—"}</>
+                      : <><strong className="font-semibold">Sigue en taller:</strong> {update.note}</>}
+                    <span className="block text-[var(--color-text-muted)]">{update.userName}</span>
+                  </span>
+                  <time className="font-mono text-xs tabular-nums text-[var(--color-text-muted)]">{formatDateTime(update.createdAt)}</time>
+                </li>
+              ))}
+            </ul>
+          )}
         </SectionCard>
       )}
     </>
