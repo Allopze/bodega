@@ -291,8 +291,8 @@ describe("OtActions: diálogos y envío con expectedVersion", () => {
   it("anular usa ConfirmDialog con motivo y envía el motivo escrito", async () => {
     actions.voidWorkOrderAction.mockResolvedValue({ ok: true, data: { version: 5, status: "anulada" } })
     render(<OtActions {...props({ status: "solicitada", assignedToUserId: null, allowedTransitions: ["assign", "void"] })} />)
-    openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Anular" }))
+    // «Anular» es el único ítem del menú: sale como botón (SIM-OT-13).
+    chooseFromMenu("Anular")
     const dialog = within(await screen.findByRole("dialog"))
     fireEvent.change(dialog.getByRole("textbox"), { target: { value: "Se pidió para el equipo equivocado" } })
     fireEvent.click(dialog.getByRole("button", { name: "Anular orden" }))
@@ -302,8 +302,8 @@ describe("OtActions: diálogos y envío con expectedVersion", () => {
   it("desasignar es rutina: sin confirmación", async () => {
     actions.unassignWorkOrderAction.mockResolvedValue({ ok: true, data: { version: 5, status: "solicitada" } })
     render(<OtActions {...props({ status: "asignada", allowedTransitions: ["unassign"] as OtTransition[] })} />)
-    openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Desasignar" }))
+    // Único ítem del menú: botón secundario (SIM-OT-13).
+    fireEvent.click(screen.getByRole("button", { name: "Desasignar" }))
     await waitFor(() => expect(actions.unassignWorkOrderAction).toHaveBeenCalledWith({ workOrderId: "ot-1", expectedVersion: 4 }))
     expect(screen.queryByRole("dialog")).toBeNull()
     expect(screen.queryByRole("dialog")).toBeNull()
@@ -313,7 +313,7 @@ describe("OtActions: diálogos y envío con expectedVersion", () => {
     const spy = slowMenuExit()
     try {
       actions.unassignWorkOrderAction.mockResolvedValue({ ok: true, data: { version: 5, status: "solicitada" } })
-      render(<OtActions {...props({ status: "asignada", allowedTransitions: ["unassign"] as OtTransition[] })} />)
+      render(<OtActions {...props({ status: "asignada", allowedTransitions: ["unassign", "void"] as OtTransition[] })} />)
       openMenu()
       // Radix empieza a escuchar los clics fuera del menú en el siguiente turno, como en el uso real.
       await new Promise((resolve) => setTimeout(resolve, 0))

@@ -213,10 +213,10 @@ describe("/mantencion/notas-pedido · vacíos y encabezado", () => {
     expect(empty.action).toBeTruthy()
   })
 
-  it("el encabezado es «Notas de pedido» con una descripción corta y el camino Control operacional › Mantención", async () => {
+  it("el encabezado es «Notas de pedido», sin descripción que repita el título (SIM-TRV-3), y el camino Control operacional › Mantención", async () => {
     const header = findElement(await page(), PageHeader)!.props
     expect(header.title).toBe("Notas de pedido")
-    expect(String(header.description).length).toBeLessThanOrEqual(90)
+    expect(header.description).toBeUndefined()
     expect(header.breadcrumb).toEqual([{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Notas de pedido" }])
   })
 })

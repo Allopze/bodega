@@ -178,15 +178,13 @@ function EditOtForm({
           <Field label="Equipo" htmlFor="ot-equipo-edicion" helper="El equipo no se cambia: para otro equipo, anula la orden y crea una nueva.">
             <Input id="ot-equipo-edicion" value={request.equipmentLabel} readOnly />
           </Field>
-          <Field label="Faena que paga la orden" htmlFor="ot-faena-imputacion" helper="Es la faena del equipo y no se cambia aquí: a ella se carga el costo de la orden.">
-            <Input id="ot-faena-imputacion" value={request.worksiteName} readOnly />
-          </Field>
           <OtRequestFields
             values={values}
             setValues={setValues}
             fieldError={fieldError}
             actionTypeRequired={actionTypeRequired}
             executionOptions={executionOptions}
+            imputationWorksite={request.worksiteName}
             editing
           />
         </FieldGroup>

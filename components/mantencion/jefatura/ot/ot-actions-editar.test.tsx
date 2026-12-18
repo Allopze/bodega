@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { props, openMenu } from "./__tests__/ot-actions-support"
+import { props, openMenu, chooseFromMenu } from "./__tests__/ot-actions-support"
 
 // jsdom no implementa `scrollIntoView`, que Radix Select llama al abrir la lista.
 Element.prototype.scrollIntoView = function scrollIntoView() {}
@@ -45,15 +45,18 @@ describe("OtActions: «Editar orden» y «Corregir tipo de acción» (una sola p
     expect(openMenu()).toEqual(["Reasignar", "Desasignar", "Editar orden", "Anular"])
     cleanup()
     render(<OtActions {...props({ allowedTransitions: ["finish"], canReclassify: true })} />)
-    expect(openMenu()).toEqual(["Corregir tipo de acción"])
+    // Único ítem: botón secundario, sin menú (SIM-OT-13).
+    expect(screen.queryByRole("button", { name: /^Más acciones/ })).toBeNull()
+    expect(screen.getByRole("button", { name: "Corregir tipo de acción" })).toBeTruthy()
     cleanup()
     // Aunque ambas banderas llegaran en true, el menú ofrece una sola puerta.
     render(<OtActions {...props({ status: "solicitada", allowedTransitions: [], canEditRequest: true, canReclassify: true })} />)
-    expect(openMenu()).toEqual(["Editar orden"])
+    expect(screen.getByRole("button", { name: "Editar orden" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Corregir tipo de acción" })).toBeNull()
     cleanup()
     // Sin permiso (ninguna bandera): ninguna de las dos. Sólo queda «Reabrir», que no es de esta puerta.
     render(<OtActions {...props({ status: "cerrada", allowedTransitions: ["reopen"] })} />)
-    expect(openMenu()).toEqual(["Reabrir"])
+    expect(screen.getByRole("button", { name: "Reabrir" })).toBeTruthy()
   })
 
   it("«Editar orden» abre el formulario precargado con lo guardado y envía expectedVersion", async () => {
@@ -192,8 +195,7 @@ describe("OtActions: «Editar orden» y «Corregir tipo de acción» (una sola p
   it("«Corregir tipo de acción» muestra lo guardado, exige motivo y sólo habilita cuando algo cambió", async () => {
     actions.reclassifyWorkOrderAction.mockResolvedValue({ ok: true, data: { version: 5, status: "en_ejecucion" } })
     render(<OtActions {...props({ allowedTransitions: ["finish"], canReclassify: true })} />)
-    openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Corregir tipo de acción" }))
+    chooseFromMenu("Corregir tipo de acción")
     const dialog = within(await screen.findByRole("dialog"))
     expect(dialog.getByRole("combobox", { name: /Tipo de acción/ }).textContent).toContain("Correctiva")
     expect((dialog.getByRole("checkbox", { name: "Mecánica" }) as HTMLInputElement).checked).toBe(true)
@@ -222,8 +224,7 @@ describe("OtActions: «Editar orden» y «Corregir tipo de acción» (una sola p
       status: "cerrada", allowedTransitions: ["reopen"], canReclassify: true,
       request: { ...props().request, hasExit: true, laborHours: 8 },
     })} />)
-    openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Corregir tipo de acción" }))
+    chooseFromMenu("Corregir tipo de acción")
     const dialog = within(await screen.findByRole("dialog"))
     const hours = dialog.getByRole("textbox", { name: /Horas hombre/ }) as HTMLInputElement
     expect(hours.value).toBe("8")
@@ -236,8 +237,7 @@ describe("OtActions: «Editar orden» y «Corregir tipo de acción» (una sola p
   it("«Corregir tipo de acción»: un conflicto de versión queda en el diálogo y se reenvía con la versión original", async () => {
     actions.reclassifyWorkOrderAction.mockResolvedValue({ ok: false, message: "La OT cambió en otra sesión. Recarga antes de continuar." })
     render(<OtActions {...props({ allowedTransitions: ["finish"], canReclassify: true })} />)
-    openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Corregir tipo de acción" }))
+    chooseFromMenu("Corregir tipo de acción")
     const dialog = within(await screen.findByRole("dialog"))
     fireEvent.click(dialog.getByRole("checkbox", { name: "Eléctrica" }))
     fireEvent.change(dialog.getByRole("textbox", { name: /Motivo de la corrección/ }), { target: { value: "Faltaba la parte eléctrica" } })

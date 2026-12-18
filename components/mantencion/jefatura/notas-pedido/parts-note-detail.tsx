@@ -92,7 +92,8 @@ function Line({ note, line, canAct, inHeader, buyHref, canOpenRequests, canOpenO
           </p>
           {identity && <p className="mt-0.5 break-words text-xs text-[var(--color-text-muted)]">{identity}</p>}
         </div>
-        <MetaBadge meta={stageMeta(line.stage, hasWorkOrder)} />
+        {/* SIM-NP-2: la cadena de avance de abajo ya dice la etapa; la insignia sólo va cuando no hay cadena (rechazada). */}
+        {line.stage === "rechazado" && <MetaBadge meta={stageMeta(line.stage, hasWorkOrder)} />}
       </div>
       {/* Quien gestiona o aprueba decide mirando lo que ya hay en la bodega de la faena (sólo lectura). */}
       {line.resolution === "pendiente" && line.freeInWorksite !== null && (
@@ -182,8 +183,8 @@ export function PartsNoteDetailView({ note, buyHref, canOpenWorkOrder, canOpenRe
   const arrival = arrivalText(note)
   return (
     <div className="flex flex-col gap-4">
-      {/* Quién pide y la última acción del historial, justo bajo el título de la página. */}
-      <NotePeopleLine requestedByName={note.requestedByName} lastEvent={note.events.at(-1) ?? null} />
+      {/* Quién pide, justo bajo el título de la página. La última acción ya está en «Estado» y en el «Historial» (SIM-NP-2). */}
+      <NotePeopleLine requestedByName={note.requestedByName} />
       {note.status === "anulada" && (
         <Callout tone="danger" title="Esta nota está anulada">
           <p>Motivo: {note.voidReason ?? "sin motivo"}</p>
@@ -220,15 +221,16 @@ export function PartsNoteDetailView({ note, buyHref, canOpenWorkOrder, canOpenRe
           {note.equipmentCode && <DetailItem layout="stacked" label="Equipo" value={<VehicleIdentity code={note.equipmentCode} plate={note.equipmentPlate} />} />}
           <DetailItem layout="stacked" label="Faena" value={note.worksiteName} />
           {note.externalRef && <DetailItem layout="stacked" label="Referencia externa" value={<span className="font-mono text-sm">{note.externalRef}</span>} />}
-          <DetailItem
-            layout="stacked"
-            label="Urgencia"
-            value={note.equipmentStopped
-              ? (pending ? <NotePriorityFlag kind="detenido" /> : "El equipo estaba detenido esperando estos repuestos")
-              : note.urgent
-                ? (pending ? <NotePriorityFlag kind="urgente" /> : "Era urgente")
-                : "Normal"}
-          />
+          {/* SIM-NP-2: «Urgencia» sólo cuando no es normal. */}
+          {(note.equipmentStopped || note.urgent) && (
+            <DetailItem
+              layout="stacked"
+              label="Urgencia"
+              value={note.equipmentStopped
+                ? (pending ? <NotePriorityFlag kind="detenido" /> : "El equipo estaba detenido esperando estos repuestos")
+                : (pending ? <NotePriorityFlag kind="urgente" /> : "Era urgente")}
+            />
+          )}
           {note.notes && <DetailItem layout="stacked" label="Comentario" value={note.notes} className="sm:col-span-2 xl:col-span-3" />}
         </dl>
       </SectionCard>

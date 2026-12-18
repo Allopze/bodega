@@ -55,9 +55,8 @@ describe("OtActions: «Desasignar» con «Deshacer» (crítica 2026-12-01, P13)"
     expect(toastSuccess).not.toHaveBeenCalled()
   })
 
-  it("el menú nombra la solicitud de compra, no «Solicitar compra»", () => {
-    render(<OtActions {...props({ ...base, partsRequestHref: "/solicitudes/nueva?tipo=repuestos&ot=ot-1" })} />)
-    expect(openMenu()).toContain("Solicitud de compra")
-    expect(openMenu()).not.toContain("Solicitar compra")
+  it("el menú ya no trae la solicitud de compra (SIM-OT-4): sólo reasignar y desasignar", () => {
+    render(<OtActions {...props(base)} />)
+    expect(openMenu()).toEqual(["Reasignar", "Desasignar"])
   })
 })

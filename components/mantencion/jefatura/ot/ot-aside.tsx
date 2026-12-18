@@ -1,7 +1,9 @@
 import Link from "next/link"
+import { EmptyState } from "@/components/ui/empty-state"
 import { MetaBadge } from "@/components/states/state-badge"
 import type { WorkOrderDetail, WorkOrderEventDetail } from "@/lib/services/mantencion/work-orders/types"
 import { formatDate, formatDateTime, formatQty } from "@/lib/utils"
+import { RecordStatusBadges } from "../shared/record-badges"
 import { SectionCard } from "../shared/section-card"
 import { ACTION_TYPE_LABELS, SPECIALTY_LABELS, isActionType, type Specialty } from "@/lib/mantencion/action-type"
 import { RECORD_KIND_LABELS, actionTypeText, laborHoursText, otEventLabel, OT_STATE_META, specialtiesText } from "./ot-labels"
@@ -85,7 +87,7 @@ export function OtTimeline({ events, canOpenNotes = false }: { events: WorkOrder
   return (
     <SectionCard title="Movimientos">
       {sorted.length === 0 ? (
-        <p className="text-sm text-[var(--color-text-muted)]">Sin movimientos todavía.</p>
+        <EmptyState compact align="start" className="px-0 py-1" title="Sin movimientos todavía." />
       ) : (
         <ol aria-label="Movimientos de la orden de trabajo" className="relative ml-3 space-y-5 border-l border-[var(--color-border)] pl-6">
           {sorted.map((event) => {
@@ -137,14 +139,14 @@ export function OtTimeline({ events, canOpenNotes = false }: { events: WorkOrder
 /** Registros firmados enlazados (la correctiva o preventiva que el mecánico firmó contra esta OT) y el hallazgo de origen. */
 export function OtLinks({ detail }: { detail: WorkOrderDetail }) {
   const records = detail.linkedRecords
+  // SIM-OT-2: sin registros ni hallazgo no hay nada que decir; la tarjeta no se dibuja.
+  if (records.length === 0 && !detail.inspectionFinding) return null
   return (
     <SectionCard title="Registros y origen">
       <div className="flex flex-col gap-4">
-        <div>
-          <h3 className="mb-1.5 text-sm font-semibold text-[var(--color-text)]">Registros firmados</h3>
-          {records.length === 0 ? (
-            <p className="text-sm text-[var(--color-text-muted)]">Sin registros firmados.</p>
-          ) : (
+        {records.length > 0 && (
+          <div>
+            <h3 className="mb-1.5 text-sm font-semibold text-[var(--color-text)]">Registros firmados</h3>
             <ul className="divide-y divide-[var(--color-border)]">
               {records.map((record) => {
                 const label = record.folio ?? "Sin folio"
@@ -156,7 +158,7 @@ export function OtLinks({ detail }: { detail: WorkOrderDetail }) {
                         : <span className="font-mono font-semibold">{label}</span>}
                       <span className="block text-xs text-[var(--color-text-muted)]">
                         {RECORD_KIND_LABELS[record.kind]} · {formatDate(record.workDate)}
-                        {record.status === "anulado" && <MetaBadge meta={{ label: "Anulado", variant: "neutral" }} className="ml-1.5" />}
+                        {record.status === "anulado" && <span className="ml-1.5"><RecordStatusBadges status="anulado" review="pendiente" /></span>}
                         {!record.canOpen && " · sin acceso para abrirlo"}
                       </span>
                     </span>
@@ -164,8 +166,8 @@ export function OtLinks({ detail }: { detail: WorkOrderDetail }) {
                 )
               })}
             </ul>
-          )}
-        </div>
+          </div>
+        )}
 
         {detail.inspectionFinding && (
           <div>

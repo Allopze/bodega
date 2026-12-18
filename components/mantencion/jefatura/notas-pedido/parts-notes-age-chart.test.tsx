@@ -41,9 +41,10 @@ describe("PartsNotesAgeChart", () => {
 })
 
 describe("PartsNotesAgeChart: sin notas de tres días o más no dibuja la franja (UI-NP-34)", () => {
-  it("si todas las notas llevan 0–2 días, dice que ninguna lleva más de 2 días y no dibuja la franja", () => {
-    render(<PartsNotesAgeChart counts={{ "0-2": 4, "3-6": 0, "7-13": 0, "14+": 0 }} active={undefined} path={PATH} raw={{}} />)
-    expect(screen.getByRole("status").textContent).toBe("Ninguna nota lleva más de 2 días en su estado.")
+  it("si todas las notas llevan 0–2 días, no dibuja la franja ni un aviso de «nada que avisar» (SIM-TRV-3)", () => {
+    const { container } = render(<PartsNotesAgeChart counts={{ "0-2": 4, "3-6": 0, "7-13": 0, "14+": 0 }} active={undefined} path={PATH} raw={{}} />)
+    expect(container.textContent).toBe("")
+    expect(screen.queryByText(/Ninguna nota lleva/)).toBeNull()
     expect(screen.queryByText("Antigüedad en este estado")).toBeNull()
   })
 

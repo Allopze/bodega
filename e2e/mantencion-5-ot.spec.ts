@@ -200,7 +200,8 @@ test.describe("Orden de trabajo (OT)", () => {
     await hoja.locator("#ot-equipo").click()
     await hoja.locator("#ot-equipo").fill(equipo.code)
     await page.getByRole("option", { name: new RegExp(equipo.code) }).first().click()
-    // La faena de imputación es la del equipo, de sólo lectura (Trinorma, R4).
+    // La faena de imputación es la del equipo, de sólo lectura (Trinorma, R4), y vive plegada en «Más datos de la orden» (SIM-OT-12).
+    await hoja.getByText(/^Más datos de la orden/).click()
     await expect(hoja.getByLabel("Faena que paga la orden")).toHaveValue("Biodiversa")
     // La OT queda asignada al mecánico de su faena; con dos en Biodiversa, se elige entre ellos.
     await selectRadixById(page, "ot-mecanico", NOMBRE_MECANICO_BIO)

@@ -166,7 +166,6 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
             maintenance={detail.maintenance}
             needsLinkedRecord={detail.needsLinkedRecord}
             recordForm={recordForm}
-            partsRequestHref={partsRequestHref}
             canEditRequest={detail.canEditRequest}
             canReclassify={detail.canReclassify}
             executionWorksites={executionWorksites}
