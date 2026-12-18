@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader, type BreadcrumbItem } from "@/components/ui/page-header"
 import { useXlsxExport } from "@/components/ui/export-button"
+import { usePdfDownload } from "@/components/ui/pdf-download-button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { NewWorkOrderCta, type NewOtSheetProps } from "@/components/mantencion/jefatura/ot/new-ot-sheet"
 import { updateEquipmentPlanAction } from "@/app/(app)/mantencion/equipos/actions"
@@ -55,15 +56,20 @@ function focusVisibleMoreActions() {
  * cabecera sólo muestra «Crear orden de trabajo»; el resto va aquí, como en la ficha de la OT. Los diálogos de la
  * identidad y del propietario se dibujan fuera del menú, que se desmonta al cerrarse.
  */
-function EquipmentMoreActions({ vehicleId, canExport, onEditPlan, vehicleEditable }: {
+function EquipmentMoreActions({ vehicleId, canExport, canExportPdf, onEditPlan, vehicleEditable }: {
   vehicleId: string
   canExport: boolean
+  /** `mant:export` y lectura del historial: «Exportar PDF completo» y «Exportar PDF resumen». */
+  canExportPdf: boolean
   /** Abre «Editar plan de mantención»; `null` si quien mira no puede administrar equipos o ya está editando. */
   onEditPlan: (() => void) | null
   /** `true` si quien mira puede editar el vehículo (padrón): habilita «Editar vehículo» y «Propietario y ubicación». */
   vehicleEditable: boolean
 }) {
   const exporter = useXlsxExport(exportEquipmentHistoryAction, vehicleId)
+  const pdfBase = `/mantencion/equipos/${encodeURIComponent(vehicleId)}/historial/pdf`
+  const pdfFull = usePdfDownload(`${pdfBase}?vista=completo`)
+  const pdfSummary = usePdfDownload(`${pdfBase}?vista=resumen`)
   const vehicle = useVehicleEditor(vehicleId)
   const owner = useVehicleOwnershipEditor(vehicleId)
   const triggerRef = React.useRef<HTMLButtonElement>(null)
@@ -72,7 +78,7 @@ function EquipmentMoreActions({ vehicleId, canExport, onEditPlan, vehicleEditabl
     <>
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button ref={triggerRef} variant="ghost" size="sm" loading={exporter.loading} data-mant-acciones="">
+          <Button ref={triggerRef} variant="ghost" size="sm" loading={exporter.loading || pdfFull.pending || pdfSummary.pending} data-mant-acciones="">
             Más acciones
             <CaretDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
           </Button>
@@ -94,6 +100,8 @@ function EquipmentMoreActions({ vehicleId, canExport, onEditPlan, vehicleEditabl
           {vehicleEditable && <DropdownMenuItem onSelect={() => vehicle.openEditor()}>Editar vehículo</DropdownMenuItem>}
           {vehicleEditable && <DropdownMenuItem onSelect={() => owner.openEditor()}>Propietario y ubicación</DropdownMenuItem>}
           {canExport && <DropdownMenuItem onSelect={() => exporter.run()}>Exportar Excel</DropdownMenuItem>}
+          {canExportPdf && <DropdownMenuItem onSelect={() => pdfFull.download()}>Exportar PDF completo</DropdownMenuItem>}
+          {canExportPdf && <DropdownMenuItem onSelect={() => pdfSummary.download()}>Exportar PDF resumen</DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>
       {vehicle.dialog}
@@ -117,6 +125,7 @@ export function EquipmentDetailView({
   openPlan = false,
   canSeeSchedules,
   canExport,
+  canExportPdf = false,
   justCreated,
   newOrder = null,
   header,
@@ -157,6 +166,8 @@ export function EquipmentDetailView({
   canSeeSchedules: boolean
   /** `mant:export`: muestra «Exportar Excel» en «Más acciones» (el servidor lo vuelve a exigir). */
   canExport: boolean
+  /** `mant:export` y lectura del historial: muestra los dos PDF del historial (la ruta lo vuelve a exigir). */
+  canExportPdf?: boolean
   justCreated: boolean
   /**
    * Para «Crear orden de trabajo» con este equipo ya elegido; `null` si quien mira no puede crear órdenes o el equipo está
@@ -210,6 +221,7 @@ export function EquipmentDetailView({
             <EquipmentMoreActions
               vehicleId={data.vehicleId}
               canExport={canExport}
+              canExportPdf={canExportPdf}
               onEditPlan={edit && !editing ? () => setEditing(true) : null}
               vehicleEditable={Boolean(vehicleEdit)}
             />

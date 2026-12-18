@@ -9,7 +9,7 @@
  */
 import { a4PdfOptions, type PdfMargin } from "./page-options"
 
-export type PrintDocumentId = "entrega" | "inspeccion" | "sst" | "re20" | "mantencion" | "mantencion_ot" | "mantencion_informe"
+export type PrintDocumentId = "entrega" | "inspeccion" | "sst" | "re20" | "mantencion" | "mantencion_ot" | "mantencion_informe" | "mantencion_historial"
 
 export interface PrintDocumentSpec {
   id: PrintDocumentId
@@ -80,6 +80,13 @@ export const PRINT_DOCUMENT_SPECS: Record<PrintDocumentId, PrintDocumentSpec> = 
   mantencion_informe: {
     id: "mantencion_informe",
     path: () => "/mantencion/informe",
+    waitUntil: "domcontentloaded",
+    waitForImages: false,
+  },
+  /** Historial de mantenciones de un equipo (completo o resumen, en `?vista=`). Cambia con cada trabajo: no se archiva. */
+  mantencion_historial: {
+    id: "mantencion_historial",
+    path: (id) => `/mantencion/equipos/${encodeURIComponent(id)}/historial/print`,
     waitUntil: "domcontentloaded",
     waitForImages: false,
   },

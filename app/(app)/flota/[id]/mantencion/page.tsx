@@ -264,6 +264,8 @@ export default async function EquipmentDetailPage({
       openPlan={query.editar === "plan" && edit !== null}
       canSeeSchedules={can(session, "mant:schedules:manage")}
       canExport={can(session, "mant:export")}
+      // El PDF del historial imprime la línea de tiempo: pide además leerla (la ruta lo vuelve a exigir).
+      canExportPdf={can(session, "mant:export") && canSeeHistory}
       justCreated={justCreated}
       newOrder={newOrder}
       header={header}
