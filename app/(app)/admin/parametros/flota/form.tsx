@@ -83,11 +83,11 @@ export function FleetReportSettingsForm({
   const [sections, setSections] = useState<FleetReportSections>(initialSections)
   const [adding, setAdding] = useState("")
 
-  const [state, formAction, , fieldError] = useFormAction<ActionState>(
+  const [state, formAction, , fieldError, justSucceeded] = useFormAction<ActionState>(
     async (prev, formData) => {
       const result = await saveFleetReportSettingsAction(prev, formData)
-      if (result.ok) toast.success(result.message ?? "Parámetros guardados")
-      else if (result.message && !result.fieldErrors) toast.error(result.message)
+      // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
+      if (!result.ok && result.message && !result.fieldErrors) toast.error(result.message)
       return result
     },
     { keep: thresholdSpecs.map((spec) => spec.key) },
@@ -260,7 +260,7 @@ export function FleetReportSettingsForm({
       </Card>
 
       <div className="flex justify-end xl:col-start-1 xl:self-start">
-        <SubmitButton label="Guardar parámetros" loadingLabel="Guardando..." />
+        <SubmitButton label="Guardar parámetros" loadingLabel="Guardando..." done={justSucceeded} />
       </div>
     </form>
   )

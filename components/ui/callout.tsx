@@ -49,6 +49,8 @@ export function Callout({ tone = "warning", role = "status", icon, title, childr
   return (
     <div
       id={id}
+      // `data-callout`: aparece con un fundido (`@starting-style` en `globals.css`, DESIGN.md § Motion).
+      data-callout=""
       role={role === "none" ? undefined : role}
       className={cn("rounded-[var(--radius-lg)] border p-3 text-sm", TONE_CLASS[tone], className)}
     >

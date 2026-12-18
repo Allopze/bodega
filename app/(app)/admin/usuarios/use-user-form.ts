@@ -35,7 +35,6 @@ export interface UseUserFormReturn {
   state: ActionState
   formAction: (payload: FormData) => void
   pending: PendingInvite | null
-  copied: boolean
   selection: {
     selectedRoles: string[]
     selectedPermissions: string[]
@@ -53,7 +52,6 @@ export interface UseUserFormReturn {
   toggleWorksite: (id: string) => void
   setPrimary: (id: string) => void
   setWorker: (id: string) => void
-  copyInvite: () => Promise<void>
   dismissPending: () => void
   dismissPendingAndClose: () => void
   handleOpenChange: (v: boolean) => void
@@ -66,7 +64,6 @@ export function useUserForm({ editUser, onClose, allRoles, allPermissions, allWo
   const [state, formAction] = useActionState<ActionState, FormData>(action, INITIAL_STATE)
   const lastSeenStateRef = React.useRef<ActionState>(INITIAL_STATE)
   const [pending, setPending] = React.useState<PendingInvite | null>(null)
-  const [copied, setCopied] = React.useState(false)
 
   const [selection, updateSelection] = useReducer(
     userSelectionReducer,
@@ -130,32 +127,18 @@ export function useUserForm({ editUser, onClose, allRoles, allPermissions, allWo
     updateSelection({ type: "set-worker", workerId: id, worksiteId: worker?.worksiteId })
   }
 
-  async function copyInvite() {
-    if (!pending) return
-    try {
-      await navigator.clipboard.writeText(pending.inviteUrl)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      toast.error("No se pudo copiar al portapapeles")
-    }
-  }
-
   function dismissPending() {
     setPending(null)
-    setCopied(false)
   }
 
   function dismissPendingAndClose() {
     setPending(null)
-    setCopied(false)
     onClose()
   }
 
   function handleOpenChange(v: boolean) {
     if (!v) {
       setPending(null)
-      setCopied(false)
       onClose()
     }
   }
@@ -184,7 +167,6 @@ export function useUserForm({ editUser, onClose, allRoles, allPermissions, allWo
     state,
     formAction,
     pending,
-    copied,
     selection: { selectedRoles, selectedPermissions, selectedWsIds, primaryWorksiteId, workerId },
     groupedPermissions: groupped,
     directPermissionLabel,
@@ -196,7 +178,6 @@ export function useUserForm({ editUser, onClose, allRoles, allPermissions, allWo
     toggleWorksite,
     setPrimary,
     setWorker,
-    copyInvite,
     dismissPending,
     dismissPendingAndClose,
     handleOpenChange,

@@ -7,6 +7,7 @@ import { MobileDrawer } from "./mobile-drawer"
 import { TopBar } from "./top-bar"
 import { ShellHeaderProvider } from "./header-context"
 import { AppVisitTracker } from "./app-visit-tracker"
+import { PageTransition } from "./page-transition"
 
 const CommandPalette = React.lazy(() =>
   import("./command-palette").then((m) => ({ default: m.CommandPalette }))
@@ -151,7 +152,7 @@ const AppShellInner = React.memo(function AppShellInner({ session, worksiteName,
                   El `id` y el `tabIndex` viajan con él: el skip link apunta a
                   `#main-content` y ahora aterriza DESPUÉS del banner, que es lo
                   que un skip link promete y antes no cumplía. */}
-              <main id="main-content" tabIndex={-1}>{children}</main>
+              <main id="main-content" tabIndex={-1}><PageTransition>{children}</PageTransition></main>
             </div>
           </div>
         </ShellHeaderProvider>
@@ -181,5 +182,10 @@ const AppShellInner = React.memo(function AppShellInner({ session, worksiteName,
  * `lib/__tests__/client-memo-boundary.test.ts`.
  */
 export function AppShell(props: AppShellProps) {
+  // Desde aquí, lo que se monta es nuevo: un error o un aviso que aparece se funde
+  // (`:root[data-motion-ready]` en globals.css). Lo que ya venía en la carga inicial no.
+  React.useEffect(() => {
+    document.documentElement.dataset.motionReady = ""
+  }, [])
   return <AppShellInner {...props} />
 }

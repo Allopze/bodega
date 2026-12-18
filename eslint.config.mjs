@@ -1,6 +1,7 @@
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
+import { builtinRules } from "eslint/use-at-your-own-risk";
 
 // ── Architecture freeze rules ──────────────────────────────────────────────
 // The live business logic is in lib/ and app/. The old modular migration
@@ -9,6 +10,27 @@ import nextTs from "eslint-config-next/typescript";
 //
 // These rules prevent importing stale code from the frozen module scaffolding.
 // See AGENTS.md and modules/README.md for context.
+
+// ── Copias de `no-restricted-imports` con nombre propio ─────────────────────
+// En flat config, dos bloques que configuran la MISMA regla para el mismo archivo no se
+// suman: el último reemplaza al anterior. El bloque de `node:path` (storage) anulaba así,
+// sin aviso, las restricciones del design system (sonner, form-kit, modules/*, core/) en
+// todo app/, components/ y lib/ (`eslint --print-config` lo mostraba, 2026-12-18). Cada
+// familia de restricciones usa su propia copia de la regla y ya no se pisan.
+const restrictedImportsRule = builtinRules.get("no-restricted-imports");
+
+// Patrones al estilo .gitignore: uno sin barra («motion») calza con cualquier segmento y
+// atraparía `@/lib/motion`; por eso el paquete raíz va con regex anclada.
+const MOTION_IMPORT_RESTRICTION = {
+  regex: "^(motion|framer-motion)(/.*)?$",
+  message:
+    "[motion] Sin librerías de animación por JS: anima con CSS y los tokens --duration-*/--ease-*, o con Element.animate y MOTION_MS de @/lib/motion (DESIGN.md § Motion).",
+};
+const AUTO_ANIMATE_IMPORT_RESTRICTION = {
+  regex: "^@formkit/auto-animate(/.*)?$",
+  message:
+    "[motion] Usa useListMotion de @/lib/hooks/use-list-motion: fija la duración y la curva de los tokens. Nunca en DataTable ni en listas largas (DESIGN.md § Motion).",
+};
 
 /** Regla ESLint custom: detecta .orderBy(sql`alias desc`) donde el "alias"
  *  no existe en el SQL generado porque Drizzle no alía los sql`...` fragments.
@@ -502,6 +524,8 @@ const eslintConfig = defineConfig([
           "ui-type-scale-measure": uiTypeScaleMeasure,
           "no-string-kpi-value": noStringKpiValue,
           "no-utc-today-variable": noUtcTodayVariable,
+          "design-system-imports": restrictedImportsRule,
+          "motion-imports": restrictedImportsRule,
         },
       },
     },
@@ -616,7 +640,7 @@ const eslintConfig = defineConfig([
     files: ["app/**/*.{ts,tsx}", "components/**/*.{ts,tsx}", "lib/**/*.{ts,tsx}"],
     ignores: ["lib/toast.ts", "app/(app)/layout.tsx", "app/(public)/layout.tsx"],
     rules: {
-      "no-restricted-imports": [
+      "local/design-system-imports": [
         "error",
         {
           patterns: [
@@ -652,6 +676,20 @@ const eslintConfig = defineConfig([
         },
       ],
     },
+  },
+  // ── Movimiento: CSS y tokens, sin librerías de animación (DESIGN.md § Motion) ──
+  // Motion/framer-motion no se usa (se probó en la app del mecánico: ~60 kB por un gesto).
+  // AutoAnimate sólo a través de `useListMotion`, que fija la duración y la curva de los tokens.
+  {
+    files: ["app/**/*.{ts,tsx}", "components/**/*.{ts,tsx}", "lib/**/*.{ts,tsx}"],
+    ignores: ["lib/hooks/use-list-motion.ts"],
+    rules: {
+      "local/motion-imports": ["error", { patterns: [MOTION_IMPORT_RESTRICTION, AUTO_ANIMATE_IMPORT_RESTRICTION] }],
+    },
+  },
+  {
+    files: ["lib/hooks/use-list-motion.ts"],
+    rules: { "local/motion-imports": ["error", { patterns: [MOTION_IMPORT_RESTRICTION] }] },
   },
   // ── La ruta de un archivo almacenado se arma en un solo lugar ─────────────
   // Turbopack evalúa `path.join` como patrón de archivo y traza todo lo que calce;

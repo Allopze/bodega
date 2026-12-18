@@ -1,7 +1,8 @@
 "use client"
 
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react"
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react"
 import { createPortal } from "react-dom"
+import { MOTION_EASE, MOTION_MS, prefersReducedMotion } from "@/lib/motion"
 import { IconChevronLeft } from "./icons"
 import { FieldError } from "./ui"
 
@@ -178,7 +179,8 @@ function useModalBehavior(panel: RefObject<HTMLElement | null>, onClose: () => v
     content?.setAttribute("inert", "")
     const node = panel.current
     // El «Cerrar» de la cabecera no es el primer foco: la hoja abre en su contenido (UI-APP-24).
-    if (node) (initialFocus?.current ?? focusables(node).find((el) => !el.classList.contains("sheet-close")) ?? focusables(node)[0] ?? node).focus()
+    // `preventScroll`: la hoja entra desplazándose desde abajo y enfocar un campo que aún está fuera de pantalla no debe arrastrar la vista tras él.
+    if (node) (initialFocus?.current ?? focusables(node).find((el) => !el.classList.contains("sheet-close")) ?? focusables(node)[0] ?? node).focus({ preventScroll: true })
 
     const onKey = (event: KeyboardEvent) => {
       if (modalStack[modalStack.length - 1] !== self) return
@@ -394,10 +396,152 @@ export function useSheetDirty(dirty: boolean) {
   }, [key, dirty, setDirty])
 }
 
-/** Hoja inferior: para tareas cortas que no justifican cambiar de pantalla. */
+/** Color del fondo de la hoja (el mismo de `.sheetbg` en mant-app.css) y su versión transparente, para fundirlo al cerrar. */
+const SCRIM_ON = "rgba(29, 29, 27, 0.45)"
+const SCRIM_OFF = "rgba(29, 29, 27, 0)"
+/** Soltar la hoja pasada esta fracción de su alto, o con más velocidad que esta (px/s), la cierra; si no, vuelve a su sitio. */
+const DRAG_CLOSE_FRACTION = 0.25
+const DRAG_CLOSE_VELOCITY = 500
+/** La velocidad de soltado se mide sobre lo que se movió el puntero en este último tramo (ms): quien frena antes de soltar no cierra por velocidad. */
+const DRAG_VELOCITY_WINDOW_MS = 100
+/** Lo que el puntero tiene que moverse (px) para que un toque en la cabecera pase a ser un arrastre. */
+const DRAG_THRESHOLD = 4
+/** Hacia arriba la hoja casi no cede: sigue al dedo un 4 % y nunca sube más de 6 px. */
+const DRAG_UP_RESISTANCE = 0.04
+const DRAG_UP_MAX = 6
+/** Tras soltar un arrastre, cuánto tiempo (ms) el fondo ignora el `click` que el navegador pueda disparar al soltar. */
+const DRAG_CLICK_GUARD_MS = 60
+
+interface DragSession {
+  pointerId: number
+  startY: number
+  /** `false` mientras el puntero no haya superado `DRAG_THRESHOLD`: un toque sobre la cabecera no es un arrastre. */
+  active: boolean
+  /** Posiciones recientes, para la velocidad al soltar. */
+  samples: { t: number; y: number }[]
+}
+
+/**
+ * Arrastrar la hoja hacia abajo para cerrarla, sin librerías: eventos de puntero sobre la cabecera y `translateY` directo en la hoja
+ * (WAAPI para la vuelta). Va sólo en la cabecera (`.sheet-head`, con su asa): el contenido sigue desplazando con normalidad. Un toque
+ * en un botón de la cabecera («Cerrar», «‹ Volver») no lo inicia. El arrastre lo mueve el dedo, así que sigue con movimiento
+ * reducido; lo que ese ajuste quita es la animación de la vuelta.
+ *
+ * `offsetRef` es el desplazamiento actual de la hoja (px): lo lee `animateClose` para que la bajada parta de donde la soltaron.
+ */
+function useSheetDrag({ panelRef, offsetRef, closingRef, dirtyRef, requestClose }: {
+  panelRef: RefObject<HTMLElement | null>
+  offsetRef: RefObject<number>
+  closingRef: RefObject<boolean>
+  dirtyRef: RefObject<boolean>
+  requestClose: () => void
+}) {
+  const session = useRef<DragSession | null>(null)
+  const returning = useRef<Animation | null>(null)
+  /** Verdadero desde que el arrastre empieza hasta un instante después de soltar: el fondo no atiende el `click` espurio. */
+  const dragging = useRef(false)
+
+  /** Devuelve la hoja a su sitio: sin animación (movimiento reducido, o sin Web Animations) de golpe; con ella, en `MOTION_MS.default`. */
+  const settle = () => {
+    const node = panelRef.current
+    const from = offsetRef.current
+    offsetRef.current = 0
+    if (!node) return
+    node.style.transform = ""
+    if (from === 0 || prefersReducedMotion() || typeof node.animate !== "function") return
+    returning.current = node.animate([{ transform: `translateY(${from}px)` }, { transform: "translateY(0)" }], { duration: MOTION_MS.default, easing: MOTION_EASE.out })
+  }
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+    if (closingRef.current || session.current) return
+    if (event.isPrimary === false || (event.pointerType === "mouse" && event.button !== 0)) return
+    if (event.target instanceof Element && event.target.closest("button, a, input, select, textarea")) return
+    // Si todavía volvía de un arrastre anterior, se agarra desde su sitio de reposo (la vuelta dura 180 ms).
+    returning.current?.cancel()
+    returning.current = null
+    session.current = { pointerId: event.pointerId, startY: event.clientY, active: false, samples: [{ t: performance.now(), y: event.clientY }] }
+    // Con la captura, los `pointermove`/`pointerup` siguen llegando a la cabecera aunque el puntero se salga de ella. jsdom no la trae.
+    try {
+      if (typeof event.currentTarget.setPointerCapture === "function") event.currentTarget.setPointerCapture(event.pointerId)
+    } catch {
+      // El puntero ya no estaba activo: el arrastre sigue con los eventos que lleguen.
+    }
+  }
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+    const current = session.current
+    if (!current || current.pointerId !== event.pointerId || closingRef.current) return
+    const now = performance.now()
+    current.samples.push({ t: now, y: event.clientY })
+    while (current.samples.length > 2 && now - (current.samples[0]?.t ?? now) > 2 * DRAG_VELOCITY_WINDOW_MS) current.samples.shift()
+    const dy = event.clientY - current.startY
+    if (!current.active) {
+      if (Math.abs(dy) < DRAG_THRESHOLD) return
+      current.active = true
+      dragging.current = true
+    }
+    const next = dy >= 0 ? dy : Math.max(dy * DRAG_UP_RESISTANCE, -DRAG_UP_MAX)
+    offsetRef.current = next
+    if (panelRef.current) panelRef.current.style.transform = `translateY(${next}px)`
+  }
+
+  const end = (event: ReactPointerEvent<HTMLElement>, cancelled: boolean) => {
+    const current = session.current
+    if (!current || current.pointerId !== event.pointerId) return
+    session.current = null
+    if (!current.active) return
+    setTimeout(() => { dragging.current = false }, DRAG_CLICK_GUARD_MS)
+    if (closingRef.current) return
+    if (cancelled) { settle(); return }
+    const now = performance.now()
+    const recent = current.samples.filter((sample) => now - sample.t <= DRAG_VELOCITY_WINDOW_MS)
+    const first = recent[0]
+    const last = current.samples[current.samples.length - 1]
+    const velocity = first && last && recent.length >= 2 && last.t > first.t ? ((last.y - first.y) / (last.t - first.t)) * 1000 : 0
+    const distance = (last?.y ?? current.startY) - current.startY
+    const height = panelRef.current?.offsetHeight ?? 0
+    if (distance > height * DRAG_CLOSE_FRACTION || velocity > DRAG_CLOSE_VELOCITY) {
+      // Con cambios sin guardar la hoja vuelve a su sitio y `requestClose` pregunta antes de bajarla.
+      if (dirtyRef.current) settle()
+      requestClose()
+    } else settle()
+  }
+
+  return {
+    dragging,
+    handlers: {
+      onPointerDown,
+      onPointerMove,
+      onPointerUp: (event: ReactPointerEvent<HTMLElement>) => end(event, false),
+      onPointerCancel: (event: ReactPointerEvent<HTMLElement>) => end(event, true),
+      // Si el navegador quita la captura sin soltar (la cabecera se desmontó, otra captura), es una cancelación; tras un `pointerup`
+      // normal la sesión ya está cerrada y esto no hace nada.
+      onLostPointerCapture: (event: ReactPointerEvent<HTMLElement>) => end(event, true),
+    },
+  }
+}
+
+/**
+ * Hoja inferior: para tareas cortas que no justifican cambiar de pantalla.
+ *
+ * Entra subiendo (CSS, mant-app.css) y sale bajando: tras confirmar los cambios sin guardar, anima la bajada y recién entonces llama a
+ * `onClose`. Se cierra también arrastrando la cabecera hacia abajo (`useSheetDrag`). Con movimiento reducido, o sin Web
+ * Animations, `onClose` llega de inmediato. Si quien la abrió la desmonta por su cuenta, esa salida no se anima.
+ */
 export function Sheet({ title, children, onClose, back, initialFocus, stable = false, dirty = false, footer }: SheetProps) {
   const titleId = useId()
   const panel = useRef<HTMLDivElement>(null)
+  const scrim = useRef<HTMLDivElement>(null)
+  /** Cuánto está desplazada la hoja hacia abajo (px): 0 en reposo, lo que lleva el arrastre mientras se la agarra. */
+  const offset = useRef(0)
+  const closing = useRef(false)
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
+  const onCloseRef = useRef(onClose)
+  useEffect(() => { onCloseRef.current = onClose })
   const [registered, setRegistered] = useState<ReadonlySet<string>>(() => new Set())
   const [asking, setAsking] = useState(false)
   const pending = useRef<(() => void) | null>(null)
@@ -415,14 +559,53 @@ export function Sheet({ title, children, onClose, back, initialFocus, stable = f
   }, [])
   const dirtyRef = useRef(isDirty)
   useEffect(() => { dirtyRef.current = isDirty })
+  /**
+   * Baja la hoja y, al terminar, llama al `onClose` de quien la abrió. El fondo se funde en paralelo. Sin movimiento (reducido, o sin
+   * `Element.animate`, como en jsdom) llama de inmediato. Nunca se queda esperando: un temporizador cierra aunque la animación no
+   * termine (pestaña en segundo plano), y si quien la abrió no la desmonta la hoja vuelve a su sitio.
+   */
+  const animateClose = useCallback(() => {
+    if (closing.current) return
+    const node = panel.current
+    const bg = scrim.current
+    const finish = () => { if (alive.current) onCloseRef.current() }
+    if (!node || !bg || prefersReducedMotion() || typeof node.animate !== "function") { finish(); return }
+    closing.current = true
+    const timing: KeyframeAnimationOptions = { duration: MOTION_MS.slow, easing: MOTION_EASE.drawer, fill: "forwards" }
+    const animations = [
+      bg.animate([{ backgroundColor: SCRIM_ON }, { backgroundColor: SCRIM_OFF }], timing),
+      // Si venía arrastrada, la bajada parte de donde la soltaron.
+      node.animate([{ transform: `translateY(${offset.current}px)` }, { transform: "translateY(100%)" }], timing),
+    ]
+    // Lo que aún no se cerró no atiende toques: el segundo toque al fondo o a «Cerrar» no debe llamar dos veces.
+    bg.style.pointerEvents = "none"
+    let done = false
+    const end = () => {
+      if (done) return
+      done = true
+      finish()
+      setTimeout(() => {
+        if (!alive.current) return
+        animations.forEach((animation) => animation.cancel())
+        bg.style.pointerEvents = ""
+        offset.current = 0
+        node.style.transform = ""
+        closing.current = false
+      }, 150)
+    }
+    animations[1]?.finished.then(end, end)
+    setTimeout(end, MOTION_MS.slow + 150)
+  }, [])
   const confirmThen = useCallback((action: () => void) => {
     // Con la pregunta ya abierta no se encadena otra: la responde el diálogo.
     if (pending.current) return
-    if (!dirtyRef.current) { action(); return }
-    pending.current = action
+    // Los botones de dentro de la hoja que cierran con `confirmThen(onClose)` (Cancelar, etc.) animan igual que «Cerrar».
+    const run = action === onCloseRef.current ? animateClose : action
+    if (!dirtyRef.current) { run(); return }
+    pending.current = run
     trigger.current = document.activeElement instanceof HTMLElement && panel.current?.contains(document.activeElement) ? document.activeElement : null
     setAsking(true)
-  }, [])
+  }, [animateClose])
   const keepEditing = useCallback(() => {
     pending.current = null
     setAsking(false)
@@ -436,7 +619,7 @@ export function Sheet({ title, children, onClose, back, initialFocus, stable = f
     action?.()
   }, [])
   const guard = useMemo(() => ({ setDirty, confirmThen }), [setDirty, confirmThen])
-  const requestClose = useCallback(() => confirmThen(onClose), [confirmThen, onClose])
+  const requestClose = useCallback(() => confirmThen(animateClose), [confirmThen, animateClose])
   const backRef = useRef(back)
   useEffect(() => { backRef.current = back })
   // «Atrás» con cambios sin guardar: la pregunta sale y la hoja se queda abierta debajo (UI-APP-2). Con una vista interna
@@ -448,13 +631,16 @@ export function Sheet({ title, children, onClose, back, initialFocus, stable = f
     return dirtyNow
   }, [requestClose])
 
+  const drag = useSheetDrag({ panelRef: panel, offsetRef: offset, closingRef: closing, dirtyRef, requestClose })
+
   useModalBehavior(panel, requestClose, initialFocus, backFromHistory)
   return (
     <Portal>
-      <div className="sheetbg" inert={asking ? true : undefined} onClick={(event) => { if (event.target === event.currentTarget) requestClose() }}>
+      <div ref={scrim} className="sheetbg" inert={asking ? true : undefined} onClick={(event) => { if (event.target === event.currentTarget && !drag.dragging.current) requestClose() }}>
         <div ref={panel} className={["sheet", stable ? "sheet-stable" : "", footer ? "has-foot" : ""].filter(Boolean).join(" ")} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
           {/* Cabecera fija (`.sheet-head` es sticky): «Cerrar» y «‹ Volver» quedan a la vista aunque la hoja se desplace. */}
-          <div className="sheet-head">
+          <div className="sheet-head" {...drag.handlers}>
+            <span className="sheet-grip" aria-hidden="true" />
             <div style={{ minWidth: 0 }}>
               {back ? <button type="button" className="sheet-back" onClick={back.onClick}><IconChevronLeft />{back.label}</button> : null}
               <h2 className="h2" id={titleId} style={{ fontSize: 22 }}>{title}</h2>

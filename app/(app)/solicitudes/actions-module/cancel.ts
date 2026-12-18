@@ -13,6 +13,7 @@ import { canBuyPartsNoteLines } from "@/lib/requests/request-service-module/link
 import { notifyAfterCommit } from "@/lib/services/notification-create"
 import { notifyPartsNoteRequestCancelled } from "@/lib/services/mantencion/parts-notes/notifications"
 import { safeActionMessage } from "@/lib/action-error"
+import { withHighlight } from "@/lib/navigation/highlight-param"
 
 const REVALIDATE = "/solicitudes"
 
@@ -64,5 +65,6 @@ export async function cancelRequest(_prev: ActionState, formData: FormData): Pro
   }
 
   revalidateOperationalViews([REVALIDATE, `${REVALIDATE}/${requestId}`, "/mantencion/notas-pedido"])
-  redirect(REVALIDATE)
+  // La lista llega con la solicitud cancelada resaltada (`?resaltar=`): «aquí quedó».
+  redirect(withHighlight(REVALIDATE, requestId))
 }

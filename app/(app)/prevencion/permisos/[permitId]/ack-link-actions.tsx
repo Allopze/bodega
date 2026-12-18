@@ -1,10 +1,10 @@
 "use client"
 
 import * as React from "react"
-import { Copy, WhatsappLogo } from "@phosphor-icons/react"
+import { WhatsappLogo } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
+import { CopyButton } from "@/components/ui/copy-button"
 import { PublicFormQrDialog, type PublicFormQrOption } from "@/components/public-access/public-form-qr-dialog"
-import { toast } from "@/lib/toast"
 
 /**
  * F20: el supervisor entrega el enlace de acuse en dos toques —copiar o
@@ -20,21 +20,11 @@ export function AckLinkActions({ path, workerName, permitCode }: { path: string;
     ? [{ id: "acuse", label: workerName, url, pdfTitle: `Acuse del permiso ${permitCode}`, pdfFileName: `acuse-${permitCode}-qr.pdf` }]
     : [], [url, workerName, permitCode])
 
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(url)
-      toast.success("Enlace copiado")
-    } catch {
-      toast.error("No se pudo copiar el enlace")
-    }
-  }
   const whatsapp = `https://wa.me/?text=${encodeURIComponent(`Permiso ${permitCode}: lee el AST y confirma aquí, ${workerName}: ${url}`)}`
 
   return (
     <div className="mt-1 flex flex-wrap items-center gap-2">
-      <Button type="button" size="sm" variant="secondary" className="min-h-11 sm:min-h-0" disabled={!url} onClick={copy}>
-        <Copy size={15} />Copiar enlace
-      </Button>
+      <CopyButton value={url} label="Copiar enlace" copiedLabel="Enlace copiado" errorMessage="No se pudo copiar el enlace" className="min-h-11 sm:min-h-0" />
       <Button asChild size="sm" variant="secondary" className="min-h-11 sm:min-h-0">
         <a href={url ? whatsapp : undefined} target="_blank" rel="noreferrer" aria-disabled={!url}>
           <WhatsappLogo size={15} />WhatsApp

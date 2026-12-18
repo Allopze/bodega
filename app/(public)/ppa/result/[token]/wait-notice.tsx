@@ -13,8 +13,9 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
-import { ArrowClockwise, Copy } from "@phosphor-icons/react"
+import { ArrowClockwise } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
+import { CopyButton } from "@/components/ui/copy-button"
 import { useOnlineStatus } from "@/lib/pwa/use-online-status"
 import { formatDateTime } from "@/lib/utils"
 
@@ -24,20 +25,14 @@ export function ResultWaitNotice() {
   const [refreshing, startRefresh] = React.useTransition()
   const [checkedAt, setCheckedAt] = React.useState<string | null>(null)
   const [copied, setCopied] = React.useState<boolean | null>(null)
+  // La dirección de ESTA página: sólo existe en el navegador (el render del servidor no la conoce).
+  const [href, setHref] = React.useState("")
+  React.useEffect(() => { setHref(window.location.href) }, [])
 
   function refresh() {
     setCopied(null)
     setCheckedAt(formatDateTime(new Date()))
     startRefresh(() => router.refresh())
-  }
-
-  async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(window.location.href)
-      setCopied(true)
-    } catch {
-      setCopied(false)
-    }
   }
 
   /*
@@ -69,10 +64,18 @@ export function ResultWaitNotice() {
           {!refreshing && <ArrowClockwise size={16} aria-hidden />}
           Actualizar
         </Button>
-        <Button type="button" variant="secondary" onClick={copyLink}>
-          <Copy size={16} aria-hidden />
-          Copiar enlace
-        </Button>
+        {/*
+          * El botón confirma con su check, pero el texto de abajo se queda: dice qué hacer con el enlace
+          * y, si el navegador no deja copiar, da otra salida. Por eso `onError` (sin toast): el aviso
+          * es esa línea, en la que no compiten dos mensajes.
+          */}
+        <CopyButton
+          value={href}
+          label="Copiar enlace"
+          size="default"
+          onCopied={() => setCopied(true)}
+          onError={() => setCopied(false)}
+        />
       </div>
       <p role="status" className="mt-2 min-h-4 text-xs text-[var(--color-text-muted)]">{status}</p>
     </section>

@@ -596,6 +596,101 @@ strong, b {
 @keyframes bar-grow-y { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 @keyframes tick-in { from { opacity: 0; } to { opacity: 1; } }
 
+/* ─── Resaltado de fila (fase 3) ───
+   «Aquí quedó»: tras crear o editar, la lista llega con `?resaltar=<id>` y `DataTable`
+   marca la fila (o la tarjeta móvil) con `data-highlight` (`lib/navigation/highlight-param.ts`).
+   Sólo color: corre también con movimiento reducido (DESIGN.md § Motion › Movimiento
+   reducido), por eso no va dentro de `motion-safe` y usa una duración literal que el kill
+   switch global —que sólo baja los tokens `--duration-*`— no toca. 1500 ms = `HIGHLIGHT_MS`.
+   Sin `to`: el fotograma final es el fondo propio de cada elemento (transparente en la `tr`,
+   `--color-surface` en la primera celda fija de `data-sticky-col`, el de la tarjeta móvil).
+   `backwards` (no `both`): terminada la animación no queda un `transparent` que tape el hover. */
+@keyframes row-highlight {
+  from { background-color: var(--color-primary-tint); }
+}
+[data-highlight],
+[data-sticky-col="true"] [data-highlight] > :first-child {
+  animation: row-highlight 1500ms var(--ease-out) backwards;
+}
+
+/* ─── Microinteracciones compartidas (fase 3) ───
+   DESIGN.md § Motion. Todo lo de abajo lee los tokens `--duration-*` / `--ease-*`, así que el kill
+   switch de «reducir movimiento» (más abajo) lo lleva a 0 ms sin tocar nada de este bloque. */
+
+/* Indicador deslizante de la opción activa (pestañas y segmentos). `useActiveIndicator` mide la
+   opción activa y fija `--ind-x/-y/-w/-h/-radius` y `data-indicator-ready` en el contenedor; el
+   componente pone el `<span aria-hidden data-active-indicator>` (primer hijo) con su fondo y sombra.
+   La `transition` sólo existe con `data-indicator-ready`, que el hook marca tras fijar la primera
+   medida: la primera aparición no viaja, los cambios de opción deslizan. Sin el atributo
+   (servidor, antes de hidratar) el indicador no se ve y cada opción activa trae su propio fondo. */
+[data-active-indicator] {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: var(--ind-w, 0px);
+  height: var(--ind-h, 0px);
+  border-radius: var(--ind-radius, 0px);
+  transform: translate(var(--ind-x, 0px), var(--ind-y, 0px));
+  opacity: 0;
+  pointer-events: none;
+}
+[data-indicator-ready] > [data-active-indicator] {
+  opacity: 1;
+}
+/* `data-indicator-snap` lo pone el hook un instante cuando la misma opción cambia de caja (ventana,
+   etiqueta que crece): ahí el indicador la sigue sin transición, sólo desliza al cambiar de opción. */
+[data-indicator-ready]:not([data-indicator-snap]) > [data-active-indicator] {
+  transition-property: transform, width, height, border-radius;
+  transition-duration: var(--duration-default);
+  transition-timing-function: var(--ease-out);
+}
+
+/* `<details>` que se abre y se cierra con alto animado (mejora progresiva: Chromium 131+; el
+   resto abre y cierra de golpe, como siempre). `interpolate-size` deja animar `block-size` hasta
+   `auto`; `::details-content` es la caja del contenido; `content-visibility` con `allow-discrete`
+   lo mantiene visible mientras se cierra.
+   El recorte (`overflow: clip`) sólo rige mientras el alto anima: con el `<details>` abierto y en
+   reposo vuelve a `visible` (la transición de `overflow` de 0 s con retraso lo cambia al terminar
+   de abrir; al cerrar, `clip` entra de inmediato). Recortar siempre cortaría los anillos de foco
+   y las sombras de lo que toca el borde del contenido. Un `<details>` cuyo contenido sobresale de
+   su caja (un menú `position: absolute` dentro del `<details>`) se excluye con `data-no-motion`.
+   Sólo en pantalla: al imprimir no hay nada que animar. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  details:not([data-no-motion]) {
+    interpolate-size: allow-keywords;
+  }
+  details:not([data-no-motion])::details-content {
+    block-size: 0;
+    overflow: clip;
+    transition:
+      block-size var(--duration-default) var(--ease-out),
+      content-visibility var(--duration-default) allow-discrete;
+  }
+  details[open]:not([data-no-motion])::details-content {
+    block-size: auto;
+    overflow: visible;
+    transition:
+      block-size var(--duration-default) var(--ease-out),
+      content-visibility var(--duration-default) allow-discrete,
+      overflow 0s var(--duration-default) allow-discrete;
+  }
+}
+
+/* Aparición de mensajes: el error de `Field` (`data-field-error`) y `Callout` (`data-callout`)
+   entran con un fundido de `--duration-fast`, sin desplazamiento ni sacudida. Con «reducir
+   movimiento» la duración es 0 ms y aparecen de una (la opacidad no es movimiento, pero a 0 ms
+   no hay nada que ver ni que esperar).
+   Sólo después de la carga inicial (`:root[data-motion-ready]`, lo pone `AppShell` al hidratar):
+   un aviso que ya venía en la página no es un mensaje nuevo, y fundir los 343 `Callout` al
+   cargar sería parpadeo (y un contraste a medias para axe). */
+:root[data-motion-ready] :is([data-field-error], [data-callout]) {
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+@starting-style {
+  :root[data-motion-ready] :is([data-field-error], [data-callout]) {
+    opacity: 0;
+  }
+}
+
 /* ─── Reduced motion (kill switch global) ──
    WCAG 2.3.3. El switch mata movimiento, no señal: las animaciones de los
    `animate-in`/`animate-out` y las transiciones de presión se completan en
@@ -675,4 +770,58 @@ strong, b {
   --mant-green: #27894d;
   --mant-orange: #f39200;
   --mant-orange-edge: #b35c00;
+}
+
+/* ─── Transiciones de página (`<ViewTransition>`, fase 5) ───────────────────
+   `PageTransition` (components/layout/page-transition.tsx) envuelve el contenido de
+   `<main>` y sólo anima cuando la navegación trae un tipo (`lib/navigation/transition-types.ts`).
+   La raíz queda sin nombre: sin esto el navegador funde la página ENTERA (menú lateral y
+   TopBar incluidos) en cada transición; así sólo se mueve el contenido.
+   Duraciones: la salida es corta para no competir con lo que llega; la entrada no pasa de
+   `--duration-slow` en total. Desplazamiento de 24 px: dice la dirección sin obligar a
+   seguir un bloque que cruza la pantalla. */
+:root { view-transition-name: none; }
+
+/* Clics durante la transición: que lleguen a la página viva, no a la capa del overlay. */
+::view-transition { pointer-events: none; }
+
+@keyframes vt-fade-in  { from { opacity: 0; } }
+@keyframes vt-fade-out { to   { opacity: 0; } }
+@keyframes vt-slide-from { from { translate: var(--vt-offset) 0; } }
+@keyframes vt-slide-to   { to   { translate: var(--vt-offset) 0; } }
+
+::view-transition-group(.pagina-fundido),
+::view-transition-group(.pagina-avanzar),
+::view-transition-group(.pagina-volver) {
+  animation-duration: var(--duration-slow);
+}
+
+::view-transition-old(.pagina-fundido) { animation: vt-fade-out var(--duration-fast) var(--ease-out) both; }
+::view-transition-new(.pagina-fundido) { animation: vt-fade-in var(--duration-default) var(--ease-out) both; }
+
+::view-transition-old(.pagina-avanzar) {
+  --vt-offset: -24px;
+  animation: vt-fade-out var(--duration-fast) var(--ease-out) both, vt-slide-to var(--duration-fast) var(--ease-out) both;
+}
+::view-transition-new(.pagina-avanzar) {
+  --vt-offset: 24px;
+  animation: vt-fade-in var(--duration-slow) var(--ease-out) both, vt-slide-from var(--duration-slow) var(--ease-out) both;
+}
+::view-transition-old(.pagina-volver) {
+  --vt-offset: 24px;
+  animation: vt-fade-out var(--duration-fast) var(--ease-out) both, vt-slide-to var(--duration-fast) var(--ease-out) both;
+}
+::view-transition-new(.pagina-volver) {
+  --vt-offset: -24px;
+  animation: vt-fade-in var(--duration-slow) var(--ease-out) both, vt-slide-from var(--duration-slow) var(--ease-out) both;
+}
+
+/* Movimiento reducido: el contenido cambia de una vez (el kill switch global no alcanza a
+   los pseudo-elementos de la transición, que no heredan de `*`). */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
 }

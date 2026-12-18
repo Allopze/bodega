@@ -111,7 +111,9 @@
 .camera.busy { border-style: solid; color: var(--gr); cursor: progress; }
 /* La foto se ve ENTERA: el sello con fecha y patente va en la franja de abajo y un recorte («cover») lo cortaba.
    El tope de alto sólo actúa con fotos verticales muy altas; entonces sobran franjas a los lados, nunca se recorta. */
-.ph { width: 100%; height: auto; max-height: min(62vh, 480px); object-fit: contain; border-radius: 8px; display: block; background: #dfe4e1; }
+.ph { width: 100%; height: auto; max-height: min(62vh, 480px); object-fit: contain; border-radius: 8px; display: block; background: #dfe4e1; transition: opacity var(--duration-default) var(--ease-out); }
+/* La miniatura espera su `onLoad` (photo-slot.tsx) y entonces se funde: no aparece de golpe sobre el espacio vacío. */
+.ph.wait { opacity: 0; }
 .phrow { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
 /* Las fotos de la correctiva van a todo el ancho, como las de la preventiva (antes eran dos columnas recortadas). */
 .phgrid { display: flex; flex-direction: column; gap: 12px; }
@@ -136,15 +138,37 @@
 .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; font-size: 15px; }
 .trio strong { font: 600 22px/1 var(--ft); display: block; margin-bottom: 2px; }
 .saved { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; gap: 14px; overflow: auto; }
-.saved .circ { width: 84px; height: 84px; border-radius: 50%; background: var(--gi); color: #fff; display: flex; align-items: center; justify-content: center; }
+.saved .circ { width: 84px; height: 84px; border-radius: 50%; background: var(--gi); color: #fff; display: flex; align-items: center; justify-content: center; transition: background-color var(--duration-default) var(--ease-out), color var(--duration-default) var(--ease-out); }
+/* El check mide 1 con `pathLength` (icons.tsx): el trazo «1 2» lo muestra entero con desplazamiento 0 y vacío con 1 (el hueco de 2
+   cubre todo el trazo, sin el punto que un trazo de largo cero dejaría con los extremos redondeados). */
+.saved .circ .chk { stroke-dasharray: 1 2; }
 .saved .circ.pend { background: var(--am); color: var(--ink); }
 .saved .circ.rej { background: var(--err); color: #fff; }
+@media (prefers-reduced-motion: no-preference) {
+  /* Pasó de pendiente a enviado con la pantalla abierta: el ícono nuevo se funde (`.arrived`, done-screen.tsx). El check se dibuja siempre
+     que aparece: es la respuesta a «¿se guardó?» y la excepción de más de 300 ms de DESIGN.md § Motion. */
+  .saved .circ.arrived svg { animation: mant-in var(--duration-default) var(--ease-out); }
+  .saved .circ .chk { animation: mant-draw 400ms var(--ease-out) 60ms backwards; }
+}
+@keyframes mant-draw { from { stroke-dashoffset: 1; } }
 .saved p { margin: 0; font-size: 16px; line-height: 1.4; max-width: 320px; }
 
 /* Cuentas y PIN */
 .pindots { display: flex; justify-content: center; gap: 16px; padding: 8px 0; }
-.pindots span { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--ink); }
+.pindots span { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--ink); transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out); }
 .pindots span.on { background: var(--ink); }
+/* PIN rechazado: los cuatro puntos en rojo hasta que se teclea de nuevo. `.err` ya existe como mensaje de error (mant-app.css) y trae
+   margen y flex propios: aquí se anulan para que los puntos no salten al aparecer el error. */
+.pindots.err { margin-top: 0; gap: 16px; }
+.pindots.err span { background: var(--err); border-color: var(--err); }
+@media (prefers-reduced-motion: no-preference) {
+  /* Sacudida de 4 px, 160 ms ×2 (DESIGN.md § Motion › Entrada rechazada). `.b` repite la misma animación con otro nombre: así una
+     segunda falla seguida reinicia la sacudida sin remontar el teclado (ver pin-pad.tsx). Bajo `reduce` queda sólo el color. */
+  .pindots.err { animation: mant-shake 160ms var(--ease-in-out) 2; }
+  .pindots.err.b { animation-name: mant-shake-b; }
+}
+@keyframes mant-shake { 0%, 100% { transform: translateX(0); } 33% { transform: translateX(-4px); } 66% { transform: translateX(4px); } }
+@keyframes mant-shake-b { 0%, 100% { transform: translateX(0); } 33% { transform: translateX(-4px); } 66% { transform: translateX(4px); } }
 .pinpad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; max-width: 320px; margin: 0 auto; width: 100%; }
 .pinpad button { min-height: 60px; border-radius: 10px; border: 1.5px solid var(--mu); background: #fff; font: 600 26px var(--ft); display: flex; align-items: center; justify-content: center; }
 .pinpad button.fn { font: 600 15px var(--fb); color: var(--gr); }
@@ -186,3 +210,46 @@
 .repstk-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .repstk-of { font-size: 15px; color: var(--gr); }
 
+/* Pasos del registro (flow-screen.tsx): el paso nuevo entra con un desplazamiento corto desde el lado hacia el que se va (derecha
+   al avanzar, izquierda al volver). El envoltorio repite el ritmo de `.body` (columna con 20 px) para que el contenido no cambie de
+   lugar. `overflow-x` evita la barra horizontal mientras el paso está 24 px corrido. Bajo `reduce` no hay animación. */
+.body { overflow-x: hidden; }
+.body > .stepin { display: flex; flex-direction: column; gap: 20px; }
+.stepin > * { flex-shrink: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .stepin.fwd { animation: mant-step-fwd var(--duration-default) var(--ease-out); }
+  .stepin.back { animation: mant-step-back var(--duration-default) var(--ease-out); }
+}
+@keyframes mant-step-fwd { from { opacity: 0; transform: translateX(24px); } }
+@keyframes mant-step-back { from { opacity: 0; transform: translateX(-24px); } }
+
+/* Respuesta al toque (DESIGN.md § Motion › Presión): al apretar, el fondo baja un paso de tono (SIEMPRE, también con movimiento
+   reducido: es la señal de que el toque se registró) y el botón se encoge a 0,97 sólo con movimiento permitido. Con guantes o a pleno sol
+   el tono solo no alcanza; el encogimiento sí se ve. `--press` es el tono de cada botón; los marcados (`aria-pressed`) y los rellenos de
+   color bajan desde su propio fondo. `:disabled` queda fuera. Este bloque va al final porque empata en especificidad con los estados
+   `aria-pressed` de más arriba y tiene que ganarles. */
+.mant :is(.bigbtn, .btnp, .btns, .dbtn, .chip, .ivchips button, .pinpad button, .ibtn, .obtn, .seg button, .tri button, .gallb, .eqrow, .duerow, .obsl, .tag, .stepper button, .condres button, .exitb, .sheet-close, .sheet-back, .acctb, .sitesb, .grph, .camera, .thumb button, .rrow, .lnk) {
+  -webkit-tap-highlight-color: transparent;
+  --press: var(--ln3);
+  transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+}
+/* Quién baja desde un relleno de color. */
+.mant :is(.btnp, .btns.pri, .dbtn.pri, .bigbtn:not(.alt), .chip[aria-pressed="true"], .seg button[aria-pressed="true"], .ivchips button[aria-pressed="true"], .tri button.r[aria-pressed="true"]) { --press: var(--gip); }
+.mant :is(.obtn, .tri button.nr[aria-pressed="true"]) { --press: var(--orp); }
+.mant .tri button.na[aria-pressed="true"] { --press: var(--grp); }
+.mant .dbtn.danger { --press: var(--errp); }
+.mant .eqrow[aria-pressed="true"] { --press: var(--gtp); }
+.mant .thumb button { --press: var(--ink); }
+.mant :is(.bigbtn, .btnp, .btns, .dbtn, .chip, .ivchips button, .pinpad button, .ibtn, .obtn, .seg button, .tri button, .gallb, .eqrow, .duerow, .obsl, .tag, .stepper button, .condres button, .exitb, .sheet-close, .sheet-back, .acctb, .sitesb, .grph, .camera:not(.busy), .thumb button, .rrow):not(:disabled):active {
+  background-color: var(--press);
+  transform: scale(var(--press-scale, 1));
+}
+/* El enlace de texto no tiene fondo que oscurecer: baja el tono del texto. */
+.mant .lnk:not(:disabled):active { color: var(--gip); }
+/* Filas anchas: un encogimiento de 0,97 movería sus bordes 9 px; ahí 0,985. Las sin borde propio (`.rrow`, `.grph`) no se encogen. */
+@media (prefers-reduced-motion: no-preference) {
+  .mant { --press-scale: .97; }
+  .mant :is(.eqrow, .duerow, .obsl, .camera) { --press-scale: .985; }
+  .mant :is(.rrow, .grph) { --press-scale: 1; }
+}
+.mant button.rrow { background: transparent; }

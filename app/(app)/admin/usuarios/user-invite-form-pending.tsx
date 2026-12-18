@@ -1,10 +1,9 @@
 "use client"
 
-import { useState } from "react"
-import { toast } from "@/lib/toast"
-import { Check, Copy, Envelope } from "@phosphor-icons/react"
+import { Envelope } from "@phosphor-icons/react"
 import { SheetHeader, SheetBody, SheetFooter, SheetTitle, SheetDescription, SheetCloseButton } from "@/components/admin/sheet"
 import { Button } from "@/components/ui/button"
+import { CopyButton } from "@/components/ui/copy-button"
 import type { PendingInvite } from "./user-invite-form.types"
 
 interface PendingInvitePanelProps {
@@ -14,18 +13,6 @@ interface PendingInvitePanelProps {
 }
 
 export function PendingInvitePanel({ pending, onCreateAnother, onClose }: PendingInvitePanelProps) {
-  const [copied, setCopied] = useState(false)
-
-  async function copyInvite() {
-    try {
-      await navigator.clipboard.writeText(pending.inviteUrl)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      toast.error("No se pudo copiar al portapapeles")
-    }
-  }
-
   return (
     <>
       <SheetHeader>
@@ -57,16 +44,7 @@ export function PendingInvitePanel({ pending, onCreateAnother, onClose }: Pendin
                 <code className="flex-1 break-all rounded-(--radius-sm) border border-(--color-border) bg-surface px-2 py-1.5 text-xs font-mono text-(--color-text)">
                   {pending.inviteUrl}
                 </code>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={copyInvite}
-                  aria-label="Copiar enlace al portapapeles"
-                >
-                  {copied ? <Check size={14} /> : <Copy size={14} />}
-                  {copied ? "Copiado" : "Copiar"}
-                </Button>
+                <CopyButton value={pending.inviteUrl} aria-label="Copiar enlace al portapapeles" />
               </div>
             </div>
           </div>

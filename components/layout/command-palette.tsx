@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils"
 import { NAV_ICONS } from "./nav-icons"
 import { flattenNavTargets, navTargetContext, type NavTarget } from "./nav-items"
 import { OPEN_COMMAND_PALETTE_EVENT, consumePendingOpen } from "./command-palette-events"
+import { startNavigationProgress } from "./navigation-progress"
+import { navTransition } from "@/lib/navigation/transition-types"
 
 function normalize(s: string) {
   return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
@@ -159,7 +161,9 @@ export function CommandPalette({ session, enabledModuleIds, disabledSubmoduleHre
   function go(target: NavTarget | undefined) {
     if (!target) return
     setOpen(false)
-    router.push(target.href)
+    // `router.push` no pasa por un clic en un enlace: la barra se arranca a mano.
+    startNavigationProgress()
+    router.push(target.href, { transitionTypes: navTransition("navegar") })
   }
 
   function onInputKey(e: React.KeyboardEvent) {

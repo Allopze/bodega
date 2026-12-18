@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { DataTable } from "@/components/ui/data-table"
 import { ExpiryStatus } from "@/components/ui/expiry-status"
 import { TableCell, TableRow } from "@/components/ui/table"
@@ -151,7 +152,7 @@ export function FleetTable({ vehicles, hasAnyVehicle, canViewCosts, canViewFuel,
             {showMeterReading && <div><dt className="text-[var(--color-text-subtle)]">Lectura (km u h)</dt><dd className="font-mono"><FleetMeterReading vehicle={vehicle} /></dd></div>}
           </dl>
           <Button asChild size="sm" variant="secondary" className="mt-3 w-full">
-            <Link href={vehicleFichaHref(vehicle.id)} aria-label={`Ver ficha de ${vehicle.code || vehicle.plate}`}>Ver ficha</Link>
+            <Link href={vehicleFichaHref(vehicle.id)} transitionTypes={navTransition("avanzar")} aria-label={`Ver ficha de ${vehicle.code || vehicle.plate}`}>Ver ficha</Link>
           </Button>
         </article>
       )}

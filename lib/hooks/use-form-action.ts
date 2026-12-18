@@ -5,6 +5,7 @@ import { unstable_rethrow } from "next/navigation"
 import { reportBoundaryError } from "@/lib/observability/sentry-client"
 import type { ActionState } from "@/lib/validation/masters"
 import { withKeptValues } from "@/lib/validation/action-values"
+import { SUCCESS_HOLD_MS } from "@/lib/motion"
 import { isOfflineFailure } from "./use-operation"
 
 /**
@@ -102,6 +103,10 @@ export function runFormActionFor<State extends FormActionState>(
  *
  * `fieldError` es el primer error del campo, listo para `<Field error={fieldError("motivo")}>`.
  *
+ * `justSucceeded` (quinto elemento) es `true` durante `SUCCESS_HOLD_MS` tras un resultado `ok`, para
+ * el «✓ Guardado» (`<SubmitButton done={justSucceeded} />`) cuando el formulario deja a la persona en
+ * la misma vista. Se deriva del estado nuevo: se apaga al pasar el plazo o cuando otro envío empieza.
+ *
  * El estado es `State`, no `State | null`: un formulario que arranca en `null`
  * (los de PDTP) declara su propio estado inicial con `useActionState` y no gana
  * nada migrando, así que el hook no ensucia a los demás con esa posibilidad.
@@ -127,5 +132,16 @@ export function useFormAction<State extends FormActionState = FormActionState>(
     (name: string) => state.fieldErrors?.[name]?.[0],
     [state.fieldErrors],
   )
-  return [state, dispatch, pending, fieldError] as const
+  // El éxito se deriva del estado en lugar de guardarlo: el estado inicial no cuenta aunque traiga
+  // `ok: true`, y el aviso se apaga al vencer el plazo (guardando el estado ya vencido) o en cuanto
+  // un envío nuevo está en curso. Cada estado nuevo con `ok` reinicia el plazo.
+  const [firstState] = React.useState(initialState)
+  const [expiredState, setExpiredState] = React.useState<State | null>(null)
+  React.useEffect(() => {
+    if (!state.ok || state === firstState) return
+    const timer = setTimeout(() => setExpiredState(state), SUCCESS_HOLD_MS)
+    return () => clearTimeout(timer)
+  }, [state, firstState])
+  const justSucceeded = !pending && state.ok && state !== firstState && state !== expiredState
+  return [state, dispatch, pending, fieldError, justSucceeded] as const
 }

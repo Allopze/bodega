@@ -10,13 +10,11 @@ import { changePasswordAction } from "./actions"
 const INITIAL = { ok: false as boolean, message: undefined as string | undefined, fieldErrors: undefined as Record<string, string[]> | undefined }
 
 export function PasswordChangeForm() {
-  const [state, formAction, isPending] = useFormAction(changePasswordAction, { initialState: INITIAL })
+  const [state, formAction, isPending, , justSucceeded] = useFormAction(changePasswordAction, { initialState: INITIAL })
 
+  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
   useEffect(() => {
-    if (state.message) {
-      if (state.ok) toast.success(state.message)
-      else toast.error(state.message)
-    }
+    if (!state.ok && state.message) toast.error(state.message)
   }, [state])
 
   return (
@@ -72,7 +70,7 @@ export function PasswordChangeForm() {
       </div>
 
       <div className="flex justify-end">
-        <Button type="submit" variant="secondary" size="sm" loading={isPending}>
+        <Button type="submit" variant="secondary" size="sm" loading={isPending} done={justSucceeded} doneLabel="Contraseña cambiada">
           Cambiar contraseña
         </Button>
       </div>

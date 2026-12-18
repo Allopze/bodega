@@ -7,8 +7,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
-import { Copy } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
+import { CopyButton } from "@/components/ui/copy-button"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -91,7 +91,6 @@ export function IncidentReportForm({ worksites, initialWorksiteId }: {
   const [isAnonymous, setIsAnonymous] = useState(true)
   const [pending, setPending] = useState(false)
   const [result, setResult] = useState<{ ok: boolean; message: string; code?: string } | null>(null)
-  const [copied, setCopied] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
   // Sólo se escribe después de que la persona tocó algo: abrir la página no
   // puede renovar el plazo de un borrador viejo ni crear uno vacío.
@@ -160,19 +159,10 @@ export function IncidentReportForm({ worksites, initialWorksiteId }: {
       setPending(false)
     }
   }
-  async function copyFolio(code: string) {
-    try {
-      await navigator.clipboard.writeText(code)
-      setCopied(true)
-    } catch {
-      setCopied(false)
-    }
-  }
   function reportAnother() {
     touchedRef.current = false
     clearDraft()
     setResult(null)
-    setCopied(false)
     formRef.current?.reset()
   }
   if (result?.ok) {
@@ -185,14 +175,9 @@ export function IncidentReportForm({ worksites, initialWorksiteId }: {
         {result.code && (
           <p className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2">
             <span className="font-mono text-lg font-semibold tabular-nums text-[var(--color-text)]">{result.code}</span>
-            <Button type="button" size="sm" variant="secondary" onClick={() => copyFolio(result.code!)}>
-              <Copy size={14} aria-hidden /> Copiar folio
-            </Button>
+            <CopyButton value={result.code} label="Copiar folio" copiedLabel="Folio copiado" errorMessage="No se pudo copiar el folio. Anótalo a mano." />
           </p>
         )}
-        <p role="status" className="mt-2 text-xs text-[var(--color-success-ink)]">
-          {copied ? "Folio copiado." : ""}
-        </p>
         <div className="mt-4">
           <Button type="button" variant="secondary" onClick={reportAnother}>Reportar otro</Button>
         </div>

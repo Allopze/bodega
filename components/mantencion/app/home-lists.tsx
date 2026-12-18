@@ -104,7 +104,7 @@ export function RecentSection({ rows, now, records, onOpen }: {
           </>
         )
         return record && onOpen ? (
-          <button key={row.id} type="button" className="rrow" style={{ width: "100%", minHeight: 64, background: "transparent", borderTop: 0, borderInline: 0, textAlign: "left", color: "inherit" }} onClick={() => onOpen(record)}>
+          <button key={row.id} type="button" className="rrow" style={{ width: "100%", minHeight: 64, borderTop: 0, borderInline: 0, textAlign: "left", color: "inherit" }} onClick={() => onOpen(record)}>
             {content}
             <IconChevronRight />
           </button>

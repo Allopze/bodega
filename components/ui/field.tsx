@@ -82,7 +82,8 @@ function Field({ label, htmlFor, required, helper, hint, error, className, child
       </Label>
       {content}
       {error ? (
-        <p id={descriptionId} className="mt-1.5 text-xs text-[var(--color-danger)] leading-tight" role="alert">
+        // `data-field-error`: aparece con un fundido (`@starting-style` en `globals.css`, DESIGN.md § Motion).
+        <p id={descriptionId} data-field-error="" className="mt-1.5 text-xs text-[var(--color-danger)] leading-tight" role="alert">
           {error}
         </p>
       ) : helperText ? (

@@ -1,12 +1,12 @@
 "use client"
 
-import { useActionState } from "react"
+import { useEffect } from "react"
 import { Card } from "@/components/ui/card"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SubmitButton } from "@/components/ui/submit-button"
-import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
-import { runFormAction } from "@/lib/hooks/use-form-action"
+import { INITIAL_STATE } from "@/lib/form-state"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { toast } from "@/lib/toast"
 import type { AlertSettingSpec, AlertsSettings } from "@/lib/settings/alerts"
 import { saveAlertsSettingsAction } from "./actions"
@@ -20,15 +20,12 @@ interface AlertsSettingsFormProps {
 }
 
 export function AlertsSettingsForm({ current, specs, fleetWarningDays }: AlertsSettingsFormProps) {
-  const [state, formAction] = useActionState<ActionState, FormData>(
-    async (prev, formData) => {
-      const result = await runFormAction(saveAlertsSettingsAction, prev, formData)
-      if (result.ok) toast.success(result.message ?? "Días de aviso guardados")
-      else if (result.message) toast.error(result.message)
-      return result
-    },
-    INITIAL_STATE,
-  )
+  const [state, formAction, , , justSucceeded] = useFormAction(saveAlertsSettingsAction, { initialState: INITIAL_STATE })
+
+  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
+  useEffect(() => {
+    if (!state.ok && state.message) toast.error(state.message)
+  }, [state])
 
   return (
     <form action={formAction} className="space-y-6">
@@ -70,7 +67,7 @@ export function AlertsSettingsForm({ current, specs, fleetWarningDays }: AlertsS
       </Card>
 
       <div className="flex justify-end pt-2">
-        <SubmitButton label="Guardar parámetros" loadingLabel="Guardando..." />
+        <SubmitButton label="Guardar parámetros" loadingLabel="Guardando..." done={justSucceeded} />
       </div>
     </form>
   )

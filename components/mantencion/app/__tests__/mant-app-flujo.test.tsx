@@ -74,6 +74,24 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     await waitFor(() => expect(screen.queryByRole("region", { name: "Registros sin terminar" })).toBeNull())
   })
 
+  it("al cambiar de paso el contenido entra desde el lado hacia el que se va; al abrir el registro no se anima", async () => {
+    installServer({ online: true })
+    await openAndDefinePin()
+    startRecordFromOt("Correctiva")
+    expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
+    const step = () => document.querySelector("#flow-body > .stepin")!
+    expect(step().classList.contains("fwd") || step().classList.contains("back")).toBe(false)
+
+    fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "40100" } })
+    click("Continuar")
+    expect(await screen.findByText(/Paso 2 de 4/)).toBeTruthy()
+    expect(step().classList.contains("fwd")).toBe(true)
+
+    click("Paso anterior")
+    expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
+    expect(step().classList.contains("back")).toBe(true)
+  })
+
   it("sin OT asignada, «Le toca mantención» no abre un registro: avisa cómo conseguir una OT", async () => {
     installServer({ online: true, catalog: { ...CATALOG, workOrders: [] } })
     await openAndDefinePin()

@@ -15,7 +15,7 @@ Todos los tokens viven en `app/globals.css` dentro del bloque `@theme`:
 | Tipografía | `--font-*`, `--text-*`, `--leading-*` | `--font-display` (Exo), `--font-sans` (Myriad Pro), `--font-mono` (Geist Mono) |
 | Radios | `--radius-*` | `--radius-sm` 6px · `--radius` 8px · `--radius-md` 10px · `--radius-lg` 12px · `--radius-xl` 16px · `--radius-2xl` 20px |
 | Sombras | `--shadow-*` | `--shadow-card`, `--shadow-md`, `--shadow-lg`, `--shadow-well` (pozo principal) |
-| Motion | `--duration-*`, `--ease-*` | `--duration-fast` 140ms · `--ease-drawer` |
+| Motion | `--duration-*`, `--ease-*` (JS: `MOTION_MS` de `lib/motion.ts`) | `--duration-fast` 140ms · `--ease-drawer` · reglas en DESIGN.md § Motion |
 
 **Sintaxis Tailwind v4:** usa la forma canónica `bg-surface-2`,
 `text-(--color-text-muted)`, `rounded-(--radius)` — no `var()` explícito en las

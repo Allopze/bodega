@@ -24,7 +24,6 @@ export function UserForm({ open, onClose, editUser, allRoles, allPermissions, al
     state,
     formAction,
     pending,
-    copied,
     selection,
     groupedPermissions,
     directPermissionLabel,
@@ -36,7 +35,6 @@ export function UserForm({ open, onClose, editUser, allRoles, allPermissions, al
     toggleWorksite,
     setPrimary,
     setWorker,
-    copyInvite,
     dismissPending,
     dismissPendingAndClose,
     handleOpenChange,
@@ -50,8 +48,6 @@ export function UserForm({ open, onClose, editUser, allRoles, allPermissions, al
         {pending ? (
           <InvitePendingCard
             pending={pending}
-            copied={copied}
-            onCopy={copyInvite}
             onDismiss={dismissPending}
             onDismissAndClose={dismissPendingAndClose}
           />

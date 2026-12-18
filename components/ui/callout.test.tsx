@@ -38,6 +38,15 @@ describe("Callout", () => {
     expect(getByText("Concilia con una fuente verificable.")).toBeTruthy()
   })
 
+  it("la raíz lleva data-callout (el fundido de aparición vive en globals.css), con o sin ícono y con cualquier rol", () => {
+    const { container, rerender } = render(<Callout>Aviso.</Callout>)
+    expect(container.firstElementChild).toHaveAttribute("data-callout")
+    rerender(<Callout role="none" icon={<span />}>Aviso.</Callout>)
+    expect(container.firstElementChild).toHaveAttribute("data-callout")
+    // Es un fundido, no una sacudida ni un desplazamiento: ninguna clase de movimiento en la raíz.
+    expect(container.firstElementChild?.className).not.toMatch(/animate-|translate|shake/)
+  })
+
   it("el icono es decorativo (aria-hidden) y no rompe el rol", () => {
     const { getByRole } = render(<Callout icon={<span data-testid="icon" />}>Con icono.</Callout>)
     expect(getByRole("status")).toBeTruthy()

@@ -22,6 +22,7 @@ import { LocalDraftNotice } from "@/components/pwa/local-draft-notice"
 import { ItemEditor } from "./item-editor"
 import { editPendingRequestItem } from "./actions"
 import { URGENCY_OPTS } from "./request-form.constants"
+import { useListMotion } from "@/lib/hooks/use-list-motion"
 import { formatDate, formatDateTime, formatQty } from "@/lib/utils"
 import { QUOTATION_TYPES } from "@/lib/request-types"
 import type { RequestType } from "@/lib/request-types"
@@ -238,6 +239,8 @@ function ItemsSection({
   const [editError, setEditError] = React.useState<string | null>(null)
   const [isSavingItem, startSavingItem] = React.useTransition()
   const editableIds = new Set(editableItemIds)
+  // Agregar o quitar una línea la anima AutoAnimate: el contenedor es el padre directo de las líneas (`key={item._key}`).
+  const itemsRef = useListMotion<HTMLDivElement>()
 
   const beginEditing = (item: ItemRow) => {
     setOriginalItem({
@@ -334,7 +337,7 @@ function ItemsSection({
           {units.map((unit) => <option key={unit} value={unit} />)}
         </datalist>
       )}
-      <div className="space-y-2">
+      <div ref={itemsRef} className="space-y-2">
         {items.map((item, idx) => {
           const isEditable = readOnly && item.id && editableIds.has(item.id)
           const isEditing = editingItemKey === item._key

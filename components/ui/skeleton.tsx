@@ -1,11 +1,16 @@
 import { cn } from "@/lib/utils"
 
-/** Skeleton shimmer — matches layout shape, not a generic spinner in the center. */
+/**
+ * Skeleton shimmer — matches layout shape, not a generic spinner in the center. Un solo efecto (el
+ * barrido): antes llevaba además `animate-pulse`, dos movimientos a la vez, y el pulso seguía con
+ * «reducir movimiento». Bajo esa preferencia el barrido queda quieto (`globals.css`, `@keyframes shimmer`).
+ */
 function Skeleton({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
+      data-skeleton=""
       className={cn(
-        "animate-pulse rounded-[var(--radius)] bg-[var(--color-surface-2)]",
+        "rounded-[var(--radius)] bg-[var(--color-surface-2)]",
         "relative overflow-hidden",
         // Subtle shimmer sweep
         "after:absolute after:inset-0 after:-translate-x-full",

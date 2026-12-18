@@ -3,11 +3,12 @@
 import * as React from "react"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 import {useEffect, useMemo, useState} from "react"
-import { ArrowClockwise, Check, Copy, Prohibit, X } from "@phosphor-icons/react"
+import { ArrowClockwise, Prohibit, X } from "@phosphor-icons/react"
 import { toast } from "@/lib/toast"
 import { MetaBadge, type StateMetaInput } from "@/components/states/state-badge"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Button } from "@/components/ui/button"
+import { CopyButton } from "@/components/ui/copy-button"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { formatDate } from "@/lib/utils"
@@ -44,7 +45,6 @@ export function UserInvitationsPanel({ invitations }: { invitations: InvitationR
   const [status, setStatus] = useState<"pending" | "all">("pending")
   const [cancelId, setCancelId] = useState<string | null>(null)
   const [copyUrl, setCopyUrl] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
   const [cancelState, cancelAction] = useFormAction(cancelInvitation, { initialState: INITIAL_STATE })
   const [resendState, resendAction] = useFormAction(resendInvitation, { initialState: INITIAL_STATE })
 
@@ -69,23 +69,11 @@ export function UserInvitationsPanel({ invitations }: { invitations: InvitationR
       const data = resendState.data as { inviteUrl?: string } | undefined
       if (data?.inviteUrl) {
         setCopyUrl(data.inviteUrl)
-        setCopied(false)
       }
     } else {
       toast.error(resendState.message)
     }
   }, [resendState])
-
-  async function copyInviteUrl() {
-    if (!copyUrl) return
-    try {
-      await navigator.clipboard.writeText(copyUrl)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      toast.error("No se pudo copiar al portapapeles")
-    }
-  }
 
   return (
     // mt-12 (48px): la separación ENTRE secciones debe superar a la separación
@@ -118,10 +106,7 @@ export function UserInvitationsPanel({ invitations }: { invitations: InvitationR
       {copyUrl && (
         <div className="flex items-center gap-2 rounded-[var(--radius-lg)] border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] p-3">
           <p className="min-w-0 flex-1 truncate font-mono text-xs text-[var(--color-text)]">{copyUrl}</p>
-          <Button size="sm" variant="secondary" onClick={copyInviteUrl} aria-label="Copiar enlace al portapapeles">
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-            {copied ? "Copiado" : "Copiar"}
-          </Button>
+          <CopyButton value={copyUrl} aria-label="Copiar enlace al portapapeles" />
           <Button type="button" size="icon-mobile-sm" variant="ghost" onClick={() => setCopyUrl(null)} aria-label="Cerrar enlace">
             <X size={16} />
           </Button>

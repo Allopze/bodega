@@ -36,3 +36,26 @@ describe("Badge · aro de lo pendiente (UI-TRV-9)", () => {
     expect(screen.getByText("Urgente").className).toContain(RING)
   })
 })
+
+describe("Badge · cambio de estado", () => {
+  afterEach(cleanup)
+
+  it("anima fondo, borde y texto en --duration-fast: un cambio de estado se nota", () => {
+    for (const variant of ["default", "primary", "success", "warning", "signal", "info", "danger", "outline"] as const) {
+      cleanup()
+      render(<Badge variant={variant}>{variant}</Badge>)
+      const className = screen.getByText(variant).className
+      expect(className).toContain("transition-colors")
+      expect(className).toContain("duration-[var(--duration-fast)]")
+      expect(className).toContain("ease-[var(--ease-out)]")
+    }
+  })
+
+  it("un className de fuera puede cambiar la duración sin perder la transición", () => {
+    render(<Badge className="duration-[var(--duration-slow)]">Lento</Badge>)
+    const className = screen.getByText("Lento").className
+    expect(className).toContain("transition-colors")
+    expect(className).toContain("duration-[var(--duration-slow)]")
+    expect(className).not.toContain("duration-[var(--duration-fast)]")
+  })
+})

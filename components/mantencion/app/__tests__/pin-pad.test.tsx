@@ -96,4 +96,53 @@ describe("PinPad", () => {
     act(() => { vi.advanceTimersByTime(500) })
     expect(onComplete).not.toHaveBeenCalled()
   })
+
+  describe("PIN rechazado", () => {
+    const dotsBox = () => document.querySelector<HTMLElement>(".pindots")!
+
+    it("sin error los puntos no llevan `.err`", () => {
+      render(<PinPad onComplete={() => {}} />)
+      expect(dotsBox().classList.contains("err")).toBe(false)
+    })
+
+    it("con error los puntos reciben `.err`, y al teclear de nuevo la pierden", () => {
+      render(<PinPad onComplete={() => {}} error="PIN incorrecto. Te quedan 2 intentos." />)
+      expect(dotsBox().classList.contains("err")).toBe(true)
+      // El mensaje sigue a la vista: lo que se apaga es el rojo, no el texto.
+      expect(screen.getByRole("alert")).toHaveTextContent("PIN incorrecto")
+
+      tap("1")
+      expect(dotsBox().classList.contains("err")).toBe(false)
+      expect(screen.getByRole("alert")).toBeTruthy()
+    })
+
+    it("aparece también cuando el error llega después, y se apaga cuando desaparece", () => {
+      const { rerender } = render(<PinPad onComplete={() => {}} />)
+      rerender(<PinPad onComplete={() => {}} error="Los PIN no coinciden." />)
+      expect(dotsBox().classList.contains("err")).toBe(true)
+      rerender(<PinPad onComplete={() => {}} error={null} />)
+      expect(dotsBox().classList.contains("err")).toBe(false)
+    })
+
+    it("una segunda falla con otro texto reinicia la sacudida (la clase `.b` alterna)", () => {
+      const { rerender } = render(<PinPad onComplete={() => {}} error="PIN incorrecto. Te quedan 2 intentos." />)
+      const first = dotsBox().className
+
+      // Se teclea otro PIN completo y la pantalla responde con un error nuevo.
+      for (const digit of "1234") tap(digit)
+      act(() => { vi.advanceTimersByTime(120) })
+      rerender(<PinPad onComplete={() => {}} error="PIN incorrecto. Te queda 1 intento." />)
+
+      expect(dotsBox().classList.contains("err")).toBe(true)
+      expect(dotsBox().className).not.toBe(first)
+    })
+
+    it("un texto que cambia solo (la cuenta regresiva del bloqueo) no cuenta como falla nueva", () => {
+      const { rerender } = render(<PinPad onComplete={() => {}} error="Bloqueado. Podrás intentar de nuevo en 0:25." disabled />)
+      const first = dotsBox().className
+      rerender(<PinPad onComplete={() => {}} error="Bloqueado. Podrás intentar de nuevo en 0:24." disabled />)
+      expect(dotsBox().className).toBe(first)
+      expect(dotsBox().classList.contains("err")).toBe(true)
+    })
+  })
 })

@@ -4,6 +4,7 @@ import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
+import { CopyButton } from "@/components/ui/copy-button"
 import {
   Dialog,
   DialogContent,
@@ -70,7 +71,6 @@ export function SuplenciasClient({ activeUsers, substitutions }: SuplenciasClien
   const [subEmail, setSubEmail] = useState("")
   const [validDays, setValidDays] = useState(30)
   const [activationInviteUrl, setActivationInviteUrl] = useState<string | null>(null)
-  const [inviteCopied, setInviteCopied] = useState(false)
 
   const handleCreate = () => {
     if (!selectedTitularId || !subName.trim() || !subEmail.trim()) {
@@ -88,7 +88,6 @@ export function SuplenciasClient({ activeUsers, substitutions }: SuplenciasClien
       if (res.ok) {
         const inviteUrl = typeof res.data?.inviteUrl === "string" ? res.data.inviteUrl : null
         setActivationInviteUrl(inviteUrl)
-        setInviteCopied(false)
         setIsCreateOpen(false)
         setSelectedTitularId("")
         setSubName("")
@@ -98,12 +97,6 @@ export function SuplenciasClient({ activeUsers, substitutions }: SuplenciasClien
         setError(res.message || "Error al crear la suplencia.")
       }
     })
-  }
-
-  const copyActivationInvite = async () => {
-    if (!activationInviteUrl) return
-    await navigator.clipboard.writeText(activationInviteUrl)
-    setInviteCopied(true)
   }
 
   const handleExtend = (userId: string, days: number) => {
@@ -161,9 +154,7 @@ export function SuplenciasClient({ activeUsers, substitutions }: SuplenciasClien
           <p className="mt-1">El correo no se pudo enviar. Comparte este enlace de activación de forma segura antes de que venza la suplencia.</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <code className="max-w-full overflow-x-auto rounded bg-white/70 px-2 py-1 text-xs">{activationInviteUrl}</code>
-            <Button size="sm" variant="secondary" onClick={copyActivationInvite}>
-              {inviteCopied ? "Enlace copiado" : "Copiar enlace"}
-            </Button>
+            <CopyButton value={activationInviteUrl} label="Copiar enlace" copiedLabel="Enlace copiado" />
             <Button size="sm" variant="ghost" onClick={() => setActivationInviteUrl(null)}>Ocultar</Button>
           </div>
         </div>

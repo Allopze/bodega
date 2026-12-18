@@ -495,7 +495,8 @@ function ActivityActions({
             </Link>
           </Button>
         ) : (
-          <details className="relative">
+          // `data-no-motion`: el menú es `absolute`, no suma alto al `<details>`; el alto animado (globals.css) lo recortaría.
+          <details className="relative" data-no-motion="">
             <summary className="cursor-pointer list-none rounded-md px-2 py-1.5 text-xs font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-2)]">
               Configurar en programa
             </summary>

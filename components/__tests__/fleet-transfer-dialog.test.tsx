@@ -167,7 +167,8 @@ describe("TransferDialog", () => {
     }))
     const [, options] = toast.success.mock.calls[0] as unknown as [string, { action: { onClick: () => void } }]
     options.action.onClick()
-    expect(router.push).toHaveBeenCalledWith("/flota/traslados")
+    // La lista llega con la fila de este traslado resaltada.
+    expect(router.push).toHaveBeenCalledWith("/flota/traslados?resaltar=t1")
     expect(toast).toHaveBeenCalledWith("Revisa la importación manual de Copec.", expect.anything())
     expect(router.refresh).toHaveBeenCalled()
   })
