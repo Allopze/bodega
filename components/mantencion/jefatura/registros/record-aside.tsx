@@ -7,11 +7,16 @@ import { SectionCard } from "../shared/section-card"
 
 /**
  * Columna lateral del detalle: fotos de respaldo, observaciones con su respuesta e
- * historial del equipo. Quién firmó y cuándo están en «Datos del registro», no aquí
+ * los últimos registros firmados del equipo. Quién firmó y cuándo están en «Datos del registro», no aquí
  * (UI-REG-14). Las fotos llegan ya armadas (`photos`) para que esta pieza siga siendo
  * de servidor y sólo la galería sea de cliente.
  */
-export function RecordAside({ detail, photos }: { detail: RecordDetail; photos: ReactNode }) {
+export function RecordAside({ detail, photos, historyHref = null }: {
+  detail: RecordDetail
+  photos: ReactNode
+  /** Historial de mantenciones del equipo (formularios, OT y registros): sólo para quien puede abrirlo; sin él, no hay enlace. */
+  historyHref?: string | null
+}) {
   return (
     <aside aria-label="Fotos, firma, observaciones e historial" className="flex min-w-0 flex-col gap-4">
       <SectionCard title="Fotos de respaldo">
@@ -43,9 +48,10 @@ export function RecordAside({ detail, photos }: { detail: RecordDetail; photos: 
         </SectionCard>
       )}
 
-      <SectionCard title="Historial de mantenciones del equipo">
+      {/* La subconsulta sólo mira registros firmados vigentes: el título dice lo que cuenta (SIM-REG-1); lo demás está en el Historial. */}
+      <SectionCard title="Registros firmados del equipo">
         {detail.history.length === 0 ? (
-          <p className="text-sm text-[var(--color-text-muted)]">Este es el único registro del equipo.</p>
+          <p className="text-sm text-[var(--color-text-muted)]">Es el único registro firmado de este equipo.</p>
         ) : (
           <ul className="divide-y divide-[var(--color-border)]">
             {detail.history.map((item) => (
@@ -62,6 +68,11 @@ export function RecordAside({ detail, photos }: { detail: RecordDetail; photos: 
               </li>
             ))}
           </ul>
+        )}
+        {historyHref && (
+          <Link href={historyHref} className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-[var(--color-primary-ink)] underline-offset-2 hover:underline sm:min-h-6">
+            Ver el historial completo
+          </Link>
         )}
       </SectionCard>
     </aside>
