@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { SUCCESS_HOLD_MS } from "@/lib/motion"
 import { reportBoundaryError } from "@/lib/observability/sentry-client"
 import { toast } from "@/lib/toast"
 
@@ -52,6 +53,10 @@ export type OperationOptions = {
 /**
  * Estado compartido de operaciones en formularios: pendiente (useTransition) + mensaje.
  * El mensaje viene del servicio/action, mostrándose tal cual.
+ *
+ * `justSucceeded` es `true` durante `SUCCESS_HOLD_MS` tras un resultado `ok`, para el «✓ Guardado»
+ * del botón (`<Button done={op.justSucceeded}>`) cuando la persona se queda en la misma vista. Otro
+ * éxito reinicia la cuenta; una operación nueva o un fallo lo apagan; al desmontar se cancela.
  */
 export function useOperation(options?: OperationOptions) {
   const { feedback = "message", onSuccess: onGlobalSuccess } = options ?? {}
@@ -61,6 +66,15 @@ export function useOperation(options?: OperationOptions) {
   // Antes el hook descartaba `fieldErrors`: aunque la acción dijera qué campo
   // fallaba, el diálogo sólo podía mostrar «Revisa los campos marcados.».
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({})
+  const [justSucceeded, setJustSucceeded] = React.useState(false)
+  const successTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+  const clearSuccessTimer = React.useCallback(() => {
+    if (successTimer.current !== null) clearTimeout(successTimer.current)
+    successTimer.current = null
+  }, [])
+  // Un diálogo cerrado por `onSuccess` desmonta al dueño del hook: sin esto el temporizador
+  // pediría un `setState` sobre un componente que ya no existe.
+  React.useEffect(() => clearSuccessTimer, [clearSuccessTimer])
   /** Texto que quien llama quiere mostrar; el tono por defecto es neutro. */
   const setMessage = React.useCallback((next: string, tone: MessageTone = "neutral") => {
     setMessageState(next)
@@ -90,6 +104,8 @@ export function useOperation(options?: OperationOptions) {
   ) {
     setMessage("")
     setFieldErrors({})
+    clearSuccessTimer()
+    setJustSucceeded(false)
     startTransition(async () => {
       let result: OperationResult
       try {
@@ -107,6 +123,12 @@ export function useOperation(options?: OperationOptions) {
       }
       if (!result.ok && result.fieldErrors) setFieldErrors(result.fieldErrors)
       if (result.ok) {
+        clearSuccessTimer()
+        setJustSucceeded(true)
+        successTimer.current = setTimeout(() => {
+          successTimer.current = null
+          setJustSucceeded(false)
+        }, SUCCESS_HOLD_MS)
         if (feedback === "toast") {
           toast.success(result.message ?? "Cambio registrado")
         } else if (!onSuccess) {
@@ -115,6 +137,8 @@ export function useOperation(options?: OperationOptions) {
         onSuccess?.(result)
         onGlobalSuccess?.(result)
       } else {
+        clearSuccessTimer()
+        setJustSucceeded(false)
         if (feedback === "toast") {
           toast.error(result.message ?? "No se pudo registrar el cambio")
         } else {
@@ -126,5 +150,5 @@ export function useOperation(options?: OperationOptions) {
   }
   /** Primer error del campo, listo para `<Field error={fieldError("nombre")}>`. */
   const fieldError = React.useCallback((name: string) => fieldErrors[name]?.[0], [fieldErrors])
-  return { pending, message, messageTone, setMessage, fieldErrors, fieldError, run }
+  return { pending, justSucceeded, message, messageTone, setMessage, fieldErrors, fieldError, run }
 }

@@ -3,7 +3,8 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { notFound, redirect } from "next/navigation"
 import { startTransition } from "react"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { SUCCESS_HOLD_MS } from "@/lib/motion"
 
 const reportBoundaryError = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError }))
@@ -85,6 +86,60 @@ describe("useFormAction", () => {
     expect(consola).toHaveBeenCalledWith(defecto)
     expect(reportBoundaryError).toHaveBeenCalledWith(defecto)
     consola.mockRestore()
+  })
+
+  /*
+   * `justSucceeded` (quinto elemento) alimenta el «✓ Guardado» del `SubmitButton`. Se deriva del
+   * estado nuevo y vence a los SUCCESS_HOLD_MS.
+   */
+  describe("justSucceeded", () => {
+    afterEach(() => { vi.useRealTimers() })
+
+    it("el estado inicial no cuenta, aunque traiga ok: true", () => {
+      const action = formAction(async () => ({ ok: true }))
+      const { result } = renderHook(() => useFormAction(action, { initialState: { ok: true } }))
+      expect(result.current[4]).toBe(false)
+    })
+
+    it("sube con un éxito y vuelve a false tras SUCCESS_HOLD_MS", async () => {
+      vi.useFakeTimers()
+      const action = formAction(async () => ({ ok: true, message: "Guardado" }))
+      const { result } = renderHook(() => useFormAction(action, { initialState: INITIAL }))
+      expect(result.current[4]).toBe(false)
+
+      await submit(result.current[1])
+      expect(result.current[4]).toBe(true)
+
+      act(() => { vi.advanceTimersByTime(SUCCESS_HOLD_MS - 1) })
+      expect(result.current[4]).toBe(true)
+      act(() => { vi.advanceTimersByTime(1) })
+      expect(result.current[4]).toBe(false)
+    })
+
+    it("un rechazo no lo enciende", async () => {
+      const action = formAction(async () => ({ ok: false, message: "No" }))
+      const { result } = renderHook(() => useFormAction(action, { initialState: INITIAL }))
+      await submit(result.current[1])
+      await waitFor(() => expect(result.current[0].message).toBe("No"))
+      expect(result.current[4]).toBe(false)
+    })
+
+    it("un envío nuevo lo apaga mientras está en curso y otro éxito lo vuelve a encender", async () => {
+      vi.useFakeTimers()
+      let release: (state: FormActionState) => void = () => {}
+      const action = formAction(async () => ({ ok: true, message: "uno" }))
+      const { result } = renderHook(() => useFormAction(action, { initialState: INITIAL }))
+      await submit(result.current[1])
+      expect(result.current[4]).toBe(true)
+
+      action.mockImplementationOnce(() => new Promise<FormActionState>((resolve) => { release = resolve }))
+      await submit(result.current[1])
+      expect(result.current[2]).toBe(true)
+      expect(result.current[4]).toBe(false)
+
+      await act(async () => { release({ ok: true, message: "dos" }) })
+      expect(result.current[4]).toBe(true)
+    })
   })
 })
 

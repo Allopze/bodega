@@ -59,4 +59,52 @@ describe("TabsList", () => {
     // Centro de la activa (450) menos centro de la tira (150).
     await vi.waitFor(() => expect(list.scrollLeft).toBe(300))
   })
+
+  it("lleva un indicador decorativo como primer hijo y no cambia las pestañas ni su orden", () => {
+    render(<ExampleTabs />)
+    const list = screen.getByRole("tablist", { name: "Secciones del ejemplo" })
+    const indicator = list.firstElementChild as HTMLElement
+    expect(indicator).toHaveAttribute("data-active-indicator")
+    expect(indicator).toHaveAttribute("aria-hidden", "true")
+    // El contenedor es la referencia de posición del indicador.
+    expect(list.className).toContain("relative")
+    // Lo demás sigue siendo exactamente las tres pestañas.
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Primera", "Segunda", "Tercera"])
+    expect(list.children).toHaveLength(4)
+  })
+
+  it("con el indicador midiendo, la pestaña activa suelta su fondo y su sombra; antes los conserva", () => {
+    render(<ExampleTabs />)
+    const list = screen.getByRole("tablist", { name: "Secciones del ejemplo" })
+    // La regla es de CSS (variante arbitraria): se verifica que está declarada sobre el contenedor.
+    expect(list.className).toContain("[&[data-indicator-ready]_[role=tab][data-state=active]]:bg-transparent")
+    expect(list.className).toContain("[&[data-indicator-ready]_[role=tab][data-state=active]]:shadow-none")
+    // Y que la pestaña sigue declarando su propio fondo para el estado sin medir (servidor, sin hidratar).
+    expect(screen.getByRole("tab", { name: "Primera" }).className).toContain("data-[state=active]:bg-[var(--color-surface)]")
+  })
+
+  it("mide la pestaña activa y la sigue al cambiar de selección", async () => {
+    render(<ExampleTabs />)
+    const list = screen.getByRole("tablist", { name: "Secciones del ejemplo" })
+    list.getBoundingClientRect = () => ({ left: 10, top: 10, width: 300, height: 40 }) as DOMRect
+    const boxes = {
+      Primera: { left: 14, top: 14, width: 80, height: 32 },
+      Segunda: { left: 98, top: 14, width: 90, height: 32 },
+      Tercera: { left: 192, top: 14, width: 100, height: 32 },
+    }
+    for (const [name, box] of Object.entries(boxes)) {
+      screen.getByRole("tab", { name }).getBoundingClientRect = () => box as DOMRect
+    }
+
+    // La medida inicial ya se hizo sin cajas (jsdom): se fuerza una nueva con un cambio de selección.
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Segunda" }))
+
+    await vi.waitFor(() => expect(list.style.getPropertyValue("--ind-x")).toBe("88px"))
+    expect(list.style.getPropertyValue("--ind-w")).toBe("90px")
+    expect(list).toHaveAttribute("data-indicator-ready")
+
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Tercera" }))
+    await vi.waitFor(() => expect(list.style.getPropertyValue("--ind-x")).toBe("182px"))
+    expect(list.style.getPropertyValue("--ind-w")).toBe("100px")
+  })
 })

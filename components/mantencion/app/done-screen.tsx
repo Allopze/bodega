@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import type { QueueRecordItem } from "@/lib/mantencion/client/types"
 import { findWorkOrder } from "@/lib/mantencion/client/ot-model"
 import { isRetrying } from "@/lib/mantencion/client/home-model"
@@ -7,6 +8,11 @@ import { SYNC_DETAIL } from "@/lib/mantencion/client/sync-labels"
 import { useAppData } from "./app-context"
 import { useHistoryLayer } from "./dialog"
 import { IconAlert, IconCheckBig, IconClockBig } from "./icons"
+
+/** Lo que dibuja el círculo de «Registro guardado»: check, alerta o reloj. */
+function outcomeOf(item: QueueRecordItem): "sent" | "rejected" | "waiting" {
+  return item.status === "sent" ? "sent" : item.status === "rejected" ? "rejected" : "waiting"
+}
 
 /** «Registro guardado»: el folio (o «Folio pendiente»), cómo va el envío y qué sigue. */
 export function DoneScreen({ itemId, onHome, onStartOther }: {
@@ -18,6 +24,10 @@ export function DoneScreen({ itemId, onHome, onStartOther }: {
   // «Atrás» vuelve al inicio, como el botón (UI-APP-2).
   useHistoryLayer(true, () => { onHome(); return false })
   const item = queue.find((entry): entry is QueueRecordItem => entry.type === "record" && entry.id === itemId)
+  // Cómo apareció la pantalla (enviado, rechazado o en camino). Si el desenlace cambia con ella abierta (pendiente → enviado), el
+  // ícono nuevo se funde y el círculo cambia de color con transición (`.arrived`); si ya llegó enviado, sólo se dibuja el check.
+  // Pasar de «pendiente» a «enviando» no cambia el ícono, así que no cuenta.
+  const [firstOutcome] = useState(item ? outcomeOf(item) : null)
   if (!item) {
     return (
       <div className="scr">
@@ -29,6 +39,7 @@ export function DoneScreen({ itemId, onHome, onStartOther }: {
   const { summary } = item
   const linkedOt = item.payload.workOrderId ? findWorkOrder(stored?.catalog, item.payload.workOrderId) : null
   const other = summary.kind === "P" ? "C" : "P"
+  const arrived = outcomeOf(item) !== firstOutcome
   const sent = item.status === "sent"
   const rejected = item.status === "rejected"
   // Con señal y la plataforma sin contestar, lo dice así: «cuando vuelva la señal» no es lo que pasa (UI-APP-6).
@@ -48,7 +59,7 @@ export function DoneScreen({ itemId, onHome, onStartOther }: {
   return (
     <div className="scr">
       <div className="saved">
-        <div className={`circ${sent ? "" : rejected ? " rej" : " pend"}`}>{sent ? <IconCheckBig /> : rejected ? <IconAlert /> : <IconClockBig />}</div>
+        <div className={`circ${sent ? "" : rejected ? " rej" : " pend"}${arrived ? " arrived" : ""}`}>{sent ? <IconCheckBig /> : rejected ? <IconAlert /> : <IconClockBig />}</div>
         <h1 className="h2">Registro guardado</h1>
         <div className="mono nw" style={{ fontSize: 15, fontWeight: 600 }}>{item.folio ?? "Folio pendiente"} · {summary.equipmentCode}</div>
         <p role="status">{message}</p>

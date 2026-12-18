@@ -89,6 +89,11 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     expect(await screen.findByText("Ya llegó a la plataforma.", {}, { timeout: 5_000 })).toBeTruthy()
     expect(screen.getByText("MP-BIO-0042 · KA-140")).toBeTruthy()
     await waitFor(() => expect(calls.filter((call) => call.method === "POST" && call.url.endsWith("/sync/registros"))).toHaveLength(1))
+    // Pasó de pendiente a enviado con la pantalla abierta: el ícono nuevo es el check que se dibuja, y el círculo avisa que cambió.
+    const circle = document.querySelector(".saved .circ")!
+    expect(circle.classList.contains("arrived")).toBe(true)
+    expect(circle.classList.contains("pend")).toBe(false)
+    expect(circle.querySelector("path.chk")).not.toBeNull()
   })
 
   it("firmar con una foto que ya no está en el teléfono vuelve a «Fotos», dice cuál falta y no encola el registro", async () => {

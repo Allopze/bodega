@@ -77,7 +77,11 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     await saveDraft({ ...newDraft({ userId: "u-1", kind: "P", vehicleId: "veh-1" }), step: 3, photos: { filtros: UUID(41), sticker: null, correctiva: [] } })
     await openAndDefinePin()
     fireEvent.click(within(await screen.findByRole("region", { name: "Registros sin terminar" })).getByRole("button", { name: /^Seguir Preventiva sin terminar/ }))
-    expect(await screen.findByRole("img", { name: "Foto: Filtros usados" })).toBeTruthy()
+    const preview = await screen.findByRole("img", { name: "Foto: Filtros usados" })
+    // La miniatura espera su carga y entonces se funde (`.ph.wait` → `.ph`); si la carga falla se revela igual.
+    expect(preview.classList.contains("wait")).toBe(true)
+    fireEvent.load(preview)
+    expect(preview.classList.contains("wait")).toBe(false)
 
     const recording = recordStorageOrder()
     try {

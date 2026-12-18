@@ -13,6 +13,7 @@ import { transferVehiclesAction } from "@/app/(app)/flota/traslados/actions"
 import { transferDateError } from "@/lib/fleet/transfer-rules"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { nameKey } from "@/lib/mantencion/normalize"
+import { withHighlight } from "@/lib/navigation/highlight-param"
 import type { TransferCandidate, TransferOutcome } from "@/lib/services/fleet-transfers"
 import { toast } from "@/lib/toast"
 import { TransferEquipmentList } from "./transfer-equipment-list"
@@ -108,11 +109,14 @@ export function TransferDialog({ open, onOpenChange, candidates, worksites, wind
           if (outcome.rowErrors && Object.keys(outcome.rowErrors).length > 0) { setQuery(""); setTypeName("") }
           return { ok: false, message: outcome.message }
         }
-        return { ok: true, message: outcome.message, data: { notice: outcome.data.manualImportNotice } }
+        return { ok: true, message: outcome.message, data: { notice: outcome.data.manualImportNotice, transferId: outcome.data.transferId } }
       },
       (result) => {
+        // «Ver traslados» llega con la fila del traslado recién registrado resaltada (`?resaltar=`).
+        const transferId = result.data?.transferId
+        const listHref = typeof transferId === "string" && transferId ? withHighlight("/flota/traslados", transferId) : "/flota/traslados"
         toast.success(result.message ?? "Traslado registrado.", {
-          action: { label: "Ver traslados", onClick: () => router.push("/flota/traslados") },
+          action: { label: "Ver traslados", onClick: () => router.push(listHref) },
         })
         const notice = result.data?.notice
         if (typeof notice === "string" && notice) toast(notice, { duration: 10_000 })

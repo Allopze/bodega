@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import { act, renderHook, waitFor } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { SUCCESS_HOLD_MS } from "@/lib/motion"
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock("@/lib/toast", () => ({ toast }))
@@ -173,6 +174,71 @@ describe("useOperation", () => {
       const { result } = renderHook(() => useOperation())
       act(() => result.current.run(async () => ({ ok: false, message: "Versión desactualizada" }), undefined, onFailure))
       await waitFor(() => expect(onFailure).toHaveBeenCalledWith({ ok: false, message: "Versión desactualizada" }))
+    })
+  })
+  /*
+   * «✓ Guardado» del botón: `justSucceeded` sube con un `ok` y baja solo a los SUCCESS_HOLD_MS.
+   */
+  describe("justSucceeded", () => {
+    afterEach(() => { vi.useRealTimers() })
+
+    it("sube con un éxito y vuelve a false tras SUCCESS_HOLD_MS", async () => {
+      vi.useFakeTimers()
+      const { result } = renderHook(() => useOperation())
+      expect(result.current.justSucceeded).toBe(false)
+      await act(async () => { result.current.run(async () => ({ ok: true })) })
+      expect(result.current.justSucceeded).toBe(true)
+
+      act(() => { vi.advanceTimersByTime(SUCCESS_HOLD_MS - 1) })
+      expect(result.current.justSucceeded).toBe(true)
+      act(() => { vi.advanceTimersByTime(1) })
+      expect(result.current.justSucceeded).toBe(false)
+    })
+
+    it("otro éxito reinicia la cuenta", async () => {
+      vi.useFakeTimers()
+      const { result } = renderHook(() => useOperation())
+      await act(async () => { result.current.run(async () => ({ ok: true })) })
+      act(() => { vi.advanceTimersByTime(SUCCESS_HOLD_MS - 200) })
+      await act(async () => { result.current.run(async () => ({ ok: true })) })
+      // Pasaría de largo con la cuenta del primer éxito; con la reiniciada sigue arriba.
+      act(() => { vi.advanceTimersByTime(SUCCESS_HOLD_MS - 200) })
+      expect(result.current.justSucceeded).toBe(true)
+      act(() => { vi.advanceTimersByTime(200) })
+      expect(result.current.justSucceeded).toBe(false)
+    })
+
+    it("una operación nueva lo apaga al empezar, y si falla no vuelve", async () => {
+      vi.useFakeTimers()
+      const { result } = renderHook(() => useOperation())
+      await act(async () => { result.current.run(async () => ({ ok: true })) })
+      expect(result.current.justSucceeded).toBe(true)
+      await act(async () => { result.current.run(async () => ({ ok: false, message: "No" })) })
+      expect(result.current.justSucceeded).toBe(false)
+      expect(result.current.message).toBe("No")
+    })
+
+    it("un fallo nunca lo enciende", async () => {
+      vi.useFakeTimers()
+      const { result } = renderHook(() => useOperation())
+      await act(async () => { result.current.run(async () => ({ ok: false })) })
+      expect(result.current.justSucceeded).toBe(false)
+    })
+
+    it("al desmontar se cancela el temporizador", async () => {
+      vi.useFakeTimers()
+      const { result, unmount } = renderHook(() => useOperation())
+      await act(async () => { result.current.run(async () => ({ ok: true })) })
+      expect(vi.getTimerCount()).toBe(1)
+      unmount()
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it("funciona igual en modo toast", async () => {
+      vi.useFakeTimers()
+      const { result } = renderHook(() => useOperation({ feedback: "toast" }))
+      await act(async () => { result.current.run(async () => ({ ok: true, message: "Listo" })) })
+      expect(result.current.justSucceeded).toBe(true)
     })
   })
 })

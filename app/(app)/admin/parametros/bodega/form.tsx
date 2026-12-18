@@ -1,12 +1,12 @@
 "use client"
 
-import { useActionState } from "react"
+import { useEffect } from "react"
 import { Card } from "@/components/ui/card"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SubmitButton } from "@/components/ui/submit-button"
-import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
-import { runFormAction } from "@/lib/hooks/use-form-action"
+import { INITIAL_STATE } from "@/lib/form-state"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { toast } from "@/lib/toast"
 import { saveWarehouseSettingsAction } from "./actions"
 
@@ -23,15 +23,12 @@ export function WarehouseSettingsForm({
   currentDays: number
   defaultDays: number
 }) {
-  const [state, formAction] = useActionState<ActionState, FormData>(
-    async (prev, formData) => {
-      const result = await runFormAction(saveWarehouseSettingsAction, prev, formData)
-      if (result.ok) toast.success(result.message ?? "Parámetros de Bodega guardados")
-      else if (result.message) toast.error(result.message)
-      return result
-    },
-    INITIAL_STATE,
-  )
+  const [state, formAction, , , justSucceeded] = useFormAction(saveWarehouseSettingsAction, { initialState: INITIAL_STATE })
+
+  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
+  useEffect(() => {
+    if (!state.ok && state.message) toast.error(state.message)
+  }, [state])
 
   return (
     <form action={formAction} className="space-y-6">
@@ -64,7 +61,7 @@ export function WarehouseSettingsForm({
           <p role="alert" className="mt-3 text-sm text-[var(--color-danger-ink)]">{state.message}</p>
         ) : null}
         <div className="mt-5 flex justify-end">
-          <SubmitButton label="Guardar" loadingLabel="Guardando…" />
+          <SubmitButton label="Guardar" loadingLabel="Guardando…" done={justSucceeded} />
         </div>
         <p className="mt-2 text-xs text-[var(--color-text-subtle)]">
           Aplica a las entregas nuevas: el formulario de Entregas deja elegir desde hoy hasta el

@@ -115,7 +115,7 @@ test.describe("Ajustes de taller (reunión 2026-12-11)", () => {
   test("3 · correctiva sin conductor con cambio de aceite de transmisión de 40 L; queda en el historial del equipo", async () => {
     await abrirOtEnApp(app, ot.folio)
     await registrarDesdeLaOt(app, "correctiva")
-    await expect(app.getByText("Paso 2 de 5")).toBeVisible()
+    await expect(app.getByText("Paso 1 de 4")).toBeVisible()
     await expect(app.getByText(/Última lectura registrada: [\d.]+|No hay lecturas anteriores de este equipo\./)).toBeVisible()
     const registrada = app.getByText(/Última lectura registrada: [\d.]+/)
     const anterior = await registrada.count()
@@ -137,7 +137,7 @@ test.describe("Ajustes de taller (reunión 2026-12-11)", () => {
     // El conductor ya no se pide.
     await expect(app.getByLabel(/Conductores/)).toHaveCount(0)
     await app.getByRole("button", { name: "Continuar a fotos", exact: true }).click()
-    await expect(app.getByText("Paso 4 de 5")).toBeVisible()
+    await expect(app.getByText("Paso 3 de 4")).toBeVisible()
     await app.getByLabel("Agregar foto del trabajo").setInputFiles(await jpeg(app, `${equipo.code} aceite`))
     await expect(app.getByRole("img", { name: "Foto 1 del trabajo" })).toBeVisible()
     await app.getByRole("button", { name: "Revisar registro", exact: true }).click()

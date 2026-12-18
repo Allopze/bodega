@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { usePathname, useRouter } from "next/navigation"
 import { useShellHeader } from "@/components/layout/header-context"
 import { cn } from "@/lib/utils"
@@ -128,6 +129,7 @@ const BreadcrumbsInner = React.memo(function BreadcrumbsInner({ items, className
           {item.href ? (
             <Link
               href={item.href}
+              transitionTypes={navTransition("volver")}
               className="text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors duration-[var(--duration-fast)]"
             >
               {item.label}

@@ -717,8 +717,10 @@ test("la pestaña Hoy carga el título, la franja de pendientes y las secciones 
   for (const section of ["Órdenes de trabajo", "Trabajos de mantención", "Pautas y disponibilidad"]) {
     await expect(page.getByRole("heading", { name: section, exact: true }).first()).toBeVisible()
   }
-  // «Pautas y hallazgos de formularios» se reduce a una línea cuando no tiene cifras que decir (R3, tercera tanda): se reconoce por
-  // su `id`, con encabezado o sin él.
+  // «Pautas y hallazgos de formularios» sólo existe si el período mide algún día anterior al corte de Forms (SIM-PAN-2): el
+  // período por defecto («este mes») ya cae entero después, así que se prueba con el del seed (oct–nov). Se reduce a una línea
+  // cuando no tiene cifras que decir (R3, tercera tanda): se reconoce por su `id`, con encabezado o sin él.
+  await page.goto(`${RUTA}?pestana=hoy&${PERIOD}`)
   await expect(page.locator("#pautas-hallazgos-formularios")).toBeVisible()
   // Sin parámetros abre la misma pestaña.
   await page.goto(RUTA)

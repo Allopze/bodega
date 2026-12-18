@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import * as React from "react"
-import { describe, it, expect, afterEach, vi } from "vitest"
-import { render, screen, cleanup, fireEvent, act } from "@testing-library/react"
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest"
+import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-library/react"
 
 const mockReplace = vi.fn()
 let mockSearchParams = new URLSearchParams()
@@ -10,7 +10,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: mockReplace }),
 }))
 
-import { DataTable } from "@/components/ui/data-table"
+import { DataTable, type DataTableProps } from "@/components/ui/data-table"
+import { HIGHLIGHT_MS } from "@/lib/motion"
 import { ShellHeaderProvider } from "@/components/layout/header-context"
 import { TableRow, TableCell, TableRoot, Table, TableBody } from "@/components/ui/table"
 
@@ -141,7 +142,7 @@ describe("DataTable", () => {
       ),
     )
 
-    const skeletonDivs = container.querySelectorAll(".animate-pulse")
+    const skeletonDivs = container.querySelectorAll("[data-skeleton]")
     expect(skeletonDivs.length).toBeGreaterThan(0)
   })
 
@@ -441,5 +442,120 @@ describe("DataTable", () => {
     expect(css).toContain("scroll-timeline: --table-scroll-x x")
     // Colores del tema, no literales.
     expect(css).toContain("var(--color-overlay)")
+  })
+
+  describe("resaltado de la fila recién guardada (?resaltar=)", () => {
+    const scrollIntoView = vi.fn()
+    const original = Element.prototype.scrollIntoView
+
+    function renderTable(extra: Partial<DataTableProps<(typeof ROWS)[number]>> = {}) {
+      return render(
+        withProvider(
+          <DataTable
+            caption="Usuarios de prueba"
+            columns={COLUMNS}
+            rows={ROWS}
+            searchKeys={["name"]}
+            renderRow={(row) => (
+              <TableRow key={row.id as string}>
+                <TableCell>{row.name as string}</TableCell>
+                <TableCell>{row.email as string}</TableCell>
+                <TableCell>{row.role as string}</TableCell>
+              </TableRow>
+            )}
+            {...extra}
+          />,
+        ),
+      )
+    }
+
+    function arriveWith(query: string) {
+      window.history.replaceState(null, "", `/x${query}`)
+      mockSearchParams = new URLSearchParams(query.split("#")[0])
+    }
+
+    beforeEach(() => {
+      scrollIntoView.mockClear()
+      Element.prototype.scrollIntoView = scrollIntoView
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+      Element.prototype.scrollIntoView = original
+      window.history.replaceState(null, "", "/")
+    })
+
+    it("marca con data-highlight la fila cuyo id viene en la URL, la trae a la vista y limpia el parámetro", async () => {
+      arriveWith("?estado=abierta&resaltar=2#lista")
+      const { container } = renderTable()
+      const rows = Array.from(container.querySelectorAll("tbody tr"))
+      expect(rows.map((row) => row.hasAttribute("data-highlight"))).toEqual([false, true, false])
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" })
+      expect(scrollIntoView.mock.contexts[0]).toBe(rows[1])
+      // Sólo cambia el parámetro (un tick después, cuando el router ya parchó `replaceState`): el resto de la URL queda como estaba.
+      await waitFor(() => expect(window.location.search).toBe("?estado=abierta"))
+      expect(window.location.hash).toBe("#lista")
+    })
+
+    it("quita la marca cuando termina el resaltado (no queda tapando el hover)", () => {
+      vi.useFakeTimers()
+      arriveWith("?resaltar=1")
+      const { container } = renderTable()
+      const row = container.querySelectorAll("tbody tr")[0]!
+      expect(row).toHaveAttribute("data-highlight")
+      act(() => { vi.advanceTimersByTime(HIGHLIGHT_MS + 150) })
+      expect(row).not.toHaveAttribute("data-highlight")
+    })
+
+    it("usa getRowKey cuando la clave de la fila no es `id`", () => {
+      arriveWith("?resaltar=maria@chome.cl")
+      const { container } = renderTable({ getRowKey: (row) => row.email })
+      const rows = Array.from(container.querySelectorAll("tbody tr"))
+      expect(rows.map((row) => row.hasAttribute("data-highlight"))).toEqual([false, false, true])
+    })
+
+    it("si la fila no está en la página actual, no marca nada ni toca la URL", () => {
+      arriveWith("?resaltar=3")
+      const { container } = renderTable({ pageSize: 2 })
+      expect(container.querySelectorAll("[data-highlight]")).toHaveLength(0)
+      expect(scrollIntoView).not.toHaveBeenCalled()
+      expect(window.location.search).toBe("?resaltar=3")
+    })
+
+    it("un id que ninguna fila tiene no marca nada", () => {
+      arriveWith("?resaltar=999")
+      const { container } = renderTable()
+      expect(container.querySelectorAll("[data-highlight]")).toHaveLength(0)
+    })
+
+    it("sin el parámetro, la tabla no marca ni toca la URL", () => {
+      arriveWith("?estado=abierta")
+      const { container } = renderTable()
+      expect(container.querySelectorAll("[data-highlight]")).toHaveLength(0)
+      expect(window.location.search).toBe("?estado=abierta")
+    })
+
+    it("no marca la fila equivocada si una fila emite dos <tr> (el índice ya no coincide)", () => {
+      arriveWith("?resaltar=2")
+      const { container } = renderTable({
+        renderRow: (row) => (
+          <React.Fragment key={row.id as string}>
+            <TableRow><TableCell>{row.name as string}</TableCell></TableRow>
+            <TableRow><TableCell>detalle</TableCell></TableRow>
+          </React.Fragment>
+        ),
+      })
+      expect(container.querySelectorAll("[data-highlight]")).toHaveLength(0)
+    })
+
+    it("marca también la tarjeta móvil de esa fila", () => {
+      arriveWith("?resaltar=3")
+      const { container } = renderTable({
+        renderMobileCard: (row) => <article key={row.id as string}>{row.name as string}</article>,
+      })
+      const cards = Array.from(container.querySelectorAll("article"))
+      expect(cards.map((card) => card.hasAttribute("data-highlight"))).toEqual([false, false, true])
+      expect(container.querySelectorAll("tbody tr[data-highlight]")).toHaveLength(1)
+    })
   })
 })

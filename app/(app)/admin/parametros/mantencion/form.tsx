@@ -1,12 +1,12 @@
 "use client"
 
-import { useActionState } from "react"
+import { useEffect } from "react"
 import { Card } from "@/components/ui/card"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SubmitButton } from "@/components/ui/submit-button"
-import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
-import { runFormAction } from "@/lib/hooks/use-form-action"
+import { INITIAL_STATE } from "@/lib/form-state"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { toast } from "@/lib/toast"
 import { formatQty } from "@/lib/utils"
 import { saveMantSettingsAction } from "./actions"
@@ -22,15 +22,12 @@ interface MantSettingsFormProps {
  * marca de la barra del Panel y el estado de la lista de equipos.
  */
 export function MantSettingsForm({ current, defaults, range }: MantSettingsFormProps) {
-  const [state, formAction] = useActionState<ActionState, FormData>(
-    async (prev, formData) => {
-      const result = await runFormAction(saveMantSettingsAction, prev, formData)
-      if (result.ok) toast.success(result.message ?? "Umbral guardado")
-      else if (result.message) toast.error(result.message)
-      return result
-    },
-    INITIAL_STATE,
-  )
+  const [state, formAction, , , justSucceeded] = useFormAction(saveMantSettingsAction, { initialState: INITIAL_STATE })
+
+  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
+  useEffect(() => {
+    if (!state.ok && state.message) toast.error(state.message)
+  }, [state])
 
   return (
     <Card className="p-5">
@@ -67,7 +64,7 @@ export function MantSettingsForm({ current, defaults, range }: MantSettingsFormP
           </Field>
         </FieldGroup>
         <div className="flex justify-end pt-2">
-          <SubmitButton label="Guardar parámetro" loadingLabel="Guardando..." />
+          <SubmitButton label="Guardar parámetro" loadingLabel="Guardando..." done={justSucceeded} />
         </div>
       </form>
     </Card>

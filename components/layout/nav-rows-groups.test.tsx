@@ -8,7 +8,11 @@ import { afterEach, describe, expect, it, vi } from "vitest"
  * 1440×900 se veían 2 de los 7 ítems de Mantención. Sin la prop `collapseInactiveGroups`, los grupos son rótulos fijos.
  */
 
-vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }))
+vi.mock("next/link", () => ({
+  // `transitionTypes` no es atributo del DOM: el doble lo descarta como lo hace `next/link`.
+  default: ({ href, children, transitionTypes: _types, ...rest }: { href: string; children: React.ReactNode; transitionTypes?: string[] }) => <a href={href} {...rest}>{children}</a>,
+  useLinkStatus: () => ({ pending: false }),
+}))
 vi.mock("next/navigation", () => ({
   usePathname: () => "/mantencion/ot",
   useSearchParams: () => new URLSearchParams(),

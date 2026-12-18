@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { usePathname } from "next/navigation"
 import type { Session } from "next-auth"
 import { CaretRight, Lifebuoy, SquaresFour } from "@phosphor-icons/react"
@@ -52,6 +53,7 @@ const DesktopNavInner = React.memo(function DesktopNavInner({ session, badgeCoun
         <Tooltip content="Inicio" side="right" delayDuration={250}>
           <Link
             href={DASHBOARD_ITEM.href}
+            transitionTypes={navTransition("navegar")}
             aria-current={dashActive ? "page" : undefined}
             aria-label="Inicio"
             data-pressable
@@ -79,6 +81,7 @@ const DesktopNavInner = React.memo(function DesktopNavInner({ session, badgeCoun
           <Tooltip content="Soporte" side="right" delayDuration={250}>
             <Link
               href="/soporte"
+              transitionTypes={navTransition("navegar")}
               aria-label="Soporte"
               aria-current={soporteActive ? "page" : undefined}
               data-pressable
@@ -139,6 +142,7 @@ const DesktopNavInner = React.memo(function DesktopNavInner({ session, badgeCoun
 
         <Link
           href={DASHBOARD_ITEM.href}
+          transitionTypes={navTransition("navegar")}
           aria-current={dashActive ? "page" : undefined}
           data-pressable
           className={cn(navRowClass(dashActive), "mb-1")}
@@ -155,6 +159,7 @@ const DesktopNavInner = React.memo(function DesktopNavInner({ session, badgeCoun
         {areas.filter((a) => a.id === "soporte").length > 0 && (
           <Link
             href="/soporte"
+            transitionTypes={navTransition("navegar")}
             aria-current={soporteActive ? "page" : undefined}
             data-pressable
             className={navRowClass(soporteActive)}
