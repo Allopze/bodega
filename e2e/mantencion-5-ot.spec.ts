@@ -131,7 +131,7 @@ test.describe("Orden de trabajo (OT)", () => {
     // La OT pide reparación y mantención: según la pauta que el teléfono conozca del equipo, «Registrar el trabajo» ofrece elegir el tipo.
     await registrarDesdeLaOt(app, "correctiva")
     // El equipo es el de la OT: el flujo entra directo a la lectura.
-    await expect(app.getByText("Paso 2 de 5")).toBeVisible()
+    await expect(app.getByText("Paso 1 de 4")).toBeVisible()
     await expect(app.getByRole("button", { name: /^Cambiar equipo/ })).toHaveCount(0)
     // Si el equipo ya tiene lecturas, la app dice cuál fue la última; si no, manda la que dejó el ingreso.
     await expect(app.getByText(/Última lectura registrada: [\d.]+|No hay lecturas anteriores de este equipo\./)).toBeVisible()
@@ -155,7 +155,7 @@ test.describe("Orden de trabajo (OT)", () => {
     await expect(app.getByText("Nº de OT en papel")).toHaveCount(0)
     await app.getByRole("button", { name: "Continuar a fotos", exact: true }).click()
 
-    await expect(app.getByText("Paso 4 de 5")).toBeVisible()
+    await expect(app.getByText("Paso 3 de 4")).toBeVisible()
     await app.getByLabel("Agregar foto del trabajo").setInputFiles(await jpeg(app, `${equipo.code} OT`))
     await expect(app.getByRole("img", { name: "Foto 1 del trabajo" })).toBeVisible()
     await app.getByRole("button", { name: "Revisar registro", exact: true }).click()

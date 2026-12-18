@@ -12,9 +12,12 @@ import { CorrectiveSections, EquipmentSection, PreventiveSection, RecordAlerts, 
 import { RecordAside } from "@/components/mantencion/jefatura/registros/record-aside"
 import { RecordStatusBadges } from "@/components/mantencion/jefatura/shared/record-badges"
 import { isOwnRecord } from "@/lib/mantencion/record-review-batch"
-import { can, requireAnyPermission } from "@/lib/auth/can"
+import { can, canAny, requireAnyPermission } from "@/lib/auth/can"
+import { HISTORY_PATH } from "@/lib/mantencion/history-view"
 import { recordKindText } from "@/lib/mantencion/format"
 import { canObserveRecord, viewerFromSession } from "@/lib/services/mantencion/access"
+import { vehicleFichaHref } from "@/lib/routing/vehicle-ficha"
+import { VEHICLE_FICHA_AREA_PERMISSIONS } from "@/lib/services/vehicle-ficha"
 import { loadRecordDetail } from "@/lib/services/mantencion/records-detail"
 import { correctionHref, parseRecordListContext, recordDetailHref, recordListHref, type RawSearchParams } from "@/lib/services/mantencion/records-filters"
 import { loadRecordNeighbors, loadRecordWorkOrderLink } from "@/lib/services/mantencion/records-query"
@@ -68,6 +71,13 @@ export default async function RecordDetailPage({ params, searchParams }: { param
   const mayRequestVoid = !mayVoid && detail.canAct && can(session, "mant:records:observe") && canObserveRecord(viewer, detail)
   const ownReviewNote = mayReview && own
     ? `${detail.registeredById === session.user.id ? "Lo registraste tú" : "Lo hiciste tú"}: lo revisa otra persona.`
+    : null
+
+  // La ficha es de quien tiene un área de Mantención (la regla de `/flota/[id]`); el historial, de quien ve registros de su faena o todos.
+  // El mecánico (sólo «propios») no recibe ninguno de los dos enlaces.
+  const fichaHref = canAny(session, ...VEHICLE_FICHA_AREA_PERMISSIONS.mantencion) ? vehicleFichaHref(detail.vehicleId, "mantencion") : null
+  const historyHref = canAny(session, "mant:records:view_worksite", "mant:records:view_all")
+    ? `${HISTORY_PATH}?${new URLSearchParams({ equipo: detail.vehicleId, periodo: "todo" })}`
     : null
 
   return (
@@ -149,9 +159,9 @@ export default async function RecordDetailPage({ params, searchParams }: { param
         <div className="flex min-w-0 flex-col gap-4">
           {detail.kind === "P" ? <PreventiveSection detail={detail} /> : <CorrectiveSections detail={detail} workOrder={workOrder} />}
           <RecordDataSection detail={detail} />
-          <EquipmentSection detail={detail} />
+          <EquipmentSection detail={detail} fichaHref={fichaHref} />
         </div>
-        <RecordAside detail={detail} photos={<PhotoGallery photos={photos} />} />
+        <RecordAside detail={detail} photos={<PhotoGallery photos={photos} />} historyHref={historyHref} />
       </div>
     </PageContainer>
   )

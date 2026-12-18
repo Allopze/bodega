@@ -6,6 +6,7 @@ import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { can } from "@/lib/auth/can"
 import { chartWindowCaption, earlyMonthAwareRange, type IndicatorPeriod } from "@/lib/indicators/period"
 import { logger } from "@/lib/logger"
+import { periodIncludesForms } from "@/lib/mantencion/forms-cutover"
 import { allWorksitesLabel } from "@/lib/auth/worksite-label"
 import { equipmentScope, viewerFromSession, type MantViewer } from "@/lib/services/mantencion/access"
 import {
@@ -212,6 +213,7 @@ export async function loadHoyPanelData(viewer: MantViewer, scope: HoyScope, flag
   }
   const periodQuery = { ...workQuery, from: period.from, to: period.to }
   const { track } = tracker
+  const formsInPeriod = periodIncludesForms(period)
 
   const [series, stats, byStatus, ranking, pautas, records, outOfService, work, compliance, findings, reporte] = await Promise.all([
     flags.canViewOrders ? track(loadWorkOrderSeries(viewer, query), "órdenes por período") : none<Awaited<ReturnType<typeof loadWorkOrderSeries>>>(),
@@ -229,7 +231,9 @@ export async function loadHoyPanelData(viewer: MantViewer, scope: HoyScope, flag
       })),
       "trabajos de mantención",
     ),
-    track(loadScheduleCompliance(viewer, periodQuery), "checklist de pautas de formularios"),
+    // Sólo cuenta pautas de formularios anteriores al corte: un período entero desde el corte no la consulta (SIM-PAN-2).
+    // Los hallazgos importados sí se piden siempre: una inspección de Forms posterior al corte queda en el historial.
+    formsInPeriod ? track(loadScheduleCompliance(viewer, periodQuery), "checklist de pautas de formularios") : none<Awaited<ReturnType<typeof loadScheduleCompliance>>>(),
     track(loadFindingsWithoutWork(viewer, periodQuery), "hallazgos en mal estado sin trabajo"),
     byFleet && flags.canViewInspections ? track(loadReporteEquipos(viewer, query), "reportes de equipos") : none<Awaited<ReturnType<typeof loadReporteEquipos>>>(),
   ])
@@ -238,6 +242,7 @@ export async function loadHoyPanelData(viewer: MantViewer, scope: HoyScope, flag
     chartGranularity: period.chart.granularity,
     periodGranularity: period.granularity,
     byFleet,
+    formsInPeriod,
     canViewOrders: flags.canViewOrders,
     series,
     byStatus,

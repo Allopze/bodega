@@ -203,6 +203,11 @@ export interface HoyPanelData {
   periodGranularity: IndicatorGranularity
   /** Sin equipo elegido: «Hoy» mide la faena o la flota completa (faena, pautas, reportes y los registros). */
   byFleet: boolean
+  /**
+   * El período incluye días en que los formularios aún contaban (`periodIncludesForms`). Si no, la pantalla oculta la
+   * sección de pautas y hallazgos de formularios cuando no hay hallazgos, y el libro no repite su cifra en «Resumen».
+   */
+  formsInPeriod: boolean
   canViewOrders: boolean
   series: WorkOrderSeriesPoint[] | null
   byStatus: Array<{ status: OtStatus; count: number }> | null
@@ -436,6 +441,7 @@ function resumenTable(data: HoyPanelData, labels: HoyBoardLabels): HoyBoardTable
     rows.push(["Vencen en 7 días", data.pautas.dueIn7Days])
   }
   if (data.outOfService) rows.push(["Días detenidos", oneDecimal(data.outOfService.total)])
-  if (data.findings) rows.push(["Hallazgos «mal estado» sin trabajo", data.findings.withoutWork])
+  // Como la pantalla: sin formularios en el período y sin hallazgos importados, la cifra no existe (SIM-PAN-2).
+  if (data.findings && (data.formsInPeriod || data.findings.total > 0)) rows.push(["Hallazgos «mal estado» sin trabajo", data.findings.withoutWork])
   return { title: "Resumen", headers: ["Cifra", "Valor"], rows }
 }

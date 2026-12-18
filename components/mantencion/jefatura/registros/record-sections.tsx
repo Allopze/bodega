@@ -73,14 +73,27 @@ export function RecordAlerts({ detail, canConfirmMilestone = false, canVoid = tr
   )
 }
 
-export function EquipmentSection({ detail }: { detail: RecordDetail }) {
+export function EquipmentSection({ detail, fichaHref = null }: {
+  detail: RecordDetail
+  /** Ficha del equipo (pestaña Mantención): sólo para quien puede abrirla; sin ella, el código es texto. */
+  fichaHref?: string | null
+}) {
   const equipment = detail.equipment
   const plate = equipment.noPlate || equipment.plate === equipment.code ? "Sin patente" : equipment.plate
   return (
     <div id="equipo" className="scroll-mt-4">
       <SectionCard title="Equipo" description="Como estaba en la ficha al firmar; editarla después no cambia el registro.">
         <dl className={GRID}>
-          <DetailItem layout="stacked" label="Código" value={equipment.code} mono />
+          <DetailItem
+            layout="stacked"
+            label="Código"
+            value={fichaHref ? (
+              <Link href={fichaHref} aria-label={`Ver ficha de ${equipment.code}`} className="text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline">
+                {equipment.code}
+              </Link>
+            ) : equipment.code}
+            mono
+          />
           <DetailItem layout="stacked" label="Patente" value={plate} mono />
           <DetailItem layout="stacked" label="Tipo" value={equipment.type} />
           <DetailItem layout="stacked" label="Marca y modelo" value={[equipment.brand, equipment.model].filter(Boolean).join(" ") || null} />

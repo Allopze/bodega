@@ -115,6 +115,17 @@ describe("«Solicitudes de compra» de la OT", () => {
     expect(screen.queryByRole("link", { name: "Nota de repuestos" })).toBeNull()
   })
 
+  it("en una OT sin mecánico no hay enlace «Nota de repuestos» y una línea dice cuándo se piden (SIM-OT-11)", () => {
+    render(<OtPartsRequestsSection detail={otDetail()} canOpenRequests partsRequestHref={null} partsNoteHref={null} partsNoteNotYet />)
+    expect(screen.queryByRole("link", { name: "Nota de repuestos" })).toBeNull()
+    expect(screen.getByText("Se piden repuestos cuando la orden tiene mecánico asignado.")).toBeTruthy()
+  })
+
+  it("con el enlace puesto, la línea no se repite", () => {
+    render(<OtPartsRequestsSection detail={otDetail()} canOpenRequests partsRequestHref={null} partsNoteHref="/mantencion/notas-pedido/nueva?ot=ot-1" partsNoteNotYet />)
+    expect(screen.queryByText("Se piden repuestos cuando la orden tiene mecánico asignado.")).toBeNull()
+  })
+
   it("no tiene observaciones: la sección no se dibuja (UI-OT-18)", () => {
     const { container } = render(<OtObservationsSection detail={otDetail({ observations: null })} />)
     expect(container.firstChild).toBeNull()

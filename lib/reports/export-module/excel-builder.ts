@@ -68,7 +68,9 @@ export async function buildXlsxBuffer(report: ReportData, context?: XlsxBuildCon
   if (context?.session) {
     await addExportMetadataSheet(workbook, context.session, {
       filters: context.filters ?? null,
-      rowCount: sheets.reduce((total, sheet) => total + sheet.rows.length, 0),
+      // «Filas incluidas» es lo que se cotejaba contra la pantalla: sólo cuenta la hoja principal (la primera de datos), no las de
+      // detalle ni las auxiliares (SIM-TRV-10). Antes sumaba todas y 21 OT salían como «212».
+      rowCount: sheets[0]?.rows.length ?? 0,
       from: context.from ?? null,
       to: context.to ?? null,
       ...(context.notes ? { notes: context.notes } : {}),

@@ -1,3 +1,4 @@
+import { OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
 import { isCivilDate } from "@/lib/validation/dates"
 import type { StageTab } from "@/components/ui/stage-tabs"
 import type { WorkOrderListFilters, WorkOrderTab } from "@/lib/services/mantencion/work-orders/query"
@@ -113,13 +114,57 @@ export const OT_TAB_LABELS: Record<WorkOrderTab, string> = {
   anulada: "Anuladas",
 }
 
-/** `hide`: pestañas que no aplican a quien mira (p. ej. «Por asignar» para el mecánico, que no ve OT sin asignar). */
-export function buildOtTabs(counts: Record<WorkOrderTab, number>, options: { hide?: readonly WorkOrderTab[] } = {}): StageTab[] {
+/**
+ * La pestaña donde actúa cada permiso de OT (la misma repartición de la cola: `work-queue-sources.ts`): asignar es de
+ * `mant:ot:manage`; las suyas por ingresar y en taller, de `mant:ot:execute`; recibir y dar conformidad, de sus permisos.
+ */
+const OT_WORK_TAB_BY_PERMISSION: ReadonlyArray<{ permission: string; tabs: readonly WorkOrderTab[] }> = [
+  { permission: OT_PERMISSIONS.manage, tabs: ["solicitada"] },
+  { permission: OT_PERMISSIONS.execute, tabs: ["asignada", "en_ejecucion"] },
+  { permission: OT_PERMISSIONS.receive, tabs: ["trabajo_terminado"] },
+  { permission: OT_PERMISSIONS.conform, tabs: ["recepcionada"] },
+]
+
+/**
+ * Las pestañas donde está el trabajo de quien mira, según sus permisos: llevan el naranja (SIM-OT-1). Un rol de sólo
+ * lectura no tiene ninguna y no ve naranja: el aviso es «te toca a ti», no «hay algo».
+ *
+ * «Asignadas» y «En taller» son trabajo propio sólo para quien ve únicamente sus órdenes (el mecánico): a la jefatura
+ * o al supervisor que también pueden ejecutar, esas pestañas les cuentan las órdenes de toda la faena, que son de
+ * cada mecánico.
+ */
+export function otWorkTabs(permissions: readonly string[]): WorkOrderTab[] {
+  const seesOthers = [OT_PERMISSIONS.manage, "mant:ot:view_worksite", "mant:ot:view_all"].some((permission) => permissions.includes(permission))
+  return OT_WORK_TAB_BY_PERMISSION
+    .filter((entry) => permissions.includes(entry.permission) && !(entry.permission === OT_PERMISSIONS.execute && seesOthers))
+    .flatMap((entry) => entry.tabs)
+}
+
+/**
+ * `hide`: pestañas que no aplican a quien mira (p. ej. «Por asignar» para el mecánico, que no ve OT sin asignar).
+ * `work`: las pestañas de trabajo de quien mira (`otWorkTabs`): sólo sus conteos van en naranja.
+ */
+export function buildOtTabs(counts: Record<WorkOrderTab, number>, options: { hide?: readonly WorkOrderTab[]; work?: readonly WorkOrderTab[] } = {}): StageTab[] {
   return OT_VISIBLE_TABS.filter((tab) => !options.hide?.includes(tab)).map((tab) => ({
     value: tab,
     label: OT_TAB_LABELS[tab],
     count: counts[tab],
-    countTone: tab === "solicitada" ? "signal" : undefined,
+    countTone: options.work?.includes(tab) ? "signal" : undefined,
   }))
 }
 
+/**
+ * Las pestañas cuyo trabajo se reparte entre varias personas según la faena (asignar, recibir, dar conformidad): el número de
+ * la cola del menú sólo cuenta las que le tocan a quien mira. «Asignadas» y «En taller» son del mecánico asignado y no se reparten.
+ */
+export const OT_SHARED_QUEUE_TABS = ["solicitada", "trabajo_terminado", "recepcionada"] as const satisfies readonly WorkOrderTab[]
+
+/**
+ * La línea bajo las pestañas cuando el número del menú (`queueCount`, la cola personal) es menor que lo que suman las pestañas
+ * de trabajo repartidas (`tabsCount`): sin ella el menú dice 6 y las pestañas 11, y nada explica la diferencia (SIM-NAV-1).
+ * `null` si coinciden o no hay nada que explicar.
+ */
+export function queueDifferenceNotice(queueCount: number, tabsCount: number): string | null {
+  if (tabsCount <= 0 || queueCount >= tabsCount) return null
+  return `Te ${queueCount === 1 ? "toca" : "tocan"} ${queueCount} de ${tabsCount}: el resto es de faenas con su propio responsable.`
+}

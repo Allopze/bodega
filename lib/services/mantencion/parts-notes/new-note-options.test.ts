@@ -26,6 +26,7 @@ vi.mock("@/db", () => {
 vi.mock("../fleet", () => ({ loadFleet: vi.fn(async () => []) }))
 
 const { loadNewNoteOptions } = await import("./new-note-options")
+const { PARTS_NOTE_OT_STATUSES } = await import("./create")
 
 const dialect = new PgDialect()
 const render = (condition: unknown) => dialect.sqlToQuery(condition as SQL)
@@ -79,6 +80,13 @@ describe("loadNewNoteOptions", () => {
     const options = await loadNewNoteOptions(viewer({ worksiteIds: ["ws-9"] }))
     expect(options).toEqual({ worksites: [], vehicles: [], costCenters: [], workOrders: [], suppliers: [] })
     expect(queue.wheres).toHaveLength(1)
+  })
+
+  it("las OT que ofrece son las mismas que el alta acepta y que la ficha de la OT usa para el enlace «Pedir repuestos» (SIM-OT-11)", async () => {
+    expect([...PARTS_NOTE_OT_STATUSES]).toEqual(["asignada", "en_ejecucion"])
+    seed()
+    await loadNewNoteOptions(viewer())
+    expect(render(queue.wheres[3]).params).toEqual(expect.arrayContaining([...PARTS_NOTE_OT_STATUSES]))
   })
 
   it("sin mant:ot:manage sólo ve las OT asignadas a él; con ese permiso, las de todo su alcance", async () => {

@@ -17,6 +17,7 @@ import { can, canAny, requireAnyPermission } from "@/lib/auth/can"
 import { logger } from "@/lib/logger"
 import { viewerFromSession } from "@/lib/services/mantencion/access"
 import { loadFleet } from "@/lib/services/mantencion/fleet"
+import { PARTS_NOTE_OT_STATUSES } from "@/lib/services/mantencion/parts-notes/create"
 import { loadWorkOrderPartsOverview } from "@/lib/services/mantencion/parts-notes/query"
 import { listSyncRejections } from "@/lib/services/mantencion/sync-rejections"
 import { closureBlockerItems } from "@/lib/mantencion/parts-notes-closure"
@@ -74,8 +75,15 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
     ? `/solicitudes/nueva?tipo=repuestos&ot=${detail.id}`
     : null
   // «Pedir repuestos» abre la nota de pedido de la OT (UI-NP-11): la misma ventana que «Solicitar compra», con el permiso de notas.
+  // Los estados salen de la misma constante que el alta de la nota (`PARTS_NOTE_OT_STATUSES`): en «Por asignar», «Por recibir» o
+  // «Por conformidad» el servidor la rechazaría y el formulario abriría sin la orden (SIM-OT-11).
+  const canCreateNotes = can(session, "mant:np:create")
   const orderOpen = detail.status !== "cerrada" && detail.status !== "anulada"
-  const partsNoteHref = can(session, "mant:np:create") && orderOpen ? `/mantencion/notas-pedido/nueva?ot=${detail.id}` : null
+  const acceptsPartsNote = PARTS_NOTE_OT_STATUSES.includes(detail.status)
+  const partsNoteHref = canCreateNotes && acceptsPartsNote ? `/mantencion/notas-pedido/nueva?ot=${detail.id}` : null
+  // En las demás etapas abiertas no hay enlace. Sin mecánico («Por asignar») una línea dice cuándo se piden; con el trabajo
+  // terminado ya no hay nada que pedir y no se dice nada.
+  const partsNoteNotYet = canCreateNotes && orderOpen && detail.status === "solicitada"
   // La identidad del equipo enlaza a su ficha de Mantención sólo a quien la puede abrir (UI-TRV-2; la ficha lo exige en el servidor).
   const equipmentHref = canAny(session, ...VEHICLE_FICHA_AREA_PERMISSIONS.mantencion) ? `/flota/${detail.vehicleId}/mantencion` : null
   const canOpenRequests = can(session, "repuestos:view_all")
@@ -211,6 +219,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
             canOpenSpareParts={canOpenSpareParts}
             partsRequestHref={partsRequestHref}
             partsNoteHref={partsNoteHref}
+            partsNoteNotYet={partsNoteNotYet}
             overview={partsOverview}
             canOpenNotes={canOpenNotes}
             canManageNotes={canManageNotes}

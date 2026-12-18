@@ -427,6 +427,29 @@ describe("detalle de un registro", () => {
     render(<EquipmentSection detail={detail()} />)
     expect(screen.getByText("Scania R450")).toBeTruthy()
     expect(screen.getByText(/editarla después no cambia el registro/)).toBeTruthy()
+    // Sin permiso para la ficha, el código es texto y no hay enlace (SIM-REG-1).
+    expect(screen.queryByRole("link")).toBeNull()
+  })
+
+  it("con permiso, el código del equipo enlaza a su ficha de Mantención", () => {
+    render(<EquipmentSection detail={detail()} fichaHref="/flota/veh-1/mantencion" />)
+    const link = screen.getByRole("link", { name: /Ver ficha de/ })
+    expect(link.getAttribute("href")).toBe("/flota/veh-1/mantencion")
+    expect(link.textContent).toBe(detail().equipment.code)
+  })
+
+  it("la tarjeta lateral habla de registros FIRMADOS: sin otros, no dice que sea el único registro del equipo", () => {
+    render(<RecordAside photos={<p>Galería</p>} detail={detail({ history: [] })} historyHref="/mantencion/registros/historicos?equipo=veh-1&periodo=todo" />)
+    expect(screen.getByRole("heading", { name: "Registros firmados del equipo" })).toBeTruthy()
+    expect(screen.queryByRole("heading", { name: "Historial de mantenciones del equipo" })).toBeNull()
+    expect(screen.getByText("Es el único registro firmado de este equipo.")).toBeTruthy()
+    expect(screen.queryByText("Este es el único registro del equipo.")).toBeNull()
+    expect(screen.getByRole("link", { name: "Ver el historial completo" }).getAttribute("href")).toBe("/mantencion/registros/historicos?equipo=veh-1&periodo=todo")
+  })
+
+  it("sin permiso para el historial (el mecánico), la tarjeta lateral no lo enlaza", () => {
+    render(<RecordAside photos={<p>Galería</p>} detail={detail({ history: [] })} />)
+    expect(screen.queryByRole("link", { name: "Ver el historial completo" })).toBeNull()
   })
 
   it("la sección de texto libre del mecánico se llama «Notas del mecánico»", () => {
