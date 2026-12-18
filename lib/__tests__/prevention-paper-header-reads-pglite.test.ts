@@ -456,15 +456,17 @@ describe("lectura del encabezado manuscrito en segundo plano", () => {
       await testDb.insert(schema.fuelVehicles).values(["G-00", ...GRUAS].map((code) => ({
         id: vehicleOf(code), plate: code, code, type: "grua", equipmentTypeId: "fet-grua", worksiteId,
       })))
+      // La operadora está en el registro de trabajadores de la faena: «Ana Soto» del papel es ella.
+      await testDb.insert(schema.workers).values({ id: "wk-ana-letra", firstName: "Ana", lastName: "Soto Vera", position: "Operador de maquinaria", worksiteId })
 
-      // Un reporte ya registrado en la faena: así se conocen el operador y el área.
+      // Un reporte ya registrado en la faena: así se conoce el área.
       const first = await upload(60)
       await registerIntakePage({
         pageId: first, vehicleId: vehicleOf("G-00"), date: "2026-12-01", folio: "03110", turno: "dia", area: "Patio madera",
-        operadorEntrante: "Ana Soto", operadorSaliente: null, horometroInicio: "500", horometroTermino: "508",
+        operadorEntrante: "w:wk-ana-letra", operadorSaliente: null, horometroInicio: "500", horometroTermino: "508",
         controlMantencion: {}, observaciones: null, solucionado: null,
         marks: REPORTE_EQUIPOS_FILAS.slice(0, 19).map((item) => ({ itemId: item.id, result: "conforming" as const, comment: null })),
-        closing: { result: "operativo", restrictions: null, signatures: { entrante: true, saliente: false, supervisor: false }, supervisorName: null },
+        closing: { result: "operativo", restrictions: null, signatures: { entrante: true, saliente: false, supervisor: false }, supervisor: null },
       }, access)
     })
 
@@ -488,7 +490,7 @@ describe("lectura del encabezado manuscrito en segundo plano", () => {
       const answers = await testDb.select().from(schema.preventionInspectionAnswers).where(eq(schema.preventionInspectionAnswers.runId, runId))
       const value = (itemId: string) => answers.find((answer) => answer.itemId === itemId)?.value
       expect([value("operador_entrante"), value("area_trabajo"), value("turno"), value("horometro_inicio"), value("horometro_termino"), value("folio_papel")])
-        .toEqual(["Ana Soto", "Patio madera", "dia", "1008", "1016", "03111"])
+        .toEqual(["Ana Soto Vera", "Patio madera", "dia", "1008", "1016", "03111"])
       expect(answers.filter((answer) => answer.result === "conforming")).toHaveLength(19)
       expect(answers.some((answer) => answer.itemId.startsWith("acoplado_"))).toBe(false)
 
@@ -518,8 +520,9 @@ describe("lectura del encabezado manuscrito en segundo plano", () => {
     it("leerla otra vez borra la decisión y se vuelve a decidir con lo nuevo", async () => {
       const { pageId } = await cleanPage("G-03", { operador: "Pedro Rojas" })
       expect(await drainPaperHeaderReads()).toEqual({ read: 1, failed: 0, registered: 0 })
+      // Nadie de la lista se llama así: el operador lo elige una persona.
       expect((await decision(pageId))?.reasons).toEqual([
-        "El operador «Pedro Rojas» no figura en reportes anteriores de la faena: la primera vez lo confirma una persona.",
+        "El operador leído («Pedro Rojas») no calza sin dudas con nadie de la faena en la lista de personas: lo elige una persona.",
       ])
 
       // El detalle vuelve a la cola (otra versión del lector, por ejemplo) y esta vez el nombre calza.

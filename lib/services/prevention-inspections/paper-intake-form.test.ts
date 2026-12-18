@@ -9,6 +9,7 @@ import {
   defaultClosingResult,
   detailFieldNote,
   discardReasonText,
+  entranteChoices,
   fillUnansweredNormal,
   fuseObservationMarks,
   hasControlSuggestion,
@@ -18,9 +19,12 @@ import {
   markNeedsConfirm,
   markTotals,
   meterWarning,
+  operatorReadNote,
   parseMeter,
   patchMark,
+  salienteChoices,
   stateGroupsFor,
+  supervisorChoices,
   validateReview,
   visibleMarkIds,
   type ReviewFormState,
@@ -29,7 +33,7 @@ import { EMPTY_SUGGESTION, type HeaderSuggestion } from "@/lib/services/inspecti
 import { EMPTY_DETAIL_SUGGESTION, EMPTY_DETAIL_VALUES, type DetailSuggestion } from "@/lib/services/inspection-forms/detail-read"
 import { REPORTE_EQUIPOS_FILAS } from "@/lib/sst/definitions/reporte-equipos-sections"
 import type { IntakeDetailReview, IntakeHeaderReview } from "@/lib/services/prevention-inspections/paper-intake-types"
-import { SECTION_VEHICLE_TYPES, readOf, reviewOf } from "@/app/(app)/mantencion/reportes-turno/_lib/test-fixtures"
+import { PEOPLE, SECTION_VEHICLE_TYPES, readOf, reviewOf } from "@/app/(app)/mantencion/reportes-turno/_lib/test-fixtures"
 
 /** Las 19 filas comunes marcadas Normal en la columna indicada. */
 const fullColumn = Object.fromEntries(Array.from({ length: 19 }, (_, index) => [index, "normal" as const]))
@@ -48,7 +52,7 @@ function ctxFor(review = reviewOf(), type: string | null = "camion") {
 }
 
 function filled(over: Partial<ReviewFormState> = {}, review = reviewOf()): ReviewFormState {
-  return { ...initialFormState(review, "2026-11-14"), vehicleId: "v-1", operadorEntrante: "Juan Pérez", ...over }
+  return { ...initialFormState(review, "2026-11-14"), vehicleId: "v-1", operadorEntrante: "w:juan", ...over }
 }
 
 describe("filas según el tipo del equipo", () => {
@@ -198,7 +202,7 @@ describe("armado del envío", () => {
     const state = filled({
       folio: " 03101 ", turno: "dia", horometroInicio: "1000,5", horometroTermino: "",
       controlMantencion: { faltante_ac_motor: "250,5", lavado_hora_1: " 08:30 ", faltante_otro: "  " },
-      observaciones: "  Bocina no funciona ", supervisorName: " ",
+      observaciones: "  Bocina no funciona ", operadorSaliente: "w:luis",
     }, review)
     state.marks.baliza = { result: "non_conforming", comment: " no enciende " }
     state.marks.luces = { result: "conforming", comment: "se ignora" }
@@ -214,7 +218,9 @@ describe("armado del envío", () => {
       pageId: "inspg-1", vehicleId: "v-1", date: "2026-11-14", folio: "03101", turno: "dia",
       horometroInicio: "1000.5", horometroTermino: null, observaciones: "Bocina no funciona", solucionado: null,
       controlMantencion: { faltante_ac_motor: "250.5", lavado_hora_1: "08:30" },
-      closing: { result: "operativo_con_observaciones", supervisorName: null, signatures: { entrante: true, saliente: true, supervisor: false } },
+      // Las personas viajan como claves de la lista: el nombre lo pone el servidor.
+      operadorEntrante: "w:juan", operadorSaliente: "w:luis",
+      closing: { result: "operativo_con_observaciones", supervisor: null, signatures: { entrante: true, saliente: true, supervisor: false } },
     })
   })
 
@@ -304,8 +310,9 @@ describe("el resto de la letra leído del papel", () => {
 
   it("llega propuesto al abrir si la lectura ya terminó; pendiente o sin leer no propone nada", () => {
     const state = initialFormState(reviewOf({ detail: done() }), "2026-11-14")
+    // «Juan Pérez» del papel es «Juan Pérez Soto» de la lista: llega elegido.
     expect(state).toMatchObject({
-      operadorEntrante: "Juan Pérez", area: "Patio madera", observaciones: "Hidráulico bajo", solucionado: "Se cambió la ampolleta",
+      operadorEntrante: "w:juan", area: "Patio madera", observaciones: "Hidráulico bajo", solucionado: "Se cambió la ampolleta",
       controlMantencion: { faltante_ac_motor: "250", lavado_hora_1: "08:30" },
     })
     for (const view of ["pending", "failed", "off"] as const) {
@@ -317,40 +324,82 @@ describe("el resto de la letra leído del papel", () => {
   it("si termina con la pantalla abierta, completa sólo lo vacío y nunca pisa lo tecleado", () => {
     const opened = initialFormState(reviewOf(), "2026-11-14")
     const touched: ReviewFormState = {
-      ...opened, operadorEntrante: "Luis Soto", observaciones: "Escribí otra cosa", controlMantencion: { faltante_ac_motor: "999" },
+      ...opened, operadorEntrante: "w:luis", observaciones: "Escribí otra cosa", controlMantencion: { faltante_ac_motor: "999" },
     }
-    const next = applyDetailSuggestion(touched, suggestion, readOf())
+    const next = applyDetailSuggestion(touched, suggestion, readOf(), PEOPLE)
     expect(next).toMatchObject({
-      operadorEntrante: "Luis Soto", area: "Patio madera", observaciones: "Escribí otra cosa", solucionado: "Se cambió la ampolleta",
+      operadorEntrante: "w:luis", area: "Patio madera", observaciones: "Escribí otra cosa", solucionado: "Se cambió la ampolleta",
       controlMantencion: { faltante_ac_motor: "999", lavado_hora_1: "08:30" },
     })
     // Un campo con sólo espacios cuenta como vacío.
-    expect(applyDetailSuggestion({ ...opened, area: "  " }, suggestion, readOf()).area).toBe("Patio madera")
+    expect(applyDetailSuggestion({ ...opened, area: "  " }, suggestion, readOf(), PEOPLE).area).toBe("Patio madera")
   })
 
   it("sin propuesta no cambia nada", () => {
     const opened = initialFormState(reviewOf(), "2026-11-14")
-    expect(applyDetailSuggestion(opened, EMPTY_DETAIL_SUGGESTION, readOf())).toEqual(opened)
+    expect(applyDetailSuggestion(opened, EMPTY_DETAIL_SUGGESTION, readOf(), PEOPLE)).toEqual(opened)
     expect(hasControlSuggestion(EMPTY_DETAIL_SUGGESTION)).toBe(false)
     expect(hasControlSuggestion(suggestion)).toBe(true)
     expect(hasControlSuggestion({ ...suggestion, controlMantencion: {} })).toBe(false)
   })
 
   it("bajo cada campo: confirmar lo propuesto, o qué se leyó si no hubo propuesta", () => {
-    expect(detailFieldNote("operadorEntrante", "Juan Pérez", done())).toBe("Leído del papel: confírmalo con la foto.")
     expect(detailFieldNote("area", "Patio madera", done())).toBe("Leído del papel: confírmalo con la foto.")
     // Lo propuesto ya se editó: no hay nada que confirmar.
-    expect(detailFieldNote("operadorEntrante", "Juan P.", done())).toBeUndefined()
+    expect(detailFieldNote("area", "Patio 2", done())).toBeUndefined()
     // Sin propuesta pero con algo transcrito: se dice qué (30 caracteres, en un renglón).
     const sinCalzar = done({
-      suggestion: { ...suggestion, operador: null, observaciones: null },
-      read: { ...EMPTY_DETAIL_VALUES, operador: "j. p.", observaciones: "Hidráulico bajo\ny una pérdida de aceite en el costado derecho" },
+      suggestion: { ...suggestion, area: null, observaciones: null },
+      read: { ...EMPTY_DETAIL_VALUES, area: "p. m.", observaciones: "Hidráulico bajo\ny una pérdida de aceite en el costado derecho" },
     })
-    expect(detailFieldNote("operadorEntrante", "", sinCalzar)).toBe("Se leyó «j. p.»: revísalo en la foto.")
+    expect(detailFieldNote("area", "", sinCalzar)).toBe("Se leyó «p. m.»: revísalo en la foto.")
     expect(detailFieldNote("observaciones", "", sinCalzar)).toBe("Se leyó «Hidráulico bajo y una pérdida»: revísalo en la foto.")
     expect(detailFieldNote("solucionado", "", done({ suggestion: { ...suggestion, solucionado: null }, read: null }))).toBeUndefined()
-    expect(detailFieldNote("operadorEntrante", "Juan Pérez", done({ view: "pending" }))).toBeUndefined()
-    expect(detailFieldNote("operadorEntrante", "Juan Pérez", undefined)).toBeUndefined()
+    expect(detailFieldNote("area", "Patio madera", done({ view: "pending" }))).toBeUndefined()
+    expect(detailFieldNote("area", "Patio madera", undefined)).toBeUndefined()
+  })
+})
+
+describe("operador entrante, saliente y supervisor: se eligen de la lista", () => {
+  const detailOf = (operador: string | null, raw: string | null = operador): IntakeDetailReview => ({
+    view: "done",
+    suggestion: { ...EMPTY_DETAIL_SUGGESTION, operador },
+    read: { ...EMPTY_DETAIL_VALUES, operador: raw },
+  })
+
+  it("lo leído entra como la persona más parecida; sin una clara, queda sin elegir y lo exige la validación", () => {
+    // La inicial del segundo apellido llega cambiada (S. por R.): sigue siendo Luis Soto Rivas.
+    expect(initialFormState(reviewOf({ detail: detailOf("Luis Soto S.") }), "2026-11-14").operadorEntrante).toBe("w:luis")
+    const nadie = reviewOf({ detail: detailOf("Carolina Fuenzalida") })
+    const state = initialFormState(nadie, "2026-11-14")
+    expect(state.operadorEntrante).toBe("")
+    expect(validateReview({ ...state, vehicleId: "v-1" }, ctxFor(nadie)).operadorEntrante).toMatch(/operador entrante/)
+  })
+
+  it("bajo el operador entrante se dice qué se leyó, para compararlo con la persona elegida", () => {
+    const review = reviewOf({ detail: detailOf("Juan Pérez", "juan perez") })
+    expect(operatorReadNote("w:juan", review)).toBe("En el papel se leyó «juan perez»: confírmalo con la foto.")
+    expect(operatorReadNote("w:ana", review)).toBe("En el papel se leyó «juan perez».")
+    expect(operatorReadNote("", reviewOf({ detail: detailOf("Carolina Fuenzalida") })))
+      .toBe("En el papel se leyó «Carolina Fuenzalida», pero no calza claro con nadie de la lista: búscalo por nombre.")
+    expect(operatorReadNote("", reviewOf({ detail: detailOf(null, null) }))).toBeUndefined()
+    expect(operatorReadNote("", reviewOf())).toBeUndefined()
+  })
+
+  it("entrante: primero lo parecido a lo escrito; después quienes operaron el equipo; luego la faena y al final las otras", () => {
+    const keys = (review = reviewOf(), vehicleId = "v-1") => entranteChoices(review, vehicleId).map((person) => person.key)
+    expect(keys(reviewOf({ detail: detailOf("Ana Rojas") }))[0]).toBe("w:ana")
+    // Sin lectura: los del historial del equipo (Juan Pérez y Luis Soto), luego la faena y la otra faena al final.
+    expect(keys()).toEqual(["w:juan", "w:luis", "w:ana", "u:marta", "w:pedro"])
+    // Otro equipo sin historial: la faena en orden alfabético.
+    expect(keys(reviewOf(), "v-2")).toEqual(["w:ana", "w:juan", "w:luis", "u:marta", "w:pedro"])
+  })
+
+  it("saliente: quienes operaron el equipo primero, sin repetir al entrante; el supervisor, quienes firmaron antes", () => {
+    expect(salienteChoices(reviewOf(), "v-1", "w:juan").map((person) => person.key)).toEqual(["w:luis", "w:ana", "w:juan", "u:marta", "w:pedro"])
+    // «Marta Díaz» firmó como supervisora los últimos reportes: va primero (con cuenta, además).
+    expect(supervisorChoices(reviewOf()).map((person) => person.key)[0]).toBe("u:marta")
+    expect(supervisorChoices(reviewOf({ recentSupervisors: [] })).map((person) => person.key)).toEqual(["u:marta", "w:ana", "w:juan", "w:luis", "w:pedro"])
   })
 })
 
@@ -464,7 +513,7 @@ describe("las fallas: observaciones cruzadas con las filas del papel", () => {
     const opened = marksOf({})
     // La persona dejó la alarma en Normal con la foto delante.
     const touched: ReviewFormState = { ...opened, marks: patchMark(opened.marks, "alarma_retroceso", { result: "conforming" }) }
-    const next = applyDetailSuggestion(touched, { ...EMPTY_DETAIL_SUGGESTION, observaciones: "Alarma de retroceso mala" }, extraction)
+    const next = applyDetailSuggestion(touched, { ...EMPTY_DETAIL_SUGGESTION, observaciones: "Alarma de retroceso mala" }, extraction, PEOPLE)
     expect(next.marks.alarma_retroceso).toEqual({ result: "conforming", comment: "", confirmed: true })
   })
 

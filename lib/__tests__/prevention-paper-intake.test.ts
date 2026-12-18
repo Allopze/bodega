@@ -14,10 +14,12 @@ import {
   dateFromFileName,
   extractionToLegacy,
   intakeDocumentCaption,
+  resolveIntakePeople,
   sectionVehicleTypesOf,
   SIGNATURE_WITHOUT_NAME,
+  type IntakePeopleNames,
 } from "@/lib/services/prevention-inspections/paper-intake"
-import type { RegisterIntakePageInput } from "@/lib/services/prevention-inspections/paper-intake-types"
+import type { IntakePerson, RegisterIntakePageInput } from "@/lib/services/prevention-inspections/paper-intake-types"
 import { EMPTY_READ, type PaperReadResult } from "@/lib/services/inspection-forms/read-reporte-equipos"
 import { REPORTE_EQUIPOS } from "@/lib/sst/definitions/reporte-equipos"
 
@@ -52,19 +54,28 @@ const definition = REPORTE_EQUIPOS
 
 const baseInput = (overrides: Partial<RegisterIntakePageInput> = {}): RegisterIntakePageInput => ({
   pageId: "inspg-1", vehicleId: "veh-1", date: "2026-12-02", folio: "03101", turno: "dia", area: "Patio",
-  operadorEntrante: "Ana Soto", operadorSaliente: "Luis Rojas", horometroInicio: "1000", horometroTermino: null,
+  operadorEntrante: "w:ana", operadorSaliente: "w:luis", horometroInicio: "1000", horometroTermino: null,
   controlMantencion: {}, marks: [], observaciones: null, solucionado: null,
-  closing: { result: "operativo", restrictions: null, signatures: { entrante: true, saliente: true, supervisor: true }, supervisorName: null },
+  closing: { result: "operativo", restrictions: null, signatures: { entrante: true, saliente: true, supervisor: true }, supervisor: null },
   ...overrides,
 })
 
+/** Los nombres que el servidor saca de la lista para las claves de `baseInput`. */
+const NAMES: IntakePeopleNames = { operadorEntrante: "Ana Soto Vera", operadorSaliente: "Luis Rojas Paz", supervisor: null }
+
+const PEOPLE: IntakePerson[] = [
+  { key: "w:ana", name: "Ana Soto Vera", hint: null, inWorksite: true, hasAccount: false, operatesEquipment: true },
+  { key: "w:luis", name: "Luis Rojas Paz", hint: null, inWorksite: true, hasAccount: false, operatesEquipment: true },
+  { key: "u:marta", name: "Marta Díaz Ulloa", hint: "Cuenta de la plataforma", inWorksite: true, hasAccount: true, operatesEquipment: false },
+]
+
 describe("buildIntakeAnswers", () => {
   it("no envía lo vacío y sí graba al operador saliente cuando viene", () => {
-    const rows = buildIntakeAnswers(baseInput({ area: "  ", observaciones: "" }), definition, "camion")
+    const rows = buildIntakeAnswers(baseInput({ area: "  ", observaciones: "" }), definition, "camion", NAMES)
     expect(rows).toEqual([
       { sectionId: "identificacion", itemId: "turno", result: "recorded", value: "dia" },
-      { sectionId: "identificacion", itemId: "operador_entrante", result: "recorded", value: "Ana Soto" },
-      { sectionId: "identificacion", itemId: "operador_saliente", result: "recorded", value: "Luis Rojas" },
+      { sectionId: "identificacion", itemId: "operador_entrante", result: "recorded", value: "Ana Soto Vera" },
+      { sectionId: "identificacion", itemId: "operador_saliente", result: "recorded", value: "Luis Rojas Paz" },
       { sectionId: "identificacion", itemId: "folio_papel", result: "recorded", value: "03101" },
       { sectionId: "horometro", itemId: "horometro_inicio", result: "recorded", value: "1000" },
     ])
@@ -81,14 +92,14 @@ describe("buildIntakeAnswers", () => {
       ],
     })
     // Un camión lleva acoplado pero no balde (sección de cargador/excavadora).
-    const camion = buildIntakeAnswers(input, definition, "camion").filter((row) => row.result !== "recorded")
+    const camion = buildIntakeAnswers(input, definition, "camion", NAMES).filter((row) => row.result !== "recorded")
     expect(camion).toEqual([
       { sectionId: "estado_camion", itemId: "luces", result: "conforming", comment: null },
       { sectionId: "estado_camion", itemId: "freno_servicio", result: "non_conforming", comment: "no frena" },
       { sectionId: "estado_acoplado", itemId: "acoplado_luces", result: "not_applicable", comment: null },
     ])
     // Tipo desconocido: se conserva todo lo que exista en la plantilla, como el motor.
-    const unknown = buildIntakeAnswers(input, definition, null).filter((row) => row.result !== "recorded")
+    const unknown = buildIntakeAnswers(input, definition, null, NAMES).filter((row) => row.result !== "recorded")
     expect(unknown.map((row) => row.itemId)).toEqual(["luces", "freno_servicio", "estado_balde", "acoplado_luces"])
   })
 
@@ -103,7 +114,7 @@ describe("buildIntakeAnswers", () => {
         { itemId: "acoplado_luces", result: "conforming", comment: null },
       ],
     })
-    const grua = buildIntakeAnswers(input, v02, "grua_horquilla").filter((row) => row.result !== "recorded")
+    const grua = buildIntakeAnswers(input, v02, "grua_horquilla", NAMES).filter((row) => row.result !== "recorded")
     expect(grua.map((row) => row.itemId)).toEqual(["luces"])
     expect(sectionVehicleTypesOf({ id: "estado_acoplado" })).toEqual(["camion", "tracto"])
     expect(sectionVehicleTypesOf({ id: "estado_camion" })).toBeNull()
@@ -117,7 +128,7 @@ describe("buildIntakeAnswers", () => {
         { itemId: "luces", result: "conforming", comment: null },
         { itemId: "luces", result: "non_conforming", comment: "una no prende" },
       ],
-    }), definition, "camion").filter((row) => row.itemId === "luces")
+    }), definition, "camion", NAMES).filter((row) => row.itemId === "luces")
     expect(rows).toEqual([{ sectionId: "estado_camion", itemId: "luces", result: "non_conforming", comment: "una no prende" }])
   })
 
@@ -125,7 +136,7 @@ describe("buildIntakeAnswers", () => {
     const rows = buildIntakeAnswers(baseInput({
       controlMantencion: { carga_combustible: "120", lavado_hora_1: "08:30", faltante_otro: " ", inventado: "x" },
       observaciones: "Bocina no funciona", solucionado: "Se llevó a taller",
-    }), definition, "camion")
+    }), definition, "camion", NAMES)
     expect(rows.filter((row) => row.sectionId === "control_mantencion").map((row) => [row.itemId, row.value])).toEqual([
       ["carga_combustible", "120"], ["lavado_hora_1", "08:30"],
     ])
@@ -135,21 +146,34 @@ describe("buildIntakeAnswers", () => {
 
 describe("buildIntakeSignatures", () => {
   it("sólo las firmas que el papel trae; sin nombre se dice, no se inventa", () => {
-    expect(buildIntakeSignatures(baseInput({ operadorSaliente: null }))).toEqual([
-      { role: "operador_entrante", name: "Ana Soto" },
+    expect(buildIntakeSignatures(baseInput(), { ...NAMES, operadorSaliente: null })).toEqual([
+      { role: "operador_entrante", name: "Ana Soto Vera" },
       { role: "operador_saliente", name: SIGNATURE_WITHOUT_NAME },
       { role: "supervisor_turno", name: SIGNATURE_WITHOUT_NAME },
     ])
     const named = buildIntakeSignatures(baseInput({
-      closing: { result: "operativo", restrictions: null, signatures: { entrante: true, saliente: false, supervisor: true }, supervisorName: "Marta Díaz" },
-    }))
+      closing: { result: "operativo", restrictions: null, signatures: { entrante: true, saliente: false, supervisor: true }, supervisor: "u:marta" },
+    }), { ...NAMES, supervisor: "Marta Díaz Ulloa" })
     expect(named).toEqual([
-      { role: "operador_entrante", name: "Ana Soto" },
-      { role: "supervisor_turno", name: "Marta Díaz" },
+      { role: "operador_entrante", name: "Ana Soto Vera" },
+      { role: "supervisor_turno", name: "Marta Díaz Ulloa" },
     ])
     expect(buildIntakeSignatures(baseInput({
-      closing: { result: "operativo", restrictions: null, signatures: { entrante: false, saliente: false, supervisor: false }, supervisorName: null },
-    }))).toEqual([])
+      closing: { result: "operativo", restrictions: null, signatures: { entrante: false, saliente: false, supervisor: false }, supervisor: null },
+    }), NAMES)).toEqual([])
+  })
+})
+
+describe("resolveIntakePeople", () => {
+  it("los nombres salen de la lista, nunca del formulario", () => {
+    const input = baseInput({ closing: { ...baseInput().closing, supervisor: "u:marta" } })
+    expect(resolveIntakePeople(input, PEOPLE)).toEqual({ operadorEntrante: "Ana Soto Vera", operadorSaliente: "Luis Rojas Paz", supervisor: "Marta Díaz Ulloa" })
+    expect(resolveIntakePeople(baseInput({ operadorSaliente: null }), PEOPLE).operadorSaliente).toBeNull()
+  })
+
+  it("una clave que no está en la lista no se registra", () => {
+    expect(() => resolveIntakePeople(baseInput({ operadorEntrante: "w:otra-faena" }), PEOPLE)).toThrow(/operador entrante elegido ya no figura/)
+    expect(() => resolveIntakePeople(baseInput({ closing: { ...baseInput().closing, supervisor: "u:nadie" } }), PEOPLE)).toThrow(/supervisor de turno/)
   })
 })
 

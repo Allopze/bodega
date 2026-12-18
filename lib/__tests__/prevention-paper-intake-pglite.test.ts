@@ -67,11 +67,11 @@ async function upload(seed: number, fileName = "Report De Equipos 02-12-2026.jpg
 
 const input = (pageId: string, vehicleId: string, overrides: Partial<RegisterIntakePageInput> = {}): RegisterIntakePageInput => ({
   pageId, vehicleId, date: "2026-12-02", folio: "03101", turno: "dia", area: "Patio madera",
-  operadorEntrante: "Ana Soto", operadorSaliente: "Luis Rojas", horometroInicio: "1000", horometroTermino: "1008",
+  operadorEntrante: "w:wk-ana", operadorSaliente: "w:wk-luis", horometroInicio: "1000", horometroTermino: "1008",
   controlMantencion: { carga_combustible: "120" },
   marks: COMMON_ROWS.map((itemId) => ({ itemId, result: "conforming" as const, comment: null })),
   observaciones: null, solucionado: null,
-  closing: { result: "operativo", restrictions: null, signatures: { entrante: true, saliente: true, supervisor: true }, supervisorName: null },
+  closing: { result: "operativo", restrictions: null, signatures: { entrante: true, saliente: true, supervisor: true }, supervisor: "u:user-marta" },
   ...overrides,
 })
 
@@ -92,6 +92,17 @@ describe("carga masiva del Reporte de Equipos en papel", () => {
       contentHash: "i".repeat(64), status: "approved",
       authorUserId: userId, approvedByUserId: userId, approvedAt: now, createdAt: now, updatedAt: now,
     })
+    // La lista de personas: trabajadores de la faena (los operadores no tienen cuenta), uno de otra faena
+    // fuera del alcance de quien revisa y una cuenta asignada a la faena (la supervisora).
+    await testDb.insert(schema.workers).values([
+      { id: "wk-ana", firstName: "Ana", lastName: "Soto Vera", position: "Operador de maquinaria", worksiteId },
+      { id: "wk-luis", firstName: "Luis", lastName: "Rojas Paz", position: "Operador de maquinaria", worksiteId },
+      { id: "wk-pedro", firstName: "Pedro", lastName: "Muñoz Lagos", position: "Operador de maquinaria", worksiteId: otherWorksiteId },
+    ])
+    await testDb.insert(schema.users).values({
+      id: "user-marta", name: "Marta Díaz Ulloa", email: "marta@chome.cl", hashedPassword: "hash", isActive: true, createdAt: now, updatedAt: now,
+    })
+    await testDb.insert(schema.worksiteUsers).values({ userId: "user-marta", worksiteId })
     await testDb.insert(schema.fuelVehicles).values([
       { id: "veh-i1", plate: "KPL-01", code: "KPL-01", type: "camion", equipmentTypeId: "fet-camion", worksiteId },
       { id: "veh-i2", plate: "KPL-02", code: "KPL-02", type: "camion", equipmentTypeId: "fet-camion", worksiteId },
@@ -151,6 +162,13 @@ describe("carga masiva del Reporte de Equipos en papel", () => {
     expect(review.requirements!.sectionVehicleTypes.estado_camion).toBeNull()
     expect(review.nextPendingPageId).not.toBeNull()
     expect(review.nextPendingPageId).not.toBe(page!.id)
+    // Las personas: los trabajadores de la faena y la cuenta asignada; el de la otra faena no se ve.
+    expect(review.people).toEqual([
+      { key: "w:wk-ana", name: "Ana Soto Vera", hint: "Operador de maquinaria", inWorksite: true, hasAccount: false, operatesEquipment: true },
+      { key: "w:wk-luis", name: "Luis Rojas Paz", hint: "Operador de maquinaria", inWorksite: true, hasAccount: false, operatesEquipment: true },
+      { key: "u:user-marta", name: "Marta Díaz Ulloa", hint: "Cuenta de la plataforma", inWorksite: true, hasAccount: true, operatesEquipment: false },
+    ])
+    expect(review.recentSupervisors).toEqual([])
     // Otra fecha: ya no hay programada ese día.
     expect((await getIntakePageForReview(page!.id, access, { date: "2026-12-03" })).vehicles.every((vehicle) => vehicle.plannedRunId === null)).toBe(true)
     // Otra faena no ve la página.
@@ -177,10 +195,17 @@ describe("carga masiva del Reporte de Equipos en papel", () => {
     expect(documents[0]!.caption).toBe("Reporte en papel N° 03101 del 02-12-2026 (página 1 de «Report De Equipos 02-12-2026.jpg»).")
     const answers = await testDb.select().from(schema.preventionInspectionAnswers).where(eq(schema.preventionInspectionAnswers.runId, run!.id))
     const byItem = new Map(answers.map((answer) => [answer.itemId, answer]))
-    expect(byItem.get("operador_saliente")?.value).toBe("Luis Rojas")
+    // Los nombres salen de la lista de personas, no del formulario.
+    expect(byItem.get("operador_entrante")?.value).toBe("Ana Soto Vera")
+    expect(byItem.get("operador_saliente")?.value).toBe("Luis Rojas Paz")
     expect(byItem.get("folio_papel")?.value).toBe("03101")
     expect(byItem.get("bocina")?.result).toBe("non_conforming")
-    expect(run!.closingSignatures).toHaveLength(3)
+    expect(run!.closingSignatures?.map((signature) => [signature.role, signature.name])).toEqual([
+      ["operador_entrante", "Ana Soto Vera"], ["operador_saliente", "Luis Rojas Paz"], ["supervisor_turno", "Marta Díaz Ulloa"],
+    ])
+    // La próxima revisión de la faena pone primero a quien firmó como supervisora.
+    const [next] = await listIntakePages(access, { worksiteId, status: "pending" })
+    expect((await getIntakePageForReview(next!.id, access)).recentSupervisors).toEqual(["Marta Díaz Ulloa"])
 
     const [registered] = await testDb.select().from(schema.preventionInspectionIntakePages).where(eq(schema.preventionInspectionIntakePages.id, page!.id))
     expect(registered).toMatchObject({ status: "registered", runId: run!.id, registeredByUserId: userId })
@@ -202,6 +227,14 @@ describe("carga masiva del Reporte de Equipos en papel", () => {
     const [run] = await testDb.select().from(schema.preventionInspectionRuns).where(eq(schema.preventionInspectionRuns.id, result.runId))
     expect(run).toMatchObject({ clientSubmissionId: `intake-${page!.id}`, subjectVehicleId: "veh-i3", scheduledFor: "2026-12-04" })
     expect(["completed", "reviewed"]).toContain(run!.status)
+  })
+
+  it("una persona que no está en la lista (otra faena, fuera de alcance) no se registra", async () => {
+    const pageId = (await upload(77, "Report De Equipos 06-12-2026.jpg")).created[0]!.id
+    await expect(registerIntakePage(input(pageId, "veh-i4", { date: "2026-12-06", operadorEntrante: "w:wk-pedro" }), access))
+      .rejects.toThrow(/operador entrante elegido ya no figura en la lista/)
+    const [still] = await testDb.select().from(schema.preventionInspectionIntakePages).where(eq(schema.preventionInspectionIntakePages.id, pageId))
+    expect(still).toMatchObject({ status: "pending", runId: null })
   })
 
   it("si la plantilla rechaza el reporte, devuelve el motivo, deja la página pendiente y no deja el documento colgando", async () => {

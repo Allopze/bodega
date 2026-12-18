@@ -31,7 +31,7 @@ function extractionOf(over: { camion?: Record<number, PaperMark>; provider?: str
   }
 }
 
-/** Una página limpia: grúa horquilla con reporte programado, todo en Normal, operador y área conocidos. */
+/** Una página limpia: grúa horquilla con reporte programado, todo en Normal, operador de la lista y área conocida. */
 function cleanReview(over: Partial<IntakePageReview> = {}): IntakePageReview {
   return reviewOf({
     page: summaryOf({ headerRead: "done", detailRead: "done", undecidedRows: 0 }),
@@ -70,7 +70,8 @@ describe("registro automático: qué página está limpia", () => {
       vehicleId: "v-1",
       date: "2026-11-14",
       folio: "03101",
-      operadorEntrante: "Juan Pérez",
+      // «Juan Pérez» del papel es «Juan Pérez Soto» de la lista de personas: viaja su clave.
+      operadorEntrante: "w:juan",
       area: "Patio madera",
       horometroInicio: "134130",
       horometroTermino: "134138",
@@ -107,10 +108,21 @@ describe("registro automático: qué página está limpia", () => {
     expect(quiet.clean && quiet.input.observaciones).toBe("Sin novedad, equipo operativo")
   })
 
-  it("un operador o un área que la faena no conoce los confirma una persona la primera vez", () => {
+  it("un operador que no calza sin dudas con alguien de la faena, o un área nueva, los decide una persona", () => {
     const review = cleanReview()
-    expect(reasonsOf({ ...review, detail: { ...review.detail, suggestion: { ...review.detail.suggestion, operador: "Pedro Rojas" } } }))
-      .toEqual(["El operador «Pedro Rojas» no figura en reportes anteriores de la faena: la primera vez lo confirma una persona."])
+    const withOperator = (operador: string) => ({ ...review, detail: { ...review.detail, suggestion: { ...review.detail.suggestion, operador } } })
+    const doubtful = (operador: string) => `El operador leído («${operador}») no calza sin dudas con nadie de la faena en la lista de personas: lo elige una persona.`
+    // Nadie se llama así.
+    expect(reasonsOf(withOperator("Pedro Rojas"))).toEqual([doubtful("Pedro Rojas")])
+    // Se parece (la revisión lo propondría) pero no lo bastante para registrar sin nadie.
+    expect(reasonsOf(withOperator("Juan Pardo"))).toEqual([doubtful("Juan Pardo")])
+    // Calza con alguien de otra faena: tampoco sin una persona.
+    expect(reasonsOf(withOperator("Pedro Muñoz"))).toEqual([doubtful("Pedro Muñoz")])
+    // La inicial del segundo apellido cambiada sí pasa: es la misma persona sin dudas.
+    expect(reasonsOf(withOperator("Juan Pérez R."))).toEqual([])
+    // Antes bastaba con haber aparecido en un reporte; ahora manda la lista: alguien de la faena que nunca
+    // operó este equipo también pasa.
+    expect(reasonsOf(withOperator("Ana Rojas"))).toEqual([])
     expect(reasonsOf({ ...review, detail: { ...review.detail, suggestion: { ...review.detail.suggestion, area: "Cancha 3" } } }))
       .toEqual(["El área «Cancha 3» no figura en reportes anteriores de la faena: la primera vez la confirma una persona."])
     // Escrito pero ilegible: tampoco.

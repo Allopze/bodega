@@ -30,6 +30,22 @@ const helperOf = (control: HTMLElement) => document.getElementById(control.getAt
 
 const rowIndex = (itemId: string) => REPORTE_EQUIPOS_FILAS.findIndex((item) => item.id === itemId)
 
+/** Elige a una persona de la lista desplegable del campo (`Combobox`): abrirla y tocar la fila. */
+async function pickPerson(field: RegExp, person: RegExp) {
+  const input = screen.getByLabelText(field)
+  await act(async () => { fireEvent.focus(input) })
+  await act(async () => { fireEvent.mouseDown(screen.getByRole("option", { name: person })) })
+}
+
+/** Los nombres de las filas de la lista desplegable abierta, en orden. */
+async function optionsOf(field: RegExp): Promise<string[]> {
+  const input = screen.getByLabelText(field)
+  await act(async () => { fireEvent.focus(input) })
+  const names = screen.getAllByRole("option").map((option) => option.querySelector("span")?.textContent ?? "")
+  await act(async () => { fireEvent.blur(input) })
+  return names
+}
+
 const SUGGESTION: DetailSuggestion = {
   operador: "Juan Pérez",
   area: "Patio madera",
@@ -93,15 +109,15 @@ describe("ReviewScreen", () => {
     render(<ReviewScreen review={review} reviewDate="2026-11-14" />)
 
     await click(within(screen.getByRole("group", { name: "Equipos con reporte programado" })).getByRole("button", { name: /H-14/ }))
-    // Sugerencia de operador del historial del equipo, a un toque.
-    await click(within(screen.getByRole("group", { name: "Operadores de este equipo" })).getByRole("button", { name: "Juan Pérez" }))
+    // El operador se elige de la lista de personas: los que operaron el equipo van primero.
+    await pickPerson(/Operador entrante/, /^Juan Pérez Soto/)
     await click(screen.getByRole("button", { name: "Marcar como Normal las filas sin responder" }))
     await click(screen.getByRole("button", { name: "Registrar y siguiente" }))
 
     await waitFor(() => expect(register).toHaveBeenCalledTimes(1))
     const input = register.mock.calls[0]?.[0]
     expect(input).toMatchObject({
-      pageId: "inspg-1", vehicleId: "v-1", date: "2026-11-14", folio: "03101", operadorEntrante: "Juan Pérez",
+      pageId: "inspg-1", vehicleId: "v-1", date: "2026-11-14", folio: "03101", operadorEntrante: "w:juan",
       closing: { result: "operativo_con_observaciones" },
     })
     // Camión: 19 + ampliroll 1 = 20 filas con respuesta, más las del acoplado sin papel que no viajan.
@@ -118,7 +134,7 @@ describe("ReviewScreen", () => {
     expect(screen.queryByRole("group", { name: "Luces Acoplado" })).toBeNull()
     expect(screen.queryByRole("group", { name: "Estado de garra Camión" })).toBeNull()
     expect(screen.queryByText(/columna del acoplado/)).toBeNull()
-    fireEvent.change(screen.getByLabelText(/Operador entrante/), { target: { value: "Juan Pérez" } })
+    await pickPerson(/Operador entrante/, /^Juan Pérez Soto/)
     await click(screen.getByRole("button", { name: "Marcar como Normal las filas sin responder" }))
     await click(screen.getByRole("button", { name: "Registrar y siguiente" }))
     await waitFor(() => expect(register).toHaveBeenCalledTimes(1))
@@ -136,11 +152,35 @@ describe("ReviewScreen", () => {
     expect(screen.getByRole("group", { name: "Luces Acoplado" })).toBeDefined()
   })
 
+  it("operador saliente y supervisor se eligen de la lista, con lo más probable primero, y viajan como claves", async () => {
+    register.mockResolvedValue({ ok: true, data: { runId: "r1", runCode: "INSP-0126", findings: 0, nextPendingPageId: null } })
+    render(<ReviewScreen review={reviewOf()} reviewDate="2026-11-14" />)
+    await click(within(screen.getByRole("group", { name: "Equipos con reporte programado" })).getByRole("button", { name: /H-14/ }))
+    await pickPerson(/Operador entrante/, /^Juan Pérez Soto/)
+    // El saliente: primero quienes operaron el equipo (sin repetir al entrante); se puede dejar sin nombre.
+    expect((await optionsOf(/Operador saliente/)).slice(0, 3)).toEqual(["Sin nombre en el papel", "Luis Soto Rivas", "Ana Rojas Vidal"])
+    await pickPerson(/Operador saliente/, /^Luis Soto Rivas/)
+    // El supervisor: primero quien firmó como supervisora los últimos reportes de la faena.
+    expect((await optionsOf(/Supervisor de turno/))[1]).toBe("Marta Díaz Ulloa")
+    await pickPerson(/Supervisor de turno/, /^Marta Díaz Ulloa/)
+    // Nada se escribe: un texto que no está en la lista no queda elegido.
+    const saliente = screen.getByLabelText(/Operador saliente/)
+    await act(async () => { fireEvent.focus(saliente) })
+    fireEvent.change(saliente, { target: { value: "Alguien Inventado" } })
+    await act(async () => { fireEvent.blur(saliente) })
+    expect((saliente as HTMLInputElement).value).toBe("Luis Soto Rivas")
+
+    await click(screen.getByRole("button", { name: "Marcar como Normal las filas sin responder" }))
+    await click(screen.getByRole("button", { name: "Registrar y siguiente" }))
+    await waitFor(() => expect(register).toHaveBeenCalledTimes(1))
+    expect(register.mock.calls[0]?.[0]).toMatchObject({ operadorEntrante: "w:juan", operadorSaliente: "w:luis", closing: { supervisor: "u:marta" } })
+  })
+
   it("muestra el error del servicio y no navega", async () => {
     register.mockResolvedValue({ ok: false, message: "La versión aprobada exige las tres firmas." })
     render(<ReviewScreen review={reviewOf()} reviewDate="2026-11-14" />)
     await click(within(screen.getByRole("group", { name: "Equipos con reporte programado" })).getByRole("button", { name: /H-14/ }))
-    fireEvent.change(screen.getByLabelText(/Operador entrante/), { target: { value: "Juan Pérez" } })
+    await pickPerson(/Operador entrante/, /^Juan Pérez Soto/)
     await click(screen.getByRole("button", { name: "Registrar y siguiente" }))
     expect(await screen.findByText("La versión aprobada exige las tres firmas.")).toBeDefined()
     expect(replace).not.toHaveBeenCalled()
@@ -205,9 +245,10 @@ describe("ReviewScreen: el resto de la letra y las fallas", () => {
     const review = readingOf({ detail: "done" }, { extraction: readOf({ camion: { [rowIndex("alarma_retroceso")]: "normal" } }) })
     render(<ReviewScreen review={review} reviewDate="2026-11-14" />)
 
+    // «Juan Pérez» del papel llega elegido como «Juan Pérez Soto» de la lista.
     const operador = screen.getByLabelText(/Operador entrante/) as HTMLInputElement
-    expect(operador.value).toBe("Juan Pérez")
-    expect(helperOf(operador)).toBe("Leído del papel: confírmalo con la foto.")
+    expect(operador.value).toBe("Juan Pérez Soto")
+    expect(helperOf(operador)).toBe("En el papel se leyó «Juan Pérez»: confírmalo con la foto.")
     const area = screen.getByLabelText(/Área de trabajo/) as HTMLInputElement
     expect(area.value).toBe("Patio madera")
     expect(helperOf(area)).toBe("Leído del papel: confírmalo con la foto.")
@@ -269,13 +310,14 @@ describe("ReviewScreen: el resto de la letra y las fallas", () => {
     expect(screen.getByRole("button", { name: /Control de mantención/ }).getAttribute("aria-expanded")).toBe("false")
 
     // La persona empieza por el operador y marca una fila antes de que llegue la lectura.
-    fireEvent.change(screen.getByLabelText(/Operador entrante/), { target: { value: "Pedro Tecleado" } })
+    await pickPerson(/Operador entrante/, /^Ana Rojas Vidal/)
     await click(within(screen.getByRole("group", { name: "Luces Camión" })).getByRole("button", { name: "Normal" }))
 
     rerender(<ReviewScreen review={readingOf({ detail: "done" })} reviewDate="2026-11-14" />)
     await waitFor(() => expect((screen.getByLabelText(/Área de trabajo/) as HTMLInputElement).value).toBe("Patio madera"))
-    expect((screen.getByLabelText(/Operador entrante/) as HTMLInputElement).value).toBe("Pedro Tecleado")
-    expect(helperOf(screen.getByLabelText(/Operador entrante/))).toBeNull()
+    expect((screen.getByLabelText(/Operador entrante/) as HTMLInputElement).value).toBe("Ana Rojas Vidal")
+    // Lo leído no la pisa, pero se dice qué decía el papel para que la persona lo compare.
+    expect(helperOf(screen.getByLabelText(/Operador entrante/))).toBe("En el papel se leyó «Juan Pérez».")
     expect((screen.getByLabelText("Observaciones", { selector: "textarea" }) as HTMLTextAreaElement).value).toBe("Alarma de retroceso mala")
     expect(screen.getByRole("button", { name: /Control de mantención/ }).getAttribute("aria-expanded")).toBe("true")
     expect(screen.queryByText("Leyendo la letra del papel")).toBeNull()
@@ -309,7 +351,8 @@ describe("ReviewScreen: el resto de la letra y las fallas", () => {
       read: { ...EMPTY_DETAIL_VALUES, operador: "j. p." },
     }
     render(<ReviewScreen review={reviewOf({ detail })} reviewDate="2026-11-14" />)
-    expect(helperOf(screen.getByLabelText(/Operador entrante/))).toBe("Se leyó «j. p.»: revísalo en la foto.")
+    expect(helperOf(screen.getByLabelText(/Operador entrante/)))
+      .toBe("En el papel se leyó «j. p.», pero no calza claro con nadie de la lista: búscalo por nombre.")
   })
 
   it("espera la lectura mientras el encabezado o el detalle estén pendientes", async () => {
@@ -372,7 +415,7 @@ describe("ReviewScreen: el resto de la letra y las fallas", () => {
     await click(screen.getByRole("button", { name: "Registrar y siguiente" }))
     await waitFor(() => expect(register).toHaveBeenCalledTimes(1))
     const input = register.mock.calls[0]?.[0]
-    expect(input).toMatchObject({ operadorEntrante: "Juan Pérez", area: "Patio madera", observaciones: "Alarma de retroceso mala", solucionado: "Se cambió la ampolleta", controlMantencion: { faltante_ac_motor: "250" } })
+    expect(input).toMatchObject({ operadorEntrante: "w:juan", area: "Patio madera", observaciones: "Alarma de retroceso mala", solucionado: "Se cambió la ampolleta", controlMantencion: { faltante_ac_motor: "250" } })
     expect(input.marks).toContainEqual({ itemId: "alarma_retroceso", result: "non_conforming", comment: "Alarma de retroceso mala" })
     expect(input.closing.result).toBe("operativo_con_observaciones")
   })
@@ -388,7 +431,7 @@ describe("ReviewScreen: el resto de la letra y las fallas", () => {
 
   it("si no se registró sola, dice por qué y deja revisarla", () => {
     const base = readingOf({ header: "done", detail: "done" })
-    const reasons = ["El papel marca 1 fila en Falla.", "El operador «Pedro Rojas» no figura en reportes anteriores de la faena: la primera vez lo confirma una persona."]
+    const reasons = ["El papel marca 1 fila en Falla.", "El operador leído («Pedro Rojas») no calza sin dudas con nadie de la faena en la lista de personas: lo elige una persona."]
     render(<ReviewScreen review={{ ...base, page: { ...base.page, autoRegister: { state: "skipped", reasons } } }} reviewDate="2026-11-14" />)
     const callout = screen.getByText("No se registró sola").closest("[role]") ?? document.body
     for (const reason of reasons) expect(within(callout as HTMLElement).getByText(reason)).toBeDefined()
