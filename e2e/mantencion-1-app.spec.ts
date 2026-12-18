@@ -113,7 +113,7 @@ async function registrarCorrectivaDesdeOt(page: Page, opciones: { folio: string;
   await expect(page.getByText("¿El equipo sigue en taller?")).toHaveCount(0)
   await page.getByRole("button", { name: "Continuar a fotos", exact: true }).click()
 
-  // Las fotos tienen su propio paso (4/5), a todo el ancho como las de la preventiva.
+  // Las fotos tienen su propio paso (3/4), a todo el ancho como las de la preventiva.
   await expect(page.getByText("Paso 3 de 4")).toBeVisible()
   const cantidad = opciones.fotos ?? 1
   for (let n = 1; n <= cantidad; n++) {
@@ -223,7 +223,7 @@ test.describe("App del mecánico", () => {
     await expect(pedirOt).toHaveCount(0)
     await primero.click()
     await expect(pagina.getByRole("button", { name: MANT_SIN_OT_MESSAGE, exact: true })).toBeVisible()
-    await expect(pagina.getByText("Paso 2 de 5")).toHaveCount(0)
+    await expect(pagina.getByText(/^Paso \d+ de \d+/)).toHaveCount(0)
 
     // La jefatura crea las OT de la spec (por la interfaz): A es la preventiva del primero que toca y D la de otro «Próximo». El tercer
     // «Próximo» NO se toca: `mantencion-3a-equipos` filtra por «Próxima» y necesita al menos un equipo así. B (correctiva, con un salto
@@ -254,10 +254,10 @@ test.describe("App del mecánico", () => {
     await hojaDeLaOt.getByRole("button", { name: "Cerrar", exact: true }).click()
     await expect(hojaDeLaOt).toHaveCount(0)
 
-    // Ingreso a taller y, desde la hoja, «Registrar preventiva»: entra directo al paso 2 con el equipo de la OT.
+    // Ingreso a taller y, desde la hoja, «Registrar preventiva»: entra directo a la lectura (paso 1) con el equipo de la OT.
     await registrarIngresoEnApp(pagina, a.folio)
     await registrarDesdeLaOt(pagina, "preventiva")
-    await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
+    await expect(pagina.getByText("Paso 1 de 4")).toBeVisible()
     await expect(pagina.getByRole("button", { name: /^Cambiar equipo/ })).toHaveCount(0)
     const ultima = await ultimaLectura(pagina)
     await campoLectura(pagina).fill(String(ultima + 105))
@@ -273,7 +273,7 @@ test.describe("App del mecánico", () => {
     // «Continuar» no se bloquea: con ítems sin marcar valida al tocarlo, dice cuántos faltan y se queda en la pauta.
     await pagina.getByRole("button", { name: "Continuar a fotos", exact: true }).click()
     await expect(pagina.getByRole("alert").filter({ hasText: /^Faltan \d+ ítems por marcar\.$/ })).toBeVisible()
-    await expect(pagina.getByText("Paso 3 de 5")).toBeVisible()
+    await expect(pagina.getByText("Paso 2 de 4")).toBeVisible()
     for (let vuelta = 0; vuelta < 12; vuelta++) {
       const todo = pagina.getByRole("button", { name: TODO_REALIZADO })
       if (!(await todo.count())) break
@@ -305,7 +305,7 @@ test.describe("App del mecánico", () => {
     // «Cambiar» lleva al paso y vuelve DIRECTO a Revisar.
     await expect(pagina.getByText(`Firmas como ${NOMBRE_MEC1}.`)).toBeVisible()
     await pagina.getByRole("button", { name: "Cambiar notas", exact: true }).click()
-    await expect(pagina.getByText("Paso 4 de 5")).toBeVisible()
+    await expect(pagina.getByText("Paso 3 de 4")).toBeVisible()
     await pagina.getByLabel(/^Notas/).fill("Sin novedad. Se cambió el sticker.")
     await pagina.getByRole("button", { name: "Volver a revisar", exact: true }).click()
     await expect(pagina.getByRole("button", { name: "Firmar y guardar", exact: true })).toBeVisible()
@@ -370,7 +370,7 @@ test.describe("App del mecánico", () => {
     // Otro registro de la misma OT (ya en taller): «Registrar correctiva» sigue en «Más acciones» de su hoja.
     await abrirOtEnApp(pagina, ots.b.folio)
     await registrarDesdeLaOt(pagina, "correctiva")
-    await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
+    await expect(pagina.getByText("Paso 1 de 4")).toBeVisible()
     const ultima = await ultimaLectura(pagina)
     await campoLectura(pagina).fill(String(ultima + 363_000))
 
@@ -381,12 +381,12 @@ test.describe("App del mecánico", () => {
     await pagina.getByRole("button", { name: "Continuar", exact: true }).click()
     const aviso = pagina.getByRole("alert").filter({ hasText: pregunta })
     await expect(aviso).toBeVisible()
-    await expect(pagina.getByText("Paso 2 de 5")).toBeVisible() // no avanzó sin confirmar
+    await expect(pagina.getByText("Paso 1 de 4")).toBeVisible() // no avanzó sin confirmar
     await aviso.getByRole("button", { name: "Sí, está bien", exact: true }).click()
     await expect(pagina.getByText("Lectura confirmada.", { exact: true })).toBeVisible()
     // Respondida, un solo toque avanza.
     await pagina.getByRole("button", { name: "Continuar", exact: true }).click()
-    await expect(pagina.getByText("Paso 3 de 5")).toBeVisible()
+    await expect(pagina.getByText("Paso 2 de 4")).toBeVisible()
 
     // Mismo orden que `registrarCorrectivaDesdeOt`: trabajos con sus repuestos; la OT lleva el taller; después, las fotos en su paso.
     await pagina.getByRole("group", { name: "Agregar trabajo" }).getByRole("button").first().click()
@@ -424,7 +424,7 @@ test.describe("App del mecánico", () => {
     // La segunda preventiva es de la OT D (otro «Próximo»): ingreso con señal y registro desde su hoja.
     await registrarIngresoEnApp(pagina, ots.d.folio)
     await registrarDesdeLaOt(pagina, "preventiva")
-    await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
+    await expect(pagina.getByText("Paso 1 de 4")).toBeVisible()
     const ultima = await ultimaLectura(pagina)
     await campoLectura(pagina).fill(String(ultima + 600))
 
@@ -526,7 +526,7 @@ test.describe("Salir de un registro", () => {
       await abrirOtEnApp(pagina, ots.b.folio)
       await registrarDesdeLaOt(pagina, "correctiva")
       const codigo = codigoB
-      await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
+      await expect(pagina.getByText("Paso 1 de 4")).toBeVisible()
 
       // «Salir» está en la barra de arriba en cada paso; el diálogo conserva por defecto.
       await pagina.getByRole("button", { name: "Salir del registro", exact: true }).click()
@@ -535,7 +535,7 @@ test.describe("Salir de un registro", () => {
       await expect(dialogo.getByRole("button", { name: "Guardar y salir", exact: true })).toBeFocused()
       await dialogo.getByRole("button", { name: "Seguir registrando", exact: true }).click()
       await expect(dialogo).toHaveCount(0)
-      await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
+      await expect(pagina.getByText("Paso 1 de 4")).toBeVisible()
 
       await pagina.getByRole("button", { name: "Salir del registro", exact: true }).click()
       await dialogo.getByRole("button", { name: "Guardar y salir", exact: true }).click()
@@ -546,7 +546,7 @@ test.describe("Salir de un registro", () => {
       await pagina.reload()
       await expect(borradores.getByText(new RegExp(`^Correctiva sin terminar · ${codigo}`))).toBeVisible({ timeout: 30_000 })
       await borradores.getByRole("button", { name: /^Seguir Correctiva sin terminar/ }).click()
-      await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
+      await expect(pagina.getByText("Paso 1 de 4")).toBeVisible()
 
       // Descartar es la única forma de perderlo.
       await pagina.getByRole("button", { name: "Salir del registro", exact: true }).click()
@@ -642,7 +642,7 @@ test.describe("Actualización automática tras un deploy", () => {
       await abrirOtEnApp(pagina, ots.b.folio)
       await registrarDesdeLaOt(pagina, "correctiva")
       const codigo = codigoB
-      await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
+      await expect(pagina.getByText("Paso 1 de 4")).toBeVisible()
       const consultasConRegistro = consultasVersion
       const descargasConRegistro = descargasHtml
       await volverAlPrimerPlano()
@@ -650,7 +650,7 @@ test.describe("Actualización automática tras un deploy", () => {
       await dejarPasarTiempo()
       expect(cargas).toBe(0)
       expect(descargasHtml).toBe(descargasConRegistro)
-      await expect(pagina.getByText("Paso 2 de 5")).toBeVisible()
+      await expect(pagina.getByText("Paso 1 de 4")).toBeVisible()
       // El diálogo de salida tampoco deja recargar.
       await pagina.getByRole("button", { name: "Salir del registro", exact: true }).click()
       const dialogo = pagina.getByRole("alertdialog", { name: "¿Salir del registro?" })
@@ -811,7 +811,7 @@ test.describe("Pauta a usar", () => {
       await botonDeOtEnApp(app, ot!.folio)
       await registrarIngresoEnApp(app, ot!.folio)
       await registrarDesdeLaOt(app, "preventiva")
-      await expect(app.getByText("Paso 2 de 5")).toBeVisible()
+      await expect(app.getByText("Paso 1 de 4")).toBeVisible()
       await campoLectura(app).fill(String((await ultimaLectura(app)) + 105))
 
       // «Pauta a usar» ofrece las dos del tipo: la propia del equipo va preseleccionada y marcada «Sugerida»; la otra, no.
@@ -832,13 +832,13 @@ test.describe("Pauta a usar", () => {
       await expect(propia).toHaveAttribute("aria-pressed", "false")
       await expect(titular).toHaveText(/^Toca la de [\d.]+ km · 2 ítems$/)
       await expect(app.getByLabel(/¿Por qué/)).toHaveCount(0)
-      await expect(app.getByText("Paso 2 de 5")).toBeVisible()
+      await expect(app.getByText("Paso 1 de 4")).toBeVisible()
       await app.getByRole("button", { name: "Ver detalle", exact: true }).click()
       await expect(app.getByText(`Pauta: ${PAUTA_GEMELA}.`, { exact: true })).toBeVisible()
       await app.getByRole("button", { name: "Ver pauta", exact: true }).click()
 
       // El checklist es el de la pauta elegida: su sistema y sus dos ítems, y nada de la propia.
-      await expect(app.getByText("Paso 3 de 5")).toBeVisible()
+      await expect(app.getByText("Paso 2 de 4")).toBeVisible()
       // Un solo sistema: la lista va plana, sin la cabecera del sistema (SIM-APP-1).
       await expect(app.getByRole("button", { name: /^Gemelos E2E/ })).toHaveCount(0)
       for (const item of E2E_TWIN_SCHEDULE.items) await expect(app.getByText(item, { exact: true })).toBeVisible()
