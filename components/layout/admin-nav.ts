@@ -98,6 +98,8 @@ export const ADMIN_AREAS: AreaNode[] = [
       { label: "Sincronización DTE",   href: "/admin/dte",            iconName: "Receipt",        permissions: ["admin:dte_sync"] },
       { label: "Sincronización Talana", href: "/admin/talana",       iconName: "ArrowsClockwise", permissions: ["admin:workers_hr"] },
       { label: "Correo SMTP",          href: "/admin/correo-smtp",    iconName: "EnvelopeSimple", permissions: ["admin:smtp"] },
+      // Quién lee la letra de los Reportes de turno (2026-12-18: antes era un botón de esa cola).
+      { label: "Lector de letra",      href: "/admin/lector-letra",   iconName: "ClipboardText",  permissions: ["admin:config"] },
       { label: "Plantillas de correo", href: "/admin/plantillas",     iconName: "FileText",       permissions: ["admin:email_templates"] },
     ],
   },

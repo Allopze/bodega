@@ -21,6 +21,15 @@ function findItem(areas: ReturnType<typeof getAdminAreas>, label: string) {
 }
 
 describe("getAdminAreas", () => {
+  it("el lector de letra de los Reportes de turno vive en Comunicaciones e integraciones con `admin:config`", () => {
+    const areas = getAdminAreas(sessionWith("admin:config"))
+    const reader = findItem(areas, "Lector de letra")
+    expect(reader?.href).toBe("/admin/lector-letra")
+    expect(areas.find((area) => area.items.includes(reader!))?.id).toBe("comunicaciones")
+    // Sin el permiso no aparece: es el mismo que exigen la página y sus acciones.
+    expect(findItem(getAdminAreas(sessionWith("admin:smtp")), "Lector de letra")).toBeUndefined()
+  })
+
   it("no devuelve nada para una sesión sin permisos de administración", () => {
     expect(getAdminAreas(sessionWith())).toEqual([])
   })
