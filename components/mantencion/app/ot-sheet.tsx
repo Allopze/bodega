@@ -1,7 +1,8 @@
 "use client"
 
 import { useState, type ReactNode } from "react"
-import { formatReading } from "@/lib/mantencion/format"
+import { formatReading, plural } from "@/lib/mantencion/format"
+import { meterLabel } from "@/lib/mantencion/format"
 import { isFuture, nowLocalMax, nowLocalValue } from "@/lib/mantencion/client/ot-time"
 import { discardRejectedOtOp } from "@/lib/mantencion/client/queue"
 import { equipmentLabel } from "@/lib/mantencion/client/fleet-view"
@@ -11,7 +12,7 @@ import { OT_ITEM_KIND_LABELS, OT_STATUS_LABELS, OT_STATUS_TONES, workOrderTypeTe
 import { recordOptions } from "@/lib/mantencion/record-options"
 import { workshopSummary } from "@/lib/mantencion/workshops"
 import type { MantRecordKind } from "@/lib/mantencion/types"
-import { SYNC_LABEL } from "@/lib/mantencion/client/sync-labels"
+import { SYNC_DETAIL, SYNC_LABEL } from "@/lib/mantencion/client/sync-labels"
 import type { WorkOrderOpRequest } from "@/lib/mantencion/contracts"
 import { formatDate, formatDateTime, toLocalInputValue, todayInChile } from "@/lib/utils"
 import { isValidReason, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
@@ -188,6 +189,18 @@ export function otNextStep(view: Pick<OtView, "flags" | "linked" | "unmarked">):
   return "finish"
 }
 
+/**
+ * Lo que falta para la salida, en dos o tres palabras cada cosa («revisar 2 trabajos», «registrar el trabajo»). Va al pie
+ * sólo cuando faltan dos o más: con una, el botón principal ya es esa cosa (SIM-APP-3).
+ */
+export function missingToFinish(view: Pick<OtView, "flags" | "linked" | "unmarked">): string[] {
+  if (!view.flags.canWork) return []
+  const missing: string[] = []
+  if (view.linked.length === 0) missing.push("registrar el trabajo")
+  if (view.unmarked > 0) missing.push(`revisar ${plural(view.unmarked, "trabajo", "trabajos")}`)
+  return missing
+}
+
 const RECORD_LABEL: Record<MantRecordKind, string> = { C: "Registrar correctiva", P: "Registrar preventiva" }
 
 /**
@@ -266,8 +279,9 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
   const hasMore = secondary.length > 0 || askParts
   // Al pie, a mano del pulgar: la acción de la etapa (y, con el equipo en taller, «Pedir repuestos» bajo ella) o, al elegir
   // el registro, las dos opciones con el mismo peso.
+  const missing = missingToFinish(view)
   const footer = mode === "main" && primary
-    ? <>{primary.hint ? <p className="hint" style={{ margin: 0 }}>{primary.hint}</p> : null}<button type="button" className="btnp" onClick={primary.onClick}>{primary.label}</button>{askInFooter ? <AskPartsButton request={partsRequest} /> : null}</>
+    ? <>{missing.length > 1 ? <p className="hint" style={{ margin: 0 }}>Te falta para la salida: {missing.join(" · ")}.</p> : null}{primary.hint ? <p className="hint" style={{ margin: 0 }}>{primary.hint}</p> : null}<button type="button" className="btnp" onClick={primary.onClick}>{primary.label}</button>{askInFooter ? <AskPartsButton request={partsRequest} /> : null}</>
     : mode === "record"
       ? <>{enabled.map((option) => <button key={option.kind} type="button" className="btns wide" onClick={() => onRegister(option.kind, view)}>{RECORD_LABEL[option.kind]}</button>)}</>
       : null
@@ -282,7 +296,7 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
         <CorrectionRequestForm
           target={{ type: "entry", id: ot.id, label: ot.folio, equipment: { code: ot.equipmentCode, plate: ot.equipmentPlate } }}
           onClose={() => go("main")}
-          onSaved={() => { go("main"); toast(online ? "Pedido guardado. Enviando a tu jefatura…" : "Pedido guardado en el teléfono. Se envía cuando haya señal.") }}
+          onSaved={() => { go("main"); toast(online ? "Pedido guardado. Enviando a tu jefatura…" : SYNC_DETAIL.pending) }}
         />
       ) : null}
       {mode === "record" ? (
@@ -377,7 +391,7 @@ export function OtSheet({ view, onClose, onRegister, onHistory }: {
                   {entry.workshopManagerName ? <Row label="Encargado">{entry.workshopManagerName}</Row> : null}
                   {entry.operatorName ? <Row label="Operador">{entry.operatorName}</Row> : null}
                   <Row label="Ingreso"><span className="mono nw">{formatDateTime(entry.entryAt)}</span></Row>
-                  {meter ? <Row label={entry.odometer != null ? "Odómetro" : "Horómetro"}><span className="mono">{meter}</span></Row> : null}
+                  {meter ? <Row label={meterLabel(entry.odometer != null ? "km" : "h")}><span className="mono">{meter}</span></Row> : null}
                 </>
               ) : null}
               {ot.exitAt ? <Row label="Salida de taller"><span className="mono nw">{formatDateTime(ot.exitAt)}</span></Row> : null}

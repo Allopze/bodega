@@ -304,7 +304,7 @@ test.describe("App del mecánico", () => {
 
     // «Cambiar» lleva al paso y vuelve DIRECTO a Revisar.
     await expect(pagina.getByText(`Firmas como ${NOMBRE_MEC1}.`)).toBeVisible()
-    await pagina.getByRole("button", { name: "Cambiar notas", exact: true }).click()
+    await pagina.getByRole("button", { name: "Cambiar fotos y notas", exact: true }).click()
     await expect(pagina.getByText("Paso 4 de 5")).toBeVisible()
     await pagina.getByLabel(/^Notas/).fill("Sin novedad. Se cambió el sticker.")
     await pagina.getByRole("button", { name: "Volver a revisar", exact: true }).click()
@@ -336,7 +336,7 @@ test.describe("App del mecánico", () => {
     await registrarCorrectivaDesdeOt(pagina, { folio: ots.b.folio, descripcion: "QA_ Cambio de manguera sin señal", fotos: 3 })
     equipoCorrectivaMec1 = codigoB
     await expect(pagina.getByText("Folio pendiente · " + codigoB)).toBeVisible()
-    await expect(pagina.getByText(/Está guardado en el teléfono\. Se enviará solo/)).toBeVisible()
+    await expect(pagina.getByText(/Guardado en el teléfono\. Se envía solo cuando haya señal/)).toBeVisible()
     await pagina.getByRole("button", { name: "Volver al inicio", exact: true }).click()
 
     // La OT muestra el trabajo registrado aunque aún no llegó al servidor.
@@ -491,8 +491,8 @@ test.describe("Historial de mantenciones del equipo", () => {
       const detalle = pagina.getByRole("dialog", { name: /^MC-BIO-\d{4}$/ })
       await expect(detalle.getByText(NOMBRE_MEC1)).toBeVisible()
       await expect(detalle.getByRole("region", { name: "Fotos del registro" }).getByRole("img")).toHaveCount(3, { timeout: 30_000 })
-      // La hoja trae dos «Cerrar» (UI-APP-24): el de la cabecera y el del pie; se usa el de la cabecera.
-      await detalle.getByRole("button", { name: "Cerrar", exact: true }).first().click()
+      // La hoja de sólo lectura tiene un solo «Cerrar»: el de la cabecera (SIM-APP-9).
+      await detalle.getByRole("button", { name: "Cerrar", exact: true }).click()
 
       // Sin señal y tras recargar: el historial y las fotos ya vistas siguen en el teléfono.
       await telefono.setOffline(true)

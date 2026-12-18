@@ -182,7 +182,7 @@ export async function signPreventive(options: { beforeSign?: () => Promise<void>
   expect(screen.getByText("Firmas como Javier Roa. Después de guardar no se puede editar.")).toBeTruthy()
 
   // «Cambiar» vuelve directo a Revisar.
-  click("Cambiar notas")
+  click("Cambiar fotos y notas")
   expect(await screen.findByText(/Paso 3 de 4/)).toBeTruthy()
   fireEvent.change(screen.getByLabelText(/^Notas/), { target: { value: "Sin novedad. Sticker nuevo." } })
   click("Volver a revisar")

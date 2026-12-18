@@ -86,7 +86,8 @@ describe("detalle de un registro propio: pedir corrección (MEC-COR-1, D27)", ()
   it("un registro que no es de los últimos propios (de otra persona, visto en el historial) no ofrece nada", () => {
     renderSheet({ own: null })
     expect(screen.queryByRole("button", { name: "Pedir corrección" })).toBeNull()
-    expect(screen.getAllByRole("button", { name: "Cerrar" })).toHaveLength(2)
+    // Una sola salida: la de la cabecera (SIM-APP-9).
+    expect(screen.getAllByRole("button", { name: "Cerrar" })).toHaveLength(1)
   })
 
   it("lo que ya se pidió se dice en palabras y el botón no se repite", () => {

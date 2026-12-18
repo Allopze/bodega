@@ -82,11 +82,13 @@ describe("App del mecánico · «Crear registro corregido» con los datos del an
     expect(screen.getByText(/Sin el líquido en bodega/)).toBeTruthy()
     // D28: sin fotos. Las del anulado no se reusan.
     expect(screen.getByText("0 de 2")).toBeTruthy()
+    // SIM-APP-6: un solo «Cambiar» por grupo (lectura y fecha, fotos y notas), no uno por fila.
+    expect(screen.getAllByRole("button", { name: /^Cambiar / }).map((button) => button.getAttribute("aria-label"))).toEqual(["Cambiar lectura y fecha", "Cambiar fotos y notas"])
     await waitFor(async () => expect((await loadDraft("u-1", "P"))?.correctsRecordId).toBe(VOIDED))
     expect((await loadDraft("u-1", "P"))?.photos).toEqual({ filtros: null, sticker: null, correctiva: [] })
 
     // Las fotos se sacan de nuevo y el registro viaja con el que corrige, la OT y lo declarado.
-    click("Cambiar fotos")
+    click("Cambiar fotos y notas")
     expect(await screen.findByText(/Paso 3 de 4/)).toBeTruthy()
     for (const label of ["Filtros usados", "Sticker de mantención realizada"]) {
       fireEvent.change(screen.getByLabelText(`Tomar foto de ${label}`), { target: { files: [new File(["x"], "foto.jpg", { type: "image/jpeg" })] } })

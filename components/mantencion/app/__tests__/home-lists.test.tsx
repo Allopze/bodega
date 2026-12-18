@@ -76,6 +76,9 @@ describe("avisos del inicio", () => {
     expect(screen.queryByRole("button", { name: "Actualizar estado de KA-141" })).toBeNull()
     expect(screen.getByText(/OT-BIO-0001/)).toBeTruthy()
     expect(screen.getAllByText(/Toca actualizar/)).toHaveLength(1)
+    // Cada tarjeta dice de dónde viene el taller (SIM-APP-11).
+    expect(screen.getByText(/Por OT-BIO-0001/)).toBeTruthy()
+    expect(screen.getByText(/Por correctiva MC-BIO-0003/)).toBeTruthy()
 
     fireEvent.click(screen.getByRole("button", { name: "Abrir la OT de KA-141" }))
     expect(openOt).toHaveBeenCalledWith("ot-1")
@@ -120,5 +123,43 @@ describe("avisos del inicio", () => {
     expect(screen.getByText("pasada por 2.831 km").className).toContain("nw")
     expect(screen.getByText("Toca la de 160.000 km").className).toContain("nw")
     expect(screen.getByText("Vencida")).toBeTruthy()
+  })
+
+  it("SIM-APP-2: «Le toca mantención» dice cuántos equipos son y, si pasa del límite, termina en «Ver los N equipos»", () => {
+    const row = (code: string): FleetRow => ({
+      eq: equipment({ code, plate: `${code}-P`, worksiteName: "Cholguán" }),
+      schedule: null,
+      status: { state: "vencida", currentReading: null, nextReading: 160_000, remaining: -100, nextIntervalValue: 160_000, lastPreventive: null },
+      readings: [], initial: null, recentPreventives: [], chain: { covered: null, unresolved: false }, mine: true,
+    })
+    const rows = ["EQ-1", "EQ-2", "EQ-3", "EQ-4", "EQ-5", "EQ-6", "EQ-7"].map(row)
+    render(<DueSection rows={rows} onPick={() => {}} />)
+    const region = within(screen.getByRole("region", { name: "Le toca mantención" }))
+    expect(region.getByText(/· 7$/)).toBeTruthy()
+    expect(region.getAllByRole("button", { name: /EQ-/ })).toHaveLength(5)
+    fireEvent.click(region.getByRole("button", { name: "Ver los 7 equipos" }))
+    expect(region.getAllByRole("button", { name: /EQ-/ })).toHaveLength(7)
+    expect(region.getByRole("button", { name: "Ver menos" })).toBeTruthy()
+  })
+
+  it("SIM-APP-2: con 5 o menos no hay «Ver los N equipos»", () => {
+    const base: FleetRow = {
+      eq: equipment({ code: "EQ-1", plate: "EQ-1-P", worksiteName: "Cholguán" }),
+      schedule: null,
+      status: { state: "proxima", currentReading: null, nextReading: 160_000, remaining: 500, nextIntervalValue: 160_000, lastPreventive: null },
+      readings: [], initial: null, recentPreventives: [], chain: { covered: null, unresolved: false }, mine: true,
+    }
+    render(<DueSection rows={[base]} onPick={() => {}} />)
+    expect(screen.queryByRole("button", { name: /Ver los/ })).toBeNull()
+  })
+
+  it("SIM-APP-4: un registro anulado se pinta en rojo (danger) como en la web, no ámbar como «Por enviar»", () => {
+    const row: RecentRow = {
+      id: "r1", kind: "P", equipmentCode: "KA-107", equipmentPlate: "SGCP-84", title: "Preventiva 40.000 km", when: "2026-10-20T15:00:00.000Z",
+      folio: "MP-SAN-9101", state: "sent", voided: true, rejection: null,
+    }
+    render(<RecentSection rows={[row, { ...row, id: "r2", voided: false, state: "pending" }]} now={Date.parse("2026-10-28T18:00:00.000Z")} />)
+    expect(screen.getByText("Anulado").className).toBe("dtag t-danger")
+    expect(screen.getByText("Por enviar").className).toBe("pill pend")
   })
 })

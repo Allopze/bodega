@@ -69,20 +69,22 @@ beforeEach(async () => {
 afterEach(cleanup)
 
 describe("sección «Repuestos» de la OT", () => {
-  it("dice el estado de cada línea con palabras: Pedido, En compra, Llegó · n disponibles, Usado n de m, Rechazado: motivo", () => {
+  it("dice el estado de cada línea con palabras: Pedido, En compra, Llegó n de m, Usado n de m, Rechazado: motivo", () => {
     renderOt(workOrder({ partsNotes: [NOTE([
       LINE({ id: "a", description: "Manguera", stage: "pedido" }),
       LINE({ id: "b", description: "Correa", stage: "en_compra" }),
-      LINE({ id: "c", description: "Filtro de aceite", stage: "en_bodega", arrived: 2, used: 0 }),
-      LINE({ id: "d", description: "Pastillas", stage: "en_bodega", arrived: 2, used: 1 }),
+      LINE({ id: "c", description: "Filtro de aceite", quantity: 2, stage: "en_bodega", arrived: 2, used: 0 }),
+      LINE({ id: "d", description: "Pastillas", quantity: 3, stage: "en_bodega", arrived: 2, used: 1 }),
       LINE({ id: "e", description: "Bomba", stage: "rechazado", rejectionReason: "No se vende más" }),
     ])] }))
     const section = within(screen.getByRole("region", { name: "Repuestos" }))
     expect(section.getByText("Pedido")).toBeTruthy()
     expect(section.getByText("En compra")).toBeTruthy()
-    expect(section.getByText("Llegó · 2 disponibles")).toBeTruthy()
-    expect(section.getByText("Usado 1 de 2")).toBeTruthy()
-    expect(section.getByText("Queda 1 disponible")).toBeTruthy()
+    // Lo mismo que dice «Mis notas»: lo que llegó contra lo pedido; la llegada parcial en naranja (SIM-APP-4).
+    expect(section.getByText("Llegó 2 de 2").className).toContain("success")
+    expect(section.getByText("Llegó 2 de 3").className).toContain("signal")
+    expect(section.getByText("Quedan 2 disponibles")).toBeTruthy()
+    expect(section.getByText("Usado 1 de 2 · queda 1 disponible")).toBeTruthy()
     expect(section.getByText("Rechazado: No se vende más")).toBeTruthy()
     // Cada fila nombra su repuesto y su NP.
     const row = section.getByText("Filtro de aceite").closest("li")!
@@ -191,7 +193,7 @@ describe("hoja «Pedir repuestos»", () => {
       ],
     })
     expect(bag.syncNow).toHaveBeenCalled()
-    expect(await screen.findByText("Pedido guardado en el teléfono. Se envía cuando haya señal.")).toBeTruthy()
+    expect(await screen.findByText("Guardado en el teléfono. Se envía solo cuando haya señal.")).toBeTruthy()
     expect(screen.queryByRole("heading", { name: "Pedir repuestos" })).toBeNull()
   })
 

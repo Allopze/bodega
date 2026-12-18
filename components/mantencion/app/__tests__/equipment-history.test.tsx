@@ -98,7 +98,7 @@ describe("historial de un equipo", () => {
     wrap(<EquipmentHistorySheet vehicleId="veh-2" onClose={() => {}} />)
     const dialog = screen.getByRole("dialog", { name: "Historial de mantenciones" })
     expect(within(dialog).getByText(/no tiene mantenciones registradas todavía/)).toBeTruthy()
-    expect(within(dialog).getAllByRole("button").map((button) => button.textContent)).toEqual(["Cerrar", "Cerrar"])
+    expect(within(dialog).getAllByRole("button").map((button) => button.textContent)).toEqual(["Cerrar"])
   })
 
   it("sin señal avisa que puede faltar lo más reciente", () => {

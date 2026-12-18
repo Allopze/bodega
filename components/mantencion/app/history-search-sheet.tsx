@@ -11,7 +11,6 @@ export function HistorySearchSheet({ onPick, onClose }: { onPick: (vehicleId: st
   return (
     <Sheet title="Historial de mantenciones" onClose={onClose} stable>
       <EquipmentPicker scope={scope} query={query} inputId="hq" onScope={setScope} onQuery={setQuery} onPick={(row) => onPick(row.eq.id)} />
-      <button type="button" className="btns wide" onClick={onClose}>Cerrar</button>
     </Sheet>
   )
 }

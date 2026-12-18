@@ -3,8 +3,8 @@ import { civilDaysBetween } from "@/lib/expiry"
 import { todayInChile } from "@/lib/utils"
 import { NOTE_STATUS_DETAIL, NOTE_STATUS_TEXT, NOTE_STATUS_TONE, type NoteStatusTone } from "../parts-note-status"
 import { equipmentLabel } from "./fleet-view"
-import { SYNC_LABEL } from "./sync-labels"
-import { appliesOver, qtyText, type OtPartStage } from "./ot-model"
+import { SYNC_DETAIL, SYNC_LABEL } from "./sync-labels"
+import { appliesOver, lineStageText, type OtPartStage } from "./ot-model"
 import type { QueueItem, QueuePartsNoteItem } from "./types"
 
 /**
@@ -87,7 +87,7 @@ export interface MyNote {
 
 /** Los dos estados que sólo existen en el teléfono: no son estados de la nota en el servidor. */
 const PHONE_STATE_TEXT: Record<"por_enviar" | "no_enviada", { label: string; detail: string; tone: NoteTone }> = {
-  por_enviar: { label: SYNC_LABEL.pending, detail: "Guardada en el teléfono. Se envía cuando haya señal.", tone: "signal" },
+  por_enviar: { label: SYNC_LABEL.pending, detail: SYNC_DETAIL.pending, tone: "signal" },
   no_enviada: { label: SYNC_LABEL.rejected, detail: "La plataforma no aceptó el pedido.", tone: "danger" },
 }
 
@@ -99,21 +99,7 @@ function stateText(state: MyNoteState): { label: string; detail: string; tone: N
 
 /** La frase de una línea: lleva el estado en palabras y, si aporta, un detalle aparte («Usado 1 de 2»). */
 export function noteLineText(line: Pick<CatalogPartsNoteLine, "quantity" | "arrived" | "used" | "rejectionReason"> & { stage: OtPartStage }): Pick<MyNoteLine, "label" | "detail" | "tone" | "complete"> {
-  switch (line.stage) {
-    case "por_enviar": return { label: SYNC_LABEL.pending, detail: null, tone: "signal", complete: false }
-    case "pedido": return { label: "Pedido", detail: null, tone: "signal", complete: false }
-    case "en_compra": return { label: "En compra", detail: null, tone: "info", complete: false }
-    case "rechazado": return { label: line.rejectionReason ? `Rechazado: ${line.rejectionReason}` : "Rechazado", detail: null, tone: "danger", complete: false }
-    case "en_bodega": {
-      const complete = line.arrived >= line.quantity
-      return {
-        label: `Llegó ${qtyText(line.arrived)} de ${qtyText(line.quantity)}`,
-        detail: line.used > 0 ? `Usado ${qtyText(line.used)} de ${qtyText(line.arrived)}` : null,
-        tone: complete ? "success" : "info",
-        complete,
-      }
-    }
-  }
+  return lineStageText(line)
 }
 
 function lineOf(line: CatalogPartsNoteLine): MyNoteLine {

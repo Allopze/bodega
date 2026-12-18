@@ -54,7 +54,7 @@ describe("«Mis notas»: estado en lenguaje simple y motivo a la vista", () => {
   })
 
   it("el avance de recepción por línea dice «Llegó 2 de 5», y «Usado» aparte cuando la línea ya se consumió", () => {
-    expect(noteLineText({ stage: "en_bodega", quantity: 5, arrived: 2, used: 0, rejectionReason: null })).toMatchObject({ label: "Llegó 2 de 5", tone: "info", complete: false })
+    expect(noteLineText({ stage: "en_bodega", quantity: 5, arrived: 2, used: 0, rejectionReason: null })).toMatchObject({ label: "Llegó 2 de 5", tone: "signal", complete: false })
     expect(noteLineText({ stage: "en_bodega", quantity: 5, arrived: 5, used: 0, rejectionReason: null })).toMatchObject({ label: "Llegó 5 de 5", tone: "success", complete: true })
     // La línea pedida, en compra y rechazada usan los tonos de la web: naranja lo pendiente, rojo lo rechazado.
     expect(noteLineText({ stage: "pedido", quantity: 5, arrived: 0, used: 0, rejectionReason: null })).toMatchObject({ label: "Pedido", tone: "signal" })

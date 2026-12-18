@@ -35,6 +35,7 @@ import { useFleetHistory } from "./use-history"
 import { Banner, firstName, initials } from "./ui"
 import { WorkshopSheet } from "./workshop-sheet"
 import { InstallPrompt } from "./install-prompt"
+import { SYNC_DETAIL } from "@/lib/mantencion/client/sync-labels"
 
 export interface HomeProps {
   /**
@@ -107,7 +108,7 @@ export function HomeScreen({ onStart, onResume, onFix, onCorrect, onDiscardRejec
   const clockWarning = clockAheadWarning(clockAheadMs)
   const sending = queue.some((item) => item.authorUserId === account.userId && item.status === "sending")
   const old = stats.oldestPendingMs !== null && stats.oldestPendingMs > STALE_PENDING_MS
-  const due = useMemo(() => dueRows(rows), [rows])
+  const due = useMemo(() => dueRows(rows, Infinity), [rows])
   const inWorkshop = useMemo(() => workshopEntries(rows, queue, stored?.catalog).filter((entry) => stored?.catalog.user.worksiteIds.includes(entry.worksiteId)), [rows, queue, stored])
   const recent = useMemo(() => buildRecent(stored?.catalog, queue, account.userId), [stored, queue, account.userId])
   const rejected = useMemo(() => rejectedRecords(queue, account.userId), [queue, account.userId])
@@ -295,7 +296,7 @@ export function HomeScreen({ onStart, onResume, onFix, onCorrect, onDiscardRejec
       {requesting ? (
         <RequestSheet
           onClose={() => setRequesting(false)}
-          onSaved={() => { setRequesting(false); toast(online ? "Aviso guardado. Enviando a tu jefatura…" : "Aviso guardado en el teléfono. Se envía cuando haya señal.") }}
+          onSaved={() => { setRequesting(false); toast(online ? "Aviso guardado. Enviando a tu jefatura…" : SYNC_DETAIL.pending) }}
         />
       ) : null}
       {workshop ? <WorkshopSheet entry={workshop} onClose={() => setWorkshop(null)} /> : null}

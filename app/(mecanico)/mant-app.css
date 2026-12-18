@@ -176,7 +176,7 @@ select.inp { padding-right: 8px; }
 .dtag.v { background: var(--rj); color: var(--rjt); }
 .dtag.p { background: var(--pn); color: var(--pnt); }
 .pill { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; font-size: 14px; padding: 6px 9px; border-radius: 999px; white-space: nowrap; }
-.pill.pend { background: var(--amt); border: 1px solid var(--amb); }
+.pill.pend { background: #fff; color: var(--gr); border: 1px solid var(--mu); }
 .pill.sent { color: var(--gi); padding: 6px 0; font-size: 14px; }
 .pill.sending { background: var(--gt); color: var(--gi); }
 .pill.rej { background: var(--rj); color: var(--rjt); }

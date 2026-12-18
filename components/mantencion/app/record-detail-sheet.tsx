@@ -170,7 +170,6 @@ export function RecordDetailSheet({ record, onClose }: { record: AppHistoryRecor
       {canCorrect ? (
         <CorrectionAction target={{ type: "record", id: record.id, label: record.folio ?? "Registro", equipment: eq ? { code: eq.code, plate: eq.plate } : null }} />
       ) : null}
-      <button type="button" className="btns wide" onClick={onClose}>Cerrar</button>
     </Sheet>
   )
 }

@@ -126,7 +126,6 @@ export function EquipmentHistorySheet({ vehicleId, onClose }: { vehicleId: strin
               {history.failed ? <div role="status" style={{ marginTop: 4 }}>Sin señal: puede faltar lo más reciente.</div> : null}
             </div>
           ) : null}
-          <button type="button" className="btns wide" onClick={onClose}>Cerrar</button>
         </>
       )}
     </Sheet>

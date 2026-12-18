@@ -78,7 +78,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
 
     expect(await screen.findByRole("heading", { name: "Registro guardado" })).toBeTruthy()
     expect(await screen.findByText("Folio pendiente · KA-140")).toBeTruthy()
-    expect(await screen.findByText(/Está guardado en el teléfono\. Se enviará solo/)).toBeTruthy()
+    expect(await screen.findByText(/Guardado en el teléfono\. Se envía solo cuando haya señal/)).toBeTruthy()
     expect(calls.filter((call) => call.method === "POST" && call.url.endsWith("/sync/registros"))).toHaveLength(0)
 
     // Vuelve la señal: la cola se envía sola y la pantalla lo muestra.

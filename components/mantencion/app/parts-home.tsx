@@ -8,6 +8,7 @@ import { useAppActions, useAppData } from "./app-context"
 import { MyNotesSheet } from "./my-notes-sheet"
 import { PartsNoteSheet } from "./parts-note-sheet"
 import { useNotesLink } from "./use-notes-link"
+import { SYNC_DETAIL } from "@/lib/mantencion/client/sync-labels"
 
 /**
  * «Repuestos» del inicio: «Insumos para el taller» (destino taller, sin OT: soldadura, discos, herramientas; 2026-12-11) y
@@ -57,7 +58,7 @@ export function PartsHomeSection() {
           </button>
         ) : null}
       </div>
-      {asking ? <PartsNoteSheet onClose={() => setAsking(false)} onSaved={() => { setAsking(false); toast("Pedido guardado en el teléfono. Se envía cuando haya señal.") }} /> : null}
+      {asking ? <PartsNoteSheet onClose={() => setAsking(false)} onSaved={() => { setAsking(false); toast(SYNC_DETAIL.pending) }} /> : null}
       {listing ? <MyNotesSheet notes={notes} onRead={markRead} onClose={() => setListing(false)} /> : null}
     </section>
   )
