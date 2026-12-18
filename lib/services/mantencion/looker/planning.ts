@@ -1,3 +1,4 @@
+import { equipmentText } from "@/lib/mantencion/format"
 import { todayInChile } from "@/lib/utils"
 import type { MantViewer } from "../access"
 import { loadFleet, type FleetRow } from "../fleet"
@@ -54,7 +55,7 @@ export function toPlanningRow(row: FleetRow, period: { from: string; to: string 
     vehicleId: row.vehicleId,
     code: row.code,
     plate: row.plate,
-    label: row.code === row.plate ? row.code : `${row.code} · ${row.plate}`,
+    label: equipmentText(row.code, row.plate),
     typeName: row.typeName,
     worksiteId: row.worksiteId,
     worksiteName: row.worksiteName,

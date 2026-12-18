@@ -36,7 +36,7 @@ import { PautasSection, WorkOrdersSection } from "./indicators-sections"
 import { common, counts, point } from "./indicators-sections/fixtures"
 
 describe("ventana de los gráficos de evolución", () => {
-  it("las series usan la granularidad y el pie de la ventana (también en la nota del Excel); lo de hoy y los rankings, el período", () => {
+  it("las series usan la granularidad y el pie de la ventana (también en la nota del Excel)", () => {
     const { container } = render(
       <>
         <WorkOrdersSection
@@ -52,8 +52,7 @@ describe("ventana de los gráficos de evolución", () => {
           pautas={{ counts: counts({ al_dia: 2 }), total: 2, inWorkshop: 0, inWorkshopByOrder: 0, dueIn7Days: 0 }}
           records={{ points: [{ key: "2026-11", preventive: 1, corrective: 0, partial: true }], preventive: 1, preventivePrevious: 0 }}
           outOfService={{ points: [{ key: "2026-11", days: 1, partial: true }], total: 1, totalPrevious: 0 }}
-          ranking={[{ vehicleId: "v1", code: "KA-1", plate: "AAAA-01", count: 3 }]}
-          showRanking
+          canViewOrders
         />
       </>,
     )
@@ -63,8 +62,7 @@ describe("ventana de los gráficos de evolución", () => {
       expect(chart.getAttribute("data-note")).toBe(common.chartNote)
       expect(chart.getAttribute("data-excel-note")).toBe(common.chartNote)
     }
-    // El ranking sigue diciendo el período, no la ventana (su descripción y su tabla «Ver datos» van con `scopeNote`).
-    expect(container.textContent).toContain(common.scopeNote)
+    // Lo que se mide sobre el período no dice la ventana de seis meses (el ranking de reparaciones ya no está: SIM-PAN-3).
     expect(container.textContent).not.toContain("Últimos 6 meses")
   })
 })

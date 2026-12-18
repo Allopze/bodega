@@ -5,6 +5,7 @@ import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Button } from "@/components/ui/button"
+import { Combobox } from "@/components/ui/combobox"
 import { FilterToolbar } from "@/components/ui/filter-toolbar"
 import { PeriodControl } from "@/components/ui/period-control"
 import { SegmentedControl } from "@/components/ui/segmented-control"
@@ -55,7 +56,7 @@ function planningMoreCount(filters: LookerFilters): number {
  * esta misma barra. La unidad de control (km u horas, un enlace que suelta lo que nombra un equipo de la otra unidad),
  * el rango (salvo en Planificación, que no tiene período), faena múltiple, equipo con búsqueda y frecuencia.
  *
- * «Hoy» no tiene unidad ni frecuencia, y lee una sola faena y un solo equipo: el primero de la lista (el Panel avisa).
+ * «Hoy» no tiene unidad ni frecuencia, y lee una sola faena y un solo equipo: sus controles son de selección única.
  * En Planificación, la fecha de referencia, el rango y la frecuencia van en «Más filtros de planificación» (UI-PAN-10);
  * los atajos de 7, 30 y 90 días (`children`) quedan a la vista.
  *
@@ -181,7 +182,7 @@ export function LookerFilterBar({
         {!isHoy && (
           <SegmentedControl
             variant="segmented"
-            ariaLabel="Unidad de control"
+            ariaLabel="Unidad"
             items={UNIT_OPTIONS.map(({ value: unit, label }) => ({
               key: unit,
               label: unitSegmentLabel(label, unitCounts?.[unit]),
@@ -200,21 +201,47 @@ export function LookerFilterBar({
           />
         )}
         {children}
-        <MultiSelectPopover
-          label="Faena"
-          options={worksiteOptions}
-          values={worksiteValues}
-          onChange={(values) => setMulti("faena", values)}
-          emptyLabel={worksiteAllLabel}
-        />
-        <MultiSelectPopover
-          label="Equipo"
-          options={equipmentOptions}
-          values={equipmentValues}
-          onChange={(values) => setMulti("equipo", values)}
-          emptyLabel="Todos"
-          searchPlaceholder="Buscar código o patente..."
-        />
+        {isHoy ? (
+          // «Hoy» mira una sola faena y un solo equipo: selección única, sin avisos que corrijan una elección múltiple (SIM-PAN-5).
+          <>
+            <Combobox
+              aria-label="Faena"
+              className="w-56"
+              options={worksiteOptions}
+              value={worksiteValues[0] ?? ""}
+              onChange={(value) => setMulti("faena", value ? [value] : [])}
+              placeholder={`Faena: ${worksiteAllLabel}`}
+              clearLabel={worksiteAllLabel}
+            />
+            <Combobox
+              aria-label="Equipo"
+              className="w-56"
+              options={equipmentOptions}
+              value={equipmentValues[0] ?? ""}
+              onChange={(value) => setMulti("equipo", value ? [value] : [])}
+              placeholder="Equipo: Todos"
+              clearLabel="Todos"
+            />
+          </>
+        ) : (
+          <>
+            <MultiSelectPopover
+              label="Faena"
+              options={worksiteOptions}
+              values={worksiteValues}
+              onChange={(values) => setMulti("faena", values)}
+              emptyLabel={worksiteAllLabel}
+            />
+            <MultiSelectPopover
+              label="Equipo"
+              options={equipmentOptions}
+              values={equipmentValues}
+              onChange={(values) => setMulti("equipo", values)}
+              emptyLabel="Todos"
+              searchPlaceholder="Buscar código o patente..."
+            />
+          </>
+        )}
         {frequencyInBar(filters.tab) && frequencyControl}
       </FilterToolbar>
     </div>

@@ -109,7 +109,6 @@ vi.mock("./planificacion-tab", () => ({ PlanificacionTab: () => null }))
 vi.mock("./correctivo-tab", () => ({ CorrectivoTab: () => null }))
 vi.mock("./preventivo-tab", () => ({ PreventivoTab: () => null }))
 vi.mock("@/components/mantencion/panel/looker/planning-date-filter", () => ({ PlanningDateFilter: () => null }))
-vi.mock("@/components/mantencion/jefatura/panel/panel-equipment-filter", () => ({ PanelEquipmentFilter: () => null }))
 
 afterEach(() => {
   vi.useRealTimers()

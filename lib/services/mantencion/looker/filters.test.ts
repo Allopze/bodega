@@ -264,8 +264,8 @@ describe("enlace entre pestañas del Panel", () => {
     }
   })
 
-  it("«Hoy» conserva unidad, período y faena, sin `pestana` (la unidad vuelve al regresar)", () => {
-    expect(tabHref(PANEL, "hoy", CURRENT)).toBe(`${PANEL}?unidad=h&desde=2026-01-01&hasta=2026-10-31&faena=ws-1%2Cws-2&equipo=v-1`)
+  it("«Hoy» conserva unidad, período, faena y equipo, sin `pestana` (la unidad vuelve al regresar); de varias faenas sólo la primera (SIM-PAN-5)", () => {
+    expect(tabHref(PANEL, "hoy", CURRENT)).toBe(`${PANEL}?unidad=h&desde=2026-01-01&hasta=2026-10-31&faena=ws-1&equipo=v-1`)
   })
 
   // R1 (tercera tanda): Planificación sin `unidad` abre en la que tiene vencidas. Kilómetros ya no es «lo de siempre» que se omite:

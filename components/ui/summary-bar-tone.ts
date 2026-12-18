@@ -23,7 +23,7 @@ export function summaryStatNumber(value: string | number): number | null {
  * es *poco* —disponibilidad 0 %— necesita el tono justo cuando vale 0, y ahí el
  * llamador lo pide con `toneWhenZero`. `isText` (valor-frase) nunca se tiñe.
  */
-export function activeSummaryTone(stat: SummaryStat, { isText = false }: { isText?: boolean } = {}): "signal" | "danger" | null {
+export function activeSummaryTone(stat: SummaryStat, { isText = false }: { isText?: boolean } = {}): "signal" | "danger" | "warning" | null {
   if (!stat.tone || isText) return null
   const numeric = summaryStatNumber(stat.value) ?? 0
   return stat.toneWhenZero || numeric > 0 ? stat.tone : null
@@ -33,4 +33,6 @@ export function activeSummaryTone(stat: SummaryStat, { isText = false }: { isTex
 export const SUMMARY_TONE_TEXT = {
   signal: "text-[var(--color-signal-ink)]",
   danger: "text-[var(--color-danger-ink)]",
+  // Ámbar de «Próxima»: el mismo tono que `EquipmentStateBadge`, para que un estado se pinte igual en la tira y en la insignia.
+  warning: "text-[var(--color-warning-ink)]",
 } as const

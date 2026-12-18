@@ -139,7 +139,9 @@ describe("LookerFilterBar · «Filtros activos» no repite lo que la barra ya di
   it("con «Faena: Cabrero» elegida en el select no aparece «Filtros activos» ni su chip, pero «Borrar filtros» sí", () => {
     for (const tab of ["planificacion", "correctivo", "preventivo", "hoy"] as const) {
       barWithRealChips(tab)
-      expect(screen.getByRole("button", { name: "Faena: Cabrero" }), tab).toBeTruthy()
+      // «Hoy» la elige en un combobox de selección única; las otras tres, en un popover de casillas.
+      if (tab === "hoy") expect((screen.getByRole("combobox", { name: "Faena" }) as HTMLInputElement).value).toBe("Cabrero")
+      else expect(screen.getByRole("button", { name: "Faena: Cabrero" }), tab).toBeTruthy()
       expect(screen.queryByText("Filtros activos:"), tab).toBeNull()
       expect(screen.queryByRole("button", { name: /^Eliminar filtro/ }), tab).toBeNull()
       expect(screen.getByRole("button", { name: "Borrar filtros" }), tab).toBeTruthy()
@@ -186,9 +188,9 @@ describe("LookerFilterBar · «Filtros activos» no repite lo que la barra ya di
 describe("LookerFilterBar · rótulos dentro de los controles", () => {
   it("la unidad no lleva un rótulo encima: conserva su nombre accesible y el resto de los controles dicen su nombre adentro", () => {
     barWithRealChips("planificacion")
-    expect(screen.queryByText("Unidad de control")).toBeNull()
+    expect(screen.queryByText("Unidad")).toBeNull()
     expect(document.querySelector("[data-looker-filter-bar] .text-eyebrow")).toBeNull()
-    expect(screen.getByRole("group", { name: "Unidad de control" })).toBeTruthy()
+    expect(screen.getByRole("group", { name: "Unidad" })).toBeTruthy()
     expect(screen.getByRole("button", { name: /^Faena:/ }).textContent).toMatch(/^Faena:/)
     expect(screen.getByRole("button", { name: /^Equipo:/ }).textContent).toMatch(/^Equipo:/)
   })
@@ -206,15 +208,32 @@ describe("LookerFilterBar · «Hoy» usa la misma barra (UI-PAN-12)", () => {
     expect(screen.queryByRole("link", { name: "Kilómetros" })).toBeNull()
     expect(screen.queryByRole("button", { name: /^Frecuencia:/ })).toBeNull()
     expect(screen.getByRole("group", { name: "Período" })).toBeTruthy()
-    expect(screen.getByRole("button", { name: /^Faena:/ })).toBeTruthy()
-    expect(screen.getByRole("button", { name: /^Equipo:/ })).toBeTruthy()
+    // Faena y equipo son de selección única (SIM-PAN-5): combobox, no casillas.
+    expect(screen.getByRole("combobox", { name: "Faena" })).toBeTruthy()
+    expect(screen.getByRole("combobox", { name: "Equipo" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /^Faena:/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Equipo:/ })).toBeNull()
     expect(screen.queryByRole("button", { name: /^Más filtros/ })).toBeNull()
   })
 
   it("la faena sin elegir lleva el rótulo del alcance que pasa la página", () => {
     cleanup()
     render(<LookerFilterBar filters={filters("hoy", "km", { worksiteIds: [] })} options={OPTIONS} cross={{}} chips={[]} worksiteAllLabel="Todas tus faenas" />)
-    expect(screen.getByRole("button", { name: /^Faena:/ }).textContent).toContain("Todas tus faenas")
+    expect(screen.getByRole("combobox", { name: "Faena" }).getAttribute("placeholder")).toBe("Faena: Todas tus faenas")
+  })
+
+  it("elegir una faena la deja sola en la URL y «Todas tus faenas» la quita", () => {
+    cleanup()
+    nav.search = "faena=ws-1&desde=2026-01-01&hasta=2026-10-31"
+    render(<LookerFilterBar filters={filters("hoy")} options={OPTIONS} cross={{}} chips={[]} worksiteAllLabel="Todas tus faenas" />)
+    const faena = screen.getByRole("combobox", { name: "Faena" })
+    fireEvent.focus(faena)
+    fireEvent.mouseDown(screen.getByRole("option", { name: /Teno/ }))
+    expect(nav.replace).toHaveBeenCalledWith("/mantencion/panel?faena=ws-2&desde=2026-01-01&hasta=2026-10-31", { scroll: false })
+    nav.replace.mockClear()
+    fireEvent.focus(faena)
+    fireEvent.mouseDown(screen.getByRole("option", { name: "Todas tus faenas" }))
+    expect(nav.replace).toHaveBeenCalledWith("/mantencion/panel?desde=2026-01-01&hasta=2026-10-31", { scroll: false })
   })
 
   it("«Borrar filtros» en «Hoy» vuelve a la página sin parámetros", () => {
@@ -243,7 +262,7 @@ describe("LookerFilterBar · unidad de control", () => {
     it("rotula cada segmento con sus equipos y, si los hay, sus vencidas, y mantiene el enlace y la unidad vigente", () => {
       nav.search = "pestana=planificacion&unidad=h&faena=ws-1"
       render(<LookerFilterBar filters={filters("planificacion", "h")} options={OPTIONS} cross={{}} chips={CHIPS} unitCounts={COUNTS} />)
-      const group = screen.getByRole("group", { name: "Unidad de control" })
+      const group = screen.getByRole("group", { name: "Unidad" })
       expect(group.textContent).toBe("Kilómetros · 14Horas · 114 · 7 vencidas")
       const km = screen.getByRole("link", { name: "Kilómetros · 14" })
       expect(screen.getByRole("link", { name: "Horas · 114 · 7 vencidas" }).getAttribute("aria-current")).toBe("page")
@@ -254,15 +273,15 @@ describe("LookerFilterBar · unidad de control", () => {
     it("una sola vencida va en singular y sin vencidas no dice «0 vencidas»", () => {
       nav.search = "pestana=planificacion&unidad=km"
       render(<LookerFilterBar filters={filters("planificacion")} options={OPTIONS} cross={{}} chips={CHIPS} unitCounts={{ km: { total: 8, overdue: 1 }, h: { total: 0, overdue: 0 } }} />)
-      expect(screen.getByRole("group", { name: "Unidad de control" }).textContent).toBe("Kilómetros · 8 · 1 vencidaHoras · 0")
+      expect(screen.getByRole("group", { name: "Unidad" }).textContent).toBe("Kilómetros · 8 · 1 vencidaHoras · 0")
     })
 
     it("sin las cifras (otra pestaña, o la consulta falló) los segmentos llevan sólo su nombre", () => {
       nav.search = "pestana=correctivo"
       const { rerender } = render(<LookerFilterBar filters={filters("correctivo")} options={OPTIONS} cross={{}} chips={CHIPS} />)
-      expect(screen.getByRole("group", { name: "Unidad de control" }).textContent).toBe("KilómetrosHoras")
+      expect(screen.getByRole("group", { name: "Unidad" }).textContent).toBe("KilómetrosHoras")
       rerender(<LookerFilterBar filters={filters("planificacion")} options={OPTIONS} cross={{}} chips={CHIPS} unitCounts={null} />)
-      expect(screen.getByRole("group", { name: "Unidad de control" }).textContent).toBe("KilómetrosHoras")
+      expect(screen.getByRole("group", { name: "Unidad" }).textContent).toBe("KilómetrosHoras")
     })
   })
 

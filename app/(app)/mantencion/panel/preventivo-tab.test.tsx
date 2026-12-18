@@ -112,7 +112,7 @@ describe("pestaña Preventivo", () => {
     // y su nota pasó a la descripción del gráfico mensual.
     expect(screen.getByRole("heading", { level: 2, name: "¿Se cumplen las pautas?" })).toHaveClass("sr-only")
     expect(screen.getByRole("heading", { level: 2, name: "Cumplimiento por equipo" })).not.toHaveClass("sr-only")
-    expect(screen.getByText(/Clic en un mes o en una faena filtra la tabla y el checklist\./)).toBeTruthy()
+    expect(screen.queryByText(/Clic en un mes/)).toBeNull()
     expect(screen.queryByRole("dialog")).toBeNull()
     expect(data.detail).not.toHaveBeenCalled()
   })

@@ -89,7 +89,7 @@ test("flujo: enlace viejo → Correctivo por horas → conductor → Planificaci
   problems.length = 0
 
   const nav = page.getByRole("navigation", { name: "Secciones del panel de mantención" })
-  const unit = () => filterBar(page).getByRole("group", { name: "Unidad de control" })
+  const unit = () => filterBar(page).getByRole("group", { name: "Unidad", exact: true })
   const chip = (label: string) => chipsOf(page, label)
 
   /* ── 1. Enlace guardado de «Por kilómetros»: aterriza en Correctivo, por kilómetros, con la URL canónica ─────────────────────── */

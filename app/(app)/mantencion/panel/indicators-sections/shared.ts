@@ -8,8 +8,7 @@ import { formatQty } from "@/lib/utils"
 /**
  * Piezas que comparten las secciones de los Indicadores de mantención: el contrato `Common` (período,
  * ventana de los gráficos, alcance y permiso de exportar), los enlaces, las anchuras de los gráficos y el Excel.
- * Sin JSX: lo usan `ordenes-trabajo-section.tsx`, `pautas-section.tsx`, `pautas-hoy-chart.tsx` y
- * `ranking-reparacion-chart.tsx`; el índice `../indicators-sections.tsx` reexporta lo que consumen
+ * Sin JSX: lo usan `ordenes-trabajo-section.tsx`, `pautas-section.tsx` y `pautas-hoy-chart.tsx`; el índice `../indicators-sections.tsx` reexporta lo que consumen
  * `hoy-tab.tsx`, `trinorma-sections.tsx` y `reporte-equipos-section.tsx`.
  */
 
@@ -58,11 +57,8 @@ export function enoughSample(n: number): boolean {
 
 const PERIOD_VS = "vs. período anterior"
 
-/** Código primero y la patente después, sin repetir: la misma regla que el resto del Panel (UI-TRV-2). */
-export function equipmentText(code: string, plate: string): string {
-  const parts = [code, plate].filter((part, index, all) => part && all.indexOf(part) === index)
-  return parts.join(" · ") || "Equipo"
-}
+/** Código primero y la patente después, sin repetir: la misma regla que el resto del Panel (UI-TRV-2, SIM-TRV-7). */
+export { equipmentText } from "@/lib/mantencion/format"
 
 export function withParams(base: string, params: Record<string, string | null | undefined>): string {
   const query = new URLSearchParams()

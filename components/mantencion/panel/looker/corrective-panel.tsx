@@ -127,7 +127,7 @@ export function CorrectivePanel({
                 title="Horas y registros por equipo"
                 description={singleEquipment
                   ? "Un solo equipo tiene trabajos en el período: no hay con qué compararlo."
-                  : "Barras: horas trabajadas. Línea: número de registros. Los 8 equipos con más horas. Clic en un equipo, un conductor o un mes filtra el resto de la pestaña."}
+                  : "Barras: horas trabajadas. Línea: número de registros. Los 8 equipos con más horas."}
                 headline={singleEquipment ? (
                   <>
                     <ChartHeadlineValue>{hoursText(singleEquipment.hours)}</ChartHeadlineValue>
@@ -246,7 +246,7 @@ export function CorrectivePanel({
       <DashboardSection
         id="correctivo-trabajos"
         title="Trabajos del período"
-        note="OT que ya entraron a taller y correctivas desde el corte; la fecha es el ingreso a taller. Clic en un trabajo filtra el resto de la pestaña."
+        note="OT que ya entraron a taller y correctivas desde el corte; la fecha es el ingreso a taller."
         links={[]}
         charts={(
           <PanelBlock span="full" padding="none">

@@ -117,7 +117,8 @@ export function clearFiltersHref(pathname: string, tab: LookerTab, unit: MantUni
  * Parámetros que viajan al cambiar de pestaña: la unidad, el período, la faena y el equipo son el contexto del Panel
  * entero (los mismos nombres en todas las pestañas, y «Hoy» los lee igual). Todo lo demás pertenece a la pestaña que
  * se deja: la frecuencia, los filtros cruzados `x_*`, la página, el estado y las fechas de Planificación y la ficha.
- * El equipo viaja desde UI-PAN-12: antes se perdía al abrir otra pestaña, sin aviso.
+ * El equipo viaja desde UI-PAN-12: antes se perdía al abrir otra pestaña, sin aviso. «Hoy» lee una sola faena y un solo
+ * equipo (SIM-PAN-5): al ir a «Hoy» sólo viaja el primero de cada uno.
  */
 export const TAB_CARRY_PARAMS = ["unidad", "desde", "hasta", "faena", "equipo"] as const
 
@@ -131,6 +132,12 @@ export function tabHref(pathname: string, tab: LookerTab, current: Raw = {}): st
   for (const key of TAB_CARRY_PARAMS) {
     const value = current[key]
     const list = Array.isArray(value) ? value : value === undefined ? [] : [value]
+    // «Hoy» es de selección única en faena y equipo: la primera elegida (los valores van repetidos o separados por coma).
+    if (tab === "hoy" && (key === "faena" || key === "equipo")) {
+      const [firstValue] = multiValue(current, key)
+      if (firstValue) params.append(key, firstValue)
+      continue
+    }
     for (const item of list) {
       if (item.trim() === "") continue
       // La unidad que está en la URL es una elección y viaja entera, también kilómetros: Planificación, sin unidad, abre en la que

@@ -82,7 +82,8 @@ test.describe("Esqueleto común de los tableros", () => {
     await page.goto("/mantencion/panel")
     const barra = page.locator("[data-looker-filter-bar]")
     await expect(barra.getByRole("group", { name: "Período", exact: true })).toBeVisible()
-    await expect(barra.getByRole("button", { name: /^Faena: / })).toBeVisible()
+    // «Hoy» elige una sola faena (SIM-PAN-5): combobox de selección única, no el popover de casillas.
+    await expect(barra.getByRole("combobox", { name: "Faena", exact: true })).toBeVisible()
 
     const banner = page.getByRole("banner")
     await expect(banner.getByRole("button", { name: /^Exportar Excel/ })).toBeVisible()

@@ -4,6 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { SummaryBar, type SummaryLinkProps, type SummaryStat } from "@/components/ui/summary-bar"
+import { unitName } from "@/lib/mantencion/format"
 import { NEXT_THRESHOLD } from "@/lib/mantencion/status"
 import type { MantUnit } from "@/lib/mantencion/types"
 import { planningStateHref } from "@/lib/services/mantencion/looker/filter-hrefs"
@@ -18,9 +19,9 @@ interface SummaryCell {
 
 function cells(counts: PlanningData["counts"], unit: MantUnit, nextThreshold: number): SummaryCell[] {
   return [
-    { key: "total", state: null, stat: { key: "total", label: "Equipos controlados", value: counts.total, valueKind: "number", secondary: unit === "km" ? "por kilómetros" : "por horas" } },
+    { key: "total", state: null, stat: { key: "total", label: "Equipos controlados", value: counts.total, valueKind: "number", secondary: `por ${unitName(unit)}` } },
     { key: "vencida", state: "vencida", stat: { key: "vencida", label: "Vencidas", value: counts.vencida, tone: "danger", secondary: "superaron la próxima" } },
-    { key: "proxima", state: "proxima", stat: { key: "proxima", label: "Próximas", value: counts.proxima, tone: "signal", secondary: `dentro del ${Math.round(nextThreshold * 100)} % final` } },
+    { key: "proxima", state: "proxima", stat: { key: "proxima", label: "Próximas", value: counts.proxima, tone: "warning", secondary: `dentro del ${Math.round(nextThreshold * 100)} % final` } },
     { key: "al_dia", state: "al_dia", stat: { key: "al_dia", label: "Al día", value: counts.al_dia, secondary: "con margen" } },
     // Más largo que lo que cabe al lado de la cifra: la tira lo pasa al `title`.
     { key: "sin_dato", state: "sin_dato", stat: { key: "sin_dato", label: "Sin próxima calculada", value: counts.sin_dato, secondary: "sin pauta, lectura o preventiva" } },

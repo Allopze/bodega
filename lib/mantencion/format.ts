@@ -1,3 +1,4 @@
+import { vehicleIdentityParts } from "@/components/fleet/vehicle-identity"
 import { nameKey } from "./normalize"
 import type { MantEquipmentStatus, MantUnit } from "./types"
 
@@ -27,6 +28,21 @@ export function unitName(unit: MantUnit): string {
 
 export function meterName(unit: MantUnit): string {
   return unit === "km" ? "odómetro" : "horómetro"
+}
+
+/**
+ * «KA-115 · DZTH-66»: el código primero y la patente después, sin repetirla si es igual al código. Sin código, la patente
+ * sola. Una sola función para el Panel, sus libros y los chips, sobre `vehicleIdentityParts` (SIM-TRV-7).
+ */
+export function equipmentText(code: string | null | undefined, plate: string | null | undefined): string {
+  const { primary, secondary } = vehicleIdentityParts({ code, plate })
+  return secondary ? `${primary} · ${secondary}` : primary
+}
+
+/** «Odómetro» / «Horómetro»: `meterName` con mayúscula, para el encabezado de una columna. */
+export function meterLabel(unit: MantUnit): string {
+  const name = meterName(unit)
+  return `${name.charAt(0).toLocaleUpperCase("es-CL")}${name.slice(1)}`
 }
 
 /** `1,5 h`, `1,25 h`, `1 h`. Hasta dos decimales, como la base (UI-TRV-1). */

@@ -44,7 +44,7 @@ describe("PanelTabs", () => {
     expect(nav().querySelectorAll("[aria-current]")).toHaveLength(1)
   })
 
-  it("bajo las pestañas va la pregunta que responde la activa; «Hoy» no la lleva", () => {
+  it("bajo las pestañas va la pregunta que responde la activa, también «Hoy»", () => {
     render(<PanelTabs active="planificacion" params={{}} />)
     expect(screen.getByText(/¿Qué equipo necesita mantención y cuándo\?/)).toBeTruthy()
     cleanup()
@@ -54,7 +54,8 @@ describe("PanelTabs", () => {
     render(<PanelTabs active="preventivo" params={{}} />)
     expect(screen.getByText(/¿Se están cumpliendo las pautas/)).toBeTruthy()
     cleanup()
-    const { container } = render(<PanelTabs active="hoy" params={{}} />)
-    expect(container.querySelector("p")).toBeNull()
+    cleanup()
+    render(<PanelTabs active="hoy" params={{}} />)
+    expect(screen.getByText(/Lo pendiente hoy y el avance de órdenes/)).toBeTruthy()
   })
 })

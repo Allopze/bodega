@@ -45,7 +45,6 @@ function hoyFixture(over: Partial<HoyPanelData> = {}): HoyPanelData {
     canViewOrders: true,
     series: [{ key: "2026-10", partial: false, created: 2, closed: 1, backlog: 1, repairOnly: 1, maintenanceOnly: 0, both: 1 }],
     byStatus: [{ status: "en_ejecucion", count: 2 }],
-    ranking: [{ vehicleId: "v-1", code: "KA-1", plate: "AAAA-01", count: 3 }],
     pautas: {
       counts: { vencida: 1, proxima: 2, sin_preventiva: 0, al_dia: 4, sin_lecturas: 0, sin_pauta: 1, baja: 0 },
       total: 8, inWorkshop: 1, inWorkshopByOrder: 1, dueIn7Days: 3,
@@ -138,7 +137,6 @@ describe("buildHoyBoardTables: las hojas salen de los mismos datos que la pantal
       "Registros firmados: preventivos y correctivos",
       "Estado de las pautas hoy",
       "Preventivas declaradas",
-      "Equipos con más OT de reparación",
       "Días detenidos",
       "Trabajos de mantención por tipo",
       "Días en taller por faena",
@@ -159,7 +157,8 @@ describe("buildHoyBoardTables: las hojas salen de los mismos datos que la pantal
     expect(byTitle("Estado de las pautas hoy").rows).toEqual([
       ["Vencida", 1], ["Próxima", 2], ["Sin información de preventiva", 0], ["Al día", 4], ["Sin lecturas", 0], ["Sin pauta definida", 1],
     ])
-    expect(byTitle("Equipos con más OT de reparación").rows).toEqual([["KA-1", "AAAA-01", 3]])
+    // SIM-PAN-3: «Hoy» ya no dibuja el ranking de reparaciones, y el libro tampoco lo trae.
+    expect(tables.map((table) => table.title)).not.toContain("Equipos con más OT de reparación")
     // Los días y las horas son números (no texto con coma): el Excel los suma y los ordena (UI-PAN-43).
     expect(byTitle("Días detenidos").rows).toEqual([["oct 2026", 2.5]])
     expect(byTitle("Días en taller por faena").rows).toEqual([["Biodiversa", 4, 1]])

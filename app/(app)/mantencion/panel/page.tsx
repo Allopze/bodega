@@ -8,7 +8,7 @@ import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { LookerExcelButton } from "@/components/mantencion/panel/looker/looker-export-button"
 import { PanelExportRowPhone } from "@/components/mantencion/jefatura/panel/panel-export"
 import { LookerFilterBar, LookerRegion } from "@/components/mantencion/panel/looker/filter-bar"
-import { PanelTabs, PANEL_TABS } from "@/components/mantencion/panel/looker/panel-tabs"
+import { PanelTabs } from "@/components/mantencion/panel/looker/panel-tabs"
 import { PlanningDateFilter } from "@/components/mantencion/panel/looker/planning-date-filter"
 import { LookerNavigationProvider } from "@/components/mantencion/panel/looker/use-cross-filter"
 import { COMPACT_BOARD } from "@/components/dashboard/compact-board"
@@ -95,7 +95,6 @@ export default async function MantencionPanelPage({ searchParams }: { searchPara
   }
   const [context, planningUnitCounts] = await Promise.all([loadLookerContext(viewer, params, today), unitCounts])
   const chips = filterChips(context.filters, context.options, context.cross)
-  const tabLabel = PANEL_TABS.find((item) => item.value === tab)?.label ?? ""
 
   return (
     <PageContainer>
@@ -105,7 +104,6 @@ export default async function MantencionPanelPage({ searchParams }: { searchPara
           { label: "Control operacional", href: "/control-operacional" },
           { label: "Mantención" },
           { label: "Panel" },
-          { label: tabLabel },
         ]} />}
         // Acción de página: el libro de la pestaña con los filtros de la URL, sólo con `mant:export` (el mismo criterio que
         // el Excel de «Hoy»). La acción de servidor vuelve a exigirlo y arma el libro con el alcance de quien exporta.
@@ -141,7 +139,7 @@ export default async function MantencionPanelPage({ searchParams }: { searchPara
             {tab === "planificacion" ? <PlanningDateFilter filters={context.filters} today={today} part="shortcuts" /> : null}
           </LookerFilterBar>
           <LookerRegion>
-            {tab === "planificacion" && <PlanificacionTab context={context} viewer={viewer} rawParams={params} />}
+            {tab === "planificacion" && <PlanificacionTab context={context} viewer={viewer} />}
             {tab === "correctivo" && <CorrectivoTab context={context} viewer={viewer} rawParams={params} />}
             {tab === "preventivo" && <PreventivoTab context={context} viewer={viewer} rawParams={params} />}
           </LookerRegion>

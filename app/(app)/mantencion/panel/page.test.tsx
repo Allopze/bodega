@@ -119,7 +119,6 @@ vi.mock("./planificacion-tab", () => ({ PlanificacionTab: () => null }))
 vi.mock("./correctivo-tab", () => ({ CorrectivoTab: () => null }))
 vi.mock("./preventivo-tab", () => ({ PreventivoTab: () => null }))
 vi.mock("@/components/mantencion/panel/looker/planning-date-filter", () => ({ PlanningDateFilter: () => null }))
-vi.mock("@/components/mantencion/jefatura/panel/panel-equipment-filter", () => ({ PanelEquipmentFilter: () => null }))
 
 afterEach(() => {
   vi.useRealTimers()
@@ -156,12 +155,12 @@ describe("/mantencion/panel · menú de pestañas", () => {
     }
   })
 
-  it("la miga nombra la pestaña y la pregunta va bajo las pestañas (no en la descripción de la cabecera)", async () => {
-    for (const [pestana, label] of [["planificacion", "Planificación"], ["correctivo", "Correctivo"], ["preventivo", "Preventivo"]] as const) {
+  it("la miga es la misma en las cuatro pestañas y la pregunta va bajo las pestañas (no en la descripción de la cabecera)", async () => {
+    for (const pestana of ["hoy", "planificacion", "correctivo", "preventivo"] as const) {
       const header = findElement(await page({ pestana, unidad: "km" }), PageHeader)!
       const items = (header.props.breadcrumb as { props: { items: Array<{ label: string }> } }).props.items
-      expect(items.at(-1)!.label).toBe(label)
-      expect(header.props.description).toBeUndefined()
+      expect(items.map((item) => item.label), pestana).toEqual(["Control operacional", "Mantención", "Panel"])
+      expect(header.props.description, pestana).toBeUndefined()
     }
   })
 
@@ -171,7 +170,8 @@ describe("/mantencion/panel · menú de pestañas", () => {
       const tree = await page({ pestana, unidad: "h" })
       const found = findElement(tree, component)
       expect(found, pestana).not.toBeNull()
-      expect(found!.props).toMatchObject({ rawParams: { pestana, unidad: "h" } })
+      // Planificación lee todo de `context`: no recibe la URL (sólo Correctivo y Preventivo la usan para paginar y abrir la ficha).
+      if (pestana !== "planificacion") expect(found!.props).toMatchObject({ rawParams: { pestana, unidad: "h" } })
       for (const [other, otherComponent] of cases) if (other !== pestana) expect(findElement(tree, otherComponent), `${pestana}→${other}`).toBeNull()
     }
   })

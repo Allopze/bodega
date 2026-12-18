@@ -45,6 +45,15 @@ describe("tabHref · el equipo viaja entre pestañas (UI-PAN-12)", () => {
     expect([...queryOf(tabHref(PANEL, "hoy", current)).keys()]).toEqual(["equipo"])
   })
 
+  it("«Hoy» es de selección única: de varias faenas o equipos sólo viaja el primero (SIM-PAN-5)", () => {
+    const params = queryOf(tabHref(PANEL, "hoy", { faena: "ws-1,ws-2", equipo: ["v-1,v-2", "v-3"], unidad: "h" }))
+    expect(params.getAll("faena")).toEqual(["ws-1"])
+    expect(params.getAll("equipo")).toEqual(["v-1"])
+    expect(params.get("unidad")).toBe("h")
+    // Las otras pestañas conservan la selección múltiple.
+    expect(queryOf(tabHref(PANEL, "correctivo", { faena: "ws-1,ws-2" })).get("faena")).toBe("ws-1,ws-2")
+  })
+
   it("«Hoy» sigue sin `pestana` y con el equipo en la URL", () => {
     expect(tabHref(PANEL, "hoy", { equipo: "v-1" })).toBe(`${PANEL}?equipo=v-1`)
   })

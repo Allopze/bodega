@@ -12,8 +12,9 @@ export const PANEL_TABS: Array<{ value: LookerTab; label: string }> = [
   { value: "preventivo", label: "Preventivo" },
 ]
 
-/** La pregunta que responde cada pestaña: va en una línea bajo las pestañas. «Hoy» lleva su propia descripción. */
-export const TAB_QUESTION: Record<Exclude<LookerTab, "hoy">, string> = {
+/** La pregunta que responde cada pestaña: va en una línea bajo las pestañas, igual en las cuatro. */
+export const TAB_QUESTION: Record<LookerTab, string> = {
+  hoy: "Lo pendiente hoy y el avance de órdenes, pautas, disponibilidad y reportes de turno.",
   planificacion: "¿Qué equipo necesita mantención y cuándo? Estado de hoy de cada equipo, sin período.",
   correctivo: "¿Qué se rompió, en qué equipo y cuánto trabajo costó en el período?",
   preventivo: "¿Se están cumpliendo las pautas y con qué evidencia?",
@@ -55,9 +56,7 @@ export function PanelTabs({ active, params }: { active: LookerTab; /** Los pará
           )
         })}
       </nav>
-      {active !== "hoy" && (
-        <p className="mt-3 text-sm text-[var(--color-text-muted)]">{TAB_QUESTION[active]}</p>
-      )}
+      <p className="mt-3 text-sm text-[var(--color-text-muted)]">{TAB_QUESTION[active]}</p>
     </div>
   )
 }
