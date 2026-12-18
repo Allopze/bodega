@@ -54,7 +54,7 @@ describe("OtActions: terminar con trabajo realizado y horas hombre", () => {
   it("envía el trabajo realizado y las horas (coma decimal) junto con la salida", async () => {
     actions.finishWorkOrderAction.mockResolvedValue({ ok: true, data: { version: 5, status: "trabajo_terminado" } })
     const dialog = await openFinish()
-    fireEvent.change(dialog.getByRole("textbox", { name: /Trabajo realizado/ }), { target: { value: "  Cambio de manguera  " } })
+    fireEvent.change(dialog.getByRole("textbox", { name: /Resumen para la orden/ }), { target: { value: "  Cambio de manguera  " } })
     fireEvent.change(dialog.getByRole("textbox", { name: /Horas hombre/ }), { target: { value: "6.5" } })
     fireEvent.click(dialog.getByRole("button", { name: "Registrar salida" }))
     await waitFor(() => expect(actions.finishWorkOrderAction).toHaveBeenCalledWith(expect.objectContaining({
@@ -70,11 +70,64 @@ describe("OtActions: terminar con trabajo realizado y horas hombre", () => {
     })} />)
     fireEvent.click(screen.getByRole("button", { name: "Registrar salida" }))
     const dialog = within(await screen.findByRole("dialog"))
-    expect((dialog.getByRole("textbox", { name: /Trabajo realizado/ }) as HTMLTextAreaElement).value).toBe("Se cambió la manguera")
+    expect((dialog.getByRole("textbox", { name: /Resumen para la orden/ }) as HTMLTextAreaElement).value).toBe("Se cambió la manguera")
     expect((dialog.getByRole("textbox", { name: /Horas hombre/ }) as HTMLInputElement).value).toBe("8")
     // Sin tocarlos, reenvía lo guardado.
     fireEvent.click(dialog.getByRole("button", { name: "Registrar salida" }))
     await waitFor(() => expect(actions.finishWorkOrderAction).toHaveBeenCalledWith(expect.objectContaining({ workPerformed: "Se cambió la manguera", laborHours: 8 })))
+  })
+
+  it("SIM-OT-5: sin salida anterior, precarga el resumen y las horas de los registros vigentes; son editables y viajan como se editan", async () => {
+    actions.finishWorkOrderAction.mockResolvedValue({ ok: true, data: { version: 5, status: "trabajo_terminado" } })
+    render(<OtActions {...props({
+      items: markedItems(), allowedTransitions: ["finish"], canEditExecution: true,
+      exitSuggestion: { workPerformed: "Cambio de manguera\nLimpieza del radiador", laborHours: 5.5 },
+    })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar salida" }))
+    const dialog = within(await screen.findByRole("dialog"))
+    const work = dialog.getByRole("textbox", { name: /Resumen para la orden/ }) as HTMLTextAreaElement
+    const hours = dialog.getByRole("textbox", { name: "Horas hombre (suma de los registros)" }) as HTMLInputElement
+    expect(work.value).toBe("Cambio de manguera\nLimpieza del radiador")
+    expect(hours.value).toBe("5.5")
+    // Rótulos nuevos (sin «(opcional)») y la ayuda que dice de dónde viene.
+    expect(dialog.queryByText(/Trabajo realizado \(opcional\)/)).toBeNull()
+    expect(dialog.queryByText(/Horas hombre \(opcional\)/)).toBeNull()
+    expect(dialog.getAllByText("Viene de los registros de la orden; corrige si cambió.")).toHaveLength(2)
+    // Aceptado tal cual, viaja lo precargado.
+    fireEvent.click(dialog.getByRole("button", { name: "Registrar salida" }))
+    await waitFor(() => expect(actions.finishWorkOrderAction).toHaveBeenCalledWith(expect.objectContaining({
+      workPerformed: "Cambio de manguera\nLimpieza del radiador", laborHours: 5.5,
+    })))
+  })
+
+  it("SIM-OT-5: lo precargado de los registros se puede corregir antes de enviar", async () => {
+    actions.finishWorkOrderAction.mockResolvedValue({ ok: true, data: { version: 5, status: "trabajo_terminado" } })
+    render(<OtActions {...props({
+      items: markedItems(), allowedTransitions: ["finish"], canEditExecution: true,
+      exitSuggestion: { workPerformed: "Cambio de manguera", laborHours: 5.5 },
+    })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar salida" }))
+    const dialog = within(await screen.findByRole("dialog"))
+    fireEvent.change(dialog.getByRole("textbox", { name: /Resumen para la orden/ }), { target: { value: "Cambio de manguera y abrazaderas" } })
+    fireEvent.change(dialog.getByRole("textbox", { name: /Horas hombre/ }), { target: { value: "6" } })
+    fireEvent.click(dialog.getByRole("button", { name: "Registrar salida" }))
+    await waitFor(() => expect(actions.finishWorkOrderAction).toHaveBeenCalledWith(expect.objectContaining({
+      workPerformed: "Cambio de manguera y abrazaderas", laborHours: 6,
+    })))
+  })
+
+  it("SIM-OT-5: si ya hay una salida guardada, manda lo guardado y no lo de los registros", async () => {
+    render(<OtActions {...props({
+      items: markedItems(), allowedTransitions: ["finish"], canEditExecution: true,
+      request: { ...props().request, workPerformed: "Se cambió la manguera", laborHours: 8 },
+      exitSuggestion: { workPerformed: "Otro texto de los registros", laborHours: 2 },
+    })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar salida" }))
+    const dialog = within(await screen.findByRole("dialog"))
+    expect((dialog.getByRole("textbox", { name: /Resumen para la orden/ }) as HTMLTextAreaElement).value).toBe("Se cambió la manguera")
+    expect((dialog.getByRole("textbox", { name: /Horas hombre/ }) as HTMLInputElement).value).toBe("8")
+    expect(dialog.getByText("Ya había datos de una salida anterior: revísalos y corrige lo que cambió.")).toBeTruthy()
+    expect(dialog.queryByText("Viene de los registros de la orden; corrige si cambió.")).toBeNull()
   })
 
   it("los dos campos son opcionales: vacíos viajan como null", async () => {
@@ -166,7 +219,7 @@ describe("OtActions: cambios de la revisión de UI (2026-11-29)", () => {
   it("UI-OT-2: el diálogo reenvía con la versión con que se abrió, aunque la página ya traiga otra", async () => {
     actions.rejectWorkOrderAction.mockResolvedValue({ ok: true, data: { version: 5, status: "en_ejecucion" } })
     const { rerender } = render(<OtActions {...props({ status: "trabajo_terminado", allowedTransitions: ["receive", "reject_receipt"] })} />)
-    chooseFromMenu("Rechazar")
+    fireEvent.click(screen.getByRole("button", { name: "Rechazar" }))
     const dialog = within(await screen.findByRole("dialog"))
     fireEvent.change(dialog.getByRole("textbox"), { target: { value: "Sigue la fuga de aceite" } })
     // Otra sesión guardó y la página se refrescó: la versión nueva llega como prop, pero el diálogo sigue con la suya.
@@ -183,11 +236,11 @@ describe("OtActions: cambios de la revisión de UI (2026-11-29)", () => {
     expect((dialog.getByRole("button", { name: "Registrar salida" }) as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it("UI-TRV-17: Esc en «Rechazar» devuelve el foco al botón «Más acciones», no al cuerpo de la página", async () => {
+  it("UI-TRV-17: Esc en «Rechazar» devuelve el foco al botón «Rechazar» de la cabecera, no al cuerpo de la página", async () => {
     render(<OtActions {...props({ status: "trabajo_terminado", allowedTransitions: ["receive", "reject_receipt"] })} />)
-    const trigger = screen.getByRole("button", { name: /^Más acciones/ })
+    const trigger = screen.getByRole("button", { name: "Rechazar" })
     trigger.focus()
-    chooseFromMenu("Rechazar")
+    fireEvent.click(trigger)
     const dialog = await screen.findByRole("dialog")
     // El campo de motivo recibe el foco al abrir (sin `autoFocus`, que el retorno de foco no alcanzaba).
     expect(document.activeElement?.tagName).toBe("TEXTAREA")

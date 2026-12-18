@@ -846,6 +846,35 @@ describe("bandeja de notas de pedido", () => {
     expect(paged.rows).toHaveLength(2)
   })
 
+  it("SIM-NP-1: la búsqueda encuentra por N° de parte, SKU, producto, cargo y solicitante; el alcance no se amplía", async () => {
+    const { cho } = await seedTray()
+    const jefe = await viewerOf(IDS.jefe)
+    const base = { page: 1, pageSize: 25 }
+    const productId = await makeProduct("Rodamiento cónico de rueda")
+    const [product] = await testDb.select().from(schema.products).where(eq(schema.products.id, productId))
+    await testDb.update(schema.mantPartsNoteItems)
+      .set({ partNumber: "1R-0750", chargeText: "Grúa horquilla G-77", productId })
+      .where(eq(schema.mantPartsNoteItems.id, cho.itemIds[0]!))
+    const find = async (q: string) => (await query.listPartsNotes(jefe, { tab: "por_revisar", q, ...base })).rows.map((row) => row.id)
+    // N° de parte (sin importar mayúsculas), SKU, nombre del producto y cargo escrito a mano.
+    expect(await find("1r-0750")).toEqual([cho.noteId])
+    expect(await find(product!.sku)).toEqual([cho.noteId])
+    expect(await find("rodamiento cónico")).toEqual([cho.noteId])
+    expect(await find("g-77")).toEqual([cho.noteId])
+    // Solicitante y equipo siguen cubiertos por el mismo cuadro.
+    expect(await find("pedro cholgu")).toEqual([cho.noteId])
+    expect(await find("KA-200")).toEqual([cho.noteId])
+    // Un comodín del texto no es comodín de SQL.
+    expect(await find("1R_0750")).toEqual([])
+    expect(await find("%")).toEqual([])
+    // Los parámetros viejos (`?solicitante=`, `?equipo=`, `?articulo=`) siguen filtrando.
+    for (const filter of [{ requester: "Pedro Cholguán" }, { equipment: "G-77" }, { article: "1R-0750" }]) {
+      expect((await query.listPartsNotes(jefe, { tab: "por_revisar", ...filter, ...base })).rows.map((row) => row.id)).toEqual([cho.noteId])
+    }
+    // El alcance es del servidor: quien sólo ve su faena no encuentra la nota de Cholguán con ese número de parte.
+    expect((await query.listPartsNotes(await viewerOf(IDS.supBio), { tab: "por_revisar", q: "1R-0750", ...base })).rows).toEqual([])
+  })
+
   it("el alcance lo pone el servidor: supervisión ve sólo su faena, sin permiso no ve nada", async () => {
     const { bio, cho, machine } = await seedTray()
     const supervisor = await viewerOf(IDS.supBio)

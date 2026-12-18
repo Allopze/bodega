@@ -22,7 +22,7 @@ const PEDIR_REPUESTOS = "/solicitudes/nueva?tipo=repuestos&ot=ot-1"
 
 function partsLine(overrides: Partial<WorkOrderPartsRequest> = {}): WorkOrderPartsRequest {
   return {
-    requestId: "req-1", requestCode: "REP-0007", requestStatus: "approved", itemId: "it-1", description: "Filtro hidráulico", productId: null, sku: null, partNumber: null, isSparePart: false, quantity: 3, unitOfMeasure: "unidad",
+    requestId: "req-1", requestCode: "REP-0007", requestStatus: "approved", itemId: "it-1", partsNoteItemId: null, partsNoteCode: null, description: "Filtro hidráulico", productId: null, sku: null, partNumber: null, isSparePart: false, quantity: 3, unitOfMeasure: "unidad",
     itemStatus: "purchased", itemStatusLabel: "Pendiente de recepción", orderId: "oc-1", orderCode: "OC-2026-0100", orderStatus: "sent",
     estimatedDelivery: "2099-01-15", quantityReceived: 1, requestedAt: "2026-11-02T10:00:00.000Z", ...overrides,
   }
@@ -181,6 +181,23 @@ describe("«Solicitudes de compra» de la OT", () => {
     rerender(<OtPartsRequestsSection detail={detail} canOpenRequests canOpenSpareParts={false} partsRequestHref={null} />)
     expect(partsTable().queryByRole("link", { name: "Filtro hidráulico" })).toBeNull()
     expect(partsTable().getAllByRole("row")[1]!.textContent).toContain("RPT-001 · N° de parte 1R-0750")
+  })
+
+  it("SIM-OT-6: «Pedido por» dice la nota de la que nació la compra, o «Directa»; en móvil también", () => {
+    const detail = otDetail({
+      partsRequests: [
+        partsLine({ itemId: "it-2", requestCode: "REP-0008", partsNoteItemId: "nl-1", partsNoteCode: "NP-2026-0042" }),
+        partsLine(),
+      ],
+    })
+    render(<OtPartsRequestsSection detail={detail} canOpenRequests partsRequestHref={null} />)
+    const rows = partsTable().getAllByRole("row")
+    expect(partsTable().getByRole("columnheader", { name: "Pedido por" })).toBeTruthy()
+    expect(rows[1]!.textContent).toContain("Nota NP-2026-0042")
+    expect(rows[2]!.textContent).toContain("Directa")
+    const cards = within(screen.getByRole("list", { name: "Solicitudes de compra" }))
+    expect(cards.getAllByText("Pedido por")).toHaveLength(2)
+    expect(cards.getByText("Nota NP-2026-0042")).toBeTruthy()
   })
 
   it("sin permiso de solicitudes el código es texto, no enlace; con permiso lleva a la solicitud", () => {

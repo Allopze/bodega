@@ -4,7 +4,7 @@ import { useReducer } from "react"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { UUID, account, equipment, freshDb, photo, storedCatalog } from "@/lib/mantencion/client/__tests__/fixtures"
-import { buildRows } from "@/lib/mantencion/client/fleet-view"
+import { buildRows, type FleetRow } from "@/lib/mantencion/client/fleet-view"
 import { flowReducer } from "@/lib/mantencion/client/flow"
 import { newDraft, type FlowDraft } from "@/lib/mantencion/client/flow-types"
 import { getPhoto, putPhoto } from "@/lib/mantencion/client/photo-store"
@@ -24,13 +24,13 @@ function dataFor(catalogStored: StoredCatalog): AppData {
   return { deviceId: UUID(900), appVersion: "test", account: account("u-1"), accounts: [account("u-1")], stored: catalogStored, rows: buildRows(catalogStored, []), queue: [], online: true, now: Date.now() }
 }
 
-function Harness({ initial, data, step }: { initial: FlowDraft; data: AppData; step: "equipo" | "trabajo" }) {
+function Harness({ initial, data, step, onPicked = () => {} }: { initial: FlowDraft; data: AppData; step: "equipo" | "trabajo"; onPicked?: (row: FleetRow) => void }) {
   const [draft, dispatch] = useReducer(flowReducer, initial)
   const row = data.rows[0]!
   return (
     <AppDataProvider value={data}>
       <AppActionsProvider value={actions()}>
-        {step === "equipo" ? <StepEquipo draft={draft} dispatch={dispatch} /> : <StepTrabajo draft={draft} dispatch={dispatch} row={row} />}
+        {step === "equipo" ? <StepEquipo draft={draft} dispatch={dispatch} onPicked={onPicked} /> : <StepTrabajo draft={draft} dispatch={dispatch} row={row} />}
         <output data-testid="state">{JSON.stringify({ vehicleId: draft.vehicleId, photos: draft.photos, drivers: draft.driverIds, oils: draft.oilIds })}</output>
       </AppActionsProvider>
     </AppDataProvider>
@@ -75,11 +75,29 @@ describe("APP-2: cambiar de equipo con fotos", () => {
     expect(await getPhoto(UUID(11))).not.toBeNull()
   })
 
-  it("sin fotos el cambio es directo, sin diálogo", () => {
-    render(<Harness initial={newDraft({ userId: "u-1", kind: "P", vehicleId: "veh-1" })} data={dataFor(stored())} step="equipo" />)
+  it("sin fotos el cambio es directo, sin diálogo, y avisa para seguir al paso siguiente (SIM-APP-5)", () => {
+    const onPicked = vi.fn()
+    render(<Harness initial={newDraft({ userId: "u-1", kind: "P", vehicleId: "veh-1" })} data={dataFor(stored())} step="equipo" onPicked={onPicked} />)
     fireEvent.click(screen.getByRole("button", { name: /KA-141/ }))
     expect(screen.queryByRole("alertdialog")).toBeNull()
     expect(state().vehicleId).toBe("veh-2")
+    expect(onPicked).toHaveBeenCalledTimes(1)
+    expect(onPicked.mock.calls[0]![0].eq.id).toBe("veh-2")
+  })
+
+  it("con fotos en riesgo no avanza hasta confirmar; cancelar no avanza nunca", async () => {
+    await putPhoto(photo(UUID(11)))
+    const onPicked = vi.fn()
+    render(<Harness initial={withPhotos()} data={dataFor(stored())} step="equipo" onPicked={onPicked} />)
+    fireEvent.click(screen.getByRole("button", { name: /KA-141/ }))
+    expect(screen.getByRole("alertdialog")).toBeTruthy()
+    expect(onPicked).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Dejar el equipo" }))
+    expect(onPicked).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: /KA-141/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Cambiar y descartar" }))
+    expect(onPicked).toHaveBeenCalledTimes(1)
+    expect(onPicked.mock.calls[0]![0].eq.id).toBe("veh-2")
   })
 })
 

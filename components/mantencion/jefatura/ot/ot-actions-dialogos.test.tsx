@@ -60,7 +60,7 @@ describe("OtActions: diálogos y envío con expectedVersion", () => {
   it("el conflicto de versión queda dentro del diálogo, que sigue abierto, y la página se refresca", async () => {
     actions.rejectWorkOrderAction.mockResolvedValue({ ok: false, message: "La OT cambió en otra sesión. Recarga e inténtalo de nuevo." })
     render(<OtActions {...props({ status: "trabajo_terminado", allowedTransitions: ["receive", "reject_receipt"] })} />)
-    chooseFromMenu("Rechazar")
+    fireEvent.click(screen.getByRole("button", { name: "Rechazar" }))
     const dialog = within(await screen.findByRole("dialog"))
     const submit = dialog.getByRole("button", { name: "Rechazar" })
     expect((submit as HTMLButtonElement).disabled).toBe(true)
@@ -76,7 +76,7 @@ describe("OtActions: diálogos y envío con expectedVersion", () => {
 
   it("rechazar exige un motivo de al menos 10 caracteres", async () => {
     render(<OtActions {...props({ status: "recepcionada", allowedTransitions: ["conform", "reject_conformity"] })} />)
-    chooseFromMenu("Rechazar")
+    fireEvent.click(screen.getByRole("button", { name: "Rechazar" }))
     const dialog = within(await screen.findByRole("dialog"))
     const submit = dialog.getByRole("button", { name: "Rechazar" }) as HTMLButtonElement
     fireEvent.change(dialog.getByRole("textbox"), { target: { value: "corto" } })

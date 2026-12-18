@@ -186,20 +186,22 @@ describe("pestañas y filtros de la bandeja", () => {
     expect(screen.queryByRole("combobox", { name: "Filtrar por faena" })).toBeNull()
   })
 
-  it("la barra ofrece cinco filtros primarios y deja estado, solicitante, equipo y repuesto en «Más filtros»", () => {
+  it("la barra ofrece búsqueda, faena, urgencia y un solo período de creación; estado y destino quedan en «Más filtros»", () => {
     render(<PartsNotesFilters worksites={[{ id: "ws-1", name: "Biodiversa" }, { id: "ws-2", name: "Santa Fe" }]} allWorksitesLabel="Todas las faenas" />)
     expect(screen.getByRole("searchbox", { name: /Buscar notas de pedido/ })).toBeTruthy()
     expect(screen.getByRole("combobox", { name: "Filtrar por faena" })).toBeTruthy()
     expect(screen.getByRole("combobox", { name: "Filtrar por urgencia" })).toBeTruthy()
-    expect(screen.getByRole("button", { name: /Creada desde/ })).toBeTruthy()
-    expect(screen.getByRole("button", { name: /Creada hasta/ })).toBeTruthy()
+    // SIM-NP-1: un `PeriodControl` de rango (como «Pedida» en OT), no dos calendarios sueltos.
+    expect(screen.getByRole("group", { name: "Fecha de creación" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /Creada desde/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Creada hasta/ })).toBeNull()
     expect(screen.getByRole("button", { name: "Más filtros" })).toBeTruthy()
     // Los de «Más filtros» no están a la vista hasta abrir la hoja.
     expect(screen.queryByRole("combobox", { name: "Filtrar por estado" })).toBeNull()
   })
 
   it("«Más filtros» cuenta los activos, ofrece sólo los estados de la pestaña y escribe el estado exacto en la URL", () => {
-    navigation.search = "estado=por_revisar&situacion=aceptada&solicitante=Javier&pagina=2"
+    navigation.search = "estado=por_revisar&situacion=aceptada&destino=taller&pagina=2"
     render(<PartsNotesFilters worksites={[]} allWorksitesLabel="Todas las faenas" tab="por_revisar" />)
     expect(screen.getByRole("button", { name: "Más filtros (2 activos)" })).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: /Más filtros/ }))
@@ -207,7 +209,7 @@ describe("pestañas y filtros de la bandeja", () => {
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Todos los estados de la pestaña", "Enviada", "Aceptada", "En espera", "En gestión"])
     fireEvent.click(screen.getByRole("option", { name: "En espera" }))
     const [url] = navigation.replace.mock.calls.at(-1)! as [string]
-    expect(new URLSearchParams(url.split("?")[1])).toEqual(new URLSearchParams("estado=por_revisar&situacion=en_espera&solicitante=Javier"))
+    expect(new URLSearchParams(url.split("?")[1])).toEqual(new URLSearchParams("estado=por_revisar&situacion=en_espera&destino=taller"))
   })
 
   it("en «En compra» no hay estado que afinar; en «En recepción» sólo la recibida parcial", () => {
@@ -215,7 +217,9 @@ describe("pestañas y filtros de la bandeja", () => {
     const { unmount } = render(<PartsNotesFilters worksites={[]} allWorksitesLabel="Todas las faenas" tab="en_compra" />)
     fireEvent.click(screen.getByRole("button", { name: /Más filtros/ }))
     expect(screen.queryByRole("combobox", { name: "Filtrar por estado" })).toBeNull()
-    expect(screen.getByRole("searchbox", { name: "Filtrar por solicitante" })).toBeTruthy()
+    // Solicitante, equipo y repuesto ya no tienen cuadro: los cubre la búsqueda (SIM-NP-1).
+    for (const name of ["Filtrar por solicitante", "Filtrar por equipo", "Filtrar por repuesto"]) expect(screen.queryByRole("searchbox", { name })).toBeNull()
+    expect(screen.getByRole("combobox", { name: "Filtrar por destino" })).toBeTruthy()
     unmount()
     cleanup()
     navigation.search = "estado=en_recepcion"
@@ -225,18 +229,18 @@ describe("pestañas y filtros de la bandeja", () => {
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Todos los estados de la pestaña", "Llegó una parte"])
   })
 
-  it("sólo los filtros sin control a la vista son pastilla (antigüedad, estado, equipo); «Limpiar filtros» los quita todos sin tocar la pestaña", () => {
-    navigation.search = "estado=por_revisar&urgencia=urgente&antiguedad=14%2B&desde=2026-11-01&situacion=aceptada&equipo=KA-135&q=NP-1"
+  it("sólo los filtros sin control a la vista son pastilla (antigüedad, estado, equipo de un enlace viejo); «Limpiar filtros» los quita todos sin tocar la pestaña", () => {
+    navigation.search = "estado=por_revisar&urgencia=urgente&antiguedad=14%2B&desde=2026-11-01&hasta=2026-11-05&situacion=aceptada&equipo=KA-135&q=NP-1"
     render(<PartsNotesFilters worksites={[]} allWorksitesLabel="Todas las faenas" />)
     for (const text of ["Antigüedad:", "Estado:", "Equipo:"]) expect(screen.getByText(text)).toBeTruthy()
     expect(screen.getByTitle("14 días o más")).toBeTruthy()
     expect(screen.getByTitle("Aceptada")).toBeTruthy()
     // Urgencia, fecha de creación y búsqueda se leen en su control de la barra: no se repiten como pastilla.
-    for (const text of ["Urgencia:", "Creada desde:", "Búsqueda:"]) expect(screen.queryByText(text)).toBeNull()
+    for (const text of ["Urgencia:", "Creada:", "Búsqueda:"]) expect(screen.queryByText(text)).toBeNull()
     expect(screen.queryByTitle("Urgentes")).toBeNull()
-    expect(screen.queryByTitle("01-11-2026")).toBeNull()
+    expect(screen.queryByTitle(/01-11-2026/)).toBeNull()
     expect(screen.getByRole("combobox", { name: "Filtrar por urgencia" }).textContent).toContain("Urgentes")
-    expect(screen.getByRole("button", { name: "Creada desde: 01-11-2026" })).toBeTruthy()
+    expect(within(screen.getByRole("group", { name: "Fecha de creación" })).getByRole("button", { name: /Cambiar fecha de creación/ }).textContent).toMatch(/1.*nov/i)
     fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }))
     const [url] = navigation.replace.mock.calls.at(-1)! as [string]
     expect(new URLSearchParams(url.split("?")[1])).toEqual(new URLSearchParams("estado=por_revisar"))

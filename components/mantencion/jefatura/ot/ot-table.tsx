@@ -151,8 +151,16 @@ function columnsFor(tab: WorkOrderTab | undefined): { showStatus: boolean; showA
  *
  * `assignable`: las OT de «Por asignar» que quien mira puede asignar (lo decide la página con la regla de la ficha).
  * Con alguna, la tabla suma la casilla del lote y «Asignar» en la fila; necesita `OtAssignProvider` alrededor.
+ * `tab` ausente = resultados de todos los estados: columnas de estado, mecánico y taller, sin las de «Por asignar».
  */
-export function OtTable({ rows, tab, assignable }: { rows: WorkOrderListRow[]; tab?: WorkOrderTab; assignable?: ReadonlySet<string> }) {
+export function OtTable({ rows, tab, assignable, cardHeadingLevel = 2 }: {
+  rows: WorkOrderListRow[]
+  /** Sin pestaña (resultados de una búsqueda, de todos los estados): la tabla enseña Estado y Mecánico en cada fila. */
+  tab?: WorkOrderTab
+  assignable?: ReadonlySet<string>
+  /** Nivel del título de cada tarjeta: 3 cuando la lista va bajo el título «Resultados de la búsqueda». */
+  cardHeadingLevel?: 2 | 3
+}) {
   const columns = columnsFor(tab)
   const canAssign = columns.requestColumns && !!assignable && assignable.size > 0
   return (
@@ -162,7 +170,7 @@ export function OtTable({ rows, tab, assignable }: { rows: WorkOrderListRow[]; t
           <li key={row.id}>
             <ResponsiveDataListCard
               // La lista es el contenido de la página: sus tarjetas cuelgan del h1 (paso 6).
-              headingLevel={2}
+              headingLevel={cardHeadingLevel}
               title={(
                 <Link href={`/mantencion/ot/${row.id}`} aria-label={`Ver la OT ${row.folio}`} className="inline-flex min-h-11 items-center font-mono text-sm font-semibold text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline">
                   {row.folio}

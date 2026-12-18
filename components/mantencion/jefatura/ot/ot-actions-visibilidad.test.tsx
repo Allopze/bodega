@@ -47,8 +47,8 @@ describe("OtActions: sólo se dibuja lo que allowedTransitions permite", () => {
     ["asignada: ingreso a la vista; reasignar, desasignar y anular en el menú", { status: "asignada", allowedTransitions: ["assign", "unassign", "start", "void"] }, ["Registrar ingreso"], ["Reasignar", "Desasignar", "Anular"]],
     ["en taller con jefatura: salida a la vista; ítems, reasignar y anular en el menú", { allowedTransitions: ["assign", "finish", "void"], canEditExecution: true }, ["Registrar salida"], ["Reasignar", "Revisar trabajos realizados", "Cambiar entrega estimada", "Corregir ingreso", "Anular"]],
     ["en taller sin permiso de edición: no marca ítems ni cambia la fecha", { allowedTransitions: ["finish"], canEditExecution: false }, ["Registrar salida"], []],
-    ["por recibir: recibir el equipo a la vista; rechazar en el menú", { status: "trabajo_terminado", allowedTransitions: ["receive", "reject_receipt"] }, ["Recibir equipo"], ["Rechazar"]],
-    ["por conformidad: conformidad a la vista; rechazar en el menú", { status: "recepcionada", allowedTransitions: ["conform", "reject_conformity"] }, ["Dar conformidad"], ["Rechazar"]],
+    ["por recibir: recibir el equipo y rechazar a la vista, sin menú (SIM-OT-3)", { status: "trabajo_terminado", allowedTransitions: ["receive", "reject_receipt"] }, ["Recibir equipo", "Rechazar"], []],
+    ["por conformidad: conformidad y rechazar a la vista, sin menú (SIM-OT-3)", { status: "recepcionada", allowedTransitions: ["conform", "reject_conformity"] }, ["Dar conformidad", "Rechazar"], []],
     ["cerrada: reabrir en el menú", { status: "cerrada", allowedTransitions: ["reopen"] }, [], ["Reabrir"]],
   ]
 

@@ -170,9 +170,12 @@ export function parsePartsNoteFilters(raw: RawSearchParams): PartsNoteFilterSet 
   }
 }
 
-/** Cuántos filtros de «Más filtros» hay activos (estado exacto, destino, solicitante, equipo y repuesto): lo que dice el contador del botón. */
+/**
+ * Cuántos filtros de «Más filtros» hay activos (estado exacto y destino): lo que dice el contador del botón. Solicitante, equipo y
+ * repuesto ya no tienen control (los cubre la búsqueda, SIM-NP-1): un enlace viejo que los trae se ve como pastilla, no cuenta aquí.
+ */
 export function advancedFilterCount(filters: PartsNoteFilterSet): number {
-  return [filters.status, filters.destination, filters.requester, filters.equipment, filters.article].filter(Boolean).length
+  return [filters.status, filters.destination].filter(Boolean).length
 }
 
 /**

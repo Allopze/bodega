@@ -1443,6 +1443,42 @@ describe("lectura: lista, detalle, filtros y Excel", () => {
     expect((await listWorkOrders(jefe, { ...base, tab: "anulada" })).total).toBe(0)
   })
 
+  it("SIM-OT-10: con `allStates` la búsqueda ignora la pestaña, trae todos los estados y respeta el alcance; las cifras por pestaña no cambian", async () => {
+    const jefe = await viewerOf(IDS.jefe)
+    const porAsignar = await newOt()
+    const anulada = await newOt()
+    ok(await transitions.voidWorkOrder(await actorOf(IDS.jefe), { workOrderId: anulada, reason: "Se pidió dos veces por error" }))
+    const asignada = await newOt()
+    ok(await transitions.assignWorkOrder(await actorOf(IDS.jefe), { workOrderId: asignada, assignedToUserId: IDS.mecBio }))
+    const otroEquipo = await newOt({ vehicleId: IDS.machineBio })
+    const page = { page: 1, pageSize: 50 }
+
+    // Misma consulta con la pestaña «Por asignar»: sólo ésa. Con `allStates`: las tres del equipo, con su estado cada una.
+    const tab = await listWorkOrders(jefe, { tab: "solicitada", vehicleId: IDS.truckBio, ...page })
+    expect(tab.rows.map((item) => item.id)).toEqual([porAsignar])
+    const all = await listWorkOrders(jefe, { tab: "solicitada", vehicleId: IDS.truckBio, allStates: true, ...page })
+    expect(all.rows.map((item) => [item.id, item.status]).sort()).toEqual([[porAsignar, "solicitada"], [anulada, "anulada"], [asignada, "asignada"]].sort())
+    expect(all.total).toBe(3)
+    expect(all.counts).toMatchObject({ solicitada: 1, asignada: 1, anulada: 1, cerrada: 0 })
+    expect(all.counts).toEqual(tab.counts)
+    expect(all.rows.map((item) => item.id)).not.toContain(otroEquipo)
+    // Sin marcas del equipo de «Por asignar»: esa pestaña ya no es la que se ve.
+    expect(all.rows.every((item) => item.equipmentOverdue === undefined)).toBe(true)
+
+    // La búsqueda por texto, también de todos los estados, y paginada sobre el total de todos.
+    const byText = await listWorkOrders(jefe, { tab: "cerrada", q: "ot-bio", allStates: true, page: 1, pageSize: 2 })
+    expect(byText.total).toBe(4)
+    expect(byText.rows).toHaveLength(2)
+    expect((await listWorkOrders(jefe, { tab: "cerrada", q: "ot-bio", allStates: true, page: 2, pageSize: 2 })).rows).toHaveLength(2)
+    // Una página más allá de la última sirve la última.
+    expect((await listWorkOrders(jefe, { tab: "cerrada", q: "ot-bio", allStates: true, page: 9, pageSize: 2 })).rows).toHaveLength(2)
+
+    // El alcance no cambia: quien no ve las «por asignar» (el mecánico) sólo recibe la suya.
+    const mec = await listWorkOrders(await viewerOf(IDS.mecBio), { tab: "solicitada", vehicleId: IDS.truckBio, allStates: true, ...page })
+    expect(mec.rows.map((item) => item.id)).toEqual([asignada])
+    expect((await listWorkOrders(await viewerOf(IDS.plain), { tab: "solicitada", q: "ot-bio", allStates: true, ...page })).total).toBe(0)
+  })
+
   it("el detalle trae las transiciones permitidas de quien mira, los eventos con nombres y los registros enlazados; fuera de alcance, nada", async () => {
     const id = await finished()
     const jefe = await loadWorkOrderDetail(await viewerOf(IDS.jefe), id)

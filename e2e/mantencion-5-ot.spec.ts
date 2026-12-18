@@ -373,9 +373,8 @@ test.describe("Orden de trabajo (OT)", () => {
     await expect(dialogo(page)).toHaveCount(0)
     await expectEstadoEnFicha(page, "Por conformidad")
 
-    // «Rechazar» va en «Más acciones» (UI-TRV-16): se elige desde el menú.
-    await page.getByRole("button", { name: /^Más acciones/ }).click()
-    await page.getByRole("menuitem", { name: "Rechazar", exact: true }).click()
+    // «Rechazar» es el botón secundario junto a «Dar conformidad» (SIM-OT-3): ya no está en «Más acciones».
+    await page.getByRole("button", { name: "Rechazar", exact: true }).click()
     // Sin motivo no se puede rechazar.
     await expect(dialogo(page).getByRole("button", { name: "Rechazar", exact: true })).toBeDisabled()
     await dialogo(page).getByLabel("¿Qué hay que corregir?").fill(MOTIVO_RECHAZO)
