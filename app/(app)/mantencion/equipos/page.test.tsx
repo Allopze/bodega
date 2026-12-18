@@ -9,8 +9,9 @@ import { render, screen } from "@testing-library/react"
  * La página se arma como servidor: se prueba su árbol de elementos, con la base y la autorización simuladas.
  */
 
-const { loadFleet, perms, tableProps, exportProps, loadTelematicsAlertVehicleIds, orderLoaders } = vi.hoisted(() => ({
+const { loadFleet, candidates, perms, tableProps, exportProps, loadTelematicsAlertVehicleIds, orderLoaders } = vi.hoisted(() => ({
   loadFleet: vi.fn(),
+  candidates: { list: [] as Array<{ blocker: string | null }> },
   perms: { list: [] as string[] },
   tableProps: { last: null as null | Record<string, unknown> },
   exportProps: { last: null as null | Record<string, unknown> },
@@ -32,7 +33,7 @@ vi.mock("@/lib/auth/can", () => ({
 vi.mock("@/lib/auth/worksite-label", () => ({ allWorksitesLabel: () => "Todas las faenas" }))
 vi.mock("@/lib/services/mantencion/access", () => ({ equipmentScope: () => "all", viewerFromSession: () => ({}) }))
 vi.mock("@/lib/services/mantencion/fleet", () => ({ loadFleet }))
-vi.mock("@/lib/services/mantencion/fleet-incorporation", () => ({ listIncorporationCandidates: async () => [] }))
+vi.mock("@/lib/services/mantencion/fleet-incorporation", () => ({ listIncorporationCandidates: async () => candidates.list }))
 // La cabecera escribe en la barra superior y los controles son de cliente: aquí sólo interesa el aviso.
 // Sólo se dibujan las acciones de la cabecera: ahí vive el botón de Excel, cuyos props se miran.
 vi.mock("@/components/ui/page-header", () => ({ PageHeader: ({ actions }: { actions?: React.ReactNode }) => <>{actions}</> }))
@@ -73,6 +74,7 @@ beforeEach(() => {
   exportProps.last = null
   loadFleet.mockReset()
   loadFleet.mockResolvedValue([fleetRow("KA-1", "sin_lecturas"), fleetRow("KA-2", "al_dia")])
+  candidates.list = []
 })
 
 describe("«Falta completar» de Equipos: la lectura inicial", () => {
@@ -89,6 +91,25 @@ describe("«Falta completar» de Equipos: la lectura inicial", () => {
     expect(screen.getByText(/Falta la lectura inicial\. La carga la jefatura de mantención\./)).toBeDefined()
     expect(screen.queryByText(/cárgala en su ficha/)).toBeNull()
     expect(screen.getByRole("link", { name: "Ver equipos sin lecturas" })).toBeDefined()
+  })
+})
+
+describe("«Falta completar» de Equipos: la flota sin incorporar (SIM-EQ-1)", () => {
+  beforeEach(() => { perms.list = ["mant:records:view_worksite", "mant:equipment:manage"] })
+
+  it("funde incorporables y bloqueados en una sola línea con un solo enlace a /incorporar", async () => {
+    candidates.list = [{ blocker: null }, { blocker: null }, { blocker: "No tiene código interno" }]
+    await renderPage()
+    expect(screen.getByText(/2 vehículos de la flota aún no están en Mantención \(1 necesita un arreglo en Flota\)\. Elige marca, unidad y pauta; el resto viene de la flota\./)).toBeDefined()
+    expect(screen.getAllByRole("link", { name: "Incorporar desde la flota" })).toHaveLength(1)
+    expect(screen.queryByRole("link", { name: "Ver cuáles" })).toBeNull()
+  })
+
+  it("con sólo bloqueados conserva su línea, que lleva a ver cuáles", async () => {
+    candidates.list = [{ blocker: "No tiene código interno" }]
+    await renderPage()
+    expect(screen.getByText(/1 vehículo necesita arreglo en Flota \(código o patente\) antes de incorporarse\./)).toBeDefined()
+    expect(screen.getByRole("link", { name: "Ver cuáles" }).getAttribute("href")).toBe("/mantencion/equipos/incorporar")
   })
 })
 

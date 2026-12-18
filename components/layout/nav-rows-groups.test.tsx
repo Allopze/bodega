@@ -161,6 +161,20 @@ describe("«Configuración» desplegada (defaultOpen)", () => {
     expect(caret().getAttribute("aria-expanded")).toBe("false")
   })
 
+  it("un padre sin permisos propios es un encabezado: sin enlace, despliega a sus hijos al pulsar su fila (SIM-NAV-2)", () => {
+    const area = areaConPadre(false)
+    const padre = area.items[1]!
+    padre.permissions = []
+    render(<AreaItems area={area} pathname="/mantencion/ot" />)
+    // El destino ya no se repite: el padre no es un enlace y «Pautas» sólo está entre sus hijos.
+    expect(screen.queryByRole("link", { name: "Configuración" })).toBeNull()
+    expect(caret().textContent).toContain("Configuración")
+    expect(caret().getAttribute("aria-expanded")).toBe("false")
+    fireEvent.click(caret())
+    expect(caret().getAttribute("aria-expanded")).toBe("true")
+    expect(screen.getAllByRole("link", { name: "Pautas" })).toHaveLength(1)
+  })
+
   it("dentro de un grupo plegable, el padre abierto no se pierde al abrir su grupo", () => {
     render(<AreaItems area={areaConPadre(true)} pathname="/mantencion/ot" collapseInactiveGroups />)
     expect(toggle("Mantención").getAttribute("aria-expanded")).toBe("true")

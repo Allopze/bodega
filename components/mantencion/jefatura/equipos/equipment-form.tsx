@@ -297,7 +297,7 @@ export function EquipmentForm({
           />
         </Field>
         <Field
-          label="Unidad de mantención" required htmlFor="eq-unit" error={error("unit")}
+          label="Se mide en" required htmlFor="eq-unit" error={error("unit")}
           helper={unitHelper(type?.unit ?? null, unit)}
         >
           <OptionSelect

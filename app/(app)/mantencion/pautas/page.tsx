@@ -30,7 +30,6 @@ export default async function SchedulesPage() {
     <PageContainer>
       <PageHeader
         title="Pautas"
-        description="Qué revisa el mecánico en cada intervalo."
         breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Pautas" }]}
         actions={(
           <div className="flex flex-wrap items-center gap-2">

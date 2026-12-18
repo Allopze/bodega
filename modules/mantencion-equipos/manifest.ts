@@ -147,11 +147,12 @@ export const mantencionEquiposModule = {
         },
         {
           // Padre sin permisos propios: es sólo un contenedor y se ve cuando la
-          // persona ve al menos un hijo (`getVisibleAreas`), llevándola al primero
-          // que puede abrir. Cada hijo conserva exactamente el permiso de su
-          // página y de sus acciones: el menú sólo los refleja. El `href` es una
-          // entrada sin pantalla propia (redirige al primer hijo permitido), como
-          // «Ajustes» en Combustible.
+          // persona ve al menos un hijo (`getVisibleAreas`). El menú lo dibuja como
+          // encabezado de grupo, sin enlace: sólo despliega a sus hijos (SIM-NAV-2).
+          // Cada hijo conserva exactamente el permiso de su página y de sus acciones:
+          // el menú sólo los refleja. El `href` es una entrada sin pantalla propia
+          // (redirige al primer hijo permitido) que queda para quien teclee la
+          // ruta, como «Ajustes» en Combustible.
           label: "Configuración",
           href: "/mantencion/configuracion",
           iconName: "GearSix",
@@ -165,7 +166,9 @@ export const mantencionEquiposModule = {
             // Marcas, talleres, conductores, tipos de trabajo y aceites. Mismo permiso
             // que exige la página y sus acciones (`mant:equipment:manage`).
             // Renombrado (UI-NAV-1): «Catálogos de mantención» se confundía con el «Catálogo de repuestos».
-            { label: "Marcas, talleres y tipos", href: "/mantencion/catalogos", permissions: ["mant:equipment:manage"] },
+            // SIM-NAV-2: «Marcas, talleres y tipos» dejaba fuera conductores y aceites; en el menú va corto y la
+            // pantalla (título y pestañas) nombra los cinco.
+            { label: "Catálogos", href: "/mantencion/catalogos", permissions: ["mant:equipment:manage"] },
             // Los teléfonos con la app del mecánico conectada, el botón para desconectarlos y el de
             // instalar la app. Mismo permiso que exige la página y su acción (`mant:devices:manage`).
             { label: "App del mecánico", href: "/mantencion/dispositivos", permissions: ["mant:devices:manage"] },

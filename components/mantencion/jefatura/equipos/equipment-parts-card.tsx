@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from "react"
 import Link from "next/link"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Badge } from "@/components/ui/badge"
+import { EmptyState } from "@/components/ui/empty-state"
 import { isPartsNoteOpen } from "@/lib/mantencion/contracts"
 import { formatNumber, plural } from "@/lib/mantencion/format"
 import type { EquipmentConsumption, EquipmentList, EquipmentNote } from "@/lib/services/mantencion/equipment-parts"
@@ -158,9 +159,12 @@ function ConsumptionsSection({ consumptions }: { consumptions: EquipmentList<Equ
   return (
     <Section title="Repuestos usados en mantenciones" total={consumptions.total}>
       {consumptions.rows.length === 0 ? (
-        <p className="text-sm text-[var(--color-text-muted)]">
-          Ninguna mantención vigente de este equipo declara repuestos. Aparecen cuando el mecánico firma un trabajo con repuestos.
-        </p>
+        <EmptyState
+          compact
+          as="p"
+          title="Ninguna mantención vigente de este equipo declara repuestos"
+          description="Aparecen cuando el mecánico firma un trabajo con repuestos."
+        />
       ) : (
         <>
           <FoldedRows label="Repuestos usados en mantenciones del equipo" rows={consumptions.rows} renderRow={(row) => <ConsumptionRow key={row.id} row={row} />} />

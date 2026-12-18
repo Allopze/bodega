@@ -101,10 +101,7 @@ export function EquipmentImportPanel() {
 
   return (
     <div className="flex flex-col gap-5">
-      <Callout tone="info" title="¿Los vehículos ya están en la flota?">
-        En <Link href="/mantencion/equipos/incorporar" className="font-semibold underline underline-offset-2">Incorporar desde la flota</Link> sólo eliges su marca y su pauta. La plantilla también los trae llenos.
-      </Callout>
-      <SectionCard title="Importar equipos" description="Tres pasos en esta misma tarjeta: descarga la plantilla, sube la planilla y revisa. Nada se guarda hasta que confirmes.">
+      <SectionCard title="Importar equipos">
       <ImportStep title="1. Descarga la plantilla" hint="Trae los vehículos de la flota que aún no están en Mantención, las listas de tipos, marcas, faenas y pautas, e instrucciones.">
         <Button variant="secondary" size="sm" onClick={downloadTemplate} loading={template.pending}>
           <DownloadSimple size={14} aria-hidden />Descargar plantilla (.xlsx)
@@ -125,7 +122,7 @@ export function EquipmentImportPanel() {
         </div>
       </ImportStep>
       {preview && stage.name === "preview" && (
-        <ImportStep title="3. Revisa y confirma" hint={`${stage.file.name} · nada se guarda hasta que confirmes.`}>
+        <ImportStep title="3. Revisa y confirma" hint={stage.file.name}>
           <ImportSummaryLine summary={preview.summary} written={false} />
           {preview.summary.newWorksites.length > 0 && (
             <Callout tone="warning" className="mt-3" title={plural(preview.summary.newWorksites.length, "faena de la planilla no existe", "faenas de la planilla no existen")}>

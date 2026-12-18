@@ -27,6 +27,7 @@ import { todayInChile } from "@/lib/utils"
 import { loadDueVehicleIds } from "@/lib/services/mantencion/indicators/pautas"
 import { loadTelematicsAlertVehicleIds } from "@/lib/services/mantencion/equipment-telematics"
 import { listIncorporationCandidates } from "@/lib/services/mantencion/fleet-incorporation"
+import { INCORPORATE_FROM_FLEET_HINT } from "@/components/mantencion/jefatura/equipos/incorporation-copy"
 
 export const metadata: Metadata = { title: "Equipos" }
 export const dynamic = "force-dynamic"
@@ -120,7 +121,6 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
     <PageContainer>
       <PageHeader
         title="Equipos"
-        description="Estado de mantención de cada equipo."
         breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Equipos" }]}
         actions={(
           <div className="flex flex-wrap items-center gap-2">
@@ -147,13 +147,15 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
                   <Link href="/mantencion/equipos?estado=sin_lecturas" className={CALLOUT_LINK}>Ver equipos sin lecturas</Link>
                 </li>
               )}
+              {/* Las dos líneas de la flota llevan al mismo /incorporar: una sola, con los bloqueados entre paréntesis (SIM-EQ-1). */}
               {showPendingFleet && (
                 <li>
-                  {plural(pendingFleet, "vehículo de la flota aún no está", "vehículos de la flota aún no están")} en Mantención. Sólo falta su marca y su pauta.{" "}
+                  {plural(pendingFleet, "vehículo de la flota aún no está", "vehículos de la flota aún no están")} en Mantención
+                  {showBlockedFleet && ` (${plural(blockedFleet, "necesita", "necesitan")} un arreglo en Flota)`}. {INCORPORATE_FROM_FLEET_HINT}{" "}
                   <Link href="/mantencion/equipos/incorporar" className={CALLOUT_LINK}>Incorporar desde la flota</Link>
                 </li>
               )}
-              {showBlockedFleet && (
+              {showBlockedFleet && !showPendingFleet && (
                 <li>
                   {plural(blockedFleet, "vehículo necesita", "vehículos necesitan")} arreglo en Flota (código o patente) antes de incorporarse.{" "}
                   <Link href="/mantencion/equipos/incorporar" className={CALLOUT_LINK}>Ver cuáles</Link>

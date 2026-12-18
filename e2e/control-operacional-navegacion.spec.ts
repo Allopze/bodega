@@ -96,18 +96,24 @@ async function abrirGrupos(page: Page): Promise<void> {
 }
 
 /**
- * Un ítem del sidebar, por href. «Configuración» (Mantención y Combustible) es un padre que lleva a su primer hijo: su
- * enlace comparte href con ese hijo y va antes en el DOM, así que un href de hijo se lee con `last()` y el resto con `first()`.
- * El ítem tiene que estar a la vista: su grupo, abierto (el de la pantalla actual lo está).
+ * Un ítem del sidebar, por href. «Configuración» (Mantención y Combustible) es un encabezado de grupo sin enlace (SIM-NAV-2):
+ * sólo sus hijos son enlaces, así que cada href tiene un único `<a>`. El ítem tiene que estar a la vista: su grupo,
+ * abierto (el de la pantalla actual lo está).
  */
 function itemDelMenu(page: Page, href: string): Locator {
-  const enlaces = menuDelArea(page).locator(`a[href="${href}"]`)
-  return HREFS_DE_HIJOS.has(href) ? enlaces.last() : enlaces.first()
+  return menuDelArea(page).locator(`a[href="${href}"]`).first()
 }
 
-/** La fila de primer nivel (`<li>`) cuyo enlace lleva a `href`: para leer a un padre con sus hijos. */
+/** La fila de primer nivel (`<li>`) cuyo enlace lleva a `href`: para leer a una hoja del menú. */
 function filaDePrimerNivel(page: Page, href: string): Locator {
   return menuDelArea(page).locator(`a[href="${href}"]`).first().locator("xpath=ancestor::li[1]")
+}
+
+/** La fila de «Configuración» de un grupo (`<li>`): un botón que despliega a sus hijos, sin enlace propio. */
+function filaDelPadre(page: Page, grupo: string): Locator {
+  return menuDelArea(page)
+    .getByRole("button", { name: empiezaCon(grupo) }).locator("xpath=ancestor::li[1]")
+    .getByRole("button", { name: "Mostrar destinos de Configuración", exact: true }).locator("xpath=ancestor::li[1]")
 }
 
 function barraDe(page: Page, etiqueta: string): Locator {
@@ -124,7 +130,7 @@ function empiezaCon(texto: string): RegExp {
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface DestinoDelMenu {
-  /** Para un padre es el href de su primer hijo visible (así lo resuelve `getVisibleAreas`). */
+  /** Para un padre es el href de su primer hijo visible (así lo resuelve `getVisibleAreas`); el menú no lo pinta como enlace. */
   href: string
   nombre: string | RegExp
   /** Destinos anidados de un padre («Configuración»); sólo se pintan con el padre abierto (el de Mantención viene abierto). */
@@ -174,7 +180,7 @@ const MENU_DEL_AREA: ReadonlyArray<{ grupo: string; destinos: readonly DestinoDe
         nombre: "Configuración",
         hijos: [
           { href: "/mantencion/pautas", nombre: "Pautas" },
-          { href: "/mantencion/catalogos", nombre: "Marcas, talleres y tipos" },
+          { href: "/mantencion/catalogos", nombre: "Catálogos" },
           { href: "/mantencion/dispositivos", nombre: "App del mecánico" },
         ],
       },
@@ -204,11 +210,12 @@ const MENU_DEL_AREA: ReadonlyArray<{ grupo: string; destinos: readonly DestinoDe
   },
 ]
 
-/** Destinos propios de cada pantalla (los hijos de un padre y las hojas), sin contar al padre que comparte href con su primer hijo. */
+/** Destinos propios de cada pantalla (los hijos de un padre y las hojas), sin contar al padre, que es sólo un encabezado. */
 const DESTINOS_DEL_MENU: DestinoDelMenu[] = MENU_DEL_AREA.flatMap((grupo) =>
   grupo.destinos.flatMap((destino) => destino.hijos ?? [destino]))
 const HREFS_DEL_MENU: string[] = DESTINOS_DEL_MENU.map((destino) => destino.href)
-const HREFS_DE_HIJOS = new Set(MENU_DEL_AREA.flatMap((grupo) => grupo.destinos.flatMap((destino) => (destino.hijos ?? []).map((hijo) => hijo.href))))
+/** Enlaces que el menú pinta de un grupo con todo desplegado: las hojas y los hijos; el padre no es un enlace. */
+const enlacesDelGrupo = (destinos: readonly DestinoDelMenu[]) => destinos.filter((destino) => !destino.hijos).length
 
 test.describe("Control operacional — menú del área", () => {
   test.beforeEach(async ({ page }) => {
@@ -235,7 +242,7 @@ test.describe("Control operacional — menú del área", () => {
     // desplegada (`defaultOpen`). La de Combustible sigue plegada: sólo se pintan sus hijos con el padre abierto.
     await abrirGrupos(page)
     const hijosDeMantencion = MENU_DEL_AREA.find((grupo) => grupo.grupo === "Mantención")!.destinos.flatMap((destino) => destino.hijos ?? []).length
-    await expect(menu.getByRole("link")).toHaveCount(MENU_DEL_AREA.reduce((suma, grupo) => suma + grupo.destinos.length, 0) + hijosDeMantencion)
+    await expect(menu.getByRole("link")).toHaveCount(MENU_DEL_AREA.reduce((suma, grupo) => suma + enlacesDelGrupo(grupo.destinos), 0) + hijosDeMantencion)
 
     // Estructura completa en un solo vistazo: cada rótulo de grupo (el botón que lo pliega) seguido de los hrefs de sus
     // ítems de primer nivel, en el orden del menú.
@@ -246,15 +253,22 @@ test.describe("Control operacional — menú del área", () => {
         const filasDelGrupo = Array.from(fila.querySelectorAll(":scope > div > div > ul > li"))
         return [
           (cabecera.querySelector("span")?.textContent ?? "").trim(),
-          ...filasDelGrupo.map((filaDelGrupo) => filaDelGrupo.querySelector("a")?.getAttribute("href") ?? "(fila sin enlace)"),
+          // «Configuración» es un encabezado sin enlace (SIM-NAV-2): su fila se lee por el botón que la despliega.
+          ...filasDelGrupo.map((filaDelGrupo) => filaDelGrupo.querySelector(":scope > div > button[aria-label^='Mostrar destinos de']")
+            ? "(encabezado) Configuración"
+            : filaDelGrupo.querySelector("a")?.getAttribute("href") ?? "(fila sin enlace)"),
         ]
       }),
     )
-    expect(estructura).toEqual(MENU_DEL_AREA.flatMap((grupo) => [grupo.grupo, ...grupo.destinos.map((destino) => destino.href)]))
+    expect(estructura).toEqual(MENU_DEL_AREA.flatMap((grupo) => [grupo.grupo, ...grupo.destinos.map((destino) => destino.hijos ? "(encabezado) Configuración" : destino.href)]))
 
     // Y cada ítem tiene un rótulo legible, no un guion ni un texto vacío.
-    for (const { href, nombre } of MENU_DEL_AREA.flatMap((grupo) => grupo.destinos)) {
-      await expect.soft(filaDePrimerNivel(page, href).locator("a").first(), `ítem ${href}`).toHaveText(nombre)
+    for (const { grupo, destinos } of MENU_DEL_AREA) {
+      for (const { href, nombre, hijos } of destinos) {
+        // «Configuración» es el botón del encabezado; el resto, el enlace de su fila.
+        const rotulo = hijos ? filaDelPadre(page, grupo).getByRole("button", { name: "Mostrar destinos de Configuración", exact: true }) : filaDePrimerNivel(page, href).locator("a").first()
+        await expect.soft(rotulo, `ítem ${href}`).toHaveText(nombre)
+      }
     }
   })
 
@@ -268,25 +282,25 @@ test.describe("Control operacional — menú del área", () => {
     const mantencion = MENU_DEL_AREA.find((grupo) => grupo.grupo === "Mantención")!
     const hijos = mantencion.destinos.flatMap((destino) => destino.hijos ?? [])
     // Sólo los destinos de Mantención están en el DOM: nadie tiene que desplazar el menú por encima de Flota y Seguimiento.
-    await expect(menu.getByRole("link")).toHaveCount(mantencion.destinos.length + hijos.length)
+    await expect(menu.getByRole("link")).toHaveCount(enlacesDelGrupo(mantencion.destinos) + hijos.length)
     await expect(itemDelMenu(page, "/mantencion/panel")).toHaveAttribute("aria-current", "page")
 
     // «Configuración» muestra sus tres destinos sin abrirla; la de Combustible, plegada, ya no está a la vista.
-    const configuracion = filaDePrimerNivel(page, "/mantencion/pautas")
+    const configuracion = filaDelPadre(page, "Mantención")
     await expect(configuracion.getByRole("button", { name: "Mostrar destinos de Configuración", exact: true })).toHaveAttribute("aria-expanded", "true")
     await expect(configuracion.locator("li a")).toHaveText(hijos.map((hijo) => hijo.nombre as string))
   })
 
   test("«Configuración» de Combustible sigue plegada hasta entrar a uno de sus destinos", async ({ page }) => {
     await page.goto("/combustibles")
-    const configuracion = filaDePrimerNivel(page, "/combustibles/fuentes")
+    const configuracion = filaDelPadre(page, "Combustible")
     await expect(configuracion.getByRole("button", { name: "Mostrar destinos de Configuración", exact: true })).toHaveAttribute("aria-expanded", "false")
     await expect(configuracion.locator("li a")).toHaveCount(0)
   })
 
   test("«Configuración» pliega sus destinos bajo un solo padre y se abre sola al entrar a uno de ellos", async ({ page }) => {
-    // El padre no tiene pantalla propia: su enlace lleva al primer hijo que la persona
-    // puede abrir. Con el administrador del seed (todos los permisos) son Pautas y
+    // El padre no tiene pantalla propia ni enlace: es un encabezado que despliega a sus hijos.
+    // Con el administrador del seed (todos los permisos) son Pautas y
     // Fuentes de datos; los hijos se pintan sólo con el padre abierto.
     for (const grupo of MENU_DEL_AREA) {
       for (const padre of grupo.destinos.filter((destino) => destino.hijos)) {
@@ -295,7 +309,7 @@ test.describe("Control operacional — menú del área", () => {
         await page.goto(primero.href)
         await expect.soft(page, `${primero.href} no debe mandar a /forbidden`).not.toHaveURL(/\/forbidden|\/login/)
 
-        const fila = filaDePrimerNivel(page, padre.href)
+        const fila = filaDelPadre(page, grupo.grupo)
         await expect.soft(fila.getByRole("button", { name: "Mostrar destinos de Configuración", exact: true }), `${grupo.grupo}: el padre se abre al entrar a un hijo`)
           .toHaveAttribute("aria-expanded", "true")
         const enlaces = fila.locator("li a")

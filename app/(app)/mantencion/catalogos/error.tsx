@@ -32,7 +32,7 @@ export default function MantencionCatalogosError({
             </Button>
             <ReportErrorButton error={error} variant="secondary" />
             <Button variant="ghost" asChild>
-              <Link href="/mantencion/catalogos">Ir a Marcas, talleres y tipos</Link>
+              <Link href="/mantencion/catalogos">Ir a Catálogos</Link>
             </Button>
           </div>
         }

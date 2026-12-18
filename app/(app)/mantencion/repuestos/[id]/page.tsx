@@ -9,7 +9,6 @@ import {
   purchaseSummary,
   type SparePartLinkAccess,
 } from "@/components/mantencion/repuestos/spare-part-detail-sections"
-import { PriceHistorySection } from "@/components/mantencion/repuestos/price-history-section"
 import { SupplierPricesSection } from "@/components/mantencion/repuestos/supplier-prices-section"
 import { Callout } from "@/components/ui/callout"
 import { PageContainer } from "@/components/ui/page-container"
@@ -32,7 +31,8 @@ export default async function SparePartDetailPage({ params }: { params: Promise<
   }
 
   const { id } = await params
-  const [detail, units] = await Promise.all([getSparePartDetail(id), loadSparePartUnits()])
+  const detail = await getSparePartDetail(id)
+  const units = loadSparePartUnits()
   if (!detail) notFound()
   const { part, suppliers, priceHistory, purchasedFor, recentLines } = detail
 
@@ -88,7 +88,7 @@ export default async function SparePartDetailPage({ params }: { params: Promise<
               notes: part.notes,
               isActive: part.isActive,
             }}
-            units={units.filter((unit) => unit.isActive).map((unit) => ({ code: unit.code, label: unit.label }))}
+            units={units}
           />
         )}
       />
@@ -103,8 +103,7 @@ export default async function SparePartDetailPage({ params }: { params: Promise<
         <div className="flex min-w-0 flex-col gap-6">
           {hasActivity ? (
             <>
-              <SupplierPricesSection suppliers={suppliers} ordersHref={access.canOpenOrders ? "/compras" : null} />
-              <PriceHistorySection history={priceHistory} />
+              <SupplierPricesSection suppliers={suppliers} history={priceHistory} ordersHref={access.canOpenOrders ? "/compras" : null} />
               <PurchasedForSection usage={purchasedFor} access={access} />
               <RecentLinesSection lines={recentLines} access={access} />
             </>

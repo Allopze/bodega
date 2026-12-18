@@ -43,7 +43,7 @@ afterEach(cleanup)
 describe("CatalogsWorkbench", () => {
   it("muestra las pestañas con su contador, el estado y los usos de cada fila", () => {
     render(<CatalogsWorkbench catalog="brands" rows={ROWS} counts={COUNTS} />)
-    expect(screen.getByRole("heading", { name: "Marcas, talleres y tipos" })).toBeTruthy()
+    expect(screen.getByRole("heading", { name: "Catálogos: marcas, talleres, conductores, tipos y aceites" })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Nueva marca" })).toBeTruthy()
     expect(screen.getByRole("link", { name: /^Marcas\s?3$/ }).getAttribute("aria-current")).toBe("page")
     expect(screen.getByRole("link", { name: /^Aceites\s?0$/ })).toBeTruthy()

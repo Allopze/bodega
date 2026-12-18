@@ -55,7 +55,7 @@ function renderPanel() {
 afterEach(() => { cleanup(); incorporate.mockReset() })
 
 // La tabla y las tarjetas viven a la vez en el DOM (jsdom no aplica el CSS que oculta una): se usa la primera, la tabla.
-const unitSelect = (code: string) => screen.getAllByRole("combobox", { name: `Unidad de ${code}` })[0]!
+const unitSelect = (code: string) => screen.getAllByRole("combobox", { name: `Se mide en (${code})` })[0]!
 const scheduleSelect = (code: string) => screen.getAllByRole("combobox", { name: `Pauta de ${code}` })[0]!
 
 async function pick(control: HTMLElement, option: RegExp | string) {
@@ -98,7 +98,7 @@ describe("«Incorporar desde la flota»: la unidad por fila", () => {
   it("«Unidad para todos los marcados» cambia la unidad de los marcados y suelta su pauta", async () => {
     renderPanel()
     fireEvent.click(screen.getAllByRole("checkbox", { name: "Incorporar KA-1" })[0]!)
-    await pick(screen.getByRole("combobox", { name: "Unidad para todos los marcados" }), "Horas")
+    await pick(screen.getByRole("combobox", { name: "Se mide en para todos los marcados" }), "Horas")
     expect(unitSelect("KA-1").textContent).toContain("Horas")
     expect(scheduleSelect("KA-1").textContent).not.toContain("Camiones y tractos")
     // El que no estaba marcado no cambia.
@@ -116,10 +116,10 @@ describe("«Incorporar desde la flota» desde la ficha de un vehículo (UI-FIC-3
 
   it("con el vehículo de la ficha, la tabla arranca sólo con él; «Ver todos los pendientes» trae la lista completa", () => {
     render(panel("v-2"))
-    expect(screen.getAllByRole("combobox", { name: "Unidad de EX-1" }).length).toBeGreaterThan(0)
-    expect(screen.queryAllByRole("combobox", { name: "Unidad de KA-1" })).toHaveLength(0)
+    expect(screen.getAllByRole("combobox", { name: "Se mide en (EX-1)" }).length).toBeGreaterThan(0)
+    expect(screen.queryAllByRole("combobox", { name: "Se mide en (KA-1)" })).toHaveLength(0)
     fireEvent.click(screen.getByRole("button", { name: "Ver todos los pendientes" }))
-    expect(screen.getAllByRole("combobox", { name: "Unidad de KA-1" }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole("combobox", { name: "Se mide en (KA-1)" }).length).toBeGreaterThan(0)
   })
 
   it("tras incorporar el vehículo que llegó desde su ficha, vuelve a ella con el aviso de ya estaba en la flota", async () => {
@@ -142,7 +142,7 @@ describe("«Incorporar desde la flota»: un solo formulario por fila (UI-EQ-13)"
   it("la tarjeta (móvil) y la fila (escritorio) traen los mismos campos, con sus nombres accesibles", () => {
     render(<FleetIncorporationPanel candidates={[candidate({})]} brands={[{ id: "b-volvo", name: "Volvo" }]} schedules={SCHEDULES} today="2026-11-26" />)
     // Dos vistas en el DOM, con el mismo control: uno por vista para cada campo.
-    expect(screen.getAllByRole("combobox", { name: "Unidad de KA-1" })).toHaveLength(2)
+    expect(screen.getAllByRole("combobox", { name: "Se mide en (KA-1)" })).toHaveLength(2)
     expect(screen.getAllByRole("combobox", { name: "Pauta de KA-1" })).toHaveLength(2)
     expect(screen.getAllByRole("textbox", { name: "Lectura actual de KA-1, en kilómetros" })).toHaveLength(2)
     expect(screen.getAllByRole("combobox", { name: "Marca de KA-1" })).toHaveLength(2)

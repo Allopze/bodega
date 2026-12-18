@@ -22,7 +22,8 @@ export default async function SparePartsCatalogPage({ searchParams }: { searchPa
 
   // El catálogo es de cientos de filas: se trae completo y las pestañas y la búsqueda de la barra superior
   // filtran sin ir al servidor. Los conteos de las dos pestañas salen de la misma lectura.
-  const [all, units] = await Promise.all([listSpareParts({ includeInactive: true }), loadSparePartUnits()])
+  const all = await listSpareParts({ includeInactive: true })
+  const units = loadSparePartUnits()
   const active = all.filter((part) => part.isActive)
   const inactive = all.filter((part) => !part.isActive)
   const rows: SparePartRow[] = (tab === "inactivos" ? inactive : active).map((part) => ({
@@ -46,7 +47,7 @@ export default async function SparePartsCatalogPage({ searchParams }: { searchPa
         rows={rows}
         counts={{ active: active.length, inactive: inactive.length }}
         tab={tab}
-        units={units.filter((unit) => unit.isActive).map((unit) => ({ code: unit.code, label: unit.label }))}
+        units={units}
       />
     </PageContainer>
   )

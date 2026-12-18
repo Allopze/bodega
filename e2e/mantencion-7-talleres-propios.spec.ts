@@ -96,7 +96,7 @@ test.describe.serial("Talleres propios", () => {
     const errores = vigilarConsola(page)
     await entrarPlataforma(page, JEFE)
     await page.goto("/mantencion/catalogos?catalogo=talleres")
-    await expectPageTitle(page, "Marcas, talleres y tipos")
+    await expectPageTitle(page, "Catálogos: marcas, talleres, conductores, tipos y aceites")
 
     // Con el catálogo vacío el botón es el llamado del estado vacío y con filas va en la cabecera: nunca están los dos.
     const dialogo = page.getByRole("dialog", { name: "Nuevo taller" })
@@ -216,7 +216,7 @@ test.describe.serial("Talleres propios", () => {
     const errores = vigilarConsola(page)
     await entrarPlataforma(page, JEFE)
     await page.goto("/mantencion/catalogos?catalogo=talleres")
-    await expectPageTitle(page, "Marcas, talleres y tipos")
+    await expectPageTitle(page, "Catálogos: marcas, talleres, conductores, tipos y aceites")
 
     // Tiene uso (la OT del paso b): desactivarlo no lo borra; deja de ofrecerse y lo registrado lo conserva.
     const fila = page.getByRole("row").filter({ hasText: TALLER })
