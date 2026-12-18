@@ -78,6 +78,31 @@ describe("matchPerson", () => {
     expect(keyOf("Hernán Cáceres", "strict")).toBeNull()
   })
 
+  it("las iniciales del nombre de pila cuentan: «J.R. Molina» no empata con otro Molina de segundo apellido", () => {
+    const crew = [
+      person("w:jr", "Jorge Ramón Molina Parra"),
+      person("w:ga", "Gonzalo Andrés Vera Molina"),
+      person("w:pe", "Pablo Esteban Vera Molina"),
+    ]
+    expect(matchPerson("J.R. Molina", crew, "probable")?.key).toBe("w:jr")
+    // Saltarse una inicial antes del apellido cuesta una letra; la del final, media.
+    expect(nameDistance("J.R. Molina", "Gonzalo Andrés Vera Molina")).toBe(2.1)
+    expect(nameDistance("Daniela Ortiz M.", "Daniela Ortiz")).toBe(0.5)
+  })
+
+  it("alguien de otra faena no le quita la propuesta a uno de la faena que se parece claramente", () => {
+    // El apellido llega mal leído y el homónimo de pila de otra faena queda cerca en letras.
+    const crew = [
+      person("w:barra", "Mauricio Elías Barrientos Soto"),
+      person("w:otro-mauricio", "Rodrigo Mauricio Lemus Rojas", { inWorksite: false }),
+    ]
+    expect(matchPerson("Mauricio Bustos S.", crew, "probable")?.key).toBe("w:barra")
+    // Pero no se registra solo: el apellido no calza.
+    expect(matchPerson("Mauricio Bustos S.", crew, "strict")).toBeNull()
+    // Uno de otra faena que calza claramente se sigue proponiendo.
+    expect(matchPerson("Rodrigo Lemus R.", crew, "probable")?.key).toBe("w:otro-mauricio")
+  })
+
   it("toda coincidencia estricta es también la propuesta", () => {
     for (const written of ["Raul Fuenzalida T.", "Tomás Bravo S.", "Tomás Bravo P.", "Teresa Bravo", "Daniela Ortiz"]) {
       const strict = keyOf(written, "strict")
