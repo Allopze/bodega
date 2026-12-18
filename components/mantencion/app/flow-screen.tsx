@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "react"
 import { createDraftSaver, discardDraft, releaseDeferredPhotos, saveDraft, waitForDraftWrites } from "@/lib/mantencion/client/drafts"
 import { StorageFullError } from "@/lib/mantencion/client/db"
+import type { FleetRow } from "@/lib/mantencion/client/fleet-view"
 import { flowReducer } from "@/lib/mantencion/client/flow"
 import { buildFlowEnv, reconcileDraft } from "@/lib/mantencion/client/flow-env"
 import { buildRecord, dropMissingPhotos } from "@/lib/mantencion/client/flow-record"
@@ -158,6 +159,8 @@ export function FlowScreen({ initial, onExit, onSigned, clockAheadMs = null }: {
   // abierta: si el «atrás» sale del registro, el cierre de la pantalla quita su entrada.
   useHistoryLayer(true, () => { back(); return true })
   const next = () => dispatch({ type: "next", env })
+  /** Avanza desde «Equipo» en el mismo gesto de elegir (SIM-APP-5): el entorno lleva la fila recién elegida, no la del render anterior. */
+  const nextWith = (picked: FleetRow) => dispatch({ type: "next", env: buildFlowEnv({ ...ctx, row: picked }) })
   const confirmAnd = (patch: Partial<FlowDraft>) => { dispatch({ type: "patch", patch }); dispatch({ type: "next", env }) }
 
   /**
@@ -265,7 +268,7 @@ export function FlowScreen({ initial, onExit, onSigned, clockAheadMs = null }: {
       </div>
       {name === "pauta" && row ? <PautaStatus draft={draft} row={row} /> : null}
       <div className="body" id="flow-body" ref={bodyRef}>
-        {name === "equipo" ? <StepEquipo draft={draft} dispatch={dispatch} /> : !row ? (
+        {name === "equipo" ? <StepEquipo draft={draft} dispatch={dispatch} onPicked={nextWith} /> : !row ? (
           <p className="hint">Este equipo ya no está en la lista del teléfono. Usa el botón de abajo para elegir otro.</p>
         ) : name === "lectura" ? (
           <StepLectura draft={draft} dispatch={dispatch} row={row} canAdjustMilestone={canAdjustMilestone} pautas={pautas} onChangeEquipment={draft.workOrderId ? undefined : () => dispatch({ type: "goStep", step: 0, backToReview: false })} onConfirm={confirmAnd} />

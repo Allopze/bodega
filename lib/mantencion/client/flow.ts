@@ -201,7 +201,11 @@ export function flowReducer(draft: FlowDraft, action: FlowAction): FlowDraft {
       if (!group) return draft
       const marks = { ...draft.marks }
       for (const item of group.items) if (!marks[item.key]) marks[item.key] = "R"
-      return { ...draft, marks, errors: clearErrors(draft, ["marks"]) }
+      const next = { ...draft, marks, errors: clearErrors(draft, ["marks"]) }
+      // Como `mark`: al completar el sistema abierto se abre el siguiente pendiente (SIM-APP-1). Si quedan «No realizado» sin motivo
+      // el sistema no está completo, así que no se cierra: la corrección que falta se queda a la vista.
+      if (action.group === draft.openGroup && groupDone(next, group.items)) return { ...next, openGroup: firstIncompleteGroupAfter(next, action.group) }
+      return next
     }
 
     case "reason":

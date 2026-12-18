@@ -160,10 +160,10 @@ export async function signPreventive(options: { beforeSign?: () => Promise<void>
   expect(await screen.findByText("Faltan 4 ítems por marcar.")).toBeTruthy()
   expect(screen.getByText(/Paso 2 de 4/)).toBeTruthy()
   expect(screen.getByText("Confirmar con pauta del fabricante")).toBeTruthy()
+  // SIM-APP-1: «Todo realizado» marca el sistema y abre el siguiente; no hay un segundo «Listo».
   click(/^Todo realizado en Motor/)
-  click(/^Listo · seguir con Frenos/)
   click(/^Todo realizado en Frenos/)
-  click(/^Listo · cerrar Frenos/)
+  expect(screen.queryByRole("button", { name: /^Listo · / })).toBeNull()
   expect(screen.getByText("Pauta completa.")).toBeTruthy()
   click("Continuar a fotos")
 

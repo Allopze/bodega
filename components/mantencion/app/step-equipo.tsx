@@ -15,9 +15,15 @@ import { FieldError } from "./ui"
  *
  * Este es el único camino que cambia el equipo de un borrador (el «Cambiar» de Revisar y el «Cambiar equipo» de la
  * lectura sólo llevan hasta aquí). Las fotos ya tomadas llevan el equipo anterior quemado en los píxeles: si las hay,
- * el cambio se confirma y las descarta; sin fotos, es directo.
+ * el cambio se confirma y las descarta; sin fotos, es directo y elegir ya avanza al paso siguiente (SIM-APP-5), que abre con
+ * el resumen del equipo y su «Cambiar». `onPicked` recibe la fila elegida: el entorno de validación del paso aún traería el equipo anterior.
  */
-export function StepEquipo({ draft, dispatch }: { draft: FlowDraft; dispatch: Dispatch<FlowAction> }) {
+export function StepEquipo({ draft, dispatch, onPicked }: {
+  draft: FlowDraft
+  dispatch: Dispatch<FlowAction>
+  /** Sigue al paso siguiente en el mismo gesto de elegir (SIM-APP-5): ahí el resumen del equipo trae «Cambiar» y vuelve a confirmar. */
+  onPicked: (row: FleetRow) => void
+}) {
   const { rows } = useAppData()
   const [pending, setPending] = useState<{ row: FleetRow; photoIds: string[] } | null>(null)
   const previousCode = rows.find((entry) => entry.eq.id === draft.vehicleId)?.eq.code ?? null
@@ -26,6 +32,7 @@ export function StepEquipo({ draft, dispatch }: { draft: FlowDraft; dispatch: Di
     const photoIds = photosLostOnPick(draft, row.eq.id)
     if (photoIds.length > 0) { setPending({ row, photoIds }); return }
     dispatch({ type: "pickEquipment", vehicleId: row.eq.id, schedule: row.schedule })
+    onPicked(row)
   }
   const confirm = () => {
     if (!pending) return
@@ -33,6 +40,7 @@ export function StepEquipo({ draft, dispatch }: { draft: FlowDraft; dispatch: Di
     dispatch({ type: "pickEquipment", vehicleId: pending.row.eq.id, schedule: pending.row.schedule })
     for (const id of pending.photoIds) void releasePhoto(id)
     setPending(null)
+    onPicked(pending.row)
   }
 
   return (
