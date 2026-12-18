@@ -10,6 +10,7 @@ import type { Session } from "next-auth"
 import { registry } from "@/modules/registry"
 import { AREAS, NAV_GROUP_ORDER } from "./areas"
 import { MODULE_TOGGLE_RECOVERY_PATH } from "@/lib/module-toggle-path"
+import { countOf } from "@/lib/utils"
 
 export interface NavChild {
   label:        string
@@ -247,6 +248,11 @@ export function badgeLabelOf(href: string, count: number): string | null {
       return uno ? "1 nota por resolver que te toca a ti" : `${count} notas por resolver que te tocan a ti`
     case "/mantencion/registros":
       return uno ? "1 registro por revisar que te toca a ti" : `${count} registros por revisar que te tocan a ti`
+    // Son las filas de OT de la cola personal (asignar, recibir, dar conformidad, ingresar o trabajar), no ninguna pestaña (SIM-NAV-1).
+    case "/mantencion/ot":
+      return `${countOf(count, "orden", "órdenes")} que ${uno ? "te toca" : "te tocan"}: asignar, recibir, dar conformidad o trabajar`
+    case "/pendientes":
+      return `${countOf(count, "pendiente")} de todos los módulos`
     default:
       return null
   }

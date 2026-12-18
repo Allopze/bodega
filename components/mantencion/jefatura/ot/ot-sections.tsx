@@ -298,6 +298,7 @@ export function OtPartsRequestsSection({
   canOpenSpareParts = false,
   partsRequestHref,
   partsNoteHref = null,
+  partsNoteNotYet = false,
   overview = null,
   canOpenNotes = false,
   canManageNotes = false,
@@ -308,6 +309,8 @@ export function OtPartsRequestsSection({
   partsRequestHref: string | null
   /** «Pedir repuestos»: `/mantencion/notas-pedido/nueva?ot=<id>`. `null` si quien mira no puede crear notas (`mant:np:create`) o la OT ya no admite repuestos. */
   partsNoteHref?: string | null
+  /** La OT aún no tiene mecánico («Por asignar»): sin enlace, una línea dice cuándo se piden repuestos (el servidor rechazaría la nota). */
+  partsNoteNotYet?: boolean
   /** Notas de pedido, reservas y consumos de la OT; `null` si quien mira no ve las notas de pedido. */
   overview?: WorkOrderPartsOverview | null
   /** Quien puede abrir la bandeja y el detalle de las notas (`mant:np:view_worksite|manage`). */
@@ -333,10 +336,11 @@ export function OtPartsRequestsSection({
   return (
     <SectionCard
       title="Repuestos"
-      action={noteLink || requestLink ? (
+      action={noteLink || requestLink || partsNoteNotYet ? (
         <div className="flex flex-col items-start gap-1 sm:items-end">
-          <div className="flex flex-wrap items-center gap-2">{noteLink}{requestLink}</div>
-          <p className="text-xs text-[var(--color-text-muted)]">La nota la revisa Mantención; la solicitud va directo a compras.</p>
+          {(noteLink || requestLink) && <div className="flex flex-wrap items-center gap-2">{noteLink}{requestLink}</div>}
+          {noteLink && requestLink && <p className="text-xs text-[var(--color-text-muted)]">La nota la revisa Mantención; la solicitud va directo a compras.</p>}
+          {partsNoteNotYet && !noteLink && <p className="text-xs text-[var(--color-text-muted)]">Se piden repuestos cuando la orden tiene mecánico asignado.</p>}
         </div>
       ) : null}
     >

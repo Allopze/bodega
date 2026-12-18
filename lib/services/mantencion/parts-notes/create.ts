@@ -41,8 +41,11 @@ export interface PartsNoteOutcome {
   body: SyncPartsNoteResponse
 }
 
-/** Estados de la OT que admiten pedir repuestos: aún no hay trabajo terminado ni entrega. */
-const ALLOWED_STATUSES: readonly string[] = ["asignada", "en_ejecucion"]
+/**
+ * Estados de la OT que admiten pedir repuestos: aún no hay trabajo terminado ni entrega. Fuente única: el servidor
+ * (`createPartsNoteTx`), las OT que ofrece el formulario nuevo (`new-note-options.ts`) y el enlace «Pedir repuestos» de la ficha.
+ */
+export const PARTS_NOTE_OT_STATUSES: readonly string[] = ["asignada", "en_ejecucion"]
 
 const toIso = (value: string) => new Date(value).toISOString()
 
@@ -120,7 +123,7 @@ export async function targetOfWorkOrderTx(tx: Tx, viewer: MantViewer, workOrderI
     .limit(1)
   if (!ot) return { refusal: { status: 422, message: "Esa orden de trabajo no existe.", field: "workOrderId" } }
 
-  if (!ALLOWED_STATUSES.includes(ot.status)) {
+  if (!PARTS_NOTE_OT_STATUSES.includes(ot.status)) {
     const label = isOtStatus(ot.status) ? OT_STATUS_LABELS[ot.status] : ot.status
     return { refusal: { status: 409, message: `La orden ${ot.folio} está «${label}»: ya no admite pedir repuestos.`, field: "workOrderId" } }
   }

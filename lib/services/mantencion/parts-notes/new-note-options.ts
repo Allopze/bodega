@@ -5,6 +5,7 @@ import { OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
 import type { MantViewer } from "../access"
 import { loadFleet } from "../fleet"
 import { equipmentLabel } from "../work-orders/core"
+import { PARTS_NOTE_OT_STATUSES } from "./create"
 
 /**
  * Lo que el formulario «Nueva nota de pedido» (web) ofrece para elegir, SIEMPRE recortado al alcance de quien pide
@@ -39,8 +40,6 @@ export interface NewNoteOptions {
   suppliers: NewNoteSupplier[]
 }
 
-/** OT en que todavía se puede pedir repuestos (misma lista que `ALLOWED_STATUSES` de `create.ts`). */
-const OPEN_FOR_PARTS = ["asignada", "en_ejecucion"] as const
 
 const EMPTY: NewNoteOptions = { worksites: [], vehicles: [], costCenters: [], workOrders: [], suppliers: [] }
 
@@ -80,7 +79,7 @@ export async function loadNewNoteOptions(viewer: MantViewer): Promise<NewNoteOpt
       })
       .from(mantWorkOrders)
       .where(and(
-        inArray(mantWorkOrders.status, [...OPEN_FOR_PARTS]),
+        inArray(mantWorkOrders.status, [...PARTS_NOTE_OT_STATUSES]),
         inArray(mantWorkOrders.worksiteId, worksiteIds),
         // Sin `mant:ot:manage` sólo las OT asignadas a quien pide: es la regla del alta.
         managesOrders ? undefined : eq(mantWorkOrders.assignedToUserId, viewer.userId),
