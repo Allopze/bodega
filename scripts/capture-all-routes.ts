@@ -743,6 +743,7 @@ const routeTargets: RouteTarget[] = [
   { slug: "mantencion-equipos", path: "/mantencion/equipos", auth: true },
   { slug: "mantencion-equipo-detalle-legacy", path: "/mantencion/equipos/fuel-veh-audit-1", auth: true, allowedPaths: ["/flota/fuel-veh-audit-1/mantencion"], captureView: false, notes: "Compatibilidad: redirige a la pestaña Mantención de la ficha del vehículo." },
   { slug: "mantencion-equipo-ficha", path: "/flota/fuel-veh-audit-1/mantencion", auth: true },
+  { slug: "mantencion-equipo-historial-print", path: "/mantencion/equipos/fuel-veh-audit-1/historial/print", auth: true, notes: "Historial de mantenciones del equipo para imprimir o guardar en PDF; «Más acciones» de la ficha. `?vista=resumen` da la versión corta." },
   { slug: "mantencion-equipo-nuevo", path: "/mantencion/equipos/nuevo", auth: true },
   { slug: "mantencion-equipo-importar", path: "/mantencion/equipos/importar", auth: true },
   { slug: "mantencion-pautas", path: "/mantencion/pautas", auth: true },
