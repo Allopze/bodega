@@ -323,10 +323,10 @@ export function EquipmentLifeSection({ life, code, vehicleId }: { life: Equipmen
   return (
     <div className="flex flex-col gap-5">
       {life.timeline
-        ? <EquipmentTimelineCard timeline={life.timeline} vehicleId={life.timeline.vehicleId} />
+        ? <EquipmentTimelineCard timeline={life.timeline} vehicleId={life.timeline.vehicleId} ordersBelow={life.timelineOrdersHidden ?? 0} />
         : <SignedRecordsSection life={life} code={code} />}
       {/* El total de la línea de tiempo no cuenta las OT (están en su tarjeta): se dice, para que no parezca que faltan. */}
-      {life.timeline && (life.timelineOrdersHidden ?? 0) > 0 && (
+      {life.timeline && life.timeline.total > 0 && (life.timelineOrdersHidden ?? 0) > 0 && (
         <p className="-mt-3 px-1 text-xs text-[var(--color-text-muted)]">Formularios y registros firmados; las órdenes de trabajo están debajo.</p>
       )}
       <EquipmentWorkOrdersSection workOrders={life.workOrders ?? null} code={code} vehicleId={vehicleId} impact={life.workOrderImpact} />

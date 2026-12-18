@@ -18,6 +18,24 @@ afterEach(cleanup)
 const strip = () => within(document.querySelector("[data-planning-summary]") as HTMLElement)
 
 describe("PlanningSummary", () => {
+  it("con un estado, avisa cuántos de la otra unidad están en él y lleva a ellos conservando faena y estado", () => {
+    nav.search = "pestana=planificacion&unidad=h&estado=al_dia&faena=w1&equipo=v9&page=2"
+    render(<PlanningSummary counts={COUNTS} unit="h" otherUnit={{ unit: "km", count: 15 }} />)
+    expect(strip().getByText(/En kilómetros hay 15 equipos más en «Al día»\./)).toBeTruthy()
+    const link = strip().getByRole("link", { name: "Ver los de kilómetros" })
+    const href = new URL(link.getAttribute("href")!, "https://x")
+    expect(href.searchParams.get("unidad")).toBe("km")
+    expect(href.searchParams.get("estado")).toBe("al_dia")
+    expect(href.searchParams.get("faena")).toBe("w1")
+    expect(href.searchParams.has("equipo")).toBe(false)
+    expect(href.searchParams.has("page")).toBe(false)
+  })
+
+  it("sin estado en la URL no hay aviso de la otra unidad", () => {
+    render(<PlanningSummary counts={COUNTS} unit="h" otherUnit={{ unit: "km", count: 15 }} />)
+    expect(strip().queryByRole("link", { name: /^Ver los de/ })).toBeNull()
+  })
+
   it("es una tira compacta de una línea, en sans, con las cinco cifras y su texto secundario", () => {
     render(<PlanningSummary counts={COUNTS} unit="km" />)
     expect(strip().getAllByRole("link")).toHaveLength(5)

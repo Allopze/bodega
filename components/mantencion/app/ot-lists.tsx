@@ -32,7 +32,7 @@ function OtCard({ view, onOpen }: { view: OtView; onOpen: (view: OtView) => void
         ) : null}
         {ot.outOfWorksite ? <div className="d">Equipo de otra faena · {ot.currentWorksiteName ?? ot.worksiteName}</div> : null}
         {view.returnedReason ? <div className="d" style={{ color: "var(--err)", fontWeight: 600 }}>Devuelta: {view.returnedReason}</div> : null}
-        {view.rejected.length > 0 ? <div className="d" style={{ color: "var(--err)", fontWeight: 600 }}>Un cambio no se pudo enviar. Ábrela para verlo.</div> : null}
+        {view.rejected.length > 0 || view.partsRejected.length > 0 ? <div className="d" style={{ color: "var(--err)", fontWeight: 600 }}>Un cambio no se pudo enviar. Ábrela para verlo.</div> : null}
       </div>
       <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6, flexShrink: 0 }}>
         <span className={`dtag t-${OT_STATUS_TONES[ot.status]}`}>{OT_STATUS_LABELS[ot.status]}</span>
@@ -68,6 +68,14 @@ export function isWaitingOnOthers(status: OtView["ot"]["status"]): boolean {
   return status === "trabajo_terminado" || status === "recepcionada"
 }
 
+/**
+ * Una OT que espera a otros pero tiene algo guardado sólo en el teléfono, o un cambio que la plataforma rechazó, sigue
+ * pidiéndole algo al mecánico (mirar que se envíe o rehacerlo): no va plegada.
+ */
+function waitsQuietly(view: OtView): boolean {
+  return isWaitingOnOthers(view.ot.status) && !view.pending && view.rejected.length === 0 && view.partsRejected.length === 0
+}
+
 /** Con más abiertas que esto (y al menos dos de más), el inicio muestra las primeras y un «Ver todas (N)». */
 export const OT_HOME_LIMIT = 3
 
@@ -82,8 +90,8 @@ export const OT_HOME_LIMIT = 3
 export function OtSection({ views, onOpen, limit }: { views: OtViews; onOpen: (view: OtView) => void; limit?: number }) {
   const [all, setAll] = useState(false)
   const listId = useId()
-  const open = views.mine.filter((view) => !isClosedStatus(view.ot.status) && !isWaitingOnOthers(view.ot.status))
-  const waiting = views.mine.filter((view) => isWaitingOnOthers(view.ot.status))
+  const open = views.mine.filter((view) => !isClosedStatus(view.ot.status) && !waitsQuietly(view))
+  const waiting = views.mine.filter(waitsQuietly)
   const closed = views.mine.filter((view) => isClosedStatus(view.ot.status))
   if (views.mine.length === 0) return null
   const capped = limit !== undefined && open.length > limit + 1

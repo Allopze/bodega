@@ -95,7 +95,7 @@ export async function PlanificacionTab({
 
   return (
     <div className="flex flex-col gap-5">
-      <PlanningSummary counts={data.counts} unit={unit} nextThreshold={nextThreshold} />
+      <PlanningSummary counts={data.counts} unit={unit} nextThreshold={nextThreshold} otherUnit={data.otherUnit ?? null} />
 
       <DashboardSection
         id="planificacion-faltan"

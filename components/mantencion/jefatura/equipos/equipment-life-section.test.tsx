@@ -79,6 +79,18 @@ describe("SIM-FIC-1 · la misma OT no aparece dos veces en la ficha", () => {
     expect(screen.queryByText("Cambio de bomba")).toBeNull()
   })
 
+  it("si todo su historial son OT ya listadas, no dice que el equipo no tiene trabajos y deja el enlace al historial", () => {
+    const onlyOrders: EquipmentTimeline = { rows: [row("ot:o1", "ot", "2026-11-10", "Cambio de bomba")], total: 1, includesOrders: true }
+    const { timeline, hiddenOrders } = timelineWithoutListedOrders(onlyOrders, orders(["o1"]), 10)
+    render(<EquipmentLifeSection life={{ ...life(hiddenOrders), timeline: { ...timeline, vehicleId: "veh-1" } }} code="AB-12" vehicleId="veh-1" />)
+    expect(screen.queryByText("Este equipo aún no tiene trabajos en el historial")).toBeNull()
+    expect(screen.getByText("Sin formularios ni registros firmados aparte de sus órdenes de trabajo, que están debajo.")).toBeTruthy()
+    expect(screen.getByRole("link", { name: "Ver todo el historial de este equipo" })).toBeTruthy()
+    expect(screen.getByRole("link", { name: "Mes pasado" })).toBeTruthy()
+    // Una sola explicación: la leyenda de abajo no se repite.
+    expect(screen.queryByText("Formularios y registros firmados; las órdenes de trabajo están debajo.")).toBeNull()
+  })
+
   it("sin OT sacadas no hay leyenda", () => {
     render(<EquipmentLifeSection life={life(0)} code="AB-12" vehicleId="veh-1" />)
     expect(screen.queryByText(/las órdenes de trabajo están debajo/)).toBeNull()

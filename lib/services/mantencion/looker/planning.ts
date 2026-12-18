@@ -1,4 +1,5 @@
 import { equipmentText } from "@/lib/mantencion/format"
+import type { MantUnit } from "@/lib/mantencion/types"
 import { todayInChile } from "@/lib/utils"
 import type { MantViewer } from "../access"
 import { loadFleet, type FleetRow } from "../fleet"
@@ -23,7 +24,16 @@ import { PLANNING_STATES, type CrossDimension, type LookerFilters, type Planning
 export { planningStateOf, remainingTone, timingText, timingTone, type PlanningTone } from "./planning-rules"
 
 /** Lo que dibuja la pestaña, más las próximas sin fecha que el rango deja fuera (UI-PAN-1). */
-export type PlanningTabData = PlanningData & { undated: number }
+/**
+ * Con un estado elegido, cuántos equipos de la OTRA unidad están en ese mismo estado (con los mismos filtros). «Hoy»
+ * cuenta las dos unidades juntas y su barra trae aquí sólo una: sin esto la lista se ve más corta que la cifra.
+ */
+export interface PlanningOtherUnit {
+  unit: MantUnit
+  count: number
+}
+
+export type PlanningTabData = PlanningData & { undated: number; otherUnit?: PlanningOtherUnit | null }
 
 function signedPreventive(row: FleetRow) {
   if (row.status.lastPreventive?.origin !== "firmada") return undefined
@@ -172,10 +182,23 @@ export async function loadPlanningData(
     today,
     ...(query.equipmentIds.length ? { vehicleIds: query.equipmentIds } : {}),
   })
-  let rows = fleet.filter((row) => row.unit === filters.unit).map((row) => toPlanningRow(row, filters, today))
-  if (query.frequencies.length) {
+  const rowsOf = (unit: MantUnit) => {
+    const rows = fleet.filter((row) => row.unit === unit).map((row) => toPlanningRow(row, filters, today))
+    if (!query.frequencies.length) return rows
     const allowed = new Set(query.frequencies)
-    rows = rows.filter((row) => row.intervals.some((value) => allowed.has(value)))
+    return rows.filter((row) => row.intervals.some((value) => allowed.has(value)))
   }
-  return { ...buildPlanningData(rows, filters, cross.equipment?.id ?? null), undated: countUndatedPlanning(rows, filters) }
+  const rows = rowsOf(filters.unit)
+  const otherUnit = filters.planningState ? otherUnitInState(rowsOf(filters.unit === "km" ? "h" : "km"), filters) : null
+  return { ...buildPlanningData(rows, filters, cross.equipment?.id ?? null), undated: countUndatedPlanning(rows, filters), otherUnit }
+}
+
+/** Los equipos de la otra unidad en el estado elegido, con las mismas fechas. `null` si no hay ninguno o no hay estado. */
+export function otherUnitInState(
+  rows: readonly PlanningRow[],
+  filters: Pick<LookerFilters, "dateField" | "dateFrom" | "dateTo" | "planningState" | "unit">,
+): PlanningOtherUnit | null {
+  if (!filters.planningState) return null
+  const count = buildPlanningData(rows, filters, null).rows.length
+  return count > 0 ? { unit: filters.unit === "km" ? "h" : "km", count } : null
 }

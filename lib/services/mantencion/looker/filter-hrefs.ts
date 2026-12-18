@@ -166,6 +166,15 @@ export function unitHref(pathname: string, current: URLSearchParams, unit: MantU
 
 /* ── Planificación ───────────────────────────────────────────────────────── */
 
+/** La otra unidad con el MISMO estado: el enlace del aviso «también hay N en horas» (lo demás se suelta como en `unitHref`). */
+export function unitStateHref(pathname: string, current: URLSearchParams, unit: MantUnit, state: PlanningState): string {
+  const params = copy(current)
+  for (const key of UNIT_DROP_PARAMS) params.delete(key)
+  params.set("unidad", unit)
+  params.set("estado", state)
+  return hrefOf(pathname, params)
+}
+
 /** Clic en una cifra de la tira: fija el estado; un segundo clic sobre la vigente lo quita. `null` = «Equipos controlados». */
 export function planningStateHref(pathname: string, current: URLSearchParams, state: PlanningState | null): string {
   const params = copy(current)

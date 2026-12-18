@@ -4,10 +4,12 @@ import * as React from "react"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { SummaryBar, type SummaryLinkProps, type SummaryStat } from "@/components/ui/summary-bar"
-import { unitName } from "@/lib/mantencion/format"
+import { plural, unitName } from "@/lib/mantencion/format"
 import { NEXT_THRESHOLD } from "@/lib/mantencion/status"
 import type { MantUnit } from "@/lib/mantencion/types"
-import { planningStateHref } from "@/lib/services/mantencion/looker/filter-hrefs"
+import { planningStateHref, unitStateHref } from "@/lib/services/mantencion/looker/filter-hrefs"
+import { PLANNING_STATE_LABEL } from "@/lib/services/mantencion/looker/filter-chips"
+import type { PlanningOtherUnit } from "@/lib/services/mantencion/looker/planning"
 import type { PlanningData, PlanningState } from "@/lib/services/mantencion/looker/types"
 import { cn } from "@/lib/utils"
 
@@ -37,11 +39,13 @@ function cells(counts: PlanningData["counts"], unit: MantUnit, nextThreshold: nu
  * `nextThreshold` es el umbral de «Próxima» como fracción (0,15 = 15 %), el ajuste `mant.next_threshold_pct` que el
  * server component lee y pasa: la cifra «Próximas» no puede citar un porcentaje que ya no es el que usa el equipo.
  */
-export function PlanningSummary({ counts, unit, nextThreshold = NEXT_THRESHOLD }: {
+export function PlanningSummary({ counts, unit, nextThreshold = NEXT_THRESHOLD, otherUnit = null }: {
   counts: PlanningData["counts"]
   unit: MantUnit
   /** Umbral de «Próxima» como fracción del intervalo base; por defecto, 0,15. */
   nextThreshold?: number
+  /** Con un estado elegido, los equipos de la otra unidad en ese estado: se avisan bajo la tira. */
+  otherUnit?: PlanningOtherUnit | null
 }) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -73,9 +77,22 @@ export function PlanningSummary({ counts, unit, nextThreshold = NEXT_THRESHOLD }
     )
   }
 
+  // «Hoy» cuenta km y horas juntos; aquí se ve una unidad. Si la otra también tiene equipos en el estado elegido, se dice
+  // cuántos y se lleva a ellos, para que la lista no parezca más corta que la cifra que la abrió.
+  const otherState = items.find(({ state }) => state !== null && state === activeState)?.state ?? null
+  const other = otherUnit && otherState ? (
+    <p className="mt-2 text-sm text-[var(--color-text-muted)]">
+      En {unitName(otherUnit.unit)} hay {plural(otherUnit.count, "equipo más", "equipos más")} en «{PLANNING_STATE_LABEL[otherState]}».{" "}
+      <Link href={unitStateHref(pathname, current, otherUnit.unit, otherState)} className="font-semibold text-[var(--color-primary-ink)] hover:underline">
+        Ver los de {unitName(otherUnit.unit)}
+      </Link>
+    </p>
+  ) : null
+
   return (
     <div data-planning-summary="">
       <SummaryBar board numerals="sans" stats={stats} renderLink={renderLink} />
+      {other}
     </div>
   )
 }
