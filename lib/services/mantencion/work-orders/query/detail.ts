@@ -18,7 +18,7 @@ import {
 } from "../access"
 import { closureBlockersOf, closureRulesApply } from "../closure"
 import { linkedRecordState } from "../core"
-import { loadWorkOrderLinkedWork } from "../linked-work"
+import { loadWorkOrderLinkedWork, summarizeLinkedWork } from "../linked-work"
 import { isWaitingParts, loadWorkOrderPartsRequests, partsWaitOf } from "../parts-requests"
 import { PARTS_NOTES_VIEW_PERMISSIONS } from "@/components/mantencion/jefatura/notas-pedido/parts-notes-format"
 import { pendingPartsNotesBlockers } from "../../parts-notes/close-guard"
@@ -240,6 +240,7 @@ export async function loadWorkOrderDetail(viewer: MantViewer, id: string): Promi
     inspectionFinding: finding ? { id: finding.id, runId: finding.runId, capaActionId: finding.capaActionId } : null,
     partsRequests,
     partsUsed,
+    linkedWorkSummary: summarizeLinkedWork(linkedWork),
     allowedTransitions: allowedTransitions(viewer, facts),
     canEditRequest: canEditRequest(viewer, facts).ok,
     // Una sola puerta: si todavía se puede editar la solicitud, la clasificación se corrige ahí.

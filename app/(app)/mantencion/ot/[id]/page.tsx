@@ -124,6 +124,8 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
         return []
       }),
   ])
+  // «Registrar salida» se precarga con lo que dicen los registros vigentes de la orden (SIM-OT-5): sólo quien puede registrarla.
+  const exitSuggestion = allowed.has("finish") ? detail.linkedWorkSummary : null
   const requestItems = (kind: "anexo" | "mantencion") => detail.items.filter((item) => item.origin === "solicitud" && item.kind === kind).map((item) => item.description)
 
   return (
@@ -174,6 +176,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
             exitAt={detail.exit?.exitAt ?? null}
             receivedAt={detail.reception?.receivedAt ?? null}
             availableParts={partsOverview?.available}
+            exitSuggestion={exitSuggestion}
             closureBlockers={closureBlockerItems({ work: detail.closureBlockers, mechanicName: detail.assignedToName, notes: detail.pendingNotes ?? [], notesCount: detail.pendingNotesCount })}
             request={{
               equipmentLabel: equipmentText(detail),

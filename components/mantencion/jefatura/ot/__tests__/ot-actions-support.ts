@@ -38,12 +38,12 @@ function props(overrides: Partial<Props> = {}): Props {
 /** Un equipo en horas con la última lectura firmada en 7.501 h (el caso de OT-STF-0024 de la auditoría). */
 const HOURS_READINGS = { readings: [{ value: 7501, date: "2026-11-10", source: "MC-STF-0003" }], initial: null }
 
-// UI-TRV-16: a la vista sólo la acción de la etapa; lo demás (marcar, rechazar, reabrir…) va en «Más acciones».
-const BUTTONS = ["Registrar ingreso", "Registrar trabajo", "Registrar salida", "Recibir equipo", "Dar conformidad", "Asignar"]
+// UI-TRV-16: a la vista sólo la acción de la etapa y, desde SIM-OT-3, su salida contraria «Rechazar»; lo demás (marcar, reabrir…) va en «Más acciones».
+const BUTTONS = ["Registrar ingreso", "Registrar trabajo", "Registrar salida", "Recibir equipo", "Dar conformidad", "Rechazar", "Asignar"]
 
 const MENU = [
   "Reasignar", "Desasignar", "Revisar trabajos realizados", "Editar orden", "Corregir tipo de acción", "Cambiar entrega estimada", "Corregir ingreso",
-  "Registrar otra correctiva", "Registrar otra preventiva", "Solicitud de compra", "Rechazar", "Reabrir", "Anular",
+  "Registrar otra correctiva", "Registrar otra preventiva", "Solicitud de compra", "Reabrir", "Anular",
 ]
 
 function visibleButtons() {

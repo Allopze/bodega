@@ -126,8 +126,8 @@ describe("talonario de la OT para imprimir", () => {
     render(<OtDocument
       detail={full()}
       linkedWork={[
-        { id: "r1", folio: "MC-BIO-0007", kind: "C", workDate: "2026-11-03", executorName: "Javier Roa", voided: false, work: "Frenos, Mecánico", hours: 3.5, parts: [{ quantity: 4, description: "Pastillas de freno" }] },
-        { id: "r2", folio: "MC-BIO-0006", kind: "C", workDate: "2026-11-02", executorName: "Javier Roa", voided: true, work: "Frenos", hours: 1, parts: [] },
+        { id: "r1", folio: "MC-BIO-0007", kind: "C", workDate: "2026-11-03", executorName: "Javier Roa", voided: false, work: "Frenos, Mecánico", hours: 3.5, description: null, parts: [{ quantity: 4, description: "Pastillas de freno" }] },
+        { id: "r2", folio: "MC-BIO-0006", kind: "C", workDate: "2026-11-02", executorName: "Javier Roa", voided: true, work: "Frenos", hours: 1, description: null, parts: [] },
       ]}
       logoSrc="/x.svg"
     />)
