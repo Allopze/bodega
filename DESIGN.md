@@ -400,8 +400,11 @@ con reglas especiales para los submódulos de Prevención.
 
 ### NavigationProgress
 
-Barra de progreso sutil (tipo NProgress) durante navegaciones SPA, activada por
-cambios de ruta vía `template.tsx`, que además aplica un fade sutil de página.
+Barra de progreso sutil (tipo NProgress). Arranca con el clic en un enlace interno
+(escucha en captura sobre `document`) o con `startNavigationProgress()` para quien navega
+con `router.push`, y termina cuando cambia el `pathname`. No aparece si la navegación tarda
+menos de 120 ms (ruta precargada) ni por un enlace que sólo cambia la query o el hash. El
+ítem del menú pulsado lleva además su marca de pendiente (`useLinkStatus`).
 
 ---
 
@@ -409,8 +412,8 @@ cambios de ruta vía `template.tsx`, que además aplica un fade sutil de página
 
 ### Button
 
-7 variantes + 7 tamaños. Lleva `motion-safe:active:scale-[0.98]` en el press —
-la única excepción al principio "sin scale" del resto del sistema (ver Motion).
+7 variantes + 7 tamaños. Lleva `motion-safe:active:scale-[0.98]` en el press:
+la presión que comparten todos los elementos pulsables (ver Motion).
 
 | Variante | Fondo | Texto | Borde |
 |---|---|---|---|
@@ -560,36 +563,72 @@ escritorio, porque en móvil el sheet ya es `inset-0`.
 
 ## Motion
 
-**"La bitácora es calma."** Transiciones de color, no de escala — con la
-excepción ya señalada de `Button` (`active:scale-[0.98]`).
+**«El movimiento comunica estado o continuidad; nunca decora.»** Cada animación
+contesta una de estas preguntas: ¿se registró mi toque?, ¿se guardó?, ¿dónde
+quedó lo que hice?, ¿hacia dónde fui?, ¿qué está mal? Si no contesta ninguna, no
+se anima. (Reescrito el 2026-12-18: la regla anterior, «transiciones de color, no
+de escala», era de una etapa temprana y dejaba sin respuesta al toque a la app del
+mecánico y sin continuidad a la navegación.)
+
+### Tokens
 
 | Token | Valor | Uso |
 |---|---|---|
-| `--ease-out` | `cubic-bezier(0.20, 0.80, 0.30, 1)` | Entradas, hover |
-| `--ease-in-out` | `cubic-bezier(0.60, 0, 0.20, 1)` | Transiciones simétricas |
-| `--ease-drawer` | `cubic-bezier(0.30, 0.80, 0.10, 1)` | Drawer slide |
+| `--ease-out` | `cubic-bezier(0.20, 0.80, 0.30, 1)` | Entradas, hover, indicadores |
+| `--ease-in-out` | `cubic-bezier(0.60, 0, 0.20, 1)` | Transiciones simétricas, sacudida |
+| `--ease-drawer` | `cubic-bezier(0.30, 0.80, 0.10, 1)` | Drawer y hojas inferiores |
 | `--ease-panel` | `cubic-bezier(0.22, 1, 0.36, 1)` | Paneles laterales |
-| `--duration-fast` | 140ms | Hover, foco |
-| `--duration-default` | 180ms | Modales, selects |
-| `--duration-slow` | 220ms | Drawers, layout |
+| `--duration-fast` | 140ms | Hover, foco, presión, aparición de mensajes |
+| `--duration-default` | 180ms | Modales, selects, indicadores, `<details>`, fundido de página |
+| `--duration-slow` | 220ms | Drawers, hojas, layout |
 | `--duration-hero` | 600ms | Intro del octágono en el hero de `/login` |
 
-Animaciones: fade de página (`template.tsx`), modal fade + zoom-95, drawer
-slide, select zoom-95, shimmer de skeleton, entrada/salida de toasts (Sonner con
-barra de progreso), intro y estados del hero de `/login` (octágono de marca).
-`prefers-reduced-motion: reduce` lleva todas las duraciones a 0ms.
+Lo que anima por JavaScript (Motion, AutoAnimate, la barra de navegación) usa el
+espejo `MOTION_MS` / `MOTION_EASE` de `lib/motion.ts`; `lib/motion.test.ts` falla
+si diverge del CSS. Ahí viven también `SUCCESS_HOLD_MS` (1200 ms, lo que dura un
+«✓ Guardado») y `HIGHLIGHT_MS` (1500 ms, el resaltado de una fila). Los gráficos
+siguen con su propio tope (§ Gráficos › Movimiento).
 
-**Excepción del hero de `/login`**: el hero de `(auth)` es la única superficie
-de la plataforma que es identidad de marca, no bitácora — ya era la única con
-gradiente radial y logo a tamaño de póster. Su octágono se dibuja a sí mismo al
-cargar (`--duration-hero`, 600ms, por encima del techo de 220ms) y, en error,
-el marco hace un shake de 4px (`auth-frame-shake`, transform, no color). Ambas
-excepciones están acotadas a `.auth-hero-*` en `app/globals.css` y no
-autorizan reusar el patrón en `(app)`: ahí sigue rigiendo transiciones de
-color, no de escala, sin excepciones nuevas. El movimiento del hero solo existe
-dentro de `@media (prefers-reduced-motion: no-preference)`: bajo `reduce`, sus
-tres estados (pendiente, error, éxito) se siguen comunicando por color y
-opacidad, nunca por movimiento.
+### Permitido
+
+| Qué | Cómo | Dónde |
+|---|---|---|
+| **Presión** | `scale(0.97–0.98)` + un paso de color, `--duration-fast` | `Button`, `[data-pressable]`, botones y chips de la app del mecánico |
+| **Continuidad espacial** | Desplazamiento (`translate`), nunca más de lo que mide el elemento | Hojas y drawers, indicador de pestañas y segmentos, pasos del flujo del mecánico, lista → detalle (`<ViewTransition>`) |
+| **Entrada rechazada** | Sacudida de 4 px, 160 ms ×2, más el color de error | Sólo el hero de `/login` y el PIN del mecánico |
+| **Éxito** | Check que reemplaza el texto o el ícono durante `SUCCESS_HOLD_MS`; trazo que se dibuja en la pantalla «Registro guardado» del mecánico | `Button done`, `CopyButton`, `done-screen` |
+| **Aquí quedó** | Tinte `--color-primary-tint` que se desvanece en `HIGHLIGHT_MS` | Fila recién creada o editada (`?resaltar=<id>`) |
+| **Aparición** | Opacidad 0 → 1, `--duration-fast`, con `@starting-style` | Error de `Field`, `Callout`, `FieldError` del mecánico |
+| **Abrir y cerrar** | Alto con `interpolate-size` / `::details-content`; Radix `data-state` + `tw-animate-css` | `<details>`, `Collapsible`, modales, menús |
+| **Listas cortas que cambian** | `useListMotion()` (AutoAnimate) | Chips de filtros, adjuntos, líneas de un formulario, notificaciones, cola de aprobaciones |
+| **Navegación** | Barra superior desde el clic (`NavigationProgress`); marca en el ítem del menú (`useLinkStatus`); fundido del contenido con `<ViewTransition>` | Shell |
+
+### Prohibido
+
+- Bucles decorativos y pulsos infinitos (el halo de la campana se retiró por esto, UX-17).
+- Entradas escalonadas de listas, tarjetas o KPI.
+- Tarjetas que se elevan o crecen al pasar el puntero.
+- Contadores que animan su cifra.
+- Más de 300 ms, salvo las excepciones declaradas (hero del login, trazo de «Registro guardado», resaltado de fila).
+- AutoAnimate en `DataTable` o en listas paginadas largas (un observador por hijo).
+- Motion fuera de `components/mantencion/app` (ESLint `local/motion-imports`).
+
+### Movimiento reducido
+
+`prefers-reduced-motion: reduce` lleva las duraciones a 0 ms (kill switch global
+de `globals.css`) y apaga el desplazamiento y la escala. **Se conserva la señal**:
+los cambios de color y opacidad, el check de éxito y el tinte de la fila siguen
+ocurriendo, porque son los que comunican el estado. La sacudida se reemplaza por el
+color; Motion corre con `MotionConfig reducedMotion="user"`; AutoAnimate se
+desactiva solo; `<ViewTransition>` queda sin animación.
+
+### Excepción del hero de `/login`
+
+El hero de `(auth)` es la única superficie que es identidad de marca: su octágono
+se dibuja al cargar (`--duration-hero`) y, en error, el marco se sacude 4 px
+(`auth-frame-shake`). Está acotado a `.auth-hero-*` en `app/globals.css` y sólo
+existe dentro de `@media (prefers-reduced-motion: no-preference)`: bajo `reduce`,
+sus tres estados (pendiente, error, éxito) se comunican por color y opacidad.
 
 ---
 
@@ -997,9 +1036,9 @@ trabajo, qué acción se espera. Resumen (detalle en [AGENTS.md](AGENTS.md)):
 3. **Tipografía**: Exo para títulos (`text-h1/2/3`, `text-display`), Myriad para
    UI/body, mono para datos (excepción: las cifras de KPI del tablero van en
    Myriad `tabular-nums`).
-4. **Transiciones de color, no de escala** — excepción ya existente: `Button`
-   usa `active:scale-[0.98]` (`motion-safe`). No repetir el patrón en
-   componentes nuevos sin justificarlo.
+4. **El movimiento comunica estado o continuidad** (ver Motion): tokens
+   `--duration-*`, nada decorativo, y con «reducir movimiento» se conserva la
+   señal (color, opacidad) aunque se apague el desplazamiento.
 5. **Estados completos**: loading, empty y error en toda pantalla.
 6. **Accesibilidad primero**: labels, aria, focus rings, reduced motion.
 7. **Layout del shell**: usar `PageHeader` (sin `<h1>` propio) y `PageContainer`
