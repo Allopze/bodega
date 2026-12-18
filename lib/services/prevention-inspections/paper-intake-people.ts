@@ -44,9 +44,12 @@ function pairCost(written: string, own: string): number {
 function alignedCost(written: readonly string[], own: readonly string[]): number {
   // previous[j]: costo de alinear las palabras escritas ya vistas con las primeras j de la persona.
   let previous = Array.from({ length: own.length + 1 }, (_, j) => j * SKIP_OWN)
-  for (const token of written) {
-    // Una palabra escrita que la persona no tiene cuenta entera; una inicial suelta, media letra.
-    const skipWritten = token.length === 1 ? SKIP_WRITTEN_INITIAL : token.length * TENTHS
+  for (const [index, token] of written.entries()) {
+    // Una palabra escrita que la persona no tiene cuenta entera. Una inicial suelta al final (la del
+    // segundo apellido, que la cuenta puede no traer) cuesta media letra; una antes del apellido es
+    // un nombre de pila y cuenta una letra: «J.R. Molina» no es «Gonzalo Andrés Vera Molina».
+    const skipWritten = token.length > 1 ? token.length * TENTHS
+      : index === written.length - 1 ? SKIP_WRITTEN_INITIAL : TENTHS
     const current = [previous[0]! + skipWritten]
     for (let j = 1; j <= own.length; j++) {
       current[j] = Math.min(
@@ -109,6 +112,13 @@ function similarEnough(distance: number, letters: number): boolean {
 export type MatchLevel = "probable" | "strict"
 
 /**
+ * Letras que se le suman a alguien de otra faena al decidir a quién proponer. En las 56 páginas de
+ * Santa Fe (2026-12-18), un apellido mal leído quedaba sin propuesta porque alguien de otra faena con
+ * el mismo nombre de pila estaba a 0,6 letras; los operadores de un papel son de su faena.
+ */
+const OUTSIDE_WORKSITE = 2
+
+/**
  * La persona que corresponde a lo escrito, o `null` si no hay una clara. Dos personas con el mismo
  * nombre empatan y no se propone ninguna: la lista muestra a las dos con su cargo y elige la persona.
  */
@@ -120,7 +130,10 @@ export function matchPerson(
   if (!written) return null
   const letters = letterCount(written)
   if (letters < 2) return null
+  // El papel es de una faena: alguien de otra se propone sólo si se parece bastante más que los de acá.
   const [best, second] = scorePeople(written, people)
+    .map((entry) => ({ ...entry, distance: entry.distance + (entry.person.inWorksite ? 0 : OUTSIDE_WORKSITE) }))
+    .sort((a, b) => a.distance - b.distance)
   if (!best) return null
   const gap = second ? second.distance - best.distance : Infinity
   if (level === "strict") {

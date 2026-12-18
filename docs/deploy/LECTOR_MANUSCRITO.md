@@ -454,9 +454,31 @@ completos y homónimos parecidos:
 - La que falló fue «J.C. Medina», escrita «S.C.»: empató con un homónimo
   puesto a propósito y no llegó nadie elegido.
 
-No se midió contra el registro de trabajadores de prod: si los operadores no
-están cargados ahí, la lista no los trae y la página no se puede registrar
-hasta que alguien los registre.
+**Contra prod (2026-12-18).** Las 56 páginas de Santa Fe que esperan en prod,
+leídas por Opus 5.5, contra el registro de trabajadores de prod. Los 7
+operadores están cargados en su faena. A cada lectura se le asignó la persona
+correcta mirando el papel. Una página trae el renglón del operador en blanco y
+el modelo leyó la faena, pero la tinta medida ya la descarta. Sobre las 54
+restantes:
+
+| | Antes | Ahora |
+| --- | --- | --- |
+| Primera opción correcta | 54 | 54 |
+| Llega elegida (todas bien) | 48 | 53 |
+| Se registraría sola (todas bien) | 44 | 45 |
+
+Dos ajustes lo explican:
+
+- Una inicial antes del apellido es un nombre de pila: saltarla cuesta una
+  letra, no media. Antes, dos iniciales y un apellido empataban con otras
+  personas que llevan ese apellido como segundo.
+- Al decidir a quién proponer, alguien de otra faena suma 2 letras. Antes, un
+  apellido mal leído (otro apellido con la misma inicial) quedaba sin propuesta
+  porque alguien de otra faena con el mismo nombre de pila quedaba a 0,6 letras.
+
+Queda una sin elegido: el apellido llegó casi entero cambiado y quedó a una
+letra de otra persona de la faena con el mismo nombre de pila, así que lo
+correcto es no proponer a nadie. Igual es la primera opción de la lista.
 
 **Apagarlo.** En «Lector de letra», el interruptor «Registrar solas las páginas
 limpias» (sólo aparece con Claude). Desde el servidor, con
