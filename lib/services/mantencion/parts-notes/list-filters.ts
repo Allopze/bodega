@@ -95,6 +95,18 @@ const lineExists = (condition: SQL) =>
 
 const likePattern = (text: string) => `%${escapeLikePattern(text)}%`
 
+/** Cargo de una línea: el equipo al que se imputa, o el texto original que no calzó con ninguno (código, patente o texto). */
+const lineChargeSql = (pattern: string): SQL =>
+  lineExists(sql`(${mantPartsNoteItems.chargeText} ilike ${pattern}
+    or exists (select 1 from ${fuelVehicles} charge_vehicle
+      where charge_vehicle.id = ${mantPartsNoteItems.chargeVehicleId} and (charge_vehicle.code ilike ${pattern} or charge_vehicle.plate ilike ${pattern})))`)
+
+/** Repuesto de una línea: su descripción, su N° de parte, y el nombre o SKU del producto del catálogo. */
+const lineArticleSql = (pattern: string): SQL =>
+  lineExists(sql`(${mantPartsNoteItems.description} ilike ${pattern}
+    or ${mantPartsNoteItems.partNumber} ilike ${pattern}
+    or exists (select 1 from ${products} part where part.id = ${mantPartsNoteItems.productId} and (part.name ilike ${pattern} or part.sku ilike ${pattern})))`)
+
 /**
  * Filtros comunes a la bandeja, los conteos y la exportación (todo menos la pestaña y el estado exacto, que cada
  * consulta suma según lo que cuenta). Un texto vacío no filtra. `today` (por omisión, hoy en Chile) fija el día contra el
@@ -124,19 +136,14 @@ export function noteFilterConditions(viewer: MantViewer, filters: PartsNoteFilte
     conditions.push(or(
       ilike(fuelVehicles.code, pattern),
       ilike(fuelVehicles.plate, pattern),
-      // Cargo de una línea: el equipo al que se imputa, o el texto original que no calzó con ninguno.
-      lineExists(sql`(${mantPartsNoteItems.chargeText} ilike ${pattern}
-        or exists (select 1 from ${fuelVehicles} charge_vehicle
-          where charge_vehicle.id = ${mantPartsNoteItems.chargeVehicleId} and (charge_vehicle.code ilike ${pattern} or charge_vehicle.plate ilike ${pattern})))`),
+      lineChargeSql(pattern),
     )!)
   }
 
   const article = filters.article?.trim()
   if (article) {
     const pattern = likePattern(article)
-    conditions.push(lineExists(sql`(${mantPartsNoteItems.description} ilike ${pattern}
-      or ${mantPartsNoteItems.partNumber} ilike ${pattern}
-      or exists (select 1 from ${products} part where part.id = ${mantPartsNoteItems.productId} and (part.name ilike ${pattern} or part.sku ilike ${pattern})))`))
+    conditions.push(lineArticleSql(pattern))
   }
 
   const text = filters.q?.trim()
@@ -150,7 +157,9 @@ export function noteFilterConditions(viewer: MantViewer, filters: PartsNoteFilte
       ilike(fuelVehicles.code, pattern),
       ilike(fuelVehicles.plate, pattern),
       sql`exists (select 1 from ${users} where ${users.id} = ${mantPartsNotes.requestedByUserId} and ${users.name} ilike ${pattern})`,
-      lineExists(sql`${mantPartsNoteItems.description} ilike ${pattern}`),
+      // Las líneas (SIM-NP-1): repuesto (descripción, N° de parte, SKU, producto) y cargo (equipo, patente o texto).
+      lineArticleSql(pattern),
+      lineChargeSql(pattern),
     )!)
   }
   return conditions

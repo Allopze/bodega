@@ -1,9 +1,9 @@
 "use client"
 
-import { DatePicker } from "@/components/ui/date-picker"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { OptionSelect } from "@/components/ui/option-select"
+import { PeriodControl } from "@/components/ui/period-control"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { PARTS_NOTE_DESTINATION_LABELS, PARTS_NOTE_DESTINATIONS } from "@/lib/mantencion/contracts"
 import { noteAgeBucketLabel } from "@/lib/mantencion/parts-notes-age"
@@ -13,11 +13,12 @@ import {
 } from "./parts-notes-format"
 
 const BAR_SELECT_CLASS = "h-11 text-xs sm:h-8"
-const SHEET_INPUT_CLASS = "h-11 w-full pl-8 text-xs sm:h-9"
 
 /**
- * Filtros de la bandeja (A2): cinco primarios —búsqueda, faena, urgencia, creada desde y creada hasta— y, en «Más filtros»
- * con su contador, el estado exacto, el solicitante, el equipo y el repuesto. Una pastilla removible por cada filtro activo.
+ * Filtros de la bandeja (A2): cuatro primarios —búsqueda, faena, urgencia y el período de creación (un `PeriodControl` de rango,
+ * como «Pedida» en OT)— y, en «Más filtros» con su contador, el estado exacto y el destino. Una pastilla removible por cada filtro
+ * activo. La búsqueda ya cubre solicitante, equipo, cargo, N° de parte, SKU y producto (SIM-NP-1): esos tres cuadros se retiraron,
+ * pero `?solicitante=`, `?equipo=` y `?articulo=` de enlaces viejos siguen filtrando y se ven como pastilla removible.
  * La antigüedad no tiene control propio (A5: una dimensión, una representación): la elige el gráfico de arriba de la tabla y,
  * activa, queda como una pastilla más, que también la quita desde pestañas donde el gráfico no se dibuja.
  * Todo vive en la URL (`router.replace`, sin mover el scroll) y lo resuelve el servidor: la ruta está en `ROUTES_WITH_OWN_SEARCH`
@@ -58,10 +59,14 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
   if (!onConciliation) {
     add("urgencia", "Urgencia", urgency?.value, urgency?.label, true)
     add("antiguedad", "Antigüedad", filters.age, filters.age ? noteAgeBucketLabel(filters.age) ?? filters.age : undefined)
-    add("desde", "Creada desde", from, from ? formatDate(from) : undefined, true)
-    add("hasta", "Creada hasta", to, to ? formatDate(to) : undefined, true)
+    // El período de creación es un solo `PeriodControl` de rango y se resume en una sola pastilla (como «Pedida» en OT).
+    if (from || to) {
+      const range = from && to ? `entre ${formatDate(from)} y ${formatDate(to)}` : from ? `desde ${formatDate(from)}` : `hasta ${formatDate(to)}`
+      chips.push({ key: "creada", label: "Creada", value: `${from}|${to}`, displayValue: range, inBar: true })
+    }
     add("situacion", "Estado", filters.status, filters.status ? NOTE_STATUS_TEXT[filters.status] : undefined, statusInChips)
     add("destino", "Destino", filters.destination, filters.destination ? PARTS_NOTE_DESTINATION_LABELS[filters.destination] : undefined)
+    // Sin control propio desde SIM-NP-1: sólo enlaces antiguos los traen, y la pastilla los quita.
     add("solicitante", "Solicitante", filters.requester)
     add("equipo", "Equipo", filters.equipment)
     add("articulo", "Repuesto", filters.article)
@@ -71,10 +76,14 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
     <FilterToolbar
       activeChips={chips}
       activeCount={onConciliation ? 0 : advancedFilterCount(filters) - (statusInChips && filters.status ? 1 : 0)}
-      onRemoveChip={(key) => (key === "urgencia" ? setFilters({ urgencia: null, urgente: null }) : setFilter(key, null))}
+      onRemoveChip={(key) => {
+        if (key === "urgencia") return setFilters({ urgencia: null, urgente: null })
+        if (key === "creada") return setFilters({ desde: null, hasta: null })
+        return setFilter(key, null)
+      }}
       onClearAll={() => setFilters(Object.fromEntries(NOTE_FILTER_PARAMS.map((key) => [key, null])))}
       overflowTitle="Más filtros de las notas"
-      overflowDescription="Afina por estado, destino, solicitante, equipo o repuesto."
+      overflowDescription="Afina por estado o destino."
       overflowFilters={onConciliation ? undefined : (
         <>
           {statusOptions.length > 0 && (
@@ -95,19 +104,16 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
             value={filters.destination ?? ""}
             onValueChange={(value) => setFilter("destino", value)}
           />
-          <FilterSearchInput param="solicitante" pageKeys={["pagina"]} placeholder="Solicitante" ariaLabel="Filtrar por solicitante" className={SHEET_INPUT_CLASS} />
-          <FilterSearchInput param="equipo" pageKeys={["pagina"]} placeholder="Equipo: código, patente o cargo" ariaLabel="Filtrar por equipo" className={SHEET_INPUT_CLASS} />
-          <FilterSearchInput param="articulo" pageKeys={["pagina"]} placeholder="Repuesto: texto, N° de parte o producto" ariaLabel="Filtrar por repuesto" className={SHEET_INPUT_CLASS} />
         </>
       )}
     >
       <FilterSearchInput
         param="q"
         pageKeys={["pagina"]}
-        placeholder={onConciliation ? "Registro, OT o repuesto" : "Nota, OT, equipo, solicitante o repuesto"}
+        placeholder={onConciliation ? "Registro, OT o repuesto" : "Nota, OT, equipo, solicitante, repuesto o N° de parte"}
         ariaLabel={onConciliation
           ? "Buscar repuestos por conciliar por registro, orden de trabajo o repuesto"
-          : "Buscar notas de pedido por código, orden de trabajo, equipo, solicitante o repuesto"}
+          : "Buscar notas de pedido por código, orden de trabajo, equipo, solicitante, repuesto o número de parte"}
         className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-72"
       />
       {showWorksite && (
@@ -130,14 +136,7 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
             value={urgency?.value ?? ""}
             onValueChange={(value) => setFilters({ urgencia: value || null, urgente: null })}
           />
-          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
-            <div className="min-w-0 sm:w-36">
-              <DatePicker ariaLabel="Creada desde" placeholder="Creada desde" value={from} max={to || undefined} onChange={(iso) => setFilter("desde", iso)} />
-            </div>
-            <div className="min-w-0 sm:w-36">
-              <DatePicker ariaLabel="Creada hasta" placeholder="Creada hasta" value={to} min={from || undefined} onChange={(iso) => setFilter("hasta", iso)} />
-            </div>
-          </div>
+          <PeriodControl mode="range" from={from} to={to} groupLabel="Fecha de creación" />
         </>
       )}
     </FilterToolbar>

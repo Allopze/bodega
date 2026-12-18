@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkOrderTab } from "@/lib/services/mantencion/work-orders/query"
 import { otRow } from "./__tests__/ot-fixtures"
-import { OT_FILTER_PARAMS, buildOtTabs, defaultOtTab, hasExplicitTab, hasWorkOrderFilters, parseWorkOrderQuery } from "./ot-filters"
+import { OT_FILTER_PARAMS, buildOtTabs, defaultOtTab, hasExplicitTab, hasWorkOrderFilters, isSearchResults, parseWorkOrderQuery } from "./ot-filters"
 import { OtTable } from "./ot-table"
 import { OT_STATUSES, OT_STATUS_LABELS } from "@/lib/mantencion/work-order-states"
 import { OT_STATE_META, otEventLabel } from "./ot-labels"
@@ -322,5 +322,62 @@ describe("«Por asignar» (crítica 2026-12-01, P1)", () => {
     render(<OtTable tab="solicitada" rows={[pending()]} />)
     expect(screen.queryByRole("checkbox")).toBeNull()
     expect(screen.queryByRole("button", { name: /^Asignar/ })).toBeNull()
+  })
+})
+
+describe("resultados de la búsqueda, de todos los estados (SIM-OT-10)", () => {
+  it("con búsqueda o equipo y sin pestaña elegida, la consulta ignora la pestaña (`allStates`); con pestaña, no", () => {
+    expect(parseWorkOrderQuery({ q: " KA-59 " })).toMatchObject({ q: "KA-59", allStates: true })
+    expect(parseWorkOrderQuery({ equipo: "veh-1" })).toMatchObject({ vehicleId: "veh-1", allStates: true })
+    // Una pestaña elegida (o el enlace de la ficha del equipo, que trae `estado=`) sigue viendo esa pestaña.
+    expect(parseWorkOrderQuery({ q: "KA-59", estado: "cerrada" })).not.toHaveProperty("allStates")
+    expect(parseWorkOrderQuery({ equipo: "veh-1", estado: "abiertas" })).not.toHaveProperty("allStates")
+    // Sin búsqueda ni equipo, nada cambia: se redirige a la pestaña por defecto.
+    expect(parseWorkOrderQuery({ faena: "ws-1", mecanico: "u-1" })).not.toHaveProperty("allStates")
+    expect(parseWorkOrderQuery({})).not.toHaveProperty("allStates")
+    expect(isSearchResults({ q: "KA-59" }, { q: "KA-59" })).toBe(true)
+    expect(isSearchResults({ q: "KA-59", estado: "asignada" }, { q: "KA-59" })).toBe(false)
+    // Un estado desconocido no es una pestaña: también son resultados.
+    expect(isSearchResults({ q: "KA-59", estado: "SUBMITTED" }, { q: "KA-59" })).toBe(true)
+  })
+
+  it("«Todas» encabeza las pestañas sólo con búsqueda y suma sus coincidencias; las demás conservan su cifra", () => {
+    const counts = { abiertas: 3, solicitada: 1, asignada: 1, en_ejecucion: 1, trabajo_terminado: 0, recepcionada: 0, cerrada: 2, anulada: 0 } satisfies Record<WorkOrderTab, number>
+    expect(buildOtTabs(counts).map((tab) => tab.value)).toEqual(["solicitada", "asignada", "en_ejecucion", "trabajo_terminado", "recepcionada", "cerrada", "anulada"])
+    const tabs = buildOtTabs(counts, { all: { count: 5 } })
+    expect(tabs[0]).toEqual({ value: "", label: "Todas", count: 5 })
+    expect(tabs.find((tab) => tab.value === "cerrada")?.count).toBe(2)
+  })
+
+  it("la tabla sin pestaña enseña el estado de cada fila (también «Por asignar») y no ofrece «Asignar»", () => {
+    const rows = [
+      otRow({ id: "ot-1", folio: "OT-BIO-0001", status: "cerrada" }),
+      otRow({ id: "ot-2", folio: "OT-BIO-0002", status: "solicitada", assignedToName: null, assignedToUserId: null, version: 1 }),
+      otRow({ id: "ot-3", folio: "OT-BIO-0003", status: "anulada" }),
+    ]
+    render(<OtTable rows={rows} cardHeadingLevel={3} />)
+    expect(table().getAllByRole("columnheader").map((th) => th.textContent)).toContain("Estado")
+    for (const label of [OT_STATUS_LABELS.cerrada, OT_STATUS_LABELS.solicitada, OT_STATUS_LABELS.anulada]) {
+      expect(table().getAllByText(label).length).toBeGreaterThan(0)
+    }
+    expect(screen.queryByRole("checkbox")).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Asignar/ })).toBeNull()
+    // Las tarjetas cuelgan del título «Resultados de la búsqueda» (h2): son h3.
+    expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(3)
+    expect(screen.queryAllByRole("heading", { level: 2 })).toHaveLength(0)
+  })
+
+  it("al buscar se quita la pestaña elegida (para que la búsqueda recorra todos los estados) y se vuelve a la primera página", () => {
+    vi.useFakeTimers()
+    try {
+      navigation.search = "estado=cerrada&pagina=2"
+      render(<OtListFilters options={{ worksites: [], mechanics: [] }} equipment={[]} />)
+      fireEvent.change(screen.getByRole("searchbox", { name: /Buscar órdenes de trabajo/ }), { target: { value: "KA-59" } })
+      vi.advanceTimersByTime(400)
+      expect(navigation.replace).toHaveBeenCalledWith("/mantencion/ot?q=KA-59", { scroll: false })
+    } finally {
+      vi.useRealTimers()
+      navigation.search = ""
+    }
   })
 })

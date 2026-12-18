@@ -37,6 +37,11 @@ export interface WorkOrderListFilters {
   q?: string
   /** Sólo las OT abiertas que esperan un repuesto (`?repuestos=pendientes`). */
   partsPending?: boolean
+  /**
+   * Resultados de una búsqueda (SIM-OT-10): ignora `tab` y trae las coincidencias de todos los estados. `counts` sigue
+   * midiendo cada pestaña con el mismo filtro y `total` suma todas. La visibilidad de quien mira no cambia.
+   */
+  allStates?: boolean
   page: number
   pageSize: number
 }
@@ -90,7 +95,8 @@ function baseWhere(viewer: MantViewer, filters: Omit<WorkOrderListFilters, "tab"
   )!
 }
 
-function tabWhere(tab: WorkOrderTab): SQL | undefined {
+function tabWhere(tab: WorkOrderTab, allStates = false): SQL | undefined {
+  if (allStates) return undefined
   if (tab === "abiertas") return inArray(mantWorkOrders.status, [...OT_OPEN_STATUSES])
   return eq(mantWorkOrders.status, tab)
 }
@@ -195,7 +201,7 @@ const listColumns = {
 
 /** `WHERE` de la lista con la pestaña elegida: lo comparten la lista y el Excel. */
 export function workOrdersWhere(viewer: MantViewer, filters: Omit<WorkOrderListFilters, "page" | "pageSize">): SQL {
-  return and(baseWhere(viewer, filters), tabWhere(filters.tab))!
+  return and(baseWhere(viewer, filters), tabWhere(filters.tab, filters.allStates))!
 }
 
 /**
@@ -233,7 +239,7 @@ export async function listWorkOrders(viewer: MantViewer, filters: WorkOrderListF
     .innerJoin(fuelVehicles, eq(fuelVehicles.id, mantWorkOrders.vehicleId))
     .innerJoin(equipmentWorksite, eq(equipmentWorksite.id, fuelVehicles.worksiteId))
     .leftJoin(assignee, eq(assignee.id, mantWorkOrders.assignedToUserId))
-    .where(and(base, tabWhere(filters.tab)))
+    .where(and(base, tabWhere(filters.tab, filters.allStates)))
     .orderBy(desc(mantWorkOrders.createdAt), asc(mantWorkOrders.id))
     .limit(pageSize)
     .offset((pageNumber - 1) * pageSize)
@@ -251,20 +257,24 @@ export async function listWorkOrders(viewer: MantViewer, filters: WorkOrderListF
       ? OT_OPEN_STATUSES.reduce((sum, status) => sum + (byStatus.get(status) ?? 0), 0)
       : byStatus.get(tab) ?? 0,
   ])) as Record<WorkOrderTab, number>
+  // Con `allStates` el total es el de todos los estados (cada fila cuenta en una sola pestaña real; «abiertas» no se suma).
+  const total = filters.allStates
+    ? countRows.reduce((sum, row) => sum + row.count, 0)
+    : counts[filters.tab]
   // Una página más allá de la última (un enlace viejo, o filas que se movieron de pestaña) no
   // devuelve filas y mostraba el estado vacío con la lista llena: se sirve la última página.
-  if (rows.length === 0 && page > 1 && counts[filters.tab] > 0) {
-    rows = await pageRows(Math.ceil(counts[filters.tab] / pageSize))
+  if (rows.length === 0 && page > 1 && total > 0) {
+    rows = await pageRows(Math.ceil(total / pageSize))
   }
   const spellEvents = await loadWorkshopEvents(rows.map((row) => row.id))
   // Las marcas del equipo sólo se piden en «Por asignar», la única pestaña que las muestra.
-  const alerts = filters.tab === "solicitada" ? await equipmentAlerts(viewer, rows.map((row) => row.vehicleId)) : null
+  const alerts = filters.tab === "solicitada" && !filters.allStates ? await equipmentAlerts(viewer, rows.map((row) => row.vehicleId)) : null
   return {
     rows: rows.map((row) => ({
       ...toListRow(row, today, spellEvents.get(row.id)),
       ...(alerts ? { equipmentOverdue: alerts.overdue.has(row.vehicleId), equipmentUrgentNote: alerts.urgentNote.has(row.vehicleId) } : {}),
     })),
-    total: counts[filters.tab],
+    total,
     counts,
   }
 }

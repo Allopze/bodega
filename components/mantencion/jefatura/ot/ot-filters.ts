@@ -42,20 +42,33 @@ export function parseWorkOrderQuery(raw: RawSearchParams): WorkOrderListFilters 
   const cerradaDesde = first(raw, "cerradaDesde")
   const cerradaHasta = first(raw, "cerradaHasta")
   const page = Number.parseInt(first(raw, "pagina") ?? "1", 10)
+  const q = first(raw, "q")
+  const vehicleId = first(raw, "equipo")
   return {
     tab: isWorkOrderTab(estado) ? estado : "solicitada",
     worksiteId: first(raw, "faena"),
-    vehicleId: first(raw, "equipo"),
+    vehicleId,
     assignedToUserId: first(raw, "mecanico"),
     from: isCivilDate(desde) ? desde : undefined,
     to: isCivilDate(hasta) ? hasta : undefined,
     closedFrom: isCivilDate(cerradaDesde) ? cerradaDesde : undefined,
     closedTo: isCivilDate(cerradaHasta) ? cerradaHasta : undefined,
-    q: first(raw, "q"),
+    q,
     partsPending: first(raw, "repuestos") === "pendientes",
+    // SIM-OT-10: con búsqueda o equipo y sin pestaña elegida, la lista trae todos los estados.
+    ...(isSearchResults(raw, { q, vehicleId }) ? { allStates: true } : {}),
     page: Number.isFinite(page) && page > 0 ? page : 1,
     pageSize: OT_PAGE_SIZE,
   }
+}
+
+/**
+ * La lista muestra los resultados de una búsqueda (SIM-OT-10): hay texto (`q`) o equipo (`equipo=`) y la URL no eligió una
+ * pestaña. Entonces se ignora la pestaña y se listan las coincidencias de todos los estados. Quien elige una pestaña
+ * (o llega con `?estado=` desde la ficha del equipo) sigue viendo esa pestaña filtrada.
+ */
+export function isSearchResults(raw: RawSearchParams, filters: Pick<WorkOrderListFilters, "q" | "vehicleId">): boolean {
+  return !!(filters.q || filters.vehicleId) && !hasExplicitTab(raw)
 }
 
 /** La URL trae una pestaña válida (`?estado=`); sin ella la página elige una (`defaultOtTab`). */
@@ -144,13 +157,18 @@ export function otWorkTabs(permissions: readonly string[]): WorkOrderTab[] {
  * `hide`: pestañas que no aplican a quien mira (p. ej. «Por asignar» para el mecánico, que no ve OT sin asignar).
  * `work`: las pestañas de trabajo de quien mira (`otWorkTabs`): sólo sus conteos van en naranja.
  */
-export function buildOtTabs(counts: Record<WorkOrderTab, number>, options: { hide?: readonly WorkOrderTab[]; work?: readonly WorkOrderTab[] } = {}): StageTab[] {
-  return OT_VISIBLE_TABS.filter((tab) => !options.hide?.includes(tab)).map((tab) => ({
+export function buildOtTabs(
+  counts: Record<WorkOrderTab, number>,
+  options: { hide?: readonly WorkOrderTab[]; work?: readonly WorkOrderTab[]; all?: { count: number } } = {},
+): StageTab[] {
+  const tabs: StageTab[] = OT_VISIBLE_TABS.filter((tab) => !options.hide?.includes(tab)).map((tab) => ({
     value: tab,
     label: OT_TAB_LABELS[tab],
     count: counts[tab],
     countTone: options.work?.includes(tab) ? "signal" : undefined,
   }))
+  // Con una búsqueda, «Todas» encabeza las pestañas (valor vacío: quita `estado`) y es la activa mientras se ven los resultados (SIM-OT-10).
+  return options.all ? [{ value: "", label: "Todas", count: options.all.count }, ...tabs] : tabs
 }
 
 /**

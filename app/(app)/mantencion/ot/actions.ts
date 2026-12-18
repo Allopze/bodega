@@ -116,6 +116,8 @@ const exportFiltersSchema = z.object({
   q: z.string().max(100).optional(),
   /** `?repuestos=pendientes`: el Excel comparte `workOrdersWhere` con la lista; sin este campo el esquema lo descartaría. */
   partsPending: z.boolean().optional(),
+  /** Resultados de una búsqueda (SIM-OT-10): el Excel trae lo mismo que la lista, de todos los estados. */
+  allStates: z.boolean().optional(),
 })
 
 /**
