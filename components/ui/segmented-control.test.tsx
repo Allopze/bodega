@@ -13,7 +13,8 @@ vi.mock("next/link", () => ({
   ),
 }))
 
-import { SegmentedControl, staysOnPage } from "./segmented-control"
+import { SegmentedControl } from "./segmented-control"
+import { staysOnPage } from "@/lib/navigation/stays-on-page"
 
 describe("SegmentedControl · navegación entre vistas", () => {
   const items = [

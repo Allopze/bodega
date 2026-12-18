@@ -141,7 +141,7 @@ describe("DataTable", () => {
       ),
     )
 
-    const skeletonDivs = container.querySelectorAll(".animate-pulse")
+    const skeletonDivs = container.querySelectorAll("[data-skeleton]")
     expect(skeletonDivs.length).toBeGreaterThan(0)
   })
 

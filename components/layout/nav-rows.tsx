@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import Link from "next/link"
+import Link, { useLinkStatus } from "next/link"
 import * as Collapsible from "@radix-ui/react-collapsible"
 import { CaretDown } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
@@ -72,6 +72,25 @@ export function navRailClass(active: boolean) {
   )
 }
 
+/**
+ * Marca del enlace pulsado mientras su página carga (`useLinkStatus`, Next 16). La barra superior
+ * dice «algo carga»; esto dice «carga lo que tocaste», junto al dedo o al puntero. La marca entra
+ * con un retardo corto: si la ruta estaba precargada, la navegación termina antes y no parpadea.
+ */
+function PendingMark() {
+  const { pending } = useLinkStatus()
+  return (
+    <span
+      aria-hidden
+      data-link-pending={pending ? "true" : undefined}
+      className={cn(
+        "size-1.5 shrink-0 rounded-full bg-(--color-primary) transition-opacity duration-(--duration-fast) ease-out",
+        pending ? "opacity-100 delay-100" : "opacity-0",
+      )}
+    />
+  )
+}
+
 /** Hoja (sin submenú). */
 function LeafRow({
   item,
@@ -98,6 +117,7 @@ function LeafRow({
     >
       {Icon && <Icon size={20} weight="regular" className={navIconClass(active)} />}
       <span title={item.label} className="flex-1 truncate">{item.label}</span>
+      <PendingMark />
       {count > 0 && <CountBadge count={count} label={badgeLabelOf(item.href, count)} />}
     </Link>
   )
@@ -150,6 +170,7 @@ function BranchRow({
         >
           {Icon && <Icon size={20} weight="regular" className={navIconClass(active, childActive)} />}
           <span title={item.label} className="flex-1 truncate">{item.label}</span>
+          <PendingMark />
           {count > 0 && <CountBadge count={count} label={badgeLabelOf(item.href, count)} />}
         </Link>
         <Collapsible.Trigger asChild>
@@ -170,13 +191,14 @@ function BranchRow({
                   aria-current={ca ? "page" : undefined}
                   data-pressable
                   className={cn(
-                    "flex min-h-11 items-center rounded-xl px-2.5 text-sm font-normal transition-colors duration-(--duration-fast) ease-out lg:min-h-9",
+                    "flex min-h-11 items-center gap-2 rounded-xl px-2.5 text-sm font-normal transition-colors duration-(--duration-fast) ease-out lg:min-h-9",
                     ca
                       ? "bg-nav-active-bg font-semibold text-nav-active-ink"
                       : "text-(--color-text-muted) hover:bg-nav-hover-bg hover:text-(--color-text)",
                   )}
                 >
-                  <span title={child.label} className="truncate">{child.label}</span>
+                  <span title={child.label} className="flex-1 truncate">{child.label}</span>
+                  <PendingMark />
                 </Link>
               </li>
             )

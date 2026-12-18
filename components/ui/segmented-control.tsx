@@ -3,23 +3,8 @@
 import * as React from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
+import { staysOnPage } from "@/lib/navigation/stays-on-page"
 import { cn } from "@/lib/utils"
-
-/**
- * `true` si el enlace sólo cambia la query o el hash de la página en que ya se
- * está: es un cambio de vista (período, pestaña, filtro), no una navegación. Sin
- * pathname conocido (fuera de la app, en pruebas) no se supone nada.
- */
-export function staysOnPage(href: string, pathname: string | null): boolean {
-  if (!pathname) return false
-  try {
-    const current = new URL(pathname, "http://localhost")
-    const target = new URL(href, `http://localhost${pathname}`)
-    return target.origin === current.origin && target.pathname === current.pathname
-  } catch {
-    return false
-  }
-}
 
 /**
  * Un ítem navega (`href`, renderiza `<Link>`) o alterna sin navegar (`onClick`,

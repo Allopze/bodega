@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils"
 import { NAV_ICONS } from "./nav-icons"
 import { flattenNavTargets, navTargetContext, type NavTarget } from "./nav-items"
 import { OPEN_COMMAND_PALETTE_EVENT, consumePendingOpen } from "./command-palette-events"
+import { startNavigationProgress } from "./navigation-progress"
 
 function normalize(s: string) {
   return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
@@ -159,6 +160,8 @@ export function CommandPalette({ session, enabledModuleIds, disabledSubmoduleHre
   function go(target: NavTarget | undefined) {
     if (!target) return
     setOpen(false)
+    // `router.push` no pasa por un clic en un enlace: la barra se arranca a mano.
+    startNavigationProgress()
     router.push(target.href)
   }
 
