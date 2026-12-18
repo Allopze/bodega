@@ -3,7 +3,7 @@ import { buildRows } from "../fleet-view"
 import { flowReducer, type FlowAction } from "../flow"
 import { buildFlowEnv } from "../flow-env"
 import { buildRecord, draftFromRejected } from "../flow-record"
-import { firstStepIndex, newDraft, normalizeDraft, stepsFor, type FlowDraft } from "../flow-types"
+import { firstStepIndex, newDraft, normalizeDraft, stepProgress, stepsFor, type FlowDraft } from "../flow-types"
 import { validateAll, validateStep, type FlowCtx } from "../flow-validate"
 import { newRecordItem } from "../queue"
 import { UUID, correctivePayload, equipment, storedCatalog } from "./fixtures"
@@ -68,6 +68,18 @@ describe("registro desde una OT", () => {
     expect(run(draft, { type: "back" }).step).toBe(1)
     // Sin OT, el paso 0 sigue disponible.
     expect(run(start("C"), { type: "back" }).step).toBe(0)
+  })
+
+  it("el avance se cuenta desde el primer paso recorrido: con OT «Lectura» es el paso 1 de 4; sin OT, el 2 de 5 (SIM-APP-8)", () => {
+    const total = stepsFor("C").length
+    const withOt = start("C", "ot-1")
+    expect(stepProgress(withOt, total)).toEqual({ current: 1, total: total - 1 })
+    expect(stepProgress({ ...withOt, step: total - 1 }, total)).toEqual({ current: total - 1, total: total - 1 })
+    // Un borrador reanudado conserva su OT, así que cuenta igual.
+    expect(stepProgress(normalizeDraft({ ...withOt, step: 2 }), total)).toEqual({ current: 2, total: total - 1 })
+    const free = start("C")
+    expect(stepProgress({ ...free, step: 1 }, total)).toEqual({ current: 2, total })
+    expect(stepProgress({ ...free, step: 0 }, total)).toEqual({ current: 1, total })
   })
 
   it("un borrador guardado antes de las OT se lee sin OT", () => {

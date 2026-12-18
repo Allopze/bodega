@@ -89,7 +89,7 @@ async function esperarSwListo(page: Page) {
 async function registrarCorrectivaDesdeOt(page: Page, opciones: { folio: string; descripcion: string; fotos?: number; sumarLectura?: number }): Promise<void> {
   await abrirOtEnApp(page, opciones.folio)
   await registrarDesdeLaOt(page, "correctiva")
-  await expect(page.getByText("Paso 2 de 5")).toBeVisible()
+  await expect(page.getByText("Paso 1 de 4")).toBeVisible()
   await expect(page.getByRole("button", { name: /^Cambiar equipo/ })).toHaveCount(0)
 
   // Un equipo sin lecturas previas (el ingreso a taller de la OT dejó la suya, 40.005 si no había otra) no dice «Última lectura».
@@ -112,7 +112,7 @@ async function registrarCorrectivaDesdeOt(page: Page, opciones: { folio: string;
   await page.getByRole("button", { name: "Continuar a fotos", exact: true }).click()
 
   // Las fotos tienen su propio paso (4/5), a todo el ancho como las de la preventiva.
-  await expect(page.getByText("Paso 4 de 5")).toBeVisible()
+  await expect(page.getByText("Paso 3 de 4")).toBeVisible()
   const cantidad = opciones.fotos ?? 1
   for (let n = 1; n <= cantidad; n++) {
     await page.getByLabel("Agregar foto del trabajo").setInputFiles(await jpeg(page, `${opciones.folio} foto ${n}`))

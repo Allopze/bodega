@@ -15,7 +15,7 @@ describe("F60: el registro que sale de una OT en taller parte con la lectura del
     installServer({ online: true })
     await openAndDefinePin()
     startRecordFromOt("Correctiva")
-    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
     const field = screen.getByLabelText("Odómetro actual") as HTMLInputElement
     expect(field.value).toBe("40.400")
     // Sigue siendo la lectura de la persona: se corrige como cualquier otra y pasa por las mismas validaciones.
@@ -27,7 +27,7 @@ describe("F60: el registro que sale de una OT en taller parte con la lectura del
     installServer({ online: true })
     await openAndDefinePin()
     startRecordFromOt("Preventiva")
-    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
     expect((screen.getByLabelText("Odómetro actual") as HTMLInputElement).value).toBe("40.400")
   })
 })

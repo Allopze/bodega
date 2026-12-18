@@ -48,7 +48,7 @@ describe("App del mecánico: la actualización automática nunca recarga a mitad
 
     // Un registro a medias: no recarga (y no vuelve a intentarlo mientras siga abierto).
     startRecordFromOt("Correctiva")
-    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
     // Lo que importa es que la recarga se niega mientras hay un registro abierto. Abrir la OT y cerrar su hoja puede volver a
     // intentar aplicar la actualización: por eso se mira el permiso de recargar más reciente, no el número de intentos.
     expect(canReloadAsked.list.at(-1)!()).toBe(false)

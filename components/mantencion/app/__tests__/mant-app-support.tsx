@@ -144,7 +144,7 @@ export async function expectSignedWithPhotos() {
  */
 export async function signPreventive(options: { beforeSign?: () => Promise<void> } = {}) {
   startRecordFromOt("Preventiva")
-  expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+  expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
   fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "40010" } })
   // UI-PAN-6: la pendiente se hace siempre. Lo último cubierto fue el 30.000, así que toca el 40.000, y el mecánico no elige otro.
   // En la app es una sola línea (crítica 2026-12-01, R3): lo que toca y cuántos ítems; el atraso va tras «Ver detalle».
@@ -158,7 +158,7 @@ export async function signPreventive(options: { beforeSign?: () => Promise<void>
   expect(screen.getByRole("button", { name: "Continuar a fotos" })).toHaveProperty("disabled", false)
   click("Continuar a fotos")
   expect(await screen.findByText("Faltan 4 ítems por marcar.")).toBeTruthy()
-  expect(screen.getByText(/Paso 3 de 5/)).toBeTruthy()
+  expect(screen.getByText(/Paso 2 de 4/)).toBeTruthy()
   expect(screen.getByText("Confirmar con pauta del fabricante")).toBeTruthy()
   click(/^Todo realizado en Motor/)
   click(/^Listo · seguir con Frenos/)
@@ -174,7 +174,7 @@ export async function signPreventive(options: { beforeSign?: () => Promise<void>
   // «Revisar registro» queda habilitado: sin notas valida al tocarlo y dice qué falta.
   click("Revisar registro")
   expect(await screen.findByText("Escribe tus notas, o toca «Sin novedad» si no hay nada que anotar.")).toBeTruthy()
-  expect(screen.getByText(/Paso 4 de 5/)).toBeTruthy()
+  expect(screen.getByText(/Paso 3 de 4/)).toBeTruthy()
   // El atajo llena el campo de un toque y sigue siendo editable.
   click("Sin novedad")
   expect(screen.getByLabelText(/^Notas/)).toHaveProperty("value", "Sin novedad")
@@ -183,7 +183,7 @@ export async function signPreventive(options: { beforeSign?: () => Promise<void>
 
   // «Cambiar» vuelve directo a Revisar.
   click("Cambiar notas")
-  expect(await screen.findByText(/Paso 4 de 5/)).toBeTruthy()
+  expect(await screen.findByText(/Paso 3 de 4/)).toBeTruthy()
   fireEvent.change(screen.getByLabelText(/^Notas/), { target: { value: "Sin novedad. Sticker nuevo." } })
   click("Volver a revisar")
   expect(await screen.findByText("Sin novedad. Sticker nuevo.")).toBeTruthy()

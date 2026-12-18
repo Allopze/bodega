@@ -42,7 +42,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     installServer({ online: true })
     await openAndDefinePin()
     startRecordFromOt("Correctiva")
-    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
 
     // «Salir» está en la barra de arriba en cada paso (no sólo retrocediendo hasta el primero).
     click("Salir del registro")
@@ -55,7 +55,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     expect(within(dialog).getByRole("button", { name: "Descartar registro" }).className).toContain("quiet-danger")
     fireEvent.click(within(dialog).getByRole("button", { name: "Seguir registrando" }))
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
-    expect(screen.getByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(screen.getByText(/Paso 1 de 4/)).toBeTruthy()
 
     click("Salir del registro")
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Guardar y salir" }))
@@ -65,7 +65,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
 
     // «Seguir» abre el borrador en el mismo paso.
     fireEvent.click(within(drafts).getByRole("button", { name: /^Seguir Correctiva sin terminar/ }))
-    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
 
     // Descartar sí lo borra, y sólo por elección explícita.
     click("Salir del registro")
@@ -80,7 +80,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     fireEvent.click(within(screen.getByRole("region", { name: "Le toca mantención" })).getByRole("button", { name: /KA-140/ }))
     // El aviso sale en el toast (el inicio también lo dice en «Nuevo registro»: por eso se busca dentro del aviso).
     expect(await within(await screen.findByRole("status")).findByText("Para registrar un trabajo necesitas una OT asignada. Pídela a tu jefatura.")).toBeTruthy()
-    expect(screen.queryByText(/Paso 2 de 5/)).toBeNull()
+    expect(screen.queryByText(/Paso 1 de 4/)).toBeNull()
     expect(screen.queryByRole("heading", { name: "¿Qué equipo vas a mantener?" })).toBeNull()
   })
 
@@ -89,12 +89,12 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     installServer({ online: true })
     await openAndDefinePin()
     startRecordFromOt("Correctiva")
-    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
     fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "40100" } })
     click("Continuar")
 
     // Paso 3 · Trabajo: sin el bloque de fotos.
-    expect(await screen.findByText(/Paso 3 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 2 de 4/)).toBeTruthy()
     expect(screen.queryByLabelText("Agregar foto del trabajo")).toBeNull()
     fireEvent.click(within(screen.getByRole("group", { name: "Agregar trabajo" })).getAllByRole("button")[0]!)
     click("No se cambió aceite")
@@ -105,18 +105,18 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     click("Continuar a fotos")
 
     // Paso 4 · Fotos: se exige al menos una, con el aviso en el paso.
-    expect(await screen.findByText(/Paso 4 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 3 de 4/)).toBeTruthy()
     click("Revisar registro")
     expect(await screen.findByText("Falta al menos una foto.")).toBeTruthy()
-    expect(screen.getByText(/Paso 4 de 5/)).toBeTruthy()
+    expect(screen.getByText(/Paso 3 de 4/)).toBeTruthy()
     fireEvent.change(screen.getByLabelText("Agregar foto del trabajo"), { target: { files: [new File(["x"], "foto.jpg", { type: "image/jpeg" })] } })
     expect(await screen.findByRole("img", { name: "Foto 1 del trabajo" })).toBeTruthy()
     click("Revisar registro")
 
     // Paso 5 · Revisar: «Cambiar» en Fotos lleva al paso 4 y vuelve directo a Revisar.
-    expect(await screen.findByText(/Paso 5 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 4 de 4/)).toBeTruthy()
     click("Cambiar fotos")
-    expect(await screen.findByText(/Paso 4 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 3 de 4/)).toBeTruthy()
     click("Volver a revisar")
     expect(await screen.findByRole("button", { name: "Firmar y guardar" })).toBeTruthy()
   })
@@ -125,7 +125,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     installServer({ online: true })
     await openAndDefinePin()
     startRecordFromOt("Preventiva")
-    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
     // Lo último cubierto fue el 30.000: toca el 40.000. Hecha a los 55.000, sigue siendo la de 40.000, atrasada 15.000 km.
     fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "55000" } })
     // Una línea con lo que importa; el atraso y la anterior, tras «Ver detalle» (R3).
@@ -147,7 +147,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     installServer({ online: true, catalog: { ...CATALOG, user: { ...CATALOG.user, canAdjustMilestone: true } } })
     await openAndDefinePin()
     startRecordFromOt("Preventiva")
-    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
     fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "40010" } })
     click(/Hacer la de .* en su lugar \(cubre las dos\)/)
     expect(await screen.findByLabelText("¿Por qué se hace la que sigue?")).toBeTruthy()
@@ -160,27 +160,27 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     installServer({ online: true })
     await openAndDefinePin()
     startRecordFromOt("Correctiva")
-    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
     // La última fue 39.900 km: 90.000 es un salto. La pregunta sale bajo el campo sin tocar el botón.
     fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "90000" } })
     expect(screen.getByText(/Son 50\.100 km más que la última vez\. ¿Está bien\?/)).toBeTruthy()
 
     // La guarda sigue: sin responder, «Continuar» no avanza y la pregunta pasa a alerta.
     click("Continuar")
-    expect(screen.getByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(screen.getByText(/Paso 1 de 4/)).toBeTruthy()
     expect(screen.getByRole("alert").textContent).toMatch(/¿Está bien\?/)
 
     // Responder no avanza solo: deja la lectura confirmada, y un toque de «Continuar» pasa al paso 3.
     click("Sí, está bien")
     expect(await screen.findByText("Lectura confirmada.")).toBeTruthy()
     expect(screen.queryByText(/¿Está bien\?/)).toBeNull()
-    expect(screen.getByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(screen.getByText(/Paso 1 de 4/)).toBeTruthy()
     click("Continuar")
-    expect(await screen.findByText(/Paso 3 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 2 de 4/)).toBeTruthy()
 
     // Cambiar la lectura confirmada la vuelve a preguntar.
     click("Paso anterior")
-    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
     fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "95000" } })
     expect(await screen.findByText(/Son 55\.100 km más que la última vez/)).toBeTruthy()
   })
@@ -191,7 +191,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     startRecordFromOt("Correctiva")
     fireEvent.change(await screen.findByLabelText("Odómetro actual"), { target: { value: "40100" } })
     click("Continuar")
-    expect(await screen.findByText(/Paso 3 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 2 de 4/)).toBeTruthy()
 
     // Plegado de entrada: ni las variedades de aceite ni el campo del papel.
     expect(screen.queryByRole("group", { name: "Aceites cambiados" })).toBeNull()

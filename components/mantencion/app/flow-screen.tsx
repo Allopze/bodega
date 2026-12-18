@@ -7,7 +7,7 @@ import { flowReducer } from "@/lib/mantencion/client/flow"
 import { buildFlowEnv, reconcileDraft } from "@/lib/mantencion/client/flow-env"
 import { buildRecord, dropMissingPhotos } from "@/lib/mantencion/client/flow-record"
 import { pautasElegibles } from "@/lib/mantencion/client/pauta-choice"
-import { draftHasContent, draftKey, firstStepIndex, stepsFor, type FlowDraft } from "@/lib/mantencion/client/flow-types"
+import { draftHasContent, draftKey, firstStepIndex, stepProgress, stepsFor, type FlowDraft } from "@/lib/mantencion/client/flow-types"
 import { checklistCounts, faltaText, validateAll } from "@/lib/mantencion/client/flow-validate"
 import { STEP_TITLES } from "@/lib/mantencion/client/flow-text"
 import { clockAheadWarning } from "@/lib/mantencion/client/freshness"
@@ -246,6 +246,8 @@ export function FlowScreen({ initial, onExit, onSigned, clockAheadMs = null }: {
   const clockWarning = name === "revisar" ? clockAheadWarning(clockAheadMs) : null
 
   const title = draft.kind === "P" ? "Nueva preventiva" : "Nueva correctiva"
+  const progress = stepProgress(draft, steps.length)
+  const stepText = `Paso ${progress.current} de ${progress.total} · ${STEP_TITLES[name]}`
   return (
     <div className="scr">
       <div className="top">
@@ -254,11 +256,11 @@ export function FlowScreen({ initial, onExit, onSigned, clockAheadMs = null }: {
           <div className="ttl">{title}</div>
           <button type="button" className="exitb" onClick={requestExit} disabled={signing} aria-label="Salir del registro">Salir</button>
         </div>
-        <div className="prog" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }} role="progressbar" aria-label="Avance del registro" aria-valuemin={1} aria-valuemax={steps.length} aria-valuenow={draft.step + 1}>
-          {steps.map((step, index) => <span key={step} className={index <= draft.step ? "on" : ""} />)}
+        {/* Un solo indicador de avance: «Paso 1 de 4 · Lectura» (UI-APP-15). Con una OT el equipo viene fijo y el conteo parte en «Lectura» (SIM-APP-8). */}
+        <div className="prog" style={{ gridTemplateColumns: `repeat(${progress.total}, minmax(0, 1fr))` }} role="progressbar" aria-label="Avance del registro" aria-valuemin={1} aria-valuemax={progress.total} aria-valuenow={progress.current} aria-valuetext={stepText}>
+          {Array.from({ length: progress.total }, (_, index) => <span key={index} className={index < progress.current ? "on" : ""} />)}
         </div>
-        {/* «Paso 3 de 5 · Pauta»: el número y el nombre del paso, en una línea propia (UI-APP-15). */}
-        <div className="stepn stepline">Paso {draft.step + 1} de {steps.length} · {STEP_TITLES[name]}</div>
+        <div className="stepn stepline">{stepText}</div>
         {online ? null : <div className="offpill"><IconWifiOff />Sin señal · se guarda en el teléfono</div>}
       </div>
       {name === "pauta" && row ? <PautaStatus draft={draft} row={row} /> : null}
