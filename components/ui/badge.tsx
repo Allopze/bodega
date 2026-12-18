@@ -19,6 +19,8 @@ const badgeVariants = cva(
     "rounded-[var(--radius-full)]",
     "px-2 py-0.5",
     "whitespace-nowrap",
+    // Un cambio de estado (fondo, borde y texto) se nota en vez de parpadear.
+    "transition-colors duration-[var(--duration-fast)] ease-[var(--ease-out)]",
     badgeType,
   ],
   {

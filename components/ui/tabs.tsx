@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import * as TabsPrimitive from "@radix-ui/react-tabs"
+import { useActiveIndicator } from "@/lib/hooks/use-active-indicator"
 import { cn } from "@/lib/utils"
 
 const Tabs = TabsPrimitive.Root
@@ -9,10 +10,14 @@ const Tabs = TabsPrimitive.Root
 const TabsList = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.List>,
   React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>
->(({ className, onClick, onKeyDown, ...props }, forwardedRef) => {
+>(({ className, children, onClick, onKeyDown, ...props }, forwardedRef) => {
   const listRef = React.useRef<React.ElementRef<typeof TabsPrimitive.List>>(null)
 
   React.useImperativeHandle(forwardedRef, () => listRef.current as React.ElementRef<typeof TabsPrimitive.List>, [])
+
+  // El fondo de la pestaña activa lo dibuja un indicador que desliza hacia la nueva (DESIGN.md § Motion).
+  // Convive con el observador de abajo: éste sólo trae la pestaña a la vista, el hook sólo mide.
+  useActiveIndicator(listRef, '[role="tab"][aria-selected="true"]')
 
   const revealActiveTab = React.useCallback(() => {
     const list = listRef.current
@@ -65,12 +70,24 @@ const TabsList = React.forwardRef<
         scheduleActiveTabReveal()
       }}
       className={cn(
-        "inline-flex max-w-full items-center gap-1 overflow-x-auto p-1 rounded-[var(--radius)]",
+        "relative inline-flex max-w-full items-center gap-1 overflow-x-auto p-1 rounded-[var(--radius)]",
         "bg-[var(--color-surface-2)]",
+        // Con el indicador midiendo (`data-indicator-ready`), la pestaña activa suelta su fondo y su
+        // sombra: los pone el indicador. Antes (servidor, sin hidratar) los conserva y no hay salto.
+        "[&[data-indicator-ready]_[role=tab][data-state=active]]:bg-transparent",
+        "[&[data-indicator-ready]_[role=tab][data-state=active]]:shadow-none",
         className,
       )}
       {...props}
-    />
+    >
+      {/* Primer hijo y sin lugar en el layout (absoluto): las pestañas, posicionadas, pintan encima. */}
+      <span
+        aria-hidden="true"
+        data-active-indicator=""
+        className="bg-[var(--color-surface)] shadow-[var(--shadow-xs)]"
+      />
+      {children}
+    </TabsPrimitive.List>
   )
 })
 TabsList.displayName = TabsPrimitive.List.displayName

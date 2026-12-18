@@ -25,14 +25,11 @@ function rangeText(range: AnalyticsSettingRange): string {
 }
 
 export function AnalyticsSettingsForm({ current, ranges }: AnalyticsSettingsFormProps) {
-  const [state, formAction] = useFormAction(saveAnalyticsSettingsAction, { initialState: INITIAL_STATE })
+  const [state, formAction, , , justSucceeded] = useFormAction(saveAnalyticsSettingsAction, { initialState: INITIAL_STATE })
 
+  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
   useEffect(() => {
-    if (state.ok) {
-      toast.success(state.message ?? "Parámetros de Analítica guardados")
-    } else if (state.message && !state.fieldErrors) {
-      toast.error(state.message)
-    }
+    if (!state.ok && state.message && !state.fieldErrors) toast.error(state.message)
   }, [state])
 
   return (
@@ -112,7 +109,7 @@ export function AnalyticsSettingsForm({ current, ranges }: AnalyticsSettingsForm
 
       <div className="flex justify-end gap-2 pt-2">
         <Button type="button" variant="secondary" onClick={() => window.location.reload()}>Descartar cambios</Button>
-        <SubmitButton label="Guardar parámetros" loadingLabel="Guardando..." />
+        <SubmitButton label="Guardar parámetros" loadingLabel="Guardando..." done={justSucceeded} />
       </div>
     </form>
   )

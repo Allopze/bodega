@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { Button } from "@/components/ui/button"
 import { hasServerListFilters, ServerListFilters, type ServerListFilterOption } from "@/components/ui/server-list-filters"
 import { OnboardingHint } from "@/components/ui/onboarding-hint"
+import { useListMotion } from "@/lib/hooks/use-list-motion"
 import { RequestGroup } from "./request-group"
 import { BulkApproveBar } from "./bulk-approve-bar"
 import { URGENCY_OPTIONS } from "./types"
@@ -72,6 +73,9 @@ export function ApprovalPanel({
   }, [visibleIds])
 
   const hasQuotationWork = quotationRequests.length > 0
+  // La solicitud que se aprueba entera sale de la cola con AutoAnimate. El ref va en un contenedor propio y no en la raíz: ésta
+  // también lleva la guía, los filtros, el gráfico y las secciones de abajo, que no deben animarse con cada cambio.
+  const queueRef = useListMotion<HTMLDivElement>()
 
   return (
     <div className="flex flex-col gap-4">
@@ -122,17 +126,19 @@ export function ApprovalPanel({
           />
         )
       ) : (
-        requests.map((req) => (
-          <RequestGroup
-            key={req.id}
-            request={req}
-            canApproveEpp={canApproveEpp}
-            canSetDispatch={canSetDispatch}
-            selectedIds={selectedIds}
-            onToggleItem={toggleItem}
-            onToggleMany={toggleMany}
-          />
-        ))
+        <div ref={queueRef} className="flex flex-col gap-4">
+          {requests.map((req) => (
+            <RequestGroup
+              key={req.id}
+              request={req}
+              canApproveEpp={canApproveEpp}
+              canSetDispatch={canSetDispatch}
+              selectedIds={selectedIds}
+              onToggleItem={toggleItem}
+              onToggleMany={toggleMany}
+            />
+          ))}
+        </div>
       )}
       <QuotationPendingSection requests={quotationRequests} total={quotationTotal} />
       <BulkApproveBar selectedIds={selectedIds} onClear={clearSelection} />

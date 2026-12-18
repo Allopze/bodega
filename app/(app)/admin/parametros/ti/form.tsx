@@ -57,14 +57,11 @@ const ALERT_FIELDS = [
 ]
 
 export function TiSettingsForm({ current, ranges }: TiSettingsFormProps) {
-  const [state, formAction] = useFormAction(saveTiSettingsAction, { initialState: INITIAL_STATE })
+  const [state, formAction, , , justSucceeded] = useFormAction(saveTiSettingsAction, { initialState: INITIAL_STATE })
 
+  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
   useEffect(() => {
-    if (state.ok) {
-      toast.success(state.message ?? "Parámetros de TI guardados")
-    } else if (state.message && !state.fieldErrors) {
-      toast.error(state.message)
-    }
+    if (!state.ok && state.message && !state.fieldErrors) toast.error(state.message)
   }, [state])
 
   return (
@@ -155,7 +152,7 @@ export function TiSettingsForm({ current, ranges }: TiSettingsFormProps) {
 
       <div className="flex justify-end gap-2 pt-2">
         <Button type="button" variant="secondary" onClick={() => window.location.reload()}>Descartar cambios</Button>
-        <SubmitButton label="Guardar parámetros" loadingLabel="Guardando..." />
+        <SubmitButton label="Guardar parámetros" loadingLabel="Guardando..." done={justSucceeded} />
       </div>
     </form>
   )

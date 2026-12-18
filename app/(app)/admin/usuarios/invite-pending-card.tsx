@@ -1,19 +1,18 @@
 "use client"
 
-import { Check, Copy, Envelope } from "@phosphor-icons/react"
+import { Envelope } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
+import { CopyButton } from "@/components/ui/copy-button"
 import { SheetHeader, SheetBody, SheetFooter, SheetTitle, SheetDescription, SheetCloseButton } from "@/components/admin/sheet"
 import type { PendingInvite } from "./user-form.helpers"
 
 interface InvitePendingCardProps {
   pending: PendingInvite
-  copied: boolean
-  onCopy: () => void
   onDismiss: () => void
   onDismissAndClose: () => void
 }
 
-export function InvitePendingCard({ pending, copied, onCopy, onDismiss, onDismissAndClose }: InvitePendingCardProps) {
+export function InvitePendingCard({ pending, onDismiss, onDismissAndClose }: InvitePendingCardProps) {
   return (
     <>
       <SheetHeader>
@@ -45,16 +44,7 @@ export function InvitePendingCard({ pending, copied, onCopy, onDismiss, onDismis
                 <code className="flex-1 break-all rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5 text-xs font-mono text-[var(--color-text)]">
                   {pending.inviteUrl}
                 </code>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={onCopy}
-                  aria-label="Copiar enlace al portapapeles"
-                >
-                  {copied ? <Check size={14} /> : <Copy size={14} />}
-                  {copied ? "Copiado" : "Copiar"}
-                </Button>
+                <CopyButton value={pending.inviteUrl} aria-label="Copiar enlace al portapapeles" />
               </div>
             </div>
           </div>

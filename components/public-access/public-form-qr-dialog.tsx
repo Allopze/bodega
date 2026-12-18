@@ -1,8 +1,9 @@
 "use client"
 
 import * as React from "react"
-import { QrCode, Copy, DownloadSimple } from "@phosphor-icons/react"
+import { QrCode, DownloadSimple } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
+import { CopyButton } from "@/components/ui/copy-button"
 import {
   Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from "@/components/ui/dialog"
@@ -68,16 +69,6 @@ export function PublicFormQrDialog({
     })
     return () => { active = false }
   }, [open, options, selectedOptionId])
-
-  async function copyLink() {
-    if (!link) return
-    try {
-      await navigator.clipboard.writeText(link)
-      toast.success("Enlace copiado")
-    } catch {
-      toast.error("No se pudo copiar el enlace")
-    }
-  }
 
   async function downloadQr() {
     if (!qr || !selected) return
@@ -156,9 +147,7 @@ export function PublicFormQrDialog({
               <code className="min-w-0 flex-1 truncate rounded-md border border-(--color-border) bg-surface-2 px-2.5 py-1.5 font-mono text-xs">
                 {link || "…"}
               </code>
-              <Button type="button" variant="secondary" size="sm" onClick={copyLink} disabled={!link}>
-                <Copy size={14} /> Copiar
-              </Button>
+              <CopyButton value={link} errorMessage="No se pudo copiar el enlace" />
             </div>
           </div>
           {children}

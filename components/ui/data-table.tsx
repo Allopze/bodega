@@ -15,6 +15,7 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { SkeletonRow } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 import { useSafeShellHeader } from "@/components/layout/header-context"
+import { clearHighlightParam, markHighlighted, readHighlightId } from "@/lib/navigation/highlight-param"
 import { isSortableColumn } from "./data-table.types"
 import type { ColumnDef, DataTableProps, SortDir, SortValue } from "./data-table.types"
 
@@ -144,6 +145,7 @@ const DataTableInner = <T extends object>({
   framed = true,
   scrollHint = false,
   viewKey,
+  getRowKey,
   onVisibleRowsChange,
 }: DataTableProps<T>) => {
   const { searchQuery } = useSafeShellHeader()
@@ -319,6 +321,54 @@ const DataTableInner = <T extends object>({
   React.useEffect(() => {
     onVisibleRowsChange?.(paginated)
   }, [paginated, onVisibleRowsChange])
+  // ── Resaltado de la fila recién creada o editada (`?resaltar=<id>`) ──────────
+  // La acción que guardó llevó aquí con `withHighlight(url, id)`. `renderRow` es del llamador y
+  // devuelve la `<tr>` entera, así que la tabla no puede ponerle el atributo en el JSX: la marca por
+  // DOM, por posición (`tbody.children[i]`, igual que oculta columnas), y sólo si el contenedor tiene
+  // un hijo por fila (una fila que emite dos `<tr>` desalinearía el índice y marcaría otra).
+  // Lo mismo con la tarjeta móvil. Si la fila no está en la página actual no hace nada.
+  const highlightId = readHighlightId(searchParams)
+  const bodyRef = React.useRef<HTMLTableSectionElement>(null)
+  const cardsRef = React.useRef<HTMLDivElement>(null)
+  const highlightedRef = React.useRef<string | null>(null)
+  const highlightCancelsRef = React.useRef<Array<() => void>>([])
+  React.useEffect(() => {
+    if (!highlightId) {
+      highlightedRef.current = null
+      return
+    }
+    if (loading || highlightedRef.current === highlightId) return
+    const index = paginated.findIndex((row) => {
+      const key = getRowKey ? getRowKey(row) : (row as { id?: string | number }).id
+      return key != null && String(key) === highlightId
+    })
+    if (index === -1) return
+    let marked = false
+    for (const container of [bodyRef.current, cardsRef.current]) {
+      if (!container || container.children.length !== paginated.length) continue
+      const element = container.children[index]
+      if (!element) continue
+      highlightCancelsRef.current.push(markHighlighted(element))
+      marked = true
+    }
+    if (!marked) return
+    highlightedRef.current = highlightId
+    // `replaceState`, nunca `router.refresh`: ver `clearHighlightParam`. Un tick después: al cargar la
+    // página con `?resaltar=` este efecto corre antes que el del router, que es el que parcha
+    // `history.replaceState` para que `useSearchParams` se entere; con el parche puesto, la URL y el
+    // router quedan de acuerdo.
+    const clearTimer = window.setTimeout(clearHighlightParam, 0)
+    highlightCancelsRef.current.push(() => window.clearTimeout(clearTimer))
+  }, [highlightId, loading, paginated, getRowKey])
+  // El efecto de arriba no limpia al re-ejecutarse: limpiar la URL cambia `highlightId` y su
+  // limpieza quitaría la marca en el acto. Sólo se cancela al desmontar la tabla.
+  React.useEffect(() => {
+    const cancels = highlightCancelsRef
+    return () => {
+      for (const cancel of cancels.current) cancel()
+      cancels.current = []
+    }
+  }, [])
   // ── Sort toggle ──────────────────────────────────────────────────────────────
   const toggleSort = React.useCallback((key: string) => {
     if (sortKey !== key) {
@@ -491,7 +541,7 @@ const DataTableInner = <T extends object>({
               })}
             </TableRow>
           </TableHeader>
-          <TableBody>
+          <TableBody ref={bodyRef}>
             {loading ? (
               Array.from({ length: Math.min(pageSize, 5) }).map((_, i) => (
                 <tr key={i}>
@@ -528,7 +578,7 @@ const DataTableInner = <T extends object>({
         // `truncate` o un badge `whitespace-nowrap` la ensanchaban más allá del
         // pozo (+20 px en Usuarios y +27 en Recepción a 320 px), y el pozo
         // —`overflow-x-hidden`— recortaba el estado y la acción de cada tarjeta.
-        <div className="grid grid-cols-1 gap-2 md:hidden">
+        <div ref={cardsRef} className="grid grid-cols-1 gap-2 md:hidden">
           {loading ? (
             Array.from({ length: Math.min(pageSize, 5) }).map((_, i) => (
               <SkeletonRow key={i} cols={2} />

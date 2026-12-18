@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { useOperation } from "@/lib/hooks/use-operation"
+import { withHighlight } from "@/lib/navigation/highlight-param"
 import { IMMINENT_RISK_HAZARD_MIN, IMMINENT_RISK_STOP_NOTICE, IMMINENT_RISK_VERIFY_NOTE } from "@/lib/prevention/imminent-risk"
 import { toLocalInputValue } from "@/lib/utils"
 import { declareImminentRiskAction } from "../actions"
@@ -73,7 +74,11 @@ export function ImminentRiskForm({ worksites, vehicles, risks, initialWorksiteId
         vehicleId: vehicleId || null,
         clientKey,
       }),
-      () => router.push("/prevencion/riesgo-inminente"),
+      (result) => {
+        // La lista llega con la fila del riesgo recién declarado resaltada (`?resaltar=`).
+        const eventId = result.data?.eventId
+        router.push(typeof eventId === "string" && eventId ? withHighlight("/prevencion/riesgo-inminente", eventId) : "/prevencion/riesgo-inminente")
+      },
     )
   }
 

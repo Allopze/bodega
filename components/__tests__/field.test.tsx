@@ -47,6 +47,22 @@ describe("Field", () => {
     expect(screen.getByText("Email inválido")).toBeDefined()
   })
 
+  it("el error lleva data-field-error (el fundido de aparición vive en globals.css) y la ayuda no", () => {
+    const { rerender } = render(
+      <Field label="Email" htmlFor="email" error="Email inválido" helper="Usa tu correo">
+        <Input id="email" />
+      </Field>,
+    )
+    expect(screen.getByRole("alert")).toHaveAttribute("data-field-error")
+
+    rerender(
+      <Field label="Email" htmlFor="email" helper="Usa tu correo">
+        <Input id="email" />
+      </Field>,
+    )
+    expect(screen.getByText("Usa tu correo")).not.toHaveAttribute("data-field-error")
+  })
+
   it("associates error with input via aria-describedby when Field gets error prop", () => {
     render(
       <Field label="Email" htmlFor="email" error="Requerido">

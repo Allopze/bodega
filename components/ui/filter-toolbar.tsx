@@ -7,6 +7,7 @@ import { MetaBadge } from "@/components/states/state-badge"
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter, SheetCloseButton, SheetBody,
 } from "@/components/admin/sheet"
+import { useListMotion } from "@/lib/hooks/use-list-motion"
 import { cn } from "@/lib/utils"
 
 export interface ActiveFilterChip {
@@ -69,6 +70,9 @@ export function FilterToolbar({
   clearLabel = "Limpiar filtros",
 }: FilterToolbarProps) {
   const [sheetOpen, setSheetOpen] = React.useState(false)
+  // Los chips entran y salen con AutoAnimate (pocos: uno por filtro activo). El rótulo «Filtros activos:» es hijo del
+  // mismo contenedor y no cambia nunca, así que no se anima.
+  const chipsRef = useListMotion<HTMLDivElement>()
 
   const isFiltered = hasActiveFilters || activeChips.length > 0 || activeCount > 0
   // Sólo los que no se ven en un control de la barra: repetirlos en chips duplicaba cada valor (Panel, 2026-11-30).
@@ -167,7 +171,7 @@ export function FilterToolbar({
 
       {/* Removable chips */}
       {hiddenChips.length > 0 && (
-        <div className={cn("flex flex-wrap items-center gap-1.5", rowOnlyOnPhone && "sm:hidden")}>
+        <div ref={chipsRef} className={cn("flex flex-wrap items-center gap-1.5", rowOnlyOnPhone && "sm:hidden")}>
           <span className="text-xs text-[var(--color-text-subtle)] font-medium">Filtros activos:</span>
           {hiddenChips.map((chip) => (
             <span

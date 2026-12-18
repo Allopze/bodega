@@ -9,13 +9,11 @@ import { updateEmailNotifications } from "./actions"
 const INITIAL = { ok: false as boolean, message: undefined as string | undefined }
 
 export function EmailNotificationsForm({ enabled }: { enabled: boolean }) {
-  const [state, formAction, isPending] = useFormAction(updateEmailNotifications, { initialState: INITIAL })
+  const [state, formAction, isPending, , justSucceeded] = useFormAction(updateEmailNotifications, { initialState: INITIAL })
 
+  // Sólo el error va a toast: el éxito lo dicen el check del botón y el «Activadas / Desactivadas» de al lado.
   useEffect(() => {
-    if (state.message) {
-      if (state.ok) toast.success(state.message)
-      else toast.error(state.message)
-    }
+    if (!state.ok && state.message) toast.error(state.message)
   }, [state])
 
   return (
@@ -31,7 +29,7 @@ export function EmailNotificationsForm({ enabled }: { enabled: boolean }) {
           {enabled ? "Activadas" : "Desactivadas"}
         </span>
         <input type="hidden" name="emailNotifications" value={enabled ? "false" : "true"} />
-        <Button type="submit" variant="secondary" size="sm" loading={isPending}>
+        <Button type="submit" variant="secondary" size="sm" loading={isPending} done={justSucceeded}>
           {enabled ? "Desactivar" : "Activar"}
         </Button>
       </div>

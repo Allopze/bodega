@@ -16,14 +16,11 @@ interface ConfigFormProps {
 }
 
 export function ConfigForm({ initialPdfMaxSizeMb, initialCompanyProfile }: ConfigFormProps) {
-  const [state, formAction] = useFormAction(updateSystemSettings, { initialState: INITIAL_STATE })
+  const [state, formAction, , , justSucceeded] = useFormAction(updateSystemSettings, { initialState: INITIAL_STATE })
 
+  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
   useEffect(() => {
-    if (state.ok) {
-      toast.success(state.message ?? "Configuración guardada")
-    } else if (state.message && !state.fieldErrors) {
-      toast.error(state.message)
-    }
+    if (!state.ok && state.message && !state.fieldErrors) toast.error(state.message)
   }, [state])
 
   return (
@@ -219,7 +216,7 @@ export function ConfigForm({ initialPdfMaxSizeMb, initialCompanyProfile }: Confi
         </div>
 
         <div className="flex justify-end">
-          <SubmitButton label="Guardar configuración" loadingLabel="Guardando..." variant="primary" />
+          <SubmitButton label="Guardar configuración" loadingLabel="Guardando..." variant="primary" done={justSucceeded} />
         </div>
       </aside>
     </form>

@@ -181,5 +181,10 @@ const AppShellInner = React.memo(function AppShellInner({ session, worksiteName,
  * `lib/__tests__/client-memo-boundary.test.ts`.
  */
 export function AppShell(props: AppShellProps) {
+  // Desde aquí, lo que se monta es nuevo: un error o un aviso que aparece se funde
+  // (`:root[data-motion-ready]` en globals.css). Lo que ya venía en la carga inicial no.
+  React.useEffect(() => {
+    document.documentElement.dataset.motionReady = ""
+  }, [])
   return <AppShellInner {...props} />
 }

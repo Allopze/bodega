@@ -7,6 +7,7 @@ import { createPartsNoteAction } from "@/app/(app)/mantencion/notas-pedido/nueva
 import { SectionCard } from "@/components/mantencion/jefatura/shared/section-card"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
+import { useListMotion } from "@/lib/hooks/use-list-motion"
 import { useOperation } from "@/lib/hooks/use-operation"
 import type { NewNoteOptions } from "@/lib/services/mantencion/parts-notes/new-note-options"
 import { toast } from "@/lib/toast"
@@ -48,6 +49,8 @@ export function NewNoteForm({ userId, options, initial }: {
 }) {
   const router = useRouter()
   const op = useOperation()
+  // Agregar o quitar un repuesto lo anima AutoAnimate: la `<ol>` es el padre directo de las líneas (`key={line.key}`).
+  const linesRef = useListMotion<HTMLOListElement>()
   const [draft, setDraft] = React.useState<NoteDraft>(() => newDraft(options, initial))
   const [ready, setReady] = React.useState(false)
   const [restoredAt, setRestoredAt] = React.useState<string | null>(null)
@@ -169,7 +172,7 @@ export function NewNoteForm({ userId, options, initial }: {
       <NewNoteHeader draft={draft} options={options} setDraft={setDraft} error={error} />
 
       <SectionCard title="Repuestos" description={`Hasta ${NEW_NOTE_MAX_LINES} por nota.`}>
-        <ol className="flex flex-col gap-3">
+        <ol ref={linesRef} className="flex flex-col gap-3">
           {draft.lines.map((line, index) => (
             <NewNoteLineEditor
               key={line.key}
