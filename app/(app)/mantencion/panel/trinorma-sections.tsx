@@ -7,7 +7,7 @@ import { ChartSlot } from "@/components/ui/dashboard-panel"
 import { EmptyState } from "@/components/ui/empty-state"
 import { WiderPeriodAction } from "@/components/mantencion/panel/looker/filter-bar"
 import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
-import { FORMS_CUTOVER_DATE, FORMS_LAST_COUNTED_DATE } from "@/lib/mantencion/forms-cutover"
+import { FORMS_CUTOVER_DATE, FORMS_LAST_COUNTED_DATE, formsCutoverDefinition, periodIncludesForms } from "@/lib/mantencion/forms-cutover"
 import { plural } from "@/lib/mantencion/format"
 import {
   type FindingsWithoutWork,
@@ -83,12 +83,17 @@ export function MaintenanceWorkSection({
     ...(includesOrders ? [{ label: "Órdenes de trabajo", href: withParams("/mantencion/ot", { faena }) }] : []),
     ...(common.equipment ? [{ label: "Ficha del equipo", href: vehicleFichaHref(common.equipment.id, "mantencion") }] : []),
   ]
-  const cutover = formatDate(FORMS_CUTOVER_DATE)
-  const source = includesOrders
-    ? `historial de formularios (hasta el ${formatDate(FORMS_LAST_COUNTED_DATE)}), órdenes de trabajo y registros de la plataforma (desde el ${cutover}); sin anuladas ni filas de prueba`
-    : `historial de formularios (hasta el ${formatDate(FORMS_LAST_COUNTED_DATE)}) y registros de la plataforma (desde el ${cutover}); tu perfil no ve todas las órdenes de trabajo de su alcance`
-  // Qué cuenta y desde cuándo, dicho una sola vez en la sección.
-  const definition = `Hasta el ${formatDate(FORMS_LAST_COUNTED_DATE)} cuentan los formularios; desde el ${cutover}, los registros firmados en la plataforma. Las OT cuentan cuando entran a taller.`
+  // Un período entero desde el corte no habla de los formularios: ni la fuente ni la nota (SIM-PAN-2).
+  const cutoverDefinition = formsCutoverDefinition(common)
+  const source = cutoverDefinition === null
+    ? includesOrders
+      ? "órdenes de trabajo y registros de la plataforma; sin anuladas ni filas de prueba"
+      : "registros de la plataforma; tu perfil no ve todas las órdenes de trabajo de su alcance"
+    : includesOrders
+    ? `historial de formularios (hasta el ${formatDate(FORMS_LAST_COUNTED_DATE)}), órdenes de trabajo y registros de la plataforma (desde el ${formatDate(FORMS_CUTOVER_DATE)}); sin anuladas ni filas de prueba`
+    : `historial de formularios (hasta el ${formatDate(FORMS_LAST_COUNTED_DATE)}) y registros de la plataforma (desde el ${formatDate(FORMS_CUTOVER_DATE)}); tu perfil no ve todas las órdenes de trabajo de su alcance`
+  // Qué cuenta y desde cuándo, dicho una sola vez en la sección (la nota del corte sólo si el período incluye formularios).
+  const definition = [cutoverDefinition, "Las OT cuentan cuando entran a taller."].filter(Boolean).join(" ")
   const note = common.equipment ? `${common.scopeNote} · ${common.equipment.label}` : common.scopeNote
 
   if (!summary) return null
@@ -357,8 +362,14 @@ export function FormsIndicatorsSection({
     ...(common.equipment ? [{ label: "Ficha del equipo", href: vehicleFichaHref(common.equipment.id, "mantencion") }] : []),
   ]
   const stats: SummaryStat[] = []
+  // Un período entero desde el corte no tiene pautas de formularios que contar: el cargador ni se consulta (`compliance`
+  // llega en `null`) y el «Sin dato» no se dibuja. Si además no hay hallazgos importados, la sección entera sobra (SIM-PAN-2).
+  const formsPeriod = periodIncludesForms(common)
+  if (!formsPeriod && findings && findings.total === 0) return null
 
-  if (compliance) {
+  if (!formsPeriod) {
+    // Sólo los hallazgos importados: no hay checklist de pauta que mostrar.
+  } else if (compliance) {
     // Desde el corte del 01-12 los formularios ya no cuentan: la cifra se rotula «sólo formularios, hasta el …» (UI-PAN-21).
     const untilText = compliance.countedUntil ? `Sólo formularios, hasta el ${formatDate(compliance.countedUntil)}` : null
     stats.push({
@@ -401,7 +412,7 @@ export function FormsIndicatorsSection({
   // bloque de «Datos insuficientes» y «Ninguno»: se reduce a una línea que dice por qué (crítica 2026-12-01, tercera tanda, R3).
   // Una consulta que falló no cuenta como vacía: ahí se queda «No se pudo calcular».
   // Un hallazgo todavía dentro del plazo o sin equipo vinculado es algo que mirar: ahí la sección se queda.
-  if (compliance && findings && rows.length === 0 && findings.withoutWork === 0 && findings.inWindow === 0 && findings.unlinked === 0
+  if (formsPeriod && compliance && findings && rows.length === 0 && findings.withoutWork === 0 && findings.inWindow === 0 && findings.unlinked === 0
     && (compliance.averagePercent === null || !enoughSample(compliance.withCompliance))) {
     const checks = compliance.averagePercent === null
       ? "sin pautas importadas de formularios en el período"

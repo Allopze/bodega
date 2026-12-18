@@ -1,6 +1,7 @@
 import type { Session } from "next-auth"
 import { can } from "@/lib/auth/can"
 import { logger } from "@/lib/logger"
+import { periodIncludesForms } from "@/lib/mantencion/forms-cutover"
 import { allWorksitesLabel } from "@/lib/auth/worksite-label"
 import { chartWindowCaption, indicatorPeriodLabel, resolveIndicatorPeriod, type IndicatorPeriod } from "@/lib/indicators/period"
 import { equipmentScope, viewerFromSession } from "@/lib/services/mantencion/access"
@@ -104,7 +105,8 @@ export async function loadPanelReport(session: Session, params: ReportSearchPara
       includesOrders: result.includesOrders,
     })), "trabajos de mantención"),
     track(loadPautaState(viewer, worksiteId ?? undefined, today, equipment?.id), "estado de las pautas"),
-    track(loadScheduleCompliance(viewer, base), "checklist de pautas de formularios"),
+    // Sólo cuenta pautas de formularios anteriores al corte: un período entero desde el corte no la consulta (SIM-PAN-2).
+    periodIncludesForms(period) ? track(loadScheduleCompliance(viewer, base), "checklist de pautas de formularios") : Promise.resolve(null),
     track(loadFindingsWithoutWork(viewer, base), "hallazgos sin trabajo"),
     track(loadOutOfService(viewer, query), "días fuera de servicio"),
     canViewOrders ? track(loadWorkOrderPeriodStats(viewer, query), "cifras de órdenes") : Promise.resolve(null),

@@ -82,9 +82,13 @@ export async function exportPanelBoardAction(input: PanelExportInput): Promise<E
     const lastForms = formatDate(FORMS_LAST_COUNTED_DATE)
     const cutover = formatDate(FORMS_CUTOVER_DATE)
     const notes = [
-      `Fuente: ${loaded.work.includesOrders
-        ? `historial de formularios hasta el ${lastForms} (sin filas de prueba), órdenes de trabajo no anuladas que entraron a taller y registros de la plataforma desde el ${cutover}`
-        : `historial de formularios hasta el ${lastForms} (sin filas de prueba) y registros de la plataforma desde el ${cutover}; este perfil no ve todas las órdenes de trabajo de su alcance`}.`,
+      `Fuente: ${loaded.formsInPeriod
+        ? loaded.work.includesOrders
+          ? `historial de formularios hasta el ${lastForms} (sin filas de prueba), órdenes de trabajo no anuladas que entraron a taller y registros de la plataforma desde el ${cutover}`
+          : `historial de formularios hasta el ${lastForms} (sin filas de prueba) y registros de la plataforma desde el ${cutover}; este perfil no ve todas las órdenes de trabajo de su alcance`
+        : loaded.work.includesOrders
+        ? "órdenes de trabajo no anuladas que entraron a taller y registros de la plataforma"
+        : "registros de la plataforma; este perfil no ve todas las órdenes de trabajo de su alcance"}.`,
       "«Sin clasificar» = el trabajo no indica el tipo de acción. Una celda vacía es un dato que el trabajo no trae, no un cero.",
       ...(trabajos.length > rows.length ? [`La hoja se cortó en ${rows.length} de ${trabajos.length} trabajos: acota el período.`] : []),
     ]

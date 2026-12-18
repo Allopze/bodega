@@ -83,6 +83,21 @@ describe("Trabajos de mantención", () => {
     expect(within(region).getByText("Hasta el 30-11-2026 cuentan los formularios; desde el 01-12-2026, los registros firmados en la plataforma. Las OT cuentan cuando entran a taller.")).toBeTruthy()
   })
 
+  // SIM-PAN-2: la nota del corte sólo aparece si el período incluye días en que los formularios contaban.
+  it("un período entero desde el corte no trae la nota del corte ni nombra los formularios en la fuente", () => {
+    const after = { ...common, from: "2026-12-01", to: "2026-12-31", chart: { ...common.chart, to: "2026-12-31" } }
+    render(<MaintenanceWorkSection {...after} summary={summary()} includesOrders />)
+    const region = screen.getByRole("region", { name: "Trabajos de mantención" })
+    expect(region.textContent).not.toContain("cuentan los formularios")
+    expect(region.textContent).toContain("Las OT cuentan cuando entran a taller.")
+    expect(screen.getByTestId("chart-type").getAttribute("data-source")).not.toMatch(/formularios/)
+  })
+
+  it("un período que llega a noviembre sí trae la nota del corte", () => {
+    render(<MaintenanceWorkSection {...common} from="2026-11-15" to="2026-12-10" summary={summary()} includesOrders />)
+    expect(screen.getByRole("region", { name: "Trabajos de mantención" }).textContent).toContain("Hasta el 30-11-2026 cuentan los formularios")
+  })
+
   it("omite del subtítulo las fuentes en cero, y sin OT visibles no nombra las OT", () => {
     const { rerender } = render(<MaintenanceWorkSection {...common} summary={summary({ bySource: { historial: 10, ot: 0, registro: 0 } })} includesOrders />)
     expect(screen.getByText("10 del historial")).toBeTruthy()
@@ -240,6 +255,23 @@ describe("Pautas y hallazgos de formularios", () => {
       render(<FormsIndicatorsSection {...common} compliance={{ checks: 0, withCompliance: 0, averagePercent: null, countedUntil: null }} findings={null} />)
       expect(screen.getByRole("region", { name: "Pautas y hallazgos de formularios" }).textContent).toContain("No se pudo calcular")
     })
+  })
+})
+
+describe("Pautas y hallazgos de formularios: período desde el corte (SIM-PAN-2)", () => {
+  const after = { ...common, from: "2026-12-01", to: "2026-12-31" }
+
+  it("sin hallazgos importados la sección no se dibuja: ni «Sin dato» ni una línea", () => {
+    const { container } = render(<FormsIndicatorsSection {...after} compliance={null} findings={findings({ total: 0, withoutWork: 0, withWork: 0, inWindow: 0, unlinked: 0 })} />)
+    expect(container.textContent).toBe("")
+  })
+
+  it("con hallazgos importados queda sólo su cifra, sin el checklist de pauta ni un «Sin dato» huérfano", () => {
+    render(<FormsIndicatorsSection {...after} compliance={null} findings={findings()} />)
+    const region = screen.getByRole("region", { name: "Pautas y hallazgos de formularios" })
+    expect(region.textContent).toContain("Hallazgos «mal estado» sin trabajo")
+    expect(region.textContent).not.toContain("Checklist de pauta")
+    expect(region.textContent).not.toContain("Sin dato")
   })
 })
 

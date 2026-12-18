@@ -53,6 +53,20 @@ describe("informe del Panel de mantención (PDF)", () => {
     expect(screen.getByRole("main").hasAttribute("data-print-ready")).toBe(true)
   })
 
+  // SIM-PAN-2: un período entero desde el corte no habla de formularios ni lleva su checklist.
+  it("un período entero desde el corte no trae el checklist de formularios, su sección sin hallazgos ni la fuente de formularios", async () => {
+    const { InformeDocument } = await import("./informe-document")
+    const base = report()
+    const after = { ...base.period, from: "2026-12-01", to: "2026-12-31" }
+    const noFindings = { days: 7, total: 0, withWork: 0, withoutWork: 0, inWindow: 0, unlinked: 0, byEquipment: [] }
+    render(<InformeDocument data={report({ period: after, compliance: null, findings: noFindings })} logoSrc="/chome_logo.svg" />)
+    expect(screen.queryByText(/Checklist de pauta/)).toBeNull()
+    expect(screen.queryByRole("heading", { name: "Pautas y hallazgos de formularios" })).toBeNull()
+    expect(screen.queryByText(/Hallazgos «mal estado»/)).toBeNull()
+    expect(screen.getByText(/Fuente: órdenes de trabajo no anuladas que entraron a taller y registros de la plataforma\./)).toBeTruthy()
+    expect(screen.queryByText(/historial importado de formularios/)).toBeNull()
+  })
+
   it("dice los «sin clasificar» aparte, «Sin pauta definida» como estado y el checklist rotulado", async () => {
     const { InformeDocument } = await import("./informe-document")
     render(<InformeDocument data={report()} logoSrc="/chome_logo.svg" />)

@@ -41,6 +41,7 @@ function hoyFixture(over: Partial<HoyPanelData> = {}): HoyPanelData {
     chartGranularity: "month",
     periodGranularity: "month",
     byFleet: true,
+    formsInPeriod: true,
     canViewOrders: true,
     series: [{ key: "2026-10", partial: false, created: 2, closed: 1, backlog: 1, repairOnly: 1, maintenanceOnly: 0, both: 1 }],
     byStatus: [{ status: "en_ejecucion", count: 2 }],
@@ -173,6 +174,15 @@ describe("buildHoyBoardTables: las hojas salen de los mismos datos que la pantal
     expect(resumen.rows).toContainEqual(["Período", "01-10-2026 al 31-10-2026"])
     expect(resumen.rows).toContainEqual(["Vencen en 7 días", 3])
     expect(resumen.rows).toContainEqual(["Mantenciones del período", 1])
+  })
+
+  // SIM-PAN-2: un período entero desde el corte sin hallazgos importados no lleva la cifra de formularios, como la pantalla.
+  it("el Resumen omite los hallazgos de formularios si el período es posterior al corte y no hay ninguno", () => {
+    const none = { days: 7, total: 0, withWork: 0, withoutWork: 0, inWindow: 0, unlinked: 0, byEquipment: [] } as unknown as HoyPanelData["findings"]
+    const rowsOf = (over: Partial<HoyPanelData>) => buildHoyBoardTables(hoyFixture(over), labels)[0]!.rows.map((row) => row[0])
+    expect(rowsOf({ formsInPeriod: false, findings: none })).not.toContain("Hallazgos «mal estado» sin trabajo")
+    expect(rowsOf({ formsInPeriod: true, findings: none })).toContain("Hallazgos «mal estado» sin trabajo")
+    expect(rowsOf({ formsInPeriod: false })).toContain("Hallazgos «mal estado» sin trabajo")
   })
 
   it("con un equipo elegido (sin flota) no sale ninguna hoja de flota ni de reportes, aunque los datos vengan", () => {

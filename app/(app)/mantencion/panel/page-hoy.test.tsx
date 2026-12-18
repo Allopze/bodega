@@ -7,7 +7,7 @@ import { PanelToday } from "@/components/mantencion/jefatura/panel/panel-today"
 import { WorkOrdersSection } from "./indicators-sections"
 import { Callout } from "@/components/ui/callout"
 import { DegradedDataBanner } from "@/components/ui/degraded-data-banner"
-import { MaintenanceWorkSection } from "./trinorma-sections"
+import { FormsIndicatorsSection, MaintenanceWorkSection } from "./trinorma-sections"
 import { resolveHoyScope } from "./hoy-tab"
 import { collectElements, findElement, page } from "./panel-test-support"
 
@@ -230,6 +230,27 @@ describe("/mantencion/panel · franja «Hoy» y gráficos", () => {
     expect(findElement(await page({ faena: "ws-2" }), PanelToday)!.props.worksiteId).toBe("ws-2")
     expect(unassigned).toHaveBeenLastCalledWith(expect.anything(), "ws-2")
     expect(findElement(await page({ faena: "otra" }), PanelToday)!.props.worksiteId).toBeNull()
+  })
+})
+
+// SIM-PAN-2: los formularios dejaron de contar el 01-12-2026; un período entero posterior no consulta su cumplimiento.
+describe("/mantencion/panel · corte de los formularios (SIM-PAN-2)", () => {
+  it("un período entero desde el corte no pide el cumplimiento de formularios, pero sí los hallazgos importados", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2027-01-15T15:00:00Z"))
+    work.compliance.mockClear()
+    work.findings.mockClear()
+    const tree = await page({ desde: "2026-12-01", hasta: "2026-12-31" })
+    expect(work.compliance).not.toHaveBeenCalled()
+    expect(work.findings).toHaveBeenCalledTimes(1)
+    // Sin hallazgos importados la sección no sobra como bloque de «Sin dato»: la pantalla la deja en null.
+    expect(findElement(tree, FormsIndicatorsSection)!.props.compliance).toBeNull()
+  })
+
+  it("un período que incluye noviembre sí pide el cumplimiento", async () => {
+    work.compliance.mockClear()
+    await page({ desde: "2026-11-01", hasta: "2026-11-10" })
+    expect(work.compliance).toHaveBeenCalledTimes(1)
   })
 })
 
