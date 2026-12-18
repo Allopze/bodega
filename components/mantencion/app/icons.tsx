@@ -18,7 +18,12 @@ export const IconChevronLeft = () => <Icon size={16}><path d="M15 18l-6-6 6-6" /
 export const IconChevronDown = () => <Icon size={18}><path d="M6 9l6 6 6-6" /></Icon>
 export const IconChevronUp = () => <Icon size={18}><path d="M6 15l6-6 6 6" /></Icon>
 export const IconCheck = ({ size = 16 }: { size?: number }) => <Icon size={size} stroke={3}><path d="M20 6L9 17l-5-5" /></Icon>
-export const IconCheckBig = () => <Icon size={44} stroke={3}><path d="M20 6L9 17l-5-5" /></Icon>
+/**
+ * El check grande de «Registro guardado». `pathLength={1}` normaliza el trazo para que el CSS lo dibuje con
+ * `stroke-dasharray`/`stroke-dashoffset` sin conocer su largo real (`.chk` en mant-screens.css). Mismo check que `IconCheck`, pero
+ * con el trazo en el otro sentido: se dibuja desde el tramo corto de la izquierda hacia arriba a la derecha, como se escribe un check.
+ */
+export const IconCheckBig = () => <Icon size={44} stroke={3}><path className="chk" pathLength={1} d="M4 12l5 5L20 6" /></Icon>
 export const IconClockBig = () => <Icon size={44} stroke={2.4}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></Icon>
 export const IconWifi = () => <Icon><path d="M5 12.5a10 10 0 0 1 14 0" /><path d="M8.5 16a5 5 0 0 1 7 0" /><path d="M12 20h.01" /></Icon>
 export const IconWifiOff = ({ size = 14 }: { size?: number }) => <Icon size={size} stroke={2.2}><path d="M2 2l20 20" /><path d="M8.5 16.5a5 5 0 0 1 7 0" /><path d="M12 20h.01" /></Icon>

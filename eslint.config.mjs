@@ -24,7 +24,7 @@ const restrictedImportsRule = builtinRules.get("no-restricted-imports");
 const MOTION_IMPORT_RESTRICTION = {
   regex: "^(motion|framer-motion)(/.*)?$",
   message:
-    "[motion] Motion sólo se usa en la app del mecánico (components/mantencion/app). En el resto, anima con CSS y los tokens --duration-*/--ease-* (DESIGN.md § Motion).",
+    "[motion] Sin librerías de animación por JS: anima con CSS y los tokens --duration-*/--ease-*, o con Element.animate y MOTION_MS de @/lib/motion (DESIGN.md § Motion).",
 };
 const AUTO_ANIMATE_IMPORT_RESTRICTION = {
   regex: "^@formkit/auto-animate(/.*)?$",
@@ -677,20 +677,15 @@ const eslintConfig = defineConfig([
       ],
     },
   },
-  // ── Movimiento: cada librería en su sitio (DESIGN.md § Motion) ─────────────
-  // Motion sólo en la app del mecánico (hojas que se cierran arrastrando). AutoAnimate sólo
-  // a través de `useListMotion`, que fija la duración y la curva de los tokens. En el resto
-  // de la plataforma el movimiento es CSS (tokens `--duration-*`, `tw-animate-css`).
+  // ── Movimiento: CSS y tokens, sin librerías de animación (DESIGN.md § Motion) ──
+  // Motion/framer-motion no se usa (se probó en la app del mecánico: ~60 kB por un gesto).
+  // AutoAnimate sólo a través de `useListMotion`, que fija la duración y la curva de los tokens.
   {
     files: ["app/**/*.{ts,tsx}", "components/**/*.{ts,tsx}", "lib/**/*.{ts,tsx}"],
-    ignores: ["components/mantencion/app/**", "lib/hooks/use-list-motion.ts"],
+    ignores: ["lib/hooks/use-list-motion.ts"],
     rules: {
       "local/motion-imports": ["error", { patterns: [MOTION_IMPORT_RESTRICTION, AUTO_ANIMATE_IMPORT_RESTRICTION] }],
     },
-  },
-  {
-    files: ["components/mantencion/app/**/*.{ts,tsx}"],
-    rules: { "local/motion-imports": ["error", { patterns: [AUTO_ANIMATE_IMPORT_RESTRICTION] }] },
   },
   {
     files: ["lib/hooks/use-list-motion.ts"],

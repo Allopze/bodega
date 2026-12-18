@@ -16,6 +16,19 @@ function CameraInput({ label, onFile, disabled }: { label: string; onFile: (file
   return <input className="sr" type="file" accept="image/*" capture="environment" aria-label={label} onChange={change} disabled={disabled} />
 }
 
+/**
+ * Vista previa de una foto local: nace transparente (`.ph.wait`) y se funde al terminar de cargar, en vez de aparecer de golpe.
+ * También se revela si la carga falla, para que el alt y el ícono de imagen rota no queden invisibles. Con otra URL (repetir foto)
+ * `key` la remonta y vuelve a fundirse: es la señal de que la foto cambió.
+ */
+function PhotoImg({ url, alt }: { url: string; alt: string }) {
+  const [shown, setShown] = useState(false)
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- vista previa de un Blob local (blob:), no pasa por el optimizador
+    <img className={shown ? "ph" : "ph wait"} src={url} alt={alt} onLoad={() => setShown(true)} onError={() => setShown(true)} />
+  )
+}
+
 /** Cuánto dura el «Deshacer» de «Quitar» (UI-APP-31). */
 export const UNDO_REMOVE_MS = 5_000
 
@@ -97,8 +110,7 @@ export function PhotoSlot({ number, label, photoId, context, error, onChange }: 
         </div>
       ) : photoId ? (
         <>
-          {/* eslint-disable-next-line @next/next/no-img-element -- vista previa de un Blob local (blob:), no pasa por el optimizador */}
-          {url ? <img className="ph" src={url} alt={`Foto: ${label}`} /> : <div className="ph" style={{ minHeight: 120 }} />}
+          {url ? <PhotoImg key={url} url={url} alt={`Foto: ${label}`} /> : <div className="ph" style={{ minHeight: 120 }} />}
           <div className="phrow">
             <label className="btns" style={{ cursor: "pointer" }}>
               {busy ? "Guardando…" : "Repetir foto"}
@@ -123,8 +135,7 @@ function Thumb({ photoId, index, onRemove }: { photoId: string; index: number; o
   const url = usePhotoUrl(photoId)
   return (
     <div className="thumb">
-      {/* eslint-disable-next-line @next/next/no-img-element -- vista previa de un Blob local (blob:), no pasa por el optimizador */}
-      {url ? <img className="ph" src={url} alt={`Foto ${index + 1} del trabajo`} /> : <div className="ph" style={{ minHeight: 120 }} />}
+      {url ? <PhotoImg key={url} url={url} alt={`Foto ${index + 1} del trabajo`} /> : <div className="ph" style={{ minHeight: 120 }} />}
       <button type="button" onClick={() => onRemove(photoId)} aria-label={`Quitar foto ${index + 1}`}><IconClose /></button>
     </div>
   )

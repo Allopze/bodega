@@ -52,6 +52,11 @@ export function FlowScreen({ initial, onExit, onSigned, clockAheadMs = null }: {
 
   const steps = stepsFor(draft.kind)
   const name = steps[draft.step] ?? "equipo"
+  // Hacia dónde fue el último cambio de paso: el contenido entra desde ese lado (`.stepin.fwd` / `.stepin.back`). Al abrir el
+  // registro no hay cambio todavía y no se anima. Se calcula al renderizar el paso nuevo (derivado del paso anterior, patrón de la
+  // documentación de React), no en un efecto: así la clase llega en el mismo fotograma en que el contenido nuevo aparece.
+  const [stepMotion, setStepMotion] = useState<{ step: number; dir: "fwd" | "back" | null }>({ step: draft.step, dir: null })
+  if (stepMotion.step !== draft.step) setStepMotion({ step: draft.step, dir: draft.step > stepMotion.step ? "fwd" : "back" })
   const row = useMemo(() => rows.find((entry) => entry.eq.id === draft.vehicleId) ?? null, [rows, draft.vehicleId])
   const catalog = stored?.catalog ?? null
   const canAdjustMilestone = catalog?.user.canAdjustMilestone === true
@@ -263,14 +268,17 @@ export function FlowScreen({ initial, onExit, onSigned, clockAheadMs = null }: {
       </div>
       {name === "pauta" && row ? <PautaStatus draft={draft} row={row} /> : null}
       <div className="body" id="flow-body" ref={bodyRef}>
-        {name === "equipo" ? <StepEquipo draft={draft} dispatch={dispatch} /> : !row ? (
-          <p className="hint">Este equipo ya no está en la lista del teléfono. Usa el botón de abajo para elegir otro.</p>
-        ) : name === "lectura" ? (
-          <StepLectura draft={draft} dispatch={dispatch} row={row} canAdjustMilestone={canAdjustMilestone} pautas={pautas} onChangeEquipment={draft.workOrderId ? undefined : () => dispatch({ type: "goStep", step: 0, backToReview: false })} onConfirm={confirmAnd} />
-        ) : name === "pauta" ? <StepPauta draft={draft} dispatch={dispatch} />
-          : name === "fotos" ? <StepFotos draft={draft} dispatch={dispatch} row={row} deviceId={deviceId} />
-            : name === "trabajo" ? <StepTrabajo draft={draft} dispatch={dispatch} row={row} />
-              : <StepRevisar draft={draft} row={row} onChange={(step) => dispatch({ type: "goStep", step, backToReview: true })} />}
+        {/* `key` por paso: cada paso es un contenido nuevo que entra, aunque dos pasos vecinos compartan componente. */}
+        <div key={draft.step} className={stepMotion.dir ? `stepin ${stepMotion.dir}` : "stepin"}>
+          {name === "equipo" ? <StepEquipo draft={draft} dispatch={dispatch} /> : !row ? (
+            <p className="hint">Este equipo ya no está en la lista del teléfono. Usa el botón de abajo para elegir otro.</p>
+          ) : name === "lectura" ? (
+            <StepLectura draft={draft} dispatch={dispatch} row={row} canAdjustMilestone={canAdjustMilestone} pautas={pautas} onChangeEquipment={draft.workOrderId ? undefined : () => dispatch({ type: "goStep", step: 0, backToReview: false })} onConfirm={confirmAnd} />
+          ) : name === "pauta" ? <StepPauta draft={draft} dispatch={dispatch} />
+            : name === "fotos" ? <StepFotos draft={draft} dispatch={dispatch} row={row} deviceId={deviceId} />
+              : name === "trabajo" ? <StepTrabajo draft={draft} dispatch={dispatch} row={row} />
+                : <StepRevisar draft={draft} row={row} onChange={(step) => dispatch({ type: "goStep", step, backToReview: true })} />}
+        </div>
       </div>
       <div className="foot" id="foot">
         <FieldError message={notice ?? undefined} />
