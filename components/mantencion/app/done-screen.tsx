@@ -54,7 +54,7 @@ export function DoneScreen({ itemId, onHome, onStartOther }: {
           ? "Está guardado en el teléfono. Entra de nuevo desde el inicio para enviarlo."
           : retrying && online
             ? SYNC_DETAIL.retrying
-            : "Está guardado en el teléfono. Se enviará solo cuando vuelva la señal."
+            : SYNC_DETAIL.pending
 
   return (
     <div className="scr">
@@ -63,7 +63,7 @@ export function DoneScreen({ itemId, onHome, onStartOther }: {
         <h1 className="h2">Registro guardado</h1>
         <div className="mono nw" style={{ fontSize: 15, fontWeight: 600 }}>{item.folio ?? "Folio pendiente"} · {summary.equipmentCode}</div>
         <p role="status">{message}</p>
-        {item.payload.workOrderId ? <p className="hint">Quedó enlazado a {linkedOt?.folio ?? "la orden de trabajo"}. Cuando termines todo, ciérrala desde «Órdenes de trabajo».</p> : null}
+        {item.payload.workOrderId ? <p className="hint">Quedó enlazado a {linkedOt?.folio ?? "la orden de trabajo"}. Cuando termines, registra la salida de taller desde la orden.</p> : null}
         {item.warnings.map((warning) => <p key={warning.code + (warning.recordId ?? "")} className="hint">{warning.message}</p>)}
       </div>
       <div className="foot" style={{ display: "flex", flexDirection: "column", gap: 8 }}>

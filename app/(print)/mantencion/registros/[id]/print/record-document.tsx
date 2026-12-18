@@ -45,13 +45,11 @@ export function RecordDocument({ detail, logoSrc }: { detail: RecordDetail; logo
 
       <section>
         <h2>Equipo</h2>
+        {/* Código, patente y faena ya están en el encabezado; aquí sólo lo que la ficha decía al firmar (SIM-IMP-1). */}
         <dl className="grid">
-          <Item label="Código" value={equipment.code} />
-          <Item label="Patente" value={plate} />
           <Item label="Tipo" value={equipment.type} />
           <Item label="Marca y modelo" value={[equipment.brand, equipment.model].filter(Boolean).join(" ") || "—"} />
           <Item label="Año" value={equipment.year ? String(equipment.year) : "—"} />
-          <Item label="Faena" value={detail.worksiteName} />
         </dl>
       </section>
 
@@ -66,8 +64,8 @@ export function RecordDocument({ detail, logoSrc }: { detail: RecordDetail; logo
             mono
           />
           <Item label="Hecho por" value={detail.executorName} />
-          <Item label="Registrado por" value={detail.registeredByName} />
-          {/* Como en pantalla: «Autoría» sólo cuando otra persona hizo o firmó el trabajo; si lo hizo quien lo firma, repetiría el nombre (UI-IMP-4). */}
+          {/* «Registrado por» y «Autoría» sólo cuando otra persona hizo o firmó el trabajo; si lo hizo quien lo firma, repetirían el nombre (UI-IMP-4, SIM-IMP-1). */}
+          {detail.executorKind !== "yo" && <Item label="Registrado por" value={detail.registeredByName} />}
           {detail.executorKind !== "yo" && (
             <Item label="Autoría" value={executorText({ executorKind: detail.executorKind, registeredByName: detail.registeredByName, executorName: detail.executorName })} />
           )}
@@ -149,9 +147,8 @@ export function RecordDocument({ detail, logoSrc }: { detail: RecordDetail; logo
         <div className="sigs">
           <div className="sig">
             <div className="label">Mecánico</div>
+            {/* Cuándo se firmó y se recibió ya está en «Datos del registro»: aquí sólo quién (SIM-IMP-1). */}
             <div className="who">{detail.registeredByName}</div>
-            <div>Firmado con su cuenta el {formatDateTime(detail.signedAt)}.</div>
-            <div>Recibido en la plataforma el {formatDateTime(detail.receivedAt)}.</div>
           </div>
           <div className="sig pending">
             <div className="label">Firma jefatura</div>

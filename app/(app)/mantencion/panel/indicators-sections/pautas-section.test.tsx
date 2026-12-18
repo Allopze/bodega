@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen, within } from "@testing-library/react"
+import { cleanup, render, screen, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 // Los gráficos de recharts se sustituyen: aquí se mira la estructura de las secciones (tira de cifras,
@@ -40,17 +40,14 @@ describe("PautasSection", () => {
     pautas: { counts: counts({ vencida: 2, proxima: 1, al_dia: 5, sin_lecturas: 2, sin_pauta: 3, baja: 1 }), total: 14, inWorkshop: 1, inWorkshopByOrder: 1, dueIn7Days: 0 },
     records: { points: [{ key: "2026-11", preventive: 3, corrective: 1, partial: true }], preventive: 3, preventivePrevious: 2 },
     outOfService: { points: [{ key: "2026-11", days: 4.5, partial: true }], total: 4.5, totalPrevious: 3 },
-    ranking: [{ vehicleId: "v1", code: "KA-1", plate: "AAAA-01", count: 3 }, { vehicleId: "v2", code: "KA-2", plate: "AAAA-02", count: 2 }],
   }
 
-  it("dos cifras con enlace en la tira; el % de pautas al día sale de al día sobre los equipos con pauta", () => {
-    const { container } = render(<PautasSection {...common} {...base} showRanking />)
+  it("dos cifras en la tira (sin el % de pautas al día, que vive en Planificación) y las barras de estado llevan a Planificación", () => {
+    const { container } = render(<PautasSection {...common} {...base} canViewOrders />)
     const region = screen.getByRole("region", { name: "Pautas y disponibilidad" })
     expect(container.querySelectorAll("[data-kpi-card]")).toHaveLength(0)
-    const stat = within(region).getByRole("link", { name: /Equipos con la pauta al día/ })
-    // 5 / (2 + 1 + 5 + 2) = 50 %: la cifra lleva a los equipos «al día» (PAN-6), no a su complemento (vencidas).
-    expect(stat.textContent).toContain("50%")
-    expect(stat.getAttribute("href")).toBe("/mantencion/equipos?estado=al_dia")
+    // SIM-PAN-3: «Equipos con la pauta al día» ya no se repite aquí: el estado se mide en una sola pestaña.
+    expect(within(region).queryByText(/Equipos con la pauta al día/)).toBeNull()
     const preventivos = within(region).getByRole("link", { name: /Registros preventivos/ })
     expect(preventivos.getAttribute("href")).toContain("tipo=P")
     // 3 vs 2: +50 %.
@@ -59,59 +56,59 @@ describe("PautasSection", () => {
     expect(within(region).queryByRole("link", { name: /Días detenidos/ })).toBeNull()
     expect(region.textContent).toContain("+50 % vs. período anterior")
     for (const id of ["chart-records", "chart-days"]) expect(screen.getByTestId(id)).toBeTruthy()
-    // Las pautas de hoy y el ranking son gráficos de barras, no franjas ni listas.
+    // Las pautas de hoy son un gráfico de barras y cada barra lleva a Planificación con su estado.
     const pautas = within(region).getByRole("img", { name: /^Equipos por estado de pauta hoy/ })
     expect(pautas.getAttribute("data-order")).toBe("input")
-    expect(within(pautas).getByRole("link", { name: "Vencida" }).getAttribute("href")).toBe("/mantencion/equipos?estado=vencida")
-    const ranking = within(region).getByRole("img", { name: /^Equipos con más órdenes de trabajo de reparación/ })
-    expect(ranking.getAttribute("data-order")).toBe("desc")
-    expect(within(ranking).getByRole("link", { name: "KA-1 · AAAA-01" }).getAttribute("href")).toBe("/flota/v1/mantencion")
+    expect(within(pautas).getByRole("link", { name: "Vencida" }).getAttribute("href")).toBe("/mantencion/panel?pestana=planificacion&estado=vencida")
+    expect(within(pautas).getByRole("link", { name: "Próxima" }).getAttribute("href")).toBe("/mantencion/panel?pestana=planificacion&estado=proxima")
+    expect(within(pautas).getByRole("link", { name: "Al día" }).getAttribute("href")).toBe("/mantencion/panel?pestana=planificacion&estado=al_dia")
+    // Planificación junta los tres «sin dato» en un solo estado.
+    expect(within(pautas).getByRole("link", { name: "Sin lecturas" }).getAttribute("href")).toBe("/mantencion/panel?pestana=planificacion&estado=sin_dato")
+    expect(within(pautas).getByRole("link", { name: "Sin pauta" }).getAttribute("href")).toBe("/mantencion/panel?pestana=planificacion&estado=sin_dato")
+    // El ranking «Equipos con más OT de reparación» ya no está: «Equipos con más correctivas» dice lo mismo (SIM-PAN-3).
+    expect(within(region).queryByRole("img", { name: /^Equipos con más órdenes de trabajo de reparación/ })).toBeNull()
+    expect(region.textContent).not.toContain("OT de reparación")
     expect(region.textContent).toContain("Sin pauta")
     expect(region.textContent).not.toMatch(/sin_pauta|sin_lecturas/)
   })
 
   // R3 (tercera tanda): dos medidas de días con nombres parecidos. Cada rótulo dice qué cuenta y de dónde sale.
   it("«Días detenidos, por equipo» dice que cuenta días-equipo según el estado de cada equipo", () => {
-    render(<PautasSection {...common} {...base} showRanking />)
+    render(<PautasSection {...common} {...base} canViewOrders />)
     const region = screen.getByRole("region", { name: "Pautas y disponibilidad" })
     expect(within(region).getByText("Días detenidos, por equipo")).toBeTruthy()
     expect(region.textContent).toContain("Días-equipo en mantención o reparación, según el estado de cada equipo")
   })
 
-  it("PAN-6: con faena, «Equipos con la pauta al día» lleva a los al día de esa faena", () => {
-    render(<PautasSection {...common} {...base} worksiteId="ws-1" showRanking />)
-    expect(screen.getByRole("link", { name: /Equipos con la pauta al día/ }).getAttribute("href")).toBe("/mantencion/equipos?faena=ws-1&estado=al_dia")
+  it("con faena elegida, la barra lleva a Planificación con esa faena", () => {
+    render(<PautasSection {...common} {...base} worksiteId="ws-1" canViewOrders />)
+    const chart = screen.getByRole("img", { name: /^Equipos por estado de pauta hoy/ })
+    expect(within(chart).getByRole("link", { name: "Al día" }).getAttribute("href")).toBe("/mantencion/panel?pestana=planificacion&estado=al_dia&faena=ws-1")
   })
 
   it("PANN-18: el gráfico omite los estados en 0, pero «Ver datos» los conserva con su 0", () => {
-    render(<PautasSection {...common} {...base} showRanking />)
+    render(<PautasSection {...common} {...base} canViewOrders />)
     const region = screen.getByRole("region", { name: "Pautas y disponibilidad" })
     const chart = within(region).getByRole("img", { name: /^Equipos por estado de pauta hoy/ })
-    expect([...chart.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["Vencida: 2", "Próxima: 1", "Al día: 5", "Sin lecturas: 2", "Sin pauta definida: 3"])
+    expect([...chart.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["Vencida: 2", "Próxima: 1", "Al día: 5", "Sin lecturas: 2", "Sin pauta: 3"])
     expect(within(chart).queryByText(/Sin preventiva/)).toBeNull()
     const table = within(region).getByRole("table", { name: "Estado de las pautas hoy" })
     expect(within(table).getByRole("row", { name: /Sin información de preventiva\s*0/ })).toBeTruthy()
   })
 
-  it("«Sin información de preventiva» sale en el gráfico, en su tabla y en el texto de cobertura, no como al día", () => {
-    render(<PautasSection {...common} {...base} pautas={{ ...base.pautas, counts: counts({ vencida: 1, al_dia: 4, sin_preventiva: 3, sin_pauta: 1 }) }} showRanking />)
+  it("«Sin información de preventiva» sale en el gráfico y en su tabla, no como al día", () => {
+    render(<PautasSection {...common} {...base} pautas={{ ...base.pautas, counts: counts({ vencida: 1, al_dia: 4, sin_preventiva: 3, sin_pauta: 1 }) }} canViewOrders />)
     const region = screen.getByRole("region", { name: "Pautas y disponibilidad" })
     const chart = within(region).getByRole("img", { name: /^Equipos por estado de pauta hoy/ })
     // En el eje va corto («Sin preventiva»: el largo no cabe en 22 caracteres) y el nombre completo, en el detalle.
     const bar = within(chart).getByRole("link", { name: "Sin preventiva" })
-    expect(bar.getAttribute("href")).toBe("/mantencion/equipos?estado=sin_preventiva")
+    expect(bar.getAttribute("href")).toBe("/mantencion/panel?pestana=planificacion&estado=sin_dato")
     expect(bar.getAttribute("data-detail")).toBe("Sin información de preventiva")
-    const stat = within(region).getByRole("link", { name: /Equipos con la pauta al día/ })
-    // UI-PAN-34: la cifra dice sólo «N de M con pauta»; «sin información de preventiva» vive en el gráfico.
-    expect(stat.textContent).toContain("4 de 8 con pauta · hoy")
-    expect(stat.textContent).not.toMatch(/sin información de preventiva/)
-    // 4 al día sobre 1 + 4 + 3 con pauta = 50 %: los sin información cuentan en el total, no como al día.
-    expect(stat.textContent).toContain("50%")
     expect(region.textContent).not.toMatch(/sin_preventiva/)
   })
 
   it("las preventivas declaradas se cuentan bajo el % al día y se listan con su respaldo y su origen", () => {
-    render(<PautasSection {...common} {...base} pautas={{ ...base.pautas, declaredPreventives: [{ vehicleId: "v-9", code: "KA-9", plate: "ZZZZ-09", state: "al_dia" as const, date: "2026-03-10", reading: 60_000, intervalValue: 20_000, evidence: "OT-1234" }] }} showRanking />)
+    render(<PautasSection {...common} {...base} pautas={{ ...base.pautas, declaredPreventives: [{ vehicleId: "v-9", code: "KA-9", plate: "ZZZZ-09", state: "al_dia" as const, date: "2026-03-10", reading: 60_000, intervalValue: 20_000, evidence: "OT-1234" }] }} canViewOrders />)
     const region = screen.getByRole("region", { name: "Pautas y disponibilidad" })
     // La declarada se dice una vez, en la nota bajo el gráfico (UI-PAN-34), no en la cifra.
     expect(within(region).getByText(/1 equipo con la preventiva declarada, anterior a la plataforma/)).toBeTruthy()
@@ -122,36 +119,13 @@ describe("PautasSection", () => {
   })
 
   it("sin preventivas declaradas no hay línea ni tabla", () => {
-    render(<PautasSection {...common} {...base} showRanking />)
+    render(<PautasSection {...common} {...base} canViewOrders />)
     expect(screen.queryByRole("table", { name: "Preventivas declaradas" })).toBeNull()
     expect(screen.queryByText(/preventiva declarada/)).toBeNull()
   })
 
-  it("con empate en la cima no hay un «equipo con más»: se dice cuántos empatan", () => {
-    render(
-      <PautasSection
-        {...common}
-        {...base}
-        ranking={[{ vehicleId: "v1", code: "KA-1", plate: "AAAA-01", count: 2 }, { vehicleId: "v2", code: "KA-2", plate: "AAAA-02", count: 2 }, { vehicleId: "v3", code: "KA-3", plate: "AAAA-03", count: 2 }]}
-        showRanking
-      />,
-    )
-    expect(screen.getByText("3 equipos empatan con 2 OT de reparación en el período")).toBeTruthy()
-    expect(screen.queryByText(/el equipo con más/)).toBeNull()
-  })
-
-  // R3 (crítica 2026-12-01): un solo equipo no dibuja una barra aislada; la cifra va en el titular y queda su ficha.
-  it("con un solo equipo en el ranking, el titular dice la cifra y no hay barra", () => {
-    render(<PautasSection {...common} {...base} ranking={[{ vehicleId: "v1", code: "KA-1", plate: "AAAA-01", count: 3 }]} showRanking />)
-    expect(screen.queryByRole("img", { name: /^Equipos con más órdenes de trabajo de reparación/ })).toBeNull()
-    expect(screen.getByText(/OT de reparación en KA-1, el único equipo con 2 o más en el período/)).toBeTruthy()
-    expect(screen.getByRole("link", { name: "Ver la ficha de KA-1" }).getAttribute("href")).toBe("/flota/v1/mantencion")
-  })
-
-  it("sin equipos repetidos (ranking vacío) no se pinta la celda del ranking", () => {
-    render(<PautasSection {...common} {...base} ranking={[]} showRanking />)
-    expect(screen.queryByText("Equipos con más OT de reparación")).toBeNull()
-    // Con tres gráficos «one» la fila a 2 columnas quedaría coja: `layoutChartGrid` ensancha uno para cerrarla.
+  it("con tres gráficos la fila a 2 columnas no queda coja: `layoutChartGrid` ensancha uno", () => {
+    render(<PautasSection {...common} {...base} canViewOrders />)
     const cells = [
       screen.getByTestId("chart-records"),
       screen.getByRole("heading", { name: "Estado de las pautas hoy" }),
@@ -161,10 +135,12 @@ describe("PautasSection", () => {
     expect(cells.filter((cell) => cell?.className.includes("xl:col-span-2")).length).toBe(1)
   })
 
-  it("quien no ve OT no recibe el ranking, que sale de las órdenes", () => {
-    render(<PautasSection {...common} {...base} ranking={null} showRanking={false} />)
-    expect(screen.queryByText("Equipos con más OT de reparación")).toBeNull()
-    expect(screen.queryByRole("link", { name: "Órdenes de trabajo" })).toBeNull()
+  it("quien no ve OT no recibe el enlace a las órdenes abiertas", () => {
+    render(<PautasSection {...common} {...base} canViewOrders={false} />)
+    expect(screen.queryByRole("link", { name: "Ver órdenes abiertas" })).toBeNull()
+    cleanup()
+    render(<PautasSection {...common} {...base} canViewOrders />)
+    expect(screen.getByRole("link", { name: "Ver órdenes abiertas" })).toBeTruthy()
   })
 
   it("sin equipos, registros ni detenciones muestra un solo vacío con su enlace a Equipos", () => {
@@ -174,18 +150,12 @@ describe("PautasSection", () => {
         pautas={{ counts: counts(), total: 0, inWorkshop: 0, inWorkshopByOrder: 0, dueIn7Days: 0 }}
         records={{ points: [{ key: "2026-11", preventive: 0, corrective: 0, partial: true }], preventive: 0, preventivePrevious: 0 }}
         outOfService={{ points: [{ key: "2026-11", days: 0, partial: true }], total: 0, totalPrevious: 0 }}
-        ranking={[]}
-        showRanking
+        canViewOrders
       />,
     )
     expect(container.querySelectorAll("[data-kpi-card]")).toHaveLength(0)
     expect(screen.queryByRole("link", { name: /Equipos con la pauta al día/ })).toBeNull()
     expect(screen.getByRole("heading", { name: "Aún no hay equipos con pauta en el módulo" })).toBeTruthy()
     expect(within(screen.getByRole("region", { name: "Pautas y disponibilidad" })).getByRole("link", { name: /Ir a Equipos/ }).getAttribute("href")).toBe("/mantencion/equipos")
-  })
-
-  it("sin equipos con pauta el porcentaje no se inventa: la cifra dice qué falta", () => {
-    render(<PautasSection {...common} {...base} pautas={{ counts: counts({ sin_pauta: 4 }), total: 4, inWorkshop: 0, inWorkshopByOrder: 0, dueIn7Days: 0 }} showRanking />)
-    expect(screen.getByText("Aún no hay equipos con pauta")).toBeTruthy()
   })
 })

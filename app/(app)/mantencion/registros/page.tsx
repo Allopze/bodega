@@ -187,8 +187,9 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
     <PageContainer>
       <PageHeader
         title="Registros firmados"
-        // Quien sólo ve lo propio no revisa ni anula: su descripción es la de su trabajo, no la de la jefatura (UIUX-234).
-        description={canReview ? "Revisa, observa o anula lo que firmaron los mecánicos." : "Lo que firmaste en la app, con su revisión."}
+        // Quien revisa no necesita una bajada que repita el título (SIM-TRV-3). Quien sólo ve lo propio no revisa ni anula: a él sí se le
+        // dice que son sus registros, no los de la jefatura (UIUX-234).
+        {...(canReview ? {} : { description: "Lo que firmaste en la app, con su revisión." })}
         breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Registros firmados" }]}
         actions={
           <>

@@ -1,9 +1,9 @@
-import type { ReactNode } from "react"
 import Link from "next/link"
 import { CheckCircle, Circle } from "@phosphor-icons/react/dist/ssr"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { DetailItem } from "@/components/ui/detail-item"
+import { EmptyState } from "@/components/ui/empty-state"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { MetaBadge, StateBadge } from "@/components/states/state-badge"
@@ -26,11 +26,6 @@ import { formatDate, formatDateTime, todayInChile } from "@/lib/utils"
 import { EstimateCell } from "./ot-table"
 
 const GRID = "grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3"
-
-/** Un paso del taller que aún no ocurre: se dice en texto, no con un hueco. */
-function Pending({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-[var(--color-text-muted)]">{children}</p>
-}
 
 // `nextStepText` vive en `ot-labels.ts` (UI-IMP-3): aquí se reexporta para quien ya lo importaba desde esta sección.
 export { nextStepText } from "./ot-labels"
@@ -161,7 +156,8 @@ export function OtHeaderSection({ detail, equipmentHref = null }: { detail: Work
         {detail.specialties.length > 0 && <DetailItem layout="stacked" label="Especialidades" value={specialtiesText(detail.specialties)} />}
         <DetailItem layout="stacked" label="Fecha de la orden" value={formatDate(detail.requestDate)} mono />
         <DetailItem layout="stacked" label="Solicitante" value={detail.requesterName} />
-        <DetailItem layout="stacked" label="Creada por" value={detail.requestedByName} />
+        {/* SIM-OT-2: «Creada por» sólo si no es quien la pidió, como en el impreso. */}
+        {detail.requestedByName !== detail.requesterName && <DetailItem layout="stacked" label="Creada por" value={detail.requestedByName} />}
         <DetailItem
           layout="stacked"
           label="Equipo"
@@ -174,7 +170,6 @@ export function OtHeaderSection({ detail, equipmentHref = null }: { detail: Work
             value={`${detail.assignedToName}${detail.assignedAt ? ` · desde ${formatDateTime(detail.assignedAt)}` : ""}`}
           />
         )}
-        <DetailItem layout="stacked" label="Faena que paga la orden" value={detail.worksiteName} />
         {detail.executionWorksiteName && <DetailItem layout="stacked" label="Faena de ejecución" value={detail.executionWorksiteName} />}
         {detail.laborHours != null && <DetailItem layout="stacked" label="Horas hombre" value={laborHoursText(detail.laborHours)} mono />}
         {detail.schedule && <DetailItem layout="stacked" label="Pauta y servicio" value={scheduleText(detail) ?? "—"} />}
@@ -432,11 +427,13 @@ export function OtPartsRequestsSection({
       )}
 
       {nothingYet && (
-        <Pending>
-          {partsNoteHref
-            ? "Sin compras ni consumos. Pide repuestos con una nota: jefatura los reserva de la bodega o los compra."
-            : "Sin compras ni consumos."}
-        </Pending>
+        <EmptyState
+          compact
+          align="start"
+          className="px-0 py-1"
+          title="Sin compras ni consumos."
+          description={partsNoteHref ? "Pide repuestos con una nota: jefatura los reserva de la bodega o los compra." : undefined}
+        />
       )}
 
       {hasConsumptions && (

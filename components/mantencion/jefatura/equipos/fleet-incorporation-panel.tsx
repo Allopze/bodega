@@ -25,6 +25,7 @@ import type { MantUnit } from "@/lib/mantencion/types"
 import { vehicleFichaHref } from "@/lib/routing/vehicle-ficha"
 import type { IncorporationCandidate, IncorporationResult } from "@/lib/services/mantencion/fleet-incorporation"
 import { incorporateFleetAction } from "@/app/(app)/mantencion/equipos/actions"
+import { INCORPORATE_FROM_FLEET_HINT } from "./incorporation-copy"
 
 /**
  * `brand` es el id de una marca de la lista o, si no es ninguno, el nombre de
@@ -84,7 +85,7 @@ function IncorporationRowFields({ variant, item, draft, canCreateBrands, brandOp
   )
   const unit = (
     <>
-      <OptionSelect aria-label={`Unidad de ${label}`} className={`${size} w-full`} options={UNIT_OPTIONS} value={draft.unit} onValueChange={onChangeUnit} />
+      <OptionSelect aria-label={`Se mide en (${label})`} className={`${size} w-full`} options={UNIT_OPTIONS} value={draft.unit} onValueChange={onChangeUnit} />
       {draft.unit !== item.unit && <p className="mt-1 text-xs text-[var(--color-text-muted)]">El tipo se mide en {unitName(item.unit)}.</p>}
     </>
   )
@@ -307,7 +308,7 @@ export function FleetIncorporationPanel({ candidates, brands, schedules, today, 
   const header = (
     <PageHeader
       title="Incorporar desde la flota"
-      description="Vehículos de la flota que aún no están en Mantención. Elige su marca, su unidad y su pauta: código, patente, tipo y faena se quedan como están en la flota."
+      description={INCORPORATE_FROM_FLEET_HINT}
       breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Equipos", href: "/mantencion/equipos" }, { label: "Incorporar desde la flota" }]}
       actions={candidates.length > 0 ? (
         <Button size="sm" onClick={submit} loading={op.pending} disabled={chosenCount === 0}>
@@ -323,7 +324,7 @@ export function FleetIncorporationPanel({ candidates, brands, schedules, today, 
         {header}
         <EmptyState
           title="Toda la flota de tus faenas ya está en Mantención"
-          description="Se agrega al crear un vehículo con odómetro u horómetro en Vehículos. Completa aquí marca y pauta."
+          description="Se agrega al crear un vehículo con odómetro u horómetro en Vehículos. Completa aquí marca, unidad y pauta."
           action={<Button asChild variant="secondary"><Link href="/mantencion/equipos">Ver los equipos</Link></Button>}
         />
       </>
@@ -356,7 +357,7 @@ export function FleetIncorporationPanel({ candidates, brands, schedules, today, 
                 options={brandOptions} value="" allowCustomValue={canCreateBrands} onChange={(value) => { if (value.trim()) applyToSelected({ brand: value }) }}
               />
               <OptionSelect
-                aria-label="Unidad para todos los marcados" className="h-11 w-full sm:h-9 sm:w-40" placeholder="Unidad para todos"
+                aria-label="Se mide en para todos los marcados" className="h-11 w-full sm:h-9 sm:w-44" placeholder="Se mide en (todos)"
                 options={UNIT_OPTIONS} value="" onValueChange={applyUnitToSelected}
               />
               {[...selectedUnits].map((unit) => (
@@ -433,7 +434,7 @@ export function FleetIncorporationPanel({ candidates, brands, schedules, today, 
                 <TableHead>Equipo</TableHead>
                 <TableHead>Faena</TableHead>
                 <TableHead className="min-w-44">Marca</TableHead>
-                <TableHead className="min-w-36">Unidad</TableHead>
+                <TableHead className="min-w-36">Se mide en</TableHead>
                 <TableHead className="min-w-52">Pauta</TableHead>
                 <TableHead className="min-w-36">Lectura actual</TableHead>
                 <TableHead className="min-w-40">Fecha de la lectura</TableHead>

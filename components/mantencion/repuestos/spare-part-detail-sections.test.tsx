@@ -9,7 +9,6 @@ import {
   priceSourceLabel,
   type SparePartLinkAccess,
 } from "./spare-part-detail-sections"
-import { PriceHistorySection } from "./price-history-section"
 import { SupplierPricesSection } from "./supplier-prices-section"
 
 const FULL_ACCESS: SparePartLinkAccess = {
@@ -34,14 +33,12 @@ describe("fichas de repuesto — secciones", () => {
   it("cada sección vacía dice qué significa y cómo se llena, en lenguaje de usuario", () => {
     render(
       <>
-        <SupplierPricesSection suppliers={[]} ordersHref="/compras" />
-        <PriceHistorySection history={[]} />
+        <SupplierPricesSection suppliers={[]} history={[]} ordersHref="/compras" />
         <PurchasedForSection usage={[]} access={FULL_ACCESS} />
         <RecentLinesSection lines={[]} access={FULL_ACCESS} />
       </>,
     )
     expect(screen.getByText("Todavía no hay precios registrados")).toBeTruthy()
-    expect(screen.getByText("Sin cambios de precio")).toBeTruthy()
     expect(screen.getByText("Todavía no se compró para ningún equipo")).toBeTruthy()
     expect(screen.getByText("Todavía no hay solicitudes ni órdenes con este repuesto")).toBeTruthy()
     // CTA reales (enlaces), no rutas pegadas como texto.
@@ -61,7 +58,7 @@ describe("fichas de repuesto — secciones", () => {
   it("sin permisos de pedido o compras, el vacío no ofrece enlaces que darían 403", () => {
     render(
       <>
-        <SupplierPricesSection suppliers={[]} ordersHref={null} />
+        <SupplierPricesSection suppliers={[]} history={[]} ordersHref={null} />
         <PurchasedForSection usage={[]} access={NO_ACCESS} />
       </>,
     )
@@ -130,52 +127,73 @@ describe("fichas de repuesto — secciones", () => {
     expect(within(table).getByText("Sin precio")).toBeTruthy()
   })
 
-  it("el historial de precio es una tabla con el antes, el ahora y el origen legible (nunca el valor crudo)", () => {
+  it("«Precios» es un solo bloque: una fila por proveedor con el precio vigente, el anterior y su historial desplegable (SIM-CFG-1)", () => {
     render(
-      <PriceHistorySection
+      <SupplierPricesSection
+        ordersHref={null}
+        suppliers={[{ supplierId: "s1", supplierName: "Repuestos del Sur", unitPrice: 18990, isPreferred: true, lastUpdated: "2026-11-03T15:00:00.000Z" }]}
         history={[
           { id: "h2", supplierId: "s1", supplierName: "Repuestos del Sur", previousPrice: 17500, newPrice: 18990, source: "purchase_order", sourceId: "oc-1", effectiveDate: "2026-11-03T15:00:00.000Z", createdByName: "Ana Pérez" },
           { id: "h1", supplierId: "s1", supplierName: "Repuestos del Sur", previousPrice: null, newPrice: 17500, source: "weird_new_source", sourceId: null, effectiveDate: "2026-10-01T12:00:00.000Z", createdByName: null },
         ]}
       />,
     )
-    const table = screen.getByRole("region", { name: "Tabla del historial de precio" })
+    expect(screen.getByRole("heading", { name: "Precios" })).toBeTruthy()
+    expect(screen.queryByRole("heading", { name: "Historial de precio" })).toBeNull()
+    const row = within(screen.getByRole("list", { name: "Precios por proveedor" })).getAllByRole("listitem")[0]!
+    expect(within(row).getByText("Preferido")).toBeTruthy()
+    // El vigente y el anterior, en la fila; el historial de ese proveedor, un clic más abajo.
+    expect(within(row).getByText("$18.990", { selector: "span.font-medium" })).toBeTruthy()
+    expect(within(row).getByText("$17.500", { selector: "span.font-mono" })).toBeTruthy()
+    expect(within(row).getByText("Ver historial (2 cambios)")).toBeTruthy()
+    const table = within(row).getByRole("region", { name: "Historial de precio de Repuestos del Sur" })
     // $17.500 es el «ahora» de la compra vieja y el «antes» de la nueva.
     expect(within(table).getAllByText("$17.500", { selector: "td" })).toHaveLength(2)
-    expect(within(table).getByText("$18.990", { selector: "td" })).toBeTruthy()
     expect(within(table).getByText("Orden de compra")).toBeTruthy()
     expect(within(table).getByText("Ana Pérez")).toBeTruthy()
+    // Nunca el valor crudo del origen.
     expect(within(table).getByText("Otro origen")).toBeTruthy()
     expect(within(table).queryByText("purchase_order")).toBeNull()
   })
 
-  it("el proveedor preferido se marca y un precio ausente se dice", () => {
+  it("un precio ausente se dice, y un proveedor sin cambios no trae historial que abrir", () => {
     render(
       <SupplierPricesSection
         ordersHref={null}
+        history={[]}
         suppliers={[
           { supplierId: "s1", supplierName: "Repuestos del Sur", unitPrice: 18990, isPreferred: true, lastUpdated: "2026-11-03T15:00:00.000Z" },
           { supplierId: "s2", supplierName: "Casa Mecánica", unitPrice: null, isPreferred: false, lastUpdated: "2026-09-10T15:00:00.000Z" },
         ]}
       />,
     )
-    const table = screen.getByRole("region", { name: "Tabla de proveedores y precios" })
-    expect(within(table).getByText("Preferido")).toBeTruthy()
-    expect(within(table).getByText("Sin precio")).toBeTruthy()
-    const cards = screen.getByRole("list", { name: "Proveedores y precios" })
-    expect(within(cards).getByText("Preferido")).toBeTruthy()
+    expect(screen.getByText("Sin precio")).toBeTruthy()
+    expect(screen.queryByText(/Ver historial/)).toBeNull()
   })
 
-  it("la tarjeta de datos muestra el estado, el SKU y lo que falta como «—»", () => {
+  it("un proveedor que sólo está en el historial no se pierde: entra con su último precio", () => {
+    render(
+      <SupplierPricesSection
+        ordersHref={null}
+        suppliers={[]}
+        history={[{ id: "h1", supplierId: "s9", supplierName: "Taller Norte", previousPrice: null, newPrice: 5000, source: "baseline", sourceId: null, effectiveDate: "2026-10-01T12:00:00.000Z", createdByName: null }]}
+      />,
+    )
+    const row = within(screen.getByRole("list", { name: "Precios por proveedor" })).getAllByRole("listitem")[0]!
+    expect(within(row).getByText("Taller Norte")).toBeTruthy()
+    expect(within(row).getByText("$5.000", { selector: "span.font-medium" })).toBeTruthy()
+  })
+
+  it("la tarjeta de datos no repite la identidad ni el estado de la cabecera y dice lo que falta como «—»", () => {
     render(
       <SparePartDataCard
         unitLabel="Unidad"
-        part={{ id: "rep-1", sku: "RPT-001", name: "Filtro", partNumber: null, partBrand: "Caterpillar", unitOfMeasure: "unidad", notes: "Serie C13", referencePrice: 12000, isActive: false, createdAt: "2026-10-01T12:00:00.000Z", updatedAt: "2026-11-01T12:00:00.000Z" }}
+        part={{ id: "rep-1", sku: "RPT-001", name: "Filtro", partNumber: null, partBrand: "Caterpillar", unitOfMeasure: "unidad", notes: "Serie C13", referencePrice: null, isActive: false, createdAt: "2026-10-01T12:00:00.000Z", updatedAt: "2026-11-01T12:00:00.000Z" }}
       />,
     )
-    expect(screen.getByText("Inactivo")).toBeTruthy()
-    expect(screen.getByText("RPT-001")).toBeTruthy()
-    expect(screen.getByText("$12.000")).toBeTruthy()
+    expect(screen.queryByText("Inactivo")).toBeNull()
+    expect(screen.queryByText("RPT-001")).toBeNull()
+    expect(screen.queryByText("Caterpillar")).toBeNull()
     expect(screen.getByText("Serie C13")).toBeTruthy()
     expect(screen.getAllByText("—").length).toBeGreaterThan(0)
   })

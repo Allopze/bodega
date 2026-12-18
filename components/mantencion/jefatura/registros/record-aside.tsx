@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import Link from "next/link"
+import { EmptyState } from "@/components/ui/empty-state"
 import { formatReading, recordKindText } from "@/lib/mantencion/format"
 import type { RecordDetail } from "@/lib/services/mantencion/records-detail"
 import { formatDate, formatDateTime } from "@/lib/utils"
@@ -18,7 +19,7 @@ export function RecordAside({ detail, photos, historyHref = null }: {
   historyHref?: string | null
 }) {
   return (
-    <aside aria-label="Fotos, firma, observaciones e historial" className="flex min-w-0 flex-col gap-4">
+    <aside aria-label="Fotos, observaciones e historial" className="flex min-w-0 flex-col gap-4">
       <SectionCard title="Fotos de respaldo">
         {photos}
       </SectionCard>
@@ -51,7 +52,7 @@ export function RecordAside({ detail, photos, historyHref = null }: {
       {/* La subconsulta sólo mira registros firmados vigentes: el título dice lo que cuenta (SIM-REG-1); lo demás está en el Historial. */}
       <SectionCard title="Registros firmados del equipo">
         {detail.history.length === 0 ? (
-          <p className="text-sm text-[var(--color-text-muted)]">Es el único registro firmado de este equipo.</p>
+          <EmptyState compact align="start" as="p" className="px-0 py-2" title="Es el único registro firmado de este equipo" />
         ) : (
           <ul className="divide-y divide-[var(--color-border)]">
             {detail.history.map((item) => (

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { CatalogPartsAvailable, CatalogPartsNote, MantCatalog } from "../../contracts"
 import { newJob, type FlowJob } from "../flow-types"
+import { noteLineText } from "../parts-notes-model"
 import { addStockLine, availablePartsFor, buildOtViews, freeStock, isStockPart, partStatusText, qtyText, stockCap, type OtPartLine } from "../ot-model"
 import type { QueueItem, QueuePartsNoteItem } from "../types"
 import { UUID, catalog, correctivePayload, partsNoteItem, workOrder } from "./fixtures"
@@ -103,22 +104,37 @@ describe("frases de estado de cada línea", () => {
     expect(partStatusText(line({ stage: "por_enviar" })).label).toBe("Por enviar")
     expect(partStatusText(line({ stage: "pedido" })).label).toBe("Pedido")
     expect(partStatusText(line({ stage: "en_compra" })).label).toBe("En compra")
-    expect(partStatusText(line({ stage: "en_bodega", arrived: 2 })).label).toBe("Llegó · 2 disponibles")
-    expect(partStatusText(line({ stage: "en_bodega", arrived: 1 })).label).toBe("Llegó · 1 disponible")
+    expect(partStatusText(line({ stage: "en_bodega", arrived: 2 }))).toMatchObject({ label: "Llegó 2 de 2", tone: "success" })
+    // Llegada parcial: naranja (pendiente), como en la web y en «Mis notas» (SIM-APP-4).
+    expect(partStatusText(line({ stage: "en_bodega", arrived: 1 }))).toMatchObject({ label: "Llegó 1 de 2", tone: "signal" })
     expect(partStatusText(line({ stage: "rechazado", rejectionReason: "No se vende más" })).label).toBe("Rechazado: No se vende más")
     expect(partStatusText(line({ stage: "rechazado" })).label).toBe("Rechazado")
   })
 
-  it("con uso parcial dice «Usado 1 de 2» y cuánto queda; con todo usado, sin saldo", () => {
-    expect(partStatusText(line({ stage: "en_bodega", arrived: 2, used: 1 }))).toMatchObject({ label: "Usado 1 de 2", detail: "Queda 1 disponible" })
-    expect(partStatusText(line({ stage: "en_bodega", arrived: 2, used: 2 }))).toMatchObject({ label: "Usado 2 de 2", detail: null })
-    expect(partStatusText(line({ stage: "en_bodega", arrived: 3, used: 1 })).detail).toBe("Quedan 2 disponibles")
+  it("con uso dice «Usado u de a» como detalle de lo que llegó, y todo usado no deja saldo", () => {
+    expect(partStatusText(line({ stage: "en_bodega", arrived: 2, used: 2 }))).toMatchObject({ label: "Llegó 2 de 2", detail: "Usado 2 de 2" })
+  })
+
+  it("la hoja de la OT dice cuántas unidades quedan disponibles para usar, sólo si quedan", () => {
+    expect(partStatusText(line({ stage: "en_bodega", quantity: 5, arrived: 2 }))).toMatchObject({ label: "Llegó 2 de 5", detail: "Quedan 2 disponibles" })
+    expect(partStatusText(line({ stage: "en_bodega", arrived: 1, quantity: 1 })).detail).toBe("Queda 1 disponible")
+    expect(partStatusText(line({ stage: "en_bodega", arrived: 2, used: 1 }))).toMatchObject({ label: "Llegó 2 de 2", detail: "Usado 1 de 2 · queda 1 disponible" })
+    expect(partStatusText(line({ stage: "en_bodega", arrived: 3, used: 1 })).detail).toBe("Usado 1 de 3 · quedan 2 disponibles")
+    expect(partStatusText(line({ stage: "pedido" })).detail).toBeNull()
+  })
+
+  it("la hoja de la OT y «Mis notas» dicen lo mismo de la misma línea", () => {
+    for (const stage of ["por_enviar", "pedido", "en_compra", "rechazado", "en_bodega"] as const) {
+      const l = line({ stage, arrived: stage === "en_bodega" ? 1 : 0, used: stage === "en_bodega" ? 1 : 0, rejectionReason: stage === "rechazado" ? "Ya hay" : null })
+      // El rótulo y el tono son los mismos; la hoja de la OT suma la disponibilidad al detalle.
+      expect(partStatusText(l)).toMatchObject({ label: noteLineText(l).label, tone: noteLineText(l).tone })
+    }
   })
 
   it("las cantidades con decimales usan coma", () => {
     expect(qtyText(1.5)).toBe("1,5")
     expect(qtyText(2)).toBe("2")
-    expect(partStatusText(line({ stage: "en_bodega", arrived: 2.5 })).label).toBe("Llegó · 2,5 disponibles")
+    expect(partStatusText(line({ stage: "en_bodega", arrived: 2.5 })).label).toBe("Llegó 2,5 de 2")
   })
 })
 

@@ -6,7 +6,7 @@ import { withSql } from "./mantencion-3-helpers"
  * Compra de repuestos desde la OT (plan 2026-11-07, Task 19).
  *
  *   la jefatura de mantención crea una OT asignada a un mecánico → desde
- *   «Más acciones» elige «Solicitud de compra» → el formulario de solicitud llega con la
+ *   la tarjeta «Repuestos» elige «Solicitud de compra» → el formulario de solicitud llega con la
  *   faena, el equipo y la OT precargados → guarda el borrador → la OT muestra
  *   «Solicitudes de compra» con la línea, y la lista de OT dice «Esperando repuesto».
  *   El mecánico asignado ve la OT pero no puede solicitar la compra.
@@ -110,8 +110,8 @@ test.describe("OT · repuestos pedidos", () => {
     await expect(page.getByRole("link", { name: "Solicitud de compra", exact: true })).toBeVisible()
     await expect(page.getByRole("heading", { name: "Solicitudes de compra" })).toHaveCount(0)
 
-    await page.getByRole("button", { name: "Más acciones" }).click()
-    await page.getByRole("menuitem", { name: "Solicitud de compra" }).click()
+    // SIM-OT-4: «Solicitud de compra» ya no está en «Más acciones»; vive sólo en la tarjeta «Repuestos».
+    await page.getByRole("link", { name: "Solicitud de compra", exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`/solicitudes/nueva\\?tipo=repuestos&ot=${otId}`))
     await page.waitForLoadState("networkidle").catch(() => undefined)
 

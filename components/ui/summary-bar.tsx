@@ -21,7 +21,7 @@ export interface SummaryStat {
    * "signal" pone naranja y "danger" rojo, solo cuando el valor numérico es > 0
    * (alertas / críticas). Con `toneWhenZero` también cuando vale 0.
    */
-  tone?: "signal" | "danger"
+  tone?: "signal" | "danger" | "warning"
   /**
    * Aplica `tone` aunque el valor sea 0. Para cifras donde lo malo es que sea
    * poco (disponibilidad, cumplimiento): el llamador ya decidió que esta cifra

@@ -351,7 +351,8 @@ describe("sidebar navigation", () => {
       expect(mantencion?.children?.map((child) => [child.label, child.href, child.permissions])).toEqual([
         ["Pautas", "/mantencion/pautas", ["mant:schedules:manage"]],
         // Renombrado (UI-NAV-1): «Catálogos de mantención» se confundía con el «Catálogo de repuestos» de al lado.
-        ["Marcas, talleres y tipos", "/mantencion/catalogos", ["mant:equipment:manage"]],
+        // SIM-NAV-2: «Marcas, talleres y tipos» no nombraba conductores ni aceites; la pantalla los lista todos.
+        ["Catálogos", "/mantencion/catalogos", ["mant:equipment:manage"]],
         // Antes «Dispositivos»: la pantalla lista los teléfonos con la app del mecánico y tiene «Instalar app del mecánico».
         ["App del mecánico", "/mantencion/dispositivos", ["mant:devices:manage"]],
       ])

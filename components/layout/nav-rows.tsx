@@ -147,6 +147,8 @@ function BranchRow({
   // ese árbol (p.ej. admin) `isHrefActive(item.href, ...)` da true incluso
   // viendo un hijo. `!childActive` evita marcar padre e hijo activos a la vez.
   const active = selfActive && !childActive
+  // Un padre sin permisos propios es sólo un contenedor (ver `getVisibleAreas`): se dibuja sin enlace.
+  const container = item.permissions?.length === 0
   const shouldOpen = selfActive || childActive
   // `defaultOpen` (manifiesto): los hijos se ven al cargar aunque la pantalla actual no sea del padre. Es sólo el
   // estado inicial; la persona puede plegarlo y no se vuelve a abrir solo hasta que la pantalla pase a ser suya.
@@ -162,26 +164,38 @@ function BranchRow({
       {/* `py-0`: la fila se estira por sus dos hijos (enlace y caret), que
           aportan el alto mínimo y su propio padding vertical; así el caret
           conserva un blanco de toque del alto completo de la fila. */}
-      <div className={cn(navRowClass(active, childActive), "w-full py-0")}>
-        <Link
-          href={item.href}
-          onClick={onNavigate}
-          transitionTypes={navTransition("navegar")}
-          aria-current={active ? "page" : undefined}
-          data-pressable
-          className="flex min-w-0 flex-1 items-center gap-3 self-stretch py-1.5 text-left"
-        >
-          {Icon && <Icon size={20} weight="regular" className={navIconClass(active, childActive)} />}
-          <span title={item.label} className="flex-1 truncate">{item.label}</span>
-          <PendingMark />
-          {count > 0 && <CountBadge count={count} label={badgeLabelOf(item.href, count)} />}
-        </Link>
+      {container ? (
+        // Encabezado de grupo (SIM-NAV-2): el padre sin permisos propios no tiene pantalla, y su enlace llevaba al mismo
+        // destino que su primer hijo. Toda la fila despliega a los hijos; el destino se elige entre ellos.
         <Collapsible.Trigger asChild>
-          <button type="button" aria-label={`Mostrar destinos de ${item.label}`} aria-expanded={open} className="flex shrink-0 items-center self-stretch px-2 text-text-faint hover:text-(--color-text)">
-          <CaretDown size={15} className={cn("shrink-0 text-text-faint transition-transform duration-(--duration-fast)", open && "rotate-180")} />
+          <button type="button" aria-label={`Mostrar destinos de ${item.label}`} aria-expanded={open} data-pressable className={cn(navRowClass(false, childActive), "w-full text-left")}>
+            {Icon && <Icon size={20} weight="regular" className={navIconClass(false, childActive)} />}
+            <span title={item.label} className="flex-1 truncate">{item.label}</span>
+            <CaretDown size={15} className={cn("shrink-0 text-text-faint transition-transform duration-(--duration-fast)", open && "rotate-180")} />
           </button>
         </Collapsible.Trigger>
-      </div>
+      ) : (
+        <div className={cn(navRowClass(active, childActive), "w-full py-0")}>
+          <Link
+            href={item.href}
+            onClick={onNavigate}
+            transitionTypes={navTransition("navegar")}
+            aria-current={active ? "page" : undefined}
+            data-pressable
+            className="flex min-w-0 flex-1 items-center gap-3 self-stretch py-1.5 text-left"
+          >
+            {Icon && <Icon size={20} weight="regular" className={navIconClass(active, childActive)} />}
+            <span title={item.label} className="flex-1 truncate">{item.label}</span>
+            <PendingMark />
+            {count > 0 && <CountBadge count={count} label={badgeLabelOf(item.href, count)} />}
+          </Link>
+          <Collapsible.Trigger asChild>
+            <button type="button" aria-label={`Mostrar destinos de ${item.label}`} aria-expanded={open} className="flex shrink-0 items-center self-stretch px-2 text-text-faint hover:text-(--color-text)">
+            <CaretDown size={15} className={cn("shrink-0 text-text-faint transition-transform duration-(--duration-fast)", open && "rotate-180")} />
+            </button>
+          </Collapsible.Trigger>
+        </div>
+      )}
       <Collapsible.Content className="overflow-hidden data-[state=open]:animate-collapsible-down data-[state=closed]:animate-collapsible-up">
         <ul className="my-1 ml-3 space-y-1 border-l border-(--color-border) pl-2.5 py-0.5">
           {(item.children ?? []).map((child) => {

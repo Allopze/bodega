@@ -53,11 +53,14 @@ test("importa y consulta historia, conserva pendientes y permite conciliarlos", 
     await page.getByRole("link", { name: "Importar respuestas de formularios", exact: true }).first().click()
     await expect(page.locator("#historical-import-file")).toBeEnabled()
     await page.locator("#historical-import-file").setInputFiles(payload)
-    await expect(page.getByText(/2 respuestas · 2 nuevas/)).toBeVisible()
-    await expect(page.getByText(/1 con equipo identificado · 1 sin coincidencia/)).toBeVisible()
+    // La vista previa es una tabla caso, cantidad y qué pasa (SIM-HIS-6): cada caso con su cifra.
+    await expect(page.getByText(/2 respuestas · todavía no se ha guardado nada/)).toBeVisible()
+    const casos = page.getByRole("region", { name: "Qué pasará con cada caso" })
+    await expect(casos.getByRole("row", { name: /^Nuevas 2 / })).toBeVisible()
+    await expect(casos.getByRole("row", { name: /^Equipo sin identificar o dudoso 1 / })).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath("vista-previa-desktop.png"), fullPage: true })
     await page.getByRole("button", { name: "Importar respuestas de formularios", exact: true }).click()
-    await expect(page.getByText(/2 trabajos guardados/)).toBeVisible()
+    await expect(page.getByRole("region", { name: "Resultado de la importación" }).getByRole("row", { name: /^Trabajos guardados 2 / })).toBeVisible()
     // El resultado llega antes que el refresco que la acción trae en el mismo stream: navegar en ese instante
     // corta el resto (ERR_ABORTED con la carga ya hecha). Igual que más abajo, se espera a que la red quede quieta.
     await page.waitForLoadState("networkidle")

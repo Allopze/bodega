@@ -89,7 +89,7 @@ describe("«Avisar a mi jefatura»: pedir una OT desde la app (MEC-OT-REQ)", () 
     fireEvent.change(within(sheet).getByLabelText("¿Qué necesitas?"), { target: { value: "La grúa pierde presión de aceite" } })
     fireEvent.click(within(sheet).getByRole("button", { name: "Avisar a mi jefatura" }))
 
-    expect(await screen.findByText("Aviso guardado en el teléfono. Se envía cuando haya señal.")).toBeTruthy()
+    expect(await screen.findByText("Guardado en el teléfono. Se envía solo cuando haya señal.")).toBeTruthy()
     // Lo pedido se ve en el inicio, dicho en palabras (nunca sólo en color).
     const pedidas = await screen.findByRole("region", { name: "OT pedida" })
     expect(within(pedidas).getByText("«La grúa pierde presión de aceite»")).toBeTruthy()
@@ -177,7 +177,7 @@ describe("«Avisar a mi jefatura»: pedir una OT desde la app (MEC-OT-REQ)", () 
     sheet = await openSheetAndPickEquipment()
     expect(await within(sheet).findByText("Ya pediste una OT para KA-140 (por enviar).")).toBeTruthy()
     expect(within(sheet).getByText("«La grúa pierde presión de aceite»")).toBeTruthy()
-    expect(within(sheet).getByText(/se envía sola cuando haya señal/)).toBeTruthy()
+    expect(within(sheet).getByText(/Se envía solo cuando haya señal/)).toBeTruthy()
   })
 
   it("F95: si la plataforma contesta que ya estaba pedida, la app no crea otra fila: dice «Ya estaba pedida» con el folio de la OT", async () => {

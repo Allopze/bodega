@@ -101,6 +101,8 @@ describe("/mantencion/ir · no encontrado", () => {
     const boton = findElement(empty.props.action as ReactNode, Button)!
     expect(findElement(boton as unknown as ReactNode, Link)!.props.href).toBe("/mantencion/registros")
     expect(findElement(tree, PageHeader)!.props.title).toBe("Buscar un folio")
+    // SIM-TRV-3: la descripción repetía el título.
+    expect(findElement(tree, PageHeader)!.props.description).toBeUndefined()
   })
 
   it("un folio larguísimo se acota en el título, para que no desborde la pantalla", async () => {

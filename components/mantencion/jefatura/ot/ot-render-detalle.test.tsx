@@ -89,13 +89,19 @@ describe("secciones del detalle, en el orden del talonario", () => {
     expect(screen.getByText("Fecha de la orden")).toBeTruthy()
     expect(screen.queryByText("Fecha OT")).toBeNull()
     expect(screen.getByText("30-10-2026")).toBeTruthy()
-    expect(screen.getAllByText("Ana Pérez", { selector: "dd" })).toHaveLength(2) // solicitante y creada por
+    // SIM-OT-2: «Creada por» sólo si no es quien la pidió.
+    expect(screen.getAllByText("Ana Pérez", { selector: "dd" })).toHaveLength(1)
+    expect(screen.queryByText("Creada por")).toBeNull()
     expect(screen.getByText(/Javier Roa · desde/)).toBeTruthy()
     // M6: lo que ya dice el título de la página no se repite en una tarjeta.
     expect(screen.queryByText("Nº (folio)")).toBeNull()
     expect(screen.queryByText("OT-BIO-0001")).toBeNull()
     expect(screen.queryByText("KA-135 · RBYD-98")).toBeNull()
     expect(screen.queryByText("Faena")).toBeNull()
+    // SIM-OT-2: la faena que paga ya la dice el título; «Creada por» aparece cuando difiere del solicitante.
+    expect(screen.queryByText("Faena que paga la orden")).toBeNull()
+    rerender(<OtHeaderSection detail={otDetail({ requestedByName: "Luis Campos" })} />)
+    expect(screen.getByText("Creada por").nextElementSibling?.textContent).toBe("Luis Campos")
   })
 
   it("el tipo de acción deducido de lo que se pide se lee sin jerga: «Correctiva», no «(según la casilla Reparación)»", () => {

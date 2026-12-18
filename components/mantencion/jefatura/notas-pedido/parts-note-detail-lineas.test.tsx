@@ -42,7 +42,9 @@ describe("PartsNoteDetailView: líneas", () => {
     expect(items).toHaveLength(2)
     const first = within(items[0]!)
     expect(first.getByText("Filtro de aceite")).toBeTruthy()
-    expect(first.getByText("Reservado")).toBeTruthy()
+    // SIM-NP-2: la etapa se lee una vez por línea, en la cadena de avance; la insignia de etapa sólo queda en la rechazada.
+    expect(first.queryByText("Reservado")).toBeNull()
+    expect(first.getAllByRole("list", { name: "Avance de la línea" })).toHaveLength(1)
     // La cadena de avance de la línea: lo que llegó y lo usado, sobre lo pedido.
     expect(expect(first.getByRole("list", { name: "Avance de la línea" }).textContent).toContain("Llegó 2/2")).toBeTruthy()
     expect(expect(first.getByRole("list", { name: "Avance de la línea" }).textContent).toContain("Usado 1/2")).toBeTruthy()
@@ -53,6 +55,7 @@ describe("PartsNoteDetailView: líneas", () => {
     expect(first.queryByText("purchased")).toBeNull()
     const second = within(items[1]!)
     expect(second.getByText("Rechazado")).toBeTruthy()
+    expect(second.queryByRole("list", { name: "Avance de la línea" })).toBeNull()
     expect(second.getByText(/Ya hay en la faena/)).toBeTruthy()
     expect(second.getByText(/Ana Pérez · 21-11-2026/)).toBeTruthy()
   })
@@ -129,7 +132,6 @@ describe("PartsNoteDetailView: líneas", () => {
       }),
     })
     const line = within(lineItems()[0]!)
-    expect(line.getByText("Reservado")).toBeTruthy()
     expect(line.getByText(/^Reservado por Ana Pérez · 21-11-2026/)).toBeTruthy()
     expect(line.queryByText(/En bodega|Sacada de la bodega/)).toBeNull()
   })

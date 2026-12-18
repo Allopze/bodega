@@ -1,4 +1,5 @@
 import { MetaBadge } from "@/components/states/state-badge"
+import { EmptyState } from "@/components/ui/empty-state"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { plural, unitLabel } from "@/lib/mantencion/format"
 import type { ImportPreview, ImportRowKind } from "@/lib/services/mantencion/equipment-import"
@@ -33,7 +34,7 @@ export function ImportSummaryLine({ summary, written }: { summary: ImportPreview
 export function ImportPreviewTable({ rows }: { rows: ImportPreview["rows"] }) {
   // «Sin cambios» no se lista salvo que traiga un aviso (p. ej. una lectura que se conserva).
   const listed = rows.filter((row) => row.kind !== "unchanged" || (row.notices?.length ?? 0) > 0)
-  if (listed.length === 0) return <p className="text-sm text-[var(--color-text-muted)]">Ninguna fila cambia nada: la planilla ya está al día con la plataforma.</p>
+  if (listed.length === 0) return <EmptyState compact as="p" title="Ninguna fila cambia nada" description="La planilla ya está al día con la plataforma." />
   return (
     <TableRoot aria-label="Vista previa de la importación">
       <Table>
@@ -42,7 +43,7 @@ export function ImportPreviewTable({ rows }: { rows: ImportPreview["rows"] }) {
             <TableHead>Fila</TableHead>
             <TableHead>Código</TableHead>
             {/* La unidad con que quedará cada equipo: la del tipo, salvo que la planilla diga otra (UI-EQ-6). */}
-            <TableHead>Se medirá en</TableHead>
+            <TableHead>Se mide en</TableHead>
             <TableHead>Qué pasa</TableHead>
             <TableHead>Detalle</TableHead>
           </TableRow>

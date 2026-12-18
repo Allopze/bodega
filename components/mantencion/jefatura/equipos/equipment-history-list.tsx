@@ -10,18 +10,18 @@ import { FoldedRows } from "./equipment-parts-card"
 const HISTORY_LIMIT = 100
 
 /**
- * Historial de cambios de la ficha: fecha y autor en una línea y, debajo, qué se hizo. Las cinco más recientes
+ * «Cambios en la ficha» (la bitácora de edición; «Historial» queda para las mantenciones, SIM-FIC-3): fecha y autor en una línea y, debajo, qué se hizo. Las cinco más recientes
  * van a la vista y el resto tras «Mostrar N más», como las listas de repuestos; si llegó al tope, lo dice (UI-FIC-9).
  */
 export function EquipmentHistoryList({ entries }: { entries: EquipmentHistoryEntry[] }) {
   const atLimit = entries.length >= HISTORY_LIMIT
   return (
-    <SectionCard title="Historial de cambios" description={atLimit ? `Mostrando las últimas ${HISTORY_LIMIT}.` : undefined}>
+    <SectionCard title="Cambios en la ficha" description={atLimit ? `Mostrando las últimas ${HISTORY_LIMIT}.` : undefined}>
       {entries.length === 0 ? (
         <p className="text-sm text-[var(--color-text-muted)]">Todavía no hay cambios registrados.</p>
       ) : (
         <FoldedRows
-          label="Historial de cambios del equipo"
+          label="Cambios en la ficha del equipo"
           rows={entries}
           renderRow={(entry) => (
             <li key={entry.id} className="py-2.5">

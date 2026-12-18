@@ -108,7 +108,6 @@ vi.mock("./planificacion-tab", () => ({ PlanificacionTab: () => null }))
 vi.mock("./correctivo-tab", () => ({ CorrectivoTab: () => null }))
 vi.mock("./preventivo-tab", () => ({ PreventivoTab: () => null }))
 vi.mock("@/components/mantencion/panel/looker/planning-date-filter", () => ({ PlanningDateFilter: () => null }))
-vi.mock("@/components/mantencion/jefatura/panel/panel-equipment-filter", () => ({ PanelEquipmentFilter: () => null }))
 
 afterEach(() => {
   vi.useRealTimers()
@@ -139,20 +138,23 @@ describe("/mantencion/panel · Excel", () => {
     expect(findElement(tree, LookerFilterBar)!.props).toMatchObject({ filters: { tab: "hoy", worksiteIds: ["ws-1"], requestedFrom: "2026-11-01", requestedTo: "2026-11-10" } })
   })
 
-  // Hoy lee una sola faena y un solo equipo: la primera de la lista (y el aviso lo dice).
-  it("con varias faenas, «Hoy» mira la primera que se ve y avisa", async () => {
+  // Hoy lee una sola faena y un solo equipo (SIM-PAN-5): su barra los ofrece en selección única, y una URL con varios
+  // se lee por el primero, sin aviso.
+  it("con varias faenas en la URL, «Hoy» mira la primera que se ve, la barra la muestra sola y no hay aviso", async () => {
     const tree = await page({ faena: "ws-2,ws-1" })
     expect(findElement(tree, PanelToday)!.props.worksiteId).toBe("ws-2")
+    expect(findElement(tree, LookerFilterBar)!.props.filters).toMatchObject({ worksiteIds: ["ws-2"] })
     const notices = collectElements(tree, Callout).map((item) => item.props.children)
-    expect(notices).toContain("Hoy mira una sola faena: Cholguán. Para mirar otra, deja solo esa en Faena.")
+    expect(notices.flat().join(" ")).not.toMatch(/una sola faena/)
   })
 
-  it("con varios equipos, «Hoy» mira el primero que se ve y avisa", async () => {
+  it("con varios equipos en la URL, «Hoy» mira el primero que se ve, la barra lo muestra solo y no hay aviso", async () => {
     // Con un equipo elegido la franja no se pinta (sólo se mide por equipo), así que se mira la sección de trabajos.
     const tree = await page({ equipo: "v-1,otro" })
     expect(findElement(tree, MaintenanceWorkSection)!.props).toMatchObject({ equipment: { id: "v-1" } })
+    expect(findElement(tree, LookerFilterBar)!.props.filters).toMatchObject({ equipmentIds: ["v-1"] })
     const notices = collectElements(tree, Callout).map((item) => item.props.children)
-    expect(notices).toContain("Hoy mira un solo equipo: KA-1 · AAAA-01. Para mirar otro, deja solo ese en Equipo.")
+    expect(notices.flat().join(" ")).not.toMatch(/un solo equipo/)
   })
 
   it("«Hoy» no lleva frecuencia: la barra la descarta, así que tampoco aparece en los chips", async () => {

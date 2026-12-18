@@ -133,7 +133,7 @@ export function PreventivePanel({
                 title="Cumplimiento por mes"
                 description={singleMonth
                   ? "Promedio de los % de cada pauta; el período cabe en un mes."
-                  : "Promedio de los % de cada pauta del mes; el mes en curso está incompleto. Clic en un mes o en una faena filtra la tabla y el checklist."}
+                  : "Promedio de los % de cada pauta del mes; el mes en curso está incompleto."}
                 headline={singleMonth ? (
                   <>
                     <ChartHeadlineValue>{singleMonth.checks < MIN_CHECKS ? "Pocas pautas" : formatPercent(singleMonth.percent!, 0)}</ChartHeadlineValue>
@@ -205,7 +205,7 @@ export function PreventivePanel({
       <DashboardSection
         id="preventivo-equipos"
         title="Cumplimiento por equipo"
-        note="Primero los equipos con ítems sin hacer. Clic en un equipo abre sus pautas: qué se hizo y qué no."
+        note="Primero los equipos con ítems sin hacer."
         links={[]}
         charts={(
           <PanelBlock span="full" padding="none">
@@ -221,7 +221,7 @@ export function PreventivePanel({
       <DashboardSection
         id="preventivo-checklist"
         title="¿Qué se hizo en cada pauta?"
-        note="Cada columna es una pauta. La patente abre sus ítems; el embudo filtra el panel por esa pauta."
+        note="Cada columna es una pauta."
         links={[]}
         charts={matrix ? (
           <ChecklistMatrixView matrix={matrix} selectedCheckId={selected.checkId} hrefForCheck={hrefForCheck} totalChecks={summary?.total} clearHref={clearHref} widerPeriod={widerPeriod} />

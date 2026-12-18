@@ -139,19 +139,11 @@ function MobileCard({ row, params, canOpenFicha }: RowProps) {
         title={<span className="[&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center"><EquipmentName row={row} href={canOpenFicha && row.vehicleId ? vehicleFichaHref(row.vehicleId, "mantencion") : null} /></span>}
         description={`${row.worksiteName ?? "Sin faena"} · ${formatDate(row.date)} · ${HISTORY_SOURCE_LABELS[row.source]}`}
         status={<ActionTypeBadge type={row.actionType} />}
+        // Un solo botón en el teléfono: la vista previa repetía casi todo lo de la tarjeta y vive en escritorio (SIM-HIS-4).
         actions={(
-          <div className="grid grid-cols-2 gap-2">
-            <HistoryPreviewButton
-              row={row}
-              detailHref={detailHref}
-              className="inline-flex h-11 items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-3 text-sm font-medium text-[var(--color-text)]"
-            >
-              Vista previa
-            </HistoryPreviewButton>
-            <Button asChild variant="secondary" className="h-11">
-              <Link href={detailHref} aria-label={`Ver el trabajo de ${row.equipmentLabel} del ${formatDate(row.date)}`}>Ver el trabajo</Link>
-            </Button>
-          </div>
+          <Button asChild variant="secondary" className="h-11 w-full">
+            <Link href={detailHref} aria-label={`Ver el trabajo de ${row.equipmentLabel} del ${formatDate(row.date)}`}>Ver el trabajo</Link>
+          </Button>
         )}
       >
         <ResponsiveDataListField label="Lectura"><span className="font-mono tabular-nums">{historyReadingText(row.detail) ?? DASH}</span></ResponsiveDataListField>

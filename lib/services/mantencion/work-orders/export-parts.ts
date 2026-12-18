@@ -3,6 +3,7 @@ import { db } from "@/db"
 import {
   mantPartsAllocations, mantPartsNoteItems, mantPartsNotes, mantRecordParts, mantRecords, products,
 } from "@/db/schema"
+import { LINE_STAGE_TEXT } from "@/lib/mantencion/parts-note-status"
 import { loadLineStates } from "@/lib/services/mantencion/parts-notes/lines"
 
 /**
@@ -21,7 +22,7 @@ export type WorkOrderPartsRow = {
   noteCodes: string[]
   name: string
   partNumber: string
-  /** `Pendiente`, `Desde stock`, `En compra` o `Rechazada` (varias, separadas por coma, si hay más de una línea). */
+  /** `Pedido`, `Reservado`, `En compra` o `Rechazado` (varias, separadas por coma, si hay más de una línea). */
   noteStatus: string
   requested: number
   reserved: number
@@ -30,11 +31,12 @@ export type WorkOrderPartsRow = {
   pendingConciliation: number
 }
 
+/** La resolución de la línea con el rótulo de su etapa en pantalla (`LINE_STAGE_TEXT`), como el libro de notas de pedido (SIM-TRV-4). */
 const RESOLUTION_LABELS: Record<string, string> = {
-  pendiente: "Pendiente",
-  desde_stock: "Desde stock",
-  en_compra: "En compra",
-  rechazada: "Rechazada",
+  pendiente: LINE_STAGE_TEXT.pedido,
+  desde_stock: LINE_STAGE_TEXT.en_bodega,
+  en_compra: LINE_STAGE_TEXT.en_compra,
+  rechazada: LINE_STAGE_TEXT.rechazado,
 }
 
 /** Las cantidades son numeric(10,2): se suman en centésimas para no arrastrar deriva de punto flotante. */

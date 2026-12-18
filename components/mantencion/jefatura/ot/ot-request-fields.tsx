@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea"
 import {
   ACTION_TYPES, ACTION_TYPE_LABELS, SPECIALTIES, SPECIALTY_LABELS, actionTypeForChecks, type ActionType, type Specialty,
 } from "@/lib/mantencion/action-type"
+import { formatDate } from "@/lib/utils"
 import { OtItemListEditor } from "./ot-item-list-editor"
 
 /**
@@ -177,6 +178,11 @@ export interface OtRequestFieldsProps {
    * diálogo. En el alta no hay nada guardado que perder.
    */
   editing?: boolean
+  /**
+   * Faena a la que se carga el costo de la orden (la del equipo): se muestra de sólo lectura dentro de «Más datos de la
+   * orden». Sin ella (aún no hay equipo elegido) no se dibuja.
+   */
+  imputationWorksite?: string | null
 }
 
 /**
@@ -185,7 +191,7 @@ export interface OtRequestFieldsProps {
  * especialidades y la faena de ejecución, en «Más opciones», que se abre sola si hay que elegir el tipo o si uno de sus
  * campos trae un error.
  */
-export function OtRequestFields({ values, setValues, fieldError, actionTypeRequired, executionOptions, editing = false }: OtRequestFieldsProps) {
+export function OtRequestFields({ values, setValues, fieldError, actionTypeRequired, executionOptions, editing = false, imputationWorksite = null }: OtRequestFieldsProps) {
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) => setValues((current) => ({ ...current, [key]: value }))
   const toggleSpecialty = (specialty: Specialty, checked: boolean) => setValues((current) => ({
     ...current,
@@ -217,15 +223,6 @@ export function OtRequestFields({ values, setValues, fieldError, actionTypeRequi
           {discardText.map((text) => <p key={text} className="text-xs text-[var(--color-warning-ink)]">{text}</p>)}
         </div>
       </fieldset>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Fecha de la orden" htmlFor="ot-fecha" required error={fieldError("requestDate")}>
-          <DatePicker id="ot-fecha" value={values.requestDate} onChange={(iso) => set("requestDate", iso)} ariaLabel="Fecha de la orden" />
-        </Field>
-        <Field label="Solicitante" htmlFor="ot-solicitante" required error={fieldError("requesterName")}>
-          <Input id="ot-solicitante" value={values.requesterName} maxLength={120} onChange={(event) => set("requesterName", event.target.value)} />
-        </Field>
-      </div>
 
       {values.repair && (
         <Field label="Reparación" htmlFor="ot-reparacion-desc" required error={fieldError("repairDescription")}>
@@ -264,10 +261,6 @@ export function OtRequestFields({ values, setValues, fieldError, actionTypeRequi
         />
       )}
 
-      <Field label="Observaciones" htmlFor="ot-observaciones" error={fieldError("observations")}>
-        <Textarea id="ot-observaciones" value={values.observations} maxLength={2000} rows={2} onChange={(event) => set("observations", event.target.value)} />
-      </Field>
-
       <MoreOptions
         values={values}
         setValues={setValues}
@@ -276,6 +269,8 @@ export function OtRequestFields({ values, setValues, fieldError, actionTypeRequi
         executionOptions={executionOptions}
         toggleSpecialty={toggleSpecialty}
       />
+
+      <MoreData values={values} set={set} fieldError={fieldError} imputationWorksite={imputationWorksite} />
     </>
   )
 }
@@ -299,7 +294,6 @@ function MoreOptions({
 }: Pick<OtRequestFieldsProps, "values" | "setValues" | "fieldError" | "actionTypeRequired" | "executionOptions"> & {
   toggleSpecialty: (specialty: Specialty, checked: boolean) => void
 }) {
-  const [open, setOpen] = React.useState(false)
   const insideError = fieldError("actionType") ?? fieldError("specialties") ?? fieldError("executionWorksiteId")
   const mustOpen = (actionTypeRequired && values.actionType === "") || !!insideError
 
@@ -311,16 +305,7 @@ function MoreOptions({
   ].filter(Boolean).join(" · ")
 
   return (
-    <details
-      open={open || mustOpen}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-      className="group rounded-[var(--radius-lg)] border border-[var(--color-border)]"
-    >
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)] sm:min-h-9 [&::-webkit-details-marker]:hidden">
-        <CaretRight size={14} aria-hidden className="shrink-0 group-open:rotate-90" />
-        <span>Más opciones <span className="font-normal">· {summary}</span></span>
-      </summary>
-      <div className="flex flex-col gap-4 border-t border-[var(--color-border)] px-3 py-3">
+    <Fold title="Más opciones" summary={summary} forceOpen={mustOpen}>
         <Field
           label="Tipo de acción"
           htmlFor="ot-tipo-accion"
@@ -369,7 +354,66 @@ function MoreOptions({
             />
           </Field>
         )}
+    </Fold>
+  )
+}
+
+/** Un pliegue con su rótulo y lo vigente en el resumen; `forceOpen` lo abre cuando hay algo que decidir o un error que mostrar. */
+function Fold({ title, summary, forceOpen, children }: { title: string; summary: string; forceOpen: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = React.useState(false)
+  return (
+    <details
+      open={open || forceOpen}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      className="group rounded-[var(--radius-lg)] border border-[var(--color-border)]"
+    >
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)] sm:min-h-9 [&::-webkit-details-marker]:hidden">
+        <CaretRight size={14} aria-hidden className="shrink-0 group-open:rotate-90" />
+        <span>{title} <span className="font-normal">· {summary}</span></span>
+      </summary>
+      <div className="flex flex-col gap-4 border-t border-[var(--color-border)] px-3 py-3">
+        {children}
       </div>
     </details>
+  )
+}
+
+/**
+ * «Más datos de la orden» (SIM-OT-12): fecha, solicitante, observaciones y la faena que paga, plegados. Fecha y
+ * solicitante vienen precargados y casi nunca se tocan; el rótulo los dice sin abrirlo. Se abre solo si falta uno de
+ * los dos obligatorios o si el servidor devolvió un error de alguno de estos campos.
+ */
+function MoreData({ values, set, fieldError, imputationWorksite }: {
+  values: FormValues
+  set: <K extends keyof FormValues>(key: K, value: FormValues[K]) => void
+  fieldError: (...keys: string[]) => string | undefined
+  imputationWorksite: string | null
+}) {
+  const insideError = fieldError("requestDate") ?? fieldError("requesterName") ?? fieldError("observations")
+  const missing = !values.requestDate || !values.requesterName.trim()
+  const summary = [
+    values.requestDate ? formatDate(values.requestDate) : "sin fecha",
+    values.requesterName.trim() ? `Pide ${values.requesterName.trim()}` : "sin solicitante",
+    values.observations.trim() ? "con observaciones" : null,
+  ].filter(Boolean).join(" · ")
+  return (
+    <Fold title="Más datos de la orden" summary={summary} forceOpen={missing || !!insideError}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Fecha de la orden" htmlFor="ot-fecha" required error={fieldError("requestDate")}>
+          <DatePicker id="ot-fecha" value={values.requestDate} onChange={(iso) => set("requestDate", iso)} ariaLabel="Fecha de la orden" />
+        </Field>
+        <Field label="Solicitante" htmlFor="ot-solicitante" required error={fieldError("requesterName")}>
+          <Input id="ot-solicitante" value={values.requesterName} maxLength={120} onChange={(event) => set("requesterName", event.target.value)} />
+        </Field>
+      </div>
+      <Field label="Observaciones" htmlFor="ot-observaciones" error={fieldError("observations")}>
+        <Textarea id="ot-observaciones" value={values.observations} maxLength={2000} rows={2} onChange={(event) => set("observations", event.target.value)} />
+      </Field>
+      {imputationWorksite && (
+        <Field label="Faena que paga la orden" htmlFor="ot-faena-imputacion" helper="Es la faena del equipo y no se cambia aquí: a ella se carga el costo de la orden.">
+          <Input id="ot-faena-imputacion" value={imputationWorksite} readOnly />
+        </Field>
+      )}
+    </Fold>
   )
 }

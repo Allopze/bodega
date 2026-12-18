@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { FleetRow } from "../fleet"
-import { buildPlanningData, countUndatedPlanning, matchesDateRange, planningStateOf, remainingTone, toPlanningRow } from "./planning"
+import { buildPlanningData, countUndatedPlanning, matchesDateRange, otherUnitInState, planningStateOf, remainingTone, toPlanningRow } from "./planning"
 import { dateShortcutHref } from "./filter-hrefs"
 import { parseLookerFilters } from "./filters"
 import { isOnTime, remainingText, timingDetail, timingText, timingTone } from "./planning-rules"
@@ -265,6 +265,13 @@ describe("Planificación · rango de fechas y cifras", () => {
     const data = buildPlanningData(rows, { ...NO_FILTER, dateTo: "2026-12-27" }, null)
     expect(data.rows.map((r) => r.code)).toEqual(["A", "B"])
     expect(data.counts).toEqual({ total: 2, vencida: 1, proxima: 1, al_dia: 0, sin_dato: 0 })
+  })
+
+  it("la otra unidad: cuántas están en el estado elegido, con las mismas fechas; sin estado o sin ninguna, nada", () => {
+    expect(otherUnitInState(rows, { ...NO_FILTER, unit: "h", planningState: "al_dia" })).toEqual({ unit: "km", count: 2 })
+    expect(otherUnitInState(rows, { ...NO_FILTER, unit: "km", planningState: "vencida" })).toEqual({ unit: "h", count: 1 })
+    expect(otherUnitInState(rows, { ...NO_FILTER, unit: "h", planningState: "al_dia", dateTo: "2026-12-27" })).toBeNull()
+    expect(otherUnitInState(rows, { ...NO_FILTER, unit: "h" })).toBeNull()
   })
 
   it("con un rango, una fila sin fecha estimada queda fuera", () => {

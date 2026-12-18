@@ -6,6 +6,7 @@ import { CaretRight, Plus } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { plural } from "@/lib/mantencion/format"
+import { INCORPORATE_FROM_FLEET_HINT } from "./incorporation-copy"
 
 const OPTION_CLASS = "flex w-full items-center gap-3 rounded-(--radius-lg) border border-(--color-border) bg-(--color-surface) p-4 text-left"
 const OPTION_ENABLED_CLASS = "transition-colors hover:border-(--color-primary) hover:bg-(--color-primary-tint) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-primary)"
@@ -48,8 +49,8 @@ export function AddEquipmentButton({ pendingFleet }: { pendingFleet: number }) {
       href: "/mantencion/equipos/incorporar",
       label: "Incorporar desde la flota",
       description: pendingFleet > 0
-        ? `${plural(pendingFleet, "vehículo ya está", "vehículos ya están")} en la flota: sólo falta elegir su marca y su pauta.`
-        : "Vehículos que ya están en la flota: sólo falta elegir su marca y su pauta.",
+        ? `${plural(pendingFleet, "vehículo ya está", "vehículos ya están")} en la flota. ${INCORPORATE_FROM_FLEET_HINT}`
+        : `Vehículos que ya están en la flota. ${INCORPORATE_FROM_FLEET_HINT}`,
       disabledReason: pendingFleet > 0 ? undefined : "Todos los vehículos de la flota ya están en Mantención.",
     },
     {

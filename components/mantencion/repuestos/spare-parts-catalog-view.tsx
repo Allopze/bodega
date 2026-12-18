@@ -176,7 +176,7 @@ export function SparePartsCatalogView({ rows, counts, tab, units }: SparePartsCa
         breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Catálogo de repuestos" }]}
         actions={(
           <div className="flex flex-wrap items-center gap-2">
-            {total > 0 && <ExportButton action={exportSparePartsAction} filters={{ scope: tab }} />}
+            {total > 0 && <ExportButton action={exportSparePartsAction} />}
             {newButton}
           </div>
         )}

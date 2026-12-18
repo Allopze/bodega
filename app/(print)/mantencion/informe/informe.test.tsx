@@ -53,6 +53,18 @@ describe("informe del Panel de mantención (PDF)", () => {
     expect(screen.getByRole("main").hasAttribute("data-print-ready")).toBe(true)
   })
 
+  // SIM-IMP-2: la fuente va en su sección; la nota final que la repetía ya no existe y el pie queda.
+  it("no repite la fuente en una nota final larga: el pie sólo dice cuándo se generó", async () => {
+    const { InformeDocument } = await import("./informe-document")
+    render(<InformeDocument data={report()} logoSrc="/chome_logo.svg" />)
+    const main = screen.getByRole("main")
+    expect(main.textContent).not.toMatch(/Los trabajos cuentan/)
+    expect(main.textContent).not.toMatch(/datos nativos/)
+    expect(screen.getByText("Generado el 13-11-2026.")).toBeTruthy()
+    // La fuente sigue una sola vez, donde hace falta.
+    expect(main.textContent!.match(/Fuente:/g)).toHaveLength(1)
+  })
+
   // SIM-PAN-2: un período entero desde el corte no habla de formularios ni lleva su checklist.
   it("un período entero desde el corte no trae el checklist de formularios, su sección sin hallazgos ni la fuente de formularios", async () => {
     const { InformeDocument } = await import("./informe-document")

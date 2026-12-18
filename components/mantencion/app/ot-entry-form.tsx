@@ -4,6 +4,7 @@ import { useState } from "react"
 import { workOrderEntrySchema } from "@/lib/mantencion/contracts"
 import { formatReading, meterName, parseReadingInput, readingFromTyping } from "@/lib/mantencion/format"
 import { checkEntryReading } from "@/lib/mantencion/readings"
+import { meterLabel } from "@/lib/mantencion/format"
 import type { OtView } from "@/lib/mantencion/client/ot-model"
 import { DEFAULT_ESTIMATE_DAYS, ESTIMATE_SHORTCUT_DAYS, estimateDay, isFuture, nowLocalMax, nowLocalValue } from "@/lib/mantencion/client/ot-time"
 import type { OtWorkshopKind } from "@/lib/mantencion/work-order-states"
@@ -174,7 +175,7 @@ export function OtEntryForm({ view, saving, error, onSubmit, onBack }: {
         <FieldError message={errors.entryAt} />
       </div>
       <div>
-        <Label htmlFor="ot-lectura">{ot.unit === "km" ? "Odómetro al ingresar" : "Horómetro al ingresar"}</Label>
+        <Label htmlFor="ot-lectura">{meterLabel(ot.unit)} al ingresar</Label>
         <input id="ot-lectura" className={errors.reading ? "inp bad" : "inp"} inputMode="decimal" autoComplete="off" value={parseReadingInput(readingText).text} aria-invalid={Boolean(errors.reading)}
           onChange={(event) => { setReadingText(readingFromTyping(readingText, event.target.value)); setErrors({}) }} />
         {last ? <p className="hint">Última lectura del {meter}: <span className="mono">{formatReading(last.value, ot.unit)}</span></p> : null}

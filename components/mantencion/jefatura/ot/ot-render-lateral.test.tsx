@@ -72,6 +72,22 @@ describe("columna lateral", () => {
     expect(screen.getByText(/sin acceso para abrirlo/)).toBeTruthy()
   })
 
+  it("SIM-OT-2: sin registros pero con hallazgo, la tarjeta sólo trae el origen; sin ninguno de los dos no se dibuja", () => {
+    const { container, rerender } = render(<OtAside detail={otDetail({ linkedRecords: [], inspectionFinding: { id: "f1", runId: "run-9", capaActionId: null } })} />)
+    expect(screen.getByText("Registros y origen")).toBeTruthy()
+    expect(screen.queryByText("Registros firmados")).toBeNull()
+    expect(screen.getByRole("link", { name: "Ver la inspección de origen" })).toBeTruthy()
+    rerender(<OtAside detail={otDetail({ linkedRecords: [], inspectionFinding: null })} />)
+    expect(container.textContent).not.toContain("Registros y origen")
+  })
+
+  it("SIM-TRV-4: un registro anulado se pinta como en Registros (rojo, `RecordStatusBadges`), no con una insignia gris propia", () => {
+    const [first] = otDetail().linkedRecords
+    render(<OtAside detail={otDetail({ linkedRecords: [{ ...first!, status: "anulado" }] })} />)
+    const badge = screen.getByText("Anulado")
+    expect(badge.className).toContain("danger")
+  })
+
   it("un hallazgo de inspección enlaza a la inspección y a la CAPA", () => {
     render(<OtAside detail={otDetail({ inspectionFinding: { id: "f1", runId: "run-9", capaActionId: "capa-3" } })} />)
     expect(screen.getByRole("link", { name: "Ver la inspección de origen" }).getAttribute("href")).toBe("/prevencion/inspecciones/run-9")
@@ -98,7 +114,7 @@ describe("avisos, lateral y lista de la OT (2026-11-29)", () => {
     expect(container.firstChild).toBeNull()
   })
 
-  it("UI-OT-30, UI-NP-15 y UI-OT-19: la asignación dice a quién, el rechazo dice en qué etapa, la línea de nota dice qué pasó y sin registros dice «Sin registros firmados.»", () => {
+  it("UI-OT-30, UI-NP-15 y UI-OT-19: la asignación dice a quién, el rechazo dice en qué etapa, la línea de nota dice qué pasó y sin registros ni hallazgo no hay tarjeta «Registros y origen»", () => {
     const events: WorkOrderEventDetail[] = [
       { id: "a1", type: "assigned", fromStatus: "solicitada", toStatus: "asignada", reason: null, changeSet: { from: null, to: "u-2", toName: "Marta Lillo" }, actorName: "Ana", createdAt: "2026-11-20T10:00:00.000Z" },
       { id: "a2", type: "rejected", fromStatus: "recepcionada", toStatus: "en_ejecucion", reason: "Falta", changeSet: { stage: "conformidad" }, actorName: "Ana", createdAt: "2026-11-21T10:00:00.000Z" },
@@ -109,7 +125,8 @@ describe("avisos, lateral y lista de la OT (2026-11-29)", () => {
     expect(screen.getByText("Rechazada en la conformidad")).toBeTruthy()
     expect(screen.getByText("Línea rechazada")).toBeTruthy()
     expect(screen.getByRole("link", { name: "2 × Filtro de combustible · NP-2026-0007" }).getAttribute("href")).toBe("/mantencion/notas-pedido/n-1")
-    expect(screen.getByText("Sin registros firmados.")).toBeTruthy()
+    expect(screen.queryByText("Registros y origen")).toBeNull()
+    expect(screen.queryByText("Sin registros firmados.")).toBeNull()
   })
 
   it("UI-OT-13: «Por asignar» enseña cuándo se pidió y quién, sin columnas de ingreso ni días en taller", () => {

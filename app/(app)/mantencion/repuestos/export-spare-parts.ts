@@ -15,9 +15,11 @@ import { loadSparePartUnits } from "./unit-options"
  * último precio conocido, el precio de referencia de la ficha y cuánto se ha
  * comprado. La unidad va con su nombre del catálogo de unidades, no el código. Lo exporta quien tiene
  * `repuestos:catalog` (la misma puerta que la pantalla).
+ *
+ * Un solo archivo con los repuestos activos y los inactivos (SIM-CFG-2): antes había que bajar uno por pestaña para
+ * tener el catálogo completo. Por eso la columna «Estado» se queda: con los dos grupos mezclados SÍ varía (con un solo
+ * grupo valía lo mismo en todas las filas). Los activos van primero.
  */
-
-export type SparePartExportScope = "activos" | "inactivos"
 
 const COLUMNS: Array<{ header: string; key: string; width: number }> = [
   { header: "SKU", key: "sku", width: 12 },
@@ -36,11 +38,11 @@ const COLUMNS: Array<{ header: string; key: string; width: number }> = [
 
 export async function exportSpareParts(
   session: Session,
-  scope: SparePartExportScope,
 ): Promise<{ base64: string; filename: string; rowCount: number }> {
-  const [all, units] = await Promise.all([listSpareParts({ includeInactive: true }), loadSparePartUnits()])
-  const unitLabels = new Map(units.map((unit) => [unit.code, unit.label]))
-  const rows = all.filter((part) => (scope === "activos" ? part.isActive : !part.isActive))
+  const all = await listSpareParts({ includeInactive: true })
+  const unitLabels = new Map(loadSparePartUnits().map((unit) => [unit.code, unit.label]))
+  // Activos primero, cada grupo en el orden del catálogo (el sort es estable).
+  const rows = [...all].sort((a, b) => Number(b.isActive) - Number(a.isActive))
 
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet("Repuestos")
@@ -65,7 +67,7 @@ export async function exportSpareParts(
   sheet.getColumn("lastPrice").numFmt = "#,##0"
   sheet.getColumn("referencePrice").numFmt = "#,##0"
   styleHeaderRow(sheet, COLUMNS.length)
-  await addExportMetadataSheet(workbook, session, { filters: { estado: scope }, rowCount: rows.length })
+  await addExportMetadataSheet(workbook, session, { filters: { estado: "activos e inactivos" }, rowCount: rows.length })
 
   await recordAudit({
     userId: session.user.id,
@@ -73,12 +75,12 @@ export async function exportSpareParts(
     action: "export",
     entityType: "spare_parts_catalog_export",
     entityId: nanoid(),
-    newState: { scope, rowCount: rows.length },
+    newState: { rowCount: rows.length, inactiveCount: rows.filter((part) => !part.isActive).length },
   })
 
   return {
     base64: await xlsxToBase64(workbook),
-    filename: `catalogo-repuestos-${scope}_${todayInChile()}.xlsx`,
+    filename: `catalogo-repuestos_${todayInChile()}.xlsx`,
     rowCount: rows.length,
   }
 }

@@ -10,6 +10,7 @@ import { useAppActions, useAppData } from "./app-context"
 import { Sheet, useSheetDirty, useSheetGuard } from "./dialog"
 import { EquipmentPicker, type PickerScope } from "./equipment-picker"
 import { FieldError, Label } from "./ui"
+import { SYNC_DETAIL } from "@/lib/mantencion/client/sync-labels"
 
 /**
  * «Avisar a mi jefatura» (MEC-OT-REQ, M19): pedir una OT desde el teléfono cuando el equipo no tiene ninguna. El mecánico elige el
@@ -104,7 +105,7 @@ function RequestForm({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
             <div>
               {waiting.folio
                 ? "Tu jefatura ya la tiene: no hace falta avisar de nuevo."
-                : "Está guardada en el teléfono y se envía sola cuando haya señal: no hace falta avisar de nuevo."}{" "}
+                : `${SYNC_DETAIL.pending} No hace falta avisar de nuevo.`}{" "}
               Si es otra falla, pide otra igual.
             </div>
             <div className="row">

@@ -1,14 +1,13 @@
 "use client"
 
 import * as React from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { CaretDown, CheckCircle, NotePencil, Package, Truck, UserPlus } from "@phosphor-icons/react"
+import { CaretDown, CheckCircle, NotePencil, Truck, UserPlus } from "@phosphor-icons/react"
 import { assignWorkOrderAction, unassignWorkOrderAction, voidWorkOrderAction } from "@/app/(app)/mantencion/ot/[id]/actions"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { PdfDownloadButton } from "@/components/ui/pdf-download-button"
+import { PdfDownloadButton, usePdfDownload } from "@/components/ui/pdf-download-button"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { recordOptions } from "@/lib/mantencion/record-options"
 import type { MantUnit } from "@/lib/mantencion/types"
@@ -78,13 +77,6 @@ export interface OtActionsProps {
   /** Equipo y catálogos del formulario de registro; sólo se carga si quien mira puede registrar (`canRegisterRecord`). */
   recordForm: WorkOrderRecordForm | null
   actorUserId: string
-  /**
-   * Destino de «Solicitar compra» (`/solicitudes/nueva?tipo=repuestos&ot=<id>`), que
-   * precarga equipo, faena y OT. La página lo calcula con `repuestos:create` y la OT
-   * no cerrada ni anulada; `null` oculta la acción. Es presentación: la página de
-   * solicitudes vuelve a validar permiso, alcance y estado de la OT.
-   */
-  partsRequestHref: string | null
   /** «Editar orden»: estados «Por asignar» y «Asignada», jefatura o quien creó la OT (`detail.canEditRequest`). */
   canEditRequest: boolean
   /** «Corregir tipo de acción»: jefatura, cualquier estado menos anulada, sólo cuando no aplica «Editar orden» (`detail.canReclassify`). */
@@ -163,6 +155,7 @@ export function OtActions(props: OtActionsProps) {
   const undoOp = useOperation()
   const voidOp = useOperation()
   const moreRef = React.useRef<HTMLButtonElement>(null)
+  const pdf = usePdfDownload(props.pdfHref)
   const allowed = new Set(props.allowedTransitions)
   const base: OtBase = { workOrderId: props.workOrderId, expectedVersion: props.version }
   const dialogProps = { open: true, onOpenChange: (open: boolean) => { if (!open) setDialog(null) }, base, folio: props.folio }
@@ -180,9 +173,31 @@ export function OtActions(props: OtActionsProps) {
   const showCorrectEntry = editExecution && !!props.entry && !!props.entryCatalogs
   const moreRecordOptions = !!recordForm && !recordFirst ? options.filter((option) => !option.disabled) : []
   const pendingItems = props.items.filter((item) => item.done == null).length
-  const hasRoutineItems = canAssignFromMenu || allowed.has("unassign") || props.canEditRequest || showReclassify || editExecution
-    || showCorrectEntry || moreRecordOptions.length > 0 || !!props.partsRequestHref || allowed.has("reopen")
-  const hasMenu = hasRoutineItems || allowed.has("void")
+  // SIM-OT-13: «Revisar trabajos realizados» (marcar los ítems) es la tarea frecuente del taller: botón a la vista, no ítem del menú.
+  // SIM-OT-4: «Solicitud de compra» vive sólo en la tarjeta «Repuestos»; el menú ya no la repite.
+  const menuEntries: Array<{ key: string; label: string; onSelect: () => void }> = []
+  if (canAssignFromMenu) menuEntries.push({ key: "assign", label: props.assignedToUserId ? "Reasignar" : "Asignar", onSelect: () => setDialog("assign") })
+  if (allowed.has("unassign")) menuEntries.push({ key: "unassign", label: "Desasignar", onSelect: unassign })
+  if (props.canEditRequest) menuEntries.push({ key: "edit", label: "Editar orden", onSelect: () => setDialog("edit") })
+  if (showReclassify) menuEntries.push({ key: "reclassify", label: "Corregir tipo de acción", onSelect: () => setDialog("reclassify") })
+  if (editExecution) menuEntries.push({ key: "estimate", label: "Cambiar entrega estimada", onSelect: () => setDialog("estimate") })
+  if (showCorrectEntry) menuEntries.push({ key: "entry", label: "Corregir ingreso", onSelect: () => setDialog("entry") })
+  for (const option of moreRecordOptions) {
+    menuEntries.push({ key: `record-${option.kind}`, label: `Registrar otra ${RECORD_KIND_LABELS[option.kind].toLowerCase()}`, onSelect: () => setRecordKind(option.kind) })
+  }
+  // En taller la cabecera ya lleva la etapa, la salida y «Revisar trabajos realizados»: con el PDF a la vista el título y la
+  // miga se cortaban a 1440 px. Ahí el PDF va al menú, como en el detalle del registro; en los demás estados sigue a la vista.
+  const pdfInMenu = props.canDownloadPdf && editExecution
+  if (pdfInMenu) menuEntries.push({ key: "pdf", label: pdf.pending ? "Generando PDF…" : "Descargar PDF", onSelect: () => pdf.download() })
+  if (allowed.has("reopen")) menuEntries.push({ key: "reopen", label: "Reabrir", onSelect: () => setDialog("reopen") })
+  const hasRoutineItems = menuEntries.length > 0
+  const voidEntry = allowed.has("void")
+    ? { key: "void", label: "Anular", onSelect: () => { voidOp.setMessage(""); setDialog("void") } }
+    : null
+  const totalEntries = menuEntries.length + (voidEntry ? 1 : 0)
+  // Un menú con un solo ítem cuesta un clic sin dar nada a cambio: se muestra como botón.
+  const lone = totalEntries === 1 ? (menuEntries[0] ?? voidEntry) : null
+  const hasMenu = totalEntries > 1
 
   /**
    * «Desasignar» con deshacer (crítica 2026-12-01, P13): el aviso ofrece volver a asignar a la misma persona, con la versión
@@ -275,8 +290,16 @@ export function OtActions(props: OtActionsProps) {
         </Button>
       )}
 
-      {props.canDownloadPdf && (
+      {props.canDownloadPdf && !pdfInMenu && (
         <PdfDownloadButton href={props.pdfHref} label="Descargar PDF" pendingLabel="Generando…" />
+      )}
+
+      {editExecution && (
+        <Button variant="secondary" size="sm" onClick={() => setDialog("items")}>Revisar trabajos realizados</Button>
+      )}
+
+      {lone && (
+        <Button variant={lone.key === "void" ? "ghost-danger" : "secondary"} size="sm" loading={lone.key === "unassign" && unassignOp.pending} onClick={lone.onSelect}>{lone.label}</Button>
       )}
 
       {/* No modal: los ítems abren diálogos. Un menú modal deja `pointer-events: none`
@@ -297,32 +320,11 @@ export function OtActions(props: OtActionsProps) {
               if (event.target instanceof Node && moreRef.current?.contains(event.target)) event.preventDefault()
             }}
           >
-            {canAssignFromMenu && (
-              <DropdownMenuItem onSelect={() => setDialog("assign")}>{props.assignedToUserId ? "Reasignar" : "Asignar"}</DropdownMenuItem>
-            )}
-            {allowed.has("unassign") && <DropdownMenuItem onSelect={unassign}>Desasignar</DropdownMenuItem>}
-            {editExecution && <DropdownMenuItem onSelect={() => setDialog("items")}>Revisar trabajos realizados</DropdownMenuItem>}
-            {props.canEditRequest && <DropdownMenuItem onSelect={() => setDialog("edit")}>Editar orden</DropdownMenuItem>}
-            {showReclassify && <DropdownMenuItem onSelect={() => setDialog("reclassify")}>Corregir tipo de acción</DropdownMenuItem>}
-            {editExecution && <DropdownMenuItem onSelect={() => setDialog("estimate")}>Cambiar entrega estimada</DropdownMenuItem>}
-            {showCorrectEntry && <DropdownMenuItem onSelect={() => setDialog("entry")}>Corregir ingreso</DropdownMenuItem>}
-            {moreRecordOptions.map((option) => (
-              <DropdownMenuItem key={option.kind} onSelect={() => setRecordKind(option.kind)}>Registrar otra {RECORD_KIND_LABELS[option.kind].toLowerCase()}</DropdownMenuItem>
-            ))}
-            {props.partsRequestHref && (
-              <DropdownMenuItem asChild>
-                <Link href={props.partsRequestHref} className="flex items-center gap-2">
-                  <Package className="h-4 w-4 shrink-0" aria-hidden /> Solicitud de compra
-                </Link>
-              </DropdownMenuItem>
-            )}
-            {allowed.has("reopen") && <DropdownMenuItem onSelect={() => setDialog("reopen")}>Reabrir</DropdownMenuItem>}
-            {allowed.has("void") && (
+            {menuEntries.map((entry) => <DropdownMenuItem key={entry.key} onSelect={entry.onSelect}>{entry.label}</DropdownMenuItem>)}
+            {voidEntry && (
               <>
                 {hasRoutineItems && <DropdownMenuSeparator />}
-                <DropdownMenuItem className="text-[var(--color-danger-ink)]" onSelect={() => { voidOp.setMessage(""); setDialog("void") }}>
-                  Anular
-                </DropdownMenuItem>
+                <DropdownMenuItem className="text-[var(--color-danger-ink)]" onSelect={voidEntry.onSelect}>{voidEntry.label}</DropdownMenuItem>
               </>
             )}
           </DropdownMenuContent>

@@ -169,8 +169,9 @@ describe("OtActions: registrar el trabajo de la OT desde el PC", () => {
 
   it("sin el registro que exige la salida, «Registrar trabajo» es la acción de la etapa y la salida queda secundaria", async () => {
     render(<OtActions {...props({ allowedTransitions: ["finish"], canEditExecution: true, needsLinkedRecord: true, recordForm: otRecordForm() })} />)
-    expect(visibleButtons()).toEqual(["Registrar trabajo", "Registrar salida"])
-    expect(openMenu()).toContain("Revisar trabajos realizados")
+    // «Revisar trabajos realizados» va a la vista en taller (SIM-OT-13); «Cambiar entrega estimada» y «Corregir ingreso» siguen en el menú.
+    expect(visibleButtons()).toEqual(["Registrar trabajo", "Registrar salida", "Revisar trabajos realizados"])
+    expect(openMenu()).not.toContain("Revisar trabajos realizados")
     expect(variantOf("Registrar trabajo")).not.toEqual(variantOf("Registrar salida"))
     expect(openMenu()).not.toContain("Registrar otra correctiva")
     // OT sólo de reparación: abre la correctiva directo.

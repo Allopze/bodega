@@ -10,7 +10,7 @@ import { buildRecord, dropMissingPhotos } from "@/lib/mantencion/client/flow-rec
 import { pautasElegibles } from "@/lib/mantencion/client/pauta-choice"
 import { draftHasContent, draftKey, firstStepIndex, stepProgress, stepsFor, type FlowDraft } from "@/lib/mantencion/client/flow-types"
 import { checklistCounts, faltaText, validateAll } from "@/lib/mantencion/client/flow-validate"
-import { STEP_TITLES } from "@/lib/mantencion/client/flow-text"
+import { stepTitle } from "@/lib/mantencion/client/flow-text"
 import { clockAheadWarning } from "@/lib/mantencion/client/freshness"
 import { commitRecord, newRecordItem } from "@/lib/mantencion/client/queue"
 import { getPhotos } from "@/lib/mantencion/client/photo-store"
@@ -255,7 +255,7 @@ export function FlowScreen({ initial, onExit, onSigned, clockAheadMs = null }: {
 
   const title = draft.kind === "P" ? "Nueva preventiva" : "Nueva correctiva"
   const progress = stepProgress(draft, steps.length)
-  const stepText = `Paso ${progress.current} de ${progress.total} · ${STEP_TITLES[name]}`
+  const stepText = `Paso ${progress.current} de ${progress.total} · ${stepTitle(draft.kind, name)}`
   return (
     <div className="scr">
       <div className="top">

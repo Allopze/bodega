@@ -89,18 +89,13 @@ export async function setSparePartActiveAction(input: { id: string; active: bool
   }
 }
 
-const exportSchema = z.object({ scope: z.enum(["activos", "inactivos"]) })
-
-/** Excel del catálogo, activos o inactivos según la pestaña. Mismo contrato que `ExportButton` (base64). */
-export async function exportSparePartsAction(filters: { scope: "activos" | "inactivos" }): Promise<ExportActionResult> {
+/** Excel del catálogo completo (activos e inactivos en un solo archivo). Mismo contrato que `ExportButton` (base64). */
+export async function exportSparePartsAction(): Promise<ExportActionResult> {
   const guard = await guardPermission(PERMISSION, PATH)
   if (guard.error) return guard.error
 
-  const parsed = exportSchema.safeParse(filters)
-  if (!parsed.success) return { ok: false, message: "Los filtros de la exportación no son válidos." }
-
   try {
-    const { base64, filename } = await exportSpareParts(guard.session, parsed.data.scope)
+    const { base64, filename } = await exportSpareParts(guard.session)
     return { ok: true, data: { base64, filename } }
   } catch (error) {
     return actionErrorResult(error, "No se pudo generar el Excel. Inténtalo de nuevo.")

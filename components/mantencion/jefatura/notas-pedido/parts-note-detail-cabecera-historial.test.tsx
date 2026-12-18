@@ -37,6 +37,18 @@ describe("PartsNoteDetailView: cabecera", () => {
     expect(header.getByText("Equipo detenido")).toBeTruthy()
   })
 
+  it("SIM-NP-2: «Urgencia» sólo aparece si la nota es urgente o tiene el equipo detenido; una nota normal no trae la fila", () => {
+    view({ note: noteDetail({ urgent: false, equipmentStopped: false }) })
+    expect(screen.queryByText("Urgencia")).toBeNull()
+    expect(screen.queryByText("Normal")).toBeNull()
+    cleanup()
+    view({ note: noteDetail({ urgent: true, equipmentStopped: false }) })
+    expect(screen.getByText("Urgencia")).toBeTruthy()
+    cleanup()
+    view({ note: noteDetail({ urgent: false, equipmentStopped: true }) })
+    expect(screen.getByText("Urgencia")).toBeTruthy()
+  })
+
   it("M13: una nota en compra dice cuándo llega con la fecha de la OC, o «Sin fecha de llegada todavía»; el resto de los estados no dice nada", () => {
     view({ note: noteDetail({ status: "en_compra", estimatedDelivery: "2099-12-18" }) })
     expect(screen.getByText("Llega el 18-12-2099")).toBeTruthy()
@@ -118,7 +130,7 @@ describe("PartsNoteDetailView: estado, historial y notas sin OT", () => {
 
   it("«Historial» lista cada evento con fecha y hora, de qué estado a cuál, el motivo y quién (o «Automático»)", () => {
     view({ note: noteDetail({ status: "aceptada", events }) })
-    expect(screen.getByRole("heading", { name: "Historial" })).toBeTruthy()
+    expect(screen.getByRole("list", { name: "Historial de la nota" })).toBeTruthy()
     const items = within(screen.getByRole("list", { name: "Historial de la nota" })).getAllByRole("listitem")
     expect(items).toHaveLength(4)
     expect(items[0]!.textContent).toContain("20-11-2026")
@@ -210,7 +222,8 @@ describe("PartsNoteDetailView: estado, historial y notas sin OT", () => {
       }),
     })
     const line = within(lineItems()[0]!)
-    expect(line.getByText("En la faena")).toBeTruthy()
+    // Sin insignia de etapa (SIM-NP-2): la cadena ya dice dónde está la línea.
+    expect(line.queryByText("En la faena")).toBeNull()
     expect(line.queryByText("Reservado")).toBeNull()
     expect(expect(line.getByRole("list", { name: "Avance de la línea" }).textContent).toContain("Llegó 2/2")).toBeTruthy()
     expect(line.queryByText(/^Usado/)).toBeNull()
@@ -232,11 +245,14 @@ describe("PartsNoteDetailView: estado, historial y notas sin OT", () => {
 })
 
 describe("PartsNoteDetailView: línea de personas bajo el título", () => {
-  it("dice quién pide y la última acción del historial, de quien la hizo y cuándo (el último evento es el que manda)", () => {
+  it("dice sólo quién pide: la última acción no se repite aquí, ya está en «Estado» y en el «Historial» (SIM-NP-2)", () => {
     view({ note: noteDetail({ events: [
       { id: "e1", kind: "creada", fromStatus: null, toStatus: "enviada", reason: null, actorName: "Javier Roa", itemDescription: null, createdAt: "2026-11-20T15:00:00.000Z" },
       { id: "e2", kind: "transicion", fromStatus: "enviada", toStatus: "aceptada", reason: null, actorName: "Ana Pérez", itemDescription: null, createdAt: "2026-11-21T09:30:00.000Z" },
     ] }) })
-    expect(screen.getByText(/^Pide:/).textContent).toBe("Pide: Javier Roa · Última acción: Pasó a «Aceptada» por Ana Pérez · 21-11-2026 06:30")
+    expect(screen.getByText(/^Pide:/).textContent).toBe("Pide: Javier Roa")
+    expect(screen.queryByText(/Última acción/)).toBeNull()
+    // El historial conserva el cambio.
+    expect(screen.getByRole("list", { name: "Historial de la nota" })).toBeTruthy()
   })
 })

@@ -28,6 +28,8 @@ export interface EquipmentLifeData {
    * en la app (`rows`), con el mismo título.
    */
   timeline?: (EquipmentTimeline & { vehicleId: string }) | null
+  /** Cuántas OT se sacaron de `timeline` porque la tarjeta «Órdenes de trabajo» ya las lista (SIM-FIC-1). */
+  timelineOrdersHidden?: number
   /**
    * Rendimiento del log de combustible 30 días antes y después de la salida de taller de cada OT
    * cerrada (`getWorkOrderConsumptionImpact`). Ausente sin `combustibles:view` o si el equipo no
@@ -38,6 +40,23 @@ export interface EquipmentLifeData {
 }
 
 export const LIFE_PAGE_SIZE = 20
+
+/**
+ * La línea de tiempo de la ficha sin las OT que la tarjeta «Órdenes de trabajo» ya lista (SIM-FIC-1): cada OT se ve
+ * una vez. Sólo salen las que la tarjeta muestra; una OT más antigua que esas sigue en la línea de tiempo (y no se
+ * pierde ninguna), y el tope de la tarjeta se aplica ya sin ellas. Sin tarjeta de OT (`workOrders` nulo) todo queda.
+ * `hiddenOrders` dice cuántas salieron, para la leyenda: el total ya no coincide con el del Historial.
+ */
+export function timelineWithoutListedOrders(
+  timeline: EquipmentTimeline,
+  workOrders: LifeWorkOrders | null,
+  limit: number,
+): { timeline: EquipmentTimeline; hiddenOrders: number } {
+  const listed = new Set((workOrders?.rows ?? []).map((order) => `ot:${order.id}`))
+  const kept = timeline.rows.filter((row) => !listed.has(row.id))
+  const hiddenOrders = timeline.rows.length - kept.length
+  return { timeline: { ...timeline, rows: kept.slice(0, limit), total: timeline.total - hiddenOrders }, hiddenOrders }
+}
 
 /** «12 mantenciones · 3 correctivas · 40 h hombre». Sólo cuentan las vigentes: una anulada no ocurrió. Son horas hombre, no días de taller (UI-FIC-11). */
 function totalsText(totals: LifeTotals): string {
@@ -304,8 +323,12 @@ export function EquipmentLifeSection({ life, code, vehicleId }: { life: Equipmen
   return (
     <div className="flex flex-col gap-5">
       {life.timeline
-        ? <EquipmentTimelineCard timeline={life.timeline} vehicleId={life.timeline.vehicleId} />
+        ? <EquipmentTimelineCard timeline={life.timeline} vehicleId={life.timeline.vehicleId} ordersBelow={life.timelineOrdersHidden ?? 0} />
         : <SignedRecordsSection life={life} code={code} />}
+      {/* El total de la línea de tiempo no cuenta las OT (están en su tarjeta): se dice, para que no parezca que faltan. */}
+      {life.timeline && life.timeline.total > 0 && (life.timelineOrdersHidden ?? 0) > 0 && (
+        <p className="-mt-3 px-1 text-xs text-[var(--color-text-muted)]">Formularios y registros firmados; las órdenes de trabajo están debajo.</p>
+      )}
       <EquipmentWorkOrdersSection workOrders={life.workOrders ?? null} code={code} vehicleId={vehicleId} impact={life.workOrderImpact} />
     </div>
   )

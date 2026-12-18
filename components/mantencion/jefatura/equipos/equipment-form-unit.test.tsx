@@ -40,7 +40,7 @@ afterEach(cleanup)
 const renderForm = (overrides: Partial<EquipmentFormValues> = {}, action: (prev: ActionState, formData: FormData) => Promise<ActionState> = vi.fn(async () => ({ ok: false }))) =>
   render(<EquipmentForm action={action} catalogs={CATALOGS} initial={{ ...EMPTY_EQUIPMENT_VALUES, ...overrides }} submitLabel="Crear equipo" />)
 
-const unitControl = () => screen.getByRole("combobox", { name: /^Unidad de mantención/ })
+const unitControl = () => screen.getByRole("combobox", { name: /^Se mide en/ })
 const hidden = (container: HTMLElement, name: string) => container.querySelector<HTMLInputElement>(`input[type="hidden"][name="${name}"]`)
 
 async function pick(control: HTMLElement, option: RegExp | string) {

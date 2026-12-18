@@ -64,8 +64,11 @@ export async function botonDeOtEnApp(app: Page, folio: string) {
   const region = app.getByRole("region", { name: "Órdenes de trabajo" })
   const boton = region.getByRole("button", { name: new RegExp(folio) })
   const verTodas = region.getByRole("button", { name: /^Ver todas \(\d+\)$/ })
-  await expect(boton.or(verTodas).first()).toBeVisible({ timeout: 30_000 })
-  if (!(await boton.isVisible())) await verTodas.click()
+  // Las OT «Por recibir» y «Por conformidad» esperan a otros y van plegadas bajo «Esperando a otros (n)» (SIM-APP-2).
+  const esperando = region.getByRole("button", { name: /^Esperando a otros \(\d+\)$/ })
+  await expect(boton.or(verTodas).or(esperando).first()).toBeVisible({ timeout: 30_000 })
+  if (!(await boton.isVisible()) && (await verTodas.isVisible())) await verTodas.click()
+  if (!(await boton.isVisible()) && (await esperando.isVisible()) && (await esperando.getAttribute("aria-expanded")) === "false") await esperando.click()
   await expect(boton).toBeVisible()
   return boton
 }
@@ -143,8 +146,14 @@ export async function anularOtsEnContextoPropio(browser: Browser, baseURL: strin
     for (const ot of ots) {
       await page.goto(`/mantencion/ot/${ot.otId}`)
       await expect(page.getByRole("heading", { level: 1 }).first()).toHaveText(new RegExp(ot.folio), { timeout: 30_000 })
-      await page.getByRole("button", { name: /^Más acciones/ }).click()
-      await page.getByRole("menuitem", { name: "Anular", exact: true }).click()
+      // «Por asignar»: «Anular» es el único ítem de «Más acciones» y sale como botón (SIM-OT-13); con más ítems, va en el menú.
+      const masAcciones = page.getByRole("button", { name: /^Más acciones/ })
+      if (await masAcciones.count()) {
+        await masAcciones.click()
+        await page.getByRole("menuitem", { name: "Anular", exact: true }).click()
+      } else {
+        await page.getByRole("button", { name: "Anular", exact: true }).click()
+      }
       const dialogo = page.getByRole("alertdialog", { name: `Anular ${ot.folio}` }).or(page.getByRole("dialog", { name: `Anular ${ot.folio}` }))
       await dialogo.getByLabel("Motivo de la anulación").fill(motivo)
       await dialogo.getByRole("button", { name: "Anular orden", exact: true }).click()

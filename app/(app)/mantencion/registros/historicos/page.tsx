@@ -3,6 +3,7 @@ import Link from "next/link"
 import { redirect } from "next/navigation"
 import { FormsResponsesView } from "./forms-responses-view"
 import { HistoryExportButton } from "./history-export-button"
+import { showCutoverNotice } from "@/components/mantencion/historial/history-format"
 import { HistoryFilters } from "@/components/mantencion/historial/history-filters"
 import { HistorySummary } from "@/components/mantencion/historial/history-summary"
 import { HistoryTable } from "@/components/mantencion/historial/history-table"
@@ -79,7 +80,8 @@ export default async function MaintenanceHistoryPage({ searchParams }: { searchP
   const header = (
     <PageHeader
       title="Historial de mantenciones"
-      description={`Todo lo que se le hizo a los equipos: formularios anteriores y órdenes de trabajo; desde el ${formatDate(FORMS_CUTOVER_DATE)} también los registros firmados.`}
+      // Las fuentes y el corte se explican en «Qué cuenta», una sola vez (SIM-HIS-2).
+      description="Todo lo que se le hizo a los equipos."
       breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Historial de mantenciones" }]}
       actions={(
         <>
@@ -159,7 +161,9 @@ export default async function MaintenanceHistoryPage({ searchParams }: { searchP
     : null
   const hasFilters = Boolean(effective.q || effective.vehicleId || effective.worksiteId || effective.source || effective.type || effective.workshop || effective.ownWorkshopId || effective.specialty)
   // Hasta el corte, los registros firmados cuentan desde el 01-12-2026: un período que empieza antes no lo muestra todo (UI-HIS-15).
-  const showCutoverNotice = effective.view !== "formularios" && effective.from < FORMS_CUTOVER_DATE
+  // Pero sólo se dice cuando la diferencia con la ficha y con Registros se nota: con un equipo filtrado o un período elegido a mano.
+  // En la vista por defecto (últimos 12 meses) el aviso quedaba fijo hasta diciembre de 2027 (SIM-HIS-2).
+  const cutoverNotice = showCutoverNotice(effective)
   // En Registros `equipo` es texto (código o patente), no el id del vehículo: se pasa el código (SIM-HIS-1).
   const recordsHref = recordsHrefForEquipment(effective.vehicleId ? vehicle : null)
 
@@ -197,7 +201,7 @@ export default async function MaintenanceHistoryPage({ searchParams }: { searchP
             Las respuestas posteriores al corte y las posibles pruebas se ven en «Respuestas de formularios».
           </p>
           {/* El aviso del corte vivía en una franja propia sobre la lista y la empujaba bajo el pliegue (crítica P2): es parte de qué cuenta. */}
-          {showCutoverNotice && (
+          {cutoverNotice && (
             <p className="mt-1 max-w-3xl">
               Los registros firmados antes del {formatDate(FORMS_CUTOVER_DATE)} están en{" "}
               <Link href={recordsHref} className="font-medium text-[var(--color-primary-ink)] underline underline-offset-2 hover:no-underline">Registros firmados</Link>.

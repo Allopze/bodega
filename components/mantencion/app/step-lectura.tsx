@@ -7,6 +7,7 @@ import { brandAndModel, formatReading, parseReadingInput, readingFromTyping, rec
 import { equipmentLabel, type FleetRow } from "@/lib/mantencion/client/fleet-view"
 import type { FlowAction } from "@/lib/mantencion/client/flow"
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
+import { meterLabel } from "@/lib/mantencion/format"
 import { analyzeLecture } from "@/lib/mantencion/client/flow-validate"
 import { formatDate, todayInChile } from "@/lib/utils"
 import { PautaBox } from "./pauta-box"
@@ -68,7 +69,7 @@ export function StepLectura({ draft, dispatch, row, canAdjustMilestone = false, 
     <>
       <EquipmentSummary row={row} onChange={onChangeEquipment} />
       <div>
-        <label className="lbl" htmlFor="lect">{unit === "km" ? "Odómetro actual" : "Horómetro actual"}</label>
+        <label className="lbl" htmlFor="lect">{meterLabel(unit)} actual</label>
         <div className={readingError ? "lect bad" : "lect"}>
           <input ref={readingRef} id="lect" inputMode="decimal" autoComplete="off" value={typed.text} placeholder="0" aria-describedby="lectinfo" aria-invalid={Boolean(readingError)}
             onChange={(event) => dispatch({ type: "patch", patch: { readingText: readingFromTyping(draft.readingText, event.target.value) } })} />

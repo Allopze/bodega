@@ -10,7 +10,7 @@ import type { PanelReportData } from "./report-data"
 
 /**
  * Informe del Panel de mantención para imprimir: portada con faena, período y fecha de emisión; las cifras y las
- * tablas del Panel (sin gráficos) y, al pie, de dónde sale cada dato. Mismas definiciones que la pantalla:
+ * tablas del Panel (sin gráficos), con la fuente de cada dato en su sección. Mismas definiciones que la pantalla:
  * los «sin clasificar» van aparte del % de correctivas, «sin pauta definida» tiene su propia cifra y la
  * fuente (historial de formularios, órdenes de trabajo o registros de la plataforma) va rotulada.
  */
@@ -263,12 +263,8 @@ export function InformeDocument({ data, logoSrc }: { data: PanelReportData; logo
         </>
       ) : null}
 
-      <p className="note muted">
-        {formsPeriod
-          ? <>Los trabajos cuentan el historial importado de formularios hasta el {lastForms} y, desde el {cutover}, los registros firmados en la plataforma; las OT cuentan cuando entran a taller. El checklist de pauta y los hallazgos vienen del historial importado de formularios, que no son registros firmados en la plataforma; el estado de las pautas y las OT son datos nativos.{" "}</>
-          : <>Los trabajos cuentan los registros firmados en la plataforma; las OT cuentan cuando entran a taller. El estado de las pautas y las OT son datos nativos.{" "}</>}
-        Generado el {data.issuedOn}.
-      </p>
+      {/* La fuente de cada cifra ya va en su sección; la nota final que la repetía se quitó (SIM-IMP-2). */}
+      <p className="note muted">Generado el {data.issuedOn}.</p>
     </main>
   )
 }

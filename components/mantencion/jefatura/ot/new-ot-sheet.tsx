@@ -198,28 +198,29 @@ function NewOtForm({
         <input type="hidden" name="payload" value={payload} />
 
         <FieldGroup>
-          <Field
-            label="Equipo"
-            htmlFor="ot-equipo"
-            required
-            error={fieldError("vehicleId")}
-          >
-            <Combobox
-              id="ot-equipo"
-              options={equipmentOptions}
-              value={values.vehicleId}
-              onChange={(value) => {
-                // El mecánico elegido es de la faena del equipo anterior: con otro equipo se vuelve a elegir.
-                // La faena de ejecución no puede ser la del equipo: con otro equipo se vuelve a elegir.
-                setValues((current) => ({ ...current, vehicleId: value, executionWorksiteId: "", ...(props.worksiteMechanics ? { assignedToUserId: "" } : {}) }))
-              }}
-              placeholder="Busca por código o patente"
-            />
-          </Field>
-
-          {chosen && (
-            <Field label="Faena que paga la orden" htmlFor="ot-faena-imputacion" helper="Es la faena del equipo y no se cambia aquí: a ella se carga el costo de la orden.">
-              <Input id="ot-faena-imputacion" value={chosen.worksiteName} readOnly />
+          {/* SIM-OT-7: con el equipo ya dado (la ficha lo precarga) no hay nada que elegir: se muestra como dato, no como buscador. */}
+          {props.defaultVehicleId && chosen ? (
+            <Field label="Equipo" htmlFor="ot-equipo" error={fieldError("vehicleId")} helper={`${chosen.typeName} · ${chosen.worksiteName}`}>
+              <Input id="ot-equipo" value={chosen.plate && chosen.plate !== chosen.code ? `${chosen.code} · ${chosen.plate}` : chosen.code} readOnly />
+            </Field>
+          ) : (
+            <Field
+              label="Equipo"
+              htmlFor="ot-equipo"
+              required
+              error={fieldError("vehicleId")}
+            >
+              <Combobox
+                id="ot-equipo"
+                options={equipmentOptions}
+                value={values.vehicleId}
+                onChange={(value) => {
+                  // El mecánico elegido es de la faena del equipo anterior: con otro equipo se vuelve a elegir.
+                  // La faena de ejecución no puede ser la del equipo: con otro equipo se vuelve a elegir.
+                  setValues((current) => ({ ...current, vehicleId: value, executionWorksiteId: "", ...(props.worksiteMechanics ? { assignedToUserId: "" } : {}) }))
+                }}
+                placeholder="Busca por código o patente"
+              />
             </Field>
           )}
 
@@ -229,6 +230,7 @@ function NewOtForm({
             fieldError={fieldError}
             actionTypeRequired={props.actionTypeRequired}
             executionOptions={executionOptions}
+            imputationWorksite={chosen?.worksiteName ?? null}
           />
 
           {props.mechanics && (

@@ -287,7 +287,7 @@ async function noOverflow(page: Page): Promise<boolean> {
   })
 }
 
-test("en el teléfono la lista son tarjetas con vista previa y no desborda", async ({ browser }) => {
+test("en el teléfono la lista son tarjetas con un solo botón («Ver el trabajo») y no desborda", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
   const page = await context.newPage()
   const mobileProblems = watchProblems(page)
@@ -295,7 +295,10 @@ test("en el teléfono la lista son tarjetas con vista previa y no desborda", asy
     await login(page, ADMIN)
     await page.goto(FAENA_A)
     await expectPageTitle(page, "Historial de mantenciones")
-    await expect(page.getByRole("list", { name: "Trabajos de mantención como tarjetas" }).getByRole("button", { name: /^Vista previa del trabajo de / }).first()).toBeVisible()
+    // Un solo botón por tarjeta: la vista previa vive sólo en escritorio (SIM-HIS-4).
+    const tarjetas = page.getByRole("list", { name: "Trabajos de mantención como tarjetas" })
+    await expect(tarjetas.getByRole("link", { name: /^Ver el trabajo de / }).first()).toBeVisible()
+    await expect(tarjetas.getByRole("button", { name: /Vista previa del trabajo de / })).toHaveCount(0)
     await page.waitForLoadState("networkidle")
     expect(await noOverflow(page)).toBe(true)
     // El tipo vive en «Más filtros», una hoja que cabe en 390 px: sus opciones se acomodan en líneas y la página no se desborda.

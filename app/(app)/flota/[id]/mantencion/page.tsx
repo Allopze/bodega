@@ -32,7 +32,7 @@ import { todayInChile } from "@/lib/utils"
 import { getOperationalSettings } from "@/lib/services/system-settings"
 import { getVehiclePurchaseHistory } from "@/lib/services/vehicle-purchase-history"
 import type { NewOtSheetProps } from "@/components/mantencion/jefatura/ot/new-ot-sheet"
-import { LIFE_PAGE_SIZE } from "@/components/mantencion/jefatura/equipos/equipment-life-section"
+import { LIFE_PAGE_SIZE, timelineWithoutListedOrders } from "@/components/mantencion/jefatura/equipos/equipment-life-section"
 import { EQUIPMENT_TIMELINE_LIMIT } from "@/components/mantencion/historial/equipment-timeline"
 import { listSchedules } from "@/lib/services/mantencion/schedules"
 import { getCurrentScheduleSnapshots } from "@/lib/services/mantencion/schedule-versions"
@@ -125,7 +125,8 @@ export default async function EquipmentDetailPage({
     canManage ? listSchedules() : Promise.resolve(null),
     // Las OT tienen su propio alcance (`mant:ot:view_*`); sin permiso, `null` y la sección no se dibuja.
     loadEquipmentWorkOrders(id, viewer),
-    canSeeHistory ? loadEquipmentTimeline(viewer, id, { limit: EQUIPMENT_TIMELINE_LIMIT }) : Promise.resolve(null),
+    // Sin `limit`: el tope de la tarjeta se aplica después de sacar las OT que la tarjeta «Órdenes de trabajo» ya lista.
+    canSeeHistory ? loadEquipmentTimeline(viewer, id) : Promise.resolve(null),
     canSeePurchases ? getVehiclePurchaseHistory(id) : Promise.resolve(null),
     // Notas de pedido y repuestos usados: cada lista llega recortada a su alcance y `null` si no hay permiso para verla.
     loadEquipmentParts(id, viewer),
@@ -135,6 +136,9 @@ export default async function EquipmentDetailPage({
       return null
     }),
   ])
+
+  // Cada OT se ve una vez: las que la tarjeta «Órdenes de trabajo» ya lista salen de la línea de tiempo (SIM-FIC-1).
+  const timelineCard = timeline ? timelineWithoutListedOrders(timeline, workOrders, EQUIPMENT_TIMELINE_LIMIT) : null
 
   // El efecto de cada OT cerrada en el rendimiento: dato del log de combustible, con su permiso.
   const performanceUnit = await vehiclePerformanceUnit(id)
@@ -209,7 +213,8 @@ export default async function EquipmentDetailPage({
       hasMore: life.hasMore,
       limit: lifeLimit,
       workOrders,
-      timeline: timeline ? { ...timeline, vehicleId: id } : null,
+      timeline: timelineCard ? { ...timelineCard.timeline, vehicleId: id } : null,
+      timelineOrdersHidden: timelineCard?.hiddenOrders ?? 0,
       workOrderImpact: performanceUnit && impact.length > 0
         ? { unit: PERFORMANCE_UNIT_LABELS[performanceUnit], byWorkOrder: Object.fromEntries(impact.map((item) => [item.workOrderId, { before: item.avgBefore, after: item.avgAfter }])) }
         : null,

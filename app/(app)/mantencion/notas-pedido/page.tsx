@@ -125,7 +125,6 @@ export default async function PartsNotesPage({ searchParams }: { searchParams: P
     <PageContainer>
       <PageHeader
         title="Notas de pedido"
-        description="Repuestos que se piden para una orden de trabajo."
         headerActions={onConciliation ? undefined : <HeaderSignals signals={headerSignals} allClearLabel="Sin urgentes" />}
         breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Notas de pedido" }]}
         actions={(canExport && !onConciliation) || canCreate ? (

@@ -9,6 +9,7 @@ import { correctionStateFor, parseCorrectionRequest, type CorrectionState } from
 import { useAppActions, useAppData } from "./app-context"
 import { Sheet, useSheetDirty, useSheetGuard } from "./dialog"
 import { FieldError, Label } from "./ui"
+import { SYNC_DETAIL } from "@/lib/mantencion/client/sync-labels"
 
 /**
  * «Pedir corrección» (MEC-COR-1, A5, decisión D27): lo que el mecánico ya envió y no puede editar —un registro firmado, el ingreso a
@@ -159,7 +160,7 @@ export function CorrectionAction({ target, label = "Pedir corrección" }: { targ
         <CorrectionRequestSheet
           target={target}
           onClose={() => setOpen(false)}
-          onSaved={() => { setOpen(false); toast(online ? "Pedido guardado. Enviando a tu jefatura…" : "Pedido guardado en el teléfono. Se envía cuando haya señal.") }}
+          onSaved={() => { setOpen(false); toast(online ? "Pedido guardado. Enviando a tu jefatura…" : SYNC_DETAIL.pending) }}
         />
       ) : null}
     </>

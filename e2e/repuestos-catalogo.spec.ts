@@ -178,8 +178,8 @@ test("pedir desde la OT con el catálogo, catalogar al armar la OC, precio al em
   // ── Paso 2: desde la OT, el buscador ofrece primero lo ya comprado para el equipo y precarga su precio ──
   await login(page, JEFE)
   const { otId, folio } = await crearOt(page, equipo)
-  await page.getByRole("button", { name: "Más acciones" }).click()
-  await page.getByRole("menuitem", { name: "Solicitud de compra" }).click()
+  // SIM-OT-4: la compra se pide desde la tarjeta «Repuestos», no desde «Más acciones».
+  await page.getByRole("link", { name: "Solicitud de compra", exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/solicitudes/nueva\\?tipo=repuestos&ot=${otId}`))
   await page.waitForLoadState("networkidle").catch(() => undefined)
   await expect(page.getByRole("combobox", { name: "Equipo de flota" })).toHaveValue(new RegExp(equipo.plate))

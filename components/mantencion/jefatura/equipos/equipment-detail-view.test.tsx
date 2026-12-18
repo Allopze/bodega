@@ -141,7 +141,8 @@ describe("ficha del equipo: crear una orden de trabajo y el enlace a Flota", () 
     render(<EquipmentDetailView data={data()} edit={null} canSeeSchedules={false} canExport={false} justCreated={false} newOrder={newOrder} header={HEADER} />)
     fireEvent.click(screen.getByRole("button", { name: /Crear orden de trabajo/ }))
     const sheet = within(await screen.findByRole("dialog"))
-    expect((sheet.getByRole("combobox", { name: /Equipo/ }) as HTMLInputElement).value).toContain("KA-107")
+    // Con el equipo elegido el formulario lo muestra de sólo lectura (campo de texto) y no como selector: se busca por su rótulo.
+    expect((sheet.getByLabelText(/^Equipo/) as HTMLInputElement).value).toContain("KA-107")
     // Con el equipo elegido, el botón de crear no queda apagado por falta de equipo.
     // La faena de imputación es la del equipo y se muestra de sólo lectura (Trinorma, R4).
     expect((sheet.getByLabelText("Faena que paga la orden") as HTMLInputElement).value).toBe("Santa Fe")

@@ -5,6 +5,7 @@ import {
   mantRecords, mantSchedules, mantWorkOrders, worksites,
 } from "@/db/schema"
 import { worksiteScopeSqlFor } from "@/lib/auth/scope"
+import { equipmentText } from "@/lib/mantencion/format"
 import { nameKey } from "@/lib/mantencion/normalize"
 import type { MantUnit } from "@/lib/mantencion/types"
 import { formatDate, formatQty, todayInChile } from "@/lib/utils"
@@ -31,12 +32,6 @@ import type {
  */
 
 type Raw = Record<string, string | string[] | undefined>
-
-function equipmentLabel(code: string | null, plate: string): string {
-  if (!code) return plate
-  if (!plate || plate === code) return code
-  return `${code} · ${plate}`
-}
 
 function scopeFilter(viewer: MantViewer) {
   const scope = equipmentScope(viewer)
@@ -121,7 +116,7 @@ export async function loadLookerOptions(viewer: MantViewer): Promise<LookerOptio
       id: row.id,
       code: row.code ?? "",
       plate: row.plate,
-      label: equipmentLabel(row.code, row.plate),
+      label: equipmentText(row.code, row.plate),
       worksiteId: row.worksiteId,
       worksiteName: row.worksiteName,
       typeName: row.typeName,

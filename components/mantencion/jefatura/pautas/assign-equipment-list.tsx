@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { Badge } from "@/components/ui/badge"
+import { EmptyState } from "@/components/ui/empty-state"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import type { AssignCandidate } from "@/lib/services/mantencion/schedule-assign"
 import { changeFor, type RowChange } from "./assign-summary"
@@ -35,7 +36,7 @@ export function AssignEquipmentList({ candidates, selected, scheduleId, onToggle
   scheduleId: string
   onToggle: (vehicleIds: string[], on: boolean) => void
 }) {
-  if (candidates.length === 0) return <p className="py-6 text-center text-sm text-[var(--color-text-muted)]">No hay equipos con estos filtros.</p>
+  if (candidates.length === 0) return <EmptyState compact as="p" title="No hay equipos con estos filtros." />
   const groups = new Map<string, { name: string; items: AssignCandidate[] }>()
   for (const candidate of candidates) {
     const group = groups.get(candidate.worksiteId) ?? { name: candidate.worksiteName, items: [] }

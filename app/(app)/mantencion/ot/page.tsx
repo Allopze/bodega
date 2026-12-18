@@ -209,7 +209,6 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
     <PageContainer>
       <PageHeader
         title="Órdenes de trabajo"
-        description="Reparaciones y mantenciones pedidas al taller, desde la solicitud hasta la recepción en faena."
         breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Órdenes de trabajo" }]}
         actions={(
           <div className="flex flex-wrap items-center gap-2">

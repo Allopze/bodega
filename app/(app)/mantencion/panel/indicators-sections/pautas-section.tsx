@@ -7,18 +7,16 @@ import { CHART_COLORS } from "@/lib/chart-palette"
 import { EQUIPMENT_STATE_LABEL } from "@/lib/mantencion/format"
 import type { MantEquipmentState } from "@/lib/mantencion/types"
 import {
-  pautaCompliance,
   percentChange,
   type OutOfServiceIndicators,
   type PautaState,
   type RecordIndicators,
-  type RepairRankingRow,
 } from "@/lib/services/mantencion/indicators"
-import { formatPercent, formatQty } from "@/lib/utils"
+import type { PlanningState } from "@/lib/services/mantencion/looker/types"
+import { formatQty } from "@/lib/utils"
 import { OutOfServiceChart, RecordsKindChart } from "../indicators-charts-lazy"
-import { enoughSample, excelFor, INSUFFICIENT_DATA, spansFor, trendHint, withParams, type Common } from "./shared"
+import { excelFor, spansFor, trendHint, withParams, type Common } from "./shared"
 import { PautasHoyChart } from "./pautas-hoy-chart"
-import { RankingReparacionChart } from "./ranking-reparacion-chart"
 
 // ── Sección 2: Pautas y disponibilidad ─────────────────────────────────────
 
@@ -35,21 +33,31 @@ const PAUTA_COLOR: Record<(typeof PAUTA_BAR_STATES)[number], string> = {
   sin_pauta: CHART_COLORS.slate,
 }
 
+/**
+ * El estado de Planificación al que lleva cada barra de «Estado de las pautas hoy» (SIM-PAN-3): el detalle por equipo
+ * vive allí. Planificación agrupa los tres «sin dato» (sin información de preventiva, sin lecturas y sin pauta) en uno.
+ */
+const PLANNING_STATE_OF_BAR: Record<(typeof PAUTA_BAR_STATES)[number], PlanningState> = {
+  vencida: "vencida",
+  proxima: "proxima",
+  al_dia: "al_dia",
+  sin_preventiva: "sin_dato",
+  sin_lecturas: "sin_dato",
+  sin_pauta: "sin_dato",
+}
+
 export function PautasSection({
   pautas,
   records,
   outOfService,
-  ranking,
-  showRanking,
+  canViewOrders,
   ...common
 }: Common & {
   pautas: PautaState | null
   records: RecordIndicators | null
   outOfService: OutOfServiceIndicators | null
-  /** `null` = la consulta falló; sin `showRanking` ni se consulta. */
-  ranking: RepairRankingRow[] | null
-  /** Quien no ve OT no recibe el ranking (sale de las órdenes de trabajo). */
-  showRanking: boolean
+  /** Quien no ve OT no recibe el enlace a las órdenes abiertas. */
+  canViewOrders: boolean
 }) {
   const { worksiteId } = common
   const faena = worksiteId ?? undefined
@@ -63,7 +71,7 @@ export function PautasSection({
   // Enlaces de acción: el título de la sección ya es «Pautas y disponibilidad» (UI-PAN-45).
   const links = [
     { label: "Ver equipos", href: withParams("/mantencion/equipos", { faena }) },
-    ...(showRanking ? [{ label: "Ver órdenes abiertas", href: withParams("/mantencion/ot", { estado: "abiertas", faena }) }] : []),
+    ...(canViewOrders ? [{ label: "Ver órdenes abiertas", href: withParams("/mantencion/ot", { estado: "abiertas", faena }) }] : []),
   ]
 
   if (noData) {
@@ -86,9 +94,9 @@ export function PautasSection({
     )
   }
 
-  const compliance = pautas ? pautaCompliance(pautas.counts) : null
   const declared = pautas?.declaredPreventives ?? []
-  const equiposHref = (params: Record<string, string | null | undefined>) => withParams("/mantencion/equipos", { faena, ...params })
+  // El detalle de cada estado vive en Planificación: la barra lleva allí con `estado=` (y la faena elegida).
+  const planningHref = (state: PlanningState) => withParams("/mantencion/panel", { pestana: "planificacion", estado: state, faena })
   const recordsHref = withParams("/mantencion/registros", {
     revision: "todos",
     estado: "vigente",
@@ -106,22 +114,6 @@ export function PautasSection({
       board
       numerals="sans"
       stats={[
-        pautas && compliance
-          ? {
-              key: "pauta-al-dia",
-              label: "Equipos con la pauta al día",
-              // Con menos de `MIN_RATE_SAMPLE` equipos con pauta el porcentaje no se publica; la `n` sigue al lado.
-              value: compliance.percent === null ? "Sin dato" : enoughSample(compliance.withSchedule) ? formatPercent(compliance.percent, 0) : INSUFFICIENT_DATA,
-              valueKind: compliance.percent === null || !enoughSample(compliance.withSchedule) ? "text" : "number",
-              secondary: compliance.percent === null
-                ? "Aún no hay equipos con pauta"
-                // Sin lecturas, sin preventiva y declaradas ya están en el gráfico y en su nota (UI-PAN-34).
-                : `${formatQty(compliance.onTime)} de ${formatQty(compliance.withSchedule)} con pauta · hoy`,
-              tone: pautas.counts.vencida > 0 ? "signal" : undefined,
-              // El porcentaje cuenta los equipos «al día»: la lista es ese conjunto, no su complemento (vencidas).
-              href: equiposHref({ estado: "al_dia" }),
-            }
-          : { key: "pauta-al-dia", label: "Equipos con la pauta al día", value: "Sin dato", valueKind: "text", secondary: "No se pudo calcular", href: equiposHref({}) },
         records
           ? {
               key: "registros-preventivos",
@@ -156,24 +148,18 @@ export function PautasSection({
   const barTotal = barCounts.reduce((sum, item) => sum + item.count, 0)
   const pautaSegments = barCounts.map((item) => ({
     key: item.state,
-    // «Sin pauta» es un estado con su propia cifra, no «al día» ni cero: se nombra completo (Trinorma R5).
-    // «Sin información de preventiva» no cabe en el eje del gráfico (22 caracteres): va corto, y el
-    // nombre completo queda en el detalle, en la insignia y en el filtro.
-    label: item.state === "sin_pauta" ? "Sin pauta definida" : item.state === "sin_preventiva" ? "Sin preventiva" : EQUIPMENT_STATE_LABEL[item.state],
+    // Un solo nombre corto por estado en ejes y chips (SIM-TRV-4): «Sin pauta» y «Sin preventiva». «Sin información de
+    // preventiva» no cabe en el eje del gráfico (22 caracteres): el nombre completo queda sólo en el detalle y en la insignia.
+    label: item.state === "sin_preventiva" ? "Sin preventiva" : EQUIPMENT_STATE_LABEL[item.state],
     ...(item.state === "sin_preventiva" ? { detail: EQUIPMENT_STATE_LABEL.sin_preventiva } : {}),
     value: item.count,
     color: PAUTA_COLOR[item.state],
-    href: equiposHref({ estado: item.state }),
+    href: planningHref(PLANNING_STATE_OF_BAR[item.state]),
   }))
   const needAttention = pautas ? pautas.counts.vencida + pautas.counts.proxima : 0
-  const rankingRows = showRanking && ranking ? ranking : []
-  const rankingTop = rankingRows[0]
-  // Con empate en la cima no hay un «equipo con más»: se dice cuántos empatan.
-  const rankingLeaders = rankingTop ? rankingRows.filter((row) => row.count === rankingTop.count) : []
   const { spans, columns: chartColumns } = spansFor([
     { id: "records", visible: !!records && records.points.some((point) => point.preventive + point.corrective > 0) },
     { id: "pautas", visible: !!pautas && barTotal > 0 },
-    { id: "ranking", visible: !!rankingTop },
     { id: "days", visible: !!outOfService && outOfService.points.some((point) => point.days > 0) },
   ])
 
@@ -199,11 +185,6 @@ export function PautasSection({
           {pautas && barTotal > 0 && (
             <ChartSlot span={spans.pautas}>
               <PautasHoyChart pautas={pautas} segments={pautaSegments} needAttention={needAttention} declared={declared} excel={excel} />
-            </ChartSlot>
-          )}
-          {rankingTop && (
-            <ChartSlot span={spans.ranking}>
-              <RankingReparacionChart rows={rankingRows} top={rankingTop} leaders={rankingLeaders} scopeNote={common.scopeNote} excel={excel} />
             </ChartSlot>
           )}
           {outOfService && (

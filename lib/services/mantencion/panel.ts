@@ -10,7 +10,7 @@ import { formatDate, formatQty } from "@/lib/utils"
 import { equipmentScope, recordVisibility, recordWorksiteVisibilitySql, type MantViewer } from "./access"
 import type { MantWorksiteScope } from "./fleet"
 import type { FindingsWithoutWork, MaintenanceWorkRow, MaintenanceWorkSummary } from "./maintenance-work"
-import type { OutOfServiceIndicators, PautaState, RecordIndicators, RepairRankingRow, WorkOrderSeriesPoint } from "./indicators"
+import type { OutOfServiceIndicators, PautaState, RecordIndicators, WorkOrderSeriesPoint } from "./indicators"
 import type { ReporteEquiposIndicators } from "./reporte-equipos"
 import { AGE_BUCKETS } from "./reporte-equipos-metrics"
 import { loadMantencionQueueOwnership, mantencionRecordsToReviewWhere, mantencionSourceBranches } from "./work-queue-sources"
@@ -211,7 +211,6 @@ export interface HoyPanelData {
   canViewOrders: boolean
   series: WorkOrderSeriesPoint[] | null
   byStatus: Array<{ status: OtStatus; count: number }> | null
-  ranking: RepairRankingRow[] | null
   pautas: PautaState | null
   records: RecordIndicators | null
   outOfService: OutOfServiceIndicators | null
@@ -323,13 +322,6 @@ export function buildHoyBoardTables(data: HoyPanelData, labels: HoyBoardLabels):
         row.evidence,
         PRIOR_PREVENTIVE_LABEL,
       ]),
-    })
-  }
-  if (data.canViewOrders && data.byFleet && data.ranking && data.ranking.length > 0) {
-    tables.push({
-      title: "Equipos con más OT de reparación",
-      headers: ["Equipo", "Patente", "OT de reparación"],
-      rows: data.ranking.map((row) => [row.code, row.plate, row.count]),
     })
   }
   if (data.outOfService && hasSomething(data.outOfService.points.map((point) => point.days))) {

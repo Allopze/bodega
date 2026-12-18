@@ -415,6 +415,8 @@ describe("exportación de la OT: hoja «Repuestos»", () => {
       Folio: OT_FOLIO.a, Faena: "Biodiversa", Equipo: "KA-135", NP: NOTE.code,
       Pedido: 4, Reservado: 4, Usado: 1, Liberado: 0, "Pendiente de conciliar": 100,
     })
+    // SIM-TRV-4: el estado del pedido usa los rótulos de la etapa en pantalla (una línea reservada del stock dice «Reservado», no «Desde stock»).
+    expect(filter!["Estado del pedido"]).toBe("Reservado")
     const oil = rows.find((row) => row.Repuesto === "Aceite hidráulico")
     expect(oil).toMatchObject({ Folio: OT_FOLIO.a, NP: "", Pedido: 0, Reservado: 0, Usado: 3, "Pendiente de conciliar": 0 })
   })

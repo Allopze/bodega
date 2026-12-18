@@ -8,7 +8,7 @@ import { PlanningSummary } from "@/components/mantencion/panel/looker/planning-s
 import { PlanningTable } from "@/components/mantencion/panel/looker/planning-tables"
 import { RemainingBars, remainingBarRows } from "@/components/mantencion/panel/looker/remaining-bars"
 import { getMantNextThreshold } from "@/lib/settings/maintenance"
-import { plural } from "@/lib/mantencion/format"
+import { plural, unitName } from "@/lib/mantencion/format"
 import { layoutChartGrid } from "@/lib/indicators/chart-layout"
 import type { MantViewer } from "@/lib/services/mantencion/access"
 import { filterChips, PLANNING_STATE_LABEL } from "@/lib/services/mantencion/looker/filter-chips"
@@ -61,15 +61,13 @@ export async function PlanificacionTab({
 }: {
   context: LookerContext
   viewer: MantViewer
-  /** El orquestador la pasa por simetría con las otras pestañas; Planificación lee todo de `context`. */
-  rawParams?: Record<string, string | string[] | undefined>
 }) {
   const { filters, cross, options } = context
   const unit = filters.unit
   const [data, nextThreshold] = await Promise.all([loadPlanningTabData(viewer, context), getMantNextThreshold()])
   const selectedId = cross.equipment?.id ?? null
   const today = todayInChile()
-  const unitLabel = unit === "km" ? "por kilómetros" : "por horas"
+  const unitLabel = `por ${unitName(unit)}`
   const timing = timingItems(data.rows, unit)
   const { spans: [leftSpan, rightSpan], columns: chartColumns } = layoutChartGrid(["one", "one"])
   // «Borrar filtros» sólo si hay algo que borrar: en una vista sin filtros el CTA no haría nada.
@@ -97,7 +95,7 @@ export async function PlanificacionTab({
 
   return (
     <div className="flex flex-col gap-5">
-      <PlanningSummary counts={data.counts} unit={unit} nextThreshold={nextThreshold} />
+      <PlanningSummary counts={data.counts} unit={unit} nextThreshold={nextThreshold} otherUnit={data.otherUnit ?? null} />
 
       <DashboardSection
         id="planificacion-faltan"
@@ -124,10 +122,10 @@ export async function PlanificacionTab({
             <ChartSlot span={rightSpan!}>
               <ChartFrame
                 title="¿Se hizo a tiempo la última mantención?"
-                description={`Diferencia en ${unit === "km" ? "km" : "horas"} entre cuando tocaba y cuando se hizo. Verde: a tiempo o antes; naranja: algo tarde; rojo: muy tarde.`}
+                description={`Diferencia en ${unitName(unit)} entre cuando tocaba y cuando se hizo. Verde: a tiempo o antes; naranja: algo tarde; rojo: muy tarde.`}
               >
                 <CrossFilterBars
-                  ariaLabel={`Diferencia entre cuando tocaba y cuando se hizo la última mantención, por equipo (${unit === "km" ? "kilómetros" : "horas"})`}
+                  ariaLabel={`Diferencia entre cuando tocaba y cuando se hizo la última mantención, por equipo (${unitName(unit)})`}
                   items={timing.items}
                   mode="delta"
                   format={(item) => timing.text.get(item.key) ?? ""}
@@ -153,7 +151,7 @@ export async function PlanificacionTab({
         links={[]}
         charts={(
           <PlanningTable
-            title={`Detalle por equipo · ${unit === "km" ? "kilómetros" : "horas"}`}
+            title={`Detalle por equipo · ${unitName(unit)}`}
             unit={unit}
             rows={data.rows}
             selectedId={selectedId}

@@ -1,7 +1,7 @@
 import type { CorrectionTarget, MantCatalog, SyncCorrectionRequest, SyncMechanicRequest, SyncWorkOrderRequest } from "../contracts"
 import { mechanicRequestSchema } from "../contracts"
 import { appliesOver } from "./ot-model"
-import { SYNC_LABEL } from "./sync-labels"
+import { SYNC_DETAIL, SYNC_LABEL } from "./sync-labels"
 import type { QueueItem, QueueRequestItem, QueueStatus } from "./types"
 
 /**
@@ -55,7 +55,7 @@ const LABEL: Record<RequestedOrderState, string> = {
 }
 
 const DETAIL: Record<RequestedOrderState, string> = {
-  por_enviar: "Guardado en el teléfono. Se envía solo cuando haya señal.",
+  por_enviar: SYNC_DETAIL.pending,
   enviando: "Se está enviando a la jefatura.",
   falta_entrar: "Entra de nuevo para enviarlo.",
   esperando_ot: "Tu jefatura ya sabe. Cuando te asigne la OT te aparece en «Órdenes de trabajo».",

@@ -18,7 +18,6 @@ export default async function ImportEquipmentPage() {
     <PageContainer width="form">
       <PageHeader
         title="Importar equipos"
-        description="Carga equipos y sus lecturas iniciales desde una planilla de Excel."
         breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Equipos", href: "/mantencion/equipos" }, { label: "Importar" }]}
       />
       <EquipmentImportPanel />

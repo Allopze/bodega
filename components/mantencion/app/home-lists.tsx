@@ -1,5 +1,6 @@
 "use client"
 
+import { useId, useState } from "react"
 import { clipText, dueText, plural } from "@/lib/mantencion/format"
 import { daysInWorkshopText, RECENT_STATE_LABEL, shortWhen, type RecentRow, type RejectedNote } from "@/lib/mantencion/client/home-model"
 import { equipmentLabel, isWorkOrderEntry, workshopWorkOrderId, type FleetRow, type WorkshopEntry } from "@/lib/mantencion/client/fleet-view"
@@ -7,15 +8,28 @@ import type { AppHistoryRecord, CatalogObservation, CorrectionSeed } from "@/lib
 import type { FlowDraft } from "@/lib/mantencion/client/flow-types"
 import type { QueueRecordItem } from "@/lib/mantencion/client/types"
 import { SYNC_LABEL } from "@/lib/mantencion/client/sync-labels"
-import { IconCheck, IconChevronRight } from "./icons"
+import { IconCheck, IconChevronDown, IconChevronRight, IconChevronUp } from "./icons"
 import { Banner } from "./ui"
 
-export function DueSection({ rows, onPick }: { rows: FleetRow[]; onPick: (row: FleetRow) => void }) {
+/** Cuántos equipos que tocan se ven de entrada; el resto queda tras «Ver los N equipos». */
+export const DUE_HOME_LIMIT = 5
+
+/**
+ * «Le toca mantención». `rows` trae TODOS los que tocan (ya ordenados): la sección dice cuántos son y, si pasan del límite, corta
+ * y termina en «Ver los N equipos», que los despliega en el mismo lugar (SIM-APP-2: antes se cortaba en 5 sin avisar).
+ */
+export function DueSection({ rows, onPick, limit = DUE_HOME_LIMIT }: { rows: FleetRow[]; onPick: (row: FleetRow) => void; limit?: number }) {
+  const [all, setAll] = useState(false)
+  const listId = useId()
   if (rows.length === 0) return null
+  const capped = rows.length > limit
+  const shown = capped && !all ? rows.slice(0, limit) : rows
   return (
     <section className="sect" aria-labelledby="h-due">
-      <div className="cap" id="h-due">Le toca mantención</div>
-      {rows.map((row) => (
+      {/* El total va fuera del rótulo de la región: ésta se sigue llamando «Le toca mantención». */}
+      <div className="cap"><span id="h-due">Le toca mantención</span> · {rows.length}</div>
+      <div id={listId} className="sect">
+      {shown.map((row) => (
         <button key={row.eq.id} type="button" className="duerow" onClick={() => onPick(row)}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="c">{equipmentLabel(row.eq)}</div>
@@ -29,6 +43,12 @@ export function DueSection({ rows, onPick }: { rows: FleetRow[]; onPick: (row: F
           <IconChevronRight />
         </button>
       ))}
+      </div>
+      {capped ? (
+        <button type="button" className="lnk" aria-expanded={all} aria-controls={listId} onClick={() => setAll((value) => !value)}>
+          {all ? "Ver menos" : `Ver los ${rows.length} equipos`}{all ? <IconChevronUp /> : <IconChevronDown />}
+        </button>
+      ) : null}
     </section>
   )
 }
@@ -54,7 +74,8 @@ export function WorkshopSection({ entries, onUpdate, onOpenWorkOrder }: {
               <div className="mono nw" style={{ fontWeight: 600, fontSize: 15 }}>{equipmentLabel({ code: entry.equipmentCode, plate: entry.equipmentPlate })}</div>
               <div style={{ fontSize: 15, color: "var(--gr)", marginTop: 3 }}>
                 {daysInWorkshopText(entry.daysStopped)}
-                {viaWorkOrder ? <> · {entry.folio}</> : null}
+                {/* De dónde viene el taller: la regla de negocio no cambia, pero la tarjeta lo dice (SIM-APP-11). */}
+                {" · "}{viaWorkOrder ? `Por ${entry.folio ?? "OT"}` : `Por correctiva${entry.folio ? ` ${entry.folio}` : ""}`}
                 {stale ? <>. <strong style={{ color: "var(--ink)" }}>Toca actualizar.</strong></> : null}
               </div>
             </div>
@@ -69,7 +90,8 @@ export function WorkshopSection({ entries, onUpdate, onOpenWorkOrder }: {
 }
 
 function PillFor({ row }: { row: RecentRow }) {
-  if (row.voided) return <span className="pill pend">Anulado</span>
+  // «Anulado» se pinta como en la web: rojo (danger), no ámbar como «Por enviar» (SIM-APP-4).
+  if (row.voided) return <span className="dtag t-danger">Anulado</span>
   if (row.state === "sent") return <span className="pill sent"><IconCheck />{RECENT_STATE_LABEL.sent}</span>
   if (row.state === "sending") return <span className="pill sending">{RECENT_STATE_LABEL.sending}</span>
   if (row.state === "rejected") return <span className="pill rej">{RECENT_STATE_LABEL.rejected}</span>

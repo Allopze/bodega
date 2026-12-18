@@ -102,7 +102,7 @@ test.describe("Incorporar desde la flota", () => {
     await page.goto("/mantencion/equipos/incorporar")
     await expectPageTitle(page, "Incorporar desde la flota")
 
-    const unit = page.getByRole("combobox", { name: `Unidad de ${VEHICLE_HOURS.code}`, exact: true })
+    const unit = page.getByRole("combobox", { name: `Se mide en (${VEHICLE_HOURS.code})`, exact: true })
     // Su tipo es de odómetro: parte en kilómetros.
     await expect(unit).toContainText("Kilómetros")
     await unit.click()
@@ -131,7 +131,7 @@ test.describe("Incorporar desde la flota", () => {
     const errors = trackConsole(page)
     await asJefe(page)
     await page.goto("/mantencion/catalogos")
-    await expectPageTitle(page, "Marcas, talleres y tipos")
+    await expectPageTitle(page, "Catálogos: marcas, talleres, conductores, tipos y aceites")
     await expect(page.getByRole("cell", { name: "Scania", exact: true })).toBeVisible()
     await page.getByRole("link", { name: /^Talleres/ }).click()
     await expect(page).toHaveURL(/catalogo=talleres/)

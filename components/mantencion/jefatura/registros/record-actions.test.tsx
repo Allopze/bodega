@@ -80,6 +80,17 @@ describe("RecordActions: observar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Observar" }))
     expect((screen.getByLabelText(/¿Qué hay que revisar\?/) as HTMLTextAreaElement).value).toBe("")
   })
+  it("dice el mínimo de caracteres desde el inicio y no deja enviar menos (SIM-TRV-6)", () => {
+    render(<RecordActions {...observable} />)
+    fireEvent.click(screen.getByRole("button", { name: "Observar" }))
+    expect(screen.getByText("Mínimo 3 caracteres.")).toBeTruthy()
+    // El campo queda asociado al aviso del mínimo, no sólo vecino.
+    expect(screen.getByLabelText(/¿Qué hay que revisar\?/).getAttribute("aria-describedby")).toBeTruthy()
+    fireEvent.change(screen.getByLabelText(/¿Qué hay que revisar\?/), { target: { value: "ok" } })
+    expect((screen.getByRole("button", { name: "Enviar observación" }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText(/¿Qué hay que revisar\?/), { target: { value: "ok." } })
+    expect((screen.getByRole("button", { name: "Enviar observación" }) as HTMLButtonElement).disabled).toBe(false)
+  })
   it("al enviar, avisa con el mensaje del servidor además de cerrar (UI-REG-3)", async () => {
     observeRecordAction.mockResolvedValue({ ok: true, message: "Observación enviada al mecánico (MP-BIO-0001)." })
     render(<RecordActions {...observable} />)

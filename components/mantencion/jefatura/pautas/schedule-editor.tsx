@@ -100,7 +100,7 @@ export function ScheduleEditor({ model, candidates, canExport }: { model: Schedu
         {model.brandRules.rows.length > 0 && (
           <ScheduleBrandRules scheduleId={model.id} brands={model.brandRules.brands} rows={model.brandRules.rows} items={model.groups.flatMap((group) => group.items)} />
         )}
-        <ScheduleEquipmentPanel scheduleId={model.id} equipment={model.equipment} onAssign={() => setAssignOpen(true)} />
+        <ScheduleEquipmentPanel scheduleId={model.id} equipment={model.equipment} />
         <div>
           <Button variant="ghost-danger" onClick={() => setDeleteOpen(true)}>Eliminar pauta</Button>
         </div>

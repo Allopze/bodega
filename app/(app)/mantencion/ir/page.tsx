@@ -39,7 +39,6 @@ export default async function FolioJumpPage({ searchParams }: { searchParams: Pr
     <PageContainer width="form">
       <PageHeader
         title="Buscar un folio"
-        description="Lleva a una orden de trabajo, un registro firmado o una nota de pedido por su folio."
         breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Buscar un folio" }]}
       />
       <EmptyState

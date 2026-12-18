@@ -182,7 +182,7 @@ describe("EquipmentTable: la OT desde la fila (crítica de UI 2026-12-01, P1)", 
     render(<EquipmentTable rows={rows} canManage filtered={false} orderActions={orderActions} />)
     await act(async () => { fireEvent.click(within(rowOf("KA-001")).getByRole("button", { name: /Crear OT/ })) })
     const dialog = await screen.findByRole("dialog", { name: "Nueva orden de trabajo" })
-    expect((within(dialog).getByRole("combobox", { name: /Equipo/ }) as HTMLInputElement).value).toContain("KA-001")
+    expect((within(dialog).getByLabelText(/^Equipo/) as HTMLInputElement).value).toContain("KA-001")
   })
 
   it("sin equipos pero con vehículos en la flota, el llamado principal es incorporarlos", () => {

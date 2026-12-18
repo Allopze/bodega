@@ -1,7 +1,6 @@
 import type { ReactNode } from "react"
 import Link from "next/link"
 import { StateBadge } from "@/components/states/state-badge"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { DetailItem } from "@/components/ui/detail-item"
@@ -116,7 +115,8 @@ function Code({ href, children }: { href: string | null; children: ReactNode }) 
 /* ── Datos ─────────────────────────────────────────────────────────────────── */
 
 /**
- * `bodegaHref` es el destino de «Ver existencias en bodega» (Bodega ya filtrada por este repuesto); `null` o ausente
+ * La identidad (SKU, N° de parte, marca) y el estado van en la cabecera de la página y en el aviso de «inactivo»: aquí
+ * no se repiten (SIM-CFG-1). `bodegaHref` es el destino de «Ver existencias en bodega» (Bodega ya filtrada por este repuesto); `null` o ausente
  * cuando quien mira no tiene el permiso que exige /bodega (`warehouse:view_stock`). La ficha no trae existencias
  * propias: cuánto hay y cuánto está reservado se lee en Bodega, y el enlace evita ir a buscarlo a mano.
  */
@@ -128,10 +128,6 @@ export function SparePartDataCard({ part, unitLabel, bodegaHref = null }: { part
       </CardHeader>
       <CardContent>
         <dl className="divide-y divide-[var(--color-border)]">
-          <DetailItem label="Estado" value={part.isActive ? <Badge variant="success">Activo</Badge> : <Badge variant="default">Inactivo</Badge>} />
-          <DetailItem label="SKU" value={part.sku} mono />
-          <DetailItem label="N° de parte" value={part.partNumber} mono />
-          <DetailItem label="Marca del repuesto" value={part.partBrand} />
           <DetailItem label="Unidad" value={unitLabel} />
           <DetailItem label="Precio de referencia" value={part.referencePrice === null ? null : formatCLP(part.referencePrice)} mono />
           <DetailItem label="Creado" value={formatDate(part.createdAt)} mono />

@@ -1,6 +1,7 @@
 import { EmptyState } from "@/components/ui/empty-state"
 import { ServerPagination } from "@/components/ui/server-pagination"
 import { Table, TableBody, TableCaption, TableCell, TableCellNum, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
+import { meterLabel } from "@/lib/mantencion/format"
 import { historyHref, parseHistoryParams } from "@/lib/mantencion/history-view"
 import { resolvePagination } from "@/lib/pagination"
 import { equipmentAction, workAction } from "@/lib/services/mantencion/looker/filter-hrefs"
@@ -114,7 +115,7 @@ export function CorrectiveWorkTable({
             <TableRow>
               <TableHead>Ingreso</TableHead>
               <TableHead>Equipo</TableHead>
-              <TableHead className="text-right">{unit === "km" ? "Odómetro" : "Horómetro"}</TableHead>
+              <TableHead className="text-right">{meterLabel(unit)}</TableHead>
               <TableHead>Trabajo realizado</TableHead>
               <TableHead>Conductor</TableHead>
               <TableHead className="text-right">Horas</TableHead>
@@ -157,7 +158,7 @@ export function CorrectiveWorkTable({
             {equipmentOf(row)}
             <p className="whitespace-pre-line text-xs">{row.workPerformed || "—"}</p>
             <p className="flex flex-wrap gap-x-3 gap-y-1 text-2xs text-[var(--color-text-muted)]">
-              <span className="font-mono">{unit === "km" ? "Odómetro" : "Horómetro"} {readingText(row)}</span>
+              <span className="font-mono">{meterLabel(unit)} {readingText(row)}</span>
               <span className="font-mono">{hoursText(row)}</span>
               {row.drivers.length > 0 && <span>Conductor: {row.drivers.join(", ")}</span>}
             </p>

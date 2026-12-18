@@ -16,6 +16,7 @@ import { NewWorkOrderCta, type NewOtSheetProps } from "@/components/mantencion/j
 import { formatDate } from "@/lib/utils"
 import { EquipmentStateBadge } from "../shared/equipment-state-badge"
 import { vehicleFichaHref } from "@/lib/routing/vehicle-ficha"
+import { INCORPORATE_FROM_FLEET_HINT } from "./incorporation-copy"
 
 /** Cuántos equipos se agregan cada vez que se pide «Mostrar … más» (§10). */
 export const EQUIPMENT_PAGE = 50
@@ -171,7 +172,7 @@ export function EquipmentTable({ rows, canManage, canViewGps = true, filtered, p
         description={filtered
           ? "Prueba con otra faena, tipo, pauta o estado, o quita los filtros."
           : pendingFleet > 0
-            ? `${plural(pendingFleet, "vehículo ya está", "vehículos ya están")} en la flota: sólo falta elegir su marca y su pauta.`
+            ? `${plural(pendingFleet, "vehículo ya está", "vehículos ya están")} en la flota. ${INCORPORATE_FROM_FLEET_HINT}`
             : canManage ? "Agrega equipos uno a uno o impórtalos desde Excel." : "Pídele a la jefatura de mantención que agregue los equipos de tu faena."}
         action={filtered
           ? <Button asChild variant="secondary" size="sm"><Link href="/mantencion/equipos">Quitar los filtros</Link></Button>

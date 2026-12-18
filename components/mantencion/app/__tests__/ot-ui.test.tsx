@@ -87,13 +87,59 @@ describe("inicio: «Órdenes de trabajo»", () => {
   it("cada estado lleva el tono de jefatura (OT_STATUS_TONES) como clase .dtag.t-<tono>", () => {
     const list = OT_STATUSES.map((status, index) => workOrder({ id: `tono-${index}`, folio: `OT-TONO-${index}`, status }))
     const { container } = render(<OtSection views={views(stored(list))} onOpen={() => {}} />)
-    // Las cerradas (cerrada, anulada) van en un «Fold» que monta sus tarjetas sólo al abrirse.
+    // Las cerradas (cerrada, anulada) y las que esperan a otros (por recibir, por conformidad) van en un «Fold» que monta sus tarjetas sólo al abrirse.
     fireEvent.click(screen.getByRole("button", { name: /Cerradas recientes/ }))
+    fireEvent.click(screen.getByRole("button", { name: /Esperando a otros/ }))
     const cards = Array.from(container.querySelectorAll("button.duerow"))
     OT_STATUSES.forEach((status, index) => {
       const card = cards.find((element) => element.textContent?.includes(`OT-TONO-${index}`))
       expect(card?.querySelector(".dtag")?.className, status).toBe(`dtag t-${OT_STATUS_TONES[status]}`)
     })
+  })
+
+  it("las que esperan a otros («Por recibir», «Por conformidad») van plegadas bajo «Esperando a otros (n)»; lo que pide acción queda a la vista", () => {
+    const list = [
+      workOrder({ id: "w1", folio: "OT-BIO-0031", status: "trabajo_terminado", entry: ENTRY }),
+      workOrder({ id: "w2", folio: "OT-BIO-0032", status: "recepcionada", entry: ENTRY }),
+      workOrder({ id: "w3", folio: "OT-BIO-0033", status: "en_ejecucion", entry: ENTRY }),
+      workOrder({ id: "w4", folio: "OT-BIO-0034" }),
+    ]
+    render(<OtSection views={views(stored(list))} onOpen={() => {}} limit={OT_HOME_LIMIT} />)
+    const section = within(screen.getByRole("region", { name: "Órdenes de trabajo" }))
+    expect(section.getAllByRole("button", { name: /OT-BIO-/ })).toHaveLength(2)
+    expect(section.queryByRole("button", { name: /OT-BIO-0031/ })).toBeNull()
+    const fold = section.getByRole("button", { name: "Esperando a otros (2)" })
+    expect(fold.getAttribute("aria-expanded")).toBe("false")
+    fireEvent.click(fold)
+    expect(section.getByRole("button", { name: /OT-BIO-0031/ }).textContent).toContain("Por recibir")
+    expect(section.getByRole("button", { name: /OT-BIO-0032/ }).textContent).toContain("Por conformidad")
+  })
+
+  it("una que espera a otros pero tiene algo por enviar o un cambio rechazado no va plegada", () => {
+    const list = [
+      workOrder({ id: "w1", folio: "OT-BIO-0031", status: "trabajo_terminado", entry: ENTRY }),
+      workOrder({ id: "w2", folio: "OT-BIO-0032", status: "recepcionada", entry: ENTRY }),
+      workOrder({ id: "w3", folio: "OT-BIO-0033", status: "trabajo_terminado", entry: ENTRY }),
+      workOrder({ id: "w4", folio: "OT-BIO-0034", status: "en_ejecucion", entry: ENTRY }),
+    ]
+    const built = views(stored(list))
+    const mine = built.mine.map((view) => {
+      if (view.ot.id === "w1") return { ...view, pending: true }
+      if (view.ot.id === "w2") return { ...view, partsRejected: [{ id: "q-1", message: "No se aceptó." }] }
+      return view
+    })
+    render(<OtSection views={{ ...built, mine }} onOpen={() => {}} />)
+    const section = within(screen.getByRole("region", { name: "Órdenes de trabajo" }))
+    expect(section.getByRole("button", { name: /OT-BIO-0031/ }).textContent).toContain("Por enviar")
+    expect(section.getByRole("button", { name: /OT-BIO-0032/ })).toBeTruthy()
+    expect(section.queryByRole("button", { name: /OT-BIO-0033/ })).toBeNull()
+    expect(section.getByRole("button", { name: "Esperando a otros (1)" })).toBeTruthy()
+  })
+
+  it("si todas esperan a otros, la lista se abre sola y dice que ninguna le pide algo", () => {
+    render(<OtSection views={views(stored([workOrder({ id: "w1", folio: "OT-BIO-0031", status: "trabajo_terminado", entry: ENTRY })]))} onOpen={() => {}} />)
+    expect(screen.getByText("Ninguna orden te pide algo por ahora.")).toBeTruthy()
+    expect(screen.getByRole("button", { name: /OT-BIO-0031/ })).toBeTruthy()
   })
 
   it("sin «OT disponibles»: el mecánico no toma OT; una asignada de otra faena lleva un aviso suave", () => {

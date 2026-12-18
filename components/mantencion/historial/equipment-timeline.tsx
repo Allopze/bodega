@@ -119,7 +119,12 @@ function TimelineItem({ row }: { row: MaintenanceHistoryRow }) {
  * reciente al más antiguo, agrupados por año. Cada trabajo enlaza a su ficha; el pie lleva al historial
  * completo filtrado por este equipo. `timeline` ya viene acotado por el alcance de quien mira.
  */
-export function EquipmentTimelineCard({ timeline, vehicleId }: { timeline: EquipmentTimeline; vehicleId: string }) {
+export function EquipmentTimelineCard({ timeline, vehicleId, ordersBelow = 0 }: {
+  timeline: EquipmentTimeline
+  vehicleId: string
+  /** OT que la ficha sacó de la línea de tiempo porque las lista su tarjeta de abajo (SIM-FIC-1). */
+  ordersBelow?: number
+}) {
   const today = todayInChile()
   const shown = newestFirst(timeline.rows).slice(0, EQUIPMENT_TIMELINE_LIMIT)
   const groups = groupByYear(shown)
@@ -139,7 +144,7 @@ export function EquipmentTimelineCard({ timeline, vehicleId }: { timeline: Equip
   return (
     <SectionCard
       title="Historial de mantenciones"
-      action={timeline.total > 0 ? (
+      action={timeline.total > 0 || ordersBelow > 0 ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           {monthLink("Mes pasado", monthSpan(today, -1))}
           {monthLink("Últimos 3 meses", { from: monthSpan(today, -2).from, to: today })}
@@ -150,7 +155,18 @@ export function EquipmentTimelineCard({ timeline, vehicleId }: { timeline: Equip
         <p className="mb-3 text-sm text-[var(--color-text-muted)]">Tu perfil no ve todas las órdenes de trabajo de este equipo.</p>
       )}
       {/* Sin trabajos, el paso siguiente que sí existe: revisar las respuestas de formularios del equipo (UI-HIS-11, A). */}
-      {timeline.total === 0 ? (
+      {timeline.total === 0 && ordersBelow > 0 ? (
+        // Todo su historial son OT y ya están en la tarjeta de abajo: no es un equipo sin trabajos (SIM-FIC-1).
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--color-text-muted)]">
+          <p>Sin formularios ni registros firmados aparte de sus órdenes de trabajo, que están debajo.</p>
+          <Link
+            href={fullHistoryHref}
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--color-primary-ink)] hover:underline sm:min-h-0"
+          >
+            {linkLabel}
+          </Link>
+        </div>
+      ) : timeline.total === 0 ? (
         <EmptyState
           compact
           as="p"

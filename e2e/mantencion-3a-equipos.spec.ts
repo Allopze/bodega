@@ -115,7 +115,7 @@ test.describe("E2E 6 · Equipos", () => {
     await expect(fichaValue(page, "Pauta")).toHaveText("Camiones y tractos")
     expect(await withSql(async (sql) => Number((await sql`select count(*) as n from worksites`)[0]?.n))).toBe(worksitesBefore)
     // El historial dice que se creó, con fecha y autor en una línea.
-    await expect(page.getByRole("heading", { name: "Historial de cambios" })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Cambios en la ficha" })).toBeVisible()
     await expect(page.getByText("Equipo creado", { exact: true })).toBeVisible()
     expect(errors).toEqual([])
   })
@@ -322,7 +322,8 @@ test.describe("E2E 6 · Equipos", () => {
     await page.getByRole("menuitem", { name: "Editar plan de mantención", exact: true }).click()
     await page.getByRole("radio", { name: "Activo", exact: true }).check()
     await page.getByRole("button", { name: "Guardar cambios", exact: true }).click()
-    await expect(planValue(page, "Estado")).toHaveText("Activo")
+    // «Estado» de la ficha sólo se muestra dado de baja (SIM-FIC-3): reactivado, el campo desaparece.
+    await expect(planValue(page, "Estado")).toHaveCount(0)
     expect(await withSql(async (sql) => (await sql`select action from mant_equipment_history where vehicle_id = ${ids.im1} order by created_at desc, id desc limit 2`).map((row) => row.action))).toEqual(["reactivate", "retire"])
     expect(errors).toEqual([])
   })

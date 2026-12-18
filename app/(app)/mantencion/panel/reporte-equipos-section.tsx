@@ -7,7 +7,7 @@ import { ChartSlot } from "@/components/ui/dashboard-panel"
 import { EmptyState } from "@/components/ui/empty-state"
 import { WiderPeriodAction } from "@/components/mantencion/panel/looker/filter-bar"
 import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
-import { plural } from "@/lib/mantencion/format"
+import { equipmentText, plural } from "@/lib/mantencion/format"
 import { vehicleFichaHref } from "@/lib/routing/vehicle-ficha"
 import type { ReporteEquiposIndicators } from "@/lib/services/mantencion/reporte-equipos"
 import { AGE_BUCKETS, REPORTE_EQUIPOS_TEMPLATE_NAME } from "@/lib/services/mantencion/reporte-equipos-metrics"
@@ -35,10 +35,6 @@ const INSPECTIONS = "/prevencion/inspecciones"
 /** Porcentaje que nunca redondea hacia arriba hasta 100 %: «99,6 %» con reportes sin llegar no es «100 %». */
 function percentText(percent: number): string {
   return formatPercent(percent >= 100 ? 100 : Math.floor(percent), 0)
-}
-
-function equipmentLabel(code: string, plate: string): string {
-  return !plate || code === plate ? code : `${code} · ${plate}`
 }
 
 export function ReporteEquiposSection({
@@ -157,7 +153,7 @@ export function ReporteEquiposSection({
   const topSystemLeaders = topSystem ? bySystem.filter((row) => row.count === topSystem.count) : []
   const ageRows = failures.byEquipment.map((row) => ({
     key: row.key,
-    label: equipmentLabel(row.code, row.plate),
+    label: equipmentText(row.code, row.plate),
     fresh: row.fresh,
     week: row.week,
     old: row.old,
@@ -202,7 +198,7 @@ export function ReporteEquiposSection({
                   limit={8}
                   items={hours.byEquipment.map((row) => ({
                     key: row.vehicleId,
-                    label: equipmentLabel(row.code, row.plate),
+                    label: equipmentText(row.code, row.plate),
                     value: row.hours,
                     href: vehicleFichaHref(row.vehicleId, "mantencion"),
                   }))}

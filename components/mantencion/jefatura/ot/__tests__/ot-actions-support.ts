@@ -23,7 +23,7 @@ function props(overrides: Partial<Props> = {}): Props {
     mechanics: [{ id: "u-mec", name: "Javier Roa", worksiteNames: ["Biodiversa"] }, { id: "u-2", name: "Marta Lillo", worksiteNames: ["Santa Fe", "Mininco"] }],
     entryCatalogs: { workshops: [{ id: "w-1", name: "Taller Los Aromos" }], ownWorkshops: OWN_WORKSHOPS, drivers: [] }, actorName: "Ana Pérez", pdfHref: "/api/mantencion/ot/ot-1/pdf",
     canDownloadPdf: true,
-    repair: true, maintenance: false, needsLinkedRecord: false, recordForm: null, actorUserId: "u-mec", partsRequestHref: null,
+    repair: true, maintenance: false, needsLinkedRecord: false, recordForm: null, actorUserId: "u-mec",
     canEditRequest: false, canReclassify: false, executionWorksites: [{ id: "ws-1", name: "Biodiversa" }, { id: "ws-2", name: "Santa Fe" }], actionTypeRequired: false,
     request: {
       equipmentLabel: "KA-135 · RBYD-98", worksiteId: "ws-1", worksiteName: "Biodiversa", repair: true, maintenance: false, requestDate: "2026-10-30",
@@ -39,12 +39,16 @@ function props(overrides: Partial<Props> = {}): Props {
 const HOURS_READINGS = { readings: [{ value: 7501, date: "2026-11-10", source: "MC-STF-0003" }], initial: null }
 
 // UI-TRV-16: a la vista sólo la acción de la etapa y, desde SIM-OT-3, su salida contraria «Rechazar»; lo demás (marcar, reabrir…) va en «Más acciones».
-const BUTTONS = ["Registrar ingreso", "Registrar trabajo", "Registrar salida", "Recibir equipo", "Dar conformidad", "Rechazar", "Asignar"]
-
+// SIM-OT-13: «Revisar trabajos realizados» (la tarea frecuente del taller) va a la vista; y un menú con un solo ítem no existe: ese ítem sale como
+// botón secundario con su rótulo, así que los nombres del menú también pueden aparecer aquí cuando es el único. «Solicitud de compra» ya no está en
+// el menú (SIM-OT-4): vive en la tarjeta «Repuestos».
 const MENU = [
-  "Reasignar", "Desasignar", "Revisar trabajos realizados", "Editar orden", "Corregir tipo de acción", "Cambiar entrega estimada", "Corregir ingreso",
-  "Registrar otra correctiva", "Registrar otra preventiva", "Solicitud de compra", "Reabrir", "Anular",
+  "Reasignar", "Desasignar", "Editar orden", "Corregir tipo de acción", "Cambiar entrega estimada", "Corregir ingreso",
+  "Registrar otra correctiva", "Registrar otra preventiva", "Reabrir", "Anular",
 ]
+/** Lo que puede aparecer DENTRO de «Más acciones», en su orden: el PDF va ahí sólo en taller (la cabecera ya va llena). */
+const MENU_ITEMS = [...MENU.slice(0, -2), "Descargar PDF", ...MENU.slice(-2)]
+const BUTTONS = ["Registrar ingreso", "Registrar trabajo", "Registrar salida", "Recibir equipo", "Dar conformidad", "Rechazar", "Asignar", "Revisar trabajos realizados", ...MENU]
 
 function visibleButtons() {
   return BUTTONS.filter((name) => screen.queryByRole("button", { name: new RegExp(`^${name}$`) }))
@@ -55,11 +59,16 @@ function openMenu() {
   const trigger = screen.queryByRole("button", { name: /^Más acciones/ })
   if (!trigger) return []
   fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false })
-  return MENU.filter((name) => screen.queryByRole("menuitem", { name: new RegExp(`^${name}$`) }))
+  return MENU_ITEMS.filter((name) => screen.queryByRole("menuitem", { name: new RegExp(`^${name}$`) }))
 }
 
-/** Abre «Más acciones» y elige un ítem: lo que ya no está a la vista (UI-TRV-16). */
+/** Elige una acción que no es el botón de la etapa (UI-TRV-16): en «Más acciones» o, si va como botón (único ítem, SIM-OT-13), en su botón. */
 function chooseFromMenu(name: string) {
+  const direct = screen.queryByRole("button", { name: new RegExp(`^${name}$`) })
+  if (direct) {
+    fireEvent.click(direct)
+    return
+  }
   openMenu()
   fireEvent.click(screen.getByRole("menuitem", { name: new RegExp(`^${name}$`) }))
 }

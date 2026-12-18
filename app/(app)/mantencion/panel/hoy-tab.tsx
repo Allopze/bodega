@@ -14,7 +14,6 @@ import {
   loadOutOfService,
   loadPautaState,
   loadRecordIndicators,
-  loadTopRepairEquipment,
   loadWorkOrderPeriodStats,
   loadWorkOrderSeries,
   type MantIndicatorQuery,
@@ -100,14 +99,21 @@ export async function resolveHoyScope(viewer: MantViewer, params: SearchParams, 
   // Sin período en la URL, el del Panel: los últimos 30 días mientras el mes en curso tenga menos de 7 (crítica 2026-12-01).
   const period = resolvePanelPeriod({ desde: params.desde, hasta: params.hasta }, today)
   const worksites = await loadPanelWorksites(viewer)
-  // La barra es la de las cuatro pestañas (UI-PAN-12). «Hoy» lee una sola faena y un solo equipo: la primera de la
-  // lista que se ve (el Panel avisa si hay más). Sin frecuencia: «Hoy» no la usa, así que ni la barra ni los chips la muestran.
-  const barFilters: LookerFilters = { ...parseLookerFilters(params, today), frequencies: [] }
+  // La barra es la de las cuatro pestañas (UI-PAN-12), pero «Hoy» lee una sola faena y un solo equipo y su barra los
+  // ofrece en selección única (SIM-PAN-5). Una URL con varios (de otra pestaña o escrita a mano) se lee por el primero,
+  // sin aviso. Sin frecuencia: «Hoy» no la usa, así que ni la barra ni los chips la muestran.
+  const parsed = parseLookerFilters(params, today)
   // Una faena fuera del alcance (o inventada en la URL) se ignora: se mira la siguiente elegida o todo lo visible.
-  const worksite = barFilters.worksiteIds
+  const worksite = parsed.worksiteIds
     .map((id) => worksites.find((item) => item.id === id))
     .find((item) => item !== undefined)
   const worksiteId = worksite?.id ?? null
+  const barFilters: LookerFilters = {
+    ...parsed,
+    frequencies: [],
+    worksiteIds: worksiteId ? [worksiteId] : [],
+    equipmentIds: parsed.equipmentIds.slice(0, 1),
+  }
   // El equipo de la URL vale sólo dentro del alcance del visor. Si además trabaja hoy en OTRA faena, no se mira en la
   // elegida (no se pisa la faena con la suya): el Panel lo dice (UI-PAN-19).
   const requested = await resolvePanelEquipmentInScope(viewer, barFilters.equipmentIds[0]).catch((error: unknown) => {
@@ -215,11 +221,10 @@ export async function loadHoyPanelData(viewer: MantViewer, scope: HoyScope, flag
   const { track } = tracker
   const formsInPeriod = periodIncludesForms(period)
 
-  const [series, stats, byStatus, ranking, pautas, records, outOfService, work, compliance, findings, reporte] = await Promise.all([
+  const [series, stats, byStatus, pautas, records, outOfService, work, compliance, findings, reporte] = await Promise.all([
     flags.canViewOrders ? track(loadWorkOrderSeries(viewer, query), "órdenes por período") : none<Awaited<ReturnType<typeof loadWorkOrderSeries>>>(),
     flags.canViewOrders ? track(loadWorkOrderPeriodStats(viewer, query), "cifras de órdenes") : none<Awaited<ReturnType<typeof loadWorkOrderPeriodStats>>>(),
     flags.canViewOrders ? track(loadOpenWorkOrdersByStatus(viewer, query.worksiteId, query.vehicleId), "órdenes abiertas por estado") : none<Awaited<ReturnType<typeof loadOpenWorkOrdersByStatus>>>(),
-    flags.canViewOrders && byFleet ? track(loadTopRepairEquipment(viewer, query), "equipos con más reparaciones") : none<Awaited<ReturnType<typeof loadTopRepairEquipment>>>(),
     byFleet ? track(loadPautaState(viewer, query.worksiteId, today, query.vehicleId), "estado de las pautas") : none<Awaited<ReturnType<typeof loadPautaState>>>(),
     byFleet ? track(loadRecordIndicators(viewer, query), "registros preventivos y correctivos") : none<Awaited<ReturnType<typeof loadRecordIndicators>>>(),
     byFleet ? track(loadOutOfService(viewer, query), "días fuera de servicio") : none<Awaited<ReturnType<typeof loadOutOfService>>>(),
@@ -246,7 +251,6 @@ export async function loadHoyPanelData(viewer: MantViewer, scope: HoyScope, flag
     canViewOrders: flags.canViewOrders,
     series,
     byStatus,
-    ranking,
     pautas,
     records,
     outOfService,
@@ -281,12 +285,6 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
     logger.error("[indicadores-mantencion] opciones de la barra fallaron", error)
     return { worksites, equipment: [], frequencies: [] }
   })
-  const worksiteNotice = barFilters.worksiteIds.length > 1 && worksite
-    ? `Hoy mira una sola faena: ${worksite.name}. Para mirar otra, deja solo esa en Faena.`
-    : null
-  const equipmentNotice = barFilters.equipmentIds.length > 1 && equipment
-    ? `Hoy mira un solo equipo: ${equipment.label}. Para mirar otro, deja solo ese en Equipo.`
-    : null
 
   const canReview = can(session, "mant:records:review")
   const canAssign = can(session, "mant:ot:manage")
@@ -302,7 +300,7 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
     // Aviso de VisionLink: equipos Cat con una falla grave o repetida y los que dejaron de reportar. Si la lectura falla, la franja sigue sin esa celda.
     byFleet ? tracker.track(countTelematicsAlerts(catAlertsScope(equipmentScope(viewer), worksiteId)), "equipos Cat con fallas o sin reportar") : none<CatAlerts>(),
   ])
-  const { stats, compliance, series, byStatus, ranking, pautas, records, outOfService, work, findings, reporte } = loaded
+  const { stats, compliance, series, byStatus, pautas, records, outOfService, work, findings, reporte } = loaded
   const canExport = can(session, "mant:export")
   const canManageEquipment = can(session, "mant:equipment:manage")
 
@@ -355,7 +353,6 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
     <PageContainer>
       <PageHeader
         title="Panel de mantención"
-        description="Lo pendiente hoy y el avance de órdenes, pautas, disponibilidad y reportes de turno."
         breadcrumb={<Breadcrumbs items={[
           { label: "Control operacional", href: "/control-operacional" },
           { label: "Mantención" },
@@ -388,8 +385,6 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
           {period.invalid && (
             <Callout tone="warning" className="mb-4">El rango de fechas de la dirección no es válido: el Panel muestra {earlyMonthAwareRange(today).label}.</Callout>
           )}
-          {worksiteNotice && <Callout tone="info" className="mb-4">{worksiteNotice}</Callout>}
-          {equipmentNotice && <Callout tone="info" className="mb-4">{equipmentNotice}</Callout>}
           {scope.equipmentElsewhereNotice && <Callout tone="warning" className="mb-4">{scope.equipmentElsewhereNotice}</Callout>}
           <DegradedDataBanner degraded={degraded} total={total} />
 
@@ -434,7 +429,7 @@ export async function renderHoyTab(session: Session, params: SearchParams) {
                     />
                   )}
                   <MaintenanceWorkSection {...trinorma} summary={work?.summary ?? null} includesOrders={work?.includesOrders ?? flags.canViewOrders} />
-                  {byFleet && <PautasSection {...common} pautas={pautas} records={records} outOfService={outOfService} ranking={ranking} showRanking={flags.canViewOrders} />}
+                  {byFleet && <PautasSection {...common} pautas={pautas} records={records} outOfService={outOfService} canViewOrders={flags.canViewOrders} />}
                   <FormsIndicatorsSection {...trinorma} compliance={compliance} findings={findings} />
                   {byFleet && flags.canViewInspections && <ReporteEquiposSection {...common} data={reporte} canViewInspections={flags.canViewInspections} canIngestReports={flags.canIngestReports} />}
                 </div>

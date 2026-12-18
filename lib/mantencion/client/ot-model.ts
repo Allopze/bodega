@@ -249,25 +249,39 @@ function partLinesOf(ot: CatalogWorkOrder, queue: readonly QueueItem[], userId: 
   return [...pending, ...known]
 }
 
-/** La frase de estado de una línea: lleva el estado en palabras (nunca sólo en color) y, si aporta, un detalle aparte. */
-export function partStatusText(line: Pick<OtPartLine, "stage" | "arrived" | "used" | "rejectionReason">): { label: string; detail: string | null; tone: NoteStatusTone } {
+/**
+ * La frase de estado de una línea de repuesto: la MISMA en la hoja de la OT y en «Mis notas» (SIM-APP-4). Lleva el estado en
+ * palabras (nunca sólo en color) y, si aporta, un detalle aparte. Lo que llegó se cuenta contra lo pedido («Llegó 2 de 5»);
+ * una llegada parcial es naranja (`signal`, pendiente), como en la web; completa, verde.
+ */
+export function lineStageText(line: Pick<OtPartLine, "stage" | "quantity" | "arrived" | "used" | "rejectionReason">): { label: string; detail: string | null; tone: NoteStatusTone; complete: boolean } {
   switch (line.stage) {
-    case "por_enviar": return { label: SYNC_LABEL.pending, detail: null, tone: "signal" }
-    case "pedido": return { label: "Pedido", detail: null, tone: "signal" }
-    case "en_compra": return { label: "En compra", detail: null, tone: "info" }
-    case "rechazado": return { label: line.rejectionReason ? `Rechazado: ${line.rejectionReason}` : "Rechazado", detail: null, tone: "danger" }
+    case "por_enviar": return { label: SYNC_LABEL.pending, detail: null, tone: "signal", complete: false }
+    case "pedido": return { label: "Pedido", detail: null, tone: "signal", complete: false }
+    case "en_compra": return { label: "En compra", detail: null, tone: "info", complete: false }
+    case "rechazado": return { label: line.rejectionReason ? `Rechazado: ${line.rejectionReason}` : "Rechazado", detail: null, tone: "danger", complete: false }
     case "en_bodega": {
-      const free = round2(Math.max(0, line.arrived - line.used))
-      if (line.used > 0) {
-        return {
-          label: `Usado ${qtyText(line.used)} de ${qtyText(line.arrived)}`,
-          detail: free > 0 ? `${free === 1 ? "Queda" : "Quedan"} ${qtyText(free)} ${free === 1 ? "disponible" : "disponibles"}` : null,
-          tone: "success",
-        }
+      const complete = line.arrived >= line.quantity
+      return {
+        label: `Llegó ${qtyText(line.arrived)} de ${qtyText(line.quantity)}`,
+        detail: line.used > 0 ? `Usado ${qtyText(line.used)} de ${qtyText(line.arrived)}` : null,
+        tone: complete ? "success" : "signal",
+        complete,
       }
-      return { label: free > 0 ? `Llegó · ${qtyText(free)} ${free === 1 ? "disponible" : "disponibles"}` : "Llegó", detail: null, tone: "success" }
     }
   }
+}
+
+/**
+ * La frase de estado de una línea de la OT: el rótulo y el tono son los de `lineStageText`; el detalle suma cuántas unidades
+ * quedan disponibles para usar en los registros («Quedan 2 disponibles», «Usado 1 de 2 · queda 1 disponible»), sólo si quedan.
+ */
+export function partStatusText(line: Pick<OtPartLine, "stage" | "quantity" | "arrived" | "used" | "rejectionReason">): { label: string; detail: string | null; tone: NoteStatusTone } {
+  const { label, detail, tone } = lineStageText(line)
+  const free = line.stage === "en_bodega" ? round2(Math.max(0, line.arrived - line.used)) : 0
+  if (free <= 0) return { label, detail, tone }
+  const available = `${free === 1 ? "queda" : "quedan"} ${qtyText(free)} ${free === 1 ? "disponible" : "disponibles"}`
+  return { label, detail: detail ? `${detail} · ${available}` : `${available.charAt(0).toUpperCase()}${available.slice(1)}`, tone }
 }
 
 /**

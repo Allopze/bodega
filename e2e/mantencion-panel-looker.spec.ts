@@ -288,7 +288,7 @@ test("Borrar filtros, recarga con la URL y cambio de unidad que reinicia lo que 
   await expect(page).toHaveURL(`${RUTA}?pestana=correctivo`)
   await expect(filterBar(page)).not.toContainText("Filtros activos:")
 
-  const unit = filterBar(page).getByRole("group", { name: "Unidad de control" })
+  const unit = filterBar(page).getByRole("group", { name: "Unidad", exact: true })
   await unit.getByRole("link", { name: "Horas", exact: true }).click()
   await expect(page).toHaveURL(`${RUTA}?pestana=correctivo&unidad=h`)
   await expect(unit.getByRole("link", { name: "Horas", exact: true })).toHaveAttribute("aria-current", "page")

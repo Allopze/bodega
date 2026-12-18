@@ -8,8 +8,6 @@ import { HistoryTable } from "./history-table"
 
 const TODAY = "2026-11-25"
 const CARDS_LABEL = "Trabajos de mantención como tarjetas"
-/** El nombre del botón de la tarjeta móvil: sólo dice qué trabajo abre, el texto ya lo dice la tarjeta. */
-const CARD_PREVIEW_NAME = "Vista previa del trabajo de EQ-01 · ABCD12 del 10-11-2026"
 
 type Overrides = Partial<Omit<MaintenanceHistoryRow, "detail">> & { detail?: Partial<MaintenanceHistoryRow["detail"]> }
 
@@ -104,13 +102,14 @@ describe("botones de vista previa: nombre accesible", () => {
     expect(button.getAttribute("aria-label")).toBe("No informado. Vista previa del trabajo de EQ-01 · ABCD12 del 10-11-2026")
   })
 
-  it("en la tarjeta móvil, el botón sólo nombra «Vista previa del trabajo de…» y no repite el texto del trabajo", () => {
+  it("en la tarjeta móvil no hay vista previa: un solo botón, «Ver el trabajo» (SIM-HIS-4)", () => {
     renderTable([row()])
-    const list = screen.getByRole("list", { name: CARDS_LABEL })
-    const button = within(list).getByRole("button", { name: CARD_PREVIEW_NAME })
-    expect(button.textContent).toBe("Vista previa")
-    expect(button.getAttribute("aria-label")).toBe(CARD_PREVIEW_NAME)
-    expect(button.getAttribute("aria-label")).not.toContain("Cambio de bomba")
+    const list = within(screen.getByRole("list", { name: CARDS_LABEL }))
+    expect(list.queryByRole("button")).toBeNull()
+    const links = list.getAllByRole("link", { name: /Ver el trabajo de EQ-01/ })
+    expect(links).toHaveLength(1)
+    expect(links[0]!.textContent).toBe("Ver el trabajo")
+    expect(links[0]!.getAttribute("href")).toContain("/mantencion/registros/historicos/fuente-1")
   })
 })
 
@@ -203,10 +202,9 @@ describe("vista previa del trabajo", () => {
     expect(within(dialog).getByRole("link", { name: "Ver el trabajo" }).getAttribute("href")).toBe("/mantencion/registros/historicos/ot-1")
   })
 
-  it("la tarjeta móvil abre la misma vista previa que la tabla", () => {
-    renderTable([fullRow()])
-    fireEvent.click(within(screen.getByRole("list", { name: CARDS_LABEL })).getByRole("button", { name: /Vista previa del trabajo de EQ-01/ }))
-    const dialog = screen.getByRole("dialog", { name: "EQ-01 · ABCD12" })
+  it("la vista previa de la tabla trae la observación de calidad", () => {
+    const { table } = renderTable([fullRow()])
+    const dialog = openFromTable(table, "Cambio de bomba hidráulica")
     expect(within(dialog).getByText("Observación de calidad: Falta la firma del jefe")).toBeDefined()
   })
 

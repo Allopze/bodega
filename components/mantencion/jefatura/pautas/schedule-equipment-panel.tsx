@@ -1,23 +1,24 @@
 import Link from "next/link"
-import { Button } from "@/components/ui/button"
+import { EmptyState } from "@/components/ui/empty-state"
 import { plural } from "@/lib/mantencion/format"
 import type { ScheduleEditorModel } from "@/lib/services/mantencion/schedules"
 import { SectionCard } from "../shared/section-card"
 
-/** Equipos activos que usan la pauta, por faena, con salida a «Equipos» filtrado por esta pauta. */
-export function ScheduleEquipmentPanel({ scheduleId, equipment, onAssign }: {
+/**
+ * Equipos activos que usan la pauta, por faena, con salida a «Equipos» filtrado por esta pauta. Asignar equipos es el
+ * botón de la cabecera del editor: aquí no se repite (SIM-PAU-1).
+ */
+export function ScheduleEquipmentPanel({ scheduleId, equipment }: {
   scheduleId: string
   equipment: ScheduleEditorModel["equipment"]
-  onAssign: () => void
 }) {
   return (
     <SectionCard
       title="Equipos con esta pauta"
       description={plural(equipment.total, "equipo activo", "equipos activos")}
-      action={<Button variant="secondary" size="sm" onClick={onAssign}>Asignar equipos</Button>}
     >
       {equipment.total === 0 ? (
-        <p className="text-sm text-[var(--color-text-muted)]">Ningún equipo usa esta pauta todavía. Asígnalos para registrar sus preventivas.</p>
+        <EmptyState compact as="p" title="Ningún equipo usa esta pauta todavía" description="Asígnalos para registrar sus preventivas." />
       ) : (
         <>
           <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm" aria-label="Equipos por faena">

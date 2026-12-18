@@ -47,7 +47,7 @@ describe("catálogo de repuestos — permisos", () => {
     await createSparePartAction({ ok: false }, form(VALID))
     await updateSparePartAction({ ok: false }, form({ ...VALID, id: "rep-1" }))
     await setSparePartActiveAction({ id: "rep-1", active: false })
-    await exportSparePartsAction({ scope: "activos" })
+    await exportSparePartsAction()
     expect(guard.mock.calls.map((call) => call[0])).toEqual(Array(4).fill("repuestos:catalog"))
   })
 
@@ -56,7 +56,7 @@ describe("catálogo de repuestos — permisos", () => {
     expect(await createSparePartAction({ ok: false }, form(VALID))).toEqual(DENIED.error)
     expect(await updateSparePartAction({ ok: false }, form({ ...VALID, id: "rep-1" }))).toEqual(DENIED.error)
     expect(await setSparePartActiveAction({ id: "rep-1", active: false })).toEqual(DENIED.error)
-    expect(await exportSparePartsAction({ scope: "activos" })).toEqual(DENIED.error)
+    expect(await exportSparePartsAction()).toEqual(DENIED.error)
     expect(transaction).not.toHaveBeenCalled()
     expect(createSparePartTx).not.toHaveBeenCalled()
     expect(updateSparePart).not.toHaveBeenCalled()
@@ -170,11 +170,9 @@ describe("updateSparePartAction / setSparePartActiveAction / exportSparePartsAct
     expect(setSparePartActive).not.toHaveBeenCalled()
   })
 
-  it("exporta la pestaña pedida y rechaza otra cosa", async () => {
-    exportSpareParts.mockResolvedValue({ base64: "QUJD", filename: "catalogo-repuestos-inactivos_2026-11-09.xlsx", rowCount: 2 })
-    expect(await exportSparePartsAction({ scope: "inactivos" })).toEqual({ ok: true, data: { base64: "QUJD", filename: "catalogo-repuestos-inactivos_2026-11-09.xlsx" } })
-    expect(exportSpareParts).toHaveBeenCalledWith(SESSION, "inactivos")
-    const bad = await exportSparePartsAction({ scope: "todos" as unknown as "activos" })
-    expect(bad).toEqual({ ok: false, message: "Los filtros de la exportación no son válidos." })
+  it("exporta el catálogo completo, sin pestaña (SIM-CFG-2)", async () => {
+    exportSpareParts.mockResolvedValue({ base64: "QUJD", filename: "catalogo-repuestos_2026-11-09.xlsx", rowCount: 2 })
+    expect(await exportSparePartsAction()).toEqual({ ok: true, data: { base64: "QUJD", filename: "catalogo-repuestos_2026-11-09.xlsx" } })
+    expect(exportSpareParts).toHaveBeenCalledWith(SESSION)
   })
 })

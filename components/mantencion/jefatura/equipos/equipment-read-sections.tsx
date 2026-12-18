@@ -185,7 +185,7 @@ export function EquipmentStatusCard({ data, canEditPlan = false }: { data: Equip
 
 /**
  * Lo que Mantención decide del equipo, en modo lectura: su pauta, en qué se mide, su lectura
- * inicial y si está activo. La identidad —código, patente, tipo y faena— va en la cabecera de la
+ * inicial y, sólo si está dado de baja, su estado. La identidad —código, patente, tipo y faena— va en la cabecera de la
  * ficha; marca, modelo y año los dice la pestaña Flota y aquí sólo se muestran a quien no la ve
  * (`showIdentity`). Antes esta tarjeta («Ficha») repetía todo eso (crítica 2026-11-15, paso 4b).
  */
@@ -206,7 +206,8 @@ export function EquipmentPlanCard({ data, canSeeSchedules, showIdentity }: { dat
         />
         <DetailItem layout="stacked" label="Se mide en" value={unit.charAt(0).toUpperCase() + unit.slice(1)} />
         <DetailItem layout="stacked" mono label="Lectura inicial" value={data.initialReading ? <ValueOnDate value={<NoBreak>{formatReading(data.initialReading.value, data.unit)}</NoBreak>} date={data.initialReading.date} /> : null} />
-        <DetailItem layout="stacked" label="Estado" value={data.retired ? `Dado de baja${data.retiredReason ? ` · ${data.retiredReason}` : ""}` : "Activo"} />
+        {/* Sólo dado de baja: «Activo» ya lo dice la insignia de la tarjeta «Mantención» (SIM-FIC-3). */}
+        {data.retired && <DetailItem layout="stacked" label="Estado" value={`Dado de baja${data.retiredReason ? ` · ${data.retiredReason}` : ""}`} />}
         <DetailItem
           layout="stacked"
           label="Características"

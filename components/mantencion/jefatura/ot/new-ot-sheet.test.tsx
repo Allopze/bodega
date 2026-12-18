@@ -40,6 +40,39 @@ describe("«Nueva orden»", () => {
     expect((sheet.getByRole("button", { name: "Crear orden" }) as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it("SIM-OT-7: con el equipo ya dado (la ficha) se muestra como dato de sólo lectura, sin buscador, y el alta lo manda", async () => {
+    createWorkOrderAction.mockResolvedValue({ ok: false, message: "x" })
+    render(<NewWorkOrderCta {...BASE} defaultVehicleId="veh-1" />)
+    const sheet = await openSheet()
+    expect(sheet.queryByRole("combobox", { name: /Equipo/ })).toBeNull()
+    const equipo = sheet.getByRole("textbox", { name: /Equipo/ }) as HTMLInputElement
+    expect(equipo.value).toBe("KA-135 · RBYD-98")
+    expect(equipo.readOnly).toBe(true)
+    fireEvent.change(sheet.getByRole("textbox", { name: /Reparación/ }), { target: { value: "Pierde aceite" } })
+    fireEvent.click(sheet.getByRole("button", { name: "Crear orden" }))
+    await waitFor(() => expect(createWorkOrderAction).toHaveBeenCalled())
+    const form = createWorkOrderAction.mock.calls[0]![1] as FormData
+    expect(JSON.parse(String(form.get("payload"))).vehicleId).toBe("veh-1")
+  })
+
+  it("SIM-OT-12: fecha, solicitante, observaciones y la faena que paga van plegados en «Más datos de la orden», con lo vigente en el rótulo", async () => {
+    render(<NewWorkOrderCta {...BASE} defaultVehicleId="veh-1" />)
+    const sheet = await openSheet()
+    const fold = sheet.getByText(/^Más datos de la orden/).closest("details")!
+    expect(fold.open).toBe(false)
+    expect(fold.textContent).toContain("02-11-2026 · Pide Ana Pérez")
+    for (const name of [/Solicitante/, /Observaciones/, /Faena que paga la orden/]) {
+      expect(fold.contains(sheet.getByRole("textbox", { name }))).toBe(true)
+    }
+    expect(fold.contains(sheet.getByRole("button", { name: /Fecha de la orden/ }))).toBe(true)
+    // Una observación escrita se dice en el rótulo, sin abrirlo.
+    fireEvent.change(sheet.getByRole("textbox", { name: /Observaciones/ }), { target: { value: "Urge" } })
+    expect(fold.querySelector("summary")?.textContent).toContain("con observaciones")
+    // Un solicitante vacío lo abre solo: es obligatorio y no puede quedar escondido.
+    fireEvent.change(sheet.getByRole("textbox", { name: /Solicitante/ }), { target: { value: "" } })
+    expect(fold.open).toBe(true)
+  })
+
   it("la OT no pide costo: ni mano de obra ni costo total (decisión 2026-11-17)", async () => {
     render(<NewWorkOrderCta {...BASE} />)
     const sheet = await openSheet()

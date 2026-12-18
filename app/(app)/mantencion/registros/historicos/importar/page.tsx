@@ -19,7 +19,6 @@ export default async function ImportHistoricalPage() {
     <PageContainer width="form">
       <PageHeader
         title="Importar respuestas de formularios"
-        description="Sube el Excel de respuestas de Google Forms."
         breadcrumb={[
           { label: "Control operacional", href: "/control-operacional" },
           { label: "Mantención" },

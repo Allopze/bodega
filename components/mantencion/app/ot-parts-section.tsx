@@ -4,7 +4,7 @@ import { useId, useState, type ReactNode } from "react"
 import { quantityPreview } from "@/lib/mantencion/quantity"
 import { discardRejectedNote } from "@/lib/mantencion/client/queue"
 import { partStatusText, qtyText, type OtPartLine, type OtPartStage, type OtView } from "@/lib/mantencion/client/ot-model"
-import { SYNC_LABEL } from "@/lib/mantencion/client/sync-labels"
+import { SYNC_DETAIL, SYNC_LABEL } from "@/lib/mantencion/client/sync-labels"
 import { useAppActions } from "./app-context"
 import { PartsNoteSheet } from "./parts-note-sheet"
 import { Banner } from "./ui"
@@ -102,4 +102,5 @@ export function OtPartsSection({ view, request, askInFooter = false }: { view: O
   )
 }
 
-const SAVED_TEXT = "Pedido guardado en el teléfono. Se envía cuando haya señal."
+/** Un solo texto para lo guardado sin enviar, el mismo de «Mis notas» y de «OT pedida» (SIM-APP-4). */
+const SAVED_TEXT = SYNC_DETAIL.pending

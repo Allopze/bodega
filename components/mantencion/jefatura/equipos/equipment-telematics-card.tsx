@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge"
 import { Callout } from "@/components/ui/callout"
 import { DetailItem } from "@/components/ui/detail-item"
 import { faultDescriptionEs } from "@/lib/integrations/visionlink/fault-labels"
+import { EmptyState } from "@/components/ui/empty-state"
 import { PriorityBadge, type Priority } from "@/components/ui/priority-badge"
 import { formatNumber, plural } from "@/lib/mantencion/format"
 import type { EquipmentFaultGroup, EquipmentTelematics } from "@/lib/services/mantencion/equipment-telematics"
@@ -112,7 +113,7 @@ export function EquipmentTelematicsCard({ data }: { data: EquipmentTelematics })
       </dl>
       <div className="mt-4 border-t border-[var(--color-border)] pt-3">
         {rows.length === 0 ? (
-          <p className="text-sm text-[var(--color-text-muted)]">Sin fallas en los últimos 90 días</p>
+          <EmptyState compact as="p" title="Sin fallas en los últimos 90 días" />
         ) : (
           <>
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">

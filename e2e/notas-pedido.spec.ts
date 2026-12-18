@@ -195,7 +195,7 @@ test.describe("Notas de pedido de repuestos", () => {
     await pedido.getByRole("button", { name: "Enviar pedido", exact: true }).click()
     await expect(pedido).toHaveCount(0)
     // Con la primera línea la tarjeta «Repuestos» aparece en otro lugar de la hoja: el aviso es el breve de la app (un botón que se cierra al tocarlo).
-    await expect(app.getByRole("button", { name: "Pedido guardado en el teléfono. Se envía cuando haya señal.", exact: true })).toBeVisible()
+    await expect(app.getByRole("button", { name: "Guardado en el teléfono. Se envía solo cuando haya señal.", exact: true })).toBeVisible()
     // Lo que aún está en el teléfono se dice «Por enviar» en toda la app (UI-APP-5).
     await expect(filaRepuesto(sheet, REPUESTO.name)).toContainText("Por enviar")
     await expect(filaRepuesto(sheet, REPUESTO_LIBRE)).toContainText("Por enviar")
