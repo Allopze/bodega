@@ -51,6 +51,8 @@ let codigoB = ""
 let codigoD = ""
 /** Lo que dice la app cuando no hay una OT asignada desde la que registrar (el texto que ve el mecánico, no una constante del código). */
 const MANT_SIN_OT_MESSAGE = "Para registrar un trabajo necesitas una OT asignada. Pídela a tu jefatura."
+/** «Marcar todo» de la pauta: por sistema («Todo realizado en X (N)»), lo que falta, o la lista plana de un solo sistema (SIM-APP-1). */
+const TODO_REALIZADO = /^(Todo realizado en|Marcar los \d+ (que faltan|ítems)|Marcar el (que falta|ítem))/
 /** Escenario 10: la pauta propia del camión de prueba (la sugerida), la gemela del fixture que elige el mecánico y lo que la OT le pide. */
 const PAUTA_PROPIA = "Camiones y tractos"
 const PAUTA_GEMELA = E2E_TWIN_SCHEDULE.name
@@ -89,7 +91,7 @@ async function esperarSwListo(page: Page) {
 async function registrarCorrectivaDesdeOt(page: Page, opciones: { folio: string; descripcion: string; fotos?: number; sumarLectura?: number }): Promise<void> {
   await abrirOtEnApp(page, opciones.folio)
   await registrarDesdeLaOt(page, "correctiva")
-  await expect(page.getByText("Paso 2 de 5")).toBeVisible()
+  await expect(page.getByText("Paso 1 de 4")).toBeVisible()
   await expect(page.getByRole("button", { name: /^Cambiar equipo/ })).toHaveCount(0)
 
   // Un equipo sin lecturas previas (el ingreso a taller de la OT dejó la suya, 40.005 si no había otra) no dice «Última lectura».
@@ -112,7 +114,7 @@ async function registrarCorrectivaDesdeOt(page: Page, opciones: { folio: string;
   await page.getByRole("button", { name: "Continuar a fotos", exact: true }).click()
 
   // Las fotos tienen su propio paso (4/5), a todo el ancho como las de la preventiva.
-  await expect(page.getByText("Paso 4 de 5")).toBeVisible()
+  await expect(page.getByText("Paso 3 de 4")).toBeVisible()
   const cantidad = opciones.fotos ?? 1
   for (let n = 1; n <= cantidad; n++) {
     await page.getByLabel("Agregar foto del trabajo").setInputFiles(await jpeg(page, `${opciones.folio} foto ${n}`))
@@ -195,7 +197,7 @@ test.describe("App del mecánico", () => {
     }
   })
 
-  test("1 · sin OT no hay registro; con la OT de la jefatura y su ingreso, desde «Le toca mantención»: «Todo realizado» por sistema, una excepción con motivo, «Cambiar», firmar y folio", async ({ browser }) => {
+  test("1 · sin OT no hay registro; con la OT de la jefatura y su ingreso, desde «Le toca mantención»: «Todo realizado» por sistema (o la lista plana), una excepción con motivo, «Cambiar», firmar y folio", async ({ browser }) => {
     await entrar(pagina, MEC1)
     await definirPin(pagina, PIN_MEC1)
     await esperarSwListo(pagina)
@@ -267,24 +269,25 @@ test.describe("App del mecánico", () => {
     await expect(pagina.getByRole("button", { name: "Elegir otra", exact: true })).toHaveCount(0)
     await pagina.getByRole("button", { name: "Ver pauta", exact: true }).click()
 
-    // Pauta: «Todo realizado» y «Listo · seguir con …», sistema por sistema.
+    // Pauta: «Todo realizado» abre el siguiente sistema (SIM-APP-1: ya no hay «Listo · seguir»); con un solo sistema la lista va plana.
     // «Continuar» no se bloquea: con ítems sin marcar valida al tocarlo, dice cuántos faltan y se queda en la pauta.
     await pagina.getByRole("button", { name: "Continuar a fotos", exact: true }).click()
     await expect(pagina.getByRole("alert").filter({ hasText: /^Faltan \d+ ítems por marcar\.$/ })).toBeVisible()
     await expect(pagina.getByText("Paso 3 de 5")).toBeVisible()
     for (let vuelta = 0; vuelta < 12; vuelta++) {
-      const todo = pagina.getByRole("button", { name: /^(Todo realizado en|Marcar los \d+ que faltan)/ })
+      const todo = pagina.getByRole("button", { name: TODO_REALIZADO })
       if (!(await todo.count())) break
       await todo.first().click()
-      if (vuelta === 0) {
-        // Corregir una excepción con motivo: el sistema deja de estar completo hasta que se explica.
-        const primerItem = pagina.locator(".tri").first()
-        await primerItem.getByRole("button", { name: "No realizado", exact: true }).click()
-        await expect(pagina.getByRole("button", { name: /^Listo · / })).toHaveCount(0)
-        await pagina.getByRole("button", { name: "Falta repuesto", exact: true }).click()
-      }
-      await pagina.getByRole("button", { name: /^Listo · / }).click()
     }
+    await expect(pagina.getByText("Pauta completa.")).toBeVisible()
+    await expect(pagina.getByRole("button", { name: /^Listo · / })).toHaveCount(0)
+    // Corregir una excepción con motivo: la pauta deja de estar completa hasta que se explica. Con varios sistemas el primero quedó
+    // cerrado al abrirse el siguiente: se abre a mano desde su cabecera (con un solo sistema la lista va plana y no hay cabecera).
+    const cabecera = pagina.locator(".grph").first()
+    if (await cabecera.count() && (await cabecera.getAttribute("aria-expanded")) !== "true") await cabecera.click()
+    await pagina.locator(".tri").first().getByRole("button", { name: "No realizado", exact: true }).click()
+    await expect(pagina.getByText(/^Falta el motivo de 1 ítem no realizado\.$/)).toBeVisible()
+    await pagina.getByRole("button", { name: "Falta repuesto", exact: true }).click()
     await expect(pagina.getByText("Pauta completa.")).toBeVisible()
     await pagina.getByRole("button", { name: "Continuar a fotos", exact: true }).click()
 
@@ -434,10 +437,9 @@ test.describe("App del mecánico", () => {
     await pagina.getByRole("button", { name: "Ver pauta", exact: true }).click()
 
     for (let vuelta = 0; vuelta < 12; vuelta++) {
-      const todo = pagina.getByRole("button", { name: /^(Todo realizado en|Marcar los \d+ que faltan)/ })
+      const todo = pagina.getByRole("button", { name: TODO_REALIZADO })
       if (!(await todo.count())) break
       await todo.first().click()
-      await pagina.getByRole("button", { name: /^Listo · / }).click()
     }
     await expect(pagina.getByText("Pauta completa.")).toBeVisible()
     await pagina.getByRole("button", { name: "Continuar a fotos", exact: true }).click()
@@ -837,15 +839,15 @@ test.describe("Pauta a usar", () => {
 
       // El checklist es el de la pauta elegida: su sistema y sus dos ítems, y nada de la propia.
       await expect(app.getByText("Paso 3 de 5")).toBeVisible()
-      await expect(app.getByRole("button", { name: /^Gemelos E2E/ })).toBeVisible()
+      // Un solo sistema: la lista va plana, sin la cabecera del sistema (SIM-APP-1).
+      await expect(app.getByRole("button", { name: /^Gemelos E2E/ })).toHaveCount(0)
       for (const item of E2E_TWIN_SCHEDULE.items) await expect(app.getByText(item, { exact: true })).toBeVisible()
       await expect(app.getByRole("button", { name: /^Motor/ })).toHaveCount(0)
       await expect(app.getByText("Inspección visual general", { exact: true })).toHaveCount(0)
       for (let vuelta = 0; vuelta < 12; vuelta++) {
-        const todo = app.getByRole("button", { name: /^(Todo realizado en|Marcar los \d+ que faltan)/ })
+        const todo = app.getByRole("button", { name: TODO_REALIZADO })
         if (!(await todo.count())) break
         await todo.first().click()
-        await app.getByRole("button", { name: /^Listo · / }).click()
       }
       await expect(app.getByText("Pauta completa.")).toBeVisible()
       await app.getByRole("button", { name: "Continuar a fotos", exact: true }).click()

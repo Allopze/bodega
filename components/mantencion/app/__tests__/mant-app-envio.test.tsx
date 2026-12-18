@@ -107,7 +107,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     })
 
     expect(await screen.findByText("Falta la foto de los filtros usados.")).toBeTruthy()
-    expect(screen.getByText(/Paso 4 de 5/)).toBeTruthy()
+    expect(screen.getByText(/Paso 3 de 4/)).toBeTruthy()
     expect(await idbGetAll(STORE.queue)).toHaveLength(0)
     expect(calls.some((call) => call.url.endsWith("/sync/registros"))).toBe(false)
     // El borrador ya no apunta a la foto perdida: se vuelve a sacar y el registro sí se firma.

@@ -30,6 +30,7 @@ vi.mock("@/db", () => ({
 vi.mock("server-only", () => ({}))
 
 const { loadWorkOrderDetail, listWorkOrders } = await import("@/lib/services/mantencion/work-orders/query")
+const { loadWorkOrderLinkedWork, summarizeLinkedWork } = await import("@/lib/services/mantencion/work-orders/linked-work")
 const { getWorkOrderGlobalMetrics } = await import("@/lib/services/mantencion/work-orders/metrics")
 const {
   PARTS_PENDING_ITEM_STATUSES, isWaitingParts, loadWorkOrderPartsRequests, partsPendingExistsSql, partsPendingRankSql, partsPendingSinceSql, partsWaitFromSql, partsWaitOf,
@@ -40,7 +41,7 @@ const SNAPSHOT = { code: "KA-135", plate: "RBYD-98", noPlate: false, type: "Cami
 
 const OT = {
   taller: "ot-parts-taller", cerrada: "ot-parts-cerrada", cancelada: "ot-parts-cancelada", sinPedidos: "ot-parts-sin",
-  recibida: "ot-parts-recibida", anulada: "ot-parts-anulada", oc: "ot-parts-oc", borrador: "ot-parts-borrador",
+  recibida: "ot-parts-recibida", anulada: "ot-parts-anulada", oc: "ot-parts-oc", borrador: "ot-parts-borrador", nota: "ot-parts-nota",
 } as const
 
 type OtStatus = "solicitada" | "en_ejecucion" | "cerrada" | "anulada"
@@ -146,6 +147,7 @@ beforeAll(async () => {
   await insertOt(OT.anulada, "anulada")
   await insertOt(OT.oc, "en_ejecucion", IDS.machineBio)
   await insertOt(OT.borrador, "en_ejecucion", IDS.machineBio)
+  await insertOt(OT.nota, "cerrada", IDS.machineBio)
 
   // OT en taller: una línea ya en una OC enviada (1 de 3 recibida en faena) y otra recién aprobada. La
   // solicitud de la segunda es más nueva: sale primero.
@@ -177,6 +179,15 @@ beforeAll(async () => {
   // Sólo un borrador vinculado: todavía no es un pedido (decisión 2026-11-07).
   await insertLine({ request: "req-draft", requestStatus: "draft", item: "it-draft1", itemStatus: "draft", workOrderId: OT.borrador, name: "Filtro de aire" })
 
+  // SIM-OT-6: una compra que nació de una línea de nota de pedido dice de cuál; la otra, pedida directo, no.
+  await testDb.insert(schema.mantPartsNotes).values({
+    id: "np-ot-nota", code: "NP-2026-9001", workOrderId: OT.nota, vehicleId: IDS.machineBio, worksiteId: IDS.wsBio, requestedByUserId: IDS.jefe, status: "en_gestion",
+  })
+  await testDb.insert(schema.mantPartsNoteItems).values({ id: "npi-ot-nota", noteId: "np-ot-nota", description: "Correa del ventilador", quantity: 1, sortOrder: 0, resolution: "en_compra", resolvedByUserId: IDS.jefe, resolvedAt: "2026-11-03T10:00:00Z" })
+  await insertLine({ request: "req-nota", item: "it-nota1", itemStatus: "approved", workOrderId: OT.nota, name: "Correa del ventilador", sortOrder: 0 })
+  await testDb.update(schema.purchaseRequestItems).set({ partsNoteItemId: "npi-ot-nota" }).where(eq(schema.purchaseRequestItems.id, "it-nota1"))
+  await insertLine({ request: "req-directa", item: "it-directa1", itemStatus: "approved", workOrderId: OT.nota, name: "Grasa", sortOrder: 0, requestedAt: "2026-11-02T10:00:00Z" })
+
   // Lo que el mecánico declaró usar en los registros enlazados a la OT en taller.
   await insertRecord({ id: "rec-1", folio: "MC-BIO-0100", workOrderId: OT.taller, parts: [[2, "Manguera hidráulica 1/2"], [1, "Abrazadera"]] })
   await insertRecord({ id: "rec-2", folio: "MC-BIO-0101", workOrderId: OT.taller, parts: [[4, "Perno M12"]] })
@@ -198,6 +209,14 @@ describe("loadWorkOrderPartsRequests", () => {
     })
     expect(rows[1]?.itemStatusLabel).not.toBe("partially_received")
     expect(new Date(rows[0]!.requestedAt).toISOString()).toBe("2026-11-05T10:00:00.000Z")
+  })
+
+  it("SIM-OT-6: expone de qué línea y nota de pedido nació cada compra; una compra directa no trae vínculo", async () => {
+    const rows = await loadWorkOrderPartsRequests(OT.nota)
+    expect(rows.find((row) => row.itemId === "it-nota1")).toMatchObject({ partsNoteItemId: "npi-ot-nota", partsNoteCode: "NP-2026-9001" })
+    expect(rows.find((row) => row.itemId === "it-directa1")).toMatchObject({ partsNoteItemId: null, partsNoteCode: null })
+    // El vínculo no duplica filas.
+    expect(rows).toHaveLength(2)
   })
 
   it("una OT sin pedidos devuelve una lista vacía", async () => {
@@ -466,5 +485,14 @@ describe("qué espera la OT: etapa y desde cuándo (M4)", () => {
     expect((await loadWorkOrderDetail(VIEWER, OT.recibida))?.partsWait).toBeNull()
     // Una OT cerrada con líneas sin recibir no espera.
     expect((await loadWorkOrderDetail(VIEWER, OT.cerrada))?.partsWait).toBeNull()
+  })
+})
+
+describe("loadWorkOrderLinkedWork: lo que propone la salida (SIM-OT-5)", () => {
+  it("trae la descripción de cada correctiva y resume sólo los registros vigentes", async () => {
+    const linked = await loadWorkOrderLinkedWork(OT.taller)
+    expect(linked.find((record) => record.id === "rec-1")).toMatchObject({ description: "Cambio de manguera", hours: 3, voided: false })
+    // rec-void (anulado) y las dos vigentes comparten texto: la propuesta no lo repite ni suma las horas del anulado.
+    expect(summarizeLinkedWork(linked)).toEqual({ workPerformed: "Cambio de manguera", laborHours: 6 })
   })
 })

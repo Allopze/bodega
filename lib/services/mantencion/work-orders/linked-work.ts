@@ -22,6 +22,11 @@ export interface WorkOrderLinkedWork {
   work: string
   /** Correctiva: total de horas; preventiva: null (no se registran). */
   hours: number | null
+  /**
+   * Lo que el mecánico escribió como trabajo realizado: la descripción de la correctiva; en una preventiva, sus observaciones
+   * (`notes`). `null` si no escribió nada. Precarga la salida de taller (SIM-OT-5).
+   */
+  description: string | null
   parts: Array<{ quantity: number; description: string }>
 }
 
@@ -39,6 +44,8 @@ export async function loadWorkOrderLinkedWork(workOrderId: string): Promise<Work
       unit: mantRecords.unit,
       hours: mantRecordCorrectives.hours,
       workTypes: mantRecordCorrectives.workTypes,
+      description: mantRecordCorrectives.description,
+      notes: mantRecords.notes,
     })
     .from(mantRecords)
     .leftJoin(mantRecordCorrectives, eq(mantRecordCorrectives.recordId, mantRecords.id))
@@ -68,7 +75,28 @@ export async function loadWorkOrderLinkedWork(workOrderId: string): Promise<Work
       voided: record.status === "anulado",
       work,
       hours: record.kind === "C" ? record.hours ?? null : null,
+      description: (record.kind === "C" ? record.description : record.notes)?.trim() || null,
       parts: parts.filter((part) => part.recordId === record.id).map((part) => ({ quantity: part.quantity, description: part.description })),
     }
   })
+}
+
+/** Tope de «Trabajo realizado» en la salida (`finishWorkOrder` rechaza más de 4.000 caracteres). */
+const EXIT_WORK_MAX = 4000
+
+/**
+ * Qué propone la salida de taller a partir de los registros enlazados (SIM-OT-5): las descripciones de los registros VIGENTES
+ * (los anulados quedaron sin efecto) unidas en líneas, y la suma de sus horas. Es una propuesta editable: la escritura y su
+ * validación siguen siendo las de `finishWorkOrder`. Sin descripción, el registro aporta su `work` (los tipos de trabajo o la
+ * pauta); `null` = no hay nada que proponer.
+ */
+export function summarizeLinkedWork(records: WorkOrderLinkedWork[]): { workPerformed: string | null; laborHours: number | null } {
+  const valid = records.filter((record) => !record.voided)
+  const lines = valid.map((record) => record.description ?? record.work).filter((line) => line.trim() !== "")
+  const unique = [...new Set(lines)]
+  const text = unique.join("\n").slice(0, EXIT_WORK_MAX)
+  const withHours = valid.filter((record) => record.hours != null)
+  // Las horas vienen con un decimal: se redondea para no arrastrar 0,1 + 0,2 = 0,30000000000000004.
+  const hours = withHours.length ? Math.round(withHours.reduce((sum, record) => sum + (record.hours ?? 0), 0) * 100) / 100 : null
+  return { workPerformed: text || null, laborHours: hours }
 }

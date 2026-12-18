@@ -61,15 +61,38 @@ function ReleaseButton({ workOrderId, part }: { workOrderId: string; part: WorkO
 }
 
 /**
+ * «Ver compra» (SIM-OT-6): lleva a la fila de «Solicitudes de compra» de la misma pestaña. Esa tarjeta dibuja la tabla (md y más) y
+ * las tarjetas (móvil) a la vez, y una está oculta: un ancla `#id` iría a la oculta, así que se busca la que está a la vista.
+ */
+function ViewPurchaseLink({ purchaseItemId }: { purchaseItemId: string }) {
+  function go() {
+    const target = [...document.querySelectorAll<HTMLElement>(`[data-purchase-item="${purchaseItemId}"]`)].find((element) => element.getClientRects().length > 0)
+    if (!target) return
+    target.scrollIntoView({ block: "center" })
+    target.focus({ preventScroll: true })
+  }
+  return (
+    <button type="button" onClick={go} className="text-xs font-semibold text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline">
+      Ver compra
+    </button>
+  )
+}
+
+/**
  * Lo que el resumen de repuestos de la OT agrega a las solicitudes de compra: las notas de pedido con el avance de
  * cada línea (Pedido → En compra → Llegó → Usado) y lo reservado sin usar, con «Liberar» (sólo `mant:np:manage`).
  * No dibuja nada si la OT no tiene notas ni reservas.
  */
-export function OtPartsOverview({ workOrderId, overview, canOpenNotes, canManage }: {
+export function OtPartsOverview({ workOrderId, overview, canOpenNotes, canManage, purchaseOfNoteLine = {} }: {
   workOrderId: string
   overview: WorkOrderPartsOverview
   canOpenNotes: boolean
   canManage: boolean
+  /**
+   * Línea de nota → ítem de compra que nació de ella (`partsNoteItemId` de «Solicitudes de compra»). Una línea «En compra» con
+   * compra en esa lista no repite los pasos: dice «En compra» y remite a su fila con «Ver compra» (SIM-OT-6). Sin él, la cadena de siempre.
+   */
+  purchaseOfNoteLine?: Readonly<Record<string, string>>
 }) {
   const reserved = overview.available.filter((part) => part.remaining > 0)
   if (overview.notes.length === 0 && reserved.length === 0) return null
@@ -96,7 +119,15 @@ export function OtPartsOverview({ workOrderId, overview, canOpenNotes, canManage
                       </span>
                       {line.stage === "rechazado"
                         ? <span className="text-xs text-[var(--color-text-muted)]">Rechazado: {line.rejectionReason ?? "sin motivo"}</span>
-                        : <LineProgress line={line} />}
+                        : line.stage === "en_compra" && purchaseOfNoteLine[line.id]
+                          ? (
+                            <span className="flex flex-wrap items-center gap-x-1.5 text-xs">
+                              <span className="font-semibold text-[var(--color-text)]">En compra</span>
+                              <span aria-hidden className="text-[var(--color-text-faint)]">·</span>
+                              <ViewPurchaseLink purchaseItemId={purchaseOfNoteLine[line.id]!} />
+                            </span>
+                          )
+                          : <LineProgress line={line} />}
                     </li>
                   ))}
                 </ul>

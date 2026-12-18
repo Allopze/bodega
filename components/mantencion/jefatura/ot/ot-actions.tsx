@@ -117,6 +117,11 @@ export interface OtActionsProps {
    * mientras falte. Presentación; el servidor vuelve a exigirlo al cerrar.
    */
   closureBlockers?: ClosureBlockerItem[]
+  /**
+   * Lo que proponen los registros vigentes enlazados para la salida (SIM-OT-5, `summarizeLinkedWork`): descripciones unidas y
+   * suma de horas. Precarga «Registrar salida» donde la OT no trae lo guardado de una salida anterior; es editable.
+   */
+  exitSuggestion?: { workPerformed: string | null; laborHours: number | null } | null
 }
 
 // La regla vive en `lib/` para que la app del mecánico ofrezca lo mismo que esta ficha.
@@ -143,7 +148,8 @@ type DialogName = "edit" | "reclassify" | "assign" | "entry" | "estimate" | "ite
  * en el historial.
  *
  * A la vista quedan la acción de la etapa (ingreso, salida, recepción, conformidad,
- * asignar una OT por asignar) y «Descargar PDF». Lo demás va en «Más acciones», como
+ * asignar una OT por asignar), su salida contraria «Rechazar» (SIM-OT-3: recibir o devolver,
+ * conformar o devolver, son la misma decisión) y «Descargar PDF». Lo demás va en «Más acciones», como
  * manda UI-TRV-16: con todo a la vista, una OT en taller llegaba a siete botones y
  * apretaba el título en la barra superior. En taller, mientras falta el registro que
  * exige la salida, la acción de la etapa es «Registrar trabajo» y «Registrar salida»
@@ -161,7 +167,6 @@ export function OtActions(props: OtActionsProps) {
   const base: OtBase = { workOrderId: props.workOrderId, expectedVersion: props.version }
   const dialogProps = { open: true, onOpenChange: (open: boolean) => { if (!open) setDialog(null) }, base, folio: props.folio }
   const editExecution = props.canEditExecution && props.status === "en_ejecucion"
-  const canReject = allowed.has("reject_receipt") || allowed.has("reject_conformity")
   const [recordKind, setRecordKind] = React.useState<RecordKind | null>(null)
   const recordForm = props.status === "en_ejecucion" ? props.recordForm : null
   const options = recordForm
@@ -176,7 +181,7 @@ export function OtActions(props: OtActionsProps) {
   const moreRecordOptions = !!recordForm && !recordFirst ? options.filter((option) => !option.disabled) : []
   const pendingItems = props.items.filter((item) => item.done == null).length
   const hasRoutineItems = canAssignFromMenu || allowed.has("unassign") || props.canEditRequest || showReclassify || editExecution
-    || showCorrectEntry || moreRecordOptions.length > 0 || !!props.partsRequestHref || canReject || allowed.has("reopen")
+    || showCorrectEntry || moreRecordOptions.length > 0 || !!props.partsRequestHref || allowed.has("reopen")
   const hasMenu = hasRoutineItems || allowed.has("void")
 
   /**
@@ -252,10 +257,16 @@ export function OtActions(props: OtActionsProps) {
       {allowed.has("receive") && (
         <Button variant="primary" size="sm" onClick={() => setDialog("receive")}>Recibir equipo</Button>
       )}
+      {allowed.has("reject_receipt") && (
+        <Button variant="secondary" size="sm" onClick={() => setDialog("reject")}>Rechazar</Button>
+      )}
       {allowed.has("conform") && (
         <Button variant="primary" size="sm" onClick={() => setDialog("conform")}>
           <CheckCircle className="h-4 w-4 shrink-0" weight="bold" aria-hidden /> Dar conformidad
         </Button>
+      )}
+      {allowed.has("reject_conformity") && (
+        <Button variant="secondary" size="sm" onClick={() => setDialog("reject")}>Rechazar</Button>
       )}
 
       {allowed.has("assign") && props.status === "solicitada" && (
@@ -305,7 +316,6 @@ export function OtActions(props: OtActionsProps) {
                 </Link>
               </DropdownMenuItem>
             )}
-            {canReject && <DropdownMenuItem onSelect={() => setDialog("reject")}>Rechazar</DropdownMenuItem>}
             {allowed.has("reopen") && <DropdownMenuItem onSelect={() => setDialog("reopen")}>Reabrir</DropdownMenuItem>}
             {allowed.has("void") && (
               <>
@@ -376,6 +386,8 @@ export function OtActions(props: OtActionsProps) {
           savedWorkPerformed={props.request.workPerformed}
           savedLaborHours={props.request.laborHours}
           savedDiagnosis={props.request.diagnosis}
+          suggestedWorkPerformed={props.exitSuggestion?.workPerformed ?? null}
+          suggestedLaborHours={props.exitSuggestion?.laborHours ?? null}
           pendingItems={pendingItems}
           needsLinkedRecord={props.needsLinkedRecord}
         />

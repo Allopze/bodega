@@ -53,7 +53,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     const dialog = await screen.findByRole("alertdialog", { name: "Ya tienes una preventiva sin terminar" })
     fireEvent.click(within(dialog).getByRole("button", { name: "Seguir con esa" }))
 
-    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
     expect(screen.getByLabelText("Odómetro actual")).toHaveProperty("value", "40.010")
     expect((await loadDraft("u-1", "P"))?.readingText).toBe("40010")
   })
@@ -68,7 +68,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     fireEvent.click(within(dialog).getByRole("button", { name: "Empezar de cero" }))
 
     // Con la OT el registro empieza en «Lectura» (el equipo ya viene fijo).
-    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
     await waitFor(async () => expect(await loadDraft("u-1", "P")).toBeNull())
   })
 
@@ -103,7 +103,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     window.history.replaceState(null, "", `/m/mantencion?corregir=${UUID(9)}&tipo=P&equipo=veh-1&ot=${UUID(77)}`)
     await definePin()
 
-    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
     expect(screen.queryByRole("alertdialog")).toBeNull()
     await waitFor(async () => expect((await loadDraft("u-1", "P"))?.correctsRecordId).toBe(UUID(9)))
   })

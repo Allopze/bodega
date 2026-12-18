@@ -7,23 +7,13 @@ import { MonthlyWorkChartLazy } from "@/components/charts/monthly-work-chart-laz
 import { DashboardSection } from "@/components/dashboard/dashboard-section"
 import { ChartSlot, PanelBlock } from "@/components/ui/dashboard-panel"
 import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
-import { FORMS_CUTOVER_DATE, FORMS_LAST_COUNTED_DATE } from "@/lib/mantencion/forms-cutover"
+import { formsCutoverNote } from "@/lib/mantencion/forms-cutover"
 import { plural } from "@/lib/mantencion/format"
 import { conductorAction, equipmentAction, type CrossFilterAction } from "@/lib/services/mantencion/looker/filter-hrefs"
 import type { CorrectivePage, CorrectiveStats, DriverRow, EquipmentSeriesRow, MonthlyCount } from "@/lib/services/mantencion/looker/types"
-import { formatDate, formatQty } from "@/lib/utils"
+import { formatQty } from "@/lib/utils"
 import { BlockFailed, PeriodEmptyActions, type WiderPeriod } from "./filter-bar"
 import { CorrectiveWorkTable } from "./corrective-table"
-
-/**
- * UI-PAN-2: los registros firmados en la plataforma cuentan desde el corte; antes, los formularios importados. Se dice
- * sólo si la pestaña muestra datos de AMBOS lados del corte (el período empieza antes del último día de formularios y
- * termina después del corte). Un período todo de un lado no lo necesita, y el aviso no se repite en cada pestaña.
- */
-export function formsCutoverNote(period: { from: string; to: string }): string | null {
-  if (period.from > FORMS_LAST_COUNTED_DATE || period.to < FORMS_CUTOVER_DATE) return null
-  return `Hasta el ${formatDate(FORMS_LAST_COUNTED_DATE)} cuentan los formularios importados; desde el ${formatDate(FORMS_CUTOVER_DATE)}, los registros firmados en la plataforma. Un registro firmado antes de esa fecha se ve en Registros, no aquí.`
-}
 
 /**
  * Cifras de la tira (`SummaryBar board`: un `secondary` de más de 28 caracteres pasa al `title`). «Sin foto» va en naranja (`signal`): es respaldo pendiente de subir, no una falla crítica. Ninguna

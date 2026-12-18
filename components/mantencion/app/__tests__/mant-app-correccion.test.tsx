@@ -73,7 +73,7 @@ describe("App del mecánico · «Crear registro corregido» con los datos del an
     fireEvent.click(within(section).getByRole("button", { name: "Crear registro corregido de Preventiva MP-BIO-0007 de KA-140 · SGCP-84" }))
 
     // Parte en Revisar, con el aviso de cuál registro corrige y por qué se anuló, y los datos del anulado.
-    expect(await screen.findByText(/Paso 5 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 4 de 4/)).toBeTruthy()
     expect(screen.getByText("Corriges el registro anulado MP-BIO-0007")).toBeTruthy()
     expect(screen.getByText(/Se anuló: Se marcó «realizado» un cambio de líquido que no se hizo/)).toBeTruthy()
     expect(screen.getByText("Sin novedad")).toBeTruthy()
@@ -87,7 +87,7 @@ describe("App del mecánico · «Crear registro corregido» con los datos del an
 
     // Las fotos se sacan de nuevo y el registro viaja con el que corrige, la OT y lo declarado.
     click("Cambiar fotos")
-    expect(await screen.findByText(/Paso 4 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 3 de 4/)).toBeTruthy()
     for (const label of ["Filtros usados", "Sticker de mantención realizada"]) {
       fireEvent.change(screen.getByLabelText(`Tomar foto de ${label}`), { target: { files: [new File(["x"], "foto.jpg", { type: "image/jpeg" })] } })
       expect(await screen.findByRole("img", { name: `Foto: ${label}` })).toBeTruthy()
@@ -124,7 +124,7 @@ describe("App del mecánico · «Crear registro corregido» con los datos del an
 
     fireEvent.click(within(await screen.findByRole("region", { name: "Registro anulado" })).getByRole("button", { name: /Crear registro corregido/ }))
     // Sigue en el paso donde quedó, con lo que tecleó, y sin el aviso «Ya tienes una preventiva sin terminar».
-    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
     expect(screen.queryByRole("alertdialog")).toBeNull()
     expect(screen.getByLabelText("Odómetro actual")).toHaveProperty("value", "40.050")
     const draft = await loadDraft("u-1", "P")
@@ -136,7 +136,7 @@ describe("App del mecánico · «Crear registro corregido» con los datos del an
     window.history.replaceState(null, "", `/m/mantencion?corregir=${VOIDED}&ot=${OT}`)
     await definePin()
 
-    expect(await screen.findByText(/Paso 5 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 4 de 4/)).toBeTruthy()
     expect(screen.getByText("Corriges el registro anulado MP-BIO-0007")).toBeTruthy()
     expect(screen.queryByRole("alertdialog", { name: "¿Qué vas a corregir?" })).toBeNull()
     await waitFor(async () => expect(await loadDraft("u-1", "P")).toMatchObject({ correctsRecordId: VOIDED, workOrderId: OT, readingText: "40010", notes: "Sin novedad" }))
@@ -165,7 +165,7 @@ describe("App del mecánico · «Crear registro corregido» con los datos del an
     expect(screen.queryByRole("alertdialog")).toBeNull()
 
     release()
-    expect(await screen.findByText(/Paso 5 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 4 de 4/)).toBeTruthy()
     expect(screen.getByText("Corriges el registro anulado MP-BIO-0007")).toBeTruthy()
     await waitFor(async () => expect(await loadDraft("u-1", "P")).toMatchObject({ correctsRecordId: VOIDED, workOrderId: OT, notes: "Sin novedad" }))
     expect(calls.filter((call) => call.url.includes("/sync/catalogo")).length).toBeGreaterThanOrEqual(2)
@@ -184,6 +184,6 @@ describe("App del mecánico · «Crear registro corregido» con los datos del an
 
     await waitFor(async () => expect(await loadDraft("u-1", "P")).toMatchObject({ correctsRecordId: VOIDED, workOrderId: OT, readingText: "", notes: "" }))
     expect(screen.queryByText("Corriges el registro anulado MP-BIO-0007")).toBeNull()
-    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
   })
 })

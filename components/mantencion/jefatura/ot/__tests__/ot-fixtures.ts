@@ -60,6 +60,7 @@ export function otDetail(overrides: Partial<WorkOrderDetail> = {}): WorkOrderDet
     inspectionFinding: null,
     partsRequests: [],
     partsUsed: [],
+    linkedWorkSummary: { workPerformed: null, laborHours: null },
     allowedTransitions: [],
     canEditRequest: false,
     canReclassify: false,

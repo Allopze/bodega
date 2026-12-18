@@ -277,6 +277,11 @@ function quantityText(line: Pick<WorkOrderPartsRequest, "quantity" | "unitOfMeas
   return line.unitOfMeasure && line.unitOfMeasure !== "unidad" ? `${formatNumber(line.quantity)} ${line.unitOfMeasure}` : formatNumber(line.quantity)
 }
 
+/** «Pedido por» (SIM-OT-6): la nota de pedido de la que nació la compra, o «Directa» si se pidió sin nota. */
+function orderedByText(line: Pick<WorkOrderPartsRequest, "partsNoteItemId" | "partsNoteCode">): string {
+  return line.partsNoteItemId ? `Nota ${line.partsNoteCode ?? "de pedido"}` : "Directa"
+}
+
 /**
  * «Repuestos»: todo lo que pasa con los repuestos de la OT en un solo lugar. Con el resumen
  * (`overview`, de `loadWorkOrderPartsOverview`) abre con las notas de pedido del mecánico y su avance por
@@ -298,6 +303,7 @@ export function OtPartsRequestsSection({
   canOpenSpareParts = false,
   partsRequestHref,
   partsNoteHref = null,
+  partsNoteNotYet = false,
   overview = null,
   canOpenNotes = false,
   canManageNotes = false,
@@ -308,6 +314,8 @@ export function OtPartsRequestsSection({
   partsRequestHref: string | null
   /** «Pedir repuestos»: `/mantencion/notas-pedido/nueva?ot=<id>`. `null` si quien mira no puede crear notas (`mant:np:create`) o la OT ya no admite repuestos. */
   partsNoteHref?: string | null
+  /** La OT aún no tiene mecánico («Por asignar»): sin enlace, una línea dice cuándo se piden repuestos (el servidor rechazaría la nota). */
+  partsNoteNotYet?: boolean
   /** Notas de pedido, reservas y consumos de la OT; `null` si quien mira no ve las notas de pedido. */
   overview?: WorkOrderPartsOverview | null
   /** Quien puede abrir la bandeja y el detalle de las notas (`mant:np:view_worksite|manage`). */
@@ -329,18 +337,24 @@ export function OtPartsRequestsSection({
   const hasNotes = !!overview && (overview.notes.length > 0 || overview.available.some((part) => part.remaining > 0))
   const hasConsumptions = overview ? overview.consumptions.length > 0 : detail.partsUsed.length > 0
   const nothingYet = lines.length === 0 && !hasNotes && !hasConsumptions
+  // SIM-OT-6: la línea de nota que ya está en compra no repite los pasos de la compra; remite a su fila de «Solicitudes de compra».
+  const purchaseOfNoteLine: Record<string, string> = {}
+  for (const line of lines) {
+    if (line.partsNoteItemId && !(line.partsNoteItemId in purchaseOfNoteLine)) purchaseOfNoteLine[line.partsNoteItemId] = line.itemId
+  }
 
   return (
     <SectionCard
       title="Repuestos"
-      action={noteLink || requestLink ? (
+      action={noteLink || requestLink || partsNoteNotYet ? (
         <div className="flex flex-col items-start gap-1 sm:items-end">
-          <div className="flex flex-wrap items-center gap-2">{noteLink}{requestLink}</div>
-          <p className="text-xs text-[var(--color-text-muted)]">La nota la revisa Mantención; la solicitud va directo a compras.</p>
+          {(noteLink || requestLink) && <div className="flex flex-wrap items-center gap-2">{noteLink}{requestLink}</div>}
+          {noteLink && requestLink && <p className="text-xs text-[var(--color-text-muted)]">La nota la revisa Mantención; la solicitud va directo a compras.</p>}
+          {partsNoteNotYet && !noteLink && <p className="text-xs text-[var(--color-text-muted)]">Se piden repuestos cuando la orden tiene mecánico asignado.</p>}
         </div>
       ) : null}
     >
-      {overview && <div className={hasNotes ? "mb-4" : undefined}><OtPartsOverview workOrderId={detail.id} overview={overview} canOpenNotes={canOpenNotes} canManage={canManageNotes} /></div>}
+      {overview && <div className={hasNotes ? "mb-4" : undefined}><OtPartsOverview workOrderId={detail.id} overview={overview} canOpenNotes={canOpenNotes} canManage={canManageNotes} purchaseOfNoteLine={purchaseOfNoteLine} /></div>}
       {lines.length > 0 && (
         <>
           {/* Con solicitudes, la tabla de compras lleva su nombre; sin ellas no hay tabla que nombrar. */}
@@ -348,7 +362,7 @@ export function OtPartsRequestsSection({
           {/* Bajo md, tarjetas: a 390 px la tabla partía el SKU en cuatro renglones y cortaba el estado. */}
           <ul aria-label="Solicitudes de compra" className="flex flex-col gap-2 md:hidden">
             {lines.map((line) => (
-              <li key={line.itemId}>
+              <li key={line.itemId} data-purchase-item={line.itemId} tabIndex={-1} className="scroll-mt-24 outline-none">
                 <ResponsiveDataListCard
                   title={<SparePartName name={line.description} product={line} canOpen={canOpenSpareParts} />}
                   description={sparePartIdentity(line) ? <SparePartIdentity product={line} className="font-mono" /> : undefined}
@@ -359,6 +373,7 @@ export function OtPartsRequestsSection({
                       ? <Link href={`/solicitudes/${line.requestId}`} className={TEXT_LINK}>{line.requestCode}</Link>
                       : <span className="font-mono">{line.requestCode}</span>}
                   </ResponsiveDataListField>
+                  <ResponsiveDataListField label="Pedido por">{orderedByText(line)}</ResponsiveDataListField>
                   <ResponsiveDataListField label="Cantidad"><span className="font-mono tabular-nums">{quantityText(line)}</span></ResponsiveDataListField>
                   <ResponsiveDataListField label="Recibido">
                     <span className="font-mono tabular-nums">{formatNumber(line.quantityReceived)}/{formatNumber(line.quantity)}</span>
@@ -378,6 +393,7 @@ export function OtPartsRequestsSection({
                   <TableRow>
                     <TableHead>Solicitud</TableHead>
                     <TableHead>Repuesto</TableHead>
+                    <TableHead>Pedido por</TableHead>
                     <TableHead>Cantidad</TableHead>
                     <TableHead>Estado</TableHead>
                     <TableHead>Orden de compra</TableHead>
@@ -387,13 +403,14 @@ export function OtPartsRequestsSection({
                 </TableHeader>
                 <TableBody>
                   {lines.map((line) => (
-                    <TableRow key={line.itemId}>
+                    <TableRow key={line.itemId} data-purchase-item={line.itemId} tabIndex={-1} className="scroll-mt-24 outline-none">
                       <TableCell className="whitespace-nowrap">
                         {canOpenRequests
                           ? <Link href={`/solicitudes/${line.requestId}`} className={TEXT_LINK}>{line.requestCode}</Link>
                           : <span className="font-mono text-sm">{line.requestCode}</span>}
                       </TableCell>
                       <TableCell><SparePartReference name={line.description} product={line} canOpen={canOpenSpareParts} /></TableCell>
+                      <TableCell className="whitespace-nowrap text-sm">{orderedByText(line)}</TableCell>
                       <TableCell className="whitespace-nowrap font-mono text-xs tabular-nums">{quantityText(line)}</TableCell>
                       <TableCell><StateBadge state={line.itemStatus} entity="item" /></TableCell>
                       <TableCell className="whitespace-nowrap font-mono text-sm">

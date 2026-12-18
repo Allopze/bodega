@@ -102,7 +102,8 @@ export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORK
     >
       <FilterSearchInput
         param="q"
-        pageKeys={["pagina"]}
+        // Buscar quita la pestaña elegida: la búsqueda recorre todos los estados (SIM-OT-10).
+        pageKeys={["pagina", "estado"]}
         placeholder="Folio, equipo (código o patente) o solicitante"
         ariaLabel="Buscar órdenes de trabajo por folio, equipo o solicitante"
         className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-72"

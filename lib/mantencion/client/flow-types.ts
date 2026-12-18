@@ -210,6 +210,16 @@ export function firstStepIndex(draft: Pick<FlowDraft, "workOrderId">): number {
   return draft.workOrderId ? 1 : 0
 }
 
+/**
+ * Avance que ve quien registra, contado desde el primer paso que realmente recorre: con una OT el paso «Equipo» no existe para
+ * él, así que «Lectura» es el paso 1 (como en el PC), no el 2.
+ */
+export function stepProgress(draft: Pick<FlowDraft, "workOrderId" | "step">, totalSteps: number): { current: number; total: number } {
+  const first = firstStepIndex(draft)
+  const total = Math.max(1, totalSteps - first)
+  return { current: Math.min(total, Math.max(1, draft.step - first + 1)), total }
+}
+
 /** Todas las fotos que el borrador referencia. */
 export function draftPhotoIds(draft: Pick<FlowDraft, "photos">): string[] {
   const { filtros, sticker, correctiva } = draft.photos

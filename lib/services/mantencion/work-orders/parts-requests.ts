@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, isNull, ne, sql, type SQL } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { db } from "@/db"
-import { products, purchaseOrderItems, purchaseOrders, purchaseRequestItems, purchaseRequests } from "@/db/schema"
+import { mantPartsNoteItems, mantPartsNotes, products, purchaseOrderItems, purchaseOrders, purchaseRequestItems, purchaseRequests } from "@/db/schema"
 import { PARTS_WAIT_RANK, type PartsWait, type PartsWaitStage } from "@/lib/mantencion/parts-wait"
 import { OT_OPEN_STATUSES, type OtStatus } from "@/lib/mantencion/work-order-states"
 import { todayInChile } from "@/lib/utils"
@@ -167,6 +167,8 @@ export async function loadWorkOrderPartsRequests(workOrderId: string): Promise<W
       requestStatus: purchaseRequests.status,
       requestedAt: purchaseRequests.createdAt,
       itemId: purchaseRequestItems.id,
+      partsNoteItemId: purchaseRequestItems.partsNoteItemId,
+      partsNoteCode: mantPartsNotes.code,
       freeName: purchaseRequestItems.productNameFree,
       productId: products.id,
       productSku: products.sku,
@@ -184,6 +186,9 @@ export async function loadWorkOrderPartsRequests(workOrderId: string): Promise<W
     })
     .from(purchaseRequestItems)
     .innerJoin(purchaseRequests, eq(purchaseRequests.id, purchaseRequestItems.requestId))
+    // SIM-OT-6: la compra que nació de una línea de nota de pedido (`send-to-purchase.ts`) dice de cuál; sin vínculo es una compra directa.
+    .leftJoin(mantPartsNoteItems, eq(mantPartsNoteItems.id, purchaseRequestItems.partsNoteItemId))
+    .leftJoin(mantPartsNotes, eq(mantPartsNotes.id, mantPartsNoteItems.noteId))
     .leftJoin(purchaseOrderItems, and(eq(purchaseOrderItems.requestItemId, purchaseRequestItems.id), ne(purchaseOrderItems.status, "cancelled")))
     .leftJoin(purchaseOrders, and(eq(purchaseOrders.id, purchaseOrderItems.purchaseOrderId), ne(purchaseOrders.status, "cancelled"), isNull(purchaseOrders.deletedAt)))
     // El producto es el del ítem de solicitud —también cuando Compras lo catalogó
@@ -207,6 +212,8 @@ export async function loadWorkOrderPartsRequests(workOrderId: string): Promise<W
       requestCode: row.requestCode,
       requestStatus: row.requestStatus,
       itemId: row.itemId,
+      partsNoteItemId: row.partsNoteItemId,
+      partsNoteCode: row.partsNoteCode,
       description: row.freeName?.trim() || row.productName || "Sin descripción",
       productId: row.productId,
       sku: row.productSku,

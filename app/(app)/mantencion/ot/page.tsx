@@ -10,7 +10,7 @@ import { ServerPagination } from "@/components/ui/server-pagination"
 import { StageTabs } from "@/components/ui/stage-tabs"
 import { NewWorkOrderCta } from "@/components/mantencion/jefatura/ot/new-ot-sheet"
 import { SyncRejectionsCallout } from "@/components/mantencion/jefatura/ot/ot-sync-rejections"
-import { OT_FILTER_PARAMS, buildOtTabs, defaultOtTab, hasExplicitTab, hasWorkOrderFilters, parseWorkOrderQuery, type RawSearchParams } from "@/components/mantencion/jefatura/ot/ot-filters"
+import { OT_FILTER_PARAMS, OT_SHARED_QUEUE_TABS, OT_VISIBLE_TABS, buildOtTabs, defaultOtTab, hasExplicitTab, hasWorkOrderFilters, otWorkTabs, parseWorkOrderQuery, queueDifferenceNotice, type RawSearchParams } from "@/components/mantencion/jefatura/ot/ot-filters"
 import { OtListFilters } from "@/components/mantencion/jefatura/ot/ot-list-filters"
 import { OtTable } from "@/components/mantencion/jefatura/ot/ot-table"
 import { OtAssignBulkBar, OtAssignProvider, type AssignableRow } from "@/components/mantencion/jefatura/ot/ot-assign"
@@ -42,6 +42,13 @@ const QUEUE_TAB: Record<QueueOrderAction, WorkOrderTab> = {
   work: "en_ejecucion",
   receive: "trabajo_terminado",
   conform: "recepcionada",
+}
+
+/** La acción de la cola que corresponde a cada pestaña repartida entre varias personas (inversa de `QUEUE_TAB`). */
+const QUEUE_ACTION: Record<(typeof OT_SHARED_QUEUE_TABS)[number], QueueOrderAction> = {
+  solicitada: "assign",
+  trabajo_terminado: "receive",
+  recepcionada: "conform",
 }
 
 /**
@@ -95,7 +102,9 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
   const onlyExecutes = !canManage && !can(session, "mant:ot:view_worksite") && !can(session, "mant:ot:view_all")
 
   const hiddenTabs: WorkOrderTab[] = onlyExecutes ? ["solicitada"] : []
-  if (!hasExplicitTab(raw)) {
+  // SIM-OT-10: con búsqueda o equipo y sin pestaña elegida, la lista muestra todas las coincidencias (sin redirigir a una pestaña).
+  const resultsMode = !!filters.allStates
+  if (!hasExplicitTab(raw) && !resultsMode) {
     // Sin pestaña en la URL: «Por asignar» o, si no hay nada, la primera etapa con trabajo. El destino es una URL
     // con `?estado=` para que la pestaña activa se vea marcada y «Por asignar» no cambie de sentido al vaciarse.
     const { counts } = await listWorkOrders(viewer, { ...filters, page: 1, pageSize: 1 })
@@ -114,9 +123,14 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
     redirect(`${PATHNAME}?${target.toString()}`)
   }
 
+  // Las pestañas donde está el trabajo de quien mira (según sus permisos): sólo ellas llevan el naranja. Un rol de sólo lectura no tiene ninguna.
+  const workTabs = otWorkTabs(session.user.permissions ?? [])
+  const sharedTabs = OT_SHARED_QUEUE_TABS.filter((tab) => workTabs.includes(tab))
+
   // «Por asignar» con permiso de asignar: «Asignar» en la fila y en lote (crítica 2026-12-01, P1).
-  const assigning = filters.tab === "solicitada" && canManage
-  const [options, list, equipment, mechanics, worksiteMechanics, executionWorksites, settings, syncRejections] = await Promise.all([
+  // «Asignar» sólo aplica en «Por asignar»: en resultados de todos los estados no se ofrece.
+  const assigning = filters.tab === "solicitada" && canManage && !resultsMode
+  const [options, list, equipment, mechanics, worksiteMechanics, executionWorksites, settings, syncRejections, queueOrders] = await Promise.all([
     loadWorkOrderFilterOptions(viewer),
     listWorkOrders(viewer, filters),
     listWorkOrderEquipmentOptions(viewer),
@@ -132,6 +146,16 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
         return { rows: [], openCount: 0 }
       })
       : Promise.resolve({ rows: [], openCount: 0 }),
+    // El número del menú para OT (la misma cola): sólo hace falta si hay pestañas repartidas entre varias personas. Quien sólo
+    // ejecuta ve exactamente su cola en sus pestañas. Si falla, la lista sigue sin la línea.
+    sharedTabs.length > 0
+      ? loadPanelQueueCounts(session, viewer, undefined)
+        .then((queue) => queue.orders)
+        .catch((error: unknown) => {
+          logger.warn("[mantencion-ot] cola de OT para la línea bajo las pestañas falló", error)
+          return null
+        })
+      : Promise.resolve(null),
   ])
 
   // Las pedidas desde la app (MEC-OT-REQ, D26) traen elegido a quien las pidió en su «Asignar». Una sola consulta por página.
@@ -150,10 +174,19 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
     : []
   const assignableIds = new Set(assignRows.filter((row) => row.canAssign).map((row) => row.id))
 
+  // «Te tocan X de Y»: la cola del menú sólo trae las filas de OT que le tocan a esta persona; las pestañas de trabajo suman todo su alcance.
+  // Con filtros (búsqueda, faena, período) las pestañas cuentan sólo lo filtrado y la comparación con la cola dejaría de valer.
+  const queueNotice = queueOrders && !hasWorkOrderFilters(filters)
+    ? queueDifferenceNotice(
+      sharedTabs.reduce((sum, tab) => sum + queueOrders[QUEUE_ACTION[tab]], 0),
+      sharedTabs.reduce((sum, tab) => sum + list.counts[tab], 0),
+    )
+    : null
+
   const pagination = resolvePagination({ pageParam: String(filters.page), totalItems: list.total, pageSize: filters.pageSize })
   const filtered = hasWorkOrderFilters(filters)
   const empty = emptyCopy(filters.tab, filtered, { q: filters.q ?? "", hasPeriod: !!(filters.from || filters.to || filters.closedFrom || filters.closedTo) }, onlyExecutes)
-  const exportFilters = { tab: filters.tab, worksiteId: filters.worksiteId, vehicleId: filters.vehicleId, assignedToUserId: filters.assignedToUserId, from: filters.from, to: filters.to, closedFrom: filters.closedFrom, closedTo: filters.closedTo, q: filters.q, partsPending: filters.partsPending }
+  const exportFilters = { tab: filters.tab, ...(resultsMode ? { allStates: true } : {}), worksiteId: filters.worksiteId, vehicleId: filters.vehicleId, assignedToUserId: filters.assignedToUserId, from: filters.from, to: filters.to, closedFrom: filters.closedFrom, closedTo: filters.closedTo, q: filters.q, partsPending: filters.partsPending }
 
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(raw)) {
@@ -181,7 +214,7 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
         actions={(
           <div className="flex flex-wrap items-center gap-2">
             {/* UI-OT-17: el enlace al Historial sale de la página y queda en la cabecera de «Cerradas». */}
-            {filters.tab === "cerrada" && canSeeHistory && (
+            {filters.tab === "cerrada" && !resultsMode && canSeeHistory && (
               <Button asChild variant="ghost" size="sm">
                 <Link href={filters.worksiteId ? `/mantencion/registros/historicos?faena=${encodeURIComponent(filters.worksiteId)}` : "/mantencion/registros/historicos"}>
                   Historial de mantenciones
@@ -198,8 +231,14 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
 
       <div className="mb-3">
         <Suspense fallback={<div className="h-11 border-b border-[var(--color-border)] sm:h-9" aria-hidden />}>
-          <StageTabs tabs={buildOtTabs(list.counts, { hide: hiddenTabs })} ariaLabel="Estado de las órdenes de trabajo" pageParam="pagina" />
+          <StageTabs tabs={buildOtTabs(list.counts, {
+            hide: hiddenTabs,
+            work: workTabs,
+            // Con una búsqueda, «Todas» (sin pestaña) es la activa y suma las coincidencias de todos los estados.
+            all: filters.q || filters.vehicleId ? { count: OT_VISIBLE_TABS.reduce((sum, tab) => sum + list.counts[tab], 0) } : undefined,
+          })} ariaLabel="Estado de las órdenes de trabajo" pageParam="pagina" />
         </Suspense>
+        {queueNotice && <p className="mt-1.5 text-xs text-[var(--color-text-muted)]">{queueNotice}</p>}
       </div>
 
       {/* UI-OT-17: «Abiertas» se dice con un chip removible en la barra de filtros, no con un párrafo. Los tiles del tablero enlazan a «todas las abiertas». */}
@@ -213,6 +252,13 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
           label: item.plate && item.plate !== item.code ? `${item.code} · ${item.plate}` : item.code,
         }))}
       />
+
+      {resultsMode && list.rows.length > 0 && (
+        <h2 className="mb-2 text-sm font-semibold text-[var(--color-text)]">
+          Resultados de la búsqueda
+          <span className="ml-2 font-normal text-[var(--color-text-muted)]">{list.total === 1 ? "1 orden" : `${list.total} órdenes`}, de todos los estados</span>
+        </h2>
+      )}
 
       {list.rows.length === 0 ? (
         <EmptyState
@@ -237,7 +283,8 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
           </OtAssignProvider>
         ) : (
           <>
-            <OtTable rows={list.rows} tab={filters.tab} />
+            {/* En resultados de todos los estados la tabla enseña el estado de cada fila (sin tab) y sus tarjetas cuelgan del h2. */}
+            <OtTable rows={list.rows} tab={resultsMode ? undefined : filters.tab} cardHeadingLevel={resultsMode ? 3 : 2} />
             <ServerPagination pagination={pagination} hrefForPage={(page) => buildPaginationHref(PATHNAME, raw, page, "pagina")} />
           </>
         )

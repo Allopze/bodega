@@ -133,6 +133,13 @@ export interface WorkOrderPartsRequest {
   requestCode: string
   requestStatus: string
   itemId: string
+  /**
+   * Línea de nota de pedido de la que nació esta compra (`purchase_request_items.parts_note_item_id`); `null` = compra directa.
+   * Es el `id` de las líneas del resumen de notas, así que la OT puede mostrar cada compra una sola vez (SIM-OT-6).
+   */
+  partsNoteItemId: string | null
+  /** Código de la nota de esa línea (NP-xxxx); `null` si la compra es directa. */
+  partsNoteCode: string | null
   description: string
   /**
    * Producto de catálogo de la línea (el del ítem de solicitud, también cuando
@@ -243,6 +250,8 @@ export interface WorkOrderDetail extends WorkOrderListRow {
   partsRequests: WorkOrderPartsRequest[]
   /** Lo que los registros vigentes enlazados declararon usar, vía `loadWorkOrderLinkedWork`. */
   partsUsed: WorkOrderPartUsed[]
+  /** Lo que los registros vigentes enlazados dicen del trabajo (descripciones unidas y horas sumadas): precarga «Registrar salida» (SIM-OT-5). */
+  linkedWorkSummary: { workPerformed: string | null; laborHours: number | null }
   /** Transiciones que el usuario que mira puede ejecutar ahora (la UI sólo las refleja). */
   allowedTransitions: OtTransition[]
   canEditRequest: boolean

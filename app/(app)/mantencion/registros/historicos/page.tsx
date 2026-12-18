@@ -6,6 +6,7 @@ import { HistoryExportButton } from "./history-export-button"
 import { HistoryFilters } from "@/components/mantencion/historial/history-filters"
 import { HistorySummary } from "@/components/mantencion/historial/history-summary"
 import { HistoryTable } from "@/components/mantencion/historial/history-table"
+import { recordsHrefForEquipment } from "@/components/mantencion/historial/records-link"
 import { WorkMatrixView } from "@/components/mantencion/historial/work-matrix"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
@@ -159,7 +160,8 @@ export default async function MaintenanceHistoryPage({ searchParams }: { searchP
   const hasFilters = Boolean(effective.q || effective.vehicleId || effective.worksiteId || effective.source || effective.type || effective.workshop || effective.ownWorkshopId || effective.specialty)
   // Hasta el corte, los registros firmados cuentan desde el 01-12-2026: un período que empieza antes no lo muestra todo (UI-HIS-15).
   const showCutoverNotice = effective.view !== "formularios" && effective.from < FORMS_CUTOVER_DATE
-  const recordsHref = effective.vehicleId ? `/mantencion/registros?equipo=${encodeURIComponent(effective.vehicleId)}` : "/mantencion/registros"
+  // En Registros `equipo` es texto (código o patente), no el id del vehículo: se pasa el código (SIM-HIS-1).
+  const recordsHref = recordsHrefForEquipment(effective.vehicleId ? vehicle : null)
 
   return (
     <PageContainer>

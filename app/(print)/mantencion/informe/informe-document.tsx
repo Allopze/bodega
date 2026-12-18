@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { bucketLabel } from "@/lib/indicators/period"
 import { OT_STATUS_LABELS } from "@/lib/mantencion/work-order-states"
-import { FORMS_CUTOVER_DATE, FORMS_LAST_COUNTED_DATE } from "@/lib/mantencion/forms-cutover"
+import { FORMS_CUTOVER_DATE, FORMS_LAST_COUNTED_DATE, periodIncludesForms } from "@/lib/mantencion/forms-cutover"
 import { EQUIPMENT_STATE_LABEL } from "@/lib/mantencion/format"
 import { MANT_EQUIPMENT_STATES } from "@/lib/mantencion/types"
 import { pautaCompliance } from "@/lib/services/mantencion/indicators"
@@ -46,9 +46,16 @@ export function InformeDocument({ data, logoSrc }: { data: PanelReportData; logo
   const summary = work?.summary
   const lastForms = formatDate(FORMS_LAST_COUNTED_DATE)
   const cutover = formatDate(FORMS_CUTOVER_DATE)
-  const source = work?.includesOrders === false
+  // Un período entero desde el corte no habla de los formularios: ni la fuente ni la sección de pautas y hallazgos (SIM-PAN-2).
+  const formsPeriod = periodIncludesForms(data.period)
+  const source = !formsPeriod
+    ? work?.includesOrders === false
+      ? "registros de la plataforma; este perfil no ve todas las órdenes de trabajo de su alcance"
+      : "órdenes de trabajo no anuladas que entraron a taller y registros de la plataforma"
+    : work?.includesOrders === false
     ? `historial de formularios hasta el ${lastForms} (sin filas de prueba) y registros de la plataforma desde el ${cutover}; este perfil no ve todas las órdenes de trabajo de su alcance`
     : `historial de formularios hasta el ${lastForms} (sin filas de prueba), órdenes de trabajo no anuladas que entraron a taller y registros de la plataforma desde el ${cutover}`
+  const showFormsSection = formsPeriod || !findings || findings.total > 0
   const pautaCounts = pautas ? pautaCompliance(pautas.counts) : null
 
   return (
@@ -201,15 +208,15 @@ export function InformeDocument({ data, logoSrc }: { data: PanelReportData; logo
         <p className="note">Días-equipo detenidos (mantención o reparación) en el período: <strong>{days(outOfService.total)}</strong> (período anterior: {days(outOfService.totalPrevious)}).</p>
       ) : <Unavailable what="Días detenidos" />}
 
-      <h2>Pautas y hallazgos de formularios</h2>
-      {!compliance ? <Unavailable what="Checklist de pauta (formularios)" /> : (
+      {showFormsSection ? <h2>Pautas y hallazgos de formularios</h2> : null}
+      {!formsPeriod ? null : !compliance ? <Unavailable what="Checklist de pauta (formularios)" /> : (
         <p className="note">
           Checklist de pauta (formularios):{" "}
           <strong>{compliance.averagePercent === null ? "sin pautas importadas con cumplimiento en el período" : `${formatPercent(compliance.averagePercent, 0)} de promedio`}</strong>
           {compliance.averagePercent === null ? "" : ` sobre ${formatQty(compliance.withCompliance)} pautas importadas`}. No es el semáforo de la plataforma.
         </p>
       )}
-      {!findings ? <Unavailable what="Hallazgos en mal estado sin trabajo" /> : (
+      {!showFormsSection ? null : !findings ? <Unavailable what="Hallazgos en mal estado sin trabajo" /> : (
         <>
           <p className="note">
             Hallazgos «mal estado» de inspecciones importadas: {formatQty(findings.total)} del período con equipo vinculado;{" "}
@@ -257,7 +264,9 @@ export function InformeDocument({ data, logoSrc }: { data: PanelReportData; logo
       ) : null}
 
       <p className="note muted">
-        Los trabajos cuentan el historial importado de formularios hasta el {lastForms} y, desde el {cutover}, los registros firmados en la plataforma; las OT cuentan cuando entran a taller. El checklist de pauta y los hallazgos vienen del historial importado de formularios, que no son registros firmados en la plataforma; el estado de las pautas y las OT son datos nativos.
+        {formsPeriod
+          ? <>Los trabajos cuentan el historial importado de formularios hasta el {lastForms} y, desde el {cutover}, los registros firmados en la plataforma; las OT cuentan cuando entran a taller. El checklist de pauta y los hallazgos vienen del historial importado de formularios, que no son registros firmados en la plataforma; el estado de las pautas y las OT son datos nativos.{" "}</>
+          : <>Los trabajos cuentan los registros firmados en la plataforma; las OT cuentan cuando entran a taller. El estado de las pautas y las OT son datos nativos.{" "}</>}
         Generado el {data.issuedOn}.
       </p>
     </main>

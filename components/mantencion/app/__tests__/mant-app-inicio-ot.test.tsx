@@ -115,13 +115,18 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     click("Registrar correctiva")
 
     // Equipo fijo: parte en «Lectura», sin «Cambiar equipo», y «Volver» sale del registro.
-    expect(await screen.findByText(/Paso 2 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 1 de 4/)).toBeTruthy()
+    // Un solo indicador textual; la barra dice lo mismo (SIM-APP-8).
+    const bar = screen.getByRole("progressbar", { name: "Avance del registro" })
+    expect(bar.getAttribute("aria-valuenow")).toBe("1")
+    expect(bar.getAttribute("aria-valuemax")).toBe("4")
+    expect(bar.getAttribute("aria-valuetext")).toBe("Paso 1 de 4 · Lectura y fecha")
     expect(screen.queryByRole("button", { name: "Cambiar equipo" })).toBeNull()
     fireEvent.change(screen.getByLabelText("Odómetro actual"), { target: { value: "40100" } })
     click("Continuar")
 
     // Trabajo: un chip con la OT reemplaza al Nº de papel y a «¿queda en taller?».
-    expect(await screen.findByText(/Paso 3 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 2 de 4/)).toBeTruthy()
     expect(screen.getByText("OT-BIO-0001")).toBeTruthy()
     expect(screen.queryByText("¿El equipo sigue en taller?")).toBeNull()
     expect(screen.queryByLabelText(/Nº de OT en papel/)).toBeNull()
@@ -131,11 +136,11 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     fireEvent.click(screen.getByRole("checkbox", { name: "No se usaron repuestos" }))
     expect(screen.queryByLabelText(/Conductores de las últimas 24 h/)).toBeNull()
     click("Continuar a fotos")
-    expect(await screen.findByText(/Paso 4 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 3 de 4/)).toBeTruthy()
     fireEvent.change(screen.getByLabelText("Agregar foto del trabajo"), { target: { files: [new File(["x"], "foto.jpg", { type: "image/jpeg" })] } })
     expect(await screen.findByRole("img", { name: "Foto 1 del trabajo" })).toBeTruthy()
     click("Revisar registro")
-    expect(await screen.findByText(/Paso 5 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 4 de 4/)).toBeTruthy()
     expect(screen.getByText("Orden de trabajo")).toBeTruthy()
     click("Firmar y guardar")
 

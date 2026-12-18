@@ -43,6 +43,24 @@ describe("«Repuestos» de la OT: notas de pedido", () => {
     expect(within(note).getByText("Rechazado: Ya hay en la faena")).toBeTruthy()
   })
 
+  it("SIM-OT-6: una línea «En compra» con compra vinculada no repite los pasos: dice «En compra» y ofrece «Ver compra»", () => {
+    overviewView({ purchaseOfNoteLine: { i2: "it-2" } })
+    const note = notes().getAllByRole("listitem")[0]!
+    // La cadena sigue para la línea que ya llegó; la que está en compra pasa a «Ver compra».
+    expect(within(note).getAllByRole("list", { name: "Avance de la línea" })).toHaveLength(1)
+    const line = within(note).getByText("Correa").closest("li")!
+    expect(within(line).getByText("En compra")).toBeTruthy()
+    expect(within(line).getByRole("button", { name: "Ver compra" })).toBeTruthy()
+    expect(line.textContent).not.toContain("Llegó")
+  })
+
+  it("SIM-OT-6: sin compra vinculada la línea «En compra» conserva su cadena completa", () => {
+    overviewView({ purchaseOfNoteLine: { otra: "it-9" } })
+    const note = notes().getAllByRole("listitem")[0]!
+    expect(within(note).getAllByRole("list", { name: "Avance de la línea" })).toHaveLength(2)
+    expect(within(note).queryByRole("button", { name: "Ver compra" })).toBeNull()
+  })
+
   it("sin permiso para ver la bandeja el código es texto; una nota ya cerrada no lleva el naranja", () => {
     const overview = partsOverview()
     overview.notes[0] = { ...overview.notes[0]!, status: "cerrada" }
@@ -130,7 +148,7 @@ describe("«Repuestos» de la OT: consumos", () => {
 
 describe("OtPartsRequestsSection con el resumen unificado", () => {
   const request: WorkOrderPartsRequest = {
-    requestId: "req-1", requestCode: "REP-0007", requestStatus: "approved", itemId: "it-1", description: "Filtro hidráulico", productId: null, sku: null, partNumber: null, isSparePart: false,
+    requestId: "req-1", requestCode: "REP-0007", requestStatus: "approved", itemId: "it-1", partsNoteItemId: null, partsNoteCode: null, description: "Filtro hidráulico", productId: null, sku: null, partNumber: null, isSparePart: false,
     quantity: 3, unitOfMeasure: "unidad", itemStatus: "purchased", itemStatusLabel: "Pendiente de recepción", orderId: "oc-1", orderCode: "OC-2026-0100", orderStatus: "sent",
     estimatedDelivery: "2099-01-15", quantityReceived: 1, requestedAt: "2026-11-02T10:00:00.000Z",
   }
@@ -148,6 +166,27 @@ describe("OtPartsRequestsSection con el resumen unificado", () => {
     expect(screen.getByRole("heading", { name: "Declarados en los registros" })).toBeTruthy()
     expect(screen.getByText("Descontado")).toBeTruthy()
     expect(screen.queryByText(/Texto viejo/)).toBeNull()
+  })
+
+  it("SIM-OT-6: la compra nacida de una nota sale una vez en «Solicitudes de compra» con «Pedido por», y la nota remite a su fila", () => {
+    const fromNote: WorkOrderPartsRequest = { ...request, requestId: "req-2", requestCode: "REP-0008", itemId: "it-2", partsNoteItemId: "i2", partsNoteCode: "NP-2026-0001", description: "Correa" }
+    const detail = otDetail({ partsRequests: [fromNote, request] })
+    render(<OtPartsRequestsSection detail={detail} canOpenRequests partsRequestHref={null} overview={partsOverview()} canOpenNotes canManageNotes />)
+    const table = within(screen.getByRole("region", { name: "Solicitudes de compra" }))
+    expect(table.getByRole("columnheader", { name: "Pedido por" })).toBeTruthy()
+    const rows = table.getAllByRole("row")
+    expect(rows[1]!.textContent).toContain("Nota NP-2026-0001")
+    expect(rows[2]!.textContent).toContain("Directa")
+    // La línea de la nota que ya está en compra no repite los pasos: remite a la fila de la compra.
+    const note = within(screen.getByRole("list", { name: "Notas de pedido de esta orden" }))
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView })
+    const rects = vi.spyOn(Element.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList)
+    fireEvent.click(note.getByRole("button", { name: "Ver compra" }))
+    expect(scrollIntoView).toHaveBeenCalled()
+    const target = scrollIntoView.mock.contexts[0] as HTMLElement
+    expect(target.getAttribute("data-purchase-item")).toBe("it-2")
+    rects.mockRestore()
   })
 
   it("sin el resumen (sin permiso de notas) conserva lo de siempre", () => {

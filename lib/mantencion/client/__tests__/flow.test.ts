@@ -125,6 +125,49 @@ describe("pauta", () => {
     expect(draft.marks).toMatchObject({ m1: "NA", m2: "R" })
   })
 
+  it("«Todo realizado» abre el siguiente sistema pendiente, como ya hace marcar ítem por ítem (SIM-APP-1)", () => {
+    const ctx = ctxFor()
+    const env = buildFlowEnv(ctx)
+    let draft = run(start(ctx), ctx, { type: "patch", patch: { readingText: "40312" } }, { type: "next", env })
+    expect(draft.openGroup).toBe(0)
+    draft = run(draft, ctx, { type: "markGroup", group: 0 })
+    expect(draft.openGroup).toBe(1)
+    // El último sistema completo se cierra: no queda otro pendiente que abrir.
+    draft = run(draft, ctx, { type: "markGroup", group: 1 })
+    expect(draft.openGroup).toBe(-1)
+    expect(checklistCounts(draft).done).toBe(draft.checklist.length)
+  })
+
+  it("un sistema con «No realizado» sin motivo no se cierra al marcar todo: la corrección queda a la vista", () => {
+    const ctx = ctxFor()
+    const env = buildFlowEnv(ctx)
+    let draft = run(start(ctx), ctx, { type: "patch", patch: { readingText: "40312" } }, { type: "next", env })
+    // «No realizado» sin motivo en m1 y el resto sin marcar: marcar todo completa m2 pero el sistema sigue incompleto.
+    draft = run(draft, ctx, { type: "mark", key: "m1", value: "NR" }, { type: "markGroup", group: 0 })
+    expect(draft.marks).toMatchObject({ m1: "NR", m2: "R" })
+    expect(draft.openGroup).toBe(0)
+    // Con el motivo escrito el sistema queda completo, y recién ahí «Todo realizado» abriría el siguiente.
+    draft = run(draft, ctx, { type: "reason", key: "m1", text: "Falta repuesto" }, { type: "markGroup", group: 0 })
+    expect(draft.openGroup).toBe(1)
+  })
+
+  it("«Todo realizado» no mueve la sección abierta si se toca sobre otra que no es la abierta", () => {
+    const ctx = ctxFor()
+    const env = buildFlowEnv(ctx)
+    let draft = run(start(ctx), ctx, { type: "patch", patch: { readingText: "40312" } }, { type: "next", env })
+    draft = run(draft, ctx, { type: "markGroup", group: 1 })
+    expect(draft.openGroup).toBe(0)
+  })
+
+  it("la validación para avanzar no cambia: con «No realizado» sin motivo sigue bloqueando", () => {
+    const ctx = ctxFor()
+    const env = buildFlowEnv(ctx)
+    let draft = run(start(ctx), ctx, { type: "patch", patch: { readingText: "40312" } }, { type: "next", env })
+    draft = run(draft, ctx, { type: "mark", key: "m1", value: "NR" }, { type: "markGroup", group: 0 }, { type: "markGroup", group: 1 }, { type: "next", env })
+    expect(stepsFor("P")[draft.step]).toBe("pauta")
+    expect(draft.errors.pauta).toBe("Falta el motivo de 1 ítem no realizado.")
+  })
+
   it("un «No realizado» sin motivo bloquea; con motivo pasa", () => {
     const ctx = ctxFor()
     const env = buildFlowEnv(ctx)

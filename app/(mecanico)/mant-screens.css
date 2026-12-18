@@ -99,8 +99,6 @@
    que es el texto de la etiqueta pendiente. */
 .mot .inp { min-height: 48px; font-size: 15px; border-color: var(--ord); }
 .motq { margin-top: 8px; gap: 6px; }
-.gnextw { padding: 12px 14px 14px; border-top: 1px solid var(--ln3); }
-.gnext { width: 100%; min-height: 52px; font-size: 16px; font-weight: 600; color: var(--ink); }
 
 /* Fotos y trabajo */
 .slot { display: flex; flex-direction: column; gap: 8px; }

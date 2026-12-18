@@ -208,6 +208,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (queueCountsFailed) {
     for (const href of ["/pendientes", "/mantencion/ot", "/mantencion/notas-pedido", "/mantencion/registros"]) delete badgeCounts[href]
   }
+  // SIM-NAV-1: cuando todo lo de «Mis pendientes» es de OT (el mecánico), «Órdenes de trabajo» repetiría el mismo número: queda el de
+  // «Mis pendientes». `queueCounts.ot` es un subconjunto de `queueCounts.total` (la misma unión), así que si son iguales no hay otra cosa.
+  const pendingBadge = badgeCounts["/pendientes"] ?? 0
+  if (pendingBadge > 0 && badgeCounts["/mantencion/ot"] === pendingBadge) badgeCounts["/mantencion/ot"] = 0
 
   return (
     <QueryProvider>

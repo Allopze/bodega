@@ -66,7 +66,7 @@ describe("App del mecánico (arranque, PIN, preventiva completa y envío)", () =
     const dialog = await screen.findByRole("alertdialog", { name: "Ya tienes una preventiva sin terminar" })
     fireEvent.click(within(dialog).getByRole("button", { name: "Seguir con esa" }))
 
-    expect(await screen.findByText(/Paso 4 de 5/)).toBeTruthy()
+    expect(await screen.findByText(/Paso 3 de 4/)).toBeTruthy()
     expect(screen.getByLabelText("Tomar foto de Filtros usados")).toBeTruthy()
     expect(screen.queryByRole("img", { name: "Foto: Filtros usados" })).toBeNull()
   })
