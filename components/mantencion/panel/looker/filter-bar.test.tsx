@@ -352,6 +352,12 @@ describe("LookerFilterBar · faena del Panel (cuarta tanda, puntos 7 y 8)", () =
     expect(document.cookie).toContain("chome_mant_panel_faena=ws-1")
   })
 
+  it("«Hoy» recorta a una faena pero no pisa la selección múltiple recordada de las otras pestañas", () => {
+    rememberPanelFaena(["ws-1", "ws-2"])
+    render(<LookerFilterBar filters={filters("hoy", "km", { worksiteIds: ["ws-1"] })} options={OPTIONS} cross={{}} chips={[]} worksiteAllLabel="Todas tus faenas">{null}</LookerFilterBar>)
+    expect(decodeURIComponent(document.cookie)).toContain("chome_mant_panel_faena=ws-1,ws-2")
+  })
+
   it("sin faena no deja ninguna recordada", () => {
     rememberPanelFaena(["ws-2"])
     render(<LookerFilterBar filters={filters("correctivo")} options={OPTIONS} cross={{}} chips={[]}>{null}</LookerFilterBar>)

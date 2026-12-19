@@ -13,7 +13,7 @@ import { OT_STATUSES, OT_STATUS_TONES } from "@/lib/mantencion/work-order-states
 import { AppActionsProvider, AppDataProvider, type AppActions, type AppData } from "../app-context"
 import { OT_HOME_LIMIT, OtSection } from "../ot-lists"
 import { estimateDay } from "@/lib/mantencion/client/ot-time"
-import { OtSheet, otNextStep } from "../ot-sheet"
+import { OtSheet, missingToFinish, otNextStep } from "../ot-sheet"
 
 const USER = { id: "u-1", name: "Javier Roa" }
 const actions = (): AppActions => ({ syncNow: vi.fn(), refreshCatalog: vi.fn(async () => "unchanged" as const), toast: vi.fn() })
@@ -134,6 +134,17 @@ describe("inicio: «Órdenes de trabajo»", () => {
     expect(section.getByRole("button", { name: /OT-BIO-0032/ })).toBeTruthy()
     expect(section.queryByRole("button", { name: /OT-BIO-0033/ })).toBeNull()
     expect(section.getByRole("button", { name: "Esperando a otros (1)" })).toBeTruthy()
+  })
+
+  it("«Te falta para la salida» también nombra lo que el servidor exige a una correctiva de reglas v1", () => {
+    const base = { status: "en_ejecucion" as const, entry: ENTRY, items: [], repair: true, maintenance: false, actionType: "correctiva", closureRulesVersion: 1 }
+    const empty = views(stored([workOrder({ id: "c1", folio: "OT-BIO-0041", ...base, repairDescription: null, diagnosis: null, workPerformed: null })])).mine[0]!
+    expect(missingToFinish(empty)).toEqual(["registrar el trabajo", "el diagnóstico", "el trabajo realizado", "la falla reportada (la completa tu jefatura)"])
+    const done = views(stored([workOrder({ id: "c2", folio: "OT-BIO-0042", ...base, repairDescription: "Pierde aceite", diagnosis: "Retén roto", workPerformed: "Cambio de retén" })])).mine[0]!
+    expect(missingToFinish(done)).toEqual(["registrar el trabajo"])
+    // Una OT anterior a las reglas no exige los textos.
+    const legacy = views(stored([workOrder({ id: "c3", folio: "OT-BIO-0043", ...base, closureRulesVersion: null, repairDescription: null })])).mine[0]!
+    expect(missingToFinish(legacy)).toEqual(["registrar el trabajo"])
   })
 
   it("si todas esperan a otros, la lista se abre sola y dice que ninguna le pide algo", () => {

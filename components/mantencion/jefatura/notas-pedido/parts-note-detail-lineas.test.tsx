@@ -26,6 +26,22 @@ beforeEach(() => vi.clearAllMocks())
 afterEach(cleanup)
 
 describe("PartsNoteDetailView: líneas", () => {
+  it("sin OT, lo que llegó entero dice «En la faena» (quedó libre, no reservado); lo que llegó a medias, sólo la cadena", () => {
+    view({
+      note: noteDetail({
+        workOrderId: null, workOrderFolio: null,
+        lines: [
+          noteLine({ resolution: "en_compra", stage: "en_bodega", arrived: 2, used: 0 }),
+          noteLine({ id: "i2", description: "Correa", resolution: "en_compra", stage: "en_bodega", quantity: 2, arrived: 1, used: 0 }),
+        ],
+      }),
+    })
+    const [whole, partial] = lineItems()
+    expect(within(whole!).getByText("En la faena")).toBeTruthy()
+    expect(within(partial!).queryByText("En la faena")).toBeNull()
+    expect(within(partial!).getByRole("list", { name: "Avance de la línea" }).textContent).toContain("Llegó 1/2")
+  })
+
   it("una fila por línea con su etapa en texto, «Llegó n · Usado m» y sus compras con enlaces a la solicitud y a la OC", () => {
     view({
       note: noteDetail({

@@ -92,8 +92,11 @@ function Line({ note, line, canAct, inHeader, buyHref, canOpenRequests, canOpenO
           </p>
           {identity && <p className="mt-0.5 break-words text-xs text-[var(--color-text-muted)]">{identity}</p>}
         </div>
-        {/* SIM-NP-2: la cadena de avance de abajo ya dice la etapa; la insignia sólo va cuando no hay cadena (rechazada). */}
-        {line.stage === "rechazado" && <MetaBadge meta={stageMeta(line.stage, hasWorkOrder)} />}
+        {/* SIM-NP-2: la cadena de avance de abajo ya dice la etapa; la insignia sólo va cuando no hay cadena (rechazada) o
+            cuando dice algo que la cadena no: sin OT, lo que llegó entero quedó libre en la faena, no reservado («En la faena»). */}
+        {(line.stage === "rechazado" || (!hasWorkOrder && line.stage === "en_bodega" && line.arrived >= line.quantity)) && (
+          <MetaBadge meta={stageMeta(line.stage, hasWorkOrder)} />
+        )}
       </div>
       {/* Quien gestiona o aprueba decide mirando lo que ya hay en la bodega de la faena (sólo lectura). */}
       {line.resolution === "pendiente" && line.freeInWorksite !== null && (

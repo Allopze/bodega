@@ -29,7 +29,7 @@ vi.mock("@/db", () => ({
 
 const { getUserRbacById } = await import("@/lib/auth/rbac")
 const { recordVisibility, recordVisibilitySql, viewerFromSession } = await import("@/lib/services/mantencion/access")
-const { loadEquipmentInsurance, loadLifeRows, loadLifeTotals, loadOpenWorkOrdersSummary, insuranceState, INSURANCE_WARNING_DAYS } = await import("@/lib/services/mantencion/equipment-life")
+const { loadEquipmentInsurance, loadEquipmentWorkOrders, loadLifeRows, loadLifeTotals, loadOpenWorkOrdersSummary, insuranceState, INSURANCE_WARNING_DAYS } = await import("@/lib/services/mantencion/equipment-life")
 const { expiryState } = await import("@/lib/expiry")
 const { exportEquipmentHistory } = await import("@/lib/services/mantencion/export-equipment-history")
 const { HISTORY_EXPORT_HEADERS } = await import("@/lib/services/mantencion/export-history")
@@ -327,5 +327,14 @@ describe("Resumen de la ficha del vehículo: OT abiertas", () => {
 
   it("sin permiso de OT no dice «sin órdenes abiertas»: no las menciona", async () => {
     expect(await summaryAs(IDS.plain)).toBeNull()
+  })
+
+  it("la tarjeta de OT de la ficha trae qué se hizo (o la falla pedida) y las horas hombre (SIM-FIC-1)", async () => {
+    await testDb.update(schema.mantWorkOrders).set({ workPerformed: "  Cambio de pastillas  ", laborHours: "3.5" } as never).where(eq(schema.mantWorkOrders.id, "0004"))
+    const result = await loadEquipmentWorkOrders(IDS.truckBio, viewerFromSession(await sessionOf(IDS.jefe)))
+    const byFolio = new Map(result!.rows.map((row) => [row.folio, row]))
+    expect(byFolio.get("OT-BIO-0004")).toMatchObject({ description: "Cambio de pastillas", laborHours: 3.5 })
+    // Sin trabajo escrito, la falla pedida; sin horas en la OT ni registro vigente, nada.
+    expect(byFolio.get("OT-BIO-0003")).toMatchObject({ description: "Falla de frenos", laborHours: null })
   })
 })

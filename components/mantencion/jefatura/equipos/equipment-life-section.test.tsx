@@ -91,6 +91,14 @@ describe("SIM-FIC-1 · la misma OT no aparece dos veces en la ficha", () => {
     expect(screen.queryByText("Formularios y registros firmados; las órdenes de trabajo están debajo.")).toBeNull()
   })
 
+  it("la tarjeta de OT dice qué se hizo y las horas hombre, lo que antes traía la línea de tiempo", () => {
+    const withWork = orders(["o1"])
+    withWork.rows[0] = { ...withWork.rows[0]!, description: "Cambio de bomba hidráulica", laborHours: 6 }
+    render(<EquipmentLifeSection life={{ ...life(1), workOrders: withWork }} code="AB-12" vehicleId="veh-1" />)
+    expect(screen.getAllByText("Cambio de bomba hidráulica").length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/^6 h hombre$/).length).toBeGreaterThan(0)
+  })
+
   it("sin OT sacadas no hay leyenda", () => {
     render(<EquipmentLifeSection life={life(0)} code="AB-12" vehicleId="veh-1" />)
     expect(screen.queryByText(/las órdenes de trabajo están debajo/)).toBeNull()

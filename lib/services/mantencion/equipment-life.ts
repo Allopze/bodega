@@ -258,6 +258,13 @@ export interface LifeWorkOrderRow {
   /** Lectura de ingreso a taller que escribió la OT (km y horas, la que tenga). `null` si no se anotó. */
   entryOdometer: number | null
   entryHourmeter: number | null
+  /**
+   * Qué se hizo: el trabajo realizado, o la falla pedida, o las observaciones (lo primero que haya), como lo decía la línea
+   * de tiempo antes de que la OT pasara a esta tarjeta (SIM-FIC-1). `null` si no hay texto.
+   */
+  description: string | null
+  /** Horas hombre: las de la OT o, sin ellas, las del registro vigente que la sigue (la regla de la línea de tiempo). */
+  laborHours: number | null
 }
 
 export interface LifeWorkOrders {
@@ -344,6 +351,9 @@ export async function loadEquipmentWorkOrders(vehicleId: string, viewer: MantVie
       maintenance: mantWorkOrders.maintenance, requestDate: mantWorkOrders.requestDate,
       workshopEntryAt: mantWorkOrders.workshopEntryAt, workshopExitAt: mantWorkOrders.workshopExitAt,
       entryOdometer: mantWorkOrders.entryOdometer, entryHourmeter: mantWorkOrders.entryHourmeter,
+      description: sql<string | null>`coalesce(nullif(btrim(${mantWorkOrders.workPerformed}), ''), nullif(btrim(${mantWorkOrders.repairDescription}), ''), nullif(btrim(${mantWorkOrders.observations}), ''))`,
+      // La misma regla que `work-sources/order-rows.ts` (y la pestaña Correctivo): las de la OT o las de su registro vigente.
+      laborHours: sql<number | null>`coalesce(${mantWorkOrders.laborHours}, (select c.hours from mant_record_correctives c join mant_records r on r.id = c.record_id where r.work_order_id = ${mantWorkOrders.id} and r.status = 'vigente' order by r.work_date desc limit 1))::float8`,
     })
       .from(mantWorkOrders)
       .where(where)
