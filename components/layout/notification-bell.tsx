@@ -9,6 +9,7 @@ import { cn, formatDate } from "@/lib/utils"
 import { useNotifications, useMarkRead, useMarkAllRead } from "@/lib/hooks/use-notifications"
 import type { NotificationItem } from "@/lib/hooks/use-notifications"
 import { PushToggle } from "@/components/layout/push-toggle"
+import { useListMotion } from "@/lib/hooks/use-list-motion"
 
 export function NotificationBell() {
   const { data, isLoading, isError, refetch } = useNotifications()
@@ -128,6 +129,10 @@ function NotificationPanel({
   mobile?: boolean
   onNavigate?: () => void
 }) {
+  // Las filas entran y salen con AutoAnimate (una notificación nueva llega al abrir el panel; la lista es corta).
+  // El ref va en el bloque que sólo contiene filas: «Cargando…», el error y el vacío quedan fuera para que
+  // el cambio entre ellos y la lista sea instantáneo y no un fundido cruzado.
+  const rowsRef = useListMotion<HTMLDivElement>()
   return (
     <>
       <div className={cn("flex items-center gap-3 border-b border-[var(--color-border)] px-3 py-2.5", showTitle ? "justify-between" : "justify-end")}>
@@ -144,7 +149,7 @@ function NotificationPanel({
           </button>
         )}
       </div>
-      <div className={cn("divide-y divide-[var(--color-border)] overflow-y-auto", mobile ? "max-h-none" : "max-h-80")}>
+      <div className={cn("overflow-y-auto", mobile ? "max-h-none" : "max-h-80")}>
         {isError && (!data || data.items.length === 0) ? (
           <div className="flex flex-col items-center gap-2 px-4 py-8 text-center" role="alert">
             <Bell size={24} className="text-[var(--color-text-subtle)]" />
@@ -164,9 +169,13 @@ function NotificationPanel({
             <Bell size={24} className="text-[var(--color-text-subtle)]" />
             <p className="text-sm text-[var(--color-text-muted)]">{isLoading ? "Cargando..." : "Sin notificaciones"}</p>
           </div>
-        ) : data.items.map((notif) => (
-          <NotificationRowItem key={notif.id} notification={notif} markRead={markRead} onNavigate={onNavigate} />
-        ))}
+        ) : (
+          <div ref={rowsRef} className="divide-y divide-[var(--color-border)]">
+            {data.items.map((notif) => (
+              <NotificationRowItem key={notif.id} notification={notif} markRead={markRead} onNavigate={onNavigate} />
+            ))}
+          </div>
+        )}
       </div>
       <PushToggle />
     </>

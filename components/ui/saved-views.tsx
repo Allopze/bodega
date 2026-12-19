@@ -5,6 +5,7 @@ import { BookmarkSimple, Trash, FloppyDisk } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover"
+import { useListMotion } from "@/lib/hooks/use-list-motion"
 import { useSavedViews } from "@/lib/hooks/use-saved-views"
 import { cn } from "@/lib/utils"
 
@@ -19,6 +20,8 @@ export function SavedViews({ scopeKey, className }: { scopeKey: string; classNam
   const [naming, setNaming] = React.useState(false)
   const [name, setName] = React.useState("")
   const inputRef = React.useRef<HTMLInputElement>(null)
+  // Las vistas guardadas son pocas; al borrar una, las demás suben en vez de saltar.
+  const listRef = useListMotion<HTMLUListElement>()
 
   function startNaming() {
     setName("")
@@ -81,7 +84,7 @@ export function SavedViews({ scopeKey, className }: { scopeKey: string; classNam
                 Sin vistas guardadas todavía. Ajusta los filtros y usa &quot;Guardar actual&quot;.
               </p>
             ) : (
-              <ul className="flex flex-col gap-0.5">
+              <ul ref={listRef} className="flex flex-col gap-0.5">
                 {views.map((v) => (
                   <li key={v.id} className="group flex items-center gap-1 rounded-(--radius) px-1">
                     <button
