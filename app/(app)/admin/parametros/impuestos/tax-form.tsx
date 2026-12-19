@@ -69,15 +69,13 @@ export function TaxForm({ groups, today }: { groups: TaxGroupView[]; today: stri
 }
 
 function TaxCard({ card, today }: { card: TaxCardView; today: string }) {
-  const [state, formAction, , fieldError] = useFormAction<ActionState>(saveTaxVersionAction, {
+  const [state, formAction, , fieldError, justSucceeded] = useFormAction<ActionState>(saveTaxVersionAction, {
     initialState: INITIAL_STATE,
   })
-  // El resultado llega como estado (la acción no redirige): se avisa con toast y
-  // la propia revalidación de la acción repinta «Próxima» y el historial.
+  // El resultado llega como estado (la acción no redirige): la revalidación de la acción repinta
+  // «Próxima» y el historial. Sólo el error va a toast: el éxito lo dice el check del botón.
   React.useEffect(() => {
-    if (!state.message) return
-    if (state.ok) toast.success(state.message)
-    else toast.error(state.message)
+    if (!state.ok && state.message) toast.error(state.message)
   }, [state])
 
   const isPercent = card.unit === "factor"
@@ -157,7 +155,7 @@ function TaxCard({ card, today }: { card: TaxCardView; today: string }) {
         <Field label="Nota" htmlFor={noteId} hint="Por qué cambia: ley, decreto o decisión interna" error={fieldError("note")}>
           <Input id={noteId} name="note" maxLength={200} />
         </Field>
-        <SubmitButton label="Agregar vigencia" loadingLabel="Guardando…" variant="secondary" />
+        <SubmitButton label="Agregar vigencia" loadingLabel="Guardando…" variant="secondary" done={justSucceeded} />
       </form>
 
       <div className="mt-5">

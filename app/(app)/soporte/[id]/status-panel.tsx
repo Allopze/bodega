@@ -1,6 +1,5 @@
 "use client"
 
-import { useActionState } from "react"
 import { useEffect } from "react"
 import { Field } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
@@ -10,9 +9,9 @@ import {
 } from "@/components/ui/select"
 import { toast } from "@/lib/toast"
 import { updateReportStatusAction } from "@/app/(app)/soporte/actions"
-import type { ActionState } from "@/lib/validation/feedback"
 import { FEEDBACK_ESTADOS, FEEDBACK_ESTADO_LABELS, type FeedbackEstado } from "@/lib/validation/feedback"
 import { INITIAL_STATE } from "@/lib/form-state"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 
 const ESTADO_OPTIONS: { value: FeedbackEstado; label: string }[] = FEEDBACK_ESTADOS.map((estado) => ({
   value: estado,
@@ -25,17 +24,11 @@ interface Props {
 }
 
 export function StatusPanel({ reportId, currentEstado }: Props) {
-  const [state, formAction] = useActionState<ActionState, FormData>(
-    updateReportStatusAction,
-    INITIAL_STATE,
-  )
+  const [state, formAction, , , justSucceeded] = useFormAction(updateReportStatusAction, { initialState: INITIAL_STATE })
 
+  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en el reporte.
   useEffect(() => {
-    if (!state.ok && state.message) {
-      toast.error(state.message)
-    } else if (state.ok && state.message) {
-      toast.success(state.message)
-    }
+    if (!state.ok && state.message) toast.error(state.message)
   }, [state])
 
   return (
@@ -76,7 +69,7 @@ export function StatusPanel({ reportId, currentEstado }: Props) {
         />
       </Field>
 
-      <SubmitButton label="Guardar cambios" loadingLabel="Guardando…" />
+      <SubmitButton label="Guardar cambios" loadingLabel="Guardando…" done={justSucceeded} />
     </form>
   )
 }

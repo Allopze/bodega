@@ -42,14 +42,13 @@ interface ImportResultData {
 }
 
 export function ProductImportPanel({ open, onClose }: ProductImportPanelProps) {
-  const [state, formAction] = useFormAction(importProductsXlsx, { initialState: INITIAL_STATE })
+  const [state, formAction, , , justSucceeded] = useFormAction(importProductsXlsx, { initialState: INITIAL_STATE })
   const data = state.data as ImportResultData | undefined
   const router = useRouter()
 
+  // Sólo el error va a toast: el análisis exitoso queda a la vista en el resumen de la hoja y en el check del botón.
   useEffect(() => {
-    if (!state.message) return
-    if (state.ok) toast.success(state.message)
-    else if (!state.fieldErrors) toast.error(state.message)
+    if (!state.ok && state.message && !state.fieldErrors) toast.error(state.message)
   }, [state])
 
   return (
@@ -143,7 +142,7 @@ export function ProductImportPanel({ open, onClose }: ProductImportPanelProps) {
 
           <SheetFooter>
             <Button type="button" variant="ghost" onClick={onClose}>Cerrar</Button>
-            <SubmitButton label="Importar Excel" loadingLabel="Importando...">
+            <SubmitButton label="Importar Excel" loadingLabel="Importando..." done={justSucceeded} doneLabel="Analizado">
               <UploadSimple size={16} />
             </SubmitButton>
           </SheetFooter>

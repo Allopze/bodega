@@ -1,6 +1,6 @@
 "use client"
 
-import { useActionState, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { CheckCircle, HardDrives, LockKey, WarningCircle } from "@phosphor-icons/react/dist/ssr"
 import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
@@ -10,7 +10,6 @@ import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { INITIAL_STATE } from "@/lib/form-state"
-import type { ActionState } from "@/lib/validation/masters"
 import { useOperation } from "@/lib/hooks/use-operation"
 import type { CloudreveAdminStatus } from "@/lib/services/cloudreve/settings"
 import {
@@ -18,7 +17,7 @@ import {
   saveCloudreveStorageAction,
   testCloudreveConnectionAction,
 } from "./actions"
-import { runFormAction } from "@/lib/hooks/use-form-action"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 
 interface CloudreveStorageFormProps {
   /** Deliberately safe DTO: no username, password ni URL efectiva. */
@@ -35,22 +34,19 @@ export function CloudreveStorageForm({ status }: CloudreveStorageFormProps) {
   const [usernameInput, setUsernameInput] = useState("")
   const [passwordInput, setPasswordInput] = useState("")
   const [sstPathInput, setSstPathInput] = useState("")
-  // El aviso sale dentro de la acción, donde se conoce el resultado (el mismo
-  // patrón de `admin/desviaciones`). Los campos de secreto son no controlados y
-  // React los vacía al terminar; su espejo controlado se vacía acá, o las
-  // casillas «Borrar…» quedarían deshabilitadas junto a campos vacíos.
-  const [, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
-    const result = await runFormAction(saveCloudreveStorageAction, prev, formData)
-    if (result.ok) {
-      toast.success(result.message ?? "Configuración guardada")
+  // Los campos de secreto son no controlados y React los vacía al terminar; su espejo controlado
+  // se vacía acá, o las casillas «Borrar…» quedarían deshabilitadas junto a campos vacíos. Sólo el
+  // error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
+  const [state, formAction, , , justSucceeded] = useFormAction(saveCloudreveStorageAction, { initialState: INITIAL_STATE })
+  useEffect(() => {
+    if (state.ok) {
       setUsernameInput("")
       setPasswordInput("")
       setSstPathInput("")
-    } else if (result.message) {
-      toast.error(result.message)
+    } else if (state.message) {
+      toast.error(state.message)
     }
-    return result
-  }, INITIAL_STATE)
+  }, [state])
   const [backend, setBackend] = useState<"filesystem" | "cloudreve">(status.backend.value)
   const [confirmClearOpen, setConfirmClearOpen] = useState(false)
   const [clearing, setClearing] = useState(false)
@@ -212,7 +208,7 @@ export function CloudreveStorageForm({ status }: CloudreveStorageFormProps) {
                 Verifica además que la carpeta remota exista.
               </p>
             </div>
-            <SubmitButton label="Guardar configuración" loadingLabel="Guardando…" variant="primary" disabled={!status.canStoreSecrets} />
+            <SubmitButton label="Guardar configuración" loadingLabel="Guardando…" variant="primary" disabled={!status.canStoreSecrets} done={justSucceeded} />
           </div>
         </div>
       </form>

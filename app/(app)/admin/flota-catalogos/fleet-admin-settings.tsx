@@ -1,14 +1,14 @@
 "use client"
 
-import { useActionState } from "react"
+import { useEffect } from "react"
 import { Card } from "@/components/ui/card"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { toast } from "@/lib/toast"
-import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
+import { INITIAL_STATE } from "@/lib/form-state"
 import { saveFleetAdminSettingsAction } from "./actions"
-import { runFormAction } from "@/lib/hooks/use-form-action"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 
 interface FleetAdminSettingsProps {
   warningDays: number
@@ -19,15 +19,12 @@ interface FleetAdminSettingsProps {
  * la OT en taller. Ya no hay selector.
  */
 export function FleetAdminSettings({ warningDays }: FleetAdminSettingsProps) {
-  const [state, formAction] = useActionState<ActionState, FormData>(
-    async (prev, formData) => {
-      const result = await runFormAction(saveFleetAdminSettingsAction, prev, formData)
-      if (result.ok) toast.success(result.message ?? "Parámetros guardados")
-      else if (result.message) toast.error(result.message)
-      return result
-    },
-    INITIAL_STATE,
-  )
+  const [state, formAction, , , justSucceeded] = useFormAction(saveFleetAdminSettingsAction, { initialState: INITIAL_STATE })
+
+  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
+  useEffect(() => {
+    if (!state.ok && state.message) toast.error(state.message)
+  }, [state])
   return (
     <Card className="mt-6 p-5">
       <h2 className="mb-1 text-sm font-semibold">Parámetros administrativos</h2>
@@ -62,7 +59,7 @@ export function FleetAdminSettings({ warningDays }: FleetAdminSettingsProps) {
           </div>
         </FieldGroup>
         <div className="flex justify-end pt-2">
-          <SubmitButton label="Guardar parámetros de flota" loadingLabel="Guardando..." />
+          <SubmitButton label="Guardar parámetros de flota" loadingLabel="Guardando..." done={justSucceeded} />
         </div>
       </form>
     </Card>

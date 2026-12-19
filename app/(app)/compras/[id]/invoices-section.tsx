@@ -472,7 +472,7 @@ function AddInvoiceForm({
   heading?: boolean
   dteCandidates?: DteCandidate[]
 }) {
-  const [state, action] = useFormAction(addInvoiceAction, { initialState: INITIAL_STATE })
+  const [state, action, , , justSucceeded] = useFormAction(addInvoiceAction, { initialState: INITIAL_STATE })
   const formRef = React.useRef<HTMLFormElement>(null)
   const [lineItems, setLineItems] = React.useState<InvoiceLineItem[]>([])
   const [dteParsed, setDteParsed] = React.useState(false)
@@ -531,7 +531,7 @@ function AddInvoiceForm({
   }, [refreshCandidates])
   React.useEffect(() => {
     if (state.ok && state.message) {
-      toast.success(state.message)
+      // El éxito lo dice el check del botón: la factura aparece arriba y la persona se queda en la OC.
       formRef.current?.reset()
       setIssueDate("")
       setAmount("")
@@ -1066,6 +1066,8 @@ function AddInvoiceForm({
         size="sm"
         className="w-full"
         disabled={unresolvedLineCount > 0}
+        done={justSucceeded}
+        doneLabel="Adjuntada"
       />
     </form>
   )

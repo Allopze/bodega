@@ -32,13 +32,12 @@ interface CatalogImportPanelProps {
 }
 
 export function CatalogImportPanel({ open, onClose, title, description, action, helperText }: CatalogImportPanelProps) {
-  const [state, formAction] = useFormAction(action, { initialState: INITIAL_STATE })
+  const [state, formAction, , , justSucceeded] = useFormAction(action, { initialState: INITIAL_STATE })
   const data = state.data as ImportResultData | undefined
 
+  // Sólo el error va a toast: el resultado queda a la vista en el resumen de la hoja y en el check del botón.
   useEffect(() => {
-    if (!state.message) return
-    if (state.ok) toast.success(state.message)
-    else if (!state.fieldErrors) toast.error(state.message)
+    if (!state.ok && state.message && !state.fieldErrors) toast.error(state.message)
   }, [state])
 
   return (
@@ -85,7 +84,7 @@ export function CatalogImportPanel({ open, onClose, title, description, action, 
           </SheetBody>
           <SheetFooter>
             <Button type="button" variant="ghost" onClick={onClose}>Cancelar</Button>
-            <SubmitButton label="Importar Excel" loadingLabel="Importando...">
+            <SubmitButton label="Importar Excel" loadingLabel="Importando..." done={justSucceeded} doneLabel="Importado">
               <UploadSimple size={16} />
             </SubmitButton>
           </SheetFooter>

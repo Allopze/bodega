@@ -324,12 +324,13 @@ function DecisionRow({
   onToggleExpand: () => void
   onUpdate: (field: keyof EditableNormalized, value: string | null) => void
 }) {
-  const [state, action] = useFormAction(reviewEppImportRowAction, { initialState: INITIAL_STATE })
+  const [state, action, , , justSucceeded] = useFormAction(reviewEppImportRowAction, { initialState: INITIAL_STATE })
   const [localDecision, setLocalDecision] = useState<string>(row.decision === "blocked" || row.decision === "pending" ? (recommendedAction ?? "skip") : row.decision)
 
   useEffect(() => {
     if (!state.message) return
-    if (state.ok) { toast.success(state.message); onDecisionSaved(row.id, localDecision) }
+    // El éxito lo dice el check del botón «Guardar» de la fila: la persona sigue revisando el lote.
+    if (state.ok) onDecisionSaved(row.id, localDecision)
     else toast.error(state.message)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state])
@@ -430,7 +431,7 @@ function DecisionRow({
                 <SelectItem value="skip">Omitir fila</SelectItem>
               </SelectContent>
             </Select>
-            <Button type="submit" size="sm" variant={recommendedAction === localDecision ? "primary" : "secondary"} className="h-11 px-2 text-xs sm:h-7">
+            <Button type="submit" size="sm" variant={recommendedAction === localDecision ? "primary" : "secondary"} className="h-11 px-2 text-xs sm:h-7" done={justSucceeded}>
               Guardar
             </Button>
           </form>

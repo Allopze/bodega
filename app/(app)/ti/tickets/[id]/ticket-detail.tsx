@@ -3,7 +3,6 @@
 import * as React from "react"
 import Link from "next/link"
 import { Clock } from "@phosphor-icons/react"
-import { toast } from "@/lib/toast"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 import { formatDateTime } from "@/lib/utils"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -89,11 +88,8 @@ export function TicketDetail({
   ticket, timeline, due, currentUserId, technicians, canManage, canInternal, canComment,
 }: TicketDetailProps) {
   const formRef = React.useRef<HTMLFormElement>(null)
-  const [commentState, commentAction] = useFormAction<ActionState>(async (prev, formData) => {
-    const result = await commentTicketAction(prev, formData)
-    if (result.ok) toast.success(result.message ?? "Comentario agregado")
-    return result
-  }, { initialState: INITIAL_STATE })
+  // El comentario aparece en el historial y la persona se queda en la página: lo confirma el check del botón.
+  const [commentState, commentAction, , , commentSucceeded] = useFormAction<ActionState>(commentTicketAction, { initialState: INITIAL_STATE })
   useFocusFirstInvalid(formRef, commentState)
   const kept = (commentState.ok ? {} : (commentState.data?.values ?? {})) as Record<string, string>
 
@@ -151,7 +147,7 @@ export function TicketDetail({
               {commentState.message && !commentState.ok && !commentState.fieldErrors && (
                 <p role="alert" tabIndex={-1} data-form-alert className="text-sm text-[var(--color-danger-ink)]">{commentState.message}</p>
               )}
-              <SubmitButton label="Comentar" loadingLabel="Enviando..." size="sm" variant="secondary" />
+              <SubmitButton label="Comentar" loadingLabel="Enviando..." size="sm" variant="secondary" done={commentSucceeded} doneLabel="Enviado" />
             </form>
           )}
         </section>
