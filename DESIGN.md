@@ -601,7 +601,7 @@ siguen con su propio tope (§ Gráficos › Movimiento).
 | **Aquí quedó** | Tinte `--color-primary-tint` que se desvanece en `HIGHLIGHT_MS` | Fila recién creada o editada (`?resaltar=<id>`) |
 | **Aparición** | Opacidad 0 → 1, `--duration-fast`, con `@starting-style` | Error de `Field`, `Callout`, `FieldError` del mecánico |
 | **Abrir y cerrar** | Alto con `interpolate-size` / `::details-content`; Radix `data-state` + `tw-animate-css` | `<details>`, `Collapsible`, modales, menús |
-| **Listas cortas que cambian** | `useListMotion()` (AutoAnimate) | Chips de filtros, adjuntos, líneas de un formulario, notificaciones, cola de aprobaciones |
+| **Listas cortas que cambian** | `useListMotion()` (AutoAnimate) | Chips de filtros, adjuntos (fotos de evidencia, cotizaciones), líneas de un formulario, notificaciones, vistas guardadas, cola de aprobaciones |
 | **Navegación** | Barra superior desde el clic (`NavigationProgress`); marca en el ítem del menú (`useLinkStatus`); fundido del contenido con `<ViewTransition>` | Shell |
 
 ### Prohibido
@@ -629,7 +629,7 @@ siguen con su propio tope (§ Gráficos › Movimiento).
 | `<details>` animado | `globals.css` (`::details-content`) | Un `<details>` con un menú `absolute` dentro lleva `data-no-motion` (el alto animado lo recortaría). |
 | Aparición de errores y avisos | `[data-field-error]`, `[data-callout]` | Sólo lo montado después de hidratar (`:root[data-motion-ready]`). |
 | Resaltado de fila | `withHighlight(url, id)` de `lib/navigation/highlight-param.ts` | `DataTable` lo lee de `?resaltar=`, marca la fila y limpia la URL sin `router.refresh`. |
-| `useListMotion()` | `lib/hooks/use-list-motion.ts` | Único acceso a AutoAnimate (140 ms; la entrada dura ×1,5). |
+| `useListMotion()` | `lib/hooks/use-list-motion.ts` | Único acceso a AutoAnimate (140 ms; la entrada dura ×1,5). Va en el padre directo de hijos con `key` estable. Si el contenedor sólo se monta con `length > 0`, la primera entrada y la última salida no animan: déjalo montado y ocúltalo vacío con `empty:hidden` (en un padre flex o con el margen en el propio contenedor, para que lo oculto no deje hueco). |
 
 ### Movimiento reducido
 

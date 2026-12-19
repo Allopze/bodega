@@ -13,6 +13,7 @@ import { jobSummaryLine, names, NO_NEWS } from "@/lib/mantencion/client/flow-tex
 import { formatHours, formatReading, parseReadingInput } from "@/lib/mantencion/format"
 import type { MantPhotoKind } from "@/lib/mantencion/types"
 import { formatDate } from "@/lib/utils"
+import { useListMotion } from "@/lib/hooks/use-list-motion"
 import { RecordEquipment } from "./record-step-lectura"
 import type { TrabajoCatalogs } from "./record-step-trabajo"
 
@@ -84,19 +85,20 @@ function PhotoInput({ id, label, kind, handlers, disabled }: { id: string; label
  * achican y se timbran con la fecha, la hora y el equipo, igual que en la app.
  */
 export function RecordStepFotos({ draft, dispatch, handlers }: { draft: FlowDraft; dispatch: React.Dispatch<FlowAction>; handlers: PhotoHandlers }) {
+  // Las fotos de la correctiva son de 1 a 3: entran y salen con AutoAnimate. La grilla queda siempre montada (vacía
+  // se oculta con `empty:hidden`, y en un contenedor flex lo oculto no deja hueco) para animar también la primera y la última.
+  const photosRef = useListMotion<HTMLDivElement>()
   if (draft.kind === "C") {
     const ids = draft.photos.correctiva
     return (
       <div className="flex flex-col gap-4">
         <p className="text-sm text-[var(--color-text-muted)]">Carga de 1 a 3 fotos del repuesto o de la reparación, en JPG o PNG. Se les agrega la fecha, la hora y el equipo.</p>
-        {ids.length > 0 && (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {ids.map((id, index) => {
-              const photo = handlers.photos[id]
-              return photo ? <Thumb key={id} photo={photo} label={`Foto ${index + 1} del trabajo`} onRemove={() => handlers.onRemove(id)} /> : null
-            })}
-          </div>
-        )}
+        <div ref={photosRef} className="grid grid-cols-2 gap-3 empty:hidden sm:grid-cols-3">
+          {ids.map((id, index) => {
+            const photo = handlers.photos[id]
+            return photo ? <Thumb key={id} photo={photo} label={`Foto ${index + 1} del trabajo`} onRemove={() => handlers.onRemove(id)} /> : null
+          })}
+        </div>
         {ids.length < 3 && <PhotoInput id="ot-rec-photo-c" label="Agregar foto del trabajo" kind="correctiva" handlers={handlers} />}
         {draft.errors.photos && <p role="alert" className={ERROR}>{draft.errors.photos}</p>}
       </div>

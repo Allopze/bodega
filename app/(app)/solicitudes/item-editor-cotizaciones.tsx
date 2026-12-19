@@ -9,6 +9,7 @@ import {
   Select, SelectTrigger, SelectValue, SelectContent, SelectItem,
 } from "@/components/ui/select"
 import { nanoid } from "@/lib/id"
+import { useListMotion } from "@/lib/hooks/use-list-motion"
 import type { ItemRow, PendingCotizacion, SupplierOption } from "./request-form.types"
 
 interface Props {
@@ -36,6 +37,8 @@ const DEFAULT_RULE_HINT = "Se exige un mínimo de cotizaciones, o menos con una 
 
 export function ItemEditorCotizaciones({ item, requestType, maxFileSizeMb, readOnly, suppliers, ruleHint, notice, onUpdate }: Props) {
   const fileInputRef = React.useRef<HTMLInputElement>(null)
+  // Cada archivo cargado es una tarjeta: entra y sale con AutoAnimate (pocas por línea de la solicitud).
+  const listRef = useListMotion<HTMLUListElement>()
   const cotizacionesRef = React.useRef(item.cotizaciones)
   React.useEffect(() => { cotizacionesRef.current = item.cotizaciones })
   // Qué cotizaciones están en modo "escribir nombre" — puramente de UI, no
@@ -110,7 +113,7 @@ export function ItemEditorCotizaciones({ item, requestType, maxFileSizeMb, readO
       </button>
 
       {item.cotizaciones?.length > 0 && (
-        <ul className="space-y-2">
+        <ul ref={listRef} className="space-y-2">
           {item.cotizaciones.map((cot) => {
             const showFreeText = suppliers.length === 0 || freeTextIds.has(cot._id)
             return (
