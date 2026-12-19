@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "@/lib/toast"
 import { useFormAction } from "@/lib/hooks/use-form-action"
+import { useHighlightSaved } from "@/lib/hooks/use-highlight-saved"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import {
   Sheet, SheetContent, SheetHeader, SheetBody, SheetFooter,
@@ -38,6 +39,8 @@ interface TicketSheetProps {
    * mostraba antes de que el SLA fuera configurable.
    */
   hours?: Record<TiTicketPriority, number>
+  /** «Aquí quedó»: el ticket nuevo se resalta en la lista sobre la que se cierra la hoja. */
+  highlightSaved?: boolean
 }
 
 /** Cuándo corresponde cada prioridad, para que quien reporta elija sin adivinar. */
@@ -65,6 +68,7 @@ export function TicketCta({ hours = DEFAULT_TICKET_SLA_HOURS, ...formProps }: Om
     <TicketSheet
       trigger={<Button><Plus size={14} className="mr-1.5" /> Nuevo ticket</Button>}
       hours={hours}
+      highlightSaved
       {...formProps}
     />
   )
@@ -85,8 +89,9 @@ export function TicketSheet({ trigger, ...formProps }: TicketSheetProps) {
   )
 }
 
-function TicketForm({ workers, worksites, assets = [], hours = DEFAULT_TICKET_SLA_HOURS, onDone }: Omit<TicketSheetProps, "trigger"> & { onDone: () => void }) {
+function TicketForm({ workers, worksites, assets = [], hours = DEFAULT_TICKET_SLA_HOURS, highlightSaved = false, onDone }: Omit<TicketSheetProps, "trigger"> & { onDone: () => void }) {
   const router = useRouter()
+  const highlight = useHighlightSaved()
   const formRef = React.useRef<HTMLFormElement>(null)
   // Sin categoría preseleccionada: «Hardware» por defecto sesgaba los reportes
   // hacia esa categoría. La prioridad sí parte en «Normal» (el caso común) y
@@ -111,6 +116,7 @@ function TicketForm({ workers, worksites, assets = [], hours = DEFAULT_TICKET_SL
           : undefined,
       })
       onDone()
+      if (highlightSaved) highlight(ticketId)
     }
     // Los errores se muestran en el formulario (bajo su campo o en la alerta),
     // no además en un toast: el mismo aviso dos veces solo confunde.

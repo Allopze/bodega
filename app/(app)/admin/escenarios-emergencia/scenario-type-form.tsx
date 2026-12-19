@@ -34,6 +34,7 @@ export function EmergencyScenarioTypeForm({
       description="El tipo quedará disponible para declarar escenarios en los planes de emergencia."
       create={createEmergencyScenarioTypeAction}
       update={updateEmergencyScenarioTypeAction}
+      highlightSaved
       submitLabel={isEdit ? "Guardar cambios" : "Crear tipo"}
       successMessage={isEdit ? "Tipo actualizado" : "Tipo creado"}
     >

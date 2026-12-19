@@ -10,6 +10,7 @@ import {
 import { SubmitButton } from "@/components/ui/submit-button"
 import { Button } from "@/components/ui/button"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
+import { useHighlightSaved } from "@/lib/hooks/use-highlight-saved"
 
 type CatalogAction = (prev: ActionState, formData: FormData) => Promise<ActionState>
 type ExternalActionState = {
@@ -39,6 +40,12 @@ interface CatalogFormSheetProps {
   /** Ancho u otras clases del contenedor (por defecto el sheet es `sm:max-w-lg`). */
   contentClassName?: string
   hiddenFields?: ReactNode
+  /**
+   * «Aquí quedó»: al guardar, la lista que abrió el sheet resalta la fila creada o editada
+   * (`useHighlightSaved`). Sólo si esa lista es un `DataTable` con clave de fila = id de la
+   * entidad. El alta necesita que la acción devuelva `data: { id }`; la edición usa `entityId`.
+   */
+  highlightSaved?: boolean
   externalActionState?: ExternalActionState
   /** Only the field group — the Sheet/form/footer scaffolding lives here. */
   children: (state: ActionState) => ReactNode
@@ -53,15 +60,17 @@ export function CatalogFormSheet({
   open, onClose, isEdit, entityId, title, description,
   create, update, submitLabel, submittingLabel = "Guardando...",
   successMessage, variant = "sheet", embeddedCloseLabel = "Volver al catálogo",
-  bodyClassName, footerClassName, stableHeight, contentClassName, hiddenFields, externalActionState, children,
+  bodyClassName, footerClassName, stableHeight, contentClassName, hiddenFields, highlightSaved = false, externalActionState, children,
 }: CatalogFormSheetProps) {
   const action = isEdit ? update : create
+  const highlight = useHighlightSaved()
   const [internalState, internalFormAction, internalPending] = useActionState<ActionState, FormData>(
     async (prev, formData) => {
       const result = await action(prev, formData)
       if (result.ok) {
         toast.success(result.message ?? successMessage)
         onClose()
+        if (highlightSaved) highlight(result.data?.id ?? (isEdit ? entityId : undefined))
       } else if (result.message && !result.fieldErrors) {
         toast.error(result.message)
       }

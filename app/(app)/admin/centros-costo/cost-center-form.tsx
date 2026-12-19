@@ -51,6 +51,7 @@ export function CostCenterForm({ open, onClose, editCostCenter, worksites }: Cos
       description={isEdit ? "Actualiza el código, nombre o faena asociada." : "Completa los datos del nuevo centro de costo."}
       create={createCostCenterAction}
       update={updateCostCenterAction}
+      highlightSaved
       submitLabel={isEdit ? "Guardar cambios" : "Crear centro"}
       successMessage={isEdit ? "Centro actualizado" : "Centro creado"}
     >

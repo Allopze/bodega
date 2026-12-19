@@ -15,6 +15,8 @@ const actions = vi.hoisted(() => ({
   transferAssignmentAction: vi.fn(),
   recordAssignmentAcceptanceAction: vi.fn(),
 }))
+// El formulario navega con `useHighlightSaved` (router.replace) al guardar; aquí no hay App Router montado.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn() }) }))
 vi.mock("./actions", () => actions)
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError: vi.fn() }))

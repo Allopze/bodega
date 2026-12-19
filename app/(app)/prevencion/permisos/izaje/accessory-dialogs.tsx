@@ -13,6 +13,7 @@ import { SubmitButton } from "@/components/ui/submit-button"
 import { Textarea } from "@/components/ui/textarea"
 import { EvidenceField } from "@/components/prevention/evidence-field"
 import { useFormAction } from "@/lib/hooks/use-form-action"
+import { useHighlightSaved } from "@/lib/hooks/use-highlight-saved"
 import { keptValues } from "@/lib/validation/action-values"
 import { toast } from "@/lib/toast"
 import {
@@ -40,19 +41,26 @@ export interface AccessoryTarget {
   worksiteId: string | null
 }
 
-/** Cierra el diálogo y refresca la lista cuando la acción resultó bien. */
-function useOnSuccess(state: { ok: boolean; message?: string }, fallback: string, onDone: () => void) {
+/**
+ * Cierra el diálogo y deja la lista al día cuando la acción resultó bien. Con `highlightId` (el accesorio
+ * creado o editado) la lista llega con esa fila resaltada («Aquí quedó»); la navegación ya trae los datos
+ * nuevos porque la acción revalida, así que ahí no se llama `router.refresh()`. Sin él, refresca.
+ */
+function useOnSuccess(state: { ok: boolean; message?: string }, fallback: string, onDone: () => void, highlightId?: unknown) {
   const router = useRouter()
+  const highlight = useHighlightSaved()
   const handled = React.useRef<typeof state | null>(null)
   const done = React.useRef(onDone)
-  React.useEffect(() => { done.current = onDone })
+  const highlighted = React.useRef(highlightId)
+  React.useEffect(() => { done.current = onDone; highlighted.current = highlightId })
   React.useEffect(() => {
     if (!state.ok || handled.current === state) return
     handled.current = state
     toast.success(state.message ?? fallback)
     done.current()
-    router.refresh()
-  }, [state, fallback, router])
+    if (typeof highlighted.current === "string" && highlighted.current) highlight(highlighted.current)
+    else router.refresh()
+  }, [state, fallback, router, highlight])
 }
 
 export function CreateAccessoryDialog({ worksites, hasAccessories }: {
@@ -66,7 +74,7 @@ export function CreateAccessoryDialog({ worksites, hasAccessories }: {
   const [kind, setKind] = React.useState("")
   const [path, setPath] = React.useState("")
   const [expiresOn, setExpiresOn] = React.useState("")
-  useOnSuccess(state, "Accesorio registrado.", () => { setOpen(false); setPath(""); setKind(""); setExpiresOn("") })
+  useOnSuccess(state, "Accesorio registrado.", () => { setOpen(false); setPath(""); setKind(""); setExpiresOn("") }, state.data?.id)
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -122,7 +130,7 @@ export function RenewCertificateDialog({ target, open, onOpenChange }: { target:
   const [state, action, pending, fieldError] = useFormAction(renewLiftingCertificateAction, { keep: ["certificateExpiresOn"] })
   const [path, setPath] = React.useState("")
   const [expiresOn, setExpiresOn] = React.useState("")
-  useOnSuccess(state, "Certificado renovado.", () => { onOpenChange(false); setPath(""); setExpiresOn("") })
+  useOnSuccess(state, "Certificado renovado.", () => { onOpenChange(false); setPath(""); setExpiresOn("") }, target.id)
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -152,7 +160,7 @@ export function InspectAccessoryDialog({ target, today, open, onOpenChange }: { 
   const kept = keptValues(state)
   const [result, setResult] = React.useState("")
   const [inspectedOn, setInspectedOn] = React.useState(today)
-  useOnSuccess(state, "Inspección registrada.", () => { onOpenChange(false); setResult("") })
+  useOnSuccess(state, "Inspección registrada.", () => { onOpenChange(false); setResult("") }, target.id)
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>

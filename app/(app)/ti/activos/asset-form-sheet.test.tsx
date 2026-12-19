@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
  * desmonta al cerrarla. Al reabrir «Editar» se veían el código rechazado y su error en vez de los datos del activo.
  */
 
+// El formulario navega con `useHighlightSaved` (router.replace) al guardar; aquí no hay App Router montado.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn() }) }))
 const actions = vi.hoisted(() => ({ createAssetAction: vi.fn(), updateAssetAction: vi.fn() }))
 vi.mock("./actions", () => actions)
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))

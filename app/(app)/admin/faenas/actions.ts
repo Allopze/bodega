@@ -43,19 +43,21 @@ export async function createWorksite(_prev: ActionState, formData: FormData): Pr
   const exists = await db.query.worksites.findFirst({ where: eq(worksites.code, d.code) })
   if (exists) return { ok: false, fieldErrors: { code: ["Este código ya existe"] } }
 
+  let worksiteId: string
   try {
-    await db.transaction(async (tx) => {
-      await createWorksiteTx(tx, {
+    worksiteId = await db.transaction(async (tx) => {
+      const created = await createWorksiteTx(tx, {
         name: d.name, code: d.code, address: d.address, region: d.region, commune: d.commune,
         adminContratoLabel: d.adminContratoLabel, isActive: d.isActive,
       }, { userId: session.user.id, email: session.user.email })
+      return created.id
     })
   } catch (error) {
     return { ok: false, message: safeActionMessage(error, "No se pudo crear la faena") }
   }
 
   revalidatePath(REVALIDATE)
-  return { ok: true, message: `Faena ${d.name} creada` }
+  return { ok: true, message: `Faena ${d.name} creada`, data: { id: worksiteId } }
 }
 
 export async function updateWorksite(_prev: ActionState, formData: FormData): Promise<ActionState> {

@@ -6,6 +6,7 @@ import { useEffect } from "react"
 import { useReducer } from "react"
 import { toast } from "@/lib/toast"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
+import { useHighlightSaved } from "@/lib/hooks/use-highlight-saved"
 import { createUser } from "./actions/create"
 import { updateUser } from "./actions/update"
 import {
@@ -59,6 +60,7 @@ export interface UseUserFormReturn {
 
 export function useUserForm({ editUser, onClose, allRoles, allPermissions, allWorkers, allWorksites: _allWorksites }: UseUserFormProps): UseUserFormReturn {
   const isEdit = !!editUser
+  const highlight = useHighlightSaved()
 
   const action = isEdit ? updateUser : createUser
   const [state, formAction] = useActionState<ActionState, FormData>(action, INITIAL_STATE)
@@ -84,6 +86,8 @@ export function useUserForm({ editUser, onClose, allRoles, allPermissions, allWo
         setPending({ email: data.email ?? "", inviteUrl: data.inviteUrl })
       } else {
         onClose()
+        // «Aquí quedó»: la fila del usuario editado en la lista. El alta con invitación no navega: queda el diálogo con el enlace.
+        if (isEdit) highlight(editUser?.id)
       }
     } else if (state.message && !state.ok && state.message !== "") {
       if (!state.fieldErrors) toast.error(state.message)

@@ -42,6 +42,7 @@ export function VehicleActions({
         suppliers={suppliers}
         products={products}
         editVehicle={null}
+        highlightSaved
       />
       <CatalogImportPanel
         open={importOpen}

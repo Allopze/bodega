@@ -20,6 +20,7 @@ import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { toast } from "@/lib/toast"
 import { saveDeviationAction } from "./actions"
 import { runFormAction } from "@/lib/hooks/use-form-action"
+import { useHighlightSaved } from "@/lib/hooks/use-highlight-saved"
 import { DANO_LABELS, type DeviationRow } from "./deviation-list"
 
 interface DeviationFormProps {
@@ -30,12 +31,14 @@ interface DeviationFormProps {
 
 export function DeviationForm({ open, onClose, editRow }: DeviationFormProps) {
   const isEdit = !!editRow
+  const highlight = useHighlightSaved()
   const [state, formAction] = useActionState<ActionState, FormData>(
     async (prev, formData) => {
       const result = await runFormAction(saveDeviationAction, prev, formData)
       if (result.ok) {
         toast.success(result.message ?? "Desviación guardada")
         onClose()
+        highlight(result.data?.id)
       } else if (result.message && !result.fieldErrors) {
         toast.error(result.message)
       }

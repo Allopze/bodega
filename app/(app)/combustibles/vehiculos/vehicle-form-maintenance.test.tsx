@@ -9,6 +9,8 @@ import type { PadronMaintenance } from "@/lib/mantencion/padron-identity"
  * fija `padron-identidad-mantencion-pglite.test.ts`; aquí, que el formulario lo ofrezca.
  */
 
+// El formulario navega con `useHighlightSaved` (router.replace) al guardar; aquí no hay App Router montado.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn() }) }))
 const update = vi.hoisted(() => vi.fn())
 vi.mock("../actions", () => ({ createFuelVehicleAction: vi.fn(), updateFuelVehicleAction: update }))
 vi.mock("@/lib/toast", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))

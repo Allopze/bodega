@@ -7,6 +7,8 @@ Element.prototype.scrollIntoView = function scrollIntoView() {}
 const createSparePartAction = vi.fn()
 const updateSparePartAction = vi.fn()
 
+// El formulario navega con `useHighlightSaved` (router.replace) al guardar; aquí no hay App Router montado.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn() }) }))
 vi.mock("@/app/(app)/mantencion/repuestos/actions", () => ({
   createSparePartAction: (...args: unknown[]) => createSparePartAction(...args),
   updateSparePartAction: (...args: unknown[]) => updateSparePartAction(...args),

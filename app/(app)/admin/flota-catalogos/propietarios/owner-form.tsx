@@ -31,6 +31,7 @@ export function OwnerForm({ open, onClose, editRow }: OwnerFormProps) {
         : "Agrega una empresa dueña de equipos. El nombre no puede repetirse, aunque cambien mayúsculas o tildes."}
       create={createFleetOwnerCatalogAction}
       update={updateFleetOwnerCatalogAction}
+      highlightSaved
       submitLabel={isEdit ? "Guardar cambios" : "Crear empresa"}
       successMessage={isEdit ? "Empresa actualizada" : "Empresa creada"}
     >

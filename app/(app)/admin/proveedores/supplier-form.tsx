@@ -43,6 +43,7 @@ export function SupplierForm({ open, onClose, editSupplier }: SupplierFormProps)
       description={isEdit ? `Modificar ${toTitleCase(editSupplier.name)}` : "Registra un nuevo proveedor"}
       create={createSupplier}
       update={updateSupplier}
+      highlightSaved
       submitLabel={isEdit ? "Guardar cambios" : "Crear proveedor"}
       successMessage={isEdit ? "Proveedor actualizado" : "Proveedor creado"}
     >

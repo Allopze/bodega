@@ -30,6 +30,7 @@ export function CapabilityForm({
         : "Define una capacidad operativa reutilizable por cargos y prevención."}
       create={createWorkerCapabilityAction}
       update={updateWorkerCapabilityAction}
+      highlightSaved
       submitLabel={isEdit ? "Guardar cambios" : "Crear capacidad"}
       successMessage={isEdit ? "Capacidad actualizada" : "Capacidad creada"}
     >

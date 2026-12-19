@@ -3,6 +3,7 @@
 import * as React from "react"
 import { toast } from "@/lib/toast"
 import { useFormAction } from "@/lib/hooks/use-form-action"
+import { useHighlightSaved } from "@/lib/hooks/use-highlight-saved"
 import { keptValues } from "@/lib/validation/action-values"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import {
@@ -32,6 +33,8 @@ interface AssetFormSheetProps {
   canManageTypes?: boolean
   /** Modo edición: activo existente. */
   editAsset?: ItAssetFormData & { id: string }
+  /** «Aquí quedó»: el alta que se cierra sobre el inventario resalta el activo nuevo. La edición vive en la ficha. */
+  highlightSaved?: boolean
 }
 
 const EMPTY_FORM: Record<string, string> = {}
@@ -50,14 +53,16 @@ export function AssetFormSheet({ trigger, ...formProps }: AssetFormSheetProps) {
   )
 }
 
-function AssetForm({ assetTypes, worksites, suppliers, editAsset, canManageTypes = false, onDone }: Omit<AssetFormSheetProps, "trigger"> & { onDone: () => void }) {
+function AssetForm({ assetTypes, worksites, suppliers, editAsset, canManageTypes = false, highlightSaved = false, onDone }: Omit<AssetFormSheetProps, "trigger"> & { onDone: () => void }) {
   const [typeId, setTypeId] = React.useState(editAsset?.assetTypeId ?? "")
   const action = editAsset ? updateAssetAction : createAssetAction
+  const highlight = useHighlightSaved()
   const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
     const result = await action(prev, formData)
     if (result.ok) {
       toast.success(result.message ?? (editAsset ? "Activo actualizado" : "Activo creado"))
       onDone()
+      if (highlightSaved) highlight(result.data?.id)
     } else if (result.message && !result.fieldErrors) {
       toast.error(result.message)
     }
@@ -256,6 +261,7 @@ export function NewAssetCta({
       suppliers={suppliers}
       worksites={worksites}
       canManageTypes={canManageTypes}
+      highlightSaved
     />
   )
 }

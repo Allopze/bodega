@@ -71,7 +71,7 @@ export async function createServiceEquipment(_prev: ActionState, formData: FormD
   })
 
   revalidatePath(REVALIDATE)
-  return { ok: true, message: `Equipo ${d.code} creado` }
+  return { ok: true, message: `Equipo ${d.code} creado`, data: { id } }
 }
 
 export async function updateServiceEquipment(_prev: ActionState, formData: FormData): Promise<ActionState> {

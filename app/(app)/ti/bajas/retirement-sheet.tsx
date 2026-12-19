@@ -3,6 +3,7 @@
 import * as React from "react"
 import { toast } from "@/lib/toast"
 import { useFormAction } from "@/lib/hooks/use-form-action"
+import { useHighlightSaved } from "@/lib/hooks/use-highlight-saved"
 import { keptValues } from "@/lib/validation/action-values"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import {
@@ -41,6 +42,8 @@ interface RetirementSheetProps {
   users: { id: string; name: string }[]
   /** Preselecciona y bloquea el activo (la ficha ya sabe cuál es). */
   assetId?: string
+  /** «Aquí quedó»: la baja nueva se resalta en la lista sobre la que se cierra la hoja (no en la ficha del activo). */
+  highlightSaved?: boolean
 }
 
 const assetModelLabel = (a: RetirementAssetOption) => [a.brand, a.model].filter(Boolean).join(" ")
@@ -60,6 +63,7 @@ export function RetirementCta({ assets, users }: Omit<RetirementSheetProps, "tri
       trigger={<Button variant="destructive"><Archive size={14} className="mr-1.5" /> Dar de baja</Button>}
       assets={assets}
       users={users}
+      highlightSaved
     />
   )
 }
@@ -79,7 +83,8 @@ export function RetirementSheet({ trigger, ...formProps }: RetirementSheetProps)
   )
 }
 
-function RetirementForm({ assets, users, assetId, onDone }: Omit<RetirementSheetProps, "trigger"> & { onDone: () => void }) {
+function RetirementForm({ assets, users, assetId, highlightSaved = false, onDone }: Omit<RetirementSheetProps, "trigger"> & { onDone: () => void }) {
+  const highlight = useHighlightSaved()
   const [selectedAssetId, setSelectedAssetId] = React.useState(assetId ?? "")
   // Sin motivo por defecto: "Venta" preseleccionado hacía que una baja por
   // pérdida o robo —que además cierra la custodia— se registrara con el
@@ -92,6 +97,7 @@ function RetirementForm({ assets, users, assetId, onDone }: Omit<RetirementSheet
     if (result.ok) {
       toast.success(result.message ?? "Baja registrada")
       onDone()
+      if (highlightSaved) highlight(result.data?.id)
     } else if (result.message && !result.fieldErrors) {
       toast.error(result.message)
     }

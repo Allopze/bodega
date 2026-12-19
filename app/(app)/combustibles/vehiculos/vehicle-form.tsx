@@ -66,6 +66,8 @@ interface VehicleFormProps {
   editVehicle?: VehicleForEdit | null
   /** Marcas de la lista de Mantención; sólo hacen falta si el vehículo editado está en Mantención. */
   maintenanceBrands?: PadronBrandOption[]
+  /** «Aquí quedó»: sólo desde la lista de vehículos; la edición desde la ficha del equipo no tiene fila que resaltar. */
+  highlightSaved?: boolean
   /** Quien edita puede trasladar equipos (`flota:transfer` y submódulo activo): la faena de un equipo existente sólo cambia por ahí. */
   canTransfer?: boolean
 }
@@ -332,7 +334,7 @@ function WorksiteField({ vehicle, worksites, error, canTransfer }: {
   )
 }
 
-export function VehicleForm({ open, onClose, worksites, users, equipmentTypes, suppliers, products, editVehicle, maintenanceBrands = [], canTransfer = false }: VehicleFormProps) {
+export function VehicleForm({ open, onClose, worksites, users, equipmentTypes, suppliers, products, editVehicle, maintenanceBrands = [], canTransfer = false, highlightSaved = false }: VehicleFormProps) {
   const isEdit = !!editVehicle
   const maintenance = editVehicle?.maintenance ?? null
   const initialType = equipmentTypes.find((item) => item.id === editVehicle?.equipmentTypeId)
@@ -364,6 +366,7 @@ export function VehicleForm({ open, onClose, worksites, users, equipmentTypes, s
       submitLabel={isEdit ? "Guardar cambios" : "Crear vehículo"}
       submittingLabel={isEdit ? "Guardando..." : "Creando..."}
       successMessage={isEdit ? "Vehículo actualizado" : "Vehículo creado"}
+      highlightSaved={highlightSaved}
       // El sheet mide lo que mide la pestaña activa: sin alto fijo, pasar de
       // «Documentos» a «Combustible» estiraba la caja ~600 px (reportado el
       // 2026-10-29). El cuerpo scrollea y la tira de pestañas queda fija.
