@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { EmptyState } from "@/components/ui/empty-state"
 import { toast } from "@/lib/toast"
+import { useOperation } from "@/lib/hooks/use-operation"
 import { markFollowupAction } from "@/app/(app)/prevencion/actions"
 import type { SstScheduledFollowup } from "@/db/schema/sst"
 import { CalendarBlank, CheckCircle, Circle } from "@phosphor-icons/react"
@@ -33,7 +34,10 @@ function FollowupCard({
   canManage: boolean
   onUpdate: (updated: SstScheduledFollowup) => void
 }) {
-  const [isPending, startTransition] = useTransition()
+  const [togglePending, startTransition] = useTransition()
+  // «Guardar observaciones» lleva su propio estado: el check de «Guardado» es sólo suyo, no de «Marcar realizado» ni de «¿Cumple?».
+  const saveObs = useOperation()
+  const isPending = togglePending || saveObs.pending
   const [obs, setObs] = useState(followup.observaciones ?? "")
   const [expanded, setExpanded] = useState(false)
 
@@ -68,19 +72,16 @@ function FollowupCard({
   }
 
   function handleSaveObs() {
-    startTransition(async () => {
-      const result = await markFollowupAction(followup.id, {
+    saveObs.run(
+      () => markFollowupAction(followup.id, {
         realizado: followup.realizado,
         cumple: followup.cumple ?? null,
         observaciones: obs,
-      })
-      if (!result.ok) {
-        toast.error(result.message ?? "Error al guardar")
-        return
-      }
-      onUpdate({ ...followup, observaciones: obs })
-      toast.success("Observaciones guardadas")
-    })
+      }),
+      // El botón sigue ahí tras guardar: el check lo confirma, sin toast.
+      () => onUpdate({ ...followup, observaciones: obs }),
+      (result) => toast.error(result.message ?? "Error al guardar"),
+    )
   }
 
   return (
@@ -168,8 +169,8 @@ function FollowupCard({
                 maxLength={500}
               />
               {canManage && (
-                <Button size="sm" variant="secondary" onClick={handleSaveObs} disabled={isPending}>
-                  {isPending ? "Guardando…" : "Guardar observaciones"}
+                <Button size="sm" variant="secondary" onClick={handleSaveObs} loading={saveObs.pending} disabled={isPending} done={saveObs.justSucceeded}>
+                  {saveObs.pending ? "Guardando…" : "Guardar observaciones"}
                 </Button>
               )}
             </div>

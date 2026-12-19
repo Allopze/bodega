@@ -42,7 +42,7 @@ export function RunWorkHeader({ model, onDeclare }: { model: RunWorkHeaderModel;
           <MetaBadge meta={{ label: inspectionTaskStatusLabel(run.status), variant: runStatusBadgeVariant(run.status) }} />
           <div className="hidden items-center gap-2 md:flex">
             {/* «Guardar» nunca se deshabilita por filas con problemas: guarda lo que sí se puede y deja retenidas las demás (P1-1). */}
-            <Button type="button" size="sm" variant="secondary" disabled={channel.saving || channel.locked} onClick={() => void channel.save()}>
+            <Button type="button" size="sm" variant="secondary" disabled={channel.saving || channel.locked} done={channel.justSaved} onClick={() => void channel.save()}>
               {channel.saving ? "Guardando…" : "Guardar respuestas"}
             </Button>
             <Button type="button" size="sm" disabled={channel.locked} onClick={onDeclare}>Declarar ejecutada</Button>

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { Card } from "@/components/ui/card"
 import { useOperation } from "@/lib/hooks/use-operation"
+import { toast } from "@/lib/toast"
 import {
   assessDocumentSections,
   DOCUMENT_PAGE_REF_MAX,
@@ -38,7 +39,7 @@ export function PtsSectionsCard({ documentId, sections, pages = {}, notApplicabl
   canManage: boolean
 }) {
   const router = useRouter()
-  const operation = useOperation({ feedback: "toast", onSuccess: () => router.refresh() })
+  const operation = useOperation()
   const [checked, setChecked] = React.useState<string[]>(sections)
   const [pageRefs, setPageRefs] = React.useState<Record<string, string>>(pages)
   const [reasons, setReasons] = React.useState<Record<string, string>>(notApplicable)
@@ -65,7 +66,12 @@ export function PtsSectionsCard({ documentId, sections, pages = {}, notApplicabl
     if (on) setChecked((current) => current.filter((item) => item !== id))
   }
   function save() {
-    operation.run(() => setPtsSectionsAction({ documentId, sections: checked, pages: pageRefs, notApplicable: effectiveReasons }))
+    // La persona se queda en la tarjeta: el éxito es el check del botón; sólo el error va a toast.
+    operation.run(
+      () => setPtsSectionsAction({ documentId, sections: checked, pages: pageRefs, notApplicable: effectiveReasons }),
+      () => router.refresh(),
+      (result) => toast.error(result.message ?? "No se pudo guardar el contenido."),
+    )
   }
 
   return (
@@ -174,7 +180,8 @@ export function PtsSectionsCard({ documentId, sections, pages = {}, notApplicabl
 
       {canManage && (
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Button type="button" className="min-h-11 sm:min-h-0" onClick={save} disabled={operation.pending || !dirty}>Guardar contenido</Button>
+          {/* Tras guardar, la página llega con lo nuevo y `dirty` se apaga: el botón no se atenúa mientras muestra el check. */}
+          <Button type="button" className="min-h-11 sm:min-h-0" onClick={save} disabled={operation.pending || (!dirty && !operation.justSucceeded)} done={operation.justSucceeded}>Guardar contenido</Button>
         </div>
       )}
     </Card>

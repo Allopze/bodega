@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { OperationMessage } from "@/components/prevention/operation-message"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { savePreventionIncidentRe20PolicyAction } from "../actions"
 import { RE20_POLICY_FIELDS, type Re20PolicyKey } from "./catalog-labels"
@@ -16,7 +17,8 @@ type PolicyValues = Record<Re20PolicyKey, number>
 
 export function PolicyPanel({ policy, version }: { policy: PolicyValues; version: number }) {
   const router = useRouter()
-  const { pending, run, message, fieldErrors } = useOperation({ feedback: "toast" })
+  // Los plazos se editan en la propia página: el éxito lo confirma el check del botón y el error se dice junto a él.
+  const { pending, justSucceeded, run, message, messageTone, fieldErrors } = useOperation()
   const [draft, setDraft] = React.useState<Record<Re20PolicyKey, string>>(
     () => Object.fromEntries(RE20_POLICY_FIELDS.map((field) => [field.key, String(policy[field.key])])) as Record<Re20PolicyKey, string>,
   )
@@ -29,6 +31,7 @@ export function PolicyPanel({ policy, version }: { policy: PolicyValues; version
 
   function save() {
     const values = Object.fromEntries(RE20_POLICY_FIELDS.map((field) => [field.key, Number(draft[field.key])]))
+    // Con una acción de éxito propia el hook no escribe «Guardado correctamente.»: el aviso es el check del botón.
     run(() => savePreventionIncidentRe20PolicyAction(values), () => router.refresh())
   }
 
@@ -81,10 +84,11 @@ export function PolicyPanel({ policy, version }: { policy: PolicyValues; version
       </Callout>
 
       <div className="mt-4 flex items-center gap-3">
-        <Button type="button" variant="primary" disabled={pending || hasInvalid || !dirty} onClick={save}>
+        {/* Tras guardar, `policy` llega nuevo y `dirty` se apaga: el botón no se atenúa mientras muestra el check. */}
+        <Button type="button" variant="primary" disabled={pending || hasInvalid || (!dirty && !justSucceeded)} done={justSucceeded} onClick={save}>
           {pending ? "Guardando…" : "Guardar plazos"}
         </Button>
-        {message && <span role="status" className="text-sm text-[var(--color-text-muted)]">{message}</span>}
+        <OperationMessage operation={{ message, messageTone }} />
       </div>
     </section>
   )

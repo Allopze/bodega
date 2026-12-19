@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import * as React from "react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { currentAnnouncement } from "@/lib/a11y/announce"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 /*
@@ -68,6 +69,7 @@ const GROUPS: EditorGroup[] = [
 ]
 
 beforeEach(() => { vi.clearAllMocks() })
+afterEach(() => { document.getElementById("chome-live-announcer")?.remove() })
 
 /** Todo lo accionable de la matriz forma la rejilla: casillas, «Quitar», plegar sistema y «+ Agregar ítem». */
 const gridButtons = (root: HTMLElement) => within(root).getAllByRole("button")
@@ -239,6 +241,18 @@ describe("ScheduleIntervalsCard: quitar un intervalo", () => {
     await act(async () => { options.action.onClick() })
     expect(actions.setScheduleIntervalActiveAction).toHaveBeenLastCalledWith({ scheduleId: "s1", intervalId: "i2", active: true })
     expect(toastMock.success).toHaveBeenCalledWith("Intervalo de 20.000 km restituido con su columna.")
+  })
+
+  it("agregar un intervalo confirma con el check del botón «Agregado» y limpia el campo, sin toast de éxito", async () => {
+    renderCard()
+    fireEvent.change(screen.getByLabelText("Nuevo intervalo (km)"), { target: { value: "50000" } })
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Agregar intervalo" })) })
+    expect(actions.addScheduleIntervalAction).toHaveBeenCalledWith({ scheduleId: "s1", value: 50000 })
+    await waitFor(() => expect(currentAnnouncement()).toBe("Agregado"))
+    expect((screen.getByLabelText("Nuevo intervalo (km)") as HTMLInputElement).value).toBe("")
+    // Con el campo ya vacío el botón no se atenúa mientras muestra el check.
+    expect(screen.getByRole("button", { name: "Agregar intervalo" })).toBeEnabled()
+    expect(toastMock.success).not.toHaveBeenCalled()
   })
 
   it("si nadie usa la pauta lo dice, y si es la base avisa qué pasa con el redondeo", async () => {
