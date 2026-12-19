@@ -188,6 +188,20 @@ function SignedRecordsSection({ life, code }: { life: EquipmentLifeData; code: s
 }
 
 /** «Mismo día» si ya salió; «Desde hoy» sólo si sigue en taller (UI-FIC-4). */
+/**
+ * Qué se hizo en la OT y sus horas hombre: lo que decía la línea de tiempo antes de que la OT se viera sólo en esta tarjeta
+ * (SIM-FIC-1). Sin texto ni horas, nada.
+ */
+function WorkText({ row }: { row: LifeWorkOrders["rows"][number] }) {
+  if (!row.description && row.laborHours == null) return <span className="text-[var(--color-text-muted)]">—</span>
+  return (
+    <span className="block">
+      {row.description ? <span className="line-clamp-2 break-words" title={row.description}>{row.description}</span> : null}
+      {row.laborHours != null ? <span className="text-[var(--color-text-muted)]">{formatHours(row.laborHours)} hombre</span> : null}
+    </span>
+  )
+}
+
 function stayText(row: LifeWorkOrders["rows"][number]): string {
   return workshopDaysText(row.daysInWorkshop, { exited: row.workshopExitAt !== null })
 }
@@ -253,6 +267,7 @@ function EquipmentWorkOrdersSection({ workOrders, code, vehicleId, impact }: { w
                 description={workOrderTypeText(row)}
                 status={<MetaBadge meta={OT_STATE_META[row.status]} />}
               >
+                <ResponsiveDataListField label="Trabajo" className="col-span-2"><WorkText row={row} /></ResponsiveDataListField>
                 <ResponsiveDataListField label="Ingreso → salida" className="col-span-2">
                   <span className="font-mono tabular-nums">
                     {row.workshopEntryAt
@@ -276,6 +291,7 @@ function EquipmentWorkOrdersSection({ workOrders, code, vehicleId, impact }: { w
               <TableRow>
                 <TableHead>Folio</TableHead>
                 <TableHead>Tipo</TableHead>
+                <TableHead>Trabajo</TableHead>
                 <TableHead>Estado</TableHead>
                 <TableHead>Ingreso → salida</TableHead>
                 <TableHead>Días en taller</TableHead>
@@ -291,6 +307,7 @@ function EquipmentWorkOrdersSection({ workOrders, code, vehicleId, impact }: { w
                     </Link>
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-xs">{workOrderTypeText(row)}</TableCell>
+                  <TableCell className="min-w-48 max-w-80 text-xs"><WorkText row={row} /></TableCell>
                   <TableCell><MetaBadge meta={OT_STATE_META[row.status]} /></TableCell>
                   <TableCell className="whitespace-nowrap font-mono text-xs tabular-nums">
                     {row.workshopEntryAt

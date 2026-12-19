@@ -147,8 +147,10 @@ export function RecordDocument({ detail, logoSrc }: { detail: RecordDetail; logo
         <div className="sigs">
           <div className="sig">
             <div className="label">Mecánico</div>
-            {/* Cuándo se firmó y se recibió ya está en «Datos del registro»: aquí sólo quién (SIM-IMP-1). */}
+            {/* La constancia de firma se queda junto al nombre: el PDF se archiva como prueba de que firmó con su cuenta. La fecha
+                de firma y la de recepción ya están en «Datos del registro» (SIM-IMP-1). */}
             <div className="who">{detail.registeredByName}</div>
+            <div>Firmó con su cuenta de la plataforma.</div>
           </div>
           <div className="sig pending">
             <div className="label">Firma jefatura</div>

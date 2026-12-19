@@ -222,8 +222,8 @@ describe("PartsNoteDetailView: estado, historial y notas sin OT", () => {
       }),
     })
     const line = within(lineItems()[0]!)
-    // Sin insignia de etapa (SIM-NP-2): la cadena ya dice dónde está la línea.
-    expect(line.queryByText("En la faena")).toBeNull()
+    // La insignia dice lo que la cadena no: quedó libre en la faena, no reservada (SIM-NP-2 la había quitado).
+    expect(line.getByText("En la faena")).toBeTruthy()
     expect(line.queryByText("Reservado")).toBeNull()
     expect(expect(line.getByRole("list", { name: "Avance de la línea" }).textContent).toContain("Llegó 2/2")).toBeTruthy()
     expect(line.queryByText(/^Usado/)).toBeNull()

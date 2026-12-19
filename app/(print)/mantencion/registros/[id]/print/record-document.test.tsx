@@ -49,9 +49,10 @@ describe("PDF del registro firmado: sin datos repetidos (SIM-IMP-1)", () => {
     expect(labels()).toContain("Autoría")
   })
 
-  it("en «Firmas» sólo va el nombre del mecánico: las dos fechas ya están en «Datos del registro»", () => {
+  it("en «Firmas» va el mecánico y la constancia de que firmó con su cuenta; las dos fechas, sólo en «Datos del registro»", () => {
     render(<RecordDocument detail={detail()} logoSrc="/chome_logo.svg" />)
     expect(document.querySelector(".sig .who")!.textContent).toBe("Javier Roa")
+    expect(document.querySelector(".sig")!.textContent).toContain("Firmó con su cuenta de la plataforma.")
     expect(document.body.textContent).not.toContain("Firmado con su cuenta el")
     expect(document.body.textContent).not.toContain("Recibido en la plataforma el")
     // Ambas fechas siguen impresas una vez, como datos del registro.

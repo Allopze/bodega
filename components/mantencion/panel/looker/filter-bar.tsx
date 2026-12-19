@@ -111,10 +111,13 @@ export function LookerFilterBar({
   // elegidos) se ve en el control pero no se recuerda: si se recordara, el servidor leería la cookie en la petición que
   // quita ese clic (la cookie se reescribe después de renderizar) y la redirección sin `faena` dejaría fija una faena que
   // nadie eligió, de modo que un segundo clic nunca devolvería la vista completa.
+  // «Hoy» mira una sola faena y recorta la selección que trae la URL: no la recuerda al abrirse, porque pisaría la
+  // selección múltiple de las otras pestañas. Sólo recuerda la faena que se elige en su propio control (abajo).
   const chosenWorksiteKey = filters.worksiteIds.join(",")
   React.useEffect(() => {
+    if (isHoy) return
     rememberPanelFaena(chosenWorksiteKey ? chosenWorksiteKey.split(",") : [])
-  }, [chosenWorksiteKey])
+  }, [chosenWorksiteKey, isHoy])
 
   const worksiteOptions: MultiOption[] = options.worksites.map((site) => ({ value: site.id, label: worksiteLabel(site) }))
   const equipmentOptions: MultiOption[] = options.equipment.map((equipment) => ({
@@ -209,7 +212,10 @@ export function LookerFilterBar({
               className="w-56"
               options={worksiteOptions}
               value={worksiteValues[0] ?? ""}
-              onChange={(value) => setMulti("faena", value ? [value] : [])}
+              onChange={(value) => {
+                if (value) rememberPanelFaena([value])
+                setMulti("faena", value ? [value] : [])
+              }}
               placeholder={`Faena: ${worksiteAllLabel}`}
               clearLabel={worksiteAllLabel}
             />

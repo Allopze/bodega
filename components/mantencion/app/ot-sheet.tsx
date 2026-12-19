@@ -193,11 +193,19 @@ export function otNextStep(view: Pick<OtView, "flags" | "linked" | "unmarked">):
  * Lo que falta para la salida, en dos o tres palabras cada cosa («revisar 2 trabajos», «registrar el trabajo»). Va al pie
  * sólo cuando faltan dos o más: con una, el botón principal ya es esa cosa (SIM-APP-3).
  */
-export function missingToFinish(view: Pick<OtView, "flags" | "linked" | "unmarked">): string[] {
+export function missingToFinish(view: Pick<OtView, "flags" | "linked" | "unmarked"> & { ot: Pick<OtView["ot"], "actionType" | "closureRulesVersion" | "repair" | "maintenance" | "diagnosis" | "workPerformed" | "repairDescription"> }): string[] {
   if (!view.flags.canWork) return []
   const missing: string[] = []
   if (view.linked.length === 0) missing.push("registrar el trabajo")
   if (view.unmarked > 0) missing.push(`revisar ${plural(view.unmarked, "trabajo", "trabajos")}`)
+  // Lo que el servidor exige a una correctiva de reglas v1 (`closure-rules.ts`): el diagnóstico y el trabajo se escriben en la
+  // salida; la falla reportada la completa la jefatura. Se dicen aquí para que la lista no parezca completa sin ellos.
+  if (closureTextRequired(view.ot)) {
+    const texts = closureTextErrors({ diagnosis: view.ot.diagnosis ?? "", workPerformed: view.ot.workPerformed ?? "", required: true })
+    if (texts.diagnosis) missing.push("el diagnóstico")
+    if (texts.workPerformed) missing.push("el trabajo realizado")
+    if (reportedFailureMissing(view.ot)) missing.push("la falla reportada (la completa tu jefatura)")
+  }
   return missing
 }
 
