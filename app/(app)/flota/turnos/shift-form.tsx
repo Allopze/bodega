@@ -71,7 +71,7 @@ export function ShiftForm({
   const [operatorId, setOperatorId] = React.useState(editing?.operatorWorkerId ?? "")
   const [notes, setNotes] = React.useState(editing?.notes ?? "")
   const [touched, setTouched] = React.useState(false)
-  const { pending, message, run } = useOperation()
+  const { pending, justSucceeded, message, run } = useOperation()
 
   const vehicleOptions = React.useMemo<ComboboxOption[]>(() => {
     const options = vehicles.map((vehicle) => (
@@ -128,11 +128,12 @@ export function ShiftForm({
       () => (editing ? updateShiftAction(editing.id, input) : createShiftAction(input)),
       () => {
         if (editing) {
+          // Al terminar la edición el formulario se desmonta (`key` por turno): el aviso va a toast.
           toast.success("Turno actualizado.")
           onEditDone()
           return
         }
-        toast.success("Turno registrado.")
+        // El formulario sigue a la vista, así que «Guardar turno» confirma con el check, sin toast.
         // Captura repetida: se conservan equipo y turno; operador y observación son de cada turno.
         setOperatorId("")
         setNotes("")
@@ -184,7 +185,7 @@ export function ShiftForm({
         {message && <p role="alert" className="text-sm text-[var(--color-danger-ink)]">{message}</p>}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {editing && <Button type="button" variant="secondary" onClick={onEditDone} disabled={pending}>Cancelar</Button>}
-          <Button type="submit" loading={pending}>{editing ? "Guardar cambios" : "Guardar turno"}</Button>
+          <Button type="submit" loading={pending} done={justSucceeded}>{editing ? "Guardar cambios" : "Guardar turno"}</Button>
         </div>
       </form>
     </section>

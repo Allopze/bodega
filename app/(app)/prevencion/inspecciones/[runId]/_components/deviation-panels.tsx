@@ -237,6 +237,8 @@ export function ParticipantsPanel({ runId, participants, editable, initialRows, 
             type="button"
             size="sm"
             loading={operation.pending}
+            // La persona se queda en el panel: el check del botón confirma el guardado, sin toast.
+            done={operation.justSucceeded}
             disabled={rows.length === 0 || rows.some((row) => row.name.trim().length < 2 || row.position.trim().length < 2)}
             onClick={() => {
               const sent = rows
@@ -246,7 +248,6 @@ export function ParticipantsPanel({ runId, participants, editable, initialRows, 
                 const sentKey = participantsKey(sent)
                 setSavedKey(sentKey)
                 onRowsChange?.(rowsRef.current, participantsKey(rowsRef.current) !== sentKey)
-                toast.success("Participantes guardados.")
               })
             }}
           >

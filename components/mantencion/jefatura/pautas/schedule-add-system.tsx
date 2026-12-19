@@ -16,13 +16,14 @@ import { useScheduleEdit } from "./use-schedule-edit"
 export function ScheduleAddSystem({ scheduleId, systems }: { scheduleId: string; systems: string[] }) {
   const [system, setSystem] = React.useState("")
   const [item, setItem] = React.useState("")
-  const { pending, edit } = useScheduleEdit()
+  const { pending, justSucceeded, edit } = useScheduleEdit()
 
   function submit() {
     if (!system.trim() || !item.trim()) { toast.error("Escribe el nombre del sistema y su primer ítem."); return }
     edit(
       () => addScheduleItemAction({ scheduleId, groupName: system, name: item }),
-      (outcome) => { setSystem(""); setItem(""); toast.success(outcome.message ?? "Sistema agregado.") },
+      // El formulario sigue a la vista y la matriz muestra el sistema nuevo: el aviso es el check del botón.
+      () => { setSystem(""); setItem("") },
     )
   }
 
@@ -36,7 +37,7 @@ export function ScheduleAddSystem({ scheduleId, systems }: { scheduleId: string;
       <Field label="Primer ítem del sistema" htmlFor="schedule-new-system-item" className="w-72 max-w-full">
         <Input id="schedule-new-system-item" value={item} maxLength={120} autoComplete="off" placeholder="Ej: Revisar estado de la pintura" onChange={(event) => setItem(event.target.value)} />
       </Field>
-      <Button type="submit" variant="secondary" loading={pending}>Agregar sistema a la pauta</Button>
+      <Button type="submit" variant="secondary" loading={pending} done={justSucceeded} doneLabel="Agregado">Agregar sistema a la pauta</Button>
     </form>
   )
 }

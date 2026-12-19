@@ -36,7 +36,10 @@ export function ScheduleIntervalsCard({ scheduleId, unit, intervals, equipmentCo
   const [text, setText] = React.useState("")
   const [target, setTarget] = React.useState<EditorInterval | null>(null)
   const [confirmOpen, setConfirmOpen] = React.useState(false)
-  const { pending, edit } = useScheduleEdit()
+  const { pending: editPending, edit } = useScheduleEdit()
+  // «Agregar intervalo» lleva su propia instancia: el check de «Agregado» es sólo suyo, no de quitar ni de dar por revisadas.
+  const adding = useScheduleEdit()
+  const pending = editPending || adding.pending
   const listRef = React.useRef<HTMLUListElement>(null)
   // Dónde vuelve el foco al cerrar el diálogo: al botón que lo abrió, o a la lista si ese intervalo ya no existe.
   const returnFocusRef = React.useRef<HTMLElement | null>(null)
@@ -47,7 +50,8 @@ export function ScheduleIntervalsCard({ scheduleId, unit, intervals, equipmentCo
   function add() {
     const value = Number(text.replace(/\./g, "").trim())
     if (!Number.isInteger(value) || value <= 0) { toast.error("Escribe un número entero mayor que 0."); return }
-    edit(() => addScheduleIntervalAction({ scheduleId, value }), (outcome) => { setText(""); toast.success(outcome.message ?? "Intervalo agregado.") })
+    // El campo sigue a la vista y la ficha del intervalo aparece arriba: el aviso es el check del botón, no un toast.
+    adding.edit(() => addScheduleIntervalAction({ scheduleId, value }), () => setText(""))
   }
 
   function askToRemove(interval: EditorInterval, trigger: HTMLElement) {
@@ -133,7 +137,7 @@ export function ScheduleIntervalsCard({ scheduleId, unit, intervals, equipmentCo
         <Field label={`Nuevo intervalo (${unit})`} htmlFor="schedule-new-interval" className="w-40">
           <Input id="schedule-new-interval" inputMode="numeric" className="font-mono" autoComplete="off" value={text} onChange={(event) => setText(event.target.value.replace(/[^\d.]/g, ""))} />
         </Field>
-        <Button type="submit" variant="secondary" loading={pending} disabled={!text.trim()}>Agregar intervalo</Button>
+        <Button type="submit" variant="secondary" loading={pending} disabled={!text.trim() && !adding.justSucceeded} done={adding.justSucceeded} doneLabel="Agregado">Agregar intervalo</Button>
         {toReview.length > 0 && (
           <Button
             type="button"

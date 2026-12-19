@@ -15,6 +15,7 @@ import { Combobox, type ComboboxOption } from "@/components/ui/combobox"
 import { Field } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useOperation } from "@/lib/hooks/use-operation"
+import { toast } from "@/lib/toast"
 import { setPdtpActivityDocumentRequirementsAction } from "../../actions"
 
 type Requirement = {
@@ -41,7 +42,7 @@ export function DocumentRequirementsPanel({
   editable: boolean
 }) {
   const router = useRouter()
-  const operation = useOperation({ feedback: "toast", onSuccess: () => router.refresh() })
+  const operation = useOperation()
   const [rows, setRows] = React.useState<Requirement[]>(requirements)
   const [adding, setAdding] = React.useState("")
   React.useEffect(() => setRows(requirements), [requirements])
@@ -75,7 +76,12 @@ export function DocumentRequirementsPanel({
     setAdding("")
   }
   function save() {
-    operation.run(() => setPdtpActivityDocumentRequirementsAction({ programId, activityId: activity.id, requirements: rows }))
+    // La persona se queda en la carpeta: el éxito es el check del botón; sólo el error va a toast.
+    operation.run(
+      () => setPdtpActivityDocumentRequirementsAction({ programId, activityId: activity.id, requirements: rows }),
+      () => router.refresh(),
+      (result) => toast.error(result.message ?? "No se pudo guardar la carpeta."),
+    )
   }
 
   return (
@@ -90,7 +96,7 @@ export function DocumentRequirementsPanel({
           </p>
         </div>
         {editable && (
-          <Button size="sm" onClick={save} loading={operation.pending} disabled={!dirty}>Guardar carpeta</Button>
+          <Button size="sm" onClick={save} loading={operation.pending} disabled={!dirty && !operation.justSucceeded} done={operation.justSucceeded}>Guardar carpeta</Button>
         )}
       </div>
 

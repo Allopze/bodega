@@ -2,6 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ShiftForm } from "./shift-form"
+import { currentAnnouncement } from "@/lib/a11y/announce"
+import { toast } from "@/lib/toast"
 
 const actions = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn() }))
 vi.mock("./actions", () => ({ createShiftAction: actions.create, updateShiftAction: actions.update }))
@@ -29,7 +31,10 @@ function choose(name: string, option: string) {
 }
 
 beforeEach(() => { vi.clearAllMocks() })
-afterEach(() => { cleanup() })
+afterEach(() => {
+  cleanup()
+  document.getElementById("chome-live-announcer")?.remove()
+})
 
 describe("ShiftForm", () => {
   it("elegir «Noche 22–06» deja Inicio en 22:00 y Fin en 06:00", () => {
@@ -83,6 +88,9 @@ describe("ShiftForm", () => {
     expect(actions.create).toHaveBeenCalledWith({
       vehicleId: "veh-1", shiftDate: "2026-11-19", startHour: 22, endHour: 6, operatorWorkerId: "wrk-1", notes: "",
     })
+    // El formulario sigue a la vista (captura repetida): el aviso es el check del botón, sin toast.
+    await waitFor(() => expect(currentAnnouncement()).toBe("Guardado"))
+    expect(toast.success).not.toHaveBeenCalled()
   })
 
   it("al editar parte con los valores del turno y guarda con su id", async () => {
@@ -100,5 +108,7 @@ describe("ShiftForm", () => {
     await waitFor(() => expect(actions.update).toHaveBeenCalledTimes(1))
     expect(actions.update).toHaveBeenCalledWith("s-9", expect.objectContaining({ vehicleId: "veh-1", startHour: 6, endHour: 14 }))
     await waitFor(() => expect(onEditDone).toHaveBeenCalled())
+    // Al editar el formulario se desmonta al terminar: ahí el aviso sigue siendo un toast.
+    expect(toast.success).toHaveBeenCalledWith("Turno actualizado.")
   })
 })

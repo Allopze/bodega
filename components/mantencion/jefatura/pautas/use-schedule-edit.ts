@@ -12,7 +12,9 @@ export type EditOutcome<T = unknown> =
  * Una edición de pauta con el mismo contrato para todo el editor: corre la
  * acción, avisa el resultado con un toast y deja `pending` para marcar la
  * pantalla como ocupada. Los errores se muestran siempre; el éxito lo comunica
- * quien llama (a veces con «Deshacer»).
+ * quien llama (a veces con «Deshacer»), o con el check del botón (`justSucceeded`)
+ * cuando el botón sigue ahí. `justSucceeded` es de la instancia: un botón que lo
+ * muestre necesita su propia llamada a `useScheduleEdit`.
  */
 export function useScheduleEdit() {
   const op = useOperation()
@@ -35,7 +37,7 @@ export function useScheduleEdit() {
     )
   }
 
-  return { pending: op.pending, edit }
+  return { pending: op.pending, justSucceeded: op.justSucceeded, edit }
 }
 
 /** Aviso con «Deshacer» (regla 15: quitar es inactivar, así que deshacer lo restituye). */

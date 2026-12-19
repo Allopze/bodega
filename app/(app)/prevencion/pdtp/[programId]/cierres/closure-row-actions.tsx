@@ -14,6 +14,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
+import { useOperation } from "@/lib/hooks/use-operation"
+import { toast } from "@/lib/toast"
 import { distributePdtpPeriodClosureAction, reopenPdtpPeriodAction } from "../../actions"
 import { signPdtpPeriodClosureAsExpertAction } from "./actions"
 
@@ -23,7 +25,7 @@ import { signPdtpPeriodClosureAsExpertAction } from "./actions"
  * foto no la reciba dos veces.
  */
 export function PdtpClosureResendButton({ closureId, highlight = false }: { closureId: string; highlight?: boolean }) {
-  const [pending, startTransition] = React.useTransition()
+  const operation = useOperation()
 
   return (
     <Button
@@ -32,13 +34,15 @@ export function PdtpClosureResendButton({ closureId, highlight = false }: { clos
       // PRG-06: cuando el aviso no llegó a nadie, «Reenviar» es la acción que sigue.
       variant={highlight ? "primary" : "ghost"}
       className="min-h-11 sm:min-h-0"
-      disabled={pending}
-      onClick={() => startTransition(async () => {
-        const { toast } = await import("@/lib/toast")
-        const result = await distributePdtpPeriodClosureAction({ closureId })
-        if (result.ok) toast.success("Aviso enviado.")
-        else toast.error(result.message ?? "No se pudo enviar el aviso.")
-      })}
+      loading={operation.pending}
+      // El botón sigue ahí tras enviar: el check lo confirma y no hace falta un toast.
+      done={operation.justSucceeded}
+      doneLabel="Enviado"
+      onClick={() => operation.run(
+        () => distributePdtpPeriodClosureAction({ closureId }),
+        () => {},
+        (result) => toast.error(result.message ?? "No se pudo enviar el aviso."),
+      )}
     >
       <ArrowsClockwise size={14} className="mr-1" />
       Reenviar

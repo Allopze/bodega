@@ -23,7 +23,8 @@ export function PtsEquipmentCard({ documentId, vehicleId, currentLabel, options,
   canManage: boolean
 }) {
   const router = useRouter()
-  const operation = useOperation({ feedback: "toast", onSuccess: () => router.refresh() })
+  // El error se dice junto al botón (`OperationMessage`); el éxito es el check del propio botón.
+  const operation = useOperation()
   const [value, setValue] = React.useState(vehicleId ?? "")
   const selectOptions = React.useMemo(() => {
     const base = options.map((option) => ({ value: option.id, label: option.label }))
@@ -45,8 +46,9 @@ export function PtsEquipmentCard({ documentId, vehicleId, currentLabel, options,
           <Button
             type="button"
             className="min-h-11 sm:min-h-0"
-            disabled={operation.pending || value === (vehicleId ?? "")}
-            onClick={() => operation.run(() => setPtsEquipmentAction({ documentId, vehicleId: value || null }))}
+            disabled={operation.pending || (value === (vehicleId ?? "") && !operation.justSucceeded)}
+            done={operation.justSucceeded}
+            onClick={() => operation.run(() => setPtsEquipmentAction({ documentId, vehicleId: value || null }), () => router.refresh())}
           >
             Guardar equipo
           </Button>
