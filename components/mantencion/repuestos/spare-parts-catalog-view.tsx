@@ -248,7 +248,7 @@ export function SparePartsCatalogView({ rows, counts, tab, units }: SparePartsCa
         />
       )}
 
-      <SparePartFormSheet key={formKey} open={formOpen} onClose={() => setFormOpen(false)} units={units} />
+      <SparePartFormSheet key={formKey} open={formOpen} onClose={() => setFormOpen(false)} units={units} highlightSaved />
     </>
   )
 }

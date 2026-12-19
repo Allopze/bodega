@@ -5,6 +5,7 @@ import {
   HIGHLIGHT_ATTR,
   HIGHLIGHT_PARAM,
   clearHighlightParam,
+  currentUrlWithHighlight,
   markHighlighted,
   readHighlightId,
   withHighlight,
@@ -57,6 +58,18 @@ describe("withoutHighlight", () => {
 
   it("sin el parámetro no cambia nada", () => {
     expect(withoutHighlight("/x?a=1#h")).toBe("/x?a=1#h")
+  })
+})
+
+describe("currentUrlWithHighlight", () => {
+  it("agrega `resaltar` a la URL que se está viendo, con sus filtros y su hash", () => {
+    window.history.replaceState(null, "", "/admin/faenas?estado=activa&q=sur#lista")
+    expect(currentUrlWithHighlight("ws-9")).toBe("/admin/faenas?estado=activa&q=sur&resaltar=ws-9#lista")
+  })
+
+  it("reemplaza un `resaltar` que la URL ya traía", () => {
+    window.history.replaceState(null, "", "/admin/faenas?resaltar=ws-1")
+    expect(currentUrlWithHighlight("ws-2")).toBe("/admin/faenas?resaltar=ws-2")
   })
 })
 

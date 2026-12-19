@@ -48,6 +48,16 @@ export function withHighlight(url: string, id: string): string {
   return `${path}?${pairs.join("&")}${hash}`
 }
 
+/**
+ * La URL que se está viendo (ruta, query y hash) con `?resaltar=<id>`: para el diálogo o la hoja de
+ * alta o edición que se cierra sobre la misma lista (`useHighlightSaved`). Conserva los filtros y la
+ * página de la lista. Sólo en el cliente, desde un manejador de evento o un efecto.
+ */
+export function currentUrlWithHighlight(id: string): string {
+  const { pathname, search, hash } = window.location
+  return withHighlight(`${pathname}${search}${hash}`, id)
+}
+
 /** `url` sin el parámetro `resaltar`; si era lo único de la query, sin `?`. */
 export function withoutHighlight(url: string): string {
   const { path, query, hash } = splitUrl(url)

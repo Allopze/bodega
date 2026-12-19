@@ -40,6 +40,7 @@ export function WorksiteForm({ open, onClose, editWorksite }: WorksiteFormProps)
       description={isEdit ? `Modificar ${editWorksite.name}` : "Registra una nueva faena"}
       create={createWorksite}
       update={updateWorksite}
+      highlightSaved
       submitLabel={isEdit ? "Guardar cambios" : "Crear faena"}
       successMessage={isEdit ? "Faena actualizada" : "Faena creada"}
     >

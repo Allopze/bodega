@@ -115,7 +115,7 @@ export async function registerWorkerDeliveryAction(
       return [] as string[]
     })
 
-    const { replayed } = await registerWorkerStockDeliveryOnce({
+    const { deliveryId, replayed } = await registerWorkerStockDeliveryOnce({
       sourceWorksiteId,
       workerId,
       deliveredAt,
@@ -151,7 +151,7 @@ export async function registerWorkerDeliveryAction(
       // Nada se movió: el comprobante que el reintento volvió a subir sobra.
       if (proofResult.absolutePath) await fs.unlink(proofResult.absolutePath).catch(() => undefined)
       revalidateOperationalViews(["/entregas", "/bodega", "/seguimiento", "/solicitudes"], { worksiteId: sourceWorksiteId })
-      return { ok: true, message: "Esta entrega ya estaba registrada: no se descontó el stock de nuevo." }
+      return { ok: true, message: "Esta entrega ya estaba registrada: no se descontó el stock de nuevo.", data: { id: deliveryId } }
     }
 
     // PER-T01: la entrega sólo mueve stock y solicitudes de esta faena. Declarar
@@ -165,6 +165,7 @@ export async function registerWorkerDeliveryAction(
     return {
       ok: true,
       message: notices.length > 0 ? `${registered}. ${notices.join(" ")}` : registered,
+      data: { id: deliveryId },
     }
   } catch (e) {
     if (proofResult.absolutePath) {

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { useHighlightSaved } from "@/lib/hooks/use-highlight-saved"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { CATALOG_LABELS, CATALOG_NAME_MAX } from "@/lib/mantencion/catalog-labels"
 import type { MantCatalogKey } from "@/lib/services/mantencion/catalogs"
@@ -52,6 +53,7 @@ function EntryForm({ catalog, state, onClose }: { catalog: MantCatalogKey; state
   const labels = CATALOG_LABELS[catalog]
   const [name, setName] = React.useState(state.mode === "rename" ? state.name : "")
   const op = useOperation()
+  const highlight = useHighlightSaved()
   const renaming = state.mode === "rename"
 
   function submit(event: React.FormEvent) {
@@ -63,6 +65,8 @@ function EntryForm({ catalog, state, onClose }: { catalog: MantCatalogKey; state
       (result) => {
         toast.success(result.message ?? "Cambio registrado")
         onClose()
+        // «Aquí quedó»: la entrada creada (o reactivada) o renombrada, en la tabla del catálogo.
+        highlight(state.mode === "rename" ? state.id : result.data?.id)
       },
     )
   }

@@ -22,6 +22,7 @@ import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { toast } from "@/lib/toast"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { runFormAction } from "@/lib/hooks/use-form-action"
+import { useHighlightSaved } from "@/lib/hooks/use-highlight-saved"
 import { permissionModuleLabel, permissionModuleTitle } from "@/components/admin/permission-module-labels"
 import { diffPermissions, permissionDiffNeedsConfirmation, summarizePermissionDiff } from "./permission-diff"
 import { saveRoleAction } from "./actions"
@@ -96,6 +97,7 @@ export function RoleForm({ open, onClose, editRole, groupedPermissions, permissi
       return next
     })
   }
+  const highlight = useHighlightSaved()
   const [state, formAction] = useActionState<ActionState, FormData>(
     async (prev, formData) => {
       formData.set("permissionIds", Array.from(selected).join(","))
@@ -103,6 +105,7 @@ export function RoleForm({ open, onClose, editRole, groupedPermissions, permissi
       if (result.ok) {
         toast.success(result.message ?? (isEdit ? "Rol actualizado" : "Rol creado"))
         onClose()
+        highlight(result.data?.id)
       } else if (result.message && !result.fieldErrors) {
         toast.error(result.message)
       }

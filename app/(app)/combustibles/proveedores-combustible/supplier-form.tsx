@@ -51,6 +51,7 @@ export function FuelSupplierForm({
       description="La identidad comercial se comparte con el maestro general de proveedores."
       create={createFuelSupplierAction}
       update={updateFuelSupplierAction}
+      highlightSaved
       submitLabel={isEdit ? "Guardar cambios" : "Crear proveedor"}
       successMessage={isEdit ? "Proveedor actualizado" : "Proveedor creado"}
       hiddenFields={<input type="hidden" name="supplierId" value={selectedSupplierId} />}

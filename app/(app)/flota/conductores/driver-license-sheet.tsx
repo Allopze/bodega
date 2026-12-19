@@ -24,6 +24,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { expiryState } from "@/lib/expiry"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { useOperation } from "@/lib/hooks/use-operation"
+import { useHighlightSaved } from "@/lib/hooks/use-highlight-saved"
 import type { DriverCandidate, DriverLicenseRecord, DriverRosterRow } from "@/lib/services/driver-licenses-contract"
 import { toast } from "@/lib/toast"
 import { addMonths } from "@/lib/utils"
@@ -167,11 +168,14 @@ function DriverLicenseForm({
     [candidates],
   )
 
+  const highlight = useHighlightSaved()
   const [state, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
     const result = await saveDriverLicenseAction(prev, formData)
     if (result.ok) {
       toast.success(result.message ?? "Licencia guardada")
       onClose()
+      // «Aquí quedó»: la fila del conductor es la que cambió (la clave de la tabla es el id del trabajador).
+      highlight(result.data?.workerId)
     }
     return result
   }, INITIAL_STATE)

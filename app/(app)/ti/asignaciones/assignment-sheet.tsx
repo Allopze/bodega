@@ -3,6 +3,7 @@
 import * as React from "react"
 import { toast } from "@/lib/toast"
 import { useFormAction } from "@/lib/hooks/use-form-action"
+import { useHighlightSaved } from "@/lib/hooks/use-highlight-saved"
 import { keptValues } from "@/lib/validation/action-values"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import {
@@ -35,6 +36,8 @@ interface AssignmentSheetProps {
   workers: { id: string; name: string; lastName: string }[]
   worksites: { id: string; name: string }[]
   assets?: { id: string; code: string; status: string; typeName: string }[]
+  /** «Aquí quedó»: la entrega nueva se resalta en la lista sobre la que se cierra la hoja (no en la ficha del activo). */
+  highlightSaved?: boolean
 }
 
 const ALL = "_all"
@@ -54,6 +57,7 @@ export function AssignmentCta({
       workers={workers}
       worksites={worksites}
       assets={assets}
+      highlightSaved
     />
   )
 }
@@ -86,11 +90,12 @@ export function AssignmentSheet({ trigger, open: openProp, onOpenChange, ...form
   )
 }
 
-function AssignmentForm({ assetId, workers, worksites, assets = [], evidence, onCancel, onDone }: Omit<AssignmentSheetProps, "trigger" | "open" | "onOpenChange"> & {
+function AssignmentForm({ assetId, workers, worksites, assets = [], highlightSaved = false, evidence, onCancel, onDone }: Omit<AssignmentSheetProps, "trigger" | "open" | "onOpenChange"> & {
   evidence: EvidencePhotosController
   onCancel: () => void
   onDone: () => void
 }) {
+  const highlight = useHighlightSaved()
   const [selectedAsset, setSelectedAsset] = React.useState(assetId ?? "")
   const [kind, setKind] = React.useState("delivery")
   // La hora por defecto es la de apertura: el formulario se monta al abrir la hoja.
@@ -107,6 +112,7 @@ function AssignmentForm({ assetId, workers, worksites, assets = [], evidence, on
       toast.success(result.message ?? "Entrega registrada")
       evidence.releaseAfterSubmit()
       onDone()
+      if (highlightSaved) highlight(result.data?.assignmentId)
     } else if (result.message && !result.fieldErrors) {
       toast.error(result.message)
     }

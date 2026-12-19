@@ -76,7 +76,8 @@ describe("createSparePartAction", () => {
   it("crea dentro de una transacción, a nombre de quien la pide, y revalida la lista", async () => {
     createSparePartTx.mockResolvedValue({ id: "rep-7", sku: "RPT-007" })
     const result = await createSparePartAction({ ok: false }, form(VALID))
-    expect(result).toEqual({ ok: true, message: "Repuesto RPT-007 creado" })
+    // El id vuelve para que la lista resalte la fila nueva («Aquí quedó»).
+    expect(result).toEqual({ ok: true, message: "Repuesto RPT-007 creado", data: { id: "rep-7" } })
     expect(createSparePartTx).toHaveBeenCalledWith(TX, {
       name: "Filtro de aceite", partNumber: "1R-0750", partBrand: "Caterpillar", unitOfMeasure: "unidad", notes: null, referencePrice: 18990, createdByUserId: "u-jefe",
     })

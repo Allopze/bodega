@@ -60,7 +60,7 @@ export async function createSupplier(_prev: ActionState, formData: FormData): Pr
   await recordAudit({ userId: session.user.id, userEmail: session.user.email ?? undefined, action: "create", entityType: "supplier", entityId: id, newState: { name: d.name, rut: d.rut } })
 
   revalidatePath(REVALIDATE)
-  return { ok: true, message: `Proveedor ${d.name} creado` }
+  return { ok: true, message: `Proveedor ${d.name} creado`, data: { id } }
 }
 
 export async function updateSupplier(_prev: ActionState, formData: FormData): Promise<ActionState> {

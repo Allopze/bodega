@@ -628,7 +628,7 @@ siguen con su propio tope (§ Gráficos › Movimiento).
 | `useActiveIndicator` | `lib/hooks/use-active-indicator.ts` | `Tabs` y `SegmentedControl variant="segmented"`. `StageTabs` y las `pills` no (borde por tono; pastillas con superficie propia). |
 | `<details>` animado | `globals.css` (`::details-content`) | Un `<details>` con un menú `absolute` dentro lleva `data-no-motion` (el alto animado lo recortaría). |
 | Aparición de errores y avisos | `[data-field-error]`, `[data-callout]` | Sólo lo montado después de hidratar (`:root[data-motion-ready]`). |
-| Resaltado de fila | `withHighlight(url, id)` de `lib/navigation/highlight-param.ts` | `DataTable` lo lee de `?resaltar=`, marca la fila y limpia la URL sin `router.refresh`. |
+| Resaltado de fila | `withHighlight(url, id)` de `lib/navigation/highlight-param.ts`; `useHighlightSaved()` de `lib/hooks/use-highlight-saved.ts` | `DataTable` lo lee de `?resaltar=`, marca la fila y limpia la URL sin `router.refresh`. Un redirect de servidor usa `withHighlight`; el diálogo u hoja de alta o edición que se cierra sobre la misma lista llama `useHighlightSaved()(id)` tras el toast (`CatalogFormSheet`: prop `highlightSaved`) y no encadena `router.refresh()`. Sólo si la lista es un `DataTable` con clave de fila = ese id; si el flujo termina en la ficha, no aplica. |
 | `useListMotion()` | `lib/hooks/use-list-motion.ts` | Único acceso a AutoAnimate (140 ms; la entrada dura ×1,5). Va en el padre directo de hijos con `key` estable. Si el contenedor sólo se monta con `length > 0`, la primera entrada y la última salida no animan: déjalo montado y ocúltalo vacío con `empty:hidden` (en un padre flex o con el margen en el propio contenedor, para que lo oculto no deje hueco). |
 
 ### Movimiento reducido

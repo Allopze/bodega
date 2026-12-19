@@ -83,6 +83,8 @@ export function EmergencyScenarioTypeCatalog({ rows }: { rows: EmergencyScenario
         caption="Catálogo de escenarios de emergencia"
         columns={COLUMNS}
         rows={tableRows}
+        // Esta tabla no tiene `id`: la clave del tipo es su `code` (lo que devuelve el alta y lleva `?resaltar=`).
+        getRowKey={(row) => row.code}
         searchKeys={["label", "obligationLabel", "statusLabel"]}
         pageSize={25}
         emptyTitle="Sin tipos de escenario"

@@ -148,13 +148,15 @@ interface SparePartFormSheetProps {
   part?: SparePartFormValues | null
   /** Unidades activas del catálogo de unidades. */
   units: readonly SparePartUnitOption[]
+  /** «Aquí quedó»: sólo desde la lista del catálogo; desde la ficha del repuesto no hay fila que resaltar. */
+  highlightSaved?: boolean
 }
 
 /**
  * Alta y edición de un repuesto de catálogo, en el Sheet compartido de los catálogos (`CatalogFormSheet`).
  * Quien lo monta se encarga del `key` por repuesto, para que un Sheet cerrado no herede lo escrito en otro.
  */
-export function SparePartFormSheet({ open, onClose, part = null, units }: SparePartFormSheetProps) {
+export function SparePartFormSheet({ open, onClose, part = null, units, highlightSaved = false }: SparePartFormSheetProps) {
   const isEdit = part !== null
   return (
     <CatalogFormSheet
@@ -171,6 +173,7 @@ export function SparePartFormSheet({ open, onClose, part = null, units }: SpareP
       submitLabel={isEdit ? "Guardar cambios" : "Crear repuesto"}
       submittingLabel={isEdit ? "Guardando…" : "Creando…"}
       successMessage={isEdit ? "Repuesto actualizado" : "Repuesto creado"}
+      highlightSaved={highlightSaved}
     >
       {(state) => <SparePartFields state={state} part={part} units={units} />}
     </CatalogFormSheet>
