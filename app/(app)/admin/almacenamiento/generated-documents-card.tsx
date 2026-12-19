@@ -4,7 +4,7 @@
  * Documentos generados en Cloudreve: encendido, carpeta, orden de carpetas y
  * lo que quedó pendiente o falló, con su reintento.
  */
-import { useActionState, useState } from "react"
+import { useEffect, useState } from "react"
 import { FolderSimple, WarningCircle } from "@phosphor-icons/react/dist/ssr"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
@@ -13,7 +13,6 @@ import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { INITIAL_STATE } from "@/lib/form-state"
-import type { ActionState } from "@/lib/validation/masters"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
 import { formatDateTime } from "@/lib/utils"
@@ -32,7 +31,7 @@ import {
   saveGeneratedArchiveSettingsAction,
   testGeneratedArchiveFolderAction,
 } from "./actions"
-import { runFormAction } from "@/lib/hooks/use-form-action"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 
 export interface GeneratedDocumentsCardProps {
   settings: {
@@ -94,14 +93,11 @@ function QueueItem({ row }: { row: GeneratedArchiveQueueRow }) {
 }
 
 export function GeneratedDocumentsCard({ settings, credentialsConfigured, overview }: GeneratedDocumentsCardProps) {
-  // El aviso sale dentro de la acción, donde se conoce el resultado (el mismo
-  // patrón de `admin/desviaciones/deviation-form.tsx`).
-  const [, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
-    const result = await runFormAction(saveGeneratedArchiveSettingsAction, prev, formData)
-    if (result.ok) toast.success(result.message ?? "Configuración guardada")
-    else if (result.message) toast.error(result.message)
-    return result
-  }, INITIAL_STATE)
+  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
+  const [state, formAction, , , justSucceeded] = useFormAction(saveGeneratedArchiveSettingsAction, { initialState: INITIAL_STATE })
+  useEffect(() => {
+    if (!state.ok && state.message) toast.error(state.message)
+  }, [state])
   const [layout, setLayout] = useState<GeneratedArchiveLayout>(settings.layout)
   const probe = useOperation({ feedback: "toast" })
   const canEnable = settings.envEnabled && credentialsConfigured
@@ -196,7 +192,7 @@ export function GeneratedDocumentsCard({ settings, credentialsConfigured, overvi
           <Button type="button" variant="secondary" onClick={() => probe.run(testGeneratedArchiveFolderAction)} disabled={probe.pending}>
             {probe.pending ? "Probando…" : "Probar carpeta"}
           </Button>
-          <SubmitButton label="Guardar" loadingLabel="Guardando…" variant="primary" />
+          <SubmitButton label="Guardar" loadingLabel="Guardando…" variant="primary" done={justSucceeded} />
         </div>
       </form>
 

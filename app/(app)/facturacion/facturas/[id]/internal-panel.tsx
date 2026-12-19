@@ -2,10 +2,10 @@
 
 import { useState, useTransition } from "react"
 import { DatePicker } from "@/components/ui/date-picker"
-import { buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
-import { cn } from "@/lib/utils"
 import { useRouter } from "next/navigation"
+import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
 import { formatPeriodOption, recentPeriods } from "@/components/ui/period-picker"
 import { OptionSelect } from "@/components/ui/option-select"
@@ -54,7 +54,12 @@ export function InvoiceInternalPanel({
   links: { id: string; status: string; label: string }[]
 }) {
   const router = useRouter()
-  const [isPending, startTransition] = useTransition()
+  const [rowPending, startTransition] = useTransition()
+  // Los dos formularios se quedan en la misma vista: su resultado lo dice el check de su botón. Cada uno
+  // lleva su propia operación para que el check salga sólo en el que se envió.
+  const linkOperation = useOperation()
+  const dataOperation = useOperation()
+  const isPending = rowPending || linkOperation.pending || dataOperation.pending
   const [clientId, setClientId] = useState("")
   // ConfirmDialog en vez de confirm() nativo (misma sustitución que el resto
   // de facturación): el nativo no se puede estilizar, traducir ni probar.
@@ -66,6 +71,7 @@ export function InvoiceInternalPanel({
     ? contracts.filter((contract) => contract.clientId === clientId)
     : contracts
 
+  // Confirmar o descartar un vínculo: la fila cambia o desaparece, así que el aviso es un toast.
   function run(action: () => Promise<{ ok: boolean; message: string }>) {
     startTransition(async () => {
       const result = await action()
@@ -76,6 +82,10 @@ export function InvoiceInternalPanel({
         toast.error(result.message)
       }
     })
+  }
+
+  function submitForm(operation: ReturnType<typeof useOperation>, action: () => Promise<{ ok: boolean; message: string }>) {
+    operation.run(action, () => router.refresh(), (result) => toast.error(result.message ?? "No se pudo guardar"))
   }
 
   return (
@@ -135,7 +145,7 @@ export function InvoiceInternalPanel({
           const contractId = String(formData.get("contractId") ?? "")
           const servicePeriod = String(formData.get("servicePeriod") ?? "")
           const clientPoNumber = String(formData.get("clientPoNumber") ?? "")
-          run(() => linkInvoiceAction({
+          submitForm(linkOperation, () => linkInvoiceAction({
             invoiceId,
             clientId: clientId || null,
             contractId: contractId || null,
@@ -192,9 +202,9 @@ export function InvoiceInternalPanel({
           <Input type="text" name="clientPoNumber" maxLength={120} placeholder="Número entregado por el cliente" />
         </Field>
 
-        <button type="submit" disabled={isPending} className={cn(buttonVariants(), "w-full")}>
+        <Button type="submit" disabled={isPending} loading={linkOperation.pending} done={linkOperation.justSucceeded} doneLabel="Agregado" className="w-full">
           Agregar vínculo
-        </button>
+        </Button>
       </form>
       </details>
 
@@ -203,7 +213,7 @@ export function InvoiceInternalPanel({
         className="space-y-2 pt-3"
         action={(formData) => {
           const newDueDate = String(formData.get("dueDate") ?? "")
-          run(() => updateInvoiceInternalDataAction({
+          submitForm(dataOperation, () => updateInvoiceInternalDataAction({
             invoiceId,
             dueDate: newDueDate || null,
             ownerUserId: String(formData.get("ownerUserId") ?? "") || null,
@@ -244,9 +254,9 @@ export function InvoiceInternalPanel({
           <Textarea name="notes" defaultValue={notes ?? ""} rows={3} maxLength={2000} className="min-h-0" />
         </Field>
 
-        <button type="submit" disabled={isPending} className={cn(buttonVariants(), "w-full")}>
+        <Button type="submit" disabled={isPending} loading={dataOperation.pending} done={dataOperation.justSucceeded} className="w-full">
           Guardar datos internos
-        </button>
+        </Button>
       </form>
 
       <ConfirmDialog

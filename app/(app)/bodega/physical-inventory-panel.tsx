@@ -75,10 +75,10 @@ export function PhysicalInventoryPanel({
   }, { initialState: INITIAL_STATE, keep: ["notes"] })
   const kept = keptValues(state)
   // El borrador no cierra la hoja: se guarda para retomar el conteo.
-  const [draftState, draftAction, draftPending] = useFormAction<ActionState>(savePhysicalInventoryDraftAction, { initialState: INITIAL_STATE })
+  // Y la persona sigue en el conteo: lo confirma el check de «Guardar borrador», sólo el error va a toast.
+  const [draftState, draftAction, draftPending, , draftSucceeded] = useFormAction<ActionState>(savePhysicalInventoryDraftAction, { initialState: INITIAL_STATE })
   React.useEffect(() => {
-    if (draftState.ok && draftState.message) toast.success(draftState.message)
-    else if (draftState.ok === false && draftState.message && draftState !== INITIAL_STATE) toast.error(draftState.message)
+    if (draftState.ok === false && draftState.message && draftState !== INITIAL_STATE) toast.error(draftState.message)
   }, [draftState])
   const rawOf = (productId: string) => counts[productId] ?? ""
   const isCounted = (productId: string) => rawOf(productId).trim() !== ""
@@ -249,6 +249,7 @@ export function PhysicalInventoryPanel({
             formAction={draftAction}
             variant="secondary"
             disabled={!worksiteId || products.length === 0 || draftPending || pending}
+            done={draftSucceeded}
           >
             {draftPending ? "Guardando..." : "Guardar borrador"}
           </Button>

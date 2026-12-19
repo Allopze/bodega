@@ -2,6 +2,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { DEFAULT_PERFORMANCE_CONTROL_SETTINGS } from "@/lib/combustibles/control/contracts"
+import { currentAnnouncement } from "@/lib/a11y/announce"
+import { toast } from "@/lib/toast"
 
 const save = vi.hoisted(() => vi.fn())
 const recompute = vi.hoisted(() => vi.fn())
@@ -16,7 +18,10 @@ const batch = (overrides: Record<string, unknown>) => ({
 })
 
 describe("ThresholdsForm", () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    document.getElementById("chome-live-announcer")?.remove()
+  })
 
   it("al guardar un valor distinto recalcula por lotes y dice cuántas cargas cambiaron", async () => {
     save.mockResolvedValue({ ok: true, message: "Umbrales guardados.", data: { changed: true } })
@@ -55,6 +60,9 @@ describe("ThresholdsForm", () => {
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
     expect(recompute).not.toHaveBeenCalled()
     expect(screen.queryByText(/Se recalcularon/)).toBeNull()
+    // La persona se queda en la página: el éxito lo dice el check de «Guardar», no un toast.
+    await waitFor(() => expect(currentAnnouncement()).toBe("Guardado"))
+    expect(toast.success).not.toHaveBeenCalled()
   })
 
   it("«Recalcular las cargas anteriores» corre el recálculo sin guardar", async () => {

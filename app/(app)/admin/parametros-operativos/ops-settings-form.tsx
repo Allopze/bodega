@@ -1,6 +1,6 @@
 "use client"
 
-import { useActionState } from "react"
+import { useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -11,11 +11,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRo
 import { SubmitButton } from "@/components/ui/submit-button"
 import { toast } from "@/lib/toast"
 import { formatCLP } from "@/lib/utils"
-import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
+import { INITIAL_STATE } from "@/lib/form-state"
 import { saveOperationalSettingsAction } from "./actions"
 import { PDF_DOCUMENT_LIST, PDF_ENGINE_LABELS } from "@/lib/pdf/engines"
 import type { PdfEngineSettings } from "@/lib/services/system-settings"
-import { runFormAction } from "@/lib/hooks/use-form-action"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 
 interface OpsSettingsFormProps {
   current: {
@@ -41,18 +41,12 @@ interface OpsSettingsFormProps {
 
 export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSettingsFormProps) {
   const resuelta = office.worksites.find((w) => w.id === office.resolvedId)
-  const [state, formAction] = useActionState<ActionState, FormData>(
-    async (prev, formData) => {
-      const result = await runFormAction(saveOperationalSettingsAction, prev, formData)
-      if (result.ok) {
-        toast.success(result.message ?? "Parámetros guardados")
-      } else if (result.message) {
-        toast.error(result.message)
-      }
-      return result
-    },
-    INITIAL_STATE,
-  )
+  const [state, formAction, , , justSucceeded] = useFormAction(saveOperationalSettingsAction, { initialState: INITIAL_STATE })
+
+  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
+  useEffect(() => {
+    if (!state.ok && state.message) toast.error(state.message)
+  }, [state])
   return (
     <form action={formAction} className="space-y-6">
       {state.message && !state.ok && (
@@ -329,7 +323,7 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
 
       <div className="flex justify-end gap-2 pt-2">
         <Button type="button" variant="secondary" onClick={() => window.location.reload()}>Restablecer</Button>
-        <SubmitButton label="Guardar parámetros" loadingLabel="Guardando..." />
+        <SubmitButton label="Guardar parámetros" loadingLabel="Guardando..." done={justSucceeded} />
       </div>
     </form>
   )

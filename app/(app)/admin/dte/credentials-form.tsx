@@ -1,6 +1,6 @@
 "use client"
 
-import { useActionState, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { CheckCircle, LockKey, WarningCircle, XCircle } from "@phosphor-icons/react/dist/ssr"
 import { toast } from "@/lib/toast"
 import { SecretSettingField } from "@/components/admin/secret-setting-field"
@@ -10,7 +10,7 @@ import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { SubmitButton } from "@/components/ui/submit-button"
-import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
+import { INITIAL_STATE } from "@/lib/form-state"
 import { useOperation } from "@/lib/hooks/use-operation"
 import type { DtePortalAdminStatus } from "@/lib/services/dte-portal/settings"
 import {
@@ -19,7 +19,7 @@ import {
   rotateDteSettingsKeyringAction,
   saveDteSettingsAction,
 } from "./settings-actions"
-import { runFormAction } from "@/lib/hooks/use-form-action"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 
 interface DteCredentialsFormProps {
   /** Deliberately safe DTO: no RUTs, password, email or effective defaults. */
@@ -31,18 +31,11 @@ interface DteCredentialsFormProps {
  * Los inputs siempre parten vacíos: vacío conserva y cada borrado es explícito.
  */
 export function DteCredentialsForm({ status }: DteCredentialsFormProps) {
-  // El aviso sale dentro de la acción, donde se conoce el resultado. La clave
-  // es un campo no controlado que React vacía al terminar; su espejo se vacía
-  // acá, o «Borrar la contraseña persistida» quedaría deshabilitada.
-  const [, formAction] = useActionState<ActionState, FormData>(async (prev, formData) => {
-    const result = await runFormAction(saveDteSettingsAction, prev, formData)
-    if (result.ok) {
-      toast.success(result.message ?? "Configuración DTE guardada")
-    } else if (result.message) {
-      toast.error(result.message)
-    }
-    return result
-  }, INITIAL_STATE)
+  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
+  const [state, formAction, , , justSucceeded] = useFormAction(saveDteSettingsAction, { initialState: INITIAL_STATE })
+  useEffect(() => {
+    if (!state.ok && state.message) toast.error(state.message)
+  }, [state])
   const [syncEnabled, setSyncEnabled] = useState(status.syncEnabled)
   const [confirmClearOpen, setConfirmClearOpen] = useState(false)
   const [confirmConversionOpen, setConfirmConversionOpen] = useState(false)
@@ -218,7 +211,7 @@ export function DteCredentialsForm({ status }: DteCredentialsFormProps) {
           </FieldGroup>
 
           <div className="mt-6 flex justify-end">
-            <SubmitButton label="Guardar configuración" loadingLabel="Guardando…" variant="primary" disabled={!status.canStoreSecrets} />
+            <SubmitButton label="Guardar configuración" loadingLabel="Guardando…" variant="primary" disabled={!status.canStoreSecrets} done={justSucceeded} />
           </div>
         </div>
       </form>

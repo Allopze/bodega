@@ -27,8 +27,9 @@ vi.mock("./actions", () => ({
 }))
 
 vi.mock("@/components/ui/submit-button", () => ({
-  SubmitButton: ({ label, disabled }: { label: string; disabled?: boolean }) => (
-    <button type="submit" disabled={disabled}>{label}</button>
+  // `done` (el «✓ Guardado» de `Button`) se deja a la vista como `data-done` para poder probarlo.
+  SubmitButton: ({ label, disabled, done }: { label: string; disabled?: boolean; done?: boolean }) => (
+    <button type="submit" disabled={disabled} data-done={done ? "true" : undefined}>{label}</button>
   ),
 }))
 
@@ -236,7 +237,7 @@ describe("CorreoForms: ruta de envío", () => {
     expect(within(routing).queryByText(/el respaldo queda apagado/)).not.toBeInTheDocument()
   })
 
-  it("guarda la ruta elegida y avisa el resultado", async () => {
+  it("guarda la ruta elegida y lo confirma con el check del botón, sin aviso aparte", async () => {
     mockSaveEmailRoutingAction.mockResolvedValueOnce({ ok: true, message: "Ruta de envío guardada: Resend → Brevo" })
     renderForms()
 
@@ -250,7 +251,9 @@ describe("CorreoForms: ruta de envío", () => {
     const formData = mockSaveEmailRoutingAction.mock.calls[0]![1] as FormData
     expect(formData.get("primary")).toBe("resend")
     expect(formData.get("secondary")).toBe("brevo")
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Ruta de envío guardada: Resend → Brevo"))
+    // La persona se queda en la página: el éxito lo dice el check de «Guardar ruta», no un toast.
+    await waitFor(() => expect(within(card("Ruta de envío")).getByRole("button", { name: "Guardar ruta" })).toHaveAttribute("data-done", "true"))
+    expect(toast.success).not.toHaveBeenCalled()
   })
 
   it("pinta el error del campo en el campo, sin un aviso aparte", async () => {
@@ -444,7 +447,7 @@ describe("CorreoForms: clave de API", () => {
     expect(screen.queryByLabelText("Borrar el valor guardado (Clave API de Resend)")).not.toBeInTheDocument()
   })
 
-  it("envía la clave escrita sólo a la acción de su proveedor y avisa el resultado", async () => {
+  it("envía la clave escrita sólo a la acción de su proveedor y lo confirma con el check del botón", async () => {
     mockSaveBrevoApiKeyAction.mockResolvedValueOnce({ ok: true, message: "Clave de Brevo guardada" })
     renderForms()
 
@@ -455,7 +458,8 @@ describe("CorreoForms: clave de API", () => {
     const formData = mockSaveBrevoApiKeyAction.mock.calls[0]![1] as FormData
     expect(formData.get("apiKey")).toBe("xkeysib-nueva")
     expect(mockSaveResendApiKeyAction).not.toHaveBeenCalled()
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Clave de Brevo guardada"))
+    await waitFor(() => expect(within(card("Brevo")).getByRole("button", { name: "Guardar clave" })).toHaveAttribute("data-done", "true"))
+    expect(toast.success).not.toHaveBeenCalled()
   })
 
   it("la clave de Resend va a la acción de Resend", async () => {
