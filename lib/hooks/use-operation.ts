@@ -18,6 +18,8 @@ export type OperationResult = {
    * vez de pedir que se reintente.
    */
   offline?: boolean
+  /** `ok` sin cambios (ya estaba así): sin «✓ Guardado»; `message` se muestra como información. */
+  unchanged?: boolean
 }
 
 /** Qué comunica `message`: un error y un aviso de éxito no se pintan igual. */
@@ -122,7 +124,17 @@ export function useOperation(options?: OperationOptions) {
         result = { ok: false, offline, message: offline ? OFFLINE_MESSAGE : GENERIC_FAILURE_MESSAGE }
       }
       if (!result.ok && result.fieldErrors) setFieldErrors(result.fieldErrors)
-      if (result.ok) {
+      if (result.ok && result.unchanged) {
+        // Nada cambió: decir «Guardado» sería falso. Es información, no un éxito.
+        clearSuccessTimer()
+        if (feedback === "toast") {
+          if (result.message) toast.info(result.message)
+        } else if (!onSuccess) {
+          setMessage(result.message ?? "No había cambios que guardar.")
+        }
+        onSuccess?.(result)
+        onGlobalSuccess?.(result)
+      } else if (result.ok) {
         clearSuccessTimer()
         setJustSucceeded(true)
         successTimer.current = setTimeout(() => {

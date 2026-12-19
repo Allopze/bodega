@@ -111,13 +111,13 @@ describe("saveResendApiKeyAction", () => {
   it("sin escribir nada ni marcar «Borrar» no llama al servicio", async () => {
     const result = await saveResendApiKeyAction(INITIAL, form({ apiKey: "   " }))
     expect(mocks.saveResendSettings).not.toHaveBeenCalled()
-    expect(result).toEqual({ ok: true, message: "No hay cambios que guardar" })
+    expect(result).toEqual({ ok: true, unchanged: true, message: "No hay cambios que guardar" })
   })
 
   it("si el servicio no cambió nada lo informa", async () => {
     mocks.saveResendSettings.mockResolvedValue({ changed: false, updated: [], cleared: [] })
     const result = await saveResendApiKeyAction(INITIAL, form({ apiKey: "re_same_key" }))
-    expect(result).toEqual({ ok: true, message: "No hay cambios que guardar" })
+    expect(result).toEqual({ ok: true, unchanged: true, message: "No hay cambios que guardar" })
   })
 
   it("rechaza una clave con espacios en medio sin llegar al servicio", async () => {
@@ -220,13 +220,13 @@ describe("saveBrevoApiKeyAction", () => {
   it("sin escribir nada ni marcar «Borrar» no llama al servicio", async () => {
     const result = await saveBrevoApiKeyAction(INITIAL, form({ apiKey: "   " }))
     expect(mocks.saveBrevoSettings).not.toHaveBeenCalled()
-    expect(result).toEqual({ ok: true, message: "No hay cambios que guardar" })
+    expect(result).toEqual({ ok: true, unchanged: true, message: "No hay cambios que guardar" })
   })
 
   it("si el servicio no cambió nada lo informa", async () => {
     mocks.saveBrevoSettings.mockResolvedValue({ changed: false, updated: [], cleared: [] })
     const result = await saveBrevoApiKeyAction(INITIAL, form({ apiKey: "xkeysib-same" }))
-    expect(result).toEqual({ ok: true, message: "No hay cambios que guardar" })
+    expect(result).toEqual({ ok: true, unchanged: true, message: "No hay cambios que guardar" })
   })
 
   it("rechaza una clave con espacios en medio o demasiado larga sin llegar al servicio", async () => {
@@ -351,7 +351,7 @@ describe("saveEmailRoutingAction", () => {
   it("sin cambios lo informa y no promete una ruta nueva", async () => {
     mocks.saveEmailRoutingSettings.mockResolvedValue({ changed: false, updated: [], cleared: [] })
     const result = await saveEmailRoutingAction(INITIAL, form({ primary: "brevo", secondary: "resend" }))
-    expect(result).toEqual({ ok: true, message: "No hay cambios que guardar" })
+    expect(result).toEqual({ ok: true, unchanged: true, message: "No hay cambios que guardar" })
   })
 
   it("el error de validación del servicio llega con su mensaje en español", async () => {

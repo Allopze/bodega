@@ -34,7 +34,7 @@ export async function createEmergencyScenarioTypeAction(_prev: ActionState, form
       label: formData.get("label"),
     }, { userId: session.user.id, userEmail: session.user.email ?? undefined })
     revalidateCatalog()
-    return { ok: true, message: `Tipo «${created.label}» creado`, data: { id: created.id } }
+    return { ok: true, message: `Tipo «${created.label}» creado`, data: { id: created.code } }
   } catch (error) {
     return errorState(error, "No se pudo crear el tipo de escenario.")
   }

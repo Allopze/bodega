@@ -116,6 +116,14 @@ describe("useFormAction", () => {
       expect(result.current[4]).toBe(false)
     })
 
+    it("un ok sin cambios (`unchanged`) no lo enciende", async () => {
+      const action = formAction(async () => ({ ok: true, unchanged: true, message: "No hay cambios que guardar" }))
+      const { result } = renderHook(() => useFormAction(action, { initialState: INITIAL }))
+      await submit(result.current[1])
+      await waitFor(() => expect(result.current[0].message).toBe("No hay cambios que guardar"))
+      expect(result.current[4]).toBe(false)
+    })
+
     it("un rechazo no lo enciende", async () => {
       const action = formAction(async () => ({ ok: false, message: "No" }))
       const { result } = renderHook(() => useFormAction(action, { initialState: INITIAL }))

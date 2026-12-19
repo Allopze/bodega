@@ -57,7 +57,7 @@ describe("RequestList — entrada al detalle (DESIGN.md § Motion)", () => {
   it("el clic en la fila entra a la solicitud con la transición «avanzar»", () => {
     render(<RequestList requests={[row]} currentUserId="user-1" />)
 
-    fireEvent.click(screen.getAllByRole("row")[1])
+    fireEvent.click(screen.getAllByRole("row")[1]!)
 
     expect(push).toHaveBeenLastCalledWith("/solicitudes/req-1", { transitionTypes: ["avanzar"] })
   })

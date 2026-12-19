@@ -307,4 +307,9 @@ export type ActionState = {
    * a deliberate, dismissable surface.
    */
   data?:        Record<string, unknown>
+  /**
+   * `ok` pero no cambió nada (los valores ya estaban así). El botón no muestra «✓ Guardado»: sería
+   * decir que se guardó algo; quien llama muestra `message` como información.
+   */
+  unchanged?:   boolean
 }

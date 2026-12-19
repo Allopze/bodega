@@ -4,7 +4,7 @@ import { act, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { SUCCESS_HOLD_MS } from "@/lib/motion"
 
-const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
 vi.mock("@/lib/toast", () => ({ toast }))
 const reportBoundaryError = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError }))
@@ -193,6 +193,18 @@ describe("useOperation", () => {
       expect(result.current.justSucceeded).toBe(true)
       act(() => { vi.advanceTimersByTime(1) })
       expect(result.current.justSucceeded).toBe(false)
+    })
+
+    it("un ok sin cambios (`unchanged`) no lo enciende: dice que ya estaba así, como información", async () => {
+      const { result } = renderHook(() => useOperation())
+      await act(async () => { result.current.run(async () => ({ ok: true, unchanged: true, message: "Ya estaba así." })) })
+      expect(result.current.justSucceeded).toBe(false)
+      expect(result.current.message).toBe("Ya estaba así.")
+      expect(result.current.messageTone).toBe("neutral")
+      const withToast = renderHook(() => useOperation({ feedback: "toast" }))
+      await act(async () => { withToast.result.current.run(async () => ({ ok: true, unchanged: true, message: "Ya estaba así." })) })
+      expect(toast.info).toHaveBeenCalledWith("Ya estaba así.")
+      expect(toast.success).not.toHaveBeenCalledWith("Ya estaba así.")
     })
 
     it("otro éxito reinicia la cuenta", async () => {

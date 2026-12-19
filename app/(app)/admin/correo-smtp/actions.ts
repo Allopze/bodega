@@ -69,7 +69,7 @@ async function saveProviderApiKey(
     return { ok: false, message: "La clave de API no tiene un formato válido: no debe llevar espacios." }
   }
   if (!apiKey && !clearApiKey) {
-    return { ok: true, message: "No hay cambios que guardar" }
+    return { ok: true, unchanged: true, message: "No hay cambios que guardar" }
   }
 
   try {
@@ -78,7 +78,7 @@ async function saveProviderApiKey(
       { userId: session.user.id, userEmail: session.user.email ?? undefined },
     )
     revalidatePath(REVALIDATE)
-    if (!result.changed) return { ok: true, message: "No hay cambios que guardar" }
+    if (!result.changed) return { ok: true, unchanged: true, message: "No hay cambios que guardar" }
     return {
       ok: true,
       message: clearApiKey
@@ -189,7 +189,7 @@ export async function saveEmailRoutingAction(
       { userId: session.user.id, userEmail: session.user.email ?? undefined },
     )
     revalidatePath(REVALIDATE)
-    if (!result.changed) return { ok: true, message: "No hay cambios que guardar" }
+    if (!result.changed) return { ok: true, unchanged: true, message: "No hay cambios que guardar" }
     // Lo que rige es lo que el servicio dejó guardado: con principal == secundario queda «sin respaldo».
     const effectiveSecondary = secondary === primary ? "none" : secondary
     return { ok: true, message: `Ruta de envío guardada: ${describeRoute(primary, effectiveSecondary)}` }

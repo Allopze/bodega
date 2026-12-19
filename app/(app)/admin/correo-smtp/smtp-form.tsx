@@ -204,6 +204,8 @@ function EmailsEnabledForm({ initialEmailsEnabled }: { initialEmailsEnabled: boo
   // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
   useEffect(() => {
     if (!state.ok && state.message && !state.fieldErrors) toast.error(state.message)
+    // Sin cambios no hay check («Guardado» sería falso): se dice que ya estaba así.
+    if (state.ok && state.unchanged && state.message) toast.info(state.message)
   }, [state])
 
   function requestConfirmation(event: FormEvent<HTMLFormElement>) {
@@ -281,6 +283,8 @@ function RoutingCard({ status }: { status: EmailDeliveryStatus }) {
   // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
   useEffect(() => {
     if (!state.ok && state.message && !state.fieldErrors) toast.error(state.message)
+    // Sin cambios no hay check («Guardado» sería falso): se dice que ya estaba así.
+    if (state.ok && state.unchanged && state.message) toast.info(state.message)
   }, [state])
 
   return (
@@ -568,6 +572,8 @@ function ApiKeyForm({
   // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
   useEffect(() => {
     if (!state.ok && state.message) toast.error(state.message)
+    // Sin cambios no hay check («Guardado» sería falso): se dice que ya estaba así.
+    if (state.ok && state.unchanged && state.message) toast.info(state.message)
   }, [state])
 
   return (

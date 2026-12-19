@@ -81,8 +81,9 @@ export function ThresholdsForm({ settings }: { settings: PerformanceControlSetti
       }),
       (result) => {
         // El éxito lo dice el check del botón: la persona se queda en la página.
-        // Sólo se recalcula lo anterior cuando algún valor cambió de verdad.
+        // Sólo se recalcula lo anterior cuando algún valor cambió de verdad; si no, se dice que ya estaban así.
         if (result.data?.changed) void recompute()
+        else if (result.unchanged && result.message) toast.info(result.message)
       },
     )
   }
