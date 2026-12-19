@@ -195,15 +195,17 @@ function DeliveryStatusBanner({
 }
 
 function EmailsEnabledForm({ initialEmailsEnabled }: { initialEmailsEnabled: boolean }) {
-  const [state, formAction, pending] = useFormAction(setEmailsEnabledAction, { initialState: INITIAL_STATE })
+  const [state, formAction, pending, , justSucceeded] = useFormAction(setEmailsEnabledAction, { initialState: INITIAL_STATE })
   const [emailsEnabled, setEmailsEnabled] = useState(initialEmailsEnabled)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
   const confirmedRef = useRef(false)
 
+  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
   useEffect(() => {
-    if (state.ok) toast.success(state.message ?? "Configuración guardada")
-    else if (state.message && !state.fieldErrors) toast.error(state.message)
+    if (!state.ok && state.message && !state.fieldErrors) toast.error(state.message)
+    // Sin cambios no hay check («Guardado» sería falso): se dice que ya estaba así.
+    if (state.ok && state.unchanged && state.message) toast.info(state.message)
   }, [state])
 
   function requestConfirmation(event: FormEvent<HTMLFormElement>) {
@@ -251,7 +253,7 @@ function EmailsEnabledForm({ initialEmailsEnabled }: { initialEmailsEnabled: boo
         </p>
 
         <div className="mt-5 flex justify-end">
-          <SubmitButton label="Guardar" loadingLabel="Guardando..." variant="primary" />
+          <SubmitButton label="Guardar" loadingLabel="Guardando..." variant="primary" done={justSucceeded} />
         </div>
       </div>
       <ConfirmDialog
@@ -276,11 +278,13 @@ function EmailsEnabledForm({ initialEmailsEnabled }: { initialEmailsEnabled: boo
  * no tenga llavero.
  */
 function RoutingCard({ status }: { status: EmailDeliveryStatus }) {
-  const [state, formAction, , fieldError] = useFormAction(saveEmailRoutingAction, { initialState: INITIAL_STATE })
+  const [state, formAction, , fieldError, justSucceeded] = useFormAction(saveEmailRoutingAction, { initialState: INITIAL_STATE })
 
+  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
   useEffect(() => {
-    if (state.ok) toast.success(state.message ?? "Ruta de envío guardada")
-    else if (state.message && !state.fieldErrors) toast.error(state.message)
+    if (!state.ok && state.message && !state.fieldErrors) toast.error(state.message)
+    // Sin cambios no hay check («Guardado» sería falso): se dice que ya estaba así.
+    if (state.ok && state.unchanged && state.message) toast.info(state.message)
   }, [state])
 
   return (
@@ -306,7 +310,7 @@ function RoutingCard({ status }: { status: EmailDeliveryStatus }) {
               successFallback="Orden del servidor restaurado"
             />
           )}
-          <SubmitButton label="Guardar ruta" loadingLabel="Guardando..." variant="primary" />
+          <SubmitButton label="Guardar ruta" loadingLabel="Guardando..." variant="primary" done={justSucceeded} />
         </div>
       </form>
     </section>
@@ -563,12 +567,14 @@ function ApiKeyForm({
 }) {
   const label = EMAIL_PROVIDER_LABELS[provider]
   // Sin `keep`: la clave nunca se conserva ni se vuelve a pintar tras un rechazo.
-  const [state, formAction] = useFormAction(SAVE_KEY_ACTIONS[provider], { initialState: INITIAL_STATE })
+  const [state, formAction, , , justSucceeded] = useFormAction(SAVE_KEY_ACTIONS[provider], { initialState: INITIAL_STATE })
 
+  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
   useEffect(() => {
-    if (state.ok) toast.success(state.message ?? `Clave de ${label} guardada`)
-    else if (state.message) toast.error(state.message)
-  }, [state, label])
+    if (!state.ok && state.message) toast.error(state.message)
+    // Sin cambios no hay check («Guardado» sería falso): se dice que ya estaba así.
+    if (state.ok && state.unchanged && state.message) toast.info(state.message)
+  }, [state])
 
   return (
     <form action={formAction} className="space-y-4">
@@ -597,6 +603,7 @@ function ApiKeyForm({
           loadingLabel="Guardando..."
           variant="primary"
           disabled={!canStoreSecrets}
+          done={justSucceeded}
         />
       </div>
     </form>

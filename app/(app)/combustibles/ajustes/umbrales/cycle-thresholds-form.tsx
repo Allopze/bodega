@@ -1,14 +1,14 @@
 "use client"
 
-import { useActionState, useState } from "react"
+import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
-import { runFormAction } from "@/lib/hooks/use-form-action"
-import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { INITIAL_STATE } from "@/lib/form-state"
 import { toast } from "@/lib/toast"
 import { saveCycleThresholdsAction, saveWorksiteCycleThresholdsAction } from "./actions"
 
@@ -40,25 +40,16 @@ export function CycleThresholdsForm({
   global: { normalPct: number; warningPct: number }
   worksites: WorksiteCycleDraftRow[]
 }) {
-  const [globalState, globalAction] = useActionState<ActionState, FormData>(
-    async (prev, formData) => {
-      const result = await runFormAction(saveCycleThresholdsAction, prev, formData)
-      if (result.ok) toast.success(result.message ?? "Tolerancia global guardada")
-      else if (result.message) toast.error(result.message)
-      return result
-    },
-    INITIAL_STATE,
-  )
+  const [globalState, globalAction, , , globalDone] = useFormAction(saveCycleThresholdsAction, { initialState: INITIAL_STATE })
+  const [rowsState, rowsAction, , , rowsDone] = useFormAction(saveWorksiteCycleThresholdsAction, { initialState: INITIAL_STATE })
 
-  const [rowsState, rowsAction] = useActionState<ActionState, FormData>(
-    async (prev, formData) => {
-      const result = await runFormAction(saveWorksiteCycleThresholdsAction, prev, formData)
-      if (result.ok) toast.success(result.message ?? "Tolerancias por faena guardadas")
-      else if (result.message) toast.error(result.message)
-      return result
-    },
-    INITIAL_STATE,
-  )
+  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
+  useEffect(() => {
+    if (!globalState.ok && globalState.message) toast.error(globalState.message)
+  }, [globalState])
+  useEffect(() => {
+    if (!rowsState.ok && rowsState.message) toast.error(rowsState.message)
+  }, [rowsState])
 
   const [drafts, setDrafts] = useState<Record<string, { normal: string; warning: string }>>(() =>
     Object.fromEntries(worksites.map((worksite) => [
@@ -128,7 +119,7 @@ export function CycleThresholdsForm({
             <p role="alert" className="text-sm text-[var(--color-danger-ink)]">{globalState.message}</p>
           ) : null}
           <div className="flex justify-end">
-            <SubmitButton label="Guardar tolerancia global" loadingLabel="Guardando…" />
+            <SubmitButton label="Guardar tolerancia global" loadingLabel="Guardando…" done={globalDone} />
           </div>
         </form>
       </Card>
@@ -205,7 +196,7 @@ export function CycleThresholdsForm({
               no guarda nada propio: si tenía una tolerancia, se borra.
             </p>
             <div className="flex justify-end">
-              <SubmitButton label="Guardar tolerancias por faena" loadingLabel="Guardando…" />
+              <SubmitButton label="Guardar tolerancias por faena" loadingLabel="Guardando…" done={rowsDone} />
             </div>
           </form>
         )}

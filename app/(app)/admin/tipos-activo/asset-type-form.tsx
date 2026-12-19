@@ -38,6 +38,7 @@ export function AssetTypeForm({ open, onClose, editRow }: AssetTypeFormProps) {
       description={isEdit ? "Actualiza el nombre, categoría o especificaciones del tipo." : "Completa los datos del nuevo tipo de activo."}
       create={createItAssetTypeAction}
       update={updateItAssetTypeAction}
+      highlightSaved
       submitLabel={isEdit ? "Guardar cambios" : "Crear tipo"}
       successMessage={isEdit ? "Tipo actualizado" : "Tipo creado"}
     >

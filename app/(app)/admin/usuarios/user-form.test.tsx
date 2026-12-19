@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { UserForm } from "./user-form"
 import { INITIAL_STATE } from "@/lib/form-state"
 
+// El formulario navega con `useHighlightSaved` (router.replace) al guardar; aquí no hay App Router montado.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn() }) }))
 vi.mock("./actions/create", () => ({
   createUser: vi.fn(async () => INITIAL_STATE),
 }))

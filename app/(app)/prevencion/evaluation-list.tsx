@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/ui/data-table"
@@ -115,7 +116,7 @@ export function EvaluationList({ workerGroups, canCreate, page = 1, hasMore = fa
               <TableCell>
                 <div>
                   <Link
-                    href={href}
+                    href={href} transitionTypes={navTransition("avanzar")}
                     className="inline-flex min-h-6 items-center font-medium text-(--color-text) hover:underline"
                   >
                     {group.workerName || <span className="text-[var(--color-text-subtle)]">Sin nombre</span>}
@@ -133,7 +134,7 @@ export function EvaluationList({ workerGroups, canCreate, page = 1, hasMore = fa
               <TableCell><RoleCell role="conductor_lider" group={group} /></TableCell>
               <TableCell className="w-12 text-right text-(--color-text-muted)">
                 <Link
-                  href={href}
+                  href={href} transitionTypes={navTransition("avanzar")}
                   aria-label={`Ver evaluaciones SST de ${group.workerName || "trabajador sin nombre"}`}
                   className="inline-flex size-11 items-center justify-center rounded-[var(--radius)] hover:bg-[var(--color-surface-2)] sm:size-6"
                 >
@@ -149,7 +150,7 @@ export function EvaluationList({ workerGroups, canCreate, page = 1, hasMore = fa
             <ResponsiveDataListCard
               headingLevel={2}
               title={
-                <Link href={href} className="hover:underline">
+                <Link href={href} transitionTypes={navTransition("avanzar")} className="hover:underline">
                   {group.workerName || "Sin nombre"}
                 </Link>
               }

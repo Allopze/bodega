@@ -46,7 +46,7 @@ export async function createSparePartAction(_prev: ActionState, formData: FormDa
   try {
     const created = await db.transaction((tx) => createSparePartTx(tx, { ...parsed.data, createdByUserId: guard.session.user.id }))
     revalidateCatalog()
-    return { ok: true, message: `Repuesto ${created.sku} creado` }
+    return { ok: true, message: `Repuesto ${created.sku} creado`, data: { id: created.id } }
   } catch (error) {
     return failure(error, "No se pudo crear el repuesto. Inténtalo de nuevo.")
   }

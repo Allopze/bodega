@@ -142,6 +142,7 @@ export function useFormAction<State extends FormActionState = FormActionState>(
     const timer = setTimeout(() => setExpiredState(state), SUCCESS_HOLD_MS)
     return () => clearTimeout(timer)
   }, [state, firstState])
-  const justSucceeded = !pending && state.ok && state !== firstState && state !== expiredState
+  // Un `ok` sin cambios (`unchanged`) no enciende el check: no se guardó nada.
+  const justSucceeded = !pending && state.ok && !state.unchanged && state !== firstState && state !== expiredState
   return [state, dispatch, pending, fieldError, justSucceeded] as const
 }

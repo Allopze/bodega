@@ -11,6 +11,7 @@ import { OptionSelect } from "@/components/ui/option-select"
 import { Textarea } from "@/components/ui/textarea"
 import { EvidenceField } from "@/components/prevention/evidence-field"
 import { useOperation } from "@/lib/hooks/use-operation"
+import { toast } from "@/lib/toast"
 import {
   PDTP_EVALUATION_CONCLUSIONS_MIN,
   PDTP_EVALUATION_MET_LABEL,
@@ -60,7 +61,11 @@ export function PdtpAnnualEvaluationForm({
   initialBackupPath: string | null
 }) {
   const router = useRouter()
+  // Firmar cierra la evaluación (la página cambia): su aviso es un toast. «Guardar borrador» deja a la persona
+  // editando: lleva su propio estado para que el check sea sólo suyo, y sólo su error va a toast.
   const operation = useOperation({ feedback: "toast", onSuccess: () => router.refresh() })
+  const draft = useOperation()
+  const busy = operation.pending || draft.pending
   const [objectives, setObjectives] = React.useState(initialObjectives)
   const [conclusions, setConclusions] = React.useState(initialConclusions)
   const [improvements, setImprovements] = React.useState(initialImprovements)
@@ -192,7 +197,7 @@ export function PdtpAnnualEvaluationForm({
           uploadUrl="/api/prevencion/pdtp/evaluacion-anual/evidence"
           value={backupPath}
           onChange={setBackupPath}
-          disabled={operation.pending}
+          disabled={busy}
         />
       </section>
 
@@ -201,9 +206,14 @@ export function PdtpAnnualEvaluationForm({
           type="button"
           variant="secondary"
           className="min-h-11 sm:min-h-0"
-          loading={operation.pending}
-          disabled={!conclusionsReady || !improvementsReady}
-          onClick={() => operation.run(() => savePdtpAnnualEvaluationAction(payload()))}
+          loading={draft.pending}
+          disabled={!conclusionsReady || !improvementsReady || operation.pending}
+          done={draft.justSucceeded}
+          onClick={() => draft.run(
+            () => savePdtpAnnualEvaluationAction(payload()),
+            () => router.refresh(),
+            (result) => toast.error(result.message ?? "No se pudo guardar el borrador."),
+          )}
         >
           Guardar borrador
         </Button>
@@ -211,7 +221,7 @@ export function PdtpAnnualEvaluationForm({
           type="button"
           className="min-h-11 sm:min-h-0"
           loading={operation.pending}
-          disabled={!conclusionsReady || !improvementsReady}
+          disabled={!conclusionsReady || !improvementsReady || draft.pending}
           onClick={() => operation.run(() => signPdtpAnnualEvaluationAction(payload()))}
         >
           Firmar evaluación {year}

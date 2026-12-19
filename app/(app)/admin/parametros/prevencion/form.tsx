@@ -1,13 +1,13 @@
 "use client"
 
-import { useActionState } from "react"
+import { useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SubmitButton } from "@/components/ui/submit-button"
-import { runFormAction } from "@/lib/hooks/use-form-action"
-import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
+import { useFormAction } from "@/lib/hooks/use-form-action"
+import { INITIAL_STATE } from "@/lib/form-state"
 import { toast } from "@/lib/toast"
 import {
   CAPA_ESCALATION_DAYS_MAX,
@@ -37,18 +37,12 @@ const TARGET_INPUTS: { field: CapaTargetField; name: string; label: string; help
 ]
 
 export function PreventionCapaForm({ current }: { current: PreventionCapaSettingsValues }) {
-  const [state, formAction] = useActionState<ActionState, FormData>(
-    async (prev, formData) => {
-      const result = await runFormAction(savePreventionCapaSettingsAction, prev, formData)
-      if (result.ok) {
-        toast.success(result.message ?? "Plazos de CAPA guardados")
-      } else if (result.message) {
-        toast.error(result.message)
-      }
-      return result
-    },
-    INITIAL_STATE,
-  )
+  const [state, formAction, , , justSucceeded] = useFormAction(savePreventionCapaSettingsAction, { initialState: INITIAL_STATE })
+
+  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
+  useEffect(() => {
+    if (!state.ok && state.message) toast.error(state.message)
+  }, [state])
 
   return (
     <form action={formAction} className="space-y-6">
@@ -123,7 +117,7 @@ export function PreventionCapaForm({ current }: { current: PreventionCapaSetting
 
       <div className="flex justify-end gap-2 pt-2">
         <Button type="button" variant="secondary" onClick={() => window.location.reload()}>Restablecer</Button>
-        <SubmitButton label="Guardar plazos" loadingLabel="Guardando..." />
+        <SubmitButton label="Guardar plazos" loadingLabel="Guardando..." done={justSucceeded} />
       </div>
     </form>
   )

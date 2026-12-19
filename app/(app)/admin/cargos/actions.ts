@@ -125,7 +125,7 @@ export async function createWorkerPositionAction(_previous: ActionState, formDat
         requiredLicenseClasses: position.requiredLicenseClasses,
       },
     })
-    return { ok: true, message: `Cargo ${position.name} creado.` }
+    return { ok: true, message: `Cargo ${position.name} creado.`, data: { id: position.id } }
   })
 }
 
@@ -263,7 +263,7 @@ export async function createWorkerCapabilityAction(_previous: ActionState, formD
       entityCode: capability.code,
       newState: { name: capability.name, description: capability.description, isActive: capability.isActive },
     })
-    return { ok: true, message: `Capacidad ${capability.name} creada.` }
+    return { ok: true, message: `Capacidad ${capability.name} creada.`, data: { id: capability.id } }
   })
 }
 

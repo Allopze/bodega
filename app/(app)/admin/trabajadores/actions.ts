@@ -125,7 +125,7 @@ export async function createWorker(_prev: ActionState, formData: FormData): Prom
   await notifyDotacionChange(events, session.user.id)
 
   revalidatePath(REVALIDATE)
-  return { ok: true, message: `Trabajador ${d.firstName} ${d.lastName} creado` }
+  return { ok: true, message: `Trabajador ${d.firstName} ${d.lastName} creado`, data: { id } }
 }
 
 export async function updateWorker(_prev: ActionState, formData: FormData): Promise<ActionState> {

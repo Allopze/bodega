@@ -1,6 +1,6 @@
 "use client"
 
-import { useActionState } from "react"
+import { useEffect } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -9,8 +9,8 @@ import { Input } from "@/components/ui/input"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { toast } from "@/lib/toast"
 import { formatCLP } from "@/lib/utils"
-import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
-import { runFormAction } from "@/lib/hooks/use-form-action"
+import { INITIAL_STATE } from "@/lib/form-state"
+import { useFormAction } from "@/lib/hooks/use-form-action"
 import { savePurchasingRulesAction } from "./actions"
 
 interface RulesFormProps {
@@ -33,15 +33,12 @@ interface RulesFormProps {
  * igual que `/admin/parametros-operativos`), no detrás de un diálogo.
  */
 export function RulesForm({ current, defaults }: RulesFormProps) {
-  const [state, formAction] = useActionState<ActionState, FormData>(
-    async (prev, formData) => {
-      const result = await runFormAction(savePurchasingRulesAction, prev, formData)
-      if (result.ok) toast.success(result.message ?? "Reglas guardadas")
-      else if (result.message) toast.error(result.message)
-      return result
-    },
-    INITIAL_STATE,
-  )
+  const [state, formAction, , , justSucceeded] = useFormAction(savePurchasingRulesAction, { initialState: INITIAL_STATE })
+
+  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
+  useEffect(() => {
+    if (!state.ok && state.message) toast.error(state.message)
+  }, [state])
 
   return (
     <form action={formAction} className="space-y-6">
@@ -130,7 +127,7 @@ export function RulesForm({ current, defaults }: RulesFormProps) {
         <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
           Restablecer
         </Button>
-        <SubmitButton label="Guardar reglas" loadingLabel="Guardando..." />
+        <SubmitButton label="Guardar reglas" loadingLabel="Guardando..." done={justSucceeded} />
       </div>
     </form>
   )

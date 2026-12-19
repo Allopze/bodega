@@ -17,6 +17,7 @@ import Image from "next/image"
 import { Camera, X } from "@phosphor-icons/react"
 import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
+import { useListMotion } from "@/lib/hooks/use-list-motion"
 
 export interface PendingPhoto {
   id: string
@@ -123,9 +124,12 @@ export type EvidencePhotosController = ReturnType<typeof useEvidencePhotos>
 export function EvidencePhotos({ controller, alt }: { controller: EvidencePhotosController; alt: string }) {
   const fileInputRef = React.useRef<HTMLInputElement>(null)
   const { photos, uploading, upload, remove } = controller
+  // Las miniaturas entran y salen con AutoAnimate. La grilla está siempre montada (vacía se oculta con
+  // `empty:hidden`) para que también animen la primera foto que se sube y la última que se quita.
+  const gridRef = useListMotion<HTMLDivElement>()
 
   return (
-    <div className="space-y-2">
+    <div>
       <input type="hidden" name="photoIdsJson" value={JSON.stringify(photos.map((photo) => photo.id))} />
       <input
         ref={fileInputRef}
@@ -151,31 +155,29 @@ export function EvidencePhotos({ controller, alt }: { controller: EvidencePhotos
         <Camera size={14} className="mr-1.5" />
         {uploading ? "Subiendo..." : "Subir fotografías"}
       </Button>
-      {photos.length > 0 && (
-        <div className="grid grid-cols-3 gap-2">
-          {photos.map((photo) => (
-            <div key={photo.id} className="group relative overflow-hidden rounded-lg border border-[var(--color-border)]">
-              <Image src={photo.previewUrl} alt={alt} width={200} height={150} unoptimized className="aspect-[4/3] w-full object-cover" />
-              {/*
-                Visible con teclado (`focus-visible`) y sin hover en táctil: en
-                móvil no hay hover, así que antes la acción no existía. El
-                objetivo mide 44 px en móvil; el disco visible es más chico para
-                no tapar la foto.
-              */}
-              <button
-                type="button"
-                onClick={() => remove(photo)}
-                aria-label="Quitar fotografía"
-                className="absolute right-0 top-0 flex size-11 items-center justify-center opacity-100 transition-opacity focus-visible:opacity-100 group-focus-within:opacity-100 sm:size-8 sm:opacity-0 sm:group-hover:opacity-100"
-              >
-                <span className="flex size-6 items-center justify-center rounded-full bg-black/70 text-white">
-                  <X size={12} />
-                </span>
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      <div ref={gridRef} className="mt-2 grid grid-cols-3 gap-2 empty:hidden">
+        {photos.map((photo) => (
+          <div key={photo.id} className="group relative overflow-hidden rounded-lg border border-[var(--color-border)]">
+            <Image src={photo.previewUrl} alt={alt} width={200} height={150} unoptimized className="aspect-[4/3] w-full object-cover" />
+            {/*
+              Visible con teclado (`focus-visible`) y sin hover en táctil: en
+              móvil no hay hover, así que antes la acción no existía. El
+              objetivo mide 44 px en móvil; el disco visible es más chico para
+              no tapar la foto.
+            */}
+            <button
+              type="button"
+              onClick={() => remove(photo)}
+              aria-label="Quitar fotografía"
+              className="absolute right-0 top-0 flex size-11 items-center justify-center opacity-100 transition-opacity focus-visible:opacity-100 group-focus-within:opacity-100 sm:size-8 sm:opacity-0 sm:group-hover:opacity-100"
+            >
+              <span className="flex size-6 items-center justify-center rounded-full bg-black/70 text-white">
+                <X size={12} />
+              </span>
+            </button>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

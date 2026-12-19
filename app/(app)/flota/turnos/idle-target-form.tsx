@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useOperation } from "@/lib/hooks/use-operation"
-import { toast } from "@/lib/toast"
 import { setIdleTargetAction } from "./actions"
 
 /**
@@ -17,7 +16,7 @@ import { setIdleTargetAction } from "./actions"
 export function IdleTargetForm({ target }: { target: number }) {
   const current = Math.round(target * 100)
   const [value, setValue] = React.useState(String(current))
-  const { pending, message, run } = useOperation()
+  const { pending, justSucceeded, message, run } = useOperation()
   const pct = Number(value)
   const valid = value.trim() !== "" && Number.isInteger(pct) && pct >= 1 && pct <= 99
 
@@ -27,7 +26,9 @@ export function IdleTargetForm({ target }: { target: number }) {
   function submit(event: React.FormEvent) {
     event.preventDefault()
     if (!valid) return
-    run(() => setIdleTargetAction(pct), () => toast.success(`Meta de ralentí: ${pct}%.`))
+    // El formulario sigue a la vista con la meta nueva: el aviso es el check del botón, no un toast. El callback vacío evita
+    // que el hook escriba «Guardado correctamente.» en la zona de errores de abajo.
+    run(() => setIdleTargetAction(pct), () => {})
   }
 
   return (
@@ -38,7 +39,8 @@ export function IdleTargetForm({ target }: { target: number }) {
           value={value} onChange={(event) => setValue(event.target.value)} aria-describedby="turnos-meta-ayuda"
         />
       </Field>
-      <Button type="submit" variant="secondary" loading={pending} disabled={!valid || pct === current}>Guardar meta</Button>
+      {/* Al guardar, la página llega con la meta nueva y `pct === current`: el botón no se atenúa mientras muestra el check. */}
+      <Button type="submit" variant="secondary" loading={pending} disabled={!valid || (pct === current && !justSucceeded)} done={justSucceeded}>Guardar meta</Button>
       <p id="turnos-meta-ayuda" className="basis-full text-xs text-[var(--color-text-muted)]">Es la misma para todos los equipos.</p>
       {value !== "" && !valid && <p role="alert" className="basis-full text-sm text-[var(--color-danger-ink)]">Escribe un entero entre 1 y 99.</p>}
       {message && <p role="alert" className="basis-full text-sm text-[var(--color-danger-ink)]">{message}</p>}

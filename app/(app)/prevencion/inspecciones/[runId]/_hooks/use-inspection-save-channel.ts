@@ -19,6 +19,7 @@ import {
 } from "@/lib/prevention/inspection-capture"
 import { clearInspectionDraft, clearInspectionDraftsOfRun } from "@/lib/prevention/inspection-draft-storage"
 import type { ClosingActSpec, InspectionAnswerInput, InspectionItemSpec } from "@/lib/prevention/inspections"
+import { SUCCESS_HOLD_MS } from "@/lib/motion"
 import { useOnlineStatus } from "@/lib/pwa/use-online-status"
 import { toast } from "@/lib/toast"
 import {
@@ -139,6 +140,10 @@ export function useInspectionSaveChannel({
   const [version, setVersion] = React.useState(run.version)
   // «Ya intentó guardar o declarar»: lo único (con el blur y el rechazo) que pinta «Falta el motivo» en rojo.
   const [attempted, setAttempted] = React.useState(false)
+  // «✓ Guardado» de los botones «Guardar»: la persona se queda en la misma pantalla, así que el aviso es el check y no un toast.
+  const [justSaved, setJustSaved] = React.useState(false)
+  const justSavedTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+  React.useEffect(() => () => { if (justSavedTimer.current !== null) clearTimeout(justSavedTimer.current) }, [])
   const versionRef = React.useRef(run.version)
   const adoptVersion = React.useCallback((next: number) => {
     if (next > versionRef.current) {
@@ -505,8 +510,23 @@ export function useInspectionSaveChannel({
 
   /* ── Acciones ────────────────────────────────────────────────────────────── */
 
-  /** «Guardar»: guarda ya, espera lo que esté en vuelo y nunca lanza. */
+  /** «Guardar»: guarda ya, espera lo que esté en vuelo y nunca lanza. El éxito lo confirma el check del botón (`justSaved`). */
   async function save() {
+    setAttempted(true)
+    const result = await autosave.saveNow()
+    if (result?.ok) {
+      if (justSavedTimer.current !== null) clearTimeout(justSavedTimer.current)
+      setJustSaved(true)
+      justSavedTimer.current = setTimeout(() => {
+        justSavedTimer.current = null
+        setJustSaved(false)
+      }, SUCCESS_HOLD_MS)
+    }
+    return result
+  }
+
+  /** «Reintentar» del aviso de fallo: el aviso desaparece al lograrlo, así que no hay botón donde poner el check. */
+  async function retry() {
     setAttempted(true)
     const result = await autosave.saveNow()
     if (result?.ok) toast.success("Respuestas guardadas.")
@@ -659,7 +679,8 @@ export function useInspectionSaveChannel({
     onEvidenceChange,
     ensureAnswerId,
     save,
-    retry: save,
+    justSaved,
+    retry,
     recoverConflict: () => requestResync("recover"),
     discardConflict: () => requestResync("discard"),
     viewCurrent: () => router.refresh(),

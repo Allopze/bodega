@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import * as React from "react"
 import { cleanup, render, screen } from "@testing-library/react"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { CatalogFormSheet } from "@/components/admin/catalog-form-sheet"
 import { INITIAL_STATE } from "@/lib/form-state"
+
+// El formulario navega con `useHighlightSaved` (router.replace) al guardar; aquí no hay App Router montado.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn() }) }))
 
 /**
  * `stableHeight` es la garantía de que la caja de un modal no mide su

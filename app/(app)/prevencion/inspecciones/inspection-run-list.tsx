@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { useRouter } from "next/navigation"
 import { CaretRight, MagnifyingGlass, Warning } from "@phosphor-icons/react"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -457,7 +458,7 @@ export function InspectionRunList({ runs, summary, page, pageSize, overdueProgra
               <ResponsiveDataListCard
                 key={item.id}
                 title={
-                  <Link href={`/prevencion/inspecciones/${item.id}`} className="inline-flex min-h-11 items-center font-mono hover:underline md:min-h-0">
+                  <Link href={`/prevencion/inspecciones/${item.id}`} transitionTypes={navTransition("avanzar")} className="inline-flex min-h-11 items-center font-mono hover:underline md:min-h-0">
                     {item.code}
                   </Link>
                 }
@@ -466,7 +467,7 @@ export function InspectionRunList({ runs, summary, page, pageSize, overdueProgra
                 actions={
                   <Button asChild className="w-full" variant={item.status === "planned" || item.status === "in_progress" ? "primary" : "secondary"}>
                     {/* Hay una por tarjeta: el nombre dice de cuál inspección es (R-03). */}
-                    <Link href={`/prevencion/inspecciones/${item.id}`} aria-label={`${runAction(item.status)} ${item.code}, ${item.templateName}`}>{runAction(item.status)}</Link>
+                    <Link href={`/prevencion/inspecciones/${item.id}`} transitionTypes={navTransition("avanzar")} aria-label={`${runAction(item.status)} ${item.code}, ${item.templateName}`}>{runAction(item.status)}</Link>
                   </Button>
                 }
               >
@@ -514,7 +515,7 @@ export function InspectionRunList({ runs, summary, page, pageSize, overdueProgra
                 {filtered.map((item) => (
                   <TableRow key={item.id}>
                     <TableCell className="px-3 align-top">
-                      <Link href={`/prevencion/inspecciones/${item.id}`} className="hover:underline">
+                      <Link href={`/prevencion/inspecciones/${item.id}`} transitionTypes={navTransition("avanzar")} className="hover:underline">
                         <span className="font-mono text-xs">{item.code}</span>
                         <span className="block text-sm font-medium">{item.templateName}</span>
                       </Link>

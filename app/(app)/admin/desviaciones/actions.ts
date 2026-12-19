@@ -44,6 +44,7 @@ export async function saveDeviationAction(_prev: ActionState, formData: FormData
   if (label.length < 3) return { ok: false, fieldErrors: { label: ["Describe la desviación con al menos 3 caracteres"] } }
   if (!DANO_VALUES.includes(danoPotencial)) return { ok: false, fieldErrors: { danoPotencial: ["Elige la gravedad"] } }
 
+  let savedId = id
   try {
     if (id) {
       const { before, after } = await updateMasterDeviation({ id, label, danoPotencial }, auth.access)
@@ -58,6 +59,7 @@ export async function saveDeviationAction(_prev: ActionState, formData: FormData
       })
     } else {
       const created = await createMasterDeviation({ label, danoPotencial }, auth.access)
+      savedId = created.id
       await recordAudit({
         userId: auth.session.user.id,
         userEmail: auth.session.user.email ?? undefined,
@@ -69,7 +71,7 @@ export async function saveDeviationAction(_prev: ActionState, formData: FormData
     }
     revalidatePath(REVALIDATE)
     revalidatePath(REVALIDATE_TEMPLATES)
-    return { ok: true, message: `Desviación «${label}» guardada` }
+    return { ok: true, message: `Desviación «${label}» guardada`, data: { id: savedId } }
   } catch (err) {
     return errorState(safeActionMessage(err, "La desviación no se pudo guardar"))
   }

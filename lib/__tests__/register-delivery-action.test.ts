@@ -120,6 +120,8 @@ describe("registerWorkerDeliveryAction", () => {
     const res = await registerWorkerDeliveryAction({ ok: false, message: "" }, makeFormData())
     expect(res.ok).toBe(true)
     expect(mockRegisterWorkerStock).toHaveBeenCalledOnce()
+    // El id vuelve para que el historial resalte la entrega nueva («Aquí quedó»).
+    expect(res.data?.id).toBe("del-1")
   })
 
   it("pasa el id de envío y, si era un reintento ya registrado, lo dice sin volver a descontar", async () => {
@@ -136,6 +138,8 @@ describe("registerWorkerDeliveryAction", () => {
     )
     expect(res.ok).toBe(true)
     expect(res.message).toMatch(/ya estaba registrada/)
+    // Un reintento resalta la entrega que ya existía, no una nueva.
+    expect(res.data?.id).toBe("del-previa")
   })
 
   it("rejects worksite outside user scope", async () => {

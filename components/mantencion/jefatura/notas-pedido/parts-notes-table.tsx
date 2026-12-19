@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/ui/data-table"
@@ -150,7 +151,7 @@ export function PartsNotesTable({ rows, selectable = false, canApprove = false, 
           status={<><NoteStatusBadge status={row.status} /><NoteFlags row={row} /></>}
           actions={(
             <Button asChild variant="secondary" size="sm" className="w-full">
-              <Link href={`/mantencion/notas-pedido/${row.id}`} aria-label={`Ver la nota ${row.code}`}>Ver la nota</Link>
+              <Link href={`/mantencion/notas-pedido/${row.id}`} transitionTypes={navTransition("avanzar")} aria-label={`Ver la nota ${row.code}`}>Ver la nota</Link>
             </Button>
           )}
         >
@@ -178,6 +179,7 @@ export function PartsNotesTable({ rows, selectable = false, canApprove = false, 
                   <div>
                     <Link
                       href={`/mantencion/notas-pedido/${row.id}`}
+                      transitionTypes={navTransition("avanzar")}
                       className="font-mono text-sm font-semibold text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline"
                     >
                       {row.code}

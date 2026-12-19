@@ -6,6 +6,7 @@ import { DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTit
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { OptionSelect, type OptionSelectOption } from "@/components/ui/option-select"
+import { useHighlightSaved } from "@/lib/hooks/use-highlight-saved"
 import { useOperation, type OperationResult } from "@/lib/hooks/use-operation"
 import { CATALOG_LABELS, CATALOG_NAME_MAX } from "@/lib/mantencion/catalog-labels"
 import type { OtWorkshopKind } from "@/lib/mantencion/work-order-states"
@@ -61,6 +62,7 @@ export function WorkshopEntryForm({ workshop, worksites, onClose }: {
   const [local, setLocal] = React.useState<Partial<Record<FieldName, string>>>({})
   const [failure, setFailure] = React.useState<Failure | null>(null)
   const op = useOperation()
+  const highlight = useHighlightSaved()
 
   // Una faena que cerró después de asignarla sigue siendo la del taller: se ofrece, marcada, para no perder lo elegido.
   const worksiteOptions: OptionSelectOption[] = [{ value: LOOSE, label: LOOSE_LABEL }, ...worksites.map((site) => ({ value: site.id, label: site.name }))]
@@ -94,6 +96,8 @@ export function WorkshopEntryForm({ workshop, worksites, onClose }: {
       (result) => {
         toast.success(result.message ?? "Cambio registrado")
         onClose()
+        // «Aquí quedó»: el taller creado o editado, en la tabla del catálogo.
+        highlight(workshop ? workshop.id : result.data?.id)
       },
       (result: OperationResult) => setFailure({ field: (result as { field?: string }).field, message: result.message ?? "No se pudo completar la acción." }),
     )

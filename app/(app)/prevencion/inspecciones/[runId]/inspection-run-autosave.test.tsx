@@ -23,6 +23,7 @@
 import * as React from "react"
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { SUCCESS_HOLD_MS } from "@/lib/motion"
 
 const saveInspectionAnswersAction = vi.fn()
 
@@ -197,6 +198,8 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   vi.useRealTimers()
+  // La región `aria-live` global del check «✓ Guardado» vive en `body`: sin quitarla, su texto cuenta como un «estado» más.
+  document.getElementById("chome-live-announcer")?.remove()
 })
 
 describe("autoguardado de la ejecución de una inspección", () => {
@@ -278,6 +281,12 @@ describe("autoguardado de la ejecución de una inspección", () => {
     expect(saveInspectionAnswersAction).toHaveBeenCalledTimes(1)
     expect(readInspectionDrafts(RUN_ID)).toHaveLength(0)
     expect(etiquetasDeEstado()).toContain("Guardado")
+
+    // La persona se queda en la pantalla: el aviso es el check del propio botón (sin toast) y se apaga solo.
+    const capaDelCheck = () => screen.getAllByRole("button", { name: "Guardar respuestas" })[0]!.querySelector<HTMLElement>('span[aria-hidden="true"]')!
+    expect(capaDelCheck().className).toContain("opacity-100")
+    await act(async () => { await vi.advanceTimersByTimeAsync(SUCCESS_HOLD_MS + 50) })
+    expect(capaDelCheck().className).toContain("invisible")
   })
 })
 
@@ -819,13 +828,14 @@ describe("barra de acciones del teléfono (P1-7)", () => {
 
   it("muestra el mismo estado de guardado que el escritorio", async () => {
     await montar()
-    expect(within(barraMovil()).getByText("Guardado")).toBeInTheDocument()
+    // «Guardar» lleva debajo la capa oculta de su check («Guardado»): el estado se lee en su región, no por el texto suelto.
+    expect(within(barraMovil()).getByRole("status")).toHaveTextContent("Guardado")
 
     responder("Observaciones", "Todo en orden")
     expect(within(barraMovil()).getByText("Cambios sin guardar")).toBeInTheDocument()
 
     await dejarCorrerElDebounce()
-    expect(within(barraMovil()).getByText("Guardado")).toBeInTheDocument()
+    expect(within(barraMovil()).getByRole("status")).toHaveTextContent("Guardado")
   })
 
   it("«Guardar» de la barra nunca queda deshabilitado por una fila con problemas", async () => {

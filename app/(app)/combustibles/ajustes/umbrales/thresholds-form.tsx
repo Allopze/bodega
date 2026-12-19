@@ -80,9 +80,10 @@ export function ThresholdsForm({ settings }: { settings: PerformanceControlSetti
         duplicateLitersTolerance: litersTolerance,
       }),
       (result) => {
-        toast.success(result.message ?? "Umbrales guardados.")
-        // Sólo se recalcula lo anterior cuando algún valor cambió de verdad.
+        // El éxito lo dice el check del botón: la persona se queda en la página.
+        // Sólo se recalcula lo anterior cuando algún valor cambió de verdad; si no, se dice que ya estaban así.
         if (result.data?.changed) void recompute()
+        else if (result.unchanged && result.message) toast.info(result.message)
       },
     )
   }
@@ -132,7 +133,7 @@ export function ThresholdsForm({ settings }: { settings: PerformanceControlSetti
         ) : null}
         {save.message ? <p role="alert" className="mt-3 text-sm text-[var(--color-danger-ink)]">{save.message}</p> : null}
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          <Button type="submit" loading={save.pending} disabled={running}>Guardar</Button>
+          <Button type="submit" loading={save.pending} disabled={running} done={save.justSucceeded}>Guardar</Button>
           <Button type="button" variant="secondary" onClick={() => void recompute()} loading={running} disabled={busy}>
             {running ? "Recalculando…" : "Recalcular las cargas anteriores"}
           </Button>

@@ -68,6 +68,7 @@ function RowActions({ row, suppliers, stacked }: { row: Row; suppliers: { id: st
       trigger={<Button type="button" variant={stacked ? "secondary" : "link"} size="sm">Editar</Button>}
       suppliers={suppliers}
       editMaintenance={row}
+      highlightSaved
     />
   )
   if (stacked) {

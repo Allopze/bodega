@@ -327,6 +327,7 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
         suppliers={suppliers}
         products={products}
         editVehicle={editVehicle}
+        highlightSaved
         maintenanceBrands={maintenanceBrands}
         canTransfer={canTransfer}
       />

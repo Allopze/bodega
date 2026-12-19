@@ -2,11 +2,11 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
 import { Plus, Trash, Warning } from "@phosphor-icons/react"
 import { toast } from "@/lib/toast"
 import { useEnterAdvancesFields } from "@/lib/hooks/use-enter-advances-fields"
 import { useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
+import { useHighlightSaved } from "@/lib/hooks/use-highlight-saved"
 import { useClientSubmissionId } from "@/lib/hooks/use-client-submission-id"
 import { useLocalFormDraft } from "@/lib/hooks/use-local-form-draft"
 import { clearLocalFormDraft } from "@/lib/pwa/local-form-draft"
@@ -117,7 +117,7 @@ export function DeliveryForm({
   userId?: string | null
   onSuccess?: () => void
 }) {
-  const router = useRouter()
+  const highlight = useHighlightSaved()
   // Sin intención explícita, se abre en la primera bodega (ordenadas por nombre)
   // que tenga stock **y** dotación activa. Elegir sólo por stock caía en la
   // bodega de oficina, que casi nunca tiene trabajadores de faena, y dejaba el
@@ -204,7 +204,6 @@ export function DeliveryForm({
       draftRef.current.clear()
       draftRef.current.rearm()
       toast.success(result.message)
-      router.refresh()
       formRef.current?.reset()
       setReceiverName("")
       setNotes("")
@@ -221,6 +220,9 @@ export function DeliveryForm({
       setSignatureReady(false)
       setInitialLoad(false)
       onSuccess?.()
+      // «Aquí quedó»: la acción ya revalidó `/entregas`, así que la navegación trae el historial con la
+      // entrega nueva y `DataTable` la resalta. Sin `router.refresh()`: dos refrescos seguidos recargan la página.
+      highlight(result.data?.id)
     } else if (result.ok === false && result.message && result !== INITIAL_STATE) {
       toast.error(result.message)
     }

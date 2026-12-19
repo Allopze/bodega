@@ -8,6 +8,8 @@ const setSparePartActiveAction = vi.fn()
 const toastSuccess = vi.fn()
 const toastError = vi.fn()
 
+// El formulario navega con `useHighlightSaved` (router.replace) al guardar; aquí no hay App Router montado.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn() }) }))
 vi.mock("@/app/(app)/mantencion/repuestos/actions", () => ({
   createSparePartAction: vi.fn(),
   updateSparePartAction: vi.fn(),

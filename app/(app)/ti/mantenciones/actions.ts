@@ -32,14 +32,14 @@ export async function createMaintenanceAction(_prev: ActionState, formData: Form
   if (!parsed.ok) return parsed
 
   try {
-    await createMaintenance(parsed.data, {
+    const id = await createMaintenance(parsed.data, {
       userId: session.user.id,
       userEmail: session.user.email ?? undefined,
     }, serviceWorksiteScope(session))
     revalidatePath("/ti")
     revalidatePath("/ti/mantenciones")
     revalidatePath(`/ti/activos/${parsed.data.assetId}`)
-    return { ok: true, message: "Mantención registrada" }
+    return { ok: true, message: "Mantención registrada", data: { id } }
   } catch (error) {
     logger.error("[ti:createMaintenance]", error)
     return { ok: false, message: safeActionMessage(error, "Error al registrar la mantención") }

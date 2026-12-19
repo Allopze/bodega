@@ -78,7 +78,7 @@ export async function createLiftingAccessoryAction(_prev: ActionState, formData:
   const { session, error } = await guardPermission(LIFTING_MANAGE_PERMISSION)
   if (error || !session) return error ?? { ok: false, message: "Sesión no disponible." }
   try {
-    await createLiftingAccessory({
+    const { id } = await createLiftingAccessory({
       worksiteId: text(formData, "worksiteId"),
       kind: text(formData, "kind") as LiftingAccessoryInput["kind"],
       identifier: text(formData, "identifier"),
@@ -88,7 +88,7 @@ export async function createLiftingAccessoryAction(_prev: ActionState, formData:
       certificateExpiresOn: text(formData, "certificateExpiresOn"),
     }, accessFrom(session))
     revalidate()
-    return { ok: true, message: "Accesorio registrado." }
+    return { ok: true, message: "Accesorio registrado.", data: { id } }
   } catch (e) {
     return withKeptValues(actionErrorResult(e, "No se pudo registrar el accesorio.", UNIQUE), formData, ACCESSORY_KEPT)
   }

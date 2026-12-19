@@ -7,6 +7,8 @@
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { currentAnnouncement } from "@/lib/a11y/announce"
+import { toast } from "@/lib/toast"
 
 const actions = vi.hoisted(() => ({
   update: vi.fn(),
@@ -79,5 +81,23 @@ describe("la casilla «medidor reemplazado» sobrevive a un rechazo", () => {
     await waitFor(() => expect(actions.correct).toHaveBeenCalled())
     await waitFor(() => expect(screen.getByText("La lectura es menor que la anterior")).toBeInTheDocument())
     expect(screen.getByLabelText("El medidor fue reemplazado o reiniciado")).toBeChecked()
+  })
+})
+
+describe("corregir la lectura de una carga registrada", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    document.getElementById("chome-live-announcer")?.remove()
+  })
+
+  it("lo confirma con el check del botón y no con un toast de éxito", async () => {
+    actions.correct.mockResolvedValue({ ok: true, message: "Lectura corregida." })
+    render(<EditFuelLoadForm load={{ ...load, status: "registered" }} showCosts canWrite canDelete={false} {...lists} />)
+
+    submit("Corregir lectura")
+
+    await waitFor(() => expect(actions.correct).toHaveBeenCalled())
+    await waitFor(() => expect(currentAnnouncement()).toBe("Corregida"))
+    expect(toast.success).not.toHaveBeenCalled()
   })
 })

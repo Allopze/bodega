@@ -86,7 +86,8 @@ describe("acciones del catálogo de cargos", () => {
 
     const result = await createWorkerPositionAction(previous, form)
 
-    expect(result).toEqual({ ok: true, message: "Cargo Conductor creado." })
+    // El id vuelve para que el catálogo resalte el cargo nuevo («Aquí quedó»).
+    expect(result).toEqual({ ok: true, message: "Cargo Conductor creado.", data: { id: "pos-conductor" } })
     expect(mockCreatePosition).toHaveBeenCalledWith({
       code: "CONDUCTOR",
       name: "Conductor",

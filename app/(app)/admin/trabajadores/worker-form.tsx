@@ -103,6 +103,7 @@ export function WorkerForm({ open, onClose, editWorker, worksites, sizeFamilies,
       }
       create={createWorker}
       update={updateWorker}
+      highlightSaved
       submitLabel={isEdit ? "Guardar cambios" : "Crear trabajador"}
       successMessage={isEdit ? "Trabajador actualizado" : "Trabajador creado"}
       hiddenFields={(

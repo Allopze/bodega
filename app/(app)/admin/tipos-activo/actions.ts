@@ -37,8 +37,9 @@ export async function createItAssetTypeAction(_prev: ActionState, formData: Form
   }
   const d = parsed.data
 
+  let id: string
   try {
-    await upsertAssetType(
+    id = await upsertAssetType(
       { name: d.name, codePrefix: d.codePrefix, category: d.category, hasSpecs: d.hasSpecs },
       { userId: session.user.id, userEmail: session.user.email ?? undefined },
     )
@@ -47,7 +48,7 @@ export async function createItAssetTypeAction(_prev: ActionState, formData: Form
   }
 
   revalidateAll()
-  return { ok: true, message: `Tipo de activo «${d.name}» creado` }
+  return { ok: true, message: `Tipo de activo «${d.name}» creado`, data: { id } }
 }
 
 export async function updateItAssetTypeAction(_prev: ActionState, formData: FormData): Promise<ActionState> {

@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import {
   Sheet, SheetBody, SheetCloseButton, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle,
 } from "@/components/ui/sheet"
@@ -103,7 +104,7 @@ export function HistoryPreviewButton({ row, children, className, visibleText, de
           </SheetBody>
           <SheetFooter>
             <Button asChild>
-              <Link href={detailHref ?? detail.href}>Ver el trabajo</Link>
+              <Link href={detailHref ?? detail.href} transitionTypes={navTransition("avanzar")}>Ver el trabajo</Link>
             </Button>
           </SheetFooter>
         </SheetContent>

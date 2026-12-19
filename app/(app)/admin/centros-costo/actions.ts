@@ -66,7 +66,7 @@ export async function createCostCenterAction(_prev: ActionState, formData: FormD
   })
 
   revalidatePath(REVALIDATE)
-  return { ok: true, message: `Centro de costo ${d.name} creado` }
+  return { ok: true, message: `Centro de costo ${d.name} creado`, data: { id } }
 }
 
 export async function updateCostCenterAction(_prev: ActionState, formData: FormData): Promise<ActionState> {

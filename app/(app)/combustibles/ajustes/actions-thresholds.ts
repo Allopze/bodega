@@ -51,6 +51,7 @@ export async function savePerformanceThresholdsAction(input: PerformanceThreshol
     revalidateFuel()
     return {
       ok: true,
+      ...(changed ? {} : { unchanged: true }),
       message: changed ? "Umbrales guardados." : "Los umbrales ya estaban así: no hay nada que recalcular.",
       data: { changed },
     }

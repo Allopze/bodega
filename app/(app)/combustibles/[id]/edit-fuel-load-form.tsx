@@ -72,7 +72,7 @@ export function EditFuelLoadForm({ load, showCosts, canWrite, canDelete, vehicle
     initialState: { ok: false, message: "" },
     keep: ["receiptNumber", "odometerReading", "hourMeterReading", "meterReplaced", "meterReplacementReason", "notes"],
   })
-  const [meterState, meterFormAction, meterPending] = useFormAction(correctFuelLoadMeterAction, {
+  const [meterState, meterFormAction, meterPending, , meterSucceeded] = useFormAction(correctFuelLoadMeterAction, {
     initialState: { ok: false, message: "" },
     keep: ["odometerReading", "hourMeterReading", "meterReplaced", "meterReplacementReason"],
   })
@@ -102,7 +102,8 @@ export function EditFuelLoadForm({ load, showCosts, canWrite, canDelete, vehicle
     }
   }, [state, router])
   useEffect(() => {
-    if (meterState.ok) { toast.success(meterState.message); router.refresh() }
+    // El éxito lo dice el check de «Corregir lectura»: la persona se queda en la ficha.
+    if (meterState.ok) router.refresh()
     else if (meterState.message) toast.error(meterState.message)
   }, [meterState, router])
   // Editar la ficha regenera montos: exige poder verlos y poder escribirlos. Las
@@ -186,7 +187,7 @@ export function EditFuelLoadForm({ load, showCosts, canWrite, canDelete, vehicle
                 {meterState.fieldErrors?.meterReplacementReason && <p className="text-sm text-[var(--color-danger-ink)]">{meterState.fieldErrors.meterReplacementReason[0]}</p>}
               </div>
               <div className="md:col-span-2 flex justify-end">
-                <Button type="submit" size="sm" variant="secondary" disabled={meterPending}>
+                <Button type="submit" size="sm" variant="secondary" disabled={meterPending} done={meterSucceeded} doneLabel="Corregida">
                   {meterPending ? "Guardando…" : "Corregir lectura"}
                 </Button>
               </div>

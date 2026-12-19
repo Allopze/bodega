@@ -3,6 +3,7 @@
 import * as React from "react"
 import { toast } from "@/lib/toast"
 import { useFormAction } from "@/lib/hooks/use-form-action"
+import { useHighlightSaved } from "@/lib/hooks/use-highlight-saved"
 import { keptValues } from "@/lib/validation/action-values"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import {
@@ -43,6 +44,8 @@ interface MaintenanceSheetProps {
     cost: number
     observations: string | null
   }
+  /** «Aquí quedó»: el alta o la edición que se cierra sobre la lista de mantenciones resalta esa fila (no en la ficha del activo). */
+  highlightSaved?: boolean
 }
 
 export function MaintenanceSheet({ trigger, ...formProps }: MaintenanceSheetProps) {
@@ -60,10 +63,11 @@ export function MaintenanceSheet({ trigger, ...formProps }: MaintenanceSheetProp
   )
 }
 
-function MaintenanceForm({ assetId, suppliers, assets = [], editMaintenance, onDone }: Omit<MaintenanceSheetProps, "trigger"> & { onDone: () => void }) {
+function MaintenanceForm({ assetId, suppliers, assets = [], editMaintenance, highlightSaved = false, onDone }: Omit<MaintenanceSheetProps, "trigger"> & { onDone: () => void }) {
   const [type, setType] = React.useState(editMaintenance?.type ?? "correctiva")
   const [date, setDate] = React.useState(editMaintenance?.date ?? todayInChile())
   const isEditing = Boolean(editMaintenance)
+  const highlight = useHighlightSaved()
   const effectiveAssetId = editMaintenance?.assetId ?? assetId ?? ""
 
   const [state, formAction] = useFormAction<ActionState>(async (prev, formData) => {
@@ -71,6 +75,7 @@ function MaintenanceForm({ assetId, suppliers, assets = [], editMaintenance, onD
     if (result.ok) {
       toast.success(result.message ?? (isEditing ? "Mantención actualizada" : "Mantención registrada"))
       onDone()
+      if (highlightSaved) highlight(result.data?.id ?? editMaintenance?.id)
     } else if (result.message && !result.fieldErrors) {
       toast.error(result.message)
     }
@@ -201,6 +206,7 @@ export function MaintenanceCta({
       trigger={<Button><Plus size={14} className="mr-1.5" /> Registrar mantención</Button>}
       suppliers={suppliers}
       assets={assets}
+      highlightSaved
     />
   )
 }

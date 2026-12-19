@@ -28,7 +28,7 @@ export async function retireAssetAction(_prev: ActionState, formData: FormData):
   if (!parsed.ok) return parsed
 
   try {
-    await retireAsset(parsed.data, {
+    const id = await retireAsset(parsed.data, {
       userId: session.user.id,
       userEmail: session.user.email ?? undefined,
     }, serviceWorksiteScope(session))
@@ -36,7 +36,7 @@ export async function retireAssetAction(_prev: ActionState, formData: FormData):
     revalidatePath("/ti/activos")
     revalidatePath("/ti/bajas")
     revalidatePath(`/ti/activos/${parsed.data.assetId}`)
-    return { ok: true, message: "Baja registrada. El historial del activo se conserva." }
+    return { ok: true, message: "Baja registrada. El historial del activo se conserva.", data: { id } }
   } catch (error) {
     logger.error("[ti:retireAsset]", error)
     return { ok: false, message: safeActionMessage(error, "Error al dar de baja el activo") }

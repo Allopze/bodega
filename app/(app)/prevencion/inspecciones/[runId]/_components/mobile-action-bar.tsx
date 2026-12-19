@@ -38,7 +38,7 @@ export function MobileActionBar({ model, onDeclare, onReview, reviewLabel }: {
         <>
           {/* P1-7: el mismo estado que el escritorio, a la vista de quien trabaja de pie. */}
           <RunSaveStatus state={channel.captureState} className="col-span-2 text-center" />
-          <Button type="button" variant="secondary" disabled={channel.saving || channel.locked} onClick={() => void channel.save()}>{channel.saving ? "Guardando…" : "Guardar"}</Button>
+          <Button type="button" variant="secondary" disabled={channel.saving || channel.locked} done={channel.justSaved} onClick={() => void channel.save()}>{channel.saving ? "Guardando…" : "Guardar"}</Button>
           <Button type="button" disabled={channel.locked || !onDeclare} onClick={onDeclare}>Declarar ejecutada</Button>
         </>
       ) : canCurrentUserReview ? (

@@ -11,6 +11,7 @@
 import * as React from "react"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { currentAnnouncement } from "@/lib/a11y/announce"
 
 const registerDeviationAction = vi.fn()
 const registerInspectionPreventiveActionAction = vi.fn()
@@ -46,7 +47,10 @@ beforeEach(() => {
   toastSuccess.mockReset()
 })
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  document.getElementById("chome-live-announcer")?.remove()
+})
 
 describe("DeviationsPanel", () => {
   function renderPanel(onVersion = vi.fn()) {
@@ -228,7 +232,9 @@ describe("ParticipantsPanel", () => {
     }))
     await waitFor(() => expect(screen.queryByText("Participantes sin guardar")).toBeNull())
     expect(onRowsChange).toHaveBeenLastCalledWith(expect.any(Array), false)
-    expect(toastSuccess).toHaveBeenCalledWith("Participantes guardados.")
+    // La persona se queda en el panel: el aviso es el check del botón («Guardado»), no un toast.
+    await waitFor(() => expect(currentAnnouncement()).toBe("Guardado"))
+    expect(toastSuccess).not.toHaveBeenCalled()
   })
 
   it("un rechazo al guardar conserva la marca y se dice como alerta", async () => {

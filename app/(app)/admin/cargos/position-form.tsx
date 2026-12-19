@@ -86,6 +86,7 @@ export function PositionForm({
         : "Define una identidad única y las capacidades heredadas por sus trabajadores."}
       create={createWorkerPositionAction}
       update={updateWorkerPositionAction}
+      highlightSaved
       submitLabel={editPosition?.needsReview ? "Guardar revisión" : isEdit ? "Guardar cambios" : "Crear cargo"}
       successMessage={isEdit ? "Cargo actualizado" : "Cargo creado"}
     >

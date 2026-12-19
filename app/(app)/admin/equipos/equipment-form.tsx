@@ -45,6 +45,7 @@ export function EquipmentForm({
       description={isEdit ? `Modificar ${editEquipment.code}` : "Registra un instrumento (monogás, alcotest, …)"}
       create={createServiceEquipment}
       update={updateServiceEquipment}
+      highlightSaved
       submitLabel={isEdit ? "Guardar cambios" : "Crear equipo"}
       successMessage={isEdit ? "Equipo actualizado" : "Equipo creado"}
     >

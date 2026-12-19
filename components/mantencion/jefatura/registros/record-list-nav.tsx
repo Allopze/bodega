@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { ArrowLeft, CaretLeft, CaretRight } from "@phosphor-icons/react/dist/ssr"
 import { Button } from "@/components/ui/button"
 import { recordDetailHref } from "@/lib/services/mantencion/records-filters"
@@ -17,7 +18,7 @@ export function RecordListNav({ listHref, listQuery, neighbors }: { listHref: st
   return (
     <nav aria-label="Lista de registros" className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <Button asChild variant="ghost" size="sm">
-        <Link href={listHref}>
+        <Link href={listHref} transitionTypes={navTransition("volver")}>
           <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden />
           Volver a la lista
         </Link>

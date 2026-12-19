@@ -73,7 +73,7 @@ export async function saveRoleAction(_prev: ActionState, formData: FormData): Pr
       })
 
       revalidatePath(REVALIDATE)
-      return { ok: true, message: `Rol ${updated.label} actualizado` }
+      return { ok: true, message: `Rol ${updated.label} actualizado`, data: { id } }
     }
 
     const created = await createRoleWithPermissions(input, {
@@ -92,7 +92,7 @@ export async function saveRoleAction(_prev: ActionState, formData: FormData): Pr
     })
 
     revalidatePath(REVALIDATE)
-    return { ok: true, message: `Rol ${created.label} creado` }
+    return { ok: true, message: `Rol ${created.label} creado`, data: { id: created.id } }
   } catch (err) {
     return { ok: false, message: (err as Error).message }
   }
