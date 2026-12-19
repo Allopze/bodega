@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { DataTable } from "@/components/ui/data-table"
@@ -231,10 +232,10 @@ export function EmergencyList({ plans, drills, worksites, canManage, plansPagina
           renderMobileCard={(item) => {
             return (
               <ResponsiveDataListCard
-                title={<Link href={`/prevencion/emergencias/${item.id}`} className="hover:underline">{item.title}</Link>}
+                title={<Link href={`/prevencion/emergencias/${item.id}`} transitionTypes={navTransition("avanzar")} className="hover:underline">{item.title}</Link>}
                 description={<span className="font-mono">{item.code}</span>}
                 status={<MetaBadge meta={{ label: EMERGENCY_PLAN_STATUS_LABELS[item.status] ?? item.status, variant: emergencyPlanStatusBadgeVariant(item.status) }} />}
-                actions={<Link href={`/prevencion/emergencias/${item.id}`} className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--color-primary-ink)] hover:underline">Ver plan</Link>}
+                actions={<Link href={`/prevencion/emergencias/${item.id}`} transitionTypes={navTransition("avanzar")} className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--color-primary-ink)] hover:underline">Ver plan</Link>}
               >
                 <ResponsiveDataListField label="Faena">{item.worksiteName}</ResponsiveDataListField>
                 {approvalSummary(item) && <ResponsiveDataListField label="Aprobación" className="col-span-2">{approvalSummary(item)}</ResponsiveDataListField>}
@@ -248,7 +249,7 @@ export function EmergencyList({ plans, drills, worksites, canManage, plansPagina
             return (
               <TableRow key={item.id}>
                 <TableCell>
-                  <Link href={`/prevencion/emergencias/${item.id}`} className="hover:underline">
+                  <Link href={`/prevencion/emergencias/${item.id}`} transitionTypes={navTransition("avanzar")} className="hover:underline">
                     <span className="font-mono text-xs">{item.code}</span>
                     <span className="block text-sm font-medium">{item.title}</span>
                   </Link>

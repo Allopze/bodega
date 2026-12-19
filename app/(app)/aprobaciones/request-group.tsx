@@ -4,6 +4,7 @@ import * as React from "react"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { ArrowUpRight, CaretDown } from "@phosphor-icons/react"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -94,6 +95,7 @@ export function RequestGroup({
           </button>
           <Link
             href={`/solicitudes/${request.id}`}
+            transitionTypes={navTransition("avanzar")}
             aria-label={`Ver solicitud ${request.code}`}
             title="Ver solicitud"
             className="inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] font-mono text-sm font-semibold text-[var(--color-text)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"

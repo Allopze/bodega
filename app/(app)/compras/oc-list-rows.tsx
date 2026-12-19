@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { useRouter } from "next/navigation"
 import { useTransition } from "react"
 import { toast } from "@/lib/toast"
@@ -65,11 +66,12 @@ export function OcTableRow({ row, canDelete = false, canSend = false }: { row: O
          celdas quedaban sin padre `row` (axe aria-required-parents) y la tabla
          dejaba de anunciarse como tabla. El clic sigue como comodidad de
          mouse; el destino accesible por teclado es el enlace del código. */
-      onClick={() => router.push(href)}
+      onClick={() => router.push(href, { transitionTypes: navTransition("avanzar") })}
     >
       <TableCell>
         <Link
           href={href}
+          transitionTypes={navTransition("avanzar")}
           aria-label={`Ver OC ${row.code}`}
           onClick={(e) => e.stopPropagation()}
           className="font-mono text-xs text-(--color-text) hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-primary)"
@@ -209,6 +211,7 @@ export function OcMobileCard({
         <div className="min-w-0">
           <Link
             href={`/compras/${row.id}`}
+            transitionTypes={navTransition("avanzar")}
             className="font-mono text-sm font-semibold text-[var(--color-text)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-primary)"
           >
             {row.code}

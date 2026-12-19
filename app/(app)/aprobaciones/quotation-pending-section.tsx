@@ -1,5 +1,6 @@
 import * as React from "react"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { ArrowRight } from "@phosphor-icons/react/dist/ssr"
 import { MetaBadge } from "@/components/states/state-badge"
 import { formatCLP, pluralize } from "@/lib/utils"
@@ -46,6 +47,7 @@ export function QuotationPendingSection({
           <li key={r.id}>
             <Link
               href={`/solicitudes/${r.id}`}
+              transitionTypes={navTransition("avanzar")}
               aria-label={`Elegir cotización de ${r.code}`}
               className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 transition-colors hover:bg-[var(--color-primary-tint)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-primary)]"
             >

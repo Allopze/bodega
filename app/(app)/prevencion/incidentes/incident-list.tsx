@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
@@ -169,7 +170,7 @@ export function IncidentList({ incidents, worksites, counts, statusCounts, canRe
         renderMobileCard={(incident) => {
           return (
             <ResponsiveDataListCard
-              title={<Link href={`/prevencion/incidentes/${incident.id}`} className="hover:underline">{incident.code}</Link>}
+              title={<Link href={`/prevencion/incidentes/${incident.id}`} transitionTypes={navTransition("avanzar")} className="hover:underline">{incident.code}</Link>}
               description={INCIDENT_EVENT_LABELS[incident.eventType] ?? incident.eventType}
               status={(
                 <div className="flex flex-col items-end gap-1">
@@ -193,7 +194,7 @@ export function IncidentList({ incidents, worksites, counts, statusCounts, canRe
         renderRow={(incident) => {
           return (
             <TableRow key={incident.id}>
-              <TableCell><Link href={`/prevencion/incidentes/${incident.id}`} className="font-mono text-xs font-semibold text-[var(--color-primary-ink)] hover:underline">{incident.code}</Link><p className="mt-1 text-xs text-[var(--color-text-subtle)]">{INCIDENT_EVENT_LABELS[incident.eventType] ?? incident.eventType}</p></TableCell>
+              <TableCell><Link href={`/prevencion/incidentes/${incident.id}`} transitionTypes={navTransition("avanzar")} className="font-mono text-xs font-semibold text-[var(--color-primary-ink)] hover:underline">{incident.code}</Link><p className="mt-1 text-xs text-[var(--color-text-subtle)]">{INCIDENT_EVENT_LABELS[incident.eventType] ?? incident.eventType}</p></TableCell>
               <TableCell><p className="font-medium">{incident.worksiteName}</p><p className="text-xs text-[var(--color-text-subtle)]">{incident.companyName}</p></TableCell>
               <TableCell><p className="tabular-nums">{formatDateTime(incident.occurredAt)}</p><p className="max-w-56 truncate text-xs text-[var(--color-text-subtle)]">{incident.location}</p></TableCell>
               <TableCell><MetaBadge meta={{ label: `${INCIDENT_SEVERITY_LABELS[incident.actualSeverity] ?? incident.actualSeverity}`, variant: incident.isFatalOrSerious ? "danger" : "default" }} /><p className="mt-1 text-xs text-[var(--color-text-subtle)]">Potencial {INCIDENT_SEVERITY_LABELS[incident.potentialSeverity] ?? incident.potentialSeverity}</p></TableCell>

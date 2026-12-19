@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { MapPin } from "@phosphor-icons/react"
 import { useSafeShellHeader } from "@/components/layout/header-context"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -99,10 +100,10 @@ export function WorksiteOrganizationList({ worksites }: { worksites: WorksiteRow
           {filtered.map((item) => (
             <ResponsiveDataListCard
               key={item.worksiteId}
-              title={<Link href={`/prevencion/faenas/${item.worksiteId}`}>{item.worksiteName}</Link>}
+              title={<Link href={`/prevencion/faenas/${item.worksiteId}`} transitionTypes={navTransition("avanzar")}>{item.worksiteName}</Link>}
               description={item.worksiteCode ? <span className="font-mono">{item.worksiteCode}</span> : undefined}
               status={statusBadge(item)}
-              actions={<Button asChild size="sm" variant="secondary" className="min-h-11"><Link href={`/prevencion/faenas/${item.worksiteId}`}>Abrir faena</Link></Button>}
+              actions={<Button asChild size="sm" variant="secondary" className="min-h-11"><Link href={`/prevencion/faenas/${item.worksiteId}`} transitionTypes={navTransition("avanzar")}>Abrir faena</Link></Button>}
             >
               <ResponsiveDataListField label="Dotación">{isLoaded(item) ? item.headcount : "Sin cargar"}</ResponsiveDataListField>
               <ResponsiveDataListField label="Órgano exigible">{isLoaded(item) ? PREVENTIVE_ORGANIZATION_LABELS[item.compliance.required] : "Sin evaluar"}</ResponsiveDataListField>
@@ -129,7 +130,7 @@ export function WorksiteOrganizationList({ worksites }: { worksites: WorksiteRow
               {filtered.map((item) => (
                 <TableRow key={item.worksiteId}>
                   <TableCell>
-                    <Link href={`/prevencion/faenas/${item.worksiteId}`} className="text-sm font-medium hover:underline">
+                    <Link href={`/prevencion/faenas/${item.worksiteId}`} transitionTypes={navTransition("avanzar")} className="text-sm font-medium hover:underline">
                       {item.worksiteName}
                     </Link>
                     {item.worksiteCode && (

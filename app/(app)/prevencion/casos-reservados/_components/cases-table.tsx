@@ -6,6 +6,7 @@
  * relato, ni nombres, ni el tipo de denuncia llegan a este componente.
  */
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { MetaBadge } from "@/components/states/state-badge"
 import { DataTable } from "@/components/ui/data-table"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
@@ -67,7 +68,7 @@ export function CasesTable({ cases, canRegister }: { cases: CaseListItem[]; canR
         : "Los casos aparecen aquí cuando quedas designado como miembro. Pídelo a Gerencia Legal y RRHH."}
       renderMobileCard={(item) => (
         <ResponsiveDataListCard
-          title={<Link href={`/prevencion/casos-reservados/${item.id}`} className="font-mono hover:underline">{item.code}</Link>}
+          title={<Link href={`/prevencion/casos-reservados/${item.id}`} transitionTypes={navTransition("avanzar")} className="font-mono hover:underline">{item.code}</Link>}
           description={item.worksiteName}
         >
           {/* La etapa va como campo y no en `status`: junto al título, una etapa
@@ -82,7 +83,7 @@ export function CasesTable({ cases, canRegister }: { cases: CaseListItem[]; canR
       renderRow={(item) => (
         <TableRow key={item.id}>
           <TableCell>
-            <Link href={`/prevencion/casos-reservados/${item.id}`} className="font-mono text-xs font-semibold text-[var(--color-primary-ink)] hover:underline">{item.code}</Link>
+            <Link href={`/prevencion/casos-reservados/${item.id}`} transitionTypes={navTransition("avanzar")} className="font-mono text-xs font-semibold text-[var(--color-primary-ink)] hover:underline">{item.code}</Link>
             <p className="mt-0.5 text-xs text-[var(--color-text-subtle)]">{item.categoryLabel}</p>
           </TableCell>
           <TableCell>{item.worksiteName}</TableCell>

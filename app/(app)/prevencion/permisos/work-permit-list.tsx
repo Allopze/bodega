@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { useRouter } from "next/navigation"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -214,13 +215,13 @@ export function WorkPermitList({ permits, canManage, canRequest, canSuspend = fa
         renderMobileCard={(item) => {
           return (
             <ResponsiveDataListCard
-              title={<Link href={`/prevencion/permisos/${item.id}`} className="font-mono hover:underline">{item.code}</Link>}
+              title={<Link href={`/prevencion/permisos/${item.id}`} transitionTypes={navTransition("avanzar")} className="font-mono hover:underline">{item.code}</Link>}
               description={item.taskDescription}
               actions={(
                 <RowActions
                   label={`permiso ${item.code}`}
                   actions={[
-                    { label: "Abrir permiso", onSelect: () => router.push(`/prevencion/permisos/${item.id}`) },
+                    { label: "Abrir permiso", onSelect: () => router.push(`/prevencion/permisos/${item.id}`, { transitionTypes: navTransition("avanzar") }) },
                     { label: "Detener trabajo", tone: "danger", hidden: !(canSuspend && item.status === "active"), onSelect: () => setStopping(item) },
                   ]}
                 />
@@ -247,7 +248,7 @@ export function WorkPermitList({ permits, canManage, canRequest, canSuspend = fa
           return (
             <TableRow key={item.id}>
               <TableCell>
-                <Link href={`/prevencion/permisos/${item.id}`} className="hover:underline">
+                <Link href={`/prevencion/permisos/${item.id}`} transitionTypes={navTransition("avanzar")} className="hover:underline">
                   <span className="font-mono text-xs">{item.code}</span>
                   <span className="block max-w-sm text-sm font-medium">{item.taskDescription}</span>
                 </Link>
