@@ -135,9 +135,18 @@ function effectiveDecision(row: ReviewRow, localDecisions: Record<string, string
   return localDecisions[row.id] ?? row.decision
 }
 
+type ReviewFilter = "all" | "blocking" | "review" | "ready"
+
+export function rowMatchesFilter(decision: string, filter: ReviewFilter): boolean {
+  if (filter === "blocking") return decision === "blocked"
+  if (filter === "review") return decision === "pending"
+  if (filter === "ready") return decision === "create"
+  return true
+}
+
 export function EppImportReview({ batch }: { batch: { id: string; status: string; fileName: string; rows: ReviewRow[] } }) {
   const router = useRouter()
-  const [filter, setFilter] = useState<"all" | "blocking" | "review" | "ready">("all")
+  const [filter, setFilter] = useState<ReviewFilter>("all")
   const [localDecisions, setLocalDecisions] = useState<Record<string, string>>({})
   const [confirmState, confirmAction] = useFormAction(confirmEppImportBatchAction, { initialState: INITIAL_STATE })
   const [cancelState, cancelAction] = useFormAction(cancelEppImportBatchAction, { initialState: INITIAL_STATE })
@@ -163,14 +172,7 @@ export function EppImportReview({ batch }: { batch: { id: string; status: string
   }, [batch.rows, localDecisions])
 
   const visibleRows = useMemo(() => {
-    return batch.rows.filter((row) => {
-      const decision = effectiveDecision(row, localDecisions)
-      if (filter === "all") return true
-      if (filter === "blocking") return decision === "blocked"
-      if (filter === "review") return decision === "pending"
-      if (filter === "ready") return decision === "create"
-      return true
-    })
+    return batch.rows.filter((row) => rowMatchesFilter(effectiveDecision(row, localDecisions), filter))
   }, [batch.rows, filter, localDecisions])
 
   const fieldsToFix = useMemo(() => {
@@ -196,9 +198,11 @@ export function EppImportReview({ batch }: { batch: { id: string; status: string
     else toast.error(cancelState.message)
   }, [cancelState, router])
 
+  // Devuelve si la fila sigue a la vista con el filtro actual: si sale de la lista, su check no se vería.
   const handleDecisionSaved = useCallback((rowId: string, newDecision: string) => {
     setLocalDecisions((prev) => ({ ...prev, [rowId]: newDecision }))
-  }, [])
+    return rowMatchesFilter(newDecision, filter)
+  }, [filter])
 
   const toggleExpand = (rowId: string) => {
     setExpandedRows((prev) => {
@@ -320,7 +324,8 @@ function DecisionRow({
   hasMatches: boolean
   isExpanded: boolean
   recommendedAction: "create" | "update" | null
-  onDecisionSaved: (rowId: string, newDecision: string) => void
+  /** Devuelve `false` si la fila deja de verse con el filtro actual. */
+  onDecisionSaved: (rowId: string, newDecision: string) => boolean
   onToggleExpand: () => void
   onUpdate: (field: keyof EditableNormalized, value: string | null) => void
 }) {
@@ -329,8 +334,9 @@ function DecisionRow({
 
   useEffect(() => {
     if (!state.message) return
-    // El éxito lo dice el check del botón «Guardar» de la fila: la persona sigue revisando el lote.
-    if (state.ok) onDecisionSaved(row.id, localDecision)
+    // El éxito lo dice el check del botón «Guardar» de la fila: la persona sigue revisando el lote. Con un
+    // filtro que la fila deja de cumplir, la fila sale de la lista en este mismo render: ahí avisa un toast.
+    if (state.ok) { if (!onDecisionSaved(row.id, localDecision)) toast.success(state.message) }
     else toast.error(state.message)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state])
@@ -431,7 +437,9 @@ function DecisionRow({
                 <SelectItem value="skip">Omitir fila</SelectItem>
               </SelectContent>
             </Select>
-            <Button type="submit" size="sm" variant={recommendedAction === localDecision ? "primary" : "secondary"} className="h-11 px-2 text-xs sm:h-7" done={justSucceeded}>
+            {/* «Listo» y no «Guardado»: el botón reserva el ancho del texto más largo y en esta fila densa
+                «✓ Guardado» lo ensanchaba 32 px a costa de las demás columnas. */}
+            <Button type="submit" size="sm" variant={recommendedAction === localDecision ? "primary" : "secondary"} className="h-11 px-2 text-xs sm:h-7" done={justSucceeded} doneLabel="Listo">
               Guardar
             </Button>
           </form>
