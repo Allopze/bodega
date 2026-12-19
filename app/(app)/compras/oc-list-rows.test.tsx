@@ -8,14 +8,19 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }))
+const push = vi.hoisted(() => vi.fn())
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }))
 vi.mock("./actions/order-status", () => ({ issueAndSendOrderAction: vi.fn(async () => ({ ok: false })) }))
 vi.mock("./actions/order-cancel", () => ({ deleteOrderAction: vi.fn(async () => ({ ok: false })) }))
 
 import { OcMobileCard, OcTableRow } from "./oc-list-rows"
 import type { OcRow } from "./oc-list.types"
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  push.mockClear()
+})
 
 const DRAFT: OcRow = {
   id: "oc-1", code: "OC-2026-0001", worksiteName: "Biodiversa", supplierName: "Ferretería Sur",
@@ -77,5 +82,15 @@ describe("OcMobileCard — acciones de la tarjeta (TB4)", () => {
     expect(screen.getByRole("button", { name: "Emitir OC" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Eliminar OC" })).toBeNull()
     expect(screen.getByRole("button", { name: "Acciones de OC OC-2026-0001" })).toBeInTheDocument()
+  })
+})
+
+describe("OcTableRow — entrada al detalle (DESIGN.md § Motion)", () => {
+  it("el clic en la fila abre la OC con la transición «avanzar»", () => {
+    renderRow()
+
+    fireEvent.click(screen.getByText("Ferretería Sur"))
+
+    expect(push).toHaveBeenCalledWith("/compras/oc-1", { transitionTypes: ["avanzar"] })
   })
 })

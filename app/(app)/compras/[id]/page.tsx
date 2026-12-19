@@ -4,6 +4,7 @@ import { withCatalogPartNumber } from "@/lib/products/spare-part-display"
 import { formatVariantProductName, mergeVariantAttributes } from "@/lib/products/variant-grouping"
 import type { Metadata } from "next"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { notFound, redirect } from "next/navigation"
 import { CheckCircle } from "@phosphor-icons/react/dist/ssr"
 import { db }                  from "@/db"
@@ -109,8 +110,8 @@ export default async function OcDetailPage({
                 permiso y para un receptor era otro callejón sin salida. */}
             <Button asChild>
               {canViewPurchasing
-                ? <Link href="/compras">Volver a Compras</Link>
-                : <Link href="/recepcion">Volver a Recepción</Link>}
+                ? <Link href="/compras" transitionTypes={navTransition("volver")}>Volver a Compras</Link>
+                : <Link href="/recepcion" transitionTypes={navTransition("volver")}>Volver a Recepción</Link>}
             </Button>
           </div>
         </div>

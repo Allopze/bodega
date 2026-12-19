@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { DataTable } from "@/components/ui/data-table"
 import { ORDERS_PAGE_SIZE } from "@/lib/constants"
@@ -111,7 +112,7 @@ export function OcList({
           <div className="flex flex-wrap justify-center gap-2">
             {issuedMatches.map((match) => (
               <Button key={match.id} asChild size="sm" variant="secondary">
-                <Link href={`/compras/${match.id}`}>Abrir {match.code} · {match.supplierName}</Link>
+                <Link href={`/compras/${match.id}`} transitionTypes={navTransition("avanzar")}>Abrir {match.code} · {match.supplierName}</Link>
               </Button>
             ))}
           </div>

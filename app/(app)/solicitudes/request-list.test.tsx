@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type { RequestProgress } from "@/lib/work-queue.types"
 import { RequestList, type RequestRow } from "./request-list"
 
+const push = vi.hoisted(() => vi.fn())
+
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push, replace: vi.fn(), refresh: vi.fn() }),
   usePathname: () => "/solicitudes",
   useSearchParams: () => new URLSearchParams(),
 }))
@@ -29,7 +31,10 @@ const row: RequestRow = {
   progress,
 }
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  push.mockClear()
+})
 
 describe("RequestList — alcance de la lista (F46)", () => {
   it("con todas las solicitudes muestra quién solicita", () => {
@@ -45,5 +50,27 @@ describe("RequestList — alcance de la lista (F46)", () => {
     // El resto de la fila no cambia.
     expect(screen.getAllByText("Faena").length).toBeGreaterThan(0)
     expect(screen.getAllByText("SOL-0001").length).toBeGreaterThan(0)
+  })
+})
+
+describe("RequestList — entrada al detalle (DESIGN.md § Motion)", () => {
+  it("el clic en la fila entra a la solicitud con la transición «avanzar»", () => {
+    render(<RequestList requests={[row]} currentUserId="user-1" />)
+
+    fireEvent.click(screen.getAllByRole("row")[1])
+
+    expect(push).toHaveBeenLastCalledWith("/solicitudes/req-1", { transitionTypes: ["avanzar"] })
+  })
+
+  it("la tarjeta móvil, con clic o con Enter, entra con la misma transición", () => {
+    const { container } = render(<RequestList requests={[row]} currentUserId="user-1" />)
+    const card = container.querySelector("article[role='link']") as HTMLElement
+
+    fireEvent.click(card)
+    expect(push).toHaveBeenLastCalledWith("/solicitudes/req-1", { transitionTypes: ["avanzar"] })
+
+    push.mockClear()
+    fireEvent.keyDown(card, { key: "Enter" })
+    expect(push).toHaveBeenLastCalledWith("/solicitudes/req-1", { transitionTypes: ["avanzar"] })
   })
 })

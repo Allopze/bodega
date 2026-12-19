@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { CaretDown, CaretRight, CheckCircle, Warning } from "@phosphor-icons/react"
 import { DataTable } from "@/components/ui/data-table"
 import { PENDING_PURCHASE_PAGE_SIZE } from "@/lib/constants"
@@ -249,6 +250,7 @@ export function PendingPurchaseList({
                 <TableCell nowrap>
                   <Link
                     href={`/solicitudes/${request.id}`}
+                    transitionTypes={navTransition("avanzar")}
                     aria-label={`Ver solicitud ${request.code}`}
                     className="font-mono text-xs text-(--color-text) hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-primary)"
                   >{request.code}</Link>
@@ -280,7 +282,7 @@ export function PendingPurchaseList({
                     )
                   ) : (
                     <Button variant="ghost" size="sm" asChild>
-                      <Link href={`/solicitudes/${request.id}`}>Revisar</Link>
+                      <Link href={`/solicitudes/${request.id}`} transitionTypes={navTransition("avanzar")}>Revisar</Link>
                     </Button>
                   )}
                 </TableCell>
@@ -303,7 +305,7 @@ export function PendingPurchaseList({
           return (
             <article className="rounded-(--radius-lg) border border-(--color-border) bg-(--color-surface) p-4">
               <div className="flex items-start justify-between gap-3">
-                <Link href={`/solicitudes/${request.id}`} className="min-w-0">
+                <Link href={`/solicitudes/${request.id}`} transitionTypes={navTransition("avanzar")} className="min-w-0">
                   <p className="font-mono text-sm font-semibold text-(--color-text)">{request.code}</p>
                   <p className="mt-0.5 break-words text-xs text-(--color-text-muted)">{request.requesterName}</p>
                 </Link>

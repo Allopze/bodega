@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { UsersThree } from "@phosphor-icons/react"
 import { useSafeShellHeader } from "@/components/layout/header-context"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -148,7 +149,7 @@ export function CommitteeList({ committees, meetings, reviews, worksites, assign
               {filteredCommittees.map((item) => (
                 <TableRow key={item.id}>
                   <TableCell>
-                    <Link href={`/prevencion/cphs/${item.id}`} className="hover:underline">
+                    <Link href={`/prevencion/cphs/${item.id}`} transitionTypes={navTransition("avanzar")} className="hover:underline">
                       <span className="text-sm font-medium">{item.name}</span>
                     </Link>
                     <span className="block text-xs text-[var(--color-text-subtle)]">{item.worksiteName}</span>

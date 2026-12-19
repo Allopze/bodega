@@ -8,7 +8,12 @@ import type { WorkOrderListRow } from "@/lib/services/mantencion/work-orders/typ
  * paso 7): una «Por asignar» mostraba «Ingreso —», «Entrega estimada —» y «Días en taller —».
  */
 
-vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }))
+// `transitionTypes` no es atributo del DOM: el doble lo deja en `data-transition` para poder comprobarlo.
+vi.mock("next/link", () => ({
+  default: ({ href, children, transitionTypes, ...rest }: { href: string; children: React.ReactNode; transitionTypes?: string[] }) => (
+    <a href={href} data-transition={transitionTypes?.join(" ")} {...rest}>{children}</a>
+  ),
+}))
 
 import { OtTable } from "./ot-table"
 
@@ -69,5 +74,18 @@ describe("tarjetas de OT en el móvil", () => {
     // Una marca en la tarjeta del móvil y otra en la tabla de escritorio (las dos quedan en el DOM).
     expect(within(screen.getByRole("list", { name: "Órdenes de trabajo como tarjetas" })).getByText("Equipo ahora en Mininco")).toBeTruthy()
     expect(screen.getAllByText("Equipo ahora en Mininco")).toHaveLength(2)
+  })
+})
+
+describe("Entrada al detalle de la OT (DESIGN.md § Motion)", () => {
+  it("el folio de la tabla y el de la tarjeta móvil abren la OT con la transición «avanzar»", () => {
+    render(<OtTable rows={[row()]} tab="solicitada" />)
+
+    const links = screen.getAllByRole("link", { name: "Ver la OT OT-PAC-0008", hidden: true })
+    expect(links).toHaveLength(2)
+    for (const link of links) {
+      expect(link.getAttribute("href")).toBe("/mantencion/ot/ot-1")
+      expect(link.getAttribute("data-transition")).toBe("avanzar")
+    }
   })
 })

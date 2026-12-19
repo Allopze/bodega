@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { CaretDown, CaretUp, CaretUpDown, Warning } from "@phosphor-icons/react/dist/ssr"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import { Button } from "@/components/ui/button"
@@ -216,7 +217,7 @@ export function RecordsTable({
                 )}
                 actions={(
                   <Button asChild variant="secondary" size="sm" className="w-full">
-                    <Link href={recordDetailHref(row.id, listQuery)} aria-label={`Ver el registro ${folio}`}>Ver el registro</Link>
+                    <Link href={recordDetailHref(row.id, listQuery)} transitionTypes={navTransition("avanzar")} aria-label={`Ver el registro ${folio}`}>Ver el registro</Link>
                   </Button>
                 )}
               >
@@ -260,6 +261,7 @@ export function RecordsTable({
                 <TableCell className="whitespace-nowrap">
                   <Link
                     href={recordDetailHref(row.id, listQuery)}
+                    transitionTypes={navTransition("avanzar")}
                     className="font-mono text-sm font-semibold text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline"
                     aria-label={`Ver el registro ${row.folio ?? "sin folio"}`}
                   >

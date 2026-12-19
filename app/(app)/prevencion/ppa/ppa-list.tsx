@@ -3,6 +3,7 @@
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { useRouter } from "next/navigation"
 import { MagnifyingGlass } from "@phosphor-icons/react"
 import { MetaBadge, StateBadge } from "@/components/states/state-badge"
@@ -290,7 +291,7 @@ export function PpaList({
                     <TableRow key={r.id}>
                       <TableCell className="text-sm tabular-nums">{formatDateTime(ppaOccurredAt(r))}</TableCell>
                       <TableCell>
-                        <Link href={href} className="block font-medium text-[var(--color-text)] hover:underline">
+                        <Link href={href} transitionTypes={navTransition("avanzar")} className="block font-medium text-[var(--color-text)] hover:underline">
                           {r.workerName || "Sin nombre"}
                         </Link>
                         {r.manualIdentificacion && <MetaBadge meta={{ label: "Manual", variant: "warning" }} className="mt-1" />}
@@ -318,7 +319,7 @@ export function PpaList({
             {rows.map((r) => (
               <Link
                 key={r.id}
-                href={buildPpaDetailHref(r.id, filterState, page)}
+                href={buildPpaDetailHref(r.id, filterState, page)} transitionTypes={navTransition("avanzar")}
                 data-pressable
                 className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-1)] p-3 transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-primary-tint)]"
               >

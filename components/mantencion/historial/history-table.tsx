@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { ArrowDown, ArrowUp, CaretUpDown } from "@phosphor-icons/react/dist/ssr"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import { Button } from "@/components/ui/button"
@@ -118,6 +119,7 @@ function DesktopRow({ row, params, canOpenFicha }: RowProps) {
       <TableCell className={`${CELL} whitespace-nowrap text-right`}>
         <Link
           href={detailHref}
+          transitionTypes={navTransition("avanzar")}
           className="text-sm font-semibold text-[var(--color-primary-ink)] hover:underline"
           aria-label={`Ver el trabajo de ${row.equipmentLabel} del ${formatDate(row.date)}`}
         >
@@ -142,7 +144,7 @@ function MobileCard({ row, params, canOpenFicha }: RowProps) {
         // Un solo botón en el teléfono: la vista previa repetía casi todo lo de la tarjeta y vive en escritorio (SIM-HIS-4).
         actions={(
           <Button asChild variant="secondary" className="h-11 w-full">
-            <Link href={detailHref} aria-label={`Ver el trabajo de ${row.equipmentLabel} del ${formatDate(row.date)}`}>Ver el trabajo</Link>
+            <Link href={detailHref} transitionTypes={navTransition("avanzar")} aria-label={`Ver el trabajo de ${row.equipmentLabel} del ${formatDate(row.date)}`}>Ver el trabajo</Link>
           </Button>
         )}
       >

@@ -3,6 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { Plus, Trash } from "@phosphor-icons/react"
 import { DataTable } from "@/components/ui/data-table"
 import { SOLICITUDES_PAGE_SIZE } from "@/lib/constants"
@@ -204,11 +205,11 @@ export function RequestList({
               role="link"
               tabIndex={0}
               aria-label={`Ver solicitud ${r.code}`}
-              onClick={() => router.push(href)}
+              onClick={() => router.push(href, { transitionTypes: navTransition("avanzar") })}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault()
-                  router.push(href)
+                  router.push(href, { transitionTypes: navTransition("avanzar") })
                 }
               }}
               className="cursor-pointer rounded-[var(--radius-2xl)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] p-4 transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-primary-tint)]"
@@ -277,11 +278,12 @@ export function RequestList({
                  sigue como comodidad de mouse; el destino accesible por teclado
                  es el enlace del código. La tarjeta móvil es un <article>, no
                  una fila, así que ahí el patrón role="link" sigue siendo válido. */
-              onClick={() => router.push(href)}
+              onClick={() => router.push(href, { transitionTypes: navTransition("avanzar") })}
             >
               <TableCell nowrap>
                 <Link
                   href={href}
+                  transitionTypes={navTransition("avanzar")}
                   aria-label={`Ver solicitud ${r.code}`}
                   onClick={(e) => e.stopPropagation()}
                   className="font-mono text-xs text-(--color-text) hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-primary)"

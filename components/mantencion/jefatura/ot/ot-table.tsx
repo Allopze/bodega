@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { MetaBadge } from "@/components/states/state-badge"
 import { NotePriorityFlag } from "@/components/mantencion/jefatura/notas-pedido/note-status-badge"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
@@ -172,7 +173,7 @@ export function OtTable({ rows, tab, assignable, cardHeadingLevel = 2 }: {
               // La lista es el contenido de la página: sus tarjetas cuelgan del h1 (paso 6).
               headingLevel={cardHeadingLevel}
               title={(
-                <Link href={`/mantencion/ot/${row.id}`} aria-label={`Ver la OT ${row.folio}`} className="inline-flex min-h-11 items-center font-mono text-sm font-semibold text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline">
+                <Link href={`/mantencion/ot/${row.id}`} transitionTypes={navTransition("avanzar")} aria-label={`Ver la OT ${row.folio}`} className="inline-flex min-h-11 items-center font-mono text-sm font-semibold text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline">
                   {row.folio}
                 </Link>
               )}
@@ -262,6 +263,7 @@ export function OtTable({ rows, tab, assignable, cardHeadingLevel = 2 }: {
                   {/* UI-OT-35: el folio es el enlace de la fila, con el mismo nombre accesible de siempre. */}
                   <Link
                     href={`/mantencion/ot/${row.id}`}
+                    transitionTypes={navTransition("avanzar")}
                     className="font-mono text-sm font-semibold text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline"
                     aria-label={`Ver la OT ${row.folio}`}
                   >

@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { navTransition } from "@/lib/navigation/transition-types"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useSafeShellHeader } from "@/components/layout/header-context"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -222,7 +223,7 @@ export function CapaList({ actions, worksites, counts, statusCounts, pagination 
                   return (
                     <TableRow key={item.id}>
                       <TableCell>
-                        <Link href={`/prevencion/capa/${item.id}`} className="font-mono text-xs font-semibold text-[var(--color-primary-ink)] hover:underline">
+                        <Link href={`/prevencion/capa/${item.id}`} transitionTypes={navTransition("avanzar")} className="font-mono text-xs font-semibold text-[var(--color-primary-ink)] hover:underline">
                           {item.code}
                         </Link>
                         <p className="mt-1 text-xs text-[var(--color-text-subtle)]">{CAPA_SOURCE_LABELS[item.sourceType] ?? item.sourceType}</p>
