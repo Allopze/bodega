@@ -4,6 +4,7 @@ import * as React from "react"
 import { X } from "@phosphor-icons/react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Callout } from "@/components/ui/callout"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -39,6 +40,9 @@ export function ScheduleIntervalsCard({ scheduleId, unit, intervals, equipmentCo
   const { pending: editPending, edit } = useScheduleEdit()
   // «Agregar intervalo» lleva su propia instancia: el check de «Agregado» es sólo suyo, no de quitar ni de dar por revisadas.
   const adding = useScheduleEdit()
+  // Qué pasó con la columna del intervalo (copia la de otro y hay que revisarla, o volvió con la suya):
+  // no cabe en el check y hay que leerlo, así que queda escrito bajo el formulario.
+  const [addedNote, setAddedNote] = React.useState<string | null>(null)
   const pending = editPending || adding.pending
   const listRef = React.useRef<HTMLUListElement>(null)
   // Dónde vuelve el foco al cerrar el diálogo: al botón que lo abrió, o a la lista si ese intervalo ya no existe.
@@ -51,7 +55,8 @@ export function ScheduleIntervalsCard({ scheduleId, unit, intervals, equipmentCo
     const value = Number(text.replace(/\./g, "").trim())
     if (!Number.isInteger(value) || value <= 0) { toast.error("Escribe un número entero mayor que 0."); return }
     // El campo sigue a la vista y la ficha del intervalo aparece arriba: el aviso es el check del botón, no un toast.
-    adding.edit(() => addScheduleIntervalAction({ scheduleId, value }), () => setText(""))
+    setAddedNote(null)
+    adding.edit(() => addScheduleIntervalAction({ scheduleId, value }), (outcome) => { setText(""); setAddedNote(outcome.message ?? null) })
   }
 
   function askToRemove(interval: EditorInterval, trigger: HTMLElement) {
@@ -149,6 +154,7 @@ export function ScheduleIntervalsCard({ scheduleId, unit, intervals, equipmentCo
           </Button>
         )}
       </form>
+      {addedNote && <Callout tone="info" className="mt-2">{addedNote}</Callout>}
       <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}

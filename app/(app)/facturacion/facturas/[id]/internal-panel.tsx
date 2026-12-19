@@ -55,9 +55,10 @@ export function InvoiceInternalPanel({
 }) {
   const router = useRouter()
   const [rowPending, startTransition] = useTransition()
-  // Los dos formularios se quedan en la misma vista: su resultado lo dice el check de su botón. Cada uno
-  // lleva su propia operación para que el check salga sólo en el que se envió.
-  const linkOperation = useOperation()
+  // «Agregar vínculo» avisa con un toast: el primer vínculo cierra su <details> (`open={links.length === 0}`)
+  // y el botón desaparece antes de que se vea un check. Los datos de cobranza se quedan a la vista, así que
+  // su resultado lo dice el check de su propio botón.
+  const linkOperation = useOperation({ feedback: "toast" })
   const dataOperation = useOperation()
   const isPending = rowPending || linkOperation.pending || dataOperation.pending
   const [clientId, setClientId] = useState("")
@@ -145,14 +146,14 @@ export function InvoiceInternalPanel({
           const contractId = String(formData.get("contractId") ?? "")
           const servicePeriod = String(formData.get("servicePeriod") ?? "")
           const clientPoNumber = String(formData.get("clientPoNumber") ?? "")
-          submitForm(linkOperation, () => linkInvoiceAction({
+          linkOperation.run(() => linkInvoiceAction({
             invoiceId,
             clientId: clientId || null,
             contractId: contractId || null,
             worksiteId: worksiteId || null,
             servicePeriod: servicePeriod || null,
             clientPoNumber: clientPoNumber || null,
-          }))
+          }), () => router.refresh())
         }}
       >
         <Field label="Cliente">
@@ -202,7 +203,7 @@ export function InvoiceInternalPanel({
           <Input type="text" name="clientPoNumber" maxLength={120} placeholder="Número entregado por el cliente" />
         </Field>
 
-        <Button type="submit" disabled={isPending} loading={linkOperation.pending} done={linkOperation.justSucceeded} doneLabel="Agregado" className="w-full">
+        <Button type="submit" disabled={isPending} loading={linkOperation.pending} className="w-full">
           Agregar vínculo
         </Button>
       </form>

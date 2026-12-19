@@ -173,6 +173,23 @@ describe("InvoicesSection", () => {
     expect(screen.getByText(/costo de oc pendiente/i)).toBeInTheDocument()
   })
 
+  it("adjuntar la primera factura no remonta el formulario: sigue abierto y conserva su estado", () => {
+    const props = { purchaseOrderId: "oc-1", ocItems: OC_ITEMS, reconciliation: emptyReconciliation(), canManage: true, canUpdateCatalog: false }
+    const { rerender, container } = render(<InvoicesSection {...props} invoices={[]} />)
+    const numberField = screen.getByPlaceholderText("Ej: 000123")
+    fireEvent.change(numberField, { target: { value: "F-77" } })
+    // Sin facturas no hay nada que plegar: el resumen del bloque no se ve.
+    expect(container.querySelector("details > summary")).toHaveAttribute("hidden")
+
+    const invoice = { id: "i", invoiceNumber: "F-77", amount: 100000, issueDate: null, fileName: "f.pdf", mimeType: "application/pdf", uploadedAt: "2026-09-09", items: [] }
+    rerender(<InvoicesSection {...props} invoices={[invoice]} />)
+
+    // Mismo nodo: el formulario no se desmontó, así que su `justSucceeded` (el «✓ Adjuntada») sobrevive.
+    expect(screen.getByPlaceholderText("Ej: 000123")).toBe(numberField)
+    expect(container.querySelector("details")).toHaveAttribute("open")
+    expect(container.querySelector("details > summary")).not.toHaveAttribute("hidden")
+  })
+
   it("opens the supplier PDF when the operator chooses Ver factura", () => {
     render(
       <InvoicesSection
