@@ -45,7 +45,9 @@ async function setArchive(page: Page, enabled: boolean) {
   await expect(toggle).toBeEnabled()
   await toggle.setChecked(enabled)
   await card.getByRole("button", { name: "Guardar", exact: true }).click()
-  await expect(page.getByText(enabled ? /Archivado encendido/ : /El archivado está apagado/).first()).toBeVisible({ timeout: 15_000 })
+  // El éxito lo dice el check del botón (se anuncia «Guardado»), no un toast; el interruptor queda como se guardó.
+  await expect(page.locator("#chome-live-announcer")).toHaveText("Guardado", { timeout: 15_000 })
+  await expect(toggle).toBeChecked({ checked: enabled })
 }
 
 /**

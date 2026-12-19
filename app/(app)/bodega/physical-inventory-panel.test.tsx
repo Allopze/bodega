@@ -36,8 +36,8 @@ describe("PhysicalInventoryPanel", () => {
     vi.clearAllMocks()
   })
 
-  it("guardar el borrador lo confirma con el check del botón, sin toast de éxito", async () => {
-    mockDraft.mockResolvedValue({ ok: true, message: "Borrador guardado" })
+  it("guardar el borrador lo confirma con el check del botón, sin toast de éxito, y deja escrito su folio", async () => {
+    mockDraft.mockResolvedValue({ ok: true, message: "Borrador CON-2026-0007 guardado con 1 producto" })
     render(<PhysicalInventoryPanel worksiteId="ws-1" products={products} />)
 
     fireEvent.change(screen.getByLabelText("Cantidad contada Guante nitrilo"), { target: { value: "8" } })
@@ -46,6 +46,8 @@ describe("PhysicalInventoryPanel", () => {
     await waitFor(() => expect(mockDraft).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(currentAnnouncement()).toBe("Guardado"))
     expect(toast.success).not.toHaveBeenCalled()
+    // El folio no cabe en el check: queda en la cabecera del conteo, donde se nombra al retomarlo.
+    expect(screen.getByText("Borrador CON-2026-0007 guardado con 1 producto. Puedes cerrarlo ahora o retomarlo después.")).toBeInTheDocument()
   })
 
   it("sin red, cierra la confirmación y deja el aviso a la vista", async () => {
