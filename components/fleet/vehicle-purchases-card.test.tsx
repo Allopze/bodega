@@ -46,7 +46,8 @@ describe("«Repuestos y servicios comprados»", () => {
     expect(within(row).getByText("Pendiente de recepción")).toBeDefined()
     expect(within(row).queryByText("purchased")).toBeNull()
     expect(row.textContent).toContain("$40.000")
-    expect(row.textContent).toContain("OT OT-BIO-0007")
+    expect(row.textContent).toContain("OT-BIO-0007")
+    expect(row.textContent).not.toContain("OT OT-")
     expect(row.textContent).toContain("02-11-2026")
     expect(row.textContent).toContain("Alexis Morales")
     // Con compras, el botón pasa a la cabecera de la tarjeta.

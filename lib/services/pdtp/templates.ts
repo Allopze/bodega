@@ -21,9 +21,11 @@ import {
   pdtpSheets,
   roles,
   users,
+  workerCapabilities,
   worksites,
 } from "@/db/schema"
 import { nanoid } from "@/lib/id"
+import { countOf } from "@/lib/utils"
 import { pdtpActivityChecklistId } from "./checklist-domain"
 import { computePdtpProgramContentDigest } from "./content-digest"
 import { addPdtpChangeLogEntry, pdtpActivityId, pdtpScheduleId, pdtpSheetActivityId } from "./helpers"
@@ -295,6 +297,32 @@ export type PdtpTemplateInstantiationReport = {
 }
 
 /**
+ * Las capacidades que las actividades de una foto nombran por su código (`subjectCapabilityCodes`, texto sin llave
+ * foránea) tienen que existir: una que ya no existe dejaría el padrón de esa actividad vacío sin que nadie lo note.
+ * Se rechaza antes de escribir nada, con la capacidad y la actividad que la nombra.
+ */
+async function assertTemplateCapabilitiesExist(
+  client: QueryClient,
+  activities: Array<{ n: number; title: string; codes: string[] }>,
+): Promise<void> {
+  const named = [...new Set(activities.flatMap((activity) => activity.codes))]
+  if (named.length === 0) return
+  const found = await client.select({ code: workerCapabilities.code }).from(workerCapabilities)
+    .where(inArray(workerCapabilities.code, named))
+  const existing = new Set(found.map((row) => row.code))
+  const missing = activities.flatMap((activity) => [...new Set(activity.codes)]
+    .filter((code) => !existing.has(code))
+    .map((code) => `la actividad ${activity.n} («${activity.title}») pide la capacidad «${code}»`))
+  if (missing.length === 0) return
+  const shown = missing.slice(0, 3).join("; ")
+  const rest = missing.length > 3 ? `; y ${countOf(missing.length - 3, "caso más", "casos más")}` : ""
+  const one = missing.length === 1
+  throw new Error(
+    `La versión de la plantilla nombra ${one ? "una capacidad que ya no existe" : "capacidades que ya no existen"}: ${shown}${rest}. ${one ? "Créala" : "Créalas"} de nuevo en Administración › Cargos › Capacidades o publica una versión nueva de la plantilla.`,
+  )
+}
+
+/**
  * Materializa una foto publicada; nunca consulta el programa fuente vivo.
  *
  * PREV-C03.2: restaura TODO lo que la foto trae de cada actividad —mecanismo,
@@ -337,6 +365,13 @@ export async function instantiatePdtpTemplateVersion(input: {
     startDate: stringValue(snapshotProgram.periodStart, `${snapshotYear}-01-01`),
     endDate: stringValue(snapshotProgram.periodEnd, `${snapshotYear}-12-31`),
   }
+
+  // Sólo las actividades que se van a crear: una retirada en la foto no pasa al programa, así que su padrón no importa.
+  await assertTemplateCapabilitiesExist(input.client, allActivities.flatMap((activity, index) => {
+    if (stringValue(activity.status, "active") === "retired" || !Array.isArray(activity.subjectCapabilityCodes)) return []
+    const codes = strings(activity.subjectCapabilityCodes)
+    return codes.length === 0 ? [] : [{ n: numberValue(activity.n, index + 1), title: stringValue(activity.activity, "Actividad"), codes }]
+  }))
 
   const approvalSteps = records(snapshot.approvalSteps)
   if (approvalSteps.length > 0) {

@@ -401,7 +401,7 @@ describe("vía oficina: stock de la oficina, guía y reserva al despachar", () =
     const officeStock = await stockOf(P.bolt, OFFICE)
 
     await expect(cancelDispatchGuide(guide.id, { reason: "Se despachó por error de bodega" }, ACTOR))
-      .rejects.toThrow(`Ya se usó en el registro ${folio} de la OT OT-${OT.e}`)
+      .rejects.toThrow(`Ya se usó en el registro ${folio} de la OT-${OT.e}`)
 
     expect(await stockOf(P.bolt)).toBe(faenaStock)
     expect(await stockOf(P.bolt, OFFICE)).toBe(officeStock)
@@ -437,7 +437,7 @@ describe("anular una recepción", () => {
     const stockBefore = await stockOf(P.hose)
 
     await expect(voidReceipt({ receiptId, reason: "Se registró contra la orden equivocada", voidedBy: IDS.jefe }))
-      .rejects.toThrow(`Ya se usó en el registro ${folio} de la OT OT-${OT.d}`)
+      .rejects.toThrow(`Ya se usó en el registro ${folio} de la OT-${OT.d}`)
 
     expect(await stockOf(P.hose)).toBe(stockBefore)
     const [receipt] = await testDb.select().from(schema.receipts).where(eq(schema.receipts.id, receiptId))
@@ -537,7 +537,7 @@ describe("aviso al autor de la nota de pedido", () => {
     // El mecánico es a la vez autor de la NP y mecánico asignado de la OT: un solo aviso, el de la NP.
     expect(forAuthor).toHaveLength(1)
     expect(forAuthor[0]!.input).toMatchObject({
-      title: `Llegó a faena: Filtro de retorno · NP-2026-9300 · OT OT-${OT.b}`,
+      title: `Llegó a faena: Filtro de retorno · NP-2026-9300 · OT-${OT.b}`,
       entityType: "mant_work_order", entityId: OT.b, entityHref: `/mantencion/ot/${OT.b}`,
     })
     expect(String(forAuthor[0]!.input.dedupeKey)).toContain(receiptId)
@@ -564,7 +564,7 @@ describe("aviso al autor de la nota de pedido", () => {
 
     const forAuthor = sent.filter((entry) => entry.input.type === "mant_ot_parts_received" && entry.userIds.includes(IDS.mecBio))
     expect(forAuthor).toHaveLength(1)
-    expect(forAuthor[0]!.input.title).toBe(`Llegaron a faena: Filtro de retorno y 1 más · NP-2026-9301 · OT OT-${OT.c}`)
+    expect(forAuthor[0]!.input.title).toBe(`Llegaron a faena: Filtro de retorno y 1 más · NP-2026-9301 · OT-${OT.c}`)
     expect(String(forAuthor[0]!.input.body)).toContain("Filtro de retorno; Sello de pistón")
   })
 

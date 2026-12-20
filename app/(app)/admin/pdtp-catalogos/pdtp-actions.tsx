@@ -7,6 +7,7 @@ import { ResponsibleForm } from "./responsible-form"
 import { SheetForm, type ProgramOption } from "./sheet-form"
 import { ActivityForm } from "./activity-form"
 import type { PdtpTab } from "./catalog-tabs"
+import type { RoleLabels } from "./role-labels"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { PdtpActivityCreator, type PdtpActivityCreatorProgramOption } from "@/components/prevention/pdtp-activity-creator"
 import type { PdtpActivityPickerOption } from "@/components/prevention/pdtp-activity-picker"
@@ -25,6 +26,7 @@ export function PdtpActions({
   tab,
   programs,
   roleOptions,
+  roleLabels,
   responsibleCatalog,
   catalogActivities,
   canManagePrograms,
@@ -32,6 +34,7 @@ export function PdtpActions({
   tab: PdtpTab
   programs: ProgramOption[]
   roleOptions: string[]
+  roleLabels?: RoleLabels
   responsibleCatalog: Array<{ slug: string; displayName: string }>
   catalogActivities: Array<PdtpActivityPickerOption & { executionGuidance: string; currentRevision: number }>
   canManagePrograms: boolean
@@ -75,6 +78,7 @@ export function PdtpActions({
         onClose={() => setRespSheetOpen(false)}
         editResponsible={null}
         roleOptions={roleOptions}
+        roleLabels={roleLabels}
       />
 
       <Dialog open={publishDialogOpen} onOpenChange={(open) => { if (!open) setPublishDialogOpen(false) }}>
@@ -114,6 +118,7 @@ export function PdtpActions({
         editSheet={null}
         programs={programs}
         roleOptions={roleOptions}
+        roleLabels={roleLabels}
       />
     </>
   )

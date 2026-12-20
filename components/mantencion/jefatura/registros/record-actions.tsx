@@ -17,6 +17,7 @@ import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
 import type { MantRecordStatus, MantReview } from "@/lib/mantencion/types"
 import { exportRecordAction, markRecordReviewedAction, observeRecordAction, requestVoidRecordAction, voidRecordAction, voidRecordAndReopenWorkOrderAction } from "@/app/(app)/mantencion/registros/[id]/actions"
+import { otLabel } from "@/lib/mantencion/work-order-states"
 
 /**
  * La OT del registro cuando ya salió de taller (MEC-COR-2): anular el registro se rechaza mientras la OT siga fuera, así que «Anular»
@@ -34,7 +35,7 @@ export interface RecordWorkOrderReturn {
 export function workOrderReturnText({ folio, transition }: Pick<RecordWorkOrderReturn, "folio" | "transition">): string {
   const where = transition === "reopen" ? "está cerrada" : transition === "reject_receipt" ? "está «Por recibir»" : "está «Por conformidad»"
   const how = transition === "reopen" ? "Se reabre" : "Se devuelve"
-  return `La OT ${folio} ${where}: ya salió de taller. ${how} y vuelve a «En taller» con su mecánico, y después se anula el registro. El mecánico recibe los dos avisos y registra el trabajo de nuevo.`
+  return `La ${otLabel(folio)} ${where}: ya salió de taller. ${how} y vuelve a «En taller» con su mecánico, y después se anula el registro. El mecánico recibe los dos avisos y registra el trabajo de nuevo.`
 }
 
 export interface RecordActionsProps {
@@ -353,7 +354,7 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
           <p className="px-1 pb-2 text-sm text-[var(--color-text)]">
             {workOrderReturn.canReturn
               ? workOrderReturnText(workOrderReturn)
-              : `La OT ${workOrderReturn.folio} ya salió de taller y tu cuenta no puede devolverla (reabrirla o rechazar la recepción o la conformidad, según su estado). Pídele a quien puede que la devuelva y anula el registro después.`}
+              : `La ${otLabel(workOrderReturn.folio)} ya salió de taller y tu cuenta no puede devolverla (reabrirla o rechazar la recepción o la conformidad, según su estado). Pídele a quien puede que la devuelva y anula el registro después.`}
           </p>
         ) : null}
       </ConfirmDialog>

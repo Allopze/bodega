@@ -247,7 +247,7 @@ describe("Llegada a faena de una nota con OT (mant_ot_parts_received) al autor",
     try {
       await arrive("ot-ajena", "ri-ajena")
       const general = notified.find((notice) => notice.userIds.includes(OTRO_MEC))!
-      expect(general.input).toMatchObject({ title: "Repuestos recibidos para OT OT-TST-0002", entityHref: "/m/mantencion?ot=ot-ajena" })
+      expect(general.input).toMatchObject({ title: "Repuestos recibidos para OT-TST-0002", entityHref: "/m/mantencion?ot=ot-ajena" })
     } finally {
       await disconnectApp(OTRO_MEC)
     }

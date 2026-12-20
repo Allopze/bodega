@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { ActionState } from "@/lib/form-state"
 import { PDTP_RESPONSIBLE_KIND_LABELS, type PdtpResponsibleKind } from "@/lib/prevention/pdtp"
 import { savePdtpResponsibleAction } from "./actions"
+import { roleLabel, type RoleLabels } from "./role-labels"
 import { runFormAction } from "@/lib/hooks/use-form-action"
 
 export interface ResponsibleRow {
@@ -26,6 +27,8 @@ interface ResponsibleFormProps {
   /** Slugs de rol reales, derivados del registry de módulos (ver `SheetForm`,
   *  que usa la misma prop para su checklist de roles con acceso). */
   roleOptions: string[]
+  /** Etiqueta de cada rol por su identificador (ver `roleLabel`). */
+  roleLabels?: RoleLabels
 }
 
 const KIND_OPTIONS = Object.keys(PDTP_RESPONSIBLE_KIND_LABELS) as PdtpResponsibleKind[]
@@ -35,7 +38,7 @@ const KIND_OPTIONS = Object.keys(PDTP_RESPONSIBLE_KIND_LABELS) as PdtpResponsibl
 // pantalla. El centinela es sólo para Radix: el valor enviado sigue siendo "".
 const NONE = "_none"
 
-export function ResponsibleForm({ open, onClose, editResponsible, roleOptions }: ResponsibleFormProps) {
+export function ResponsibleForm({ open, onClose, editResponsible, roleOptions, roleLabels }: ResponsibleFormProps) {
   const isEdit = !!editResponsible
   const [kind, setKind] = React.useState(editResponsible?.kind ?? "rol_rbac")
   const [roleName, setRoleName] = React.useState(editResponsible?.roleName ?? "")
@@ -129,7 +132,7 @@ export function ResponsibleForm({ open, onClose, editResponsible, roleOptions }:
                 <SelectItem value={NONE}>Sin rol asociado</SelectItem>
                 {roleSelectOptions.map((value) => (
                   <SelectItem key={value} value={value}>
-                    {value}{!roleOptions.includes(value) ? " (heredado)" : ""}
+                    {roleLabel(roleLabels, value)}{!roleOptions.includes(value) ? " (heredado)" : ""}
                   </SelectItem>
                 ))}
               </SelectContent>

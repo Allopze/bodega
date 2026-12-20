@@ -295,7 +295,7 @@ describe("el registro descuenta de la bodega", () => {
     expect(recipients).toContain(IDS.supBio)
     expect(recipients).not.toContain(IDS.mecBio)
     const forJefe = sent.find((row) => row.userId === IDS.jefe)!
-    expect(forJefe.body).toBe(`Faltó stock: Manguera de aire · OT ${otRow!.folio} · registro ${folio}. Concilia desde Notas de pedido.`)
+    expect(forJefe.body).toBe(`Faltó stock: Manguera de aire · ${otRow!.folio} · registro ${folio}. Concilia desde Notas de pedido.`)
   })
 
   it("el mismo registro enviado dos veces no descuenta dos veces", async () => {

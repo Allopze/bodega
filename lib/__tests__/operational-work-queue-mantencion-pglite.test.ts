@@ -401,9 +401,9 @@ describe("escalamiento: la fila sube al jefe cuando el nivel más cercano no exi
     const byId = Object.fromEntries(notes.map((item) => [item.sourceId, item]))
     expect(byId["np-q-bio"]).toMatchObject({
       title: "Resolver repuestos de KA-135", code: "NP-Q-0001", priority: "high", statusLabel: "Por resolver", ctaLabel: "Resolver nota",
-      subtitle: `OT ${FOLIO("taller-bio")} · 2 por resolver · equipo detenido`, href: "/mantencion/notas-pedido/np-q-bio", worksiteName: "Biodiversa",
+      subtitle: `${FOLIO("taller-bio")} · 2 por resolver · equipo detenido`, href: "/mantencion/notas-pedido/np-q-bio", worksiteName: "Biodiversa",
     })
-    expect(byId["np-q-cho"]).toMatchObject({ priority: "normal", statusLabel: "Por resolver", subtitle: `OT ${FOLIO("asig-cho")} · 1 por resolver`, worksiteName: "Cholguán" })
+    expect(byId["np-q-cho"]).toMatchObject({ priority: "normal", statusLabel: "Por resolver", subtitle: `${FOLIO("asig-cho")} · 1 por resolver`, worksiteName: "Cholguán" })
   })
 
   it("seguimiento (D29): una nota con el equipo detenido que lleva 3 días en compra vuelve al jefe, y sale sola al cambiar de estado", async () => {
@@ -439,10 +439,10 @@ describe("escalamiento: la fila sube al jefe cuando el nivel más cercano no exi
       const byId = Object.fromEntries(rows.map((item) => [item.sourceId, item]))
       expect(byId["np-fu-vieja"]).toMatchObject({
         sourceType: "mant_parts_note", title: "Seguimiento de repuestos de KA-135", code: "NP-FU-0001", priority: "high", status: "en_compra", statusLabel: "En compra",
-        ctaLabel: "Dar seguimiento", subtitle: `OT ${FOLIO("taller-bio")} · equipo detenido · En compra desde hace 10 días · Llega el 18-12-2099`, href: "/mantencion/notas-pedido/np-fu-vieja", worksiteName: "Biodiversa",
+        ctaLabel: "Dar seguimiento", subtitle: `${FOLIO("taller-bio")} · equipo detenido · En compra desde hace 10 días · Llega el 18-12-2099`, href: "/mantencion/notas-pedido/np-fu-vieja", worksiteName: "Biodiversa",
       })
       // M13: con la OC con fecha, la fila dice cuándo llega; sin ninguna OC con fecha, dice que todavía no se sabe.
-      expect(byId["np-fu-parcial"]).toMatchObject({ statusLabel: "Llegó una parte", subtitle: `OT ${FOLIO("taller-bio")} · equipo detenido · Llegó una parte desde hace 5 días · Sin fecha de llegada todavía` })
+      expect(byId["np-fu-parcial"]).toMatchObject({ statusLabel: "Llegó una parte", subtitle: `${FOLIO("taller-bio")} · equipo detenido · Llegó una parte desde hace 5 días · Sin fecha de llegada todavía` })
       // Un seguimiento sólo le llega a quien resuelve notas: ni supervisor, ni administrador de contrato, ni el mecánico que la pidió.
       for (const userId of [IDS.supBio, IDS.adminBio, IDS.mecBio]) expect(await followUps(userId), userId).toEqual([])
       await expectActionable(IDS.jefe)
@@ -472,7 +472,7 @@ describe("escalamiento: la fila sube al jefe cuando el nivel más cercano no exi
     try {
       const sup = mantencion((await queueOf(IDS.supBio)).items).filter((item) => item.sourceType === "mant_parts_note")
       expect(sup.map((item) => item.sourceId)).toEqual(["np-q-bio"])
-      expect(sup[0]!.subtitle).toBe(`OT ${FOLIO("taller-bio")} · 2 por resolver · equipo detenido · Sin jefatura de mantención activa`)
+      expect(sup[0]!.subtitle).toBe(`${FOLIO("taller-bio")} · 2 por resolver · equipo detenido · Sin jefatura de mantención activa`)
       // Los dos locales de una misma faena la comparten.
       expect(mantencion((await queueOf(IDS.adminBio)).items).filter((item) => item.sourceType === "mant_parts_note").map((item) => item.sourceId)).toEqual(["np-q-bio"])
       expect(mantencion((await queueOf(IDS.adminCho)).items).filter((item) => item.sourceType === "mant_parts_note").map((item) => item.sourceId)).toEqual(["np-q-cho"])

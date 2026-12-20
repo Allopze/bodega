@@ -348,7 +348,7 @@ describe("crear una nota de pedido desde el teléfono", () => {
     // Mismo reparto que la cola (`global_first`): con jefatura global presente, sólo ella; administración y supervisión de la faena quedan de respaldo.
     await vi.waitFor(async () => expect((await notificationsOf("mant_np_created")).map((row) => row.userId).sort()).toEqual([IDS.jefe]))
     const [notice] = await notificationsOf("mant_np_created")
-    expect(notice?.body).toBe(`${note.code} · OT OT-L3-a · 2 repuestos · equipo detenido`)
+    expect(notice?.body).toBe(`${note.code} · OT-L3-a · 2 repuestos · equipo detenido`)
     expect(notice?.entityHref).toBe(`/mantencion/notas-pedido/${note.id}`)
   })
 

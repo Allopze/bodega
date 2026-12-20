@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import type { ActionState } from "@/lib/form-state"
 import { pdtpProgramStatusLabel } from "@/lib/prevention/pdtp"
 import { savePdtpSheetAction } from "./actions"
+import { roleLabel, type RoleLabels } from "./role-labels"
 import { runFormAction } from "@/lib/hooks/use-form-action"
 
 export interface SheetRow {
@@ -34,6 +35,8 @@ interface SheetFormProps {
   editSheet?: SheetRow | null
   programs: ProgramOption[]
   roleOptions: string[]
+  /** Etiqueta de cada rol por su identificador (ver `roleLabel`). */
+  roleLabels?: RoleLabels
 }
 
 // Radix Select prohíbe `value=""` en un SelectItem (la cadena vacía está
@@ -41,7 +44,7 @@ interface SheetFormProps {
 // pantalla. El centinela es sólo para Radix: el valor enviado sigue siendo "".
 const NONE = "_none"
 
-export function SheetForm({ open, onClose, editSheet, programs, roleOptions }: SheetFormProps) {
+export function SheetForm({ open, onClose, editSheet, programs, roleOptions, roleLabels }: SheetFormProps) {
   const isEdit = !!editSheet
   const [selected, setSelected] = React.useState<Set<string>>(
     () => new Set(editSheet?.defaultScopeRoles ?? []),
@@ -138,7 +141,7 @@ export function SheetForm({ open, onClose, editSheet, programs, roleOptions }: S
                         return next
                       })
                     }}
-                    label={<span className="font-mono text-xs">{r}</span>}
+                    label={roleLabel(roleLabels, r)}
                   />
                 </div>
               ))}

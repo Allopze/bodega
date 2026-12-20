@@ -27,12 +27,13 @@ import {
   togglePdtpSheetActiveAction,
 } from "./actions"
 import { ActivityForm, type CatalogActivityRow } from "./activity-form"
+import { roleLabel, type RoleLabels } from "./role-labels"
 import { ResponsibleForm, type ResponsibleRow } from "./responsible-form"
 import { SheetForm, type SheetRow } from "./sheet-form"
 
 const RESP_COLUMNS = [
   { key: "displayName", label: "Nombre", sortable: true },
-  { key: "roleName", label: "Rol", sortable: true, width: "w-44" },
+  { key: "roleLabel", label: "Rol", sortable: true, width: "w-44" },
   { key: "kind", label: "Tipo", sortable: true, width: "w-28" },
   { key: "notes", label: "Notas", sortable: true },
   { key: "isActive", label: "Estado", sortable: true, width: "w-28" },
@@ -72,6 +73,8 @@ interface CatalogTabsProps {
   onTabChange: (tab: PdtpTab) => void
   activities: CatalogActivityRow[]
   roleOptions: string[]
+  /** Etiqueta de cada rol por su identificador; el rol que no esté ahí se muestra con su identificador. */
+  roleLabels?: RoleLabels
   responsibles: ResponsibleRow[]
   sheets: SheetRow[]
   programs: ProgramSummary[]
@@ -105,7 +108,7 @@ function programLabel(program: Pick<ProgramSummary, "title" | "version">): strin
   return `${program.title} · v${program.version}`
 }
 
-export function CatalogTabs({ tab, onTabChange, activities, roleOptions, responsibles, sheets, programs, draftPrograms, canManagePrograms }: CatalogTabsProps) {
+export function CatalogTabs({ tab, onTabChange, activities, roleOptions, roleLabels, responsibles, sheets, programs, draftPrograms, canManagePrograms }: CatalogTabsProps) {
   const [activitySheetOpen, setActivitySheetOpen] = useState(false)
   const [editActivity, setEditActivity] = useState<CatalogActivityRow | null>(null)
   const [retireActivity, setRetireActivity] = useState<CatalogActivityRow | null>(null)
@@ -133,7 +136,11 @@ export function CatalogTabs({ tab, onTabChange, activities, roleOptions, respons
   }, [publishState])
 
   const closeRetire = React.useCallback(() => setRetireActivity(null), [])
-  const respRows = responsibles as (ResponsibleRow & Record<string, unknown>)[]
+  // El rol se muestra, se busca y se ordena por su etiqueta, no por el identificador interno.
+  const respRows = React.useMemo(
+    () => responsibles.map((responsible) => ({ ...responsible, roleLabel: responsible.roleName ? roleLabel(roleLabels, responsible.roleName) : "" })) as (ResponsibleRow & { roleLabel: string } & Record<string, unknown>)[],
+    [responsibles, roleLabels],
+  )
   const programById = React.useMemo(() => new Map(programs.map((program) => [program.id, program])), [programs])
   const sheetRows = React.useMemo(
     () => sheets.map((sheet) => {
@@ -150,7 +157,7 @@ export function CatalogTabs({ tab, onTabChange, activities, roleOptions, respons
     return [
       { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => { setEditResp(r); setRespSheetOpen(true) } },
       {
-        label: r.isActive ? "Desactivar" : "Reactivar",
+        label: r.isActive ? "Desactivar" : "Activar",
         icon: r.isActive ? <ToggleRight size={15} /> : <ToggleLeft size={15} />,
         onSelect: () => dispatchForm(respToggleAction, { slug: r.slug, activate: String(!r.isActive) }),
       },
@@ -161,7 +168,7 @@ export function CatalogTabs({ tab, onTabChange, activities, roleOptions, respons
     return [
       { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => { setEditSheet(s); setSheetSheetOpen(true) } },
       {
-        label: s.isActive ? "Desactivar" : "Reactivar",
+        label: s.isActive ? "Desactivar" : "Activar",
         icon: s.isActive ? <ToggleRight size={15} /> : <ToggleLeft size={15} />,
         onSelect: () => dispatchForm(sheetToggleAction, { id: s.id, activate: String(!s.isActive) }),
       },
@@ -245,32 +252,32 @@ export function CatalogTabs({ tab, onTabChange, activities, roleOptions, respons
             caption="Responsables del programa preventivo"
             columns={RESP_COLUMNS}
             rows={respRows}
-            searchKeys={["displayName", "roleName", "kind", "notes"]}
+            searchKeys={["displayName", "roleLabel", "kind", "notes"]}
             pageSize={20}
             emptyTitle="Sin responsables"
             emptyDescription="Crea el primer responsable del programa preventivo."
             renderMobileCard={(row) => {
-              const r = row as ResponsibleRow
+              const r = row as ResponsibleRow & { roleLabel: string }
               return (
                 <ResponsiveDataListCard
                   title={r.displayName}
                   status={r.isActive ? <MetaBadge meta={{ label: "Activo", variant: "success" }} /> : <MetaBadge meta={{ label: "Inactivo", variant: "default" }} />}
                   actions={<RowActions label={`responsable ${r.displayName}`} actions={responsibleActions(r)} />}
                 >
-                  <ResponsiveDataListField label="Rol">{r.roleName || "Sin rol"}</ResponsiveDataListField>
+                  <ResponsiveDataListField label="Rol">{r.roleLabel || "Sin rol"}</ResponsiveDataListField>
                   <ResponsiveDataListField label="Tipo"><MetaBadge meta={{ label: pdtpResponsibleKindLabel(r.kind), variant: "default" }} /></ResponsiveDataListField>
                   <ResponsiveDataListField label="Notas" className="col-span-2">{r.notes || "Sin notas"}</ResponsiveDataListField>
                 </ResponsiveDataListCard>
               )
             }}
             renderRow={(row) => {
-              const r = row as ResponsibleRow
+              const r = row as ResponsibleRow & { roleLabel: string }
               return (
                 <React.Fragment key={r.slug}>
                   <TableRow>
                     <TableCell className="font-medium">{r.displayName}</TableCell>
-                    <TableCell className="font-mono text-xs text-[var(--color-text-muted)]">
-                      {r.roleName || "—"}
+                    <TableCell className="text-xs text-[var(--color-text-muted)]">
+                      {r.roleLabel || "—"}
                     </TableCell>
                     <TableCell>{<MetaBadge meta={{ label: pdtpResponsibleKindLabel(r.kind), variant: "default" }} />}</TableCell>
                     <TableCell className="text-xs text-[var(--color-text-muted)]">{r.notes || "—"}</TableCell>
@@ -293,6 +300,7 @@ export function CatalogTabs({ tab, onTabChange, activities, roleOptions, respons
             onClose={() => setRespSheetOpen(false)}
             editResponsible={editResp}
             roleOptions={roleOptions}
+            roleLabels={roleLabels}
           />
         </section>
       </TabsContent>
@@ -320,7 +328,7 @@ export function CatalogTabs({ tab, onTabChange, activities, roleOptions, respons
                   <ResponsiveDataListField label="Área">{s.area}</ResponsiveDataListField>
                   <ResponsiveDataListField label="Programa">{s.programLabel}</ResponsiveDataListField>
                   <ResponsiveDataListField label="Alcance" className="col-span-2">
-                    {s.defaultScopeRoles.length === 0 ? "Sin roles predeterminados" : <span className="flex flex-wrap gap-1">{s.defaultScopeRoles.map((role) => <MetaBadge key={role} meta={{ label: `${role}`, variant: "default" }} />)}</span>}
+                    {s.defaultScopeRoles.length === 0 ? "Sin roles predeterminados" : <span className="flex flex-wrap gap-1">{s.defaultScopeRoles.map((role) => <MetaBadge key={role} meta={{ label: roleLabel(roleLabels, role), variant: "default" }} />)}</span>}
                   </ResponsiveDataListField>
                 </ResponsiveDataListCard>
               )
@@ -342,7 +350,7 @@ export function CatalogTabs({ tab, onTabChange, activities, roleOptions, respons
                           <span className="text-xs text-[var(--color-text-muted)]">—</span>
                         ) : (
                           s.defaultScopeRoles.map((r) => (
-                            <MetaBadge key={r} meta={{ label: `${r}`, variant: "default" }} />
+                            <MetaBadge key={r} meta={{ label: roleLabel(roleLabels, r), variant: "default" }} />
                           ))
                         )}
                       </div>
@@ -367,6 +375,7 @@ export function CatalogTabs({ tab, onTabChange, activities, roleOptions, respons
             editSheet={editSheet}
             programs={programs}
             roleOptions={roleOptions}
+            roleLabels={roleLabels}
           />
         </section>
       </TabsContent>

@@ -39,6 +39,7 @@ import {
   type CapaAssignee,
 } from "@/lib/prevention/capa"
 import type { FindingInfo } from "./types"
+import { otLabel } from "@/lib/mantencion/work-order-states"
 
 /* ── Derivar hallazgo a CAPA ──────────────────────────────────────────────── */
 
@@ -122,7 +123,7 @@ export function CapaDialog({ finding, assignees, currentUserId, executorUserId, 
       const folio = result.data?.workOrderFolio
       const skipped = result.data?.workOrderSkipped
       toast.success(typeof folio === "string"
-        ? `Hallazgo derivado a CAPA. Se creó la OT ${folio} en Mantención.`
+        ? `Hallazgo derivado a CAPA. Se creó la ${otLabel(folio)} en Mantención.`
         : typeof skipped === "string"
           ? `Hallazgo derivado a CAPA. ${skipped}`
           : "Hallazgo derivado a CAPA.")

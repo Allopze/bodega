@@ -90,3 +90,14 @@ describe("upsertPdtpResponsible", () => {
     expect(row?.displayName).toBe("Responsable heredado (editado)")
   })
 })
+
+describe("systemRoleLabels", () => {
+  it("da la etiqueta legible de cada rol del sistema por su identificador", async () => {
+    const { systemRoleLabels } = await import("./admin-catalogs")
+    const labels = systemRoleLabels()
+    expect(labels.jefa_chome).toBe("Jefatura")
+    expect(labels.jefe_terreno).toBe("Jefe de terreno")
+    // Un rol fuera del sistema no tiene etiqueta: la pantalla cae a su identificador.
+    expect(labels.rol_personalizado).toBeUndefined()
+  })
+})

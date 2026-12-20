@@ -95,4 +95,21 @@ describe("ResponsibleForm", () => {
     fireEvent.click(screen.getByLabelText("Tipo"))
     expectVisible("role (heredado)")
   })
+
+  it("ofrece cada rol con su etiqueta; uno sin etiqueta se ofrece con su identificador", () => {
+    render(
+      <ResponsibleForm
+        open
+        onClose={() => {}}
+        editResponsible={null}
+        roleOptions={["jefa_chome", "rol_personalizado"]}
+        roleLabels={{ jefa_chome: "Jefatura" }}
+      />,
+    )
+
+    fireEvent.click(screen.getByLabelText(/rol del sistema relacionado/i))
+    expectVisible("Jefatura")
+    expectVisible("rol_personalizado")
+    expect(screen.queryByText("jefa_chome")).toBeNull()
+  })
 })

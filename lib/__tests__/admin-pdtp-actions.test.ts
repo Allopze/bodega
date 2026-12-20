@@ -71,7 +71,8 @@ describe("savePdtpResponsibleAction", () => {
     const fd = new FormData(); fd.set("slug", "x"); fd.set("kind", "role")
     const res = await savePdtpResponsibleAction(prevState, fd)
     expect(res.ok).toBe(false)
-    expect(res.message).toContain("nombre visible")
+    // Desde L6 el error viaja en el campo (todos a la vez), no en un mensaje suelto.
+    expect(res.fieldErrors?.displayName?.[0]).toContain("nombre del responsable")
   })
 
   it("upserts and audits as pdtp_responsible", async () => {
@@ -112,7 +113,7 @@ describe("savePdtpSheetAction", () => {
     const fd = new FormData(); fd.set("label", "L"); fd.set("area", "A")
     const res = await savePdtpSheetAction(prevState, fd)
     expect(res.ok).toBe(false)
-    expect(res.message).toContain("código")
+    expect(res.fieldErrors?.code?.[0]).toContain("código de la hoja")
   })
 
   it("calls parseDefaultScopeRoles and audits properly", async () => {

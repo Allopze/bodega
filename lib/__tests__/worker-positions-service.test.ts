@@ -39,6 +39,9 @@ import {
   upsertWorkerCapabilityOverride,
 } from "@/lib/services/worker-positions"
 
+// La `tx` de PGlite difiere de la de Postgres sólo en el HKT del driver (ver el `@ts-expect-error` de arriba).
+type WorkerCapabilityClient = Parameters<typeof updateWorkerCapability>[2]
+
 beforeAll(async () => {
   await inMemoryDb.insert(schema.worksites).values({
     id: "ws-worker-position-service",
@@ -269,6 +272,63 @@ describe("D4: el código de un cargo o capacidad en uso es de sólo lectura", ()
       .rejects.toThrow("La usa 1 actividad del PDTP")
     const listed = await listWorkerCapabilities()
     expect(listed.find((item) => item.id === capability.id)).toMatchObject({ positionCount: 0, codeLockReason: "La usa 1 actividad del PDTP." })
+  })
+
+  describe("plantillas del PDTP (versión vigente)", () => {
+    const AT = "2099-02-01T00:00:00.000Z"
+    const DIGEST = "a".repeat(64)
+
+    /** Una plantilla con una versión por entrada de `versions` (la primera es la v1); cada una nombra esos códigos en una actividad. */
+    async function seedTemplate(key: string, versions: string[][], isActive = true) {
+      await inMemoryDb.insert(schema.pdtpProgramTemplates).values({
+        id: `tpl-${key}`, code: `tpl_${key}`, name: `Plantilla ${key}`, isActive, createdAt: AT, updatedAt: AT,
+      })
+      await inMemoryDb.insert(schema.pdtpProgramTemplateVersions).values(versions.map((codes, index) => ({
+        id: `tpl-${key}-v${index + 1}`, templateId: `tpl-${key}`, version: index + 1, sourceContentVersion: 1, contentDigest: DIGEST,
+        snapshotJson: {
+          activities: [
+            { n: 1, activity: "Sin capacidades", subjectCapabilityCodes: null },
+            { n: 2, activity: "Con capacidades", subjectCapabilityCodes: codes },
+            // Repetir el código en la misma actividad cuenta una sola vez.
+            { n: 3, activity: "Repetida", subjectCapabilityCodes: codes.slice(0, 1).concat(codes.slice(0, 1)) },
+          ],
+        },
+        publishedAt: AT, createdAt: AT,
+      })))
+    }
+
+    it("la versión vigente de una plantilla activa que nombra la capacidad la bloquea, aunque ningún programa la use", async () => {
+      const capability = await createWorkerCapability({ code: "d4_en_plantilla", name: "Capacidad d4 en plantilla" })
+      await seedTemplate("vigente", [["d4_en_plantilla"]])
+
+      await expect(updateWorkerCapability(capability.id, { code: "d4_renombrada_p", name: capability.name }))
+        .rejects.toThrow("La usan 2 actividades del PDTP")
+      const listed = await listWorkerCapabilities()
+      expect(listed.find((item) => item.id === capability.id)).toMatchObject({ codeLockReason: "La usan 2 actividades del PDTP." })
+    })
+
+    it("una versión anterior que la nombraba, o una plantilla desactivada, no la bloquean", async () => {
+      const capability = await createWorkerCapability({ code: "d4_plantilla_vieja", name: "Capacidad d4 de plantilla vieja" })
+      // La v1 la nombra pero la v2 (la vigente) ya no; la otra plantilla está desactivada.
+      await seedTemplate("con-v2", [["d4_plantilla_vieja"], ["otro_codigo"]])
+      await seedTemplate("inactiva", [["d4_plantilla_vieja"]], false)
+
+      const listed = await listWorkerCapabilities()
+      expect(listed.find((item) => item.id === capability.id)).toMatchObject({ codeLockReason: null })
+      await expect(updateWorkerCapability(capability.id, { code: "d4_plantilla_vieja_2", name: capability.name }))
+        .resolves.toMatchObject({ code: "d4_plantilla_vieja_2" })
+    })
+  })
+
+  it("dentro de una transacción ajena bloquea la fila y cambia el código en ella; sin transacción abre la suya", async () => {
+    const capability = await createWorkerCapability({ code: "d4_en_tx", name: "Capacidad d4 en tx" })
+
+    const updated = await inMemoryDb.transaction((tx) => updateWorkerCapability(capability.id, { code: "d4_en_tx_2", name: capability.name }, tx as unknown as WorkerCapabilityClient))
+    expect(updated.code).toBe("d4_en_tx_2")
+
+    // Una capacidad inexistente se rechaza igual dentro de la transacción (el bloqueo no devuelve fila).
+    await expect(inMemoryDb.transaction((tx) => updateWorkerCapability("no-existe", { code: "x_y", name: "Nada" }, tx as unknown as WorkerCapabilityClient)))
+      .rejects.toThrow("Capacidad no encontrada")
   })
 
   it("una excepción individual también cuenta como uso", async () => {

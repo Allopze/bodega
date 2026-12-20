@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm"
 import { db, type DB, type Tx } from "@/db"
 import {
   workerCapabilities,
@@ -6,6 +6,8 @@ import {
   workerPositionAliases,
   workerPositionCapabilities,
   pdtpActivities,
+  pdtpProgramTemplates,
+  pdtpProgramTemplateVersions,
   preventionRiskPositions,
   workerPositionHistory,
   workerPositions,
@@ -423,15 +425,36 @@ export async function createWorkerCapability(
   return created
 }
 
-/** Actividades del PDTP que nombran la capacidad por su código (columna de texto, sin llave foránea). */
+/**
+ * Actividades del PDTP que nombran la capacidad por su código (columna de texto, sin llave foránea): las de los
+ * programas y las de la versión vigente de cada plantilla activa. Una plantilla guarda sus actividades en una foto
+ * (`snapshot_json`) que `instantiatePdtpTemplateVersion` materializa tal cual, así que renombrar la capacidad dejaría
+ * el programa nuevo apuntando a nada. Vigente = la última versión de una plantilla activa, la misma que ofrecen
+ * `listActivePdtpTemplates` y `getCurrentPdtpBase2026Version`.
+ */
 async function countPdtpActivitiesByCapabilityCode(client: Client): Promise<Map<string, number>> {
-  const rows = await client.select({ codes: pdtpActivities.subjectCapabilityCodes })
-    .from(pdtpActivities)
-    .where(isNotNull(pdtpActivities.subjectCapabilityCodes))
+  const [rows, templateRows] = await Promise.all([
+    client.select({ codes: pdtpActivities.subjectCapabilityCodes })
+      .from(pdtpActivities)
+      .where(isNotNull(pdtpActivities.subjectCapabilityCodes)),
+    client.selectDistinctOn([pdtpProgramTemplateVersions.templateId], {
+      // La lista de códigos de cada actividad de la foto (`[["a", "b"], ["a"]]`), sin traer la foto entera.
+      codes: sql<unknown>`jsonb_path_query_array(${pdtpProgramTemplateVersions.snapshotJson}, '$.activities[*].subjectCapabilityCodes')`,
+    })
+      .from(pdtpProgramTemplateVersions)
+      .innerJoin(pdtpProgramTemplates, eq(pdtpProgramTemplates.id, pdtpProgramTemplateVersions.templateId))
+      .where(eq(pdtpProgramTemplates.isActive, true))
+      .orderBy(pdtpProgramTemplateVersions.templateId, desc(pdtpProgramTemplateVersions.version)),
+  ])
   const counts = new Map<string, number>()
-  for (const { codes } of rows) {
+  const count = (codes: readonly unknown[]) => {
     // Una actividad cuenta una vez por código, aunque lo repita.
-    for (const code of new Set(codes ?? [])) counts.set(code, (counts.get(code) ?? 0) + 1)
+    for (const code of new Set(codes)) if (typeof code === "string") counts.set(code, (counts.get(code) ?? 0) + 1)
+  }
+  for (const { codes } of rows) count(codes ?? [])
+  for (const { codes: perActivity } of templateRows) {
+    if (!Array.isArray(perActivity)) continue
+    for (const codes of perActivity) if (Array.isArray(codes)) count(codes)
   }
   return counts
 }
@@ -464,30 +487,37 @@ export async function updateWorkerCapability(
   input: WorkerCapabilityInput,
   client: Client = db,
 ): Promise<WorkerCapability> {
-  const current = await client.query.workerCapabilities.findFirst({
-    where: eq(workerCapabilities.id, capabilityId),
-  })
-  if (!current) throw new WorkerPositionDomainError("Capacidad no encontrada.", "NOT_FOUND")
-  const values = validateCapabilityInput(input)
-  const conflict = await client.query.workerCapabilities.findFirst({
-    where: eq(workerCapabilities.code, values.code),
-  })
-  if (conflict && conflict.id !== current.id) {
-    throw new WorkerPositionDomainError(`La capacidad ${values.code} ya existe.`, "CONFLICT")
+  const persist = async (tx: Client): Promise<WorkerCapability> => {
+    // D4: la fila se bloquea (FOR UPDATE) ANTES de contar su uso. Quien nombra la capacidad desde otra transacción
+    // (`validateCapabilitySubjectConfiguration` la toma FOR SHARE) espera a que ésta confirme, o ésta espera a que
+    // aquélla confirme y entonces ya cuenta su actividad. Sin el bloqueo, el conteo y el cambio de código podían
+    // cruzarse con una actividad que se guardaba en ese instante.
+    const [current] = await tx.select().from(workerCapabilities)
+      .where(eq(workerCapabilities.id, capabilityId))
+      .for("update")
+    if (!current) throw new WorkerPositionDomainError("Capacidad no encontrada.", "NOT_FOUND")
+    const values = validateCapabilityInput(input)
+    const conflict = await tx.query.workerCapabilities.findFirst({
+      where: eq(workerCapabilities.code, values.code),
+    })
+    if (conflict && conflict.id !== current.id) {
+      throw new WorkerPositionDomainError(`La capacidad ${values.code} ya existe.`, "CONFLICT")
+    }
+    // D4: una capacidad en uso conserva su código (cargos, excepciones, actividades
+    // del PDTP que la nombran por texto o códigos que la plataforma lee).
+    if (values.code !== current.code) {
+      const lockReason = await getWorkerCapabilityCodeLockReason(current, tx)
+      if (lockReason) throw new WorkerPositionDomainError(`El código no se puede cambiar. ${lockReason}`, "IN_USE")
+    }
+    const [updated] = await tx.update(workerCapabilities).set({
+      ...values,
+      isActive: input.isActive ?? current.isActive,
+      updatedAt: new Date().toISOString(),
+    }).where(eq(workerCapabilities.id, current.id)).returning()
+    if (!updated) throw new Error("No se pudo actualizar la capacidad.")
+    return updated
   }
-  // D4: una capacidad en uso conserva su código (cargos, excepciones, actividades
-  // del PDTP que la nombran por texto o códigos que la plataforma lee).
-  if (values.code !== current.code) {
-    const lockReason = await getWorkerCapabilityCodeLockReason(current, client)
-    if (lockReason) throw new WorkerPositionDomainError(`El código no se puede cambiar. ${lockReason}`, "IN_USE")
-  }
-  const [updated] = await client.update(workerCapabilities).set({
-    ...values,
-    isActive: input.isActive ?? current.isActive,
-    updatedAt: new Date().toISOString(),
-  }).where(eq(workerCapabilities.id, current.id)).returning()
-  if (!updated) throw new Error("No se pudo actualizar la capacidad.")
-  return updated
+  return client === db ? db.transaction(persist) : persist(client)
 }
 
 export async function listWorkerCapabilities(client: Client = db): Promise<WorkerCapabilityListItem[]> {

@@ -1150,7 +1150,7 @@ describe("anular y reabrir la OT en un solo paso (MEC-COR-2)", () => {
   it("una OT cerrada se reabre y el registro se anula, en ese orden, con la misma razón y el aviso de cada paso al mecánico", async () => {
     const { recordId, orderId, folio, recordFolio } = await orderWithRecord("a2", "cerrada")
     const outcome = await voidRecordAndReopenWorkOrder({ recordId, reason: REASON, viewer: await viewerOf(IDS.jefe), actor: await actorOf(IDS.jefe) })
-    expect(outcome).toEqual({ ok: true, message: `La OT ${folio} volvió a taller y el registro ${recordFolio} quedó anulado.`, data: { workOrderId: orderId, reopened: true } })
+    expect(outcome).toEqual({ ok: true, message: `La ${folio} volvió a taller y el registro ${recordFolio} quedó anulado.`, data: { workOrderId: orderId, reopened: true } })
 
     // La OT volvió a taller con su mecánico (los datos de cierre se limpian: quedan en el evento) y el registro quedó anulado.
     expect(await orderRow(orderId)).toMatchObject({ status: "en_ejecucion", assignedToUserId: IDS.mecBio, closedAt: null, faenaReceivedAt: null, workshopExitAt: null })
@@ -1185,7 +1185,7 @@ describe("anular y reabrir la OT en un solo paso (MEC-COR-2)", () => {
   it("una OT «por recibir» se devuelve a taller (la jefatura tiene el permiso de recibir) y el registro se anula", async () => {
     const { recordId, orderId, folio } = await orderWithRecord("a3", "trabajo_terminado")
     const outcome = await voidRecordAndReopenWorkOrder({ recordId, reason: REASON, viewer: await viewerOf(IDS.jefe), actor: await actorOf(IDS.jefe) })
-    expect(outcome).toMatchObject({ ok: true, data: { workOrderId: orderId, reopened: true }, message: expect.stringContaining(`La OT ${folio} volvió a taller`) })
+    expect(outcome).toMatchObject({ ok: true, data: { workOrderId: orderId, reopened: true }, message: expect.stringContaining(`La ${folio} volvió a taller`) })
     expect(await orderRow(orderId)).toMatchObject({ status: "en_ejecucion", rejectionCount: 1 })
     expect((await recordRow(recordId)).status).toBe("anulado")
   })
@@ -1193,7 +1193,7 @@ describe("anular y reabrir la OT en un solo paso (MEC-COR-2)", () => {
   it("una OT «por conformidad» sólo la devuelve quien da la conformidad: la jefatura no puede, se le dice antes de tocar nada y no cambia nada", async () => {
     const { recordId, orderId, folio } = await orderWithRecord("a4", "recepcionada")
     const outcome = await voidRecordAndReopenWorkOrder({ recordId, reason: REASON, viewer: await viewerOf(IDS.jefe), actor: await actorOf(IDS.jefe) })
-    expect(outcome).toMatchObject({ ok: false, message: expect.stringContaining(`La OT ${folio} está «Por conformidad» y no puedes devolverla a taller`) })
+    expect(outcome).toMatchObject({ ok: false, message: expect.stringContaining(`La ${folio} está «Por conformidad» y no puedes devolverla a taller`) })
     expect((await recordRow(recordId)).status).toBe("vigente")
     expect(await orderRow(orderId)).toMatchObject({ status: "recepcionada" })
     await settle()
@@ -1225,7 +1225,7 @@ describe("anular y reabrir la OT en un solo paso (MEC-COR-2)", () => {
     spy.mockRestore()
     expect(failed).toEqual({
       ok: false, reopened: { workOrderId: orderId },
-      message: `La OT ${folio} volvió a taller, pero el registro no se pudo anular: No se pudo devolver el repuesto a la bodega. Intenta de nuevo o avisa a bodega. Anúlalo desde su detalle.`,
+      message: `La ${folio} volvió a taller, pero el registro no se pudo anular: No se pudo devolver el repuesto a la bodega. Intenta de nuevo o avisa a bodega. Anúlalo desde su detalle.`,
     })
     expect(await orderRow(orderId)).toMatchObject({ status: "en_ejecucion" })
     expect((await recordRow(recordId)).status).toBe("vigente")

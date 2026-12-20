@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm"
 import { db } from "@/db"
 import { fuelVehicles, mantRecords, mantWorkOrders } from "@/db/schema"
-import { isOtStatus, OT_STATUS_LABELS, returnToWorkshopTransition } from "@/lib/mantencion/work-order-states"
+import { isOtStatus, OT_STATUS_LABELS, otLabel, returnToWorkshopTransition } from "@/lib/mantencion/work-order-states"
 import { REASON_MAX_LENGTH, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 import { canActOnRecord, hasMantPermission, recordVisibility, type MantViewer } from "./access"
 import { voidRecord } from "./record-lifecycle"
@@ -97,7 +97,7 @@ export async function voidRecordAndReopenWorkOrder(input: VoidAndReopenInput): P
   }, transition)
   if (!allowed.ok) {
     const status = isOtStatus(order.status) ? OT_STATUS_LABELS[order.status] : order.status
-    return { ok: false, message: `La OT ${order.orderFolio} está «${status}» y no puedes devolverla a taller: ${allowed.message} Pide a quien puede que la devuelva y anula el registro después.` }
+    return { ok: false, message: `La ${otLabel(order.orderFolio)} está «${status}» y no puedes devolverla a taller: ${allowed.message} Pide a quien puede que la devuelva y anula el registro después.` }
   }
 
   // 1) La OT vuelve a taller, con el motivo. Su propio permiso, bloqueos, bitácora y aviso: no se anida nada.
@@ -111,13 +111,13 @@ export async function voidRecordAndReopenWorkOrder(input: VoidAndReopenInput): P
   if (!voided.ok) {
     return {
       ok: false,
-      message: `La OT ${order.orderFolio} volvió a taller, pero el registro no se pudo anular: ${voided.message} Anúlalo desde su detalle.`,
+      message: `La ${otLabel(order.orderFolio)} volvió a taller, pero el registro no se pudo anular: ${voided.message} Anúlalo desde su detalle.`,
       reopened: { workOrderId: order.orderId },
     }
   }
   return {
     ok: true,
-    message: `La OT ${order.orderFolio} volvió a taller y el registro ${order.recordFolio ?? "sin folio"} quedó anulado.`,
+    message: `La ${otLabel(order.orderFolio)} volvió a taller y el registro ${order.recordFolio ?? "sin folio"} quedó anulado.`,
     data: { workOrderId: order.orderId, reopened: true },
   }
 }

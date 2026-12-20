@@ -7,7 +7,7 @@ import {
 } from "@/db/schema"
 import type { NotificationType } from "@/db/schema/audit"
 import { logger } from "@/lib/logger"
-import { OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
+import { OT_PERMISSIONS, otLabel } from "@/lib/mantencion/work-order-states"
 import { mantAppOtHref } from "@/lib/mantencion/app-links"
 import { notifyAfterCommit, notifyManyUser } from "@/lib/services/notification-create"
 import { notifyHandoff } from "@/lib/services/notification-handoff"
@@ -245,7 +245,7 @@ async function sendCapaCancelledNotice(plan: NotificationPlan): Promise<void> {
   const notice = {
     type: "system_alert" as const,
     title: `Acción correctiva cancelada: ${capaInfo.capaCode}`,
-    body: `La OT ${plan.folio} se anuló: ${reason}. La acción correctiva ${capaInfo.capaCode} se canceló y el hallazgo volvió a quedar abierto.`,
+    body: `La ${otLabel(plan.folio)} se anuló: ${reason}. La acción correctiva ${capaInfo.capaCode} se canceló y el hallazgo volvió a quedar abierto.`,
     // Una vez por OT y acción: una CAPA se cancela una sola vez.
     dedupeKey: `mant-ot:${plan.workOrderId}:${plan.event}:${capaInfo.capaActionId}`,
   }
@@ -303,7 +303,7 @@ export function dispatchWorkOrderNotifications(plans: readonly NotificationPlan[
       try {
         await sendWorkOrderNotification(plan)
       } catch (error) {
-        logger.error(`[notifications] no se pudo enviar el aviso «${plan.event}» de la OT ${plan.folio}`, error)
+        logger.error(`[notifications] no se pudo enviar el aviso «${plan.event}» de la ${otLabel(plan.folio)}`, error)
       }
     }
   })
@@ -345,12 +345,12 @@ async function loadNoteArrivals(requestItemIds: readonly string[]): Promise<Note
   return rows.flatMap((row) => (row.authorId ? [{ authorId: row.authorId, noteCode: row.noteCode, description: row.description }] : []))
 }
 
-/** «Llegó a faena: Filtro · NP-2026-0004 · OT OT-BIO-0007»; con varias líneas, un resumen legible. */
+/** «Llegó a faena: Filtro · NP-2026-0004 · OT-BIO-0007»; con varias líneas, un resumen legible. */
 function noteArrivalTitle(lines: readonly NoteArrival[], folio: string): string {
   const codes = [...new Set(lines.map((line) => line.noteCode))]
   const first = lines[0]!.description
   const what = lines.length === 1 ? first : `${first} y ${lines.length - 1} más`
-  return `${lines.length === 1 ? "Llegó" : "Llegaron"} a faena: ${what} · ${codes.join(", ")} · OT ${folio}`
+  return `${lines.length === 1 ? "Llegó" : "Llegaron"} a faena: ${what} · ${codes.join(", ")} · ${otLabel(folio)}`
 }
 
 /**
@@ -412,7 +412,7 @@ export async function notifyWorkOrderPartsReceived(input: PartsReceivedNotice): 
   const lines = input.itemCount === 1 ? "1 línea recibida" : `${input.itemCount} líneas recibidas`
   const notice = {
     type: "mant_ot_parts_received" as const,
-    title: `Repuestos recibidos para OT ${order.folio}`,
+    title: `Repuestos recibidos para ${otLabel(order.folio)}`,
     body: `${equipment} · ${lines} en faena. Revisa «Solicitudes de compra» en la OT.`,
     ...link,
     dedupeKey: `mant-ot-parts:${order.id}:${input.receiptId}`,

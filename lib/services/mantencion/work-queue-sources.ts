@@ -294,6 +294,11 @@ function myWorkBranch(userId: string, canRegisterWork: boolean): SQL {
     WHERE ${mantWorkOrders.status} = 'en_ejecucion' AND ${mantWorkOrders.assignedToUserId} = ${userId}`
 }
 
+/** Cómo nombra la cola a la OT de una nota: el folio ya trae «OT-» (`otLabel` en TypeScript), y sin OT, «sin OT». */
+function workOrderLabelSql(): SQL {
+  return sql`CASE WHEN ${mantWorkOrders.folio} IS NULL THEN 'sin OT' WHEN ${mantWorkOrders.folio} ILIKE 'OT-%' THEN ${mantWorkOrders.folio} ELSE CONCAT('OT ', ${mantWorkOrders.folio}) END`
+}
+
 /**
  * 6. Nota de pedido por resolver: no anulada y con al menos una línea `pendiente`: la misma regla que la pestaña «Por resolver» de la bandeja (`TAB_CONDITIONS`). La faena
  * es la de la nota o aquella donde hoy está el equipo (`noteVisibilitySql`).
@@ -305,7 +310,7 @@ function notesBranch(resolution: OwnedResolution): SQL {
     sourceType: "mant_parts_note", sourceId: sql`${mantPartsNotes.id}`, actionKey: "resolve", code: sql`${mantPartsNotes.code}`,
     // Sin OT no hay equipo de OT: la nota se nombra por su faena (ADR 0001, 2026-11-27).
     title: sql`CASE WHEN ${mantPartsNotes.workOrderId} IS NULL THEN CONCAT('Resolver repuestos · ', ${worksites.name}) ELSE CONCAT('Resolver repuestos de ', ${equipmentCodeSql}) END`,
-    subtitle: sql`CONCAT_WS(' · ', CASE WHEN ${mantWorkOrders.folio} IS NULL THEN 'sin OT' ELSE CONCAT('OT ', ${mantWorkOrders.folio}) END, CONCAT(note_lines.pending_count, ' por resolver'),
+    subtitle: sql`CONCAT_WS(' · ', ${workOrderLabelSql()}, CONCAT(note_lines.pending_count, ' por resolver'),
       CASE WHEN ${mantPartsNotes.equipmentStopped} THEN 'equipo detenido' END${notice ? sql`, ${notice}::text` : sql``})`,
     worksiteId: sql`${mantPartsNotes.worksiteId}`, worksiteName: sql`${worksites.name}`,
     status: sql`${mantPartsNotes.status}`,
@@ -342,7 +347,7 @@ function notesFollowUpBranch(resolution: OwnedResolution): SQL {
   return sql`${projection({
     sourceType: "mant_parts_note", sourceId: sql`${mantPartsNotes.id}`, actionKey: "follow_up", code: sql`${mantPartsNotes.code}`,
     title: sql`CASE WHEN ${mantPartsNotes.workOrderId} IS NULL THEN CONCAT('Seguimiento de repuestos · ', ${worksites.name}) ELSE CONCAT('Seguimiento de repuestos de ', ${equipmentCodeSql}) END`,
-    subtitle: sql`CONCAT_WS(' · ', CASE WHEN ${mantWorkOrders.folio} IS NULL THEN 'sin OT' ELSE CONCAT('OT ', ${mantWorkOrders.folio}) END,
+    subtitle: sql`CONCAT_WS(' · ', ${workOrderLabelSql()},
       'equipo detenido', CONCAT(${statusLabel}, ' desde hace ', ${age}, ' días')${notice ? sql`, ${notice}::text` : sql``})`,
     worksiteId: sql`${mantPartsNotes.worksiteId}`, worksiteName: sql`${worksites.name}`,
     status: sql`${mantPartsNotes.status}`, statusLabel,
@@ -371,7 +376,7 @@ function approveBranch(resolution: OwnedResolution, notesResolution: OwnedResolu
   return sql`${projection({
     sourceType: "mant_parts_note", sourceId: sql`${mantPartsNotes.id}`, actionKey: "approve", code: sql`${mantPartsNotes.code}`,
     title: sql`CASE WHEN ${mantPartsNotes.workOrderId} IS NULL THEN CONCAT('Aprobar nota de pedido · ', ${worksites.name}) ELSE CONCAT('Aprobar nota de pedido de ', ${equipmentCodeSql}) END`,
-    subtitle: sql`CONCAT_WS(' · ', CASE WHEN ${mantWorkOrders.folio} IS NULL THEN 'sin OT' ELSE CONCAT('OT ', ${mantWorkOrders.folio}) END, CONCAT(note_lines.line_count, CASE WHEN note_lines.line_count = 1 THEN ' línea' ELSE ' líneas' END),
+    subtitle: sql`CONCAT_WS(' · ', ${workOrderLabelSql()}, CONCAT(note_lines.line_count, CASE WHEN note_lines.line_count = 1 THEN ' línea' ELSE ' líneas' END),
       CASE WHEN ${mantPartsNotes.equipmentStopped} THEN 'equipo detenido' END${notice ? sql`, ${notice}::text` : sql``})`,
     worksiteId: sql`${mantPartsNotes.worksiteId}`, worksiteName: sql`${worksites.name}`,
     status: sql`${mantPartsNotes.status}`, statusLabel: sql`'Por aprobar'`,

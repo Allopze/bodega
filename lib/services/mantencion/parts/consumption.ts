@@ -7,6 +7,7 @@ import { and, asc, eq, inArray } from "drizzle-orm"
 import type { Tx } from "@/db"
 import { inventoryMovements, mantPartsAllocations, mantRecordParts, mantRecords, products } from "@/db/schema"
 import { nanoid } from "@/lib/id"
+import { otLabel } from "@/lib/mantencion/work-order-states"
 import { requiresWholeQuantity } from "@/lib/utils"
 import { logger } from "@/lib/logger"
 import { applyMovementTx } from "@/lib/services/stock-movement"
@@ -84,7 +85,7 @@ export async function consumePartTx(tx: Tx, input: ConsumePartInput): Promise<Co
         performedBy: input.actorUserId,
         userEmail: input.userEmail,
         movementId,
-        notes: `Uso en la OT ${otFolio}`,
+        notes: `Uso en la ${otLabel(otFolio)}`,
       })
     }))
   } catch (error) {

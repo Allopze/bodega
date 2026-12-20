@@ -1,6 +1,7 @@
 import { and, eq, inArray, ne } from "drizzle-orm"
 import { db } from "@/db"
 import { permissions, products, rolePermissions, roles, userPermissions, userRoles } from "@/db/schema"
+import { otLabel } from "@/lib/mantencion/work-order-states"
 import { notifyAfterCommit, notifyManyUser } from "@/lib/services/notification-create"
 import { getUserIdsWithPermissionForWorksite } from "@/lib/services/notification-targeting"
 
@@ -72,8 +73,8 @@ export async function sendPendingStockNotice(notice: PendingStockNotice): Promis
     const label = [...new Set(ids.map((id) => names.get(id) ?? "Repuesto"))].join(", ")
     await notifyManyUser(userIds, {
       type: "mant_np_stock_pending",
-      title: `Faltó stock en la OT ${notice.workOrderFolio}`,
-      body: `Faltó stock: ${label} · OT ${notice.workOrderFolio} · registro ${notice.recordFolio}. Concilia desde Notas de pedido.`,
+      title: `Faltó stock en la ${otLabel(notice.workOrderFolio)}`,
+      body: `Faltó stock: ${label} · ${otLabel(notice.workOrderFolio)} · registro ${notice.recordFolio}. Concilia desde Notas de pedido.`,
       entityType: "mant_record",
       entityId: notice.recordId,
       entityHref: "/mantencion/notas-pedido",

@@ -3,6 +3,7 @@ import { db } from "@/db"
 import { mantPartsNoteEvents, mantPartsNoteItems, mantPartsNotes, mantWorkOrders, purchaseRequestItems, purchaseRequests, worksites } from "@/db/schema"
 import type { NotificationType } from "@/db/schema/audit"
 import { mantAppNotesHref, mantAppOtHref } from "@/lib/mantencion/app-links"
+import { otLabel } from "@/lib/mantencion/work-order-states"
 import { notifyManyUser } from "@/lib/services/notification-create"
 import { notifyHandoff } from "@/lib/services/notification-handoff"
 import { resolveWorksiteOwners } from "@/lib/services/notification-owners"
@@ -65,7 +66,7 @@ export async function notifyPartsNoteCreated(notice: PartsNoteCreatedNotice): Pr
   const { managers, approvers } = await recipientsOf(notice.worksiteId, notice.actorUserId)
   if (managers.length + approvers.length === 0) return
   const urgency = notice.equipmentStopped ? "equipo detenido" : notice.urgent ? "urgente" : null
-  const body = [notice.code, notice.workOrderFolio ? `OT ${notice.workOrderFolio}` : "sin OT", countOf(notice.lineCount, "repuesto"), urgency]
+  const body = [notice.code, notice.workOrderFolio ? otLabel(notice.workOrderFolio) : "sin OT", countOf(notice.lineCount, "repuesto"), urgency]
     .filter(Boolean)
     .join(" · ")
   const base = {

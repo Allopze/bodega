@@ -9,7 +9,7 @@ import { canAccessWorksite } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { listReplenishmentSuggestions } from "@/lib/services/epp-replenishment"
 import { logger } from "@/lib/logger"
-import { OT_OPEN_STATUSES } from "@/lib/mantencion/work-order-states"
+import { OT_OPEN_STATUSES, otLabel } from "@/lib/mantencion/work-order-states"
 import { vehicleLabel } from "@/lib/services/fleet"
 import { viewerFromSession } from "@/lib/services/mantencion/access"
 import { loadPartsNotePrefill } from "@/lib/services/mantencion/parts-notes/query"
@@ -106,7 +106,7 @@ async function fleetPrefill({
         productId: null, productNameFree: "", quantity: 1, unitOfMeasure: "unidad", urgency: "high", notes: "",
         vehicleId: order.vehicleId, vehicleLabel: label, workOrderId: order.id, workOrderFolio: order.folio,
       }],
-      prefillNotice: `Repuestos para la OT ${order.folio} · ${label}. Completa la descripción y la cantidad.`,
+      prefillNotice: `Repuestos para la ${otLabel(order.folio)} · ${label}. Completa la descripción y la cantidad.`,
     }
   }
 
@@ -196,7 +196,7 @@ async function partsNotePrefill({ session, noteId }: { session: Session; noteId:
       workOrderFolio: note.workOrderFolio,
       partsNoteItemId: line.partsNoteItemId,
     })),
-    prefillNotice: `Solicitud desde la nota de pedido ${note.noteCode} de la OT ${note.workOrderFolio}. Revisa las cantidades antes de enviar.`,
+    prefillNotice: `Solicitud desde la nota de pedido ${note.noteCode}${note.workOrderFolio ? ` de la ${otLabel(note.workOrderFolio)}` : ""}. Revisa las cantidades antes de enviar.`,
   }
 }
 

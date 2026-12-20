@@ -82,7 +82,7 @@ describe("notifyWorkOrderPartsReceived", () => {
     expect(state.sent[0]!.userIds).toEqual(["u-jefe", "u-mec"])
     expect(state.sent[0]!.input).toMatchObject({
       type: "mant_ot_parts_received",
-      title: "Repuestos recibidos para OT OT-BIO-0007",
+      title: "Repuestos recibidos para OT-BIO-0007",
       body: "KA-135 · Camión · 2 líneas recibidas en faena. Revisa «Solicitudes de compra» en la OT.",
       entityType: "mant_work_order",
       entityId: "ot-1",

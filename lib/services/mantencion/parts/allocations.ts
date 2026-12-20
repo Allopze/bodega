@@ -36,7 +36,7 @@ import {
 } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { recordAudit } from "@/lib/audit"
-import { OT_OPEN_STATUSES } from "@/lib/mantencion/work-order-states"
+import { OT_OPEN_STATUSES, otLabel } from "@/lib/mantencion/work-order-states"
 import { activeReservationsTx, remainingSql, roundQty, toCents } from "@/lib/services/stock-reservations"
 import { lockKeyOrder, sortLockKeys } from "@/lib/stock/lock-order"
 import { recalcNoteStatusOfLineTx } from "../parts-notes/status"
@@ -247,7 +247,7 @@ async function consumerOf(tx: Reader, allocationId: string): Promise<string | nu
     .orderBy(desc(mantRecords.receivedAt))
     .limit(1)
   if (!row) return null
-  return `Ya se usó en el registro ${row.recordFolio ?? "sin folio"} de la OT ${row.workOrderFolio}.`
+  return `Ya se usó en el registro ${row.recordFolio ?? "sin folio"} de la ${otLabel(row.workOrderFolio)}.`
 }
 
 /**

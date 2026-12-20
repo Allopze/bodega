@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { can, requirePermission } from "@/lib/auth/can"
-import { listPdtpAdminCatalogs, listRoleSlugs } from "@/lib/services/pdtp/admin-catalogs"
+import { listPdtpAdminCatalogs, listRoleSlugs, systemRoleLabels } from "@/lib/services/pdtp/admin-catalogs"
 import { PdtpCatalogView } from "./pdtp-catalog-view"
 import type { CatalogActivityRow } from "./activity-form"
 
@@ -20,6 +20,7 @@ export default async function PdtpCatalogsPage() {
     listRoleSlugs(),
   ])
 
+  const roleLabels = systemRoleLabels()
   const canManagePrograms = can(session, "prevention:pdtp:program:manage")
   // Un programa se nombra por su título; el identificador interno nunca se muestra. Un título vacío
   // (hay programas creados sin él) cae a «PDTP {año}».
@@ -30,6 +31,7 @@ export default async function PdtpCatalogsPage() {
       actionProps={{
         programs: programs.map((p) => ({ id: p.id, year: p.year, version: p.version, status: p.status, title: programTitle(p) })),
         roleOptions,
+        roleLabels,
         canManagePrograms,
         responsibleCatalog: responsibles.filter((responsible) => responsible.isActive).map((responsible) => ({ slug: responsible.slug, displayName: responsible.displayName })),
         catalogActivities: activities.map((activity) => ({
@@ -57,6 +59,7 @@ export default async function PdtpCatalogsPage() {
           })),
         })),
         roleOptions,
+        roleLabels,
         responsibles: responsibles.map((r) => ({
           slug: r.slug,
           displayName: r.displayName,

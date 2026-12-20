@@ -419,6 +419,32 @@ describe("createAnnualPdtpProgram — copia del año anterior (D20)", () => {
     })
   })
 
+  it("una Base que nombra una capacidad que ya no existe se rechaza con la capacidad y la actividad, sin escribir nada (D4)", async () => {
+    const { createPdtpTemplateVersion } = await import("@/lib/services/pdtp/templates")
+    const { configuredId, source } = await seedSourceProgram()
+    const capability = { id: "cap-plantilla-d4", code: "plantilla_capacidad_d4", name: "Capacidad de la plantilla", isActive: true }
+    await inMemoryDb.insert(schema.workerCapabilities).values(capability)
+    try {
+      await inMemoryDb.update(schema.pdtpActivities)
+        .set({ indicatorMode: "coverage", subjectSource: "trabajadores_capacidad", subjectCapabilityCodes: [capability.code] })
+        .where(eq(schema.pdtpActivities.id, configuredId))
+      await createPdtpTemplateVersion({ sourceProgramId: source.id, name: "Base preventiva 2026", userId: USER_ID })
+      await inMemoryDb.delete(schema.workerCapabilities).where(eq(schema.workerCapabilities.id, capability.id))
+
+      await expect(createAnnualPdtpProgram({ year: TARGET_YEAR, userId: USER_ID, source: { kind: "base" } }))
+        .rejects.toThrow(/nombra una capacidad que ya no existe: la actividad \d+ \(«Inspección planificada de extintores»\) pide la capacidad «plantilla_capacidad_d4»/)
+      expect(await inMemoryDb.select().from(schema.pdtpPrograms).where(eq(schema.pdtpPrograms.year, TARGET_YEAR))).toHaveLength(0)
+
+      // Con la capacidad otra vez en el catálogo, la misma versión se instancia y conserva sus códigos.
+      await inMemoryDb.insert(schema.workerCapabilities).values(capability)
+      const result = await createAnnualPdtpProgram({ year: TARGET_YEAR, userId: USER_ID, source: { kind: "base" } })
+      const copies = await inMemoryDb.select().from(schema.pdtpActivities).where(eq(schema.pdtpActivities.programId, result.programId))
+      expect(copies.map((row) => row.subjectCapabilityCodes)).toEqual([[capability.code]])
+    } finally {
+      await inMemoryDb.delete(schema.workerCapabilities).where(eq(schema.workerCapabilities.id, capability.id))
+    }
+  })
+
   it("sin programa anterior, o pidiendo la Base, usa la Base preventiva 2026", async () => {
     await expect(createAnnualPdtpProgram({ year: TARGET_YEAR, userId: USER_ID })).rejects.toThrow(/Base preventiva 2026 aún no está publicada/)
     await seedSourceProgram()

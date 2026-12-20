@@ -5,6 +5,7 @@ import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
 import { isOwnRecord, MAX_REVIEW_BATCH, OWN_RECORD_REVIEW_MESSAGE, reviewBatchMessage, type ReviewSkipReason } from "@/lib/mantencion/record-review-batch"
+import { otLabel } from "@/lib/mantencion/work-order-states"
 import { createMantencionFilePath, resolveMantencionFile } from "@/lib/storage/config"
 import { removeFile } from "@/lib/storage/helpers"
 import { REASON_MAX_LENGTH, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
@@ -98,7 +99,7 @@ async function assertWorkOrderInWorkshop(tx: Tx, record: LockedRecord): Promise<
     .limit(1)
   // Sin OT legible (no debería: la FK la sostiene) o todavía en taller: la anulación sigue.
   if (!ot || !(OUT_OF_WORKSHOP as readonly string[]).includes(ot.status)) return null
-  return { ok: false, message: `La OT ${ot.folio} ya salió de taller: reábrela antes de anular ${label(record)}.` }
+  return { ok: false, message: `La ${otLabel(ot.folio)} ya salió de taller: reábrela antes de anular ${label(record)}.` }
 }
 
 const REVERSE_FAILED = "No se pudo devolver el repuesto a la bodega. Intenta de nuevo o avisa a bodega."
