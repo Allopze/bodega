@@ -184,8 +184,8 @@ const TopBarInner = React.memo(function TopBarInner({
       // 8 px CSS antes que pestañas y filtros, y en una ventana más ancha que
       // el tope (≈1760 px de pozo) el contenido se centraba y la barra no.
       // Las acciones de la derecha heredan el mismo borde por la misma razón.
-      // Las pantallas `form`/`workbench` conservan su columna angosta propia:
-      // la barra sigue la rejilla `wide`, que es la de casi toda la app.
+      // Las pantallas `form`/`workbench` ponen su tope angosto adentro de esta
+      // misma columna y alineado a la izquierda, así que también arrancan aquí.
       PAGE_GUTTER_X,
       "mx-auto",
       PAGE_WIDE_MAX,

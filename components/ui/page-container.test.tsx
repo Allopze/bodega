@@ -22,12 +22,24 @@ describe("PageContainer", () => {
     }
   })
 
-  it("el tope depende de la variante y `wide` es el que comparte la TopBar", () => {
+  it("`wide` lleva el tope que comparte la TopBar y `full` no tiene tope", () => {
     expect(clases().contains(PAGE_WIDE_MAX)).toBe(true)
     expect(clases("wide").contains(PAGE_WIDE_MAX)).toBe(true)
-    expect(clases("form").contains("max-w-4xl")).toBe(true)
-    expect(clases("workbench").contains("max-w-352")).toBe(true)
     expect(clases("full").contains(PAGE_WIDE_MAX)).toBe(false)
-    expect(clases("form").contains(PAGE_WIDE_MAX)).toBe(false)
+  })
+
+  // Revisión de admin 2026-12-19: centrado, el contenido angosto quedaba lejos del título.
+  it("`form` y `workbench` ponen su tope adentro de la columna de la TopBar, alineados a la izquierda", () => {
+    for (const [width, tope] of [["form", "max-w-4xl"], ["workbench", "max-w-352"]] as const) {
+      const view = render(<PageContainer width={width} className="space-y-4">contenido</PageContainer>)
+      const exterior = view.container.firstElementChild!
+      const interior = exterior.firstElementChild!
+      expect(exterior.classList.contains(PAGE_WIDE_MAX), width).toBe(true)
+      expect(interior.classList.contains(tope), width).toBe(true)
+      expect(interior.classList.contains("mx-auto"), width).toBe(false)
+      expect(interior.classList.contains("space-y-4"), width).toBe(true)
+      expect(interior.textContent).toBe("contenido")
+      view.unmount()
+    }
   })
 })

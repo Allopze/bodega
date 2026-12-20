@@ -114,8 +114,30 @@ const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivEleme
 )
 DialogHeader.displayName = "DialogHeader"
 
-const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("mt-6 flex justify-end gap-2", className)} {...props} />
+interface DialogFooterProps extends React.HTMLAttributes<HTMLDivElement> {
+  /**
+   * Pie pegado al fondo del diálogo mientras su contenido scrollea: «Guardar»
+   * queda a la vista aunque el formulario no quepa (revisión de admin
+   * 2026-12-19: en «Configurar el lector de letra» los botones quedaban bajo
+   * el borde, sin indicio). Los márgenes negativos anulan el `p-6` de
+   * `DialogContent` para que el fondo cubra de borde a borde.
+   *
+   * `false` para un diálogo que ya arma su propio pie fijo (`DialogContent`
+   * con `p-0` y cuerpo con scroll propio): ahí los márgenes negativos lo
+   * sacarían de su caja.
+   */
+  sticky?: boolean
+}
+
+const DialogFooter = ({ className, sticky = true, ...props }: DialogFooterProps) => (
+  <div
+    className={cn(
+      "mt-6 flex justify-end gap-2",
+      sticky && "sticky -bottom-6 z-10 -mx-6 -mb-6 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-6 py-4",
+      className,
+    )}
+    {...props}
+  />
 )
 DialogFooter.displayName = "DialogFooter"
 

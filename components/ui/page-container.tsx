@@ -31,23 +31,28 @@ interface PageContainerProps {
   className?: string
 }
 
+const NARROW_MAX = { form: "max-w-4xl", workbench: "max-w-352" } as const
+
 export function PageContainer({
   children,
   width = "wide",
   className,
 }: PageContainerProps) {
-  return (
-    <div
-      className={cn(
-        "mx-auto w-full py-2 md:py-3",
-        PAGE_GUTTER_X,
-        width === "wide" && PAGE_WIDE_MAX,
-        width === "form" && "max-w-4xl",
-        width === "workbench" && "max-w-352",
-        className,
-      )}
-    >
-      {children}
-    </div>
+  const outer = cn(
+    "mx-auto w-full py-2 md:py-3",
+    PAGE_GUTTER_X,
+    width !== "full" && PAGE_WIDE_MAX,
   )
+  if (width === "form" || width === "workbench") {
+    // La columna exterior es la misma de la TopBar (gutter + tope `wide`); el
+    // tope angosto va adentro y sin `mx-auto`, así el contenido arranca en la
+    // misma x que la ruta y el título. Centrado quedaba hasta ~390 px a la
+    // derecha del título a 1920 px (revisión de admin 2026-12-19).
+    return (
+      <div className={outer}>
+        <div className={cn(NARROW_MAX[width], className)}>{children}</div>
+      </div>
+    )
+  }
+  return <div className={cn(outer, className)}>{children}</div>
 }
