@@ -96,3 +96,24 @@ Plan de corrección: `docs/superpowers/plans/2026-12-19-admin-ui-correcciones.md
 - Taxonomía SST: un error por vez; slug antes que nombre, «snake_case», «Código» vs «Slug» para lo mismo; slug deshabilitado al editar sin motivo; «Nuevo tipo» largo con jerga (acuse, RIOHS, PDTP); «⋯» sin etiqueta a 390; dos buscadores.
 - Escenarios: envío vacío → aviso genérico duplicado y Nombre sin marcar; mismo subtítulo en crear y editar; clasificación sin editar ni explicar; «Desactivar» con borde en 23 filas; columna Uso partida.
 - Tipos de activo TI: «4 activo(s)», «Sin specs técnicas»; ayuda de prefijo de 2 líneas.
+
+## Estado tras las correcciones (2026-12-19, rama `admin-ui-correcciones`)
+
+Fase 0 (4e97c9b71), líneas L1–L6 (be5072d4f…a3085e7b5), piezas compartidas (d601ce0bc), MIPER al renombrar o fusionar un cargo (151680e18) y specs (023acea3d).
+
+Verificación:
+- typecheck y lint sin errores.
+- 274 archivos de prueba unitaria (10.856 pruebas) y 8 PGlite (119 pruebas) de lo tocado, en verde.
+- E2E de 23 specs de admin en un worktree desechable: 382 pasan en la primera corrida. Las fallas se repitieron con 1 worker: 3 eran cruces de datos entre workers. 5 eran specs desactualizados (uno de ellos ya roto en `main` por 3d6a164b1); corregidos, 24/24.
+- Recorrido de 58 pantallas: 0 errores de consola, 0 respuestas ≥400, 99 enlaces sanos, axe sin violaciones.
+- En Parámetros, ningún valor fuera de rango ni vacío se guarda: cada campo muestra su error, sin globo del navegador.
+- Revisión Opus de D4 sin bloqueantes.
+
+Quedan para otra tanda:
+- `CatalogRowActions` (lápiz + interruptor) sigue en Productos, Tipos de activo y Trabajadores: falta que el componente compartido pueda ir en menú.
+- Foco inicial en la X en los paneles laterales (`Sheet`): moverlo al primer campo abre el teclado en el teléfono; se decide aparte.
+- «OT OT-…» en los textos de Mantención (`lib/services/mantencion/**`): hoy sólo se normaliza al mostrar en Notificaciones.
+- `Field`: el error reemplaza la ayuda. `ChoiceChips` corta las descripciones a 2 líneas. `TabsList` se desborda a 390 px (Talana). `Sheet` no señala su scroll interno.
+- `CatalogImportPanel`: «Cancelar» sin borde y sin plantilla descargable. `contract-core-fields` usa `required` nativo (lo comparte Facturación).
+- D4, menores: las plantillas PDTP nombran capacidades por texto y no cuentan como uso; el chequeo del código no bloquea la fila.
+- Región y comuna de faenas como catálogo; «Activar» vs «Reactivar» entre catálogos.
