@@ -26,10 +26,11 @@ const base = { address: null, commune: null, adminContratoLabel: null, contractC
 const WORKSITES: Worksites = [
   { ...base, id: "w1", name: "Biodiversa", code: "BIODIVERSA", region: "Biobío", isActive: true, contractCount: 2 },
   { ...base, id: "w2", name: "Pacífico", code: "PACIFICO", region: null, isActive: false },
+  { ...base, id: "w3", name: "Cholguán", code: "CHOLGUAN", region: "VIII Región", commune: "Yungay", isActive: true },
 ]
 
 function renderList() {
-  return render(<FaenasList worksites={WORKSITES} canCreateWorksites canReturnStock />)
+  return render(<FaenasList worksites={WORKSITES} canCreateWorksites canReturnStock communes={["Cabrero", "Los Ángeles"]} />)
 }
 
 async function openRowMenu(name: string) {
@@ -86,5 +87,25 @@ describe("lista de faenas", () => {
     const row = within(screen.getByRole("table", { name: "Faenas activas" })).getByRole("row", { name: /Biodiversa/ })
     expect(within(row).getByRole("link", { name: "Biodiversa" })).toHaveAttribute("href", "/admin/faenas/w1")
     expect(row).toHaveTextContent("2 contratos")
+  })
+
+  it("al editar, la región es una lista de Chile y la comuna se sugiere", async () => {
+    renderList()
+
+    const menu = await openRowMenu("Biodiversa")
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Editar" }))
+    const dialog = await screen.findByRole("dialog", { name: "Editar faena" })
+    expect(within(dialog).getByRole("combobox", { name: "Región" })).toHaveTextContent("Biobío")
+    expect(within(dialog).getByRole("combobox", { name: "Comuna" })).toBeInTheDocument()
+  })
+
+  it("una faena con una región que no está en la lista la conserva al editar, marcada como valor actual", async () => {
+    renderList()
+
+    const menu = await openRowMenu("Cholguán")
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Editar" }))
+    const dialog = await screen.findByRole("dialog", { name: "Editar faena" })
+    expect(within(dialog).getByRole("combobox", { name: "Región" })).toHaveTextContent("VIII Región (valor actual)")
+    expect(within(dialog).getByRole("combobox", { name: "Comuna" })).toHaveValue("Yungay")
   })
 })

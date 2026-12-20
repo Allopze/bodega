@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { suggestWorksiteCode } from "./catalog-contract"
 import { ADMIN_CONTRATO_DEFAULT_LABEL, ADMIN_CONTRATO_LABEL_OPTIONS } from "@/lib/prevention/admin-contrato-label"
 import { createWorksite, updateWorksite } from "./actions"
+import { WorksiteCommuneField, WorksiteRegionField } from "./worksite-location-fields"
 
 interface WorksiteForEdit {
   id:       string
@@ -24,9 +25,11 @@ interface WorksiteFormProps {
   open:          boolean
   onClose:       () => void
   editWorksite?: WorksiteForEdit | null
+  /** Comunas que se sugieren (las calcula la página en el servidor: el JSON de origen no debe viajar al cliente). */
+  communes:      readonly string[]
 }
 
-export function WorksiteForm({ open, onClose, editWorksite }: WorksiteFormProps) {
+export function WorksiteForm({ open, onClose, editWorksite, communes }: WorksiteFormProps) {
   const isEdit = !!editWorksite
   const [code, changeCode] = React.useReducer((_current: string, next: string) => next, editWorksite?.code ?? "")
 
@@ -75,13 +78,9 @@ export function WorksiteForm({ open, onClose, editWorksite }: WorksiteFormProps)
             />
           </Field>
 
-          <Field label="Región" htmlFor="ws-region" error={state.fieldErrors?.region?.[0]}>
-            <Input id="ws-region" name="region" defaultValue={editWorksite?.region ?? ""} placeholder="Antofagasta" error={!!state.fieldErrors?.region} />
-          </Field>
+          <WorksiteRegionField stored={editWorksite?.region ?? null} error={state.fieldErrors?.region?.[0]} />
 
-          <Field label="Comuna" htmlFor="ws-commune" error={state.fieldErrors?.commune?.[0]}>
-            <Input id="ws-commune" name="commune" defaultValue={editWorksite?.commune ?? ""} placeholder="Cabrero" error={!!state.fieldErrors?.commune} />
-          </Field>
+          <WorksiteCommuneField stored={editWorksite?.commune ?? null} communes={communes} error={state.fieldErrors?.commune?.[0]} />
 
           <Field label="Dirección" htmlFor="ws-address" error={state.fieldErrors?.address?.[0]}>
             <Input id="ws-address" name="address" defaultValue={editWorksite?.address ?? ""} placeholder="Ruta B-35 km 42..." error={!!state.fieldErrors?.address} />

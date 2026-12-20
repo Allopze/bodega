@@ -102,7 +102,7 @@ function ContractForm({ onClose, worksiteId, contract, mandantes }: Omit<Contrac
           <SheetTitle>{contract ? "Editar contrato" : "Nuevo contrato"}</SheetTitle>
           <SheetDescription>
             {contract ? `${contract.code}. ` : "El código se genera al guardar. "}
-            «Desde» y «Hasta» son opcionales. Los datos de cobro se editan en{" "}
+            Los datos de cobro se editan en{" "}
             <Link href="/facturacion/clientes" className="underline underline-offset-2 hover:text-[var(--color-text)]">Facturación</Link>.
           </SheetDescription>
         </div>

@@ -13,10 +13,19 @@ const mocks = vi.hoisted(() => ({
   removeAlias: vi.fn(),
   createTx: vi.fn(),
   resolveScope: vi.fn(),
+  findWorksite: vi.fn(),
+  dbWhere: vi.fn(),
+  dbSet: vi.fn(),
 }))
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
-vi.mock("@/db", () => ({ db: { transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback({}), query: { worksites: { findFirst: vi.fn() } } } }))
+vi.mock("@/db", () => ({
+  db: {
+    transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback({}),
+    query: { worksites: { findFirst: mocks.findWorksite } },
+    update: () => ({ set: (values: unknown) => { mocks.dbSet(values); return { where: mocks.dbWhere } } }),
+  },
+}))
 vi.mock("@/lib/auth/can", () => ({ requirePermission: mocks.requirePermission, canAccessWorksite: mocks.canAccessWorksite, can: vi.fn(() => true) }))
 vi.mock("@/lib/auth/scope", () => ({ resolveWorksiteScope: mocks.resolveScope }))
 vi.mock("@/lib/audit", () => ({ recordAudit: vi.fn() }))
@@ -25,7 +34,7 @@ vi.mock("@/lib/services/worksite-create", () => ({ createWorksiteTx: mocks.creat
 vi.mock("@/lib/services/worksite-kind", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/services/worksite-kind")>()), setWorksiteKindTx: mocks.setKind }))
 vi.mock("@/lib/services/worksite-aliases", () => ({ addWorksiteAliasTx: mocks.addAlias, removeWorksiteAliasTx: mocks.removeAlias }))
 
-const { setWorksiteKindAction, addWorksiteAliasAction, removeWorksiteAliasAction, createWorksite } = await import("./actions")
+const { setWorksiteKindAction, addWorksiteAliasAction, removeWorksiteAliasAction, createWorksite, updateWorksite } = await import("./actions")
 
 const SESSION = { user: { id: "u-1", email: "a@chome.test" } }
 const prev = { ok: false } as const
@@ -107,5 +116,71 @@ describe("createWorksite: el código «se genera solo»", () => {
     expect(result.ok).toBe(false)
     expect(result.fieldErrors?.code?.[0]).toBeTruthy()
     expect(mocks.createTx).not.toHaveBeenCalled()
+  })
+})
+
+describe("región y comuna de la faena", () => {
+  beforeEach(() => {
+    mocks.resolveScope.mockReturnValue({ mode: "all" })
+    mocks.createTx.mockResolvedValue({ id: "w-new" })
+  })
+
+  it("al crear acepta una región de la lista y recorta la comuna", async () => {
+    const result = await createWorksite(prev, form({ name: "Faena Norte", code: "FN", region: "Biobío", commune: "  Cabrero  " }))
+    expect(result.ok).toBe(true)
+    expect(mocks.createTx).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ region: "Biobío", commune: "Cabrero" }), expect.anything())
+  })
+
+  it("al crear, una región vacía o una comuna de puros espacios quedan sin valor", async () => {
+    await createWorksite(prev, form({ name: "Faena Norte", code: "FN", region: "", commune: "   " }))
+    expect(mocks.createTx).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ region: undefined, commune: undefined }), expect.anything())
+  })
+
+  it("al crear rechaza una región que no es de la lista, en el campo Región", async () => {
+    const result = await createWorksite(prev, form({ name: "Faena Norte", code: "FN", region: "Biobio" }))
+    expect(result).toMatchObject({ ok: false, fieldErrors: { region: ["Elige una región de la lista."] } })
+    expect(mocks.createTx).not.toHaveBeenCalled()
+    // Una faena nueva no tiene «valor anterior»: no se consulta la base para decidirlo.
+    expect(mocks.findWorksite).not.toHaveBeenCalled()
+  })
+
+  it("el error de la región llega junto con los del resto del formulario", async () => {
+    const result = await createWorksite(prev, form({ name: "A", code: "FN", region: "Otra" }))
+    expect(result.ok).toBe(false)
+    expect(result.fieldErrors?.name?.[0]).toBeTruthy()
+    expect(result.fieldErrors?.region).toEqual(["Elige una región de la lista."])
+  })
+
+  describe("al editar", () => {
+    const stored = { id: "w-a", name: "Faena Norte", code: "FN", region: "VIII Región" }
+    beforeEach(() => {
+      mocks.findWorksite.mockResolvedValue(stored)
+      mocks.dbWhere.mockResolvedValue(undefined)
+    })
+    const edit = (entries: Record<string, string>) => updateWorksite(prev, form({ id: "w-a", name: "Faena Norte", code: "FN", ...entries }))
+
+    it("una región antigua fuera de la lista se conserva si no se cambia", async () => {
+      const result = await edit({ region: "VIII Región", commune: " Los Ángeles " })
+      expect(result.ok).toBe(true)
+      expect(mocks.dbSet).toHaveBeenCalledWith(expect.objectContaining({ region: "VIII Región", commune: "Los Ángeles" }))
+    })
+
+    it("cambiarla por otra región de la lista se acepta", async () => {
+      const result = await edit({ region: "Biobío" })
+      expect(result.ok).toBe(true)
+      expect(mocks.dbSet).toHaveBeenCalledWith(expect.objectContaining({ region: "Biobío" }))
+    })
+
+    it("cambiarla por un texto distinto que tampoco es de la lista se rechaza", async () => {
+      const result = await edit({ region: "Octava" })
+      expect(result).toMatchObject({ ok: false, fieldErrors: { region: ["Elige una región de la lista."] } })
+      expect(mocks.dbSet).not.toHaveBeenCalled()
+    })
+
+    it("«Sin región» la borra: es un dato opcional", async () => {
+      const result = await edit({ region: "" })
+      expect(result.ok).toBe(true)
+      expect(mocks.dbSet).toHaveBeenCalledWith(expect.objectContaining({ region: null }))
+    })
   })
 })

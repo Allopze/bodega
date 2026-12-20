@@ -10,6 +10,7 @@ import { listWorksiteAliases } from "@/lib/services/worksite-aliases"
 import { isWorksiteKind } from "@/lib/services/worksite-kind"
 import { countContractsByWorksite } from "@/lib/services/contracts/worksite-view"
 import { countOf } from "@/lib/utils"
+import { listChileCommunes } from "@/lib/fleet/chile-communes"
 import { FaenasList } from "./faenas-list"
 import { FaenasActions } from "./faenas-actions"
 
@@ -33,6 +34,8 @@ export default async function FaenasPage() {
     aliasesByWorksite.set(row.worksiteId, list)
   }
   const canCreateWorksites = resolveWorksiteScope(session).mode === "all"
+  // Sólo los nombres: el JSON de localidades es grande y no debe llegar entero al navegador.
+  const communes = listChileCommunes()
 
   const activeCount = allWorksites.filter((w) => w.isActive).length
   const regionCount = new Set(allWorksites.flatMap((w) => w.region ? [w.region] : [])).size
@@ -51,7 +54,7 @@ export default async function FaenasPage() {
           { label: "Administración", href: "/admin" },
           { label: "Faenas" },
         ]}
-        actions={canCreateWorksites ? <FaenasActions /> : undefined}
+        actions={canCreateWorksites ? <FaenasActions communes={communes} /> : undefined}
       />
       <FaenasList
         worksites={allWorksites.map((w) => ({
@@ -64,6 +67,7 @@ export default async function FaenasPage() {
         }))}
         canCreateWorksites={canCreateWorksites}
         canReturnStock={can(session, "warehouse:adjust_stock")}
+        communes={communes}
       />
     </PageContainer>
   )

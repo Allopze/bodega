@@ -67,10 +67,13 @@ export function FaenasList({
   worksites,
   canCreateWorksites,
   canReturnStock,
+  communes,
 }: {
   worksites: WorksiteRow[]
   canCreateWorksites: boolean
   canReturnStock: boolean
+  /** Comunas que sugiere el formulario al editar. */
+  communes: readonly string[]
 }) {
   const {
     sheetOpen, editRow: editWs,
@@ -208,6 +211,7 @@ export function FaenasList({
         open={sheetOpen}
         onClose={closeSheet}
         editWorksite={editWs}
+        communes={communes}
       />
 
       <WorksiteMasterDialog
