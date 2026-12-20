@@ -109,11 +109,24 @@ Verificación:
 - En Parámetros, ningún valor fuera de rango ni vacío se guarda: cada campo muestra su error, sin globo del navegador.
 - Revisión Opus de D4 sin bloqueantes.
 
-Quedan para otra tanda:
-- `CatalogRowActions` (lápiz + interruptor) sigue en Productos, Tipos de activo y Trabajadores: falta que el componente compartido pueda ir en menú.
-- Foco inicial en la X en los paneles laterales (`Sheet`): moverlo al primer campo abre el teclado en el teléfono; se decide aparte.
-- «OT OT-…» en los textos de Mantención (`lib/services/mantencion/**`): hoy sólo se normaliza al mostrar en Notificaciones.
-- `Field`: el error reemplaza la ayuda. `ChoiceChips` corta las descripciones a 2 líneas. `TabsList` se desborda a 390 px (Talana). `Sheet` no señala su scroll interno.
-- `CatalogImportPanel`: «Cancelar» sin borde y sin plantilla descargable. `contract-core-fields` usa `required` nativo (lo comparte Facturación).
-- D4, menores: las plantillas PDTP nombran capacidades por texto y no cuentan como uso; el chequeo del código no bloquea la fila.
-- Región y comuna de faenas como catálogo; «Activar» vs «Reactivar» entre catálogos.
+Tanda 2 (2026-12-20, 5752d5610…92f46c70b): cerrados los pendientes de arriba.
+- Foco inicial al primer campo en escritorio y al panel en pantallas táctiles, nunca a la X.
+- `Field` con ayuda y error a la vez; `ChoiceChips` sin recortar; pestañas desplazables a 390 px.
+- Aviso de contenido por bajar en `SheetBody` y `DialogFooter`; menú lateral en dos líneas.
+- `CatalogRowActions` en menú «⋯»; «Activar» en todos los catálogos.
+- Plantilla Excel en cada importador; contratos sin validación nativa y con errores por campo en Facturación.
+- «OT-BIO-0001» sin «OT OT-»; roles PDTP con su nombre.
+- Región de faena en lista fija y comuna con sugerencias.
+- D4: plantillas y diferencias de la Base validan sus capacidades, el uso cuenta la versión vigente sin las retiradas, y hay bloqueos de fila.
+
+Verificación de la tanda 2:
+- typecheck y lint sin errores.
+- 925 archivos de prueba unitaria (17.605 pruebas) y PGlite de lo tocado, en verde.
+- Revisión Opus sin bloqueantes; sus importantes, corregidos.
+- E2E completa: 1.265 pasadas. De las 23 fallidas, 15 pasan con un solo worker (cruces de datos entre workers). 4 eran specs desactualizados: dos ya fallaban en `main`; están corregidos y en verde. Las otras 4 ya fallaban en `main` (verificado sobre `b66460c5e`).
+
+Siguen abiertos, fuera de esta revisión:
+- Specs de `main` que ya fallaban: `indicadores-mantencion` (una cifra de menos en «Pautas y disponibilidad»), `mantencion-3b-pautas` (depende de los equipos de otro spec), `mantencion-historico` (conteo de importación) y `pdf-exports` (PDF de OC de 249 KB contra un límite de 120 KB).
+- `Combobox` mide 32 px y los campos 34–36 px: es una decisión de diseño de toda la plataforma.
+- Capacidades inactivas en plantillas PDTP (se aceptan; el padrón queda vacío) y auditoría de capacidades sin el código anterior (revisión Opus, M1 y M6).
+- Antes de desplegar: consultar en producción si la última versión de la Base 2026 nombra un código de capacidad que ya no existe. Si lo hace, crear el programa 2027 desde la Base quedará bloqueado.
