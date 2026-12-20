@@ -244,6 +244,7 @@ describe("ScheduleIntervalsCard: quitar un intervalo", () => {
   })
 
   it("agregar un intervalo confirma con el check del botón «Agregado» y limpia el campo, sin toast de éxito", async () => {
+    vi.mocked(actions.addScheduleIntervalAction).mockResolvedValueOnce({ ok: true, version: 6, data: {}, message: "Intervalo de 50.000 km agregado: copia la columna de 40.000 km. Revísala." } as never)
     renderCard()
     fireEvent.change(screen.getByLabelText("Nuevo intervalo (km)"), { target: { value: "50000" } })
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Agregar intervalo" })) })
@@ -253,6 +254,8 @@ describe("ScheduleIntervalsCard: quitar un intervalo", () => {
     // Con el campo ya vacío el botón no se atenúa mientras muestra el check.
     expect(screen.getByRole("button", { name: "Agregar intervalo" })).toBeEnabled()
     expect(toastMock.success).not.toHaveBeenCalled()
+    // Lo que hay que revisar de la columna nueva no cabe en el check: queda escrito bajo el formulario.
+    expect(screen.getByText("Intervalo de 50.000 km agregado: copia la columna de 40.000 km. Revísala.")).toBeInTheDocument()
   })
 
   it("si nadie usa la pauta lo dice, y si es la base avisa qué pasa con el redondeo", async () => {

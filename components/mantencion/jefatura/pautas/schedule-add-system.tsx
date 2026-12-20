@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { Button } from "@/components/ui/button"
+import { Callout } from "@/components/ui/callout"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { toast } from "@/lib/toast"
@@ -17,13 +18,18 @@ export function ScheduleAddSystem({ scheduleId, systems }: { scheduleId: string;
   const [system, setSystem] = React.useState("")
   const [item, setItem] = React.useState("")
   const { pending, justSucceeded, edit } = useScheduleEdit()
+  // El mensaje del servidor no es sólo «listo»: dice dónde quedó el ítem y qué revisar
+  // («Desmarca los que no correspondan»). Queda escrito bajo el formulario hasta el próximo envío.
+  const [note, setNote] = React.useState<string | null>(null)
 
   function submit() {
     if (!system.trim() || !item.trim()) { toast.error("Escribe el nombre del sistema y su primer ítem."); return }
+    setNote(null)
     edit(
       () => addScheduleItemAction({ scheduleId, groupName: system, name: item }),
-      // El formulario sigue a la vista y la matriz muestra el sistema nuevo: el aviso es el check del botón.
-      () => { setSystem(""); setItem("") },
+      // El formulario sigue a la vista y la matriz muestra el sistema nuevo: el aviso es el check del botón,
+      // y lo que hay que revisar queda escrito debajo.
+      (outcome) => { setSystem(""); setItem(""); setNote(outcome.message ?? null) },
     )
   }
 
@@ -38,6 +44,7 @@ export function ScheduleAddSystem({ scheduleId, systems }: { scheduleId: string;
         <Input id="schedule-new-system-item" value={item} maxLength={120} autoComplete="off" placeholder="Ej: Revisar estado de la pintura" onChange={(event) => setItem(event.target.value)} />
       </Field>
       <Button type="submit" variant="secondary" loading={pending} done={justSucceeded} doneLabel="Agregado">Agregar sistema a la pauta</Button>
+      {note && <Callout tone="info" className="w-full">{note}</Callout>}
     </form>
   )
 }

@@ -232,34 +232,23 @@ export function InvoicesSection({
 
       {/* Add invoice form */}
       {canAttach && (
-        invoices.length === 0
-          ? (
-            <AddInvoiceForm
+        // A3: con facturas arriba, la sección es la lista y el alta se pliega
+        // —excepción de "estación de captura repetitiva"— con la preferencia
+        // recordada. Sin facturas no hay lista que tapar: el formulario *es*
+        // el contenido y queda abierto. Es el mismo árbol en los dos casos para
+        // que adjuntar la primera factura no remonte el formulario (se perdía
+        // el «✓ Adjuntada» del botón y no quedaba ningún aviso).
+        <CollapsedInvoiceForm collapsible={invoices.length > 0} defaultOpen={Boolean(defaultReceiptId)}>
+          <AddInvoiceForm
             purchaseOrderId={purchaseOrderId}
-              ocItems={ocItems}
-              receipts={receipts}
-              defaultReceiptId={defaultReceiptId}
-              separated={false}
-              dteCandidates={dteCandidates}
-            />
-          )
-          : (
-            // A3: con facturas arriba, la sección es la lista y el alta se pliega
-            // —excepción de "estación de captura repetitiva"— con la preferencia
-            // recordada. Sin facturas no hay lista que tapar: el formulario *es*
-            // el contenido y queda abierto.
-            <CollapsedInvoiceForm defaultOpen={Boolean(defaultReceiptId)}>
-              <AddInvoiceForm
-              purchaseOrderId={purchaseOrderId}
-                ocItems={ocItems}
-                receipts={receipts}
-                defaultReceiptId={defaultReceiptId}
-                separated={false}
-                heading={false}
-                dteCandidates={dteCandidates}
-              />
-            </CollapsedInvoiceForm>
-          )
+            ocItems={ocItems}
+            receipts={receipts}
+            defaultReceiptId={defaultReceiptId}
+            separated={false}
+            heading={invoices.length === 0}
+            dteCandidates={dteCandidates}
+          />
+        </CollapsedInvoiceForm>
       )}
     </section>
   )
@@ -275,27 +264,33 @@ const FORM_OPEN_KEY = "oc_invoice_form_open"
  * varias facturas seguidas no debería reabrirlo en cada OC, y se lee después de
  * montar para no romper la hidratación.
  */
-function CollapsedInvoiceForm({ children, defaultOpen }: { children: React.ReactNode; defaultOpen: boolean }) {
-  const [open, setOpen] = React.useState(defaultOpen)
+function CollapsedInvoiceForm({ children, defaultOpen, collapsible }: { children: React.ReactNode; defaultOpen: boolean; collapsible: boolean }) {
+  // Si nació sin facturas (formulario abierto), adjuntar la primera lo vuelve plegable pero lo deja abierto:
+  // la persona acaba de usarlo y su botón todavía muestra el check.
+  const [open, setOpen] = React.useState(defaultOpen || !collapsible)
+  const bornOpen = React.useRef(!collapsible)
   React.useEffect(() => {
-    if (defaultOpen) return
+    if (defaultOpen || bornOpen.current) return
     try { setOpen(localStorage.getItem(FORM_OPEN_KEY) === "1") } catch { /* almacenamiento bloqueado */ }
   }, [defaultOpen])
   return (
     <details
-    open={open}
+      open={!collapsible || open}
       onToggle={(event) => {
+        if (!collapsible) return
         const next = event.currentTarget.open
         setOpen(next)
         try { localStorage.setItem(FORM_OPEN_KEY, next ? "1" : "0") } catch { /* almacenamiento bloqueado */ }
       }}
-      className="mt-1 border-t border-(--color-border) pt-3"
+      className={collapsible ? "mt-1 border-t border-(--color-border) pt-3" : undefined}
     >
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-(--color-text)">
+      {/* Sin facturas no hay nada que plegar: el resumen se oculta, pero sigue en el árbol para que el
+          navegador no ponga su propio rótulo «Detalles». */}
+      <summary hidden={!collapsible} className="flex cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-(--color-text)">
         <Plus size={14} weight="bold" aria-hidden />
         Adjuntar factura
       </summary>
-      <div className="mt-2">{children}</div>
+      <div className={collapsible ? "mt-2" : undefined}>{children}</div>
     </details>
   )
 }

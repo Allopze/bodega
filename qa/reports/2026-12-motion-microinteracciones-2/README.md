@@ -49,14 +49,43 @@ Qué se comprobó:
   - Un PIN repetido equivocado pone los puntos en rojo. Con movimiento normal corre `mant-shake`; con movimiento reducido no hay animación y queda sólo el color.
   - La hoja «Historial de mantenciones» se cierra al arrastrar el asa hacia abajo, también con movimiento reducido.
 
-## Huecos y ruido
+## Segunda pasada: los huecos (2026-12-19)
 
-- **OT de Mantención (C).** La base de prueba no tiene OT, así que la lista quedó sin probar en el navegador. El código usa el mismo `navTransition("avanzar")` que las listas probadas.
-- **Solicitudes a 390 px.** Las tarjetas navegan con `router.push(href, { transitionTypes })` y no con un enlace, así que el script no las encuentra. Está cubierto por el código y por la prueba de escritorio.
-- **Consola en WebKit.** Hay errores «… due to access control checks» de prefetch `?_rsc=`. Aparecen sólo cuando el script salta de página con `page.goto` mientras quedan prefetch de enlaces en vuelo: WebKit los cancela y los reporta así. Nunca aparecen al navegar haciendo clic, y no salen en Chromium. No se atribuyen a esta tanda, aunque no se comparó contra un build de `main`.
-- **Sin E2E nueva.** No se corrió la E2E completa.
-- **Anchos y tamaños sin revisar uno a uno.** No se revisó cada botón con un `doneLabel` largo, el `size="sm"` de `epp-import-review` ni el spinner de `internal-panel`.
-- **Sin teléfono real.** No se probó en un teléfono.
+Se probó lo que la primera pasada dejó sin probar. Hubo dos builds lado a lado: la rama (:3124) y `main` antes de la tanda 2 (`c5c62fd41`, :3125), con la misma siembra (una OT, una factura emitida y un lote EPP).
+
+**Ya cubierto:**
+- **Lista de OT.** Con una OT sembrada, entrar al detalle lleva el tipo `avanzar`.
+- **Solicitudes a 390 px.** Tocar la tarjeta también lleva `avanzar`.
+- **Ruido de WebKit.** Ya estaba antes de la tanda 2. En los mismos 6 saltos por URL, el build previo da 6 errores «access control checks» y la rama 7. El «ResizeObserver loop…» de WebKit sale con sólo abrir el `Select` de Radix de faena, antes de guardar nada.
+- **Anchos.** Se midieron los botones con check en 18 pantallas, en las dos versiones. Ninguno se recorta, se sale de su contenedor ni desborda la página. Los «Guardar» sueltos crecen 32 px, porque reservan el ancho de «✓ Guardado», pero tienen lugar.
+
+**Defectos encontrados y corregidos** (`eceb5820d` y `9600cd739`):
+
+| Caso | Qué pasaba | Arreglo |
+| --- | --- | --- |
+| Primer vínculo de una factura (`internal-panel`) | El `<details>` se cierra al guardar el primero: el check nunca se veía y no había toast. | Vuelve a toast. «Guardar datos internos», que se queda a la vista, mantiene el check. |
+| Fila EPP con filtro (`epp-import-review`) | Con «Bloqueantes», «Revisar» o «Listas», la fila sale de la lista al guardar. | Toast si la fila deja de verse; check si se queda. El botón dice «✓ Listo»: con «✓ Guardado» crecía de 58 a 90 px en la tabla densa, ahora mide 63. |
+| Primera factura de una OC (`invoices-section`) | El formulario cambiaba de lugar en el árbol y se remontaba: se perdía «✓ Adjuntada». | Mismo árbol con y sin facturas: queda abierto y el check se ve. |
+| Borrador de conteo físico | El toast traía el folio (CON-…) y la cantidad; el check no. | El mensaje queda en la cabecera del conteo, donde se nombra el borrador al retomarlo. |
+| Agregar intervalo o sistema a una pauta | El toast decía qué revisar («copia la columna de…», «restituido con su columna», «Desmarca los que no correspondan»). | Queda escrito en un `Callout` informativo bajo el formulario. |
+
+Los casos de la OC y de EPP los encontró una revisión de los 34 archivos con check; los otros 31 están bien. Cada arreglo tiene su prueba, que falla sin el arreglo.
+
+**En vivo** (`verificar4.mjs`), en Chromium y WebKit a 1440 y 390 px:
+- el toast del primer vínculo;
+- el check de los datos internos;
+- «✓ Listo» en EPP, y el toast cuando la fila sale con «Listas»;
+- la OC sin facturas, sin rótulo «Detalles» propio;
+- adjuntar de verdad la primera factura, con un PDF que lleva el RUT del proveedor: el botón queda a la vista con «✓ Adjuntada».
+
+Chromium queda sin errores de consola. WebKit sólo muestra el ruido descrito arriba.
+
+**E2E completa** (`eceb5820d`, 4 workers): 1336 pasaron y 11 fallaron. Al repetir con 1 worker sobre `9600cd739`:
+- **Pasan:** conteo físico, Almacenamiento (×2) y notas de pedido (×2). Se alinearon con el check y con el texto «Llegó 1 de 1 · Queda 1 disponible», que viene de `b687a74ff`, anterior a esta tanda. También pasa module toggles.
+- **Pautas:** pasa (26/26) corrida junto a la spec de equipos, de la que depende.
+- **Ya fallaban antes de la tanda 2:** indicadores (tira de «Pautas y disponibilidad»), histórico (reimportación), PDF de OC (249 810 > 120 000 bytes) y repuestos-catálogo (precio en la ficha). Fallan igual sobre `c5c62fd41` con 1 worker.
+
+**Sigue sin probar:** un teléfono real.
 
 ## Cómo repetirlo
 

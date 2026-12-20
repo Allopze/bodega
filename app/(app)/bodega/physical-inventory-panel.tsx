@@ -119,10 +119,14 @@ export function PhysicalInventoryPanel({
           <ClipboardText size={16} className="text-(--color-text-muted)" />
           Conteo físico
         </h2>
-        <p className="mt-0.5 text-xs text-(--color-text-muted)">
-          {draft
-            ? `Retomando el borrador ${draft.code}. Antes de cerrar verás un resumen de los ajustes.`
-            : "Cuenta lo que hay en la estantería. Antes de cerrar verás un resumen de los ajustes."}
+        {/* Guardar el borrador le da folio (CON-…): el check del botón no lo dice, así que queda escrito aquí,
+            donde también se nombra el borrador al retomarlo. */}
+        <p className="mt-0.5 text-xs text-(--color-text-muted)" aria-live="polite">
+          {draftState.ok && draftState.message
+            ? `${draftState.message}. Puedes cerrarlo ahora o retomarlo después.`
+            : draft
+              ? `Retomando el borrador ${draft.code}. Antes de cerrar verás un resumen de los ajustes.`
+              : "Cuenta lo que hay en la estantería. Antes de cerrar verás un resumen de los ajustes."}
         </p>
       </div>
 
