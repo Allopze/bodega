@@ -122,7 +122,11 @@ test("importa y consulta historia, conserva pendientes y permite conciliarlos", 
     sheet.getRow(3).getCell(1).value = "19/08/2025 11:00:00"
     sheet.getRow(3).getCell(19).value = "https://drive.google.com/qa-foto-cambiada"
     await page.locator("#historical-import-file").setInputFiles({ ...payload, buffer: Buffer.from(await workbook.xlsx.writeBuffer()) })
-    await expect(page.getByText(/2 respuestas · 0 nuevas · 2 ya importadas/)).toBeVisible()
+    // Volver a subir la planilla no guarda nada: la tabla de casos (SIM-HIS-6) dice 0 nuevas y 2 ya importadas.
+    await expect(page.getByText(/2 respuestas · todavía no se ha guardado nada/)).toBeVisible()
+    const reimport = page.getByRole("region", { name: "Qué pasará con cada caso" })
+    await expect(reimport.getByRole("row", { name: /^Nuevas 0 / })).toBeVisible()
+    await expect(reimport.getByRole("row", { name: /^Ya importadas 2 / })).toBeVisible()
     await expect(page.getByRole("button", { name: "Importar respuestas de formularios", exact: true })).toBeDisabled()
     expect(errors).toEqual([])
   } finally { await sql.end() }
