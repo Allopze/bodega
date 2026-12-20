@@ -30,9 +30,9 @@ export default async function MantencionSettingsPage() {
   const current = await getMantSettings()
 
   return (
-    <PageContainer width="form">
+    <PageContainer>
       <PageHeader
-        title="Parámetros de mantención"
+        title="Mantención"
         description="El umbral con que el Panel, la lista de equipos y el Excel deciden si una mantención está «Próxima»."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },

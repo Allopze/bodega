@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { SecretSettingField, SETTING_SOURCE_LABELS } from "@/components/admin/secret-setting-field"
+import { SecretSettingField } from "@/components/admin/secret-setting-field"
 import { IntegrationSettingsDialog } from "@/components/admin/integration-settings-dialog"
 import { Callout } from "@/components/ui/callout"
 import { Combobox } from "@/components/ui/combobox"
@@ -17,6 +17,7 @@ import {
   PAPER_READER_PROVIDER_LABEL,
   PAPER_READER_PROVIDERS,
   readerEffortsFor,
+  type PaperReaderEffort,
   type PaperReaderModelOption,
   type PaperReaderProvider,
 } from "@/lib/services/inspection-forms/paper-reader-options"
@@ -43,11 +44,15 @@ const PROVIDER_HINT: Record<PaperReaderProvider, string> = {
   commandcode: "Los modelos de la cuenta de Command Code (Claude, GPT, Gemini, Qwen…).",
 }
 
-/** «Del servidor (.env)» o «Guardado en la plataforma» tras la ayuda, si el valor vino de alguno. */
-function withOrigin(status: PaperReaderAdminStatus, field: "provider" | "model" | "effort", hint?: string): string | undefined {
-  const source = status.fields[field]?.source
-  const origin = source && source !== "missing" ? `${SETTING_SOURCE_LABELS[source]}.` : ""
-  return [hint, origin].filter(Boolean).join(" ") || undefined
+/**
+ * La ayuda del razonamiento. Con Claude, el recomendado es «Alto»: si el valor elegido es otro, la ayuda lo
+ * dice, para que quien ve «Alto es el recomendado» sobre un «Medio» no crea que ya está en el recomendado.
+ */
+function effortHelp(provider: PaperReaderProvider, effort: string): string {
+  if (provider !== "anthropic") return "Más razonamiento puede leer mejor la letra difícil, pero tarda y cuesta más."
+  const recommended = DEFAULT_READER_EFFORT.anthropic
+  const base = `${PAPER_READER_EFFORT_LABEL[recommended]} es el recomendado: con Claude Opus 5.5 leyó mejor los papeles reales que medio, casi al mismo costo. Muy alto y máximo tardan y cuestan más sin leer mejor.`
+  return effort === recommended ? base : `${base} Ahora está en «${PAPER_READER_EFFORT_LABEL[effort as PaperReaderEffort] ?? effort}».`
 }
 
 /**
@@ -77,6 +82,12 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
   }, [settings.commandCodeModels])
 
   const external = provider !== "local"
+  // Las llaves se ven apagadas sin llavero: el motivo va junto al campo, no sólo en el aviso de arriba.
+  const keyringReason = !status.canStoreSecrets && (
+    <p className="-mt-2 text-xs text-[var(--color-text-muted)]">
+      No se puede guardar: este servidor no tiene llavero de cifrado.
+    </p>
+  )
   const externalNote = external && (
     <Callout tone="info">
       Con un proveedor externo salen de la plataforma sólo los recortes de lo manuscrito (el encabezado, el operador y
@@ -89,6 +100,7 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
   return (
     <IntegrationSettingsDialog
       idPrefix="lector"
+      triggerVariant="primary"
       providerName="el lector de letra"
       description="Quién lee lo escrito a mano en cada reporte (encabezado, operador, área, control de mantención y observaciones) para proponerlo en la revisión."
       canStoreSecrets={status.canStoreSecrets}
@@ -101,7 +113,7 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
       clearAction={clearPaperReaderSettingsAction}
       testAction={testPaperReaderAction}
     >
-      <Field label="Quién lee" htmlFor="lector-provider" helper={withOrigin(status, "provider", PROVIDER_HINT[provider])}>
+      <Field label="Quién lee" htmlFor="lector-provider" helper={PROVIDER_HINT[provider]}>
         <OptionSelect
           id="lector-provider"
           name="provider"
@@ -119,14 +131,14 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
       {provider === "local" && (
         <p className="text-xs text-[var(--color-text-muted)]">
           {settings.localUrl
-            ? <>Servidor local: <span className="font-mono">{settings.localUrl}</span> (del .env). El modelo lo fijan los archivos que monta el servicio.</>
-            : "Este servidor no tiene lector local (PAPER_READER_URL apagado o vacío): con esta opción las páginas se teclean."}
+            ? <>Servidor local: <span className="font-mono">{settings.localUrl}</span>. El modelo lo fijan los archivos que monta el servicio.</>
+            : "Este servidor no tiene un lector local configurado: con esta opción las páginas se teclean."}
         </p>
       )}
 
       {provider === "anthropic" && (
         <>
-          <Field label="Modelo" htmlFor="lector-model-anthropic" helper={withOrigin(status, "model", ANTHROPIC_READER_MODELS.find((model) => model.id === models.anthropic)?.hint)}>
+          <Field label="Modelo" htmlFor="lector-model-anthropic" helper={ANTHROPIC_READER_MODELS.find((model) => model.id === models.anthropic)?.hint}>
             <OptionSelect
               id="lector-model-anthropic"
               name="model"
@@ -145,6 +157,7 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
             disabled={!status.canStoreSecrets}
             placeholder="sk-ant-…"
           />
+          {keyringReason}
         </>
       )}
 
@@ -153,9 +166,9 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
           <Field
             label="Modelo"
             htmlFor="lector-model-commandcode"
-            helper={withOrigin(status, "model", settings.commandCodeModels
+            helper={settings.commandCodeModels
               ? "Primero los que leen imágenes; puedes buscar cualquiera del catálogo de la cuenta."
-              : "Modelos con imágenes. Con la llave guardada aparece el catálogo completo de la cuenta.")}
+              : "Modelos con imágenes. Con la llave guardada aparece el catálogo completo de la cuenta."}
           >
             <Combobox
               id="lector-model-commandcode"
@@ -177,6 +190,7 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
             clearName="clearCommandcodeApiKey"
             disabled={!status.canStoreSecrets}
           />
+          {keyringReason}
         </>
       )}
 
@@ -184,9 +198,7 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
         <Field
           label="Razonamiento"
           htmlFor="lector-effort"
-          helper={withOrigin(status, "effort", provider === "anthropic"
-            ? "Alto es el recomendado: con Claude Opus 5.5 leyó mejor los papeles reales que medio, casi al mismo costo. Muy alto y máximo tardan y cuestan más sin leer mejor."
-            : "Más razonamiento puede leer mejor la letra difícil, pero tarda y cuesta más.")}
+          helper={effortHelp(provider, effort)}
         >
           <OptionSelect
             id="lector-effort"

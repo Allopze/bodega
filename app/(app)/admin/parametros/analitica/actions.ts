@@ -8,46 +8,10 @@ import {
   updateAnalyticsSettings,
   type AnalyticsSettings,
 } from "@/lib/settings/analytics"
-import type { NumberSettingSpec } from "@/lib/settings/core"
+import { readNumberField, type FieldErrors } from "../number-field"
 
 const REVALIDATE = "/admin/parametros/analitica"
 const ANALYTICS_PAGE = "/analitica"
-
-/**
- * Valida un campo contra el rango del ajuste. Los rangos viven en
- * `lib/settings/analytics.ts` (0–100 para el porcentaje, 1–100 para la
- * recurrencia, ≥ 0 para el monto): acá no se repite ninguno.
- */
-function readNumber(
-  form: FormData,
-  field: keyof AnalyticsSettings,
-  label: string,
-  spec: NumberSettingSpec,
-  fieldErrors: Record<string, string[]>,
-): number | undefined {
-  const raw = form.get(field)
-  const value = typeof raw === "string" ? raw.trim() : ""
-  if (!value) {
-    fieldErrors[field] = ["Ingresa un valor"]
-    return undefined
-  }
-  // `<input type="number">` envía el número con punto decimal: no se reemplaza
-  // nada ni se adivina el separador de miles del usuario.
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed)) {
-    fieldErrors[field] = [`${label}: debe ser un número`]
-    return undefined
-  }
-  const min = spec.min ?? Number.NEGATIVE_INFINITY
-  const max = spec.max ?? Number.POSITIVE_INFINITY
-  if (parsed < min || parsed > max) {
-    fieldErrors[field] = [Number.isFinite(max)
-      ? `${label}: debe estar entre ${min} y ${max}`
-      : `${label}: debe ser mayor o igual a ${min}`]
-    return undefined
-  }
-  return parsed
-}
 
 export async function saveAnalyticsSettingsAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   let session
@@ -57,11 +21,14 @@ export async function saveAnalyticsSettingsAction(_prev: ActionState, formData: 
     return { ok: false, message: "Sin permisos para editar los parámetros de Analítica" }
   }
 
-  const fieldErrors: Record<string, string[]> = {}
+  // Los rangos viven en `lib/settings/analytics.ts` (0–100 para el porcentaje, 1–100 para la
+  // recurrencia, ≥ 0 para el monto): acá no se repite ninguno. Cada campo vacío o fuera de rango
+  // deja su error y todos se devuelven juntos.
+  const fieldErrors: FieldErrors = {}
   const input: Partial<AnalyticsSettings> = {
-    vehicleMonthlyAnomalyAmount: readNumber(formData, "vehicleMonthlyAnomalyAmount", "Monto de anomalía", ANALYTICS_SETTING_SPECS.vehicleMonthlyAnomalyAmount, fieldErrors),
-    supplierConcentrationPct: readNumber(formData, "supplierConcentrationPct", "Concentración de proveedor", ANALYTICS_SETTING_SPECS.supplierConcentrationPct, fieldErrors),
-    eppRecurringDeliveryCount: readNumber(formData, "eppRecurringDeliveryCount", "Recurrencia de EPP", ANALYTICS_SETTING_SPECS.eppRecurringDeliveryCount, fieldErrors),
+    vehicleMonthlyAnomalyAmount: readNumberField(formData, "vehicleMonthlyAnomalyAmount", ANALYTICS_SETTING_SPECS.vehicleMonthlyAnomalyAmount, fieldErrors),
+    supplierConcentrationPct: readNumberField(formData, "supplierConcentrationPct", ANALYTICS_SETTING_SPECS.supplierConcentrationPct, fieldErrors, "%"),
+    eppRecurringDeliveryCount: readNumberField(formData, "eppRecurringDeliveryCount", ANALYTICS_SETTING_SPECS.eppRecurringDeliveryCount, fieldErrors),
   }
 
   if (Object.keys(fieldErrors).length > 0) {

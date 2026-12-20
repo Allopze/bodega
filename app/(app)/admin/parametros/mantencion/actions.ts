@@ -2,19 +2,23 @@
 
 import { revalidatePath } from "next/cache"
 import { requirePermission } from "@/lib/auth/can"
-import { updateMantSettings } from "@/lib/settings/maintenance"
+import {
+  MANT_NEXT_THRESHOLD_MAX_PCT,
+  MANT_NEXT_THRESHOLD_MIN_PCT,
+  updateMantSettings,
+} from "@/lib/settings/maintenance"
 import type { ActionState } from "@/lib/validation/masters"
+import { readNumberField, type FieldErrors } from "../number-field"
 
 const REVALIDATE = "/admin/parametros/mantencion"
 
-function errorState(message: string, fieldErrors?: Record<string, string[]>): ActionState {
+function errorState(message: string, fieldErrors?: FieldErrors): ActionState {
   return { ok: false, message, ...(fieldErrors ? { fieldErrors } : {}) }
 }
 
 /**
- * Guarda el umbral de «Próxima». La validación y la auditoría viven en
- * `lib/settings/maintenance.ts` (`updateMantSettings`): la acción sólo traduce
- * el error a algo que la persona pueda leer junto al campo.
+ * Guarda el umbral de «Próxima». El rango se valida aquí para dejar el error junto al campo; la
+ * validación definitiva y la auditoría viven en `lib/settings/maintenance.ts` (`updateMantSettings`).
  */
 export async function saveMantSettingsAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   let session
@@ -24,10 +28,19 @@ export async function saveMantSettingsAction(_prev: ActionState, formData: FormD
     return errorState("Sin permisos")
   }
 
-  const raw = formData.get("nextThresholdPct")
+  const fieldErrors: FieldErrors = {}
+  const pct = readNumberField(
+    formData,
+    "nextThresholdPct",
+    { min: MANT_NEXT_THRESHOLD_MIN_PCT, max: MANT_NEXT_THRESHOLD_MAX_PCT },
+    fieldErrors,
+    "%",
+  )
+  if (pct === undefined) return errorState("Revisa el valor marcado", fieldErrors)
+
   try {
     await updateMantSettings(
-      { nextThresholdPct: typeof raw === "string" ? raw : "" },
+      { nextThresholdPct: String(pct) },
       { userId: session.user.id, userEmail: session.user.email ?? undefined },
     )
   } catch (err) {

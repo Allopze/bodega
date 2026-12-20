@@ -80,13 +80,13 @@ export async function savePaperReaderSettingsAction(_previous: ActionState, form
     if (stored.config) kickPaperHeaderReads()
     const warning = stored.enabled && !stored.config
       ? stored.provider === "local"
-        ? " El servidor no tiene lector local (PAPER_READER_URL): las páginas se teclean."
+        ? " El servidor no tiene un lector local configurado: las páginas se teclean."
         : " Falta la llave: mientras no esté, las páginas se teclean."
       : ""
     return { ok: true, message: `Lector de letra guardado.${warning}` }
   } catch (error) {
     if (error instanceof EncryptedSettingsError) {
-      return { ok: false, message: "Este servidor no tiene llavero de cifrado (DTE_SETTINGS_KEYRING): no se pueden guardar llaves." }
+      return { ok: false, message: "Este servidor no tiene llavero de cifrado: no se pueden guardar llaves." }
     }
     logger.error("[admin/lector-letra] no se pudo guardar", { code: error instanceof Error ? error.name : "UNKNOWN" })
     return { ok: false, message: "No se pudo guardar el lector de letra." }
@@ -112,7 +112,7 @@ export async function testPaperReaderAction(): Promise<ActionState> {
   const settings = await loadPaperReaderSettings()
   if (!settings.enabled) return { ok: false, message: "La lectura automática está apagada." }
   if (!settings.config) {
-    return { ok: false, message: settings.provider === "local" ? "El servidor no tiene lector local (PAPER_READER_URL)." : "Falta guardar la llave." }
+    return { ok: false, message: settings.provider === "local" ? "El servidor no tiene un lector local configurado." : "Falta guardar la llave." }
   }
   try {
     return { ok: true, message: await testPaperReader(settings.config) }

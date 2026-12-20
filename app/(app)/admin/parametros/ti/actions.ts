@@ -13,8 +13,8 @@ import {
   type TiAlertInput,
   type TiSlaInput,
 } from "@/lib/settings/ti"
-import type { NumberSettingSpec } from "@/lib/settings/core"
 import type { TiTicketPriority } from "@/lib/services/ti/ticket-sla"
+import { readNumberField, type FieldErrors } from "../number-field"
 
 const REVALIDATE = "/admin/parametros/ti"
 
@@ -26,43 +26,6 @@ const SLA_FIELDS: Record<string, TiTicketPriority> = {
   slaBaja: "baja",
 }
 
-/**
- * Lee un entero del formulario validándolo contra el rango del ajuste.
- *
- * Los rangos NO se repiten acá: salen de `lib/settings/ti.ts`, que es la misma
- * fuente que usa la lectura y la escritura. Si el `max` del contrato cambia, el
- * mensaje de error cambia con él.
- */
-function readInteger(
-  form: FormData,
-  field: string,
-  spec: NumberSettingSpec,
-  label: string,
-  unit: string,
-  fieldErrors: Record<string, string[]>,
-): number | undefined {
-  const raw = form.get(field)
-  const value = typeof raw === "string" ? raw.trim() : ""
-  if (!value) {
-    fieldErrors[field] = ["Ingresa un valor"]
-    return undefined
-  }
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed) || !Number.isInteger(parsed)) {
-    fieldErrors[field] = ["Debe ser un número entero"]
-    return undefined
-  }
-  const min = spec.min ?? Number.NEGATIVE_INFINITY
-  const max = spec.max ?? Number.POSITIVE_INFINITY
-  if (parsed < min || parsed > max) {
-    fieldErrors[field] = [Number.isFinite(max)
-      ? `${label}: debe estar entre ${min} y ${max} ${unit}`
-      : `${label}: debe ser mayor o igual a ${min} ${unit}`]
-    return undefined
-  }
-  return parsed
-}
-
 export async function saveTiSettingsAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   let session
   try {
@@ -71,24 +34,21 @@ export async function saveTiSettingsAction(_prev: ActionState, formData: FormDat
     return { ok: false, message: "Sin permisos para editar los parámetros de TI" }
   }
 
-  const fieldErrors: Record<string, string[]> = {}
+  // Los rangos salen de `lib/settings/ti.ts` (la misma fuente de la lectura y la escritura): si el
+  // `max` del contrato cambia, el mensaje cambia con él. Los errores de todos los campos vuelven juntos.
+  const fieldErrors: FieldErrors = {}
 
   const hours: Partial<Record<TiTicketPriority, number>> = {}
   for (const [field, priority] of Object.entries(SLA_FIELDS)) {
-    const value = readInteger(formData, field, TI_SLA_HOURS_SPECS[priority], `SLA de prioridad ${priority}`, "horas", fieldErrors)
+    const value = readNumberField(formData, field, TI_SLA_HOURS_SPECS[priority], fieldErrors, "horas")
     if (value !== undefined) hours[priority] = value
   }
-  const warningHours = readInteger(formData, "slaWarning", TI_SLA_WARNING_HOURS_SPEC, "Aviso previo", "horas", fieldErrors)
+  const warningHours = readNumberField(formData, "slaWarning", TI_SLA_WARNING_HOURS_SPEC, fieldErrors, "horas")
 
-  const alertFields: Array<{ field: string; key: keyof TiAlertInput; label: string; unit: string }> = [
-    { field: "warrantyDays", key: "warrantyDays", label: "Aviso de garantía", unit: "días" },
-    { field: "licenseDays", key: "licenseDays", label: "Aviso de licencia", unit: "días" },
-    { field: "repairDays", key: "repairDays", label: "Reparación demorada", unit: "días" },
-    { field: "staleTicketDays", key: "staleTicketDays", label: "Ticket estancado", unit: "días" },
-  ]
+  const alertFields: Array<keyof TiAlertInput> = ["warrantyDays", "licenseDays", "repairDays", "staleTicketDays"]
   const alerts: TiAlertInput = {}
-  for (const { field, key, label, unit } of alertFields) {
-    const value = readInteger(formData, field, TI_ALERT_DAY_SPECS[key as keyof typeof TI_ALERT_DAY_SPECS], label, unit, fieldErrors)
+  for (const key of alertFields) {
+    const value = readNumberField(formData, key, TI_ALERT_DAY_SPECS[key], fieldErrors, "días")
     if (value !== undefined) alerts[key] = value
   }
 

@@ -151,6 +151,8 @@ test.describe("Module toggles", () => {
 
     // Find the "Control operacional" card
     const card = flotaModuleSection(page)
+    // Los submódulos parten plegados (la lista completa mide miles de píxeles): se abren con el botón del módulo.
+    await card.getByRole("button", { name: /submódulo/ }).click()
 
     // Selecciona Vehículos (`/flota`) por su contrato accesible, no por posición: Control
     // operacional comparte la tarjeta y puede agregar superficies antes.

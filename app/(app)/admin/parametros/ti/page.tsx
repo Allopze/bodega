@@ -26,14 +26,15 @@ export default async function TiSettingsPage() {
   const current = await getTiSettings()
 
   return (
-    <PageContainer width="form">
+    <PageContainer>
       <PageHeader
-        title="Parámetros de TI"
+        title="TI"
         description="Gobierna el plazo de atención de los tickets y cuándo avisa la mesa de ayuda. Los cambios rigen para casos nuevos: un vencimiento o un aviso ya guardado no se recalcula."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },
-          { label: "Parámetros de TI" },
+          { label: "Parámetros de negocio" },
+          { label: "TI" },
         ]}
       />
       <TiSettingsForm current={current} ranges={tiSettingRanges()} />

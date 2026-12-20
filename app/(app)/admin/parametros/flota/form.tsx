@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Combobox } from "@/components/ui/combobox"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { SubmitButton } from "@/components/ui/submit-button"
+import { SettingsFormFooter } from "@/components/admin/settings-form-footer"
 import { Switch } from "@/components/ui/switch"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 import type {
@@ -57,6 +57,28 @@ const THRESHOLD_GROUPS: Array<{ key: FleetReportThresholdSpec["group"]; title: s
 
 function formatNumber(value: number): string {
   return String(value).replace(".", ",")
+}
+
+/** La unidad como se dice en voz alta: «h» es «horas». Los demás ya se leen bien («min», «km», «días»). */
+function unitText(unit: string): string {
+  return unit === "h" ? "horas" : unit
+}
+
+/** «Separación entre alertas (min)»; sin unidad cuando la etiqueta ya la dice («Episodios en el detalle»). */
+function thresholdLabel(spec: FleetReportThresholdSpec): string {
+  const unit = unitText(spec.unit)
+  return spec.label.toLowerCase().includes(unit.toLowerCase()) ? spec.label : `${spec.label} (${unit})`
+}
+
+/** Igual que en las demás pantallas de ajustes: «Predeterminado: 5 min. Rango permitido: 1 a 30 min.» */
+function thresholdHelp(spec: FleetReportThresholdSpec): string {
+  const unit = unitText(spec.unit)
+  return [
+    spec.description,
+    spec.alsoIndicators ? "También cambia Flota › Indicadores." : "",
+    `Predeterminado: ${formatNumber(spec.defaultValue)} ${unit}.`,
+    `Rango permitido: ${formatNumber(spec.min)} a ${formatNumber(spec.max)} ${unit}.`,
+  ].filter(Boolean).join(" ")
 }
 
 function personWarning(person: FleetReportPerson): string | null {
@@ -116,10 +138,10 @@ export function FleetReportSettingsForm({
   return (
     // Dos columnas desde `xl`: a la izquierda a quién y qué se envía; a la derecha los umbrales,
     // que son cifras cortas y caben en una grilla. En una sola columna de 900 px la página
-    // dejaba media pantalla vacía y cada número ocupaba un campo de ancho completo. Los
-    // umbrales ocupan dos filas para que «Guardar» quede al pie de la columna izquierda, a la
-    // vista sin desplazarse, y siga siendo el último control al recorrer con el teclado.
-    <form action={formAction} className="grid gap-6 xl:grid-cols-2 xl:items-start">
+    // dejaba media pantalla vacía y cada número ocupaba un campo de ancho completo. «Guardar»
+    // va en el pie de todo el formulario, a todo el ancho y a la derecha, igual que en las demás
+    // pantallas de ajustes: bajo una sola columna no se entendía que guardaba también los umbrales.
+    <form action={formAction} noValidate className="grid gap-6 xl:grid-cols-2 xl:items-start">
       <div className="space-y-6">
         {state.message && !state.ok && !state.fieldErrors && (
           <div role="alert" className="rounded-[var(--radius)] border border-[var(--color-danger)] bg-[var(--color-surface-2)] p-3 text-sm text-[var(--color-danger-ink)]">
@@ -216,7 +238,7 @@ export function FleetReportSettingsForm({
         </Card>
       </div>
 
-      <Card className="p-5 xl:row-span-2">
+      <Card className="p-5">
         <h2 className="mb-1 text-sm font-semibold">Umbrales</h2>
         <p className="mb-4 text-xs text-[var(--color-text-muted)]">
           Afectan a los correos siguientes; los ya enviados no cambian.
@@ -229,13 +251,10 @@ export function FleetReportSettingsForm({
                 {thresholdSpecs.filter((spec) => spec.group === group.key).map((spec) => (
                   <Field
                     key={spec.key}
-                    label={`${spec.label} (${spec.unit})`}
+                    label={thresholdLabel(spec)}
                     htmlFor={spec.key}
-                    helper={[
-                      spec.description,
-                      spec.alsoIndicators ? "También cambia Flota › Indicadores." : "",
-                      `De fábrica ${formatNumber(spec.defaultValue)} · rango ${formatNumber(spec.min)} a ${formatNumber(spec.max)}.`,
-                    ].filter(Boolean).join(" ")}
+                    required
+                    helper={thresholdHelp(spec)}
                     error={fieldError(spec.key)}
                   >
                     <Input
@@ -246,6 +265,7 @@ export function FleetReportSettingsForm({
                       max={spec.max}
                       step={spec.integer ? 1 : 0.1}
                       inputMode={spec.integer ? "numeric" : "decimal"}
+                      required
                       defaultValue={kept(spec.key) ?? String(thresholds[spec.key])}
                       error={!!fieldError(spec.key)}
                       className="max-w-36"
@@ -259,9 +279,7 @@ export function FleetReportSettingsForm({
         <p className="mt-6 border-t border-[var(--color-border)] pt-4 text-xs text-[var(--color-text-muted)]">{idleTargetNote}</p>
       </Card>
 
-      <div className="flex justify-end xl:col-start-1 xl:self-start">
-        <SubmitButton label="Guardar parámetros" loadingLabel="Guardando..." done={justSucceeded} />
-      </div>
+      <SettingsFormFooter done={justSucceeded} className="xl:col-span-2" />
     </form>
   )
 }

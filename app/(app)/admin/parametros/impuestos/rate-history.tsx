@@ -1,4 +1,9 @@
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
+"use client"
+
+import { DataTable } from "@/components/ui/data-table"
+import type { ColumnDef } from "@/components/ui/data-table.types"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
+import { TableCell, TableRow } from "@/components/ui/table"
 import { formatCLP, formatDate, formatPercent } from "@/lib/utils"
 
 /**
@@ -15,6 +20,19 @@ export interface RateVersionView {
   note: string | null
   createdByEmail: string | null
 }
+
+/** Valor de una tasa en su unidad visible. */
+export function formatRate(value: number, unit: "factor" | "clp_per_liter"): string {
+  return unit === "factor" ? formatPercent(value * 100, 2) : `${formatCLP(value)} / litro`
+}
+
+// Anchos fijos para que las tres tablas del historial (IVA, IEC fijo, IEC variable) alineen sus columnas.
+const COLUMNS: ColumnDef<RateVersionView>[] = [
+  { key: "effectiveFrom", label: "Rige desde", width: "w-36" },
+  { key: "value", label: "Valor", width: "w-44" },
+  { key: "note", label: "Nota" },
+  { key: "createdByEmail", label: "Registrada por", width: "w-56" },
+]
 
 export function RateHistory({
   /** Rótulo del bloque; por defecto, el del impuesto. */
@@ -37,32 +55,38 @@ export function RateHistory({
   }
 
   return (
-    <TableRoot framed={false}>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead scope="col">Rige desde</TableHead>
-            <TableHead scope="col">Valor</TableHead>
-            <TableHead scope="col">Nota</TableHead>
-            <TableHead scope="col">Registrada por</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {versions.map((version) => (
-            <TableRow key={version.effectiveFrom}>
-              <TableCell>{formatDate(version.effectiveFrom)}</TableCell>
-              <TableCell className="font-mono tabular-nums">{formatRate(version.value, unit)}</TableCell>
-              <TableCell className="text-[var(--color-text-muted)]">{version.note ?? "—"}</TableCell>
-              <TableCell className="text-[var(--color-text-muted)]">{version.createdByEmail ?? "—"}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </TableRoot>
+    <DataTable
+      caption={`Historial de vigencias de ${title}`}
+      columns={COLUMNS}
+      rows={versions}
+      searchKeys={["note", "createdByEmail"]}
+      // Hay tres tablas en la página: el buscador del TopBar no puede filtrar sólo una de ellas.
+      disableInternalSearch
+      hideDensityToggle
+      framed={false}
+      pageSize={10}
+      tableClassName="table-fixed"
+      renderRow={(version) => (
+        <TableRow key={version.effectiveFrom}>
+          <TableCell>{formatDate(version.effectiveFrom)}</TableCell>
+          <TableCell className="font-mono tabular-nums">{formatRate(version.value, unit)}</TableCell>
+          <TableCell className="text-[var(--color-text-muted)]">{version.note ?? "—"}</TableCell>
+          <TableCell className="truncate text-[var(--color-text-muted)]" title={version.createdByEmail ?? undefined}>
+            {version.createdByEmail ?? "—"}
+          </TableCell>
+        </TableRow>
+      )}
+      renderMobileCard={(version) => (
+        <ResponsiveDataListCard
+          key={version.effectiveFrom}
+          title={formatRate(version.value, unit)}
+          description={`Rige desde el ${formatDate(version.effectiveFrom)}`}
+          headingLevel={4}
+        >
+          <ResponsiveDataListField label="Nota" className="col-span-2">{version.note ?? "—"}</ResponsiveDataListField>
+          <ResponsiveDataListField label="Registrada por" className="col-span-2">{version.createdByEmail ?? "—"}</ResponsiveDataListField>
+        </ResponsiveDataListCard>
+      )}
+    />
   )
-}
-
-/** Valor de una tasa en su unidad visible. */
-export function formatRate(value: number, unit: "factor" | "clp_per_liter"): string {
-  return unit === "factor" ? formatPercent(value * 100, 2) : `${formatCLP(value)} / litro`
 }

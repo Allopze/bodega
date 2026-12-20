@@ -24,11 +24,11 @@ export default async function ConfiguracionPage() {
     <PageContainer>
       <PageHeader
         title="Configuración del sistema"
-        description="Ajustar parámetros globales de Plataforma Chome."
+        description="Datos de la empresa para las órdenes de compra y límite de los archivos PDF que se cargan."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },
-          { label: "Configuración" },
+          { label: "Configuración del sistema" },
         ]}
       />
       <ConfigForm initialPdfMaxSizeMb={pdfMaxSizeMb} initialCompanyProfile={companyProfile} />

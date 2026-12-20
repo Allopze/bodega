@@ -65,6 +65,9 @@ function makeFormData(fields: Record<string, string> = {}): FormData {
   fd.set("feedbackAttachmentMaxMb", "15")
   fd.set("pdtpEvidenceMaxMb", "30")
   fd.set("pdtpEvidenceRetentionDays", "180")
+  fd.set("purchasingClpTolerance", "1")
+  fd.set("repuestosQuotationThresholdClp", "200000")
+  fd.set("mantencionFindingWithoutOtDays", "7")
   for (const [k, v] of Object.entries(fields)) {
     if (v === "") fd.delete(k)
     else fd.set(k, v)
@@ -83,14 +86,33 @@ describe("saveOperationalSettingsAction", () => {
     expect(mockTransaction).not.toHaveBeenCalled()
   })
 
-  it("rejects values out of range", async () => {
+  it("rejects values out of range, junto a su campo y sin escribir nada", async () => {
     mockRequirePermission.mockResolvedValueOnce(makeSession())
-    mockUpdateOpsSettings.mockRejectedValueOnce(
-      new Error("El valor para exportMaxRows debe estar entre 100 y 100000"),
-    )
     const res = await saveOperationalSettingsAction(prevState, makeFormData({ exportMaxRows: "5" }))
     expect(res.ok).toBe(false)
-    expect(res.message).toContain("entre 100 y 100000")
+    expect(res.fieldErrors?.exportMaxRows?.[0]).toBe("Debe estar entre 100 y 100.000 filas")
+    expect(mockTransaction).not.toHaveBeenCalled()
+    expect(mockUpdateOpsSettings).not.toHaveBeenCalled()
+  })
+
+  it("un campo vacío es un error en ese campo, no «Guardado» con el valor anterior", async () => {
+    mockRequirePermission.mockResolvedValueOnce(makeSession())
+    const res = await saveOperationalSettingsAction(prevState, makeFormData({ feedbackAttachmentMaxMb: "", repuestosQuotationThresholdClp: "" }))
+    expect(res.ok).toBe(false)
+    expect(res.fieldErrors?.feedbackAttachmentMaxMb).toEqual(["Completa este campo"])
+    // Todos los errores vuelven a la vez, no uno por envío.
+    expect(res.fieldErrors?.repuestosQuotationThresholdClp).toEqual(["Completa este campo"])
+    expect(mockUpdateOpsSettings).not.toHaveBeenCalled()
+  })
+
+  it("acepta el separador de miles con que se muestra el valor («10.000»)", async () => {
+    mockRequirePermission.mockResolvedValueOnce(makeSession())
+    await saveOperationalSettingsAction(prevState, makeFormData({ exportMaxRows: "10.000" }))
+    expect(mockUpdateOpsSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ exportMaxRows: 10_000 }),
+      expect.anything(),
+      expect.anything(),
+    )
   })
 
   it("persists and revalidates", async () => {
@@ -119,8 +141,8 @@ describe("saveOperationalSettingsAction", () => {
     await saveOperationalSettingsAction(prevState, makeFormData())
     expect(mockUpdateOpsSettings).toHaveBeenCalledWith(
       expect.objectContaining({
-        exportMaxRows: "12000",
-        notificationRetentionDays: "60",
+        exportMaxRows: 12_000,
+        notificationRetentionDays: 60,
       }),
       expect.objectContaining({ userId: "user-1" }),
       expect.anything(),
@@ -135,27 +157,17 @@ describe("saveOperationalSettingsAction", () => {
     )
     expect(res.ok).toBe(true)
     expect(mockUpdateOpsSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ repuestosQuotationThresholdClp: "750000" }),
+      expect.objectContaining({ repuestosQuotationThresholdClp: 750_000 }),
       expect.objectContaining({ userId: "user-1" }),
       expect.anything(),
     )
   })
 
-  it("un umbral de repuestos en 0 (nunca se exime) viaja como «0», no se descarta", async () => {
+  it("un umbral de repuestos en 0 (nunca se exime) viaja como 0, no se descarta", async () => {
     mockRequirePermission.mockResolvedValueOnce(makeSession())
     await saveOperationalSettingsAction(prevState, makeFormData({ repuestosQuotationThresholdClp: "0" }))
     expect(mockUpdateOpsSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ repuestosQuotationThresholdClp: "0" }),
-      expect.anything(),
-      expect.anything(),
-    )
-  })
-
-  it("sin el campo en el formulario no toca el umbral", async () => {
-    mockRequirePermission.mockResolvedValueOnce(makeSession())
-    await saveOperationalSettingsAction(prevState, makeFormData())
-    expect(mockUpdateOpsSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ repuestosQuotationThresholdClp: undefined }),
+      expect.objectContaining({ repuestosQuotationThresholdClp: 0 }),
       expect.anything(),
       expect.anything(),
     )

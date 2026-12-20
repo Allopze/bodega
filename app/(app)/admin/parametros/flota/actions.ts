@@ -8,11 +8,13 @@ import {
   FLEET_REPORT_SECTION_SPECS,
   FLEET_REPORT_THRESHOLD_SPECS,
   FleetReportSettingsError,
+  parseFleetReportThreshold,
   updateFleetReportSettings,
   type FleetReportSectionKey,
   type FleetReportThresholdKey,
 } from "@/lib/settings/fleet-report"
 import type { ActionState } from "@/lib/validation/masters"
+import { REQUIRED_FIELD_MESSAGE } from "@/lib/validation/zod-locale"
 
 const REVALIDATE = "/admin/parametros/flota"
 
@@ -46,6 +48,26 @@ export async function saveFleetReportSettingsAction(_prev: ActionState, formData
   for (const spec of FLEET_REPORT_THRESHOLD_SPECS) {
     const raw = formData.get(spec.key)
     if (typeof raw === "string") thresholds[spec.key] = raw
+  }
+
+  // Cada umbral mal llenado deja su error junto a su campo, y todos vuelven a la vez: la persona no
+  // tiene que enviar el formulario una vez por cada campo que corregir.
+  const thresholdErrors: Record<string, string[]> = {}
+  for (const spec of FLEET_REPORT_THRESHOLD_SPECS) {
+    const raw = thresholds[spec.key]
+    if (raw === undefined || raw.trim() === "") {
+      thresholdErrors[spec.key] = [REQUIRED_FIELD_MESSAGE]
+      continue
+    }
+    try {
+      parseFleetReportThreshold(spec.key, raw)
+    } catch (err) {
+      if (!(err instanceof FleetReportSettingsError)) throw err
+      thresholdErrors[spec.key] = [err.message]
+    }
+  }
+  if (Object.keys(thresholdErrors).length > 0) {
+    return { ok: false, message: "Revisa los valores marcados", fieldErrors: thresholdErrors }
   }
 
   try {

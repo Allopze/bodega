@@ -4,10 +4,13 @@ import { useEffect } from "react"
 import { Card } from "@/components/ui/card"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { SubmitButton } from "@/components/ui/submit-button"
+import { SettingsFormFooter } from "@/components/admin/settings-form-footer"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 import { toast } from "@/lib/toast"
+import { countOf } from "@/lib/utils"
+import { keptValues } from "@/lib/validation/action-values"
+import { settingHelp } from "../number-field"
 import { saveWarehouseSettingsAction } from "./actions"
 
 /**
@@ -19,56 +22,67 @@ import { saveWarehouseSettingsAction } from "./actions"
 export function WarehouseSettingsForm({
   currentDays,
   defaultDays,
+  minDays,
+  maxDays,
 }: {
   currentDays: number
   defaultDays: number
+  minDays: number
+  maxDays: number
 }) {
-  const [state, formAction, , , justSucceeded] = useFormAction(saveWarehouseSettingsAction, { initialState: INITIAL_STATE })
+  const [state, formAction, , fieldError, justSucceeded] = useFormAction(saveWarehouseSettingsAction, {
+    initialState: INITIAL_STATE,
+    keep: ["deliveryBackdatingDays"],
+  })
+  const kept = keptValues(state)
 
-  // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
+  // Un error de campo se dice una sola vez, bajo su campo. Sólo el que no es de un campo va a toast.
   useEffect(() => {
-    if (!state.ok && state.message) toast.error(state.message)
+    if (!state.ok && state.message && !state.fieldErrors) toast.error(state.message)
   }, [state])
 
   return (
-    <form action={formAction} className="space-y-6">
+    <form action={formAction} noValidate className="grid gap-4 xl:grid-cols-2 xl:items-start">
       <Card className="p-5">
         <h2 className="text-sm font-semibold text-[var(--color-text)]">Entregas a trabajadores</h2>
         <p className="mb-4 mt-1 text-xs text-[var(--color-text-muted)]">
-          Una entrega se registra con la fecha del comprobante, que puede ser anterior a hoy si el
-          papel llegó con rezago. Este plazo es el máximo hacia atrás que se acepta.
+          Una entrega se registra con la fecha del comprobante, que puede ser anterior a hoy si el papel llegó con
+          rezago. Este plazo es el máximo hacia atrás que se acepta. Aplica a las entregas nuevas: las ya registradas
+          no cambian.
         </p>
         <Field
           label="Días de retroactividad admitidos"
           htmlFor="deliveryBackdatingDays"
-          helper={`Predeterminado: ${defaultDays}. Rango permitido: 0 a 365. 0 = sólo se admite la fecha de hoy.`}
-          error={state.fieldErrors?.deliveryBackdatingDays?.[0]}
+          required
+          helper={settingHelp({
+            defaultText: countOf(defaultDays, "día"),
+            range: { min: minDays, max: maxDays },
+            unit: "días",
+            extra: "0 = sólo se admite la fecha de hoy.",
+          })}
+          error={fieldError("deliveryBackdatingDays")}
         >
           <Input
             id="deliveryBackdatingDays"
             name="deliveryBackdatingDays"
             type="number"
             inputMode="numeric"
-            min={0}
-            max={365}
+            min={minDays}
+            max={maxDays}
             step={1}
-            defaultValue={String(currentDays)}
-            error={!!state.fieldErrors?.deliveryBackdatingDays?.[0]}
-            className="max-w-32 font-mono tabular-nums"
+            required
+            defaultValue={kept("deliveryBackdatingDays") ?? String(currentDays)}
+            error={!!fieldError("deliveryBackdatingDays")}
+            className="max-w-36"
           />
         </Field>
-        {state.message && !state.ok ? (
-          <p role="alert" className="mt-3 text-sm text-[var(--color-danger-ink)]">{state.message}</p>
-        ) : null}
-        <div className="mt-5 flex justify-end">
-          <SubmitButton label="Guardar" loadingLabel="Guardando…" done={justSucceeded} />
-        </div>
-        <p className="mt-2 text-xs text-[var(--color-text-subtle)]">
-          Aplica a las entregas nuevas: el formulario de Entregas deja elegir desde hoy hasta el
-          límite, y el servidor rechaza una fecha más antigua aunque venga de una importación o de un
-          script. Las entregas ya registradas no cambian.
+        <p className="mt-4 text-xs text-[var(--color-text-subtle)]">
+          El formulario de Entregas deja elegir desde hoy hasta el límite, y se rechaza una fecha más antigua aunque
+          venga de una importación.
         </p>
       </Card>
+
+      <SettingsFormFooter done={justSucceeded} className="xl:col-span-2" />
     </form>
   )
 }
