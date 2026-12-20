@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
@@ -177,6 +177,23 @@ describe("retarget-native-modules", () => {
     expect(() =>
       planReplacements(packages, { "node_modules/@img/sharp-linuxmusl-x64": { version: "0.35.5", os: ["linux"], cpu: ["x64"], libc: ["musl"] } }, LINUX_ARM64, MUSL_X64),
     ).toThrow(/No hay par linux-x64-musl/)
+  })
+
+  it("el package-lock.json real dice la libc de cada binario de linux (si no, el deploy desde el Mac se corta)", () => {
+    // El 2026-12-18 un `npm install` con el npm 10.9.2 del Mac borró los 28
+    // `"libc"` del lockfile: sharp-linux-x64 (glibc) y sharp-linuxmusl-x64
+    // quedaron como pares iguales del Mac y el deploy falló al armar la imagen.
+    const lock = JSON.parse(readFileSync(path.join(process.cwd(), "package-lock.json"), "utf8")).packages as Record<
+      string,
+      { version?: string; os?: string[]; cpu?: string[]; libc?: string[]; optional?: boolean }
+    >
+    const packages = Object.entries(lock)
+      .filter(([key, entry]) => key.startsWith("node_modules/") && !key.slice(13).includes("/node_modules/") && (entry.os || entry.cpu))
+      .map(([key, entry]) => ({ dir: `/x/${key}`, name: key.slice(13), version: entry.version, os: entry.os, cpu: entry.cpu ?? [], lockKey: key }))
+      .filter((pkg) => fitsPlatform(pkg.name, pkg, DARWIN_ARM64))
+    expect(packages.map((pkg) => pkg.name)).toContain("@img/sharp-darwin-arm64")
+    const plan = planReplacements(packages, lock, DARWIN_ARM64, MUSL_X64)
+    expect(plan.find((step) => step.from === "@img/sharp-darwin-arm64")?.to).toBe("@img/sharp-linuxmusl-x64")
   })
 
   it("lee la máquina de un ELF y separa los de otra arquitectura", () => {
