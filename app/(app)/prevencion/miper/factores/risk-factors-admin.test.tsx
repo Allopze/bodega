@@ -38,7 +38,7 @@ describe("Factores de riesgo", () => {
   it("mantiene la operación de reactivación del catálogo", () => {
     actions.setRiskFactorActiveAction.mockResolvedValue({ ok: true })
     render(<ShellHeaderProvider><RiskFactorsAdmin factors={[{ id: "f1", code: "mecanico", name: "Mecánico", sortOrder: 1, isActive: false, usageCount: 12 }]} /></ShellHeaderProvider>)
-    fireEvent.click(screen.getByRole("button", { name: "Reactivar" }))
+    fireEvent.click(screen.getByRole("button", { name: "Activar" }))
     expect(actions.setRiskFactorActiveAction).toHaveBeenCalledWith({ id: "f1", isActive: true })
   })
 })

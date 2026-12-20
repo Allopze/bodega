@@ -177,7 +177,7 @@ export function TaxonomyView({ categories, activeSlug, confidentialityLabel = DE
     return [
       { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => { setEditCategory(c); setCatSheetOpen(true) } },
       {
-        label: c.isActive ? "Desactivar" : "Reactivar",
+        label: c.isActive ? "Desactivar" : "Activar",
         icon: c.isActive ? <ToggleRight size={15} /> : <ToggleLeft size={15} />,
         onSelect: () => dispatchForm(catToggleAction, { slug: c.slug, activate: String(!c.isActive) }),
       },
@@ -188,7 +188,7 @@ export function TaxonomyView({ categories, activeSlug, confidentialityLabel = DE
     return [
       { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => { setEditType(t); setTypeSheetOpen(true) } },
       {
-        label: t.isActive ? "Desactivar" : "Reactivar",
+        label: t.isActive ? "Desactivar" : "Activar",
         icon: t.isActive ? <ToggleRight size={15} /> : <ToggleLeft size={15} />,
         onSelect: () => dispatchForm(typeToggleAction, { id: t.id, activate: String(!t.isActive) }),
       },

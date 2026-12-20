@@ -218,13 +218,13 @@ export function LoadingPointsPanel({ points, links, storageLocations, emptyActio
       <ConfirmDialog
         open={deactivating !== null}
         onOpenChange={(next) => { if (!next && !activation.pending) { setDeactivating(null); activation.setMessage("") } }}
-        title={deactivating?.isActive ? "¿Desactivar el punto de carga?" : "¿Reactivar el punto de carga?"}
+        title={deactivating?.isActive ? "¿Desactivar el punto de carga?" : "¿Activar el punto de carga?"}
         description={deactivating
           ? deactivating.isActive
             ? deactivationEffect(deactivating)
             : `«${deactivating.name}» vuelve a ofrecerse en el formulario de terreno. Sus QR revocados no se reactivan: si hace falta, genera uno nuevo.`
           : ""}
-        confirmLabel={deactivating?.isActive ? "Desactivar punto" : "Reactivar punto"}
+        confirmLabel={deactivating?.isActive ? "Desactivar punto" : "Activar punto"}
         reasonLabel={deactivating?.isActive ? "Motivo de la desactivación" : undefined}
         reasonPlaceholder="Por qué se retira este punto (p. ej. se desmontó el surtidor)"
         variant="destructive"
@@ -314,7 +314,7 @@ function PointRowActions({ point, onGenerate, onRename, onToggleActive }: {
         label={`el punto de carga ${point.name}`}
         actions={[
           { label: "Renombrar", icon: <PencilSimple size={15} aria-hidden />, onSelect: onRename },
-          { label: point.isActive ? "Desactivar" : "Reactivar", tone: "danger", icon: <Power size={15} aria-hidden />, onSelect: onToggleActive },
+          { label: point.isActive ? "Desactivar" : "Activar", tone: "danger", icon: <Power size={15} aria-hidden />, onSelect: onToggleActive },
         ]}
       />
       {point.isActive ? null : <span id={`point-inactive-${point.id}`} className="sr-only">Un punto inactivo no entrega QR: reactívalo primero.</span>}
