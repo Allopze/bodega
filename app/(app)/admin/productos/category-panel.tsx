@@ -43,17 +43,25 @@ export function CategoryPanel({ open, onClose, editCategory }: CategoryPanelProp
     },
     INITIAL_STATE,
   )
+  // El identificador interno no se pide: sale del nombre al crear y se conserva al editar. Si el servidor lo rechaza por
+  // repetido, el error se muestra en «Nombre», que es lo que la persona puede cambiar.
   const [slug, changeSlug] = React.useReducer((_current: string, next: string) => next, editCategory?.slug ?? "")
+  const slugError = state.fieldErrors?.slug?.[0]
+  const nameError = state.fieldErrors?.name?.[0]
+    ?? (slugError
+      ? slugError === "Este slug ya existe" ? "Ya existe una categoría con un nombre equivalente" : "El nombre debe tener letras o números"
+      : undefined)
 
   return (
     <Sheet open={open} onOpenChange={(v) => { if (!v) onClose() }}>
       <SheetContent>
-        <form action={formAction} className="flex flex-col flex-1 min-h-0">
+        <form action={formAction} noValidate className="flex flex-col flex-1 min-h-0">
           {isEdit && <input type="hidden" name="id" value={editCategory.id} />}
+          <input type="hidden" name="slug" value={slug} />
           <SheetHeader>
             <div>
               <SheetTitle>{isEdit ? "Editar categoría" : "Nueva categoría"}</SheetTitle>
-              <SheetDescription>Categorías del catálogo de productos</SheetDescription>
+              <SheetDescription>{isEdit ? editCategory.name : "Agrupa los productos del catálogo."}</SheetDescription>
             </div>
             <SheetCloseButton />
           </SheetHeader>
@@ -62,28 +70,13 @@ export function CategoryPanel({ open, onClose, editCategory }: CategoryPanelProp
               <p className="mb-4 text-sm text-[var(--color-danger)]">{state.message}</p>
             )}
             <FieldGroup className="gap-4">
-              <Field label="Nombre" htmlFor="cat-name" required error={state.fieldErrors?.name?.[0]}>
+              <Field label="Nombre" htmlFor="cat-name" required error={nameError}>
                 <Input
                   id="cat-name" name="name"
                   defaultValue={editCategory?.name ?? ""}
                   placeholder="Herramientas manuales"
-                  error={!!state.fieldErrors?.name}
+                  error={!!nameError}
                   onChange={(e) => { if (!isEdit) changeSlug(toCode(e.target.value).toLowerCase().replace(/-+/g, "-")) }}
-                />
-              </Field>
-              <Field
-                label="Slug" htmlFor="cat-slug" required
-                helper={slugLocked ? "Lo usa el catálogo de repuestos: no se puede cambiar" : "Identificador único del sistema"}
-                error={state.fieldErrors?.slug?.[0]}
-              >
-                <Input
-                  id="cat-slug" name="slug"
-                  value={slug}
-                  readOnly={slugLocked}
-                  onChange={(e) => changeSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))}
-                  placeholder="herramientas-manuales"
-                  error={!!state.fieldErrors?.slug}
-                  className="font-mono"
                 />
               </Field>
               <Field label="Orden" htmlFor="cat-sort" helper="Número de orden en la lista (menor = primero)">
@@ -99,7 +92,7 @@ export function CategoryPanel({ open, onClose, editCategory }: CategoryPanelProp
                     {editCategory?.isEpp && <input type="hidden" name="isEpp" value="on" />}
                     {editCategory?.requiresPrevencion && <input type="hidden" name="requiresPrevencion" value="on" />}
                     <p id="cat-flags-locked" className="text-xs text-[var(--color-text-muted)]">
-                      Lo usa el catálogo de repuestos: un repuesto no es EPP ni pasa por Prevención.
+                      Lo usa el catálogo de repuestos: no se puede cambiar su nombre interno, y un repuesto no es EPP ni pasa por Prevención.
                     </p>
                   </>
                 ) : (
@@ -113,7 +106,7 @@ export function CategoryPanel({ open, onClose, editCategory }: CategoryPanelProp
           </SheetBody>
           <SheetFooter>
             <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
-            <SubmitButton label={isEdit ? "Guardar" : "Crear categoría"} loadingLabel="Guardando..." />
+            <SubmitButton label={isEdit ? "Guardar cambios" : "Crear categoría"} loadingLabel="Guardando..." />
           </SheetFooter>
         </form>
       </SheetContent>

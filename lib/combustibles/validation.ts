@@ -439,13 +439,14 @@ function validateMeterPerformancePair(
 /* ── Fuel Supplier ───────────────────────────────────────────────────────── */
 export const createFuelSupplierSchema = z.object({
   supplierId:   z.string().optional(),
+  // El campo se llama «Razón social» en el formulario: el mensaje lo nombra (antes decía «Nombre requerido»).
   name:
-  z.string().min(1, "Nombre requerido").max(200),
+  z.string().min(1, "Indica la razón social").max(200),
   rut:
   z.string().max(20).optional(),
   contactName:  z.string().max(200).optional(),
   contactPhone: z.string().max(30).optional(),
-  contactEmail: z.string().email().max(200).optional().or(z.literal("")),
+  contactEmail: z.string().email("Correo inválido").max(200).optional().or(z.literal("")),
   notes:
   z.string().optional(),
 })

@@ -131,15 +131,38 @@ export function groupPermissions(permissions: Permission[]) {
   }, [])
 }
 
-export function getAccessIssue(roles: Role[], selectedRoleIds: string[], selectedWorksiteIds: string[]) {
-  if (selectedRoleIds.length === 0) return "Selecciona al menos un rol antes de continuar."
+export interface AccessErrors {
+  email?: string
+  roleIds?: string
+  worksiteAssignments?: string
+}
+
+/** Correo con forma de correo; el servidor sigue siendo quien decide si es válido de verdad. */
+export function validateEmailField(email: string): string | undefined {
+  if (!email.trim()) return "Completa este campo"
+  if (!/^\S+@\S+\.\S+$/.test(email.trim())) return "Escribe un correo válido"
+  return undefined
+}
+
+/**
+ * Lo que falta para enviar el alta o la invitación, todo a la vez y cada cosa bajo
+ * su campo: el botón queda habilitado y, al enviar, dice qué falta en vez de
+ * quedar mudo.
+ */
+export function getAccessErrors(
+  roles: Role[],
+  selectedRoleIds: string[],
+  selectedWorksiteIds: string[],
+): Pick<AccessErrors, "roleIds" | "worksiteAssignments"> {
+  const errors: Pick<AccessErrors, "roleIds" | "worksiteAssignments"> = {}
+  if (selectedRoleIds.length === 0) errors.roleIds = "Selecciona al menos un rol"
   const selectedRoleIdSet = new Set(selectedRoleIds)
   const rolesRequiringWorksite = roles.filter(
     (role) => selectedRoleIdSet.has(role.id) && role.requiresWorksiteAssignment,
   )
   if (rolesRequiringWorksite.length > 0 && selectedWorksiteIds.length === 0) {
     const labels = rolesRequiringWorksite.map((role) => role.label).join(", ")
-    return `${labels} requiere al menos una faena asignada.`
+    errors.worksiteAssignments = `${labels} requiere al menos una faena asignada.`
   }
-  return undefined
+  return errors
 }

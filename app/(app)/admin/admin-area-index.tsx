@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { ArrowRight, MagnifyingGlass } from "@phosphor-icons/react"
+import { ArrowRight } from "@phosphor-icons/react"
 import { NAV_ICONS } from "@/components/layout/nav-icons"
 import { useSafeShellHeader } from "@/components/layout/header-context"
 import type { AreaNode } from "@/components/layout/nav-items"
@@ -82,7 +82,6 @@ export function AdminAreaIndex({ areas }: { areas: AreaNode[] }) {
   if (visible.length === 0) {
     return (
       <EmptyState
-        icon={<MagnifyingGlass size={24} />}
         title="Sin resultados en Administración"
         description={`Ninguna categoría ni pantalla de administración coincide con "${searchQuery.trim()}". Revisa la palabra o limpia el filtro para ver todo lo que puedes administrar.`}
         action={

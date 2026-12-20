@@ -1,3 +1,5 @@
+import { otLabel } from "@/lib/mantencion/work-order-states"
+
 /**
  * El «equipo» de una línea de OC, dicho igual en la ficha de la OC y en el documento que se
  * imprime (FF-7, segundo recorrido 2026-11-09): el detalle lo mostraba y la vista de
@@ -15,5 +17,5 @@ export function requestItemAssetLabel(asset: {
 }): string | null {
   if (asset.equipmentLabel) return asset.equipmentLabel
   if (!asset.vehicleLabel) return null
-  return asset.workOrderFolio ? `${asset.vehicleLabel} · OT ${asset.workOrderFolio}` : asset.vehicleLabel
+  return asset.workOrderFolio ? `${asset.vehicleLabel} · ${otLabel(asset.workOrderFolio)}` : asset.vehicleLabel
 }

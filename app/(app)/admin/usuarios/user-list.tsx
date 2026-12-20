@@ -12,6 +12,8 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { TableRow, TableCell } from "@/components/ui/table"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { RowActions, type RowAction } from "@/components/ui/row-actions"
+import { SegmentedControl } from "@/components/ui/segmented-control"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import Link from "next/link"
 import { formatDate } from "@/lib/utils"
 import { deleteUser } from "./actions/delete"
@@ -76,12 +78,21 @@ function OwnAccountLink() {
   )
 }
 
+/** Estado visible de un usuario: «Pendiente» (aún no define su contraseña) manda sobre activo e inactivo. */
+type UserStatus = "active" | "pending" | "inactive"
+const userStatus = (u: UserRow): UserStatus => u.passwordSetupPending ? "pending" : u.isActive ? "active" : "inactive"
+const STATUS_LABELS: Record<UserStatus, string> = { active: "Activos", pending: "Pendientes", inactive: "Inactivos" }
+
+/** Radix Select prohíbe `value=""` en un ítem: este centinela es sólo para él. */
+const ALL_ROLES = "_all"
+
 const COLUMNS = [
   { key: "name",      label: "Usuario",   sortable: true  },
   { key: "roleLabels",label: "Roles",     sortable: false, width: "max-w-[280px]" },
   { key: "worksiteCount", label: "Faenas",sortable: true, numeric: true, width: "w-20" },
   { key: "isActive",  label: "Estado",    sortable: true  },
-  { key: "createdAt", label: "Alta",      sortable: true  },
+  // A 1024 px la tabla no cabe y empujaba las acciones fuera de la vista: la fecha de alta aparece desde `xl`.
+  { key: "createdAt", label: "Alta",      sortable: true, width: "hidden xl:table-cell" },
   { key: "",          label: "",          sortable: false, width: "w-28" },
 ]
 
@@ -93,6 +104,21 @@ export function UserList({ users, invitations, allRoles, allPermissions, allWork
   // su confirmación), no se envían desde un `<form>`: son handlers imperativos
   // y van con `useOperation`, que avisa el resultado con un toast.
   const rowOperation = useOperation({ feedback: "toast" })
+  // Filtros de la lista (A2/A5): el estado es una sola dimensión, un solo control; el rol, un selector.
+  const [statusFilter, setStatusFilter] = React.useState<UserStatus | "all">("all")
+  const [roleFilter, setRoleFilter] = React.useState(ALL_ROLES)
+  const statusCounts = React.useMemo(() => {
+    const counts: Record<UserStatus, number> = { active: 0, pending: 0, inactive: 0 }
+    for (const u of users) counts[userStatus(u)] += 1
+    return counts
+  }, [users])
+  const filteredUsers = React.useMemo(
+    () => users.filter((u) =>
+      (statusFilter === "all" || userStatus(u) === statusFilter)
+      && (roleFilter === ALL_ROLES || u.roleIds.includes(roleFilter))),
+    [users, statusFilter, roleFilter],
+  )
+  const hasFilters = statusFilter !== "all" || roleFilter !== ALL_ROLES
 
   function openEdit(u: UserRow) { setEditUser(u); setSheetOpen(true) }
 
@@ -122,15 +148,49 @@ export function UserList({ users, invitations, allRoles, allPermissions, allWork
 
   return (
     <>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <SegmentedControl
+          ariaLabel="Filtrar usuarios por estado"
+          variant="segmented"
+          items={[
+            { key: "all", label: `Todos ${users.length}`, active: statusFilter === "all", onClick: () => setStatusFilter("all") },
+            ...(["active", "pending", "inactive"] as const)
+              // Un estado sin usuarios no ofrece un filtro vacío, salvo que ya esté elegido.
+              .filter((status) => statusCounts[status] > 0 || statusFilter === status)
+              .map((status) => ({
+                key: status,
+                label: `${STATUS_LABELS[status]} ${statusCounts[status]}`,
+                active: statusFilter === status,
+                onClick: () => setStatusFilter(status),
+              })),
+          ]}
+        />
+        <Select value={roleFilter} onValueChange={setRoleFilter}>
+          <SelectTrigger aria-label="Filtrar usuarios por rol" className="w-full sm:w-56">
+            <SelectValue placeholder="Todos los roles" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL_ROLES}>Todos los roles</SelectItem>
+            {allRoles.map((role) => (
+              <SelectItem key={role.id} value={role.id}>{role.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {hasFilters && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => { setStatusFilter("all"); setRoleFilter(ALL_ROLES) }}>
+            Limpiar filtros
+          </Button>
+        )}
+      </div>
       <DataTable
         caption="Usuarios de la plataforma"
         columns={COLUMNS}
-        rows={users}
+        rows={filteredUsers}
         searchKeys={["name", "email"]}
         pageSize={25}
 
-        emptyTitle="Sin usuarios"
-        emptyDescription="Invita al equipo o crea usuarios manualmente."
+        emptyTitle={hasFilters ? "Sin resultados" : "Sin usuarios"}
+        emptyDescription={hasFilters ? "Ningún usuario coincide con los filtros." : "Invita al equipo o crea usuarios manualmente."}
         renderRow={(u) => {
           return (
             <TableRow key={u.id}>
@@ -166,7 +226,7 @@ export function UserList({ users, invitations, allRoles, allPermissions, allWork
                 <MetaBadge meta={{ label: `${u.passwordSetupPending ? "Pendiente" : u.isActive ? "Activo" : "Inactivo"}`, variant: u.passwordSetupPending ? "warning" : u.isActive ? "success" : "neutral" }} dot className="w-24 justify-center" />
               </TableCell>
               {/* Created */}
-              <TableCell className="text-xs text-[var(--color-text-muted)]">
+              <TableCell className="hidden text-xs text-[var(--color-text-muted)] xl:table-cell">
                 {formatDate(u.createdAt)}
               </TableCell>
               {/* La propia fila no se edita, activa ni borra desde aquí: lleva a Mi perfil. */}

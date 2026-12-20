@@ -46,8 +46,8 @@ export function CatalogPanel({ rows, legacyRows, onEdit, onCreate }: {
       <Button type="button" variant="ghost" size="sm" onClick={() => onEdit(row)} aria-label={`Editar ${row.name} (${row.listLabel})`}>
         <PencilSimple size={15} />Editar
       </Button>
-      <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => toggle(row)} aria-label={`${row.isActive ? "Desactivar" : "Reactivar"} ${row.name} (${row.listLabel})`}>
-        {row.isActive ? "Desactivar" : "Reactivar"}
+      <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => toggle(row)} aria-label={`${row.isActive ? "Desactivar" : "Activar"} ${row.name} (${row.listLabel})`}>
+        {row.isActive ? "Desactivar" : "Activar"}
       </Button>
     </>
   )

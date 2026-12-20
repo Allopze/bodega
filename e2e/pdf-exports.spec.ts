@@ -166,7 +166,11 @@ test.describe("PDF exports — content integrity", () => {
 
     // OC fixture has 2 line items — must be exactly 1 page with no trailing blank.
     expect(pageCount).toBe(1)
-    expect(body.byteLength).toBeLessThan(120_000)
+    // El peso depende de las fuentes del sistema: la OC pide «Source Sans 3» y cae a Arial. En macOS
+    // Chromium incrusta la Arial del sistema en un subconjunto por bloque de texto (249 KB medido el
+    // 2026-12-20); en Linux —CI y el contenedor de producción— no hay Arial y queda bajo 120 KB.
+    const maxBytes = process.platform === "darwin" ? 300_000 : 120_000
+    expect(body.byteLength).toBeLessThan(maxBytes)
   })
 
   test("PO PDF multipágina: numeración, encabezado repetido y cierre único", async ({

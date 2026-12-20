@@ -119,6 +119,18 @@ describe("getAdminAreas", () => {
     ])
   })
 
+  // D6 (revisión de Administración, 2026-12-19): /admin/suplencias existía y exigía
+  // `admin:users`, pero no estaba en ningún menú. Aparece con el mismo permiso que
+  // exige la ruta (`page.tsx`), ni más ni menos.
+  it("lists Suplencias under Personas y acceso for whoever can manage users, and only for them", () => {
+    const withUsers = getAdminAreas(sessionWithPermissions(["admin:users"]))
+    const personas = withUsers.find((area) => area.id === "personas")
+    expect(personas?.items.map((item) => item.href)).toEqual(["/admin/usuarios", "/admin/suplencias"])
+
+    const withoutUsers = getAdminAreas(sessionWithPermissions(ALL_ADMIN_PERMISSIONS.filter((permission) => permission !== "admin:users")))
+    expect(withoutUsers.find((area) => area.id === "personas")?.items.map((item) => item.href)).not.toContain("/admin/suplencias")
+  })
+
   it("hides items the session lacks permission for, and drops empty categories", () => {
     const areas = getAdminAreas(sessionWithPermissions(["admin:document_taxonomy"]))
 

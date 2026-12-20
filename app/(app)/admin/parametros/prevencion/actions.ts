@@ -2,21 +2,22 @@
 
 import { revalidatePath } from "next/cache"
 import { requirePermission } from "@/lib/auth/can"
-import { updateCapaSettings } from "@/lib/settings/prevention"
+import {
+  CAPA_ESCALATION_DAYS_MAX,
+  CAPA_ESCALATION_DAYS_MIN,
+  CAPA_TARGET_DAYS_MAX,
+  CAPA_TARGET_DAYS_MIN,
+  CAPA_TARGET_FIELDS,
+  updateCapaSettings,
+  type CapaTargetField,
+} from "@/lib/settings/prevention"
 import type { ActionState } from "@/lib/validation/masters"
+import { readNumberField, type FieldErrors } from "../number-field"
 
 const REVALIDATE = "/admin/parametros/prevencion"
 
-function errorState(message: string): ActionState {
-  return { ok: false, message }
-}
-
-/** Cadena vacía = campo no enviado (`undefined`), que conserva el valor guardado. */
-function readNumber(formData: FormData, key: string): string | undefined {
-  const raw = formData.get(key)
-  if (typeof raw !== "string") return undefined
-  const trimmed = raw.trim()
-  return trimmed.length ? trimmed : undefined
+function errorState(message: string, fieldErrors?: FieldErrors): ActionState {
+  return { ok: false, message, ...(fieldErrors ? { fieldErrors } : {}) }
 }
 
 /**
@@ -25,8 +26,9 @@ function readNumber(formData: FormData, key: string): string | undefined {
  *
  * Los cinco valores viajan juntos porque se leen juntos: un guardado parcial que
  * dejara dos plazos nuevos y dos viejos produciría CAPA con metas que nadie
- * configuró. El rango y el default viven en `lib/settings/prevention.ts`, no acá:
- * la misma regla la aplica el servicio y la prueba.
+ * configuró. Por eso un campo vacío no se «salta»: es un error en ese campo, y los
+ * errores de los cinco vuelven a la vez. El rango y el default viven en
+ * `lib/prevention/inspections.ts`, no acá: la misma regla la aplica el servicio y la prueba.
  */
 export async function savePreventionCapaSettingsAction(
   _prev: ActionState,
@@ -39,16 +41,23 @@ export async function savePreventionCapaSettingsAction(
     return errorState("Sin permisos")
   }
 
+  const fieldErrors: FieldErrors = {}
+  const targets: Partial<Record<CapaTargetField, number>> = {}
+  for (const field of CAPA_TARGET_FIELDS) {
+    const value = readNumberField(formData, field, { min: CAPA_TARGET_DAYS_MIN, max: CAPA_TARGET_DAYS_MAX }, fieldErrors, "días")
+    if (value !== undefined) targets[field] = value
+  }
+  const escalationDays = readNumberField(
+    formData,
+    "escalationDays",
+    { min: CAPA_ESCALATION_DAYS_MIN, max: CAPA_ESCALATION_DAYS_MAX },
+    fieldErrors,
+    "días",
+  )
+  if (Object.keys(fieldErrors).length > 0) return errorState("Revisa los valores marcados", fieldErrors)
+
   try {
-    await updateCapaSettings({
-      targets: {
-        critical: readNumber(formData, "targetDaysCritical"),
-        high: readNumber(formData, "targetDaysHigh"),
-        medium: readNumber(formData, "targetDaysMedium"),
-        low: readNumber(formData, "targetDaysLow"),
-      },
-      escalationDays: readNumber(formData, "escalationDays"),
-    }, {
+    await updateCapaSettings({ targets, escalationDays }, {
       userId: session.user.id,
       userEmail: session.user.email ?? undefined,
     })
@@ -60,6 +69,6 @@ export async function savePreventionCapaSettingsAction(
     revalidatePath("/prevencion/capa")
     return { ok: true, message: "Plazos de CAPA guardados" }
   } catch (err) {
-    return { ok: false, message: (err as Error).message }
+    return errorState((err as Error).message)
   }
 }

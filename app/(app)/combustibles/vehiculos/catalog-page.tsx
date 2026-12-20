@@ -5,6 +5,7 @@ import { can, requirePermission } from "@/lib/auth/can"
 import { buildFuelVehiclesWhere } from "@/lib/combustibles/queries"
 import { isRouteOperational } from "@/lib/services/module-toggles"
 import { loadPadronMaintenance } from "@/lib/services/mantencion/padron-identity"
+import { formatFuelVehicleType } from "@/lib/combustibles/validation"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { loadVehicleFormCatalogs } from "./form-catalogs"
@@ -36,8 +37,8 @@ export async function FuelVehiclesCatalogPage() {
   return (
     <PageContainer width="wide">
       <PageHeader
-        title="Vehículos de combustible"
-        description="Catálogo administrativo de vehículos que cargan combustible."
+        title="Vehículos"
+        description="Equipos de la flota: altas, ediciones y bajas."
         breadcrumb={<Breadcrumbs items={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },
@@ -47,7 +48,7 @@ export async function FuelVehiclesCatalogPage() {
         actions={<VehicleActions worksites={formWorksites} users={formUsers} equipmentTypes={formEquipmentTypes} suppliers={formSuppliers} products={formProducts} />}
       />
       <VehicleCatalogTable
-        vehicles={vehicles.map((v) => ({ ...v, maintenance: maintenance.byVehicle[v.id] ?? null, compatibleProductIds: productIdsByVehicle.get(v.id) ?? [], type: v.equipmentType?.name ?? v.type, equipmentTypeName: v.equipmentType?.name ?? v.type, usualFuelSupplierName: v.usualFuelSupplier?.name ?? null, worksiteName: v.worksite?.name ?? null, responsibleName: v.responsibleUser?.name ?? null }))}
+        vehicles={vehicles.map((v) => ({ ...v, maintenance: maintenance.byVehicle[v.id] ?? null, compatibleProductIds: productIdsByVehicle.get(v.id) ?? [], type: v.equipmentType?.name ?? formatFuelVehicleType(v.type), equipmentTypeName: v.equipmentType?.name ?? formatFuelVehicleType(v.type), usualFuelSupplierName: v.usualFuelSupplier?.name ?? null, worksiteName: v.worksite?.name ?? null, responsibleName: v.responsibleUser?.name ?? null }))}
         worksites={formWorksites}
         users={formUsers}
         equipmentTypes={formEquipmentTypes}

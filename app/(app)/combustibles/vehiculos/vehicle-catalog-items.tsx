@@ -1,8 +1,10 @@
 "use client"
 
-import { CatalogRowActions } from "@/components/admin/catalog-row-actions"
+import { PencilSimple, ToggleLeft, ToggleRight } from "@phosphor-icons/react"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Checkbox } from "@/components/ui/checkbox"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
+import { RowActions } from "@/components/ui/row-actions"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { formatFuelVehicleStatus } from "@/lib/combustibles/validation"
 import type { VehicleForEdit } from "./vehicle-form"
@@ -22,33 +24,80 @@ interface ItemProps {
   // Activar y desactivar exigen motivo (CO-025/CO-028): ambas direcciones
   // abren el mismo diálogo de confirmación, no sólo la baja.
   onToggleRequest: (id: string, activate: boolean) => void
-  toggleAction: (formData: FormData) => void
   togglePending: boolean
 }
 
-function operationalStatus(vehicle: VehicleRow) {
-  return formatFuelVehicleStatus(vehicle.operationalStatus)
+const OPERATIONAL_VARIANT = {
+  operativo: "success",
+  mantencion: "warning",
+  reparacion: "danger",
+  baja: "default",
+} as const
+
+/** El único estado del equipo: el operacional, y «Inactivo» sólo si no está en baja pero se desactivó. */
+export function vehicleStateMeta(vehicle: Pick<VehicleRow, "isActive" | "operationalStatus">) {
+  if (!vehicle.isActive && vehicle.operationalStatus !== "baja") return { label: "Inactivo", variant: "default" as const }
+  return {
+    label: formatFuelVehicleStatus(vehicle.operationalStatus),
+    variant: OPERATIONAL_VARIANT[vehicle.operationalStatus as keyof typeof OPERATIONAL_VARIANT] ?? ("default" as const),
+  }
 }
 
-export function VehicleDesktopRow({ vehicle, selected, onSelect, onEdit, onToggleRequest, toggleAction, togglePending }: ItemProps) {
+/** Código interno bajo la patente; sin código, o igual a la patente (equipo «sin patente»), no se repite. */
+function secondaryCode(vehicle: VehicleRow): string | null {
+  const code = vehicle.code?.trim()
+  return code && code !== vehicle.plate ? code : null
+}
+
+function VehicleRowActions({ vehicle, onEdit, onToggleRequest, togglePending }: Pick<ItemProps, "vehicle" | "onEdit" | "onToggleRequest" | "togglePending">) {
+  return (
+    <RowActions
+      label={`vehículo ${vehicle.plate}`}
+      actions={[
+        { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => onEdit(vehicle) },
+        vehicle.isActive
+          ? { label: "Desactivar", icon: <ToggleLeft size={15} />, disabled: togglePending, onSelect: () => onToggleRequest(vehicle.id, false) }
+          : { label: "Activar", icon: <ToggleRight size={15} />, disabled: togglePending, onSelect: () => onToggleRequest(vehicle.id, true) },
+      ]}
+    />
+  )
+}
+
+export function VehicleDesktopRow({ vehicle, selected, onSelect, onEdit, onToggleRequest, togglePending }: ItemProps) {
+  const code = secondaryCode(vehicle)
   return <TableRow key={vehicle.id}>
     <TableCell><Checkbox labelHidden label={`Seleccionar ${vehicle.plate}`} checked={selected} onChange={() => onSelect(vehicle.id)} onClick={(event) => event.stopPropagation()} /></TableCell>
-    <TableCell className="font-mono text-sm font-semibold">{vehicle.plate}</TableCell>
+    <TableCell>
+      <span className="block font-mono text-sm font-semibold">{vehicle.plate}</span>
+      {code && <span className="block font-mono text-xs text-[var(--color-text-subtle)]">{code}</span>}
+    </TableCell>
     <TableCell className="text-sm text-[var(--color-text-muted)]">{vehicle.equipmentTypeName}</TableCell>
     <TableCell className="text-sm text-[var(--color-text-muted)]">{vehicle.worksiteName ?? "—"}</TableCell>
     <TableCell className="text-sm text-[var(--color-text-muted)]">{vehicle.responsibleName ?? "—"}</TableCell>
-    <TableCell className="text-sm text-[var(--color-text-muted)]">{operationalStatus(vehicle)}</TableCell>
-    <TableCell><MetaBadge meta={{ label: `${vehicle.isActive ? "Activo" : "Inactivo"}`, variant: vehicle.isActive ? "success" : "default" }} dot className="w-20 justify-center" /></TableCell>
-    <TableCell><div className="flex items-center justify-end gap-2"><CatalogRowActions id={vehicle.id} isActive={vehicle.isActive} label={`vehículo ${vehicle.plate}`} onEdit={() => onEdit(vehicle)} toggleAction={toggleAction} onToggleRequest={onToggleRequest} togglePending={togglePending} /></div></TableCell>
+    <TableCell><MetaBadge meta={vehicleStateMeta(vehicle)} dot /></TableCell>
+    <TableCell><div className="flex items-center justify-end"><VehicleRowActions vehicle={vehicle} onEdit={onEdit} onToggleRequest={onToggleRequest} togglePending={togglePending} /></div></TableCell>
   </TableRow>
 }
 
-export function VehicleMobileCard({ vehicle, selected, onSelect, onEdit, onToggleRequest, toggleAction, togglePending }: ItemProps) {
-  return <article key={vehicle.id} className="rounded-[var(--radius-2xl)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-card)]">
-    {/* La casilla dibuja 16 px: en el teléfono su `<label>` se lleva a 44 × 44 para marcarla con el pulgar, y el
-        margen negativo compensa el crecimiento para que la tarjeta no cambie (UIUX-22). */}
-    <div className="flex items-start justify-between gap-3"><div className="flex min-w-0 flex-1 items-center gap-2"><span className="-m-3.5 flex [&>label]:size-11 [&>label]:justify-center"><Checkbox labelHidden label={`Seleccionar ${vehicle.plate}`} checked={selected} onChange={() => onSelect(vehicle.id)} /></span><div><p className="font-mono text-sm font-semibold text-[var(--color-text)]">{vehicle.plate}</p><p className="text-xs text-[var(--color-text-muted)]">{vehicle.equipmentTypeName}</p></div></div><MetaBadge meta={{ label: `${vehicle.isActive ? "Activo" : "Inactivo"}`, variant: vehicle.isActive ? "success" : "default" }} dot className="shrink-0" /></div>
-    <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs"><div><dt className="text-[var(--color-text-subtle)]">Faena</dt><dd className="text-[var(--color-text-muted)]">{vehicle.worksiteName ?? "—"}</dd></div><div><dt className="text-[var(--color-text-subtle)]">Responsable</dt><dd className="text-[var(--color-text-muted)]">{vehicle.responsibleName ?? "—"}</dd></div><div className="col-span-2"><dt className="text-[var(--color-text-subtle)]">Estado operacional</dt><dd className="text-[var(--color-text-muted)]">{operationalStatus(vehicle)}</dd></div></dl>
-    <div className="mt-3 flex items-center justify-end gap-2 border-t border-[var(--color-border)] pt-2"><CatalogRowActions id={vehicle.id} isActive={vehicle.isActive} label={`vehículo ${vehicle.plate}`} onEdit={() => onEdit(vehicle)} toggleAction={toggleAction} onToggleRequest={onToggleRequest} togglePending={togglePending} /></div>
-  </article>
+/** TB6: identidad, estado y dos datos; el responsable sólo se escribe cuando lo hay. */
+export function VehicleMobileCard({ vehicle, selected, onSelect, onEdit, onToggleRequest, togglePending }: ItemProps) {
+  const code = secondaryCode(vehicle)
+  return (
+    <ResponsiveDataListCard
+      headingLevel={2}
+      title={<span className="font-mono font-semibold">{vehicle.plate}</span>}
+      description={[vehicle.equipmentTypeName, code].filter(Boolean).join(" · ")}
+      status={<MetaBadge meta={vehicleStateMeta(vehicle)} dot />}
+      actions={
+        <>
+          {/* La casilla es el primer elemento de la fila de acciones: a la izquierda, con blanco de 44 px en el teléfono. */}
+          <span className="mr-auto"><Checkbox label="Seleccionar" aria-label={`Seleccionar ${vehicle.plate}`} checked={selected} onChange={() => onSelect(vehicle.id)} /></span>
+          <VehicleRowActions vehicle={vehicle} onEdit={onEdit} onToggleRequest={onToggleRequest} togglePending={togglePending} />
+        </>
+      }
+    >
+      <ResponsiveDataListField label="Faena">{vehicle.worksiteName ?? "—"}</ResponsiveDataListField>
+      {vehicle.responsibleName && <ResponsiveDataListField label="Responsable">{vehicle.responsibleName}</ResponsiveDataListField>}
+    </ResponsiveDataListCard>
+  )
 }

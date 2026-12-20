@@ -124,7 +124,7 @@ export function WorksiteMasterDialog({ worksite, onClose }: { worksite: Worksite
           )}
         </div>
 
-        <form onSubmit={addAlias} className="mt-3 flex items-start gap-2">
+        <form onSubmit={addAlias} noValidate className="mt-3 flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <Field label="Nuevo alias" htmlFor="ws-alias" error={aliasOp.messageTone === "error" ? aliasOp.message : undefined}>
               <Input

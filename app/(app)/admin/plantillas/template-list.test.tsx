@@ -9,12 +9,14 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const seedTemplatesAction = vi.hoisted(() => vi.fn())
+const updateTemplateAction = vi.hoisted(() => vi.fn())
+const resetTemplateAction = vi.hoisted(() => vi.fn())
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 
 vi.mock("./actions", () => ({
   seedTemplatesAction,
-  updateTemplateAction: vi.fn(),
-  resetTemplateAction: vi.fn(),
+  updateTemplateAction,
+  resetTemplateAction,
 }))
 vi.mock("@/lib/toast", () => ({ toast }))
 vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError: vi.fn() }))
@@ -50,5 +52,38 @@ describe("Restaurar plantillas base", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No se pudieron restaurar las plantillas base"))
     expect(seedTemplatesAction).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole("alert")).toBeNull()
+  })
+})
+
+describe("Editar y restaurar una plantilla", () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it("si la red falla al guardar, el formulario sigue montado con lo escrito y avisa", async () => {
+    updateTemplateAction.mockRejectedValue(new TypeError("Failed to fetch"))
+    render(<TemplateList templates={[TEMPLATE]} missingKeys={[]} />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }))
+    const body = await screen.findByLabelText(/Contenido del correo/)
+    fireEvent.change(body, { target: { value: "<p>Texto largo que no se puede perder</p>" } })
+    fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sin conexión")
+    expect(screen.getByLabelText(/Contenido del correo/)).toHaveValue("<p>Texto largo que no se puede perder</p>")
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it("si la red falla al restaurar, avisa con un toast y la pantalla sigue en pie", async () => {
+    resetTemplateAction.mockRejectedValue(new TypeError("Failed to fetch"))
+    render(<TemplateList templates={[{ ...TEMPLATE, isDefault: false }]} missingKeys={[]} />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Restaurar texto original" }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("Sin conexión")))
+    expect(screen.getByRole("button", { name: "Editar" })).toBeTruthy()
+  })
+
+  it("con el texto original, restaurar queda deshabilitado", () => {
+    render(<TemplateList templates={[TEMPLATE]} missingKeys={[]} />)
+    expect(screen.getByRole("button", { name: "Restaurar texto original" })).toBeDisabled()
   })
 })

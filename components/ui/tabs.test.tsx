@@ -107,4 +107,47 @@ describe("TabsList", () => {
     await vi.waitFor(() => expect(list.style.getPropertyValue("--ind-x")).toBe("182px"))
     expect(list.style.getPropertyValue("--ind-w")).toBe("100px")
   })
+  // Revisión de administración 2026-12-19: a 390 px las pestañas de /admin/talana se veían cortadas.
+  it("la tira se desplaza sin barra visible y las pestañas no se encogen ni parten su texto", () => {
+    render(<ExampleTabs />)
+    const list = screen.getByRole("tablist", { name: "Secciones del ejemplo" })
+    expect(list.className).toContain("overflow-x-auto")
+    expect(list.className).toContain("max-w-full")
+    // Con `!`: la regla global `* { scrollbar-width: thin }` no tiene capa y le ganaría a la utilidad.
+    expect(list.className).toContain("[scrollbar-width:none]!")
+    expect(list.className).toContain("[&::-webkit-scrollbar]:hidden")
+    for (const tab of screen.getAllByRole("tab")) {
+      expect(tab.className).toContain("shrink-0")
+      expect(tab.className).toContain("whitespace-nowrap")
+    }
+  })
+
+  it("sin desborde no hay máscara; con desborde el borde se difumina para avisar que hay más", () => {
+    const { unmount } = render(<ExampleTabs />)
+    expect(screen.getByRole("tablist")).not.toHaveAttribute("data-scroll-end")
+    unmount()
+
+    const widths = { scrollWidth: 600, clientWidth: 300 }
+    const originals = Object.fromEntries(
+      Object.keys(widths).map((key) => [key, Object.getOwnPropertyDescriptor(HTMLElement.prototype, key)]),
+    )
+    for (const [key, value] of Object.entries(widths)) {
+      Object.defineProperty(HTMLElement.prototype, key, {
+        configurable: true,
+        get() { return this.getAttribute("role") === "tablist" ? value : 0 },
+      })
+    }
+    try {
+      render(<ExampleTabs />)
+      const list = screen.getByRole("tablist")
+      // Al inicio sólo se difumina el borde de la derecha, donde sigue la tira.
+      expect(list).toHaveAttribute("data-scroll-end", "true")
+      expect(list).not.toHaveAttribute("data-scroll-start")
+    } finally {
+      for (const [key, descriptor] of Object.entries(originals)) {
+        if (descriptor) Object.defineProperty(HTMLElement.prototype, key, descriptor)
+        else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[key]
+      }
+    }
+  })
 })

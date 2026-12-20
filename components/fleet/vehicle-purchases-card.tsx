@@ -9,6 +9,7 @@ import { SparePartReference } from "@/components/mantencion/spare-part-reference
 import { REQUEST_TYPE_LABELS } from "@/lib/request-types"
 import type { VehiclePurchaseRecord } from "@/lib/services/vehicle-purchase-history"
 import { formatCLP, formatDate, formatQty } from "@/lib/utils"
+import { otLabel } from "@/lib/mantencion/work-order-states"
 
 const LINK_CLASS = "inline-flex min-h-11 items-center font-mono text-xs text-[var(--color-primary-ink)] underline-offset-4 hover:underline sm:min-h-0"
 
@@ -46,7 +47,7 @@ function PurchaseRow({ record, canOpenRequests, canOpenOrders, canOpenSpareParts
         {record.orderId && record.orderCode
           ? <Code href={canOpenOrders ? `/compras/${record.orderId}` : null}>{record.orderCode}</Code>
           : <span className="text-xs text-[var(--color-text-subtle)]">Sin OC</span>}
-        {record.workOrderFolio && <span className="text-xs text-[var(--color-text-muted)]">OT {record.workOrderFolio}</span>}
+        {record.workOrderFolio && <span className="text-xs text-[var(--color-text-muted)]">{otLabel(record.workOrderFolio)}</span>}
         {record.personalUse && (
           <Badge variant="warning" size="sm" title="El equipo estaba en uso personal ese día: no suma en costos de gestión.">Uso personal</Badge>
         )}

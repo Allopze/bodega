@@ -23,14 +23,15 @@ export default async function AnalyticsSettingsPage() {
   const current = await getAnalyticsSettings()
 
   return (
-    <PageContainer width="form">
+    <PageContainer>
       <PageHeader
-        title="Parámetros de Analítica"
+        title="Analítica"
         description="Cuándo el tablero marca una anomalía de gasto, una concentración de proveedor o una entrega recurrente de EPP. Se aplica al calcular las alertas del período que se esté mirando."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },
-          { label: "Parámetros de Analítica" },
+          { label: "Parámetros de negocio" },
+          { label: "Analítica" },
         ]}
       />
       <AnalyticsSettingsForm current={current} ranges={analyticsSettingRanges()} />

@@ -2,7 +2,7 @@ import { SkeletonPage } from "@/components/ui/skeleton"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 
 const BREADCRUMBS = (
-  <Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Administración", href: "/admin" }, { label: "Configuración" }]} />
+  <Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Administración", href: "/admin" }, { label: "Configuración del sistema" }]} />
 )
 
 export default function Loading() {

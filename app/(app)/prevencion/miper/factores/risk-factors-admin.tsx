@@ -79,7 +79,7 @@ export function RiskFactorsAdmin({ factors }: { factors: Factor[] }) {
                 aria-describedby={factor.usageCount > 0 && factor.isActive ? `factor-use-${factor.id}` : undefined}
                 onClick={() => operation.run(() => setRiskFactorActiveAction({ id: factor.id, isActive: !factor.isActive }))}
               >
-                {factor.isActive ? "Desactivar" : "Reactivar"}
+                {factor.isActive ? "Desactivar" : "Activar"}
               </Button>
               </div>
               {factor.usageCount > 0 && factor.isActive && <p id={`factor-use-${factor.id}`} className="mt-2 max-w-xs text-left text-xs text-[var(--color-text-muted)]">En uso en {countOf(factor.usageCount, "riesgo")}. Desactivar impide elegirlo en nuevos registros; los existentes se conservan.</p>}

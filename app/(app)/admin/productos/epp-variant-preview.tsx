@@ -1,8 +1,10 @@
 "use client"
 
 import { X } from "@phosphor-icons/react"
+import { DataTable, type ColumnDef } from "@/components/ui/data-table"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
+import { TableCell, TableRow } from "@/components/ui/table"
 import type { VariantCombo } from "./product-form.types"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -17,6 +19,20 @@ export interface VariantPreviewProps {
 export function VariantPreview({ variants, onRemove, onMarkDirty }: VariantPreviewProps) {
   if (variants.length <= 1) return null
 
+  // Una columna por eje (talla, color…): salen de la primera combinación, todas comparten ejes.
+  const columns: ColumnDef<VariantCombo>[] = [
+    { key: "position", label: "N°", sortable: false, width: "w-12" },
+    { key: "name", label: "Nombre", sortable: false },
+    { key: "sku", label: "SKU", sortable: false, width: "w-24" },
+    ...variants[0]!.attributes.map((attribute) => ({ key: `attr:${attribute.name}`, label: attribute.name, sortable: false })),
+    { key: "", label: "", sortable: false, width: "w-10" },
+  ]
+
+  const remove = (combo: VariantCombo) => {
+    onMarkDirty()
+    onRemove(variants.indexOf(combo))
+  }
+
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
@@ -25,51 +41,69 @@ export function VariantPreview({ variants, onRemove, onMarkDirty }: VariantPrevi
           {variants.length}
         </span>
       </div>
-      <div className="overflow-hidden rounded-(--radius) border border-[var(--color-border)]">
-        <div className="overflow-x-auto">
-          <TableRoot framed={false}>
-          <Table className="text-xs">
-            <caption className="sr-only">Vista previa de variantes EPP</caption>
-            <TableHeader>
-              <TableRow className="bg-[var(--color-surface-2)]">
-                <TableHead>#</TableHead><TableHead>Nombre</TableHead><TableHead className="w-24">SKU</TableHead>
-                {variants[0]!.attributes.map((attr) => (
-                  <TableHead key={attr.name}>{attr.name}</TableHead>
-                ))}
-                <TableHead className="w-10 text-center">Acción</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {variants.map((v, i) => (
-                <TableRow key={v.sku || v.name} className="border-t border-[var(--color-border)] even:bg-[var(--color-surface-1)] hover:bg-[var(--color-surface-2)] transition-colors">
-                  <TableCell className="tabular-nums text-[var(--color-text-muted)]">{i + 1}</TableCell>
-                  <TableCell className="font-medium text-[var(--color-text)]">{v.name}</TableCell>
-                  <TableCell className="font-mono text-2xs text-[var(--color-text-subtle)]">
-                    {v.sku || <span className="text-[var(--color-text-subtle)]">por asignar</span>}
-                  </TableCell>
-                  {v.attributes.map((attr) => (
-                    <TableCell key={attr.name} className="text-[var(--color-text-muted)]">{attr.value}</TableCell>
-                  ))}
-                  <TableCell className="text-center">
-                    <button
-                      type="button"
-                      onClick={() => { onMarkDirty(); onRemove(i) }}
-                      className="inline-flex items-center justify-center h-6 w-6 rounded-(--radius-sm) text-[var(--color-text-faint)] hover:text-[var(--color-danger)] hover:bg-[var(--color-danger-tint)] transition-colors"
-                      title={`Eliminar «${v.name}»`}
-                      aria-label={`Eliminar variante ${i + 1}: ${v.name}`}
-                    >
-                      <X size={12} />
-                    </button>
-                  </TableCell>
-                </TableRow>
+      {/* Es la vista previa del formulario, no una lista de la página: el buscador del TopBar no debe filtrarla. */}
+      <DataTable
+        caption="Vista previa de variantes"
+        columns={columns}
+        rows={variants}
+        searchKeys={["name", "sku"]}
+        disableInternalSearch
+        hideDensityToggle
+        pageSize={10}
+        renderMobileCard={(combo) => {
+          const position = variants.indexOf(combo) + 1
+          return (
+            <ResponsiveDataListCard
+              key={combo.sku || combo.name}
+              title={combo.name}
+              description={combo.sku ? <span className="font-mono">{combo.sku}</span> : "SKU por asignar"}
+              status={<span className="text-xs tabular-nums text-[var(--color-text-subtle)]">N° {position}</span>}
+              actions={
+                <button
+                  type="button"
+                  onClick={() => remove(combo)}
+                  className="inline-flex min-h-11 items-center gap-1 rounded-(--radius-sm) px-2 text-xs text-[var(--color-text-subtle)] hover:bg-[var(--color-danger-tint)] hover:text-[var(--color-danger)]"
+                  aria-label={`Quitar variante ${position}: ${combo.name}`}
+                >
+                  <X size={14} aria-hidden />Quitar
+                </button>
+              }
+            >
+              {combo.attributes.map((attribute) => (
+                <ResponsiveDataListField key={attribute.name} label={attribute.name}>{attribute.value}</ResponsiveDataListField>
               ))}
-            </TableBody>
-          </Table>
-          </TableRoot>
-        </div>
-      </div>
+            </ResponsiveDataListCard>
+          )
+        }}
+        renderRow={(combo) => {
+          const position = variants.indexOf(combo) + 1
+          return (
+            <TableRow key={combo.sku || combo.name} className="text-xs">
+              <TableCell className="tabular-nums text-[var(--color-text-muted)]">{position}</TableCell>
+              <TableCell className="font-medium text-[var(--color-text)]">{combo.name}</TableCell>
+              <TableCell className="font-mono text-2xs text-[var(--color-text-subtle)]">
+                {combo.sku || <span className="text-[var(--color-text-subtle)]">por asignar</span>}
+              </TableCell>
+              {combo.attributes.map((attribute) => (
+                <TableCell key={attribute.name} className="text-[var(--color-text-muted)]">{attribute.value}</TableCell>
+              ))}
+              <TableCell className="text-center">
+                <button
+                  type="button"
+                  onClick={() => remove(combo)}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-(--radius-sm) text-[var(--color-text-faint)] transition-colors hover:bg-[var(--color-danger-tint)] hover:text-[var(--color-danger)]"
+                  title={`Quitar «${combo.name}»`}
+                  aria-label={`Quitar variante ${position}: ${combo.name}`}
+                >
+                  <X size={12} />
+                </button>
+              </TableCell>
+            </TableRow>
+          )
+        }}
+      />
       <p className="text-2xs text-[var(--color-text-faint)]">
-        Los SKU se asignarán automáticamente al crear. Puedes eliminar variantes que no necesites con el botón <X size={10} className="inline" />.
+        Los SKU se asignan solos al crear. Quita con la <X size={10} className="inline" /> las variantes que no necesites.
       </p>
     </div>
   )

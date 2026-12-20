@@ -1,10 +1,13 @@
 "use client"
 
-import { Clock, CheckCircle, XCircle, CloudCheck, HardDrives, WarningCircle } from "@phosphor-icons/react/dist/ssr"
+import { Clock, CheckCircle, XCircle, CloudCheck, WarningCircle } from "@phosphor-icons/react/dist/ssr"
 import { formatBytes } from "@/lib/format-bytes"
 import { formatDateTime } from "@/lib/utils"
 import { Tooltip } from "@/components/ui/tooltip"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
+import { DataTable } from "@/components/ui/data-table"
+import type { ColumnDef } from "@/components/ui/data-table.types"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
+import { TableCell, TableRow } from "@/components/ui/table"
 
 interface BackupRow {
   id: string
@@ -28,112 +31,122 @@ interface Props {
 }
 
 const STATUS_ICONS = {
-  success: { icon: CheckCircle, color: "text-[var(--color-success)]", label: "Exitoso" },
-  failed: { icon: XCircle, color: "text-[var(--color-danger)]", label: "Fallido" },
+  success: { icon: CheckCircle, color: "text-[var(--color-success-ink)]", label: "Exitoso" },
+  failed: { icon: XCircle, color: "text-[var(--color-danger-ink)]", label: "Fallido" },
   running: { icon: Clock, color: "text-[var(--color-warning-ink)]", label: "En progreso" },
 } as const
 
 const TRIGGER_LABELS = {
   cron: "Programado",
   manual: "Manual",
-  deploy: "Deploy",
+  deploy: "Despliegue",
 } as const
 
-export function BackupsList({ backups }: Props) {
-  if (backups.length === 0) {
-    return (
-      <section className="rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-10 text-center shadow-[var(--shadow-card)]">
-        <HardDrives size={32} className="mx-auto text-[var(--color-text-faint)]" />
-        <h2 className="mt-3 text-h3 text-[var(--color-text)]">Sin respaldos registrados</h2>
-        <p className="mt-1 text-sm text-[var(--color-text-muted)]">
-          Los respaldos aparecerán aquí cuando el orquestador se ejecute (vía cron o manualmente).
-        </p>
-      </section>
-    )
-  }
-  return (
-    <section className="overflow-hidden rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]">
-      <div className="overflow-x-auto">
-        <TableRoot framed={false}>
-        <Table className="text-left">
-          <caption className="sr-only">Respaldos ejecutados y su estado de almacenamiento</caption>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Fecha</TableHead><TableHead>Estado</TableHead><TableHead>Origen</TableHead><TableHead>PostgreSQL</TableHead>
-              <TableHead>Storage</TableHead><TableHead>Total</TableHead><TableHead>Cloudreve</TableHead><TableHead>Manifiesto</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {backups.map((b) => {
-              const statusInfo = STATUS_ICONS[b.status]
-              const StatusIcon = statusInfo.icon
+const COLUMNS: ColumnDef<BackupRow>[] = [
+  { key: "startedAt", label: "Fecha", sortable: true },
+  { key: "status", label: "Estado", sortable: true },
+  { key: "trigger", label: "Origen", sortable: true },
+  { key: "pgSizeBytes", label: "Base de datos", sortable: true },
+  { key: "storageSizeBytes", label: "Archivos", sortable: true },
+  { key: "totalSizeBytes", label: "Total", sortable: true },
+  { key: "cloudreveUploaded", label: "En Cloudreve", sortable: false },
+  { key: "manifestSha256", label: "Huella", sortable: false },
+]
 
-              return (
-                <TableRow
-                  key={b.id}
-                  className="transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-primary-tint)]"
-                >
-                  <TableCell className="whitespace-nowrap font-medium text-[var(--color-text)]">
-                    {formatDateTime(b.startedAt)}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    <span className="inline-flex items-center gap-1 text-sm">
-                      <StatusIcon size={14} className={statusInfo.color} />
-                      <span className={statusInfo.color}>{statusInfo.label}</span>
-                    </span>
-                    {b.errorMessage && (
-                      /* La causa del fallo vivía **sólo** en el `title` de un
-                         icono: invisible con teclado y en un teléfono. Es un
-                         diagnóstico —lo que un administrador viene a buscar
-                         cuando un respaldo falla—, así que necesita ser
-                         alcanzable. `Tooltip` responde a foco, y el `button`
-                         lo hace enfocable con un nombre propio. */
-                      <Tooltip content={b.errorMessage} side="top">
-                        <button
-                          type="button"
-                          aria-label={`Ver el error de este respaldo: ${b.errorMessage}`}
-                          className="ml-1 inline-flex items-center rounded-(--radius-sm) text-xs text-[var(--color-text-muted)]"
-                        >
-                          <WarningCircle size={12} className="inline text-[var(--color-warning-ink)]" />
-                        </button>
-                      </Tooltip>
-                    )}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-[var(--color-text-muted)]">
-                    {TRIGGER_LABELS[b.trigger]}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-[var(--color-text-muted)]">
-                    {formatBytes(b.pgSizeBytes)}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-[var(--color-text-muted)]">
-                    {formatBytes(b.storageSizeBytes)}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap font-medium text-[var(--color-text)]">
-                    {formatBytes(b.totalSizeBytes)}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {b.cloudreveUploaded ? (
-                      <CloudCheck size={14} className="text-[var(--color-success)]" />
-                    ) : (
-                      <span className="text-xs text-[var(--color-text-faint)]">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {b.manifestSha256 ? (
-                      <code className="rounded bg-[var(--color-surface-2)] px-1.5 py-0.5 text-xs font-mono text-[var(--color-text-muted)]">
-                        {b.manifestSha256}…
-                      </code>
-                    ) : (
-                      <span className="text-xs text-[var(--color-text-faint)]">—</span>
-                    )}
-                  </TableCell>
-                </TableRow>
-              )
-            })}
-          </TableBody>
-        </Table>
-        </TableRoot>
-      </div>
-    </section>
+function StatusCell({ backup }: { backup: BackupRow }) {
+  const statusInfo = STATUS_ICONS[backup.status]
+  const StatusIcon = statusInfo.icon
+  return (
+    <>
+      <span className="inline-flex items-center gap-1 text-sm">
+        <StatusIcon size={14} className={statusInfo.color} aria-hidden />
+        <span className={statusInfo.color}>{statusInfo.label}</span>
+      </span>
+      {backup.errorMessage && (
+        /* La causa del fallo vivía **sólo** en el `title` de un icono: invisible
+           con teclado y en un teléfono. Es un diagnóstico —lo que un
+           administrador viene a buscar cuando un respaldo falla—, así que
+           necesita ser alcanzable. `Tooltip` responde a foco, y el `button` lo
+           hace enfocable con un nombre propio. */
+        <Tooltip content={backup.errorMessage} side="top">
+          <button
+            type="button"
+            aria-label={`Ver el error de este respaldo: ${backup.errorMessage}`}
+            className="ml-1 inline-flex items-center rounded-(--radius-sm) text-xs text-[var(--color-text-muted)]"
+          >
+            <WarningCircle size={12} className="inline text-[var(--color-warning-ink)]" />
+          </button>
+        </Tooltip>
+      )}
+    </>
+  )
+}
+
+function CloudreveCell({ backup }: { backup: BackupRow }) {
+  return backup.cloudreveUploaded ? (
+    <span className="inline-flex items-center gap-1 text-[var(--color-success-ink)]">
+      <CloudCheck size={14} aria-hidden />
+      <span className="sr-only">Subido a Cloudreve</span>
+    </span>
+  ) : (
+    <span className="text-xs text-[var(--color-text-faint)]" aria-label="No subido a Cloudreve">—</span>
+  )
+}
+
+export function BackupsList({ backups }: Props) {
+  // Sin respaldos no hay historial que mostrar: el aviso de la página ya lo dice una sola vez.
+  if (backups.length === 0) return null
+  const rows = backups as (BackupRow & Record<string, unknown>)[]
+
+  return (
+    <DataTable
+      caption="Respaldos ejecutados y su estado de almacenamiento"
+      columns={COLUMNS}
+      rows={rows}
+      searchKeys={["startedAt", "status", "trigger"]}
+      pageSize={10}
+      hideDensityToggle
+      renderMobileCard={(row) => {
+        const b = row as BackupRow
+        return (
+          <ResponsiveDataListCard
+            key={b.id}
+            title={formatDateTime(b.startedAt)}
+            status={<StatusCell backup={b} />}
+          >
+            <ResponsiveDataListField label="Origen">{TRIGGER_LABELS[b.trigger]}</ResponsiveDataListField>
+            <ResponsiveDataListField label="Total">{formatBytes(b.totalSizeBytes)}</ResponsiveDataListField>
+            <ResponsiveDataListField label="Base de datos">{formatBytes(b.pgSizeBytes)}</ResponsiveDataListField>
+            <ResponsiveDataListField label="Archivos">{formatBytes(b.storageSizeBytes)}</ResponsiveDataListField>
+            <ResponsiveDataListField label="En Cloudreve"><CloudreveCell backup={b} /></ResponsiveDataListField>
+          </ResponsiveDataListCard>
+        )
+      }}
+      renderRow={(row) => {
+        const b = row as BackupRow
+        return (
+          <TableRow key={b.id} className="transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-primary-tint)]">
+            <TableCell className="whitespace-nowrap font-medium text-[var(--color-text)]">
+              {formatDateTime(b.startedAt)}
+            </TableCell>
+            <TableCell className="whitespace-nowrap"><StatusCell backup={b} /></TableCell>
+            <TableCell className="whitespace-nowrap text-[var(--color-text-muted)]">{TRIGGER_LABELS[b.trigger]}</TableCell>
+            <TableCell className="whitespace-nowrap text-[var(--color-text-muted)]">{formatBytes(b.pgSizeBytes)}</TableCell>
+            <TableCell className="whitespace-nowrap text-[var(--color-text-muted)]">{formatBytes(b.storageSizeBytes)}</TableCell>
+            <TableCell className="whitespace-nowrap font-medium text-[var(--color-text)]">{formatBytes(b.totalSizeBytes)}</TableCell>
+            <TableCell className="whitespace-nowrap"><CloudreveCell backup={b} /></TableCell>
+            <TableCell className="whitespace-nowrap">
+              {b.manifestSha256 ? (
+                <code className="rounded bg-[var(--color-surface-2)] px-1.5 py-0.5 font-mono text-xs text-[var(--color-text-muted)]">
+                  {b.manifestSha256}…
+                </code>
+              ) : (
+                <span className="text-xs text-[var(--color-text-faint)]">—</span>
+              )}
+            </TableCell>
+          </TableRow>
+        )
+      }}
+    />
   )
 }

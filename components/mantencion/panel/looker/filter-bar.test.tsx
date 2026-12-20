@@ -398,3 +398,16 @@ describe("LookerFilterBar · faena del Panel (cuarta tanda, puntos 7 y 8)", () =
     expect(document.cookie).not.toContain("ws-2")
   })
 })
+
+describe("LookerFilterBar · con una sola faena no hay filtro de faena", () => {
+  it("el supervisor de su faena no ve el control en ninguna pestaña; el de equipo sigue", () => {
+    const one: LookerOptions = { ...OPTIONS, worksites: [{ id: "ws-1", name: "Cabrero" }] }
+    for (const tab of ["hoy", "planificacion", "correctivo", "preventivo"] as const) {
+      cleanup()
+      render(<LookerFilterBar filters={filters(tab)} options={one} cross={{}} chips={CHIPS} />)
+      expect(screen.queryByRole("combobox", { name: "Faena" }), tab).toBeNull()
+      expect(screen.queryByRole("button", { name: /^Faena:/ }), tab).toBeNull()
+      expect(screen.queryByRole("combobox", { name: "Equipo" }) ?? screen.queryByRole("button", { name: /^Equipo:/ }), tab).not.toBeNull()
+    }
+  })
+})

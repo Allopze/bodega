@@ -9,7 +9,7 @@ import { consumePendingOpen, OPEN_COMMAND_PALETTE_EVENT } from "./command-palett
 import { Breadcrumbs } from "@/components/ui/page-header"
 import { PAGE_GUTTER_X, PAGE_WIDE_MAX, PageContainer } from "@/components/ui/page-container"
 import { ShellHeaderProvider, useShellHeader, useWorksiteFilterPresence } from "./header-context"
-import { TopBar } from "./top-bar"
+import { hidesShellSearch, TopBar } from "./top-bar"
 
 let pathname = "/dashboard"
 let search = ""
@@ -69,6 +69,16 @@ describe("TopBar", () => {
       )
       expect(screen.queryByRole("searchbox", { name: "Filtrar en esta página" }), vista).not.toBeInTheDocument()
       view.unmount()
+    }
+  })
+
+  // Revisión de admin 2026-12-19: las pantallas de ajustes no tienen lista que filtrar.
+  it("oculta el filtro en los ajustes de administración y lo deja en sus listas", () => {
+    for (const ruta of ["/admin/parametros", "/admin/parametros/compras", "/admin/parametros-operativos", "/admin/configuracion", "/admin/lector-letra"]) {
+      expect(hidesShellSearch(ruta), ruta).toBe(true)
+    }
+    for (const ruta of ["/admin/usuarios", "/admin/modulos", "/admin/parametrosx"]) {
+      expect(hidesShellSearch(ruta), ruta).toBe(false)
     }
   })
 

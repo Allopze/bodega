@@ -30,7 +30,7 @@ export default async function ModulosPage() {
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },
-          { label: "Módulos" },
+          { label: "Módulos del sistema" },
         ]}
       />
       <PlatformHealthCard health={health} />

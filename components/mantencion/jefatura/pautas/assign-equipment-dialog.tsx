@@ -116,7 +116,7 @@ export function AssignEquipmentDialog({ open, onOpenChange, scheduleId, schedule
         <div className="mt-2 min-h-0 flex-1 overflow-y-auto border-y border-[var(--color-border)] px-6 py-2">
           <AssignEquipmentList candidates={visible} selected={selected} scheduleId={scheduleId} onToggle={(ids, on) => setMany(ids, on)} />
         </div>
-        <DialogFooter className="mt-0 items-center gap-3 px-6 py-4">
+        <DialogFooter sticky={false} className="mt-0 items-center gap-3 px-6 py-4">
           <p className="mr-auto text-sm text-[var(--color-text)]" aria-live="polite">{assignmentSummaryText(summary)}</p>
           <Button variant="secondary" onClick={requestClose} disabled={pending}>Cancelar</Button>
           <Button onClick={save} loading={pending}>Guardar asignación</Button>

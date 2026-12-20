@@ -61,7 +61,7 @@ export function formatUnit(unit: string): string {
 /**
  * «Equipo: …» bajo la línea de la OC impresa: el instrumento de un servicio (con su N° de
  * serie, que el proveedor necesita para identificarlo) o el equipo de flota de un repuesto
- * con la OT de mantención que lo originó («Equipo: KA-54 · UD-1187 · OT OT-PAC-0006»), igual
+ * con la OT de mantención que lo originó («Equipo: KA-54 · UD-1187 · OT-PAC-0006»), igual
  * que la ficha de la OC (`requestItemAssetLabel`). Lo usan la vista de impresión y el PDF.
  */
 export function formatItemAssetNote(requestItem: {

@@ -15,9 +15,10 @@ const PATH = "/admin/flota-catalogos/tipos-equipo"
 function input(formData: FormData) {
   return {
     name: formData.get("name"),
-    category: formData.get("category"),
-    defaultMeterType: formData.get("defaultMeterType"),
-    defaultPerformanceUnit: formData.get("defaultPerformanceUnit"),
+    // Un select sin elegir llega vacío: sin `|| undefined` el esquema diría «valor inválido» en vez de «Completa este campo».
+    category: formData.get("category") || undefined,
+    defaultMeterType: formData.get("defaultMeterType") || undefined,
+    defaultPerformanceUnit: formData.get("defaultPerformanceUnit") || undefined,
     description: formData.get("description") || undefined,
     sortOrder: formData.get("sortOrder") || 0,
   }

@@ -14,6 +14,11 @@ interface WorksiteSelectorProps {
   helper?: string
 }
 
+/** El código sólo se muestra cuando agrega algo: «Biodiversa BIODIVERSA» repetía el nombre. */
+function showsCode(ws: Worksite): boolean {
+  return ws.code.trim().toLowerCase() !== ws.name.trim().toLowerCase()
+}
+
 export function WorksiteSelector({
   worksites,
   selectedIds,
@@ -21,7 +26,7 @@ export function WorksiteSelector({
   onToggle,
   onSetPrimary,
   error,
-  title = "2. Faenas y alcance",
+  title = "3. Faenas y alcance",
   helper = "Selecciona dónde ejercerá el acceso. Define una faena principal cuando haya más de una.",
 }: WorksiteSelectorProps) {
   return (
@@ -48,11 +53,11 @@ export function WorksiteSelector({
                 onChange={() => onToggle(ws.id)}
                 // Nombre accesible explícito: la etiqueta visible pone el código
                 // sin paréntesis y aquí se anuncia "Faena Norte (FN-01)".
-                aria-label={`Seleccionar ${ws.name} (${ws.code})`}
+                aria-label={showsCode(ws) ? `Seleccionar ${ws.name} (${ws.code})` : `Seleccionar ${ws.name}`}
                 className="mr-1"
                 label={<span className="min-w-0 flex-1 truncate">
                   {ws.name}
-                  <span className="ml-1.5 font-mono text-xs text-[var(--color-text-subtle)]">{ws.code}</span>
+                  {showsCode(ws) && <span className="ml-1.5 font-mono text-xs text-[var(--color-text-subtle)]">{ws.code}</span>}
                 </span>}
               />
               {isChecked && (

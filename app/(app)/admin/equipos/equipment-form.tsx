@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { OptionSelect } from "@/components/ui/option-select"
 import { createServiceEquipment, updateServiceEquipment } from "./actions"
-import { KNOWN_EQUIPMENT_KINDS } from "./catalog-contract"
+import { equipmentKindLabel, type EquipmentKindOption } from "./catalog-contract"
 
 // `type` y no `interface` a propósito: `DataTable` es genérico sobre
 // `Record<string, unknown>` y TypeScript no acepta una `interface` contra esa
@@ -26,14 +26,19 @@ export type EquipmentForEdit = {
 }
 
 export function EquipmentForm({
-  open, onClose, editEquipment, worksites,
+  open, onClose, editEquipment, worksites, kindOptions,
 }: {
   open:           boolean
   onClose:        () => void
   editEquipment?: EquipmentForEdit | null
   worksites:      { id: string; name: string }[]
+  kindOptions:    EquipmentKindOption[]
 }) {
   const isEdit = !!editEquipment
+  // Un tipo guardado que ya no está entre los conocidos sigue siendo elegible: editar la ficha no debe borrarlo.
+  const kinds = editEquipment && !kindOptions.some((option) => option.value === editEquipment.kind)
+    ? [...kindOptions, { value: editEquipment.kind, label: equipmentKindLabel(editEquipment.kind) }]
+    : kindOptions
 
   return (
     <CatalogFormSheet
@@ -42,7 +47,7 @@ export function EquipmentForm({
       isEdit={isEdit}
       entityId={editEquipment?.id}
       title={isEdit ? "Editar equipo" : "Nuevo equipo"}
-      description={isEdit ? `Modificar ${editEquipment.code}` : "Registra un instrumento (monogás, alcotest, …)"}
+      description={isEdit ? `${editEquipment.code} · ${editEquipment.name}` : "Registra un equipo de servicio: monogás, alcotest…"}
       create={createServiceEquipment}
       update={updateServiceEquipment}
       highlightSaved
@@ -57,17 +62,17 @@ export function EquipmentForm({
                 defaultValue={editEquipment?.code ?? ""} placeholder="MG-014"
                 error={!!state.fieldErrors?.code} />
             </Field>
-            {/* Texto libre con sugerencias y no un select cerrado: sumar una
-                familia de equipos es un dato nuevo, no una migración. */}
-            <Field label="Tipo" htmlFor="eq-kind" required
-              helper="Sin espacios ni tildes (monogas, alcotest)."
-              error={state.fieldErrors?.kind?.[0]}>
-              <Input id="eq-kind" name="kind" autoComplete="off" list="equipment-kind-options"
-                defaultValue={editEquipment?.kind ?? ""} placeholder="monogas"
-                error={!!state.fieldErrors?.kind} />
-              <datalist id="equipment-kind-options">
-                {KNOWN_EQUIPMENT_KINDS.map((kind) => <option key={kind} value={kind} />)}
-              </datalist>
+            {/* Una lista: el tipo se cruza con el de los servicios del catálogo y
+                escribirlo («Monogás», «monogas») rompía ese cruce. */}
+            <Field label="Tipo" htmlFor="eq-kind" required error={state.fieldErrors?.kind?.[0]}>
+              <OptionSelect
+                id="eq-kind"
+                name="kind"
+                defaultValue={editEquipment?.kind ?? ""}
+                placeholder="Selecciona un tipo"
+                options={kinds}
+                error={!!state.fieldErrors?.kind}
+              />
             </Field>
           </div>
 

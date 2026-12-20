@@ -1,7 +1,7 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
-import { safeActionMessage } from "@/lib/action-error"
+import { actionErrorResult } from "@/lib/actions/action-error-result"
 import { can, requireAuth } from "@/lib/auth/can"
 import { serviceWorksiteScope } from "@/lib/auth/scope"
 import {
@@ -18,6 +18,8 @@ export interface ContainerActionState {
   ok: boolean
   message?: string
   data?: Record<string, unknown>
+  /** Un error por campo, todos a la vez (D2): el formulario los pinta bajo cada campo. */
+  fieldErrors?: Record<string, string[]>
 }
 
 /**
@@ -49,7 +51,12 @@ async function run(operation: (access: ContainerAccess) => Promise<unknown>): Pr
     revalidateContainerViews()
     return { ok: true, data: (result ?? undefined) as Record<string, unknown> | undefined }
   } catch (error) {
-    return { ok: false, message: safeActionMessage(error, "No se pudo completar la operación.") }
+    const result = actionErrorResult(error, "No se pudo completar la operación.")
+    // El código repetido es un error del campo Código, no un aviso suelto sobre el diálogo.
+    if (!result.fieldErrors && result.message.startsWith("Ya existe un contenedor con el código")) {
+      return { ...result, fieldErrors: { code: [result.message] } }
+    }
+    return result
   }
 }
 

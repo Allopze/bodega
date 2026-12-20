@@ -5,6 +5,7 @@ import { requirePermission } from "@/lib/auth/can"
 import { setCompanyProfile, setPdfMaxSizeMb } from "@/lib/services/system-settings"
 import { z } from "zod"
 import type { ActionState } from "@/lib/validation/masters"
+import { REQUIRED_FIELD_MESSAGE } from "@/lib/validation/zod-locale"
 
 const configSchema = z.object({
   pdfMaxSizeMb: z.coerce
@@ -53,10 +54,16 @@ export async function updateSystemSettings(
   }
 
   const parsed = configSchema.safeParse(raw)
-  if (!parsed.success) {
+  const fieldErrors: Record<string, string[]> = parsed.success
+    ? {}
+    : parsed.error.flatten().fieldErrors as Record<string, string[]>
+  // Vacío no es «cero»: sin esto el límite de PDF en blanco se leía como 0 y decía «Debe ser un valor positivo».
+  if (!String(raw.pdfMaxSizeMb ?? "").trim()) fieldErrors.pdfMaxSizeMb = [REQUIRED_FIELD_MESSAGE]
+  if (!parsed.success || Object.keys(fieldErrors).length > 0) {
     return {
       ok: false,
-      fieldErrors: parsed.error.flatten().fieldErrors as Record<string, string[]>,
+      message: "Revisa los campos marcados",
+      fieldErrors,
     }
   }
 

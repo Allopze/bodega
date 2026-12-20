@@ -289,6 +289,13 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   spare_parts_catalog_export: "Exportación de catálogo de repuestos",
   storage_orphan_sweep: "Barrido de archivos huérfanos",
   runtime_identity: "Identidad de ejecución",
+  // Historial de Riesgos y requisitos legales: la clave es `risk_legal:<dominio>[:<submódulo>]`.
+  "risk_legal:risk": "Riesgos (historial)",
+  "risk_legal:risk:miper": "MIPER",
+  "risk_legal:risk:matrix": "Matriz de riesgo (MIPER)",
+  "risk_legal:legal": "Requisitos legales",
+  "risk_legal:pdtp_coverage": "Cobertura PDTP de requisitos legales",
+  "risk_legal:import": "Importación de riesgos y requisitos",
 }
 
 /** Slugs técnicos que no se muestran tal cual aunque no estén en el mapa. */

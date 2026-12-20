@@ -4,6 +4,7 @@ import { and, count, desc, eq, gte, ilike, lt, or, type SQL } from "drizzle-orm"
 import { db } from "@/db"
 import { auditLog } from "@/db/schema"
 import { requirePermission } from "@/lib/auth/can"
+import { countOf } from "@/lib/utils"
 import { PageHeader } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { ServerPagination } from "@/components/ui/server-pagination"
@@ -67,10 +68,10 @@ export default async function AuditoriaPage({ searchParams }: { searchParams: Pr
   const users = new Set(entries.flatMap((e) => e.userEmail ? [e.userEmail] : [])).size
   const entities = new Set(entries.map((e) => e.entityType)).size
   const description = entityId
-    ? `${total} ${total === 1 ? "evento" : "eventos"} del registro ${entityId}`
+    ? `${countOf(total, "evento")} del registro ${entityId}`
     : total === 0
       ? "Historial de acciones y cambios de estado del sistema."
-      : `${total} ${total === 1 ? "evento" : "eventos"} en total · esta página: ${actions} acciones · ${users} usuarios · ${entities} entidades`
+      : `${countOf(total, "evento")} en total · esta página: ${countOf(actions, "acción", "acciones")} · ${countOf(users, "usuario")} · ${countOf(entities, "entidad")}`
   return (
     <PageContainer>
       <PageHeader

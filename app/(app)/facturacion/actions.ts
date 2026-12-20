@@ -41,6 +41,8 @@ import type { BillingProviderId } from "@/db/schema"
 export interface ActionResult {
   ok: boolean
   message: string
+  /** Error de cada campo del formulario (clave = `name` del input), para pintarlo bajo el campo. */
+  fieldErrors?: Record<string, string[]>
 }
 
 /* ── Sincronización manual ───────────────────────────────────────────────── */
@@ -594,8 +596,8 @@ const contractSchema = z.object({
   id: z.string().optional(),
   // Vacío = se genera solo (CTR-AAAA-NNNN) al crear.
   code: z.string().trim().max(40).optional(),
-  clientId: z.string().min(1, "Selecciona un cliente"),
-  name: z.string().min(2, "El nombre es obligatorio"),
+  clientId: z.string().min(1, "Selecciona un mandante"),
+  name: z.string().trim().min(2, "El nombre es obligatorio"),
   worksiteId: z.string().min(1).nullable().optional(),
   costCenterId: z.string().min(1).nullable().optional(),
   clientPoNumber: z.string().max(120).nullable().optional(),
@@ -616,7 +618,12 @@ export async function saveContractAction(input: unknown): Promise<ActionResult> 
 
   const parsed = contractSchema.safeParse(input)
   if (!parsed.success) {
-    return { ok: false, message: parsed.error.issues[0]?.message ?? "Datos inválidos" }
+    // `fieldErrors`: el formulario va con `noValidate` y pinta cada error bajo su campo (nombre, mandante).
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Datos inválidos",
+      fieldErrors: parsed.error.flatten().fieldErrors as Record<string, string[]>,
+    }
   }
   const data = parsed.data
   const providedCode = data.code?.trim().toUpperCase() ?? ""
@@ -625,7 +632,8 @@ export async function saveContractAction(input: unknown): Promise<ActionResult> 
   if (!providedCode && data.id) return { ok: false, message: "El código es obligatorio" }
 
   if (data.startDate && data.endDate && data.startDate > data.endDate) {
-    return { ok: false, message: "La fecha de término no puede ser anterior al inicio" }
+    const message = "La fecha de término no puede ser anterior al inicio"
+    return { ok: false, message, fieldErrors: { endDate: [message] } }
   }
 
   try {

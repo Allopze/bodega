@@ -25,10 +25,10 @@ export function OwnerForm({ open, onClose, editRow }: OwnerFormProps) {
       onClose={onClose}
       isEdit={isEdit}
       entityId={editRow?.id}
-      title={isEdit ? "Editar empresa propietaria" : "Nueva empresa propietaria"}
+      title={isEdit ? "Editar empresa" : "Nueva empresa"}
       description={isEdit
-        ? "Corrige el nombre o el tipo. Los equipos de esta empresa la conservan y no cambian de faena."
-        : "Agrega una empresa dueña de equipos. El nombre no puede repetirse, aunque cambien mayúsculas o tildes."}
+        ? `${editRow.name}. Los equipos de esta empresa la conservan y no cambian de faena.`
+        : "Empresa dueña de equipos. El nombre no puede repetirse, aunque cambien mayúsculas o tildes."}
       create={createFleetOwnerCatalogAction}
       update={updateFleetOwnerCatalogAction}
       highlightSaved
@@ -43,19 +43,20 @@ export function OwnerForm({ open, onClose, editRow }: OwnerFormProps) {
               name="name"
               defaultValue={editRow?.name ?? ""}
               maxLength={FLEET_OWNER_NAME_MAX_LENGTH}
+              aria-required="true"
               error={!!state.fieldErrors?.name}
-              placeholder="ASIR"
+              placeholder="Razón social de la empresa"
             />
           </Field>
           <Field
             label="Tipo"
             htmlFor="fleet-owner-kind"
             required
-            hint="Propia: Chome. Relacionada: ASIR, Servimar. Financiera: banco o leasing. Tercero: cualquier otra."
+            hint="Propia: Chome. Relacionada: otra empresa del mismo grupo. Financiera: banco o leasing. Tercero: cualquier otra."
             error={state.fieldErrors?.kind?.[0]}
           >
-            <Select name="kind" defaultValue={editRow?.kind ?? "tercero"}>
-              <SelectTrigger id="fleet-owner-kind" className="h-9 w-full">
+            <Select name="kind" defaultValue={editRow?.kind}>
+              <SelectTrigger id="fleet-owner-kind" className="h-9 w-full" aria-required="true" error={!!state.fieldErrors?.kind}>
                 <SelectValue placeholder="Selecciona un tipo" />
               </SelectTrigger>
               <SelectContent>

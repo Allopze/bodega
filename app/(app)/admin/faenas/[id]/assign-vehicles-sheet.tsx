@@ -101,7 +101,7 @@ function AssignForm({ onClose, contractId: initialContractId, contracts, vehicle
   const submitLabel = chosen.length === 0 ? "Asignar" : `Asignar ${chosen.length} ${chosen.length === 1 ? "equipo" : "equipos"}`
 
   return (
-    <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+    <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col">
       <SheetHeader>
         <div>
           <SheetTitle>Asignar equipos</SheetTitle>

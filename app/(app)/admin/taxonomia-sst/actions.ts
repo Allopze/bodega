@@ -4,7 +4,9 @@ import { revalidatePath } from "next/cache"
 import { db } from "@/db"
 import { recordAudit } from "@/lib/audit"
 import { requirePermission } from "@/lib/auth/can"
+import { isUniqueViolation, safeActionMessage } from "@/lib/action-error"
 import {
+  listDocumentCategories,
   seedDefaultCategories,
   setDocumentCategoryActive,
   setDocumentTypeActive,
@@ -12,7 +14,9 @@ import {
   upsertDocumentType,
 } from "@/lib/services/prevention-documents/taxonomy"
 import type { ActionState } from "@/lib/validation/masters"
+import { SST_DOCUMENT_CONFIDENTIALITIES } from "@/lib/validation/prevention-module/sst-documents"
 import { replacePdtpAccreditationBindings } from "@/lib/services/pdtp/accreditation-bindings"
+import { CATEGORY_CODE_FORMAT, CATEGORY_CODE_FORMAT_MESSAGE } from "./labels"
 
 const REVALIDATE = "/admin/taxonomia-sst"
 
@@ -31,6 +35,19 @@ function readFormBool(form: FormData, key: string, fallback: boolean): boolean {
   const raw = form.get(key)
   if (raw === null) return fallback
   return raw === "on" || raw === "true" || raw === "1"
+}
+
+type FieldErrors = Record<string, string[]>
+
+/**
+ * Número entero opcional del formulario. Vacío es válido (`value` undefined);
+ * un texto que no es un entero marca `invalid`, y el llamador decide el mensaje.
+ */
+function readOptionalInteger(form: FormData, key: string): { value?: number; invalid: boolean } {
+  const raw = (form.get(key) as string | null)?.trim()
+  if (!raw) return { invalid: false }
+  const n = Number(raw)
+  return Number.isInteger(n) ? { value: n, invalid: false } : { invalid: true }
 }
 
 /**
@@ -74,9 +91,28 @@ export async function saveDocumentCategoryAction(_prev: ActionState, formData: F
   const slug = (formData.get("slug") as string | null)?.trim() ?? ""
   const name = (formData.get("name") as string | null)?.trim() ?? ""
   const description = (formData.get("description") as string | null)?.trim() || undefined
+  const isNew = formData.get("isNew") === "true"
 
-  if (!slug) return { ok: false, fieldErrors: { slug: ["Ingresa el slug"] } }
-  if (!name) return { ok: false, fieldErrors: { name: ["Ingresa el nombre"] } }
+  // Todos los errores a la vez: quien corrige no debe descubrirlos de a uno.
+  const fieldErrors: FieldErrors = {}
+  if (!name) fieldErrors.name = ["Ingresa el nombre de la categoría"]
+  else if (name.length > 120) fieldErrors.name = ["El nombre admite hasta 120 caracteres"]
+  if (!slug) fieldErrors.slug = ["Ingresa el código de la categoría"]
+  else if (slug.length > 60) fieldErrors.slug = ["El código admite hasta 60 caracteres"]
+  else if (!CATEGORY_CODE_FORMAT.test(slug)) fieldErrors.slug = [CATEGORY_CODE_FORMAT_MESSAGE]
+  if (description && description.length > 500) fieldErrors.description = ["La descripción admite hasta 500 caracteres"]
+  const sortOrderRaw = (formData.get("sortOrder") as string | null)?.trim()
+  if (sortOrderRaw && !Number.isInteger(Number(sortOrderRaw))) fieldErrors.sortOrder = ["Ingresa un número entero"]
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors }
+
+  // Crear con un código que ya existe reescribiría esa categoría en silencio
+  // (el alta es un upsert por código): se avisa en el campo.
+  if (isNew) {
+    const existing = await listDocumentCategories(false)
+    if (existing.some((category) => category.slug === slug)) {
+      return { ok: false, fieldErrors: { slug: ["Ya existe una categoría con este código. Cámbialo para crear una nueva."] } }
+    }
+  }
 
   try {
     const row = await upsertDocumentCategory({
@@ -100,7 +136,7 @@ export async function saveDocumentCategoryAction(_prev: ActionState, formData: F
     revalidatePath(REVALIDATE)
     return { ok: true, message: `Categoría ${row.name} guardada` }
   } catch (err) {
-    return { ok: false, message: (err as Error).message }
+    return errorState(safeActionMessage(err, "No se pudo guardar la categoría"))
   }
 }
 
@@ -117,16 +153,31 @@ export async function saveDocumentTypeAction(_prev: ActionState, formData: FormD
   const name = (formData.get("name") as string | null)?.trim() ?? ""
   const id = (formData.get("id") as string | null)?.trim() || undefined
   const defaultConfidentiality = (formData.get("defaultConfidentiality") as string | null || "publico_interno").trim()
-  const validityRaw = (formData.get("defaultValidityMonths") as string | null)?.trim()
-  const defaultValidityMonths = validityRaw ? Number(validityRaw) : undefined
+  const validity = readOptionalInteger(formData, "defaultValidityMonths")
+  const defaultValidityMonths = validity.value
   // Vacío apaga la entrega a la dotación; el campo siempre viaja en el form.
-  const distributionRaw = (formData.get("distributionDueDays") as string | null)?.trim()
-  const distributionDueDays = distributionRaw ? Number(distributionRaw) : null
+  const distribution = readOptionalInteger(formData, "distributionDueDays")
+  const distributionDueDays = distribution.value ?? null
   const description = (formData.get("description") as string | null)?.trim() || undefined
 
-  if (!categorySlug) return { ok: false, fieldErrors: { categorySlug: ["Selecciona una categoría"] } }
-  if (!code) return { ok: false, fieldErrors: { code: ["Ingresa el código"] } }
-  if (!name) return { ok: false, fieldErrors: { name: ["Ingresa el nombre"] } }
+  // Todos los errores a la vez: quien corrige no debe descubrirlos de a uno.
+  const fieldErrors: FieldErrors = {}
+  if (!categorySlug) fieldErrors.categorySlug = ["Selecciona una categoría"]
+  if (!name) fieldErrors.name = ["Ingresa el nombre del tipo de documento"]
+  else if (name.length > 160) fieldErrors.name = ["El nombre admite hasta 160 caracteres"]
+  if (!code) fieldErrors.code = ["Ingresa el código del tipo de documento"]
+  else if (code.length > 40) fieldErrors.code = ["El código admite hasta 40 caracteres"]
+  if (description && description.length > 500) fieldErrors.description = ["La descripción admite hasta 500 caracteres"]
+  if (!(SST_DOCUMENT_CONFIDENTIALITIES as readonly string[]).includes(defaultConfidentiality)) {
+    fieldErrors.defaultConfidentiality = ["Elige una confidencialidad de la lista"]
+  }
+  if (validity.invalid || (defaultValidityMonths !== undefined && (defaultValidityMonths < 1 || defaultValidityMonths > 600))) {
+    fieldErrors.defaultValidityMonths = ["Ingresa una cantidad entera de meses, entre 1 y 600"]
+  }
+  if (distribution.invalid || (distribution.value !== undefined && (distribution.value < 1 || distribution.value > 365))) {
+    fieldErrors.distributionDueDays = ["Ingresa un plazo entero de días, entre 1 y 365"]
+  }
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors }
 
   try {
     const row = await db.transaction(async (tx) => {
@@ -163,7 +214,10 @@ export async function saveDocumentTypeAction(_prev: ActionState, formData: FormD
     revalidatePath(REVALIDATE)
     return { ok: true, message: `Tipo ${row.name} guardado` }
   } catch (err) {
-    return { ok: false, message: (err as Error).message }
+    if (isUniqueViolation(err, "sst_document_types_category_code_unique")) {
+      return { ok: false, fieldErrors: { code: ["Ya existe un tipo con este código en la categoría."] } }
+    }
+    return errorState(safeActionMessage(err, "No se pudo guardar el tipo de documento"))
   }
 }
 
@@ -177,7 +231,7 @@ export async function setDocumentCategoryStatusAction(_prev: ActionState, formDa
 
   const slug = (formData.get("slug") as string | null)?.trim()
   const activate = formData.get("activate") === "true"
-  if (!slug) return errorState("Slug requerido")
+  if (!slug) return errorState("Falta la categoría")
 
   try {
     const { row, previousIsActive } = await setDocumentCategoryActive(slug, activate)
@@ -193,7 +247,7 @@ export async function setDocumentCategoryStatusAction(_prev: ActionState, formDa
     revalidatePath(REVALIDATE)
     return { ok: true, message: activate ? `Categoría ${row.name} activada` : `Categoría ${row.name} desactivada` }
   } catch (err) {
-    return { ok: false, message: (err as Error).message }
+    return errorState(safeActionMessage(err, "No se pudo cambiar el estado de la categoría"))
   }
 }
 
@@ -207,7 +261,7 @@ export async function setDocumentTypeStatusAction(_prev: ActionState, formData: 
 
   const id = (formData.get("id") as string | null)?.trim()
   const activate = formData.get("activate") === "true"
-  if (!id) return errorState("ID requerido")
+  if (!id) return errorState("Falta el tipo de documento")
 
   try {
     const { row, previousIsActive } = await setDocumentTypeActive(id, activate)
@@ -223,7 +277,7 @@ export async function setDocumentTypeStatusAction(_prev: ActionState, formData: 
     revalidatePath(REVALIDATE)
     return { ok: true, message: activate ? `Tipo ${row.name} activado` : `Tipo ${row.name} desactivado` }
   } catch (err) {
-    return { ok: false, message: (err as Error).message }
+    return errorState(safeActionMessage(err, "No se pudo cambiar el estado del tipo de documento"))
   }
 }
 
@@ -246,8 +300,8 @@ export async function seedDefaultDocumentCategoriesAction(_prev: ActionState): P
       newState:   { seeded: true },
     })
     revalidatePath(REVALIDATE)
-    return { ok: true, message: "Categorías predeterminadas insertadas/actualizadas" }
+    return { ok: true, message: "Taxonomía sugerida cargada" }
   } catch (err) {
-    return { ok: false, message: (err as Error).message }
+    return errorState(safeActionMessage(err, "No se pudo cargar la taxonomía sugerida"))
   }
 }

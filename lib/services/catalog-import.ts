@@ -60,12 +60,12 @@ export async function parseCatalogWorkbook(buffer: Buffer): Promise<CatalogImpor
     }
   }
   if (headers.length < 2) {
-    return { ok: false, rows: [], headers: [], sheetName: sheet.name, errors: ["El archivo no tiene suficientes columnas. Usa la plantilla del botón Exportar Excel."] }
+    return { ok: false, rows: [], headers: [], sheetName: sheet.name, errors: ["El archivo no tiene suficientes columnas. Usa la plantilla que se descarga desde el panel de importación."] }
   }
   if (!headers.includes(REQUIRED_HEADER)) {
     return {
       ok: false, rows: [], headers, sheetName: sheet.name,
-      errors: [`Falta la columna "${REQUIRED_HEADER}". El archivo tiene: ${headers.join(", ")}. Usa la plantilla del botón Exportar Excel.`],
+      errors: [`Falta la columna "${REQUIRED_HEADER}". El archivo tiene: ${headers.join(", ")}. Usa la plantilla que se descarga desde el panel de importación.`],
     }
   }
 

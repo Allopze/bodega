@@ -91,9 +91,9 @@ export async function saveTalanaSettingsAction(_prev: ActionState, formData: For
       if (err.code === "SETTINGS_KEYRING_REQUIRED") {
         return {
           ok: false,
-          message: "Este servidor no tiene el llavero de cifrado configurado, así que no puede guardar el token y " +
-            "no se guardó nada. Configura DTE_SETTINGS_KEYRING y DTE_SETTINGS_ACTIVE_KEY_ID, o deja el token en el " +
-            ".env. Para cambiar sólo el modo, deja el campo del token vacío.",
+          message: "Este servidor no tiene configurada la clave de cifrado, así que no puede guardar la clave de acceso y " +
+            "no se guardó nada. Pide a TI que la configure, o deja la clave de acceso en el servidor. " +
+            "Para cambiar sólo el modo, deja el campo de la clave vacío.",
         }
       }
       return { ok: false, message: "No se puede escribir un token nuevo y borrar el guardado a la vez." }

@@ -138,6 +138,48 @@ describe("updateEppFamilyAction", () => {
     expect(result.ok).toBe(false)
     expect(result.fieldErrors?.lifespanMonths).toBeDefined()
   })
+
+  describe("Tipo (zona del cuerpo) en «Editar familia»", () => {
+    it("clasifica la familia con el tipo elegido en la misma hoja", async () => {
+      const familyId = await seedFamily("Casco con barbiquejo")
+      const eppTypeId = nanoid()
+      await inMemoryDb.insert(schema.eppTypes).values({ id: eppTypeId, code: `cabeza-ed-${nanoid(4)}`, label: "Cabeza" })
+
+      const result = await updateEppFamilyAction({ ok: false }, form({
+        id: familyId, canonicalName: "Casco con barbiquejo", categoryId, eppTypeId,
+      }))
+
+      expect(result.ok).toBe(true)
+      const [family] = await inMemoryDb.select().from(schema.eppProductFamilies).where(eq(schema.eppProductFamilies.id, familyId))
+      expect(family!.eppTypeId).toBe(eppTypeId)
+    })
+
+    it("sin tipo en el formulario no toca el que la familia ya tenía", async () => {
+      const familyId = await seedFamily("Guante con tipo previo")
+      const eppTypeId = nanoid()
+      await inMemoryDb.insert(schema.eppTypes).values({ id: eppTypeId, code: `manos-ed-${nanoid(4)}`, label: "Manos" })
+      await inMemoryDb.update(schema.eppProductFamilies).set({ eppTypeId }).where(eq(schema.eppProductFamilies.id, familyId))
+
+      const result = await updateEppFamilyAction({ ok: false }, form({
+        id: familyId, canonicalName: "Guante con tipo previo", categoryId, eppTypeId: "",
+      }))
+
+      expect(result.ok).toBe(true)
+      const [family] = await inMemoryDb.select().from(schema.eppProductFamilies).where(eq(schema.eppProductFamilies.id, familyId))
+      expect(family!.eppTypeId).toBe(eppTypeId)
+    })
+
+    it("rechaza un tipo que no existe con un error en el campo Tipo", async () => {
+      const familyId = await seedFamily("Careta de soldador")
+
+      const result = await updateEppFamilyAction({ ok: false }, form({
+        id: familyId, canonicalName: "Careta de soldador", categoryId, eppTypeId: "no-existe",
+      }))
+
+      expect(result.ok).toBe(false)
+      expect(result.fieldErrors?.eppTypeId?.[0]).toContain("no existe")
+    })
+  })
 })
 
 describe("mergeEppFamiliesAction", () => {

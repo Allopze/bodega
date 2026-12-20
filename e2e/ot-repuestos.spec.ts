@@ -116,7 +116,7 @@ test.describe("OT · repuestos pedidos", () => {
     await page.waitForLoadState("networkidle").catch(() => undefined)
 
     // Precargado: el aviso nombra la OT y el equipo, y el combobox trae el vehículo.
-    await expect(textoVisible(page, new RegExp(`Repuestos para la OT ${folio}`))).toBeVisible()
+    await expect(textoVisible(page, new RegExp(`Repuestos para la ${folio}`))).toBeVisible()
     await expect(page.getByRole("combobox", { name: "Equipo de flota" })).toHaveValue(new RegExp(equipo.plate))
 
     await page.getByPlaceholder("Describe el ítem requerido...").fill(REPUESTO)

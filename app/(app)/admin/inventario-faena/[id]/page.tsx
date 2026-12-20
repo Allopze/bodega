@@ -5,7 +5,7 @@ import { ArrowRight, ClipboardText, ListChecks, TruckTrailer } from "@phosphor-i
 import { can, canAny, requireAuth } from "@/lib/auth/can"
 import { serviceWorksiteScope } from "@/lib/auth/scope"
 import { getEmergencyResourceDetail } from "@/lib/services/worksite-inventory"
-import { formatCLP, formatDate, formatDateTime, todayInChile } from "@/lib/utils"
+import { formatCLP, formatDate, formatDateTime, pluralize, todayInChile } from "@/lib/utils"
 import { EMERGENCY_RESOURCE_STATUS_LABELS, emergencyResourceStatusVariant } from "@/lib/prevention/emergency"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
@@ -37,12 +37,6 @@ const EVENT_TONE: Record<string, { dot: string; ring: string; label: string }> =
   service_completed: { dot: "bg-[var(--color-success-ink)]", ring: "ring-[var(--color-success-ink)]/30", label: "Recarga" },
   reassigned: { dot: "bg-[var(--color-primary)]", ring: "ring-[var(--color-primary)]/30", label: "Asignación" },
   retired: { dot: "bg-[var(--color-danger-ink)]", ring: "ring-[var(--color-danger-ink)]/30", label: "Baja" },
-}
-
-const STATUS_SECTION_CLASS: Record<string, string> = {
-  operational: "border-t-[var(--color-success)]",
-  needs_maintenance: "border-t-[var(--color-warning)]",
-  out_of_service: "border-t-[var(--color-danger)]",
 }
 
 type TimelineItem = {
@@ -111,7 +105,7 @@ export default async function EmergencyResourceDetailPage({ params }: Props) {
       key: `inspection-${inspection.id}`,
       at: inspection.reviewedAt ?? inspection.executedAt ?? "",
       title: `Inspección ${inspection.code}`,
-      detail: `${inspection.status}${inspection.compliancePercent === null ? "" : ` · ${inspection.compliancePercent}%`}${inspection.nonConformingCount ? ` · ${inspection.nonConformingCount} no conforme(s)` : ""}`,
+      detail: `${inspection.status}${inspection.compliancePercent === null ? "" : ` · ${inspection.compliancePercent}%`}${inspection.nonConformingCount ? ` · ${inspection.nonConformingCount} ${pluralize(inspection.nonConformingCount, "no conforme", "no conformes")}` : ""}`,
       href: `/prevencion/inspecciones/${inspection.id}`,
       tone: { dot: "bg-[var(--color-primary)]", ring: "ring-[var(--color-primary)]/30", label: "Inspección" },
     })),
@@ -136,23 +130,22 @@ export default async function EmergencyResourceDetailPage({ params }: Props) {
         as="section"
         variant="floating"
         aria-labelledby="resource-status-heading"
-        className={`border-t-4 p-5 ${STATUS_SECTION_CLASS[resource.status] ?? "border-t-[var(--color-border)]"}`}
+        className="p-5"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p id="resource-status-heading" className="text-eyebrow">Estado actual</p>
-            <h2 className="mt-1 text-lg font-semibold text-[var(--color-text)]">{resource.name}</h2>
+            <h2 id="resource-status-heading" className="text-lg font-semibold text-[var(--color-text)]">{resource.name}</h2>
           </div>
           <MetaBadge meta={{ label: `${EMERGENCY_RESOURCE_STATUS_LABELS[resource.status] ?? resource.status}`, variant: emergencyResourceStatusVariant(resource.status) }} dot />
         </div>
         <dl className="mt-5 grid gap-x-6 gap-y-4 sm:grid-cols-2">
           <div>
             <dt className="text-xs text-[var(--color-text-subtle)]">Código de activo</dt>
-            <dd className="font-medium text-[var(--color-text)]">{resource.assetCode ?? "Por clasificar"}</dd>
+            <dd className={resource.assetCode ? "font-medium text-[var(--color-text)]" : "text-[var(--color-text-subtle)]"}>{resource.assetCode ?? "Por clasificar"}</dd>
           </div>
           <div>
             <dt className="text-xs text-[var(--color-text-subtle)]">Especificación técnica</dt>
-            <dd className="font-medium text-[var(--color-text)]">
+            <dd className={detail.technicalType ? "font-medium text-[var(--color-text)]" : "text-[var(--color-text-subtle)]"}>
               {detail.technicalType?.canonicalName ?? "Por clasificar"}
               {detail.technicalType?.agent && detail.technicalType.capacity
                 ? <span className="block text-xs font-normal text-[var(--color-text-subtle)]">{detail.technicalType.agent} · {detail.technicalType.capacity} {detail.technicalType.capacityUnit ?? ""}</span>
@@ -177,14 +170,11 @@ export default async function EmergencyResourceDetailPage({ params }: Props) {
               {inspectionHint && <span className={`ml-2 text-xs font-medium ${DUE_HINT_CLASS[inspectionHint.tone]}`}>{inspectionHint.text}</span>}
             </dd>
           </div>
-          <div>
-            <dt className="text-xs text-[var(--color-text-subtle)]">Versión del registro</dt>
-            <dd className="tabular-nums text-[var(--color-text)]">{resource.version}</dd>
-          </div>
         </dl>
         {!resource.typeId ? (
           <p role="status" className="mt-4 rounded-lg border border-[var(--color-warning)] bg-[var(--color-warning-tint)] p-3 text-xs text-[var(--color-warning-ink)]">
-            Esta ficha no tiene especificación técnica. Clasifícala en el catálogo de tipos para habilitar la solicitud de recarga y la cobertura automática del punto.
+            Esta ficha no tiene especificación técnica, así que no se puede pedir su recarga ni cubrir un punto con ella. Se completa importando el inventario de la faena desde{" "}
+            <Link href="/admin/inventario-faena" className="font-medium underline">Inventario de faena</Link>.
           </p>
         ) : null}
       </Card>
@@ -271,7 +261,7 @@ export default async function EmergencyResourceDetailPage({ params }: Props) {
     {resource.status === "out_of_service" ? (
       <p role="status" className="mt-4 flex items-start gap-2 rounded-lg border border-[var(--color-danger)] bg-[var(--color-danger-tint)] p-3 text-sm text-[var(--color-danger-ink)]">
         <TruckTrailer size={16} aria-hidden className="mt-0.5 shrink-0" />
-        Activo fuera de servicio: la solicitud de recarga no está disponible. Reclasifícalo desde Inventario cuando vuelva a estar operativo.
+        Activo fuera de servicio: no se puede pedir su recarga. Cuando vuelva a estar operativo, actualiza su estado desde Inventario de faena.
       </p>
     ) : null}
   </PageContainer>

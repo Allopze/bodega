@@ -14,11 +14,14 @@ import { TaxForm, type TaxCardView, type TaxGroupView } from "./tax-form"
 
 export const metadata: Metadata = { title: "Impuestos" }
 
+/** La nota con que la migración sembró las vigencias iniciales: es del sistema, no explica ningún cambio. */
+const SEEDED_NOTE = "Migrado desde system_settings"
+
 function toVersionView(row: RateVersionRow) {
   return {
     effectiveFrom: row.effectiveFrom,
     value: row.value,
-    note: row.note,
+    note: row.note === SEEDED_NOTE ? null : row.note,
     createdByEmail: row.createdByEmail,
   }
 }
@@ -72,13 +75,14 @@ export default async function ImpuestosPage() {
   ]
 
   return (
-    <PageContainer width="form">
+    <PageContainer>
       <PageHeader
         title="Impuestos"
-        description="Tasas de IVA e IEC con su fecha de vigencia. Los documentos ya emitidos conservan la tasa con la que se calcularon; los nuevos usan la vigente en su fecha."
+        description="Tasas de IVA e IEC con su fecha de vigencia."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },
+          { label: "Parámetros de negocio" },
           { label: "Impuestos" },
         ]}
       />

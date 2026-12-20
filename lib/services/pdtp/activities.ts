@@ -71,8 +71,12 @@ async function validateCapabilitySubjectConfiguration(
   if (codes.some((code) => !WORKER_CAPABILITY_CODE_PATTERN.test(code))) {
     throw new Error("La configuración contiene un código de capacidad inválido.")
   }
-  const existing = await client.select({ code: workerCapabilities.code }).from(workerCapabilities)
+  const named = client.select({ code: workerCapabilities.code }).from(workerCapabilities)
     .where(and(inArray(workerCapabilities.code, [...codes]), eq(workerCapabilities.isActive, true)))
+  // D4: dentro de una transacción las capacidades nombradas se toman FOR SHARE hasta que confirme. `updateWorkerCapability`
+  // las toma FOR UPDATE antes de contar su uso, así que no les puede cambiar el código entre esta validación y el
+  // guardado de la actividad. Con `db` suelto no hay transacción que sostenga el bloqueo: lectura simple.
+  const existing = client === db ? await named : await named.for("share")
   if (existing.length !== codes.length) {
     throw new Error("Una o más capacidades del padrón no existen o están inactivas.")
   }
@@ -643,6 +647,12 @@ export async function updatePdtpActivity(input: PdtpActivityUpdateInput, userId:
       .from(pdtpActivities).where(eq(pdtpActivities.id, activity.id)).limit(1)
     if (!lockedActivity || lockedActivity.status === "retired" || lockedActivity.updatedAt !== activity.updatedAt) {
       throw new Error("La actividad cambió en otra sesión mientras la editabas. Recarga y vuelve a intentarlo.")
+    }
+    // D4: la validación de arriba corre con `db` suelto y no sostiene ningún bloqueo. Dentro de la transacción
+    // las capacidades nombradas se toman FOR SHARE hasta confirmar: nadie les cambia el código entre la
+    // validación y el guardado (`updateWorkerCapability` las toma FOR UPDATE).
+    if (input.subjectSource !== undefined || input.subjectCapabilityCodes !== undefined) {
+      await validateCapabilitySubjectConfiguration(nextSubjectSource, nextSubjectCapabilityCodes, tx)
     }
     const { currentCells, currentSource, scheduleDiff } = await writePdtpActivitySchedule(tx, {
       activityId: input.activityId,

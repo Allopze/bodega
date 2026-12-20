@@ -68,9 +68,9 @@ export function WorkerForm({ open, onClose, editWorker, worksites, sizeFamilies,
     return (family ? codesByFamily.get(family) : undefined) ?? []
   }
   const isEdit = !!editWorker
-  const defaultPositionId = editWorker?.positionId
-    ?? positions.find((position) => position.code === "SIN-CLASIFICAR")?.id
-    ?? ""
+  // Sin cargo preseleccionado: el cargo es obligatorio y hay que elegirlo, también «Sin clasificar» si de
+  // verdad no se sabe. Antes el formulario lo dejaba en «Sin clasificar» y nadie decidía nada.
+  const defaultPositionId = editWorker?.positionId ?? ""
   const [selectedPositionId, setSelectedPositionId] = useState(defaultPositionId)
   const [selectedWorksiteId, setSelectedWorksiteId] = useState(editWorker?.worksiteId ?? "")
   const [selectedSex, setSelectedSex] = useState(editWorker?.sex ?? "")
@@ -98,7 +98,7 @@ export function WorkerForm({ open, onClose, editWorker, worksites, sizeFamilies,
       title={isEdit ? "Editar trabajador" : "Nuevo trabajador"}
       description={
         isEdit
-          ? `Modificar ${editWorker.firstName} ${editWorker.lastName}`
+          ? `${editWorker.firstName} ${editWorker.lastName}${editWorker.rut ? ` · ${editWorker.rut}` : ""}`
           : "Registra un trabajador para asignación de EPP y entregas"
       }
       create={createWorker}
@@ -106,6 +106,8 @@ export function WorkerForm({ open, onClose, editWorker, worksites, sizeFamilies,
       highlightSaved
       submitLabel={isEdit ? "Guardar cambios" : "Crear trabajador"}
       successMessage={isEdit ? "Trabajador actualizado" : "Trabajador creado"}
+      // Cinco tallas en una fila sin hueco.
+      contentClassName="sm:max-w-2xl"
       hiddenFields={(
         <>
           {Object.entries(sizes).map(([key, value]) => (
@@ -125,8 +127,8 @@ export function WorkerForm({ open, onClose, editWorker, worksites, sizeFamilies,
             </Field>
           </div>
 
-          <Field label="RUT" htmlFor="wrk-rut" helper="Con o sin puntos y guion: 12.345.678-9, 12345678-9 o 123456789" error={state.fieldErrors?.rut?.[0]}>
-            <Input id="wrk-rut" name="rut" defaultValue={editWorker?.rut ?? ""} placeholder="12345678-9" error={!!state.fieldErrors?.rut} className="font-mono" />
+          <Field label="RUT" htmlFor="wrk-rut" helper="Con o sin puntos y guion." error={state.fieldErrors?.rut?.[0]}>
+            <Input id="wrk-rut" name="rut" defaultValue={editWorker?.rut ?? ""} placeholder="12.345.678-9" error={!!state.fieldErrors?.rut} className="font-mono" />
           </Field>
 
           <Field label="Sexo" htmlFor="wrk-sex" helper="Se usa en la desagregación por sexo de los indicadores de accidentabilidad." error={state.fieldErrors?.sex?.[0]}>
@@ -144,7 +146,7 @@ export function WorkerForm({ open, onClose, editWorker, worksites, sizeFamilies,
             </Select>
           </Field>
 
-          <Field label="Cargo" htmlFor="wrk-pos" required error={state.fieldErrors?.positionId?.[0]}>
+          <Field label="Cargo" htmlFor="wrk-pos" required error={state.fieldErrors?.positionId?.[0]} helper="Si aún no se sabe, elige «Sin clasificar»: quedará en la pestaña «Sin cargo».">
             <input type="hidden" name="positionId" value={selectedPositionId} />
             <Select value={selectedPositionId} onValueChange={setSelectedPositionId} searchable>
               <SelectTrigger id="wrk-pos" error={Boolean(state.fieldErrors?.positionId)}>
@@ -153,7 +155,7 @@ export function WorkerForm({ open, onClose, editWorker, worksites, sizeFamilies,
               <SelectContent>
                 {selectablePositions.map((position) => (
                   <SelectItem key={position.id} value={position.id}>
-                    {position.name} ({position.code}){position.isActive ? "" : " · Inactivo"}
+                    {position.name}{position.isActive ? "" : " · Inactivo"}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -186,7 +188,7 @@ export function WorkerForm({ open, onClose, editWorker, worksites, sizeFamilies,
 
           <div className="rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4">
             <p className="mb-3 text-eyebrow">Tallas EPP</p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5 max-sm:[&>*:last-child]:col-span-2">
               <SizeSelect label="Camisa/Polera" value={sizes.sizeTop} onChange={(v) => setSize("sizeTop", v)} presets={presetsFor("sizeTop")} id="wrk-sizeTop" />
               <SizeSelect label="Pantalón" value={sizes.sizeBottom} onChange={(v) => setSize("sizeBottom", v)} presets={presetsFor("sizeBottom")} id="wrk-sizeBottom" />
               <SizeSelect label="Calzado" value={sizes.sizeShoe} onChange={(v) => setSize("sizeShoe", v)} presets={presetsFor("sizeShoe")} id="wrk-sizeShoe" />
@@ -270,10 +272,10 @@ function SizeSelect({ label, value, onChange, presets, id }: { label: string; va
     <Field label={label} htmlFor={id}>
       <Select value={value || NONE} onValueChange={(v) => onChange(v === NONE ? "" : v)}>
         <SelectTrigger id={id} className="h-8 text-xs">
-          <SelectValue placeholder="—" />
+          <SelectValue placeholder="Sin talla" />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={NONE}>—</SelectItem>
+          <SelectItem value={NONE}>Sin talla</SelectItem>
           {options.map((size) => (
             <SelectItem key={size} value={size}>{size}</SelectItem>
           ))}

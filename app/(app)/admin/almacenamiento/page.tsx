@@ -37,10 +37,11 @@ export default async function AlmacenamientoPage() {
     <PageContainer>
       <PageHeader
         title="Almacenamiento de documentos"
-        description="Dónde se guardan los archivos de la biblioteca SST de Prevención y los documentos que genera la plataforma: el filesystem local o la carpeta compartida de Chome en Cloudreve."
+        description="Dónde se guardan los archivos de la biblioteca SST de Prevención y los documentos que genera la plataforma: el disco del servidor o la carpeta compartida de Chome en Cloudreve."
         breadcrumb={BREADCRUMBS}
       />
-      <div className="space-y-6">
+      {/* Dos tarjetas lado a lado desde `xl`: con una sola columna los campos medían ~1560 px. */}
+      <div className="grid items-start gap-6 xl:grid-cols-2">
         <CloudreveStorageForm status={status} />
         <GeneratedDocumentsCard
           settings={{

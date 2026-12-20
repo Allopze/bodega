@@ -120,7 +120,7 @@ export function TalanaSettingsDialog({ status }: { status: TalanaAdminStatus }) 
           </Button>
         </DialogTrigger>
         <DialogContent>
-          <form ref={formRef} action={formAction} onSubmit={handleSubmit} className="space-y-4">
+          <form ref={formRef} action={formAction} onSubmit={handleSubmit} noValidate className="space-y-4">
             <DialogHeader>
               <DialogTitle>Configurar la sincronización con Talana</DialogTitle>
               <DialogDescription>
@@ -130,13 +130,12 @@ export function TalanaSettingsDialog({ status }: { status: TalanaAdminStatus }) 
 
             {!status.canStoreSecrets && (
               <SettingsKeyringCallout>
-                El modo de sincronización sí se puede guardar; el token sigue saliendo del <code>.env</code>.
+                El modo de sincronización sí se puede guardar; el token sigue tomándose de la configuración del servidor.
               </SettingsKeyringCallout>
             )}
 
             <SecretSettingField
-
-            id="talana-api-token"
+              id="talana-api-token"
               name="apiToken"
               label="Token de la API"
               type="password"
@@ -201,7 +200,7 @@ export function TalanaSettingsDialog({ status }: { status: TalanaAdminStatus }) 
                 </Button>
               )}
               <Button type="submit" size="sm" disabled={pending}>
-                {pending ? "Guardando…" : "Guardar"}
+                {pending ? "Guardando…" : "Guardar cambios"}
               </Button>
             </DialogFooter>
           </form>
@@ -209,11 +208,10 @@ export function TalanaSettingsDialog({ status }: { status: TalanaAdminStatus }) 
       </Dialog>
 
       <ConfirmDialog
-
-      open={confirmApplyOpen}
+        open={confirmApplyOpen}
         onOpenChange={setConfirmApplyOpen}
         title="¿Pasar la sincronización a «Aplicar»?"
-        description="Con este modo la sincronización diaria modificará las fichas de los trabajadores en Chome: altas, bajas, cargos y jefes, según lo que diga Talana. Revisa antes la pestaña «Cambios de la corrida» de la última simulación."
+        description="Con este modo la sincronización diaria modificará las fichas de los trabajadores en Chome: altas, bajas, cargos y jefes, según lo que diga Talana. Revisa antes la pestaña «Cambios» de la última simulación."
         confirmLabel="Aplicar y guardar"
         cancelLabel="Cancelar"
         variant="warning"
@@ -221,11 +219,10 @@ export function TalanaSettingsDialog({ status }: { status: TalanaAdminStatus }) 
       />
 
       <ConfirmDialog
-
-      open={confirmClearOpen}
+        open={confirmClearOpen}
         onOpenChange={setConfirmClearOpen}
         title="¿Restaurar la configuración del servidor?"
-        description="Se borran el token y el modo guardados en la plataforma, y la sincronización vuelve a regirse por el .env del servidor. No cambia nada en Talana."
+        description="Se borran el token y el modo guardados en la plataforma, y la sincronización vuelve a regirse por la configuración del servidor. No cambia nada en Talana."
         confirmLabel="Restaurar"
         cancelLabel="Cancelar"
         onConfirm={handleClear}

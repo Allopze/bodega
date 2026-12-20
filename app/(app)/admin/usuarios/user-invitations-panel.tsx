@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button"
 import { CopyButton } from "@/components/ui/copy-button"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { formatDate } from "@/lib/utils"
+import { countOf, formatDate } from "@/lib/utils"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { cancelInvitation, resendInvitation } from "./actions/invitations"
 
@@ -144,7 +144,7 @@ export function UserInvitationsPanel({ invitations }: { invitations: InvitationR
                 {invitation.roleLabels.length > 3 && (
                   <span className="text-2xs font-medium text-[var(--color-text-subtle)]">+{invitation.roleLabels.length - 3} más</span>
                 )}
-                <span className="text-xs text-[var(--color-text-subtle)]">{invitation.worksiteCount} faena(s)</span>
+                <span className="text-xs text-[var(--color-text-subtle)]">{countOf(invitation.worksiteCount, "faena")}</span>
               </div>
               <p className="text-xs text-[var(--color-text-muted)]">
                 Enviada {formatDate(invitation.createdAt)} · Expira {formatDate(invitation.expiresAt)}

@@ -178,7 +178,7 @@ export function TransferDialog({ open, onOpenChange, candidates, worksites, wind
             {[fieldErrors.vehicleIds, message].filter(Boolean).join(" ")}
           </p>
         )}
-        <DialogFooter className="mt-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-6 py-4">
+        <DialogFooter sticky={false} className="mt-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-6 py-4">
           <p className="w-full text-sm sm:mr-auto sm:w-auto text-[var(--color-text)]" aria-live="polite">
             {transferSummaryText(chosen.length, destination?.name ?? null, effectiveDate)}
           </p>

@@ -20,7 +20,8 @@ export interface WorksiteContractVehicle {
 }
 
 export interface WorksiteContractView {
-  worksite: { id: string; name: string; code: string }
+  /** Código y ubicación para la cabecera de la ficha; `isActive: false` = faena cerrada. */
+  worksite: { id: string; name: string; code: string; region: string | null; commune: string | null; isActive: boolean }
   contracts: {
     id: string
     code: string
@@ -49,7 +50,10 @@ function byVehicleLabel(a: { code: string | null; plate: string | null }, b: { c
  * Devuelve `null` si la faena no existe.
  */
 export async function getWorksiteContractView(worksiteId: string, today: string = todayInChile()): Promise<WorksiteContractView | null> {
-  const [worksite] = await db.select({ id: worksites.id, name: worksites.name, code: worksites.code })
+  const [worksite] = await db.select({
+    id: worksites.id, name: worksites.name, code: worksites.code,
+    region: worksites.region, commune: worksites.commune, isActive: worksites.isActive,
+  })
     .from(worksites).where(eq(worksites.id, worksiteId)).limit(1)
   if (!worksite) return null
 

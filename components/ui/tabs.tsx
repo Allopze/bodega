@@ -3,6 +3,7 @@
 import * as React from "react"
 import * as TabsPrimitive from "@radix-ui/react-tabs"
 import { useActiveIndicator } from "@/lib/hooks/use-active-indicator"
+import { useScrollEdges } from "@/lib/hooks/use-scroll-edges"
 import { cn } from "@/lib/utils"
 
 const Tabs = TabsPrimitive.Root
@@ -10,8 +11,15 @@ const Tabs = TabsPrimitive.Root
 const TabsList = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.List>,
   React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>
->(({ className, children, onClick, onKeyDown, ...props }, forwardedRef) => {
+>(({ className, children, onClick, onKeyDown, style, ...props }, forwardedRef) => {
   const listRef = React.useRef<React.ElementRef<typeof TabsPrimitive.List>>(null)
+  // En angosto (390 px) la tira se desplaza: el borde difuminado dice que hay más pestañas, ya que la
+  // barra de desplazamiento va oculta. Sin desborde (escritorio) no hay máscara. Mismo patrón de `StageTabs`.
+  const { attach: attachScrollEdges, edges, style: scrollEdgesStyle } = useScrollEdges<HTMLDivElement>()
+  const setListNode = React.useCallback((node: React.ElementRef<typeof TabsPrimitive.List> | null) => {
+    listRef.current = node
+    attachScrollEdges(node)
+  }, [attachScrollEdges])
 
   React.useImperativeHandle(forwardedRef, () => listRef.current as React.ElementRef<typeof TabsPrimitive.List>, [])
 
@@ -60,7 +68,10 @@ const TabsList = React.forwardRef<
 
   return (
     <TabsPrimitive.List
-      ref={listRef}
+      ref={setListNode}
+      style={{ ...scrollEdgesStyle, ...style }}
+      data-scroll-start={edges.start || undefined}
+      data-scroll-end={edges.end || undefined}
       onClick={(event) => {
         onClick?.(event)
         scheduleActiveTabReveal()
@@ -72,6 +83,10 @@ const TabsList = React.forwardRef<
       className={cn(
         "relative inline-flex max-w-full items-center gap-1 overflow-x-auto p-1 rounded-[var(--radius)]",
         "bg-[var(--color-surface-2)]",
+        // Sin barra de desplazamiento: una barra gruesa bajo las pestañas se veía mal y la regla global
+        // (`* { scrollbar-width: thin }`, sin capa) le gana a una utilidad sin `!`. La tira sigue
+        // desplazándose con el dedo, el teclado y la rueda; el borde difuminado avisa que hay más.
+        "[scrollbar-width:none]! [&::-webkit-scrollbar]:hidden",
         // Con el indicador midiendo (`data-indicator-ready`), la pestaña activa suelta su fondo y su
         // sombra: los pone el indicador. Antes (servidor, sin hidratar) los conserva y no hay salto.
         "[&[data-indicator-ready]_[role=tab][data-state=active]]:bg-transparent",
@@ -99,7 +114,8 @@ const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      "relative inline-flex min-h-11 sm:min-h-0 items-center justify-center px-4 py-1.5",
+      // `shrink-0`: en una tira angosta la pestaña no se encoge ni parte su texto; la tira se desplaza.
+      "relative inline-flex min-h-11 shrink-0 sm:min-h-0 items-center justify-center px-4 py-1.5",
       "text-sm font-semibold text-[var(--color-text-muted)]",
       "rounded-[var(--radius)]",
       "transition-[color,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out)]",

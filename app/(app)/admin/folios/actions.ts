@@ -29,19 +29,26 @@ export async function correctCodeSequenceAction(_prev: ActionState, formData: Fo
   // emisor no usa.
   const expectedConfirmation = isContinuousCodePrefix(prefix) ? prefix : `${prefix}-${yearRaw}`
   const nextValueRaw = (formData.get("nextValue") as string | null)?.trim() ?? ""
-  if (!prefix) return errorState("Prefijo requerido")
+  if (!prefix) return errorState("Falta indicar la serie que se quiere corregir.")
   // Las series continuas (SOL, GDI) se guardan con año 0 —así la SEQUENCE es
   // única— y su corrección enviaba «0», que no tiene cuatro dígitos: la acción
   // rechazaba toda corrección de esas series (UIUX-72).
   const continuous = isContinuousCodePrefix(prefix)
-  if (!continuous && !/^\d{4}$/.test(yearRaw)) return errorState("El año debe tener 4 dígitos")
+  if (!continuous && !/^\d{4}$/.test(yearRaw)) return errorState("El año de la serie debe tener 4 dígitos.")
   const year = continuous ? 0 : Number(yearRaw)
   const nextValue = Number(nextValueRaw)
-  if (!Number.isInteger(nextValue) || nextValue < 1) {
-    return errorState("El siguiente folio debe ser un entero mayor o igual a 1")
+  // Los dos campos se validan a la vez: cada error va bajo su campo (D2).
+  const fieldErrors: Record<string, string[]> = {}
+  if (nextValueRaw === "") fieldErrors.nextValue = ["Completa este campo"]
+  else if (!Number.isInteger(nextValue) || nextValue < 1) {
+    fieldErrors.nextValue = ["El próximo folio debe ser un número entero mayor o igual a 1."]
   }
-  if (confirmation !== expectedConfirmation) {
-    return errorState(`Para confirmar, escribe exactamente: ${expectedConfirmation}`)
+  if (confirmation === "") fieldErrors.confirmation = ["Completa este campo"]
+  else if (confirmation !== expectedConfirmation) {
+    fieldErrors.confirmation = [`Para confirmar, escribe exactamente: ${expectedConfirmation}`]
+  }
+  if (Object.keys(fieldErrors).length > 0) {
+    return { ok: false, message: "Revisa los campos marcados.", fieldErrors }
   }
   try {
     const diff = await setCodeSequenceNextValue({ prefix, year, nextValue })
@@ -65,6 +72,9 @@ export async function correctCodeSequenceAction(_prev: ActionState, formData: Fo
     return { ok: true, message: `Serie corregida: el próximo folio será ${code}` }
   } catch (err) {
     // El texto de un error del driver trae el SQL y sus parámetros.
-    return { ok: false, message: safeActionMessage(err, "No se pudo corregir la serie. Inténtalo de nuevo.") }
+    const message = safeActionMessage(err, "No se pudo corregir la serie. Inténtalo de nuevo.")
+    // El piso de la serie (ya se emitió un folio mayor) es un problema del valor escrito: va bajo ese campo.
+    if (/siguiente folio debe ser/.test(message)) return { ok: false, message, fieldErrors: { nextValue: [message] } }
+    return { ok: false, message }
   }
 }

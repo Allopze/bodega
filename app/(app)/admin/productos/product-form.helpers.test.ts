@@ -4,6 +4,7 @@ import {
   parseOptionsText,
   generateVariantCombos,
   canAdvanceWizard,
+  wizardStepErrors,
   shouldShowConfirmClose,
   getStepAnimationClass,
   ADVANCED_ATTRIBUTE_TYPES,
@@ -609,5 +610,29 @@ describe("colores extra al editar", () => {
       { name: "Logo", value: "Con logo" },
     ])
     expect(buildExtraColorVariants("Polera", own, [])).toEqual([])
+  })
+})
+
+describe("wizardStepErrors", () => {
+  const filled = { categoryId: "cat-1", name: "Casco" } as WizardGeneralState
+
+  it("no marca nada cuando el paso 1 está completo", () => {
+    expect(wizardStepErrors(1, filled)).toEqual({})
+  })
+
+  it("marca todos los campos que faltan a la vez, cada uno con su motivo", () => {
+    expect(wizardStepErrors(1, { ...filled, categoryId: "", name: "  " })).toEqual({
+      categoryId: "Selecciona una categoría",
+      name: "Completa este campo",
+    })
+  })
+
+  it("distingue el nombre vacío del nombre demasiado corto", () => {
+    expect(wizardStepErrors(1, { ...filled, name: "A" })).toEqual({ name: "El nombre debe tener al menos 2 caracteres" })
+  })
+
+  it("no pide nada en los pasos de atributos y proveedor", () => {
+    expect(wizardStepErrors(2, { ...filled, categoryId: "", name: "" })).toEqual({})
+    expect(wizardStepErrors(3, { ...filled, categoryId: "", name: "" })).toEqual({})
   })
 })

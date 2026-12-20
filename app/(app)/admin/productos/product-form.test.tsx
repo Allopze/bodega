@@ -25,7 +25,7 @@ describe("editor del producto", () => {
       attributes: [{ id: "t", name: "Talla", type: "select", options: '["4XL"]', sizeFamily: "ropa", isRequired: true, sortOrder: 0 }],
       suppliers: [],
     }} />)
-    fireEvent.click(screen.getByRole("button", { name: "Talla y otros atributos" }))
+    fireEvent.click(screen.getByRole("button", { name: "Variantes" }))
     expect(screen.getByRole("button", { name: /4XL/, pressed: true })).toBeVisible()
     expect(screen.getByRole("button", { name: /Con logo/ })).toHaveAttribute("aria-disabled", "true")
     fireEvent.click(screen.getByRole("button", { name: "Proveedor" }))
@@ -65,7 +65,7 @@ describe("colores extra al editar", () => {
     const onClose = vi.fn()
     const { container } = render(<ProductForm {...props} onClose={onClose} editProduct={polera} />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Talla y otros atributos" }))
+    fireEvent.click(screen.getByRole("button", { name: "Variantes" }))
     fireEvent.click(screen.getByRole("button", { name: "Negro" }))
     fireEvent.click(screen.getByRole("button", { name: "Rojo" }))
 
@@ -86,5 +86,46 @@ describe("colores extra al editar", () => {
     // Color sólo con el color del producto hacía que el lote la rechazara.
     const input = vi.mocked(createProductVariantBatch).mock.calls[0]![0]
     expect(productVariantBatchSchema.safeParse(input).success).toBe(true)
+  })
+})
+
+describe("paso 1 del asistente", () => {
+  it("«Siguiente» no queda deshabilitado en silencio: dice qué falta, campo por campo", () => {
+    render(<ProductForm {...props} />)
+    const next = screen.getByRole("button", { name: /Siguiente/ })
+    expect(next).toBeEnabled()
+
+    fireEvent.click(next)
+
+    expect(screen.getByText("Selecciona una categoría")).toBeVisible()
+    expect(screen.getByText("Completa este campo")).toBeVisible()
+    // No avanza: sigue en «Información».
+    expect(screen.getByRole("textbox", { name: /Nombre/ })).toBeVisible()
+  })
+
+  it("el error de un campo se va cuando se corrige, sin volver a pulsar", () => {
+    render(<ProductForm {...props} />)
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente/ }))
+    fireEvent.change(screen.getByRole("textbox", { name: /Nombre/ }), { target: { value: "Casco" } })
+
+    expect(screen.queryByText("Completa este campo")).toBeNull()
+    expect(screen.getByText("Selecciona una categoría")).toBeVisible()
+  })
+
+  it("el alta y la edición llaman igual a sus pasos", () => {
+    const { unmount } = render(<ProductForm {...props} />)
+    for (const label of ["Información", "Variantes", "Proveedor"]) {
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0)
+    }
+    unmount()
+    render(<ProductForm {...props} editProduct={{
+      id: "p", sku: "SKU", name: "Chaqueta", categoryId: "cat", description: null,
+      unitOfMeasure: "unidad", isEpp: false, isService: false, requiresPrevencion: false,
+      requiresWorker: false, equipmentKind: null, referencePrice: null, notes: null, isActive: true,
+      attributes: [], suppliers: [],
+    }} />)
+    for (const label of ["Información", "Variantes", "Proveedor"]) {
+      expect(screen.getByRole("button", { name: label })).toBeVisible()
+    }
   })
 })

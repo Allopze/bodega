@@ -68,7 +68,16 @@ describe("saveFleetAdminSettingsAction", () => {
     const fd = new FormData(); fd.set("warningDays", "0"); fd.set("defaultVehicleStatus", "operativo")
     const res = await saveFleetAdminSettingsAction(prevState, fd)
     expect(res.ok).toBe(false)
-    expect(res.message).toContain("días de aviso")
+    // El error va en el campo que lo causa, no en un aviso genérico.
+    expect(res.fieldErrors?.warningDays?.[0]).toContain("días de aviso")
+  })
+
+  it("un campo vacío es un error del campo, no un guardado en cero", async () => {
+    mockRequirePermission.mockResolvedValueOnce(makeSession())
+    const fd = new FormData(); fd.set("warningDays", "")
+    const res = await saveFleetAdminSettingsAction(prevState, fd)
+    expect(res.ok).toBe(false)
+    expect(res.fieldErrors?.warningDays?.[0]).toBe("Indica los días de aviso, de 1 a 365")
   })
 
   it("persists and audits the warning days; the default vehicle status is retired (2026-12-02)", async () => {

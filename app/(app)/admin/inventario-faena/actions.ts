@@ -1,6 +1,7 @@
 "use server"
 
 import { safeActionMessage } from "@/lib/action-error"
+import { actionErrorResult } from "@/lib/actions/action-error-result"
 
 import { revalidatePath } from "next/cache"
 import { canAny, requireAuth } from "@/lib/auth/can"
@@ -30,6 +31,8 @@ export interface InventoryActionState {
    * consume `useOperation`; el cliente lo reinterpreta como `ImportResult`.
    */
   data?: Record<string, unknown>
+  /** Un error por campo, todos a la vez (D2): el formulario los pinta bajo cada campo. */
+  fieldErrors?: Record<string, string[]>
 }
 
 /**
@@ -70,7 +73,7 @@ async function run(operation: (access: {
     if (revalidate) revalidateInventoryViews()
     return { ok: true, data: (result ?? undefined) as Record<string, unknown> | undefined }
   } catch (error) {
-    return { ok: false, message: safeActionMessage(error, "No se pudo completar la operación.") }
+    return actionErrorResult(error, "No se pudo completar la operación.")
   }
 }
 

@@ -3,7 +3,9 @@ import { redirect } from "next/navigation"
 import { requirePermission } from "@/lib/auth/can"
 import {
   OC_OVERDUE_DAYS_DEFAULT,
+  OC_OVERDUE_DAYS_RANGE,
   QUOTATION_RULES_DEFAULTS,
+  QUOTATION_RULES_RANGES,
   getOcOverdueDays,
   getQuotationRules,
 } from "@/lib/settings/purchasing"
@@ -32,17 +34,18 @@ export default async function PurchasingSettingsPage() {
   ])
 
   return (
-    <PageContainer width="form">
+    <PageContainer>
       <PageHeader
         title="Compras y aprobaciones"
         description="Cuántas cotizaciones se exigen para enviar una solicitud, desde qué monto en servicios se puede prescindir de ellas, cuándo una OC se considera atrasada y quién debe aprobar por monto."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },
+          { label: "Parámetros de negocio" },
           { label: "Compras y aprobaciones" },
         ]}
       />
-      <div className="space-y-6">
+      <div className="grid gap-4 xl:grid-cols-2 xl:items-start">
         <RulesForm
           current={{
             quotationMinCount: quotationRules.minCount,
@@ -53,6 +56,11 @@ export default async function PurchasingSettingsPage() {
             quotationMinCount: QUOTATION_RULES_DEFAULTS.minCount,
             servicesQuotationThresholdClp: QUOTATION_RULES_DEFAULTS.servicesThresholdClp,
             ocOverdueDays: OC_OVERDUE_DAYS_DEFAULT,
+          }}
+          ranges={{
+            quotationMinCount: QUOTATION_RULES_RANGES.minCount,
+            servicesQuotationThresholdClp: QUOTATION_RULES_RANGES.servicesThresholdClp,
+            ocOverdueDays: OC_OVERDUE_DAYS_RANGE,
           }}
         />
         <TiersTable tiers={tiers} permissions={APPROVAL_TIER_PERMISSION_OPTIONS} />

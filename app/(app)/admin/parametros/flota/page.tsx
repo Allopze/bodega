@@ -83,7 +83,7 @@ export default async function FleetReportSettingsPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Informe diario de flota"
+        title="Informe de flota"
         description="El correo de GPS y ralentí que sale a las 07:00: si se envía, a quién, qué incluye y con qué umbrales."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },

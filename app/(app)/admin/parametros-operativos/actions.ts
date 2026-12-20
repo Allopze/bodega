@@ -11,11 +11,13 @@ import {
 import { PDF_DOCUMENT_LIST } from "@/lib/pdf/engines"
 import { setOfficeWorksite } from "@/lib/services/dispatch-guides"
 import type { ActionState } from "@/lib/validation/masters"
+import { readNumberField, type FieldErrors } from "../parametros/number-field"
+import { OPS_NUMBER_FIELDS, OPS_NUMBER_UNITS, type OpsNumberField } from "./ops-fields"
 
 const REVALIDATE = "/admin/parametros-operativos"
 
-function errorState(message: string): ActionState {
-  return { ok: false, message }
+function errorState(message: string, fieldErrors?: FieldErrors): ActionState {
+  return { ok: false, message, ...(fieldErrors ? { fieldErrors } : {}) }
 }
 
 /**
@@ -33,13 +35,6 @@ function readPdfEngines(form: FormData): Record<string, string> {
   return partial
 }
 
-function readNumber(form: FormData, key: string): string | undefined {
-  const raw = form.get(key)
-  if (typeof raw !== "string") return undefined
-  const trimmed = raw.trim()
-  return trimmed.length ? trimmed : undefined
-}
-
 export async function saveOperationalSettingsAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   let session
   try {
@@ -47,6 +42,16 @@ export async function saveOperationalSettingsAction(_prev: ActionState, formData
   } catch {
     return errorState("Sin permisos")
   }
+
+  // Un campo numérico vacío o fuera de rango es un error EN ESE CAMPO, no «Guardado»: antes el lector
+  // devolvía `undefined` y el valor anterior se conservaba sin avisar. Los errores de todos los campos
+  // vuelven juntos.
+  const fieldErrors: FieldErrors = {}
+  const numbers = {} as Record<OpsNumberField, number | undefined>
+  for (const field of Object.keys(OPS_NUMBER_FIELDS) as OpsNumberField[]) {
+    numbers[field] = readNumberField(formData, field, OPS_NUMBER_FIELDS[field], fieldErrors, OPS_NUMBER_UNITS[field])
+  }
+  if (Object.keys(fieldErrors).length > 0) return errorState("Revisa los valores marcados", fieldErrors)
 
   try {
     const pdfEngines = readPdfEngines(formData)
@@ -66,17 +71,10 @@ export async function saveOperationalSettingsAction(_prev: ActionState, formData
       }
 
       await updateOperationalSettings({
-        exportMaxRows:              readNumber(formData, "exportMaxRows"),
-        notificationRetentionDays:  readNumber(formData, "notificationRetentionDays"),
-        feedbackAttachmentMaxMb:    readNumber(formData, "feedbackAttachmentMaxMb"),
-        pdtpEvidenceMaxMb:           readNumber(formData, "pdtpEvidenceMaxMb"),
-        pdtpEvidenceRetentionDays:  readNumber(formData, "pdtpEvidenceRetentionDays"),
-        purchasingClpTolerance:     readNumber(formData, "purchasingClpTolerance"),
-        repuestosQuotationThresholdClp: readNumber(formData, "repuestosQuotationThresholdClp"),
+        ...numbers,
         // Las casillas no viajan cuando están desmarcadas: el campo oculto «presente» distingue «apagado» de «no enviado».
         mantencionActionTypeRequired:   formData.has("mantencionActionTypeRequired__present") ? (formData.get("mantencionActionTypeRequired") === "on" ? 1 : 0) : undefined,
         mantencionExcludeTestRows:      formData.has("mantencionExcludeTestRows__present") ? (formData.get("mantencionExcludeTestRows") === "on" ? 1 : 0) : undefined,
-        mantencionFindingWithoutOtDays: readNumber(formData, "mantencionFindingWithoutOtDays"),
       }, {
         userId:    session.user.id,
         userEmail: session.user.email ?? undefined,
@@ -96,6 +94,6 @@ export async function saveOperationalSettingsAction(_prev: ActionState, formData
     // `force-dynamic` y leen el ajuste en cada petición.
     return { ok: true, message: "Parámetros operativos guardados" }
   } catch (err) {
-    return { ok: false, message: (err as Error).message }
+    return errorState((err as Error).message)
   }
 }

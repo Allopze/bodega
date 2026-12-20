@@ -91,6 +91,9 @@ export function CatalogFormSheet({
       // crítica de Control operacional (2026-11-15, paso 4b): «Editar vehículo» pedía los productos
       // compatibles y, al elegirlos, el modelo nuevo ya había vuelto al anterior y se guardaba
       // sin él. Al cerrar, el contenido del sheet se desmonta: el alta siguiente parte en blanco.
+      // `noValidate` (D2, revisión de admin 2026-12-19): los errores son los de la acción, bajo
+      // cada campo y todos a la vez, no el globo del navegador de a un campo.
+      noValidate
       onSubmit={(event) => {
         event.preventDefault()
         const formData = new FormData(event.currentTarget)

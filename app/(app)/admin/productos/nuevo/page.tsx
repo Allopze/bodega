@@ -8,6 +8,7 @@ import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { categoriesForCatalogProducts } from "@/lib/products/spare-parts-category"
 import { ProductRouteSheet } from "../product-route-sheet"
+import { NEW_PRODUCT_DESCRIPTION } from "../product-form.helpers"
 import { getSizeFamilyOptions } from "@/lib/services/sizes"
 
 export const metadata: Metadata = { title: "Nuevo producto" }
@@ -32,7 +33,7 @@ export default async function NuevoProductoPage() {
     <PageContainer width="workbench">
       <PageHeader
         title="Nuevo producto"
-        description="Registra un producto del catálogo."
+        description={NEW_PRODUCT_DESCRIPTION}
         breadcrumb={
           <Breadcrumbs items={[
             { label: "Inicio", href: "/dashboard" },

@@ -1113,18 +1113,18 @@ describe("OT de un hallazgo de inspección: la conformidad acredita la CAPA", ()
       expect(await voidOt(id, reason)).toMatchObject({ ok: true, value: { status: "anulada" } })
 
       expect(await capaOf(capaId)).toMatchObject({
-        status: "cancelled", cancelledByUserId: IDS.jefe, cancellationReason: `OT ${folio} anulada: ${reason}`, version: 2,
+        status: "cancelled", cancelledByUserId: IDS.jefe, cancellationReason: `${folio} anulada: ${reason}`, version: 2,
       })
       expect((await capaOf(capaId)).cancelledAt).toBeTruthy()
       expect(await findingOf(findingId)).toMatchObject({ status: "open", capaActionId: null, closedAt: null, closedByUserId: null })
       const [step] = await transitionsOf(capaId)
-      expect(step).toMatchObject({ changeType: "status", fromStatus: "pending", toStatus: "cancelled", actorUserId: IDS.jefe, reason: `OT ${folio} anulada: ${reason}` })
+      expect(step).toMatchObject({ changeType: "status", fromStatus: "pending", toStatus: "cancelled", actorUserId: IDS.jefe, reason: `${folio} anulada: ${reason}` })
       expect(step?.changeSet).toMatchObject({ workOrderId: id, workOrderFolio: folio, findingId, lifecycle: "work_order_voided", automatic: true })
       const activity = await testDb.select().from(schema.operationalActivityEvents).where(eq(schema.operationalActivityEvents.entityId, capaId))
       expect(activity).toEqual([expect.objectContaining({ eventType: "capa.transitioned", module: "capa", actorUserId: IDS.jefe })])
       const audits = (await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, capaId))).filter((entry) => entry.entityType === "prevention_capa_action")
       expect(audits).toHaveLength(1)
-      expect(audits[0]).toMatchObject({ action: "status_change", userId: IDS.jefe, reason: `OT ${folio} anulada: ${reason}` })
+      expect(audits[0]).toMatchObject({ action: "status_change", userId: IDS.jefe, reason: `${folio} anulada: ${reason}` })
       // El evento de la anulación en la OT dice qué se canceló.
       const voided = (await eventsOf(id)).find((event) => event.type === "voided")
       expect(voided).toMatchObject({ reason, actorUserId: IDS.jefe })
@@ -1188,7 +1188,7 @@ describe("OT de un hallazgo de inspección: la conformidad acredita la CAPA", ()
         expect(await voidOt(id, REASON)).toMatchObject({ ok: true, value: { status: "anulada" } })
         await settle()
 
-        const text = `La OT ${folio} se anuló: ${REASON}. La acción correctiva ${capaCode} se canceló y el hallazgo volvió a quedar abierto.`
+        const text = `La ${folio} se anuló: ${REASON}. La acción correctiva ${capaCode} se canceló y el hallazgo volvió a quedar abierto.`
         const dedupeKey = `mant-ot:${id}:capa_cancelled:${capaId}`
         expect((await capaNotices()).map((notice) => notice.userId).sort()).toEqual([IDS.adminBio, IDS.supBio].sort())
         expect(await noticeOf(IDS.adminBio)).toMatchObject({
@@ -1303,7 +1303,7 @@ describe("OT de un hallazgo de inspección: la conformidad acredita la CAPA", ()
         expect(await voidOt(id, "Se duplicó la orden de trabajo.")).toMatchObject({ ok: true })
         await settle()
         expect((await noticeOf(IDS.adminBio))?.body).toBe(
-          `La OT ${folio} se anuló: Se duplicó la orden de trabajo. La acción correctiva ${(await capaOf(capaId)).code} se canceló y el hallazgo volvió a quedar abierto.`,
+          `La ${folio} se anuló: Se duplicó la orden de trabajo. La acción correctiva ${(await capaOf(capaId)).code} se canceló y el hallazgo volvió a quedar abierto.`,
         )
       })
     })

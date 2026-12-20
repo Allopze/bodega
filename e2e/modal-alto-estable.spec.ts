@@ -30,7 +30,8 @@ async function box(locator: Locator) {
 async function openVehicleEditor(page: Page) {
   await page.goto("/admin/flota-catalogos/vehiculos")
   await page.getByPlaceholder("Filtrar en esta página...").fill("E2E-FUEL-1")
-  await page.getByRole("button", { name: "Editar vehículo E2E-FUEL-1" }).click()
+  await page.getByRole("button", { name: "Acciones de vehículo E2E-FUEL-1" }).click()
+  await page.getByRole("menuitem", { name: "Editar", exact: true }).click()
   const dialog = page.getByRole("dialog")
   await expect(dialog).toBeVisible()
   return dialog

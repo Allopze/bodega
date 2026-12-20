@@ -33,10 +33,14 @@ import {
   removeWorkerCapabilityOverride,
   replaceWorkerPositionCapabilities,
   resolveWorkerPosition,
+  updateWorkerCapability,
   updateWorkerPosition,
   WorkerPositionDomainError,
   upsertWorkerCapabilityOverride,
 } from "@/lib/services/worker-positions"
+
+// La `tx` de PGlite difiere de la de Postgres sólo en el HKT del driver (ver el `@ts-expect-error` de arriba).
+type WorkerCapabilityClient = Parameters<typeof updateWorkerCapability>[2]
 
 beforeAll(async () => {
   await inMemoryDb.insert(schema.worksites).values({
@@ -174,6 +178,220 @@ describe("catálogo de cargos — resolución transaccional", () => {
     await removeWorkerCapabilityOverride("worker-position-service-1", drives!.id)
     expect((await getWorkerEffectiveCapabilities("worker-position-service-1")).map((item) => item.code))
       .toEqual(["drives_vehicle", "operates_equipment"])
+  })
+})
+
+describe("D4: el código de un cargo o capacidad en uso es de sólo lectura", () => {
+  it("un cargo con trabajadores conserva su código: el cambio se rechaza con la razón", async () => {
+    const position = await createWorkerPosition({ code: "D4-CARGO-USADO", name: "Cargo d4 usado" })
+    await inMemoryDb.insert(schema.workers).values([
+      { id: "worker-d4-a", firstName: "Ana", lastName: "Uno", positionId: position.id, position: position.name, worksiteId: "ws-worker-position-service" },
+      { id: "worker-d4-b", firstName: "Beto", lastName: "Dos", positionId: position.id, position: position.name, worksiteId: "ws-worker-position-service" },
+    ])
+
+    const attempt = updateWorkerPosition(position.id, { code: "D4-OTRO-CODIGO", name: position.name })
+    await expect(attempt).rejects.toMatchObject({ code: "IN_USE" })
+    await expect(attempt).rejects.toThrow("Lo usan 2 trabajadores")
+
+    const [stored] = await inMemoryDb.select().from(schema.workerPositions).where(eq(schema.workerPositions.id, position.id))
+    expect(stored?.code).toBe("D4-CARGO-USADO")
+    const listed = await listWorkerPositions()
+    expect(listed.find((item) => item.id === position.id)).toMatchObject({ workerCount: 2, codeLockReason: "Lo usan 2 trabajadores." })
+  })
+
+  it("un cargo en uso sí puede cambiar de nombre o de estado si reenvía su mismo código", async () => {
+    const position = await createWorkerPosition({ code: "D4-MISMO-CODIGO", name: "Cargo d4 mismo" })
+    await inMemoryDb.insert(schema.workers).values({
+      id: "worker-d4-c", firstName: "Cata", lastName: "Tres", positionId: position.id, position: position.name, worksiteId: "ws-worker-position-service",
+    })
+
+    // La acción «revisar»/«activar» reenvía el código que ya tiene, en otra escritura.
+    const renamed = await updateWorkerPosition(position.id, { code: " d4-mismo-codigo ", name: "Cargo d4 renombrado", isActive: false })
+
+    expect(renamed).toMatchObject({ code: "D4-MISMO-CODIGO", name: "Cargo d4 renombrado", isActive: false })
+  })
+
+  it("un cargo sin trabajadores sí puede cambiar de código", async () => {
+    const position = await createWorkerPosition({ code: "D4-CARGO-LIBRE", name: "Cargo d4 libre" })
+
+    const updated = await updateWorkerPosition(position.id, { code: "D4-CARGO-LIBRE-2", name: position.name })
+
+    expect(updated.code).toBe("D4-CARGO-LIBRE-2")
+    const listed = await listWorkerPositions()
+    expect(listed.find((item) => item.id === position.id)?.codeLockReason).toBeNull()
+  })
+
+  it("una capacidad heredada por un cargo conserva su código", async () => {
+    const capability = await createWorkerCapability({ code: "d4_capacidad_usada", name: "Capacidad d4 usada" })
+    const position = await createWorkerPosition({ code: "D4-CAP-CARGO", name: "Cargo d4 con capacidad" })
+    await replaceWorkerPositionCapabilities({ positionId: position.id, capabilityIds: [capability.id] })
+
+    const attempt = updateWorkerCapability(capability.id, { code: "d4_otro_codigo", name: capability.name })
+    await expect(attempt).rejects.toMatchObject({ code: "IN_USE" })
+    await expect(attempt).rejects.toThrow("La usa 1 cargo")
+
+    const listed = await listWorkerCapabilities()
+    expect(listed.find((item) => item.id === capability.id)).toMatchObject({ codeLockReason: "La usa 1 cargo." })
+    // El nombre y la descripción sí se editan, con el mismo código.
+    await expect(updateWorkerCapability(capability.id, { code: "d4_capacidad_usada", name: "Capacidad d4 renombrada" }))
+      .resolves.toMatchObject({ name: "Capacidad d4 renombrada", code: "d4_capacidad_usada" })
+  })
+
+  it("una capacidad sin ningún uso sí puede cambiar de código", async () => {
+    const capability = await createWorkerCapability({ code: "d4_capacidad_libre", name: "Capacidad d4 libre" })
+
+    const updated = await updateWorkerCapability(capability.id, { code: "d4_capacidad_libre_2", name: capability.name })
+
+    expect(updated.code).toBe("d4_capacidad_libre_2")
+  })
+
+  it("un código que la plataforma lee (drives_vehicle) no cambia aunque nadie lo use", async () => {
+    // La capacidad existe por migración; se la desliga de todo para probar sólo la regla de la plataforma.
+    const drives = await inMemoryDb.query.workerCapabilities.findFirst({ where: (item, { eq: equals }) => equals(item.code, "drives_vehicle") })
+    await inMemoryDb.delete(schema.workerPositionCapabilities).where(eq(schema.workerPositionCapabilities.capabilityId, drives!.id))
+    await inMemoryDb.delete(schema.workerCapabilityOverrides).where(eq(schema.workerCapabilityOverrides.capabilityId, drives!.id))
+
+    await expect(updateWorkerCapability(drives!.id, { code: "conduce", name: drives!.name }))
+      .rejects.toThrow("La plataforma lee este código")
+  })
+
+  it("una actividad del PDTP que la nombra por su código (texto, sin llave foránea) la bloquea aunque ningún cargo la use", async () => {
+    const capability = await createWorkerCapability({ code: "d4_en_pdtp", name: "Capacidad d4 en PDTP" })
+    await inMemoryDb.insert(schema.pdtpPrograms).values({
+      id: "pdtp-d4", year: 2099, version: 1, title: "PDTP d4", elaboratedByName: "Prueba", elaboratedByTitle: "Prevencionista",
+      createdAt: "2099-01-01T00:00:00.000Z", updatedAt: "2099-01-01T00:00:00.000Z",
+    })
+    await inMemoryDb.insert(schema.pdtpActivities).values({
+      id: "pdtp-d4-a1", programId: "pdtp-d4", n: 1, activity: "Actividad por capacidad", program: "Riesgos",
+      responsibleSlugs: ["prevencionista"], responsibleDisplay: "Prevencionista",
+      indicatorMode: "coverage", subjectSource: "trabajadores_capacidad", subjectCapabilityCodes: ["d4_en_pdtp"], sourceSheetRow: 1,
+      createdAt: "2099-01-01T00:00:00.000Z", updatedAt: "2099-01-01T00:00:00.000Z",
+    })
+
+    await expect(updateWorkerCapability(capability.id, { code: "d4_renombrada", name: capability.name }))
+      .rejects.toThrow("La usa 1 actividad del PDTP")
+    const listed = await listWorkerCapabilities()
+    expect(listed.find((item) => item.id === capability.id)).toMatchObject({ positionCount: 0, codeLockReason: "La usa 1 actividad del PDTP." })
+  })
+
+  describe("plantillas del PDTP (versión vigente)", () => {
+    const AT = "2099-02-01T00:00:00.000Z"
+    const DIGEST = "a".repeat(64)
+
+    /** Una plantilla con una versión por entrada de `versions` (la primera es la v1); cada una nombra esos códigos en una actividad. */
+    async function seedTemplate(key: string, versions: string[][], isActive = true) {
+      await inMemoryDb.insert(schema.pdtpProgramTemplates).values({
+        id: `tpl-${key}`, code: `tpl_${key}`, name: `Plantilla ${key}`, isActive, createdAt: AT, updatedAt: AT,
+      })
+      await inMemoryDb.insert(schema.pdtpProgramTemplateVersions).values(versions.map((codes, index) => ({
+        id: `tpl-${key}-v${index + 1}`, templateId: `tpl-${key}`, version: index + 1, sourceContentVersion: 1, contentDigest: DIGEST,
+        snapshotJson: {
+          activities: [
+            { n: 1, activity: "Sin capacidades", subjectCapabilityCodes: null },
+            { n: 2, activity: "Con capacidades", subjectCapabilityCodes: codes },
+            // Repetir el código en la misma actividad cuenta una sola vez.
+            { n: 3, activity: "Repetida", subjectCapabilityCodes: codes.slice(0, 1).concat(codes.slice(0, 1)) },
+          ],
+        },
+        publishedAt: AT, createdAt: AT,
+      })))
+    }
+
+    it("la versión vigente de una plantilla activa que nombra la capacidad la bloquea, aunque ningún programa la use", async () => {
+      const capability = await createWorkerCapability({ code: "d4_en_plantilla", name: "Capacidad d4 en plantilla" })
+      await seedTemplate("vigente", [["d4_en_plantilla"]])
+
+      await expect(updateWorkerCapability(capability.id, { code: "d4_renombrada_p", name: capability.name }))
+        .rejects.toThrow("La usan 2 actividades del PDTP")
+      const listed = await listWorkerCapabilities()
+      expect(listed.find((item) => item.id === capability.id)).toMatchObject({ codeLockReason: "La usan 2 actividades del PDTP." })
+    })
+
+    it("una actividad retirada de la foto no cuenta: la instanciación la omite", async () => {
+      const capability = await createWorkerCapability({ code: "d4_solo_retirada", name: "Capacidad d4 sólo retirada" })
+      await inMemoryDb.insert(schema.pdtpProgramTemplates).values({
+        id: "tpl-retirada", code: "tpl_retirada", name: "Plantilla retirada", isActive: true, createdAt: AT, updatedAt: AT,
+      })
+      await inMemoryDb.insert(schema.pdtpProgramTemplateVersions).values({
+        id: "tpl-retirada-v1", templateId: "tpl-retirada", version: 1, sourceContentVersion: 1, contentDigest: DIGEST,
+        snapshotJson: { activities: [{ n: 1, activity: "Retirada", status: "retired", subjectCapabilityCodes: ["d4_solo_retirada"] }] },
+        publishedAt: AT, createdAt: AT,
+      })
+
+      const listed = await listWorkerCapabilities()
+      expect(listed.find((item) => item.id === capability.id)).toMatchObject({ codeLockReason: null })
+    })
+
+    it("una versión anterior que la nombraba, o una plantilla desactivada, no la bloquean", async () => {
+      const capability = await createWorkerCapability({ code: "d4_plantilla_vieja", name: "Capacidad d4 de plantilla vieja" })
+      // La v1 la nombra pero la v2 (la vigente) ya no; la otra plantilla está desactivada.
+      await seedTemplate("con-v2", [["d4_plantilla_vieja"], ["otro_codigo"]])
+      await seedTemplate("inactiva", [["d4_plantilla_vieja"]], false)
+
+      const listed = await listWorkerCapabilities()
+      expect(listed.find((item) => item.id === capability.id)).toMatchObject({ codeLockReason: null })
+      await expect(updateWorkerCapability(capability.id, { code: "d4_plantilla_vieja_2", name: capability.name }))
+        .resolves.toMatchObject({ code: "d4_plantilla_vieja_2" })
+    })
+  })
+
+  it("dentro de una transacción ajena bloquea la fila y cambia el código en ella; sin transacción abre la suya", async () => {
+    const capability = await createWorkerCapability({ code: "d4_en_tx", name: "Capacidad d4 en tx" })
+
+    const updated = await inMemoryDb.transaction((tx) => updateWorkerCapability(capability.id, { code: "d4_en_tx_2", name: capability.name }, tx as unknown as WorkerCapabilityClient))
+    expect(updated.code).toBe("d4_en_tx_2")
+
+    // Una capacidad inexistente se rechaza igual dentro de la transacción (el bloqueo no devuelve fila).
+    await expect(inMemoryDb.transaction((tx) => updateWorkerCapability("no-existe", { code: "x_y", name: "Nada" }, tx as unknown as WorkerCapabilityClient)))
+      .rejects.toThrow("Capacidad no encontrada")
+  })
+
+  it("una excepción individual también cuenta como uso", async () => {
+    const capability = await createWorkerCapability({ code: "d4_con_excepcion", name: "Capacidad d4 con excepción" })
+    await inMemoryDb.insert(schema.workers).values({
+      id: "worker-d4-d", firstName: "Dani", lastName: "Cuatro", worksiteId: "ws-worker-position-service",
+    })
+    await upsertWorkerCapabilityOverride({
+      workerId: "worker-d4-d", capabilityId: capability.id, mode: "include", reason: "Habilitación individual",
+    })
+
+    await expect(updateWorkerCapability(capability.id, { code: "d4_otro", name: capability.name }))
+      .rejects.toThrow("La usa 1 excepción")
+  })
+})
+
+describe("la MIPER sigue asociada al cargo al renombrarlo o fusionarlo (revisión de D4)", () => {
+  async function miperPosition(id: string, workerPositionKey: string) {
+    await inMemoryDb.insert(schema.preventionRiskPositions).values({
+      id, code: id, name: `Puesto ${id}`, worksiteId: "ws-worker-position-service", normalizedName: id, workerPositionKey,
+    })
+  }
+  async function keyOf(id: string) {
+    const [row] = await inMemoryDb.select({ key: schema.preventionRiskPositions.workerPositionKey })
+      .from(schema.preventionRiskPositions).where(eq(schema.preventionRiskPositions.id, id))
+    return row?.key
+  }
+
+  it("renombrar un cargo arrastra la clave del puesto MIPER asociado", async () => {
+    const position = await createWorkerPosition({ code: "MIPER-REN", name: "Operador de grua miper" })
+    await miperPosition("miper-ren", position.normalizedKey)
+    await miperPosition("miper-ajeno", "otro cargo cualquiera")
+
+    const renamed = await updateWorkerPosition(position.id, { code: position.code, name: "Operador de grua horquilla miper" })
+
+    expect(renamed.normalizedKey).not.toBe(position.normalizedKey)
+    expect(await keyOf("miper-ren")).toBe(renamed.normalizedKey)
+    expect(await keyOf("miper-ajeno")).toBe("otro cargo cualquiera")
+  })
+
+  it("fusionar un cargo pasa el puesto MIPER al cargo de destino", async () => {
+    const source = await createWorkerPosition({ code: "MIPER-ORIGEN", name: "Cargo miper origen" })
+    const target = await createWorkerPosition({ code: "MIPER-DESTINO", name: "Cargo miper destino" })
+    await miperPosition("miper-fus", source.normalizedKey)
+
+    await mergeWorkerPositions({ sourceId: source.id, targetId: target.id, actorUserId: null })
+
+    expect(await keyOf("miper-fus")).toBe(target.normalizedKey)
   })
 })
 

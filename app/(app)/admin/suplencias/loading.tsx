@@ -8,7 +8,7 @@ import { PageContainer } from "@/components/ui/page-container"
 export default function Loading() {
   return (
     <PageContainer>
-      <PageHeader title="Cuentas temporales de suplencia (R7) | Administración" />
+      <PageHeader title="Suplencias" />
       <SkeletonPage rows={6} />
     </PageContainer>
   )

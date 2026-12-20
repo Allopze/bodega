@@ -7,6 +7,7 @@ import { CatalogRowActions } from "@/components/admin/catalog-row-actions"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { MetaBadge } from "@/components/states/state-badge"
 import { TableRow, TableCell } from "@/components/ui/table"
+import { countOf } from "@/lib/utils"
 import { IT_ASSET_CATEGORY_META } from "@/lib/services/ti/constants"
 import { setAssetTypeActiveAction } from "./actions"
 import { COLUMNS, CONTRACT } from "./catalog-contract"
@@ -70,7 +71,7 @@ export function AssetTypeList({ rows: assetTypes, canCreate }: AssetTypeListProp
                 <MetaBadge meta={{ label: t.isActive ? "Activo" : "Inactivo", variant: t.isActive ? "success" : "default" }} dot />
               </div>
               <p className="mt-3 text-xs text-[var(--color-text-muted)]">
-                {t.assetCount > 0 ? `${t.assetCount} activo(s)` : "Sin activos"} · {t.hasSpecs ? "Con specs técnicas" : "Sin specs técnicas"}
+                {t.assetCount > 0 ? countOf(t.assetCount, "activo") : "Sin activos"} · {t.hasSpecs ? "Con especificaciones técnicas" : "Sin especificaciones técnicas"}
               </p>
               {canCreate && (
                 <div className="mt-3 flex items-center justify-end gap-2 border-t border-[var(--color-border)] pt-2">
@@ -127,7 +128,7 @@ export function AssetTypeList({ rows: assetTypes, canCreate }: AssetTypeListProp
         onOpenChange={(value) => { if (!value) setConfirmRow(null) }}
         title="Desactivar tipo de activo"
         description={confirmRow
-          ? `«${confirmRow.name}» dejará de estar disponible para activos nuevos. ${confirmRow.assetCount} activo(s) existente(s) conservan este tipo sin cambios.`
+          ? `«${confirmRow.name}» dejará de estar disponible para activos nuevos. ${countOf(confirmRow.assetCount, "activo existente", "activos existentes")} ${confirmRow.assetCount === 1 ? "conserva" : "conservan"} este tipo sin cambios.`
           : ""}
         confirmLabel="Desactivar"
         variant="warning"

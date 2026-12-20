@@ -31,15 +31,19 @@ export function ProductRouteSheet({
 }) {
   const router = useRouter()
 
+  // El formulario embebido va en su propia tarjeta: sin ella la franja de botones (fondo propio) corría de borde a
+  // borde de la página, más ancha que los campos.
   return (
-    <ProductForm
-      open
-      onClose={() => router.push("/admin/productos")}
-      categories={categories}
-      allSuppliers={allSuppliers}
-      sizeFamilies={sizeFamilies}
-      editProduct={editProduct}
-      variant="embedded"
-    />
+    <div className="flex max-w-3xl flex-col overflow-hidden rounded-[var(--radius-2xl)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+      <ProductForm
+        open
+        onClose={() => router.push("/admin/productos")}
+        categories={categories}
+        allSuppliers={allSuppliers}
+        sizeFamilies={sizeFamilies}
+        editProduct={editProduct}
+        variant="embedded"
+      />
+    </div>
   )
 }

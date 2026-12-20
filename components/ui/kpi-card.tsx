@@ -118,7 +118,12 @@ export function KpiCard({
         <p className={cn(
           "mt-2",
           valueKind === "text"
-            ? "font-sans text-base font-medium leading-snug text-[var(--color-text-muted)]"
+            // El texto sigue el tono como la cifra: «Sin respaldo» en `danger` se veía igual
+            // que «Al día» (revisión de admin 2026-12-19).
+            ? cn(
+                "font-sans text-base font-medium leading-snug",
+                tone === "danger" ? "text-[var(--color-danger-ink)]" : tone === "signal" ? "text-[var(--color-signal-ink)]" : "text-[var(--color-text-muted)]",
+              )
             : cn(
                 // Anillo y cifra comparten tono (TIUX-15): `signal` pintaba el anillo
                 // naranja y la cifra verde primario, dos señales contradictorias.

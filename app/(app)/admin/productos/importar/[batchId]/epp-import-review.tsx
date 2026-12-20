@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation"
 import { CheckCircle, WarningCircle, XCircle, CaretDown, CaretUp, Info } from "@phosphor-icons/react"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
+import { DataTable, type ColumnDef } from "@/components/ui/data-table"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ColorCell } from "./color-cell"
 import { cancelEppImportBatchAction, confirmEppImportBatchAction, reviewEppImportRowAction } from "../../actions"
@@ -13,7 +15,7 @@ import { INITIAL_STATE } from "@/lib/form-state"
 import { toast } from "@/lib/toast"
 import { VALID_UNITS, EPP_TYPES, RULE_LABELS, sizeFamilyForEppType, type NormalizedEppRow, type EppAttribute } from "@/lib/services/epp-import.types"
 import { SIZE_FAMILIES } from "@/lib/products/size-catalog"
-import { Table, TableBody, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
+import { TableRow } from "@/components/ui/table"
 
 type ReviewRow = {
   id: string; rowNumber: number; originalJson: string; normalizedJson: string; severity: string; decision: string; targetProductId: string | null; reviewReason: string | null
@@ -135,6 +137,21 @@ function effectiveDecision(row: ReviewRow, localDecisions: Record<string, string
   return localDecisions[row.id] ?? row.decision
 }
 
+const REVIEW_COLUMNS: ColumnDef[] = [
+  { key: "rowNumber", label: "N°", sortable: false, width: "w-12" },
+  { key: "name", label: "Nombre", sortable: false },
+  { key: "unit", label: "Unidad", sortable: false },
+  { key: "eppType", label: "Tipo EPP", sortable: false },
+  { key: "colorSize", label: "Color / talla", sortable: false },
+  { key: "supplier", label: "Proveedor", sortable: false },
+  { key: "price", label: "Precio", sortable: false },
+  { key: "status", label: "Estado", sortable: false },
+  { key: "decision", label: "Decisión", sortable: false },
+  { key: "", label: "", sortable: false, width: "w-10" },
+]
+
+type ReviewTableRow = ReviewRow & { searchText: string }
+
 type ReviewFilter = "all" | "blocking" | "review" | "ready"
 
 export function rowMatchesFilter(decision: string, filter: ReviewFilter): boolean {
@@ -171,9 +188,16 @@ export function EppImportReview({ batch }: { batch: { id: string; status: string
     return batch.rows.filter((row) => effectiveDecision(row, localDecisions) === "pending").length
   }, [batch.rows, localDecisions])
 
-  const visibleRows = useMemo(() => {
-    return batch.rows.filter((row) => rowMatchesFilter(effectiveDecision(row, localDecisions), filter))
-  }, [batch.rows, filter, localDecisions])
+  const ready = useMemo(() => {
+    return batch.rows.filter((row) => effectiveDecision(row, localDecisions) === "create").length
+  }, [batch.rows, localDecisions])
+  const filterCounts = { all: batch.rows.length, blocking: blocked, review: pending, ready }
+
+  const visibleRows = useMemo<ReviewTableRow[]>(() => {
+    return batch.rows
+      .filter((row) => rowMatchesFilter(effectiveDecision(row, localDecisions), filter))
+      .map((row) => ({ ...row, searchText: `${row.rowNumber} ${edits[row.id]?.name ?? ""} ${edits[row.id]?.supplierName ?? ""}` }))
+  }, [batch.rows, filter, localDecisions, edits])
 
   const fieldsToFix = useMemo(() => {
     let count = 0
@@ -223,6 +247,38 @@ export function EppImportReview({ batch }: { batch: { id: string; status: string
     })
   }
 
+  /** Una fila de la revisión: la misma lógica en la tabla (escritorio) y en la tarjeta (teléfono). */
+  const renderDecision = (row: ReviewTableRow, layout: "row" | "card") => {
+    const edit = edits[row.id]
+    if (!edit) return null
+    let normalized: NormalizedEppRow
+    try { normalized = JSON.parse(row.normalizedJson) as NormalizedEppRow } catch { return null }
+    const blockingFields = getBlockingFields(normalized)
+    const isBlocked = blockingFields.length > 0
+    const hasMatches = row.matches.length > 0
+    const isExpanded = expandedRows.has(row.id)
+    const recommendedAction = isBlocked ? null : hasMatches ? "update" : "create"
+
+    return (
+      <DecisionRow
+        key={`${layout}-${row.id}`}
+        layout={layout}
+        batchId={batch.id}
+        row={row}
+        edit={edit}
+        normalized={normalized}
+        blockingFields={blockingFields}
+        isBlocked={isBlocked}
+        hasMatches={hasMatches}
+        isExpanded={isExpanded}
+        recommendedAction={recommendedAction}
+        onDecisionSaved={handleDecisionSaved}
+        onToggleExpand={() => toggleExpand(row.id)}
+        onUpdate={(field, value) => updateEdit(row.id, field, value)}
+      />
+    )
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-(--radius-lg) border border-(--color-border) bg-(--color-surface-2) p-4">
@@ -242,55 +298,27 @@ export function EppImportReview({ batch }: { batch: { id: string; status: string
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2" aria-label="Filtrar filas de importacion">
-        {([["all", "Todas"], ["blocking", "Bloqueantes"], ["review", "Revisar"], ["ready", "Listas"]] as const).map(([value, label]) => (
-          <Button key={value} type="button" size="sm" variant={filter === value ? "primary" : "secondary"} onClick={() => setFilter(value)}>{label}</Button>
+      <div role="group" className="flex flex-wrap gap-2" aria-label="Filtrar filas de la importación">
+        {([["all", "Todas"], ["blocking", "Bloqueantes"], ["review", "Por revisar"], ["ready", "Listas"]] as const).map(([value, label]) => (
+          <Button key={value} type="button" size="sm" variant={filter === value ? "primary" : "secondary"} aria-pressed={filter === value} onClick={() => setFilter(value)}>
+            {label}{" "}<span className="tabular-nums opacity-80">{filterCounts[value]}</span>
+          </Button>
         ))}
       </div>
 
-      <TableRoot className="rounded-(--radius-lg)">
-        <Table className="text-xs">
-          <caption className="sr-only">Revisión de filas de importación de productos EPP</caption>
-          <TableHeader>
-            <TableRow>
-              <TableHead>#</TableHead><TableHead>Nombre</TableHead><TableHead>Unidad</TableHead><TableHead>Tipo EPP</TableHead>
-              <TableHead>Color / talla</TableHead><TableHead>Proveedor</TableHead><TableHead>Precio</TableHead><TableHead>Estado</TableHead>
-              <TableHead>Decisión</TableHead><TableHead className="text-center" />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {visibleRows.map((row) => {
-              const edit = edits[row.id]
-              if (!edit) return null
-              let normalized: NormalizedEppRow
-              try { normalized = JSON.parse(row.normalizedJson) as NormalizedEppRow } catch { return null }
-              const blockingFields = getBlockingFields(normalized)
-              const isBlocked = blockingFields.length > 0
-              const hasMatches = row.matches.length > 0
-              const isExpanded = expandedRows.has(row.id)
-              const recommendedAction = isBlocked ? null : hasMatches ? "update" : "create"
-
-              return (
-                <DecisionRow
-                  key={row.id}
-                  batchId={batch.id}
-                  row={row}
-                  edit={edit}
-                  normalized={normalized}
-                  blockingFields={blockingFields}
-                  isBlocked={isBlocked}
-                  hasMatches={hasMatches}
-                  isExpanded={isExpanded}
-                  recommendedAction={recommendedAction}
-                  onDecisionSaved={handleDecisionSaved}
-                  onToggleExpand={() => toggleExpand(row.id)}
-                  onUpdate={(field, value) => updateEdit(row.id, field, value)}
-                />
-              )
-            })}
-          </TableBody>
-        </Table>
-      </TableRoot>
+      <DataTable
+        caption="Revisión de filas de importación de productos EPP"
+        columns={REVIEW_COLUMNS}
+        rows={visibleRows}
+        searchKeys={["searchText"]}
+        tableClassName="text-xs"
+        hideDensityToggle
+        pageSize={50}
+        emptyTitle="Ninguna fila con este filtro"
+        emptyDescription="Cambia el filtro para ver las demás filas de la importación."
+        renderMobileCard={(row) => renderDecision(row, "card")}
+        renderRow={(row) => renderDecision(row, "row")}
+      />
 
       <div className="sticky bottom-3 flex items-center justify-between gap-3 rounded-(--radius-lg) border border-(--color-border) bg-(--color-surface) p-3 shadow-(--shadow-card)">
         <div className="flex items-center gap-3">
@@ -313,8 +341,9 @@ export function EppImportReview({ batch }: { batch: { id: string; status: string
 }
 
 function DecisionRow({
-  batchId, row, edit, normalized, blockingFields, isBlocked, hasMatches, isExpanded, recommendedAction, onDecisionSaved, onToggleExpand, onUpdate,
+  layout, batchId, row, edit, normalized, blockingFields, isBlocked, hasMatches, isExpanded, recommendedAction, onDecisionSaved, onToggleExpand, onUpdate,
 }: {
+  layout: "row" | "card"
   batchId: string
   row: ReviewRow
   edit: EditableNormalized
@@ -347,103 +376,150 @@ function DecisionRow({
   const isFieldBlocking = (field: string) => blockingFields.includes(field)
   const fieldTone = (field: string) => isFieldBlocking(field) ? "ring-1 ring-(--color-danger-line) bg-(--color-danger-tint)" : ""
 
+  const nameInput = (
+    <input
+      type="text"
+      value={edit.name}
+      onChange={(e) => onUpdate("name", e.target.value)}
+      aria-label="Nombre del producto"
+      className={`w-full rounded-(--radius) border border-(--color-border) px-2 py-1 text-xs ${fieldTone("name")}`}
+    />
+  )
+  const unitSelect = (
+    <Select value={edit.unitOfMeasure} onValueChange={(v) => onUpdate("unitOfMeasure", v)}>
+      <SelectTrigger aria-label="Unidad" className={`h-7 w-24 text-xs ${fieldTone("unitOfMeasure")}`}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {VALID_UNITS.map((u) => <SelectItem key={u} value={u}>{u}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  )
+  const typeSelect = (
+    <Select value={edit.eppType ?? ""} onValueChange={(v) => onUpdate("eppType", v)}>
+      <SelectTrigger aria-label="Tipo de EPP" className={`h-7 w-28 text-xs ${fieldTone("eppType")}`}>
+        <SelectValue placeholder="—" />
+      </SelectTrigger>
+      <SelectContent>
+        {EPP_TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  )
+  const colorAndSize = (
+    <div className="flex gap-1">
+      <ColorCell value={edit.color} onChange={(next) => onUpdate("color", next)} />
+      <input
+        type="text"
+        value={edit.talla ?? ""}
+        onChange={(e) => onUpdate("talla", e.target.value)}
+        placeholder="Talla"
+        aria-label="Talla"
+        className="w-14 rounded-(--radius) border border-(--color-border) px-1 py-1 text-xs"
+      />
+    </div>
+  )
+  const supplierInput = (
+    <input
+      type="text"
+      value={edit.supplierName ?? ""}
+      onChange={(e) => onUpdate("supplierName", e.target.value)}
+      placeholder="—"
+      aria-label="Proveedor"
+      className="w-full rounded-(--radius) border border-(--color-border) px-2 py-1 text-xs"
+    />
+  )
+  const priceInput = (
+    <input
+      type="number"
+      value={edit.price ?? ""}
+      onChange={(e) => onUpdate("price", e.target.value)}
+      placeholder="$"
+      min={0}
+      step={1}
+      aria-label="Precio"
+      className={`w-20 rounded-(--radius) border border-(--color-border) px-2 py-1 text-xs ${fieldTone("price")}`}
+    />
+  )
+  const severity = <SeverityBadge severity={row.severity} decision={row.decision} blockingCount={blockingFields.length} />
+  const decisionForm = (
+    <form action={action} className="flex items-center gap-1">
+      <input type="hidden" name="batchId" value={batchId} />
+      <input type="hidden" name="rowId" value={row.id} />
+      <input type="hidden" name="normalizedJson" value={updatedJson} />
+      <input type="hidden" name="decision" value={localDecision} />
+      {localDecision === "update" && (
+        <input type="hidden" name="targetProductId" value={row.targetProductId ?? row.matches[0]?.productId ?? ""} />
+      )}
+      <Select value={localDecision} onValueChange={setLocalDecision}>
+        <SelectTrigger aria-label="Decisión de la fila" className="h-7 w-32 text-xs">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="create" disabled={isBlocked}>Crear nuevo</SelectItem>
+          <SelectItem value="update" disabled={isBlocked || !hasMatches}>Actualizar existente</SelectItem>
+          <SelectItem value="skip">Omitir fila</SelectItem>
+        </SelectContent>
+      </Select>
+      {/* «Listo» y no «Guardado»: el botón reserva el ancho del texto más largo y en esta fila densa
+          «✓ Guardado» lo ensanchaba 32 px a costa de las demás columnas. */}
+      <Button type="submit" size="sm" variant={recommendedAction === localDecision ? "primary" : "secondary"} className="h-11 px-2 text-xs sm:h-7" done={justSucceeded} doneLabel="Listo">
+        Guardar
+      </Button>
+    </form>
+  )
+  const detailPanel = (
+    <DetailPanel
+      original={original}
+      normalized={normalized}
+      corrections={row.corrections}
+      matches={row.matches}
+      blockingFields={blockingFields}
+      reviewReason={row.reviewReason}
+    />
+  )
+
+  if (layout === "card") {
+    return (
+      <div className="space-y-2">
+        <ResponsiveDataListCard
+          headingLevel={2}
+          title={`Fila ${row.rowNumber}`}
+          description={edit.name || undefined}
+          status={severity}
+          actions={<>
+            {decisionForm}
+            <Button type="button" variant="ghost" size="sm" onClick={onToggleExpand} aria-expanded={isExpanded}>
+              {isExpanded ? <CaretUp size={14} aria-hidden /> : <CaretDown size={14} aria-hidden />}
+              {isExpanded ? "Ocultar detalles" : "Ver detalles"}
+            </Button>
+          </>}
+        >
+          <ResponsiveDataListField label="Nombre" className="col-span-2">{nameInput}</ResponsiveDataListField>
+          <ResponsiveDataListField label="Unidad">{unitSelect}</ResponsiveDataListField>
+          <ResponsiveDataListField label="Tipo de EPP">{typeSelect}</ResponsiveDataListField>
+          <ResponsiveDataListField label="Color y talla" className="col-span-2">{colorAndSize}</ResponsiveDataListField>
+          <ResponsiveDataListField label="Proveedor">{supplierInput}</ResponsiveDataListField>
+          <ResponsiveDataListField label="Precio">{priceInput}</ResponsiveDataListField>
+        </ResponsiveDataListCard>
+        {isExpanded && (
+          <div className="rounded-(--radius-lg) border border-(--color-border) bg-(--color-surface-2) p-3">{detailPanel}</div>
+        )}
+      </div>
+    )
+  }
+
   return (
     <>
       <TableRow className="border-t border-(--color-border) bg-(--color-surface)">
         <td className="px-2 py-2 text-(--color-text-subtle)">{row.rowNumber}</td>
-        <td className="px-2 py-2">
-          <input
-            type="text"
-            value={edit.name}
-            onChange={(e) => onUpdate("name", e.target.value)}
-            aria-label="Nombre del producto"
-            className={`w-full rounded-(--radius) border border-(--color-border) px-2 py-1 text-xs ${fieldTone("name")}`}
-          />
-        </td>
-        <td className="px-2 py-2">
-          <Select value={edit.unitOfMeasure} onValueChange={(v) => onUpdate("unitOfMeasure", v)}>
-            <SelectTrigger className={`h-7 w-24 text-xs ${fieldTone("unitOfMeasure")}`}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {VALID_UNITS.map((u) => <SelectItem key={u} value={u}>{u}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </td>
-        <td className="px-2 py-2">
-          <Select value={edit.eppType ?? ""} onValueChange={(v) => onUpdate("eppType", v)}>
-            <SelectTrigger className={`h-7 w-28 text-xs ${fieldTone("eppType")}`}>
-              <SelectValue placeholder="—" />
-            </SelectTrigger>
-            <SelectContent>
-              {EPP_TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </td>
-        <td className="px-2 py-2">
-          <div className="flex gap-1">
-            <ColorCell value={edit.color} onChange={(next) => onUpdate("color", next)} />
-            <input
-              type="text"
-              value={edit.talla ?? ""}
-              onChange={(e) => onUpdate("talla", e.target.value)}
-              placeholder="Talla"
-              aria-label="Talla"
-              className="w-14 rounded-(--radius) border border-(--color-border) px-1 py-1 text-xs"
-            />
-          </div>
-        </td>
-        <td className="px-2 py-2">
-          <input
-            type="text"
-            value={edit.supplierName ?? ""}
-            onChange={(e) => onUpdate("supplierName", e.target.value)}
-            placeholder="—"
-            aria-label="Proveedor"
-            className="w-full rounded-(--radius) border border-(--color-border) px-2 py-1 text-xs"
-          />
-        </td>
-        <td className="px-2 py-2">
-          <input
-            type="number"
-            value={edit.price ?? ""}
-            onChange={(e) => onUpdate("price", e.target.value)}
-            placeholder="$"
-            min={0}
-            step={1}
-            aria-label="Precio"
-            className={`w-20 rounded-(--radius) border border-(--color-border) px-2 py-1 text-xs ${fieldTone("price")}`}
-          />
-        </td>
-        <td className="px-2 py-2">
-          <SeverityBadge severity={row.severity} decision={row.decision} blockingCount={blockingFields.length} />
-        </td>
-        <td className="px-2 py-2">
-          <form action={action} className="flex items-center gap-1">
-            <input type="hidden" name="batchId" value={batchId} />
-            <input type="hidden" name="rowId" value={row.id} />
-            <input type="hidden" name="normalizedJson" value={updatedJson} />
-            <input type="hidden" name="decision" value={localDecision} />
-            {localDecision === "update" && (
-              <input type="hidden" name="targetProductId" value={row.targetProductId ?? row.matches[0]?.productId ?? ""} />
-            )}
-            <Select value={localDecision} onValueChange={setLocalDecision}>
-              <SelectTrigger className="h-7 w-32 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="create" disabled={isBlocked}>Crear nuevo</SelectItem>
-                <SelectItem value="update" disabled={isBlocked || !hasMatches}>Actualizar existente</SelectItem>
-                <SelectItem value="skip">Omitir fila</SelectItem>
-              </SelectContent>
-            </Select>
-            {/* «Listo» y no «Guardado»: el botón reserva el ancho del texto más largo y en esta fila densa
-                «✓ Guardado» lo ensanchaba 32 px a costa de las demás columnas. */}
-            <Button type="submit" size="sm" variant={recommendedAction === localDecision ? "primary" : "secondary"} className="h-11 px-2 text-xs sm:h-7" done={justSucceeded} doneLabel="Listo">
-              Guardar
-            </Button>
-          </form>
-        </td>
+        <td className="px-2 py-2">{nameInput}</td>
+        <td className="px-2 py-2">{unitSelect}</td>
+        <td className="px-2 py-2">{typeSelect}</td>
+        <td className="px-2 py-2">{colorAndSize}</td>
+        <td className="px-2 py-2">{supplierInput}</td>
+        <td className="px-2 py-2">{priceInput}</td>
+        <td className="px-2 py-2">{severity}</td>
+        <td className="px-2 py-2">{decisionForm}</td>
         <td className="px-2 py-2 text-center">
           <button type="button" onClick={onToggleExpand} className="text-(--color-text-muted) hover:text-(--color-text)" aria-label={isExpanded ? "Ocultar detalles de la fila" : "Mostrar detalles de la fila"}>
             {isExpanded ? <CaretUp size={14} /> : <CaretDown size={14} />}
@@ -452,16 +528,7 @@ function DecisionRow({
       </TableRow>
       {isExpanded && (
         <TableRow className="border-t border-(--color-border) bg-(--color-surface-2)">
-          <td colSpan={10} className="px-4 py-3">
-            <DetailPanel
-              original={original}
-              normalized={normalized}
-              corrections={row.corrections}
-              matches={row.matches}
-              blockingFields={blockingFields}
-              reviewReason={row.reviewReason}
-            />
-          </td>
+          <td colSpan={10} className="px-4 py-3">{detailPanel}</td>
         </TableRow>
       )}
     </>

@@ -1,8 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { formatDateTime } from "@/lib/utils"
-import { useEffect} from "react"
+import { countOf, formatDateTime } from "@/lib/utils"
+import { useEffect } from "react"
 import { LockOpen, Trash } from "@phosphor-icons/react"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge, type StateMetaInput } from "@/components/states/state-badge"
@@ -11,8 +11,7 @@ import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui
 import { TableRow, TableCell } from "@/components/ui/table"
 import { toast } from "@/lib/toast"
 import { INITIAL_STATE } from "@/lib/form-state"
-import { clearRateLimitKeyAction, pruneRateLimitLocksAction
-} from "./actions"
+import { clearRateLimitKeyAction, pruneRateLimitLocksAction } from "./actions"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 
 export interface RateLimitRow {
@@ -24,9 +23,9 @@ export interface RateLimitRow {
 }
 
 const COLUMNS = [
-  { key: "key", label: "Clave", sortable: true, width: "w-72" },
-  { key: "count", label: "Fallos", sortable: true, numeric: true, width: "w-24" },
-  { key: "successCount", label: "OK", sortable: true, numeric: true, width: "w-24" },
+  { key: "key", label: "Acceso", sortable: true, width: "w-72" },
+  { key: "count", label: "Intentos fallidos", sortable: true, numeric: true, width: "w-32" },
+  { key: "successCount", label: "Intentos correctos", sortable: true, numeric: true, width: "w-32" },
   { key: "lockStatus", label: "Bloqueo", sortable: true, width: "w-32" },
   { key: "updatedAt", label: "Última actualización", sortable: true, width: "w-48" },
   { key: "", label: "", sortable: false, width: "w-32" },
@@ -39,14 +38,14 @@ interface RateLimitListProps {
 
 function lockStatus(lockUntil: number): StateMetaInput {
   if (lockUntil > Date.now()) return { label: "Bloqueado", variant: "danger" }
-  if (lockUntil > 0) return { label: "Expirado", variant: "warning" }
-  return { label: "Activo", variant: "success" }
+  if (lockUntil > 0) return { label: "Vencido", variant: "warning" }
+  return { label: "Sin bloqueo", variant: "success" }
 }
 
 function formatLockUntil(lockUntil: number): string {
   if (!lockUntil || lockUntil <= 0) return "—"
   const d = new Date(lockUntil)
-  if (d.getTime() <= Date.now()) return `Expirado · ${formatDateTime(d)}`
+  if (d.getTime() <= Date.now()) return `Venció el ${formatDateTime(d)}`
   return formatDateTime(d)
 }
 
@@ -64,35 +63,49 @@ export function RateLimitList({ rows, total }: RateLimitListProps) {
     }
   }, [pruneState])
   const dataRows = rows as (RateLimitRow & Record<string, unknown>)[]
+  // Purgar sólo tiene sentido si hay algo vencido. Con todos los registros a la vista se sabe con
+  // certeza; si la lista está recortada (hay más de los mostrados) no se puede asegurar que no haya.
+  const [now] = React.useState(() => Date.now())
+  const hasExpired = rows.some((r) => r.lockUntil > 0 && r.lockUntil <= now)
+  const nothingToPrune = !hasExpired && rows.length >= total
 
   return (
     <>
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <p className="text-xs text-[var(--color-text-muted)]">
-          {total === 0
-            ? "No hay claves registradas."
-            : `Mostrando ${rows.length} de ${total} registros.`}
-        </p>
-        <form action={pruneAction}>
-          <Button type="submit" variant="secondary" size="sm">
-            <Trash size={14} />Purgar bloqueos expirados
-          </Button>
-        </form>
-      </div>
+      {/* Sin registros, el estado vacío de la tabla ya lo dice: no se repite arriba. */}
+      {total > 0 && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-[var(--color-text-muted)]">
+            {rows.length === total
+              ? countOf(total, "registro")
+              : `Mostrando ${rows.length} de ${countOf(total, "registro")}`}
+          </p>
+          <form action={pruneAction}>
+            <Button
+              type="submit"
+              variant="secondary"
+              size="sm"
+              disabled={nothingToPrune}
+              title={nothingToPrune ? "No hay bloqueos vencidos que purgar" : undefined}
+            >
+              <Trash size={14} />Purgar bloqueos vencidos
+            </Button>
+          </form>
+        </div>
+      )}
       <DataTable
-      caption="Claves con bloqueo por rate limit"
+        caption="Bloqueos por intentos fallidos de acceso"
         columns={COLUMNS}
         rows={dataRows}
         searchKeys={["key"]}
         pageSize={20}
-        emptyTitle="Sin claves registradas"
-        emptyDescription="Las claves aparecen aquí cuando alguien supera los intentos permitidos."
+        emptyTitle="Sin bloqueos registrados"
+        emptyDescription="Aquí aparece quien supera los intentos permitidos de acceso."
         renderMobileCard={(row) => {
           const r = row as RateLimitRow
           const status = lockStatus(r.lockUntil)
           return (
             <ResponsiveDataListCard
-            title={<span className="font-mono">{r.key}</span>}
+              title={<span className="font-mono">{r.key}</span>}
               status={<MetaBadge meta={status} />}
               actions={
                 <form action={clearAction}>
@@ -103,7 +116,7 @@ export function RateLimitList({ rows, total }: RateLimitListProps) {
                 </form>
               }
             >
-              <ResponsiveDataListField label="Fallos">
+              <ResponsiveDataListField label="Intentos fallidos">
                 <span className="font-mono tabular-nums text-[var(--color-text)]">{r.count}</span>
               </ResponsiveDataListField>
               <ResponsiveDataListField label="Intentos correctos">
@@ -150,5 +163,3 @@ export function RateLimitList({ rows, total }: RateLimitListProps) {
     </>
   )
 }
-
-// (no additional export required)

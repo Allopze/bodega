@@ -38,7 +38,7 @@ describe("CloudreveStorageForm", () => {
 
     expect(screen.getByLabelText("Borrar el usuario persistido")).toBeInTheDocument()
     expect(screen.getByLabelText("Borrar la contraseña persistida")).toBeInTheDocument()
-    expect(screen.getByLabelText("Borrar la carpeta persistida (volver al default)")).toBeInTheDocument()
+    expect(screen.getByLabelText("Borrar la carpeta guardada (volver a la predeterminada)")).toBeInTheDocument()
   })
 
   // El checkbox borra la fila de `system_settings`: con el valor heredado del
@@ -55,7 +55,21 @@ describe("CloudreveStorageForm", () => {
 
     expect(screen.queryByLabelText("Borrar el usuario persistido")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Borrar la contraseña persistida")).not.toBeInTheDocument()
-    expect(screen.queryByLabelText("Borrar la carpeta persistida (volver al default)")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Borrar la carpeta guardada (volver a la predeterminada)")).not.toBeInTheDocument()
+  })
+
+  it("saves before testing, and says why saving is disabled when there is no encryption", () => {
+    render(<CloudreveStorageForm status={{ ...baseStatus, canStoreSecrets: false }} />)
+    const save = screen.getByRole("button", { name: "Guardar cambios" })
+    const test = screen.getByRole("button", { name: "Probar conexión" })
+    expect(save.compareDocumentPosition(test) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(save).toBeDisabled()
+    expect(screen.getByText(/No se puede guardar mientras falte el cifrado/)).toBeInTheDocument()
+  })
+
+  it("never shows environment variable names or the old english labels", () => {
+    const { container } = render(<CloudreveStorageForm status={{ ...baseStatus, canStoreSecrets: false }} />)
+    expect(container.textContent).not.toMatch(/DTE_SETTINGS_KEYRING|keyring|sst_path|Backend activo|filesystem/i)
   })
 
   it("warns when the cloudreve backend is active without complete credentials", () => {
@@ -84,11 +98,11 @@ describe("CloudreveStorageForm", () => {
     render(<CloudreveStorageForm status={baseStatus} />)
 
     fireEvent.click(screen.getByRole("button", { name: "Restaurar configuración del servidor" }))
-    expect(screen.getByText(/backend volverá al filesystem local/i)).toBeInTheDocument()
+    expect(screen.getByText(/volverán a guardarse en el disco del servidor/i)).toBeInTheDocument()
   })
 
   it("says that the connection test uses the saved configuration, not the typed one", () => {
     render(<CloudreveStorageForm status={baseStatus} />)
-    expect(screen.getByText(/Prueba la configuración/i)).toHaveTextContent(/guardada/i)
+    expect(screen.getByText(/usa la configuración/i)).toHaveTextContent(/guardada/i)
   })
 })

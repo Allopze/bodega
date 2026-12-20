@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { requirePermission } from "@/lib/auth/can"
+import { Card } from "@/components/ui/card"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { listCommandCodeModels } from "@/lib/services/inspection-forms/paper-reader-client"
@@ -31,8 +32,6 @@ const BREADCRUMBS = (
   ]} />
 )
 
-const CARD = "rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-xs"
-
 /**
  * De dónde sale lo que se ve: lo guardado en la plataforma manda sobre el `.env` campo por campo,
  * así que puede venir de los dos lados. Los rótulos son los de `SETTING_SOURCE_LABELS`, que vive en
@@ -41,9 +40,9 @@ const CARD = "rounded-2xl border border-[var(--color-border)] bg-[var(--color-su
 function originText(sources: SettingSource[]): string {
   const stored = sources.includes("system_settings")
   const server = sources.includes("environment")
-  if (stored && server) return "Parte guardada en la plataforma y parte del servidor (.env)"
+  if (stored && server) return "Parte guardada en la plataforma y parte del servidor"
   if (stored) return "Guardado en la plataforma"
-  if (server) return "Del servidor (.env)"
+  if (server) return "Del servidor"
   return "Valores por defecto del servidor"
 }
 
@@ -80,7 +79,7 @@ export default async function LectorLetraPage() {
       value: PAPER_READER_PROVIDER_LABEL[settings.provider],
       note: !unusable ? undefined
         : external ? "Falta la llave: mientras no esté, las páginas se teclean."
-        : "Este servidor no tiene lector local (PAPER_READER_URL): las páginas se teclean.",
+        : "Este servidor no tiene un lector local configurado: las páginas se teclean.",
     },
     { term: "Modelo", value: modelLabel },
     ...(external ? [{ term: "Razonamiento", value: PAPER_READER_EFFORT_LABEL[settings.effort as keyof typeof PAPER_READER_EFFORT_LABEL] ?? settings.effort }] : []),
@@ -90,32 +89,43 @@ export default async function LectorLetraPage() {
   ]
 
   return (
-    <PageContainer width="form">
+    <PageContainer>
       <PageHeader
         title="Lector de letra"
         description="Quién lee lo escrito a mano en los reportes de turno en papel, con qué modelo y cuánto razona."
         breadcrumb={BREADCRUMBS}
         actions={<ReaderSettingsDialog settings={settings} />}
       />
-      <section className={CARD} aria-labelledby="lector-vigente">
-        <h2 id="lector-vigente" className="text-base font-semibold">Configuración vigente</h2>
-        <p className="mt-1 text-sm text-[var(--color-text-muted)]">
-          {originText(SHOWN_FIELDS.map((field) => status.fields[field]?.source ?? "missing"))}. Lo leído se propone en{" "}
-          <Link href="/mantencion/reportes-turno" className="text-[var(--color-primary-ink)] hover:underline">Reportes de turno</Link>
-          , donde una persona lo revisa con la foto al lado.
-        </p>
-        <dl className="mt-4 divide-y divide-[var(--color-border)]">
-          {rows.map((row) => (
-            <div key={row.term} className="grid gap-1 py-2.5 sm:grid-cols-[16rem_1fr] sm:gap-4">
-              <dt className="text-sm text-[var(--color-text-muted)]">{row.term}</dt>
-              <dd className="text-sm">
-                <span className="font-medium text-[var(--color-text)]">{row.value}</span>
-                {row.note && <span className="block text-xs text-[var(--color-warning-ink)]">{row.note}</span>}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </section>
+      <div className="grid gap-4 xl:grid-cols-2 xl:items-start">
+        <Card as="section" className="p-5" aria-labelledby="lector-vigente">
+          <h2 id="lector-vigente" className="text-sm font-semibold">Configuración vigente</h2>
+          <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+            {originText(SHOWN_FIELDS.map((field) => status.fields[field]?.source ?? "missing"))}. Lo leído se propone en{" "}
+            <Link href="/mantencion/reportes-turno" className="text-[var(--color-primary-ink)] hover:underline">Reportes de turno</Link>
+            , donde una persona lo revisa con la foto al lado.
+          </p>
+          <dl className="mt-4 divide-y divide-[var(--color-border)]">
+            {rows.map((row) => (
+              <div key={row.term} className="grid gap-1 py-2.5 sm:grid-cols-[14rem_1fr] sm:gap-4">
+                <dt className="text-sm text-[var(--color-text-muted)]">{row.term}</dt>
+                <dd className="text-sm">
+                  <span className="font-medium text-[var(--color-text)]">{row.value}</span>
+                  {row.note && <span className="block text-xs text-[var(--color-warning-ink)]">{row.note}</span>}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+
+        <Card as="section" className="p-5" aria-labelledby="lector-salida">
+          <h2 id="lector-salida" className="text-sm font-semibold">Qué sale de la plataforma</h2>
+          <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+            {external
+              ? "Sólo los recortes de lo manuscrito (encabezado, operador y área, control de mantención y observaciones), nunca la página completa ni las firmas. Cada página se cobra a la cuenta del proveedor: son dos consultas por página."
+              : "Nada: el modelo corre en el servidor de la plataforma y la lectura se hace en segundo plano."}
+          </p>
+        </Card>
+      </div>
     </PageContainer>
   )
 }

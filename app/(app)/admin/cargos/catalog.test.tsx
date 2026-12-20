@@ -96,4 +96,20 @@ describe("Catálogo de cargos — acciones de la fila (TB4)", () => {
       id: "pos-operador", code: "OPERADOR", name: "Operador", needsReview: "true", activate: "false",
     })
   })
+
+  it("el botón de crear del encabezado sigue a la pestaña: «Nuevo cargo» y luego «Nueva capacidad»", async () => {
+    renderCatalog()
+
+    expect(screen.getAllByRole("button", { name: "Nuevo cargo" }).length).toBeGreaterThan(0)
+    expect(screen.queryByRole("button", { name: "Nueva capacidad" })).toBeNull()
+    // Ya no hay un «Nuevo registro» que obligue a elegir en un menú.
+    expect(screen.queryByRole("button", { name: /nuevo registro/i })).toBeNull()
+
+    const tab = screen.getByRole("tab", { name: /Capacidades/ })
+    fireEvent.mouseDown(tab, { button: 0 })
+    fireEvent.click(tab)
+
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Nueva capacidad" }).length).toBeGreaterThan(0))
+    expect(screen.queryByRole("button", { name: "Nuevo cargo" })).toBeNull()
+  })
 })

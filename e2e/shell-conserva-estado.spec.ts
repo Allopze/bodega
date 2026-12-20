@@ -26,12 +26,12 @@ test("guardar en Almacenamiento conserva el shell y la página", async ({ page }
     document.getElementById("generated-docs-title")?.closest("section")?.setAttribute("data-e2e-marca", "pagina")
   })
 
-  await card.getByRole("button", { name: "Guardar", exact: true }).click()
-  // El éxito lo dice el check del botón (se anuncia «Guardado»), no un toast: la persona se queda en la página.
-  await expect(page.locator("#chome-live-announcer")).toHaveText("Guardado", { timeout: 15_000 })
-  // El aviso sale al volver la acción; el árbol revalidado se aplica en la
+  await card.getByRole("button", { name: "Guardar cambios", exact: true }).click()
+  // El éxito lo dice el check del botón, no un toast (la persona se queda en la página).
+  await expect(card.getByText("Guardado", { exact: true })).toBeVisible({ timeout: 15_000 })
+  // El check sale al volver la acción; el árbol revalidado se aplica en la
   // misma transición, que termina cuando el botón deja de estar pendiente.
-  await expect(card.getByRole("button", { name: "Guardar", exact: true })).toBeEnabled()
+  await expect(card.getByRole("button", { name: "Guardar cambios", exact: true })).toBeEnabled()
   await page.waitForLoadState("networkidle")
 
   await expect(page.locator('[data-shell-scroll][data-e2e-marca="shell"]')).toHaveCount(1)

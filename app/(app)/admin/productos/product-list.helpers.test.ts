@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { formatProductAttributeNames, getProductWarnings, getFamilyWarnings, isProductEditDisabled, type ProductWarningInput, type FamilyWarningInput } from "./product-list.helpers"
+import { formatProductAttributeNames, getProductWarnings, getFamilyWarnings, isProductEditDisabled, summarizeWarnings, type ProductWarningInput, type FamilyWarningInput } from "./product-list.helpers"
 
 describe("formatProductAttributeNames", () => {
   it("lists the product characteristics in their configured order", () => {
@@ -98,12 +98,12 @@ describe("getFamilyWarnings", () => {
 
   it("warns about variants without price", () => {
     const warnings = getFamilyWarnings([variant({ referencePrice: null })], undefined)
-    expect(warnings).toContain("Variante(s) sin precio referencial")
+    expect(warnings).toContain("Hay variantes sin precio referencial")
   })
 
   it("warns about variants without preferred supplier", () => {
     const warnings = getFamilyWarnings([variant({ hasPreferredSupplier: false })], undefined)
-    expect(warnings).toContain("Variante(s) sin proveedor preferido")
+    expect(warnings).toContain("Hay variantes sin proveedor preferido")
   })
 
   it("warns about category divergence at family level", () => {
@@ -134,5 +134,20 @@ describe("isProductEditDisabled", () => {
   it("leaves other rows clickable while another family loads", () => {
     expect(isProductEditDisabled({ id: "p2", familyId: null }, { ...idle, loadingFamilyId: "f1" })).toBe(false)
     expect(isProductEditDisabled({ id: "p2", familyId: "f2" }, { ...idle, loadingFamilyId: "f1" })).toBe(false)
+  })
+})
+
+describe("summarizeWarnings", () => {
+  it("no dice nada si no hay advertencias", () => {
+    expect(summarizeWarnings([])).toBe("")
+  })
+
+  it("dice la única advertencia tal cual", () => {
+    expect(summarizeWarnings(["Sin precio referencial"])).toBe("Sin precio referencial")
+  })
+
+  it("dice la primera y cuántas más hay", () => {
+    expect(summarizeWarnings(["Sin precio referencial", "Sin proveedor preferido"])).toBe("Sin precio referencial y 1 más")
+    expect(summarizeWarnings(["a", "b", "c"])).toBe("a y 2 más")
   })
 })

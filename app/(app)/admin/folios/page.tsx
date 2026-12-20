@@ -21,7 +21,7 @@ export default async function FoliosPage() {
     <PageContainer>
       <PageHeader
         title="Folios operativos"
-        description="Revisa las secuencias de documentos. Corrige desfases de folio solo en casos puntuales: los documentos ya emitidos no se modifican."
+        description="Revisa las secuencias de documentos. Corrige desfases de folio sólo en casos puntuales: los documentos ya emitidos no se modifican."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },
@@ -33,7 +33,6 @@ export default async function FoliosPage() {
           prefix: r.prefix,
           year: r.year,
           nextValue: r.nextValue,
-          updatedAt: r.updatedAt,
         }))}
       />
     </PageContainer>

@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { GeneratedArchiveQueueOverview } from "@/lib/services/generated-documents/admin"
-import { GeneratedDocumentsCard, type GeneratedDocumentsCardProps } from "./generated-documents-card"
+import { GeneratedDocumentsCard, queueSummary, type GeneratedDocumentsCardProps } from "./generated-documents-card"
 
 const actions = vi.hoisted(() => ({
   retry: vi.fn(async () => ({ ok: true, message: "Documento subido a Cloudreve." })),
@@ -43,7 +43,7 @@ describe("GeneratedDocumentsCard", () => {
   it("sin la llave de entorno el switch no se puede encender y dice por qué", () => {
     renderCard({ settings: { envEnabled: false, switchOn: false, basePath: "Documentos generados", basePathInvalid: false, layout: "faena" } })
     expect(screen.getByLabelText("Archivar los documentos generados en Cloudreve")).toBeDisabled()
-    expect(screen.getByText(/GENERATED_DOCS_ARCHIVE_ENABLED/)).toBeInTheDocument()
+    expect(screen.getByText(/Este servidor no archiva documentos/)).toBeInTheDocument()
   })
 
   it("advierte que la carpeta de Cloudreve debe ser restringida", () => {
@@ -56,6 +56,13 @@ describe("GeneratedDocumentsCard", () => {
     expect(screen.getByText("La sesión que lo imprimió no puede ver el documento.")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Reintentar" }))
     await waitFor(() => expect(actions.retry).toHaveBeenCalledWith("gdoc-1"))
+  })
+
+  it("el resumen de la cola nombra sólo lo que existe, con su plural", () => {
+    renderCard()
+    expect(screen.getByText("3 subidos · 1 fallido")).toBeInTheDocument()
+    expect(queueSummary({ pending: 0, staged: 0, uploaded: 0, failed: 0, superseded: 0 })).toBe("Todavía no hay documentos en la cola.")
+    expect(queueSummary({ pending: 2, staged: 1, uploaded: 1, failed: 0, superseded: 0 })).toBe("1 subido · 1 por subir · 2 pendientes")
   })
 
   it("ofrece los dos órdenes de carpetas", () => {

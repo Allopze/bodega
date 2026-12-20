@@ -680,7 +680,7 @@ describe("pedir corrección del ingreso a taller", () => {
     await vi.waitFor(async () => expect((await noticesFor("mant_correction_requested", IDS.jefe)).length).toBe(1))
     const [notice] = await noticesFor("mant_correction_requested", IDS.jefe)
     expect(notice).toMatchObject({
-      title: `Piden corregir el ingreso a taller de la OT ${order!.folio}`, entityType: "mant_work_order", entityId: orderId, entityHref: `/mantencion/ot/${orderId}`,
+      title: `Piden corregir el ingreso a taller de la ${order!.folio}`, entityType: "mant_work_order", entityId: orderId, entityHref: `/mantencion/ot/${orderId}`,
     })
     expect(notice!.body).toContain("«Puse 12.000 km y el camión marcaba 120.000»")
 

@@ -7,9 +7,11 @@ import { roles } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { requirePermission } from "@/lib/auth/can"
 import type { ActionState } from "@/lib/validation/masters"
+import { roleSlug } from "@/lib/auth/role-identifier"
 import {
   assertPermissionsExist,
   createRoleWithPermissions,
+  RoleIdentifierInUseError,
   updateRoleWithPermissions,
   type RoleInput,
 } from "@/lib/services/admin-roles"
@@ -33,14 +35,22 @@ export async function saveRoleAction(_prev: ActionState, formData: FormData): Pr
   }
 
   const id = (formData.get("id") as string | null)?.trim() || undefined
-  const name = (formData.get("name") as string | null)?.trim() ?? ""
-  const label = (formData.get("label") as string | null)?.trim() ?? name
+  const rawName = (formData.get("name") as string | null)?.trim() ?? ""
+  const label = (formData.get("label") as string | null)?.trim() ?? ""
   const description = (formData.get("description") as string | null)?.trim() || undefined
   const isGlobal = formData.get("isGlobal") === "on"
   const permissionIds = parseIds(formData.get("permissionIds"))
 
-  if (!name) return { ok: false, fieldErrors: { name: ["Ingresa un nombre de rol"] } }
-  if (label.length > 80) return { ok: false, fieldErrors: { label: ["Máximo 80 caracteres"] } }
+  // La etiqueta es lo que la persona escribe; el identificador se deriva de ella
+  // si no se tocó. Se juzgan los dos campos a la vez, cada error bajo el suyo.
+  const name = rawName || label
+  const fieldErrors: Record<string, string[]> = {}
+  if (!label) fieldErrors.label = ["Completa este campo"]
+  else if (label.length > 80) fieldErrors.label = ["Máximo 80 caracteres"]
+  if (name && !roleSlug(name)) {
+    fieldErrors[rawName ? "name" : "label"] = ["Usa al menos una letra o un número"]
+  }
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors }
 
   const input: RoleInput = { id, name, label, description, isGlobal, permissionIds }
 
@@ -94,6 +104,8 @@ export async function saveRoleAction(_prev: ActionState, formData: FormData): Pr
     revalidatePath(REVALIDATE)
     return { ok: true, message: `Rol ${created.label} creado`, data: { id: created.id } }
   } catch (err) {
+    // D4: el identificador de un rol en uso no cambia; el motivo va bajo su campo.
+    if (err instanceof RoleIdentifierInUseError) return { ok: false, fieldErrors: { name: [err.message] } }
     return { ok: false, message: (err as Error).message }
   }
 }

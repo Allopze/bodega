@@ -84,6 +84,46 @@ describe("WorkerForm", () => {
     expect(document.querySelector('input[name="sex"]')).toHaveValue("female")
   })
 
+  it("un trabajador nuevo parte sin cargo elegido: «Sin clasificar» no viene preseleccionado", () => {
+    render(
+      <WorkerForm
+        open
+        onClose={vi.fn()}
+        worksites={[{ id: "ws-1", name: "Faena Uno" }]}
+        sizeFamilies={[]}
+        positions={positions}
+      />,
+    )
+
+    const cargo = screen.getByRole("combobox", { name: "Cargo" })
+    expect(cargo).toHaveTextContent("Selecciona un cargo")
+    expect(cargo).not.toHaveTextContent("Sin clasificar")
+    expect(document.querySelector('input[name="positionId"]')).toHaveValue("")
+    // La ayuda dice cuál es la salida si de verdad no se sabe.
+    expect(screen.getByText(/elige «Sin clasificar»/)).toBeTruthy()
+  })
+
+  it("el cargo se elige por su nombre, sin mostrar su código interno", () => {
+    render(
+      <WorkerForm
+        open
+        onClose={vi.fn()}
+        worksites={[{ id: "ws-1", name: "Faena Uno" }]}
+        sizeFamilies={[]}
+        positions={positions}
+        editWorker={{
+          id: "worker-1", rut: null, firstName: "Ana", lastName: "Pérez", sex: null,
+          positionId: "pos-operador", position: "Operador", positionNeedsReview: false,
+          worksiteId: "ws-1", isActive: true,
+          sizeTop: null, sizeBottom: null, sizeShoe: null, sizeGloves: null, sizeHelmet: null,
+        }}
+      />,
+    )
+
+    expect(screen.getByRole("combobox", { name: "Cargo" })).toHaveTextContent("Operador")
+    expect(screen.getByRole("combobox", { name: "Cargo" })).not.toHaveTextContent("OPERADOR")
+  })
+
   it("un trabajador nuevo queda sin sexo registrado hasta que se elija", () => {
     render(
       <WorkerForm

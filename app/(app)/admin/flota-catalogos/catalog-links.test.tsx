@@ -57,6 +57,14 @@ describe("CatalogLinks", () => {
     expect(screen.queryByRole("link", { name: /Propietarios/ })).not.toBeInTheDocument()
   })
 
+  // «Viajes y consumo» es un informe de Control operacional, no un catálogo: no va en el hub de catálogos de flota.
+  it("no ofrece el informe «Viajes y consumo» entre los catálogos", () => {
+    render(<CatalogLinks permissions={["admin:fleet_catalog", "admin:fleet_vehicles", "combustibles:manage_suppliers", "combustibles:view"]} />)
+
+    expect(screen.queryByText("Viajes y consumo")).not.toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Catálogos" })).toBeInTheDocument()
+  })
+
   it("shows nothing when the session has none of the linked permissions", () => {
     render(<CatalogLinks permissions={[]} />)
 

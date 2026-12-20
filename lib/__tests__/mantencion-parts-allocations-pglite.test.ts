@@ -270,7 +270,7 @@ describe("rebaja por anulación de la fuente", () => {
     // Se usa la que queda; anular el resto de esa recepción ya no se puede.
     const recordId = await insertRecord(OT.b, IDS.truckCho)
     await consumeLine({ recordId, workOrderId: OT.b, productId: P.hose, quantity: 1 })
-    await expect(shrink("rec-np-a", 1)).rejects.toThrow(/Ya se usó en el registro C-NP-\d+ de la OT OT-ot-np-b/)
+    await expect(shrink("rec-np-a", 1)).rejects.toThrow(/Ya se usó en el registro C-NP-\d+ de la OT-ot-np-b/)
     // Una recepción que no aportó nada no rebaja nada.
     expect(await shrink("rec-np-b", 1)).toEqual({ shrunk: 0 })
   })

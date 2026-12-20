@@ -9,7 +9,7 @@ const { withNoteDelivery } = await import("./work-queue-delivery")
 /** 18-12-2026 a mediodía (Chile): «hoy» de la prueba. */
 const NOW = Date.parse("2026-12-18T15:00:00.000Z")
 
-const followUp = (sourceId: string, status: string, subtitle = "OT OT-BIO-0001 · equipo detenido · En compra desde hace 4 días") =>
+const followUp = (sourceId: string, status: string, subtitle = "OT-BIO-0001 · equipo detenido · En compra desde hace 4 días") =>
   ({ sourceType: "mant_parts_note", sourceId, actionKey: "follow_up", status, subtitle })
 
 beforeEach(() => {
@@ -21,8 +21,8 @@ describe("withNoteDelivery: cuándo llega, en la fila de seguimiento de la nota 
     loadEstimatedDeliveryByNote.mockResolvedValue(new Map([["np-1", "2026-12-24"]]))
     const rows = await withNoteDelivery([followUp("np-1", "en_compra"), followUp("np-2", "recibida_parcial")], NOW)
     expect(rows.map((row) => row.subtitle)).toEqual([
-      "OT OT-BIO-0001 · equipo detenido · En compra desde hace 4 días · Llega el 24-12-2026",
-      "OT OT-BIO-0001 · equipo detenido · En compra desde hace 4 días · Sin fecha de llegada todavía",
+      "OT-BIO-0001 · equipo detenido · En compra desde hace 4 días · Llega el 24-12-2026",
+      "OT-BIO-0001 · equipo detenido · En compra desde hace 4 días · Sin fecha de llegada todavía",
     ])
     expect(loadEstimatedDeliveryByNote).toHaveBeenCalledTimes(1)
     expect([...loadEstimatedDeliveryByNote.mock.calls[0]![0]].sort()).toEqual(["np-1", "np-2"])

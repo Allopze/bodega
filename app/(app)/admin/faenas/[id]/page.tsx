@@ -11,7 +11,7 @@ import { WorksiteContractsView } from "./worksite-contracts-view"
 export const metadata: Metadata = { title: "Faena" }
 
 /**
- * Detalle de una faena: sus contratos, los equipos de cada uno y los que aún no
+ * Detalle de una faena: su código y ubicación, sus contratos, los equipos de cada uno y los que aún no
  * tienen contrato. Contratos y mandantes con `admin:worksites`; asignar equipos
  * con `mant:equipment:manage` (la acción lo vuelve a exigir: ocultar el botón no
  * es autorización).

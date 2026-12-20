@@ -8,7 +8,7 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { TableRow, TableCell } from "@/components/ui/table"
 import { toggleServiceEquipmentActive } from "./actions"
 import { EquipmentForm, type EquipmentForEdit } from "./equipment-form"
-import { COLUMNS, CONTRACT, equipmentKindLabel } from "./catalog-contract"
+import { COLUMNS, CONTRACT, equipmentKindLabel, type EquipmentKindOption } from "./catalog-contract"
 
 export type EquipmentRow = EquipmentForEdit & { worksiteName: string; needsReview: boolean }
 
@@ -24,10 +24,11 @@ function NeedsReviewBadge() {
 }
 
 export function EquipmentList({
-  equipment, worksites,
+  equipment, worksites, kindOptions,
 }: {
   equipment: EquipmentRow[]
   worksites: { id: string; name: string }[]
+  kindOptions: EquipmentKindOption[]
 }) {
   const { sheetOpen, editRow, openEdit, closeSheet, toggleAction } =
     useCatalogSheet<EquipmentRow>(toggleServiceEquipmentActive)
@@ -124,7 +125,7 @@ export function EquipmentList({
           </TableRow>
         )}
       />
-      <EquipmentForm open={sheetOpen} onClose={closeSheet} editEquipment={editRow} worksites={worksites} />
+      <EquipmentForm open={sheetOpen} onClose={closeSheet} editEquipment={editRow} worksites={worksites} kindOptions={kindOptions} />
     </>
   )
 }

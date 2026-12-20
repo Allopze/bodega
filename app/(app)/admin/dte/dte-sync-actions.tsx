@@ -1,5 +1,6 @@
 "use client"
 
+import * as React from "react"
 import {useEffect, useRef, useState, useTransition, type FormEvent} from "react"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 import { Play } from "@phosphor-icons/react/dist/ssr"
@@ -8,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { recentPeriods, formatPeriodOption } from "@/components/ui/period-picker"
 import { OptionSelect } from "@/components/ui/option-select"
+import { Tooltip } from "@/components/ui/tooltip"
 
 const PHASE_LABEL: Record<string, string> = {
   portal: "Consultando el portal…",
@@ -73,7 +75,22 @@ function DteSyncProgressLabel({ active }: { active: boolean }) {
   )
 }
 
-export function DteSyncActions() {
+/**
+ * Un botón deshabilitado no recibe el puntero: el motivo va en un envoltorio enfocable
+ * con `Tooltip` y también como texto asociado, para que se lea con teclado y en teléfono.
+ */
+function DisabledReason({ reason, children }: { reason: string | undefined; children: React.ReactNode }) {
+  if (!reason) return <>{children}</>
+  return (
+    <Tooltip content={reason} side="bottom">
+      <span tabIndex={0} role="group" aria-label={reason} className="inline-flex rounded-[var(--radius-md)]">
+        {children}
+      </span>
+    </Tooltip>
+  )
+}
+
+export function DteSyncActions({ disabledReason }: { disabledReason?: string }) {
   const [state, formAction, pending] = useFormAction(triggerDteSyncAction, { initialState: { ok: true, message: "" } })
   const [confirmOpen, setConfirmOpen] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
@@ -103,17 +120,19 @@ export function DteSyncActions() {
         </span>
       )}
       <form ref={formRef} action={formAction} onSubmit={requestConfirmation}>
-        <Button type="submit" loading={pending} size="sm">
-          {!pending && <Play size={14} aria-hidden />}
-          {pending ? "Sincronizando…" : "Sincronizar ahora"}
-        </Button>
+        <DisabledReason reason={disabledReason}>
+          <Button type="submit" loading={pending} size="sm" disabled={Boolean(disabledReason)}>
+            {!pending && <Play size={14} aria-hidden />}
+            {pending ? "Sincronizando…" : "Sincronizar ahora"}
+          </Button>
+        </DisabledReason>
       </form>
 
       <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         title="¿Sincronizar la Bandeja de Entrada ahora?"
-        description="Consulta el portal DTE por el mes actual y puede tardar hasta un par de minutos para volúmenes altos. No acepta, rechaza ni modifica documentos en el portal: solo lee."
+        description="Consulta el portal DTE por el mes actual y puede tardar hasta un par de minutos si hay muchos documentos. No acepta, rechaza ni modifica documentos en el portal: sólo lee."
         confirmLabel="Sincronizar"
         cancelLabel="Cancelar"
         onConfirm={confirmSync}
@@ -131,7 +150,7 @@ export function DteSyncActions() {
  * Vive junto al historial, no en el header: el top bar es de una fila de 3.5rem
  * y este par (selector + botón) lo desbordaba apilado.
  */
-export function DteForceSyncControl() {
+export function DteForceSyncControl({ disabledReason }: { disabledReason?: string }) {
   const [forcePeriod, setForcePeriod] = useState(() => recentPeriods(2)[1]!)
   const [isForcing, startForce] = useTransition()
   const [forceConfirmOpen, setForceConfirmOpen] = useState(false)
@@ -153,29 +172,33 @@ export function DteForceSyncControl() {
           {forceResult.message}
         </span>
       )}
+      {/* Etiqueta visible: sin ella el selector de mes flotaba junto al botón sin decir qué elegía. */}
+      <label htmlFor="dte-force-period" className="text-xs font-medium text-[var(--color-text-muted)]">Período a forzar</label>
       <OptionSelect
+        id="dte-force-period"
         value={forcePeriod}
         onValueChange={setForcePeriod}
-        disabled={isForcing}
-        aria-label="Período a forzar"
+        disabled={isForcing || Boolean(disabledReason)}
         options={recentPeriods(24).map((value) => ({ value, label: formatPeriodOption(value) }))}
         className="w-44"
       />
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        disabled={isForcing}
-        onClick={() => setForceConfirmOpen(true)}
-      >
-        {isForcing ? "Forzando…" : "Forzar re-sincronización"}
-      </Button>
+      <DisabledReason reason={disabledReason}>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={isForcing || Boolean(disabledReason)}
+          onClick={() => setForceConfirmOpen(true)}
+        >
+          {isForcing ? "Forzando…" : "Forzar nueva sincronización"}
+        </Button>
+      </DisabledReason>
 
       <ConfirmDialog
         open={forceConfirmOpen}
         onOpenChange={setForceConfirmOpen}
         title={`¿Forzar la re-sincronización de ${formatPeriodOption(forcePeriod)}?`}
-        description="Vuelve a consultar el portal para un período que ya se había dado por sincronizado. Útil si un documento cambió de estado después. No acepta, rechaza ni modifica nada en el portal: solo lee."
+        description="Vuelve a consultar el portal para un período que ya se había dado por sincronizado. Sirve si un documento cambió de estado después. No acepta, rechaza ni modifica nada en el portal: sólo lee."
         confirmLabel="Forzar"
         cancelLabel="Cancelar"
         onConfirm={confirmForceSync}

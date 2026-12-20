@@ -6,6 +6,7 @@ import { and, eq } from "drizzle-orm"
 import { can, requirePermission } from "@/lib/auth/can"
 import { worksiteScopeSql } from "@/lib/auth/scope"
 import { logger } from "@/lib/logger"
+import { countOf } from "@/lib/utils"
 import { getTalanaWorkerSummaries } from "@/lib/integrations/talana/talana-read"
 import { talanaWorkerChips } from "@/lib/integrations/talana/worker-hr-status"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
@@ -22,6 +23,12 @@ import {
 import type { AssignablePosition } from "./bulk-assign-dialog"
 
 export const metadata: Metadata = { title: "Trabajadores" }
+
+/**
+ * Orden natural: «Trabajador2» antes de «Trabajador10». El `ORDER BY` de la base
+ * ordena texto, y con números dentro del nombre salía 1, 10, 11… 2.
+ */
+const NATURAL_ORDER = new Intl.Collator("es", { numeric: true, sensitivity: "base" })
 
 export default async function TrabajadoresPage() {
   let session
@@ -53,12 +60,14 @@ export default async function TrabajadoresPage() {
       .where(worksiteScopeSql(session, workers.worksiteId)),
   ])
   const licensedWorkerIds = new Set(licensedRows.map((row) => row.workerId))
+  const sortedWorkers = [...allWorkers].sort((a, b) =>
+    NATURAL_ORDER.compare(a.lastName, b.lastName) || NATURAL_ORDER.compare(a.firstName, b.firstName))
 
   // Contrato, término y licencias son datos laborales y de salud: sólo se
   // consultan —y sólo viajan al navegador— con `admin:workers_hr`. Sin el
   // permiso, la fila no lleva ni la clave `talana`.
   const talanaSummaries = can(session, "admin:workers_hr")
-    ? await getTalanaWorkerSummaries(allWorkers.map((worker) => ({ id: worker.id, rut: worker.rut })))
+    ? await getTalanaWorkerSummaries(sortedWorkers.map((worker) => ({ id: worker.id, rut: worker.rut })))
       // Es un dato de apoyo: si falla la consulta, Trabajadores sigue funcionando.
       .catch((error: unknown) => { logger.error("[trabajadores:talana]", error); return null })
     : null
@@ -95,7 +104,7 @@ export default async function TrabajadoresPage() {
     { key: "inactive", label: "Inactivos", value: inactiveCount, tone: "signal" },
   ]
   const description = allWorkers.length > 0
-    ? `${allWorkers.length} trabajadores · ${activeCount} activos · ${faenaCount} faenas`
+    ? `${countOf(allWorkers.length, "trabajador")} · ${countOf(activeCount, "activo")} · ${countOf(faenaCount, "faena")}`
     : "Registro de trabajadores por faena para entrega de EPP y trazabilidad."
 
   return (
@@ -110,11 +119,11 @@ export default async function TrabajadoresPage() {
             { label: "Trabajadores" },
           ]} />
         }
-        headerActions={<HeaderSignals signals={headerSignals} />}
+        headerActions={<HeaderSignals signals={headerSignals} allClearLabel="Sin trabajadores inactivos" />}
         actions={<WorkerActions worksites={allWorksites.map((ws) => ({ id: ws.id, name: ws.name }))} sizeFamilies={sizeFamilies} positions={positions} />}
       />
       <WorkerList
-        workers={allWorkers.map((w) => ({
+        workers={sortedWorkers.map((w) => ({
           id:           w.id,
           rut:          w.rut,
           firstName:    w.firstName,

@@ -168,9 +168,10 @@ test.describe("Panel de mantención: gráficos", () => {
     // 2026-11-17 la OT no lleva costo, así que «Mano de obra y taller» ya no es una de ellas.
     const nombre = /^OT abiertas hoy por estado/
     const porEstado = await page.getByRole("img", { name: nombre }).or(page.getByRole("group", { name: nombre })).count()
-    // «Pautas y disponibilidad» muestra tres cifras, pero «Días detenidos, por equipo» no lleva enlace (crítica
+    // «Pautas y disponibilidad» muestra dos cifras: «Equipos con la pauta al día» salió el 2026-12-18 (SIM-PAN, el
+    // gráfico «Estado de las pautas hoy» ya la dice) y «Días detenidos, por equipo» no lleva enlace (crítica
     // 2026-12-01, R5): abría Equipos «en taller hoy», otra magnitud, y ninguna lista muestra los días-equipo del período.
-    const cifras = { "Órdenes de trabajo": porEstado > 0 ? 2 : 3, "Pautas y disponibilidad": 2 } as const
+    const cifras = { "Órdenes de trabajo": porEstado > 0 ? 2 : 3, "Pautas y disponibilidad": 1 } as const
     const pautas = page.getByRole("region", { name: "Pautas y disponibilidad", exact: true })
     await expect(pautas.getByText("Días detenidos, por equipo", { exact: true })).toBeVisible()
     await expect(pautas.locator("a[data-pressable]", { hasText: "Días detenidos" })).toHaveCount(0)

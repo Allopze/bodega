@@ -20,9 +20,10 @@ const TABS: ReadonlyArray<{ value: CatalogView; label: string; href: string }> =
  */
 export function CatalogTabs({ current }: { current: CatalogView }) {
   return (
+    // Mismo trazo que `TabsList` (Activos/Inactivos, Vigentes/Dadas de baja): una sola familia de pestañas en la página.
     <nav
       aria-label="Vistas del catálogo de productos"
-      className="-mx-1 mb-4 flex items-end gap-0 overflow-x-auto border-b border-[var(--color-border)] px-1"
+      className="mb-4 inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-[var(--radius)] bg-[var(--color-surface-2)] p-1"
     >
       {TABS.map((tab) => {
         const active = tab.value === current
@@ -32,11 +33,12 @@ export function CatalogTabs({ current }: { current: CatalogView }) {
             href={tab.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "-mb-px shrink-0 whitespace-nowrap px-3.5 pb-2.5 pt-1 text-sm font-medium",
-              "border-b-2 transition-[color,border-color] duration-[var(--duration-fast)] ease-[var(--ease-out)]",
+              "inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-[var(--radius)] px-4 py-1.5 text-sm font-semibold sm:min-h-0",
+              "transition-[color,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out)]",
+              "focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-primary)]",
               active
-                ? "border-[var(--color-text)] text-[var(--color-text)]"
-                : "border-transparent text-[var(--color-text-muted)] hover:border-[var(--color-border-strong)] hover:text-[var(--color-text)]",
+                ? "bg-[var(--color-surface)] text-[var(--color-text)] shadow-[var(--shadow-xs)]"
+                : "text-[var(--color-text-muted)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text)]",
             )}
           >
             {tab.label}

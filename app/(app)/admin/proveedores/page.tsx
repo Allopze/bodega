@@ -5,6 +5,7 @@ import { requirePermission } from "@/lib/auth/can"
 import { PageHeader } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { HeaderSignals, type HeaderSignal } from "@/components/ui/header-signals"
+import { countOf } from "@/lib/utils"
 import { SupplierList } from "./supplier-list"
 import { SupplierActions } from "./supplier-actions"
 
@@ -24,7 +25,7 @@ export default async function ProveedoresPage() {
     { key: "inactive", label: "Inactivos", value: inactiveCount, tone: "signal" },
   ]
   const description = allSuppliers.length > 0
-    ? `${allSuppliers.length} proveedores · ${activeCount} activos · ${paymentTermsCount} condiciones de pago`
+    ? `${countOf(allSuppliers.length, "proveedor")} · ${countOf(activeCount, "activo")} · ${countOf(paymentTermsCount, "condición de pago", "condiciones de pago")}`
     : "Gestión de proveedores y precios referenciales."
 
   return (

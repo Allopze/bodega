@@ -49,7 +49,7 @@ export function TypeForm({ open, onClose, editType, categorySlug, categoryOption
   const [defaultConf, setDefaultConf] = React.useState(editType?.defaultConfidentiality ?? "publico_interno")
   const [publishActivities, setPublishActivities] = React.useState(editType?.pdtpCatalogActivityIds ?? [])
   const [ackActivities, setAckActivities] = React.useState(editType?.pdtpAcknowledgmentCatalogActivityIds ?? [])
-  const [state, formAction] = useActionState<ActionState, FormData>(
+  const [state, formAction, actionPending] = useActionState<ActionState, FormData>(
     async (prev, formData) => {
       const result = await runFormAction(saveDocumentTypeAction, prev, formData)
       if (result.ok) {
@@ -70,25 +70,36 @@ export function TypeForm({ open, onClose, editType, categorySlug, categoryOption
     },
     INITIAL_STATE,
   )
+  const [submitting, startSubmit] = React.useTransition()
   return (
     <Sheet open={open} onOpenChange={(v) => { if (!v) onClose() }}>
       <SheetContent>
-        <form action={formAction} className="flex flex-col flex-1 min-h-0">
+        <form
+          noValidate
+          // `onSubmit` y no `action={formAction}`: React 19 vacía los campos no controlados de un
+          // `<form action>` al terminar la acción, también cuando el servidor la rechaza, y los
+          // errores quedaban sobre lo que la persona ya había escrito, borrado.
+          onSubmit={(event) => {
+            event.preventDefault()
+            const formData = new FormData(event.currentTarget)
+            startSubmit(() => formAction(formData))
+          }}
+          className="flex flex-col flex-1 min-h-0"
+        >
           {isEdit && <input type="hidden" name="id" value={editType!.id} />}
           <SheetHeader>
             <div>
-              <SheetTitle>{isEdit ? "Editar tipo" : "Nuevo tipo"}</SheetTitle>
+              <SheetTitle>{isEdit ? "Editar tipo de documento" : "Nuevo tipo de documento"}</SheetTitle>
               <SheetDescription>
-                Define el código, confidencialidad predeterminada y reglas de aprobación.
+                {isEdit
+                  ? `${editType!.name} · ${editType!.code}`
+                  : "Define cómo se clasifica un documento: su nombre, código, confidencialidad y reglas de aprobación."}
               </SheetDescription>
             </div>
             <SheetCloseButton />
           </SheetHeader>
 
           <SheetBody>
-            {state.message && !state.ok && !state.fieldErrors && (
-              <p className="mb-4 text-sm text-[var(--color-danger)]">{state.message}</p>
-            )}
             <FieldGroup className="gap-4">
               <Field label="Categoría" htmlFor="type-cat" required error={state.fieldErrors?.categorySlug?.[0]}>
                 <Select value={catSlug} onValueChange={setCatSlug}>
@@ -103,21 +114,29 @@ export function TypeForm({ open, onClose, editType, categorySlug, categoryOption
                 </Select>
                 <input type="hidden" name="categorySlug" value={catSlug} />
               </Field>
-              <Field label="Código" htmlFor="type-code" required error={state.fieldErrors?.code?.[0]}>
+              <Field label="Nombre" htmlFor="type-name" required error={state.fieldErrors?.name?.[0]}>
                 <Input
-                id="type-code"
+                  id="type-name"
+                  name="name"
+                  defaultValue={editType?.name ?? ""}
+                  error={!!state.fieldErrors?.name}
+                  aria-required
+                />
+              </Field>
+              <Field
+                label="Código"
+                htmlFor="type-code"
+                required
+                error={state.fieldErrors?.code?.[0]}
+                helper="Abreviatura del tipo, por ejemplo POL o MD-001. No se repite dentro de la categoría."
+              >
+                <Input
+                  id="type-code"
                   name="code"
                   defaultValue={editType?.code ?? ""}
                   error={!!state.fieldErrors?.code}
                   placeholder="MD-001"
-                />
-              </Field>
-              <Field label="Nombre" htmlFor="type-name" required error={state.fieldErrors?.name?.[0]}>
-                <Input
-                id="type-name"
-                  name="name"
-                  defaultValue={editType?.name ?? ""}
-                  error={!!state.fieldErrors?.name}
+                  aria-required
                 />
               </Field>
               <Field label="Descripción" htmlFor="type-desc" error={state.fieldErrors?.description?.[0]}>
@@ -141,7 +160,7 @@ export function TypeForm({ open, onClose, editType, categorySlug, categoryOption
                 </Select>
                 <input type="hidden" name="defaultConfidentiality" value={defaultConf} />
               </Field>
-              <Field label="Vigencia por defecto (meses)" htmlFor="type-validity" error={state.fieldErrors?.defaultValidityMonths?.[0]} helper="Opcional: meses hasta vencimiento si aplica.">
+              <Field label="Vigencia predeterminada (meses)" htmlFor="type-validity" error={state.fieldErrors?.defaultValidityMonths?.[0]} helper="Opcional: meses desde que se publica hasta que vence, si el documento vence.">
                 <Input
                 id="type-validity"
                   name="defaultValidityMonths"
@@ -165,14 +184,12 @@ export function TypeForm({ open, onClose, editType, categorySlug, categoryOption
               label="Plazo de entrega a la dotación (días)"
                 htmlFor="type-distribution-days"
                 error={state.fieldErrors?.distributionDueDays?.[0]}
-                helper="Opcional. Con plazo, cada versión vigente se asigna a toda la dotación de cada faena para su acuse (el RIOHS abre la entrega N°18 del programa preventivo)."
+                helper="Opcional. Con plazo, cada versión vigente se entrega a toda la dotación de cada faena para que confirme que la recibió (así el Reglamento Interno abre la entrega N°18 del programa preventivo)."
               >
                 <Input
                 id="type-distribution-days"
                   name="distributionDueDays"
                   type="number"
-                  min={1}
-                  max={365}
                   defaultValue={editType?.distributionDueDays?.toString() ?? ""}
                   error={!!state.fieldErrors?.distributionDueDays}
                   className="w-32"
@@ -191,8 +208,8 @@ export function TypeForm({ open, onClose, editType, categorySlug, categoryOption
                   publicar, sin que nadie hubiera acusado nada. */}
               <input type="hidden" name="pdtpCatalogActivityIds" value={JSON.stringify(publishActivities)} />
               <input type="hidden" name="pdtpAcknowledgmentCatalogActivityIds" value={JSON.stringify(ackActivities)} />
-              <PdtpActivityPicker multiple label="Actividades PDTP al publicar" options={catalogActivities} value={publishActivities} onChange={setPublishActivities} />
-              <PdtpActivityPicker multiple label="Actividades PDTP por acuse de recibo" options={catalogActivities} value={ackActivities} onChange={setAckActivities} />
+              <PdtpActivityPicker multiple label="Actividades del programa preventivo al publicar" options={catalogActivities} value={publishActivities} onChange={setPublishActivities} />
+              <PdtpActivityPicker multiple label="Actividades del programa preventivo por acuse de recibo" options={catalogActivities} value={ackActivities} onChange={setAckActivities} />
               <Checkbox
               id="type-active"
                 name="isActive"
@@ -205,7 +222,7 @@ export function TypeForm({ open, onClose, editType, categorySlug, categoryOption
 
           <SheetFooter>
             <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
-            <SubmitButton label={isEdit ? "Guardar cambios" : "Crear tipo"} loadingLabel="Guardando..." />
+            <SubmitButton label={isEdit ? "Guardar cambios" : "Crear tipo de documento"} loadingLabel="Guardando..." pending={submitting || actionPending} />
           </SheetFooter>
         </form>
       </SheetContent>

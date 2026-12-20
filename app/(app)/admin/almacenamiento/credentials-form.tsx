@@ -26,9 +26,11 @@ interface CloudreveStorageFormProps {
 
 const SOURCE_LABELS = {
   system_settings: "guardada desde esta pantalla",
-  environment: "proveniente de configuración del servidor",
+  environment: "definida en el servidor",
   missing: "sin configurar",
 } as const
+
+const BACKEND_LABELS = { filesystem: "Disco del servidor", cloudreve: "Cloudreve" } as const
 
 export function CloudreveStorageForm({ status }: CloudreveStorageFormProps) {
   const [usernameInput, setUsernameInput] = useState("")
@@ -78,24 +80,24 @@ export function CloudreveStorageForm({ status }: CloudreveStorageFormProps) {
   const credentialsConfigured = status.baseUrl.configured
     && status.fields.username.configured
     && status.fields.password.configured
-    const visualStatus = backend === "cloudreve" && !credentialsConfigured
+  const visualStatus = backend === "cloudreve" && !credentialsConfigured
     ? {
         icon: WarningCircle,
-        title: "Backend Cloudreve activo sin credenciales completas",
-        description: "Los archivos no se podrán leer ni escribir en Cloudreve hasta configurar URL, usuario y contraseña.",
+        title: "Cloudreve activo, pero sin credenciales completas",
+        description: "Los archivos no se podrán leer ni escribir en Cloudreve hasta que configures la URL, el usuario y la contraseña.",
         className: "border-[var(--color-warning)] bg-[var(--color-warning-tint)] text-[var(--color-warning-ink)]",
       }
     : backend === "cloudreve"
       ? {
           icon: CheckCircle,
           title: "Documentos SST en Cloudreve (carpeta compartida de Chome)",
-          description: "Las cargas y descargas pasan por la cuenta WebDAV configurada.",
+          description: "Las cargas y descargas pasan por la cuenta de Cloudreve configurada.",
           className: "border-[var(--color-success)] bg-[var(--color-success-tint)] text-[var(--color-success-ink)]",
         }
       : {
           icon: HardDrives,
-          title: "Documentos SST en el filesystem local",
-          description: "Comportamiento histórico: los archivos viven en el volumen de storage del servidor.",
+          title: "Documentos SST en el disco del servidor",
+          description: "Es la forma histórica: los archivos viven en el almacenamiento del propio servidor.",
           className: "border-[var(--color-border)] bg-[var(--color-surface-2)] text-[var(--color-text)]",
         }
   const StatusIcon = visualStatus.icon
@@ -110,7 +112,7 @@ export function CloudreveStorageForm({ status }: CloudreveStorageFormProps) {
         <p className="mt-2 flex items-center gap-1 text-xs opacity-90">
           <LockKey size={14} aria-hidden />
           Credenciales: {SOURCE_LABELS[status.fields.username.configured ? status.fields.username.source : "missing"]}
-          {" · "}Backend: {status.backend.value} ({SOURCE_LABELS[status.backend.source]})
+          {" · "}Los archivos se guardan en: {BACKEND_LABELS[status.backend.value]} ({SOURCE_LABELS[status.backend.source]})
         </p>
         {status.hasStoredSettings && (
           <div className="mt-3 flex justify-end">
@@ -123,39 +125,38 @@ export function CloudreveStorageForm({ status }: CloudreveStorageFormProps) {
 
       {!status.canStoreSecrets && (
         <section role="alert" className="rounded-[var(--radius-xl)] border border-[var(--color-danger)] bg-[var(--color-danger-tint)] p-4 text-[var(--color-danger-ink)]">
-          <h2 className="font-semibold">No hay keyring de cifrado configurado</h2>
+          <h2 className="font-semibold">Falta el cifrado de credenciales en el servidor</h2>
           <p className="mt-1 text-sm">
-            Sin <code>DTE_SETTINGS_KEYRING</code> en el servidor no se puede guardar usuario ni contraseña:
-            el guardado se rechaza en vez de persistir credenciales en texto plano.
+            Sin la clave de cifrado no se puede guardar el usuario ni la contraseña: el guardado se rechaza
+            en vez de dejar credenciales en texto plano. Pide a TI que la configure en el servidor.
           </p>
         </section>
       )}
 
       {backend === "cloudreve" && (
         <section className="rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4 text-sm text-[var(--color-text-muted)]">
-          Antes de activar Cloudreve asegúrese de haber migrado los archivos existentes con{" "}
-          <code>docker compose run --rm migrate-sst-to-cloudreve</code>. Mientras no se migre,
-          los documentos previos seguirán leyéndose del filesystem local.
+          Antes de activar Cloudreve, pide a TI que migre los archivos existentes. Mientras no se migren,
+          los documentos previos seguirán leyéndose del disco del servidor.
         </section>
       )}
 
-      <form action={formAction}>
+      <form action={formAction} noValidate>
         <div className="rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-[var(--shadow-card)]">
           <div className="mb-5">
-            <h2 className="text-h2 text-[var(--color-text)]">Conexión Cloudreve (WebDAV)</h2>
+            <h2 className="text-h2 text-[var(--color-text)]">Conexión con Cloudreve</h2>
             <p className="mt-1 text-sm text-[var(--color-text-muted)]">
-              Los valores existentes no se cargan ni se envían al navegador: deje vacío para conservarlos
-              y marque «Borrar» solo si desea retirarlos.
+              Los valores existentes no se cargan ni se envían al navegador: déjalos vacíos para conservarlos
+              y marca «Borrar» sólo si quieres retirarlos.
             </p>
           </div>
 
           <FieldGroup>
-            <Field label="URL base de Cloudreve" htmlFor="cr-base-url" helper="Sin /dav al final, ej. https://cloudreve.chome.cl. Vacío conserva la existente.">
-              <Input id="cr-base-url" name="baseUrl" type="text" placeholder="https://cloudreve.chome.cl" autoComplete="off" />
+            <Field label="URL base de Cloudreve" htmlFor="cr-base-url" helper="Sin /dav al final, por ejemplo https://cloudreve.chome.cl. Vacío conserva la actual.">
+              <Input id="cr-base-url" name="baseUrl" type="text" placeholder="https://cloudreve.chome.cl" autoComplete="off" className="max-w-md" />
             </Field>
 
-            <Field label="Usuario (email dueño de la cuenta WebDAV)" htmlFor="cr-username" helper={status.fields.username.configured ? "Vacío conserva el existente." : "Aún no configurado."}>
-              <Input id="cr-username" name="username" type="text" placeholder="usuario@chome.cl" autoComplete="off" onChange={(event) => setUsernameInput(event.currentTarget.value)} />
+            <Field label="Usuario (correo de la cuenta de Cloudreve)" htmlFor="cr-username" helper={status.fields.username.configured ? "Vacío conserva el actual." : "Aún no está configurado."}>
+              <Input id="cr-username" name="username" type="text" placeholder="usuario@chome.cl" autoComplete="off" onChange={(event) => setUsernameInput(event.currentTarget.value)} className="max-w-md" />
             </Field>
             {/* Sólo hay algo que borrar si vino de esta pantalla: con el valor
             heredado del `.env` el borrado no tendría efecto alguno. */}
@@ -163,64 +164,68 @@ export function CloudreveStorageForm({ status }: CloudreveStorageFormProps) {
               <Checkbox id="cr-clear-username" name="clearUsername" value="on" disabled={usernameInput.length > 0} label="Borrar el usuario persistido" />
             )}
 
-            <Field label="Contraseña" htmlFor="cr-password" helper={status.fields.password.configured ? "Déjela vacía para conservar la existente." : "Ingrese la contraseña generada por Cloudreve."}>
-              <Input id="cr-password" name="password" type="password" placeholder="••••••••" autoComplete="new-password" onChange={(event) => setPasswordInput(event.currentTarget.value)} />
+            <Field label="Contraseña" htmlFor="cr-password" helper={status.fields.password.configured ? "Déjala vacía para conservar la actual." : "Escribe la contraseña generada por Cloudreve."}>
+              <Input id="cr-password" name="password" type="password" placeholder="••••••••" autoComplete="new-password" onChange={(event) => setPasswordInput(event.currentTarget.value)} className="max-w-md" />
             </Field>
             {status.fields.password.source === "system_settings" && (
               <Checkbox id="cr-clear-password" name="clearPassword" value="on" disabled={passwordInput.length > 0} label="Borrar la contraseña persistida" />
             )}
 
-            <Field label="Carpeta remota (sst_path)" htmlFor="cr-sst-path" helper="Vacío conserva la existente. '/' usa la raíz de una cuenta WebDAV acotada a la carpeta de la plataforma.">
-              <Input id="cr-sst-path" name="sstPath" type="text" placeholder="/" autoComplete="off" onChange={(event) => setSstPathInput(event.currentTarget.value)} />
+            <Field label="Carpeta de la biblioteca en Cloudreve" htmlFor="cr-sst-path" helper="Vacío conserva la actual. «/» usa la raíz de una cuenta acotada a la carpeta de la plataforma.">
+              <Input id="cr-sst-path" name="sstPath" type="text" placeholder="/" autoComplete="off" onChange={(event) => setSstPathInput(event.currentTarget.value)} className="max-w-md" />
             </Field>
             {status.sstPath.source === "system_settings" && (
-              <Checkbox id="cr-clear-sst-path" name="clearSstPath" value="on" disabled={sstPathInput.length > 0} label="Borrar la carpeta persistida (volver al default)" />
+              <Checkbox id="cr-clear-sst-path" name="clearSstPath" value="on" disabled={sstPathInput.length > 0} label="Borrar la carpeta guardada (volver a la predeterminada)" />
             )}
 
-            <div className="flex items-center justify-between gap-4 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface-2)] px-4 py-3">
-              <div>
-                <p className="text-sm font-medium text-[var(--color-text)]">Backend activo</p>
-                <p className="text-xs text-[var(--color-text-muted)]">
-                  Aplica al guardar y termina de propagarse a todos los procesos del servidor en menos de 10 segundos.
+            {/* En angosto se apila: en una fila los radios dejaban la explicación en ~100 px. */}
+            <div role="radiogroup" aria-labelledby="cr-backend-label" className="flex flex-col gap-3 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface-2)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+              <div className="min-w-0">
+                <p id="cr-backend-label" className="text-sm font-medium text-[var(--color-text)]">Dónde se guardan los archivos</p>
+                <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
+                  Aplica al guardar y llega a todos los procesos del servidor en menos de 10 segundos.
                   Los archivos ya guardados no se mueven solos. Activar Cloudreve exige URL, usuario y contraseña.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="radio" name="backend" value="filesystem" checked={backend === "filesystem"} onChange={() => setBackend("filesystem")} />
-                  Filesystem local
+              <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
+                <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
+                  <input type="radio" name="backend" value="filesystem" checked={backend === "filesystem"} onChange={() => setBackend("filesystem")} className="accent-[var(--color-primary)]" />
+                  Disco del servidor
                 </label>
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="radio" name="backend" value="cloudreve" checked={backend === "cloudreve"} onChange={() => setBackend("cloudreve")} />
+                <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
+                  <input type="radio" name="backend" value="cloudreve" checked={backend === "cloudreve"} onChange={() => setBackend("cloudreve")} className="accent-[var(--color-primary)]" />
                   Cloudreve
                 </label>
               </div>
             </div>
           </FieldGroup>
 
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <Button type="button" variant="secondary" onClick={handleTest} disabled={connection.pending}>
-                {connection.pending ? "Probando…" : "Probar conexión"}
-              </Button>
-              <p className="mt-1 max-w-xs text-xs text-[var(--color-text-muted)]">
-                Prueba la configuración <strong>guardada</strong>, no lo escrito arriba: guarde primero si acaba de cambiar algo.
-                Verifica además que la carpeta remota exista.
-              </p>
-            </div>
-            <SubmitButton label="Guardar configuración" loadingLabel="Guardando…" variant="primary" disabled={!status.canStoreSecrets} done={justSucceeded} />
+          {/* Guardar primero y probar después: la prueba usa lo ya guardado. */}
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <SubmitButton label="Guardar cambios" loadingLabel="Guardando…" variant="primary" disabled={!status.canStoreSecrets} done={justSucceeded} />
+            <Button type="button" variant="secondary" onClick={handleTest} disabled={connection.pending}>
+              {connection.pending ? "Probando…" : "Probar conexión"}
+            </Button>
           </div>
+          {!status.canStoreSecrets && (
+            <p className="mt-2 text-xs text-[var(--color-danger-ink)]">
+              No se puede guardar mientras falte el cifrado de credenciales en el servidor.
+            </p>
+          )}
+          <p className="mt-2 max-w-xl text-xs text-[var(--color-text-muted)]">
+            «Probar conexión» usa la configuración <strong>guardada</strong>, no lo escrito arriba: guarda primero si acabas de cambiar algo.
+            Verifica además que la carpeta exista en Cloudreve.
+          </p>
         </div>
       </form>
 
       <ConfirmDialog
-
-      open={confirmClearOpen}
+        open={confirmClearOpen}
         onOpenChange={setConfirmClearOpen}
         title="¿Restaurar la configuración del servidor?"
         description={status.fallbackBackend === "cloudreve"
-          ? "Se borrará la configuración Cloudreve persistida, credenciales incluidas. ATENCIÓN: el servidor tiene SST_STORAGE_BACKEND=cloudreve, así que la biblioteca SST seguirá apuntando a Cloudreve, pero sin credenciales: las subidas y descargas van a fallar hasta configurarlas de nuevo."
-          : "Se borrará la configuración Cloudreve persistida. El backend volverá al filesystem local y las credenciales quedarán sin configurar."}
+          ? "Se borrará la configuración de Cloudreve guardada, credenciales incluidas. Atención: el servidor está configurado para usar Cloudreve, así que la biblioteca SST seguirá apuntando a Cloudreve, pero sin credenciales: las subidas y descargas van a fallar hasta que las configures de nuevo."
+          : "Se borrará la configuración de Cloudreve guardada. Los archivos volverán a guardarse en el disco del servidor y las credenciales quedarán sin configurar."}
         confirmLabel="Restaurar"
         cancelLabel="Cancelar"
         onConfirm={handleClear}

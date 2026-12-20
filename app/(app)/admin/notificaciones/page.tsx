@@ -6,6 +6,7 @@ import {
   listNotificationsForAdmin,
 } from "@/lib/services/notification-read"
 import { getOperationalSettings } from "@/lib/services/system-settings"
+import { countOf } from "@/lib/utils"
 import { PageHeader } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { HeaderSignals, type HeaderSignal } from "@/components/ui/header-signals"
@@ -31,7 +32,7 @@ export default async function AdminNotificationsPage() {
   const headerSignals: HeaderSignal[] = [
     { key: "unread", label: "Sin leer", value: stats.unreadCount, tone: "signal" },
   ]
-  const description = `${stats.totalRecent} recientes · retención ${ops.notificationRetentionDays} días · las leídas se eliminan al superar la retención.`
+  const description = `${countOf(stats.totalRecent, "notificación reciente", "notificaciones recientes")} · las leídas se eliminan al superar los ${countOf(ops.notificationRetentionDays, "día")} de retención.`
 
   return (
     <PageContainer>

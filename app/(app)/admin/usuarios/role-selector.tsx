@@ -17,7 +17,7 @@ export function RoleSelector({
   selectedIds,
   onToggle,
   error,
-  title = "1. Rol y acceso base",
+  title = "2. Rol y acceso base",
   helper = "El rol aplica el acceso habitual. Combina roles sólo cuando la responsabilidad lo exige.",
 }: RoleSelectorProps) {
   return (
@@ -27,7 +27,7 @@ export function RoleSelector({
       {error && (
         <p role="alert" className="mb-2 text-xs text-[var(--color-danger)]">{error}</p>
       )}
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
         {roles.map((role) => {
           const checked = selectedIds.includes(role.id)
           return (
@@ -37,7 +37,7 @@ export function RoleSelector({
               aria-pressed={checked}
               onClick={() => onToggle(role.id)}
               className={[
-                "inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius)] border px-3 py-2 text-left text-xs font-medium sm:min-h-9",
+                "inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius)] border px-3 py-2 text-left text-xs font-medium leading-tight sm:min-h-9",
                 "transition-[background-color,border-color,color] duration-[var(--duration-fast)]",
                 checked
                   ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white shadow-[0_1px_2px_rgba(15,23,42,0.12)] hover:bg-[var(--color-primary-strong)]"
@@ -51,7 +51,8 @@ export function RoleSelector({
               >
                 {checked && <Check size={11} weight="bold" />}
               </span>
-              <span title={role.label} className="truncate">{role.label}</span>
+              {/* Sin `truncate`: «Comité Paritario de Higiene y Seguridad» se leía «…Higiene y Se…». El nombre baja a otra línea. */}
+              <span title={role.label} className="min-w-0 break-words">{role.label}</span>
             </button>
           )
         })}

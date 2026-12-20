@@ -4,8 +4,9 @@ import * as React from "react"
 import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { X } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
-import { escapeClosesComboboxFirst, focusContainerBeforeCombobox } from "./dialog-combobox"
+import { escapeClosesComboboxFirst, focusInitialTarget } from "./dialog-combobox"
 import { useReturnFocus } from "./dialog-focus"
+import { MORE_BELOW_SHADE, useMoreBelow } from "./use-more-below"
 
 // ── Re-export Dialog root primitives unchanged ────────────────────────────────
 const Sheet      = DialogPrimitive.Root
@@ -86,6 +87,9 @@ const SheetContent = React.forwardRef<
         "rounded-none sm:rounded-[var(--radius-2xl)]",
         "shadow-[var(--shadow-lg)]",
         "flex flex-col overflow-hidden",
+        // Foco al abrir sin campo al que llevarlo (`focusInitialTarget`): el contenedor no es un control,
+        // así que sin anillo (el global `:focus-visible` no tiene capa y hace falta `!`).
+        "focus-visible:outline-hidden!",
         // Entry/exit: slide from bottom on mobile, scale + fade on desktop
         "data-[state=open]:animate-in data-[state=closed]:animate-out",
         "data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0",
@@ -104,7 +108,7 @@ const SheetContent = React.forwardRef<
       {...props}
       onOpenAutoFocus={(event) => {
         returnFocus.onOpenAutoFocus(event)
-        if (!event.defaultPrevented) focusContainerBeforeCombobox(event)
+        if (!event.defaultPrevented) focusInitialTarget(event)
       }}
       onCloseAutoFocus={returnFocus.onCloseAutoFocus}
       onFocusCapture={(event) => {
@@ -138,9 +142,37 @@ const SheetHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
 SheetHeader.displayName = "SheetHeader"
 
 // ── Body (scrollable) ─────────────────────────────────────────────────────────
-const SheetBody = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex-1 overflow-y-auto px-6 py-5", className)} {...props} />
-)
+/**
+ * Cuerpo con scroll. Mientras quede contenido por bajar pone un degradado sutil sobre su borde
+ * inferior (revisión de administración 2026-12-19: sin barra visible, el pie parecía el fin del
+ * formulario y los últimos campos quedaban sin ver). La sombra es un hermano de alto cero, fuera
+ * del scroll, y existe sólo mientras hace falta: un cuerpo que cabe entero no cambia su DOM, y el
+ * `className` del llamador (`space-y-*`, `flex gap-*`) sigue aplicándose a sus hijos de siempre.
+ */
+const SheetBody = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => {
+  const { attach, moreBelow } = useMoreBelow<HTMLDivElement>()
+  return (
+    <>
+      <div
+        ref={attach}
+        data-more-below={moreBelow || undefined}
+        className={cn("flex-1 overflow-y-auto px-6 py-5", className)}
+        {...props}
+      />
+      {moreBelow && (
+        <div aria-hidden className="relative h-0 shrink-0">
+          <div
+            className={cn(
+              "pointer-events-none absolute inset-x-0 bottom-0 z-10 h-4",
+              MORE_BELOW_SHADE,
+              "animate-in fade-in-0 duration-[var(--duration-fast)] motion-reduce:animate-none",
+            )}
+          />
+        </div>
+      )}
+    </>
+  )
+}
 SheetBody.displayName = "SheetBody"
 
 // ── Footer ────────────────────────────────────────────────────────────────────

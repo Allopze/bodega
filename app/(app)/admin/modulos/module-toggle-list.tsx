@@ -1,8 +1,11 @@
 "use client"
 
-import { useActionState, useEffect, useState } from "react"
+import { useActionState, useEffect, useId, useState } from "react"
+import { CaretRight } from "@phosphor-icons/react"
+import { useSafeShellHeader } from "@/components/layout/header-context"
 import { toast } from "@/lib/toast"
 import { cn, countOf } from "@/lib/utils"
+import { Badge } from "@/components/ui/badge"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Switch } from "@/components/ui/switch"
 import {
@@ -30,7 +33,20 @@ interface ModuleToggleListProps {
 
 const INITIAL_STATE = { ok: false, message: undefined as string | undefined }
 
+/** Minúsculas y sin tildes: «Analítica» encuentra «analitica». */
+function normalize(text: string): string {
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim()
+}
+
+/** Un submódulo que se llama igual que su módulo es la pantalla principal del módulo: así se rotula. */
+function submoduleName(mod: ModuleToggle, sub: SubmoduleToggle): string {
+  return normalize(sub.label) === normalize(mod.label) ? "Pantalla principal" : sub.label
+}
+
 export function ModuleToggleList({ moduleToggles }: ModuleToggleListProps) {
+  // El buscador es el del TopBar («Filtrar en esta página…»): la regla de páginas no permite otro dentro del contenido.
+  const { searchQuery } = useSafeShellHeader()
+  const query = normalize(searchQuery)
   const enabledCount = moduleToggles.filter((m) => m.enabled).length
 
   if (moduleToggles.length === 0) {
@@ -42,6 +58,17 @@ export function ModuleToggleList({ moduleToggles }: ModuleToggleListProps) {
       </div>
     )
   }
+
+  // Con búsqueda, un módulo se queda si su nombre o el de alguno de sus submódulos calza; si calza el del
+  // módulo se muestran todos sus submódulos, y si sólo calzan algunos, sólo esos.
+  const visible = moduleToggles
+    .map((mod) => {
+      if (!query) return { mod, submodules: mod.submodules }
+      if (normalize(mod.label).includes(query)) return { mod, submodules: mod.submodules }
+      const matching = mod.submodules.filter((sub) => normalize(submoduleName(mod, sub)).includes(query))
+      return matching.length > 0 ? { mod, submodules: matching } : null
+    })
+    .filter((entry): entry is { mod: ModuleToggle; submodules: SubmoduleToggle[] } => entry !== null)
 
   return (
     <div className="space-y-3">
@@ -55,11 +82,17 @@ export function ModuleToggleList({ moduleToggles }: ModuleToggleListProps) {
         </span>
       </div>
 
-      <div className="grid grid-cols-1 gap-3">
-        {moduleToggles.map((mod) => (
-          <ModuleCard key={mod.id} mod={mod} />
-        ))}
-      </div>
+      {visible.length === 0 ? (
+        <p role="status" className="rounded-[var(--radius-xl)] border border-dashed border-[var(--color-border)] px-5 py-8 text-center text-sm text-[var(--color-text-muted)]">
+          Ningún módulo ni pantalla coincide con «{searchQuery.trim()}».
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-2">
+          {visible.map(({ mod, submodules }) => (
+            <ModuleCard key={mod.id} mod={mod} submodules={submodules} forceOpen={query !== ""} />
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -84,8 +117,23 @@ function disableImpact(labels: string[]): string {
   return `Se ocultarán y bloquearán ${countOf(labels.length, "pantalla")} para todos los usuarios, incluidos los administradores: ${shown}${rest}. Sus rutas, acciones y automatizaciones quedarán inactivas.`
 }
 
-function ModuleCard({ mod }: { mod: ModuleToggle }) {
+/**
+ * Un módulo con sus submódulos plegados: la lista completa mide miles de píxeles y la mayoría de las veces se
+ * necesita un solo interruptor. Con una búsqueda activa se abre sola, para ver lo que calzó.
+ */
+function ModuleCard({
+  mod,
+  submodules,
+  forceOpen,
+}: {
+  mod: ModuleToggle
+  /** Los que se muestran: todos, o sólo los que calzan con la búsqueda. */
+  submodules: SubmoduleToggle[]
+  forceOpen: boolean
+}) {
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [userOpen, setUserOpen] = useState(false)
+  const panelId = useId()
   const [state, formAction, isPending] = useActionState(
     async () => toggleModuleAction(mod.id, !mod.enabled),
     INITIAL_STATE,
@@ -110,6 +158,30 @@ function ModuleCard({ mod }: { mod: ModuleToggle }) {
   }
 
   const enabledSubmodules = mod.submodules.filter((s) => s.enabled).length
+  const expandable = mod.submodules.length > 0
+  const open = expandable && (userOpen || forceOpen)
+
+  const summary = (
+    <>
+      <span className="flex items-center gap-2">
+        <span className={cn(
+          "text-sm font-semibold",
+          mod.enabled ? "text-[var(--color-text)]" : "text-[var(--color-text-muted)]",
+        )}>
+          {mod.label}
+        </span>
+        {/* El identificador técnico (`purchasing`, `traceability`) se retiró: cada módulo ya tiene nombre
+            propio. «Activo» tampoco se repite en cada tarjeta (el interruptor ya lo dice): sólo se marca el
+            módulo apagado. */}
+        {!mod.enabled && <Badge variant="neutral" size="sm">Desactivado</Badge>}
+      </span>
+      <span className="mt-0.5 block text-xs font-normal text-[var(--color-text-subtle)]">
+        {expandable
+          ? `${countOf(mod.submodules.length, "submódulo")} · ${countOf(enabledSubmodules, "activo")}`
+          : "Sin submódulos"}
+      </span>
+    </>
+  )
 
   return (
     <section
@@ -123,31 +195,26 @@ function ModuleCard({ mod }: { mod: ModuleToggle }) {
     >
       {/* Module header */}
       <div className="flex items-center gap-3 px-4 py-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <h3 className={cn(
-              "text-sm font-semibold",
-              mod.enabled ? "text-[var(--color-text)]" : "text-[var(--color-text-muted)]",
-            )}>
-              {mod.label}
-            </h3>
-            {/* El identificador técnico (`purchasing`, `traceability`) se
-                retiró: cada módulo ya tiene nombre propio, así que el slug
-                sólo aportaba jerga. */}
-            <span className={cn(
-              "rounded-[var(--radius-full)] px-1.5 py-0.5 text-2xs font-medium",
-              mod.enabled
-                ? "bg-[var(--color-success-tint)] text-[var(--color-success-ink)]"
-                : "bg-[var(--color-surface-2)] text-[var(--color-text-muted)]",
-            )}>
-              {mod.enabled ? "Activo" : "Desactivado"}
-            </span>
-          </div>
-          <p className="mt-0.5 text-xs text-[var(--color-text-subtle)]">
-            {countOf(mod.submodules.length, "submódulo")}
-            {mod.submodules.length > 0 && ` · ${enabledSubmodules} activos`}
-          </p>
-        </div>
+        <h3 className="min-w-0 flex-1">
+          {expandable ? (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={panelId}
+              onClick={() => setUserOpen((current) => !current)}
+              className="flex w-full min-w-0 items-center gap-2 rounded-[var(--radius)] text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+            >
+              <CaretRight
+                size={14}
+                aria-hidden="true"
+                className={cn("shrink-0 text-[var(--color-text-subtle)] transition-transform duration-[var(--duration-fast)]", open && "rotate-90")}
+              />
+              <span className="min-w-0">{summary}</span>
+            </button>
+          ) : (
+            <span className="block pl-[22px]">{summary}</span>
+          )}
+        </h3>
 
         <Switch
           checked={mod.enabled}
@@ -169,15 +236,20 @@ function ModuleCard({ mod }: { mod: ModuleToggle }) {
       />
 
       {/* Submodules */}
-      {mod.submodules.length > 0 && (
-        <div className={cn(
-          "border-t border-[var(--color-border)] divide-y divide-[var(--color-border)]",
-          !mod.enabled && "pointer-events-none opacity-50",
-        )}>
-          {mod.submodules.map((sub) => (
+      {expandable && (
+        <div
+          id={panelId}
+          hidden={!open}
+          className={cn(
+            "border-t border-[var(--color-border)] divide-y divide-[var(--color-border)]",
+            !mod.enabled && "pointer-events-none opacity-50",
+          )}
+        >
+          {submodules.map((sub) => (
             <SubmoduleRow
               key={sub.href}
               moduleId={mod.id}
+              name={submoduleName(mod, sub)}
               sub={sub}
               moduleEnabled={mod.enabled}
             />
@@ -190,10 +262,13 @@ function ModuleCard({ mod }: { mod: ModuleToggle }) {
 
 function SubmoduleRow({
   moduleId,
+  name,
   sub,
   moduleEnabled,
 }: {
   moduleId: string
+  /** El nombre con que se muestra: «Pantalla principal» si se llama igual que su módulo. */
+  name: string
   sub: SubmoduleToggle
   moduleEnabled: boolean
 }) {
@@ -224,20 +299,12 @@ function SubmoduleRow({
             "text-sm",
             sub.enabled ? "text-[var(--color-text)]" : "text-[var(--color-text-muted)]",
           )}>
-            {sub.label}
+            {name}
           </span>
-          {sub.permissions && sub.permissions.length > 0 && (
-            <span className="rounded-[var(--radius-full)] bg-[var(--color-primary-tint)] px-1.5 py-0.5 text-2xs font-medium text-[var(--color-primary-ink)]">
-              Requiere permiso
-            </span>
-          )}
+          {/* Sólo la excepción se marca: casi todas las pantallas están visibles y piden un permiso, y repetirlo
+              en cada fila no informaba nada. La ruta cruda (`/prevencion/pdtp/nuevo`) tampoco se muestra. */}
+          {!sub.enabled && <Badge variant="neutral" size="sm">Oculta para todos</Badge>}
         </div>
-        {/* La ruta cruda (`/prevencion/pdtp/nuevo`) era el único subtítulo. Se
-            sustituye por lo que la pantalla necesita responder: si está visible
-            o no. La ruta sigue siendo la clave de la operación, no un rótulo. */}
-        <p className="mt-0.5 text-2xs text-[var(--color-text-faint)]">
-          {sub.enabled ? "Visible y operativo" : "Oculto e inactivo para todos"}
-        </p>
       </div>
 
       <Switch

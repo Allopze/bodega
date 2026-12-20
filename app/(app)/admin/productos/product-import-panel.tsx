@@ -141,7 +141,7 @@ export function ProductImportPanel({ open, onClose }: ProductImportPanelProps) {
           </SheetBody>
 
           <SheetFooter>
-            <Button type="button" variant="ghost" onClick={onClose}>Cerrar</Button>
+            <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
             <SubmitButton label="Importar Excel" loadingLabel="Importando..." done={justSucceeded} doneLabel="Analizado">
               <UploadSimple size={16} />
             </SubmitButton>

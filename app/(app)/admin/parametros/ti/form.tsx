@@ -4,14 +4,16 @@ import { useEffect } from "react"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 import { toast } from "@/lib/toast"
 import { INITIAL_STATE } from "@/lib/form-state"
-import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { Field, FieldGroup } from "@/components/ui/field"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { SubmitButton } from "@/components/ui/submit-button"
+import { SettingsFormFooter } from "@/components/admin/settings-form-footer"
 import { IT_TICKET_PRIORITY_META } from "@/lib/services/ti/constants"
-import { formatTicketSpan, TICKET_PRIORITIES } from "@/lib/services/ti/ticket-sla"
+import { TICKET_PRIORITIES } from "@/lib/services/ti/ticket-sla"
+import { countOf } from "@/lib/utils"
+import { keptValues } from "@/lib/validation/action-values"
 import type { TiSettingRange, TiSettingRanges, TiSettings } from "@/lib/settings/ti"
+import { settingHelp } from "../number-field"
 import { saveTiSettingsAction } from "./actions"
 
 interface TiSettingsFormProps {
@@ -20,17 +22,13 @@ interface TiSettingsFormProps {
   ranges: TiSettingRanges
 }
 
-/** Horas → «24 h», «2 días»: el plazo en el idioma en que lo muestra la ficha. */
-function hoursHelper(range: TiSettingRange, current: number): string {
-  const min = range.min ?? 1
-  const max = range.max ?? 8_760
-  return `Predeterminado: ${formatTicketSpan(range.default * 3_600_000)}. Rango permitido: ${min} a ${max} horas. Hoy: ${formatTicketSpan(current * 3_600_000)}.`
+/** Los plazos del SLA se piden y se muestran en horas, en la etiqueta y en la ayuda. */
+function hoursHelp(range: TiSettingRange, extra?: string): string {
+  return settingHelp({ defaultText: countOf(range.default, "hora"), range, unit: "horas", extra })
 }
 
-function daysHelper(range: TiSettingRange, current: number): string {
-  const min = range.min ?? 1
-  const max = range.max ?? 365
-  return `Predeterminado: ${range.default} días. Rango permitido: ${min} a ${max} días. Hoy: ${current} días.`
+function daysHelp(range: TiSettingRange, extra: string): string {
+  return settingHelp({ defaultText: countOf(range.default, "día"), range, unit: "días", extra })
 }
 
 const ALERT_FIELDS = [
@@ -47,17 +45,24 @@ const ALERT_FIELDS = [
   {
     field: "repairDays" as const,
     label: "Reparación demorada",
-    hint: "Días en reparación a partir de los cuales un equipo se considera demorado. Es el mismo umbral del tablero, del cron y del filtro del inventario.",
+    hint: "Días en reparación a partir de los cuales un equipo se considera demorado. Es el mismo umbral del tablero, del aviso diario y del filtro del inventario.",
   },
   {
     field: "staleTicketDays" as const,
     label: "Ticket estancado",
-    hint: "Días sin actualización para avisar que un ticket abierto quedó abandonado. Los tickets en espera del usuario o del proveedor no cuentan aquí: los cubre el SLA.",
+    hint: "Días sin actualización para avisar que un ticket abierto quedó abandonado. Los tickets en espera del usuario o del proveedor no cuentan aquí: los cubre el plazo de atención.",
   },
 ]
 
+const SLA_FIELD_NAMES = TICKET_PRIORITIES.map((priority) => `sla${priority.charAt(0).toUpperCase()}${priority.slice(1)}`)
+const FIELD_NAMES = [...SLA_FIELD_NAMES, "slaWarning", ...ALERT_FIELDS.map(({ field }) => field)]
+
 export function TiSettingsForm({ current, ranges }: TiSettingsFormProps) {
-  const [state, formAction, , , justSucceeded] = useFormAction(saveTiSettingsAction, { initialState: INITIAL_STATE })
+  const [state, formAction, , fieldError, justSucceeded] = useFormAction(saveTiSettingsAction, {
+    initialState: INITIAL_STATE,
+    keep: FIELD_NAMES,
+  })
+  const kept = keptValues(state)
 
   // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
   useEffect(() => {
@@ -65,27 +70,30 @@ export function TiSettingsForm({ current, ranges }: TiSettingsFormProps) {
   }, [state])
 
   return (
-    <form action={formAction} className="space-y-6">
+    <form action={formAction} noValidate className="grid gap-4 xl:grid-cols-2 xl:items-start">
       {state.message && !state.ok && !state.fieldErrors && (
-        <p role="alert" className="rounded-[var(--radius)] border border-[var(--color-danger)] bg-[var(--color-surface-2)] p-3 text-sm text-[var(--color-danger-ink)]">
+        <p role="alert" className="rounded-[var(--radius)] border border-[var(--color-danger)] bg-[var(--color-surface-2)] p-3 text-sm text-[var(--color-danger-ink)] xl:col-span-2">
           {state.message}
         </p>
       )}
 
-      <Section
-        title="Plazo de atención (SLA)"
-        description="Horas de compromiso según la prioridad del ticket. Se aplican al crear el ticket: cambiar el SLA afecta a los nuevos y no recalcula los vencimientos ya guardados."
-      >
+      <Card className="p-5">
+        <h2 className="mb-1 text-sm font-semibold">Plazo de atención (SLA)</h2>
+        <p className="mb-4 text-xs text-[var(--color-text-muted)]">
+          Horas de compromiso según la prioridad del ticket. Se aplican al crear el ticket: cambiar el plazo afecta a
+          los nuevos y no recalcula los vencimientos ya guardados.
+        </p>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {TICKET_PRIORITIES.map((priority) => {
             const field = `sla${priority.charAt(0).toUpperCase()}${priority.slice(1)}`
             return (
               <Field
                 key={priority}
-                label={IT_TICKET_PRIORITY_META[priority]?.label ?? priority}
+                label={`${IT_TICKET_PRIORITY_META[priority]?.label ?? priority} (horas)`}
                 htmlFor={field}
-                helper={hoursHelper(ranges.sla[priority], current.sla.hours[priority])}
-                error={state.fieldErrors?.[field]?.[0]}
+                required
+                helper={hoursHelp(ranges.sla[priority])}
+                error={fieldError(field)}
               >
                 <Input
                   id={field}
@@ -95,75 +103,76 @@ export function TiSettingsForm({ current, ranges }: TiSettingsFormProps) {
                   max={ranges.sla[priority].max}
                   step={1}
                   inputMode="numeric"
-                  defaultValue={String(current.sla.hours[priority])}
-                  error={!!state.fieldErrors?.[field]}
+                  required
+                  defaultValue={kept(field) ?? String(current.sla.hours[priority])}
+                  error={!!fieldError(field)}
+                  className="max-w-36"
                 />
               </Field>
             )
           })}
         </div>
 
-        <Field
-          label="Aviso «por vencer»"
-          htmlFor="slaWarning"
-          helper={hoursHelper(ranges.warning, current.sla.warningHours)}
-          error={state.fieldErrors?.slaWarning?.[0]}
-        >
-          <Input
-            id="slaWarning"
-            name="slaWarning"
-            type="number"
-            min={ranges.warning.min}
-            max={ranges.warning.max}
-            step={1}
-            inputMode="numeric"
-            defaultValue={String(current.sla.warningHours)}
-            error={!!state.fieldErrors?.slaWarning}
-          />
-        </Field>
-      </Section>
-
-      <Section
-        title="Avisos diarios"
-        description="Cuándo la mesa de ayuda avisa que algo está por vencer o se quedó quieto. Es la única fuente de cada umbral: el cron, el tablero y los filtros usan estos días."
-      >
-        {ALERT_FIELDS.map(({ field, label, hint }) => (
+        <div className="mt-4">
           <Field
-            key={field}
-            label={label}
-            htmlFor={field}
-            helper={`${hint} ${daysHelper(ranges.alerts[field], current.alerts[field])}`}
-            error={state.fieldErrors?.[field]?.[0]}
+            label="Aviso «por vencer» (horas)"
+            htmlFor="slaWarning"
+            required
+            helper={hoursHelp(ranges.warning, "Cuántas horas antes del vencimiento se avisa.")}
+            error={fieldError("slaWarning")}
           >
             <Input
-              id={field}
-              name={field}
+              id="slaWarning"
+              name="slaWarning"
               type="number"
-              min={ranges.alerts[field].min}
-              max={ranges.alerts[field].max}
+              min={ranges.warning.min}
+              max={ranges.warning.max}
               step={1}
               inputMode="numeric"
-              defaultValue={String(current.alerts[field])}
-              error={!!state.fieldErrors?.[field]}
+              required
+              defaultValue={kept("slaWarning") ?? String(current.sla.warningHours)}
+              error={!!fieldError("slaWarning")}
+              className="max-w-36"
             />
           </Field>
-        ))}
-      </Section>
+        </div>
+      </Card>
 
-      <div className="flex justify-end gap-2 pt-2">
-        <Button type="button" variant="secondary" onClick={() => window.location.reload()}>Descartar cambios</Button>
-        <SubmitButton label="Guardar parámetros" loadingLabel="Guardando..." done={justSucceeded} />
-      </div>
+      <Card className="p-5">
+        <h2 className="mb-1 text-sm font-semibold">Avisos diarios</h2>
+        <p className="mb-4 text-xs text-[var(--color-text-muted)]">
+          Cuándo la mesa de ayuda avisa que algo está por vencer o se quedó quieto. Es la única fuente de cada umbral:
+          el aviso diario, el tablero y los filtros usan estos días.
+        </p>
+        <div className="flex flex-col gap-4">
+          {ALERT_FIELDS.map(({ field, label, hint }) => (
+            <Field
+              key={field}
+              label={`${label} (días)`}
+              htmlFor={field}
+              required
+              helper={daysHelp(ranges.alerts[field], hint)}
+              error={fieldError(field)}
+            >
+              <Input
+                id={field}
+                name={field}
+                type="number"
+                min={ranges.alerts[field].min}
+                max={ranges.alerts[field].max}
+                step={1}
+                inputMode="numeric"
+                required
+                defaultValue={kept(field) ?? String(current.alerts[field])}
+                error={!!fieldError(field)}
+                className="max-w-36"
+              />
+            </Field>
+          ))}
+        </div>
+      </Card>
+
+      <SettingsFormFooter done={justSucceeded} className="xl:col-span-2" />
     </form>
-  )
-}
-
-function Section({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
-  return (
-    <Card className="p-5">
-      <h2 className="mb-1 text-sm font-semibold">{title}</h2>
-      <p className="mb-4 text-xs text-[var(--color-text-muted)]">{description}</p>
-      <FieldGroup className="gap-4">{children}</FieldGroup>
-    </Card>
   )
 }

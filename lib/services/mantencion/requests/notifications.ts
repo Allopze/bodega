@@ -4,6 +4,7 @@ import { users } from "@/db/schema"
 import type { NotificationType } from "@/db/schema/audit"
 import { logger } from "@/lib/logger"
 import type { CorrectionTarget } from "@/lib/mantencion/contracts"
+import { otLabel } from "@/lib/mantencion/work-order-states"
 import { notifyAfterCommit, notifyManyUser } from "@/lib/services/notification-create"
 import { resolveWorksiteOwners, type NoticeOwnerRule } from "@/lib/services/notification-owners"
 
@@ -74,10 +75,13 @@ export function correctionHref(target: { type: CorrectionTarget; id: string }): 
   }
 }
 
-const TARGET_PHRASE: Record<CorrectionTarget, string> = {
-  record: "el registro",
-  entry: "el ingreso a taller de la OT",
-  note: "la nota de pedido",
+/** «el registro MC-BIO-0101», «el ingreso a taller de la OT-BIO-0007», «la nota de pedido NP-2026-0003»; sin folio, sólo el qué. */
+function correctionSubject(target: { type: CorrectionTarget; label: string | null }): string {
+  switch (target.type) {
+    case "record": return `el registro${target.label ? ` ${target.label}` : ""}`
+    case "entry": return `el ingreso a taller de la ${target.label ? otLabel(target.label) : "OT"}`
+    case "note": return `la nota de pedido${target.label ? ` ${target.label}` : ""}`
+  }
 }
 
 const TARGET_ENTITY: Record<CorrectionTarget, string> = {
@@ -107,7 +111,7 @@ export async function sendRequestNotification(plan: RequestNotificationPlan): Pr
     const target = plan.target!
     await notifyManyUser(userIds, {
       type: TYPE.correction_requested,
-      title: `Piden corregir ${TARGET_PHRASE[target.type]}${target.label ? ` ${target.label}` : ""}`,
+      title: `Piden corregir ${correctionSubject(target)}`,
       body: [`${plan.actorName} pide la corrección`, plan.equipment, `«${text}»`].filter(Boolean).join(" · "),
       entityType: TARGET_ENTITY[target.type],
       entityId: target.id,
@@ -121,7 +125,7 @@ export async function sendRequestNotification(plan: RequestNotificationPlan): Pr
     type: TYPE[plan.event],
     title: `Piden una orden de trabajo${plan.equipment ? ` para ${plan.equipment.split(" · ")[0]}` : ""}`,
     body: [
-      `${plan.actorName} pide la OT ${order.folio}`,
+      `${plan.actorName} pide la ${otLabel(order.folio)}`,
       plan.equipment,
       `«${text}»`,
       "Quedó por asignar: al abrir «Asignar» viene elegido quien la pide.",

@@ -33,13 +33,13 @@ const BREADCRUMBS = (
   ]} />
 )
 
-/** Por qué no corre, dicho sin suponer de dónde sale la configuración (plataforma o `.env`). */
+/** Por qué no corre, dicho sin suponer de dónde sale la configuración (plataforma o servidor). */
 function disabledReason(config: { hasCredentials: boolean; tokenUnreadable: boolean }): string {
   if (config.tokenUnreadable) {
     return "El token guardado no se puede abrir con el llavero de este servidor: hay que ingresarlo de nuevo."
   }
   return config.hasCredentials
-    ? "Hay un token de Talana, pero el modo de sincronización está apagado."
+    ? "Hay un token de Talana, pero la sincronización está apagada."
     : "Falta el token de Talana."
 }
 
@@ -125,7 +125,7 @@ export default async function TalanaPage({
     <PageContainer>
       <PageHeader
         title="Sincronización Talana"
-        description="Contratos y ausencias desde Talana, una vez al día. Solo lectura: nunca escribe en Talana."
+        description="Contratos y ausencias desde Talana, una vez al día. Sólo lectura: nunca escribe en Talana."
         breadcrumb={BREADCRUMBS}
         actions={actions}
       />
@@ -152,7 +152,7 @@ export default async function TalanaPage({
           title="Modo simulación"
           className="mb-4"
         >
-          Calcula los cambios pero no los aplica: los trabajadores de Chome no se modifican. Revisa la pestaña «Cambios de la corrida» antes de pasar a aplicar.
+          Calcula los cambios pero no los aplica: los trabajadores de Chome no se modifican. Revisa la pestaña «Cambios» antes de pasar a aplicar.
         </Callout>
       )}
 
@@ -171,6 +171,8 @@ export default async function TalanaPage({
           : null}
         hasSyncedData={overview.lastGoodSyncAt !== null}
         canViewWorkers={can(session, "admin:workers")}
+        syncEnabled={enabled}
+        canConfigure={canConfigure}
       />
     </PageContainer>
   )

@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import { ContractCoreFields } from "@/components/contracts/contract-core-fields"
 import { Button } from "@/components/ui/button"
 import { Combobox } from "@/components/ui/combobox"
@@ -93,13 +94,16 @@ function ContractForm({ onClose, worksiteId, contract, mandantes }: Omit<Contrac
     })
   }
 
+  // `noValidate`: el nombre y el mandante son obligatorios y sus errores salen todos a la vez, bajo cada campo, no como un globo del navegador.
   return (
-    <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+    <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col">
       <SheetHeader>
         <div>
           <SheetTitle>{contract ? "Editar contrato" : "Nuevo contrato"}</SheetTitle>
           <SheetDescription>
-            {contract ? contract.code : "El código se genera al guardar. Los datos de cobro se editan en Facturación."}
+            {contract ? `${contract.code}. ` : "El código se genera al guardar. "}
+            Los datos de cobro se editan en{" "}
+            <Link href="/facturacion/clientes" className="underline underline-offset-2 hover:text-[var(--color-text)]">Facturación</Link>.
           </SheetDescription>
         </div>
         <SheetCloseButton />
@@ -132,7 +136,7 @@ function ContractForm({ onClose, worksiteId, contract, mandantes }: Omit<Contrac
 
       <SheetFooter>
         <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
-        <SubmitButton label="Guardar" loadingLabel="Guardando..." pending={pending} />
+        <SubmitButton label={contract ? "Guardar cambios" : "Crear contrato"} loadingLabel="Guardando..." pending={pending} />
       </SheetFooter>
     </form>
   )

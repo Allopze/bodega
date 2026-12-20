@@ -26,7 +26,7 @@ export default async function PreventionSettingsPage() {
   const escalationDays = await getCapaEscalationDays()
 
   return (
-    <PageContainer width="form">
+    <PageContainer>
       <PageHeader
         title="Prevención"
         description="Plazos de la acción correctiva que nace de un hallazgo y el día en que el recordatorio escala a jefatura."

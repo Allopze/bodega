@@ -3,7 +3,6 @@
 import * as React from "react"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { CheckCircle, ClockCounterClockwise, Users } from "@phosphor-icons/react"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -70,6 +69,10 @@ export interface TalanaViewProps {
   hasSyncedData: boolean
   /** La sesión puede abrir Administración › Trabajadores (destino del CTA de los estados vacíos). */
   canViewWorkers: boolean
+  /** La sincronización está encendida (credenciales y modo). Apagada, los vacíos no prometen una corrida a las 06:30. */
+  syncEnabled: boolean
+  /** La sesión puede abrir «Configurar»: decide si el vacío manda ahí o a un administrador. */
+  canConfigure: boolean
 }
 
 /**
@@ -123,7 +126,7 @@ function changeText(row: ChangeTableRow): string {
   return row.afterLabel || row.beforeLabel || "—"
 }
 
-export function TalanaView({ differences, changes, runs, selectedRun, hasSyncedData, canViewWorkers }: TalanaViewProps) {
+export function TalanaView({ differences, changes, runs, selectedRun, hasSyncedData, canViewWorkers, syncEnabled, canConfigure }: TalanaViewProps) {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -173,7 +176,10 @@ export function TalanaView({ differences, changes, runs, selectedRun, hasSyncedD
       Ver historial de corridas
     </Button>
   )
-  const noDataDescription = "La sincronización corre todos los días a las 06:30 y guarda una copia de los contratos y ausencias de Talana. Cuando termine la primera corrida, lo verás acá."
+  // Lo que se promete depende del estado: con la sincronización apagada no habrá primera corrida a las 06:30.
+  const noDataDescription = syncEnabled
+    ? "La sincronización corre todos los días a las 06:30 y guarda una copia de los contratos y ausencias de Talana. Cuando termine la primera corrida, lo verás aquí."
+    : `La sincronización con Talana está apagada, así que todavía no se descargó nada. ${canConfigure ? "Actívala con el botón «Configurar»." : "Pídele a un administrador que la active."}`
 
   const renderDifferenceRow = (row: DifferenceTableRow) => (
     <TableRow>
@@ -259,7 +265,7 @@ export function TalanaView({ differences, changes, runs, selectedRun, hasSyncedD
           <span className="ml-1.5 text-xs text-text-subtle">{differences.length}</span>
         </TabsTrigger>
         <TabsTrigger value="cambios">
-          Cambios de la corrida
+          Cambios
           <span className="ml-1.5 text-xs text-text-subtle">{changes.length}</span>
         </TabsTrigger>
         <TabsTrigger value="corridas">
@@ -273,14 +279,12 @@ export function TalanaView({ differences, changes, runs, selectedRun, hasSyncedD
           hasSyncedData ? (
             <EmptyState
               tone="success"
-              icon={<CheckCircle size={22} weight="bold" aria-hidden />}
               title="Talana y Chome coinciden"
               description="No hay diferencias que revisar con la última descarga. Se vuelven a calcular cada día, después de la sincronización."
               action={historyAction}
             />
           ) : (
             <EmptyState
-              icon={<Users size={22} weight="bold" aria-hidden />}
               title="Aún no hay datos de Talana"
               description={noDataDescription}
               action={linkAction}
@@ -304,10 +308,8 @@ export function TalanaView({ differences, changes, runs, selectedRun, hasSyncedD
       <TabsContent value="cambios">
         {!selectedRun ? (
           <EmptyState
-            icon={<ClockCounterClockwise size={22} weight="bold" aria-hidden />}
             title="Todavía no hay corridas"
-            description={noDataDescription}
-            action={linkAction}
+            description="Cuando corra la sincronización, aquí verás qué cambió en cada corrida."
           />
         ) : (
           <>
@@ -326,8 +328,7 @@ export function TalanaView({ differences, changes, runs, selectedRun, hasSyncedD
             {changes.length === 0 ? (
               <EmptyState
                 tone="success"
-                icon={<CheckCircle size={22} weight="bold" aria-hidden />}
-                title="Esta corrida no propuso cambios"
+                  title="Esta corrida no propuso cambios"
                 description="Lo que Talana informó ya coincidía con Chome en todo lo que la sincronización maneja: altas, bajas, faenas, cargos y jefes."
                 action={historyAction}
               />
@@ -351,10 +352,8 @@ export function TalanaView({ differences, changes, runs, selectedRun, hasSyncedD
       <TabsContent value="corridas">
         {runs.length === 0 ? (
           <EmptyState
-            icon={<ClockCounterClockwise size={22} weight="bold" aria-hidden />}
             title="Sin corridas registradas"
-            description={noDataDescription}
-            action={linkAction}
+            description={syncEnabled ? "Cada corrida diaria quedará registrada aquí." : noDataDescription}
           />
         ) : (
           <DataTable

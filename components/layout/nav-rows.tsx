@@ -27,6 +27,14 @@ function CountBadge({ count, label }: { count: number; label?: string | null }) 
   )
 }
 
+/**
+ * Rótulo de una fila del menú: hasta dos líneas y no `truncate`. «Catálogos de flota», «Escenarios de
+ * emergencia» o «Configuración del sistema» no caben en una a 248 px y el «…» los dejaba ilegibles (`title`
+ * no se lee con el dedo): revisión de administración 2026-12-19. Igual que el rótulo de cada área en `desktop-nav-areas.tsx`. El
+ * ícono y el caret quedan centrados (`items-center`) y no se encogen (`shrink-0`).
+ */
+const NAV_LABEL_CLASS = "line-clamp-2 flex-1 leading-snug"
+
 const rowBase =
   "group relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-1.5 text-sm font-normal transition-colors duration-(--duration-fast) ease-out lg:min-h-10"
 
@@ -118,7 +126,7 @@ function LeafRow({
       className={navRowClass(active)}
     >
       {Icon && <Icon size={20} weight="regular" className={navIconClass(active)} />}
-      <span title={item.label} className="flex-1 truncate">{item.label}</span>
+      <span title={item.label} className={NAV_LABEL_CLASS}>{item.label}</span>
       <PendingMark />
       {count > 0 && <CountBadge count={count} label={badgeLabelOf(item.href, count)} />}
     </Link>
@@ -170,7 +178,7 @@ function BranchRow({
         <Collapsible.Trigger asChild>
           <button type="button" aria-label={`Mostrar destinos de ${item.label}`} aria-expanded={open} data-pressable className={cn(navRowClass(false, childActive), "w-full text-left")}>
             {Icon && <Icon size={20} weight="regular" className={navIconClass(false, childActive)} />}
-            <span title={item.label} className="flex-1 truncate">{item.label}</span>
+            <span title={item.label} className={NAV_LABEL_CLASS}>{item.label}</span>
             <CaretDown size={15} className={cn("shrink-0 text-text-faint transition-transform duration-(--duration-fast)", open && "rotate-180")} />
           </button>
         </Collapsible.Trigger>
@@ -185,7 +193,7 @@ function BranchRow({
             className="flex min-w-0 flex-1 items-center gap-3 self-stretch py-1.5 text-left"
           >
             {Icon && <Icon size={20} weight="regular" className={navIconClass(active, childActive)} />}
-            <span title={item.label} className="flex-1 truncate">{item.label}</span>
+            <span title={item.label} className={NAV_LABEL_CLASS}>{item.label}</span>
             <PendingMark />
             {count > 0 && <CountBadge count={count} label={badgeLabelOf(item.href, count)} />}
           </Link>
@@ -209,13 +217,13 @@ function BranchRow({
                   aria-current={ca ? "page" : undefined}
                   data-pressable
                   className={cn(
-                    "flex min-h-11 items-center gap-2 rounded-xl px-2.5 text-sm font-normal transition-colors duration-(--duration-fast) ease-out lg:min-h-9",
+                    "flex min-h-11 items-center gap-2 rounded-xl px-2.5 py-1.5 text-sm font-normal transition-colors duration-(--duration-fast) ease-out lg:min-h-9",
                     ca
                       ? "bg-nav-active-bg font-semibold text-nav-active-ink"
                       : "text-(--color-text-muted) hover:bg-nav-hover-bg hover:text-(--color-text)",
                   )}
                 >
-                  <span title={child.label} className="flex-1 truncate">{child.label}</span>
+                  <span title={child.label} className={NAV_LABEL_CLASS}>{child.label}</span>
                   <PendingMark />
                 </Link>
               </li>

@@ -1,5 +1,14 @@
-import { test, expect } from "@playwright/test"
+import { test, expect, type Page } from "@playwright/test"
 import { login } from "./helpers"
+
+/**
+ * Las acciones de cada fila viven en un menú «⋯» con texto (TB4): se abre el de la fila y se elige la acción.
+ * La tabla y la tarjeta del teléfono conviven en el DOM; `getByRole` sólo ve la que el CSS deja visible.
+ */
+async function chooseRowAction(page: Page, rowLabel: string, action: string) {
+  await page.getByRole("button", { name: `Acciones de ${rowLabel}` }).click()
+  await page.getByRole("menuitem", { name: action, exact: true }).click()
+}
 
 const catalogRoutes = [
   { path: "/admin/faenas", title: "Faenas" },
@@ -8,7 +17,7 @@ const catalogRoutes = [
   { path: "/admin/centros-costo", title: "Centros de costo" },
   { path: "/admin/productos", title: "Productos" },
   { path: "/admin/productos/familias", title: "Familias EPP" },
-  { path: "/admin/flota-catalogos/vehiculos", title: "Vehículos de combustible" },
+  { path: "/admin/flota-catalogos/vehiculos", title: "Vehículos" },
   { path: "/admin/flota-catalogos/proveedores-combustible", title: "Proveedores de combustible" },
   { path: "/admin/flota-catalogos/propietarios", title: "Propietarios de flota" },
 ]
@@ -74,6 +83,9 @@ test.describe("Catálogos administrativos migrados", () => {
     const dialog = page.getByRole("dialog")
     await expect(dialog).toBeVisible()
     await dialog.getByLabel("Nombre").fill(name)
+    // El tipo ya no viene preseleccionado («Tercero» por defecto): se elige a propósito.
+    await dialog.getByRole("combobox", { name: /Tipo/ }).click()
+    await page.getByRole("option", { name: "Tercero" }).click()
     await dialog.getByRole("button", { name: "Crear empresa" }).click()
     await expect(dialog).toBeHidden()
     await expect(page.getByRole("cell", { name, exact: true })).toBeVisible()
@@ -81,12 +93,14 @@ test.describe("Catálogos administrativos migrados", () => {
     // En el catálogo, repetir un nombre (aunque cambien las mayúsculas) es un error, no una reutilización.
     await page.getByRole("button", { name: "Nueva empresa" }).first().click()
     await dialog.getByLabel("Nombre").fill(name.toUpperCase())
+    await dialog.getByRole("combobox", { name: /Tipo/ }).click()
+    await page.getByRole("option", { name: "Tercero" }).click()
     await dialog.getByRole("button", { name: "Crear empresa" }).click()
     await expect(dialog).toContainText("Ya existe una empresa con ese nombre.")
     await dialog.getByRole("button", { name: "Cancelar" }).click()
     await expect(dialog).toBeHidden()
 
-    await page.getByRole("button", { name: `Editar empresa ${name}` }).click()
+    await chooseRowAction(page, `empresa ${name}`, "Editar")
     await expect(dialog).toBeVisible()
     await dialog.getByLabel("Nombre").fill(renamed)
     await dialog.getByRole("combobox", { name: /Tipo/ }).click()
@@ -98,11 +112,11 @@ test.describe("Catálogos administrativos migrados", () => {
     await expect(page.getByRole("cell", { name, exact: true })).toHaveCount(0)
 
     // Sin equipos asignados, desactivar es directo (sin confirmación); reactivar nunca pregunta.
-    await page.getByRole("button", { name: `Desactivar empresa ${renamed}` }).click()
-    await expect(page.getByRole("button", { name: `Activar empresa ${renamed}` })).toBeVisible()
+    await chooseRowAction(page, `empresa ${renamed}`, "Desactivar")
     await expect(row).toContainText("Inactivo")
-    await page.getByRole("button", { name: `Activar empresa ${renamed}` }).click()
-    await expect(page.getByRole("button", { name: `Desactivar empresa ${renamed}` })).toBeVisible()
+    await chooseRowAction(page, `empresa ${renamed}`, "Activar")
+    await expect(row).toContainText("Activo")
+    await expect(row).not.toContainText("Inactivo")
   })
 
   test("vehículos mantienen edición, desactivación y reactivación", async ({ page }) => {
@@ -110,9 +124,9 @@ test.describe("Catálogos administrativos migrados", () => {
     // La carga inicial de mantención siembra 120 equipos: la lista pagina de a 25
     // y E2E-FUEL-1 no cae en la primera página. Se filtra como lo haría un usuario.
     await page.getByRole("searchbox", { name: "Filtrar en esta página" }).fill("E2E-FUEL-1")
-    await expect(page.getByRole("cell", { name: "E2E-FUEL-1", exact: true })).toBeVisible()
+    await expect(page.getByRole("cell", { name: "E2E-FUEL-1" }).first()).toBeVisible()
 
-    await page.getByRole("button", { name: "Editar vehículo E2E-FUEL-1" }).click()
+    await chooseRowAction(page, "vehículo E2E-FUEL-1", "Editar")
     const dialog = page.getByRole("dialog")
     await expect(dialog).toBeVisible()
     await expect(dialog.getByRole("tab", { name: "General" })).toBeVisible()
@@ -123,22 +137,23 @@ test.describe("Catálogos administrativos migrados", () => {
     await dialog.getByRole("button", { name: "Guardar cambios" }).click()
     await expect(dialog).toBeHidden()
 
-    await page.getByRole("button", { name: "Desactivar vehículo E2E-FUEL-1" }).click()
+    await chooseRowAction(page, "vehículo E2E-FUEL-1", "Desactivar")
     await expect(page.getByRole("dialog")).toContainText("¿Desactivar vehículo?")
     await page.getByRole("dialog").getByLabel("Motivo").fill("Baja temporal para validar el ciclo E2E")
     await page.getByRole("dialog").getByRole("button", { name: "Desactivar" }).click()
     await page.getByRole("tab", { name: /Inactivos/ }).click()
-    await expect(page.getByRole("button", { name: "Activar vehículo E2E-FUEL-1" })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Acciones de vehículo E2E-FUEL-1" })).toBeVisible()
 
-    await page.getByRole("button", { name: "Activar vehículo E2E-FUEL-1" }).click()
+    await chooseRowAction(page, "vehículo E2E-FUEL-1", "Activar")
+    await expect(page.getByRole("dialog")).toContainText("¿Activar vehículo?")
     await page.getByRole("dialog").getByLabel("Motivo").fill("Reactivación para completar el ciclo E2E")
-    await page.getByRole("dialog").getByRole("button", { name: "Reactivar" }).click()
+    await page.getByRole("dialog").getByRole("button", { name: "Activar", exact: true }).click()
     // La pantalla sigue en la pestaña «Inactivos» (antes la devolvía a
     // «Activos» el remontaje de la plataforma al revalidar): el vehículo
     // reactivado se busca donde quedó.
     await expect(page.getByRole("tab", { name: /Inactivos 0/ })).toBeVisible()
     await page.getByRole("tab", { name: /^Activos/ }).click()
-    await expect(page.getByRole("button", { name: "Desactivar vehículo E2E-FUEL-1" })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Acciones de vehículo E2E-FUEL-1" })).toBeVisible()
   })
 
   test("proveedores de combustible mantienen crear y ciclo de estado", async ({ page }) => {
@@ -156,22 +171,23 @@ test.describe("Catálogos administrativos migrados", () => {
     await expect(dialog).toBeVisible()
     await dialog.getByLabel("Razón social").fill(supplierName)
     await dialog.getByLabel("RUT").fill(`76.444.${unique}-6`)
-    await dialog.getByLabel("Email").fill(`catalogo-e2e-${unique}@chome.cl`)
+    await dialog.getByLabel("Correo").fill(`catalogo-e2e-${unique}@chome.cl`)
     await dialog.getByRole("button", { name: "Crear proveedor" }).click()
     await expect(dialog).toBeHidden()
     await expect(page.getByRole("cell", { name: supplierName, exact: true })).toBeVisible()
 
     // Desactivar un proveedor exige motivo desde la auditoría de combustibles (2026-11-28, TRV-4): el
     // botón de confirmar queda deshabilitado hasta tener los 10 caracteres mínimos.
-    await page.getByRole("button", { name: `Desactivar proveedor de combustible ${supplierName}` }).click()
+    await chooseRowAction(page, `proveedor de combustible ${supplierName}`, "Desactivar")
     const confirmacion = page.getByRole("dialog")
     await expect(confirmacion).toContainText("¿Desactivar proveedor?")
     await expect(confirmacion.getByRole("button", { name: "Desactivar" })).toBeDisabled()
     await confirmacion.getByLabel("Motivo de la desactivación").fill("Baja temporal para validar el ciclo E2E")
     await confirmacion.getByRole("button", { name: "Desactivar" }).click()
-    await expect(page.getByRole("button", { name: `Activar proveedor de combustible ${supplierName}` })).toBeVisible()
-    await page.getByRole("button", { name: `Activar proveedor de combustible ${supplierName}` }).click()
-    await expect(page.getByRole("button", { name: `Desactivar proveedor de combustible ${supplierName}` })).toBeVisible()
+    const supplierRow = page.getByRole("row", { name: new RegExp(supplierName) })
+    await expect(supplierRow).toContainText("Inactivo")
+    await chooseRowAction(page, `proveedor de combustible ${supplierName}`, "Activar")
+    await expect(supplierRow).not.toContainText("Inactivo")
   })
 })
 

@@ -99,7 +99,8 @@ function parseUpdateInput(formData: FormData, id: string) {
   return updateFuelSupplierSchema.safeParse({
     id,
     supplierId: formData.get("supplierId") || undefined,
-    name: formData.get("name") || undefined,
+    // El formulario siempre envía la razón social: vacía es un error de ese campo, no «no tocar».
+    name: formData.has("name") ? String(formData.get("name")) : undefined,
     rut: formData.get("rut") || undefined,
     contactName: formData.get("contactName") || undefined,
     contactPhone: formData.get("contactPhone") || undefined,

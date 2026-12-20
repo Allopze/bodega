@@ -9,7 +9,7 @@ export default function Loading() {
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },
-          { label: "Módulos" },
+          { label: "Módulos del sistema" },
         ]}
       />
       <SkeletonPage rows={6} />

@@ -15,13 +15,13 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn() }),
 }))
 
-const actionMocks = vi.hoisted(() => ({ setEppFamilyTypeAction: vi.fn() }))
+const actionMocks = vi.hoisted(() => ({ applyEppTypeSuggestionsAction: vi.fn() }))
 
 vi.mock("./actions", () => ({
-  setEppFamilyTypeAction: actionMocks.setEppFamilyTypeAction,
+  setEppFamilyTypeAction: vi.fn(),
   updateEppFamilyAction: vi.fn(),
   mergeEppFamiliesAction: vi.fn(),
-  applyEppTypeSuggestionsAction: vi.fn(),
+  applyEppTypeSuggestionsAction: actionMocks.applyEppTypeSuggestionsAction,
 }))
 
 import { EppFamilyList, type EppFamilyRow } from "./epp-family-list"
@@ -54,11 +54,12 @@ const props = {
 }
 
 describe("catálogo de familias EPP", () => {
-  it("flags an unclassified family on the desktop row, not only on the mobile card", () => {
+  it("says what is missing on the desktop row in words, not with an unlabeled triangle", () => {
     render(<EppFamilyList families={[family()]} {...props} />)
-    const warning = screen.getAllByLabelText(/advertencia/i)[0]!
-    expect(warning).toBeVisible()
-    expect(warning.getAttribute("aria-label")).toContain("Sin tipo de EPP")
+    const row = screen.getByRole("link", { name: "EPP-036" }).closest("tr")!
+    // La primera advertencia y cuántas más hay: se lee sin pasar el mouse.
+    expect(within(row).getByText("Sin tipo de EPP: sus entregas no acreditan cobertura y 3 más")).toBeVisible()
+    expect(within(row).getByText("Sin clasificar")).toBeVisible()
   })
 
   it("does not warn about a fully configured family", () => {
@@ -66,7 +67,8 @@ describe("catálogo de familias EPP", () => {
       eppTypeId: "t-cabeza", eppTypeLabel: "Cabeza", certification: "NCh 461",
       brand: "3M", model: "H-700", lifespanMonths: 24,
     })]} {...props} />)
-    expect(screen.queryByLabelText(/advertencia/i)).toBeNull()
+    expect(screen.queryByText(/Sin tipo de EPP/)).toBeNull()
+    expect(screen.queryByText("Sin clasificar")).toBeNull()
   })
 
   it("says «Sin definir» for an unset lifespan and «No vence» only when it was decided", () => {
@@ -93,9 +95,11 @@ describe("catálogo de familias EPP", () => {
     expect(screen.queryByText("+4")).toBeNull()
   })
 
-  it("offers merging, which the identity-collision error already instructed", () => {
+  it("offers merging in the row menu, which the identity-collision error already instructed", () => {
     render(<EppFamilyList families={[family()]} {...props} />)
-    expect(screen.getByLabelText("Fusionar familia Casco Activex I")).toBeVisible()
+    fireEvent.pointerDown(screen.getAllByRole("button", { name: "Acciones de familia Casco Activex I" })[0]!, { button: 0, ctrlKey: false })
+    expect(screen.getByRole("menuitem", { name: "Fusionar con otra familia" })).toBeVisible()
+    expect(screen.getByRole("menuitem", { name: "Editar familia" })).toBeVisible()
   })
 
   it("keeps the family searchable by the SKU the row displays", () => {
@@ -106,27 +110,20 @@ describe("catálogo de familias EPP", () => {
 })
 
 describe("sugerencias de tipo", () => {
-  it("offers the type deduced from the name without pre-selecting the dropdown", () => {
+  it("does not edit the type inside the table: the cell only says what is saved", () => {
     render(<EppFamilyList families={[family()]} {...props} />)
-
-    // El desplegable sigue diciendo "sin clasificar": la sugerencia no se
-    // disfraza de valor guardado.
-    expect(screen.getAllByRole("combobox", { name: /Tipo de EPP para Casco Activex I/ })[0])
-      .toHaveTextContent(/sin clasificar/i)
-    expect(screen.getAllByLabelText(/Aplicar tipo sugerido Cabeza a Casco Activex I/)[0]).toBeVisible()
+    expect(screen.queryByRole("combobox", { name: /Tipo de EPP para/ })).toBeNull()
+    expect(screen.queryByLabelText(/Aplicar tipo sugerido/)).toBeNull()
   })
 
-  it("applies the suggestion with one click", () => {
-    actionMocks.setEppFamilyTypeAction.mockResolvedValue({ ok: true })
+  it("offers the review of the types deduced from the names, explaining what a type is", () => {
     render(<EppFamilyList families={[family()]} {...props} />)
-
-    fireEvent.click(screen.getAllByLabelText(/Aplicar tipo sugerido Cabeza/)[0]!)
-    expect(actionMocks.setEppFamilyTypeAction).toHaveBeenCalledWith("fam-1", "t-cabeza")
+    expect(screen.getByText(/sin tipo de EPP \(la zona del cuerpo que protege\)/)).toBeVisible()
+    expect(screen.getByRole("button", { name: /Revisar sugerencias/ })).toBeVisible()
   })
 
   it("never suggests over a family somebody already classified", () => {
     render(<EppFamilyList families={[family({ eppTypeId: "t-cabeza", eppTypeLabel: "Cabeza" })]} {...props} />)
-    expect(screen.queryByLabelText(/Aplicar tipo sugerido/)).toBeNull()
     expect(screen.queryByRole("button", { name: /Revisar sugerencias/ })).toBeNull()
   })
 
@@ -141,5 +138,14 @@ describe("sugerencias de tipo", () => {
 
     expect(screen.getByRole("dialog")).toHaveTextContent(/Revisar sugerencias de tipo/)
     expect(screen.getByRole("button", { name: /Clasificar 1/ })).toBeEnabled()
+  })
+
+  it("applies the confirmed suggestions in one go", () => {
+    actionMocks.applyEppTypeSuggestionsAction.mockResolvedValue({ ok: true })
+    render(<EppFamilyList families={[family()]} {...props} />)
+    fireEvent.click(screen.getByRole("button", { name: /Revisar sugerencias/ }))
+    fireEvent.click(screen.getByRole("button", { name: /Clasificar 1/ }))
+
+    expect(actionMocks.applyEppTypeSuggestionsAction).toHaveBeenCalledWith([{ familyId: "fam-1", eppTypeId: "t-cabeza" }])
   })
 })

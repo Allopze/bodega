@@ -79,6 +79,15 @@ describe("saveDeviationAction", () => {
     expect(mockCreate).not.toHaveBeenCalled()
   })
 
+  it("marca la etiqueta y la gravedad a la vez cuando faltan las dos", async () => {
+    mockRequirePermission.mockResolvedValue(makeSession())
+    const result = await saveDeviationAction(prevState, formOf({ label: "", danoPotencial: "" }))
+    expect(result.ok).toBe(false)
+    expect(result.fieldErrors?.label?.[0]).toBe("Completa este campo")
+    expect(result.fieldErrors?.danoPotencial).toBeDefined()
+    expect(mockCreate).not.toHaveBeenCalled()
+  })
+
   it("crea, audita y revalida también la pantalla de plantillas", async () => {
     mockRequirePermission.mockResolvedValue(makeSession())
     mockCreate.mockResolvedValue({ id: "devcat-1", label: "Piso resbaloso", danoPotencial: "grave" })

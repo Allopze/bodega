@@ -28,7 +28,9 @@ export function UserForm({ open, onClose, editUser, allRoles, allPermissions, al
     groupedPermissions,
     directPermissionLabel,
     activeModules,
-    accessIssue,
+    clientErrors,
+    handleSubmit,
+    clearFieldError,
     toggleRole,
     togglePermission,
     toggleAllInModule,
@@ -38,7 +40,7 @@ export function UserForm({ open, onClose, editUser, allRoles, allPermissions, al
     dismissPending,
     dismissPendingAndClose,
     handleOpenChange,
-  } = useUserForm({ editUser, onClose, allRoles, allPermissions, allWorksites, allWorkers })
+  } = useUserForm({ open, editUser, onClose, allRoles, allPermissions, allWorksites, allWorkers })
 
   const safeEditUser = editUser!
   const [exceptionsOpen, setExceptionsOpen] = React.useState((editUser?.permissionIds.length ?? 0) > 0)
@@ -52,7 +54,7 @@ export function UserForm({ open, onClose, editUser, allRoles, allPermissions, al
             onDismissAndClose={dismissPendingAndClose}
           />
         ) : (
-        <form action={formAction} className="flex min-h-0 flex-1 flex-col">
+        <form action={formAction} noValidate onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
           {isEdit && <input type="hidden" name="id" value={safeEditUser.id} />}
           {selection.selectedRoles.map((rid) => (
             <input key={rid} type="hidden" name="roleIds" value={rid} />
@@ -71,7 +73,7 @@ export function UserForm({ open, onClose, editUser, allRoles, allPermissions, al
             <div>
               <SheetTitle>{isEdit ? "Editar usuario" : "Nuevo usuario"}</SheetTitle>
               <SheetDescription>
-                {isEdit ? `Modificar datos de ${safeEditUser.name}` : "Crea el acceso; el usuario definirá su contraseña."}
+                {isEdit ? `${safeEditUser.name} · ${safeEditUser.email}` : "Crea el acceso; el usuario definirá su contraseña."}
               </SheetDescription>
             </div>
             <SheetCloseButton />
@@ -82,25 +84,39 @@ export function UserForm({ open, onClose, editUser, allRoles, allPermissions, al
               <p className="mb-4 text-sm text-[var(--color-danger)]">{state.message}</p>
             )}
 
-            <RoleSelector
-              roles={allRoles}
-              selectedIds={selection.selectedRoles}
-              onToggle={toggleRole}
-              error={state.fieldErrors?.roleIds?.[0]}
-            />
-
-            <WorksiteSelector
-              worksites={allWorksites}
-              selectedIds={selection.selectedWsIds}
-              primaryId={selection.primaryWorksiteId}
-              onToggle={toggleWorksite}
-              onSetPrimary={setPrimary}
-              error={state.fieldErrors?.worksiteAssignments?.[0]}
-            />
-
-            <section className="mt-5" aria-labelledby="user-identity-title">
-              <h3 id="user-identity-title" className="text-eyebrow mb-2">Datos de la persona</h3>
+            <section aria-labelledby="user-identity-title">
+              <h3 id="user-identity-title" className="text-eyebrow mb-2">1. Datos de la persona</h3>
               <FieldGroup className="gap-4">
+              <Field
+                label="Nombre completo"
+                htmlFor="name"
+                required={isEdit}
+                error={clientErrors.name ?? state.fieldErrors?.name?.[0]}
+                helper={isEdit ? undefined : "Si lo dejas vacío, se toma del correo."}
+              >
+                <Input
+                  key={selection.workerId || editUser?.id || "new"}
+                  id="name" name="name"
+                  defaultValue={allWorkers.find((worker) => worker.id === selection.workerId)?.name ?? editUser?.name ?? ""}
+                  placeholder="Nombre Apellido"
+                  error={!!(clientErrors.name ?? state.fieldErrors?.name)}
+                  onChange={() => clearFieldError("name")}
+                  autoComplete="off"
+                />
+              </Field>
+
+              <Field label="Correo electrónico" htmlFor="email" required error={clientErrors.email ?? state.fieldErrors?.email?.[0]}>
+                <Input
+                  id="email" name="email" type="email"
+                  defaultValue={editUser?.email ?? ""}
+                  placeholder="usuario@chome.cl"
+                  error={!!(clientErrors.email ?? state.fieldErrors?.email)}
+                  onChange={() => clearFieldError("email")}
+                  aria-required
+                  autoComplete="off"
+                />
+              </Field>
+
               <WorkerSelector
                 workers={allWorkers}
                 selectedId={selection.workerId}
@@ -108,27 +124,6 @@ export function UserForm({ open, onClose, editUser, allRoles, allPermissions, al
                 onValueChange={setWorker}
                 error={state.fieldErrors?.workerId?.[0]}
               />
-
-              <Field label="Nombre completo" htmlFor="name" error={state.fieldErrors?.name?.[0]}>
-                <Input
-                  key={selection.workerId || editUser?.id || "new"}
-                  id="name" name="name"
-                  defaultValue={allWorkers.find((worker) => worker.id === selection.workerId)?.name ?? editUser?.name ?? ""}
-                  placeholder="Nombre Apellido"
-                  error={!!state.fieldErrors?.name}
-                  autoComplete="off"
-                />
-              </Field>
-
-              <Field label="Correo electrónico" htmlFor="email" required error={state.fieldErrors?.email?.[0]}>
-                <Input
-                  id="email" name="email" type="email"
-                  defaultValue={editUser?.email ?? ""}
-                  placeholder="usuario@chome.cl"
-                  error={!!state.fieldErrors?.email}
-                  autoComplete="off"
-                />
-              </Field>
 
               <Checkbox id="isActive" name="isActive" value="on" defaultChecked={editUser?.isActive ?? true} label="Usuario activo" />
 
@@ -156,12 +151,29 @@ export function UserForm({ open, onClose, editUser, allRoles, allPermissions, al
                     min={1}
                     max={30}
                     defaultValue={7}
+                    className="w-24"
                     error={!!state.fieldErrors?.expiresInDays}
                   />
                 </Field>
               )}
             </FieldGroup>
             </section>
+
+            <RoleSelector
+              roles={allRoles}
+              selectedIds={selection.selectedRoles}
+              onToggle={toggleRole}
+              error={clientErrors.roleIds ?? state.fieldErrors?.roleIds?.[0]}
+            />
+
+            <WorksiteSelector
+              worksites={allWorksites}
+              selectedIds={selection.selectedWsIds}
+              primaryId={selection.primaryWorksiteId}
+              onToggle={toggleWorksite}
+              onSetPrimary={setPrimary}
+              error={clientErrors.worksiteAssignments ?? state.fieldErrors?.worksiteAssignments?.[0]}
+            />
 
             <details className="mt-5" open={exceptionsOpen} onToggle={(event) => setExceptionsOpen(event.currentTarget.open)}>
               <summary className="min-h-11 cursor-pointer rounded-[var(--radius)] px-2 py-2 text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-2)] sm:min-h-9">
@@ -187,7 +199,6 @@ export function UserForm({ open, onClose, editUser, allRoles, allPermissions, al
               selectedWorksiteIds={selection.selectedWsIds}
               primaryWorksiteId={selection.primaryWorksiteId}
               selectedPermissionIds={selection.selectedPermissions}
-              issue={accessIssue}
             />
           </SheetBody>
 
@@ -198,7 +209,6 @@ export function UserForm({ open, onClose, editUser, allRoles, allPermissions, al
             <SubmitButton
               label={isEdit ? "Guardar cambios" : "Crear usuario"}
               loadingLabel={isEdit ? "Guardando..." : "Creando..."}
-              disabled={!!accessIssue}
             />
           </SheetFooter>
         </form>

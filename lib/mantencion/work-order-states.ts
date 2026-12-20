@@ -193,6 +193,14 @@ export function formatWorkOrderFolio(worksiteFolioCode: string, sequence: number
   return `OT-${worksiteFolioCode}-${String(sequence).padStart(4, "0")}`
 }
 
+/**
+ * Cómo se nombra una OT en un texto: el folio `OT-BIO-0001` ya dice «OT», así que va tal cual; uno histórico sin
+ * ese prefijo (`0001`) se nombra «OT 0001». Evita «OT OT-BIO-0001» en avisos y mensajes.
+ */
+export function otLabel(folio: string): string {
+  return /^OT-/i.test(folio) ? folio : `OT ${folio}`
+}
+
 /** REPARACIÓN / MANTENCIÓN / ambas, como se marca en el talonario. Una sola fuente para la lista, la ficha, la app y el PDF (UI-TRV-7). */
 export function workOrderTypeText(order: { repair: boolean; maintenance: boolean }): string {
   if (order.repair && order.maintenance) return "Reparación y mantención"

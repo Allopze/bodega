@@ -22,4 +22,5 @@ export {
   cancelEppImportBatchAction,
   confirmEppImportBatchAction,
   importProductsFromXlsx,
+  downloadProductImportTemplateAction,
 } from "./actions/imports"

@@ -72,12 +72,12 @@ describe("buildOcPdfRows", () => {
 
     it("dice el código y la patente del equipo y el folio de la OT, como el detalle de la OC", () => {
       expect(withVehicle({ vehicle: { code: "KA-54", plate: "UD-1187" }, workOrder: { folio: "OT-PAC-0006" } }))
-        .toEqual(["Equipo: KA-54 · UD-1187 · OT OT-PAC-0006"])
+        .toEqual(["Equipo: KA-54 · UD-1187 · OT-PAC-0006"])
     })
 
     it("sin código de equipo usa sólo la patente; sin OT no nombra una OT", () => {
       expect(withVehicle({ vehicle: { code: null, plate: "UD-1187" }, workOrder: { folio: "OT-PAC-0006" } }))
-        .toEqual(["Equipo: UD-1187 · OT OT-PAC-0006"])
+        .toEqual(["Equipo: UD-1187 · OT-PAC-0006"])
       expect(withVehicle({ vehicle: { code: "KA-54", plate: "UD-1187" }, workOrder: null }))
         .toEqual(["Equipo: KA-54 · UD-1187"])
     })
@@ -93,7 +93,7 @@ describe("buildOcPdfRows", () => {
         },
       } as unknown as Partial<Item>)]))
       expect(rows[0]?.notas).toEqual([
-        "Equipo: KA-54 · UD-1187 · OT OT-PAC-0006", "Colaborador: Ana Pérez", "Talla: L", "Entregar en portería",
+        "Equipo: KA-54 · UD-1187 · OT-PAC-0006", "Colaborador: Ana Pérez", "Talla: L", "Entregar en portería",
       ])
     })
 

@@ -33,7 +33,9 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
           // Mis pendientes, 2026-11-07). `max-sm` y `pointer-coarse` ganan a
           // un `text-xs`/`text-sm` del llamador; en escritorio manda `sm:text-xs`.
           "font-sans text-[1rem] sm:text-xs max-sm:text-[1rem] pointer-coarse:text-[1rem] text-[var(--color-text)] font-medium",
-          "placeholder:text-[var(--color-text-subtle)]",
+          // El valor va en `font-medium`; el ejemplo en regular, para que un
+          // campo vacío no parezca lleno («Nombre requerido» sobre «monogas»).
+          "placeholder:text-[var(--color-text-subtle)] placeholder:font-normal",
           "transition-[border-color,box-shadow] duration-[var(--duration-fast)] ease-[var(--ease-out)]",
           "hover:border-[var(--color-border-control-hover)]",
           "focus:outline-none focus:border-[var(--color-primary)] focus:ring-2 focus:ring-[var(--color-primary-line)]",

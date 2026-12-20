@@ -16,6 +16,7 @@ import { OcCatalogSheet } from "./oc-catalog-sheet"
 import { AskWarehouseDeliveryButton } from "@/components/solicitudes/ask-warehouse-delivery-button"
 import type { UnitLabels } from "@/lib/products/unit-label"
 import type { SupplierOption, PendingItemOption, LinkedSparePart } from "./oc-form.types"
+import { otLabel } from "@/lib/mantencion/work-order-states"
 
 const MODE_LABELS: Record<string, string> = {
   via_oficina:   "Vía oficina",
@@ -220,7 +221,7 @@ export function OcFormItems({
                   {item.vehicleLabel && (
                     <div className="mt-0.5 text-xs text-[var(--color-text-subtle)]">
                       Equipo: {item.vehicleLabel}
-                      {item.workOrderFolio && ` · OT ${item.workOrderFolio}`}
+                      {item.workOrderFolio && ` · ${otLabel(item.workOrderFolio)}`}
                     </div>
                   )}
                   {item.isSparePart ? (

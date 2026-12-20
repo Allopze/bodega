@@ -810,7 +810,7 @@ function NewRunForm({ templates, worksites, assignees, subjectsByWorksite, initi
           <Callout tone="danger" role="alert">{operation.message}</Callout>
         )}
       </div>
-      <DialogFooter className="mt-0 shrink-0 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-6 py-4">
+      <DialogFooter sticky={false} className="mt-0 shrink-0 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-6 py-4">
         <Button type="submit" loading={operation.pending} disabled={!templateId || !worksiteId || missingContainer}>Crear inspección</Button>
       </DialogFooter>
     </form>

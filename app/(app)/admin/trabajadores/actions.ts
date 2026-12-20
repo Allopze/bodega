@@ -12,6 +12,7 @@ import { canAccessWorksite, requirePermission } from "@/lib/auth/can"
 import { worksiteScopeSql } from "@/lib/auth/scope"
 import { logger } from "@/lib/logger"
 import { parseCatalogWorkbook } from "@/lib/services/catalog-import"
+import { buildImportTemplateBase64, WORKER_IMPORT_TEMPLATE } from "@/lib/services/catalog-import-template"
 import { onWorkerEnteredDotacion } from "@/lib/services/pdtp-adapters/worker-lifecycle-connector"
 import { evaluateWorksitePreventiveOrganization } from "@/lib/services/pdtp-adapters/preventive-organization-connector"
 import { importLifecycleEvents, insertWorker, setWorkerActive, updateWorkerFields, type WorkerLifecycleEvent } from "@/lib/services/workers"
@@ -42,6 +43,18 @@ function positionCacheKey(code: string | undefined, name: string | undefined): s
   return `${normalizeWorkerPositionKey(name ?? "")}|${(code ?? "").trim().toUpperCase()}`
 }
 
+/**
+ * El cargo es obligatorio. Sin esto, un `positionId` vacío caía en
+ * `resolveWorkerPosition`, que lo resuelve en silencio a «Sin clasificar»: el
+ * formulario lo preseleccionaba y quien creaba al trabajador no decidía nada.
+ * «Sin clasificar» sigue siendo una elección válida, pero hay que hacerla.
+ * (La importación desde Excel no pasa por aquí: resuelve el cargo por su nombre.)
+ */
+function workerPositionRequired(formData: FormData): Record<string, string[]> | null {
+  const hasPosition = Boolean(String(formData.get("positionId") ?? "").trim() || String(formData.get("position") ?? "").trim())
+  return hasPosition ? null : { positionId: ["Selecciona un cargo"] }
+}
+
 export async function createWorker(_prev: ActionState, formData: FormData): Promise<ActionState> {
   let session
   try { session = await requirePermission("admin:workers") }
@@ -62,7 +75,12 @@ export async function createWorker(_prev: ActionState, formData: FormData): Prom
     sizeGloves: formData.get("sizeGloves") || undefined,
     sizeHelmet: formData.get("sizeHelmet") || undefined,
   })
-  if (!parsed.success) return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors as Record<string, string[]> }
+  // Todos los defectos a la vez, cada uno bajo su campo: el cargo también cuenta.
+  const missingPosition = workerPositionRequired(formData)
+  if (!parsed.success) {
+    return { ok: false, fieldErrors: { ...(parsed.error.flatten().fieldErrors as Record<string, string[]>), ...missingPosition } }
+  }
+  if (missingPosition) return { ok: false, fieldErrors: missingPosition }
   const d = parsed.data
 
   if (!canAccessWorksite(session, d.worksiteId)) {
@@ -149,9 +167,13 @@ export async function updateWorker(_prev: ActionState, formData: FormData): Prom
     sizeGloves: formData.get("sizeGloves") || undefined,
     sizeHelmet: formData.get("sizeHelmet") || undefined,
   })
-  if (!parsed.success) return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors as Record<string, string[]> }
+  const missingPosition = workerPositionRequired(formData)
+  if (!parsed.success) {
+    return { ok: false, fieldErrors: { ...(parsed.error.flatten().fieldErrors as Record<string, string[]>), ...missingPosition } }
+  }
   const d = parsed.data
   if (!d.id) return { ok: false, message: "ID requerido" }
+  if (missingPosition) return { ok: false, fieldErrors: missingPosition }
 
   if (d.rut) {
     const conflict = await db.query.workers.findFirst({ where: eq(workers.rut, d.rut) })
@@ -569,6 +591,16 @@ export async function importWorkersFromXlsx(_prev: ActionState, formData: FormDa
   } catch (err) {
     logger.error("[admin/trabajadores] importXlsx", err)
     return { ok: false, message: (err as Error).message }
+  }
+}
+
+/** Plantilla del importador: las columnas que lee `importWorkersFromXlsx`, más sus instrucciones. */
+export async function downloadWorkerImportTemplateAction() {
+  try { await requirePermission("admin:workers") }
+  catch { return { ok: false as const, message: "Sin permisos" } }
+  return {
+    ok: true as const,
+    data: { base64: await buildImportTemplateBase64(WORKER_IMPORT_TEMPLATE), filename: WORKER_IMPORT_TEMPLATE.filename },
   }
 }
 

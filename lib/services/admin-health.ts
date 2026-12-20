@@ -29,6 +29,7 @@ import { db } from "@/db"
 import { backupLog, dteSyncRuns, rateLimits } from "@/db/schema"
 import type { AreaNode } from "@/components/layout/nav-items"
 import { formatDateRelative } from "@/lib/utils"
+import { readDtePortalAdminStatus } from "./dte-portal/settings"
 import { getPlatformHealth } from "./platform-health"
 import { getEmailDeliveryStatus, getLastDeliveryTest } from "./smtp-settings"
 
@@ -68,6 +69,8 @@ export interface AdminSignal {
   tone:     AdminSignalTone
   href:     string
   iconName: string
+  /** Texto del enlace del tile: dice adónde lleva («Abrir respaldos»). */
+  linkLabel: string
 }
 
 interface RunFact {
@@ -92,7 +95,15 @@ interface InfraFact {
 export interface AdminHealthFacts {
   backup?:   RunHistoryFact
   email?:    { configured: boolean; lastTest: { ok: boolean; attemptedAt: string } | null }
-  dte?:      RunHistoryFact
+  dte?:      RunHistoryFact & {
+    /**
+     * Si la sincronización está encendida. `false` es una pausa decidida (o
+     * una configuración incompleta), no un atraso: sin esto, una DTE apagada
+     * decía «Atrasada» y contradecía la pantalla de DTE («no está habilitada»).
+     * Ausente = no se pudo leer: se trata como encendida, como antes.
+     */
+    syncEnabled?: boolean
+  }
   lockouts?: { activeLocks: number }
   infra?:    InfraFact
 }
@@ -123,7 +134,7 @@ function formatAge(iso: string, now: Date): string {
 }
 
 function buildBackupSignal(f: RunHistoryFact, now: Date): AdminSignal {
-  const base = { id: "backup", label: "Respaldos", href: BACKUP_HREF, iconName: "HardDrives" } as const
+  const base = { id: "backup", label: "Respaldos", href: BACKUP_HREF, iconName: "HardDrives", linkLabel: "Abrir respaldos" } as const
 
   if (!f.latest) {
     return { ...base, tone: "critical", value: "Sin respaldo", detail: "Nunca se ha ejecutado uno. Configura el respaldo automático." }
@@ -155,7 +166,7 @@ function buildBackupSignal(f: RunHistoryFact, now: Date): AdminSignal {
 }
 
 function buildEmailSignal(facts: NonNullable<AdminHealthFacts["email"]>, now: Date): AdminSignal {
-  const base = { id: "email", label: "Correo saliente", href: EMAIL_HREF, iconName: "EnvelopeSimple" } as const
+  const base = { id: "email", label: "Correo saliente", href: EMAIL_HREF, iconName: "EnvelopeSimple", linkLabel: "Abrir correo" } as const
 
   if (!facts.configured) {
     return { ...base, tone: "critical", value: "Inactivo", detail: "No hay proveedor de envío configurado: no salen correos." }
@@ -169,8 +180,14 @@ function buildEmailSignal(facts: NonNullable<AdminHealthFacts["email"]>, now: Da
     : { ...base, tone: "critical", value: "Falló", detail: `La prueba de envío de ${cuando} falló. Revisa las credenciales.` }
 }
 
-function buildDteSignal(f: RunHistoryFact, now: Date): AdminSignal {
-  const base = { id: "dte", label: "Sincronización DTE", href: DTE_HREF, iconName: "Receipt" } as const
+function buildDteSignal(f: NonNullable<AdminHealthFacts["dte"]>, now: Date): AdminSignal {
+  const base = { id: "dte", label: "Sincronización DTE", href: DTE_HREF, iconName: "Receipt", linkLabel: "Abrir sincronización" } as const
+
+  // Apagada no es atrasada: no corre porque no está habilitada, y decir
+  // «Atrasada» mandaba a buscar un cron roto donde lo que falta es activarla.
+  if (f.syncEnabled === false) {
+    return { ...base, tone: "warn", value: "Pausada", detail: "La sincronización está desactivada: no llegan documentos nuevos. Actívala cuando corresponda." }
+  }
 
   if (!f.latest) {
     return { ...base, tone: "warn", value: "Sin corridas", detail: "Nunca se ha sincronizado. Carga las credenciales del portal." }
@@ -192,7 +209,7 @@ function buildDteSignal(f: RunHistoryFact, now: Date): AdminSignal {
 
   const cuando = formatAge(f.lastSuccessAt, now)
   if (hoursSince(f.lastSuccessAt, now) > CRITICAL_STALE_HOURS) {
-    return { ...base, tone: "warn", value: "Atrasada", detail: `Última correcta ${cuando}. Revisa el cron del portal.` }
+    return { ...base, tone: "warn", value: "Atrasada", detail: `Última correcta ${cuando}. Revisa la corrida diaria del portal.` }
   }
   return running
     ? { ...base, tone: "ok", value: "En curso", detail: `Hay una ejecutándose. La última correcta, ${cuando}.` }
@@ -200,7 +217,7 @@ function buildDteSignal(f: RunHistoryFact, now: Date): AdminSignal {
 }
 
 function buildLockoutSignal(facts: NonNullable<AdminHealthFacts["lockouts"]>): AdminSignal {
-  const base = { id: "lockouts", label: "Bloqueos activos", href: LOCKOUTS_HREF, iconName: "LockKey" } as const
+  const base = { id: "lockouts", label: "Bloqueos activos", href: LOCKOUTS_HREF, iconName: "LockKey", linkLabel: "Ver bloqueos" } as const
   const n = facts.activeLocks
 
   if (n === 0) {
@@ -219,7 +236,7 @@ function buildLockoutSignal(facts: NonNullable<AdminHealthFacts["lockouts"]>): A
 }
 
 function buildInfraSignal(f: InfraFact): AdminSignal {
-  const base = { id: "infra", label: "Infraestructura", href: INFRA_HREF, iconName: "Stack" } as const
+  const base = { id: "infra", label: "Infraestructura", href: INFRA_HREF, iconName: "Stack", linkLabel: "Ver infraestructura" } as const
 
   if (f.db === "disconnected") {
     return { ...base, tone: "critical", value: "Base caída", detail: "La base de datos no responde. Nada de lo que se guarde llegará." }
@@ -330,6 +347,12 @@ export async function getAdminHealthFacts(areas: AreaNode[]): Promise<AdminHealt
     } catch { return 0 }
   }
 
+  // Sólo se lee si la sesión ve /admin/dte. Si la lectura falla se omite el dato
+  // (queda como antes: se asume encendida) en vez de afirmar que está apagada.
+  const dteSyncEnabled = async (): Promise<boolean | undefined> => {
+    try { return (await readDtePortalAdminStatus()).syncEnabled } catch { return undefined }
+  }
+
   const lastEmailTest = async () => {
     try { return await getLastDeliveryTest() } catch { return null }
   }
@@ -352,13 +375,14 @@ export async function getAdminHealthFacts(areas: AreaNode[]): Promise<AdminHealt
     } catch { return null }
   }
 
-  const [backupLatest, backupSuccess, emailTest, emailIsConfigured, dteLatest, dteSuccess, locks, infraFact] = await Promise.all([
+  const [backupLatest, backupSuccess, emailTest, emailIsConfigured, dteLatest, dteSuccess, dteEnabled, locks, infraFact] = await Promise.all([
     wantsBackup ? lastBackup(false) : Promise.resolve(null),
     wantsBackup ? lastBackup(true)  : Promise.resolve(null),
     wantsEmail  ? lastEmailTest()   : Promise.resolve(null),
     wantsEmail  ? emailConfigured() : Promise.resolve(null),
     wantsDte    ? lastDte(false)    : Promise.resolve(null),
     wantsDte    ? lastDte(true)     : Promise.resolve(null),
+    wantsDte    ? dteSyncEnabled()  : Promise.resolve(undefined),
     wantsLocks  ? activeLocks()     : Promise.resolve(0),
     wantsInfra  ? infra()           : Promise.resolve(null),
   ])
@@ -366,7 +390,7 @@ export async function getAdminHealthFacts(areas: AreaNode[]): Promise<AdminHealt
   const facts: AdminHealthFacts = {}
   if (wantsBackup) facts.backup = { latest: backupLatest, lastSuccessAt: backupSuccess?.startedAt ?? null }
   if (wantsEmail && emailIsConfigured !== null) facts.email = { configured: emailIsConfigured, lastTest: emailTest }
-  if (wantsDte)    facts.dte    = { latest: dteLatest, lastSuccessAt: dteSuccess?.startedAt ?? null }
+  if (wantsDte)    facts.dte    = { latest: dteLatest, lastSuccessAt: dteSuccess?.startedAt ?? null, syncEnabled: dteEnabled }
   if (wantsLocks)  facts.lockouts = { activeLocks: locks }
   // Sin `infraFact` la sonda falló entera: se omite el tile en vez de afirmar
   // que la infraestructura está sana.

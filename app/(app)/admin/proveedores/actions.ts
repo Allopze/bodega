@@ -9,6 +9,7 @@ import { recordAudit } from "@/lib/audit"
 import { requirePermission } from "@/lib/auth/can"
 import { logger } from "@/lib/logger"
 import { parseCatalogWorkbook } from "@/lib/services/catalog-import"
+import { buildImportTemplateBase64, SUPPLIER_IMPORT_TEMPLATE } from "@/lib/services/catalog-import-template"
 import { supplierSchema, type ActionState } from "@/lib/validation/masters"
 import { assertIdentityStable, MasterIdentityError } from "@/lib/services/master-identity"
 import { describeSupplierDependencies, getSupplierDependencies, supplierHasDocuments } from "@/lib/services/supplier-deactivation"
@@ -246,5 +247,15 @@ export async function importSuppliersFromXlsx(_prev: ActionState, formData: Form
   } catch (err) {
     logger.error("[admin/proveedores] importXlsx", err)
     return { ok: false, message: (err as Error).message }
+  }
+}
+
+/** Plantilla del importador: las columnas que lee `importSuppliersFromXlsx`, más sus instrucciones. */
+export async function downloadSupplierImportTemplateAction() {
+  try { await requirePermission("admin:suppliers") }
+  catch { return { ok: false as const, message: "Sin permisos" } }
+  return {
+    ok: true as const,
+    data: { base64: await buildImportTemplateBase64(SUPPLIER_IMPORT_TEMPLATE), filename: SUPPLIER_IMPORT_TEMPLATE.filename },
   }
 }

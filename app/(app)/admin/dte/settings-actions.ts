@@ -8,6 +8,7 @@ import {
   rotateDteSettingsKeyring,
   saveDtePortalSettings,
 } from "@/lib/services/dte-portal/settings"
+import { countOf } from "@/lib/utils"
 import type { ActionState } from "@/lib/validation/masters"
 
 const REVALIDATE = "/admin/dte"
@@ -40,7 +41,8 @@ export async function saveDteSettingsAction(
     if (delayRaw !== undefined && delayRaw !== "") {
       const parsed = Number(delayRaw)
       if (!Number.isFinite(parsed) || parsed < 0 || parsed > 10_000) {
-        return { ok: false, message: "El intervalo entre consultas debe estar entre 0 y 10.000 ms" }
+        const message = "La pausa entre consultas debe estar entre 0 y 10.000 milisegundos."
+        return { ok: false, message, fieldErrors: { delayMs: [message] } }
       }
       delayMs = Math.trunc(parsed)
     }
@@ -69,7 +71,7 @@ export async function saveDteSettingsAction(
   } catch {
     return {
       ok: false,
-      message: "No fue posible guardar la configuración DTE. Revise el estado del keyring y los datos ingresados.",
+      message: "No fue posible guardar la configuración DTE. Revisa los datos escritos y que el servidor tenga su clave de cifrado.",
     }
   }
 }
@@ -100,10 +102,10 @@ export async function convertLegacyDteSettingsAction(): Promise<{ ok: boolean; m
     revalidatePath(REVALIDATE)
     return {
       ok: true,
-      message: "Corte cifrado verificado con las mismas credenciales del portal. La sincronización quedó pausada hasta revisar y habilitarla.",
+      message: "Cifrado obligatorio verificado con las mismas credenciales del portal. La sincronización quedó pausada hasta que la revises y la habilites.",
     }
   } catch {
-    return { ok: false, message: "No fue posible completar la conversión cifrada. La sincronización quedó pausada; revise solicitudes activas al portal y el keyring del host." }
+    return { ok: false, message: "No fue posible completar la conversión cifrada. La sincronización quedó pausada; revisa las consultas activas al portal y la clave de cifrado del servidor." }
   }
 }
 
@@ -113,8 +115,8 @@ export async function rotateDteSettingsKeyringAction(): Promise<{ ok: boolean; m
     const session = await requirePermission("admin:dte_sync")
     const result = await rotateDteSettingsKeyring({ userId: session.user.id, userEmail: session.user.email ?? undefined })
     revalidatePath(REVALIDATE)
-    return { ok: true, message: `Re-cifrado del keyring verificado en ${result.rewrapped} campo(s); las credenciales del portal no cambiaron. La sincronización quedó pausada para revisión.` }
+    return { ok: true, message: `Re-cifrado verificado en ${countOf(result.rewrapped, "campo")}; las credenciales del portal no cambiaron. La sincronización quedó pausada para revisión.` }
   } catch {
-    return { ok: false, message: "No fue posible completar el re-cifrado del keyring. La sincronización quedó pausada; conserve todas las claves del keyring y revise las solicitudes activas al portal." }
+    return { ok: false, message: "No fue posible completar el re-cifrado. La sincronización quedó pausada; conserva todas las claves de cifrado del servidor y revisa las consultas activas al portal." }
   }
 }

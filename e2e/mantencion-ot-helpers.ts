@@ -148,11 +148,16 @@ export async function anularOtsEnContextoPropio(browser: Browser, baseURL: strin
       await expect(page.getByRole("heading", { level: 1 }).first()).toHaveText(new RegExp(ot.folio), { timeout: 30_000 })
       // «Por asignar»: «Anular» es el único ítem de «Más acciones» y sale como botón (SIM-OT-13); con más ítems, va en el menú.
       const masAcciones = page.getByRole("button", { name: /^Más acciones/ })
+      const anular = page.getByRole("button", { name: "Anular", exact: true })
+      // El título llega del servidor, pero las acciones de escritorio las monta `PageHeader` en la barra superior con un
+      // efecto, después de hidratar: contar «Más acciones» antes de que estén elegía el botón suelto y lo esperaba en vano
+      // (CI 2026-12-19). Se espera a que aparezca uno de los dos.
+      await expect(masAcciones.or(anular)).toBeVisible({ timeout: 30_000 })
       if (await masAcciones.count()) {
         await masAcciones.click()
         await page.getByRole("menuitem", { name: "Anular", exact: true }).click()
       } else {
-        await page.getByRole("button", { name: "Anular", exact: true }).click()
+        await anular.click()
       }
       const dialogo = page.getByRole("alertdialog", { name: `Anular ${ot.folio}` }).or(page.getByRole("dialog", { name: `Anular ${ot.folio}` }))
       await dialogo.getByLabel("Motivo de la anulación").fill(motivo)

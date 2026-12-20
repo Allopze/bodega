@@ -60,7 +60,7 @@ describe("SalesSyncSettingsDialog", () => {
 
   it("dice cuándo el valor viene del .env y cuándo no hay ninguno", () => {
     const env = renderDialog({ status: { source: "environment" } })
-    expect(env).toHaveTextContent("Del servidor (.env)")
+    expect(env).toHaveTextContent("Definido en el servidor")
     expect(env).toHaveTextContent("Guardar lo deja fijo en la plataforma")
   })
 

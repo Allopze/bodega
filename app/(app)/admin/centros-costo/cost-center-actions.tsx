@@ -13,7 +13,7 @@ export function CostCenterActions({ worksites, canCreate }: { worksites: Worksit
   return (
     <>
       <Button size="sm" onClick={() => setFormOpen(true)}>
-        <Plus size={14} />Nuevo centro
+        <Plus size={14} />Nuevo centro de costo
       </Button>
 
       <CostCenterForm

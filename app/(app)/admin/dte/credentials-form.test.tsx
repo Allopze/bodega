@@ -36,8 +36,8 @@ describe("DteCredentialsForm", () => {
 
     expect(screen.getByLabelText("RUT del usuario")).toHaveValue("")
     expect(screen.getByLabelText("RUT de la empresa")).toHaveValue("")
-    expect(screen.getByLabelText("Código de empresa (CodEmp)")).toHaveValue("")
-    expect(screen.getByLabelText("Email del usuario técnico (importer)")).toHaveValue("")
+    expect(screen.getByLabelText("Código de empresa")).toHaveValue("")
+    expect(screen.getByLabelText("Correo del usuario técnico")).toHaveValue("")
     expect(container.innerHTML).not.toContain("DTE_PORTAL_CLAVE")
     expect(screen.queryByLabelText("URL base del portal")).not.toBeInTheDocument()
   })
@@ -50,8 +50,8 @@ describe("DteCredentialsForm", () => {
       encryptionStatus: "encrypted_only",
     }} />)
 
-    expect(screen.getByRole("heading", { name: "Re-cifrado del keyring" })).toBeInTheDocument()
-    expect(screen.getByText(/no cambia el RUT, la contraseña, CodEmp ni el email técnico del portal/i)).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Re-cifrado de las credenciales" })).toBeInTheDocument()
+    expect(screen.getByText(/no cambia el RUT, la contraseña, el código de empresa ni el correo técnico del portal/i)).toBeInTheDocument()
   })
 
   // Sin keyring activo el servicio rechaza el guardado (falla cerrado en vez de
@@ -60,14 +60,14 @@ describe("DteCredentialsForm", () => {
   it("warns and blocks saving when there is no active keyring", () => {
     render(<DteCredentialsForm status={{ ...status, canStoreSecrets: false }} />)
 
-    expect(screen.getByRole("heading", { name: "No hay keyring activo" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Guardar configuración" })).toBeDisabled()
+    expect(screen.getByRole("heading", { name: "Falta la clave de cifrado del servidor" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeDisabled()
   })
 
   it("keeps saving available when the keyring is active", () => {
     render(<DteCredentialsForm status={status} />)
 
-    expect(screen.queryByRole("heading", { name: "No hay keyring activo" })).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Guardar configuración" })).toBeEnabled()
+    expect(screen.queryByRole("heading", { name: "Falta la clave de cifrado del servidor" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeEnabled()
   })
 })

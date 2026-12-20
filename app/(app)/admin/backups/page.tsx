@@ -37,11 +37,14 @@ export default async function BackupsPage() {
   const cloudreveProbe = backupConfig.cloudreveBackupsEnabled
     ? await probeCloudreveBackupPath(normalizeBackupCloudrevePath(backupConfig.cloudreveBackupsPath)).catch(() => null)
     : null
-    const statusCards = buildBackupStatusCards(stats, {
+  const statusCards = buildBackupStatusCards(stats, {
     enabled: backupConfig.cloudreveBackupsEnabled,
     reachable: cloudreveProbe?.ok ?? null,
   })
-  const localPath = process.env.BACKUP_DIR ?? "/srv/backups/plataforma"
+  // Sólo se muestra la carpeta cuando el servidor la declara: antes, con la variable vacía,
+  // la pantalla decía «Snapshot en el disco del servidor ()».
+  const localPath = process.env.BACKUP_DIR?.trim() ?? ""
+  const hasBackups = stats.totalBackups > 0
 
   return (
     <PageContainer>
@@ -51,14 +54,17 @@ export default async function BackupsPage() {
         breadcrumb={BACKUPS_BREADCRUMBS}
         actions={BACKUPS_ACTIONS}
       />
-      {stats.totalBackups === 0 && (
+      {/* Una sola alarma: sin respaldos, las tarjetas de estado («Nunca se ha ejecutado»,
+          «Sin respaldo en 7 días») y el historial vacío repetían este mismo aviso. */}
+      {hasBackups ? (
+        <BackupsStatusCards cards={statusCards} />
+      ) : (
         <section role="alert" className="mb-5 rounded-[var(--radius-xl)] border border-[var(--color-danger)] bg-[var(--color-danger-tint)] p-4 text-[var(--color-danger-ink)]">
           <h2 className="font-semibold">Aún no existe un respaldo verificable</h2>
-          <p className="mt-1 text-sm">Configura la política, confirma el destino remoto y ejecuta el primer respaldo antes de depender de esta recuperación.</p>
-          <a href="#backup-settings" className="mt-3 inline-flex min-h-11 items-center rounded-[var(--radius)] bg-[var(--color-danger)] px-3 text-sm font-semibold text-white hover:opacity-90">Revisar configuración</a>
+          <p className="mt-1 text-sm">Revisa la configuración y el destino remoto, y ejecuta el primer respaldo antes de depender de esta recuperación.</p>
+          <a href="#backup-settings" className="mt-2 inline-flex min-h-6 items-center text-sm font-semibold underline underline-offset-2">Ir a la configuración</a>
         </section>
       )}
-      <BackupsStatusCards cards={statusCards} />
 
       {/* ── Backup Settings ──────────────────────────────────────────── */}
       <BackupSettingsForm initialConfig={backupConfig} />

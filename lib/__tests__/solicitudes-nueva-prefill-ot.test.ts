@@ -77,7 +77,7 @@ describe("buildPrefill — repuestos desde una OT (?ot=)", () => {
       productId: null, productNameFree: "", quantity: 1, unitOfMeasure: "unidad", urgency: "high", notes: "",
       vehicleId: "v-1", vehicleLabel: "KA-135 · RBYD-98", workOrderId: "ot-1", workOrderFolio: "OT-BIO-0007",
     }])
-    expect(result.prefillNotice).toBe("Repuestos para la OT OT-BIO-0007 · KA-135 · RBYD-98. Completa la descripción y la cantidad.")
+    expect(result.prefillNotice).toBe("Repuestos para la OT-BIO-0007 · KA-135 · RBYD-98. Completa la descripción y la cantidad.")
   })
 
   it("abre en la faena del equipo aunque la OT se creó en otra", async () => {
@@ -276,7 +276,7 @@ describe("buildPrefill — solicitud desde una nota de pedido (?np=)", () => {
         vehicleId: "v-1", vehicleLabel: "KA-135 · RBYD-98", workOrderId: "ot-1", workOrderFolio: "OT-BIO-0007", partsNoteItemId: "npi-2",
       },
     ])
-    expect(result.prefillNotice).toBe("Solicitud desde la nota de pedido NP-2026-0007 de la OT OT-BIO-0007. Revisa las cantidades antes de enviar.")
+    expect(result.prefillNotice).toBe("Solicitud desde la nota de pedido NP-2026-0007 de la OT-BIO-0007. Revisa las cantidades antes de enviar.")
   })
 
   it("el cargador recibe a quien pide (alcance en el servidor) y el id de la nota", async () => {

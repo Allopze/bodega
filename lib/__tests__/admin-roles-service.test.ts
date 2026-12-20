@@ -1,6 +1,7 @@
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
+import { eq } from "drizzle-orm"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
@@ -23,11 +24,14 @@ import {
   assertPermissionsExist,
   createRoleWithPermissions,
   listRolesWithPermissions,
+  RoleIdentifierInUseError,
   updateRoleWithPermissions,
 } from "@/lib/services/admin-roles"
 
 describe("admin roles service persistence", () => {
   beforeEach(async () => {
+    await inMemoryDb.delete(schema.userRoles)
+    await inMemoryDb.delete(schema.users)
     await inMemoryDb.delete(schema.rolePermissions)
     await inMemoryDb.delete(schema.roles)
     await inMemoryDb.delete(schema.permissions)
@@ -98,5 +102,64 @@ describe("admin roles service persistence", () => {
     await expect(updateRoleWithPermissions("role-faena", { id: "role-faena", ...base }, actor)).rejects.toThrow("visibilidad global")
     // Global, sí.
     await expect(updateRoleWithPermissions("role-faena", { id: "role-faena", ...base, isGlobal: true }, actor)).resolves.toMatchObject({ isGlobal: true })
+  })
+
+  describe("D4: el identificador de un rol en uso es de sólo lectura", () => {
+    const actor = { userId: "admin-test", userEmail: "admin@test.local" }
+    const base = { isGlobal: false, permissionIds: ["perm-read"] }
+
+    async function assignTo(roleId: string, userId: string) {
+      await inMemoryDb.insert(schema.users).values({
+        id: userId, name: userId, email: `${userId}@test.cl`, hashedPassword: "x",
+      })
+      await inMemoryDb.insert(schema.userRoles).values({ userId, roleId })
+    }
+
+    it("sin usuarios asignados el identificador sí se puede cambiar", async () => {
+      await createRoleWithPermissions({ id: "role-libre", name: "Rol libre", label: "Rol libre", ...base }, actor)
+
+      const updated = await updateRoleWithPermissions("role-libre", {
+        id: "role-libre", name: "Rol renombrado", label: "Rol libre", ...base,
+      }, actor)
+
+      expect(updated.name).toBe("rol_renombrado")
+    })
+
+    it("con usuarios asignados rechaza el cambio de identificador y dice cuántos lo usan", async () => {
+      await createRoleWithPermissions({ id: "role-en-uso", name: "Rol en uso", label: "Rol en uso", ...base }, actor)
+      await assignTo("role-en-uso", "user-d4-a")
+      await assignTo("role-en-uso", "user-d4-b")
+
+      const attempt = updateRoleWithPermissions("role-en-uso", {
+        id: "role-en-uso", name: "Otro identificador", label: "Rol en uso", ...base,
+      }, actor)
+
+      await expect(attempt).rejects.toBeInstanceOf(RoleIdentifierInUseError)
+      await expect(attempt).rejects.toThrow("Lo usan 2 usuarios")
+      const [stored] = await inMemoryDb.select().from(schema.roles).where(eq(schema.roles.id, "role-en-uso"))
+      expect(stored?.name).toBe("rol_en_uso")
+    })
+
+    it("un rol en uso sigue pudiendo cambiar su etiqueta y sus permisos si el identificador es el mismo", async () => {
+      await createRoleWithPermissions({ id: "role-mismo", name: "Rol mismo", label: "Rol mismo", ...base }, actor)
+      await assignTo("role-mismo", "user-d4-c")
+
+      const updated = await updateRoleWithPermissions("role-mismo", {
+        id: "role-mismo", name: "rol_mismo", label: "Etiqueta nueva", ...base, permissionIds: ["perm-read", "perm-write"],
+      }, actor)
+
+      expect(updated).toMatchObject({ name: "rol_mismo", label: "Etiqueta nueva" })
+      expect(updated.permissionIds).toEqual(["perm-read", "perm-write"])
+    })
+
+    it("un rol de la plataforma no cambia de identificador aunque nadie lo tenga asignado", async () => {
+      await inMemoryDb.insert(schema.roles).values({
+        id: "rol-mecanico", name: "mecanico", label: "Mecánico", isGlobal: false,
+      })
+
+      await expect(updateRoleWithPermissions("rol-mecanico", {
+        id: "rol-mecanico", name: "mecanico_dos", label: "Mecánico", ...base,
+      }, actor)).rejects.toThrow("Es un rol de la plataforma")
+    })
   })
 })

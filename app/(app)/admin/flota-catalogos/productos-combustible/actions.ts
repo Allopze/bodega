@@ -16,8 +16,9 @@ function input(formData: FormData) {
   return {
     code: String(formData.get("code") ?? "").trim().toUpperCase(),
     name: formData.get("name"),
-    category: formData.get("category"),
-    unit: formData.get("unit"),
+    // Un select sin elegir llega vacío: sin `|| undefined` el esquema diría «valor inválido» en vez de «Completa este campo».
+    category: formData.get("category") || undefined,
+    unit: formData.get("unit") || undefined,
     aliases: String(formData.get("aliases") ?? "").split(",").map((item) => item.trim()).filter(Boolean),
     description: formData.get("description") || undefined,
   }

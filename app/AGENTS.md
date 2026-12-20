@@ -66,10 +66,24 @@ x as the content (before, `md:px-6` vs `md:px-8` left them 8 px apart, and up to
 
 | `width`      | Max-width  | Use case                          |
 |-------------|------------|-----------------------------------|
-| `wide`      | 1760px     | Tables, dashboards, lists (default) |
-| `form`      | 896px      | Compact forms, narrow reads       |
+| `wide`      | 1760px     | Tables, dashboards, lists, settings pages (default) |
+| `form`      | 896px      | One short form or a narrow read (a single card of a few fields) |
 | `workbench` | 1408px     | Detail views with sidebar panels  |
 | `full`      | none       | Tables needing horizontal scroll  |
+
+`form` and `workbench` are aligned with the title, not centered: the outer
+column is the TopBar's (`PAGE_WIDE_MAX`) and the narrow cap sits inside it.
+
+**Settings pages are `wide`, not `form`** (decision 2026-12-19, admin review):
+a page of several setting cards (Parámetros, Parámetros operativos, integrations)
+lays its cards out in a grid, two columns from `xl` (`grid gap-4 xl:grid-cols-2`),
+and a numeric or short input keeps its own width (`w-32`/`max-w-xs`, as in
+Informe de flota) instead of stretching across the card. Capped at 896 px and
+centered, those pages left ~390 px empty on each side at 1920 px and stretched a
+two-digit field to 790 px. A settings form closes with `SettingsFormFooter`
+(`components/admin/settings-form-footer.tsx`): «Descartar cambios» + «Guardar
+cambios», bottom right, same words on every page; never «Guardar parámetros»,
+«Guardar plazos» or «Restablecer».
 
 ```tsx
 import { PageContainer } from "@/components/ui/page-container"

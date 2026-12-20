@@ -58,8 +58,7 @@ async function ensurePositionE2E(page: Page) {
   const exists = page.getByRole("row", { name: /Montajista E2E/ })
   if (await exists.first().isVisible()) return
 
-  await page.getByRole("button", { name: /nuevo registro/i }).click()
-  await page.getByRole("menuitem", { name: /nuevo cargo/i }).click()
+  await page.getByRole("button", { name: /^nuevo cargo$/i }).first().click()
   const dialog = page.getByRole("dialog", { name: "Nuevo cargo" })
   await dialog.getByRole("textbox", { name: "Código" }).fill("MONTAJISTA-E2E")
   await dialog.getByRole("textbox", { name: "Nombre" }).fill("Montajista E2E")
@@ -202,8 +201,9 @@ test("admin: asistente de variantes crea un producto por cada talla", async ({ p
   await expect(dialog.getByRole("button", { name: "✓ L", exact: true })).toHaveAttribute("aria-pressed", "true")
 
   // La vista previa confirma las dos variantes antes de crear.
-  await expect(dialog.getByText(`${familyName} M`)).toBeVisible()
-  await expect(dialog.getByText(`${familyName} L`)).toBeVisible()
+  // La vista previa es tabla y tarjetas a la vez (sólo una se ve): se cuenta la visible.
+  await expect(dialog.getByText(`${familyName} M`).filter({ visible: true })).toBeVisible()
+  await expect(dialog.getByText(`${familyName} L`).filter({ visible: true })).toBeVisible()
 
   await dialog.getByRole("button", { name: /Siguiente/ }).click()
 
@@ -221,13 +221,16 @@ test("admin: asistente de variantes crea un producto por cada talla", async ({ p
 
   await dialog.getByRole("button", { name: /Crear 2 productos/ }).click()
 
-  // Las dos variantes se agrupan en UNA fila de familia con su selector de
-  // variante, en vez de aparecer sueltas. La categoría E2E no es EPP, así que
-  // esto además cubre que el lote crea familia también para productos que no
-  // son EPP — sin eso cada talla se listaba como un producto aparte.
+  // Las dos variantes se agrupan en UNA fila de familia que las despliega, en
+  // vez de aparecer sueltas. La categoría E2E no es EPP, así que esto además
+  // cubre que el lote crea familia también para productos que no son EPP — sin
+  // eso cada talla se listaba como un producto aparte.
   const familyRow = page.getByRole("row", { name: new RegExp(familyName) })
   await expect(familyRow).toHaveCount(1, { timeout: 15_000 })
-  await expect(familyRow.getByRole("combobox", { name: /Características/ })).toBeVisible()
+  const toggle = familyRow.getByRole("button", { name: /las 2 variantes de/ })
+  await expect(toggle).toHaveAttribute("aria-expanded", "false")
+  await toggle.click()
+  await expect(toggle).toHaveAttribute("aria-expanded", "true")
 })
 
 test("admin: crear usuario con rol prevencionista faena, verificar login", async ({ page }) => {

@@ -1,10 +1,14 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm"
 import { db, type DB, type Tx } from "@/db"
 import {
   workerCapabilities,
   workerCapabilityOverrides,
   workerPositionAliases,
   workerPositionCapabilities,
+  pdtpActivities,
+  pdtpProgramTemplates,
+  pdtpProgramTemplateVersions,
+  preventionRiskPositions,
   workerPositionHistory,
   workerPositions,
   workers,
@@ -12,6 +16,7 @@ import {
 import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
 import { driverLicenseClassesSchema, sortLicenseClasses } from "@/lib/validation/driver-licenses"
+import { capabilityCodeLockReason, positionCodeLockReason } from "@/lib/worker-positions/code-lock"
 import {
   buildWorkerPositionAutoCode,
   cleanWorkerPositionDisplayName,
@@ -70,6 +75,8 @@ export type WorkerPositionListItem = WorkerPosition & {
   aliases: Array<{ id: string; alias: string }>
   capabilities: Array<{ id: string; code: string; name: string }>
   workerCount: number
+  /** D4: por qué el código no se puede cambiar (tiene trabajadores), o `null` si es libre. */
+  codeLockReason: string | null
 }
 
 export type WorkerCapabilityInput = {
@@ -82,6 +89,8 @@ export type WorkerCapabilityInput = {
 export type WorkerCapabilityListItem = WorkerCapability & {
   positionCount: number
   overrideCount: number
+  /** D4: por qué el código no se puede cambiar (en uso), o `null` si es libre. */
+  codeLockReason: string | null
 }
 
 export type AddWorkerPositionAliasInput = {
@@ -222,6 +231,13 @@ export async function createWorkerPosition(
   throw new WorkerPositionDomainError("Otro usuario creó un cargo con el mismo código o nombre.", "CONFLICT")
 }
 
+async function countWorkersOfPosition(positionId: string, client: Client): Promise<number> {
+  const [row] = await client.select({ count: sql<number>`count(*)::integer` })
+    .from(workers)
+    .where(eq(workers.positionId, positionId))
+  return Number(row?.count ?? 0)
+}
+
 export async function updateWorkerPosition(
   positionId: string,
   input: UpdateWorkerPositionInput,
@@ -259,18 +275,41 @@ export async function updateWorkerPosition(
   if (codeConflict && codeConflict.id !== current.id) {
     throw new WorkerPositionDomainError(`El código ${code} ya está en uso.`, "CONFLICT")
   }
+  // D4: con trabajadores asignados el código es de sólo lectura. Las acciones de
+  // revisar y activar reenvían el código que ya tiene, así que no chocan con esto.
+  if (code !== current.code) {
+    const lockReason = positionCodeLockReason(await countWorkersOfPosition(current.id, client))
+    if (lockReason) throw new WorkerPositionDomainError(`El código no se puede cambiar. ${lockReason}`, "IN_USE")
+  }
 
-  const [updated] = await client.update(workerPositions).set({
-    code,
-    name,
-    normalizedKey,
-    isActive: input.isActive ?? current.isActive,
-    needsReview: input.needsReview ?? current.needsReview,
-    ...(requiredLicenseClasses === undefined ? {} : { requiredLicenseClasses }),
-    updatedAt: new Date().toISOString(),
-  }).where(eq(workerPositions.id, current.id)).returning()
-  if (!updated) throw new Error("No se pudo actualizar el cargo.")
-  return updated
+  const persist = async (tx: Client): Promise<WorkerPosition> => {
+    const [updated] = await tx.update(workerPositions).set({
+      code,
+      name,
+      normalizedKey,
+      isActive: input.isActive ?? current.isActive,
+      needsReview: input.needsReview ?? current.needsReview,
+      ...(requiredLicenseClasses === undefined ? {} : { requiredLicenseClasses }),
+      updatedAt: new Date().toISOString(),
+    }).where(eq(workerPositions.id, current.id)).returning()
+    if (!updated) throw new Error("No se pudo actualizar el cargo.")
+    await repointMiperPositionKey(tx, current.normalizedKey, normalizedKey)
+    return updated
+  }
+  return client === db ? db.transaction(persist) : persist(client)
+}
+
+/**
+ * La MIPER asocia un puesto a un cargo por su `normalized_key` (texto, sale del nombre), no por id:
+ * renombrar o fusionar el cargo dejaba el puesto sin asociar y sin aviso, y la información de riesgos
+ * del art. 15 dejaba de abrirse para esa gente (revisión de D4, 2026-12-19). Se arrastra la clave en
+ * la misma transacción que la cambia.
+ */
+async function repointMiperPositionKey(tx: Client, fromKey: string, toKey: string): Promise<void> {
+  if (fromKey === toKey) return
+  await tx.update(preventionRiskPositions)
+    .set({ workerPositionKey: toKey, updatedAt: new Date().toISOString() })
+    .where(eq(preventionRiskPositions.workerPositionKey, fromKey))
 }
 
 export async function listWorkerPositions(client: Client = db): Promise<WorkerPositionListItem[]> {
@@ -303,6 +342,7 @@ export async function listWorkerPositions(client: Client = db): Promise<WorkerPo
       .filter((link) => link.positionId === position.id)
       .map(({ id, code, name }) => ({ id, code, name })),
     workerCount: countByPosition.get(position.id) ?? 0,
+    codeLockReason: positionCodeLockReason(countByPosition.get(position.id) ?? 0),
   }))
 }
 
@@ -385,33 +425,113 @@ export async function createWorkerCapability(
   return created
 }
 
+/**
+ * Actividades del PDTP que nombran la capacidad por su código (columna de texto, sin llave foránea): las de los
+ * programas y las de la versión vigente de cada plantilla activa. Una plantilla guarda sus actividades en una foto
+ * (`snapshot_json`) que `instantiatePdtpTemplateVersion` materializa tal cual, así que renombrar la capacidad dejaría
+ * el programa nuevo apuntando a nada. Vigente = la última versión de una plantilla activa, la misma que ofrecen
+ * `listActivePdtpTemplates` y `getCurrentPdtpBase2026Version`.
+ */
+async function countPdtpActivitiesByCapabilityCode(client: Client): Promise<Map<string, number>> {
+  // Primero el id de la última versión de cada plantilla activa (sin tocar la foto) y después el JSONPath sobre
+  // esas filas: con el DISTINCT ON sobre la expresión, Postgres descomprimía la foto de TODAS las versiones.
+  const latest = client.selectDistinctOn([pdtpProgramTemplateVersions.templateId], { id: pdtpProgramTemplateVersions.id })
+    .from(pdtpProgramTemplateVersions)
+    .innerJoin(pdtpProgramTemplates, eq(pdtpProgramTemplates.id, pdtpProgramTemplateVersions.templateId))
+    .where(eq(pdtpProgramTemplates.isActive, true))
+    .orderBy(pdtpProgramTemplateVersions.templateId, desc(pdtpProgramTemplateVersions.version))
+    .as("latest_template_version")
+  const [rows, templateRows] = await Promise.all([
+    client.select({ codes: pdtpActivities.subjectCapabilityCodes })
+      .from(pdtpActivities)
+      .where(isNotNull(pdtpActivities.subjectCapabilityCodes)),
+    client.select({
+      // La lista de códigos de cada actividad de la foto (`[["a", "b"], ["a"]]`), sin traer la foto entera. Las
+      // retiradas no se instancian (`instantiatePdtpTemplateVersion` las omite), así que tampoco cuentan como uso.
+      codes: sql<unknown>`jsonb_path_query_array(${pdtpProgramTemplateVersions.snapshotJson}, '$.activities[*] ? (!exists(@.status) || @.status != "retired").subjectCapabilityCodes')`,
+    })
+      .from(pdtpProgramTemplateVersions)
+      .innerJoin(latest, eq(latest.id, pdtpProgramTemplateVersions.id)),
+  ])
+  const counts = new Map<string, number>()
+  const count = (codes: readonly unknown[]) => {
+    // Una actividad cuenta una vez por código, aunque lo repita.
+    for (const code of new Set(codes)) if (typeof code === "string") counts.set(code, (counts.get(code) ?? 0) + 1)
+  }
+  for (const { codes } of rows) count(codes ?? [])
+  for (const { codes: perActivity } of templateRows) {
+    if (!Array.isArray(perActivity)) continue
+    for (const codes of perActivity) if (Array.isArray(codes)) count(codes)
+  }
+  return counts
+}
+
+function isPlatformCapabilityCode(code: string): boolean {
+  return (LICENSE_REQUIRING_CAPABILITY_CODES as readonly string[]).includes(code)
+}
+
+async function getWorkerCapabilityCodeLockReason(
+  capability: Pick<WorkerCapability, "id" | "code">,
+  client: Client,
+): Promise<string | null> {
+  const [positions, overrides, pdtpByCode] = await Promise.all([
+    client.select({ count: sql<number>`count(*)::integer` }).from(workerPositionCapabilities)
+      .where(eq(workerPositionCapabilities.capabilityId, capability.id)),
+    client.select({ count: sql<number>`count(*)::integer` }).from(workerCapabilityOverrides)
+      .where(eq(workerCapabilityOverrides.capabilityId, capability.id)),
+    countPdtpActivitiesByCapabilityCode(client),
+  ])
+  return capabilityCodeLockReason({
+    positions: Number(positions[0]?.count ?? 0),
+    overrides: Number(overrides[0]?.count ?? 0),
+    pdtpActivities: pdtpByCode.get(capability.code) ?? 0,
+    readByPlatform: isPlatformCapabilityCode(capability.code),
+  })
+}
+
 export async function updateWorkerCapability(
   capabilityId: string,
   input: WorkerCapabilityInput,
   client: Client = db,
 ): Promise<WorkerCapability> {
-  const current = await client.query.workerCapabilities.findFirst({
-    where: eq(workerCapabilities.id, capabilityId),
-  })
-  if (!current) throw new WorkerPositionDomainError("Capacidad no encontrada.", "NOT_FOUND")
-  const values = validateCapabilityInput(input)
-  const conflict = await client.query.workerCapabilities.findFirst({
-    where: eq(workerCapabilities.code, values.code),
-  })
-  if (conflict && conflict.id !== current.id) {
-    throw new WorkerPositionDomainError(`La capacidad ${values.code} ya existe.`, "CONFLICT")
+  const persist = async (tx: Client): Promise<WorkerCapability> => {
+    // D4: la fila se bloquea ANTES de contar su uso. Quien nombra la capacidad desde otra transacción
+    // (`validateCapabilitySubjectConfiguration` la toma FOR SHARE) espera a que ésta confirme, o ésta espera a que
+    // aquélla confirme y entonces ya cuenta su actividad. Sin el bloqueo, el conteo y el cambio de código podían
+    // cruzarse con una actividad que se guardaba en ese instante.
+    // `no key update` y no `update`: serializa igual contra el FOR SHARE de la validación sin chocar con el
+    // FOR KEY SHARE de las filas que la referencian por llave foránea (cargos, excepciones); si el código cambia,
+    // el propio UPDATE de abajo sube el bloqueo.
+    const [current] = await tx.select().from(workerCapabilities)
+      .where(eq(workerCapabilities.id, capabilityId))
+      .for("no key update")
+    if (!current) throw new WorkerPositionDomainError("Capacidad no encontrada.", "NOT_FOUND")
+    const values = validateCapabilityInput(input)
+    const conflict = await tx.query.workerCapabilities.findFirst({
+      where: eq(workerCapabilities.code, values.code),
+    })
+    if (conflict && conflict.id !== current.id) {
+      throw new WorkerPositionDomainError(`La capacidad ${values.code} ya existe.`, "CONFLICT")
+    }
+    // D4: una capacidad en uso conserva su código (cargos, excepciones, actividades
+    // del PDTP que la nombran por texto o códigos que la plataforma lee).
+    if (values.code !== current.code) {
+      const lockReason = await getWorkerCapabilityCodeLockReason(current, tx)
+      if (lockReason) throw new WorkerPositionDomainError(`El código no se puede cambiar. ${lockReason}`, "IN_USE")
+    }
+    const [updated] = await tx.update(workerCapabilities).set({
+      ...values,
+      isActive: input.isActive ?? current.isActive,
+      updatedAt: new Date().toISOString(),
+    }).where(eq(workerCapabilities.id, current.id)).returning()
+    if (!updated) throw new Error("No se pudo actualizar la capacidad.")
+    return updated
   }
-  const [updated] = await client.update(workerCapabilities).set({
-    ...values,
-    isActive: input.isActive ?? current.isActive,
-    updatedAt: new Date().toISOString(),
-  }).where(eq(workerCapabilities.id, current.id)).returning()
-  if (!updated) throw new Error("No se pudo actualizar la capacidad.")
-  return updated
+  return client === db ? db.transaction(persist) : persist(client)
 }
 
 export async function listWorkerCapabilities(client: Client = db): Promise<WorkerCapabilityListItem[]> {
-  const [capabilityRows, positionCounts, overrideCounts] = await Promise.all([
+  const [capabilityRows, positionCounts, overrideCounts, pdtpByCode] = await Promise.all([
     client.select().from(workerCapabilities).orderBy(asc(workerCapabilities.name)),
     client.select({ capabilityId: workerPositionCapabilities.capabilityId, count: sql<number>`count(*)::integer` })
       .from(workerPositionCapabilities)
@@ -419,6 +539,7 @@ export async function listWorkerCapabilities(client: Client = db): Promise<Worke
     client.select({ capabilityId: workerCapabilityOverrides.capabilityId, count: sql<number>`count(*)::integer` })
       .from(workerCapabilityOverrides)
       .groupBy(workerCapabilityOverrides.capabilityId),
+    countPdtpActivitiesByCapabilityCode(client),
   ])
   const positionCountById = new Map(positionCounts.map((row) => [row.capabilityId, Number(row.count)]))
   const overrideCountById = new Map(overrideCounts.map((row) => [row.capabilityId, Number(row.count)]))
@@ -426,6 +547,12 @@ export async function listWorkerCapabilities(client: Client = db): Promise<Worke
     ...capability,
     positionCount: positionCountById.get(capability.id) ?? 0,
     overrideCount: overrideCountById.get(capability.id) ?? 0,
+    codeLockReason: capabilityCodeLockReason({
+      positions: positionCountById.get(capability.id) ?? 0,
+      overrides: overrideCountById.get(capability.id) ?? 0,
+      pdtpActivities: pdtpByCode.get(capability.code) ?? 0,
+      readByPlatform: isPlatformCapabilityCode(capability.code),
+    }),
   }))
 }
 
@@ -794,6 +921,8 @@ export async function mergeWorkerPositions(
       source: "merge",
       createdByUserId: input.actorUserId ?? null,
     }).onConflictDoNothing()
+
+    await repointMiperPositionKey(tx, originalKey, target.normalizedKey)
 
     return { target, movedWorkers: affected.length, movedAliases: movedAliases.length }
   }

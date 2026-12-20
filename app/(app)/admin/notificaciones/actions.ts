@@ -7,6 +7,7 @@ import {
   cleanupOldNotifications,
 } from "@/lib/services/notification-read"
 import { getOperationalSettings } from "@/lib/services/system-settings"
+import { countOf } from "@/lib/utils"
 import type { ActionState } from "@/lib/validation/masters"
 
 const REVALIDATE = "/admin/notificaciones"
@@ -37,7 +38,7 @@ export async function cleanupReadNotificationsAction(_prev: ActionState, _formDa
     revalidatePath(REVALIDATE)
     return {
       ok: true,
-      message: `Notificaciones leídas con más de ${settings.notificationRetentionDays} días eliminadas`,
+      message: `Se eliminaron las notificaciones leídas con más de ${countOf(settings.notificationRetentionDays, "día")}.`,
     }
   } catch (err) {
     return { ok: false, message: (err as Error).message }

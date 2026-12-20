@@ -5,7 +5,7 @@ import { isUniqueViolation } from "@/lib/action-error"
 import { recordAudit } from "@/lib/audit"
 import type { CorrectionTarget, SyncCorrectionRequest } from "@/lib/mantencion/contracts"
 import { NOTE_STATUS_TEXT } from "@/lib/mantencion/parts-note-status"
-import { isOtStatus, OT_PERMISSIONS, OT_STATUS_LABELS } from "@/lib/mantencion/work-order-states"
+import { isOtStatus, OT_PERMISSIONS, OT_STATUS_LABELS, otLabel } from "@/lib/mantencion/work-order-states"
 import type { SyncContext } from "../sync-auth"
 import { lockVehicle } from "../work-orders/core"
 import { appliedConflict, findAppliedRequest, refuse, refusalOutcome, RequestRefusal, toIso, type AppliedRequest, type MechanicRequestOutcome } from "./common"
@@ -92,8 +92,8 @@ async function resolveEntry(tx: Tx, payload: SyncCorrectionRequest, context: Syn
   if (ot.status !== "en_ejecucion" || !ot.workshopEntryAt) {
     const label = isOtStatus(ot.status) ? OT_STATUS_LABELS[ot.status] : ot.status
     throw new RequestRefusal(422, ot.workshopEntryAt
-      ? `La OT ${ot.folio} está «${label}»: el ingreso sólo se corrige mientras está en taller. Habla con tu jefatura.`
-      : `La OT ${ot.folio} todavía no tiene el ingreso registrado: no hay nada que corregir.`, TARGET_ID_FIELD)
+      ? `La ${otLabel(ot.folio)} está «${label}»: el ingreso sólo se corrige mientras está en taller. Habla con tu jefatura.`
+      : `La ${otLabel(ot.folio)} todavía no tiene el ingreso registrado: no hay nada que corregir.`, TARGET_ID_FIELD)
   }
   return { worksiteId: ot.worksiteId, vehicleId: ot.vehicleId, workOrderId: ot.id, label: ot.folio, equipment: `${ot.snapshot.code} · ${ot.snapshot.type}` }
 }

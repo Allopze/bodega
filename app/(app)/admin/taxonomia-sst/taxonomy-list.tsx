@@ -14,7 +14,9 @@ import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
+import { RowActions, type RowAction } from "@/components/ui/row-actions"
 import { TableRow, TableCell } from "@/components/ui/table"
+import { countOf } from "@/lib/utils"
 import { toast } from "@/lib/toast"
 import { INITIAL_STATE } from "@/lib/form-state"
 import {
@@ -62,7 +64,7 @@ export interface TypeRow {
 const CATEGORY_COLUMNS = [
   { key: "name", label: "Categoría", sortable: true },
   { key: "description", label: "Descripción", sortable: true },
-  { key: "", label: "", sortable: false, width: "w-24" },
+  { key: "", label: "", sortable: false, width: "w-14" },
 ]
 
 const TYPE_COLUMNS = [
@@ -84,7 +86,7 @@ const TYPE_COLUMNS = [
     width: "w-36",
     defaultVisible: false,
   },
-  { key: "", label: "", sortable: false, width: "w-24" },
+  { key: "", label: "", sortable: false, width: "w-14" },
 ]
 
 interface TaxonomyViewProps {
@@ -96,6 +98,17 @@ interface TaxonomyViewProps {
   categoryOptions: CategoryOption[]
   types: TypeRow[]
   catalogActivities?: PdtpActivityPickerOption[]
+}
+
+/**
+ * Envía una acción de formulario sin `<form>`: las acciones de fila viven en un
+ * menú, que no cabe dentro de un formulario por fila. `startTransition` es lo
+ * que React exige para despachar una acción fuera de un `<form action>`.
+ */
+function dispatchForm(dispatch: (formData: FormData) => void, fields: Record<string, string>) {
+  const formData = new FormData()
+  for (const [name, value] of Object.entries(fields)) formData.set(name, value)
+  React.startTransition(() => dispatch(formData))
 }
 
 function formatPdtpNumbers(numbers: number[] | null): string {
@@ -160,6 +173,28 @@ export function TaxonomyView({ categories, activeSlug, confidentialityLabel = DE
   const typeRows = types as (TypeRow & Record<string, unknown>)[]
   const activeCategory = categories.find((c) => c.slug === activeSlug)
 
+  function categoryActions(c: CategoryRow): RowAction[] {
+    return [
+      { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => { setEditCategory(c); setCatSheetOpen(true) } },
+      {
+        label: c.isActive ? "Desactivar" : "Activar",
+        icon: c.isActive ? <ToggleRight size={15} /> : <ToggleLeft size={15} />,
+        onSelect: () => dispatchForm(catToggleAction, { slug: c.slug, activate: String(!c.isActive) }),
+      },
+    ]
+  }
+
+  function typeActions(t: TypeRow): RowAction[] {
+    return [
+      { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => { setEditType(t); setTypeSheetOpen(true) } },
+      {
+        label: t.isActive ? "Desactivar" : "Activar",
+        icon: t.isActive ? <ToggleRight size={15} /> : <ToggleLeft size={15} />,
+        onSelect: () => dispatchForm(typeToggleAction, { id: t.id, activate: String(!t.isActive) }),
+      },
+    ]
+  }
+
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
       <section aria-labelledby="tax-categories-heading">
@@ -168,7 +203,7 @@ export function TaxonomyView({ categories, activeSlug, confidentialityLabel = DE
             Categorías
           </h2>
           <span className="text-xs text-[var(--color-text-muted)]" aria-live="polite">
-            {categories.length === 1 ? "1 categoría" : `${categories.length} categorías`}
+            {countOf(categories.length, "categoría")}
           </span>
         </div>
         <DataTable
@@ -200,25 +235,8 @@ export function TaxonomyView({ categories, activeSlug, confidentialityLabel = DE
                 }
                 description={c.description || undefined}
                 status={c.isActive ? undefined : <MetaBadge meta={{ label: "Inactiva", variant: "default" }} />}
-                actions={
-                  <>
-                    <Button type="button" variant="ghost" size="sm" onClick={() => { setEditCategory(c); setCatSheetOpen(true) }}>
-                      <PencilSimple size={15} />Editar
-                    </Button>
-                    <form action={catToggleAction}>
-                      <input type="hidden" name="slug" value={c.slug} />
-                      <input type="hidden" name="activate" value={String(!c.isActive)} />
-                      <Button type="submit" variant="ghost" size="sm">
-                        {c.isActive ? <ToggleRight size={17} /> : <ToggleLeft size={17} />}
-                        {c.isActive ? "Desactivar" : "Reactivar"}
-                      </Button>
-                    </form>
-                  </>
-                }
+                actions={<RowActions label={`categoría ${c.name}`} actions={categoryActions(c)} />}
               >
-                <ResponsiveDataListField label="Código">
-                  <span className="font-mono">{c.slug}</span>
-                </ResponsiveDataListField>
                 <ResponsiveDataListField label="Orden">
                   <span className="font-mono tabular-nums text-[var(--color-text)]">{c.sortOrder}</span>
                 </ResponsiveDataListField>
@@ -247,29 +265,7 @@ export function TaxonomyView({ categories, activeSlug, confidentialityLabel = DE
                   </TableCell>
                   <TableCell className="text-[var(--color-text-muted)]">{c.description || "—"}</TableCell>
                   <TableCell>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => { setEditCategory(c); setCatSheetOpen(true) }}
-                        className="rounded p-1.5 text-[var(--color-text-subtle)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"
-                        aria-label={`Editar ${c.name}`}
-                        title="Editar"
-                      >
-                        <PencilSimple size={15} />
-                      </button>
-                      <form action={catToggleAction}>
-                        <input type="hidden" name="slug" value={c.slug} />
-                        <input type="hidden" name="activate" value={String(!c.isActive)} />
-                        <button
-                          type="submit"
-                          className="rounded p-1.5 text-[var(--color-text-subtle)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"
-                          aria-label={c.isActive ? `Desactivar ${c.name}` : `Reactivar ${c.name}`}
-                          title={c.isActive ? "Activa — clic para desactivar" : "Inactiva — clic para reactivar"}
-                        >
-                          {c.isActive ? <ToggleRight size={18} /> : <ToggleLeft size={18} />}
-                        </button>
-                      </form>
-                    </div>
+                    <RowActions label={`categoría ${c.name}`} actions={categoryActions(c)} />
                   </TableCell>
                 </TableRow>
               </React.Fragment>
@@ -291,7 +287,7 @@ export function TaxonomyView({ categories, activeSlug, confidentialityLabel = DE
           </h2>
           {activeSlug && (
             <span className="text-xs text-[var(--color-text-muted)]" aria-live="polite">
-              {types.length === 1 ? "1 tipo" : `${types.length} tipos`}
+              {countOf(types.length, "tipo")}
             </span>
           )}
         </div>
@@ -324,7 +320,7 @@ export function TaxonomyView({ categories, activeSlug, confidentialityLabel = DE
                 variant="secondary"
                 onClick={() => { setEditType(null); setTypeSheetOpen(true) }}
               >
-                <Plus size={14} />Nuevo tipo
+                <Plus size={14} />Nuevo tipo de documento
               </Button>
             }
             emptyTitle="Sin tipos"
@@ -336,21 +332,7 @@ export function TaxonomyView({ categories, activeSlug, confidentialityLabel = DE
                   title={t.name}
                   description={t.description || undefined}
                   status={t.isActive ? undefined : <MetaBadge meta={{ label: "Inactivo", variant: "default" }} />}
-                  actions={
-                    <>
-                      <Button type="button" variant="ghost" size="sm" onClick={() => { setEditType(t); setTypeSheetOpen(true) }}>
-                        <PencilSimple size={15} />Editar
-                      </Button>
-                      <form action={typeToggleAction}>
-                        <input type="hidden" name="id" value={t.id} />
-                        <input type="hidden" name="activate" value={String(!t.isActive)} />
-                        <Button type="submit" variant="ghost" size="sm">
-                          {t.isActive ? <ToggleRight size={17} /> : <ToggleLeft size={17} />}
-                          {t.isActive ? "Desactivar" : "Reactivar"}
-                        </Button>
-                      </form>
-                    </>
-                  }
+                  actions={<RowActions label={`tipo de documento ${t.name}`} actions={typeActions(t)} />}
                 >
                   <ResponsiveDataListField label="Código">
                     <span className="font-mono">{t.code}</span>
@@ -413,29 +395,7 @@ export function TaxonomyView({ categories, activeSlug, confidentialityLabel = DE
                       {formatPdtpAccreditation(t.pdtpAcknowledgmentCatalogActivityIds, t.pdtpAcknowledgmentActivityNumbers, catalogCodeById)}
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => { setEditType(t); setTypeSheetOpen(true) }}
-                          className="rounded p-1.5 text-[var(--color-text-subtle)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"
-                          aria-label={`Editar ${t.name}`}
-                          title="Editar"
-                        >
-                          <PencilSimple size={15} />
-                        </button>
-                        <form action={typeToggleAction}>
-                          <input type="hidden" name="id" value={t.id} />
-                          <input type="hidden" name="activate" value={String(!t.isActive)} />
-                          <button
-                            type="submit"
-                            className="rounded p-1.5 text-[var(--color-text-subtle)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"
-                            aria-label={t.isActive ? `Desactivar ${t.name}` : `Reactivar ${t.name}`}
-                            title={t.isActive ? "Activo — clic para desactivar" : "Inactivo — clic para reactivar"}
-                          >
-                            {t.isActive ? <ToggleRight size={18} /> : <ToggleLeft size={18} />}
-                          </button>
-                        </form>
-                      </div>
+                      <RowActions label={`tipo de documento ${t.name}`} actions={typeActions(t)} />
                     </TableCell>
                   </TableRow>
                 </React.Fragment>

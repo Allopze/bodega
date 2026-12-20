@@ -379,7 +379,9 @@ con reglas especiales para los submódulos de Prevención.
 - Sin paleta `slate-*` ni colores literales en el menú (lo vigila
   `components/__tests__/ui-primitives-no-literal-colors.test.ts`).
 - Rótulos de grupo a 14px y peso 500, en hasta dos líneas (`line-clamp-2`): los
-  grupos de administración caben sin renombrarse. Los rótulos de sección
+  grupos de administración caben sin renombrarse. Los ítems y subítems también
+  van en hasta dos líneas, no truncados: «Catálogos de fl…» no decía adónde
+  llevaba (revisión de administración 2026-12-19). Los rótulos de sección
   («Plataforma», grupos del manifiesto) usan `text-eyebrow`.
 - Badge de pendientes: naranja signal, mono `text-2xs`, `99+` para >99.
 - Los ítems se filtran por permisos (`canSeeNav`) y toggles de módulo.
@@ -452,6 +454,9 @@ opacidad.
 
 - Label `text-sm font-medium`, required muestra `*`.
 - Helper `text-xs text-subtle`; error `text-xs text-danger` con `role="alert"`.
+  Con error, la ayuda sigue a la vista y el error va debajo: la ayuda suele decir
+  justo lo que el error pide corregir (rango, formato). `aria-describedby` apunta
+  a los dos.
 - `FieldGroup` con `gap-4`. Inyecta `aria-labelledby` / `aria-describedby` en el
   hijo vía `React.cloneElement`.
 
@@ -537,6 +542,19 @@ Rótulo «Exportar Excel» (o un calificativo: «Exportar historial», «Descarg
 plantilla»), ícono `EXPORT_ICON` (`FileXls`) y variante `secondary`: el primario
 de la cabecera es para la acción que crea trabajo. No se arman enlaces de
 descarga a mano.
+
+### Modales: foco inicial y contenido por bajar
+
+Al abrir un `Dialog` o `Sheet`, el foco nunca cae en la X de cerrar. Con puntero
+fino (escritorio) va al primer campo editable. Con puntero táctil, sin campos o
+cuando el primero es un combobox, va al panel (`tabIndex=-1`), y el teclado del
+teléfono sólo se abre cuando la persona toca un campo
+(`focusInitialTarget`, `components/ui/dialog-combobox.ts`). Si un consumidor hace
+`preventDefault` en `onOpenAutoFocus`, manda el consumidor.
+
+Mientras queda contenido por bajar, `SheetBody` y el `DialogFooter` fijo lo
+señalan con un degradado sutil en el borde inferior (`use-more-below.ts`). Un
+pie fijo sin señal hacía creer que el formulario terminaba ahí.
 
 ### Modales multivista: el alto no cambia
 

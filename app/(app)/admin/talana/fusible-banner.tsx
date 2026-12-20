@@ -60,7 +60,7 @@ export function FusibleBanner({ runId, reason, startedAt }: { runId: string; rea
         open={open}
         onOpenChange={handleOpenChange}
         title="Rearmar el fusible"
-        description="La próxima corrida aplicará los cambios aunque se parezcan a los de la que se detuvo. Confírmalo solo si ya revisaste lo que Talana envió."
+        description="La próxima corrida aplicará los cambios aunque se parezcan a los de la que se detuvo. Confírmalo sólo si ya revisaste lo que Talana envió."
         confirmLabel="Rearmar fusible"
         variant="warning"
         onConfirm={confirm}

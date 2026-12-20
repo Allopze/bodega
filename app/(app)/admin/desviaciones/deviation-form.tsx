@@ -49,14 +49,13 @@ export function DeviationForm({ open, onClose, editRow }: DeviationFormProps) {
   return (
     <Sheet open={open} onOpenChange={(v) => { if (!v) onClose() }}>
       <SheetContent>
-        <form action={formAction} className="flex flex-col flex-1 min-h-0">
+        <form action={formAction} noValidate className="flex flex-col flex-1 min-h-0">
           {isEdit && <input type="hidden" name="id" value={editRow!.id} />}
           <SheetHeader>
             <div>
               <SheetTitle>{isEdit ? "Editar desviación" : "Nueva desviación"}</SheetTitle>
               <SheetDescription>
-                Cómo se le va a ofrecer a quien inspecciona, y con qué gravedad. De la gravedad sale el plazo de la
-                acción correctiva, así que no la decide quien registra en terreno.
+                {isEdit ? editRow!.label : "El texto que verá quien inspecciona y la gravedad que fija el plazo de la acción correctiva."}
               </SheetDescription>
             </div>
             <SheetCloseButton />
@@ -89,7 +88,7 @@ export function DeviationForm({ open, onClose, editRow }: DeviationFormProps) {
                 htmlFor="dev-dano"
                 required
                 error={state.fieldErrors?.danoPotencial?.[0]}
-                helper="Un instrumento puede ajustarla para su caso; esta es la que rige por defecto."
+                helper="Una plantilla de inspección puede ajustarla para su caso; esta es la que rige por defecto."
               >
                 <Select name="danoPotencial" defaultValue={editRow?.danoPotencial ?? "moderado"}>
                   <SelectTrigger id="dev-dano" aria-label="Gravedad de la desviación"><SelectValue /></SelectTrigger>
@@ -102,8 +101,8 @@ export function DeviationForm({ open, onClose, editRow }: DeviationFormProps) {
               </Field>
               {isEdit && editRow!.offeredBy > 0 && (
                 <p className="text-xs text-[var(--color-text-muted)]">
-                  Cambiar la gravedad acá rige para los {editRow!.offeredBy} instrumento(s) que la ofrecen sin un
-                  ajuste propio, y desde ahora: los hallazgos ya levantados conservan la que tenían.
+                  Cambiar la gravedad aquí rige para {editRow!.offeredBy === 1 ? "la plantilla" : `las ${editRow!.offeredBy} plantillas`} de inspección que la ofrece{editRow!.offeredBy === 1 ? "" : "n"} sin
+                  un ajuste propio, y desde ahora: los hallazgos ya levantados conservan la que tenían.
                 </p>
               )}
             </FieldGroup>

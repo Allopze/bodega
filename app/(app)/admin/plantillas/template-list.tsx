@@ -1,10 +1,9 @@
 "use client"
 
-import { useState } from "react"
-import { useActionState } from "react"
-import { EnvelopeSimple } from "@phosphor-icons/react"
+import { useEffect, useState } from "react"
 import { toast } from "@/lib/toast"
 import { useOperation } from "@/lib/hooks/use-operation"
+import { useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Field } from "@/components/ui/field"
@@ -13,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { INITIAL_STATE } from "@/lib/form-state"
-import type { ActionState } from "@/lib/validation/masters"
+import { keptValues } from "@/lib/validation/action-values"
 import { buildTemplatePreviewDocument, replaceVariables } from "@/lib/services/email-template-render"
 import { seedTemplatesAction, updateTemplateAction, resetTemplateAction } from "./actions"
 
@@ -81,10 +80,8 @@ export function TemplateList({ templates, missingKeys }: TemplateListProps) {
   if (templates.length === 0) {
     return (
       <EmptyState
-        icon={<EnvelopeSimple size={24} />}
-        title="No hay plantillas de correo activas"
-        description="Sin plantillas el sistema no envía invitaciones, recuperaciones de contraseña ni avisos operativos. Restaurar las plantillas base las crea con el texto revisable del sistema."
-        tone="warning"
+        title="No hay plantillas de correo"
+        description="Sin plantillas el sistema no envía invitaciones, recuperaciones de contraseña ni avisos operativos. Al restaurar las plantillas base se crean con el texto original del sistema."
         className="rounded-[var(--radius-2xl)] border border-dashed border-[var(--color-border)] bg-[var(--color-surface)]"
         action={<RestoreTemplatesButton withTemplates={false} />}
       />
@@ -125,90 +122,95 @@ function TemplateCard({
   onStartEdit: () => void
   onStopEdit: () => void
 }) {
-  const [state, formAction, isPending] = useActionState(
-    async (prev: ActionState, formData: FormData) => {
+  // `useFormAction` y no `useActionState` a secas: sin señal el `fetch` de la acción rechaza y el
+  // error boundary desmontaba el `<form>` con el asunto y el HTML tecleados. `keep` los conserva
+  // si el servidor rechaza o si falla la red. El error va inline (un solo aviso, sin toast doble).
+  const [state, formAction, , fieldError] = useFormAction(
+    async (prev: FormActionState, formData: FormData) => {
       const result = await updateTemplateAction(prev, formData)
       if (result.ok) {
         toast.success(result.message ?? "Plantilla actualizada")
         onStopEdit()
-      } else if (result.message && !result.fieldErrors) {
-        toast.error(result.message)
       }
       return result
     },
-    INITIAL_STATE,
+    { initialState: INITIAL_STATE, keep: ["subject", "bodyHtml"] },
   )
-  const [, resetFormAction] = useActionState(
-    async (prev: ActionState, formData: FormData) => {
+  const [resetState, resetFormAction, resetPending] = useFormAction(
+    async (prev: FormActionState, formData: FormData) => {
       const result = await resetTemplateAction(prev, formData)
-      if (result.ok) {
-        toast.success(result.message ?? "Plantilla restaurada")
-        onStopEdit()
-      } else if (result.message) {
-        toast.error(result.message)
-      }
+      if (result.ok) toast.success(result.message ?? "Plantilla restaurada")
       return result
     },
-    INITIAL_STATE,
+    { initialState: INITIAL_STATE },
   )
+  // El botón de restaurar no tiene dónde pintar un error en línea: si el servidor rechaza o falla
+  // la red, el aviso es un toast (el éxito ya lo avisó la acción).
+  useEffect(() => {
+    if (!resetState.ok && resetState.message) toast.error(resetState.message)
+  }, [resetState])
+  const kept = keptValues(state)
+
   if (isEditing) {
     return (
-      <form action={formAction} className="rounded-[var(--radius-2xl)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] overflow-hidden">
+      <form
+        action={formAction}
+        noValidate
+        className="overflow-hidden rounded-[var(--radius-2xl)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]"
+      >
         <input type="hidden" name="key" value={template.key} />
 
         <div className="border-b border-[var(--color-border)] bg-[var(--color-surface-2)] px-4 py-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-semibold text-[var(--color-text)]">{template.name}</h3>
-              <p className="text-xs text-[var(--color-text-muted)]">{template.key}</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onStopEdit}
-                className="rounded-[var(--radius)] px-2.5 py-1 text-xs font-medium text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)]"
-              >
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="min-w-0 truncate text-sm font-semibold text-[var(--color-text)]">{template.name}</h3>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button type="button" variant="secondary" onClick={onStopEdit}>
                 Cancelar
-              </button>
-              <SubmitButton label="Guardar" loadingLabel="Guardando..." variant="primary" />
+              </Button>
+              <SubmitButton label="Guardar cambios" loadingLabel="Guardando..." variant="primary" />
             </div>
           </div>
         </div>
 
-        <div className="p-4 space-y-4">
+        <div className="space-y-4 p-4">
           {state.message && !state.ok && !state.fieldErrors && (
-            <p className="text-sm text-[var(--color-danger)]">{state.message}</p>
+            <p role="alert" className="text-sm text-[var(--color-danger-ink)]">{state.message}</p>
           )}
 
           <Field
             label="Asunto"
             htmlFor={`subject-${template.key}`}
             required
-            helper="Usa {{variable}} para valores dinámicos"
-            error={state.fieldErrors?.subject?.[0]}
+            helper="Usa {{variable}} para los datos que cambian en cada correo."
+            error={fieldError("subject")}
           >
             <Input
               id={`subject-${template.key}`}
               name="subject"
-              defaultValue={template.subject}
-              error={!!state.fieldErrors?.subject}
+              defaultValue={kept("subject") ?? template.subject}
+              required
+              aria-required="true"
+              error={!!fieldError("subject")}
             />
           </Field>
 
           <Field
-            label="Cuerpo HTML"
+            label="Contenido del correo"
             htmlFor={`body-${template.key}`}
             required
-            helper="HTML completo con {{variable}} para valores dinámicos. {{#var}}...{{/var}} para condicionales."
-            error={state.fieldErrors?.bodyHtml?.[0]}
+            helper="Admite HTML. Usa {{variable}} para los datos que cambian y {{#variable}}…{{/variable}} para mostrar un bloque sólo si hay dato."
+            error={fieldError("bodyHtml")}
           >
             <Textarea
               id={`body-${template.key}`}
               name="bodyHtml"
-              defaultValue={template.bodyHtml}
+              defaultValue={kept("bodyHtml") ?? template.bodyHtml}
               rows={12}
               className="font-mono"
               spellCheck={false}
+              required
+              aria-required="true"
+              error={!!fieldError("bodyHtml")}
             />
           </Field>
 
@@ -219,35 +221,32 @@ function TemplateCard({
   }
   return (
     <div className="rounded-[var(--radius-2xl)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]">
-      <div className="flex items-center justify-between px-4 py-3">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div className="min-w-0">
           <h3 className="text-sm font-semibold text-[var(--color-text)]">{template.name}</h3>
           <p className="text-xs text-[var(--color-text-muted)]">
-            <code className="rounded bg-[var(--color-surface-2)] px-1.5 py-0.5 text-xs">{template.key}</code>
-            <span className="ml-2">Asunto: {template.subject}</span>
+            Asunto: {template.subject}
             {template.isDefault && (
-              <span className="ml-2 text-[var(--color-success)]">(por defecto)</span>
+              <span className="ml-2 text-[var(--color-success-ink)]">Texto original</span>
             )}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <form action={resetFormAction} className="inline">
             <input type="hidden" name="key" value={template.key} />
-            <button
+            <Button
               type="submit"
-              disabled={isPending}
-              className="rounded-[var(--radius)] px-2.5 py-1 text-xs font-medium text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] disabled:opacity-50"
+              variant="ghost"
+              loading={resetPending}
+              disabled={template.isDefault}
+              title={template.isDefault ? "Ya tiene el texto original" : undefined}
             >
-              Restaurar default
-            </button>
+              Restaurar texto original
+            </Button>
           </form>
-          <button
-            type="button"
-            onClick={onStartEdit}
-            className="rounded-[var(--radius)] bg-[var(--color-primary)] px-3 py-1 text-xs font-semibold text-white hover:bg-[var(--color-primary-shade)]"
-          >
+          <Button type="button" variant="primary" onClick={onStartEdit}>
             Editar
-          </button>
+          </Button>
         </div>
       </div>
     </div>

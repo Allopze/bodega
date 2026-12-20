@@ -132,7 +132,7 @@ describe("saveResendApiKeyAction", () => {
     const result = await saveResendApiKeyAction(INITIAL, form({ apiKey: "re_new_key" }))
     expect(result.ok).toBe(false)
     expect(result.message).toContain("llavero")
-    expect(result.message).toContain("DTE_SETTINGS_KEYRING")
+    expect(result.message).not.toContain("DTE_SETTINGS_KEYRING")
     expect(result.message).not.toContain("SETTINGS_KEYRING_REQUIRED")
     expect(mocks.revalidatePath).not.toHaveBeenCalled()
   })
@@ -245,7 +245,7 @@ describe("saveBrevoApiKeyAction", () => {
     const result = await saveBrevoApiKeyAction(INITIAL, form({ apiKey: "xkeysib-new" }))
     expect(result.ok).toBe(false)
     expect(result.message).toContain("llavero")
-    expect(result.message).toContain("DTE_SETTINGS_KEYRING")
+    expect(result.message).not.toContain("DTE_SETTINGS_KEYRING")
     expect(result.message).toContain("Brevo")
     expect(result.message).not.toContain("SETTINGS_KEYRING_REQUIRED")
     expect(mocks.revalidatePath).not.toHaveBeenCalled()
@@ -384,7 +384,7 @@ describe("restoreEmailRoutingAction", () => {
     expect(mocks.clearEmailRoutingSettings).toHaveBeenCalledWith(ACTOR)
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin/correo-smtp")
     expect(result.ok).toBe(true)
-    expect(result.message).toMatch(/\.env/)
+    expect(result.message).toMatch(/servidor/)
   })
 
   it("si falla lo dice y no refresca", async () => {

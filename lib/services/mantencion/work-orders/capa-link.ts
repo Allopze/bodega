@@ -5,6 +5,7 @@ import {
 } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
+import { otLabel } from "@/lib/mantencion/work-order-states"
 import { recordOperationalActivity } from "@/lib/services/operational-activity"
 import { formatDate } from "@/lib/utils"
 import { OtRefusal } from "./core"
@@ -95,7 +96,7 @@ export async function activateWorkOrderCapaEvidence(
     throw new OtRefusal("La acción correctiva vinculada está cancelada; reactívala antes de dar la conformidad de la OT", "conflict")
   }
   const reference = capaEvidenceReference(args.workOrder.id)
-  const description = `Evidencia automática de la OT ${args.workOrder.folio}, con conformidad de la faena el ${formatDate(args.conformedOn)}.`
+  const description = `Evidencia automática de la ${otLabel(args.workOrder.folio)}, con conformidad de la faena el ${formatDate(args.conformedOn)}.`
   const now = new Date().toISOString()
   const [evidence] = await client.insert(preventionCapaEvidence).values({
     id: nanoid(),
@@ -330,7 +331,7 @@ export async function releaseWorkOrderCapaOnVoid(
   if (!finding || finding.capaActionId !== capa.id || finding.status === "closed") return null
 
   const now = new Date().toISOString()
-  const cancellation = `OT ${args.workOrder.folio} anulada: ${args.reason}`
+  const cancellation = `${otLabel(args.workOrder.folio)} anulada: ${args.reason}`
   const [cancelled] = await client.update(preventionCapaActions).set({
     status: "cancelled",
     cancelledByUserId: args.actorUserId,

@@ -8,10 +8,11 @@ import {
   WAREHOUSE_BACKDATING_DAYS_MIN,
 } from "@/lib/settings/warehouse"
 import type { ActionState } from "@/lib/validation/masters"
+import { readNumberField, type FieldErrors } from "../number-field"
 
 const PATH = "/admin/parametros/bodega"
 
-function failed(message: string, fieldErrors?: Record<string, string[]>): ActionState {
+function failed(message: string, fieldErrors?: FieldErrors): ActionState {
   return { ok: false, message, fieldErrors }
 }
 
@@ -31,22 +32,16 @@ export async function saveWarehouseSettingsAction(
     return failed("Sin permisos para cambiar los parámetros de Bodega")
   }
 
-  const raw = formData.get("deliveryBackdatingDays")
-  if (typeof raw !== "string" || raw.trim() === "") {
-    return failed("Falta el plazo de retroactividad", {
-      deliveryBackdatingDays: ["Indica cuántos días de retroactividad se admiten (0 a 365)"],
-    })
-  }
-  const days = Number(raw.trim())
-  if (!Number.isFinite(days) || !Number.isInteger(days)) {
-    return failed("El plazo debe ser un número entero de días", {
-      deliveryBackdatingDays: ["Escribe un número entero de días"],
-    })
-  }
-  if (days < WAREHOUSE_BACKDATING_DAYS_MIN || days > WAREHOUSE_BACKDATING_DAYS_MAX) {
-    const message = `El plazo debe estar entre ${WAREHOUSE_BACKDATING_DAYS_MIN} y ${WAREHOUSE_BACKDATING_DAYS_MAX} días`
-    return failed(message, { deliveryBackdatingDays: [message] })
-  }
+  // Un solo mensaje por campo, el del campo: la pantalla no repite el error arriba ni en un aviso.
+  const fieldErrors: FieldErrors = {}
+  const days = readNumberField(
+    formData,
+    "deliveryBackdatingDays",
+    { min: WAREHOUSE_BACKDATING_DAYS_MIN, max: WAREHOUSE_BACKDATING_DAYS_MAX },
+    fieldErrors,
+    "días",
+  )
+  if (days === undefined) return failed("Revisa el valor marcado", fieldErrors)
 
   try {
     await updateWarehouseBackdatingDays(days, {

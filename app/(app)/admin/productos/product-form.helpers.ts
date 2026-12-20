@@ -3,6 +3,9 @@ import { isSizeAttributeName, normalizeSizeLabel } from "@/lib/products/product-
 import { applyLogoRule, LOGO_ATTRIBUTE_NAME, LOGO_VALUE, type LogoProduct } from "@/lib/products/epp-logo"
 import type { AttributeRow, SupplierRow, AttributeMultiValues, VariantCombo, WizardStep, WizardGeneralState, WizardCloseAction } from "./product-form.types"
 
+/** Subtítulo del alta de producto, el mismo en el diálogo y en la página /nuevo. */
+export const NEW_PRODUCT_DESCRIPTION = "Registra un nuevo producto en el catálogo."
+
 // ── Text helpers ─────────────────────────────────────────────────────────────
 
 export { normalizeAttributeName as normalizeProductAttributeName } from "@/lib/products/attribute-names"
@@ -243,9 +246,25 @@ export function canAdvanceWizard(
   step: WizardStep,
   general: WizardGeneralState,
 ): boolean {
-  if (step === 1) return general.categoryId !== "" && general.name.trim().length >= 2
-  if (step === 2) return true // attributes are optional
-  return true
+  return Object.keys(wizardStepErrors(step, general)).length === 0
+}
+
+/**
+ * Qué falta para pasar de paso, campo por campo y en palabras de quien lo usa.
+ * «Siguiente» ya no se deshabilita en silencio: se pulsa y cada campo que falta
+ * dice por qué (todos a la vez, bajo su propio campo).
+ */
+export function wizardStepErrors(
+  step: WizardStep,
+  general: WizardGeneralState,
+): { categoryId?: string; name?: string } {
+  if (step !== 1) return {} // los atributos son opcionales
+  const errors: { categoryId?: string; name?: string } = {}
+  if (general.categoryId === "") errors.categoryId = "Selecciona una categoría"
+  const name = general.name.trim()
+  if (name.length === 0) errors.name = "Completa este campo"
+  else if (name.length < 2) errors.name = "El nombre debe tener al menos 2 caracteres"
+  return errors
 }
 
 // ── Dirty state / confirm-close logic ────────────────────────────────────────

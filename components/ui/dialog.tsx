@@ -4,8 +4,9 @@ import * as React from "react"
 import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { X } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
-import { escapeClosesComboboxFirst, focusContainerBeforeCombobox } from "./dialog-combobox"
+import { escapeClosesComboboxFirst, focusInitialTarget } from "./dialog-combobox"
 import { useReturnFocus } from "./dialog-focus"
+import { useMoreBelow } from "./use-more-below"
 
 const Dialog = DialogPrimitive.Root
 const DialogTrigger = DialogPrimitive.Trigger
@@ -67,6 +68,10 @@ const DialogContent = React.forwardRef<
         "bg-[var(--color-surface)] rounded-[var(--radius-2xl)]",
         "shadow-[var(--shadow-lg)]",
         "p-6",
+        // El contenedor recibe el foco al abrir cuando no hay un campo al que llevarlo (`focusInitialTarget`):
+        // no es un control, así que sin anillo (el global `:focus-visible` no tiene capa y hace falta `!`).
+        // En contraste forzado `outline-hidden` conserva el borde.
+        "focus-visible:outline-hidden!",
         "data-[state=open]:animate-in data-[state=closed]:animate-out",
         "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
         "data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
@@ -76,7 +81,7 @@ const DialogContent = React.forwardRef<
       {...props}
       onOpenAutoFocus={(event) => {
         returnFocus.onOpenAutoFocus(event)
-        if (!event.defaultPrevented) focusContainerBeforeCombobox(event)
+        if (!event.defaultPrevented) focusInitialTarget(event)
       }}
       onCloseAutoFocus={returnFocus.onCloseAutoFocus}
       onFocusCapture={(event) => {
@@ -114,9 +119,51 @@ const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivEleme
 )
 DialogHeader.displayName = "DialogHeader"
 
-const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("mt-6 flex justify-end gap-2", className)} {...props} />
-)
+interface DialogFooterProps extends React.HTMLAttributes<HTMLDivElement> {
+  /**
+   * Pie pegado al fondo del diálogo mientras su contenido scrollea: «Guardar»
+   * queda a la vista aunque el formulario no quepa (revisión de admin
+   * 2026-12-19: en «Configurar el lector de letra» los botones quedaban bajo
+   * el borde, sin indicio). Los márgenes negativos anulan el `p-6` de
+   * `DialogContent` para que el fondo cubra de borde a borde.
+   *
+   * `false` para un diálogo que ya arma su propio pie fijo (`DialogContent`
+   * con `p-0` y cuerpo con scroll propio): ahí los márgenes negativos lo
+   * sacarían de su caja.
+   */
+  sticky?: boolean
+}
+
+const DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"]'
+
+const DialogFooter = ({ className, sticky = true, ...props }: DialogFooterProps) => {
+  // El que desplaza es el `DialogContent` que lo contiene. Un degradado sobre el borde del pie dice
+  // que aún queda formulario por bajar mientras el pie está pegado (revisión 2026-12-19).
+  const { attach, moreBelow } = useMoreBelow<HTMLElement>()
+  const attachScroller = React.useCallback(
+    (node: HTMLDivElement | null) => attach(sticky && node ? node.closest<HTMLElement>(DIALOG_SELECTOR) : null),
+    [attach, sticky],
+  )
+  return (
+    <div
+      ref={attachScroller}
+      data-more-below={sticky && moreBelow ? "" : undefined}
+      className={cn(
+        "mt-6 flex justify-end gap-2",
+        sticky && [
+          "sticky -bottom-6 z-10 -mx-6 -mb-6 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-6 py-4",
+          // Degradado sobre el borde superior del pie: se enciende sólo con contenido por bajar.
+          "before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-4 before:opacity-0",
+          "before:bg-gradient-to-t before:from-[oklch(0.18_0.004_90/0.10)] before:to-transparent",
+          "before:transition-opacity before:duration-[var(--duration-fast)] motion-reduce:before:transition-none",
+          "data-[more-below]:before:opacity-100",
+        ],
+        className,
+      )}
+      {...props}
+    />
+  )
+}
 DialogFooter.displayName = "DialogFooter"
 
 const DialogTitle = React.forwardRef<

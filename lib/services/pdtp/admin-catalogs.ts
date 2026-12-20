@@ -8,6 +8,7 @@
 import { asc, desc, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { pdtpCatalogActivityRevisions, pdtpPrograms, pdtpResponsibleCatalog, pdtpSheets } from "@/db/schema"
+import { SYSTEM_ROLES } from "@/lib/auth/system-rbac"
 import { nanoid } from "@/lib/id"
 import { PDTP_RESPONSIBLE_KIND_LABELS } from "@/lib/prevention/pdtp"
 import { listCatalogActivities } from "./catalog-activities"
@@ -139,6 +140,15 @@ export async function listRoleSlugs(): Promise<string[]> {
     for (const g of m.defaultGrants ?? []) collected.add(g.roleSlug)
   }
   return Array.from(collected).sort()
+}
+
+/**
+ * Etiqueta legible de cada rol del sistema por su identificador (`jefa_chome` → «Jefatura»). Las pantallas de
+ * Catálogos PDTP guardan y envían el identificador, pero muestran esta etiqueta; un rol que no esté acá se
+ * muestra con su identificador (`roleLabel`, en `admin/pdtp-catalogos/role-labels.ts`).
+ */
+export function systemRoleLabels(): Record<string, string> {
+  return Object.fromEntries(SYSTEM_ROLES.map((role) => [role.name, role.label]))
 }
 
 /** Validate defaultScopeRoles against the registry-derived role slugs; returns the cleaned, deduped list. */

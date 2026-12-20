@@ -177,7 +177,7 @@ test("una sesión con permisos de admin parciales solo ve sus categorías e íte
   // solo mantiene una sección abierta) y verificar lo mismo ahí.
   await sidebar.getByRole("button", { name: "Comunicaciones e integraciones", exact: true }).click()
   await expect(sidebar.getByRole("link", { name: "Notificaciones" })).toBeVisible()
-  await expect(sidebar.getByRole("link", { name: "Correo SMTP" })).toBeVisible()
+  await expect(sidebar.getByRole("link", { name: "Correo", exact: true })).toBeVisible()
   await expect(sidebar.getByRole("link", { name: "Sincronización DTE" })).toHaveCount(0)
   await expect(sidebar.getByRole("link", { name: "Sincronización Talana" })).toHaveCount(0)
   await expect(sidebar.getByRole("link", { name: "Plantillas de correo" })).toHaveCount(0)

@@ -1,12 +1,15 @@
 "use client"
 
-import {useEffect} from "react"
+import { useEffect } from "react"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 import { toast } from "@/lib/toast"
-import { SubmitButton } from "@/components/ui/submit-button"
+import { Card } from "@/components/ui/card"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { SettingsFormFooter } from "@/components/admin/settings-form-footer"
 import { INITIAL_STATE } from "@/lib/form-state"
+import { keptValues } from "@/lib/validation/action-values"
 import { updateSystemSettings } from "./actions"
 import type { CompanyProfile } from "@/lib/services/system-settings"
 
@@ -15,8 +18,17 @@ interface ConfigFormProps {
   initialCompanyProfile: CompanyProfile
 }
 
+const TEXT_FIELDS = [
+  "companyName", "companyRut", "companyAdherentNumber", "companyAddress", "companyBusinessActivity",
+  "companyBranchAddress", "companyPhone", "companyEmail", "companyWebsite", "pdfMaxSizeMb",
+] as const
+
 export function ConfigForm({ initialPdfMaxSizeMb, initialCompanyProfile }: ConfigFormProps) {
-  const [state, formAction, , , justSucceeded] = useFormAction(updateSystemSettings, { initialState: INITIAL_STATE })
+  const [state, formAction, , fieldError, justSucceeded] = useFormAction(updateSystemSettings, {
+    initialState: INITIAL_STATE,
+    keep: TEXT_FIELDS,
+  })
+  const kept = keptValues(state)
 
   // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
   useEffect(() => {
@@ -24,64 +36,53 @@ export function ConfigForm({ initialPdfMaxSizeMb, initialCompanyProfile }: Confi
   }, [state])
 
   return (
-    <form action={formAction} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
-      <div className="min-w-0 rounded-[var(--radius-2xl)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] p-6">
+    // Dos columnas desde `xl`: los datos de la empresa a la izquierda; a la derecha cómo se ven en la OC,
+    // la mutualidad y el límite de archivos. «Guardar» va en el pie de todo el formulario, igual que en las
+    // demás pantallas de ajustes (antes quedaba bajo la columna derecha y parecía guardar sólo lo de ahí).
+    <form action={formAction} noValidate className="grid gap-4 xl:grid-cols-2 xl:items-start">
+      <Card className="min-w-0 p-5">
         <div className="mb-4">
-          <h2 className="text-h2 text-[var(--color-text)]">
+          <h2 className="text-sm font-semibold text-[var(--color-text)]">
             Datos de empresa para órdenes de compra
           </h2>
-          <p className="mt-1 text-sm text-[var(--color-text-muted)]">
-            Estos datos aparecen en la versión imprimible que se envía al proveedor.
+          <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+            Estos datos aparecen en la versión imprimible que se envía al proveedor. Los campos sin asterisco son opcionales.
           </p>
         </div>
 
         {state.message && !state.ok && !state.fieldErrors && (
-          <p className="mb-4 text-sm text-[var(--color-danger)]">{state.message}</p>
+          <p role="alert" className="mb-4 text-sm text-[var(--color-danger-ink)]">{state.message}</p>
         )}
 
         <FieldGroup className="gap-5">
-          <div className="grid grid-cols-1 md:grid-cols-[1.4fr_0.8fr] gap-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-[1.4fr_0.8fr]">
             <Field
               label="Razón social o nombre"
               htmlFor="company-name"
               required
               helper="Se imprimirá en el encabezado de la orden de compra."
-              error={state.fieldErrors?.companyName?.[0]}
+              error={fieldError("companyName")}
             >
               <Input
                 id="company-name"
                 name="companyName"
-                defaultValue={initialCompanyProfile.name}
-                error={!!state.fieldErrors?.companyName}
+                required
+                defaultValue={kept("companyName") ?? initialCompanyProfile.name}
+                error={!!fieldError("companyName")}
               />
             </Field>
             <Field
               label="RUT"
               htmlFor="company-rut"
-              helper="Opcional."
-              error={state.fieldErrors?.companyRut?.[0]}
+              error={fieldError("companyRut")}
             >
               <Input
                 id="company-rut"
                 name="companyRut"
-                defaultValue={initialCompanyProfile.rut}
+                defaultValue={kept("companyRut") ?? initialCompanyProfile.rut}
                 placeholder="76123456-7"
-                error={!!state.fieldErrors?.companyRut}
+                error={!!fieldError("companyRut")}
                 className="font-mono"
-              />
-            </Field>
-            <Field
-              label="N° de adherente (mutualidad)"
-              htmlFor="company-adherent-number"
-              helper="Encabezado del RE-04 de la MIPER."
-              error={state.fieldErrors?.companyAdherentNumber?.[0]}
-            >
-              <Input
-                id="company-adherent-number"
-                name="companyAdherentNumber"
-                defaultValue={initialCompanyProfile.adherentNumber}
-                placeholder="252086"
-                error={!!state.fieldErrors?.companyAdherentNumber}
               />
             </Field>
           </div>
@@ -90,14 +91,17 @@ export function ConfigForm({ initialPdfMaxSizeMb, initialCompanyProfile }: Confi
             label="Dirección"
             htmlFor="company-address"
             helper="Casa matriz, oficina o dirección comercial."
-            error={state.fieldErrors?.companyAddress?.[0]}
+            error={fieldError("companyAddress")}
           >
-            <Input
+            <Textarea
               id="company-address"
               name="companyAddress"
-              defaultValue={initialCompanyProfile.address}
+              rows={2}
+              maxLength={180}
+              defaultValue={kept("companyAddress") ?? initialCompanyProfile.address}
               placeholder="Av. Principal 1234, Santiago"
-              error={!!state.fieldErrors?.companyAddress}
+              error={!!fieldError("companyAddress")}
+              className="min-h-0"
             />
           </Field>
 
@@ -105,85 +109,107 @@ export function ConfigForm({ initialPdfMaxSizeMb, initialCompanyProfile }: Confi
             label="Giro"
             htmlFor="company-business-activity"
             helper="Se imprimirá como giro de Chome en la orden de compra."
-            error={state.fieldErrors?.companyBusinessActivity?.[0]}
+            error={fieldError("companyBusinessActivity")}
           >
             <Input
               id="company-business-activity"
               name="companyBusinessActivity"
-              defaultValue={initialCompanyProfile.businessActivity}
+              defaultValue={kept("companyBusinessActivity") ?? initialCompanyProfile.businessActivity}
               placeholder="Servicios industriales"
-              error={!!state.fieldErrors?.companyBusinessActivity}
+              error={!!fieldError("companyBusinessActivity")}
             />
           </Field>
 
           <Field
             label="Otra dirección o sucursal"
             htmlFor="company-branch-address"
-            helper="Opcional. Aparece bajo el bloque de sucursales de la OC."
-            error={state.fieldErrors?.companyBranchAddress?.[0]}
+            helper="Aparece bajo el bloque de sucursales de la OC."
+            error={fieldError("companyBranchAddress")}
           >
-            <Input
+            <Textarea
               id="company-branch-address"
               name="companyBranchAddress"
-              defaultValue={initialCompanyProfile.branchAddress}
+              rows={2}
+              maxLength={180}
+              defaultValue={kept("companyBranchAddress") ?? initialCompanyProfile.branchAddress}
               placeholder="Pedro Aguirre Cerda 1156 Block 4to, Concepción"
-              error={!!state.fieldErrors?.companyBranchAddress}
+              error={!!fieldError("companyBranchAddress")}
+              className="min-h-0"
             />
           </Field>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <Field
               label="Teléfono"
               htmlFor="company-phone"
-              helper="Opcional."
-              error={state.fieldErrors?.companyPhone?.[0]}
+              error={fieldError("companyPhone")}
             >
               <Input
                 id="company-phone"
                 name="companyPhone"
-                defaultValue={initialCompanyProfile.phone}
+                defaultValue={kept("companyPhone") ?? initialCompanyProfile.phone}
                 placeholder="+56 9 8765 4321"
-                error={!!state.fieldErrors?.companyPhone}
+                error={!!fieldError("companyPhone")}
               />
             </Field>
             <Field
               label="Correo"
               htmlFor="company-email"
-              helper="Opcional."
-              error={state.fieldErrors?.companyEmail?.[0]}
+              error={fieldError("companyEmail")}
             >
               <Input
                 id="company-email"
                 name="companyEmail"
                 type="email"
-                defaultValue={initialCompanyProfile.email}
+                defaultValue={kept("companyEmail") ?? initialCompanyProfile.email}
                 placeholder="compras@chome.cl"
-                error={!!state.fieldErrors?.companyEmail}
+                error={!!fieldError("companyEmail")}
               />
             </Field>
             <Field
               label="Sitio web"
               htmlFor="company-website"
-              helper="Opcional."
-              error={state.fieldErrors?.companyWebsite?.[0]}
+              error={fieldError("companyWebsite")}
             >
               <Input
                 id="company-website"
                 name="companyWebsite"
-                defaultValue={initialCompanyProfile.website}
+                defaultValue={kept("companyWebsite") ?? initialCompanyProfile.website}
                 placeholder="www.chome.cl"
-                error={!!state.fieldErrors?.companyWebsite}
+                error={!!fieldError("companyWebsite")}
               />
             </Field>
           </div>
         </FieldGroup>
-      </div>
+      </Card>
 
-      <aside className="space-y-6 lg:sticky lg:top-6">
+      <div className="min-w-0 space-y-4 xl:sticky xl:top-6">
         <OcHeaderPreview profile={initialCompanyProfile} />
 
-        <div className="rounded-[var(--radius-2xl)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] p-5">
-          <h2 className="text-base font-semibold text-[var(--color-text)] mb-4">
+        <Card className="p-5">
+          <h2 className="mb-1 text-sm font-semibold text-[var(--color-text)]">Mutualidad</h2>
+          <p className="mb-4 text-xs text-[var(--color-text-muted)]">
+            Dato de Prevención: no sale en las órdenes de compra.
+          </p>
+          <Field
+            label="N° de adherente"
+            htmlFor="company-adherent-number"
+            helper="Encabezado del RE-04 de la MIPER."
+            error={fieldError("companyAdherentNumber")}
+          >
+            <Input
+              id="company-adherent-number"
+              name="companyAdherentNumber"
+              defaultValue={kept("companyAdherentNumber") ?? initialCompanyProfile.adherentNumber}
+              placeholder="252086"
+              error={!!fieldError("companyAdherentNumber")}
+              className="max-w-48"
+            />
+          </Field>
+        </Card>
+
+        <Card className="p-5">
+          <h2 className="mb-4 text-sm font-semibold text-[var(--color-text)]">
             Parámetros de carga
           </h2>
 
@@ -193,39 +219,32 @@ export function ConfigForm({ initialPdfMaxSizeMb, initialCompanyProfile }: Confi
               htmlFor="pdf-max-size"
               required
               helper="Tamaño máximo para facturas anexas en PDF."
-              error={state.fieldErrors?.pdfMaxSizeMb?.[0]}
+              error={fieldError("pdfMaxSizeMb")}
             >
-              <div className="flex items-center gap-3">
-                <Input
-                  id="pdf-max-size"
-                  name="pdfMaxSizeMb"
-                  type="number"
-                  min="1"
-                  max="500"
-                  defaultValue={initialPdfMaxSizeMb}
-                  error={!!state.fieldErrors?.pdfMaxSizeMb}
-                  className="w-32 font-mono text-center"
-                />
-                <span className="text-sm font-medium text-[var(--color-text-muted)]">
-                  MB
-                </span>
-              </div>
+              <Input
+                id="pdf-max-size"
+                name="pdfMaxSizeMb"
+                type="number"
+                min="1"
+                max="500"
+                required
+                defaultValue={kept("pdfMaxSizeMb") ?? initialPdfMaxSizeMb}
+                error={!!fieldError("pdfMaxSizeMb")}
+                className="max-w-36"
+              />
             </Field>
-
           </FieldGroup>
-        </div>
+        </Card>
+      </div>
 
-        <div className="flex justify-end">
-          <SubmitButton label="Guardar configuración" loadingLabel="Guardando..." variant="primary" done={justSucceeded} />
-        </div>
-      </aside>
+      <SettingsFormFooter done={justSucceeded} className="xl:col-span-2" />
     </form>
   )
 }
 
 function OcHeaderPreview({ profile }: { profile: CompanyProfile }) {
   return (
-    <section className="rounded-[var(--radius-2xl)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] p-5">
+    <Card as="section" className="p-5">
       <div className="mb-3">
         <h2 className="text-sm font-semibold text-[var(--color-text)]">Vista en OC</h2>
         <p className="mt-1 text-xs text-[var(--color-text-subtle)]">
@@ -259,7 +278,7 @@ function OcHeaderPreview({ profile }: { profile: CompanyProfile }) {
           </div>
         </div>
       </div>
-    </section>
+    </Card>
   )
 }
 

@@ -37,7 +37,7 @@ test.describe("Contratos de faena", () => {
     await contractSheet.getByLabel("Razón social").fill("QA_Mandante E2E")
     await contractSheet.getByRole("button", { name: "Guardar mandante", exact: true }).click()
     await expect(contractSheet.getByRole("button", { name: "Guardar mandante", exact: true })).toBeHidden()
-    await contractSheet.getByRole("button", { name: "Guardar", exact: true }).click()
+    await contractSheet.getByRole("button", { name: "Crear contrato", exact: true }).click()
     await expect(contractSheet).toBeHidden()
 
     // El contrato queda como tarjeta propia; se le asigna el equipo del fixture.

@@ -2,7 +2,6 @@ import { redirect } from "next/navigation"
 import { db } from "@/db"
 import { fuelSuppliers, suppliers } from "@/db/schema"
 import { requirePermission } from "@/lib/auth/can"
-import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { FuelSupplierList } from "./supplier-table"
 
@@ -20,16 +19,7 @@ export async function FuelSuppliersCatalogPage() {
 
   return (
     <PageContainer width="wide">
-      <PageHeader
-        title="Proveedores de combustible"
-        description="Catálogo administrativo de proveedores de combustible y su identidad comercial compartida."
-        breadcrumb={<Breadcrumbs items={[
-          { label: "Inicio", href: "/dashboard" },
-          { label: "Administración", href: "/admin" },
-          { label: "Catálogos de flota", href: "/admin/flota-catalogos" },
-          { label: "Proveedores de combustible" },
-        ]} />}
-      />
+      {/* El encabezado (con «Nuevo proveedor») vive en la lista: el alta abre su hoja desde ahí. */}
       <FuelSupplierList
         suppliers={fuelRows.map((row) => ({
           id: row.id,

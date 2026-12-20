@@ -63,6 +63,57 @@ describe("Field", () => {
     expect(screen.getByText("Usa tu correo")).not.toHaveAttribute("data-field-error")
   })
 
+  it("con ayuda y error muestra los dos: la ayuda y, debajo, el error", () => {
+    render(
+      <Field label="Etiqueta" htmlFor="etiqueta" helper="Nombre que verá la gente." error="La etiqueta es obligatoria.">
+        <Input id="etiqueta" />
+      </Field>,
+    )
+    const helper = screen.getByText("Nombre que verá la gente.")
+    const error = screen.getByRole("alert")
+    expect(error).toHaveTextContent("La etiqueta es obligatoria.")
+    // La ayuda va primero; el error, después en el documento.
+    expect(helper.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it("con ayuda y error el control los describe a los dos, en ese orden", () => {
+    render(
+      <Field label="Etiqueta" htmlFor="etiqueta" helper="Nombre que verá la gente." error="La etiqueta es obligatoria.">
+        <Input id="etiqueta" />
+      </Field>,
+    )
+    const control = screen.getByRole("textbox", { name: "Etiqueta" })
+    expect(control).toHaveAttribute("aria-describedby", "etiqueta-helper etiqueta-error")
+    expect(control).toHaveAccessibleDescription("Nombre que verá la gente. La etiqueta es obligatoria.")
+    expect(control).toHaveAttribute("aria-invalid", "true")
+  })
+
+  it("sin htmlFor, con ayuda y error, el control conserva su nombre y los describe a los dos", () => {
+    render(
+      <Field label="Motivo" hint="Mínimo 10 caracteres." error="El motivo es obligatorio.">
+        <Input name="reason" />
+      </Field>,
+    )
+    const control = screen.getByRole("textbox", { name: "Motivo" })
+    expect(control).toHaveAccessibleDescription("Mínimo 10 caracteres. El motivo es obligatorio.")
+  })
+
+  it("al corregir el error la ayuda sigue y la descripción vuelve a ser sólo la ayuda", () => {
+    const { rerender } = render(
+      <Field label="Etiqueta" htmlFor="etiqueta" helper="Nombre que verá la gente." error="Falta.">
+        <Input id="etiqueta" />
+      </Field>,
+    )
+    rerender(
+      <Field label="Etiqueta" htmlFor="etiqueta" helper="Nombre que verá la gente.">
+        <Input id="etiqueta" />
+      </Field>,
+    )
+    expect(screen.getByText("Nombre que verá la gente.")).toBeDefined()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.getByRole("textbox", { name: "Etiqueta" })).toHaveAttribute("aria-describedby", "etiqueta-helper")
+  })
+
   it("associates error with input via aria-describedby when Field gets error prop", () => {
     render(
       <Field label="Email" htmlFor="email" error="Requerido">

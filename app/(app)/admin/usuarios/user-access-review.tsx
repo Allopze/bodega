@@ -37,7 +37,7 @@ export function UserAccessReview({
 
   return (
     <section className="mt-5 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4" aria-labelledby="user-access-review-title">
-      <h3 id="user-access-review-title" className="text-eyebrow mb-3">3. Revisión del acceso</h3>
+      <h3 id="user-access-review-title" className="text-eyebrow mb-3">4. Revisión del acceso</h3>
       <dl className="space-y-3 text-sm">
         <div>
           <dt className="text-xs text-[var(--color-text-subtle)]">Roles</dt>

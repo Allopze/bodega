@@ -16,15 +16,15 @@ import { SubmitButton } from "@/components/ui/submit-button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { createProduct, updateProduct, createProductVariantBatch, prepareAddVariantForProduct, type ProductVariantBatchInput } from "./actions"
-import { StepIndicator } from "./epp-wizard-steps"
+import { StepIndicator, WIZARD_STEP_LABELS } from "./epp-wizard-steps"
 import { VariantGenerator } from "./epp-variant-generator"
 import { requiresLogo } from "@/lib/products/epp-logo"
 import { VariantPreview } from "./epp-variant-preview"
 import {
-  parseOptionsText, buildSingleVariantAttributes, generateVariantCombos, canAdvanceWizard, shouldShowConfirmClose, getStepAnimationClass,
+  parseOptionsText, buildSingleVariantAttributes, generateVariantCombos, wizardStepErrors, shouldShowConfirmClose, getStepAnimationClass,
   pickPrimarySupplier, otherSuppliers, buildSuppliersForSubmit, mergeEditAttributes, filterNewVariantCombos, withLogoAxis,
   ADVANCED_ATTRIBUTE_TYPES, blankAdvancedAttribute, setQuantityDriver, duplicateAttributeNames,
-  normalizeProductAttributeName, variantComboKey, splitEditColors, buildExtraColorVariants, extraColorAxes, type AdvancedAttributeType,
+  normalizeProductAttributeName, NEW_PRODUCT_DESCRIPTION, variantComboKey, splitEditColors, buildExtraColorVariants, extraColorAxes, type AdvancedAttributeType,
 } from "./product-form.helpers"
 import type { ProductFormProps, ProductFormMode, WizardStep, WizardGeneralState, WizardSupplierState, AttributeMultiValues, VariantCombo, SupplierRow, AttributeRow, SizeFamilyOption, ProductUnitOption, ProductFamilyFicha, ProductForEdit } from "./product-form.types"
 import { PRODUCT_UNITS } from "@/lib/products/units"
@@ -436,11 +436,19 @@ export function ProductForm({ open, onClose, categories, allSuppliers, sizeFamil
 
   // ── Step navigation ──────────────────────────────────────────────────────
   const [stepError, setStepError] = React.useState<string | null>(null)
+  // «Siguiente» no se deshabilita en silencio: se pulsa y cada campo que falta dice por qué. Los errores se calculan de
+  // lo escrito, así que desaparecen solos al corregir el campo.
+  const [attemptedStep, setAttemptedStep] = React.useState<WizardStep | null>(null)
+  const missing: ReturnType<typeof wizardStepErrors> = attemptedStep === step ? wizardStepErrors(step, general) : {}
 
   function nextStep() {
     setStepError(null)
-    if (!canAdvanceWizard(step, general)) {
-      setStepError("Completa los campos requeridos antes de continuar.")
+    const errors = wizardStepErrors(step, general)
+    if (Object.keys(errors).length > 0) {
+      setAttemptedStep(step)
+      // La atención va al primer campo que falta.
+      const firstId = errors.categoryId ? "p-cat" : "p-name"
+      requestAnimationFrame(() => document.getElementById(firstId)?.focus())
       return
     }
     if (step === 2) {
@@ -553,11 +561,11 @@ export function ProductForm({ open, onClose, categories, allSuppliers, sizeFamil
               </div>
             )}
 
-            <Field label="Categoría" htmlFor="p-cat" required error={state.fieldErrors?.categoryId?.[0]}>
+            <Field label="Categoría" htmlFor="p-cat" required error={missing.categoryId ?? state.fieldErrors?.categoryId?.[0]}>
               {/* En añadir-variante la categoría la define la familia: cambiarla
                   aquí separaría las variantes nuevas de la familia. */}
               <Select value={general.categoryId} disabled={isAddVariant} onValueChange={(id) => { markDirty(); handleCategoryChange(id) }}>
-                <SelectTrigger id="p-cat" error={!!state.fieldErrors?.categoryId}>
+                <SelectTrigger id="p-cat" error={!!(missing.categoryId ?? state.fieldErrors?.categoryId)}>
                   <SelectValue placeholder="Seleccionar..." />
                 </SelectTrigger>
                 <SelectContent>
@@ -568,14 +576,14 @@ export function ProductForm({ open, onClose, categories, allSuppliers, sizeFamil
               </Select>
             </Field>
 
-            <Field label="Nombre" htmlFor="p-name" required error={state.fieldErrors?.name?.[0]}>
+            <Field label="Nombre" htmlFor="p-name" required error={missing.name ?? state.fieldErrors?.name?.[0]}>
               <Input
                 id="p-name"
                 value={general.name}
                 disabled={isAddVariant}
                 onChange={(e) => { markDirty(); setGeneral((p) => ({ ...p, name: e.target.value })) }}
                 placeholder="Casco de seguridad blanco clase A"
-                error={!!state.fieldErrors?.name}
+                error={!!(missing.name ?? state.fieldErrors?.name)}
               />
               {isAddVariant && (
                 <span className="mt-1 block text-xs text-[var(--color-text-muted)]">
@@ -979,19 +987,21 @@ export function ProductForm({ open, onClose, categories, allSuppliers, sizeFamil
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
+  // Mismo trato que el resto del admin: «Editar X» con el registro de subtítulo. El subtítulo del alta es el mismo en el
+  // diálogo y en la página /nuevo (`NEW_PRODUCT_DESCRIPTION`).
   const title = isEdit
-    ? `Editar: ${editProduct!.name}`
+    ? "Editar producto"
     : isAddVariant
-      ? `Añadir variante a ${family?.canonicalName ?? "la familia"}`
+      ? "Añadir variante"
       : "Nuevo producto"
   const description = isEdit
-    ? `Modificar SKU ${editProduct!.sku}`
+    ? `${editProduct!.name} · SKU ${editProduct!.sku}`
     : isAddVariant
-      ? "Crea una nueva talla, color u otra variante con stock independiente dentro de la misma familia."
-      : "Registra un nuevo producto en el catálogo"
+      ? `Familia ${family?.canonicalName ?? ""}. Crea una talla, color u otra variante con stock propio.`
+      : NEW_PRODUCT_DESCRIPTION
 
   const formContent = (
-    <form action={formAction} onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+    <form action={formAction} onSubmit={handleSubmit} noValidate className="flex flex-col flex-1 min-h-0">
       {/* Header: variant-dependent */}
       {variant !== "embedded" && (
         <SheetHeader>
@@ -1051,10 +1061,10 @@ export function ProductForm({ open, onClose, categories, allSuppliers, sizeFamil
         {!isEdit && <StepIndicator currentStep={step} />}
         {isEdit && (
           <nav aria-label="Secciones del producto" className="mb-4 flex gap-2">
-            {(["General", "Talla y otros atributos", "Proveedor"] as const).map((label, index) => (
-              <Button key={label} type="button" variant={step === index + 1 ? "primary" : "secondary"}
-                aria-current={step === index + 1 ? "step" : undefined}
-                onClick={() => setStep((index + 1) as WizardStep)}>{label}</Button>
+            {([1, 2, 3] as const).map((number) => (
+              <Button key={number} type="button" variant={step === number ? "primary" : "secondary"}
+                aria-current={step === number ? "step" : undefined}
+                onClick={() => setStep(number)}>{WIZARD_STEP_LABELS[number]}</Button>
             ))}
           </nav>
         )}
@@ -1096,7 +1106,7 @@ export function ProductForm({ open, onClose, categories, allSuppliers, sizeFamil
         ) : step === 1 ? (
           <>
             <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
-            <Button type="button" onClick={nextStep} disabled={!canAdvanceWizard(step, general)}>
+            <Button type="button" onClick={nextStep}>
               Siguiente <ArrowRight size={14} className="ml-1" />
             </Button>
           </>

@@ -99,7 +99,8 @@ export const worksiteSchema = z.object({
 // ── Supplier (Proveedor) ──────────────────────────────────────────────────────
 export const supplierSchema = z.object({
   id:           z.string().optional(),
-  name:         z.string().min(2, "Nombre requerido").max(100),
+  // El campo se llama «Razón social» en el formulario: el mensaje lo nombra (antes decía «Nombre requerido»).
+  name:         z.string().min(1, "Indica la razón social").min(2, "La razón social debe tener al menos 2 caracteres").max(100),
   rut:          rutSchema,
   businessActivity: z.string().max(140).optional().or(z.literal("")),
   contactName:  z.string().max(80).optional().or(z.literal("")),

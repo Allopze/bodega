@@ -3,7 +3,12 @@ import { redirect } from "next/navigation"
 import { requirePermission } from "@/lib/auth/can"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
-import { DEFAULT_WAREHOUSE_BACKDATING_DAYS, getWarehouseBackdatingDays } from "@/lib/settings/warehouse"
+import {
+  DEFAULT_WAREHOUSE_BACKDATING_DAYS,
+  WAREHOUSE_BACKDATING_DAYS_MAX,
+  WAREHOUSE_BACKDATING_DAYS_MIN,
+  getWarehouseBackdatingDays,
+} from "@/lib/settings/warehouse"
 import { WarehouseSettingsForm } from "./form"
 
 export const metadata: Metadata = { title: "Parámetros de Bodega" }
@@ -22,17 +27,23 @@ export default async function BodegaSettingsPage() {
   const currentDays = await getWarehouseBackdatingDays()
 
   return (
-    <PageContainer width="form">
+    <PageContainer>
       <PageHeader
         title="Bodega"
-        description="Plazos operativos de Bodega que antes eran constantes del código: cuánto puede retrocederse al fechar una entrega a un trabajador."
+        description="Cuántos días hacia atrás puede fecharse una entrega a un trabajador."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },
+          { label: "Parámetros de negocio" },
           { label: "Bodega" },
         ]}
       />
-      <WarehouseSettingsForm currentDays={currentDays} defaultDays={DEFAULT_WAREHOUSE_BACKDATING_DAYS} />
+      <WarehouseSettingsForm
+        currentDays={currentDays}
+        defaultDays={DEFAULT_WAREHOUSE_BACKDATING_DAYS}
+        minDays={WAREHOUSE_BACKDATING_DAYS_MIN}
+        maxDays={WAREHOUSE_BACKDATING_DAYS_MAX}
+      />
     </PageContainer>
   )
 }

@@ -3,6 +3,13 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { ResponsibleForm } from "./responsible-form"
 
+// `CatalogFormSheet` lee el router (para resaltar la fila guardada): fuera de la app no hay uno montado.
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/admin/pdtp-catalogos",
+}))
+
 vi.mock("./actions", () => ({
   savePdtpResponsibleAction: vi.fn(async () => ({ ok: false, message: "" })),
 }))
@@ -19,6 +26,27 @@ function expectVisible(text: string) {
 }
 
 describe("ResponsibleForm", () => {
+  it("pide el nombre antes que el identificador, y el identificador es opcional", () => {
+    render(<ResponsibleForm open onClose={() => {}} editResponsible={null} roleOptions={ROLE_OPTIONS} />)
+    const labels = screen.getAllByText(/^(Nombre visible|Identificador interno)\*?$/).map((node) => node.textContent)
+    // El identificador se genera solo si se deja vacío: no lleva asterisco; el nombre sí.
+    expect(labels).toEqual(["Nombre visible*", "Identificador interno"])
+    expect(screen.getByText(/si lo dejas vacío se genera solo/)).toBeInTheDocument()
+  })
+
+  it("al editar explica por qué el identificador no se cambia", () => {
+    render(
+      <ResponsibleForm
+        open
+        onClose={() => {}}
+        editResponsible={{ slug: "resp-1", displayName: "Jefe de terreno", roleName: "", kind: "rol_rbac", notes: "", isActive: true }}
+        roleOptions={ROLE_OPTIONS}
+      />,
+    )
+    expect(screen.getByLabelText("Identificador interno")).toBeDisabled()
+    expect(screen.getByText(/No se puede cambiar: los programas existentes ya lo usan/)).toBeInTheDocument()
+  })
+
   it("nunca deja escribir un tipo o un rol libres: son selects cerrados", () => {
     render(<ResponsibleForm open onClose={() => {}} editResponsible={null} roleOptions={ROLE_OPTIONS} />)
 
@@ -66,5 +94,22 @@ describe("ResponsibleForm", () => {
 
     fireEvent.click(screen.getByLabelText("Tipo"))
     expectVisible("role (heredado)")
+  })
+
+  it("ofrece cada rol con su etiqueta; uno sin etiqueta se ofrece con su identificador", () => {
+    render(
+      <ResponsibleForm
+        open
+        onClose={() => {}}
+        editResponsible={null}
+        roleOptions={["jefa_chome", "rol_personalizado"]}
+        roleLabels={{ jefa_chome: "Jefatura" }}
+      />,
+    )
+
+    fireEvent.click(screen.getByLabelText(/rol del sistema relacionado/i))
+    expectVisible("Jefatura")
+    expectVisible("rol_personalizado")
+    expect(screen.queryByText("jefa_chome")).toBeNull()
   })
 })

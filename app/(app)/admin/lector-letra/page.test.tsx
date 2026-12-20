@@ -101,8 +101,8 @@ describe("/admin/lector-letra", () => {
     reader.status.mockResolvedValue({
       fields: { provider: { source: "environment" }, effort: { source: "system_settings" } }, hasStoredSettings: true, canStoreSecrets: true,
     })
-    expect(parts(await LectorLetraPage() as unknown as Node).text).toContain("Parte guardada en la plataforma y parte del servidor (.env)")
+    expect(parts(await LectorLetraPage() as unknown as Node).text).toContain("Parte guardada en la plataforma y parte del servidor")
     reader.status.mockResolvedValue({ fields: { provider: { source: "environment" } }, hasStoredSettings: false, canStoreSecrets: true })
-    expect(parts(await LectorLetraPage() as unknown as Node).text).toContain("Del servidor (.env)")
+    expect(parts(await LectorLetraPage() as unknown as Node).text).toContain("Del servidor")
   })
 })

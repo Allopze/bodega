@@ -15,7 +15,7 @@ import { SubmitButton } from "@/components/ui/submit-button"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
-import { formatDateTime } from "@/lib/utils"
+import { countOf, formatDateTime } from "@/lib/utils"
 import type { GeneratedArchiveQueueOverview, GeneratedArchiveQueueRow } from "@/lib/services/generated-documents/admin"
 import {
   GENERATED_DOCUMENT_ERROR_LABELS,
@@ -92,6 +92,18 @@ function QueueItem({ row }: { row: GeneratedArchiveQueueRow }) {
   )
 }
 
+/** «3 subidos · 1 fallido»: sólo lo que existe, sin «0 por subir» ni «0 pendientes». */
+export function queueSummary(counts: GeneratedArchiveQueueOverview["counts"]): string {
+  const parts = [
+    counts.uploaded > 0 && countOf(counts.uploaded, "subido"),
+    counts.staged > 0 && `${counts.staged} por subir`,
+    counts.pending > 0 && countOf(counts.pending, "pendiente"),
+    counts.failed > 0 && countOf(counts.failed, "fallido"),
+    counts.superseded > 0 && countOf(counts.superseded, "reemplazado"),
+  ].filter((part): part is string => Boolean(part))
+  return parts.length > 0 ? parts.join(" · ") : "Todavía no hay documentos en la cola."
+}
+
 export function GeneratedDocumentsCard({ settings, credentialsConfigured, overview }: GeneratedDocumentsCardProps) {
   // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
   const [state, formAction, , , justSucceeded] = useFormAction(saveGeneratedArchiveSettingsAction, { initialState: INITIAL_STATE })
@@ -127,19 +139,13 @@ export function GeneratedDocumentsCard({ settings, credentialsConfigured, overvi
         </p>
       </div>
 
-      {!settings.envEnabled && (
-        <p className="mb-5 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface-2)] px-4 py-3 text-sm text-[var(--color-text-muted)]">
-          Este servidor no tiene habilitado el archivado (<code>GENERATED_DOCS_ARCHIVE_ENABLED</code>). Solo producción lo
-          habilita, para que un entorno de desarrollo nunca escriba en el drive de la empresa.
-        </p>
-      )}
       {settings.basePathInvalid && (
         <p role="alert" className="mb-5 text-sm text-[var(--color-danger-ink)]">
-          La carpeta guardada no es válida y el archivado quedó detenido: escriba una carpeta nueva y guarde.
+          La carpeta guardada no es válida y el archivado quedó detenido: escribe una carpeta nueva y guarda.
         </p>
       )}
 
-      <form action={formAction}>
+      <form action={formAction} noValidate>
         <FieldGroup>
           <Checkbox
           id="gd-enabled"
@@ -149,9 +155,14 @@ export function GeneratedDocumentsCard({ settings, credentialsConfigured, overvi
             disabled={!canEnable && !settings.switchOn}
             label="Archivar los documentos generados en Cloudreve"
           />
-          {!credentialsConfigured && settings.envEnabled && (
-            <p className="-mt-2 text-xs text-[var(--color-text-muted)]">Configure primero la conexión de arriba.</p>
-          )}
+          {/* El motivo de la casilla deshabilitada va junto a ella, no en un aviso aparte antes del formulario. */}
+          {!settings.envEnabled ? (
+            <p className="-mt-2 text-xs text-[var(--color-text-muted)]">
+              Este servidor no archiva documentos: sólo producción lo habilita, para que un entorno de pruebas nunca escriba en el drive de la empresa.
+            </p>
+          ) : !credentialsConfigured ? (
+            <p className="-mt-2 text-xs text-[var(--color-text-muted)]">Configura primero la conexión con Cloudreve.</p>
+          ) : null}
 
           <Field
 
@@ -159,7 +170,7 @@ export function GeneratedDocumentsCard({ settings, credentialsConfigured, overvi
             htmlFor="gd-base-path"
             helper="Carpeta propia, fuera de la biblioteca de Documentación y de los respaldos. Se crea con el primer documento."
           >
-            <Input id="gd-base-path" name="basePath" type="text" defaultValue={settings.basePath} autoComplete="off" required />
+            <Input id="gd-base-path" name="basePath" type="text" defaultValue={settings.basePath} autoComplete="off" required aria-required="true" className="max-w-md" />
           </Field>
 
           <fieldset>
@@ -188,22 +199,23 @@ export function GeneratedDocumentsCard({ settings, credentialsConfigured, overvi
           </fieldset>
         </FieldGroup>
 
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+        {/* Guardar primero y probar después: la prueba usa la carpeta ya guardada. */}
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <SubmitButton label="Guardar cambios" loadingLabel="Guardando…" variant="primary" done={justSucceeded} />
           <Button type="button" variant="secondary" onClick={() => probe.run(testGeneratedArchiveFolderAction)} disabled={probe.pending}>
             {probe.pending ? "Probando…" : "Probar carpeta"}
           </Button>
-          <SubmitButton label="Guardar" loadingLabel="Guardando…" variant="primary" done={justSucceeded} />
         </div>
       </form>
 
       <div className="mt-8">
         <h3 className="text-h3 text-[var(--color-text)]">Cola de archivado</h3>
         <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-          {counts.uploaded} subidos · {counts.staged} por subir · {counts.pending} pendientes · {counts.failed} fallidos · {counts.superseded} reemplazados
+          {queueSummary(counts)}
         </p>
         {overview.attention.length === 0 ? (
           <p className="mt-3 text-sm text-[var(--color-text-muted)]">
-            No hay documentos pendientes ni fallidos. Los nuevos aparecen acá si algo impide subirlos.
+            No hay documentos pendientes ni fallidos. Si algo impide subir uno nuevo, aparecerá aquí.
           </p>
         ) : (
           <ul className="mt-3 divide-y divide-[var(--color-border)] rounded-xl border border-[var(--color-border)]">

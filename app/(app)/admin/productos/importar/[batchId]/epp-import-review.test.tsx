@@ -10,6 +10,9 @@ vi.mock("@/lib/toast", () => ({
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
+  // La revisión va en `DataTable`, que lee la URL para sus vistas guardadas.
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/admin/productos/importar/batch-1",
 }))
 
 vi.mock("../../actions", () => ({
@@ -55,8 +58,15 @@ function renderReview() {
   )
 }
 
+// `DataTable` dibuja la fila dos veces (tabla y tarjeta del teléfono): la primera es la de la tabla.
+function saveButton() {
+  const [first] = screen.getAllByRole("button", { name: "Guardar" })
+  if (!first) throw new Error("Sin botón «Guardar»")
+  return first
+}
+
 function saveRow() {
-  fireEvent.submit(screen.getByRole("button", { name: "Guardar" }).closest("form")!)
+  fireEvent.submit(saveButton().closest("form")!)
 }
 
 describe("EppImportReview · aviso al guardar una fila", () => {
@@ -67,8 +77,7 @@ describe("EppImportReview · aviso al guardar una fila", () => {
     saveRow()
 
     await waitFor(() => {
-      const button = screen.getByRole("button", { name: "Guardar" })
-      expect(button.querySelector("span[aria-hidden].opacity-100")).not.toBeNull()
+      expect(saveButton().querySelector("span[aria-hidden].opacity-100")).not.toBeNull()
     })
     expect(toast.success).not.toHaveBeenCalled()
   })
@@ -76,12 +85,12 @@ describe("EppImportReview · aviso al guardar una fila", () => {
   it("con un filtro que la fila deja de cumplir, la fila sale de la lista y avisa un toast", async () => {
     mockReviewEppImportRowAction.mockResolvedValue({ ok: true, message: "Fila revisada" })
     renderReview()
-    fireEvent.click(screen.getByRole("button", { name: "Revisar" }))
+    fireEvent.click(screen.getByRole("button", { name: /^Por revisar/ }))
 
     saveRow()
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Fila revisada"))
-    expect(screen.queryByRole("button", { name: "Guardar" })).toBeNull()
+    expect(screen.queryAllByRole("button", { name: "Guardar" })).toHaveLength(0)
   })
 })
 
