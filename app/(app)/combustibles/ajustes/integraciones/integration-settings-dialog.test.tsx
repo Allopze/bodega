@@ -92,7 +92,7 @@ describe("CopecSettingsDialog", () => {
     expect(within(dialog).getAllByText(/Guardado en la plataforma · vacío conserva el valor actual/, { selector: "p" })).toHaveLength(2)
     expect(within(dialog).getByLabelText("Borrar el valor guardado (Usuario)")).toBeEnabled()
     expect(within(dialog).getByLabelText("Borrar el valor guardado (Contraseña)")).toBeEnabled()
-    expect(within(dialog).getAllByText(/^Del servidor \(\.env\)\./, { selector: "p" })).toHaveLength(2)
+    expect(within(dialog).getAllByText(/^Definido en el servidor\./, { selector: "p" })).toHaveLength(2)
   })
 
   it("el interruptor parte encendido cuando nada lo apaga (el default de Copec)", () => {
@@ -117,7 +117,7 @@ describe("CopecSettingsDialog", () => {
     expect(within(dialog).getByLabelText("Usuario")).toBeDisabled()
     expect(within(dialog).getByLabelText("Contraseña")).toBeDisabled()
     expect(within(dialog).getByLabelText("RUT de la empresa")).toBeEnabled()
-    expect(within(dialog).getByRole("button", { name: "Guardar" })).toBeEnabled()
+    expect(within(dialog).getByRole("button", { name: "Guardar cambios" })).toBeEnabled()
   })
 
   it("«Restaurar la configuración del servidor» sólo existe si hay algo guardado", () => {
@@ -133,7 +133,7 @@ describe("CopecSettingsDialog", () => {
     render(<CopecSettingsDialog status={copecStatus} />)
     const dialog = open()
     fireEvent.change(within(dialog).getByLabelText("Contraseña"), { target: { value: "clave-nueva" } })
-    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar cambios" }))
 
     await waitFor(() => expect(mocks.saveCopec).toHaveBeenCalledTimes(1))
     const formData = mocks.saveCopec.mock.calls[0]![1] as FormData
@@ -148,7 +148,7 @@ describe("CopecSettingsDialog", () => {
   it("si el guardado falla deja el diálogo abierto y muestra el motivo", async () => {
     mocks.saveCopec.mockResolvedValue({ ok: false, message: "El RUT de la empresa tiene el dígito verificador incorrecto." })
     render(<CopecSettingsDialog status={copecStatus} />)
-    fireEvent.click(within(open()).getByRole("button", { name: "Guardar" }))
+    fireEvent.click(within(open()).getByRole("button", { name: "Guardar cambios" }))
 
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("El RUT de la empresa tiene el dígito verificador incorrecto."))
     expect(screen.getByRole("dialog")).toBeInTheDocument()
@@ -213,7 +213,7 @@ describe("VisionLinkSettingsDialog", () => {
     expect(toggle).toBeChecked()
 
     fireEvent.click(toggle)
-    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar cambios" }))
     await waitFor(() => expect(mocks.saveVisionLink).toHaveBeenCalledTimes(1))
     expect((mocks.saveVisionLink.mock.calls[0]![1] as FormData).get("syncEnabled")).toBe("")
   })

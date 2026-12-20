@@ -80,7 +80,10 @@ lays its cards out in a grid, two columns from `xl` (`grid gap-4 xl:grid-cols-2`
 and a numeric or short input keeps its own width (`w-32`/`max-w-xs`, as in
 Informe de flota) instead of stretching across the card. Capped at 896 px and
 centered, those pages left ~390 px empty on each side at 1920 px and stretched a
-two-digit field to 790 px.
+two-digit field to 790 px. A settings form closes with `SettingsFormFooter`
+(`components/admin/settings-form-footer.tsx`): «Descartar cambios» + «Guardar
+cambios», bottom right, same words on every page; never «Guardar parámetros»,
+«Guardar plazos» or «Restablecer».
 
 ```tsx
 import { PageContainer } from "@/components/ui/page-container"

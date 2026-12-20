@@ -9,7 +9,7 @@ describe("SecretSettingField", () => {
     render(<SecretSettingField id="t" name="token" label="Token" type="password" status={{ configured: true, source: "environment" }} />)
     const input = screen.getByLabelText("Token")
     expect(input).toHaveValue("")
-    expect(screen.getByText(/Del servidor \(\.env\) · vacío conserva/)).toBeInTheDocument()
+    expect(screen.getByText(/Definido en el servidor · vacío conserva/)).toBeInTheDocument()
   })
 
   it("ofrece borrar sólo lo guardado en la plataforma", () => {

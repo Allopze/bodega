@@ -10,6 +10,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogClose,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -71,6 +72,8 @@ export interface IntegrationSettingsDialogProps {
   syncLabel?: string
   /** Rótulo del botón que abre el diálogo; con dos integraciones en una misma barra, que diga cuál. */
   triggerLabel?: string
+  /** `primary` cuando «Configurar» es la única acción de la pantalla (Lector de letra). */
+  triggerVariant?: "primary" | "secondary"
   /** Cuándo corre y qué hace la actualización diaria. */
   syncDescription: string
   saveAction: (prev: ActionState, formData: FormData) => Promise<ActionState>
@@ -103,6 +106,7 @@ export function IntegrationSettingsDialog({
   clearAction,
   testAction,
   triggerLabel = "Configurar",
+  triggerVariant = "secondary",
   children,
 }: IntegrationSettingsDialogProps) {
   const router = useRouter()
@@ -159,10 +163,11 @@ export function IntegrationSettingsDialog({
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogTrigger asChild>
-          <Button type="button" variant="secondary" size="sm">{triggerLabel}</Button>
+          <Button type="button" variant={triggerVariant} size="sm">{triggerLabel}</Button>
         </DialogTrigger>
         <DialogContent>
-          <form action={formAction} className="space-y-4">
+          {/* `noValidate` (D2, revisión de admin 2026-12-19): los errores los da la acción, no el globo del navegador. */}
+          <form action={formAction} noValidate className="space-y-4">
             <DialogHeader>
               <DialogTitle>Configurar {providerName}</DialogTitle>
               <DialogDescription>{description}</DialogDescription>
@@ -206,17 +211,20 @@ export function IntegrationSettingsDialog({
             </div>
 
             <p className="text-xs text-[var(--color-text-subtle)]">
-              Lo que no se guarda aquí sigue saliendo del .env del servidor.
+              Lo que no se guarda aquí sigue saliendo de la configuración del servidor.
             </p>
 
             <DialogFooter>
               {hasStoredSettings && (
-                <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => handleConfirmOpenChange(true)}>
+                <Button type="button" variant="ghost" size="sm" className="mr-auto" disabled={busy} onClick={() => handleConfirmOpenChange(true)}>
                   Restaurar la configuración del servidor
                 </Button>
               )}
+              <DialogClose asChild>
+                <Button type="button" variant="secondary" size="sm" disabled={busy}>Cancelar</Button>
+              </DialogClose>
               <Button type="submit" size="sm" disabled={busy}>
-                {pending ? "Guardando…" : "Guardar"}
+                {pending ? "Guardando…" : "Guardar cambios"}
               </Button>
             </DialogFooter>
           </form>

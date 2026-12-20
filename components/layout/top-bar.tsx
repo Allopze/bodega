@@ -97,6 +97,9 @@ const OWN_SEARCH_PATTERNS = [
   // Administración: el detalle de una faena agrupa sus contratos y equipos en
   // tarjetas, sin tabla que la shell pueda filtrar. La lista `/admin/faenas` lo conserva.
   /^\/admin\/faenas\/[^/]+$/,
+  // Administración: las pantallas de ajustes son formularios; sus tablas chicas
+  // (tramos de Compras, vigencias de Impuestos) se leen enteras (revisión de admin 2026-12-19).
+  /^\/admin\/(parametros|parametros-operativos|configuracion|lector-letra)(\/|$)/,
   // Flota: la lista de vehículos busca en el servidor con su propio buscador
   // rotulado y la ficha no tiene lista. Conductores, Monitoreo GPS y Traslados
   // filtran en cliente con el input de la shell: estaban bajo el prefijo

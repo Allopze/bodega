@@ -49,17 +49,17 @@ export type ApprovalTierRequestType = (typeof APPROVAL_TIER_REQUEST_TYPES)[numbe
 export const APPROVAL_TIER_PERMISSION_OPTIONS: ReadonlyArray<{ value: string; label: string; description: string }> = [
   {
     value: "approvals:approve",
-    label: "Aprobar ítems (approvals:approve)",
+    label: "Aprobar ítems",
     description: "El permiso de la cola de aprobaciones: ítems EPP y «otro».",
   },
   {
     value: "repuestos:approve",
-    label: "Aprobar cotizaciones de repuestos (repuestos:approve)",
+    label: "Aprobar cotizaciones de repuestos",
     description: "Quien adjudica una cotización de repuestos, incluido aprobar sin cotización.",
   },
   {
     value: "servicios:approve",
-    label: "Aprobar cotizaciones de servicios (servicios:approve)",
+    label: "Aprobar cotizaciones de servicios",
     description: "Quien adjudica una cotización de servicios.",
   },
 ]

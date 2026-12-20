@@ -54,6 +54,12 @@ describe("KpiCard", () => {
     expect(value).not.toHaveClass("tabular-nums")
   })
 
+  it("`valueKind=\"text\"` sigue el tono: «Sin respaldo» en danger no se ve igual que «Al día»", () => {
+    render(<KpiCard {...base} value="Sin respaldo" valueKind="text" tone="danger" />)
+    expect(screen.getByText("Sin respaldo")).toHaveClass("text-[var(--color-danger-ink)]")
+    expect(screen.getByText("Sin respaldo")).not.toHaveClass("text-[var(--color-text-muted)]")
+  })
+
   it("por defecto (`valueKind` omitido) un string conserva el estilo de cifra", () => {
     render(<KpiCard {...base} value="Ninguno" />)
     expect(screen.getByText("Ninguno")).toHaveClass("font-mono", "text-2xl")

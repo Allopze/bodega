@@ -10,7 +10,7 @@ import type { SettingSource } from "@/lib/services/encrypted-settings"
 /** De dónde sale un valor, dicho para quien administra (no para quien programa). */
 export const SETTING_SOURCE_LABELS: Record<SettingSource, string> = {
   system_settings: "Guardado en la plataforma",
-  environment: "Del servidor (.env)",
+  environment: "Definido en el servidor",
   missing: "Sin configurar",
 }
 
@@ -104,7 +104,8 @@ export function SecretSettingField({
 export function SettingsKeyringCallout({ children }: { children?: React.ReactNode }) {
   return (
     <Callout tone="danger" role="alert" title="No hay llavero de cifrado en el servidor">
-      Sin <code>DTE_SETTINGS_KEYRING</code> no se puede guardar ninguna credencial.{children ? <> {children}</> : null}
+      Sin el llavero de cifrado del servidor no se puede guardar ninguna credencial; lo configura
+      quien administra el servidor.{children ? <> {children}</> : null}
     </Callout>
   )
 }
