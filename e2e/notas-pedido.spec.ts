@@ -298,7 +298,7 @@ test.describe("Notas de pedido de repuestos", () => {
     await expect(page.getByText("No se puede anular todavía")).toBeVisible()
     await comprar.click()
     await expect(page).toHaveURL(new RegExp(`/solicitudes/nueva\\?tipo=repuestos&np=${nota.id}$`))
-    await expect(textoVisible(page, `Solicitud desde la nota de pedido ${nota.code} de la OT ${folio}. Revisa las cantidades antes de enviar.`)).toBeVisible({ timeout: 30_000 })
+    await expect(textoVisible(page, `Solicitud desde la nota de pedido ${nota.code} de la ${folio}. Revisa las cantidades antes de enviar.`)).toBeVisible({ timeout: 30_000 })
     await expect(page.getByRole("combobox", { name: "Faena" })).toContainText("Biodiversa")
     await expect(page.getByRole("combobox", { name: "Equipo de flota" })).toHaveValue(new RegExp(esc(equipo.plate)))
     await expect(page.getByRole("combobox", { name: "Orden de trabajo" })).toContainText(folio)
@@ -329,7 +329,7 @@ test.describe("Notas de pedido de repuestos", () => {
     expect(nota.id, "depende del paso 2").not.toBe("")
     await actualizarCatalogoEnApp({ cambio: true })
     const sheet = await abrirOtEnApp()
-    await expect(filaRepuesto(sheet, REPUESTO.name)).toContainText("Llegó · 1 disponible")
+    await expect(filaRepuesto(sheet, REPUESTO.name)).toContainText(/Llegó 1 de 1.*Queda 1 disponible/)
     await expect(filaRepuesto(sheet, REPUESTO_LIBRE)).toContainText("Pedido")
     await expect(filaRepuesto(sheet, REPUESTO_LIBRE)).not.toContainText("Llegó")
 
@@ -444,7 +444,7 @@ test.describe("Notas de pedido de repuestos", () => {
     await actualizarCatalogoEnApp({ cambio: true })
     const sheet = await abrirOtEnApp()
     // Lo reservado sigue disponible para quien lo pida: la línea ya no figura como usada.
-    await expect(filaRepuesto(sheet, REPUESTO.name)).toContainText("Llegó · 1 disponible")
+    await expect(filaRepuesto(sheet, REPUESTO.name)).toContainText(/Llegó 1 de 1.*Queda 1 disponible/)
     await registrarCorrectiva({ descripcion: "QA_NP Se limpió el circuito, sin repuestos", usarBodega: false })
     const hoja = await abrirOtEnApp()
     await hoja.getByRole("button", { name: /^Registrar salida de taller/ }).click()

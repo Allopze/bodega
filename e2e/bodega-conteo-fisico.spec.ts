@@ -154,7 +154,8 @@ test.describe("Bodega — vistas, filtros y movimientos", () => {
     await firstQty.fill("7")
     await expect(page.getByText(/1 contado/)).toBeVisible()
     await page.getByRole("button", { name: "Guardar borrador" }).click()
-    await expect(page.getByText(/Borrador CON-\d{4}-\d{4} guardado/)).toBeVisible({ timeout: 15_000 })
+    // El éxito lo dice el check de «Guardar borrador» (la persona sigue en el conteo), no un toast (2ef2e7098).
+    await expect(page.getByRole("button", { name: /Guardar borrador/ }).getByText("Guardado", { exact: true })).toBeVisible({ timeout: 15_000 })
 
     // Reabrir: el conteo se retoma donde quedó en vez de empezar de nuevo.
     await page.reload()

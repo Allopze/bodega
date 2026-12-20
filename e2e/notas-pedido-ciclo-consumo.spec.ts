@@ -131,7 +131,7 @@ test.describe("Nota de pedido con OT · consumo sin stock", () => {
     await app.getByRole("button", { name: "Actualizar", exact: true }).click()
     expect([200, 304]).toContain((await respuesta).status())
     const hoja = await abrirOtEnApp()
-    await expect(hoja.getByRole("region", { name: "Repuestos", exact: true }).getByRole("listitem").filter({ hasText: REPUESTO_CONSUMO.name })).toContainText("Llegó · 1 disponible")
+    await expect(hoja.getByRole("region", { name: "Repuestos", exact: true }).getByRole("listitem").filter({ hasText: REPUESTO_CONSUMO.name })).toContainText(/Llegó 1 de 1.*Queda 1 disponible/)
 
     lectura = await registrarCorrectivaDesdeOt(app, {
       folio, equipoCode: equipo.code, lectura, descripcion: "QA_CONS Cambio de la bomba sin stock en bodega", usarBodega: true, repuesto: REPUESTO_CONSUMO.name,
