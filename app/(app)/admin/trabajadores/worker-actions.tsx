@@ -3,7 +3,9 @@
 import * as React from "react"
 import { Plus, UploadSimple } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
-import { ExportLink } from "@/components/ui/export-button"
+import { OverflowTrigger } from "@/components/ui/controls-bar"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { EXPORT_ICON } from "@/components/ui/export-button"
 import { CatalogImportPanel } from "@/components/admin/catalog-import-panel"
 import { WorkerForm } from "./worker-form"
 import { importWorkersFromXlsx } from "./actions"
@@ -18,10 +20,22 @@ export function WorkerActions({ worksites, sizeFamilies, positions }: { worksite
 
   return (
     <>
-      <ExportLink href="/api/admin/catalogos/export?tipo=trabajadores" />
-      <Button size="sm" variant="secondary" onClick={() => setImportOpen(true)}>
-        <UploadSimple size={14} />Importar Excel
-      </Button>
+      {/* Encabezado lleno (Fase 0): con tres acciones, el primario queda a la vista y Exportar e Importar van al menú «Más acciones». */}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <OverflowTrigger />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem asChild>
+            <a href="/api/admin/catalogos/export?tipo=trabajadores" download>
+              <EXPORT_ICON size={16} className="mr-2" />Exportar Excel
+            </a>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setImportOpen(true)}>
+            <UploadSimple size={16} className="mr-2" />Importar Excel
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <Button size="sm" onClick={() => setFormOpen(true)}>
         <Plus size={14} />Nuevo trabajador
       </Button>
@@ -40,9 +54,9 @@ export function WorkerActions({ worksites, sizeFamilies, positions }: { worksite
         open={importOpen}
         onClose={() => setImportOpen(false)}
         title="Importar trabajadores desde Excel"
-        description="Importa trabajadores exportados desde el catálogo. La columna ID determina si se crea o actualiza."
+        description="Sube un Excel con los trabajadores. Si una fila trae el ID de un trabajador que ya existe, lo actualiza; si no, crea uno nuevo."
         action={importWorkersFromXlsx}
-        helperText="Usa el botón Exportar Excel para obtener la plantilla con los datos actuales."
+        helperText="Para tener la plantilla con los datos actuales, usa «Exportar Excel» en el menú «Más acciones» de esta página."
       />
     </>
   )

@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { SubmitButton } from "@/components/ui/submit-button"
 import { useActionStateToast } from "@/lib/hooks/use-action-watchers"
 import { INITIAL_STATE } from "@/lib/form-state"
+import { countOf } from "@/lib/utils"
 import { mergeWorkerPositionsAction } from "./actions"
 import type { WorkerPositionCatalogRow } from "./types"
 
@@ -42,7 +43,7 @@ export function MergeDialog({
             <div>
               <SheetTitle>Fusionar {position.name}</SheetTitle>
               <SheetDescription>
-                Sus {position.workerCount} trabajador(es) pasan al cargo que elijas. {position.name} queda
+                {position.workerCount === 1 ? "Su" : "Sus"} {countOf(position.workerCount, "trabajador")} {position.workerCount === 1 ? "pasa" : "pasan"} al cargo que elijas. {position.name} queda
                 inactivo y su nombre se registra como alias, para que las próximas importaciones lo reconozcan.
               </SheetDescription>
             </div>
@@ -59,7 +60,7 @@ export function MergeDialog({
                 <SelectContent>
                   {candidates.map((item) => (
                     <SelectItem key={item.id} value={item.id}>
-                      {item.name} ({item.code}) · {item.workerCount} trabajador(es)
+                      {item.name} ({item.code}) · {countOf(item.workerCount, "trabajador")}
                     </SelectItem>
                   ))}
                 </SelectContent>

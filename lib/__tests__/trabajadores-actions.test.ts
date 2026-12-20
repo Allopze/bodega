@@ -92,6 +92,7 @@ function makeFormData(fields: Record<string, string> = {}): FormData {
   fd.set("firstName", "Juan")
   fd.set("lastName", "Pérez")
   fd.set("worksiteId", "ws-1")
+  fd.set("positionId", "worker-position-operador")
   fd.set("isActive", "on")
   for (const [k, v] of Object.entries(fields)) {
     if (v === "") fd.delete(k)
@@ -154,6 +155,50 @@ describe("createWorker", () => {
     const res = await createWorker(prevState, makeFormData())
     expect(res.ok).toBe(true)
     expect(res.message).toContain("creado")
+  })
+})
+
+describe("cargo obligatorio (sin «Sin clasificar» por defecto)", () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    setupDbMocks()
+    mockCanAccessWorksite.mockReturnValue(true)
+  })
+
+  it("crear sin elegir cargo no cae en «Sin clasificar»: pide el cargo bajo su campo y no escribe nada", async () => {
+    mockRequirePermission.mockResolvedValueOnce(makeSession())
+    const res = await createWorker(prevState, makeFormData({ positionId: "" }))
+
+    expect(res.ok).toBe(false)
+    expect(res.fieldErrors?.positionId).toEqual(["Selecciona un cargo"])
+    expect(mockResolveWorkerPosition).not.toHaveBeenCalled()
+    expect(mockInsertWorker).not.toHaveBeenCalled()
+  })
+
+  it("junta el cargo con los demás errores del formulario, todos a la vez", async () => {
+    mockRequirePermission.mockResolvedValueOnce(makeSession())
+    const res = await createWorker(prevState, makeFormData({ positionId: "", firstName: "", worksiteId: "" }))
+
+    expect(res.ok).toBe(false)
+    expect(Object.keys(res.fieldErrors ?? {}).sort()).toEqual(["firstName", "positionId", "worksiteId"])
+  })
+
+  it("elegir «Sin clasificar» a propósito sí se acepta", async () => {
+    mockRequirePermission.mockResolvedValueOnce(makeSession())
+    mockFindFirstWorker.mockResolvedValueOnce(null)
+    const res = await createWorker(prevState, makeFormData({ positionId: "worker-position-unclassified" }))
+
+    expect(res.ok).toBe(true)
+    expect(mockResolveWorkerPosition).toHaveBeenCalledWith(expect.objectContaining({ id: "worker-position-unclassified" }), {}, expect.anything())
+  })
+
+  it("editar sin cargo también lo pide, en vez de reasignar «Sin clasificar» en silencio", async () => {
+    mockRequirePermission.mockResolvedValueOnce(makeSession())
+    const res = await updateWorker(prevState, makeFormData({ id: "w-1", positionId: "" }))
+
+    expect(res.ok).toBe(false)
+    expect(res.fieldErrors?.positionId).toEqual(["Selecciona un cargo"])
+    expect(mockUpdateWorkerFields).not.toHaveBeenCalled()
   })
 })
 

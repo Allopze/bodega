@@ -50,7 +50,7 @@ export const ADMIN_AREAS: AreaNode[] = [
     iconName: "GearSix",
     order:    20,
     items: [
-      { label: "Configuración",              href: "/admin/configuracion",           iconName: "GearSix",     permissions: ["admin:config"] },
+      { label: "Configuración del sistema",  href: "/admin/configuracion",           iconName: "GearSix",     permissions: ["admin:config"] },
       { label: "Parámetros operativos",      href: "/admin/parametros-operativos",   iconName: "GearSix",     permissions: ["admin:ops_settings"] },
       { label: "Módulos del sistema",        href: "/admin/modulos",                 iconName: "ToggleLeft",  permissions: ["admin:module_management"] },
       { label: "Respaldos",                  href: "/admin/backups",                 iconName: "HardDrives",  permissions: ["admin:backups"] },
@@ -65,15 +65,15 @@ export const ADMIN_AREAS: AreaNode[] = [
     iconName: "GearSix",
     order:    25,
     items: [
-      { label: "Impuestos (IVA/IEC)",       href: "/admin/parametros/impuestos",  iconName: "Receipt",       permissions: ["admin:config"] },
+      { label: "Impuestos",                 href: "/admin/parametros/impuestos",  iconName: "Receipt",       permissions: ["admin:config"] },
       { label: "Compras y aprobaciones",    href: "/admin/parametros/compras",    iconName: "ShoppingCart",  permissions: ["admin:ops_settings"] },
       { label: "Días de aviso",             href: "/admin/parametros/alertas",    iconName: "EnvelopeSimple", permissions: ["admin:ops_settings"] },
       { label: "Mantención",                href: "/admin/parametros/mantencion", iconName: "Wrench",        permissions: ["admin:ops_settings"] },
       { label: "Informe de flota",          href: "/admin/parametros/flota",      iconName: "Truck",         permissions: ["admin:ops_settings"] },
-      { label: "Prevención (CAPA)",         href: "/admin/parametros/prevencion", iconName: "ShieldCheck",   permissions: ["admin:ops_settings"] },
-      { label: "TI (SLA y avisos)",         href: "/admin/parametros/ti",         iconName: "Laptop",        permissions: ["admin:ops_settings"] },
+      { label: "Prevención",                href: "/admin/parametros/prevencion", iconName: "ShieldCheck",   permissions: ["admin:ops_settings"] },
+      { label: "TI",                        href: "/admin/parametros/ti",         iconName: "Laptop",        permissions: ["admin:ops_settings"] },
       { label: "Analítica",                 href: "/admin/parametros/analitica",  iconName: "ChartBar",      permissions: ["admin:ops_settings"] },
-      { label: "Bodega y entregas",         href: "/admin/parametros/bodega",     iconName: "Package",       permissions: ["admin:ops_settings"] },
+      { label: "Bodega",                    href: "/admin/parametros/bodega",     iconName: "Package",       permissions: ["admin:ops_settings"] },
     ],
   },
   {
@@ -83,6 +83,8 @@ export const ADMIN_AREAS: AreaNode[] = [
     order:    30,
     items: [
       { label: "Usuarios",     href: "/admin/usuarios",     iconName: "Users",       permissions: ["admin:users"] },
+      // D6 (revisión de Administración, 2026-12-19): la pantalla ya existía y exigía `admin:users`, pero no tenía entrada en el menú.
+      { label: "Suplencias",   href: "/admin/suplencias",   iconName: "UserCirclePlus", permissions: ["admin:users"] },
       { label: "Faenas",       href: "/admin/faenas",       iconName: "MapPin",      permissions: ["admin:worksites"] },
       { label: "Trabajadores", href: "/admin/trabajadores", iconName: "UserCircle",  permissions: ["admin:workers"] },
       { label: "Roles",        href: "/admin/roles",        iconName: "ShieldCheck", permissions: ["admin:roles"] },
@@ -97,7 +99,7 @@ export const ADMIN_AREAS: AreaNode[] = [
       { label: "Notificaciones",       href: "/admin/notificaciones", iconName: "EnvelopeSimple", permissions: ["admin:notifications"] },
       { label: "Sincronización DTE",   href: "/admin/dte",            iconName: "Receipt",        permissions: ["admin:dte_sync"] },
       { label: "Sincronización Talana", href: "/admin/talana",       iconName: "ArrowsClockwise", permissions: ["admin:workers_hr"] },
-      { label: "Correo SMTP",          href: "/admin/correo-smtp",    iconName: "EnvelopeSimple", permissions: ["admin:smtp"] },
+      { label: "Correo",               href: "/admin/correo-smtp",    iconName: "EnvelopeSimple", permissions: ["admin:smtp"] },
       // Quién lee la letra de los Reportes de turno (2026-12-18: antes era un botón de esa cola).
       { label: "Lector de letra",      href: "/admin/lector-letra",   iconName: "ClipboardText",  permissions: ["admin:config"] },
       { label: "Plantillas de correo", href: "/admin/plantillas",     iconName: "FileText",       permissions: ["admin:email_templates"] },

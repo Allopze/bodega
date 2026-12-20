@@ -12,6 +12,12 @@ const mockRecordAudit = vi.hoisted(() => vi.fn())
 const mockAssertPermissionsExist = vi.hoisted(() => vi.fn())
 const mockCreateRoleWithPermissions = vi.hoisted(() => vi.fn())
 const mockUpdateRoleWithPermissions = vi.hoisted(() => vi.fn())
+const RoleIdentifierInUseError = vi.hoisted(() => class RoleIdentifierInUseError extends Error {
+  constructor(reason: string) {
+    super(`El identificador no se puede cambiar. ${reason}`)
+    this.name = "RoleIdentifierInUseError"
+  }
+})
 
 vi.mock("@/lib/auth/can", () => ({
   requirePermission: mockRequirePermission,
@@ -30,6 +36,7 @@ vi.mock("@/lib/audit", () => ({
 }))
 vi.mock("@/lib/services/admin-roles", () => ({
   PROTECTED_ROLE_SLUGS: new Set(["administrador"]),
+  RoleIdentifierInUseError,
   assertPermissionsExist: mockAssertPermissionsExist,
   createRoleWithPermissions: mockCreateRoleWithPermissions,
   updateRoleWithPermissions: mockUpdateRoleWithPermissions,
@@ -100,11 +107,45 @@ describe("saveRoleAction", () => {
     expect(res.message).toContain("Sin permisos")
   })
 
-  it("rejects a missing role name", async () => {
+  it("rejects a missing label, and says so under the label field", async () => {
     mockRequirePermission.mockResolvedValueOnce(makeSession())
-    const res = await saveRoleAction(prevState, makeRoleFormData({ name: "" }))
+    const res = await saveRoleAction(prevState, makeRoleFormData({ label: "" }))
     expect(res.ok).toBe(false)
-    expect(res.fieldErrors?.name).toBeDefined()
+    expect(res.fieldErrors).toEqual({ label: ["Completa este campo"] })
+    expect(mockCreateRoleWithPermissions).not.toHaveBeenCalled()
+  })
+
+  it("derives the identifier from the label when the identifier is left blank", async () => {
+    mockRequirePermission.mockResolvedValueOnce(makeSession())
+    const res = await saveRoleAction(prevState, makeRoleFormData({ name: "", label: "Jefe de bodega" }))
+    expect(res.ok).toBe(true)
+    expect(mockCreateRoleWithPermissions).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Jefe de bodega", label: "Jefe de bodega" }),
+      expect.anything(),
+    )
+  })
+
+  it("reports every bad field at once", async () => {
+    mockRequirePermission.mockResolvedValueOnce(makeSession())
+    const res = await saveRoleAction(prevState, makeRoleFormData({ name: "!!!", label: "x".repeat(81) }))
+    expect(res.ok).toBe(false)
+    expect(res.fieldErrors).toEqual({
+      label: ["Máximo 80 caracteres"],
+      name: ["Usa al menos una letra o un número"],
+    })
+  })
+
+  it("D4: an in-use identifier that the service refuses to change comes back under the identifier field", async () => {
+    mockRequirePermission.mockResolvedValueOnce(makeSession())
+    mockSelectRole.mockResolvedValueOnce([{ id: "role-1", name: "jefe_bodega", label: "Jefe de bodega", isGlobal: true }])
+    mockUpdateRoleWithPermissions.mockRejectedValueOnce(new RoleIdentifierInUseError("Lo usan 3 usuarios."))
+
+    const res = await saveRoleAction(prevState, makeRoleFormData({ id: "role-1", name: "otro_identificador" }))
+
+    expect(res.ok).toBe(false)
+    expect(res.message).toBeUndefined()
+    expect(res.fieldErrors?.name?.[0]).toBe("El identificador no se puede cambiar. Lo usan 3 usuarios.")
+    expect(mockRecordAudit).not.toHaveBeenCalled()
   })
 
   it("creates a non-global role with its permissions and audits the create", async () => {

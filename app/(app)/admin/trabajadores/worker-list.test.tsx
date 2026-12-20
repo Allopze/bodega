@@ -130,6 +130,22 @@ describe("WorkerList — vistas", () => {
     expect(table().queryByText("Ana Prueba")).not.toBeNull()
   })
 
+  it("quien está en «Sin cargo» se lee «Sin clasificar», con el texto antiguo como pista, no como si tuviera cargo", () => {
+    const workers = [
+      // Sin cargo del catálogo pero con el texto libre de antes: la pestaña lo cuenta como «Sin cargo».
+      { ...worker("w-1", "Ana", true, { unclassified: true }), position: "Operario" },
+      worker("w-2", "Beto", true, { unclassified: true }),
+    ]
+    renderList(workers, "vista=sin-cargo")
+
+    const ana = table().getByRole("row", { name: /Ana Prueba/ })
+    expect(within(ana).getByText("Sin clasificar")).toBeTruthy()
+    expect(within(ana).getByText("Texto anterior: Operario")).toBeTruthy()
+    const beto = table().getByRole("row", { name: /Beto Prueba/ })
+    expect(within(beto).getByText("Sin clasificar")).toBeTruthy()
+    expect(within(beto).queryByText(/Texto anterior/)).toBeNull()
+  })
+
   it("marca el cargo pendiente de revisión sin ocultar su nombre", () => {
     const workers = [
       worker("w-1", "Ana", true, { position: { name: "Operador", needsReview: true } }),

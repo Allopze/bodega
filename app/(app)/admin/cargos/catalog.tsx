@@ -13,6 +13,7 @@ import type { WorkerCapabilityCatalogRow, WorkerPositionCatalogRow } from "./typ
 import { Badge } from "@/components/ui/badge"
 import { MetaBadge } from "@/components/states/state-badge"
 import { DataTable } from "@/components/ui/data-table"
+import { PageHeader } from "@/components/ui/page-header"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
@@ -20,6 +21,7 @@ import { RowActions, type RowAction } from "@/components/ui/row-actions"
 import { useActionStateToast } from "@/lib/hooks/use-action-watchers"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { INITIAL_STATE } from "@/lib/form-state"
+import { countOf } from "@/lib/utils"
 import {
   DRIVER_LICENSE_CLASS_INFO,
   formatLicenseClassList,
@@ -38,14 +40,14 @@ const POSITION_COLUMNS = [
   { key: "name", label: "Cargo", sortable: true },
   { key: "workerCount", label: "Trabajadores", sortable: true, width: "w-28" },
   { key: "capabilitySearch", label: "Capacidades y licencia", sortable: false },
-  { key: "status", label: "Estado", sortable: false, width: "w-36" },
+  { key: "status", label: "Estado", sortable: false, width: "w-28" },
   { key: "actions", label: "", sortable: false, width: "w-24" },
 ]
 
 const CAPABILITY_COLUMNS = [
   { key: "name", label: "Capacidad", sortable: true },
   { key: "positionCount", label: "Cargos", sortable: true, width: "w-24" },
-  { key: "overrideCount", label: "Excepciones", sortable: true, width: "w-28" },
+  { key: "overrideCount", label: "Excepciones", sortable: true, width: "w-32" },
   { key: "isActive", label: "Estado", sortable: true, width: "w-24" },
   { key: "actions", label: "", sortable: false, width: "w-24" },
 ]
@@ -99,6 +101,8 @@ export function WorkerPositionCatalog({ positions, capabilities }: { positions: 
   // El alta también vive en la cabecera; desde el catálogo vacío hace falta una
   // salida propia, porque ahí es donde el usuario descubre que no hay nada.
   const [creating, setCreating] = useState<"position" | "capability" | null>(null)
+  // La pestaña activa decide qué crea el botón del encabezado: «Nuevo cargo» o «Nueva capacidad».
+  const [tab, setTab] = useState<"positions" | "capabilities">("positions")
   const [reviewState, reviewAction] = useFormAction(reviewWorkerPositionAction, { initialState: INITIAL_STATE })
   // Activar/desactivar se elige en el menú de la fila (TB4): es un handler
   // imperativo, no el envío de un `<form>`, así que va con `useOperation`.
@@ -195,7 +199,7 @@ export function WorkerPositionCatalog({ positions, capabilities }: { positions: 
           <div className="min-w-0"><h2 className="truncate text-sm font-semibold text-[var(--color-text)]">{position.name}</h2><p className="font-mono text-xs text-[var(--color-text-subtle)]">{position.code}</p></div>
           {position.needsReview && <Badge variant="warning" size="sm">Por revisar</Badge>}
         </div>
-        <p className="mt-3 text-xs text-[var(--color-text-muted)]">{position.workerCount} trabajador(es)</p>
+        <p className="mt-3 text-xs text-[var(--color-text-muted)]">{countOf(position.workerCount, "trabajador")}</p>
         <div className="mt-2 flex flex-wrap items-center gap-1">
           {position.capabilities.map((capability) => <Badge key={capability.id} variant="info" size="sm">{capability.name}</Badge>)}
           <LicenseClassTags classes={position.requiredLicenseClasses} />
@@ -246,7 +250,7 @@ export function WorkerPositionCatalog({ positions, capabilities }: { positions: 
     return (
       <article className="rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-card)]">
         <div className="flex items-start justify-between gap-3"><div><h2 className="text-sm font-semibold text-[var(--color-text)]">{capability.name}</h2><p className="font-mono text-xs text-[var(--color-text-subtle)]">{capability.code}</p></div><MetaBadge meta={catalogStateMeta(capability.isActive, { on: "Activa", off: "Inactiva" })} size="sm" /></div>
-        <p className="mt-3 text-xs text-[var(--color-text-muted)]">{capability.positionCount} cargo(s) · {capability.overrideCount} excepción(es)</p>
+        <p className="mt-3 text-xs text-[var(--color-text-muted)]">{countOf(capability.positionCount, "cargo")} · {countOf(capability.overrideCount, "excepción", "excepciones")}</p>
         <div className="mt-3 border-t border-[var(--color-border)] pt-2">{capabilityActions(capability)}</div>
       </article>
     )
@@ -254,7 +258,19 @@ export function WorkerPositionCatalog({ positions, capabilities }: { positions: 
 
   return (
     <>
-      <Tabs defaultValue="positions">
+      <PageHeader
+        title="Cargos y capacidades"
+        description="Normaliza los cargos de la dotación y define qué capacidades heredan sus trabajadores."
+        breadcrumb={[
+          { label: "Inicio", href: "/dashboard" },
+          { label: "Administración", href: "/admin" },
+          { label: "Cargos y capacidades" },
+        ]}
+        actions={tab === "positions"
+          ? <Button size="sm" onClick={() => setCreating("position")}><Plus size={14} />Nuevo cargo</Button>
+          : <Button size="sm" onClick={() => setCreating("capability")}><Plus size={14} />Nueva capacidad</Button>}
+      />
+      <Tabs value={tab} onValueChange={(next) => setTab(next === "capabilities" ? "capabilities" : "positions")}>
         <TabsList className="mb-3">
           <TabsTrigger value="positions">Cargos <span className="ml-1.5 text-xs text-[var(--color-text-subtle)]">{positions.length}</span></TabsTrigger>
           <TabsTrigger value="capabilities">Capacidades <span className="ml-1.5 text-xs text-[var(--color-text-subtle)]">{capabilities.length}</span></TabsTrigger>
@@ -263,6 +279,9 @@ export function WorkerPositionCatalog({ positions, capabilities }: { positions: 
           <DataTable caption="Catálogo de cargos" columns={POSITION_COLUMNS} rows={positionRows} searchKeys={["name", "code", "capabilitySearch", "status"]} pageSize={25} emptyTitle="Sin cargos" emptyDescription="Crea el primer cargo para asignarlo a los trabajadores." emptyAction={<Button size="sm" onClick={() => setCreating("position")}><Plus size={14} />Nuevo cargo</Button>} renderRow={renderPositionRow} renderMobileCard={renderPositionCard} />
         </TabsContent>
         <TabsContent value="capabilities">
+          <p className="mb-3 text-xs text-[var(--color-text-muted)]">
+            Las excepciones son personas a las que se les agregó o quitó la capacidad aparte de la que hereda su cargo.
+          </p>
           <DataTable caption="Catálogo de capacidades" columns={CAPABILITY_COLUMNS} rows={capabilities} searchKeys={["name", "code", "description"]} pageSize={25} emptyTitle="Sin capacidades" emptyDescription="Crea una capacidad para clasificar las funciones de los cargos." emptyAction={<Button size="sm" onClick={() => setCreating("capability")}><Plus size={14} />Nueva capacidad</Button>} renderRow={renderCapabilityRow} renderMobileCard={renderCapabilityCard} />
         </TabsContent>
       </Tabs>

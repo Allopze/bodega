@@ -1,19 +1,22 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { UserForm } from "./user-form"
 import { INITIAL_STATE } from "@/lib/form-state"
 
 // El formulario navega con `useHighlightSaved` (router.replace) al guardar; aquí no hay App Router montado.
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn() }) }))
-vi.mock("./actions/create", () => ({
-  createUser: vi.fn(async () => INITIAL_STATE),
-}))
+const createUser = vi.hoisted(() => vi.fn())
+vi.mock("./actions/create", () => ({ createUser }))
 
 vi.mock("./actions/update", () => ({
   updateUser: vi.fn(async () => INITIAL_STATE),
 }))
 
+beforeEach(() => {
+  createUser.mockReset()
+  createUser.mockImplementation(async () => INITIAL_STATE)
+})
 afterEach(() => cleanup())
 
 const roles = [
@@ -140,7 +143,7 @@ describe("UserForm permissions layout", () => {
     expect(within(permissionsRegion).queryByText("reports:view")).not.toBeInTheDocument()
   })
 
-  it("blocks submission with a clear cause until the access definition is valid", () => {
+  it("deja «Crear usuario» habilitado y, al enviar con datos faltantes, dice todo lo que falta sin llamar al servidor", async () => {
     render(
       <UserForm
         open
@@ -153,15 +156,36 @@ describe("UserForm permissions layout", () => {
     )
 
     const submit = screen.getByRole("button", { name: "Crear usuario" })
-    expect(screen.getByRole("alert")).toHaveTextContent("Selecciona al menos un rol")
-    expect(submit).toBeDisabled()
-
-    fireEvent.click(screen.getByRole("button", { name: "Administrador" }))
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    // Antes de intentar enviar no hay avisos y el botón está habilitado: nunca queda mudo y apagado.
     expect(submit).toBeEnabled()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+
+    fireEvent.click(submit)
+
+    // Correo y rol faltan: los dos avisos a la vez, cada uno bajo su campo.
+    expect(await screen.findByText("Completa este campo")).toBeInTheDocument()
+    expect(screen.getAllByText("Selecciona al menos un rol").length).toBeGreaterThan(0)
+    expect(createUser).not.toHaveBeenCalled()
+
+    // Cada aviso se va al corregir su causa.
+    fireEvent.click(screen.getByRole("button", { name: "Administrador" }))
+    expect(screen.queryByText("Selecciona al menos un rol")).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText(/Correo electrónico/), { target: { value: "ana@chome.cl" } })
+    expect(screen.queryByText("Completa este campo")).not.toBeInTheDocument()
   })
 
-  it("requires a worksite before enabling a worksite-scoped role", () => {
+  it("un correo mal escrito se marca bajo su campo", async () => {
+    render(<UserForm open onClose={vi.fn()} editUser={null} allRoles={roles} allPermissions={permissions} allWorksites={[]} />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Administrador" }))
+    fireEvent.change(screen.getByLabelText(/Correo electrónico/), { target: { value: "no-es-un-correo" } })
+    fireEvent.click(screen.getByRole("button", { name: "Crear usuario" }))
+
+    expect(await screen.findByText("Escribe un correo válido")).toBeInTheDocument()
+    expect(createUser).not.toHaveBeenCalled()
+  })
+
+  it("un rol acotado a una faena exige elegir una antes de enviar, y lo dice al enviar", async () => {
     render(
       <UserForm
         open
@@ -176,13 +200,55 @@ describe("UserForm permissions layout", () => {
       />,
     )
 
-    const submit = screen.getByRole("button", { name: "Crear usuario" })
+    fireEvent.change(screen.getByLabelText(/Correo electrónico/), { target: { value: "ana@chome.cl" } })
     fireEvent.click(screen.getByRole("button", { name: "Prevencionista de faena" }))
-    expect(screen.getByRole("alert")).toHaveTextContent("Prevencionista de faena requiere al menos una faena")
-    expect(submit).toBeDisabled()
+    const submit = screen.getByRole("button", { name: "Crear usuario" })
+    expect(submit).toBeEnabled()
+    fireEvent.click(submit)
+
+    expect((await screen.findAllByText(/Prevencionista de faena requiere al menos una faena/)).length).toBeGreaterThan(0)
+    expect(createUser).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Seleccionar Faena Norte (FN-01)" }))
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-    expect(submit).toBeEnabled()
+    expect(screen.queryByText(/requiere al menos una faena/)).not.toBeInTheDocument()
+  })
+
+  it("pide nombre y correo antes que los roles, y los roles en columnas con el nombre completo", () => {
+    render(<UserForm open onClose={vi.fn()} editUser={null} allRoles={roles} allPermissions={permissions} allWorksites={[]} />)
+
+    const email = screen.getByLabelText(/Correo electrónico/)
+    const firstRole = screen.getByRole("button", { name: "Administrador" })
+    expect(email.compareDocumentPosition(firstRole) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    const grid = firstRole.parentElement!
+    expect(grid.className).toContain("sm:grid-cols-3")
+    // Sin `truncate`: el nombre del rol baja de línea en vez de cortarse con «…».
+    expect(within(firstRole).getByText("Administrador").className).not.toContain("truncate")
+  })
+
+  it("no repite el código de la faena cuando es el mismo nombre", () => {
+    render(
+      <UserForm
+        open
+        onClose={vi.fn()}
+        editUser={null}
+        allRoles={roles}
+        allPermissions={permissions}
+        allWorksites={[
+          { id: "ws-1", name: "Biodiversa", code: "BIODIVERSA" },
+          { id: "ws-2", name: "Faena Norte", code: "FN-01" },
+        ]}
+      />,
+    )
+
+    expect(screen.queryByText("BIODIVERSA")).not.toBeInTheDocument()
+    expect(screen.getByText("FN-01")).toBeInTheDocument()
+  })
+
+  it("al editar, el título es «Editar usuario» y el subtítulo identifica al registro", () => {
+    render(<UserForm open onClose={vi.fn()} editUser={editUser} allRoles={roles} allPermissions={permissions} allWorksites={[]} />)
+
+    expect(screen.getByRole("dialog", { name: "Editar usuario" })).toBeInTheDocument()
+    expect(screen.getByText("Alejandro Lopez Zelaya · allopze@gmail.com")).toBeInTheDocument()
   })
 })

@@ -13,7 +13,9 @@ import {
   userSelectionReducer,
   getUserSelection,
   groupPermissions,
-  getAccessIssue,
+  getAccessErrors,
+  validateEmailField,
+  type AccessErrors,
   type UserForEdit,
   type Permission,
   type Role,
@@ -23,6 +25,8 @@ import {
 } from "./user-form.helpers"
 
 export interface UseUserFormProps {
+  /** Si la hoja está abierta: al cerrarse se olvidan los avisos de un envío fallido. */
+  open?: boolean
   editUser?: UserForEdit | null
   onClose: () => void
   allRoles: Role[]
@@ -46,7 +50,10 @@ export interface UseUserFormReturn {
   groupedPermissions: ReturnType<typeof groupPermissions>
   directPermissionLabel: string
   activeModules: string[]
-  accessIssue?: string
+  /** Lo que falta, visible sólo después de intentar enviar: el botón nunca queda mudo. */
+  clientErrors: AccessErrors & { name?: string }
+  handleSubmit: (event: React.FormEvent<HTMLFormElement>) => void
+  clearFieldError: (field: "email" | "name") => void
   toggleRole: (id: string) => void
   togglePermission: (id: string) => void
   toggleAllInModule: (group: { module: string; permissions: Permission[] }) => void
@@ -58,7 +65,7 @@ export interface UseUserFormReturn {
   handleOpenChange: (v: boolean) => void
 }
 
-export function useUserForm({ editUser, onClose, allRoles, allPermissions, allWorkers, allWorksites: _allWorksites }: UseUserFormProps): UseUserFormReturn {
+export function useUserForm({ open = true, editUser, onClose, allRoles, allPermissions, allWorkers, allWorksites: _allWorksites }: UseUserFormProps): UseUserFormReturn {
   const isEdit = !!editUser
   const highlight = useHighlightSaved()
 
@@ -66,6 +73,18 @@ export function useUserForm({ editUser, onClose, allRoles, allPermissions, allWo
   const [state, formAction] = useActionState<ActionState, FormData>(action, INITIAL_STATE)
   const lastSeenStateRef = React.useRef<ActionState>(INITIAL_STATE)
   const [pending, setPending] = React.useState<PendingInvite | null>(null)
+  // El botón de enviar nunca se deshabilita: al enviar con algo pendiente se valida y se dice qué falta.
+  const [submitAttempted, setSubmitAttempted] = React.useState(false)
+  const [fieldChecks, setFieldChecks] = React.useState<{ email?: string; name?: string }>({})
+  // Al cerrar la hoja se olvidan los avisos de un envío fallido (se ajusta durante el render, sin efecto).
+  const [wasOpen, setWasOpen] = React.useState(open)
+  if (wasOpen !== open) {
+    setWasOpen(open)
+    if (!open) {
+      setSubmitAttempted(false)
+      setFieldChecks({})
+    }
+  }
 
   const [selection, updateSelection] = useReducer(
     userSelectionReducer,
@@ -80,7 +99,11 @@ export function useUserForm({ editUser, onClose, allRoles, allPermissions, allWo
       toast.success(state.message ?? (isEdit ? "Usuario actualizado" : "Usuario creado"))
       // La instancia de alta sigue montada: el próximo usuario parte sin los
       // roles ni los permisos del anterior.
-      if (!isEdit) updateSelection({ type: "reset", user: null })
+      if (!isEdit) {
+        updateSelection({ type: "reset", user: null })
+        setSubmitAttempted(false)
+        setFieldChecks({})
+      }
       const data = state.data as { email?: string; inviteUrl?: string } | undefined
       if (!isEdit && data?.inviteUrl) {
         setPending({ email: data.email ?? "", inviteUrl: data.inviteUrl })
@@ -98,6 +121,24 @@ export function useUserForm({ editUser, onClose, allRoles, allPermissions, allWo
   useEffect(() => {
     updateSelection({ type: "reset", user: editUser })
   }, [editUser?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    const data = new FormData(event.currentTarget)
+    const email = validateEmailField(String(data.get("email") ?? ""))
+    // Al editar el nombre es obligatorio (el servidor pide 2 caracteres); al crear se deduce del correo.
+    const name = isEdit && String(data.get("name") ?? "").trim().length < 2
+      ? "Escribe el nombre completo"
+      : undefined
+    const access = getAccessErrors(allRoles, selection.selectedRoles, selection.selectedWsIds)
+    setSubmitAttempted(true)
+    setFieldChecks({ email, name })
+    if (email || name || access.roleIds || access.worksiteAssignments) event.preventDefault()
+  }
+
+  function clearFieldError(field: "email" | "name") {
+    setFieldChecks((previous) => (previous[field] ? { ...previous, [field]: undefined } : previous))
+  }
 
   function toggleRole(id: string) {
     updateSelection({ type: "toggle-role", id })
@@ -161,10 +202,11 @@ export function useUserForm({ editUser, onClose, allRoles, allPermissions, allWo
     }
     return [...modules]
   }, [allPermissions, selectedRoles, selectedPermissions])
-  const accessIssue = React.useMemo(
-    () => getAccessIssue(allRoles, selectedRoles, selectedWsIds),
-    [allRoles, selectedRoles, selectedWsIds],
-  )
+
+  const clientErrors = {
+    ...fieldChecks,
+    ...(submitAttempted ? getAccessErrors(allRoles, selectedRoles, selectedWsIds) : {}),
+  }
 
   return {
     isEdit,
@@ -175,7 +217,9 @@ export function useUserForm({ editUser, onClose, allRoles, allPermissions, allWo
     groupedPermissions: groupped,
     directPermissionLabel,
     activeModules,
-    accessIssue,
+    clientErrors,
+    handleSubmit,
+    clearFieldError,
     toggleRole,
     togglePermission,
     toggleAllInModule,

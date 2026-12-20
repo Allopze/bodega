@@ -10,7 +10,7 @@ import { listActiveSubstitutions } from "@/lib/services/substitutions"
 import { SuplenciasClient } from "./suplencias-client"
 
 export const metadata: Metadata = {
-  title: "Cuentas temporales de suplencia (R7) | Administración",
+  title: "Suplencias",
   description: "Gestión de reemplazos temporales para ausencias de rol",
 }
 

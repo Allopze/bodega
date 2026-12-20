@@ -249,6 +249,8 @@ describeIf("trabajadores export/import — alcance de faena (real Postgres)", ()
     formData.set("firstName", "Beto")
     formData.set("lastName", "Hackeado")
     formData.set("worksiteId", "ws-b")
+    // El cargo es obligatorio: sin él la acción respondería con el error del campo antes de mirar el alcance.
+    formData.set("positionId", "worker-position-unclassified")
 
     const state = await trabajadoresActions.updateWorker({ ok: false }, formData)
 

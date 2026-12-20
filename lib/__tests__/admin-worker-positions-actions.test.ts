@@ -40,6 +40,7 @@ import {
   createWorkerPositionAction,
   reviewWorkerPositionAction,
   toggleWorkerPositionActiveAction,
+  updateWorkerCapabilityAction,
   updateWorkerPositionAction,
 } from "@/app/(app)/admin/cargos/actions"
 import type { ActionState } from "@/lib/form-state"
@@ -257,7 +258,64 @@ describe("acciones del catálogo de cargos", () => {
 
     const result = await createWorkerPositionAction(previous, form)
 
-    expect(result).toEqual({ ok: false, message: "El código OPERADOR ya está en uso." })
+    // Un choque de código se dice bajo el campo que lo causa y también como mensaje (menús sin campo).
+    expect(result).toEqual({
+      ok: false,
+      message: "El código OPERADOR ya está en uso.",
+      fieldErrors: { code: ["El código OPERADOR ya está en uso."] },
+    })
+  })
+
+  it("marca código y nombre vacíos a la vez, cada uno bajo su campo", async () => {
+    const result = await createWorkerPositionAction(previous, new FormData())
+
+    expect(result.fieldErrors).toEqual({ code: ["Completa este campo"], name: ["Completa este campo"] })
+    expect(mockCreatePosition).not.toHaveBeenCalled()
+  })
+
+  describe("D4: el código de un cargo o capacidad en uso no cambia", () => {
+    const inUse = () => new actualDomainError("El código no se puede cambiar. Lo usan 4 trabajadores.", "IN_USE")
+
+    it("editar el código de un cargo con trabajadores vuelve bajo el campo Código", async () => {
+      mockUpdatePosition.mockRejectedValue(inUse())
+      const form = new FormData()
+      form.set("id", "pos-operador")
+      form.set("code", "OTRO")
+      form.set("name", "Operador")
+
+      const result = await updateWorkerPositionAction(previous, form)
+
+      expect(result.ok).toBe(false)
+      expect(result.fieldErrors?.code?.[0]).toBe("El código no se puede cambiar. Lo usan 4 trabajadores.")
+      expect(mockRecordAudit).not.toHaveBeenCalled()
+    })
+
+    it("activar o revisar con un código alterado también se rechaza, con el motivo en el mensaje", async () => {
+      mockUpdatePosition.mockRejectedValue(inUse())
+      const form = new FormData()
+      form.set("id", "pos-operador")
+      form.set("code", "ALTERADO")
+      form.set("name", "Operador")
+      form.set("activate", "false")
+
+      const result = await toggleWorkerPositionActiveAction(previous, form)
+
+      expect(result.ok).toBe(false)
+      expect(result.message).toContain("no se puede cambiar")
+    })
+
+    it("editar el código de una capacidad en uso vuelve bajo el campo Código", async () => {
+      mockUpdateCapability.mockRejectedValue(new actualDomainError("El código no se puede cambiar. La usan 2 cargos.", "IN_USE"))
+      const form = new FormData()
+      form.set("id", "cap-drive")
+      form.set("code", "otro_codigo")
+      form.set("name", "Conduce vehículos")
+
+      const result = await updateWorkerCapabilityAction(previous, form)
+
+      expect(result.ok).toBe(false)
+      expect(result.fieldErrors?.code?.[0]).toBe("El código no se puede cambiar. La usan 2 cargos.")
+    })
   })
 
   it("agrega un alias auditado al cargo canónico", async () => {
@@ -294,7 +352,7 @@ describe("acciones del catálogo de cargos", () => {
       sourceId: "pos-chofer", targetId: "pos-conductor", actorUserId: "user-1",
     })
     expect(result).toMatchObject({ ok: true })
-    expect(result.message).toContain("3 trabajador(es)")
+    expect(result.message).toContain("3 trabajadores movidos")
     // La auditoría tiene que dejar dicho a qué cargo fue a parar el duplicado:
     // es lo único que explica después por qué esa gente cambió de cargo.
     expect(mockRecordAudit).toHaveBeenCalledWith(expect.objectContaining({

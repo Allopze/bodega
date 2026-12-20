@@ -6,6 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { ChoiceChips, type ChoiceChipOption } from "@/components/ui/choice-chips"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { countOf } from "@/lib/utils"
 import {
   DRIVER_LICENSE_CLASSES,
   DRIVER_LICENSE_CLASS_GROUPS,
@@ -69,6 +70,7 @@ export function PositionForm({
   capabilities: WorkerCapabilityCatalogRow[]
 }) {
   const isEdit = Boolean(editPosition)
+  const codeLockReason = editPosition?.codeLockReason ?? null
   const selectedCapabilityIds = new Set(editPosition?.capabilities.map((capability) => capability.id) ?? [])
   const title = editPosition?.needsReview
     ? "Revisar cargo"
@@ -82,8 +84,10 @@ export function PositionForm({
       entityId={editPosition?.id}
       title={title}
       description={isEdit
-        ? `${editPosition!.workerCount} trabajador(es) usan actualmente este cargo.`
+        ? `${countOf(editPosition!.workerCount, "trabajador")} ${editPosition!.workerCount === 1 ? "usa" : "usan"} actualmente este cargo.`
         : "Define una identidad única y las capacidades heredadas por sus trabajadores."}
+      // Doce clases de licencia con su descripción: en 512 px la descripción se cortaba a dos líneas.
+      contentClassName="sm:max-w-2xl"
       create={createWorkerPositionAction}
       update={updateWorkerPositionAction}
       highlightSaved
@@ -92,20 +96,6 @@ export function PositionForm({
     >
       {(state) => (
         <FieldGroup>
-          <Field label="Código" htmlFor="position-code" required error={state.fieldErrors?.code?.[0]} helper="Identificador estable, por ejemplo CONDUCTOR.">
-            <Input
-              id="position-code"
-              name="code"
-              defaultValue={editPosition?.code ?? ""}
-              placeholder="CONDUCTOR"
-              autoComplete="off"
-              error={Boolean(state.fieldErrors?.code)}
-              disabled={editPosition?.isSystem}
-              // eslint-disable-next-line local/ui-type-scale -- normaliza el dato (código tipeado), no es un rótulo
-              className="font-mono uppercase"
-            />
-          </Field>
-
           <Field label="Nombre del cargo" htmlFor="position-name" required error={state.fieldErrors?.name?.[0]}>
             <Input
               id="position-name"
@@ -115,6 +105,28 @@ export function PositionForm({
               autoComplete="off"
               error={Boolean(state.fieldErrors?.name)}
               disabled={editPosition?.isSystem}
+            />
+          </Field>
+
+          <Field
+            label="Código"
+            htmlFor="position-code"
+            required
+            error={state.fieldErrors?.code?.[0]}
+            helper={codeLockReason ? `No se puede cambiar. ${codeLockReason}` : "Identificador estable, por ejemplo CONDUCTOR."}
+          >
+            <Input
+              id="position-code"
+              name="code"
+              defaultValue={editPosition?.code ?? ""}
+              placeholder="CONDUCTOR"
+              autoComplete="off"
+              error={Boolean(state.fieldErrors?.code)}
+              disabled={editPosition?.isSystem}
+              // D4: en uso (con trabajadores) el código es de sólo lectura; el servidor lo hace cumplir.
+              readOnly={Boolean(codeLockReason)}
+              // eslint-disable-next-line local/ui-type-scale -- normaliza el dato (código tipeado), no es un rótulo
+              className="font-mono uppercase"
             />
           </Field>
 
@@ -134,7 +146,6 @@ export function PositionForm({
                   label={(
                     <span>
                       <span className="font-medium">{capability.name}</span>
-                      <span className="ml-1 font-mono text-xs text-[var(--color-text-subtle)]">{capability.code}</span>
                       {capability.description && <span className="block text-xs text-[var(--color-text-muted)]">{capability.description}</span>}
                     </span>
                   )}

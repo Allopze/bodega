@@ -25,11 +25,12 @@ vi.mock("./user-invitations-panel", () => ({ UserInvitationsPanel: () => null })
 
 import { UserList } from "./user-list"
 
-function row(id: string, name: string) {
+function row(id: string, name: string, overrides: Record<string, unknown> = {}) {
   return {
     id, name, email: `${id}@chome.cl`, isActive: true, emailNotifications: true, passwordSetupPending: false,
     createdAt: "2026-11-01T12:00:00.000Z", avatarColor: null, roleIds: [], roleLabels: [], permissionIds: [],
     workerId: null, worksiteAssignments: [], worksiteCount: 1,
+    ...overrides,
   }
 }
 
@@ -90,5 +91,74 @@ describe("UserList — acciones de la fila (TB4)", () => {
     const formData = toggleUserActive.mock.calls[0]![1] as FormData
     expect(formData.get("id")).toBe("otro")
     expect(formData.get("activate")).toBe("false")
+  })
+})
+
+describe("UserList — filtros por estado y por rol", () => {
+  const ROLES = [
+    { id: "rol-bodega", name: "bodega", label: "Bodega" },
+    { id: "rol-prev", name: "prevencionista", label: "Prevencionista" },
+  ]
+
+  function renderFiltered() {
+    return render(
+      <ShellHeaderProvider>
+        <UserList
+          users={[
+            row("ana", "Ana Activa", { roleIds: ["rol-bodega"], roleLabels: ["Bodega"] }),
+            row("beto", "Beto Pendiente", { passwordSetupPending: true, roleIds: ["rol-prev"], roleLabels: ["Prevencionista"] }),
+            row("cata", "Cata Inactiva", { isActive: false, roleIds: ["rol-bodega"], roleLabels: ["Bodega"] }),
+          ]}
+          invitations={[]} allRoles={ROLES} allPermissions={[]} allWorksites={[]} allWorkers={[]}
+          currentUserId="nadie"
+        />
+      </ShellHeaderProvider>,
+    )
+  }
+
+  const tableNames = () => within(screen.getByRole("table")).getAllByRole("row").slice(1).map((r) => r.textContent ?? "")
+
+  it("el estado es un solo control con contadores sin paréntesis", () => {
+    renderFiltered()
+
+    const group = screen.getByRole("group", { name: "Filtrar usuarios por estado" })
+    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Todos 3", "Activos 1", "Pendientes 1", "Inactivos 1",
+    ])
+  })
+
+  it("filtrar por estado deja sólo las filas de ese estado y se puede limpiar", () => {
+    renderFiltered()
+
+    fireEvent.click(screen.getByRole("button", { name: "Pendientes 1" }))
+    expect(tableNames()).toHaveLength(1)
+    expect(tableNames()[0]).toContain("Beto Pendiente")
+
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }))
+    expect(tableNames()).toHaveLength(3)
+  })
+
+  it("filtrar por rol deja sólo a quienes lo tienen", async () => {
+    // jsdom no implementa `scrollIntoView`, que Radix Select llama al abrir la lista.
+    window.HTMLElement.prototype.scrollIntoView = vi.fn()
+    renderFiltered()
+
+    const trigger = screen.getByRole("combobox", { name: "Filtrar usuarios por rol" })
+    trigger.focus()
+    fireEvent.keyDown(trigger, { key: "Enter" })
+    fireEvent.click(await screen.findByRole("option", { name: "Bodega" }))
+
+    await waitFor(() => expect(tableNames()).toHaveLength(2))
+    expect(tableNames().join(" ")).toContain("Ana Activa")
+    expect(tableNames().join(" ")).toContain("Cata Inactiva")
+    expect(tableNames().join(" ")).not.toContain("Beto Pendiente")
+  })
+
+  it("la columna Alta sólo aparece desde xl, para que las acciones quepan a 1024 px", () => {
+    renderFiltered()
+
+    const header = within(screen.getByRole("table")).getByRole("columnheader", { name: /Alta/ })
+    expect(header.className).toContain("hidden")
+    expect(header.className).toContain("xl:table-cell")
   })
 })

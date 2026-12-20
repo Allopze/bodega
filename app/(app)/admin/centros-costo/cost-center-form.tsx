@@ -48,11 +48,11 @@ export function CostCenterForm({ open, onClose, editCostCenter, worksites }: Cos
       isEdit={isEdit}
       entityId={editCostCenter?.id}
       title={isEdit ? "Editar centro de costo" : "Nuevo centro de costo"}
-      description={isEdit ? "Actualiza el código, nombre o faena asociada." : "Completa los datos del nuevo centro de costo."}
+      description={isEdit ? `${editCostCenter!.code} · ${editCostCenter!.name}` : "Completa los datos del nuevo centro de costo."}
       create={createCostCenterAction}
       update={updateCostCenterAction}
       highlightSaved
-      submitLabel={isEdit ? "Guardar cambios" : "Crear centro"}
+      submitLabel={isEdit ? "Guardar cambios" : "Crear centro de costo"}
       successMessage={isEdit ? "Centro actualizado" : "Centro creado"}
     >
       {(state) => (
@@ -81,8 +81,11 @@ export function CostCenterForm({ open, onClose, editCostCenter, worksites }: Cos
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={NONE}>Sin faena asociada</SelectItem>
+                    {/* El código sólo se muestra cuando agrega algo: «Biodiversa (BIODIVERSA)» repetía el nombre. */}
                     {worksites.map((w) => (
-                      <SelectItem key={w.id} value={w.id}>{w.name} ({w.code})</SelectItem>
+                      <SelectItem key={w.id} value={w.id}>
+                        {w.code.trim().toLowerCase() === w.name.trim().toLowerCase() ? w.name : `${w.name} (${w.code})`}
+                      </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>

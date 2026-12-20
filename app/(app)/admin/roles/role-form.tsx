@@ -23,6 +23,7 @@ import { toast } from "@/lib/toast"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { runFormAction } from "@/lib/hooks/use-form-action"
 import { useHighlightSaved } from "@/lib/hooks/use-highlight-saved"
+import { roleSlug } from "@/lib/auth/role-identifier"
 import { permissionModuleLabel, permissionModuleTitle } from "@/components/admin/permission-module-labels"
 import { diffPermissions, permissionDiffNeedsConfirmation, summarizePermissionDiff } from "./permission-diff"
 import { saveRoleAction } from "./actions"
@@ -38,6 +39,8 @@ export interface RoleRow {
   permissionIds: string[]
   /** UIUX-67: cuántas personas tienen el rol; el permiso se aplica a todas. */
   userCount: number
+  /** D4: por qué el identificador no se puede cambiar (usuarios o rol de la plataforma), o `null` si es libre. */
+  identifierLockReason: string | null
 }
 
 export interface PermissionOption {
@@ -58,6 +61,66 @@ interface RoleFormProps {
   editRole?: RoleRow | null
   groupedPermissions: GroupedPermission[]
   permissions: PermissionOption[]
+}
+
+/**
+ * Etiqueta primero, identificador después. El estado vive en este componente,
+ * dentro de la hoja, y no en `RoleForm`: la hoja desmonta su contenido al cerrar
+ * y el alta siguiente parte en blanco (sin la etiqueta del rol anterior).
+ */
+function RoleIdentityFields({
+  editRole,
+  fieldErrors,
+}: {
+  editRole?: RoleRow | null
+  fieldErrors?: Record<string, string[]>
+}) {
+  const [label, setLabel] = React.useState(editRole?.label ?? "")
+  const [identifier, setIdentifier] = React.useState(editRole?.name ?? "")
+  // El identificador se deriva de la etiqueta hasta que la persona lo ajusta a mano.
+  // Al editar parte tal como está guardado y no se vuelve a derivar.
+  const [identifierEdited, setIdentifierEdited] = React.useState(!!editRole)
+  const lockReason = editRole?.identifierLockReason ?? null
+  return (
+    <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <Field label="Etiqueta" htmlFor="role-label" required error={fieldErrors?.label?.[0]} helper="El nombre que verán las personas, por ejemplo «Jefe de bodega».">
+        <Input
+          id="role-label"
+          name="label"
+          value={label}
+          onChange={(event) => {
+            setLabel(event.target.value)
+            if (!identifierEdited) setIdentifier(roleSlug(event.target.value))
+          }}
+          error={!!fieldErrors?.label}
+          aria-required
+          autoComplete="off"
+        />
+      </Field>
+      <Field
+        label="Identificador interno"
+        htmlFor="role-name"
+        error={fieldErrors?.name?.[0]}
+        helper={lockReason
+          ? `No se puede cambiar. ${lockReason}`
+          : "Se genera solo desde la etiqueta; en minúsculas y sin espacios."}
+      >
+        <Input
+          id="role-name"
+          name="name"
+          value={identifier}
+          onChange={(event) => {
+            setIdentifier(event.target.value)
+            setIdentifierEdited(true)
+          }}
+          error={!!fieldErrors?.name}
+          readOnly={!!lockReason}
+          className="font-mono"
+          autoComplete="off"
+        />
+      </Field>
+    </div>
+  )
 }
 
 export function RoleForm({ open, onClose, editRole, groupedPermissions, permissions }: RoleFormProps) {
@@ -122,8 +185,9 @@ export function RoleForm({ open, onClose, editRole, groupedPermissions, permissi
     <Sheet open={open} onOpenChange={(v) => { if (!v) onClose() }}>
       <SheetContent className="sm:max-w-2xl">
         <form
-        ref={formRef}
+          ref={formRef}
           action={formAction}
+          noValidate
           className="flex flex-col flex-1 min-h-0"
           onSubmit={(event) => {
             if (confirmedRef.current) { confirmedRef.current = false; return }
@@ -138,7 +202,7 @@ export function RoleForm({ open, onClose, editRole, groupedPermissions, permissi
             <div>
               <SheetTitle>{isEdit ? "Editar rol" : "Nuevo rol"}</SheetTitle>
               <SheetDescription>
-                Define el nombre, el alcance y los permisos incluidos en este rol.
+                {isEdit ? editRole!.label : "Define el nombre, el alcance y los permisos incluidos en este rol."}
               </SheetDescription>
             </div>
             <SheetCloseButton />
@@ -148,45 +212,19 @@ export function RoleForm({ open, onClose, editRole, groupedPermissions, permissi
             {state.message && !state.ok && !state.fieldErrors && (
               <p className="mb-4 text-sm text-[var(--color-danger)]">{state.message}</p>
             )}
-            {editRole?.isProtected && (
+            {isEdit && (
               <div className="mb-4 flex items-start gap-2 rounded-[var(--radius)] border border-[var(--color-warning)] bg-[var(--color-warning-tint, var(--color-surface-2))] p-3 text-xs text-[var(--color-text)]">
                 <Warning size={16} className="mt-0.5 shrink-0 text-[var(--color-warning-ink)]" aria-hidden />
                 <span>
-                  Este rol está protegido. Conserva al menos un permiso; los cambios se aplican a todos los usuarios asignados.
-                </span>
-              </div>
-            )}
-            {isEdit && !editRole?.isProtected && (
-              <div className="mb-4 flex items-start gap-2 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3 text-xs text-[var(--color-text)]">
-                <Warning size={16} className="mt-0.5 shrink-0 text-[var(--color-warning-ink)]" aria-hidden />
-                <span>
-                  Los cambios de permisos se aplican a todos los usuarios con este rol: {summarizePermissionDiff(userCount, diff)}.
+                  {editRole?.isProtected && "Este rol está protegido: conserva al menos un permiso. "}
+                  {summarizePermissionDiff(userCount, diff)}. Los cambios de permisos se aplican en el acto a quienes tienen el rol.
                 </span>
               </div>
             )}
             <FieldGroup className="gap-4">
               <section aria-labelledby="role-profile-title">
                 <h3 id="role-profile-title" className="text-eyebrow mb-2">1. Perfil del rol</h3>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="Identificador interno" htmlFor="role-name" required error={state.fieldErrors?.name?.[0]} helper="En minúsculas y sin espacios (ej.: jefe_bodega).">
-                  <Input
-                  id="role-name"
-                    name="name"
-                    defaultValue={editRole?.name ?? ""}
-                    error={!!state.fieldErrors?.name}
-                    disabled={editRole?.isProtected}
-                  />
-                  {editRole?.isProtected && <input type="hidden" name="name" value={editRole.name} />}
-                </Field>
-                <Field label="Etiqueta" htmlFor="role-label" required error={state.fieldErrors?.label?.[0]}>
-                  <Input
-                  id="role-label"
-                    name="label"
-                    defaultValue={editRole?.label ?? ""}
-                    error={!!state.fieldErrors?.label}
-                  />
-                </Field>
-              </div>
+              <RoleIdentityFields editRole={editRole} fieldErrors={state.fieldErrors} />
               <Field label="Descripción (opcional)" htmlFor="role-desc" error={state.fieldErrors?.description?.[0]}>
                 <Input
                 id="role-desc"
@@ -217,7 +255,7 @@ export function RoleForm({ open, onClose, editRole, groupedPermissions, permissi
                   </span>
                 </div>
                 <p className="mb-2 text-xs text-[var(--color-text-subtle)]">Estos permisos se aplicarán por defecto a quienes reciban este rol.</p>
-                <div className="max-h-72 space-y-3 overflow-y-auto rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3">
+                <div className="max-h-[60vh] space-y-3 overflow-y-auto rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3">
                   {groupedPermissions.map((group) => {
                     const allOn = group.permissions.every((p) => selected.has(p.id))
                     return (
@@ -243,7 +281,7 @@ export function RoleForm({ open, onClose, editRole, groupedPermissions, permissi
                                   <Checkbox
                                   checked={checked}
                                     onChange={() => togglePermission(p.id)}
-                                    label={<span className="min-w-0 text-xs font-medium text-[var(--color-text)]">
+                                    label={<span className="min-w-0 text-xs text-[var(--color-text)]">
                                       {p.description}
                                     </span>}
                                   />
@@ -261,11 +299,10 @@ export function RoleForm({ open, onClose, editRole, groupedPermissions, permissi
           </SheetBody>
 
           <SheetFooter className="flex-wrap justify-between gap-3">
-            {isEdit ? (
+            {isEdit && (diff.added.length > 0 || diff.removed.length > 0) ? (
               <div className="min-w-0 text-left text-xs text-[var(--color-text-muted)]">
-                <p>{summarizePermissionDiff(userCount, diff)}</p>
                 {diff.added.length > 0 && (
-                  <p className="mt-1 text-[var(--color-text-subtle)]">
+                  <p className="text-[var(--color-text-subtle)]">
                     Añade: {diff.added.map((id) => permissionNames[id] ?? id).join(", ")}
                   </p>
                 )}
@@ -287,7 +324,7 @@ export function RoleForm({ open, onClose, editRole, groupedPermissions, permissi
       open={confirmOpen}
         onOpenChange={setConfirmOpen}
         title="Cambiar los permisos del rol"
-        description={`Los permisos se aplican en el acto a ${userCount === 1 ? "1 usuario" : `${userCount} usuarios`} con este rol. ${summarizePermissionDiff(userCount, diff)}.`}
+        description={`${summarizePermissionDiff(userCount, diff)}. Los cambios se aplican en el acto.`}
         confirmLabel="Aplicar cambios"
         variant={diff.removed.length > 0 ? "warning" : "default"}
         onConfirm={confirmPermissionChange}

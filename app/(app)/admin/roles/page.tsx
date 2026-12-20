@@ -4,6 +4,8 @@ import { count } from "drizzle-orm"
 import { db } from "@/db"
 import { rolePermissions, userRoles } from "@/db/schema"
 import { requirePermission } from "@/lib/auth/can"
+import { roleIdentifierLockReason } from "@/lib/auth/role-identifier"
+import { SYSTEM_ROLES } from "@/lib/auth/system-rbac"
 import { listRolesWithPermissions, PROTECTED_ROLE_SLUGS } from "@/lib/services/admin-roles"
 import { PageHeader } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
@@ -45,6 +47,7 @@ export default async function RolesPage() {
   }))
   const rolesForView = rolesData.map((r) => {
     const count = grants.filter((g) => g.roleId === r.id).length
+    const userCount = Number(holders.find((h) => h.roleId === r.id)?.total ?? 0)
     return {
       id: r.id,
       name: r.name,
@@ -54,7 +57,12 @@ export default async function RolesPage() {
       isProtected: PROTECTED_ROLE_SLUGS.has(r.name),
       permissionCount: count,
       permissionIds: r.permissionIds,
-      userCount: Number(holders.find((h) => h.roleId === r.id)?.total ?? 0),
+      userCount,
+      // D4: con usuarios o siendo un rol de la plataforma, el identificador no se edita.
+      identifierLockReason: roleIdentifierLockReason({
+        isSystem: SYSTEM_ROLES.some((system) => system.id === r.id || system.name === r.name),
+        userCount,
+      }),
     }
   })
   const permissionsForForm = perms.map((p) => ({

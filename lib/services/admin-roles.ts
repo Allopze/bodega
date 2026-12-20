@@ -1,6 +1,8 @@
-import { eq, inArray } from "drizzle-orm"
+import { count, eq, inArray } from "drizzle-orm"
 import { db, type Tx } from "@/db"
-import { permissions, rolePermissions, roles } from "@/db/schema"
+import { permissions, rolePermissions, roles, userRoles } from "@/db/schema"
+import { SYSTEM_ROLES } from "@/lib/auth/system-rbac"
+import { roleIdentifierLockReason, roleSlug } from "@/lib/auth/role-identifier"
 import { nanoid } from "@/lib/id"
 
 /** Roles that cannot be deleted and whose core permissions cannot be emptied. */
@@ -50,14 +52,33 @@ export interface AdminActor {
   userEmail?: string
 }
 
-function toSlug(input: string): string {
-  return input
-    .trim()
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
+const toSlug = roleSlug
+
+/**
+ * D4 (revisión de Administración, 2026-12-19): el identificador de un rol en uso
+ * no se cambia. El formulario lo muestra de sólo lectura con la razón, pero la
+ * regla es de acá: un envío que lo altere igual se rechaza.
+ */
+export class RoleIdentifierInUseError extends Error {
+  constructor(reason: string) {
+    super(`El identificador no se puede cambiar. ${reason}`)
+    this.name = "RoleIdentifierInUseError"
+  }
+}
+
+/** Razón por la que el identificador del rol está bloqueado (usuarios asignados o rol de la plataforma), o `null`. */
+export async function getRoleIdentifierLockReason(
+  role: { id: string; name: string },
+  client: Tx | typeof db = db,
+): Promise<string | null> {
+  const [row] = await (client as typeof db)
+    .select({ total: count() })
+    .from(userRoles)
+    .where(eq(userRoles.roleId, role.id))
+  return roleIdentifierLockReason({
+    isSystem: SYSTEM_ROLES.some((system) => system.id === role.id || system.name === role.name),
+    userCount: Number(row?.total ?? 0),
+  })
 }
 
 /** Load every persisted role with its permission ids. */
@@ -138,6 +159,8 @@ export async function updateRoleWithPermissions(
 
     const slug = toSlug(input.name) || current.name
     if (slug !== current.name) {
+      const lockReason = await getRoleIdentifierLockReason(current, tx)
+      if (lockReason) throw new RoleIdentifierInUseError(lockReason)
       const conflict = await tx.query.roles.findFirst({ where: eq(roles.name, slug) })
       if (conflict && conflict.id !== id) throw new Error(`Ya existe un rol con el slug "${slug}"`)
     }

@@ -118,4 +118,54 @@ describe("PositionForm", () => {
     }
     expect(submittedForm().getAll("requiredLicenseClasses").filter(Boolean)).toEqual([])
   })
+
+  describe("D4: el código de un cargo en uso es de sólo lectura", () => {
+    it("con trabajadores, el código no se edita y la razón queda junto al campo", () => {
+      render(
+        <PositionForm
+          open
+          onClose={vi.fn()}
+          capabilities={CAPABILITIES}
+          editPosition={{ ...OPERADOR, codeLockReason: "Lo usan 4 trabajadores." }}
+        />,
+      )
+
+      const code = screen.getByRole("textbox", { name: /Código/ })
+      expect(code).toHaveValue("OPERADOR")
+      expect(code).toHaveAttribute("readonly")
+      expect(screen.getByText("No se puede cambiar. Lo usan 4 trabajadores.")).toBeTruthy()
+      // Sigue viajando con el formulario: el servidor compara contra el guardado.
+      expect(submittedForm().get("code")).toBe("OPERADOR")
+    })
+
+    it("sin trabajadores el código se edita y la ayuda explica qué es", () => {
+      render(
+        <PositionForm
+          open
+          onClose={vi.fn()}
+          capabilities={CAPABILITIES}
+          editPosition={{ ...OPERADOR, workerCount: 0, codeLockReason: null }}
+        />,
+      )
+
+      expect(screen.getByRole("textbox", { name: /Código/ })).not.toHaveAttribute("readonly")
+      expect(screen.getByText(/Identificador estable/)).toBeTruthy()
+    })
+
+    it("el nombre se pide antes que el código", () => {
+      render(<PositionForm open onClose={vi.fn()} capabilities={CAPABILITIES} />)
+
+      const name = screen.getByRole("textbox", { name: /Nombre del cargo/ })
+      const code = screen.getByRole("textbox", { name: /Código/ })
+      expect(name.compareDocumentPosition(code) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it("las capacidades se eligen por su nombre, sin mostrar su código interno", () => {
+      render(<PositionForm open onClose={vi.fn()} capabilities={CAPABILITIES} editPosition={OPERADOR} />)
+
+      expect(screen.getByLabelText(/Conduce vehículos/)).toBeTruthy()
+      expect(screen.queryByText("drives_vehicle")).toBeNull()
+      expect(screen.queryByText("operates_equipment")).toBeNull()
+    })
+  })
 })

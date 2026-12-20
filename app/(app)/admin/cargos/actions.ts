@@ -16,6 +16,7 @@ import {
   WorkerPositionDomainError,
 } from "@/lib/services/worker-positions"
 import type { ActionState } from "@/lib/form-state"
+import { countOf } from "@/lib/utils"
 
 const CATALOG_PATH = "/admin/cargos"
 const WORKERS_PATH = "/admin/trabajadores"
@@ -55,6 +56,19 @@ function capabilityIds(formData: FormData): string[] {
     .filter(Boolean))]
 }
 
+/** Qué campo causó un choque (`CONFLICT`) o un código mal escrito del servicio, según lo que dice el mensaje. */
+function conflictField(error: WorkerPositionDomainError): "code" | "name" | null {
+  if (error.code === "CONFLICT") {
+    if (/^(El código|La capacidad)\b/.test(error.message)) return "code"
+    if (/^Ya existe el cargo\b/.test(error.message)) return "name"
+  }
+  if (error.code === "INVALID_INPUT") {
+    if (/^El código de capacidad/.test(error.message)) return "code"
+    if (/^El nombre de capacidad/.test(error.message)) return "name"
+  }
+  return null
+}
+
 /**
  * Envoltura común de toda mutación del catálogo: exige el permiso, traduce los
  * errores de dominio a un mensaje accionable y revalida sólo cuando algo
@@ -82,9 +96,29 @@ async function catalogMutation(
     }
     return result
   } catch (error) {
-    if (error instanceof WorkerPositionDomainError) return { ok: false, message: error.message }
+    // D4: `IN_USE` sólo nace al cambiar el código de un registro en uso. El motivo
+    // va bajo el campo del formulario y, además, como mensaje para las acciones
+    // de menú (activar, revisar), que no tienen campo donde mostrarlo.
+    if (error instanceof WorkerPositionDomainError && error.code === "IN_USE") {
+      return { ok: false, message: error.message, fieldErrors: { code: [error.message] } }
+    }
+    if (error instanceof WorkerPositionDomainError) {
+      // Un choque de nombre o de código se dice bajo el campo que lo causa.
+      const field = conflictField(error)
+      return field
+        ? { ok: false, message: error.message, fieldErrors: { [field]: [error.message] } }
+        : { ok: false, message: error.message }
+    }
     return { ok: false, message: safeActionMessage(error, fallback) }
   }
+}
+
+/** Código y nombre obligatorios: los dos errores a la vez, cada uno bajo su campo. */
+function missingFields(input: { code: string; name: string }): ActionState | null {
+  const fieldErrors: Record<string, string[]> = {}
+  if (!input.code) fieldErrors.code = ["Completa este campo"]
+  if (!input.name) fieldErrors.name = ["Completa este campo"]
+  return Object.keys(fieldErrors).length > 0 ? { ok: false, fieldErrors } : null
 }
 
 /** Datos de auditoría comunes a toda acción del catálogo. */
@@ -101,8 +135,8 @@ export async function createWorkerPositionAction(_previous: ActionState, formDat
       needsReview: checked(formData, "needsReview"),
       requiredLicenseClasses: requiredLicenseClasses(formData) ?? [],
     }
-    if (!input.code) return { ok: false, fieldErrors: { code: ["Ingresa un código."] } }
-    if (!input.name) return { ok: false, fieldErrors: { name: ["Ingresa un nombre."] } }
+    const missing = missingFields(input)
+    if (missing) return missing
 
     const position = await createWorkerPosition(input)
     const selectedCapabilities = capabilityIds(formData)
@@ -140,8 +174,8 @@ export async function updateWorkerPositionAction(_previous: ActionState, formDat
       requiredLicenseClasses: requiredLicenseClasses(formData),
     }
     if (!id) return { ok: false, message: "Cargo no identificado." }
-    if (!input.code) return { ok: false, fieldErrors: { code: ["Ingresa un código."] } }
-    if (!input.name) return { ok: false, fieldErrors: { name: ["Ingresa un nombre."] } }
+    const missing = missingFields(input)
+    if (missing) return missing
 
     const position = await updateWorkerPosition(id, input)
     const selectedCapabilities = capabilityIds(formData)
@@ -249,6 +283,8 @@ export async function removeWorkerPositionAliasAction(_previous: ActionState, fo
 
 export async function createWorkerCapabilityAction(_previous: ActionState, formData: FormData): Promise<ActionState> {
   return catalogMutation("No se pudo crear la capacidad.", async (session): Promise<ActionState> => {
+    const missing = missingFields({ code: stringField(formData, "code"), name: stringField(formData, "name") })
+    if (missing) return missing
     const capability = await createWorkerCapability({
       code: stringField(formData, "code"),
       name: stringField(formData, "name"),
@@ -271,6 +307,8 @@ export async function updateWorkerCapabilityAction(_previous: ActionState, formD
   return catalogMutation("No se pudo actualizar la capacidad.", async (session): Promise<ActionState> => {
     const id = stringField(formData, "id")
     if (!id) return { ok: false, message: "Capacidad no identificada." }
+    const missing = missingFields({ code: stringField(formData, "code"), name: stringField(formData, "name") })
+    if (missing) return missing
 
     const capability = await updateWorkerCapability(id, {
       code: stringField(formData, "code"),
@@ -335,7 +373,7 @@ export async function mergeWorkerPositionsAction(_previous: ActionState, formDat
     })
     return {
       ok: true,
-      message: `Cargo fusionado en ${target.name}: ${movedWorkers} trabajador(es) movidos.`,
+      message: `Cargo fusionado en ${target.name}: ${countOf(movedWorkers, "trabajador")} ${movedWorkers === 1 ? "movido" : "movidos"}.`,
     }
   })
 }

@@ -27,6 +27,14 @@ const ROOT = "/admin/suplencias"
  * quien administra. Con `admin:users` a secas, un admin de faena revocaba o
  * revivía la suplencia de otra faena, o creaba la de un titular ajeno.
  */
+/** Qué dice cada campo del alta cuando no pasa la validación del esquema. */
+const CREATE_FIELD_MESSAGES: Record<string, string> = {
+  name: "Escribe un nombre de 3 a 100 caracteres",
+  email: "Escribe un correo válido",
+  substituteForUserId: "Selecciona al titular que se reemplaza",
+  validUntilDays: `La vigencia debe ser de 1 a ${MAX_SUBSTITUTE_VALIDITY_DAYS} días`,
+}
+
 const OUT_OF_SCOPE: ActionState = { ok: false, message: "No tienes acceso para modificar esta cuenta temporal" }
 
 export async function createTemporarySubstituteAction(input: unknown): Promise<ActionState> {
@@ -34,10 +42,13 @@ export async function createTemporarySubstituteAction(input: unknown): Promise<A
   if (guard.error) return guard.error
   const parsed = createSubstituteSchema.safeParse(input)
   if (!parsed.success) {
-    return {
-      ok: false,
-      message: `Revisa los datos: nombre de 3 a 100 caracteres, correo válido y vigencia de 1 a ${MAX_SUBSTITUTE_VALIDITY_DAYS} días.`,
+    // Cada defecto bajo su campo y todos a la vez, no un aviso que los junta.
+    const fieldErrors: Record<string, string[]> = {}
+    for (const issue of parsed.error.issues) {
+      const field = String(issue.path[0] ?? "")
+      if (field && !fieldErrors[field]) fieldErrors[field] = [CREATE_FIELD_MESSAGES[field] ?? "Revisa este campo"]
     }
+    return { ok: false, fieldErrors }
   }
   if (!await canManageUserInAdminScope(db, guard.session, parsed.data.substituteForUserId)) {
     return { ok: false, message: "No tienes acceso para crear la suplencia de este usuario" }
@@ -76,6 +87,8 @@ export async function createTemporarySubstituteAction(input: unknown): Promise<A
     }
   } catch (error: unknown) {
     const msg = safeActionMessage(error, "No se pudo crear la cuenta temporal")
+    // Un correo repetido es un error del campo Correo, no de la cuenta entera.
+    if (/correo/i.test(msg)) return { ok: false, message: msg, fieldErrors: { email: [msg] } }
     return { ok: false, message: msg }
   }
 }

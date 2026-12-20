@@ -27,12 +27,13 @@ async function tabCount(tab: Locator): Promise<number> {
   return Number(match[1])
 }
 
-/** Alta de un trabajador sin elegir cargo: el formulario lo deja en «Sin clasificar». */
+/** Alta de un trabajador sin cargo: el cargo es obligatorio y no viene preseleccionado, así que se elige «Sin clasificar» a propósito. */
 async function crearTrabajadorSinCargo(page: Page, firstName: string, lastName: string) {
   await page.getByRole("button", { name: /nuevo trabajador/i }).click()
   const dialog = page.getByRole("dialog", { name: "Nuevo trabajador" })
   await dialog.getByLabel("Nombre").fill(firstName)
   await dialog.getByLabel("Apellido").fill(lastName)
+  await selectRadixById(page, "wrk-pos", /Sin clasificar/)
   await selectRadixById(page, "wrk-ws", "Faena E2E")
   await dialog.getByRole("button", { name: "Crear trabajador" }).click()
   await expect(dialog).toBeHidden({ timeout: 30_000 })
@@ -46,8 +47,7 @@ test("trabajadores: clasificar en bloque desde «Sin cargo»", async ({ page }) 
 
   // ── Un cargo que exige A4 o A5, marcado con las fichas de licencia ─────────
   await page.goto("/admin/cargos")
-  await page.getByRole("button", { name: /nuevo registro/i }).click()
-  await page.getByRole("menuitem", { name: /nuevo cargo/i }).click()
+  await page.getByRole("button", { name: /^nuevo cargo$/i }).first().click()
   const cargoDialog = page.getByRole("dialog", { name: "Nuevo cargo" })
   await cargoDialog.getByRole("textbox", { name: /Código/ }).fill(`QA-COND-${stamp}`)
   await cargoDialog.getByRole("textbox", { name: /Nombre del cargo/ }).fill(cargoName)

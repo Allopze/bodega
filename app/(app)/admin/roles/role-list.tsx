@@ -9,9 +9,19 @@ import { RowActions, type RowAction } from "@/components/ui/row-actions"
 import { TableRow, TableCell } from "@/components/ui/table"
 import { RoleForm, type RoleRow, type PermissionOption } from "./role-form"
 
+/** Qué significa cada alcance; la insignia sola («Faena», «Global») no lo dice. */
+const SCOPE_BADGE = {
+  global: { meta: { label: "Global", variant: "info" as const }, title: "Ve todas las faenas" },
+  worksite: { meta: { label: "Faena", variant: "default" as const }, title: "Se limita a las faenas de cada usuario" },
+}
+
+function ScopeBadge({ isGlobal }: { isGlobal: boolean }) {
+  const { meta, title } = isGlobal ? SCOPE_BADGE.global : SCOPE_BADGE.worksite
+  return <MetaBadge meta={meta} title={title} />
+}
+
 const ROLE_COLUMNS = [
   { key: "label", label: "Rol", sortable: true },
-  { key: "name", label: "Slug", sortable: true, width: "w-44" },
   { key: "scope", label: "Alcance", sortable: true, width: "w-32" },
   { key: "permissionCount", label: "Permisos", sortable: true, numeric: true, width: "w-28" },
   { key: "userCount", label: "Usuarios", sortable: true, numeric: true, width: "w-24" },
@@ -59,12 +69,9 @@ export function RoleList({ roles, groupedPermissions, permissions }: RoleListPro
             <ResponsiveDataListCard
               title={r.label}
               description={r.description}
-              status={r.isGlobal ? <MetaBadge meta={{ label: "Global", variant: "info" }} /> : <MetaBadge meta={{ label: "Faena", variant: "default" }} />}
+              status={<ScopeBadge isGlobal={r.isGlobal} />}
               actions={<RowActions label={`rol ${r.label}`} inlineLimit={1} actions={rowActions(r)} />}
             >
-              <ResponsiveDataListField label="Slug">
-                <span className="font-mono">{r.name}{r.isProtected ? " · protegido" : ""}</span>
-              </ResponsiveDataListField>
               <ResponsiveDataListField label="Permisos">
                 <span className="font-mono tabular-nums text-[var(--color-text)]">{r.permissionCount}</span>
               </ResponsiveDataListField>
@@ -81,27 +88,22 @@ export function RoleList({ roles, groupedPermissions, permissions }: RoleListPro
               <TableRow>
                 <TableCell>
                   <div className="flex flex-col">
-                    <span className="font-medium">{r.label}</span>
+                    <span className="inline-flex items-center gap-1 font-medium">
+                      {r.label}
+                      {r.isProtected && (
+                        <span title="Rol protegido" className="inline-flex shrink-0 text-[var(--color-text-subtle)]">
+                          <Lock size={12} aria-hidden />
+                          <span className="sr-only">Rol protegido</span>
+                        </span>
+                      )}
+                    </span>
                     {r.description && (
                       <span className="text-xs text-[var(--color-text-muted)]">{r.description}</span>
                     )}
                   </div>
                 </TableCell>
                 <TableCell>
-                  <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--color-text-muted)]">
-                    {r.name}
-                    {r.isProtected && (
-                      <span title="Rol protegido" className="inline-flex shrink-0">
-                        <Lock size={12} aria-hidden />
-                        <span className="sr-only">Rol protegido</span>
-                      </span>
-                    )}
-                  </span>
-                </TableCell>
-                <TableCell>
-                  {r.isGlobal
-                    ? <MetaBadge meta={{ label: "Global", variant: "info" }} />
-                    : <MetaBadge meta={{ label: "Faena", variant: "default" }} />}
+                  <ScopeBadge isGlobal={r.isGlobal} />
                 </TableCell>
                 <TableCell className="text-right font-mono text-xs">{r.permissionCount}</TableCell>
                 <TableCell className="text-right font-mono text-xs">{r.userCount}</TableCell>

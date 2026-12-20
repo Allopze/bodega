@@ -15,7 +15,7 @@ import { WorkerSelector } from "./worker-selector"
 import { RoleSelector } from "./role-selector"
 import { WorksiteSelector } from "./worksite-selector"
 import { UserAccessReview } from "./user-access-review"
-import { getAccessIssue } from "./user-form.helpers"
+import { getAccessErrors, validateEmailField } from "./user-form.helpers"
 import type { PendingInvite, UserInviteFormProps } from "./user-invite-form.types"
 
 interface InviteSelection {
@@ -57,10 +57,26 @@ export function UserInviteForm({ open, onClose, allRoles, allWorksites, allWorke
   const [selection, dispatchSelection] = React.useReducer(inviteSelectionReducer, EMPTY_SELECTION)
   const [pending, setPending] = React.useState<PendingInvite | null>(null)
   const { selectedRoles, selectedWsIds, primaryWorksiteId, selectedWorkerId, name } = selection
-  const accessIssue = React.useMemo(
-    () => getAccessIssue(allRoles, selectedRoles, selectedWsIds),
-    [allRoles, selectedRoles, selectedWsIds],
-  )
+  // El botón de enviar nunca se deshabilita: al enviar con algo pendiente se valida y se dice qué falta.
+  const [submitAttempted, setSubmitAttempted] = React.useState(false)
+  const [emailCheck, setEmailCheck] = React.useState<string | undefined>()
+  const [wasOpen, setWasOpen] = React.useState(open)
+  if (wasOpen !== open) {
+    setWasOpen(open)
+    if (!open) {
+      setSubmitAttempted(false)
+      setEmailCheck(undefined)
+    }
+  }
+  const accessErrors = submitAttempted ? getAccessErrors(allRoles, selectedRoles, selectedWsIds) : {}
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    const email = validateEmailField(String(new FormData(event.currentTarget).get("email") ?? ""))
+    const access = getAccessErrors(allRoles, selectedRoles, selectedWsIds)
+    setSubmitAttempted(true)
+    setEmailCheck(email)
+    if (email || access.roleIds || access.worksiteAssignments) event.preventDefault()
+  }
 
   const [state, formAction] = useActionState<ActionState, FormData>(
     async (prev, formData) => {
@@ -70,6 +86,7 @@ export function UserInviteForm({ open, onClose, allRoles, allWorksites, allWorke
         // El formulario sigue montado tras cerrar: la próxima invitación parte
         // sin los roles ni las faenas de la anterior.
         dispatchSelection({ type: "reset" })
+        setSubmitAttempted(false)
         const data = result.data as { email?: string; inviteUrl?: string } | undefined
         if (data?.inviteUrl) {
           const matchedEmail = data.email ?? result.message?.match(/a\s+(\S+@\S+)/i)?.[1] ?? ""
@@ -105,7 +122,8 @@ export function UserInviteForm({ open, onClose, allRoles, allWorksites, allWorke
         onClose()
       }
     }}>
-      <SheetContent>
+      {/* Mismo ancho que «Nuevo usuario»: en 512 px los nombres de rol quedaban cortados. */}
+      <SheetContent className="sm:max-w-2xl">
         {pending ? (
           <PendingInvitePanel
             pending={pending}
@@ -113,7 +131,7 @@ export function UserInviteForm({ open, onClose, allRoles, allWorksites, allWorke
             onClose={() => { setPending(null); onClose() }}
           />
         ) : (
-          <form action={formAction} className="flex flex-col flex-1 min-h-0">
+          <form action={formAction} noValidate onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
             {selectedRoles.map((roleId) => (
               <input key={roleId} type="hidden" name="roleIds" value={roleId} />
             ))}
@@ -139,32 +157,9 @@ export function UserInviteForm({ open, onClose, allRoles, allWorksites, allWorke
                 <p className="mb-4 text-sm text-(--color-danger)">{state.message}</p>
               )}
 
-              <RoleSelector
-                roles={allRoles}
-                selectedIds={selectedRoles}
-                onToggle={toggleRole}
-                error={state.fieldErrors?.roleIds?.[0]}
-              />
-
-              <WorksiteSelector
-                worksites={allWorksites}
-                selectedIds={selectedWsIds}
-                primaryId={primaryWorksiteId}
-                onToggle={toggleWorksite}
-                onSetPrimary={(id) => dispatchSelection({ type: "set-primary", id })}
-                error={state.fieldErrors?.worksiteAssignments?.[0]}
-              />
-
-              <section className="mt-5" aria-labelledby="invite-identity-title">
-                <h3 id="invite-identity-title" className="text-eyebrow mb-2">Datos de la persona</h3>
+              <section aria-labelledby="invite-identity-title">
+                <h3 id="invite-identity-title" className="text-eyebrow mb-2">1. Datos de la persona</h3>
                 <FieldGroup className="gap-4">
-                <WorkerSelector
-                  workers={allWorkers}
-                  selectedId={selectedWorkerId}
-                  onValueChange={selectWorker}
-                  error={state.fieldErrors?.workerId?.[0]}
-                />
-
                 <Field label="Nombre" htmlFor="invite-name" error={state.fieldErrors?.name?.[0]}>
                   <Input
                     id="invite-name"
@@ -177,16 +172,25 @@ export function UserInviteForm({ open, onClose, allRoles, allWorksites, allWorke
                   />
                 </Field>
 
-                <Field label="Correo electrónico" htmlFor="invite-email" required error={state.fieldErrors?.email?.[0]}>
+                <Field label="Correo electrónico" htmlFor="invite-email" required error={emailCheck ?? state.fieldErrors?.email?.[0]}>
                   <Input
                     id="invite-email"
                     name="email"
                     type="email"
                     placeholder="usuario@chome.cl"
                     autoComplete="off"
-                    error={!!state.fieldErrors?.email}
+                    onChange={() => setEmailCheck(undefined)}
+                    aria-required
+                    error={!!(emailCheck ?? state.fieldErrors?.email)}
                   />
                 </Field>
+
+                <WorkerSelector
+                  workers={allWorkers}
+                  selectedId={selectedWorkerId}
+                  onValueChange={selectWorker}
+                  error={state.fieldErrors?.workerId?.[0]}
+                />
 
                 <Field
                   label="Vigencia"
@@ -201,11 +205,28 @@ export function UserInviteForm({ open, onClose, allRoles, allWorksites, allWorke
                     min={1}
                     max={30}
                     defaultValue={7}
+                    className="w-24"
                     error={!!state.fieldErrors?.expiresInDays}
                   />
                 </Field>
                 </FieldGroup>
               </section>
+
+              <RoleSelector
+                roles={allRoles}
+                selectedIds={selectedRoles}
+                onToggle={toggleRole}
+                error={accessErrors.roleIds ?? state.fieldErrors?.roleIds?.[0]}
+              />
+
+              <WorksiteSelector
+                worksites={allWorksites}
+                selectedIds={selectedWsIds}
+                primaryId={primaryWorksiteId}
+                onToggle={toggleWorksite}
+                onSetPrimary={(id) => dispatchSelection({ type: "set-primary", id })}
+                error={accessErrors.worksiteAssignments ?? state.fieldErrors?.worksiteAssignments?.[0]}
+              />
 
               <UserAccessReview
                 roles={allRoles}
@@ -215,7 +236,6 @@ export function UserInviteForm({ open, onClose, allRoles, allWorksites, allWorke
                 selectedWorksiteIds={selectedWsIds}
                 primaryWorksiteId={primaryWorksiteId}
                 selectedPermissionIds={[]}
-                issue={accessIssue}
               />
             </SheetBody>
 
@@ -223,7 +243,7 @@ export function UserInviteForm({ open, onClose, allRoles, allWorksites, allWorke
               <Button type="button" variant="secondary" onClick={onClose}>
                 Cancelar
               </Button>
-              <SubmitButton label="Enviar invitación" loadingLabel="Enviando..." disabled={!!accessIssue} />
+              <SubmitButton label="Enviar invitación" loadingLabel="Enviando..." />
             </SheetFooter>
           </form>
         )}

@@ -75,6 +75,29 @@ function TalanaChips({ chips }: { chips: TalanaChip[] | undefined }) {
 }
 
 /**
+ * El cargo de una fila. Quien no está clasificado (sin cargo, o en «Sin clasificar») se lee
+ * «Sin clasificar», no el texto libre que quedó de antes: la pestaña «Sin cargo» lo listaba con un
+ * cargo a la vista y no se entendía por qué estaba ahí. El texto anterior queda como pista.
+ */
+function PositionLabel({ worker }: { worker: WorkerRow }) {
+  if (!worker.unclassified) {
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        {worker.position ?? "—"}
+        {worker.positionNeedsReview && <Badge variant="warning" size="sm">Por revisar</Badge>}
+      </span>
+    )
+  }
+  const previous = worker.position && worker.position.trim().toLowerCase() !== "sin clasificar" ? worker.position : null
+  return (
+    <span className="inline-flex flex-col">
+      <span>Sin clasificar</span>
+      {previous && <span className="text-xs text-[var(--color-text-subtle)]">Texto anterior: {previous}</span>}
+    </span>
+  )
+}
+
+/**
  * Las tres vistas viajan en la URL (`?vista=`) para que el enlace de
  * Conductores —«Asignar cargos»— caiga directo en «Sin cargo» y para que
  * volver atrás conserve la pestaña. «Activos» es la vista base y no escribe
@@ -276,8 +299,7 @@ export function WorkerList({
         <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
           <div>
             <dt className="text-[var(--color-text-subtle)]">Cargo</dt>
-            <dd className="text-[var(--color-text-muted)] truncate">{w.position ?? "—"}</dd>
-            {w.positionNeedsReview && <Badge variant="warning" size="sm" className="mt-1">Por revisar</Badge>}
+            <dd className="text-[var(--color-text-muted)]"><PositionLabel worker={w} /></dd>
           </div>
           <div className="text-right">
             <dt className="text-[var(--color-text-subtle)]">Faena</dt>
@@ -330,10 +352,7 @@ export function WorkerList({
           </span>
         </TableCell>
         <TableCell className="text-sm text-[var(--color-text-muted)]">
-          <span className="inline-flex items-center gap-1.5">
-            {w.position ?? "—"}
-            {w.positionNeedsReview && <Badge variant="warning" size="sm">Por revisar</Badge>}
-          </span>
+          <PositionLabel worker={w} />
         </TableCell>
         <TableCell className="text-sm text-[var(--color-text-muted)]">
           {w.worksiteName}

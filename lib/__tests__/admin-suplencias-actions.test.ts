@@ -139,4 +139,29 @@ describe("Suplencias: crear mide alcance y techo como crear un usuario (UIUX-04)
     expect(mockCanManageUserInAdminScope).not.toHaveBeenCalled()
     expect(mockCreate).not.toHaveBeenCalled()
   })
+
+  it("dice cada dato inválido bajo su campo y todos a la vez (D2), no en un aviso que los junta", async () => {
+    const result = await createTemporarySubstituteAction({ name: "x", email: "no-es-correo", substituteForUserId: "", validUntilDays: 365 })
+
+    expect(result.ok).toBe(false)
+    expect(result.message).toBeUndefined()
+    expect(result.fieldErrors).toEqual({
+      name: ["Escribe un nombre de 3 a 100 caracteres"],
+      email: ["Escribe un correo válido"],
+      substituteForUserId: ["Selecciona al titular que se reemplaza"],
+      validUntilDays: ["La vigencia debe ser de 1 a 90 días"],
+    })
+  })
+
+  it("un correo ya registrado vuelve bajo el campo Correo", async () => {
+    mockCreate.mockRejectedValueOnce(new Error("Este correo ya está registrado."))
+
+    const result = await createTemporarySubstituteAction(input)
+
+    expect(result).toMatchObject({
+      ok: false,
+      message: "Este correo ya está registrado.",
+      fieldErrors: { email: ["Este correo ya está registrado."] },
+    })
+  })
 })
