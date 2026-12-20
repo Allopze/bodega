@@ -3,7 +3,9 @@
 import { useState } from "react"
 import { Plus, UploadSimple, HardHat, Package } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
-import { ExportLink } from "@/components/ui/export-button"
+import { OverflowTrigger } from "@/components/ui/controls-bar"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { EXPORT_ICON } from "@/components/ui/export-button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { ProductForm } from "./product-form"
 import { ProductImportPanel } from "./product-import-panel"
@@ -31,10 +33,21 @@ export function ProductActions({ categories, allSuppliers, sizeFamilies }: Produ
 
   return (
     <>
-      <ExportLink href="/api/admin/catalogos/export?tipo=productos" />
-      <Button size="sm" variant="secondary" onClick={() => setImportChoiceOpen(true)}>
-        <UploadSimple size={14} />Importar
-      </Button>
+      {/* «Nuevo producto» a la vista; lo que se hace de vez en cuando va en «Más acciones» (con tres botones el título y la
+          ruta del encabezado quedaban cortados). */}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild><OverflowTrigger /></DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem className="gap-2" onSelect={() => setImportChoiceOpen(true)}>
+            <UploadSimple size={15} />Importar desde Excel
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild className="gap-2">
+            <a href="/api/admin/catalogos/export?tipo=productos" download>
+              <EXPORT_ICON size={15} />Exportar Excel
+            </a>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <Button size="sm" onClick={() => setProductFormOpen(true)}>
         <Plus size={14} />Nuevo producto
       </Button>
@@ -54,8 +67,8 @@ export function ProductActions({ categories, allSuppliers, sizeFamilies }: Produ
       <Dialog open={importChoiceOpen} onOpenChange={setImportChoiceOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>¿Qué quieres importar?</DialogTitle>
-            <DialogDescription>Elige el tipo de archivo Excel que vas a subir.</DialogDescription>
+            <DialogTitle>Importar desde Excel</DialogTitle>
+            <DialogDescription>¿Qué vas a importar? Elige el tipo de archivo Excel que vas a subir.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
             <button
@@ -95,7 +108,7 @@ export function ProductActions({ categories, allSuppliers, sizeFamilies }: Produ
         title="Importar catálogo de productos"
         description="Crea productos nuevos o actualiza los existentes según el SKU. Se aplica de inmediato, sin pantalla de revisión."
         action={importProductsFromXlsx}
-        helperText="Usa el botón Exportar Excel para obtener la plantilla con los datos actuales."
+        helperText="Para obtener la plantilla con los datos actuales, usa «Exportar Excel» en «Más acciones»."
       />
     </>
   )

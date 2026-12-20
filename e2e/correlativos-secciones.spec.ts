@@ -133,7 +133,7 @@ async function createEppProduct(page: Page, name: string) {
 
 async function renameProduct(page: Page, from: string, to: string) {
   await page.goto("/admin/productos")
-  const sheet = await openCatalogSheet(page, `Editar producto ${from}`, `Editar: ${from}`)
+  const sheet = await openCatalogSheet(page, `Editar producto ${from}`, "Editar producto")
   await sheet.getByRole("textbox", { name: "Nombre" }).fill(to)
   await submitSheet(page, sheet)
   await expectProductInCatalog(page, to)

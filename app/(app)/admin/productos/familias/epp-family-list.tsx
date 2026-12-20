@@ -3,16 +3,17 @@
 import * as React from "react"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
+import { RowActions } from "@/components/ui/row-actions"
+import { TableCell, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
 import Link from "next/link"
 import { PencilSimple, Warning, ArrowsMerge, Sparkle } from "@phosphor-icons/react"
-import { toast } from "@/lib/toast"
-import { setEppFamilyTypeAction } from "./actions"
+import { pluralize } from "@/lib/utils"
 import { EppFamilyForm, type EppFamilyEditRow } from "./epp-family-form"
 import { getEppFamilyWarnings, formatLifespan, suggestEppTypeId } from "./epp-family-list.helpers"
+import { summarizeWarnings } from "../product-list.helpers"
 import { MergeFamilyDialog } from "./merge-family-dialog"
 import { ApplySuggestionsDialog, type EppTypeSuggestion } from "./apply-suggestions-dialog"
 
@@ -44,7 +45,7 @@ const COLUMNS: ColumnDef[] = [
   { key: "certification", label: "Certificación" },
   { key: "lifespanLabel", label: "Vida útil" },
   { key: "totalVariants", label: "Variantes", numeric: true },
-  { key: "", label: "", sortable: false, width: "w-20" },
+  { key: "", label: "", sortable: false, width: "w-12" },
 ]
 
 interface Props {
@@ -102,6 +103,7 @@ const toEditRow = (row: Row): EppFamilyEditRow => ({
   lifespanMonths: row.lifespanMonths,
   lifespanNotApplicable: row.lifespanNotApplicable,
   pictogramUrl: row.pictogramUrl,
+  eppTypeId: row.eppTypeId,
 })
 
 export function EppFamilyList({ families, eppTypes, categories }: Props) {
@@ -115,11 +117,12 @@ export function EppFamilyList({ families, eppTypes, categories }: Props) {
   )
   const rows = families.map(toRow)
 
-  // Sólo se sugiere sobre lo que está sin clasificar: la decisión de una
-  // persona nunca se propone reemplazar.
+  // Sólo se sugiere sobre lo que está sin clasificar y vigente: la decisión de
+  // una persona nunca se propone reemplazar, y una familia dada de baja no
+  // necesita tipo.
   const suggestions = React.useMemo<EppTypeSuggestion[]>(
     () => families.flatMap((family) => {
-      if (family.eppTypeId) return []
+      if (family.eppTypeId || family.activeVariants === 0) return []
       const eppTypeId = suggestEppTypeId(family.canonicalName, typeIdByCode)
       if (!eppTypeId) return []
       return [{
@@ -130,10 +133,6 @@ export function EppFamilyList({ families, eppTypes, categories }: Props) {
       }]
     }),
     [families, typeIdByCode, typeLabelById],
-  )
-  const suggestionByFamily = React.useMemo(
-    () => new Map(suggestions.map((s) => [s.familyId, s])),
-    [suggestions],
   )
   const [reviewOpen, setReviewOpen] = React.useState(false)
 
@@ -147,71 +146,46 @@ export function EppFamilyList({ families, eppTypes, categories }: Props) {
   // el import/formulario supieran inferirlo (o que no tienen cómo inferirlo)
   // se queda sin clasificar para siempre si no hay dónde corregirla. La
   // cobertura EPP de Prevención hace INNER JOIN sobre este campo, así que sin
-  // esto ninguna entrega de una familia sin tipo cuenta como cobertura.
+  // esto ninguna entrega de una familia sin tipo cuenta como cobertura. Se
+  // corrige en «Editar familia» (campo Tipo) o con «Revisar sugerencias».
   const [editFamily, setEditFamily] = React.useState<EppFamilyEditRow | null>(null)
   const [mergeSource, setMergeSource] = React.useState<{ id: string; name: string } | null>(null)
   const mergeCandidates = React.useMemo(
     () => rows.map((row) => ({ id: row.id, name: row.canonicalName })),
     [rows],
   )
-  const [savingId, setSavingId] = React.useState<string | null>(null)
-  function handleTypeChange(familyId: string, eppTypeId: string) {
-    setSavingId(familyId)
-    setEppFamilyTypeAction(familyId, eppTypeId)
-      .then((result) => {
-        if (result.ok) toast.success(result.message ?? "Tipo actualizado")
-        else toast.error(result.message ?? "No se pudo actualizar el tipo")
-      })
-      .finally(() => setSavingId(null))
-  }
 
-  const typeSelect = (row: Row) => {
-    const suggestion = suggestionByFamily.get(row.id)
-    return (
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Select value={row.eppTypeId ?? ""} onValueChange={(value) => handleTypeChange(row.id, value)} disabled={savingId === row.id}>
-          <SelectTrigger className="h-7 w-40 text-xs" aria-label={`Tipo de EPP para ${row.canonicalName}`}>
-            <SelectValue placeholder="Sin clasificar" />
-          </SelectTrigger>
-          <SelectContent>
-            {eppTypes.map((type) => <SelectItem key={type.id} value={type.id}>{type.label}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        {/* Propuesta, no valor guardado: pre-seleccionar el desplegable haría
-            parecer decidido algo que nadie decidió. */}
-        {suggestion && (
-          <button
-            type="button"
-            onClick={() => handleTypeChange(row.id, suggestion.eppTypeId)}
-            disabled={savingId === row.id}
-            className="inline-flex items-center gap-1 rounded-full border border-dashed border-(--color-primary) px-2 py-0.5 text-xs text-(--color-primary) transition-colors hover:bg-(--color-primary-tint) disabled:opacity-50"
-            title={`Clasificar «${row.canonicalName}» como ${suggestion.eppTypeLabel}`}
-            aria-label={`Aplicar tipo sugerido ${suggestion.eppTypeLabel} a ${row.canonicalName}`}
-          >
-            <Sparkle size={12} />{suggestion.eppTypeLabel}
-          </button>
-        )}
-      </div>
-    )
-  }
+  const typeBadge = (row: Row) => row.eppTypeId
+    ? <MetaBadge meta={{ label: row.eppTypeLabel, variant: "info" }} />
+    : <MetaBadge meta={{ label: "Sin clasificar", variant: "warning" }} />
+
+  const rowActions = (row: Row) => (
+    <RowActions
+      label={`familia ${row.canonicalName}`}
+      actions={[
+        { label: "Editar familia", icon: <PencilSimple size={15} />, onSelect: () => setEditFamily(toEditRow(row)) },
+        { label: "Fusionar con otra familia", icon: <ArrowsMerge size={15} />, onSelect: () => setMergeSource({ id: row.id, name: row.canonicalName }) },
+      ]}
+    />
+  )
 
   const renderMobileCard = (row: Row) => (
     <ResponsiveDataListCard
       title={row.canonicalName}
-      status={row.eppTypeId ? <MetaBadge meta={{ label: row.eppTypeLabel, variant: "info" }} /> : <MetaBadge meta={{ label: "Sin clasificar", variant: "warning" }} />}
+      status={typeBadge(row)}
+      actions={rowActions(row)}
     >
       {row.warnings.length > 0 && (
         <ResponsiveDataListField label="" className="col-span-2">
           <ul className="space-y-0.5">
             {row.warnings.map((warning) => (
               <li key={warning} className="flex items-start gap-1.5 text-xs text-(--color-warning-ink)">
-                <Warning size={13} className="mt-0.5 shrink-0" />{warning}
+                <Warning size={13} className="mt-0.5 shrink-0" aria-hidden />{warning}
               </li>
             ))}
           </ul>
         </ResponsiveDataListField>
       )}
-      <ResponsiveDataListField label="Tipo de EPP" className="col-span-2">{typeSelect(row)}</ResponsiveDataListField>
       <ResponsiveDataListField label="Marca / modelo">{row.brand} · {row.model}</ResponsiveDataListField>
       <ResponsiveDataListField label="Categoría">{row.categoryName}</ResponsiveDataListField>
       <ResponsiveDataListField label="Certificación">{row.certification}</ResponsiveDataListField>
@@ -219,36 +193,13 @@ export function EppFamilyList({ families, eppTypes, categories }: Props) {
       <ResponsiveDataListField label="Variantes" className="col-span-2">
         <span className="font-mono tabular-nums text-[var(--color-text)]">{row.activeVariants} activas de {row.totalVariants}</span>
       </ResponsiveDataListField>
-      <ResponsiveDataListField label="" className="col-span-2">
-        <div className="flex flex-wrap gap-1">
-          <Button type="button" variant="ghost" size="sm" onClick={() => setEditFamily(toEditRow(row))}>
-            <PencilSimple size={15} />Editar ficha
-          </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setMergeSource({ id: row.id, name: row.canonicalName })}>
-            <ArrowsMerge size={15} />Fusionar
-          </Button>
-        </div>
-      </ResponsiveDataListField>
     </ResponsiveDataListCard>
   )
 
   const renderRow = (row: Row) => (
-    <tr key={row.id} className="border-b border-(--color-border) hover:bg-(--color-surface-2) transition-colors">
-      <td className="px-4 py-3">
+    <TableRow key={row.id}>
+      <TableCell>
         <span className="text-sm font-medium text-(--color-text)">{row.canonicalName}</span>
-        {row.warnings.length > 0 && (
-          <span
-            // `aria-label` sobre un `span` sin rol es un atributo prohibido
-            // (axe `aria-prohibited-attr`): sin rol no hay nada que nombrar.
-            // El icono comunica un estado, asi que es una imagen.
-            role="img"
-            className="ml-1.5 inline-flex align-middle text-(--color-warning-ink)"
-            title={row.warnings.join(" · ")}
-            aria-label={`${row.warnings.length} advertencia(s): ${row.warnings.join(". ")}`}
-          >
-            <Warning size={15} />
-          </span>
-        )}
         <span className="ml-2 inline-flex flex-wrap gap-1 align-middle">
           {row.variants.map((v) => (
             <Link key={v.id} href={`/admin/productos/${v.id}`} title={v.name} className="rounded-full">
@@ -256,62 +207,48 @@ export function EppFamilyList({ families, eppTypes, categories }: Props) {
             </Link>
           ))}
         </span>
-      </td>
-      <td className="px-4 py-3">{typeSelect(row)}</td>
-      <td className="px-4 py-3 text-sm text-(--color-text)">{row.brand}</td>
-      <td className="px-4 py-3 text-sm text-(--color-text)">{row.model}</td>
-      <td className="px-4 py-3 text-sm text-(--color-text-muted)">{row.certification}</td>
-      <td className="px-4 py-3 text-sm text-(--color-text-muted)">{row.lifespanLabel}</td>
-      <td className="px-4 py-3 text-sm tabular-nums text-(--color-text-muted)">{row.totalVariants}</td>
-      <td className="px-4 py-3">
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setEditFamily(toEditRow(row))}
-            className="rounded p-1.5 text-(--color-text-subtle) transition-colors hover:bg-(--color-surface-2) hover:text-(--color-text)"
-            title="Editar ficha"
-            aria-label={`Editar familia ${row.canonicalName}`}
-          >
-            <PencilSimple size={16} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setMergeSource({ id: row.id, name: row.canonicalName })}
-            className="rounded p-1.5 text-(--color-text-subtle) transition-colors hover:bg-(--color-surface-2) hover:text-(--color-text)"
-            title="Fusionar con otra familia"
-            aria-label={`Fusionar familia ${row.canonicalName}`}
-          >
-            <ArrowsMerge size={16} />
-          </button>
-        </div>
-      </td>
-    </tr>
+        {/* Lo que falta, dicho con palabras: antes un triángulo sin texto con el detalle en el `title`. */}
+        {row.warnings.length > 0 && (
+          <p className="mt-0.5 flex items-center gap-1 text-xs text-(--color-warning-ink)" title={row.warnings.join(". ")}>
+            <Warning size={12} weight="fill" className="shrink-0" aria-hidden />
+            <span className="truncate">{summarizeWarnings(row.warnings)}</span>
+          </p>
+        )}
+      </TableCell>
+      <TableCell>{typeBadge(row)}</TableCell>
+      <TableCell className="text-sm text-(--color-text)">{row.brand}</TableCell>
+      <TableCell className="text-sm text-(--color-text)">{row.model}</TableCell>
+      <TableCell className="text-sm text-(--color-text-muted)">{row.certification}</TableCell>
+      <TableCell className="text-sm text-(--color-text-muted)">{row.lifespanLabel}</TableCell>
+      <TableCell className="text-sm tabular-nums text-(--color-text-muted)">{row.totalVariants}</TableCell>
+      <TableCell className="text-right">{rowActions(row)}</TableCell>
+    </TableRow>
   )
 
   return (
     <Tabs value={tab} onValueChange={(v) => setTab(v as "active" | "inactive")}>
-      {suggestions.length > 0 && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-lg)] border border-(--color-border) bg-(--color-surface-2) px-3 py-2">
-          <span className="text-sm text-(--color-text-muted)">
-            {suggestions.length} familia(s) sin clasificar tienen un tipo deducible de su nombre.
-          </span>
-          <Button type="button" size="sm" onClick={() => setReviewOpen(true)}>
-            <Sparkle size={15} />Revisar sugerencias
-          </Button>
-        </div>
-      )}
       <TabsList className="mb-3">
         <TabsTrigger value="active">
-          Vigentes
-          <span className="ml-1.5 text-xs text-text-subtle">{activeRows.length}</span>
+          Vigentes{" "}
+          <span className="ml-0.5 text-xs text-text-subtle">{activeRows.length}</span>
         </TabsTrigger>
         <TabsTrigger value="inactive">
-          Dadas de baja
-          <span className="ml-1.5 text-xs text-text-subtle">{inactiveRows.length}</span>
+          Dadas de baja{" "}
+          <span className="ml-0.5 text-xs text-text-subtle">{inactiveRows.length}</span>
         </TabsTrigger>
       </TabsList>
 
       <TabsContent value="active">
+        {suggestions.length > 0 && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-lg)] border border-(--color-border) bg-(--color-surface-2) px-3 py-2">
+            <span className="text-sm text-(--color-text-muted)">
+              {suggestions.length} {pluralize(suggestions.length, "familia")} sin tipo de EPP (la zona del cuerpo que protege) {pluralize(suggestions.length, "tiene", "tienen")} uno que se deduce de su nombre.
+            </span>
+            <Button type="button" size="sm" onClick={() => setReviewOpen(true)}>
+              <Sparkle size={15} />Revisar sugerencias
+            </Button>
+          </div>
+        )}
         <DataTable
           caption="Familias EPP vigentes"
           columns={COLUMNS}
@@ -343,6 +280,7 @@ export function EppFamilyList({ families, eppTypes, categories }: Props) {
         onClose={() => setEditFamily(null)}
         family={editFamily}
         categories={categories}
+        eppTypes={eppTypes}
       />
 
       <ApplySuggestionsDialog

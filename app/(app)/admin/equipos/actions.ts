@@ -11,6 +11,12 @@ import { serviceEquipmentSchema, type ActionState } from "@/lib/validation/maste
 
 const REVALIDATE = "/admin/equipos"
 
+/** La lista y la ficha de cada equipo: revalidar sólo la lista dejaba la ficha con el estado viejo. */
+function revalidateEquipment() {
+  revalidatePath(REVALIDATE)
+  revalidatePath(`${REVALIDATE}/[id]`, "page")
+}
+
 /**
  * El registro es dato maestro propio: quien mantiene el parque de instrumentos
  * no es necesariamente quien mantiene el catálogo de productos. Lo tiene
@@ -70,7 +76,7 @@ export async function createServiceEquipment(_prev: ActionState, formData: FormD
     newState: { code: d.code, name: d.name, kind: d.kind, worksiteId: d.worksiteId },
   })
 
-  revalidatePath(REVALIDATE)
+  revalidateEquipment()
   return { ok: true, message: `Equipo ${d.code} creado`, data: { id } }
 }
 
@@ -108,7 +114,7 @@ export async function updateServiceEquipment(_prev: ActionState, formData: FormD
     newState: { code: d.code, kind: d.kind, worksiteId: d.worksiteId, isActive: d.isActive },
   })
 
-  revalidatePath(REVALIDATE)
+  revalidateEquipment()
   return { ok: true, message: `Equipo ${d.code} actualizado` }
 }
 
@@ -135,6 +141,6 @@ export async function toggleServiceEquipmentActive(_prev: ActionState, formData:
     oldState: { isActive: !activate }, newState: { isActive: activate },
   })
 
-  revalidatePath(REVALIDATE)
+  revalidateEquipment()
   return { ok: true, message: activate ? "Equipo activado" : "Equipo dado de baja" }
 }

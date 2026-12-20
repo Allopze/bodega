@@ -27,6 +27,7 @@ export interface EppFamilyEditRow {
   lifespanMonths: number | null
   lifespanNotApplicable: boolean
   pictogramUrl: string | null
+  eppTypeId: string | null
 }
 
 interface Props {
@@ -34,9 +35,10 @@ interface Props {
   onClose: () => void
   family: EppFamilyEditRow | null
   categories: { id: string; name: string }[]
+  eppTypes: { id: string; label: string }[]
 }
 
-export function EppFamilyForm({ open, onClose, family, categories }: Props) {
+export function EppFamilyForm({ open, onClose, family, categories, eppTypes }: Props) {
   const [state, formAction] = useActionState<ActionState, FormData>(
     async (prev, formData) => {
       const result = await runFormAction(updateEppFamilyAction, prev, formData)
@@ -57,12 +59,12 @@ export function EppFamilyForm({ open, onClose, family, categories }: Props) {
   return (
     <Sheet open={open} onOpenChange={(v) => { if (!v) onClose() }}>
       <SheetContent>
-        <form action={formAction} className="flex flex-col flex-1 min-h-0">
+        <form action={formAction} noValidate className="flex flex-col flex-1 min-h-0">
           <input type="hidden" name="id" value={family.id} />
           <SheetHeader>
             <div>
-              <SheetTitle>{family.canonicalName}</SheetTitle>
-              <SheetDescription>Nombre, categoría, marca, modelo, certificación y vida útil de la familia.</SheetDescription>
+              <SheetTitle>Editar familia</SheetTitle>
+              <SheetDescription>{family.canonicalName}</SheetDescription>
             </div>
             <SheetCloseButton />
           </SheetHeader>
@@ -78,7 +80,7 @@ export function EppFamilyForm({ open, onClose, family, categories }: Props) {
               label="Nombre de la familia"
                 htmlFor="fam-name"
                 error={state.fieldErrors?.canonicalName?.[0]}
-                helper="Agrupa las variantes. Cambiarlo recalcula la identidad con que el importador deduplica."
+                helper="Agrupa las variantes. Si lo cambias, el importador de Excel lo usa para reconocer esta familia y no crear otra igual."
               >
                 <Input
                 id="fam-name"
@@ -89,21 +91,38 @@ export function EppFamilyForm({ open, onClose, family, categories }: Props) {
                 />
               </Field>
 
-              <Field label="Categoría" htmlFor="fam-category" error={state.fieldErrors?.categoryId?.[0]}>
-                <Select name="categoryId" defaultValue={family.categoryId}>
-                  <SelectTrigger id="fam-category"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {categories.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </Field>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Categoría" htmlFor="fam-category" error={state.fieldErrors?.categoryId?.[0]}>
+                  <Select name="categoryId" defaultValue={family.categoryId}>
+                    <SelectTrigger id="fam-category"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {categories.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                {/* El tipo es la zona del cuerpo que protege el EPP: de él depende contra qué requisito acredita cada
+                    entrega. Sin tipo, la familia no cuenta como cobertura. */}
+                <Field
+                  label="Tipo"
+                  htmlFor="fam-type"
+                  error={state.fieldErrors?.eppTypeId?.[0]}
+                  helper="Zona del cuerpo que protege."
+                >
+                  <Select name="eppTypeId" defaultValue={family.eppTypeId ?? undefined}>
+                    <SelectTrigger id="fam-type" error={!!state.fieldErrors?.eppTypeId}><SelectValue placeholder="Sin clasificar" /></SelectTrigger>
+                    <SelectContent>
+                      {eppTypes.map((type) => <SelectItem key={type.id} value={type.id}>{type.label}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field
                 label="Marca"
                   htmlFor="fam-brand"
                   error={state.fieldErrors?.brand?.[0]}
-                  helper="Junto con el modelo identifica la familia para el importador."
+                  helper="Con el modelo, el importador de Excel reconoce la familia."
                 >
                   <Input
                   id="fam-brand"
@@ -152,36 +171,33 @@ export function EppFamilyForm({ open, onClose, family, categories }: Props) {
               </Field>
 
               <Field
-
-              label="Vida útil (meses)"
+                label="Vida útil (meses)"
                 htmlFor="fam-lifespan"
                 error={state.fieldErrors?.lifespanMonths?.[0] ?? state.fieldErrors?.lifespanNotApplicable?.[0]}
                 helper="Con un valor, Prevención marca como vencido el EPP entregado hace más de ese tiempo. En blanco queda «Sin definir» y se advierte en el listado."
               >
-                <div className="space-y-2">
-                  <Input
+                <Input
                   id="fam-lifespan"
-                    name="lifespanMonths"
-                    type="number"
-                    min={1}
-                    max={600}
-                    step={1}
-                    defaultValue={family.lifespanMonths != null ? String(family.lifespanMonths) : ""}
-                    error={!!state.fieldErrors?.lifespanMonths}
-                    className="w-28"
-                    disabled={notApplicable}
-                  />
-                  {/* Distingue la decisión ("este EPP no caduca") del descuido
-                      ("nadie lo llenó"), que antes se veían igual. */}
-                  <Checkbox
-                  name="lifespanNotApplicable"
-                    value="true"
-                    label="Este EPP no vence por diseño"
-                    checked={notApplicable}
-                    onChange={(e) => setNotApplicable(e.target.checked)}
-                  />
-                </div>
+                  name="lifespanMonths"
+                  type="number"
+                  min={1}
+                  max={600}
+                  step={1}
+                  defaultValue={family.lifespanMonths != null ? String(family.lifespanMonths) : ""}
+                  error={!!state.fieldErrors?.lifespanMonths}
+                  className="w-28"
+                  disabled={notApplicable}
+                />
               </Field>
+              {/* Distingue la decisión ("este EPP no caduca") del descuido ("nadie lo llenó"), que antes se veían
+                  igual. Va después de la ayuda del campo, no entre el campo y su ayuda. */}
+              <Checkbox
+                name="lifespanNotApplicable"
+                value="true"
+                label="Este EPP no vence por diseño"
+                checked={notApplicable}
+                onChange={(e) => setNotApplicable(e.target.checked)}
+              />
             </FieldGroup>
           </SheetBody>
           <SheetFooter>

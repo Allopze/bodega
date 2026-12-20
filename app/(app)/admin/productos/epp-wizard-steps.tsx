@@ -9,10 +9,20 @@ interface StepConfig {
   description: string
 }
 
+/**
+ * Los nombres de los pasos son los mismos al crear y al editar (`WIZARD_STEP_LABELS`): antes el asistente decía
+ * «Información / Atributos / Proveedor» y la edición «General / Talla y otros atributos / Proveedor».
+ */
+export const WIZARD_STEP_LABELS: Record<WizardStep, string> = {
+  1: "Información",
+  2: "Variantes",
+  3: "Proveedor",
+}
+
 const STEPS: StepConfig[] = [
-  { step: 1, label: "Información", description: "Datos generales del producto" },
-  { step: 2, label: "Atributos", description: "Talla, color y variantes" },
-  { step: 3, label: "Proveedor", description: "Proveedor preferido" },
+  { step: 1, label: WIZARD_STEP_LABELS[1], description: "Datos generales del producto" },
+  { step: 2, label: WIZARD_STEP_LABELS[2], description: "Tallas, colores y otras variantes" },
+  { step: 3, label: WIZARD_STEP_LABELS[3], description: "A quién se le compra" },
 ]
 
 interface Props {

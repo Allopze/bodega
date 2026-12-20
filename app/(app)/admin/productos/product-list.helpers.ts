@@ -51,8 +51,8 @@ export function getFamilyWarnings(variants: FamilyWarningInput[], category: Cate
   const someWithoutPrice = variants.some((v) => v.referencePrice == null)
   const someWithoutSupplier = variants.some((v) => !v.hasPreferredSupplier)
 
-  if (someWithoutPrice) familyWarnings.push("Variante(s) sin precio referencial")
-  if (someWithoutSupplier) familyWarnings.push("Variante(s) sin proveedor preferido")
+  if (someWithoutPrice) familyWarnings.push("Hay variantes sin precio referencial")
+  if (someWithoutSupplier) familyWarnings.push("Hay variantes sin proveedor preferido")
 
   const eppRequired = variants.some((v) => v.isEpp && v.attributes.some((a) => a.isRequired))
   const eppMissing = variants.some((v) => v.isEpp && !v.attributes.some((a) => a.isRequired))
@@ -93,4 +93,15 @@ export function isProductEditDisabled(
 ): boolean {
   if (loadingEditId === product.id) return true
   return product.familyId != null && loadingFamilyId === product.familyId
+}
+
+/**
+ * Las advertencias de una fila en una sola línea que se lee sin pasar el mouse:
+ * la primera y cuántas más hay («Sin precio referencial y 1 más»). El detalle
+ * completo va en el `title`. Antes eran dos triángulos sin texto.
+ */
+export function summarizeWarnings(warnings: readonly string[]): string {
+  const [first, ...rest] = warnings
+  if (!first) return ""
+  return rest.length === 0 ? first : `${first} y ${rest.length} más`
 }

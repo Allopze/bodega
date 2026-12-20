@@ -3,13 +3,15 @@
 import * as React from "react"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 import {useEffect} from "react"
-import { PencilSimple, ToggleLeft, ToggleRight } from "@phosphor-icons/react"
+import { PencilSimple, Plus, ToggleLeft, ToggleRight } from "@phosphor-icons/react"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
+import { RowActions } from "@/components/ui/row-actions"
 import { TableRow, TableCell } from "@/components/ui/table"
+import { pluralize } from "@/lib/utils"
 import { toast } from "@/lib/toast"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { setDeviationStatusAction } from "./actions"
@@ -21,7 +23,7 @@ export interface DeviationRow {
   danoPotencial: string
   /** La criticidad que producirá el hallazgo, para que no quede implícita. */
   criticality: string
-  /** En cuántos instrumentos se ofrece hoy. */
+  /** En cuántas plantillas de inspección se ofrece hoy. */
   offeredBy: number
   isActive: boolean
 }
@@ -38,9 +40,9 @@ export const DANO_LABELS: Record<string, string> = {
 const COLUMNS = [
   { key: "label", label: "Desviación", sortable: true },
   { key: "danoPotencial", label: "Gravedad", sortable: true, width: "w-64" },
-  { key: "offeredBy", label: "Instrumentos", sortable: true, width: "w-32" },
+  { key: "offeredBy", label: "Plantillas", sortable: true, width: "w-32" },
   { key: "isActive", label: "Estado", sortable: true, width: "w-28" },
-  { key: "", label: "", sortable: false, width: "w-24" },
+  { key: "", label: "", sortable: false, width: "w-12" },
 ]
 
 export function DeviationListView({ deviations }: { deviations: DeviationRow[] }) {
@@ -58,8 +60,8 @@ export function DeviationListView({ deviations }: { deviations: DeviationRow[] }
 
   const rows = deviations as (DeviationRow & Record<string, unknown>)[]
 
-  /* Retirar del maestro apaga la desviación en todos los instrumentos que la
-   * ofrecían de una vez. Es el mecanismo correcto para sacar algo de
+  /* Retirar del maestro apaga la desviación en todas las plantillas de inspección
+   * que la ofrecían de una vez. Es el mecanismo correcto para sacar algo de
    * circulación, pero no debería sorprender a nadie: por eso se avisa en
    * cuántos, y sólo cuando hay alguno. Reactivar no pregunta. */
   function requestToggle(row: DeviationRow) {
@@ -78,6 +80,20 @@ export function DeviationListView({ deviations }: { deviations: DeviationRow[] }
     form.requestSubmit()
   }
 
+  const rowActions = (d: DeviationRow) => (
+    <RowActions
+      label={`desviación ${d.label}`}
+      actions={[
+        { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => { setEditRow(d); setSheetOpen(true) } },
+        {
+          label: d.isActive ? "Retirar" : "Reactivar",
+          icon: d.isActive ? <ToggleRight size={17} /> : <ToggleLeft size={17} />,
+          onSelect: () => requestToggle(d),
+        },
+      ]}
+    />
+  )
+
   return (
     <>
       <form ref={toggleFormRef} action={toggleAction} className="hidden">
@@ -87,15 +103,12 @@ export function DeviationListView({ deviations }: { deviations: DeviationRow[] }
 
       <DataTable
         caption="Catálogo maestro de desviaciones"
-        enableColumnToggle
-        viewKey="desv"
-        stickyFirstColumn
         columns={COLUMNS}
         rows={rows}
         searchKeys={["label"]}
         pageSize={25}
         emptyTitle="Sin desviaciones"
-        emptyDescription="Crea la primera para que los instrumentos puedan ofrecerla."
+        emptyDescription="Crea la primera para que las plantillas de inspección puedan ofrecerla."
         renderMobileCard={(row) => {
           const d = row as DeviationRow
           return (
@@ -105,19 +118,9 @@ export function DeviationListView({ deviations }: { deviations: DeviationRow[] }
               status={d.isActive
                 ? <MetaBadge meta={{ label: "Vigente", variant: "success" }} />
                 : <MetaBadge meta={{ label: "Retirada", variant: "default" }} />}
-              actions={
-                <>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => { setEditRow(d); setSheetOpen(true) }}>
-                    <PencilSimple size={15} />Editar
-                  </Button>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => requestToggle(d)}>
-                    {d.isActive ? <ToggleRight size={17} /> : <ToggleLeft size={17} />}
-                    {d.isActive ? "Retirar" : "Reactivar"}
-                  </Button>
-                </>
-              }
+              actions={rowActions(d)}
             >
-              <ResponsiveDataListField label="Instrumentos">
+              <ResponsiveDataListField label="Plantillas">
                 <span className="font-mono tabular-nums">{d.offeredBy}</span>
               </ResponsiveDataListField>
             </ResponsiveDataListCard>
@@ -138,33 +141,14 @@ export function DeviationListView({ deviations }: { deviations: DeviationRow[] }
               <TableCell>
                 {d.offeredBy > 0
                   ? <span className="font-mono tabular-nums">{d.offeredBy}</span>
-                  : <span className="text-xs text-[var(--color-text-subtle)]">Ninguno</span>}
+                  : <span className="text-xs text-[var(--color-text-subtle)]">Ninguna</span>}
               </TableCell>
               <TableCell>
                 {d.isActive
                   ? <MetaBadge meta={{ label: "Vigente", variant: "success" }} />
                   : <MetaBadge meta={{ label: "Retirada", variant: "default" }} />}
               </TableCell>
-              <TableCell>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => { setEditRow(d); setSheetOpen(true) }}
-                    className="rounded p-1.5 text-[var(--color-text-subtle)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"
-                    aria-label={`Editar ${d.label}`}
-                  >
-                    <PencilSimple size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => requestToggle(d)}
-                    className="rounded p-1.5 text-[var(--color-text-subtle)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"
-                    aria-label={d.isActive ? `Retirar ${d.label}` : `Reactivar ${d.label}`}
-                  >
-                    {d.isActive ? <ToggleRight size={18} /> : <ToggleLeft size={18} />}
-                  </button>
-                </div>
-              </TableCell>
+              <TableCell className="text-right">{rowActions(d)}</TableCell>
             </TableRow>
           )
         }}
@@ -175,7 +159,7 @@ export function DeviationListView({ deviations }: { deviations: DeviationRow[] }
         onOpenChange={(value) => { if (!value) setConfirmRetire(null) }}
         title="Retirar del catálogo maestro"
         description={confirmRetire
-          ? `«${confirmRetire.label}» se dejará de ofrecer en ${confirmRetire.offeredBy} instrumento(s) a la vez. Los hallazgos ya levantados no cambian: su gravedad explica el plazo que tuvo su acción correctiva.`
+          ? `«${confirmRetire.label}» se dejará de ofrecer a la vez en ${confirmRetire.offeredBy} ${pluralize(confirmRetire.offeredBy, "plantilla")} de inspección. Los hallazgos ya levantados no cambian: su gravedad explica el plazo que tuvo su acción correctiva.`
           : ""}
         confirmLabel="Retirar"
         variant="warning"
@@ -200,7 +184,7 @@ export function DeviationActions() {
   const [open, setOpen] = React.useState(false)
   return (
     <>
-      <Button type="button" size="sm" onClick={() => setOpen(true)}>Nueva desviación</Button>
+      <Button type="button" size="sm" onClick={() => setOpen(true)}><Plus size={14} />Nueva desviación</Button>
       <DeviationForm open={open} onClose={() => setOpen(false)} editRow={null} />
     </>
   )

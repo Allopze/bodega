@@ -6,6 +6,7 @@ import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { listEmergencyResourceCoverage, listWorksiteInventory, listWorksitesForInventory } from "@/lib/services/worksite-inventory"
 import { todayInChile } from "@/lib/utils"
+import { ownVisibleWorksiteId } from "@/app/(app)/bodega/faena-scope"
 import { InventoryList, InventoryPageActions, type CoveragePointRow, type InventoryRow } from "./inventory-list"
 
 export const metadata: Metadata = { title: "Inventario de faena" }
@@ -80,8 +81,8 @@ export default async function InventarioFaenaPage() {
     <PageContainer>
       <PageHeader
         title="Inventario de faena"
-        description="Extintores, kits de derrame y demás recursos instalados en terreno. Prevención los declara en el plan de emergencias y los inspecciona uno por uno; acá se carga y se mantiene el padrón."
-        actions={<InventoryPageActions worksites={worksites} canManage={canManage} />}
+        description="Extintores, kits de derrame y demás recursos instalados en terreno. Prevención los declara en el plan de emergencias y los inspecciona uno por uno; aquí se cargan y se mantienen."
+        actions={<InventoryPageActions worksites={worksites} canManage={canManage} defaultWorksiteId={ownVisibleWorksiteId(session.user.primaryWorksiteId, worksites)} />}
         breadcrumb={<Breadcrumbs items={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },

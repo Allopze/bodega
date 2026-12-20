@@ -8,7 +8,7 @@
  *  1. Generate a valid Excel in-memory with ExcelJS
  *  2. Log in as admin
  *  3. Navigate to /admin/productos
- *  4. Open the import panel ("Importar Excel")
+ *  4. Open the import panel («Más acciones» → «Importar desde Excel»)
  *  5. Upload the Excel file
  *  6. Verify success: "Análisis listo" with a "Revisar lote" button
  *  7. Click "Revisar lote" → lands on the review page
@@ -37,7 +37,8 @@ test("EPP import: subir Excel, revisar en página de lote y cancelar importació
   await expect(page.getByRole("heading", { name: /catálogo/i })).toBeVisible()
 
   // ── 4. Open the import panel ───────────────────────────────────────────
-  await page.getByRole("button", { name: "Importar", exact: true }).click()
+  await page.getByRole("button", { name: "Más acciones" }).click()
+  await page.getByRole("menuitem", { name: "Importar desde Excel" }).click()
   await page.getByRole("button", { name: /equipos de protección \(epp\)/i }).click()
   const dialog = page.getByRole("dialog").filter({ hasText: "Importar equipos de protección (EPP)" })
   await expect(dialog).toBeVisible()

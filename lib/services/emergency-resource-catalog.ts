@@ -320,7 +320,7 @@ export interface EmergencyCoverageRow {
 export function calculateEmergencyCoverage(input: EmergencyCoverageInput): EmergencyCoverageRow[] {
   return input.placements.filter((placement) => placement.isActive).map((placement) => {
     const assignment = input.assignments.find((item) => item.active && item.placementId === placement.id)
-    if (!assignment) return { placementId: placement.id, resourceId: null, state: "uncovered", covered: false, inspectionOverdue: false, reason: "Sin extintor asignado" }
+    if (!assignment) return { placementId: placement.id, resourceId: null, state: "uncovered", covered: false, inspectionOverdue: false, reason: "Sin recurso asignado" }
     const resource = input.resources.find((item) => item.id === assignment.resourceId)
     if (!resource || !resource.typeId || !placement.requiredTypeId) {
       return { placementId: placement.id, resourceId: assignment.resourceId, state: "incomplete", covered: false, inspectionOverdue: false, reason: "Clasificación técnica incompleta" }
@@ -329,10 +329,10 @@ export function calculateEmergencyCoverage(input: EmergencyCoverageInput): Emerg
       return { placementId: placement.id, resourceId: resource.id, state: "uncovered", covered: false, inspectionOverdue: false, reason: "Tipo incompatible" }
     }
     if (resource.status !== "operational") {
-      return { placementId: placement.id, resourceId: resource.id, state: "uncovered", covered: false, inspectionOverdue: false, reason: "Extintor no operativo" }
+      return { placementId: placement.id, resourceId: resource.id, state: "uncovered", covered: false, inspectionOverdue: false, reason: "Recurso no operativo" }
     }
     if (!resource.expiresAt || resource.expiresAt < input.today) {
-      return { placementId: placement.id, resourceId: resource.id, state: "uncovered", covered: false, inspectionOverdue: false, reason: "Extintor vencido" }
+      return { placementId: placement.id, resourceId: resource.id, state: "uncovered", covered: false, inspectionOverdue: false, reason: "Recurso vencido" }
     }
     const inspectionOverdue = Boolean(resource.nextInspectionAt && resource.nextInspectionAt < input.today)
     return {

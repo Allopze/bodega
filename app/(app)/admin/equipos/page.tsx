@@ -9,6 +9,7 @@ import { PageContainer } from "@/components/ui/page-container"
 import { HeaderSignals, type HeaderSignal } from "@/components/ui/header-signals"
 import { EquipmentList, type EquipmentRow } from "./equipment-list"
 import { EquipmentActions } from "./equipment-actions"
+import { loadEquipmentFormOptions } from "./form-options"
 import { pluralize } from "@/lib/utils"
 
 export const metadata: Metadata = { title: "Equipos de servicio" }
@@ -22,8 +23,8 @@ export default async function EquiposPage() {
   try { await requirePermission("admin:service_equipment") }
   catch { redirect("/forbidden") }
 
-  const [rows, allWorksites] = await Promise.all([
-    db.select({
+  const rows = await db
+    .select({
       id: serviceEquipment.id, code: serviceEquipment.code, name: serviceEquipment.name,
       kind: serviceEquipment.kind, brand: serviceEquipment.brand, model: serviceEquipment.model,
       serialNumber: serviceEquipment.serialNumber, worksiteId: serviceEquipment.worksiteId,
@@ -33,12 +34,8 @@ export default async function EquiposPage() {
     })
       .from(serviceEquipment)
       .innerJoin(worksites, eq(serviceEquipment.worksiteId, worksites.id))
-      .orderBy(asc(serviceEquipment.code)),
-    db.select({ id: worksites.id, name: worksites.name })
-      .from(worksites)
-      .where(eq(worksites.isActive, true))
-      .orderBy(asc(worksites.name)),
-  ])
+      .orderBy(asc(serviceEquipment.code))
+  const { worksites: allWorksites, kindOptions } = await loadEquipmentFormOptions(rows.map((row) => row.kind))
 
   const equipment: EquipmentRow[] = rows
   const inactiveCount = equipment.filter((e) => !e.isActive).length
@@ -67,9 +64,9 @@ export default async function EquiposPage() {
           { label: "Equipos de servicio" },
         ]}
         headerActions={<HeaderSignals signals={headerSignals} />}
-        actions={<EquipmentActions worksites={allWorksites} />}
+        actions={<EquipmentActions worksites={allWorksites} kindOptions={kindOptions} />}
       />
-      <EquipmentList equipment={equipment} worksites={allWorksites} />
+      <EquipmentList equipment={equipment} worksites={allWorksites} kindOptions={kindOptions} />
     </PageContainer>
   )
 }

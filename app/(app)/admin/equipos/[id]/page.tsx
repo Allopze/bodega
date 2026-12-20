@@ -1,5 +1,4 @@
 import type { Metadata } from "next"
-import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
 import { eq } from "drizzle-orm"
 import { db } from "@/db"
@@ -7,18 +6,19 @@ import { serviceEquipment, worksites } from "@/db/schema"
 import { requirePermission } from "@/lib/auth/can"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
-import { MetaBadge, StateBadge } from "@/components/states/state-badge"
-import { EmptyState } from "@/components/ui/empty-state"
-import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table"
+import { MetaBadge } from "@/components/states/state-badge"
 import { getEquipmentServiceHistory } from "@/lib/services/service-equipment-history"
-import { formatCLP, formatDate, formatDateTime } from "@/lib/utils"
+import { formatDate, pluralize } from "@/lib/utils"
 import { equipmentKindLabel } from "../catalog-contract"
+import { EquipmentDetailActions } from "../equipment-actions"
+import { loadEquipmentFormOptions } from "../form-options"
 import { DetailItem } from "@/components/ui/detail-item"
+import { EquipmentServiceHistory } from "./service-history"
 
 export const metadata: Metadata = { title: "Equipo de servicio" }
 
 /**
- * Ficha de un instrumento y su historial de intervenciones. Es lo que el
+ * Ficha de un equipo y su historial de intervenciones. Es lo que el
  * registro existe para responder: cuándo se calibró por última vez, quién lo
  * pidió y cuánto costó.
  */
@@ -35,6 +35,7 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
       serialNumber: serviceEquipment.serialNumber, notes: serviceEquipment.notes,
       isActive: serviceEquipment.isActive, needsReview: serviceEquipment.needsReview,
       createdAt: serviceEquipment.createdAt,
+      worksiteId: serviceEquipment.worksiteId,
       worksiteName: worksites.name,
     })
     .from(serviceEquipment)
@@ -43,8 +44,17 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
 
   if (!equipment) notFound()
 
-  const history = await getEquipmentServiceHistory(equipment.id)
+  const [history, formOptions] = await Promise.all([
+    getEquipmentServiceHistory(equipment.id),
+    loadEquipmentFormOptions([equipment.kind]),
+  ])
   const lastServiced = history.find((record) => record.costRecordedAt) ?? history[0]
+  // Lo que la ficha no tiene se dice una vez, no con un «—» por campo.
+  const missingDetails = [
+    !equipment.brand && "marca",
+    !equipment.model && "modelo",
+    !equipment.serialNumber && "número de serie",
+  ].filter((item): item is string => Boolean(item))
 
   return (
     <PageContainer width="workbench">
@@ -60,126 +70,79 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
           ]} />
         }
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {/* La ficha la dio de alta una solicitud: le falta nombre real,
-                marca, modelo y serie. Se apaga al editarla desde la lista. */}
+                marca, modelo y serie. Se apaga al editarla. */}
             {equipment.needsReview && (
               <MetaBadge meta={{ label: "Por completar", variant: "warning" }} />
             )}
             <MetaBadge meta={{ label: `${equipment.isActive ? "Activo" : "De baja"}`, variant: equipment.isActive ? "success" : "default" }} dot />
+            <EquipmentDetailActions
+              equipment={{
+                id: equipment.id, code: equipment.code, name: equipment.name, kind: equipment.kind,
+                brand: equipment.brand, model: equipment.model, serialNumber: equipment.serialNumber,
+                worksiteId: equipment.worksiteId, notes: equipment.notes, isActive: equipment.isActive,
+              }}
+              worksites={formOptions.worksites}
+              kindOptions={formOptions.kindOptions}
+            />
           </div>
         }
       />
 
-      <div className="grid gap-6 lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+        <section className="min-w-0">
+          <h2 className="text-h2 text-[var(--color-text)]">
+            Historial de servicios
+            {history.length > 0 && (
+              <span className="ml-2 text-xs font-normal text-[var(--color-text-subtle)]">
+                {`${history.length} ${pluralize(history.length, "intervención", "intervenciones")}`}
+              </span>
+            )}
+          </h2>
+          <div className="mt-3">
+            <EquipmentServiceHistory history={history.map((record) => ({
+              requestItemId: record.requestItemId,
+              requestId: record.requestId,
+              requestCode: record.requestCode,
+              serviceName: record.serviceName,
+              itemStatus: record.itemStatus,
+              requestedAt: record.requestedAt,
+              requesterName: record.requesterName,
+              orderId: record.orderId,
+              orderCode: record.orderCode,
+              subtotal: record.subtotal,
+              costRecordedAt: record.costRecordedAt,
+            }))} />
+          </div>
+        </section>
+
         <aside className="rounded-[var(--radius-2xl)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] p-4 lg:sticky lg:top-6">
           <h2 className="text-sm font-semibold text-[var(--color-text)]">Ficha</h2>
           <dl className="mt-3 divide-y divide-[var(--color-border)]">
             <DetailItem label="Código interno" value={equipment.code} mono />
             <DetailItem label="Tipo" value={equipmentKindLabel(equipment.kind)} />
             <DetailItem label="Faena" value={equipment.worksiteName} />
-            <DetailItem label="Marca" value={equipment.brand ?? "—"} />
-            <DetailItem label="Modelo" value={equipment.model ?? "—"} />
-            <DetailItem label="N° de serie" value={equipment.serialNumber ?? "—"} mono />
+            {equipment.brand && <DetailItem label="Marca" value={equipment.brand} />}
+            {equipment.model && <DetailItem label="Modelo" value={equipment.model} />}
+            {equipment.serialNumber && <DetailItem label="N° de serie" value={equipment.serialNumber} mono />}
             <DetailItem label="Alta en el registro" value={formatDate(equipment.createdAt)} />
             <DetailItem
               label="Última intervención"
               value={lastServiced ? formatDate(lastServiced.requestedAt) : "Sin registro"}
             />
           </dl>
+          {missingDetails.length > 0 && (
+            <p className="mt-3 border-t border-[var(--color-border)] pt-3 text-xs text-[var(--color-text-muted)]">
+              Falta {missingDetails.join(", ")}. Se completa con «Editar equipo».
+            </p>
+          )}
           {equipment.notes && (
             <p className="mt-3 border-t border-[var(--color-border)] pt-3 text-xs text-[var(--color-text-muted)]">
               {equipment.notes}
             </p>
           )}
         </aside>
-
-        <section className="min-w-0">
-          <h2 className="text-h2 text-[var(--color-text)]">
-            Historial de servicios
-            <span className="ml-2 text-xs font-normal text-[var(--color-text-subtle)]">
-              {history.length === 0 ? "sin intervenciones" : `${history.length} ${history.length === 1 ? "intervención" : "intervenciones"}`}
-            </span>
-          </h2>
-
-          {history.length === 0 ? (
-            <div className="mt-3">
-              <EmptyState
-                title="Sin intervenciones registradas"
-                description="Aquí aparecerán las mantenciones y calibraciones que se soliciten para este equipo."
-              />
-            </div>
-          ) : (
-            <div className="mt-3 overflow-x-auto rounded-[var(--radius-2xl)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Servicio</TableHead>
-                    <TableHead>Solicitud</TableHead>
-                    <TableHead>Estado</TableHead>
-                    <TableHead>Orden</TableHead>
-                    <TableHead className="text-right">Costo</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {history.map((record) => (
-                    <TableRow key={record.requestItemId}>
-                      <TableCell>
-                        <p className="text-sm font-medium text-[var(--color-text)]">{record.serviceName}</p>
-                        <p className="text-xs text-[var(--color-text-subtle)]">
-                          {formatDate(record.requestedAt)}
-                          {record.requesterName ? ` · ${record.requesterName}` : ""}
-                        </p>
-                      </TableCell>
-                      <TableCell>
-                        <Link
-                          href={`/solicitudes/${record.requestId}`}
-                          className="font-mono text-xs text-[var(--color-primary)] hover:underline"
-                        >
-                          {record.requestCode}
-                        </Link>
-                      </TableCell>
-                      <TableCell>
-                        <StateBadge state={record.itemStatus} entity="item" size="sm" />
-                      </TableCell>
-                      <TableCell>
-                        {record.orderId && record.orderCode ? (
-                          <Link
-                            href={`/compras/${record.orderId}`}
-                            className="font-mono text-xs text-[var(--color-primary)] hover:underline"
-                          >
-                            {record.orderCode}
-                          </Link>
-                        ) : (
-                          <span className="text-xs text-[var(--color-text-subtle)]">Sin OC</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {/* Costo desconocido ≠ $0: mientras no se registre, se dice. */}
-                        {record.orderId === null ? (
-                          <span className="text-xs text-[var(--color-text-subtle)]">—</span>
-                        ) : record.subtotal === null ? (
-                          <span className="text-xs text-[var(--color-warning-ink)]">Costo pendiente</span>
-                        ) : (
-                          <>
-                            <span className="font-mono text-sm tabular-nums text-[var(--color-text)]">
-                              {formatCLP(record.subtotal)}
-                            </span>
-                            {record.costRecordedAt && (
-                              <p className="text-2xs text-[var(--color-text-subtle)]">
-                                registrado {formatDateTime(record.costRecordedAt)}
-                              </p>
-                            )}
-                          </>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </section>
       </div>
     </PageContainer>
   )

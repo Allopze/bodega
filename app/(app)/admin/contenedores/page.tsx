@@ -5,6 +5,7 @@ import { serviceWorksiteScope } from "@/lib/auth/scope"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { listContainers, listWorksitesForContainers } from "@/lib/services/prevention-containers"
+import { ownVisibleWorksiteId } from "@/app/(app)/bodega/faena-scope"
 import { ContainerList, ContainerPageActions, type ContainerRow } from "./container-list"
 
 export const metadata: Metadata = { title: "Catálogo de contenedores" }
@@ -57,7 +58,7 @@ export default async function ContenedoresPage() {
           { label: "Administración", href: "/admin" },
           { label: "Contenedores" },
         ]} />}
-        actions={<ContainerPageActions worksites={worksites} canManage />}
+        actions={<ContainerPageActions worksites={worksites} canManage defaultWorksiteId={ownVisibleWorksiteId(session.user.primaryWorksiteId, worksites)} />}
       />
       <ContainerList rows={containers} worksites={worksites} canManage />
     </PageContainer>

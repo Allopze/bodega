@@ -8,6 +8,7 @@ import { requirePermission } from "@/lib/auth/can"
 import { recordAudit } from "@/lib/audit"
 import { logger } from "@/lib/logger"
 import { safeActionMessage } from "@/lib/action-error"
+import { pluralize } from "@/lib/utils"
 import { buildEppFamilyIdentityKey } from "@/lib/services/epp-import"
 import { eppProductFamilySchema } from "@/lib/validation/product-catalogs"
 import type { ActionState } from "@/lib/validation/masters"
@@ -142,8 +143,10 @@ export async function applyEppTypeSuggestionsAction(
 
     revalidatePath("/admin/productos/familias")
     revalidatePath("/prevencion/epp-preventivo")
-    const suffix = applied.skipped > 0 ? ` · ${applied.skipped} se omitió por estar ya clasificada` : ""
-    return { ok: true, message: `${applied.written} familia(s) clasificada(s)${suffix}` }
+    const suffix = applied.skipped > 0
+      ? ` · ${applied.skipped} ${pluralize(applied.skipped, "se omitió", "se omitieron")} por estar ${pluralize(applied.skipped, "ya clasificada", "ya clasificadas")}`
+      : ""
+    return { ok: true, message: `${applied.written} ${pluralize(applied.written, "familia")} ${pluralize(applied.written, "clasificada")}${suffix}` }
   } catch (e) {
     if (e instanceof EppFamilyValidationError) return { ok: false, message: e.message }
     logger.error("[admin/productos/familias] applyEppTypeSuggestionsAction", e)
@@ -255,6 +258,8 @@ export async function updateEppFamilyAction(_prev: ActionState, formData: FormDa
   })
   if (!parsed.success) return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors as Record<string, string[]> }
   const d = parsed.data
+  // El tipo (zona del cuerpo) se elige en la misma hoja. Vacío = no se toca: desde acá no se des-clasifica una familia.
+  const eppTypeId = String(formData.get("eppTypeId") ?? "").trim() || null
 
   try {
     await db.transaction(async (tx) => {
@@ -263,6 +268,11 @@ export async function updateEppFamilyAction(_prev: ActionState, formData: FormDa
         with: { category: true },
       })
       if (!family) throw new Error("Familia no encontrada")
+
+      if (eppTypeId) {
+        const type = await tx.query.eppTypes.findFirst({ where: eq(eppTypes.id, eppTypeId) })
+        if (!type) throw new EppFamilyValidationError("eppTypeId", "El tipo de EPP indicado no existe.")
+      }
 
       // La categoría destino tiene que existir: `identityKey` se arma con su
       // nombre, así que un id inválido produciría una clave con la categoría en
@@ -301,6 +311,7 @@ export async function updateEppFamilyAction(_prev: ActionState, formData: FormDa
         lifespanMonths: d.lifespanMonths ?? null,
         lifespanNotApplicable: d.lifespanNotApplicable,
         pictogramUrl:   d.pictogramUrl || null,
+        ...(eppTypeId ? { eppTypeId } : {}),
         identityKey,
         updatedAt: new Date().toISOString(),
       }).where(eq(eppProductFamilies.id, d.id))
@@ -315,6 +326,7 @@ export async function updateEppFamilyAction(_prev: ActionState, formData: FormDa
           certification: family.certification, lifespanMonths: family.lifespanMonths,
           lifespanNotApplicable: family.lifespanNotApplicable,
           pictogramUrl: family.pictogramUrl,
+          eppTypeId: family.eppTypeId,
         },
         newState: {
           canonicalName: d.canonicalName, categoryId: d.categoryId,
@@ -322,6 +334,7 @@ export async function updateEppFamilyAction(_prev: ActionState, formData: FormDa
           lifespanMonths: d.lifespanMonths ?? null,
           lifespanNotApplicable: d.lifespanNotApplicable,
           pictogramUrl: d.pictogramUrl || null,
+          eppTypeId: eppTypeId ?? family.eppTypeId,
         },
       }, tx)  // con `tx`: el audit se revierte con el cambio, y sin él un
               // driver de conexión única se autobloquea dentro de la transacción

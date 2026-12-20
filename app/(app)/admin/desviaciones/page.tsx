@@ -15,8 +15,7 @@ export const metadata: Metadata = { title: "Catálogo de desviaciones" }
  * Vive acá y no dentro de cada instrumento porque declarar qué desviaciones
  * existen es una definición transversal: la misma condición insegura es la
  * misma en la inspección de área y en la caminata de seguridad. Qué ofrece cada
- * instrumento se elige en Prevención → Inspecciones → Plantillas, que es el
- * acto de calibrarlo.
+ * plantilla de inspección se elige en Prevención → Inspecciones → Plantillas.
  */
 export default async function DesviacionesPage() {
   let session
@@ -42,7 +41,7 @@ export default async function DesviacionesPage() {
     <PageContainer>
       <PageHeader
         title="Catálogo de desviaciones"
-        description="Las desviaciones que se pueden encontrar en terreno y la gravedad de cada una. De la gravedad sale el plazo de la acción correctiva, así que no la decide quien registra: la elige de esta lista."
+        description="Las desviaciones que se pueden encontrar en terreno y su gravedad. Quien registra elige una de esta lista: la gravedad fija el plazo de la acción correctiva."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },

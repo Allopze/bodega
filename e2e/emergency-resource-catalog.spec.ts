@@ -67,29 +67,29 @@ test.describe("catálogo operativo de extintores", () => {
       await login(page)
       await page.goto("/admin/inventario-faena")
       await expectPageTitle(page, "Inventario de faena")
-      await expect(page.getByRole("button", { name: "Importar", exact: true })).toBeVisible()
-      await expect(page.getByRole("button", { name: "Exportar Excel" })).toBeVisible()
       await expect(page.getByRole("button", { name: "Nuevo recurso" })).toBeVisible()
-
-      await page.getByRole("button", { name: "Importar", exact: true }).click()
-      const dialog = page.getByRole("dialog", { name: "Importar inventario supervisado" })
+      // Importar y exportar viven en «Más acciones»: el encabezado deja a la vista sólo «Nuevo recurso».
+      await page.getByRole("button", { name: "Más acciones" }).click()
+      await expect(page.getByRole("menuitem", { name: "Exportar Excel" })).toBeVisible()
+      await page.getByRole("menuitem", { name: "Importar inventario" }).click()
+      const dialog = page.getByRole("dialog", { name: "Importar inventario" })
       await expect(dialog).toBeVisible()
       await dialog.getByRole("combobox").first().click()
       await page.getByRole("option", { name: "Faena E2E", exact: true }).click()
       await dialog.locator('input[type="file"]').setInputFiles(WORKBOOK)
-      await dialog.getByRole("button", { name: "Generar preview" }).click()
+      await dialog.getByRole("button", { name: "Revisar archivo" }).click()
 
       await expect(dialog.getByText(`La patente ${MISSING_PLATE} no existe en Flota para esta faena.`, { exact: true })).toBeVisible()
       await expect(dialog.getByText("Conflictos", { exact: true }).locator("..")).toContainText("1")
-      await expect(dialog.getByRole("button", { name: "Confirmar lote" })).toBeDisabled()
+      await expect(dialog.getByRole("button", { name: "Confirmar importación" })).toBeDisabled()
 
       await upsertFleetVehicle(client, MISSING_PLATE, 9)
       await dialog.getByRole("button", { name: "Cambiar archivo" }).click()
-      await dialog.getByRole("button", { name: "Generar preview" }).click()
+      await dialog.getByRole("button", { name: "Revisar archivo" }).click()
 
       await expect(dialog.getByText("Conflictos", { exact: true }).locator("..")).toContainText("0")
-      await expect(dialog.getByRole("button", { name: "Confirmar lote" })).toBeEnabled()
-      await dialog.getByRole("button", { name: "Confirmar lote" }).click()
+      await expect(dialog.getByRole("button", { name: "Confirmar importación" })).toBeEnabled()
+      await dialog.getByRole("button", { name: "Confirmar importación" }).click()
       await expect(dialog).toBeHidden()
 
       const [manifest] = await client<[{ assets: number; points: number; operational: number; maintenance: number }]>`
@@ -104,11 +104,11 @@ test.describe("catálogo operativo de extintores", () => {
       await page.reload()
       // El fixture global de Inspecciones conserva además un extintor histórico
       // sin assetCode; el manifiesto canónico recién importado son los 14 de arriba.
-      await expect(page.getByRole("tab", { name: "Activos (15)" })).toBeVisible()
+      await expect(page.getByRole("tab", { name: "Activos 15" })).toBeVisible()
       await expect(page.getByRole("button", { name: "Cobertura" })).toContainText("13/14")
       await expect(page.getByRole("button", { name: "Brechas críticas" })).toContainText("1")
 
-      await page.getByRole("tab", { name: "Puntos de cobertura (14)" }).click()
+      await page.getByRole("tab", { name: "Puntos de cobertura 14" }).click()
       await page.getByRole("combobox", { name: "Estado de cobertura" }).click()
       await page.getByRole("option", { name: "Brechas críticas" }).click()
       await expect(page).toHaveURL(/cobertura=gap/)
@@ -118,7 +118,7 @@ test.describe("catálogo operativo de extintores", () => {
       await expect(gapRow).toContainText(GAP_ASSET_CODE)
       await expect(gapRow).toContainText("Extintor no operativo")
 
-      await page.getByRole("tab", { name: "Activos (15)" }).click()
+      await page.getByRole("tab", { name: "Activos 15" }).click()
       const ext014 = page.getByRole("row").filter({ hasText: GAP_ASSET_CODE })
       await expect(ext014).toContainText("Requiere mantención")
       await ext014.getByRole("link", { name: "Solicitar recarga" }).click()

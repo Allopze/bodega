@@ -30,7 +30,7 @@ test.describe("Catálogo de contenedores", () => {
     const dialog = page.getByRole("dialog")
     await dialog.getByLabel("Código").fill(NUEVO)
     await dialog.getByLabel("Ubicación").fill("Rampa sur E2E")
-    await dialog.getByRole("button", { name: "Agregar" }).click()
+    await dialog.getByRole("button", { name: "Crear contenedor" }).click()
 
     await expect(page.getByRole("cell", { name: NUEVO, exact: true })).toBeVisible()
 

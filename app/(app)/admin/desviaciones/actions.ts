@@ -41,8 +41,12 @@ export async function saveDeviationAction(_prev: ActionState, formData: FormData
   const label = (formData.get("label") as string | null)?.trim() ?? ""
   const danoPotencial = (formData.get("danoPotencial") as string | null)?.trim() ?? ""
 
-  if (label.length < 3) return { ok: false, fieldErrors: { label: ["Describe la desviación con al menos 3 caracteres"] } }
-  if (!DANO_VALUES.includes(danoPotencial)) return { ok: false, fieldErrors: { danoPotencial: ["Elige la gravedad"] } }
+  // Todos los errores a la vez, cada uno en su campo.
+  const fieldErrors: Record<string, string[]> = {}
+  if (label.length === 0) fieldErrors.label = ["Completa este campo"]
+  else if (label.length < 3) fieldErrors.label = ["Describe la desviación con al menos 3 caracteres"]
+  if (!DANO_VALUES.includes(danoPotencial)) fieldErrors.danoPotencial = ["Elige la gravedad"]
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors }
 
   let savedId = id
   try {

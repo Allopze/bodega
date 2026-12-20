@@ -36,8 +36,8 @@ export default async function EditarProductoPage({ params }: { params: Promise<{
   return (
     <PageContainer width="workbench">
       <PageHeader
-        title={product.name}
-        description={`Editar SKU ${product.sku}`}
+        title="Editar producto"
+        description={`${product.name} · SKU ${product.sku}`}
         breadcrumb={
           <Breadcrumbs items={[
             { label: "Inicio", href: "/dashboard" },
