@@ -285,6 +285,41 @@ describe("D4: el código de un cargo o capacidad en uso es de sólo lectura", ()
   })
 })
 
+describe("la MIPER sigue asociada al cargo al renombrarlo o fusionarlo (revisión de D4)", () => {
+  async function miperPosition(id: string, workerPositionKey: string) {
+    await inMemoryDb.insert(schema.preventionRiskPositions).values({
+      id, code: id, name: `Puesto ${id}`, worksiteId: "ws-worker-position-service", normalizedName: id, workerPositionKey,
+    })
+  }
+  async function keyOf(id: string) {
+    const [row] = await inMemoryDb.select({ key: schema.preventionRiskPositions.workerPositionKey })
+      .from(schema.preventionRiskPositions).where(eq(schema.preventionRiskPositions.id, id))
+    return row?.key
+  }
+
+  it("renombrar un cargo arrastra la clave del puesto MIPER asociado", async () => {
+    const position = await createWorkerPosition({ code: "MIPER-REN", name: "Operador de grua miper" })
+    await miperPosition("miper-ren", position.normalizedKey)
+    await miperPosition("miper-ajeno", "otro cargo cualquiera")
+
+    const renamed = await updateWorkerPosition(position.id, { code: position.code, name: "Operador de grua horquilla miper" })
+
+    expect(renamed.normalizedKey).not.toBe(position.normalizedKey)
+    expect(await keyOf("miper-ren")).toBe(renamed.normalizedKey)
+    expect(await keyOf("miper-ajeno")).toBe("otro cargo cualquiera")
+  })
+
+  it("fusionar un cargo pasa el puesto MIPER al cargo de destino", async () => {
+    const source = await createWorkerPosition({ code: "MIPER-ORIGEN", name: "Cargo miper origen" })
+    const target = await createWorkerPosition({ code: "MIPER-DESTINO", name: "Cargo miper destino" })
+    await miperPosition("miper-fus", source.normalizedKey)
+
+    await mergeWorkerPositions({ sourceId: source.id, targetId: target.id, actorUserId: null })
+
+    expect(await keyOf("miper-fus")).toBe(target.normalizedKey)
+  })
+})
+
 describe("catálogo de cargos — entradas fuera de rango", () => {
   /** La importación XLSX no acota el largo de la celda «Cargo». Sin estos
    *  guardas el INSERT reventaba contra el CHECK de la tabla, y como el error

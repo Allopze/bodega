@@ -6,6 +6,7 @@ import {
   workerPositionAliases,
   workerPositionCapabilities,
   pdtpActivities,
+  preventionRiskPositions,
   workerPositionHistory,
   workerPositions,
   workers,
@@ -279,17 +280,34 @@ export async function updateWorkerPosition(
     if (lockReason) throw new WorkerPositionDomainError(`El código no se puede cambiar. ${lockReason}`, "IN_USE")
   }
 
-  const [updated] = await client.update(workerPositions).set({
-    code,
-    name,
-    normalizedKey,
-    isActive: input.isActive ?? current.isActive,
-    needsReview: input.needsReview ?? current.needsReview,
-    ...(requiredLicenseClasses === undefined ? {} : { requiredLicenseClasses }),
-    updatedAt: new Date().toISOString(),
-  }).where(eq(workerPositions.id, current.id)).returning()
-  if (!updated) throw new Error("No se pudo actualizar el cargo.")
-  return updated
+  const persist = async (tx: Client): Promise<WorkerPosition> => {
+    const [updated] = await tx.update(workerPositions).set({
+      code,
+      name,
+      normalizedKey,
+      isActive: input.isActive ?? current.isActive,
+      needsReview: input.needsReview ?? current.needsReview,
+      ...(requiredLicenseClasses === undefined ? {} : { requiredLicenseClasses }),
+      updatedAt: new Date().toISOString(),
+    }).where(eq(workerPositions.id, current.id)).returning()
+    if (!updated) throw new Error("No se pudo actualizar el cargo.")
+    await repointMiperPositionKey(tx, current.normalizedKey, normalizedKey)
+    return updated
+  }
+  return client === db ? db.transaction(persist) : persist(client)
+}
+
+/**
+ * La MIPER asocia un puesto a un cargo por su `normalized_key` (texto, sale del nombre), no por id:
+ * renombrar o fusionar el cargo dejaba el puesto sin asociar y sin aviso, y la información de riesgos
+ * del art. 15 dejaba de abrirse para esa gente (revisión de D4, 2026-12-19). Se arrastra la clave en
+ * la misma transacción que la cambia.
+ */
+async function repointMiperPositionKey(tx: Client, fromKey: string, toKey: string): Promise<void> {
+  if (fromKey === toKey) return
+  await tx.update(preventionRiskPositions)
+    .set({ workerPositionKey: toKey, updatedAt: new Date().toISOString() })
+    .where(eq(preventionRiskPositions.workerPositionKey, fromKey))
 }
 
 export async function listWorkerPositions(client: Client = db): Promise<WorkerPositionListItem[]> {
@@ -863,6 +881,8 @@ export async function mergeWorkerPositions(
       source: "merge",
       createdByUserId: input.actorUserId ?? null,
     }).onConflictDoNothing()
+
+    await repointMiperPositionKey(tx, originalKey, target.normalizedKey)
 
     return { target, movedWorkers: affected.length, movedAliases: movedAliases.length }
   }

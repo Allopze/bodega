@@ -10,7 +10,9 @@
  *  - **Cargo**: tiene trabajadores asignados. Todo lo demás (historial de
  *    cargos, matriz EPP, traslados) referencia el cargo por id, así que cambiar
  *    el código no rompe esas filas; el código es la llave con la que se
- *    importa y se busca el cargo desde fuera (`resolveWorkerPosition`).
+ *    importa y se busca el cargo desde fuera (`resolveWorkerPosition`). La
+ *    excepción es la MIPER, que asocia un puesto por `normalized_key` (sale del
+ *    NOMBRE, no del código): el servicio la arrastra al renombrar o fusionar.
  *  - **Capacidad**: la usa algún cargo o alguna excepción individual, la
  *    selecciona por su código una actividad del PDTP (`pdtp_activities.subject_capability_codes`,
  *    texto sin llave foránea: renombrarla la dejaría apuntando a nada) o es uno
