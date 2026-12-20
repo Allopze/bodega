@@ -8,16 +8,25 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/field"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/lib/toast"
 import { toggleFuelVehicleActiveAction, bulkToggleFuelVehicleActiveAction } from "../actions"
 import { VehicleForm } from "./vehicle-form"
 import { VehicleDesktopRow, VehicleMobileCard, type VehicleRow } from "./vehicle-catalog-items"
 import { COLUMNS, CONTRACT } from "./catalog-contract"
-import { pluralize } from "@/lib/utils"
+import { countOf, pluralize } from "@/lib/utils"
 import type { PadronBrandOption } from "@/lib/mantencion/padron-identity"
 
 const MIN_REASON_LENGTH = 5
+/** Radix prohíbe `value=""` en un ítem: este centinela es «sin filtro». */
+const ALL = "_all"
+
+/** Faenas o tipos presentes en la lista, sin repetir y por nombre. */
+function distinctOptions(items: Array<{ id: string; name: string }>) {
+  const byId = new Map(items.map((item) => [item.id, item.name]))
+  return [...byId].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "es"))
+}
 
 async function toggleVehicleActive(_prev: unknown, formData: FormData) {
   const id = formData.get("id") as string
@@ -60,11 +69,22 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
   const [bulkReason, setBulkReason] = React.useState("")
   const [bulkPending, setBulkPending] = React.useState(false)
 
-  const activeVehicles = React.useMemo(() => vehicles.filter((v) => v.isActive), [vehicles])
-  const inactiveVehicles = React.useMemo(() => vehicles.filter((v) => !v.isActive), [vehicles])
+  // Filtros estructurados de la página (A2): faena y tipo. El texto sigue en la barra superior.
+  const [worksiteFilter, setWorksiteFilter] = React.useState(ALL)
+  const [typeFilter, setTypeFilter] = React.useState(ALL)
+  const worksiteOptions = React.useMemo(() => distinctOptions(vehicles.flatMap((v) => v.worksiteId && v.worksiteName ? [{ id: v.worksiteId, name: v.worksiteName }] : [])), [vehicles])
+  const typeOptions = React.useMemo(() => distinctOptions(vehicles.map((v) => ({ id: v.equipmentTypeId, name: v.equipmentTypeName }))), [vehicles])
+  const filteredVehicles = React.useMemo(
+    () => vehicles.filter((v) => (worksiteFilter === ALL || v.worksiteId === worksiteFilter) && (typeFilter === ALL || v.equipmentTypeId === typeFilter)),
+    [vehicles, worksiteFilter, typeFilter],
+  )
+  const hasFilter = worksiteFilter !== ALL || typeFilter !== ALL
 
-  // Reset selection when switching tabs
-  React.useEffect(() => { setSelectedIds(new Set()) }, [tab])
+  const activeVehicles = React.useMemo(() => filteredVehicles.filter((v) => v.isActive), [filteredVehicles])
+  const inactiveVehicles = React.useMemo(() => filteredVehicles.filter((v) => !v.isActive), [filteredVehicles])
+
+  // La selección no sobrevive a un cambio de pestaña ni de filtro: una acción en lote sólo debe alcanzar lo que se ve.
+  React.useEffect(() => { setSelectedIds(new Set()) }, [tab, worksiteFilter, typeFilter])
 
   // ── Bulk selection helpers ────────────────────────────────────────────────
   // "Seleccionar todo" debe operar sobre lo que el usuario ve en la tabla
@@ -119,12 +139,12 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
   }, [])
 
   const renderRow = React.useCallback((v: VehicleRow) => {
-    return <VehicleDesktopRow vehicle={v} selected={selectedIds.has(v.id)} onSelect={toggleSelect} onEdit={openEdit} onToggleRequest={onToggleRequest} toggleAction={toggleAction} togglePending={togglePending} />
-  }, [openEdit, onToggleRequest, toggleAction, togglePending, selectedIds])
+    return <VehicleDesktopRow vehicle={v} selected={selectedIds.has(v.id)} onSelect={toggleSelect} onEdit={openEdit} onToggleRequest={onToggleRequest} togglePending={togglePending} />
+  }, [openEdit, onToggleRequest, togglePending, selectedIds])
 
   const renderMobileCard = React.useCallback((v: VehicleRow) => {
-    return <VehicleMobileCard vehicle={v} selected={selectedIds.has(v.id)} onSelect={toggleSelect} onEdit={openEdit} onToggleRequest={onToggleRequest} toggleAction={toggleAction} togglePending={togglePending} />
-  }, [openEdit, onToggleRequest, toggleAction, togglePending, selectedIds])
+    return <VehicleMobileCard vehicle={v} selected={selectedIds.has(v.id)} onSelect={toggleSelect} onEdit={openEdit} onToggleRequest={onToggleRequest} togglePending={togglePending} />
+  }, [openEdit, onToggleRequest, togglePending, selectedIds])
 
   return (
     <>
@@ -132,7 +152,8 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
         value={tab}
         onValueChange={(v) => setTab(v as "active" | "inactive")}
       >
-        <div className="flex items-center justify-between mb-3">
+        {/* Pestañas y filtros en una sola fila: «Activos»/«Inactivos» son el estado (A5), faena y tipo son filtros. */}
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <TabsList>
             <TabsTrigger value="active">
               Activos
@@ -143,23 +164,47 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
               <span className="ml-1.5 text-xs text-[var(--color-text-subtle)]">{inactiveVehicles.length}</span>
             </TabsTrigger>
           </TabsList>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={worksiteFilter} onValueChange={setWorksiteFilter}>
+              <SelectTrigger className="w-52" aria-label="Filtrar por faena"><SelectValue placeholder="Faena" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>Todas las faenas</SelectItem>
+                {worksiteOptions.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={typeFilter} onValueChange={setTypeFilter}>
+              <SelectTrigger className="w-52" aria-label="Filtrar por tipo de equipo"><SelectValue placeholder="Tipo de equipo" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>Todos los tipos</SelectItem>
+                {typeOptions.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            {hasFilter && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => { setWorksiteFilter(ALL); setTypeFilter(ALL) }}>
+                Quitar filtros
+              </Button>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-3 mb-3">
-          <Checkbox
-            ref={selectAllRef}
-            checked={allSelected}
-            onChange={toggleSelectAll}
-            label={<span className="text-xs text-[var(--color-text-subtle)]">
-              {selectedIds.size > 0 ? `${selectedIds.size} seleccionados` : "Seleccionar todo"}
-            </span>}
-          />
-        </div>
+        {/* «Seleccionar todo» sólo si la pestaña tiene filas que marcar. */}
+        {(tab === "active" ? activeVehicles : inactiveVehicles).length > 0 && (
+          <div className="flex items-center gap-3 mb-3">
+            <Checkbox
+              ref={selectAllRef}
+              checked={allSelected}
+              onChange={toggleSelectAll}
+              label={<span className="text-xs text-[var(--color-text-subtle)]">
+                Seleccionar todo
+              </span>}
+            />
+          </div>
+        )}
 
         {selectedIds.size > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-chrome)] px-4 py-2 mb-3">
             <span className="text-sm font-medium text-[var(--color-text)]">
-              {pluralize(selectedIds.size, "vehículo")} {pluralize(selectedIds.size, "seleccionado", "seleccionados")}
+              {countOf(selectedIds.size, "vehículo")} {pluralize(selectedIds.size, "seleccionado", "seleccionados")}
             </span>
             <div className="flex items-center gap-2">
               {tab === "inactive" && (
@@ -198,7 +243,7 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
             tableClassName="table-fixed min-w-0"
             pageSize={25}
             emptyTitle="Sin vehículos activos"
-            emptyDescription="No hay vehículos activos en el catálogo."
+            emptyDescription={hasFilter ? "Ningún vehículo activo coincide con la faena y el tipo elegidos." : "No hay vehículos activos en el catálogo."}
             renderRow={renderRow}
             renderMobileCard={renderMobileCard}
             onVisibleRowsChange={onVisibleActiveRowsChange}
@@ -214,7 +259,7 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
             tableClassName="table-fixed min-w-0"
             pageSize={25}
             emptyTitle="Sin vehículos inactivos"
-            emptyDescription="No hay vehículos dados de baja en el catálogo."
+            emptyDescription={hasFilter ? "Ningún vehículo inactivo coincide con la faena y el tipo elegidos." : "No hay vehículos dados de baja en el catálogo."}
             renderRow={renderRow}
             renderMobileCard={renderMobileCard}
             onVisibleRowsChange={onVisibleInactiveRowsChange}
@@ -245,7 +290,7 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
             />
           </div>
           <DialogFooter>
-            <Button variant="secondary" onClick={() => setToggleTarget(null)} disabled={togglePending}>Volver</Button>
+            <Button variant="secondary" onClick={() => setToggleTarget(null)} disabled={togglePending}>Cancelar</Button>
             <Button
               variant={toggleTarget?.activate ? "primary" : "signal"}
               disabled={togglePending || toggleReason.trim().length < MIN_REASON_LENGTH}
@@ -274,7 +319,7 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
             <DialogTitle>{bulkActionType === "activate" ? "¿Reactivar vehículos seleccionados?" : "¿Desactivar vehículos seleccionados?"}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-[var(--color-text-muted)]">
-            {`Se ${bulkActionType === "activate" ? "reactivarán" : "desactivarán"} ${pluralize(selectedIds.size, "vehículo")}. Esta acción no elimina cargas ni registros históricos y puede revertirse individualmente.`}
+            {`Se ${bulkActionType === "activate" ? "reactivarán" : "desactivarán"} ${countOf(selectedIds.size, "vehículo")}. Esta acción no elimina cargas ni registros históricos y puede revertirse individualmente.`}
           </p>
           <div>
             <Label htmlFor="vehicle-bulk-toggle-reason" required>Motivo</Label>
@@ -288,7 +333,7 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
             />
           </div>
           <DialogFooter>
-            <Button variant="secondary" onClick={() => setBulkActionType(null)} disabled={bulkPending}>Volver</Button>
+            <Button variant="secondary" onClick={() => setBulkActionType(null)} disabled={bulkPending}>Cancelar</Button>
             <Button
               variant={bulkActionType === "activate" ? "primary" : "signal"}
               disabled={bulkPending || bulkReason.trim().length < MIN_REASON_LENGTH}

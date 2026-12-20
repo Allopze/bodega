@@ -1,12 +1,15 @@
 "use client"
 
 import * as React from "react"
+import { PencilSimple, ToggleLeft, ToggleRight } from "@phosphor-icons/react"
 import { DataTable } from "@/components/ui/data-table"
 import { useCatalogSheet } from "@/components/admin/use-catalog-sheet"
-import { CatalogRowActions } from "@/components/admin/catalog-row-actions"
 import { SupplierForm } from "./supplier-form"
 import { MetaBadge } from "@/components/states/state-badge"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
+import { RowActions } from "@/components/ui/row-actions"
 import { TableRow, TableCell } from "@/components/ui/table"
+import { cleanRut } from "@/lib/rut"
 import { toggleSupplierActive } from "./actions"
 import { COLUMNS, CONTRACT } from "./catalog-contract"
 
@@ -19,10 +22,32 @@ type SupplierRow = {
   isActive: boolean; createdAt: string
 }
 
+const stateBadge = (s: SupplierRow) => <MetaBadge meta={{ label: s.isActive ? "Activo" : "Inactivo", variant: s.isActive ? "success" : "default" }} dot />
+
 export function SupplierList({ suppliers }: { suppliers: SupplierRow[] }) {
   const {
-    sheetOpen, editRow: editSupplier, openEdit, closeSheet, toggleAction,
+    sheetOpen, editRow: editSupplier, openEdit, closeSheet, toggleAction, togglePending,
   } = useCatalogSheet<SupplierRow>(toggleSupplierActive)
+
+  function toggle(supplier: SupplierRow) {
+    const formData = new FormData()
+    formData.set("id", supplier.id)
+    formData.set("activate", String(!supplier.isActive))
+    React.startTransition(() => { toggleAction(formData) })
+  }
+
+  // TB4: editar y activar/desactivar van en el menú de la fila, con texto (en el teléfono eran íconos sueltos).
+  const rowActions = (s: SupplierRow) => (
+    <RowActions
+      label={`proveedor ${s.name}`}
+      actions={[
+        { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => openEdit(s) },
+        s.isActive
+          ? { label: "Desactivar", icon: <ToggleLeft size={15} />, disabled: togglePending, onSelect: () => toggle(s) }
+          : { label: "Activar", icon: <ToggleRight size={15} />, disabled: togglePending, onSelect: () => toggle(s) },
+      ]}
+    />
+  )
 
   return (
     <>
@@ -35,77 +60,35 @@ export function SupplierList({ suppliers }: { suppliers: SupplierRow[] }) {
 
         emptyTitle="Sin proveedores"
         emptyDescription="Registra el primer proveedor para comenzar."
-        renderMobileCard={(s) => {
-          return (
-            <article className="rounded-[var(--radius-2xl)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h2 title={s.name} className="text-sm font-medium text-[var(--color-text)] truncate">{s.name}</h2>
-                  <p className="mt-0.5 font-mono text-xs text-[var(--color-text-subtle)]">{s.rut ?? "—"}</p>
-                </div>
-                <MetaBadge meta={{ label: `${s.isActive ? "Activo" : "Inactivo"}`, variant: s.isActive ? "success" : "default" }} dot />
-              </div>
-
-              <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                <div>
-                  <dt className="text-[var(--color-text-subtle)]">Giro</dt>
-                  <dd className="text-[var(--color-text-muted)] truncate">{s.businessActivity ?? "—"}</dd>
-                </div>
-                <div className="text-right">
-                  <dt className="text-[var(--color-text-subtle)]">Pago</dt>
-                  <dd className="text-[var(--color-text-muted)]">{s.paymentTerms ?? "—"}</dd>
-                </div>
-                {s.phone && (
-                  <div className="col-span-2">
-                    <dt className="text-[var(--color-text-subtle)]">Teléfono</dt>
-                    <dd className="font-mono text-[var(--color-text-muted)]">{s.phone}</dd>
-                  </div>
-                )}
-              </dl>
-
-              <div className="mt-3 flex items-center justify-end gap-2 border-t border-[var(--color-border)] pt-2">
-                <CatalogRowActions
-                  id={s.id}
-                  isActive={s.isActive}
-                  label={`proveedor ${s.name}`}
-                  onEdit={() => openEdit(s)}
-                  toggleAction={toggleAction}
-                />
-              </div>
-            </article>
-          )
-        }}
-        renderRow={(s) => {
-          return (
-            <TableRow key={s.id}>
-              <TableCell>
-                <p className="text-sm font-medium text-[var(--color-text)]">{s.name}</p>
-              </TableCell>
-              <TableCell>
-                <span className="font-mono text-xs text-[var(--color-text-muted)]">{s.rut ?? "—"}</span>
-              </TableCell>
-              <TableCell className="text-sm text-[var(--color-text-muted)]">
-                {s.businessActivity ?? "—"}
-                {(s.commune || s.city) && <span className="block text-xs">{[s.commune, s.city].filter(Boolean).join(", ")}</span>}
-              </TableCell>
-              <TableCell className="text-xs text-[var(--color-text-muted)]">{s.paymentTerms ?? "—"}</TableCell>
-              <TableCell>
-                <MetaBadge meta={{ label: `${s.isActive ? "Activo" : "Inactivo"}`, variant: s.isActive ? "success" : "default" }} dot className="w-20 justify-center" />
-              </TableCell>
-              <TableCell>
-                <div className="flex items-center gap-2 justify-end">
-                  <CatalogRowActions
-                    id={s.id}
-                    isActive={s.isActive}
-                    label={`proveedor ${s.name}`}
-                    onEdit={() => openEdit(s)}
-                    toggleAction={toggleAction}
-                  />
-                </div>
-              </TableCell>
-            </TableRow>
-          )
-        }}
+        renderMobileCard={(s) => (
+          <ResponsiveDataListCard
+            headingLevel={2}
+            title={s.name}
+            description={<span className="font-mono">{s.rut ? cleanRut(s.rut) : "Sin RUT"}</span>}
+            status={stateBadge(s)}
+            actions={rowActions(s)}
+          >
+            <ResponsiveDataListField label="Giro">{s.businessActivity ?? "—"}</ResponsiveDataListField>
+            <ResponsiveDataListField label="Condiciones de pago">{s.paymentTerms ?? "—"}</ResponsiveDataListField>
+          </ResponsiveDataListCard>
+        )}
+        renderRow={(s) => (
+          <TableRow key={s.id}>
+            <TableCell>
+              <p className="text-sm font-medium text-[var(--color-text)]">{s.name}</p>
+            </TableCell>
+            <TableCell>
+              <span className="font-mono text-xs text-[var(--color-text-muted)]">{s.rut ? cleanRut(s.rut) : "—"}</span>
+            </TableCell>
+            <TableCell className="text-sm text-[var(--color-text-muted)]">
+              {s.businessActivity ?? "—"}
+              {(s.commune || s.city) && <span className="block text-xs">{[s.commune, s.city].filter(Boolean).join(", ")}</span>}
+            </TableCell>
+            <TableCell className="text-xs text-[var(--color-text-muted)]">{s.paymentTerms ?? "—"}</TableCell>
+            <TableCell>{stateBadge(s)}</TableCell>
+            <TableCell><div className="flex justify-end">{rowActions(s)}</div></TableCell>
+          </TableRow>
+        )}
       />
       <SupplierForm open={sheetOpen} onClose={closeSheet} editSupplier={editSupplier} />
     </>

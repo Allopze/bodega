@@ -5,13 +5,13 @@ import type { Permission } from "@/modules/permissions"
 const LINKS = [
   {
     title:       "Estanques de combustible",
-    description: "Configura los estanques físicos por faena y producto para operar el ciclo.",
+    description: "Configura los estanques de cada faena y el producto que guardan.",
     href:        "/admin/flota-catalogos/estanques-combustible",
     permission:  "admin:fleet_catalog" satisfies Permission,
   },
   {
     title:       "Productos de combustible",
-    description: "Administra Diésel, BlueMax, unidades y alias de integración.",
+    description: "Administra Diésel, BlueMax, unidades y los nombres con que llegan en las planillas.",
     href:        "/admin/flota-catalogos/productos-combustible",
     permission:  "admin:fleet_catalog" satisfies Permission,
   },
@@ -23,27 +23,21 @@ const LINKS = [
   },
   {
     title:       "Propietarios",
-    description: "Empresas dueñas de los equipos (Chome, ASIR, bancos, leasing): corrige nombres y tipos, activa o desactiva.",
+    description: "Empresas dueñas de los equipos (propias, relacionadas, bancos, leasing): corrige nombres y tipos, activa o desactiva.",
     href:        "/admin/flota-catalogos/propietarios",
     permission:  "admin:fleet_catalog" satisfies Permission,
   },
   {
     title:       "Vehículos",
-    description: "Crear, editar y dar de baja vehículos asociados a faenas.",
+    description: "Crea, edita y da de baja los equipos de cada faena.",
     href:        "/admin/flota-catalogos/vehiculos",
     permission:  "admin:fleet_vehicles" satisfies Permission,
   },
   {
     title:       "Proveedores de combustible",
-    description: "Mantén el listado maestro de proveedores y sus condiciones.",
+    description: "Mantén el listado de quienes te venden combustible y sus datos de contacto.",
     href:        "/admin/flota-catalogos/proveedores-combustible",
     permission:  "combustibles:manage_suppliers" satisfies Permission,
-  },
-  {
-    title:       "Viajes y consumo",
-    description: "Resumen operacional de viajes, combustible y kilómetros.",
-    href:        "/flota",
-    permission:  "combustibles:view" satisfies Permission,
   },
 ] as const
 
@@ -51,6 +45,8 @@ export function CatalogLinks({ permissions }: { permissions: string[] }) {
   const visibleLinks = LINKS.filter((link) => permissions.includes(link.permission))
 
   return (
+    <section aria-labelledby="fleet-catalogs-title">
+    <h2 id="fleet-catalogs-title" className="mb-3 text-h2 text-[var(--color-text)]">Catálogos</h2>
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
       {visibleLinks.map((link) => {
         return (
@@ -72,5 +68,6 @@ export function CatalogLinks({ permissions }: { permissions: string[] }) {
         )
       })}
     </div>
+    </section>
   )
 }

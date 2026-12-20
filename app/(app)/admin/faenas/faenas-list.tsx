@@ -2,9 +2,12 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { ArrowCounterClockwise, Lock, PencilSimple, Tag } from "@phosphor-icons/react"
 import { DataTable } from "@/components/ui/data-table"
 import { useCatalogSheet } from "@/components/admin/use-catalog-sheet"
-import { CatalogRowActions } from "@/components/admin/catalog-row-actions"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
+import { RowActions } from "@/components/ui/row-actions"
+import { countOf } from "@/lib/utils"
 import { WorksiteForm } from "./worksite-form"
 import { WorksiteMasterDialog } from "./worksite-master-dialog"
 import { WORKSITE_KIND_LABELS, isWorksiteKind, type WorksiteKind } from "@/lib/worksites/worksite-kind"
@@ -41,19 +44,10 @@ interface WorksiteRow {
 /** «2 contratos · Depósito»: el texto secundario bajo el nombre; lo que no aplica no se escribe. */
 function secondaryLabel(ws: WorksiteRow): string | null {
   const parts: string[] = []
-  if (ws.contractCount > 0) parts.push(ws.contractCount === 1 ? "1 contrato" : `${ws.contractCount} contratos`)
+  if (ws.contractCount > 0) parts.push(countOf(ws.contractCount, "contrato"))
   if (isWorksiteKind(ws.kind) && ws.kind !== "operacion") parts.push(WORKSITE_KIND_LABELS[ws.kind])
-  if (ws.aliases.length > 0) parts.push(ws.aliases.length === 1 ? "1 alias" : `${ws.aliases.length} alias`)
+  if (ws.aliases.length > 0) parts.push(`${ws.aliases.length} alias`)
   return parts.length > 0 ? parts.join(" · ") : null
-}
-
-/** Abre «Tipo y alias» de la faena; un botón de texto porque no es una acción de estado. */
-function MasterButton({ ws, onOpen }: { ws: WorksiteRow; onOpen: (id: string) => void }) {
-  return (
-    <Button type="button" variant="ghost" size="sm" onClick={() => onOpen(ws.id)} aria-label={`Tipo y alias de ${ws.name}`}>
-      Tipo y alias
-    </Button>
-  )
 }
 
 /** El nombre es el acceso al detalle de la faena (`/admin/faenas/[id]`), con sus contratos y equipos. */
@@ -81,7 +75,7 @@ export function FaenasList({
   const {
     sheetOpen, editRow: editWs,
     openEdit: openEditWs, closeSheet,
-    toggleAction: wsToggleAction, toggleState,
+    toggleAction: wsToggleAction, togglePending, toggleState,
   } = useCatalogSheet<WorksiteRow>(toggleWorksiteActive)
 
   const rows = worksites as (WorksiteRow & Record<string, unknown>)[]
@@ -106,40 +100,41 @@ export function FaenasList({
     if (toggleState.ok) { setClosing(null); setMotivo("") }
   }, [toggleState])
 
+  /** Cerrar y reabrir son acciones de estado: «Cerrar» pide el motivo en su diálogo; «Reabrir» es directa. */
+  function reopen(ws: WorksiteRow) {
+    const formData = new FormData()
+    formData.set("id", ws.id)
+    formData.set("activate", "true")
+    React.startTransition(() => { wsToggleAction(formData) })
+  }
+
+  // Un solo patrón de acciones por fila (TB4): el menú «⋯» con texto, igual en la tabla y en la tarjeta del teléfono.
+  const rowActions = (ws: WorksiteRow) => (
+    <RowActions
+      label={`faena ${ws.name}`}
+      actions={[
+        { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => openEditWs(ws) },
+        { label: "Tipo y alias", icon: <Tag size={15} />, onSelect: () => setMasterId(ws.id) },
+        ws.isActive
+          ? { label: "Cerrar faena", tone: "danger", icon: <Lock size={15} />, onSelect: () => { setMotivo(""); setClosing(ws) } }
+          : { label: "Reabrir faena", icon: <ArrowCounterClockwise size={15} />, disabled: togglePending, onSelect: () => reopen(ws) },
+      ]}
+    />
+  )
+  const stateBadge = (ws: WorksiteRow) => <MetaBadge meta={{ label: ws.isActive ? "Activa" : "Cerrada", variant: ws.isActive ? "success" : "default" }} dot />
+
   const renderMobileCard = (row: Record<string, unknown>) => {
     const ws = row as unknown as WorksiteRow
     return (
-      <article className="rounded-[var(--radius-2xl)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="truncate text-sm font-medium"><WorksiteNameLink ws={ws} className="block truncate" /></h2>
-            <p className="mt-0.5 font-mono text-xs text-[var(--color-text-subtle)]">{ws.code}</p>
-            {secondaryLabel(ws) && (
-              <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">{secondaryLabel(ws)}</p>
-            )}
-          </div>
-          <MetaBadge meta={{ label: `${ws.isActive ? "Activa" : "Inactiva"}`, variant: ws.isActive ? "success" : "default" }} dot />
-        </div>
-
-        <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-          <div>
-            <dt className="text-[var(--color-text-subtle)]">Región</dt>
-            <dd className="text-[var(--color-text-muted)]">{ws.region ?? "—"}</dd>
-          </div>
-        </dl>
-
-        <div className="mt-3 flex items-center justify-end gap-2 border-t border-[var(--color-border)] pt-2">
-          <MasterButton ws={ws} onOpen={setMasterId} />
-          <CatalogRowActions
-            id={ws.id}
-            isActive={ws.isActive}
-            label={`faena ${ws.name}`}
-            onEdit={() => openEditWs(ws)}
-            toggleAction={wsToggleAction}
-            onDeactivateRequest={() => { setMotivo(""); setClosing(ws) }}
-          />
-        </div>
-      </article>
+      <ResponsiveDataListCard
+        headingLevel={2}
+        title={<WorksiteNameLink ws={ws} className="block truncate" />}
+        description={[ws.code, secondaryLabel(ws)].filter(Boolean).join(" · ")}
+        status={stateBadge(ws)}
+        actions={rowActions(ws)}
+      >
+        <ResponsiveDataListField label="Región">{ws.region ?? "—"}</ResponsiveDataListField>
+      </ResponsiveDataListCard>
     )
   }
 
@@ -156,21 +151,9 @@ export function FaenasList({
           </TableCell>
           <TableCell><span className="font-mono text-xs">{ws.code}</span></TableCell>
           <TableCell className="text-sm text-text-muted">{ws.region ?? "—"}</TableCell>
+          <TableCell>{stateBadge(ws)}</TableCell>
           <TableCell>
-            <MetaBadge meta={{ label: `${ws.isActive ? "Activa" : "Inactiva"}`, variant: ws.isActive ? "success" : "default" }} dot className="w-20 justify-center" />
-          </TableCell>
-          <TableCell>
-            <div className="flex items-center gap-2 justify-end">
-              <MasterButton ws={ws} onOpen={setMasterId} />
-              <CatalogRowActions
-                id={ws.id}
-                isActive={ws.isActive}
-                label={`faena ${ws.name}`}
-                onEdit={() => openEditWs(ws)}
-                toggleAction={wsToggleAction}
-                onDeactivateRequest={() => { setMotivo(""); setClosing(ws) }}
-              />
-            </div>
+            <div className="flex items-center justify-end">{rowActions(ws)}</div>
           </TableCell>
         </TableRow>
       </React.Fragment>
@@ -244,7 +227,8 @@ export function FaenasList({
             cerradas conservan su historial. Una faena cerrada no admite movimientos de
             stock, así que su bodega debe quedar en cero.
           </p>
-          <form action={wsToggleAction}>
+          {/* `noValidate`: la regla de los 10 caracteres la dice la ayuda y la hace cumplir el botón, no un globo del navegador. */}
+          <form action={wsToggleAction} noValidate>
             <input type="hidden" name="id" value={closing?.id ?? ""} />
             <input type="hidden" name="activate" value="false" />
             {canReturnStock && (
@@ -260,7 +244,7 @@ export function FaenasList({
                 </p>
               </div>
             )}
-            <Field label="Motivo del cierre" htmlFor="motivo-cierre-faena" required>
+            <Field label="Motivo del cierre" htmlFor="motivo-cierre-faena" required helper="Mínimo 10 caracteres.">
               <Textarea
                 id="motivo-cierre-faena"
                 name="motivo"
@@ -270,11 +254,12 @@ export function FaenasList({
                 minLength={10}
                 maxLength={2000}
                 required
+                aria-required="true"
                 placeholder="Término de contrato, traslado de la operación, etc."
               />
             </Field>
             <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => setClosing(null)}>Cancelar</Button>
+              <Button type="button" variant="secondary" onClick={() => setClosing(null)}>Cancelar</Button>
               <Button type="submit" variant="destructive" disabled={motivo.trim().length < 10}>
                 Cerrar faena
               </Button>

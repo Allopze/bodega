@@ -18,7 +18,7 @@ export async function createFuelStorageLocationAction(_prev: ActionState, formDa
   let session: Awaited<ReturnType<typeof requireAuth>>
   try { session = await requireAuth("admin:fleet_catalog") } catch { return { ok: false, message: "No tienes permisos para administrar estanques" } }
   const parsed = locationSchema.safeParse(data(formData))
-  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa los datos" }
+  if (!parsed.success) return { ok: false, message: "Revisa los datos", fieldErrors: parsed.error.flatten().fieldErrors }
   const id = `fuel-storage-${nanoid()}`
   try {
     await db.transaction(async (tx) => {
@@ -27,7 +27,7 @@ export async function createFuelStorageLocationAction(_prev: ActionState, formDa
     })
     revalidatePath(PATH)
     revalidateFuel()
-    return { ok: true, message: "Estanque creado" }
+    return { ok: true, message: "Estanque creado", data: { id } }
   } catch {
     return { ok: false, message: "No se pudo crear: ya existe un estanque con ese nombre en la faena, o esa tarjeta TAE ya está asociada a otro estanque del mismo producto" }
   }
@@ -37,8 +37,9 @@ export async function updateFuelStorageLocationAction(_prev: ActionState, formDa
   let session: Awaited<ReturnType<typeof requireAuth>>
   try { session = await requireAuth("admin:fleet_catalog") } catch { return { ok: false, message: "No tienes permisos para administrar estanques" } }
   const id = String(formData.get("id") ?? "")
+  if (!id) return { ok: false, message: "ID requerido" }
   const parsed = locationSchema.safeParse(data(formData))
-  if (!id || !parsed.success) return { ok: false, message: parsed.error?.issues[0]?.message ?? "Revisa los datos" }
+  if (!parsed.success) return { ok: false, message: "Revisa los datos", fieldErrors: parsed.error.flatten().fieldErrors }
   const current = await db.query.fuelStorageLocations.findFirst({ where: eq(fuelStorageLocations.id, id) })
   if (!current) return { ok: false, message: "Estanque no encontrado" }
   const next = { ...parsed.data, updatedAt: new Date().toISOString() }

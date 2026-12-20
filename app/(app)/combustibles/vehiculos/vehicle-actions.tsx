@@ -3,10 +3,16 @@
 import * as React from "react"
 import { Plus, UploadSimple } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
+import { OverflowTrigger } from "@/components/ui/controls-bar"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { CatalogImportPanel } from "@/components/admin/catalog-import-panel"
 import { importFuelVehiclesFromXlsx } from "../actions"
 import { VehicleForm } from "./vehicle-form"
 
+/**
+ * Encabezado de la página: «Nuevo vehículo» a la vista y la importación en «Más acciones» (patrón del
+ * encabezado lleno de la revisión de Administración 2026-12-19).
+ */
 export function VehicleActions({
   worksites,
   users,
@@ -25,12 +31,17 @@ export function VehicleActions({
 
   return (
     <>
-      <Button size="sm" variant="secondary" onClick={() => setImportOpen(true)}>
-        <UploadSimple size={14} />Importar
-      </Button>
       <Button size="sm" onClick={() => setFormOpen(true)}>
         <Plus size={14} />Nuevo vehículo
       </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild><OverflowTrigger /></DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem className="gap-2" onSelect={() => setImportOpen(true)}>
+            <UploadSimple size={15} />Importar desde Excel
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
 
       <VehicleForm
         key="nuevo"
@@ -50,7 +61,7 @@ export function VehicleActions({
         title="Importar vehículos desde Excel"
         description="Crea o actualiza vehículos por patente usando el consolidado de combustibles de Chome."
         action={importFuelVehiclesFromXlsx}
-        helperText="Columnas requeridas: CODIGO, PATENTE, FAENA, TIPO, MARCA, MODELO y AÑO. Las faenas deben existir y estar dentro de tu alcance. En los equipos de Mantención se conserva la marca de su lista y se aplican sus reglas: una fila que las rompa se omite."
+        helperText="La primera fila lleva los encabezados Código, Patente, Faena, Tipo, Marca, Modelo y Año. La faena tiene que existir y estar dentro de tu alcance. En un equipo de Mantención se conserva la marca de su lista y se aplican sus reglas: la fila que las rompa se omite."
       />
     </>
   )

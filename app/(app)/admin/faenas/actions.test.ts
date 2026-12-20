@@ -11,19 +11,21 @@ const mocks = vi.hoisted(() => ({
   setKind: vi.fn(),
   addAlias: vi.fn(),
   removeAlias: vi.fn(),
+  createTx: vi.fn(),
+  resolveScope: vi.fn(),
 }))
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
 vi.mock("@/db", () => ({ db: { transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback({}), query: { worksites: { findFirst: vi.fn() } } } }))
 vi.mock("@/lib/auth/can", () => ({ requirePermission: mocks.requirePermission, canAccessWorksite: mocks.canAccessWorksite, can: vi.fn(() => true) }))
-vi.mock("@/lib/auth/scope", () => ({ resolveWorksiteScope: vi.fn(() => ({ mode: "some", ids: ["w-a"] })) }))
+vi.mock("@/lib/auth/scope", () => ({ resolveWorksiteScope: mocks.resolveScope }))
 vi.mock("@/lib/audit", () => ({ recordAudit: vi.fn() }))
 vi.mock("@/lib/services/worksite-lifecycle", () => ({ setWorksiteActive: vi.fn() }))
-vi.mock("@/lib/services/worksite-create", () => ({ createWorksiteTx: vi.fn() }))
+vi.mock("@/lib/services/worksite-create", () => ({ createWorksiteTx: mocks.createTx }))
 vi.mock("@/lib/services/worksite-kind", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/services/worksite-kind")>()), setWorksiteKindTx: mocks.setKind }))
 vi.mock("@/lib/services/worksite-aliases", () => ({ addWorksiteAliasTx: mocks.addAlias, removeWorksiteAliasTx: mocks.removeAlias }))
 
-const { setWorksiteKindAction, addWorksiteAliasAction, removeWorksiteAliasAction } = await import("./actions")
+const { setWorksiteKindAction, addWorksiteAliasAction, removeWorksiteAliasAction, createWorksite } = await import("./actions")
 
 const SESSION = { user: { id: "u-1", email: "a@chome.test" } }
 const prev = { ok: false } as const
@@ -43,6 +45,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.requirePermission.mockResolvedValue(SESSION)
   mocks.canAccessWorksite.mockReturnValue(true)
+  mocks.resolveScope.mockReturnValue({ mode: "some", ids: ["w-a"] })
   mocks.setKind.mockResolvedValue({ ok: true, changed: true, message: "Tipo cambiado." })
   mocks.addAlias.mockResolvedValue({ ok: true, message: "Alias agregado.", data: { id: "al-1" } })
   mocks.removeAlias.mockResolvedValue({ ok: true, message: "Alias quitado.", data: undefined })
@@ -79,5 +82,30 @@ describe("validaciones propias", () => {
     mocks.addAlias.mockResolvedValue({ ok: false, message: "«Fundo» ya es alias de la faena X." })
     const result = await addWorksiteAliasAction(prev, form({ id: "w-a", alias: "Fundo" }))
     expect(result).toMatchObject({ ok: false, message: "«Fundo» ya es alias de la faena X.", fieldErrors: { alias: ["«Fundo» ya es alias de la faena X."] } })
+  })
+})
+
+describe("createWorksite: el código «se genera solo»", () => {
+  beforeEach(() => {
+    mocks.resolveScope.mockReturnValue({ mode: "all" })
+    mocks.createTx.mockResolvedValue({ id: "w-new" })
+  })
+
+  it("si el código llega vacío se completa con el del nombre", async () => {
+    const result = await createWorksite(prev, form({ name: "Faena Norte", code: "" }))
+    expect(result.ok).toBe(true)
+    expect(mocks.createTx).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ name: "Faena Norte", code: "FAENA-NORTE" }), expect.anything())
+  })
+
+  it("si la persona lo escribió, se respeta (en mayúsculas)", async () => {
+    await createWorksite(prev, form({ name: "Faena Norte", code: "fn-01" }))
+    expect(mocks.createTx).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ code: "FN-01" }), expect.anything())
+  })
+
+  it("un nombre que no da código deja el error en el campo Código", async () => {
+    const result = await createWorksite(prev, form({ name: "---", code: "" }))
+    expect(result.ok).toBe(false)
+    expect(result.fieldErrors?.code?.[0]).toBeTruthy()
+    expect(mocks.createTx).not.toHaveBeenCalled()
   })
 })

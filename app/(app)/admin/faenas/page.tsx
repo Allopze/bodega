@@ -9,7 +9,7 @@ import { PageContainer } from "@/components/ui/page-container"
 import { listWorksiteAliases } from "@/lib/services/worksite-aliases"
 import { isWorksiteKind } from "@/lib/services/worksite-kind"
 import { countContractsByWorksite } from "@/lib/services/contracts/worksite-view"
-import { HeaderSignals, type HeaderSignal } from "@/components/ui/header-signals"
+import { countOf } from "@/lib/utils"
 import { FaenasList } from "./faenas-list"
 import { FaenasActions } from "./faenas-actions"
 
@@ -35,14 +35,10 @@ export default async function FaenasPage() {
   const canCreateWorksites = resolveWorksiteScope(session).mode === "all"
 
   const activeCount = allWorksites.filter((w) => w.isActive).length
-  const inactiveCount = allWorksites.length - activeCount
   const regionCount = new Set(allWorksites.flatMap((w) => w.region ? [w.region] : [])).size
-  // Solo "Inactivas" es accionable (reactivar/limpiar); total/regiones van en descripción.
-  const headerSignals: HeaderSignal[] = [
-    { key: "inactive", label: "Inactivas", value: inactiveCount, tone: "signal" },
-  ]
+  // Lo cerrado ya lo cuenta la pestaña «Cerradas»: el chip «Inactivas» repetía la cifra con otro nombre.
   const description = allWorksites.length > 0
-    ? `${allWorksites.length} faenas · ${activeCount} activas · ${regionCount} regiones`
+    ? `${countOf(allWorksites.length, "faena")} · ${countOf(activeCount, "activa")} · ${countOf(regionCount, "región")}`
     : "Configura las faenas activas de la organización."
 
   return (
@@ -55,7 +51,6 @@ export default async function FaenasPage() {
           { label: "Administración", href: "/admin" },
           { label: "Faenas" },
         ]}
-        headerActions={<HeaderSignals signals={headerSignals} />}
         actions={canCreateWorksites ? <FaenasActions /> : undefined}
       />
       <FaenasList

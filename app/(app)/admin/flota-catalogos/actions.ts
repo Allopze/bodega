@@ -28,8 +28,11 @@ export async function saveFleetAdminSettingsAction(_prev: ActionState, formData:
   const warningDaysRaw = (formData.get("warningDays") as string | null)?.trim()
 
   const warningDays = Number(warningDaysRaw)
+  if (!warningDaysRaw) {
+    return { ok: false, message: "Revisa los datos", fieldErrors: { warningDays: ["Indica los días de aviso, de 1 a 365"] } }
+  }
   if (!Number.isInteger(warningDays) || warningDays < 1 || warningDays > 365) {
-    return errorState("Los días de aviso de documentos deben estar entre 1 y 365")
+    return { ok: false, message: "Revisa los datos", fieldErrors: { warningDays: ["Los días de aviso deben ser un entero entre 1 y 365"] } }
   }
 
   try {

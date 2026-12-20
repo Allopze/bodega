@@ -250,6 +250,14 @@ describe("supplierSchema", () => {
     expect(result.success).toBe(false)
   })
 
+  // El campo se llama «Razón social»: el mensaje lo nombra en vez de decir «Nombre requerido».
+  it("el error de la razón social vacía o corta lo nombra", () => {
+    const empty = supplierSchema.safeParse({ name: "" })
+    expect(empty.error?.flatten().fieldErrors.name?.[0]).toBe("Indica la razón social")
+    const short = supplierSchema.safeParse({ name: "D" })
+    expect(short.error?.flatten().fieldErrors.name).toContain("La razón social debe tener al menos 2 caracteres")
+  })
+
   it("rejects invalid email", () => {
     const result = supplierSchema.safeParse({
       name: "Proveedor",

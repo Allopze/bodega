@@ -10,6 +10,8 @@ import { recordAudit } from "@/lib/audit"
 import { can, canAccessWorksite, requirePermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { worksiteSchema, type ActionState } from "@/lib/validation/masters"
+import { countOf, pluralize } from "@/lib/utils"
+import { suggestWorksiteCode } from "./catalog-contract"
 import { setWorksiteActive } from "@/lib/services/worksite-lifecycle"
 import { createWorksiteTx } from "@/lib/services/worksite-create"
 import { addWorksiteAliasTx, removeWorksiteAliasTx } from "@/lib/services/worksite-aliases"
@@ -27,9 +29,11 @@ export async function createWorksite(_prev: ActionState, formData: FormData): Pr
     return { ok: false, message: "Solo usuarios con alcance global pueden crear faenas" }
   }
 
+  // «Se genera solo»: si el código llegó vacío se propone el del nombre, como hace el formulario al teclear.
+  const typedCode = String(formData.get("code") ?? "").trim()
   const parsed = worksiteSchema.safeParse({
     name:     formData.get("name"),
-    code:     formData.get("code"),
+    code:     typedCode || suggestWorksiteCode(String(formData.get("name") ?? "")),
     address:  formData.get("address") || undefined,
     region:   formData.get("region")  || undefined,
     commune:  formData.get("commune") || undefined,
@@ -152,18 +156,18 @@ export async function toggleWorksiteActive(_prev: ActionState, formData: FormDat
     if (result.stockReturned) revalidatePath("/bodega")
     const partes = [
       result.stockReturned
-        ? `${result.stockReturned.products} producto(s) devueltos a ${result.stockReturned.officeName}`
+        ? `${countOf(result.stockReturned.products, "producto")} ${pluralize(result.stockReturned.products, "devuelto", "devueltos")} a ${result.stockReturned.officeName}`
         : null,
-      result.programsDropped > 0 ? `retirada de ${result.programsDropped} programa(s)` : null,
-      result.capaCancelled > 0 ? `${result.capaCancelled} CAPA cancelada(s)` : null,
-      result.obligationsCancelled > 0 ? `${result.obligationsCancelled} obligación(es) cancelada(s)` : null,
+      result.programsDropped > 0 ? `retirada de ${countOf(result.programsDropped, "programa")}` : null,
+      result.capaCancelled > 0 ? `${result.capaCancelled} CAPA ${pluralize(result.capaCancelled, "cancelada", "canceladas")}` : null,
+      result.obligationsCancelled > 0 ? `${countOf(result.obligationsCancelled, "obligación")} ${pluralize(result.obligationsCancelled, "cancelada", "canceladas")}` : null,
     ].filter(Boolean)
     return {
       ok: true,
-      message: partes.length > 0 ? `Faena desactivada: ${partes.join(", ")}.` : "Faena desactivada",
+      message: partes.length > 0 ? `Faena cerrada: ${partes.join(", ")}.` : "Faena cerrada",
     }
   }
-  return { ok: true, message: "Faena activada" }
+  return { ok: true, message: "Faena reabierta" }
 }
 
 // ── Tipo y alias (Trinorma) ───────────────────────────────────────────────────

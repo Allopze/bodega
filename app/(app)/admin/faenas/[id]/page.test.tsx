@@ -32,7 +32,7 @@ vi.mock("@/components/ui/page-header", () => ({
 import Page from "./page"
 
 const view = {
-  worksite: { id: "ws-1", name: "Cholguan - Arauco", code: "CHO" },
+  worksite: { id: "ws-1", name: "Cholguan - Arauco", code: "CHO", region: null, commune: null, isActive: true },
   contracts: [],
   unassignedVehicles: [],
   assignableVehicles: [],

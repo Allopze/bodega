@@ -23,45 +23,48 @@ export function FleetAdminSettings({ warningDays }: FleetAdminSettingsProps) {
 
   // Sólo el error va a toast: el éxito lo dice el check del botón, porque la persona se queda en la página.
   useEffect(() => {
-    if (!state.ok && state.message) toast.error(state.message)
+    if (!state.ok && state.message && !state.fieldErrors) toast.error(state.message)
   }, [state])
   return (
-    <Card className="mt-6 p-5">
-      <h2 className="mb-1 text-sm font-semibold">Parámetros administrativos</h2>
+    <section aria-labelledby="fleet-settings-title" className="mt-8">
+    {/* Con su propio título fuera de la tarjeta: sin él, el formulario se leía como una tarjeta más de navegación. */}
+    <h2 id="fleet-settings-title" className="mb-3 text-h2 text-[var(--color-text)]">Parámetros administrativos</h2>
+    <Card className="max-w-xl p-5">
       <p className="mb-4 text-xs text-[var(--color-text-muted)]">
         Reglas de los recordatorios de los documentos de la flota, que también usa el barrido diario de vencimientos.
       </p>
-      {state.message && !state.ok && (
+      {state.message && !state.ok && !state.fieldErrors && (
         <div className="mb-3 rounded-[var(--radius)] border border-[var(--color-danger)] bg-[var(--color-surface-2)] p-3 text-sm text-[var(--color-danger)]">
           {state.message}
         </div>
       )}
-      <form action={formAction} className="space-y-4">
+      <form action={formAction} noValidate className="space-y-4">
         <FieldGroup className="gap-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field
+          <Field
             label="Días de aviso antes de vencimiento"
-              htmlFor="warningDays"
-              helper="Predeterminado: 30. Rango: 1 a 365 días."
-              error={state.fieldErrors?.warningDays?.[0]}
-            >
-              <Input
+            htmlFor="warningDays"
+            helper="Predeterminado: 30. Rango: 1 a 365 días."
+            error={state.fieldErrors?.warningDays?.[0]}
+          >
+            <Input
               id="warningDays"
-                name="warningDays"
-                type="number"
-                min={1}
-                max={365}
-                step={1}
-                defaultValue={String(warningDays)}
-                error={!!state.fieldErrors?.warningDays}
-              />
-            </Field>
-          </div>
+              name="warningDays"
+              type="number"
+              min={1}
+              max={365}
+              step={1}
+              defaultValue={String(warningDays)}
+              className="w-32"
+              aria-required="true"
+              error={!!state.fieldErrors?.warningDays}
+            />
+          </Field>
         </FieldGroup>
         <div className="flex justify-end pt-2">
-          <SubmitButton label="Guardar parámetros de flota" loadingLabel="Guardando..." done={justSucceeded} />
+          <SubmitButton label="Guardar cambios" loadingLabel="Guardando..." done={justSucceeded} />
         </div>
       </form>
     </Card>
+    </section>
   )
 }

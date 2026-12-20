@@ -11,7 +11,7 @@ import { PageHeader } from "@/components/ui/page-header"
 import { vehicleFichaHref } from "@/lib/routing/vehicle-ficha"
 import type { MandanteOptions } from "@/lib/services/contracts/contracts"
 import type { WorksiteContractView } from "@/lib/services/contracts/worksite-view"
-import { formatDate } from "@/lib/utils"
+import { countOf, formatDate } from "@/lib/utils"
 import { AssignVehiclesSheet } from "./assign-vehicles-sheet"
 import { ContractSheet } from "./contract-sheet"
 
@@ -31,10 +31,6 @@ const STATUS_META = {
   suspended: { label: "Suspendido", variant: "warning" },
   closed: { label: "Cerrado", variant: "default" },
 } as const
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`
-}
 
 /** «Vigente desde 01-03-2026», o el rango de fechas de un contrato que ya no rige. */
 function periodLabel(contract: ViewContract): string {
@@ -61,7 +57,15 @@ export function WorksiteContractsView({ view, mandantes, canAssign, today }: Wor
 
   const activeContracts = view.contracts.filter((contract) => contract.status === "active")
   const otherContracts = view.contracts.filter((contract) => contract.status !== "active")
-  const description = `${view.worksite.code} · ${plural(view.assignableVehicles.length, "equipo", "equipos")} · ${plural(view.contracts.length, "contrato", "contratos")}`
+  const { region, commune, isActive } = view.worksite
+  const location = [commune, region].filter(Boolean).join(", ")
+  const description = [
+    view.worksite.code,
+    location || null,
+    isActive === false ? "Cerrada" : null,
+    countOf(view.assignableVehicles.length, "equipo"),
+    countOf(view.contracts.length, "contrato"),
+  ].filter(Boolean).join(" · ")
   const newContract = () => setContractSheet({ contract: null })
 
   return (
@@ -79,11 +83,21 @@ export function WorksiteContractsView({ view, mandantes, canAssign, today }: Wor
       />
 
       {view.contracts.length === 0 ? (
-        <EmptyState
-          title="Esta faena no tiene contratos"
-          description="Crea un contrato por cada servicio que se presta aquí para separar sus equipos y costos."
-          action={<Button onClick={newContract}><Plus size={14} aria-hidden /> Nuevo contrato</Button>}
-        />
+        <div className="flex flex-col gap-4">
+          {/* El alta vive en el encabezado: repetirla aquí dejaba dos botones iguales. */}
+          <EmptyState
+            title="Esta faena no tiene contratos"
+            description="Crea un contrato por cada servicio que se presta aquí para separar sus equipos y costos."
+          />
+          {view.unassignedVehicles.length > 0 && (
+            <ContractPanel
+              heading="Equipos de la faena"
+              meta={<p className="text-xs text-[var(--color-text-muted)]">Todavía no trabajan para ningún contrato.</p>}
+            >
+              <VehicleList vehicles={view.unassignedVehicles.map((vehicle) => ({ ...vehicle, validFrom: null }))} />
+            </ContractPanel>
+          )}
+        </div>
       ) : (
         <div className="flex flex-col gap-4">
           {activeContracts.map((contract) => (

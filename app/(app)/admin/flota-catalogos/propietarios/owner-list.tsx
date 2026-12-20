@@ -2,11 +2,14 @@
 
 import * as React from "react"
 import { DataTable } from "@/components/ui/data-table"
+import { PencilSimple, ToggleLeft, ToggleRight } from "@phosphor-icons/react"
 import { useCatalogSheet } from "@/components/admin/use-catalog-sheet"
-import { CatalogRowActions } from "@/components/admin/catalog-row-actions"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { MetaBadge } from "@/components/states/state-badge"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
+import { RowActions } from "@/components/ui/row-actions"
 import { TableRow, TableCell } from "@/components/ui/table"
+import { countOf } from "@/lib/utils"
 import { FLEET_OWNER_KIND_LABELS } from "@/lib/fleet/fleet-owner-kinds"
 import { setFleetOwnerActiveAction } from "./actions"
 import { COLUMNS, CONTRACT } from "./catalog-contract"
@@ -17,7 +20,7 @@ function KindBadge({ kind }: { kind: OwnerRow["kind"] }) {
 }
 
 function vehiclesText(count: number) {
-  return count > 0 ? `${count} equipo${count === 1 ? "" : "s"}` : "Sin equipos"
+  return count > 0 ? countOf(count, "equipo") : "Sin equipos"
 }
 
 export function OwnerList({ rows: owners }: { rows: OwnerRow[] }) {
@@ -44,6 +47,19 @@ export function OwnerList({ rows: owners }: { rows: OwnerRow[] }) {
     submitToggle(row.id, false)
   }
 
+  // TB4: editar y activar/desactivar van en el menú de la fila, con texto (en el teléfono eran íconos sueltos).
+  const rowActions = (o: OwnerRow) => (
+    <RowActions
+      label={`empresa ${o.name}`}
+      actions={[
+        { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => openEdit(o) },
+        o.isActive
+          ? { label: "Desactivar", icon: <ToggleLeft size={15} />, onSelect: () => requestDeactivate(o) }
+          : { label: "Activar", icon: <ToggleRight size={15} />, onSelect: () => submitToggle(o.id, true) },
+      ]}
+    />
+  )
+
   return (
     <>
       <form ref={toggleFormRef} action={toggleAction} className="hidden">
@@ -62,26 +78,15 @@ export function OwnerList({ rows: owners }: { rows: OwnerRow[] }) {
         renderMobileCard={(row) => {
           const o = row as unknown as OwnerRow
           return (
-            <article key={o.id} className="rounded-[var(--radius-2xl)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-card)]">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h2 title={o.name} className="truncate text-sm font-medium text-[var(--color-text)]">{o.name}</h2>
-                  <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">{FLEET_OWNER_KIND_LABELS[o.kind] ?? o.kind}</p>
-                </div>
-                <MetaBadge meta={{ label: o.isActive ? "Activo" : "Inactivo", variant: o.isActive ? "success" : "default" }} dot />
-              </div>
-              <p className="mt-3 text-xs text-[var(--color-text-muted)]">{vehiclesText(o.vehicleCount)}</p>
-              <div className="mt-3 flex items-center justify-end gap-2 border-t border-[var(--color-border)] pt-2">
-                <CatalogRowActions
-                  id={o.id}
-                  isActive={o.isActive}
-                  label={`empresa ${o.name}`}
-                  onEdit={() => openEdit(o)}
-                  toggleAction={toggleAction}
-                  onDeactivateRequest={() => requestDeactivate(o)}
-                />
-              </div>
-            </article>
+            <ResponsiveDataListCard
+              headingLevel={2}
+              title={o.name}
+              description={FLEET_OWNER_KIND_LABELS[o.kind] ?? o.kind}
+              status={<MetaBadge meta={{ label: o.isActive ? "Activo" : "Inactivo", variant: o.isActive ? "success" : "default" }} dot />}
+              actions={rowActions(o)}
+            >
+              <ResponsiveDataListField label="Equipos">{vehiclesText(o.vehicleCount)}</ResponsiveDataListField>
+            </ResponsiveDataListCard>
           )
         }}
         renderRow={(row) => {
@@ -98,18 +103,7 @@ export function OwnerList({ rows: owners }: { rows: OwnerRow[] }) {
               <TableCell>
                 <MetaBadge meta={{ label: o.isActive ? "Activo" : "Inactivo", variant: o.isActive ? "success" : "default" }} />
               </TableCell>
-              <TableCell>
-                <div className="flex items-center gap-1">
-                  <CatalogRowActions
-                    id={o.id}
-                    isActive={o.isActive}
-                    label={`empresa ${o.name}`}
-                    onEdit={() => openEdit(o)}
-                    toggleAction={toggleAction}
-                    onDeactivateRequest={() => requestDeactivate(o)}
-                  />
-                </div>
-              </TableCell>
+              <TableCell><div className="flex justify-end">{rowActions(o)}</div></TableCell>
             </TableRow>
           )
         }}
@@ -120,7 +114,7 @@ export function OwnerList({ rows: owners }: { rows: OwnerRow[] }) {
         onOpenChange={(value) => { if (!value) setConfirmRow(null) }}
         title="Desactivar empresa propietaria"
         description={confirmRow
-          ? `«${confirmRow.name}» dejará de ofrecerse al asignar propietario. ${confirmRow.vehicleCount === 1 ? "El equipo que ya la tiene la conserva" : `Los ${confirmRow.vehicleCount} equipos que ya la tienen la conservan`} sin cambios.`
+          ? `«${confirmRow.name}» ya no aparecerá en la lista para elegir propietario. ${confirmRow.vehicleCount === 1 ? "El equipo que la tiene seguirá con ella." : `Los ${confirmRow.vehicleCount} equipos que la tienen seguirán con ella.`}`
           : ""}
         confirmLabel="Desactivar"
         variant="warning"

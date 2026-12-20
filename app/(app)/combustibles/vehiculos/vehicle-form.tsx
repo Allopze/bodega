@@ -334,14 +334,21 @@ function WorksiteField({ vehicle, worksites, error, canTransfer }: {
   )
 }
 
+/** «BPDH-41 · KA-63»: la patente primero y, si hay, el código interno (sin repetirlo cuando es la patente). */
+function vehicleLabel(vehicle: Pick<VehicleForEdit, "plate" | "code">): string {
+  const code = vehicle.code?.trim()
+  return code && code !== vehicle.plate ? `${vehicle.plate} · ${code}` : vehicle.plate
+}
+
 export function VehicleForm({ open, onClose, worksites, users, equipmentTypes, suppliers, products, editVehicle, maintenanceBrands = [], canTransfer = false, highlightSaved = false }: VehicleFormProps) {
   const isEdit = !!editVehicle
   const maintenance = editVehicle?.maintenance ?? null
+  // Al crear no hay tipo preelegido: elegirlo es la primera decisión, y de él salen el medidor y el rendimiento.
+  // Con un tipo ya puesto «por si acaso» se guardaban equipos con el primero de la lista.
   const initialType = equipmentTypes.find((item) => item.id === editVehicle?.equipmentTypeId)
-    ?? equipmentTypes.find((item) => item.isActive)
   const [equipmentTypeId, setEquipmentTypeId] = React.useState(initialType?.id ?? "")
-  const [meterType, setMeterType] = React.useState(editVehicle?.meterType ?? initialType?.defaultMeterType ?? "none")
-  const [performanceUnit, setPerformanceUnit] = React.useState(editVehicle?.performanceUnit ?? initialType?.defaultPerformanceUnit ?? "not_applicable")
+  const [meterType, setMeterType] = React.useState(editVehicle?.meterType ?? initialType?.defaultMeterType ?? "")
+  const [performanceUnit, setPerformanceUnit] = React.useState(editVehicle?.performanceUnit ?? initialType?.defaultPerformanceUnit ?? "")
   const selectedProductIds = React.useMemo(() => new Set(editVehicle?.compatibleProductIds ?? []), [editVehicle?.compatibleProductIds])
 
   function changeEquipmentType(id: string) {
@@ -359,8 +366,8 @@ export function VehicleForm({ open, onClose, worksites, users, equipmentTypes, s
       isEdit={isEdit}
       entityId={editVehicle?.id}
       title={isEdit ? "Editar vehículo" : "Nuevo vehículo"}
-      // Se nombra como en la ficha: por su código y, sin él, por la patente.
-      description={isEdit ? `Modificar ${editVehicle.code?.trim() || editVehicle.plate}` : "Registra un nuevo vehículo en el catálogo"}
+      // El registro se nombra por su patente, como la lista; el código interno va detrás si lo tiene.
+      description={isEdit ? vehicleLabel(editVehicle) : "Registra un equipo nuevo en la flota"}
       create={createFuelVehicleAction}
       update={updateFuelVehicleAction}
       submitLabel={isEdit ? "Guardar cambios" : "Crear vehículo"}
@@ -395,18 +402,20 @@ export function VehicleForm({ open, onClose, worksites, users, equipmentTypes, s
                   />
                 ) : (
                 <FieldGroup className="gap-4">
+                  {/* Mismo orden y mismas ayudas que en «Editar» un equipo de Mantención. La marca queda libre porque la lista cerrada
+                      (de la que dependen las reglas de las pautas) es de Mantención, no del alta del padrón. */}
                   <div className="grid grid-cols-2 gap-4">
-                    <Field label="Patente" htmlFor="v-plate" required error={state.fieldErrors?.plate?.[0]}>
-                      <Input id="v-plate" name="plate" defaultValue={editVehicle?.plate ?? ""} placeholder="XX-XX-00" error={!!state.fieldErrors?.plate} />
+                    <Field label="Código interno" htmlFor="v-code" error={state.fieldErrors?.code?.[0]} hint="Hace falta para incorporar el equipo a Mantención.">
+                      <Input id="v-code" name="code" className="font-mono" defaultValue={editVehicle?.code ?? ""} placeholder="Ej. KA-63" autoComplete="off" error={!!state.fieldErrors?.code} />
                     </Field>
-                    <Field label="Código interno" htmlFor="v-code" error={state.fieldErrors?.code?.[0]}>
-                      <Input id="v-code" name="code" defaultValue={editVehicle?.code ?? ""} placeholder="Ej. KA-63" error={!!state.fieldErrors?.code} />
+                    <Field label="Patente" htmlFor="v-plate" required error={state.fieldErrors?.plate?.[0]} hint="Formato ABCD-12 o AB-1234.">
+                      <Input id="v-plate" name="plate" className="font-mono" defaultValue={editVehicle?.plate ?? ""} placeholder="ABCD-12" autoComplete="off" aria-required="true" error={!!state.fieldErrors?.plate} />
                     </Field>
                   </div>
 
                   <Field label="Tipo de equipo" htmlFor="v-equipment-type" required error={state.fieldErrors?.equipmentTypeId?.[0]}>
                     <Select name="equipmentTypeId" value={equipmentTypeId} onValueChange={changeEquipmentType}>
-                      <SelectTrigger id="v-equipment-type" error={!!state.fieldErrors?.equipmentTypeId}><SelectValue placeholder="Seleccionar..." /></SelectTrigger>
+                      <SelectTrigger id="v-equipment-type" aria-required="true" error={!!state.fieldErrors?.equipmentTypeId}><SelectValue placeholder="Seleccionar..." /></SelectTrigger>
                       <SelectContent>
                         {equipmentTypes.map((item) => (
                           <SelectItem key={item.id} value={item.id} disabled={!item.isActive && item.id !== editVehicle?.equipmentTypeId}>
@@ -418,8 +427,8 @@ export function VehicleForm({ open, onClose, worksites, users, equipmentTypes, s
                   </Field>
 
                   <div className="grid grid-cols-2 gap-4">
-                    <Field label="Marca" htmlFor="v-brand">
-                      <Input id="v-brand" name="brand" defaultValue={editVehicle?.brand ?? ""} />
+                    <Field label="Marca" htmlFor="v-brand" error={state.fieldErrors?.brand?.[0]}>
+                      <Input id="v-brand" name="brand" defaultValue={editVehicle?.brand ?? ""} error={!!state.fieldErrors?.brand} />
                     </Field>
                     <Field label="Modelo" htmlFor="v-model" error={state.fieldErrors?.model?.[0]}>
                       <Input id="v-model" name="model" defaultValue={editVehicle?.model ?? ""} error={!!state.fieldErrors?.model} />
@@ -443,13 +452,13 @@ export function VehicleForm({ open, onClose, worksites, users, equipmentTypes, s
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <Field label="Tipo de medidor" htmlFor="v-meter" required error={state.fieldErrors?.meterType?.[0]}>
                       <Select name="meterType" value={meterType} onValueChange={setMeterType}>
-                        <SelectTrigger id="v-meter" error={!!state.fieldErrors?.meterType}><SelectValue /></SelectTrigger>
+                        <SelectTrigger id="v-meter" aria-required="true" error={!!state.fieldErrors?.meterType}><SelectValue placeholder="Elige el tipo de equipo" /></SelectTrigger>
                         <SelectContent>{FUEL_METER_TYPES.map((item) => <SelectItem key={item} value={item}>{FUEL_METER_TYPE_LABELS[item]}</SelectItem>)}</SelectContent>
                       </Select>
                     </Field>
                     <Field label="Unidad de rendimiento" htmlFor="v-performance" required error={state.fieldErrors?.performanceUnit?.[0]}>
                       <Select name="performanceUnit" value={performanceUnit} onValueChange={setPerformanceUnit}>
-                        <SelectTrigger id="v-performance" error={!!state.fieldErrors?.performanceUnit}><SelectValue /></SelectTrigger>
+                        <SelectTrigger id="v-performance" aria-required="true" error={!!state.fieldErrors?.performanceUnit}><SelectValue placeholder="Elige el tipo de equipo" /></SelectTrigger>
                         <SelectContent>{FUEL_PERFORMANCE_UNITS.map((item) => <SelectItem key={item} value={item}>{FUEL_PERFORMANCE_UNIT_LABELS[item]}</SelectItem>)}</SelectContent>
                       </Select>
                     </Field>
@@ -470,7 +479,7 @@ export function VehicleForm({ open, onClose, worksites, users, equipmentTypes, s
                   </Field>
                   {/* Sin `key` en la edición: ahí los marcados son los guardados. En el alta, cambiar entre un
                       equipo con medidor y uno sin él reaplica el valor por defecto (diésel marcado o nada). */}
-                  <fieldset key={isEdit ? "edicion" : meterType === "none" ? "alta-sin-medidor" : "alta-con-medidor"} className="space-y-2 border-t border-[var(--color-border)] pt-4" aria-describedby="v-products-help">
+                  <fieldset key={isEdit ? "edicion" : meterType === "none" ? "alta-sin-medidor" : meterType === "" ? "alta-sin-tipo" : "alta-con-medidor"} className="space-y-2 border-t border-[var(--color-border)] pt-4" aria-describedby="v-products-help">
                     <legend className="text-sm font-medium text-[var(--color-text)]">
                       Productos compatibles{meterType === "none" ? " (opcional)" : ""}
                     </legend>
@@ -483,7 +492,7 @@ export function VehicleForm({ open, onClose, worksites, users, equipmentTypes, s
                       <p className="text-xs text-[var(--color-danger)]" role="alert">{state.fieldErrors.compatibleProductIds[0]}</p>
                     )}
                     <div className="grid gap-2 sm:grid-cols-2">
-                      {products.map((product) => <div key={product.id} className="border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2"><Checkbox name="compatibleProductIds" value={product.id} defaultChecked={editVehicle ? selectedProductIds.has(product.id) : meterType !== "none" && product.id === "fuel-diesel"} disabled={!product.isActive && !selectedProductIds.has(product.id)} label={product.name} /></div>)}
+                      {products.map((product) => <div key={product.id} className="border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2"><Checkbox name="compatibleProductIds" value={product.id} defaultChecked={editVehicle ? selectedProductIds.has(product.id) : meterType !== "" && meterType !== "none" && product.id === "fuel-diesel"} disabled={!product.isActive && !selectedProductIds.has(product.id)} label={product.name} /></div>)}
                     </div>
                   </fieldset>
                   <fieldset className="space-y-3 border-t border-[var(--color-border)] pt-4">

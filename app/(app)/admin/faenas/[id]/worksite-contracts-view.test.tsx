@@ -31,7 +31,7 @@ const TODAY = "2026-11-18"
 const mandantes = { clients: [{ id: "cl-1", rut: "76543210-K", name: "Maderas Arauco" }], suggestions: [] }
 
 const view: WorksiteContractView = {
-  worksite: { id: "ws-1", name: "Cholguan - Arauco", code: "CHO" },
+  worksite: { id: "ws-1", name: "Cholguan - Arauco", code: "CHO", region: "Biobío", commune: "Cabrero", isActive: true },
   contracts: [
     {
       id: "c-1", code: "CTR-2026-0001", name: "Movimiento de residuos", clientId: "cl-1", clientName: "Maderas Arauco",
@@ -80,9 +80,29 @@ describe("WorksiteContractsView", () => {
 
     expect(screen.getByText("Esta faena no tiene contratos")).toBeInTheDocument()
     expect(screen.getByText("Crea un contrato por cada servicio que se presta aquí para separar sus equipos y costos.")).toBeInTheDocument()
-    // Cabecera + estado vacío: dos accesos al mismo alta.
-    expect(screen.getAllByRole("button", { name: "Nuevo contrato" })).toHaveLength(2)
+    // El alta vive sólo en el encabezado: repetirla en el estado vacío dejaba dos botones iguales.
+    expect(screen.getAllByRole("button", { name: "Nuevo contrato" })).toHaveLength(1)
     expect(screen.queryByRole("region", { name: "Sin contrato" })).toBeNull()
+  })
+
+  it("sin contratos igual lista los equipos de la faena, que todavía no trabajan para ninguno", () => {
+    renderView({ view: { ...view, contracts: [] } })
+
+    const equipos = screen.getByRole("region", { name: "Equipos de la faena" })
+    expect(within(equipos).getByText("GR-10")).toBeInTheDocument()
+    expect(within(equipos).getByText("TO-37")).toBeInTheDocument()
+  })
+
+  it("la cabecera dice el código, dónde queda la faena y cuántos equipos y contratos tiene", () => {
+    renderView()
+
+    expect(screen.getByText("CHO · Cabrero, Biobío · 3 equipos · 2 contratos")).toBeInTheDocument()
+  })
+
+  it("una faena cerrada lo dice en la cabecera", () => {
+    renderView({ view: { ...view, worksite: { ...view.worksite, isActive: false } } })
+
+    expect(screen.getByText(/· Cerrada ·/)).toBeInTheDocument()
   })
 
   it("oculta «Asignar equipos» sin permiso de equipos", () => {
