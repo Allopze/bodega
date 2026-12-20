@@ -307,6 +307,21 @@ describe("D4: el código de un cargo o capacidad en uso es de sólo lectura", ()
       expect(listed.find((item) => item.id === capability.id)).toMatchObject({ codeLockReason: "La usan 2 actividades del PDTP." })
     })
 
+    it("una actividad retirada de la foto no cuenta: la instanciación la omite", async () => {
+      const capability = await createWorkerCapability({ code: "d4_solo_retirada", name: "Capacidad d4 sólo retirada" })
+      await inMemoryDb.insert(schema.pdtpProgramTemplates).values({
+        id: "tpl-retirada", code: "tpl_retirada", name: "Plantilla retirada", isActive: true, createdAt: AT, updatedAt: AT,
+      })
+      await inMemoryDb.insert(schema.pdtpProgramTemplateVersions).values({
+        id: "tpl-retirada-v1", templateId: "tpl-retirada", version: 1, sourceContentVersion: 1, contentDigest: DIGEST,
+        snapshotJson: { activities: [{ n: 1, activity: "Retirada", status: "retired", subjectCapabilityCodes: ["d4_solo_retirada"] }] },
+        publishedAt: AT, createdAt: AT,
+      })
+
+      const listed = await listWorkerCapabilities()
+      expect(listed.find((item) => item.id === capability.id)).toMatchObject({ codeLockReason: null })
+    })
+
     it("una versión anterior que la nombraba, o una plantilla desactivada, no la bloquean", async () => {
       const capability = await createWorkerCapability({ code: "d4_plantilla_vieja", name: "Capacidad d4 de plantilla vieja" })
       // La v1 la nombra pero la v2 (la vigente) ya no; la otra plantilla está desactivada.

@@ -301,7 +301,7 @@ export type PdtpTemplateInstantiationReport = {
  * foránea) tienen que existir: una que ya no existe dejaría el padrón de esa actividad vacío sin que nadie lo note.
  * Se rechaza antes de escribir nada, con la capacidad y la actividad que la nombra.
  */
-async function assertTemplateCapabilitiesExist(
+export async function assertTemplateCapabilitiesExist(
   client: QueryClient,
   activities: Array<{ n: number; title: string; codes: string[] }>,
 ): Promise<void> {

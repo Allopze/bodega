@@ -433,18 +433,25 @@ export async function createWorkerCapability(
  * `listActivePdtpTemplates` y `getCurrentPdtpBase2026Version`.
  */
 async function countPdtpActivitiesByCapabilityCode(client: Client): Promise<Map<string, number>> {
+  // Primero el id de la última versión de cada plantilla activa (sin tocar la foto) y después el JSONPath sobre
+  // esas filas: con el DISTINCT ON sobre la expresión, Postgres descomprimía la foto de TODAS las versiones.
+  const latest = client.selectDistinctOn([pdtpProgramTemplateVersions.templateId], { id: pdtpProgramTemplateVersions.id })
+    .from(pdtpProgramTemplateVersions)
+    .innerJoin(pdtpProgramTemplates, eq(pdtpProgramTemplates.id, pdtpProgramTemplateVersions.templateId))
+    .where(eq(pdtpProgramTemplates.isActive, true))
+    .orderBy(pdtpProgramTemplateVersions.templateId, desc(pdtpProgramTemplateVersions.version))
+    .as("latest_template_version")
   const [rows, templateRows] = await Promise.all([
     client.select({ codes: pdtpActivities.subjectCapabilityCodes })
       .from(pdtpActivities)
       .where(isNotNull(pdtpActivities.subjectCapabilityCodes)),
-    client.selectDistinctOn([pdtpProgramTemplateVersions.templateId], {
-      // La lista de códigos de cada actividad de la foto (`[["a", "b"], ["a"]]`), sin traer la foto entera.
-      codes: sql<unknown>`jsonb_path_query_array(${pdtpProgramTemplateVersions.snapshotJson}, '$.activities[*].subjectCapabilityCodes')`,
+    client.select({
+      // La lista de códigos de cada actividad de la foto (`[["a", "b"], ["a"]]`), sin traer la foto entera. Las
+      // retiradas no se instancian (`instantiatePdtpTemplateVersion` las omite), así que tampoco cuentan como uso.
+      codes: sql<unknown>`jsonb_path_query_array(${pdtpProgramTemplateVersions.snapshotJson}, '$.activities[*] ? (!exists(@.status) || @.status != "retired").subjectCapabilityCodes')`,
     })
       .from(pdtpProgramTemplateVersions)
-      .innerJoin(pdtpProgramTemplates, eq(pdtpProgramTemplates.id, pdtpProgramTemplateVersions.templateId))
-      .where(eq(pdtpProgramTemplates.isActive, true))
-      .orderBy(pdtpProgramTemplateVersions.templateId, desc(pdtpProgramTemplateVersions.version)),
+      .innerJoin(latest, eq(latest.id, pdtpProgramTemplateVersions.id)),
   ])
   const counts = new Map<string, number>()
   const count = (codes: readonly unknown[]) => {
@@ -488,13 +495,16 @@ export async function updateWorkerCapability(
   client: Client = db,
 ): Promise<WorkerCapability> {
   const persist = async (tx: Client): Promise<WorkerCapability> => {
-    // D4: la fila se bloquea (FOR UPDATE) ANTES de contar su uso. Quien nombra la capacidad desde otra transacción
+    // D4: la fila se bloquea ANTES de contar su uso. Quien nombra la capacidad desde otra transacción
     // (`validateCapabilitySubjectConfiguration` la toma FOR SHARE) espera a que ésta confirme, o ésta espera a que
     // aquélla confirme y entonces ya cuenta su actividad. Sin el bloqueo, el conteo y el cambio de código podían
     // cruzarse con una actividad que se guardaba en ese instante.
+    // `no key update` y no `update`: serializa igual contra el FOR SHARE de la validación sin chocar con el
+    // FOR KEY SHARE de las filas que la referencian por llave foránea (cargos, excepciones); si el código cambia,
+    // el propio UPDATE de abajo sube el bloqueo.
     const [current] = await tx.select().from(workerCapabilities)
       .where(eq(workerCapabilities.id, capabilityId))
-      .for("update")
+      .for("no key update")
     if (!current) throw new WorkerPositionDomainError("Capacidad no encontrada.", "NOT_FOUND")
     const values = validateCapabilityInput(input)
     const conflict = await tx.query.workerCapabilities.findFirst({

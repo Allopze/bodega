@@ -20,7 +20,7 @@ import { nanoid } from "@/lib/id"
 import { comparePdtpRevisionToCurrentBase, pdtpActivityIdentityMatches, type PdtpRevisionDiff } from "./base-comparison"
 import { pdtpActivityChecklistId } from "./checklist-domain"
 import { addPdtpChangeLogEntry, assertPdtpProgramEditableState, pdtpActivityId, pdtpScheduleId, pdtpSheetActivityId } from "./helpers"
-import { getCurrentPdtpBase2026Version } from "./templates"
+import { assertTemplateCapabilitiesExist, getCurrentPdtpBase2026Version } from "./templates"
 import { replacePdtpActivityDocumentRequirementsFromSnapshot } from "./document-requirements"
 
 type SnapshotRecord = Record<string, unknown>
@@ -43,6 +43,16 @@ function numberValue(value: unknown, fallback = 0) {
 
 function stringValue(value: unknown, fallback = "") {
   return typeof value === "string" ? value : fallback
+}
+
+/**
+ * Aplicar una diferencia de la Base materializa la actividad desde la misma foto que instanciar una plantilla: sus
+ * capacidades (texto, sin llave foránea) tienen que existir, o el padrón queda vacío sin aviso (revisión de D4).
+ */
+async function assertBaseActivityCapabilities(tx: Tx, activityNumber: number, activity: SnapshotRecord): Promise<void> {
+  const codes = Array.isArray(activity.subjectCapabilityCodes) ? strings(activity.subjectCapabilityCodes) : []
+  if (codes.length === 0) return
+  await assertTemplateCapabilitiesExist(tx, [{ n: activityNumber, title: stringValue(activity.activity, "Actividad"), codes }])
 }
 
 function activityValues(activity: SnapshotRecord, now: string, objectiveIdByCode: Map<string, string>) {
@@ -285,6 +295,7 @@ export async function decidePdtpRevisionDiff(input: {
           .where(and(eq(pdtpActivities.programId, program.id), eq(pdtpActivities.n, activityNumber))).limit(1)
         if (sameNumber) throw new Error(`La actividad N°${activityNumber} ya existe con otra identidad; resuelve el conflicto manualmente.`)
         activityId = pdtpActivityId(program.id, activityNumber)
+        await assertBaseActivityCapabilities(tx, activityNumber, baseActivity)
         await tx.insert(pdtpActivities).values({
           id: activityId,
           programId: program.id,
@@ -309,6 +320,7 @@ export async function decidePdtpRevisionDiff(input: {
         if (!("objectiveCode" in baseActivity)) {
           delete (values as Partial<typeof pdtpActivities.$inferInsert>).objectiveId
         }
+        await assertBaseActivityCapabilities(tx, activityNumber, baseActivity)
         await tx.update(pdtpActivities).set({
           n: activityNumber,
           ...values,
