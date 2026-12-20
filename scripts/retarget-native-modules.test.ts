@@ -179,10 +179,24 @@ describe("retarget-native-modules", () => {
     ).toThrow(/No hay par linux-x64-musl/)
   })
 
-  it("el package-lock.json real dice la libc de cada binario de linux (si no, el deploy desde el Mac se corta)", () => {
-    // El 2026-12-18 un `npm install` con el npm 10.9.2 del Mac borró los 28
-    // `"libc"` del lockfile: sharp-linux-x64 (glibc) y sharp-linuxmusl-x64
-    // quedaron como pares iguales del Mac y el deploy falló al armar la imagen.
+  it("sin los libc del lockfile elige el par que dice musl en el nombre", () => {
+    // El npm 10.9.2 del Mac borra los `"libc"` al instalar: sharp-linux-x64
+    // (glibc) y sharp-linuxmusl-x64 quedaban como pares iguales y el deploy se cortaba.
+    const packages = [{ dir: "/x/node_modules/@img/sharp-darwin-arm64", name: "@img/sharp-darwin-arm64", version: "0.35.5", os: ["darwin"], cpu: ["arm64"] }]
+    const lock = {
+      "node_modules/@img/sharp-linux-x64": { version: "0.35.5", integrity: "sha512-g", os: ["linux"], cpu: ["x64"] },
+      "node_modules/@img/sharp-linuxmusl-x64": { version: "0.35.5", integrity: "sha512-m", os: ["linux"], cpu: ["x64"] },
+    }
+    expect(planReplacements(packages, lock, DARWIN_ARM64, MUSL_X64).map((step) => step.to)).toEqual(["@img/sharp-linuxmusl-x64"])
+    // Si ninguno lo declara, sigue sin adivinar.
+    const ambiguous = {
+      "node_modules/@img/sharp-linux-x64": lock["node_modules/@img/sharp-linux-x64"],
+      "node_modules/@img/sharp-x64": { version: "0.35.5", integrity: "sha512-o", os: ["linux"], cpu: ["x64"] },
+    }
+    expect(() => planReplacements(packages, ambiguous, DARWIN_ARM64, MUSL_X64)).toThrow(/hay 2/)
+  })
+
+  it("arma el plan del Mac con el package-lock.json real, traiga o no los libc", () => {
     const lock = JSON.parse(readFileSync(path.join(process.cwd(), "package-lock.json"), "utf8")).packages as Record<
       string,
       { version?: string; os?: string[]; cpu?: string[]; libc?: string[]; optional?: boolean }

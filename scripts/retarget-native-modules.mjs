@@ -200,7 +200,11 @@ export function planReplacements(packages, lockPackages, build, target) {
       plan.push({ from: pkg.name, fromDir: pkg.dir, to: null })
       continue
     }
-    const pair = pairs.length === 1 ? pairs[0] : undefined
+    // El npm 10.9.2 del Mac borra los `"libc"` del lockfile al instalar: sin ellos
+    // @img/sharp-linux-x64 (glibc) también parece servir en musl. Entre varios,
+    // vale el único que declara la libc del destino (en el lockfile o en el nombre).
+    const declared = pairs.length > 1 && target.libc ? pairs.filter(({ name, entry }) => libcOf(name, entry.libc) === target.libc) : pairs
+    const pair = declared.length === 1 ? declared[0] : pairs.length === 1 ? pairs[0] : undefined
     if (!pair?.entry.version || !pair.entry.integrity) {
       throw new Error(
         `No hay par ${describePlatform(target)} para ${pkg.name} en package-lock.json` +
