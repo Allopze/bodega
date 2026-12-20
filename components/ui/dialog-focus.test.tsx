@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import * as React from "react"
 import { cleanup, fireEvent, render, screen, act, waitFor } from "@testing-library/react"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog"
-import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet"
+import { Sheet, SheetBody, SheetCloseButton, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 
 function Harness({ kind, autoFocusField = false }: { kind: "dialog" | "sheet"; autoFocusField?: boolean }) {
   const [open, setOpen] = React.useState(false)
@@ -101,5 +101,145 @@ describe("retorno de foco desde un ítem de menú", () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
     await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
     expect(document.activeElement).toBe(trigger)
+  })
+})
+
+/* Foco inicial (decisión 2026-12-19): nunca en la X de cerrar. Con puntero fino va al primer campo
+ * editable; sin campo, con puntero táctil o con un combobox primero, al contenedor del panel. */
+const realMatchMedia = window.matchMedia
+
+function simulatePointer(kind: "fine" | "coarse") {
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      matches: query === (kind === "fine" ? "(pointer: fine)" : "(pointer: coarse)"),
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }),
+  })
+}
+
+function InitialFocus({ kind, children, onOpenAutoFocus }: { kind: "dialog" | "sheet"; children?: React.ReactNode; onOpenAutoFocus?: (event: Event) => void }) {
+  if (kind === "dialog") {
+    return (
+      <Dialog open>
+        <DialogContent onOpenAutoFocus={onOpenAutoFocus}>
+          <DialogTitle>Título</DialogTitle>
+          <DialogDescription>Descripción</DialogDescription>
+          {children}
+        </DialogContent>
+      </Dialog>
+    )
+  }
+  return (
+    <Sheet open>
+      <SheetContent onOpenAutoFocus={onOpenAutoFocus}>
+        {/* Como los paneles reales: la X en el encabezado, antes que cualquier campo. */}
+        <SheetHeader>
+          <div>
+            <SheetTitle>Título</SheetTitle>
+            <SheetDescription>Descripción</SheetDescription>
+          </div>
+          <SheetCloseButton />
+        </SheetHeader>
+        <SheetBody>{children}</SheetBody>
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+describe.each(["dialog", "sheet"] as const)("foco inicial (%s)", (kind) => {
+  afterEach(() => {
+    cleanup()
+    Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: realMatchMedia })
+  })
+
+  it("con puntero fino enfoca el primer campo editable y no la X", () => {
+    simulatePointer("fine")
+    render(
+      <InitialFocus kind={kind}>
+        <button type="button">Un botón antes</button>
+        <input aria-label="Cantidad" type="checkbox" />
+        <input aria-label="Bloqueado" disabled />
+        <input aria-label="Sólo lectura" readOnly />
+        <input aria-label="Oculto" type="hidden" />
+        <div style={{ display: "none" }}><input aria-label="Escondido" /></div>
+        <input aria-label="Nombre" defaultValue="Ana" />
+        <textarea aria-label="Motivo" />
+      </InitialFocus>,
+    )
+    const field = screen.getByRole("textbox", { name: "Nombre" })
+    expect(field).toHaveFocus()
+    expect(screen.getByRole("button", { name: "Cerrar" })).not.toHaveFocus()
+    // Como el autofoco de Radix: el valor queda seleccionado para escribir encima.
+    expect((field as HTMLInputElement).selectionStart).toBe(0)
+    expect((field as HTMLInputElement).selectionEnd).toBe(3)
+  })
+
+  it("con puntero fino enfoca un textarea o un select si es el primer campo", () => {
+    simulatePointer("fine")
+    render(
+      <InitialFocus kind={kind}>
+        <select aria-label="Estado"><option>Abierto</option></select>
+        <input aria-label="Nombre" />
+      </InitialFocus>,
+    )
+    expect(screen.getByRole("combobox", { name: "Estado" })).toHaveFocus()
+  })
+
+  it("con puntero táctil enfoca el contenedor del panel (no abre el teclado) y Tab entra al primer control", async () => {
+    simulatePointer("coarse")
+    render(
+      <InitialFocus kind={kind}>
+        <input aria-label="Nombre" />
+      </InitialFocus>,
+    )
+    const panel = screen.getByRole("dialog")
+    expect(panel).toHaveFocus()
+    expect(panel).toHaveAttribute("tabindex", "-1")
+    expect(screen.getByRole("textbox", { name: "Nombre" })).not.toHaveFocus()
+    expect(screen.getByRole("button", { name: "Cerrar" })).not.toHaveFocus()
+  })
+
+  it("sin campo editable enfoca el contenedor aunque haya botones", () => {
+    simulatePointer("fine")
+    render(
+      <InitialFocus kind={kind}>
+        <button type="button">Confirmar</button>
+        <input aria-label="Bloqueado" disabled />
+      </InitialFocus>,
+    )
+    expect(screen.getByRole("dialog")).toHaveFocus()
+    expect(screen.getByRole("button", { name: "Cerrar" })).not.toHaveFocus()
+  })
+
+  it("si el primer campo es un combobox, enfoca el contenedor para que su lista no se abra sola", () => {
+    simulatePointer("fine")
+    render(
+      <InitialFocus kind={kind}>
+        <input role="combobox" aria-label="Actividad" aria-expanded="false" aria-controls="lista" />
+        <input aria-label="Nombre" />
+      </InitialFocus>,
+    )
+    expect(screen.getByRole("dialog")).toHaveFocus()
+  })
+
+  it("un `onOpenAutoFocus` del llamador que hace preventDefault manda: no se interviene", () => {
+    simulatePointer("fine")
+    const consumer = vi.fn((event: Event) => event.preventDefault())
+    render(
+      <InitialFocus kind={kind} onOpenAutoFocus={consumer}>
+        <input aria-label="Nombre" />
+      </InitialFocus>,
+    )
+    expect(consumer).toHaveBeenCalled()
+    expect(screen.getByRole("textbox", { name: "Nombre" })).not.toHaveFocus()
+    expect(screen.getByRole("button", { name: "Cerrar" })).not.toHaveFocus()
   })
 })

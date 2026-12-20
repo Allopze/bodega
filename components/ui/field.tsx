@@ -49,14 +49,17 @@ function Field({ label, htmlFor, required, helper, hint, error, className, child
   const generatedId = React.useId()
   const linkSingleControl = !htmlFor && Boolean(error || helperText) && isSingleControl(children)
   const idBase = htmlFor ?? (linkSingleControl ? generatedId : undefined)
-  const descriptionId = idBase && (error || helperText)
-    ? `${idBase}-${error ? "error" : "helper"}`
-    : undefined
+  // Ayuda y error se ven a la vez (la ayuda no se esconde cuando hay error: la
+  // persona la necesita justo para corregirlo), así que el control los
+  // describe a los dos: primero la ayuda y luego el error, como se leen.
+  const helperId = idBase && helperText ? `${idBase}-helper` : undefined
+  const errorId = idBase && error ? `${idBase}-error` : undefined
+  const descriptionIds = [helperId, errorId].filter(Boolean).join(" ") || undefined
   const labelId = htmlFor
     ? `${htmlFor}-label`
     : linkSingleControl && !controlHasOwnName(children) ? `${generatedId}-label` : undefined
-  const content = labelId || descriptionId
-    ? addLabelAndDescriptionToSingleControl(children, labelId, descriptionId, !!error)
+  const content = labelId || descriptionIds
+    ? addLabelAndDescriptionToSingleControl(children, labelId, descriptionIds, !!error)
     : children
 
   // Sin `htmlFor` ni mensajes de error/ayuda, y con UN solo control, el label
@@ -81,16 +84,17 @@ function Field({ label, htmlFor, required, helper, hint, error, className, child
         {label}
       </Label>
       {content}
-      {error ? (
-        // `data-field-error`: aparece con un fundido (`@starting-style` en `globals.css`, DESIGN.md § Motion).
-        <p id={descriptionId} data-field-error="" className="mt-1.5 text-xs text-[var(--color-danger)] leading-tight" role="alert">
-          {error}
-        </p>
-      ) : helperText ? (
-        <p id={descriptionId} className="mt-1.5 text-xs text-[var(--color-text-subtle)] leading-tight">
+      {helperText && (
+        <p id={helperId} className="mt-1.5 text-xs text-[var(--color-text-subtle)] leading-tight">
           {helperText}
         </p>
-      ) : null}
+      )}
+      {error && (
+        // `data-field-error`: aparece con un fundido (`@starting-style` en `globals.css`, DESIGN.md § Motion).
+        <p id={errorId} data-field-error="" className={cn("text-xs text-[var(--color-danger)] leading-tight", helperText ? "mt-1" : "mt-1.5")} role="alert">
+          {error}
+        </p>
+      )}
     </div>
   )
 }
@@ -131,10 +135,10 @@ function wrapsASingleControl(child: React.ReactNode): boolean {
 function addLabelAndDescriptionToSingleControl(
   children: React.ReactNode,
   labelId: string | undefined,
-  descriptionId: string | undefined,
+  descriptionIds: string | undefined,
   hasError: boolean,
 ) {
-  if (!labelId && !descriptionId) return children
+  if (!labelId && !descriptionIds) return children
 
   const childArray = React.Children.toArray(children)
   if (childArray.length !== 1 || !React.isValidElement<Record<string, unknown>>(childArray[0])) {
@@ -149,9 +153,9 @@ function addLabelAndDescriptionToSingleControl(
     patch["aria-labelledby"] = cn(existing, labelId)
   }
 
-  if (descriptionId) {
+  if (descriptionIds) {
     const existing = typeof child.props["aria-describedby"] === "string" ? child.props["aria-describedby"] : ""
-    patch["aria-describedby"] = cn(existing, descriptionId)
+    patch["aria-describedby"] = [existing, descriptionIds].filter(Boolean).join(" ")
     patch["aria-invalid"] = hasError || child.props["aria-invalid"]
   }
 

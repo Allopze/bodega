@@ -1,7 +1,7 @@
 /**
- * Un combobox del sistema (`Combobox`, `ProductPicker`) dentro de un Dialog o
- * Sheet de Radix. Su lista no es una capa de Radix, así que el diálogo no sabe
- * que existe, y eso rompía dos cosas:
+ * Foco y Escape de un Dialog o Sheet de Radix. Un combobox del sistema
+ * (`Combobox`, `ProductPicker`) dentro de ellos tiene una lista que no es una
+ * capa de Radix, así que el diálogo no sabe que existe, y eso rompía dos cosas:
  *
  * - **Autofoco.** Al abrir, Radix enfoca el primer control. Si es un combobox,
  *   su lista se despliega sola (se abre al recibir el foco) y tapa los campos de
@@ -29,28 +29,68 @@ function isHidden(element: HTMLElement, container: HTMLElement): boolean {
   return false
 }
 
-/** El control que el autofoco de Radix elegiría: el primero tabulable y visible. */
-function firstTabbable(container: HTMLElement): HTMLElement | null {
-  const walker = document.createTreeWalker(container, NodeFilter.SHOW_ELEMENT, {
-    acceptNode: (node) => {
-      const element = node as HTMLElement & { disabled?: boolean; type?: string }
-      if (element.disabled || element.hidden || (element.tagName === "INPUT" && element.type === "hidden")) return NodeFilter.FILTER_SKIP
-      return element.tabIndex >= 0 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP
-    },
-  })
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (!isHidden(node as HTMLElement, container)) return node as HTMLElement
+/**
+ * Entradas que no son de texto: enfocarlas no es "empezar a escribir", y un
+ * formulario cuyo primer control es una casilla tiene su campo útil más abajo.
+ */
+const NON_TEXT_INPUT_TYPES = new Set(["hidden", "checkbox", "radio", "button", "submit", "reset", "image", "file", "range", "color"])
+
+/** `true` si el control acepta que se escriba o se elija algo ahora mismo. */
+function isEditableField(element: HTMLElement): boolean {
+  const control = element as HTMLElement & { disabled?: boolean; readOnly?: boolean; type?: string }
+  if (control.disabled || control.readOnly || element.hidden) return false
+  if (element.getAttribute("aria-disabled") === "true" || element.getAttribute("aria-readonly") === "true") return false
+  if (element.tagName === "INPUT" && NON_TEXT_INPUT_TYPES.has(control.type ?? "")) return false
+  // `tabIndex=-1` a propósito: el control se declaró fuera del recorrido con Tab.
+  return element.tabIndex >= 0
+}
+
+/** El primer campo editable y visible del contenido, en orden de documento. */
+function firstEditableField(container: HTMLElement): HTMLElement | null {
+  for (const element of container.querySelectorAll<HTMLElement>('input, textarea, select, [role="combobox"]')) {
+    if (isEditableField(element) && !isHidden(element, container)) return element
   }
   return null
 }
 
-/** `onOpenAutoFocus`: si el primer control es un combobox, enfoca el contenedor. */
-export function focusContainerBeforeCombobox(event: Event) {
+/**
+ * ¿El puntero principal es preciso (ratón, trackpad)? En un teléfono o una
+ * tablet no: ahí enfocar un campo abre el teclado y tapa la mitad del panel
+ * antes de que la persona lo haya leído. Sin `matchMedia` (servidor, un jsdom
+ * sin simular) se asume escritorio.
+ */
+function hasFinePointer(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return true
+  return window.matchMedia("(pointer: fine)").matches
+}
+
+/**
+ * `onOpenAutoFocus` de Dialog y Sheet. El foco inicial NUNCA cae en la X de
+ * cerrar (el autofoco de Radix enfoca el primer control tabulable, y en un
+ * panel con la X en el encabezado era ella):
+ *
+ * - con puntero fino, va al primer campo editable (`input`, `textarea`,
+ *   `select`) que no esté deshabilitado ni sea de sólo lectura;
+ * - sin campo, con puntero táctil, o si el primer campo es un combobox (su
+ *   lista se abriría sola, ver arriba), va al contenedor del panel: no abre el
+ *   teclado del teléfono y Tab entra al primer control.
+ *
+ * Un campo con `autoFocus` ya tiene el foco cuando esto corre y Radix ni lo
+ * llama; un `onOpenAutoFocus` del llamador que hace `preventDefault` tampoco
+ * llega aquí (lo filtran Dialog y Sheet).
+ */
+export function focusInitialTarget(event: Event) {
   const container = event.currentTarget
   if (!(container instanceof HTMLElement)) return
-  if (firstTabbable(container)?.getAttribute("role") !== "combobox") return
   event.preventDefault()
-  container.focus()
+  const field = hasFinePointer() ? firstEditableField(container) : null
+  if (field && field.getAttribute("role") !== "combobox") {
+    field.focus({ preventScroll: true })
+    // Como el autofoco de Radix: al entrar a un campo con valor, queda seleccionado.
+    if (field instanceof HTMLInputElement) field.select()
+    return
+  }
+  container.focus({ preventScroll: true })
 }
 
 /**

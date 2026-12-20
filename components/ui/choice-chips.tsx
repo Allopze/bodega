@@ -8,7 +8,7 @@ export interface ChoiceChipOption {
   value: string
   /** Lo que se ve en la ficha: «A4», «A2 antigua». */
   label: string
-  /** Una línea corta bajo la etiqueta y nombre completo para lectores de pantalla. */
+  /** Texto bajo la etiqueta (se muestra completo, envuelto) y nombre completo para lectores de pantalla. */
   description?: string
   /** Id del grupo al que pertenece (debe existir en `groups`). */
   group?: string
@@ -104,7 +104,7 @@ export function ChoiceChips({
           </span>
         </span>
         {option.description && (
-          <span className={cn("mt-0.5 line-clamp-2 text-2xs leading-snug", isOn ? "text-[var(--color-primary-ink)]" : "text-[var(--color-text-muted)]")}>
+          <span className={cn("mt-0.5 break-words text-2xs leading-snug", isOn ? "text-[var(--color-primary-ink)]" : "text-[var(--color-text-muted)]")}>
             {option.description}
           </span>
         )}

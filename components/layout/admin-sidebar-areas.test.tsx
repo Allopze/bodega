@@ -91,4 +91,20 @@ describe("sidebar de administración", () => {
     expect(label?.className).not.toContain("truncate")
     expect(trigger.className).toContain("min-h-10")
   })
+  // Revisión de administración 2026-12-19: «Catálogos de fl…», «Escenarios de emerge…» y «Configuración del
+  // siste…» se cortaban con «…». Las filas usan hasta dos líneas, como el rótulo del grupo.
+  it("deja que la etiqueta de cada fila ocupe hasta dos líneas en vez de cortarla con «…»", () => {
+    const { container } = renderAdminSidebar("/admin/cargos")
+    const link = screen.getByRole("link", { name: "Tipos de documento SST" })
+    const label = link.querySelector("span[title]")
+    expect(label).toHaveTextContent("Tipos de documento SST")
+    expect(label?.className).toContain("line-clamp-2")
+    expect(label?.className).toContain("flex-1")
+    expect(label?.className).not.toContain("truncate")
+    // El ícono no se encoge ni se desalinea cuando la etiqueta ocupa dos líneas.
+    expect(link.className).toContain("items-center")
+    expect(link.querySelector("svg")?.getAttribute("class")).toContain("shrink-0")
+    // Ninguna fila del menú vuelve a cortar su texto.
+    expect(container.querySelectorAll("a span.truncate")).toHaveLength(0)
+  })
 })
