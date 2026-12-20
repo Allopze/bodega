@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { ProductForm } from "./product-form"
 import { ProductImportPanel } from "./product-import-panel"
 import { CatalogImportPanel } from "@/components/admin/catalog-import-panel"
-import { importProductsFromXlsx } from "./actions"
+import { downloadProductImportTemplateAction, importProductsFromXlsx } from "./actions"
 import type { SizeFamilyOption } from "./product-form.types"
 
 interface CategoryItem {
@@ -90,7 +90,7 @@ export function ProductActions({ categories, allSuppliers, sizeFamilies }: Produ
               <Package size={20} className="mt-0.5 shrink-0 text-[var(--color-text-subtle)]" />
               <div>
                 <p className="font-medium text-[var(--color-text)]">Catálogo de productos</p>
-                <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">Crea o actualiza productos directamente según el SKU, sin revisión previa.</p>
+                <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">Crea o actualiza productos directamente, sin revisión previa.</p>
               </div>
             </button>
           </div>
@@ -106,9 +106,11 @@ export function ProductActions({ categories, allSuppliers, sizeFamilies }: Produ
         open={catalogImportOpen}
         onClose={() => setCatalogImportOpen(false)}
         title="Importar catálogo de productos"
-        description="Crea productos nuevos o actualiza los existentes según el SKU. Se aplica de inmediato, sin pantalla de revisión."
+        description="Crea productos nuevos o actualiza los que ya existen. Se aplica de inmediato, sin pantalla de revisión."
         action={importProductsFromXlsx}
-        helperText="Para obtener la plantilla con los datos actuales, usa «Exportar Excel» en «Más acciones»."
+        templateAction={downloadProductImportTemplateAction}
+        currentListHref="/api/admin/catalogos/export?tipo=productos"
+        helperText="La fila que trae el ID de un producto lo actualiza; la que no lo trae crea uno nuevo, y la plataforma le asigna el SKU. Los ID salen del listado actual."
       />
     </>
   )

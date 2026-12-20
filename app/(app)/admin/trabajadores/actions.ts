@@ -12,6 +12,7 @@ import { canAccessWorksite, requirePermission } from "@/lib/auth/can"
 import { worksiteScopeSql } from "@/lib/auth/scope"
 import { logger } from "@/lib/logger"
 import { parseCatalogWorkbook } from "@/lib/services/catalog-import"
+import { buildImportTemplateBase64, WORKER_IMPORT_TEMPLATE } from "@/lib/services/catalog-import-template"
 import { onWorkerEnteredDotacion } from "@/lib/services/pdtp-adapters/worker-lifecycle-connector"
 import { evaluateWorksitePreventiveOrganization } from "@/lib/services/pdtp-adapters/preventive-organization-connector"
 import { importLifecycleEvents, insertWorker, setWorkerActive, updateWorkerFields, type WorkerLifecycleEvent } from "@/lib/services/workers"
@@ -590,6 +591,16 @@ export async function importWorkersFromXlsx(_prev: ActionState, formData: FormDa
   } catch (err) {
     logger.error("[admin/trabajadores] importXlsx", err)
     return { ok: false, message: (err as Error).message }
+  }
+}
+
+/** Plantilla del importador: las columnas que lee `importWorkersFromXlsx`, más sus instrucciones. */
+export async function downloadWorkerImportTemplateAction() {
+  try { await requirePermission("admin:workers") }
+  catch { return { ok: false as const, message: "Sin permisos" } }
+  return {
+    ok: true as const,
+    data: { base64: await buildImportTemplateBase64(WORKER_IMPORT_TEMPLATE), filename: WORKER_IMPORT_TEMPLATE.filename },
   }
 }
 

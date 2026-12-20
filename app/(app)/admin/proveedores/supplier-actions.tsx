@@ -8,7 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { EXPORT_ICON } from "@/components/ui/export-button"
 import { SupplierForm } from "./supplier-form"
 import { CatalogImportPanel } from "@/components/admin/catalog-import-panel"
-import { importSuppliersFromXlsx } from "./actions"
+import { downloadSupplierImportTemplateAction, importSuppliersFromXlsx } from "./actions"
 
 /**
  * Encabezado de la página: «Nuevo proveedor» a la vista y, con tres acciones, las dos de Excel en «Más acciones»
@@ -46,7 +46,9 @@ export function SupplierActions() {
         title="Importar proveedores desde Excel"
         description="Crea proveedores nuevos o actualiza los que ya existen desde un archivo Excel."
         action={importSuppliersFromXlsx}
-        helperText="Para partir de una plantilla, descarga el listado actual con «Exportar Excel» (en «Más acciones»). La fila que trae el ID de un proveedor lo actualiza; la que no lo trae crea uno nuevo."
+        templateAction={downloadSupplierImportTemplateAction}
+        currentListHref="/api/admin/catalogos/export?tipo=proveedores"
+        helperText="La fila que trae el ID de un proveedor lo actualiza; la que no lo trae crea uno nuevo. Los ID salen del listado actual."
       />
     </>
   )

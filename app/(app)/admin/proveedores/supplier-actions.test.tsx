@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
  * «Razón social» marcada como obligatoria.
  */
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn() }) }))
-vi.mock("./actions", () => ({ createSupplier: vi.fn(), updateSupplier: vi.fn(), toggleSupplierActive: vi.fn(), importSuppliersFromXlsx: vi.fn() }))
+vi.mock("./actions", () => ({ createSupplier: vi.fn(), updateSupplier: vi.fn(), toggleSupplierActive: vi.fn(), importSuppliersFromXlsx: vi.fn(), downloadSupplierImportTemplateAction: vi.fn() }))
 vi.mock("@/lib/toast", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 
 import { SupplierActions } from "./supplier-actions"

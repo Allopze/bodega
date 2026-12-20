@@ -146,9 +146,11 @@ function ContractDialog({
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [isPending, startTransition] = useTransition()
+  // El error de cada campo sale bajo el campo (nombre, mandante, fechas), no como globo del navegador ni sólo como aviso.
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({})
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) setFieldErrors({}) }}>
       <DialogTrigger asChild>
         <button type="button" className={buttonVariants()} disabled={clients.length === 0}>
           Nuevo contrato
@@ -158,16 +160,23 @@ function ContractDialog({
         <DialogHeader>
           <DialogTitle>Nuevo contrato</DialogTitle>
         </DialogHeader>
+        {/* `noValidate`: el nombre y el mandante son obligatorios y su error sale bajo cada campo. Va con `onSubmit` y
+            no con `action`: React 19 reinicia los campos de un `<form action>` al terminar, aunque el servidor haya
+            rechazado el envío, y la persona perdería lo tecleado por haber dejado el nombre en blanco. */}
         <form
           className="space-y-3"
-          action={(formData) => {
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault()
+            const formData = new FormData(event.currentTarget)
             // El select ya no es nativo, así que `required` del navegador no
             // bloquea el envío: el mandante se valida acá (y en el servidor).
             const clientId = String(formData.get("clientId") ?? "")
             if (!clientId) {
-              toast.error("Selecciona un mandante")
+              setFieldErrors({ clientId: ["Selecciona un mandante"] })
               return
             }
+            setFieldErrors({})
             startTransition(async () => {
               const terms = String(formData.get("paymentTermsDays") ?? "")
               const amount = String(formData.get("periodAmount") ?? "")
@@ -192,7 +201,10 @@ function ContractDialog({
                 toast.success(result.message)
                 setOpen(false)
                 router.refresh()
+              } else if (Object.keys(result.fieldErrors ?? {}).some((field) => CORE_FIELD_NAMES.includes(field))) {
+                setFieldErrors(result.fieldErrors ?? {})
               } else {
+                // Un error de un campo que este formulario no pinta (monto, plazo…) sigue llegando como aviso.
                 toast.error(result.message)
               }
             })
@@ -202,7 +214,7 @@ function ContractDialog({
             <Field label="Código" hint="Se genera solo si lo dejas vacío">
               <Input name="code" placeholder="Automático" />
             </Field>
-            <ContractCoreFields clients={clients} />
+            <ContractCoreFields clients={clients} errors={fieldErrors} />
             <Field label="Faena" hint="Déjalo vacío si el contrato cubre varias faenas.">
               <OptionSelect
                 name="worksiteId"
@@ -271,6 +283,9 @@ function ContractDialog({
     </Dialog>
   )
 }
+
+/** Los campos de `ContractCoreFields`: los únicos cuyo error sale bajo el campo. */
+const CORE_FIELD_NAMES = ["name", "clientId", "startDate", "endDate"]
 
 const CURRENCY_OPTIONS = [
   { value: "CLP", label: "CLP" },

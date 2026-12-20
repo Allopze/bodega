@@ -214,7 +214,7 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
                   variant="secondary"
                   onClick={() => setBulkActionType("activate")}
                 >
-                  Reactivar seleccionados
+                  Activar seleccionados
                 </Button>
               )}
               {tab === "active" && (
@@ -271,12 +271,12 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
       <Dialog open={toggleTarget !== null} onOpenChange={(open) => { if (!open) setToggleTarget(null) }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{toggleTarget?.activate ? "¿Reactivar vehículo?" : "¿Desactivar vehículo?"}</DialogTitle>
+            <DialogTitle>{toggleTarget?.activate ? "¿Activar vehículo?" : "¿Desactivar vehículo?"}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-[var(--color-text-muted)]">
             {toggleTarget?.activate
               ? "El vehículo volverá a aparecer en las listas de selección."
-              : "El vehículo quedará inactivo y no aparecerá en las listas de selección. Esta acción no elimina sus cargas ni registros históricos, y puede revertirse reactivándolo."}
+              : "El vehículo quedará inactivo y no aparecerá en las listas de selección. Esta acción no elimina sus cargas ni registros históricos, y puede revertirse volviendo a activarlo."}
           </p>
           <div>
             <Label htmlFor="vehicle-toggle-reason" required>Motivo</Label>
@@ -306,7 +306,7 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
                 setToggleTarget(null)
               }}
             >
-              {togglePending ? "Guardando..." : (toggleTarget?.activate ? "Reactivar" : "Desactivar")}
+              {togglePending ? "Guardando..." : (toggleTarget?.activate ? "Activar" : "Desactivar")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -316,10 +316,10 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
       <Dialog open={bulkActionType !== null} onOpenChange={(open) => { if (!open) setBulkActionType(null) }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{bulkActionType === "activate" ? "¿Reactivar vehículos seleccionados?" : "¿Desactivar vehículos seleccionados?"}</DialogTitle>
+            <DialogTitle>{bulkActionType === "activate" ? "¿Activar vehículos seleccionados?" : "¿Desactivar vehículos seleccionados?"}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-[var(--color-text-muted)]">
-            {`Se ${bulkActionType === "activate" ? "reactivarán" : "desactivarán"} ${countOf(selectedIds.size, "vehículo")}. Esta acción no elimina cargas ni registros históricos y puede revertirse individualmente.`}
+            {`Se ${bulkActionType === "activate" ? "activarán" : "desactivarán"} ${countOf(selectedIds.size, "vehículo")}. Esta acción no elimina cargas ni registros históricos y puede revertirse individualmente.`}
           </p>
           <div>
             <Label htmlFor="vehicle-bulk-toggle-reason" required>Motivo</Label>
@@ -356,7 +356,7 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
                 else toast.error(res.message ?? "Error al realizar la operación")
               }}
             >
-              {bulkPending ? "Guardando..." : (bulkActionType === "activate" ? "Reactivar" : "Desactivar")}
+              {bulkPending ? "Guardando..." : (bulkActionType === "activate" ? "Activar" : "Desactivar")}
             </Button>
           </DialogFooter>
         </DialogContent>

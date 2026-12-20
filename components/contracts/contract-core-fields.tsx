@@ -21,6 +21,11 @@ export interface ContractCoreFieldsProps {
  * Sale como fragmento para que el formulario que lo contiene decida la grilla.
  * Nombres de input: `name`, `clientId`, `startDate`, `endDate` (viajan en el
  * `FormData`; «Hasta» vacío viaja como `""`).
+ *
+ * Los obligatorios (nombre y mandante) se marcan con el asterisco de `Field` y
+ * `aria-required`, no con `required` nativo: el formulario que lo contiene va con
+ * `noValidate` y el servidor devuelve el error de cada campo en `errors`, en vez
+ * del globo del navegador. «Desde» y «Hasta» dicen «Opcional».
  */
 export function ContractCoreFields({ clients, defaults, errors, clientSlot }: ContractCoreFieldsProps) {
   const uid = React.useId()
@@ -33,7 +38,7 @@ export function ContractCoreFields({ clients, defaults, errors, clientSlot }: Co
   return (
     <>
       <Field label="Nombre del contrato" htmlFor={nameId} required error={errors?.name?.[0]}>
-        <Input id={nameId} name="name" required defaultValue={defaults?.name ?? ""} />
+        <Input id={nameId} name="name" aria-required="true" defaultValue={defaults?.name ?? ""} />
       </Field>
       <Field label="Mandante" htmlFor={clientId} required error={errors?.clientId?.[0]}>
         {clientSlot ?? (
@@ -47,10 +52,10 @@ export function ContractCoreFields({ clients, defaults, errors, clientSlot }: Co
           />
         )}
       </Field>
-      <Field label="Desde" htmlFor={startId} error={errors?.startDate?.[0]}>
+      <Field label="Desde" htmlFor={startId} helper="Opcional" error={errors?.startDate?.[0]}>
         <DatePicker id={startId} name="startDate" defaultValue={defaults?.startDate ?? ""} ariaLabel="Inicio del contrato" />
       </Field>
-      <Field label="Hasta" htmlFor={endId} error={errors?.endDate?.[0]}>
+      <Field label="Hasta" htmlFor={endId} helper="Opcional" error={errors?.endDate?.[0]}>
         <ClearableDatePicker
           id={endId}
           name="endDate"

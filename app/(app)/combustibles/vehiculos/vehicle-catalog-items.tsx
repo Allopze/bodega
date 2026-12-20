@@ -57,7 +57,7 @@ function VehicleRowActions({ vehicle, onEdit, onToggleRequest, togglePending }: 
         { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => onEdit(vehicle) },
         vehicle.isActive
           ? { label: "Desactivar", icon: <ToggleLeft size={15} />, disabled: togglePending, onSelect: () => onToggleRequest(vehicle.id, false) }
-          : { label: "Reactivar", icon: <ToggleRight size={15} />, disabled: togglePending, onSelect: () => onToggleRequest(vehicle.id, true) },
+          : { label: "Activar", icon: <ToggleRight size={15} />, disabled: togglePending, onSelect: () => onToggleRequest(vehicle.id, true) },
       ]}
     />
   )

@@ -144,9 +144,10 @@ test.describe("Catálogos administrativos migrados", () => {
     await page.getByRole("tab", { name: /Inactivos/ }).click()
     await expect(page.getByRole("button", { name: "Acciones de vehículo E2E-FUEL-1" })).toBeVisible()
 
-    await chooseRowAction(page, "vehículo E2E-FUEL-1", "Reactivar")
+    await chooseRowAction(page, "vehículo E2E-FUEL-1", "Activar")
+    await expect(page.getByRole("dialog")).toContainText("¿Activar vehículo?")
     await page.getByRole("dialog").getByLabel("Motivo").fill("Reactivación para completar el ciclo E2E")
-    await page.getByRole("dialog").getByRole("button", { name: "Reactivar" }).click()
+    await page.getByRole("dialog").getByRole("button", { name: "Activar", exact: true }).click()
     // La pantalla sigue en la pestaña «Inactivos» (antes la devolvía a
     // «Activos» el remontaje de la plataforma al revalidar): el vehículo
     // reactivado se busca donde quedó.

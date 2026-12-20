@@ -187,6 +187,12 @@ describe("saveOperationalContract", () => {
     const dates = await saveOperationalContract(actor, createInput({ startDate: "2026-05-01", endDate: "2026-04-01" }))
     expect(dates.ok).toBe(false)
     if (!dates.ok) expect(dates.fieldErrors?.endDate?.[0]).toContain("anterior")
+    // Nombre vacío o en blanco: el formulario va sin `required` nativo y el error sale bajo el campo.
+    for (const name of ["", "   "]) {
+      const empty = await saveOperationalContract(actor, createInput({ name }))
+      expect(empty.ok).toBe(false)
+      if (!empty.ok) expect(empty.fieldErrors?.name?.[0]).toBeDefined()
+    }
     expect((await saveOperationalContract(actor, createInput({ clientId: "nope" }))).ok).toBe(false)
     expect((await saveOperationalContract(actor, createInput({ id: "nope" }))).ok).toBe(false)
     expect((await saveOperationalContract(actor, createInput({ worksiteId: "nope" }))).ok).toBe(false)
@@ -272,6 +278,28 @@ describe("saveContractAction (Facturación)", () => {
     expect((await saveContractAction(form({ code: " ct-manual " }))).ok).toBe(true)
     expect((await testDb.select().from(schema.contracts).where(eq(schema.contracts.code, "CT-MANUAL")))).toHaveLength(1)
     expect((await saveContractAction(form({ code: "CT-MANUAL" }))).ok).toBe(false)
+  })
+
+  it("devuelve el error de cada campo: nombre vacío o en blanco, mandante sin elegir y término anterior al inicio", async () => {
+    for (const name of ["", "   "]) {
+      const empty = await saveContractAction(form({ name }))
+      expect(empty.ok).toBe(false)
+      expect(empty.fieldErrors?.name).toEqual(["El nombre es obligatorio"])
+    }
+    const noClient = await saveContractAction(form({ clientId: "" }))
+    expect(noClient.ok).toBe(false)
+    expect(noClient.fieldErrors?.clientId).toEqual(["Selecciona un mandante"])
+
+    const dates = await saveContractAction(form({ startDate: "2026-05-01", endDate: "2026-04-01" }))
+    expect(dates.ok).toBe(false)
+    expect(dates.fieldErrors?.endDate?.[0]).toContain("anterior")
+    expect(await testDb.select().from(schema.contracts)).toHaveLength(0)
+  })
+
+  it("un nombre con espacios alrededor se guarda recortado", async () => {
+    expect((await saveContractAction(form({ name: "  Contrato con espacios  " }))).ok).toBe(true)
+    const [row] = await testDb.select().from(schema.contracts)
+    expect(row!.name).toBe("Contrato con espacios")
   })
 
   it("editar sin código se rechaza: el código existente no se regenera", async () => {

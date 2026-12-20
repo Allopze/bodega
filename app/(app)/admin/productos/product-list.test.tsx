@@ -89,6 +89,50 @@ describe("catálogo de productos", () => {
     expect(screen.queryByText("Seleccionar todo")).toBeNull()
   })
 
+  it("deja editar y activar en el «⋯» de cada fila, con texto, y «Agregar tallas» aparte", () => {
+    renderList()
+    const row = screen.getByRole("row", { name: /Guante/ })
+
+    // Ya no hay un lápiz ni un interruptor sueltos: la fila trae un solo «⋯» y, aparte, el botón de tallas.
+    expect(within(row).queryByRole("button", { name: "Editar producto Guante" })).toBeNull()
+    expect(within(row).queryByRole("button", { name: "Desactivar producto Guante" })).toBeNull()
+    expect(within(row).getByRole("button", { name: "Agregar tallas a Guante" })).toBeVisible()
+    fireEvent.pointerDown(within(row).getByRole("button", { name: "Acciones de producto Guante" }), { button: 0, ctrlKey: false })
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Editar", "Desactivar"])
+  })
+
+  it("mantiene alineadas las acciones: la fila de una familia y la de un producto sin tallas reservan el mismo hueco que las demás", () => {
+    renderList([
+      product("s", "Casco azul", { familyId: "fam-a", attributes: attrs("S") }),
+      product("m", "Casco azul", { familyId: "fam-a", attributes: attrs("M") }),
+      product("g", "Guante"),
+      product("t", "Taladro", { isEpp: false }),
+    ])
+    const slotsOf = (name: RegExp) => {
+      const cell = screen.getByRole("row", { name }).lastElementChild!
+      return Array.from(cell.firstElementChild!.children)
+    }
+
+    // Siempre dos huecos, en el mismo orden: «⋯» (o su espacio) y «Agregar tallas» (o su espacio).
+    const family = slotsOf(/Casco azul/)
+    expect(family).toHaveLength(2)
+    expect(family[0]!.getAttribute("aria-hidden")).toBe("true")
+    expect(family[1]!.matches("button")).toBe(true)
+
+    const single = slotsOf(/Guante/)
+    expect(single).toHaveLength(2)
+    expect(single[0]!.getAttribute("aria-label")).toBe("Acciones de producto Guante")
+    expect(single[1]!.getAttribute("aria-label")).toBe("Agregar tallas a Guante")
+
+    const noVariants = slotsOf(/Taladro/)
+    expect(noVariants).toHaveLength(2)
+    expect(noVariants[0]!.getAttribute("aria-label")).toBe("Acciones de producto Taladro")
+    expect(noVariants[1]!.getAttribute("aria-hidden")).toBe("true")
+
+    // El hueco del «⋯» de la familia mide lo mismo que el botón que reemplaza.
+    expect(family[0]!.className).toContain("w-[30px]")
+  })
+
   it("cuenta las pestañas sin paréntesis", () => {
     renderList()
     expect(screen.getByRole("tab", { name: "Activos 2" })).toBeVisible()

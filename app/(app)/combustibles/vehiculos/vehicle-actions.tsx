@@ -7,6 +7,7 @@ import { OverflowTrigger } from "@/components/ui/controls-bar"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { CatalogImportPanel } from "@/components/admin/catalog-import-panel"
 import { importFuelVehiclesFromXlsx } from "../actions"
+import { downloadFuelVehiclesTemplateAction } from "./template-action"
 import { VehicleForm } from "./vehicle-form"
 
 /**
@@ -59,9 +60,10 @@ export function VehicleActions({
         open={importOpen}
         onClose={() => setImportOpen(false)}
         title="Importar vehículos desde Excel"
-        description="Crea o actualiza vehículos por patente usando el consolidado de combustibles de Chome."
+        description="Crea vehículos nuevos o actualiza los que ya existen, según su patente."
         action={importFuelVehiclesFromXlsx}
-        helperText="La primera fila lleva los encabezados Código, Patente, Faena, Tipo, Marca, Modelo y Año. La faena tiene que existir y estar dentro de tu alcance. En un equipo de Mantención se conserva la marca de su lista y se aplican sus reglas: la fila que las rompa se omite."
+        templateAction={downloadFuelVehiclesTemplateAction}
+        helperText="El archivo tiene que traer las siete columnas de la plantilla, con esos mismos nombres. La faena debe existir y estar dentro de tu alcance. En un equipo de Mantención se aplican sus reglas: la fila que las rompa se omite."
       />
     </>
   )

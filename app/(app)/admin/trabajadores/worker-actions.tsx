@@ -8,7 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { EXPORT_ICON } from "@/components/ui/export-button"
 import { CatalogImportPanel } from "@/components/admin/catalog-import-panel"
 import { WorkerForm } from "./worker-form"
-import { importWorkersFromXlsx } from "./actions"
+import { downloadWorkerImportTemplateAction, importWorkersFromXlsx } from "./actions"
 import type { SizeFamilyOption } from "@/app/(app)/admin/productos/product-form.types"
 import type { WorkerPositionOption } from "@/app/(app)/admin/cargos/types"
 
@@ -56,7 +56,9 @@ export function WorkerActions({ worksites, sizeFamilies, positions }: { worksite
         title="Importar trabajadores desde Excel"
         description="Sube un Excel con los trabajadores. Si una fila trae el ID de un trabajador que ya existe, lo actualiza; si no, crea uno nuevo."
         action={importWorkersFromXlsx}
-        helperText="Para tener la plantilla con los datos actuales, usa «Exportar Excel» en el menú «Más acciones» de esta página."
+        templateAction={downloadWorkerImportTemplateAction}
+        currentListHref="/api/admin/catalogos/export?tipo=trabajadores"
+        helperText="Los ID salen del listado actual. Para crear un trabajador, la fila tiene que indicar su faena."
       />
     </>
   )

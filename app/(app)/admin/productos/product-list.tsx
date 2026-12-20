@@ -256,7 +256,7 @@ export function ProductList({ products, categories, allSuppliers, sizeFamilies, 
 
   const canAddVariants = (p: ProductRow) => Boolean(p.familyId || p.isEpp)
 
-  /** Editar, activar y, donde corresponde, agregar tallas. El hueco del tercero se reserva para que las filas no se desalineen. */
+  /** Editar y activar van en el «⋯» de la fila; donde corresponde se suma «agregar tallas». El hueco del tercero se reserva para que las filas no se desalineen. */
   function productActions(family: ProductFamilyRow, p: ProductRow, mobile = false) {
     return (
       <>
@@ -404,8 +404,8 @@ export function ProductList({ products, categories, allSuppliers, sizeFamilies, 
           <TableCell>{statusBadge(first, "w-20 justify-center")}</TableCell>
           <TableCell>
             <div className="flex items-center justify-end gap-1">
-              <span aria-hidden className="h-8 w-8 shrink-0" />
-              <span aria-hidden className="h-8 w-8 shrink-0" />
+              {/* El hueco del «⋯» que las demás filas llevan, de su mismo tamaño: el botón de tallas queda en la misma columna. */}
+              <span aria-hidden className="h-[30px] w-[30px] shrink-0 pointer-coarse:min-w-11" />
               {addVariantButton(family, first)}
             </div>
           </TableCell>
@@ -563,7 +563,7 @@ export function ProductList({ products, categories, allSuppliers, sizeFamilies, 
                   variant="secondary"
                   onClick={() => setBulkActionType("activate")}
                 >
-                  Reactivar seleccionados
+                  Activar seleccionados
                 </Button>
               )}
               {tab === "active" && (
@@ -618,9 +618,9 @@ export function ProductList({ products, categories, allSuppliers, sizeFamilies, 
       <ConfirmDialog
         open={bulkActionType !== null}
         onOpenChange={(open) => { if (!open) setBulkActionType(null) }}
-        title={bulkActionType === "activate" ? "¿Reactivar productos seleccionados?" : "¿Desactivar productos seleccionados?"}
-        description={`Se ${bulkActionType === "activate" ? "reactivarán" : "desactivarán"} ${selectedIds.size} ${pluralize(selectedIds.size, "producto")}. Los productos ${bulkActionType === "activate" ? "reactivados" : "desactivados"} ${bulkActionType === "activate" ? "volverán a estar disponibles" : "quedarán ocultos en el catálogo activo"}. Esta acción no afecta registros históricos y puede revertirse individualmente.`}
-        confirmLabel={bulkActionType === "activate" ? "Reactivar" : "Desactivar"}
+        title={bulkActionType === "activate" ? "¿Activar productos seleccionados?" : "¿Desactivar productos seleccionados?"}
+        description={`Se ${bulkActionType === "activate" ? "activarán" : "desactivarán"} ${selectedIds.size} ${pluralize(selectedIds.size, "producto")}. Los productos ${bulkActionType === "activate" ? "activados" : "desactivados"} ${bulkActionType === "activate" ? "volverán a estar disponibles" : "quedarán ocultos en el catálogo activo"}. Esta acción no afecta registros históricos y puede revertirse individualmente.`}
+        confirmLabel={bulkActionType === "activate" ? "Activar" : "Desactivar"}
         variant={bulkActionType === "activate" ? "default" : "warning"}
         loading={bulkPending}
         onConfirm={async () => {

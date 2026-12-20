@@ -11,6 +11,7 @@ import { requirePermission } from "@/lib/auth/can"
 import { logger } from "@/lib/logger"
 import { cancelEppImportBatch, confirmEppImportBatch, reviewEppImportRow, stageEppImportXlsx } from "@/lib/services/epp-import"
 import { parseCatalogWorkbook } from "@/lib/services/catalog-import"
+import { buildImportTemplateBase64, PRODUCT_IMPORT_TEMPLATE } from "@/lib/services/catalog-import-template"
 import type { ActionState } from "@/lib/validation/masters"
 import { nanoid } from "@/lib/id"
 import { lockCatalogProductsForUpdateTx } from "@/lib/services/catalog-product-locks"
@@ -181,7 +182,8 @@ export async function importProductsFromXlsx(_prev: ActionState, formData: FormD
         const v = row.values
         const name = (v["Nombre"] ?? "").trim()
         const isActive = v["Activo"]?.trim() !== "No"
-        const categoryName = (v["Categoría"] ?? "Elementos de Protección Personal").trim()
+        // Una celda vacía cuenta como ausente: con `??` a secas, "" creaba una categoría sin nombre.
+        const categoryName = v["Categoría"]?.trim() || "Elementos de Protección Personal"
         const category = await resolveImportCategory(tx, categoryName)
         if (isSparePartsCategory(category)) throw new Error(`Fila ${row.rowNumber}: ${SPARE_PARTS_CATEGORY_RESERVED_MESSAGE}`)
 
@@ -191,7 +193,7 @@ export async function importProductsFromXlsx(_prev: ActionState, formData: FormD
             name,
             categoryId: category.id,
             description: (v["Descripción"] ?? "").trim() || null,
-            unitOfMeasure: (v["Unidad"] ?? "unidad").trim(),
+            unitOfMeasure: v["Unidad"]?.trim() || "unidad",
             isEpp: v["EPP"]?.trim() === "Sí",
             requiresPrevencion: v["Prevención"]?.trim() === "Sí",
             referencePrice: parseFloat(v["Precio ref."] ?? "") || null,
@@ -206,7 +208,7 @@ export async function importProductsFromXlsx(_prev: ActionState, formData: FormD
             id, sku, name,
             categoryId: category.id,
             description: (v["Descripción"] ?? "").trim() || null,
-            unitOfMeasure: (v["Unidad"] ?? "unidad").trim(),
+            unitOfMeasure: v["Unidad"]?.trim() || "unidad",
             isEpp: v["EPP"]?.trim() === "Sí",
             requiresPrevencion: v["Prevención"]?.trim() === "Sí",
             referencePrice: parseFloat(v["Precio ref."] ?? "") || null,
@@ -230,5 +232,15 @@ export async function importProductsFromXlsx(_prev: ActionState, formData: FormD
   } catch (err) {
     logger.error("[admin/productos] importXlsx", err)
     return { ok: false, message: (err as Error).message }
+  }
+}
+
+/** Plantilla del importador del catálogo: las columnas que lee `importProductsFromXlsx`, más sus instrucciones. */
+export async function downloadProductImportTemplateAction() {
+  try { await requirePermission("admin:products") }
+  catch { return { ok: false as const, message: "Sin permisos" } }
+  return {
+    ok: true as const,
+    data: { base64: await buildImportTemplateBase64(PRODUCT_IMPORT_TEMPLATE), filename: PRODUCT_IMPORT_TEMPLATE.filename },
   }
 }

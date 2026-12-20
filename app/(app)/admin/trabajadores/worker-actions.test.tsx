@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), replace: vi.fn(), push: vi.fn() }) }))
 vi.mock("@/lib/toast", () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
-vi.mock("./actions", () => ({ createWorker: vi.fn(), updateWorker: vi.fn(), importWorkersFromXlsx: vi.fn() }))
+vi.mock("./actions", () => ({ createWorker: vi.fn(), updateWorker: vi.fn(), importWorkersFromXlsx: vi.fn(), downloadWorkerImportTemplateAction: vi.fn() }))
 
 import { WorkerActions } from "./worker-actions"
 
@@ -40,5 +40,17 @@ describe("WorkerActions — encabezado lleno (Fase 0)", () => {
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Importar Excel" }))
 
     expect(await screen.findByRole("dialog", { name: "Importar trabajadores desde Excel" })).toBeTruthy()
+  })
+
+  it("la hoja de importación trae la plantilla y el listado actual dentro de sí: no manda al botón de la página, que queda tapado", async () => {
+    render(<WorkerActions worksites={[]} sizeFamilies={[]} positions={[]} />)
+
+    const menu = await openMenu()
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Importar Excel" }))
+    const sheet = await screen.findByRole("dialog", { name: "Importar trabajadores desde Excel" })
+
+    expect(within(sheet).getByRole("button", { name: "Descargar plantilla" })).toBeEnabled()
+    expect(within(sheet).getByRole("link", { name: "Descargar listado actual" })).toHaveAttribute("href", "/api/admin/catalogos/export?tipo=trabajadores")
+    expect(sheet.textContent).not.toMatch(/Más acciones/)
   })
 })

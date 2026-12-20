@@ -52,9 +52,14 @@ function submitted() {
 }
 
 /** jsdom no aplica media queries: tarjeta móvil y tabla se montan a la vez,
- *  así que el botón aparece dos veces y cualquiera de los dos sirve. */
+ *  así que el «⋯» aparece dos veces y cualquiera de los dos sirve. «Editar» vive
+ *  en su menú (TB4): el menú de Radix se abre con el `pointerdown` del botón. */
 function openEditFor(firstName: string) {
-  fireEvent.click(screen.getAllByRole("button", { name: `Editar trabajador ${firstName} Prueba` })[0]!)
+  fireEvent.pointerDown(
+    screen.getAllByRole("button", { name: `Acciones de trabajador ${firstName} Prueba` })[0]!,
+    { button: 0, ctrlKey: false },
+  )
+  fireEvent.click(screen.getByRole("menuitem", { name: "Editar" }))
 }
 
 describe("WorkerList — editar dos trabajadores seguidos", () => {

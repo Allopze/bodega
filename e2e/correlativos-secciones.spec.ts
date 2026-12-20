@@ -38,7 +38,7 @@ import { login, selectRadixById, pickCurrentMonthDate, idFromUrl, receiptSubmitN
 
 // Un sufijo por corrida: el catálogo es compartido y estos productos se quedan.
 // Los tres nombres son disjuntos a propósito: los localizadores por nombre
-// accesible ("Editar producto X", "Incluir X") matchean por substring, así que
+// accesible ("Acciones de producto X", "Incluir X") matchean por substring, así que
 // un nombre que sea prefijo de otro rompe por strict mode, no por el código.
 const RUN = Date.now().toString(36).toUpperCase().slice(-5)
 const EPP_NAME = `Guante Correlativo ${RUN}`
@@ -98,7 +98,7 @@ async function submitSheet(page: Page, sheet: Locator) {
  */
 async function expectProductInCatalog(page: Page, name: string) {
   await page.goto("/admin/productos")
-  await expect(page.getByRole("button", { name: `Editar producto ${name}`, exact: true }))
+  await expect(page.getByRole("button", { name: `Acciones de producto ${name}`, exact: true }))
     .toBeVisible({ timeout: 15_000 })
 }
 
@@ -112,11 +112,16 @@ async function expectProductInCatalog(page: Page, name: string) {
  * diálogo que no va a existir y agota su presupuesto completo. Es la causa
  * recurrente de las fallas sólo-en-CI de este repositorio, y se reproduce en
  * local con la máquina cargada. `toPass` vuelve a intentar el clic.
+ *
+ * `menuItem`: cuando el botón es el «⋯» de una fila (Productos), el panel se abre
+ * con un ítem de su menú. Se reintenta el par completo: un «⋯» pulsado antes de
+ * hidratar no abre el menú, y el ítem tampoco aparece.
  */
-async function openCatalogSheet(page: Page, buttonName: string, sheetName: string) {
+async function openCatalogSheet(page: Page, buttonName: string, sheetName: string, menuItem?: string) {
   const sheet = page.getByRole("dialog", { name: sheetName })
   await expect(async () => {
     await page.getByRole("button", { name: buttonName, exact: true }).click()
+    if (menuItem) await page.getByRole("menuitem", { name: menuItem, exact: true }).click({ timeout: 5_000 })
     await expect(sheet).toBeVisible({ timeout: 5_000 })
   }).toPass({ timeout: 60_000 })
   return sheet
@@ -133,7 +138,7 @@ async function createEppProduct(page: Page, name: string) {
 
 async function renameProduct(page: Page, from: string, to: string) {
   await page.goto("/admin/productos")
-  const sheet = await openCatalogSheet(page, `Editar producto ${from}`, "Editar producto")
+  const sheet = await openCatalogSheet(page, `Acciones de producto ${from}`, "Editar producto", "Editar")
   await sheet.getByRole("textbox", { name: "Nombre" }).fill(to)
   await submitSheet(page, sheet)
   await expectProductInCatalog(page, to)
