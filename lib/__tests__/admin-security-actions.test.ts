@@ -62,7 +62,7 @@ describe("clearRateLimitKeyAction", () => {
     const fd = new FormData()
     const res = await clearRateLimitKeyAction(prevState, fd)
     expect(res.ok).toBe(false)
-    expect(res.message).toContain("Key requerida")
+    expect(res.message).toContain("Falta indicar el bloqueo")
   })
 
   it("clears the record and audits as rate_limit:delete", async () => {

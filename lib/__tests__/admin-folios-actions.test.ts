@@ -78,7 +78,7 @@ describe("correctCodeSequenceAction", () => {
     mockRequirePermission.mockResolvedValueOnce(makeSession())
     const res = await correctCodeSequenceAction(prevState, makeFormData({ prefix: "" }))
     expect(res.ok).toBe(false)
-    expect(res.message).toContain("Prefijo")
+    expect(res.message).toContain("serie")
   })
 
   it("rejects non-4-digit year", async () => {
@@ -92,14 +92,14 @@ describe("correctCodeSequenceAction", () => {
     mockRequirePermission.mockResolvedValueOnce(makeSession())
     const res = await correctCodeSequenceAction(prevState, makeFormData({ nextValue: "0" }))
     expect(res.ok).toBe(false)
-    expect(res.message).toContain("entero mayor o igual a 1")
+    expect(res.fieldErrors?.nextValue?.[0]).toContain("entero mayor o igual a 1")
   })
 
   it("rejects wrong confirmation", async () => {
     mockRequirePermission.mockResolvedValueOnce(makeSession())
     const res = await correctCodeSequenceAction(prevState, makeFormData({ confirmation: "wrong" }))
     expect(res.ok).toBe(false)
-    expect(res.message).toContain("exactamente")
+    expect(res.fieldErrors?.confirmation?.[0]).toContain("exactamente")
   })
 
   it("applies correction when confirmation matches, auditing before and after values", async () => {

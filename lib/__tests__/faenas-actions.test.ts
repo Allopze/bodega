@@ -231,7 +231,7 @@ describe("toggleWorksiteActive", () => {
     const fd = new FormData(); fd.set("id", "ws-1"); fd.set("activate", "true")
     const res = await toggleWorksiteActive(prevState, fd)
     expect(res.ok).toBe(true)
-    expect(res.message).toContain("activada")
+    expect(res.message).toContain("reabierta")
   })
 
   it("no deja devolver el saldo a quien sólo administra faenas", async () => {

@@ -279,6 +279,9 @@ describe("trabajadores export/import — alcance de faena", () => {
     formData.set("firstName", "Beto")
     formData.set("lastName", "Hackeado")
     formData.set("worksiteId", "ws-b")
+    // El cargo es obligatorio (f61cfe677): sin él la acción corta en la
+    // validación y nunca llega al chequeo de alcance que este test cubre.
+    formData.set("position", "Operador")
 
     const state = await updateWorker({ ok: false }, formData)
 
