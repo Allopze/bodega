@@ -120,6 +120,8 @@ export function LookerFilterBar({
   }, [chosenWorksiteKey, isHoy])
 
   const worksiteOptions: MultiOption[] = options.worksites.map((site) => ({ value: site.id, label: worksiteLabel(site) }))
+  // Las faenas ya vienen acotadas a quien mira: con una sola (el supervisor de su faena) no hay nada que elegir.
+  const chooseWorksite = worksiteOptions.length > 1
   const equipmentOptions: MultiOption[] = options.equipment.map((equipment) => ({
     value: equipment.id,
     label: equipment.label,
@@ -207,18 +209,20 @@ export function LookerFilterBar({
         {isHoy ? (
           // «Hoy» mira una sola faena y un solo equipo: selección única, sin avisos que corrijan una elección múltiple (SIM-PAN-5).
           <>
-            <Combobox
-              aria-label="Faena"
-              className="w-56"
-              options={worksiteOptions}
-              value={worksiteValues[0] ?? ""}
-              onChange={(value) => {
-                if (value) rememberPanelFaena([value])
-                setMulti("faena", value ? [value] : [])
-              }}
-              placeholder={`Faena: ${worksiteAllLabel}`}
-              clearLabel={worksiteAllLabel}
-            />
+            {chooseWorksite && (
+              <Combobox
+                aria-label="Faena"
+                className="w-56"
+                options={worksiteOptions}
+                value={worksiteValues[0] ?? ""}
+                onChange={(value) => {
+                  if (value) rememberPanelFaena([value])
+                  setMulti("faena", value ? [value] : [])
+                }}
+                placeholder={`Faena: ${worksiteAllLabel}`}
+                clearLabel={worksiteAllLabel}
+              />
+            )}
             <Combobox
               aria-label="Equipo"
               className="w-56"
@@ -231,13 +235,15 @@ export function LookerFilterBar({
           </>
         ) : (
           <>
-            <MultiSelectPopover
-              label="Faena"
-              options={worksiteOptions}
-              values={worksiteValues}
-              onChange={(values) => setMulti("faena", values)}
-              emptyLabel={worksiteAllLabel}
-            />
+            {chooseWorksite && (
+              <MultiSelectPopover
+                label="Faena"
+                options={worksiteOptions}
+                values={worksiteValues}
+                onChange={(values) => setMulti("faena", values)}
+                emptyLabel={worksiteAllLabel}
+              />
+            )}
             <MultiSelectPopover
               label="Equipo"
               options={equipmentOptions}
