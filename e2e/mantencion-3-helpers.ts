@@ -50,11 +50,14 @@ export function fichaValue(page: Page, label: string): Locator {
  * Valor de la tarjeta «Plan de mantención» de la ficha. Hace falta para «Estado»: desde 1fa0a6d7c (2026-12-16) la cabecera
  * común de la ficha trae también un «Estado» (el de Flota: «Operativo», «Inactivo»…), y el del plan es otro («Activo»,
  * «Dado de baja · <motivo>»). La tarjeta es el contenedor más interno que tiene a la vez su título y ese dato.
+ * Se descartan los contenedores que llevan el h1: cuando el plan no muestra el dato (un equipo reactivado no trae «Estado»),
+ * el único contenedor con el título y un «Estado» era uno externo que abarca la cabecera, y devolvía el «Estado» de Flota.
  */
 export function planValue(page: Page, label: string): Locator {
   const term = page.locator("dt", { hasText: new RegExp(`^${label}$`) })
   const card = page.locator("div, section")
     .filter({ has: page.getByRole("heading", { level: 2, name: "Plan de mantención", exact: true }) })
+    .filter({ hasNot: page.getByRole("heading", { level: 1 }) })
     .filter({ has: term })
     .last()
   return card.locator("dl > div").filter({ has: term }).locator("dd")
