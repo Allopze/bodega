@@ -13,11 +13,23 @@ import {
 const PATH = "/admin/escenarios-emergencia"
 const PERMISSION = "admin:emergency_scenario_catalog"
 
+const DUPLICATE_LABEL_MESSAGE = "Ya existe un tipo de escenario con ese nombre."
+
 function errorState(error: unknown, fallback: string): ActionState {
+  // El nombre repetido es un error del campo Nombre, no un aviso suelto.
   if (error instanceof Error && /unique|duplicate/i.test(error.message)) {
-    return { ok: false, message: "Ya existe un tipo de escenario con ese nombre." }
+    return { ok: false, fieldErrors: { label: [DUPLICATE_LABEL_MESSAGE] } }
   }
   return { ok: false, message: safeActionMessage(error, fallback) }
+}
+
+/** El nombre del tipo: obligatorio, de 2 a 120 caracteres. Devuelve el error del campo o `null`. */
+function validateLabel(raw: FormDataEntryValue | null): string | null {
+  const label = typeof raw === "string" ? raw.trim() : ""
+  if (!label) return "Ingresa el nombre del tipo de escenario"
+  if (label.length < 2) return "El nombre debe tener al menos 2 caracteres"
+  if (label.length > 120) return "El nombre admite hasta 120 caracteres"
+  return null
 }
 
 function revalidateCatalog() {
@@ -28,6 +40,9 @@ export async function createEmergencyScenarioTypeAction(_prev: ActionState, form
   let session
   try { session = await requirePermission(PERMISSION) }
   catch { return { ok: false, message: "No tienes permisos para administrar este catálogo." } }
+
+  const labelError = validateLabel(formData.get("label"))
+  if (labelError) return { ok: false, fieldErrors: { label: [labelError] } }
 
   try {
     const created = await createEmergencyScenarioType({
@@ -47,6 +62,9 @@ export async function updateEmergencyScenarioTypeAction(_prev: ActionState, form
 
   const code = String(formData.get("id") ?? "").trim()
   if (!code) return { ok: false, message: "No se recibió el tipo que quieres actualizar." }
+  const labelError = validateLabel(formData.get("label"))
+  if (labelError) return { ok: false, fieldErrors: { label: [labelError] } }
+
   try {
     const updated = await updateEmergencyScenarioType(code, {
       label: formData.get("label"),

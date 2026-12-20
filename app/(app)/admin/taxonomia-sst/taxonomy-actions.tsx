@@ -3,8 +3,9 @@
 import * as React from "react"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 import {useEffect, useRef} from "react"
-import { Plus, DotsThree, ArrowsClockwise } from "@phosphor-icons/react"
+import { Plus, ArrowsClockwise } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
+import { OverflowTrigger } from "@/components/ui/controls-bar"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
@@ -15,7 +16,7 @@ import { CategoryForm } from "./category-form"
 import { seedDefaultDocumentCategoriesAction } from "./actions"
 
 /**
- * Acciones de nivel página. "Nuevo tipo" ya no vive aquí: es contextual a la
+ * Acciones de nivel página. "Nuevo tipo de documento" ya no vive aquí: es contextual a la
  * categoría abierta, así que lo emite el propio panel de tipos
  * (`taxonomy-list.tsx`), junto a la tabla que lo recibe.
  */
@@ -38,7 +39,7 @@ export function TaxonomyActions() {
   return (
     <>
       <form ref={seedFormRef} action={seedAction} className="hidden" />
-      <Button size="sm" variant="secondary" onClick={() => setCatSheetOpen(true)}>
+      <Button size="sm" onClick={() => setCatSheetOpen(true)}>
         <Plus size={14} />Nueva categoría
       </Button>
 
@@ -48,9 +49,7 @@ export function TaxonomyActions() {
           no sea jerga de seeding. */}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button size="sm" variant="ghost" aria-label="Más acciones">
-            <DotsThree size={18} weight="bold" />
-          </Button>
+          <OverflowTrigger />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => setSeedConfirmOpen(true)}>
@@ -64,7 +63,7 @@ export function TaxonomyActions() {
         open={seedConfirmOpen}
         onOpenChange={setSeedConfirmOpen}
         title="Cargar taxonomía sugerida"
-        description="Inserta las 10 categorías base y sus tipos, y re-escribe nombre, descripción y orden de las que ya existan. Los tipos y categorías que creaste aparte no se tocan."
+        description="Agrega las 10 categorías base y sus tipos de documento, y reescribe el nombre, la descripción y el orden de las que ya existan. Las categorías y tipos que creaste aparte no se tocan."
         confirmLabel="Cargar"
         variant="warning"
         onConfirm={() => {

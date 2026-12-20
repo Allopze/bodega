@@ -44,3 +44,27 @@ export function withCurrentCategory(options: CategoryOption[], current: string):
   if (!current || options.some((o) => o.slug === current)) return options
   return [...options, { slug: current, name: current }]
 }
+
+/** Formato del código interno de una categoría: minúsculas, números y guion bajo, empieza con letra. */
+export const CATEGORY_CODE_FORMAT = /^[a-z][a-z0-9_]*$/
+export const CATEGORY_CODE_FORMAT_MESSAGE = "Usa minúsculas, números y guion bajo (_), sin espacios ni tildes, y empieza con una letra."
+
+/**
+ * Sugiere el código interno de una categoría a partir de su nombre: sin tildes,
+ * en minúsculas y con guion bajo entre palabras («Gestión preventiva» →
+ * `gestion_preventiva`). Un nombre que parte con número queda con prefijo
+ * (`5S` → `c_5s`) para cumplir el formato. Sólo es una sugerencia: la persona
+ * puede corregirla antes de crear.
+ */
+export function suggestCategoryCode(name: string): string {
+  const base = name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 60)
+    .replace(/_+$/g, "")
+  if (!base) return ""
+  return /^[a-z]/.test(base) ? base : `c_${base}`.slice(0, 60)
+}

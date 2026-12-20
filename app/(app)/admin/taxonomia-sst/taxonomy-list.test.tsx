@@ -99,10 +99,25 @@ describe("TaxonomyView", () => {
     expect(screen.getAllByRole("group", { name: "Densidad de la tabla" })).toHaveLength(1)
   })
 
-  it("pone 'Nuevo tipo' junto a la tabla de tipos, no en el header de la página", () => {
+  it("pone 'Nuevo tipo de documento' junto a la tabla de tipos, no en el header de la página", () => {
     renderView()
     const typesPanel = screen.getByRole("region", { name: /Tipos/ })
-    expect(within(typesPanel).getByRole("button", { name: "Nuevo tipo" })).toBeVisible()
+    expect(within(typesPanel).getByRole("button", { name: "Nuevo tipo de documento" })).toBeVisible()
+  })
+
+  it("junta editar y desactivar de cada fila en un menú con nombre, no en íconos sueltos", () => {
+    renderView()
+    // jsdom monta a la vez la tabla y las tarjetas móviles: de ahí `getAll`.
+    expect(screen.getAllByRole("button", { name: "Acciones de categoría Gestión preventiva" }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole("button", { name: "Acciones de tipo de documento Política" }).length).toBeGreaterThan(0)
+    expect(screen.queryByRole("button", { name: /^Desactivar / })).toBeNull()
+  })
+
+  it("concuerda los contadores en singular y plural", () => {
+    renderView()
+    const typesPanel = screen.getByRole("region", { name: /Tipos/ })
+    expect(within(typesPanel).getByText("3 tipos")).toBeInTheDocument()
+    expect(screen.getByText("10 categorías")).toBeInTheDocument()
   })
 
   /*

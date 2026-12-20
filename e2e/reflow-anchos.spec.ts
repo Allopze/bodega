@@ -150,11 +150,13 @@ for (const ancho of ANCHOS) {
  * botones de página ("Publicar y agregar", "Nueva identidad de catálogo",
  * "Nuevo responsable", "Nueva hoja") se apilaban en cuatro filas y el TopBar
  * crecía a ~150 px sin desbordar — la prueba de arriba no lo veía porque no
- * hay scroll, sólo una cabecera que se come la pantalla. Ahora es un único
- * "Nuevo" que pregunta qué crear, y el TopBar mide lo mismo que en otra
+ * hay scroll, sólo una cabecera que se come la pantalla. Después fue un único
+ * "Nuevo" que preguntaba qué crear; desde la revisión de Administración
+ * (2026-12-19) el botón de alta sigue a la pestaña abierta («Nueva actividad»,
+ * «Nuevo responsable», «Nueva hoja») y el TopBar mide lo mismo que en otra
  * pantalla de administración con acciones.
  */
-test.describe("Catálogos PDTP a 1024 px — un solo punto de entrada", () => {
+test.describe("Catálogos PDTP a 1024 px — el alta sigue a la pestaña", () => {
   test("el TopBar no crece respecto de otra pantalla de administración", async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 768 })
     await login(page)
@@ -173,31 +175,32 @@ test.describe("Catálogos PDTP a 1024 px — un solo punto de entrada", () => {
     expect(medida.pozo ?? 0).toBeLessThanOrEqual(1)
   })
 
-  test("el selector de alta se abre y recorre con teclado", async ({ page }) => {
+  test("el botón de alta cambia con la pestaña y se activa con teclado", async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 768 })
     await login(page)
     await page.goto("/admin/pdtp-catalogos")
     await page.waitForLoadState("networkidle").catch(() => undefined)
 
-    const nuevo = page.getByRole("button", { name: "Nuevo", exact: true })
-    await nuevo.focus()
+    // Actividades es la pestaña de entrada: su alta es «Nueva actividad».
+    const nuevaActividad = page.getByRole("button", { name: "Nueva actividad", exact: true })
+    await nuevaActividad.focus()
     await page.keyboard.press("Enter")
-    const dialogo = page.getByRole("dialog", { name: "¿Qué quieres crear?" })
-    await expect(dialogo).toBeVisible()
+    await expect(page.getByRole("dialog", { name: "Nueva actividad" })).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(page.getByRole("dialog")).toBeHidden()
 
-    // Tab recorre las opciones (botones nativos) sin salir del diálogo.
-    const vistos = new Set<string>()
-    for (let i = 0; i < 8; i++) {
-      await page.keyboard.press("Tab")
-      const eleccion = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.choice ?? null)
-      if (eleccion) vistos.add(eleccion)
-    }
-    expect([...vistos]).toEqual(expect.arrayContaining(["identidad", "responsable", "hoja"]))
+    await page.getByRole("tab", { name: "Responsables" }).click()
+    await expect(nuevaActividad).toHaveCount(0)
+    await page.getByRole("button", { name: "Nuevo responsable", exact: true }).click()
+    await expect(page.getByRole("dialog", { name: "Nuevo responsable" })).toBeVisible()
+    await page.keyboard.press("Escape")
 
-    await dialogo.getByRole("button", { name: /Responsable/ }).focus()
-    await page.keyboard.press("Enter")
-    await expect(dialogo).toBeHidden()
-    await expect(page.getByRole("dialog")).toBeVisible()
+    await page.getByRole("tab", { name: "Hojas del programa" }).click()
+    await expect(page.getByRole("button", { name: "Nueva hoja", exact: true })).toBeVisible()
+
+    // Programas es de sólo lectura: sin alta.
+    await page.getByRole("tab", { name: "Programas" }).click()
+    await expect(page.getByRole("button", { name: /^Nuev[oa] / })).toHaveCount(0)
   })
 })
 

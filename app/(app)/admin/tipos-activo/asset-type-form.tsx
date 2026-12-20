@@ -35,11 +35,11 @@ export function AssetTypeForm({ open, onClose, editRow }: AssetTypeFormProps) {
       isEdit={isEdit}
       entityId={editRow?.id}
       title={isEdit ? "Editar tipo de activo" : "Nuevo tipo de activo"}
-      description={isEdit ? "Actualiza el nombre, categoría o especificaciones del tipo." : "Completa los datos del nuevo tipo de activo."}
+      description={isEdit ? editRow?.name : "Completa los datos del nuevo tipo de activo."}
       create={createItAssetTypeAction}
       update={updateItAssetTypeAction}
       highlightSaved
-      submitLabel={isEdit ? "Guardar cambios" : "Crear tipo"}
+      submitLabel={isEdit ? "Guardar cambios" : "Crear tipo de activo"}
       successMessage={isEdit ? "Tipo actualizado" : "Tipo creado"}
     >
       {(state) => (
@@ -51,6 +51,7 @@ export function AssetTypeForm({ open, onClose, editRow }: AssetTypeFormProps) {
               defaultValue={editRow?.name ?? ""}
               error={!!state.fieldErrors?.name}
               placeholder="Notebook"
+              aria-required
             />
           </Field>
           <Field
@@ -58,7 +59,7 @@ export function AssetTypeForm({ open, onClose, editRow }: AssetTypeFormProps) {
             htmlFor="iat-code-prefix"
             required
             error={state.fieldErrors?.codePrefix?.[0]}
-            helper="Se usa para generar el código interno al registrar un activo de este tipo (ej. TA → TA-001). De 2 a 5 caracteres, comienza con una letra."
+            helper="Forma el código de cada activo (TA → TA-001). 2 a 5 caracteres."
           >
             <Input
               id="iat-code-prefix"
@@ -67,6 +68,7 @@ export function AssetTypeForm({ open, onClose, editRow }: AssetTypeFormProps) {
               error={!!state.fieldErrors?.codePrefix}
               placeholder="TA"
               maxLength={5}
+              aria-required
             />
           </Field>
           <Field label="Categoría" htmlFor="iat-category" required error={state.fieldErrors?.category?.[0]}>

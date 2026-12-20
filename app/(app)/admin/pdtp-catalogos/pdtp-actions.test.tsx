@@ -1,16 +1,15 @@
 // @vitest-environment jsdom
 /**
- * Reflow 2026-09-27 ("Remaining findings"): a 1024 px los cuatro botones de
- * página de Catálogos PDTP ("Publicar y agregar", "Nueva identidad de
- * catálogo", "Nuevo responsable", "Nueva hoja") se apilaban en cuatro filas y
- * el TopBar crecía a ~150 px. AGENTS.md (layout 5 / densidad A3): varios flujos
- * de alta = UN botón en `PageHeader.actions` que pregunta QUÉ crear.
- *
- * Antes de la corrección fallaban: había cuatro botones y ningún diálogo.
+ * El botón de alta de Catálogos PDTP sigue a la pestaña abierta (revisión de
+ * Administración, 2026-12-19). Antes un único «Nuevo» abría «¿Qué quieres
+ * crear?» sin saber en qué pestaña estaba la persona; y antes de eso eran
+ * cuatro botones que a 1024 px agrandaban el TopBar a ~150 px (reflow
+ * 2026-09-27). Ahora hay un botón, con el nombre de lo que crea, por pestaña.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { PdtpActions } from "./pdtp-actions"
+import type { PdtpTab } from "./catalog-tabs"
 
 vi.mock("./responsible-form", () => ({
   ResponsibleForm: ({ open }: { open: boolean }) => (open ? <div data-testid="form-responsable" /> : null),
@@ -19,7 +18,7 @@ vi.mock("./sheet-form", () => ({
   SheetForm: ({ open }: { open: boolean }) => (open ? <div data-testid="form-hoja" /> : null),
 }))
 vi.mock("./activity-form", () => ({
-  ActivityForm: ({ open }: { open: boolean }) => (open ? <div data-testid="form-identidad" /> : null),
+  ActivityForm: ({ open }: { open: boolean }) => (open ? <div data-testid="form-actividad" /> : null),
 }))
 vi.mock("@/components/prevention/pdtp-activity-creator", () => ({
   PdtpActivityCreator: () => <div data-testid="form-publicar" />,
@@ -30,9 +29,10 @@ afterEach(() => cleanup())
 const DRAFT = { id: "p-2027", year: 2027, version: 1, status: "draft", title: "PDTP 2027" }
 const ACTIVE = { id: "p-2026", year: 2026, version: 1, status: "active", title: "PDTP 2026" }
 
-function renderActions(props: { canManagePrograms: boolean; programs: typeof DRAFT[] }) {
+function renderActions(props: { tab: PdtpTab; canManagePrograms: boolean; programs: typeof DRAFT[] }) {
   return render(
     <PdtpActions
+      tab={props.tab}
       programs={props.programs}
       roleOptions={["prevencionista"]}
       responsibleCatalog={[]}
@@ -42,53 +42,52 @@ function renderActions(props: { canManagePrograms: boolean; programs: typeof DRA
   )
 }
 
-function openChooser() {
-  fireEvent.click(screen.getByRole("button", { name: "Nuevo" }))
-  return screen.getByRole("dialog", { name: "¿Qué quieres crear?" })
-}
-
-describe("PdtpActions — un solo punto de entrada para crear", () => {
-  it("renderiza UN botón de página, no cuatro", () => {
-    renderActions({ canManagePrograms: true, programs: [DRAFT] })
-    expect(screen.getAllByRole("button")).toHaveLength(1)
-    expect(screen.getByRole("button", { name: "Nuevo" })).toHaveAttribute("aria-haspopup", "dialog")
-    for (const old of ["Publicar y agregar", "Nueva identidad de catálogo", "Nuevo responsable", "Nueva hoja"]) {
-      expect(screen.queryByRole("button", { name: old })).toBeNull()
-    }
+describe("PdtpActions — el alta sigue a la pestaña", () => {
+  it.each([
+    ["activities", "Nueva actividad", "form-actividad"],
+    ["responsibles", "Nuevo responsable", "form-responsable"],
+    ["sheets", "Nueva hoja", "form-hoja"],
+  ] as const)("en %s ofrece «%s» y abre su formulario", (tab, name, testId) => {
+    renderActions({ tab, canManagePrograms: false, programs: [ACTIVE] })
+    const buttons = screen.getAllByRole("button")
+    expect(buttons).toHaveLength(1)
+    fireEvent.click(screen.getByRole("button", { name }))
+    expect(screen.getByTestId(testId)).toBeInTheDocument()
   })
 
-  it("el diálogo, rotulado, ofrece las cuatro opciones con permiso y programa en borrador", () => {
-    renderActions({ canManagePrograms: true, programs: [DRAFT, ACTIVE] })
-    const dialog = openChooser()
-    const options = within(dialog).getAllByRole("button").filter((button) => button.dataset.choice)
-    expect(options.map((button) => button.dataset.choice)).toEqual(["publicar", "identidad", "responsable", "hoja"])
-    // Son <button> nativos: alcanzables con Tab y activables con Enter/Espacio.
-    for (const option of options) expect(option.tagName).toBe("BUTTON")
+  it("en Programas (sólo lectura) no ofrece ningún alta", () => {
+    renderActions({ tab: "programs", canManagePrograms: true, programs: [DRAFT] })
+    expect(screen.queryAllByRole("button")).toHaveLength(0)
   })
 
-  it("sin permiso de programas no ofrece 'Publicar y agregar'", () => {
-    renderActions({ canManagePrograms: false, programs: [DRAFT] })
-    const dialog = openChooser()
-    expect(within(dialog).queryByRole("button", { name: /Publicar y agregar/ })).toBeNull()
-    expect(within(dialog).getByRole("button", { name: /Identidad de catálogo/ })).toBeInTheDocument()
+  it("ya no pregunta «¿Qué quieres crear?» ni deja un «Nuevo» genérico", () => {
+    renderActions({ tab: "activities", canManagePrograms: true, programs: [DRAFT] })
+    expect(screen.queryByRole("button", { name: "Nuevo" })).toBeNull()
+    expect(screen.queryByRole("dialog", { name: "¿Qué quieres crear?" })).toBeNull()
+  })
+
+  it("en Actividades suma «Publicar y agregar actividad» sólo con permiso y un programa en borrador", () => {
+    renderActions({ tab: "activities", canManagePrograms: true, programs: [DRAFT, ACTIVE] })
+    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual([
+      "Nueva actividad",
+      "Publicar y agregar actividad",
+    ])
+  })
+
+  it("sin permiso de programas no ofrece «Publicar y agregar actividad»", () => {
+    renderActions({ tab: "activities", canManagePrograms: false, programs: [DRAFT] })
+    expect(screen.queryByRole("button", { name: /Publicar y agregar/ })).toBeNull()
   })
 
   it("sin programas en borrador tampoco lo ofrece, aunque haya permiso", () => {
-    renderActions({ canManagePrograms: true, programs: [ACTIVE] })
-    const dialog = openChooser()
-    expect(within(dialog).queryByRole("button", { name: /Publicar y agregar/ })).toBeNull()
+    renderActions({ tab: "activities", canManagePrograms: true, programs: [ACTIVE] })
+    expect(screen.queryByRole("button", { name: /Publicar y agregar/ })).toBeNull()
   })
 
-  it.each([
-    [/Publicar y agregar/, "form-publicar"],
-    [/Identidad de catálogo/, "form-identidad"],
-    [/Responsable/, "form-responsable"],
-    [/Hoja de programa/, "form-hoja"],
-  ])("elegir %s cierra el selector y abre el formulario existente", (name, testId) => {
-    renderActions({ canManagePrograms: true, programs: [DRAFT] })
-    const dialog = openChooser()
-    fireEvent.click(within(dialog).getByRole("button", { name }))
-    expect(screen.queryByRole("dialog", { name: "¿Qué quieres crear?" })).toBeNull()
-    expect(screen.getByTestId(testId)).toBeInTheDocument()
+  it("«Publicar y agregar actividad» abre su diálogo, titulado igual que el botón", () => {
+    renderActions({ tab: "activities", canManagePrograms: true, programs: [DRAFT] })
+    fireEvent.click(screen.getByRole("button", { name: /Publicar y agregar actividad/ }))
+    expect(screen.getByRole("dialog", { name: "Publicar y agregar actividad" })).toBeInTheDocument()
+    expect(screen.getByTestId("form-publicar")).toBeInTheDocument()
   })
 })

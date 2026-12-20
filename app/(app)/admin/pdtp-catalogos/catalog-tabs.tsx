@@ -2,20 +2,24 @@
 
 import * as React from "react"
 import { useFormAction } from "@/lib/hooks/use-form-action"
-import {useEffect, useState} from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
-import { Archive, PencilSimple, ToggleLeft, ToggleRight, UploadSimple } from "@phosphor-icons/react"
+import { useRouter } from "next/navigation"
+import { Archive, PencilSimple, ToggleLeft, ToggleRight, UploadSimple, ArrowSquareOut } from "@phosphor-icons/react"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
+import { RowActions, type RowAction } from "@/components/ui/row-actions"
 import { TableRow, TableCell } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/lib/toast"
 import { INITIAL_STATE } from "@/lib/form-state"
-import { pdtpResponsibleKindLabel } from "@/lib/prevention/pdtp"
+import { keptValues } from "@/lib/validation/action-values"
+import { pdtpProgramStatusLabel, pdtpProgramStatusVariant, pdtpResponsibleKindLabel } from "@/lib/prevention/pdtp"
 import {
   publishPdtpCatalogActivityAction,
   retirePdtpCatalogActivityAction,
@@ -32,17 +36,17 @@ const RESP_COLUMNS = [
   { key: "kind", label: "Tipo", sortable: true, width: "w-28" },
   { key: "notes", label: "Notas", sortable: true },
   { key: "isActive", label: "Estado", sortable: true, width: "w-28" },
-  { key: "", label: "", sortable: false, width: "w-24" },
+  { key: "", label: "", sortable: false, width: "w-14" },
 ]
 
 const SHEET_COLUMNS = [
   { key: "code", label: "Código", sortable: true, width: "w-36" },
   { key: "label", label: "Etiqueta", sortable: true },
   { key: "area", label: "Área", sortable: true, width: "w-32" },
-  { key: "programId", label: "Programa", sortable: true, width: "w-44" },
+  { key: "programLabel", label: "Programa", sortable: true, width: "w-56" },
   { key: "scopeChips", label: "Alcance", sortable: false },
   { key: "isActive", label: "Estado", sortable: true, width: "w-28" },
-  { key: "", label: "", sortable: false, width: "w-24" },
+  { key: "", label: "", sortable: false, width: "w-14" },
 ]
 
 const ACTIVITY_COLUMNS = [
@@ -50,7 +54,7 @@ const ACTIVITY_COLUMNS = [
   { key: "title", label: "Actividad", sortable: true },
   { key: "currentRevision", label: "Revisión", sortable: true, numeric: true, width: "w-24" },
   { key: "status", label: "Estado", sortable: true, width: "w-28" },
-  { key: "", label: "", sortable: false, width: "w-36" },
+  { key: "", label: "", sortable: false, width: "w-14" },
 ]
 
 export interface ProgramSummary {
@@ -63,6 +67,9 @@ export interface ProgramSummary {
 }
 
 interface CatalogTabsProps {
+  /** Pestaña abierta: la maneja la vista para que el botón de alta de la página siga a la pestaña. */
+  tab: PdtpTab
+  onTabChange: (tab: PdtpTab) => void
   activities: CatalogActivityRow[]
   roleOptions: string[]
   responsibles: ResponsibleRow[]
@@ -72,15 +79,33 @@ interface CatalogTabsProps {
   canManagePrograms: boolean
 }
 
+// «Programas», no «Programas activos»: la lista trae todos los estados (borrador, en revisión, activo…).
 const TABS = [
   { key: "activities", label: "Actividades" },
   { key: "responsibles", label: "Responsables" },
   { key: "sheets", label: "Hojas del programa" },
-  { key: "programs", label: "Programas activos" },
+  { key: "programs", label: "Programas" },
 ] as const
 
-export function CatalogTabs({ activities, roleOptions, responsibles, sheets, programs, draftPrograms, canManagePrograms }: CatalogTabsProps) {
-  const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("activities")
+export type PdtpTab = (typeof TABS)[number]["key"]
+
+/**
+ * Despacha una acción de formulario sin `<form>`: las acciones de fila viven en
+ * un menú, que no cabe dentro de un formulario por fila. `startTransition` es lo
+ * que React exige para despachar una acción fuera de un `<form action>`.
+ */
+function dispatchForm(dispatch: (formData: FormData) => void, fields: Record<string, string>) {
+  const formData = new FormData()
+  for (const [name, value] of Object.entries(fields)) formData.set(name, value)
+  React.startTransition(() => dispatch(formData))
+}
+
+/** «Programa de Trabajo Preventivo SG-SST 2026 · v2»: el programa por su título, nunca por su identificador interno. */
+function programLabel(program: Pick<ProgramSummary, "title" | "version">): string {
+  return `${program.title} · v${program.version}`
+}
+
+export function CatalogTabs({ tab, onTabChange, activities, roleOptions, responsibles, sheets, programs, draftPrograms, canManagePrograms }: CatalogTabsProps) {
   const [activitySheetOpen, setActivitySheetOpen] = useState(false)
   const [editActivity, setEditActivity] = useState<CatalogActivityRow | null>(null)
   const [retireActivity, setRetireActivity] = useState<CatalogActivityRow | null>(null)
@@ -92,7 +117,6 @@ export function CatalogTabs({ activities, roleOptions, responsibles, sheets, pro
   const [respToggleState, respToggleAction] = useFormAction(togglePdtpResponsibleActiveAction, { initialState: INITIAL_STATE })
   const [sheetToggleState, sheetToggleAction] = useFormAction(togglePdtpSheetActiveAction, { initialState: INITIAL_STATE })
   const [publishState, publishAction] = useFormAction(publishPdtpCatalogActivityAction, { initialState: INITIAL_STATE })
-  const [retireState, retireAction] = useFormAction(retirePdtpCatalogActivityAction, { initialState: INITIAL_STATE })
 
   useEffect(() => {
     if (respToggleState.message) {
@@ -107,18 +131,45 @@ export function CatalogTabs({ activities, roleOptions, responsibles, sheets, pro
   useEffect(() => {
     if (publishState.message) (publishState.ok ? toast.success : toast.error)(publishState.message)
   }, [publishState])
-  useEffect(() => {
-    if (!retireState.message) return
-    ;(retireState.ok ? toast.success : toast.error)(retireState.message)
-    if (retireState.ok) setRetireActivity(null)
-  }, [retireState])
 
+  const closeRetire = React.useCallback(() => setRetireActivity(null), [])
   const respRows = responsibles as (ResponsibleRow & Record<string, unknown>)[]
-  const sheetRows = sheets as (SheetRow & Record<string, unknown>)[]
+  const programById = React.useMemo(() => new Map(programs.map((program) => [program.id, program])), [programs])
+  const sheetRows = React.useMemo(
+    () => sheets.map((sheet) => {
+      const program = sheet.programId ? programById.get(sheet.programId) : undefined
+      // Una hoja sin programa es una plantilla global; si el programa ya no existe se dice, no se muestra su identificador.
+      const programText = !sheet.programId ? "Plantilla global" : program ? programLabel(program) : "Programa no disponible"
+      return { ...sheet, programLabel: programText }
+    }) as (SheetRow & { programLabel: string } & Record<string, unknown>)[],
+    [sheets, programById],
+  )
   const activityRows = activities as (CatalogActivityRow & Record<string, unknown>)[]
 
+  function responsibleActions(r: ResponsibleRow): RowAction[] {
+    return [
+      { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => { setEditResp(r); setRespSheetOpen(true) } },
+      {
+        label: r.isActive ? "Desactivar" : "Reactivar",
+        icon: r.isActive ? <ToggleRight size={15} /> : <ToggleLeft size={15} />,
+        onSelect: () => dispatchForm(respToggleAction, { slug: r.slug, activate: String(!r.isActive) }),
+      },
+    ]
+  }
+
+  function sheetActions(s: SheetRow): RowAction[] {
+    return [
+      { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => { setEditSheet(s); setSheetSheetOpen(true) } },
+      {
+        label: s.isActive ? "Desactivar" : "Reactivar",
+        icon: s.isActive ? <ToggleRight size={15} /> : <ToggleLeft size={15} />,
+        onSelect: () => dispatchForm(sheetToggleAction, { id: s.id, activate: String(!s.isActive) }),
+      },
+    ]
+  }
+
   return (
-    <Tabs value={tab} onValueChange={(value) => setTab(value as (typeof TABS)[number]["key"])} className="mb-4">
+    <Tabs value={tab} onValueChange={(value) => onTabChange(value as PdtpTab)} className="mb-4">
       <TabsList>
         {TABS.map((t) => (
           <TabsTrigger key={t.key} value={t.key}>
@@ -131,11 +182,10 @@ export function CatalogTabs({ activities, roleOptions, responsibles, sheets, pro
           hacia un panel que nunca existía (axe `aria-valid-attr-value`). Mismo
           contenido, mismo gating por `tab`, ahora con el id que Radix genera. */}
       <TabsContent value="activities">
-        <section>
-          <div className="mb-3">
-            <h2 className="text-sm font-semibold text-[var(--color-text-subtle)]">Actividades preventivas</h2>
-            <p className="text-xs text-[var(--color-text-muted)]">El código identifica la actividad; las revisiones conservan el contenido histórico.</p>
-          </div>
+        <section aria-labelledby="pdtp-activities-heading">
+          {/* El rótulo de la pestaña ya titula la sección: el encabezado queda sólo para lectores de pantalla. */}
+          <h2 id="pdtp-activities-heading" className="sr-only">Actividades preventivas</h2>
+          <p className="mb-3 text-xs text-[var(--color-text-muted)]">El código identifica la actividad; las revisiones conservan el contenido histórico.</p>
           <DataTable
             caption="Catálogo corporativo de actividades preventivas"
             columns={ACTIVITY_COLUMNS}
@@ -143,7 +193,7 @@ export function CatalogTabs({ activities, roleOptions, responsibles, sheets, pro
             searchKeys={["code", "title", "description", "executionGuidance", "status"]}
             pageSize={20}
             emptyTitle="Sin actividades"
-            emptyDescription="Crea una definición y publícala para incorporarla a programas preventivos."
+            emptyDescription="Crea una actividad y publícala para incorporarla a programas preventivos."
             renderMobileCard={(row) => {
               const activity = row as CatalogActivityRow
               return (
@@ -182,41 +232,15 @@ export function CatalogTabs({ activities, roleOptions, responsibles, sheets, pro
             onClose={() => { setActivitySheetOpen(false); setEditActivity(null) }}
             activity={editActivity}
           />
-          <Dialog open={Boolean(retireActivity)} onOpenChange={(open) => { if (!open) setRetireActivity(null) }}>
-            <DialogContent>
-              <form action={retireAction} className="space-y-4">
-                <DialogHeader>
-                  <DialogTitle>Retirar {retireActivity?.title}</DialogTitle>
-                  {/* Retirar no desconecta lo ya cableado: las fuentes que la
-                      declaran siguen acreditándola contra los programas que la
-                      incorporaron. Decirlo acá evita creer que el retiro apaga
-                      la acreditación. */}
-                  <DialogDescription>
-                    No podrá seleccionarse para trabajo nuevo. Los programas que ya la incorporaron
-                    y las fuentes que hoy la declaran siguen acreditándola: para cortar eso, quítala
-                    en cada fuente.
-                  </DialogDescription>
-                </DialogHeader>
-                <input type="hidden" name="id" value={retireActivity?.id ?? ""} />
-                <label className="block text-sm font-medium" htmlFor="retire-reason">Motivo del retiro</label>
-                <Textarea id="retire-reason" name="reason" minLength={10} required />
-                <DialogFooter>
-                  <Button type="button" variant="secondary" onClick={() => setRetireActivity(null)}>Cancelar</Button>
-                  <Button type="submit" variant="destructive"><Archive size={16} />Retirar actividad</Button>
-                </DialogFooter>
-              </form>
-            </DialogContent>
-          </Dialog>
+          {retireActivity && (
+            <RetireActivityDialog activity={retireActivity} onClose={closeRetire} />
+          )}
         </section>
       </TabsContent>
 
       <TabsContent value="responsibles">
-        <section>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[var(--color-text-subtle)]">
-              Responsables
-            </h2>
-          </div>
+        <section aria-labelledby="pdtp-responsibles-heading">
+          <h2 id="pdtp-responsibles-heading" className="sr-only">Responsables</h2>
           <DataTable
             caption="Responsables del programa preventivo"
             columns={RESP_COLUMNS}
@@ -231,19 +255,7 @@ export function CatalogTabs({ activities, roleOptions, responsibles, sheets, pro
                 <ResponsiveDataListCard
                   title={r.displayName}
                   status={r.isActive ? <MetaBadge meta={{ label: "Activo", variant: "success" }} /> : <MetaBadge meta={{ label: "Inactivo", variant: "default" }} />}
-                  actions={
-                    <>
-                      <Button type="button" variant="ghost" size="sm" onClick={() => { setEditResp(r); setRespSheetOpen(true) }}><PencilSimple size={15} />Editar</Button>
-                      <form action={respToggleAction}>
-                        <input type="hidden" name="slug" value={r.slug} />
-                        <input type="hidden" name="activate" value={String(!r.isActive)} />
-                        <Button type="submit" variant="ghost" size="sm">
-                          {r.isActive ? <ToggleRight size={17} /> : <ToggleLeft size={17} />}
-                          {r.isActive ? "Desactivar" : "Reactivar"}
-                        </Button>
-                      </form>
-                    </>
-                  }
+                  actions={<RowActions label={`responsable ${r.displayName}`} actions={responsibleActions(r)} />}
                 >
                   <ResponsiveDataListField label="Rol">{r.roleName || "Sin rol"}</ResponsiveDataListField>
                   <ResponsiveDataListField label="Tipo"><MetaBadge meta={{ label: pdtpResponsibleKindLabel(r.kind), variant: "default" }} /></ResponsiveDataListField>
@@ -268,27 +280,7 @@ export function CatalogTabs({ activities, roleOptions, responsibles, sheets, pro
                         : <MetaBadge meta={{ label: "Inactivo", variant: "default" }} />}
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => { setEditResp(r); setRespSheetOpen(true) }}
-                          className="rounded p-1.5 text-[var(--color-text-subtle)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"
-                          aria-label={`Editar ${r.displayName}`}
-                        >
-                          <PencilSimple size={15} />
-                        </button>
-                        <form action={respToggleAction}>
-                          <input type="hidden" name="slug" value={r.slug} />
-                          <input type="hidden" name="activate" value={String(!r.isActive)} />
-                          <button
-                            type="submit"
-                            className="rounded p-1.5 text-[var(--color-text-subtle)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"
-                            aria-label={r.isActive ? `Desactivar ${r.displayName}` : `Reactivar ${r.displayName}`}
-                          >
-                            {r.isActive ? <ToggleRight size={18} /> : <ToggleLeft size={18} />}
-                          </button>
-                        </form>
-                      </div>
+                      <RowActions label={`responsable ${r.displayName}`} actions={responsibleActions(r)} />
                     </TableCell>
                   </TableRow>
                 </React.Fragment>
@@ -306,43 +298,27 @@ export function CatalogTabs({ activities, roleOptions, responsibles, sheets, pro
       </TabsContent>
 
       <TabsContent value="sheets">
-        <section>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[var(--color-text-subtle)]">
-              Hojas del programa
-            </h2>
-          </div>
+        <section aria-labelledby="pdtp-sheets-heading">
+          <h2 id="pdtp-sheets-heading" className="sr-only">Hojas del programa</h2>
           <DataTable
             caption="Hojas del programa preventivo"
             columns={SHEET_COLUMNS}
             rows={sheetRows}
-            searchKeys={["code", "label", "area", "programId"]}
+            searchKeys={["code", "label", "area", "programLabel"]}
             pageSize={20}
             emptyTitle="Sin hojas"
             emptyDescription="Crea la primera hoja del programa preventivo."
             renderMobileCard={(row) => {
-              const s = row as SheetRow
+              const s = row as SheetRow & { programLabel: string }
               return (
                 <ResponsiveDataListCard
                   title={s.label}
                   description={<span className="font-mono">{s.code}</span>}
                   status={s.isActive ? <MetaBadge meta={{ label: "Activa", variant: "success" }} /> : <MetaBadge meta={{ label: "Inactiva", variant: "default" }} />}
-                  actions={
-                    <>
-                      <Button type="button" variant="ghost" size="sm" onClick={() => { setEditSheet(s); setSheetSheetOpen(true) }}><PencilSimple size={15} />Editar</Button>
-                      <form action={sheetToggleAction}>
-                        <input type="hidden" name="id" value={s.id} />
-                        <input type="hidden" name="activate" value={String(!s.isActive)} />
-                        <Button type="submit" variant="ghost" size="sm">
-                          {s.isActive ? <ToggleRight size={17} /> : <ToggleLeft size={17} />}
-                          {s.isActive ? "Desactivar" : "Reactivar"}
-                        </Button>
-                      </form>
-                    </>
-                  }
+                  actions={<RowActions label={`hoja ${s.label}`} actions={sheetActions(s)} />}
                 >
                   <ResponsiveDataListField label="Área">{s.area}</ResponsiveDataListField>
-                  <ResponsiveDataListField label="Programa"><span className="font-mono">{s.programId || "—"}</span></ResponsiveDataListField>
+                  <ResponsiveDataListField label="Programa">{s.programLabel}</ResponsiveDataListField>
                   <ResponsiveDataListField label="Alcance" className="col-span-2">
                     {s.defaultScopeRoles.length === 0 ? "Sin roles predeterminados" : <span className="flex flex-wrap gap-1">{s.defaultScopeRoles.map((role) => <MetaBadge key={role} meta={{ label: `${role}`, variant: "default" }} />)}</span>}
                   </ResponsiveDataListField>
@@ -350,15 +326,15 @@ export function CatalogTabs({ activities, roleOptions, responsibles, sheets, pro
               )
             }}
             renderRow={(row) => {
-              const s = row as SheetRow
+              const s = row as SheetRow & { programLabel: string }
               return (
                 <React.Fragment key={s.id}>
                   <TableRow>
                     <TableCell className="font-mono text-xs">{s.code}</TableCell>
                     <TableCell>{s.label}</TableCell>
                     <TableCell className="text-[var(--color-text-muted)]">{s.area}</TableCell>
-                    <TableCell className="font-mono text-xs text-[var(--color-text-muted)]">
-                      {s.programId || "—"}
+                    <TableCell className="text-[var(--color-text-muted)]">
+                      {s.programLabel}
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">
@@ -377,27 +353,7 @@ export function CatalogTabs({ activities, roleOptions, responsibles, sheets, pro
                         : <MetaBadge meta={{ label: "Inactiva", variant: "default" }} />}
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => { setEditSheet(s); setSheetSheetOpen(true) }}
-                          className="rounded p-1.5 text-[var(--color-text-subtle)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"
-                          aria-label={`Editar ${s.code}`}
-                        >
-                          <PencilSimple size={15} />
-                        </button>
-                        <form action={sheetToggleAction}>
-                          <input type="hidden" name="id" value={s.id} />
-                          <input type="hidden" name="activate" value={String(!s.isActive)} />
-                          <button
-                            type="submit"
-                            className="rounded p-1.5 text-[var(--color-text-subtle)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"
-                            aria-label={s.isActive ? `Desactivar ${s.code}` : `Reactivar ${s.code}`}
-                          >
-                            {s.isActive ? <ToggleRight size={18} /> : <ToggleLeft size={18} />}
-                          </button>
-                        </form>
-                      </div>
+                      <RowActions label={`hoja ${s.label}`} actions={sheetActions(s)} />
                     </TableCell>
                   </TableRow>
                 </React.Fragment>
@@ -416,15 +372,11 @@ export function CatalogTabs({ activities, roleOptions, responsibles, sheets, pro
       </TabsContent>
 
       <TabsContent value="programs">
-        <section>
-          <div className="mb-3">
-            <h2 className="text-sm font-semibold text-[var(--color-text-subtle)]">
-              Programas activos y recientes
-            </h2>
-            <p className="text-xs text-[var(--color-text-muted)]">
-              Solo lectura. Para editar un programa, sigue el enlace a la vista operacional.
-            </p>
-          </div>
+        <section aria-labelledby="pdtp-programs-heading">
+          <h2 id="pdtp-programs-heading" className="sr-only">Programas</h2>
+          <p className="mb-3 text-xs text-[var(--color-text-muted)]">
+            Solo lectura. Para editar un programa, abre su título: se abre en Prevención.
+          </p>
           <ProgramTable programs={programs} />
         </section>
       </TabsContent>
@@ -476,60 +428,101 @@ function ActivityActions({
   draftPrograms: ProgramSummary[]
   canManagePrograms: boolean
 }) {
+  const router = useRouter()
   if (activity.status === "retired") return null
+  const canConfigure = activity.status === "active" && canManagePrograms && draftPrograms.length > 0
+  const configureHref = (program: ProgramSummary) => `${program.href}?catalogActivityId=${encodeURIComponent(activity.id)}`
+  // Revisar, publicar, configurar y retirar viven en el menú de la fila (TB4): eran hasta tres
+  // botones apilados por actividad. Retirar va al final, en rojo, como toda acción que quita algo.
+  const actions: RowAction[] = [
+    { label: "Revisar", icon: <PencilSimple size={15} />, onSelect: onRevise },
+    {
+      label: "Publicar",
+      icon: <UploadSimple size={15} />,
+      hidden: activity.status !== "draft",
+      onSelect: () => dispatchForm(publishAction, { id: activity.id }),
+    },
+    // Con varios programas en borrador hay una opción por programa, rotulada con su título.
+    ...(canConfigure
+      ? draftPrograms.map((program): RowAction => ({
+        label: draftPrograms.length === 1 ? "Configurar en programa" : `Configurar en ${program.title} · v${program.version}`,
+        icon: <ArrowSquareOut size={15} />,
+        onSelect: () => router.push(configureHref(program)),
+      }))
+      : []),
+    { label: "Retirar", tone: "danger", icon: <Archive size={15} />, hidden: activity.status !== "active", onSelect: onRetire },
+  ]
+  return <RowActions label={`actividad ${activity.title}`} actions={actions} />
+}
+
+/**
+ * Diálogo de retiro con su propio estado de envío: se monta sólo mientras está abierto, así un error
+ * de una vez anterior no reaparece al abrirlo para otra actividad. El motivo es obligatorio y mínimo
+ * de 10 caracteres; el servidor responde en el campo, no con un globo del navegador.
+ */
+function RetireActivityDialog({ activity, onClose }: { activity: CatalogActivityRow; onClose: () => void }) {
+  const [state, action, , fieldError] = useFormAction(retirePdtpCatalogActivityAction, {
+    initialState: INITIAL_STATE,
+    keep: ["reason"],
+  })
+  useEffect(() => {
+    if (!state.message) return
+    ;(state.ok ? toast.success : toast.error)(state.message)
+    if (state.ok) onClose()
+  }, [state, onClose])
   return (
-    <div className="flex flex-wrap items-center gap-1">
-      <Button type="button" variant="ghost" size="sm" onClick={onRevise}><PencilSimple size={15} />Revisar</Button>
-      {activity.status === "draft" && (
-        <form action={publishAction}>
+    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent>
+        <form action={action} noValidate className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>Retirar {activity.title}</DialogTitle>
+            {/* Retirar no desconecta lo ya cableado: las fuentes que la
+                declaran siguen acreditándola contra los programas que la
+                incorporaron. Decirlo acá evita creer que el retiro apaga
+                la acreditación. */}
+            <DialogDescription>
+              No podrá seleccionarse para trabajo nuevo. Los programas que ya la incorporaron
+              y las fuentes que hoy la declaran siguen acreditándola: para cortar eso, quítala
+              en cada fuente.
+            </DialogDescription>
+          </DialogHeader>
           <input type="hidden" name="id" value={activity.id} />
-          <Button type="submit" variant="ghost" size="sm"><UploadSimple size={15} />Publicar</Button>
+          <Field label="Motivo del retiro" htmlFor="retire-reason" required error={fieldError("reason")} helper="Mínimo 10 caracteres. Queda en el historial de la actividad.">
+            <Textarea
+              id="retire-reason"
+              name="reason"
+              defaultValue={keptValues(state)("reason")}
+              error={!!fieldError("reason")}
+              aria-required
+            />
+          </Field>
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
+            <Button type="submit" variant="destructive"><Archive size={16} />Retirar actividad</Button>
+          </DialogFooter>
         </form>
-      )}
-      {activity.status === "active" && <Button type="button" variant="ghost" size="sm" onClick={onRetire}><Archive size={15} />Retirar</Button>}
-      {activity.status === "active" && canManagePrograms && draftPrograms.length > 0 && (
-        draftPrograms.length === 1 ? (
-          <Button asChild type="button" variant="ghost" size="sm">
-            <Link href={`${draftPrograms[0]!.href}?catalogActivityId=${encodeURIComponent(activity.id)}`}>
-              Configurar en programa
-            </Link>
-          </Button>
-        ) : (
-          // `data-no-motion`: el menú es `absolute`, no suma alto al `<details>`; el alto animado (globals.css) lo recortaría.
-          <details className="relative" data-no-motion="">
-            <summary className="cursor-pointer list-none rounded-md px-2 py-1.5 text-xs font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-2)]">
-              Configurar en programa
-            </summary>
-            <div className="absolute right-0 z-20 mt-1 min-w-56 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-1 shadow-lg">
-              {draftPrograms.map((program) => (
-                <Link
-                  key={program.id}
-                  href={`${program.href}?catalogActivityId=${encodeURIComponent(activity.id)}`}
-                  className="block rounded-md px-3 py-2 text-xs text-[var(--color-text)] hover:bg-[var(--color-surface-2)]"
-                >
-                  {program.title} · {program.year} v{program.version}
-                </Link>
-              ))}
-            </div>
-          </details>
-        )
-      )}
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 
 function ProgramTable({ programs }: { programs: ProgramSummary[] }) {
+  // El estado se busca y se ordena por su rótulo en español, no por el valor interno.
+  const rows = React.useMemo(
+    () => programs.map((program) => ({ ...program, statusLabel: pdtpProgramStatusLabel(program.status) })),
+    [programs],
+  )
   return (
     <DataTable
-      caption="Programas activos y recientes"
+      caption="Programas de trabajo preventivo"
       columns={[
         { key: "title", label: "Título", sortable: true },
         { key: "year", label: "Año", sortable: true, numeric: true, width: "w-20" },
         { key: "version", label: "Versión", sortable: true, numeric: true, width: "w-24" },
-        { key: "status", label: "Estado", sortable: true, width: "w-28" },
+        { key: "statusLabel", label: "Estado", sortable: true, width: "w-32" },
       ]}
-      rows={programs as (ProgramSummary & Record<string, unknown>)[]}
-      searchKeys={["title", "id", "status"]}
+      rows={rows as (ProgramSummary & { statusLabel: string } & Record<string, unknown>)[]}
+      searchKeys={["title", "statusLabel"]}
       pageSize={20}
       emptyTitle="Sin programas"
       emptyDescription="Los programas PDTP aparecerán aquí una vez creados."
@@ -538,7 +531,7 @@ function ProgramTable({ programs }: { programs: ProgramSummary[] }) {
         return (
           <ResponsiveDataListCard
             title={<Link href={p.href} className="hover:underline">{p.title}</Link>}
-            status={<MetaBadge meta={{ label: `${p.status}`, variant: p.status === "active" ? "success" : p.status === "closed" ? "default" : "warning" }} />}
+            status={<MetaBadge meta={{ label: pdtpProgramStatusLabel(p.status), variant: pdtpProgramStatusVariant(p.status) }} />}
             actions={<Button asChild type="button" variant="ghost" size="sm"><Link href={p.href}>Ver programa</Link></Button>}
           >
             <ResponsiveDataListField label="Año"><span className="font-mono tabular-nums text-[var(--color-text)]">{p.year}</span></ResponsiveDataListField>
@@ -558,7 +551,7 @@ function ProgramTable({ programs }: { programs: ProgramSummary[] }) {
             <TableCell className="text-right">{p.year}</TableCell>
             <TableCell className="text-right">{p.version}</TableCell>
             <TableCell>
-              <MetaBadge meta={{ label: `${p.status}`, variant: p.status === "active" ? "success" : p.status === "closed" ? "default" : "warning" }} />
+              <MetaBadge meta={{ label: pdtpProgramStatusLabel(p.status), variant: pdtpProgramStatusVariant(p.status) }} />
             </TableCell>
           </TableRow>
         )

@@ -13,7 +13,7 @@ export function AssetTypeActions({ canCreate }: { canCreate: boolean }) {
   return (
     <>
       <Button size="sm" onClick={() => setFormOpen(true)}>
-        <Plus size={14} />Nuevo tipo
+        <Plus size={14} />Nuevo tipo de activo
       </Button>
 
       <AssetTypeForm

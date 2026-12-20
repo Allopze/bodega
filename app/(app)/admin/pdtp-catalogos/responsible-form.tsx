@@ -1,24 +1,11 @@
 "use client"
 
 import * as React from "react"
-import { useActionState } from "react"
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetBody,
-  SheetFooter,
-  SheetTitle,
-  SheetDescription,
-  SheetCloseButton,
-} from "@/components/admin/sheet"
-import { SubmitButton } from "@/components/ui/submit-button"
-import { Button } from "@/components/ui/button"
+import { CatalogFormSheet } from "@/components/admin/catalog-form-sheet"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
-import { toast } from "@/lib/toast"
+import type { ActionState } from "@/lib/form-state"
 import { PDTP_RESPONSIBLE_KIND_LABELS, type PdtpResponsibleKind } from "@/lib/prevention/pdtp"
 import { savePdtpResponsibleAction } from "./actions"
 import { runFormAction } from "@/lib/hooks/use-form-action"
@@ -61,105 +48,103 @@ export function ResponsibleForm({ open, onClose, editResponsible, roleOptions }:
   const roleSelectOptions = roleName && !roleOptions.includes(roleName)
     ? [roleName, ...roleOptions]
     : roleOptions
-    // La columna `kind` no tiene una constraint en la base de datos: la lista de
+  // La columna `kind` no tiene una constraint en la base de datos: la lista de
   // 4 valores es sólo una convención de esta pantalla. Si algún responsable
   // existente quedó con un valor fuera de esa convención, mostrarlo igual
   // (marcado) en vez de que el Select se vea vacío sin explicación.
   const kindSelectOptions: string[] = KIND_OPTIONS.includes(kind as PdtpResponsibleKind)
     ? KIND_OPTIONS
     : [kind, ...KIND_OPTIONS]
-    const [state, formAction] = useActionState<ActionState, FormData>(
-    async (prev, formData) => {
-      const result = await runFormAction(savePdtpResponsibleAction, prev, formData)
-      if (result.ok) {
-        toast.success(result.message ?? "Responsable guardado")
-        // La instancia de alta sigue montada (su key es fija): se vacía para el próximo «Nuevo».
-        if (!isEdit) { setKind("rol_rbac"); setRoleName("") }
-        onClose()
-      } else if (result.message && !result.fieldErrors) {
-        toast.error(result.message)
-      }
-      return result
-    },
-    INITIAL_STATE,
-  )
+  // Una sola acción sirve al alta y a la edición (la distingue el `id` oculto).
+  const save = React.useCallback(async (previous: ActionState, formData: FormData) => {
+    const result = await runFormAction(savePdtpResponsibleAction, previous, formData)
+    // La instancia de alta sigue montada (su key es fija): se vacía para el próximo «Nuevo».
+    if (result.ok && !isEdit) { setKind("rol_rbac"); setRoleName("") }
+    return result
+  }, [isEdit])
+
   return (
-    <Sheet open={open} onOpenChange={(v) => { if (!v) onClose() }}>
-      <SheetContent>
-        <form action={formAction} className="flex flex-col flex-1 min-h-0">
-          {isEdit && <input type="hidden" name="id" value={editResponsible!.slug} />}
-          <SheetHeader>
-            <div>
-              <SheetTitle>{isEdit ? "Editar responsable" : "Nuevo responsable"}</SheetTitle>
-              <SheetDescription>Identificador, nombre visible y tipo de responsable.</SheetDescription>
-            </div>
-            <SheetCloseButton />
-          </SheetHeader>
-          <SheetBody>
-            {state.message && !state.ok && !state.fieldErrors && (
-              <p className="mb-4 text-sm text-[var(--color-danger)]">{state.message}</p>
-            )}
-            <FieldGroup className="gap-4">
-              <Field label="Identificador interno" htmlFor="resp-slug" required error={state.fieldErrors?.slug?.[0]} helper="Sin espacios ni tildes (ej: jefe_terreno). No se puede modificar después.">
-                <Input
-                id="resp-slug"
-                  name="slug"
-                  defaultValue={editResponsible?.slug ?? ""}
-                  disabled={isEdit}
-                  error={!!state.fieldErrors?.slug}
-                />
-              </Field>
-              <Field label="Nombre visible" htmlFor="resp-name" required error={state.fieldErrors?.displayName?.[0]}>
-                <Input
-                id="resp-name"
-                  name="displayName"
-                  defaultValue={editResponsible?.displayName ?? ""}
-                  error={!!state.fieldErrors?.displayName}
-                />
-              </Field>
-              <Field label="Tipo" htmlFor="resp-kind" required error={state.fieldErrors?.kind?.[0]}>
-                <Select value={kind} onValueChange={setKind}>
-                  <SelectTrigger id="resp-kind" aria-label="Tipo" className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {kindSelectOptions.map((value) => (
-                      <SelectItem key={value} value={value}>
-                        {PDTP_RESPONSIBLE_KIND_LABELS[value as PdtpResponsibleKind] ?? `${value} (heredado)`}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-              <input type="hidden" name="kind" value={kind} />
-              <Field label="Rol del sistema relacionado (opcional)" htmlFor="resp-role" error={state.fieldErrors?.roleName?.[0]}>
-                <Select value={roleName || NONE} onValueChange={(value) => setRoleName(value === NONE ? "" : value)}>
-                  <SelectTrigger id="resp-role" aria-label="Rol del sistema relacionado" className="w-full"><SelectValue placeholder="Sin rol asociado" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NONE}>Sin rol asociado</SelectItem>
-                    {roleSelectOptions.map((value) => (
-                      <SelectItem key={value} value={value}>
-                        {value}{!roleOptions.includes(value) ? " (heredado)" : ""}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-              <input type="hidden" name="roleName" value={roleName} />
-              <Field label="Notas" htmlFor="resp-notes" error={state.fieldErrors?.notes?.[0]}>
-                <Input
-                id="resp-notes"
-                  name="notes"
-                  defaultValue={editResponsible?.notes ?? ""}
-                  error={!!state.fieldErrors?.notes}
-                />
-              </Field>
-            </FieldGroup>
-          </SheetBody>
-          <SheetFooter>
-            <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
-            <SubmitButton label={isEdit ? "Guardar cambios" : "Crear responsable"} loadingLabel="Guardando..." />
-          </SheetFooter>
-        </form>
-      </SheetContent>
-    </Sheet>
+    <CatalogFormSheet
+      open={open}
+      onClose={onClose}
+      isEdit={isEdit}
+      entityId={editResponsible?.slug}
+      title={isEdit ? "Editar responsable" : "Nuevo responsable"}
+      description={isEdit ? editResponsible?.displayName : "Persona, rol o grupo a quien se asignan actividades del programa."}
+      create={save}
+      update={save}
+      submitLabel={isEdit ? "Guardar cambios" : "Crear responsable"}
+      successMessage={isEdit ? "Responsable actualizado" : "Responsable creado"}
+      hiddenFields={
+        <>
+          <input type="hidden" name="kind" value={kind} />
+          <input type="hidden" name="roleName" value={roleName} />
+        </>
+      }
+    >
+      {(state) => (
+        <FieldGroup className="gap-4">
+          <Field label="Nombre visible" htmlFor="resp-name" required error={state.fieldErrors?.displayName?.[0]}>
+            <Input
+              id="resp-name"
+              name="displayName"
+              defaultValue={editResponsible?.displayName ?? ""}
+              error={!!state.fieldErrors?.displayName}
+              aria-required
+            />
+          </Field>
+          <Field
+            label="Identificador interno"
+            htmlFor="resp-slug"
+            error={state.fieldErrors?.slug?.[0]}
+            helper={isEdit
+              ? "No se puede cambiar: los programas existentes ya lo usan."
+              : "Opcional. Sin espacios ni tildes (ej.: jefe_terreno); si lo dejas vacío se genera solo. No se puede cambiar después."}
+          >
+            <Input
+              id="resp-slug"
+              // Deshabilitado no se envía: al editar el identificador viaja en el `id` oculto.
+              name="slug"
+              defaultValue={editResponsible?.slug ?? ""}
+              disabled={isEdit}
+              error={!!state.fieldErrors?.slug}
+            />
+          </Field>
+          <Field label="Tipo" htmlFor="resp-kind" required error={state.fieldErrors?.kind?.[0]}>
+            <Select value={kind} onValueChange={setKind}>
+              <SelectTrigger id="resp-kind" aria-label="Tipo" className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {kindSelectOptions.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {PDTP_RESPONSIBLE_KIND_LABELS[value as PdtpResponsibleKind] ?? `${value} (heredado)`}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label="Rol del sistema relacionado (opcional)" htmlFor="resp-role" error={state.fieldErrors?.roleName?.[0]}>
+            <Select value={roleName || NONE} onValueChange={(value) => setRoleName(value === NONE ? "" : value)}>
+              <SelectTrigger id="resp-role" aria-label="Rol del sistema relacionado" className="w-full"><SelectValue placeholder="Sin rol asociado" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE}>Sin rol asociado</SelectItem>
+                {roleSelectOptions.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {value}{!roleOptions.includes(value) ? " (heredado)" : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label="Notas" htmlFor="resp-notes" error={state.fieldErrors?.notes?.[0]}>
+            <Input
+              id="resp-notes"
+              name="notes"
+              defaultValue={editResponsible?.notes ?? ""}
+              error={!!state.fieldErrors?.notes}
+            />
+          </Field>
+        </FieldGroup>
+      )}
+    </CatalogFormSheet>
   )
 }
