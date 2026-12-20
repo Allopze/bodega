@@ -24,7 +24,7 @@ export default async function SecurityPage() {
     <PageContainer>
       <PageHeader
         title="Seguridad y bloqueos"
-        description="Diagnostica bloqueos por intentos fallidos en login y formularios públicos, y libera claves manualmente."
+        description="Revisa los bloqueos por intentos fallidos de acceso y de formularios públicos, y libéralos a mano."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },

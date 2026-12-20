@@ -1,46 +1,55 @@
 "use client"
 
-import { useCallback, useState } from "react"
-import { Cloud, HardDrives, FloppyDisk, Lightning } from "@phosphor-icons/react/dist/ssr"
+import { useState } from "react"
+import Link from "next/link"
+import { Cloud, HardDrives } from "@phosphor-icons/react/dist/ssr"
 import { updateBackupConfigAction, probeCloudreveBackupAction } from "./actions"
 import type { BackupConfig } from "@/lib/services/backups"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Switch } from "@/components/ui/switch"
+import { Badge } from "@/components/ui/badge"
+import { useOperation } from "@/lib/hooks/use-operation"
 
 interface Props {
   initialConfig: BackupConfig
+  /** Carpeta del servidor donde queda la copia local; vacía si no se pudo determinar. */
   localPath: string
 }
 
 export function BackupDestinationsForm({ initialConfig, localPath }: Props) {
   const [config, setConfig] = useState<BackupConfig>(initialConfig)
   const [pathDraft, setPathDraft] = useState(initialConfig.cloudreveBackupsPath)
-  const [saving, setSaving] = useState<"cloudreve" | "path" | null>(null)
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [probe, setProbe] = useState<{ ok: boolean; message: string } | null>(null)
-  const applyConfig = useCallback(async (input: Partial<BackupConfig>) => {
-    setMessage(null)
-    setSaving(input.cloudreveBackupsEnabled !== undefined ? "cloudreve" : "path")
-    try {
-      const result = await updateBackupConfigAction(input)
-      if (!result.ok) {
-        setMessage({ ok: false, text: result.message })
-        return
-      }
-      setConfig(result.config)
-      setPathDraft(result.config.cloudreveBackupsPath)
-      setMessage({ ok: true, text: result.message })
-    } finally {
-      setSaving(null)
-    }
-  }, [])
-  const testConnection = useCallback(async () => {
+  const toggle = useOperation()
+  const folder = useOperation()
+  const test = useOperation()
+
+  function applyConfig(operation: ReturnType<typeof useOperation>, input: Partial<BackupConfig>) {
+    operation.run(
+      async () => {
+        const result = await updateBackupConfigAction(input)
+        if (result.ok) {
+          setConfig(result.config)
+          setPathDraft(result.config.cloudreveBackupsPath)
+        }
+        return result
+      },
+      () => undefined,
+    )
+  }
+
+  function testConnection() {
     setProbe(null)
-    try {
-      setProbe(await probeCloudreveBackupAction())
-    } catch (err) {
-      setProbe({ ok: false, message: err instanceof Error ? err.message : "Error al probar" })
-    }
-  }, [])
+    test.run(async () => {
+      const result = await probeCloudreveBackupAction()
+      setProbe(result)
+      return { ok: true }
+    }, () => undefined)
+  }
+
+  const pathDirty = pathDraft.trim() !== config.cloudreveBackupsPath
   return (
     <section id="backup-destinations" className="mb-5 scroll-mt-24 overflow-hidden rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]">
       <div className="flex items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface-2)] px-4 py-3">
@@ -48,81 +57,86 @@ export function BackupDestinationsForm({ initialConfig, localPath }: Props) {
         <h2 className="text-sm font-semibold text-[var(--color-text)]">Destinos de respaldo</h2>
       </div>
 
-      <div className="space-y-4 p-4">
-        {/* Local: siempre activo, path fijado por infraestructura. */}
+      <div className="space-y-5 p-4">
+        {/* Local: siempre activo; la carpeta la fija quien administra el servidor. */}
         <div className="flex items-start gap-3">
-          <HardDrives size={16} className="mt-0.5 text-[var(--color-text-muted)]" />
+          <HardDrives size={16} className="mt-0.5 shrink-0 text-[var(--color-text-muted)]" />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <span className="text-sm font-medium text-[var(--color-text)]">Local</span>
-              <span className="rounded-full bg-[var(--color-success-tint)] px-2 py-0.5 text-2xs font-semibold text-[var(--color-success-ink)]">Siempre activo</span>
+              <span className="text-sm font-medium text-[var(--color-text)]">Disco del servidor</span>
+              <Badge variant="success" size="sm">Siempre activo</Badge>
             </div>
             <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-              Snapshot en el disco del servidor ({localPath}). El path del host lo define la infraestructura (bind mount).
+              Cada respaldo se guarda en una carpeta del servidor que define quien lo administra.
+              {localPath && <> Carpeta actual: <code className="font-mono">{localPath}</code>.</>}
             </p>
           </div>
         </div>
 
         {/* Cloudreve */}
         <div className="flex items-start gap-3">
-          <Cloud size={16} className="mt-0.5 text-[var(--color-text-muted)]" />
+          <Cloud size={16} className="mt-0.5 shrink-0 text-[var(--color-text-muted)]" />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <input
-                id="cloudreve-enabled"
-                type="checkbox"
-                checked={config.cloudreveBackupsEnabled}
-                disabled={saving === "cloudreve"}
-                onChange={(e) => applyConfig({ cloudreveBackupsEnabled: e.target.checked })}
-                className="h-4 w-4 rounded border-[var(--color-border)] accent-[var(--color-primary)]"
-              />
+            <div className="flex items-center justify-between gap-3">
               <label htmlFor="cloudreve-enabled" className="text-sm font-medium text-[var(--color-text)]">
-                Subir a Cloudreve (WebDAV)
+                Copiar también a Cloudreve
               </label>
+              <Switch
+                id="cloudreve-enabled"
+                label="Copiar también a Cloudreve"
+                checked={config.cloudreveBackupsEnabled}
+                disabled={toggle.pending}
+                onCheckedChange={(checked) => applyConfig(toggle, { cloudreveBackupsEnabled: checked })}
+              />
             </div>
             <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-              Usa las credenciales configuradas en Administración › Almacenamiento de documentos. Si el upload falla, el respaldo se marca fallido.
+              Usa las credenciales de{" "}
+              <Link href="/admin/almacenamiento" className="font-medium text-[var(--color-primary-ink)] underline-offset-2 hover:underline">
+                Almacenamiento de documentos
+              </Link>
+              . Si la copia falla, el respaldo se marca como fallido.
             </p>
+            {toggle.message && <p role="alert" className="mt-2 text-xs text-[var(--color-danger-ink)]">{toggle.message}</p>}
 
             {config.cloudreveBackupsEnabled && (
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={pathDraft}
-                  disabled={saving === "path"}
-                  onChange={(e) => setPathDraft(e.target.value)}
-                  aria-label="Carpeta remota de respaldos"
-                  className="h-8 w-64 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2 text-sm font-mono text-[var(--color-text)] focus:border-[var(--color-focus-ring)] focus:outline-none focus:ring-1 focus:ring-[var(--color-focus-ring)]"
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  disabled={saving === "path" || pathDraft === config.cloudreveBackupsPath}
-                  onClick={() => applyConfig({ cloudreveBackupsPath: pathDraft })}
-                >
-                  <FloppyDisk size={14} />
-                  Guardar carpeta
-                </Button>
-                <Button type="button" size="sm" variant="secondary" onClick={testConnection}>
-                  <Lightning size={14} />
-                  Probar conexión
-                </Button>
-              </div>
+              <form
+                noValidate
+                className="mt-3 max-w-md"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  if (pathDirty) applyConfig(folder, { cloudreveBackupsPath: pathDraft })
+                }}
+              >
+                <Field label="Carpeta en Cloudreve" htmlFor="cloudreve-folder" helper="Se crea si no existe.">
+                  <Input
+                    id="cloudreve-folder"
+                    value={pathDraft}
+                    disabled={folder.pending}
+                    onChange={(e) => setPathDraft(e.target.value)}
+                    className="font-mono"
+                  />
+                </Field>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Button type="submit" size="sm" disabled={!pathDirty} loading={folder.pending} done={folder.justSucceeded}>
+                    Guardar cambios
+                  </Button>
+                  {/* Después de guardar: la prueba usa la carpeta ya guardada. */}
+                  <Button type="button" size="sm" variant="secondary" onClick={testConnection} loading={test.pending} disabled={pathDirty}
+                    title={pathDirty ? "Guarda la carpeta para probar con ella" : undefined}>
+                    Probar conexión
+                  </Button>
+                </div>
+                {folder.message && <p role="alert" className="mt-2 text-xs text-[var(--color-danger-ink)]">{folder.message}</p>}
+              </form>
             )}
-            {probe && (
-              <p className={`mt-2 text-xs ${probe.ok ? "text-[var(--color-success)]" : "text-[var(--color-danger)]"}`}>
-                {probe.message}
+            {(probe || test.message) && (
+              <p role={probe?.ok === false || test.message ? "alert" : "status"}
+                className={`mt-2 text-xs ${probe?.ok ? "text-[var(--color-success-ink)]" : "text-[var(--color-danger-ink)]"}`}>
+                {probe?.message ?? test.message}
               </p>
             )}
           </div>
         </div>
-
-        {message && (
-          <p className={`text-xs ${message.ok ? "text-[var(--color-success)]" : "text-[var(--color-danger)]"}`}>
-            {message.text}
-          </p>
-        )}
       </div>
     </section>
   )

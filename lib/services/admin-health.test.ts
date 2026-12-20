@@ -29,6 +29,9 @@ vi.mock("./smtp-settings", () => ({
 const mockGetPlatformHealth = vi.hoisted(() => vi.fn())
 vi.mock("./platform-health", () => ({ getPlatformHealth: mockGetPlatformHealth }))
 
+const mockReadDteStatus = vi.hoisted(() => vi.fn())
+vi.mock("./dte-portal/settings", () => ({ readDtePortalAdminStatus: mockReadDteStatus }))
+
 import type { AreaNode } from "@/components/layout/nav-items"
 import { buildAdminSignals, getAdminHealthFacts, visibleAdminHrefs } from "./admin-health"
 
@@ -251,6 +254,47 @@ describe("buildAdminSignals · sincronización DTE", () => {
     const s = signal({ dte: { latest: { status: "running", startedAt: hoursAgo(1) }, lastSuccessAt: null } }, "dte")
     expect(s?.tone).toBe("warn")
   })
+
+  /** Apagada no es atrasada: no corre porque no está habilitada (revisión 2026-12-19). */
+  it("una sincronización desactivada dice «Pausada», no «Atrasada»", () => {
+    const s = signal({ dte: { latest: { status: "success", startedAt: hoursAgo(200) }, lastSuccessAt: hoursAgo(200), syncEnabled: false } }, "dte")
+    expect(s?.value).toBe("Pausada")
+    expect(s?.tone).toBe("warn")
+    expect(s?.detail).toMatch(/desactivada/)
+  })
+
+  it("desactivada y sin corridas tampoco dice «Sin corridas»", () => {
+    const s = signal({ dte: { latest: null, lastSuccessAt: null, syncEnabled: false } }, "dte")
+    expect(s?.value).toBe("Pausada")
+  })
+
+  it("encendida (o sin dato) conserva el atraso por antigüedad", () => {
+    const base = { latest: { status: "success", startedAt: hoursAgo(60) }, lastSuccessAt: hoursAgo(60) }
+    expect(signal({ dte: { ...base, syncEnabled: true } }, "dte")?.value).toBe("Atrasada")
+    expect(signal({ dte: base }, "dte")?.value).toBe("Atrasada")
+  })
+})
+
+describe("buildAdminSignals · a dónde lleva cada tile", () => {
+  it("cada señal trae su enlace con un texto que dice adónde va", () => {
+    const signals = buildAdminSignals({
+      backup:   { latest: null, lastSuccessAt: null },
+      email:    { configured: false, lastTest: null },
+      dte:      { latest: null, lastSuccessAt: null },
+      lockouts: { activeLocks: 3 },
+      infra:    { db: "connected", storage: "unreachable", disk: "ok", freePercent: 60 },
+    }, NOW)
+    for (const s of signals) {
+      expect(s.href).toMatch(/^\/admin\//)
+      expect(s.linkLabel.length).toBeGreaterThan(0)
+    }
+  })
+
+  it("sin respaldo, correo inactivo y sin volumen son críticos, no neutros", () => {
+    expect(signal({ backup: { latest: null, lastSuccessAt: null } }, "backup")?.tone).toBe("critical")
+    expect(signal({ email: { configured: false, lastTest: null } }, "email")?.tone).toBe("critical")
+    expect(signal({ infra: { db: "connected", storage: "unreachable", disk: "ok", freePercent: 60 } }, "infra")?.tone).toBe("critical")
+  })
 })
 
 describe("buildAdminSignals · bloqueos", () => {
@@ -352,6 +396,7 @@ describe("getAdminHealthFacts · sólo lee lo que la sesión ve", () => {
     vi.clearAllMocks()
     mockGetEmailDeliveryStatus.mockResolvedValue(deliveryStatus(true))
     mockGetLastDeliveryTest.mockResolvedValue(null)
+    mockReadDteStatus.mockResolvedValue({ syncEnabled: true })
     mockGetPlatformHealth.mockResolvedValue({
       status: "ok", db: "connected", storage: "writable",
       disk: { status: "ok", freePercent: 60 }, timestamp: "2026-09-12T12:00:00.000Z",
@@ -425,6 +470,14 @@ describe("getAdminHealthFacts · sólo lee lo que la sesión ve", () => {
     ])
     expect(facts.backup).toEqual({ latest: null, lastSuccessAt: null })
     expect(facts.email?.lastTest).toBeNull()
+  })
+
+  it("lee si la sincronización DTE está encendida y, si no puede, no afirma que esté apagada", async () => {
+    mockReadDteStatus.mockResolvedValueOnce({ syncEnabled: false })
+    expect((await getAdminHealthFacts([area("DTE", "/admin/dte")])).dte?.syncEnabled).toBe(false)
+
+    mockReadDteStatus.mockRejectedValueOnce(new Error("sin llavero"))
+    expect((await getAdminHealthFacts([area("DTE", "/admin/dte")])).dte?.syncEnabled).toBeUndefined()
   })
 
   /**

@@ -26,11 +26,11 @@ test("guardar en Almacenamiento conserva el shell y la página", async ({ page }
     document.getElementById("generated-docs-title")?.closest("section")?.setAttribute("data-e2e-marca", "pagina")
   })
 
-  await card.getByRole("button", { name: "Guardar", exact: true }).click()
+  await card.getByRole("button", { name: "Guardar cambios", exact: true }).click()
   await expect(page.getByText(/Archivado encendido|El archivado está apagado/).first()).toBeVisible({ timeout: 15_000 })
   // El aviso sale al volver la acción; el árbol revalidado se aplica en la
   // misma transición, que termina cuando el botón deja de estar pendiente.
-  await expect(card.getByRole("button", { name: "Guardar", exact: true })).toBeEnabled()
+  await expect(card.getByRole("button", { name: "Guardar cambios", exact: true })).toBeEnabled()
   await page.waitForLoadState("networkidle")
 
   await expect(page.locator('[data-shell-scroll][data-e2e-marca="shell"]')).toHaveCount(1)

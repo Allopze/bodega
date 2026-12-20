@@ -58,7 +58,7 @@ describe("TalanaSettingsDialog", () => {
     const token = within(dialog).getByLabelText("Token de la API")
     expect(token).toHaveValue("")
     expect(token).toHaveAttribute("type", "password")
-    expect(within(dialog).getByText(/Del servidor \(\.env\) · vacío conserva el valor actual/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Definido en el servidor · vacío conserva el valor actual/)).toBeInTheDocument()
     expect(document.body.innerHTML).not.toContain(FAKE_ENV_TOKEN)
   })
 
@@ -68,7 +68,7 @@ describe("TalanaSettingsDialog", () => {
     expect(modeRadio("Apagada")).toHaveAttribute("aria-checked", "false")
     expect(modeRadio("Simulación")).toHaveAttribute("aria-checked", "true")
     expect(modeRadio("Aplicar")).toHaveAttribute("aria-checked", "false")
-    expect(within(dialog).getByText(/Hoy: Simulación · Del servidor \(\.env\)/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Hoy: Simulación · Definido en el servidor/)).toBeInTheDocument()
     expect(hiddenMode(dialog)).toBeNull()
 
     fireEvent.click(modeRadio("Apagada"))
@@ -87,7 +87,7 @@ describe("TalanaSettingsDialog", () => {
   it("pasar a «Aplicar» pide confirmación y no guarda hasta que se confirma", async () => {
     const dialog = openDialog()
     fireEvent.click(modeRadio("Aplicar"))
-    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar cambios" }))
 
     const confirm = await screen.findByRole("dialog", { name: "¿Pasar la sincronización a «Aplicar»?" })
     expect(confirm).toHaveTextContent("altas, bajas, cargos y jefes")
@@ -103,7 +103,7 @@ describe("TalanaSettingsDialog", () => {
   it("cancelar la confirmación no guarda nada", async () => {
     const dialog = openDialog()
     fireEvent.click(modeRadio("Aplicar"))
-    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar cambios" }))
     const confirm = await screen.findByRole("dialog", { name: "¿Pasar la sincronización a «Aplicar»?" })
     fireEvent.click(within(confirm).getByRole("button", { name: "Cancelar" }))
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "¿Pasar la sincronización a «Aplicar»?" })).toBeNull())
@@ -113,7 +113,7 @@ describe("TalanaSettingsDialog", () => {
   it("guardar un modo que no es «Aplicar» no pide confirmación", async () => {
     const dialog = openDialog()
     fireEvent.click(modeRadio("Apagada"))
-    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar cambios" }))
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole("dialog", { name: "¿Pasar la sincronización a «Aplicar»?" })).toBeNull()
     expect((mocks.save.mock.calls[0]![1] as FormData).get("mode")).toBe("off")
@@ -122,7 +122,7 @@ describe("TalanaSettingsDialog", () => {
   it("si ya estaba en «Aplicar», guardar otra cosa no vuelve a pedir confirmación ni manda el modo", async () => {
     const dialog = openDialog({ ...STATUS, mode: "apply", modeSource: "system_settings", hasStoredSettings: true })
     fireEvent.change(within(dialog).getByLabelText("Token de la API"), { target: { value: "token-nuevo-falso" } })
-    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar cambios" }))
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole("dialog", { name: "¿Pasar la sincronización a «Aplicar»?" })).toBeNull()
     const formData = mocks.save.mock.calls[0]![1] as FormData
@@ -133,7 +133,7 @@ describe("TalanaSettingsDialog", () => {
   it("tras guardar bien avisa, cierra y relee la pantalla", async () => {
     const dialog = openDialog()
     fireEvent.click(modeRadio("Apagada"))
-    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar cambios" }))
     await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith("Configuración de Talana guardada."))
     expect(mocks.refresh).toHaveBeenCalled()
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Configurar la sincronización con Talana" })).toBeNull())
@@ -143,7 +143,7 @@ describe("TalanaSettingsDialog", () => {
     mocks.save.mockResolvedValue({ ok: false, message: "No se pudo guardar la configuración de Talana." })
     const dialog = openDialog()
     fireEvent.click(modeRadio("Apagada"))
-    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar cambios" }))
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("No se pudo guardar la configuración de Talana."))
     expect(screen.getByRole("dialog", { name: "Configurar la sincronización con Talana" })).toBeInTheDocument()
     expect(mocks.refresh).not.toHaveBeenCalled()
@@ -154,10 +154,10 @@ describe("TalanaSettingsDialog", () => {
     expect(within(dialog).getByRole("alert")).toHaveTextContent("No hay llavero de cifrado en el servidor")
     expect(within(dialog).getByRole("alert")).toHaveTextContent("El modo de sincronización sí se puede guardar")
     expect(within(dialog).getByLabelText("Token de la API")).toBeDisabled()
-    expect(within(dialog).getByRole("button", { name: "Guardar" })).toBeEnabled()
+    expect(within(dialog).getByRole("button", { name: "Guardar cambios" })).toBeEnabled()
 
     fireEvent.click(modeRadio("Apagada"))
-    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar cambios" }))
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1))
     const formData = mocks.save.mock.calls[0]![1] as FormData
     expect(formData.get("mode")).toBe("off")

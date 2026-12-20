@@ -38,6 +38,8 @@ function renderView(overrides: Partial<TalanaViewProps> = {}, search = "") {
       selectedRun={{ id: "run-2", startedAt: "2026-11-08T09:30:00.000Z", mode: "simulate", isLatest: true }}
       hasSyncedData
       canViewWorkers
+      syncEnabled
+      canConfigure
       {...overrides}
     />,
   )
@@ -52,7 +54,7 @@ describe("TalanaView — pestañas", () => {
     renderView()
 
     expect(screen.getByRole("tab", { name: /Diferencias/ })).toHaveTextContent(/Diferencias\s*2/)
-    expect(screen.getByRole("tab", { name: /Cambios de la corrida/ })).toHaveTextContent(/Cambios de la corrida\s*3/)
+    expect(screen.getByRole("tab", { name: /^Cambios/ })).toHaveTextContent(/Cambios\s*3/)
     expect(screen.getByRole("tab", { name: /Corridas/ })).toHaveTextContent(/Corridas\s*2/)
     expect(table().getByText("Ana Pérez")).toBeTruthy()
   })
@@ -60,7 +62,7 @@ describe("TalanaView — pestañas", () => {
   it("cambiar de pestaña escribe ?vista= con router.replace y sin saltar el scroll", () => {
     renderView()
 
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /Cambios de la corrida/ }))
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /^Cambios/ }))
     expect(nav.replace).toHaveBeenLastCalledWith("/admin/talana?vista=cambios", { scroll: false })
 
     fireEvent.mouseDown(screen.getByRole("tab", { name: /Corridas/ }))
@@ -159,7 +161,22 @@ describe("TalanaView — cambios de la corrida", () => {
     renderView({ changes: [], runs: [], selectedRun: null, hasSyncedData: false }, "vista=cambios")
 
     expect(screen.getByText("Todavía no hay corridas")).toBeTruthy()
-    expect(screen.getByRole("link", { name: "Ver trabajadores" })).toBeTruthy()
+    // Una sola salida en los tres vacíos: el enlace vive en «Diferencias», no en cada pestaña.
+    expect(screen.queryByRole("link", { name: "Ver trabajadores" })).toBeNull()
+  })
+
+  it("con la sincronización apagada el vacío no promete una corrida a las 06:30", () => {
+    renderView({ differences: [], hasSyncedData: false, syncEnabled: false })
+
+    expect(screen.getByText(/La sincronización con Talana está apagada/)).toBeTruthy()
+    expect(screen.getByText(/Actívala con el botón «Configurar»/)).toBeTruthy()
+    expect(screen.queryByText(/todos los días a las 06:30/)).toBeNull()
+  })
+
+  it("apagada y sin permiso para configurar, manda a un administrador", () => {
+    renderView({ differences: [], hasSyncedData: false, syncEnabled: false, canConfigure: false })
+
+    expect(screen.getByText(/Pídele a un administrador que la active/)).toBeTruthy()
   })
 })
 
@@ -186,11 +203,11 @@ describe("TalanaView — corridas", () => {
     expect(nav.replace).toHaveBeenLastCalledWith("/admin/talana?vista=cambios&corrida=run-2", { scroll: false })
   })
 
-  it("sin corridas explica el horario y enlaza a Trabajadores", () => {
+  it("sin corridas lo dice sin repetir la salida de «Diferencias»", () => {
     renderView({ runs: [], selectedRun: null, changes: [] }, "vista=corridas")
 
     expect(screen.getByText("Sin corridas registradas")).toBeTruthy()
-    expect(screen.getByText(/todos los días a las 06:30/)).toBeTruthy()
-    expect(screen.getByRole("link", { name: "Ver trabajadores" })).toBeTruthy()
+    expect(screen.getByText(/Cada corrida diaria quedará registrada aquí/)).toBeTruthy()
+    expect(screen.queryByRole("link", { name: "Ver trabajadores" })).toBeNull()
   })
 })

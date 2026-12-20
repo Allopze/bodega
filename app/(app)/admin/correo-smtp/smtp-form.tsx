@@ -82,6 +82,11 @@ const SECONDARY_OPTIONS = [...PROVIDER_OPTIONS, { value: "none", label: "Ninguno
 
 const CARD_CLASS = "rounded-(--radius-2xl) bg-(--color-surface) shadow-(--shadow-card) p-6"
 
+/** Para quien administra, el `.env` es «el servidor»: la sigla no se muestra. */
+function sourceLabel(source: SettingSource): string {
+  return source === "environment" ? "Definido en el servidor" : SETTING_SOURCE_LABELS[source]
+}
+
 function roleOf(status: EmailDeliveryStatus, provider: EmailProviderId): ProviderRole {
   if (status.route[0] === provider) return "primary"
   if (status.route[1] === provider) return "secondary"
@@ -99,7 +104,7 @@ function describeRoute(status: EmailDeliveryStatus): string {
 
 /** El orden no es un secreto: sin valor guardado ni `.env` rige el defecto, y se dice así. */
 function routingSourceLabel(source: SettingSource): string {
-  return source === "missing" ? "Valor por defecto" : SETTING_SOURCE_LABELS[source]
+  return source === "missing" ? "Valor por defecto" : sourceLabel(source)
 }
 
 export function CorreoForms({ status, initialEmailsEnabled, lastTest, providerTests }: CorreoFormsProps) {
@@ -114,6 +119,13 @@ export function CorreoForms({ status, initialEmailsEnabled, lastTest, providerTe
   return (
     <div className="space-y-6">
       <DeliveryStatusBanner status={status} emailsEnabled={initialEmailsEnabled} lastTest={bannerTest} />
+
+      {/* Un solo aviso de llavero para toda la pantalla (antes repetido en cada proveedor). */}
+      {!status.canStoreSecrets && (
+        <SettingsKeyringCallout>
+          Mientras tanto el correo sigue usando la clave del servidor y la prueba de envío funciona igual.
+        </SettingsKeyringCallout>
+      )}
 
       <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
         <EmailsEnabledForm initialEmailsEnabled={initialEmailsEnabled} />
@@ -185,11 +197,6 @@ function DeliveryStatusBanner({
       <h2 className="font-semibold">{banner.title}</h2>
       <p className="mt-1 text-sm">{banner.description}</p>
       <p className="mt-2 text-sm font-medium">Ruta: {describeRoute(status)}</p>
-      {lastTest && (
-        <p className="mt-1 text-xs opacity-90">
-          Última prueba{testedBy ? ` (${testedBy})` : ""}: {formatDateTime(lastTest.attemptedAt)}
-        </p>
-      )}
     </section>
   )
 }
@@ -229,7 +236,7 @@ function EmailsEnabledForm({ initialEmailsEnabled }: { initialEmailsEnabled: boo
   }
 
   return (
-    <form ref={formRef} action={formAction} onSubmit={requestConfirmation}>
+    <form ref={formRef} action={formAction} onSubmit={requestConfirmation} noValidate>
       <div className={CARD_CLASS}>
         <div className="mb-4">
           <h2 className="text-h2 text-(--color-text)">Envío de correos</h2>
@@ -253,7 +260,7 @@ function EmailsEnabledForm({ initialEmailsEnabled }: { initialEmailsEnabled: boo
         </p>
 
         <div className="mt-5 flex justify-end">
-          <SubmitButton label="Guardar" loadingLabel="Guardando..." variant="primary" done={justSucceeded} />
+          <SubmitButton label="Guardar cambios" loadingLabel="Guardando..." variant="primary" done={justSucceeded} />
         </div>
       </div>
       <ConfirmDialog
@@ -297,7 +304,7 @@ function RoutingCard({ status }: { status: EmailDeliveryStatus }) {
         </p>
       </div>
 
-      <form action={formAction} className="space-y-4">
+      <form action={formAction} noValidate className="space-y-4">
         {/* Con otro orden guardado el formulario se monta de nuevo: los selectores parten del valor vigente. */}
         <RoutingFields key={`${status.primary}|${status.secondary}`} status={status} fieldError={fieldError} />
 
@@ -306,11 +313,11 @@ function RoutingCard({ status }: { status: EmailDeliveryStatus }) {
             <RestoreSettingsButton
               action={restoreEmailRoutingAction}
               title="¿Restaurar el orden del servidor?"
-              description="Se borra la ruta guardada en la plataforma y el envío vuelve al orden del servidor (.env). Si el servidor no define uno, rige Brevo → Resend."
+              description="Se borra la ruta guardada en la plataforma y el envío vuelve al orden del servidor. Si el servidor no define uno, rige Brevo → Resend."
               successFallback="Orden del servidor restaurado"
             />
           )}
-          <SubmitButton label="Guardar ruta" loadingLabel="Guardando..." variant="primary" done={justSucceeded} />
+          <SubmitButton label="Guardar cambios" loadingLabel="Guardando..." variant="primary" done={justSucceeded} />
         </div>
       </form>
     </section>
@@ -455,7 +462,7 @@ function ProviderCard({
         </div>
         <p className="mt-1 text-sm text-(--color-text-muted)">
           {ROLE_DESCRIPTIONS[role]} La clave de API se guarda en la plataforma; si no hay
-          una guardada, se usa la del servidor (.env).
+          una guardada, se usa la del servidor.
         </p>
       </div>
 
@@ -464,19 +471,14 @@ function ProviderCard({
           <span className={`font-medium ${state.className}`}>{state.text}</span>
         </Row>
 
-        <Row label="Origen de la clave">
-          <span className="text-(--color-text-muted)">
-            {SETTING_SOURCE_LABELS[providerStatus.source]}
-          </span>
-        </Row>
-
-        <Row label="Remitente (From)">
+        <Row label="Remitente">
           <code className="font-mono text-xs text-(--color-text-muted)">{from}</code>
         </Row>
 
         <Row label="Última prueba">
           <LastTestSummary lastTest={lastTest} />
         </Row>
+        {/* El origen de la clave ya lo dice la ayuda del campo «Clave API» de abajo: no se repite aquí. */}
       </dl>
 
       {!providerStatus.configured && role !== "off" && (
@@ -486,13 +488,6 @@ function ProviderCard({
       )}
 
       <div className="mt-6 border-t border-(--color-border) pt-5">
-        {!canStoreSecrets && (
-          <div className="mb-4">
-            <SettingsKeyringCallout>
-              Mientras tanto el correo sigue usando la clave del servidor y la prueba de envío funciona igual.
-            </SettingsKeyringCallout>
-          </div>
-        )}
         <ApiKeyForm
           provider={provider}
           providerStatus={providerStatus}
@@ -521,7 +516,7 @@ function ProviderCard({
   )
 }
 
-/** Estado de la clave y de la última prueba de ese proveedor, dicho de un vistazo. */
+/** Estado de la clave y de la última prueba de ese proveedor, dicho una sola vez. */
 function providerState(configured: boolean, lastTest: LastDeliveryTest | null): { text: string; className: string } {
   if (!configured) return { text: "No configurado", className: "text-[var(--color-danger-ink)]" }
   if (!lastTest) return { text: "Configurado; requiere prueba", className: "text-[var(--color-warning-ink)]" }
@@ -534,13 +529,7 @@ function LastTestSummary({ lastTest }: { lastTest: LastDeliveryTest | null }) {
   if (!lastTest) return <span className="text-(--color-text-muted)">Sin pruebas todavía</span>
   return (
     <span className="flex flex-col gap-0.5">
-      <span>
-        {formatDateTime(lastTest.attemptedAt)}
-        {" · "}
-        <span className={lastTest.ok ? "text-[var(--color-success-ink)]" : "text-[var(--color-danger-ink)]"}>
-          {lastTest.ok ? "Aceptada por el proveedor" : "Falló"}
-        </span>
-      </span>
+      <span>{formatDateTime(lastTest.attemptedAt)}</span>
       {lastTest.recipient && (
         <span className="text-xs text-(--color-text-muted)">Enviada a {lastTest.recipient}</span>
       )}
@@ -577,7 +566,7 @@ function ApiKeyForm({
   }, [state])
 
   return (
-    <form action={formAction} className="space-y-4">
+    <form action={formAction} noValidate className="space-y-4">
       <SecretSettingField
         id={`${provider}-api-key`}
         name="apiKey"
@@ -594,18 +583,23 @@ function ApiKeyForm({
           <RestoreSettingsButton
             action={RESTORE_PROVIDER_ACTIONS[provider]}
             title="¿Restaurar la configuración del servidor?"
-            description={`Se borra la clave de ${label} guardada en la plataforma y el correo vuelve a usar la del servidor (.env). Si el servidor no tiene ninguna, ${label} no enviará nada hasta guardar una nueva.`}
+            description={`Se borra la clave de ${label} guardada en la plataforma y el correo vuelve a usar la del servidor. Si el servidor no tiene ninguna, ${label} no enviará nada hasta guardar una nueva.`}
             successFallback="Configuración del servidor restaurada"
           />
         )}
         <SubmitButton
-          label="Guardar clave"
+          label="Guardar cambios"
           loadingLabel="Guardando..."
           variant="primary"
           disabled={!canStoreSecrets}
           done={justSucceeded}
         />
       </div>
+      {!canStoreSecrets && (
+        <p className="text-right text-xs text-[var(--color-danger-ink)]">
+          No se puede guardar mientras falte el llavero de cifrado del servidor.
+        </p>
+      )}
     </form>
   )
 }

@@ -68,3 +68,28 @@ describe("SequenceList — aviso del rechazo", () => {
     await waitFor(() => expect(screen.queryByRole("heading", { name: /Corregir folio/ })).toBeNull())
   })
 })
+
+describe("SequenceList — qué documento numera cada serie", () => {
+  it("muestra el nombre del documento junto al prefijo y ya no la fecha de actualización vacía", () => {
+    renderList()
+    expect(screen.getAllByText("Orden de compra").length).toBeGreaterThan(0)
+    expect(screen.queryByText("Última actualización")).toBeNull()
+  })
+
+  it("«Corregir» es un botón normal con nombre propio por serie", () => {
+    renderList()
+    expect(screen.getAllByRole("button", { name: "Corregir OC-2026-0012" }).length).toBeGreaterThan(0)
+  })
+
+  it("un error del servidor por campo se pinta bajo ese campo", async () => {
+    correctCodeSequenceAction.mockResolvedValue({
+      ok: false,
+      message: "Revisa los campos marcados.",
+      fieldErrors: { nextValue: ["El próximo folio debe ser un número entero mayor o igual a 1."] },
+    })
+    renderList()
+    fireEvent.click(screen.getAllByRole("button", { name: /^Corregir OC-2026/ })[0]!)
+    await submitCorrection("OC-2026")
+    expect(await screen.findByText("El próximo folio debe ser un número entero mayor o igual a 1.")).toBeInTheDocument()
+  })
+})

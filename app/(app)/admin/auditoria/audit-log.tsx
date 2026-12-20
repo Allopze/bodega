@@ -9,6 +9,7 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { ClearableDatePicker } from "@/components/ui/clearable-date-picker"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { TableRow, TableCell } from "@/components/ui/table"
 import { formatDateTime } from "@/lib/utils"
@@ -42,11 +43,11 @@ export interface AuditFilters {
 }
 
 const COLUMNS = [
-  { key: "createdAt",  label: "Fecha/hora",  sortable: true  },
+  { key: "createdAt",  label: "Fecha y hora", sortable: true  },
   { key: "userEmail",  label: "Usuario",     sortable: true  },
   { key: "action",     label: "Acción",      sortable: true, width: "w-36" },
   { key: "entityType", label: "Entidad",     sortable: true, width: "w-40" },
-  { key: "entityCode", label: "Código/ID",   sortable: true  },
+  { key: "entityCode", label: "Código o ID", sortable: true  },
   { key: "reason",     label: "Motivo",      sortable: false },
 ]
 
@@ -69,6 +70,10 @@ function FilterBar({
   const typeOptions = filters.tipo && !entityTypes.some((option) => option.value === filters.tipo)
     ? [...entityTypes, { value: filters.tipo, label: filters.tipo }]
     : entityTypes
+  // Control de fecha de la plataforma (no el `<input type="date">` nativo, que pinta «mm/dd/yyyy»
+  // según el idioma del navegador). Va controlado: el selector escribe su valor en un campo oculto.
+  const [desde, setDesde] = React.useState(filters.desde)
+  const [hasta, setHasta] = React.useState(filters.hasta)
   function apply(form: FormData) {
     const params = new URLSearchParams()
     for (const key of ["entidad", "tipo", "usuario", "desde", "hasta"] as const) {
@@ -80,6 +85,7 @@ function FilterBar({
   }
   return (
     <form
+      noValidate
       className="mb-4 grid grid-cols-1 gap-3 rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 sm:grid-cols-2 lg:grid-cols-5"
       onSubmit={(event) => { event.preventDefault(); apply(new FormData(event.currentTarget)) }}
     >
@@ -100,16 +106,16 @@ function FilterBar({
         </Select>
       </Field>
       <Field label="Desde" htmlFor="audit-desde">
-        <Input id="audit-desde" name="desde" type="date" defaultValue={filters.desde} />
+        <ClearableDatePicker id="audit-desde" name="desde" value={desde} onChange={setDesde} max={hasta || undefined} placeholder="Elige una fecha" ariaLabel="Desde" />
       </Field>
       <Field label="Hasta" htmlFor="audit-hasta">
-        <Input id="audit-hasta" name="hasta" type="date" defaultValue={filters.hasta} />
+        <ClearableDatePicker id="audit-hasta" name="hasta" value={hasta} onChange={setHasta} min={desde || undefined} placeholder="Elige una fecha" ariaLabel="Hasta" />
       </Field>
-      <div className="flex items-end gap-2">
-        <Button type="submit" variant="secondary">Filtrar</Button>
+      <div className="flex items-start gap-2 sm:items-end">
+        <Button type="submit" variant="primary">Filtrar</Button>
         <Button
           type="button"
-          variant="ghost"
+          variant="secondary"
           onClick={() => {
             onClear()
             router.replace("/admin/auditoria", { scroll: false })
@@ -160,7 +166,6 @@ export function AuditLog({
         searchKeys={["userEmail", "entityType", "entityCode", "entityId", "action"]}
         // Igual que el tamaño de página del servidor: un paginador, no dos.
         pageSize={50}
-
         emptyTitle="Sin entradas de auditoría"
         emptyDescription="Las acciones del sistema aparecerán aquí."
         renderMobileCard={(e) => (
@@ -168,7 +173,7 @@ export function AuditLog({
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <MetaBadge meta={{ label: auditActionLabel(e.action), variant: auditActionVariant(e.action) }} />
-                <p className="mt-1 text-xs text-[var(--color-text-muted)]" title={e.entityType}>
+                <p className="mt-1 text-xs text-[var(--color-text-muted)]">
                   {auditEntityLabel(e.entityType)}
                 </p>
               </div>
@@ -183,9 +188,9 @@ export function AuditLog({
                 <dd className="text-[var(--color-text-muted)] truncate">{e.userEmail ?? "Sistema"}</dd>
               </div>
               <div className="text-right">
-                <dt className="text-[var(--color-text-subtle)]">Código/ID</dt>
-                <dd className="font-mono text-[var(--color-text-muted)] truncate">
-                  {e.entityCode ?? e.entityId.slice(0, 8) + "…"}
+                <dt className="text-[var(--color-text-subtle)]">Código o ID</dt>
+                <dd className="break-all font-mono text-[var(--color-text-muted)]">
+                  {e.entityCode ?? e.entityId}
                 </dd>
               </div>
             </dl>
@@ -200,25 +205,26 @@ export function AuditLog({
         )}
         renderRow={(e) => (
           <TableRow key={e.id}>
-            <TableCell className="text-xs font-mono text-[var(--color-text-muted)] whitespace-nowrap">
+            <TableCell className="align-top text-xs font-mono text-[var(--color-text-muted)] whitespace-nowrap">
               {formatDateTime(e.createdAt)}
             </TableCell>
-            <TableCell className="text-xs text-[var(--color-text-muted)]">
+            <TableCell className="align-top text-xs text-[var(--color-text-muted)]">
               {e.userEmail ?? <span className="text-[var(--color-text-subtle)]">Sistema</span>}
             </TableCell>
-            <TableCell>
+            <TableCell className="align-top">
               <MetaBadge meta={{ label: auditActionLabel(e.action), variant: auditActionVariant(e.action) }} />
             </TableCell>
-            <TableCell className="text-xs text-[var(--color-text-muted)]" title={e.entityType}>
+            <TableCell className="align-top text-xs text-[var(--color-text-muted)]">
               {auditEntityLabel(e.entityType)}
             </TableCell>
-            <TableCell>
+            <TableCell className="align-top">
+              {/* El identificador completo, que se parte si hace falta: cortado a 8 caracteres no servía para buscarlo. */}
               {e.entityCode
                 ? <span className="font-mono text-xs">{e.entityCode}</span>
-                : <span className="text-xs font-mono text-[var(--color-text-subtle)] truncate max-w-[8rem] inline-block">{e.entityId.slice(0, 8)}…</span>
+                : <span className="break-all font-mono text-xs text-[var(--color-text-subtle)]">{e.entityId}</span>
               }
             </TableCell>
-            <TableCell className="text-xs text-[var(--color-text-muted)] max-w-xs">
+            <TableCell className="align-top text-xs text-[var(--color-text-muted)] max-w-xs">
               <span className="line-clamp-1" title={e.reason ?? undefined}>{e.reason ?? "—"}</span>
               <ChangeDetails row={e} />
             </TableCell>

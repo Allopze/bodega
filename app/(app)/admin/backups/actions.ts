@@ -91,8 +91,7 @@ export async function triggerManualBackupAction(): Promise<BackupActionResult> {
       return {
         ok: false,
         message:
-          "Script de backup no encontrado. Verifica que los scripts estén desplegados " +
-          "o configura BACKUP_SCRIPTS_PATH en el entorno.",
+          "No se encontró el programa de respaldo en el servidor. Pide a TI que revise que esté instalado.",
       }
     }
 
@@ -261,7 +260,7 @@ export async function updateBackupConfigAction(
   try {
     session = await requirePermission("admin:backups")
   } catch {
-    return { ok: false, message: "No tiene permisos para cambiar la configuración de respaldos." }
+    return { ok: false, message: "No tienes permisos para cambiar la configuración de respaldos." }
   }
   const parsed = backupConfigInputSchema.safeParse(input)
   if (!parsed.success) {
@@ -326,7 +325,7 @@ export async function probeCloudreveBackupAction(): Promise<{ ok: boolean; messa
   try {
     await requirePermission("admin:backups")
   } catch {
-    return { ok: false, message: "No tiene permisos para probar la conexión." }
+    return { ok: false, message: "No tienes permisos para probar la conexión." }
   }
   try {
     const config = await getBackupConfig()

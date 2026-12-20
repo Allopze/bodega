@@ -7,7 +7,7 @@ import { getEmailsEnabled } from "@/lib/services/system-settings"
 import { getEmailDeliveryStatus, getLastDeliveryTest } from "@/lib/services/smtp-settings"
 import { CorreoForms } from "./smtp-form"
 
-export const metadata: Metadata = { title: "Configuración de correo" }
+export const metadata: Metadata = { title: "Correo" }
 
 export default async function CorreoSmtpPage() {
   try {
@@ -27,7 +27,7 @@ export default async function CorreoSmtpPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Configuración de correo"
+        title="Correo"
         description="Proveedores de envío (Brevo y Resend), su orden y la configuración global de notificaciones."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },

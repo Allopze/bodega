@@ -29,7 +29,7 @@ function providerSettingsErrorMessage(provider: EmailProviderId, error: unknown,
   if (error instanceof EncryptedSettingsError) {
     switch (error.code) {
       case "SETTINGS_KEYRING_REQUIRED":
-        return `No hay llavero de cifrado activo en el servidor (DTE_SETTINGS_KEYRING): no se guardan claves en texto plano. Mientras tanto se sigue usando la clave de ${EMAIL_PROVIDER_LABELS[provider]} del servidor (.env).`
+        return `No hay llavero de cifrado activo en el servidor: no se guardan claves en texto plano. Mientras tanto se sigue usando la clave de ${EMAIL_PROVIDER_LABELS[provider]} del servidor.`
       case "SETTINGS_FIELD_CONFLICT":
         return "Escribe una clave nueva o marca «Borrar», no ambas cosas a la vez."
     }
@@ -82,7 +82,7 @@ async function saveProviderApiKey(
     return {
       ok: true,
       message: clearApiKey
-        ? `Clave de ${label} borrada; se usa la del servidor (.env) si existe`
+        ? `Clave de ${label} borrada; se usa la del servidor si existe`
         : `Clave de ${label} guardada`,
     }
   } catch (error) {
@@ -111,7 +111,7 @@ async function restoreProviderSettings(
   revalidatePath(REVALIDATE)
   return {
     ok: true,
-    message: `Se restauró la configuración del servidor: ${EMAIL_PROVIDER_LABELS[provider]} usa la clave del .env, si existe`,
+    message: `Se restauró la configuración del servidor: ${EMAIL_PROVIDER_LABELS[provider]} usa la clave del servidor, si existe`,
   }
 }
 
@@ -217,7 +217,7 @@ export async function restoreEmailRoutingAction(): Promise<{ ok: boolean; messag
   }
 
   revalidatePath(REVALIDATE)
-  return { ok: true, message: "Se restauró el orden del servidor: el envío usa el del .env o, sin él, Brevo → Resend" }
+  return { ok: true, message: "Se restauró el orden del servidor: el envío usa el que define el servidor o, sin él, Brevo → Resend" }
 }
 
 export async function setEmailsEnabledAction(

@@ -49,9 +49,9 @@ function parseBackend(formData: FormData): SstBackendSetting | undefined {
 function settingsErrorMessage(code: CloudreveSettingsError["code"]): string {
   switch (code) {
     case "CLOUDREVE_KEYRING_REQUIRED":
-      return "No hay keyring de cifrado activo en el servidor (DTE_SETTINGS_KEYRING): no se guardan credenciales en texto plano."
+      return "Falta el cifrado de credenciales en el servidor: no se guardan credenciales en texto plano. Pide a TI que lo configure."
     case "CLOUDREVE_CREDENTIALS_REQUIRED":
-      return "Para activar el backend Cloudreve hacen falta URL, usuario y contraseña. Complételos en este mismo formulario y guarde una sola vez."
+      return "Para activar Cloudreve hacen falta la URL, el usuario y la contraseña. Complétalos en este mismo formulario y guarda una sola vez."
   }
 }
 
@@ -67,12 +67,12 @@ export async function saveCloudreveStorageAction(
   try {
     session = await requirePermission("admin:storage")
   } catch {
-    return { ok: false, message: "No tiene permisos para configurar el almacenamiento." }
+    return { ok: false, message: "No tienes permisos para configurar el almacenamiento." }
   }
 
   const backend = parseBackend(formData)
   if (formData.get("backend") !== null && backend === undefined) {
-    return { ok: false, message: "Backend de almacenamiento inválido." }
+    return { ok: false, message: "El lugar de almacenamiento elegido no es válido." }
   }
 
   // Vacío sin checkbox = conservar lo guardado (contrato de los campos que no
@@ -118,7 +118,7 @@ export async function testCloudreveConnectionAction(): Promise<{ ok: boolean; me
   try {
     await requirePermission("admin:storage")
   } catch {
-    return { ok: false, message: "No tiene permisos para probar la conexión." }
+    return { ok: false, message: "No tienes permisos para probar la conexión." }
   }
 
   // Fuera del try de permisos: un fallo del probe no puede reportarse como
@@ -137,7 +137,7 @@ export async function clearCloudreveStorageAction(): Promise<{ ok: boolean; mess
   try {
     session = await requirePermission("admin:storage")
   } catch {
-    return { ok: false, message: "No tiene permisos para configurar el almacenamiento." }
+    return { ok: false, message: "No tienes permisos para configurar el almacenamiento." }
   }
 
   try {
@@ -155,11 +155,11 @@ export async function clearCloudreveStorageAction(): Promise<{ ok: boolean; mess
   return readEnvSstBackend() === "cloudreve"
     ? {
         ok: true,
-        message: "Configuración de Cloudreve eliminada. Atención: el servidor tiene SST_STORAGE_BACKEND=cloudreve, así que la biblioteca SST sigue apuntando a Cloudreve y ahora sin credenciales guardadas.",
+        message: "Configuración de Cloudreve eliminada. Atención: el servidor está configurado para usar Cloudreve, así que la biblioteca SST sigue apuntando a Cloudreve y ahora sin credenciales guardadas.",
       }
     : {
         ok: true,
-        message: "Configuración de Cloudreve eliminada; el almacenamiento vuelve al filesystem local.",
+        message: "Configuración de Cloudreve eliminada; los archivos vuelven a guardarse en el disco del servidor.",
       }
 }
 
@@ -183,7 +183,7 @@ export async function saveGeneratedArchiveSettingsAction(
   try {
     session = await requirePermission("admin:storage")
   } catch {
-    return { ok: false, message: "No tiene permisos para configurar el almacenamiento." }
+    return { ok: false, message: "No tienes permisos para configurar el almacenamiento." }
   }
   const layout = parseGeneratedArchiveLayout(formText(formData, "layout"))
   if (!layout) return { ok: false, message: "Orden de carpetas inválido." }
@@ -212,19 +212,19 @@ export async function testGeneratedArchiveFolderAction(): Promise<{ ok: boolean;
   try {
     await requirePermission("admin:storage")
   } catch {
-    return { ok: false, message: "No tiene permisos para probar la conexión." }
+    return { ok: false, message: "No tienes permisos para probar la conexión." }
   }
   try {
     const settings = await readGeneratedArchiveSettings()
-    if (settings.basePathInvalid) return { ok: false, message: "La carpeta guardada no es válida: corríjala y guarde." }
+    if (settings.basePathInvalid) return { ok: false, message: "La carpeta guardada no es válida: corrígela y guarda." }
     const probe = await probeCloudreveFolderKey(settings.basePath)
     const folder = `«${settings.basePath}»`
     switch (probe) {
       case "exists": return { ok: true, message: `Conexión verificada: la carpeta ${folder} existe.` }
       case "missing": return { ok: true, message: `Credenciales y URL correctas. La carpeta ${folder} se creará con el primer documento.` }
-      case "auth": return { ok: false, message: "Cloudreve rechazó las credenciales: revíselas en la conexión de arriba." }
-      case "unreachable": return { ok: false, message: "No se pudo conectar con Cloudreve: revise la URL y que el servidor sea alcanzable." }
-      case "not_configured": return { ok: false, message: "Faltan credenciales de Cloudreve: configúrelas arriba." }
+      case "auth": return { ok: false, message: "Cloudreve rechazó las credenciales: revísalas en la conexión de arriba." }
+      case "unreachable": return { ok: false, message: "No se pudo conectar con Cloudreve: revisa la URL y que el servidor responda." }
+      case "not_configured": return { ok: false, message: "Faltan las credenciales de Cloudreve: configúralas arriba." }
       default: return { ok: false, message: "Cloudreve respondió con un error al verificar la carpeta." }
     }
   } catch (error) {
@@ -242,7 +242,7 @@ export async function retryGeneratedDocumentAction(id: string): Promise<{ ok: bo
   try {
     session = await requirePermission("admin:storage")
   } catch {
-    return { ok: false, message: "No tiene permisos para reintentar el archivado." }
+    return { ok: false, message: "No tienes permisos para reintentar el archivado." }
   }
   if (typeof id !== "string" || !id) return { ok: false, message: "Documento no indicado." }
   try {
@@ -256,7 +256,7 @@ export async function retryGeneratedDocumentAction(id: string): Promise<{ ok: bo
     if (summary.disabled) return { ok: false, message: "El archivado está apagado." }
     if (summary.uploaded > 0) return { ok: true, message: "Documento subido a Cloudreve." }
     if (summary.superseded > 0) return { ok: true, message: "El documento cambió después de este hito: la copia vigente es la del hito posterior." }
-    if (summary.processed === 0) return { ok: false, message: "El documento se está procesando en este momento. Vuelva a mirar en unos minutos." }
+    if (summary.processed === 0) return { ok: false, message: "El documento se está procesando en este momento. Vuelve a mirar en unos minutos." }
     return { ok: false, message: "No se pudo archivar. El motivo quedó en la lista." }
   } catch (error) {
     if (error instanceof GeneratedArchiveRetryError) return { ok: false, message: error.message }

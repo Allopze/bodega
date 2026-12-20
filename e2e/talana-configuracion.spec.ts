@@ -36,7 +36,7 @@ test.describe("Talana — configuración desde la plataforma", () => {
 
     // Pasar a «Aplicar» pide confirmación; cancelarla no guarda nada.
     await dialog.getByRole("radio", { name: /^Aplicar/ }).click()
-    await dialog.getByRole("button", { name: "Guardar", exact: true }).click()
+    await dialog.getByRole("button", { name: "Guardar cambios", exact: true }).click()
     const confirmApply = page.getByRole("alertdialog", { name: "¿Pasar la sincronización a «Aplicar»?" })
       .or(page.getByRole("dialog", { name: "¿Pasar la sincronización a «Aplicar»?" }))
     await expect(confirmApply).toBeVisible()
@@ -45,7 +45,7 @@ test.describe("Talana — configuración desde la plataforma", () => {
 
     // Simulación no pide confirmación y queda guardada en la plataforma.
     await dialog.getByRole("radio", { name: /^Simulación/ }).click()
-    await dialog.getByRole("button", { name: "Guardar", exact: true }).click()
+    await dialog.getByRole("button", { name: "Guardar cambios", exact: true }).click()
     await expect(dialog).toBeHidden({ timeout: 30_000 })
 
     const reopened = await openSettings(page)

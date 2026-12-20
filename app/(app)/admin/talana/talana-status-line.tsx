@@ -14,6 +14,13 @@ import { RUN_MODE_LABELS, runStatusMeta } from "./talana-labels"
 export function TalanaStatusLine({ overview, differencesCount }: { overview: TalanaOverview; differencesCount: number }) {
   const { lastRun, lastGoodSyncAt, activeContracts, currentAbsences } = overview
 
+  // Sin corridas ni descarga, dos fragmentos sueltos («Sin corridas todavía», «Sin datos descargados») decían lo mismo.
+  if (!lastRun && !lastGoodSyncAt) {
+    return (
+      <p className="mb-4 text-sm text-[var(--color-text-muted)]">Todavía no hay corridas ni datos descargados de Talana.</p>
+    )
+  }
+
   return (
     <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-[var(--color-text-muted)]">
       <span className="inline-flex flex-wrap items-center gap-2">
@@ -38,9 +45,9 @@ export function TalanaStatusLine({ overview, differencesCount }: { overview: Tal
           <StatusFigure value={differencesCount} label={differencesCount === 1 ? "diferencia" : "diferencias"} />
         </>
       )}
-      <span className="text-[var(--color-text-subtle)]">
-        {lastGoodSyncAt ? `Datos al ${formatDateTime(lastGoodSyncAt)}` : "Sin datos descargados de Talana"}
-      </span>
+      {lastGoodSyncAt && (
+        <span className="text-[var(--color-text-subtle)]">Datos al {formatDateTime(lastGoodSyncAt)}</span>
+      )}
     </div>
   )
 }

@@ -165,7 +165,8 @@ describe("CorreoForms: estado general y ruta", () => {
     renderForms({ lastTest, providerTests: { brevo: lastTest } })
     expect(screen.getByText("Entrega confirmada")).toBeInTheDocument()
     expect(screen.getByText(/Brevo aceptó el último correo de prueba a admin@x\.cl/)).toBeInTheDocument()
-    expect(screen.getByText(/Última prueba \(Brevo\):/)).toBeInTheDocument()
+    // La fecha de la prueba vive en la tarjeta del proveedor: el aviso general no la repite.
+    expect(screen.queryByText(/Última prueba \(Brevo\):/)).not.toBeInTheDocument()
     expect(screen.queryByText("Configurado: prueba de envío pendiente")).not.toBeInTheDocument()
   })
 
@@ -245,14 +246,14 @@ describe("CorreoForms: ruta de envío", () => {
     fireEvent.click(screen.getByRole("option", { name: "Resend" }))
     fireEvent.click(screen.getByRole("combobox", { name: "Respaldo automático" }))
     fireEvent.click(screen.getByRole("option", { name: "Brevo" }))
-    fireEvent.click(within(card("Ruta de envío")).getByRole("button", { name: "Guardar ruta" }))
+    fireEvent.click(within(card("Ruta de envío")).getByRole("button", { name: "Guardar cambios" }))
 
     await waitFor(() => expect(mockSaveEmailRoutingAction).toHaveBeenCalledOnce())
     const formData = mockSaveEmailRoutingAction.mock.calls[0]![1] as FormData
     expect(formData.get("primary")).toBe("resend")
     expect(formData.get("secondary")).toBe("brevo")
     // La persona se queda en la página: el éxito lo dice el check de «Guardar ruta», no un toast.
-    await waitFor(() => expect(within(card("Ruta de envío")).getByRole("button", { name: "Guardar ruta" })).toHaveAttribute("data-done", "true"))
+    await waitFor(() => expect(within(card("Ruta de envío")).getByRole("button", { name: "Guardar cambios" })).toHaveAttribute("data-done", "true"))
     expect(toast.success).not.toHaveBeenCalled()
   })
 
@@ -264,7 +265,7 @@ describe("CorreoForms: ruta de envío", () => {
     })
     renderForms()
 
-    fireEvent.click(within(card("Ruta de envío")).getByRole("button", { name: "Guardar ruta" }))
+    fireEvent.click(within(card("Ruta de envío")).getByRole("button", { name: "Guardar cambios" }))
 
     expect(await screen.findByText("Elige Brevo o Resend como proveedor principal.")).toBeInTheDocument()
     expect(toast.error).not.toHaveBeenCalled()
@@ -290,7 +291,7 @@ describe("CorreoForms: ruta de envío", () => {
 
   it("la ruta se guarda aunque el servidor no tenga llavero: no hay secretos", () => {
     renderForms({ status: makeStatus({ canStoreSecrets: false }) })
-    expect(within(card("Ruta de envío")).getByRole("button", { name: "Guardar ruta" })).toBeEnabled()
+    expect(within(card("Ruta de envío")).getByRole("button", { name: "Guardar cambios" })).toBeEnabled()
     expect(screen.getByRole("combobox", { name: "Proveedor principal" })).toBeEnabled()
   })
 })
@@ -328,13 +329,14 @@ describe("CorreoForms: tarjetas de proveedor", () => {
     renderForms({ status: makeStatus({ brevo: KEY_STORED, resend: KEY_MISSING }) })
     const brevo = card("Brevo")
     expect(within(brevo).getByText("Configurado; requiere prueba")).toBeInTheDocument()
-    expect(within(brevo).getByText("Origen de la clave")).toBeInTheDocument()
-    expect(within(brevo).getByText("Guardado en la plataforma")).toBeInTheDocument()
+    // El origen de la clave lo dice la ayuda del campo, una sola vez (no una fila aparte).
+    expect(within(brevo).queryByText("Origen de la clave")).not.toBeInTheDocument()
+    expect(within(brevo).getByText(/Guardado en la plataforma/)).toBeInTheDocument()
     expect(within(brevo).getByText("plataforma@portalchome.cl")).toBeInTheDocument()
 
     const resend = card("Resend")
     expect(within(resend).getByText("No configurado")).toBeInTheDocument()
-    expect(within(resend).getByText("Sin configurar")).toBeInTheDocument()
+    expect(within(resend).getByText("Sin configurar.")).toBeInTheDocument()
     expect(within(resend).getByText(/Guarda una clave de API de Resend/)).toBeInTheDocument()
     expect(within(brevo).queryByText(/Guarda una clave de API/)).not.toBeInTheDocument()
   })
@@ -353,11 +355,12 @@ describe("CorreoForms: tarjetas de proveedor", () => {
       },
     })
     const brevo = card("Brevo")
-    expect(within(brevo).getByText("Aceptada por el proveedor")).toBeInTheDocument()
+    // El veredicto se dice una sola vez, en «Estado»; la fila «Última prueba» trae sólo el dato.
+    expect(within(brevo).queryByText("Aceptada por el proveedor")).not.toBeInTheDocument()
     expect(within(brevo).getByText("Configurado; última prueba correcta")).toBeInTheDocument()
 
     const resend = card("Resend")
-    expect(within(resend).getByText("Falló")).toBeInTheDocument()
+    expect(within(resend).queryByText("Falló")).not.toBeInTheDocument()
     expect(within(resend).getByText("Límite diario superado")).toBeInTheDocument()
     expect(within(resend).getByText("Configurado; la última prueba falló")).toBeInTheDocument()
   })
@@ -437,8 +440,8 @@ describe("CorreoForms: clave de API", () => {
 
   it("explica de dónde viene cada clave", () => {
     renderForms({ status: makeStatus({ brevo: KEY_FROM_ENV, resend: KEY_STORED }) })
-    expect(within(card("Brevo")).getByText("Del servidor (.env)")).toBeInTheDocument()
-    expect(within(card("Resend")).getByText("Guardado en la plataforma")).toBeInTheDocument()
+    expect(within(card("Brevo")).getAllByText(/Definido en el servidor/).length).toBeGreaterThan(0)
+    expect(within(card("Resend")).getByText(/Guardado en la plataforma/)).toBeInTheDocument()
   })
 
   it("ofrece borrar sólo lo que se guardó desde la pantalla", () => {
@@ -452,13 +455,13 @@ describe("CorreoForms: clave de API", () => {
     renderForms()
 
     fireEvent.change(screen.getByLabelText("Clave API de Brevo"), { target: { value: "xkeysib-nueva" } })
-    fireEvent.click(within(card("Brevo")).getByRole("button", { name: "Guardar clave" }))
+    fireEvent.click(within(card("Brevo")).getByRole("button", { name: "Guardar cambios" }))
 
     await waitFor(() => expect(mockSaveBrevoApiKeyAction).toHaveBeenCalledOnce())
     const formData = mockSaveBrevoApiKeyAction.mock.calls[0]![1] as FormData
     expect(formData.get("apiKey")).toBe("xkeysib-nueva")
     expect(mockSaveResendApiKeyAction).not.toHaveBeenCalled()
-    await waitFor(() => expect(within(card("Brevo")).getByRole("button", { name: "Guardar clave" })).toHaveAttribute("data-done", "true"))
+    await waitFor(() => expect(within(card("Brevo")).getByRole("button", { name: "Guardar cambios" })).toHaveAttribute("data-done", "true"))
     expect(toast.success).not.toHaveBeenCalled()
   })
 
@@ -467,7 +470,7 @@ describe("CorreoForms: clave de API", () => {
     renderForms()
 
     fireEvent.change(screen.getByLabelText("Clave API de Resend"), { target: { value: "re_nueva_clave" } })
-    fireEvent.click(within(card("Resend")).getByRole("button", { name: "Guardar clave" }))
+    fireEvent.click(within(card("Resend")).getByRole("button", { name: "Guardar cambios" }))
 
     await waitFor(() => expect(mockSaveResendApiKeyAction).toHaveBeenCalledOnce())
     expect((mockSaveResendApiKeyAction.mock.calls[0]![1] as FormData).get("apiKey")).toBe("re_nueva_clave")
@@ -479,16 +482,16 @@ describe("CorreoForms: clave de API", () => {
     renderForms()
 
     fireEvent.change(screen.getByLabelText("Clave API de Brevo"), { target: { value: "xkeysib-nueva" } })
-    fireEvent.click(within(card("Brevo")).getByRole("button", { name: "Guardar clave" }))
+    fireEvent.click(within(card("Brevo")).getByRole("button", { name: "Guardar cambios" }))
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No hay llavero de cifrado activo"))
   })
 
   it("sin llavero deshabilita el guardado de claves y explica por qué, sin quitar la prueba de envío", () => {
     renderForms({ status: makeStatus({ canStoreSecrets: false }) })
-    expect(screen.getAllByText("No hay llavero de cifrado en el servidor")).toHaveLength(2)
+    expect(screen.getAllByText("No hay llavero de cifrado en el servidor")).toHaveLength(1)
     for (const name of ["Brevo", "Resend"]) {
-      expect(within(card(name)).getByRole("button", { name: "Guardar clave" })).toBeDisabled()
+      expect(within(card(name)).getByRole("button", { name: "Guardar cambios" })).toBeDisabled()
       expect(within(card(name)).getByLabelText(`Clave API de ${name}`)).toBeDisabled()
       expect(within(card(name)).getByRole("button", { name: `Enviar prueba por ${name}` })).toBeEnabled()
     }
@@ -496,9 +499,17 @@ describe("CorreoForms: clave de API", () => {
 
   it("con llavero el guardado está habilitado y no hay aviso", () => {
     renderForms()
-    expect(screen.getAllByRole("button", { name: "Guardar clave" })).toHaveLength(2)
-    for (const button of screen.getAllByRole("button", { name: "Guardar clave" })) expect(button).toBeEnabled()
+    for (const name of ["Brevo", "Resend"]) {
+      expect(within(card(name)).getByRole("button", { name: "Guardar cambios" })).toBeEnabled()
+    }
     expect(screen.queryByText("No hay llavero de cifrado en el servidor")).not.toBeInTheDocument()
+    expect(screen.queryByText(/No se puede guardar mientras falte el llavero/)).not.toBeInTheDocument()
+  })
+
+  it("sin llavero el aviso es uno solo y el guardado dice por qué está deshabilitado", () => {
+    renderForms({ status: makeStatus({ canStoreSecrets: false }) })
+    expect(screen.getAllByText("No hay llavero de cifrado en el servidor")).toHaveLength(1)
+    expect(screen.getAllByText(/No se puede guardar mientras falte el llavero/)).toHaveLength(2)
   })
 
   it("«Restaurar» aparece sólo en el proveedor que tiene algo guardado", () => {

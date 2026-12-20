@@ -56,7 +56,28 @@ describe("AuditLog — barra de filtros", () => {
     )
 
     expect((screen.getByLabelText("Usuario o correo") as HTMLInputElement).value).toBe("")
-    expect((screen.getByLabelText("Desde") as HTMLInputElement).value).toBe("")
+    // El selector de fecha vuelve a su texto de ayuda, sin la fecha de antes.
+    expect(screen.getByRole("button", { name: "Desde" })).toHaveTextContent("Elige una fecha")
+  })
+
+  // Revisión visual 2026-12-19: las fechas usaban el control nativo («mm/dd/yyyy» según el navegador).
+  it("las fechas usan el selector de la plataforma, no el `<input type=date>` nativo", () => {
+    const { container } = renderLog({ ...EMPTY, desde: "2026-12-01", hasta: "2026-12-15" })
+    expect(container.querySelector('input[type="date"]')).toBeNull()
+    expect(screen.getByRole("button", { name: /^Desde: / })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^Hasta: / })).toBeInTheDocument()
+  })
+
+  it("filtrar envía las fechas elegidas en el selector", () => {
+    renderLog({ ...EMPTY, desde: "2026-12-01", hasta: "2026-12-15" })
+    fireEvent.click(screen.getByRole("button", { name: "Filtrar" }))
+    expect(replace).toHaveBeenCalledWith("/admin/auditoria?desde=2026-12-01&hasta=2026-12-15", { scroll: false })
+  })
+
+  it("«Filtrar» es la acción principal y «Limpiar» la secundaria", () => {
+    renderLog(EMPTY)
+    expect(screen.getByRole("button", { name: "Filtrar" }).className).toContain("bg-[var(--color-primary)]")
+    expect(screen.getByRole("button", { name: "Limpiar" }).className).toContain("border")
   })
 
   it("«Tipo de entidad» es un selector con etiquetas en español", () => {

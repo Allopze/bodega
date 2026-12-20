@@ -21,7 +21,7 @@ export async function clearRateLimitKeyAction(_prev: ActionState, formData: Form
   }
 
   const key = (formData.get("key") as string | null)?.trim()
-  if (!key) return errorState("Key requerida")
+  if (!key) return errorState("Falta indicar el bloqueo que se quiere liberar")
 
   try {
     const removed = await clearRateLimitRecord(key)
@@ -59,7 +59,7 @@ export async function pruneRateLimitLocksAction(_prev: ActionState): Promise<Act
       newState:   { pruner: "manual_admin" },
     })
     revalidatePath(REVALIDATE)
-    return { ok: true, message: "Bloqueos expirados purgados" }
+    return { ok: true, message: "Bloqueos vencidos purgados" }
   } catch (err) {
     return { ok: false, message: (err as Error).message }
   }

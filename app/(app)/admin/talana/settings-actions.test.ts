@@ -159,9 +159,10 @@ describe("saveTalanaSettingsAction", () => {
     mocks.saveTalanaSettings.mockRejectedValue(new EncryptedSettingsError("SETTINGS_KEYRING_REQUIRED"))
     const result = await saveTalanaSettingsAction({ ok: false }, form({ apiToken: FAKE_TOKEN, mode: "apply" }))
     expect(result.ok).toBe(false)
-    expect(result.message).toContain("no tiene el llavero de cifrado")
+    expect(result.message).toContain("no tiene configurada la clave de cifrado")
     expect(result.message).toContain("no se guardó nada")
-    expect(result.message).toContain("DTE_SETTINGS_KEYRING")
+    // Sin nombres de variables de entorno a la vista.
+    expect(result.message).not.toContain("DTE_SETTINGS_KEYRING")
     expect(result.message).not.toContain(FAKE_TOKEN)
     expect(mocks.revalidatePath).not.toHaveBeenCalled()
   })

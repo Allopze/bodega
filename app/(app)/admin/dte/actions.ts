@@ -37,7 +37,7 @@ export async function triggerDteSyncAction(): Promise<DteSyncActionResult> {
 export async function forceDteSyncPeriodAction(input: { periodo: string }): Promise<DteSyncActionResult> {
   const parsed = z.object({ periodo: z.string() }).safeParse(input)
   if (!parsed.success) {
-    return { ok: false, message: "Indique el período a forzar en formato YYYY-MM." }
+    return { ok: false, message: "Elige el período que quieres forzar." }
   }
   return runDteSync({ periodo: parsed.data.periodo, force: true })
 }
@@ -58,7 +58,7 @@ async function runDteSync(options: { periodo?: string; force?: boolean }): Promi
     }
 
     if (!(await isDteSyncEnabled())) {
-      return { ok: false, message: "La sincronización DTE no está habilitada. Configure las credenciales del portal en esta misma página o DTE_SYNC_ENABLED=true." }
+      return { ok: false, message: "La sincronización DTE no está habilitada. Configura las credenciales del portal en esta misma página y activa la sincronización." }
     }
 
     const client = new DtePortalClient(await buildDtePortalClientConfig())
@@ -73,19 +73,19 @@ async function runDteSync(options: { periodo?: string; force?: boolean }): Promi
     if (result.status === "success" || result.status === "partial") revalidatePath("/compras")
 
     if (result.status === "failed") {
-      return { ok: false, message: "La sincronización DTE falló. Revise el historial de corridas para el código seguro." }
+      return { ok: false, message: "La sincronización DTE falló. Revisa el historial de corridas para ver el motivo." }
     }
     if (result.status === "skipped") {
       if (result.skipReason === "disabled") {
         return { ok: false, message: "La sincronización está pausada temporalmente por un cambio seguro de credenciales." }
       }
       if (result.skipReason === "active_run") {
-        return { ok: false, message: "Ya hay una sincronización DTE activa para este período. Espere a que termine." }
+        return { ok: false, message: "Ya hay una sincronización DTE activa para este período. Espera a que termine." }
       }
       return { ok: true, message: "Ya existe una corrida exitosa para este período cerrado. Usa \"Forzar\" para re-sincronizarlo." }
     }
 
-    const suffix = result.status === "partial" ? " Se detectaron pendientes; revise el historial de corridas." : ""
+    const suffix = result.status === "partial" ? " Se detectaron pendientes; revisa el historial de corridas." : ""
     return { ok: true, message: `Sincronizado ${result.periodo}: ${result.rowsInserted} nuevos, ${result.rowsUpdated} actualizados de ${result.rowsSeen} vistos${suffix}` }
   } catch (error) {
     const failure = classifyDteFailure(error)

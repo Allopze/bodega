@@ -21,6 +21,12 @@ describe("etiquetas del log de auditoría (UIUX-33)", () => {
     expect(auditEntityLabel("brevo_settings")).toBe("Clave de Brevo")
     expect(auditEntityLabel("email_routing_settings")).toBe("Ruta de envío de correo")
   })
+  it("traduce el historial de riesgos y requisitos legales («risk_legal:risk:miper» salía como «Risk legal risk miper»)", () => {
+    expect(auditEntityLabel("risk_legal:risk:miper")).toBe("MIPER")
+    expect(auditEntityLabel("risk_legal:risk:matrix")).toBe("Matriz de riesgo (MIPER)")
+    expect(auditEntityLabel("risk_legal:legal")).toBe("Requisitos legales")
+    expect(auditEntityLabel("risk_legal:risk")).not.toMatch(/risk_legal|Risk legal/)
+  })
   it("no imprime una clave desconocida en crudo", () => {
     expect(auditEntityLabel("nueva_tabla_interna")).toBe("Nueva tabla interna")
     expect(auditActionLabel("approve")).toBe("Approve")
