@@ -45,7 +45,11 @@ async function setArchive(page: Page, enabled: boolean) {
   await expect(toggle).toBeEnabled()
   await toggle.setChecked(enabled)
   await card.getByRole("button", { name: "Guardar cambios", exact: true }).click()
-  await expect(page.getByText(enabled ? /Archivado encendido/ : /El archivado está apagado/).first()).toBeVisible({ timeout: 15_000 })
+  // El éxito lo dice el check del botón (la persona se queda en la página), no un toast: se confirma
+  // con el check y releyendo lo guardado.
+  await expect(card.getByText("Guardado", { exact: true })).toBeVisible({ timeout: 15_000 })
+  const reloaded = await openStorage(page)
+  await expect(reloaded.getByLabel("Archivar los documentos generados en Cloudreve")).toBeChecked({ checked: enabled })
 }
 
 /**

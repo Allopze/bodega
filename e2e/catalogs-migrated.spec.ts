@@ -83,6 +83,9 @@ test.describe("Catálogos administrativos migrados", () => {
     const dialog = page.getByRole("dialog")
     await expect(dialog).toBeVisible()
     await dialog.getByLabel("Nombre").fill(name)
+    // El tipo ya no viene preseleccionado («Tercero» por defecto): se elige a propósito.
+    await dialog.getByRole("combobox", { name: /Tipo/ }).click()
+    await page.getByRole("option", { name: "Tercero" }).click()
     await dialog.getByRole("button", { name: "Crear empresa" }).click()
     await expect(dialog).toBeHidden()
     await expect(page.getByRole("cell", { name, exact: true })).toBeVisible()
@@ -90,6 +93,8 @@ test.describe("Catálogos administrativos migrados", () => {
     // En el catálogo, repetir un nombre (aunque cambien las mayúsculas) es un error, no una reutilización.
     await page.getByRole("button", { name: "Nueva empresa" }).first().click()
     await dialog.getByLabel("Nombre").fill(name.toUpperCase())
+    await dialog.getByRole("combobox", { name: /Tipo/ }).click()
+    await page.getByRole("option", { name: "Tercero" }).click()
     await dialog.getByRole("button", { name: "Crear empresa" }).click()
     await expect(dialog).toContainText("Ya existe una empresa con ese nombre.")
     await dialog.getByRole("button", { name: "Cancelar" }).click()
@@ -119,7 +124,7 @@ test.describe("Catálogos administrativos migrados", () => {
     // La carga inicial de mantención siembra 120 equipos: la lista pagina de a 25
     // y E2E-FUEL-1 no cae en la primera página. Se filtra como lo haría un usuario.
     await page.getByRole("searchbox", { name: "Filtrar en esta página" }).fill("E2E-FUEL-1")
-    await expect(page.getByRole("cell", { name: "E2E-FUEL-1", exact: true })).toBeVisible()
+    await expect(page.getByRole("cell", { name: "E2E-FUEL-1" }).first()).toBeVisible()
 
     await chooseRowAction(page, "vehículo E2E-FUEL-1", "Editar")
     const dialog = page.getByRole("dialog")

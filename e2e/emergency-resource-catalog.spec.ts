@@ -116,7 +116,7 @@ test.describe("catálogo operativo de extintores", () => {
       const gapRow = page.getByRole("row").filter({ hasText: GAP_LOCATION })
       await expect(gapRow).toContainText("Brecha")
       await expect(gapRow).toContainText(GAP_ASSET_CODE)
-      await expect(gapRow).toContainText("Extintor no operativo")
+      await expect(gapRow).toContainText("Recurso no operativo")
 
       await page.getByRole("tab", { name: "Activos 15" }).click()
       const ext014 = page.getByRole("row").filter({ hasText: GAP_ASSET_CODE })
