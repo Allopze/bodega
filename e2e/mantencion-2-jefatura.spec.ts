@@ -683,8 +683,11 @@ test("el supervisor de Biodiversa ve su faena, no la ajena, y no puede anular", 
   await expect(page.getByRole("button", { name: "Observar", exact: true })).toBeVisible()
   await expect(page.getByRole("button", { name: "Anular", exact: true })).toHaveCount(0)
 
-  // El panel de un supervisor es el de su faena: no ofrece otras faenas para elegir.
+  // El panel de un supervisor es el de su faena: no ofrece otras faenas para elegir. Ni el combobox de «Hoy» ni el
+  // selector múltiple de las demás pestañas (el Panel abre en una u otra según los datos del día).
   await page.goto("/mantencion/panel")
   await expectPageTitle(page, "Panel de mantención")
+  await expect(page.locator("[data-looker-filter-bar]")).toBeVisible()
   await expect(page.getByRole("combobox", { name: "Faena" })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /^Faena:/ })).toHaveCount(0)
 })
