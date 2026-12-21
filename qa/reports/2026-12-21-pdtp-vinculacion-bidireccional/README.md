@@ -49,6 +49,8 @@ Este informe distingue lo **implementado**, lo que **ya funcionaba** y lo **pend
 
 La integración se validó con typecheck y lint del árbol completo, `test:fast` completo, la tanda PGlite de las suites nuevas y afectadas, E2E aislada (base `bodega_e2e_vinculacion`, puerto 3126) y la revisión de cada informe contra el diff.
 
+Después vinieron la E2E completa del repositorio, una E2E dirigida a las pantallas tocadas y cinco pasadas del recorrido con perfiles. La E2E dirigida encontró un defecto real: la ficha de inspección consultaba «Se imputará a» con una acción de servidor al montarse, y esa consulta compartía la cola de Next con el autoguardado y el cierre sin conexión. Ahora la página la calcula en el servidor (`1f81d4877`). La última repetición, sobre `d0874e4d0`, quedó en verde: ver `verificacion.md`.
+
 ## 4. Pendientes y riesgos comprobados
 
 **No se hizo en esta rama** (cada punto con su motivo):
@@ -70,7 +72,8 @@ La integración se validó con typecheck y lint del árbol completo, `test:fast`
   - Al copiar el programa al año siguiente, sus vínculos se revalidan y los que no aplican se informan en la copia.
   - No se crea el curso del año nuevo.
 - **Importación por rol con discrepancias de calendario.** No se cambió. La importación no exige instrumentos.
-- **Capturas «antes».** Los pasos de antes salen del inventario de código. Las capturas son del estado nuevo, más cuatro de la primera pasada que documentan defectos ya corregidos (05, 06, 37 y 42).
+- **Capturas «antes».** Los pasos de antes salen del inventario de código. Las capturas son del estado nuevo, más cuatro de la primera pasada que documentan defectos ya corregidos (05, 06, 37 y 42). Las PNG quedan en `capturas/` del worktree: el `.gitignore` del repositorio sólo versiona los `.md` de `qa/`.
+- **S1, previo a esta rama.** «Firma guardada» sin nombre de quien firma no cuenta para el acta de una inspección y el bloque no lo dice. Se detectó en la quinta pasada; queda fuera de este alcance.
 
 **Riesgos:**
 

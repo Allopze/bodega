@@ -76,3 +76,38 @@ Defectos que encontró la propia E2E y se corrigieron antes del cierre:
 ## Recorrido con perfiles
 
 Ver `recorrido-perfiles.md`.
+
+## E2E completa (todos los specs del repositorio, commit `2788435b6`)
+
+Se corrió en un worktree desechable, con base propia (`bodega_e2e_full_vinc`), puerto 3127 y la compilación de producción.
+
+| Corrida | Resultado |
+|---|---|
+| Completa, 4 workers | **1.304 en verde**, 15 fallas, 4 omitidas por diseño, 57 sin correr (describes en serie cortados por una falla) — 22,8 min |
+| Los 15 archivos con falla, 1 worker, misma base | 363 en verde, 8 fallas: pasaron Combustible, el panel de Mantención, el historial, el reporte de gestión del PDTP, la ejecución de inspecciones y el flujo de MIPER |
+| Los 6 archivos que seguían fallando (accesibilidad de MIPER, app del mecánico, equipos, pautas, escenario e interacciones de MIPER), 1 worker, **base recién reiniciada** | **322 de 322 en verde** |
+
+Conclusión: las fallas de la corrida completa venían del cruce de datos entre workers sobre una base compartida y del estado que dejó la primera pasada; ninguna se reproduce sin concurrencia. Todos los archivos fallidos se corrieron completos en las repeticiones, incluidas las 57 pruebas que no corrieron.
+
+## E2E dirigida sobre `089260fed` (tras la tercera pasada)
+
+Se corrieron los 29 specs de las pantallas tocadas: PDTP, Centro, Capacitación, inspecciones completas, emergencias, densidad y accesibilidad. Misma compilación de producción, base recién reiniciada y 3 workers.
+
+**431 en verde, 2 omitidas por diseño, 2 fallas.** Las dos fallas eran de inspecciones y se investigaron con la traza de Playwright:
+
+| Prueba | Qué pasó | Causa | Corrección |
+|---|---|---|---|
+| `prevencion-inspecciones-offline-sync.spec.ts:84` (reenvío idempotente de un cierre) | Sola, falla 3 de 3: cuenta **3** envíos en vez de 2. Bajo carga, el reenvío salía solo antes de que «Enviar ahora» se habilitara. | La línea «Se imputará a / Se imputó a» de la ficha se consultaba con una **acción de servidor** al montar y al cambiar de estado. La prueba cuenta toda acción de servidor de la ficha como un envío, y con razón: Next despacha esas acciones de a una, así que la consulta compartía cola con el autoguardado y el cierre en la pantalla de terreno sin conexión. | Defecto real del producto. La página calcula ahora la imputación en el servidor y la pasa como dato (`run-imputation-data.ts`), y la ficha no consulta nada al montarse. La regla de quién la ve queda en un solo lugar, `pdtpFactImputationPermissions`, compartida con la acción, que sigue sirviendo a los formularios. Commit `1f81d4877`. |
+| `prevencion-inspecciones-ejecucion.spec.ts:340` (subir la planilla física) | Sola, pasa 3 de 3. Falla sólo con carga. | Carrera del helper `crearInspeccion`: miraba la URL una sola vez, justo al cerrarse el diálogo, y buscaba la fila de la bandeja mientras el `router.push` al detalle seguía en curso. La captura muestra el detalle ya abierto. | El helper espera a lo primero que ocurra: el detalle o la fila. Commit `1f81d4877`. |
+
+## Repetición sobre `d0874e4d0` (tras corregir la imputación y N1–N3)
+
+| Verificación | Resultado |
+|---|---|
+| `npm run typecheck`, `npm run lint` (también en el hook de pre-commit) | En verde |
+| Unitarias de `components/prevention`, `prevencion/pdtp`, `prevencion/inspecciones`, `prevencion/capacitacion` y `lib/services/pdtp` | **141 archivos, 1.674 pruebas en verde** (incluye `run-imputation-data.test.ts`, nueva, y las de N1 y N2) |
+| `next build` de producción, con los validadores de tipos de rutas | En verde |
+| E2E dirigida: los mismos 29 specs, base reiniciada, 3 workers | **433 en verde, 2 omitidas por diseño, 0 fallas** (13,5 min). Pasan `offline-sync:84`, `ejecucion:340` y los dos órdenes de vinculación. |
+| Quinta pasada del recorrido con perfiles | Los 5 puntos en verde: N1, N2, N3, la imputación en la ficha y el cierre sin conexión. Ver `recorrido-perfiles.md`. Con red vuelta sale **1** envío del cierre; al abrir la ficha salen **0** acciones de servidor. |
+
+El recorrido encontró además **S1** (bajo): «Firma guardada» sin el nombre de quien firma no cuenta para el acta, y el bloque de firma no dice por qué. **Es previo a esta rama**: ni `components/prevention/signature-capture.tsx` ni `validateClosingAct` (`lib/prevention/inspections.ts`) cambian en ella. Queda fuera de este alcance y no se corrigió aquí.
