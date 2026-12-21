@@ -1096,3 +1096,59 @@ describe("selector de catálogo y vínculos concurrentes", () => {
     expect(Object.fromEntries(rows.map((row) => [row.catalogActivityId, row.isActive]))).toEqual({ [CAT_TRAINING]: false, [CAT_INSPECTION]: true })
   })
 })
+
+describe("diagnóstico de la compuerta en el estado de las actividades históricas", () => {
+  async function seedHistoric() {
+    await seedActivity({ id: "act-links-hist", programId: PROGRAM, n: 10, catalogActivityId: CAT_MANUAL, connector: "training", mode: null, title: "Actividad histórica" })
+    await seedActivity({ id: "act-links-hist-sin-destino", programId: PROGRAM, n: 11, catalogActivityId: CAT_EVENT, connector: null, mode: null, title: "Histórica sin destino" })
+  }
+
+  it("sin problemas pasados, una actividad histórica sigue «Configurada» (comportamiento anterior)", async () => {
+    await seedHistoric()
+    expect((await overview("act-links-hist")).state).toBe("configured")
+    expect((await overview("act-links-hist-sin-destino")).state).toBe("configured")
+    expect((await linkState.loadPdtpActivityLinkOverview("act-links-hist", "all", { coverageIssues: [] }))!.state).toBe("configured")
+  })
+
+  it("con los problemas de la compuerta, el estado dice lo mismo que «Problemas» y los modos explícitos no cambian", async () => {
+    await seedHistoric()
+    const coverageIssues = [
+      { activityId: "act-links-hist-sin-destino", status: "destination_not_configured" as const, reason: "Sin destino operativo configurado." },
+      { activityId: "act-links-hist", status: "config_required" as const, reason: "Su número no está declarado en ninguna plantilla, curso o plan." },
+      // Una actividad con modo explícito: el diagnóstico de la compuerta no la toca.
+      { activityId: ACT_TRAINING, status: "executor_required" as const, reason: "Falta asignar un rol ejecutor." },
+    ]
+
+    const noDestination = await linkState.loadPdtpActivityLinkOverview("act-links-hist-sin-destino", "all", { coverageIssues })
+    expect(noDestination).toMatchObject({ state: "invalid", reason: "Sin destino operativo configurado." })
+    const notDeclared = await linkState.loadPdtpActivityLinkOverview("act-links-hist", "all", { coverageIssues })
+    expect(notDeclared).toMatchObject({ state: "pending_link", reason: "Su número no está declarado en ninguna plantilla, curso o plan." })
+    expect(notDeclared!.byWorksite.every((entry) => entry.nextAction?.kind === "link")).toBe(true)
+    const explicit = await linkState.loadPdtpActivityLinkOverview(ACT_TRAINING, "all", { coverageIssues })
+    expect(explicit!.reason).not.toBe("Falta asignar un rol ejecutor.")
+    expect(explicit!.state).toBe("pending_link")
+
+    // El cargador por programa pasa lo mismo.
+    const program = await linkState.loadPdtpProgramLinkOverview(PROGRAM, "all", { coverageIssues })
+    expect(Object.fromEntries(program.map((item) => [item.activityId, item.state]))).toMatchObject({
+      "act-links-hist": "pending_link",
+      "act-links-hist-sin-destino": "invalid",
+    })
+  })
+
+  it("usa la regla del ciclo de vida para decidir qué bloquea: link_required y decision_required no", async () => {
+    await seedHistoric()
+    const link_required = await linkState.loadPdtpActivityLinkOverview("act-links-hist", "all", {
+      coverageIssues: [{ activityId: "act-links-hist", status: "link_required", reason: "Falta vincular un curso." }],
+    })
+    expect(link_required).toMatchObject({ state: "pending_link" })
+    const decision = await linkState.loadPdtpActivityLinkOverview("act-links-hist", "all", {
+      coverageIssues: [{ activityId: "act-links-hist", status: "decision_required", reason: "Falta el padrón de personas." }],
+    })
+    expect(decision).toMatchObject({ state: "configured", reason: "Falta el padrón de personas." })
+    const permission = await linkState.loadPdtpActivityLinkOverview("act-links-hist", "all", {
+      coverageIssues: [{ activityId: "act-links-hist", status: "permission_gap", reason: "Sin responsable que pueda registrar." }],
+    })
+    expect(permission).toMatchObject({ state: "invalid", reason: "Sin responsable que pueda registrar." })
+  })
+})

@@ -37,9 +37,12 @@ export default async function PdtpLinkCenterPage({ params }: { params: Promise<{
   const scope = resolveWorksiteScope(session)
   const worksiteIds: string[] | "all" = scope.mode === "all" ? "all" : scope.mode === "some" ? scope.ids : []
   const linkScope = serviceWorksiteScope(session)
-  const [report, overviews, programWorksites] = await Promise.all([
-    getPdtpCoverageReport(programId, worksiteIds === "all" ? undefined : { worksiteIds }),
-    loadPdtpProgramLinkOverview(programId, linkScope, { permissions: session.user.permissions ?? [] }),
+  const report = await getPdtpCoverageReport(programId, worksiteIds === "all" ? undefined : { worksiteIds })
+  // El mismo informe alimenta «Problemas» y el estado de cada actividad histórica: una sola consulta,
+  // y las dos vistas no pueden contradecirse.
+  const coverageIssues = report.groups.flatMap((group) => group.issues)
+  const [overviews, programWorksites] = await Promise.all([
+    loadPdtpProgramLinkOverview(programId, linkScope, { permissions: session.user.permissions ?? [], coverageIssues }),
     listAccessiblePdtpProgramWorksites(programId, linkScope),
   ])
 
@@ -100,7 +103,8 @@ export default async function PdtpLinkCenterPage({ params }: { params: Promise<{
     <PageContainer width="wide">
       <PageHeader
         title="Centro de vinculaciones"
-        description="Qué instrumento acredita cada actividad del programa y qué le falta para ejecutarse."
+        // La pregunta de cada pestaña va bajo las pestañas; la cabecera dice para qué es la página.
+        description="Vincula cada actividad con el curso, la plantilla o el plan que la acredita, y resuelve lo que falta."
         breadcrumb={breadcrumb}
       />
       {report.total === 0 ? (

@@ -60,6 +60,7 @@ import {
   type PdtpLinkStateEntry,
 } from "./instrument-links-contract"
 import { pdtpActivityDisplayTitleSql } from "./activity-title-sql"
+import type { PdtpFulfillmentCoverageIssue } from "./fulfillment"
 
 type Client = DB | Tx
 
@@ -76,6 +77,19 @@ export type PdtpLinkStateLinkInput = {
   summary: PdtpInstrumentSummary | null
 }
 
+/**
+ * Un problema de la compuerta de cobertura (`assertPdtpFulfillmentCoverage`)
+ * de una actividad, ya clasificado. `blocks` es `pdtpCoverageIssueBlocksLifecycle`
+ * aplicado a su `status`: lo calcula quien carga (ver
+ * `loadPdtpActivityLinkOverviews`), para que esta derivación siga siendo pura y
+ * no repita la regla.
+ */
+export type PdtpGateIssueInput = {
+  status: string
+  reason: string
+  blocks: boolean
+}
+
 export type DerivePdtpActivityLinkStateInput = {
   activityId: string
   catalogActivityId: string | null
@@ -88,6 +102,13 @@ export type DerivePdtpActivityLinkStateInput = {
   worksites: ReadonlyArray<{ id: string; name: string }>
   /** Vínculos abiertos de la actividad. */
   links: readonly PdtpLinkStateLinkInput[]
+  /**
+   * Diagnóstico de la compuerta para esta actividad. Sólo cuenta en actividades
+   * históricas (modo sin definir): ahí el estado no se puede derivar de un modo
+   * explícito y debe decir lo mismo que la pestaña «Problemas». Sin él, o con
+   * una lista vacía, el comportamiento es el de siempre.
+   */
+  coverageIssues?: readonly PdtpGateIssueInput[]
 }
 
 export type DerivedPdtpActivityLinkState = {
@@ -135,12 +156,69 @@ function namesText(names: readonly string[]): string {
 
 type WorksiteEvaluation = Pick<PdtpLinkStateEntry, "state" | "reason" | "nextAction">
 
+/** Lo que la compuerta dice de una actividad histórica, reducido a lo que cambia su estado. */
+type GateDiagnosis = { kind: "blocking" | "pending_link" | "pending_enablement" | "decision"; reason: string }
+
+/**
+ * El problema que manda: primero el que frena el ciclo de vida, luego el que
+ * deja la actividad sin vincular (`link_required`, `config_required`), luego el
+ * instrumento no vigente (`instrument_required`) y al final la decisión de
+ * padrón. `segregated_valid` y `ready` no son problemas.
+ */
+function diagnoseGate(issues: readonly PdtpGateIssueInput[] | undefined): GateDiagnosis | null {
+  if (!issues || issues.length === 0) return null
+  const blocking = issues.find((issue) => issue.blocks)
+  if (blocking) return { kind: "blocking", reason: blocking.reason }
+  const unlinked = issues.find((issue) => issue.status === "link_required" || issue.status === "config_required")
+  if (unlinked) return { kind: "pending_link", reason: unlinked.reason }
+  const unusable = issues.find((issue) => issue.status === "instrument_required")
+  if (unusable) return { kind: "pending_enablement", reason: unusable.reason }
+  const decision = issues.find((issue) => issue.status === "decision_required")
+  if (decision) return { kind: "decision", reason: decision.reason }
+  return null
+}
+
+/** Estado de una actividad histórica con un problema no bloqueante de la compuerta; `null` si no cambia nada. */
+function evaluateGateNonBlocking(
+  gate: GateDiagnosis | null,
+  connector: PdtpExecutionConnector | undefined,
+  covering: readonly PdtpLinkStateLinkInput[],
+): WorksiteEvaluation | null {
+  if (!gate) return null
+  if (gate.kind === "pending_link") {
+    return {
+      state: "pending_link",
+      reason: gate.reason,
+      nextAction: connector ? { kind: "link", connectorKey: connector.key, kindLabel: kindsText(connector) } : null,
+    }
+  }
+  if (gate.kind === "pending_enablement") {
+    // La acción de habilitar sólo existe si un vínculo ya apunta al instrumento que falta habilitar.
+    const pending = covering.find((link) => link.summary && link.summary.status !== "usable")?.summary ?? null
+    return { state: "pending_enablement", reason: gate.reason, nextAction: pending ? { kind: "enable", instrument: pending } : null }
+  }
+  if (gate.kind === "decision") {
+    return { state: "configured", reason: gate.reason, nextAction: null }
+  }
+  return null
+}
+
 function evaluateWorksite(
   input: DerivePdtpActivityLinkStateInput,
   connector: PdtpExecutionConnector | undefined,
   covering: readonly PdtpLinkStateLinkInput[],
 ): WorksiteEvaluation {
   const mode = input.accreditationMode
+  // Actividad histórica: el diagnóstico de la compuerta es la fuente de verdad de «Problemas», y el Centro
+  // no puede decir «Configurada» de lo que esa pestaña cuenta como problema.
+  const gate = mode === null ? diagnoseGate(input.coverageIssues) : null
+  if (gate?.kind === "blocking") {
+    return {
+      state: "invalid",
+      reason: gate.reason,
+      nextAction: { kind: "fix", message: "Corrígelo en el editor del programa: la actividad no puede acreditar así." },
+    }
+  }
   const isManual = mode === "manual" || (mode === null && input.mechanism === "constancia")
   if (isManual) {
     return {
@@ -173,7 +251,8 @@ function evaluateWorksite(
       }
     }
     // Histórica sin destino: se acredita por catálogo y números heredados, como siempre.
-    return { state: "configured", reason: "Se acredita por su configuración histórica.", nextAction: null }
+    return evaluateGateNonBlocking(gate, connector, covering)
+      ?? { state: "configured", reason: "Se acredita por su configuración histórica.", nextAction: null }
   }
 
   const problems: LinkProblem[] = []
@@ -192,6 +271,8 @@ function evaluateWorksite(
   }
 
   if (mode === null) {
+    const fromGate = evaluateGateNonBlocking(gate, connector, healthy)
+    if (fromGate) return fromGate
     return {
       state: "configured",
       reason: healthy.length > 0
@@ -250,7 +331,12 @@ function aggregateReason(state: PdtpLinkState, worst: PdtpLinkStateEntry, byWork
  *    tiene la compatibilidad desactivada, es de otra actividad de catálogo o su
  *    clase ya no la admite el destino; `pending_enablement` si ninguno de los
  *    que la cubren está vigente; `configured` en otro caso.
- *  - Modo `null` (histórica): `configured` salvo vínculos con problema.
+ *  - Modo `null` (histórica): `configured` salvo vínculos con problema y salvo lo
+ *    que diga la compuerta de cobertura, si quien llama la pasa
+ *    (`coverageIssues`): un problema que frena el ciclo de vida → `invalid` con
+ *    su motivo; `link_required` o `config_required` → `pending_link`;
+ *    `instrument_required` → `pending_enablement`; `decision_required` →
+ *    `configured` con el motivo de la compuerta. Los modos explícitos no cambian.
  */
 export function derivePdtpActivityLinkState(input: DerivePdtpActivityLinkStateInput): DerivedPdtpActivityLinkState {
   const connector = getPdtpExecutionConnector(input.connectorKey)
@@ -416,10 +502,37 @@ function redactPdtpInstrumentSummary(summary: PdtpInstrumentSummary): PdtpInstru
 
 /* ── Cargadores en lote ────────────────────────────────────────────────── */
 
+/** Lo que se usa de un problema de la compuerta de cobertura (`PdtpFulfillmentCoverageIssue`). */
+export type PdtpCoverageIssueInput = Pick<PdtpFulfillmentCoverageIssue, "activityId" | "status" | "reason">
+
 export type PdtpLinkOverviewOptions = {
   /** Permisos de quien consulta, para resolver los `href` de los instrumentos. Sin ellos, `null`. */
   permissions?: readonly string[]
   client?: Client
+  /**
+   * Problemas de cobertura por actividad, ya calculados por quien los tenga
+   * (`getPdtpCoverageReport(...).groups[].issues`): la compuerta es la fuente de
+   * verdad de «Problemas», y el estado de una actividad histórica (sin modo de
+   * acreditación) debe decir lo mismo. Sin ellos, o vacíos, el estado es el de
+   * siempre. No cambian las actividades con modo explícito.
+   */
+  coverageIssues?: readonly PdtpCoverageIssueInput[]
+}
+
+/** Agrupa los problemas por actividad y marca los que frenan el ciclo de vida con la regla del servicio. */
+async function groupGateIssues(issues: readonly PdtpCoverageIssueInput[] | undefined): Promise<Map<string, PdtpGateIssueInput[]>> {
+  const byActivity = new Map<string, PdtpGateIssueInput[]>()
+  if (!issues || issues.length === 0) return byActivity
+  // Import perezoso: el ciclo de vida arrastra el grafo completo de las compuertas y este módulo lo cargan
+  // servicios que ese grafo también importa. Sólo se paga cuando alguien pasa problemas.
+  const { pdtpCoverageIssueBlocksLifecycle } = await import("./lifecycle")
+  for (const issue of issues) {
+    byActivity.set(issue.activityId, [
+      ...(byActivity.get(issue.activityId) ?? []),
+      { status: issue.status, reason: issue.reason, blocks: pdtpCoverageIssueBlocksLifecycle(issue.status) },
+    ])
+  }
+  return byActivity
 }
 
 /** Próximo vencimiento de cada actividad: la instancia programada pendiente más próxima o la obligación abierta más antigua. */
@@ -521,6 +634,7 @@ export async function loadPdtpActivityLinkOverviews(
   if (ids.length === 0) return []
   if (scope !== "all" && scope.length === 0) return []
   const access: PdtpInstrumentAccess = { scope, permissions: options.permissions ?? [] }
+  const gateIssuesByActivity = await groupGateIssues(options.coverageIssues)
 
   const activities = await client.select({
     id: pdtpActivities.id,
@@ -629,6 +743,7 @@ export async function loadPdtpActivityLinkOverviews(
       completionEventKey: activity.completionEventKey ?? null,
       connectorKey: activity.connectorKey ?? null,
       worksites: applicable,
+      coverageIssues: gateIssuesByActivity.get(activity.id),
       links: rawLinks.map((row) => {
         const instrument = { sourceType: row.sourceType, sourceId: row.sourceId, eventType: row.eventType as PdtpBindingEventType }
         return {

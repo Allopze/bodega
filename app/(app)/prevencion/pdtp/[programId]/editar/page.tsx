@@ -147,7 +147,11 @@ export default async function PdtpEditProgramPage({ params, searchParams }: Prop
     .filter((capability) => capability.isActive)
     .map((capability) => ({ code: capability.code, name: capability.name }))
   const [linkOverviews, populationHints] = await Promise.all([
-    loadPdtpProgramLinkOverview(programId, serviceWorksiteScope(session), { permissions: session.user.permissions }),
+    // El informe de cobertura ya cargado: el estado de una actividad histórica dice lo mismo que el Centro.
+    loadPdtpProgramLinkOverview(programId, serviceWorksiteScope(session), {
+      permissions: session.user.permissions,
+      coverageIssues: coverageReport.groups.flatMap((group) => group.issues),
+    }),
     loadPopulationHints(program.year, linkWorksites.map((worksite) => worksite.id), capabilities.map((capability) => capability.code)),
   ])
   // Sólo lo que la tabla pinta: el estado de cada actividad, sin los vínculos completos.

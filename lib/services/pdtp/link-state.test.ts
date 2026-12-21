@@ -163,6 +163,95 @@ describe("estado derivado de una actividad frente a sus instrumentos", () => {
     })
   })
 
+  describe("diagnóstico de la compuerta en actividades históricas", () => {
+    const issue = (status: string, reason = `Motivo de ${status}.`, blocks = false) => ({ status, reason, blocks })
+    const historic = (coverageIssues?: DerivePdtpActivityLinkStateInput["coverageIssues"], overrides: Partial<DerivePdtpActivityLinkStateInput> = {}) =>
+      derive({ accreditationMode: null, coverageIssues, ...overrides })
+
+    it("un problema que frena el ciclo de vida deja la actividad inválida, con el motivo de la compuerta", () => {
+      for (const status of ["code_gap", "destination_not_configured", "permission_gap", "executor_required", "executor_permission_gap"]) {
+        const result = historic([issue(status, `Motivo bloqueante de ${status}.`, true)])
+        expect(result.state, status).toBe("invalid")
+        expect(result.reason, status).toBe(`Motivo bloqueante de ${status}.`)
+        expect(result.byWorksite.every((entry) => entry.state === "invalid" && entry.nextAction?.kind === "fix"), status).toBe(true)
+      }
+    })
+
+    it("link_required y config_required la dejan pendiente de vinculación, con la acción de vincular si hay destino", () => {
+      for (const status of ["link_required", "config_required"]) {
+        const result = historic([issue(status, "Su número no está declarado en ninguna plantilla.")])
+        expect(result.state, status).toBe("pending_link")
+        expect(result.reason, status).toBe("Su número no está declarado en ninguna plantilla.")
+        expect(result.byWorksite[0]!.nextAction, status).toEqual({ kind: "link", connectorKey: "training", kindLabel: "Curso" })
+      }
+      expect(historic([issue("config_required")], { connectorKey: null }).byWorksite[0]!.nextAction).toBeNull()
+    })
+
+    it("instrument_required la deja pendiente de habilitación; la acción de habilitar sólo si hay un vínculo al instrumento", () => {
+      const withoutLink = historic([issue("instrument_required", "El curso existe pero no está publicado.")])
+      expect(withoutLink.state).toBe("pending_enablement")
+      expect(withoutLink.reason).toBe("El curso existe pero no está publicado.")
+      expect(withoutLink.byWorksite[0]!.nextAction).toBeNull()
+
+      const draft = summary({ status: "draft", statusLabel: "Borrador", enablementHint: "Publica el curso." })
+      const withLink = historic([issue("instrument_required")], { links: [link({ summary: draft })] })
+      expect(withLink.state).toBe("pending_enablement")
+      expect(withLink.byWorksite[0]!.nextAction).toEqual({ kind: "enable", instrument: draft })
+    })
+
+    it("decision_required sigue configurada, pero con el motivo de la compuerta", () => {
+      const result = historic([issue("decision_required", "Necesita el número de personas esperadas por faena.")])
+      expect(result.state).toBe("configured")
+      expect(result.reason).toBe("Necesita el número de personas esperadas por faena.")
+      expect(result.byWorksite[0]!.nextAction).toBeNull()
+    })
+
+    it("segregated_valid, ready o un estado desconocido no son problemas", () => {
+      for (const status of ["segregated_valid", "ready", "otro"]) {
+        const result = historic([issue(status)])
+        expect(result.state, status).toBe("configured")
+        expect(result.reason, status).toBe("Se acredita por su configuración histórica.")
+      }
+    })
+
+    it("sin problemas, con una lista vacía o con modo sin destino el comportamiento es el de siempre", () => {
+      const baseline = historic(undefined)
+      expect(historic([])).toEqual(baseline)
+      expect(baseline.state).toBe("configured")
+      expect(historic(undefined, { connectorKey: null }).state).toBe("configured")
+      // Una historia sin destino pero con un problema no bloqueante lo refleja.
+      expect(historic([issue("config_required")], { connectorKey: null }).state).toBe("pending_link")
+    })
+
+    it("manda el que frena el ciclo de vida sobre los que no lo frenan", () => {
+      const result = historic([issue("link_required"), issue("instrument_required"), issue("executor_required", "Falta el ejecutor.", true)])
+      expect(result.state).toBe("invalid")
+      expect(result.reason).toBe("Falta el ejecutor.")
+      // Entre los no bloqueantes, falta vincular antes que instrumento no vigente y que decisión.
+      expect(historic([issue("decision_required"), issue("instrument_required"), issue("link_required", "Falta vincular.")]).reason).toBe("Falta vincular.")
+      expect(historic([issue("decision_required"), issue("instrument_required", "Sin publicar.")]).state).toBe("pending_enablement")
+    })
+
+    it("un vínculo con problema sigue invalidando, y una constancia sólo cede ante un problema bloqueante", () => {
+      expect(historic([issue("config_required")], { links: [link({ bindingActive: false })] }).state).toBe("invalid")
+      expect(historic([issue("config_required")], { mechanism: "constancia" }).state).toBe("manual")
+      expect(historic([issue("permission_gap", "Sin responsable.", true)], { mechanism: "constancia" }).state).toBe("invalid")
+    })
+
+    it("no cambia las actividades con modo explícito", () => {
+      const blocking = [issue("destination_not_configured", "Sin destino.", true), issue("config_required")]
+      expect(derive({ accreditationMode: "instrument", coverageIssues: blocking, links: [link()] }).state).toBe("configured")
+      expect(derive({ accreditationMode: "instrument", coverageIssues: blocking }).state).toBe("pending_link")
+      expect(derive({ accreditationMode: "manual", coverageIssues: blocking }).state).toBe("manual")
+      expect(derive({ accreditationMode: "native_event", connectorKey: "documentation", completionEventKey: "documentation:document_published", coverageIssues: blocking }).state).toBe("configured")
+    })
+
+    it("aplica el diagnóstico a todas las faenas de la actividad", () => {
+      const result = historic([issue("link_required")], { worksites: [WS_A, WS_B] })
+      expect(result.byWorksite.map((entry) => entry.state)).toEqual(["pending_link", "pending_link"])
+    })
+  })
+
   describe("actividad histórica (modo sin definir)", () => {
     it("está configurada con o sin vínculos", () => {
       expect(derive({ accreditationMode: null }).state).toBe("configured")
