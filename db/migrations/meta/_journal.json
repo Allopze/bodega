@@ -3039,6 +3039,13 @@
       "when": 1797538528499,
       "tag": "0433_ancient_medusa",
       "breakpoints": true
+    },
+    {
+      "idx": 434,
+      "version": "7",
+      "when": 1797860877810,
+      "tag": "0434_pdtp_vinculacion_bidireccional",
+      "breakpoints": true
     }
   ]
 }

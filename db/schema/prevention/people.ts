@@ -6,7 +6,7 @@ import { workerPositions } from "../worker-positions"
 import { sstDocuments, sstDocumentVersions } from "./library"
 import { preventionEvidenceUploads } from "./evidence-uploads"
 import { preventionRiskMatrices, preventionRiskPositions } from "./risk-legal"
-import { preventionTrainingOccurrences } from "./training-occurrences"
+import { preventionTrainingCatalogItems, preventionTrainingOccurrences } from "./training-occurrences"
 import { sstEvaluations } from "../sst"
 
 /* ── Firmas (plan Prevención normativa, Tanda 1) ──────────────────────────
@@ -134,6 +134,10 @@ export const preventionCourseSessions = pgTable("prevention_course_sessions", {
   certificatePath: text("certificate_path"),
   isPriorRecord: boolean("is_prior_record").notNull().default(false),
   trainingOccurrenceId: text("training_occurrence_id"),
+  /** Curso del catálogo de Capacitación al que pertenece la sesión. Es el
+   *  instrumento que el PDTP vincula: sus sesiones cerradas y sus asistencias
+   *  válidas son los hechos que acreditan. Con ocurrencia, se hereda de ella. */
+  trainingCatalogItemId: text("training_catalog_item_id"),
   status: text("status").notNull().default("borrador"),
   closedAt: timestamp("closed_at", { withTimezone: true, mode: "string" }),
   closedByUserId: text("closed_by_user_id").references(() => users.id, { onDelete: "restrict" }),
@@ -145,6 +149,8 @@ export const preventionCourseSessions = pgTable("prevention_course_sessions", {
   foreignKey({ columns: [table.trainingOccurrenceId], foreignColumns: [preventionTrainingOccurrences.id], name: "prevention_course_sessions_occurrence_fk" }).onDelete("set null"),
   index("prevention_course_sessions_worksite_idx").on(table.worksiteId, table.startsOn),
   index("prevention_course_sessions_occurrence_idx").on(table.trainingOccurrenceId),
+  foreignKey({ columns: [table.trainingCatalogItemId], foreignColumns: [preventionTrainingCatalogItems.id], name: "prevention_course_sessions_catalog_item_fk" }).onDelete("set null"),
+  index("prevention_course_sessions_catalog_item_idx").on(table.trainingCatalogItemId, table.status),
   check("prevention_course_sessions_kind_valid", sql`${table.kind} IN ('curso_art16', 'epp_art13', 'especifica', 'orientacion_cphs')`),
   check("prevention_course_sessions_modality_valid", sql`${table.modality} IN ('presencial', 'e_learning', 'mixta')`),
   check("prevention_course_sessions_executor_valid", sql`${table.executorType} IN ('empresa', 'otec', 'organismo_administrador')`),

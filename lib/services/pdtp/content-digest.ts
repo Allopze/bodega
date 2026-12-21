@@ -44,7 +44,7 @@ export function canonicalApprovalStepForDigest<T extends { code: string; label: 
 }
 
 /** Forma del snapshot, independiente del número de revisión del programa. */
-export const CURRENT_PDTP_CONTENT_SCHEMA_VERSION = 20
+export const CURRENT_PDTP_CONTENT_SCHEMA_VERSION = 21
 
 /**
  * Versión de esquema más antigua que este builder sabe reconstruir con
@@ -161,6 +161,7 @@ export async function buildPdtpProgramContentSnapshot(
     targetValue: pdtpActivities.targetValue,
     targetUnit: pdtpActivities.targetUnit,
     minAnnualExecutions: pdtpActivities.minAnnualExecutions,
+    coverageCounting: pdtpActivities.coverageCounting,
     notes: pdtpActivities.notes,
   }).from(pdtpActivities)
     .where(eq(pdtpActivities.programId, programId))
@@ -187,6 +188,8 @@ export async function buildPdtpProgramContentSnapshot(
         completionPolicy: pdtpActivityExecutionConfigs.completionPolicy,
         evidenceRequired: pdtpActivityExecutionConfigs.evidenceRequired,
         acceptedEvidenceKinds: pdtpActivityExecutionConfigs.acceptedEvidenceKinds,
+        accreditationMode: pdtpActivityExecutionConfigs.accreditationMode,
+        completionEventKey: pdtpActivityExecutionConfigs.completionEventKey,
       }).from(pdtpActivityExecutionConfigs)
         .where(inArray(pdtpActivityExecutionConfigs.activityId, activityIds))
         .orderBy(asc(pdtpActivityExecutionConfigs.activityId))
@@ -455,19 +458,26 @@ export async function buildPdtpProgramContentSnapshot(
     // compromiso firmado: decide qué evidencia vale, igual que
     // `evidenceRequirement`. Sin ella, una plantilla no la transportaba y un
     // programa instanciado perdía las excepciones.
+    // 21: cómo se acredita (`executionConfigs[].accreditationMode` y
+    // `completionEventKey`) y cómo cuenta una cobertura
+    // (`activities[].coverageCounting`) son compromiso firmado: cambian qué
+    // hecho vale y cuánto aporta. El instrumento que se vincula después a una
+    // regla abierta NO entra: vive en `pdtp_activity_instrument_links`, fuera
+    // de la huella, para poder asociarlo tras la firma sin tocarla.
     // 18: el mínimo anual de una actividad "cuando corresponda"
     // (`minAnnualExecutions`) es un compromiso del programa: cambia cuánto se
     // exige en el año aunque no haya casos, así que requiere otra firma.
     schemaVersion,
     program: schemaVersion >= 15 ? { ...legacyProgram, appliesToAllWorksites } : legacyProgram,
     approvalSteps: approvalSteps.map(canonicalApprovalStepForDigest),
-    activities: activities.map(({ id: _id, mechanism, objectiveId, scheduleDefinition, minAnnualExecutions, manualEvidencePolicy, ...activity }) => ({
+    activities: activities.map(({ id: _id, mechanism, objectiveId, scheduleDefinition, minAnnualExecutions, manualEvidencePolicy, coverageCounting, ...activity }) => ({
       ...activity,
       ...(schemaVersion >= 14 ? { mechanism } : {}),
       ...(schemaVersion >= 16 ? { objectiveCode: objectiveId ? objectiveCodeById.get(objectiveId) ?? null : null } : {}),
       ...(schemaVersion >= 17 ? { scheduleDefinition } : {}),
       ...(schemaVersion >= 18 ? { minAnnualExecutions } : {}),
       ...(schemaVersion >= 20 ? { manualEvidencePolicy } : {}),
+      ...(schemaVersion >= 21 ? { coverageCounting } : {}),
     })),
     schedules: schedules.map(({ activityId, ...schedule }) => ({ activityNumber: activityNumberById.get(activityId), ...schedule })),
     views: sheets.map(({ id: _id, ...sheet }) => sheet),
@@ -507,9 +517,10 @@ export async function buildPdtpProgramContentSnapshot(
       })),
     } : {}),
     ...(schemaVersion >= 17 ? {
-      executionConfigs: executionConfigs.map(({ activityId, ...config }) => ({
+      executionConfigs: executionConfigs.map(({ activityId, accreditationMode, completionEventKey, ...config }) => ({
         activityNumber: activityNumberById.get(activityId),
         ...config,
+        ...(schemaVersion >= 21 ? { accreditationMode, completionEventKey } : {}),
       })),
       reminderRules: reminderRules.map(({ activityId, ...rule }) => ({
         activityNumber: activityNumberById.get(activityId),

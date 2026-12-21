@@ -352,7 +352,20 @@ export const pdtpCatalogActivityRevisions = pgTable("pdtp_catalog_activity_revis
   check("pdtp_catalog_activity_revisions_guidance_check", sql`length(trim(${table.executionGuidance})) >= 2`),
 ])
 
-/** Configuración reusable entre un evento operacional y una identidad. */
+/**
+ * Compatibilidad de catálogo: «los hechos de este instrumento y evento pueden
+ * acreditar esta actividad de catálogo».
+ *
+ * `applicationScope` separa la compatibilidad de su aplicación:
+ *
+ *   `catalog` (histórico) aplica en todo programa que incorpore la actividad
+ *             de catálogo. Es lo que escriben los selectores de origen
+ *             (plantillas, planes, tipos documentales, campañas).
+ *   `linked`  sólo aplica donde una fila de `pdtp_activity_instrument_links`
+ *             la activa para un programa, actividad, faena y vigencia. Es lo
+ *             que nace al vincular desde el PDTP o desde el submódulo, para no
+ *             propagar una decisión local a otros programas, años o faenas.
+ */
 export const pdtpAccreditationBindings = pgTable("pdtp_accreditation_bindings", {
   id:                  text("id").primaryKey(),
   sourceType:          text("source_type").notNull(),
@@ -360,6 +373,7 @@ export const pdtpAccreditationBindings = pgTable("pdtp_accreditation_bindings", 
   eventType:           text("event_type").notNull(),
   catalogActivityId:   text("catalog_activity_id").notNull(),
   isActive:            boolean("is_active").notNull().default(true),
+  applicationScope:    text("application_scope").notNull().default("catalog"),
   createdByUserId:     text("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
   createdAt:           timestamp("created_at", { withTimezone: true, mode: "string" }).notNull(),
   updatedAt:           timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull(),
@@ -369,6 +383,7 @@ export const pdtpAccreditationBindings = pgTable("pdtp_accreditation_bindings", 
   index("pdtp_accreditation_bindings_source_idx").on(table.sourceType, table.sourceId, table.eventType),
   index("pdtp_accreditation_bindings_activity_idx").on(table.catalogActivityId),
   check("pdtp_accreditation_bindings_event_type_check", sql`${table.eventType} IN ('execute', 'review', 'publish', 'acknowledge', 'close', 'complete_drill')`),
+  check("pdtp_accreditation_bindings_scope_check", sql`${table.applicationScope} IN ('catalog', 'linked')`),
 ])
 
 /**
@@ -496,6 +511,18 @@ export const pdtpActivities = pgTable("pdtp_activities", {
    * `null` = sin mínimo, el comportamiento histórico.
    */
   minAnnualExecutions: integer("min_annual_executions"),
+  /**
+   * Cómo cuenta el numerador de una actividad `coverage` (esquema 21 de la
+   * huella).
+   *
+   *   `quantity`          histórico: suma cantidades ejecutadas por celda.
+   *   `distinct_subjects` personas (o equipos) distintas con evidencia válida
+   *                       en el ciclo, contra el padrón nominal del mismo
+   *                       alcance. Sólo la reciben hechos con `subjectKey`
+   *                       (una asistencia, no la sesión), así que nunca
+   *                       reinterpreta una cobertura existente.
+   */
+  coverageCounting:   text("coverage_counting").notNull().default("quantity"),
   sourceSheetRow:     integer("source_sheet_row").notNull(),
   notes:              text("notes"),
   createdAt:          timestamp("created_at", { withTimezone: true, mode: "string" }).notNull(),
@@ -571,6 +598,9 @@ export const pdtpActivities = pgTable("pdtp_activities", {
     AND ${table.scheduleMode} IN ('on_demand', 'triggered')
     AND ${table.indicatorMode} IN ('closed_on_time', 'coverage')
   )`),
+  check("pdtp_activities_coverage_counting_check", sql`${table.coverageCounting} IN ('quantity', 'distinct_subjects')`),
+  // Contar personas distintas sin padrón no tiene denominador.
+  check("pdtp_activities_distinct_subjects_requires_coverage", sql`${table.coverageCounting} = 'quantity' OR ${table.indicatorMode} = 'coverage'`),
 ])
 
 /**
@@ -601,6 +631,23 @@ export const pdtpActivityExecutionConfigs = pgTable("pdtp_activity_execution_con
   completionPolicy:       text("completion_policy").notNull().default("manual_confirmed"),
   evidenceRequired:       boolean("evidence_required").notNull().default(false),
   acceptedEvidenceKinds:  jsonb("accepted_evidence_kinds").notNull().default([]),
+  /**
+   * Cómo se acredita la actividad (contenido firmado desde el esquema 21 de la
+   * huella). Guarda la intención cuando no se puede derivar:
+   *
+   *   `instrument`   la regla necesita un instrumento (curso, plantilla, plan,
+   *                  tipo documental). Sin vínculo operativo vigente queda
+   *                  «Pendiente de vinculación» y ningún hecho la acredita:
+   *                  sólo cuentan los instrumentos vinculados.
+   *   `native_event` se acredita con un hecho propio del sistema
+   *                  (`completionEventKey`), sin instrumento.
+   *   `manual`       se registra con constancia y revisión.
+   *   `null`         actividad histórica: conserva la resolución por catálogo
+   *                  y números heredados.
+   */
+  accreditationMode:      text("accreditation_mode"),
+  /** `<conector>:<evento>` que acredita cuando `accreditationMode = 'native_event'`. */
+  completionEventKey:     text("completion_event_key"),
   createdAt:              timestamp("created_at", { withTimezone: true, mode: "string" }).notNull(),
   updatedAt:              timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull(),
 }, (table) => [
@@ -610,6 +657,64 @@ export const pdtpActivityExecutionConfigs = pgTable("pdtp_activity_execution_con
   foreignKey({ columns: [table.accreditationBindingId], foreignColumns: [pdtpAccreditationBindings.id], name: "pdtp_exec_cfg_binding_fk" }).onDelete("set null"),
   check("pdtp_activity_execution_configs_policy_check", sql`${table.completionPolicy} IN ('manual_confirmed', 'source_completed', 'source_approved', 'checklist_completed')`),
   check("pdtp_activity_execution_configs_evidence_kinds_check", sql`jsonb_typeof(${table.acceptedEvidenceKinds}) = 'array'`),
+  check("pdtp_activity_execution_configs_mode_check", sql`${table.accreditationMode} IS NULL OR ${table.accreditationMode} IN ('instrument', 'native_event', 'manual')`),
+  check("pdtp_activity_execution_configs_completion_event_check", sql`${table.completionEventKey} IS NULL OR (
+    ${table.accreditationMode} = 'native_event' AND ${table.completionEventKey} ~ '^[a-z_]+:[a-z_]+$'
+  )`),
+])
+
+/**
+ * Aplicación operativa de una compatibilidad de catálogo a una actividad anual.
+ *
+ * Es la única relación entre una actividad del programa y un instrumento, la
+ * misma para los dos sentidos de la interfaz (desde el PDTP y desde el
+ * submódulo). No entra en la huella firmada: vincular un curso a una regla
+ * abierta después de firmar no cambia el compromiso, igual que asignar
+ * responsables por faena (`pdtp_activity_worksite_assignees`).
+ *
+ * **Vigencia por fecha, nunca borrado.** Desvincular o cambiar cierra la fila
+ * (`validUntil`, exclusivo) y, si corresponde, abre otra: quién acreditaba qué
+ * en una fecha pasada sigue contestándose y un período cerrado no se reescribe.
+ *
+ * `worksiteId = null` aplica a todas las faenas del programa donde la actividad
+ * aplica; una fila con faena aplica sólo ahí (la faena A configurada y la B
+ * pendiente). `requirementKey = null` es una alternativa («cualquiera»); filas
+ * con clave declaran requisitos que deben cumplirse todos.
+ */
+export const pdtpActivityInstrumentLinks = pgTable("pdtp_activity_instrument_links", {
+  id:               text("id").primaryKey(),
+  programId:        text("program_id").notNull(),
+  activityId:       text("activity_id").notNull(),
+  bindingId:        text("binding_id").notNull(),
+  worksiteId:       text("worksite_id"),
+  requirementKey:   text("requirement_key"),
+  validFrom:        date("valid_from", { mode: "string" }).notNull(),
+  validUntil:       date("valid_until", { mode: "string" }),
+  origin:           text("origin").notNull().default("manual"),
+  reason:           text("reason"),
+  createdByUserId:  text("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt:        timestamp("created_at", { withTimezone: true, mode: "string" }).notNull(),
+  endedByUserId:    text("ended_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  endedAt:          timestamp("ended_at", { withTimezone: true, mode: "string" }),
+  endReason:        text("end_reason"),
+}, (table) => [
+  // Nombres explícitos: los derivados superan los 63 bytes de Postgres.
+  foreignKey({ columns: [table.programId], foreignColumns: [pdtpPrograms.id], name: "pdtp_instr_link_program_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.activityId], foreignColumns: [pdtpActivities.id], name: "pdtp_instr_link_activity_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.bindingId], foreignColumns: [pdtpAccreditationBindings.id], name: "pdtp_instr_link_binding_fk" }).onDelete("restrict"),
+  foreignKey({ columns: [table.worksiteId], foreignColumns: [worksites.id], name: "pdtp_instr_link_worksite_fk" }).onDelete("cascade"),
+  // Una sola aplicación abierta por (actividad, compatibilidad, faena): repetir
+  // la misma petición no duplica. Dos índices porque NULL no choca con NULL.
+  uniqueIndex("pdtp_instr_links_open_all_unique").on(table.activityId, table.bindingId)
+    .where(sql`${table.worksiteId} IS NULL AND ${table.validUntil} IS NULL`),
+  uniqueIndex("pdtp_instr_links_open_worksite_unique").on(table.activityId, table.bindingId, table.worksiteId)
+    .where(sql`${table.worksiteId} IS NOT NULL AND ${table.validUntil} IS NULL`),
+  index("pdtp_instr_links_binding_idx").on(table.bindingId),
+  index("pdtp_instr_links_program_activity_idx").on(table.programId, table.activityId),
+  check("pdtp_instr_links_validity_check", sql`${table.validUntil} IS NULL OR ${table.validUntil} >= ${table.validFrom}`),
+  check("pdtp_instr_links_end_check", sql`(${table.validUntil} IS NULL) = (${table.endedAt} IS NULL)`),
+  check("pdtp_instr_links_origin_check", sql`${table.origin} IN ('manual', 'batch', 'copy', 'revision', 'legacy_migration')`),
+  check("pdtp_instr_links_requirement_check", sql`${table.requirementKey} IS NULL OR length(trim(${table.requirementKey})) BETWEEN 1 AND 60`),
 ])
 
 /**
@@ -917,9 +1022,18 @@ export const pdtpExecutions = pgTable("pdtp_executions", {
    * celda quedaba cerrada y el resto sólo cabía con una fecha falsa.
    */
   sequence:         integer("sequence").notNull().default(1),
+  /**
+   * Identidad del sujeto que aporta esta ejecución (`worker:<id>`), sólo en
+   * hechos nominales (una asistencia). Las actividades con
+   * `coverageCounting = 'distinct_subjects'` cuentan sujetos distintos entre
+   * sus ejecuciones aprobadas: dos asistencias de la misma persona son una
+   * persona, y anular una conserva a la persona si la otra sigue válida.
+   */
+  subjectKey:       text("subject_key"),
   createdAt:        timestamp("created_at", { withTimezone: true, mode: "string" }).notNull(),
   updatedAt:        timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull(),
 }, (table) => [
+  index("pdtp_executions_subject_idx").on(table.activityId, table.worksiteId, table.year, table.subjectKey).where(sql`${table.subjectKey} IS NOT NULL`),
   // Una sola carga editable/manual por celda y secuencia. Las integraciones tienen su propia
   // identidad (`idempotency_key`) y pueden coexistir en el mismo período: así
   // una inspección no aprueba ni sobrescribe una carga humana pendiente y dos
@@ -1224,6 +1338,12 @@ export const pdtpFulfillmentEvents = pgTable("pdtp_fulfillment_events", {
    * planificado. Así una corrección tardía sigue acreditando el período anual
    * que correspondía, sin falsear la fecha real de registro. */
   periodOverrideJson: jsonb("period_override_json").$type<{ year: number; month: number; week: number } | null>().default(null),
+  /** Compatibilidades (`pdtp_accreditation_bindings.id`) del instrumento que
+   *  originó el hecho. El reproceso las necesita para aplicar los vínculos
+   *  operativos por programa y faena (`pdtp_activity_instrument_links`). */
+  instrumentBindingIds: jsonb("instrument_binding_ids").$type<string[]>().notNull().default([]),
+  /** Sujeto del hecho nominal (`worker:<id>`); ver `pdtpExecutions.subjectKey`. */
+  subjectKey:      text("subject_key"),
   /** Snapshot del `AccreditationResult`: qué se acreditó, qué se omitió y por
    *  qué. Diagnóstico para el reconciliador y para la compuerta 81/81. */
   resultJson:      jsonb("result_json").notNull().default({}),
@@ -1242,6 +1362,7 @@ export const pdtpFulfillmentEvents = pgTable("pdtp_fulfillment_events", {
   check("pdtp_fulfillment_events_quantity_check", sql`${table.quantity} >= 0`),
   check("pdtp_fulfillment_events_attempts_check", sql`${table.attempts} >= 0`),
   check("pdtp_fulfillment_events_planned_year_check", sql`${table.plannedYear} IS NULL OR ${table.plannedYear} BETWEEN 2024 AND 2100`),
+  check("pdtp_fulfillment_events_instrument_bindings_check", sql`jsonb_typeof(${table.instrumentBindingIds}) = 'array'`),
 ])
 
 /**

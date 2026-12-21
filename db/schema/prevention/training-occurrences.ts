@@ -20,6 +20,15 @@ export const preventionTrainingCatalogItems = pgTable("prevention_training_catal
   pdtpActivityNumbers:   jsonb("pdtp_activity_numbers").notNull().default([]),
   isActive:              boolean("is_active").notNull().default(true),
   sortOrder:             integer("sort_order").notNull(),
+  /**
+   * `catalog`: ítem del programa anual de capacitación, sembrado desde
+   * `lib/prevention/training-occurrences-catalog.ts`. `user`: curso creado en
+   * la plataforma por una persona autorizada (sin cronograma: sus sesiones se
+   * registran a demanda). La siembra usa `onConflictDoNothing`, así que nunca
+   * toca un curso creado en la plataforma.
+   */
+  origin:                text("origin").notNull().default("catalog"),
+  createdByUserId:       text("created_by_user_id"),
   createdAt:             timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   updatedAt:             timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 }, (table) => [
@@ -30,6 +39,8 @@ export const preventionTrainingCatalogItems = pgTable("prevention_training_catal
   check("prevention_training_catalog_title_check", sql`length(${table.title}) BETWEEN 3 AND 500`),
   check("prevention_training_catalog_source_row_check", sql`${table.sourceRow} > 0`),
   check("prevention_training_catalog_sort_order_check", sql`${table.sortOrder} > 0`),
+  check("prevention_training_catalog_origin_check", sql`${table.origin} IN ('catalog', 'user')`),
+  foreignKey({ columns: [table.createdByUserId], foreignColumns: [users.id], name: "training_catalog_creator_fk" }).onDelete("set null"),
 ])
 
 export const preventionTrainingOccurrences = pgTable("prevention_training_occurrences", {

@@ -3,8 +3,10 @@ import { db, type DB, type Tx } from "@/db"
 import { pdtpAccreditationBindings, pdtpCatalogActivities } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 
-export const PDTP_BINDING_EVENT_TYPES = ["execute", "review", "publish", "acknowledge", "close", "complete_drill"] as const
-export type PdtpBindingEventType = (typeof PDTP_BINDING_EVENT_TYPES)[number]
+import { PDTP_BINDING_EVENT_TYPES, type PdtpBindingEventType } from "./instrument-links-contract"
+
+export { PDTP_BINDING_EVENT_TYPES }
+export type { PdtpBindingEventType }
 type Client = DB | Tx
 
 export async function listPdtpAccreditationBindings(input: {
