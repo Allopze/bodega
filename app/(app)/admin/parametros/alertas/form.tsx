@@ -21,9 +21,10 @@ interface AlertsSettingsFormProps {
   specs: readonly AlertSettingSpec[]
   /** Sólo para nombrar la ventana de flota, que se edita en su propia pantalla. */
   fleetWarningDays: number
+  canEditFleet: boolean
 }
 
-export function AlertsSettingsForm({ current, specs, fleetWarningDays }: AlertsSettingsFormProps) {
+export function AlertsSettingsForm({ current, specs, fleetWarningDays, canEditFleet }: AlertsSettingsFormProps) {
   const [state, formAction, , fieldError, justSucceeded] = useFormAction(saveAlertsSettingsAction, {
     initialState: INITIAL_STATE,
     keep: specs.map((spec) => spec.key),
@@ -36,9 +37,9 @@ export function AlertsSettingsForm({ current, specs, fleetWarningDays }: AlertsS
   }, [state])
 
   return (
-    <form action={formAction} noValidate className="grid gap-4 xl:grid-cols-2 xl:items-start">
+    <form action={formAction} noValidate className="space-y-4">
       {state.message && !state.ok && !state.fieldErrors && (
-        <div role="alert" className="rounded-[var(--radius)] border border-[var(--color-danger)] bg-[var(--color-surface-2)] p-3 text-sm text-[var(--color-danger-ink)] xl:col-span-2">
+        <div role="alert" className="rounded-[var(--radius)] border border-[var(--color-danger)] bg-[var(--color-surface-2)] p-3 text-sm text-[var(--color-danger-ink)]">
           {state.message}
         </div>
       )}
@@ -49,7 +50,7 @@ export function AlertsSettingsForm({ current, specs, fleetWarningDays }: AlertsS
           Desde cuántos días antes se avisa «por vencer». Pasado el plazo, el aviso cambia a «vencido» y no depende de
           este número.
         </p>
-        <FieldGroup className="gap-4">
+        <FieldGroup className="grid gap-4 xl:grid-cols-3">
           {specs.map((spec) => (
             <Field
               key={spec.key}
@@ -80,21 +81,18 @@ export function AlertsSettingsForm({ current, specs, fleetWarningDays }: AlertsS
             </Field>
           ))}
         </FieldGroup>
-      </Card>
-
-      <Card className="p-5">
-        <h2 className="mb-1 text-sm font-semibold">Flota y licencias de conducir</h2>
-        <p className="text-xs text-[var(--color-text-muted)]">
-          Los documentos de los vehículos y las licencias de conducir avisan con otra ventana:{" "}
-          <span className="font-medium text-[var(--color-text)]">{countOf(fleetWarningDays, "día")}</span>. Se edita en{" "}
-          <Link href="/admin/flota-catalogos" className="font-semibold text-[var(--color-primary-ink)] hover:underline">
-            Catálogos de flota
-          </Link>
-          , para que no existan dos números para el mismo aviso.
+        <p className="mt-5 border-t border-(--color-border) pt-4 text-xs text-[var(--color-text-muted)]">
+          Para documentos de vehículos y licencias de conducir, el aviso se envía con{" "}
+          <span className="font-medium text-[var(--color-text)]">{countOf(fleetWarningDays, "día")}</span> de anticipación.
+          {canEditFleet && (
+            <Link href="/admin/flota-catalogos" className="ml-1 font-semibold text-[var(--color-primary-ink)] hover:underline">
+              Editar en Catálogos de flota
+            </Link>
+          )}
         </p>
       </Card>
 
-      <SettingsFormFooter done={justSucceeded} className="xl:col-span-2" />
+      <SettingsFormFooter done={justSucceeded} />
     </form>
   )
 }

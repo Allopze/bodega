@@ -1,3 +1,4 @@
+import { AdminSectionNav } from "@/components/admin/admin-section-nav"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { db } from "@/db"
@@ -185,6 +186,7 @@ export default async function UsuariosPage() {
           />
         }
       />
+      <AdminSectionNav session={session} href="/admin/usuarios" />
       <UserList
         users={userRows}
         invitations={invitationRows}

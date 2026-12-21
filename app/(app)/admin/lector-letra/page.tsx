@@ -1,3 +1,4 @@
+import { AdminSectionNav } from "@/components/admin/admin-section-nav"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
@@ -56,7 +57,8 @@ const SHOWN_FIELDS = ["provider", "enabled", "model", "effort", "autoRegister"] 
  * integraciones y exige `admin:config`, igual que las acciones que guardan.
  */
 export default async function LectorLetraPage() {
-  try { await requirePermission("admin:config") }
+  let session
+  try { session = await requirePermission("admin:config") }
   catch { redirect("/forbidden") }
 
   const { view: settings, ready } = await loadReaderSettingsView()
@@ -96,6 +98,7 @@ export default async function LectorLetraPage() {
         breadcrumb={BREADCRUMBS}
         actions={<ReaderSettingsDialog settings={settings} />}
       />
+      <AdminSectionNav session={session} href="/admin/lector-letra" />
       <div className="grid gap-4 xl:grid-cols-2 xl:items-start">
         <Card as="section" className="p-5" aria-labelledby="lector-vigente">
           <h2 id="lector-vigente" className="text-sm font-semibold">Configuración vigente</h2>

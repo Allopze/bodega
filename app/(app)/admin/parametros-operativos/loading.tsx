@@ -5,11 +5,11 @@ export default function Loading() {
   return (
     <>
       <PageHeader
-        title="Parámetros operativos"
+        title="Ajustes técnicos"
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },
-          { label: "Parámetros operativos" },
+          { label: "Ajustes técnicos" },
         ]}
       />
       <SkeletonPage rows={6} />

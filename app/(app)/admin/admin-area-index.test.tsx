@@ -12,10 +12,11 @@
  */
 
 import * as React from "react"
-import { render, screen, within } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { AreaNode } from "@/components/layout/nav-items"
 import { ShellHeaderProvider, useSafeShellHeader } from "@/components/layout/header-context"
+import { ADMIN_AREAS } from "@/components/layout/admin-nav"
 import { AdminAreaIndex, filterAdminAreas } from "./admin-area-index"
 
 const AREAS: AreaNode[] = [
@@ -91,6 +92,19 @@ describe("filterAdminAreas", () => {
     expect(result[0]?.items[0]?.children?.map((c) => c.label)).toEqual(["Tipos de equipo"])
   })
 
+  it("prioriza la pestaña TI y evita coincidencias dentro de activos o tipos", () => {
+    const links = filterAdminAreas(ADMIN_AREAS, "Ti").flatMap((area) => area.items.map((item) => item.href))
+    expect(links).toEqual(["/admin/parametros/ti", "/admin/tipos-activo"])
+  })
+
+  it("encuentra los campos y el nombre anterior sin agregar destinos no autorizados", () => {
+    for (const query of ["retroactividad", "umbral", "tolerancia"]) {
+      expect(filterAdminAreas(ADMIN_AREAS, query)[0]?.items[0]?.href).toBe("/admin/parametros/bodega")
+      expect(filterAdminAreas(AREAS, query)).toEqual([])
+    }
+    expect(filterAdminAreas(ADMIN_AREAS, "parametros operativos")[0]?.items[0]?.label).toBe("Ajustes técnicos")
+  })
+
   it("devuelve vacío cuando nada coincide", () => {
     expect(filterAdminAreas(AREAS, "zzz")).toEqual([])
   })
@@ -100,6 +114,7 @@ describe("AdminAreaIndex", () => {
   it("lista todas las áreas y sus destinos al entrar", () => {
     renderIndex()
     expect(screen.getByRole("link", { name: /Usuarios/ })).toHaveAttribute("href", "/admin/usuarios")
+    fireEvent.click(screen.getByText(/Ver subcatálogos/))
     expect(screen.getByRole("link", { name: /Vehículos/ })).toHaveAttribute("href", "/admin/flota-catalogos/vehiculos")
     expect(screen.getByRole("heading", { name: "Catálogos" })).toBeInTheDocument()
   })

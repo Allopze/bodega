@@ -8,6 +8,8 @@ import type { ActionState } from "@/lib/validation/masters"
 
 const mocks = vi.hoisted(() => ({
   requirePermission: vi.fn(),
+  transaction: vi.fn(),
+  updateOperationalSettings: vi.fn(),
   updateAnalyticsSettings: vi.fn(),
   updateAlertsSettings: vi.fn(),
   updateCapaSettings: vi.fn(),
@@ -16,7 +18,8 @@ const mocks = vi.hoisted(() => ({
   createApprovalTier: vi.fn(),
 }))
 
-vi.mock("@/db", () => ({ db: { transaction: vi.fn() } }))
+vi.mock("@/db", () => ({ db: { transaction: mocks.transaction } }))
+vi.mock("@/lib/services/system-settings", () => ({ getOperationalSettings: async () => ({ purchasingClpTolerance: 0, repuestosQuotationThresholdClp: 200000 }), updateOperationalSettings: mocks.updateOperationalSettings }))
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
 vi.mock("@/lib/auth/can", () => ({ requirePermission: mocks.requirePermission }))
 vi.mock("@/lib/settings/analytics", () => ({
@@ -45,11 +48,13 @@ vi.mock("@/lib/settings/prevention", () => ({
   updateCapaSettings: mocks.updateCapaSettings,
 }))
 vi.mock("@/lib/settings/maintenance", () => ({
+  getMantNextThresholdPct: async () => 15,
   MANT_NEXT_THRESHOLD_MAX_PCT: 50,
   MANT_NEXT_THRESHOLD_MIN_PCT: 1,
   updateMantSettings: mocks.updateMantSettings,
 }))
 vi.mock("@/lib/settings/warehouse", () => ({
+  getWarehouseBackdatingDays: async () => 90,
   WAREHOUSE_BACKDATING_DAYS_MAX: 365,
   WAREHOUSE_BACKDATING_DAYS_MIN: 0,
   updateWarehouseBackdatingDays: mocks.updateWarehouseBackdatingDays,
@@ -127,20 +132,50 @@ describe("campo vacío = error en ese campo", () => {
     expect(mocks.updateCapaSettings).not.toHaveBeenCalled()
   })
 
-  it("Bodega: un solo mensaje, el del campo", async () => {
-    const { saveWarehouseSettingsAction } = await import("./bodega/actions")
-    const result = await saveWarehouseSettingsAction(PREV, form({ deliveryBackdatingDays: "" }))
-    expect(result.fieldErrors).toEqual({ deliveryBackdatingDays: ["Completa este campo"] })
-    expect(mocks.updateWarehouseBackdatingDays).not.toHaveBeenCalled()
+  const valid = {
+    "original.deliveryBackdatingDays": "90", "original.nextThresholdPct": "15",
+    "original.purchasingClpTolerance": "0", "original.repuestosQuotationThresholdClp": "200000",
+    deliveryBackdatingDays: "5", nextThresholdPct: "10", purchasingClpTolerance: "1", repuestosQuotationThresholdClp: "750.000" }
+
+  it("Operación valida todos los campos antes de escribir", async () => {
+    const { saveOperationAction } = await import("./operation-actions")
+    const result = await saveOperationAction(PREV, form({ ...valid, deliveryBackdatingDays: "", nextThresholdPct: "80", repuestosQuotationThresholdClp: "" }))
+    expect(result.fieldErrors).toEqual({
+      deliveryBackdatingDays: ["Completa este campo"],
+      nextThresholdPct: ["Debe estar entre 1 y 50 %"],
+      repuestosQuotationThresholdClp: ["Completa este campo"],
+    })
+    expect(mocks.transaction).not.toHaveBeenCalled()
   })
 
-  it("Mantención: el umbral vacío o fuera de rango se dice junto a su campo", async () => {
-    const { saveMantSettingsAction } = await import("./mantencion/actions")
-    expect((await saveMantSettingsAction(PREV, form({ nextThresholdPct: "" }))).fieldErrors)
-      .toEqual({ nextThresholdPct: ["Completa este campo"] })
-    expect((await saveMantSettingsAction(PREV, form({ nextThresholdPct: "80" }))).fieldErrors)
-      .toEqual({ nextThresholdPct: ["Debe estar entre 1 y 50 %"] })
-    expect(mocks.updateMantSettings).not.toHaveBeenCalled()
+  it.each([["750.000", 750000], ["0", 0]] as const)("guarda el umbral %s y los otros valores en la misma transacción", async (input, expected) => {
+    const { saveOperationAction } = await import("./operation-actions")
+    const tx = { id: "tx", execute: vi.fn() }
+    mocks.transaction.mockImplementationOnce((run) => run(tx))
+    const result = await saveOperationAction(PREV, form({ ...valid, repuestosQuotationThresholdClp: input }))
+    expect(result.ok).toBe(true)
+    const actor = expect.objectContaining({ userId: "admin" })
+    expect(mocks.updateWarehouseBackdatingDays).toHaveBeenCalledWith(5, actor, tx)
+    expect(mocks.updateMantSettings).toHaveBeenCalledWith({ nextThresholdPct: 10 }, actor, tx)
+    expect(mocks.updateOperationalSettings).toHaveBeenCalledWith({ purchasingClpTolerance: 1, repuestosQuotationThresholdClp: expected }, actor, tx)
+  })
+
+  it("exige una referencia inicial válida antes de comparar los cambios", async () => {
+    const { saveOperationAction } = await import("./operation-actions")
+    const data = form(valid)
+    data.delete("original.deliveryBackdatingDays")
+    expect((await saveOperationAction(PREV, data)).ok).toBe(false)
+    data.set("original.deliveryBackdatingDays", "inválido")
+    expect((await saveOperationAction(PREV, data)).ok).toBe(false)
+    expect(mocks.transaction).not.toHaveBeenCalled()
+  })
+
+  it("rechaza Operación sin permiso antes de escribir", async () => {
+    const { saveOperationAction } = await import("./operation-actions")
+    mocks.requirePermission.mockRejectedValueOnce(new Error("Forbidden"))
+    expect((await saveOperationAction(PREV, form(valid))).ok).toBe(false)
+    expect(mocks.requirePermission).toHaveBeenCalledWith("admin:ops_settings", "/admin/parametros/bodega")
+    expect(mocks.transaction).not.toHaveBeenCalled()
   })
 
   it("Matriz de aprobación: el tope menor que el monto inicial es un error del campo «Hasta»", async () => {

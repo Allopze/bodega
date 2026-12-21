@@ -35,9 +35,9 @@ export function AnalyticsSettingsForm({ current, ranges }: AnalyticsSettingsForm
   }, [state])
 
   return (
-    <form action={formAction} noValidate className="grid gap-4 xl:grid-cols-2 xl:items-start">
+    <form action={formAction} noValidate className="grid gap-4 xl:grid-cols-3">
       {state.message && !state.ok && !state.fieldErrors && (
-        <p role="alert" className="rounded-[var(--radius)] border border-[var(--color-danger)] bg-[var(--color-surface-2)] p-3 text-sm text-[var(--color-danger-ink)] xl:col-span-2">
+        <p role="alert" className="rounded-[var(--radius)] border border-[var(--color-danger)] bg-[var(--color-surface-2)] p-3 text-sm text-[var(--color-danger-ink)] xl:col-span-3">
           {state.message}
         </p>
       )}
@@ -135,7 +135,7 @@ export function AnalyticsSettingsForm({ current, ranges }: AnalyticsSettingsForm
         </Field>
       </Card>
 
-      <SettingsFormFooter done={justSucceeded} className="xl:col-span-2" />
+      <SettingsFormFooter done={justSucceeded} className="xl:col-span-3" />
     </form>
   )
 }

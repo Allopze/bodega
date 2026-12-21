@@ -66,7 +66,7 @@ export function RulesForm({ current, defaults, ranges }: RulesFormProps) {
         <p className="mb-4 text-xs text-[var(--color-text-muted)]">
           Cuántas cotizaciones se exigen para enviar una solicitud de repuestos o servicios, y desde qué monto en
           servicios el monto reemplaza a las cotizaciones. El umbral de repuestos sigue en{" "}
-          <Link className="underline" href="/admin/parametros-operativos">Parámetros operativos</Link>.
+          <Link className="underline" href="/admin/parametros/bodega">Parámetros de negocio › Operación</Link>.
         </p>
         <FieldGroup className="gap-4">
           <Field

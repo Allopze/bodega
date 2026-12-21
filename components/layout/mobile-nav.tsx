@@ -12,7 +12,7 @@ import { BrandMark } from "./brand-mark"
 import { NAV_ICONS } from "./nav-icons"
 import { AreaItems, navIconClass, navRowClass } from "./nav-rows"
 import { getVisibleAreas, findActiveArea, isHrefActive, DASHBOARD_ITEM, type AreaNode } from "./nav-items"
-import { getAdminAreas } from "./admin-nav"
+import { compactAdminAreas, getAdminAreas } from "./admin-nav"
 import { SidebarUserProfile } from "./sidebar-user-profile"
 
 interface MobileNavProps {
@@ -30,10 +30,16 @@ const MobileNavInner = React.memo(function MobileNavInner({ session, worksiteNam
   const pathname = usePathname()
   const isAdmin = pathname.startsWith("/admin")
   const areas = React.useMemo(
-    () => isAdmin ? getAdminAreas(session) : getVisibleAreas(session, enabledModuleIds, disabledSubmoduleHrefs),
-    [isAdmin, session, enabledModuleIds, disabledSubmoduleHrefs],
+    () => isAdmin ? compactAdminAreas(getAdminAreas(session), pathname) : getVisibleAreas(session, enabledModuleIds, disabledSubmoduleHrefs),
+    [isAdmin, pathname, session, enabledModuleIds, disabledSubmoduleHrefs],
   )
   const routeArea = findActiveArea(areas, pathname)
+  const [expanded, setExpanded] = React.useState(routeArea)
+  const [lastArea, setLastArea] = React.useState(routeArea)
+  if (routeArea !== lastArea) {
+    setLastArea(routeArea)
+    setExpanded(routeArea)
+  }
   const dashActive = isHrefActive(DASHBOARD_ITEM.href, pathname)
   const soporteActive = isHrefActive("/soporte", pathname)
   const DashIcon = NAV_ICONS[DASHBOARD_ITEM.iconName]
@@ -75,6 +81,8 @@ const MobileNavInner = React.memo(function MobileNavInner({ session, worksiteNam
               pathname={pathname}
               badgeCounts={badgeCounts}
               defaultOpen={routeArea === area.id}
+              controlledOpen={isAdmin ? expanded === area.id : undefined}
+              onToggle={isAdmin ? (next) => setExpanded(next ? area.id : null) : undefined}
               onNavigate={onNavigate}
               first={i === 0}
             />
@@ -111,6 +119,8 @@ function AreaAccordion({
   pathname,
   badgeCounts,
   defaultOpen,
+  controlledOpen,
+  onToggle,
   onNavigate,
   first,
 }: {
@@ -118,10 +128,13 @@ function AreaAccordion({
   pathname:     string
   badgeCounts?: Record<string, number>
   defaultOpen:  boolean
+  controlledOpen?: boolean
+  onToggle?: (next: boolean) => void
   onNavigate?:  () => void
   first:        boolean
 }) {
-  const [open, setOpen] = React.useState(defaultOpen)
+  const [localOpen, setOpen] = React.useState(defaultOpen)
+  const open = controlledOpen ?? localOpen
   const [wasDefaultOpen, setWasDefaultOpen] = React.useState(defaultOpen)
   // Auto-expandir cuando la navegación activa esta área, sin pisar un colapso
   // manual del usuario (derivado en render, sin useEffect).
@@ -142,7 +155,7 @@ function AreaAccordion({
   }
 
   return (
-    <Collapsible.Root open={open} onOpenChange={setOpen} className={cn(!first && "mt-4")}>
+    <Collapsible.Root open={open} onOpenChange={onToggle ?? setOpen} className={cn(!first && "mt-4")}>
       <Collapsible.Trigger asChild>
         <button
           type="button"

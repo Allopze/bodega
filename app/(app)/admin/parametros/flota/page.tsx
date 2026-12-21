@@ -88,7 +88,7 @@ export default async function FleetReportSettingsPage() {
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },
-          { label: "Parámetros de negocio" },
+          { label: "Comunicaciones" },
           { label: "Informe de flota" },
         ]}
         actions={<FleetReportPreviewButton selfId={session.user.id} options={previewOptions} />}

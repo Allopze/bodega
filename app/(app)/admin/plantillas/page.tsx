@@ -1,3 +1,4 @@
+import { AdminSectionNav } from "@/components/admin/admin-section-nav"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { requirePermission } from "@/lib/auth/can"
@@ -11,7 +12,8 @@ export const dynamic = "force-dynamic"
 export const metadata: Metadata = { title: "Plantillas de correo" }
 
 export default async function PlantillasPage() {
-  try { await requirePermission("admin:email_templates") }
+  let session
+  try { session = await requirePermission("admin:email_templates") }
   catch { redirect("/forbidden") }
   const templates = await getAllTemplates()
 
@@ -28,6 +30,7 @@ export default async function PlantillasPage() {
           ]} />
         }
       />
+      <AdminSectionNav session={session} href="/admin/plantillas" />
       <TemplateList templates={templates.map((t) => ({
         id:
         t.id,

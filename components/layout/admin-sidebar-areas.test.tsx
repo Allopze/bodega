@@ -3,25 +3,25 @@ import { describe, it, expect, afterEach, vi } from "vitest"
 import { render, screen, cleanup } from "@testing-library/react"
 
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/admin/cargos",
+  usePathname: () => "/admin/productos",
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }))
 
 import { AccordionAreas } from "./desktop-nav-areas"
-import { ADMIN_AREAS } from "./admin-nav"
+import { ADMIN_AREAS, compactAdminAreas } from "./admin-nav"
 import { findActiveArea } from "./nav-items"
 
 /**
  * El catálogo de tipos documentales vivía en un área "Prevención" de un solo
  * ítem, que `AreaSection` pintaba plana (sin disclosure). Al mudarlo a
- * "Catálogos" pasó a depender del acordeón, así que el enlace sólo se ve si
+ * "Catálogos y activos" pasó a depender del acordeón, así que el enlace sólo se ve si
  * esa sección viene abierta. Esto es lo que el e2e del sidebar comprobaba.
  */
 function renderAdminSidebar(pathname: string) {
   return render(
     <AccordionAreas
-      areas={ADMIN_AREAS}
+      areas={compactAdminAreas(ADMIN_AREAS, pathname)}
       pathname={pathname}
       routeArea={findActiveArea(ADMIN_AREAS, pathname)}
     />,
@@ -32,14 +32,14 @@ describe("sidebar de administración", () => {
   afterEach(cleanup)
 
   it("ya no expone un área 'Prevención'", () => {
-    renderAdminSidebar("/admin/cargos")
+    renderAdminSidebar("/admin/productos")
     expect(screen.queryByRole("button", { name: "Prevención" })).toBeNull()
   })
 
   it("muestra 'Tipos de documento SST' dentro de Catálogos, que se auto-abre en una ruta suya", () => {
-    renderAdminSidebar("/admin/cargos")
+    renderAdminSidebar("/admin/productos")
 
-    const catalogos = screen.getByRole("button", { name: "Catálogos" })
+    const catalogos = screen.getByRole("button", { name: "Catálogos y activos" })
     expect(catalogos).toHaveAttribute("aria-expanded", "true")
 
     const link = screen.getByRole("link", { name: "Tipos de documento SST" })
@@ -84,8 +84,8 @@ describe("sidebar de administración", () => {
   })
 
   it("deja que el rótulo de un grupo ocupe dos líneas en vez de recortarlo", () => {
-    renderAdminSidebar("/admin/cargos")
-    const trigger = screen.getByRole("button", { name: "Catálogos" })
+    renderAdminSidebar("/admin/productos")
+    const trigger = screen.getByRole("button", { name: "Catálogos y activos" })
     const label = trigger.querySelector("span")
     expect(label?.className).toContain("line-clamp-2")
     expect(label?.className).not.toContain("truncate")
@@ -94,7 +94,7 @@ describe("sidebar de administración", () => {
   // Revisión de administración 2026-12-19: «Catálogos de fl…», «Escenarios de emerge…» y «Configuración del
   // siste…» se cortaban con «…». Las filas usan hasta dos líneas, como el rótulo del grupo.
   it("deja que la etiqueta de cada fila ocupe hasta dos líneas en vez de cortarla con «…»", () => {
-    const { container } = renderAdminSidebar("/admin/cargos")
+    const { container } = renderAdminSidebar("/admin/productos")
     const link = screen.getByRole("link", { name: "Tipos de documento SST" })
     const label = link.querySelector("span[title]")
     expect(label).toHaveTextContent("Tipos de documento SST")

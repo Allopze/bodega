@@ -1,3 +1,4 @@
+import { AdminSectionNav } from "@/components/admin/admin-section-nav"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { requirePermission } from "@/lib/auth/can"
@@ -15,8 +16,9 @@ import { NotificationAdminList } from "./notification-admin-list"
 export const metadata: Metadata = { title: "Notificaciones" }
 
 export default async function AdminNotificationsPage() {
+  let session
   try {
-    await requirePermission("admin:notifications")
+    session = await requirePermission("admin:notifications")
   } catch {
     redirect("/forbidden")
   }
@@ -46,6 +48,7 @@ export default async function AdminNotificationsPage() {
         ]}
         headerActions={<HeaderSignals signals={headerSignals} />}
       />
+      <AdminSectionNav session={session} href="/admin/notificaciones" />
       <NotificationAdminList
         rows={rows.map((r) => ({
           id: r.id,

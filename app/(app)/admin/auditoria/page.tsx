@@ -1,3 +1,4 @@
+import { AdminSectionNav } from "@/components/admin/admin-section-nav"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { and, count, desc, eq, gte, ilike, lt, or, type SQL } from "drizzle-orm"
@@ -25,7 +26,8 @@ function single(value: string | string[] | undefined): string {
 }
 
 export default async function AuditoriaPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  try { await requirePermission("admin:audit_log") }
+  let session
+  try { session = await requirePermission("admin:audit_log") }
   catch { redirect("/forbidden") }
   // M-18 (auditoría 2026-09-28): `?entidad=<id>` trae la historia completa de
   // un registro, no sólo la parte que cae en los últimos eventos.
@@ -83,6 +85,7 @@ export default async function AuditoriaPage({ searchParams }: { searchParams: Pr
           { label: "Auditoría" },
         ]}
       />
+      <AdminSectionNav session={session} href="/admin/auditoria" />
       <AuditLog
         filters={{ entidad: entityId, tipo: entityType, usuario: user, desde: range.desde, hasta: range.hasta }}
         invalidDates={range.invalid}

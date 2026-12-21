@@ -92,7 +92,7 @@ export async function saveOperationalSettingsAction(_prev: ActionState, formData
     revalidatePath("/bodega/guias")
     // El motor de PDF no necesita revalidación: las rutas que lo consultan son
     // `force-dynamic` y leen el ajuste en cada petición.
-    return { ok: true, message: "Parámetros operativos guardados" }
+    return { ok: true, message: "Ajustes técnicos guardados" }
   } catch (err) {
     return errorState((err as Error).message)
   }

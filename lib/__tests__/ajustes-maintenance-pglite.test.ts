@@ -30,7 +30,9 @@ vi.mock("@/db", () => ({
 }))
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() } }))
 // El servicio de licencias importa `can`; el barrido de prueba no tiene sesión.
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
 vi.mock("@/lib/auth/can", () => ({
+  requirePermission: async () => ({ user: { id: ACTOR.userId, email: ACTOR.userEmail } }),
   can: (session: { user?: { permissions?: string[] } } | null, permission: string) =>
     session?.user?.permissions?.includes(permission) ?? false,
 }))
@@ -123,6 +125,82 @@ beforeEach(async () => {
   await testDb.delete(schema.workers)
   await testDb.delete(schema.auditLog)
   await testDb.delete(schema.systemSettings)
+})
+
+describe("Parámetros de negocio · Operación", () => {
+  function form() {
+    const data = new FormData()
+    data.set("original.deliveryBackdatingDays", "90")
+    data.set("original.nextThresholdPct", "15")
+    data.set("original.purchasingClpTolerance", "1")
+    data.set("original.repuestosQuotationThresholdClp", "200000")
+    data.set("deliveryBackdatingDays", "7")
+    data.set("nextThresholdPct", "20")
+    data.set("purchasingClpTolerance", "3")
+    data.set("repuestosQuotationThresholdClp", "750.000")
+    return data
+  }
+
+  it("guarda las cuatro reglas y las auditorías de los tres servicios", async () => {
+    const { saveOperationAction } = await import("@/app/(app)/admin/parametros/operation-actions")
+    const { getOperationalSettings } = await import("@/lib/services/system-settings")
+    const { getWarehouseBackdatingDays } = await import("@/lib/settings/warehouse")
+    expect(await saveOperationAction({ ok: false }, form())).toMatchObject({ ok: true })
+    expect(await getWarehouseBackdatingDays()).toBe(7)
+    expect(await getMantNextThresholdPct()).toBe(20)
+    expect(await getOperationalSettings()).toMatchObject({ purchasingClpTolerance: 3, repuestosQuotationThresholdClp: 750000 })
+    for (const entity of ["warehouse_settings", "mantencion_settings", "operational_settings"]) {
+      expect(await auditRows(entity)).toHaveLength(1)
+    }
+  })
+
+  it("dos editores conservan cambios independientes y deben confirmar los conflictos contra el valor vigente", async () => {
+    const { saveOperationAction } = await import("@/app/(app)/admin/parametros/operation-actions")
+    const { getOperationalSettings } = await import("@/lib/services/system-settings")
+    const { getWarehouseBackdatingDays } = await import("@/lib/settings/warehouse")
+    const save = (data: FormData) => saveOperationAction({ ok: false }, data)
+    expect((await save(form())).ok).toBe(true)
+    function editor() {
+      const data = form()
+      for (const [key, value] of Array.from(data.entries())) {
+        if (!key.startsWith("original.")) data.set(`original.${key}`, String(value).replaceAll(".", ""))
+      }
+      return data
+    }
+    const first = editor()
+    first.set("deliveryBackdatingDays", "8")
+    expect((await save(first)).ok).toBe(true)
+    const second = editor()
+    second.set("purchasingClpTolerance", "4")
+    expect((await save(second)).ok).toBe(true)
+    expect(await getWarehouseBackdatingDays()).toBe(8)
+    expect((await getOperationalSettings()).purchasingClpTolerance).toBe(4)
+    second.set("deliveryBackdatingDays", "9")
+    second.set("nextThresholdPct", "25")
+    expect(await save(second)).toMatchObject({ ok: false, data: { conflicts: { deliveryBackdatingDays: 8 } } })
+    expect(await getMantNextThresholdPct()).toBe(20)
+    second.set("confirm.deliveryBackdatingDays", "6")
+    expect((await save(second)).ok).toBe(false)
+    second.set("confirm.deliveryBackdatingDays", "8")
+    expect((await save(second)).ok).toBe(true)
+    expect(await getWarehouseBackdatingDays()).toBe(9)
+    expect(await getMantNextThresholdPct()).toBe(25)
+  })
+
+  it("si falla el último servicio revierte también Bodega, Mantención y sus auditorías", async () => {
+    const { saveOperationAction } = await import("@/app/(app)/admin/parametros/operation-actions")
+    await pg.exec("ALTER TABLE system_settings ADD CONSTRAINT test_reject_purchase CHECK (key <> 'ops.repuestos.quotation_threshold_clp')")
+    try {
+      const result = await saveOperationAction({ ok: false }, form())
+      expect(result.ok).toBe(false)
+      expect(result.message).toMatch(/Vuelve a intentarlo/)
+      expect(result.message).not.toContain("test_reject_purchase")
+      expect(await testDb.select().from(schema.systemSettings)).toHaveLength(0)
+      expect(await testDb.select().from(schema.auditLog)).toHaveLength(0)
+    } finally {
+      await pg.exec("ALTER TABLE system_settings DROP CONSTRAINT test_reject_purchase")
+    }
+  })
 })
 
 describe("ajuste mant.next_threshold_pct", () => {

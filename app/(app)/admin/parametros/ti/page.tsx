@@ -1,3 +1,4 @@
+import { AdminSectionNav } from "@/components/admin/admin-section-nav"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { requirePermission } from "@/lib/auth/can"
@@ -17,8 +18,9 @@ export const metadata: Metadata = { title: "Parámetros de TI" }
  * lee: el cliente recibe los valores ya resueltos, nunca consulta la base.
  */
 export default async function TiSettingsPage() {
+  let session
   try {
-    await requirePermission("admin:ops_settings")
+    session = await requirePermission("admin:ops_settings")
   } catch {
     redirect("/forbidden")
   }
@@ -28,7 +30,7 @@ export default async function TiSettingsPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="TI"
+        title="Parámetros de negocio"
         description="Gobierna el plazo de atención de los tickets y cuándo avisa la mesa de ayuda. Los cambios rigen para casos nuevos: un vencimiento o un aviso ya guardado no se recalcula."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
@@ -37,6 +39,7 @@ export default async function TiSettingsPage() {
           { label: "TI" },
         ]}
       />
+      <AdminSectionNav session={session} href="/admin/parametros/ti" />
       <TiSettingsForm current={current} ranges={tiSettingRanges()} />
     </PageContainer>
   )

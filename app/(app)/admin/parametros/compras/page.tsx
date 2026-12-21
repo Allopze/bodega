@@ -41,7 +41,7 @@ export default async function PurchasingSettingsPage() {
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },
-          { label: "Parámetros de negocio" },
+          { label: "Reglas de negocio" },
           { label: "Compras y aprobaciones" },
         ]}
       />

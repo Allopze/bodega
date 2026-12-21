@@ -1,3 +1,4 @@
+import { AdminSectionNav } from "@/components/admin/admin-section-nav"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { requireAuth, can } from "@/lib/auth/can"
@@ -46,6 +47,7 @@ export default async function SuplenciasPage() {
   return (
     <PageContainer width="wide">
       <SuplenciasClient
+        navigation={<AdminSectionNav session={session} href="/admin/suplencias" />}
         activeUsers={activeUsers}
         substitutions={substitutions}
       />

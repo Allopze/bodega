@@ -55,7 +55,7 @@ export function PreventionCapaForm({ current }: { current: PreventionCapaSetting
   }, [state])
 
   return (
-    <form action={formAction} noValidate className="grid gap-4 xl:grid-cols-2 xl:items-start">
+    <form action={formAction} noValidate className="grid gap-4 xl:grid-cols-[2fr_1fr]">
       {state.message && !state.ok && !state.fieldErrors && (
         <div className="rounded-[var(--radius)] border border-[var(--color-danger)] bg-[var(--color-surface-2)] p-3 text-sm text-[var(--color-danger-ink)] xl:col-span-2" role="alert">
           {state.message}
@@ -68,7 +68,7 @@ export function PreventionCapaForm({ current }: { current: PreventionCapaSetting
           Días que tiene quien responde para cerrar la CAPA que nace de un hallazgo, según su criticidad.
           Las CAPA ya derivadas conservan la fecha comprometida: el ajuste gobierna las CAPA nuevas.
         </p>
-        <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
           {TARGET_INPUTS.map(({ field, label, helper }) => (
             <Field
               key={field}
