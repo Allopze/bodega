@@ -59,6 +59,7 @@ import {
   type PdtpLinkState,
   type PdtpLinkStateEntry,
 } from "./instrument-links-contract"
+import { pdtpActivityDisplayTitleSql } from "./activity-title-sql"
 
 type Client = DB | Tx
 
@@ -311,7 +312,7 @@ export async function loadPdtpLinkRows(
     programStatus: pdtpPrograms.status,
     activityId: pdtpActivityInstrumentLinks.activityId,
     activityN: pdtpActivities.n,
-    activityTitle: pdtpActivities.activity,
+    activityTitle: pdtpActivityDisplayTitleSql,
     catalogActivityId: pdtpActivities.catalogActivityId,
     worksiteId: pdtpActivityInstrumentLinks.worksiteId,
     worksiteName: worksites.name,
@@ -512,7 +513,7 @@ export async function loadPdtpActivityLinkOverviews(
     id: pdtpActivities.id,
     programId: pdtpActivities.programId,
     n: pdtpActivities.n,
-    title: pdtpActivities.activity,
+    title: pdtpActivityDisplayTitleSql,
     catalogActivityId: pdtpActivities.catalogActivityId,
     responsibleDisplay: pdtpActivities.responsibleDisplay,
     mechanism: pdtpActivities.mechanism,

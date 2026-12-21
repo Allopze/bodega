@@ -113,6 +113,7 @@ import {
   type PdtpInstrumentRef,
 } from "./instrument-links-contract"
 import { resolvePdtpVersionOwningPeriod } from "./version-window"
+import { pdtpActivityDisplayTitleSql } from "./activity-title-sql"
 
 type Client = DB | Tx
 
@@ -350,7 +351,7 @@ async function loadLink(client: Client, linkId: string): Promise<ReconcilableLin
     appliesToAllWorksites: pdtpPrograms.appliesToAllWorksites,
     activityId: pdtpActivityInstrumentLinks.activityId,
     activityN: pdtpActivities.n,
-    activityTitle: pdtpActivities.activity,
+    activityTitle: pdtpActivityDisplayTitleSql,
     activityStatus: pdtpActivities.status,
     bindingId: pdtpActivityInstrumentLinks.bindingId,
     worksiteId: pdtpActivityInstrumentLinks.worksiteId,

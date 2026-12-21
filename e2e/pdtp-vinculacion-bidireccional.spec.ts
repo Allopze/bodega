@@ -44,10 +44,12 @@ async function elegirEnSelect(page: Page, nombre: string | RegExp, opcion: strin
 async function actividadNuevaDeCapacitacion(page: Page, input: { code: string; title: string; description: string }) {
   await page.goto(EDITOR)
   await page.getByRole("button", { name: "Crear nueva" }).click()
-  await page.getByLabel("Código de catálogo").fill(input.code)
-  await page.getByLabel("Título", { exact: true }).fill(input.title)
-  await page.getByLabel("Descripción", { exact: true }).fill(input.description)
-  await page.getByLabel("Guía de ejecución").fill("Curso teórico-práctico con evaluación al cierre.")
+  // Los rótulos llevan la marca de obligatorio y «Título»/«Descripción» se
+  // repiten en otras secciones: se ubican por el id estable de su campo.
+  await page.locator("#pdtp-creator-code").fill(input.code)
+  await page.locator("#pdtp-creator-title").fill(input.title)
+  await page.locator("#pdtp-creator-description").fill(input.description)
+  await page.locator("#pdtp-creator-guidance").fill("Curso teórico-práctico con evaluación al cierre.")
   await setPdtpResponsable(page)
   await elegirEnSelect(page, "Submódulo", "Capacitación")
   const acredita = page.getByRole("region", { name: "¿Cómo se acredita?" })

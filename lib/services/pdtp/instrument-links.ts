@@ -89,6 +89,7 @@ import {
   summarizePdtpLinkRows,
 } from "./link-state"
 import { pdtpMonthLabel } from "./period-guard"
+import { pdtpActivityDisplayTitleSql } from "./activity-title-sql"
 
 type Client = DB | Tx
 
@@ -166,7 +167,7 @@ async function loadContexts(client: Client, activityIds: readonly string[]): Pro
     programId: pdtpActivities.programId,
     n: pdtpActivities.n,
     status: pdtpActivities.status,
-    title: pdtpActivities.activity,
+    title: pdtpActivityDisplayTitleSql,
     catalogActivityId: pdtpActivities.catalogActivityId,
     programYear: pdtpPrograms.year,
     programVersion: pdtpPrograms.version,
@@ -1092,7 +1093,7 @@ export async function searchPdtpActivitiesForInstrument(
     id: pdtpActivities.id,
     programId: pdtpActivities.programId,
     n: pdtpActivities.n,
-    title: pdtpActivities.activity,
+    title: pdtpActivityDisplayTitleSql,
     catalogActivityId: pdtpActivities.catalogActivityId,
     catalogCode: pdtpCatalogActivities.code,
     programYear: pdtpPrograms.year,
@@ -1112,7 +1113,7 @@ export async function searchPdtpActivitiesForInstrument(
       pdtpProgramVisibleSql(scope, sql`${pdtpActivities.programId}`),
       worksiteFilter,
       pattern
-        ? sql`(${pdtpActivities.activity} ILIKE ${pattern} OR ${pdtpCatalogActivities.code} ILIKE ${pattern} OR ${pdtpActivities.n}::text = ${query})`
+        ? sql`(${pdtpActivityDisplayTitleSql} ILIKE ${pattern} OR ${pdtpActivities.activity} ILIKE ${pattern} OR ${pdtpCatalogActivities.code} ILIKE ${pattern} OR ${pdtpActivities.n}::text = ${query})`
         : undefined,
     ))
     .orderBy(
