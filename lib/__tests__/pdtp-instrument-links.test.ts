@@ -13,7 +13,7 @@
 
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
-import { and, eq, isNull } from "drizzle-orm"
+import { and, eq, isNull, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
@@ -62,6 +62,11 @@ const OTHER_PROGRAM = "pdtp-links-other"
 const CAT_TRAINING = "pdtp-catalog-links-training"
 const CAT_INSPECTION = "pdtp-catalog-links-inspection"
 const CAT_OTHER = "pdtp-catalog-links-other"
+const CAT_EMERGENCY = "pdtp-catalog-links-emergency"
+const CAT_MANUAL = "pdtp-catalog-links-manual"
+const CAT_EVENT = "pdtp-catalog-links-event"
+const PLAN_A = "plan-links-a"
+const PLAN_B = "plan-links-b"
 const ACT_TRAINING = "act-links-training"
 const ACT_INSPECTION = "act-links-inspection"
 const ACT_OTHER = "act-links-other"
@@ -74,7 +79,7 @@ const CATALOG_VERSION = TRAINING_CATALOG_VERSIONS[TRAINING_CATALOG_VERSIONS.leng
 
 const ref = (courseId: string) => ({ sourceType: "capacitacion_ocurrencia", sourceId: courseId, eventType: "close" as const })
 
-const MANAGE = ["prevention:pdtp:view", "prevention:pdtp:program:manage", "prevention:training:record", "prevention:training:view", "prevention:inspections:manage"]
+const MANAGE = ["prevention:pdtp:view", "prevention:pdtp:program:manage", "prevention:training:record", "prevention:training:view", "prevention:inspections:manage", "prevention:emergency:manage", "prevention:emergency:view", "prevention:docs:manage"]
 const manager = { userId: USER, userEmail: "links@example.test", access: { scope: "all" as const, permissions: MANAGE } }
 const scopedToA = { userId: USER, access: { scope: [WS_A], permissions: MANAGE } }
 const noManage = { userId: USER, access: { scope: "all" as const, permissions: ["prevention:pdtp:view", "prevention:training:record"] } }
@@ -151,6 +156,9 @@ beforeAll(async () => {
   await seedCatalogActivity(CAT_TRAINING, "PDT-LINKS-CURSOS", "Capacitar a la dotación")
   await seedCatalogActivity(CAT_INSPECTION, "PDT-LINKS-INSPECCION", "Inspeccionar el área")
   await seedCatalogActivity(CAT_OTHER, "PDT-LINKS-OTRA", "Actividad de otra faena")
+  await seedCatalogActivity(CAT_EMERGENCY, "PDT-LINKS-EMERGENCIA", "Simulacro del plan de emergencia")
+  await seedCatalogActivity(CAT_MANUAL, "PDT-LINKS-MANUAL", "Actividad con constancia")
+  await seedCatalogActivity(CAT_EVENT, "PDT-LINKS-EVENTO", "Actividad con evento propio")
   await seedCatalogActivity(LEGACY.id, LEGACY.code, "Actividad heredada")
   await seedCatalogActivity(TARGET.id, TARGET.code, "Actividad destino")
 })
@@ -166,6 +174,7 @@ beforeEach(async () => {
   await inMemoryDb.delete(schema.pdtpProgramWorksites)
   await inMemoryDb.delete(schema.pdtpPrograms)
   await inMemoryDb.delete(schema.preventionTrainingCatalogItems)
+  await inMemoryDb.delete(schema.preventionEmergencyPlans)
   await inMemoryDb.delete(schema.worksites)
   await inMemoryDb.delete(schema.users)
 
@@ -183,7 +192,14 @@ beforeEach(async () => {
   await seedCourse(COURSE_B, "CUR-002")
   await seedCourse(COURSE_C, "CUR-003")
   await seedCourse(COURSE_OFF, "CUR-004", { isActive: false })
+  const stamp = new Date().toISOString()
+  await inMemoryDb.insert(schema.preventionEmergencyPlans).values([
+    { id: PLAN_A, worksiteId: WS_A, code: "PE-LINKS-A", title: "Plan de emergencia Alfa", status: "approved", approvedByUserId: USER, approvedAt: stamp, createdByUserId: USER },
+    { id: PLAN_B, worksiteId: WS_B, code: "PE-LINKS-B", title: "Plan de emergencia Beta", status: "draft", createdByUserId: USER },
+  ])
 })
+
+const planRef = (planId: string) => ({ sourceType: "emergencia", sourceId: planId, eventType: "complete_drill" as const })
 
 describe("vínculos entre una actividad y sus instrumentos", () => {
   it("agregar un curso B conserva el curso A", async () => {
@@ -422,13 +438,109 @@ describe("vigencia y períodos cerrados", () => {
     expect(await allLinks()).toHaveLength(1)
   })
 
-  it("acepta una fecha futura y rechaza una que no es fecha", async () => {
-    const future = `${YEAR + 1}-02-01`
+  it("acepta una fecha futura dentro del período y rechaza una que no es fecha", async () => {
+    const future = `${YEAR}-12-31`
     const result = await links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A), validFrom: future }, manager)
     expect(result.changed).toBe(true)
     expect((await openLinks())[0]!.validFrom).toBe(future)
-    await expect(links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_B), validFrom: "2026-02-30" }, manager))
+    await expect(links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_B), validFrom: `${YEAR}-02-30` }, manager))
       .rejects.toBeInstanceOf(contract.PdtpLinkValidationError)
+  })
+
+  it("exige que la fecha de inicio esté dentro del período del programa", async () => {
+    // Sin período declarado rige el año del programa.
+    await expect(links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A), validFrom: `${YEAR - 1}-12-31` }, manager))
+      .rejects.toThrow(/dentro del período del programa/)
+    await expect(links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A), validFrom: `${YEAR + 1}-01-01` }, manager))
+      .rejects.toThrow(/dentro del período del programa/)
+
+    // Con período declarado, el declarado.
+    await inMemoryDb.update(schema.pdtpPrograms).set({ periodStart: `${YEAR}-03-01`, periodEnd: `${YEAR}-10-31` }).where(eq(schema.pdtpPrograms.id, PROGRAM))
+    await expect(links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A), validFrom: `${YEAR}-02-28` }, manager))
+      .rejects.toThrow(/01-03-\d{4} al 31-10-\d{4}|dentro del período/)
+    await expect(links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A), validFrom: `${YEAR}-11-01` }, manager))
+      .rejects.toThrow(/dentro del período del programa/)
+    expect(await allLinks()).toHaveLength(0)
+    const inside = await links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A), validFrom: `${YEAR}-03-01` }, manager)
+    expect(inside.changed).toBe(true)
+  })
+
+  it("sin fecha, un programa que todavía no empieza rige desde su inicio y uno que ya terminó pide una fecha", async () => {
+    const next = await links.linkPdtpInstrument({ activityId: ACT_OTHER, instrument: ref(COURSE_A) }, manager)
+    expect(next.changed).toBe(true)
+    expect((await openLinks(ACT_OTHER))[0]!.validFrom).toBe(`${YEAR + 1}-01-01`)
+
+    await seedProgram("pdtp-links-ended", { year: YEAR - 1, version: 1, status: "draft", memberIds: [WS_A] })
+    await seedActivity({ id: "act-links-ended", programId: "pdtp-links-ended", n: 1, catalogActivityId: CAT_TRAINING, connector: "training", mode: "instrument" })
+    await expect(links.linkPdtpInstrument({ activityId: "act-links-ended", instrument: ref(COURSE_A) }, manager))
+      .rejects.toThrow(/ya terminó/)
+    const explicit = await links.linkPdtpInstrument({ activityId: "act-links-ended", instrument: ref(COURSE_A), validFrom: `${YEAR - 1}-06-15` }, manager)
+    expect(explicit.changed).toBe(true)
+  })
+
+  it("rechaza un inicio si hay un mes cerrado entre esa fecha y hoy, no sólo en el mes de inicio", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(Date.UTC(YEAR, 8, 15, 15, 0, 0)) })
+    try {
+      await inMemoryDb.insert(schema.pdtpPeriodClosures).values({
+        id: "closure-between", programId: PROGRAM, worksiteId: WS_A, year: YEAR, month: 6, status: "closed",
+        snapshotJson: {}, digest: "b".repeat(64), closedByUserId: USER, closedAt: new Date().toISOString(),
+        closeReason: "Cierre de junio de prueba", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+      })
+      // Inicio en mayo, hoy 15 de septiembre: junio quedó cerrado entre ambos.
+      await expect(links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A), worksiteId: WS_A, validFrom: `${YEAR}-05-20` }, manager))
+        .rejects.toThrow(/junio de \d{4} está cerrado para esta faena/)
+      // Sin faena (todas), cualquier cierre del programa cuenta.
+      await expect(links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A), validFrom: `${YEAR}-05-20` }, manager))
+        .rejects.toThrow(/junio/)
+      expect(await allLinks()).toHaveLength(0)
+      // Otra faena sin cierres, y una fecha posterior al cierre, sí pueden.
+      expect((await links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A), worksiteId: WS_B, validFrom: `${YEAR}-05-20` }, manager)).changed).toBe(true)
+      expect((await links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_B), worksiteId: WS_A, validFrom: `${YEAR}-07-01` }, manager)).changed).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("no cierra un vínculo (desvincular o cambiar) dentro de un mes cerrado de su alcance", async () => {
+    const inA = await links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A), worksiteId: WS_A }, manager)
+    const inB = await links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_B), worksiteId: WS_B }, manager)
+    const everywhere = await links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_C) }, manager)
+    const [year, month] = todayInChile().split("-").map(Number) as [number, number]
+    await inMemoryDb.insert(schema.pdtpPeriodClosures).values({
+      id: "closure-unlink", programId: PROGRAM, worksiteId: WS_A, year, month, status: "closed",
+      snapshotJson: {}, digest: "c".repeat(64), closedByUserId: USER, closedAt: new Date().toISOString(),
+      closeReason: "Cierre del mes en curso", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    })
+
+    await expect(links.unlinkPdtpInstrument({ linkId: inA.linkId!, reason: "Ya no se usa en la faena." }, manager))
+      .rejects.toThrow(/está cerrado para esta faena: desvincular/)
+    await expect(links.unlinkPdtpInstrument({ linkId: everywhere.linkId!, reason: "Ya no se usa en ninguna faena." }, manager))
+      .rejects.toThrow(/cerrado/)
+    await expect(links.replacePdtpInstrumentLink({ linkId: inA.linkId!, instrument: ref(COURSE_OFF), reason: "Cambio en un mes cerrado." }, manager))
+      .rejects.toThrow(/cerrado/)
+    expect(await openLinks()).toHaveLength(3)
+    // La faena sin cierres puede desvincular.
+    expect((await links.unlinkPdtpInstrument({ linkId: inB.linkId!, reason: "Ya no se usa en esa faena." }, manager)).changed).toBe(true)
+  })
+
+  it("desvincular en un programa archivado o cerrado se rechaza: su historia no se reescribe", async () => {
+    const a = await links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A) }, manager)
+
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "archived" }).where(eq(schema.pdtpPrograms.id, PROGRAM))
+    await expect(links.unlinkPdtpInstrument({ linkId: a.linkId!, reason: "Se intenta en un programa archivado." }, manager))
+      .rejects.toThrow(/archivado: su historia no se reescribe/)
+    await expect(links.replacePdtpInstrumentLink({ linkId: a.linkId!, instrument: ref(COURSE_B), reason: "Se intenta en un programa archivado." }, manager))
+      .rejects.toBeInstanceOf(contract.PdtpLinkValidationError)
+
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "closed" }).where(eq(schema.pdtpPrograms.id, PROGRAM))
+    await expect(links.unlinkPdtpInstrument({ linkId: a.linkId!, reason: "Se intenta en un programa cerrado." }, manager))
+      .rejects.toThrow(/cerrado: su historia no se reescribe/)
+    expect(await openLinks()).toHaveLength(1)
+
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "archived", yearClosedAt: new Date().toISOString() }).where(eq(schema.pdtpPrograms.id, PROGRAM))
+    await expect(links.unlinkPdtpInstrument({ linkId: a.linkId!, reason: "Se intenta con el año cerrado." }, manager))
+      .rejects.toBeInstanceOf(contract.PdtpLinkValidationError)
+    expect(await openLinks()).toHaveLength(1)
   })
 })
 
@@ -745,5 +857,194 @@ describe("copia de vínculos entre programas", () => {
     await seedActivity({ id: "act-links-training-next-2", programId: "pdtp-links-next-2", n: 1, catalogActivityId: CAT_TRAINING, connector: "training", mode: "instrument" })
     const second = await copy("annual_copy", "pdtp-links-next-2", new Map([[ACT_TRAINING, "act-links-training-next-2"]]), `${YEAR + 6}-01-01`)
     expect(second.skipped.map((item) => item.reason)).toContain("La compatibilidad del instrumento ya no está activa.")
+  })
+})
+
+describe("planes de emergencia: una sola faena y alcance", () => {
+  const emergencyManager = manager
+  const scopedManager = { userId: USER, access: { scope: [WS_A], permissions: MANAGE } }
+
+  async function seedEmergencyActivity() {
+    await seedActivity({ id: "act-links-emergency", programId: PROGRAM, n: 7, catalogActivityId: CAT_EMERGENCY, connector: "emergencies", mode: "instrument", title: "Simulacro del plan" })
+    return "act-links-emergency"
+  }
+
+  it("quien no tiene la faena del plan en su alcance no lo ve al describirlo ni al consultar sus vínculos", async () => {
+    const activityId = await seedEmergencyActivity()
+    await links.linkPdtpInstrument({ activityId, instrument: planRef(PLAN_B), worksiteId: WS_B }, emergencyManager)
+    // El mismo plan como vínculo general de catálogo (la compatibilidad que creó el vínculo se promueve).
+    await inMemoryDb.update(schema.pdtpAccreditationBindings).set({ applicationScope: "catalog" })
+      .where(eq(schema.pdtpAccreditationBindings.sourceId, PLAN_B))
+    const scoped = { scope: [WS_A], permissions: MANAGE }
+
+    const visibleToScoped = await catalog.describePdtpInstruments([planRef(PLAN_A), planRef(PLAN_B)], scoped)
+    expect([...visibleToScoped.keys()]).toEqual([contract.pdtpInstrumentKey(planRef(PLAN_A))])
+    expect(await catalog.describePdtpInstrument(planRef(PLAN_B), scoped)).toBeNull()
+    expect(await catalog.describePdtpInstrument(planRef(PLAN_B), { scope: "all", permissions: MANAGE })).toMatchObject({ code: "PE-LINKS-B", worksiteNames: ["Faena Beta"] })
+    // Sin alcance ninguno tampoco.
+    expect((await catalog.describePdtpInstruments([planRef(PLAN_A)], { scope: [], permissions: MANAGE })).size).toBe(0)
+
+    const sideScoped = await links.listPdtpLinksForInstrument(planRef(PLAN_B), [WS_A], { permissions: MANAGE })
+    expect(sideScoped).toEqual({ links: [], catalogBindings: [] })
+    expect(JSON.stringify(sideScoped)).not.toContain("PE-LINKS-B")
+    const sideAll = await links.listPdtpLinksForInstrument(planRef(PLAN_B), "all", { permissions: MANAGE })
+    expect(sideAll.links).toHaveLength(1)
+    expect(sideAll.catalogBindings).toHaveLength(1)
+  })
+
+  it("el estado se deriva con el dato real y no muestra un plan fuera del alcance como «inexistente»", async () => {
+    const activityId = await seedEmergencyActivity()
+    // Un vínculo a «todas las faenas» sobre un plan de la faena B (por ejemplo, de una carga anterior).
+    await inMemoryDb.insert(schema.pdtpAccreditationBindings).values({
+      id: "plan-b-linked", sourceType: "emergencia", sourceId: PLAN_B, eventType: "complete_drill", catalogActivityId: CAT_EMERGENCY,
+      isActive: true, applicationScope: "linked", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    })
+    await inMemoryDb.insert(schema.pdtpActivityInstrumentLinks).values({
+      id: "link-plan-b-all", programId: PROGRAM, activityId, bindingId: "plan-b-linked", worksiteId: null,
+      validFrom: `${YEAR}-01-01`, origin: "legacy_migration", createdAt: new Date().toISOString(),
+    })
+
+    const full = await linkState.loadPdtpActivityLinkOverview(activityId, "all", { permissions: MANAGE })
+    expect(full!.state).toBe("pending_enablement")
+    expect(full!.links.map((link) => link.instrument.code)).toEqual(["PE-LINKS-B"])
+
+    const scoped = await linkState.loadPdtpActivityLinkOverview(activityId, [WS_A], { permissions: MANAGE })
+    // El mismo estado (el plan existe; sólo está en borrador), sin nombre ni código del plan ajeno.
+    expect(scoped!.state).toBe("pending_enablement")
+    expect(scoped!.links).toEqual([])
+    expect(JSON.stringify(scoped)).not.toContain("PE-LINKS-B")
+    expect(JSON.stringify(scoped)).not.toContain("Plan de emergencia Beta")
+    expect(JSON.stringify(scoped)).not.toContain("Faena Beta")
+    expect(scoped!.reason).toContain("otra faena")
+  })
+
+  it("sin faena elegida el vínculo queda en la faena del plan, y repetirlo es idempotente", async () => {
+    const activityId = await seedEmergencyActivity()
+
+    const first = await links.linkPdtpInstrument({ activityId, instrument: planRef(PLAN_A) }, emergencyManager)
+    const again = await links.linkPdtpInstrument({ activityId, instrument: planRef(PLAN_A), worksiteId: null }, emergencyManager)
+    const explicit = await links.linkPdtpInstrument({ activityId, instrument: planRef(PLAN_A), worksiteId: WS_A }, emergencyManager)
+
+    expect(first.changed).toBe(true)
+    expect(again).toMatchObject({ linkId: first.linkId, changed: false })
+    expect(explicit).toMatchObject({ linkId: first.linkId, changed: false })
+    const open = await openLinks(activityId)
+    expect(open).toHaveLength(1)
+    expect(open[0]!.worksiteId).toBe(WS_A)
+  })
+
+  it("rechaza vincular un plan a otra faena que la suya", async () => {
+    const activityId = await seedEmergencyActivity()
+
+    await expect(links.linkPdtpInstrument({ activityId, instrument: planRef(PLAN_A), worksiteId: WS_B }, emergencyManager))
+      .rejects.toThrow(/pertenece a una sola faena \(Faena Alfa\)/)
+    expect(await openLinks(activityId)).toHaveLength(0)
+    const preview = await links.previewPdtpLinkBatch([{ activityId, instrument: planRef(PLAN_A), worksiteId: WS_B }], emergencyManager)
+    expect(preview[0]).toMatchObject({ status: "incompatible" })
+  })
+
+  it("un plan fuera del alcance de quien vincula no se puede vincular ni se nombra", async () => {
+    const activityId = await seedEmergencyActivity()
+
+    await expect(links.linkPdtpInstrument({ activityId, instrument: planRef(PLAN_B), worksiteId: WS_B }, scopedManager))
+      .rejects.toBeInstanceOf(contract.PdtpLinkForbiddenError)
+    await expect(links.linkPdtpInstrument({ activityId, instrument: planRef(PLAN_B) }, scopedManager))
+      .rejects.toBeInstanceOf(contract.PdtpLinkValidationError)
+    const preview = await links.previewPdtpLinkBatch([{ activityId, instrument: planRef(PLAN_B) }], scopedManager)
+    expect(preview[0]).toMatchObject({ status: "not_found", instrumentLabel: null })
+    expect(JSON.stringify(preview)).not.toContain("PE-LINKS-B")
+    expect(await openLinks(activityId)).toHaveLength(0)
+  })
+
+  it("los otros adaptadores son corporativos: cursos, plantillas y tipos no dependen del alcance", async () => {
+    const scoped = { scope: [WS_A], permissions: MANAGE }
+    expect((await catalog.describePdtpInstruments([ref(COURSE_A)], scoped)).size).toBe(1)
+    expect((await catalog.describePdtpInstruments([ref(COURSE_A)], { scope: [], permissions: MANAGE })).size).toBe(1)
+  })
+})
+
+describe("modos de acreditación sin instrumento", () => {
+  async function seedModeActivities() {
+    await seedActivity({ id: "act-links-manual", programId: PROGRAM, n: 8, catalogActivityId: CAT_MANUAL, connector: "training", mode: "manual", title: "Actividad con constancia" })
+    await seedActivity({ id: "act-links-event", programId: PROGRAM, n: 9, catalogActivityId: CAT_EVENT, connector: "documentation", mode: "native_event", title: "Actividad con evento propio" })
+    await inMemoryDb.update(schema.pdtpActivityExecutionConfigs)
+      .set({ completionEventKey: "documentation:document_published" })
+      .where(eq(schema.pdtpActivityExecutionConfigs.activityId, "act-links-event"))
+  }
+
+  it("no se puede vincular un instrumento a una actividad manual ni a una con evento del sistema", async () => {
+    await seedModeActivities()
+    await expect(links.linkPdtpInstrument({ activityId: "act-links-manual", instrument: ref(COURSE_A) }, manager))
+      .rejects.toThrow(/se acredita con una constancia.*cambia su forma de acreditar/)
+    await expect(links.linkPdtpInstrument({ activityId: "act-links-event", instrument: { sourceType: "documento", sourceId: "tipo-x", eventType: "publish" } }, manager))
+      .rejects.toThrow(/se acredita con un evento del sistema.*cambia su forma de acreditar/)
+    expect(await allLinks()).toHaveLength(0)
+    expect(await inMemoryDb.select().from(schema.pdtpAccreditationBindings)).toHaveLength(0)
+  })
+
+  it("el lote las informa como incompatibles y la búsqueda las marca con su motivo", async () => {
+    await seedModeActivities()
+    const preview = await links.previewPdtpLinkBatch([{ activityId: "act-links-manual", instrument: ref(COURSE_A) }], manager)
+    expect(preview[0]).toMatchObject({ status: "incompatible", message: expect.stringContaining("constancia") })
+
+    const page = await links.searchPdtpActivitiesForInstrument({ instrument: ref(COURSE_A), programId: PROGRAM }, manager)
+    const manual = page.items.find((item) => item.activityId === "act-links-manual")!
+    expect(manual).toMatchObject({ compatible: false, state: "manual", incompatibleReason: expect.stringContaining("constancia") })
+    // Aunque el destino sea el mismo que admite el curso (Capacitación), no es compatible y va después de las compatibles.
+    expect(page.items.findIndex((item) => item.activityId === "act-links-manual")).toBeGreaterThan(page.items.findIndex((item) => item.activityId === ACT_TRAINING))
+    expect(page.items.find((item) => item.activityId === "act-links-event")).toMatchObject({ compatible: false })
+  })
+
+  it("la copia no arrastra vínculos a una actividad que ya no se acredita con instrumento", async () => {
+    await links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A) }, manager)
+    await seedProgram("pdtp-links-v2-modes", { year: YEAR, version: 2, status: "draft", memberIds: [WS_A, WS_B] })
+    await seedActivity({ id: "act-links-training-v2-manual", programId: "pdtp-links-v2-modes", n: 1, catalogActivityId: CAT_TRAINING, connector: "training", mode: "manual" })
+
+    const result = await inMemoryDb.transaction((tx) => links.copyPdtpInstrumentLinksTx(tx as never, {
+      fromProgramId: PROGRAM, toProgramId: "pdtp-links-v2-modes", mode: "revision",
+      activityIdMap: new Map([[ACT_TRAINING, "act-links-training-v2-manual"]]), programStart: `${YEAR}-01-01`, actorUserId: USER,
+    }))
+
+    expect(result).toEqual({ copied: 0, skipped: [{ activityN: 1, reason: "La actividad del programa nuevo se acredita sin instrumento." }] })
+  })
+})
+
+describe("selector de catálogo y vínculos concurrentes", () => {
+  it("reemplazar el catálogo retiene el bloqueo del instrumento hasta el final de la transacción", async () => {
+    await inMemoryDb.transaction(async (tx) => {
+      await bindings.replacePdtpAccreditationBindings({ sourceType: "capacitacion_ocurrencia", sourceId: COURSE_A, eventType: "close", catalogActivityIds: [] }, tx as never)
+      const held = await tx.execute(sql`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND granted AND pid = pg_backend_pid()`)
+      const rows = (held as unknown as { rows: Array<{ n: number }> }).rows
+      expect(rows[0]!.n).toBeGreaterThan(0)
+    })
+  })
+
+  it("un selector y un vínculo sobre el mismo instrumento no dejan un vínculo abierto sobre un binding apagado", async () => {
+    await inMemoryDb.insert(schema.pdtpAccreditationBindings).values({
+      id: "race-catalog", sourceType: "capacitacion_ocurrencia", sourceId: COURSE_A, eventType: "close", catalogActivityId: CAT_TRAINING,
+      isActive: true, applicationScope: "catalog", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    })
+
+    await Promise.all([
+      links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A) }, manager),
+      // Sin cliente: abre su propia transacción, como un selector que llega sin la suya.
+      bindings.replacePdtpAccreditationBindings({ sourceType: "capacitacion_ocurrencia", sourceId: COURSE_A, eventType: "close", catalogActivityIds: [] }),
+    ])
+
+    const [binding] = await inMemoryDb.select().from(schema.pdtpAccreditationBindings).where(eq(schema.pdtpAccreditationBindings.id, "race-catalog"))
+    const open = await openLinks()
+    expect(open).toHaveLength(1)
+    expect(open[0]!.bindingId).toBe("race-catalog")
+    expect(binding).toMatchObject({ isActive: true, applicationScope: "linked" })
+  })
+
+  it("llamado sin transacción, el reemplazo abre la suya y aplica la diferencia completa", async () => {
+    await inMemoryDb.insert(schema.pdtpAccreditationBindings).values({
+      id: "solo-catalog", sourceType: "capacitacion_ocurrencia", sourceId: COURSE_B, eventType: "close", catalogActivityId: CAT_TRAINING,
+      isActive: true, applicationScope: "catalog", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    })
+    await bindings.replacePdtpAccreditationBindings({ sourceType: "capacitacion_ocurrencia", sourceId: COURSE_B, eventType: "close", catalogActivityIds: [CAT_INSPECTION] })
+    const rows = await inMemoryDb.select().from(schema.pdtpAccreditationBindings).where(eq(schema.pdtpAccreditationBindings.sourceId, COURSE_B))
+    expect(Object.fromEntries(rows.map((row) => [row.catalogActivityId, row.isActive]))).toEqual({ [CAT_TRAINING]: false, [CAT_INSPECTION]: true })
   })
 })

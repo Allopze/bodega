@@ -23,6 +23,11 @@
  *   compatibilidad puede contar (la unidad no cuenta en una cobertura por
  *   personas, ni la asistencia en una por cantidad), para que la vista previa no
  *   prometa lo que aplicar no va a poder acreditar.
+ * - `accreditation` (lo mismo que acredita la emisión normal, sin destino: fecha
+ *   propia, quien cerró, evidencia, `subjectKey` y autoaprobación) permite contar
+ *   una sesión que YA tiene fila en el libro por otro vínculo del mismo curso
+ *   (el curso ligado a la actividad A y después también a la B) sin reescribir
+ *   esa fila ni tocar lo que A ya contó.
  * - `emit` escribe SÓLO ese hecho, con `instrumentBindingIds: [bindingId]`, sin
  *   catálogo ni números, y con las mismas claves idempotentes de la emisión
  *   normal: repetirlo no duplica.
@@ -51,6 +56,7 @@ import {
   emitTrainingFact,
   trainingAttendanceFact,
   trainingAttendanceSourceId,
+  trainingFactAccreditation,
   trainingSessionFactDate,
   trainingSessionUnitFact,
   trainingSessionUnitSourceId,
@@ -157,6 +163,7 @@ export const trainingNativeFactProvider: PdtpNativeFactProvider = {
             worksiteId: session.worksiteId,
             label: `Sesión del ${date}`,
             emit: () => emitTrainingFact(trainingSessionUnitFact(context, bindingRouting)),
+            accreditation: trainingFactAccreditation(input),
           })
         }
         if (!needed.attendance) continue
@@ -165,13 +172,16 @@ export const trainingNativeFactProvider: PdtpNativeFactProvider = {
           if (!attendanceCountsForPdtp(attendee, session).valid) continue
           if (presentWorkers.get(attendee.workerId) !== session.worksiteId) continue
           const workerId = attendee.workerId
+          const input = trainingAttendanceFact(context, workerId, bindingRouting)
           facts.push({
             factKey: trainingAttendanceSourceId(session.id, workerId),
             factSourceType: TRAINING_SESSION_SOURCE_TYPE,
-            occurredAt: trainingAttendanceFact(context, workerId, bindingRouting).occurredAt,
+            occurredAt: input.occurredAt,
             worksiteId: session.worksiteId,
             label: `Asistencia en sesión del ${date}`,
             emit: () => emitTrainingFact(trainingAttendanceFact(context, workerId, bindingRouting)),
+            // Con `subjectKey` (no está en el tipo del contrato, pero la reconciliación lo reenvía tal cual al motor).
+            accreditation: trainingFactAccreditation(input),
           })
         }
       }

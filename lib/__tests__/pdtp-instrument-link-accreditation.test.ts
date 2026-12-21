@@ -339,6 +339,34 @@ describe("vínculos operativos: qué aporta y qué no (caso 4)", () => {
   })
 })
 
+describe("modos que no aceptan vínculos", () => {
+  it("un vínculo abierto sobre una actividad en modo manual o evento propio no cuenta; sólo instrumento e histórica lo aceptan", async () => {
+    await seedActivity({ id: A_INSTR, n: 2, catalogId: C_INSTR, mode: "instrument" })
+    await seedActivity({ id: A_HIST, n: 1, catalogId: C_HIST }) // histórica (sin modo): acepta
+    await seedActivity({ id: A_NATIVE, n: 4, catalogId: C_NATIVE, mode: "native_event", completionEventKey: "incidents:incident_closed", connectorKey: "incidents" })
+    await seedActivity({ id: A_EVENT, n: 5, catalogId: C_EVENT, mode: "manual" })
+    await seedBinding(B_LINKED, "tmpl-1", C_INSTR, "linked")
+    // Un cambio de modo posterior a vincular deja vínculos abiertos sobre actividades que ya no los aceptan.
+    for (const activityId of [A_INSTR, A_HIST, A_NATIVE, A_EVENT]) await seedLink({ activityId, bindingId: B_LINKED })
+
+    const result = await accreditPdtpFromEvent(fact({ instrumentBindingIds: [B_LINKED] }))
+    expect(result.accredited.map((entry) => entry.activityN).sort()).toEqual([1, 2])
+    expect(result.skippedLinkIgnored?.map((entry) => [entry.activityN, entry.mode]).sort()).toEqual([[4, "native_event"], [5, "manual"]])
+    expect((await executions()).map((row) => row.activityId).sort()).toEqual([A_HIST, A_INSTR].sort())
+  })
+
+  it("si el único vínculo es de una actividad que no lo acepta, no se acredita nada y se explica", async () => {
+    await seedActivity({ id: A_EVENT, n: 5, catalogId: C_EVENT, mode: "manual" })
+    await seedBinding(B_LINKED, "tmpl-1", C_EVENT, "linked")
+    await seedLink({ activityId: A_EVENT, bindingId: B_LINKED })
+    const result = await accreditPdtpFromEvent(fact({ instrumentBindingIds: [B_LINKED] }))
+    expect(result.accredited).toEqual([])
+    expect(result.skippedLinkIgnored).toEqual([{ activityId: A_EVENT, activityN: 5, mode: "manual" }])
+    expect(result.noLinkForBindings).toEqual([B_LINKED])
+    expect(await executions()).toHaveLength(0)
+  })
+})
+
 describe("actividad histórica: suma vínculos sin perder sus bindings de catálogo", () => {
   it("el catálogo y el vínculo operativo aportan juntos, sin duplicar la que los dos alcanzan", async () => {
     await seedActivity({ id: A_HIST, n: 1, catalogId: C_HIST }) // modo nulo: histórica

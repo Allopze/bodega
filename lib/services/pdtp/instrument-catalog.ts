@@ -113,7 +113,13 @@ type SearchArgs = {
 type InstrumentAdapter = {
   sourceType: string
   search(client: Client, args: SearchArgs): Promise<RawInstrument[]>
+  /**
+   * Carga por id. Respeta `access.scope` cuando el instrumento pertenece a una
+   * faena: uno fuera del alcance no se devuelve, como si no existiera.
+   */
   load(client: Client, ids: string[], access: PdtpInstrumentAccess): Promise<RawInstrument[]>
+  /** Instrumentos que pertenecen a una sola faena (id del instrumento → id de la faena). */
+  ownWorksiteIds?(client: Client, ids: string[]): Promise<Map<string, string>>
 }
 
 function likePattern(query: string): string {
@@ -326,6 +332,8 @@ const emergencyAdapter: InstrumentAdapter = {
   },
   async load(client, ids, access) {
     if (ids.length === 0) return []
+    // Un plan es de una faena: quien no la tiene en su alcance no ve su código, título ni faena.
+    if (access.scope !== "all" && access.scope.length === 0) return []
     const rows = await client.select({
       id: preventionEmergencyPlans.id,
       code: preventionEmergencyPlans.code,
@@ -334,8 +342,19 @@ const emergencyAdapter: InstrumentAdapter = {
       worksiteName: worksites.name,
     }).from(preventionEmergencyPlans)
       .leftJoin(worksites, eq(worksites.id, preventionEmergencyPlans.worksiteId))
-      .where(inArray(preventionEmergencyPlans.id, ids))
+      .where(and(
+        inArray(preventionEmergencyPlans.id, ids),
+        access.scope === "all" ? undefined : inArray(preventionEmergencyPlans.worksiteId, access.scope),
+      ))
     return rows.map((row) => toRawPlan(row, access))
+  },
+  async ownWorksiteIds(client, ids) {
+    const result = new Map<string, string>()
+    if (ids.length === 0) return result
+    const rows = await client.select({ id: preventionEmergencyPlans.id, worksiteId: preventionEmergencyPlans.worksiteId })
+      .from(preventionEmergencyPlans).where(inArray(preventionEmergencyPlans.id, ids))
+    for (const row of rows) result.set(row.id, row.worksiteId)
+    return result
   },
 }
 
@@ -524,13 +543,15 @@ export async function searchPdtpInstruments(
 /**
  * Describe en lote los instrumentos de una lista de referencias, sin una
  * consulta por fila: una lectura por tipo de fuente y una de conteos por
- * (fuente, evento). Los instrumentos que ya no existen no aparecen en el
- * resultado (clave `pdtpInstrumentKey`).
+ * (fuente, evento). Los instrumentos que ya no existen, o que pertenecen a una
+ * faena fuera del alcance de quien consulta, no aparecen en el resultado
+ * (clave `pdtpInstrumentKey`).
  */
 export async function describePdtpInstruments(
   refs: readonly PdtpInstrumentRef[],
   access: PdtpInstrumentAccess = PDTP_INTERNAL_ACCESS,
   client: Client = db,
+  options: { ignoreScope?: boolean } = {},
 ): Promise<Map<string, PdtpInstrumentSummary>> {
   const result = new Map<string, PdtpInstrumentSummary>()
   const unique = new Map(refs.map((ref) => [pdtpInstrumentKey(ref), ref]))
@@ -545,7 +566,9 @@ export async function describePdtpInstruments(
     const adapter = ADAPTERS.get(sourceType)
     if (!adapter) continue
     const ids = [...new Set(sourceRefs.map((ref) => ref.sourceId))]
-    const raws = new Map((await adapter.load(client, ids, access)).map((raw) => [raw.id, raw]))
+    // `ignoreScope` es para derivar estados con el dato real; lo que se muestra pasa siempre por el alcance.
+    const loadAccess: PdtpInstrumentAccess = options.ignoreScope ? { ...access, scope: "all" } : access
+    const raws = new Map((await adapter.load(client, ids, loadAccess)).map((raw) => [raw.id, raw]))
     const eventTypes = [...new Set(sourceRefs.map((ref) => ref.eventType))]
     const countsByEvent = new Map<PdtpBindingEventType, Map<string, number>>()
     for (const eventType of eventTypes) {
@@ -568,4 +591,27 @@ export async function describePdtpInstrument(
   client: Client = db,
 ): Promise<PdtpInstrumentSummary | null> {
   return (await describePdtpInstruments([ref], access, client)).get(pdtpInstrumentKey(ref)) ?? null
+}
+
+/**
+ * Faena propia de los instrumentos que pertenecen a una sola (hoy, los planes de
+ * emergencia). Clave `pdtpInstrumentKey`; los demás instrumentos no figuran.
+ */
+export async function loadPdtpInstrumentOwnWorksites(
+  refs: readonly PdtpInstrumentRef[],
+  client: Client = db,
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>()
+  const bySource = new Map<string, PdtpInstrumentRef[]>()
+  for (const ref of refs) bySource.set(ref.sourceType, [...(bySource.get(ref.sourceType) ?? []), ref])
+  for (const [sourceType, sourceRefs] of bySource) {
+    const adapter = ADAPTERS.get(sourceType)
+    if (!adapter?.ownWorksiteIds) continue
+    const own = await adapter.ownWorksiteIds(client, [...new Set(sourceRefs.map((ref) => ref.sourceId))])
+    for (const ref of sourceRefs) {
+      const worksiteId = own.get(ref.sourceId)
+      if (worksiteId) result.set(pdtpInstrumentKey(ref), worksiteId)
+    }
+  }
+  return result
 }

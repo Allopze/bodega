@@ -42,9 +42,11 @@ import { validateRut, cleanRut } from "@/lib/rut"
 import { onEppCourseSessionClosed } from "@/lib/services/pdtp-adapters/epp-training-accreditation-connector"
 import {
   ATTENDANCE_ANNULLED_NOTE_PREFIX,
-  onTrainingAttendeeAnnulled,
-  onTrainingSessionAnnulled,
-  onTrainingSessionClosed,
+  attendanceCountsForPdtp,
+  processTrainingLedgerWork,
+  recordTrainingAttendeeAnnulPending,
+  recordTrainingSessionAnnulPending,
+  recordTrainingSessionClosePending,
 } from "@/lib/services/pdtp-adapters/training-session-accreditation-connector"
 import { claimPreventionEvidenceUpload } from "@/lib/services/prevention-evidence-upload"
 import { loadActiveTrainingCourse } from "@/lib/services/prevention-training-catalog"
@@ -284,12 +286,17 @@ export async function createCourseSession(rawInput: unknown, access: CourseAcces
   const input = createCourseSessionSchema.parse(rawInput)
   requirePermission(access, "prevention:training:record", input.worksiteId)
   validateSessionShape(input)
-  const created = await db.transaction((tx) => insertSessionTx(tx, access, input))
+  // Los hechos de la sesión quedan PENDIENTES en el libro en la misma transacción que la sesión y
+  // se procesan después del commit; si algo falla, el reconciliador diario los reintenta.
+  const { created, work } = await db.transaction(async (tx) => {
+    const session = await insertSessionTx(tx, access, input)
+    return { created: session, work: await recordTrainingSessionClosePending(tx, session.id) }
+  })
   // PER-10/11: la asistencia a una sesión de EPP de 60 min o más acredita la N°63 por persona.
   if (input.kind === "epp_art13") await onEppCourseSessionClosed(created.id)
   // Sesión de un curso vinculado a una actividad del PDTP: su unidad y cada asistencia válida.
   // Es otro camino que el de EPP (otro sourceType y otro sourceId), a propósito.
-  await onTrainingSessionClosed(created.id)
+  await processTrainingLedgerWork(work)
   return created
 }
 
@@ -364,32 +371,33 @@ export async function completeOccurrenceWithCourse(
  * nunca emitió nada: no hay qué revocar.
  */
 async function annulCourseSession(sessionId: string, worksiteId: string, userId: string, reason: string): Promise<boolean> {
-  const wasClosed = await db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
     const [current] = await tx.select({ status: preventionCourseSessions.status }).from(preventionCourseSessions)
       .where(eq(preventionCourseSessions.id, sessionId)).for("update").limit(1)
     if (!current || current.status === "anulada") return null
     await tx.update(preventionCourseSessions).set({ status: "anulada", updatedAt: new Date().toISOString() })
       .where(eq(preventionCourseSessions.id, sessionId))
     await recordAudit({ userId, action: "cancel", entityType: "prevention_course_session", entityId: sessionId, worksiteId, oldState: { status: current.status }, reason }, tx)
-    return current.status === "cerrada"
+    // Una cerrada ya aportó: sus revocaciones quedan pendientes en el libro, en esta misma transacción.
+    return { work: current.status === "cerrada" ? await recordTrainingSessionAnnulPending(tx, sessionId, { userId, reason }) : null }
   })
-  if (wasClosed === null) return false
-  if (wasClosed) await onTrainingSessionAnnulled(sessionId, { userId, reason })
+  if (outcome === null) return false
+  if (outcome.work) await processTrainingLedgerWork(outcome.work)
   return true
 }
 
 async function closeCourseSession(sessionId: string, worksiteId: string, userId: string): Promise<void> {
   const now = new Date().toISOString()
-  const closed = await db.transaction(async (tx) => {
+  const work = await db.transaction(async (tx) => {
     const updated = await tx.update(preventionCourseSessions)
       .set({ status: "cerrada", closedAt: now, closedByUserId: userId, updatedAt: now })
       .where(and(eq(preventionCourseSessions.id, sessionId), eq(preventionCourseSessions.status, "borrador"))).returning({ id: preventionCourseSessions.id })
-    if (updated.length === 0) return false
+    if (updated.length === 0) return null
     await recordAudit({ userId, action: "close", entityType: "prevention_course_session", entityId: sessionId, worksiteId, reason: "Sesión cerrada al acreditar la ocurrencia." }, tx)
-    return true
+    // Recién cerrada, la sesión aporta sus asistencias (la unidad ya la dio la ocurrencia): quedan pendientes en esta transacción.
+    return recordTrainingSessionClosePending(tx, sessionId)
   })
-  // Recién cerrada, la sesión aporta sus asistencias (la unidad ya la dio la ocurrencia).
-  if (closed) await onTrainingSessionClosed(sessionId)
+  if (work) await processTrainingLedgerWork(work)
 }
 
 export const annulCourseSessionSchema = z.object({
@@ -438,12 +446,15 @@ export async function annulCourseAttendee(
   requirePermission(access, "prevention:training:record", session.worksiteId)
   if (session.status !== "cerrada") throw new Error("Sólo se anula la asistencia de una sesión cerrada.")
 
-  const changed = await db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
     const [attendee] = await tx.select().from(preventionCourseAttendees)
       .where(and(eq(preventionCourseAttendees.sessionId, input.sessionId), eq(preventionCourseAttendees.workerId, input.workerId)))
       .for("update").limit(1)
     if (!attendee) throw new Error(NOT_FOUND)
-    if (!attendee.attended) return false
+    if (!attendee.attended) return null
+    const [sessionRow] = await tx.select({ kind: preventionCourseSessions.kind, durationMinutes: preventionCourseSessions.durationMinutes })
+      .from(preventionCourseSessions).where(eq(preventionCourseSessions.id, input.sessionId)).limit(1)
+    const wasValid = sessionRow ? attendanceCountsForPdtp(attendee, sessionRow).valid : false
     const note = `${ATTENDANCE_ANNULLED_NOTE_PREFIX}${input.reason}`
     await tx.update(preventionCourseAttendees)
       .set({ attended: false, minutes: null, evaluationNote: note })
@@ -458,17 +469,15 @@ export async function annulCourseAttendee(
       newState: { attended: false, minutes: null, evaluationNote: note },
       reason: input.reason,
     }, tx)
-    return true
+    // La revocación de su aporte queda pendiente en el libro, en esta misma transacción.
+    return {
+      work: await recordTrainingAttendeeAnnulPending(tx, {
+        sessionId: input.sessionId, workerId: input.workerId, wasValid, userId: access.userId, reason: input.reason,
+      }),
+    }
   })
-  if (changed) {
-    await onTrainingAttendeeAnnulled({
-      sessionId: input.sessionId,
-      workerId: input.workerId,
-      worksiteId: session.worksiteId,
-      userId: access.userId,
-      reason: input.reason,
-    })
-  }
+  const changed = outcome !== null
+  if (outcome) await processTrainingLedgerWork(outcome.work)
   return { changed }
 }
 

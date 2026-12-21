@@ -29,6 +29,18 @@ const testGlobal = globalThis as typeof globalThis & { __db?: typeof inMemoryDb 
 testGlobal.__db = inMemoryDb
 
 vi.mock("@/db", () => ({ get db() { return testGlobal.__db } }))
+// Simula que el procesamiento posterior al commit falla (el motor no responde): lo pendiente en el libro lo reintenta el reconciliador.
+const failures = vi.hoisted(() => ({ emit: false, revoke: false }))
+vi.mock("@/lib/services/pdtp/fulfillment", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/services/pdtp/fulfillment")>()
+  return {
+    ...actual,
+    recordPdtpFulfillmentEvent: vi.fn(async (...args: Parameters<typeof actual.recordPdtpFulfillmentEvent>) =>
+      failures.emit ? null : actual.recordPdtpFulfillmentEvent(...args)),
+    recordPdtpFulfillmentRevocation: vi.fn(async (...args: Parameters<typeof actual.recordPdtpFulfillmentRevocation>) =>
+      failures.revoke ? undefined : actual.recordPdtpFulfillmentRevocation(...args)),
+  }
+})
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 
 await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
@@ -57,6 +69,7 @@ const { explainPdtpActivityCalculation } = await import("@/lib/services/pdtp/cal
 const { getPdtpComplianceIndicators } = await import("@/lib/services/pdtp/compliance")
 const { trainingCatalogVersionForYear } = await import("@/lib/prevention/training-occurrences-catalog")
 const { pdtpWorkerSubjectKey } = await import("@/lib/services/pdtp/instrument-links-contract")
+const { reconcilePdtpFulfillmentEvents } = await import("@/lib/services/pdtp/fulfillment")
 const { resolvePdtpNominalRoster } = await import("@/lib/services/pdtp/subject-registry")
 const { applyPdtpLinkReconciliation, previewPdtpLinkReconciliation, PDTP_RECONCILIATION_MAX_ITEMS } = await import("@/lib/services/pdtp/link-reconciliation")
 // Registra el proveedor de Capacitación (importa la reconciliación, por eso va aparte del conector).
@@ -121,7 +134,15 @@ beforeAll(async () => {
   }
 })
 
+/** Adelanta el reloj simulado: el libro ordena por instante, y con el reloj fijo un hecho y su revocación empatarían. */
+const tick = (ms = 60_000) => { vi.setSystemTime(Date.now() + ms) }
+
 beforeEach(async () => {
+  vi.setSystemTime(new Date("2026-09-15T15:00:00Z"))
+  failures.emit = false
+  failures.revoke = false
+  await inMemoryDb.delete(schema.sstResponses)
+  await inMemoryDb.delete(schema.sstEvaluations)
   await inMemoryDb.delete(schema.pdtpFulfillmentEventTargets)
   await inMemoryDb.delete(schema.pdtpFulfillmentEvents)
   await inMemoryDb.delete(schema.pdtpTriggerEvents)
@@ -682,7 +703,7 @@ describe("reconciliación de un curso vinculado después de dictar sesiones", ()
     const preview = await previewPdtpLinkReconciliation({ linkId }, manager)
     expect(preview.native.available).toBe(true)
     // La unidad de la sesión no cuenta en una cobertura por personas: no se ofrece.
-    expect(preview.native.counts).toEqual({ eligible: 3, closed_period: 0, already_counted: 0, out_of_scope: 0 })
+    expect(preview.native.counts).toMatchObject({ eligible: 3, closed_period: 0, already_counted: 0, out_of_scope: 0 })
     expect(preview.eligibleTotal).toBe(3)
     expect(preview.canApply).toBe(true)
     // Sin datos personales en lo que se muestra.
@@ -719,7 +740,7 @@ describe("reconciliación de un curso vinculado después de dictar sesiones", ()
     const linkId = linkIdOf(bindingId)
 
     const preview = await previewPdtpLinkReconciliation({ linkId }, manager)
-    expect(preview.native.counts).toEqual({ eligible: 2, closed_period: 3, already_counted: 0, out_of_scope: 0 })
+    expect(preview.native.counts).toMatchObject({ eligible: 2, closed_period: 3, already_counted: 0, out_of_scope: 0 })
     // Se pide todo, incluso lo cerrado: lo cerrado se omite con su motivo.
     const closedKeys = preview.native.sample.filter((row) => row.status === "closed_period").map((row) => row.key)
     expect(closedKeys).toHaveLength(3)
@@ -757,6 +778,72 @@ describe("reconciliación de un curso vinculado después de dictar sesiones", ()
     }
   })
 
+  it("curso ya vinculado a A con sesiones acreditadas: al vincularlo también a B, B ofrece las asistencias y las acredita sin reescribir las de A", async () => {
+    await seedProgram()
+    const now = nowIso()
+    const CAT_B = "cat-tc-cov-b"
+    const A_B = `${PROGRAM}-cov-b`
+    await inMemoryDb.insert(schema.pdtpCatalogActivities).values({ id: CAT_B, code: "PDT-TC-COV-B", status: "active", currentRevision: 1, createdAt: now, updatedAt: now }).onConflictDoNothing()
+    await inMemoryDb.insert(schema.pdtpCatalogActivityRevisions).values({
+      id: `${CAT_B}-r1`, catalogActivityId: CAT_B, revision: 1, title: "Actividad B", description: "Prueba", executionGuidance: "Prueba", createdAt: now,
+    }).onConflictDoNothing()
+    await inMemoryDb.insert(schema.pdtpActivities).values({
+      id: A_B, programId: PROGRAM, n: 12, activity: "Capacitar al 90 % de los conductores en conducción en ripio", program: "Prevención PDTP",
+      responsibleSlugs: ["prevencionista"], responsibleDisplay: "Prevencionista", scheduleMode: "scheduled", scheduleClassificationStatus: "confirmed",
+      indicatorMode: "coverage", coverageCounting: "distinct_subjects", subjectSource: "trabajadores_capacidad", subjectCapabilityCodes: ["conductor"],
+      targetValue: 90, targetUnit: "%", evidenceRequirement: "Registro verificable", sourceSheetRow: 12,
+      catalogActivityId: CAT_B, catalogRevision: 1, createdAt: now, updatedAt: now,
+    })
+    await inMemoryDb.insert(schema.pdtpActivityExecutionConfigs).values({
+      id: `cfg-${A_B}`, activityId: A_B, destinationConnectorKey: "training", accreditationMode: "instrument", createdAt: now, updatedAt: now,
+    })
+
+    // El curso ya estaba vinculado a A cuando se dictó la sesión: las 3 asistencias están acreditadas en A.
+    const course = await newCourse()
+    await linkCourse(course.id, A_COV, CAT_COV)
+    const session = await addSession(course.id, ids(1, 3), "2026-03-10")
+    const before = await coverageExecutions()
+    expect(before).toHaveLength(3)
+    const ledgerBefore = await inMemoryDb.select().from(schema.pdtpFulfillmentEvents).where(eq(schema.pdtpFulfillmentEvents.eventType, "completed"))
+    const attendanceRowsBefore = ledgerBefore.filter((event) => event.sourceId.startsWith("asistencia:"))
+    expect(attendanceRowsBefore).toHaveLength(3)
+
+    // Después se vincula el mismo curso a B: las sesiones pasadas tienen fila en el libro, pero con el vínculo de A.
+    tick()
+    const bindingB = await linkCourse(course.id, A_B, CAT_B)
+    const linkB = linkIdOf(bindingB)
+    const preview = await previewPdtpLinkReconciliation({ linkId: linkB }, manager)
+    expect(preview.native.counts).toMatchObject({ eligible: 3, closed_period: 0, already_counted: 0, out_of_scope: 0 })
+    expect(preview.eligibleTotal).toBe(3)
+    expect(preview.native.eligibleFactKeys.sort()).toEqual([1, 2, 3].map((n) => `asistencia:${session.id}:d0${n}`).sort())
+    expect(preview.native.sample.every((row) => row.origin === "Asistencia en sesión del 10-03-2026")).toBe(true)
+
+    const result = await applyPdtpLinkReconciliation({ linkId: linkB, nativeFactKeys: preview.native.eligibleFactKeys, reason: REASON }, manager)
+    expect(result).toMatchObject({ applied: { ledger: 0, native: 3 }, alreadyCounted: 0, skipped: [] })
+    const inB = await inMemoryDb.select().from(schema.pdtpExecutions).where(eq(schema.pdtpExecutions.activityId, A_B))
+    expect(inB).toHaveLength(3)
+    // Con la fecha y el sujeto propios de cada asistencia, autoaprobadas como en la emisión normal.
+    expect(inB.every((row) => row.status === "approved" && row.sourceType === "capacitacion_sesion" && row.month === 3 && row.subjectKey?.startsWith("worker:"))).toBe(true)
+    expect(inB.map((row) => row.subjectKey).sort()).toEqual(["d01", "d02", "d03"].map((id) => pdtpWorkerSubjectKey(id)))
+    expect(inB[0]!.idempotencyKey).toMatch(new RegExp(`^pdtp-accredit:${A_B}:${WS}:capacitacion_sesion:asistencia:${session.id}:d0\\d$`))
+
+    // Lo de A no se tocó: mismas ejecuciones y las mismas filas del libro, con su vínculo original.
+    expect(await coverageExecutions()).toEqual(before)
+    const ledgerAfter = await inMemoryDb.select().from(schema.pdtpFulfillmentEvents).where(eq(schema.pdtpFulfillmentEvents.eventType, "completed"))
+    expect(ledgerAfter.filter((event) => event.sourceId.startsWith("asistencia:"))).toEqual(attendanceRowsBefore)
+    const calc = await explainPdtpActivityCalculation({ activityId: A_B, worksiteId: WS, month: 6 }, access())
+    expect(calc).toMatchObject({ numerator: 3, denominator: 20 })
+
+    // Repetir no duplica: ya cuentan en B.
+    tick()
+    const again = await previewPdtpLinkReconciliation({ linkId: linkB }, manager)
+    expect(again.native.counts).toMatchObject({ eligible: 0, already_counted: 3 })
+    const repeated = await applyPdtpLinkReconciliation({ linkId: linkB, nativeFactKeys: preview.native.eligibleFactKeys, reason: REASON }, manager)
+    expect(repeated).toMatchObject({ applied: { ledger: 0, native: 0 }, alreadyCounted: 3, skipped: [] })
+    expect(await inMemoryDb.select().from(schema.pdtpExecutions).where(eq(schema.pdtpExecutions.activityId, A_B))).toHaveLength(3)
+    expect(await coverageExecutions()).toEqual(before)
+  })
+
   it("una actividad por unidad recibe la unidad de la sesión (no las asistencias) con la clave de la emisión normal", async () => {
     await seedProgram({ coverage: false, quantity: true })
     const course = await newCourse()
@@ -784,7 +871,212 @@ describe("reconciliación de un curso vinculado después de dictar sesiones", ()
     expect(await coverageExecutions()).toHaveLength(3)
     const preview = await previewPdtpLinkReconciliation({ linkId: linkIdOf(bindingId) }, manager)
     expect(preview.eligibleTotal).toBe(0)
-    expect(preview.native.counts).toEqual({ eligible: 0, closed_period: 0, already_counted: 0, out_of_scope: 0 })
+    expect(preview.native.counts).toMatchObject({ eligible: 0, closed_period: 0, already_counted: 0, out_of_scope: 0 })
+  })
+})
+
+/* ── Correcciones de la revisión: doble conteo, N°63 y durabilidad ───── */
+
+describe("hechos de sesión: sólo por vínculos operativos, N°63 por persona y durabilidad", () => {
+  const CAT_63 = "cat-tc-n63"
+  const A_63 = `${PROGRAM}-n63`
+  const REASON = "La persona no estuvo en la sala"
+  const eppSession = (courseId: string | null, workerIds: readonly string[], startsOn: string, extra: Record<string, unknown> = {}) =>
+    addSession(courseId, workerIds, startsOn, { kind: "epp_art13", durationMinutes: 90, ...extra })
+
+  /** La N°63 histórica: actividad sin modo de acreditación explícito, acreditada por número. */
+  async function seedN63() {
+    const now = nowIso()
+    await inMemoryDb.insert(schema.pdtpCatalogActivities).values({ id: CAT_63, code: "PDT-TC-N63", status: "active", currentRevision: 1, createdAt: now, updatedAt: now }).onConflictDoNothing()
+    await inMemoryDb.insert(schema.pdtpCatalogActivityRevisions).values({
+      id: `${CAT_63}-r1`, catalogActivityId: CAT_63, revision: 1, title: "Capacitar sobre uso de EPP", description: "Prueba", executionGuidance: "Prueba", createdAt: now,
+    }).onConflictDoNothing()
+    await inMemoryDb.insert(schema.pdtpActivities).values({
+      id: A_63, programId: PROGRAM, n: 63, activity: "Capacitar sobre uso, reposición y eliminación de EPP", program: "Prevención PDTP",
+      responsibleSlugs: ["prevencionista"], responsibleDisplay: "Prevencionista", scheduleMode: "on_demand", scheduleClassificationStatus: "confirmed",
+      evidenceRequirement: "Registro verificable", sourceSheetRow: 63, catalogActivityId: CAT_63, catalogRevision: 1, createdAt: now, updatedAt: now,
+    })
+  }
+  const n63Executions = () => inMemoryDb.select().from(schema.pdtpExecutions).where(eq(schema.pdtpExecutions.activityId, A_63))
+  const n63Of = async (workerId: string) => (await n63Executions()).filter((row) => row.sourceId?.startsWith(`epp-persona:${workerId}:`))
+
+  async function seedEppActa(workerId: string, fechaEvaluacion: string) {
+    const id = `acta-${workerId}`
+    const now = nowIso()
+    await inMemoryDb.insert(schema.sstEvaluations).values({
+      id, worksiteId: WS, workerId, createdBy: USER_ID, definicionCode: "trabajador_nuevo", definicionVersion: "02", tipo: "nuevo",
+      fechaEvaluacion, estado: "cerrado", createdAt: now, updatedAt: now,
+    })
+    await inMemoryDb.insert(schema.sstResponses).values({ id: `resp-${id}`, evaluationId: id, seccionId: "induccion_capacitacion", itemId: "capacitacion_epp", estado: "cumple" })
+  }
+
+  it("un curso con números heredados vinculado a una actividad: la sesión de EPP no suma de más en la N°63 y sí acredita la actividad vinculada", async () => {
+    await seedProgram({ coverage: false, quantity: true })
+    await seedN63()
+    const course = await newCourse()
+    const now = nowIso()
+    // Lo que deja la materialización de los números heredados del ítem: un binding de catálogo hacia la N°63.
+    await inMemoryDb.insert(schema.pdtpAccreditationBindings).values({
+      id: "binding-tc-n63", sourceType: "capacitacion_ocurrencia", sourceId: course.id, eventType: "close", catalogActivityId: CAT_63,
+      isActive: true, applicationScope: "catalog", createdAt: now, updatedAt: now,
+    })
+    await linkCourse(course.id, A_QTY, CAT_QTY)
+
+    const session = await eppSession(course.id, ids(1, 3), "2026-06-02")
+
+    // La N°63 sigue contando sólo por su camino de EPP: una ejecución por persona (3), ninguna de unidad de sesión.
+    const n63 = await n63Executions()
+    expect(n63).toHaveLength(3)
+    expect(n63.every((row) => row.sourceType === "capacitacion" && row.sourceId?.startsWith("epp-persona:"))).toBe(true)
+    expect(n63.some((row) => row.sourceType === "capacitacion_sesion")).toBe(false)
+    // La actividad vinculada sí acredita su unidad de sesión.
+    const [unit] = await inMemoryDb.select().from(schema.pdtpExecutions).where(eq(schema.pdtpExecutions.activityId, A_QTY))
+    expect(unit).toMatchObject({ sourceType: "capacitacion_sesion", sourceId: `sesion:${session.id}`, status: "approved" })
+    // Y los hechos de sesión no llevan catálogo ni números: sólo los vínculos operativos.
+    const events = await inMemoryDb.select().from(schema.pdtpFulfillmentEvents).where(eq(schema.pdtpFulfillmentEvents.sourceType, "capacitacion_sesion"))
+    expect(events.length).toBeGreaterThan(0)
+    expect(events.every((event) => (event.activityNumbers as number[]).length === 0 && (event.instrumentBindingIds as string[]).length === 2)).toBe(true)
+  })
+
+  it("anular la asistencia de EPP revoca la N°63 de quien no tiene otra evidencia; conserva la de quien tiene otra sesión o el acta de ingreso", async () => {
+    await seedProgram({ coverage: false })
+    await seedN63()
+    const first = await eppSession(null, ids(1, 3), "2026-03-10")
+    await eppSession(null, ids(2, 2), "2026-04-14") // d02 tiene otra sesión válida del año
+    await seedEppActa("d03", "2026-02-10") // d03 tiene el acta de ingreso conforme del año
+    expect(await n63Executions()).toHaveLength(3)
+
+    await annulCourseAttendee({ sessionId: first.id, workerId: "d01", reason: REASON }, access())
+    await annulCourseAttendee({ sessionId: first.id, workerId: "d02", reason: REASON }, access())
+    await annulCourseAttendee({ sessionId: first.id, workerId: "d03", reason: REASON }, access())
+
+    const [d01] = await n63Of("d01")
+    expect(d01!.status).toBe("draft")
+    expect(d01!.sourceMetadataJson).toMatchObject({ revocationReason: REASON })
+    expect((await n63Of("d02"))[0]!.status).not.toBe("draft")
+    expect((await n63Of("d03"))[0]!.status).not.toBe("draft")
+  })
+
+  it("un acta que no es conforme en capacitación de EPP, o de otro año, no sostiene la N°63", async () => {
+    await seedProgram({ coverage: false })
+    await seedN63()
+    const first = await eppSession(null, ids(1, 2), "2026-03-10")
+    await seedEppActa("d01", "2025-11-10") // otro año
+    await seedEppActa("d02", "2026-02-10")
+    await inMemoryDb.update(schema.sstResponses).set({ estado: "no_cumple" }).where(eq(schema.sstResponses.evaluationId, "acta-d02"))
+    await annulCourseAttendee({ sessionId: first.id, workerId: "d01", reason: REASON }, access())
+    await annulCourseAttendee({ sessionId: first.id, workerId: "d02", reason: REASON }, access())
+    expect((await n63Of("d01"))[0]!.status).toBe("draft")
+    expect((await n63Of("d02"))[0]!.status).toBe("draft")
+  })
+
+  it("anular la sesión de EPP revoca la N°63 de quien se queda sin evidencia y deja la de quien la conserva", async () => {
+    await seedProgram({ coverage: false })
+    await seedN63()
+    const first = await eppSession(null, ids(1, 4), "2026-03-10")
+    await eppSession(null, ids(2, 2), "2026-04-14") // d02: otra sesión
+    await seedEppActa("d03", "2026-02-10") // d03: acta
+    expect(await annulCourseSessionRecord({ sessionId: first.id, reason: "La sesión se registró por error" }, access())).toEqual({ changed: true })
+    expect((await n63Of("d01"))[0]!.status).toBe("draft")
+    expect((await n63Of("d04"))[0]!.status).toBe("draft")
+    expect((await n63Of("d02"))[0]!.status).not.toBe("draft")
+    expect((await n63Of("d03"))[0]!.status).not.toBe("draft")
+  })
+
+  it("anular una asistencia que no contaba (reprobada) o de una sesión que no es de EPP no toca la N°63", async () => {
+    await seedProgram({ coverage: false })
+    await seedN63()
+    const eppRow = await createCourseSession({
+      ...base, worksiteId: WS, kind: "epp_art13", title: "EPP", startsOn: "2026-03-10", durationMinutes: 90,
+      attendees: [{ workerId: "d01", evaluationResult: "aprobado" }, { workerId: "d02", evaluationResult: "reprobado" }],
+    }, access())
+    const other = await addSession(null, ids(1, 1), "2026-03-12") // especifica: no es EPP
+    expect((await n63Executions()).map((row) => row.sourceId)).toEqual([expect.stringMatching(/^epp-persona:d01:/)])
+    await annulCourseAttendee({ sessionId: other.id, workerId: "d01", reason: REASON }, access())
+    expect((await n63Of("d01"))[0]!.status).not.toBe("draft")
+    await annulCourseAttendee({ sessionId: eppRow.id, workerId: "d02", reason: REASON }, access())
+    expect(await n63Of("d02")).toEqual([])
+    expect((await n63Of("d01"))[0]!.status).not.toBe("draft")
+  })
+
+  it("si el procesamiento posterior al commit falla, el hecho queda pendiente en el libro y un reproceso lo acredita", async () => {
+    await seedProgram()
+    const course = await newCourse()
+    await linkCourse(course.id, A_COV, CAT_COV)
+    failures.emit = true
+    const session = await addSession(course.id, ids(1, 3), "2026-03-10")
+    failures.emit = false
+
+    // El motor no corrió, pero la sesión y lo pendiente quedaron juntos.
+    expect(await coverageExecutions()).toHaveLength(0)
+    const pending = await inMemoryDb.select().from(schema.pdtpFulfillmentEvents).where(eq(schema.pdtpFulfillmentEvents.eventType, "completed"))
+    expect(pending.filter((event) => event.status === "pending").map((event) => event.sourceId).sort()).toEqual([
+      `asistencia:${session.id}:d01`, `asistencia:${session.id}:d02`, `asistencia:${session.id}:d03`, `sesion:${session.id}`,
+    ])
+    expect(pending.find((event) => event.sourceId.endsWith(":d02"))).toMatchObject({
+      sourceType: "capacitacion_sesion", subjectKey: pdtpWorkerSubjectKey("d02"), activityNumbers: [], autoApproveByUserId: USER_ID,
+    })
+
+    // El reconciliador diario los toma.
+    const result = await reconcilePdtpFulfillmentEvents()
+    expect(result.errored).toBe(0)
+    const rows = await coverageExecutions()
+    expect(rows).toHaveLength(3)
+    expect(rows.every((row) => row.status === "approved")).toBe(true)
+    expect((await explain()).numerator).toBe(3)
+  })
+
+  it("si el procesamiento de una anulación falla, la revocación queda pendiente en el libro y un reproceso la aplica", async () => {
+    const { s1 } = await seedScenario(ids(1, 3), ids(4, 5))
+    expect((await coverageExecutions()).filter((row) => row.status === "approved")).toHaveLength(5)
+
+    tick()
+    failures.revoke = true
+    await annulCourseAttendee({ sessionId: s1, workerId: "d01", reason: REASON }, access())
+    await annulCourseSessionRecord({ sessionId: s1, reason: "La sesión se registró por error" }, access())
+    failures.revoke = false
+
+    // El motor no revocó: la ejecución sigue aprobada, pero la revocación quedó anotada.
+    expect((await coverageExecutions()).filter((row) => row.status === "approved")).toHaveLength(5)
+    const revoked = await inMemoryDb.select().from(schema.pdtpFulfillmentEvents).where(eq(schema.pdtpFulfillmentEvents.eventType, "revoked"))
+    expect(revoked.filter((event) => event.status === "pending").map((event) => event.sourceId).sort()).toEqual([
+      `asistencia:${s1}:d01`, `asistencia:${s1}:d02`, `asistencia:${s1}:d03`, `sesion:${s1}`,
+    ])
+
+    tick()
+    await reconcilePdtpFulfillmentEvents()
+    const executions = await coverageExecutions()
+    expect(executions.filter((row) => row.status === "approved")).toHaveLength(2)
+    expect(executions.filter((row) => row.status === "draft")).toHaveLength(3)
+    expect((await explain()).numerator).toBe(2)
+  })
+
+  it("la revocación de la N°63 también queda pendiente y se reaplica", async () => {
+    await seedProgram({ coverage: false })
+    await seedN63()
+    const first = await eppSession(null, ids(1, 2), "2026-03-10")
+    tick()
+    failures.revoke = true
+    await annulCourseAttendee({ sessionId: first.id, workerId: "d01", reason: REASON }, access())
+    failures.revoke = false
+    expect((await n63Of("d01"))[0]!.status).not.toBe("draft")
+    const [pending] = await inMemoryDb.select().from(schema.pdtpFulfillmentEvents).where(and(
+      eq(schema.pdtpFulfillmentEvents.eventType, "revoked"), eq(schema.pdtpFulfillmentEvents.sourceType, "capacitacion"),
+    ))
+    expect(pending).toMatchObject({ status: "pending", sourceId: expect.stringMatching(/^epp-persona:d01:/) })
+    tick()
+    await reconcilePdtpFulfillmentEvents()
+    expect((await n63Of("d01"))[0]!.status).toBe("draft")
+    expect((await n63Of("d02"))[0]!.status).not.toBe("draft")
+  })
+
+  it("sin vínculos ni ledger previo, anular no deja revocaciones de lo que nunca se emitió", async () => {
+    await seedProgram()
+    const course = await newCourse()
+    const session = await addSession(course.id, ids(1, 3), "2026-03-10") // curso sin vínculo: nada en el libro
+    await annulCourseAttendee({ sessionId: session.id, workerId: "d01", reason: REASON }, access())
+    await annulCourseSessionRecord({ sessionId: session.id, reason: "La sesión se registró por error" }, access())
+    expect(await inMemoryDb.select().from(schema.pdtpFulfillmentEvents)).toHaveLength(0)
   })
 })
 

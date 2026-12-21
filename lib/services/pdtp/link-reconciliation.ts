@@ -26,6 +26,10 @@
  *   queda `already_counted`; repetir la operación no duplica ni acredita dos veces.
  * - **Sólo en el alcance de quien reconcilia**: una faena fuera de su alcance es
  *   `out_of_scope` (se cuenta, sin revelar nada más) y no se toca.
+ * - **Sólo la versión dueña del período**: cada versión del programa es dueña de
+ *   una ventana de períodos del año (`version-window.ts`) y una revisión v+1 copia
+ *   los vínculos con la misma compatibilidad. Un hecho de la ventana de otra versión
+ *   queda `other_version` y lo cuenta el vínculo de esa versión.
  * - **Sólo la actividad vinculada**: el hecho se cuenta en esa actividad y no
  *   reabre lo que otras ya resolvieron (`onlyActivityIds` del motor).
  *
@@ -57,6 +61,14 @@
  * `instrumentBindingIds: [bindingId]`, sin catálogo ni números: así sólo cuenta en
  * lo que este vínculo cubre. El de inspecciones viene registrado; el de sesiones de
  * Capacitación lo registra su conector.
+ *
+ * Si la fuente del hecho ya tiene una fila en el libro puesta por OTRO evento del
+ * mismo origen (una inspección ejecutada y luego revisada comparten fila: la clave es
+ * una por tipo e id de fuente), esa fila lleva la fecha de la última escritura y no la
+ * de este instrumento. Por eso el hecho no se reprocesa por la fila: el proveedor da
+ * `accreditation` (cómo lo acreditaría su conector, con la fecha PROPIA del evento) y
+ * la reconciliación lo cuenta con el motor sin reescribir esa fila. Sin `accreditation`
+ * esos hechos no se ofrecen.
  */
 
 import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm"
@@ -76,11 +88,23 @@ import {
   worksites,
 } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
-import { chileDateParts, chileDayStartInstant, todayInChile } from "@/lib/utils"
+import { chileDayStartInstant, todayInChile } from "@/lib/utils"
 import { onInspectionCompleted } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
-import { accreditationKey } from "./accreditation"
+import {
+  accreditationKey,
+  accreditPdtpFromEvent,
+  pdtpFactPeriod,
+  PdtpNoActiveProgramError,
+  PdtpWorksiteNotInProgramError,
+  type AccreditationInput,
+  type AccreditationResult,
+} from "./accreditation"
 import { getPdtpExecutionConnector, type PdtpExecutionConnector } from "./connectors"
-import { reprocessPdtpFulfillmentEventForActivity, type PdtpFulfillmentResultJson } from "./fulfillment"
+import {
+  linkPdtpScheduledInstancesToFulfillment,
+  reprocessPdtpFulfillmentEventForActivity,
+  type PdtpFulfillmentResultJson,
+} from "./fulfillment"
 import { describePdtpInstruments, type PdtpInstrumentAccess } from "./instrument-catalog"
 import {
   PdtpLinkForbiddenError,
@@ -88,6 +112,7 @@ import {
   type PdtpBindingEventType,
   type PdtpInstrumentRef,
 } from "./instrument-links-contract"
+import { resolvePdtpVersionOwningPeriod } from "./version-window"
 
 type Client = DB | Tx
 
@@ -101,12 +126,21 @@ const NOT_VISIBLE = "El vínculo no existe o está fuera de tu alcance."
 
 /* ── Tipos públicos ────────────────────────────────────────────────────── */
 
-export type PdtpReconciliationStatus = "eligible" | "closed_period" | "already_counted" | "out_of_scope"
+/**
+ * - `eligible`: se puede contar en la actividad vinculada.
+ * - `closed_period`: su mes tiene un cierre vigente (o el año del programa está cerrado); no se toca.
+ * - `already_counted`: la actividad ya tiene la ejecución de ese hecho.
+ * - `other_version`: el hecho pertenece a otra versión del programa (una revisión v+1 copia el
+ *   vínculo, pero cada versión es dueña de su ventana de períodos); lo cuenta el vínculo de esa versión.
+ * - `out_of_scope`: su faena está fuera del alcance de quien mira; sólo se cuenta.
+ */
+export type PdtpReconciliationStatus = "eligible" | "closed_period" | "already_counted" | "other_version" | "out_of_scope"
 
 export const PDTP_RECONCILIATION_STATUS_LABELS: Record<PdtpReconciliationStatus, string> = {
   eligible: "Se puede contar",
   closed_period: "Período cerrado",
   already_counted: "Ya cuenta",
+  other_version: "Otra versión del programa",
   out_of_scope: "Fuera de tu alcance",
 }
 
@@ -176,6 +210,17 @@ export type PdtpNativeFact = {
   label: string
   /** Emite el hecho por el conector normal del submódulo. Idempotente. */
   emit: () => Promise<void>
+  /**
+   * Cómo acreditaría el conector este hecho (fecha PROPIA del hecho, quien lo cerró, evidencia),
+   * sin destino: la reconciliación agrega `instrumentBindingIds: [bindingId]` y `onlyActivityIds`.
+   * Se usa cuando la fuente del hecho ya tiene una fila en el libro puesta por OTRO evento del
+   * mismo origen (una inspección ejecutada y luego revisada comparten fila): reprocesar esa fila
+   * contaría el hecho con la fecha de la última escritura y reescribiría datos que no son suyos.
+   * Si el proveedor no lo da, esos hechos no se ofrecen.
+   */
+  // `subjectKey` viaja: una asistencia reconciliada debe contar a su persona
+  // (cobertura por personas distintas), igual que en la emisión normal.
+  accreditation?: Omit<AccreditationInput, "catalogActivityIds" | "activityNumbers" | "instrumentBindingIds" | "onlyActivityIds" | "programId">
 }
 
 export type PdtpNativeFactQuery = {
@@ -248,6 +293,18 @@ const inspectionNativeFactProvider: PdtpNativeFactProvider = {
           completedByUserId,
           instrumentBindingIds: [query.bindingId],
         }),
+        // Lo mismo que acredita `onInspectionCompleted`, con la fecha de ESTE evento del run
+        // (ejecución o revisión), que no es la de la fila compartida del libro.
+        accreditation: {
+          actorUserId: completedByUserId,
+          sourceType: "inspeccion" as const,
+          sourceId: row.id,
+          worksiteId: row.worksiteId,
+          occurredAt,
+          executedQuantity: 1,
+          evidenceRef: `Inspección completada: ${row.id}`,
+          autoApproveByUserId: completedByUserId,
+        },
       }]
     })
   },
@@ -383,9 +440,10 @@ type AnalysisItem = {
   originId: string
   /** Rótulo legible dado por el proveedor (hechos que lo listó el submódulo). */
   label: string | null
-  /** El evento del libro no trae la compatibilidad del vínculo: hay que sumarla antes de reprocesar. */
-  needsBinding: boolean
   status: PdtpReconciliationStatus
+  /** Hecho nativo cuya fuente ya tiene fila en el libro: se cuenta con el motor y su propia fecha. */
+  viaEngine: boolean
+  accreditation: PdtpNativeFact["accreditation"] | null
   emit: (() => Promise<void>) | null
 }
 
@@ -427,13 +485,19 @@ function worksiteIsApplicable(link: ReconcilableLink, worksiteId: string): boole
   return link.operatingWorksiteIds === null || link.operatingWorksiteIds.has(worksiteId)
 }
 
+type PlannedPeriod = { year: number; month: number; week: number }
+
+/** Un candidato antes de clasificarlo. `updatedAt` es el de la fila del libro de la que depende, si hay una. */
+type Candidate = Omit<AnalysisItem, "status"> & { updatedAt: string | null; plannedPeriod: PlannedPeriod | null }
+
 async function analyze(client: Client, link: ReconcilableLink, access: PdtpInstrumentAccess): Promise<Analysis> {
   const range = rangeOf(link)
   const empty: Analysis = { range, items: [], truncated: false, providerAvailable: nativeFactProviders.has(link.instrument.sourceType) }
   if (range.to !== null && range.from >= range.to) return empty
   const bindingJson = JSON.stringify([link.bindingId])
 
-  /* 1. Hechos del libro con la compatibilidad del vínculo. */
+  /* 1. Hechos del libro con la compatibilidad del vínculo. Una fila lleva las compatibilidades de su
+   *    ÚLTIMO evento (ejecutar o revisar), así que la fecha de la fila es la de este instrumento. */
   const ledgerRows = await client.select().from(pdtpFulfillmentEvents).where(and(
     eq(pdtpFulfillmentEvents.eventType, "completed"),
     inArray(pdtpFulfillmentEvents.status, ["rejected", "accredited"]),
@@ -444,7 +508,6 @@ async function analyze(client: Client, link: ReconcilableLink, access: PdtpInstr
   )).orderBy(asc(pdtpFulfillmentEvents.occurredAt), asc(pdtpFulfillmentEvents.id)).limit(PDTP_RECONCILIATION_MAX_ITEMS + 1)
   let truncated = ledgerRows.length > PDTP_RECONCILIATION_MAX_ITEMS
 
-  type Candidate = Omit<AnalysisItem, "status"> & { updatedAt: string | null; periodMonth: number | null }
   const candidates = new Map<string, Candidate>()
   for (const row of ledgerRows.slice(0, PDTP_RECONCILIATION_MAX_ITEMS)) {
     const result = (row.resultJson ?? {}) as PdtpFulfillmentResultJson
@@ -456,13 +519,14 @@ async function analyze(client: Client, link: ReconcilableLink, access: PdtpInstr
     if (plannedYear != null && plannedYear !== link.programYear) continue
     candidates.set(`ledger:${row.id}`, {
       kind: "ledger", key: row.id, occurredAt: row.occurredAt, worksiteId: row.worksiteId,
-      originType: row.sourceType, originId: row.sourceId, label: null, needsBinding: false,
-      updatedAt: row.updatedAt, periodMonth: row.periodOverrideJson?.month ?? null, emit: null,
+      originType: row.sourceType, originId: row.sourceId, label: null, viaEngine: false, accreditation: null,
+      updatedAt: row.updatedAt, plannedPeriod: row.periodOverrideJson ?? null, emit: null,
     })
   }
 
-  /* 2. Hechos que lista el submódulo: sin fila en el libro son «nativos»; con fila que no trae la
-   *    compatibilidad del vínculo se reprocesan en el libro, sumándosela. */
+  /* 2. Hechos que lista el submódulo, con su propia fecha. Sin fila en el libro son «nativos» y los
+   *    emite su conector. Con una fila que no trae la compatibilidad del vínculo (otro evento del mismo
+   *    origen la escribió) se cuentan con el motor y la fecha del hecho, sin tocar esa fila. */
   const provider = nativeFactProviders.get(link.instrument.sourceType)
   if (provider) {
     const facts = await provider.listFacts({
@@ -475,14 +539,11 @@ async function analyze(client: Client, link: ReconcilableLink, access: PdtpInstr
     })
     const keys = inRange.map((fact) => fact.factKey)
     const ledgerOfFacts = keys.length === 0 ? [] : await client.select({
-      id: pdtpFulfillmentEvents.id,
       sourceType: pdtpFulfillmentEvents.sourceType,
       sourceId: pdtpFulfillmentEvents.sourceId,
       status: pdtpFulfillmentEvents.status,
       updatedAt: pdtpFulfillmentEvents.updatedAt,
       instrumentBindingIds: pdtpFulfillmentEvents.instrumentBindingIds,
-      periodOverrideJson: pdtpFulfillmentEvents.periodOverrideJson,
-      plannedYear: pdtpFulfillmentEvents.plannedYear,
     }).from(pdtpFulfillmentEvents).where(and(
       eq(pdtpFulfillmentEvents.eventType, "completed"),
       inArray(pdtpFulfillmentEvents.sourceId, keys),
@@ -490,25 +551,19 @@ async function analyze(client: Client, link: ReconcilableLink, access: PdtpInstr
     for (const fact of inRange) {
       const sourceType = fact.factSourceType ?? link.instrument.sourceType
       const row = ledgerOfFacts.find((item) => item.sourceType === sourceType && item.sourceId === fact.factKey)
+      const base = {
+        kind: "native" as const, key: fact.factKey, occurredAt: fact.occurredAt, worksiteId: fact.worksiteId,
+        originType: sourceType, originId: fact.factKey, label: fact.label, plannedPeriod: null,
+      }
       if (!row) {
-        candidates.set(`native:${fact.factKey}`, {
-          kind: "native", key: fact.factKey, occurredAt: fact.occurredAt, worksiteId: fact.worksiteId,
-          originType: sourceType, originId: fact.factKey, label: fact.label, needsBinding: false,
-          updatedAt: null, periodMonth: null, emit: fact.emit,
-        })
+        candidates.set(`native:${fact.factKey}`, { ...base, viaEngine: false, accreditation: null, updatedAt: null, emit: fact.emit })
         continue
       }
       // Ya está en el libro con la compatibilidad: lo trajo el paso 1 (o no le falta nada).
       if ((row.instrumentBindingIds ?? []).includes(link.bindingId)) continue
-      // En cola (pending/error) lo procesa el reintento normal; un hecho revocado no se cuenta.
-      if (row.status !== "accredited" && row.status !== "rejected") continue
-      const plannedYear = row.periodOverrideJson?.year ?? row.plannedYear
-      if (plannedYear != null && plannedYear !== link.programYear) continue
-      candidates.set(`ledger:${row.id}`, {
-        kind: "ledger", key: row.id, occurredAt: fact.occurredAt, worksiteId: fact.worksiteId,
-        originType: sourceType, originId: fact.factKey, label: fact.label, needsBinding: true,
-        updatedAt: row.updatedAt, periodMonth: row.periodOverrideJson?.month ?? null, emit: null,
-      })
+      // En cola (pending/error) lo procesa el reintento normal. Sin cómo acreditarlo con su propia fecha, no se ofrece.
+      if ((row.status !== "accredited" && row.status !== "rejected") || !fact.accreditation) continue
+      candidates.set(`native:${fact.factKey}`, { ...base, viaEngine: true, accreditation: fact.accreditation, updatedAt: row.updatedAt, emit: null })
     }
   }
 
@@ -516,27 +571,26 @@ async function analyze(client: Client, link: ReconcilableLink, access: PdtpInstr
   if (applicable.length === 0) return { ...empty, truncated }
 
   /* 3. Un hecho cuyo origen se revocó después no se cuenta (la última intención manda). */
-  const ledgerCandidates = applicable.filter((candidate) => candidate.kind === "ledger")
-  const revocations = ledgerCandidates.length === 0 ? [] : await client.select({
+  const dependent = applicable.filter((candidate) => candidate.updatedAt !== null)
+  const revocations = dependent.length === 0 ? [] : await client.select({
     sourceType: pdtpFulfillmentEvents.sourceType,
     sourceId: pdtpFulfillmentEvents.sourceId,
     updatedAt: pdtpFulfillmentEvents.updatedAt,
   }).from(pdtpFulfillmentEvents).where(and(
     eq(pdtpFulfillmentEvents.eventType, "revoked"),
-    inArray(pdtpFulfillmentEvents.sourceId, ledgerCandidates.map((candidate) => candidate.originId)),
+    inArray(pdtpFulfillmentEvents.sourceId, dependent.map((candidate) => candidate.originId)),
   ))
-  const notRevoked = applicable.filter((candidate) => candidate.kind !== "ledger" || !revocations.some((revocation) =>
+  const notRevoked = applicable.filter((candidate) => candidate.updatedAt === null || !revocations.some((revocation) =>
     revocation.sourceType === candidate.originType
     && revocation.sourceId === candidate.originId
-    && candidate.updatedAt !== null
-    && revocation.updatedAt >= candidate.updatedAt))
+    && revocation.updatedAt >= candidate.updatedAt!))
   if (notRevoked.length === 0) return { ...empty, truncated }
 
-  /* 4. Clasificar: alcance, ya contado, período cerrado, elegible. */
-  const executionKeys = notRevoked.map((candidate) => accreditationKey(link.activityId, candidate.worksiteId, candidate.originType, candidate.originId))
+  /* 4. Clasificar: alcance, versión dueña del período, ya contado, período cerrado, elegible. */
+  const keyOf = (candidate: Candidate) => accreditationKey(link.activityId, candidate.worksiteId, candidate.originType, candidate.originId)
   const counted = new Set((await client.select({ key: pdtpExecutions.idempotencyKey }).from(pdtpExecutions).where(and(
     eq(pdtpExecutions.activityId, link.activityId),
-    inArray(pdtpExecutions.idempotencyKey, executionKeys),
+    inArray(pdtpExecutions.idempotencyKey, notRevoked.map(keyOf)),
   ))).map((row) => row.key))
   const closedMonths = new Set((await client.select({
     worksiteId: pdtpPeriodClosures.worksiteId, year: pdtpPeriodClosures.year, month: pdtpPeriodClosures.month,
@@ -544,31 +598,41 @@ async function analyze(client: Client, link: ReconcilableLink, access: PdtpInstr
     eq(pdtpPeriodClosures.programId, link.programId),
     eq(pdtpPeriodClosures.status, "closed"),
   ))).map((row) => `${row.worksiteId}:${row.year}:${row.month}`))
+  // Las versiones del año: cada una es dueña de una ventana de períodos (`version-window.ts`), y el
+  // motor sólo aplica un vínculo de la versión dueña del período del hecho. Una revisión v+1 copia
+  // los vínculos con la misma compatibilidad, así que sin esto el vínculo de v1 «vería» hechos de v2.
+  const versions = await client.select({
+    id: pdtpPrograms.id, year: pdtpPrograms.year, version: pdtpPrograms.version, status: pdtpPrograms.status, activatedAt: pdtpPrograms.activatedAt,
+  }).from(pdtpPrograms).where(and(
+    eq(pdtpPrograms.year, link.programYear),
+    inArray(pdtpPrograms.status, ["active", "closed"]),
+  ))
 
   const items: AnalysisItem[] = notRevoked.map((candidate) => {
-    const month = candidate.periodMonth ?? chileDateParts(new Date(candidate.occurredAt)).month
+    const period = pdtpFactPeriod({ occurredAt: candidate.occurredAt, plannedPeriod: candidate.plannedPeriod })
     let status: PdtpReconciliationStatus
     if (!inScope(access, candidate.worksiteId)) status = "out_of_scope"
-    else if (counted.has(accreditationKey(link.activityId, candidate.worksiteId, candidate.originType, candidate.originId))) status = "already_counted"
-    else if (link.yearClosed || closedMonths.has(`${candidate.worksiteId}:${link.programYear}:${month}`)) status = "closed_period"
+    else if (resolvePdtpVersionOwningPeriod(versions, period)?.id !== link.programId) status = "other_version"
+    else if (counted.has(keyOf(candidate))) status = "already_counted"
+    else if (link.yearClosed || closedMonths.has(`${candidate.worksiteId}:${link.programYear}:${period.month}`)) status = "closed_period"
     else status = "eligible"
-    const { updatedAt: _updatedAt, periodMonth: _periodMonth, ...item } = candidate
+    const { updatedAt: _updatedAt, plannedPeriod: _plannedPeriod, ...item } = candidate
     void _updatedAt
-    void _periodMonth
+    void _plannedPeriod
     return { ...item, status }
   })
   return { range, items, truncated, providerAvailable: empty.providerAvailable }
 }
 
 function countByStatus(items: readonly AnalysisItem[]): PdtpReconciliationCounts {
-  const counts: PdtpReconciliationCounts = { eligible: 0, closed_period: 0, already_counted: 0, out_of_scope: 0 }
+  const counts: PdtpReconciliationCounts = { eligible: 0, closed_period: 0, already_counted: 0, other_version: 0, out_of_scope: 0 }
   for (const item of items) counts[item.status]++
   return counts
 }
 
 /* ── Vista previa ──────────────────────────────────────────────────────── */
 
-const SAMPLE_ORDER: Record<PdtpReconciliationStatus, number> = { eligible: 0, closed_period: 1, already_counted: 2, out_of_scope: 3 }
+const SAMPLE_ORDER: Record<PdtpReconciliationStatus, number> = { eligible: 0, closed_period: 1, other_version: 2, already_counted: 3, out_of_scope: 4 }
 
 async function sampleOf(client: Client, items: readonly AnalysisItem[]): Promise<PdtpReconciliationSampleRow[]> {
   // Lo de otras faenas no se muestra: sólo se cuenta.
@@ -651,6 +715,7 @@ export async function previewPdtpLinkReconciliation(
 const SKIP_MESSAGES: Record<string, string> = {
   not_candidate: "Ya no es un candidato de este vínculo (cambió desde la vista previa).",
   closed_period: "Su mes está cerrado: un período cerrado no se modifica.",
+  other_version: "Pertenece a otra versión del programa: lo cuenta el vínculo de esa versión.",
   out_of_scope: "Está fuera de tu alcance.",
   not_found: "El registro ya no existe.",
   not_completed: "El registro ya no está en un estado que se pueda reprocesar.",
@@ -672,6 +737,15 @@ class NotApplied extends Error {
     super(reason)
     this.name = "NotApplied"
   }
+}
+
+/** Por qué el motor no contó el hecho en la actividad, a partir de su resultado. */
+function notAppliedReason(result: AccreditationResult): string {
+  if (result.skippedYearClosed) return "year_closed"
+  if (result.skippedOutOfPeriod) return "out_of_period"
+  if (result.skippedExcluded.length > 0) return "excluded"
+  if (result.skippedSubjectRule?.length) return "subject_rule"
+  return "not_linked"
 }
 
 async function countExecutions(client: Client, link: ReconcilableLink): Promise<number> {
@@ -698,8 +772,11 @@ function uniqueIds(values: readonly string[] | undefined, what: string): string[
  * - Eventos del libro: se reprocesan contra esa única actividad
  *   (`reprocessPdtpFulfillmentEventForActivity`), en una transacción que bloquea la
  *   actividad. Conservan su fecha, faena, evidencia y clave.
- * - Hechos nativos: se emiten por el conector normal del submódulo, que escribe
- *   en el libro y acredita con sus propias claves idempotentes.
+ * - Hechos nativos sin fila en el libro: se emiten por el conector normal del
+ *   submódulo, que escribe en el libro y acredita con sus propias claves idempotentes.
+ * - Hechos nativos cuya fuente ya tiene fila en el libro de otro evento (ejecutar y
+ *   revisar una inspección comparten fila): se cuentan con el motor y la fecha propia
+ *   del hecho, y esa fila no se reescribe.
  *
  * Deja auditoría con el motivo, el alcance y los conteos antes y después.
  */
@@ -727,91 +804,101 @@ export async function applyPdtpLinkReconciliation(
   let appliedNative = 0
   const before = await countExecutions(db, first)
 
-  /* Libro: una transacción, con la actividad bloqueada, que revalida y reprocesa. */
+  /* Una transacción con la actividad bloqueada: revalida todo y cuenta los eventos del libro y los
+   * hechos que se cuentan con el motor. Los que emite el conector del submódulo se emiten al confirmar. */
+  const toEmit: AnalysisItem[] = []
   const link = await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT id FROM ${pdtpActivities} WHERE id = ${first.activityId} FOR UPDATE`)
     const current = requireVisibleLink(await loadLink(tx, input.linkId), actor.access)
     const currentDenial = applyDenial(actor.access, getPdtpExecutionConnector(current.connectorKey), current)
     if (currentDenial) throw new PdtpLinkForbiddenError(currentDenial)
-    if (eventIds.length === 0) return current
 
     const analysis = await analyze(tx, current, actor.access)
-    const byKey = new Map(analysis.items.filter((item) => item.kind === "ledger").map((item) => [item.key, item]))
-    for (const eventId of eventIds) {
-      const item = byKey.get(eventId)
+    const ledgerByKey = new Map(analysis.items.filter((item) => item.kind === "ledger").map((item) => [item.key, item]))
+    const nativeByKey = new Map(analysis.items.filter((item) => item.kind === "native").map((item) => [item.key, item]))
+
+    /** Decide si un pedido se puede aplicar ahora; si no, lo cuenta como ya contado u lo omite con su motivo. */
+    const checkRequested = (kind: "ledger" | "native", key: string, item: AnalysisItem | undefined): item is AnalysisItem => {
       if (!item) {
-        skipped.push({ kind: "ledger", key: eventId, reason: SKIP_MESSAGES.not_candidate! })
-        continue
+        skipped.push({ kind, key, reason: SKIP_MESSAGES.not_candidate! })
+        return false
       }
       if (item.status === "already_counted") {
         alreadyCounted++
-        continue
+        return false
       }
       if (item.status !== "eligible") {
-        skipped.push({ kind: "ledger", key: eventId, reason: SKIP_MESSAGES[item.status] ?? SKIP_MESSAGES.not_candidate! })
+        skipped.push({ kind, key, reason: SKIP_MESSAGES[item.status] ?? SKIP_MESSAGES.not_candidate! })
+        return false
+      }
+      return true
+    }
+    const skipForError = (kind: "ledger" | "native", key: string, error: unknown) => {
+      let reason = SKIP_MESSAGES.emit_failed!
+      if (error instanceof NotApplied) reason = SKIP_MESSAGES[error.reason] ?? SKIP_MESSAGES.not_linked!
+      else if (error instanceof PdtpNoActiveProgramError) reason = SKIP_MESSAGES.no_active_program!
+      else if (error instanceof PdtpWorksiteNotInProgramError) reason = SKIP_MESSAGES.outside_program!
+      skipped.push({ kind, key, reason })
+    }
+
+    for (const eventId of eventIds) {
+      const item = ledgerByKey.get(eventId)
+      if (!checkRequested("ledger", eventId, item)) continue
+      try {
+        await tx.transaction(async (savepoint) => {
+          const result = await reprocessPdtpFulfillmentEventForActivity({ eventId, activityId: current.activityId }, savepoint as Tx)
+          // Lo que el motor no contó no deja nada escrito.
+          if (result.outcome !== "accredited") throw new NotApplied(result.reason)
+        })
+        appliedLedger++
+      } catch (error) {
+        skipForError("ledger", eventId, error)
+      }
+    }
+
+    for (const factKey of nativeFactKeys) {
+      const item = nativeByKey.get(factKey)
+      if (!checkRequested("native", factKey, item)) continue
+      if (!item.viaEngine) {
+        toEmit.push(item)
         continue
       }
+      // La fuente ya tiene fila en el libro de otro evento del mismo origen: se cuenta con la fecha
+      // propia del hecho y esa fila no se reescribe.
       try {
-        const outcome = await tx.transaction(async (savepoint) => {
-          const scoped = savepoint as Tx
-          if (item.needsBinding) {
-            // La fila del libro nació sin esta compatibilidad: se SUMA (no se reemplaza), así el
-            // resto de su resultado y de sus objetivos queda como estaba.
-            const [row] = await scoped.select({ ids: pdtpFulfillmentEvents.instrumentBindingIds }).from(pdtpFulfillmentEvents)
-              .where(eq(pdtpFulfillmentEvents.id, eventId)).limit(1).for("update")
-            const merged = [...new Set([...(row?.ids ?? []), current.bindingId])]
-            await scoped.update(pdtpFulfillmentEvents).set({ instrumentBindingIds: merged })
-              .where(eq(pdtpFulfillmentEvents.id, eventId))
+        await tx.transaction(async (savepoint) => {
+          const accreditation: AccreditationInput = {
+            ...item.accreditation!,
+            instrumentBindingIds: [current.bindingId],
+            onlyActivityIds: [current.activityId],
           }
-          const result = await reprocessPdtpFulfillmentEventForActivity({ eventId, activityId: current.activityId }, scoped)
-          // Lo que no se contó no deja nada escrito (ni siquiera la compatibilidad sumada).
-          if (result.outcome !== "accredited") throw new NotApplied(result.reason)
-          return result
+          const result = await accreditPdtpFromEvent(accreditation, savepoint as Tx)
+          if (!result.accredited.some((entry) => entry.activityId === current.activityId)) throw new NotApplied(notAppliedReason(result))
+          await linkPdtpScheduledInstancesToFulfillment(accreditation, result, savepoint as Tx)
         })
-        if (outcome.outcome === "accredited") appliedLedger++
+        appliedNative++
       } catch (error) {
-        skipped.push({
-          kind: "ledger",
-          key: eventId,
-          reason: error instanceof NotApplied ? (SKIP_MESSAGES[error.reason] ?? SKIP_MESSAGES.not_linked!) : SKIP_MESSAGES.emit_failed!,
-        })
+        skipForError("native", factKey, error)
       }
     }
     return current
   })
 
-  /* Hechos nativos: los emite el conector del submódulo (cada uno es idempotente por su clave). */
-  if (nativeFactKeys.length > 0) {
-    const analysis = await analyze(db, link, actor.access)
-    const byKey = new Map(analysis.items.filter((item) => item.kind === "native").map((item) => [item.key, item]))
-    for (const factKey of nativeFactKeys) {
-      const item = byKey.get(factKey)
-      if (!item) {
-        skipped.push({ kind: "native", key: factKey, reason: SKIP_MESSAGES.not_candidate! })
-        continue
-      }
-      if (item.status === "already_counted") {
-        alreadyCounted++
-        continue
-      }
-      if (item.status !== "eligible" || !item.emit) {
-        skipped.push({ kind: "native", key: factKey, reason: SKIP_MESSAGES[item.status] ?? SKIP_MESSAGES.not_candidate! })
-        continue
-      }
-      try {
-        await item.emit()
-      } catch {
-        skipped.push({ kind: "native", key: factKey, reason: SKIP_MESSAGES.emit_failed! })
-        continue
-      }
-      // El conector no lanza ni informa: se comprueba que la ejecución quedó.
-      const [execution] = await db.select({ id: pdtpExecutions.id }).from(pdtpExecutions).where(and(
-        eq(pdtpExecutions.activityId, link.activityId),
-        eq(pdtpExecutions.idempotencyKey, accreditationKey(link.activityId, item.worksiteId, item.originType, item.originId)),
-      )).limit(1)
-      if (execution) appliedNative++
-      else skipped.push({ kind: "native", key: factKey, reason: SKIP_MESSAGES.not_accredited! })
+  /* Hechos que nunca entraron al libro: los emite el conector del submódulo (cada uno es idempotente por su clave). */
+  for (const item of toEmit) {
+    try {
+      await item.emit!()
+    } catch {
+      skipped.push({ kind: "native", key: item.key, reason: SKIP_MESSAGES.emit_failed! })
+      continue
     }
+    // El conector no lanza ni informa: se comprueba que la ejecución quedó.
+    const [execution] = await db.select({ id: pdtpExecutions.id }).from(pdtpExecutions).where(and(
+      eq(pdtpExecutions.activityId, link.activityId),
+      eq(pdtpExecutions.idempotencyKey, accreditationKey(link.activityId, item.worksiteId, item.originType, item.originId)),
+    )).limit(1)
+    if (execution) appliedNative++
+    else skipped.push({ kind: "native", key: item.key, reason: SKIP_MESSAGES.not_accredited! })
   }
 
   const after = await countExecutions(db, link)

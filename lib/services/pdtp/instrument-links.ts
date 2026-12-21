@@ -44,11 +44,12 @@ import {
 import { recordAudit } from "@/lib/audit"
 import { serviceWorksiteScope } from "@/lib/auth/scope"
 import { nanoid } from "@/lib/id"
-import { todayInChile } from "@/lib/utils"
+import { formatDate, todayInChile } from "@/lib/utils"
 import { ensurePdtpCompatibilityBindingTx } from "./accreditation-bindings"
 import { getPdtpExecutionConnector, listPdtpExecutionConnectors, type PdtpExecutionConnector } from "./connectors"
 import {
   describePdtpInstruments,
+  loadPdtpInstrumentOwnWorksites,
   pdtpProgramVisibleSql,
   resolvePdtpInstrumentKind,
   type PdtpInstrumentAccess,
@@ -125,8 +126,10 @@ const BLOCKED_PROGRAM_STATUSES = new Set(["archived", "rejected", "closed"])
 
 type LinkContext = {
   activity: { id: string; programId: string; n: number; status: string; title: string; catalogActivityId: string | null }
-  program: { id: string; year: number; version: number; status: string; yearClosedAt: string | null }
+  program: { id: string; year: number; version: number; status: string; yearClosedAt: string | null; periodStart: string | null; periodEnd: string | null }
   connectorKey: string | null
+  /** `pdtp_activity_execution_configs.accreditation_mode`: sólo `instrument` (o histórico, `null`) admite vínculos. */
+  accreditationMode: string | null
   operatingWorksiteIds: string[]
   excludedWorksiteIds: Set<string>
   openLinks: Array<{ id: string; bindingId: string; worksiteId: string | null; requirementKey: string | null }>
@@ -140,6 +143,8 @@ type BindingRow = { id: string; sourceType: string; sourceId: string; eventType:
 type EvaluationCache = {
   contexts: Map<string, LinkContext>
   instruments: Map<string, PdtpInstrumentSummary>
+  /** Faena propia de los instrumentos que pertenecen a una sola (planes de emergencia), sólo los visibles. */
+  ownWorksites: Map<string, string>
   bindings: BindingRow[]
   closures: ClosureRow[]
 }
@@ -167,8 +172,11 @@ async function loadContexts(client: Client, activityIds: readonly string[]): Pro
     programVersion: pdtpPrograms.version,
     programStatus: pdtpPrograms.status,
     yearClosedAt: pdtpPrograms.yearClosedAt,
+    periodStart: pdtpPrograms.periodStart,
+    periodEnd: pdtpPrograms.periodEnd,
     appliesToAllWorksites: pdtpPrograms.appliesToAllWorksites,
     connectorKey: pdtpActivityExecutionConfigs.destinationConnectorKey,
+    accreditationMode: pdtpActivityExecutionConfigs.accreditationMode,
   }).from(pdtpActivities)
     .innerJoin(pdtpPrograms, eq(pdtpPrograms.id, pdtpActivities.programId))
     .leftJoin(pdtpActivityExecutionConfigs, eq(pdtpActivityExecutionConfigs.activityId, pdtpActivities.id))
@@ -206,8 +214,12 @@ async function loadContexts(client: Client, activityIds: readonly string[]): Pro
       : row.appliesToAllWorksites ? [...active] : []
     contexts.set(row.id, {
       activity: { id: row.id, programId: row.programId, n: row.n, status: row.status, title: row.title, catalogActivityId: row.catalogActivityId },
-      program: { id: row.programId, year: row.programYear, version: row.programVersion, status: row.programStatus, yearClosedAt: row.yearClosedAt },
+      program: {
+        id: row.programId, year: row.programYear, version: row.programVersion, status: row.programStatus,
+        yearClosedAt: row.yearClosedAt, periodStart: row.periodStart, periodEnd: row.periodEnd,
+      },
       connectorKey: row.connectorKey ?? null,
+      accreditationMode: row.accreditationMode ?? null,
       operatingWorksiteIds: operating,
       excludedWorksiteIds: new Set(exclusions.filter((item) => item.activityId === row.id).map((item) => item.worksiteId)),
       openLinks: openLinks
@@ -238,16 +250,25 @@ async function buildEvaluationCache(client: Client, requests: readonly Evaluatio
   ))
 
   const programIds = [...new Set([...contexts.values()].map((context) => context.program.id))]
-  const closures: ClosureRow[] = programIds.length === 0 ? [] : await client.select({
+  const closures = await loadClosedPeriods(client, programIds)
+  // Sólo se consulta la faena propia de lo que el actor puede ver: lo invisible no debe filtrarse por esta vía.
+  const visibleRefs = refs.filter((ref) => instruments.has(pdtpInstrumentKey(ref)))
+  const ownWorksites = await loadPdtpInstrumentOwnWorksites(visibleRefs, client)
+  return { contexts, instruments, ownWorksites, bindings, closures }
+}
+
+/** Meses con cierre vigente (`closed`) de los programas dados. */
+async function loadClosedPeriods(client: Client, programIds: readonly string[]): Promise<ClosureRow[]> {
+  if (programIds.length === 0) return []
+  return client.select({
     programId: pdtpPeriodClosures.programId,
     worksiteId: pdtpPeriodClosures.worksiteId,
     year: pdtpPeriodClosures.year,
     month: pdtpPeriodClosures.month,
   }).from(pdtpPeriodClosures).where(and(
-    inArray(pdtpPeriodClosures.programId, programIds),
+    inArray(pdtpPeriodClosures.programId, [...programIds]),
     eq(pdtpPeriodClosures.status, "closed"),
   ))
-  return { contexts, instruments, bindings, closures }
 }
 
 /* ── Evaluación (en memoria, sin escribir) ─────────────────────────────── */
@@ -307,15 +328,63 @@ function worksiteDenial(access: PdtpLinkAccess, worksiteId: string | null): stri
   return null
 }
 
-function periodClosedMessage(context: LinkContext, worksiteId: string | null, validFrom: string, closures: readonly ClosureRow[]): string | null {
-  const [year, month] = validFrom.split("-").map(Number) as [number, number]
-  const closed = closures.some((closure) =>
-    closure.programId === context.program.id
-    && closure.year === year
-    && closure.month === month
-    && (worksiteId === null || closure.worksiteId === worksiteId))
+/** Período del programa: el declarado o, si falta, el año calendario del programa. */
+function programPeriod(context: LinkContext): { start: string; end: string } {
+  return {
+    start: context.program.periodStart ?? `${context.program.year}-01-01`,
+    end: context.program.periodEnd ?? `${context.program.year}-12-31`,
+  }
+}
+
+/**
+ * Primer mes con cierre vigente entre `from` y `to` (ambos incluidos; si `to`
+ * es anterior, sólo el mes de `from`), para la faena o, sin faena, para
+ * cualquiera del programa.
+ */
+function firstClosedMonth(
+  context: LinkContext,
+  worksiteId: string | null,
+  from: string,
+  to: string,
+  closures: readonly ClosureRow[],
+): { year: number; month: number } | null {
+  const end = to < from ? from : to
+  const [endYear, endMonth] = end.split("-").map(Number) as [number, number]
+  let [year, month] = from.split("-").map(Number) as [number, number]
+  while (year < endYear || (year === endYear && month <= endMonth)) {
+    const closed = closures.some((closure) =>
+      closure.programId === context.program.id
+      && closure.year === year
+      && closure.month === month
+      && (worksiteId === null || closure.worksiteId === worksiteId))
+    if (closed) return { year, month }
+    month += 1
+    if (month > 12) { month = 1; year += 1 }
+  }
+  return null
+}
+
+function closedMonthSuffix(worksiteId: string | null): string {
+  return worksiteId ? " para esta faena" : ""
+}
+
+/** Mensaje si un vínculo que rige desde `validFrom` toca un mes cerrado entre esa fecha y hoy. */
+function linkPeriodClosedMessage(context: LinkContext, worksiteId: string | null, validFrom: string, today: string, closures: readonly ClosureRow[]): string | null {
+  const closed = firstClosedMonth(context, worksiteId, validFrom, today, closures)
   if (!closed) return null
-  return `El mes de ${pdtpMonthLabel(year, month)} está cerrado${worksiteId ? " para esta faena" : ""}: un vínculo no puede empezar a regir en un período cerrado. Elige una fecha de un mes abierto o reábrelo con un motivo.`
+  return `El mes de ${pdtpMonthLabel(closed.year, closed.month)} está cerrado${closedMonthSuffix(worksiteId)}: un vínculo que rige desde el ${formatDate(validFrom)} cambiaría cómo se cuenta un período cerrado. Elige una fecha posterior a ese cierre o reábrelo con un motivo.`
+}
+
+/** Mensaje si cerrar un vínculo con `validUntil` cae dentro de un mes cerrado del alcance del vínculo. */
+function unlinkPeriodClosedMessage(context: LinkContext, worksiteId: string | null, validUntil: string, closures: readonly ClosureRow[]): string | null {
+  const closed = firstClosedMonth(context, worksiteId, validUntil, validUntil, closures)
+  if (!closed) return null
+  return `El mes de ${pdtpMonthLabel(closed.year, closed.month)} está cerrado${closedMonthSuffix(worksiteId)}: desvincular desde el ${formatDate(validUntil)} cambiaría cómo se cuenta un período cerrado. Reábrelo con un motivo y vuelve a intentar.`
+}
+
+const MODE_REASONS: Record<string, string> = {
+  manual: "Esta actividad se acredita con una constancia: cambia su forma de acreditar para vincular un instrumento.",
+  native_event: "Esta actividad se acredita con un evento del sistema: cambia su forma de acreditar para vincular un instrumento.",
 }
 
 function evaluateLink(cache: EvaluationCache, request: EvaluationRequest, actor: PdtpLinkActor, today: string): Evaluation {
@@ -324,9 +393,15 @@ function evaluateLink(cache: EvaluationCache, request: EvaluationRequest, actor:
     return { outcome: "not_found", message: NOT_VISIBLE, context: null }
   }
   const connector = getPdtpExecutionConnector(context.connectorKey)
-  const worksiteId = request.worksiteId ?? null
+  // Un plan de emergencia es de una sola faena: sin faena elegida, el vínculo es de la faena del plan.
+  const ownWorksite = cache.ownWorksites.get(pdtpInstrumentKey(request.instrument)) ?? null
+  const worksiteId = request.worksiteId ?? ownWorksite
 
-  const denial = manageDenial(actor.access, connector) ?? worksiteDenial(actor.access, worksiteId)
+  // «Todas las faenas» sin alcance global se rechaza, salvo que el instrumento ni siquiera sea visible para quien
+  // lo pide (un plan de otra faena): ahí corresponde «no encontrado», no un reclamo por una faena que no eligió.
+  const instrumentVisible = cache.instruments.has(pdtpInstrumentKey(request.instrument))
+  const denial = manageDenial(actor.access, connector)
+    ?? (worksiteId === null && !instrumentVisible ? null : worksiteDenial(actor.access, worksiteId))
   if (denial) return { outcome: "forbidden", message: denial, context }
 
   if (context.activity.status !== "active") {
@@ -335,6 +410,8 @@ function evaluateLink(cache: EvaluationCache, request: EvaluationRequest, actor:
   if (BLOCKED_PROGRAM_STATUSES.has(context.program.status) || context.program.yearClosedAt) {
     return { outcome: "incompatible", message: "Este programa ya no admite cambios en sus vinculaciones.", context }
   }
+  const modeReason = context.accreditationMode ? MODE_REASONS[context.accreditationMode] : undefined
+  if (modeReason) return { outcome: "incompatible", message: modeReason, context }
   if (!connector) return { outcome: "incompatible", message: NO_DESTINATION, context }
 
   const kind = connector.instrumentKinds.find((item) => item.sourceType === request.instrument.sourceType && item.eventType === request.instrument.eventType)
@@ -352,6 +429,15 @@ function evaluateLink(cache: EvaluationCache, request: EvaluationRequest, actor:
   const catalogActivityId = context.activity.catalogActivityId
   if (!catalogActivityId) {
     return { outcome: "incompatible", message: "Esta actividad no viene del catálogo del programa, así que no se le puede vincular un instrumento.", context }
+  }
+
+  if (ownWorksite !== null && worksiteId !== ownWorksite) {
+    const planWorksite = cache.instruments.get(pdtpInstrumentKey(request.instrument))?.worksiteNames?.[0]
+    return {
+      outcome: "incompatible",
+      message: `Un plan de emergencia pertenece a una sola faena${planWorksite ? ` (${planWorksite})` : ""}: sólo puede vincularse a esa faena.`,
+      context,
+    }
   }
 
   if (worksiteId !== null) {
@@ -391,9 +477,21 @@ function evaluateLink(cache: EvaluationCache, request: EvaluationRequest, actor:
   const instrument = cache.instruments.get(pdtpInstrumentKey(request.instrument))
   if (!instrument) return { outcome: "not_found", message: "El instrumento ya no existe.", context }
 
-  const validFrom = request.validFrom?.trim() || today
-  if (!isRealDate(validFrom)) return { outcome: "incompatible", message: "La fecha desde la que rige el vínculo no es válida.", context }
-  const closed = periodClosedMessage(context, worksiteId, validFrom, cache.closures)
+  const period = programPeriod(context)
+  const requested = request.validFrom?.trim() || null
+  if (requested !== null && !isRealDate(requested)) {
+    return { outcome: "incompatible", message: "La fecha desde la que rige el vínculo no es válida.", context }
+  }
+  const periodText = `${formatDate(period.start)} al ${formatDate(period.end)}`
+  if (requested !== null && (requested < period.start || requested > period.end)) {
+    return { outcome: "incompatible", message: `La fecha desde la que rige el vínculo debe estar dentro del período del programa (${periodText}).`, context }
+  }
+  // Sin fecha: hoy; si el programa todavía no empieza, desde su inicio.
+  const validFrom = requested ?? (today < period.start ? period.start : today)
+  if (validFrom > period.end) {
+    return { outcome: "incompatible", message: `El período de este programa ya terminó (${periodText}): indica una fecha dentro de él.`, context }
+  }
+  const closed = linkPeriodClosedMessage(context, worksiteId, validFrom, today, cache.closures)
   if (closed) return { outcome: "incompatible", message: closed, context }
 
   return {
@@ -560,6 +658,11 @@ async function readLink(client: Client, linkId: string): Promise<StoredLink | nu
   return row ?? null
 }
 
+/** Fecha de cierre (`validUntil`, exclusiva): hoy, y nunca antes del inicio del vínculo. */
+function closingDate(link: Pick<StoredLink, "validFrom">, today: string): string {
+  return link.validFrom > today ? link.validFrom : today
+}
+
 /** Cierra un vínculo con `validUntil = hoy` (exclusivo); nunca antes de su inicio. */
 async function closeLink(
   tx: Tx,
@@ -569,7 +672,7 @@ async function closeLink(
   reason: string,
   today: string,
 ): Promise<string> {
-  const validUntil = link.validFrom > today ? link.validFrom : today
+  const validUntil = closingDate(link, today)
   const now = new Date().toISOString()
   await tx.update(pdtpActivityInstrumentLinks).set({
     validUntil,
@@ -657,9 +760,17 @@ export async function unlinkPdtpInstrumentInTransaction(
   const fingerprint = fingerprintOfContext(context)
   // Ya cerrado: repetir la petición no cambia nada.
   if (link.validUntil !== null) return { linkId: link.id, changed: false, fingerprint }
+  // La historia de un programa cerrado o archivado no se reescribe: ni siquiera cerrando un vínculo.
+  if (context.program.status === "archived" || context.program.status === "closed" || context.program.yearClosedAt) {
+    throw new PdtpLinkValidationError(`Este programa está ${context.program.status === "archived" ? "archivado" : "cerrado"}: su historia no se reescribe, así que sus vínculos ya no se pueden cambiar.`)
+  }
   if (input.expectedFingerprint && input.expectedFingerprint !== fingerprint) throw new PdtpLinkConflictError()
 
-  await closeLink(tx, link, context, actor, reason, todayInChile())
+  const today = todayInChile()
+  const closedMessage = unlinkPeriodClosedMessage(context, link.worksiteId, closingDate(link, today), await loadClosedPeriods(tx, [context.program.id]))
+  if (closedMessage) throw new PdtpLinkValidationError(closedMessage)
+
+  await closeLink(tx, link, context, actor, reason, today)
   return { linkId: link.id, changed: true, fingerprint: await currentFingerprint(tx, link.activityId) }
 }
 
@@ -695,6 +806,8 @@ export async function replacePdtpInstrumentLink(input: PdtpReplaceInstrumentLink
     const cache = await buildEvaluationCache(tx, [request], actor.access)
     const evaluation = evaluateLink(cache, request, actor, today)
     if (evaluation.outcome !== "ready" && evaluation.outcome !== "already_linked") throwForEvaluation(evaluation)
+    const closedMessage = unlinkPeriodClosedMessage(context, link.worksiteId, closingDate(link, today), cache.closures)
+    if (closedMessage) throw new PdtpLinkValidationError(closedMessage)
 
     await closeLink(tx, link, cache.contexts.get(link.activityId)!, actor, reason, today)
     const linkId = evaluation.outcome === "already_linked"
@@ -905,9 +1018,11 @@ const DEFAULT_SEARCH_PAGE_SIZE = 20
 const MAX_SEARCH_PAGE_SIZE = 50
 
 function incompatibility(
-  row: { connectorKey: string | null; catalogActivityId: string | null },
+  row: { connectorKey: string | null; catalogActivityId: string | null; accreditationMode: string | null },
   ref: PdtpInstrumentRef,
 ): string | null {
+  const modeReason = row.accreditationMode ? MODE_REASONS[row.accreditationMode] : undefined
+  if (modeReason) return modeReason
   const connector = getPdtpExecutionConnector(row.connectorKey)
   if (!connector) return NO_DESTINATION_SHORT
   if (!row.catalogActivityId) return "No viene del catálogo del programa."
@@ -951,7 +1066,10 @@ export async function searchPdtpActivitiesForInstrument(
     .filter((connector) => connector.instrumentKinds.some((kind) => kind.sourceType === input.instrument.sourceType && kind.eventType === input.instrument.eventType))
     .map((connector) => connector.key)
   const compatibleRank = compatibleKeys.length > 0
-    ? sql`CASE WHEN ${pdtpActivities.catalogActivityId} IS NOT NULL AND ${pdtpActivityExecutionConfigs.destinationConnectorKey} IN (${sql.join(compatibleKeys.map((key) => sql`${key}`), sql`, `)}) THEN 0 ELSE 1 END`
+    ? sql`CASE WHEN ${pdtpActivities.catalogActivityId} IS NOT NULL
+      AND ${pdtpActivityExecutionConfigs.destinationConnectorKey} IN (${sql.join(compatibleKeys.map((key) => sql`${key}`), sql`, `)})
+      AND (${pdtpActivityExecutionConfigs.accreditationMode} IS NULL OR ${pdtpActivityExecutionConfigs.accreditationMode} = 'instrument')
+      THEN 0 ELSE 1 END`
     : sql`1`
   const pendingRank = sql`CASE WHEN ${pdtpActivityExecutionConfigs.accreditationMode} = 'instrument' AND NOT EXISTS (
     SELECT 1 FROM ${pdtpActivityInstrumentLinks} pl WHERE pl.activity_id = ${pdtpActivities.id} AND pl.valid_until IS NULL
@@ -981,6 +1099,7 @@ export async function searchPdtpActivitiesForInstrument(
     programVersion: pdtpPrograms.version,
     programStatus: pdtpPrograms.status,
     connectorKey: pdtpActivityExecutionConfigs.destinationConnectorKey,
+    accreditationMode: pdtpActivityExecutionConfigs.accreditationMode,
   }).from(pdtpActivities)
     .innerJoin(pdtpPrograms, eq(pdtpPrograms.id, pdtpActivities.programId))
     .leftJoin(pdtpActivityExecutionConfigs, eq(pdtpActivityExecutionConfigs.activityId, pdtpActivities.id))
@@ -1116,6 +1235,10 @@ export async function copyPdtpInstrumentLinksTx(tx: Tx, input: {
     if (!targetId || !target) {
       skipped.push({ activityN: link.activityN, reason: "La actividad no se incluyó en el programa nuevo." })
       continue
+    }
+    // Una actividad que se acredita con constancia o con un evento del sistema no admite vínculos a instrumentos.
+    if (target.accreditationMode && MODE_REASONS[target.accreditationMode]) {
+      skipped.push({ activityN: link.activityN, reason: "La actividad del programa nuevo se acredita sin instrumento." }); continue
     }
     if (input.mode === "annual_copy") {
       if (!link.bindingActive) { skipped.push({ activityN: link.activityN, reason: "La compatibilidad del instrumento ya no está activa." }); continue }

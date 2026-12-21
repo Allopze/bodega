@@ -387,6 +387,19 @@ export async function summarizePdtpLinkRows(
   return summaries
 }
 
+/** Un instrumento que quien consulta no puede ver: conserva lo que el estado necesita (clase, vigencia) y nada que lo identifique. */
+function redactPdtpInstrumentSummary(summary: PdtpInstrumentSummary): PdtpInstrumentSummary {
+  return {
+    ...summary,
+    code: null,
+    name: "Instrumento de otra faena",
+    versionLabel: null,
+    worksiteNames: null,
+    activeLinkCount: 0,
+    href: null,
+  }
+}
+
 /* ── Cargadores en lote ────────────────────────────────────────────────── */
 
 export type PdtpLinkOverviewOptions = {
@@ -543,17 +556,21 @@ export async function loadPdtpActivityLinkOverviews(
     loadNextDueByActivity(client, ids, scope),
   ])
 
-  // Los instrumentos de TODOS los vínculos abiertos, para derivar el estado aunque la faena no sea visible.
-  const describedAll = await describePdtpInstruments(
-    allLinkRows.map((row) => ({ sourceType: row.sourceType, sourceId: row.sourceId, eventType: row.eventType as PdtpBindingEventType })),
-    access,
-    client,
-  )
+  // El estado se deriva con el dato real de TODOS los vínculos abiertos, aunque el instrumento sea de una
+  // faena que quien consulta no ve (un plan de otra faena no es «un instrumento que ya no existe»).
+  // Lo que se muestra (vínculos, textos de estado) pasa por el alcance: lo invisible se redacta.
+  const linkRefs = allLinkRows.map((row) => ({ sourceType: row.sourceType, sourceId: row.sourceId, eventType: row.eventType as PdtpBindingEventType }))
+  const describedAll = await describePdtpInstruments(linkRefs, access, client, { ignoreScope: true })
+  const describedVisible = scope === "all" ? describedAll : await describePdtpInstruments(linkRefs, access, client)
+  const describedForState = new Map<string, PdtpInstrumentSummary>()
+  for (const [key, summary] of describedAll) {
+    describedForState.set(key, describedVisible.has(key) ? summary : redactPdtpInstrumentSummary(summary))
+  }
   const visibleLinkRows = await loadPdtpLinkRows(client, {
     where: inArray(pdtpActivityInstrumentLinks.activityId, ids),
     scope,
   })
-  const visibleSummaries = await summarizePdtpLinkRows(client, visibleLinkRows, access, describedAll)
+  const visibleSummaries = await summarizePdtpLinkRows(client, visibleLinkRows, access, describedVisible)
   const summariesByActivity = new Map<string, PdtpActivityLinkSummary[]>()
   for (const summary of visibleSummaries) {
     summariesByActivity.set(summary.activityId, [...(summariesByActivity.get(summary.activityId) ?? []), summary])
@@ -606,7 +623,7 @@ export async function loadPdtpActivityLinkOverviews(
           bindingActive: row.bindingActive,
           bindingCatalogActivityId: row.bindingCatalogActivityId,
           instrument,
-          summary: describedAll.get(pdtpInstrumentKey(instrument)) ?? null,
+          summary: describedForState.get(pdtpInstrumentKey(instrument)) ?? null,
         }
       }),
     })

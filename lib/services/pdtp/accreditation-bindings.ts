@@ -122,6 +122,17 @@ export async function resolvePdtpAccreditationTarget(input: {
   }
 }
 
+/**
+ * Bloqueo por instrumento y evento, retenido hasta el final de la transacción.
+ * Lo toman tanto quien reemplaza el conjunto de catálogo como quien crea o
+ * reutiliza la compatibilidad de un vínculo: así un selector de catálogo no
+ * desactiva un binding que un vínculo concurrente está reutilizando (ni al
+ * revés), y dos primeros vínculos no materializan dos veces los números.
+ */
+async function lockInstrumentBindings(client: Client, instrument: PdtpInstrumentRef): Promise<void> {
+  await client.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`pdtp-binding:${pdtpInstrumentKey(instrument)}`}))`)
+}
+
 async function assertCatalogSelectionAllowed(
   input: { sourceType: string; sourceId: string; eventType: PdtpBindingEventType },
   ids: string[],
@@ -158,7 +169,11 @@ export async function replacePdtpAccreditationBindings(input: {
   eventType: PdtpBindingEventType
   catalogActivityIds: string[]
   updatedByUserId?: string
-}, client: Client = db) {
+}, client: Client = db): Promise<string[]> {
+  // El bloqueo es de transacción: sin una abierta no retendría nada. Quien llama dentro de la suya (lo normal)
+  // conserva su transacción; si llega sin ella, se abre aquí.
+  if (client === db) return db.transaction((tx) => replacePdtpAccreditationBindings(input, tx))
+  await lockInstrumentBindings(client, input)
   const ids = [...new Set(input.catalogActivityIds.map((id) => id.trim()).filter(Boolean))]
   await assertCatalogSelectionAllowed(input, ids, client)
 
@@ -308,8 +323,8 @@ export async function ensurePdtpCompatibilityBindingTx(tx: Tx, input: {
   actorUserId: string
 }): Promise<string> {
   const { instrument, catalogActivityId, actorUserId } = input
-  // Dos primeros vínculos simultáneos del mismo instrumento no deben materializar dos veces.
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`pdtp-binding:${pdtpInstrumentKey(instrument)}`}))`)
+  // Mismo bloqueo que `replacePdtpAccreditationBindings`: ver `lockInstrumentBindings`.
+  await lockInstrumentBindings(tx, instrument)
 
   const read = () => tx.select({
     id: pdtpAccreditationBindings.id,

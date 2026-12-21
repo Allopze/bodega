@@ -154,6 +154,14 @@ export type AccreditationResult = {
    * acredita.
    */
   skippedSubjectRule?: Array<{ activityId: string; activityN: number; reason: "subject_required" | "subject_not_applicable" }>
+  /**
+   * Actividades con un vínculo vigente que el motor ignoró porque su modo de
+   * acreditación no acepta instrumentos (`manual`, `native_event`): sólo el modo
+   * `instrument` y las actividades históricas (sin modo) aceptan vínculos. Un
+   * cambio de modo posterior a vincular puede dejar un vínculo abierto que ya no
+   * debe contar.
+   */
+  skippedLinkIgnored?: Array<{ activityId: string; activityN: number; mode: string }>
 }
 
 export type AccreditationInput = {
@@ -266,6 +274,27 @@ function yearOfOccurrence(occurredAt: string): number {
       .map((p) => [p.type, Number(p.value)]),
   )
   return parts.year!
+}
+
+/**
+ * La celda (año, mes, semana) con la que el motor resuelve la versión del
+ * programa dueña de un hecho: la planificada si el conector la trae; si no, la
+ * semana en que ocurrió; y si el año planificado no es el real, el borde del año
+ * planificado más cercano al hecho. Es la misma regla que usa
+ * `resolvePdtpActiveProgramForEvent`; la comparte con quien necesite saber qué
+ * versión recibiría un hecho (la reconciliación de vínculos) sin reimplementarla.
+ */
+export function pdtpFactPeriod(input: {
+  occurredAt: string
+  plannedPeriod?: { year: number; month: number; week: number } | null
+  plannedYear?: number | null
+}): { year: number; month: number; week: number } {
+  const actualYear = yearOfOccurrence(input.occurredAt)
+  const year = input.plannedPeriod?.year ?? input.plannedYear ?? actualYear
+  if (input.plannedPeriod) return { year, month: input.plannedPeriod.month, week: input.plannedPeriod.week }
+  if (year !== actualYear) return year < actualYear ? { year, month: 12, week: 4 } : { year, month: 1, week: 1 }
+  const slot = periodSlot(input.occurredAt)
+  return { year, month: slot.month, week: slot.week }
 }
 
 const CIVIL_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
@@ -434,9 +463,7 @@ async function resolvePdtpActiveProgramForEvent(
    */
   // Un año planificado distinto del real (anual sin celda, hecho fuera de su
   // año): el período dueño es el borde del año planificado más cercano al hecho.
-  const ownerPeriod = !input.plannedPeriod && occurredYear !== actualOccurredYear
-    ? (occurredYear < actualOccurredYear ? { year: occurredYear, month: 12, week: 4 } : { year: occurredYear, month: 1, week: 1 })
-    : { year: occurredYear, month: slot.month, week: slot.week }
+  const ownerPeriod = pdtpFactPeriod(input)
   const owner = resolvePdtpVersionOwningPeriod(sameYear, ownerPeriod)
   const effectiveForDate = owner ? [owner] : []
   // El corte temporal fija una sola versión: la última que ya estaba vigente
@@ -810,7 +837,10 @@ async function accreditPdtpFromEventInTransaction(
   // `onlyActivityIds` acota lo que se acredita, no lo que se «encontró»: los
   // números y el catálogo no encontrados se siguen informando sobre el total.
   const catalogRows = onlyActivityIds ? catalogRowsResolved.filter((row) => onlyActivityIds.has(row.id)) : catalogRowsResolved
-  const linkRows = onlyActivityIds ? linkRowsResolved.filter((row) => onlyActivityIds.has(row.id)) : linkRowsResolved
+  const linkRowsInScope = onlyActivityIds ? linkRowsResolved.filter((row) => onlyActivityIds.has(row.id)) : linkRowsResolved
+  // Sólo el modo `instrument` y las actividades históricas (sin modo) aceptan vínculos.
+  const linkRows = linkRowsInScope.filter((row) => row.accreditationMode === null || row.accreditationMode === "instrument")
+  const linkRowsIgnored = linkRowsInScope.filter((row) => row.accreditationMode !== null && row.accreditationMode !== "instrument")
 
   type CandidateActivity = {
     id: string
@@ -857,12 +887,16 @@ async function accreditPdtpFromEventInTransaction(
     })
   }
   // Diagnóstico que acompaña a todos los resultados de esta resolución.
-  const diagnostics: Pick<AccreditationResult, "skippedNotLinked" | "noLinkForBindings" | "skippedSubjectRule"> = {}
+  const diagnostics: Pick<AccreditationResult, "skippedNotLinked" | "noLinkForBindings" | "skippedSubjectRule" | "skippedLinkIgnored"> = {}
   const skippedNotLinked = [...instrumentModeReachedByCatalog.values()].filter((entry) => !candidates.has(entry.activityId))
   if (skippedNotLinked.length > 0) diagnostics.skippedNotLinked = skippedNotLinked
   // Sólo cuando nada resolvió una actividad: si el catálogo la acreditó, que el
   // instrumento no tuviera vínculo no explica nada.
   if (instrumentBindingIds.length > 0 && linkRows.length === 0 && candidates.size === 0) diagnostics.noLinkForBindings = instrumentBindingIds
+  const skippedLinkIgnored = [...new Map(linkRowsIgnored.filter((row) => !candidates.has(row.id)).map((row) => [
+    row.id, { activityId: row.id, activityN: row.n, mode: row.accreditationMode ?? "" },
+  ])).values()]
+  if (skippedLinkIgnored.length > 0) diagnostics.skippedLinkIgnored = skippedLinkIgnored
 
   const foundNs = new Set(catalogRowsResolved.map((a) => a.n))
   const skippedNotFound = activityNumbers.filter((n) => !foundNs.has(n))

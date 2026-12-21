@@ -88,10 +88,10 @@ async function seedCatalog(id: string, code: string) {
   }).onConflictDoNothing()
 }
 
-async function seedActivity(id: string, n: number, catalogId: string, instrumentMode: boolean) {
+async function seedActivity(id: string, n: number, catalogId: string, instrumentMode: boolean, programId = PROGRAM) {
   const now = nowIso()
   await inMemoryDb.insert(schema.pdtpActivities).values({
-    id, programId: PROGRAM, n, activity: `Actividad ${n}`, program: "Prevención PDTP",
+    id, programId, n, activity: `Actividad ${n}`, program: "Prevención PDTP",
     responsibleSlugs: ["prevencionista"], responsibleDisplay: "Prevencionista",
     scheduleMode: "scheduled", scheduleClassificationStatus: "confirmed", evidenceRequirement: "Registro verificable",
     sourceSheetRow: n, catalogActivityId: catalogId, catalogRevision: 1, createdAt: now, updatedAt: now,
@@ -111,10 +111,10 @@ async function seedBinding(id: string, sourceId: string, catalogActivityId: stri
 }
 
 let linkSeq = 0
-async function seedLink(input: { worksiteId?: string | null; validFrom?: string; validUntil?: string | null; bindingId?: string; activityId?: string } = {}) {
+async function seedLink(input: { worksiteId?: string | null; validFrom?: string; validUntil?: string | null; bindingId?: string; activityId?: string; programId?: string } = {}) {
   const id = `link-rec-${++linkSeq}`
   await inMemoryDb.insert(schema.pdtpActivityInstrumentLinks).values({
-    id, programId: PROGRAM, activityId: input.activityId ?? A_INSTR, bindingId: input.bindingId ?? B_LINKED,
+    id, programId: input.programId ?? PROGRAM, activityId: input.activityId ?? A_INSTR, bindingId: input.bindingId ?? B_LINKED,
     worksiteId: input.worksiteId ?? null, validFrom: input.validFrom ?? day("06-01"), validUntil: input.validUntil ?? null,
     origin: "manual", createdAt: nowIso(),
     ...(input.validUntil ? { endedAt: nowIso(), endReason: "Cierre de prueba" } : {}),
@@ -141,9 +141,10 @@ async function executions(activityId = A_INSTR) {
   return inMemoryDb.select().from(schema.pdtpExecutions).where(eq(schema.pdtpExecutions.activityId, activityId))
 }
 
-async function seedRun(id: string, worksiteId: string, executedAt: string, code = `INS-${id}`) {
+async function seedRun(id: string, worksiteId: string, executedAt: string, code = `INS-${id}`, reviewedAt: string | null = null) {
   await inMemoryDb.insert(schema.preventionInspectionRuns).values({
-    id, code, templateId: TEMPLATE, worksiteId, status: "completed", executedByUserId: USER_ID, executedAt, createdByUserId: USER_ID,
+    id, code, templateId: TEMPLATE, worksiteId, status: reviewedAt ? "reviewed" : "completed",
+    executedByUserId: USER_ID, executedAt, ...(reviewedAt ? { reviewedByUserId: USER_ID, reviewedAt } : {}), createdByUserId: USER_ID,
   })
 }
 
@@ -195,7 +196,7 @@ describe("hechos del libro rechazados por falta de vínculo", () => {
     const linkId = await seedLink()
 
     const preview = await previewPdtpLinkReconciliation({ linkId }, manager)
-    expect(preview.ledger.counts).toEqual({ eligible: 1, closed_period: 0, already_counted: 0, out_of_scope: 0 })
+    expect(preview.ledger.counts).toEqual({ eligible: 1, closed_period: 0, already_counted: 0, other_version: 0, out_of_scope: 0 })
     expect(preview.eligibleTotal).toBe(1)
     expect(preview.canApply).toBe(true)
     expect(preview.activityLabel).toMatch(/N°2/)
@@ -240,7 +241,7 @@ describe("hechos del libro rechazados por falta de vínculo", () => {
     const linkId = await seedLink()
 
     const preview = await previewPdtpLinkReconciliation({ linkId }, manager)
-    expect(preview.ledger.counts).toEqual({ eligible: 1, closed_period: 1, already_counted: 0, out_of_scope: 0 })
+    expect(preview.ledger.counts).toEqual({ eligible: 1, closed_period: 1, already_counted: 0, other_version: 0, out_of_scope: 0 })
     const closed = await ledger("run-cerrado")
     const result = await applyPdtpLinkReconciliation({
       linkId, eventIds: [closed.id, ...preview.ledger.eligibleEventIds], reason: "Reconciliar lo que corresponda del vínculo",
@@ -279,7 +280,7 @@ describe("hechos del libro rechazados por falta de vínculo", () => {
       idempotencyKey: `pdtp-accredit:${A_INSTR}:${WS_A}:inspeccion:run-contado`, evidenceStatus: "provided", createdAt: nowIso(), updatedAt: nowIso(),
     })
     const preview = await previewPdtpLinkReconciliation({ linkId }, manager)
-    expect(preview.ledger.counts).toEqual({ eligible: 0, closed_period: 0, already_counted: 1, out_of_scope: 0 })
+    expect(preview.ledger.counts).toEqual({ eligible: 0, closed_period: 0, already_counted: 1, other_version: 0, out_of_scope: 0 })
     const event = await ledger("run-contado")
     const result = await applyPdtpLinkReconciliation({ linkId, eventIds: [event.id], reason: "Intento sobre un hecho ya contado" }, manager)
     expect(result).toMatchObject({ applied: { ledger: 0, native: 0 }, alreadyCounted: 1, skipped: [] })
@@ -315,7 +316,7 @@ describe("hechos acreditados en otra actividad o con la fila del libro sin la co
     expect(event.resultJson).toMatchObject({ accredited: expect.arrayContaining([expect.objectContaining({ activityId: A_HIST }), expect.objectContaining({ activityId: A_INSTR })]) })
   })
 
-  it("un run con fila en el libro sin la compatibilidad se reprocesa y conserva sus números", async () => {
+  it("un run con fila en el libro sin la compatibilidad se cuenta con el motor y deja esa fila intacta", async () => {
     await seedRun("run-legado", WS_A, FACT_AT)
     // Cerrado cuando la plantilla sólo declaraba números heredados: el libro no conoce la compatibilidad.
     await recordPdtpFulfillmentEvent({
@@ -323,34 +324,145 @@ describe("hechos acreditados en otra actividad o con la fila del libro sin la co
       activityNumbers: [1], autoApproveByUserId: USER_ID,
     })
     expect(await executions(A_HIST)).toHaveLength(1)
+    const rowBefore = await ledger("run-legado")
     const linkId = await seedLink()
 
     const preview = await previewPdtpLinkReconciliation({ linkId }, manager)
-    expect(preview.ledger.counts.eligible).toBe(1)
-    expect(preview.native.counts.eligible).toBe(0)
-    const result = await applyPdtpLinkReconciliation({ linkId, eventIds: preview.ledger.eligibleEventIds, reason: "Plantilla vinculada después de ejecutarla" }, manager)
-    expect(result.applied.ledger).toBe(1)
+    expect(preview.ledger.counts.eligible).toBe(0)
+    expect(preview.native.counts.eligible).toBe(1)
+    const result = await applyPdtpLinkReconciliation({ linkId, nativeFactKeys: preview.native.eligibleFactKeys, reason: "Plantilla vinculada después de ejecutarla" }, manager)
+    expect(result.applied).toEqual({ ledger: 0, native: 1 })
     expect(await executions(A_INSTR)).toHaveLength(1)
     expect(await executions(A_HIST)).toHaveLength(1)
-    const event = await ledger("run-legado")
-    expect(event).toMatchObject({ status: "accredited", activityNumbers: [1], instrumentBindingIds: [B_LINKED] })
+    // La fila compartida del libro no se reescribe: ni su resultado, ni su fecha, ni sus compatibilidades.
+    expect(await ledger("run-legado")).toEqual(rowBefore)
+    // Repetir no duplica.
+    const again = await applyPdtpLinkReconciliation({ linkId, nativeFactKeys: ["run-legado"], reason: "Plantilla vinculada después de ejecutarla" }, manager)
+    expect(again.applied).toEqual({ ledger: 0, native: 0 })
+    expect(await executions(A_INSTR)).toHaveLength(1)
   })
 
-  it("lo que el motor no cuenta no deja la compatibilidad sumada", async () => {
+  it("lo que el motor no cuenta no deja nada escrito", async () => {
     await seedRun("run-legado", WS_A, FACT_AT)
     await recordPdtpFulfillmentEvent({
       sourceType: "inspeccion", sourceId: "run-legado", worksiteId: WS_A, occurredAt: FACT_AT, evidenceRef: "Inspección completada: run-legado", activityNumbers: [1],
     })
+    const rowBefore = await ledger("run-legado")
     const linkId = await seedLink()
     const preview = await previewPdtpLinkReconciliation({ linkId }, manager)
     // El vínculo se cerró entre la vista previa y la confirmación: el motor ya no lo cubre.
     await inMemoryDb.update(schema.pdtpActivityInstrumentLinks).set({ validUntil: day("06-05"), endedAt: nowIso(), endReason: "Cierre de prueba" })
       .where(eq(schema.pdtpActivityInstrumentLinks.id, linkId))
-    const result = await applyPdtpLinkReconciliation({ linkId, eventIds: preview.ledger.eligibleEventIds, reason: "Confirmación tras un cambio del vínculo" }, manager)
+    const result = await applyPdtpLinkReconciliation({ linkId, nativeFactKeys: preview.native.eligibleFactKeys, reason: "Confirmación tras un cambio del vínculo" }, manager)
     expect(result.applied).toEqual({ ledger: 0, native: 0 })
     expect(result.skipped).toHaveLength(1)
-    expect((await ledger("run-legado")).instrumentBindingIds).toEqual([])
+    expect(await ledger("run-legado")).toEqual(rowBefore)
     expect(await executions(A_INSTR)).toHaveLength(0)
+  })
+})
+
+describe("inspecciones: ejecutar y revisar comparten fila en el libro", () => {
+  const C_REV = "cat-rec-review"
+  const A_REV = `${PROGRAM}-a-003`
+  const B_REVIEW = "binding-rec-review"
+
+  beforeEach(async () => {
+    await seedActivity(A_HIST, 1, C_HIST, false)
+    await seedCatalog(C_REV, "PDT-REC-REVIEW")
+    await seedActivity(A_REV, 3, C_REV, true)
+    const now = nowIso()
+    await inMemoryDb.insert(schema.pdtpAccreditationBindings).values({
+      id: B_REVIEW, sourceType: "inspeccion", sourceId: TEMPLATE, eventType: "review", catalogActivityId: C_REV,
+      isActive: true, applicationScope: "linked", createdAt: now, updatedAt: now,
+    })
+  })
+
+  it("un vínculo de ejecución cuenta el run con su fecha de ejecución, no con la de la revisión", async () => {
+    // Ejecutado el 30-03 y revisado el 02-04; la revisión (la última escritura) dejó la fila compartida en el libro.
+    await seedRun("run-30-03", WS_A, `${YEAR}-03-30T15:00:00.000Z`, "INS-0330", `${YEAR}-04-02T15:00:00.000Z`)
+    await recordPdtpFulfillmentEvent({
+      sourceType: "inspeccion", sourceId: "run-30-03", worksiteId: WS_A, occurredAt: `${YEAR}-04-02T15:00:00.000Z`,
+      evidenceRef: "Inspección completada: run-30-03", activityNumbers: [1], autoApproveByUserId: USER_ID,
+    })
+    const rowBefore = await ledger("run-30-03")
+    // Rige hasta el 01-04 (exclusivo): la fecha de la revisión queda fuera; la de ejecución, dentro.
+    const linkId = await seedLink({ validFrom: day("03-15"), validUntil: day("04-01") })
+
+    const preview = await previewPdtpLinkReconciliation({ linkId }, manager)
+    expect(preview.ledger.counts.eligible).toBe(0)
+    expect(preview.native.counts.eligible).toBe(1)
+    expect(preview.native.sample).toEqual([expect.objectContaining({ occurredOn: day("03-30"), origin: "Inspección INS-0330" })])
+
+    await applyPdtpLinkReconciliation({ linkId, nativeFactKeys: ["run-30-03"], reason: "Ejecución anterior al vínculo de la plantilla" }, manager)
+    const [execution] = await executions(A_INSTR)
+    // Cuenta en el mes de la ejecución (marzo), con la fecha de ejecución.
+    expect(execution).toMatchObject({ year: YEAR, month: 3, sourceId: "run-30-03", status: "approved" })
+    expect(execution?.executedAt).toContain(`${YEAR}-03-30`)
+    // La fila compartida (la de la revisión) queda tal cual.
+    expect(await ledger("run-30-03")).toEqual(rowBefore)
+    expect(await executions(A_REV)).toHaveLength(0)
+  })
+
+  it("un vínculo de revisión cuenta el run con la fecha de revisión", async () => {
+    await seedRun("run-30-03", WS_A, `${YEAR}-03-30T15:00:00.000Z`, "INS-0330", `${YEAR}-04-02T15:00:00.000Z`)
+    await recordPdtpFulfillmentEvent({
+      sourceType: "inspeccion", sourceId: "run-30-03", worksiteId: WS_A, occurredAt: `${YEAR}-03-30T15:00:00.000Z`,
+      evidenceRef: "Inspección completada: run-30-03", activityNumbers: [1], autoApproveByUserId: USER_ID,
+    })
+    const linkId = await seedLink({ activityId: A_REV, bindingId: B_REVIEW, validFrom: day("04-01") })
+
+    const preview = await previewPdtpLinkReconciliation({ linkId }, manager)
+    expect(preview.native.sample).toEqual([expect.objectContaining({ occurredOn: day("04-02") })])
+    await applyPdtpLinkReconciliation({ linkId, nativeFactKeys: ["run-30-03"], reason: "Revisión anterior al vínculo de la plantilla" }, manager)
+    expect((await executions(A_REV))[0]).toMatchObject({ month: 4, sourceId: "run-30-03" })
+  })
+})
+
+describe("versiones del programa", () => {
+  const PROGRAM_V2 = `pdtp-rec-${YEAR}-v2`
+  const A_INSTR_V2 = `${PROGRAM_V2}-a-002`
+
+  it("un hecho de la ventana de v2 no es elegible para el vínculo de v1 (la revisión copia el vínculo con la misma compatibilidad)", async () => {
+    const now = nowIso()
+    // v2 se activa el 1 de julio y reemplaza a v1, que queda dueña sólo de lo anterior.
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "closed" }).where(eq(schema.pdtpPrograms.id, PROGRAM))
+    await inMemoryDb.insert(schema.pdtpPrograms).values({
+      id: PROGRAM_V2, version: 2, year: YEAR, title: `PDTP ${YEAR} v2`, status: "active", appliesToAllWorksites: true,
+      elaboratedByName: "Prevencionista", elaboratedByTitle: "Experto en Prevención", creationMode: "blank",
+      complianceTarget: 0.9, pesoEjecucion: 0.5, pesoVerificacion: 0.3, pesoCierre: 0.2,
+      activatedAt: `${YEAR}-07-01T12:00:00.000Z`, createdAt: now, updatedAt: now,
+    })
+    await seedActivity(A_INSTR_V2, 2, C_INSTR, true, PROGRAM_V2)
+
+    // Un hecho de junio (ventana de v1), anterior a todo vínculo.
+    await recordRejectedFact("run-junio")
+    // La revisión copió el vínculo a v2 y un hecho de julio (ventana de v2) ya cuenta en su actividad.
+    const linkV1 = await seedLink()
+    const linkV2 = await seedLink({ programId: PROGRAM_V2, activityId: A_INSTR_V2, validFrom: day("07-01") })
+    const july = await recordPdtpFulfillmentEvent({
+      sourceType: "inspeccion", sourceId: "run-julio", worksiteId: WS_A, occurredAt: `${YEAR}-07-10T15:00:00.000Z`,
+      evidenceRef: "Inspección completada: run-julio", instrumentBindingIds: [B_LINKED], autoApproveByUserId: USER_ID,
+    })
+    expect(july?.resolvedProgramId).toBe(PROGRAM_V2)
+    expect(july?.accredited).toEqual([expect.objectContaining({ activityId: A_INSTR_V2 })])
+
+    const preview = await previewPdtpLinkReconciliation({ linkId: linkV1 }, manager)
+    expect(preview.ledger.counts).toEqual({ eligible: 1, closed_period: 0, already_counted: 0, other_version: 1, out_of_scope: 0 })
+    expect(preview.ledger.sample.map((row) => [row.occurredOn, row.status])).toEqual([[day("06-20"), "eligible"], [day("07-10"), "other_version"]])
+    expect(preview.eligibleTotal).toBe(1)
+
+    // Aplicar todo: sólo cuenta el de su ventana; el otro se omite con su motivo.
+    const julyEvent = await ledger("run-julio")
+    const result = await applyPdtpLinkReconciliation({
+      linkId: linkV1, eventIds: [julyEvent.id, ...preview.ledger.eligibleEventIds], reason: "Reconciliar lo que corresponda a la versión 1",
+    }, manager)
+    expect(result.applied.ledger).toBe(1)
+    expect(result.skipped).toEqual([expect.objectContaining({ key: julyEvent.id, reason: expect.stringMatching(/otra versión/i) })])
+    expect((await executions(A_INSTR)).map((row) => row.sourceId)).toEqual(["run-junio"])
+    expect((await executions(A_INSTR_V2)).map((row) => row.sourceId)).toEqual(["run-julio"])
+
+    // Para el vínculo de v2 no queda nada que reconciliar.
+    expect((await previewPdtpLinkReconciliation({ linkId: linkV2 }, manager)).eligibleTotal).toBe(0)
   })
 })
 
@@ -380,7 +492,7 @@ describe("permisos y alcance", () => {
     const scoped = { ...manager, access: { ...manager.access, scope: [WS_A] } }
 
     const preview = await previewPdtpLinkReconciliation({ linkId }, scoped)
-    expect(preview.ledger.counts).toEqual({ eligible: 1, closed_period: 0, already_counted: 0, out_of_scope: 1 })
+    expect(preview.ledger.counts).toEqual({ eligible: 1, closed_period: 0, already_counted: 0, other_version: 0, out_of_scope: 1 })
     expect(preview.ledger.sample).toHaveLength(1)
     expect(preview.ledger.sample[0]?.worksiteName).toBe("Faena A")
     expect(JSON.stringify(preview)).not.toContain("Faena B")
@@ -404,7 +516,7 @@ describe("hechos nativos que nunca entraron al libro", () => {
     const linkId = await seedLink({ worksiteId: WS_A })
 
     const preview = await previewPdtpLinkReconciliation({ linkId }, manager)
-    expect(preview.native).toMatchObject({ available: true, counts: { eligible: 1, closed_period: 0, already_counted: 0, out_of_scope: 0 }, eligibleFactKeys: ["run-nativo"] })
+    expect(preview.native).toMatchObject({ available: true, counts: { eligible: 1, closed_period: 0, already_counted: 0, other_version: 0, out_of_scope: 0 }, eligibleFactKeys: ["run-nativo"] })
     expect(preview.native.sample).toEqual([expect.objectContaining({ kind: "native", origin: "Inspección INS-0042", occurredOn: day("06-20"), worksiteName: "Faena A" })])
     expect(await inMemoryDb.select().from(schema.pdtpFulfillmentEvents)).toHaveLength(0)
 
@@ -432,7 +544,7 @@ describe("hechos nativos que nunca entraron al libro", () => {
     })
     const linkId = await seedLink()
     const preview = await previewPdtpLinkReconciliation({ linkId }, manager)
-    expect(preview.native.counts).toEqual({ eligible: 0, closed_period: 1, already_counted: 0, out_of_scope: 0 })
+    expect(preview.native.counts).toEqual({ eligible: 0, closed_period: 1, already_counted: 0, other_version: 0, out_of_scope: 0 })
     const result = await applyPdtpLinkReconciliation({ linkId, nativeFactKeys: ["run-cerrado"], reason: "Intento sobre un mes cerrado del programa" }, manager)
     expect(result.applied.native).toBe(0)
     expect(result.skipped[0]).toMatchObject({ kind: "native", reason: expect.stringMatching(/cerrado/) })
