@@ -20,7 +20,7 @@ const service = vi.hoisted(() => ({
   searchPdtpActivitiesForInstrument: vi.fn(),
   unlinkPdtpInstrument: vi.fn(),
 }))
-const catalog = vi.hoisted(() => ({ searchPdtpInstruments: vi.fn() }))
+const catalog = vi.hoisted(() => ({ searchPdtpInstruments: vi.fn(), describePdtpInstrument: vi.fn() }))
 const overviewLoader = vi.hoisted(() => vi.fn())
 
 vi.mock("@/lib/auth/can", () => ({ guardPermission }))
@@ -29,6 +29,7 @@ vi.mock("@/lib/services/pdtp/instrument-links", () => service)
 vi.mock("@/lib/services/pdtp/instrument-catalog", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/services/pdtp/instrument-catalog")>()),
   searchPdtpInstruments: catalog.searchPdtpInstruments,
+  describePdtpInstrument: catalog.describePdtpInstrument,
 }))
 vi.mock("@/lib/services/pdtp/link-state", () => ({ loadPdtpActivityLinkOverview: overviewLoader }))
 vi.mock("@/db", () => ({ db: {} }))
@@ -174,9 +175,13 @@ describe("consultas", () => {
 
   it("los vínculos del instrumento dicen si quien consulta puede administrarlos y a quién pedírselo", async () => {
     service.listPdtpLinksForInstrument.mockResolvedValue({ links: [], catalogBindings: [] })
+    // El instrumento mismo viaja aunque no tenga vínculos, con el alcance de la
+    // sesión: la sección lo usa para explicar qué pasará al vincular.
+    catalog.describePdtpInstrument.mockResolvedValue(null)
 
     const allowed = await getPdtpInstrumentLinksAction(COURSE)
-    expect(allowed).toEqual({ ok: true, data: { links: [], catalogBindings: [], canManage: true, manageHint: null } })
+    expect(allowed).toEqual({ ok: true, data: { links: [], catalogBindings: [], instrument: null, canManage: true, manageHint: null } })
+    expect(catalog.describePdtpInstrument).toHaveBeenCalledWith(COURSE, ACTOR.access)
 
     service.pdtpLinkActorFromSession.mockReturnValue({ ...ACTOR, access: { scope: "all", permissions: ["prevention:pdtp:view", "prevention:pdtp:program:manage"] } })
     const noConfigure = await getPdtpInstrumentLinksAction(COURSE)

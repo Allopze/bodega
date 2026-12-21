@@ -149,7 +149,7 @@ describe("«¿Cómo se acredita?» según el submódulo", () => {
   })
 
   it("un destino que no tiene nada que vincular ni emitir sólo explica que se acredita con constancia", () => {
-    const connectors = [{ ...listCreatorConnectors()[0]!, key: "solo", label: "Solo constancia", instrumentKinds: [], supportedEvents: [] }]
+    const connectors = [{ ...listCreatorConnectors()[0]!, key: "solo", label: "Solo constancia", instrumentKinds: [], supportedEvents: [], completionEvents: [] }]
     renderCreator({ connectors })
     expect(accreditationRegion().queryAllByRole("radio")).toHaveLength(0)
     expect(accreditationRegion().getByText(/En Solo constancia la actividad se acredita con una constancia/)).toBeInTheDocument()

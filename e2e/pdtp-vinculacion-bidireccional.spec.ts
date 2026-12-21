@@ -1,0 +1,154 @@
+import { test, expect, type Page } from "@playwright/test"
+import { login } from "./helpers"
+
+/**
+ * E2E: vinculación bidireccional entre actividades del PDTP e instrumentos.
+ *
+ * Los dos órdenes del encargo, sobre el borrador anual del fixture
+ * (`pdtp-draft-e2e`, 2027) y el catálogo de Capacitación:
+ *
+ *   1. Actividad primero: la prevencionista planifica «Capacitar conductores en
+ *      manejo defensivo» sin curso; la actividad queda «Pendiente de
+ *      vinculación». Después crea el curso en Capacitación y lo vincula desde la
+ *      ficha del curso. El Centro de vinculaciones del programa lo muestra.
+ *   2. Instrumento primero: el curso existe sin vínculos; al crear la actividad
+ *      se elige «Vincular ahora» y el curso. La ficha del curso, recargada,
+ *      muestra la actividad.
+ *
+ * Cada corrida usa nombres propios (`RUN`) para no chocar con datos de una
+ * corrida anterior sobre la misma base. La cuenta de personas distintas
+ * (18 de 20) la prueba `pdtp-training-coverage.test.ts`: un borrador no
+ * acredita hechos, y sembrar veinte asistencias por pantalla no agrega nada.
+ */
+
+const RUN = Date.now().toString(36).toUpperCase()
+const PROGRAM_ID = "pdtp-draft-e2e"
+const EDITOR = `/prevencion/pdtp/${PROGRAM_ID}/editar`
+const CENTRO = `/prevencion/pdtp/${PROGRAM_ID}/habilitacion?pestana=actividades`
+const CURSOS = "/prevencion/capacitacion?vista=cursos"
+
+async function elegirEnSelect(page: Page, nombre: string | RegExp, opcion: string | RegExp) {
+  await page.getByRole("combobox", { name: nombre }).click()
+  await page.getByRole("option", { name: opcion }).click()
+}
+
+/** Completa la parte común del creador: actividad nueva de Capacitación. */
+async function actividadNuevaDeCapacitacion(page: Page, input: { code: string; title: string; description: string }) {
+  await page.goto(EDITOR)
+  await page.getByRole("button", { name: "Crear nueva" }).click()
+  await page.getByLabel("Código de catálogo").fill(input.code)
+  await page.getByLabel("Título", { exact: true }).fill(input.title)
+  await page.getByLabel("Descripción", { exact: true }).fill(input.description)
+  await page.getByLabel("Guía de ejecución").fill("Curso teórico-práctico con evaluación al cierre.")
+  await elegirEnSelect(page, "Submódulo", "Capacitación")
+  const acredita = page.getByRole("region", { name: "¿Cómo se acredita?" })
+  await expect(acredita).toBeVisible()
+  return acredita
+}
+
+/** Mide por cobertura de personas: quienes conducen, meta 90 %. */
+async function medirConductoresAl90(page: Page) {
+  const mide = page.getByRole("region", { name: "¿Cómo se mide?" })
+  await mide.getByRole("radio", { name: /Cobertura de personas/ }).click()
+  await elegirEnSelect(page, "Grupo de personas", "Personas con capacidades")
+  await mide.getByRole("button", { name: "Conduce vehículos" }).click()
+  await page.getByLabel("Meta de cobertura (%)").fill("90")
+}
+
+async function crearCurso(page: Page, nombre: string) {
+  await page.goto(CURSOS)
+  await page.getByRole("link", { name: "Nuevo curso" }).first().click()
+  const dialogo = page.getByRole("dialog", { name: "Nuevo curso" })
+  await expect(dialogo).toBeVisible()
+  await dialogo.getByLabel("Nombre del curso").fill(nombre)
+  await dialogo.getByRole("button", { name: "Crear curso" }).click()
+  // Al crear se abre la ficha del curso, con su sección «Programa preventivo».
+  const ficha = page.getByRole("dialog").filter({ hasText: "Programa preventivo" })
+  await expect(ficha).toBeVisible({ timeout: 20_000 })
+  return ficha
+}
+
+test.describe("PDTP — vinculación bidireccional con Capacitación", () => {
+  test.beforeEach(async ({ page }) => {
+    await login(page)
+  })
+
+  test("actividad primero: queda pendiente y se vincula después desde el curso", async ({ page }) => {
+    const titulo = `Capacitar conductores ${RUN}`
+    const acredita = await actividadNuevaDeCapacitacion(page, {
+      code: `PDT-CAP-MANEJO-${RUN}`,
+      title: titulo,
+      description: "Capacitar al 90 % de los conductores en manejo defensivo",
+    })
+    // En un submódulo con instrumentos, «Vincular más adelante» viene elegido.
+    await expect(acredita.getByRole("radio", { name: /Vincular más adelante/ })).toHaveAttribute("aria-checked", "true")
+    await medirConductoresAl90(page)
+    await page.getByRole("button", { name: "Guardar actividad" }).click()
+
+    // La actividad aparece en el editor con su aviso, sin bloquear nada.
+    const filaEditor = page.getByRole("row").filter({ hasText: titulo })
+    await expect(filaEditor).toBeVisible({ timeout: 20_000 })
+    await expect(filaEditor.getByText("Pendiente de vinculación")).toBeVisible()
+
+    // Semanas después: Capacitación crea el curso y lo vincula a la actividad.
+    const curso = `Manejo defensivo ${RUN}`
+    const ficha = await crearCurso(page, curso)
+    await ficha.getByRole("button", { name: "Vincular actividad" }).click()
+    const vincular = page.getByRole("dialog", { name: "Vincular actividad" })
+    await expect(vincular).toBeVisible()
+    await elegirEnSelect(page, "Año del programa", "2027")
+    await vincular.getByLabel("Buscar actividad").fill(RUN)
+    const opcion = vincular.getByRole("radio", { name: new RegExp(titulo) })
+    await expect(opcion).toBeVisible({ timeout: 15_000 })
+    await opcion.check()
+    await vincular.getByRole("button", { name: "Vincular", exact: true }).click()
+    await expect(vincular).not.toBeVisible({ timeout: 20_000 })
+    await expect(ficha.getByText(titulo)).toBeVisible({ timeout: 15_000 })
+
+    // Recargar la ficha del curso conserva el vínculo.
+    await page.reload()
+    await expect(page.getByRole("dialog").filter({ hasText: "Programa preventivo" }).getByText(titulo)).toBeVisible({ timeout: 20_000 })
+
+    // La misma relación se ve desde el programa, en el Centro de vinculaciones.
+    await page.goto(CENTRO)
+    const filaCentro = page.getByRole("row").filter({ hasText: titulo })
+    await expect(filaCentro).toBeVisible({ timeout: 20_000 })
+    await expect(filaCentro.getByText(curso)).toBeVisible()
+    await expect(filaCentro.getByText("Pendiente de vinculación")).toHaveCount(0)
+  })
+
+  test("instrumento primero: el curso existente se elige al crear la actividad", async ({ page }) => {
+    const curso = `Uso de extintores ${RUN}`
+    const ficha = await crearCurso(page, curso)
+    await expect(ficha.getByText(/no está vinculad|Sin vincular|todavía no/i).first()).toBeVisible()
+    await page.keyboard.press("Escape")
+
+    const titulo = `Controlar extintores ${RUN}`
+    const acredita = await actividadNuevaDeCapacitacion(page, {
+      code: `PDT-CAP-EXTINTORES-${RUN}`,
+      title: titulo,
+      description: "Capacitar a la dotación en el uso de extintores",
+    })
+    await acredita.getByRole("radio", { name: /Vincular ahora/ }).click()
+    await acredita.getByRole("button", { name: "Elegir curso" }).click()
+    const selector = page.getByRole("dialog", { name: "Elegir curso" })
+    await expect(selector).toBeVisible()
+    await selector.getByLabel("Buscar curso").fill(RUN)
+    await selector.getByRole("button", { name: new RegExp(curso) }).click()
+    await expect(acredita.getByText(curso)).toBeVisible()
+    await page.getByRole("button", { name: "Guardar actividad" }).click()
+
+    // Ya vinculada: la fila no pide nada (TB2: sólo se marca lo que se sale).
+    const filaEditor = page.getByRole("row").filter({ hasText: titulo })
+    await expect(filaEditor).toBeVisible({ timeout: 20_000 })
+    await expect(filaEditor.getByText("Pendiente de vinculación")).toHaveCount(0)
+
+    // Volver al instrumento: la ficha del curso, recargada, muestra la actividad.
+    await page.goto(`${CURSOS}&q=${encodeURIComponent(RUN)}`)
+    await page.getByRole("link", { name: curso }).first().click()
+    const fichaRecargada = page.getByRole("dialog").filter({ hasText: "Programa preventivo" })
+    await expect(fichaRecargada.getByText(titulo)).toBeVisible({ timeout: 20_000 })
+    await page.reload()
+    await expect(page.getByRole("dialog").filter({ hasText: "Programa preventivo" }).getByText(titulo)).toBeVisible({ timeout: 20_000 })
+  })
+})

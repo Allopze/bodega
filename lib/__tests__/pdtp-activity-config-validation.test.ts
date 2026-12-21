@@ -12,12 +12,13 @@ import {
   historicalPdtpMeasurement,
   isValidPdtpCompletionEventKey,
   pdtpAccreditationIssues,
+  pdtpNativeCompletionEvents,
   pdtpInstrumentKindsPhrase,
   pdtpMeasurementIssues,
   pdtpMechanismForAccreditationMode,
   canReassignPdtpMechanism,
 } from "@/lib/services/pdtp/activity-config-rules"
-import { getPdtpExecutionConnector } from "@/lib/services/pdtp/connectors"
+import { getPdtpExecutionConnector, pdtpConnectorCompletionEvents } from "@/lib/services/pdtp/connectors"
 import { pdtpActivityUpdateSchema, pdtpProgramActivityCreateSchema } from "@/lib/validation/prevention-module/pdtp"
 
 const INSPECTION_INSTRUMENT = { sourceType: "inspeccion", sourceId: "tpl-1", eventType: "execute" } as const
@@ -271,5 +272,21 @@ describe("los esquemas de las acciones ponen el mensaje junto al campo", () => {
     })
     expect(withMode.success).toBe(false)
     if (!withMode.success) expect(fieldErrors(withMode.error).indicatorMode?.[0]).toMatch(/programada/)
+  })
+})
+
+describe("eventos que pueden acreditar solos («Usar evento del sistema»)", () => {
+  it("el cierre de campañas dispara obligaciones pero no acredita: las campañas ya no se crean y las CAM-* viven en Capacitación", () => {
+    const campaigns = getPdtpExecutionConnector("campaigns")!
+    expect(campaigns.supportedEvents.map((event) => event.key)).toContain("campaign_closed")
+    expect(pdtpConnectorCompletionEvents(campaigns)).toEqual([])
+    expect(pdtpNativeCompletionEvents(campaigns)).toEqual([])
+    expect(isValidPdtpCompletionEventKey("campaigns", "campaigns:campaign_closed")).toBe(false)
+  })
+
+  it("los demás eventos emitidos siguen disponibles para acreditar", () => {
+    const incidents = getPdtpExecutionConnector("incidents")!
+    expect(pdtpNativeCompletionEvents(incidents).map((event) => event.key)).toEqual(["incidents:incident_registered", "incidents:incident_closed"])
+    expect(isValidPdtpCompletionEventKey("incidents", "incidents:incident_closed")).toBe(true)
   })
 })
