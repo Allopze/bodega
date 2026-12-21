@@ -1,3 +1,4 @@
+import { AdminSectionNav } from "@/components/admin/admin-section-nav"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { requirePermission } from "@/lib/auth/can"
@@ -10,8 +11,9 @@ import { CorreoForms } from "./smtp-form"
 export const metadata: Metadata = { title: "Correo" }
 
 export default async function CorreoSmtpPage() {
+  let session
   try {
-    await requirePermission("admin:smtp")
+    session = await requirePermission("admin:smtp")
   } catch {
     redirect("/forbidden")
   }
@@ -35,6 +37,7 @@ export default async function CorreoSmtpPage() {
           { label: "Correo" },
         ]}
       />
+      <AdminSectionNav session={session} href="/admin/correo-smtp" />
       <CorreoForms
         status={status}
         initialEmailsEnabled={emailsEnabled}

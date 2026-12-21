@@ -70,7 +70,7 @@ export function TiSettingsForm({ current, ranges }: TiSettingsFormProps) {
   }, [state])
 
   return (
-    <form action={formAction} noValidate className="grid gap-4 xl:grid-cols-2 xl:items-start">
+    <form action={formAction} noValidate className="grid gap-4 xl:grid-cols-2">
       {state.message && !state.ok && !state.fieldErrors && (
         <p role="alert" className="rounded-[var(--radius)] border border-[var(--color-danger)] bg-[var(--color-surface-2)] p-3 text-sm text-[var(--color-danger-ink)] xl:col-span-2">
           {state.message}
@@ -144,7 +144,7 @@ export function TiSettingsForm({ current, ranges }: TiSettingsFormProps) {
           Cuándo la mesa de ayuda avisa que algo está por vencer o se quedó quieto. Es la única fuente de cada umbral:
           el aviso diario, el tablero y los filtros usan estos días.
         </p>
-        <div className="flex flex-col gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           {ALERT_FIELDS.map(({ field, label, hint }) => (
             <Field
               key={field}

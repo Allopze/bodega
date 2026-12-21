@@ -9,8 +9,6 @@ import type { NumberRange } from "../parametros/number-field"
  */
 export const OPS_NUMBER_FIELDS = {
   exportMaxRows: { min: 100, max: 100_000 },
-  purchasingClpTolerance: { min: 0, max: 100_000 },
-  repuestosQuotationThresholdClp: { min: 0, max: 50_000_000 },
   mantencionFindingWithoutOtDays: { min: 1, max: 60 },
   notificationRetentionDays: { min: 7, max: 3650 },
   feedbackAttachmentMaxMb: { min: 1, max: 20 },
@@ -29,3 +27,8 @@ export const OPS_NUMBER_UNITS: Partial<Record<OpsNumberField, string>> = {
   pdtpEvidenceMaxMb: "MB",
   pdtpEvidenceRetentionDays: "días",
 }
+
+export const PURCHASE_FIELDS = {
+  purchasingClpTolerance: { min: 0, max: 100_000 },
+  repuestosQuotationThresholdClp: { min: 0, max: 50_000_000 },
+} as const satisfies Record<string, NumberRange>

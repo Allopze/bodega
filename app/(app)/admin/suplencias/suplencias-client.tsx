@@ -52,6 +52,7 @@ interface SubstitutionRow {
 }
 
 interface SuplenciasClientProps {
+  navigation?: React.ReactNode
   activeUsers: ActiveUser[]
   substitutions: SubstitutionRow[]
 }
@@ -99,7 +100,7 @@ function validateCreate(input: { titularId: string; name: string; email: string 
   return errors
 }
 
-export function SuplenciasClient({ activeUsers, substitutions }: SuplenciasClientProps) {
+export function SuplenciasClient({ navigation, activeUsers, substitutions }: SuplenciasClientProps) {
   const router = useRouter()
   // Extender y revocar son handlers imperativos fuera del diálogo: el resultado va en un aviso.
   const rowOperation = useOperation({ feedback: "toast", onSuccess: () => router.refresh() })
@@ -208,6 +209,7 @@ export function SuplenciasClient({ activeUsers, substitutions }: SuplenciasClien
           </Button>
         }
       />
+      {navigation}
 
       {activationInviteUrl && (
         <div className="rounded-md border border-[var(--color-warning-border)] bg-[var(--color-warning-tint)] p-3 text-sm text-[var(--color-warning-ink)]">

@@ -39,8 +39,8 @@ function strings(value: unknown, seen = new Set<unknown>()): string[] {
 
 /** El diálogo va en las acciones del encabezado; la configuración vigente, en la tarjeta. */
 function parts(element: Node) {
-  const [header, card] = children(element)
-  return { settings: (header!.props.actions as Node).props.settings as Record<string, unknown>, text: strings(card).join(" ") }
+  const [header, ...content] = children(element)
+  return { settings: (header!.props.actions as Node).props.settings as Record<string, unknown>, text: strings(content).join(" ") }
 }
 
 beforeEach(() => {

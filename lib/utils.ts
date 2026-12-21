@@ -260,7 +260,7 @@ export function formatFileSize(bytes: number | null | undefined): string {
 }
 
 /** Lowercase (es-CL) and strip diacritics, so accented and unaccented text compare equal. */
-function foldForSearch(value: string): string {
+export function foldForSearch(value: string): string {
   return value.toLocaleLowerCase("es-CL").normalize("NFD").replace(/[̀-ͯ]/g, "")
 }
 

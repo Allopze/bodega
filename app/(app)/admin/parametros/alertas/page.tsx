@@ -1,7 +1,8 @@
+import { AdminSectionNav } from "@/components/admin/admin-section-nav"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { getFleetAdminSettings } from "@/lib/services/system-settings"
-import { requirePermission } from "@/lib/auth/can"
+import { can, requirePermission } from "@/lib/auth/can"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
 import { ALERTS_SETTINGS_SPECS, getAlertsSettings } from "@/lib/settings/alerts"
@@ -18,8 +19,9 @@ export const metadata: Metadata = { title: "Parámetros de alertas" }
  * `/admin/flota-catalogos`. Dos pantallas para el mismo número terminan mostrando dos números.
  */
 export default async function AlertsSettingsPage() {
+  let session
   try {
-    await requirePermission("admin:ops_settings")
+    session = await requirePermission("admin:ops_settings")
   } catch {
     redirect("/forbidden")
   }
@@ -29,7 +31,7 @@ export default async function AlertsSettingsPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Días de aviso"
+        title="Parámetros de negocio"
         description="Cuántos días antes de cada vencimiento se avisa. Cada alerta tiene su propia ventana: no todas las fechas se gestionan con el mismo margen."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
@@ -38,7 +40,8 @@ export default async function AlertsSettingsPage() {
           { label: "Días de aviso" },
         ]}
       />
-      <AlertsSettingsForm current={current} specs={ALERTS_SETTINGS_SPECS} fleetWarningDays={fleet.warningDays} />
+      <AdminSectionNav session={session} href="/admin/parametros/alertas" />
+      <AlertsSettingsForm current={current} specs={ALERTS_SETTINGS_SPECS} fleetWarningDays={fleet.warningDays} canEditFleet={can(session, "admin:fleet_catalog")} />
     </PageContainer>
   )
 }

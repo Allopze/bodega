@@ -46,7 +46,7 @@ interface SegmentedControlProps {
 }
 
 /** `min-h-11` sólo en móvil: el objetivo táctil de 44 px sin cambiar la densidad de escritorio. */
-const TOUCH_TARGET = "inline-flex min-h-11 items-center sm:min-h-0"
+const TOUCH_TARGET = "inline-flex min-h-11 min-w-11 items-center justify-center sm:min-h-0 sm:min-w-0"
 
 /** La opción activa de un grupo: un `<button aria-pressed>` o un `<Link aria-current="page">`. */
 const ACTIVE_ITEM_SELECTOR = '[aria-pressed="true"], [aria-current="page"]'

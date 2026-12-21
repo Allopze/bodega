@@ -11,7 +11,7 @@ import { PageContainer } from "@/components/ui/page-container"
 import { officeWorksiteOptions } from "@/lib/services/dispatch-guides"
 import { OpsSettingsForm } from "./ops-settings-form"
 
-export const metadata: Metadata = { title: "Parámetros operativos" }
+export const metadata: Metadata = { title: "Ajustes técnicos" }
 
 export default async function OpsSettingsPage() {
   try {
@@ -29,12 +29,12 @@ export default async function OpsSettingsPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Parámetros operativos"
+        title="Ajustes técnicos"
         description="Ajustes avanzados de la bodega de origen, las exportaciones, los límites de adjuntos, los motores de PDF y la retención de notificaciones y evidencia PDTP."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
           { label: "Administración", href: "/admin" },
-          { label: "Parámetros operativos" },
+          { label: "Ajustes técnicos" },
         ]}
       />
       <OpsSettingsForm current={current} defaults={DEFAULT_OPS_SETTINGS} office={office} pdfEngines={pdfEngines} />

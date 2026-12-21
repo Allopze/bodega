@@ -11,7 +11,7 @@ import { Tooltip } from "@/components/ui/tooltip"
 import { BrandMark } from "./brand-mark"
 import { NAV_ICONS } from "./nav-icons"
 import { getVisibleAreas, findActiveArea, isHrefActive, DASHBOARD_ITEM } from "./nav-items"
-import { getAdminAreas } from "./admin-nav"
+import { compactAdminAreas, getAdminAreas } from "./admin-nav"
 import { AccordionAreas, RailFlyout } from "./desktop-nav-areas"
 import { navIconClass, navRailClass, navRowClass } from "./nav-rows"
 import { SidebarUserProfile } from "./sidebar-user-profile"
@@ -30,8 +30,8 @@ const DesktopNavInner = React.memo(function DesktopNavInner({ session, badgeCoun
   const pathname = usePathname()
   const isAdmin = pathname.startsWith("/admin")
   const areas = React.useMemo(
-    () => isAdmin ? getAdminAreas(session) : getVisibleAreas(session, enabledModuleIds, disabledSubmoduleHrefs),
-    [isAdmin, session, enabledModuleIds, disabledSubmoduleHrefs],
+    () => isAdmin ? compactAdminAreas(getAdminAreas(session), pathname) : getVisibleAreas(session, enabledModuleIds, disabledSubmoduleHrefs),
+    [isAdmin, pathname, session, enabledModuleIds, disabledSubmoduleHrefs],
   )
   const routeArea = findActiveArea(areas, pathname)
   const dashActive = isHrefActive(DASHBOARD_ITEM.href, pathname)

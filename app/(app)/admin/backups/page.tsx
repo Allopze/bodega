@@ -1,3 +1,4 @@
+import { AdminSectionNav } from "@/components/admin/admin-section-nav"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { requirePermission } from "@/lib/auth/can"
@@ -27,7 +28,8 @@ const BACKUPS_BREADCRUMBS = (
 const BACKUPS_ACTIONS = <BackupsActions />
 
 export default async function BackupsPage() {
-  try { await requirePermission("admin:backups") }
+  let session
+  try { session = await requirePermission("admin:backups") }
   catch { redirect("/forbidden") }
   const [stats, recent, backupConfig] = await Promise.all([
     getBackupStats(),
@@ -54,6 +56,7 @@ export default async function BackupsPage() {
         breadcrumb={BACKUPS_BREADCRUMBS}
         actions={BACKUPS_ACTIONS}
       />
+      <AdminSectionNav session={session} href="/admin/backups" />
       {/* Una sola alarma: sin respaldos, las tarjetas de estado («Nunca se ha ejecutado»,
           «Sin respaldo en 7 días») y el historial vacío repetían este mismo aviso. */}
       {hasBackups ? (

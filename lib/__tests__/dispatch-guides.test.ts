@@ -1100,7 +1100,7 @@ describe("Guías de Despacho Internas", () => {
       expect(inactive.ok).toBe(false)
       if (!inactive.ok) {
         expect(inactive.reason).toBe("inactive")
-        expect(inactive.message).toMatch(/Administración › Parámetros operativos/)
+        expect(inactive.message).toMatch(/Administración › Ajustes técnicos/)
         expect(inactive.message).not.toContain(OFFICE_WORKSITE_SETTING_KEY)
       }
       const thrown = await resolveOfficeWorksite().catch((e: unknown) => e)

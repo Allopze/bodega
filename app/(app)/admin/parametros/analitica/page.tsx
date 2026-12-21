@@ -1,3 +1,4 @@
+import { AdminSectionNav } from "@/components/admin/admin-section-nav"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { requirePermission } from "@/lib/auth/can"
@@ -14,8 +15,9 @@ export const metadata: Metadata = { title: "Parámetros de Analítica" }
  * tres claves existían desde antes; lo que faltaba era quién las escribiera.
  */
 export default async function AnalyticsSettingsPage() {
+  let session
   try {
-    await requirePermission("admin:ops_settings")
+    session = await requirePermission("admin:ops_settings")
   } catch {
     redirect("/forbidden")
   }
@@ -25,7 +27,7 @@ export default async function AnalyticsSettingsPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Analítica"
+        title="Parámetros de negocio"
         description="Cuándo el tablero marca una anomalía de gasto, una concentración de proveedor o una entrega recurrente de EPP. Se aplica al calcular las alertas del período que se esté mirando."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
@@ -34,6 +36,7 @@ export default async function AnalyticsSettingsPage() {
           { label: "Analítica" },
         ]}
       />
+      <AdminSectionNav session={session} href="/admin/parametros/analitica" />
       <AnalyticsSettingsForm current={current} ranges={analyticsSettingRanges()} />
     </PageContainer>
   )

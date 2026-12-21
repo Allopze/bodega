@@ -1,3 +1,4 @@
+import { AdminSectionNav } from "@/components/admin/admin-section-nav"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { requirePermission } from "@/lib/auth/can"
@@ -16,8 +17,9 @@ export const metadata: Metadata = { title: "Parámetros de Prevención" }
  * — el diálogo sólo informa la fecha que va a quedar comprometida.
  */
 export default async function PreventionSettingsPage() {
+  let session
   try {
-    await requirePermission("admin:ops_settings")
+    session = await requirePermission("admin:ops_settings")
   } catch {
     redirect("/forbidden")
   }
@@ -28,7 +30,7 @@ export default async function PreventionSettingsPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Prevención"
+        title="Parámetros de negocio"
         description="Plazos de la acción correctiva que nace de un hallazgo y el día en que el recordatorio escala a jefatura."
         breadcrumb={[
           { label: "Inicio", href: "/dashboard" },
@@ -37,6 +39,7 @@ export default async function PreventionSettingsPage() {
           { label: "Prevención" },
         ]}
       />
+      <AdminSectionNav session={session} href="/admin/parametros/prevencion" />
       <PreventionCapaForm current={{ targets, escalationDays }} />
     </PageContainer>
   )

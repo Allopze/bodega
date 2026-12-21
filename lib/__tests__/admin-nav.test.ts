@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Session } from "next-auth"
-import { ADMIN_AREAS, getAdminAreas } from "@/components/layout/admin-nav"
+import { adminTabs, compactAdminAreas, ADMIN_AREAS, getAdminAreas } from "@/components/layout/admin-nav"
 import { ALL_MODULE_PERMISSIONS } from "@/modules/permissions"
 
 function sessionWithPermissions(permissions: string[]): Session {
@@ -78,44 +78,28 @@ describe("getAdminAreas", () => {
     expect(fleet?.href).toBe("/admin/flota-catalogos")
   })
 
-  it("returns all 8 categories, in order, with a full admin permission set", () => {
+  it("reúne los 42 destinos en seis áreas y 29 entradas sin perder rutas", () => {
     const areas = getAdminAreas(sessionWithPermissions(ALL_ADMIN_PERMISSIONS))
-
-    expect(areas.map((area) => area.id)).toEqual([
-      "catalogos",
-      "plataforma",
-      "parametros-negocio",
-      "personas",
-      "comunicaciones",
-      "activos",
-      "seguridad",
-      "abastecimiento",
-    ])
     expect(areas.map((area) => area.label)).toEqual([
-      "Catálogos",
-      "Configuración de plataforma",
-      "Parámetros de negocio",
-      "Personas y acceso",
-      "Comunicaciones e integraciones",
-      "Activos operativos",
-      "Seguridad y trazabilidad",
-      "Productos y abastecimiento",
+      "Personas y accesos", "Reglas de negocio", "Catálogos y activos", "Comunicaciones",
+      "Integraciones", "Sistema y seguridad",
     ])
+    expect(areas.flatMap((area) => area.items)).toHaveLength(42)
+    const compact = compactAdminAreas(areas)
+    expect(compact.flatMap((area) => area.items)).toHaveLength(29)
+    for (const item of areas.flatMap((area) => area.items)) {
+      const current = compactAdminAreas(areas, item.href).flatMap((area) => area.items)
+      expect(current.some((link) => link.href === item.href)).toBe(true)
+      if (item.group) expect(adminTabs(areas, item.href)?.tabs.filter((tab) => tab.active)).toHaveLength(1)
+    }
+  })
 
-    // Nombrarlos en vez de contarlos: un `toHaveLength(9)` sólo dice que el
-    // número cambió, no cuál entró ni si correspondía. Así se agregó
-    // "Escenarios de emergencia" y el test quedó rojo sin explicar por qué.
-    const catalogos = areas.find((area) => area.id === "catalogos")
-    expect(catalogos?.items.map((item) => item.label)).toEqual([
-      "Cargos y capacidades",
-      "Productos",
-      "Desviaciones",
-      "Catálogos PDTP",
-      "Catálogos de flota",
-      "Ajustes de combustible",
-      "Tipos de activo TI",
-      "Tipos de documento SST",
-      "Escenarios de emergencia",
+  it("no muestra pestañas ni enlaces de otros permisos", () => {
+    const areas = getAdminAreas(sessionWithPermissions(["admin:users", "admin:audit_log"]))
+    expect(adminTabs(areas, "/admin/usuarios")?.tabs.map((tab) => tab.label)).toEqual(["Usuarios", "Suplencias"])
+    expect(adminTabs(areas, "/admin/auditoria")).toBeNull()
+    expect(compactAdminAreas(areas).flatMap((area) => area.items.map((item) => item.href))).toEqual([
+      "/admin/usuarios", "/admin/auditoria",
     ])
   })
 

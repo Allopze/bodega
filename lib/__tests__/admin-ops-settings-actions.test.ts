@@ -97,11 +97,11 @@ describe("saveOperationalSettingsAction", () => {
 
   it("un campo vacío es un error en ese campo, no «Guardado» con el valor anterior", async () => {
     mockRequirePermission.mockResolvedValueOnce(makeSession())
-    const res = await saveOperationalSettingsAction(prevState, makeFormData({ feedbackAttachmentMaxMb: "", repuestosQuotationThresholdClp: "" }))
+    const res = await saveOperationalSettingsAction(prevState, makeFormData({ feedbackAttachmentMaxMb: "", pdtpEvidenceMaxMb: "" }))
     expect(res.ok).toBe(false)
     expect(res.fieldErrors?.feedbackAttachmentMaxMb).toEqual(["Completa este campo"])
     // Todos los errores vuelven a la vez, no uno por envío.
-    expect(res.fieldErrors?.repuestosQuotationThresholdClp).toEqual(["Completa este campo"])
+    expect(res.fieldErrors?.pdtpEvidenceMaxMb).toEqual(["Completa este campo"])
     expect(mockUpdateOpsSettings).not.toHaveBeenCalled()
   })
 
@@ -149,28 +149,12 @@ describe("saveOperationalSettingsAction", () => {
     )
   })
 
-  it("guarda repuestosQuotationThresholdClp", async () => {
+  it("no sobrescribe las reglas de negocio aunque las mande una pestaña antigua", async () => {
     mockRequirePermission.mockResolvedValueOnce(makeSession())
-    const res = await saveOperationalSettingsAction(
-      prevState,
-      makeFormData({ repuestosQuotationThresholdClp: "750000" }),
-    )
-    expect(res.ok).toBe(true)
-    expect(mockUpdateOpsSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ repuestosQuotationThresholdClp: 750_000 }),
-      expect.objectContaining({ userId: "user-1" }),
-      expect.anything(),
-    )
-  })
-
-  it("un umbral de repuestos en 0 (nunca se exime) viaja como 0, no se descarta", async () => {
-    mockRequirePermission.mockResolvedValueOnce(makeSession())
-    await saveOperationalSettingsAction(prevState, makeFormData({ repuestosQuotationThresholdClp: "0" }))
-    expect(mockUpdateOpsSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ repuestosQuotationThresholdClp: 0 }),
-      expect.anything(),
-      expect.anything(),
-    )
+    await saveOperationalSettingsAction(prevState, makeFormData())
+    expect(mockUpdateOpsSettings).toHaveBeenCalledTimes(1)
+    expect(mockUpdateOpsSettings.mock.calls[0]?.[0]).not.toHaveProperty("repuestosQuotationThresholdClp")
+    expect(mockUpdateOpsSettings.mock.calls[0]?.[0]).not.toHaveProperty("purchasingClpTolerance")
   })
 })
 

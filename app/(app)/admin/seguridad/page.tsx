@@ -1,3 +1,4 @@
+import { AdminSectionNav } from "@/components/admin/admin-section-nav"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { requirePermission } from "@/lib/auth/can"
@@ -9,8 +10,9 @@ import { RateLimitList } from "./rate-limit-list"
 export const metadata: Metadata = { title: "Seguridad y bloqueos" }
 
 export default async function SecurityPage() {
+  let session
   try {
-    await requirePermission("admin:security")
+    session = await requirePermission("admin:security")
   } catch {
     redirect("/forbidden")
   }
@@ -31,6 +33,7 @@ export default async function SecurityPage() {
           { label: "Seguridad y bloqueos" },
         ]}
       />
+      <AdminSectionNav session={session} href="/admin/seguridad" />
       <RateLimitList
         rows={rows.map((r) => ({
           key: r.key,

@@ -1,3 +1,11 @@
+# Simplificación de Administración · 20 de diciembre de 2026
+
+El [informe de Administración](2026-12-20-administracion.md) documenta las 13 correcciones de Impeccable, las seis áreas, 29 entradas principales y el formulario común de Operación. Las pruebas con PGlite y Chromium aislado pasaron. Queda pendiente el recorrido con sesión autenticada.
+
+# Uso del espacio en escritorio · 20 de diciembre de 2026
+
+La [revisión de distribución y listas](2026-12-20-espacio.md) recoge 12 hallazgos en 13 pantallas muestreadas con componentes aislados en Chromium. Almacenamiento, Compras y Módulos cambian de altura con la cantidad de filas. Queda pendiente el recorrido autenticado.
+
 # Ficha de vehículo · 16 de diciembre de 2026
 
 Se verificaron la navegación del resumen, la confirmación de ubicación con permisos y la presentación entre 320 y 1456 px. El [informe de la ficha de vehículo](ficha-vehiculo-2026-12-16.md) detalla los hallazgos, las pruebas y los límites de cobertura.

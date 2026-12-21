@@ -350,7 +350,8 @@ const AreaItemsInner = React.memo(function AreaItemsInner({
       : <LeafRow   item={item} pathname={pathname} visibleHrefs={visibleHrefs} count={count} onNavigate={onNavigate} />
   }
 
-  if (collapseInactiveGroups && area.items.some((item) => item.group)) {
+  // Los tres rótulos del catálogo orientan sin añadir otro nivel de acordeones.
+  if (collapseInactiveGroups && area.id !== "catalogos" && area.items.some((item) => item.group)) {
     const sections = groupSections(area.items)
     const activeGroup = sections.find((section) => section.items.some((item) => itemIsActive(item, pathname, visibleHrefs)))?.group
     return (

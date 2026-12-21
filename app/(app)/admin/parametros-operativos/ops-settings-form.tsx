@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { SettingsFormFooter } from "@/components/admin/settings-form-footer"
 import { toast } from "@/lib/toast"
-import { countOf, formatCLP } from "@/lib/utils"
+import { countOf } from "@/lib/utils"
 import { keptValues } from "@/lib/validation/action-values"
 import { INITIAL_STATE } from "@/lib/form-state"
 import { PDF_DOCUMENT_LIST, PDF_ENGINE_LABELS } from "@/lib/pdf/engines"
@@ -25,8 +25,6 @@ interface OpsSettingsFormProps {
     feedbackAttachmentMaxMb: number
     pdtpEvidenceMaxMb: number
     pdtpEvidenceRetentionDays: number
-    purchasingClpTolerance: number
-    repuestosQuotationThresholdClp: number
     mantencionActionTypeRequired: number
     mantencionExcludeTestRows: number
     mantencionFindingWithoutOtDays: number
@@ -131,36 +129,6 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
         </Field>
       </Section>
 
-      <Section
-        title="Conciliación de compras"
-        description="Diferencia en pesos que se acepta entre el total de la OC y el de la factura antes de marcar discrepancia."
-      >
-        <Field
-          label="Tolerancia de conciliación (CLP)"
-          htmlFor="purchasingClpTolerance"
-          required
-          helper={help("purchasingClpTolerance", `${formatCLP(defaults.purchasingClpTolerance)} (el peso de redondeo)`, "No afecta el vínculo automático entre DTE y factura, que siempre exige calce exacto.")}
-          error={fieldError("purchasingClpTolerance")}
-        >
-          {numberInput("purchasingClpTolerance", current.purchasingClpTolerance, true)}
-        </Field>
-      </Section>
-
-      <Section
-        title="Repuestos"
-        description="Cuándo una solicitud de repuestos puede enviarse sin las tres cotizaciones. Los servicios conservan la regla de siempre."
-      >
-        <Field
-          label="Monto bajo el cual no se exigen cotizaciones (CLP)"
-          htmlFor="repuestosQuotationThresholdClp"
-          required
-          helper={help("repuestosQuotationThresholdClp", formatCLP(defaults.repuestosQuotationThresholdClp), "Bajo este monto una solicitud de repuestos puede enviarse con una cotización o sólo con precios estimados. 0 = siempre se exigen.")}
-          error={fieldError("repuestosQuotationThresholdClp")}
-        >
-          {numberInput("repuestosQuotationThresholdClp", current.repuestosQuotationThresholdClp, true)}
-        </Field>
-      </Section>
-
       <Section title="Mantención" description="Reglas de la orden de trabajo, del historial importado y del tablero de mantención.">
         <div>
           <input type="hidden" name="mantencionActionTypeRequired__present" value="1" />
@@ -249,6 +217,7 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
       </Section>
 
       <Section
+        wide
         title="Motor de generación de PDF"
         description="Qué motor arma cada documento. Chromium abre la vista de impresión en un navegador sin interfaz; pdfcn compone el PDF directamente en el servidor."
       >
@@ -278,12 +247,12 @@ export function OpsSettingsForm({ current, defaults, office, pdfEngines }: OpsSe
   )
 }
 
-function Section({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+function Section({ title, description, children, wide }: { wide?: boolean; title: string; description: string; children: React.ReactNode }) {
   return (
-    <Card className="p-5">
+    <Card className={wide ? "p-5 xl:col-span-2" : "p-5"}>
       <h2 className="mb-1 text-sm font-semibold">{title}</h2>
       <p className="mb-4 text-xs text-[var(--color-text-muted)]">{description}</p>
-      <FieldGroup className="gap-4">{children}</FieldGroup>
+      <FieldGroup className={wide ? "grid gap-4 sm:grid-cols-2" : "gap-4"}>{children}</FieldGroup>
     </Card>
   )
 }

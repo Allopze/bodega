@@ -141,14 +141,14 @@ export function FleetReportSettingsForm({
     // dejaba media pantalla vacía y cada número ocupaba un campo de ancho completo. «Guardar»
     // va en el pie de todo el formulario, a todo el ancho y a la derecha, igual que en las demás
     // pantallas de ajustes: bajo una sola columna no se entendía que guardaba también los umbrales.
-    <form action={formAction} noValidate className="grid gap-6 xl:grid-cols-2 xl:items-start">
-      <div className="space-y-6">
+    <form action={formAction} noValidate className="grid gap-6 xl:grid-cols-2">
+      <div className="flex min-w-0 flex-col gap-6">
         {state.message && !state.ok && !state.fieldErrors && (
           <div role="alert" className="rounded-[var(--radius)] border border-[var(--color-danger)] bg-[var(--color-surface-2)] p-3 text-sm text-[var(--color-danger-ink)]">
             {state.message}
           </div>
         )}
-        <Card className="p-5">
+        <Card className="flex grow flex-col p-5">
           <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <h2 className="text-sm font-semibold">Envío</h2>
             <p className="text-xs">{lastRunNote}</p>
@@ -165,7 +165,7 @@ export function FleetReportSettingsForm({
             {enabled && <input type="hidden" name="enabled" value="on" />}
           </div>
 
-          <div className="mt-6">
+          <div className="mt-6 flex grow flex-col">
             <Field
               label="Destinatarios"
               htmlFor="recipient-add"
@@ -183,9 +183,9 @@ export function FleetReportSettingsForm({
               />
             </Field>
             {selected.length === 0 ? (
-              <p className="mt-3 text-sm text-[var(--color-text-muted)]">Nadie en la lista.</p>
+              <p className="mt-3 h-40 grow text-sm text-[var(--color-text-muted)]">Nadie en la lista.</p>
             ) : (
-              <ul className="mt-3 divide-y divide-[var(--color-border)] rounded-[var(--radius)] border border-[var(--color-border)]" aria-label="Destinatarios elegidos">
+              <ul className="mt-3 h-40 grow divide-y overflow-y-auto divide-[var(--color-border)] rounded-[var(--radius)] border border-[var(--color-border)]" aria-label="Destinatarios elegidos">
                 {selected.map((person) => {
                   const warning = personWarning(person)
                   return (

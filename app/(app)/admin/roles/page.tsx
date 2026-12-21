@@ -1,3 +1,4 @@
+import { AdminSectionNav } from "@/components/admin/admin-section-nav"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { count } from "drizzle-orm"
@@ -25,8 +26,9 @@ function groupBy<T, K extends string>(items: T[], keyFn: (item: T) => K): Array<
 }
 
 export default async function RolesPage() {
+  let session
   try {
-    await requirePermission("admin:roles")
+    session = await requirePermission("admin:roles")
   } catch {
     redirect("/forbidden")
   }
@@ -83,6 +85,7 @@ export default async function RolesPage() {
         ]}
         actions={<RolesActions groupedPermissions={grouped} permissions={permissionsForForm} />}
       />
+      <AdminSectionNav session={session} href="/admin/roles" />
       <RoleList
         roles={rolesForView}
         groupedPermissions={grouped}

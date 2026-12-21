@@ -24,7 +24,10 @@ export function SettingsFormFooter({
 }) {
   return (
     <div className={cn("flex justify-end gap-2", className)}>
-      <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
+      <Button type="button" variant="secondary" onClick={(event) => {
+        event.currentTarget.form?.setAttribute("data-discarding", "")
+        window.location.reload()
+      }}>
         Descartar cambios
       </Button>
       <SubmitButton label="Guardar cambios" loadingLabel="Guardando…" done={done} />

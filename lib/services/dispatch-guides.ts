@@ -141,7 +141,7 @@ type SettingsWriter = Pick<DB, "select" | "insert" | "delete">
  * corrompe el kardex, así que el servicio lanza.
  */
 export const OFFICE_WORKSITE_ADMIN_HINT =
-  "Pídele a un administrador que la configure en Administración › Parámetros operativos."
+  "Pídele a un administrador que la configure en Administración › Ajustes técnicos."
 
 export class OfficeWorksiteNotConfiguredError extends Error {
   readonly reason: "missing" | "inactive"
