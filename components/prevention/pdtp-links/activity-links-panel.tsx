@@ -39,6 +39,11 @@ type Props = {
   kinds: readonly PdtpInstrumentKind[]
   programWorksites: Array<{ id: string; name: string }>
   canManage: boolean
+  /**
+   * A quién pedírselo cuando no puede vincular. Sin darlo, «a quien administra el
+   * programa»; `null`, nada: quien mira ya administra el programa (lo que falta se
+   * corrige en el editor, no se le pide a nadie).
+   */
   manageHint?: string | null
   onChanged?: () => void
 }
@@ -61,7 +66,7 @@ export function PdtpActivityLinksPanel({
   kinds,
   programWorksites,
   canManage,
-  manageHint = null,
+  manageHint,
   onChanged,
 }: Props) {
   const router = useRouter()
@@ -138,7 +143,7 @@ export function PdtpActivityLinksPanel({
         </div>
         <p className="mt-2 text-sm text-[var(--color-text)]">{data.reason}</p>
         <PrimaryActionLine action={action} />
-        {!canManage && (
+        {!canManage && manageHint !== null && (
           <p className="mt-2 text-xs text-[var(--color-text-muted)]">
             {manageHint ?? "Pídeselo a quien administra el programa."}
           </p>

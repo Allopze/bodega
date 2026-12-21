@@ -185,10 +185,27 @@ function Metric({ label, value, hint }: { label: string; value: React.ReactNode;
   )
 }
 
+/**
+ * El primer recuadro dice lo mismo que el titular. Por personas, quiénes cumplen.
+ * Sin nada contra qué medir (sin plan, sin casos con plazo, sin población), el
+ * titular cuenta los registros que valen, y el recuadro también: el numerador del
+ * modo sería 0. Con algo contra qué medir, el avance con el nombre de su modo.
+ */
+export function pdtpCountedMetric(data: Pick<PdtpActivityCalculation, "counting" | "indicatorMode" | "numerator" | "denominator" | "records">): { label: string; value: number } {
+  if (data.counting === "distinct_subjects") return { label: "Personas que cumplen", value: data.numerator }
+  if (data.denominator === null) {
+    return { label: "Registros que cuentan", value: data.records.filter((record) => record.status === "accepted").length }
+  }
+  if (data.indicatorMode === "closed_on_time") return { label: "Cerrados a tiempo", value: data.numerator }
+  if (data.indicatorMode === "coverage") return { label: "Registros del mes", value: data.numerator }
+  return { label: "Realizadas", value: data.numerator }
+}
+
 function CalculationView({ data }: { data: PdtpActivityCalculation }) {
   const empty = data.emptyReason ? EMPTY_COPY[data.emptyReason] : null
   const nominal = data.counting === "distinct_subjects"
   const unit = nominal ? "personas" : "unidades"
+  const counted = pdtpCountedMetric(data)
 
   return (
     <div className="space-y-5">
@@ -212,7 +229,7 @@ function CalculationView({ data }: { data: PdtpActivityCalculation }) {
 
       {!empty && (
         <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <Metric label={nominal ? "Personas que cumplen" : "Registros que cuentan"} value={formatQty(data.numerator)} />
+          <Metric label={counted.label} value={formatQty(counted.value)} />
           <Metric label={nominal ? "Personas del padrón" : "Programado"} value={data.denominator === null ? "—" : formatQty(data.denominator)} />
           <Metric label="Meta" value={data.targetPercent === null ? "—" : formatPercent(data.targetPercent)} />
           <Metric

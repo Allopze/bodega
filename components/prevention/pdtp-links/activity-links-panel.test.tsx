@@ -236,6 +236,18 @@ describe("PdtpActivityLinksPanel", () => {
     expect(screen.queryByRole("menuitem", { name: "Cambiar" })).toBeNull()
   })
 
+  it("sin decir a quién, pide a quien administra el programa; con `null` (quien mira ya lo administra) no pide nada", async () => {
+    mocks.overview.mockResolvedValue({ ok: true, data: configured })
+    renderPanel({ canManage: false })
+    expect(await screen.findByText("Pídeselo a quien administra el programa.")).toBeInTheDocument()
+    cleanup()
+
+    mocks.overview.mockResolvedValue({ ok: true, data: configured })
+    renderPanel({ canManage: false, manageHint: null })
+    expect(await screen.findByText("Inducción de seguridad")).toBeInTheDocument()
+    expect(screen.queryByText(/Pídeselo/)).toBeNull()
+  })
+
   it("«Revisar registros anteriores» abre la hoja de ese vínculo, también para quien no puede vincular", async () => {
     mocks.overview.mockResolvedValue({ ok: true, data: configured })
     mocks.reconcilePreview.mockResolvedValue({ ok: true, data: reconciliationPreview() })

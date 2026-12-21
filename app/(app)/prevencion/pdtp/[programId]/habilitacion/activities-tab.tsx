@@ -384,9 +384,10 @@ export function ActivitiesTab({
             <div className="min-w-0">
               <p className="flex items-baseline gap-2">
                 <span className="font-mono text-xs tabular-nums text-[var(--color-text-subtle)]">N°{row.n}</span>
+                {/* Con puntero táctil (tablet) el título es un blanco de 44 px de alto, como en la tarjeta móvil. */}
                 <button
                   type="button"
-                  className="text-left font-medium text-[var(--color-text)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+                  className="text-left font-medium text-[var(--color-text)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
                   onClick={() => openPanel(row)}
                 >
                   <span className="line-clamp-2 break-words">{row.title}</span>

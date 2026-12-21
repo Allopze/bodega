@@ -171,6 +171,39 @@ describe("PdtpCalculationSheet", () => {
     expect(screen.getByText("Personas que cumplen")).toBeInTheDocument()
   })
 
+  it("sin nada contra qué medir, el primer recuadro cuenta los registros que valen, igual que el titular (no un 0)", async () => {
+    const accepted = (id: string) => ({ id, label: "Inspección de extintores", occurredOn: "2026-03-02", status: "accepted" as const, reason: null, subjectLabel: null, href: null })
+    explainMock.mockResolvedValue({
+      ok: true,
+      data: calculation({
+        indicatorMode: "planned_vs_completed", counting: "quantity", numerator: 0, denominator: null, targetPercent: null, threshold: null, realPercent: null, met: null,
+        summary: "2 registros cuentan · 1 registro sin contar · Sin ejecuciones planificadas en el período",
+        pendingSubjects: null, pendingSubjectCount: null,
+        records: [accepted("r1"), accepted("r2"), { ...accepted("r3"), status: "rejected" }],
+      }),
+    })
+    render(<PdtpCalculationSheet activityId="act-1" year={2026} />)
+    openSheet()
+    await screen.findByText(/2 registros cuentan/)
+    const box = screen.getByText("Registros que cuentan").closest("div") as HTMLElement
+    expect(within(box).getByText("2")).toBeInTheDocument()
+  })
+
+  it("con algo contra qué medir, el primer recuadro nombra el avance de su modo", async () => {
+    explainMock.mockResolvedValue({ ok: true, data: calculation({ indicatorMode: "planned_vs_completed", counting: "quantity", numerator: 5, denominator: 8, summary: "5 de 8 realizadas" }) })
+    const { unmount } = render(<PdtpCalculationSheet activityId="act-1" year={2026} />)
+    openSheet()
+    await screen.findByText("5 de 8 realizadas")
+    expect(within(screen.getByText("Realizadas").closest("div") as HTMLElement).getByText("5")).toBeInTheDocument()
+    unmount()
+
+    explainMock.mockResolvedValue({ ok: true, data: calculation({ indicatorMode: "closed_on_time", counting: "quantity", numerator: 3, denominator: 4, summary: "3 de 4 casos cerrados a tiempo" }) })
+    render(<PdtpCalculationSheet activityId="act-1" year={2026} />)
+    openSheet()
+    await screen.findByText("3 de 4 casos cerrados a tiempo")
+    expect(within(screen.getByText("Cerrados a tiempo").closest("div") as HTMLElement).getByText("3")).toBeInTheDocument()
+  })
+
   it("mientras calcula se anuncia como ocupado", () => {
     explainMock.mockReturnValue(new Promise(() => {}))
     render(<PdtpCalculationSheet activityId="act-1" year={2026} />)
