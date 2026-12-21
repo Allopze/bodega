@@ -65,7 +65,32 @@ describe("estado derivado de una actividad frente a sus instrumentos", () => {
         ["Faena Beta", "pending_link"],
       ])
       expect(result.state).toBe("pending_link")
-      expect(result.reason).toBe(result.byWorksite[1]!.reason)
+      // El motivo agregado no contradice el vínculo que ya existe: dice cuántas faenas faltan.
+      expect(result.reason).toBe("Vinculada en 1 de 2 faenas: falta en 1.")
+      expect(result.byWorksite[1]!.reason).toContain("Falta vincular")
+    })
+
+    it("con un vínculo parcial el motivo agregado cuenta las faenas vinculadas y las que faltan", () => {
+      const worksites = Array.from({ length: 7 }, (_, index) => ({ id: `ws-${index}`, name: `Faena ${index}` }))
+      const result = derive({ worksites, links: [link({ worksiteId: "ws-0" })] })
+      expect(result.state).toBe("pending_link")
+      expect(result.reason).toBe("Vinculada en 1 de 7 faenas: falta en 6.")
+      expect(result.byWorksite.filter((entry) => entry.state === "pending_link")).toHaveLength(6)
+
+      const almost = derive({ worksites, links: worksites.slice(0, 6).map((worksite, index) => link({ linkId: `l${index}`, worksiteId: worksite.id })) })
+      expect(almost.reason).toBe("Vinculada en 6 de 7 faenas: falta en 1.")
+    })
+
+    it("sin ningún vínculo, o con una sola faena, el motivo sigue siendo el de falta de instrumento", () => {
+      expect(derive({ worksites: Array.from({ length: 7 }, (_, index) => ({ id: `ws-${index}`, name: `Faena ${index}` })) }).reason).toContain("Falta vincular un instrumento")
+      expect(derive({ worksites: [WS_A] }).reason).toContain("Falta vincular un instrumento")
+    })
+
+    it("un vínculo parcial a un instrumento todavía no vigente cuenta como vinculado en ese motivo", () => {
+      const off = summary({ status: "draft", statusLabel: "Borrador", enablementHint: "Aprueba el curso." })
+      const result = derive({ links: [link({ worksiteId: WS_A.id, summary: off })] })
+      expect(result.state).toBe("pending_link")
+      expect(result.reason).toBe("Vinculada en 1 de 2 faenas: falta en 1.")
     })
 
     it("si ningún instrumento que cubre la faena está vigente queda pendiente de habilitación", () => {

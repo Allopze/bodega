@@ -337,6 +337,12 @@ function programPeriod(context: LinkContext): { start: string; end: string } {
   }
 }
 
+/** Desde cuándo rige un vínculo sin fecha explícita: hoy; si el programa todavía no empieza, desde su inicio. */
+function defaultValidFrom(context: LinkContext, today: string): string {
+  const { start } = programPeriod(context)
+  return today < start ? start : today
+}
+
 /**
  * Primer mes con cierre vigente entre `from` y `to` (ambos incluidos; si `to`
  * es anterior, sólo el mes de `from`), para la faena o, sin faena, para
@@ -487,8 +493,7 @@ function evaluateLink(cache: EvaluationCache, request: EvaluationRequest, actor:
   if (requested !== null && (requested < period.start || requested > period.end)) {
     return { outcome: "incompatible", message: `La fecha desde la que rige el vínculo debe estar dentro del período del programa (${periodText}).`, context }
   }
-  // Sin fecha: hoy; si el programa todavía no empieza, desde su inicio.
-  const validFrom = requested ?? (today < period.start ? period.start : today)
+  const validFrom = requested ?? defaultValidFrom(context, today)
   if (validFrom > period.end) {
     return { outcome: "incompatible", message: `El período de este programa ya terminó (${periodText}): indica una fecha dentro de él.`, context }
   }
@@ -797,20 +802,23 @@ export async function replacePdtpInstrumentLink(input: PdtpReplaceInstrumentLink
     if (input.expectedFingerprint && input.expectedFingerprint !== fingerprint) throw new PdtpLinkConflictError()
 
     const today = todayInChile()
+    // Misma regla que vincular: hoy o, si el programa todavía no empieza, su inicio. El nuevo vínculo rige
+    // desde la misma fecha en que se cierra el anterior (que, si nunca llegó a regir, queda con vigencia vacía).
+    const changeDate = closingDate(link, defaultValidFrom(context, today))
     const request: EvaluationRequest = {
       activityId: link.activityId,
       instrument: input.instrument,
       worksiteId: link.worksiteId,
       requirementKey: link.requirementKey,
-      validFrom: today,
+      validFrom: changeDate,
     }
     const cache = await buildEvaluationCache(tx, [request], actor.access)
     const evaluation = evaluateLink(cache, request, actor, today)
     if (evaluation.outcome !== "ready" && evaluation.outcome !== "already_linked") throwForEvaluation(evaluation)
-    const closedMessage = unlinkPeriodClosedMessage(context, link.worksiteId, closingDate(link, today), cache.closures)
+    const closedMessage = unlinkPeriodClosedMessage(context, link.worksiteId, changeDate, cache.closures)
     if (closedMessage) throw new PdtpLinkValidationError(closedMessage)
 
-    await closeLink(tx, link, cache.contexts.get(link.activityId)!, actor, reason, today)
+    await closeLink(tx, link, cache.contexts.get(link.activityId)!, actor, reason, changeDate)
     const linkId = evaluation.outcome === "already_linked"
       ? evaluation.linkId
       : (await insertOpenLink(tx, evaluation, actor, { origin: "manual", reason })).linkId
@@ -1018,22 +1026,29 @@ const SEARCH_CAP_WITH_STATE_FILTER = 500
 const DEFAULT_SEARCH_PAGE_SIZE = 20
 const MAX_SEARCH_PAGE_SIZE = 50
 
+/**
+ * Por qué una actividad no admite este instrumento. `state` sólo viene cuando el
+ * motivo es una falta de configuración: la actividad no puede mostrarse
+ * «Configurada» junto a «todavía no tiene destino».
+ */
 function incompatibility(
   row: { connectorKey: string | null; catalogActivityId: string | null; accreditationMode: string | null },
   ref: PdtpInstrumentRef,
-): string | null {
+): { reason: string; state?: PdtpLinkState } | null {
   const modeReason = row.accreditationMode ? MODE_REASONS[row.accreditationMode] : undefined
-  if (modeReason) return modeReason
+  if (modeReason) return { reason: modeReason }
   const connector = getPdtpExecutionConnector(row.connectorKey)
-  if (!connector) return NO_DESTINATION_SHORT
-  if (!row.catalogActivityId) return "No viene del catálogo del programa."
+  if (!connector) return { reason: NO_DESTINATION_SHORT, state: "invalid" }
+  if (!row.catalogActivityId) return { reason: "No viene del catálogo del programa.", state: "invalid" }
   const admits = connector.instrumentKinds.some((kind) => kind.sourceType === ref.sourceType && kind.eventType === ref.eventType)
   if (admits) return null
   const resolved = resolvePdtpInstrumentKind(ref)
   const admitted = [...new Set(connector.instrumentKinds.map((kind) => kind.label))]
-  return admitted.length > 0
-    ? `Se acredita desde ${connector.label}, que admite ${admitted.join(" o ").toLowerCase()}${resolved ? `, no ${resolved.kind.label.toLowerCase()}` : ""}.`
-    : `Se acredita desde ${connector.label}, que no tiene instrumentos que vincular.`
+  return {
+    reason: admitted.length > 0
+      ? `Se acredita desde ${connector.label}, que admite ${admitted.join(" o ").toLowerCase()}${resolved ? `, no ${resolved.kind.label.toLowerCase()}` : ""}.`
+      : `Se acredita desde ${connector.label}, que no tiene instrumentos que vincular.`,
+  }
 }
 
 const NO_DESTINATION_SHORT = "Todavía no tiene un destino operativo configurado."
@@ -1134,7 +1149,7 @@ export async function searchPdtpActivitiesForInstrument(
   const candidates: PdtpActivityCandidate[] = rows.flatMap((row) => {
     const overview = overviews.get(row.id)
     if (!overview) return []
-    const reason = incompatibility(row, input.instrument)
+    const incompatible = incompatibility(row, input.instrument)
     const worksiteList = overview.byWorksite.flatMap((entry) => entry.worksiteId ? [{ id: entry.worksiteId, name: entry.worksiteName ?? entry.worksiteId }] : [])
     return [{
       activityId: row.id,
@@ -1147,9 +1162,9 @@ export async function searchPdtpActivitiesForInstrument(
       catalogCode: row.catalogCode,
       connectorKey: overview.connectorKey,
       connectorLabel: overview.connectorLabel,
-      compatible: reason === null,
-      incompatibleReason: reason,
-      state: overview.state,
+      compatible: incompatible === null,
+      incompatibleReason: incompatible?.reason ?? null,
+      state: incompatible?.state ?? overview.state,
       alreadyLinked: overview.links.some((link) => samePdtpInstrument(link.instrument.ref, input.instrument)),
       worksites: worksiteList.length > 0 ? worksiteList : null,
       fingerprint: overview.fingerprint,

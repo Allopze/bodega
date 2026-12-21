@@ -226,6 +226,19 @@ function evaluateWorksite(
 }
 
 /**
+ * Motivo del estado agregado. Con un vínculo parcial el peor estado sigue siendo
+ * «pendiente de vinculación», pero el motivo de una sola faena («falta vincular
+ * un instrumento») contradiría lo que la persona ve: dice en cuántas está
+ * vinculada y en cuántas falta.
+ */
+function aggregateReason(state: PdtpLinkState, worst: PdtpLinkStateEntry, byWorksite: readonly PdtpLinkStateEntry[]): string {
+  if (state !== "pending_link" || byWorksite.length < 2) return worst.reason
+  const missing = byWorksite.filter((entry) => entry.state === "pending_link").length
+  if (missing === byWorksite.length) return worst.reason
+  return `Vinculada en ${byWorksite.length - missing} de ${byWorksite.length} faenas: falta en ${missing}.`
+}
+
+/**
  * Estado de una actividad, por faena aplicable y agregado (el peor).
  *
  * Reglas:
@@ -259,7 +272,7 @@ export function derivePdtpActivityLinkState(input: DerivePdtpActivityLinkStateIn
 
   const state = worstPdtpLinkState(byWorksite.map((entry) => entry.state))
   const worst = byWorksite.find((entry) => entry.state === state) ?? byWorksite[0]!
-  return { state, reason: worst.reason, byWorksite }
+  return { state, reason: aggregateReason(state, worst, byWorksite), byWorksite }
 }
 
 /** Orden de atención de una lista de estados (lo que impide acreditar primero). */

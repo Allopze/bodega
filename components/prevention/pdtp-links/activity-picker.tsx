@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { cn, codeYear } from "@/lib/utils"
+import { cn, codeYear, countOf } from "@/lib/utils"
 import { pdtpProgramStatusLabel } from "@/lib/prevention/pdtp"
 import {
   PDTP_LINK_STATES,
@@ -171,14 +171,14 @@ export function PdtpActivityPicker({ instrument, value, onChange, defaultYear, d
         </summary>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           <Select value={programId} onValueChange={setProgramId}>
-            <SelectTrigger aria-label="Programa"><SelectValue placeholder="Programa" /></SelectTrigger>
+            <SelectTrigger aria-label="Filtrar por programa"><SelectValue placeholder="Programa" /></SelectTrigger>
             <SelectContent>
               <SelectItem value={ANY}>Todos los programas</SelectItem>
               {Object.entries(programOptions).map(([optionId, label]) => <SelectItem key={optionId} value={optionId}>{label}</SelectItem>)}
             </SelectContent>
           </Select>
           <Select value={worksiteId} onValueChange={setWorksiteId}>
-            <SelectTrigger aria-label="Faena"><SelectValue placeholder="Faena" /></SelectTrigger>
+            <SelectTrigger aria-label="Filtrar por faena"><SelectValue placeholder="Faena" /></SelectTrigger>
             <SelectContent>
               <SelectItem value={ANY}>{ALL_WORKSITES_LABEL}</SelectItem>
               {Object.entries(worksiteOptions).map(([optionId, name]) => <SelectItem key={optionId} value={optionId}>{name}</SelectItem>)}
@@ -188,7 +188,7 @@ export function PdtpActivityPicker({ instrument, value, onChange, defaultYear, d
       </details>
 
       <p role="status" aria-live="polite" className="sr-only">
-        {loading ? "Buscando…" : state.status === "error" ? "" : `${ordered.length} actividades`}
+        {loading ? "Buscando…" : state.status === "error" ? "" : countOf(ordered.length, "actividad", "actividades")}
       </p>
 
       {state.status === "error" && (
@@ -264,8 +264,9 @@ export function PdtpActivityPicker({ instrument, value, onChange, defaultYear, d
                       {candidate.worksites === null ? ALL_WORKSITES_LABEL : candidate.worksites.map((worksite) => worksite.name).join(", ")}
                     </span>
                     <span className="mt-1 flex flex-wrap items-center gap-1.5">
-                      <PdtpLinkStateBadge state={candidate.state} />
-                      {candidate.alreadyLinked && <MetaBadge meta={{ label: "Ya vinculada", variant: "info" }} size="sm" />}
+                      {/* Una incompatible no «está pendiente» de nada: sólo se dice por qué no se puede elegir. */}
+                      {candidate.compatible && <PdtpLinkStateBadge state={candidate.state} />}
+                      {candidate.compatible && candidate.alreadyLinked && <MetaBadge meta={{ label: "Ya vinculada", variant: "info" }} size="sm" />}
                       {disabled && candidate.incompatibleReason && (
                         <span className="text-xs text-[var(--color-text-muted)]">{candidate.incompatibleReason}</span>
                       )}

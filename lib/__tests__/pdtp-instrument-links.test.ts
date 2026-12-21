@@ -350,6 +350,35 @@ describe("vínculos entre una actividad y sus instrumentos", () => {
     expect(same.changed).toBe(false)
   })
 
+  it("cambiar el instrumento en un programa que todavía no empieza rige desde su inicio y deja el historial", async () => {
+    const a = await links.linkPdtpInstrument({ activityId: ACT_OTHER, instrument: ref(COURSE_A) }, manager)
+    const start = `${YEAR + 1}-01-01`
+    expect((await openLinks(ACT_OTHER))[0]!.validFrom).toBe(start)
+
+    const result = await links.replacePdtpInstrumentLink({ linkId: a.linkId!, instrument: ref(COURSE_B), reason: "El curso B reemplaza al A en el programa nuevo." }, manager)
+
+    expect(result.changed).toBe(true)
+    const rows = await inMemoryDb.select().from(schema.pdtpActivityInstrumentLinks).where(eq(schema.pdtpActivityInstrumentLinks.activityId, ACT_OTHER))
+    expect(rows).toHaveLength(2)
+    const old = rows.find((row) => row.id === a.linkId)!
+    const next = rows.find((row) => row.id === result.linkId)!
+    // El anterior nunca llegó a regir: vigencia vacía. El nuevo empieza el mismo día en que se cierra el anterior.
+    expect(old).toMatchObject({ validFrom: start, validUntil: start, endReason: "El curso B reemplaza al A en el programa nuevo." })
+    expect(next).toMatchObject({ validFrom: start, validUntil: null, origin: "manual" })
+    expect((await openLinks(ACT_OTHER)).map((row) => row.id)).toEqual([result.linkId])
+  })
+
+  it("cambiar un vínculo que empieza más adelante no solapa: el nuevo rige desde el inicio del anterior", async () => {
+    const later = `${YEAR + 1}-03-01`
+    const a = await links.linkPdtpInstrument({ activityId: ACT_OTHER, instrument: ref(COURSE_A), validFrom: later }, manager)
+
+    const result = await links.replacePdtpInstrumentLink({ linkId: a.linkId!, instrument: ref(COURSE_B), reason: "Cambio antes de que el vínculo rija." }, manager)
+
+    const rows = await inMemoryDb.select().from(schema.pdtpActivityInstrumentLinks).where(eq(schema.pdtpActivityInstrumentLinks.activityId, ACT_OTHER))
+    expect(rows.find((row) => row.id === a.linkId)).toMatchObject({ validFrom: later, validUntil: later })
+    expect(rows.find((row) => row.id === result.linkId)).toMatchObject({ validFrom: later, validUntil: null })
+  })
+
   it("un cambio sobre un vínculo ya cerrado es un conflicto", async () => {
     const a = await links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A) }, manager)
     await links.unlinkPdtpInstrument({ linkId: a.linkId!, reason: "Se cierra primero el vínculo." }, manager)
@@ -554,6 +583,8 @@ describe("estado de la actividad por faena", () => {
     expect(byName.get("Faena Beta")).toMatchObject({ state: "pending_link", worksiteId: WS_B })
     expect(byName.get("Faena Beta")!.nextAction).toMatchObject({ kind: "link", connectorKey: "training" })
     expect(current.state).toBe("pending_link")
+    // El motivo agregado no contradice el vínculo que ya existe.
+    expect(current.reason).toBe("Vinculada en 1 de 2 faenas: falta en 1.")
     expect(current.links).toHaveLength(1)
     expect(current.links[0]).toMatchObject({ worksiteId: WS_A, worksiteName: "Faena Alfa", activityN: 1 })
   })
@@ -736,6 +767,23 @@ describe("búsqueda de actividades y de instrumentos", () => {
     expect(compatible).toMatchObject({ compatible: true, state: "pending_link", alreadyLinked: false, connectorLabel: "Capacitación" })
     expect(compatible.worksites?.map((worksite) => worksite.id).sort()).toEqual([WS_A, WS_B])
     expect(page.hasMore).toBe(false)
+  })
+
+  it("una actividad sin destino operativo es incompatible y nunca se muestra «Configurada» con un motivo de falta", async () => {
+    await seedActivity({ id: "act-links-sin-destino", programId: PROGRAM, n: 6, catalogActivityId: CAT_MANUAL, connector: null, mode: null, title: "Actividad sin destino" })
+
+    const page = await links.searchPdtpActivitiesForInstrument({ instrument: ref(COURSE_A), programId: PROGRAM }, manager)
+    const candidate = page.items.find((item) => item.activityId === "act-links-sin-destino")!
+    expect(candidate).toMatchObject({ compatible: false, state: "invalid", incompatibleReason: expect.stringContaining("destino operativo") })
+    expect(page.items.filter((item) => !item.compatible && item.incompatibleReason?.includes("destino operativo")).every((item) => item.state !== "configured")).toBe(true)
+
+    // El filtro por estado usa el estado que se muestra.
+    const configured = await links.searchPdtpActivitiesForInstrument({ instrument: ref(COURSE_A), programId: PROGRAM, state: "configured" }, manager)
+    expect(configured.items.map((item) => item.activityId)).not.toContain("act-links-sin-destino")
+    const invalid = await links.searchPdtpActivitiesForInstrument({ instrument: ref(COURSE_A), programId: PROGRAM, state: "invalid" }, manager)
+    expect(invalid.items.map((item) => item.activityId)).toEqual(["act-links-sin-destino"])
+    // Sin destino, el servidor tampoco la vincula.
+    await expect(links.linkPdtpInstrument({ activityId: "act-links-sin-destino", instrument: ref(COURSE_A) }, manager)).rejects.toThrow(/destino operativo/)
   })
 
   it("marca las ya vinculadas y filtra por texto, año y estado", async () => {

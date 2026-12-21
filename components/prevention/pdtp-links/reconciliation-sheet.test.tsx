@@ -142,8 +142,42 @@ describe("PdtpReconciliationSheet — vista previa", () => {
       }),
     })
     renderSheet()
-    expect(await screen.findByText("No hay registros anteriores que revisar")).toBeInTheDocument()
+    // Los conteos van igual, en cero, y la conclusión distingue «no hay» de «ya cuentan».
+    const counts = await screen.findByLabelText("Registros por resultado")
+    expect(within(counts).getByText("Se puede contar").closest("div")).toHaveTextContent("0")
+    expect(within(counts).getByText("Ya cuenta").closest("div")).toHaveTextContent("0")
+    expect(screen.getByText("No hay registros de este instrumento en el período revisado.")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Contar/ })).toBeNull()
+  })
+
+  it("cuando todo el período ya cuenta lo dice con la cifra, no como un vacío", async () => {
+    mocks.preview.mockResolvedValue({
+      ok: true,
+      data: reconciliationPreview({
+        ledger: { counts: reconciliationCounts({ already_counted: 1 }), eligibleEventIds: [], sample: [] },
+        native: { available: true, counts: reconciliationCounts(), eligibleFactKeys: [], sample: [] },
+        eligibleTotal: 0,
+      }),
+    })
+    renderSheet()
+    const counts = await screen.findByLabelText("Registros por resultado")
+    expect(within(counts).getByText("Ya cuenta").closest("div")).toHaveTextContent("1")
+    expect(screen.getByText("Todos los registros del período ya cuentan (1).")).toBeInTheDocument()
+    expect(screen.queryByText("No hay registros de este instrumento en el período revisado.")).toBeNull()
+    expect(screen.queryByRole("button", { name: /Contar/ })).toBeNull()
+  })
+
+  it("con registros que no se pueden contar por otras causas, dice que ninguno se puede contar", async () => {
+    mocks.preview.mockResolvedValue({
+      ok: true,
+      data: reconciliationPreview({
+        ledger: { counts: reconciliationCounts({ closed_period: 2, already_counted: 1 }), eligibleEventIds: [], sample: [] },
+        native: { available: true, counts: reconciliationCounts(), eligibleFactKeys: [], sample: [] },
+        eligibleTotal: 0,
+      }),
+    })
+    renderSheet()
+    expect(await screen.findByText("Ningún registro se puede contar ahora: cada resultado dice por qué.")).toBeInTheDocument()
   })
 
   it("una falla al cargar se dice y se puede reintentar", async () => {

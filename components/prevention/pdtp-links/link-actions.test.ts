@@ -68,6 +68,27 @@ describe("needsAttention — la condición de «Requiere tu atención»", () => 
     expect(needsAttention(overview({ state: "manual" }))).toBe(false)
   })
 
+  it("sin permiso de vincular no cuenta «Vincular» ni «Corregir», aunque el servidor las haya resuelto como acciones", () => {
+    // El Centro resuelve `nextAction` con permisos de lectura: quien sólo mira recibía «Vincular»
+    // y la fila contaba aunque la pantalla le diga «Pídeselo a …».
+    expect(needsAttention(pendingOverview(), { canLink: false })).toBe(false)
+    expect(needsAttention(overview({
+      state: "invalid",
+      byWorksite: [{ activityId: "act-1", worksiteId: null, worksiteName: null, state: "invalid", reason: "x", nextAction: { kind: "fix", message: "x" } }],
+    }), { canLink: false })).toBe(false)
+    // Con permiso (o sin decirlo) cuenta como siempre.
+    expect(needsAttention(pendingOverview(), { canLink: true })).toBe(true)
+    expect(needsAttention(pendingOverview())).toBe(true)
+  })
+
+  it("«Habilitar» lleva a la pantalla del instrumento: cuenta aunque no pueda vincular", () => {
+    const draft = instrument({ status: "draft", statusLabel: "Borrador", href: "/prevencion/capacitacion?curso=c1" })
+    expect(needsAttention(overview({
+      state: "pending_enablement",
+      byWorksite: [{ activityId: "act-1", worksiteId: null, worksiteName: null, state: "pending_enablement", reason: "x", nextAction: { kind: "enable", instrument: draft } }],
+    }), { canLink: false })).toBe(true)
+  })
+
   it("no cuenta lo pendiente cuya única salida es pedírselo a otro (TB3 y TB5 cuadran)", () => {
     expect(needsAttention(pendingOverview({
       byWorksite: [{ activityId: "act-2", worksiteId: null, worksiteName: null, state: "pending_link", reason: "x", nextAction: { kind: "request", roleLabels: [] } }],

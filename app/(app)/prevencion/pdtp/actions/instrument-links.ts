@@ -194,7 +194,12 @@ export async function searchPdtpActivitiesForInstrumentAction(input: PdtpActivit
   }
 }
 
-export async function getPdtpActivityLinkOverviewAction(activityId: string): Promise<LinkActionResult<PdtpActivityLinkOverview>> {
+/**
+ * `canLinkAllWorksites`: el alcance de quien consulta es global, así que puede
+ * vincular a «todas las faenas». Sólo para que la interfaz no ofrezca una
+ * opción que el servidor va a rechazar; el servidor sigue siendo la autoridad.
+ */
+export async function getPdtpActivityLinkOverviewAction(activityId: string): Promise<LinkActionResult<PdtpActivityLinkOverview & { canLinkAllWorksites: boolean }>> {
   const guard = await guardPermission(VIEW_PERMISSION)
   if (guard.error) return guard.error
   try {
@@ -202,7 +207,7 @@ export async function getPdtpActivityLinkOverviewAction(activityId: string): Pro
     const actor = pdtpLinkActorFromSession(guard.session)
     const overview = await loadPdtpActivityLinkOverview(id, actor.access.scope, { permissions: actor.access.permissions })
     if (!overview) return { ok: false, message: "La actividad no existe o está fuera de tu alcance." }
-    return { ok: true, data: overview }
+    return { ok: true, data: { ...overview, canLinkAllWorksites: actor.access.scope === "all" } }
   } catch (error) {
     return fail(error)
   }
@@ -217,6 +222,8 @@ export async function getPdtpInstrumentLinksAction(ref: PdtpInstrumentRef): Prom
   instrument?: PdtpInstrumentSummary | null
   canManage: boolean
   manageHint: string | null
+  /** El alcance de quien consulta es global: puede vincular a «todas las faenas». */
+  canLinkAllWorksites: boolean
 }>> {
   const guard = await guardPermission(VIEW_PERMISSION)
   if (guard.error) return guard.error
@@ -241,7 +248,7 @@ export async function getPdtpInstrumentLinksAction(ref: PdtpInstrumentRef): Prom
         : connector
           ? `Pídeselo a quien configura ${connector.label}.`
           : "Este instrumento no se puede vincular a actividades del programa."
-    return { ok: true, data: { links, catalogBindings, instrument, canManage, manageHint } }
+    return { ok: true, data: { links, catalogBindings, instrument, canManage, manageHint, canLinkAllWorksites: actor.access.scope === "all" } }
   } catch (error) {
     return fail(error)
   }

@@ -71,7 +71,7 @@ export default async function CapacitacionPage({
   // filtros ni consultas con el control anual, así que se resuelve aparte y antes
   // de que el calendario y la lista cuenten nada.
   if (parseTrainingViewParam(params?.vista) === "cursos") {
-    return coursesPage({ params: params ?? {}, access, canRecord })
+    return coursesPage({ params: params ?? {}, access, canRecord, canLinkProgram: can(session, "prevention:pdtp:program:manage") })
   }
   // `?estado=` desconocido (`pendiente`, texto a mano): se normaliza a la vista por
   // omisión. Sin esto la lista mostraría «Pendientes» pero ninguna pestaña
@@ -259,10 +259,12 @@ function toSearchParams(params: Record<string, string | string[] | undefined>): 
  * por URL, su ficha (`?curso=`) y el alta (`?nuevo=1`). Respeta el buscador de
  * la ruta (`?q=`), que ya vive en `ROUTES_WITH_OWN_SEARCH` y es el de la lista.
  */
-async function coursesPage({ params, access, canRecord }: {
+async function coursesPage({ params, access, canRecord, canLinkProgram }: {
   params: Record<string, string | string[] | undefined>
   access: Parameters<typeof listTrainingOccurrenceWorksites>[0]
   canRecord: boolean
+  /** Administra el programa preventivo: junto con registrar capacitación, es lo que pide el servidor para vincular. */
+  canLinkProgram: boolean
 }) {
   const year = await resolveTrainingOccurrenceYear(params.year ?? params.anio)
   const search = (first(params.q) ?? "").trim().slice(0, MAX_SEARCH_LENGTH)
@@ -311,6 +313,7 @@ async function coursesPage({ params, access, canRecord }: {
         search={search}
         years={years}
         canRecord={canRecord}
+        canLink={canRecord && canLinkProgram}
         loadError={result.ok ? null : result.message}
       />
     </PageContainer>

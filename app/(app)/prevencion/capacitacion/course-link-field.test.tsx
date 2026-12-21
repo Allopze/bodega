@@ -72,7 +72,7 @@ describe("campo «Curso» del registro de sesión", () => {
     getLinks.mockResolvedValue({ ok: true, data: { links: [link()], catalogBindings: [], canManage: true, manageHint: null } })
     render(<Harness />)
     await choose("Primeros auxilios")
-    expect(await screen.findByText("Se imputará a: N° 12 Capacitar en trabajo en altura.")).toBeTruthy()
+    expect(await screen.findByText("Se imputará a: N°12 Capacitar en trabajo en altura.")).toBeTruthy()
     expect(getLinks).toHaveBeenCalledWith({ sourceType: "capacitacion_ocurrencia", sourceId: "c-1", eventType: "close" })
   })
 

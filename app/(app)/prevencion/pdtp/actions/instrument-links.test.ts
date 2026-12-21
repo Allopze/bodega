@@ -169,8 +169,21 @@ describe("consultas", () => {
     await expect(getPdtpActivityLinkOverviewAction("a1")).resolves.toEqual({ ok: false, message: "La actividad no existe o está fuera de tu alcance." })
 
     overviewLoader.mockResolvedValueOnce({ activityId: "a1" })
-    await expect(getPdtpActivityLinkOverviewAction("a1")).resolves.toEqual({ ok: true, data: { activityId: "a1" } })
+    await expect(getPdtpActivityLinkOverviewAction("a1")).resolves.toEqual({ ok: true, data: { activityId: "a1", canLinkAllWorksites: true } })
     expect(overviewLoader).toHaveBeenLastCalledWith("a1", "all", { permissions: ACTOR.access.permissions })
+  })
+
+  it("avisa a la interfaz si quien consulta puede vincular a todas las faenas, sin quitarle autoridad al servidor", async () => {
+    const scoped = { ...ACTOR, access: { scope: ["ws-1"], permissions: ACTOR.access.permissions } }
+    service.pdtpLinkActorFromSession.mockReturnValue(scoped)
+
+    overviewLoader.mockResolvedValueOnce({ activityId: "a1" })
+    await expect(getPdtpActivityLinkOverviewAction("a1")).resolves.toEqual({ ok: true, data: { activityId: "a1", canLinkAllWorksites: false } })
+    expect(overviewLoader).toHaveBeenLastCalledWith("a1", ["ws-1"], { permissions: ACTOR.access.permissions })
+
+    service.listPdtpLinksForInstrument.mockResolvedValue({ links: [], catalogBindings: [] })
+    catalog.describePdtpInstrument.mockResolvedValue(null)
+    await expect(getPdtpInstrumentLinksAction(COURSE)).resolves.toMatchObject({ ok: true, data: { canManage: true, canLinkAllWorksites: false } })
   })
 
   it("los vínculos del instrumento dicen si quien consulta puede administrarlos y a quién pedírselo", async () => {
@@ -180,7 +193,7 @@ describe("consultas", () => {
     catalog.describePdtpInstrument.mockResolvedValue(null)
 
     const allowed = await getPdtpInstrumentLinksAction(COURSE)
-    expect(allowed).toEqual({ ok: true, data: { links: [], catalogBindings: [], instrument: null, canManage: true, manageHint: null } })
+    expect(allowed).toEqual({ ok: true, data: { links: [], catalogBindings: [], instrument: null, canManage: true, manageHint: null, canLinkAllWorksites: true } })
     expect(catalog.describePdtpInstrument).toHaveBeenCalledWith(COURSE, ACTOR.access)
 
     service.pdtpLinkActorFromSession.mockReturnValue({ ...ACTOR, access: { scope: "all", permissions: ["prevention:pdtp:view", "prevention:pdtp:program:manage"] } })

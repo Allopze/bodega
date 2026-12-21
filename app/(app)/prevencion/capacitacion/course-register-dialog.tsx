@@ -70,7 +70,7 @@ export function CourseRegisterDialog({ worksites, defaultWorksiteId, year, trigg
           {triggerLabel}
         </Button>
       </DialogTrigger>
-      <DialogContent aria-describedby="course-register-description" className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <RegisterForm key={key} worksites={worksites} defaultWorksiteId={defaultWorksiteId} year={year} onClose={() => setOpen(false)} />
       </DialogContent>
     </Dialog>
@@ -115,7 +115,7 @@ function RegisterForm({ worksites, defaultWorksiteId, year, onClose }: {
     <>
       <DialogHeader>
         <DialogTitle>Registrar curso o sesión de capacitación</DialogTitle>
-        <DialogDescription id="course-register-description">
+        <DialogDescription>
           Cada persona queda con su asistencia y su evaluación. El curso del art. 16 pide 8 horas como mínimo, completadas en 3 meses, y vale 2 años.
         </DialogDescription>
       </DialogHeader>

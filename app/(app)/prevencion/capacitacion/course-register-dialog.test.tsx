@@ -124,6 +124,14 @@ describe("registrar una sesión con o sin curso", () => {
     expect(getLinks).toHaveBeenCalledWith({ sourceType: "capacitacion_ocurrencia", sourceId: "c-1", eventType: "close" })
   })
 
+  it("el diálogo tiene descripción: Radix no avisa «Missing Description or aria-describedby»", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const dialog = await openDialog()
+    expect(document.getElementById(dialog.getAttribute("aria-describedby")!)).toBeTruthy()
+    expect(warn.mock.calls.filter(([message]) => String(message).includes("Missing `Description`"))).toEqual([])
+    warn.mockRestore()
+  })
+
   it("el botón de la vista de cursos se llama «Registrar sesión» y abre el mismo diálogo", async () => {
     const dialog = await openDialog({ triggerLabel: "Registrar sesión" })
     expect(dialog).toBeTruthy()

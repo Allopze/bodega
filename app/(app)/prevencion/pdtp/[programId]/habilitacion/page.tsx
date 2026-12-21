@@ -117,6 +117,7 @@ export default async function PdtpLinkCenterPage({ params }: { params: Promise<{
           connectors={connectors}
           programWorksites={programWorksites.map((worksite) => ({ id: worksite.id, name: worksite.name }))}
           canManage={canManageProgram}
+          canLinkAllWorksites={linkScope === "all"}
           manageHint={canManageProgram ? null : "Pídeselo a quien administra el programa."}
           problemRows={problemRows}
           total={report.total}

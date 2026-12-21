@@ -426,17 +426,24 @@ describe("caso 6: capacitar al 90 % de los conductores", () => {
     }
   })
 
-  it("distingue por qué no hay números: faltan datos, no aplica, sin casos y vencida", async () => {
+  it("distingue por qué no hay números: faltan datos, no aplica, sin registros todavía y vencida", async () => {
     await seedProgram()
     // Vencida: junio ya pasó, hay padrón y nadie registrado.
-    expect(await explain()).toMatchObject({ numerator: 0, denominator: 20, emptyReason: "overdue", met: false, records: [] })
-    // Sin casos: aún no llega el mes planificado.
-    expect(await explain({ month: 3 })).toMatchObject({ emptyReason: "no_cases", formal: { planned: 0, executed: 0 } })
-    // Faltan datos: la capacidad no clasifica a nadie.
+    const overdue = await explain()
+    expect(overdue).toMatchObject({ numerator: 0, denominator: 20, threshold: 18, emptyReason: "overdue", met: false, records: [] })
+    expect(overdue.summary).toBe("0 de 20 conductores capacitados · Meta: 18 (90 %) · Todavía no hay registros en el período")
+    // Sin registros todavía: aún no llega el mes planificado; la población existe, así que no faltan datos.
+    const early = await explain({ month: 3 })
+    expect(early).toMatchObject({ emptyReason: null, denominator: 20, formal: { planned: 0, executed: 0 } })
+    expect(early.summary).toBe("0 de 20 conductores capacitados · Meta: 18 (90 %) · Todavía no hay registros en el período")
+    // Faltan datos: la capacidad configurada no clasifica a nadie en la faena.
     await inMemoryDb.update(schema.pdtpActivities).set({ subjectCapabilityCodes: ["sin_clasificar"] }).where(eq(schema.pdtpActivities.id, A_COV))
     const missing = await explain()
     expect(missing).toMatchObject({ emptyReason: "missing_data", denominator: null, threshold: null, met: null, realPercent: null })
-    expect(missing.summary).toMatch(/Sin población definida/)
+    expect(missing.summary).toBe("Nadie en la faena tiene las capacidades configuradas: asígnala a los cargos para definir la población.")
+    // Una fuente que sólo cuenta (extintores, GES, equipos) no identifica personas: tampoco hay a quién medir, y se dice distinto.
+    await inMemoryDb.update(schema.pdtpActivities).set({ subjectSource: "extintores", subjectCapabilityCodes: null }).where(eq(schema.pdtpActivities.id, A_COV))
+    expect((await explain()).summary).toBe("La población de esta actividad no identifica personas: no se puede medir por personas distintas.")
     // No aplica: la actividad está excluida de la faena.
     await inMemoryDb.insert(schema.pdtpActivityWorksiteExclusions).values({
       id: "excl-tc", activityId: A_COV, worksiteId: WS, reason: "La faena no tiene conductores", createdAt: nowIso(),
@@ -512,6 +519,103 @@ describe("padrón nominal y meta de la cobertura por personas", () => {
     expect(await explain({ month: 2 })).toMatchObject({ numerator: 0, met: false, periodEnd: "2026-02-28" })
     expect(await explain({ month: 3 })).toMatchObject({ numerator: 17, met: false, periodEnd: "2026-03-31" })
     expect(await explain({ month: 5 })).toMatchObject({ numerator: 18, met: true })
+  })
+})
+
+/* ── «Ver cálculo»: cero que se explica y registro que dice de dónde viene ── */
+
+describe("«Ver cálculo»: explicaciones claras", () => {
+  it("un programa que todavía no está activo se dice, y no es «faltan datos» ni «vencida»", async () => {
+    await seedProgram()
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "draft" }).where(eq(schema.pdtpPrograms.id, PROGRAM))
+    const calc = await explain()
+    expect(calc).toMatchObject({ numerator: 0, denominator: 20, threshold: 18, emptyReason: null, met: false })
+    expect(calc.summary).toBe("0 de 20 conductores capacitados · Meta: 18 (90 %) · El programa todavía no está activo")
+    // Cerrado: otra frase.
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "closed" }).where(eq(schema.pdtpPrograms.id, PROGRAM))
+    expect((await explain()).summary).toBe("0 de 20 conductores capacitados · Meta: 18 (90 %) · El programa ya no está activo")
+  })
+
+  it("varias faenas: las que no tienen a nadie con la capacidad no vuelven mudo el resultado; se nombran", async () => {
+    await seedProgram()
+    const calc = await explainPdtpActivityCalculation({ activityId: A_COV, month: 6 }, access())
+    expect(calc).toMatchObject({ worksiteId: null, numerator: 0, denominator: 20, threshold: 18, emptyReason: "overdue" })
+    expect(calc.summary).toBe("0 de 20 conductores capacitados · Meta: 18 (90 %) · Todavía no hay registros en el período · Sin conductores en 1 faena")
+    expect(calc.pendingSubjectCount).toBe(20)
+    // Si NINGUNA faena tiene población, sí falta el padrón, y la causa es la real.
+    await inMemoryDb.insert(schema.workerCapabilities).values({ id: "cap-tc-sin-nadie", code: "operador", name: "Operadores", isActive: true }).onConflictDoNothing()
+    await inMemoryDb.update(schema.pdtpActivities).set({ subjectCapabilityCodes: ["operador"] }).where(eq(schema.pdtpActivities.id, A_COV))
+    const none = await explainPdtpActivityCalculation({ activityId: A_COV, month: 6 }, access())
+    expect(none).toMatchObject({ emptyReason: "missing_data", denominator: null, worksiteId: null, pendingSubjectCount: 0 })
+    expect(none.summary).toBe("Nadie en las 2 faenas tiene la capacidad «Operadores»: asígnala a los cargos para definir la población.")
+  })
+
+  it("una capacidad con nombre de acción se cita en vez de conjugarla", async () => {
+    await seedProgram()
+    await inMemoryDb.insert(schema.workerCapabilities).values({ id: "cap-tc-verbo", code: "conduce_vehiculos", name: "Conduce vehículos", isActive: true }).onConflictDoNothing()
+    await inMemoryDb.insert(schema.workerPositionCapabilities).values({ positionId: POSITION_ID, capabilityId: "cap-tc-verbo" }).onConflictDoNothing()
+    await inMemoryDb.update(schema.pdtpActivities).set({ subjectCapabilityCodes: ["conduce_vehiculos"], targetValue: null }).where(eq(schema.pdtpActivities.id, A_COV))
+    const calc = await explain()
+    expect(calc.summary).toBe("0 de 20 personas con «Conduce vehículos» capacitadas · Meta: 20 · Todavía no hay registros en el período")
+  })
+
+  it("un registro que cuenta nombra el curso, la sesión y el vínculo con su vigencia, sin datos de personas", async () => {
+    await seedScenario(ids(1, 12), [...ids(11, 12), ...ids(13, 18)])
+    const calc = await explain()
+    const accepted = calc.records.find((record) => record.status === "accepted")!
+    expect(accepted.reason).toMatch(/^Primera evidencia válida de esta persona: sesión «Manejo defensivo» del \d\d-\d\d-2026 \(curso CUR-001\), acreditada por el vínculo operativo vigente desde el 01-01-2026\.$/)
+    const first = calc.records.filter((record) => record.status === "accepted" && record.label.includes("10-03-2026"))[0]!
+    expect(first.reason).toContain("sesión «Manejo defensivo» del 10-03-2026 (curso CUR-001)")
+    const duplicate = calc.records.find((record) => record.status === "duplicate")!
+    expect(duplicate.reason).toBe("Repetido: esta persona ya cuenta con la evidencia del 10-03-2026; esta no suma de nuevo.")
+    // Sin nombres en los motivos, aunque quien consulta pueda ver personas.
+    expect(calc.records.every((record) => !/Nombre d\d\d/.test(record.reason ?? ""))).toBe(true)
+  })
+
+  it("con el vínculo ya cerrado se dice hasta cuándo rigió", async () => {
+    await seedScenario(ids(1, 3), ids(4, 5))
+    await inMemoryDb.update(schema.pdtpActivityInstrumentLinks)
+      .set({ validUntil: "2026-07-01", endedAt: nowIso(), endReason: "Cambio de instrumento de prueba" })
+    expect((await explain()).records[0]!.reason).toContain("acreditada por el vínculo operativo vigente desde el 01-01-2026 hasta el 01-07-2026.")
+  })
+
+  it("en una actividad por unidad: la sesión por vínculo, la inspección por catálogo y la carga manual se distinguen", async () => {
+    await seedProgram({ coverage: false, quantity: true })
+    const course = await newCourse()
+    await linkCourse(course.id, A_QTY, CAT_QTY)
+    await addSession(course.id, ids(1, 3), "2026-06-02")
+    const now = nowIso()
+    await inMemoryDb.insert(schema.preventionInspectionTemplates).values({
+      id: "tpl-tc", code: "extintores_tc", versionLabel: "01", name: "Extintores de camioneta", kind: "inspection",
+      definitionSnapshot: { sections: [] }, contentHash: "e".repeat(64), status: "approved", authorUserId: USER_ID, approvedByUserId: USER_ID, approvedAt: now,
+    })
+    await inMemoryDb.insert(schema.preventionInspectionRuns).values({
+      id: "run-tc", code: "INS-0042", templateId: "tpl-tc", worksiteId: WS, status: "completed", executedByUserId: USER_ID, executedAt: "2026-06-09T15:00:00.000Z", createdByUserId: USER_ID,
+    })
+    await inMemoryDb.insert(schema.pdtpExecutions).values([
+      {
+        id: "exec-tc-insp", activityId: A_QTY, worksiteId: WS, year: YEAR, month: 6, week: 2, executedQuantity: 1, status: "approved", origin: "integration",
+        sourceType: "inspeccion", sourceId: "run-tc", sourceMetadataJson: {}, executedByUserId: USER_ID, executedAt: "2026-06-09T15:00:00.000Z", createdAt: now, updatedAt: now,
+      },
+      {
+        id: "exec-tc-manual", activityId: A_QTY, worksiteId: WS, year: YEAR, month: 6, week: 3, executedQuantity: 1, status: "approved", origin: "manual",
+        executedByUserId: USER_ID, createdAt: now, updatedAt: now,
+      },
+    ])
+    const calc = await explainPdtpActivityCalculation({ activityId: A_QTY, worksiteId: WS, month: 6 }, access())
+    const reasons = calc.records.filter((record) => record.status === "accepted").map((record) => record.reason)
+    expect(reasons).toContain("Cuenta: sesión «Manejo defensivo» del 02-06-2026 (curso CUR-001), acreditada por el vínculo operativo vigente desde el 01-01-2026.")
+    expect(reasons).toContain("Cuenta: inspección INS-0042 (plantilla «Extintores de camioneta»), acreditada por la compatibilidad de catálogo de la actividad.")
+    expect(reasons).toContain("Carga manual aprobada.")
+    expect(reasons.some((reason) => /otro módulo/.test(reason ?? ""))).toBe(false)
+  })
+
+  it("los demás modos también dicen que el programa no está activo cuando no hay registros", async () => {
+    await seedProgram({ coverage: false, quantity: true })
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "draft" }).where(eq(schema.pdtpPrograms.id, PROGRAM))
+    const calc = await explainPdtpActivityCalculation({ activityId: A_QTY, worksiteId: WS, month: 6 }, access())
+    expect(calc.summary).toBe("0 de 2 realizadas · El programa todavía no está activo")
+    expect(calc.emptyReason).toBe("no_cases")
   })
 })
 

@@ -70,7 +70,7 @@ type ActivityRowVm = {
   search: string
 }
 
-function buildRow(overview: PdtpActivityLinkOverview): ActivityRowVm {
+function buildRow(overview: PdtpActivityLinkOverview, canLink: boolean): ActivityRowVm {
   const seen = new Set<string>()
   const instruments: InstrumentLine[] = []
   for (const link of overview.links) {
@@ -93,7 +93,7 @@ function buildRow(overview: PdtpActivityLinkOverview): ActivityRowVm {
     connectorKey: overview.connectorKey,
     connectorLabel: overview.connectorLabel,
     state: overview.state,
-    attention: needsAttention(overview),
+    attention: needsAttention(overview, { canLink }),
     action: primaryActionOf(overview),
     instruments,
     responsible: overview.responsibleDisplay,
@@ -145,6 +145,7 @@ export function ActivitiesTab({
   connectors,
   programWorksites,
   canManage,
+  canLinkAllWorksites,
   manageHint,
 }: {
   programId: string
@@ -154,6 +155,8 @@ export function ActivitiesTab({
   connectors: CenterConnector[]
   programWorksites: Array<{ id: string; name: string }>
   canManage: boolean
+  /** Alcance global: sólo así se ofrece vincular «todas las faenas». */
+  canLinkAllWorksites: boolean
   manageHint: string | null
 }) {
   const router = useRouter()
@@ -170,9 +173,12 @@ export function ActivitiesTab({
   const connectorByKey = React.useMemo(() => new Map(connectors.map((connector) => [connector.key, connector])), [connectors])
   const allRows = React.useMemo(
     () => overviews
-      .map(buildRow)
+      .map((overview) => {
+        const connector = overview.connectorKey ? connectorByKey.get(overview.connectorKey) : undefined
+        return buildRow(overview, Boolean(connector && connector.canLink && connector.kinds.length > 0))
+      })
       .sort((a, b) => PDTP_LINK_STATE_RANK[a.state] - PDTP_LINK_STATE_RANK[b.state] || a.n - b.n),
-    [overviews],
+    [overviews, connectorByKey],
   )
 
   useWorksiteFilterPresence(programWorksites.length > 1)
@@ -282,7 +288,7 @@ export function ActivitiesTab({
   const [openId, setOpenId] = React.useState<string | null>(urlActivity || null)
   React.useEffect(() => { setOpenId(urlActivity || null) }, [urlActivity])
   const openRow = allRows.find((row) => row.id === openId) ?? null
-  const [linking, setLinking] = React.useState<{ row: ActivityRowVm; worksiteId: string | null } | null>(null)
+  const [linking, setLinking] = React.useState<ActivityRowVm | null>(null)
   const [unlinking, setUnlinking] = React.useState<{ row: ActivityRowVm; link: PdtpActivityLinkSummary } | null>(null)
   const [replacing, setReplacing] = React.useState<{ row: ActivityRowVm; link: PdtpActivityLinkSummary } | null>(null)
   const [calcRow, setCalcRow] = React.useState<ActivityRowVm | null>(null)
@@ -382,7 +388,7 @@ export function ActivitiesTab({
         <TableCell nowrap className="align-top text-sm text-[var(--color-text-muted)]">{row.nextDueOn ? formatDate(row.nextDueOn) : "—"}</TableCell>
         <TableCell className="align-top">
           <div className="flex items-center justify-end gap-1">
-            <PrimaryAction row={row} canLink={canLinkRow(row)} lackHint={lackHint(row)} onLink={(worksiteId) => setLinking({ row, worksiteId })} onOpen={openPanel} />
+            <PrimaryAction row={row} canLink={canLinkRow(row)} lackHint={lackHint(row)} onLink={() => setLinking(row)} onOpen={openPanel} />
             <RowActions label={`actividad N°${row.n} ${row.title}`} actions={rowActions(row)} />
           </div>
         </TableCell>
@@ -418,7 +424,7 @@ export function ActivitiesTab({
                 />
               </span>
             )}
-            <PrimaryAction row={row} canLink={canLinkRow(row)} lackHint={lackHint(row)} onLink={(worksiteId) => setLinking({ row, worksiteId })} onOpen={openPanel} />
+            <PrimaryAction row={row} canLink={canLinkRow(row)} lackHint={lackHint(row)} onLink={() => setLinking(row)} onOpen={openPanel} />
             <RowActions label={`actividad N°${row.n} ${row.title}`} actions={rowActions(row)} />
           </>
         }
@@ -445,7 +451,7 @@ export function ActivitiesTab({
     setBatch(null)
     if (batchApplied.current) setSelected(new Set())
   }
-  const linkingConnector = linking?.row.connectorKey ? connectorByKey.get(linking.row.connectorKey) : undefined
+  const linkingConnector = linking?.connectorKey ? connectorByKey.get(linking.connectorKey) : undefined
   const unlinkedLabel = (row: ActivityRowVm) => `N°${row.n} ${row.title}`
 
   return (
@@ -596,13 +602,13 @@ export function ActivitiesTab({
         <PdtpLinkInstrumentSheet
           open
           onOpenChange={(open) => { if (!open) setLinking(null) }}
-          activityId={linking.row.id}
-          activityLabel={unlinkedLabel(linking.row)}
+          activityId={linking.id}
+          activityLabel={unlinkedLabel(linking)}
           connectorKey={linkingConnector.key}
           kinds={linkingConnector.kinds}
           programWorksites={programWorksites}
-          expectedFingerprint={linking.row.overview.fingerprint}
-          defaultWorksiteId={linking.worksiteId}
+          expectedFingerprint={linking.overview.fingerprint}
+          canLinkAllWorksites={canLinkAllWorksites}
           createHref={linkingConnector.createHref}
           createLabel={linkingConnector.createLabel ?? undefined}
           onLinked={refresh}
@@ -615,7 +621,7 @@ export function ActivitiesTab({
           open
           onOpenChange={(open) => { if (!open) setUnlinking(null) }}
           linkId={unlinking.link.linkId}
-          targetLabel={`${unlinking.link.instrument.name} de ${unlinkedLabel(unlinking.row)}`}
+          targetLabel={`«${unlinking.link.instrument.name}» de la actividad ${unlinkedLabel(unlinking.row)}`}
           expectedFingerprint={unlinking.row.overview.fingerprint}
           onDone={refresh}
           onRefresh={refresh}
@@ -644,6 +650,7 @@ export function ActivitiesTab({
           activities={batch.activities}
           connector={batch.connector}
           programWorksites={programWorksites}
+          canLinkAllWorksites={canLinkAllWorksites}
           onDone={() => {
             batchApplied.current = true
             refresh()
@@ -665,7 +672,7 @@ function InstrumentLines({ lines, empty }: { lines: InstrumentLine[]; empty: str
           {line.href
             ? <Link href={line.href} className="text-[var(--color-primary-ink)] hover:underline">{line.label}</Link>
             : <span className="text-[var(--color-text)]">{line.label}</span>}
-          {line.general && <span className="ml-1.5 text-xs text-[var(--color-text-subtle)]">general</span>}
+          {line.general && <>{" "}<span className="ml-1.5 text-xs text-[var(--color-text-subtle)]">general</span></>}
         </li>
       ))}
       {lines.length > shown.length && (
@@ -719,7 +726,7 @@ function PrimaryAction({
   canLink: boolean
   /** Lo que se dice cuando quien mira no puede vincular. */
   lackHint: string
-  onLink: (worksiteId: string | null) => void
+  onLink: () => void
   onOpen: (row: ActivityRowVm) => void
 }) {
   const action = row.action
@@ -734,7 +741,7 @@ function PrimaryAction({
       return <span className="max-w-40 text-right text-xs text-[var(--color-text-muted)]">{lackHint}</span>
     }
     return (
-      <Button type="button" size="sm" variant="secondary" onClick={() => onLink(action.worksiteId)} aria-label={`${action.label} · ${context}`}>
+      <Button type="button" size="sm" variant="secondary" onClick={onLink} aria-label={`${action.label} · ${context}`}>
         {action.label}
       </Button>
     )

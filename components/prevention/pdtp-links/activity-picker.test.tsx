@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 const { searchMock } = vi.hoisted(() => ({ searchMock: vi.fn() }))
 vi.mock("@/app/(app)/prevencion/pdtp/actions/instrument-links", () => ({
@@ -72,6 +72,26 @@ describe("PdtpActivityPicker", () => {
     expect(screen.getByText(/se acredita con plantillas de inspección/)).toBeInTheDocument()
     fireEvent.click(radio)
     expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("una incompatible no lleva insignia de estado: sólo su motivo", async () => {
+    searchMock.mockResolvedValue(page())
+    renderPicker()
+    const radio = await screen.findByRole("radio", { name: /Inspeccionar extintores/ })
+    const label = radio.closest("label") as HTMLElement
+    // El fixture la deja con estado «pendiente de vinculación»: no se dice, porque no se puede vincular.
+    expect(within(label).queryByText("Pendiente de vinculación")).toBeNull()
+    expect(within(label).queryByText("Ya vinculada")).toBeNull()
+    expect(within(label).getByText(/se acredita con plantillas de inspección/)).toBeInTheDocument()
+  })
+
+  it("el conteo anunciado concuerda en número: «1 actividad», no «1 actividades»", async () => {
+    searchMock.mockResolvedValue(page([pending]))
+    renderPicker()
+    await screen.findByRole("radio", { name: /Capacitar a conductores/ })
+    const status = screen.getByRole("status")
+    expect(status).toHaveTextContent("1 actividad")
+    expect(status.textContent).not.toMatch(/1 actividades/)
   })
 
   it("elegir una actividad llama a onChange con la actividad completa", async () => {

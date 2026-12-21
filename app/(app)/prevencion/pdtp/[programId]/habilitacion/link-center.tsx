@@ -40,6 +40,7 @@ export function LinkCenter({
   connectors,
   programWorksites,
   canManage,
+  canLinkAllWorksites = true,
   manageHint,
   problemRows,
   total,
@@ -52,6 +53,8 @@ export function LinkCenter({
   connectors: CenterConnector[]
   programWorksites: Array<{ id: string; name: string }>
   canManage: boolean
+  /** Alcance global: sólo así se ofrece vincular «todas las faenas». Por defecto, sí. */
+  canLinkAllWorksites?: boolean
   manageHint: string | null
   problemRows: ReadinessRow[]
   total: number
@@ -93,6 +96,7 @@ export function LinkCenter({
           connectors={connectors}
           programWorksites={programWorksites}
           canManage={canManage}
+          canLinkAllWorksites={canLinkAllWorksites}
           manageHint={manageHint}
         />
       </TabsContent>
@@ -102,7 +106,9 @@ export function LinkCenter({
           programYear={programYear}
           overviews={overviews}
           connectors={connectors}
+          programWorksites={programWorksites}
           canManage={canManage}
+          canLinkAllWorksites={canLinkAllWorksites}
         />
       </TabsContent>
       <TabsContent value="problemas">

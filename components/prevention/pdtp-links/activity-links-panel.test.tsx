@@ -101,7 +101,6 @@ describe("PdtpActivityLinksPanel", () => {
     const { onChanged } = renderPanel()
 
     fireEvent.click(await screen.findByRole("button", { name: "Vincular curso" }))
-    fireEvent.click(await screen.findByRole("button", { name: /Elegir curso/ }))
     fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))
     expect(await screen.findByText(/Se imputará a N°2 Inspeccionar extintores, en todas las faenas del programa/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Vincular" }))
@@ -127,7 +126,6 @@ describe("PdtpActivityLinksPanel", () => {
     renderPanel()
 
     fireEvent.click(await screen.findByRole("button", { name: "Vincular curso" }))
-    fireEvent.click(await screen.findByRole("button", { name: /Elegir curso/ }))
     fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))
     fireEvent.change(await screen.findByLabelText("Motivo"), { target: { value: "  Acredita las charlas del turno  " } })
     fireEvent.click(screen.getByRole("button", { name: "Vincular" }))
@@ -143,7 +141,6 @@ describe("PdtpActivityLinksPanel", () => {
     renderPanel()
 
     fireEvent.click(await screen.findByRole("button", { name: "Vincular curso" }))
-    fireEvent.click(await screen.findByRole("button", { name: /Elegir curso/ }))
     fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))
     const confirm = await screen.findByRole("button", { name: "Vincular" })
     fireEvent.click(confirm)
@@ -160,7 +157,6 @@ describe("PdtpActivityLinksPanel", () => {
     renderPanel()
 
     fireEvent.click(await screen.findByRole("button", { name: "Vincular curso" }))
-    fireEvent.click(await screen.findByRole("button", { name: /Elegir curso/ }))
     fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))
     fireEvent.click(await screen.findByRole("button", { name: "Vincular" }))
 
@@ -179,7 +175,6 @@ describe("PdtpActivityLinksPanel", () => {
     renderPanel()
 
     fireEvent.click(await screen.findByRole("button", { name: "Vincular curso" }))
-    fireEvent.click(await screen.findByRole("button", { name: /Elegir curso/ }))
     fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))
     fireEvent.click(await screen.findByRole("button", { name: "Vincular" }))
 
@@ -218,8 +213,7 @@ describe("PdtpActivityLinksPanel", () => {
 
     openRowMenu("Acciones de vínculo Inducción de seguridad")
     fireEvent.click(await screen.findByRole("menuitem", { name: "Cambiar" }))
-    const dialog = await screen.findByRole("dialog", { name: /Cambiar instrumento/ })
-    fireEvent.click(within(dialog).getByRole("button", { name: /Elegir curso/ }))
+    await screen.findByRole("dialog", { name: /Cambiar instrumento/ })
     fireEvent.click(await screen.findByRole("button", { name: /Manejo defensivo/ }))
     fireEvent.change(within(screen.getByRole("dialog", { name: /Cambiar instrumento/ })).getByLabelText(/Motivo del cambio/), { target: { value: "Versión nueva del curso" } })
     fireEvent.click(within(screen.getByRole("dialog", { name: /Cambiar instrumento/ })).getByRole("button", { name: "Cambiar" }))
@@ -320,5 +314,102 @@ describe("PdtpActivityLinksPanel", () => {
     mocks.overview.mockResolvedValue({ ok: true, data: configured })
     fireEvent.click(screen.getByRole("button", { name: "Reintentar" }))
     expect(await screen.findByText("Inducción de seguridad")).toBeInTheDocument()
+  })
+})
+
+describe("PdtpActivityLinksPanel — vincular: faena, capas y foco", () => {
+  const withWorksiteAction = () => pendingOverview({
+    activityId: "act-1",
+    byWorksite: [{
+      activityId: "act-1", worksiteId: "w-1", worksiteName: "Faena Norte", state: "pending_link", reason: "Falta.",
+      nextAction: { kind: "link", connectorKey: "training", kindLabel: "Curso" },
+    }],
+  })
+
+  it("abre en «Todas las faenas» aunque la actividad esté pendiente sólo en una, y el aviso dice el alcance", async () => {
+    mocks.overview.mockResolvedValue({ ok: true, data: withWorksiteAction() })
+    mocks.link.mockResolvedValue({ ok: true, data: { linkId: "link-9", changed: true, fingerprint: "l1-x" } })
+    renderPanel()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Vincular curso" }))
+    fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))
+    expect(screen.getByRole("combobox", { name: /Faena/ })).toHaveTextContent("Todas las faenas")
+    fireEvent.click(screen.getByRole("button", { name: "Vincular" }))
+
+    await waitFor(() => expect(mocks.link).toHaveBeenCalledWith(expect.objectContaining({ worksiteId: null })))
+    await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("Vinculado en todas las faenas: Inducción de seguridad."))
+  })
+
+  it("sin alcance para «todas» (`canLinkAllWorksites: false`) no se ofrece y hay que elegir una faena", async () => {
+    mocks.overview.mockResolvedValue({ ok: true, data: { ...withWorksiteAction(), canLinkAllWorksites: false } })
+    renderPanel()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Vincular curso" }))
+    fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))
+    const faena = screen.getByRole("combobox", { name: /Faena/ })
+    expect(faena).toHaveTextContent("Elige la faena")
+    expect(faena).not.toHaveTextContent("Todas las faenas")
+    expect(screen.getByRole("button", { name: "Vincular" })).toBeDisabled()
+  })
+
+  it("con una sola faena a su alcance queda elegida y el aviso la nombra", async () => {
+    mocks.overview.mockResolvedValue({ ok: true, data: { ...withWorksiteAction(), canLinkAllWorksites: false } })
+    mocks.link.mockResolvedValue({ ok: true, data: { linkId: "link-9", changed: true, fingerprint: "l1-x" } })
+    renderPanel({ programWorksites: [WORKSITES[0]!] })
+
+    fireEvent.click(await screen.findByRole("button", { name: "Vincular curso" }))
+    fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))
+    expect(screen.getByRole("combobox", { name: /Faena/ })).toHaveTextContent("Faena Norte")
+    fireEvent.click(screen.getByRole("button", { name: "Vincular" }))
+
+    await waitFor(() => expect(mocks.link).toHaveBeenCalledWith(expect.objectContaining({ worksiteId: "w-1" })))
+    await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("Vinculado en Faena Norte: Inducción de seguridad."))
+  })
+
+  it("vincular es UN panel: la búsqueda de instrumentos va dentro, sin abrir otro encima", async () => {
+    mocks.overview.mockResolvedValue({ ok: true, data: pendingOverview({ activityId: "act-1" }) })
+    renderPanel()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Vincular curso" }))
+    const sheet = await screen.findByRole("dialog", { name: "Vincular curso" })
+    expect(within(sheet).getByRole("searchbox", { name: "Buscar curso" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /Elegir curso/ })).toBeNull()
+    expect(screen.getAllByRole("dialog")).toHaveLength(1)
+  })
+
+  it("el foco sigue al que elige: a «Cambiar curso» al elegir y al buscador al volver a la lista", async () => {
+    mocks.overview.mockResolvedValue({ ok: true, data: pendingOverview({ activityId: "act-1" }) })
+    renderPanel()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Vincular curso" }))
+    fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))
+    const change = await screen.findByRole("button", { name: "Cambiar curso" })
+    await waitFor(() => expect(document.activeElement).toBe(change))
+
+    fireEvent.click(change)
+    const search = await screen.findByRole("searchbox", { name: "Buscar curso" })
+    await waitFor(() => expect(document.activeElement).toBe(search))
+  })
+
+  it("«Cambiar instrumento» dice qué se cambia con una oración completa", async () => {
+    mocks.overview.mockResolvedValue({ ok: true, data: configured })
+    renderPanel()
+    await screen.findByText("Inducción de seguridad")
+    openRowMenu("Acciones de vínculo Inducción de seguridad")
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Cambiar" }))
+    const dialog = await screen.findByRole("dialog", { name: /Cambiar instrumento/ })
+    expect(within(dialog).getByText(/^Cambias el instrumento de la actividad N°1 Capacitar a conductores\. El vínculo actual se cierra hoy/)).toBeInTheDocument()
+    // La búsqueda va dentro del mismo diálogo.
+    expect(within(dialog).getByRole("searchbox", { name: "Buscar curso" })).toBeInTheDocument()
+  })
+
+  it("«Desvincular» también: «Vas a desvincular …»", async () => {
+    mocks.overview.mockResolvedValue({ ok: true, data: configured })
+    renderPanel()
+    await screen.findByText("Inducción de seguridad")
+    openRowMenu("Acciones de vínculo Inducción de seguridad")
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Desvincular" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByText(/Vas a desvincular «Inducción de seguridad» de la actividad N°1 Capacitar a conductores\./)).toBeInTheDocument()
   })
 })

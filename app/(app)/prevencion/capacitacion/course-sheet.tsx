@@ -63,7 +63,7 @@ export function CourseSheet({ courseId, canRecord, returnHref, onClose }: {
 
   return (
     <Sheet open={courseId !== null} onOpenChange={(open) => { if (!open) onClose() }}>
-      <SheetContent className="sm:max-w-2xl" aria-describedby="course-sheet-description">
+      <SheetContent className="sm:max-w-2xl">
         <SheetHeader>
           <div className="min-w-0">
             {detail && <p className="font-mono text-xs font-semibold tracking-wide text-[var(--color-text-subtle)]">{detail.code}</p>}
@@ -71,7 +71,7 @@ export function CourseSheet({ courseId, canRecord, returnHref, onClose }: {
               {detail?.title ?? "Curso"}
               {detail && !detail.isActive && <MetaBadge meta={{ label: "Inactivo", variant: "default" }} />}
             </SheetTitle>
-            <SheetDescription id="course-sheet-description">
+            <SheetDescription>
               {detail
                 ? [courseOriginLabel(detail.origin), detail.audience, detail.year ? `Programa ${detail.year}` : null].filter(Boolean).join(" · ")
                 : "Programa preventivo y sesiones del curso."}

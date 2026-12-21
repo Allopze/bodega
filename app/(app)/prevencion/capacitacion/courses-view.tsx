@@ -44,7 +44,7 @@ function useUrlBackedState<T>(urlValue: T): [T, (next: T) => void] {
  * (`?q=`, `?page=`); la ficha y el alta se abren por URL (`?curso=`, `?nuevo=1`)
  * para que cualquier otra pantalla pueda mandar a ellas con un enlace.
  */
-export function CoursesView({ courses, hasMore, page, year, search, years, canRecord, loadError }: {
+export function CoursesView({ courses, hasMore, page, year, search, years, canRecord, canLink = canRecord, loadError }: {
   courses: CourseListItem[]
   hasMore: boolean
   page: number
@@ -53,6 +53,12 @@ export function CoursesView({ courses, hasMore, page, year, search, years, canRe
   /** Años con catálogo publicado, para el alta. */
   years: number[]
   canRecord: boolean
+  /**
+   * ¿Puede vincular cursos a actividades del programa? Vincular exige administrar el programa preventivo Y
+   * registrar capacitación (el servidor lo vuelve a decidir): a quien sólo registra se le muestra el estado, no
+   * una acción que terminaría en «Pídeselo a …».
+   */
+  canLink?: boolean
   /** El servidor no pudo armar la lista (permiso o falla): se dice en vez de mostrar un vacío falso. */
   loadError?: string | null
 }) {
@@ -140,19 +146,24 @@ export function CoursesView({ courses, hasMore, page, year, search, years, canRe
         )
       ) : (
         <Card variant="floating" as="section" aria-label={`Cursos del programa ${year}`} className="overflow-hidden">
-          <ul className="grid gap-2.5 p-4 md:hidden">
+          {/* `grid-cols-1` es `minmax(0, 1fr)`: con la columna implícita (`auto`) un título largo de una sola línea
+            * ensanchaba la tarjeta entera (1.642 px a 390 px con títulos de 283 caracteres del programa anual) y
+            * dejaba «Programa preventivo» y su acción fuera de la pantalla. Cada `li` lleva `min-w-0` por lo mismo. */}
+          <ul className="grid grid-cols-1 gap-2.5 p-4 md:hidden">
             {courses.map((course) => (
-              <li key={course.id}>
+              <li key={course.id} className="min-w-0">
                 <ResponsiveDataListCard
                   headingLevel={2}
-                  title={<Link {...courseLink(course.id)}>{course.title}</Link>}
-                  description={<><span className="font-mono">{course.code}</span> · {courseOriginLabel(course.origin)}</>}
+                  // El título pasa a dos líneas en vez de cortarse en una: varios cursos del programa anual (las charlas
+                  // CAP-22 a CAP-26) sólo se distinguen al final del nombre. El `span` saca al enlace de los selectores
+                  // `[&>a]:truncate` de la tarjeta, y `whitespace-normal` le quita el `nowrap` del encabezado.
+                  title={<span className="block whitespace-normal break-words line-clamp-2"><Link {...courseLink(course.id)}>{course.title}</Link></span>}
+                  description={<><span className="font-mono">{course.code}</span> · {courseOriginLabel(course.origin)} · {sessionsLabel(course.sessionCount)}</>}
                   status={<CourseBadges course={course} />}
                   actions={canRecord && course.origin === "user" ? <CourseActions course={course} onToggle={toggle.request} /> : undefined}
                 >
-                  <ResponsiveDataListField label="Sesiones">{course.sessionCount}</ResponsiveDataListField>
-                  <ResponsiveDataListField label="Programa preventivo">
-                    <LinkSummary course={course} canRecord={canRecord} link={courseLink(course.id)} />
+                  <ResponsiveDataListField label="Programa preventivo" className="col-span-2">
+                    <LinkSummary course={course} canLink={canLink} link={courseLink(course.id)} />
                   </ResponsiveDataListField>
                 </ResponsiveDataListCard>
               </li>
@@ -182,7 +193,7 @@ export function CoursesView({ courses, hasMore, page, year, search, years, canRe
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{course.sessionCount}</TableCell>
                     <TableCell className="text-sm">
-                      <LinkSummary course={course} canRecord={canRecord} link={courseLink(course.id)} />
+                      <LinkSummary course={course} canLink={canLink} link={courseLink(course.id)} />
                     </TableCell>
                     <TableCell>
                       {/* Activar y desactivar sólo existe para los cursos creados aquí; los del programa anual no se tocan. */}
@@ -215,6 +226,10 @@ export function CoursesView({ courses, hasMore, page, year, search, years, canRe
   )
 }
 
+function sessionsLabel(count: number): string {
+  return `${count} ${count === 1 ? "sesión" : "sesiones"}`
+}
+
 /** Sólo lo que se aparta de lo normal se marca (TB2): casi todos los cursos están activos. */
 function CourseBadges({ course }: { course: CourseListItem }) {
   return course.isActive ? null : <MetaBadge meta={{ label: "Inactivo", variant: "default" }} />
@@ -224,7 +239,7 @@ function CourseBadges({ course }: { course: CourseListItem }) {
  * Cómo cuenta el curso en el programa preventivo. Sin vínculos, la acción que lo
  * resuelve es «Vincular actividad» (TB3); con ellos, el número que lleva a la ficha.
  */
-function LinkSummary({ course, canRecord, link }: { course: CourseListItem; canRecord: boolean; link: React.ComponentProps<typeof Link> }) {
+function LinkSummary({ course, canLink, link }: { course: CourseListItem; canLink: boolean; link: React.ComponentProps<typeof Link> }) {
   if (course.linkCount > 0) {
     return (
       <Link {...link} className="text-[var(--color-primary-ink)] underline-offset-2 hover:underline">
@@ -235,7 +250,7 @@ function LinkSummary({ course, canRecord, link }: { course: CourseListItem; canR
   return (
     <span className="inline-flex flex-wrap items-center gap-x-2">
       <span className="text-[var(--color-text-muted)]">{courseLinkSummary(0)}</span>
-      {canRecord && (
+      {canLink && (
         <Link
           {...link}
           aria-label={`Vincular actividad a ${course.code}`}

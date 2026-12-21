@@ -21,6 +21,7 @@ import type {
 import { PdtpLinkStateBadge } from "./link-state-badge"
 import {
   LINK_ORIGIN_LABELS,
+  canLinkAllOf,
   kindOfInstrument,
   linkStateOfInstrument,
   programLabel,
@@ -229,6 +230,7 @@ export function ProgramaPreventivoSection({ instrument, instrumentLabel, kindLab
           kindLabel={kindLabel}
           eventLabel={sample?.eventLabel ?? null}
           enablementHint={sample && sample.status !== "usable" ? sample.enablementHint : null}
+          canLinkAllWorksites={canLinkAllOf(data)}
           onLinked={state.reload}
           onRefresh={state.reload}
         />
@@ -239,7 +241,7 @@ export function ProgramaPreventivoSection({ instrument, instrumentLabel, kindLab
           open
           onOpenChange={(open) => { if (!open) setUnlinking(null) }}
           linkId={unlinking.linkId}
-          targetLabel={`${instrumentLabel} de la actividad N°${unlinking.activityN}`}
+          targetLabel={`«${instrumentLabel}» de la actividad N°${unlinking.activityN} ${unlinking.activityTitle}`}
           onDone={state.reload}
           onRefresh={state.reload}
         />
@@ -261,7 +263,7 @@ export function ProgramaPreventivoSection({ instrument, instrumentLabel, kindLab
           onOpenChange={(open) => { if (!open) setReplacing(null) }}
           linkId={replacing.linkId}
           current={replacing.instrument}
-          targetLabel={`la actividad N°${replacing.activityN}`}
+          targetLabel={`N°${replacing.activityN} ${replacing.activityTitle}`}
           connectorKey={replacing.instrument.connectorKey}
           kinds={[kindOfInstrument(replacing.instrument)]}
           onDone={state.reload}

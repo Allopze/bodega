@@ -96,13 +96,18 @@ export function InstrumentsTab({
   programYear,
   overviews,
   connectors,
+  programWorksites,
   canManage,
+  canLinkAllWorksites,
 }: {
   programId: string
   programYear: number
   overviews: PdtpActivityLinkOverview[]
   connectors: CenterConnector[]
+  programWorksites: Array<{ id: string; name: string }>
   canManage: boolean
+  /** Alcance global: sólo así se ofrece vincular «todas las faenas». */
+  canLinkAllWorksites: boolean
 }) {
   const router = useRouter()
   const groups = React.useMemo(() => groupByInstrument(overviews), [overviews])
@@ -242,6 +247,8 @@ export function InstrumentsTab({
           eventLabel={linkTarget.eventLabel}
           enablementHint={linkTarget.status !== "usable" ? linkTarget.enablementHint : null}
           defaultYear={programYear}
+          canLinkAllWorksites={canLinkAllWorksites}
+          programWorksites={programWorksites}
           onLinked={refresh}
           onRefresh={refresh}
         />
@@ -264,6 +271,7 @@ function ActivityList({ programId, activities }: { programId: string; activities
       >
         <span className="font-mono text-xs tabular-nums">N°{activity.n}</span> {activity.title}
       </Link>
+      {" "}
       <span className="ml-1.5 text-xs text-[var(--color-text-subtle)]">
         {activity.general ? "general" : activity.worksites.length > 0 ? [...new Set(activity.worksites)].join(", ") : "todas las faenas"}
       </span>

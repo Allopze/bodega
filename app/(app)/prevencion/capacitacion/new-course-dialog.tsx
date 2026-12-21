@@ -36,7 +36,7 @@ export function NewCourseDialog({ open, onOpenChange, years, defaultYear, onCrea
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent aria-describedby="new-course-description">
+      <DialogContent>
         {/* Radix desmonta el contenido al cerrar: cada apertura parte de un formulario limpio. */}
         <NewCourseForm years={years} defaultYear={defaultYear} onClose={() => onOpenChange(false)} onCreated={onCreated} />
       </DialogContent>
@@ -92,7 +92,7 @@ function NewCourseForm({ years, defaultYear, onClose, onCreated }: {
     <form onSubmit={submit} noValidate className="space-y-4">
       <DialogHeader>
         <DialogTitle>Nuevo curso</DialogTitle>
-        <DialogDescription id="new-course-description">
+        <DialogDescription>
           Crea un curso para registrar sus sesiones y vincularlo a una actividad del programa preventivo. El código lo asigna la plataforma.
         </DialogDescription>
       </DialogHeader>

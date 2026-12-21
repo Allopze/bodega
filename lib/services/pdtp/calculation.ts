@@ -14,6 +14,12 @@
  * revisión», «Anulado») y, en las coberturas por personas, quiénes faltan.
  * Los nombres de las personas sólo salen si quien consulta puede verlas; si no,
  * va el conteo.
+ *
+ * Cada registro que cuenta dice de dónde viene (la sesión y su curso, la
+ * inspección y su plantilla, la capacitación del programa anual) y por qué vía
+ * cuenta (el vínculo operativo con su vigencia, o la compatibilidad de catálogo).
+ * Y un número en cero se explica: población sin definir, programa todavía no
+ * activo o período sin registros son tres cosas distintas.
  */
 
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm"
@@ -27,6 +33,9 @@ import {
   pdtpPrograms,
   preventionCourseAttendees,
   preventionCourseSessions,
+  preventionInspectionRuns,
+  preventionInspectionTemplates,
+  preventionTrainingCatalogItems,
   preventionTrainingOccurrences,
   workerCapabilities,
   workers,
@@ -156,6 +165,115 @@ function nonApprovedOutcome(row: ExecutionRow): { status: PdtpCalculationRecordS
   return { status: "pending", reason: "Borrador sin enviar a revisión." }
 }
 
+/* ── De dónde viene un registro y por qué vía cuenta ─────────────────── */
+
+type OriginLookups = {
+  sessions: Map<string, { title: string; date: string; itemId: string | null }>
+  courses: Map<string, { code: string; title: string }>
+  runs: Map<string, { code: string; template: string }>
+  links: Map<string, { validFrom: string; validUntil: string | null }>
+}
+
+function stringOf(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null
+}
+
+/** Una sola lectura por clase de origen para todos los registros de la lista. */
+async function loadOriginLookups(rows: readonly ExecutionRow[]): Promise<OriginLookups> {
+  const sessionIds = new Set<string>()
+  const runIds = new Set<string>()
+  const linkIds = new Set<string>()
+  const itemIds = new Set<string>()
+  for (const row of rows) {
+    const metadata = metadataOf(row)
+    const sessionId = stringOf(metadata.sessionId)
+    if (row.sourceType === "capacitacion_sesion" && sessionId) sessionIds.add(sessionId)
+    if (row.sourceType === "inspeccion" && row.sourceId) runIds.add(row.sourceId)
+    const linkId = stringOf(metadata.instrumentLinkId)
+    if (linkId) linkIds.add(linkId)
+    const itemId = stringOf(metadata.trainingCatalogItemId)
+    if (itemId) itemIds.add(itemId)
+  }
+  const sessionDate = sql<string>`coalesce(${preventionCourseSessions.endsOn}, ${preventionCourseSessions.startsOn})`
+  const sessionItem = sql<string | null>`coalesce(${preventionCourseSessions.trainingCatalogItemId}, ${preventionTrainingOccurrences.catalogItemId})`
+  const [sessionRows, runRows, linkRows] = await Promise.all([
+    sessionIds.size === 0 ? [] : db.select({
+      id: preventionCourseSessions.id, title: preventionCourseSessions.title, date: sessionDate, itemId: sessionItem,
+    }).from(preventionCourseSessions)
+      .leftJoin(preventionTrainingOccurrences, eq(preventionTrainingOccurrences.id, preventionCourseSessions.trainingOccurrenceId))
+      .where(inArray(preventionCourseSessions.id, [...sessionIds])),
+    runIds.size === 0 ? [] : db.select({
+      id: preventionInspectionRuns.id, code: preventionInspectionRuns.code, template: preventionInspectionTemplates.name,
+    }).from(preventionInspectionRuns)
+      .innerJoin(preventionInspectionTemplates, eq(preventionInspectionTemplates.id, preventionInspectionRuns.templateId))
+      .where(inArray(preventionInspectionRuns.id, [...runIds])),
+    linkIds.size === 0 ? [] : db.select({
+      id: pdtpActivityInstrumentLinks.id, validFrom: pdtpActivityInstrumentLinks.validFrom, validUntil: pdtpActivityInstrumentLinks.validUntil,
+    }).from(pdtpActivityInstrumentLinks).where(inArray(pdtpActivityInstrumentLinks.id, [...linkIds])),
+  ])
+  for (const row of sessionRows) if (row.itemId) itemIds.add(row.itemId)
+  const courseRows = itemIds.size === 0 ? [] : await db.select({
+    id: preventionTrainingCatalogItems.id, code: preventionTrainingCatalogItems.code, title: preventionTrainingCatalogItems.title,
+  }).from(preventionTrainingCatalogItems).where(inArray(preventionTrainingCatalogItems.id, [...itemIds]))
+  return {
+    sessions: new Map(sessionRows.map((row) => [row.id, { title: row.title, date: row.date, itemId: row.itemId }])),
+    courses: new Map(courseRows.map((row) => [row.id, { code: row.code, title: row.title }])),
+    runs: new Map(runRows.map((row) => [row.id, { code: row.code, template: row.template }])),
+    links: new Map(linkRows.map((row) => [row.id, { validFrom: row.validFrom, validUntil: row.validUntil }])),
+  }
+}
+
+/**
+ * De dónde viene el registro («sesión «Manejo defensivo» del 12-03-2027 (curso
+ * CUR-001)») y por qué vía cuenta («el vínculo operativo vigente desde el
+ * 01-01-2027», o «la compatibilidad de catálogo de la actividad»). Nunca nombra
+ * a una persona. Lo que no se puede resolver se dice en genérico, sin inventar.
+ */
+function describeOrigin(row: ExecutionRow, lookups: OriginLookups): { source: string | null; route: string | null } {
+  const metadata = metadataOf(row)
+  let source: string | null = null
+  if (row.sourceType === "capacitacion_sesion") {
+    const session = stringOf(metadata.sessionId) ? lookups.sessions.get(stringOf(metadata.sessionId)!) : undefined
+    const itemId = session?.itemId ?? stringOf(metadata.trainingCatalogItemId)
+    const course = itemId ? lookups.courses.get(itemId) : undefined
+    source = session
+      ? `sesión «${session.title}» del ${formatDate(session.date)}${course ? ` (curso ${course.code})` : ""}`
+      : "sesión de capacitación"
+  } else if (row.sourceType === "capacitacion_ocurrencia") {
+    const code = stringOf(metadata.catalogCode)
+    const title = stringOf(metadata.catalogTitle)
+    source = title ? `capacitación «${title}»${code ? ` (${code})` : ""} del programa anual` : "capacitación del programa anual"
+  } else if (row.sourceType === "capacitacion") {
+    source = "capacitación de EPP"
+  } else if (row.sourceType === "inspeccion") {
+    const run = row.sourceId ? lookups.runs.get(row.sourceId) : undefined
+    source = run ? `inspección ${run.code} (plantilla «${run.template}»)` : "inspección"
+  } else if (row.sourceType) {
+    source = (SOURCE_LABELS[row.sourceType] ?? "registro de otro módulo").toLocaleLowerCase("es-CL")
+  }
+
+  let route: string | null = null
+  if (row.origin === "integration") {
+    if (metadata.accreditedVia === "instrument_link") {
+      const link = stringOf(metadata.instrumentLinkId) ? lookups.links.get(stringOf(metadata.instrumentLinkId)!) : undefined
+      route = link
+        ? `el vínculo operativo vigente desde el ${formatDate(link.validFrom)}${link.validUntil ? ` hasta el ${formatDate(link.validUntil)}` : ""}`
+        : "el vínculo operativo con el instrumento"
+    } else {
+      route = "la compatibilidad de catálogo de la actividad"
+    }
+  }
+  return { source, route }
+}
+
+/** «Cuenta: <origen>, acreditada por <vía>.» Sin origen conocido, la frase se acorta sin inventar. */
+function acceptedReason(row: ExecutionRow, lookups: OriginLookups, lead: string): string {
+  if (row.origin !== "integration") return "Carga manual aprobada."
+  const { source, route } = describeOrigin(row, lookups)
+  const from = source ? `${lead}: ${source}` : lead
+  return route ? `${from}, acreditada por ${route}.` : `${from}, aprobada.`
+}
+
 /* ── Cobertura por personas distintas ────────────────────────────────── */
 
 type SessionAttendanceRow = {
@@ -173,6 +291,8 @@ type SessionAttendanceRow = {
   evaluationNote: string | null
 }
 
+type NoPopulation = "not_configured" | "not_nominal" | "pending_classification"
+
 type WorksiteOutcome = {
   worksiteId: string
   worksiteName: string
@@ -185,10 +305,17 @@ type WorksiteOutcome = {
   records: PdtpCalculationRecord[]
   pendingSubjects: Array<{ subjectKey: string; label: string }>
   pendingCount: number
-  population: string
+  /** Cobertura por personas: la faena no tiene a nadie en el padrón nominal, y por qué. */
+  noPopulation: NoPopulation | null
+  /** Hubo un mes planificado ya terminado sin que nadie quedara contado (sólo cuenta con el programa activo). */
+  overdue: boolean
+  /** Texto de una faena cuando se explica sola (las coberturas por personas lo arman aparte). */
   summaryCore: string
   emptyReason: PdtpCalculationEmptyReason | null
 }
+
+/** Cómo se nombra a la población en las frases: «conductores capacitados» o «personas con «Conduce vehículos» capacitadas». */
+type Population = { noun: string; participle: string; capability: string | null }
 
 function sumFormal(src: PdtpActivityCalculationSource, month: number): { planned: number; executed: number } {
   return src.formalByMonth.slice(0, month).reduce(
@@ -197,14 +324,20 @@ function sumFormal(src: PdtpActivityCalculationSource, month: number): { planned
   )
 }
 
-async function populationLabel(activity: { subjectSource: string | null; subjectCapabilityCodes: string[] | null }): Promise<string> {
+async function populationOf(activity: { subjectSource: string | null; subjectCapabilityCodes: string[] | null }): Promise<Population> {
   if (activity.subjectSource === "trabajadores_capacidad" && activity.subjectCapabilityCodes?.length) {
     const rows = await db.select({ name: workerCapabilities.name }).from(workerCapabilities)
       .where(inArray(workerCapabilities.code, activity.subjectCapabilityCodes))
       .orderBy(asc(workerCapabilities.name))
-    if (rows.length > 0) return rows.map((row) => row.name.trim().toLocaleLowerCase("es-CL")).join(" o ")
+    const names = rows.map((row) => row.name.trim()).filter(Boolean)
+    // Un nombre de una palabra es el sustantivo («Conductores»); uno largo suele ser una acción
+    // («Conduce vehículos») y no se conjuga: se cita.
+    if (names.length === 1 && !/\s/.test(names[0]!)) return { noun: names[0]!.toLocaleLowerCase("es-CL"), participle: "capacitados", capability: names[0]! }
+    if (names.length > 0) {
+      return { noun: `personas con ${names.map((name) => `«${name}»`).join(" o ")}`, participle: "capacitadas", capability: names.join(" o ") }
+    }
   }
-  return "trabajadores de la faena"
+  return { noun: "trabajadores de la faena", participle: "capacitados", capability: null }
 }
 
 /** Los cursos (ítems del catálogo) vinculados a la actividad en esa faena y período. */
@@ -250,7 +383,8 @@ async function explainDistinctWorksite(
     periodEnd: string
     seeWorkers: boolean
     openCourses: boolean
-    population: string
+    population: Population
+    programActive: boolean
   },
 ): Promise<WorksiteOutcome> {
   const roster = await resolvePdtpNominalRoster({
@@ -321,8 +455,10 @@ async function explainDistinctWorksite(
   const draft: Array<Omit<PdtpCalculationRecord, "subjectLabel"> & { subjectKey: string }> = []
   const courseHref = (id: string | null) => (ctx.openCourses && id ? `/prevencion/capacitacion?vista=cursos&curso=${encodeURIComponent(id)}` : null)
 
+  const lookups = await loadOriginLookups(executions)
+
   // 1. Cada ejecución del libro, en orden de llegada: la primera evidencia válida de una persona cuenta; las demás, repetidas.
-  const counted = new Set<string>()
+  const counted = new Map<string, string>()
   const matchedAttendance = new Set<string>()
   for (const execution of executions) {
     const subjectKey = execution.subjectKey!
@@ -339,11 +475,11 @@ async function explainDistinctWorksite(
         reason = "Fuera de la población: la persona ya no pertenece al padrón de la faena."
       } else if (counted.has(subjectKey)) {
         status = "duplicate"
-        reason = "Repetido: esta persona ya cuenta con otra evidencia, así que no suma de nuevo."
+        reason = `Repetido: esta persona ya cuenta con la evidencia del ${formatDate(counted.get(subjectKey)!)}; esta no suma de nuevo.`
       } else {
-        counted.add(subjectKey)
+        counted.set(subjectKey, occurredOn)
         status = "accepted"
-        reason = "Primera evidencia válida de esta persona en el ciclo."
+        reason = acceptedReason(execution, lookups, "Primera evidencia válida de esta persona")
       }
     } else {
       ({ status, reason } = nonApprovedOutcome(execution))
@@ -411,13 +547,13 @@ async function explainDistinctWorksite(
     .map((key) => ({ subjectKey: key, label: labels.get(key) ?? key }))
     .sort((left, right) => left.label.localeCompare(right.label))
 
-  let emptyReason: PdtpCalculationEmptyReason | null = null
-  if (rosterEmpty) emptyReason = "missing_data"
-  else if (records.length === 0) emptyReason = formal.planned > 0 ? "overdue" : "no_cases"
-
-  const summaryCore = rosterEmpty
-    ? `Sin población definida para ${ctx.population}`
-    : `${calc.numerator} de ${calc.rosterSize} ${ctx.population} capacitados · ${calc.met ? "Meta alcanzada" : "Meta pendiente"} · ${pendingWord(pendingCount)}`
+  // Un mes planificado que ya terminó sin que nadie quedara contado, con el programa activo, está vencido.
+  const today = todayInChile()
+  const overdue = ctx.programActive && distinct.roster.length > 0 && countedSubjects.size === 0
+    && src.plannedByMonth.slice(0, ctx.month).some((planned, index) => planned > 0 && lastDayOf(ctx.year, index + 1) < today)
+  const noPopulation: NoPopulation | null = rosterEmpty
+    ? (roster.status === "not_configured" || roster.status === "not_nominal" ? roster.status : "pending_classification")
+    : null
   return {
     worksiteId: worksite.id,
     worksiteName: worksite.name,
@@ -430,10 +566,62 @@ async function explainDistinctWorksite(
     records,
     pendingSubjects,
     pendingCount,
-    population: ctx.population,
-    summaryCore,
-    emptyReason,
+    noPopulation,
+    overdue,
+    summaryCore: "",
+    emptyReason: rosterEmpty ? "missing_data" : (records.length === 0 && overdue ? "overdue" : null),
   }
+}
+
+/** Texto del programa cuando todavía no puede acreditar nada; `null` con el programa activo. */
+function programNote(status: string): string | null {
+  if (status === "active") return null
+  return status === "draft" ? "El programa todavía no está activo" : "El programa ya no está activo"
+}
+
+function percentText(value: number): string {
+  return `${Number(value)} %`
+}
+
+/** La frase de una cobertura por personas distintas, para una faena o para varias. */
+function distinctSummary(input: {
+  numerator: number
+  denominator: number
+  threshold: number
+  targetPercent: number | null
+  met: boolean
+  pendingCount: number
+  hasRecords: boolean
+  population: Population
+  contributing: number
+  withoutPopulation: number
+  note: string | null
+}): string {
+  const where = input.contributing > 1 ? ` en ${input.contributing} faenas` : ""
+  const parts = [`${input.numerator} de ${input.denominator} ${input.population.noun} ${input.population.participle}${where}`]
+  if (!input.hasRecords && input.numerator === 0) {
+    parts.push(`Meta: ${input.threshold}${input.targetPercent != null ? ` (${percentText(input.targetPercent)})` : ""}`)
+    parts.push(input.note ?? "Todavía no hay registros en el período")
+  } else {
+    parts.push(input.met ? "Meta alcanzada" : "Meta pendiente", pendingWord(input.pendingCount))
+    if (input.note) parts.push(input.note)
+  }
+  if (input.withoutPopulation > 0) {
+    parts.push(`Sin ${input.population.noun} en ${input.withoutPopulation === 1 ? "1 faena" : `${input.withoutPopulation} faenas`}`)
+  }
+  return parts.join(" · ")
+}
+
+/** Por qué no hay población que medir: la causa real, sin pedir «declarar cuántas personas». */
+function noPopulationSummary(reason: NoPopulation, population: Population, worksites: number, source: string | null): string {
+  const where = worksites > 1 ? `las ${worksites} faenas` : "la faena"
+  if (reason === "not_configured") return "La actividad no tiene una capacidad configurada: no se sabe a quiénes alcanza."
+  if (reason === "not_nominal") return "La población de esta actividad no identifica personas: no se puede medir por personas distintas."
+  if (source === "trabajadores_capacidad") {
+    const capability = population.capability ? `la capacidad «${population.capability}»` : "las capacidades configuradas"
+    return `Nadie en ${where} tiene ${capability}: asígnala a los cargos para definir la población.`
+  }
+  return `${worksites > 1 ? "Las faenas no tienen" : "La faena no tiene"} trabajadores activos: no hay población que medir.`
 }
 
 /* ── Otros modos ─────────────────────────────────────────────────────── */
@@ -441,7 +629,7 @@ async function explainDistinctWorksite(
 async function explainQuantityWorksite(
   src: PdtpActivityCalculationSource,
   worksite: { id: string; name: string },
-  ctx: { year: number; month: number; indicatorMode: string },
+  ctx: { year: number; month: number; indicatorMode: string; programActive: boolean },
 ): Promise<WorksiteOutcome> {
   const { month } = ctx
   const upTo = <T>(values: readonly T[]) => values.slice(0, month)
@@ -505,11 +693,12 @@ async function explainQuantityWorksite(
     lte(pdtpExecutions.month, month),
   )).orderBy(asc(pdtpExecutions.month), asc(pdtpExecutions.week), asc(pdtpExecutions.createdAt), asc(pdtpExecutions.id))
 
+  const lookups = await loadOriginLookups(rows)
   const records: PdtpCalculationRecord[] = rows.map((row) => {
     const occurredOn = executionDay(ctx.year, row)
     const sourceLabel = row.origin === "integration" ? (SOURCE_LABELS[row.sourceType ?? ""] ?? "Registro de otro módulo") : "Carga manual"
     const outcome: { status: PdtpCalculationRecordStatus; reason: string } = row.status === "approved"
-      ? { status: "accepted", reason: row.origin === "integration" ? "Registro de otro módulo, aprobado." : "Carga aprobada." }
+      ? { status: "accepted", reason: acceptedReason(row, lookups, "Cuenta") }
       : nonApprovedOutcome(row)
     return {
       id: row.id,
@@ -523,9 +712,10 @@ async function explainQuantityWorksite(
   }).sort((left, right) => RECORD_ORDER[left.status] - RECORD_ORDER[right.status]
     || (left.occurredOn ?? "").localeCompare(right.occurredOn ?? "") || left.id.localeCompare(right.id)).slice(0, MAX_RECORDS)
 
+  // «Vencida» sólo con el programa activo: en un borrador nada es exigible todavía.
   let emptyReason: PdtpCalculationEmptyReason | null = null
   if (!hasCases) emptyReason = ctx.indicatorMode === "closed_on_time" || formal.planned === 0 ? "no_cases" : "missing_data"
-  else if (records.length === 0) emptyReason = formal.planned > 0 ? "overdue" : "no_cases"
+  else if (records.length === 0) emptyReason = formal.planned > 0 && ctx.programActive ? "overdue" : "no_cases"
 
   return {
     worksiteId: worksite.id,
@@ -539,7 +729,8 @@ async function explainQuantityWorksite(
     records,
     pendingSubjects: [],
     pendingCount: 0,
-    population: "registros",
+    noPopulation: null,
+    overdue: false,
     summaryCore: core,
     emptyReason,
   }
@@ -598,6 +789,7 @@ export async function explainPdtpActivityCalculation(
     subjectCapabilityCodes: pdtpActivities.subjectCapabilityCodes,
     catalogActivityId: pdtpActivities.catalogActivityId,
     programYear: pdtpPrograms.year,
+    programStatus: pdtpPrograms.status,
   }).from(pdtpActivities)
     .innerJoin(pdtpPrograms, eq(pdtpPrograms.id, pdtpActivities.programId))
     .where(eq(pdtpActivities.id, activityId))
@@ -641,58 +833,102 @@ export async function explainPdtpActivityCalculation(
   const worksiteOutcomes: WorksiteOutcome[] = []
   const seeWorkers = canSeeWorkers(access)
   const isDistinct = activity.indicatorMode === "coverage" && counting === "distinct_subjects"
-  const population = isDistinct ? await populationLabel(activity) : "registros"
+  const population = await populationOf(isDistinct ? activity : { subjectSource: null, subjectCapabilityCodes: null })
+  const programActive = activity.programStatus === "active"
+  const note = programNote(activity.programStatus)
   for (const worksite of targets) {
     const src = sources.get(worksite.id)
     if (!src) continue
     worksiteOutcomes.push(isDistinct
       ? await explainDistinctWorksite(src, worksite, {
         activity, month, year, periodStart, periodEnd, seeWorkers,
-        openCourses: access.permissions.includes("prevention:training:view"), population,
+        openCourses: access.permissions.includes("prevention:training:view"), population, programActive,
       })
-      : await explainQuantityWorksite(src, worksite, { year, month, indicatorMode: activity.indicatorMode }))
+      : await explainQuantityWorksite(src, worksite, { year, month, indicatorMode: activity.indicatorMode, programActive }))
   }
   if (worksiteOutcomes.length === 0) {
     return emptyCalculation(base, "not_applicable", "La actividad no tiene casos en el programa de esta faena.")
   }
 
-  // Una faena: tal cual. Varias: se suman las cifras y la meta se cumple si se cumple en todas.
   const many = worksiteOutcomes.length > 1
-  const sum = (read: (outcome: WorksiteOutcome) => number) => worksiteOutcomes.reduce((total, outcome) => total + read(outcome), 0)
+  const records = many
+    ? worksiteOutcomes.flatMap((outcome) => outcome.records.map((record) => ({ ...record, label: `${outcome.worksiteName} · ${record.label}` })))
+      .sort((left, right) => RECORD_ORDER[left.status] - RECORD_ORDER[right.status]).slice(0, MAX_RECORDS)
+    : worksiteOutcomes[0]!.records
+
+  /* Cobertura por personas: las faenas sin nadie en el padrón no suman ni restan (no hay a quién medir ahí);
+   * sólo si NINGUNA tiene población falta de verdad el padrón. */
+  const withPopulation = isDistinct ? worksiteOutcomes.filter((outcome) => outcome.noPopulation === null) : worksiteOutcomes
+  if (isDistinct && withPopulation.length === 0) {
+    const reason = worksiteOutcomes.find((outcome) => outcome.noPopulation === "not_configured")?.noPopulation
+      ?? worksiteOutcomes.find((outcome) => outcome.noPopulation === "not_nominal")?.noPopulation
+      ?? "pending_classification"
+    return {
+      ...base,
+      worksiteId: many ? null : worksiteOutcomes[0]!.worksiteId,
+      numerator: 0,
+      denominator: null,
+      targetPercent: worksiteOutcomes[0]!.targetPercent,
+      threshold: null,
+      realPercent: null,
+      met: null,
+      formal: worksiteOutcomes.reduce((total, outcome) => ({
+        planned: total.planned + outcome.formal.planned, executed: total.executed + outcome.formal.executed,
+      }), { planned: 0, executed: 0 }),
+      summary: noPopulationSummary(reason, population, worksiteOutcomes.length, activity.subjectSource),
+      pendingSubjects: seeWorkers ? [] : null,
+      pendingSubjectCount: 0,
+      records,
+      emptyReason: "missing_data",
+    }
+  }
+
+  // Una faena: tal cual. Varias: se suman las cifras y la meta se cumple si se cumple en todas.
+  const sum = (read: (outcome: WorksiteOutcome) => number) => withPopulation.reduce((total, outcome) => total + read(outcome), 0)
   const numerator = sum((outcome) => outcome.numerator)
-  const denominators = worksiteOutcomes.map((outcome) => outcome.denominator)
+  const denominators = withPopulation.map((outcome) => outcome.denominator)
   const denominator = denominators.every((value) => value !== null) ? sum((outcome) => outcome.denominator ?? 0) : null
-  const thresholds = worksiteOutcomes.map((outcome) => outcome.threshold)
+  const thresholds = withPopulation.map((outcome) => outcome.threshold)
   const threshold = thresholds.every((value) => value !== null) ? sum((outcome) => outcome.threshold ?? 0) : null
-  const mets = worksiteOutcomes.map((outcome) => outcome.met)
+  const mets = withPopulation.map((outcome) => outcome.met)
   const met = mets.some((value) => value === null) ? null : mets.every(Boolean)
-  const targets_ = new Set(worksiteOutcomes.map((outcome) => outcome.targetPercent))
+  const targets_ = new Set(withPopulation.map((outcome) => outcome.targetPercent))
   const targetPercent = targets_.size === 1 ? [...targets_][0]! : null
   const formal = {
     planned: sum((outcome) => outcome.formal.planned),
     executed: sum((outcome) => outcome.formal.executed),
   }
-  const records = many
-    ? worksiteOutcomes.flatMap((outcome) => outcome.records.map((record) => ({ ...record, label: `${outcome.worksiteName} · ${record.label}` })))
-      .sort((left, right) => RECORD_ORDER[left.status] - RECORD_ORDER[right.status]).slice(0, MAX_RECORDS)
-    : worksiteOutcomes[0]!.records
   const pendingCount = isDistinct ? sum((outcome) => outcome.pendingCount) : null
   const pendingSubjects = isDistinct && seeWorkers
-    ? worksiteOutcomes.flatMap((outcome) => outcome.pendingSubjects.map((subject) => ({
+    ? withPopulation.flatMap((outcome) => outcome.pendingSubjects.map((subject) => ({
       subjectKey: subject.subjectKey,
       label: many ? `${subject.label} · ${outcome.worksiteName}` : subject.label,
     })))
     : null
 
-  let summary = worksiteOutcomes[0]!.summaryCore
-  if (many && isDistinct && denominator !== null) {
-    summary = `${numerator} de ${denominator} ${population} capacitados en ${worksiteOutcomes.length} faenas · ${met ? "Meta alcanzada" : "Meta pendiente"} · ${pendingWord(pendingCount ?? 0)}`
+  let summary: string
+  if (isDistinct && denominator !== null && threshold !== null) {
+    summary = distinctSummary({
+      numerator, denominator, threshold, targetPercent, met: Boolean(met), pendingCount: pendingCount ?? 0,
+      hasRecords: records.length > 0, population, contributing: withPopulation.length,
+      withoutPopulation: worksiteOutcomes.length - withPopulation.length, note,
+    })
   } else if (many) {
     summary = `${numerator}${denominator !== null ? ` de ${denominator}` : ""} en ${worksiteOutcomes.length} faenas`
+  } else {
+    summary = worksiteOutcomes[0]!.summaryCore
   }
-  const emptyReason = worksiteOutcomes.every((outcome) => outcome.emptyReason !== null)
-    ? (worksiteOutcomes.find((outcome) => outcome.emptyReason !== "no_cases")?.emptyReason ?? "no_cases")
-    : null
+  // Un programa que todavía no acredita nada se dice, también en los demás modos, cuando no hay registros.
+  if (!isDistinct && note && records.length === 0) summary = `${summary} · ${note}`
+
+  let emptyReason: PdtpCalculationEmptyReason | null
+  if (isDistinct) {
+    emptyReason = records.length === 0 && withPopulation.some((outcome) => outcome.overdue) ? "overdue" : null
+  } else {
+    emptyReason = worksiteOutcomes.every((outcome) => outcome.emptyReason !== null)
+      ? (worksiteOutcomes.find((outcome) => outcome.emptyReason !== "no_cases")?.emptyReason ?? "no_cases")
+      : null
+  }
 
   return {
     ...base,

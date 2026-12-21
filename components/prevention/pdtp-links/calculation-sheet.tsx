@@ -55,9 +55,11 @@ const EMPTY_COPY: Record<PdtpCalculationEmptyReason, { title: string; descriptio
     description: "La actividad no corresponde a esta faena o se marcó como «no aplica». No cuenta ni a favor ni en contra.",
     tone: "neutral",
   },
+  // La causa concreta (sin conductores en N faenas, nadie con la capacidad, sin padrón) la dice el
+  // titular: aquí sólo la clase, sin repetirlo ni pedir «declarar personas» cuando la población es por capacidad.
   missing_data: {
-    title: "Faltan datos para calcular",
-    description: "Hace falta declarar cuántas personas alcanza la actividad en la faena para poder medir la cobertura.",
+    title: "No hay a quién medir",
+    description: "La población de esta actividad está vacía o no identifica personas.",
     tone: "warning",
   },
   overdue: {
@@ -190,6 +192,7 @@ function CalculationView({ data }: { data: PdtpActivityCalculation }) {
 
   return (
     <div className="space-y-5">
+      {/* El titular es el `summary` del servicio, tal cual: ya explica el caso (programa no activo, sin registros, sin población). */}
       <div>
         <p className="text-base font-medium text-[var(--color-text)]">{data.summary}</p>
         {data.met !== null && (

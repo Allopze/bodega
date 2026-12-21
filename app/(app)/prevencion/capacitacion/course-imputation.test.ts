@@ -27,7 +27,7 @@ describe("a qué actividades cuenta una sesión de un curso", () => {
   it("lista las actividades vinculadas que cubren la faena, con su número y título", () => {
     const result = describeCourseImputation([link(), link({ linkId: "l-2", activityId: "a-14", activityN: 14, activityTitle: "Revisar arneses", worksiteId: "ws-1" })], { worksiteId: "ws-1", onDate: "2026-12-01" })
     expect(result.state).toBe("linked")
-    expect(result.text).toBe("Se imputará a: N° 12 Capacitar en trabajo en altura; N° 14 Revisar arneses.")
+    expect(result.text).toBe("Se imputará a: N°12 Capacitar en trabajo en altura; N°14 Revisar arneses.")
   })
 
   it("un vínculo de otra faena no cuenta; si ninguno cubre, lo dice sin afirmar que no está vinculado", () => {
@@ -54,6 +54,6 @@ describe("a qué actividades cuenta una sesión de un curso", () => {
   it("nombra hasta tres y cuenta el resto; con programas de años distintos el año desambigua", () => {
     const many = [1, 2, 3, 4, 5].map((n) => link({ linkId: `l-${n}`, activityId: `a-${n}`, activityN: n, activityTitle: `Actividad ${n}`, programYear: n === 5 ? 2027 : 2026 }))
     const text = describeCourseImputation(many, { worksiteId: "ws-1", onDate: "2027-02-01" }).text
-    expect(text).toBe("Se imputará a: N° 1 Actividad 1 (2026); N° 2 Actividad 2 (2026); N° 3 Actividad 3 (2026) y 2 más.")
+    expect(text).toBe("Se imputará a: N°1 Actividad 1 (2026); N°2 Actividad 2 (2026); N°3 Actividad 3 (2026) y 2 más.")
   })
 })

@@ -62,9 +62,18 @@ export function primaryActionOf(overview: PdtpActivityLinkOverview): PdtpPrimary
  * Si la actividad pide algo a quien mira: lo que cuenta «Requiere tu atención» (TB5). Es la misma
  * condición que muestra una acción en la fila (TB3): una actividad pendiente cuya única salida es
  * «pídeselo a …» no es trabajo de esta persona, así que no cuenta.
+ *
+ * `canLink` dice si quien mira puede vincular en el submódulo de la actividad. Es lo que decide el
+ * servidor al resolver `nextAction`, pero el servidor del Centro la resuelve con los permisos de
+ * lectura: una persona que sólo ve el programa recibía «Vincular» como acción y la fila contaba,
+ * aunque la pantalla le diga «Pídeselo a …». Vincular y corregir exigen `canLink`; habilitar lleva
+ * a la pantalla del instrumento, donde el permiso lo juzga ese módulo.
  */
-export function needsAttention(overview: PdtpActivityLinkOverview): boolean {
+export function needsAttention(overview: PdtpActivityLinkOverview, options: { canLink?: boolean } = {}): boolean {
   const pending = overview.state === "invalid" || overview.state === "pending_link" || overview.state === "pending_enablement"
   if (!pending) return false
-  return primaryActionOf(overview)?.kind !== "request"
+  const action = primaryActionOf(overview)
+  if (!action || action.kind === "request") return false
+  if ((action.kind === "link" || action.kind === "fix") && options.canLink === false) return false
+  return true
 }

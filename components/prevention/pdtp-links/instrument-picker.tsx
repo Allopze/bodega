@@ -17,7 +17,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
-import { cn } from "@/lib/utils"
+import { cn, countOf } from "@/lib/utils"
 import {
   samePdtpInstrument,
   type PdtpInstrumentKind,
@@ -41,6 +41,12 @@ type PickerProps = {
   id?: string
   createHref?: string | null
   createLabel?: string
+  /**
+   * Embebe la búsqueda en el mismo panel en vez de abrir otro encima. Sin elección muestra la
+   * lista; con elección, la tarjeta con «Cambiar», que vuelve a la lista. Es lo que usan los
+   * paneles de vincular: una capa menos (el selector en panel aparte apilaba tres).
+   */
+  inline?: boolean
 }
 
 /** «curso», «plantilla de inspección»; con varias clases, «instrumento». */
@@ -67,10 +73,28 @@ export function PdtpInstrumentPicker({
   id,
   createHref = null,
   createLabel,
+  inline = false,
 }: PickerProps) {
   const [open, setOpen] = React.useState(false)
   const anchorRef = React.useRef<HTMLButtonElement>(null)
   const word = kindWord(kinds)
+
+  if (inline) {
+    return (
+      <InlinePicker
+        connectorKey={connectorKey}
+        kinds={kinds}
+        value={value}
+        onChange={onChange}
+        worksiteId={worksiteId}
+        disabled={disabled}
+        id={id}
+        createHref={createHref}
+        createLabel={createLabel}
+        word={word}
+      />
+    )
+  }
 
   function pick(instrument: PdtpInstrumentSummary) {
     onChange(instrument)
@@ -180,6 +204,8 @@ function PickerList({
   createHref,
   createLabel,
   onPick,
+  inputId,
+  focusSearch = false,
 }: {
   connectorKey: string
   kinds: readonly PdtpInstrumentKind[]
@@ -188,7 +214,12 @@ function PickerList({
   createHref: string | null
   createLabel?: string
   onPick: (instrument: PdtpInstrumentSummary) => void
+  inputId?: string
+  /** Lleva el foco al buscador al montar (al volver a la lista con «Cambiar»). */
+  focusSearch?: boolean
 }) {
+  const searchRef = React.useRef<HTMLInputElement>(null)
+  React.useEffect(() => { if (focusSearch) searchRef.current?.focus() }, [focusSearch])
   const [query, setQuery] = React.useState("")
   const [activeKind, setActiveKind] = React.useState(() => (kinds[0] ? kindKey(kinds[0]) : ""))
   const [state, setState] = React.useState<ListState>({ items: [], page: 1, hasMore: false, status: "loading", message: "" })
@@ -255,6 +286,8 @@ function PickerList({
       )}
 
       <Input
+        ref={searchRef}
+        id={inputId}
         type="search"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
@@ -264,7 +297,7 @@ function PickerList({
 
       {/* Anuncia el resultado sin robar el foco: quien escribe oye cuántos hay. */}
       <p role="status" aria-live="polite" className="sr-only">
-        {loading ? "Buscando…" : state.status === "error" ? "" : `${state.items.length} resultados`}
+        {loading ? "Buscando…" : state.status === "error" ? "" : countOf(state.items.length, "resultado", "resultados")}
       </p>
 
       {state.status === "error" && (
@@ -345,5 +378,79 @@ function PickerList({
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * La variante embebida: la lista de instrumentos vive en el panel de quien la usa. Al elegir, el
+ * foco pasa a «Cambiar»; al pulsar «Cambiar», vuelve al buscador. Nunca queda sobre un control que
+ * desapareció.
+ */
+function InlinePicker({
+  connectorKey,
+  kinds,
+  value,
+  onChange,
+  worksiteId,
+  disabled,
+  id,
+  createHref,
+  createLabel,
+  word,
+}: {
+  connectorKey: string
+  kinds: readonly PdtpInstrumentKind[]
+  value: PdtpInstrumentSummary | null
+  onChange: (value: PdtpInstrumentSummary | null) => void
+  worksiteId: string | null
+  disabled: boolean
+  id?: string
+  createHref: string | null
+  createLabel?: string
+  word: string
+}) {
+  const changeRef = React.useRef<HTMLButtonElement>(null)
+  const [returning, setReturning] = React.useState(false)
+  const hadValue = React.useRef(Boolean(value))
+
+  React.useEffect(() => {
+    // Se acaba de elegir: el buscador desaparece y el foco pasa a la tarjeta.
+    if (value && !hadValue.current) changeRef.current?.focus()
+    hadValue.current = Boolean(value)
+  }, [value])
+
+  if (value) {
+    return (
+      <div className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
+        <PdtpInstrumentCard instrument={value} showLinkCount={false}>
+          <Button
+            ref={changeRef}
+            id={id}
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={disabled}
+            aria-label={`Cambiar ${word}`}
+            onClick={() => { setReturning(true); onChange(null) }}
+          >
+            Cambiar
+          </Button>
+        </PdtpInstrumentCard>
+      </div>
+    )
+  }
+
+  return (
+    <PickerList
+      connectorKey={connectorKey}
+      kinds={kinds}
+      worksiteId={worksiteId}
+      selected={null}
+      createHref={createHref}
+      createLabel={createLabel}
+      onPick={onChange}
+      inputId={id}
+      focusSearch={returning}
+    />
   )
 }

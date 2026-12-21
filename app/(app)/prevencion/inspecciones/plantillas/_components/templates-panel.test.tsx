@@ -417,6 +417,15 @@ describe("plantillas: «Programa preventivo»", () => {
     expect(within(section()).queryByRole("button", { name: "Editar acreditación general" })).toBeNull()
   })
 
+  it("el panel tiene descripción: Radix no avisa «Missing Description or aria-describedby»", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    renderTemplates([template({ status: "approved" })])
+    const sheet = openProgramSheet()
+    expect(document.getElementById(sheet.getAttribute("aria-describedby")!)).toBeTruthy()
+    expect(warn.mock.calls.filter(([message]) => String(message).includes("Missing `Description`"))).toEqual([])
+    warn.mockRestore()
+  })
+
   it("«Acreditación PDTP» ya no es una entrada del menú: es parte de «Programa preventivo»", () => {
     renderTemplates([template({ status: "approved" })])
     expect(within(openMenu()).queryByRole("menuitem", { name: "Acreditación PDTP" })).toBeNull()

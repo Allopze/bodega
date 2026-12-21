@@ -125,7 +125,7 @@ describe("PdtpCalculationSheet", () => {
   it.each([
     ["no_cases", "Sin casos en este período"],
     ["not_applicable", "No aplica en esta faena"],
-    ["missing_data", "Faltan datos para calcular"],
+    ["missing_data", "No hay a quién medir"],
     ["overdue", "Venció sin registros"],
   ] as const)("un cálculo vacío por «%s» se dice con su propia explicación", async (emptyReason, title) => {
     explainMock.mockResolvedValue({ ok: true, data: calculation({ emptyReason, records: [], pendingSubjects: [], pendingSubjectCount: 0, met: null, summary: "Sin datos" }) })
@@ -133,6 +133,42 @@ describe("PdtpCalculationSheet", () => {
     openSheet()
     expect(await screen.findByText(title)).toBeInTheDocument()
     expect(screen.queryByText("Registros (0)")).toBeNull()
+  })
+
+  it("el titular es el resumen del servicio, sin un «0» propio antepuesto", async () => {
+    explainMock.mockResolvedValue({
+      ok: true,
+      data: calculation({ summary: "0 de 20 conductores capacitados · Meta: 18 (90 %) · El programa todavía no está activo", numerator: 0, met: false }),
+    })
+    render(<PdtpCalculationSheet activityId="act-1" year={2026} />)
+    openSheet()
+    const headline = await screen.findByText("0 de 20 conductores capacitados · Meta: 18 (90 %) · El programa todavía no está activo")
+    expect(headline.tagName).toBe("P")
+    expect(headline.previousElementSibling).toBeNull()
+  })
+
+  it("«No hay a quién medir» no pide declarar personas ni repite el resumen del servicio", async () => {
+    const summary = "Nadie en la faena tiene la capacidad «Operadores»: asígnala a los cargos para definir la población."
+    explainMock.mockResolvedValue({ ok: true, data: calculation({ emptyReason: "missing_data", summary, records: [], pendingSubjects: [], pendingSubjectCount: 0, met: null }) })
+    render(<PdtpCalculationSheet activityId="act-1" year={2026} />)
+    openSheet()
+    expect(await screen.findByText(summary)).toBeInTheDocument()
+    expect(screen.getByText("No hay a quién medir")).toBeInTheDocument()
+    expect(screen.getByText("La población de esta actividad está vacía o no identifica personas.")).toBeInTheDocument()
+    expect(screen.queryByText(/declarar cuántas personas/)).toBeNull()
+    // El texto concreto aparece una sola vez: el vacío no lo copia.
+    expect(screen.getAllByText(/Nadie en la faena tiene la capacidad/)).toHaveLength(1)
+  })
+
+  it("un programa que todavía no está activo (sin motivo de vacío) muestra la cifra con su resumen, no un vacío", async () => {
+    explainMock.mockResolvedValue({
+      ok: true,
+      data: calculation({ emptyReason: null, summary: "0 de 20 conductores capacitados · El programa todavía no está activo", numerator: 0, realPercent: 0, met: null, records: [] }),
+    })
+    render(<PdtpCalculationSheet activityId="act-1" year={2026} />)
+    openSheet()
+    expect(await screen.findByText(/El programa todavía no está activo/)).toBeInTheDocument()
+    expect(screen.getByText("Personas que cumplen")).toBeInTheDocument()
   })
 
   it("mientras calcula se anuncia como ocupado", () => {

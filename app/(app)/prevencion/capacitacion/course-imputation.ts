@@ -57,7 +57,7 @@ export function describeCourseImputation(
 
   // El número se repite entre programas de años distintos: el año desambigua.
   const severalYears = new Set(activities.map((activity) => activity.programYear)).size > 1
-  const labels = activities.map((activity) => `N° ${activity.n} ${activity.title}${severalYears ? ` (${activity.programYear})` : ""}`)
+  const labels = activities.map((activity) => `N°${activity.n} ${activity.title}${severalYears ? ` (${activity.programYear})` : ""}`)
   const shown = labels.slice(0, MAX_LISTED).join("; ")
   const rest = labels.length - MAX_LISTED
   return {

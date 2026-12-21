@@ -7,7 +7,6 @@ import {
 } from "@/app/(app)/prevencion/pdtp/actions/link-reconciliation"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
-import { EmptyState } from "@/components/ui/empty-state"
 import { Field } from "@/components/ui/field"
 import {
   Sheet,
@@ -72,6 +71,14 @@ export function PdtpReconciliationSheet(props: PdtpReconciliationSheetProps) {
   return (
     <Sheet open={props.open} onOpenChange={props.onOpenChange}>
       <SheetContent stableHeight className="sm:max-w-xl">
+        {/* El encabezado no depende de la carga: el panel nunca queda sin título ni descripción. */}
+        <SheetHeader>
+          <div className="min-w-0">
+            <SheetTitle>Registros anteriores</SheetTitle>
+            <SheetDescription>{props.targetLabel}</SheetDescription>
+          </div>
+          <SheetCloseButton />
+        </SheetHeader>
         {props.open && <ReconciliationBody {...props} />}
       </SheetContent>
     </Sheet>
@@ -90,7 +97,18 @@ function rangeText(range: { from: string; to: string | null }): string {
   return `Del ${formatDate(range.from)} al ${formatDate(addDaysToPlainDate(range.to, -1))}`
 }
 
-function ReconciliationBody({ onOpenChange, linkId, targetLabel, onApplied }: PdtpReconciliationSheetProps) {
+/**
+ * Qué concluye la revisión, en una frase. Distingue lo que el vacío ocultaba: que el instrumento no
+ * tenga registros en el período no es lo mismo que tenerlos todos ya contados.
+ */
+function outcomeText(counts: PdtpReconciliationCounts, total: number): string {
+  if (total === 0) return "No hay registros de este instrumento en el período revisado."
+  if (counts.eligible > 0) return `${countOf(counts.eligible, "registro se puede contar", "registros se pueden contar")} para esta actividad.`
+  if (counts.already_counted === total) return `Todos los registros del período ya cuentan (${total}).`
+  return "Ningún registro se puede contar ahora: cada resultado dice por qué."
+}
+
+function ReconciliationBody({ onOpenChange, linkId, onApplied }: PdtpReconciliationSheetProps) {
   const preview = useActionData<PdtpLinkReconciliationPreview>(
     () => previewPdtpLinkReconciliationAction(linkId),
     [linkId],
@@ -122,14 +140,6 @@ function ReconciliationBody({ onOpenChange, linkId, targetLabel, onApplied }: Pd
 
   return (
     <>
-      <SheetHeader>
-        <div className="min-w-0">
-          <SheetTitle>Registros anteriores</SheetTitle>
-          <SheetDescription>{targetLabel}</SheetDescription>
-        </div>
-        <SheetCloseButton />
-      </SheetHeader>
-
       <SheetBody className="space-y-5" aria-busy={preview.status === "loading"}>
         <p className="text-sm text-[var(--color-text-muted)]">
           Busca hechos ya registrados de este instrumento dentro de la vigencia del vínculo que todavía no cuentan para esta
@@ -208,16 +218,11 @@ function PreviewView({
         {data.worksiteName ?? "todas las faenas"}
       </p>
 
-      {total === 0 ? (
-        <EmptyState
-          compact
-          align="start"
-          title="No hay registros anteriores que revisar"
-          description="Este instrumento no tiene registros dentro de la vigencia del vínculo, o ya están todos al día."
-        />
-      ) : (
-        <dl aria-label="Registros por resultado" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {RECONCILIATION_STATUS_ORDER.filter((status) => counts[status] > 0 || status === "eligible").map((status) => (
+      {/* Los conteos van siempre, también en cero: «0 se pueden contar» y «1 ya cuenta» dicen cosas distintas. */}
+      <dl aria-label="Registros por resultado" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {RECONCILIATION_STATUS_ORDER
+          .filter((status) => counts[status] > 0 || status === "eligible" || status === "already_counted")
+          .map((status) => (
             <div key={status} className="rounded-[var(--radius-md)] bg-[var(--color-surface-2)] px-3 py-2">
               <dt className="flex items-center gap-2 text-xs text-[var(--color-text-muted)]">
                 <MetaBadge meta={{ label: RECONCILIATION_STATUS_LABELS[status], variant: STATUS_VARIANT[status] }} size="sm" dot />
@@ -228,8 +233,9 @@ function PreviewView({
               </dd>
             </div>
           ))}
-        </dl>
-      )}
+      </dl>
+
+      <p role="note" className="text-sm text-[var(--color-text)]">{outcomeText(counts, total)}</p>
 
       {!data.native.available && (
         <p className="text-xs text-[var(--color-text-muted)]">

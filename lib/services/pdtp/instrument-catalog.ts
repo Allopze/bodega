@@ -142,6 +142,12 @@ function trainingCatalogVersionsInUse(): string[] {
   return last ? [last] : []
 }
 
+/** «programa-capacitacion-2026-v1» es un identificador interno: a la persona se le dice el año del catálogo. */
+function trainingCatalogVersionLabel(version: string): string {
+  const year = /(?:^|\D)(20\d{2})(?:\D|$)/.exec(version)?.[1]
+  return year ? `Catálogo ${year}` : "Catálogo de capacitación"
+}
+
 function toRawTrainingItem(row: {
   id: string
   code: string
@@ -154,7 +160,7 @@ function toRawTrainingItem(row: {
     id: row.id,
     code: row.code,
     name: row.title,
-    versionLabel: row.catalogVersion,
+    versionLabel: trainingCatalogVersionLabel(row.catalogVersion),
     status: row.isActive ? "usable" : "inactive",
     statusLabel: row.isActive ? "Activo" : "Inactivo",
     enablementHint: row.isActive ? null : "Activa el curso en Capacitación.",

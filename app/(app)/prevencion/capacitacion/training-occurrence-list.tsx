@@ -367,7 +367,7 @@ export function TrainingOccurrenceList({
         * la foto de su fila. El formulario se reinicia con `key`. */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         {dialog && (
-          <DialogContent aria-describedby="training-occurrence-dialog-description">
+          <DialogContent>
             <TrainingOccurrenceForm
               key={`${dialog.row.id}:${dialog.target}:${dialog.nonce}`}
               row={dialog.row}
@@ -741,7 +741,7 @@ function TrainingOccurrenceForm({
     <>
       <DialogHeader>
         <DialogTitle>{copy.title}</DialogTitle>
-        <DialogDescription id="training-occurrence-dialog-description">
+        <DialogDescription>
           {row.code} · {row.title} · {row.worksiteName}
         </DialogDescription>
       </DialogHeader>

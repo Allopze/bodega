@@ -24,6 +24,7 @@ import { countOf, pluralize } from "@/lib/utils"
 import { isValidReason, REASON_MAX_LENGTH, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 import { PdtpInstrumentPicker } from "@/components/prevention/pdtp-links/instrument-picker"
 import { ALL_WORKSITES_LABEL, lowerKind } from "@/components/prevention/pdtp-links/labels"
+import { initialLinkWorksite } from "@/components/prevention/pdtp-links/link-dialogs"
 import { useLinkOperation } from "@/components/prevention/pdtp-links/use-link-operation"
 import type {
   PdtpInstrumentSummary,
@@ -70,6 +71,7 @@ export function BatchLinkSheet({
   activities,
   connector,
   programWorksites,
+  canLinkAllWorksites = true,
   onDone,
 }: {
   open: boolean
@@ -77,18 +79,30 @@ export function BatchLinkSheet({
   activities: BatchActivity[]
   connector: CenterConnector
   programWorksites: Array<{ id: string; name: string }>
+  /** `false` = no se ofrece «Todas las faenas» y se exige elegir una. Por defecto, sí. */
+  canLinkAllWorksites?: boolean
   /** Se llama cuando el lote se aplicó: la página recarga sus datos y limpia la selección. */
   onDone: () => void
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent stableHeight className="sm:max-w-xl">
+        <SheetHeader>
+          <div>
+            <SheetTitle>Vincular en lote</SheetTitle>
+            <SheetDescription>
+              {countOf(activities.length, "actividad", "actividades")} de {connector.label}. Un mismo {connector.kinds.length === 1 ? lowerKind(connector.kinds[0]!.label) : "instrumento"} para todas.
+            </SheetDescription>
+          </div>
+          <SheetCloseButton />
+        </SheetHeader>
         {open && (
           <BatchForm
             onOpenChange={onOpenChange}
             activities={activities}
             connector={connector}
             programWorksites={programWorksites}
+            canLinkAllWorksites={canLinkAllWorksites}
             onDone={onDone}
           />
         )}
@@ -102,17 +116,19 @@ function BatchForm({
   activities,
   connector,
   programWorksites,
+  canLinkAllWorksites,
   onDone,
 }: {
   onOpenChange: (open: boolean) => void
   activities: BatchActivity[]
   connector: CenterConnector
   programWorksites: Array<{ id: string; name: string }>
+  canLinkAllWorksites: boolean
   onDone: () => void
 }) {
   const [stage, setStage] = React.useState<Stage>("elegir")
   const [instrument, setInstrument] = React.useState<PdtpInstrumentSummary | null>(null)
-  const [worksiteId, setWorksiteId] = React.useState(ALL)
+  const [worksiteId, setWorksiteId] = React.useState(() => initialLinkWorksite(canLinkAllWorksites, null, programWorksites))
   const [reason, setReason] = React.useState(DEFAULT_REASON)
   const [preview, setPreview] = React.useState<PdtpLinkBatchPreviewRow[]>([])
   const [result, setResult] = React.useState<PdtpLinkBatchApplyResult | null>(null)
@@ -129,8 +145,12 @@ function BatchForm({
   // para que quien usa teclado o lector no se quede sobre un botón que ya no existe.
   React.useEffect(() => { headingRef.current?.focus() }, [stage])
 
+  const worksiteName = worksiteId === ALL || worksiteId === "" ? null : programWorksites.find((item) => item.id === worksiteId)?.name ?? null
+  // Quien no puede «todas» tiene que haber elegido una faena.
+  const missingWorksite = !canLinkAllWorksites && worksiteId === ""
+
   function review() {
-    if (!instrument) return
+    if (!instrument || missingWorksite) return
     previewOp.run(
       () => previewPdtpLinkBatchAction(activities.map((activity) => ({
         activityId: activity.activityId,
@@ -170,16 +190,6 @@ function BatchForm({
 
   return (
     <>
-      <SheetHeader>
-        <div>
-          <SheetTitle>Vincular en lote</SheetTitle>
-          <SheetDescription>
-            {countOf(activities.length, "actividad", "actividades")} de {connector.label}. Un mismo {noun} para todas.
-          </SheetDescription>
-        </div>
-        <SheetCloseButton />
-      </SheetHeader>
-
       <SheetBody className="space-y-4">
         {stage === "elegir" && (
           <>
@@ -199,13 +209,21 @@ function BatchForm({
                 disabled={previewOp.pending}
                 createHref={connector.createHref}
                 createLabel={connector.createLabel ?? undefined}
+                inline
               />
             </Field>
-            <Field label="Faena" htmlFor={worksiteFieldId} hint="Déjalo en «Todas las faenas» salvo que sólo una deba acreditar con este instrumento.">
+            <Field
+              label="Faena"
+              htmlFor={worksiteFieldId}
+              required={!canLinkAllWorksites}
+              hint={canLinkAllWorksites
+                ? "Déjalo en «Todas las faenas» salvo que sólo una deba acreditar con este instrumento."
+                : "Tu cuenta sólo puede vincular una faena puntual: elige cuál."}
+            >
               <Select value={worksiteId} onValueChange={setWorksiteId} disabled={previewOp.pending}>
-                <SelectTrigger id={worksiteFieldId}><SelectValue /></SelectTrigger>
+                <SelectTrigger id={worksiteFieldId}><SelectValue placeholder="Elige la faena" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={ALL}>{ALL_WORKSITES_LABEL}</SelectItem>
+                  {canLinkAllWorksites && <SelectItem value={ALL}>{ALL_WORKSITES_LABEL}</SelectItem>}
                   {programWorksites.map((worksite) => <SelectItem key={worksite.id} value={worksite.id}>{worksite.name}</SelectItem>)}
                 </SelectContent>
               </Select>
@@ -219,6 +237,13 @@ function BatchForm({
             <h3 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-[var(--color-text)] focus-visible:outline-hidden">
               2. Revisa lo que se va a vincular
             </h3>
+            {instrument && (
+              <p className="text-sm text-[var(--color-text-muted)]">
+                {instrument.kindLabel}: <span className="text-[var(--color-text)]">{instrument.name}</span>
+                {" · "}
+                {worksiteName ?? "todas las faenas"}
+              </p>
+            )}
             <p role="status" className="text-sm text-[var(--color-text)]">
               <strong className="tabular-nums">{ready.length}</strong> {pluralize(ready.length, "lista", "listas")} para vincular
               {blocked.length > 0 && (
@@ -254,7 +279,9 @@ function BatchForm({
             {result.ok ? (
               <div role="status" className="space-y-1 text-sm text-[var(--color-text)]">
                 <p>
-                  <strong className="tabular-nums">{result.applied}</strong> {pluralize(result.applied, "actividad quedó vinculada", "actividades quedaron vinculadas")}.
+                  <strong className="tabular-nums">{result.applied}</strong> {pluralize(result.applied, "actividad quedó vinculada", "actividades quedaron vinculadas")}
+                  {" · "}
+                  {worksiteName ?? "todas las faenas"}.
                 </p>
                 {result.unchanged > 0 && (
                   <p className="text-[var(--color-text-muted)]">
@@ -283,7 +310,7 @@ function BatchForm({
         {stage === "elegir" && (
           <>
             <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>Cancelar</Button>
-            <Button type="button" onClick={review} loading={previewOp.pending} disabled={!instrument}>Revisar</Button>
+            <Button type="button" onClick={review} loading={previewOp.pending} disabled={!instrument || missingWorksite}>Revisar</Button>
           </>
         )}
         {stage === "revisar" && (

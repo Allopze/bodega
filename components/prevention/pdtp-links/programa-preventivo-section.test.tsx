@@ -182,7 +182,8 @@ describe("ProgramaPreventivoSection", () => {
     openRowMenu("Acciones de vínculo con la actividad N°1")
     fireEvent.click(await screen.findByRole("menuitem", { name: "Desvincular" }))
     const dialog = await screen.findByRole("dialog")
-    expect(within(dialog).getByText(/Inducción de seguridad \(CUR-001\) de la actividad N°1/)).toBeInTheDocument()
+    // Una oración completa: dice qué se va a desvincular y de qué actividad.
+    expect(within(dialog).getByText(/Vas a desvincular «Inducción de seguridad \(CUR-001\)» de la actividad N°1 Capacitar a conductores\./)).toBeInTheDocument()
     fireEvent.change(within(dialog).getByLabelText(/Motivo/), { target: { value: "Ya no corresponde a esta actividad" } })
     fireEvent.click(within(dialog).getByRole("button", { name: "Desvincular" }))
 
@@ -229,5 +230,47 @@ describe("ProgramaPreventivoSection", () => {
     await screen.findByText("Actividad dos")
     const titles = screen.getAllByText(/^Actividad (dos|nueve|cinco)$/).map((node) => node.textContent)
     expect(titles).toEqual(["Actividad dos", "Actividad nueve", "Actividad cinco"])
+  })
+})
+
+describe("ProgramaPreventivoSection — vincular: faena", () => {
+  const WORKSITES = [{ id: "w-1", name: "Faena Norte" }, { id: "w-2", name: "Faena Sur" }]
+
+  async function pickActivity(over: Parameters<typeof candidate>[0] = {}) {
+    mocks.activities.mockResolvedValue({ ok: true, data: { items: [candidate(over)], page: 1, hasMore: false } })
+    fireEvent.click(await screen.findByRole("button", { name: /Vincular actividad/ }))
+    fireEvent.click(await screen.findByRole("radio", { name: /Capacitar a conductores/ }))
+  }
+
+  it("abre en «Todas las faenas», como desde la actividad y como en el lote, y el aviso dice el alcance", async () => {
+    mocks.links.mockResolvedValue(data({ links: [] }))
+    mocks.link.mockResolvedValue({ ok: true, data: { linkId: "link-5", changed: true, fingerprint: "l1-z" } })
+    renderSection()
+    await pickActivity({ worksites: WORKSITES })
+
+    expect(screen.getByRole("combobox", { name: /Faena/ })).toHaveTextContent("Todas las faenas")
+    fireEvent.click(screen.getByRole("button", { name: "Vincular" }))
+    await waitFor(() => expect(mocks.link).toHaveBeenCalledWith(expect.objectContaining({ worksiteId: null })))
+    await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("Vinculado en todas las faenas: Inducción de seguridad (CUR-001)."))
+  })
+
+  it("sin alcance para «todas» no se ofrece: hay que elegir una faena de la actividad", async () => {
+    mocks.links.mockResolvedValue(data({ links: [], canLinkAllWorksites: false }))
+    renderSection()
+    await pickActivity({ worksites: WORKSITES })
+
+    const faena = screen.getByRole("combobox", { name: /Faena/ })
+    expect(faena).toHaveTextContent("Elige la faena")
+    expect(faena).not.toHaveTextContent("Todas las faenas")
+    expect(screen.getByRole("button", { name: "Vincular" })).toBeDisabled()
+  })
+
+  it("una actividad que rige en todas sin listarlas no se puede vincular con ese alcance, y lo dice", async () => {
+    mocks.links.mockResolvedValue(data({ links: [], canLinkAllWorksites: false }))
+    renderSection()
+    await pickActivity({ worksites: null })
+
+    expect(await screen.findByText(/sólo puede vincular una faena puntual y esta actividad rige en todas sin listarlas/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Vincular" })).toBeDisabled()
   })
 })

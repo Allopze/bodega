@@ -20,6 +20,7 @@ import { PdtpLinkStateBadge } from "./link-state-badge"
 import { primaryActionOf, type PdtpPrimaryAction } from "./link-actions"
 import {
   LINK_ORIGIN_LABELS,
+  canLinkAllOf,
   lowerKind,
   validityLabel,
   worksiteScopeLabel,
@@ -69,7 +70,6 @@ export function PdtpActivityLinksPanel({
     [activityId],
   )
   const [linkOpen, setLinkOpen] = React.useState(false)
-  const [linkWorksiteId, setLinkWorksiteId] = React.useState<string | null>(null)
   const [unlinking, setUnlinking] = React.useState<PdtpActivityLinkSummary | null>(null)
   const [replacing, setReplacing] = React.useState<PdtpActivityLinkSummary | null>(null)
   const [reconciling, setReconciling] = React.useState<PdtpActivityLinkSummary | null>(null)
@@ -84,10 +84,8 @@ export function PdtpActivityLinksPanel({
     onChanged?.()
   }
 
-  function openLink(worksiteId: string | null) {
-    setLinkWorksiteId(worksiteId)
-    setLinkOpen(true)
-  }
+  // Se abre siempre con «Todas las faenas» (salvo a quien no puede vincular todas): una faena
+  // suelta propuesta por la fila dejaba la actividad a medias sin que nadie lo pidiera.
 
   if (overview.status === "error" && !data) {
     return (
@@ -131,7 +129,7 @@ export function PdtpActivityLinksPanel({
               type="button"
               size="sm"
               variant={action?.kind === "link" ? "primary" : "secondary"}
-              onClick={() => openLink(action?.kind === "link" ? action.worksiteId : null)}
+              onClick={() => setLinkOpen(true)}
             >
               <Plus size={14} aria-hidden />
               Vincular {noun}
@@ -262,7 +260,7 @@ export function PdtpActivityLinksPanel({
           kinds={kinds}
           programWorksites={programWorksites}
           expectedFingerprint={data.fingerprint}
-          defaultWorksiteId={linkWorksiteId}
+          canLinkAllWorksites={canLinkAllOf(data)}
           onLinked={changed}
           onRefresh={overview.reload}
         />
@@ -273,7 +271,7 @@ export function PdtpActivityLinksPanel({
           open
           onOpenChange={(open) => { if (!open) setUnlinking(null) }}
           linkId={unlinking.linkId}
-          targetLabel={`${unlinking.instrument.name} de ${activityLabel}`}
+          targetLabel={`«${unlinking.instrument.name}» de la actividad ${activityLabel}`}
           expectedFingerprint={data.fingerprint}
           onDone={changed}
           onRefresh={overview.reload}

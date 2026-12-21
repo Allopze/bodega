@@ -328,6 +328,15 @@ describe("/prevencion/capacitacion · las dos vistas", () => {
     expect(listWorksites).not.toHaveBeenCalled()
   })
 
+  it("vincular exige registrar capacitación Y administrar el programa preventivo: sólo con los dos se ofrece la acción", async () => {
+    session.permissions = ["prevention:training:view", "prevention:training:record"]
+    expect(findElement(await coursesTree(), CoursesView)!.props).toMatchObject({ canRecord: true, canLink: false })
+    session.permissions = ["prevention:training:view", "prevention:training:record", "prevention:pdtp:program:manage"]
+    expect(findElement(await coursesTree(), CoursesView)!.props).toMatchObject({ canRecord: true, canLink: true })
+    session.permissions = ["prevention:training:view", "prevention:pdtp:program:manage"]
+    expect(findElement(await coursesTree(), CoursesView)!.props).toMatchObject({ canRecord: false, canLink: false })
+  })
+
   it("si el servidor no entrega la lista, la vista lo dice (no un vacío falso)", async () => {
     listCourses.mockResolvedValue({ ok: false, message: "No tienes permisos para realizar esta acción" })
     const props = findElement(await coursesTree(), CoursesView)!.props

@@ -185,6 +185,12 @@ describe("«Por actividad»: filtros", () => {
     expect(screen.getByRole("button", { name: "Requiere tu atención (4)" })).toBeInTheDocument()
   })
 
+  it("no cuenta lo que esta persona no puede resolver: sin permiso de vincular sólo queda lo que lleva a otra pantalla", () => {
+    // N°2, N°3 y N°7 piden «Vincular» y esta persona no puede; N°4 «Habilitar» lleva a la pantalla del curso.
+    renderCenter({ connectors: CONNECTORS.map((connector) => ({ ...connector, canLink: false })) })
+    expect(screen.getByRole("button", { name: "Requiere tu atención (1)" })).toBeInTheDocument()
+  })
+
   it("elegirlo escribe `atencion=1`", () => {
     renderCenter()
     fireEvent.click(screen.getByRole("button", { name: "Requiere tu atención (4)" }))
@@ -320,7 +326,6 @@ describe("«Por actividad»: vincular desde la fila", () => {
     mocks.link.mockResolvedValue({ ok: true, data: { linkId: "l-new", changed: true, fingerprint: "l1-aa" } })
     renderCenter()
     fireEvent.click(table().getByRole("button", { name: "Vincular curso · N°2 Reforzar charlas de seguridad" }))
-    fireEvent.click(await screen.findByRole("button", { name: /Elegir curso/ }))
     fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))
     fireEvent.click(await screen.findByRole("button", { name: "Vincular" }))
 
@@ -335,14 +340,49 @@ describe("«Por actividad»: vincular desde la fila", () => {
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalled())
   })
 
-  it("el vínculo de una fila pendiente en una faena la preselecciona", async () => {
+  it("«Vincular» desde la fila abre en «Todas las faenas» aunque la fila señale una faena, y el aviso dice el alcance", async () => {
+    mocks.link.mockResolvedValue({ ok: true, data: { linkId: "l-new", changed: true, fingerprint: "l1-aa" } })
     renderCenter()
     fireEvent.click(table().getByRole("button", { name: /Vincular plantilla de inspección · N°7/ }))
-    const sheet = await screen.findByRole("dialog", { name: "Vincular instrumento" })
-    fireEvent.click(within(sheet).getByRole("button", { name: /Elegir instrumento/ }))
+    await screen.findByRole("dialog", { name: "Vincular instrumento" })
+    // La búsqueda va en el mismo panel: no hay una segunda capa.
+    expect(screen.getAllByRole("dialog")).toHaveLength(1)
     fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))
-    // La faena que la fila señalaba ya viene elegida: el resumen la nombra.
-    expect(await screen.findByText(/en la faena Faena Sur/)).toBeInTheDocument()
+    // N°7 sólo estaba pendiente en Faena Sur: el valor inicial sigue siendo «Todas».
+    expect(await screen.findByText(/en todas las faenas del programa/)).toBeInTheDocument()
+    expect(screen.getByRole("combobox", { name: /Faena/ })).toHaveTextContent("Todas las faenas")
+    fireEvent.click(screen.getByRole("button", { name: "Vincular" }))
+
+    await waitFor(() => expect(mocks.link).toHaveBeenCalledWith(expect.objectContaining({ activityId: "act-7", worksiteId: null })))
+    await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("Vinculado en todas las faenas: Inducción de seguridad."))
+  })
+
+  it("a quien no puede vincular «todas» no se le ofrece: elige una faena antes de poder confirmar", async () => {
+    renderCenter({ canLinkAllWorksites: false })
+    fireEvent.click(table().getByRole("button", { name: "Vincular curso · N°2 Reforzar charlas de seguridad" }))
+    await screen.findByRole("dialog", { name: "Vincular curso" })
+    fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))
+
+    const faena = screen.getByRole("combobox", { name: /Faena/ })
+    expect(faena).toHaveTextContent("Elige la faena")
+    expect(faena).not.toHaveTextContent("Todas las faenas")
+    expect(screen.getByText(/Tu cuenta sólo puede vincular una faena puntual/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Vincular" })).toBeDisabled()
+    // Y no promete un alcance que no eligió.
+    expect(screen.queryByText(/Se imputará a/)).toBeNull()
+  })
+
+  it("con una sola faena a su alcance, esa queda elegida y el aviso la nombra", async () => {
+    mocks.link.mockResolvedValue({ ok: true, data: { linkId: "l-new", changed: true, fingerprint: "l1-aa" } })
+    renderCenter({ canLinkAllWorksites: false, programWorksites: [WORKSITES[0]!] })
+    fireEvent.click(table().getByRole("button", { name: "Vincular curso · N°2 Reforzar charlas de seguridad" }))
+    await screen.findByRole("dialog", { name: "Vincular curso" })
+    fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))
+    expect(screen.getByRole("combobox", { name: /Faena/ })).toHaveTextContent("Faena Norte")
+    fireEvent.click(screen.getByRole("button", { name: "Vincular" }))
+
+    await waitFor(() => expect(mocks.link).toHaveBeenCalledWith(expect.objectContaining({ activityId: "act-2", worksiteId: "w-1" })))
+    await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("Vinculado en Faena Norte: Inducción de seguridad."))
   })
 
   it("sin permiso de vincular no hay casillas ni botón: queda la frase de a quién pedírselo", () => {
@@ -364,6 +404,17 @@ describe("«Vincular en lote»", () => {
     fireEvent.click(picked("Elegir N°2 Reforzar charlas de seguridad"))
     fireEvent.click(picked("Elegir N°3 Inducción a trabajadores nuevos"))
   }
+
+  it("el lote también abre en «Todas las faenas», y sin ese alcance exige elegir una faena", async () => {
+    renderCenter({ canLinkAllWorksites: false })
+    fireEvent.click(picked("Elegir N°2 Reforzar charlas de seguridad"))
+    fireEvent.click(screen.getByRole("button", { name: "Vincular en lote" }))
+    const sheet = await screen.findByRole("dialog", { name: "Vincular en lote" })
+    // La búsqueda va dentro del mismo panel.
+    fireEvent.click(await within(sheet).findByRole("button", { name: /Inducción de seguridad/ }))
+    expect(within(sheet).getByRole("combobox", { name: /Faena/ })).toHaveTextContent("Elige la faena")
+    expect(within(sheet).getByRole("button", { name: "Revisar" })).toBeDisabled()
+  })
 
   it("elegir actividades muestra la barra del lote con el submódulo", () => {
     renderCenter()
@@ -400,8 +451,7 @@ describe("«Vincular en lote»", () => {
     fireEvent.click(screen.getByRole("button", { name: "Vincular en lote" }))
 
     // 1. Elegir.
-    const sheet = await screen.findByRole("dialog", { name: "Vincular en lote" })
-    fireEvent.click(within(sheet).getByRole("button", { name: /Elegir curso/ }))
+    await screen.findByRole("dialog", { name: "Vincular en lote" })
     fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))
     fireEvent.click(within(screen.getByRole("dialog", { name: "Vincular en lote" })).getByRole("button", { name: "Revisar" }))
 
@@ -448,8 +498,7 @@ describe("«Vincular en lote»", () => {
     renderCenter()
     selectTwo()
     fireEvent.click(screen.getByRole("button", { name: "Vincular en lote" }))
-    const sheet = await screen.findByRole("dialog", { name: "Vincular en lote" })
-    fireEvent.click(within(sheet).getByRole("button", { name: /Elegir curso/ }))
+    await screen.findByRole("dialog", { name: "Vincular en lote" })
     fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))
     fireEvent.click(within(screen.getByRole("dialog", { name: "Vincular en lote" })).getByRole("button", { name: "Revisar" }))
     fireEvent.click(await screen.findByRole("button", { name: "Vincular 2 actividades" }))
@@ -474,7 +523,6 @@ describe("«Vincular en lote»", () => {
     fireEvent.click(screen.getByRole("button", { name: "Vincular en lote" }))
     const sheet = await screen.findByRole("dialog", { name: "Vincular en lote" })
     expect(within(sheet).getByRole("button", { name: "Revisar" })).toBeDisabled()
-    fireEvent.click(within(sheet).getByRole("button", { name: /Elegir curso/ }))
     fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))
     fireEvent.click(within(screen.getByRole("dialog", { name: "Vincular en lote" })).getByRole("button", { name: "Revisar" }))
 

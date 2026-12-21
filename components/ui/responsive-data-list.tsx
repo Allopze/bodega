@@ -5,6 +5,13 @@ import { cn } from "@/lib/utils"
  * Contrato móvil para una fila de DataTable. La tabla conserva todas sus
  * columnas en escritorio; bajo `md` se muestran identidad, estado, los datos
  * que permiten decidir y una acción que se pueda pulsar sin precisión fina.
+ *
+ * Si la lista que las contiene es un `grid`, declara su columna con
+ * `grid-cols-1` (`minmax(0, 1fr)`) y deja `min-w-0` en cada `li`: el título es
+ * de una sola línea (`truncate`) y, con la columna implícita (`auto`), un título
+ * largo fija el ancho mínimo de la columna y ensancha todas las tarjetas
+ * (1.642 px a 390 px en «Cursos» de Capacitación). Una lista con `space-y-*` no
+ * tiene el problema.
  */
 export function ResponsiveDataListCard({
   title,
@@ -32,7 +39,7 @@ export function ResponsiveDataListCard({
   return (
     <article
       className={cn(
-        "rounded-[var(--radius-2xl)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-card)]",
+        "min-w-0 rounded-[var(--radius-2xl)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-card)]",
         className,
       )}
     >

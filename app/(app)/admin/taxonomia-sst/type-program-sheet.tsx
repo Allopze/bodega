@@ -33,11 +33,11 @@ export function TypeProgramSheet({ type, open, onOpenChange, onEditGeneral }: {
   const [axis, setAxis] = React.useState<Axis>("publish")
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent stableHeight className="sm:max-w-2xl" aria-describedby="type-program-description">
+      <SheetContent stableHeight className="sm:max-w-2xl">
         <SheetHeader>
           <div className="min-w-0">
             <SheetTitle>{type.name}</SheetTitle>
-            <SheetDescription id="type-program-description">
+            <SheetDescription>
               {type.code}. Qué actividades del programa preventivo cuenta este tipo de documento.
             </SheetDescription>
           </div>

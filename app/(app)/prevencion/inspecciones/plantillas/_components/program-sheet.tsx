@@ -44,11 +44,11 @@ export function TemplateProgramSheet({ item, catalogActivities, open, onOpenChan
   return (
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent stableHeight className="sm:max-w-2xl" aria-describedby="template-program-description">
+        <SheetContent stableHeight className="sm:max-w-2xl">
           <SheetHeader>
             <div className="min-w-0">
               <SheetTitle>{item.name}</SheetTitle>
-              <SheetDescription id="template-program-description">
+              <SheetDescription>
                 {item.code} · {item.versionLabel}. Qué actividades del programa preventivo cuenta esta plantilla.
               </SheetDescription>
             </div>

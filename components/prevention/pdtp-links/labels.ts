@@ -21,6 +21,20 @@ import type {
 
 export const ALL_WORKSITES_LABEL = "Todas las faenas"
 
+/**
+ * ¿Quien mira puede vincular «todas las faenas»? El servidor lo exige (alcance global) y manda
+ * `canLinkAllWorksites` en los payloads de lectura. Mientras el campo no esté en el tipo del
+ * contrato se lee así; ausente se asume que sí y el servidor sigue siendo quien rechaza.
+ */
+export function canLinkAllOf(data: object | null | undefined): boolean {
+  return (data as { canLinkAllWorksites?: boolean } | null | undefined)?.canLinkAllWorksites !== false
+}
+
+/** «Vinculado en todas las faenas» / «Vinculado en Biodiversa»: el alcance de lo que se acaba de hacer. */
+export function linkedScopeText(worksiteName: string | null): string {
+  return worksiteName ? `Vinculado en ${worksiteName}` : "Vinculado en todas las faenas"
+}
+
 export function programLabel(year: number, version: number): string {
   return `${year} · v${version}`
 }

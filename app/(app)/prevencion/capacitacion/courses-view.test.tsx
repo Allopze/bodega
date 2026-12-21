@@ -113,6 +113,14 @@ describe("lista de cursos", () => {
     expect(screen.queryByRole("button", { name: /^Acciones de curso/ })).toBeNull()
   })
 
+  it("quien registra capacitación pero no administra el programa preventivo ve el estado sin una acción que terminaría en «Pídeselo a …»", () => {
+    renderView({ canRecord: true, canLink: false })
+    expect(within(rowOf("Primeros auxilios")).getByText("Sin vincular")).toBeTruthy()
+    expect(screen.queryByRole("link", { name: /Vincular actividad a/ })).toBeNull()
+    // Sigue pudiendo crear cursos y activar los suyos.
+    expect(within(rowOf("Primeros auxilios")).getByRole("button", { name: "Acciones de curso CUR-001" })).toBeTruthy()
+  })
+
   it("sólo se marca lo que se aparta de lo normal: un curso inactivo", () => {
     renderView()
     expect(within(rowOf("Manejo defensivo")).getByText("Inactivo")).toBeTruthy()
@@ -147,6 +155,70 @@ describe("lista de cursos", () => {
   it("el buscador es el de la lista (la ruta oculta el de la cabecera) y está rotulado", () => {
     renderView()
     expect(screen.getByRole("searchbox", { name: "Buscar curso por código o nombre" })).toBeTruthy()
+  })
+})
+
+describe("tarjetas móviles (TB6)", () => {
+  // Los títulos del programa anual llegan a 283 caracteres. Con la columna implícita del `grid` (`auto`) uno solo,
+  // de una línea (`truncate`), fijaba el ancho mínimo de la columna: cada tarjeta medía 1.642 px a 390 px y
+  // «Programa preventivo» y su acción quedaban fuera de la pantalla (H3 del recorrido 2026-12-21). jsdom no mide
+  // la caja, así que se guarda la causa: la columna es `minmax(0, 1fr)` y cada `li` puede encogerse.
+  const LONG_TITLE = "Realizar Charlas de Seguridad para reforzar las conductas seguras. ".repeat(4).trim()
+
+  function mobileList(container: HTMLElement) {
+    const list = container.querySelector<HTMLUListElement>("ul[class~='md:hidden']")
+    if (!list) throw new Error("no se encontró la lista móvil")
+    return list
+  }
+
+  it("la columna de la lista móvil es minmax(0, 1fr) y cada tarjeta puede encogerse: un título larguísimo no la ensancha", () => {
+    const { container } = renderView({ courses: [course({ id: "c-long", title: LONG_TITLE }), course()] })
+    const list = mobileList(container)
+    expect(LONG_TITLE.length).toBeGreaterThan(250)
+    expect(list.className).toContain("grid-cols-1")
+    const items = within(list).getAllByRole("listitem")
+    expect(items).toHaveLength(2)
+    for (const item of items) expect(item.className).toContain("min-w-0")
+    for (const card of within(list).getAllByRole("article")) expect(card.className).toContain("min-w-0")
+  })
+
+  it("la tabla no está dentro de la lista móvil y sólo se muestra desde `md`: la tarjeta no arrastra su ancho", () => {
+    const { container } = renderView({ courses: [course({ id: "c-long", title: LONG_TITLE })] })
+    expect(mobileList(container).querySelector("table")).toBeNull()
+    const region = screen.getByRole("table").closest("[data-table-scroll]")!
+    expect(region.className).toContain("hidden")
+    expect(region.className).toContain("md:block")
+    expect(region.className).toContain("overflow-x-auto")
+  })
+
+  it("el título pasa a dos líneas en vez de cortarse en una: las charlas del programa anual sólo se distinguen al final", () => {
+    const { container } = renderView({ courses: [course({ id: "c-long", title: LONG_TITLE })] })
+    const title = within(mobileList(container)).getByRole("link", { name: LONG_TITLE })
+    // El enlace ya no es hijo directo del encabezado (`[&>a]:truncate` lo cortaría en una línea).
+    expect(title.parentElement!.tagName).toBe("SPAN")
+    expect(title.parentElement!.className).toContain("line-clamp-2")
+    expect(title.parentElement!.className).toContain("whitespace-normal")
+  })
+
+  it("la tarjeta dice las sesiones junto a la identidad y deja un solo dato: el programa preventivo", () => {
+    const { container } = renderView()
+    const card = within(mobileList(container)).getAllByRole("article")[0]!
+    expect(within(card).getByText(/4 sesiones/)).toBeTruthy()
+    expect(card.querySelectorAll("dt")).toHaveLength(1)
+  })
+
+  it("cada tarjeta lleva la identidad, el estado del vínculo con su acción y a lo más dos datos", () => {
+    const { container } = renderView()
+    const cards = within(mobileList(container)).getAllByRole("article")
+    expect(cards).toHaveLength(3)
+    for (const card of cards) {
+      expect(card.querySelectorAll("dt").length).toBeLessThanOrEqual(2)
+      expect(within(card).getByRole("heading", { level: 2 })).toBeTruthy()
+      expect(within(card).getByText(/Programa preventivo/)).toBeTruthy()
+    }
+    const unlinked = cards.find((card) => within(card).queryByText("Primeros auxilios"))!
+    expect(within(unlinked).getByText("Sin vincular")).toBeTruthy()
+    expect(within(unlinked).getByRole("link", { name: "Vincular actividad a CUR-001" })).toBeTruthy()
   })
 })
 
@@ -200,6 +272,26 @@ describe("paginación", () => {
     renderView({ page: 2 })
     const prev = within(screen.getByRole("navigation", { name: "Paginación de cursos" })).getByRole("link", { name: "Anterior" })
     expect(new URL(prev.getAttribute("href")!, "http://x").searchParams.has("page")).toBe(false)
+  })
+})
+
+describe("accesibilidad de los paneles", () => {
+  it("«Nuevo curso» y la ficha tienen descripción: Radix no avisa «Missing Description or aria-describedby»", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    search = "vista=cursos&year=2026&nuevo=1"
+    detailAction.mockResolvedValue({ ok: false, message: "sin detalle" })
+    const { unmount } = renderView()
+    const dialog = await screen.findByRole("dialog", { name: "Nuevo curso" })
+    expect(dialog.getAttribute("aria-describedby")).toBeTruthy()
+    expect(document.getElementById(dialog.getAttribute("aria-describedby")!)).toBeTruthy()
+    unmount()
+    cleanup()
+    search = "vista=cursos&year=2026&curso=ptci-2"
+    renderView()
+    const sheet = await screen.findByRole("dialog")
+    expect(document.getElementById(sheet.getAttribute("aria-describedby")!)).toBeTruthy()
+    expect(warn.mock.calls.filter(([message]) => String(message).includes("Missing `Description`"))).toEqual([])
+    warn.mockRestore()
   })
 })
 

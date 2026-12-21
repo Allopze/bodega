@@ -203,6 +203,17 @@ describe("TaxonomyView", () => {
       expect(within(section).getByText("DIF · Comunicado")).toBeTruthy()
     })
 
+    it("el panel tiene descripción: Radix no avisa «Missing Description or aria-describedby»", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      renderView()
+      openMenu("Comunicado")
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Programa preventivo" }))
+      const sheet = await screen.findByRole("dialog", { name: "Comunicado" })
+      expect(document.getElementById(sheet.getAttribute("aria-describedby")!)).toBeTruthy()
+      expect(warn.mock.calls.filter(([message]) => String(message).includes("Missing `Description`"))).toEqual([])
+      warn.mockRestore()
+    })
+
     it("«Por acuse de recibo» cambia al hecho del acuse sin cerrar el panel", async () => {
       renderView()
       openMenu("Comunicado")
