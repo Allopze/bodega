@@ -721,3 +721,19 @@ describe("edición: carga lo guardado y no lo pisa", () => {
     expect(mockToastSuccess).toHaveBeenCalledWith("Actividad actualizada.")
   })
 })
+
+describe("origen de la actividad al planificar el programa", () => {
+  it("con permiso de catálogo, el editor ofrece escribir una actividad nueva y parte reutilizando el catálogo", () => {
+    renderCreator({ canCreateCatalogActivity: true })
+    expect(screen.getByRole("button", { name: "Usar existente" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Crear nueva" }))
+    expect(screen.getByLabelText(/Código de catálogo/)).toBeInTheDocument()
+    expect(screen.getByLabelText(/Guía de ejecución/)).toBeInTheDocument()
+  })
+
+  it("sin ese permiso, sólo se elige una actividad del catálogo", () => {
+    renderCreator({ canCreateCatalogActivity: false })
+    expect(screen.queryByRole("button", { name: "Crear nueva" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Seleccionar actividad" })).toBeInTheDocument()
+  })
+})

@@ -587,15 +587,17 @@ export function PdtpActivityCreator({
                 </Select>
               </Field>
             )}
-            {allowNewCatalogActivity && <fieldset>
-              <legend className="mb-2 text-sm font-medium text-[var(--color-text)]">Origen de la actividad</legend>
-              <div className="inline-flex rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-1">
-                <Button type="button" size="sm" variant={draft.sourceKind === "catalog" ? "primary" : "ghost"} onClick={() => patch("sourceKind", "catalog")}>Usar existente</Button>
-                <Button type="button" size="sm" variant={draft.sourceKind === "new" ? "primary" : "ghost"} onClick={() => patch("sourceKind", "new")}>Crear nueva</Button>
-              </div>
-            </fieldset>}
           </>
         )}
+        {/* Fuera del bloque de Administración: el editor del programa también
+            ofrece escribir una actividad nueva a quien tiene `admin:pdtp_catalog`. */}
+        {allowNewCatalogActivity && !editing && <fieldset>
+          <legend className="mb-2 text-sm font-medium text-[var(--color-text)]">Origen de la actividad</legend>
+          <div className="inline-flex rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-1">
+            <Button type="button" size="sm" variant={draft.sourceKind === "catalog" ? "primary" : "ghost"} onClick={() => patch("sourceKind", "catalog")}>Usar existente</Button>
+            <Button type="button" size="sm" variant={draft.sourceKind === "new" ? "primary" : "ghost"} onClick={() => patch("sourceKind", "new")}>Crear nueva</Button>
+          </div>
+        </fieldset>}
 
         {editing && initialActivity ? (
           <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3 text-sm">
