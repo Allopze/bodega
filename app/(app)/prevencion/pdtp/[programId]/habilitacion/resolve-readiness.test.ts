@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { PdtpCoverageInstrument } from "@/lib/services/pdtp/instrument-gap"
 import type { PdtpFulfillmentCoverageIssue } from "@/lib/services/prevention-pdtp"
-import { resolveGeneralAction, resolveInstrumentAction, type ReadinessAccess, type ReadinessContext } from "./resolve-readiness"
+import { canEnableInstrumentsIn, resolveGeneralAction, resolveInstrumentAction, type ReadinessAccess, type ReadinessContext } from "./resolve-readiness"
 
 function access(permissions: string[] = [], userId = "u-1"): ReadinessAccess {
   return { can: (permission) => permissions.includes(permission), userId }
@@ -59,6 +59,26 @@ describe("resolveGeneralAction — vincular no necesita una revisión v+1", () =
   it("un ejecutor sin permiso lleva a roles sólo a quien administra roles", () => {
     expect(resolveGeneralAction(issue({ status: "executor_permission_gap" }), access(["admin:roles"]), CONTEXT)).toEqual({ kind: "roles", href: "/admin/roles" })
     expect(resolveGeneralAction(issue({ status: "executor_permission_gap", executorRoleLabels: ["Mecánico"] }), access(), CONTEXT)).toMatchObject({ kind: "blocked", askRoles: ["Mecánico"] })
+  })
+})
+
+describe("canEnableInstrumentsIn — el permiso del módulo del instrumento", () => {
+  it("es el mismo con que «Problemas» ofrece su remedio", () => {
+    expect(canEnableInstrumentsIn("inspections", "prevention:inspections:manage", access(["prevention:inspections:approve"]))).toBe(true)
+    expect(canEnableInstrumentsIn("inspections", "prevention:inspections:manage", access(["prevention:inspections:manage"]))).toBe(true)
+    expect(canEnableInstrumentsIn("training", "prevention:training:record", access(["prevention:training:view"]))).toBe(true)
+    expect(canEnableInstrumentsIn("emergencies", "prevention:emergency:manage", access(["prevention:emergency:approve"]))).toBe(true)
+  })
+
+  it("quien sólo ve el programa no puede habilitar nada", () => {
+    for (const [key, permission] of [["inspections", "prevention:inspections:manage"], ["training", "prevention:training:record"], ["emergencies", "prevention:emergency:manage"]] as const) {
+      expect(canEnableInstrumentsIn(key, permission, access(["prevention:pdtp:view"])), key).toBe(false)
+    }
+  })
+
+  it("un submódulo sin remedio propio cae en su permiso de configuración", () => {
+    expect(canEnableInstrumentsIn("documentation", "prevention:docs:manage", access(["prevention:docs:manage"]))).toBe(true)
+    expect(canEnableInstrumentsIn("documentation", "prevention:docs:manage", access([]))).toBe(false)
   })
 })
 

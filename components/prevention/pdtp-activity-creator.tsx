@@ -33,8 +33,10 @@ import {
   reconcileMeasurementForSchedule,
   validateAccreditationDraft,
   validateMeasurementDraft,
+  type AccreditationErrors,
   type AccreditationInputDraft,
   type AccreditationSnapshot,
+  type MeasurementErrors,
   type MeasurementDraft,
   type PdtpAccreditationChoice,
   type PopulationHints,
@@ -43,7 +45,8 @@ import { savePdtpProgramActivityAction, updatePdtpActivityAction } from "@/app/(
 import { PdtpActivityPicker, type PdtpActivityPickerOption } from "@/components/prevention/pdtp-activity-picker"
 import { AccreditationSection } from "@/components/prevention/pdtp-activity-creator/accreditation-section"
 import { MeasurementSection } from "@/components/prevention/pdtp-activity-creator/measurement-section"
-import { MoreOptionsSection, type MoreOptionsValue } from "@/components/prevention/pdtp-activity-creator/more-options-section"
+import { MoreOptionsSection, type MoreOptionsErrors, type MoreOptionsValue } from "@/components/prevention/pdtp-activity-creator/more-options-section"
+import { focusFirstInvalid } from "@/components/prevention/pdtp-activity-creator/focus"
 import { ScheduleSection } from "@/components/prevention/pdtp-activity-creator/schedule-section"
 import {
   EMPTY_DRAFT,
@@ -113,6 +116,14 @@ export type PdtpActivityCreatorProps = {
 const NO_WORKSITES: CreatorWorksiteOption[] = []
 const NO_CAPABILITIES: CreatorCapabilityOption[] = []
 
+/** Campos del servidor que el formulario pinta junto a su control; el resto se lista en el aviso. */
+const MAPPED_FIELD_ERRORS = new Set([
+  "code", "title", "description", "executionGuidance",
+  "initialLink", "completionEventKey",
+  "subjectSource", "subjectCapabilityCodes", "targetValue",
+  "completionPolicy", "acceptedKinds", "evidenceRequirement", "audienceRoles", "notes",
+])
+
 export function PdtpActivityCreator({
   mode,
   programId,
@@ -164,6 +175,11 @@ export function PdtpActivityCreator({
   }))
   const [hydrated, setHydrated] = React.useState(editing)
   const [attempted, setAttempted] = React.useState(false)
+  // Los errores del servidor describen lo que se envió: en cuanto la persona edita, dejan de valer y se retiran.
+  const [serverErrorsStale, setServerErrorsStale] = React.useState(false)
+  // Cada vez que sube, el foco va al primer control con error (ver `focus.ts`).
+  const [focusRequest, setFocusRequest] = React.useState(0)
+  const formRef = React.useRef<HTMLFormElement>(null)
   const [accreditationNotices, setAccreditationNotices] = React.useState<string[]>([])
   // Adonde vuelve quien crea el instrumento en otro submódulo: sólo se conoce en el navegador.
   const [returnTo, setReturnTo] = React.useState<string | null>(null)
@@ -176,6 +192,10 @@ export function PdtpActivityCreator({
   React.useEffect(() => {
     if (focusSection === "accreditation") accreditationRef.current?.scrollIntoView?.({ block: "start" })
   }, [focusSection])
+
+  React.useEffect(() => {
+    if (focusRequest > 0) focusFirstInvalid(formRef.current)
+  }, [focusRequest])
 
   React.useEffect(() => {
     if (editing) return
@@ -214,6 +234,11 @@ export function PdtpActivityCreator({
     try { window.localStorage.setItem(storageKey, JSON.stringify(draft)) } catch { /* almacenamiento opcional */ }
   }, [draft, hydrated, editing, storageKey])
 
+  function edited() {
+    op.setMessage("")
+    setServerErrorsStale(true)
+  }
+
   function selectProgram(nextProgramId: string) {
     const nextProgram = programs.find((program) => program.id === nextProgramId)
     setSelectedProgramId(nextProgramId)
@@ -224,7 +249,7 @@ export function PdtpActivityCreator({
       endDate: nextProgram.periodEnd ?? `${nextProgram.year}-12-31`,
       oneTimeDate: "",
     }))
-    op.setMessage("")
+    edited()
   }
 
   function patch<K extends keyof Draft>(key: K, value: Draft[K]) {
@@ -234,7 +259,7 @@ export function PdtpActivityCreator({
       // Una forma de medir que no corresponde al calendario nuevo pasa a la propia del calendario.
       ...(key === "scheduleMode" ? { measurement: reconcileMeasurementForSchedule(current.measurement, value as ScheduleMode) } : {}),
     }))
-    op.setMessage("")
+    edited()
   }
 
   // Los campos del calendario son un subconjunto del borrador, con los mismos tipos.
@@ -244,12 +269,12 @@ export function PdtpActivityCreator({
 
   function patchMeasurement(change: Partial<MeasurementDraft>) {
     setDraft((current) => ({ ...current, measurement: { ...current.measurement, ...change } }))
-    op.setMessage("")
+    edited()
   }
 
   function patchMoreOptions<K extends keyof MoreOptionsValue>(key: K, value: MoreOptionsValue[K]) {
     setDraft((current) => ({ ...current, [key]: value }))
-    op.setMessage("")
+    edited()
   }
 
   const recurrenceRule: PdtpRecurrenceRule = {
@@ -317,7 +342,7 @@ export function PdtpActivityCreator({
       instrument: next.instrument,
     }))
     setAccreditationNotices(notices)
-    op.setMessage("")
+    edited()
   }
 
   function changeAccreditation(change: Partial<{ choice: PdtpAccreditationChoice; eventKey: string; instrument: PdtpInstrumentSummary | null; linkScope: string }>) {
@@ -329,7 +354,7 @@ export function PdtpActivityCreator({
       ...(change.linkScope !== undefined ? { linkScope: change.linkScope } : {}),
     }))
     setAccreditationNotices([])
-    op.setMessage("")
+    edited()
   }
 
   /* ── Cómo se mide ─────────────────────────────────────────────────────── */
@@ -341,6 +366,35 @@ export function PdtpActivityCreator({
   // Sólo se valida y se envía lo que la persona cambió: abrir «Configurar» no reescribe la medición.
   const visibleMeasurementErrors = attempted && measurementDirty ? measurementErrors : {}
   const visibleAccreditationErrors = attempted ? accreditationErrors : {}
+
+  /* ── Errores junto a su control ───────────────────────────────────────── */
+
+  // Los del formulario (tras el primer intento) y los que devuelve el servidor por campo.
+  const serverError = (field: string) => (serverErrorsStale ? undefined : op.fieldError(field))
+  const accreditationErrorsShown: AccreditationErrors = {
+    instrument: visibleAccreditationErrors.instrument ?? serverError("initialLink"),
+    event: visibleAccreditationErrors.event ?? serverError("completionEventKey"),
+  }
+  const measurementErrorsShown: MeasurementErrors = {
+    source: visibleMeasurementErrors.source ?? serverError("subjectSource"),
+    capabilities: visibleMeasurementErrors.capabilities ?? serverError("subjectCapabilityCodes"),
+    target: visibleMeasurementErrors.target ?? serverError("targetValue"),
+  }
+  // Un respaldo obligatorio sin ningún mecanismo lo rechazaría el servidor: se dice antes, junto a las casillas.
+  const evidenceKindsError = draft.evidenceRequired && draft.acceptedEvidenceKinds.filter((kind) => acceptedEvidenceKinds.includes(kind)).length === 0
+    ? "Selecciona al menos un mecanismo de evidencia."
+    : undefined
+  const moreOptionsErrors: MoreOptionsErrors = {
+    completionPolicy: serverError("completionPolicy"),
+    acceptedKinds: (attempted ? evidenceKindsError : undefined) ?? serverError("acceptedKinds"),
+    evidenceRequirement: serverError("evidenceRequirement"),
+    audienceRoles: serverError("audienceRoles"),
+    notes: serverError("notes"),
+  }
+  // Lo que el servidor objetó y no tiene un control propio en pantalla no se pierde: va en el aviso.
+  const unmappedServerErrors = serverErrorsStale
+    ? []
+    : Object.entries(op.fieldErrors).filter(([field]) => !MAPPED_FIELD_ERRORS.has(field)).flatMap(([, messages]) => messages)
 
   /* ── Vista previa ─────────────────────────────────────────────────────── */
 
@@ -435,8 +489,10 @@ export function PdtpActivityCreator({
     if (!selectedDestination) return fail("Selecciona el submódulo donde se ejecutará la actividad.")
     if (!destinationCanConfigure) return fail(`No tienes permiso para configurar ${selectedDestination.label}. Pídeselo a quien lo administra o elige otro submódulo.`)
     setAttempted(true)
-    if (Object.keys(accreditationErrors).length > 0 || (measurementDirty && Object.keys(measurementErrors).length > 0)) {
-      return fail("Revisa los campos marcados.")
+    if (Object.keys(accreditationErrors).length > 0 || (measurementDirty && Object.keys(measurementErrors).length > 0) || evidenceKindsError) {
+      fail("Revisa los campos marcados.")
+      setFocusRequest((request) => request + 1)
+      return
     }
 
     const responsible = responsibleCatalog.find((option) => option.slug === draft.responsibleSlug)
@@ -549,6 +605,10 @@ export function PdtpActivityCreator({
       if (onSaved) toast.success(editing ? "Actividad actualizada." : "Actividad creada e incorporada al programa.")
       router.refresh()
       onSaved?.()
+    }, () => {
+      // Lo que devolvió el servidor es nuevo: se muestra y el foco va al primer campo objetado.
+      setServerErrorsStale(false)
+      setFocusRequest((request) => request + 1)
     })
   }
 
@@ -563,7 +623,7 @@ export function PdtpActivityCreator({
   }
 
   return (
-    <form onSubmit={submit} className={cn(cardSurface(), "space-y-5 p-4 md:p-5")}>
+    <form ref={formRef} onSubmit={submit} className={cn(cardSurface(), "space-y-5 p-4 md:p-5")}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="text-base font-semibold text-[var(--color-text)]">
@@ -623,16 +683,16 @@ export function PdtpActivityCreator({
           </div>
         ) : (
           <div className="grid gap-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3">
-            <Field label="Código de catálogo" htmlFor="pdtp-creator-code" required error={op.fieldError("code")}>
+            <Field label="Código de catálogo" htmlFor="pdtp-creator-code" required error={serverError("code")}>
               <Input id="pdtp-creator-code" value={draft.code} onChange={(event) => patch("code", event.target.value.toUpperCase())} maxLength={120} required />
             </Field>
-            <Field label="Título" htmlFor="pdtp-creator-title" required error={op.fieldError("title")}>
+            <Field label="Título" htmlFor="pdtp-creator-title" required error={serverError("title")}>
               <Input id="pdtp-creator-title" value={draft.title} onChange={(event) => patch("title", event.target.value)} maxLength={80} required />
             </Field>
-            <Field label="Descripción" htmlFor="pdtp-creator-description" required error={op.fieldError("description")}>
+            <Field label="Descripción" htmlFor="pdtp-creator-description" required error={serverError("description")}>
               <Textarea id="pdtp-creator-description" value={draft.description} onChange={(event) => patch("description", event.target.value)} rows={3} maxLength={4000} required />
             </Field>
-            <Field label="Guía de ejecución" htmlFor="pdtp-creator-guidance" required error={op.fieldError("executionGuidance")}>
+            <Field label="Guía de ejecución" htmlFor="pdtp-creator-guidance" required error={serverError("executionGuidance")}>
               <Textarea id="pdtp-creator-guidance" value={draft.executionGuidance} onChange={(event) => patch("executionGuidance", event.target.value)} rows={2} maxLength={2000} required />
             </Field>
           </div>
@@ -691,7 +751,7 @@ export function PdtpActivityCreator({
             worksites={programWorksites}
             canLinkAllWorksites={canLinkAllWorksites}
             notices={accreditationNotices}
-            errors={visibleAccreditationErrors}
+            errors={accreditationErrorsShown}
             returnTo={returnTo}
             activityId={initialActivity?.id}
             savedConnector={connectors.find((connector) => connector.key === savedConfig?.destinationConnectorKey)}
@@ -709,7 +769,7 @@ export function PdtpActivityCreator({
           capabilities={capabilities}
           savedSubjectSource={savedMeasure?.subjectSource}
           savedMode={savedMeasure?.indicatorMode}
-          errors={visibleMeasurementErrors}
+          errors={measurementErrorsShown}
         />
 
         <ActivityPreview
@@ -724,12 +784,18 @@ export function PdtpActivityCreator({
           onChange={patchMoreOptions}
           policies={selectedDestination?.supportedCompletionPolicies ?? []}
           evidenceKinds={acceptedEvidenceKinds}
+          errors={moreOptionsErrors}
         />
       </FieldGroup>
 
       {op.message && (
         <Callout tone={op.messageTone === "success" ? "success" : "danger"} role={op.messageTone === "success" ? "status" : "alert"} className="text-sm">
-          {op.message}
+          <p>{op.message}</p>
+          {unmappedServerErrors.length > 0 && (
+            <ul className="mt-1 list-disc pl-4">
+              {unmappedServerErrors.map((message) => <li key={message}>{message}</li>)}
+            </ul>
+          )}
         </Callout>
       )}
 

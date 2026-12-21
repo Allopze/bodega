@@ -141,6 +141,8 @@ export default async function InspeccionPage({ params }: { params: Promise<{ run
           locationLongitude: detail.run.locationLongitude,
           version: detail.run.version,
         }}
+        templateId={detail.templateId}
+        worksiteId={detail.run.worksiteId}
         closingAct={closingActFromDefinition(definition)}
         scoringPolicy={definition.scoringPolicy}
         templateKind={detail.templateKind}

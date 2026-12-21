@@ -15,13 +15,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   Sheet,
   SheetBody,
-  SheetCloseButton,
   SheetContent,
   SheetDescription,
   SheetFooter,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { PanelCloseButton } from "./panel-close-button"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/lib/toast"
 import { isValidReason, REASON_MAX_LENGTH, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
@@ -35,7 +35,7 @@ import type {
 import { PdtpActivityPicker } from "./activity-picker"
 import { PdtpInstrumentCard } from "./instrument-card"
 import { PdtpInstrumentPicker } from "./instrument-picker"
-import { ALL_WORKSITES_LABEL, linkImputationText, linkedScopeText, lowerKind, programLabel } from "./labels"
+import { ALL_WORKSITES_LABEL, linkImputationText, linkedScopeText, lowerKind, programLabel, withoutTrailingPunctuation } from "./labels"
 import { useLinkOperation } from "./use-link-operation"
 import { useReturnFocusTarget } from "./use-return-focus-target"
 
@@ -88,6 +88,7 @@ function LinkOptions({
   disabled,
   worksiteHint,
   allowAll,
+  fixedWorksite = null,
 }: {
   worksites: Array<{ id: string; name: string }>
   worksiteId: string
@@ -103,6 +104,11 @@ function LinkOptions({
    * le ofrece (el servidor lo rechazaría) y tiene que elegir una faena.
    */
   allowAll: boolean
+  /**
+   * El instrumento pertenece a una sola faena (un plan de emergencia): el vínculo queda fijado a
+   * ella. No hay selector: ofrecer otras faenas sólo llevaba a un rechazo después de enviar.
+   */
+  fixedWorksite?: { id: string; name: string } | null
 }) {
   const uid = React.useId()
   const hint = allowAll
@@ -110,17 +116,27 @@ function LinkOptions({
     : "Tu cuenta sólo puede vincular una faena puntual: elige cuál."
   return (
     <div className="space-y-3">
-      <Field label="Faena" htmlFor={`${uid}-worksite`} required={!allowAll} hint={hint}>
-        <Select value={worksiteId} onValueChange={onWorksiteChange} disabled={disabled}>
-          <SelectTrigger id={`${uid}-worksite`}><SelectValue placeholder="Elige la faena" /></SelectTrigger>
-          <SelectContent>
-            {allowAll && <SelectItem value={ALL}>{ALL_WORKSITES_LABEL}</SelectItem>}
-            {worksites.map((worksite) => <SelectItem key={worksite.id} value={worksite.id}>{worksite.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </Field>
+      {fixedWorksite ? (
+        <div role="group" aria-label="Faena" className="space-y-1.5">
+          <p className="text-sm font-medium text-[var(--color-text)]">Faena</p>
+          <p className="rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2 text-sm text-[var(--color-text)]">{fixedWorksite.name}</p>
+          <p className="text-xs text-[var(--color-text-subtle)]">
+            Este instrumento pertenece a una sola faena ({fixedWorksite.name}): sólo puede vincularse a esa faena.
+          </p>
+        </div>
+      ) : (
+        <Field label="Faena" htmlFor={`${uid}-worksite`} required={!allowAll} hint={hint}>
+          <Select value={worksiteId} onValueChange={onWorksiteChange} disabled={disabled}>
+            <SelectTrigger id={`${uid}-worksite`}><SelectValue placeholder="Elige la faena" /></SelectTrigger>
+            <SelectContent>
+              {allowAll && <SelectItem value={ALL}>{ALL_WORKSITES_LABEL}</SelectItem>}
+              {worksites.map((worksite) => <SelectItem key={worksite.id} value={worksite.id}>{worksite.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </Field>
+      )}
       <details className="rounded-[var(--radius-md)] border border-[var(--color-border)] px-3 py-2 text-sm">
-        <summary className="cursor-pointer select-none text-[var(--color-text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
+        <summary className="inline-flex cursor-pointer select-none items-center text-[var(--color-text-muted)] pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
           Más opciones
         </summary>
         <div className="mt-3 space-y-3">
@@ -207,7 +223,7 @@ export function PdtpLinkInstrumentSheet(props: PdtpLinkInstrumentSheetProps) {
             <SheetTitle>Vincular {noun}</SheetTitle>
             <SheetDescription>{props.activityLabel}</SheetDescription>
           </div>
-          <SheetCloseButton />
+          <PanelCloseButton />
         </SheetHeader>
         {/* Montar el formulario sólo abierto lo vacía al cerrar: reabrir no hereda la elección anterior. */}
         {props.open && <LinkInstrumentForm {...props} />}
@@ -298,7 +314,7 @@ function LinkInstrumentForm({
             )}
             {instrument.status !== "usable" && (
               <p className="text-sm text-[var(--color-warning-ink)]">
-                {instrument.enablementHint ?? "El instrumento todavía no está vigente"}: el vínculo queda reservado y la
+                {withoutTrailingPunctuation(instrument.enablementHint ?? "El instrumento todavía no está vigente")}: el vínculo queda reservado y la
                 actividad figura como pendiente de habilitación hasta entonces.
               </p>
             )}
@@ -338,6 +354,12 @@ export type PdtpLinkActivitySheetProps = {
   /** `false` = no se ofrece «Todas las faenas» y se exige elegir una. Por defecto, sí. */
   canLinkAllWorksites?: boolean
   /**
+   * La faena propia del instrumento, si pertenece a una sola (un plan de emergencia): el formulario
+   * abre fijado a ella, sin «Todas las faenas» ni otras, y el aviso dice esa faena. Sin ella, igual
+   * que siempre.
+   */
+  ownWorksite?: { id: string; name: string } | null
+  /**
    * Faenas del programa, para cuando la actividad elegida no lista las suyas (rige en todas): con
    * ellas se puede acotar el vínculo a una. Sin esta lista, esa actividad sólo admite «todas».
    */
@@ -356,7 +378,7 @@ export function PdtpLinkActivitySheet(props: PdtpLinkActivitySheetProps) {
             <SheetTitle>Vincular actividad</SheetTitle>
             <SheetDescription>{props.kindLabel}: {props.instrumentLabel}</SheetDescription>
           </div>
-          <SheetCloseButton />
+          <PanelCloseButton />
         </SheetHeader>
         {props.open && <LinkActivityForm {...props} />}
       </SheetContent>
@@ -373,28 +395,29 @@ function LinkActivityForm({
   defaultYear,
   defaultWorksiteId = null,
   canLinkAllWorksites = true,
+  ownWorksite = null,
   programWorksites,
   onLinked,
   onRefresh,
 }: PdtpLinkActivitySheetProps) {
   const operation = useLinkOperation()
   const [activity, setActivity] = React.useState<PdtpActivityCandidate | null>(null)
-  const [worksiteId, setWorksiteId] = React.useState(() => initialLinkWorksite(canLinkAllWorksites, defaultWorksiteId, programWorksites ?? []))
+  const [worksiteId, setWorksiteId] = React.useState(() => ownWorksite?.id ?? initialLinkWorksite(canLinkAllWorksites, defaultWorksiteId, programWorksites ?? []))
   const [validFrom, setValidFrom] = React.useState("")
   const [reason, setReason] = React.useState("")
   const pickerId = React.useId()
   // Las faenas de la actividad; si rige en todas y no las lista, las del programa (si se conocen).
   const worksites = React.useMemo(() => activity?.worksites ?? programWorksites ?? [], [activity, programWorksites])
-  const missingWorksite = !canLinkAllWorksites && worksiteId === ""
-  const noWorksiteAvailable = !canLinkAllWorksites && activity !== null && worksites.length === 0
-  const worksiteName = worksiteId === ALL ? null : worksites.find((item) => item.id === worksiteId)?.name ?? null
+  const missingWorksite = !ownWorksite && !canLinkAllWorksites && worksiteId === ""
+  const noWorksiteAvailable = !ownWorksite && !canLinkAllWorksites && activity !== null && worksites.length === 0
+  const worksiteName = ownWorksite ? ownWorksite.name : worksiteId === ALL ? null : worksites.find((item) => item.id === worksiteId)?.name ?? null
   const activityLabel = activity
     ? `N°${activity.n} ${activity.title} (${programLabel(activity.programYear, activity.programVersion)})`
     : ""
 
   function choose(next: PdtpActivityCandidate | null) {
     setActivity(next)
-    if (!next) return
+    if (!next || ownWorksite) return
     // Una faena que la nueva actividad no tiene no puede quedar elegida.
     const options = next.worksites ?? programWorksites ?? []
     if (worksiteId !== ALL && !options.some((item) => item.id === worksiteId)) {
@@ -450,6 +473,7 @@ function LinkActivityForm({
                 ? "Esta actividad rige en todas las faenas del programa: el vínculo vale para todas."
                 : undefined}
               allowAll={canLinkAllWorksites}
+              fixedWorksite={ownWorksite}
             />
             {noWorksiteAvailable && (
               <p role="note" className="text-sm text-[var(--color-warning-ink)]">
@@ -463,7 +487,7 @@ function LinkActivityForm({
             )}
             {enablementHint && (
               <p className="text-sm text-[var(--color-warning-ink)]">
-                {enablementHint}: el vínculo queda reservado y la actividad figura como pendiente de habilitación hasta entonces.
+                {withoutTrailingPunctuation(enablementHint)}: el vínculo queda reservado y la actividad figura como pendiente de habilitación hasta entonces.
               </p>
             )}
           </>

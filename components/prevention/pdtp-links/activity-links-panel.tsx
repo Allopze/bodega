@@ -147,7 +147,7 @@ export function PdtpActivityLinksPanel({
 
       {showWorksiteDetail && (
         <details className="rounded-[var(--radius-md)] border border-[var(--color-border)] px-3 py-2">
-          <summary className="cursor-pointer select-none text-sm font-medium text-[var(--color-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
+          <summary className="inline-flex cursor-pointer select-none items-center text-sm font-medium text-[var(--color-text)] pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
             Estado por faena ({data.byWorksite.length})
           </summary>
           <ul className="mt-2 divide-y divide-[var(--color-border)]">
@@ -191,7 +191,7 @@ export function PdtpActivityLinksPanel({
           <ul className="space-y-2">
             {data.links.map((link) => (
               <li key={link.linkId} className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
-                <PdtpInstrumentCard instrument={link.instrument} showLinkCount={false}>
+                <PdtpInstrumentCard instrument={link.instrument} showLinkCount={false} showEvent>
                   <RowActions
                     label={`vínculo ${link.instrument.name}`}
                     actions={[
@@ -235,7 +235,7 @@ export function PdtpActivityLinksPanel({
           <ul className="space-y-2">
             {data.catalogBindings.map((binding) => (
               <li key={binding.bindingId} className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3">
-                <PdtpInstrumentCard instrument={binding.instrument} showLinkCount={false}>
+                <PdtpInstrumentCard instrument={binding.instrument} showLinkCount={false} showEvent>
                   {binding.instrument.href && (
                     <Button asChild size="sm" variant="ghost">
                       <Link href={binding.instrument.href} aria-label={`Ver ${binding.instrument.name}`}>

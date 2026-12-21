@@ -83,6 +83,30 @@ export function resolveInstrumentAction(
 }
 
 /**
+ * Si quien mira puede «habilitar» los instrumentos de un submódulo (aprobar una plantilla, publicar
+ * un plan, ver el control anual): el mismo permiso con que `resolveInstrumentAction` ofrece el
+ * remedio en «Problemas». El Centro lo usa para no ofrecer «Habilitar» a quien no puede, y para no
+ * contarlo en «Requiere tu atención». Un submódulo sin remedio propio cae en su permiso de
+ * configuración.
+ */
+export function canEnableInstrumentsIn(
+  connectorKey: string,
+  configurePermission: Permission,
+  access: Pick<ReadinessAccess, "can">,
+): boolean {
+  switch (connectorKey) {
+    case "inspections":
+      return access.can("prevention:inspections:approve") || access.can("prevention:inspections:manage")
+    case "training":
+      return access.can("prevention:training:view")
+    case "emergencies":
+      return access.can("prevention:emergency:approve") || access.can("prevention:emergency:manage")
+    default:
+      return access.can(configurePermission)
+  }
+}
+
+/**
  * La acción de una fila que no se resuelve con un instrumento concreto (o la general de la fila
  * cuando sí tiene alternativas: cada alternativa lleva la suya).
  */

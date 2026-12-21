@@ -18,6 +18,11 @@ export type CenterConnector = {
    * ofrecer un botón que va a ser rechazado.
    */
   canLink: boolean
+  /**
+   * Quien mira puede habilitar los instrumentos de este submódulo (el permiso del módulo del
+   * instrumento, el mismo que usa el remedio de «Problemas»). Si no, «Habilitar» no se ofrece.
+   */
+  canEnable: boolean
 }
 
 /** Las tres pestañas del Centro; el valor viaja en `?pestana=`. */

@@ -45,7 +45,7 @@ import { recordAudit } from "@/lib/audit"
 import { serviceWorksiteScope } from "@/lib/auth/scope"
 import { nanoid } from "@/lib/id"
 import { formatDate, todayInChile } from "@/lib/utils"
-import { ensurePdtpCompatibilityBindingTx } from "./accreditation-bindings"
+import { ensurePdtpCompatibilityBindingTx, loadPdtpLegacyActivityNumbers } from "./accreditation-bindings"
 import { getPdtpExecutionConnector, listPdtpExecutionConnectors, type PdtpExecutionConnector } from "./connectors"
 import {
   describePdtpInstruments,
@@ -1177,6 +1177,152 @@ export async function searchPdtpActivitiesForInstrument(
     return { items: filtered.slice(start, start + pageSize), page, hasMore: filtered.length > start + pageSize }
   }
   return { items: candidates.slice(0, pageSize), page, hasMore: rows.length > pageSize }
+}
+
+/* ── A qué compromiso se imputa un hecho ───────────────────────────────── */
+
+export type PdtpFactImputationInput = {
+  instrument: PdtpInstrumentRef
+  worksiteId: string
+  /** AAAA-MM-DD; por omisión, hoy en Chile. */
+  date?: string | null
+}
+
+export type PdtpFactImputationActivity = {
+  activityId: string
+  programId: string
+  programYear: number
+  n: number
+  title: string
+  /** Al Centro de vinculaciones, sólo para quien puede ver el programa de trabajo. */
+  href: string | null
+}
+
+const VIEW_PERMISSION = "prevention:pdtp:view"
+const FACT_PROGRAM_STATUSES = ["active", "draft", "in_review"] as const
+
+/**
+ * Qué actividades del programa contaría un hecho de este instrumento, en esa
+ * faena y fecha (hoy, por omisión): la respuesta a «¿a qué compromiso se
+ * imputa lo que voy a registrar?» antes de registrarlo.
+ *
+ * Es una explicación, no el motor: usa la misma regla de fondo —vínculo
+ * operativo vigente en la fecha que cubra la faena, y, en una actividad
+ * histórica, la compatibilidad de catálogo o los números heredados— sobre el
+ * programa del año de la fecha. De ese año toma la versión activa; si todavía
+ * no hay, la última en redacción o revisión (lo que se está planificando).
+ * Las actividades que se acreditan con constancia o con un evento del sistema
+ * no cuentan: no admiten instrumentos. Fuera del alcance de la persona, nada.
+ */
+export async function describePdtpFactImputation(
+  input: PdtpFactImputationInput,
+  access: PdtpLinkAccess,
+  client: Client = db,
+): Promise<PdtpFactImputationActivity[]> {
+  const { instrument, worksiteId } = input
+  if (access.scope !== "all" && !access.scope.includes(worksiteId)) return []
+  const date = input.date?.trim() || todayInChile()
+  if (!isRealDate(date)) throw new PdtpLinkValidationError("La fecha del hecho no es válida.")
+  const year = Number(date.slice(0, 4))
+
+  const [bindingRows, programs] = await Promise.all([
+    client.select({
+      id: pdtpAccreditationBindings.id,
+      catalogActivityId: pdtpAccreditationBindings.catalogActivityId,
+      applicationScope: pdtpAccreditationBindings.applicationScope,
+      isActive: pdtpAccreditationBindings.isActive,
+    }).from(pdtpAccreditationBindings).where(and(
+      eq(pdtpAccreditationBindings.sourceType, instrument.sourceType),
+      eq(pdtpAccreditationBindings.sourceId, instrument.sourceId),
+      eq(pdtpAccreditationBindings.eventType, instrument.eventType),
+    )),
+    client.select({
+      id: pdtpPrograms.id,
+      year: pdtpPrograms.year,
+      version: pdtpPrograms.version,
+      status: pdtpPrograms.status,
+      appliesToAllWorksites: pdtpPrograms.appliesToAllWorksites,
+    }).from(pdtpPrograms).where(and(
+      eq(pdtpPrograms.year, year),
+      inArray(pdtpPrograms.status, [...FACT_PROGRAM_STATUSES]),
+    )),
+  ])
+  const byVersion = [...programs].sort((a, b) => b.version - a.version)
+  const program = byVersion.find((candidate) => candidate.status === "active") ?? byVersion[0]
+  if (!program) return []
+
+  const members = await client.select({ worksiteId: pdtpProgramWorksites.worksiteId }).from(pdtpProgramWorksites)
+    .where(and(eq(pdtpProgramWorksites.programId, program.id), eq(pdtpProgramWorksites.isActive, true)))
+  const operatesHere = members.length > 0 ? members.some((member) => member.worksiteId === worksiteId) : program.appliesToAllWorksites
+  if (!operatesHere) return []
+
+  const activities = await client.select({
+    id: pdtpActivities.id,
+    n: pdtpActivities.n,
+    title: pdtpActivityDisplayTitleSql,
+    catalogActivityId: pdtpActivities.catalogActivityId,
+    accreditationMode: pdtpActivityExecutionConfigs.accreditationMode,
+  }).from(pdtpActivities)
+    .leftJoin(pdtpActivityExecutionConfigs, eq(pdtpActivityExecutionConfigs.activityId, pdtpActivities.id))
+    .where(and(
+      eq(pdtpActivities.programId, program.id),
+      eq(pdtpActivities.status, "active"),
+      // Una actividad excluida en la faena no recibe sus hechos.
+      sql`NOT EXISTS (
+        SELECT 1 FROM ${pdtpActivityWorksiteExclusions} imp_x
+        WHERE imp_x.activity_id = ${pdtpActivities.id} AND imp_x.worksite_id = ${worksiteId}
+      )`,
+    ))
+    .orderBy(asc(pdtpActivities.n))
+  // Constancia y evento del sistema no admiten instrumentos; el modo `instrument` sólo cuenta por vínculo.
+  const eligible = activities.filter((activity) => !activity.accreditationMode || activity.accreditationMode === "instrument")
+  if (eligible.length === 0) return []
+
+  const imputed = new Set<string>()
+
+  // 1. Vínculo operativo vigente en la fecha que cubra la faena, sobre una compatibilidad activa de la misma actividad de catálogo.
+  const activeBindings = new Map(bindingRows.filter((row) => row.isActive).map((row) => [row.id, row]))
+  if (activeBindings.size > 0) {
+    const openLinks = await client.select({
+      activityId: pdtpActivityInstrumentLinks.activityId,
+      bindingId: pdtpActivityInstrumentLinks.bindingId,
+    }).from(pdtpActivityInstrumentLinks).where(and(
+      inArray(pdtpActivityInstrumentLinks.activityId, eligible.map((activity) => activity.id)),
+      inArray(pdtpActivityInstrumentLinks.bindingId, [...activeBindings.keys()]),
+      sql`${pdtpActivityInstrumentLinks.validFrom} <= ${date}`,
+      sql`(${pdtpActivityInstrumentLinks.validUntil} IS NULL OR ${pdtpActivityInstrumentLinks.validUntil} > ${date})`,
+      sql`(${pdtpActivityInstrumentLinks.worksiteId} IS NULL OR ${pdtpActivityInstrumentLinks.worksiteId} = ${worksiteId})`,
+    ))
+    const catalogOfActivity = new Map(eligible.map((activity) => [activity.id, activity.catalogActivityId]))
+    for (const link of openLinks) {
+      if (activeBindings.get(link.bindingId)?.catalogActivityId === catalogOfActivity.get(link.activityId)) imputed.add(link.activityId)
+    }
+  }
+
+  // 2. Actividad histórica: la compatibilidad de catálogo (aplica en todo programa con esa actividad de catálogo)...
+  const catalogIds = new Set([...activeBindings.values()].filter((row) => row.applicationScope === "catalog").map((row) => row.catalogActivityId))
+  for (const activity of eligible) {
+    if (!activity.accreditationMode && activity.catalogActivityId && catalogIds.has(activity.catalogActivityId)) imputed.add(activity.id)
+  }
+  // ...y, si la fuente nunca tuvo un binding, los números que declaraba.
+  if (bindingRows.length === 0) {
+    const numbers = new Set(await loadPdtpLegacyActivityNumbers(client, instrument))
+    for (const activity of eligible) {
+      if (!activity.accreditationMode && numbers.has(activity.n)) imputed.add(activity.id)
+    }
+  }
+
+  const canOpenCenter = access.permissions.includes(VIEW_PERMISSION)
+  return eligible.filter((activity) => imputed.has(activity.id)).map((activity) => ({
+    activityId: activity.id,
+    programId: program.id,
+    programYear: program.year,
+    n: activity.n,
+    title: activity.title,
+    href: canOpenCenter
+      ? `/prevencion/pdtp/${program.id}/habilitacion?pestana=actividades&actividad=${encodeURIComponent(activity.id)}`
+      : null,
+  }))
 }
 
 /* ── Copia de vínculos entre programas ─────────────────────────────────── */

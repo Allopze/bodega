@@ -23,6 +23,7 @@ import {
   LINK_ORIGIN_LABELS,
   canLinkAllOf,
   kindOfInstrument,
+  ownWorksiteOf,
   linkStateOfInstrument,
   programLabel,
   validityLabel,
@@ -231,6 +232,7 @@ export function ProgramaPreventivoSection({ instrument, instrumentLabel, kindLab
           eventLabel={sample?.eventLabel ?? null}
           enablementHint={sample && sample.status !== "usable" ? sample.enablementHint : null}
           canLinkAllWorksites={canLinkAllOf(data)}
+          ownWorksite={ownWorksiteOf(data)}
           onLinked={state.reload}
           onRefresh={state.reload}
         />

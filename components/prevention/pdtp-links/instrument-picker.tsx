@@ -11,12 +11,12 @@ import { SegmentedControl } from "@/components/ui/segmented-control"
 import {
   Sheet,
   SheetBody,
-  SheetCloseButton,
   SheetContent,
   SheetDescription,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { PanelCloseButton } from "./panel-close-button"
 import { cn, countOf } from "@/lib/utils"
 import {
   samePdtpInstrument,
@@ -167,7 +167,7 @@ export function PdtpInstrumentPicker({
                   : "Busca por código o nombre y elige la clase de instrumento."}
               </SheetDescription>
             </div>
-            <SheetCloseButton />
+            <PanelCloseButton />
           </SheetHeader>
           <SheetBody>
             {open && (

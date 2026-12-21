@@ -119,6 +119,14 @@ function roundPercent(value: number): number {
   return Math.round(value * 10) / 10
 }
 
+/** «7 registros cuentan · 2 registros sin contar»: lo que la lista ya muestra, dicho en el titular. */
+function recordsSentence(accepted: number, uncounted: number): string | null {
+  const parts: string[] = []
+  if (accepted > 0) parts.push(accepted === 1 ? "1 registro cuenta" : `${accepted} registros cuentan`)
+  if (uncounted > 0) parts.push(uncounted === 1 ? "1 registro sin contar" : `${uncounted} registros sin contar`)
+  return parts.length > 0 ? parts.join(" · ") : null
+}
+
 function pendingWord(count: number): string {
   return count === 1 ? "1 pendiente" : `${count} pendientes`
 }
@@ -312,6 +320,13 @@ type WorksiteOutcome = {
   /** Texto de una faena cuando se explica sola (las coberturas por personas lo arman aparte). */
   summaryCore: string
   emptyReason: PdtpCalculationEmptyReason | null
+  /** Modos por cantidad: hay algo contra qué medir (plan, casos con plazo o población). */
+  hasCases: boolean
+  /** Registros que cuentan y registros que no (pendientes, rechazados, anulados, repetidos). */
+  acceptedCount: number
+  uncountedCount: number
+  /** Qué falta para poder medir, cuando no hay casos («Sin ejecuciones planificadas en el período»). */
+  noCasesTail: string | null
 }
 
 /** Cómo se nombra a la población en las frases: «conductores capacitados» o «personas con «Conduce vehículos» capacitadas». */
@@ -573,6 +588,10 @@ async function explainDistinctWorksite(
     overdue,
     summaryCore: "",
     emptyReason: rosterEmpty ? "missing_data" : (records.length === 0 && overdue ? "overdue" : null),
+    hasCases: !rosterEmpty,
+    acceptedCount: records.filter((record) => record.status === "accepted").length,
+    uncountedCount: records.filter((record) => record.status !== "accepted").length,
+    noCasesTail: null,
   }
 }
 
@@ -645,13 +664,13 @@ async function explainQuantityWorksite(
   let met: boolean | null = null
   let core: string
   let hasCases = true
+  let noCasesTail = ""
   if (ctx.indicatorMode === "closed_on_time") {
     denominator = sum(upTo(src.closedOnTime.planned))
     numerator = sum(upTo(src.closedOnTime.executed))
     hasCases = denominator > 0
-    core = hasCases
-      ? `${numerator} de ${denominator} casos cerrados a tiempo`
-      : "Sin casos que medir en el período"
+    noCasesTail = "Sin casos con plazo en el período"
+    core = hasCases ? `${numerator} de ${denominator} casos cerrados a tiempo` : noCasesTail
   } else if (ctx.indicatorMode === "coverage") {
     // Cobertura por cantidad: el mes evaluado contra su padrón (o, sin padrón, lo planificado).
     const planned = src.plannedByMonth[month - 1] ?? 0
@@ -664,16 +683,14 @@ async function explainQuantityWorksite(
       threshold = src.targetPercent != null ? Math.ceil((target * src.targetPercent) / 100) : target
       met = ctx.programActive ? threshold > 0 && numerator >= threshold : null
     }
-    core = hasCases
-      ? `${numerator} de ${target} registros en el mes · ${met ? "Meta alcanzada" : "Meta pendiente"}`
-      : "Sin población ni planificación en el mes"
+    noCasesTail = "Sin población ni planificación en el mes"
+    core = hasCases ? `${numerator} de ${target} registros en el mes · ${met ? "Meta alcanzada" : "Meta pendiente"}` : noCasesTail
   } else {
     denominator = sum(upTo(src.plannedByMonth))
     numerator = upTo(src.executedByMonth).reduce((total, executed, index) => total + pdtpCountedExecuted(src.plannedByMonth[index] ?? 0, executed), 0)
     hasCases = denominator > 0
-    core = hasCases
-      ? `${numerator} de ${denominator} realizadas`
-      : "Sin planificación en el período"
+    noCasesTail = "Sin ejecuciones planificadas en el período"
+    core = hasCases ? `${numerator} de ${denominator} realizadas` : noCasesTail
   }
 
   const rows = await db.select({
@@ -715,10 +732,16 @@ async function explainQuantityWorksite(
   }).sort((left, right) => RECORD_ORDER[left.status] - RECORD_ORDER[right.status]
     || (left.occurredOn ?? "").localeCompare(right.occurredOn ?? "") || left.id.localeCompare(right.id)).slice(0, MAX_RECORDS)
 
+  const acceptedCount = records.filter((record) => record.status === "accepted").length
+  const uncountedCount = records.length - acceptedCount
+  // El titular no puede contradecir la lista: sin nada contra qué medir pero con registros, se dicen los registros.
+  if (!hasCases && records.length > 0) core = [recordsSentence(acceptedCount, uncountedCount), noCasesTail].filter(Boolean).join(" · ")
+
   // «Vencida» sólo con el programa activo: en un borrador nada es exigible todavía.
   let emptyReason: PdtpCalculationEmptyReason | null = null
-  if (!hasCases) emptyReason = ctx.indicatorMode === "closed_on_time" || formal.planned === 0 ? "no_cases" : "missing_data"
-  else if (records.length === 0) emptyReason = formal.planned > 0 && ctx.programActive ? "overdue" : "no_cases"
+  if (records.length > 0) emptyReason = null
+  else if (!hasCases) emptyReason = ctx.indicatorMode === "closed_on_time" || formal.planned === 0 ? "no_cases" : "missing_data"
+  else emptyReason = formal.planned > 0 && ctx.programActive ? "overdue" : "no_cases"
 
   return {
     worksiteId: worksite.id,
@@ -736,6 +759,10 @@ async function explainQuantityWorksite(
     overdue: false,
     summaryCore: core,
     emptyReason,
+    hasCases,
+    acceptedCount,
+    uncountedCount,
+    noCasesTail: hasCases ? null : noCasesTail,
   }
 }
 
@@ -890,7 +917,8 @@ export async function explainPdtpActivityCalculation(
   const sum = (read: (outcome: WorksiteOutcome) => number) => withPopulation.reduce((total, outcome) => total + read(outcome), 0)
   const numerator = sum((outcome) => outcome.numerator)
   const denominators = withPopulation.map((outcome) => outcome.denominator)
-  const denominator = denominators.every((value) => value !== null) ? sum((outcome) => outcome.denominator ?? 0) : null
+  const nothingToMeasure = !isDistinct && worksiteOutcomes.every((outcome) => !outcome.hasCases)
+  const denominator = !nothingToMeasure && denominators.every((value) => value !== null) ? sum((outcome) => outcome.denominator ?? 0) : null
   const thresholds = withPopulation.map((outcome) => outcome.threshold)
   const threshold = thresholds.every((value) => value !== null) ? sum((outcome) => outcome.threshold ?? 0) : null
   const mets = withPopulation.map((outcome) => outcome.met)
@@ -916,6 +944,12 @@ export async function explainPdtpActivityCalculation(
       hasRecords: records.length > 0, population, contributing: withPopulation.length,
       withoutPopulation: worksiteOutcomes.length - withPopulation.length, note,
     })
+  } else if (!isDistinct && worksiteOutcomes.every((outcome) => !outcome.hasCases)) {
+    // Nada contra qué medir en ninguna faena: no es «0 de 0»; se dicen los registros que hay y qué falta.
+    summary = [
+      recordsSentence(sum((outcome) => outcome.acceptedCount), sum((outcome) => outcome.uncountedCount)),
+      worksiteOutcomes[0]!.noCasesTail,
+    ].filter(Boolean).join(" · ")
   } else if (many) {
     summary = `${numerator}${denominator !== null ? ` de ${denominator}` : ""} en ${worksiteOutcomes.length} faenas`
   } else {

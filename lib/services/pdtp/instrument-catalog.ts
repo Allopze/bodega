@@ -621,3 +621,20 @@ export async function loadPdtpInstrumentOwnWorksites(
   }
   return result
 }
+
+/**
+ * La faena propia de un instrumento que pertenece a una sola (hoy, un plan de
+ * emergencia), con su nombre: la interfaz abre el formulario de vínculo ya
+ * fijado a ella. `null` si el instrumento no pertenece a una faena. No mira el
+ * alcance de quien consulta: quien llama ya verificó que el instrumento le es
+ * visible (`describePdtpInstrument`).
+ */
+export async function loadPdtpInstrumentOwnWorksite(
+  ref: PdtpInstrumentRef,
+  client: Client = db,
+): Promise<{ id: string; name: string } | null> {
+  const id = (await loadPdtpInstrumentOwnWorksites([ref], client)).get(pdtpInstrumentKey(ref))
+  if (!id) return null
+  const [row] = await client.select({ id: worksites.id, name: worksites.name }).from(worksites).where(eq(worksites.id, id)).limit(1)
+  return row ?? null
+}

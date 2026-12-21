@@ -250,7 +250,7 @@ export async function replacePdtpAccreditationBindings(input: {
  * módulo de origen los guarda en su propia columna; esta lectura los junta para
  * poder materializarlos al crear el primer binding.
  */
-async function loadLegacyActivityNumbers(client: Client, instrument: PdtpInstrumentRef): Promise<number[]> {
+export async function loadPdtpLegacyActivityNumbers(client: Client, instrument: PdtpInstrumentRef): Promise<number[]> {
   const { sourceType, sourceId, eventType } = instrument
   let raw: unknown = null
   if (sourceType === "inspeccion") {
@@ -341,7 +341,7 @@ export async function ensurePdtpCompatibilityBindingTx(tx: Tx, input: {
   let rows = await read()
 
   if (rows.length === 0) {
-    const legacy = await legacyNumbersToCatalogIds(tx, await loadLegacyActivityNumbers(tx, instrument))
+    const legacy = await legacyNumbersToCatalogIds(tx, await loadPdtpLegacyActivityNumbers(tx, instrument))
     if (legacy.length > 0) {
       await tx.insert(pdtpAccreditationBindings).values(legacy.map((legacyCatalogId) => ({
         id: `pdtp-binding-${nanoid()}`,

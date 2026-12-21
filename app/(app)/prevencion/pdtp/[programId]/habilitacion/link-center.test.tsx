@@ -59,8 +59,8 @@ import type { ReadinessRow } from "./activity-readiness-workbench"
 const WORKSITES = [{ id: "w-1", name: "Faena Norte" }, { id: "w-2", name: "Faena Sur" }]
 
 const CONNECTORS: CenterConnector[] = [
-  { key: "training", label: "Capacitación", kinds: [COURSE_KIND], createHref: "/prevencion/capacitacion?vista=cursos&nuevo=1", createLabel: "Crear curso", canLink: true },
-  { key: "inspections", label: "Inspecciones", kinds: TEMPLATE_KINDS, createHref: null, createLabel: null, canLink: true },
+  { key: "training", label: "Capacitación", kinds: [COURSE_KIND], createHref: "/prevencion/capacitacion?vista=cursos&nuevo=1", createLabel: "Crear curso", canLink: true, canEnable: true },
+  { key: "inspections", label: "Inspecciones", kinds: TEMPLATE_KINDS, createHref: null, createLabel: null, canLink: true, canEnable: true },
 ]
 
 const draftCourse = instrument({ ref: { sourceType: "capacitacion_ocurrencia", sourceId: "course-3", eventType: "close" }, code: "CUR-003", name: "Primeros auxilios", status: "draft", statusLabel: "Borrador", enablementHint: "Falta publicar una versión del curso" })
@@ -429,7 +429,7 @@ describe("«Vincular en lote»", () => {
     fireEvent.click(picked("Elegir N°2 Reforzar charlas de seguridad"))
     const other = picked("Elegir N°7 Inspeccionar extintores")
     expect(other).toBeDisabled()
-    expect(other).toHaveAttribute("title", "Un lote lleva actividades de un solo submódulo")
+    expect(other.getAttribute("title")).toMatch(/^Un lote lleva actividades de un solo submódulo/)
   })
 
   it("una actividad sin instrumentos que elegir no se puede incluir", () => {
@@ -506,8 +506,8 @@ describe("«Vincular en lote»", () => {
     expect(await screen.findByText(/No se guardó nada/)).toBeInTheDocument()
     expect(screen.getByText("Cambió mientras revisabas.")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Volver a revisar" })).toBeInTheDocument()
-    // Nada recargó la lista: no hubo cambios.
-    expect(mocks.refresh).not.toHaveBeenCalled()
+    // No se guardó nada, pero la lista se recarga: la nueva revisión se lee contra lo que hay ahora.
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalled())
   })
 
   it("«Revisar» no se puede pulsar sin instrumento y el botón de confirmar se bloquea mientras guarda", async () => {
@@ -581,5 +581,132 @@ describe("«Por instrumento»", () => {
     mocks.instruments.mockResolvedValue({ ok: true, data: { items: [], page: 1, hasMore: false } })
     fireEvent.click(within(section).getByRole("button", { name: "Reintentar" }))
     expect(await within(section).findByText("Todos los instrumentos de este submódulo ya tienen actividad")).toBeInTheDocument()
+  })
+})
+
+describe("lo que la persona no puede resolver no se ofrece ni se cuenta (R1)", () => {
+  const INVALID = pendingOverview({
+    activityId: "act-8", n: 8, title: "Actividad sin responsable", state: "invalid", reason: "Ninguno de los responsables definidos puede registrarla.",
+    connectorKey: null, connectorLabel: null,
+    byWorksite: [{ activityId: "act-8", worksiteId: null, worksiteName: null, state: "invalid", reason: "x", nextAction: { kind: "fix", message: "Ninguno de los responsables definidos puede registrarla." } }],
+  })
+
+  it("«Corregir» no se ofrece a quien no administra el programa: queda el motivo y a quién pedírselo", () => {
+    renderCenter({ overviews: [INVALID], canManage: false, connectors: [] })
+    const row = table().getByText("Actividad sin responsable").closest("tr") as HTMLElement
+    expect(within(row).queryByRole("button", { name: /Corregir/ })).toBeNull()
+    expect(within(row).getByText("Pídeselo a quien administra el programa")).toBeInTheDocument()
+    expect(within(row).getAllByText(/Ninguno de los responsables definidos puede registrarla/).length).toBeGreaterThan(0)
+    expect(screen.getByRole("button", { name: "Requiere tu atención (0)" })).toBeInTheDocument()
+  })
+
+  it("quien sí administra el programa ve «Corregir» y la fila cuenta", () => {
+    renderCenter({ overviews: [INVALID], canManage: true, connectors: [] })
+    expect(table().getByRole("button", { name: "Corregir · N°8 Actividad sin responsable" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Requiere tu atención (1)" })).toBeInTheDocument()
+  })
+
+  it("«Habilitar» exige el permiso del módulo del instrumento: sin él no hay enlace y no cuenta", () => {
+    renderCenter({ connectors: CONNECTORS.map((connector) => ({ ...connector, canLink: false, canEnable: false })) })
+    const row = table().getByText("Capacitar en primeros auxilios").closest("tr") as HTMLElement
+    expect(within(row).queryByRole("link", { name: /Habilitar/ })).toBeNull()
+    expect(within(row).getByText("Pídeselo a quien administra Capacitación")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Requiere tu atención (0)" })).toBeInTheDocument()
+  })
+
+  it("con el permiso del módulo, «Habilitar» se ofrece aunque no pueda vincular", () => {
+    renderCenter({ connectors: CONNECTORS.map((connector) => ({ ...connector, canLink: false, canEnable: true })) })
+    expect(table().getByRole("link", { name: "Habilitar · N°4 Capacitar en primeros auxilios" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Requiere tu atención (1)" })).toBeInTheDocument()
+  })
+})
+
+describe("tarjetas móviles (T1) y casillas (B1, T2)", () => {
+  const card = (title: string) => screen.getByRole("heading", { level: 2, name: new RegExp(title) }).closest("article") as HTMLElement
+
+  it("la tarjeta móvil dice el motivo del estado, no sólo la insignia", () => {
+    renderCenter()
+    const tarjeta = card("Reforzar charlas de seguridad")
+    expect(within(tarjeta).getByText("Pendiente de vinculación: falta elegir un curso.")).toBeInTheDocument()
+    expect(within(tarjeta).getByText("Capacitación")).toBeInTheDocument()
+  })
+
+  it("el motivo de la tarjeta llega a 2 líneas, no más", () => {
+    renderCenter()
+    expect(within(card("Reforzar charlas de seguridad")).getByText("Pendiente de vinculación: falta elegir un curso.").className).toContain("line-clamp-2")
+  })
+
+  it("el título de la tarjeta es un blanco de 44 px", () => {
+    renderCenter()
+    const title = within(card("Reforzar charlas de seguridad")).getByText("Reforzar charlas de seguridad", { exact: false }).closest("button") as HTMLElement
+    expect(title.className).toContain("min-h-11")
+  })
+
+  it("el motivo de una casilla deshabilitada es texto leído con la casilla (aria-describedby), no sólo un title", () => {
+    renderCenter()
+    fireEvent.click(table().getByRole("checkbox", { name: "Elegir N°2 Reforzar charlas de seguridad" }))
+    const blocked = table().getByRole("checkbox", { name: "Elegir N°7 Inspeccionar extintores" })
+    expect(blocked).toBeDisabled()
+    const describedBy = blocked.getAttribute("aria-describedby")
+    expect(describedBy).toBeTruthy()
+    expect(document.getElementById(describedBy!)?.textContent).toMatch(/Un lote lleva actividades de un solo submódulo/)
+    // Y en la tarjeta móvil el motivo se ve.
+    const visible = within(card("Inspeccionar extintores")).getAllByText(/Un lote lleva actividades de un solo submódulo: quita la selección/)
+      .filter((node) => !node.className.includes("sr-only"))
+    expect(visible).toHaveLength(1)
+  })
+
+  it("la barra del lote dice a la vista por qué las demás quedan deshabilitadas", () => {
+    renderCenter()
+    fireEvent.click(table().getByRole("checkbox", { name: "Elegir N°2 Reforzar charlas de seguridad" }))
+    expect(screen.getByText(/las de otro quedan deshabilitadas mientras haya una elegida/)).toBeInTheDocument()
+  })
+
+  it("una casilla habilitada trae un área de toque de 44 px sólo con puntero táctil, y pulsarla marca la fila", () => {
+    renderCenter()
+    const checkbox = table().getByRole("checkbox", { name: "Elegir N°2 Reforzar charlas de seguridad" })
+    const overlay = checkbox.closest("span")!.querySelector("label[aria-hidden]") as HTMLElement
+    expect(overlay).not.toBeNull()
+    expect(overlay.className).toContain("pointer-coarse:block")
+    expect(overlay.className).toContain("hidden")
+    fireEvent.click(overlay)
+    expect(screen.getByText("1 actividad elegida de Capacitación")).toBeInTheDocument()
+  })
+
+  it("«Por faena (N)», el enlace al instrumento y el «Cerrar» del panel crecen a 44 px con puntero táctil", async () => {
+    renderCenter({
+      overviews: [overview({
+        activityId: "act-1", n: 1, title: "Capacitar a conductores", links: [link({ activityId: "act-1" })],
+        byWorksite: [
+          { activityId: "act-1", worksiteId: "w-1", worksiteName: "Faena Norte", state: "configured", reason: "ok", nextAction: null },
+          { activityId: "act-1", worksiteId: "w-2", worksiteName: "Faena Sur", state: "configured", reason: "ok", nextAction: null },
+        ],
+      })],
+    })
+    expect(table().getByText("Por faena (2)").className).toContain("pointer-coarse:min-h-11")
+    expect(table().getByRole("link", { name: "CUR-001 · Inducción de seguridad" }).className).toContain("pointer-coarse:min-h-11")
+    fireEvent.click(table().getByRole("button", { name: "Capacitar a conductores" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByRole("button", { name: "Cerrar" }).className).toContain("pointer-coarse:min-h-11")
+  })
+})
+
+describe("«Volver a revisar» lee contra lo que hay ahora (B1)", () => {
+  it("una fila lista que ya tiene otro instrumento vinculado lo dice, en vez de un «Se vinculará» solo", async () => {
+    mocks.preview.mockResolvedValue({
+      ok: true,
+      data: [
+        { activityId: "act-4", instrument: instrument().ref, worksiteId: null, status: "ready", message: "Se vinculará.", fingerprint: "fp-4", activityLabel: "N°4 Capacitar en primeros auxilios", instrumentLabel: "CUR-001" },
+      ],
+    })
+    renderCenter()
+    fireEvent.click(table().getByRole("checkbox", { name: "Elegir N°4 Capacitar en primeros auxilios" }))
+    fireEvent.click(screen.getByRole("button", { name: "Vincular en lote" }))
+    await screen.findByRole("dialog", { name: "Vincular en lote" })
+    fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Vincular en lote" })).getByRole("button", { name: "Revisar" }))
+
+    expect(await screen.findByText("Se vinculará.")).toBeInTheDocument()
+    expect(screen.getByText(/Ya tiene vinculado: CUR-003 · Primeros auxilios\. Este se sumará al que hay\./)).toBeInTheDocument()
   })
 })

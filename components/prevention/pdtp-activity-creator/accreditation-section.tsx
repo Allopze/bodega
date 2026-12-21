@@ -28,6 +28,41 @@ export type AccreditationValue = {
 
 const ALL_WORKSITES = "all"
 
+type InstrumentPickerProps = React.ComponentProps<typeof PdtpInstrumentPicker>
+
+/**
+ * El selector de instrumentos es un conjunto de botones y no recibe
+ * `aria-invalid` ni `aria-describedby`. `Field` se los inyecta al control único
+ * que envuelve (ayuda y mensaje de error enlazados); este envoltorio los
+ * traslada al botón que abre la lista (`id`), que es el control que la persona
+ * debe encontrar y corregir.
+ */
+function InstrumentPickerControl({
+  "aria-describedby": describedBy,
+  "aria-invalid": invalid,
+  // `Field` también inyecta `aria-labelledby`: la etiqueta no debe renombrar el botón.
+  "aria-labelledby": _labelledBy,
+  ...picker
+}: InstrumentPickerProps & { "aria-describedby"?: string; "aria-invalid"?: boolean | "true" | "false"; "aria-labelledby"?: string }) {
+  const wrapperRef = React.useRef<HTMLDivElement>(null)
+  const { id } = picker
+  const isInvalid = invalid === true || invalid === "true"
+  React.useEffect(() => {
+    // El botón se vuelve a montar al elegir o quitar el instrumento: se reaplica en cada render.
+    const control = id ? wrapperRef.current?.querySelector<HTMLElement>(`[id="${id}"]`) : null
+    if (!control) return
+    if (isInvalid) control.setAttribute("aria-invalid", "true")
+    else control.removeAttribute("aria-invalid")
+    if (describedBy) control.setAttribute("aria-describedby", describedBy)
+    else control.removeAttribute("aria-describedby")
+  })
+  return (
+    <div ref={wrapperRef}>
+      <PdtpInstrumentPicker {...picker} />
+    </div>
+  )
+}
+
 /**
  * «¿Cómo se acredita?»: qué hecho del sistema demuestra que la actividad se
  * cumplió. Las opciones salen de lo que el submódulo destino declara
@@ -116,7 +151,7 @@ export function AccreditationSection({
             error={errors.instrument}
             helper="Si todavía no existe, déjalo para después con «Vincular más adelante»."
           >
-            <PdtpInstrumentPicker
+            <InstrumentPickerControl
               id="creator-instrument"
               connectorKey={connector.key}
               kinds={kinds}

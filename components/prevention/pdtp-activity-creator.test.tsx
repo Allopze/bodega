@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { listCreatorConnectors } from "@/lib/prevention/pdtp/creator-connectors"
 import { PdtpActivityCreator, type PdtpActivityCreatorInitialValue, type PdtpActivityCreatorProps } from "./pdtp-activity-creator"
 
@@ -512,6 +512,213 @@ describe("al guardar", () => {
     save()
     expect(await screen.findByText("El código ya existe")).toBeInTheDocument()
     expect(screen.getByLabelText(/Meta de cobertura/)).toHaveValue(70)
+  })
+})
+
+/* ── Errores accesibles: marcar el control, enlazar el mensaje y llevar el foco ── */
+
+/** El mensaje de error que describe a un control: el elemento cuyo id aparece en su `aria-describedby`. */
+function describingError(control: HTMLElement): HTMLElement {
+  const ids = (control.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean)
+  const found = ids.map((id) => document.getElementById(id)).find((element) => element?.hasAttribute("data-field-error"))
+  if (!found) throw new Error(`Ningún mensaje de error describe a «${control.outerHTML.slice(0, 80)}»`)
+  return found
+}
+
+/**
+ * Radix devuelve el foco al disparador de un selector o menú que se cierra, con un
+ * `setTimeout(0)`. Una persona no guarda en el mismo instante; la prueba sí, y ese
+ * temporizador le quitaba el foco al campo con error. Se deja pasar antes de guardar.
+ */
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+
+describe("errores accesibles: control marcado, mensaje enlazado y foco en el primero", () => {
+  it("«Vincular ahora» sin curso marca el botón del selector y lleva el foco ahí", async () => {
+    renderCreator({ programWorksites: WORKSITES })
+    chooseDestination("Capacitación")
+    chooseCatalogActivity()
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Vincular ahora" }))
+    const trigger = screen.getByRole("button", { name: "Elegir curso" })
+    expect(trigger).not.toHaveAttribute("aria-invalid")
+
+    await settle()
+    save()
+    await screen.findByText("Elige el curso o cambia a «Vincular más adelante».")
+    expect(trigger).toHaveAttribute("aria-invalid", "true")
+    expect(describingError(trigger)).toHaveTextContent("Elige el curso o cambia a «Vincular más adelante».")
+    expect(trigger).toHaveFocus()
+    expect(mockSave).not.toHaveBeenCalled()
+
+    // Al elegirlo, el error y la marca se retiran.
+    fireEvent.click(trigger)
+    expect(screen.queryByText("Elige el curso o cambia a «Vincular más adelante».")).toBeNull()
+    expect(screen.getByRole("button", { name: "Elegir curso" })).not.toHaveAttribute("aria-invalid")
+  })
+
+  it("una meta de cobertura vacía marca el campo, enlaza el mensaje y lleva el foco", async () => {
+    renderCreator()
+    chooseCatalogActivity()
+    fireEvent.click(measurementRegion().getByRole("radio", { name: "Cobertura de personas" }))
+    const meta = screen.getByLabelText(/Meta de cobertura/)
+    fireEvent.change(meta, { target: { value: "" } })
+
+    await settle()
+    save()
+    await screen.findByText("Ingresa una meta entre 1 y 100 %.")
+    expect(meta).toHaveAttribute("aria-invalid", "true")
+    expect(describingError(meta)).toHaveTextContent("Ingresa una meta entre 1 y 100 %.")
+    expect(meta).toHaveFocus()
+
+    fireEvent.change(meta, { target: { value: "80" } })
+    expect(meta).not.toHaveAttribute("aria-invalid", "true")
+    expect(screen.queryByText("Ingresa una meta entre 1 y 100 %.")).toBeNull()
+  })
+
+  it("una población por capacidades sin capacidades marca el grupo y lleva el foco a la primera", async () => {
+    renderCreator({ capabilities: CAPABILITIES })
+    chooseCatalogActivity()
+    fireEvent.click(measurementRegion().getByRole("radio", { name: "Cobertura de personas" }))
+    fireEvent.click(document.getElementById("creator-population")!)
+    fireEvent.click(screen.getByRole("option", { name: "Personas con capacidades" }))
+    const first = screen.getByRole("button", { name: "Conduce vehículos" })
+    const group = first.closest<HTMLElement>('[role="group"]')!
+
+    await settle()
+    save()
+    await screen.findByText("Elige al menos una capacidad para armar el grupo de personas.")
+    expect(group).toHaveAttribute("aria-invalid", "true")
+    expect(group).toHaveAttribute("data-invalid", "true")
+    expect(describingError(group)).toHaveTextContent("Elige al menos una capacidad para armar el grupo de personas.")
+    expect(first).toHaveFocus()
+
+    fireEvent.click(first)
+    expect(group).not.toHaveAttribute("aria-invalid", "true")
+  })
+
+  it("con varios errores el foco va al primero en el orden de la pantalla", async () => {
+    renderCreator({ programWorksites: WORKSITES, capabilities: CAPABILITIES })
+    chooseDestination("Capacitación")
+    chooseCatalogActivity()
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Vincular ahora" }))
+    fireEvent.click(measurementRegion().getByRole("radio", { name: "Cobertura de personas" }))
+    fireEvent.change(screen.getByLabelText(/Meta de cobertura/), { target: { value: "0" } })
+
+    await settle()
+    save()
+    await screen.findByText("Ingresa una meta entre 1 y 100 %.")
+    expect(screen.getByRole("button", { name: "Elegir curso" })).toHaveAttribute("aria-invalid", "true")
+    expect(screen.getByLabelText(/Meta de cobertura/)).toHaveAttribute("aria-invalid", "true")
+    expect(screen.getByRole("button", { name: "Elegir curso" })).toHaveFocus()
+  })
+
+  it("el evento del sistema sin elegir marca su selector", async () => {
+    renderCreator()
+    chooseDestination("Incidentes")
+    chooseCatalogActivity()
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Usar evento del sistema" }))
+
+    await settle()
+    save()
+    await screen.findByText("Elige el evento que acredita la actividad.")
+    const trigger = document.getElementById("creator-completion-event")!
+    expect(trigger).toHaveAttribute("aria-invalid", "true")
+    expect(describingError(trigger)).toHaveTextContent("Elige el evento que acredita la actividad.")
+    expect(trigger).toHaveFocus()
+  })
+
+  it("un respaldo obligatorio sin ningún mecanismo abre «Más opciones» y lleva el foco a la primera casilla", async () => {
+    renderCreator()
+    chooseCatalogActivity()
+    const details = screen.getByText("Más opciones", { selector: "summary" }).closest("details")!
+    expect(details).not.toHaveAttribute("open")
+    fireEvent.click(screen.getByLabelText("Archivo"))
+    fireEvent.click(screen.getByLabelText("Registro del submódulo"))
+
+    await settle()
+    save()
+    await screen.findByText("Selecciona al menos un mecanismo de evidencia.")
+    expect(details).toHaveAttribute("open")
+    const archivo = screen.getByLabelText("Archivo")
+    expect(archivo).toHaveAttribute("aria-invalid", "true")
+    expect(screen.getByLabelText("Registro del submódulo")).toHaveAttribute("aria-invalid", "true")
+    expect(describingError(archivo)).toHaveTextContent("Selecciona al menos un mecanismo de evidencia.")
+    expect(archivo).toHaveFocus()
+    expect(mockSave).not.toHaveBeenCalled()
+  })
+
+  it("los errores por campo del servidor marcan el control, lo enfocan y se retiran al editar", async () => {
+    mockSave.mockResolvedValueOnce({
+      ok: false,
+      message: "Revisa los campos marcados.",
+      fieldErrors: {
+        subjectSource: ["Elige de dónde sale la población que se mide."],
+        targetValue: ["La meta debe estar entre 1 % y 100 %."],
+        coverageCounting: ["Contar personas distintas necesita una población con nombres."],
+      },
+    })
+    renderCreator()
+    chooseCatalogActivity()
+    fireEvent.click(measurementRegion().getByRole("radio", { name: "Cobertura de personas" }))
+    await settle()
+    save()
+
+    await screen.findByText("Elige de dónde sale la población que se mide.")
+    const population = document.getElementById("creator-population")!
+    const meta = screen.getByLabelText(/Meta de cobertura/)
+    expect(population).toHaveAttribute("aria-invalid", "true")
+    expect(describingError(population)).toHaveTextContent("Elige de dónde sale la población que se mide.")
+    expect(meta).toHaveAttribute("aria-invalid", "true")
+    expect(describingError(meta)).toHaveTextContent("La meta debe estar entre 1 % y 100 %.")
+    // El primero en la pantalla recibe el foco.
+    expect(population).toHaveFocus()
+    // Lo que no tiene control propio no se pierde: va en el aviso.
+    expect(screen.getByText("Contar personas distintas necesita una población con nombres.")).toBeInTheDocument()
+
+    // Al editar, el error del servidor ya no describe lo que hay en pantalla.
+    fireEvent.change(meta, { target: { value: "90" } })
+    expect(meta).not.toHaveAttribute("aria-invalid", "true")
+    expect(screen.queryByText("La meta debe estar entre 1 % y 100 %.")).toBeNull()
+    expect(screen.queryByText("Contar personas distintas necesita una población con nombres.")).toBeNull()
+  })
+
+  it("el error del servidor sobre el instrumento marca el botón del selector", async () => {
+    mockSave.mockResolvedValueOnce({
+      ok: false,
+      message: "Revisa los campos marcados.",
+      fieldErrors: { initialLink: ["Ese instrumento no corresponde a «Capacitación»."] },
+    })
+    renderCreator({ programWorksites: WORKSITES })
+    chooseDestination("Capacitación")
+    chooseCatalogActivity()
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Vincular ahora" }))
+    fireEvent.click(screen.getByRole("button", { name: "Elegir curso" }))
+    await settle()
+    save()
+
+    await screen.findByText("Ese instrumento no corresponde a «Capacitación».")
+    const trigger = screen.getByRole("button", { name: "Elegir curso" })
+    expect(trigger).toHaveAttribute("aria-invalid", "true")
+    expect(describingError(trigger)).toHaveTextContent("Ese instrumento no corresponde a «Capacitación».")
+    expect(trigger).toHaveFocus()
+  })
+
+  it("un error del servidor sobre las casillas de respaldo abre «Más opciones»", async () => {
+    mockSave.mockResolvedValueOnce({
+      ok: false,
+      message: "Revisa los campos marcados.",
+      fieldErrors: { notes: ["Las notas son demasiado largas."] },
+    })
+    renderCreator()
+    chooseCatalogActivity()
+    const details = screen.getByText("Más opciones", { selector: "summary" }).closest("details")!
+    await settle()
+    save()
+    await screen.findByText("Las notas son demasiado largas.")
+    expect(details).toHaveAttribute("open")
+    const notes = document.getElementById("guided-notes")!
+    expect(notes).toHaveAttribute("aria-invalid", "true")
+    expect(describingError(notes)).toHaveTextContent("Las notas son demasiado largas.")
+    expect(notes).toHaveFocus()
   })
 })
 

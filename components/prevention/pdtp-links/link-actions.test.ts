@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { needsAttention, primaryActionOf, worstEntry } from "./link-actions"
+import { canTakeAction, needsAttention, primaryActionOf, worstEntry } from "./link-actions"
 import { instrument, link, overview, pendingOverview } from "./test-fixtures"
 
 describe("primaryActionOf — una acción por actividad, según su estado", () => {
@@ -75,7 +75,7 @@ describe("needsAttention — la condición de «Requiere tu atención»", () => 
     expect(needsAttention(overview({
       state: "invalid",
       byWorksite: [{ activityId: "act-1", worksiteId: null, worksiteName: null, state: "invalid", reason: "x", nextAction: { kind: "fix", message: "x" } }],
-    }), { canLink: false })).toBe(false)
+    }), { canFix: false })).toBe(false)
     // Con permiso (o sin decirlo) cuenta como siempre.
     expect(needsAttention(pendingOverview(), { canLink: true })).toBe(true)
     expect(needsAttention(pendingOverview())).toBe(true)
@@ -93,6 +93,34 @@ describe("needsAttention — la condición de «Requiere tu atención»", () => 
     expect(needsAttention(pendingOverview({
       byWorksite: [{ activityId: "act-2", worksiteId: null, worksiteName: null, state: "pending_link", reason: "x", nextAction: { kind: "request", roleLabels: [] } }],
     }))).toBe(false)
+  })
+})
+
+describe("canTakeAction — lo que esta persona puede resolver", () => {
+  it("cada acción exige su permiso; sólo un `false` explícito la esconde", () => {
+    expect(canTakeAction({ kind: "link", label: "Vincular curso", worksiteId: null }, { canLink: false })).toBe(false)
+    expect(canTakeAction({ kind: "fix", label: "Corregir", message: "x" }, { canFix: false })).toBe(false)
+    expect(canTakeAction({ kind: "enable", label: "Habilitar", href: "/x" }, { canEnable: false })).toBe(false)
+    expect(canTakeAction({ kind: "link", label: "Vincular curso", worksiteId: null }, {})).toBe(true)
+    // «Pídeselo a …» nunca es una acción; la constancia no exige permiso de configuración.
+    expect(canTakeAction({ kind: "request", text: "Pídeselo a …" }, {})).toBe(false)
+    expect(canTakeAction({ kind: "manual", label: "Registrar constancia", href: "/x" }, { canLink: false, canFix: false, canEnable: false })).toBe(true)
+  })
+
+  it("«Requiere tu atención» no cuenta «Corregir» ni «Habilitar» que la persona no puede resolver", () => {
+    const draft = instrument({ status: "draft", statusLabel: "Borrador", href: "/prevencion/capacitacion?curso=c1" })
+    const enable = overview({
+      state: "pending_enablement",
+      byWorksite: [{ activityId: "act-1", worksiteId: null, worksiteName: null, state: "pending_enablement", reason: "x", nextAction: { kind: "enable", instrument: draft } }],
+    })
+    const fix = overview({
+      state: "invalid",
+      byWorksite: [{ activityId: "act-1", worksiteId: null, worksiteName: null, state: "invalid", reason: "x", nextAction: { kind: "fix", message: "x" } }],
+    })
+    expect(needsAttention(enable, { canEnable: false })).toBe(false)
+    expect(needsAttention(enable, { canEnable: true })).toBe(true)
+    expect(needsAttention(fix, { canFix: false })).toBe(false)
+    expect(needsAttention(fix, { canFix: true })).toBe(true)
   })
 })
 

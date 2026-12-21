@@ -57,6 +57,10 @@ export interface RunDeviationCatalogEntry {
 export interface RunViewModel {
   /* ── Lo que la pantalla recibe ─────────────────────────────────────────── */
   run: RunInfo
+  /** La plantilla (versión) de la inspección: el instrumento que el programa preventivo vincula. */
+  templateId: string
+  /** La faena de la inspección: de ella depende a qué actividades cuenta. */
+  worksiteId: string
   templateKind: string
   worksiteName: string
   assigneeName: string | null

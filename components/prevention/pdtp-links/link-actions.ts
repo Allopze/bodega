@@ -63,17 +63,40 @@ export function primaryActionOf(overview: PdtpActivityLinkOverview): PdtpPrimary
  * condición que muestra una acción en la fila (TB3): una actividad pendiente cuya única salida es
  * «pídeselo a …» no es trabajo de esta persona, así que no cuenta.
  *
- * `canLink` dice si quien mira puede vincular en el submódulo de la actividad. Es lo que decide el
- * servidor al resolver `nextAction`, pero el servidor del Centro la resuelve con los permisos de
- * lectura: una persona que sólo ve el programa recibía «Vincular» como acción y la fila contaba,
- * aunque la pantalla le diga «Pídeselo a …». Vincular y corregir exigen `canLink`; habilitar lleva
- * a la pantalla del instrumento, donde el permiso lo juzga ese módulo.
+ * El servidor del Centro resuelve `nextAction` con los permisos de lectura: una persona que sólo ve
+ * el programa recibía «Vincular», «Corregir» o «Habilitar» como acción y la fila contaba, aunque no
+ * pudiera resolverla. `options` trae lo que sí puede (`PdtpActionPermissions`).
  */
-export function needsAttention(overview: PdtpActivityLinkOverview, options: { canLink?: boolean } = {}): boolean {
+export function needsAttention(overview: PdtpActivityLinkOverview, options: PdtpActionPermissions = {}): boolean {
   const pending = overview.state === "invalid" || overview.state === "pending_link" || overview.state === "pending_enablement"
   if (!pending) return false
   const action = primaryActionOf(overview)
-  if (!action || action.kind === "request") return false
-  if ((action.kind === "link" || action.kind === "fix") && options.canLink === false) return false
-  return true
+  if (!action) return false
+  return canTakeAction(action, options)
+}
+
+/**
+ * Lo que quien mira puede hacer. Cada campo ausente se asume que sí (el servidor sigue siendo quien
+ * rechaza); sólo un `false` explícito esconde la acción.
+ *
+ * - `canLink`: vincular en el submódulo de la actividad (programa + permiso del destino).
+ * - `canFix`: corregir la configuración de la actividad (administrar el programa).
+ * - `canEnable`: habilitar el instrumento: el permiso del módulo del instrumento, el mismo con que
+ *   «Problemas» ofrece su remedio.
+ */
+export type PdtpActionPermissions = { canLink?: boolean; canFix?: boolean; canEnable?: boolean }
+
+/**
+ * Si la persona puede resolver esta acción. Una que no puede no se ofrece como botón (queda el
+ * estado, el motivo y «Pídeselo a …») ni cuenta en «Requiere tu atención»: antes se ofrecía y abría
+ * un panel de sólo lectura.
+ */
+export function canTakeAction(action: PdtpPrimaryAction, permissions: PdtpActionPermissions = {}): boolean {
+  switch (action.kind) {
+    case "request": return false
+    case "link": return permissions.canLink !== false
+    case "fix": return permissions.canFix !== false
+    case "enable": return permissions.canEnable !== false
+    case "manual": return true
+  }
 }

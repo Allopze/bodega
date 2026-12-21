@@ -18,7 +18,11 @@ vi.mock("./actions", () => ({
   listTrainingCoursesAction: (...args: unknown[]) => listCourses(...args),
   listWorksiteWorkersAction: vi.fn(),
 }))
-vi.mock("@/app/(app)/prevencion/pdtp/actions/instrument-links", () => ({ getPdtpInstrumentLinksAction: (...args: unknown[]) => getLinks(...args) }))
+const getImputation = vi.fn()
+vi.mock("@/app/(app)/prevencion/pdtp/actions/instrument-links", () => ({
+  getPdtpInstrumentLinksAction: (...args: unknown[]) => getLinks(...args),
+  getPdtpFactImputationAction: (...args: unknown[]) => getImputation(...args),
+}))
 vi.mock("@/lib/toast", () => ({ toast: { success: (...a: unknown[]) => toastSuccess(...a), error: vi.fn(), info: vi.fn(), warning: vi.fn() } }))
 // La nómina y los campos de la sesión tienen su propia prueba: aquí basta un borrador completo.
 vi.mock("./course-session-fields", async (importOriginal) => {
@@ -51,6 +55,7 @@ beforeEach(() => {
   createSession.mockResolvedValue({ ok: true, message: "Sesión registrada con su nómina." })
   listCourses.mockResolvedValue({ ok: true, data: { items: [COURSE], page: 1, hasMore: false } })
   getLinks.mockResolvedValue({ ok: true, data: { links: [], catalogBindings: [], canManage: true, manageHint: null } })
+  getImputation.mockResolvedValue({ ok: true, data: { activities: [] } })
 })
 afterEach(() => {
   cleanup()
@@ -121,7 +126,7 @@ describe("registrar una sesión con o sin curso", () => {
     fireEvent.focus(course)
     fireEvent.mouseDown(await screen.findByRole("option", { name: /Primeros auxilios/ }))
     expect(await within(dialog).findByText("Este curso todavía no está vinculado al programa preventivo.")).toBeTruthy()
-    expect(getLinks).toHaveBeenCalledWith({ sourceType: "capacitacion_ocurrencia", sourceId: "c-1", eventType: "close" })
+    expect(getImputation).toHaveBeenCalledWith({ instrument: { sourceType: "capacitacion_ocurrencia", sourceId: "c-1", eventType: "close" }, worksiteId: "ws-1" })
   })
 
   it("el diálogo tiene descripción: Radix no avisa «Missing Description or aria-describedby»", async () => {

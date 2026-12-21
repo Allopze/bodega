@@ -30,6 +30,25 @@ export function canLinkAllOf(data: object | null | undefined): boolean {
   return (data as { canLinkAllWorksites?: boolean } | null | undefined)?.canLinkAllWorksites !== false
 }
 
+/**
+ * La faena propia de un instrumento que pertenece a una sola (un plan de emergencia), cuando el
+ * servidor la manda en `ownWorksite`. Acepta `{ id, name }` o `{ worksiteId, worksiteName }`; sin ella
+ * (o mientras el campo no exista) devuelve `null` y el formulario se comporta como siempre.
+ */
+export function ownWorksiteOf(data: object | null | undefined): { id: string; name: string } | null {
+  const raw = (data as { ownWorksite?: unknown } | null | undefined)?.ownWorksite
+  if (!raw || typeof raw !== "object") return null
+  const record = raw as Record<string, unknown>
+  const id = typeof record.id === "string" ? record.id : typeof record.worksiteId === "string" ? record.worksiteId : null
+  const name = typeof record.name === "string" ? record.name : typeof record.worksiteName === "string" ? record.worksiteName : null
+  return id && name ? { id, name } : null
+}
+
+/** Quita la puntuación final de una frase para poder seguirla con «:» sin que quede «.:». */
+export function withoutTrailingPunctuation(text: string): string {
+  return text.replace(/[\s.:;,]+$/, "")
+}
+
 /** «Vinculado en todas las faenas» / «Vinculado en Biodiversa»: el alcance de lo que se acaba de hacer. */
 export function linkedScopeText(worksiteName: string | null): string {
   return worksiteName ? `Vinculado en ${worksiteName}` : "Vinculado en todas las faenas"

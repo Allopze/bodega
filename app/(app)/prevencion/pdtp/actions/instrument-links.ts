@@ -20,9 +20,15 @@
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { actionErrorResult } from "@/lib/actions/action-error-result"
-import { guardPermission } from "@/lib/auth/can"
+import { guardAnyPermission, guardPermission } from "@/lib/auth/can"
 import { getPdtpExecutionConnector } from "@/lib/services/pdtp/connectors"
-import { describePdtpInstrument, resolvePdtpInstrumentKind, searchPdtpInstruments } from "@/lib/services/pdtp/instrument-catalog"
+import { assertPdtpFulfillmentCoverage } from "@/lib/services/pdtp/fulfillment"
+import {
+  describePdtpInstrument,
+  loadPdtpInstrumentOwnWorksite,
+  resolvePdtpInstrumentKind,
+  searchPdtpInstruments,
+} from "@/lib/services/pdtp/instrument-catalog"
 import {
   PDTP_BINDING_EVENT_TYPES,
   PDTP_LINK_STATES,
@@ -49,6 +55,7 @@ import {
 } from "@/lib/services/pdtp/instrument-links-contract"
 import {
   applyPdtpLinkBatch,
+  describePdtpFactImputation,
   getPdtpLinkRevalidationFacts,
   linkPdtpInstrument,
   listPdtpProgramIdsOfActivities,
@@ -58,6 +65,7 @@ import {
   replacePdtpInstrumentLink,
   searchPdtpActivitiesForInstrument,
   unlinkPdtpInstrument,
+  type PdtpFactImputationActivity,
 } from "@/lib/services/pdtp/instrument-links"
 import { loadPdtpActivityLinkOverview } from "@/lib/services/pdtp/link-state"
 
@@ -101,6 +109,12 @@ const activitySearchSchema = z.object({
   state: z.enum([...PDTP_LINK_STATES, "all"]).nullish(),
   page: z.number().int().min(1).max(1000).optional(),
   pageSize: z.number().int().min(1).max(50).optional(),
+})
+
+const factImputationSchema = z.object({
+  instrument: instrumentRefSchema,
+  worksiteId: idText,
+  date: dateText,
 })
 
 const linkSchema = z.object({
@@ -205,8 +219,19 @@ export async function getPdtpActivityLinkOverviewAction(activityId: string): Pro
   try {
     const id = idText.parse(activityId)
     const actor = pdtpLinkActorFromSession(guard.session)
-    const overview = await loadPdtpActivityLinkOverview(id, actor.access.scope, { permissions: actor.access.permissions })
+    const options = { permissions: actor.access.permissions }
+    let overview = await loadPdtpActivityLinkOverview(id, actor.access.scope, options)
     if (!overview) return { ok: false, message: "La actividad no existe o está fuera de tu alcance." }
+    // Una actividad histórica (sin modo de acreditación) dice lo mismo que la fila, el editor y «Problemas»: su
+    // estado sigue al diagnóstico de la compuerta, con el alcance de quien consulta. Las demás no lo necesitan.
+    if (overview.accreditationMode === null) {
+      const scope = actor.access.scope
+      const issues = await assertPdtpFulfillmentCoverage(overview.programId, undefined, scope === "all" ? undefined : { worksiteIds: scope })
+      const own = issues.filter((issue) => issue.activityId === id)
+      if (own.length > 0) {
+        overview = (await loadPdtpActivityLinkOverview(id, scope, { ...options, coverageIssues: own })) ?? overview
+      }
+    }
     return { ok: true, data: { ...overview, canLinkAllWorksites: actor.access.scope === "all" } }
   } catch (error) {
     return fail(error)
@@ -220,6 +245,9 @@ export async function getPdtpInstrumentLinksAction(ref: PdtpInstrumentRef): Prom
    *  aunque todavía no tenga vínculos: la sección lo necesita para explicar qué
    *  pasará al vincular. `null` si no existe o no es visible. */
   instrument?: PdtpInstrumentSummary | null
+  /** La faena propia del instrumento (hoy, un plan de emergencia pertenece a una sola): la interfaz abre el
+   *  formulario ya fijado a ella. `null` si no pertenece a una faena o no es visible. */
+  ownWorksite?: { id: string; name: string } | null
   canManage: boolean
   manageHint: string | null
   /** El alcance de quien consulta es global: puede vincular a «todas las faenas». */
@@ -235,6 +263,8 @@ export async function getPdtpInstrumentLinksAction(ref: PdtpInstrumentRef): Prom
       describePdtpInstrument(parsed, { scope: actor.access.scope, permissions: actor.access.permissions }),
     ])
 
+    const ownWorksite = instrument ? await loadPdtpInstrumentOwnWorksite(parsed) : null
+
     // Quién puede cambiar el vínculo desde este lado: administra el programa Y configura el destino que acepta este instrumento.
     const kind = resolvePdtpInstrumentKind(parsed)
     const connector = getPdtpExecutionConnector(kind?.connectorKey)
@@ -248,7 +278,7 @@ export async function getPdtpInstrumentLinksAction(ref: PdtpInstrumentRef): Prom
         : connector
           ? `Pídeselo a quien configura ${connector.label}.`
           : "Este instrumento no se puede vincular a actividades del programa."
-    return { ok: true, data: { links, catalogBindings, instrument, canManage, manageHint, canLinkAllWorksites: actor.access.scope === "all" } }
+    return { ok: true, data: { links, catalogBindings, instrument, ownWorksite, canManage, manageHint, canLinkAllWorksites: actor.access.scope === "all" } }
   } catch (error) {
     return fail(error)
   }
@@ -319,6 +349,34 @@ export async function applyPdtpLinkBatchAction(input: PdtpLinkBatchApplyInput): 
       revalidateLinks(await listPdtpProgramIdsOfActivities(parsed.rows.map((row) => row.activityId)), parsed.rows.map((row) => row.instrument))
     }
     return { ok: true, data }
+  } catch (error) {
+    return fail(error)
+  }
+}
+
+/**
+ * A qué compromiso del programa se imputaría un hecho de este instrumento en
+ * esa faena y fecha (hoy por omisión): lo que la persona que lo registra debe
+ * ver antes de guardar. Lo consulta quien puede ver el programa de trabajo o
+ * quien ejecuta en el submódulo que admite esa clase de instrumento (la
+ * persona de terreno no ve el programa). Sólo faenas del alcance; el enlace al
+ * Centro, sólo con `prevention:pdtp:view`.
+ */
+export async function getPdtpFactImputationAction(input: {
+  instrument: PdtpInstrumentRef
+  worksiteId: string
+  date?: string | null
+}): Promise<LinkActionResult<{ activities: PdtpFactImputationActivity[] }>> {
+  const parsed = factImputationSchema.safeParse(input)
+  const kind = parsed.success ? resolvePdtpInstrumentKind(parsed.data.instrument) : null
+  const connector = getPdtpExecutionConnector(kind?.connectorKey)
+  const guard = await guardAnyPermission([VIEW_PERMISSION, ...(connector ? [connector.executePermission] : [])])
+  if (guard.error) return guard.error
+  try {
+    if (!parsed.success) throw parsed.error
+    const actor = pdtpLinkActorFromSession(guard.session)
+    const activities = await describePdtpFactImputation(parsed.data, actor.access)
+    return { ok: true, data: { activities } }
   } catch (error) {
     return fail(error)
   }

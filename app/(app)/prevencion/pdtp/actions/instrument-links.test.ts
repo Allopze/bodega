@@ -7,9 +7,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const guardPermission = vi.hoisted(() => vi.fn())
+const guardAnyPermission = vi.hoisted(() => vi.fn())
+const coverage = vi.hoisted(() => vi.fn())
 const revalidatePath = vi.hoisted(() => vi.fn())
 const service = vi.hoisted(() => ({
   applyPdtpLinkBatch: vi.fn(),
+  describePdtpFactImputation: vi.fn(),
   getPdtpLinkRevalidationFacts: vi.fn(),
   linkPdtpInstrument: vi.fn(),
   listPdtpLinksForInstrument: vi.fn(),
@@ -20,16 +23,18 @@ const service = vi.hoisted(() => ({
   searchPdtpActivitiesForInstrument: vi.fn(),
   unlinkPdtpInstrument: vi.fn(),
 }))
-const catalog = vi.hoisted(() => ({ searchPdtpInstruments: vi.fn(), describePdtpInstrument: vi.fn() }))
+const catalog = vi.hoisted(() => ({ searchPdtpInstruments: vi.fn(), describePdtpInstrument: vi.fn(), loadPdtpInstrumentOwnWorksite: vi.fn() }))
 const overviewLoader = vi.hoisted(() => vi.fn())
 
-vi.mock("@/lib/auth/can", () => ({ guardPermission }))
+vi.mock("@/lib/auth/can", () => ({ guardPermission, guardAnyPermission }))
+vi.mock("@/lib/services/pdtp/fulfillment", () => ({ assertPdtpFulfillmentCoverage: coverage }))
 vi.mock("next/cache", () => ({ revalidatePath, revalidateTag: vi.fn() }))
 vi.mock("@/lib/services/pdtp/instrument-links", () => service)
 vi.mock("@/lib/services/pdtp/instrument-catalog", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/services/pdtp/instrument-catalog")>()),
   searchPdtpInstruments: catalog.searchPdtpInstruments,
   describePdtpInstrument: catalog.describePdtpInstrument,
+  loadPdtpInstrumentOwnWorksite: catalog.loadPdtpInstrumentOwnWorksite,
 }))
 vi.mock("@/lib/services/pdtp/link-state", () => ({ loadPdtpActivityLinkOverview: overviewLoader }))
 vi.mock("@/db", () => ({ db: {} }))
@@ -42,6 +47,7 @@ import {
 import {
   applyPdtpLinkBatchAction,
   getPdtpActivityLinkOverviewAction,
+  getPdtpFactImputationAction,
   getPdtpInstrumentLinksAction,
   linkPdtpInstrumentAction,
   previewPdtpLinkBatchAction,
@@ -58,6 +64,8 @@ const session = { user: { id: "u1" } }
 beforeEach(() => {
   vi.clearAllMocks()
   guardPermission.mockResolvedValue({ session, error: null })
+  guardAnyPermission.mockResolvedValue({ session, error: null })
+  catalog.loadPdtpInstrumentOwnWorksite.mockResolvedValue(null)
   service.pdtpLinkActorFromSession.mockReturnValue(ACTOR)
   service.listPdtpProgramIdsOfActivities.mockResolvedValue(["prog-1"])
 })
@@ -186,6 +194,62 @@ describe("consultas", () => {
     await expect(getPdtpInstrumentLinksAction(COURSE)).resolves.toMatchObject({ ok: true, data: { canManage: true, canLinkAllWorksites: false } })
   })
 
+  it("una actividad histórica pasa al cargador los problemas de la compuerta de SU actividad, con el alcance de la sesión", async () => {
+    const own = { activityId: "a1", n: 90, activity: "Histórica", status: "permission_gap", reason: "Sin responsable que pueda registrar." }
+    const other = { activityId: "a2", n: 91, activity: "Otra", status: "config_required", reason: "Otra actividad." }
+    coverage.mockResolvedValue([own, other])
+    overviewLoader.mockResolvedValueOnce({ activityId: "a1", programId: "prog-1", accreditationMode: null, state: "configured" })
+    overviewLoader.mockResolvedValueOnce({ activityId: "a1", programId: "prog-1", accreditationMode: null, state: "invalid" })
+
+    const result = await getPdtpActivityLinkOverviewAction("a1")
+
+    expect(result).toMatchObject({ ok: true, data: { state: "invalid", canLinkAllWorksites: true } })
+    expect(coverage).toHaveBeenCalledWith("prog-1", undefined, undefined)
+    expect(overviewLoader).toHaveBeenCalledTimes(2)
+    expect(overviewLoader).toHaveBeenLastCalledWith("a1", "all", { permissions: ACTOR.access.permissions, coverageIssues: [own] })
+
+    // Con alcance limitado el informe sólo habla de sus faenas.
+    service.pdtpLinkActorFromSession.mockReturnValue({ ...ACTOR, access: { scope: ["ws-1"], permissions: ACTOR.access.permissions } })
+    overviewLoader.mockResolvedValueOnce({ activityId: "a1", programId: "prog-1", accreditationMode: null })
+    overviewLoader.mockResolvedValueOnce({ activityId: "a1", programId: "prog-1", accreditationMode: null })
+    await getPdtpActivityLinkOverviewAction("a1")
+    expect(coverage).toHaveBeenLastCalledWith("prog-1", undefined, { worksiteIds: ["ws-1"] })
+  })
+
+  it("no consulta la compuerta si la actividad tiene modo explícito o no tiene problemas propios", async () => {
+    overviewLoader.mockResolvedValueOnce({ activityId: "a1", programId: "prog-1", accreditationMode: "instrument", state: "pending_link" })
+    await getPdtpActivityLinkOverviewAction("a1")
+    expect(coverage).not.toHaveBeenCalled()
+    expect(overviewLoader).toHaveBeenCalledTimes(1)
+
+    coverage.mockResolvedValue([{ activityId: "otra", n: 5, activity: "x", status: "config_required", reason: "x" }])
+    overviewLoader.mockResolvedValueOnce({ activityId: "a1", programId: "prog-1", accreditationMode: null, state: "configured" })
+    await expect(getPdtpActivityLinkOverviewAction("a1")).resolves.toMatchObject({ ok: true, data: { state: "configured" } })
+    expect(coverage).toHaveBeenCalledTimes(1)
+    expect(overviewLoader).toHaveBeenCalledTimes(2)
+  })
+
+  it("los vínculos del instrumento traen su faena propia cuando existe (un plan de emergencia) y sólo si el instrumento es visible", async () => {
+    const PLAN = { sourceType: "emergencia", sourceId: "plan-1", eventType: "complete_drill" as const }
+    service.listPdtpLinksForInstrument.mockResolvedValue({ links: [], catalogBindings: [] })
+    catalog.describePdtpInstrument.mockResolvedValue({ ref: PLAN, name: "Plan Alfa" })
+    catalog.loadPdtpInstrumentOwnWorksite.mockResolvedValue({ id: "ws-1", name: "Faena Alfa" })
+
+    await expect(getPdtpInstrumentLinksAction(PLAN)).resolves.toMatchObject({ ok: true, data: { ownWorksite: { id: "ws-1", name: "Faena Alfa" } } })
+    expect(catalog.loadPdtpInstrumentOwnWorksite).toHaveBeenCalledWith(PLAN)
+
+    // Un instrumento que no es visible para quien consulta no revela su faena.
+    catalog.loadPdtpInstrumentOwnWorksite.mockClear()
+    catalog.describePdtpInstrument.mockResolvedValue(null)
+    await expect(getPdtpInstrumentLinksAction(PLAN)).resolves.toMatchObject({ ok: true, data: { ownWorksite: null } })
+    expect(catalog.loadPdtpInstrumentOwnWorksite).not.toHaveBeenCalled()
+
+    // Un curso no pertenece a una faena.
+    catalog.describePdtpInstrument.mockResolvedValue({ ref: COURSE })
+    catalog.loadPdtpInstrumentOwnWorksite.mockResolvedValue(null)
+    await expect(getPdtpInstrumentLinksAction(COURSE)).resolves.toMatchObject({ ok: true, data: { ownWorksite: null } })
+  })
+
   it("los vínculos del instrumento dicen si quien consulta puede administrarlos y a quién pedírselo", async () => {
     service.listPdtpLinksForInstrument.mockResolvedValue({ links: [], catalogBindings: [] })
     // El instrumento mismo viaja aunque no tenga vínculos, con el alcance de la
@@ -193,7 +257,7 @@ describe("consultas", () => {
     catalog.describePdtpInstrument.mockResolvedValue(null)
 
     const allowed = await getPdtpInstrumentLinksAction(COURSE)
-    expect(allowed).toEqual({ ok: true, data: { links: [], catalogBindings: [], instrument: null, canManage: true, manageHint: null, canLinkAllWorksites: true } })
+    expect(allowed).toEqual({ ok: true, data: { links: [], catalogBindings: [], instrument: null, ownWorksite: null, canManage: true, manageHint: null, canLinkAllWorksites: true } })
     expect(catalog.describePdtpInstrument).toHaveBeenCalledWith(COURSE, ACTOR.access)
 
     service.pdtpLinkActorFromSession.mockReturnValue({ ...ACTOR, access: { scope: "all", permissions: ["prevention:pdtp:view", "prevention:pdtp:program:manage"] } })
@@ -213,5 +277,49 @@ describe("consultas", () => {
     service.searchPdtpActivitiesForInstrument.mockResolvedValue({ items: [], page: 1, hasMore: false })
     await searchPdtpActivitiesForInstrumentAction({ instrument: COURSE, state: "pending_link", year: 2026 })
     expect(service.searchPdtpActivitiesForInstrument).toHaveBeenCalledWith(expect.objectContaining({ instrument: COURSE, state: "pending_link", year: 2026 }), ACTOR)
+  })
+})
+
+describe("a qué compromiso se imputa un hecho", () => {
+  const input = { instrument: COURSE, worksiteId: "ws-1", date: "2026-12-21" }
+  const IMPUTATION = [{ activityId: "a1", programId: "prog-1", programYear: 2026, n: 3, title: "Capacitar", href: null }]
+
+  it("lo ve quien puede ver el programa o quien ejecuta en el submódulo del instrumento", async () => {
+    service.describePdtpFactImputation.mockResolvedValue(IMPUTATION)
+
+    const result = await getPdtpFactImputationAction(input)
+
+    expect(result).toEqual({ ok: true, data: { activities: IMPUTATION } })
+    // Curso → Capacitación: ver el programa O registrar capacitación (el operador de terreno no ve el programa).
+    expect(guardAnyPermission).toHaveBeenCalledWith(["prevention:pdtp:view", "prevention:training:record"])
+    expect(service.describePdtpFactImputation).toHaveBeenCalledWith(input, ACTOR.access)
+
+    await getPdtpFactImputationAction({ instrument: { sourceType: "inspeccion", sourceId: "tpl-1", eventType: "execute" }, worksiteId: "ws-1" })
+    expect(guardAnyPermission).toHaveBeenLastCalledWith(["prevention:pdtp:view", "prevention:inspections:execute"])
+  })
+
+  it("sin ninguno de los dos permisos no consulta nada, y una clase desconocida sólo admite el de ver el programa", async () => {
+    const denied = { ok: false, message: "No tienes permisos para realizar esta acción" }
+    guardAnyPermission.mockResolvedValueOnce({ session: null, error: denied })
+    await expect(getPdtpFactImputationAction(input)).resolves.toEqual(denied)
+    expect(service.describePdtpFactImputation).not.toHaveBeenCalled()
+
+    service.describePdtpFactImputation.mockResolvedValue([])
+    await getPdtpFactImputationAction({ instrument: { sourceType: "inventado", sourceId: "x", eventType: "close" }, worksiteId: "ws-1" })
+    expect(guardAnyPermission).toHaveBeenLastCalledWith(["prevention:pdtp:view"])
+  })
+
+  it("valida la entrada después de autenticar y no llega al servicio con una entrada inválida", async () => {
+    const bad = await getPdtpFactImputationAction({ instrument: COURSE, worksiteId: "" })
+    expect(bad.ok).toBe(false)
+    const badDate = await getPdtpFactImputationAction({ instrument: COURSE, worksiteId: "ws-1", date: "mañana" })
+    expect(badDate.ok).toBe(false)
+    expect(guardAnyPermission).toHaveBeenCalled()
+    expect(service.describePdtpFactImputation).not.toHaveBeenCalled()
+  })
+
+  it("traduce los errores del servicio a un mensaje", async () => {
+    service.describePdtpFactImputation.mockRejectedValueOnce(new PdtpLinkValidationError("La fecha del hecho no es válida."))
+    await expect(getPdtpFactImputationAction(input)).resolves.toEqual({ ok: false, message: "La fecha del hecho no es válida." })
   })
 })

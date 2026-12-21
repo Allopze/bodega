@@ -26,6 +26,15 @@ const POLICY_LABELS: Record<PdtpCompletionPolicy, string> = {
   checklist_completed: "Checklist completado",
 }
 
+/** Errores de este bloque: del formulario (respaldo sin mecanismo) o del servidor. */
+export type MoreOptionsErrors = {
+  completionPolicy?: string
+  acceptedKinds?: string
+  evidenceRequirement?: string
+  audienceRoles?: string
+  notes?: string
+}
+
 export type MoreOptionsValue = {
   completionPolicy: PdtpCompletionPolicy
   evidenceRequired: boolean
@@ -55,12 +64,15 @@ export function MoreOptionsSection({
   onChange,
   policies,
   evidenceKinds,
+  errors = {},
 }: {
   value: MoreOptionsValue
   onChange: <K extends keyof MoreOptionsValue>(key: K, next: MoreOptionsValue[K]) => void
   policies: readonly PdtpCompletionPolicy[]
   evidenceKinds: readonly PdtpEvidenceKind[]
+  errors?: MoreOptionsErrors
 }) {
+  const kindsErrorId = React.useId()
   function updateReminder(index: number, patch: Partial<ReminderDraft>) {
     onChange("reminderRules", value.reminderRules.map((rule, ruleIndex) => ruleIndex === index ? { ...rule, ...patch } : rule))
   }
@@ -72,7 +84,7 @@ export function MoreOptionsSection({
         <span className="ml-2 text-xs font-normal text-[var(--color-text-muted)]">{summarizeMoreOptions(value)}</span>
       </summary>
       <div className="mt-4 space-y-5">
-        <Field label="Criterio de cumplimiento" htmlFor="guided-completion-policy" required>
+        <Field label="Criterio de cumplimiento" htmlFor="guided-completion-policy" required error={errors.completionPolicy}>
           <Select value={value.completionPolicy} onValueChange={(next) => onChange("completionPolicy", next as PdtpCompletionPolicy)}>
             <SelectTrigger id="guided-completion-policy"><SelectValue /></SelectTrigger>
             <SelectContent>{policies.map((policy) => <SelectItem key={policy} value={policy}>{POLICY_LABELS[policy]}</SelectItem>)}</SelectContent>
@@ -81,11 +93,14 @@ export function MoreOptionsSection({
 
         <section className="space-y-4" aria-label="Evidencia para acreditar y recordatorios">
           <Checkbox label="Se requiere respaldo para acreditar" checked={value.evidenceRequired} onChange={(event) => onChange("evidenceRequired", event.target.checked)} />
-          <fieldset>
+          <fieldset aria-describedby={errors.acceptedKinds ? kindsErrorId : undefined}>
             <legend className="mb-2 text-sm font-medium text-[var(--color-text)]">Cómo se puede respaldar</legend>
             <p className="mb-2 text-xs text-[var(--color-text-muted)]">
               Indica cómo se comprobará la ejecución. Si el destino es otro submódulo, el registro se genera allí.
             </p>
+            {errors.acceptedKinds && (
+              <p id={kindsErrorId} data-field-error="" role="alert" className="mb-2 text-xs text-[var(--color-danger)]">{errors.acceptedKinds}</p>
+            )}
             <div className="flex flex-wrap gap-3">
               {evidenceKinds.map((kind) => {
                 const checked = value.acceptedEvidenceKinds.includes(kind)
@@ -93,6 +108,8 @@ export function MoreOptionsSection({
                   <Checkbox
                     key={kind}
                     label={EVIDENCE_LABELS[kind]}
+                    aria-invalid={errors.acceptedKinds ? true : undefined}
+                    aria-describedby={errors.acceptedKinds ? kindsErrorId : undefined}
                     checked={checked}
                     onChange={() => onChange("acceptedEvidenceKinds", checked ? value.acceptedEvidenceKinds.filter((item) => item !== kind) : [...value.acceptedEvidenceKinds, kind])}
                   />
@@ -103,6 +120,7 @@ export function MoreOptionsSection({
           <Field
             label="Evidencia mínima esperada"
             htmlFor="guided-evidence"
+            error={errors.evidenceRequirement}
             helper="Define aquí qué debe quedar respaldado. El archivo, registro u observación se incorpora al registrar la ejecución o en el submódulo seleccionado."
           >
             <Textarea id="guided-evidence" value={value.evidenceRequirement} onChange={(event) => onChange("evidenceRequirement", event.target.value)} rows={2} maxLength={3000} />
@@ -166,10 +184,10 @@ export function MoreOptionsSection({
         </section>
 
         <div className="grid gap-4">
-          <Field label="Audiencias adicionales" htmlFor="guided-audience" helper="Separa roles o grupos con comas.">
+          <Field label="Audiencias adicionales" htmlFor="guided-audience" helper="Separa roles o grupos con comas." error={errors.audienceRoles}>
             <Input id="guided-audience" value={value.audienceRoles} onChange={(event) => onChange("audienceRoles", event.target.value)} placeholder="CPHS, jefatura de terreno" />
           </Field>
-          <Field label="Notas" htmlFor="guided-notes">
+          <Field label="Notas" htmlFor="guided-notes" error={errors.notes}>
             <Textarea id="guided-notes" value={value.notes} onChange={(event) => onChange("notes", event.target.value)} rows={2} maxLength={5000} />
           </Field>
         </div>

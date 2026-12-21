@@ -6,12 +6,12 @@ import { useRouter } from "next/navigation"
 import { useSafeShellHeader, useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { PdtpActivityLinksPanel } from "@/components/prevention/pdtp-links/activity-links-panel"
 import { PdtpCalculationSheet } from "@/components/prevention/pdtp-links/calculation-sheet"
-import { needsAttention, primaryActionOf, type PdtpPrimaryAction } from "@/components/prevention/pdtp-links/link-actions"
+import { canTakeAction, needsAttention, primaryActionOf, type PdtpActionPermissions, type PdtpPrimaryAction } from "@/components/prevention/pdtp-links/link-actions"
 import { PdtpLinkInstrumentSheet, PdtpReplaceDialog, PdtpUnlinkConfirm } from "@/components/prevention/pdtp-links/link-dialogs"
 import { PdtpLinkStateBadge } from "@/components/prevention/pdtp-links/link-state-badge"
 import { instrumentHeading, programLabel, worksiteScopeLabel } from "@/components/prevention/pdtp-links/labels"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
+import { TouchCheckbox } from "@/components/prevention/pdtp-links/touch-checkbox"
 import { DataTable, type ColumnDef } from "@/components/ui/data-table"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
@@ -21,13 +21,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   Sheet,
   SheetBody,
-  SheetCloseButton,
   SheetContent,
   SheetDescription,
   SheetFooter,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { PanelCloseButton } from "@/components/prevention/pdtp-links/panel-close-button"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { countOf, formatDate, pluralize } from "@/lib/utils"
@@ -63,6 +63,8 @@ type ActivityRowVm = {
   state: PdtpLinkState
   attention: boolean
   action: PdtpPrimaryAction | null
+  /** Lo que esta persona puede hacer sobre la actividad: decide si la acción se ofrece y si cuenta. */
+  perms: PdtpActionPermissions
   instruments: InstrumentLine[]
   responsible: string
   nextDueOn: string | null
@@ -70,7 +72,7 @@ type ActivityRowVm = {
   search: string
 }
 
-function buildRow(overview: PdtpActivityLinkOverview, canLink: boolean): ActivityRowVm {
+function buildRow(overview: PdtpActivityLinkOverview, perms: PdtpActionPermissions): ActivityRowVm {
   const seen = new Set<string>()
   const instruments: InstrumentLine[] = []
   for (const link of overview.links) {
@@ -93,8 +95,9 @@ function buildRow(overview: PdtpActivityLinkOverview, canLink: boolean): Activit
     connectorKey: overview.connectorKey,
     connectorLabel: overview.connectorLabel,
     state: overview.state,
-    attention: needsAttention(overview, { canLink }),
+    attention: needsAttention(overview, perms),
     action: primaryActionOf(overview),
+    perms,
     instruments,
     responsible: overview.responsibleDisplay,
     nextDueOn: overview.nextDueOn,
@@ -175,10 +178,16 @@ export function ActivitiesTab({
     () => overviews
       .map((overview) => {
         const connector = overview.connectorKey ? connectorByKey.get(overview.connectorKey) : undefined
-        return buildRow(overview, Boolean(connector && connector.canLink && connector.kinds.length > 0))
+        return buildRow(overview, {
+          canLink: Boolean(connector && connector.canLink && connector.kinds.length > 0),
+          // Corregir la configuración se hace en el programa: quien lo administra.
+          canFix: canManage,
+          // Habilitar: el permiso del módulo del instrumento (el del remedio de «Problemas»).
+          canEnable: Boolean(connector?.canEnable),
+        })
       })
       .sort((a, b) => PDTP_LINK_STATE_RANK[a.state] - PDTP_LINK_STATE_RANK[b.state] || a.n - b.n),
-    [overviews, connectorByKey],
+    [overviews, connectorByKey, canManage],
   )
 
   useWorksiteFilterPresence(programWorksites.length > 1)
@@ -346,20 +355,29 @@ export function ActivitiesTab({
     openPanel(row)
   }
 
+  /** Por qué una casilla no se puede marcar, en texto; `null` si se puede. */
+  function lotReason(row: ActivityRowVm): string | null {
+    if (!canSelect(row)) return "Esta actividad no admite instrumentos vinculados."
+    if (selected.size > 0 && lockedConnector !== null && row.connectorKey !== lockedConnector) {
+      return "Un lote lleva actividades de un solo submódulo: quita la selección para elegir de otro."
+    }
+    return null
+  }
+
   function renderRow(row: ActivityRowVm) {
-    const selectable = canSelect(row)
-    const blockedByConnector = selected.size > 0 && lockedConnector !== null && row.connectorKey !== lockedConnector
+    const reason = lotReason(row)
     return (
       <TableRow key={row.id} data-selected={selected.has(row.id) || undefined} onClick={(event) => onRowClick(event, row)} className="cursor-pointer">
         <TableCell className="max-w-[26rem]">
           <div className="flex items-start gap-2">
             {anyCanLink && (
-              <Checkbox
+              <TouchCheckbox
                 labelHidden
                 label={`Elegir N°${row.n} ${row.title}`}
                 checked={selected.has(row.id)}
-                disabled={!selectable || blockedByConnector}
-                title={!selectable ? "Esta actividad no admite instrumentos vinculados" : blockedByConnector ? "Un lote lleva actividades de un solo submódulo" : undefined}
+                disabled={reason !== null}
+                disabledReason={reason}
+                title={reason ?? undefined}
                 onChange={() => toggleRow(row)}
               />
             )}
@@ -388,7 +406,7 @@ export function ActivitiesTab({
         <TableCell nowrap className="align-top text-sm text-[var(--color-text-muted)]">{row.nextDueOn ? formatDate(row.nextDueOn) : "—"}</TableCell>
         <TableCell className="align-top">
           <div className="flex items-center justify-end gap-1">
-            <PrimaryAction row={row} canLink={canLinkRow(row)} lackHint={lackHint(row)} onLink={() => setLinking(row)} onOpen={openPanel} />
+            <PrimaryAction row={row} lackHint={lackHint(row)} onLink={() => setLinking(row)} onOpen={openPanel} />
             <RowActions label={`actividad N°${row.n} ${row.title}`} actions={rowActions(row)} />
           </div>
         </TableCell>
@@ -398,33 +416,44 @@ export function ActivitiesTab({
 
   function renderMobileCard(row: ActivityRowVm) {
     const selectable = canSelect(row)
-    const blockedByConnector = selected.size > 0 && lockedConnector !== null && row.connectorKey !== lockedConnector
+    const reason = lotReason(row)
     return (
       <ResponsiveDataListCard
         key={row.id}
         headingLevel={2}
         title={
-          <button type="button" className="w-full truncate text-left" onClick={() => openPanel(row)}>
-            <span className="mr-2 font-mono text-xs tabular-nums text-[var(--color-text-subtle)]">N°{row.n}</span>
-            {row.title}
+          // `min-h-11`: el título es el blanco principal de la tarjeta y mide 44 px de alto.
+          <button type="button" className="flex min-h-11 w-full items-center text-left" onClick={() => openPanel(row)}>
+            <span className="truncate">
+              <span className="mr-2 font-mono text-xs tabular-nums text-[var(--color-text-subtle)]">N°{row.n}</span>
+              {row.title}
+            </span>
           </button>
         }
-        description={row.connectorLabel ?? "Sin submódulo de destino"}
+        // Lo que el estado significa, en 1–2 líneas: sin esto la tarjeta decía «Configuración inválida» sin su razón.
+        description={(
+          <>
+            <span className="block">{row.connectorLabel ?? "Sin submódulo de destino"}</span>
+            <span className="mt-0.5 line-clamp-2 block text-[var(--color-text)]">{row.overview.reason}</span>
+          </>
+        )}
         status={<PdtpLinkStateBadge state={row.state} />}
         actions={
           <>
             {selectable && (
               <span className="mr-auto">
-                <Checkbox
+                <TouchCheckbox
                   label="Elegir"
                   aria-label={`Elegir N°${row.n} ${row.title}`}
                   checked={selected.has(row.id)}
-                  disabled={blockedByConnector}
+                  disabled={reason !== null}
+                  disabledReason={reason}
                   onChange={() => toggleRow(row)}
                 />
               </span>
             )}
-            <PrimaryAction row={row} canLink={canLinkRow(row)} lackHint={lackHint(row)} onLink={() => setLinking(row)} onOpen={openPanel} />
+            {selectable && reason && <span className="w-full text-xs text-[var(--color-text-muted)]">{reason}</span>}
+            <PrimaryAction row={row} lackHint={lackHint(row)} onLink={() => setLinking(row)} onOpen={openPanel} />
             <RowActions label={`actividad N°${row.n} ${row.title}`} actions={rowActions(row)} />
           </>
         }
@@ -510,7 +539,7 @@ export function ActivitiesTab({
 
       {anyCanLink && canSelectAll && (
         <div className="mb-3">
-          <Checkbox
+          <TouchCheckbox
             ref={selectAllRef}
             checked={allVisibleSelected}
             onChange={toggleAllVisible}
@@ -524,6 +553,9 @@ export function ActivitiesTab({
           <span className="text-sm font-medium text-[var(--color-text)]">
             {countOf(selected.size, "actividad", "actividades")} {pluralize(selected.size, "elegida", "elegidas")} de {batchConnector.label}
           </span>
+          <p className="w-full text-xs text-[var(--color-text-muted)]">
+            Un lote lleva actividades de un solo submódulo: las de otro quedan deshabilitadas mientras haya una elegida.
+          </p>
           <div className="flex items-center gap-2">
             <Button type="button" size="sm" onClick={openBatch}>Vincular en lote</Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Quitar selección</Button>
@@ -562,7 +594,7 @@ export function ActivitiesTab({
                   <SheetTitle>N°{openRow.n} · {openRow.title}</SheetTitle>
                   <SheetDescription>{openRow.connectorLabel ?? "Sin submódulo de destino"} · Programa {programLabel(programYear, programVersion)}</SheetDescription>
                 </div>
-                <SheetCloseButton />
+                <PanelCloseButton />
               </SheetHeader>
               <SheetBody>
                 <PdtpActivityLinksPanel
@@ -651,6 +683,8 @@ export function ActivitiesTab({
           connector={batch.connector}
           programWorksites={programWorksites}
           canLinkAllWorksites={canLinkAllWorksites}
+          existingFor={(activityId) => allRows.find((row) => row.id === activityId)?.instruments.filter((line) => !line.general).map((line) => line.label) ?? []}
+          onStale={refresh}
           onDone={() => {
             batchApplied.current = true
             refresh()
@@ -670,7 +704,7 @@ function InstrumentLines({ lines, empty }: { lines: InstrumentLine[]; empty: str
       {shown.map((line) => (
         <li key={line.key} className="truncate" title={line.label}>
           {line.href
-            ? <Link href={line.href} className="text-[var(--color-primary-ink)] hover:underline">{line.label}</Link>
+            ? <Link href={line.href} className="text-[var(--color-primary-ink)] hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">{line.label}</Link>
             : <span className="text-[var(--color-text)]">{line.label}</span>}
           {line.general && <>{" "}<span className="ml-1.5 text-xs text-[var(--color-text-subtle)]">general</span></>}
         </li>
@@ -693,7 +727,7 @@ function StateCell({ row }: { row: ActivityRowVm }) {
       <p className="mt-1 line-clamp-2 text-xs text-[var(--color-text-muted)]" title={row.overview.reason}>{row.overview.reason}</p>
       {entries.length > 1 && (
         <details className="mt-1">
-          <summary className="cursor-pointer select-none text-xs text-[var(--color-primary-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
+          <summary className="inline-flex cursor-pointer select-none items-center text-xs text-[var(--color-primary-ink)] pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
             Por faena ({entries.length})
           </summary>
           <ul className="mt-1 space-y-1">
@@ -717,14 +751,12 @@ function StateCell({ row }: { row: ActivityRowVm }) {
  */
 function PrimaryAction({
   row,
-  canLink,
   lackHint,
   onLink,
   onOpen,
 }: {
   row: ActivityRowVm
-  canLink: boolean
-  /** Lo que se dice cuando quien mira no puede vincular. */
+  /** Lo que se dice cuando quien mira no puede resolver la acción. */
   lackHint: string
   onLink: () => void
   onOpen: (row: ActivityRowVm) => void
@@ -736,10 +768,12 @@ function PrimaryAction({
   if (action.kind === "request") {
     return <span className="max-w-40 text-right text-xs text-[var(--color-text-muted)]">{action.text}</span>
   }
+  // Una acción que esta persona no puede resolver (vincular, corregir, habilitar) no se ofrece: sólo
+  // el estado, su motivo y a quién pedírselo. Antes abría un panel de sólo lectura.
+  if (!canTakeAction(action, row.perms)) {
+    return <span className="max-w-40 text-right text-xs text-[var(--color-text-muted)]">{lackHint}</span>
+  }
   if (action.kind === "link") {
-    if (!canLink) {
-      return <span className="max-w-40 text-right text-xs text-[var(--color-text-muted)]">{lackHint}</span>
-    }
     return (
       <Button type="button" size="sm" variant="secondary" onClick={onLink} aria-label={`${action.label} · ${context}`}>
         {action.label}

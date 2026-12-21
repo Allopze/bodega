@@ -38,6 +38,9 @@ export type { RunDocumentInfo } from "./_components/types"
 
 interface Props {
   run: RunInfo
+  /** La plantilla (versión) de esta inspección: el instrumento que el programa preventivo vincula. */
+  templateId: string
+  worksiteId: string
   templateKind: string
   /** El instrumento registra desviaciones en vez de puntuar ítems. */
   recordsDeviations: boolean
@@ -86,7 +89,7 @@ interface Props {
 }
 
 export function InspectionRunDetail({
-  run, templateKind, recordsDeviations, recordsPreventiveActions, deviationCatalog,
+  run, templateId, worksiteId, templateKind, recordsDeviations, recordsPreventiveActions, deviationCatalog,
   pdtpActivityNumbers, pdtpReviewActivityNumbers,
   worksiteName, assigneeName, executorName, reviewerName, cancellation = null,
   sections, answers, findings, isUnplannedInspection, participants, currentUserId, assignees, reviewers, canExecute, canReview, canManage, canRequestRecharge,
@@ -197,7 +200,7 @@ export function InspectionRunDetail({
   const showFindings = run.status === "completed" || run.status === "reviewed"
 
   const model: RunViewModel = {
-    run, templateKind, worksiteName, assigneeName, executorName, reviewerName, cancellation,
+    run, templateId, worksiteId, templateKind, worksiteName, assigneeName, executorName, reviewerName, cancellation,
     sections, items, answers, findings, documents, closingAct,
     recordsDeviations, recordsPreventiveActions, deviationCatalog, isUnplannedInspection,
     participants, currentUserId, assignees, reviewers,

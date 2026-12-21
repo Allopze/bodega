@@ -13,7 +13,7 @@ import { instrumentCreateLink } from "@/lib/prevention/pdtp-readiness-links"
 import type { ReadinessInstrumentOption, ReadinessRow } from "./activity-readiness-workbench"
 import type { CenterConnector } from "./link-center-types"
 import { LinkCenter } from "./link-center"
-import { resolveGeneralAction, resolveInstrumentAction, type ReadinessAccess } from "./resolve-readiness"
+import { canEnableInstrumentsIn, resolveGeneralAction, resolveInstrumentAction, type ReadinessAccess } from "./resolve-readiness"
 import {
   affectedWorksiteNames,
   instrumentCode,
@@ -64,6 +64,7 @@ export default async function PdtpLinkCenterPage({ params }: { params: Promise<{
       createHref: create?.href ?? null,
       createLabel: create?.label ?? null,
       canLink: canManageProgram && can(session, connector.configurePermission),
+      canEnable: canEnableInstrumentsIn(key, connector.configurePermission, access),
     })
   }
 

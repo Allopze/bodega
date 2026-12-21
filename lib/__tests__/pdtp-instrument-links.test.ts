@@ -1152,3 +1152,120 @@ describe("diagnóstico de la compuerta en el estado de las actividades históric
     expect(permission).toMatchObject({ state: "invalid", reason: "Sin responsable que pueda registrar." })
   })
 })
+
+describe("a qué compromiso se imputa un hecho", () => {
+  const withView = { scope: "all" as const, permissions: ["prevention:pdtp:view"] }
+  const fieldOperator = { scope: "all" as const, permissions: ["prevention:training:record"] }
+  const imputation = (courseId: string, worksiteId: string, date?: string, access: { scope: string[] | "all"; permissions: readonly string[] } = withView) =>
+    links.describePdtpFactImputation({ instrument: ref(courseId), worksiteId, date }, access)
+  const ids = async (courseId: string, worksiteId: string, date?: string) => (await imputation(courseId, worksiteId, date)).map((item) => item.activityId)
+
+  it("dice la actividad vinculada, con el mismo nombre que el resto y el enlace al Centro sólo para quien ve el programa", async () => {
+    await links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A) }, manager)
+
+    const result = await imputation(COURSE_A, WS_A)
+
+    expect(result).toEqual([{
+      activityId: ACT_TRAINING, programId: PROGRAM, programYear: YEAR, n: 1, title: "Capacitar a la dotación",
+      href: `/prevencion/pdtp/${PROGRAM}/habilitacion?pestana=actividades&actividad=${ACT_TRAINING}`,
+    }])
+    // La persona de terreno sabe a qué se imputa, pero no ve el programa: sin enlace.
+    expect((await imputation(COURSE_A, WS_A, undefined, fieldOperator))[0]).toMatchObject({ n: 1, title: "Capacitar a la dotación", href: null })
+    // Otro instrumento no se imputa a nada.
+    expect(await ids(COURSE_B, WS_A)).toEqual([])
+  })
+
+  it("un vínculo por faena sólo imputa en esa faena", async () => {
+    await links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A), worksiteId: WS_A }, manager)
+    expect(await ids(COURSE_A, WS_A)).toEqual([ACT_TRAINING])
+    expect(await ids(COURSE_A, WS_B)).toEqual([])
+  })
+
+  it("respeta la vigencia del vínculo en la fecha del hecho", async () => {
+    const future = `${YEAR}-12-31`
+    await links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A), validFrom: future }, manager)
+    expect(await ids(COURSE_A, WS_A)).toEqual([])
+    expect(await ids(COURSE_A, WS_A, future)).toEqual([ACT_TRAINING])
+
+    const closed = await links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_B), validFrom: `${YEAR}-01-01` }, manager)
+    expect(await ids(COURSE_B, WS_A)).toEqual([ACT_TRAINING])
+    await links.unlinkPdtpInstrument({ linkId: closed.linkId!, reason: "Ya no se usa este curso." }, manager)
+    // Hoy ya no (cerrado, exclusivo), pero un hecho de antes del cierre sí se imputó a ella.
+    expect(await ids(COURSE_B, WS_A)).toEqual([])
+    expect(await ids(COURSE_B, WS_A, `${YEAR}-01-01`)).toEqual([ACT_TRAINING])
+  })
+
+  it("sólo habla de faenas del alcance de quien pregunta", async () => {
+    await links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A) }, manager)
+    const scoped = { scope: [WS_A], permissions: ["prevention:pdtp:view"] }
+    expect((await imputation(COURSE_A, WS_A, undefined, scoped)).map((item) => item.activityId)).toEqual([ACT_TRAINING])
+    expect(await imputation(COURSE_A, WS_B, undefined, scoped)).toEqual([])
+    expect(await imputation(COURSE_A, WS_A, undefined, { scope: [], permissions: ["prevention:pdtp:view"] })).toEqual([])
+  })
+
+  it("una actividad excluida en la faena, o de un programa que no opera ahí, no recibe el hecho", async () => {
+    await links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A) }, manager)
+    await inMemoryDb.insert(schema.pdtpActivityWorksiteExclusions).values({
+      id: "excl-imp", activityId: ACT_TRAINING, worksiteId: WS_A, reason: "No opera esta actividad", createdAt: new Date().toISOString(),
+    })
+    expect(await ids(COURSE_A, WS_A)).toEqual([])
+    expect(await ids(COURSE_A, WS_B)).toEqual([ACT_TRAINING])
+
+    // El programa del año siguiente sólo opera en la faena B.
+    await links.linkPdtpInstrument({ activityId: ACT_OTHER, instrument: ref(COURSE_A) }, manager)
+    expect(await ids(COURSE_A, WS_B, `${YEAR + 1}-02-01`)).toEqual([ACT_OTHER])
+    expect(await ids(COURSE_A, WS_A, `${YEAR + 1}-02-01`)).toEqual([])
+  })
+
+  it("toma la versión activa del año; sin ninguna activa, la última en redacción", async () => {
+    await seedProgram("pdtp-links-v2-imp", { year: YEAR, version: 2, status: "draft", memberIds: [WS_A, WS_B] })
+    await seedActivity({ id: "act-links-training-v2-imp", programId: "pdtp-links-v2-imp", n: 1, catalogActivityId: CAT_TRAINING, connector: "training", mode: "instrument" })
+    await links.linkPdtpInstrument({ activityId: "act-links-training-v2-imp", instrument: ref(COURSE_A) }, manager)
+    // Con la v1 activa, el hecho de hoy es de la v1 (que no tiene el vínculo).
+    expect(await ids(COURSE_A, WS_A)).toEqual([])
+
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "draft" }).where(eq(schema.pdtpPrograms.id, PROGRAM))
+    expect(await ids(COURSE_A, WS_A)).toEqual(["act-links-training-v2-imp"])
+  })
+
+  it("una actividad histórica también cuenta por la compatibilidad de catálogo o por los números heredados; una con modo explícito, no", async () => {
+    await seedActivity({ id: "act-links-hist-imp", programId: PROGRAM, n: 10, catalogActivityId: CAT_MANUAL, connector: "training", mode: null, title: "Histórica" })
+    await seedActivity({ id: "act-links-manual-imp", programId: PROGRAM, n: 11, catalogActivityId: CAT_EVENT, connector: "training", mode: "manual", title: "Con constancia" })
+    const now = new Date().toISOString()
+    const catalogBinding = (id: string, catalogActivityId: string) => inMemoryDb.insert(schema.pdtpAccreditationBindings).values({
+      id, sourceType: "capacitacion_ocurrencia", sourceId: COURSE_A, eventType: "close", catalogActivityId, isActive: true,
+      applicationScope: "catalog", createdAt: now, updatedAt: now,
+    })
+
+    // Compatibilidad de catálogo: la histórica la acredita; la de modo instrumento exige vínculo; la manual nunca.
+    await catalogBinding("imp-cat-hist", CAT_MANUAL)
+    await catalogBinding("imp-cat-train", CAT_TRAINING)
+    await catalogBinding("imp-cat-manual", CAT_EVENT)
+    expect(await ids(COURSE_A, WS_A)).toEqual(["act-links-hist-imp"])
+
+    // Números heredados: sólo si el instrumento nunca tuvo un binding.
+    await inMemoryDb.update(schema.preventionTrainingCatalogItems).set({ pdtpActivityNumbers: [10] }).where(eq(schema.preventionTrainingCatalogItems.id, COURSE_B))
+    expect(await ids(COURSE_B, WS_A)).toEqual(["act-links-hist-imp"])
+    await inMemoryDb.insert(schema.pdtpAccreditationBindings).values({
+      id: "imp-had-binding", sourceType: "capacitacion_ocurrencia", sourceId: COURSE_B, eventType: "close", catalogActivityId: CAT_INSPECTION,
+      isActive: false, applicationScope: "linked", createdAt: now, updatedAt: now,
+    })
+    expect(await ids(COURSE_B, WS_A)).toEqual([])
+  })
+
+  it("una compatibilidad desactivada no imputa, y una fecha inválida se rechaza", async () => {
+    await links.linkPdtpInstrument({ activityId: ACT_TRAINING, instrument: ref(COURSE_A) }, manager)
+    await inMemoryDb.update(schema.pdtpAccreditationBindings).set({ isActive: false }).where(eq(schema.pdtpAccreditationBindings.sourceId, COURSE_A))
+    expect(await ids(COURSE_A, WS_A)).toEqual([])
+    await expect(imputation(COURSE_A, WS_A, "2026-13-40")).rejects.toBeInstanceOf(contract.PdtpLinkValidationError)
+  })
+})
+
+describe("faena propia del instrumento", () => {
+  it("un plan de emergencia dice su faena; un curso, ninguna", async () => {
+    expect(await catalog.loadPdtpInstrumentOwnWorksite(planRef(PLAN_A))).toEqual({ id: WS_A, name: "Faena Alfa" })
+    expect(await catalog.loadPdtpInstrumentOwnWorksite(planRef(PLAN_B))).toEqual({ id: WS_B, name: "Faena Beta" })
+    expect(await catalog.loadPdtpInstrumentOwnWorksite(ref(COURSE_A))).toBeNull()
+    expect(await catalog.loadPdtpInstrumentOwnWorksite(planRef("no-existe"))).toBeNull()
+  })
+})

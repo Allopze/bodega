@@ -12,11 +12,12 @@ import { inspectionTaskStatusLabel } from "@/lib/prevention/inspection-list-quer
 import { formatDate, formatDateTime } from "@/lib/utils"
 import { buildRunFacts, FactLabel, type RunFactId, type RunFactsModel } from "./run-facts"
 import { progressText } from "./run-progress"
+import { RunImputation, type RunImputationModel } from "./run-imputation"
 import type { RunViewModel } from "./run-view-types"
 import type { CancellationInfo } from "./types"
 import { Card } from "@/components/ui/card"
 
-export type RunReadSummaryModel = RunFactsModel & Pick<RunViewModel, "findings" | "closingAct" | "reviewerName" | "cancellation">
+export type RunReadSummaryModel = RunFactsModel & RunImputationModel & Pick<RunViewModel, "findings" | "closingAct" | "reviewerName" | "cancellation">
 
 /** Lo que el resumen ya dice (o tiene su propio lugar) y no se repite entre «Ver más datos». */
 const SHOWN_ELSEWHERE: ReadonlySet<RunFactId> = new Set([
@@ -88,6 +89,7 @@ export function RunReadSummary({ model, onReview, reviewLabel }: {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold leading-snug md:text-base">{where}</p>
           <p className="text-xs text-[var(--color-text-muted)]">Responsable: {assigneeName ?? "Sin asignar"}</p>
+          <RunImputation model={model} className="mt-0.5 space-y-0.5" />
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <MetaBadge meta={{ label: inspectionTaskStatusLabel(run.status), variant: runStatusBadgeVariant(run.status) }} />

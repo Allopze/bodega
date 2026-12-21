@@ -12,13 +12,13 @@ import { SegmentedControl } from "@/components/ui/segmented-control"
 import {
   Sheet,
   SheetBody,
-  SheetCloseButton,
   SheetContent,
   SheetDescription,
   SheetHeader,
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet"
+import { PanelCloseButton } from "./panel-close-button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { MONTH_NAMES, formatDate, formatPercent, formatQty } from "@/lib/utils"
 import {
@@ -116,7 +116,7 @@ export function PdtpCalculationSheet({ activityId, worksiteId = null, year, trig
             <SheetTitle>Cálculo de la actividad</SheetTitle>
             <SheetDescription>Cómo se llegó a la cifra, qué registros cuentan y por qué.</SheetDescription>
           </div>
-          <SheetCloseButton />
+          <PanelCloseButton />
         </SheetHeader>
         <SheetBody>
           {open && <CalculationBody activityId={activityId} worksiteId={worksiteId} year={year} />}

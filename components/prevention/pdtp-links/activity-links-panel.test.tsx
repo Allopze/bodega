@@ -413,3 +413,38 @@ describe("PdtpActivityLinksPanel — vincular: faena, capas y foco", () => {
     expect(within(dialog).getByText(/Vas a desvincular «Inducción de seguridad» de la actividad N°1 Capacitar a conductores\./)).toBeInTheDocument()
   })
 })
+
+describe("PdtpActivityLinksPanel — cuándo acredita y puntuación", () => {
+  it("dice si la plantilla acredita al ejecutar o al revisar", async () => {
+    const execute = instrument({ ref: { sourceType: "inspeccion", sourceId: "tpl-1", eventType: "execute" }, kindLabel: "Plantilla de inspección", eventLabel: "al declarar ejecutada una inspección", name: "Extintores", code: "INS-014" })
+    const review = instrument({ ref: { sourceType: "inspeccion", sourceId: "tpl-1", eventType: "review" }, kindLabel: "Plantilla de inspección (revisión)", eventLabel: "al revisar y cerrar una inspección", name: "Extintores", code: "INS-014" })
+    mocks.overview.mockResolvedValue({
+      ok: true,
+      data: overview({ links: [link({ linkId: "l-a", instrument: execute }), link({ linkId: "l-b", instrument: review })] }),
+    })
+    renderPanel()
+    expect(await screen.findByText("Acredita al declarar ejecutada una inspección")).toBeInTheDocument()
+    expect(screen.getByText("Acredita al revisar y cerrar una inspección")).toBeInTheDocument()
+  })
+
+  it("la pista de habilitación que termina en punto no deja «.:» en el aviso", async () => {
+    const draft = instrument({ status: "draft", statusLabel: "Borrador", enablementHint: "Aprueba la plantilla." })
+    mocks.search.mockResolvedValue({ ok: true, data: { items: [draft], page: 1, hasMore: false } })
+    mocks.overview.mockResolvedValue({ ok: true, data: pendingOverview({ activityId: "act-1" }) })
+    renderPanel()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Vincular curso" }))
+    fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))
+    const note = await screen.findByText(/el vínculo queda reservado y la actividad figura como pendiente de habilitación/)
+    expect(note.textContent).toContain("Aprueba la plantilla: el vínculo queda reservado")
+    expect(note.textContent).not.toContain(".:")
+  })
+
+  it("el «Cerrar» del panel de vincular tiene blanco táctil de 44 px", async () => {
+    mocks.overview.mockResolvedValue({ ok: true, data: pendingOverview({ activityId: "act-1" }) })
+    renderPanel()
+    fireEvent.click(await screen.findByRole("button", { name: "Vincular curso" }))
+    const sheet = await screen.findByRole("dialog", { name: "Vincular curso" })
+    expect(within(sheet).getByRole("button", { name: "Cerrar" }).className).toContain("pointer-coarse:min-h-11")
+  })
+})

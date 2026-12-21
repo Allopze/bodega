@@ -611,6 +611,54 @@ describe("«Ver cálculo»: explicaciones claras", () => {
     expect(reasons.some((reason) => /otro módulo/.test(reason ?? ""))).toBe(false)
   })
 
+  it("registros que cuentan pero nada planificado en el período: el titular no dice «0 de 0», dice los registros", async () => {
+    await seedProgram({ coverage: false, quantity: true })
+    const course = await newCourse()
+    await linkCourse(course.id, A_QTY, CAT_QTY)
+    // La planificación de la actividad es de junio; las sesiones son de marzo y se evalúa hasta marzo.
+    await addSession(course.id, ids(1, 2), "2026-03-10")
+    await addSession(course.id, ids(3, 4), "2026-03-11")
+    await addSession(course.id, ids(5, 6), "2026-03-12")
+    const single = await explainPdtpActivityCalculation({ activityId: A_QTY, worksiteId: WS, month: 3 }, access())
+    expect(single.records.filter((record) => record.status === "accepted")).toHaveLength(3)
+    expect(single).toMatchObject({ numerator: 0, denominator: null, realPercent: null, emptyReason: null })
+    expect(single.summary).toBe("3 registros cuentan · Sin ejecuciones planificadas en el período")
+    // En varias faenas (una sin registros) dice lo mismo, no «0 de 0 en 2 faenas».
+    const many = await explainPdtpActivityCalculation({ activityId: A_QTY, month: 3 }, access())
+    expect(many).toMatchObject({ worksiteId: null, denominator: null, emptyReason: null })
+    expect(many.summary).toBe("3 registros cuentan · Sin ejecuciones planificadas en el período")
+    // Un solo registro, en singular; y los que no cuentan también se dicen.
+    await inMemoryDb.update(schema.pdtpExecutions).set({ status: "draft" })
+      .where(and(eq(schema.pdtpExecutions.activityId, A_QTY), like(schema.pdtpExecutions.sourceId, "sesion:%")))
+    const none = await explainPdtpActivityCalculation({ activityId: A_QTY, worksiteId: WS, month: 3 }, access())
+    expect(none.summary).toBe("3 registros sin contar · Sin ejecuciones planificadas en el período")
+    expect(none.emptyReason).toBeNull()
+  })
+
+  it("sin registros ni planificación, el titular dice qué falta y no «0 de 0»; con plazo sin casos, lo equivalente", async () => {
+    await seedProgram({ coverage: false, quantity: true })
+    const empty = await explainPdtpActivityCalculation({ activityId: A_QTY, worksiteId: WS, month: 3 }, access())
+    expect(empty).toMatchObject({ denominator: null, emptyReason: "no_cases" })
+    expect(empty.summary).toBe("Sin ejecuciones planificadas en el período")
+
+    const now = nowIso()
+    const A_PLAZO = `${PROGRAM}-plazo`
+    await inMemoryDb.insert(schema.pdtpActivities).values({
+      id: A_PLAZO, programId: PROGRAM, n: 13, activity: "Cerrar a tiempo las investigaciones", program: "Prevención PDTP",
+      responsibleSlugs: ["prevencionista"], responsibleDisplay: "Prevencionista", scheduleMode: "scheduled", scheduleClassificationStatus: "confirmed",
+      indicatorMode: "closed_on_time", evidenceRequirement: "Registro verificable", sourceSheetRow: 13, createdAt: now, updatedAt: now,
+    })
+    const noCases = await explainPdtpActivityCalculation({ activityId: A_PLAZO, worksiteId: WS, month: 6 }, access())
+    expect(noCases.summary).toBe("Sin casos con plazo en el período")
+    await inMemoryDb.insert(schema.pdtpExecutions).values({
+      id: "exec-tc-plazo", activityId: A_PLAZO, worksiteId: WS, year: YEAR, month: 5, week: 2, executedQuantity: 1, status: "approved", origin: "manual",
+      executedByUserId: USER_ID, createdAt: now, updatedAt: now,
+    })
+    const withRecord = await explainPdtpActivityCalculation({ activityId: A_PLAZO, worksiteId: WS, month: 6 }, access())
+    expect(withRecord).toMatchObject({ denominator: null, emptyReason: null })
+    expect(withRecord.summary).toBe("1 registro cuenta · Sin casos con plazo en el período")
+  })
+
   it("los demás modos también dicen que el programa no está activo cuando no hay registros", async () => {
     await seedProgram({ coverage: false, quantity: true })
     await inMemoryDb.update(schema.pdtpPrograms).set({ status: "draft" }).where(eq(schema.pdtpPrograms.id, PROGRAM))

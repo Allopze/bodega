@@ -15,11 +15,14 @@ import { instrumentStatusVariant, instrumentWorksitesText } from "./labels"
 export function PdtpInstrumentCard({
   instrument,
   showLinkCount = true,
+  showEvent = false,
   children,
   className,
 }: {
   instrument: PdtpInstrumentSummary
   showLinkCount?: boolean
+  /** Dice cuándo acredita («Acredita al revisar y cerrar una inspección»): una plantilla se vincula por ejecutar o por revisar. */
+  showEvent?: boolean
   children?: React.ReactNode
   className?: string
 }) {
@@ -48,6 +51,9 @@ export function PdtpInstrumentCard({
             <span>{countOf(instrument.activeLinkCount, "vínculo vigente", "vínculos vigentes")}</span>
           )}
         </p>
+        {showEvent && instrument.eventLabel && (
+          <p className="mt-1 text-xs text-[var(--color-text-muted)]">Acredita {instrument.eventLabel}</p>
+        )}
         {instrument.status !== "usable" && instrument.enablementHint && (
           <p className="mt-1 text-xs text-[var(--color-warning-ink)]">{instrument.enablementHint}</p>
         )}

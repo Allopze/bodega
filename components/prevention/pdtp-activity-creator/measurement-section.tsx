@@ -107,7 +107,7 @@ export function MeasurementSection({
                 step="any"
                 value={value.targetPercent}
                 onChange={(event) => onChange({ targetPercent: event.target.value })}
-                aria-invalid={Boolean(errors.target) || undefined}
+                error={Boolean(errors.target)}
               />
             </Field>
           </div>

@@ -11,13 +11,13 @@ import { Field } from "@/components/ui/field"
 import {
   Sheet,
   SheetBody,
-  SheetCloseButton,
   SheetContent,
   SheetDescription,
   SheetFooter,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { PanelCloseButton } from "./panel-close-button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { addDaysToPlainDate, countOf, formatDate, pluralize } from "@/lib/utils"
@@ -77,7 +77,7 @@ export function PdtpReconciliationSheet(props: PdtpReconciliationSheetProps) {
             <SheetTitle>Registros anteriores</SheetTitle>
             <SheetDescription>{props.targetLabel}</SheetDescription>
           </div>
-          <SheetCloseButton />
+          <PanelCloseButton />
         </SheetHeader>
         {props.open && <ReconciliationBody {...props} />}
       </SheetContent>

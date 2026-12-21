@@ -274,3 +274,51 @@ describe("ProgramaPreventivoSection — vincular: faena", () => {
     expect(screen.getByRole("button", { name: "Vincular" })).toBeDisabled()
   })
 })
+
+describe("ProgramaPreventivoSection — instrumento de una sola faena (plan de emergencia)", () => {
+  async function openWithOwnWorksite(ownWorksite: unknown, extra: Record<string, unknown> = {}) {
+    mocks.links.mockResolvedValue(data({ links: [], ownWorksite, ...extra }))
+    mocks.activities.mockResolvedValue({ ok: true, data: { items: [candidate({ worksites: null })], page: 1, hasMore: false } })
+    renderSection()
+    fireEvent.click(await screen.findByRole("button", { name: /Vincular actividad/ }))
+    fireEvent.click(await screen.findByRole("radio", { name: /Capacitar a conductores/ }))
+  }
+
+  it("abre fijado a la faena del plan: no ofrece «Todas las faenas» ni otras, y dice por qué", async () => {
+    await openWithOwnWorksite({ id: "w-9", name: "Cholguan" })
+    const group = await screen.findByRole("group", { name: "Faena" })
+    expect(within(group).getByText("Cholguan", { selector: "p" })).toBeInTheDocument()
+    expect(within(group).getByText(/Este instrumento pertenece a una sola faena \(Cholguan\): sólo puede vincularse a esa faena\./)).toBeInTheDocument()
+    expect(screen.queryByRole("combobox", { name: /Faena/ })).toBeNull()
+    // (El «Todas las faenas» del filtro del selector de actividades es otra cosa: aquí no hay opción de alcance.)
+    expect(within(group).queryByText(/Todas las faenas/)).toBeNull()
+    expect(screen.getByText(/Se imputará a N°1 Capacitar a conductores \(2026 · v1\), en la faena Cholguan/)).toBeInTheDocument()
+  })
+
+  it("vincula en esa faena y el aviso nombra la faena real", async () => {
+    mocks.link.mockResolvedValue({ ok: true, data: { linkId: "link-5", changed: true, fingerprint: "l1-z" } })
+    await openWithOwnWorksite({ id: "w-9", name: "Cholguan" })
+    fireEvent.click(await screen.findByRole("button", { name: "Vincular" }))
+    await waitFor(() => expect(mocks.link).toHaveBeenCalledWith(expect.objectContaining({ worksiteId: "w-9" })))
+    await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("Vinculado en Cholguan: Inducción de seguridad (CUR-001)."))
+  })
+
+  it("también entiende la forma `{ worksiteId, worksiteName }` del payload", async () => {
+    await openWithOwnWorksite({ worksiteId: "w-9", worksiteName: "Cholguan" })
+    expect(await screen.findByRole("group", { name: "Faena" })).toHaveTextContent("Cholguan")
+  })
+
+  it("sin `ownWorksite` el formulario sigue como siempre", async () => {
+    await openWithOwnWorksite(undefined)
+    expect(await screen.findByRole("combobox", { name: /Faena/ })).toHaveTextContent("Todas las faenas")
+    expect(screen.queryByRole("group", { name: "Faena" })).toBeNull()
+  })
+
+  it("el aviso de habilitación no deja «.:» cuando la pista termina en punto (V2)", async () => {
+    const draft = instrument({ status: "draft", statusLabel: "Borrador", enablementHint: "Aprueba el plan de emergencia." })
+    await openWithOwnWorksite({ id: "w-9", name: "Cholguan" }, { links: [link({ linkId: "l-9", activityId: "act-9", activityN: 9, instrument: draft })] })
+    const note = await screen.findByText(/el vínculo queda reservado y la actividad figura como pendiente de habilitación/)
+    expect(note.textContent).toContain("Aprueba el plan de emergencia: el vínculo queda reservado")
+    expect(note.textContent).not.toContain(".:")
+  })
+})

@@ -267,7 +267,7 @@ function ActivityList({ programId, activities }: { programId: string; activities
         href={linkCenterLink(programId, activity.activityId).href}
         replace
         scroll={false}
-        className="text-[var(--color-primary-ink)] hover:underline"
+        className="text-[var(--color-primary-ink)] hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center pointer-coarse:gap-1"
       >
         <span className="font-mono text-xs tabular-nums">N°{activity.n}</span> {activity.title}
       </Link>
@@ -282,7 +282,7 @@ function ActivityList({ programId, activities }: { programId: string; activities
       <ul className="space-y-0.5">{visible.map(item)}</ul>
       {hidden.length > 0 && (
         <details className="mt-1">
-          <summary className="cursor-pointer select-none text-xs text-[var(--color-primary-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
+          <summary className="inline-flex cursor-pointer select-none items-center text-xs text-[var(--color-primary-ink)] pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
             y {hidden.length} más
           </summary>
           <ul className="mt-1 space-y-0.5">{hidden.map(item)}</ul>

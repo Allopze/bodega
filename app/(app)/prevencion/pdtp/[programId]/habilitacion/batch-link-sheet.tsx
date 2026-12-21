@@ -12,13 +12,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   Sheet,
   SheetBody,
-  SheetCloseButton,
   SheetContent,
   SheetDescription,
   SheetFooter,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { PanelCloseButton } from "@/components/prevention/pdtp-links/panel-close-button"
 import { Textarea } from "@/components/ui/textarea"
 import { countOf, pluralize } from "@/lib/utils"
 import { isValidReason, REASON_MAX_LENGTH, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
@@ -72,6 +72,8 @@ export function BatchLinkSheet({
   connector,
   programWorksites,
   canLinkAllWorksites = true,
+  existingFor,
+  onStale,
   onDone,
 }: {
   open: boolean
@@ -81,6 +83,14 @@ export function BatchLinkSheet({
   programWorksites: Array<{ id: string; name: string }>
   /** `false` = no se ofrece «Todas las faenas» y se exige elegir una. Por defecto, sí. */
   canLinkAllWorksites?: boolean
+  /**
+   * Los instrumentos que una actividad tiene vinculados AHORA (los datos vivos de la lista, no los
+   * de cuando se abrió el lote). La vista previa los dice en las filas «listas»: sumar un segundo
+   * instrumento es válido, pero la persona tiene que saber que ya había otro.
+   */
+  existingFor?: (activityId: string) => string[]
+  /** Se llama cuando la confirmación no guardó nada porque algo cambió: la lista se recarga. */
+  onStale?: () => void
   /** Se llama cuando el lote se aplicó: la página recarga sus datos y limpia la selección. */
   onDone: () => void
 }) {
@@ -94,7 +104,7 @@ export function BatchLinkSheet({
               {countOf(activities.length, "actividad", "actividades")} de {connector.label}. Un mismo {connector.kinds.length === 1 ? lowerKind(connector.kinds[0]!.label) : "instrumento"} para todas.
             </SheetDescription>
           </div>
-          <SheetCloseButton />
+          <PanelCloseButton />
         </SheetHeader>
         {open && (
           <BatchForm
@@ -103,6 +113,8 @@ export function BatchLinkSheet({
             connector={connector}
             programWorksites={programWorksites}
             canLinkAllWorksites={canLinkAllWorksites}
+            existingFor={existingFor}
+            onStale={onStale}
             onDone={onDone}
           />
         )}
@@ -117,6 +129,8 @@ function BatchForm({
   connector,
   programWorksites,
   canLinkAllWorksites,
+  existingFor,
+  onStale,
   onDone,
 }: {
   onOpenChange: (open: boolean) => void
@@ -124,6 +138,8 @@ function BatchForm({
   connector: CenterConnector
   programWorksites: Array<{ id: string; name: string }>
   canLinkAllWorksites: boolean
+  existingFor?: (activityId: string) => string[]
+  onStale?: () => void
   onDone: () => void
 }) {
   const [stage, setStage] = React.useState<Stage>("elegir")
@@ -183,7 +199,10 @@ function BatchForm({
       (outcome) => {
         setResult(outcome)
         setStage("resultado")
+        // Si no se guardó nada es porque otra persona cambió algo: se recarga la lista para que la
+        // nueva vista previa se lea contra lo que hay ahora.
         if (outcome.ok) onDone()
+        else onStale?.()
       },
     )
   }
@@ -254,7 +273,7 @@ function BatchForm({
               )}
               .
             </p>
-            <PreviewList rows={[...blocked, ...ready]} labelOf={labelOf} />
+            <PreviewList rows={[...blocked, ...ready]} labelOf={labelOf} existingFor={existingFor} />
             {ready.length > 0 && (
               <Field label="Motivo" htmlFor={reasonId} required hint={`Queda en el historial de cada vínculo. Mínimo ${REASON_MIN_LENGTH} caracteres.`}>
                 <Textarea
@@ -299,7 +318,7 @@ function BatchForm({
                 <p role="alert" className="text-sm text-[var(--color-danger-ink)]">
                   No se guardó nada. Algo cambió entre la vista previa y la confirmación: revisa las filas marcadas y vuelve a intentar.
                 </p>
-                <PreviewList rows={result.rows} labelOf={labelOf} />
+                <PreviewList rows={result.rows} labelOf={labelOf} existingFor={existingFor} />
               </>
             )}
           </>
@@ -339,16 +358,30 @@ function BatchForm({
   )
 }
 
-function PreviewList({ rows, labelOf }: { rows: PdtpLinkBatchPreviewRow[]; labelOf: Map<string, string> }) {
+function PreviewList({
+  rows,
+  labelOf,
+  existingFor,
+}: {
+  rows: PdtpLinkBatchPreviewRow[]
+  labelOf: Map<string, string>
+  existingFor?: (activityId: string) => string[]
+}) {
   return (
     <ul className="divide-y divide-[var(--color-border)] rounded-[var(--radius-lg)] border border-[var(--color-border)]">
       {rows.map((row) => {
         const meta = STATUS_META[row.status]
+        const existing = row.status === "ready" ? existingFor?.(row.activityId) ?? [] : []
         return (
           <li key={row.activityId} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 px-3 py-2.5">
             <div className="min-w-0 flex-1">
               <p className="text-sm text-[var(--color-text)]">{row.activityLabel ?? labelOf.get(row.activityId) ?? "Actividad"}</p>
               {row.message && <p className="text-xs text-[var(--color-text-muted)]">{row.message}</p>}
+              {existing.length > 0 && (
+                <p className="text-xs text-[var(--color-warning-ink)]">
+                  Ya tiene vinculado: {existing.join(", ")}. Este se sumará al que hay.
+                </p>
+              )}
             </div>
             <MetaBadge meta={meta} size="sm" dot />
           </li>
