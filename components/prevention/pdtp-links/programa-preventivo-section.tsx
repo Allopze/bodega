@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
-import { ArrowsLeftRight, Eye, LinkBreak, Plus } from "@phosphor-icons/react"
+import { ArrowsLeftRight, ClockCounterClockwise, Eye, LinkBreak, Plus } from "@phosphor-icons/react"
 import { getPdtpInstrumentLinksAction } from "@/app/(app)/prevencion/pdtp/actions/instrument-links"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
@@ -16,6 +16,7 @@ import type {
   PdtpActivityLinkSummary,
   PdtpCatalogBindingSummary,
   PdtpInstrumentRef,
+  PdtpInstrumentSummary,
 } from "@/lib/services/pdtp/instrument-links-contract"
 import { PdtpLinkStateBadge } from "./link-state-badge"
 import {
@@ -27,11 +28,15 @@ import {
   worksiteScopeLabel,
 } from "./labels"
 import { PdtpLinkActivitySheet, PdtpReplaceDialog, PdtpUnlinkConfirm } from "./link-dialogs"
+import { PdtpReconciliationSheet } from "./reconciliation-sheet"
 import { useActionData } from "./use-action-data"
 
 type InstrumentLinksData = {
   links: PdtpActivityLinkSummary[]
   catalogBindings: PdtpCatalogBindingSummary[]
+  /** El instrumento mismo, aunque todavía no tenga vínculos (estado, qué
+   *  falta para habilitarlo, cuándo aporta). */
+  instrument?: PdtpInstrumentSummary | null
   canManage: boolean
   manageHint: string | null
 }
@@ -77,6 +82,7 @@ export function ProgramaPreventivoSection({ instrument, instrumentLabel, kindLab
   const [linkOpen, setLinkOpen] = React.useState(false)
   const [unlinking, setUnlinking] = React.useState<PdtpActivityLinkSummary | null>(null)
   const [replacing, setReplacing] = React.useState<PdtpActivityLinkSummary | null>(null)
+  const [reconciling, setReconciling] = React.useState<PdtpActivityLinkSummary | null>(null)
 
   const data = state.data
   const links = React.useMemo(() => [...(data?.links ?? [])].sort(byProgramThenNumber), [data?.links])
@@ -164,6 +170,13 @@ export function ProgramaPreventivoSection({ instrument, instrumentLabel, kindLab
                       label={`vínculo con la actividad N°${link.activityN}`}
                       actions={[
                         { label: "Ver actividad", icon: <Eye size={15} />, onSelect: () => viewActivity(link) },
+                        {
+                          // Verlo lo puede cualquiera que vea el vínculo; contarlos lo decide el servidor.
+                          label: "Revisar registros anteriores",
+                          icon: <ClockCounterClockwise size={15} />,
+                          hidden: link.validUntil !== null,
+                          onSelect: () => setReconciling(link),
+                        },
                         { label: "Cambiar", icon: <ArrowsLeftRight size={15} />, hidden: !canManage, onSelect: () => setReplacing(link) },
                         { label: "Desvincular", icon: <LinkBreak size={15} />, tone: "danger", hidden: !canManage, onSelect: () => setUnlinking(link) },
                       ]}
@@ -229,6 +242,16 @@ export function ProgramaPreventivoSection({ instrument, instrumentLabel, kindLab
           targetLabel={`${instrumentLabel} de la actividad N°${unlinking.activityN}`}
           onDone={state.reload}
           onRefresh={state.reload}
+        />
+      )}
+
+      {reconciling && (
+        <PdtpReconciliationSheet
+          open
+          onOpenChange={(open) => { if (!open) setReconciling(null) }}
+          linkId={reconciling.linkId}
+          targetLabel={`${instrumentLabel} en N°${reconciling.activityN} ${reconciling.activityTitle}`}
+          onApplied={state.reload}
         />
       )}
 

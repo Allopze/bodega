@@ -10,6 +10,7 @@
  */
 
 import { formatDate } from "@/lib/utils"
+import type { PdtpReconciliationStatus } from "@/lib/services/pdtp/link-reconciliation"
 import type {
   PdtpInstrumentKind,
   PdtpInstrumentStatus,
@@ -107,4 +108,35 @@ export function linkImputationText(input: {
   const where = input.worksiteName ? `la faena ${input.worksiteName}` : "todas las faenas del programa"
   const when = input.eventLabel ? ` Acreditará la actividad ${input.eventLabel}.` : ""
   return `Se imputará a ${input.activityLabel}, en ${where}.${when}`
+}
+
+/**
+ * Los rótulos de la reconciliación, copiados de `link-reconciliation.ts`: ese módulo es de
+ * servidor (importa la base de datos) y un componente cliente sólo puede importarle tipos. El
+ * `Record` completo hace que un estado nuevo en el servicio no compile sin su rótulo aquí.
+ */
+export const RECONCILIATION_STATUS_LABELS: Record<PdtpReconciliationStatus, string> = {
+  eligible: "Se puede contar",
+  closed_period: "Período cerrado",
+  already_counted: "Ya cuenta",
+  other_version: "Otra versión del programa",
+  out_of_scope: "Fuera de tu alcance",
+}
+
+/** De lo que se puede hacer algo a lo que sólo se informa. */
+export const RECONCILIATION_STATUS_ORDER: readonly PdtpReconciliationStatus[] = [
+  "eligible",
+  "already_counted",
+  "closed_period",
+  "other_version",
+  "out_of_scope",
+]
+
+/** Qué significa cada estado, en una frase: el rótulo solo no dice por qué no se cuenta. */
+export const RECONCILIATION_STATUS_HINTS: Record<PdtpReconciliationStatus, string> = {
+  eligible: "Pasó dentro de la vigencia del vínculo y todavía no cuenta para esta actividad.",
+  closed_period: "Su mes ya tiene informe cerrado: nunca se modifica.",
+  already_counted: "La actividad ya tiene este registro.",
+  other_version: "Pertenece a otra versión del programa; lo cuenta el vínculo de esa versión.",
+  out_of_scope: "Está en una faena fuera de tu alcance; sólo se cuenta, sin mostrar más.",
 }

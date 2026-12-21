@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   activities: vi.fn(),
   instruments: vi.fn(),
   push: vi.fn(),
+  reconcilePreview: vi.fn(),
   toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() },
 }))
 
@@ -25,9 +26,13 @@ vi.mock("@/app/(app)/prevencion/pdtp/actions/instrument-links", () => ({
   searchPdtpInstrumentsAction: (...args: unknown[]) => mocks.instruments(...args),
 }))
 vi.mock("@/lib/toast", () => ({ toast: mocks.toast }))
+vi.mock("@/app/(app)/prevencion/pdtp/actions/link-reconciliation", () => ({
+  previewPdtpLinkReconciliationAction: (...args: unknown[]) => mocks.reconcilePreview(...args),
+  applyPdtpLinkReconciliationAction: vi.fn(),
+}))
 
 import { ProgramaPreventivoSection } from "./programa-preventivo-section"
-import { candidate, instrument, link } from "./test-fixtures"
+import { candidate, instrument, link, reconciliationPreview } from "./test-fixtures"
 
 const REF = instrument().ref
 
@@ -134,6 +139,29 @@ describe("ProgramaPreventivoSection", () => {
     }))
     await waitFor(() => expect(mocks.links.mock.calls.length).toBeGreaterThanOrEqual(2))
     expect(mocks.toast.success).toHaveBeenCalled()
+  })
+
+  it("«Revisar registros anteriores» abre la hoja del vínculo desde el submódulo", async () => {
+    mocks.links.mockResolvedValue(data({ canManage: false, manageHint: "Pídeselo a Jefatura de Prevención." }))
+    mocks.reconcilePreview.mockResolvedValue({ ok: true, data: reconciliationPreview() })
+    renderSection()
+    await screen.findByText("Capacitar a conductores")
+
+    openRowMenu("Acciones de vínculo con la actividad N°1")
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Revisar registros anteriores" }))
+
+    const dialog = await screen.findByRole("dialog", { name: "Registros anteriores" })
+    expect(within(dialog).getByText("Inducción de seguridad (CUR-001) en N°1 Capacitar a conductores")).toBeInTheDocument()
+    expect(mocks.reconcilePreview).toHaveBeenCalledWith("link-1")
+  })
+
+  it("un vínculo cerrado no ofrece revisar registros anteriores", async () => {
+    mocks.links.mockResolvedValue(data({ links: [link({ validUntil: "2026-05-01" })] }))
+    renderSection()
+    await screen.findByText("Capacitar a conductores")
+    openRowMenu("Acciones de vínculo con la actividad N°1")
+    expect(await screen.findByRole("menuitem", { name: "Ver actividad" })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: "Revisar registros anteriores" })).toBeNull()
   })
 
   it("«Ver actividad» abre el Centro de vinculaciones sobre esa actividad", async () => {

@@ -63,6 +63,8 @@ type PdtpBuilderTabsProps = {
   objectives: PdtpObjective[]
   userId: string
   canDelete: boolean
+  /** `admin:pdtp_catalog`: puede escribir una actividad nueva del catálogo al planificar. */
+  canCreateCatalogActivity?: boolean
   responsibleCatalog: Array<{ slug: string; displayName: string }>
   catalogActivities: Array<PdtpActivityPickerOption & { executionGuidance: string; currentRevision: number }>
   visibleWorksites: Array<{ id: string; name: string; code: string }>
@@ -118,6 +120,7 @@ export function PdtpBuilderTabs({
   objectives,
   userId,
   canDelete,
+  canCreateCatalogActivity = false,
   responsibleCatalog,
   catalogActivities,
   visibleWorksites,
@@ -222,6 +225,7 @@ export function PdtpBuilderTabs({
           capabilities={capabilities}
           populationHints={populationHints}
           initialCatalogActivityId={initialCatalogActivityId}
+          canCreateCatalogActivity={canCreateCatalogActivity}
         />
         <section>
           <h3 className="mb-2 text-h3 text-[var(--color-text)]">Actividades guardadas ({activities.length})</h3>

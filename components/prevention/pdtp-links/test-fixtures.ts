@@ -4,6 +4,10 @@
  * prueba cambie lo que le importa.
  */
 
+import type {
+  PdtpLinkReconciliationPreview,
+  PdtpReconciliationCounts,
+} from "@/lib/services/pdtp/link-reconciliation"
 import {
   pdtpLinkSetFingerprint,
   type PdtpActivityCandidate,
@@ -131,6 +135,46 @@ export function candidate(over: Partial<PdtpActivityCandidate> = {}): PdtpActivi
     alreadyLinked: false,
     worksites: null,
     fingerprint: "l0-811c9dc5",
+    ...over,
+  }
+}
+
+export function reconciliationCounts(over: Partial<PdtpReconciliationCounts> = {}): PdtpReconciliationCounts {
+  return { eligible: 0, closed_period: 0, already_counted: 0, other_version: 0, out_of_scope: 0, ...over }
+}
+
+/** La vista previa de «Registros anteriores»: 3 se pueden contar, 2 ya cuentan, 1 está en un mes cerrado. */
+export function reconciliationPreview(over: Partial<PdtpLinkReconciliationPreview> = {}): PdtpLinkReconciliationPreview {
+  return {
+    linkId: "link-1",
+    programId: "prog-1",
+    activityId: "act-1",
+    activityLabel: "N°1 Capacitar a conductores",
+    instrumentLabel: "Inducción de seguridad",
+    worksiteId: null,
+    worksiteName: null,
+    range: { from: "2026-03-01", to: null },
+    ledger: {
+      counts: reconciliationCounts({ eligible: 2, already_counted: 2, closed_period: 1 }),
+      eligibleEventIds: ["ev-1", "ev-2"],
+      sample: [
+        { kind: "ledger", key: "ev-1", occurredOn: "2026-03-12", worksiteName: "Faena Norte", origin: "Sesión de capacitación", status: "eligible" },
+        { kind: "ledger", key: "ev-2", occurredOn: "2026-03-20", worksiteName: "Faena Sur", origin: "Sesión de capacitación", status: "eligible" },
+        { kind: "ledger", key: "ev-3", occurredOn: "2026-02-10", worksiteName: "Faena Norte", origin: "Sesión de capacitación", status: "closed_period" },
+      ],
+    },
+    native: {
+      available: true,
+      counts: reconciliationCounts({ eligible: 1, out_of_scope: 4 }),
+      eligibleFactKeys: ["fact-1"],
+      sample: [
+        { kind: "native", key: "fact-1", occurredOn: "2026-03-25", worksiteName: "Faena Norte", origin: "Inspección INS-0042", status: "eligible" },
+      ],
+    },
+    eligibleTotal: 3,
+    truncated: false,
+    canApply: true,
+    denial: null,
     ...over,
   }
 }

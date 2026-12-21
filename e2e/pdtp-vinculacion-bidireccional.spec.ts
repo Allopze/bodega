@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test"
-import { login } from "./helpers"
+import postgres from "postgres"
+import { login, setPdtpResponsable } from "./helpers"
 
 /**
  * E2E: vinculación bidireccional entre actividades del PDTP e instrumentos.
@@ -26,6 +27,13 @@ const PROGRAM_ID = "pdtp-draft-e2e"
 const EDITOR = `/prevencion/pdtp/${PROGRAM_ID}/editar`
 const CENTRO = `/prevencion/pdtp/${PROGRAM_ID}/habilitacion?pestana=actividades`
 const CURSOS = "/prevencion/capacitacion?vista=cursos"
+const RESPONSIBLE_SLUG = "pdtp-resp-vinculacion-e2e"
+
+function openDb() {
+  const databaseUrl = process.env.E2E_DATABASE_URL ?? process.env.DATABASE_URL
+  if (!databaseUrl) throw new Error("E2E_DATABASE_URL es requerido")
+  return postgres(databaseUrl, { max: 1 })
+}
 
 async function elegirEnSelect(page: Page, nombre: string | RegExp, opcion: string | RegExp) {
   await page.getByRole("combobox", { name: nombre }).click()
@@ -40,6 +48,7 @@ async function actividadNuevaDeCapacitacion(page: Page, input: { code: string; t
   await page.getByLabel("Título", { exact: true }).fill(input.title)
   await page.getByLabel("Descripción", { exact: true }).fill(input.description)
   await page.getByLabel("Guía de ejecución").fill("Curso teórico-práctico con evaluación al cierre.")
+  await setPdtpResponsable(page)
   await elegirEnSelect(page, "Submódulo", "Capacitación")
   const acredita = page.getByRole("region", { name: "¿Cómo se acredita?" })
   await expect(acredita).toBeVisible()
@@ -69,6 +78,21 @@ async function crearCurso(page: Page, nombre: string) {
 }
 
 test.describe("PDTP — vinculación bidireccional con Capacitación", () => {
+  // El fixture no trae catálogo de responsables y el servidor exige uno real:
+  // el mismo arreglo que `pdtp-asignacion-nominal.spec.ts`.
+  test.beforeAll(async () => {
+    const sql = openDb()
+    try {
+      await sql`
+        insert into pdtp_responsible_catalog (slug, display_name, role_name, kind, is_active)
+        values (${RESPONSIBLE_SLUG}, 'Prevencionista E2E vinculación', 'administrador', 'rbac_role', true)
+        on conflict (slug) do nothing
+      `
+    } finally {
+      await sql.end()
+    }
+  })
+
   test.beforeEach(async ({ page }) => {
     await login(page)
   })

@@ -146,8 +146,13 @@ export function PdtpActivityCreator({
   const defaultYear = programYear ?? selectedProgram?.year ?? codeYear()
   const defaultStartDate = programPeriodStart ?? selectedProgram?.periodStart ?? `${defaultYear}-01-01`
   const defaultEndDate = programPeriodEnd ?? selectedProgram?.periodEnd ?? `${defaultYear}-12-31`
-  const allowNewCatalogActivity = mode === "admin_create_and_add" && canCreateCatalogActivity
-  const initialSourceKind: Draft["sourceKind"] = allowNewCatalogActivity ? "new" : "catalog"
+  // Una identidad de catálogo nueva se crea con los permisos actuales
+  // (`admin:pdtp_catalog`, que el servidor vuelve a exigir): desde Administración
+  // o al planificar en el editor del programa, escribiendo la actividad libre.
+  const allowNewCatalogActivity = (mode === "admin_create_and_add" || mode === "annual_add") && canCreateCatalogActivity
+  // En Administración se parte escribiendo una actividad nueva; al planificar
+  // el programa, reutilizando el catálogo (se puede cambiar a «Crear nueva»).
+  const initialSourceKind: Draft["sourceKind"] = mode === "admin_create_and_add" && allowNewCatalogActivity ? "new" : "catalog"
   const [draft, setDraft] = React.useState<Draft>(() => ({
     ...draftFromInitial(initialActivity, {
       responsibleSlug: defaultResponsibleSlug,
@@ -536,7 +541,7 @@ export function PdtpActivityCreator({
     }, () => {
       try { window.localStorage.removeItem(storageKey) } catch { /* almacenamiento opcional */ }
       if (!editing) {
-        setDraft({ ...EMPTY_DRAFT, sourceKind: allowNewCatalogActivity ? "new" : "catalog", responsibleSlug: defaultResponsibleSlug, startDate: defaultStartDate, endDate: defaultEndDate })
+        setDraft({ ...EMPTY_DRAFT, sourceKind: initialSourceKind, responsibleSlug: defaultResponsibleSlug, startDate: defaultStartDate, endDate: defaultEndDate })
       }
       setAttempted(false)
       setAccreditationNotices([])

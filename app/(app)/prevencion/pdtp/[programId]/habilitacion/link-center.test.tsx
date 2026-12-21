@@ -45,6 +45,10 @@ vi.mock("@/app/(app)/prevencion/pdtp/actions/calculation", () => ({
 vi.mock("@/app/(app)/prevencion/inspecciones/actions", () => ({ remindTemplateApprovalAction: vi.fn() }))
 vi.mock("@/app/(app)/prevencion/emergencias/actions", () => ({ remindEmergencyPlanApprovalAction: vi.fn() }))
 vi.mock("@/lib/toast", () => ({ toast: mocks.toast }))
+vi.mock("@/app/(app)/prevencion/pdtp/actions/link-reconciliation", () => ({
+  previewPdtpLinkReconciliationAction: vi.fn(),
+  applyPdtpLinkReconciliationAction: vi.fn(),
+}))
 
 import { COURSE_KIND, TEMPLATE_KINDS, instrument, link, overview, pendingOverview } from "@/components/prevention/pdtp-links/test-fixtures"
 import type { PdtpActivityLinkOverview } from "@/lib/services/pdtp/instrument-links-contract"
@@ -462,7 +466,9 @@ describe("«Vincular en lote»", () => {
       ok: true,
       data: [{ activityId: "act-2", instrument: instrument().ref, worksiteId: null, status: "ready", message: "Se vinculará.", fingerprint: "fp-2", activityLabel: "N°2 Reforzar charlas de seguridad", instrumentLabel: "CUR-001" }],
     })
-    mocks.apply.mockReturnValue(new Promise(() => {}))
+    // Una acción que nunca termina dejaría entrelazada la transición de los tests siguientes (React 19): se resuelve al final.
+    let finish: (value: unknown) => void = () => {}
+    mocks.apply.mockReturnValue(new Promise((resolve) => { finish = resolve }))
     renderCenter()
     fireEvent.click(picked("Elegir N°2 Reforzar charlas de seguridad"))
     fireEvent.click(screen.getByRole("button", { name: "Vincular en lote" }))
@@ -477,6 +483,8 @@ describe("«Vincular en lote»", () => {
     fireEvent.click(confirm)
     await waitFor(() => expect(confirm).toBeDisabled())
     expect(mocks.apply).toHaveBeenCalledTimes(1)
+    finish({ ok: true, data: { ok: true, applied: 1, unchanged: 0 } })
+    await screen.findByText(/quedó vinculada/)
   })
 })
 

@@ -3,7 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ArrowRight, ArrowsLeftRight, LinkBreak, Eye, Plus } from "@phosphor-icons/react"
+import { ArrowRight, ArrowsLeftRight, ClockCounterClockwise, LinkBreak, Eye, Plus } from "@phosphor-icons/react"
 import { getPdtpActivityLinkOverviewAction } from "@/app/(app)/prevencion/pdtp/actions/instrument-links"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -29,6 +29,7 @@ import {
   PdtpReplaceDialog,
   PdtpUnlinkConfirm,
 } from "./link-dialogs"
+import { PdtpReconciliationSheet } from "./reconciliation-sheet"
 import { useActionData } from "./use-action-data"
 
 type Props = {
@@ -71,6 +72,7 @@ export function PdtpActivityLinksPanel({
   const [linkWorksiteId, setLinkWorksiteId] = React.useState<string | null>(null)
   const [unlinking, setUnlinking] = React.useState<PdtpActivityLinkSummary | null>(null)
   const [replacing, setReplacing] = React.useState<PdtpActivityLinkSummary | null>(null)
+  const [reconciling, setReconciling] = React.useState<PdtpActivityLinkSummary | null>(null)
 
   const data = overview.data
   const canLink = canManage && connectorKey !== null && kinds.length > 0
@@ -201,6 +203,13 @@ export function PdtpActivityLinksPanel({
                         hidden: !link.instrument.href,
                         onSelect: () => { if (link.instrument.href) router.push(link.instrument.href) },
                       },
+                      {
+                        // Verlo lo puede cualquiera que vea el vínculo; contarlos lo decide el servidor.
+                        label: "Revisar registros anteriores",
+                        icon: <ClockCounterClockwise size={15} />,
+                        hidden: link.validUntil !== null,
+                        onSelect: () => setReconciling(link),
+                      },
                       { label: "Cambiar", icon: <ArrowsLeftRight size={15} />, hidden: !canLink, onSelect: () => setReplacing(link) },
                       { label: "Desvincular", icon: <LinkBreak size={15} />, tone: "danger", hidden: !canManage, onSelect: () => setUnlinking(link) },
                     ]}
@@ -268,6 +277,16 @@ export function PdtpActivityLinksPanel({
           expectedFingerprint={data.fingerprint}
           onDone={changed}
           onRefresh={overview.reload}
+        />
+      )}
+
+      {reconciling && (
+        <PdtpReconciliationSheet
+          open
+          onOpenChange={(open) => { if (!open) setReconciling(null) }}
+          linkId={reconciling.linkId}
+          targetLabel={`${reconciling.instrument.name} en ${activityLabel}`}
+          onApplied={changed}
         />
       )}
 

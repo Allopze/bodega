@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   replace: vi.fn(),
   search: vi.fn(),
   push: vi.fn(),
+  reconcilePreview: vi.fn(),
   toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() },
 }))
 
@@ -23,9 +24,13 @@ vi.mock("@/app/(app)/prevencion/pdtp/actions/instrument-links", () => ({
   searchPdtpInstrumentsAction: (...args: unknown[]) => mocks.search(...args),
 }))
 vi.mock("@/lib/toast", () => ({ toast: mocks.toast }))
+vi.mock("@/app/(app)/prevencion/pdtp/actions/link-reconciliation", () => ({
+  previewPdtpLinkReconciliationAction: (...args: unknown[]) => mocks.reconcilePreview(...args),
+  applyPdtpLinkReconciliationAction: vi.fn(),
+}))
 
 import { PdtpActivityLinksPanel } from "./activity-links-panel"
-import { COURSE_KIND, instrument, link, overview, pendingOverview } from "./test-fixtures"
+import { COURSE_KIND, instrument, link, overview, pendingOverview, reconciliationPreview } from "./test-fixtures"
 
 const WORKSITES = [{ id: "w-1", name: "Faena Norte" }, { id: "w-2", name: "Faena Sur" }]
 
@@ -132,7 +137,9 @@ describe("PdtpActivityLinksPanel", () => {
 
   it("el botón de confirmar no deja mandar dos veces (doble clic)", async () => {
     mocks.overview.mockResolvedValue({ ok: true, data: pendingOverview({ activityId: "act-1" }) })
-    mocks.link.mockReturnValue(new Promise(() => {}))
+    // Una acción que nunca termina dejaría entrelazada la transición de los tests siguientes (React 19): se resuelve al final.
+    let finish: (value: unknown) => void = () => {}
+    mocks.link.mockReturnValue(new Promise((resolve) => { finish = resolve }))
     renderPanel()
 
     fireEvent.click(await screen.findByRole("button", { name: "Vincular curso" }))
@@ -143,6 +150,8 @@ describe("PdtpActivityLinksPanel", () => {
     fireEvent.click(confirm)
     await waitFor(() => expect(confirm).toBeDisabled())
     expect(mocks.link).toHaveBeenCalledTimes(1)
+    finish({ ok: true, data: { linkId: "link-9", changed: true, fingerprint: "l1-x" } })
+    await waitFor(() => expect(mocks.overview.mock.calls.length).toBeGreaterThanOrEqual(2))
   })
 
   it("un conflicto de huella se dice y ofrece actualizar, sin perder lo elegido", async () => {
@@ -231,6 +240,29 @@ describe("PdtpActivityLinksPanel", () => {
     expect(await screen.findByRole("menuitem", { name: "Ver curso" })).toBeInTheDocument()
     expect(screen.queryByRole("menuitem", { name: "Desvincular" })).toBeNull()
     expect(screen.queryByRole("menuitem", { name: "Cambiar" })).toBeNull()
+  })
+
+  it("«Revisar registros anteriores» abre la hoja de ese vínculo, también para quien no puede vincular", async () => {
+    mocks.overview.mockResolvedValue({ ok: true, data: configured })
+    mocks.reconcilePreview.mockResolvedValue({ ok: true, data: reconciliationPreview() })
+    renderPanel({ canManage: false })
+    await screen.findByText("Inducción de seguridad")
+
+    openRowMenu("Acciones de vínculo Inducción de seguridad")
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Revisar registros anteriores" }))
+
+    const dialog = await screen.findByRole("dialog", { name: "Registros anteriores" })
+    expect(within(dialog).getByText(/Inducción de seguridad en N°1 Capacitar a conductores/)).toBeInTheDocument()
+    expect(mocks.reconcilePreview).toHaveBeenCalledWith("link-1")
+  })
+
+  it("un vínculo ya cerrado no ofrece revisar registros anteriores", async () => {
+    mocks.overview.mockResolvedValue({ ok: true, data: overview({ links: [link({ validUntil: "2026-05-01" })] }) })
+    renderPanel()
+    await screen.findByText("Inducción de seguridad")
+    openRowMenu("Acciones de vínculo Inducción de seguridad")
+    expect(await screen.findByRole("menuitem", { name: "Cambiar" })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: "Revisar registros anteriores" })).toBeNull()
   })
 
   it("«Ver curso» lleva a la pantalla del instrumento", async () => {

@@ -200,6 +200,7 @@ export default async function PdtpEditProgramPage({ params, searchParams }: Prop
         activityReminderRules={activityReminderRules}
         userId={session.user.id}
         canDelete={can(session, "prevention:pdtp:program:manage")}
+        canCreateCatalogActivity={can(session, "admin:pdtp_catalog")}
         baseComparison={baseComparison}
         coverageIssues={coverageReport.groups.flatMap((group) => group.issues)}
         executorAssignments={executorAssignments}
