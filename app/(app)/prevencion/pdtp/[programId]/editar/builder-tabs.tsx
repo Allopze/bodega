@@ -28,8 +28,9 @@ import { SheetsTab } from "./tabs/sheets-tab"
 import { ExecutorAssignmentsPanel } from "./executor-assignments-panel"
 import { DocumentRequirementsPanel } from "./document-requirements-panel"
 import type { PdtpObjective } from "@/lib/services/prevention-pdtp"
-import type { PdtpCompletionPolicy, PdtpEvidenceKind } from "@/lib/services/pdtp/connectors"
+import type { CreatorCapabilityOption, CreatorConnectorOption, CreatorWorksiteOption, PopulationHints } from "@/components/prevention/pdtp-activity-creator"
 import type { pdtpActivityExecutionConfigs, pdtpActivityReminderRules } from "@/db/schema"
+import type { PdtpActivityLinkStateRow } from "./tabs/actividades-tab"
 
 export { ActividadesTab } from "./tabs/actividades-tab"
 export { MetadataTab, WorksiteScopePanel } from "./tabs/metadata-tab"
@@ -88,16 +89,14 @@ type PdtpBuilderTabsProps = {
   revisionDiffDecisions: Array<{ activityIdentity: string; decision: "applied" | "kept"; decidedAt: string }>
   initialStep?: string
   initialCatalogActivityId?: string
-  connectors: Array<{
-    key: string
-    label: string
-    moduleHref: string
-    supportedEvents: Array<{ key: string; label: string }>
-    supportedBindingSourceTypes: readonly string[]
-    supportedCompletionPolicies: readonly PdtpCompletionPolicy[]
-    supportedEvidenceKinds: readonly PdtpEvidenceKind[]
-  }>
-  instruments: Array<{ id: string; label: string; sourceType: string; catalogActivityId: string }>
+  connectors: CreatorConnectorOption[]
+  /** Faenas del programa donde se puede vincular un instrumento. */
+  programWorksites?: CreatorWorksiteOption[]
+  canLinkAllWorksites?: boolean
+  capabilities?: CreatorCapabilityOption[]
+  populationHints?: PopulationHints
+  /** Estado de vinculación por actividad, para la tabla. */
+  linkStates?: PdtpActivityLinkStateRow[]
 }
 
 const STEPS = [
@@ -138,7 +137,11 @@ export function PdtpBuilderTabs({
   initialStep,
   initialCatalogActivityId,
   connectors,
-  instruments,
+  programWorksites,
+  canLinkAllWorksites,
+  capabilities,
+  populationHints,
+  linkStates,
 }: PdtpBuilderTabsProps) {
   const storageKey = `pdtp-builder-step:${program.id}`
   const requestedStep: Step | null = initialStep && isStep(initialStep) ? initialStep : null
@@ -214,7 +217,10 @@ export function PdtpBuilderTabs({
           programPeriodStart={program.periodStart}
           programPeriodEnd={program.periodEnd}
           connectors={connectors}
-          instruments={instruments}
+          programWorksites={programWorksites}
+          canLinkAllWorksites={canLinkAllWorksites}
+          capabilities={capabilities}
+          populationHints={populationHints}
           initialCatalogActivityId={initialCatalogActivityId}
         />
         <section>
@@ -230,7 +236,11 @@ export function PdtpBuilderTabs({
             catalogActivities={catalogActivities}
             objectives={objectives}
             connectors={connectors}
-            instruments={instruments}
+            programWorksites={programWorksites}
+            canLinkAllWorksites={canLinkAllWorksites}
+            capabilities={capabilities}
+            populationHints={populationHints}
+            linkStates={linkStates}
             activityExecutionConfigs={activityExecutionConfigs}
             activityReminderRules={activityReminderRules}
           />

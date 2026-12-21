@@ -33,12 +33,15 @@ describe("GuidedActivityForm", () => {
   it("explains that evidence is declared during planning and attached during execution", () => {
     render(<GuidedActivityForm programId="program-2027" responsibleCatalog={RESPONSIBLES} catalogActivities={CATALOG} />)
 
-    expect(screen.getByText("Evidencia para acreditar y recordatorios")).toBeInTheDocument()
+    // El respaldo y los recordatorios van plegados en «Más opciones», con lo configurado a la vista.
+    const summary = screen.getByText("Más opciones", { selector: "summary" })
+    expect(summary.closest("details")).not.toHaveAttribute("open")
+    expect(screen.getByText("Registro completado · Respaldo requerido · 1 recordatorio")).toBeInTheDocument()
     expect(screen.getByText("Se requiere respaldo para acreditar")).toBeInTheDocument()
     expect(screen.getByText("Cómo se puede respaldar")).toBeInTheDocument()
     expect(screen.getByText(/Define aquí qué debe quedar respaldado/)).toBeInTheDocument()
-    expect(screen.getByText("Evidencia para acreditar y recordatorios").closest("details")).toHaveAttribute("open")
     expect(screen.queryByText("Responsabilidades, evidencia y detalles opcionales")).toBeNull()
+    expect(screen.queryByText("Instrumento específico")).toBeNull()
   })
 
   it("starts from prevention intent and previews a recurrence instead of a 48-cell editor", async () => {
@@ -60,7 +63,10 @@ describe("GuidedActivityForm", () => {
       scheduleMode: "scheduled",
       recurrenceRule: expect.objectContaining({ frequency: "monthly", plannedQuantity: 1 }),
       scheduleDefinition: expect.objectContaining({ kind: "recurring", unit: "month" }),
-      executionConfig: expect.objectContaining({ destinationConnectorKey: "inspections" }),
+      executionConfig: expect.objectContaining({ destinationConnectorKey: "inspections", accreditationBindingId: null }),
+      // Planificar sin el instrumento: queda pendiente de vinculación y la medición sale del calendario, no de valores fijos.
+      accreditation: { mode: "instrument" },
+      measurement: expect.objectContaining({ indicatorMode: "planned_vs_completed", targetValue: null }),
       sheetCode: "pdtp_general",
     })))
     expect(mockRefresh).toHaveBeenCalled()

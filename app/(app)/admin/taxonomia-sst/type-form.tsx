@@ -210,6 +210,10 @@ export function TypeForm({ open, onClose, editType, categorySlug, categoryOption
               <input type="hidden" name="pdtpAcknowledgmentCatalogActivityIds" value={JSON.stringify(ackActivities)} />
               <PdtpActivityPicker multiple label="Actividades del programa preventivo al publicar" options={catalogActivities} value={publishActivities} onChange={setPublishActivities} />
               <PdtpActivityPicker multiple label="Actividades del programa preventivo por acuse de recibo" options={catalogActivities} value={ackActivities} onChange={setAckActivities} />
+              <p className="-mt-1 text-xs text-[var(--color-text-muted)]">
+                Estos selectores fijan la acreditación general: vale en todo programa que tenga la actividad.
+                {isEdit && " Para vincular actividades de un programa y una faena concretos, usa «Programa preventivo» en el menú del tipo."}
+              </p>
               <Checkbox
               id="type-active"
                 name="isActive"

@@ -1,0 +1,110 @@
+/**
+ * components/prevention/pdtp-links/labels.ts
+ *
+ * Los nombres y formatos que comparten los seis componentes de vinculación. Es puro y no toca
+ * la base de datos: lo importan componentes cliente y pruebas por igual.
+ *
+ * Un solo vocabulario para los dos lados (actividad del PDTP e instrumento del submódulo):
+ * «vincular», «cambiar», «desvincular». «Compatibilidad» y «binding» son del modelo interno
+ * y no llegan a la pantalla.
+ */
+
+import { formatDate } from "@/lib/utils"
+import type {
+  PdtpInstrumentKind,
+  PdtpInstrumentStatus,
+  PdtpInstrumentSummary,
+  PdtpLinkOrigin,
+  PdtpLinkState,
+} from "@/lib/services/pdtp/instrument-links-contract"
+
+export const ALL_WORKSITES_LABEL = "Todas las faenas"
+
+export function programLabel(year: number, version: number): string {
+  return `${year} · v${version}`
+}
+
+export function lowerKind(label: string): string {
+  return label.toLocaleLowerCase("es-CL")
+}
+
+/** «CUR-012 · Inducción»; sin código, sólo el nombre. */
+export function instrumentHeading(instrument: Pick<PdtpInstrumentSummary, "code" | "name">): string {
+  return instrument.code ? `${instrument.code} · ${instrument.name}` : instrument.name
+}
+
+/** La faena de un vínculo, dicha como la persona la entiende. */
+export function worksiteScopeLabel(name: string | null | undefined): string {
+  return name ?? ALL_WORKSITES_LABEL
+}
+
+/** Faenas donde el instrumento rige: `null` = corporativo. */
+export function instrumentWorksitesText(names: string[] | null): string | null {
+  if (names === null) return ALL_WORKSITES_LABEL
+  if (names.length === 0) return null
+  if (names.length <= 2) return names.join(" y ")
+  return `${names.length} faenas`
+}
+
+/** «Desde 21-12-2026» o «Del 21-12-2026 al 30-12-2026» (fechas con valor legal: absolutas, TB7). */
+export function validityLabel(validFrom: string, validUntil: string | null): string {
+  if (!validUntil) return `Desde ${formatDate(validFrom)}`
+  return `Del ${formatDate(validFrom)} al ${formatDate(validUntil)}`
+}
+
+export const LINK_ORIGIN_LABELS: Record<PdtpLinkOrigin, string> = {
+  manual: "Vinculada a mano",
+  batch: "Vinculada en lote",
+  copy: "Copiada del programa anterior",
+  revision: "Heredada de la revisión anterior",
+  legacy_migration: "Migrada del cableado anterior",
+}
+
+export function instrumentStatusVariant(status: PdtpInstrumentStatus): "success" | "warning" | "neutral" {
+  if (status === "usable") return "success"
+  if (status === "draft") return "warning"
+  return "neutral"
+}
+
+/**
+ * El estado que le corresponde a un vínculo visto desde el instrumento: si el instrumento ya
+ * puede acreditar, el vínculo está configurado; si no, falta habilitarlo.
+ */
+export function linkStateOfInstrument(status: PdtpInstrumentStatus): PdtpLinkState {
+  return status === "usable" ? "configured" : "pending_enablement"
+}
+
+export function kindKey(kind: Pick<PdtpInstrumentKind, "sourceType" | "eventType">): string {
+  return `${kind.sourceType}:${kind.eventType}`
+}
+
+/** La clase de un instrumento ya resuelto, para pasarla a un selector sin pedirla al servidor. */
+export function kindOfInstrument(instrument: PdtpInstrumentSummary): PdtpInstrumentKind {
+  return {
+    sourceType: instrument.ref.sourceType,
+    eventType: instrument.ref.eventType,
+    label: instrument.kindLabel,
+    eventLabel: instrument.eventLabel,
+  }
+}
+
+/** «Pídeselo a Jefatura de Prevención o Prevencionista». */
+export function askRolesText(roleLabels: readonly string[]): string {
+  return roleLabels.length > 0
+    ? `Pídeselo a ${roleLabels.join(" o ")}`
+    : "Pídeselo a quien administra este módulo"
+}
+
+/**
+ * «Se imputará a …»: lo que va a pasar al confirmar, dicho en una frase para que la persona lo
+ * lea antes de pulsar «Vincular». Nombra la actividad, la faena y cuándo acredita.
+ */
+export function linkImputationText(input: {
+  activityLabel: string
+  worksiteName: string | null
+  eventLabel: string | null
+}): string {
+  const where = input.worksiteName ? `la faena ${input.worksiteName}` : "todas las faenas del programa"
+  const when = input.eventLabel ? ` Acreditará la actividad ${input.eventLabel}.` : ""
+  return `Se imputará a ${input.activityLabel}, en ${where}.${when}`
+}

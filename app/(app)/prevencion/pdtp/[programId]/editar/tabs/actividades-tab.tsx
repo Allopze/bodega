@@ -1,8 +1,10 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
 import { DatePicker } from "@/components/ui/date-picker"
@@ -43,10 +45,46 @@ import { countOf, formatDate, MONTH_LABELS } from "@/lib/utils"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import type { pdtpActivityExecutionConfigs, pdtpActivityReminderRules } from "@/db/schema"
 import { DialogDescription } from "@/components/ui/dialog"
-import { PdtpActivityCreator, type PdtpActivityCreatorInitialValue } from "@/components/prevention/pdtp-activity-creator"
+import {
+  PdtpActivityCreator,
+  type CreatorCapabilityOption,
+  type CreatorConnectorOption,
+  type CreatorWorksiteOption,
+  type PdtpActivityCreatorInitialValue,
+  type PopulationHints,
+} from "@/components/prevention/pdtp-activity-creator"
+import { PdtpLinkStateBadge } from "@/components/prevention/pdtp-links/link-state-badge"
+import type { PdtpAccreditationMode, PdtpCoverageCounting, PdtpLinkState } from "@/lib/services/pdtp/instrument-links-contract"
 
 
 import type { PdtpActivityRow, PdtpScheduleRow } from "./types"
+
+/** Estado de vinculación de una actividad con sus instrumentos, tal como lo pinta la tabla. */
+export type PdtpActivityLinkStateRow = {
+  activityId: string
+  state: PdtpLinkState
+  reason: string
+  /** Qué hay que hacer para resolverlo (`link`, `enable`, `fix`, `manual`, `request`), o `null`. */
+  nextAction: string | null
+}
+
+/** Una actividad necesita atención cuando el vínculo falta, no está vigente o la configuración no puede acreditar. */
+function needsAttention(state: PdtpLinkState): boolean {
+  return state === "pending_link" || state === "pending_enablement" || state === "invalid"
+}
+
+const ATTENTION_ACTION_LABEL: Record<string, string> = {
+  link: "Vincular",
+  enable: "Habilitar",
+  fix: "Corregir",
+  request: "Revisar",
+  manual: "Revisar",
+}
+
+/** El Centro de vinculaciones, parado en la actividad. */
+function centerHref(programId: string, activityId: string): string {
+  return `/prevencion/pdtp/${programId}/habilitacion?pestana=actividades&actividad=${encodeURIComponent(activityId)}`
+}
 
 export function ActividadesTab({
   programId,
@@ -57,8 +95,12 @@ export function ActividadesTab({
   schedule,
   responsibleCatalog,
   catalogActivities,
-  connectors = [],
-  instruments = [],
+  connectors,
+  programWorksites,
+  canLinkAllWorksites,
+  capabilities,
+  populationHints,
+  linkStates = [],
   activityExecutionConfigs = [],
   activityReminderRules = [],
   onSaved,
@@ -74,16 +116,14 @@ export function ActividadesTab({
   schedule: PdtpScheduleRow[]
   responsibleCatalog: Array<{ slug: string; displayName: string }>
   catalogActivities: Array<PdtpActivityPickerOption & { executionGuidance: string; currentRevision: number }>
-  connectors?: Array<{
-    key: string
-    label: string
-    moduleHref: string
-    supportedEvents: Array<{ key: string; label: string }>
-    supportedBindingSourceTypes: readonly string[]
-    supportedCompletionPolicies: readonly import("@/lib/services/pdtp/connectors").PdtpCompletionPolicy[]
-    supportedEvidenceKinds: readonly import("@/lib/services/pdtp/connectors").PdtpEvidenceKind[]
-  }>
-  instruments?: Array<{ id: string; label: string; sourceType: string; catalogActivityId: string }>
+  connectors?: CreatorConnectorOption[]
+  /** Faenas del programa donde se puede vincular un instrumento. */
+  programWorksites?: CreatorWorksiteOption[]
+  canLinkAllWorksites?: boolean
+  capabilities?: CreatorCapabilityOption[]
+  populationHints?: PopulationHints
+  /** Estado de vinculación por actividad; sin él la tabla no marca nada. */
+  linkStates?: PdtpActivityLinkStateRow[]
   activityExecutionConfigs?: Array<typeof pdtpActivityExecutionConfigs.$inferSelect>
   activityReminderRules?: Array<typeof pdtpActivityReminderRules.$inferSelect>
   onSaved?: () => void
@@ -114,6 +154,9 @@ export function ActividadesTab({
   const [items, setItems] = React.useState(activities)
   const [editing, setEditing] = React.useState<PdtpActivityRow | null>(null)
   const [modernEditing, setModernEditing] = React.useState<PdtpActivityRow | null>(null)
+  // «Vincular» abre «Configurar» ya parado en «¿Cómo se acredita?».
+  const [configureFocus, setConfigureFocus] = React.useState<"accreditation" | undefined>(undefined)
+  const [onlyAttention, setOnlyAttention] = React.useState(false)
   const [retiring, setRetiring] = React.useState<PdtpActivityRow | null>(null)
   const [retirementReason, setRetirementReason] = React.useState("")
   const [retirementDate, setRetirementDate] = React.useState(defaultRetirementDate)
@@ -222,6 +265,21 @@ export function ActividadesTab({
     return map
   }, [activityReminderRules])
 
+  const linkStateByActivity = React.useMemo(() => new Map(linkStates.map((row) => [row.activityId, row])), [linkStates])
+  const isAttention = (activity: PdtpActivityRow) => {
+    const row = linkStateByActivity.get(activity.id)
+    return activity.status !== "retired" && row !== undefined && needsAttention(row.state)
+  }
+  const attentionCount = items.filter(isAttention).length
+  // Si ya no queda nada por resolver, el filtro se apaga solo en vez de dejar una lista vacía.
+  const filterAttention = onlyAttention && attentionCount > 0
+  const visibleItems = filterAttention ? items.filter(isAttention) : items
+  const isModern = (activity: PdtpActivityRow) => activity.scheduleDefinition != null && (activity.scheduleDefinition as PdtpScheduleDefinition).kind !== "legacy_grid"
+  function openConfigure(activity: PdtpActivityRow, focus?: "accreditation") {
+    setConfigureFocus(focus)
+    setModernEditing(activity)
+  }
+
   function modernInitialValue(activity: PdtpActivityRow): PdtpActivityCreatorInitialValue {
     const config = configByActivity.get(activity.id)
     const acceptedEvidenceKinds = Array.isArray(config?.acceptedEvidenceKinds)
@@ -250,7 +308,16 @@ export function ActividadesTab({
         completionPolicy: config.completionPolicy as PdtpCompletionPolicy,
         evidenceRequired: config.evidenceRequired,
         acceptedEvidenceKinds,
+        accreditationMode: config.accreditationMode as PdtpAccreditationMode | null,
+        completionEventKey: config.completionEventKey,
       } : null,
+      measurement: {
+        indicatorMode: activity.indicatorMode,
+        coverageCounting: activity.coverageCounting as PdtpCoverageCounting,
+        targetValue: activity.targetValue,
+        subjectSource: activity.subjectSource,
+        subjectCapabilityCodes: activity.subjectCapabilityCodes,
+      },
       reminderRules: (remindersByActivity.get(activity.id) ?? []).map((rule) => ({ offsetValue: rule.offsetValue, offsetUnit: rule.offsetUnit as "hour" | "day" })),
     }
   }
@@ -261,6 +328,16 @@ export function ActividadesTab({
         <p className="rounded-[var(--radius)] border border-[var(--color-danger-line)] bg-[var(--color-danger-tint)] px-3 py-2 text-sm text-[var(--color-danger)]">
           {error}
         </p>
+      )}
+      {attentionCount > 0 && (
+        <SegmentedControl
+          ariaLabel="Filtrar actividades"
+          variant="segmented"
+          items={[
+            { key: "all", label: `Todas (${items.length})`, active: !filterAttention, onClick: () => setOnlyAttention(false) },
+            { key: "attention", label: `Requiere tu atención (${attentionCount})`, active: filterAttention, onClick: () => setOnlyAttention(true) },
+          ]}
+        />
       )}
       {items.length > 0 && (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2">
@@ -286,7 +363,11 @@ export function ActividadesTab({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {items.map((activity, index) => {
+              {visibleItems.map((activity) => {
+                const index = items.indexOf(activity)
+                const linkRow = linkStateByActivity.get(activity.id)
+                const attention = isAttention(activity)
+                const attentionAction = linkRow?.nextAction ? ATTENTION_ACTION_LABEL[linkRow.nextAction] ?? "Revisar" : "Revisar"
                 const catalog = catalogActivities.find((entry) => entry.id === activity.catalogActivityId)
                 const hasNewRevision = Boolean(catalog && activity.catalogRevision && activity.catalogRevision < catalog.currentRevision)
                 return (
@@ -300,6 +381,29 @@ export function ActividadesTab({
                       {activity.catalogRevision && <MetaBadge meta={{ label: `Rev. ${activity.catalogRevision}`, variant: "outline" }} />}
                     </div>
                     {catalog && <p className="mt-1 text-xs text-[var(--color-text-muted)]">{activity.activity}</p>}
+                    {attention && linkRow && (
+                      // Sólo se marca la fila que se sale de lo normal (TB2) y se dice qué hacer (TB3): el estado va con palabras y la acción al lado.
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                        <PdtpLinkStateBadge state={linkRow.state} />
+                        <span className="text-xs text-[var(--color-text-muted)]">{linkRow.reason}</span>
+                        {linkRow.nextAction === "link" && isModern(activity) ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={busyId !== null}
+                            aria-label={`${attentionAction} la actividad ${activity.n}`}
+                            onClick={() => openConfigure(activity, "accreditation")}
+                          >
+                            {attentionAction}
+                          </Button>
+                        ) : (
+                          <Button asChild size="sm" variant="secondary">
+                            <Link href={centerHref(programId, activity.id)} aria-label={`${attentionAction} la actividad ${activity.n} en el Centro de vinculaciones`}>{attentionAction}</Link>
+                          </Button>
+                        )}
+                      </div>
+                    )}
                     {activity.status === "retired" && activity.retiredReason && (
                       <p className="mt-1 text-xs text-[var(--color-text-subtle)]">
                         Desde {activity.retiredEffectiveFrom ? formatDate(activity.retiredEffectiveFrom) : "fecha no disponible"} · {activity.retiredReason}
@@ -329,10 +433,9 @@ export function ActividadesTab({
                       {!activity.catalogActivityId && <Button type="button" variant="ghost" size="sm" disabled={busyId !== null || activity.status === "retired"} onClick={() => handleDuplicate(activity.id)}>Duplicar</Button>}
                       {hasNewRevision && <Button type="button" variant="ghost" size="sm" disabled={busyId !== null || activity.status === "retired"} onClick={() => handleAdoptRevision(activity.id)}>Adoptar revisión</Button>}
                       <Button type="button" variant="ghost" size="sm" disabled={busyId !== null || activity.status === "retired"} onClick={() => {
-                        const modern = activity.scheduleDefinition != null && (activity.scheduleDefinition as PdtpScheduleDefinition).kind !== "legacy_grid"
-                        if (modern) setModernEditing(activity)
+                        if (isModern(activity)) openConfigure(activity)
                         else setEditing(activity)
-                      }}>{activity.scheduleDefinition != null && (activity.scheduleDefinition as PdtpScheduleDefinition).kind !== "legacy_grid" ? "Configurar" : "Editar"}</Button>
+                      }}>{isModern(activity) ? "Configurar" : "Editar"}</Button>
                       <Button
                         type="button"
                         variant="ghost"
@@ -363,8 +466,10 @@ export function ActividadesTab({
         onClose={() => setEditing(null)}
         onSaved={() => router.refresh()}
       />
-      <Dialog open={modernEditing !== null} onOpenChange={(open) => { if (!open) setModernEditing(null) }}>
-        <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+      <Dialog open={modernEditing !== null} onOpenChange={(open) => { if (!open) { setModernEditing(null); setConfigureFocus(undefined) } }}>
+        {/* Alto estable: «¿Cómo se acredita?» y «¿Cómo se mide?» alternan
+            secciones según la opción elegida; sin esto la caja salta de alto. */}
+        <DialogContent stableHeight className="max-w-5xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Configurar actividad N°{modernEditing?.n}</DialogTitle>
             <DialogDescription>Los cambios actualizan la definición futura y conservan las ejecuciones ya registradas.</DialogDescription>
@@ -379,10 +484,14 @@ export function ActividadesTab({
               programPeriodStart={periodStart}
               programPeriodEnd={periodEnd}
               connectors={connectors}
-              instruments={instruments}
+              programWorksites={programWorksites}
+              canLinkAllWorksites={canLinkAllWorksites}
+              capabilities={capabilities}
+              populationHints={populationHints}
               initialActivity={modernInitialValue(modernEditing)}
-              onSaved={() => { setModernEditing(null); onSaved?.() }}
-              onCancel={() => setModernEditing(null)}
+              focusSection={configureFocus}
+              onSaved={() => { setModernEditing(null); setConfigureFocus(undefined); onSaved?.() }}
+              onCancel={() => { setModernEditing(null); setConfigureFocus(undefined) }}
             />
           )}
         </DialogContent>

@@ -10,7 +10,9 @@ import {
   applicabilityLink,
   emergencyPlanLink,
   inspectionTemplateLink,
+  instrumentCreateLink,
   instrumentLink,
+  linkCenterLink,
   programEditorLink,
   rolesLink,
   trainingCatalogItemLink,
@@ -103,10 +105,34 @@ describe("pdtp-readiness-links — cada parámetro lo lee su destino", () => {
     }).href).toBe("/prevencion/emergencias/plan-a")
   })
 
+  it("el Centro de vinculaciones se abre sobre la actividad, en la pestaña que existe", () => {
+    // `config_required` apuntaba a `editar?seccion=revision#actividad-N`, un ancla que ninguna
+    // pantalla tenía: llegaba al editor y no hacía nada. El remedio ahora lleva al Centro.
+    const link = linkCenterLink("pdtp-2026", "act-37")
+    expect(link.href).toBe("/prevencion/pdtp/pdtp-2026/habilitacion?pestana=actividades&actividad=act-37")
+    // Sin actividad, a la lista; los dos parámetros son los que lee `link-center.tsx`.
+    expect(linkCenterLink("pdtp-2026").href).toBe("/prevencion/pdtp/pdtp-2026/habilitacion?pestana=actividades")
+    expect(linkCenterLink("pdtp 2026", "a/b").href).toContain("/pdtp%202026/habilitacion")
+    expect(linkCenterLink("p", "a/b").href).toContain("actividad=a%2Fb")
+  })
+
+  it("«Crear …» lleva al alta de cada submódulo, y el curso vuelve al Centro", () => {
+    const back = "/prevencion/pdtp/p1/habilitacion?pestana=actividades"
+    const course = instrumentCreateLink("training", back)
+    expect(course?.href).toBe(`/prevencion/capacitacion?vista=cursos&nuevo=1&volver=${encodeURIComponent(back)}`)
+    expect(instrumentCreateLink("training")?.href).toBe("/prevencion/capacitacion?vista=cursos&nuevo=1")
+    expect(instrumentCreateLink("inspections")?.href).toBe("/prevencion/inspecciones/plantillas")
+    expect(instrumentCreateLink("emergencies")?.href).toBe("/prevencion/emergencias?tab=plans&vista=draft")
+    expect(instrumentCreateLink("documentation")?.href).toBe("/admin/taxonomia-sst")
+    // Un submódulo sin instrumentos que elegir no tiene «Crear».
+    expect(instrumentCreateLink("campaigns")).toBeNull()
+  })
+
   it("todos los enlaces son internos y absolutos", () => {
     const links = [
       inspectionTemplateLink("A"), trainingCatalogItemLink(), emergencyPlanLink("c"),
       emergencyPlanLink(null), programEditorLink("p", 1), applicabilityLink(), rolesLink(),
+      linkCenterLink("p", "a"), instrumentCreateLink("training", "/x")!,
     ]
     for (const link of links) {
       expect(link.href.startsWith("/"), link.href).toBe(true)

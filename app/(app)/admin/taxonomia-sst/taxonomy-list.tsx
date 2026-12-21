@@ -5,6 +5,7 @@ import { useFormAction } from "@/lib/hooks/use-form-action"
 import {useEffect} from "react"
 import Link from "next/link"
 import {
+  ListChecks,
   PencilSimple,
   Plus,
   ToggleLeft,
@@ -25,6 +26,7 @@ import {
 } from "./actions"
 import { CategoryForm } from "./category-form"
 import { TypeForm } from "./type-form"
+import { TypeProgramSheet } from "./type-program-sheet"
 import { CONFIDENTIALITY_LABEL as DEFAULT_CONFIDENTIALITY_LABEL, type CategoryOption } from "./labels"
 import type { PdtpActivityPickerOption } from "@/components/prevention/pdtp-activity-picker"
 
@@ -72,20 +74,18 @@ const TYPE_COLUMNS = [
   { key: "name", label: "Tipo", sortable: true },
   { key: "defaultConfidentiality", label: "Confidencialidad", sortable: true, width: "w-36" },
   // Las reglas que explican el comportamiento del tipo (vigencia, aprobación,
-  // acuse, actividades PDTP) van como columnas secundarias ocultables: el admin
-  // las audita sin abrir el sheet de edición, y por defecto la tabla sigue
-  // mostrando código, tipo, confidencialidad y estado.
+  // acuse) van como columnas secundarias ocultables: el admin las audita sin
+  // abrir el sheet de edición, y por defecto la tabla sigue mostrando código,
+  // tipo y confidencialidad.
   { key: "defaultValidityMonths", label: "Vigencia", sortable: true, width: "w-28", defaultVisible: false },
   { key: "requiresApproval", label: "Aprobación", sortable: true, width: "w-28", defaultVisible: false },
   { key: "requiresAcknowledgment", label: "Acuse", sortable: true, width: "w-24", defaultVisible: false },
-  { key: "pdtpActivityNumbers", label: "PDTP al publicar", sortable: false, width: "w-36", defaultVisible: false },
-  {
-    key: "pdtpAcknowledgmentActivityNumbers",
-    label: "PDTP por acuse",
-    sortable: false,
-    width: "w-36",
-    defaultVisible: false,
-  },
+  // Lo que el tipo acredita en TODO programa que tenga la actividad (el vínculo
+  // general de catálogo), a la vista desde que se vincula por actividad: ya no
+  // es un dato de auditoría escondido. Publicar y acuse son un solo dato que se
+  // lee junto (TB1), en una celda con dos líneas. Los vínculos por programa y
+  // faena se ven y se cambian en «Programa preventivo», en el menú de la fila.
+  { key: "pdtp", label: "Acreditación general", sortable: false, width: "w-56" },
   { key: "", label: "", sortable: false, width: "w-14" },
 ]
 
@@ -133,6 +133,18 @@ function formatPdtpAccreditation(
   return formatPdtpNumbers(numbers)
 }
 
+/** Las líneas de la celda «Acreditación general»: una por hecho (publicar, acuse) que tenga algo. */
+export function pdtpGeneralLines(type: TypeRow, codeById: Map<string, string>): Array<{ label: string; text: string }> {
+  const lines: Array<{ label: string; text: string }> = []
+  if (type.pdtpCatalogActivityIds?.length || type.pdtpActivityNumbers?.length) {
+    lines.push({ label: "Al publicar", text: formatPdtpAccreditation(type.pdtpCatalogActivityIds, type.pdtpActivityNumbers, codeById) })
+  }
+  if (type.pdtpAcknowledgmentCatalogActivityIds?.length || type.pdtpAcknowledgmentActivityNumbers?.length) {
+    lines.push({ label: "Por acuse", text: formatPdtpAccreditation(type.pdtpAcknowledgmentCatalogActivityIds, type.pdtpAcknowledgmentActivityNumbers, codeById) })
+  }
+  return lines
+}
+
 function hasPdtpAccreditation(type: TypeRow): boolean {
   return Boolean(
     type.pdtpCatalogActivityIds?.length || type.pdtpAcknowledgmentCatalogActivityIds?.length ||
@@ -145,6 +157,9 @@ export function TaxonomyView({ categories, activeSlug, confidentialityLabel = DE
   const [editCategory, setEditCategory] = React.useState<CategoryRow | null>(null)
   const [typeSheetOpen, setTypeSheetOpen] = React.useState(false)
   const [editType, setEditType] = React.useState<TypeRow | null>(null)
+  // «Programa preventivo» del tipo: se abre desde el menú de su fila.
+  const [programType, setProgramType] = React.useState<TypeRow | null>(null)
+  const [programOpen, setProgramOpen] = React.useState(false)
 
   const [catToggleState, catToggleAction] = useFormAction(setDocumentCategoryStatusAction, { initialState: INITIAL_STATE })
   const [typeToggleState, typeToggleAction] = useFormAction(setDocumentTypeStatusAction, { initialState: INITIAL_STATE })
@@ -187,6 +202,7 @@ export function TaxonomyView({ categories, activeSlug, confidentialityLabel = DE
   function typeActions(t: TypeRow): RowAction[] {
     return [
       { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => { setEditType(t); setTypeSheetOpen(true) } },
+      { label: "Programa preventivo", icon: <ListChecks size={15} />, onSelect: () => { setProgramType(t); setProgramOpen(true) } },
       {
         label: t.isActive ? "Desactivar" : "Activar",
         icon: t.isActive ? <ToggleRight size={15} /> : <ToggleLeft size={15} />,
@@ -350,15 +366,8 @@ export function TaxonomyView({ categories, activeSlug, confidentialityLabel = DE
                     {t.requiresAcknowledgment ? "Requiere" : "No requiere"}
                   </ResponsiveDataListField>
                   {hasPdtpAccreditation(t) ? (
-                    <ResponsiveDataListField label="PDTP" className="col-span-2">
-                      {[
-                        t.pdtpCatalogActivityIds?.length || t.pdtpActivityNumbers?.length
-                          ? `Al publicar: ${formatPdtpAccreditation(t.pdtpCatalogActivityIds, t.pdtpActivityNumbers, catalogCodeById)}`
-                          : null,
-                        t.pdtpAcknowledgmentCatalogActivityIds?.length || t.pdtpAcknowledgmentActivityNumbers?.length
-                          ? `Por acuse: ${formatPdtpAccreditation(t.pdtpAcknowledgmentCatalogActivityIds, t.pdtpAcknowledgmentActivityNumbers, catalogCodeById)}`
-                          : null,
-                      ].filter(Boolean).join(" · ")}
+                    <ResponsiveDataListField label="Acreditación general" className="col-span-2">
+                      {pdtpGeneralLines(t, catalogCodeById).map((line) => `${line.label}: ${line.text}`).join(" · ")}
                     </ResponsiveDataListField>
                   ) : null}
                 </ResponsiveDataListCard>
@@ -388,11 +397,13 @@ export function TaxonomyView({ categories, activeSlug, confidentialityLabel = DE
                     <TableCell className="text-[var(--color-text-muted)]">
                       {t.requiresAcknowledgment ? "Sí" : "No"}
                     </TableCell>
-                    <TableCell className="font-mono text-xs text-[var(--color-text-muted)]">
-                      {formatPdtpAccreditation(t.pdtpCatalogActivityIds, t.pdtpActivityNumbers, catalogCodeById)}
-                    </TableCell>
-                    <TableCell className="font-mono text-xs text-[var(--color-text-muted)]">
-                      {formatPdtpAccreditation(t.pdtpAcknowledgmentCatalogActivityIds, t.pdtpAcknowledgmentActivityNumbers, catalogCodeById)}
+                    <TableCell className="text-xs text-[var(--color-text-muted)]">
+                      {pdtpGeneralLines(t, catalogCodeById).map((line) => (
+                        <p key={line.label}>
+                          {line.label}: <span className="font-mono">{line.text}</span>
+                        </p>
+                      ))}
+                      {!hasPdtpAccreditation(t) && "—"}
                     </TableCell>
                     <TableCell>
                       <RowActions label={`tipo de documento ${t.name}`} actions={typeActions(t)} />
@@ -412,6 +423,20 @@ export function TaxonomyView({ categories, activeSlug, confidentialityLabel = DE
             categorySlug={activeSlug}
             categoryOptions={categoryOptions}
             catalogActivities={catalogActivities}
+          />
+        )}
+        {programType && (
+          <TypeProgramSheet
+            key={programType.id}
+            type={programType}
+            open={programOpen}
+            onOpenChange={setProgramOpen}
+            onEditGeneral={() => {
+              // El formulario del tipo es el editor del vínculo general: se pasa de un panel al otro.
+              setProgramOpen(false)
+              setEditType(programType)
+              setTypeSheetOpen(true)
+            }}
           />
         )}
       </section>

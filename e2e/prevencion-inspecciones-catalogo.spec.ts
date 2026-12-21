@@ -54,6 +54,17 @@ async function elegirAccion(page: Page, fila: Locator, accion: string | RegExp) 
   await page.getByRole("menuitem", { name: accion }).click()
 }
 
+/**
+ * La acreditación general por catálogo de una plantilla: menú de la fila →
+ * «Programa preventivo» (panel con los vínculos por programa) → «Editar
+ * acreditación general», que abre el diálogo de siempre sobre el panel.
+ */
+async function abrirAcreditacionGeneral(page: Page, fila: Locator) {
+  await elegirAccion(page, fila, "Programa preventivo")
+  await page.getByRole("button", { name: "Editar acreditación general" }).click()
+  await expect(page.getByRole("dialog", { name: /Acreditación PDTP/ })).toBeVisible()
+}
+
 /** Abre el alta de programación, esté la pestaña vacía o con filas. */
 async function nuevoPrograma(page: Page) {
   await page.getByRole("button", { name: "Nuevo programa" }).first().click()
@@ -271,9 +282,14 @@ test.describe("Inspecciones — catálogo de instrumentos", () => {
      *
      * Los dos selectores son popovers de `PdtpActivityPicker`, con el mismo
      * rótulo accesible en su disparador ("N actividades seleccionadas"): el
-     * primero es "Al declarar ejecutada" y el segundo "Al revisar y cerrar". */
-    await elegirAccion(page, fila, "Acreditación PDTP")
-    const dialog = page.getByRole("dialog")
+     * primero es "Al declarar ejecutada" y el segundo "Al revisar y cerrar".
+     *
+     * Desde la vinculación por programa, el diálogo vive dentro del panel
+     * «Programa preventivo» de la fila, como «Editar acreditación general»: el
+     * panel muestra los vínculos por programa y el diálogo, intacto, sigue
+     * editando la acreditación general por catálogo. */
+    await abrirAcreditacionGeneral(page, fila)
+    const dialog = page.getByRole("dialog", { name: /Acreditación PDTP/ })
     // El fixture E2E no da identidad de catálogo a las actividades del programa:
     // la plantilla acredita por número y el diálogo lo dice, y avisa que ese
     // número no tiene equivalente. Sin cambios todavía, «Guardar» no se ofrece.
@@ -287,13 +303,13 @@ test.describe("Inspecciones — catálogo de instrumentos", () => {
     await page.keyboard.press("Escape")
     await expect(ejecucion).toHaveText(/2 actividades seleccionadas/)
     await dialog.getByRole("button", { name: "Guardar" }).click()
-    await expect(page.locator('[role="dialog"]')).not.toBeVisible({ timeout: 30_000 })
+    await expect(dialog).not.toBeVisible({ timeout: 30_000 })
 
     // Releer desde la base: el diálogo abre con las dos identidades cableadas.
     await page.reload()
-    await elegirAccion(page, fila, "Acreditación PDTP")
+    await abrirAcreditacionGeneral(page, fila)
     await expect(
-      page.getByRole("dialog").getByRole("button", { name: /actividades? seleccionadas?/ }).first(),
+      page.getByRole("dialog", { name: /Acreditación PDTP/ }).getByRole("button", { name: /actividades? seleccionadas?/ }).first(),
     ).toHaveText(/2 actividades seleccionadas/, { timeout: 15_000 })
   })
 

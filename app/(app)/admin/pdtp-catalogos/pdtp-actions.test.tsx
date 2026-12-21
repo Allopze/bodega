@@ -21,7 +21,15 @@ vi.mock("./activity-form", () => ({
   ActivityForm: ({ open }: { open: boolean }) => (open ? <div data-testid="form-actividad" /> : null),
 }))
 vi.mock("@/components/prevention/pdtp-activity-creator", () => ({
-  PdtpActivityCreator: () => <div data-testid="form-publicar" />,
+  PdtpActivityCreator: (props: { mode: string; connectors?: unknown; capabilities?: unknown; programWorksites?: unknown }) => (
+    <div
+      data-testid="form-publicar"
+      data-mode={props.mode}
+      data-connectors={props.connectors === undefined ? "default" : JSON.stringify(props.connectors)}
+      data-capabilities={JSON.stringify(props.capabilities ?? null)}
+      data-worksites={props.programWorksites === undefined ? "none" : "given"}
+    />
+  ),
 }))
 
 afterEach(() => cleanup())
@@ -29,15 +37,17 @@ afterEach(() => cleanup())
 const DRAFT = { id: "p-2027", year: 2027, version: 1, status: "draft", title: "PDTP 2027" }
 const ACTIVE = { id: "p-2026", year: 2026, version: 1, status: "active", title: "PDTP 2026" }
 
-function renderActions(props: { tab: PdtpTab; canManagePrograms: boolean; programs: typeof DRAFT[] }) {
+function renderActions(props: { tab: PdtpTab; canManagePrograms: boolean; programs: typeof DRAFT[] } & Partial<React.ComponentProps<typeof PdtpActions>>) {
+  const { tab, canManagePrograms, programs, ...rest } = props
   return render(
     <PdtpActions
-      tab={props.tab}
-      programs={props.programs}
+      tab={tab}
+      programs={programs}
       roleOptions={["prevencionista"]}
       responsibleCatalog={[]}
       catalogActivities={[]}
-      canManagePrograms={props.canManagePrograms}
+      canManagePrograms={canManagePrograms}
+      {...rest}
     />,
   )
 }
@@ -89,5 +99,39 @@ describe("PdtpActions — el alta sigue a la pestaña", () => {
     fireEvent.click(screen.getByRole("button", { name: /Publicar y agregar actividad/ }))
     expect(screen.getByRole("dialog", { name: "Publicar y agregar actividad" })).toBeInTheDocument()
     expect(screen.getByTestId("form-publicar")).toBeInTheDocument()
+  })
+})
+
+describe("PdtpActions — «Publicar y agregar» elige cómo se acredita", () => {
+  const CONNECTORS = [{
+    key: "training",
+    label: "Capacitación",
+    moduleHref: "/prevencion/capacitacion",
+    supportedEvents: [],
+    supportedBindingSourceTypes: ["capacitacion_ocurrencia"],
+    supportedCompletionPolicies: ["source_completed" as const],
+    supportedEvidenceKinds: ["file" as const],
+    instrumentKinds: [{ sourceType: "capacitacion_ocurrencia", eventType: "close" as const, label: "Curso", eventLabel: "al cerrar una sesión" }],
+    canConfigure: true,
+  }]
+
+  function openPublish(props: Partial<React.ComponentProps<typeof PdtpActions>> = {}) {
+    renderActions({ tab: "activities", canManagePrograms: true, programs: [DRAFT], ...props })
+    fireEvent.click(screen.getByRole("button", { name: /Publicar y agregar actividad/ }))
+    return screen.getByTestId("form-publicar")
+  }
+
+  it("le pasa al creador los submódulos con lo que cada uno permite acreditar y las capacidades", () => {
+    const form = openPublish({ connectors: CONNECTORS, capabilities: [{ code: "drives_vehicle", name: "Conduce vehículos" }] })
+    expect(JSON.parse(form.getAttribute("data-connectors")!)).toEqual(CONNECTORS)
+    expect(JSON.parse(form.getAttribute("data-capabilities")!)).toEqual([{ code: "drives_vehicle", name: "Conduce vehículos" }])
+    expect(form).toHaveAttribute("data-mode", "admin_create_and_add")
+  })
+
+  it("sin submódulos explícitos el creador usa el registro, y desde Administración no hay faenas cargadas", () => {
+    const form = openPublish()
+    expect(form).toHaveAttribute("data-connectors", "default")
+    // Sin faenas el creador no ofrece «Vincular ahora»: el vínculo se hace después, en el programa.
+    expect(form).toHaveAttribute("data-worksites", "none")
   })
 })

@@ -348,7 +348,7 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
                 <DropdownMenuItem asChild>
                   <Link href={`/prevencion/pdtp/${programId}/habilitacion`} className="flex items-center gap-2">
                     <Wrench size={14} />
-                    Habilitar actividades
+                    Centro de vinculaciones
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>

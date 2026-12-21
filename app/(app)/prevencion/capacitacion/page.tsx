@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
+import { Button } from "@/components/ui/button"
 import { can, requirePermission } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { ExportLink } from "@/components/ui/export-button"
@@ -22,8 +23,18 @@ import { ProgramComplianceSection } from "@/components/prevention/program-compli
 import { TrainingOccurrenceList } from "./training-occurrence-list"
 import { CourseGapsSection } from "./course-gaps-section"
 import { CourseRegisterDialog } from "./course-register-dialog"
-import { trainingCatalogVersionForYear } from "@/lib/prevention/training-occurrences-catalog"
-import { TRAINING_ALL_STATUS_PARAM, parseTrainingStatusParam, parseTrainingTypeParam, programVersionLabel } from "./training-view"
+import { TRAINING_CATALOGS_BY_YEAR, trainingCatalogVersionForYear } from "@/lib/prevention/training-occurrences-catalog"
+import {
+  TRAINING_ALL_STATUS_PARAM,
+  parseTrainingStatusParam,
+  parseTrainingTypeParam,
+  parseTrainingViewParam,
+  programVersionLabel,
+  withTrainingParams,
+} from "./training-view"
+import { TrainingViewSwitch } from "./training-view-switch"
+import { CoursesView } from "./courses-view"
+import { listTrainingCoursesAction } from "./actions"
 import { PdtpScheduledActivityPanelServer } from "@/components/prevention/pdtp-scheduled-activity-panel-server"
 import { cardSurface } from "@/components/ui/card"
 
@@ -56,6 +67,12 @@ export default async function CapacitacionPage({
     permissions: session.user.permissions,
   }
   const params = await searchParams
+  // `?vista=cursos` es otra lectura del módulo (el catálogo de cursos): no comparte
+  // filtros ni consultas con el control anual, así que se resuelve aparte y antes
+  // de que el calendario y la lista cuenten nada.
+  if (parseTrainingViewParam(params?.vista) === "cursos") {
+    return coursesPage({ params: params ?? {}, access, canRecord })
+  }
   // `?estado=` desconocido (`pendiente`, texto a mano): se normaliza a la vista por
   // omisión. Sin esto la lista mostraría «Pendientes» pero ninguna pestaña
   // quedaría activa, porque la pestaña compara el valor literal de la URL.
@@ -155,11 +172,12 @@ export default async function CapacitacionPage({
         ]} />}
         actions={canRecord || canExport ? (
           <>
-            {canRecord && <CourseRegisterDialog worksites={worksites.filter((worksite) => worksite.isActive).map((worksite) => ({ id: worksite.id, name: worksite.name }))} defaultWorksiteId={worksiteId || undefined} />}
+            {canRecord && <CourseRegisterDialog worksites={worksites.filter((worksite) => worksite.isActive).map((worksite) => ({ id: worksite.id, name: worksite.name }))} defaultWorksiteId={worksiteId || undefined} year={year} />}
             {canExport && <ExportLink href={`/api/prevencion/capacitacion/export?${exportParams.toString()}`} />}
           </>
         ) : undefined}
       />
+      <TrainingViewSwitch view="control" year={year} />
       {/* PER-18: en el teléfono el calendario sigue de lado; sin el aviso parecía cortado en «Jul». */}
       {calendar.rows.length > 0 && (
         <p className="mb-2 text-xs text-[var(--color-text-muted)] md:hidden">
@@ -222,6 +240,79 @@ export default async function CapacitacionPage({
       />
       <CourseGapsSection access={access} params={params ?? {}} worksiteId={worksiteId} canExport={canExport} />
       <PdtpScheduledActivityPanelServer connectorKey="training" />
+    </PageContainer>
+  )
+}
+
+/** Arma `?a=b&c=d` desde los parámetros de la página, para derivar enlaces de la URL actual. */
+function toSearchParams(params: Record<string, string | string[] | undefined>): URLSearchParams {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined) continue
+    for (const item of Array.isArray(value) ? value : [value]) query.append(key, item)
+  }
+  return query
+}
+
+/**
+ * «Cursos»: la lista de cursos del año (paginada y buscada en el servidor) y,
+ * por URL, su ficha (`?curso=`) y el alta (`?nuevo=1`). Respeta el buscador de
+ * la ruta (`?q=`), que ya vive en `ROUTES_WITH_OWN_SEARCH` y es el de la lista.
+ */
+async function coursesPage({ params, access, canRecord }: {
+  params: Record<string, string | string[] | undefined>
+  access: Parameters<typeof listTrainingOccurrenceWorksites>[0]
+  canRecord: boolean
+}) {
+  const year = await resolveTrainingOccurrenceYear(params.year ?? params.anio)
+  const search = (first(params.q) ?? "").trim().slice(0, MAX_SEARCH_LENGTH)
+  const requestedPage = Math.min(MAX_PAGE, Math.max(1, Number.parseInt(first(params.page) ?? "1", 10) || 1))
+  const [result, worksites] = await Promise.all([
+    listTrainingCoursesAction({ year, query: search || undefined, page: requestedPage }),
+    canRecord ? listTrainingOccurrenceWorksites(access) : Promise.resolve([]),
+  ])
+  const query = toSearchParams(params)
+  // Una página fuera de rango (tras desactivar o buscar) no es «no hay cursos»: se vuelve a la primera.
+  if (result.ok && result.data.items.length === 0 && requestedPage > 1) {
+    redirect(withTrainingParams(query, {}, { keepPage: false }))
+  }
+  const years = Object.keys(TRAINING_CATALOGS_BY_YEAR).map(Number).sort((a, b) => a - b)
+
+  return (
+    <PageContainer>
+      <PageHeader
+        title="Campañas y capacitación"
+        description="Cursos del programa anual y los que se crean en la plataforma. Cada curso se vincula a las actividades del programa preventivo a las que aporta."
+        breadcrumb={<Breadcrumbs items={[
+          { label: "Inicio", href: "/dashboard" },
+          { label: "Prevención" },
+          { label: "Campañas y capacitación" },
+        ]} />}
+        actions={canRecord ? (
+          <>
+            <Button asChild size="sm">
+              <Link href={withTrainingParams(query, { nuevo: "1" }, { keepPage: true })} replace scroll={false}>Nuevo curso</Link>
+            </Button>
+            <CourseRegisterDialog
+              worksites={worksites.filter((worksite) => worksite.isActive).map((worksite) => ({ id: worksite.id, name: worksite.name }))}
+              defaultWorksiteId={first(params.faena)?.trim() || undefined}
+              year={year}
+              triggerLabel="Registrar sesión"
+            />
+          </>
+        ) : undefined}
+      />
+      <TrainingViewSwitch view="cursos" year={year} />
+      <CoursesView
+        courses={result.ok ? result.data.items : []}
+        hasMore={result.ok ? result.data.hasMore : false}
+        page={requestedPage}
+        year={year}
+        search={search}
+        years={years}
+        canRecord={canRecord}
+        loadError={result.ok ? null : result.message}
+      />
     </PageContainer>
   )
 }

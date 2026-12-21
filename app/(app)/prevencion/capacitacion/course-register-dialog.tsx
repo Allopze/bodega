@@ -19,6 +19,7 @@ import {
   type CourseKind,
 } from "@/lib/prevention/courses"
 import { createCourseSessionAction } from "./actions"
+import { CourseLinkField } from "./course-link-field"
 import {
   CourseSessionFields,
   courseSessionDraftProblem,
@@ -26,11 +27,23 @@ import {
   emptyCourseSessionDraft,
   type CourseSessionDraft,
 } from "./course-session-fields"
+import type { CourseListItem } from "./training-view"
 
-const KINDS: CourseKind[] = ["curso_art16", "epp_art13"]
+const KINDS: CourseKind[] = ["curso_art16", "epp_art13", "especifica"]
 const DEFAULT_TITLES: Record<string, string> = {
   curso_art16: "Curso de prevención de riesgos (art. 16)",
   epp_art13: "Capacitación de uso y mantención de EPP",
+}
+
+/**
+ * Tipo de sesión de un curso del catálogo: CAP-03 es la capacitación de EPP del
+ * art. 13 y cualquier otro curso es una capacitación específica (la misma regla
+ * del servidor, `courseKindForCatalogCode`, que no se importa acá porque arrastra
+ * la base de datos). Una sesión de un curso propio nunca debe quedar como «curso
+ * del art. 16»: contaría en el estado legal de cada persona.
+ */
+function kindForCourse(course: Pick<CourseListItem, "code">): CourseKind {
+  return course.code === "CAP-03" ? "epp_art13" : "especifica"
 }
 
 /**
@@ -39,9 +52,13 @@ const DEFAULT_TITLES: Record<string, string> = {
  * Cada persona de la nómina queda con sus minutos y su evaluación; el estado del
  * curso (vigente, por vencer, vencido…) se calcula con todas sus sesiones.
  */
-export function CourseRegisterDialog({ worksites, defaultWorksiteId }: {
+export function CourseRegisterDialog({ worksites, defaultWorksiteId, year, triggerLabel = "Registrar curso o sesión" }: {
   worksites: { id: string; name: string }[]
   defaultWorksiteId?: string
+  /** Año del programa: de ahí salen los cursos que se pueden elegir. */
+  year: number
+  /** «Registrar sesión» en la vista de cursos, donde «Nuevo curso» está al lado. */
+  triggerLabel?: string
 }) {
   const [open, setOpen] = React.useState(false)
   const [key, setKey] = React.useState(0)
@@ -50,24 +67,26 @@ export function CourseRegisterDialog({ worksites, defaultWorksiteId }: {
       <DialogTrigger asChild>
         <Button variant="secondary" size="sm" className="min-h-11 sm:min-h-0">
           <GraduationCap size={16} aria-hidden className="mr-1" />
-          Registrar curso o sesión
+          {triggerLabel}
         </Button>
       </DialogTrigger>
       <DialogContent aria-describedby="course-register-description" className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <RegisterForm key={key} worksites={worksites} defaultWorksiteId={defaultWorksiteId} onClose={() => setOpen(false)} />
+        <RegisterForm key={key} worksites={worksites} defaultWorksiteId={defaultWorksiteId} year={year} onClose={() => setOpen(false)} />
       </DialogContent>
     </Dialog>
   )
 }
 
-function RegisterForm({ worksites, defaultWorksiteId, onClose }: {
+function RegisterForm({ worksites, defaultWorksiteId, year, onClose }: {
   worksites: { id: string; name: string }[]
   defaultWorksiteId?: string
+  year: number
   onClose: () => void
 }) {
   const operation = useOperation({ feedback: "toast" })
   const [worksiteId, setWorksiteId] = React.useState(defaultWorksiteId && worksites.some((w) => w.id === defaultWorksiteId) ? defaultWorksiteId : "")
   const [kind, setKind] = React.useState<CourseKind>("curso_art16")
+  const [courseId, setCourseId] = React.useState("")
   const [title, setTitle] = React.useState<string>(DEFAULT_TITLES.curso_art16 ?? "")
   const [isPriorRecord, setIsPriorRecord] = React.useState(false)
   const [topics, setTopics] = React.useState<string[]>([])
@@ -83,6 +102,7 @@ function RegisterForm({ worksites, defaultWorksiteId, onClose }: {
         worksiteId,
         kind,
         title: title.trim(),
+        trainingCatalogItemId: courseId || null,
         isPriorRecord,
         topics: kind === "curso_art16" ? ART16_TOPICS.filter((topic) => topics.includes(topic.id)).map((topic) => topic.label) : [],
         ...courseSessionPayload(draft),
@@ -121,6 +141,22 @@ function RegisterForm({ worksites, defaultWorksiteId, onClose }: {
             />
           </Field>
         </div>
+        <CourseLinkField
+          id="course-catalog-item"
+          year={year}
+          worksiteId={worksiteId}
+          onDate={draft.startsOn}
+          value={courseId}
+          disabled={operation.pending}
+          onChange={(nextId, course) => {
+            setCourseId(nextId)
+            if (!course) return
+            // Elegir el curso fija de qué se trata: su nombre y el tipo de sesión que le corresponde.
+            setTitle(course.title)
+            setKind(kindForCourse(course))
+            setIsPriorRecord(false)
+          }}
+        />
         <Field label="Nombre del curso o módulo" htmlFor="course-title" required>
           <Input id="course-title" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={200} disabled={operation.pending} />
         </Field>

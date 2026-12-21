@@ -68,6 +68,39 @@ describe("CoverageSummaryCard", () => {
     expect(screen.queryByText(/no cuentan todav/)).toBeNull()
   })
 
+  it("suma «N pendientes de vinculación» con un enlace al Centro filtrado a esas actividades", () => {
+    render(<CoverageSummaryCard
+      report={report({
+        groups: [
+          { status: "link_required", blocks: false, issues: [issue(12, "link_required"), issue(13, "link_required")] },
+          { status: "instrument_required", blocks: false, issues: [issue(24, "instrument_required")] },
+        ],
+      })}
+      programId="pdtp-2026"
+    />)
+    const link = screen.getByRole("link", { name: /2 pendientes de vinculación/ })
+    expect(link.getAttribute("href")).toBe("/prevencion/pdtp/pdtp-2026/habilitacion?pestana=actividades&estado=pending_link")
+    // No se cuentan dos veces: lo demás que no cuenta sigue con su propia cifra.
+    expect(screen.getByText(/todavía no cuentan para el cumplimiento/).textContent).toMatch(/^1 /)
+  })
+
+  it("una sola pendiente de vinculación se dice en singular", () => {
+    render(<CoverageSummaryCard
+      report={report({ groups: [{ status: "link_required", blocks: false, issues: [issue(12, "link_required")] }] })}
+      programId="p-1"
+    />)
+    expect(screen.getByRole("link", { name: /1 pendiente de vinculación/ })).toBeDefined()
+  })
+
+  it("lo único pendiente es vincular: la tarjeta no colapsa a «todo listo»", () => {
+    render(<CoverageSummaryCard
+      report={report({ groups: [{ status: "link_required", blocks: false, issues: [issue(12, "link_required")] }] })}
+      programId="p-1"
+    />)
+    expect(screen.getByRole("progressbar")).toBeDefined()
+    expect(screen.queryByText(/tienen dónde ejecutarse/)).toBeNull()
+  })
+
   it("sin nada que resolver colapsa a una línea, sin barra ni CTA", () => {
     // Una tarjeta verde con barra llena y un botón que no lleva a ningún
     // trabajo es ruido en una página que ya apila seis secciones.

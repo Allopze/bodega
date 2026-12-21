@@ -6,14 +6,20 @@
  * - UX-01: la lista se pagina y se filtra en el servidor. Lo que la URL dice
  *   (`estado`, `q`, `page`, `faena`, `mes`) es lo que llega a la consulta, y las
  *   celdas del calendario aterrizan en «Todas», no en una pestaña que puede estar vacía.
+ * - `?vista=cursos` es otra lectura del módulo: la lista de cursos del año
+ *   (paginada y buscada en el servidor), sin tocar el calendario ni la lista de
+ *   actividades. Sin `vista`, la página es la de siempre.
  */
 import type { ReactNode } from "react"
 import { isValidElement } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { Button } from "@/components/ui/button"
 
 const session = vi.hoisted(() => ({ permissions: ["prevention:training:view"] as string[] }))
 const listPage = vi.hoisted(() => vi.fn())
 const listSlots = vi.hoisted(() => vi.fn())
+const listCourses = vi.hoisted(() => vi.fn())
+const listWorksites = vi.hoisted(() => vi.fn())
 const emptyCounts = { all: 0, pending: 0, completed: 0, not_completed: 0, not_applicable: 0 }
 
 vi.mock("next/navigation", () => ({ redirect: (href: string) => { throw new Error(`redirect:${href}`) } }))
@@ -25,7 +31,7 @@ vi.mock("@/lib/auth/scope", () => ({ resolveWorksiteScope: () => ({ mode: "some"
 vi.mock("@/lib/services/prevention-training-occurrences", () => ({
   resolveTrainingOccurrenceYear: async () => 2026,
   listTrainingOccurrencesPage: listPage,
-  listTrainingOccurrenceWorksites: async () => [],
+  listTrainingOccurrenceWorksites: listWorksites,
   listTrainingComplianceSlots: listSlots,
 }))
 vi.mock("@/lib/services/prevention-program-slots", () => ({
@@ -42,14 +48,24 @@ vi.mock("@/components/ui/export-button", () => ({ ExportLink: () => null }))
 vi.mock("./training-occurrence-list", () => ({ TrainingOccurrenceList: () => null }))
 vi.mock("./course-gaps-section", () => ({ CourseGapsSection: () => null }))
 vi.mock("./course-register-dialog", () => ({ CourseRegisterDialog: () => null }))
+vi.mock("./courses-view", () => ({ CoursesView: () => null }))
+vi.mock("./actions", () => ({ listTrainingCoursesAction: listCourses }))
 vi.mock("@/components/prevention/pdtp-scheduled-activity-panel-server", () => ({ PdtpScheduledActivityPanelServer: () => null }))
 
 import CapacitacionPage from "./page"
 import { ProgramComplianceSection } from "@/components/prevention/program-compliance-section"
 import { TrainingOccurrenceList } from "./training-occurrence-list"
 import { CourseGapsSection } from "./course-gaps-section"
+import { CourseRegisterDialog } from "./course-register-dialog"
+import { CoursesView } from "./courses-view"
+import { TrainingViewSwitch } from "./training-view-switch"
+import { PageHeader } from "@/components/ui/page-header"
 
 beforeEach(() => {
+  listWorksites.mockReset()
+  listWorksites.mockResolvedValue([{ id: "ws-1", name: "Faena Uno", isActive: true }, { id: "ws-9", name: "Faena cerrada", isActive: false }])
+  listCourses.mockReset()
+  listCourses.mockResolvedValue({ ok: true, data: { items: [], page: 1, hasMore: false } })
   listPage.mockReset()
   listPage.mockResolvedValue({ rows: [], total: 0, counts: emptyCounts })
   listSlots.mockReset()
@@ -230,5 +246,105 @@ describe("/prevencion/capacitacion · personas sin curso del art. 16", () => {
   it("quien sólo puede ver no recibe la exportación", async () => {
     const tree = await CapacitacionPage({ searchParams: Promise.resolve({}) })
     expect(findElement(tree, CourseGapsSection)?.props.canExport).toBe(false)
+  })
+})
+
+describe("/prevencion/capacitacion · las dos vistas", () => {
+  it("el control anual (por defecto) ofrece el selector de vista con «Control anual» activo y el año", async () => {
+    const tree = await CapacitacionPage({ searchParams: Promise.resolve({}) })
+    expect(findElement(tree, TrainingViewSwitch)?.props).toEqual({ view: "control", year: 2026 })
+    expect(listCourses).not.toHaveBeenCalled()
+  })
+
+  it("`vista=control` explícito es lo mismo que no pasar nada", async () => {
+    await listProps({ vista: "control" })
+    expect(listPage).toHaveBeenCalledTimes(1)
+    expect(listCourses).not.toHaveBeenCalled()
+  })
+
+  it("el botón de registrar sesión del control anual conserva su nombre y recibe el año de los cursos", async () => {
+    session.permissions = ["prevention:training:view", "prevention:training:record"]
+    const tree = await CapacitacionPage({ searchParams: Promise.resolve({ faena: "ws-1" }) })
+    const header = findElement(tree, PageHeader)!
+    const dialog = findElement(header.props.actions as ReactNode, CourseRegisterDialog)!
+    expect(dialog.props.year).toBe(2026)
+    expect(dialog.props.triggerLabel).toBeUndefined()
+  })
+
+  async function coursesTree(params: PageParams = { vista: "cursos" }) {
+    return CapacitacionPage({ searchParams: Promise.resolve(params) })
+  }
+
+  it("`vista=cursos` no consulta el calendario ni la lista de actividades: sólo los cursos del año", async () => {
+    await coursesTree()
+    expect(listCourses).toHaveBeenCalledWith({ year: 2026, query: undefined, page: 1 })
+    expect(listPage).not.toHaveBeenCalled()
+    expect(listSlots).not.toHaveBeenCalled()
+  })
+
+  it("la búsqueda y la página de la URL llegan a la consulta; la lista recibe lo que el servidor devolvió", async () => {
+    session.permissions = ["prevention:training:view", "prevention:training:record"]
+    const items = [{ id: "c-1", code: "CUR-001", title: "Primeros auxilios", itemType: "course", audience: "Todo el personal", origin: "user", isActive: true, sessionCount: 2, linkCount: 0 }]
+    listCourses.mockResolvedValue({ ok: true, data: { items, page: 3, hasMore: true } })
+    const tree = await coursesTree({ vista: "cursos", q: "  auxilios ", page: "3" })
+    expect(listCourses).toHaveBeenCalledWith({ year: 2026, query: "auxilios", page: 3 })
+    expect(findElement(tree, CoursesView)?.props).toMatchObject({
+      courses: items,
+      hasMore: true,
+      page: 3,
+      year: 2026,
+      search: "auxilios",
+      canRecord: true,
+      loadError: null,
+      years: expect.arrayContaining([2026]),
+    })
+  })
+
+  it("el selector de vista marca «Cursos»", async () => {
+    expect(findElement(await coursesTree(), TrainingViewSwitch)?.props).toEqual({ view: "cursos", year: 2026 })
+  })
+
+  it("con permiso de registrar, «Nuevo curso» abre el alta por URL y «Registrar sesión» queda al lado", async () => {
+    session.permissions = ["prevention:training:view", "prevention:training:record"]
+    const tree = await coursesTree({ vista: "cursos", faena: "ws-1", q: "alt" })
+    const actions = findElement(tree, PageHeader)!.props.actions as ReactNode
+    const newCourse = findElement(actions, Button)!
+    const link = (newCourse.props.children as { props: { href: string; children: string } })
+    expect(link.props.children).toBe("Nuevo curso")
+    const params = new URL(link.props.href, "http://x").searchParams
+    expect(params.get("nuevo")).toBe("1")
+    expect(params.get("vista")).toBe("cursos")
+    expect(params.get("q")).toBe("alt")
+    const dialog = findElement(actions, CourseRegisterDialog)!
+    expect(dialog.props).toMatchObject({ year: 2026, triggerLabel: "Registrar sesión", defaultWorksiteId: "ws-1" })
+    // Sólo faenas activas.
+    expect(dialog.props.worksites).toEqual([{ id: "ws-1", name: "Faena Uno" }])
+  })
+
+  it("quien sólo consulta no recibe acciones de alta", async () => {
+    const tree = await coursesTree()
+    expect(findElement(tree, PageHeader)!.props.actions).toBeUndefined()
+    expect(findElement(tree, CoursesView)!.props.canRecord).toBe(false)
+    expect(listWorksites).not.toHaveBeenCalled()
+  })
+
+  it("si el servidor no entrega la lista, la vista lo dice (no un vacío falso)", async () => {
+    listCourses.mockResolvedValue({ ok: false, message: "No tienes permisos para realizar esta acción" })
+    const props = findElement(await coursesTree(), CoursesView)!.props
+    expect(props.courses).toEqual([])
+    expect(props.loadError).toBe("No tienes permisos para realizar esta acción")
+  })
+
+  it("una página fuera de rango vuelve a la primera conservando la búsqueda", async () => {
+    listCourses.mockResolvedValue({ ok: true, data: { items: [], page: 9, hasMore: false } })
+    await expect(coursesTree({ vista: "cursos", q: "alt", page: "9" })).rejects.toThrow("redirect:/prevencion/capacitacion?vista=cursos&q=alt")
+  })
+
+  it("una página 1 vacía no redirige: es «no hay cursos»", async () => {
+    await expect(coursesTree({ vista: "cursos" })).resolves.toBeTruthy()
+  })
+
+  it("un `estado` desconocido no redirige en la vista de cursos (no le corresponde)", async () => {
+    await expect(coursesTree({ vista: "cursos", estado: "pendiente" })).resolves.toBeTruthy()
   })
 })

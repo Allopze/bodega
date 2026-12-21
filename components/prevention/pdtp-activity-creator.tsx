@@ -5,37 +5,69 @@ import * as React from "react"
 import { useRouter } from "next/navigation"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
+import { Callout } from "@/components/ui/callout"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { DatePicker } from "@/components/ui/date-picker"
 import { cn, codeYear, countOf, pluralize } from "@/lib/utils"
-import type { PdtpRecurrenceFrequency, PdtpRecurrenceRule } from "@/lib/services/pdtp/recurrence"
-import { expandPdtpScheduleDefinition, type PdtpScheduleDefinition } from "@/lib/services/pdtp/schedule-definition"
-import { listPdtpExecutionConnectors, type PdtpCompletionPolicy, type PdtpEvidenceKind } from "@/lib/services/pdtp/connectors"
+import { useOperation, type OperationResult } from "@/lib/hooks/use-operation"
+import { toast } from "@/lib/toast"
+import type { PdtpRecurrenceRule } from "@/lib/services/pdtp/recurrence"
+import { expandPdtpScheduleDefinition } from "@/lib/services/pdtp/schedule-definition"
+import { listCreatorConnectors } from "@/lib/prevention/pdtp/creator-connectors"
+import type { PdtpInstrumentSummary } from "@/lib/services/pdtp/instrument-links-contract"
+import {
+  accreditationChanged,
+  accreditationChoiceOptions,
+  buildAccreditationInput,
+  buildMeasurementInput,
+  choiceToMode,
+  describeAccreditationChanges,
+  describeAccreditationPreview,
+  eventKeyFromCompletionKey,
+  knownPopulation,
+  measurementChanged,
+  measurementDraftFromSaved,
+  reconcileAccreditationForConnector,
+  reconcileMeasurementForSchedule,
+  validateAccreditationDraft,
+  validateMeasurementDraft,
+  type AccreditationInputDraft,
+  type AccreditationSnapshot,
+  type MeasurementDraft,
+  type PdtpAccreditationChoice,
+  type PopulationHints,
+} from "@/lib/prevention/pdtp/accreditation-preview"
 import { savePdtpProgramActivityAction, updatePdtpActivityAction } from "@/app/(app)/prevencion/pdtp/actions"
 import { PdtpActivityPicker, type PdtpActivityPickerOption } from "@/components/prevention/pdtp-activity-picker"
+import { AccreditationSection } from "@/components/prevention/pdtp-activity-creator/accreditation-section"
+import { MeasurementSection } from "@/components/prevention/pdtp-activity-creator/measurement-section"
+import { MoreOptionsSection, type MoreOptionsValue } from "@/components/prevention/pdtp-activity-creator/more-options-section"
+import { ScheduleSection } from "@/components/prevention/pdtp-activity-creator/schedule-section"
+import {
+  EMPTY_DRAFT,
+  compatibilityFrequency,
+  draftFromInitial,
+  sanitizeStoredDraft,
+  savedMeasurementOf,
+  type Draft,
+  type PdtpActivityCreatorInitialValue,
+} from "@/components/prevention/pdtp-activity-creator/draft"
+import type { ScheduleMode, ScheduleValue } from "@/components/prevention/pdtp-activity-creator/schedule-section"
+import { ActivityPreview } from "@/components/prevention/pdtp-activity-creator/preview-section"
+import type {
+  CreatorCapabilityOption,
+  CreatorConnectorOption,
+  CreatorWorksiteOption,
+  ReminderDraft,
+} from "@/components/prevention/pdtp-activity-creator/types"
+
+export type { CreatorCapabilityOption, CreatorConnectorOption, CreatorWorksiteOption } from "@/components/prevention/pdtp-activity-creator/types"
+export type { PopulationHints } from "@/lib/prevention/pdtp/accreditation-preview"
+export type { PdtpActivityCreatorInitialValue } from "@/components/prevention/pdtp-activity-creator/draft"
 
 type ResponsibleOption = { slug: string; displayName: string }
-type ScheduleMode = "scheduled" | "on_demand" | "triggered"
-type ConnectorOption = {
-  key: string
-  label: string
-  moduleHref: string
-  supportedEvents: Array<{ key: string; label: string }>
-  supportedBindingSourceTypes: readonly string[]
-  supportedCompletionPolicies: readonly PdtpCompletionPolicy[]
-  supportedEvidenceKinds: readonly PdtpEvidenceKind[]
-}
-type InstrumentOption = {
-  id: string
-  label: string
-  sourceType: string
-  catalogActivityId: string
-}
-
-type ReminderDraft = { offsetValue: number; offsetUnit: "hour" | "day" }
 
 export type PdtpActivityCreatorMode = "annual_add" | "admin_create_and_add" | "edit"
 
@@ -48,203 +80,7 @@ export type PdtpActivityCreatorProgramOption = {
   periodEnd?: string | null
 }
 
-export type PdtpActivityCreatorInitialValue = {
-  id: string
-  n: number
-  catalogActivityId: string | null
-  activity: string
-  program: string
-  responsibleSlugs: string[]
-  audienceRoles: string[]
-  scheduleMode: ScheduleMode
-  recurrenceRule: PdtpRecurrenceRule | null
-  scheduleDefinition: PdtpScheduleDefinition | null
-  triggerType: string | null
-  triggerDescription: string | null
-  dueDays: number | null
-  dueHours: number | null
-  evidenceRequirement: string | null
-  notes: string | null
-  executionConfig: {
-    destinationConnectorKey: string
-    accreditationBindingId: string | null
-    completionPolicy: PdtpCompletionPolicy
-    evidenceRequired: boolean
-    acceptedEvidenceKinds: PdtpEvidenceKind[]
-  } | null
-  reminderRules: ReminderDraft[]
-}
-
-type Draft = {
-  sourceKind: "catalog" | "new"
-  code: string
-  title: string
-  description: string
-  executionGuidance: string
-  catalogActivityId: string
-  responsibleSlug: string
-  audienceRoles: string
-  scheduleMode: ScheduleMode
-  frequency: PdtpRecurrenceFrequency
-  interval: number
-  plannedQuantity: number
-  weekOfMonth: number
-  scheduleKind: "one_time" | "recurring"
-  oneTimeDate: string
-  startDate: string
-  endDate: string
-  recurrenceUnit: "day" | "week" | "month" | "year"
-  recurrenceEvery: number
-  dayOfMonth: number
-  weekdays: number[]
-  triggerType: string
-  triggerDescription: string
-  triggerConnectorKey: string
-  triggerEventKey: string
-  dueUnit: "hour" | "day"
-  dueDays: number
-  dueHours: number
-  destinationConnectorKey: string
-  completionPolicy: PdtpCompletionPolicy
-  evidenceRequired: boolean
-  acceptedEvidenceKinds: PdtpEvidenceKind[]
-  instrumentId: string
-  reminderRules: ReminderDraft[]
-  evidenceRequirement: string
-  notes: string
-}
-
-const EMPTY_DRAFT: Draft = {
-  sourceKind: "catalog",
-  code: "PDT-",
-  title: "",
-  description: "",
-  executionGuidance: "",
-  catalogActivityId: "",
-  responsibleSlug: "",
-  audienceRoles: "",
-  scheduleMode: "scheduled",
-  frequency: "monthly",
-  interval: 1,
-  plannedQuantity: 1,
-  weekOfMonth: 1,
-  scheduleKind: "recurring",
-  oneTimeDate: "",
-  startDate: "",
-  endDate: "",
-  recurrenceUnit: "month",
-  recurrenceEvery: 1,
-  dayOfMonth: 1,
-  weekdays: [1],
-  triggerType: "",
-  triggerDescription: "",
-  triggerConnectorKey: "worker",
-  triggerEventKey: "worker_created",
-  dueUnit: "day",
-  dueDays: 5,
-  dueHours: 24,
-  destinationConnectorKey: "inspections",
-  completionPolicy: "source_completed",
-  evidenceRequired: true,
-  acceptedEvidenceKinds: ["generated_record", "file"],
-  instrumentId: "",
-  reminderRules: [{ offsetValue: -5, offsetUnit: "day" }],
-  evidenceRequirement: "Registro de ejecución y evidencia verificable",
-  notes: "",
-}
-
-const DEFAULT_CONNECTORS: ConnectorOption[] = listPdtpExecutionConnectors().map((connector) => ({
-  key: connector.key,
-  label: connector.label,
-  moduleHref: connector.moduleHref,
-  supportedEvents: connector.supportedEvents.map((event) => ({ key: event.key, label: event.label })),
-  supportedBindingSourceTypes: connector.supportedBindingSourceTypes,
-  supportedCompletionPolicies: connector.supportedCompletionPolicies,
-  supportedEvidenceKinds: connector.supportedEvidenceKinds,
-}))
-
-const EVIDENCE_LABELS: Record<PdtpEvidenceKind, string> = {
-  file: "Archivo",
-  photo: "Fotografía",
-  checklist: "Checklist",
-  signature: "Firma",
-  generated_record: "Registro del submódulo",
-}
-
-const MODE_OPTIONS: Array<{ value: ScheduleMode; label: string; description: string }> = [
-  { value: "scheduled", label: "Con frecuencia", description: "Se repite semanal, mensual o en otro intervalo." },
-  { value: "on_demand", label: "Cuando se necesite", description: "Permanece disponible sin inventar una meta semanal." },
-  { value: "triggered", label: "Cuando ocurra un evento", description: "Nace una obligación con plazo al ocurrir un hecho." },
-]
-
-function compatibilityFrequency(unit: Draft["recurrenceUnit"], every: number): PdtpRecurrenceFrequency {
-  if (unit === "week") return "weekly"
-  if (unit === "year") return "annual"
-  if (unit === "month" && every === 3) return "quarterly"
-  if (unit === "month" && every === 6) return "semiannual"
-  if (unit === "month" && every === 12) return "annual"
-  // La grilla histórica no puede expresar días civiles. La definición nueva
-  // sí los conserva; esta proyección sólo mantiene consumidores antiguos
-  // compatibles y nunca genera celdas para la actividad nueva.
-  return "monthly"
-}
-
-function draftFromInitial(
-  initial: PdtpActivityCreatorInitialValue | undefined,
-  defaults: { responsibleSlug: string; startDate: string; endDate: string; sourceKind: Draft["sourceKind"] },
-): Draft {
-  if (!initial) return {
-    ...EMPTY_DRAFT,
-    sourceKind: defaults.sourceKind,
-    responsibleSlug: defaults.responsibleSlug,
-    startDate: defaults.startDate,
-    endDate: defaults.endDate,
-  }
-
-  const definition = initial.scheduleDefinition
-  const recurrence = initial.recurrenceRule
-  const config = initial.executionConfig
-  const dueUnit: Draft["dueUnit"] = initial.dueHours != null || (definition?.kind === "event" || definition?.kind === "on_demand") && definition.dueUnit === "hour"
-    ? "hour"
-    : "day"
-  return {
-    ...EMPTY_DRAFT,
-    sourceKind: "catalog",
-    catalogActivityId: initial.catalogActivityId ?? "",
-    description: initial.activity,
-    executionGuidance: initial.program,
-    responsibleSlug: initial.responsibleSlugs[0] ?? defaults.responsibleSlug,
-    audienceRoles: initial.audienceRoles.join(", "),
-    scheduleMode: initial.scheduleMode,
-    frequency: recurrence?.frequency ?? "monthly",
-    interval: recurrence?.interval ?? 1,
-    plannedQuantity: definition?.kind === "recurring" ? definition.plannedQuantity ?? 1 : recurrence?.plannedQuantity ?? 1,
-    weekOfMonth: recurrence?.weekOfMonth ?? 1,
-    scheduleKind: definition?.kind === "one_time" ? "one_time" : "recurring",
-    oneTimeDate: definition?.kind === "one_time" ? definition.date : "",
-    startDate: definition?.kind === "recurring" ? definition.startDate : defaults.startDate,
-    endDate: definition?.kind === "recurring" ? definition.endDate : defaults.endDate,
-    recurrenceUnit: definition?.kind === "recurring" ? definition.unit : "month",
-    recurrenceEvery: definition?.kind === "recurring" ? definition.every : 1,
-    dayOfMonth: definition?.kind === "recurring" ? definition.dayOfMonth ?? 1 : 1,
-    weekdays: definition?.kind === "recurring" ? definition.weekdays ?? [1] : [1],
-    triggerType: initial.triggerType ?? "",
-    triggerDescription: initial.triggerDescription ?? "",
-    triggerConnectorKey: definition?.kind === "event" ? definition.triggerConnectorKey : EMPTY_DRAFT.triggerConnectorKey,
-    triggerEventKey: definition?.kind === "event" ? definition.triggerEventKey : EMPTY_DRAFT.triggerEventKey,
-    dueUnit,
-    dueDays: dueUnit === "day" ? initial.dueDays ?? ((definition?.kind === "event" || definition?.kind === "on_demand") ? definition.dueValue : 5) : 5,
-    dueHours: dueUnit === "hour" ? initial.dueHours ?? ((definition?.kind === "event" || definition?.kind === "on_demand") ? definition.dueValue : 24) : 24,
-    destinationConnectorKey: config?.destinationConnectorKey ?? EMPTY_DRAFT.destinationConnectorKey,
-    completionPolicy: config?.completionPolicy ?? EMPTY_DRAFT.completionPolicy,
-    evidenceRequired: config?.evidenceRequired ?? Boolean(initial.evidenceRequirement),
-    acceptedEvidenceKinds: config?.acceptedEvidenceKinds ?? EMPTY_DRAFT.acceptedEvidenceKinds,
-    instrumentId: config?.accreditationBindingId ?? "",
-    reminderRules: initial.reminderRules,
-    evidenceRequirement: initial.evidenceRequirement ?? "",
-    notes: initial.notes ?? "",
-  }
-}
+const DEFAULT_CONNECTORS: CreatorConnectorOption[] = listCreatorConnectors()
 
 export type PdtpActivityCreatorProps = {
   mode: PdtpActivityCreatorMode
@@ -256,14 +92,26 @@ export type PdtpActivityCreatorProps = {
   programYear?: number
   programPeriodStart?: string | null
   programPeriodEnd?: string | null
-  connectors?: ConnectorOption[]
-  instruments?: InstrumentOption[]
+  connectors?: CreatorConnectorOption[]
+  /** Faenas del programa donde se puede vincular. Sin ellas no se ofrece «Vincular ahora». */
+  programWorksites?: CreatorWorksiteOption[]
+  /** `true` si la persona puede vincular «Todas las faenas» (alcance global). */
+  canLinkAllWorksites?: boolean
+  /** Capacidades activas para armar el grupo de personas de una cobertura. */
+  capabilities?: CreatorCapabilityOption[]
+  /** Padrones conocidos por faena; sin ellos la vista previa no muestra cifras. */
+  populationHints?: PopulationHints
   initialCatalogActivityId?: string
   initialActivity?: PdtpActivityCreatorInitialValue
   canCreateCatalogActivity?: boolean
+  /** Al editar: lleva la vista a «¿Cómo se acredita?» al abrir (desde «Vincular» de la tabla). */
+  focusSection?: "accreditation"
   onSaved?: () => void
   onCancel?: () => void
 }
+
+const NO_WORKSITES: CreatorWorksiteOption[] = []
+const NO_CAPABILITIES: CreatorCapabilityOption[] = []
 
 export function PdtpActivityCreator({
   mode,
@@ -276,14 +124,20 @@ export function PdtpActivityCreator({
   programPeriodStart,
   programPeriodEnd,
   connectors = DEFAULT_CONNECTORS,
-  instruments = [],
+  programWorksites = NO_WORKSITES,
+  canLinkAllWorksites = true,
+  capabilities = NO_CAPABILITIES,
+  populationHints,
   initialCatalogActivityId,
   initialActivity,
   canCreateCatalogActivity = false,
+  focusSection,
   onSaved,
   onCancel,
 }: PdtpActivityCreatorProps) {
   const router = useRouter()
+  const op = useOperation()
+  const editing = mode === "edit"
   const [selectedProgramId, setSelectedProgramId] = React.useState(programId ?? programs[0]?.id ?? "")
   const selectedProgram = programs.find((program) => program.id === selectedProgramId)
   const effectiveProgramId = programId ?? selectedProgramId
@@ -303,17 +157,27 @@ export function PdtpActivityCreator({
     }),
     catalogActivityId: initialActivity?.catalogActivityId ?? initialCatalogActivityId ?? "",
   }))
-  const [hydrated, setHydrated] = React.useState(mode === "edit")
-  const [pending, setPending] = React.useState(false)
-  const [message, setMessage] = React.useState<{ ok: boolean; text: string } | null>(null)
-  const [evidenceSectionOpen, setEvidenceSectionOpen] = React.useState(true)
+  const [hydrated, setHydrated] = React.useState(editing)
+  const [attempted, setAttempted] = React.useState(false)
+  const [accreditationNotices, setAccreditationNotices] = React.useState<string[]>([])
+  // Adonde vuelve quien crea el instrumento en otro submódulo: sólo se conoce en el navegador.
+  const [returnTo, setReturnTo] = React.useState<string | null>(null)
+  const accreditationRef = React.useRef<HTMLElement>(null)
 
   React.useEffect(() => {
-    if (mode === "edit") return
+    setReturnTo(`${window.location.pathname}${window.location.search}`)
+  }, [])
+
+  React.useEffect(() => {
+    if (focusSection === "accreditation") accreditationRef.current?.scrollIntoView?.({ block: "start" })
+  }, [focusSection])
+
+  React.useEffect(() => {
+    if (editing) return
     try {
       const saved = window.localStorage.getItem(storageKey)
       if (saved) {
-        const parsed = JSON.parse(saved) as Partial<Draft>
+        const parsed = sanitizeStoredDraft(JSON.parse(saved) as Partial<Draft>)
         const legacyOffset = (parsed as Partial<Draft> & { reminderOffset?: unknown }).reminderOffset
         const storedRules = Array.isArray(parsed.reminderRules)
           ? parsed.reminderRules.filter((rule): rule is ReminderDraft => Boolean(rule && typeof rule === "object"
@@ -322,10 +186,12 @@ export function PdtpActivityCreator({
           : typeof legacyOffset === "number" && Number.isFinite(legacyOffset)
             ? [{ offsetValue: legacyOffset, offsetUnit: "day" as const }]
             : EMPTY_DRAFT.reminderRules
+        const scheduleMode = (parsed.scheduleMode ?? EMPTY_DRAFT.scheduleMode) as ScheduleMode
         setDraft({
           ...EMPTY_DRAFT,
           ...parsed,
           reminderRules: storedRules,
+          measurement: reconcileMeasurementForSchedule(parsed.measurement ?? EMPTY_DRAFT.measurement, scheduleMode),
           catalogActivityId: initialCatalogActivityId || parsed.catalogActivityId || "",
           responsibleSlug: parsed.responsibleSlug || defaultResponsibleSlug,
           startDate: parsed.startDate || defaultStartDate,
@@ -336,12 +202,12 @@ export function PdtpActivityCreator({
       // Un borrador local corrupto o storage deshabilitado no bloquea el formulario.
     }
     setHydrated(true)
-  }, [defaultEndDate, defaultResponsibleSlug, defaultStartDate, initialCatalogActivityId, initialSourceKind, mode, storageKey])
+  }, [defaultEndDate, defaultResponsibleSlug, defaultStartDate, initialCatalogActivityId, initialSourceKind, editing, storageKey])
 
   React.useEffect(() => {
-    if (!hydrated || mode === "edit") return
+    if (!hydrated || editing) return
     try { window.localStorage.setItem(storageKey, JSON.stringify(draft)) } catch { /* almacenamiento opcional */ }
-  }, [draft, hydrated, mode, storageKey])
+  }, [draft, hydrated, editing, storageKey])
 
   function selectProgram(nextProgramId: string) {
     const nextProgram = programs.find((program) => program.id === nextProgramId)
@@ -353,36 +219,32 @@ export function PdtpActivityCreator({
       endDate: nextProgram.periodEnd ?? `${nextProgram.year}-12-31`,
       oneTimeDate: "",
     }))
-    setMessage(null)
+    op.setMessage("")
   }
 
   function patch<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft((current) => ({
       ...current,
       [key]: value,
-      ...(key === "catalogActivityId" || key === "destinationConnectorKey" ? { instrumentId: "" } : {}),
+      // Una forma de medir que no corresponde al calendario nuevo pasa a la propia del calendario.
+      ...(key === "scheduleMode" ? { measurement: reconcileMeasurementForSchedule(current.measurement, value as ScheduleMode) } : {}),
     }))
-    setMessage(null)
+    op.setMessage("")
   }
 
-  function updateReminderRule(index: number, patchValue: Partial<ReminderDraft>) {
-    setDraft((current) => ({
-      ...current,
-      reminderRules: current.reminderRules.map((rule, ruleIndex) => ruleIndex === index ? { ...rule, ...patchValue } : rule),
-    }))
-    setMessage(null)
+  // Los campos del calendario son un subconjunto del borrador, con los mismos tipos.
+  function patchSchedule<K extends keyof ScheduleValue>(key: K, value: ScheduleValue[K]) {
+    patch(key, value as Draft[K])
   }
 
-  function addReminderRule() {
-    setDraft((current) => current.reminderRules.length >= 20
-      ? current
-      : { ...current, reminderRules: [...current.reminderRules, { offsetValue: 0, offsetUnit: "day" }] })
-    setMessage(null)
+  function patchMeasurement(change: Partial<MeasurementDraft>) {
+    setDraft((current) => ({ ...current, measurement: { ...current.measurement, ...change } }))
+    op.setMessage("")
   }
 
-  function removeReminderRule(index: number) {
-    setDraft((current) => ({ ...current, reminderRules: current.reminderRules.filter((_, ruleIndex) => ruleIndex !== index) }))
-    setMessage(null)
+  function patchMoreOptions<K extends keyof MoreOptionsValue>(key: K, value: MoreOptionsValue[K]) {
+    setDraft((current) => ({ ...current, [key]: value }))
+    op.setMessage("")
   }
 
   const recurrenceRule: PdtpRecurrenceRule = {
@@ -393,11 +255,8 @@ export function PdtpActivityCreator({
   }
   const selectedCatalogActivity = catalogActivities.find((activity) => activity.id === draft.catalogActivityId)
   const selectedDestination = connectors.find((connector) => connector.key === draft.destinationConnectorKey) ?? connectors[0]
-  const selectedTriggerConnector = connectors.find((connector) => connector.key === draft.triggerConnectorKey) ?? connectors[0]
-  const availableEvents = selectedTriggerConnector?.supportedEvents ?? []
   const acceptedEvidenceKinds = selectedDestination?.supportedEvidenceKinds ?? []
-  const availableInstruments = instruments.filter((instrument) => instrument.catalogActivityId === selectedCatalogActivity?.id
-    && (selectedDestination?.supportedBindingSourceTypes ?? []).includes(instrument.sourceType))
+  const destinationCanConfigure = selectedDestination?.canConfigure !== false
 
   React.useEffect(() => {
     if (!selectedDestination) return
@@ -409,6 +268,124 @@ export function PdtpActivityCreator({
       acceptedEvidenceKinds: current.acceptedEvidenceKinds.filter((kind) => selectedDestination.supportedEvidenceKinds.includes(kind)),
     }))
   }, [selectedDestination])
+
+  /* ── Cómo se acredita ─────────────────────────────────────────────────── */
+
+  const savedConfig = initialActivity?.executionConfig ?? null
+  const savedAccreditation = { mode: savedConfig?.accreditationMode ?? null, completionEventKey: savedConfig?.completionEventKey ?? null }
+  const historical = editing && savedAccreditation.mode === null
+  const canLinkNow = programWorksites.length > 0 && destinationCanConfigure
+  const choiceOptions = selectedDestination
+    ? accreditationChoiceOptions(selectedDestination, { editing, canLinkNow, historical })
+    : []
+  // Lo que el submódulo elegido admite: lo demás no se arrastra en silencio (ver `selectDestination`).
+  const accreditation = selectedDestination
+    ? reconcileAccreditationForConnector(
+      { choice: draft.accreditationChoice, eventKey: draft.completionEventKey, instrument: draft.instrument },
+      selectedDestination,
+      { editing, canLinkNow, historical },
+    ).draft
+    : { choice: draft.accreditationChoice, eventKey: draft.completionEventKey, instrument: draft.instrument }
+  const linkScope = draft.linkScope && programWorksites.some((worksite) => worksite.id === draft.linkScope)
+    ? draft.linkScope
+    : canLinkAllWorksites ? "" : programWorksites[0]?.id ?? ""
+  const accreditationInput: AccreditationInputDraft = {
+    ...accreditation,
+    connectorKey: selectedDestination?.key ?? draft.destinationConnectorKey,
+    worksiteId: linkScope || null,
+  }
+  const accreditationErrors = selectedDestination ? validateAccreditationDraft(accreditation, selectedDestination) : {}
+
+  function selectDestination(connectorKey: string) {
+    const connector = connectors.find((item) => item.key === connectorKey)
+    if (!connector) return
+    const { draft: next, notices } = reconcileAccreditationForConnector(
+      { choice: draft.accreditationChoice, eventKey: draft.completionEventKey, instrument: draft.instrument },
+      connector,
+      { editing, canLinkNow: programWorksites.length > 0 && connector.canConfigure !== false, historical },
+    )
+    setDraft((current) => ({
+      ...current,
+      destinationConnectorKey: connectorKey,
+      accreditationChoice: next.choice,
+      completionEventKey: next.eventKey,
+      instrument: next.instrument,
+    }))
+    setAccreditationNotices(notices)
+    op.setMessage("")
+  }
+
+  function changeAccreditation(change: Partial<{ choice: PdtpAccreditationChoice; eventKey: string; instrument: PdtpInstrumentSummary | null; linkScope: string }>) {
+    setDraft((current) => ({
+      ...current,
+      ...(change.choice !== undefined ? { accreditationChoice: change.choice } : {}),
+      ...(change.eventKey !== undefined ? { completionEventKey: change.eventKey } : {}),
+      ...(change.instrument !== undefined ? { instrument: change.instrument } : {}),
+      ...(change.linkScope !== undefined ? { linkScope: change.linkScope } : {}),
+    }))
+    setAccreditationNotices([])
+    op.setMessage("")
+  }
+
+  /* ── Cómo se mide ─────────────────────────────────────────────────────── */
+
+  const savedMeasure = initialActivity ? savedMeasurementOf(initialActivity) : null
+  const savedMeasurement = savedMeasure ? measurementDraftFromSaved(savedMeasure) : null
+  const measurementErrors = validateMeasurementDraft(draft.measurement)
+  const measurementDirty = savedMeasurement ? measurementChanged(savedMeasurement, draft.measurement) : true
+  // Sólo se valida y se envía lo que la persona cambió: abrir «Configurar» no reescribe la medición.
+  const visibleMeasurementErrors = attempted && measurementDirty ? measurementErrors : {}
+  const visibleAccreditationErrors = attempted ? accreditationErrors : {}
+
+  /* ── Vista previa ─────────────────────────────────────────────────────── */
+
+  const capabilityNameByCode = new Map(capabilities.map((capability) => [capability.code, capability.name]))
+  const namesFor = (codes: readonly string[]) => codes.map((code) => capabilityNameByCode.get(code) ?? code)
+  const scopeWorksiteIds = linkScope && accreditation.choice === "link_now" ? [linkScope] : programWorksites.map((worksite) => worksite.id)
+  const population = knownPopulation(populationHints, draft.measurement.subjectSource, draft.measurement.capabilityCodes, scopeWorksiteIds)
+  const eventLabelOf = (connector: CreatorConnectorOption | undefined, eventKey: string) =>
+    (connector?.completionEvents ?? connector?.supportedEvents)?.find((event) => event.key === eventKey)?.label ?? null
+  const currentEventLabel = accreditation.choice === "native_event" ? eventLabelOf(selectedDestination, accreditation.eventKey) : null
+  const instrumentSummary = accreditation.instrument
+  const preview = describeAccreditationPreview({
+    connectorLabel: selectedDestination?.label ?? "el submódulo",
+    kinds: selectedDestination?.instrumentKinds,
+    scheduleMode: draft.scheduleMode,
+    choice: accreditation.choice,
+    instrument: instrumentSummary
+      ? { name: instrumentSummary.name, kindLabel: instrumentSummary.kindLabel, eventLabel: instrumentSummary.eventLabel, sourceType: instrumentSummary.ref.sourceType }
+      : null,
+    eventLabel: currentEventLabel,
+    scopeWorksiteName: linkScope ? programWorksites.find((worksite) => worksite.id === linkScope)?.name ?? null : null,
+    measurement: draft.measurement,
+    capabilityNames: namesFor(draft.measurement.capabilityCodes),
+    population,
+    singleWorksite: scopeWorksiteIds.length === 1,
+  })
+  const changes = editing && savedMeasurement
+    ? (() => {
+        const savedConnectorKey = savedConfig?.destinationConnectorKey
+        const savedConnector = connectors.find((connector) => connector.key === savedConnectorKey)
+        const savedEventKey = eventKeyFromCompletionKey(savedConfig?.completionEventKey)
+        const before: AccreditationSnapshot = {
+          mode: savedAccreditation.mode,
+          eventLabel: savedAccreditation.mode === "native_event" ? eventLabelOf(savedConnector, savedEventKey) : null,
+          measurement: savedMeasurement,
+          capabilityNames: namesFor(savedMeasurement.capabilityCodes),
+        }
+        const after: AccreditationSnapshot = {
+          mode: choiceToMode(accreditation.choice),
+          eventLabel: currentEventLabel,
+          // Un modo anterior que no se tocó no se compara con nada: sigue siendo el guardado.
+          measurement: measurementDirty ? draft.measurement : savedMeasurement,
+          capabilityNames: namesFor((measurementDirty ? draft.measurement : savedMeasurement).capabilityCodes),
+        }
+        return describeAccreditationChanges(before, after)
+      })()
+    : undefined
+
+  /* ── Vista previa de la recurrencia ───────────────────────────────────── */
+
   const recurrencePreview = draft.scheduleMode === "scheduled"
     ? draft.scheduleKind === "one_time"
       ? "Una ejecución en la fecha seleccionada."
@@ -434,43 +411,27 @@ export function PdtpActivityCreator({
     : draft.scheduleMode === "on_demand"
       ? "No genera una cuota semanal. Se mide solo cuando existan solicitudes o casos reales."
       : `Cada evento abre una obligación con plazo de ${draft.dueUnit === "day" ? draft.dueDays : draft.dueHours} ${pluralize(draft.dueUnit === "day" ? draft.dueDays : draft.dueHours, draft.dueUnit === "day" ? "día" : "hora")}.`
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
+
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    // Un envío que nace en un diálogo hijo (el selector de instrumentos) sube por el árbol de React hasta aquí: no es de este formulario.
+    if (event.target !== event.currentTarget) return
     event.preventDefault()
-    if (!effectiveProgramId) {
-      setMessage({ ok: false, text: "Selecciona un programa anual editable." })
-      return
+    const fail = (text: string) => op.setMessage(text, "error")
+    if (!effectiveProgramId) return fail("Selecciona un programa anual editable.")
+    if (editing && !initialActivity) return fail("No se encontró la actividad que quieres editar.")
+    if (!editing && draft.sourceKind === "catalog" && !selectedCatalogActivity) return fail("Selecciona una actividad del catálogo antes de guardar.")
+    if (!editing && draft.sourceKind === "new" && (!draft.code.trim() || !draft.title.trim() || !draft.description.trim() || !draft.executionGuidance.trim())) {
+      return fail("Completa código, título, descripción y guía de ejecución.")
     }
-    if (mode === "edit" && !initialActivity) {
-      setMessage({ ok: false, text: "No se encontró la actividad que quieres editar." })
-      return
-    }
-    if (mode !== "edit" && draft.sourceKind === "catalog" && !selectedCatalogActivity) {
-      setMessage({ ok: false, text: "Selecciona una actividad del catálogo antes de guardar." })
-      return
-    }
-    if (mode !== "edit" && draft.sourceKind === "new" && (!draft.code.trim() || !draft.title.trim() || !draft.description.trim() || !draft.executionGuidance.trim())) {
-      setMessage({ ok: false, text: "Completa código, título, descripción y guía de ejecución." })
-      return
-    }
-    if (!draft.responsibleSlug) {
-      setMessage({ ok: false, text: "Selecciona el responsable antes de guardar." })
-      return
-    }
-    if (draft.scheduleMode === "triggered" && !draft.triggerDescription.trim()) {
-      setMessage({ ok: false, text: "Describe el evento que debe generar la obligación." })
-      return
-    }
-    if (draft.scheduleMode === "scheduled" && draft.scheduleKind === "one_time" && !draft.oneTimeDate) {
-      setMessage({ ok: false, text: "Selecciona la fecha de la actividad." })
-      return
-    }
-    if (draft.scheduleMode === "scheduled" && draft.scheduleKind === "recurring" && (!draft.startDate || !draft.endDate)) {
-      setMessage({ ok: false, text: "Define el inicio y el fin de la recurrencia." })
-      return
-    }
-    if (!selectedDestination) {
-      setMessage({ ok: false, text: "Selecciona el submódulo donde se ejecutará la actividad." })
-      return
+    if (!draft.responsibleSlug) return fail("Selecciona el responsable antes de guardar.")
+    if (draft.scheduleMode === "triggered" && !draft.triggerDescription.trim()) return fail("Describe el evento que debe generar la obligación.")
+    if (draft.scheduleMode === "scheduled" && draft.scheduleKind === "one_time" && !draft.oneTimeDate) return fail("Selecciona la fecha de la actividad.")
+    if (draft.scheduleMode === "scheduled" && draft.scheduleKind === "recurring" && (!draft.startDate || !draft.endDate)) return fail("Define el inicio y el fin de la recurrencia.")
+    if (!selectedDestination) return fail("Selecciona el submódulo donde se ejecutará la actividad.")
+    if (!destinationCanConfigure) return fail(`No tienes permiso para configurar ${selectedDestination.label}. Pídeselo a quien lo administra o elige otro submódulo.`)
+    setAttempted(true)
+    if (Object.keys(accreditationErrors).length > 0 || (measurementDirty && Object.keys(measurementErrors).length > 0)) {
+      return fail("Revisa los campos marcados.")
     }
 
     const responsible = responsibleCatalog.find((option) => option.slug === draft.responsibleSlug)
@@ -505,82 +466,95 @@ export function PdtpActivityCreator({
         required: draft.evidenceRequired,
         acceptedKinds: draft.acceptedEvidenceKinds.filter((kind) => acceptedEvidenceKinds.includes(kind)),
       },
-      accreditationBindingId: draft.instrumentId || null,
+      // El vínculo histórico ya no se elige aquí; se reenvía tal cual para no borrarlo al configurar.
+      accreditationBindingId: draft.legacyBindingId || null,
     }
-    setPending(true)
-    setMessage(null)
-    try {
-      const common = {
-        responsibleSlugs: [draft.responsibleSlug],
-        responsibleDisplay: responsible?.displayName ?? draft.responsibleSlug,
-        audienceRoles: draft.audienceRoles.split(",").map((role) => role.trim()).filter(Boolean),
+    // Al crear siempre se declara cómo se acredita y cómo se mide; al editar, sólo lo que cambió (ausente = se conserva).
+    const accreditationPayload = editing
+      ? (accreditationChanged(savedAccreditation, accreditationInput) ? buildAccreditationInput(accreditationInput) : null)
+      : buildAccreditationInput(accreditationInput)
+    const measurementPayload = editing ? (measurementDirty ? buildMeasurementInput(draft.measurement) : null) : buildMeasurementInput(draft.measurement)
+    const audienceRoles = draft.audienceRoles.split(",").map((role) => role.trim()).filter(Boolean)
+    const triggerType = draft.scheduleMode === "triggered" ? draft.triggerType || "evento_operacional" : null
+    const triggerDescription = draft.scheduleMode === "triggered" ? draft.triggerDescription : null
+    const evidenceRequirement = draft.evidenceRequirement || null
+
+    op.run(async (): Promise<OperationResult> => {
+      if (editing) {
+        // Sólo se reenvía lo que esta pantalla edita: el texto de la actividad y su guía no se reemplazan por el del catálogo.
+        const initialResponsibles = initialActivity!.responsibleSlugs
+        const keepsResponsibles = initialResponsibles.length > 0 && draft.responsibleSlug === initialResponsibles[0]
+        const responsibleSlugs = keepsResponsibles ? initialResponsibles : [draft.responsibleSlug]
+        return updatePdtpActivityAction({
+          activityId: initialActivity!.id,
+          responsibleSlugs,
+          responsibleDisplay: responsibleSlugs
+            .map((slug) => responsibleCatalog.find((option) => option.slug === slug)?.displayName ?? slug)
+            .join(", ") || responsible?.displayName || draft.responsibleSlug,
+          audienceRoles,
+          scheduleMode: draft.scheduleMode,
+          recurrenceRule: draft.scheduleMode === "scheduled" ? recurrenceRule : null,
+          scheduleDefinition,
+          executionConfig,
+          reminderRules: draft.reminderRules,
+          triggerType,
+          triggerDescription,
+          dueDays: draft.scheduleMode === "scheduled" || draft.dueUnit === "hour" ? null : draft.dueDays,
+          dueHours: draft.scheduleMode === "scheduled" || draft.dueUnit === "day" ? null : draft.dueHours,
+          evidenceRequirement,
+          notes: draft.notes,
+          ...(accreditationPayload ? { accreditation: accreditationPayload } : {}),
+          ...(measurementPayload ? { measurement: measurementPayload } : {}),
+        })
+      }
+      return savePdtpProgramActivityAction({
+        programId: effectiveProgramId,
+        sheetCode: generalViewCode,
+        source: draft.sourceKind === "new"
+          ? {
+            kind: "new" as const,
+            code: draft.code,
+            title: draft.title,
+            description: draft.description,
+            executionGuidance: draft.executionGuidance,
+          }
+          : { kind: "catalog" as const, catalogActivityId: selectedCatalogActivity!.id },
+        responsibleSlug: draft.responsibleSlug,
+        audienceRoles,
         scheduleMode: draft.scheduleMode,
         recurrenceRule: draft.scheduleMode === "scheduled" ? recurrenceRule : null,
         scheduleDefinition,
         executionConfig,
         reminderRules: draft.reminderRules,
-        triggerType: draft.scheduleMode === "triggered" ? draft.triggerType || "evento_operacional" : null,
-        triggerDescription: draft.scheduleMode === "triggered" ? draft.triggerDescription : null,
-        dueDays: draft.scheduleMode === "scheduled" || draft.dueUnit === "hour" ? null : draft.dueDays,
-        dueHours: draft.scheduleMode === "scheduled" || draft.dueUnit === "day" ? null : draft.dueHours,
-        evidenceRequirement: draft.evidenceRequirement || null,
-        indicatorMode: draft.scheduleMode === "scheduled" ? "planned_vs_completed" : "closed_on_time",
-        targetValue: 100,
-        targetUnit: "%",
+        triggerType,
+        triggerDescription,
+        evidenceRequirement,
         notes: draft.notes,
-      }
-      const catalogContent = selectedCatalogActivity
-        ? { activity: selectedCatalogActivity.description, program: selectedCatalogActivity.executionGuidance }
-        : { activity: draft.description, program: draft.executionGuidance }
-      const result = mode === "edit"
-        ? await updatePdtpActivityAction({
-          activityId: initialActivity!.id,
-          ...catalogContent,
-          ...common,
-          executionConfig,
-          reminderRules: draft.reminderRules,
-          dueDays: draft.scheduleMode === "scheduled" || draft.dueUnit === "hour" ? null : draft.dueDays,
-          dueHours: draft.scheduleMode === "scheduled" || draft.dueUnit === "day" ? null : draft.dueHours,
-        })
-        : await savePdtpProgramActivityAction({
-          programId: effectiveProgramId,
-          sheetCode: generalViewCode,
-          source: draft.sourceKind === "new"
-            ? {
-              kind: "new" as const,
-              code: draft.code,
-              title: draft.title,
-              description: draft.description,
-              executionGuidance: draft.executionGuidance,
-            }
-            : { kind: "catalog" as const, catalogActivityId: selectedCatalogActivity!.id },
-          responsibleSlug: draft.responsibleSlug,
-          audienceRoles: common.audienceRoles,
-          scheduleMode: common.scheduleMode,
-          recurrenceRule: common.recurrenceRule,
-          scheduleDefinition,
-          executionConfig,
-          reminderRules: draft.reminderRules,
-          triggerType: common.triggerType,
-          triggerDescription: common.triggerDescription,
-          evidenceRequirement: common.evidenceRequirement,
-          notes: common.notes,
-        })
-      if (!result.ok) {
-        setMessage({ ok: false, text: result.message ?? "No se pudo guardar la actividad." })
-        return
-      }
-
+        ...(accreditationPayload ? { accreditation: accreditationPayload } : {}),
+        ...(measurementPayload ? { measurement: measurementPayload } : {}),
+      })
+    }, () => {
       try { window.localStorage.removeItem(storageKey) } catch { /* almacenamiento opcional */ }
-      if (mode !== "edit") setDraft({ ...EMPTY_DRAFT, sourceKind: allowNewCatalogActivity ? "new" : "catalog", responsibleSlug: defaultResponsibleSlug, startDate: defaultStartDate, endDate: defaultEndDate })
-      setMessage({ ok: true, text: mode === "edit" ? "Actividad actualizada." : "Actividad creada e incorporada al programa." })
+      if (!editing) {
+        setDraft({ ...EMPTY_DRAFT, sourceKind: allowNewCatalogActivity ? "new" : "catalog", responsibleSlug: defaultResponsibleSlug, startDate: defaultStartDate, endDate: defaultEndDate })
+      }
+      setAttempted(false)
+      setAccreditationNotices([])
+      // Si el diálogo que lo contiene se cierra, la persona sale de la vista: aviso. Si se queda, el botón confirma.
+      if (onSaved) toast.success(editing ? "Actividad actualizada." : "Actividad creada e incorporada al programa.")
       router.refresh()
       onSaved?.()
-    } catch {
-      setMessage({ ok: false, text: "No se pudo guardar la actividad." })
-    } finally {
-      setPending(false)
-    }
+    })
+  }
+
+  const moreOptions: MoreOptionsValue = {
+    completionPolicy: draft.completionPolicy,
+    evidenceRequired: draft.evidenceRequired,
+    acceptedEvidenceKinds: draft.acceptedEvidenceKinds,
+    evidenceRequirement: draft.evidenceRequirement,
+    reminderRules: draft.reminderRules,
+    audienceRoles: draft.audienceRoles,
+    notes: draft.notes,
   }
 
   return (
@@ -588,13 +562,13 @@ export function PdtpActivityCreator({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="text-base font-semibold text-[var(--color-text)]">
-            {mode === "edit" ? "Editar actividad preventiva" : mode === "admin_create_and_add" ? "Publicar y agregar actividad" : "Agregar actividad al programa"}
+            {editing ? "Editar actividad preventiva" : mode === "admin_create_and_add" ? "Publicar y agregar actividad" : "Agregar actividad al programa"}
           </h3>
           <p className="mt-1 text-sm text-[var(--color-text-muted)]">
-            {mode === "edit" ? "Actualiza la programación y las reglas de ejecución sin alterar el historial." : "Define la actividad y configura cómo se ejecutará en el programa anual."}
+            {editing ? "Actualiza la programación y las reglas de ejecución sin alterar el historial." : "Define la actividad y configura cómo se ejecutará en el programa anual."}
           </p>
         </div>
-        <MetaBadge meta={{ label: mode === "edit" ? "Configuración existente" : hydrated ? "Borrador local guardado" : "Preparando borrador", variant: "outline" }} />
+        <MetaBadge meta={{ label: editing ? "Configuración existente" : hydrated ? "Borrador local guardado" : "Preparando borrador", variant: "outline" }} />
       </div>
 
       <FieldGroup className="gap-4">
@@ -618,14 +592,19 @@ export function PdtpActivityCreator({
           </>
         )}
 
-        {mode === "edit" || draft.sourceKind === "catalog" ? (
+        {editing && initialActivity ? (
+          <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3 text-sm">
+            <p className="font-semibold text-[var(--color-text)]">{selectedCatalogActivity?.title ?? `Actividad N°${initialActivity.n}`}</p>
+            <p className="mt-1 text-[var(--color-text-muted)]">{initialActivity.activity}</p>
+            <p className="mt-2 text-xs text-[var(--color-text-subtle)]"><span className="font-semibold">Guía:</span> {initialActivity.program}</p>
+          </div>
+        ) : draft.sourceKind === "catalog" ? (
           <div>
             <PdtpActivityPicker
               label="Actividad preventiva"
               options={catalogActivities}
               value={draft.catalogActivityId}
               onChange={(value) => patch("catalogActivityId", value)}
-              disabled={mode === "edit"}
             />
             {selectedCatalogActivity && (
               <div className="mt-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3 text-sm">
@@ -637,16 +616,16 @@ export function PdtpActivityCreator({
           </div>
         ) : (
           <div className="grid gap-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3">
-            <Field label="Código de catálogo" htmlFor="pdtp-creator-code" required>
+            <Field label="Código de catálogo" htmlFor="pdtp-creator-code" required error={op.fieldError("code")}>
               <Input id="pdtp-creator-code" value={draft.code} onChange={(event) => patch("code", event.target.value.toUpperCase())} maxLength={120} required />
             </Field>
-            <Field label="Título" htmlFor="pdtp-creator-title" required>
+            <Field label="Título" htmlFor="pdtp-creator-title" required error={op.fieldError("title")}>
               <Input id="pdtp-creator-title" value={draft.title} onChange={(event) => patch("title", event.target.value)} maxLength={80} required />
             </Field>
-            <Field label="Descripción" htmlFor="pdtp-creator-description" required>
+            <Field label="Descripción" htmlFor="pdtp-creator-description" required error={op.fieldError("description")}>
               <Textarea id="pdtp-creator-description" value={draft.description} onChange={(event) => patch("description", event.target.value)} rows={3} maxLength={4000} required />
             </Field>
-            <Field label="Guía de ejecución" htmlFor="pdtp-creator-guidance" required>
+            <Field label="Guía de ejecución" htmlFor="pdtp-creator-guidance" required error={op.fieldError("executionGuidance")}>
               <Textarea id="pdtp-creator-guidance" value={draft.executionGuidance} onChange={(event) => patch("executionGuidance", event.target.value)} rows={2} maxLength={2000} required />
             </Field>
           </div>
@@ -663,275 +642,93 @@ export function PdtpActivityCreator({
           )}
         </Field>
 
-        <fieldset>
-          <legend className="mb-2 text-sm font-medium text-[var(--color-text)]">¿Cuándo debe realizarse?</legend>
-          <div className="grid gap-2 md:grid-cols-3">
-            {MODE_OPTIONS.map((option) => (
-              <button key={option.value} type="button" role="radio" aria-checked={draft.scheduleMode === option.value} onClick={() => patch("scheduleMode", option.value)} className={cn(
-                "rounded-lg border p-3 text-left transition-colors",
-                draft.scheduleMode === option.value
-                  ? "border-[var(--color-primary)] bg-[var(--color-primary-tint)]"
-                  : "border-[var(--color-border)] hover:bg-[var(--color-surface-2)]",
-              )}>
-                <span className="block text-sm font-semibold text-[var(--color-text)]">{option.label}</span>
-                <span className="mt-1 block text-xs leading-5 text-[var(--color-text-muted)]">{option.description}</span>
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        <ScheduleSection
+          value={draft}
+          onChange={patchSchedule}
+          connectors={connectors}
+          programPeriodStart={programPeriodStart}
+          programPeriodEnd={programPeriodEnd}
+        />
 
-        {draft.scheduleMode === "scheduled" && (
-          <div className="space-y-4 rounded-lg bg-[var(--color-surface-2)] p-3">
-            <Field label="Tipo de programación" htmlFor="guided-schedule-kind">
-              <Select value={draft.scheduleKind} onValueChange={(value) => patch("scheduleKind", value as Draft["scheduleKind"])}>
-                <SelectTrigger id="guided-schedule-kind"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="recurring">Recurrencia</SelectItem>
-                  <SelectItem value="one_time">Fecha específica</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-            {draft.scheduleKind === "one_time" ? (
-              <Field label="Fecha planificada" htmlFor="guided-one-time-date" required>
-                <DatePicker id="guided-one-time-date" ariaLabel="Fecha planificada" value={draft.oneTimeDate} onChange={(value) => patch("oneTimeDate", value)} min={programPeriodStart ?? undefined} max={programPeriodEnd ?? undefined} />
-              </Field>
-            ) : (
-              <>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Inicio" htmlFor="guided-start-date" required>
-                    <DatePicker id="guided-start-date" ariaLabel="Inicio de recurrencia" value={draft.startDate} onChange={(value) => patch("startDate", value)} min={programPeriodStart ?? undefined} max={programPeriodEnd ?? undefined} />
-                  </Field>
-                  <Field label="Fin" htmlFor="guided-end-date" required>
-                    <DatePicker id="guided-end-date" ariaLabel="Fin de recurrencia" value={draft.endDate} onChange={(value) => patch("endDate", value)} min={programPeriodStart ?? undefined} max={programPeriodEnd ?? undefined} />
-                  </Field>
-                </div>
-                <div className="grid gap-4 sm:grid-cols-4">
-                  <Field label="Cada" htmlFor="guided-every">
-                    <Input id="guided-every" type="number" min="1" max="366" value={draft.recurrenceEvery} onChange={(event) => patch("recurrenceEvery", Number(event.target.value))} />
-                  </Field>
-                  <Field label="Unidad" htmlFor="guided-unit">
-                    <Select value={draft.recurrenceUnit} onValueChange={(value) => patch("recurrenceUnit", value as Draft["recurrenceUnit"])}>
-                      <SelectTrigger id="guided-unit"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="day">días</SelectItem>
-                        <SelectItem value="week">semanas</SelectItem>
-                        <SelectItem value="month">meses</SelectItem>
-                        <SelectItem value="year">años</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Field label="Cantidad por fecha" htmlFor="guided-quantity">
-                    <Input id="guided-quantity" type="number" min="0.25" step="0.25" value={draft.plannedQuantity} onChange={(event) => patch("plannedQuantity", Number(event.target.value))} />
-                  </Field>
-                  {(draft.recurrenceUnit === "month" || draft.recurrenceUnit === "year") && (
-                    <Field label="Día del período" htmlFor="guided-day-of-month" helper="Si el mes no tiene ese día, se usa su último día.">
-                      <Input id="guided-day-of-month" type="number" min="1" max="31" value={draft.dayOfMonth} onChange={(event) => patch("dayOfMonth", Number(event.target.value))} />
-                    </Field>
-                  )}
-                </div>
-                {draft.recurrenceUnit === "week" && (
-                  <fieldset>
-                    <legend className="mb-2 text-sm font-medium text-[var(--color-text)]">Días de la semana (ISO)</legend>
-                    <div className="flex flex-wrap gap-2">
-                      {["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map((label, index) => {
-                        const weekday = index + 1
-                        const checked = draft.weekdays.includes(weekday)
-                        return <label key={weekday} className="inline-flex items-center gap-2 text-sm text-[var(--color-text)]"><input type="checkbox" checked={checked} onChange={() => patch("weekdays", checked ? draft.weekdays.filter((day) => day !== weekday) : [...draft.weekdays, weekday].sort())} />{label}</label>
-                      })}
-                    </div>
-                  </fieldset>
-                )}
-              </>
-            )}
-          </div>
-        )}
-
-        {draft.scheduleMode === "triggered" && (
-          <div className="grid gap-4 rounded-lg bg-[var(--color-surface-2)] p-3 md:grid-cols-2">
-            <Field label="Conector que emite el evento" htmlFor="guided-trigger-connector" required>
-              <Select value={draft.triggerConnectorKey} onValueChange={(value) => { patch("triggerConnectorKey", value); const next = connectors.find((connector) => connector.key === value)?.supportedEvents[0]; if (next) patch("triggerEventKey", next.key) }}>
-                <SelectTrigger id="guided-trigger-connector"><SelectValue /></SelectTrigger>
-                <SelectContent>{connectors.filter((connector) => connector.supportedEvents.length > 0).map((connector) => <SelectItem key={connector.key} value={connector.key}>{connector.label}</SelectItem>)}</SelectContent>
-              </Select>
-            </Field>
-            <Field label="Evento" htmlFor="guided-trigger-event" required>
-              <Select value={draft.triggerEventKey} onValueChange={(value) => patch("triggerEventKey", value)}>
-                <SelectTrigger id="guided-trigger-event"><SelectValue /></SelectTrigger>
-                <SelectContent>{availableEvents.map((event) => <SelectItem key={event.key} value={event.key}>{event.label}</SelectItem>)}</SelectContent>
-              </Select>
-            </Field>
-            <Field label="Evento que genera la obligación — descripción operativa" htmlFor="guided-trigger" required>
-              <Input id="guided-trigger" value={draft.triggerDescription} onChange={(event) => patch("triggerDescription", event.target.value)} placeholder="Ej.: ingreso de un trabajador nuevo" required />
-            </Field>
-            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,10rem)]">
-              <Field label="Plazo" htmlFor="guided-due-value" helper="Se cuenta desde el evento que seleccionaste.">
-                <Input
-                  id="guided-due-value"
-                  type="number"
-                  min="1"
-                  max={draft.dueUnit === "day" ? 3650 : 8760}
-                  value={draft.dueUnit === "day" ? draft.dueDays : draft.dueHours}
-                  onChange={(event) => patch(draft.dueUnit === "day" ? "dueDays" : "dueHours", event.target.value === "" ? 0 : Number(event.target.value))}
-                />
-              </Field>
-              <Field label="Unidad" htmlFor="guided-due-unit">
-                <Select value={draft.dueUnit} onValueChange={(value) => patch("dueUnit", value as Draft["dueUnit"]) }>
-                  <SelectTrigger id="guided-due-unit"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="hour">horas</SelectItem>
-                    <SelectItem value="day">días</SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
-            </div>
-          </div>
-        )}
-
-        {draft.scheduleMode === "on_demand" && (
-          <div className="grid gap-4 rounded-lg bg-[var(--color-surface-2)] p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,10rem)]">
-            <Field label="Plazo objetivo cuando exista un caso" htmlFor="guided-on-demand-due" helper="No se contabiliza nada mientras no existan casos reales.">
-              <Input id="guided-on-demand-due" type="number" min="1" max={draft.dueUnit === "day" ? 3650 : 8760} value={draft.dueUnit === "day" ? draft.dueDays : draft.dueHours} onChange={(event) => patch(draft.dueUnit === "day" ? "dueDays" : "dueHours", event.target.value === "" ? 0 : Number(event.target.value))} />
-            </Field>
-            <Field label="Unidad" htmlFor="guided-on-demand-due-unit">
-              <Select value={draft.dueUnit} onValueChange={(value) => patch("dueUnit", value as Draft["dueUnit"]) }>
-                <SelectTrigger id="guided-on-demand-due-unit"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="hour">horas</SelectItem>
-                  <SelectItem value="day">días</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-          </div>
-        )}
-
-        <p className="rounded-lg border border-[var(--color-info-line)] bg-[var(--color-info-tint)] px-3 py-2 text-sm text-[var(--color-info-ink)]">
-          <span className="font-semibold">Vista previa:</span> {recurrencePreview}
-        </p>
-
-        <section className="space-y-4 rounded-lg border border-[var(--color-border)] p-3" aria-labelledby="guided-execution-heading">
+        <section className="space-y-3 rounded-lg border border-[var(--color-border)] p-3" aria-labelledby="guided-execution-heading">
           <div>
             <h4 id="guided-execution-heading" className="text-sm font-semibold text-[var(--color-text)]">¿Dónde se ejecuta?</h4>
             <p className="mt-1 text-xs text-[var(--color-text-muted)]">La instancia aparecerá en Pendientes y abrirá el registro nativo del submódulo seleccionado.</p>
           </div>
-          <div className="grid gap-4 md:grid-cols-2">
-            <Field label="Submódulo" htmlFor="guided-destination" required>
-              <Select value={draft.destinationConnectorKey} onValueChange={(value) => patch("destinationConnectorKey", value)}>
-                <SelectTrigger id="guided-destination"><SelectValue /></SelectTrigger>
-                <SelectContent>{connectors.map((connector) => <SelectItem key={connector.key} value={connector.key}>{connector.label}</SelectItem>)}</SelectContent>
-              </Select>
-            </Field>
-            <Field label="Criterio de cumplimiento" htmlFor="guided-completion-policy" required>
-              <Select value={draft.completionPolicy} onValueChange={(value) => patch("completionPolicy", value as PdtpCompletionPolicy)}>
-                <SelectTrigger id="guided-completion-policy"><SelectValue /></SelectTrigger>
-                <SelectContent>{(selectedDestination?.supportedCompletionPolicies ?? []).map((policy) => <SelectItem key={policy} value={policy}>{policy === "manual_confirmed" ? "Confirmación manual" : policy === "source_completed" ? "Registro completado" : policy === "source_approved" ? "Registro aprobado" : "Checklist completado"}</SelectItem>)}</SelectContent>
-              </Select>
-            </Field>
-            {availableInstruments.length > 0 && (
-              <Field label="Instrumento específico" htmlFor="guided-instrument" helper="Opcional: relaciona esta actividad con una plantilla, curso o registro ya configurado.">
-                <Select value={draft.instrumentId || "none"} onValueChange={(value) => patch("instrumentId", value === "none" ? "" : value)}>
-                  <SelectTrigger id="guided-instrument"><SelectValue placeholder="Sin instrumento específico" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Sin instrumento específico</SelectItem>
-                    {availableInstruments.map((instrument) => <SelectItem key={instrument.id} value={instrument.id}>{instrument.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </Field>
-            )}
-          </div>
-          <details
-            open={evidenceSectionOpen}
-            onToggle={(event) => setEvidenceSectionOpen(event.currentTarget.open)}
-            className="rounded-lg border border-[var(--color-border)] px-3 py-2"
-          >
-            <summary className="cursor-pointer text-sm font-medium text-[var(--color-text)]">Evidencia para acreditar y recordatorios</summary>
-            <div className="mt-4 space-y-4">
-              <label className="inline-flex items-center gap-2 text-sm text-[var(--color-text)]"><input type="checkbox" checked={draft.evidenceRequired} onChange={(event) => patch("evidenceRequired", event.target.checked)} />Se requiere respaldo para acreditar</label>
-              <fieldset>
-                <legend className="mb-2 text-sm font-medium text-[var(--color-text)]">Cómo se puede respaldar</legend>
-                <p className="mb-2 text-xs text-[var(--color-text-muted)]">
-                  Indica cómo se comprobará la ejecución. Si el destino es otro submódulo, el registro se genera allí.
-                </p>
-                <div className="flex flex-wrap gap-3">
-                  {acceptedEvidenceKinds.map((kind) => {
-                    const checked = draft.acceptedEvidenceKinds.includes(kind)
-                    return <label key={kind} className="inline-flex items-center gap-2 text-sm text-[var(--color-text)]"><input type="checkbox" checked={checked} onChange={() => patch("acceptedEvidenceKinds", checked ? draft.acceptedEvidenceKinds.filter((item) => item !== kind) : [...draft.acceptedEvidenceKinds, kind])} />{EVIDENCE_LABELS[kind]}</label>
-                  })}
-                </div>
-              </fieldset>
-              <Field
-                label="Evidencia mínima esperada"
-                htmlFor="guided-evidence"
-                helper="Define aquí qué debe quedar respaldado. El archivo, registro u observación se incorpora al registrar la ejecución o en el submódulo seleccionado."
-              >
-                <Textarea id="guided-evidence" value={draft.evidenceRequirement} onChange={(event) => patch("evidenceRequirement", event.target.value)} rows={2} maxLength={3000} />
-              </Field>
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-medium text-[var(--color-text)]">Recordatorios</p>
-                    <p className="text-xs text-[var(--color-text-muted)]">Negativo = antes, cero = el día, positivo = después de vencer.</p>
-                  </div>
-                  <Button type="button" variant="secondary" size="sm" onClick={addReminderRule} disabled={draft.reminderRules.length >= 20}>
-                    Agregar recordatorio
-                  </Button>
-                </div>
-                <div className="mt-3 space-y-2">
-                  {draft.reminderRules.length === 0 && (
-                    <p className="rounded-md bg-[var(--color-surface-2)] px-3 py-2 text-xs text-[var(--color-text-muted)]">Sin recordatorios configurados.</p>
-                  )}
-                  {draft.reminderRules.map((rule, index) => (
-                    <div key={index} className="grid gap-2 sm:grid-cols-[minmax(0,8rem)_minmax(0,10rem)_auto] sm:items-end">
-                      <Field label={`Desfase ${index + 1}`} htmlFor={`guided-reminder-${index}`}>
-                        <Input
-                          id={`guided-reminder-${index}`}
-                          aria-label={`Desfase del recordatorio ${index + 1}`}
-                          type="number"
-                          min="-8760"
-                          max="8760"
-                          value={rule.offsetValue}
-                          onChange={(event) => updateReminderRule(index, { offsetValue: event.target.value === "" ? 0 : Number(event.target.value) })}
-                        />
-                      </Field>
-                      <Field label="Unidad" htmlFor={`guided-reminder-unit-${index}`}>
-                        <Select value={rule.offsetUnit} onValueChange={(value) => updateReminderRule(index, { offsetUnit: value as ReminderDraft["offsetUnit"] })}>
-                          <SelectTrigger id={`guided-reminder-unit-${index}`}><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="hour">horas</SelectItem>
-                            <SelectItem value="day">días</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </Field>
-                      <Button type="button" variant="ghost" size="sm" onClick={() => removeReminderRule(index)} aria-label={`Quitar recordatorio ${index + 1}`}>
-                        Quitar
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </details>
+          <Field label="Submódulo" htmlFor="guided-destination" required>
+            <Select value={selectedDestination?.key ?? draft.destinationConnectorKey} onValueChange={selectDestination}>
+              <SelectTrigger id="guided-destination"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {connectors.map((connector) => (
+                  <SelectItem key={connector.key} value={connector.key} disabled={connector.canConfigure === false}>
+                    {connector.label}{connector.canConfigure === false ? " (sin permiso)" : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          {!destinationCanConfigure && selectedDestination && (
+            <Callout tone="warning" className="text-xs">
+              No tienes permiso para configurar {selectedDestination.label}. Pídeselo a quien lo administra o elige otro submódulo.
+            </Callout>
+          )}
         </section>
 
-        <details className="rounded-lg border border-[var(--color-border)] px-3 py-2">
-          <summary className="cursor-pointer text-sm font-medium text-[var(--color-text)]">Responsabilidades y detalles opcionales</summary>
-          <div className="mt-4 grid gap-4">
-            <Field label="Audiencias adicionales" htmlFor="guided-audience" helper="Separa roles o grupos con comas.">
-              <Input id="guided-audience" value={draft.audienceRoles} onChange={(event) => patch("audienceRoles", event.target.value)} placeholder="CPHS, jefatura de terreno" />
-            </Field>
-            <Field label="Notas" htmlFor="guided-notes">
-              <Textarea id="guided-notes" value={draft.notes} onChange={(event) => patch("notes", event.target.value)} rows={2} maxLength={5000} />
-            </Field>
-          </div>
-        </details>
+        {selectedDestination && (
+          <AccreditationSection
+            editing={editing}
+            connector={selectedDestination}
+            options={choiceOptions}
+            value={{ choice: accreditation.choice, eventKey: accreditation.eventKey, instrument: accreditation.instrument, linkScope }}
+            onChange={changeAccreditation}
+            worksites={programWorksites}
+            canLinkAllWorksites={canLinkAllWorksites}
+            notices={accreditationNotices}
+            errors={visibleAccreditationErrors}
+            returnTo={returnTo}
+            activityId={initialActivity?.id}
+            savedConnector={connectors.find((connector) => connector.key === savedConfig?.destinationConnectorKey)}
+            savedWasInstrument={savedAccreditation.mode === "instrument"}
+            onLinksChanged={() => router.refresh()}
+            sectionRef={accreditationRef}
+          />
+        )}
+
+        <MeasurementSection
+          editing={editing}
+          scheduleMode={draft.scheduleMode}
+          value={draft.measurement}
+          onChange={patchMeasurement}
+          capabilities={capabilities}
+          savedSubjectSource={savedMeasure?.subjectSource}
+          savedMode={savedMeasure?.indicatorMode}
+          errors={visibleMeasurementErrors}
+        />
+
+        <ActivityPreview
+          schedule={recurrencePreview}
+          accreditation={preview.accreditation}
+          measurement={preview.measurement}
+          changes={changes}
+        />
+
+        <MoreOptionsSection
+          value={moreOptions}
+          onChange={patchMoreOptions}
+          policies={selectedDestination?.supportedCompletionPolicies ?? []}
+          evidenceKinds={acceptedEvidenceKinds}
+        />
       </FieldGroup>
 
-      {message && <p role="status" className={cn("rounded-lg border px-3 py-2 text-sm", message.ok
-        ? "border-[var(--color-success-line)] bg-[var(--color-success-tint)] text-[var(--color-success-ink)]"
-        : "border-[var(--color-danger-line)] bg-[var(--color-danger-tint)] text-[var(--color-danger)]")}>{message.text}</p>}
+      {op.message && (
+        <Callout tone={op.messageTone === "success" ? "success" : "danger"} role={op.messageTone === "success" ? "status" : "alert"} className="text-sm">
+          {op.message}
+        </Callout>
+      )}
 
       <div className="flex justify-end gap-2 border-t border-[var(--color-border)] pt-4">
         {onCancel && <Button type="button" variant="secondary" onClick={onCancel}>Cancelar</Button>}
-        <Button type="submit" loading={pending}>Guardar actividad</Button>
+        <Button type="submit" loading={op.pending} done={!onSaved && op.justSucceeded} disabled={!destinationCanConfigure}>Guardar actividad</Button>
       </div>
     </form>
   )

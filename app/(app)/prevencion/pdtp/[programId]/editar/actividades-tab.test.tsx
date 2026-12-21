@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type { pdtpActivities, pdtpActivitySchedule } from "@/db/schema"
 import { ActividadesTab } from "./builder-tabs"
+import type { PdtpActivityLinkStateRow } from "./tabs/actividades-tab"
 
 const { mockUpdate, mockBatchUpdate, mockSetObjective, mockRefresh } = vi.hoisted(() => ({
   mockUpdate: vi.fn(),
@@ -20,6 +21,20 @@ vi.mock("../../actions", () => ({
   deletePdtpActivityAction: vi.fn(),
   reorderPdtpActivitiesAction: vi.fn(),
   adoptLatestCatalogRevisionAction: vi.fn(),
+}))
+
+// «Configurar» abre el creador; aquí sólo importa qué le entrega la tabla.
+vi.mock("@/components/prevention/pdtp-activity-creator", () => ({
+  PdtpActivityCreator: (props: { initialActivity?: unknown; focusSection?: string; programWorksites?: unknown; onCancel?: () => void }) => (
+    <div
+      data-testid="creator"
+      data-focus={props.focusSection ?? ""}
+      data-initial={JSON.stringify(props.initialActivity ?? null)}
+      data-worksites={JSON.stringify(props.programWorksites ?? null)}
+    >
+      <button type="button" onClick={props.onCancel}>Cerrar creador</button>
+    </div>
+  ),
 }))
 
 const MONTHLY = { frequency: "monthly", interval: 1, plannedQuantity: 1, weekOfMonth: 2 }
@@ -173,5 +188,147 @@ describe("BatchEditActivitiesDialog", () => {
     // Regresión: antes esto disparaba un `setPdtpActivityObjectiveAction` por
     // actividad seleccionada, sin atomicidad.
     expect(mockSetObjective).not.toHaveBeenCalled()
+  })
+})
+
+const MODERN_DEFINITION = { version: 1, kind: "recurring", startDate: "2027-01-01", endDate: "2027-12-31", every: 1, unit: "month", dayOfMonth: 1, plannedQuantity: 1 }
+
+function linkState(activityId: string, state: PdtpActivityLinkStateRow["state"], reason: string, nextAction: string | null): PdtpActivityLinkStateRow {
+  return { activityId, state, reason, nextAction }
+}
+
+describe("estado de vinculación por actividad", () => {
+  const activities = [
+    makeActivity({ id: "act-ok", n: 1, activity: "Actividad configurada", scheduleDefinition: MODERN_DEFINITION }),
+    makeActivity({ id: "act-link", n: 2, activity: "Capacitar conductores", scheduleDefinition: MODERN_DEFINITION }),
+    makeActivity({ id: "act-fix", n: 3, activity: "Actividad inválida", scheduleDefinition: MODERN_DEFINITION }),
+    makeActivity({ id: "act-manual", n: 4, activity: "Actividad con constancia", scheduleDefinition: MODERN_DEFINITION }),
+    makeActivity({ id: "act-legacy", n: 5, activity: "Actividad histórica", scheduleDefinition: { version: 1, kind: "legacy_grid" } }),
+  ]
+  const linkStates = [
+    linkState("act-ok", "configured", "Acredita hoy.", null),
+    linkState("act-link", "pending_link", "Falta vincular un curso.", "link"),
+    linkState("act-fix", "invalid", "El destino no admite el evento elegido.", "fix"),
+    linkState("act-manual", "manual", "Se acredita con constancia.", "manual"),
+    linkState("act-legacy", "pending_link", "Falta vincular un curso.", "link"),
+  ]
+
+  it("marca sólo las filas que necesitan atención, con el estado en palabras y la acción que lo resuelve", () => {
+    renderTab({ activities, linkStates })
+    expect(screen.getAllByText("Pendiente de vinculación")).toHaveLength(2)
+    expect(screen.getByText("Configuración inválida")).toBeInTheDocument()
+    // Lo normal no se rotula en cada fila.
+    expect(screen.queryByText("Configurada")).toBeNull()
+    expect(screen.queryByText("Acreditación manual")).toBeNull()
+    expect(screen.getByRole("button", { name: "Vincular la actividad 2" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Corregir la actividad 3 en el Centro de vinculaciones" })).toHaveAttribute(
+      "href",
+      "/prevencion/pdtp/program-1/habilitacion?pestana=actividades&actividad=act-fix",
+    )
+  })
+
+  it("«Vincular» abre «Configurar» ya parado en «¿Cómo se acredita?»", () => {
+    renderTab({ activities, linkStates })
+    fireEvent.click(screen.getByRole("button", { name: "Vincular la actividad 2" }))
+    expect(screen.getByRole("dialog", { name: /Configurar actividad N°2/ })).toBeInTheDocument()
+    expect(screen.getByTestId("creator")).toHaveAttribute("data-focus", "accreditation")
+    expect(JSON.parse(screen.getByTestId("creator").getAttribute("data-initial")!).id).toBe("act-link")
+  })
+
+  it("«Configurar» a secas no baja a la sección", () => {
+    renderTab({ activities, linkStates })
+    fireEvent.click(screen.getAllByRole("button", { name: "Configurar" })[0]!)
+    expect(screen.getByTestId("creator")).toHaveAttribute("data-focus", "")
+  })
+
+  it("una actividad histórica sin «Configurar» lleva al Centro de vinculaciones", () => {
+    renderTab({ activities, linkStates })
+    expect(screen.getByRole("link", { name: "Vincular la actividad 5 en el Centro de vinculaciones" })).toHaveAttribute(
+      "href",
+      "/prevencion/pdtp/program-1/habilitacion?pestana=actividades&actividad=act-legacy",
+    )
+  })
+
+  it("filtra «Requiere tu atención» y se apaga solo cuando ya no queda nada", () => {
+    const { rerender } = renderTab({ activities, linkStates })
+    expect(screen.getByRole("button", { name: "Todas (5)" })).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(screen.getByRole("button", { name: "Requiere tu atención (3)" }))
+    expect(screen.queryByText("Actividad configurada")).toBeNull()
+    expect(screen.getByText("Capacitar conductores")).toBeInTheDocument()
+    expect(screen.getByText("Actividad inválida")).toBeInTheDocument()
+
+    rerender(
+      <ActividadesTab
+        programId="program-1"
+        programYear={2027}
+        periodStart={null}
+        periodEnd={null}
+        activities={activities}
+        schedule={makeCells([])}
+        responsibleCatalog={[]}
+        catalogActivities={[]}
+        linkStates={linkStates.map((row) => ({ ...row, state: "configured" as const, nextAction: null }))}
+      />,
+    )
+    expect(screen.queryByRole("button", { name: /Requiere tu atención/ })).toBeNull()
+    expect(screen.getByText("Actividad configurada")).toBeInTheDocument()
+  })
+
+  it("sin estados la tabla se ve como antes", () => {
+    renderTab({ activities })
+    expect(screen.queryByText("Pendiente de vinculación")).toBeNull()
+    expect(screen.queryByRole("button", { name: /Requiere tu atención/ })).toBeNull()
+  })
+
+  it("las flechas siguen moviendo la actividad correcta aunque haya un filtro activo", async () => {
+    const mockReorder = vi.fn().mockResolvedValue({ ok: true })
+    const actions = await import("../../actions")
+    ;(actions.reorderPdtpActivitiesAction as unknown as ReturnType<typeof vi.fn>).mockImplementation(mockReorder)
+    renderTab({ activities, linkStates })
+    fireEvent.click(screen.getByRole("button", { name: "Requiere tu atención (3)" }))
+    fireEvent.click(screen.getAllByRole("button", { name: "Subir" })[0]!)
+    await vi.waitFor(() => expect(mockReorder).toHaveBeenCalled())
+    // «Capacitar conductores» era la segunda de la lista completa: sube a la primera.
+    expect(mockReorder.mock.calls[0]![0].orderedIds.slice(0, 2)).toEqual(["act-link", "act-ok"])
+  })
+})
+
+describe("«Configurar» entrega lo guardado al creador", () => {
+  it("cómo se acredita, cómo se mide y las faenas donde vincular", () => {
+    const activity = makeActivity({
+      id: "act-cfg",
+      n: 7,
+      scheduleDefinition: MODERN_DEFINITION,
+      indicatorMode: "coverage",
+      coverageCounting: "distinct_subjects",
+      targetValue: 85,
+      subjectSource: "trabajadores_capacidad",
+      subjectCapabilityCodes: ["drives_vehicle"],
+    })
+    renderTab({
+      activities: [activity],
+      programWorksites: [{ id: "ws-1", name: "Faena Norte" }],
+      activityExecutionConfigs: [{
+        activityId: "act-cfg",
+        destinationConnectorKey: "training",
+        accreditationBindingId: "binding-1",
+        completionPolicy: "source_completed",
+        evidenceRequired: true,
+        acceptedEvidenceKinds: ["file"],
+        accreditationMode: "native_event",
+        completionEventKey: "training:algo",
+      }] as unknown as Parameters<typeof ActividadesTab>[0]["activityExecutionConfigs"],
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Configurar" }))
+    const initial = JSON.parse(screen.getByTestId("creator").getAttribute("data-initial")!)
+    expect(initial.executionConfig).toMatchObject({ destinationConnectorKey: "training", accreditationBindingId: "binding-1", accreditationMode: "native_event", completionEventKey: "training:algo" })
+    expect(initial.measurement).toEqual({
+      indicatorMode: "coverage",
+      coverageCounting: "distinct_subjects",
+      targetValue: 85,
+      subjectSource: "trabajadores_capacidad",
+      subjectCapabilityCodes: ["drives_vehicle"],
+    })
+    expect(JSON.parse(screen.getByTestId("creator").getAttribute("data-worksites")!)).toEqual([{ id: "ws-1", name: "Faena Norte" }])
   })
 })

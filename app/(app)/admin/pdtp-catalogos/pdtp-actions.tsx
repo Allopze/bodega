@@ -9,7 +9,7 @@ import { ActivityForm } from "./activity-form"
 import type { PdtpTab } from "./catalog-tabs"
 import type { RoleLabels } from "./role-labels"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { PdtpActivityCreator, type PdtpActivityCreatorProgramOption } from "@/components/prevention/pdtp-activity-creator"
+import { PdtpActivityCreator, type CreatorCapabilityOption, type CreatorConnectorOption, type PdtpActivityCreatorProgramOption } from "@/components/prevention/pdtp-activity-creator"
 import type { PdtpActivityPickerOption } from "@/components/prevention/pdtp-activity-picker"
 
 /**
@@ -30,6 +30,8 @@ export function PdtpActions({
   responsibleCatalog,
   catalogActivities,
   canManagePrograms,
+  connectors,
+  capabilities,
 }: {
   tab: PdtpTab
   programs: ProgramOption[]
@@ -38,6 +40,14 @@ export function PdtpActions({
   responsibleCatalog: Array<{ slug: string; displayName: string }>
   catalogActivities: Array<PdtpActivityPickerOption & { executionGuidance: string; currentRevision: number }>
   canManagePrograms: boolean
+  /**
+   * Submódulos destino con lo que cada uno permite acreditar. Sin ellos el
+   * formulario usa el registro de conectores. El alta desde Administración no
+   * lleva faenas cargadas, así que ofrece «Vincular más adelante» y no elige
+   * instrumento: el vínculo se hace en el programa.
+   */
+  connectors?: CreatorConnectorOption[]
+  capabilities?: CreatorCapabilityOption[]
 }) {
   const [respSheetOpen, setRespSheetOpen] = React.useState(false)
   const [sheetSheetOpen, setSheetSheetOpen] = React.useState(false)
@@ -97,6 +107,8 @@ export function PdtpActions({
             })) as PdtpActivityCreatorProgramOption[]}
             responsibleCatalog={responsibleCatalog}
             catalogActivities={catalogActivities}
+            connectors={connectors}
+            capabilities={capabilities}
             canCreateCatalogActivity
             onSaved={() => setPublishDialogOpen(false)}
             onCancel={() => setPublishDialogOpen(false)}
