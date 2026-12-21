@@ -126,7 +126,9 @@ test.describe("PDTP — vinculación bidireccional con Capacitación", () => {
     await vincular.getByLabel("Buscar actividad").fill(RUN)
     const opcion = vincular.getByRole("radio", { name: new RegExp(titulo) })
     await expect(opcion).toBeVisible({ timeout: 15_000 })
-    await opcion.check()
+    // El radio es visualmente oculto (`sr-only`): la persona hace clic en su tarjeta.
+    await vincular.locator("label").filter({ hasText: titulo }).click()
+    await expect(opcion).toBeChecked()
     await vincular.getByRole("button", { name: "Vincular", exact: true }).click()
     await expect(vincular).not.toBeVisible({ timeout: 20_000 })
     await expect(ficha.getByText(titulo)).toBeVisible({ timeout: 15_000 })
@@ -139,7 +141,8 @@ test.describe("PDTP — vinculación bidireccional con Capacitación", () => {
     await page.goto(CENTRO)
     const filaCentro = page.getByRole("row").filter({ hasText: titulo })
     await expect(filaCentro).toBeVisible({ timeout: 20_000 })
-    await expect(filaCentro.getByText(curso)).toBeVisible()
+    // El curso se nombra como enlace a su ficha (y además en el motivo del estado).
+    await expect(filaCentro.getByRole("link", { name: new RegExp(curso) })).toBeVisible()
     await expect(filaCentro.getByText("Pendiente de vinculación")).toHaveCount(0)
   })
 
