@@ -55,6 +55,10 @@ export type PdtpIndicatorActivity = {
   subjectCapabilityCodes: string[] | null
   scheduleDefinition: unknown
   minAnnualExecutions: number | null
+  /** `distinct_subjects`: el numerador cuenta personas distintas (ver `compliance.ts`). */
+  coverageCounting: string
+  /** Meta en % de una cobertura; sólo la leen las coberturas por personas distintas. */
+  targetValue: number | null
   status: string
   retiredEffectiveFrom: string | null
 }
@@ -69,6 +73,8 @@ export const loadPdtpIndicatorActivitiesForRequest = cache((programId: string): 
   subjectCapabilityCodes: pdtpActivities.subjectCapabilityCodes,
   scheduleDefinition: pdtpActivities.scheduleDefinition,
   minAnnualExecutions: pdtpActivities.minAnnualExecutions,
+  coverageCounting: pdtpActivities.coverageCounting,
+  targetValue: pdtpActivities.targetValue,
   status: pdtpActivities.status,
   retiredEffectiveFrom: pdtpActivities.retiredEffectiveFrom,
 }).from(pdtpActivities)

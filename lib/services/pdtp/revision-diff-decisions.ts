@@ -96,6 +96,10 @@ function activityValues(activity: SnapshotRecord, now: string, objectiveIdByCode
       : null,
     targetValue: typeof activity.targetValue === "number" ? activity.targetValue : null,
     targetUnit: typeof activity.targetUnit === "string" ? activity.targetUnit : null,
+    // 21: cómo cuenta una cobertura. Contar personas distintas sólo cabe con
+    // cobertura (restricción de la tabla), así que una Base que no lo declara
+    // cuenta cantidades.
+    coverageCounting: activity.coverageCounting === "distinct_subjects" ? "distinct_subjects" : "quantity",
     minAnnualExecutions: typeof activity.minAnnualExecutions === "number" ? activity.minAnnualExecutions : null,
     notes: typeof activity.notes === "string" ? activity.notes : null,
     updatedAt: now,
@@ -319,6 +323,12 @@ export async function decidePdtpRevisionDiff(input: {
         // cuyo `null` explícito (objetivo quitado en la Base) sí debe pisar.
         if (!("objectiveCode" in baseActivity)) {
           delete (values as Partial<typeof pdtpActivities.$inferInsert>).objectiveId
+        }
+        // Y para `coverageCounting` (Bases anteriores a la v21): si la Base sigue
+        // midiendo por cobertura, la revisión conserva cómo cuenta; si deja de
+        // hacerlo, vuelve a cantidades porque la restricción de la tabla lo exige.
+        if (!("coverageCounting" in baseActivity) && values.indicatorMode === "coverage") {
+          delete (values as Partial<typeof pdtpActivities.$inferInsert>).coverageCounting
         }
         await assertBaseActivityCapabilities(tx, activityNumber, baseActivity)
         await tx.update(pdtpActivities).set({

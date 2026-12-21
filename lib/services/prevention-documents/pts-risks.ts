@@ -39,6 +39,7 @@ import { logger } from "@/lib/logger"
 import { PTS_DOCUMENT_TYPE_CODE } from "@/lib/prevention/document-sections"
 import { onDocumentVersionPublished } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import { resolvePdtpAccreditationTarget } from "@/lib/services/pdtp/accreditation-bindings"
+import { hasPdtpAccreditationTarget } from "@/lib/services/pdtp/instrument-links-contract"
 import { PreventionDocumentDomainError } from "./errors"
 import { assertConfidentialityAllowed, assertScopeAccess, recordAuditEntry, type RequestContext, type SstDocumentConfidentiality } from "./utils"
 
@@ -274,7 +275,7 @@ export async function accreditPtsIfEligible(documentId: string, actorUserId: str
       eventType: "publish",
       legacyActivityNumbers: Array.isArray(type.pdtpActivityNumbers) ? type.pdtpActivityNumbers as number[] : [],
     })
-    if (!target.catalogActivityIds?.length && !target.activityNumbers?.length) return false
+    if (!hasPdtpAccreditationTarget(target)) return false
     await onDocumentVersionPublished({
       actorUserId,
       documentId,

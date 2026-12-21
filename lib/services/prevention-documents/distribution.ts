@@ -21,6 +21,7 @@ import { assertRiohsEvidenceUpload, isRiohsDocument } from "@/lib/services/preve
 import { onDocumentAcknowledged } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import { onRiohsRolloutProgress } from "@/lib/services/pdtp-adapters/riohs-rollout-connector"
 import { resolvePdtpAccreditationTarget } from "@/lib/services/pdtp/accreditation-bindings"
+import { hasPdtpAccreditationTarget } from "@/lib/services/pdtp/instrument-links-contract"
 import {
   assertConfidentialityAllowed,
   assertScopeAccess,
@@ -339,7 +340,7 @@ export async function acknowledgeDocumentVersion(args: DistributionContext & {
         .from(sstDocumentTypes).where(eq(sstDocumentTypes.id, doc.typeId)).limit(1)
       const activityNumbers = Array.isArray(type?.numbers) ? type.numbers as number[] : []
       const accreditationTarget = await resolvePdtpAccreditationTarget({ sourceType: "documento", sourceId: doc.typeId, eventType: "acknowledge", legacyActivityNumbers: activityNumbers }, tx)
-      if (accreditationTarget.catalogActivityIds?.length || accreditationTarget.activityNumbers?.length) {
+      if (hasPdtpAccreditationTarget(accreditationTarget)) {
         accreditation = {
           actorUserId: args.ctx.userId,
           versionId: version.id,

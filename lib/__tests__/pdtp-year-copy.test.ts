@@ -377,7 +377,7 @@ describe("createAnnualPdtpProgram — copia del año anterior (D20)", () => {
     // Publicar la Base desde un programa que no es de 2026: la publicación
     // genérica no exige el año del documento oficial.
     const published = await createPdtpTemplateVersion({ sourceProgramId: source.id, name: "Base preventiva 2026", userId: USER_ID })
-    expect(published.version.snapshotJson).toMatchObject({ schemaVersion: 20 })
+    expect(published.version.snapshotJson).toMatchObject({ schemaVersion: 21 })
     await inMemoryDb.delete(schema.pdtpActivityReminderRules).where(eq(schema.pdtpActivityReminderRules.id, "rule-user"))
     await inMemoryDb.delete(schema.users).where(eq(schema.users.id, "user-gone"))
     await inMemoryDb.delete(schema.pdtpActivityExecutorAssignments).where(eq(schema.pdtpActivityExecutorAssignments.id, "executor-gone"))

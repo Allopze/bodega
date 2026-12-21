@@ -69,6 +69,7 @@ import { describePdtpInstrumentGap, type PdtpCoverageInstrument } from "./instru
 import { loadPdtpInstrumentIndex, type PdtpInstrumentRecord } from "./instruments"
 import { legacyPdtpActivityNumberForCatalogId } from "@/lib/services/pdtp-adapters/catalog-activities-2026"
 import { getPdtpExecutionConnector, pdtpConnectorAcceptsFulfillmentSource } from "./connectors"
+import { loadOpenInstrumentLinkCoverage, pdtpAccreditationIssueForActivity } from "./link-requirement"
 import { syncPdtpScheduledInstanceFromExecution } from "./scheduled-execution"
 import { todayInChile } from "@/lib/utils"
 
@@ -118,6 +119,10 @@ async function upsertPendingEvent(input: {
   evidenceRef: string | null
   activityNumbers?: number[]
   catalogActivityIds?: string[]
+  /** Compatibilidades del instrumento de origen; el reproceso las reenvía al motor. */
+  instrumentBindingIds?: string[]
+  /** Sujeto de un hecho nominal (`worker:<id>`); `undefined` conserva el de la fila. */
+  subjectKey?: string | null
   sourceVersion: string | null
   returnHref: string | null
   periodOverride: { year: number; month: number; week: number } | null
@@ -126,6 +131,10 @@ async function upsertPendingEvent(input: {
   actorUserId?: string | null
 }, client: QueryClient = db) {
   const idempotencyKey = fulfillmentIdempotencyKey(input.sourceType, input.sourceId, input.eventType)
+  // Como `activityNumbers`: el valor del intento vigente es la verdad. Una
+  // fuente cuyo instrumento ya no tiene compatibilidades no debe conservar las
+  // de un intento anterior, o el reproceso aplicaría vínculos que ya no valen.
+  const instrumentBindingIds = [...new Set((input.instrumentBindingIds ?? []).filter(Boolean))]
 
   const [existing] = await client.select().from(pdtpFulfillmentEvents)
     .where(eq(pdtpFulfillmentEvents.idempotencyKey, idempotencyKey)).limit(1)
@@ -150,6 +159,8 @@ async function upsertPendingEvent(input: {
         sourceVersion: input.sourceVersion,
         returnHref: input.returnHref,
         activityNumbers: input.activityNumbers ?? [],
+        instrumentBindingIds,
+        subjectKey: input.subjectKey === undefined ? existing.subjectKey : input.subjectKey,
         periodOverrideJson: input.periodOverride,
         plannedYear: input.plannedYear === undefined ? existing.plannedYear : input.plannedYear,
         autoApproveByUserId: input.autoApproveByUserId === undefined
@@ -179,6 +190,8 @@ async function upsertPendingEvent(input: {
     idempotencyKey,
     status: "pending",
     activityNumbers: input.activityNumbers ?? [],
+    instrumentBindingIds,
+    subjectKey: input.subjectKey ?? null,
     plannedYear: input.plannedYear ?? null,
     autoApproveByUserId: input.autoApproveByUserId ?? null,
     actorUserId: input.actorUserId ?? null,
@@ -402,6 +415,8 @@ export async function recordPendingPdtpFulfillmentEvent(
     evidenceRef: input.evidenceRef ?? null,
     activityNumbers: input.activityNumbers,
     catalogActivityIds: input.catalogActivityIds,
+    instrumentBindingIds: input.instrumentBindingIds,
+    subjectKey: input.subjectKey,
     sourceVersion: input.sourceVersion ?? null,
     returnHref: input.returnHref ?? null,
     periodOverride: input.plannedPeriod ?? null,
@@ -479,6 +494,8 @@ export async function recordRejectedPdtpFulfillmentEvent(
     evidenceRef: input.evidenceRef ?? null,
     activityNumbers: input.activityNumbers,
     catalogActivityIds: input.catalogActivityIds,
+    instrumentBindingIds: input.instrumentBindingIds,
+    subjectKey: input.subjectKey,
     sourceVersion: input.sourceVersion ?? null,
     returnHref: input.returnHref ?? null,
     periodOverride: input.plannedPeriod ?? null,
@@ -539,6 +556,8 @@ export async function recordPdtpFulfillmentEvent(input: AccreditationInput & {
       evidenceRef: normalizedInput.evidenceRef ?? null,
       activityNumbers: normalizedInput.activityNumbers,
       catalogActivityIds: normalizedInput.catalogActivityIds,
+      instrumentBindingIds: normalizedInput.instrumentBindingIds,
+      subjectKey: normalizedInput.subjectKey,
       sourceVersion: input.sourceVersion ?? null,
       returnHref: input.returnHref ?? null,
       periodOverride: input.plannedPeriod ?? null,
@@ -824,6 +843,7 @@ export async function reconcilePdtpFulfillmentEvents(input: {
         continue
       }
       const catalogActivityIds = catalogIdsByEvent.get(event.id)
+      const instrumentBindingIds = Array.isArray(event.instrumentBindingIds) ? event.instrumentBindingIds : []
       const result = await recordPdtpFulfillmentEvent({
         sourceType: event.sourceType as AccreditationInput["sourceType"],
         sourceId: event.sourceId,
@@ -831,6 +851,10 @@ export async function reconcilePdtpFulfillmentEvents(input: {
         ...(catalogActivityIds?.length
           ? { catalogActivityIds }
           : { activityNumbers: (event.activityNumbers as number[]) ?? [] }),
+        // Los vínculos operativos se reaplican con la fecha del hecho, no la del
+        // reproceso: un vínculo cerrado después del hecho todavía lo cubre.
+        ...(instrumentBindingIds.length > 0 ? { instrumentBindingIds } : {}),
+        ...(event.subjectKey ? { subjectKey: event.subjectKey } : {}),
         occurredAt: event.occurredAt,
         executedQuantity: Number(event.quantity),
         evidenceRef: event.evidenceRef ?? undefined,
@@ -887,6 +911,115 @@ export async function reconcilePdtpFulfillmentEvents(input: {
     errored,
     cursor: last ? { updatedAt: last.updatedAt, id: last.id } : null,
   }
+}
+
+export type PdtpFulfillmentReprocessOutcome =
+  | { outcome: "accredited"; executionId: string; created: boolean; programId: string | null }
+  | {
+    outcome: "not_applied"
+    reason: "not_found" | "not_completed" | "revoked" | "year_closed" | "out_of_period" | "excluded" | "subject_rule" | "not_linked" | "no_active_program" | "outside_program"
+  }
+
+/**
+ * Reprocesa un hecho ya registrado en el libro contra UNA actividad: la que un
+ * vínculo recién creado (o con vigencia retroactiva) ahora cubre.
+ *
+ * No es `reconcilePdtpFulfillmentEvents`, que reintenta el hecho entero: un
+ * hecho `accredited` que aún no contaba en la actividad vinculada ya acreditó
+ * otras, y reintentarlo completo volvería a enviar —por ejemplo— una ejecución
+ * que una revisión rechazó. Acá el motor sólo mira la actividad pedida
+ * (`onlyActivityIds`) y el resto no se toca.
+ *
+ * Conserva el hecho tal como se registró (fecha, faena, cantidad, evidencia,
+ * clave idempotente) y sólo suma al resultado de la fila lo que acreditó.
+ * Repetirlo no duplica: la ejecución es idempotente por actividad y origen.
+ *
+ * Va con la transacción de quien reconcilia (`client`), que ya bloqueó la
+ * actividad. Un hecho cuyo origen se revocó después (la última intención del
+ * origen es la revocación) no se acredita.
+ */
+export async function reprocessPdtpFulfillmentEventForActivity(
+  input: { eventId: string; activityId: string },
+  client: Tx,
+): Promise<PdtpFulfillmentReprocessOutcome> {
+  const [event] = await client.select().from(pdtpFulfillmentEvents)
+    .where(eq(pdtpFulfillmentEvents.id, input.eventId)).limit(1).for("update")
+  if (!event) return { outcome: "not_applied", reason: "not_found" }
+  if (event.eventType !== "completed" || (event.status !== "accredited" && event.status !== "rejected")) {
+    return { outcome: "not_applied", reason: "not_completed" }
+  }
+  const revocations = await client.select({ updatedAt: pdtpFulfillmentEvents.updatedAt }).from(pdtpFulfillmentEvents)
+    .where(and(
+      eq(pdtpFulfillmentEvents.sourceType, event.sourceType),
+      eq(pdtpFulfillmentEvents.sourceId, event.sourceId),
+      eq(pdtpFulfillmentEvents.eventType, "revoked"),
+    ))
+  if (revocations.some((row) => row.updatedAt >= event.updatedAt)) return { outcome: "not_applied", reason: "revoked" }
+
+  const targetRows = await client.select({ catalogActivityId: pdtpFulfillmentEventTargets.catalogActivityId })
+    .from(pdtpFulfillmentEventTargets).where(eq(pdtpFulfillmentEventTargets.eventId, event.id))
+  const catalogActivityIds = targetRows.map((row) => row.catalogActivityId)
+  const instrumentBindingIds = Array.isArray(event.instrumentBindingIds) ? event.instrumentBindingIds : []
+  const accreditation: AccreditationInput = {
+    sourceType: event.sourceType as AccreditationInput["sourceType"],
+    sourceId: event.sourceId,
+    worksiteId: event.worksiteId,
+    ...(catalogActivityIds.length > 0 ? { catalogActivityIds } : { activityNumbers: (event.activityNumbers as number[]) ?? [] }),
+    ...(instrumentBindingIds.length > 0 ? { instrumentBindingIds } : {}),
+    ...(event.subjectKey ? { subjectKey: event.subjectKey } : {}),
+    onlyActivityIds: [input.activityId],
+    occurredAt: event.occurredAt,
+    executedQuantity: Number(event.quantity),
+    evidenceRef: event.evidenceRef ?? undefined,
+    plannedPeriod: event.periodOverrideJson ?? undefined,
+    plannedYear: event.plannedYear ?? undefined,
+    autoApproveByUserId: event.autoApproveByUserId ?? undefined,
+    actorUserId: event.actorUserId ?? undefined,
+  }
+  let result: AccreditationResult
+  try {
+    result = await accreditPdtpFromEvent(accreditation, client)
+  } catch (err) {
+    if (err instanceof PdtpNoActiveProgramError) return { outcome: "not_applied", reason: "no_active_program" }
+    if (err instanceof PdtpWorksiteNotInProgramError) return { outcome: "not_applied", reason: "outside_program" }
+    throw err
+  }
+  const entry = result.accredited.find((item) => item.activityId === input.activityId)
+  if (!entry) {
+    if (result.skippedYearClosed) return { outcome: "not_applied", reason: "year_closed" }
+    if (result.skippedOutOfPeriod) return { outcome: "not_applied", reason: "out_of_period" }
+    if (result.skippedExcluded.length > 0) return { outcome: "not_applied", reason: "excluded" }
+    if (result.skippedSubjectRule?.length) return { outcome: "not_applied", reason: "subject_rule" }
+    return { outcome: "not_applied", reason: "not_linked" }
+  }
+  await linkPdtpScheduledInstancesToFulfillment(accreditation, result, client)
+
+  // El resultado de la fila suma lo nuevo y deja de decir que faltaba el vínculo.
+  const previous = (event.resultJson ?? {}) as PdtpFulfillmentResultJson
+  const skippedNotLinked = (previous.skippedNotLinked ?? []).filter((item) => item.activityId !== input.activityId)
+  const merged: PdtpFulfillmentResultJson = {
+    ...previous,
+    resolvedProgramId: result.resolvedProgramId ?? previous.resolvedProgramId,
+    accredited: [
+      ...(previous.accredited ?? []).filter((item) => item.activityId !== input.activityId),
+      entry,
+    ],
+    skippedExcluded: previous.skippedExcluded ?? [],
+    skippedNotFound: previous.skippedNotFound ?? [],
+  }
+  delete merged.noLinkForBindings
+  if (skippedNotLinked.length > 0) merged.skippedNotLinked = skippedNotLinked
+  else delete merged.skippedNotLinked
+  const now = new Date().toISOString()
+  await client.update(pdtpFulfillmentEvents).set({
+    status: "accredited",
+    resultJson: merged as unknown as Record<string, unknown>,
+    programId: result.resolvedProgramId ?? event.programId,
+    lastError: null,
+    reconciledAt: now,
+    updatedAt: now,
+  }).where(eq(pdtpFulfillmentEvents.id, event.id))
+  return { outcome: "accredited", executionId: entry.executionId, created: entry.created, programId: result.resolvedProgramId ?? null }
 }
 
 /**
@@ -1006,6 +1139,20 @@ export type PdtpFulfillmentCoverageStatus =
   /** Hay ejecutores declarados, pero ninguno tiene el permiso del destino. */
   | "executor_permission_gap"
   | "decision_required"
+  /**
+   * La actividad se acredita «con un instrumento del submódulo»
+   * (`accreditationMode = 'instrument'`) y ningún vínculo abierto cubre alguna
+   * de las faenas donde aplica: «Pendiente de vinculación: falta elegir un
+   * curso». Se arregla vinculando, desde la actividad o desde el instrumento.
+   *
+   * **No bloquea el envío ni la activación.** Los vínculos viven en
+   * `pdtp_activity_instrument_links`, fuera de la huella firmada, así que se
+   * pueden crear después de firmar sin invalidar nada; mientras falte, la
+   * actividad no acredita y cuenta como pendiente. Se informa ADEMÁS de los
+   * otros problemas de la actividad (responsable, ejecutor), nunca en lugar de
+   * ellos.
+   */
+  | "link_required"
   /**
    * El número está declarado —hay plantilla, curso o plan con ese `n`— pero el
    * instrumento no está vigente: la plantilla sigue en `draft`, el curso no
@@ -1366,6 +1513,7 @@ export async function assertPdtpFulfillmentCoverage(
     permissionsByRole,
     excludedByActivity,
     manualSubjectRows,
+    openLinkCoverage,
   ] = await Promise.all([
     loadPdtpInstrumentIndex(client, { year: program.year }),
     programWorksiteIds(client, programId, options),
@@ -1382,6 +1530,8 @@ export async function assertPdtpFulfillmentCoverage(
       activityId: pdtpActivityExecutionConfigs.activityId,
       destinationConnectorKey: pdtpActivityExecutionConfigs.destinationConnectorKey,
       accreditationBindingId: pdtpActivityExecutionConfigs.accreditationBindingId,
+      accreditationMode: pdtpActivityExecutionConfigs.accreditationMode,
+      completionEventKey: pdtpActivityExecutionConfigs.completionEventKey,
     }).from(pdtpActivityExecutionConfigs)
       .where(inArray(pdtpActivityExecutionConfigs.activityId, activityIds)),
     client.select({
@@ -1396,6 +1546,7 @@ export async function assertPdtpFulfillmentCoverage(
       worksiteId: pdtpActivityWorksiteParams.worksiteId,
       expectedSubjectCount: pdtpActivityWorksiteParams.expectedSubjectCount,
     }).from(pdtpActivityWorksiteParams).where(inArray(pdtpActivityWorksiteParams.activityId, activityIds)),
+    loadOpenInstrumentLinkCoverage(client, activityIds),
   ])
   const { global: declaredGlobally, perWorksite: declaredPerWorksite } = instrumentIndex.declared
   const { global: usableGlobally, perWorksite: usablePerWorksite } = instrumentIndex.usable
@@ -1422,13 +1573,6 @@ export async function assertPdtpFulfillmentCoverage(
   for (const activity of activities) {
     const slugs = (activity.responsibleSlugs as string[] | null) ?? []
     const roles = slugs.map((slug) => roleBySlug.get(slug)).filter((role): role is string => Boolean(role))
-    if (roles.length === 0) {
-      issues.push({
-        activityId: activity.id, n: activity.n, activity: activity.activity, status: "permission_gap",
-        reason: PDTP_NO_EXECUTOR_ROLE_REASON,
-      })
-      continue
-    }
 
     // Las actividades creadas con el calendario nuevo no tienen un número
     // histórico que pueda resolver `resolvePdtpFulfillmentTarget`. Su destino
@@ -1441,6 +1585,37 @@ export async function assertPdtpFulfillmentCoverage(
       && typeof activity.scheduleDefinition === "object"
       && (activity.scheduleDefinition as { kind?: unknown }).kind !== "legacy_grid",
     )
+
+    // «¿Cómo se acredita?»: falta vincular, o el evento del sistema ya no
+    // existe. Se evalúa ANTES que el resto y se agrega ADEMÁS de lo que venga:
+    // las ramas de abajo hacen `continue` tras su primer problema, y que una
+    // actividad sin responsable ocultara que también le falta el instrumento
+    // dejaría a la persona arreglando una cosa para descubrir la otra después.
+    if (isConfiguredSchedule && executionConfig) {
+      const excluded = excludedByActivity.get(activity.id) ?? new Set<string>()
+      const accreditationIssue = pdtpAccreditationIssueForActivity({
+        accreditationMode: executionConfig.accreditationMode,
+        completionEventKey: executionConfig.completionEventKey,
+        destinationConnectorKey: executionConfig.destinationConnectorKey,
+        applicableWorksiteIds: worksiteIds.filter((id) => !excluded.has(id)),
+        openLinks: openLinkCoverage.get(activity.id),
+        worksiteNameById,
+      })
+      if (accreditationIssue) {
+        issues.push({
+          activityId: activity.id, n: activity.n, activity: activity.activity, ...accreditationIssue,
+        })
+      }
+    }
+
+    if (roles.length === 0) {
+      issues.push({
+        activityId: activity.id, n: activity.n, activity: activity.activity, status: "permission_gap",
+        reason: PDTP_NO_EXECUTOR_ROLE_REASON,
+      })
+      continue
+    }
+
     if (isConfiguredSchedule) {
       const connector = getPdtpExecutionConnector(executionConfig?.destinationConnectorKey)
       if (!connector) {

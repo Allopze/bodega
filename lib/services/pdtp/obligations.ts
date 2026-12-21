@@ -229,7 +229,12 @@ export async function reportPdtpObligation(input: {
   evidenceUrl?: string
   evidencePhotos?: string[]
   reportedAt?: string
-  userId: string
+  /**
+   * `null` cuando reporta el sistema (un evento propio que cumple la actividad,
+   * sin persona detrás): la ejecución queda sin `executed_by_user_id`, igual que
+   * cualquier acreditación por integración sin actor.
+   */
+  userId: string | null
   scope: WorksiteScope
   /**
    * PREV-I03 (resto): quién reporta, resuelto de la sesión. La acción de

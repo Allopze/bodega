@@ -166,6 +166,14 @@ export const pgliteTestFiles = [
   "lib/__tests__/generated-documents-archive.test.ts",
   "lib/__tests__/pdtp-catalog-activities.test.ts",
   "lib/__tests__/pdtp-accreditation-bindings.test.ts",
+  // Vínculos operativos actividad ↔ instrumento: servicio, estado por faena, lote, permisos, copia (plan de vinculación bidireccional).
+  "lib/__tests__/pdtp-instrument-links.test.ts",
+  // Motor de acreditación con vínculos operativos, regla de sujetos y evento propio.
+  "lib/__tests__/pdtp-instrument-link-accreditation.test.ts",
+  // Reconciliación de un vínculo con los hechos anteriores (libro y proveedores nativos).
+  "lib/__tests__/pdtp-link-reconciliation.test.ts",
+  // Capacitación → PDTP: cursos de usuario, cobertura por personas distintas (caso 6 y 7), «Ver cálculo» y su paridad con el indicador.
+  "lib/__tests__/pdtp-training-coverage.test.ts",
   "lib/__tests__/prevention-training-occurrences-migration.test.ts",
   "lib/__tests__/prevention-training-occurrences-pglite.test.ts",
   "lib/__tests__/prevention-program-slots-pglite.test.ts",
@@ -285,6 +293,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/pdtp-action-plan.test.ts",
   "lib/__tests__/pdtp-fulfillment.test.ts",
   "lib/__tests__/pdtp-lifecycle-instrument-gate.test.ts",
+  // Configuración de actividad: cómo se acredita y cómo se mide (instrumento, evento, constancia; cobertura por personas).
+  "lib/__tests__/pdtp-activity-accreditation-config.test.ts",
   "lib/__tests__/pdtp-approval-notices-pglite.test.ts",
   // Red de caracterización del rediseño "bandeja de habilitación": afirma el
   // conjunto exacto de (n, status) que emite la compuerta, que es lo que el
@@ -363,6 +373,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/prevention-risk-information-pglite.test.ts",
   "lib/__tests__/prevention-substances-pglite.test.ts",
   "lib/__tests__/prevention-courses-pglite.test.ts",
+  // Ficha de un curso de Capacitación (sesiones y asistentes por curso, alcance por faena, asistencias anuladas).
+  "lib/__tests__/prevention-training-course-detail-pglite.test.ts",
   "lib/__tests__/miper-coverage-pglite.test.ts",
   "lib/__tests__/prevention-riohs-filings-pglite.test.ts",
   "lib/__tests__/pdtp-miper-coverage-pglite.test.ts",

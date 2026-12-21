@@ -1,6 +1,6 @@
-import { and, eq, inArray, notInArray, sql } from "drizzle-orm"
+import { and, eq, inArray, isNull, notInArray, sql } from "drizzle-orm"
 import { db, type DB, type Tx } from "@/db"
-import { pdtpAccreditationBindings, pdtpActivities, pdtpActivityChecklists, pdtpActivityExecutionConfigs, pdtpActivityReminderRules, pdtpActivitySchedule, pdtpCatalogActivities, pdtpCatalogActivityRevisions, pdtpObjectives, pdtpPrograms, pdtpScheduledInstances, pdtpSheetActivities, workerCapabilities } from "@/db/schema"
+import { pdtpAccreditationBindings, pdtpActivities, pdtpActivityChecklists, pdtpActivityExecutionConfigs, pdtpActivityInstrumentLinks, pdtpActivityReminderRules, pdtpActivitySchedule, pdtpCatalogActivities, pdtpCatalogActivityRevisions, pdtpObjectives, pdtpPrograms, pdtpScheduledInstances, pdtpSheetActivities, workerCapabilities } from "@/db/schema"
 import { addPdtpChangeLogEntry, assertPdtpProgramEditableState, pdtpActivityId, pdtpScheduleId, pdtpSheetActivityId, resolveSheetForProgram } from "./helpers"
 import {
   derivePdtpScheduleSource,
@@ -19,6 +19,17 @@ import { pdtpActivityChecklistId } from "./checklist-domain"
 import type { PdtpSubjectSource } from "./subject-registry"
 import { WORKER_CAPABILITY_CODE_PATTERN } from "@/lib/services/worker-positions/normalization"
 import { getPdtpExecutionConnector, type PdtpCompletionPolicy, type PdtpEvidenceKind } from "./connectors"
+import {
+  canReassignPdtpMechanism,
+  pdtpAccreditationIssues,
+  pdtpMeasurementIssues,
+  pdtpMechanismForAccreditationMode,
+} from "./activity-config-rules"
+import type {
+  PdtpActivityAccreditationInput,
+  PdtpActivityMeasurementInput,
+  PdtpCoverageCounting,
+} from "./instrument-links-contract"
 import { assertPdtpScheduleDefinitionWithinPeriod, type PdtpScheduleDefinition } from "./schedule-definition"
 import { pdtpAnnualMinimumAllowed } from "./annual-minimum"
 import { nanoid } from "@/lib/id"
@@ -315,10 +326,26 @@ export type PdtpActivityUpdateInput = {
   scheduleDefinition?: PdtpScheduleDefinition | null
   executionConfig?: {
     destinationConnectorKey: string
+    /**
+     * Instrumento fijado en la configuración anual (histórico). `undefined` =
+     * se conserva el guardado; `null` = se quita; un id = se reemplaza.
+     */
     accreditationBindingId?: string | null
     completionPolicy: PdtpCompletionPolicy
     evidencePolicy: { required: boolean; acceptedKinds: PdtpEvidenceKind[] }
   }
+  /**
+   * «¿Cómo se acredita?». Ausente = se conserva la intención guardada. Vive en
+   * la configuración anual, así que la actividad necesita un destino operativo
+   * (el del mismo payload o el ya guardado). El vínculo inicial no entra por
+   * acá: lo resuelve la creación dentro de su transacción.
+   */
+  accreditation?: Pick<PdtpActivityAccreditationInput, "mode" | "completionEventKey">
+  /**
+   * «¿Cómo se mide?». Ausente = se conserva el modo, la meta, la población y el
+   * conteo guardados. Presente = reemplaza los campos sueltos de abajo.
+   */
+  measurement?: PdtpActivityMeasurementInput
   reminderRules?: Array<{ offsetValue: number; offsetUnit: "hour" | "day"; recipientKind?: "responsible" | "role" | "user"; recipientUserId?: string | null; isActive?: boolean }>
   triggerType?: string | null
   triggerDescription?: string | null
@@ -326,6 +353,8 @@ export type PdtpActivityUpdateInput = {
   dueHours?: number | null
   evidenceRequirement?: string | null
   indicatorMode?: "planned_vs_completed" | "closed_on_time" | "completed_count" | "not_applicable" | "coverage"
+  /** Cómo cuenta una cobertura: cantidades (histórico) o personas distintas. */
+  coverageCounting?: PdtpCoverageCounting
   /** De qué registro sale el padrón; sólo tiene sentido con `coverage`. */
   subjectSource?: PdtpSubjectSource | null
   /** Capacidades combinadas como OR cuando la fuente es
@@ -364,6 +393,10 @@ export type PdtpActivityAddInput = {
     completionPolicy: PdtpCompletionPolicy
     evidencePolicy: { required: boolean; acceptedKinds: PdtpEvidenceKind[] }
   }
+  /** «¿Cómo se acredita?». Ausente = histórico (sin intención declarada). Exige `executionConfig`. */
+  accreditation?: Pick<PdtpActivityAccreditationInput, "mode" | "completionEventKey">
+  /** «¿Cómo se mide?». Ausente = los campos sueltos de abajo (o sus valores por omisión). */
+  measurement?: PdtpActivityMeasurementInput
   reminderRules?: Array<{ offsetValue: number; offsetUnit: "hour" | "day"; recipientKind?: "responsible" | "role" | "user"; recipientUserId?: string | null; isActive?: boolean }>
   triggerType?: string | null
   triggerDescription?: string | null
@@ -371,6 +404,7 @@ export type PdtpActivityAddInput = {
   dueHours?: number | null
   evidenceRequirement?: string | null
   indicatorMode?: "planned_vs_completed" | "closed_on_time" | "completed_count" | "not_applicable" | "coverage"
+  coverageCounting?: PdtpCoverageCounting
   /** De qué registro sale el padrón; sólo tiene sentido con `coverage`. */
   subjectSource?: PdtpSubjectSource | null
   subjectCapabilityCodes?: string[] | null
@@ -422,6 +456,142 @@ async function validateExecutionConfig(
       throw new Error(`El instrumento seleccionado no corresponde al destino ${connector.label}.`)
     }
   }
+}
+
+function assertAccreditationConfiguration(
+  accreditation: Pick<PdtpActivityAccreditationInput, "mode" | "completionEventKey">,
+  destinationConnectorKey: string | null | undefined,
+): void {
+  const [first] = pdtpAccreditationIssues({ accreditation, destinationConnectorKey })
+  if (first) throw new Error(first.message)
+}
+
+/** Lo que una actividad queda midiendo, con todos los campos ya resueltos. */
+type ResolvedPdtpMeasurement = {
+  indicatorMode: NonNullable<PdtpActivityAddInput["indicatorMode"]>
+  coverageCounting: PdtpCoverageCounting
+  subjectSource: PdtpSubjectSource | null
+  subjectCapabilityCodes: string[] | null
+  targetValue: number | null
+  targetUnit: string | null
+}
+
+/**
+ * Al crear: `measurement` manda cuando llega; sin él valen los campos sueltos de
+ * siempre. El servidor no inventa modo, meta ni unidad (los valores históricos
+ * del creador los aplica `activity-creation`, que es quien sabe que viene del
+ * creador).
+ */
+function resolveMeasurementForAdd(input: PdtpActivityAddInput): ResolvedPdtpMeasurement {
+  const scheduleMode = input.scheduleMode ?? "scheduled"
+  const measurement = input.measurement
+  if (!measurement) {
+    return {
+      indicatorMode: input.indicatorMode ?? "planned_vs_completed",
+      coverageCounting: input.coverageCounting ?? "quantity",
+      subjectSource: input.subjectSource ?? null,
+      subjectCapabilityCodes: normalizedSubjectCapabilityCodes(input.subjectCapabilityCodes),
+      targetValue: input.targetValue ?? null,
+      targetUnit: input.targetUnit ?? null,
+    }
+  }
+  const isCoverage = measurement.indicatorMode === "coverage"
+  const subjectSource = isCoverage ? measurement.subjectSource ?? null : null
+  const resolved: ResolvedPdtpMeasurement = {
+    indicatorMode: measurement.indicatorMode,
+    coverageCounting: isCoverage ? measurement.coverageCounting ?? "quantity" : "quantity",
+    subjectSource,
+    subjectCapabilityCodes: subjectSource === "trabajadores_capacidad" ? normalizedSubjectCapabilityCodes(measurement.subjectCapabilityCodes) : null,
+    targetValue: measurement.targetValue ?? null,
+    targetUnit: measurement.targetValue == null ? null : "%",
+  }
+  assertMeasurementCoherent(measurement, resolved, scheduleMode)
+  return resolved
+}
+
+/**
+ * Al editar: con `measurement` los seis campos se resuelven contra lo guardado
+ * (lo ausente se conserva) y el resultado entra al flujo de siempre como campos
+ * sueltos, que ya sabe comparar, registrar el cambio y validar la población. Sin
+ * `measurement` no se toca nada: es lo que evita que «Configurar» pise una
+ * cobertura, su meta o su población.
+ */
+function resolveMeasurementForUpdate(
+  input: PdtpActivityUpdateInput,
+  activity: typeof pdtpActivities.$inferSelect,
+): PdtpActivityUpdateInput {
+  const measurement = input.measurement
+  if (!measurement) return input
+  const scheduleMode = input.scheduleMode ?? activity.scheduleMode
+  const isCoverage = measurement.indicatorMode === "coverage"
+  const subjectSource = isCoverage
+    ? (measurement.subjectSource !== undefined ? measurement.subjectSource : (activity.subjectSource as PdtpSubjectSource | null))
+    : null
+  const subjectCapabilityCodes = !isCoverage || subjectSource !== "trabajadores_capacidad"
+    ? null
+    : measurement.subjectCapabilityCodes !== undefined
+      ? normalizedSubjectCapabilityCodes(measurement.subjectCapabilityCodes)
+      : activity.subjectSource === "trabajadores_capacidad" ? activity.subjectCapabilityCodes : null
+  const resolved: ResolvedPdtpMeasurement = {
+    indicatorMode: measurement.indicatorMode,
+    coverageCounting: isCoverage ? measurement.coverageCounting ?? (activity.coverageCounting as PdtpCoverageCounting) : "quantity",
+    subjectSource,
+    subjectCapabilityCodes,
+    targetValue: measurement.targetValue !== undefined ? measurement.targetValue : activity.targetValue,
+    targetUnit: measurement.targetValue !== undefined ? (measurement.targetValue === null ? null : "%") : activity.targetUnit,
+  }
+  assertMeasurementCoherent(measurement, resolved, scheduleMode)
+  return { ...input, ...resolved }
+}
+
+/** Las reglas de `activity-config-rules` sobre el resultado final, que es lo que llegaría a la base. */
+function assertMeasurementCoherent(
+  requested: PdtpActivityMeasurementInput,
+  resolved: ResolvedPdtpMeasurement,
+  scheduleMode: string,
+): void {
+  const [first] = pdtpMeasurementIssues({
+    measurement: {
+      indicatorMode: requested.indicatorMode,
+      coverageCounting: resolved.coverageCounting,
+      targetValue: resolved.targetValue,
+      subjectSource: resolved.subjectSource,
+      subjectCapabilityCodes: resolved.subjectCapabilityCodes,
+    },
+    scheduleMode,
+    // La población y la meta pueden venir ya guardadas; el esquema de la acción
+    // es quien las exige a la persona.
+    requirePopulation: false,
+  })
+  if (first) throw new Error(first.message)
+}
+
+/**
+ * Cambiar el destino con instrumentos vinculados dejaría vínculos de otro
+ * submódulo apuntando a una actividad que ya no los acepta.
+ */
+async function assertNoForeignOpenLinks(
+  activityId: string,
+  nextDestinationConnectorKey: string,
+  client: DB | Tx = db,
+): Promise<void> {
+  const connector = getPdtpExecutionConnector(nextDestinationConnectorKey)
+  if (!connector) return
+  const open = await client.select({ sourceType: pdtpAccreditationBindings.sourceType })
+    .from(pdtpActivityInstrumentLinks)
+    .innerJoin(pdtpAccreditationBindings, eq(pdtpAccreditationBindings.id, pdtpActivityInstrumentLinks.bindingId))
+    .where(and(eq(pdtpActivityInstrumentLinks.activityId, activityId), isNull(pdtpActivityInstrumentLinks.validUntil)))
+  if (open.some((row) => !connector.supportedBindingSourceTypes.includes(row.sourceType))) {
+    throw new Error(`La actividad tiene instrumentos vinculados que «${connector.label}» no admite. Desvincúlalos antes de cambiar el destino.`)
+  }
+}
+
+/** Destino operativo guardado de una actividad (para exigir su permiso de configuración al editar). */
+export async function getPdtpActivityDestinationConnectorKey(activityId: string, client: DB | Tx = db): Promise<string | null> {
+  const [row] = await client.select({ key: pdtpActivityExecutionConfigs.destinationConnectorKey })
+    .from(pdtpActivityExecutionConfigs)
+    .where(eq(pdtpActivityExecutionConfigs.activityId, activityId)).limit(1)
+  return row?.key ?? null
 }
 
 export type PdtpActivityBatchUpdateInput = {
@@ -488,10 +658,13 @@ export async function batchUpdatePdtpActivities(input: PdtpActivityBatchUpdateIn
   return { updatedCount: changed.length }
 }
 
-export async function updatePdtpActivity(input: PdtpActivityUpdateInput, userId: string) {
-  const [activity] = await db.select().from(pdtpActivities).where(eq(pdtpActivities.id, input.activityId)).limit(1)
+export async function updatePdtpActivity(rawInput: PdtpActivityUpdateInput, userId: string) {
+  const [activity] = await db.select().from(pdtpActivities).where(eq(pdtpActivities.id, rawInput.activityId)).limit(1)
   if (!activity) throw new Error("Actividad PDTP no encontrada.")
   if (activity.status === "retired") throw new Error("Una actividad retirada no admite cambios.")
+  // «¿Cómo se mide?»: con `measurement` los campos se resuelven contra lo
+  // guardado; sin él no se toca nada de la medición.
+  const input = resolveMeasurementForUpdate(rawInput, activity)
 
   const [program] = await db.select().from(pdtpPrograms).where(eq(pdtpPrograms.id, activity.programId)).limit(1)
   if (!program) throw new Error("Programa PDTP no encontrado.")
@@ -524,10 +697,27 @@ export async function updatePdtpActivity(input: PdtpActivityUpdateInput, userId:
   }
   const derivedDue = dueFieldsFromScheduleDefinition(nextScheduleDefinition)
   if (input.executionConfig !== undefined) await validateExecutionConfig(input.executionConfig, nextScheduleDefinition, activity.catalogActivityId)
+  const [existingConfig] = await db.select().from(pdtpActivityExecutionConfigs)
+    .where(eq(pdtpActivityExecutionConfigs.activityId, activity.id)).limit(1)
   if (input.scheduleDefinition !== undefined && input.executionConfig === undefined && nextScheduleDefinition && nextScheduleDefinition.kind !== "legacy_grid") {
-    const [existingConfig] = await db.select({ id: pdtpActivityExecutionConfigs.id }).from(pdtpActivityExecutionConfigs)
-      .where(eq(pdtpActivityExecutionConfigs.activityId, activity.id)).limit(1)
     if (!existingConfig) throw new Error("La actividad necesita un destino operativo antes de usar una programación nueva.")
+  }
+  // «¿Cómo se acredita?» se valida contra el destino que quedará (el del
+  // payload o el guardado). Cambiar de destino sin volver a elegir tampoco puede
+  // dejar una intención que el destino nuevo no admite.
+  const nextDestinationKey = input.executionConfig?.destinationConnectorKey ?? existingConfig?.destinationConnectorKey
+  if (input.accreditation !== undefined) {
+    if (!nextDestinationKey) throw new Error("Define el destino operativo antes de elegir cómo se acredita la actividad.")
+    assertAccreditationConfiguration(input.accreditation, nextDestinationKey)
+  } else if (input.executionConfig !== undefined && existingConfig?.accreditationMode
+    && existingConfig.destinationConnectorKey !== input.executionConfig.destinationConnectorKey) {
+    assertAccreditationConfiguration({
+      mode: existingConfig.accreditationMode as PdtpActivityAccreditationInput["mode"],
+      completionEventKey: existingConfig.completionEventKey,
+    }, input.executionConfig.destinationConnectorKey)
+  }
+  if (input.executionConfig !== undefined && existingConfig && existingConfig.destinationConnectorKey !== input.executionConfig.destinationConnectorKey) {
+    await assertNoForeignOpenLinks(activity.id, input.executionConfig.destinationConnectorKey)
   }
   const before: Record<string, unknown> = {}
   const after: Record<string, unknown> = {}
@@ -579,7 +769,7 @@ export async function updatePdtpActivity(input: PdtpActivityUpdateInput, userId:
     "dueDays", "dueHours", "evidenceRequirement", "indicatorMode", "targetValue", "targetUnit",
     // Va junto a `indicatorMode` porque son la misma declaración partida en dos:
     // el modo dice "cuántos de cuántos" y la fuente dice de cuántos.
-    "subjectSource", "subjectCapabilityCodes",
+    "subjectSource", "subjectCapabilityCodes", "coverageCounting",
     "minAnnualExecutions",
   ] as const
   for (const field of configurableFields) {
@@ -623,6 +813,30 @@ export async function updatePdtpActivity(input: PdtpActivityUpdateInput, userId:
     before.minAnnualExecutions = activity.minAnnualExecutions
     after.minAnnualExecutions = null
     updates.minAnnualExecutions = null
+  }
+
+  // Contar personas distintas sólo existe con cobertura: si la actividad deja de
+  // medirse así y nadie pidió el conteo, vuelve a cantidades (y queda en el
+  // changelog) en vez de romper la restricción de la tabla.
+  if (input.coverageCounting === undefined && nextIndicatorMode !== "coverage" && activity.coverageCounting !== "quantity") {
+    before.coverageCounting = activity.coverageCounting
+    after.coverageCounting = "quantity"
+    updates.coverageCounting = "quantity"
+  }
+
+  // El mecanismo clásico sigue a la intención: constancia para lo manual,
+  // enganche para lo que se acredita solo. No se pisa una clasificación que
+  // alguien hizo a propósito (formulario, compuesta, la Base 2026).
+  if (input.accreditation !== undefined) {
+    const mechanism = pdtpMechanismForAccreditationMode(input.accreditation.mode)
+    if (mechanism !== activity.mechanism && canReassignPdtpMechanism({
+      currentMechanism: activity.mechanism,
+      previousMode: (existingConfig?.accreditationMode ?? null) as PdtpActivityAccreditationInput["mode"] | null,
+    })) {
+      before.mechanism = activity.mechanism
+      after.mechanism = mechanism
+      updates.mechanism = mechanism
+    }
   }
 
   const horizon = deriveScheduleHorizon(program)
@@ -672,33 +886,57 @@ export async function updatePdtpActivity(input: PdtpActivityUpdateInput, userId:
     const [updated] = await tx.update(pdtpActivities).set(updates).where(eq(pdtpActivities.id, input.activityId)).returning()
     if (!updated) throw new Error("No se pudo actualizar la actividad PDTP.")
 
-    if (input.executionConfig !== undefined) {
+    if (input.executionConfig !== undefined || input.accreditation !== undefined) {
       const [beforeConfig] = await tx.select().from(pdtpActivityExecutionConfigs)
         .where(eq(pdtpActivityExecutionConfigs.activityId, activity.id)).limit(1)
       before.executionConfig = beforeConfig ?? null
-      const config = input.executionConfig
-      const [afterConfig] = await tx.insert(pdtpActivityExecutionConfigs).values({
-        id: beforeConfig?.id ?? `pdtp-exec-config-${activity.id}`,
-        activityId: activity.id,
-        destinationConnectorKey: config.destinationConnectorKey,
-        accreditationBindingId: config.accreditationBindingId ?? null,
-        completionPolicy: config.completionPolicy,
-        evidenceRequired: config.evidencePolicy.required,
-        acceptedEvidenceKinds: config.evidencePolicy.acceptedKinds,
-        createdAt: beforeConfig?.createdAt ?? now,
-        updatedAt: now,
-      }).onConflictDoUpdate({
-        target: pdtpActivityExecutionConfigs.activityId,
-        set: {
+      // Ausente = se conserva: ni el instrumento fijado ni la intención
+      // guardada se pisan por reenviar la configuración sin ellos.
+      const accreditationWrite = input.accreditation === undefined ? null : {
+        accreditationMode: input.accreditation.mode,
+        completionEventKey: input.accreditation.mode === "native_event" ? input.accreditation.completionEventKey?.trim() || null : null,
+      }
+      if (input.executionConfig !== undefined) {
+        const config = input.executionConfig
+        const bindingId = config.accreditationBindingId !== undefined ? config.accreditationBindingId : beforeConfig?.accreditationBindingId ?? null
+        const [afterConfig] = await tx.insert(pdtpActivityExecutionConfigs).values({
+          id: beforeConfig?.id ?? `pdtp-exec-config-${activity.id}`,
+          activityId: activity.id,
           destinationConnectorKey: config.destinationConnectorKey,
-          accreditationBindingId: config.accreditationBindingId ?? null,
+          accreditationBindingId: bindingId,
           completionPolicy: config.completionPolicy,
           evidenceRequired: config.evidencePolicy.required,
           acceptedEvidenceKinds: config.evidencePolicy.acceptedKinds,
+          accreditationMode: accreditationWrite?.accreditationMode ?? beforeConfig?.accreditationMode ?? null,
+          completionEventKey: accreditationWrite ? accreditationWrite.completionEventKey : beforeConfig?.completionEventKey ?? null,
+          createdAt: beforeConfig?.createdAt ?? now,
           updatedAt: now,
-        },
-      }).returning()
-      after.executionConfig = afterConfig ?? null
+        }).onConflictDoUpdate({
+          target: pdtpActivityExecutionConfigs.activityId,
+          set: {
+            destinationConnectorKey: config.destinationConnectorKey,
+            accreditationBindingId: bindingId,
+            completionPolicy: config.completionPolicy,
+            evidenceRequired: config.evidencePolicy.required,
+            acceptedEvidenceKinds: config.evidencePolicy.acceptedKinds,
+            ...(accreditationWrite ?? {}),
+            updatedAt: now,
+          },
+        }).returning()
+        after.executionConfig = afterConfig ?? null
+      } else {
+        if (!beforeConfig) throw new Error("Define el destino operativo antes de elegir cómo se acredita la actividad.")
+        if (beforeConfig.accreditationMode === accreditationWrite!.accreditationMode
+          && beforeConfig.completionEventKey === accreditationWrite!.completionEventKey) {
+          // Repetir lo guardado no es un cambio: no ensucia el control de cambios.
+          delete before.executionConfig
+        } else {
+          const [afterConfig] = await tx.update(pdtpActivityExecutionConfigs)
+            .set({ ...accreditationWrite!, updatedAt: now })
+            .where(eq(pdtpActivityExecutionConfigs.id, beforeConfig.id)).returning()
+          after.executionConfig = afterConfig ?? null
+        }
+      }
     }
 
     if (input.reminderRules !== undefined) {
@@ -783,10 +1021,14 @@ export async function addPdtpActivity(
   // buscar en la lista equivocada.
   if (catalog?.status === "retired") throw new Error("La actividad está retirada y no puede seleccionarse nuevamente.")
   if (catalog && catalog.status !== "active") throw new Error("La actividad debe estar publicada antes de incorporarla.")
-  const subjectCapabilityCodes = normalizedSubjectCapabilityCodes(input.subjectCapabilityCodes)
-  await validateCapabilitySubjectConfiguration(input.subjectSource ?? null, subjectCapabilityCodes, client)
-  assertPdtpAnnualMinimumCoherent(input.minAnnualExecutions, input.scheduleMode ?? "scheduled", input.indicatorMode ?? "planned_vs_completed")
+  const measurement = resolveMeasurementForAdd(input)
+  await validateCapabilitySubjectConfiguration(measurement.subjectSource, measurement.subjectCapabilityCodes, client)
+  assertPdtpAnnualMinimumCoherent(input.minAnnualExecutions, input.scheduleMode ?? "scheduled", measurement.indicatorMode)
   await validateExecutionConfig(input.executionConfig, input.scheduleDefinition, input.catalogActivityId ?? null, client)
+  if (input.accreditation) {
+    if (!input.executionConfig) throw new Error("Define el destino operativo antes de elegir cómo se acredita la actividad.")
+    assertAccreditationConfiguration(input.accreditation, input.executionConfig.destinationConnectorKey)
+  }
   if (input.scheduleDefinition) {
     assertPdtpScheduleDefinitionWithinPeriod(input.scheduleDefinition, {
       startDate: program.periodStart ?? `${program.year}-01-01`,
@@ -840,10 +1082,14 @@ export async function addPdtpActivity(
       triggerDescription: input.triggerDescription ?? null, dueDays,
       dueHours,
       scheduleDefinition: input.scheduleDefinition ?? null,
-      evidenceRequirement, indicatorMode: input.indicatorMode ?? "planned_vs_completed",
-      subjectSource: input.subjectSource ?? null, subjectCapabilityCodes,
-      targetValue: input.targetValue ?? null, targetUnit: input.targetUnit ?? null,
+      evidenceRequirement, indicatorMode: measurement.indicatorMode,
+      coverageCounting: measurement.coverageCounting,
+      subjectSource: measurement.subjectSource, subjectCapabilityCodes: measurement.subjectCapabilityCodes,
+      targetValue: measurement.targetValue, targetUnit: measurement.targetUnit,
       minAnnualExecutions: input.minAnnualExecutions ?? null,
+      // Sólo cuando se declara cómo se acredita: sin intención la actividad
+      // conserva el valor por omisión (`sin_definir`) de siempre.
+      ...(input.accreditation ? { mechanism: pdtpMechanismForAccreditationMode(input.accreditation.mode) } : {}),
       sourceSheetRow: 0, notes: input.notes ?? null, createdAt: now, updatedAt: now,
     }).returning()
     if (!created) throw new Error("No se pudo crear la actividad PDTP.")
@@ -858,6 +1104,8 @@ export async function addPdtpActivity(
         completionPolicy: config.completionPolicy,
         evidenceRequired: config.evidencePolicy.required,
         acceptedEvidenceKinds: config.evidencePolicy.acceptedKinds,
+        accreditationMode: input.accreditation?.mode ?? null,
+        completionEventKey: input.accreditation?.mode === "native_event" ? input.accreditation.completionEventKey?.trim() || null : null,
         createdAt: now,
         updatedAt: now,
       })
@@ -907,7 +1155,16 @@ export async function addPdtpActivity(
         destinationConnectorKey: input.executionConfig.destinationConnectorKey,
         completionPolicy: input.executionConfig.completionPolicy,
         evidencePolicy: input.executionConfig.evidencePolicy,
+        accreditationMode: input.accreditation?.mode ?? null,
+        completionEventKey: input.accreditation?.mode === "native_event" ? input.accreditation.completionEventKey?.trim() || null : null,
       } : null,
+      measurement: {
+        indicatorMode: measurement.indicatorMode,
+        coverageCounting: measurement.coverageCounting,
+        targetValue: measurement.targetValue,
+        targetUnit: measurement.targetUnit,
+        subjectSource: measurement.subjectSource,
+      },
       reminderRuleCount: input.reminderRules?.length ?? 0,
     }, catalog ? `Actividad ${newN} incorporada desde catálogo.` : `Actividad ${newN} agregada manualmente.`, client)
   return created
@@ -1094,6 +1351,7 @@ export async function duplicatePdtpActivity(activityId: string, userId: string) 
       dueHours: source.dueHours,
       evidenceRequirement: source.evidenceRequirement,
       indicatorMode: source.indicatorMode,
+      coverageCounting: source.coverageCounting,
       subjectSource: source.subjectSource,
       subjectCapabilityCodes: source.subjectCapabilityCodes,
       targetValue: source.targetValue,
@@ -1120,6 +1378,14 @@ export async function duplicatePdtpActivity(activityId: string, userId: string) 
       createdAt: now,
       updatedAt: now,
     })))
+    // La copia lleva la intención de acreditar (la fila de configuración se copia
+    // entera) y, con ella, el mecanismo que se derivó de esa intención: no puede
+    // decir constancia en el origen y quedar sin clasificar en la copia. Una
+    // actividad sin intención declarada sigue copiándose sin mecanismo, como siempre.
+    const copiedMode = executionConfigs[0]?.accreditationMode as PdtpActivityAccreditationInput["mode"] | null | undefined
+    if (copiedMode && source.mechanism === pdtpMechanismForAccreditationMode(copiedMode)) {
+      await tx.update(pdtpActivities).set({ mechanism: source.mechanism }).where(eq(pdtpActivities.id, id))
+    }
     if (reminderRules.length > 0) await tx.insert(pdtpActivityReminderRules).values(reminderRules.map((rule) => ({
       ...rule,
       id: `pdtp-reminder-rule-${nanoid()}`,

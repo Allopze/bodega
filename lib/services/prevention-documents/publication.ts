@@ -27,6 +27,7 @@ import { onDocumentVersionPublished } from "@/lib/services/pdtp-adapters/pdtp-ac
 import { onLegalFolderDocumentChanged } from "@/lib/services/pdtp-adapters/legal-folder-connector"
 import { onRiohsVersionPublished } from "@/lib/services/pdtp-adapters/riohs-rollout-connector"
 import { resolvePdtpAccreditationTarget } from "@/lib/services/pdtp/accreditation-bindings"
+import { hasPdtpAccreditationTarget } from "@/lib/services/pdtp/instrument-links-contract"
 import { addMonths } from "@/lib/utils"
 import { todayIso, type RequestContext } from "./utils"
 import { PreventionDocumentDomainError } from "./errors"
@@ -57,6 +58,8 @@ export type DocumentVersionCurrentEffects = {
   publishAccreditation: {
     activityNumbers?: number[]
     catalogActivityIds?: string[]
+    /** Compatibilidades del tipo: el motor aplica sus vínculos operativos. */
+    instrumentBindingIds?: string[]
   } | null
 }
 
@@ -275,7 +278,7 @@ export async function makeDocumentVersionCurrent(tx: Tx, args: {
       eventType: "publish",
       legacyActivityNumbers: legacy,
     }, tx)
-    if (target.catalogActivityIds?.length || target.activityNumbers?.length) publishAccreditation = target
+    if (hasPdtpAccreditationTarget(target)) publishAccreditation = target
     // GOB-25: la N°43 se acredita con un PTS que declara qué riesgos de la MIPER
     // controla. Sin ellos se publica igual, pero no acredita; al vincular el
     // primer riesgo después, `accreditPtsIfEligible` lo acredita por el mismo camino.

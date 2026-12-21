@@ -44,6 +44,7 @@ import {
   recordRejectedPdtpFulfillmentEvent,
   recordResolvedPdtpFulfillmentRevocation,
 } from "@/lib/services/pdtp/fulfillment"
+import { hasPdtpAccreditationTarget } from "@/lib/services/pdtp/instrument-links-contract"
 import { recordPdtpTriggerEventSafe } from "@/lib/services/pdtp/trigger-events"
 import { PDTP_CPHS_ACTIVITY_NUMBERS } from "@/lib/services/pdtp/worksites"
 import { pdtpCatalogActivityIdForLegacyNumber, pdtpCatalogActivityIdsForLegacyNumbers } from "./catalog-activities-2026"
@@ -93,6 +94,8 @@ export async function onInspectionCompleted(input: {
   completedByUserId: string
   activityNumbers?: number[]
   catalogActivityIds?: string[]
+  /** Compatibilidades de la plantilla: el motor aplica sus vínculos operativos. */
+  instrumentBindingIds?: string[]
   /** PRV-02: quién registró el hecho de origen. */
   actorUserId?: string | null
 }, client?: Tx): Promise<void> {
@@ -106,7 +109,7 @@ export async function onInspectionCompleted(input: {
     payload: { runId: input.runId, completedByUserId: input.completedByUserId },
     client,
   })
-  if (!input.activityNumbers?.length && !input.catalogActivityIds?.length) return
+  if (!hasPdtpAccreditationTarget(input)) return
 
   // Cantidad 1 porque el modelo es una inspección por sujeto: el run declara su
   // `subjectResourceId`/`subjectVehicleId`, y la cobertura del PDTP sale de
@@ -123,6 +126,7 @@ export async function onInspectionCompleted(input: {
     sourceId: input.runId,
     worksiteId: input.worksiteId,
     ...(input.catalogActivityIds?.length ? { catalogActivityIds: input.catalogActivityIds } : { activityNumbers: input.activityNumbers }),
+    ...(input.instrumentBindingIds?.length ? { instrumentBindingIds: input.instrumentBindingIds } : {}),
     occurredAt: input.completedAt,
     executedQuantity,
     evidenceRef: `Inspección completada: ${input.runId}`,
@@ -164,6 +168,17 @@ export async function onInspectionCompleted(input: {
         throw new Error(
           `La inspección ocurrió en ${result.skippedOutOfPeriod.occurredYear}, fuera del programa PDTP ${result.skippedOutOfPeriod.programYear}.`,
         )
+      }
+      if (
+        result.accredited.length === 0
+        && (result.skippedNotLinked?.length || result.noLinkForBindings?.length || result.skippedSubjectRule?.length)
+      ) {
+        // El instrumento existe pero ninguna actividad lo tiene vinculado en la
+        // fecha y faena del hecho (o la regla de sujetos lo descartó): no es un
+        // error del cierre. Se deja el rechazo explicado en el libro, en esta
+        // misma transacción, para que no sea un hecho que simplemente no cuenta.
+        await recordRejectedPdtpFulfillmentEvent(accreditation, result, client)
+        return
       }
       // La rama transaccional acredita directamente con el cliente del cierre
       // de la inspección; enlazar aquí, con el mismo cliente, evita que la
@@ -366,6 +381,8 @@ export async function onEmergencyDrillCompleted(input: {
   executedAt: string
   activityNumbers?: number[]
   catalogActivityIds?: string[]
+  /** Compatibilidades del plan: el motor aplica sus vínculos operativos. */
+  instrumentBindingIds?: string[]
   /**
    * Posición de la casilla del cronograma que este simulacro cumple, cuando
    * cumple alguna (`preventionEmergencyDrillSlots.year/scheduledMonth/scheduledWeek`).
@@ -400,7 +417,7 @@ export async function onEmergencyDrillCompleted(input: {
     occurredAt: input.executedAt,
     payload: { drillId: input.drillId },
   })
-  if (!input.activityNumbers?.length && !input.catalogActivityIds?.length) return
+  if (!hasPdtpAccreditationTarget(input)) return
 
   await safeAccredit({
     actorUserId: input.actorUserId ?? input.completedByUserId,
@@ -408,6 +425,7 @@ export async function onEmergencyDrillCompleted(input: {
     sourceId: input.drillId,
     worksiteId: input.worksiteId,
     ...(input.catalogActivityIds?.length ? { catalogActivityIds: input.catalogActivityIds } : { activityNumbers: input.activityNumbers }),
+    ...(input.instrumentBindingIds?.length ? { instrumentBindingIds: input.instrumentBindingIds } : {}),
     occurredAt: input.executedAt,
     ...(input.plannedPeriod ? { plannedPeriod: input.plannedPeriod } : {}),
     /* Un simulacro es una actividad, no una cuenta de asistentes. Acá iba
@@ -539,6 +557,8 @@ export async function onDocumentVersionPublished(input: {
   publishedAt: string
   activityNumbers?: number[]
   catalogActivityIds?: string[]
+  /** Compatibilidades del tipo documental: el motor aplica sus vínculos operativos. */
+  instrumentBindingIds?: string[]
   /** PRV-02: quién registró el hecho de origen. */
   actorUserId?: string | null
 }): Promise<void> {
@@ -551,7 +571,7 @@ export async function onDocumentVersionPublished(input: {
     occurredAt: input.publishedAt,
     payload: { documentId: input.documentId, versionId: input.versionId },
   })
-  if (!input.activityNumbers?.length && !input.catalogActivityIds?.length) return
+  if (!hasPdtpAccreditationTarget(input)) return
 
   await safeAccredit({
     actorUserId: input.actorUserId ?? null,
@@ -559,6 +579,7 @@ export async function onDocumentVersionPublished(input: {
     sourceId: `documento:${input.versionId}`,
     worksiteId: input.worksiteId,
     ...(input.catalogActivityIds?.length ? { catalogActivityIds: input.catalogActivityIds } : { activityNumbers: input.activityNumbers }),
+    ...(input.instrumentBindingIds?.length ? { instrumentBindingIds: input.instrumentBindingIds } : {}),
     occurredAt: input.publishedAt,
     executedQuantity: 1,
     evidenceRef: `Versión de documento publicada: ${input.versionId}`,
@@ -581,6 +602,8 @@ export async function onDocumentAcknowledged(input: {
   acknowledgedAt: string
   activityNumbers?: number[]
   catalogActivityIds?: string[]
+  /** Compatibilidades del tipo documental (acuse): el motor aplica sus vínculos operativos. */
+  instrumentBindingIds?: string[]
   /** PRV-02: quién registró el hecho de origen. */
   actorUserId?: string | null
 }): Promise<void> {
@@ -593,7 +616,7 @@ export async function onDocumentAcknowledged(input: {
     occurredAt: input.acknowledgedAt,
     payload: { versionId: input.versionId, targetId: input.targetId },
   })
-  if (!input.activityNumbers?.length && !input.catalogActivityIds?.length) return
+  if (!hasPdtpAccreditationTarget(input)) return
 
   await safeAccredit({
     actorUserId: input.actorUserId ?? null,
@@ -601,6 +624,7 @@ export async function onDocumentAcknowledged(input: {
     sourceId: `acuse:${input.versionId}:${input.targetId}`,
     worksiteId: input.worksiteId,
     ...(input.catalogActivityIds?.length ? { catalogActivityIds: input.catalogActivityIds } : { activityNumbers: input.activityNumbers }),
+    ...(input.instrumentBindingIds?.length ? { instrumentBindingIds: input.instrumentBindingIds } : {}),
     occurredAt: input.acknowledgedAt,
     executedQuantity: 1,
     evidenceRef: `Acuse de recibo registrado: ${input.targetId}`,

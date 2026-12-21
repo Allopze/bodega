@@ -326,7 +326,9 @@ describe("PDTP objetivos: servicio y huella", () => {
     await setPdtpActivityObjective({ programId: program.id, activityId: activity.id, objectiveId: objective.id }, "user-1")
 
     // 20 (PREV-C03.2): `manualEvidencePolicy` entra al contenido firmado.
-    expect(CURRENT_PDTP_CONTENT_SCHEMA_VERSION).toBe(20)
+    // 21: cómo se acredita (`executionConfigs[].accreditationMode` y
+    // `completionEventKey`) y cómo cuenta una cobertura (`activities[].coverageCounting`).
+    expect(CURRENT_PDTP_CONTENT_SCHEMA_VERSION).toBe(21)
 
     type SnapshotShape = {
       schemaVersion: number
@@ -361,5 +363,12 @@ describe("PDTP objetivos: servicio y huella", () => {
     const v20 = await buildPdtpProgramContentSnapshot(program.id, undefined, { schemaVersion: 20 }) as unknown as SnapshotShape
     expect(v19.activities.some((entry) => "manualEvidencePolicy" in entry)).toBe(false)
     expect(v20.activities).toEqual([expect.objectContaining({ manualEvidencePolicy: "file_required" })])
+
+    // La 20 no conoce el conteo de la cobertura: una foto firmada con ella no lo
+    // trae, y la 21 sí. Es lo que permite reconstruir una huella firmada antes.
+    const v21 = await buildPdtpProgramContentSnapshot(program.id, undefined, { schemaVersion: 21 }) as unknown as SnapshotShape
+    expect(v20.activities.some((entry) => "coverageCounting" in entry)).toBe(false)
+    expect(v21.schemaVersion).toBe(21)
+    expect(v21.activities).toEqual([expect.objectContaining({ manualEvidencePolicy: "file_required", coverageCounting: "quantity" })])
   })
 })

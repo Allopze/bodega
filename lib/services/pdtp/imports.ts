@@ -736,6 +736,11 @@ export async function applyPdtpImportBatch(input: {
         scheduleClassificationStatus: activity.schedule.length > 0 ? "confirmed" : "needs_review",
         recurrenceRule: null,
         indicatorMode: activity.schedule.length > 0 ? "planned_vs_completed" : "closed_on_time",
+        // La planilla no sabe de instrumentos ni de cómo se cuenta una cobertura:
+        // no exige ni crea ninguno (la actividad importada queda «histórica», sin
+        // modo de acreditación) y, como el modo de arriba nunca es `coverage`,
+        // su conteo es el de siempre (la restricción de la tabla lo exige).
+        coverageCounting: "quantity",
         sourceSheetRow: activity.sourceSheetRow,
         updatedAt: now,
       } as const

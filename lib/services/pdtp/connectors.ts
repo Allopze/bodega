@@ -9,6 +9,11 @@ export type PdtpConnectorEvent = {
   key: string
   label: string
   sourceType: string
+  /**
+   * `false` = el evento sólo dispara (abre obligaciones) y no puede acreditar
+   * una actividad por sí mismo (modo `native_event`). Por omisión acredita.
+   */
+  accredits?: boolean
 }
 
 export type ConnectorInstrument = {
@@ -128,7 +133,10 @@ const CONNECTORS: readonly PdtpExecutionConnector[] = [
     key: "campaigns", label: "Campañas", moduleHref: "/prevencion/campanas",
     configurePermission: "prevention:campaign:manage", executePermission: "prevention:campaign:manage",
     supportedBindingSourceTypes: ["campana"],
-    supportedEvents: [{ key: "campaign_closed", label: "Campaña cerrada", sourceType: "campana" }],
+    // Las campañas ya no se crean y su cierre no acredita (las CAM-* viven en
+    // Capacitación): el evento sigue disponible como disparador de una
+    // obligación, pero no como «evento del sistema» que acredita.
+    supportedEvents: [{ key: "campaign_closed", label: "Campaña cerrada", sourceType: "campana", accredits: false }],
     supportedCompletionPolicies: ["source_completed", "manual_confirmed"],
     supportedEvidenceKinds: ["file", "photo", "signature", "generated_record"],
   }),
@@ -259,6 +267,11 @@ const BY_KEY = new Map(CONNECTORS.map((item) => [item.key, item]))
 
 export function listPdtpExecutionConnectors(): readonly PdtpExecutionConnector[] {
   return CONNECTORS
+}
+
+/** Eventos propios del destino que pueden acreditar una actividad (`native_event`). */
+export function pdtpConnectorCompletionEvents(connector: Pick<PdtpExecutionConnector, "supportedEvents">): readonly PdtpConnectorEvent[] {
+  return connector.supportedEvents.filter((event) => event.accredits !== false)
 }
 
 export function getPdtpExecutionConnector(key: string | null | undefined): PdtpExecutionConnector | undefined {

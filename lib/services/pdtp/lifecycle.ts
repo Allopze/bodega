@@ -45,10 +45,11 @@ import { parseLegalRepresentativeDeclaration } from "@/lib/prevention/pdtp/legal
  * quién la cumpla. Ninguna se resuelve fuera del PDTP, así que dejarlas pasar
  * sería prometer trabajo imposible.
  *
- * El resto se informa y no frena nada. `config_required` e `instrument_required`
- * apuntan a instrumentos EXTERNOS —un curso, una plantilla, una campaña, un
- * plan de emergencia, un mapa de riesgos— que se crean y se aprueban después
- * de firmar, sin invalidar el contenido firmado. Exigirlos para activar dejaba
+ * El resto se informa y no frena nada. `config_required`, `instrument_required`
+ * y `link_required` apuntan a instrumentos EXTERNOS —un curso, una plantilla,
+ * una campaña, un plan de emergencia, un mapa de riesgos— que se crean, se
+ * aprueban y se vinculan después de firmar, sin invalidar el contenido firmado
+ * (los vínculos viven fuera de la huella). Exigirlos para activar dejaba
  * el programa inutilizable hasta tener el catálogo completo, cuando lo que
  * corresponde es lo contrario: se activa y se usa, y esas actividades
  * simplemente no acreditan cumplimiento mientras su instrumento no exista o no
@@ -282,7 +283,10 @@ const COVERAGE_STATUS_SEVERITY: PdtpFulfillmentCoverageIssue["status"][] = [
   "permission_gap",
   "executor_required",
   "executor_permission_gap",
-  // No frenan, pero la actividad no acredita mientras sigan así.
+  // No frenan, pero la actividad no acredita mientras sigan así. Falta vincular
+  // va primero: es lo único que se resuelve sin salir del flujo («Vincular») y
+  // lo que más pesa en el día a día de Prevención.
+  "link_required",
   "config_required",
   "instrument_required",
   "decision_required",
