@@ -472,7 +472,9 @@ async function explainDistinctWorksite(
     if (execution.status === "approved") {
       if (!rosterSet.has(subjectKey)) {
         status = "rejected"
-        reason = "Fuera de la población: la persona ya no pertenece al padrón de la faena."
+        // La población puede salir de la dotación o de una capacidad: no se
+        // afirma que la persona dejó la faena, sólo que la regla no la mide.
+        reason = "No cuenta: la persona no está en la población que mide esta actividad en la faena (por ejemplo, no tiene la capacidad requerida)."
       } else if (counted.has(subjectKey)) {
         status = "duplicate"
         reason = `Repetido: esta persona ya cuenta con la evidencia del ${formatDate(counted.get(subjectKey)!)}; esta no suma de nuevo.`
@@ -560,7 +562,8 @@ async function explainDistinctWorksite(
     numerator: calc.numerator,
     denominator: rosterEmpty ? null : calc.rosterSize,
     threshold: rosterEmpty ? null : calc.threshold,
-    met: rosterEmpty ? null : calc.met,
+    // Un programa que no está activo todavía no se evalúa: sin «meta no alcanzada».
+    met: rosterEmpty || !ctx.programActive ? null : calc.met,
     targetPercent: src.targetPercent,
     formal,
     records,
@@ -659,7 +662,7 @@ async function explainQuantityWorksite(
     if (hasCases) {
       denominator = target
       threshold = src.targetPercent != null ? Math.ceil((target * src.targetPercent) / 100) : target
-      met = threshold > 0 && numerator >= threshold
+      met = ctx.programActive ? threshold > 0 && numerator >= threshold : null
     }
     core = hasCases
       ? `${numerator} de ${target} registros en el mes · ${met ? "Meta alcanzada" : "Meta pendiente"}`

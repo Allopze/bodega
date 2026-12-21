@@ -419,7 +419,7 @@ describe("caso 6: capacitar al 90 % de los conductores", () => {
     try {
       const calc = await explain()
       expect(calc).toMatchObject({ numerator: 17, denominator: 19, threshold: 18, met: false })
-      const outside = calc.records.find((record) => record.reason?.startsWith("Fuera de la población"))
+      const outside = calc.records.find((record) => record.reason?.includes("no está en la población que mide esta actividad"))
       expect(outside?.status).toBe("rejected")
     } finally {
       await inMemoryDb.update(schema.workers).set({ isActive: true }).where(eq(schema.workers.id, "d01"))
@@ -529,7 +529,8 @@ describe("«Ver cálculo»: explicaciones claras", () => {
     await seedProgram()
     await inMemoryDb.update(schema.pdtpPrograms).set({ status: "draft" }).where(eq(schema.pdtpPrograms.id, PROGRAM))
     const calc = await explain()
-    expect(calc).toMatchObject({ numerator: 0, denominator: 20, threshold: 18, emptyReason: null, met: false })
+    // Un programa que no está activo no se evalúa: sin veredicto de meta (ni «no alcanzada»).
+    expect(calc).toMatchObject({ numerator: 0, denominator: 20, threshold: 18, emptyReason: null, met: null })
     expect(calc.summary).toBe("0 de 20 conductores capacitados · Meta: 18 (90 %) · El programa todavía no está activo")
     // Cerrado: otra frase.
     await inMemoryDb.update(schema.pdtpPrograms).set({ status: "closed" }).where(eq(schema.pdtpPrograms.id, PROGRAM))
