@@ -26,6 +26,7 @@ import { assertPdtpFulfillmentCoverage } from "@/lib/services/pdtp/fulfillment"
 import {
   describePdtpInstrument,
   loadPdtpInstrumentOwnWorksite,
+  pdtpFactImputationPermissions,
   resolvePdtpInstrumentKind,
   searchPdtpInstruments,
 } from "@/lib/services/pdtp/instrument-catalog"
@@ -368,9 +369,8 @@ export async function getPdtpFactImputationAction(input: {
   date?: string | null
 }): Promise<LinkActionResult<{ activities: PdtpFactImputationActivity[] }>> {
   const parsed = factImputationSchema.safeParse(input)
-  const kind = parsed.success ? resolvePdtpInstrumentKind(parsed.data.instrument) : null
-  const connector = getPdtpExecutionConnector(kind?.connectorKey)
-  const guard = await guardAnyPermission([VIEW_PERMISSION, ...(connector ? [connector.executePermission] : [])])
+  // Ver el programa o ejecutar el módulo del instrumento: la regla que también usa la ficha de inspección.
+  const guard = await guardAnyPermission(parsed.success ? pdtpFactImputationPermissions(parsed.data.instrument) : [VIEW_PERMISSION])
   if (guard.error) return guard.error
   try {
     if (!parsed.success) throw parsed.error

@@ -32,10 +32,6 @@ vi.mock("../actions", () => ({
   saveInspectionParticipantsAction: otraAccion(),
 }))
 
-// A qué compromiso del programa preventivo cuenta la inspección: lo responde el motor (A1); aquí se fija la respuesta.
-const imputacion = vi.hoisted(() => vi.fn())
-vi.mock("@/app/(app)/prevencion/pdtp/actions/instrument-links", () => ({ getPdtpFactImputationAction: (...args: unknown[]) => imputacion(...args) }))
-
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
 }))
@@ -95,8 +91,6 @@ function propsDelDetalle(overrides: Partial<DetailProps> = {}): DetailProps {
       closingResult: null, closingRestrictions: null, closingSignatures: null,
       locationLatitude: null, locationLongitude: null, version: 4,
     },
-    templateId: "tpl-1",
-    worksiteId: "ws-1",
     templateKind: "inspection",
     recordsDeviations: false,
     recordsPreventiveActions: false,
@@ -154,8 +148,6 @@ function antes(a: Element, b: Element) {
 }
 
 beforeEach(() => {
-  imputacion.mockReset()
-  imputacion.mockResolvedValue({ ok: true, data: { activities: [] } })
   vi.useFakeTimers()
   window.localStorage.clear()
   window.sessionStorage.clear()
@@ -475,67 +467,60 @@ describe("a qué compromiso del programa preventivo cuenta", () => {
   const actividad = (over: Record<string, unknown> = {}) => ({ activityId: "a-24", programId: "p-1", programYear: 2026, n: 24, title: "Inspeccionar equipos", href: null, ...over })
   const revision = (over: Record<string, unknown> = {}) => actividad({ activityId: "a-25", n: 25, title: "Revisar inspecciones", ...over })
   const resumen = () => screen.getByRole("region", { name: "Resumen de la inspección" })
-  /** Cada hecho tiene su respuesta: ejecución y revisión son instrumentos distintos. */
-  function responder(porEvento: { execute?: unknown[]; review?: unknown[] }) {
-    imputacion.mockImplementation(async ({ instrument }: { instrument: { eventType: "execute" | "review" } }) => ({ ok: true, data: { activities: porEvento[instrument.eventType] ?? [] } }))
-  }
 
-  it("una inspección ejecutada dice «Se imputó a», consultado con la fecha en que se ejecutó", async () => {
-    responder({ execute: [actividad()] })
-    await montar()
+  it("una inspección ejecutada dice «Se imputó a»", async () => {
+    await montar({ imputation: { execute: [actividad()], review: [] } })
     expect(within(resumen()).getByText(/Se imputó a:/)).toHaveTextContent("Se imputó a: N°24 Inspeccionar equipos (PDTP 2026).")
-    expect(imputacion).toHaveBeenCalledWith({ instrument: { sourceType: "inspeccion", sourceId: "tpl-1", eventType: "execute" }, worksiteId: "ws-1", date: "2026-10-19" })
   })
 
   it("pendiente de revisión, si alguna actividad espera la revisión lo dice en futuro; si ninguna, calla", async () => {
-    responder({ execute: [actividad()], review: [revision()] })
-    const { unmount } = await montar()
+    const { unmount } = await montar({ imputation: { execute: [actividad()], review: [revision()] } })
     expect(within(resumen()).getByText(/Al cerrar la revisión se imputará a:/)).toHaveTextContent("Al cerrar la revisión se imputará a: N°25 Revisar inspecciones (PDTP 2026).")
     unmount()
 
-    responder({ execute: [actividad()], review: [] })
-    await montar()
+    await montar({ imputation: { execute: [actividad()], review: [] } })
     expect(within(resumen()).getByText(/Se imputó a:/)).toBeInTheDocument()
     expect(within(resumen()).queryByText(/Al cerrar la revisión/)).toBeNull()
     // Ni un segundo «no vinculada» por la revisión.
     expect(within(resumen()).queryByText(/no está vinculada/)).toBeNull()
   })
 
-  it("ya revisada, los dos hechos van en pasado, cada uno con su fecha", async () => {
-    responder({ execute: [actividad()], review: [revision()] })
-    await montar({ run: { ...propsDelDetalle().run, status: "reviewed", reviewedAt: "2026-10-21T15:00:00.000Z" }, reviewerName: "Revisora" })
+  it("ya revisada, los dos hechos van en pasado", async () => {
+    await montar({
+      run: { ...propsDelDetalle().run, status: "reviewed", reviewedAt: "2026-10-21T15:00:00.000Z" },
+      reviewerName: "Revisora",
+      imputation: { execute: [actividad()], review: [revision()] },
+    })
     const textos = within(resumen()).getAllByText(/Se imputó a:/).map((nodo) => nodo.textContent)
     expect(textos).toEqual(["Se imputó a: N°24 Inspeccionar equipos (PDTP 2026).", "Se imputó a: N°25 Revisar inspecciones (PDTP 2026)."])
-    expect(imputacion).toHaveBeenCalledWith({ instrument: { sourceType: "inspeccion", sourceId: "tpl-1", eventType: "review" }, worksiteId: "ws-1", date: "2026-10-21" })
   })
 
   it("sin actividades dice que la plantilla no está vinculada en esta faena", async () => {
-    responder({})
-    await montar()
+    await montar({ imputation: { execute: [], review: [] } })
     expect(within(resumen()).getByText("Esta plantilla no está vinculada al programa preventivo en esta faena.")).toBeInTheDocument()
   })
 
-  it("con enlace sólo si la respuesta trae `href`", async () => {
-    responder({ execute: [actividad({ href: "/prevencion/pdtp/p-1/habilitacion?actividad=a-24" })] })
-    await montar()
+  it("con enlace sólo si la actividad trae `href`", async () => {
+    await montar({ imputation: { execute: [actividad({ href: "/prevencion/pdtp/p-1/habilitacion?actividad=a-24" })], review: [] } })
     expect(within(resumen()).getByRole("link", { name: "N°24 Inspeccionar equipos (PDTP 2026)" }).getAttribute("href")).toBe("/prevencion/pdtp/p-1/habilitacion?actividad=a-24")
   })
 
-  it("con error o sin permiso no muestra nada", async () => {
-    imputacion.mockResolvedValue({ ok: false, message: "No tienes permisos para realizar esta acción" })
-    await montar()
+  it("lo que no se pudo consultar (sin permiso, error) no se dice", async () => {
+    await montar({ imputation: { execute: null, review: null } })
     expect(within(resumen()).queryByText(/Se imputó|Se imputará|no está vinculada/)).toBeNull()
   })
 
-  it("una inspección cancelada no tiene a qué imputarse: no consulta ni dice nada", async () => {
-    await montar({ run: { ...propsDelDetalle().run, status: "cancelled" }, cancellation: { byName: "Marta Rojas", at: "2026-10-20T15:30:00.000Z", reason: "Se programó dos veces por error." } })
-    expect(imputacion).not.toHaveBeenCalled()
+  it("una inspección cancelada no tiene a qué imputarse: no dice nada", async () => {
+    await montar({
+      run: { ...propsDelDetalle().run, status: "cancelled" },
+      cancellation: { byName: "Marta Rojas", at: "2026-10-20T15:30:00.000Z", reason: "Se programó dos veces por error." },
+      imputation: { execute: [actividad()], review: null },
+    })
     expect(within(resumen()).queryByText(/Se imputó|Se imputará|no está vinculada/)).toBeNull()
   })
 
   it("los números históricos de la plantilla quedan en «Ver más datos», sin decir «No acredita»", async () => {
-    responder({})
-    await montar({ pdtpActivityNumbers: [24] })
+    await montar({ pdtpActivityNumbers: [24], imputation: { execute: [], review: [] } })
     expect(within(resumen()).getByText("N° 24 al ejecutar")).toBeInTheDocument()
     expect(screen.queryByText(/No acredita ninguna actividad/)).toBeNull()
   })

@@ -46,10 +46,6 @@ vi.mock("../actions", () => ({
 }))
 
 const routerRefresh = vi.fn()
-// A qué compromiso del programa preventivo cuenta la inspección: lo responde el motor (A1); aquí se fija la respuesta.
-const imputacion = vi.hoisted(() => vi.fn())
-vi.mock("@/app/(app)/prevencion/pdtp/actions/instrument-links", () => ({ getPdtpFactImputationAction: (...args: unknown[]) => imputacion(...args) }))
-
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: routerRefresh, push: vi.fn(), replace: vi.fn() }),
 }))
@@ -92,8 +88,6 @@ function propsDelDetalle(overrides: Partial<DetailProps> = {}): DetailProps {
       executedByUserId: null, executorOfRecord: null, closingResult: null, closingRestrictions: null, closingSignatures: null,
       locationLatitude: null, locationLongitude: null, version: 1,
     },
-    templateId: "tpl-1",
-    worksiteId: "ws-1",
     templateKind: "inspection",
     recordsDeviations: false,
     recordsPreventiveActions: false,
@@ -183,10 +177,6 @@ function ultimoEnvio() {
 }
 
 beforeEach(() => {
-  imputacion.mockReset()
-  imputacion.mockResolvedValue({ ok: true, data: { activities: [] } })
-  imputacion.mockReset()
-  imputacion.mockResolvedValue({ ok: true, data: { activities: [] } })
   vi.useFakeTimers()
   saveInspectionAnswersAction.mockReset()
   routerRefresh.mockReset()

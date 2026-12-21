@@ -29,7 +29,7 @@ import { findVitalFailures } from "@/lib/prevention/inspection-no-operar"
 import type { CapaAssignee } from "@/lib/prevention/capa"
 import { publishRunVersion } from "./_components/run-live-version"
 import { draftKey, jumpToItem } from "./_components/run-view-helpers"
-import type { RunViewModel } from "./_components/run-view-types"
+import type { RunImputationInfo, RunViewModel } from "./_components/run-view-types"
 import { useGeolocation } from "./_hooks/use-geolocation"
 import { useInspectionDraft } from "./_hooks/use-inspection-draft"
 import { useInspectionSaveChannel } from "./_hooks/use-inspection-save-channel"
@@ -38,9 +38,8 @@ export type { RunDocumentInfo } from "./_components/types"
 
 interface Props {
   run: RunInfo
-  /** La plantilla (versión) de esta inspección: el instrumento que el programa preventivo vincula. */
-  templateId: string
-  worksiteId: string
+  /** A qué compromiso del programa preventivo cuenta cada hecho; lo calcula la página. Sin él, la ficha no lo dice. */
+  imputation?: RunImputationInfo | null
   templateKind: string
   /** El instrumento registra desviaciones en vez de puntuar ítems. */
   recordsDeviations: boolean
@@ -89,7 +88,7 @@ interface Props {
 }
 
 export function InspectionRunDetail({
-  run, templateId, worksiteId, templateKind, recordsDeviations, recordsPreventiveActions, deviationCatalog,
+  run, imputation = null, templateKind, recordsDeviations, recordsPreventiveActions, deviationCatalog,
   pdtpActivityNumbers, pdtpReviewActivityNumbers,
   worksiteName, assigneeName, executorName, reviewerName, cancellation = null,
   sections, answers, findings, isUnplannedInspection, participants, currentUserId, assignees, reviewers, canExecute, canReview, canManage, canRequestRecharge,
@@ -200,7 +199,7 @@ export function InspectionRunDetail({
   const showFindings = run.status === "completed" || run.status === "reviewed"
 
   const model: RunViewModel = {
-    run, templateId, worksiteId, templateKind, worksiteName, assigneeName, executorName, reviewerName, cancellation,
+    run, imputation, templateKind, worksiteName, assigneeName, executorName, reviewerName, cancellation,
     sections, items, answers, findings, documents, closingAct,
     recordsDeviations, recordsPreventiveActions, deviationCatalog, isUnplannedInspection,
     participants, currentUserId, assignees, reviewers,

@@ -590,11 +590,20 @@ export async function crearInspeccion(page: Page, opciones: {
   // 30 s por algo que ya no se renderiza, porque la navegación ya había ocurrido. Se
   // tolera cualquiera de los dos flujos en vez de fijar el actual: la bandeja sigue siendo
   // el camino cuando la creación no redirige.
+  //
+  // El diálogo se cierra antes de que termine el `router.push`: mirar la URL una sola vez
+  // en ese instante mandaba a buscar una fila que la navegación ya en curso iba a quitar
+  // (bajo carga, 30 s de espera en vano). Se espera a lo primero que ocurra.
   const detalle = /\/prevencion\/inspecciones\/[^/?]+$/
-  if (!detalle.test(new URL(page.url()).pathname)) {
-    const fila = page.getByRole("row").filter({ hasText: identificacion }).first()
-    await expect(fila).toBeVisible({ timeout: 30_000 })
-    await fila.getByRole("link").first().click()
+  const fila = page.getByRole("row").filter({ hasText: identificacion }).first()
+  const enDetalle = () => detalle.test(new URL(page.url()).pathname)
+  await expect.poll(async () => enDetalle() || await fila.isVisible(), { timeout: 30_000 }).toBe(true)
+  if (!enDetalle()) {
+    // La fila puede asomar mientras la navegación sigue en curso: abrirla lleva al mismo
+    // detalle, y si la navegación gana y la fila desaparece, ya se está donde se quería.
+    await fila.getByRole("link").first().click({ timeout: 10_000 }).catch((error: unknown) => {
+      if (!enDetalle()) throw error
+    })
   }
   await expect(page).toHaveURL(detalle, { timeout: 30_000 })
 

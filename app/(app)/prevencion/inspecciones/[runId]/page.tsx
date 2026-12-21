@@ -13,6 +13,7 @@ import { InspectionRunDetail } from "./inspection-run-detail"
 import type { RunInfo } from "./_components/types"
 import { RunRecordActions } from "./_components/run-record-actions"
 import { recordActionsAvailability } from "./_components/run-view-helpers"
+import { loadRunImputation } from "./run-imputation-data"
 
 /**
  * CTL-20: a cada firma del acta se le suma cómo se firmó (pantalla, papel o «no pudo
@@ -78,7 +79,17 @@ export default async function InspeccionPage({ params }: { params: Promise<{ run
   // Plazos de la CAPA derivada (`/admin/parametros/prevencion`). El servidor los
   // lee y los pasa como props: el diálogo de derivación es un componente de
   // cliente y su vista previa tiene que decir la misma fecha que se va a guardar.
-  const capaTargets = await getCapaTargets()
+  const [capaTargets, imputation] = await Promise.all([
+    getCapaTargets(),
+    // «Se imputará a / Se imputó a» de la cabecera: calculado aquí para que la ficha no consulte nada al montarse.
+    loadRunImputation(auth, {
+      templateId: detail.templateId,
+      worksiteId: detail.run.worksiteId,
+      status: detail.run.status,
+      executedAt: detail.run.executedAt,
+      reviewedAt: detail.run.reviewedAt,
+    }),
+  ])
   // Acta PDF, Reabrir y Cancelar son del registro, no de la lista de ítems: van en
   // el encabezado de la página (regla 5 de AGENTS.md), en captura y en lectura.
   const recordActions = recordActionsAvailability(detail.run.status, { canReview, canManage })
@@ -141,8 +152,7 @@ export default async function InspeccionPage({ params }: { params: Promise<{ run
           locationLongitude: detail.run.locationLongitude,
           version: detail.run.version,
         }}
-        templateId={detail.templateId}
-        worksiteId={detail.run.worksiteId}
+        imputation={imputation}
         closingAct={closingActFromDefinition(definition)}
         scoringPolicy={definition.scoringPolicy}
         templateKind={detail.templateKind}

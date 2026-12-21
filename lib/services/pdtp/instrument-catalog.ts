@@ -35,6 +35,7 @@ import {
   trainingCatalogVersionForYear,
 } from "@/lib/prevention/training-occurrences-catalog"
 import { codeYear, escapeLikePattern } from "@/lib/utils"
+import type { Permission } from "@/modules/permissions"
 import { getPdtpExecutionConnector, listPdtpExecutionConnectors } from "./connectors"
 import {
   pdtpInstrumentKey,
@@ -473,6 +474,18 @@ export function resolvePdtpInstrumentKind(ref: { sourceType: string; eventType: 
     if (found) return found
   }
   return null
+}
+
+/**
+ * Los permisos que dejan ver a qué compromiso del programa se imputa un hecho de
+ * este instrumento; basta uno. Ver el programa de trabajo, o ejecutar el módulo del
+ * instrumento: quien registra en terreno lo ve sin tener acceso al PDTP. Es la misma
+ * regla para la acción que consulta desde un formulario y para la ficha que lo
+ * calcula al renderizar.
+ */
+export function pdtpFactImputationPermissions(ref: { sourceType: string; eventType: PdtpBindingEventType }): Permission[] {
+  const connector = getPdtpExecutionConnector(resolvePdtpInstrumentKind(ref)?.connectorKey)
+  return ["prevention:pdtp:view", ...(connector ? [connector.executePermission] : [])]
 }
 
 function toSummary(

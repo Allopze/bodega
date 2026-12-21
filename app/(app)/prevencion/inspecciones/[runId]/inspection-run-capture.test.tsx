@@ -33,10 +33,6 @@ vi.mock("../actions", () => ({
   saveInspectionParticipantsAction: otraAccion(),
 }))
 
-// A qué compromiso del programa preventivo cuenta la inspección: lo responde el motor (A1); aquí se fija la respuesta.
-const imputacion = vi.hoisted(() => vi.fn())
-vi.mock("@/app/(app)/prevencion/pdtp/actions/instrument-links", () => ({ getPdtpFactImputationAction: (...args: unknown[]) => imputacion(...args) }))
-
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
 }))
@@ -102,8 +98,6 @@ function propsDelDetalle(overrides: Partial<DetailProps> = {}): DetailProps {
       executedByUserId: null, executorOfRecord: null, closingResult: null, closingRestrictions: null, closingSignatures: null,
       locationLatitude: null, locationLongitude: null, version: 1,
     },
-    templateId: "tpl-1",
-    worksiteId: "ws-1",
     templateKind: "inspection",
     recordsDeviations: false,
     recordsPreventiveActions: false,
@@ -155,10 +149,6 @@ function elegir(item: string, resultado: string) {
 let scrollIntoView: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
-  imputacion.mockReset()
-  imputacion.mockResolvedValue({ ok: true, data: { activities: [] } })
-  imputacion.mockReset()
-  imputacion.mockResolvedValue({ ok: true, data: { activities: [] } })
   vi.useFakeTimers()
   saveInspectionAnswersAction.mockReset()
   saveInspectionAnswersAction.mockImplementation(
@@ -624,34 +614,31 @@ describe("a qué compromiso del programa preventivo cuenta (la ve quien ejecuta,
   const actividad = (over: Record<string, unknown> = {}) => ({ activityId: "a-64", programId: "p-1", programYear: 2026, n: 64, title: "Inspeccionar extintores", href: null, ...over })
   const resumen = () => screen.getByRole("region", { name: "Resumen de la inspección" })
 
-  it("mientras se ejecuta dice «Se imputará a: N°x título (PDTP año)», consultado con la plantilla, la faena y el evento de ejecución", async () => {
-    imputacion.mockResolvedValue({ ok: true, data: { activities: [actividad()] } })
-    await montar()
+  it("mientras se ejecuta dice «Se imputará a: N°x título (PDTP año)», con lo que calculó la página", async () => {
+    await montar({ imputation: { execute: [actividad()], review: null } })
     expect(within(resumen()).getByText(/Se imputará a:/)).toHaveTextContent("Se imputará a: N°64 Inspeccionar extintores (PDTP 2026).")
-    expect(imputacion).toHaveBeenCalledWith({ instrument: { sourceType: "inspeccion", sourceId: "tpl-1", eventType: "execute" }, worksiteId: "ws-1" })
-    // La revisión es otro hecho: no se consulta ni se nombra antes de que la inspección esté ejecutada.
-    expect(imputacion).toHaveBeenCalledTimes(1)
+    // La revisión es otro hecho: no se nombra antes de que la inspección esté ejecutada.
+    expect(within(resumen()).queryByText(/Al cerrar la revisión/)).toBeNull()
   })
 
-  it("con enlace sólo cuando la respuesta trae `href` (quien no ve el PDTP no recibe uno)", async () => {
-    imputacion.mockResolvedValue({ ok: true, data: { activities: [actividad({ href: "/prevencion/pdtp/p-1/habilitacion?actividad=a-64" }), actividad({ activityId: "a-70", n: 70, title: "Revisar botiquines" })] } })
-    await montar()
+  it("con enlace sólo cuando la actividad trae `href` (quien no ve el PDTP no recibe uno)", async () => {
+    await montar({ imputation: { execute: [actividad({ href: "/prevencion/pdtp/p-1/habilitacion?actividad=a-64" }), actividad({ activityId: "a-70", n: 70, title: "Revisar botiquines" })], review: null } })
     expect(within(resumen()).getByRole("link", { name: "N°64 Inspeccionar extintores (PDTP 2026)" }).getAttribute("href")).toBe("/prevencion/pdtp/p-1/habilitacion?actividad=a-64")
     expect(within(resumen()).queryByRole("link", { name: /N°70/ })).toBeNull()
     expect(within(resumen()).getByText(/N°70 Revisar botiquines \(PDTP 2026\)/)).toBeInTheDocument()
   })
 
   it("sin actividades dice que la plantilla no está vinculada en esta faena, sin pedir configurar nada", async () => {
-    await montar()
+    await montar({ imputation: { execute: [], review: null } })
     expect(within(resumen()).getByText("Esta plantilla no está vinculada al programa preventivo en esta faena.")).toBeInTheDocument()
     expect(within(resumen()).queryByRole("button", { name: /vincular|configurar/i })).toBeNull()
   })
 
-  it("con error o sin permiso no muestra nada", async () => {
-    imputacion.mockResolvedValue({ ok: false, message: "No tienes permisos para realizar esta acción" })
-    await montar()
-    expect(imputacion).toHaveBeenCalled()
+  it("lo que no se pudo consultar (sin permiso, error) no se dice", async () => {
+    await montar({ imputation: { execute: null, review: null } })
     expect(within(resumen()).queryByText(/Se imputará|no está vinculada/)).toBeNull()
+    await montar({ imputation: null })
+    expect(screen.queryByText(/Se imputará|no está vinculada/)).toBeNull()
   })
 
   it("«Números históricos del PDTP» ya no afirma «No acredita ninguna actividad»: sólo aparece si la plantilla trae números", async () => {

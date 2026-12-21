@@ -7,6 +7,7 @@ import type {
 } from "@/lib/prevention/inspections"
 import type { summarizeCompletion } from "@/lib/prevention/inspection-capture"
 import type { CapaAssignee } from "@/lib/prevention/capa"
+import type { ImputedActivity } from "@/components/prevention/pdtp-fact-imputation"
 import type { InspectionDraftApi } from "../_hooks/use-inspection-draft"
 import type { useInspectionSaveChannel } from "../_hooks/use-inspection-save-channel"
 import type { useGeolocation } from "../_hooks/use-geolocation"
@@ -54,13 +55,21 @@ export interface RunDeviationCatalogEntry {
   criticality: string
 }
 
+/**
+ * A qué actividades del programa preventivo cuenta cada hecho de la inspección.
+ * `null` en un hecho: la persona no puede verlo o la consulta falló, y la ficha no
+ * dice nada. `review` sólo se calcula con la inspección ya ejecutada.
+ */
+export interface RunImputationInfo {
+  execute: ImputedActivity[] | null
+  review: ImputedActivity[] | null
+}
+
 export interface RunViewModel {
   /* ── Lo que la pantalla recibe ─────────────────────────────────────────── */
   run: RunInfo
-  /** La plantilla (versión) de la inspección: el instrumento que el programa preventivo vincula. */
-  templateId: string
-  /** La faena de la inspección: de ella depende a qué actividades cuenta. */
-  worksiteId: string
+  /** A qué compromiso del programa preventivo cuenta cada hecho, calculado por la página (`run-imputation-data.ts`). */
+  imputation: RunImputationInfo | null
   templateKind: string
   worksiteName: string
   assigneeName: string | null

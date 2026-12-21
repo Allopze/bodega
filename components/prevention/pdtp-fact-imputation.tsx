@@ -93,10 +93,30 @@ export function ImputedActivities({ activities, prefix }: { activities: readonly
 }
 
 /**
- * La línea para una pantalla de ejecución. `tense` elige «Se imputará a» (el hecho aún
- * no ocurre) o «Se imputó a» (ya ocurrió: la consulta se hace con la fecha del hecho).
- * Con `silentWhenEmpty` una respuesta sin actividades no dice nada (el segundo hecho de
- * una inspección, la revisión, no merece un «no vinculada» que repita al primero).
+ * La línea ya resuelta: «Se imputará a: …» con las actividades, o `emptyText` si no
+ * hay ninguna (sin `emptyText`, nada). La usan la ficha de inspección, que la recibe
+ * calculada por el servidor, y `PdtpFactImputation`, que la consulta.
+ */
+export function FactImputationLine({ activities, prefix, emptyText, className }: {
+  activities: readonly ImputedActivity[]
+  prefix: string
+  emptyText?: string
+  className?: string
+}) {
+  const empty = activities.length === 0
+  if (empty && !emptyText) return null
+  return (
+    <p role="status" data-fact-imputation={empty ? "none" : "linked"} className={cn("text-xs text-[var(--color-text-muted)]", className)}>
+      {empty ? emptyText : <ImputedActivities activities={activities} prefix={prefix} />}
+    </p>
+  )
+}
+
+/**
+ * La línea para una pantalla que la consulta al vuelo (un formulario que cambia de
+ * instrumento o de faena). `tense` elige «Se imputará a» (el hecho aún no ocurre) o
+ * «Se imputó a» (ya ocurrió: la consulta se hace con la fecha del hecho). Con
+ * `silentWhenEmpty` una respuesta sin actividades no dice nada.
  */
 export function PdtpFactImputation({ instrument, worksiteId, date, tense = "future", prefix, emptyText, silentWhenEmpty = false, className }: {
   instrument: PdtpInstrumentRef | null
@@ -112,13 +132,13 @@ export function PdtpFactImputation({ instrument, worksiteId, date, tense = "futu
 }) {
   const state = usePdtpFactImputation({ instrument, worksiteId, date })
   if (state.status !== "ready") return null
-  const empty = state.activities.length === 0
-  if (empty && silentWhenEmpty) return null
+  if (state.activities.length === 0 && silentWhenEmpty) return null
   return (
-    <p role="status" data-fact-imputation={empty ? "none" : "linked"} className={cn("text-xs text-[var(--color-text-muted)]", className)}>
-      {empty
-        ? emptyText
-        : <ImputedActivities activities={state.activities} prefix={prefix ?? (tense === "past" ? "Se imputó a" : "Se imputará a")} />}
-    </p>
+    <FactImputationLine
+      activities={state.activities}
+      prefix={prefix ?? (tense === "past" ? "Se imputó a" : "Se imputará a")}
+      emptyText={emptyText}
+      className={className}
+    />
   )
 }
