@@ -62,7 +62,7 @@ import {
   type Draft,
   type PdtpActivityCreatorInitialValue,
 } from "@/components/prevention/pdtp-activity-creator/draft"
-import { ActivityPreview } from "@/components/prevention/pdtp-activity-creator/preview-section"
+import { ActivityPreview, ActivitySummary } from "@/components/prevention/pdtp-activity-creator/preview-section"
 import type {
   CreatorCapabilityOption,
   CreatorConnectorOption,
@@ -369,6 +369,22 @@ export function PdtpActivityCreator({
 
   function patch<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft((current) => ({ ...current, [key]: value }))
+    edited()
+  }
+
+  /**
+   * Al editar, una descripción o una guía que se completaron solas (iguales al
+   * título) siguen a lo que se corrige arriba: si no, la falta corregida en el
+   * título seguía escrita debajo. Lo que tiene texto propio no se toca.
+   */
+  function patchText(key: "title" | "description", value: string) {
+    setDraft((current) => {
+      const next = { ...current, [key]: value }
+      if (!saved) return next
+      if (key === "title" && saved.description === saved.title && current.description === current.title) next.description = value
+      if (saved.executionGuidance === saved.description && current.executionGuidance === current.description) next.executionGuidance = next.description
+      return next
+    })
     edited()
   }
 
@@ -961,7 +977,7 @@ export function PdtpActivityCreator({
                 error={shown(questionErrors.title) ?? serverError("title")}
                 helper={editableText ? "Al guardar se corrige en este programa. Otros programas conservan su texto." : undefined}
               >
-                <Input id="pdtp-creator-title" value={draft.title} onChange={(event) => patch("title", event.target.value)} maxLength={80} />
+                <Input id="pdtp-creator-title" value={draft.title} onChange={(event) => patchText("title", event.target.value)} maxLength={80} />
               </Field>
               <Field
                 label={editableText ? "En qué consiste" : "En qué consiste (opcional)"}
@@ -969,7 +985,7 @@ export function PdtpActivityCreator({
                 required={editableText}
                 error={shown(questionErrors.description) ?? serverError("description")}
               >
-                <Textarea id="pdtp-creator-description" value={draft.description} onChange={(event) => patch("description", event.target.value)} rows={2} maxLength={4000} />
+                <Textarea id="pdtp-creator-description" value={draft.description} onChange={(event) => patchText("description", event.target.value)} rows={2} maxLength={4000} />
               </Field>
             </div>
           ) : editing && initialActivity ? (
@@ -1131,10 +1147,10 @@ export function PdtpActivityCreator({
         </div>
       </details>
 
-      <ActivityPreview summary={summary} missing={missing} explanations={explanations} changes={changes} />
+      <ActivityPreview explanations={explanations} changes={changes} />
 
       {/* En el diálogo, el pie queda siempre a la vista: qué falló y «Guardar» no se buscan bajando. */}
-      <div className={cn("space-y-3 border-t border-[var(--color-border)] pt-4", hideHeader && "sticky bottom-0 z-10 -mx-6 -mb-6 bg-[var(--color-surface)] px-6 pb-4")}>
+      <div className={cn("space-y-3 border-t border-[var(--color-border)] pt-4", hideHeader && "sticky -bottom-6 z-10 -mx-6 -mb-6 bg-[var(--color-surface)] px-6 pb-4")}>
         {op.message && (
           <Callout tone={op.messageTone === "success" ? "success" : "danger"} role={op.messageTone === "success" ? "status" : "alert"} className="text-sm">
             <p>{op.message}</p>
@@ -1145,9 +1161,13 @@ export function PdtpActivityCreator({
             )}
           </Callout>
         )}
-        <div className="flex flex-wrap justify-end gap-2">
-          {onCancel && <Button type="button" variant="secondary" onClick={onCancel}>Cancelar</Button>}
-          <Button type="submit" loading={op.pending} done={!onSaved && op.justSucceeded} disabled={!destinationCanConfigure}>Guardar actividad</Button>
+        <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+          {/* Sin nada contestado no hay qué resumir: las preguntas ya están a la vista. */}
+          {summary && <ActivitySummary summary={summary} missing={missing} />}
+          <div className="ml-auto flex flex-wrap justify-end gap-2">
+            {onCancel && <Button type="button" variant="secondary" onClick={onCancel}>Cancelar</Button>}
+            <Button type="submit" loading={op.pending} done={!onSaved && op.justSucceeded} disabled={!destinationCanConfigure}>Guardar actividad</Button>
+          </div>
         </div>
       </div>
     </form>

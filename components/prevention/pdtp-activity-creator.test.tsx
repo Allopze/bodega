@@ -1086,7 +1086,10 @@ describe("al abrir en blanco", () => {
     expect(screen.getAllByRole("radio").every((radio) => radio.getAttribute("aria-checked") === "false")).toBe(true)
     expect(screen.queryByRole("region", { name: "¿Qué se exige?" })).toBeNull()
     expect(screen.queryByLabelText("Archivo")).toBeNull()
-    expect(screen.getByText("Falta contestar qué hay que hacer, quién responde, para cuándo y cómo sabremos que se cumplió.")).toBeInTheDocument()
+    // Con las preguntas a la vista, lo que falta se dice recién cuando hay algo contestado.
+    expect(screen.queryByText(/^Falta contestar/)).toBeNull()
+    chooseResponsible()
+    expect(screen.getByText("Falta contestar qué hay que hacer, para cuándo y cómo sabremos que se cumplió.")).toBeInTheDocument()
   })
 
   it("guardar sin contestar marca cada pregunta junto a su campo y lleva el foco a la primera", async () => {
@@ -1266,6 +1269,24 @@ describe("A1 · abrir y guardar sin tocar nada no cambia nada", () => {
 })
 
 describe("M3 · B3 · el texto que se corrige", () => {
+  it("una descripción y una guía que se completaron solas siguen al título corregido", async () => {
+    const typo = "Revisar extintroes"
+    renderEdit({ ...COVERAGE_ACTIVITY, title: typo, activity: typo, program: typo }, { canCreateCatalogActivity: true })
+    fireEvent.change(screen.getByLabelText(/^Título/), { target: { value: "Revisar extintores" } })
+    expect(screen.getByLabelText(/En qué consiste/)).toHaveValue("Revisar extintores")
+    save()
+    expect((await sentUpdate()).text).toEqual({ title: "Revisar extintores", description: "Revisar extintores", executionGuidance: "Revisar extintores" })
+  })
+
+  it("un texto propio no se toca, aunque coincida un momento con el título mientras se escribe", async () => {
+    renderEdit({ ...COVERAGE_ACTIVITY, title: "Revisar", activity: "Revisar extintores", program: "Guía propia" }, { canCreateCatalogActivity: true })
+    const title = screen.getByLabelText(/^Título/)
+    fireEvent.change(title, { target: { value: "Revisar extintores" } })
+    fireEvent.change(title, { target: { value: "Revisar extintores y gabinetes" } })
+    save()
+    expect((await sentUpdate()).text).toEqual({ title: "Revisar extintores y gabinetes", description: "Revisar extintores", executionGuidance: "Guía propia" })
+  })
+
   it("parte del título de la revisión adoptada, no del catálogo", () => {
     renderEdit({ ...COVERAGE_ACTIVITY, title: "Título adoptado", catalogRevision: 1 }, { canCreateCatalogActivity: true })
     expect(screen.getByLabelText(/^Título/)).toHaveValue("Título adoptado")
