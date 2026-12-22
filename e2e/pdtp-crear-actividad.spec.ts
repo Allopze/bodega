@@ -147,6 +147,20 @@ test.describe("PDTP — crear actividades sin ayuda", () => {
     await expect(conduccion.getByText("Incluido", { exact: true })).toBeVisible({ timeout: 20_000 })
   })
 
+  test("en un computador de 1366 px el título del programa se lee completo", async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 })
+    for (const [programa, titulo] of [
+      [PROGRAM, "Programa anual PDTP 2027 E2E"],
+      ["/prevencion/pdtp/pdtp-prog-e2e?faena=ws-e2e", "Programa PDTP E2E"],
+    ] as const) {
+      await page.goto(programa)
+      const visible = page.getByRole("banner").locator("p[title]").first()
+      await expect(visible).toHaveText(titulo, { timeout: 20_000 })
+      await expect.poll(() => visible.evaluate((p) => p.scrollWidth - p.clientWidth), titulo).toBeLessThanOrEqual(0)
+      await expect(page.getByRole("link", { name: /^Descargar RE-36/ })).toBeVisible()
+    }
+  })
+
   /**
    * La meta con fecha límite se exige una vez. Editar sin tocar nada llegó a
    * reponer la grilla mensual antigua y a exigirla los doce meses: no se ve en

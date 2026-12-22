@@ -3,6 +3,7 @@
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { ListDashes, Rows } from "@phosphor-icons/react"
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { MetaBadge } from "@/components/states/state-badge"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -420,6 +421,7 @@ export function PdtpWorksitePicker({
   /** Id de objetivo seleccionado (`?objetivo=`); se conserva al cambiar de faena. */
   objetivo?: string
 }) {
+  useWorksiteFilterPresence()
   const router = useRouter()
   return (
     <div className="flex items-center gap-1.5">

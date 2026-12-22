@@ -69,4 +69,11 @@ describe("buscador de la shell", () => {
     // La lista de faenas conserva el input de la shell.
     expect(hidesShellSearch("/admin/faenas")).toBe(false)
   })
+  it("la ficha de un programa anual no lo ofrece; sus subpáginas y las listas de PDTP sí (F127)", () => {
+    expect(hidesShellSearch("/prevencion/pdtp/pdtp-2027-v1")).toBe(true)
+    for (const path of [
+      "/prevencion/pdtp", "/prevencion/pdtp/pdtp-2027-v1/habilitacion",
+      ...["acciones", "actividades", "aplicabilidad", "aprobaciones", "cierres", "cobertura", "plantillas", "programas"].map((list) => `/prevencion/pdtp/${list}`),
+    ]) expect(hidesShellSearch(path), path).toBe(false)
+  })
 })

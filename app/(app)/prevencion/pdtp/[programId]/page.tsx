@@ -74,6 +74,8 @@ import { PDTP_EXPERT_REGISTRY_HREF, PDTP_NO_EXPERT_NOTICE } from "@/lib/services
 
 export const metadata: Metadata = { title: "Programa de trabajo preventivo SG-SST" }
 
+const RE36_DOWNLOAD_NAME = "Descargar RE-36 (formato de programa de trabajo preventivo)"
+
 type PdtpPageProps = {
   params: Promise<{ programId: string }>
   searchParams: Promise<{ hoja?: string | string[]; faena?: string | string[]; vista?: string | string[]; anio?: string | string[]; estado?: string | string[]; overrideError?: string | string[]; overrideNotice?: string | string[]; cambios?: string | string[]; eventos?: string | string[] }>
@@ -291,7 +293,9 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
           ]} />
         }
         actions={
-          <>
+          // Tope de ancho: en la barra, los botones en una sola línea reclaman todo el
+          // espacio y el título queda en su mínimo aunque después envuelvan (F127).
+          <div className="flex max-w-xl flex-wrap items-center gap-1.5 lg:justify-end">
             {showRevisionCta && <CreatePdtpRevisionButton sourceProgramId={programId} />}
             {canManageProgram && program.status === "draft" && (
               <Button asChild size="sm">
@@ -338,10 +342,17 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
               />
             )}
             {/* PRG-15: los dos exportes que se entregan al fiscalizador van a la
-                vista, no escondidos en «Más acciones». */}
-            <a href={exportRe36Href} download className={buttonVariants({ variant: "secondary", size: "sm" })}>
+                vista, no escondidos en «Más acciones». El nombre completo del formato
+                va en el nombre accesible: a la vista ocupaba una fila entera (F127). */}
+            <a
+              href={exportRe36Href}
+              download
+              title={RE36_DOWNLOAD_NAME}
+              aria-label={RE36_DOWNLOAD_NAME}
+              className={buttonVariants({ variant: "secondary", size: "sm" })}
+            >
               <EXPORT_ICON size={14} aria-hidden />
-              RE-36 (formato de programa de trabajo preventivo)
+              Descargar RE-36
             </a>
             {selectedWorksiteId && (
               <a
@@ -425,7 +436,7 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
-          </>
+          </div>
         }
       />
 
