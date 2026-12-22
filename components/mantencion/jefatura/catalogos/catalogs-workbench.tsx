@@ -130,7 +130,7 @@ export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true, works
   return (
     <>
       <PageHeader
-        title="Catálogos: marcas, talleres, conductores, tipos y aceites"
+        title="Catálogos de Mantención"
         breadcrumb={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Mantención" }, { label: "Catálogos" }]}
         // Con el catálogo vacío el botón es el llamado del estado vacío: dos iguales a la vista no suman.
         actions={hasRows && canEdit ? <Button size="sm" onClick={create}><Plus size={14} aria-hidden />{labels.create}</Button> : undefined}

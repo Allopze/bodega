@@ -9,7 +9,7 @@ import { listCatalogAdminRows } from "@/lib/services/mantencion/catalog-admin"
 import { listMantCatalogs, listOwnWorkshops } from "@/lib/services/mantencion/catalogs"
 import { listMantWorksites, type MantWorksite } from "@/lib/services/mantencion/worksites"
 
-export const metadata: Metadata = { title: "Catálogos: marcas, talleres, conductores, tipos y aceites" }
+export const metadata: Metadata = { title: "Catálogos de Mantención" }
 export const dynamic = "force-dynamic"
 
 export default async function CatalogsPage({ searchParams }: { searchParams: Promise<{ catalogo?: string | string[] }> }) {

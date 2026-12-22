@@ -246,6 +246,25 @@ Ocho de las 15 páginas del PDTP medidas cortaban su título a 1024 px. Eran tre
 | `npm run typecheck` y compilación de producción | En verde |
 | E2E de la barra, anchos, teclado, zoom, tableros, inspecciones, MIPER, accesibilidad y PDTP, con un caso nuevo que recorre diez páginas a 1024 px | 423 en verde |
 
+## Tres títulos más cortos (F137)
+
+A 1024 px no cabían ni en dos líneas. El usuario aprobó los nombres nuevos el 22-12-2026:
+
+| Página | Antes | Ahora |
+|---|---|---|
+| `/mantencion/catalogos` | Catálogos: marcas, talleres, conductores, tipos y aceites | Catálogos de Mantención |
+| `/prevencion/indicadores` | Indicadores de seguridad y salud en el trabajo | Indicadores de SST |
+| `/prevencion/privacidad/auditoria` | Auditoría de accesos sensibles | Auditoría de accesos |
+
+El nombre cambia también en la pestaña del navegador y mientras la página carga. Lo que salió del título sigue a la vista: las pestañas nombran cada catálogo, y las descripciones hablan de seguridad y salud ocupacional y de datos sensibles (esta última se retocó). El menú no cambia.
+
+| Revisión | Resultado |
+|---|---|
+| Las 239 pantallas sin parámetros que muestran título, a 1024 px, con el administrador | Ningún título cortado, sin desbordes ni errores de consola |
+| Unitarias de las tres páginas, la barra y la navegación | 28 archivos, 314 pruebas en verde |
+| `npm run typecheck` y compilación de producción | En verde |
+| E2E de anchos (con estas tres páginas agregadas), catálogos, talleres, indicadores, privacidad, navegación y zoom | 88 en verde |
+
 ## Verificación del formulario
 
 | Revisión | Resultado |
@@ -260,10 +279,6 @@ Ocho de las 15 páginas del PDTP medidas cortaban su título a 1024 px. Eran tre
 
 - **La falla de la E2E.** `pdtp-reporte-gestion` espera una tabla vacía al filtrar «En desviación». Mientras corría, `pdtp-registrar-movil` había insertado sus actividades de prueba en el mismo programa. Corrido solo, pasa 3 de 3. Ninguno de los dos specs se tocó en esta rama; puede repetirse en el CI si coinciden.
 - **Sin correr:** las suites completas del repositorio (`test:fast`, `test:pglite`, `test:e2e`). Las cubre el CI.
-
-## Queda por decidir
-
-- **Tres títulos no caben ni en dos líneas a 1024 px** (F137), todos fuera del PDTP: «Catálogos: marcas, talleres, conductores, tipos y aceites» (Mantención), «Indicadores de seguridad y salud en el trabajo» y «Auditoría de accesos sensibles» (Prevención). Se arregla acortando el título.
 
 ## Antes de desplegar
 

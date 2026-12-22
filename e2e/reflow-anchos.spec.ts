@@ -205,36 +205,48 @@ test.describe("Catálogos PDTP a 1024 px — el alta sigue a la pestaña", () =>
 })
 
 /**
- * Títulos del PDTP a 1024 px (F136). Los botones, un buscador que ahí no filtraba nada y «Tu faena» dejaban al
- * título en 128–175 px: en ocho páginas se leía «Actividades del pro…». Sin scroll ni desborde, nada lo acusaba.
+ * Títulos a 1024 px (F136 y F137). Los botones, el buscador y «Tu faena» le dejan al título 128–175 px: ocho
+ * páginas del PDTP lo cortaban y tres de otros módulos no cabían ni en dos líneas. Sin scroll ni desborde, nada
+ * lo acusaba.
  */
-test.describe("PDTP a 1024 px — el título se lee completo", () => {
-  test("ninguna página del módulo corta su título", async ({ page }) => {
-    await page.setViewportSize({ width: 1024, height: 768 })
-    await login(page)
-    const activo = "/prevencion/pdtp/pdtp-prog-e2e"
-    const cortados: string[] = []
-    for (const [ruta, titulo] of [
-      ["/prevencion/pdtp", "Panel de cumplimiento SG-SST"],
-      ["/prevencion/pdtp/actividades?programa=pdtp-prog-e2e&anio=2026&vista=anual", "Actividades del programa preventivo"],
-      ["/prevencion/pdtp/programas", "Programas anuales"],
-      ["/prevencion/pdtp/cobertura", "Cobertura MIPER y legal"],
-      ["/prevencion/pdtp/aplicabilidad", "Aplicabilidad y reglas por faena (PDTP)"],
-      ["/prevencion/pdtp/plantillas", "Plantillas de programas preventivos"],
-      [`${activo}?faena=ws-e2e`, "Programa PDTP E2E"],
-      ["/prevencion/pdtp/pdtp-draft-e2e", "Programa anual PDTP 2027 E2E"],
-      [`${activo}/cierres`, "Informes mensuales de avance"],
-      [`${activo}/evaluacion-anual`, "Evaluación anual 2026"],
-    ] as const) {
-      await page.goto(ruta)
-      const visible = page.getByRole("banner").locator("p[title]").first()
-      await expect(visible).toHaveText(titulo, { timeout: 20_000 })
-      await page.waitForLoadState("networkidle").catch(() => undefined)
-      const { ancho, alto } = await visible.evaluate((p) => ({ ancho: p.scrollWidth - p.clientWidth, alto: p.scrollHeight - p.clientHeight }))
-      if (ancho > 0 || alto > 1) cortados.push(`${titulo}: ${ancho} px de ancho, ${alto} px de alto`)
-    }
-    expect(cortados).toEqual([])
-  })
+const PROGRAMA_E2E = "/prevencion/pdtp/pdtp-prog-e2e"
+const TITULOS_1024 = {
+  PDTP: [
+    ["/prevencion/pdtp", "Panel de cumplimiento SG-SST"],
+    ["/prevencion/pdtp/actividades?programa=pdtp-prog-e2e&anio=2026&vista=anual", "Actividades del programa preventivo"],
+    ["/prevencion/pdtp/programas", "Programas anuales"],
+    ["/prevencion/pdtp/cobertura", "Cobertura MIPER y legal"],
+    ["/prevencion/pdtp/aplicabilidad", "Aplicabilidad y reglas por faena (PDTP)"],
+    ["/prevencion/pdtp/plantillas", "Plantillas de programas preventivos"],
+    [`${PROGRAMA_E2E}?faena=ws-e2e`, "Programa PDTP E2E"],
+    ["/prevencion/pdtp/pdtp-draft-e2e", "Programa anual PDTP 2027 E2E"],
+    [`${PROGRAMA_E2E}/cierres`, "Informes mensuales de avance"],
+    [`${PROGRAMA_E2E}/evaluacion-anual`, "Evaluación anual 2026"],
+  ],
+  "Mantención y Prevención": [
+    ["/mantencion/catalogos", "Catálogos de Mantención"],
+    ["/prevencion/indicadores", "Indicadores de SST"],
+    ["/prevencion/privacidad/auditoria", "Auditoría de accesos"],
+  ],
+} as const
+
+test.describe("Títulos a 1024 px — se leen completos", () => {
+  for (const [modulo, paginas] of Object.entries(TITULOS_1024)) {
+    test(`${modulo}: ninguna página corta su título`, async ({ page }) => {
+      await page.setViewportSize({ width: 1024, height: 768 })
+      await login(page)
+      const cortados: string[] = []
+      for (const [ruta, titulo] of paginas) {
+        await page.goto(ruta)
+        const visible = page.getByRole("banner").locator("p[title]").first()
+        await expect(visible).toHaveText(titulo, { timeout: 20_000 })
+        await page.waitForLoadState("networkidle").catch(() => undefined)
+        const { ancho, alto } = await visible.evaluate((p) => ({ ancho: p.scrollWidth - p.clientWidth, alto: p.scrollHeight - p.clientHeight }))
+        if (ancho > 0 || alto > 1) cortados.push(`${titulo}: ${ancho} px de ancho, ${alto} px de alto`)
+      }
+      expect(cortados).toEqual([])
+    })
+  }
 })
 
 test.describe("Reflow 320 px — la tarea sigue alcanzable", () => {
