@@ -218,6 +218,15 @@ De paso se midieron 15 páginas del PDTP a 1366 y 1280 px. Sólo quedaba cortado
 | `npm run typecheck` y compilación de producción | En verde |
 | E2E que pasan por el panel: creación (con este título agregado al caso de 1366 px), plantillas y Excel, transición anual, contexto de ida y vuelta, registro en móvil, anchos, teclado y zoom 200 % | 90 en verde |
 
+**A 1024 px.** Con los tres botones en una fila, al título le quedaban 159 de los 233 px que necesita. Entre 1024 y 1279 px «Nuevo programa» baja ahora a una segunda fila; la barra crece de 72 a 84 px. Con dos botones, o desde 1280 px, no cambia nada.
+
+| Revisión | Resultado |
+|---|---|
+| Título en el navegador a 1024, 1152, 1279, 1280 y 1366 px, con el administrador y con un usuario de una faena | Completo, sin errores de consola. A 1024 px tiene 284 px; con una barra de desplazamiento simulada de 17 px, 267 |
+| Unitarias de PDTP, barra superior y cabecera | 70 archivos, 638 pruebas en verde |
+| `npm run typecheck` y compilación de producción | En verde |
+| Las mismas E2E, con un caso nuevo a 1024 px | 91 en verde |
+
 ## Verificación del formulario
 
 | Revisión | Resultado |
@@ -235,7 +244,7 @@ De paso se midieron 15 páginas del PDTP a 1366 y 1280 px. Sólo quedaba cortado
 
 ## Queda por decidir
 
-- **A 1024 px el título del panel principal sigue cortado** para quien ve los tres botones: caben 159 de 233 px. Con dos botones se lee completo. Arreglarlo pide acortar o agrupar botones.
+- **A 1024 px se corta el título en 8 de las 15 páginas del PDTP medidas** (F136): Actividades, Programas anuales, Cobertura, Aplicabilidad, Plantillas, la ficha del programa, Informes mensuales y Evaluación anual. Compiten con el título los botones, el buscador y el aviso «Tu faena» de la barra superior, que es común a toda la plataforma. Se midió con el administrador; a 1280 px se leían completos.
 
 ## Antes de desplegar
 

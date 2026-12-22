@@ -264,7 +264,9 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
           />
         }
         actions={
-          <div className="flex items-center gap-2">
+          // Entre 1024 y 1279 px los tres botones en una fila cortaban el título: con el tope,
+          // «Nuevo programa» baja a una segunda (mismo recurso que la ficha del programa, F127).
+          <div className="flex flex-wrap items-center gap-2 lg:max-w-64 lg:justify-end xl:max-w-none">
             <Button asChild size="sm" variant="secondary">
               <Link href={focusProgram ? activitiesHref(focusProgram.id, year, selectedWorksiteId, "anual", undefined, currentPeriod) : `/prevencion/pdtp/actividades?anio=${year}`}>Ver actividades</Link>
             </Button>

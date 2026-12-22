@@ -163,6 +163,18 @@ test.describe("PDTP — crear actividades sin ayuda", () => {
     }
   })
 
+  test("a 1024 px el título del panel se lee completo con sus tres botones a la vista", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await page.goto("/prevencion/pdtp")
+    const barra = page.getByRole("banner")
+    const visible = barra.locator("p[title]").first()
+    await expect(visible).toHaveText("Panel de cumplimiento SG-SST", { timeout: 20_000 })
+    for (const boton of ["Ver actividades", "Listado de programas", "Nuevo programa"]) {
+      await expect(barra.getByRole("link", { name: boton, exact: true })).toBeVisible()
+    }
+    await expect.poll(() => visible.evaluate((p) => p.scrollWidth - p.clientWidth)).toBeLessThanOrEqual(0)
+  })
+
   /**
    * La meta con fecha límite se exige una vez. Editar sin tocar nada llegó a
    * reponer la grilla mensual antigua y a exigirla los doce meses: no se ve en
