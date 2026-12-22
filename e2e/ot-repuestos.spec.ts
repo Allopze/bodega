@@ -99,7 +99,8 @@ test.describe("OT · repuestos pedidos", () => {
     await hoja.getByRole("button", { name: "Crear orden", exact: true }).click()
     await expect(page).toHaveURL(/\/mantencion\/ot\/[^/]+$/, { timeout: 30_000 })
     otId = new URL(page.url()).pathname.split("/").pop() ?? ""
-    const titulo = await page.getByRole("heading", { level: 1 }).first().innerText()
+    // Recién cambiada la URL puede verse aún el esqueleto de carga, cuyo h1 («Orden de trabajo») no lleva folio.
+    const titulo = await page.getByRole("heading", { level: 1, name: /^OT-/ }).first().innerText()
     folio = /OT-[A-Z]+-\d{4}/.exec(titulo)?.[0] ?? ""
     expect(folio, "el título de la OT lleva su folio").not.toBe("")
 
