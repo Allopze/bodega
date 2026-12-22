@@ -143,6 +143,8 @@ export function ActividadesTab({
   connectors,
   programWorksites,
   canLinkAllWorksites,
+  canCreateCatalogActivity = false,
+  adoptedTitles = {},
   capabilities,
   populationHints,
   linkStates = [],
@@ -167,6 +169,10 @@ export function ActividadesTab({
   /** Faenas del programa donde se puede vincular un instrumento. */
   programWorksites?: CreatorWorksiteOption[]
   canLinkAllWorksites?: boolean
+  /** `admin:pdtp_catalog`: al editar puede corregir el título y el texto de la actividad. */
+  canCreateCatalogActivity?: boolean
+  /** Por actividad, el título de la revisión de catálogo que este programa adoptó. */
+  adoptedTitles?: Record<string, string>
   capabilities?: CreatorCapabilityOption[]
   populationHints?: PopulationHints
   /** Estado de vinculación por actividad; sin él la tabla no marca nada. */
@@ -379,7 +385,10 @@ export function ActividadesTab({
       catalogActivityId: activity.catalogActivityId,
       activity: activity.activity,
       program: activity.program,
+      title: adoptedTitles[activity.id] ?? null,
+      catalogRevision: activity.catalogRevision,
       responsibleSlugs: Array.isArray(activity.responsibleSlugs) ? activity.responsibleSlugs.filter((value): value is string => typeof value === "string") : [],
+      responsibleDisplay: activity.responsibleDisplay,
       audienceRoles: Array.isArray(activity.audienceRoles) ? activity.audienceRoles.filter((value): value is string => typeof value === "string") : [],
       scheduleMode: activity.scheduleMode as "scheduled" | "on_demand" | "triggered",
       recurrenceRule: activity.recurrenceRule as PdtpActivityCreatorInitialValue["recurrenceRule"],
@@ -462,6 +471,8 @@ export function ActividadesTab({
                 const attention = isAttention(activity)
                 const attentionAction = linkRow?.nextAction ? ATTENTION_ACTION_LABEL[linkRow.nextAction] ?? "Revisar" : "Revisar"
                 const catalog = catalogActivities.find((entry) => entry.id === activity.catalogActivityId)
+                // El título que ESTE programa adoptó: el catálogo puede tener uno más nuevo.
+                const title = adoptedTitles[activity.id] ?? catalog?.title ?? activity.activity
                 const hasNewRevision = Boolean(catalog && activity.catalogRevision && activity.catalogRevision < catalog.currentRevision)
                 return (
                 <TableRow
@@ -475,12 +486,12 @@ export function ActividadesTab({
                   <TableCell className="font-mono text-xs text-[var(--color-text-subtle)] max-sm:block max-sm:px-1">{activity.n}</TableCell>
                   <TableCell className="max-sm:block max-sm:min-w-0 max-sm:flex-1 max-sm:pl-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-medium text-[var(--color-text)]">{catalog?.title ?? activity.activity}</p>
+                      <p className="font-medium text-[var(--color-text)]">{title}</p>
                       {activity.status === "retired" && <MetaBadge meta={{ label: "Retirada", variant: "outline" }} />}
                       {hasNewRevision && activity.status !== "retired" && <MetaBadge meta={{ label: "Hay un texto nuevo en el catálogo", variant: "outline" }} />}
                     </div>
                     <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">{summaryOf(activity)}</p>
-                    {catalog && activity.activity !== catalog.title && <p className="mt-1 line-clamp-2 text-xs text-[var(--color-text-subtle)]">{activity.activity}</p>}
+                    {catalog && activity.activity !== title && <p className="mt-1 line-clamp-2 text-xs text-[var(--color-text-subtle)]">{activity.activity}</p>}
                     {attention && linkRow && (
                       // Sólo se marca la fila que se sale de lo normal (TB2) y se dice qué hacer (TB3): el estado va con palabras y la acción al lado.
                       <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -568,7 +579,7 @@ export function ActividadesTab({
         <DialogContent stableHeight className={`max-w-3xl ${CREATOR_DIALOG_CLASS}`} onInteractOutside={(event) => event.preventDefault()}>
           <DialogHeader>
             <DialogTitle>Editar actividad N°{modernEditing?.n}</DialogTitle>
-            <DialogDescription>Los cambios actualizan la definición futura y conservan las ejecuciones ya registradas.</DialogDescription>
+            <DialogDescription>Lo que no toques se conserva, y lo ya registrado no cambia.</DialogDescription>
           </DialogHeader>
           {modernEditing && (
             <PdtpActivityCreator
@@ -583,6 +594,7 @@ export function ActividadesTab({
               connectors={connectors}
               programWorksites={programWorksites}
               canLinkAllWorksites={canLinkAllWorksites}
+              canCreateCatalogActivity={canCreateCatalogActivity}
               capabilities={capabilities}
               populationHints={populationHints}
               initialActivity={modernInitialValue(modernEditing)}

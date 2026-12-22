@@ -75,7 +75,7 @@ function RepeatFields({ value, onChange, errors }: Pick<ScheduleSectionProps, "v
 
   return (
     <div className="space-y-3">
-      <Field label="¿Cada cuánto?" htmlFor="guided-frequency">
+      <Field label="¿Cada cuánto?" htmlFor="guided-frequency" error={errors?.empty}>
         <Select value={preset} onValueChange={choose}>
           <SelectTrigger id="guided-frequency" className={`sm:max-w-xs ${TOUCH}`}><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -233,7 +233,7 @@ export function ScheduleDetails({ value, onChange, programPeriodStart, programPe
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         {(value.recurrenceUnit === "month" || value.recurrenceUnit === "year") && (
-          <Field label="Día del mes" htmlFor="guided-day-of-month" helper="Si el mes no tiene ese día, se usa su último día.">
+          <Field label="Día del mes" htmlFor="guided-day-of-month" error={errors?.dayOfMonth} helper="Si el mes no tiene ese día, se usa su último día.">
             <Input id="guided-day-of-month" type="number" inputMode="numeric" min="1" max="31" value={value.dayOfMonth || ""} onChange={(event) => onChange("dayOfMonth", numberFrom(event.target.value))} />
           </Field>
         )}

@@ -49,9 +49,14 @@ export const CREATOR_ERRORS = {
   deadline: "Elige la fecha límite.",
   range: "Elige desde y hasta cuándo se repite.",
   event: "Elige qué tiene que ocurrir.",
-  due: "Escribe un plazo de 1 o más.",
-  every: "Escribe un número de 1 o más.",
-  quantity: "Escribe una cantidad mayor que 0.",
+  dueDays: "Escribe un plazo entero del 1 al 3650.",
+  dueHours: "Escribe un plazo entero del 1 al 8760.",
+  every: "Escribe un número entero del 1 al 366.",
+  quantity: "Escribe una cantidad entre 0,25 y 100000.",
+  dayOfMonth: "Escribe un día del 1 al 31.",
+  empty: "Con esos días y fechas no cae ninguna vez. Cambia los días o el período.",
+  reminderMissing: "Escribe cuánto antes o después.",
+  reminderRange: "Escribe un número entero del 1 al 8760.",
   proof: "Elige cómo sabremos que se cumplió.",
 } as const
 

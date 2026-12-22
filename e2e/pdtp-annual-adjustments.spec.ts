@@ -79,7 +79,8 @@ test.describe.serial("PDTP anual — ajustes, Base y retiro", () => {
       return
     }
 
-    await activityRow.getByRole("button", { name: "Retirar" }).click()
+    await activityRow.getByRole("button", { name: "Acciones de la actividad 90" }).click()
+    await page.getByRole("menuitem", { name: "Retirar" }).click()
     const dialog = page.getByRole("dialog", { name: "Retirar actividad N°90" })
     await expect(dialog.getByRole("button", { name: "Fecha efectiva: 01-01-2027" })).toBeVisible()
     await dialog.getByLabel("Motivo del retiro").fill("La actividad se reemplaza por un control preventivo equivalente validado.")

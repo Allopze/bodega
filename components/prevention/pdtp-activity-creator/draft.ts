@@ -26,6 +26,11 @@ export type PdtpActivityCreatorInitialValue = {
   activity: string
   program: string
   responsibleSlugs: string[]
+  /** El título de la revisión adoptada; sin él, el del catálogo. */
+  title?: string | null
+  catalogRevision?: number | null
+  /** Cómo se nombra hoy a quien responde, aunque ya no esté activo. */
+  responsibleDisplay?: string | null
   audienceRoles: string[]
   scheduleMode: ScheduleMode
   recurrenceRule: PdtpRecurrenceRule | null
@@ -69,6 +74,8 @@ export type Draft = {
   weekOfMonth: number
   scheduleKind: "one_time" | "recurring"
   oneTimeDate: string
+  /** La fecha límite la puso el formulario por una meta de personas y la persona no la ha tocado. */
+  autoDeadline: boolean
   startDate: string
   endDate: string
   recurrenceUnit: "day" | "week" | "month" | "year"
@@ -117,6 +124,7 @@ export const EMPTY_DRAFT: Draft = {
   weekOfMonth: 1,
   scheduleKind: "recurring",
   oneTimeDate: "",
+  autoDeadline: false,
   startDate: "",
   endDate: "",
   recurrenceUnit: "month",
@@ -182,6 +190,7 @@ export function draftFromInitial(
     ...EMPTY_DRAFT,
     sourceKind: "catalog",
     catalogActivityId: initial.catalogActivityId ?? "",
+    title: initial.title ?? "",
     description: initial.activity,
     executionGuidance: initial.program,
     responsibleSlug: initial.responsibleSlugs[0] ?? "",

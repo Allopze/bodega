@@ -52,6 +52,8 @@ export function describeScheduleBatchSkipReason(reason: PdtpScheduleBatchSkipRea
       return "Es a demanda o por evento: no se planifica con celdas."
     case "preset_produced_no_cells":
       return "El patrón elegido no genera ninguna semana dentro del período del programa (por ejemplo, una campaña cuyo rango de meses no cae dentro del período declarado)."
+    case "has_own_calendar":
+      return "Se planifica con su propia fecha o frecuencia: cámbiala en «Editar»."
     default:
       return "No se pudo aplicar."
   }

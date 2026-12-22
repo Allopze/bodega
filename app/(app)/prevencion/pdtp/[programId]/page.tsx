@@ -298,6 +298,8 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
             {canManageProgram && (program.status === "draft" || program.status === "active") && (
               <PdtpImportExcelDialog
                 programId={programId}
+                // En un borrador la acción principal es «Agregar actividades».
+                variant={program.status === "draft" ? "secondary" : "primary"}
                 visibleWorksites={worksites}
                 catalogActivities={catalogActivities.map((activity) => ({
                   id: activity.id,

@@ -25,12 +25,13 @@ vi.mock("../../actions", () => ({
 
 // «Configurar» abre el creador; aquí sólo importa qué le entrega la tabla.
 vi.mock("@/components/prevention/pdtp-activity-creator", () => ({
-  PdtpActivityCreator: (props: { initialActivity?: unknown; focusSection?: string; programWorksites?: unknown; onCancel?: () => void }) => (
+  PdtpActivityCreator: (props: { initialActivity?: unknown; focusSection?: string; programWorksites?: unknown; canCreateCatalogActivity?: boolean; onCancel?: () => void }) => (
     <div
       data-testid="creator"
       data-focus={props.focusSection ?? ""}
       data-initial={JSON.stringify(props.initialActivity ?? null)}
       data-worksites={JSON.stringify(props.programWorksites ?? null)}
+      data-can-correct-text={String(props.canCreateCatalogActivity ?? false)}
     >
       <button type="button" onClick={props.onCancel}>Cerrar creador</button>
     </div>
@@ -243,6 +244,17 @@ describe("estado de vinculación por actividad", () => {
     renderTab({ activities, linkStates })
     fireEvent.click(screen.getByRole("button", { name: "Editar la actividad 1" }))
     expect(screen.getByTestId("creator")).toHaveAttribute("data-focus", "")
+  })
+
+  it("«Editar» deja corregir el texto sólo a quien puede publicar en el catálogo", () => {
+    renderTab({ activities, linkStates, canCreateCatalogActivity: true })
+    fireEvent.click(screen.getByRole("button", { name: "Editar la actividad 1" }))
+    expect(screen.getByTestId("creator")).toHaveAttribute("data-can-correct-text", "true")
+    cleanup()
+
+    renderTab({ activities, linkStates })
+    fireEvent.click(screen.getByRole("button", { name: "Editar la actividad 1" }))
+    expect(screen.getByTestId("creator")).toHaveAttribute("data-can-correct-text", "false")
   })
 
   it("una actividad histórica, sin el formulario nuevo, lleva al Centro de vinculaciones", () => {

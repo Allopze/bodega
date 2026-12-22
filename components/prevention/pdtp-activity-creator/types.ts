@@ -34,7 +34,12 @@ export type CreatorWorksiteOption = { id: string; name: string }
 
 export type CreatorCapabilityOption = { code: string; name: string }
 
-export type ReminderDraft = { offsetValue: number; offsetUnit: "hour" | "day" }
+export type ReminderDraft = {
+  offsetValue: number
+  offsetUnit: "hour" | "day"
+  /** «Antes» o «después» elegido y todavía sin número; no se envía. */
+  pending?: "before" | "after"
+}
 
 /** Lo que el formulario entrega al guardar: con qué nombre avisar y qué fila destacar. */
 export type SavedActivity = { activityId: string | null; title: string }
@@ -68,7 +73,7 @@ export type ScheduleFields = {
   dueHours: number
 }
 
-export type ScheduleErrors = { choice?: string; deadline?: string; range?: string; event?: string; due?: string; every?: string; quantity?: string }
+export type ScheduleErrors = { choice?: string; deadline?: string; range?: string; event?: string; due?: string; every?: string; quantity?: string; dayOfMonth?: string; empty?: string }
 
 export type ScheduleDetailsProps = {
   value: ScheduleFields
@@ -137,4 +142,6 @@ export type MeasurementSectionProps = MeasurementDetailsProps & {
   /** La meta de personas se repite en cada fecha: avisa y ofrece «Usar una sola fecha límite». */
   repeats: boolean
   onUseDeadline: () => void
+  /** Meta de personas guardada en un calendario sin fechas: así no se mide. */
+  unmeasured?: boolean
 }

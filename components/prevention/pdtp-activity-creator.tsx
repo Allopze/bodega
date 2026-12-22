@@ -16,7 +16,7 @@ import type { PdtpRecurrenceRule } from "@/lib/services/pdtp/recurrence"
 import { expandPdtpScheduleDefinition, type PdtpScheduleDefinition } from "@/lib/services/pdtp/schedule-definition"
 import { listCreatorConnectors } from "@/lib/prevention/pdtp/creator-connectors"
 import { CREATOR_ERRORS, CREATOR_QUESTIONS, CREATOR_SOURCE_LABELS, proofLabel } from "@/lib/prevention/pdtp/creator-copy"
-import { scheduleChoiceOf, scheduleChoicePatch, scheduleForPeopleGoal, type ScheduleChoice } from "@/lib/prevention/pdtp/schedule-choice"
+import { peopleGoalNotice, scheduleChoiceOf, scheduleChoicePatch, scheduleForPeopleGoal, type ScheduleChoice } from "@/lib/prevention/pdtp/schedule-choice"
 import { describePdtpActivitySummary, describePdtpGoal, describePdtpWhen } from "@/lib/prevention/pdtp/activity-summary"
 import type { PdtpInstrumentSummary } from "@/lib/services/pdtp/instrument-links-contract"
 import {
@@ -137,7 +137,13 @@ const MAPPED_FIELD_ERRORS = new Set([
   "initialLink", "completionEventKey",
   "subjectSource", "subjectCapabilityCodes", "targetValue",
   "completionPolicy", "acceptedKinds", "evidenceRequirement", "audienceRoles", "notes",
+  "date", "startDate", "endDate", "every", "interval", "dayOfMonth", "plannedQuantity", "dueValue", "dueDays", "dueHours", "offsetValue",
 ])
+
+/** Poblaciones que se cuentan por los casos que ocurren: se miden aunque no haya fechas (`subject-registry.ts`). */
+const FLOW_SUBJECT_SOURCE = "trabajadores_nuevos"
+
+const MEASUREMENT_CHANGED_NOTICE = "Quitamos «Llegar a un % de personas»: sin fechas en el calendario, una meta de personas no se mide. Quedó «Cerrar cada caso a tiempo»."
 
 const ACTIVITY_ERROR_MIN = {
   title: "El título debe tener al menos 3 caracteres.",
@@ -172,6 +178,45 @@ function scheduleDefinitionOf(draft: Draft): PdtpScheduleDefinition {
   return draft.scheduleMode === "triggered"
     ? { version: 1, kind: "event", triggerConnectorKey: draft.triggerConnectorKey, triggerEventKey: draft.triggerEventKey, dueValue, dueUnit: draft.dueUnit }
     : { version: 1, kind: "on_demand", dueValue, dueUnit: draft.dueUnit }
+}
+
+const eventLabelFor = (connectors: CreatorConnectorOption[], draft: Draft) => connectors.find((connector) => connector.key === draft.triggerConnectorKey)
+  ?.supportedEvents.find((item) => item.key === draft.triggerEventKey)?.label ?? null
+
+/** Lo que «¿Para cuándo?» guardaría: si no cambia, al editar no se reenvía. */
+function calendarKey(connectors: CreatorConnectorOption[], draft: Draft): string {
+  return JSON.stringify([
+    draft.scheduleMode,
+    scheduleDefinitionOf(draft),
+    draft.scheduleMode === "triggered" ? draft.triggerDescription.trim() || eventLabelFor(connectors, draft) : null,
+  ])
+}
+
+/** La configuración del destino, ajustada a lo que ese submódulo admite. */
+function executionConfigOf(connectors: CreatorConnectorOption[], draft: Draft) {
+  const connector = connectors.find((item) => item.key === draft.destinationConnectorKey)
+  if (!connector) return null
+  return {
+    destinationConnectorKey: connector.key,
+    completionPolicy: connector.supportedCompletionPolicies.includes(draft.completionPolicy)
+      ? draft.completionPolicy
+      : connector.supportedCompletionPolicies[0] ?? "manual_confirmed",
+    evidencePolicy: {
+      required: draft.evidenceRequired,
+      acceptedKinds: draft.acceptedEvidenceKinds.filter((kind) => connector.supportedEvidenceKinds.includes(kind)),
+    },
+    // El vínculo histórico ya no se elige aquí; se reenvía tal cual para no borrarlo al configurar.
+    accreditationBindingId: draft.legacyBindingId || null,
+  }
+}
+
+/** Los recordatorios tal como se guardan: sin lo que sólo existe mientras se escribe. */
+function savedReminders(rules: ReminderDraft[]) {
+  return rules.map((rule) => {
+    const saved = { ...rule }
+    delete saved.pending
+    return saved
+  })
 }
 
 export function PdtpActivityCreator({
@@ -222,11 +267,13 @@ export function PdtpActivityCreator({
       sourceKind: initialSourceKind,
     }),
     catalogActivityId: initialActivity?.catalogActivityId ?? initialCatalogActivityId ?? "",
-    // Al editar, el título es el de la actividad del catálogo; la descripción y la guía, los propios de la actividad anual.
-    ...(initialActivity ? { title: catalogActivities.find((activity) => activity.id === initialActivity.catalogActivityId)?.title ?? "" } : {}),
+    // Al editar, el título es el de la revisión adoptada; la descripción y la guía, los propios de la actividad anual.
+    ...(initialActivity ? { title: initialActivity.title ?? catalogActivities.find((activity) => activity.id === initialActivity.catalogActivityId)?.title ?? "" } : {}),
   }))
-  /** «Pusimos una fecha límite…», mientras la persona no toque el calendario. */
-  const [scheduleNotice, setScheduleNotice] = React.useState<string | null>(null)
+  /** Lo que el formulario cambió en «¿Qué se exige?» porque el calendario ya no lo permite. */
+  const [measurementNotice, setMeasurementNotice] = React.useState<string | null>(null)
+  // Una meta de personas ya guardada no se cambia sola aunque el calendario no la mida.
+  const keepCoverage = initialActivity?.measurement?.indicatorMode === "coverage"
   const idBase = React.useId()
   const [hydrated, setHydrated] = React.useState(editing)
   const [attempted, setAttempted] = React.useState(false)
@@ -272,11 +319,13 @@ export function PdtpActivityCreator({
             ? [{ offsetValue: legacyOffset, offsetUnit: "day" as const }]
             : EMPTY_DRAFT.reminderRules
         const scheduleMode = parsed.scheduleMode ?? EMPTY_DRAFT.scheduleMode
+        const measurement = reconcileMeasurementForSchedule(parsed.measurement ?? EMPTY_DRAFT.measurement, scheduleMode)
+        if (parsed.measurement?.mode === "coverage" && measurement.mode !== "coverage") setMeasurementNotice(MEASUREMENT_CHANGED_NOTICE)
         setDraft({
           ...EMPTY_DRAFT,
           ...parsed,
           reminderRules: storedRules,
-          measurement: reconcileMeasurementForSchedule(parsed.measurement ?? EMPTY_DRAFT.measurement, scheduleMode),
+          measurement,
           catalogActivityId: initialCatalogActivityId || parsed.catalogActivityId || "",
           // Quien abre el formulario desde una actividad del catálogo parte de ella, aunque el borrador fuera de una nueva.
           ...(initialCatalogActivityId ? { sourceKind: "catalog" as const } : {}),
@@ -308,9 +357,13 @@ export function PdtpActivityCreator({
       ...current,
       startDate: nextProgram.periodStart ?? `${nextProgram.year}-01-01`,
       endDate: nextProgram.periodEnd ?? `${nextProgram.year}-12-31`,
-      oneTimeDate: current.oneTimeDate ? nextProgram.periodEnd ?? `${nextProgram.year}-12-31` : "",
+      // La fecha que puso el formulario sigue al programa; la elegida por la persona se conserva sólo si cabe en él.
+      oneTimeDate: !current.oneTimeDate ? ""
+        : current.autoDeadline ? nextProgram.periodEnd ?? `${nextProgram.year}-12-31`
+          : current.oneTimeDate >= (nextProgram.periodStart ?? `${nextProgram.year}-01-01`) && current.oneTimeDate <= (nextProgram.periodEnd ?? `${nextProgram.year}-12-31`)
+            ? current.oneTimeDate
+            : "",
     }))
-    setScheduleNotice(null)
     edited()
   }
 
@@ -321,11 +374,19 @@ export function PdtpActivityCreator({
 
   /** Un cambio del calendario: la forma de medir que no le corresponda pasa a la propia del calendario. */
   function patchCalendar(change: Partial<Draft>) {
+    if (change.scheduleMode) {
+      const converts = draft.measurement.mode === "coverage" && change.scheduleMode !== "scheduled" && !keepCoverage
+      setMeasurementNotice(converts ? MEASUREMENT_CHANGED_NOTICE : null)
+    }
     setDraft((current) => {
-      const next = { ...current, ...change }
-      return { ...next, measurement: reconcileMeasurementForSchedule(next.measurement, next.scheduleMode) }
+      const next = { ...current, ...change, autoDeadline: false }
+      // La descripción que venía del nombre de un evento deja de valer al elegir otro.
+      if ((change.triggerConnectorKey || change.triggerEventKey)
+        && connectors.some((connector) => connector.supportedEvents.some((item) => item.label === current.triggerDescription.trim()))) {
+        next.triggerDescription = ""
+      }
+      return { ...next, measurement: reconcileMeasurementForSchedule(next.measurement, next.scheduleMode, keepCoverage) }
     })
-    setScheduleNotice(null)
     edited()
   }
 
@@ -346,11 +407,14 @@ export function PdtpActivityCreator({
     const becomesPeopleGoal = change.mode === "coverage" && draft.measurement.mode !== "coverage"
     const goal = becomesPeopleGoal ? scheduleForPeopleGoal(draft, defaultEndDate) : null
     setDraft((current) => {
-      const next = { ...current, ...goal?.patch }
+      const next = { ...current, ...(goal?.patch ? { ...goal.patch, autoDeadline: true } : {}) }
+      // Si la fecha la puso el formulario y la meta de personas se deja, «¿Para cuándo?» vuelve a quedar sin contestar.
+      if (change.mode !== undefined && change.mode !== "coverage" && next.autoDeadline) {
+        Object.assign(next, { autoDeadline: false, scheduleTouched: false, scheduleMode: "scheduled", scheduleKind: "recurring", oneTimeDate: "" })
+      }
       return { ...next, measurement: { ...next.measurement, ...change } }
     })
-    if (goal?.notice) setScheduleNotice(goal.notice)
-    else if (change.mode !== undefined && change.mode !== "coverage") setScheduleNotice(null)
+    if (change.mode !== undefined) setMeasurementNotice(null)
     edited()
   }
 
@@ -361,7 +425,8 @@ export function PdtpActivityCreator({
 
   const recurrenceRule: PdtpRecurrenceRule = {
     frequency: compatibilityFrequency(draft.recurrenceUnit, draft.recurrenceEvery),
-    interval: draft.recurrenceUnit === "month" || draft.recurrenceUnit === "year" ? draft.recurrenceEvery : draft.interval,
+    // La regla antigua admite hasta 52; el calendario nuevo, hasta 366.
+    interval: draft.recurrenceUnit === "month" || draft.recurrenceUnit === "year" ? Math.min(draft.recurrenceEvery, 52) : draft.interval,
     plannedQuantity: draft.plannedQuantity,
     weekOfMonth: draft.weekOfMonth,
   }
@@ -440,6 +505,25 @@ export function PdtpActivityCreator({
     edited()
   }
 
+  /* ── Qué se toca al editar ────────────────────────────────────────────── */
+
+  // Lo guardado, leído como borrador: al editar sólo viaja lo que difiera de esto.
+  const saved = initialActivity
+    ? {
+        ...draftFromInitial(initialActivity, { startDate: defaultStartDate, endDate: defaultEndDate, sourceKind: "catalog" }),
+        title: initialActivity.title ?? catalogActivities.find((activity) => activity.id === initialActivity.catalogActivityId)?.title ?? "",
+      }
+    : null
+  const changed = (read: (value: Draft) => unknown) => !saved || JSON.stringify(read(draft)) !== JSON.stringify(read(saved))
+  const sendCalendar = !saved || calendarKey(connectors, draft) !== calendarKey(connectors, saved)
+  const responsibleDirty = changed((value) => value.responsibleSlug)
+  const configDirty = changed((value) => executionConfigOf(connectors, value))
+  const remindersDirty = changed((value) => savedReminders(value.reminderRules)) || draft.reminderRules.some((rule) => rule.pending)
+  const accreditationDirty = !saved || (
+    accreditationChanged(savedAccreditation, accreditationInput)
+    && changed((value) => [value.destinationConnectorKey, value.accreditationChoice, value.completionEventKey])
+  )
+
   /* ── Cómo se mide ─────────────────────────────────────────────────────── */
 
   const savedMeasure = initialActivity ? savedMeasurementOf(initialActivity) : null
@@ -448,7 +532,7 @@ export function PdtpActivityCreator({
   const measurementDirty = savedMeasurement ? measurementChanged(savedMeasurement, draft.measurement) : true
   // Sólo se valida y se envía lo que la persona cambió: abrir «Configurar» no reescribe la medición.
   const visibleMeasurementErrors = attempted && measurementDirty ? measurementErrors : {}
-  const visibleAccreditationErrors: AccreditationErrors = attempted ? accreditationErrors : {}
+  const visibleAccreditationErrors: AccreditationErrors = attempted && accreditationDirty ? accreditationErrors : {}
 
   /* ── Errores junto a su control ───────────────────────────────────────── */
 
@@ -464,10 +548,16 @@ export function PdtpActivityCreator({
     target: visibleMeasurementErrors.target ?? serverError("targetValue"),
   }
   // Un respaldo obligatorio sin ningún mecanismo lo rechazaría el servidor: se dice antes, junto a las casillas.
-  const evidenceKindsError = selectedDestination && draft.evidenceRequired && draft.acceptedEvidenceKinds.filter((kind) => acceptedEvidenceKinds.includes(kind)).length === 0
+  const evidenceKindsError = configDirty && selectedDestination && draft.evidenceRequired && draft.acceptedEvidenceKinds.filter((kind) => acceptedEvidenceKinds.includes(kind)).length === 0
     ? "Selecciona al menos un mecanismo de evidencia."
     : undefined
+  const reminderErrors = draft.reminderRules.map((rule) => {
+    if (rule.pending && rule.offsetValue === 0) return CREATOR_ERRORS.reminderMissing
+    return Number.isInteger(rule.offsetValue) && Math.abs(rule.offsetValue) <= 8760 ? undefined : CREATOR_ERRORS.reminderRange
+  })
+  const reminderInvalid = remindersDirty && reminderErrors.some(Boolean)
   const moreOptionsErrors: MoreOptionsErrors = {
+    reminders: attempted && remindersDirty ? reminderErrors : [serverError("offsetValue")],
     completionPolicy: serverError("completionPolicy"),
     acceptedKinds: (attempted ? evidenceKindsError : undefined) ?? serverError("acceptedKinds"),
     evidenceRequirement: serverError("evidenceRequirement"),
@@ -482,35 +572,66 @@ export function PdtpActivityCreator({
   /* ── Las cuatro preguntas ─────────────────────────────────────────────── */
 
   const scheduleChoice = scheduleChoiceOf(draft)
-  // El texto de la actividad se corrige aquí mismo sólo si hay una identidad de catálogo y permiso para publicar su versión.
-  const editableText = editing && canCreateCatalogActivity && Boolean(initialActivity?.catalogActivityId) && Boolean(selectedCatalogActivity)
+  // El texto se corrige aquí mismo sólo con permiso, sobre una actividad vigente del catálogo y sin una versión más nueva esperando.
+  const correctable = editing && canCreateCatalogActivity && Boolean(initialActivity?.catalogActivityId)
+    && Boolean(selectedCatalogActivity) && selectedCatalogActivity!.status !== "retired"
+  const newerText = correctable && initialActivity!.catalogRevision != null && selectedCatalogActivity!.currentRevision > initialActivity!.catalogRevision
+  const editableText = correctable && !newerText
   const writingText = editableText || (!editing && draft.sourceKind === "new")
-  const textChanged = editableText && (
-    draft.title !== selectedCatalogActivity!.title
-    || draft.description !== initialActivity!.activity
-    || draft.executionGuidance !== initialActivity!.program
-  )
-  // Al editar una actividad que nunca tuvo destino, «¿Cómo sabremos…?» sigue sin contestar y no se le impone uno.
-  const proofRequired = !editing || Boolean(savedConfig)
+  const textChanged = editableText && changed((value) => [value.title, value.description, value.executionGuidance])
+  // Sin destino no se puede guardar un calendario nuevo. Sin tocarlo, una actividad que nunca tuvo destino no necesita uno.
+  const proofRequired = !editing || Boolean(savedConfig) || sendCalendar
 
   const questionErrors = {
     activity: !editing && draft.sourceKind === "catalog" && !selectedCatalogActivity ? CREATOR_ERRORS.activity : undefined,
     title: !writingText ? undefined : !draft.title.trim() ? CREATOR_ERRORS.title : editableText && draft.title.trim().length < 3 ? ACTIVITY_ERROR_MIN.title : undefined,
     description: editableText && draft.description.trim().length < 3 ? ACTIVITY_ERROR_MIN.description : undefined,
     guidance: editableText && draft.executionGuidance.trim().length < 2 ? ACTIVITY_ERROR_MIN.guidance : undefined,
-    responsible: draft.responsibleSlug.trim() ? undefined : CREATOR_ERRORS.responsible,
+    responsible: draft.responsibleSlug.trim() || !responsibleDirty ? undefined : CREATOR_ERRORS.responsible,
     proof: proofRequired && !selectedDestination ? CREATOR_ERRORS.proof : undefined,
   }
+  const scheduleDefinition = scheduleDefinitionOf(draft)
+  const occurrences = scheduleChoice === "repeat"
+    ? (() => {
+        try {
+          return expandPdtpScheduleDefinition(scheduleDefinition, { startDate: defaultStartDate, endDate: defaultEndDate }).length
+        } catch {
+          return null
+        }
+      })()
+    : null
+  // El formulario no usa la validación del navegador: estos son los límites que aplica el servidor.
+  const whole = (value: number, max: number) => Number.isInteger(value) && value >= 1 && value <= max
   const dueValue = draft.dueUnit === "day" ? draft.dueDays : draft.dueHours
-  const scheduleErrors: ScheduleErrors = {
+  const repeating = scheduleChoice === "repeat"
+  const hasRange = Boolean(draft.startDate && draft.endDate)
+  const everyValid = whole(draft.recurrenceEvery, 366)
+  const calendarErrors: ScheduleErrors = {
     choice: scheduleChoice === null ? CREATOR_ERRORS.schedule : undefined,
     deadline: scheduleChoice === "deadline" && !draft.oneTimeDate ? CREATOR_ERRORS.deadline : undefined,
-    range: scheduleChoice === "repeat" && (!draft.startDate || !draft.endDate) ? CREATOR_ERRORS.range : undefined,
+    range: repeating && !hasRange ? CREATOR_ERRORS.range : undefined,
     event: scheduleChoice === "event" && (!draft.triggerConnectorKey || !draft.triggerEventKey) ? CREATOR_ERRORS.event : undefined,
-    // El formulario no usa la validación del navegador: un número vacío llega como 0.
-    due: (scheduleChoice === "event" || scheduleChoice === "on_demand") && dueValue < 1 ? CREATOR_ERRORS.due : undefined,
-    every: scheduleChoice === "repeat" && draft.recurrenceEvery < 1 ? CREATOR_ERRORS.every : undefined,
-    quantity: scheduleChoice === "repeat" && draft.plannedQuantity <= 0 ? CREATOR_ERRORS.quantity : undefined,
+    due: (scheduleChoice === "event" || scheduleChoice === "on_demand") && !whole(dueValue, draft.dueUnit === "day" ? 3650 : 8760)
+      ? draft.dueUnit === "day" ? CREATOR_ERRORS.dueDays : CREATOR_ERRORS.dueHours
+      : undefined,
+    every: repeating && !everyValid ? CREATOR_ERRORS.every : undefined,
+    dayOfMonth: repeating && (draft.recurrenceUnit === "month" || draft.recurrenceUnit === "year") && !whole(draft.dayOfMonth, 31)
+      ? CREATOR_ERRORS.dayOfMonth
+      : undefined,
+    quantity: repeating && !(draft.plannedQuantity >= 0.25 && draft.plannedQuantity <= 100000) ? CREATOR_ERRORS.quantity : undefined,
+    empty: repeating && hasRange && everyValid && occurrences === 0 ? CREATOR_ERRORS.empty : undefined,
+  }
+  // Un calendario que no se va a enviar no bloquea el guardado.
+  const scheduleErrors: ScheduleErrors = sendCalendar ? calendarErrors : {}
+  const local = attempted ? scheduleErrors : {}
+  const scheduleErrorsShown: ScheduleErrors = {
+    ...local,
+    deadline: local.deadline ?? serverError("date"),
+    range: local.range ?? serverError("startDate") ?? serverError("endDate"),
+    due: local.due ?? serverError("dueValue") ?? serverError("dueDays") ?? serverError("dueHours"),
+    every: local.every ?? serverError("every") ?? serverError("interval"),
+    dayOfMonth: local.dayOfMonth ?? serverError("dayOfMonth"),
+    quantity: local.quantity ?? serverError("plannedQuantity"),
   }
   const shown = (message: string | undefined) => (attempted ? message : undefined)
   const activityError = shown(questionErrors.activity)
@@ -575,20 +696,19 @@ export function PdtpActivityCreator({
 
   /* ── Resumen ──────────────────────────────────────────────────────────── */
 
-  const eventLabel = connectors.find((connector) => connector.key === draft.triggerConnectorKey)
-    ?.supportedEvents.find((item) => item.key === draft.triggerEventKey)?.label ?? null
-  const scheduleDefinition = scheduleDefinitionOf(draft)
-  const occurrences = scheduleChoice === "repeat"
-    ? (() => {
-        try {
-          return expandPdtpScheduleDefinition(scheduleDefinition, { startDate: defaultStartDate, endDate: defaultEndDate }).length
-        } catch {
-          return null
-        }
-      })()
-    : null
-  const scheduleComplete = !Object.values(scheduleErrors).some(Boolean) && !(scheduleChoice === "repeat" && occurrences === null)
-  const responsibleName = responsibleCatalog.find((option) => option.slug === draft.responsibleSlug)?.displayName ?? draft.responsibleSlug
+  const eventLabel = eventLabelFor(connectors, draft)
+  const scheduleComplete = !Object.values(calendarErrors).some(Boolean) && !(repeating && occurrences === null)
+  // Quién responde hoy, con el nombre que tiene guardado aunque ya no esté activo.
+  const savedSlug = saved?.responsibleSlug ?? ""
+  const savedOption = responsibleCatalog.find((option) => option.slug === savedSlug)
+  const savedName = initialActivity?.responsibleDisplay || savedOption?.displayName
+  const responsibleName = !responsibleDirty && savedName
+    ? savedName
+    : responsibleCatalog.find((option) => option.slug === draft.responsibleSlug)?.displayName ?? draft.responsibleSlug
+  const responsibleOptions = [
+    ...(savedSlug && !savedOption ? [{ slug: savedSlug, label: `${savedName ?? "Responsable anterior"} (ya no está activo)`, disabled: true }] : []),
+    ...responsibleCatalog.map((option) => ({ slug: option.slug, label: option.slug === savedSlug && savedName ? savedName : option.displayName, disabled: false })),
+  ]
   const measured = selectedDestination || editing
   const summary = describePdtpActivitySummary({
     responsible: responsibleName,
@@ -637,29 +757,19 @@ export function PdtpActivityCreator({
     if (selectedDestination && !destinationCanConfigure) return fail(`No tienes permiso para configurar ${selectedDestination.label}. Pídeselo a quien lo administra o elige otra forma.`)
     setAttempted(true)
     const invalid = [...Object.values(questionErrors), ...Object.values(scheduleErrors)].some(Boolean)
-      || Object.keys(accreditationErrors).length > 0
+      || (accreditationDirty && Object.keys(accreditationErrors).length > 0)
       || (measured && measurementDirty && Object.keys(measurementErrors).length > 0)
       || Boolean(evidenceKindsError)
+      || reminderInvalid
     if (invalid) {
       fail("Revisa los campos marcados.")
       setFocusRequest((request) => request + 1)
       return
     }
 
-    const executionConfig = selectedDestination
-      ? {
-          destinationConnectorKey: selectedDestination.key,
-          completionPolicy: draft.completionPolicy,
-          evidencePolicy: {
-            required: draft.evidenceRequired,
-            acceptedKinds: draft.acceptedEvidenceKinds.filter((kind) => acceptedEvidenceKinds.includes(kind)),
-          },
-          // El vínculo histórico ya no se elige aquí; se reenvía tal cual para no borrarlo al configurar.
-          accreditationBindingId: draft.legacyBindingId || null,
-        }
-      : null
+    const executionConfig = executionConfigOf(connectors, draft)
     // Al crear siempre se declara cómo se acredita y cómo se mide; al editar, sólo lo que cambió (ausente = se conserva).
-    const accreditationPayload = !selectedDestination || (editing && !accreditationChanged(savedAccreditation, accreditationInput))
+    const accreditationPayload = !selectedDestination || !accreditationDirty
       ? null
       : buildAccreditationInput(accreditationInput)
     const measurementPayload = editing ? (measurementDirty ? buildMeasurementInput(draft.measurement) : null) : buildMeasurementInput(draft.measurement)
@@ -667,32 +777,36 @@ export function PdtpActivityCreator({
     const triggerType = draft.scheduleMode === "triggered" ? draft.triggerType || "evento_operacional" : null
     const triggerDescription = draft.scheduleMode === "triggered" ? draft.triggerDescription.trim() || eventLabel || draft.triggerEventKey : null
     const evidenceRequirement = draft.evidenceRequirement || null
-    const savedTitle = (writingText ? draft.title.trim() : selectedCatalogActivity?.title) || `Actividad N°${initialActivity?.n ?? ""}`
+    const reminderRules = savedReminders(draft.reminderRules)
+    const savedTitle = (writingText ? draft.title.trim() : initialActivity?.title || selectedCatalogActivity?.title) || `Actividad N°${initialActivity?.n ?? ""}`
 
     op.run(async (): Promise<OperationResult> => {
       if (editing) {
-        // Sólo se reenvía lo que esta pantalla edita: el texto de la actividad y su guía viajan en `text` y sólo si se corrigieron.
-        const initialResponsibles = initialActivity!.responsibleSlugs
-        const keepsResponsibles = initialResponsibles.length > 0 && draft.responsibleSlug === initialResponsibles[0]
-        const responsibleSlugs = keepsResponsibles ? initialResponsibles : [draft.responsibleSlug]
+        // Sólo viaja lo que la persona cambió: lo ausente se conserva tal cual en el servidor.
         return updatePdtpActivityAction({
           activityId: initialActivity!.id,
-          responsibleSlugs,
-          responsibleDisplay: responsibleSlugs
-            .map((slug) => responsibleCatalog.find((option) => option.slug === slug)?.displayName ?? slug)
-            .join(", "),
-          audienceRoles,
-          scheduleMode: draft.scheduleMode,
-          recurrenceRule: draft.scheduleMode === "scheduled" ? recurrenceRule : null,
-          scheduleDefinition,
-          ...(executionConfig ? { executionConfig } : {}),
-          reminderRules: draft.reminderRules,
-          triggerType,
-          triggerDescription,
-          dueDays: draft.scheduleMode === "scheduled" || draft.dueUnit === "hour" ? null : draft.dueDays,
-          dueHours: draft.scheduleMode === "scheduled" || draft.dueUnit === "day" ? null : draft.dueHours,
-          evidenceRequirement,
-          notes: draft.notes,
+          ...(responsibleDirty
+            ? {
+                responsibleSlugs: [draft.responsibleSlug],
+                responsibleDisplay: responsibleCatalog.find((option) => option.slug === draft.responsibleSlug)?.displayName ?? draft.responsibleSlug,
+              }
+            : {}),
+          ...(changed((value) => value.audienceRoles) ? { audienceRoles } : {}),
+          ...(sendCalendar
+            ? {
+                scheduleMode: draft.scheduleMode,
+                recurrenceRule: draft.scheduleMode === "scheduled" ? recurrenceRule : null,
+                scheduleDefinition,
+                triggerType,
+                triggerDescription,
+                dueDays: draft.scheduleMode === "scheduled" || draft.dueUnit === "hour" ? null : draft.dueDays,
+                dueHours: draft.scheduleMode === "scheduled" || draft.dueUnit === "day" ? null : draft.dueHours,
+              }
+            : {}),
+          ...(configDirty && executionConfig ? { executionConfig } : {}),
+          ...(remindersDirty ? { reminderRules } : {}),
+          ...(changed((value) => value.evidenceRequirement) ? { evidenceRequirement } : {}),
+          ...(changed((value) => value.notes) ? { notes: draft.notes } : {}),
           ...(accreditationPayload ? { accreditation: accreditationPayload } : {}),
           ...(measurementPayload ? { measurement: measurementPayload } : {}),
           ...(textChanged
@@ -722,7 +836,7 @@ export function PdtpActivityCreator({
         recurrenceRule: draft.scheduleMode === "scheduled" ? recurrenceRule : null,
         scheduleDefinition,
         executionConfig,
-        reminderRules: draft.reminderRules,
+        reminderRules,
         triggerType,
         triggerDescription,
         evidenceRequirement,
@@ -737,11 +851,11 @@ export function PdtpActivityCreator({
       }
       setAttempted(false)
       setAccreditationNotices([])
-      setScheduleNotice(null)
+      setMeasurementNotice(null)
       // Si el diálogo que lo contiene se cierra, la persona sale de la vista: aviso. Si se queda, el botón confirma.
       if (onSaved) {
         const where = editing ? `quedó actualizada en el programa ${defaultYear}` : `quedó en el programa ${defaultYear}`
-        toast.success(`“${savedTitle}” ${where}.${summary ? ` ${summary}.` : ""}`)
+        toast.success(`“${savedTitle}” ${where}.`, summary ? { description: `${summary}.` } : undefined)
       }
       router.refresh()
       const createdId = result.data?.annualActivityId
@@ -763,6 +877,9 @@ export function PdtpActivityCreator({
     notes: draft.notes,
   }
 
+  const scheduleNotice = draft.autoDeadline && draft.measurement.mode === "coverage" && scheduleChoice === "deadline" && draft.oneTimeDate
+    ? peopleGoalNotice(draft.oneTimeDate)
+    : null
   const policies = selectedDestination?.supportedCompletionPolicies ?? []
   const scopeName = linkScope && accreditation.choice === "link_now" ? programWorksites.find((worksite) => worksite.id === linkScope)?.name : null
   const detailsSummary = [
@@ -857,9 +974,12 @@ export function PdtpActivityCreator({
             </div>
           ) : editing && initialActivity ? (
             <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3 text-sm">
-              <p className="font-semibold text-[var(--color-text)]">{selectedCatalogActivity?.title ?? `Actividad N°${initialActivity.n}`}</p>
+              <p className="font-semibold text-[var(--color-text)]">{initialActivity.title || selectedCatalogActivity?.title || `Actividad N°${initialActivity.n}`}</p>
               <p className="mt-1 text-[var(--color-text-muted)]">{initialActivity.activity}</p>
               <p className="mt-2 text-xs text-[var(--color-text-subtle)]"><span className="font-semibold">Guía:</span> {initialActivity.program}</p>
+              {newerText && (
+                <p className="mt-2 text-xs font-medium text-[var(--color-text)]">Hay un texto nuevo en el catálogo: elige «Usar el texto nuevo» en el menú de la actividad para corregirlo.</p>
+              )}
             </div>
           ) : (
             <div ref={pickerRef} data-invalid={activityError ? "true" : undefined}>
@@ -886,9 +1006,9 @@ export function PdtpActivityCreator({
             {responsibleCatalog.length > 0 ? (
               <Select value={draft.responsibleSlug} onValueChange={(value) => { if (value) patch("responsibleSlug", value) }}>
                 <SelectTrigger id="guided-responsible" aria-labelledby={whoId} aria-invalid={responsibleError ? true : undefined} aria-describedby={responsibleError ? `${idBase}-who-error` : undefined}>
-                  <SelectValue placeholder="Elige un responsable" />
+                  <SelectValue placeholder={(!responsibleDirty && savedName) || "Elige un responsable"} />
                 </SelectTrigger>
-                <SelectContent>{responsibleCatalog.map((option) => <SelectItem key={option.slug} value={option.slug}>{option.displayName}</SelectItem>)}</SelectContent>
+                <SelectContent>{responsibleOptions.map((option) => <SelectItem key={option.slug} value={option.slug} disabled={option.disabled}>{option.label}</SelectItem>)}</SelectContent>
               </Select>
             ) : (
               <Input id="guided-responsible" aria-labelledby={whoId} aria-describedby={responsibleError ? `${idBase}-who-error` : undefined} error={Boolean(responsibleError)} value={draft.responsibleSlug} onChange={(event) => patch("responsibleSlug", event.target.value)} placeholder="Rol o equipo responsable" />
@@ -906,8 +1026,7 @@ export function PdtpActivityCreator({
             connectors={connectors}
             programPeriodStart={defaultStartDate}
             programPeriodEnd={defaultEndDate}
-            errors={attempted ? scheduleErrors : {}}
-            notice={scheduleNotice}
+            errors={scheduleErrorsShown}
           />
         </QuestionBlock>
 
@@ -965,7 +1084,16 @@ export function PdtpActivityCreator({
               errors={measurementErrorsShown}
               repeats={draft.measurement.mode === "coverage" && scheduleChoice === "repeat"}
               onUseDeadline={() => chooseSchedule("deadline")}
+              unmeasured={draft.measurement.mode === "coverage" && draft.scheduleMode !== "scheduled" && draft.measurement.subjectSource !== FLOW_SUBJECT_SOURCE}
             />
+          )}
+          {/* Donde la persona acaba de elegir: el calendario está más arriba y ahí no lo vería. */}
+          {measurementNotice && <Callout tone="info" role="status" className="text-xs">{measurementNotice}</Callout>}
+          {scheduleNotice && (
+            <Callout tone="info" role="status" className="space-y-2 text-xs">
+              <p>{scheduleNotice}</p>
+              <Button type="button" variant="secondary" size="sm" onClick={() => document.getElementById("guided-one-time-date")?.focus()}>Cambiar la fecha</Button>
+            </Callout>
           )}
         </QuestionBlock>
       </FieldGroup>
@@ -981,7 +1109,7 @@ export function PdtpActivityCreator({
             onChange={patchSchedule}
             programPeriodStart={defaultStartDate}
             programPeriodEnd={defaultEndDate}
-            errors={attempted ? scheduleErrors : {}}
+            errors={scheduleErrorsShown}
           />
           {selectedDestination && (
             <AccreditationDetails value={accreditationValue} onChange={changeAccreditation} worksites={programWorksites} canLinkAllWorksites={canLinkAllWorksites} />
@@ -1005,20 +1133,22 @@ export function PdtpActivityCreator({
 
       <ActivityPreview summary={summary} missing={missing} explanations={explanations} changes={changes} />
 
-      {op.message && (
-        <Callout tone={op.messageTone === "success" ? "success" : "danger"} role={op.messageTone === "success" ? "status" : "alert"} className="text-sm">
-          <p>{op.message}</p>
-          {unmappedServerErrors.length > 0 && (
-            <ul className="mt-1 list-disc pl-4">
-              {unmappedServerErrors.map((message) => <li key={message}>{message}</li>)}
-            </ul>
-          )}
-        </Callout>
-      )}
-
-      <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--color-border)] pt-4">
-        {onCancel && <Button type="button" variant="secondary" onClick={onCancel}>Cancelar</Button>}
-        <Button type="submit" loading={op.pending} done={!onSaved && op.justSucceeded} disabled={!destinationCanConfigure}>Guardar actividad</Button>
+      {/* En el diálogo, el pie queda siempre a la vista: qué falló y «Guardar» no se buscan bajando. */}
+      <div className={cn("space-y-3 border-t border-[var(--color-border)] pt-4", hideHeader && "sticky bottom-0 z-10 -mx-6 -mb-6 bg-[var(--color-surface)] px-6 pb-4")}>
+        {op.message && (
+          <Callout tone={op.messageTone === "success" ? "success" : "danger"} role={op.messageTone === "success" ? "status" : "alert"} className="text-sm">
+            <p>{op.message}</p>
+            {unmappedServerErrors.length > 0 && (
+              <ul className="mt-1 list-disc pl-4">
+                {unmappedServerErrors.map((message) => <li key={message}>{message}</li>)}
+              </ul>
+            )}
+          </Callout>
+        )}
+        <div className="flex flex-wrap justify-end gap-2">
+          {onCancel && <Button type="button" variant="secondary" onClick={onCancel}>Cancelar</Button>}
+          <Button type="submit" loading={op.pending} done={!onSaved && op.justSucceeded} disabled={!destinationCanConfigure}>Guardar actividad</Button>
+        </div>
       </div>
     </form>
   )

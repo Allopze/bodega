@@ -29,7 +29,7 @@ import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Button } from "@/components/ui/button"
 import { PdtpBuilderTabs } from "./builder-tabs"
 import { resolvePdtpActivitiesReturnHref } from "../../pdtp-context"
-import { listCatalogActivities } from "@/lib/services/pdtp/catalog-activities"
+import { listCatalogActivities, loadAdoptedCatalogTitles } from "@/lib/services/pdtp/catalog-activities"
 import { listCreatorConnectors } from "@/lib/prevention/pdtp/creator-connectors"
 import { loadPdtpProgramLinkOverview } from "@/lib/services/pdtp/link-state"
 import { loadPdtpSubjectRosterBatch } from "@/lib/services/pdtp/subject-registry"
@@ -62,7 +62,7 @@ export default async function PdtpEditProgramPage({ params, searchParams }: Prop
   if (program.status !== "draft") redirect(`/prevencion/pdtp/${programId}`)
 
   const worksiteScope = resolveWorksiteScope(session)
-  const [sheets, activities, responsibleCatalog, catalogActivities, visibleWorksites, programWorksites, baseComparison, coverageReport, executorAssignments, executorRoleOptions, objectives, workerCapabilities] = await Promise.all([
+  const [sheets, activities, responsibleCatalog, catalogActivities, visibleWorksites, programWorksites, baseComparison, coverageReport, executorAssignments, executorRoleOptions, objectives, workerCapabilities, adoptedTitles] = await Promise.all([
     listPdtpProgramSheets(programId),
     listPdtpProgramActivities(programId),
     listPdtpResponsibleCatalog(),
@@ -86,6 +86,7 @@ export default async function PdtpEditProgramPage({ params, searchParams }: Prop
     listPdtpExecutorRoleOptions(),
     listPdtpObjectives(programId),
     listWorkerCapabilities(),
+    loadAdoptedCatalogTitles(programId),
   ])
   const activityIds = activities.map((activity) => activity.id)
   const [activityWorksiteExclusions, schedule, activityWorksiteParams, activityScheduleOverrides, activityExecutionConfigs, activityReminderRules] = await Promise.all([
@@ -206,6 +207,7 @@ export default async function PdtpEditProgramPage({ params, searchParams }: Prop
         userId={session.user.id}
         canDelete={can(session, "prevention:pdtp:program:manage")}
         canCreateCatalogActivity={can(session, "admin:pdtp_catalog")}
+        adoptedTitles={adoptedTitles}
         baseComparison={baseComparison}
         coverageIssues={coverageReport.groups.flatMap((group) => group.issues)}
         executorAssignments={executorAssignments}

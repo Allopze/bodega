@@ -355,8 +355,9 @@ describe("«¿Cómo se mide?»", () => {
     expect(measurementRegion().queryByRole("radio", { name: "Cerrar cada caso a tiempo" })).toBeNull()
 
     chooseEvent()
-    expect(measurementRegion().getByRole("radio", { name: "Cerrar cada caso a tiempo" })).toHaveAttribute("aria-checked", "true")
-    expect(measurementRegion().queryByRole("radio", { name: "Cumplir cada fecha" })).toBeNull()
+    // Una sola forma posible: se dice, no se elige.
+    expect(measurementRegion().getByText(/Se exige cerrar cada caso a tiempo/)).toBeInTheDocument()
+    expect(measurementRegion().queryByRole("radio")).toBeNull()
   })
 
   it("ya no fija meta ni unidad a mano: cantidad planificada se envía sin meta", async () => {
@@ -461,7 +462,7 @@ describe("vista previa", () => {
     chooseDestination("Capacitación")
     fireEvent.click(measurementRegion().getByRole("radio", { name: "Llegar a un % de personas" }))
     expect(screen.getByText(/Quedará «Pendiente de vinculación» hasta que se elija un curso/)).toBeInTheDocument()
-    expect(screen.getByText(/En cada faena, se contará una vez a cada trabajador de la dotación que complete el curso que se elija durante el ciclo\. La meta es el 100 % del grupo\./)).toBeInTheDocument()
+    expect(screen.getByText(/En cada faena, se contará una vez a cada trabajador de la dotación que complete el curso que se elija dentro del año del programa\. La meta es el 100 % del grupo\./)).toBeInTheDocument()
     expect(screen.getByText(/Cada mes: 12 veces en el programa/)).toBeInTheDocument()
     expect(screen.getByText("Falta elegir el curso; puedes hacerlo después.")).toBeInTheDocument()
   })
@@ -512,7 +513,7 @@ describe("borrador local", () => {
       instrumentId: "binding-viejo",
     }))
     renderCreator({ programId: "program-2027" })
-    await waitFor(() => expect(measurementRegion().getByRole("radio", { name: "Cerrar cada caso a tiempo" })).toHaveAttribute("aria-checked", "true"))
+    await waitFor(() => expect(measurementRegion().getByText(/Se exige cerrar cada caso a tiempo/)).toBeInTheDocument())
     // Su calendario cuenta como ya contestado.
     expect(screen.getByRole("radio", { name: "Cuando ocurra algo" })).toHaveAttribute("aria-checked", "true")
     expect(accreditationRegion().getByRole("radio", { name: "Todavía no, lo elijo después" })).toHaveAttribute("aria-checked", "true")
@@ -568,7 +569,7 @@ describe("al guardar", () => {
     chooseCatalogActivity()
     save()
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ activityId: "annual-1", title: "Verificar controles preventivos" }))
-    expect(mockToastSuccess).toHaveBeenCalledWith("“Verificar controles preventivos” quedó en el programa 2027. Responde Equipo de Prevención · Cada mes: 12 veces en el programa.")
+    expect(mockToastSuccess).toHaveBeenCalledWith("“Verificar controles preventivos” quedó en el programa 2027.", { description: "Responde Equipo de Prevención · Cada mes: 12 veces en el programa." })
   })
 
   it("muestra el error del servidor sin perder lo escrito", async () => {
@@ -607,7 +608,7 @@ describe("errores accesibles: control marcado, mensaje enlazado y foco en el pri
     chooseSchedule("Cuando se necesite")
     fireEvent.change(document.getElementById("guided-on-demand-due")!, { target: { value: "" } })
     save()
-    expect(screen.getByText("Escribe un plazo de 1 o más.")).toBeInTheDocument()
+    expect(screen.getByText("Escribe un plazo entero del 1 al 3650.")).toBeInTheDocument()
     expect(document.activeElement).toBe(document.getElementById("guided-on-demand-due"))
 
     chooseSchedule("Se repite")
@@ -615,7 +616,7 @@ describe("errores accesibles: control marcado, mensaje enlazado y foco en el pri
     fireEvent.click(screen.getByRole("option", { name: "Otro intervalo" }))
     fireEvent.change(document.getElementById("guided-every")!, { target: { value: "" } })
     save()
-    expect(screen.getByText("Escribe un número de 1 o más.")).toBeInTheDocument()
+    expect(screen.getByText("Escribe un número entero del 1 al 366.")).toBeInTheDocument()
     expect(mockSave).not.toHaveBeenCalled()
   })
 
@@ -893,11 +894,10 @@ describe("edición: carga lo guardado y no lo pisa", () => {
     expect(payload).not.toHaveProperty("targetValue")
     expect(payload).not.toHaveProperty("targetUnit")
     expect(payload.activityId).toBe("act-9")
-    // El vínculo histórico de la configuración no se borra al configurar.
-    expect(payload.executionConfig.accreditationBindingId).toBe("binding-historico")
-    // Los dos responsables guardados se conservan.
-    expect(payload.responsibleSlugs).toEqual(["prevencionista", "jefatura"])
-    expect(payload.responsibleDisplay).toBe("Equipo de Prevención, Jefatura de terreno")
+    // El vínculo histórico y los dos responsables guardados se conservan porque no viajan.
+    expect(payload).not.toHaveProperty("executionConfig")
+    expect(payload).not.toHaveProperty("responsibleSlugs")
+    expect(payload).not.toHaveProperty("responsibleDisplay")
     expect(screen.queryByText("Qué cambiará al guardar")).toBeNull()
   })
 
@@ -1019,7 +1019,7 @@ describe("edición: carga lo guardado y no lo pisa", () => {
     renderEdit(COVERAGE_ACTIVITY, { onSaved })
     save()
     await waitFor(() => expect(onSaved).toHaveBeenCalled())
-    expect(mockToastSuccess).toHaveBeenCalledWith(expect.stringContaining("“Verificar controles preventivos” quedó actualizada en el programa"))
+    expect(mockToastSuccess).toHaveBeenCalledWith(expect.stringContaining("“Verificar controles preventivos” quedó actualizada en el programa"), expect.anything())
   })
 })
 
@@ -1187,5 +1187,290 @@ describe("edición: corregir el texto", () => {
       executionGuidance: "Guía propia",
     })
     expect(screen.getByLabelText(/^Título/)).toHaveValue("Verificar controles críticos")
+  })
+})
+
+/* ── Revisión independiente (2026-12-21) ───────────────────────────────── */
+
+const DRAFT_KEY = "pdtp-builder:program-2027:activity-draft:annual_add"
+const YEAR_2027 = { programYear: 2027, programPeriodStart: "2027-01-01", programPeriodEnd: "2027-12-31" }
+const PEOPLE_GOAL = "Llegar a un % de personas"
+const sentUpdate = async () => {
+  await waitFor(() => expect(mockUpdate).toHaveBeenCalled())
+  return mockUpdate.mock.calls[0]![0]
+}
+const setDeactivated: Partial<PdtpActivityCreatorInitialValue> = { responsibleSlugs: ["ex_jefe"], responsibleDisplay: "Ana Soto" }
+
+describe("M1 · una meta de personas necesita calendario", () => {
+  it("al crear sin fechas no se ofrece, y la única forma se dice en una frase", () => {
+    renderAnswered()
+    chooseSchedule("Cuando se necesite")
+    expect(measurementRegion().queryByRole("radio")).toBeNull()
+    expect(measurementRegion().getByText(/Se exige cerrar cada caso a tiempo/)).toBeInTheDocument()
+  })
+
+  it("si ya estaba elegida y el calendario deja de tener fechas, pasa a casos a tiempo y lo avisa", async () => {
+    renderAnswered(YEAR_2027)
+    chooseCatalogActivity()
+    fireEvent.click(measurementRegion().getByRole("radio", { name: PEOPLE_GOAL }))
+    chooseSchedule("Cuando se necesite")
+    expect(screen.getByText(/sin fechas en el calendario, una meta de personas no se mide/)).toBeInTheDocument()
+    save()
+    await waitFor(() => expect(mockSave).toHaveBeenCalled())
+    expect(mockSave.mock.calls[0]![0].measurement.indicatorMode).toBe("closed_on_time")
+  })
+
+  it("al editar una que ya la tenía la conserva, avisa que así no se mide y ofrece la fecha límite", async () => {
+    renderEdit({ ...COVERAGE_ACTIVITY, scheduleMode: "on_demand", recurrenceRule: null, scheduleDefinition: { version: 1, kind: "on_demand", dueValue: 5, dueUnit: "day" }, dueDays: 5 })
+    expect(measurementRegion().getByRole("radio", { name: PEOPLE_GOAL })).toHaveAttribute("aria-checked", "true")
+    expect(screen.getByText(/Así no se mide/)).toBeInTheDocument()
+    save()
+    expect(await sentUpdate()).not.toHaveProperty("measurement")
+    fireEvent.click(screen.getByRole("button", { name: "Usar una sola fecha límite" }))
+    expect(screen.getByRole("radio", { name: "Una fecha límite" })).toHaveAttribute("aria-checked", "true")
+    expect(screen.queryByText(/Así no se mide/)).toBeNull()
+  })
+})
+
+describe("A1 · abrir y guardar sin tocar nada no cambia nada", () => {
+  it("sólo viaja la actividad", async () => {
+    renderEdit(COVERAGE_ACTIVITY, { canCreateCatalogActivity: true, ...YEAR_2027 })
+    save()
+    expect(await sentUpdate()).toEqual({ activityId: "act-9" })
+  })
+
+  it("cambiar sólo las notas envía sólo las notas", async () => {
+    renderEdit()
+    fireEvent.change(document.getElementById("guided-notes")!, { target: { value: "Revisar en marzo" } })
+    save()
+    expect(await sentUpdate()).toEqual({ activityId: "act-9", notes: "Revisar en marzo" })
+  })
+
+  it("cambiar el respaldo envía la configuración con el vínculo histórico intacto", async () => {
+    renderEdit()
+    fireEvent.click(screen.getByLabelText("Se requiere respaldo para acreditar"))
+    save()
+    const payload = await sentUpdate()
+    expect(payload.executionConfig).toMatchObject({ accreditationBindingId: "binding-historico", evidencePolicy: { required: false } })
+    expect(payload).not.toHaveProperty("scheduleDefinition")
+    expect(payload).not.toHaveProperty("recurrenceRule")
+  })
+
+  it("cambiar el calendario envía el calendario completo", async () => {
+    renderEdit()
+    chooseSchedule("Cuando se necesite")
+    save()
+    const payload = await sentUpdate()
+    expect(payload).toMatchObject({ scheduleMode: "on_demand", recurrenceRule: null, scheduleDefinition: { kind: "on_demand" }, dueDays: 5, dueHours: null })
+  })
+})
+
+describe("M3 · B3 · el texto que se corrige", () => {
+  it("parte del título de la revisión adoptada, no del catálogo", () => {
+    renderEdit({ ...COVERAGE_ACTIVITY, title: "Título adoptado", catalogRevision: 1 }, { canCreateCatalogActivity: true })
+    expect(screen.getByLabelText(/^Título/)).toHaveValue("Título adoptado")
+  })
+
+  it("con un texto nuevo en el catálogo queda en sólo lectura y dice cómo seguir", () => {
+    renderEdit({ ...COVERAGE_ACTIVITY, title: "Título adoptado", catalogRevision: 1 }, {
+      canCreateCatalogActivity: true,
+      catalogActivities: [{ ...CATALOG[0]!, currentRevision: 2 }],
+    })
+    expect(screen.queryByLabelText(/^Título/)).toBeNull()
+    expect(screen.getByText("Título adoptado")).toBeInTheDocument()
+    expect(screen.getByText("Hay un texto nuevo en el catálogo: elige «Usar el texto nuevo» en el menú de la actividad para corregirlo.")).toBeInTheDocument()
+  })
+
+  it("una actividad retirada del catálogo no ofrece corregir el texto", () => {
+    renderEdit(COVERAGE_ACTIVITY, { canCreateCatalogActivity: true, catalogActivities: [{ ...CATALOG[0]!, status: "retired" }] })
+    expect(screen.queryByLabelText(/^Título/)).toBeNull()
+  })
+})
+
+describe("M4 · calendario sin destino", () => {
+  const SIN_DESTINO: PdtpActivityCreatorInitialValue = { ...COVERAGE_ACTIVITY, executionConfig: null, measurement: { indicatorMode: "planned_vs_completed" } }
+
+  it("si va a enviar calendario, pide cómo sabremos que se cumplió junto al campo", async () => {
+    renderEdit(SIN_DESTINO)
+    chooseSchedule("Cuando se necesite")
+    await settle()
+    save()
+    expect(await screen.findByText("Elige cómo sabremos que se cumplió.")).toBeInTheDocument()
+    expect(describingError(document.getElementById("guided-destination")!)).toHaveTextContent("Elige cómo sabremos que se cumplió.")
+    expect(mockUpdate).not.toHaveBeenCalled()
+  })
+
+  it("sin tocar calendario ni destino se puede guardar", async () => {
+    renderEdit(SIN_DESTINO)
+    save()
+    expect(await sentUpdate()).toEqual({ activityId: "act-9" })
+  })
+})
+
+describe("M5 · responsable", () => {
+  it("uno desactivado se muestra con su nombre, no se reenvía y no se puede volver a elegir", async () => {
+    renderEdit({ ...COVERAGE_ACTIVITY, ...setDeactivated })
+    const trigger = document.getElementById("guided-responsible")!
+    expect(trigger).toHaveTextContent("Ana Soto (ya no está activo)")
+    expect(screen.getByText(/Responde Ana Soto/)).toBeInTheDocument()
+    fireEvent.click(trigger)
+    expect(screen.getByRole("option", { name: "Ana Soto (ya no está activo)" })).toHaveAttribute("data-disabled")
+    fireEvent.click(screen.getByRole("option", { name: "Jefatura de terreno" }))
+    save()
+    expect(await sentUpdate()).toEqual({ activityId: "act-9", responsibleSlugs: ["jefatura"], responsibleDisplay: "Jefatura de terreno" })
+  })
+
+  it("sin cambiarlo no viaja", async () => {
+    renderEdit({ ...COVERAGE_ACTIVITY, ...setDeactivated })
+    save()
+    expect(await sentUpdate()).toEqual({ activityId: "act-9" })
+  })
+})
+
+describe("M6 · M7 · el calendario que no se puede guardar", () => {
+  function stored(change: Record<string, unknown>) {
+    window.localStorage.setItem(DRAFT_KEY, JSON.stringify({
+      sourceKind: "catalog", catalogActivityId: "catalog-test", responsibleSlug: "jefatura", destinationConnectorKey: "inspections",
+      scheduleTouched: true, scheduleMode: "scheduled", scheduleKind: "recurring", startDate: "2027-01-01", endDate: "2027-12-31",
+      recurrenceEvery: 1, recurrenceUnit: "month", dayOfMonth: 1, plannedQuantity: 1, ...change,
+    }))
+    renderCreator(YEAR_2027)
+  }
+  async function refused(message: string, id: string) {
+    await settle()
+    save()
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    const control = document.getElementById(id)!
+    expect(describingError(control)).toHaveTextContent(message)
+    expect(mockSave).not.toHaveBeenCalled()
+    return control
+  }
+
+  it("una repetición sin ninguna fecha no se guarda", async () => {
+    stored({ recurrenceUnit: "week", weekdays: [1], startDate: "2027-01-05", endDate: "2027-01-08" })
+    await settle()
+    save()
+    expect(await screen.findByText("Con esos días y fechas no cae ninguna vez. Cambia los días o el período.")).toBeInTheDocument()
+    expect(mockSave).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [{ dayOfMonth: 40 }, "Escribe un día del 1 al 31.", "guided-day-of-month"],
+    [{ plannedQuantity: 0.1 }, "Escribe una cantidad entre 0,25 y 100000.", "guided-quantity"],
+    [{ recurrenceEvery: 500 }, "Escribe un número entero del 1 al 366.", "guided-every"],
+    [{ scheduleMode: "on_demand", dueUnit: "day", dueDays: 4000 }, "Escribe un plazo entero del 1 al 3650.", "guided-on-demand-due"],
+    [{ scheduleMode: "on_demand", dueUnit: "hour", dueHours: 1.5 }, "Escribe un plazo entero del 1 al 8760.", "guided-on-demand-due"],
+  ])("fuera de los límites del servidor (%o) lo dice junto al campo", async (change, message, id) => {
+    stored(change)
+    const control = await refused(message, id)
+    expect(control).toHaveFocus()
+  })
+
+  it("cada 100 meses sí se guarda, sin pasarse del límite de la regla antigua", async () => {
+    stored({ recurrenceEvery: 100 })
+    save()
+    await waitFor(() => expect(mockSave).toHaveBeenCalled())
+    expect(mockSave.mock.calls[0]![0].recurrenceRule.interval).toBe(52)
+  })
+
+  it("un error del servidor sobre el día del mes abre «Ajustar detalles»", async () => {
+    mockSave.mockResolvedValueOnce({ ok: false, message: "Revisa los campos marcados.", fieldErrors: { dayOfMonth: ["Día fuera de rango."] } })
+    stored({})
+    await settle()
+    save()
+    expect(await screen.findByText("Día fuera de rango.")).toBeInTheDocument()
+    expect(detailsBlock()).toHaveAttribute("open")
+    expect(document.getElementById("guided-day-of-month")).toHaveFocus()
+  })
+})
+
+describe("B1 · la fecha que puso el sistema", () => {
+  function proposeDeadline() {
+    const view = renderCreator(YEAR_2027)
+    chooseDestination("Capacitación")
+    fireEvent.click(measurementRegion().getByRole("radio", { name: PEOPLE_GOAL }))
+    return view
+  }
+
+  it("se recuerda en el borrador y al reabrir sigue avisada", async () => {
+    proposeDeadline().unmount()
+    renderCreator(YEAR_2027)
+    expect(await screen.findByText(/Pusimos una fecha límite: 31-12-2027\..*al cierre de ese mes/)).toBeInTheDocument()
+  })
+
+  it("si vuelve a otra forma sin haberla tocado, la pregunta 3 queda sin contestar", () => {
+    proposeDeadline()
+    fireEvent.click(measurementRegion().getByRole("radio", { name: "Cumplir cada fecha" }))
+    expect(screen.queryByText(/Pusimos una fecha límite/)).toBeNull()
+    expect(screen.getByRole("radio", { name: "Una fecha límite" })).toHaveAttribute("aria-checked", "false")
+  })
+
+  it("si la persona la confirmó eligiendo, ya es suya", () => {
+    proposeDeadline()
+    chooseSchedule("Se repite")
+    chooseSchedule("Una fecha límite")
+    fireEvent.click(measurementRegion().getByRole("radio", { name: "Cumplir cada fecha" }))
+    expect(screen.getByRole("radio", { name: "Una fecha límite" })).toHaveAttribute("aria-checked", "true")
+  })
+})
+
+describe("B2 · descripción del evento", () => {
+  const triggered = (triggerDescription: string): PdtpActivityCreatorInitialValue => ({
+    ...COVERAGE_ACTIVITY, scheduleMode: "triggered", recurrenceRule: null, triggerType: "evento_operacional", triggerDescription, dueDays: 5,
+    measurement: { indicatorMode: "closed_on_time" },
+    scheduleDefinition: { version: 1, kind: "event", triggerConnectorKey: "worker", triggerEventKey: "worker_created", dueValue: 5, dueUnit: "day" },
+  })
+  const INCIDENT = listCreatorConnectors().find((item) => item.key === "incidents")!.supportedEvents[0]!.label
+  function changeEvent() {
+    fireEvent.click(document.getElementById("guided-trigger-event")!)
+    fireEvent.click(screen.getByRole("option", { name: INCIDENT }))
+  }
+
+  it("la que venía del nombre del evento anterior se reemplaza", async () => {
+    renderEdit(triggered(WORKER_EVENT))
+    changeEvent()
+    save()
+    expect((await sentUpdate()).triggerDescription).toBe(INCIDENT)
+  })
+
+  it("una escrita a mano se conserva", async () => {
+    renderEdit(triggered("Cuando llega un conductor de reemplazo"))
+    changeEvent()
+    save()
+    expect((await sentUpdate()).triggerDescription).toBe("Cuando llega un conductor de reemplazo")
+  })
+})
+
+describe("B5 · cambiar de programa en Administración", () => {
+  it("una fecha límite elegida que cae fuera del programa nuevo queda vacía", () => {
+    renderCreator({
+      mode: "admin_create_and_add", programId: undefined,
+      programs: [{ id: "p-27", title: "PDTP 2027", year: 2027, version: 1 }, { id: "p-28", title: "PDTP 2028", year: 2028, version: 1 }],
+    })
+    chooseSchedule("Una fecha límite")
+    expect(screen.getByText(/Hasta el 31-12-2027/)).toBeInTheDocument()
+    fireEvent.click(document.getElementById("pdtp-creator-program")!)
+    fireEvent.click(screen.getByRole("option", { name: "PDTP 2028 · 2028 · v1" }))
+    expect(screen.queryByText(/Hasta el/)).toBeNull()
+    expect(screen.getByRole("radio", { name: "Una fecha límite" })).toHaveAttribute("aria-checked", "true")
+  })
+})
+
+describe("B6 · un recordatorio sin número", () => {
+  it("pide el número y no se guarda como «el mismo día»", async () => {
+    renderAnswered()
+    chooseCatalogActivity()
+    const amount = screen.getByLabelText("Cuánto antes o después, recordatorio 1")
+    fireEvent.change(amount, { target: { value: "" } })
+    await settle()
+    save()
+    expect(await screen.findByText("Escribe cuánto antes o después.")).toBeInTheDocument()
+    expect(amount).toHaveAttribute("aria-invalid", "true")
+    expect(amount).toHaveFocus()
+    expect(mockSave).not.toHaveBeenCalled()
+    fireEvent.change(amount, { target: { value: "2" } })
+    save()
+    await waitFor(() => expect(mockSave).toHaveBeenCalled())
+    expect(mockSave.mock.calls[0]![0].reminderRules).toEqual([{ offsetValue: -2, offsetUnit: "day" }])
   })
 })

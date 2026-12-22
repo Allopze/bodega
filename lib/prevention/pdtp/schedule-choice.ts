@@ -53,11 +53,16 @@ export function scheduleForPeopleGoal(
     const deadline = state.oneTimeDate || periodEnd
     return {
       patch: { ...scheduleChoicePatch("deadline"), oneTimeDate: deadline },
-      notice: `Pusimos una fecha límite: ${formatDate(deadline)}. La meta se revisa una sola vez, en esa fecha; puedes adelantarla.`,
+      notice: peopleGoalNotice(deadline),
       repeats: false,
     }
   }
   return { patch: null, notice: null, repeats: choice === "repeat" }
+}
+
+/** Lo que se dice mientras la fecha límite sea la que puso el formulario. El cálculo cuenta hasta el fin de ese mes. */
+export function peopleGoalNotice(deadline: string): string {
+  return `Pusimos una fecha límite: ${formatDate(deadline)}. La meta se revisa una sola vez, al cierre de ese mes; puedes adelantarla.`
 }
 
 /** El aviso de una meta de personas que se repite. Sin meta escrita todavía, habla de «la meta». */

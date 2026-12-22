@@ -242,17 +242,17 @@ export function anioEnChile(): number {
 }
 
 /**
- * Set the "Responsable principal" field of the PDTP guided activity form
- * (`guided-activity-form.tsx`). It renders a plain text Input while
- * `pdtpResponsibleCatalog` is empty, but becomes a Select once any row
- * exists there — which other PDTP e2e specs populate as a side effect
- * (e.g. applying an Excel import writes to that shared catalog table), so
- * which one renders depends on suite-wide execution order, not on this
- * test alone. When it's a Select, the specific option doesn't matter to
- * these tests, so just pick the first one.
+ * Contesta «¿Quién responde?» del creador de actividades del PDTP
+ * (`pdtp-activity-creator.tsx`). Es un campo de texto mientras
+ * `pdtpResponsibleCatalog` está vacío y un Select en cuanto tiene una fila, que
+ * otros specs del PDTP escriben como efecto secundario: cuál aparece depende del
+ * orden de la suite. En el Select la opción no importa para quien lo usa.
+ *
+ * Se ubica por id: por rótulo, «¿Quién responde?» nombra también al grupo de la
+ * pregunta.
  */
 export async function setPdtpResponsable(page: Page, name = "Prevencionista E2E") {
-  const field = page.getByLabel("Responsable principal")
+  const field = page.locator("#guided-responsible")
   const tagName = await field.evaluate((el) => el.tagName)
   if (tagName === "INPUT") {
     await field.fill(name)

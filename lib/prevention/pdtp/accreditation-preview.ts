@@ -400,8 +400,9 @@ export const DEFAULT_TARGET_PERCENT = "100"
 export function measurementModesFor(scheduleMode: PdtpScheduleModeKey, saved?: string | null): PdtpMeasurementMode[] {
   const base: PdtpMeasurementMode[] = scheduleMode === "scheduled"
     ? ["planned_vs_completed", "coverage"]
-    : ["closed_on_time", "coverage"]
-  if (saved && isMeasurementMode(saved) && !base.includes(saved)) base.splice(base.length - 1, 0, saved)
+    // Sin fechas en el calendario no hay mes en que exigir una meta de personas: sólo se muestra si ya estaba guardada.
+    : ["closed_on_time"]
+  if (saved && isMeasurementMode(saved) && !base.includes(saved)) base.splice(scheduleMode === "scheduled" ? base.length - 1 : base.length, 0, saved)
   return base
 }
 
@@ -410,8 +411,13 @@ export function defaultMeasurementMode(scheduleMode: PdtpScheduleModeKey): PdtpM
 }
 
 /** Al cambiar el calendario, una forma de medir que ya no corresponde pasa a la propia del calendario nuevo. */
-export function reconcileMeasurementForSchedule(draft: MeasurementDraft, scheduleMode: PdtpScheduleModeKey): MeasurementDraft {
-  if (draft.mode === "legacy" || draft.mode === "coverage") return draft
+export function reconcileMeasurementForSchedule(
+  draft: MeasurementDraft,
+  scheduleMode: PdtpScheduleModeKey,
+  /** La actividad ya tenía guardada una meta de personas: se conserva y el formulario lo advierte. */
+  keepCoverage = false,
+): MeasurementDraft {
+  if (draft.mode === "legacy" || (draft.mode === "coverage" && keepCoverage)) return draft
   const allowed = measurementModesFor(scheduleMode)
   return allowed.includes(draft.mode) ? draft : { ...draft, mode: defaultMeasurementMode(scheduleMode) }
 }
@@ -654,7 +660,7 @@ function measurementSentence(input: AccreditationPreviewInput): string {
       const target = parseTargetPercent(measurement.targetPercent)
       const nominal = isNominalSubjectSource(measurement.subjectSource)
       const lead = measurement.countDistinct && nominal
-        ? `${prefix}, se contará una vez a cada ${populationPhrase(measurement.subjectSource, input.capabilityNames ?? [])} que ${completionPhrase(input)} durante el ciclo.`
+        ? `${prefix}, se contará una vez a cada ${populationPhrase(measurement.subjectSource, input.capabilityNames ?? [])} que ${completionPhrase(input)} dentro del año del programa.`
         : `${prefix}, se suman las ejecuciones registradas y se comparan con el total del grupo; una misma persona puede contar más de una vez.`
       if (target === null) return lead
       if (input.population !== null && input.population > 0) {

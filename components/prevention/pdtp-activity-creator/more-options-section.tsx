@@ -33,6 +33,8 @@ export type MoreOptionsErrors = {
   evidenceRequirement?: string
   audienceRoles?: string
   notes?: string
+  /** Un mensaje por recordatorio, en el mismo orden. */
+  reminders?: Array<string | undefined>
 }
 
 export type MoreOptionsValue = {
@@ -45,7 +47,8 @@ export type MoreOptionsValue = {
   notes: string
 }
 
-function reminderWords({ offsetValue, offsetUnit }: ReminderDraft): string {
+function reminderWords({ offsetValue, offsetUnit, pending }: ReminderDraft): string {
+  if (offsetValue === 0 && pending) return "un aviso sin número"
   if (offsetValue === 0) return "avisa el mismo día"
   const amount = Math.abs(offsetValue)
   return `avisa ${amount} ${pluralize(amount, offsetUnit === "day" ? "día" : "hora")} ${offsetValue < 0 ? "antes" : "después"}`
@@ -79,15 +82,17 @@ function ReminderRow({
   rule,
   onChange,
   onRemove,
+  error,
 }: {
   index: number
+  error?: string
   rule: ReminderDraft
   onChange: (patch: Partial<ReminderDraft>) => void
   onRemove: () => void
 }) {
-  // Con 0 el signo no dice nada: se recuerda lo elegido para no esconder el campo mientras se reescribe.
-  const [zeroWhen, setZeroWhen] = React.useState<When>("same")
-  const when: When = rule.offsetValue < 0 ? "before" : rule.offsetValue > 0 ? "after" : zeroWhen
+  const errorId = React.useId()
+  // Con 0 el signo no dice nada: `pending` recuerda lo elegido mientras falta el número.
+  const when: When = rule.offsetValue < 0 ? "before" : rule.offsetValue > 0 ? "after" : rule.pending ?? "same"
   const amount = Math.abs(rule.offsetValue)
   const signed = (magnitude: number, direction: When) => (direction === "before" && magnitude !== 0 ? -magnitude : direction === "after" ? magnitude : 0)
   const n = index + 1
@@ -104,10 +109,12 @@ function ReminderRow({
             min="1"
             max="8760"
             className="w-20"
+            error={Boolean(error)}
+            aria-describedby={error ? errorId : undefined}
             value={amount === 0 ? "" : amount}
             onChange={(event) => {
-              setZeroWhen(when)
-              onChange({ offsetValue: signed(event.target.value === "" ? 0 : Math.abs(Number(event.target.value)), when) })
+              const next = event.target.value === "" ? 0 : Math.abs(Number(event.target.value))
+              onChange({ offsetValue: signed(next, when), pending: next === 0 ? when : undefined })
             }}
           />
           <div className="w-28">
@@ -126,8 +133,7 @@ function ReminderRow({
           value={when}
           onValueChange={(next) => {
             const direction = next as When
-            setZeroWhen(direction)
-            onChange({ offsetValue: signed(amount || 1, direction) })
+            onChange({ offsetValue: signed(amount || 1, direction), pending: undefined })
           }}
         >
           <SelectTrigger aria-label={`Momento del recordatorio ${n}`}><SelectValue /></SelectTrigger>
@@ -141,6 +147,7 @@ function ReminderRow({
       <Button type="button" variant="ghost" size="sm" className="pointer-coarse:min-h-11" onClick={onRemove} aria-label={`Quitar recordatorio ${n}`}>
         Quitar
       </Button>
+      {error && <p id={errorId} data-field-error="" role="alert" className="w-full text-xs text-[var(--color-danger)]">{error}</p>}
     </div>
   )
 }
@@ -248,6 +255,7 @@ export function MoreOptionsSection({
                   key={keys[index]}
                   index={index}
                   rule={rule}
+                  error={errors.reminders?.[index]}
                   onChange={(patch) => updateReminder(index, patch)}
                   onRemove={() => {
                     setKeys(keys.filter((_, keyIndex) => keyIndex !== index))

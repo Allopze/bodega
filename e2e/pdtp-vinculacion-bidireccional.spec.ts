@@ -40,30 +40,32 @@ async function elegirEnSelect(page: Page, nombre: string | RegExp, opcion: strin
   await page.getByRole("option", { name: opcion }).click()
 }
 
-/** Completa la parte común del creador: actividad nueva de Capacitación. */
-async function actividadNuevaDeCapacitacion(page: Page, input: { code: string; title: string; description: string }) {
-  await page.goto(EDITOR)
-  await page.getByRole("button", { name: "Crear nueva" }).click()
-  // Los rótulos llevan la marca de obligatorio y «Título»/«Descripción» se
-  // repiten en otras secciones: se ubican por el id estable de su campo.
-  await page.locator("#pdtp-creator-code").fill(input.code)
-  await page.locator("#pdtp-creator-title").fill(input.title)
-  await page.locator("#pdtp-creator-description").fill(input.description)
-  await page.locator("#pdtp-creator-guidance").fill("Curso teórico-práctico con evaluación al cierre.")
+/** Abre «Agregar actividad» y contesta la parte común: actividad nueva que se comprueba con una capacitación. */
+async function actividadNuevaDeCapacitacion(page: Page, input: { title: string; description: string; code?: string }) {
+  await page.goto(`${EDITOR}?agregar=1`)
+  const creador = page.getByRole("dialog", { name: "Agregar actividad" })
+  await creador.getByRole("button", { name: "Escribir una nueva" }).click()
+  // Los rótulos llevan la marca de obligatorio: se ubican por el id estable.
+  await creador.locator("#pdtp-creator-title").fill(input.title)
+  await creador.locator("#pdtp-creator-description").fill(input.description)
   await setPdtpResponsable(page)
-  await elegirEnSelect(page, "Submódulo", "Capacitación")
-  const acredita = page.getByRole("region", { name: "¿Cómo se acredita?" })
+  await elegirEnSelect(page, /¿Cómo sabremos que se cumplió\?/, "Con una capacitación")
+  // La guía y el código son opcionales y van plegados.
+  await creador.getByText("Ajustar detalles").click()
+  await creador.locator("#pdtp-creator-guidance").fill("Curso teórico-práctico con evaluación al cierre.")
+  if (input.code) await creador.locator("#pdtp-creator-code").fill(input.code)
+  const acredita = creador.getByRole("region", { name: "¿Ya existe el curso?" })
   await expect(acredita).toBeVisible()
-  return acredita
+  return { creador, acredita }
 }
 
 /** Mide por cobertura de personas: quienes conducen, meta 90 %. */
 async function medirConductoresAl90(page: Page) {
-  const mide = page.getByRole("region", { name: "¿Cómo se mide?" })
-  await mide.getByRole("radio", { name: /Cobertura de personas/ }).click()
-  await elegirEnSelect(page, "Grupo de personas", "Personas con capacidades")
-  await mide.getByRole("button", { name: "Conduce vehículos" }).click()
-  await page.getByLabel("Meta de cobertura (%)").fill("90")
+  const exige = page.getByRole("region", { name: "¿Qué se exige?" })
+  await exige.getByRole("radio", { name: /Llegar a un % de personas/ }).click()
+  await elegirEnSelect(page, /¿Qué personas\?/, "Personas con capacidades")
+  await exige.getByRole("button", { name: "Conduce vehículos" }).click()
+  await exige.locator("#creator-target").fill("90")
 }
 
 async function crearCurso(page: Page, nombre: string) {
@@ -101,15 +103,16 @@ test.describe("PDTP — vinculación bidireccional con Capacitación", () => {
 
   test("actividad primero: queda pendiente y se vincula después desde el curso", async ({ page }) => {
     const titulo = `Capacitar conductores ${RUN}`
-    const acredita = await actividadNuevaDeCapacitacion(page, {
-      code: `PDT-CAP-MANEJO-${RUN}`,
+    // Sin código: el servidor lo genera desde el título.
+    const { creador, acredita } = await actividadNuevaDeCapacitacion(page, {
       title: titulo,
       description: "Capacitar al 90 % de los conductores en manejo defensivo",
     })
-    // En un submódulo con instrumentos, «Vincular más adelante» viene elegido.
-    await expect(acredita.getByRole("radio", { name: /Vincular más adelante/ })).toHaveAttribute("aria-checked", "true")
+    // Con un curso que elegir, «Todavía no, lo elijo después» viene marcado.
+    await expect(acredita.getByRole("radio", { name: /Todavía no, lo elijo después/ })).toHaveAttribute("aria-checked", "true")
     await medirConductoresAl90(page)
-    await page.getByRole("button", { name: "Guardar actividad" }).click()
+    await creador.getByRole("button", { name: "Guardar actividad" }).click()
+    await expect(creador).toBeHidden({ timeout: 20_000 })
 
     // La actividad aparece en el editor con su aviso, sin bloquear nada.
     const filaEditor = page.getByRole("row").filter({ hasText: titulo })
@@ -153,19 +156,21 @@ test.describe("PDTP — vinculación bidireccional con Capacitación", () => {
     await page.keyboard.press("Escape")
 
     const titulo = `Controlar extintores ${RUN}`
-    const acredita = await actividadNuevaDeCapacitacion(page, {
+    const { creador, acredita } = await actividadNuevaDeCapacitacion(page, {
       code: `PDT-CAP-EXTINTORES-${RUN}`,
       title: titulo,
       description: "Capacitar a la dotación en el uso de extintores",
     })
-    await acredita.getByRole("radio", { name: /Vincular ahora/ }).click()
+    await creador.getByRole("radio", { name: /Se repite/ }).click()
+    await acredita.getByRole("radio", { name: /Sí, elegirlo ahora/ }).click()
     await acredita.getByRole("button", { name: "Elegir curso" }).click()
     const selector = page.getByRole("dialog", { name: "Elegir curso" })
     await expect(selector).toBeVisible()
     await selector.getByLabel("Buscar curso").fill(RUN)
     await selector.getByRole("button", { name: new RegExp(curso) }).click()
     await expect(acredita.getByText(curso)).toBeVisible()
-    await page.getByRole("button", { name: "Guardar actividad" }).click()
+    await creador.getByRole("button", { name: "Guardar actividad" }).click()
+    await expect(creador).toBeHidden({ timeout: 20_000 })
 
     // Ya vinculada: la fila no pide nada (TB2: sólo se marca lo que se sale).
     const filaEditor = page.getByRole("row").filter({ hasText: titulo })

@@ -40,6 +40,7 @@ export function MeasurementSection({
   errors,
   repeats,
   onUseDeadline,
+  unmeasured = false,
 }: MeasurementSectionProps) {
   const headingId = React.useId()
   const modes = measurementModesFor(scheduleMode, savedMode)
@@ -57,17 +58,24 @@ export function MeasurementSection({
         </Callout>
       )}
 
-      <ChoiceCardGroup
-        aria-labelledby={headingId}
-        options={modes.map((mode: PdtpMeasurementMode) => ({
-          value: mode,
-          title: MEASUREMENT_MODE_LABELS[mode],
-          description: MEASUREMENT_MODE_DESCRIPTIONS[mode],
-        }))}
-        value={value.mode === "legacy" ? null : value.mode}
-        onChange={(mode) => onChange({ mode })}
-        className="sm:grid-cols-2"
-      />
+      {modes.length === 1 && value.mode === modes[0] ? (
+        // Con una sola forma posible no hay nada que elegir.
+        <p className="text-sm text-[var(--color-text)]">
+          Se exige {MEASUREMENT_MODE_LABELS[modes[0]!].toLocaleLowerCase("es-CL")}: {MEASUREMENT_MODE_DESCRIPTIONS[modes[0]!].toLocaleLowerCase("es-CL")}
+        </p>
+      ) : (
+        <ChoiceCardGroup
+          aria-labelledby={headingId}
+          options={modes.map((mode: PdtpMeasurementMode) => ({
+            value: mode,
+            title: MEASUREMENT_MODE_LABELS[mode],
+            description: MEASUREMENT_MODE_DESCRIPTIONS[mode],
+          }))}
+          value={value.mode === "legacy" ? null : value.mode}
+          onChange={(mode) => onChange({ mode })}
+          className="sm:grid-cols-2"
+        />
+      )}
 
       {coverage && (
         <div className="space-y-3">
@@ -115,6 +123,13 @@ export function MeasurementSection({
                 {" "}o elige la dotación de la faena.
               </Callout>
             )
+          )}
+
+          {unmeasured && (
+            <Callout tone="warning" className="space-y-2 text-xs">
+              <p>Así no se mide: sin una fecha en el calendario, la meta de personas no cuenta en el cumplimiento.</p>
+              <Button type="button" variant="secondary" size="sm" onClick={onUseDeadline}>Usar una sola fecha límite</Button>
+            </Callout>
           )}
 
           {repeats && (

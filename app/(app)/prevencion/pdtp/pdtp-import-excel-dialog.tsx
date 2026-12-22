@@ -35,6 +35,8 @@ export type PdtpImportExcelDialogProps = {
   catalogActivities: PdtpActivityPickerOption[]
   /** Tamaño del botón disparador; por defecto "sm" para encajar en el header. */
   size?: "sm" | "default" | "lg" | "icon"
+  /** `secondary` cuando la página ya tiene otra acción principal. */
+  variant?: "primary" | "secondary"
 }
 
 export function PdtpImportExcelDialog({
@@ -42,13 +44,14 @@ export function PdtpImportExcelDialog({
   visibleWorksites,
   catalogActivities,
   size = "sm",
+  variant = "primary",
 }: PdtpImportExcelDialogProps) {
   const [open, setOpen] = React.useState(false)
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size={size} className="gap-1.5">
+        <Button size={size} variant={variant} className="gap-1.5">
           <UploadSimple size={16} weight="bold" />
           Importar Excel
         </Button>

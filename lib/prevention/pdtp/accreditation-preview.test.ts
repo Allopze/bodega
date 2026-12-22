@@ -177,10 +177,11 @@ describe("al cambiar de submódulo no se borra nada en silencio", () => {
 })
 
 describe("«¿Cómo se mide?»", () => {
-  it("ofrece cantidad planificada con calendario y casos a tiempo sin él, y cobertura siempre", () => {
+  it("ofrece cantidad planificada y cobertura con calendario, y sólo casos a tiempo sin él", () => {
     expect(measurementModesFor("scheduled")).toEqual(["planned_vs_completed", "coverage"])
-    expect(measurementModesFor("on_demand")).toEqual(["closed_on_time", "coverage"])
-    expect(measurementModesFor("triggered")).toEqual(["closed_on_time", "coverage"])
+    expect(measurementModesFor("on_demand")).toEqual(["closed_on_time"])
+    expect(measurementModesFor("triggered")).toEqual(["closed_on_time"])
+    expect(measurementModesFor("triggered", "coverage")).toEqual(["closed_on_time", "coverage"])
   })
 
   it("al editar, la forma de medir guardada se sigue ofreciendo aunque el calendario no la traiga", () => {
@@ -190,7 +191,9 @@ describe("«¿Cómo se mide?»", () => {
   it("al cambiar de calendario sólo se corrige una forma de medir que ya no corresponde", () => {
     const planned = emptyMeasurementDraft("scheduled")
     expect(reconcileMeasurementForSchedule(planned, "triggered").mode).toBe("closed_on_time")
-    expect(reconcileMeasurementForSchedule({ ...planned, mode: "coverage" }, "triggered").mode).toBe("coverage")
+    expect(reconcileMeasurementForSchedule({ ...planned, mode: "coverage" }, "triggered").mode).toBe("closed_on_time")
+    // La que ya estaba guardada no se cambia sola.
+    expect(reconcileMeasurementForSchedule({ ...planned, mode: "coverage" }, "triggered", true).mode).toBe("coverage")
     expect(reconcileMeasurementForSchedule({ ...planned, mode: "legacy", legacyMode: "completed_count" }, "triggered").mode).toBe("legacy")
   })
 
@@ -320,7 +323,7 @@ describe("vista previa en lenguaje natural", () => {
   it("cuenta una vez a cada persona y dice cuántas exige la meta cuando el padrón es conocido", () => {
     const preview = describeAccreditationPreview(base)
     expect(preview.measurement).toBe(
-      "En esta faena, se contará una vez a cada trabajador con la capacidad «Conduce vehículos» que complete el curso «Conducción segura» durante el ciclo. La meta requiere 18 de 20.",
+      "En esta faena, se contará una vez a cada trabajador con la capacidad «Conduce vehículos» que complete el curso «Conducción segura» dentro del año del programa. La meta requiere 18 de 20.",
     )
     expect(preview.accreditation).toBe(
       "Se acreditará con «Conducción segura» (curso) al cerrar una sesión o capacitación del curso. Vale sólo para Faena Norte.",
@@ -330,7 +333,7 @@ describe("vista previa en lenguaje natural", () => {
   it("sin padrón conocido no inventa cifras", () => {
     const preview = describeAccreditationPreview({ ...base, population: null, singleWorksite: false, scopeWorksiteName: null })
     expect(preview.measurement).toBe(
-      "En cada faena, se contará una vez a cada trabajador con la capacidad «Conduce vehículos» que complete el curso «Conducción segura» durante el ciclo. La meta es el 90 % del grupo.",
+      "En cada faena, se contará una vez a cada trabajador con la capacidad «Conduce vehículos» que complete el curso «Conducción segura» dentro del año del programa. La meta es el 90 % del grupo.",
     )
     expect(preview.measurement).not.toMatch(/\d+ de \d+/)
     expect(preview.accreditation).toContain("Vale para todas las faenas del programa.")
@@ -350,7 +353,7 @@ describe("vista previa en lenguaje natural", () => {
       population: 20,
     })
     expect(preview.measurement).toBe(
-      "En esta faena, se contará una vez a cada trabajador de la dotación que complete el curso que se elija durante el ciclo. La meta requiere 20 de 20.",
+      "En esta faena, se contará una vez a cada trabajador de la dotación que complete el curso que se elija dentro del año del programa. La meta requiere 20 de 20.",
     )
     expect(preview.accreditation).toBe(
       "Quedará «Pendiente de vinculación» hasta que se elija un curso. El programa se puede tramitar igual.",

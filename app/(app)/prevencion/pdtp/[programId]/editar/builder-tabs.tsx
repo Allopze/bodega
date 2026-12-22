@@ -68,6 +68,8 @@ type PdtpBuilderTabsProps = {
   canDelete: boolean
   /** `admin:pdtp_catalog`: puede escribir una actividad nueva del catálogo al planificar. */
   canCreateCatalogActivity?: boolean
+  /** Por actividad, el título de la revisión de catálogo que este programa adoptó. */
+  adoptedTitles?: Record<string, string>
   responsibleCatalog: Array<{ slug: string; displayName: string }>
   catalogActivities: Array<PdtpActivityPickerOption & { executionGuidance: string; currentRevision: number }>
   visibleWorksites: Array<{ id: string; name: string; code: string }>
@@ -126,6 +128,7 @@ export function PdtpBuilderTabs({
   userId,
   canDelete,
   canCreateCatalogActivity = false,
+  adoptedTitles,
   responsibleCatalog,
   catalogActivities,
   visibleWorksites,
@@ -211,6 +214,12 @@ export function PdtpBuilderTabs({
   }
 
   const activeActivities = activities.filter((activity) => activity.status === "active")
+  // La grilla de semanas es de las actividades anteriores; las demás llevan su propia fecha o frecuencia.
+  const gridActivities = activeActivities.filter((activity) => {
+    const definition = activity.scheduleDefinition as { kind?: string } | null
+    return !definition || definition.kind === "legacy_grid"
+  })
+  const ownCalendarCount = activeActivities.length - gridActivities.length
   const scheduleHorizon = deriveScheduleHorizon({ year: program.year, periodStart: program.periodStart, periodEnd: program.periodEnd })
   const generalViewCode = sheets.find((sheet) => sheet.programId === program.id && sheet.code === "pdtp_general")?.code
     ?? sheets.find((sheet) => sheet.programId === program.id)?.code
@@ -258,6 +267,8 @@ export function PdtpBuilderTabs({
             objectives={objectives}
             connectors={connectors}
             programWorksites={programWorksites}
+            adoptedTitles={adoptedTitles}
+            canCreateCatalogActivity={canCreateCatalogActivity}
             canLinkAllWorksites={canLinkAllWorksites}
             capabilities={capabilities}
             populationHints={populationHints}
@@ -283,13 +294,18 @@ export function PdtpBuilderTabs({
             Programación global avanzada
           </summary>
           <div className="space-y-4 border-t border-[var(--color-border)] p-4">
-            <ScheduleOverview activities={activeActivities} schedule={schedule} horizon={scheduleHorizon} />
+            {ownCalendarCount > 0 && (
+              <p className="text-sm text-[var(--color-text-muted)]">
+                {countOf(ownCalendarCount, "actividad se planifica", "actividades se planifican")} con su propia fecha o frecuencia y no {ownCalendarCount === 1 ? "aparece" : "aparecen"} en esta grilla: cámbiala en «Editar».
+              </p>
+            )}
+            <ScheduleOverview activities={gridActivities} schedule={schedule} horizon={scheduleHorizon} />
             <PlanificacionTab
               programId={program.id}
               year={program.year}
               periodStart={program.periodStart}
               periodEnd={program.periodEnd}
-              activities={activeActivities}
+              activities={gridActivities}
               schedule={schedule}
               responsibleCatalog={responsibleCatalog}
             />
