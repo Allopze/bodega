@@ -41,7 +41,7 @@ import { listPdtpActivityAssignees } from "./assignees"
 import { cutPdtpComplianceIndicatorsToMonth, effectiveApprovedExecutionsByCell, getPdtpComplianceIndicators } from "./compliance"
 import { assertWorksiteAccess, loadProgramScheduleAndExecutions, loadWorksiteAddedAt, type WorksiteScope } from "./helpers"
 import { listPdtpObjectives } from "./objectives"
-import { loadPdtpOwnDateCells } from "./own-date-cells"
+import { loadPdtpOwnDateCells, pdtpOwnDateExecutedCells } from "./own-date-cells"
 import { effectiveActivationFor, filterPdtpRowsFromActivation } from "./period"
 import { getPdtpProgram } from "./programs"
 import { listPdtpProgramSheets } from "./sheet-management"
@@ -586,21 +586,18 @@ export async function buildPdtpRe36Document(input: {
     const key = `${cell.activityId}:${cell.month}:${cell.week}`
     executedByCell.set(key, (executedByCell.get(key) ?? 0) + cell.executedQuantity)
   }
-  // E de las actividades con fecha propia: sus ocurrencias cumplidas más lo del
-  // libro que no es el hecho de una de ellas. En una meta de cobertura las
-  // asistencias no son E: cuenta si la meta de la fecha se cumplió.
   const ownDateExecutedByCell = new Map<string, number>()
-  const addOwnDateExecuted = (cell: { activityId: string; month: number; week: number; executedQuantity: number }) => {
-    if (cell.executedQuantity <= 0) return
+  for (const cell of pdtpOwnDateExecutedCells({
+    ownDates,
+    worksiteId: input.worksiteId,
+    approvedRows: approvedExecutionRows,
+    isCoverage: (activityId) => activityById.get(activityId)?.indicatorMode === "coverage",
+    instanceCutoff: cutoff,
+  })) {
+    if (cell.executedQuantity <= 0) continue
     const key = `${cell.activityId}:${cell.month}:${cell.week}`
     ownDateExecutedByCell.set(key, (ownDateExecutedByCell.get(key) ?? 0) + cell.executedQuantity)
   }
-  ownDates.all(input.worksiteId, "effective").forEach(addOwnDateExecuted)
-  effectiveApprovedExecutionsByCell(
-    approvedExecutionRows.filter((row) => ownDates.get(input.worksiteId, row.activityId)
-      && activityById.get(row.activityId)?.indicatorMode !== "coverage"),
-    { instanceCutoff: cutoff },
-  ).forEach(addOwnDateExecuted)
 
   // ── Desvíos ───────────────────────────────────────────────────────────────
   //

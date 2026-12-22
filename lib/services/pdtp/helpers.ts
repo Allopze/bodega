@@ -468,6 +468,7 @@ export async function loadApprovedExecutionsForWorksites(
         cutoff: string | null
         scheduleRows: Awaited<ReturnType<typeof loadProgramScheduleAndExecutions>>["scheduleRows"]
         executionRows: Awaited<ReturnType<typeof loadProgramScheduleAndExecutions>>["executionRows"]
+        excludedActivityIds: ReadonlySet<string>
       }>
     }
   }
@@ -500,6 +501,7 @@ export async function loadApprovedExecutionsForWorksites(
       cutoff: entry.cutoff,
       scheduleRows: entry.scheduleRows,
       executionRows: entry.executionRows.filter((row) => row.status === "approved"),
+      excludedActivityIds: entry.excludedActivityIds,
     })),
   }
 }

@@ -184,7 +184,7 @@ describe("closePdtpPeriod: la foto congelada", () => {
     expect(closure.id).toBe(`pdtp-close-${program.id}-ws-1-${YEAR}-01`)
 
     const snapshot = closure.snapshotJson as Record<string, unknown>
-    expect(snapshot.schemaVersion).toBe(1)
+    expect(snapshot.schemaVersion).toBe(2)
     expect(snapshot.cutoff).toMatchObject({ year: YEAR, month: MONTH })
     expect(snapshot.re36).toBeTruthy()
     expect(snapshot.indicators).toBeTruthy()

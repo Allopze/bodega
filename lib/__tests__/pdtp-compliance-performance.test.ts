@@ -18,6 +18,7 @@ import { createHash } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
+import { eq } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
@@ -143,8 +144,8 @@ describe("I12 — las cifras no cambian (dorado generado antes de optimizar)", (
 })
 
 /**
- * La planilla y el indicador parten de reglas escritas en dos lugares: acá se
- * comparan actividad por actividad, faena por faena y mes a mes, sobre el
+ * La planilla, el reporte de gestión, el eje y el indicador parten de reglas
+ * escritas en lugares distintos: acá se comparan actividad por actividad, faena por faena y mes a mes, sobre el
  * conjunto que tiene de todo (dos versiones, una faena que entra en abril, una
  * actividad retirada, desvíos y ocurrencias en cada estado).
  */
@@ -174,6 +175,45 @@ describe("la planilla cuenta lo mismo que el indicador", () => {
     }
     expect(withInstances).toBeGreaterThan(10)
   }, 300_000)
+
+  it.each(["v1ProgramId", "v2ProgramId"] as const)("el reporte de gestión y el avance por eje miden lo mismo que el indicador (%s)", async (version) => {
+    const { getPdtpComplianceByCategoryForScope, loadPdtpActivityCalculationSources, pdtpCountedExecuted } = await import("@/lib/services/pdtp/compliance")
+    const { getPdtpManagementReport } = await import("@/lib/services/pdtp/management-report")
+    const { worksiteIds } = fixture
+    const programId = fixture[version]!
+    const activities = await inMemoryDb.select().from(schema.pdtpActivities).where(eq(schema.pdtpActivities.programId, programId))
+    const reports = await Promise.all(worksiteIds.map((worksiteId) => getPdtpManagementReport({ programId, worksiteId, scope: "all" })))
+    const byCategory = new Map<string, { planned: number; executed: number }>()
+    let withInstances = 0
+    for (const activity of activities) {
+      const sources = await loadPdtpActivityCalculationSources(programId, worksiteIds, activity.id)
+      worksiteIds.forEach((worksiteId, index) => {
+        const source = sources.get(worksiteId)!
+        const planned = source.plannedByMonth.reduce((total, value) => total + value, 0)
+        const executed = source.plannedByMonth.reduce((total, value, month) => total + pdtpCountedExecuted(value, source.executedByMonth[month]!), 0)
+        const row = reports[index]!.activities.find((candidate) => candidate.activityNumber === activity.n)
+        if (activity.scheduleMode === "scheduled") {
+          expect([row!.planned, row!.executed], `${activity.id} en ${worksiteId}`).toEqual([planned, executed])
+          if (activity.scheduleDefinition && planned > 0) withInstances++
+        }
+        // Las de cobertura no entran al eje.
+        if (activity.indicatorMode === "coverage") return
+        const total = byCategory.get(activity.program || "General") ?? { planned: 0, executed: 0 }
+        for (const month of source.formalByMonth) {
+          total.planned += month.planned
+          total.executed += month.executed
+        }
+        byCategory.set(activity.program || "General", total)
+      })
+    }
+    expect(withInstances).toBeGreaterThan(5)
+    // En una versión reemplazada el eje exige además el mínimo anual, que el
+    // indicador deja a la versión dueña de diciembre. Es anterior a las fechas
+    // propias: acá se compara la vigente.
+    if (version === "v1ProgramId") return
+    const categories = (await getPdtpComplianceByCategoryForScope(programId, worksiteIds))!
+    expect(Object.fromEntries(categories.map(({ category, planned, executed }) => [category, { planned, executed }]))).toEqual(Object.fromEntries(byCategory))
+  }, 300_000)
 })
 
 /**
@@ -190,14 +230,15 @@ describe("la planilla cuenta lo mismo que el indicador", () => {
  * La planilla agregada subió de 14 a 16 con la vinculación PDTP: una consulta
  * trae los títulos vigentes del catálogo y otra las ocurrencias de las
  * actividades con fecha propia, que la planilla no contaba. Las dos son fijas,
- * con cualquier número de faenas.
+ * con cualquier número de faenas. El eje subió de 14 a 15 por esa misma
+ * consulta de ocurrencias.
  */
 const BUDGET = {
   indicatorsForWorksite: 26,
   complianceWithIntegral: 30,
   yearForWorksite: 50,
   scopeConsolidated: 50,
-  category: 14,
+  category: 15,
   aggregatedSheet: 16,
   integralScope: 80,
 }

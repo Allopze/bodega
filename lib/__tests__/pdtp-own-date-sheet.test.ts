@@ -1,11 +1,12 @@
 /**
  * Actividades con fecha o frecuencia propia en la planilla «Actividades», en el
- * Excel de la hoja y en el RE-36.
+ * Excel de la hoja, en el RE-36, en el avance por eje, en el reporte de gestión
+ * y en el cierre mensual.
  *
- * No tienen filas en la grilla de semanas: su plan son las ocurrencias. La
- * planilla y los Excel sólo leían la grilla y las mostraban sin plan («0 / 0»),
- * mientras el indicador sí las contaba. La igualdad con el indicador, actividad
- * por actividad, está en `pdtp-compliance-performance.test.ts`; acá se fijan las
+ * No tienen filas en la grilla de semanas: su plan son las ocurrencias. Esas
+ * vistas sólo leían la grilla y las mostraban sin plan («0 / 0»), mientras el
+ * indicador sí las contaba. La igualdad con el indicador, actividad por
+ * actividad, está en `pdtp-compliance-performance.test.ts`; acá se fijan las
  * cifras de cada caso con números escritos a mano.
  */
 import path from "node:path"
@@ -39,7 +40,9 @@ afterAll(async () => {
 const { buildPdtpExport, getPdtpAggregatedSheetViewByProgram, getPdtpSheetViewByProgram } = await import("@/lib/services/pdtp/sheets")
 const { buildPdtpOwnDateCells } = await import("@/lib/services/pdtp/own-date-cells")
 const { buildPdtpRe36Document } = await import("@/lib/services/pdtp/re36-document")
-const { buildPdtpPeriodClosureSnapshot, pdtpClosureSnapshotDigest } = await import("@/lib/services/pdtp/period-closures")
+const { getPdtpComplianceByCategoryForScope } = await import("@/lib/services/pdtp/compliance")
+const { getPdtpManagementReport } = await import("@/lib/services/pdtp/management-report")
+const { buildPdtpPeriodClosureSnapshot, closePdtpPeriod, getPdtpPeriodClosure, pdtpClosureSnapshotDigest, pdtpPeriodClosureId, reopenPdtpPeriod } = await import("@/lib/services/pdtp/period-closures")
 const { renderPdtpRe36Workbook, re36CellAddress, RE36_LAYOUT } = await import("@/lib/reports/pdtp-re36-workbook")
 const { pdtpWorkerSubjectKey } = await import("@/lib/services/pdtp/instrument-links-contract")
 
@@ -279,6 +282,103 @@ describe("Excel", () => {
     const signedBefore = structuredClone(snapshot)
     for (const row of signedBefore.re36.sheets.flatMap((sheet) => sheet.rows)) delete row.ownDateCells
     expect(pdtpClosureSnapshotDigest(snapshot)).toBe(pdtpClosureSnapshotDigest(signedBefore))
+  })
+})
+
+describe("avance por eje", () => {
+  it("suma las fechas propias de cada faena, sin las metas de personas", async () => {
+    const eje = "Prevención PDTP"
+    expect(await getPdtpComplianceByCategoryForScope(PROGRAM, [NORTE])).toEqual([{ category: eje, planned: 8, executed: 2, percent: 0.25 }])
+    // Sur entró en julio y no tiene la actividad excluida: sólo sus cinco mensuales.
+    expect(await getPdtpComplianceByCategoryForScope(PROGRAM, [SUR])).toEqual([{ category: eje, planned: 5, executed: 0, percent: 0 }])
+    expect(await getPdtpComplianceByCategoryForScope(PROGRAM, [NORTE, SUR])).toEqual([{ category: eje, planned: 13, executed: 2, percent: 0.15 }])
+  })
+})
+
+describe("reporte de gestión", () => {
+  const reportOf = async (worksiteId: string, filters = {}) => {
+    const report = (await getPdtpManagementReport({ programId: PROGRAM, worksiteId, scope: "all", filters }))!
+    return Object.fromEntries(report.activities.map((row) => [row.activityNumber, row]))
+  }
+
+  it("mide las fechas propias de la faena y respeta los meses pedidos", async () => {
+    const year = await reportOf(NORTE)
+    expect(year[1]).toMatchObject({ planned: 7, executed: 2, percent: 0.29, meetsTarget: false })
+    expect(year[4]).toMatchObject({ planned: 1, executed: 0, percent: 0 })
+    const half = await reportOf(NORTE, { monthFrom: 1, monthTo: 6 })
+    expect(half[1]).toMatchObject({ planned: 3, executed: 2 })
+    expect(half[4]).toMatchObject({ planned: 0, executed: 0, percent: null })
+  })
+
+  it("no exige a una faena lo que no le aplica ni lo anterior a su ingreso", async () => {
+    const report = await reportOf(SUR)
+    expect(report[1]).toMatchObject({ planned: 5, executed: 0 })
+    expect(report[4]).toMatchObject({ planned: 0, executed: 0, percent: null })
+  })
+
+  it("una meta de personas se cuenta cuando se cumple, y dice cuántas van", async () => {
+    expect((await reportOf(NORTE))[2]).toMatchObject({ planned: 1, executed: 0, peopleGoal: { counted: 1, needed: 9 } })
+    // Fuera de los meses pedidos no hay meta que explicar.
+    expect((await reportOf(NORTE, { monthTo: 6 }))[2]).not.toHaveProperty("peopleGoal")
+    for (const driver of DRIVERS.slice(1, 9)) await attend(driver)
+    try {
+      expect((await reportOf(NORTE))[2]).toMatchObject({ planned: 1, executed: 1, percent: 1, meetsTarget: true, peopleGoal: { counted: 9, needed: 9 } })
+    } finally {
+      for (const driver of DRIVERS.slice(1, 9)) await inMemoryDb.delete(schema.pdtpExecutions).where(eq(schema.pdtpExecutions.id, `att-${driver}`))
+    }
+  })
+})
+
+describe("cierre mensual", () => {
+  const JUNE = { programId: PROGRAM, worksiteId: NORTE, year: YEAR, month: 6 }
+  const closureId = pdtpPeriodClosureId(PROGRAM, NORTE, YEAR, 6)
+  const setMayStatus = (status: "pending" | "completed") => inMemoryDb.update(schema.pdtpScheduledInstances)
+    .set({ status, completedAt: status === "completed" ? `${YEAR}-05-15T15:00:00.000Z` : null })
+    .where(eq(schema.pdtpScheduledInstances.id, `inst-${MONTHLY}-${NORTE}-${YEAR}-05-15`))
+
+  it("un cierre nuevo cuenta las fechas propias en el reporte y en los objetivos, hasta el mes del corte", async () => {
+    const snapshot = await buildPdtpPeriodClosureSnapshot({ ...JUNE, scope: "all" })
+    expect(snapshot.schemaVersion).toBe(2)
+    expect(snapshot.managementReport.activities.find((row) => row.activityNumber === 1)).toMatchObject({ planned: 3, executed: 2 })
+    // La meta de personas y la de octubre son posteriores a junio.
+    expect(snapshot.objectives).toEqual([{ code: "sin-objetivo", name: "Sin objetivo declarado", planned: 3, executed: 2, percent: 0.67 }])
+  })
+
+  it("un mes firmado con la regla anterior se recalcula con ella: no aparece «con cambios»", async () => {
+    const signed = await buildPdtpPeriodClosureSnapshot({ ...JUNE, scope: "all", schemaVersion: 1 })
+    expect(signed.managementReport.activities.find((row) => row.activityNumber === 1)).toMatchObject({ planned: 0, executed: 0, percent: null })
+    expect(signed.objectives).toEqual([expect.objectContaining({ planned: 0, executed: 0, percent: null })])
+    await inMemoryDb.insert(schema.pdtpPeriodClosures).values({
+      ...JUNE, id: closureId, status: "closed", version: 1, snapshotJson: signed, digest: pdtpClosureSnapshotDigest(signed),
+      closedByUserId: USER_ID, closedAt: NOW, closeReason: "Mes firmado antes del cambio.", createdAt: NOW, updatedAt: NOW,
+    })
+    expect(await getPdtpPeriodClosure(closureId, "all")).toMatchObject({ driftedSinceClose: false, snapshotJson: { schemaVersion: 1 } })
+
+    // Un cambio de verdad en una fecha se sigue avisando.
+    await setMayStatus("pending")
+    try {
+      expect((await getPdtpPeriodClosure(closureId, "all"))!.driftedSinceClose).toBe(true)
+    } finally {
+      await setMayStatus("completed")
+    }
+  })
+
+  it("al reabrir y cerrar de nuevo, el mes pasa a la regla actual", async () => {
+    await reopenPdtpPeriod({ closureId, reason: "Se corrige un registro del mes." }, USER_ID, "all")
+    const closed = await closePdtpPeriod({ ...JUNE, reason: "Mes corregido y cerrado otra vez." }, USER_ID, "all")
+    expect(closed).toMatchObject({ version: 2, snapshotJson: { schemaVersion: 2 } })
+    expect((await getPdtpPeriodClosure(closureId, "all"))!.driftedSinceClose).toBe(false)
+  })
+
+  it("las personas que se suman después del mes no marcan el cierre «con cambios»", async () => {
+    const august = { ...JUNE, month: 8, scope: "all" as const }
+    const before = await buildPdtpPeriodClosureSnapshot(august)
+    await addExecution({ id: "att-late", activityId: PEOPLE, worksiteId: NORTE, month: 9, week: 1, status: "approved", subjectKey: pdtpWorkerSubjectKey(DRIVERS[1]!) })
+    try {
+      expect(pdtpClosureSnapshotDigest(await buildPdtpPeriodClosureSnapshot(august))).toBe(pdtpClosureSnapshotDigest(before))
+    } finally {
+      await inMemoryDb.delete(schema.pdtpExecutions).where(eq(schema.pdtpExecutions.id, "att-late"))
+    }
   })
 })
 

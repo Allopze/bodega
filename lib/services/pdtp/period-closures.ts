@@ -171,6 +171,8 @@ export function pdtpClosureSnapshotDigest(snapshot: PdtpPeriodClosureSnapshot): 
   // la huella: si entraran, todo cierre anterior aparecería «con cambios».
   // `ownDateCells` del RE-36, por lo mismo: repite en la grilla lo que
   // `isoCalendar` y los indicadores ya aportan a la huella.
+  // `peopleGoal` del reporte tampoco: cuenta las personas de todo el año, así
+  // que se mueve con el trabajo de meses posteriores, como `integral`.
   const { counts: _counts, ...reportWithoutCounts } = snapshot.managementReport
   const comparable = {
     ...snapshot,
@@ -182,7 +184,7 @@ export function pdtpClosureSnapshotDigest(snapshot: PdtpPeriodClosureSnapshot): 
     integral: null,
     managementReport: {
       ...reportWithoutCounts,
-      activities: snapshot.managementReport.activities.map(({ retired: _retired, objectiveId: _objectiveId, ...row }) => row),
+      activities: snapshot.managementReport.activities.map(({ retired: _retired, objectiveId: _objectiveId, peopleGoal: _peopleGoal, ...row }) => row),
     },
   }
   return createHash("sha256").update(canonicalJson(comparable)).digest("hex")
@@ -199,8 +201,19 @@ export type PdtpPeriodClosureObjective = {
   percent: number | null
 }
 
+/**
+ * La regla con que se midió la foto. En la 1 el reporte de gestión y los
+ * objetivos sólo leían la grilla de semanas; desde la 2 cuentan también las
+ * actividades con fecha o frecuencia propia.
+ *
+ * Una foto se recalcula siempre con su propia regla: la fórmula nueva rige los
+ * cierres nuevos y un mes ya firmado no aparece «con cambios» por ella.
+ */
+export type PdtpPeriodClosureSchemaVersion = 1 | 2
+const CURRENT_CLOSURE_SCHEMA_VERSION: PdtpPeriodClosureSchemaVersion = 2
+
 export type PdtpPeriodClosureSnapshot = {
-  schemaVersion: 1
+  schemaVersion: PdtpPeriodClosureSchemaVersion
   cutoff: { year: number; month: number; asOf: string }
   re36: PdtpRe36Document
   indicators: PdtpComplianceIndicators
@@ -222,8 +235,16 @@ export type PdtpPeriodClosureSnapshot = {
  * del RE-36 son subconjuntos **solapados** —la actividad 6 vive en "GENERAL" y
  * en la hoja de cargo—, y sumarlas sin deduplicar contaría dos veces lo mismo.
  * Sólo se acumulan los meses hasta el corte.
+ *
+ * Una actividad con fecha propia se mide por `ownDateCells`, las celdas que
+ * dibuja el RE-36; `countOwnDates: false` reproduce la regla de los cierres de
+ * `schemaVersion` 1, que sólo miraba `cells`.
  */
-export function objectivesFromRe36(document: PdtpRe36Document, cutoffMonth: number): PdtpPeriodClosureObjective[] {
+export function objectivesFromRe36(
+  document: PdtpRe36Document,
+  cutoffMonth: number,
+  { countOwnDates = true }: { countOwnDates?: boolean } = {},
+): PdtpPeriodClosureObjective[] {
   const seenActivityIds = new Set<string>()
   const totals = new Map<string, { code: string; name: string; planned: number; executed: number }>()
 
@@ -234,11 +255,12 @@ export function objectivesFromRe36(document: PdtpRe36Document, cutoffMonth: numb
       const code = row.objectiveCode ?? "sin-objetivo"
       const name = row.objectiveName ?? "Sin objetivo declarado"
       const entry = totals.get(code) ?? { code, name, planned: 0, executed: 0 }
+      const cells = countOwnDates ? row.ownDateCells ?? row.cells : row.cells
       for (let month = 1; month <= cutoffMonth; month++) {
         let monthPlanned = 0
         let monthExecuted = 0
         for (let week = 1; week <= 4; week++) {
-          const cell = row.cells[(month - 1) * 4 + (week - 1)]
+          const cell = cells[(month - 1) * 4 + (week - 1)]
           if (!cell) continue
           monthPlanned += cell.p ?? 0
           monthExecuted += cell.e ?? 0
@@ -273,8 +295,12 @@ export async function buildPdtpPeriodClosureSnapshot(input: {
   year: number
   month: number
   scope: WorksiteScope
+  /** Sólo al recalcular una foto ya guardada: la regla con que se firmó. */
+  schemaVersion?: PdtpPeriodClosureSchemaVersion
 }): Promise<PdtpPeriodClosureSnapshot> {
   assertWorksiteAccess(input.worksiteId, input.scope)
+  const schemaVersion = input.schemaVersion ?? CURRENT_CLOSURE_SCHEMA_VERSION
+  const countOwnDates = schemaVersion >= 2
 
   const [program] = await db.select({
     version: pdtpPrograms.version,
@@ -299,13 +325,14 @@ export async function buildPdtpPeriodClosureSnapshot(input: {
       worksiteId: input.worksiteId,
       scope: input.scope,
       filters: { monthFrom: 1, monthTo: input.month },
+      countOwnDates,
     }),
   ])
   if (!indicators) throw new Error("No se pudo calcular el indicador de cumplimiento del programa para esta faena.")
   if (!managementReport) throw new Error("No se pudo calcular el reporte de gestión del programa para esta faena.")
 
   return {
-    schemaVersion: 1,
+    schemaVersion,
     cutoff: { year: input.year, month: input.month, asOf },
     re36,
     // W1-N02: el indicador se congela al mes del corte. Sin recortarlo, lo
@@ -316,7 +343,7 @@ export async function buildPdtpPeriodClosureSnapshot(input: {
     integral,
     managementReport,
     deviations: re36.deviations,
-    objectives: objectivesFromRe36(re36, input.month),
+    objectives: objectivesFromRe36(re36, input.month, { countOwnDates }),
     programVersion: { version: program.version, contentDigest: program.contentDigest },
   }
 }
@@ -798,10 +825,11 @@ export async function listPdtpPeriodClosures(
 
 /**
  * Detalle de un cierre, con `driftedSinceClose`: recalcula la foto del mes con
- * los datos vigentes y compara el digest. `true` significa que algo del mes
- * cambió desde el cierre — típicamente una acreditación por integración, que a
- * propósito no se bloquea. No corrige nada: avisa, para que quien lee el
- * documento congelado sepa que la base ya no dice exactamente eso.
+ * los datos vigentes y la regla con que se firmó, y compara el digest. `true`
+ * significa que algo del mes cambió desde el cierre — típicamente una
+ * acreditación por integración, que a propósito no se bloquea. No corrige nada:
+ * avisa, para que quien lee el documento congelado sepa que la base ya no dice
+ * exactamente eso.
  */
 export async function getPdtpPeriodClosure(
   closureId: string,
@@ -820,6 +848,7 @@ export async function getPdtpPeriodClosure(
       year: closure.year,
       month: closure.month,
       scope,
+      schemaVersion: (closure.snapshotJson as Partial<PdtpPeriodClosureSnapshot>).schemaVersion ?? 1,
     })
     driftedSinceClose = pdtpClosureSnapshotDigest(recomputed) !== closure.digest
   } catch {

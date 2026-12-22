@@ -113,6 +113,21 @@ describe("GET PDTP reporte de gestión", () => {
     expect(summary.getRow(2).getCell(8).value).toBe("2 no realizadas · 1 reprogramada")
   })
 
+  it("agrega «Meta de personas» sólo cuando el reporte trae una", async () => {
+    mockAuth.mockResolvedValue(session())
+    const headersAndRow = async () => {
+      const reopened = new ExcelJS.Workbook()
+      await reopened.xlsx.load(await (await GET(request("?year=2026"))).arrayBuffer())
+      const summary = reopened.getWorksheet("Resumen por actividad")!
+      const headers = (summary.getRow(1).values as unknown[]).slice(1)
+      return Object.fromEntries(headers.map((header, index) => [header, summary.getRow(2).getCell(index + 1).value]))
+    }
+    expect(await headersAndRow()).not.toHaveProperty("Meta de personas")
+
+    mockReport.mockResolvedValue({ ...BASE_REPORT, activities: [{ ...BASE_REPORT.activities[0], planned: 1, executed: 0, peopleGoal: { counted: 4, needed: 9 } }] })
+    expect(await headersAndRow()).toMatchObject({ Ejecutado: 0, "Meta de personas": "4 de 9 personas", "Ver registros": expect.anything() })
+  })
+
   // PREV-C05-C (T6): el reporte es de UNA versión; el archivo y su hoja de
   // indicadores dicen cuál y qué semanas cubre.
   it("rotula el Excel con la versión y su ventana", async () => {

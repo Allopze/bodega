@@ -15,6 +15,7 @@ import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { pdtpActivityCountsLabel } from "@/lib/services/pdtp/management-report"
 import { Table, TableBody, TableCell, TableCellNum, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
+import { countOf } from "@/lib/utils"
 import { ReporteGestionFilters } from "./reporte-gestion-filters"
 
 export const metadata: Metadata = { title: "Reporte de gestión PDTP" }
@@ -49,6 +50,9 @@ function PdtpDeviationSummary({ deviations, meetsTarget }: { deviations: { notPe
     </span>
   )
 }
+
+/** «4 de 9 personas». */
+const peopleGoalLabel = (goal: { counted: number; needed: number }) => `${goal.counted} de ${countOf(goal.needed, "persona")}`
 
 type PageProps = {
   params: Promise<{ programId: string }>
@@ -164,6 +168,7 @@ export default async function PdtpManagementReportPage({ params, searchParams }:
               >
                 <ResponsiveDataListField label="Avance">
                   {row.percent !== null ? `${Math.round(row.percent * 100)} %` : "—"} ({row.executed} de {row.planned})
+                  {row.peopleGoal && <span className="block text-xs text-[var(--color-text-muted)]">{peopleGoalLabel(row.peopleGoal)}</span>}
                 </ResponsiveDataListField>
                 <ResponsiveDataListField label="Responsables">{row.responsibles.join(", ") || "Sin responsable"}</ResponsiveDataListField>
                 <ResponsiveDataListField label="Desvíos" className="col-span-2">
@@ -194,7 +199,11 @@ export default async function PdtpManagementReportPage({ params, searchParams }:
                   <TableCell className="font-mono text-xs text-[var(--color-text-faint)]">{row.activityNumber}</TableCell>
                   <TableCell className="max-w-md font-medium text-[var(--color-text)]">{row.activity}</TableCell>
                   <TableCellNum>{row.planned}</TableCellNum>
-                  <TableCellNum>{row.executed}</TableCellNum>
+                  <TableCellNum className="whitespace-nowrap">
+                    {row.executed}
+                    {/* En una meta de personas «ejecutado» es la meta cumplida; el avance va aparte. */}
+                    {row.peopleGoal && <span className="block text-xs text-[var(--color-text-muted)]">{peopleGoalLabel(row.peopleGoal)}</span>}
+                  </TableCellNum>
                   <TableCellNum className="font-semibold">{row.percent !== null ? `${Math.round(row.percent * 100)}%` : "—"}</TableCellNum>
                   <TableCell>
                     <ActivityStatusBadge row={row} />

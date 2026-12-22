@@ -15,4 +15,11 @@ describe("objectivesFromRe36 (PREV-C02)", () => {
     const [objective] = objectivesFromRe36(document, 1)
     expect(objective).toMatchObject({ planned: 2, executed: 1, percent: 0.5 })
   })
+
+  it("una actividad con fecha propia se mide por las celdas que dibuja el RE-36, salvo con la regla anterior", () => {
+    const own = { ...row("b", 0, 0), ownDateCells: row("b", 1, 1).cells }
+    const document = { sheets: [{ rows: [row("a", 1, 0), own] }] } as unknown as Doc
+    expect(objectivesFromRe36(document, 1)[0]).toMatchObject({ planned: 2, executed: 1 })
+    expect(objectivesFromRe36(document, 1, { countOwnDates: false })[0]).toMatchObject({ planned: 1, executed: 0 })
+  })
 })

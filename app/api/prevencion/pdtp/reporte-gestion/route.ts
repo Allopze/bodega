@@ -20,7 +20,7 @@ import {
   resolveActivePdtpProgramId,
   type PdtpManagementReportFilters,
 } from "@/lib/services/prevention-pdtp"
-import { encodeContentDisposition } from "@/lib/utils"
+import { countOf, encodeContentDisposition } from "@/lib/utils"
 import { logger } from "@/lib/logger"
 import { recordAudit } from "@/lib/audit"
 
@@ -124,6 +124,9 @@ export async function GET(request: NextRequest) {
     workbook.creator = "Plataforma Chome"
     workbook.created = new Date()
 
+    // Sólo si hay metas de personas: ahí «Ejecutado» es la meta cumplida y el
+    // avance se lee en esta columna, igual que en la pantalla.
+    const hasPeopleGoals = report.activities.some((row) => row.peopleGoal)
     const summary = workbook.addWorksheet("Resumen por actividad")
     summary.columns = [
       { header: "N°", key: "order", width: 6 },
@@ -136,6 +139,7 @@ export async function GET(request: NextRequest) {
       // Explica el avance sin corregirlo: los tres tipos ya están reflejados
       // en Planificado/Ejecutado por la costura única.
       { header: "Desvíos declarados", key: "deviations", width: 34 },
+      ...(hasPeopleGoals ? [{ header: "Meta de personas", key: "peopleGoal", width: 22 }] : []),
       { header: "Ver registros", key: "href", width: 60 },
     ]
     for (const row of report.activities) {
@@ -148,12 +152,13 @@ export async function GET(request: NextRequest) {
         status: row.meetsTarget ? "Cumple meta" : "En desviación",
         responsibles: safe(row.responsibles.join(", ")),
         deviations: describeDeviations(row.deviations),
+        ...(row.peopleGoal ? { peopleGoal: `${row.peopleGoal.counted} de ${countOf(row.peopleGoal.needed, "persona")}` } : {}),
         href: `${url.origin}/prevencion/pdtp/${report.programId}?faena=${report.worksiteId}#registros-pdtp`,
       })
     }
     summary.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } }
     summary.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2563EB" } }
-    summary.autoFilter = { from: "A1", to: "I1" }
+    summary.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: summary.columnCount } }
 
     const indicators = workbook.addWorksheet("Indicadores")
     indicators.columns = [

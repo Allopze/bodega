@@ -6,9 +6,10 @@
  *
  * Esas actividades no tienen filas en `pdtp_activity_schedule`: su plan son las
  * ocurrencias (`pdtp_scheduled_instances`) que nacen al activar el programa.
- * El indicador ya las suma (`compliance.ts`); la planilla y los Excel sólo
- * leían la grilla y las mostraban sin plan. Acá se aplican las MISMAS reglas
- * que el indicador, para que las dos cifras coincidan:
+ * El indicador ya las suma (`compliance.ts`); la planilla, los Excel, el avance
+ * por eje, el reporte de gestión y los objetivos del cierre sólo leían la
+ * grilla y las mostraban sin plan. Acá se aplican las MISMAS reglas que el
+ * indicador, para que las cifras coincidan:
  *
  * - «no aplica» y «cancelada» no cuentan;
  * - lo exigible va desde el día chileno de la activación —o de la incorporación
@@ -27,7 +28,9 @@ import { and, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { pdtpActivities, pdtpActivitySchedule, pdtpExecutions, pdtpPrograms, pdtpScheduledInstances } from "@/db/schema"
 import { hasPdtpOwnCalendar } from "./activities"
-import { loadPdtpCoverageGoals, pdtpChileDay, type PdtpCoverageGoal } from "./compliance"
+// Ciclo a sabiendas: `compliance.ts` usa este módulo en el avance por eje. Los
+// dos se llaman sólo dentro de funciones, nunca al cargar.
+import { effectiveApprovedExecutionsByCell, loadPdtpCoverageGoals, pdtpChileDay, type PdtpCoverageGoal } from "./compliance"
 import { pdtpPeriodFromChileDate } from "./period"
 import { isPdtpActivityEffectiveAt } from "./retirement"
 import { expandPdtpScheduleDefinition, type PdtpScheduleDefinition } from "./schedule-definition"
@@ -132,6 +135,37 @@ export type PdtpOwnDateLookup = {
   get(worksiteId: string | null, activityId: string): PdtpOwnDateCells | null
   /** Las celdas de todas las actividades de una faena. */
   all(worksiteId: string | null, kind: "full" | "effective"): PdtpOwnDateCell[]
+}
+
+/**
+ * Sin fechas propias: cada vista mide sólo la grilla. Es la regla con la que se
+ * firmaron los cierres de `schemaVersion` 1 (`period-closures.ts`).
+ */
+export const NO_PDTP_OWN_DATES: PdtpOwnDateLookup = { get: () => null, all: () => [] }
+
+/**
+ * Lo ejecutado, por celda, de las actividades con fecha propia de UNA faena: lo
+ * que cumplieron sus ocurrencias más lo del libro que no es el hecho de una de
+ * ellas. En una meta de cobertura las asistencias no son «ejecutado»: cuenta si
+ * la meta de cada fecha se cumplió, y eso ya viene en sus celdas.
+ */
+export function pdtpOwnDateExecutedCells(input: {
+  ownDates: PdtpOwnDateLookup
+  worksiteId: string
+  /** Ejecuciones aprobadas de la faena, ya recortadas a la ventana; las de otras actividades se ignoran. */
+  approvedRows: Parameters<typeof effectiveApprovedExecutionsByCell>[0]
+  isCoverage: (activityId: string) => boolean
+  /** El corte de exigibilidad de la faena. */
+  instanceCutoff: string | null | undefined
+}): Array<{ activityId: string; month: number; week: number; executedQuantity: number }> {
+  const { ownDates, worksiteId } = input
+  return [
+    ...ownDates.all(worksiteId, "effective"),
+    ...effectiveApprovedExecutionsByCell(
+      input.approvedRows.filter((row) => ownDates.get(worksiteId, row.activityId) && !input.isCoverage(row.activityId)),
+      { instanceCutoff: input.instanceCutoff },
+    ),
+  ]
 }
 
 /**

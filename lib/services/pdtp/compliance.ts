@@ -43,6 +43,7 @@ import {
 import { isPdtpActivityEffectiveForPeriod } from "./retirement"
 import { chileDateParts, todayInChile } from "@/lib/utils"
 import { pdtpScheduledInstanceCountsAsExecuted } from "./scheduled-compliance"
+import { loadPdtpOwnDateCells, pdtpOwnDateExecutedCells } from "./own-date-cells"
 
 /**
  * Día chileno (YYYY-MM-DD) de un instante guardado. Una fecha pura ya es un día
@@ -315,8 +316,8 @@ export type PdtpExecutionCellOptions = {
    */
   instanceCutoff?: string | null
   /**
-   * Para las vistas que no representan ocurrencias (eje, reporte de gestión, y
-   * la planilla en las actividades sin fecha propia): el hecho descontado de su
+   * Para las actividades sin fecha propia en el eje, el reporte de gestión y la
+   * planilla, que no representan ocurrencias: el hecho descontado de su
    * celda se suma en la celda de su ocurrencia, con la cantidad planificada de
    * la ocurrencia, que es donde lo cuenta el indicador. Sin esto la vista lo perdería. El indicador y el
    * RE-36 (que tiene su hoja de calendario de ocurrencias) no lo piden: allí
@@ -1606,13 +1607,26 @@ export async function getPdtpComplianceByCategoryForScope(
    * vino. I12: calendario, obligaciones y exclusiones de todas las faenas se
    * leen a la vez y una sola vez; antes el piso anual consultaba las
    * obligaciones faena por faena, en serie. */
-  const [loaded, closedOnTimeRows, exclusions] = await Promise.all([
-    loadIndicatorVersionWindow(program.id).then((window) => loadApprovedExecutionsForWorksites(
-      scheduledIds,
-      program.year,
-      worksiteIds,
-      { programId: program.id, activatedAt: program.activatedAt, until: window?.until ?? null },
-    )),
+  const [{ loaded, ownDates }, closedOnTimeRows, exclusions] = await Promise.all([
+    loadIndicatorVersionWindow(program.id).then(async (window) => {
+      const loaded = await loadApprovedExecutionsForWorksites(
+        scheduledIds,
+        program.year,
+        worksiteIds,
+        { programId: program.id, activatedAt: program.activatedAt, until: window?.until ?? null },
+      )
+      // Las de fecha propia no están en la grilla: su plan son sus ocurrencias.
+      const measured = new Set(scheduledIds)
+      const ownDates = await loadPdtpOwnDateCells({
+        program,
+        activities: scorable.filter((row) => measured.has(row.id)),
+        worksites: loaded.perWorksite.map((entry) => ({
+          worksiteId: entry.worksiteId, activationCutoff: entry.cutoff ?? null, excludedActivityIds: entry.excludedActivityIds,
+        })),
+        successorActivatedAt: window?.successor?.activatedAt ?? null,
+      })
+      return { loaded, ownDates }
+    }),
     loadClosedOnTimeRows(closedOnTimeIds, worksiteIds),
     withMinimum.length > 0
       ? db.select({
@@ -1638,15 +1652,25 @@ export async function getPdtpComplianceByCategoryForScope(
   // cubre a otra ni un mes sin plan cubre uno en cero.
   for (const entry of loaded.perWorksite) {
     const plannedByActivityMonth = new Map<string, number>()
-    for (const row of entry.scheduleRows) {
+    for (const row of [...entry.scheduleRows, ...ownDates.all(entry.worksiteId, "effective")]) {
       const key = `${row.activityId}:${row.month}`
       plannedByActivityMonth.set(key, (plannedByActivityMonth.get(key) ?? 0) + row.plannedQuantity)
       bump(row.activityId, "planned", row.plannedQuantity)
     }
     const executedByActivityMonth = new Map<string, number>()
-    // PREV-I08-a: el eje no representa ocurrencias; el hecho de una ocurrencia
-    // se cuenta en su celda (`instanceCells`), igual que en el indicador.
-    for (const cell of effectiveApprovedExecutionsByCell(entry.executionRows, { instanceCutoff: entry.cutoff, instanceCells: true })) {
+    // PREV-I08-a: en la grilla el hecho de una ocurrencia se cuenta en su celda
+    // (`instanceCells`), igual que en el indicador.
+    const executedCells = [
+      ...effectiveApprovedExecutionsByCell(
+        entry.executionRows.filter((row) => !ownDates.get(entry.worksiteId, row.activityId)),
+        { instanceCutoff: entry.cutoff, instanceCells: true },
+      ),
+      // Las metas de cobertura están fuera del eje: acá no llega ninguna.
+      ...pdtpOwnDateExecutedCells({
+        ownDates, worksiteId: entry.worksiteId, approvedRows: entry.executionRows, isCoverage: () => false, instanceCutoff: entry.cutoff,
+      }),
+    ]
+    for (const cell of executedCells) {
       const key = `${cell.activityId}:${cell.month}`
       executedByActivityMonth.set(key, (executedByActivityMonth.get(key) ?? 0) + cell.executedQuantity)
     }

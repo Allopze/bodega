@@ -436,7 +436,7 @@ describe("indicador: un solo conteo por hecho (PREV-I08-a, residuales)", () => {
     const { getPdtpManagementReport } = await import("@/lib/services/pdtp/management-report")
     await seedConfig({ connector: "inspections" })
     // Una actividad del creador nuevo con celdas de grilla además de sus
-    // ocurrencias: es lo que ven las vistas que no representan ocurrencias.
+    // ocurrencias: las dos cuentan, y el hecho una sola vez.
     await inMemoryDb.insert(schema.pdtpActivitySchedule).values([
       { id: "sched-si-3-1", activityId: ACT, year: Y, month: 3, week: 1, plannedQuantity: 1, sourceColumn: "manual" },
       { id: "sched-si-4-1", activityId: ACT, year: Y, month: 4, week: 1, plannedQuantity: 1, sourceColumn: "manual" },
@@ -445,13 +445,17 @@ describe("indicador: un solo conteo por hecho (PREV-I08-a, residuales)", () => {
     await fact({ sourceType: "inspeccion", sourceId: "run-abril", day: "04-02", autoApprove: true })
     expect((await instance(INST_B)).status).toBe("completed")
 
-    const march = await getPdtpManagementReport({ programId: PROGRAM, worksiteId: WS, scope: "all", filters: { monthFrom: 3, monthTo: 3 } })
-    const april = await getPdtpManagementReport({ programId: PROGRAM, worksiteId: WS, scope: "all", filters: { monthFrom: 4, monthTo: 4 } })
-    expect(march!.activities[0]).toMatchObject({ planned: 1, executed: 1 })
-    expect(april!.activities[0]).toMatchObject({ planned: 1, executed: 0 })
+    const reportOf = async (month: number, countOwnDates?: boolean) =>
+      (await getPdtpManagementReport({ programId: PROGRAM, worksiteId: WS, scope: "all", filters: { monthFrom: month, monthTo: month }, countOwnDates }))!.activities[0]
     const indicators = await getPdtpComplianceIndicators(PROGRAM, WS)
-    expect(indicators!.monthly[2]!.executed).toBe(1)
-    expect(indicators!.monthly[3]!.executed).toBe(0)
+    expect(indicators!.monthly[2]).toMatchObject({ planned: 3, executed: 1 })
+    expect(indicators!.monthly[3]).toMatchObject({ planned: 1, executed: 0 })
+    expect(await reportOf(3)).toMatchObject({ planned: 3, executed: 1 })
+    expect(await reportOf(4)).toMatchObject({ planned: 1, executed: 0 })
+    // La regla de los cierres ya firmados: sólo la grilla, con el hecho en la
+    // celda de su ocurrencia.
+    expect(await reportOf(3, false)).toMatchObject({ planned: 1, executed: 1 })
+    expect(await reportOf(4, false)).toMatchObject({ planned: 1, executed: 0 })
   })
 
   it("una ocurrencia completada cuya ejecución enlazada no está aprobada no cuenta (D19)", async () => {
