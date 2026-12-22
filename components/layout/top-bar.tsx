@@ -73,6 +73,9 @@ const OWN_SEARCH_PATTERNS = [
   // La ayuda de Mantención son guías, no una lista: no hay nada que filtrar.
   /^\/mantencion\/ayuda$/,
   /^\/prevencion\/miper\/(?!factores(?:\/|$)|controles(?:\/|$))[^/]+$/,
+  // El panel de cumplimiento del PDTP: mosaicos y gráficos, sin lista (mismo criterio que
+  // `/dashboard` y `/mantencion/panel`). El input le quitaba el ancho al título (F135).
+  /^\/prevencion\/pdtp$/,
   // La ficha de un programa anual: su planilla se filtra por hoja, faena y estado, y ninguna tarjeta
   // lee el input de la shell, que además le quitaba el ancho al título (F127). Sus subpáginas
   // («Centro de vinculaciones») y las demás listas de `/prevencion/pdtp` lo conservan.

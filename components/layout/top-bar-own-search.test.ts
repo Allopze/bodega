@@ -72,8 +72,11 @@ describe("buscador de la shell", () => {
   it("la ficha de un programa anual no lo ofrece; sus subpáginas y las listas de PDTP sí (F127)", () => {
     expect(hidesShellSearch("/prevencion/pdtp/pdtp-2027-v1")).toBe(true)
     for (const path of [
-      "/prevencion/pdtp", "/prevencion/pdtp/pdtp-2027-v1/habilitacion",
+      "/prevencion/pdtp/pdtp-2027-v1/habilitacion",
       ...["acciones", "actividades", "aplicabilidad", "aprobaciones", "cierres", "cobertura", "plantillas", "programas"].map((list) => `/prevencion/pdtp/${list}`),
     ]) expect(hidesShellSearch(path), path).toBe(false)
+  })
+  it("el panel de cumplimiento del PDTP no lo ofrece: son mosaicos y gráficos, sin lista (F135)", () => {
+    expect(hidesShellSearch("/prevencion/pdtp")).toBe(true)
   })
 })

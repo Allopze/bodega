@@ -204,7 +204,19 @@ A 1366 px, con más de una faena, el título se leía «Actividades del programa
 | `npm run typecheck` y compilación de producción | En verde |
 | E2E: creación (con este título agregado al caso de 1366 px), atrasadas, contexto de ida y vuelta, asignación | 24 en verde |
 
-De paso se midieron 15 páginas del PDTP a 1366 y 1280 px. Sólo queda cortado el título del panel principal.
+De paso se midieron 15 páginas del PDTP a 1366 y 1280 px. Sólo quedaba cortado el título del panel principal, que se corrigió después (F135).
+
+## Título del panel principal (F135)
+
+«Panel de cumplimiento SG-SST» se cortaba por 18 px a 1366 px y por 104 a 1280. La barra superior ofrecía ahí «Filtrar en esta página», pero el panel son mosaicos y gráficos: no hay lista que filtrar y escribir no hacía nada. Se oculta en esa página, igual que en Inicio y en el panel de Mantención. Las listas del PDTP lo conservan y los tres botones siguen iguales.
+
+| Revisión | Resultado |
+|---|---|
+| Prueba escrita antes del arreglo | Fallaba; ahora pasa. Otra ya fijaba que las listas del PDTP conserven el filtro |
+| Título en el navegador a 1280, 1366, 1440 y 1920 px, con el administrador y con un usuario de una faena | Completo, sin errores de consola |
+| Unitarias de PDTP y de la barra superior | 69 archivos, 636 pruebas en verde |
+| `npm run typecheck` y compilación de producción | En verde |
+| E2E que pasan por el panel: creación (con este título agregado al caso de 1366 px), plantillas y Excel, transición anual, contexto de ida y vuelta, registro en móvil, anchos, teclado y zoom 200 % | 90 en verde |
 
 ## Verificación del formulario
 
@@ -223,7 +235,7 @@ De paso se midieron 15 páginas del PDTP a 1366 y 1280 px. Sólo queda cortado e
 
 ## Queda por decidir
 
-- **A 1366 px se corta el título del panel principal** («Panel de cumplimiento SG-SST»): le faltan 18 px por los tres botones de la cabecera (F135). Es anterior a esta rama y no se tocó.
+- **A 1024 px el título del panel principal sigue cortado** para quien ve los tres botones: caben 159 de 233 px. Con dos botones se lee completo. Arreglarlo pide acortar o agrupar botones.
 
 ## Antes de desplegar
 
