@@ -336,9 +336,12 @@ export async function stagePdtpXlsxImport(input: {
       catalogActivityIdByNumber[String(activity.n)] = existingIdentity
       continue
     }
-    const matches = catalogRevisions.filter((candidate) => candidate.description === activity.activity && candidate.executionGuidance === activity.program)
+    // Varias revisiones de una actividad (p. ej. sólo cambió el título) son una identidad.
+    const matches = [...new Set(catalogRevisions
+      .filter((candidate) => candidate.description === activity.activity && candidate.executionGuidance === activity.program)
+      .map((candidate) => candidate.id))]
     if (matches.length === 1) {
-      catalogActivityIdByNumber[String(activity.n)] = matches[0]!.id
+      catalogActivityIdByNumber[String(activity.n)] = matches[0]!
     } else if (matches.length > 1) {
       blockingErrors.push(`La actividad N°${activity.n} coincide con más de una identidad del catálogo; vincúlala explícitamente.`)
     } else {

@@ -33,6 +33,7 @@ import {
   users,
   worksites,
 } from "@/db/schema"
+import { instrumentNoun, withDefiniteArticle } from "@/lib/prevention/pdtp/accreditation-preview"
 import { todayInChile } from "@/lib/utils"
 import { getPdtpExecutionConnector, type PdtpExecutionConnector } from "./connectors"
 import {
@@ -286,7 +287,7 @@ function evaluateWorksite(
   if (healthy.length === 0) {
     return {
       state: "pending_link",
-      reason: `Falta vincular un instrumento de ${connector.label} (${kindsText(connector)}).`,
+      reason: `Falta elegir ${withDefiniteArticle(instrumentNoun(connector.instrumentKinds))}.`,
       nextAction: { kind: "link", connectorKey: connector.key, kindLabel: kindsText(connector) },
     }
   }

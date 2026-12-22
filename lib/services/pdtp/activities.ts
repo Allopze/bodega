@@ -184,6 +184,16 @@ export type PdtpScheduleWriteResult = {
 }
 
 /**
+ * Una definición de calendario moderna (fecha, frecuencia, evento o a demanda)
+ * es la única fuente de lo planificado. El indicador SUMA las celdas de la
+ * grilla y las ocurrencias, así que escribir ambas cuenta doble.
+ */
+export function hasPdtpOwnCalendar(definition: unknown): boolean {
+  return Boolean(definition) && typeof definition === "object"
+    && (definition as { kind?: unknown }).kind !== "legacy_grid"
+}
+
+/**
  * Núcleo transaccional de toda escritura del calendario de una actividad:
  * bloquea la fila (`SELECT … FOR UPDATE`), lee las celdas vigentes del año,
  * valida `expectedFingerprint` contra ellas (huella obsoleta ⇒
@@ -334,28 +344,42 @@ async function correctPdtpActivityText(
     eq(pdtpCatalogActivityRevisions.revision, activity.catalogRevision ?? 0),
   )).limit(1)
 
-  const title = text.title.trim()
-  const description = text.description.trim()
-  const executionGuidance = text.executionGuidance.trim()
+  const sent = {
+    title: text.title.trim(),
+    description: text.description.trim(),
+    executionGuidance: text.executionGuidance.trim(),
+  }
   // Se compara con lo que la persona ve en este programa (mismo criterio que
   // `pdtpActivityDisplayTitleSql` para el título).
   const shownTitle = adopted?.title ?? activity.activity
-  if (title === shownTitle.trim() && description === activity.activity.trim() && executionGuidance === activity.program.trim()) {
-    return null
+  const changed = {
+    title: sent.title !== shownTitle.trim(),
+    description: sent.description !== activity.activity.trim(),
+    executionGuidance: sent.executionGuidance !== activity.program.trim(),
   }
+  if (!changed.title && !changed.description && !changed.executionGuidance) return null
   if (catalog.currentRevision !== activity.catalogRevision) {
     throw new Error("El catálogo tiene una versión más nueva del texto de esta actividad. Elige «Usar el texto nuevo» en el menú de la actividad y después corrige lo que falte.")
   }
 
+  // Lo que la persona no cambió puede ser texto propio de este programa: la
+  // revisión, que ven los demás, conserva en ese campo el del catálogo.
+  const title = changed.title || !adopted ? sent.title : adopted.title
   const revision = await createCatalogActivityRevision({
     catalogActivityId,
     title,
-    description,
-    executionGuidance,
+    description: changed.description || !adopted ? sent.description : adopted.description,
+    executionGuidance: changed.executionGuidance || !adopted ? sent.executionGuidance : adopted.executionGuidance,
     changeNote: `Corrección del texto desde el programa «${program.title}»`,
     createdByUserId: userId,
   }, tx)
-  const row = await adoptLatestCatalogRevision(activity.id, tx)
+  await adoptLatestCatalogRevision(activity.id, tx)
+  // Y esta actividad conserva el suyo en los campos que no cambió.
+  const [row] = await tx.update(pdtpActivities).set({
+    activity: changed.description ? sent.description : activity.activity,
+    program: changed.executionGuidance ? sent.executionGuidance : activity.program,
+  }).where(eq(pdtpActivities.id, activity.id)).returning()
+  if (!row) throw new Error("No se pudo actualizar la actividad PDTP.")
   await recordAudit({
     userId,
     action: "update",
@@ -911,7 +935,13 @@ export async function updatePdtpActivity(rawInput: PdtpActivityUpdateInput, user
   }
 
   const horizon = deriveScheduleHorizon(program)
-  const { cells: effectiveSchedule, origin: scheduleWriteOrigin } = resolveScheduleWrite({ input, activity, horizon })
+  const ownCalendar = hasPdtpOwnCalendar(nextScheduleDefinition)
+  if (ownCalendar && input.scheduleOverrides?.some((cell) => Number(cell.plannedQuantity) > 0)) {
+    throw new Error("Esta actividad se planifica con su fecha o frecuencia y la matriz semanal no se usa. Cambia cuándo se hace en «Editar».")
+  }
+  const scheduleWrite = ownCalendar
+    ? { cells: undefined, origin: "none" as const }
+    : resolveScheduleWrite({ input, activity, horizon })
 
   // Actividad + calendario + changelog en una sola transacción. El borrado de
   // celdas obsoletas es autoritativo, así que si commiteaba y los inserts
@@ -938,6 +968,17 @@ export async function updatePdtpActivity(rawInput: PdtpActivityUpdateInput, user
     // validación y el guardado (`updateWorkerCapability` las toma FOR UPDATE).
     if (input.subjectSource !== undefined || input.subjectCapabilityCodes !== undefined) {
       await validateCapabilitySubjectConfiguration(nextSubjectSource, nextSubjectCapabilityCodes, tx)
+    }
+    // Con calendario propio no se escriben celdas; las que hayan quedado se limpian.
+    let effectiveSchedule = scheduleWrite.cells
+    let scheduleWriteOrigin: string = scheduleWrite.origin
+    if (ownCalendar) {
+      const [stale] = await tx.select({ id: pdtpActivitySchedule.id }).from(pdtpActivitySchedule)
+        .where(and(eq(pdtpActivitySchedule.activityId, activity.id), eq(pdtpActivitySchedule.year, program.year))).limit(1)
+      if (stale) {
+        effectiveSchedule = []
+        scheduleWriteOrigin = "own_calendar_cleanup"
+      }
     }
     const { currentCells, currentSource, scheduleDiff } = await writePdtpActivitySchedule(tx, {
       activityId: input.activityId,
@@ -1142,7 +1183,8 @@ export async function addPdtpActivity(
     return { sheetCode, sheet }
   }))
 
-  const schedule = input.schedule ?? (!input.scheduleDefinition && (input.scheduleMode ?? "scheduled") === "scheduled" && input.recurrenceRule
+  // Con calendario propio la grilla no se usa: escribirla contaría dos veces lo mismo.
+  const schedule = hasPdtpOwnCalendar(input.scheduleDefinition) ? [] : input.schedule ?? (!input.scheduleDefinition && (input.scheduleMode ?? "scheduled") === "scheduled" && input.recurrenceRule
     ? projectRecurrenceToLegacySchedule(input.recurrenceRule, deriveScheduleHorizon(program))
     : [])
 

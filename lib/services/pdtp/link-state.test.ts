@@ -48,7 +48,7 @@ describe("estado derivado de una actividad frente a sus instrumentos", () => {
       expect(result.state).toBe("pending_link")
       expect(result.byWorksite.map((entry) => entry.state)).toEqual(["pending_link", "pending_link"])
       expect(result.byWorksite[0]!.nextAction).toEqual({ kind: "link", connectorKey: "training", kindLabel: "Curso" })
-      expect(result.reason).toContain("Capacitación")
+      expect(result.reason).toBe("Falta elegir el curso.")
     })
 
     it("un vínculo a todas las faenas las cubre a todas", () => {
@@ -67,7 +67,7 @@ describe("estado derivado de una actividad frente a sus instrumentos", () => {
       expect(result.state).toBe("pending_link")
       // El motivo agregado no contradice el vínculo que ya existe: dice cuántas faenas faltan.
       expect(result.reason).toBe("Vinculada en 1 de 2 faenas: falta en 1.")
-      expect(result.byWorksite[1]!.reason).toContain("Falta vincular")
+      expect(result.byWorksite[1]!.reason).toContain("Falta elegir")
     })
 
     it("con un vínculo parcial el motivo agregado cuenta las faenas vinculadas y las que faltan", () => {
@@ -82,8 +82,8 @@ describe("estado derivado de una actividad frente a sus instrumentos", () => {
     })
 
     it("sin ningún vínculo, o con una sola faena, el motivo sigue siendo el de falta de instrumento", () => {
-      expect(derive({ worksites: Array.from({ length: 7 }, (_, index) => ({ id: `ws-${index}`, name: `Faena ${index}` })) }).reason).toContain("Falta vincular un instrumento")
-      expect(derive({ worksites: [WS_A] }).reason).toContain("Falta vincular un instrumento")
+      expect(derive({ worksites: Array.from({ length: 7 }, (_, index) => ({ id: `ws-${index}`, name: `Faena ${index}` })) }).reason).toBe("Falta elegir el curso.")
+      expect(derive({ worksites: [WS_A] }).reason).toBe("Falta elegir el curso.")
     })
 
     it("un vínculo parcial a un instrumento todavía no vigente cuenta como vinculado en ese motivo", () => {

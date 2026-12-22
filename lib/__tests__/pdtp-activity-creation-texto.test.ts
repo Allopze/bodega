@@ -49,7 +49,10 @@ afterAll(async () => {
 const { createPublishedCatalogActivityAndAddToProgram, PdtpCatalogCodeConflictError, pdtpCatalogCodeFromTitle } =
   await import("@/lib/services/pdtp/activity-creation")
 const { updatePdtpActivity } = await import("@/lib/services/pdtp/activities")
-const { createCatalogActivityRevision } = await import("@/lib/services/pdtp/catalog-activities")
+const { createCatalogActivityRevision, loadAdoptedCatalogTitles } = await import("@/lib/services/pdtp/catalog-activities")
+const { applyPdtpSchedulePresetToActivities } = await import("@/lib/services/pdtp/schedule-batch")
+const { materializePdtpScheduledInstances } = await import("@/lib/services/pdtp/scheduled-instances")
+const { loadPdtpActivityCalculationSources } = await import("@/lib/services/pdtp/compliance")
 const { getPdtpUnplannedScheduledWarnings } = await import("@/lib/services/pdtp/lifecycle")
 const { computePdtpProgramContentDigest } = await import("@/lib/services/pdtp/content-digest")
 const { pdtpActivityDisplayTitleSql } = await import("@/lib/services/pdtp/activity-title-sql")
@@ -242,6 +245,28 @@ describe("corregir el texto en un programa en borrador", () => {
     expect(audits.filter((row) => row.action === "update")).toHaveLength(1)
   })
 
+  it("corregir un campo no publica los textos propios del programa en los otros", async () => {
+    const { id, catalogId } = await seedShared()
+    await inMemoryDb.update(schema.pdtpActivities)
+      .set({ activity: "Descripción propia de este año", program: "Guía propia de este año" })
+      .where(eq(schema.pdtpActivities.id, id))
+
+    await updatePdtpActivity({ activityId: id, text: { title: TEXT.title, description: "Descripción propia de este año", executionGuidance: "Guía propia de este año" } }, USER_ID)
+
+    const latest = (await revisions(catalogId)).find((revision) => revision.revision === 2)
+    expect(latest).toMatchObject({ title: TEXT.title, description: "Descripción original", executionGuidance: "Guía original" })
+    expect(await loadActivity(id)).toMatchObject({ catalogRevision: 2, activity: "Descripción propia de este año", program: "Guía propia de este año" })
+  })
+
+  it("entrega el título adoptado por cada actividad de catálogo del programa", async () => {
+    const { id, otherId, catalogId } = await seedShared()
+    await createCatalogActivityRevision({ catalogActivityId: catalogId, ...TEXT, changeNote: "Cambio desde Administración" })
+    expect(await loadAdoptedCatalogTitles(PROGRAM_A)).toEqual({ [id]: TITLE })
+    expect(await loadAdoptedCatalogTitles(PROGRAM_B)).toEqual({ [otherId]: TITLE })
+    await inMemoryDb.update(schema.pdtpActivities).set({ catalogActivityId: null, catalogRevision: null }).where(eq(schema.pdtpActivities.id, id))
+    expect(await loadAdoptedCatalogTitles(PROGRAM_A)).toEqual({})
+  })
+
   it("si falla otra parte del guardado, tampoco queda la revisión", async () => {
     const { id, catalogId } = await seedShared()
     const before = await loadActivity(id)
@@ -296,6 +321,16 @@ describe("aviso de actividades sin fechas", () => {
     expect(await getPdtpUnplannedScheduledWarnings(PROGRAM_A)).toEqual([])
   })
 
+  it("con definición moderna mandan sus fechas: unas celdas sobrantes no callan el aviso", async () => {
+    const { annualActivityId } = await create({ title: "Celdas sobrantes" })
+    await setSchedule(annualActivityId, { version: 1, kind: "one_time", date: `${YEAR + 5}-01-01` })
+    await insertCell(annualActivityId)
+    expect(await getPdtpUnplannedScheduledWarnings(PROGRAM_A)).toHaveLength(1)
+    await setSchedule(annualActivityId, { version: 1, kind: "legacy_grid" })
+    await insertCell(annualActivityId)
+    expect(await getPdtpUnplannedScheduledWarnings(PROGRAM_A)).toEqual([])
+  })
+
   it.each([
     ["sin definición", null],
     ["grilla antigua sin celdas", { version: 1, kind: "legacy_grid" }],
@@ -307,5 +342,84 @@ describe("aviso de actividades sin fechas", () => {
     const { annualActivityId } = await create({ title: "Sin fechas" })
     await setSchedule(annualActivityId, definition)
     expect(await getPdtpUnplannedScheduledWarnings(PROGRAM_A)).toEqual([expect.stringMatching(/1 actividad periódica no tiene ninguna semana planificada/)])
+  })
+})
+
+async function insertCell(activityId: string, month = 1) {
+  await inMemoryDb.insert(schema.pdtpActivitySchedule).values({
+    id: `${activityId}-s-${YEAR}-${month}-1`, activityId, year: YEAR, month, week: 1, plannedQuantity: 1, sourceColumn: "manual",
+  })
+}
+
+async function cellsOf(activityId: string) {
+  return inMemoryDb.select().from(schema.pdtpActivitySchedule).where(eq(schema.pdtpActivitySchedule.activityId, activityId))
+}
+
+describe("una actividad con calendario propio no lleva además celdas", () => {
+  const WS_ID = "ws-txt"
+  const ON_DEMAND = { version: 1 as const, kind: "on_demand" as const, dueValue: 5, dueUnit: "day" as const }
+  const QUARTERLY_RULE = { ...RECURRENCE, interval: 3 }
+  const months = (...planned: number[]) => Array.from({ length: 12 }, (_, index) => planned.includes(index + 1) ? 1 : 0)
+
+  beforeEach(async () => {
+    await inMemoryDb.insert(schema.worksites).values({ id: WS_ID, name: "Faena", code: "TX", isActive: true }).onConflictDoNothing()
+    await inMemoryDb.update(schema.pdtpPrograms).set({ appliesToAllWorksites: true }).where(eq(schema.pdtpPrograms.id, PROGRAM_A))
+  })
+
+  async function createWith(overrides: Record<string, unknown>) {
+    const result = await createPublishedCatalogActivityAndAddToProgram({
+      programId: PROGRAM_A, definition: { title: TITLE }, execution: { ...execution(), ...overrides } as never,
+    }, ACTOR)
+    return result.annualActivityId
+  }
+
+  /** Lo planificado por mes que ve el indicador, con las ocurrencias ya materializadas. */
+  async function planned(activityId: string) {
+    await materializePdtpScheduledInstances({ programId: PROGRAM_A })
+    const sources = await loadPdtpActivityCalculationSources(PROGRAM_A, [WS_ID], activityId)
+    return sources.get(WS_ID)!.plannedByMonth
+  }
+
+  it("fecha límite editada de nuevo: sigue exigiéndose sólo en su mes", async () => {
+    const id = await createWith({ scheduleDefinition: ONE_TIME })
+    await updatePdtpActivity({ activityId: id, scheduleMode: "scheduled", recurrenceRule: QUARTERLY_RULE, scheduleDefinition: ONE_TIME }, USER_ID)
+    expect(await planned(id)).toEqual(months(9))
+    expect(await cellsOf(id)).toEqual([])
+  })
+
+  it("a demanda que pasa a fecha límite", async () => {
+    const id = await createWith({ scheduleMode: "on_demand", recurrenceRule: null, scheduleDefinition: ON_DEMAND })
+    await updatePdtpActivity({ activityId: id, scheduleMode: "scheduled", recurrenceRule: RECURRENCE, scheduleDefinition: ONE_TIME }, USER_ID)
+    expect(await planned(id)).toEqual(months(9))
+  })
+
+  it("mensual que pasa a cada 3 meses planifica 4, no 6", async () => {
+    const id = await createWith({})
+    await updatePdtpActivity({ activityId: id, recurrenceRule: QUARTERLY_RULE, scheduleDefinition: { ...MONTHLY, every: 3 } }, USER_ID)
+    expect(await planned(id)).toEqual(months(1, 4, 7, 10))
+  })
+
+  it("las celdas sobrantes se limpian al guardar y la matriz semanal se rechaza", async () => {
+    const id = await createWith({ scheduleDefinition: ONE_TIME })
+    await insertCell(id, 2)
+    await expect(updatePdtpActivity({ activityId: id, scheduleOverrides: [{ month: 3, week: 1, plannedQuantity: 1 }] }, USER_ID))
+      .rejects.toThrow(/matriz semanal no se usa/)
+    expect(await cellsOf(id)).toHaveLength(1)
+    await updatePdtpActivity({ activityId: id, notes: "Nota" }, USER_ID)
+    expect(await cellsOf(id)).toEqual([])
+    expect(await planned(id)).toEqual(months(9))
+  })
+
+  it("el patrón en lote la salta con su motivo y sí planifica la de grilla", async () => {
+    const modern = await createWith({ scheduleDefinition: ONE_TIME })
+    const grid = await createWith({})
+    await inMemoryDb.update(schema.pdtpActivities).set({ scheduleDefinition: null, recurrenceRule: null }).where(eq(schema.pdtpActivities.id, grid))
+
+    for (const mode of ["fill_empty", "replace"] as const) {
+      const result = await applyPdtpSchedulePresetToActivities({ programId: PROGRAM_A, activityIds: [modern, grid], preset: "weekly", params: {}, mode }, USER_ID)
+      expect(result.skippedConflicts).toEqual([expect.objectContaining({ activityId: modern, reason: "has_own_calendar" })])
+    }
+    expect(await cellsOf(modern)).toEqual([])
+    expect((await cellsOf(grid)).length).toBeGreaterThan(0)
   })
 })

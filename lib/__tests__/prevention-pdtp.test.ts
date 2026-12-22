@@ -936,6 +936,34 @@ describe("prevention PDTP service", () => {
     expect(history[0]!.reason).toMatch(/PROGRAMA_ACTIVIDADES_DEFINITIVO\.xlsx/)
   })
 
+  it("dos revisiones con la misma descripción y guía siguen siendo una sola identidad al importar", async () => {
+    const { readFile } = await import("node:fs/promises")
+    const { createLegacyPdtpProgramForTests, stagePdtpXlsxImport } = await import("@/lib/services/prevention-pdtp")
+    const { createCatalogActivity, createCatalogActivityRevision, publishCatalogActivity } = await import("@/lib/services/pdtp/catalog-activities")
+    const first = PDTP_2026_WORKBOOK_CATALOG.activities[0]!
+    // Texto propio del caso: otras pruebas dejan en el catálogo las actividades del libro.
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(await readFile(path.resolve(process.cwd(), PDTP_2026_SOURCE.repoPath)) as never)
+    const row = workbook.getWorksheet("PDTP GENERAL")!.getRow(first.sourceSheetRow)
+    row.getCell(Number.isFinite(Number(row.getCell(1).value)) ? 2 : 3).value = "Actividad preventiva con dos revisiones"
+    const content = { description: "Actividad preventiva con dos revisiones", executionGuidance: first.program }
+    const identity = await createCatalogActivity({ code: "PDT-TEST-DOS-REVISIONES", title: "Título con error", ...content })
+    await publishCatalogActivity(identity.id)
+    await createCatalogActivityRevision({ catalogActivityId: identity.id, title: "Título corregido", ...content, changeNote: "Corrección del título" })
+
+    const program = await createLegacyPdtpProgramForTests({ year: 2027, title: "Importación con revisiones", userId: "user-1" })
+    const staged = await stagePdtpXlsxImport({
+      programId: program.id,
+      bytes: new Uint8Array(await workbook.xlsx.writeBuffer()),
+      fileName: "programa-con-revisiones.xlsx",
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      userId: "user-1",
+    })
+
+    expect(staged.preview.blockingErrors.filter((error) => /más de una identidad/.test(error))).toEqual([])
+    expect(staged.preview.catalogCandidates.map((candidate) => candidate.activityNumber)).not.toContain(first.n)
+  })
+
   it("creates an unknown imported activity as draft and blocks apply until explicit linking", async () => {
     const { readFile } = await import("node:fs/promises")
     const { applyPdtpImportBatch, createLegacyPdtpProgramForTests, linkPdtpImportCandidate, rollbackPdtpImportBatch, stagePdtpXlsxImport } = await import("@/lib/services/prevention-pdtp")

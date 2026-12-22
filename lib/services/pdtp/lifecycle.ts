@@ -18,6 +18,7 @@ import {
 } from "./approval-flow"
 import { materializePdtpScheduledInstances, programRange } from "./scheduled-instances"
 import { expandPdtpScheduleDefinition } from "./schedule-definition"
+import { hasPdtpOwnCalendar } from "./activities"
 import { isPdtpLegalFolderActivity, listPdtpActivityDocumentRequirements } from "./document-requirements"
 import { sweepPdtpLegalFolders } from "@/lib/services/pdtp-adapters/legal-folder-connector"
 import { reconcilePdtpTriggerEvents } from "./trigger-events"
@@ -188,15 +189,13 @@ export async function getPdtpUnplannedScheduledWarnings(programId: string, clien
   const planned = await client.selectDistinct({ activityId: pdtpActivitySchedule.activityId })
     .from(pdtpActivitySchedule)
     .where(and(inArray(pdtpActivitySchedule.activityId, scheduled.map((activity) => activity.id)), gt(pdtpActivitySchedule.plannedQuantity, 0)))
-  const withPlan = new Set(planned.map((row) => row.activityId))
-  let unplanned = scheduled.filter((activity) => !withPlan.has(activity.id))
-  if (unplanned.length === 0) return []
-  // El creador planifica con `schedule_definition`, sin celdas en la grilla.
+  const withCells = new Set(planned.map((row) => row.activityId))
   const [program] = await client.select().from(pdtpPrograms).where(eq(pdtpPrograms.id, programId)).limit(1)
-  if (program) {
-    const range = programRange(program)
-    unplanned = unplanned.filter((activity) => !hasPdtpScheduledDates(activity, range))
-  }
+  const range = program ? programRange(program) : null
+  // Con calendario propio mandan sus fechas: unas celdas sobrantes no cuentan.
+  const unplanned = scheduled.filter((activity) => range && hasPdtpOwnCalendar(activity.scheduleDefinition)
+    ? !hasPdtpScheduledDates(activity, range)
+    : !withCells.has(activity.id))
   if (unplanned.length === 0) return []
   const list = unplanned.slice(0, 10).map((activity) => `N°${activity.n}`).join(", ")
   return [`${countOf(unplanned.length, "actividad periódica", "actividades periódicas")} no ${unplanned.length === 1 ? "tiene" : "tienen"} ninguna semana planificada (${list}${unplanned.length > 10 ? ", …" : ""}). Planifícalas o clasifícalas como a demanda antes de enviar el programa a revisión.`]
@@ -204,9 +203,8 @@ export async function getPdtpUnplannedScheduledWarnings(programId: string, clien
 
 /** Una definición guardada que no se puede leer cuenta como «sin fechas»: este aviso no puede tumbar la página. */
 function hasPdtpScheduledDates(activity: PdtpActivityRow, range: { startDate: string; endDate: string }): boolean {
-  if (!activity.scheduleDefinition) return false
   try {
-    return expandPdtpScheduleDefinition(activity.scheduleDefinition, range)
+    return expandPdtpScheduleDefinition(activity.scheduleDefinition!, range)
       .some((occurrence) => occurrence.plannedQuantity > 0)
   } catch (error) {
     logger.warn("[pdtp] Programación ilegible al revisar actividades sin fechas", { activityId: activity.id, error })
