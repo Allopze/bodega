@@ -1,11 +1,12 @@
 "use client"
 
 import "maplibre-gl/dist/maplibre-gl.css"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type CSSProperties } from "react"
 import { createPortal } from "react-dom"
 import type { GeoJSONSource, Map as MapLibreMap, Popup } from "maplibre-gl"
 import { maplibreWorkerUrl, resolveMapStyleUrl } from "@/lib/maps/map-style"
 import type { FleetGpsPosition } from "@/lib/services/fleet-gps"
+import { GpsMapResizeHandle, useGpsMapHeight } from "./fleet-gps-map-size"
 import { FleetGpsVehiclePopup } from "./fleet-gps-vehicle-popup"
 import { Card } from "@/components/ui/card"
 
@@ -147,6 +148,7 @@ export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedCha
     }
   }, [onSelectedChange])
   const [error, setError] = useState<string | null>(null)
+  const { height, preview, commit } = useGpsMapHeight()
   const style = resolveMapStyleUrl()
   const hasPositions = positions.length > 0
   const selected = selectedId ? positions.find((position) => position.id === selectedId) ?? null : null
@@ -314,19 +316,24 @@ export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedCha
   return (
     <Card as="section" aria-label="Mapa de posiciones GPS" className="overflow-hidden">
       <div className="relative">
-        {/* Alto ligado a la ventana: con 360 px fijos el mapa quedaba en 4:1 a lo
-            ancho de la página y la flota se veía como una franja; con 65svh llenaba
-            un 1440×900 entero. A 48svh (≈430 px) queda compacto; desde `xl` la lista
-            de vehículos va a su lado con el mismo alto (`FleetGpsSideList`), porque
-            debajo quedaba bajo el pliegue por las cifras y las fuentes de arriba. En
-            móvil manda el piso de 320 px, manejable con el dedo. */}
-        <div ref={element} className="h-[clamp(320px,48svh,560px)] w-full" />
+        {/* Alto ligado a la ventana y ajustable con la barra de abajo. Partió en 360 px fijos (una
+            franja) y luego en 48svh con tope de 560 px, que el usuario encontró muy chico
+            (2026-12-22): ahora abre en 64svh, sin tope en píxeles. Desde `xl` la lista de vehículos
+            va a su lado con el mismo alto (`FleetGpsSideList`), así que crecer no la empuja bajo el
+            pliegue. En el teléfono sigue compacto.
+            MapLibre se redibuja solo al cambiar el contenedor (`trackResize`). */}
+        <div
+          ref={element}
+          style={{ "--gps-map-height": `${height}svh` } as CSSProperties}
+          className="h-[clamp(320px,48svh,560px)] w-full md:h-[max(320px,var(--gps-map-height))]"
+        />
         {error ? (
           <p role="status" className="absolute inset-0 flex items-center justify-center bg-[var(--color-surface-2)] p-6 text-center text-sm text-[var(--color-text-muted)]">
             {error}
           </p>
         ) : null}
       </div>
+      <GpsMapResizeHandle mapRef={element} height={height} onPreview={preview} onCommit={commit} />
       <MapLegend />
       {popupNode && selected ? createPortal(<FleetGpsVehiclePopup position={selected} />, popupNode) : null}
     </Card>
