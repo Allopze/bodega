@@ -18,12 +18,15 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
+import { Combobox } from "@/components/ui/combobox"
+import { Field } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "@/components/ui/checkbox"
+import { useLocalStorageState } from "@/lib/hooks/use-local-storage-state"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { pdtpProgramStatusLabel, pdtpProgramStatusVariant } from "@/lib/prevention/pdtp"
 import { legalRepresentativeStatement, LEGAL_REPRESENTATIVE_ACTING_AS } from "@/lib/prevention/pdtp/legal-representative"
-import type { MinimumContentRow } from "@/lib/prevention/pdtp/minimum-content"
+import type { MinimumContentCandidate, MinimumContentRow } from "@/lib/prevention/pdtp/minimum-content"
 import {
   activatePdtpProgramAction,
   archivePdtpProgramAction,
@@ -103,7 +106,7 @@ export function ProgramLifecycleControls({
   submitWarnings = [],
   activateBlockers = [],
   diffusionNotice = null,
-  minimumContent = [],
+  minimumContent,
   companyName,
   yearClose,
   children,
@@ -124,7 +127,7 @@ export function ProgramLifecycleControls({
   /** PRG-04: aviso que no bloquea la activación (difusión a la dotación o remisión al comité sin registrar). */
   diffusionNotice?: string | null
   /** PRG-03: contenido mínimo de los arts. 8, 13 y 16; advertencia que no bloquea el envío. */
-  minimumContent?: MinimumContentRow[]
+  minimumContent?: { rows: MinimumContentRow[]; activities: MinimumContentCandidate[] }
   /** PRG-02: razón social para la declaración del representante legal. */
   companyName?: string | null
   /** Sección adicional (p. ej. metadata del documento importado) que se
@@ -133,8 +136,12 @@ export function ProgramLifecycleControls({
 }) {
   const router = useRouter()
   const { pending, run } = useOperation({ feedback: "toast", onSuccess: () => router.refresh() })
-  // PRG-03: «No aplica» por elemento faltante, con su motivo.
-  const [notApplicable, setNotApplicable] = React.useState<Record<string, string>>({})
+  // PRG-03 / F126: qué actividad cubre cada elemento y los «No aplica» con su
+  // motivo. Se guardan en el equipo hasta el envío: entre indicarlo y enviar se
+  // sigue editando el programa, y al volver decía «Falta» otra vez.
+  const [minimumContentAnswers, setMinimumContentAnswers] = useLocalStorageState(
+    `pdtp-minimum-content:${program.id}`, NO_ANSWERS, parseMinimumContentAnswers, JSON.stringify,
+  )
   const statusVariant = pdtpProgramStatusVariant(program.status)
   const steps: ApprovalStepProgress[] = approvalSteps ?? [
     {
@@ -177,8 +184,13 @@ export function ProgramLifecycleControls({
               </ul>
             </Callout>
           )}
-          {program.status === "draft" && minimumContent.length > 0 && (
-            <MinimumContentReview rows={minimumContent} reasons={notApplicable} onChange={setNotApplicable} />
+          {program.status === "draft" && minimumContent && minimumContent.rows.length > 0 && (
+            <MinimumContentReview
+              rows={minimumContent.rows}
+              activities={minimumContent.activities}
+              answers={minimumContentAnswers}
+              onChange={setMinimumContentAnswers}
+            />
           )}
           {program.status === "in_review" && activateBlockers.length > 0 && (
             <Callout tone="warning" className="mt-2 max-w-3xl" title="Pendiente antes de activar:">
@@ -240,7 +252,11 @@ export function ProgramLifecycleControls({
               pending={pending}
               disabled={submitBlockers.length > 0}
               disabledReason="Resuelve primero los puntos pendientes listados arriba."
-              onConfirm={() => run(() => submitPdtpProgramForReviewAction(program.id, notApplicable))}
+              onConfirm={() => run(() => submitPdtpProgramForReviewAction(
+                program.id,
+                minimumContentAnswers.reasons,
+                currentCoverage(minimumContentAnswers, minimumContent?.activities ?? []),
+              ))}
             />
           )}
           {canDecideCurrentStep && pendingStep && pendingStep.code === "legal" && (
@@ -441,42 +457,123 @@ function LegalSignAction({
   )
 }
 
+/** Lo que la persona contestó por elemento: `coverage` guarda el id de la actividad; `reasons`, el motivo de «No aplica». */
+type MinimumContentAnswers = { coverage: Record<string, string>; reasons: Record<string, string> }
+
+const NO_ANSWERS: MinimumContentAnswers = { coverage: {}, reasons: {} }
+
+function stringRecord(value: unknown): Record<string, string> {
+  if (!value || typeof value !== "object") return {}
+  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
+}
+
+function parseMinimumContentAnswers(stored: string): MinimumContentAnswers | null {
+  const parsed: unknown = JSON.parse(stored)
+  if (!parsed || typeof parsed !== "object") return null
+  const { coverage, reasons } = parsed as Partial<MinimumContentAnswers>
+  return { coverage: stringRecord(coverage), reasons: stringRecord(reasons) }
+}
+
+/** Sólo lo que apunta a una actividad que sigue vigente: si se retiró o se borró, el elemento vuelve a faltar. */
+function currentCoverage(answers: MinimumContentAnswers, activities: readonly MinimumContentCandidate[]): Record<string, string> {
+  const ids = new Set(activities.map((activity) => activity.id))
+  return Object.fromEntries(Object.entries(answers.coverage).filter(([, id]) => ids.has(id)))
+}
+
+function without(record: Record<string, string>, key: string): Record<string, string> {
+  const { [key]: _removed, ...rest } = record
+  return rest
+}
+
+const joinNumbers = (numbers: readonly number[], last: string) => {
+  const labels = numbers.map((n) => `N°${n}`)
+  return labels.length < 2 ? labels.join("") : `${labels.slice(0, -1).join(", ")} ${last} ${labels.at(-1)}`
+}
+
 /**
  * PRG-03: una fila por elemento del contenido mínimo (arts. 8, 13 y 16 DS 44).
- * Es una advertencia: «No aplica» pide un motivo, que se guarda al enviar a
- * revisión, pero ningún estado bloquea el envío.
+ * Es una advertencia: ningún estado bloquea el envío.
+ *
+ * El sistema sólo reconoce los N° del programa base. Una actividad creada para
+ * este programa la indica la persona con «Ya está en el programa» (F126); «No
+ * aplica» pide un motivo. Las dos cosas se registran al enviar a revisión.
  */
 function MinimumContentReview({
   rows,
-  reasons,
+  activities,
+  answers,
   onChange,
 }: {
   rows: MinimumContentRow[]
-  reasons: Record<string, string>
-  onChange: (next: Record<string, string>) => void
+  activities: MinimumContentCandidate[]
+  answers: MinimumContentAnswers
+  onChange: (next: MinimumContentAnswers) => void
 }) {
+  // Qué fila está eligiendo actividad y cuál acaba de cambiar por un clic: su control nuevo toma el foco.
+  const [choosing, setChoosing] = React.useState<string | null>(null)
   const [editing, setEditing] = React.useState<string | null>(null)
-  const missing = rows.filter((row) => row.status === "missing").length
+  const coverage = currentCoverage(answers, activities)
+  const isPending = (row: MinimumContentRow) => !coverage[row.key] && (answers.reasons[row.key]?.trim().length ?? 0) < 10
+  const missing = rows.filter((row) => row.status === "missing" && isPending(row)).length
+  const toVerify = rows.filter((row) => row.status === "verify" && isPending(row)).length
+  const pendingText = [
+    missing > 0 ? `${missing} ${missing === 1 ? "falta" : "faltan"}` : null,
+    toVerify > 0 ? `${toVerify} por verificar` : null,
+  ].filter(Boolean).join(" y ")
+  const options = activities.map((activity) => ({ value: activity.id, label: `N°${activity.n} · ${activity.title}` }))
   return (
     <section aria-label="Contenido mínimo del programa" className="mt-2 max-w-3xl rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
       <h3 className="border-b border-[var(--color-border)] px-3 py-2 text-sm font-semibold text-[var(--color-text)]">
         Contenido mínimo del programa
         <span className="ml-2 text-xs font-normal text-[var(--color-text-muted)]">
-          {missing === 0 ? "Todo incluido" : `${missing} ${missing === 1 ? "falta" : "faltan"}; no impide el envío`}
+          {pendingText ? `${pendingText}; no impide el envío` : "Nada pendiente"}
         </span>
       </h3>
       <ul className="divide-y divide-[var(--color-border)]">
         {rows.map((row) => {
-          const reason = reasons[row.key]
+          const open = row.status !== "included"
+          const covering = open ? activities.find((activity) => activity.id === coverage[row.key]) : undefined
+          const reason = row.status === "missing" && !covering ? answers.reasons[row.key] : undefined
+          const isChoosing = open && !covering && choosing === row.key
+          const badge = row.status === "included" || covering
+            ? { label: "Incluido", variant: "success" as const }
+            : row.status === "verify"
+              ? { label: "Verificar", variant: "warning" as const }
+              : reason !== undefined
+                ? { label: "No aplica", variant: "default" as const }
+                : { label: "Falta", variant: "warning" as const }
           return (
             <li key={row.key} className="px-3 py-2 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="min-w-0 flex-1 text-[var(--color-text)]">{row.label}</span>
-                <MetaBadge meta={{
-                  label: row.status === "included" ? "Incluido" : row.status === "verify" ? "Verificar" : reason !== undefined ? "No aplica" : "Falta",
-                  variant: row.status === "included" ? "success" : row.status === "verify" ? "warning" : reason !== undefined ? "default" : "warning",
-                }} />
-                {row.status === "missing" && (
+                <span className="min-w-0 flex-1 basis-60 text-[var(--color-text)]">{row.label}</span>
+                <MetaBadge meta={badge} />
+                {covering ? (
+                  <Button
+                    // Con clave propia: si React reutiliza el botón que estaba aquí, no vuelve a tomar el foco.
+                    key="remove"
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="min-h-11 sm:min-h-0"
+                    aria-label={`Quitar la actividad que cubre «${row.label}»`}
+                    autoFocus={editing === row.key}
+                    onClick={() => onChange({ ...answers, coverage: without(answers.coverage, row.key) })}
+                  >
+                    Quitar
+                  </Button>
+                ) : open && reason === undefined && activities.length > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="min-h-11 sm:min-h-0"
+                    aria-expanded={isChoosing}
+                    onClick={() => setChoosing(isChoosing ? null : row.key)}
+                  >
+                    {isChoosing ? "Cancelar" : "Ya está en el programa"}
+                  </Button>
+                )}
+                {row.status === "missing" && !covering && !isChoosing && (
                   <Button
                     type="button"
                     size="sm"
@@ -484,12 +581,11 @@ function MinimumContentReview({
                     className="min-h-11 sm:min-h-0"
                     onClick={() => {
                       if (reason !== undefined) {
-                        const { [row.key]: _removed, ...rest } = reasons
-                        onChange(rest)
+                        onChange({ ...answers, reasons: without(answers.reasons, row.key) })
                         setEditing(null)
                       } else {
                         setEditing(row.key)
-                        onChange({ ...reasons, [row.key]: "" })
+                        onChange({ ...answers, reasons: { ...answers.reasons, [row.key]: "" } })
                       }
                     }}
                   >
@@ -501,8 +597,38 @@ function MinimumContentReview({
                 {row.basis}
                 {row.foundNumbers.length > 0 && ` · actividad${row.foundNumbers.length === 1 ? "" : "es"} N°${row.foundNumbers.join(", N°")}`}
               </p>
-              {row.verifyNote && <p className="mt-0.5 text-xs text-[var(--color-warning-ink)]">{row.verifyNote}</p>}
-              {row.status === "missing" && reason !== undefined && (
+              {covering ? (
+                <p className="mt-0.5 text-xs text-[var(--color-text)]">
+                  Lo cubre la N°{covering.n} «{covering.title}», según lo indicaste. Queda registrado al enviar a revisión.
+                </p>
+              ) : (
+                <>
+                  {row.verifyNote && <p className="mt-0.5 text-xs text-[var(--color-warning-ink)]">{row.verifyNote}</p>}
+                  {row.status === "missing" && reason === undefined && row.expectedNumbers.length > 0 && (
+                    <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
+                      No está en el programa {row.expectedNumbers.length === 1 ? "la actividad" : "ninguna de las actividades"} {joinNumbers(row.expectedNumbers, "y")} del programa base. Si otra lo cubre, indícala con «Ya está en el programa».
+                    </p>
+                  )}
+                </>
+              )}
+              {isChoosing && (
+                <Field label="¿Qué actividad lo cubre?" htmlFor={`min-content-activity-${row.key}`} className="mt-2">
+                  <Combobox
+                    id={`min-content-activity-${row.key}`}
+                    options={options}
+                    maxVisible={options.length}
+                    value=""
+                    placeholder="Busca por N° o por nombre"
+                    onChange={(activityId) => {
+                      if (!activityId) return
+                      onChange({ reasons: without(answers.reasons, row.key), coverage: { ...answers.coverage, [row.key]: activityId } })
+                      setChoosing(null)
+                      setEditing(row.key)
+                    }}
+                  />
+                </Field>
+              )}
+              {reason !== undefined && (
                 <div className="mt-2">
                   <label className="text-xs font-medium text-[var(--color-text)]" htmlFor={`min-content-${row.key}`}>
                     Motivo por el que no aplica (mínimo 10 caracteres)
@@ -511,7 +637,7 @@ function MinimumContentReview({
                     id={`min-content-${row.key}`}
                     value={reason}
                     autoFocus={editing === row.key}
-                    onChange={(event) => onChange({ ...reasons, [row.key]: event.target.value })}
+                    onChange={(event) => onChange({ ...answers, reasons: { ...answers.reasons, [row.key]: event.target.value } })}
                     rows={2}
                     maxLength={1000}
                     className="mt-1"

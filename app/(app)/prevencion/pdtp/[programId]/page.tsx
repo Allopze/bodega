@@ -175,7 +175,7 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
   // mínimo de los arts. 8, 13 y 16 y relojes de 30 días, acotados al alcance.
   const [miper, minimumContent, company, diffusionRecords] = await Promise.all([
     getPdtpMiperOverview(programId, worksiteIds),
-    program.status === "draft" ? getPdtpMinimumContentReview(programId) : Promise.resolve([]),
+    program.status === "draft" ? getPdtpMinimumContentReview(programId) : Promise.resolve(undefined),
     program.status === "draft" || program.status === "in_review" ? getCompanyProfile() : Promise.resolve(null),
     program.status === "in_review" ? getPdtpProgramDiffusionRecords(programId) : Promise.resolve(null),
   ])

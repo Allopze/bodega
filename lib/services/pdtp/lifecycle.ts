@@ -19,6 +19,7 @@ import {
 import { materializePdtpScheduledInstances, programRange } from "./scheduled-instances"
 import { expandPdtpScheduleDefinition } from "./schedule-definition"
 import { hasPdtpOwnCalendar } from "./activities"
+import { pdtpActivityDisplayTitleSql } from "./activity-title-sql"
 import { isPdtpLegalFolderActivity, listPdtpActivityDocumentRequirements } from "./document-requirements"
 import { sweepPdtpLegalFolders } from "@/lib/services/pdtp-adapters/legal-folder-connector"
 import { reconcilePdtpTriggerEvents } from "./trigger-events"
@@ -28,9 +29,10 @@ import { pdtpRe36EntityId } from "@/lib/services/generated-documents/kinds"
 import { getPdtpMiperGateBlockers } from "./miper-coverage"
 import {
   minimumContentLabel,
+  normalizeMinimumContentCoverage,
   normalizeMinimumContentReasons,
   reviewMinimumContent,
-  type MinimumContentKey,
+  type MinimumContentCandidate,
   type MinimumContentRow,
 } from "@/lib/prevention/pdtp/minimum-content"
 import { parseLegalRepresentativeDeclaration } from "@/lib/prevention/pdtp/legal-representative"
@@ -255,11 +257,22 @@ export async function getPdtpSubmitReviewBlockers(
 /**
  * PRG-03: contenido mínimo de los arts. 8, 13 y 16 DS 44, una fila por
  * elemento («Incluido» o «Falta»). Es una advertencia, nunca un bloqueo.
+ *
+ * `activities` son las vigentes del programa, para que quien lo envía diga cuál
+ * cubre un elemento que el número no reconoce (F126).
  */
-export async function getPdtpMinimumContentReview(programId: string): Promise<MinimumContentRow[]> {
-  const activities = await db.select({ n: pdtpActivities.n, status: pdtpActivities.status })
+export async function getPdtpMinimumContentReview(
+  programId: string,
+): Promise<{ rows: MinimumContentRow[]; activities: MinimumContentCandidate[] }> {
+  const activities = await db
+    .select({ id: pdtpActivities.id, n: pdtpActivities.n, status: pdtpActivities.status, title: pdtpActivityDisplayTitleSql })
     .from(pdtpActivities).where(eq(pdtpActivities.programId, programId))
-  return reviewMinimumContent(activities)
+    // La recién creada lleva el N° más alto y es la que se viene a indicar.
+    .orderBy(desc(pdtpActivities.n))
+  return {
+    rows: reviewMinimumContent(activities),
+    activities: activities.filter((activity) => activity.status === "active").map(({ id, n, title }) => ({ id, n, title })),
+  }
 }
 
 export type PdtpCoverageReport = {
@@ -367,6 +380,8 @@ export async function submitPdtpProgramForReview(
   userId: string,
   options: {
     minimumContentReasons?: Record<string, string>
+    /** F126: actividad del programa que cubre cada elemento, declarada por quien envía. */
+    minimumContentCoverage?: Record<string, string>
     /** T1-9: faenas visibles para quien envía; el mensaje de la MIPER no nombra las demás. */
     visibleWorksiteIds?: "all" | readonly string[]
   } = {},
@@ -435,20 +450,39 @@ export async function submitPdtpProgramForReview(
       "Programa enviado a revisión con contenido y flujo de aprobación congelados.",
       tx,
     )
-    // PRG-03: lo que faltaba del contenido mínimo y el motivo de «No aplica»
-    // quedan en el control de cambios del programa.
+    // PRG-03: lo que faltaba del contenido mínimo, la actividad que se declaró
+    // que lo cubre (F126) y el motivo de «No aplica» quedan en el control de
+    // cambios del programa.
     const reasons = normalizeMinimumContentReasons(options.minimumContentReasons)
+    const coverage = normalizeMinimumContentCoverage(options.minimumContentCoverage)
+    const coveringIds = Object.values(coverage)
+    const covering = new Map((coveringIds.length === 0 ? [] : await tx
+      .select({ id: pdtpActivities.id, n: pdtpActivities.n, title: pdtpActivityDisplayTitleSql })
+      .from(pdtpActivities)
+      .where(and(
+        eq(pdtpActivities.programId, programId),
+        eq(pdtpActivities.status, "active"),
+        inArray(pdtpActivities.id, coveringIds),
+      ))).map((activity) => [activity.id, activity]))
     for (const row of reviewMinimumContent(activities)) {
       if (row.status === "included") continue
-      const reason = reasons[row.key as MinimumContentKey]
+      const label = minimumContentLabel(row.key)
+      const declaredId = coverage[row.key]
+      const declared = declaredId ? covering.get(declaredId) : undefined
+      if (declaredId && !declared) {
+        throw new Error(`La actividad que indicaste para «${label}» ya no está vigente en este programa. Elige otra.`)
+      }
+      const reason = declared ? undefined : reasons[row.key]
       await addPdtpChangeLogEntry(
         programId, program.version, userId, "lifecycle:minimum_content", null,
-        { key: row.key, status: row.status, reason: reason ?? null },
-        row.status === "verify" && !reason
-          ? `Contenido mínimo (${row.basis}): «${minimumContentLabel(row.key)}» sin evidencia explícita en el programa; verificar.`
+        { key: row.key, status: declared ? "declared" : row.status, reason: reason ?? null, activityId: declared?.id ?? null },
+        declared
+          ? `Contenido mínimo (${row.basis}): «${label}» lo cubre la actividad N°${declared.n} «${declared.title}», según lo declaró quien envió el programa.`
+          : row.status === "verify" && !reason
+          ? `Contenido mínimo (${row.basis}): «${label}» sin evidencia explícita en el programa; verificar.`
           : reason
-          ? `Contenido mínimo (${row.basis}): «${minimumContentLabel(row.key)}» no aplica. Motivo: ${reason}`
-          : `Contenido mínimo (${row.basis}): falta «${minimumContentLabel(row.key)}» y se envió sin declarar motivo.`,
+          ? `Contenido mínimo (${row.basis}): «${label}» no aplica. Motivo: ${reason}`
+          : `Contenido mínimo (${row.basis}): falta «${label}» y se envió sin declarar motivo.`,
         tx,
       )
     }

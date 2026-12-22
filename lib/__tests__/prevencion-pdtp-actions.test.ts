@@ -178,7 +178,7 @@ describe("Program lifecycle actions", () => {
     const res = await submitPdtpProgramForReviewAction("prog-1")
     expect(res.ok).toBe(true)
     expect(mockGuardPermission).toHaveBeenCalledWith("prevention:pdtp:submit_review")
-    expect(mockSubmitPdtpProgramForReview).toHaveBeenCalledWith("prog-1", "user-1", { minimumContentReasons: undefined, visibleWorksiteIds: "all" })
+    expect(mockSubmitPdtpProgramForReview).toHaveBeenCalledWith("prog-1", "user-1", { minimumContentReasons: undefined, minimumContentCoverage: undefined, visibleWorksiteIds: "all" })
   })
 
   it("decide un paso configurable usando el permiso registrado en ese paso", async () => {
@@ -194,11 +194,12 @@ describe("Program lifecycle actions", () => {
     })
   })
 
-  it("PRG-03: el envío lleva los motivos de «No aplica» del contenido mínimo", async () => {
+  it("PRG-03 / F126: el envío lleva los «No aplica» y las actividades indicadas del contenido mínimo", async () => {
     const reasons = { epp_art13: "La faena no entrega EPP propios: lo hace el mandante." }
-    const res = await submitPdtpProgramForReviewAction("prog-1", reasons)
+    const coverage = { conduccion: "act-conductores" }
+    const res = await submitPdtpProgramForReviewAction("prog-1", reasons, coverage)
     expect(res.ok).toBe(true)
-    expect(mockSubmitPdtpProgramForReview).toHaveBeenCalledWith("prog-1", "user-1", { minimumContentReasons: reasons, visibleWorksiteIds: "all" })
+    expect(mockSubmitPdtpProgramForReview).toHaveBeenCalledWith("prog-1", "user-1", { minimumContentReasons: reasons, minimumContentCoverage: coverage, visibleWorksiteIds: "all" })
   })
 
   it("PRG-02: la decisión del paso legal lleva la declaración del representante legal", async () => {

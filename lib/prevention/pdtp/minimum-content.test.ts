@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   MINIMUM_CONTENT_ITEMS,
   minimumContentWarnings,
+  normalizeMinimumContentCoverage,
   normalizeMinimumContentReasons,
   reviewMinimumContent,
 } from "./minimum-content"
@@ -53,6 +54,14 @@ describe("normalizeMinimumContentReasons", () => {
   it("descarta motivos cortos y claves desconocidas", () => {
     expect(normalizeMinimumContentReasons({ alcohol_drogas: "  no opera con vehículos  ", conduccion: "corto", otra: "x".repeat(20) }))
       .toEqual({ alcohol_drogas: "no opera con vehículos" })
+  })
+})
+
+describe("normalizeMinimumContentCoverage", () => {
+  it("se queda con los elementos conocidos que indican una actividad", () => {
+    expect(normalizeMinimumContentCoverage({ conduccion: " act-1 ", epp_art13: "  ", otra: "act-2" })).toEqual({ conduccion: "act-1" })
+    expect(normalizeMinimumContentCoverage({ conduccion: 7 } as unknown as Record<string, string>)).toEqual({})
+    expect(normalizeMinimumContentCoverage(undefined)).toEqual({})
   })
 })
 

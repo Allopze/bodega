@@ -376,7 +376,7 @@ describe("firma del representante legal (PRG-02)", () => {
 describe("contenido mínimo del programa (PRG-03)", () => {
   it("es una advertencia: el envío no se bloquea y deja registrado el motivo de «No aplica»", async () => {
     await seedPublishedMiper(inMemoryDb, WS_ID)
-    const rows = await getPdtpMinimumContentReview(PROGRAM_ID)
+    const { rows } = await getPdtpMinimumContentReview(PROGRAM_ID)
     expect(rows.filter((row) => row.key !== "curso_art16").every((row) => row.status === "missing")).toBe(true)
     expect(rows.find((row) => row.key === "curso_art16")?.status).toBe("verify")
 
@@ -391,9 +391,36 @@ describe("contenido mínimo del programa (PRG-03)", () => {
     expect(notes.some((note) => note.includes("se envió sin declarar motivo"))).toBe(true)
   })
 
+  it("F126: registra qué actividad del programa cubre un elemento, según quien lo envía", async () => {
+    await seedPublishedMiper(inMemoryDb, WS_ID)
+    const { activities } = await getPdtpMinimumContentReview(PROGRAM_ID)
+    const own = activities.find((activity) => activity.id === ACTIVITY_ID)!
+    await submitPdtpProgramForReview(PROGRAM_ID, ELABORADOR, {
+      // Con las dos respuestas manda la actividad: el motivo quedó de antes.
+      minimumContentReasons: { conduccion: "No se conducen vehículos en esta faena." },
+      minimumContentCoverage: { conduccion: ACTIVITY_ID, curso_art16: ACTIVITY_ID },
+    })
+
+    const log = await inMemoryDb.select().from(schema.pdtpChangeLog).where(eq(schema.pdtpChangeLog.programId, PROGRAM_ID))
+    const notes = log.filter((entry) => entry.section === "lifecycle:minimum_content").map((entry) => entry.note ?? "")
+    expect(notes).toHaveLength(5)
+    const declared = notes.filter((note) => note.includes(`lo cubre la actividad N°${own.n} «${own.title}», según lo declaró`))
+    expect(declared).toHaveLength(2)
+    expect(notes.some((note) => note.includes("No se conducen vehículos"))).toBe(false)
+  })
+
+  it("F126: no acepta una actividad retirada ni de otro programa, y el programa sigue en borrador", async () => {
+    await seedPublishedMiper(inMemoryDb, WS_ID)
+    await expect(submitPdtpProgramForReview(PROGRAM_ID, ELABORADOR, {
+      minimumContentCoverage: { conduccion: "act-de-otro-programa" },
+    })).rejects.toThrow("ya no está vigente en este programa. Elige otra.")
+    const [program] = await inMemoryDb.select().from(schema.pdtpPrograms).where(eq(schema.pdtpPrograms.id, PROGRAM_ID))
+    expect(program?.status).toBe("draft")
+  })
+
   it("una actividad del catálogo la marca como incluida", async () => {
     await inMemoryDb.update(schema.pdtpActivities).set({ n: 87 }).where(eq(schema.pdtpActivities.id, ACTIVITY_ID))
-    const rows = await getPdtpMinimumContentReview(PROGRAM_ID)
+    const { rows } = await getPdtpMinimumContentReview(PROGRAM_ID)
     expect(rows.find((row) => row.key === "alcohol_drogas")).toMatchObject({ status: "included", foundNumbers: [87] })
   })
 })

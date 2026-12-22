@@ -53,7 +53,7 @@ const { createCatalogActivityRevision, loadAdoptedCatalogTitles } = await import
 const { applyPdtpSchedulePresetToActivities } = await import("@/lib/services/pdtp/schedule-batch")
 const { materializePdtpScheduledInstances } = await import("@/lib/services/pdtp/scheduled-instances")
 const { loadPdtpActivityCalculationSources } = await import("@/lib/services/pdtp/compliance")
-const { getPdtpUnplannedScheduledWarnings } = await import("@/lib/services/pdtp/lifecycle")
+const { getPdtpMinimumContentReview, getPdtpUnplannedScheduledWarnings } = await import("@/lib/services/pdtp/lifecycle")
 const { computePdtpProgramContentDigest } = await import("@/lib/services/pdtp/content-digest")
 const { pdtpActivityDisplayTitleSql } = await import("@/lib/services/pdtp/activity-title-sql")
 
@@ -265,6 +265,17 @@ describe("corregir el texto en un programa en borrador", () => {
     expect(await loadAdoptedCatalogTitles(PROGRAM_B)).toEqual({ [otherId]: TITLE })
     await inMemoryDb.update(schema.pdtpActivities).set({ catalogActivityId: null, catalogRevision: null }).where(eq(schema.pdtpActivities.id, id))
     expect(await loadAdoptedCatalogTitles(PROGRAM_A)).toEqual({})
+  })
+
+  // Sin otra tabla en el `from`, Drizzle quita el nombre de la tabla a las columnas y la subconsulta
+  // comparaba la actividad de catálogo consigo misma: con dos en la misma revisión, Postgres la rechazaba.
+  it("nombra cada actividad con su propio título aunque varias estén en la misma revisión", async () => {
+    const first = await create({ title: TITLE })
+    const second = await create({ title: "Inspeccionar extintores" })
+    expect(await displayTitle(first.annualActivityId)).toBe(TITLE)
+    expect(await displayTitle(second.annualActivityId)).toBe("Inspeccionar extintores")
+    const { activities } = await getPdtpMinimumContentReview(PROGRAM_A)
+    expect(activities.map((activity) => activity.title).sort()).toEqual([TITLE, "Inspeccionar extintores"].sort())
   })
 
   it("si falla otra parte del guardado, tampoco queda la revisión", async () => {

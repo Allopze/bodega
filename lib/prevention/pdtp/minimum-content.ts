@@ -65,6 +65,8 @@ export type MinimumContentRow = {
   status: "included" | "missing" | "verify"
   /** N° de las actividades activas que lo cubren. */
   foundNumbers: readonly number[]
+  /** N° del programa base por los que se reconoce; vacío si ningún número basta. */
+  expectedNumbers: readonly number[]
   verifyNote: string | null
 }
 
@@ -87,6 +89,7 @@ export function reviewMinimumContent(activities: readonly MinimumContentActivity
       basis: item.basis,
       status,
       foundNumbers: foundNumbers.length > 0 ? foundNumbers : explicit,
+      expectedNumbers: item.activityNumbers,
       verifyNote: status === "verify" ? item.verifyNote ?? null : null,
     }
   })
@@ -94,6 +97,25 @@ export function reviewMinimumContent(activities: readonly MinimumContentActivity
 
 export function minimumContentLabel(key: string): string {
   return MINIMUM_CONTENT_ITEMS.find((item) => item.key === key)?.label ?? key
+}
+
+/** Una actividad vigente del programa, para elegir cuál cubre un elemento. */
+export type MinimumContentCandidate = { id: string; n: number; title: string }
+
+/**
+ * F126: qué actividad cubre cada elemento cuando el número no lo dice (una
+ * creada para el programa, con N° propio). Lo declara la persona: el título no
+ * se interpreta. Id de actividad por elemento; lo vacío y lo desconocido se
+ * descartan, y que la actividad siga vigente lo comprueba quien la usa.
+ */
+export function normalizeMinimumContentCoverage(input: Record<string, string> | null | undefined): Partial<Record<MinimumContentKey, string>> {
+  const out: Partial<Record<MinimumContentKey, string>> = {}
+  if (!input) return out
+  for (const item of MINIMUM_CONTENT_ITEMS) {
+    const activityId = input[item.key]
+    if (typeof activityId === "string" && activityId.trim()) out[item.key] = activityId.trim()
+  }
+  return out
 }
 
 /** Motivos «No aplica» por elemento faltante, ya recortados; los vacíos se descartan. */

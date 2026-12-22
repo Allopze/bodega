@@ -129,6 +129,22 @@ test.describe("PDTP — crear actividades sin ayuda", () => {
     // Con más de diez la lista se corta y la ausencia no probaría nada.
     await expect(aviso).not.toContainText("…")
     await expect(aviso).not.toContainText(new RegExp(`N°${numero}(?!\\d)`))
+
+    // F126: el sistema sólo reconoce los N° del programa base. Ella indica la que acaba de crear, y
+    // sigue indicada después de volver al editor.
+    const conduccion = page.getByRole("region", { name: "Contenido mínimo del programa" })
+      .getByRole("listitem").filter({ hasText: "conducción de vehículos motorizados" })
+    await expect(conduccion).toContainText("Falta")
+    await expect(conduccion).toContainText("ninguna de las actividades N°56, N°88 y N°89 del programa base")
+    await page.waitForLoadState("networkidle").catch(() => undefined)
+    await conduccion.getByRole("button", { name: "Ya está en el programa" }).click()
+    await conduccion.getByLabel("¿Qué actividad lo cubre?").fill(RUN)
+    await conduccion.getByRole("option", { name: `N°${numero} · ${titulo}` }).click()
+    await expect(conduccion).toContainText(`Lo cubre la N°${numero} «${titulo}»`)
+    await page.goto(EDITOR)
+    await expect(fila(page, titulo)).toBeVisible({ timeout: 20_000 })
+    await page.goto(PROGRAM)
+    await expect(conduccion.getByText("Incluido", { exact: true })).toBeVisible({ timeout: 20_000 })
   })
 
   /**
