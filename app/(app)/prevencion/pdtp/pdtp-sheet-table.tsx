@@ -71,11 +71,15 @@ function PdtpExecutionBadges({ exec }: { exec: ExecutionForBadges }) {
   )
 }
 
-function PdtpAggregateBreakdown({ summaries, worksiteNames, planViewMode, bare = false }: { summaries: PdtpAggregateActivityWorksite[]; worksiteNames: Record<string, string>; planViewMode: PdtpPlanViewMode; bare?: boolean }) {
+function PdtpAggregateBreakdown({ summaries, worksiteNames, planViewMode, when = null, bare = false }: { summaries: PdtpAggregateActivityWorksite[]; worksiteNames: Record<string, string>; planViewMode: PdtpPlanViewMode; when?: string | null; bare?: boolean }) {
   if (summaries.length === 0) return null
   const chips = <div className="mt-1 flex flex-wrap gap-1.5">{summaries.map((summary) => {
     const planned = planViewMode === "historico" ? summary.historicalPlanned : summary.planned
     const executed = planViewMode === "historico" ? summary.historicalExecuted : summary.executed
+    // Con fecha o frecuencia propia no hay plan en la grilla: vale cuándo se hace.
+    if (summary.status === "not_scheduled" && when) {
+      return <MetaBadge key={summary.worksiteId} meta={{ label: `${worksiteNames[summary.worksiteId] ?? "Faena"}: ${executed > 0 ? `ejecutado ${formatQuantity(executed)} · ` : ""}${when}`, variant: "outline" }} />
+    }
     const statusLabel = summary.status === "executed" ? "Ejecutada" : summary.status === "overdue" ? "Atrasada" : summary.status === "pending" ? "Pendiente" : summary.status === "not_performed" ? "No realizada" : "No programada este mes"
     return <MetaBadge key={summary.worksiteId} meta={{ label: `${worksiteNames[summary.worksiteId] ?? "Faena"}: Plan ${formatQuantity(planned)} · ejecutado ${formatQuantity(executed)} · Estado exigible: ${statusLabel}`, variant: "outline" }} />
   })}</div>
@@ -504,7 +508,7 @@ export function PdtpSheetTable({
                                   <span>{activity.notes.length > 100 ? `${activity.notes.slice(0, 100)}…` : activity.notes}</span>
                                 </p>
                               )}
-                              {!worksiteId && <PdtpAggregateBreakdown summaries={aggregateSummaries(activity) ?? []} planViewMode={aggregatePlanViewMode} worksiteNames={aggregateWorksiteNames} />}
+                              {!worksiteId && <PdtpAggregateBreakdown summaries={aggregateSummaries(activity) ?? []} when={describePdtpWhen(activity.scheduleDefinition as PdtpScheduleDefinition | null)} planViewMode={aggregatePlanViewMode} worksiteNames={aggregateWorksiteNames} />}
                               {/* Los desvíos del mes viven bajo la actividad,
                                   no detrás de un ícono: explican por qué la
                                   celda de esta semana se ve como se ve. */}
@@ -677,10 +681,10 @@ export function PdtpSheetTable({
                       // auditoría (UI/UX 2026-08-05, B1c).
                       return (
                         <TableRow key={activity.id} className="group">
-                          <TableCell className={`sticky left-0 z-10 bg-[var(--color-surface)] group-hover:bg-[var(--color-surface-2)] font-mono text-xs text-[var(--color-text-faint)] shadow-[1px_0_0_var(--color-border)] ${rowPy}`}>
+                          <TableCell className={`sticky left-0 z-[1] bg-[var(--color-surface)] group-hover:bg-[var(--color-surface-2)] font-mono text-xs text-[var(--color-text-faint)] shadow-[1px_0_0_var(--color-border)] ${rowPy}`}>
                             {activity.n}
                           </TableCell>
-                          <TableCell className={`md:sticky md:left-12 md:z-10 md:bg-[var(--color-surface)] md:group-hover:bg-[var(--color-surface-2)] md:shadow-[1px_0_0_var(--color-border)] ${rowPy}`}>
+                          <TableCell className={`md:sticky md:left-12 md:z-[1] md:bg-[var(--color-surface)] md:group-hover:bg-[var(--color-surface-2)] md:shadow-[1px_0_0_var(--color-border)] ${rowPy}`}>
                             <div className="max-w-[36rem]">
                               <PdtpActivityName title={activity.displayTitle} text={activity.activity} />
                               <details className="mt-1 text-2xs text-[var(--color-text-muted)]">
@@ -691,7 +695,7 @@ export function PdtpSheetTable({
                                   <p>{activity.program}</p>
                                   <PdtpResponsibleChips display={activity.responsibleDisplay} />
                                   <PdtpAssigneeChip names={(assigneesByActivity[activity.id] ?? EMPTY_ASSIGNEE_LIST).map((person) => person.name)} />
-                                  {!worksiteId && <PdtpAggregateBreakdown bare summaries={aggregateSummaries(activity) ?? []} planViewMode={aggregatePlanViewMode} worksiteNames={aggregateWorksiteNames} />}
+                                  {!worksiteId && <PdtpAggregateBreakdown bare summaries={aggregateSummaries(activity) ?? []} when={describePdtpWhen(activity.scheduleDefinition as PdtpScheduleDefinition | null)} planViewMode={aggregatePlanViewMode} worksiteNames={aggregateWorksiteNames} />}
                                 </div>
                               </details>
                               {worksiteId && activity.executions.length > 0 && (
