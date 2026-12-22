@@ -2954,6 +2954,21 @@ describe("prevention PDTP service", () => {
     expect(view?.program.status).toBe("active")
   })
 
+  it("setPdtpActivityOverride: no guarda una meta en una semana en que la actividad ya está retirada (F125)", async () => {
+    const { setPdtpActivityOverride } = await import("@/lib/services/prevention-pdtp")
+    await loadActiveCatalog()
+    const [activity] = await inMemoryDb.select().from(schema.pdtpActivities).where(eq(schema.pdtpActivities.n, 5))
+    await inMemoryDb.update(schema.pdtpActivities).set({
+      status: "retired", retiredEffectiveFrom: "2026-03-08", retiredReason: "Se reemplaza por otra actividad", retiredAt: "2026-03-01T12:00:00.000Z",
+    }).where(eq(schema.pdtpActivities.id, activity!.id))
+    const goal = (week: number) => setPdtpActivityOverride({
+      activityId: activity!.id, worksiteId: "ws-1", year: 2026, month: 3, week, plannedQuantity: 4,
+      reason: "Ajuste por dotación efectiva de la faena",
+    }, "user-1", "all")
+    await expect(goal(2)).rejects.toThrow(/está retirada para el período/)
+    await expect(goal(1)).resolves.toMatchObject({ status: "applied" })
+  })
+
   it("setPdtpActivityOverride: respeta el scope de faenas del usuario", async () => {
     const { setPdtpActivityOverride, deletePdtpActivityOverride } = await import("@/lib/services/prevention-pdtp")
     await loadActiveCatalog()

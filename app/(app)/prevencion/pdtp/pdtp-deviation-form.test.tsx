@@ -184,6 +184,19 @@ describe("PdtpDeviationForm", () => {
   })
 })
 
+describe("PdtpDeviationForm en una actividad retirada (F125)", () => {
+  it("parte de la última semana vigente y la envía", async () => {
+    renderForm({ retiredFrom: "2026-02-15" })
+    openDialog()
+    fireEvent.click(await screen.findByLabelText("No realizada"))
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "La faena estuvo detenida esas semanas." } })
+    fireEvent.click(screen.getByRole("button", { name: /Registrar desvío/ }))
+    await waitFor(() => expect(recordPdtpDeviationAction).toHaveBeenCalledTimes(1))
+    const sent = recordPdtpDeviationAction.mock.calls[0]![0]
+    expect([sent.get("month"), sent.get("week")]).toEqual(["2", "2"])
+  })
+})
+
 describe("PdtpDeviationForm sobre fechas propias (F131)", () => {
   const onDates = { canDeclareNotPerformed: false, canManagePlanning: true, occurrence: { canDeclareNotApplicable: true, canCancel: true } }
   const writeReason = (value: string) => fireEvent.change(screen.getByLabelText("Motivo"), { target: { value } })

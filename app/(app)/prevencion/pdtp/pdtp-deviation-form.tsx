@@ -26,6 +26,7 @@ import {
 } from "@/lib/prevention/pdtp"
 import { MetaBadge } from "@/components/states/state-badge"
 import { submitWithoutReset, useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
+import { listPdtpEffectiveWeeks } from "@/lib/services/pdtp/retirement"
 import type { PdtpOccurrenceOutcome } from "@/lib/services/pdtp/scheduled-outcome-options"
 import { formatDate, MONTH_LABELS } from "@/lib/utils"
 import { recordPdtpDeviationAction, recordPdtpScheduledInstanceOutcomeAction } from "./actions"
@@ -65,6 +66,8 @@ type PdtpDeviationFormProps = {
    * existe. Reemplaza a `canManagePlanning` y `canDeclareNotApplicable`.
    */
   occurrence?: PdtpOccurrencePermissions
+  /** Fecha desde la que rige el retiro de la actividad: sólo se ofrecen las semanas anteriores (F125). */
+  retiredFrom?: string | null
 }
 
 export type PdtpOccurrencePermissions = {
@@ -75,8 +78,6 @@ export type PdtpOccurrencePermissions = {
 }
 
 type DeviationOption = PdtpDeviationKindValue | "cancelled"
-
-const WEEKS = [1, 2, 3, 4]
 
 /**
  * Declara un desvío sobre una celda (actividad × faena × mes/semana): "no
@@ -110,7 +111,16 @@ export function PdtpDeviationForm({
   canManagePlanning = false,
   canDeclareNotApplicable = false,
   occurrence,
+  retiredFrom,
 }: PdtpDeviationFormProps) {
+  const weeks = listPdtpEffectiveWeeks({ status: retiredFrom ? "retired" : "active", retiredEffectiveFrom: retiredFrom ?? null }, year)
+  const months = [...new Set(weeks.map((cell) => cell.month))]
+  const weeksOf = (value: string) => weeks.filter((cell) => cell.month === Number(value)).map((cell) => cell.week)
+  /** La semana pedida o, si ese mes no la tiene vigente, la última que sí. */
+  const weekIn = (value: string, wanted: number) => String(weeksOf(value).includes(wanted) ? wanted : weeksOf(value).at(-1) ?? wanted)
+  const initialMonth = String(months.includes(defaultMonth) ? defaultMonth : months.at(-1) ?? defaultMonth)
+  const initialWeek = weekIn(initialMonth, defaultWeek)
+  const initialTargetWeek = weekIn(initialMonth, Math.min(4, Number(initialWeek) + 1))
   const availableKinds: DeviationOption[] = [
     ...(canDeclareNotPerformed ? (["not_performed"] as const) : []),
     ...(occurrence
@@ -135,10 +145,10 @@ export function PdtpDeviationForm({
   })
   const outcomeDates = outcome && dates ? pdtpOutcomeDatesFor(outcome, dates) : null
   const instanceId = outcomeDates ? pdtpOutcomeDateFor(outcomeDates, chosenDate, { month: defaultMonth, week: defaultWeek }) : ""
-  const [month, setMonth] = React.useState(String(defaultMonth))
-  const [week, setWeek] = React.useState(String(defaultWeek))
-  const [targetMonth, setTargetMonth] = React.useState(String(defaultMonth))
-  const [targetWeek, setTargetWeek] = React.useState(String(Math.min(4, defaultWeek + 1)))
+  const [month, setMonth] = React.useState(initialMonth)
+  const [week, setWeek] = React.useState(initialWeek)
+  const [targetMonth, setTargetMonth] = React.useState(initialMonth)
+  const [targetWeek, setTargetWeek] = React.useState(initialTargetWeek)
 
   const [state, formAction, pending] = useFormAction<FormActionState>(
     async (_prev, formData) => {
@@ -164,10 +174,10 @@ export function PdtpDeviationForm({
         // El diálogo sigue montado: el desvío siguiente parte de la celda, no del último usado.
         setKind(availableKinds[0] ?? "not_performed")
         setChosenDate(null)
-        setMonth(String(defaultMonth))
-        setWeek(String(defaultWeek))
-        setTargetMonth(String(defaultMonth))
-        setTargetWeek(String(Math.min(4, defaultWeek + 1)))
+        setMonth(initialMonth)
+        setWeek(initialWeek)
+        setTargetMonth(initialMonth)
+        setTargetWeek(initialTargetWeek)
       }
       return result
     },
@@ -248,13 +258,13 @@ export function PdtpDeviationForm({
           ) : (
             <div className="grid grid-cols-2 gap-3">
               <Field label="Mes" htmlFor="deviation-month">
-                <Select value={month} onValueChange={setMonth}>
+                <Select value={month} onValueChange={(value) => { setMonth(value); setWeek(weekIn(value, Number(week))) }}>
                   <SelectTrigger id="deviation-month" className="h-9 text-sm" aria-label="Mes">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {MONTH_LABELS.map((label, index) => (
-                      <SelectItem key={label} value={String(index + 1)}>{label}</SelectItem>
+                    {months.map((value) => (
+                      <SelectItem key={value} value={String(value)}>{MONTH_LABELS[value - 1]}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -265,7 +275,7 @@ export function PdtpDeviationForm({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {WEEKS.map((value) => (
+                    {weeksOf(month).map((value) => (
                       <SelectItem key={value} value={String(value)}>{value}</SelectItem>
                     ))}
                   </SelectContent>
@@ -277,13 +287,13 @@ export function PdtpDeviationForm({
           {kind === "reprogrammed" && (
             <div className="grid grid-cols-2 gap-3">
               <Field label="Mes de destino" htmlFor="deviation-target-month">
-                <Select value={targetMonth} onValueChange={setTargetMonth}>
+                <Select value={targetMonth} onValueChange={(value) => { setTargetMonth(value); setTargetWeek(weekIn(value, Number(targetWeek))) }}>
                   <SelectTrigger id="deviation-target-month" className="h-9 text-sm" aria-label="Mes de destino">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {MONTH_LABELS.map((label, index) => (
-                      <SelectItem key={label} value={String(index + 1)}>{label}</SelectItem>
+                    {months.map((value) => (
+                      <SelectItem key={value} value={String(value)}>{MONTH_LABELS[value - 1]}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -294,7 +304,7 @@ export function PdtpDeviationForm({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {WEEKS.map((value) => (
+                    {weeksOf(targetMonth).map((value) => (
                       <SelectItem key={value} value={String(value)}>{value}</SelectItem>
                     ))}
                   </SelectContent>

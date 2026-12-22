@@ -36,6 +36,16 @@ describe("PdtpExecutionForm", () => {
     expect(screen.getByText(/ya tiene 1 de 3 aprobadas/)).toBeTruthy()
   })
 
+  it("de una actividad retirada sólo ofrece las semanas anteriores al retiro, y abre en la última (F125)", async () => {
+    render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2025} defaultMonth={9} defaultWeek={4} retiredFrom="2025-03-15" />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }))
+    expect(screen.getByLabelText("Mes")).toHaveTextContent(/^Mar/)
+    expect(screen.getByLabelText("Semana")).toHaveTextContent("2")
+    const options = (name: string) => [...document.querySelectorAll<HTMLOptionElement>(`select[name="${name}"] option`)].map((option) => option.value).filter(Boolean)
+    expect(options("month")).toEqual(["1", "2", "3"])
+    expect(options("week")).toEqual(["1", "2"])
+  })
+
   it("vincula la subida de evidencia con la actividad que se está acreditando", async () => {
     render(<PdtpExecutionForm activityId="activity-constancia" worksiteId="ws-1" year={2026} />)
 

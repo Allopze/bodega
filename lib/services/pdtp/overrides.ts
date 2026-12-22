@@ -22,6 +22,7 @@ import {
 import { nanoid } from "@/lib/id"
 import { addPdtpChangeLogEntry } from "./helpers"
 import { assertPdtpPeriodOpen } from "./period-guard"
+import { isPdtpActivityEffectiveForPeriod } from "./retirement"
 import { pdtpHasOwnDates } from "./schedule-definition"
 
 export type PdtpOverrideInput = {
@@ -120,11 +121,21 @@ export async function setPdtpActivityOverride(
   scope?: string[] | "all",
 ): Promise<PdtpOverrideResult> {
   const [activity] = await db
-    .select({ programId: pdtpActivities.programId, n: pdtpActivities.n, scheduleDefinition: pdtpActivities.scheduleDefinition })
+    .select({
+      programId: pdtpActivities.programId,
+      n: pdtpActivities.n,
+      scheduleDefinition: pdtpActivities.scheduleDefinition,
+      status: pdtpActivities.status,
+      retiredEffectiveFrom: pdtpActivities.retiredEffectiveFrom,
+    })
     .from(pdtpActivities)
     .where(eq(pdtpActivities.id, input.activityId))
     .limit(1)
   if (!activity) throw new Error("Actividad PDTP no encontrada.")
+  // El cálculo descarta esas semanas: la meta quedaría guardada sin efecto.
+  if (!isPdtpActivityEffectiveForPeriod(activity, input.year, input.month, input.week)) {
+    throw new Error("La actividad está retirada para el período seleccionado y no admite una meta por faena.")
+  }
   // La meta vive en la grilla de semanas y se sumaría a las fechas en vez de
   // reemplazarlas (F130). Borrar una que ya exista sigue permitido.
   if (pdtpHasOwnDates(activity.scheduleDefinition)) {

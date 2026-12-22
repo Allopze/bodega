@@ -247,6 +247,45 @@ describe("PdtpSheetTable — weekly filter", () => {
     expect(row.getByText("Cada mes")).toBeInTheDocument()
   })
 
+  describe("una actividad retirada (F125)", () => {
+    // Hoy es julio, semana 2: el 8 de julio.
+    const retiredOn = (from: string | null, monthlyPlanned = withPlanned(7, 1)) => ({
+      ...makeActivity("act-ret", "9", "Revisar botiquines", monthlyPlanned, ZERO12),
+      status: "retired",
+      retiredEffectiveFrom: from,
+    }) as unknown as PdtpSheetView["activities"][number]
+    const everything = {
+      canExecute: true, canManageProgram: true, canManageAssignees: true, worksiteId: "ws-1", today: "2026-07-08",
+      occurrencePermissions: { canDeclareNotApplicable: true, canCancel: true },
+    }
+    const buttonsOf = (activity: PdtpSheetView["activities"][number], viewMode: "semana" | "anual", activatedAt: string | null = null) => {
+      const view = makeView([activity])
+      const { unmount } = render(<PdtpSheetTable view={{ ...view, program: { ...view.program, activatedAt } } as PdtpSheetView} viewMode={viewMode} currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" {...everything} />)
+      const names = within(screen.getByText("Revisar botiquines").closest("tr")!).queryAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)
+      unmount()
+      return names
+    }
+
+    it("sin semanas anteriores al retiro no ofrece nada que el servidor vaya a rechazar", () => {
+      expect(buttonsOf(retiredOn("2026-01-01"), "anual")).toEqual([])
+      expect(buttonsOf(retiredOn(null), "anual")).toEqual([])
+      expect(buttonsOf(retiredOn("2026-01-01"), "semana")).toEqual([])
+      // Se retiró antes de que el programa se activara.
+      expect(buttonsOf(retiredOn("2026-03-01"), "anual", "2026-04-10T12:00:00.000Z")).toEqual([])
+    })
+
+    it("lo anterior al retiro se puede registrar o justificar tarde, pero no asignar ni fijarle una meta", () => {
+      expect(buttonsOf(retiredOn("2026-06-01"), "anual")).toEqual(["Registrar"])
+      expect(buttonsOf(retiredOn("2026-06-01"), "semana")).toEqual(["Registrar", "Declarar desvío en la actividad N°9"])
+    })
+
+    it("si el retiro todavía no rige, sólo deja de poder asignarse", () => {
+      const names = buttonsOf(retiredOn("2026-09-01"), "anual")
+      expect(names).toEqual(["Registrar", "Fijar meta por faena"])
+      expect(buttonsOf({ ...retiredOn("2026-09-01"), status: "active" } as PdtpSheetView["activities"][number], "anual")).toHaveLength(names.length + 1)
+    })
+  })
+
   describe("una actividad con fechas propias", () => {
     const own = {
       ...makeActivity("act-own", "9", "Revisar botiquines", withPlanned(7, 1), ZERO12),

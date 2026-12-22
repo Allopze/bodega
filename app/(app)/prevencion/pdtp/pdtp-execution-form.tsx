@@ -19,7 +19,8 @@ import { markPdtpActivityDeclarativeAction, markPdtpExecutionFormAction } from "
 import { Textarea } from "@/components/ui/textarea"
 import { submitWithoutReset, useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
 import { useOperation } from "@/lib/hooks/use-operation"
-import { currentPdtpPeriod, isPdtpCellInFuture, type PdtpPeriod } from "@/lib/services/pdtp/period"
+import { currentPdtpPeriod, type PdtpPeriod } from "@/lib/services/pdtp/period"
+import { listPdtpEffectiveWeeks } from "@/lib/services/pdtp/retirement"
 import { codeYear, MONTH_LABELS } from "@/lib/utils"
 
 type PdtpExecutionFormProps = {
@@ -36,6 +37,8 @@ type PdtpExecutionFormProps = {
   defaultMonth?: number
   defaultWeek?: number
   effectiveFrom?: PdtpPeriod | null
+  /** Fecha desde la que rige el retiro de la actividad: sólo se ofrecen las semanas anteriores (F125). */
+  retiredFrom?: string | null
   evidenceRequirement?: string | null
   /**
    * Ronda de corrección (2026-09-23): mientras `markPdtpExecution` restauró
@@ -64,33 +67,32 @@ type PdtpExecutionFormProps = {
 /** Mismo tope que `POST /api/prevencion/pdtp/evidence`. */
 const MAX_EVIDENCE_BYTES = 25 * 1024 * 1024
 
-export function PdtpExecutionForm({ activityId, activityN, activityName, worksiteId, year, defaultMonth, defaultWeek, effectiveFrom, evidenceRequirement, mechanism, manualEvidencePolicy, partialApprovedCells = [], canMarkDeclarative = false }: PdtpExecutionFormProps) {
+export function PdtpExecutionForm({ activityId, activityN, activityName, worksiteId, year, defaultMonth, defaultWeek, effectiveFrom, retiredFrom, evidenceRequirement, mechanism, manualEvidencePolicy, partialApprovedCells = [], canMarkDeclarative = false }: PdtpExecutionFormProps) {
   const fileInputRef = React.useRef<HTMLInputElement>(null)
   const [open, setOpen] = React.useState(false)
   const programYear = year ?? codeYear()
   const firstEffectiveMonth = effectiveFrom?.year === programYear ? effectiveFrom.month : 1
   // PRV-03 (auditoría 2026-09-28): una semana que todavía no ocurre no se
-  // ofrece; el servidor la rechaza de todos modos.
-  const today = currentPdtpPeriod()
-  const allowedMonths = Array.from(
-    { length: MONTH_LABELS.length - firstEffectiveMonth + 1 },
-    (_, index) => index + firstEffectiveMonth,
-  ).filter((month) => !isPdtpCellInFuture({ year: programYear, month, week: 1 }, today))
+  // ofrece, ni una en que la actividad ya estaba retirada; el servidor las
+  // rechaza de todos modos.
+  const allowedWeeks = listPdtpEffectiveWeeks(
+    { status: retiredFrom ? "retired" : "active", retiredEffectiveFrom: retiredFrom ?? null },
+    programYear,
+    { effectiveFrom, until: currentPdtpPeriod() },
+  )
+  const allowedMonths = [...new Set(allowedWeeks.map((cell) => cell.month))]
   const initialMonth = Math.min(
     allowedMonths.at(-1) ?? firstEffectiveMonth,
     Math.max(firstEffectiveMonth, defaultMonth ?? firstEffectiveMonth),
   )
-  const weeksForMonth = (month: number) => [1, 2, 3, 4].filter((week) => (
-    (effectiveFrom?.year !== programYear
-      || month !== effectiveFrom.month
-      || week >= effectiveFrom.week)
-    && !isPdtpCellInFuture({ year: programYear, month, week }, today)
-  ))
+  const weeksForMonth = (month: number) => allowedWeeks.filter((cell) => cell.month === month).map((cell) => cell.week)
   const initialWeeks = weeksForMonth(initialMonth)
   const initialWeekCandidate = defaultWeek ?? initialWeeks[0] ?? 1
+  // La más cercana: antes de la activación, la primera; después del retiro, la última.
+  const nearestWeek = initialWeekCandidate < (initialWeeks[0] ?? 1) ? initialWeeks[0] : initialWeeks.at(-1)
   const [selectedMonth, setSelectedMonth] = React.useState(String(initialMonth))
   const [selectedWeek, setSelectedWeek] = React.useState(String(
-    initialWeeks.includes(initialWeekCandidate) ? initialWeekCandidate : initialWeeks[0] ?? 1,
+    initialWeeks.includes(initialWeekCandidate) ? initialWeekCandidate : nearestWeek ?? 1,
   ))
   const [state, formAction, pending] = useFormAction<FormActionState>(
     async (_prev, formData) => {
@@ -199,8 +201,8 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
                 value={selectedMonth}
                 onValueChange={(value) => {
                   setSelectedMonth(value)
-                  const allowedWeeks = weeksForMonth(Number(value))
-                  if (!allowedWeeks.includes(Number(selectedWeek))) setSelectedWeek(String(allowedWeeks[0]))
+                  const monthWeeks = weeksForMonth(Number(value))
+                  if (!monthWeeks.includes(Number(selectedWeek))) setSelectedWeek(String(monthWeeks[0]))
                 }}
               >
                 <SelectTrigger

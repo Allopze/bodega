@@ -22,6 +22,7 @@ import { pdtpHasOwnDates, type PdtpScheduleDefinition } from "@/lib/services/pdt
 import type { PdtpOccurrenceOutcome } from "@/lib/services/pdtp/scheduled-outcome-options"
 import type { PdtpAggregateActivityWorksite, PdtpSheetView } from "@/lib/services/prevention-pdtp"
 import { isPdtpActivityZeroThisMonth, pdtpActivationPeriod, pdtpPeriodFromChileDate, pdtpSheetActivityStatus, type PdtpActivityStatusFilter, type PdtpPeriod, type PdtpSheetActivityStatus } from "@/lib/services/pdtp/period"
+import { isPdtpActivityEffectiveForPeriod, listPdtpEffectiveWeeks } from "@/lib/services/pdtp/retirement"
 import { PdtpExecutionForm } from "./pdtp-execution-form"
 import { PdtpApprovalButtons } from "./pdtp-approval-buttons"
 import { PdtpOverrideForm } from "./pdtp-override-form"
@@ -71,6 +72,11 @@ function PdtpExecutionBadges({ exec }: { exec: ExecutionForBadges }) {
       )}
     </>
   )
+}
+
+/** La fecha del retiro, para que los formularios de la fila sólo ofrezcan semanas anteriores. */
+function retiredFromOf(activity: SheetActivity): string | null {
+  return activity.status === "retired" ? activity.retiredEffectiveFrom : null
 }
 
 /** Lo que la fila dice en vez de «No programada este mes»: que se retiró o, con fecha propia, cuándo se hace. */
@@ -312,7 +318,6 @@ export function PdtpSheetTable({
   const canDecideDates = Boolean(occurrencePermissions?.canDeclareNotApplicable || occurrencePermissions?.canCancel)
   const canOperate = canExecute || canManageProgram || canManageAssignees || canDecideDates
   const registrable = React.useMemo(() => registrableActivityIds ? new Set(registrableActivityIds) : null, [registrableActivityIds])
-  const canRegister = (activityId: string) => canExecute && (registrable === null || registrable.has(activityId))
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -332,6 +337,16 @@ export function PdtpSheetTable({
   // "Hoy" viene del servidor (`today`) para no depender del reloj del navegador.
   const todayPeriod = pdtpPeriodFromChileDate(today) ?? currentPeriod
   const programYear = view.program.year ?? currentPeriod.year
+  // F125: retirada no es lo mismo que cerrada. Lo anterior al retiro se puede
+  // registrar tarde o justificar; lo posterior el servidor lo rechaza, así que
+  // sin semanas vigentes no se ofrece nada.
+  const hasEffectiveWeeks = (activity: SheetActivity, until?: PdtpPeriod) =>
+    activity.status !== "retired" || listPdtpEffectiveWeeks(activity, programYear, { effectiveFrom, until }).length > 0
+  const canRegister = (activity: SheetActivity) => canExecute
+    && (registrable === null || registrable.has(activity.id))
+    && hasEffectiveWeeks(activity, todayPeriod)
+  const canSetGoal = (activity: SheetActivity) => canManageProgram && !plansByOwnDates(activity)
+    && isPdtpActivityEffectiveForPeriod(activity, programYear, currentPeriod.month, currentPeriod.week)
   const statusCache = new Map<string, PdtpSheetActivityStatus>()
   const statusOf = (activity: SheetActivity): PdtpSheetActivityStatus => {
     const cached = statusCache.get(activity.id)
@@ -608,7 +623,7 @@ export function PdtpSheetTable({
                           {canOperate && worksiteId && (
                             <TableCell className={rowPy}>
                               <div className="flex flex-wrap items-center gap-1.5">
-                                {canRegister(activity.id) && <PdtpExecutionForm
+                                {canRegister(activity) && <PdtpExecutionForm
                                   activityId={activity.id}
                                   activityN={activity.n}
                                   activityName={activity.displayTitle ?? activity.activity}
@@ -617,13 +632,14 @@ export function PdtpSheetTable({
                                   defaultMonth={registerCell.month}
                                   defaultWeek={registerCell.week}
                                   effectiveFrom={effectiveFrom}
+                                  retiredFrom={retiredFromOf(activity)}
                                   evidenceRequirement={activity.evidenceRequirement}
                                   mechanism={activity.mechanism}
                                   manualEvidencePolicy={activity.manualEvidencePolicy}
                                   canMarkDeclarative={canManageProgram}
                                   partialApprovedCells={partialApprovedCellsFor(activity)}
                                 />}
-                                {canManageProgram && !plansByOwnDates(activity) && <PdtpOverrideForm
+                                {canSetGoal(activity) && <PdtpOverrideForm
                                   programId={view.program.id}
                                   activityId={activity.id}
                                   activityN={activity.n}
@@ -635,7 +651,7 @@ export function PdtpSheetTable({
                                   globalQuantity={plannedQuantityForCurrentWeek(activity)}
                                   hoja={sheetCode}
                                 />}
-                                <PdtpDeviationForm
+                                {hasEffectiveWeeks(activity) && <PdtpDeviationForm
                                   activityId={activity.id}
                                   activityN={activity.n}
                                   activityName={activity.displayTitle ?? activity.activity}
@@ -646,7 +662,8 @@ export function PdtpSheetTable({
                                   canDeclareNotPerformed={canExecute}
                                   canManagePlanning={canManageProgram}
                                   occurrence={plansByOwnDates(activity) ? occurrencePermissions ?? NO_OCCURRENCE_PERMISSIONS : undefined}
-                                />
+                                  retiredFrom={retiredFromOf(activity)}
+                                />}
                               </div>
                             </TableCell>
                           )}
@@ -831,7 +848,7 @@ export function PdtpSheetTable({
                           {canOperate && worksiteId && (
                             <TableCell className={rowPy}>
                               <div className="flex flex-wrap items-center gap-1.5">
-                                {canRegister(activity.id) && <PdtpExecutionForm
+                                {canRegister(activity) && <PdtpExecutionForm
                                   activityId={activity.id}
                                   activityN={activity.n}
                                   activityName={activity.displayTitle ?? activity.activity}
@@ -840,13 +857,14 @@ export function PdtpSheetTable({
                                   defaultMonth={registerCell.month}
                                   defaultWeek={registerCell.week}
                                   effectiveFrom={effectiveFrom}
+                                  retiredFrom={retiredFromOf(activity)}
                                   evidenceRequirement={activity.evidenceRequirement}
                                   mechanism={activity.mechanism}
                                   manualEvidencePolicy={activity.manualEvidencePolicy}
                                   canMarkDeclarative={canManageProgram}
                                   partialApprovedCells={partialApprovedCellsFor(activity)}
                                 />}
-                                {canManageProgram && !plansByOwnDates(activity) && <PdtpOverrideForm
+                                {canSetGoal(activity) && <PdtpOverrideForm
                                   programId={view.program.id}
                                   activityId={activity.id}
                                   activityN={activity.n}
@@ -861,7 +879,7 @@ export function PdtpSheetTable({
                                 {/* Con fechas propias, lo que ajusta el plan de la faena no es una meta sino
                                     quitar una fecha. Se ofrece también aquí porque una futura no aparece en
                                     la semanal hasta que llega su semana. */}
-                                {canDecideDates && plansByOwnDates(activity) && <PdtpDeviationForm
+                                {canDecideDates && plansByOwnDates(activity) && hasEffectiveWeeks(activity) && <PdtpDeviationForm
                                   activityId={activity.id}
                                   activityN={activity.n}
                                   activityName={activity.displayTitle ?? activity.activity}
@@ -873,8 +891,9 @@ export function PdtpSheetTable({
                                 />}
                                 {/* Asignar es por faena: sin faena seleccionada
                                     no hay a quién nombrar, y la vista anual
-                                    agregada no distingue de cuál se trata. */}
-                                {canManageAssignees && <PdtpAssigneePicker
+                                    agregada no distingue de cuál se trata.
+                                    Una retirada no admite asignaciones. */}
+                                {canManageAssignees && activity.status !== "retired" && <PdtpAssigneePicker
                                   activityId={activity.id}
                                   activityN={activity.n}
                                   activityName={activity.displayTitle ?? activity.activity}
