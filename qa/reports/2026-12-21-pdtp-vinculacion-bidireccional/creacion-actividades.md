@@ -89,6 +89,34 @@ Una actividad con fecha o frecuencia propia no tiene semanas en la grilla: su pl
 - **Cifras de referencia.** Se regeneró el archivo que las guarda: cambiaron las 14 de la planilla y ninguna de las otras 57.
 - **Consultas.** La planilla de todas las faenas pasó de 14 a 16, con cualquier número de faenas. Una la había agregado antes esta rama, por los títulos del catálogo, y la prueba que lo vigila habría fallado en el CI.
 
+## El avance por eje, el reporte y los objetivos del cierre también las suman
+
+Estas tres vistas seguían leyendo sólo la grilla: con 6 de 9 fechas cumplidas, el reporte de gestión decía 0 / 0. Ahora usan las mismas celdas que la planilla, y con eso también las suma la sugerencia de la evaluación anual, que se calcula con el reporte.
+
+- **Avance por eje.** Suma las fechas propias de cada faena. Las metas de personas siguen fuera del eje, como todas las de cobertura.
+- **Reporte de gestión y su Excel.** Respetan los meses del filtro. En una meta de personas, «Ejecutado» es la meta cumplida y debajo dice cuántas van: «4 de 9 personas». El Excel agrega la columna «Meta de personas» sólo cuando hay alguna.
+- **Objetivos del cierre mensual.** Se miden por las celdas que dibuja el RE-36, hasta el mes del corte.
+
+**Meses ya cerrados.** El reporte y los objetivos entran en la huella que decide si un cierre aparece «con cambios». Cada cierre guarda ahora la regla con que se midió (`schemaVersion`) y se recalcula con esa misma regla:
+
+- Un mes firmado antes conserva sus cifras y no aparece «con cambios» por la fórmula nueva. Un cambio real en una de sus fechas sí se avisa.
+- Los cierres nuevos usan la regla nueva. Un mes reabierto y vuelto a cerrar también.
+
+| Revisión | Resultado |
+|---|---|
+| Reporte y eje iguales al indicador, por actividad y faena, sobre el programa de prueba con dos versiones y seis faenas | En verde; el eje se compara en la versión vigente (ver «Queda por decidir») |
+| 40 cierres generados con el código de `main` (`ad163c3d8`) y recalculados con esta rama | Los 40 conservan su huella; en 31 la regla nueva sí cambiaría las cifras |
+| PGlite: 43 archivos que usan estas vistas, el indicador o los cierres | 980 pruebas en verde, 1 omitida (dos esperaban la regla anterior: se actualizaron y se repitieron sus archivos) |
+| Unitarias relacionadas | 32 archivos, 402 pruebas en verde, 3 omitidas |
+| `npm run typecheck`, `npm run lint` y compilación de producción | En verde |
+| E2E: cierre del mes y del año, evaluación anual, flujo, atrasadas, desvíos, exportación, creación, obligaciones, revisión a mitad de año y, aparte, reporte de gestión | 41 en verde |
+| Recorrido en Chromium con una mensual (6 de 9) y una meta de personas (4 de 9): reporte y tablero a 1366 y 390 px; el Excel, un cierre de mayo y la evaluación anual a 1366 px | Cifras correctas, sin errores de consola ni desborde; el cierre nuevo no aparece «con cambios» |
+| Accesibilidad (axe, WCAG 2.2 AA) del reporte, a 1366 y 390 px | 0 violaciones |
+
+- **Cifras de referencia.** Cambiaron las 4 del avance por eje y ninguna de las otras 67.
+- **Consultas.** El avance por eje pasó de 14 a 15, con cualquier número de faenas.
+- **Una prueba corregida.** «El reporte de gestión cuenta el hecho en el mes de su ocurrencia, igual que el indicador» fijaba un plan de 1 cuando el indicador decía 3. Ahora compara contra el indicador y conserva el caso anterior con la regla de los cierres ya firmados.
+
 ## Verificación del formulario
 
 | Revisión | Resultado |
@@ -106,10 +134,11 @@ Una actividad con fecha o frecuencia propia no tiene semanas en la grilla: su pl
 
 ## Queda por decidir
 
-- **Tres vistas todavía no cuentan las actividades con fecha propia:** el avance por eje, el reporte de gestión y los objetivos del cierre mensual. Con 6 de 9 fechas cumplidas, el reporte dice 0 / 0. Es anterior a esta rama. Las dos últimas entran en la huella del cierre: antes de cambiarlas hay que decidir qué pasa con los meses ya cerrados.
 - **«Fijar meta por faena» se suma a las fechas propias** en vez de reemplazarlas, en la vista anual. Se leyó en el código. La vista semanal ya no ofrece el botón en estas actividades.
 - **No hay pantalla para pedir «No aplica» o cancelar una fecha programada.** El servidor lo permite y Aprobaciones lo revisa, pero ningún botón lo pide.
 - **Una actividad retirada conserva «Registrar» y «Asignar a…»** en la vista por faena de «Actividades». El servidor rechaza el registro en el período retirado. Es anterior a esta rama.
+- **El reporte dice «En desviación» en una actividad sin nada planificado en los meses elegidos** (0 / 0). Les pasa a todas, no sólo a las de fecha propia, y es anterior a esta rama.
+- **El avance por eje de una versión reemplazada exige el mínimo anual** de las actividades por plazo, y el indicador se lo deja a la versión que llega a diciembre. Es de septiembre y no se cambió. El tablero sólo mira la versión activa, así que hoy no se ve en ninguna pantalla.
 - **El contenido mínimo sigue diciendo «Falta»** en conducción de vehículos aunque ella cree una capacitación para conductores. También es anterior, y no se cambió.
 
 ## Antes de desplegar
